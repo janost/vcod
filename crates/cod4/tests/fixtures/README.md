@@ -18,7 +18,73 @@ recipe; the parsers skip `#` lines (`vcod_cod4::net::capture::parse` for
 | `tapes` | Not retail: a trace tape, every trace a `moves_ab` replay asked of mp_crash's clip and the answer it got, the weapon list's move scales in its header, written under `RECORD_TAPES=1` at `COD4_DIR` (docs/dev/testing.md, "Trace tapes") | `tests/moves_ab.rs` |
 | `skel` | `cod4_lnxded` under gdb, a pose or anim dump per header | `tests/skel_ab.rs`, `crates/common/src/playerpose.rs` |
 | `phys` | Not the server: the Windows client under Wine and gdb (`tools/cod4_wine/run.sh` with `tools/re/cod4_phys_gdb.py`, docs/dev/retail.md, "Worlds 0 and 1 from the first push to rest"), ODE worlds 0 and 1 from the first body after a map load to rest; format and recipes in `phys/README.md` | `tools/re/cod4_phys_summary.py`; `tests/phys_ab.rs`, `phys_create.rs` |
+| `shots` | `vcod --net-probe` with `VCOD_PROBE_RECORD` on `cod4_lnxded`, below | `tools/retail_shot_diff.sh cod4` |
 | `ragdoll` | Not the server: the Windows client `iw3mp.exe` under Wine and gdb (`tools/cod4_wine/run.sh` with `tools/re/cod4_ragdoll_gdb.py`, docs/dev/retail.md, "A ragdoll from spawn to rest"), its own player killed on mp_crash and its corpse's ragdoll dumped step by step to rest; format below | `tools/re/cod4_ragdoll_summary.py`; `ragdoll_ab`, the gate of the ODE port (`cod4-player-anims.md` 10.5, 10.7) |
+
+## `shots`
+
+Each `.dm_1` is two seconds of a spectator that `client-probes/probe_shotspot_cod4.gsc`
+(`crates/gsc/tests/fixtures/semantics/`) holds on the retail server, the frame
+`tools/retail_shot_diff.sh cod4` compares (`docs/dev/retail.md`, "Retail
+screenshot diffs"). With the row's eye and view:
+
+```
+MAPCMD=devmap DEVELOPER=0 SECS=90 PROBE_UNTIL='PROBE start done' \
+PRE_MAP_ARGS="+set probe_x <x> +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw>" \
+CLIENT='VCOD_PROBE_RECORD=<dir>/<spot> vcod --game cod4 --game-dir <copy> --net-probe 127.0.0.1:$PORT --probe-secs 2' \
+    tools/run_probe_cod4_gsc.sh <probe> <map>
+```
+
+`<copy>` is a folder of links to the install (`own_install` in `tools/lib.sh`):
+the client downloads the probe's mod into its game folder. A row with players
+has `+set probe_allies_x`, `_y`, `_z`, `_yaw` and the same for `axis` in
+`PRE_MAP_ARGS`, and in `CLIENT`, 5 s before the recorder, a
+`vcod ... --probe-secs 25 &` for each, 3 s apart.
+
+| Spot | Map | Eye | Pitch, yaw | Shows |
+|---|---|---|---|---|
+| `city_dusk` | mp_citystreets | 2712 752 144 | 10 280 | dusk, fog down a street, cars |
+| `crash_cars` | mp_crash | 336 60 260 | 8 65 | day, a wreck, a car; allies at 470 330 200 yaw 200, axis at 360 400 200 yaw 300 |
+| `creek_water` | mp_creek | 46 7653 12 | 10 198 | day, a creek, leaves |
+| `farm_fog` | mp_farm | 916 1708 380 | 0 300 | fog, wet roofs |
+| `overgrown_grass` | mp_overgrown | -732 -3328 -56 | 0 105 | overcast, grass, a tree |
+| `ship_night` | mp_cargoship | 2550 428 248 | 5 170 | night, a wet deck, lamps, the sea |
+| `snow_night` | mp_crash_snow | 336 60 260 | 0 65 | night, snow, strings of lamps |
+| `vacant_hall` | mp_vacant | 720 616 32 | 0 270 | indoors, a skylight |
+
+### `shots/fp` and `shots/scenes`
+
+What a living player sees: vcod's windowed client joins the server above and
+records himself. `fp` is `tools/retail_shot_diff.sh cod4 fp`'s, `scenes` are
+played whole in both clients (docs/dev/retail.md). `PRE_MAP_ARGS` has
+`+set probe_allies_x <x>`, `_y`, `_z`, `_pitch`, `_yaw`, `+set probe_weapon
+<gun>`, `+set probe_health <health>` (0 leaves it alone) and `+set probe_kit
+<kit>`, and `CLIENT`, on a nested display (`nested_kwin` in `tools/lib.sh`):
+
+```
+vcod --game cod4 --game-dir <copy> --window 800x600 --no-audio --connect 127.0.0.1:$PORT \
+    --exec-after "4 <key>" ... --exec-after "2 record <spot>" \
+    --exec-after "1.7 stoprecord" --exec-after "0.5 quit"
+```
+
+The demo lands in `<copy>/Mods/vcodprobe/demos/`. On mp_crash at 470 330 200,
+view 0 200, but for `crash_shade` (120 200 200, 0 20) and `ship_nvg`
+(mp_cargoship, 2550 428 200, 0 170):
+
+| Demo | Gun, health, kit, keys |
+|---|---|
+| `fp/crash_sun` | m4_mp |
+| `fp/crash_sights` | m4_mp; `toggleads` |
+| `fp/crash_scope` | m40a3_mp; `toggleads` |
+| `fp/crash_acog` | g36c_acog_mp; `toggleads` |
+| `fp/crash_prone_hurt` | saw_mp, 25; `goprone` |
+| `fp/crash_shade` | ak47_mp; `gocrouch`; an M1014 lies at his feet |
+| `fp/ship_nvg` | mp5_mp, `nightvision`; `+actionslot 1` |
+| `fp/crash_war` | stock war without the probe: `--team allies --class assault_mp,0`, a second client on axis, 29 s after the first picture |
+| `scenes/crash_reload` | m4_mp; 0.3 s in `+attack` for 0.4 s, 0.6 s later `+reload` |
+| `scenes/crash_melee` | m4_mp; 0.3 s in `+melee` |
+| `scenes/crash_smoke` | m4_mp, `smoke_grenade_mp`, pitch 5; 0.3 s in `+smoke` for 0.5 s, 18 s |
+| `scenes/crash_blasts` | beretta_mp; `probe_fx` `explosions/grenadeexp_concrete_1`, `explosions/grenadeexp_dirt_1`, `explosions/small_vehicle_explosion`, `smoke/car_damage_blacksmoke_fire` at 235 245 197; 24 s |
 
 ## `ragdoll/` lines
 

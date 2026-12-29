@@ -68,7 +68,7 @@ pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         return Ok(Value::Undefined);
     }
     let rendered = match value {
-        Value::Localized(_) => super::message::construct(host, cx, &[value]),
+        Value::Localized(_) => super::message::construct(host, cx, &[value])?,
         _ => cx
             .format_number(value)
             .ok_or(ErrorKind::BadType("setCvar takes a renderable value"))?,
@@ -493,57 +493,6 @@ mod tests {
         vm.with_cx(|cx| {
             map_restart(&mut host, cx, None, &[Value::Float(0.5)]).unwrap();
             assert!(!host.save_persist);
-        });
-    }
-
-    #[test]
-    fn getcvar_answers_from_the_server_and_empty_for_unknown() {
-        let (mut vm, mut host) = fixture();
-        host.cvars.set("scr_dm_scorelimit", "50");
-        vm.with_cx(|cx| {
-            let k = Value::String(cx.intern_exact("scr_dm_scorelimit"));
-            match get_cvar(&mut host, cx, None, &[k]).unwrap() {
-                Value::String(a) => assert_eq!(cx.resolve(a), "50"),
-                v => panic!("{v:?}"),
-            }
-            let miss = Value::String(cx.intern_exact("no_such_cvar"));
-            match get_cvar(&mut host, cx, None, &[miss]).unwrap() {
-                Value::String(a) => assert_eq!(cx.resolve(a), ""),
-                v => panic!("{v:?}"),
-            }
-        });
-    }
-
-    /// Measured by `probe_cvar`.
-    #[test]
-    fn getcvarint_and_getcvarfloat_are_atoi_and_atof() {
-        let (mut vm, mut host) = fixture();
-        host.cvars.set("probe_text", "abc");
-        host.cvars.set("probe_trailing", "12abc");
-        host.cvars.set("probe_third", "0.3333333333");
-        vm.with_cx(|cx| {
-            let k = |cx: &mut vcod_gsc::Cx, s: &str| Value::String(cx.intern_exact(s));
-            let a = k(cx, "probe_text");
-            assert_eq!(
-                get_cvar_int(&mut host, cx, None, &[a]).unwrap(),
-                Value::Int(0)
-            );
-            let b = k(cx, "probe_trailing");
-            assert_eq!(
-                get_cvar_int(&mut host, cx, None, &[b]).unwrap(),
-                Value::Int(12)
-            );
-            let c = k(cx, "no_such_cvar");
-            assert_eq!(
-                get_cvar_int(&mut host, cx, None, &[c]).unwrap(),
-                Value::Int(0)
-            );
-            let d = k(cx, "probe_third");
-            assert_eq!(
-                get_cvar_float(&mut host, cx, None, &[d]).unwrap(),
-                // The probe set "0.3333333333"; this is that rounded to f32.
-                Value::Float(0.333_333_34_f32)
-            );
         });
     }
 

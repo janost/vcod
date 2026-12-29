@@ -134,12 +134,13 @@ impl Renderer {
     /// `r_textureMode`, applied from the next frame: new samplers and the
     /// group-0 bind groups that hold them, as `GL_TextureMode` (0x4ea530)
     /// resets every mipmapped image's filter in place.
-    pub fn set_texture_filter(&mut self, filter: texture_settings::TextureFilter) {
+    pub fn set_texture_filter(&mut self, filter: texture_settings::Filters) {
         if filter == self.textures.filter {
             return;
         }
         self.textures.filter = filter;
-        self.tex_samplers = TexSamplers::new(&self.device, filter);
+        self.tex_samplers = TexSamplers::new(&self.device, &filter);
+        self.tables.set_samplers(&self.tex_samplers);
         self.rebuild_camera_bg();
         self.vm_pass.uniform_bg = vm_uniform_group(
             &self.device,

@@ -32,11 +32,94 @@ pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
     pub delta_num: i32,
     pub snap_flags: u32,
     pub ps: PlayerState,
-    pub entities: BTreeMap<u32, E>,
+    pub entities: EntityMap<E>,
     pub clients: C,
-    /// False when the delta base was missing; such a frame is not kept as a
-    /// base.
-    pub valid: bool,
+}
+
+/// A frame's entities by number, ascending in one block: a server builds, walks and drops one for
+/// each client's snapshot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EntityMap<E>(Vec<(u32, E)>);
+
+impl<E> EntityMap<E> {
+    pub const fn new() -> Self {
+        EntityMap(Vec::new())
+    }
+
+    fn find(&self, num: u32) -> Result<usize, usize> {
+        self.0.binary_search_by_key(&num, |e| e.0)
+    }
+
+    pub fn insert(&mut self, num: u32, e: E) {
+        if self.0.last().is_none_or(|l| l.0 < num) {
+            return self.0.push((num, e));
+        }
+        match self.find(num) {
+            Ok(i) => self.0[i].1 = e,
+            Err(i) => self.0.insert(i, (num, e)),
+        }
+    }
+
+    pub fn get(&self, num: &u32) -> Option<&E> {
+        self.find(*num).ok().map(|i| &self.0[i].1)
+    }
+
+    pub fn contains_key(&self, num: &u32) -> bool {
+        self.find(*num).is_ok()
+    }
+
+    pub fn iter(&self) -> <&Self as IntoIterator>::IntoIter {
+        self.into_iter()
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &u32> {
+        self.0.iter().map(|e| &e.0)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &E> {
+        self.0.iter().map(|e| &e.1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl<E> Default for EntityMap<E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a, E> IntoIterator for &'a EntityMap<E> {
+    type Item = (&'a u32, &'a E);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (u32, E)>, fn(&'a (u32, E)) -> Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|(n, e)| (n, e))
+    }
+}
+
+impl<E> FromIterator<(u32, E)> for EntityMap<E> {
+    fn from_iter<I: IntoIterator<Item = (u32, E)>>(entities: I) -> Self {
+        let mut map = Self::new();
+        for (n, e) in entities {
+            map.insert(n, e);
+        }
+        map
+    }
+}
+
+impl<E> std::ops::Index<&u32> for EntityMap<E> {
+    type Output = E;
+
+    fn index(&self, num: &u32) -> &E {
+        self.get(num).expect("an entity of the frame")
+    }
 }
 
 /// A frame as a server sends it: its entity states and roster are the
@@ -51,9 +134,8 @@ impl<E, C: Default> Default for Snapshot<E, C> {
             delta_num: 0,
             snap_flags: 0,
             ps: PlayerState::default(),
-            entities: BTreeMap::new(),
+            entities: EntityMap::default(),
             clients: C::default(),
-            valid: false,
         }
     }
 }
@@ -74,7 +156,8 @@ impl<E, C> Snapshot<E, C> {
 pub struct SnapshotRing {
     slots: Vec<Option<Snapshot>>,
     newest_num: Option<u32>,
-    dropped: Option<Snapshot>,
+    /// Frames read whose base was gone: a sender deltas against one the peer never acked.
+    pub missing_base: u32,
     baselines: HashMap<u32, EntityState>,
 }
 
@@ -89,7 +172,7 @@ impl SnapshotRing {
         SnapshotRing {
             slots: vec![None; RING_CAP],
             newest_num: None,
-            dropped: None,
+            missing_base: 0,
             baselines: HashMap::new(),
         }
     }
@@ -103,18 +186,17 @@ impl SnapshotRing {
     pub fn clear(&mut self) {
         self.slots.iter_mut().for_each(|s| *s = None);
         self.newest_num = None;
-        self.dropped = None;
     }
 
     fn slot(num: u32) -> usize {
         num as usize % RING_CAP
     }
 
-    /// `None` for an evicted or invalid base.
+    /// `None` for an evicted base.
     pub fn get(&self, num: u32) -> Option<&Snapshot> {
         self.slots[Self::slot(num)]
             .as_ref()
-            .filter(|s| s.valid && s.message_num == num)
+            .filter(|s| s.message_num == num)
     }
 
     pub fn insert(&mut self, snap: Snapshot) {
@@ -128,23 +210,16 @@ impl SnapshotRing {
     pub fn newest(&self) -> Option<&Snapshot> {
         self.newest_num
             .and_then(|n| self.slots[Self::slot(n)].as_ref())
-            .filter(|s| s.valid)
     }
 
-    /// The last frame parsed with an unresolved base, if any; a sender that
-    /// deltas against a base the peer never acked produces one of these.
-    pub fn last_invalid(&self) -> Option<&Snapshot> {
-        self.dropped.as_ref()
-    }
-
-    /// Parse from after the `svc_snapshot` op. A frame whose base is missing
-    /// parses to `valid = false` and is not kept.
+    /// Parse from after the `svc_snapshot` op. A frame whose base is missing is read to its end
+    /// and not kept: `None`.
     pub fn parse_into(
         &mut self,
         r: &mut MsgReader,
         p: &Cod1Wire,
         message_num: u32,
-    ) -> anyhow::Result<&Snapshot> {
+    ) -> anyhow::Result<Option<&Snapshot>> {
         let server_time = Msec::from_raw(r.read_long());
         let delta_byte = r.read_byte();
         // 0 means uncompressed; else the base is this many messages back, in retail's wrapping
@@ -158,23 +233,14 @@ impl SnapshotRing {
         // No areamask on CoD1 (docs/protocol-1.1.md, divergence 6); reading one
         // desyncs the playerState.
 
-        // Clone the base out of the ring so the borrow ends before re-insert.
-        let (base_ps, base_entities, base_clients, valid) = if delta_num <= 0 {
-            (PlayerState::null(p), None, None, true)
-        } else if let Some(base) = self.get(delta_num as u32) {
-            (
-                base.ps.clone(),
-                Some(base.entities.clone()),
-                Some(base.clients.clone()),
-                true,
-            )
-        } else {
-            (PlayerState::null(p), None, None, false)
-        };
-
-        let ps = read_delta_playerstate(r, p, &base_ps);
-        let entities = parse_packet_entities(r, p, base_entities.as_ref(), &self.baselines);
-        let clients = parse_clients(r, p, base_clients);
+        let base = (delta_num > 0)
+            .then(|| self.get(delta_num as u32))
+            .flatten();
+        let missing = delta_num > 0 && base.is_none();
+        let null = PlayerState::null(p);
+        let ps = read_delta_playerstate(r, p, base.map_or(&null, |b| &b.ps));
+        let entities = parse_packet_entities(r, p, base.map(|b| &b.entities), &self.baselines);
+        let clients = parse_clients(r, p, base.map(|b| b.clients.clone()));
 
         anyhow::ensure!(
             !r.is_overflowed(),
@@ -189,29 +255,25 @@ impl SnapshotRing {
             ps,
             entities,
             clients,
-            valid,
         };
 
-        if valid {
-            self.insert(snap);
-            Ok(self.slots[Self::slot(message_num)].as_ref().unwrap())
-        } else {
-            // Dropped: keep it only long enough to hand back a reference.
-            self.dropped = Some(snap);
-            Ok(self.dropped.as_ref().unwrap())
+        if missing {
+            self.missing_base += 1;
+            return Ok(None);
         }
+        self.insert(snap);
+        Ok(self.slots[Self::slot(message_num)].as_ref())
     }
 
     /// `(a, b)` with `a.server_time <= t < b.server_time`. Outside the buffered range the nearest
-    /// valid frame comes twice, so a late snapshot holds the scene. `None` only with no valid
-    /// frame.
+    /// frame comes twice, so a late snapshot holds the scene. `None` only with no frame.
     pub fn two_for_time(&self, t: i32) -> Option<(&Snapshot, &Snapshot)> {
         let t = Msec::from_raw(t);
         // As a stable sort by time would pick: among equal times the first slot is a pair's lower
         // end, the last slot its upper.
         let (mut first, mut last): (Option<&Snapshot>, Option<&Snapshot>) = (None, None);
         let (mut below, mut above): (Option<&Snapshot>, Option<&Snapshot>) = (None, None);
-        for s in self.slots.iter().flatten().filter(|s| s.valid) {
+        for s in self.slots.iter().flatten() {
             let st = s.server_time;
             if first.is_none_or(|f| st < f.server_time) {
                 first = Some(s);
@@ -242,11 +304,11 @@ impl SnapshotRing {
 fn parse_packet_entities(
     r: &mut MsgReader,
     p: &Cod1Wire,
-    oldframe: Option<&BTreeMap<u32, EntityState>>,
+    oldframe: Option<&EntityMap<EntityState>>,
     baselines: &HashMap<u32, EntityState>,
-) -> BTreeMap<u32, EntityState> {
-    let mut new = BTreeMap::new();
-    let empty = BTreeMap::new();
+) -> EntityMap<EntityState> {
+    let mut new = EntityMap::default();
+    let empty = EntityMap::default();
     let mut old = oldframe.unwrap_or(&empty).iter().peekable();
     let null = EntityState::null(p);
 
@@ -377,11 +439,11 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
 }
 
 /// Every number of two maps, ascending, with what each holds there.
-fn merge<'a, T>(
-    old: &'a BTreeMap<u32, T>,
-    new: &'a BTreeMap<u32, T>,
+fn merge<'a, T: 'a>(
+    old: impl IntoIterator<Item = (&'a u32, &'a T)>,
+    new: impl IntoIterator<Item = (&'a u32, &'a T)>,
 ) -> impl Iterator<Item = (u32, Option<&'a T>, Option<&'a T>)> {
-    let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+    let (mut old, mut new) = (old.into_iter().peekable(), new.into_iter().peekable());
     std::iter::from_fn(move || {
         let num = match (old.peek(), new.peek()) {
             (Some((a, _)), Some((b, _))) => **a.min(b),
@@ -400,11 +462,11 @@ fn merge<'a, T>(
 fn write_packet_entities<E: Borrow<EntityState>>(
     w: &mut MsgWriter,
     p: &Cod1Wire,
-    from: Option<&BTreeMap<u32, E>>,
-    to: &BTreeMap<u32, E>,
+    from: Option<&EntityMap<E>>,
+    to: &EntityMap<E>,
     baselines: &HashMap<u32, EntityState>,
 ) {
-    let empty = BTreeMap::new();
+    let empty = EntityMap::default();
     let base = from.unwrap_or(&empty);
     let null = EntityState::null(p);
 
@@ -564,7 +626,7 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(
             &mut w,
             48_000,
@@ -573,19 +635,19 @@ pub(crate) mod tests {
             &[],
             &[(0, Some(12)), (3, Some(37))],
         );
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 10).unwrap();
+        let s = ring.parse_into(&mut r, p, 10).unwrap().unwrap();
         assert_eq!(s.clients.len(), 2);
         assert_eq!(s.clients[&3].field_i32(p, "modelindex"), 37);
         assert!(!r.is_overflowed());
 
         // delta frame touching only client 0
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0; 3], &[], &[(0, Some(13))]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 11).unwrap();
+        let s = ring.parse_into(&mut r, p, 11).unwrap().unwrap();
         assert_eq!(s.clients[&0].field_i32(p, "modelindex"), 13);
         assert_eq!(s.clients[&3].field_i32(p, "modelindex"), 37);
     }
@@ -597,7 +659,7 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(
             &mut w,
             48_000,
@@ -606,11 +668,10 @@ pub(crate) mod tests {
             &[(5, Some(300.0)), (9, None)],
             &[],
         );
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
-        let s = ring.parse_into(&mut r, p, 10).unwrap();
-        assert!(s.valid);
+        let s = ring.parse_into(&mut r, p, 10).unwrap().unwrap();
         assert_eq!(s.server_time, Msec::from_raw(48_000));
         assert_eq!(s.message_num, 10);
         assert_eq!(s.delta_num, -1); // uncompressed
@@ -629,19 +690,18 @@ pub(crate) mod tests {
         ring.set_baselines(baselines());
 
         // frame 10: uncompressed, entity 5 at x=300
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_000, 0, [0.0, 0.0, 0.0], &[(5, Some(300.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        ring.parse_into(&mut r, p, 10).unwrap();
+        ring.parse_into(&mut r, p, 10).unwrap().unwrap();
 
         // frame 11: delta from 10 (deltaByte 1), touching nothing
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0, 0.0, 0.0], &[], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 11).unwrap();
-        assert!(s.valid);
+        let s = ring.parse_into(&mut r, p, 11).unwrap().unwrap();
         assert_eq!(s.delta_num, 10);
         assert_eq!(s.entities[&5].field_f32(p, "pos.trBase[0]"), 300.0);
         assert_eq!(ring.newest().unwrap().message_num, 11);
@@ -656,19 +716,20 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_000, 0, [0.0; 3], &[(5, Some(300.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         ring.parse_into(&mut MsgReader::new(&d, &h), p, 0x7fff_ffff)
+            .unwrap()
             .unwrap();
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0; 3], &[], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let s = ring
             .parse_into(&mut MsgReader::new(&d, &h), p, 0x8000_0000)
+            .unwrap()
             .unwrap();
-        assert!(s.valid);
         assert_eq!(s.delta_num, i32::MAX);
         assert_eq!(s.entities[&5].field_f32(p, "pos.trBase[0]"), 300.0);
     }
@@ -681,12 +742,12 @@ pub(crate) mod tests {
         ring.set_baselines(baselines());
 
         // delta from 10, which was never parsed
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0, 0.0, 0.0], &[(5, Some(7.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 11).unwrap();
-        assert!(!s.valid, "missing base must invalidate the frame");
+        assert!(ring.parse_into(&mut r, p, 11).unwrap().is_none());
+        assert_eq!(ring.missing_base, 1);
         assert!(ring.newest().is_none(), "a dropped frame is not kept");
         assert!(
             !r.is_overflowed(),
@@ -694,12 +755,11 @@ pub(crate) mod tests {
         );
     }
 
-    fn snap(message_num: u32, delta_num: i32, server_time: i32, valid: bool) -> Snapshot {
+    fn snap(message_num: u32, delta_num: i32, server_time: i32) -> Snapshot {
         Snapshot {
             server_time: Msec::from_raw(server_time),
             message_num,
             delta_num,
-            valid,
             ..Default::default()
         }
     }
@@ -708,7 +768,7 @@ pub(crate) mod tests {
     fn delta_base_too_old_invalidates() {
         let mut ring = SnapshotRing::new();
         for n in 0..=40u32 {
-            ring.insert(snap(n, n as i32 - 1, n as i32 * 50, true));
+            ring.insert(snap(n, n as i32 - 1, n as i32 * 50));
         }
         // slot 1 now holds 33
         assert!(ring.get(40).is_some());
@@ -722,9 +782,9 @@ pub(crate) mod tests {
     #[test]
     fn two_for_time_straddles() {
         let mut ring = SnapshotRing::new();
-        ring.insert(snap(1, -1, 100, true));
-        ring.insert(snap(2, 1, 150, true));
-        ring.insert(snap(3, 2, 200, true));
+        ring.insert(snap(1, -1, 100));
+        ring.insert(snap(2, 1, 150));
+        ring.insert(snap(3, 2, 200));
 
         let (a, b) = ring.two_for_time(160).unwrap();
         assert_eq!((a.server_time.raw(), b.server_time.raw()), (150, 200));
@@ -746,10 +806,10 @@ pub(crate) mod tests {
     fn two_for_time_picks_tied_frames_as_the_sort_did() {
         let mut ring = SnapshotRing::new();
         for (num, time) in [(1, 100), (2, 150), (3, 150), (4, 200), (5, 200), (6, 250)] {
-            ring.insert(snap(num, num as i32 - 1, time, true));
+            ring.insert(snap(num, num as i32 - 1, time));
         }
         let sorted = |t: Msec| {
-            let mut v: Vec<&Snapshot> = ring.slots.iter().flatten().filter(|s| s.valid).collect();
+            let mut v: Vec<&Snapshot> = ring.slots.iter().flatten().collect();
             v.sort_by_key(|s| s.server_time);
             let (first, last) = (v[0], v[v.len() - 1]);
             if t < first.server_time {
@@ -765,26 +825,6 @@ pub(crate) mod tests {
             let (a, b) = ring.two_for_time(t.raw()).unwrap();
             assert_eq!((a.message_num, b.message_num), sorted(t), "t {t}");
         }
-    }
-
-    #[test]
-    fn invalid_frames_are_skipped() {
-        let mut ring = SnapshotRing::new();
-        ring.insert(snap(1, -1, 100, true));
-        ring.insert(snap(2, 1, 150, true));
-        // a dropped frame never reaches the ring via insert; plant one directly
-        let mut bad = snap(3, 2, 200, false);
-        bad.valid = false;
-        ring.slots[super::SnapshotRing::slot(3)] = Some(bad);
-        ring.newest_num = Some(3);
-
-        assert!(ring.newest().is_none(), "newest must skip an invalid frame");
-        let (a, b) = ring.two_for_time(175).unwrap();
-        assert_eq!(
-            (a.server_time.raw(), b.server_time.raw()),
-            (150, 150),
-            "an invalid upper bound is not a straddle"
-        );
     }
 
     /// A run of `[u32 message_num][u32 len][len bytes]`, each `[u32 reliableAck][huffman block]`;
@@ -834,7 +874,7 @@ pub(crate) mod tests {
                         r.read_big_string();
                     }
                     SVC_SNAPSHOT => {
-                        let s = ring.parse_into(&mut r, p, message_num).unwrap();
+                        let s = ring.parse_into(&mut r, p, message_num).unwrap().unwrap();
                         assert!(s.server_time > Msec::ZERO, "serverTime {}", s.server_time);
                         assert!(s.snap_flags <= 0xff, "snapFlags {}", s.snap_flags);
                         assert!(
@@ -848,45 +888,43 @@ pub(crate) mod tests {
                             "snapshot {message_num} overran the message"
                         );
 
-                        if s.valid {
-                            for &num in s.entities.keys() {
-                                assert!(
-                                    num < ENTITYNUM_NONE,
-                                    "entity {num} not below ENTITYNUM_NONE"
-                                );
-                            }
+                        for &num in s.entities.keys() {
                             assert!(
-                                s.entities.len() < MAX_GENTITIES,
-                                "{} entities in snapshot {message_num}",
-                                s.entities.len()
+                                num < ENTITYNUM_NONE,
+                                "entity {num} not below ENTITYNUM_NONE"
                             );
-                            max_entities = max_entities.max(s.entities.len());
-                            for &cn in s.clients.keys() {
-                                assert!(cn < 64, "client index {cn}");
-                            }
-                            max_clients = max_clients.max(s.clients.len());
-                            let o = s.ps.origin(p);
-                            assert!(o.iter().all(|c| c.abs() < 65536.0), "origin {o:?}");
-                            // The worked example of docs/protocol-1.1.md, "A decoded frame":
-                            // stats[3] = 63 is "no teammate".
-                            assert_eq!(s.ps.arrays.stats, [0, 0, 0, 63, 0, 1]);
-                            assert!(s.ps.arrays.ammo.iter().all(|&v| v == 0));
-                            assert!(s.ps.arrays.ammoclip.iter().all(|&v| v == 0));
-                            // The server's own spectator wire rests on this (`ClientSim::to_wire`).
-                            for f in [
-                                "viewHeightCurrent",
-                                "viewHeightTarget",
-                                "groundEntityNum",
-                                "gravity",
-                                "pm_flags",
-                                "legsAnim",
-                                "serverCursorHintString",
-                            ] {
-                                assert_eq!(s.ps.field_i32(p, f), 0, "{f} in {message_num}");
-                            }
-                            valid_count += 1;
-                            times.push(s.server_time.raw());
                         }
+                        assert!(
+                            s.entities.len() < MAX_GENTITIES,
+                            "{} entities in snapshot {message_num}",
+                            s.entities.len()
+                        );
+                        max_entities = max_entities.max(s.entities.len());
+                        for &cn in s.clients.keys() {
+                            assert!(cn < 64, "client index {cn}");
+                        }
+                        max_clients = max_clients.max(s.clients.len());
+                        let o = s.ps.origin(p);
+                        assert!(o.iter().all(|c| c.abs() < 65536.0), "origin {o:?}");
+                        // The worked example of docs/protocol-1.1.md, "A decoded frame":
+                        // stats[3] = 63 is "no teammate".
+                        assert_eq!(s.ps.arrays.stats, [0, 0, 0, 63, 0, 1]);
+                        assert!(s.ps.arrays.ammo.iter().all(|&v| v == 0));
+                        assert!(s.ps.arrays.ammoclip.iter().all(|&v| v == 0));
+                        // The server's own spectator wire rests on this (`ClientSim::to_wire`).
+                        for f in [
+                            "viewHeightCurrent",
+                            "viewHeightTarget",
+                            "groundEntityNum",
+                            "gravity",
+                            "pm_flags",
+                            "legsAnim",
+                            "serverCursorHintString",
+                        ] {
+                            assert_eq!(s.ps.field_i32(p, f), 0, "{f} in {message_num}");
+                        }
+                        valid_count += 1;
+                        times.push(s.server_time.raw());
                         // The snapshot is the message's last op; huffman padding follows.
                         saw_snapshot = true;
                         break;
@@ -960,7 +998,7 @@ pub(crate) mod tests {
                         r.read_big_string();
                     }
                     SVC_SNAPSHOT => {
-                        ring.parse_into(&mut r, p, message_num).unwrap();
+                        ring.parse_into(&mut r, p, message_num).unwrap().unwrap();
                         break;
                     }
                     SVC_EOF => break,
@@ -984,26 +1022,26 @@ pub(crate) mod tests {
             let a: Snapshot = Snapshot {
                 message_num: 10,
                 server_time: Msec::from_raw(t),
-                valid: true,
                 ps: PlayerState::null(p),
                 ..Default::default()
             };
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write(&mut w, p, None, &a, &HashMap::new());
-            let d = w.finish();
+            let d = w.finish(&h);
             let mut ring = SnapshotRing::new();
             let s = ring
                 .parse_into(&mut MsgReader::new(&d, &h), p, 10)
                 .unwrap()
+                .unwrap()
                 .clone();
             assert_eq!(s.server_time.raw(), t);
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write(&mut w, p, None, &s, &HashMap::new());
-            assert_eq!(w.finish(), d);
+            assert_eq!(w.finish(&h), d);
         }
         let mut ring = SnapshotRing::new();
-        ring.insert(snap(1, -1, i32::MAX - 20, true));
-        ring.insert(snap(2, 1, i32::MIN + 29, true));
+        ring.insert(snap(1, -1, i32::MAX - 20));
+        ring.insert(snap(2, 1, i32::MIN + 29));
         let (old, new) = (ring.get(1).unwrap(), ring.get(2).unwrap());
         assert_eq!(new.server_time.since(old.server_time), 50);
         assert!(new.server_time < old.server_time);
@@ -1027,18 +1065,16 @@ pub(crate) mod tests {
         let mut a: Snapshot = Snapshot {
             message_num: 10,
             server_time: Msec::from_raw(48_000),
-            valid: true,
             ps: ps.clone(),
             ..Default::default()
         };
         a.clients.insert(0, ClientState::named(p, 0, 3, "vcod"));
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &a, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 10).unwrap();
-        assert!(s.valid);
+        let s = ring.parse_into(&mut r, p, 10).unwrap().unwrap();
         assert_eq!(s.delta_num, -1);
         assert_eq!(s.server_time, Msec::from_raw(48_000));
         assert_eq!(s.ps.origin(p)[0], 384.0);
@@ -1053,19 +1089,17 @@ pub(crate) mod tests {
         let mut b: Snapshot = Snapshot {
             message_num: 11,
             server_time: Msec::from_raw(48_050),
-            valid: true,
             ps: ps.clone(),
             ..Default::default()
         };
         b.clients.insert(0, ClientState::named(p, 0, 3, "bob"));
         b.clients.insert(3, ClientState::named(p, 3, 1, "eve"));
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &b, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 11).unwrap();
-        assert!(s.valid);
+        let s = ring.parse_into(&mut r, p, 11).unwrap().unwrap();
         assert_eq!(s.clients[&0].name(p), "bob");
         assert_eq!(s.clients[&3].name(p), "eve");
         assert!(!r.is_overflowed());
@@ -1079,18 +1113,16 @@ pub(crate) mod tests {
         let mut c: Snapshot = Snapshot {
             message_num: 12,
             server_time: Msec::from_raw(48_100),
-            valid: true,
             ps: ps.clone(),
             ..Default::default()
         };
         c.clients.insert(3, eve_cleared);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &c, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
-        let s = ring.parse_into(&mut r, p, 12).unwrap();
-        assert!(s.valid);
+        let s = ring.parse_into(&mut r, p, 12).unwrap().unwrap();
         assert_eq!(s.clients.keys().copied().collect::<Vec<_>>(), vec![3]);
         assert_eq!(s.clients[&3].name(p), "eve");
         assert_eq!(s.clients[&3].field_i32(p, "team"), 0);
@@ -1106,7 +1138,6 @@ pub(crate) mod tests {
         let mut base: Snapshot = Snapshot {
             message_num: 10,
             server_time: Msec::from_raw(1000),
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
@@ -1118,7 +1149,6 @@ pub(crate) mod tests {
         let mut to: Snapshot = Snapshot {
             message_num: 11,
             server_time: Msec::from_raw(1050),
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
@@ -1126,18 +1156,17 @@ pub(crate) mod tests {
         to.clients.insert(1, ClientState::named(p, 1, 3, "robert"));
         to.clients.insert(3, ClientState::named(p, 3, 3, "dave"));
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &HashMap::new());
 
         let mut ring = SnapshotRing::new();
         ring.insert(base.clone());
         // finish(), not into_ops(): MsgReader::new always block-decompresses,
         // so the reader needs huffman-coded bytes, not the plain wire bits.
-        let bytes = w.finish();
+        let bytes = w.finish(&h);
         let mut r = MsgReader::new(&bytes, &h);
-        let got = ring.parse_into(&mut r, p, 11).unwrap().clone();
+        let got = ring.parse_into(&mut r, p, 11).unwrap().unwrap().clone();
 
-        assert!(got.valid, "delta frame resolved its base");
         assert_eq!(got.delta_num, 10);
         assert_eq!(
             got.clients.keys().copied().collect::<Vec<_>>(),
@@ -1171,7 +1200,6 @@ pub(crate) mod tests {
         let mut base: Snapshot = Snapshot {
             message_num: 20,
             server_time: Msec::from_raw(2000),
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
@@ -1186,7 +1214,6 @@ pub(crate) mod tests {
         let mut to: Snapshot = Snapshot {
             message_num: 21,
             server_time: Msec::from_raw(2050),
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
@@ -1194,7 +1221,7 @@ pub(crate) mod tests {
         to.entities.insert(5, ent(555));
         to.entities.insert(7, ent(700));
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &baselines);
         let bits = w.bits_written();
 
@@ -1203,11 +1230,10 @@ pub(crate) mod tests {
         ring.insert(base.clone());
         // finish(), not into_ops(): MsgReader::new always block-decompresses,
         // so the reader needs huffman-coded bytes, not the plain wire bits.
-        let bytes = w.finish();
+        let bytes = w.finish(&h);
         let mut r = MsgReader::new(&bytes, &h);
-        let got = ring.parse_into(&mut r, p, 21).unwrap().clone();
+        let got = ring.parse_into(&mut r, p, 21).unwrap().unwrap().clone();
 
-        assert!(got.valid);
         assert_eq!(
             got.entities.keys().copied().collect::<Vec<_>>(),
             vec![4, 5, 7]
@@ -1231,9 +1257,9 @@ pub(crate) mod tests {
 
         // Against a writer of the terminator alone, not a bit count: bits_written() rounds a
         // pure-bits write up to the next byte.
-        let mut w2 = MsgWriter::new(&h);
+        let mut w2 = MsgWriter::new();
         write_packet_entities(&mut w2, p, Some(&base.entities), &base.entities, &baselines);
-        let mut w_ref = MsgWriter::new(&h);
+        let mut w_ref = MsgWriter::new();
         w_ref.write_bits(ENTITYNUM_NONE as i32, GENTITYNUM_BITS as i32);
         assert_eq!(
             w2.into_ops(),
@@ -1246,14 +1272,13 @@ pub(crate) mod tests {
     #[should_panic(expected = "not below ENTITYNUM_WORLD")]
     fn write_packet_entities_rejects_a_number_at_entitynum_world() {
         let p = &PROTOCOL_V1;
-        let h = Huffman::new();
         let ent = |x: i32| {
             let mut e = EntityState::null(p);
             let o0 = EntityState::field_index(p, "pos.trBase[0]").unwrap();
             e.fields[o0] = x;
             e
         };
-        let mut to = BTreeMap::new();
+        let mut to = EntityMap::new();
         for &num in &[
             32u32,
             ENTITYNUM_WORLD - 1,
@@ -1264,7 +1289,7 @@ pub(crate) mod tests {
             to.insert(num, ent(num as i32));
         }
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_packet_entities(&mut w, p, None, &to, &HashMap::new());
     }
 
@@ -1272,21 +1297,18 @@ pub(crate) mod tests {
     #[should_panic(expected = "out of the u8 wire range")]
     fn write_rejects_a_zero_delta_offset() {
         let p = &PROTOCOL_V1;
-        let h = Huffman::new();
         let base: Snapshot = Snapshot {
             message_num: 5,
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
         let to: Snapshot = Snapshot {
             message_num: 5,
-            valid: true,
             ps: PlayerState::null(p),
             ..Default::default()
         };
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &HashMap::new());
     }
 
@@ -1322,7 +1344,7 @@ pub(crate) mod tests {
                     }
                     SVC_SNAPSHOT => {
                         let s = ring.parse_into(&mut r, p, message_num).unwrap();
-                        if s.valid {
+                        if let Some(s) = s {
                             found = Some(s.clone());
                         }
                         break;
@@ -1334,13 +1356,15 @@ pub(crate) mod tests {
         let cap = found.expect("capture holds no valid snapshot");
         assert!(!cap.clients.is_empty(), "no clientStates in the snapshot");
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &cap, &HashMap::new());
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut out_ring = SnapshotRing::new();
         let mut r = MsgReader::new(&d, &h);
-        let back = out_ring.parse_into(&mut r, p, cap.message_num).unwrap();
-        assert!(back.valid);
+        let back = out_ring
+            .parse_into(&mut r, p, cap.message_num)
+            .unwrap()
+            .unwrap();
         assert!(!r.is_overflowed());
 
         assert_eq!(back.server_time, cap.server_time);
@@ -1411,7 +1435,11 @@ pub(crate) mod tests {
                         let start_bits = r.bits_read();
                         assert_eq!(start_bits % 8, 0, "frame body starts byte-aligned");
 
-                        let snap = ring.parse_into(&mut r, p, message_num).unwrap().clone();
+                        let snap = ring
+                            .parse_into(&mut r, p, message_num)
+                            .unwrap()
+                            .unwrap()
+                            .clone();
                         let end_bits = r.bits_read();
                         each(&snap);
 
@@ -1425,7 +1453,7 @@ pub(crate) mod tests {
                             None
                         };
 
-                        let mut w = MsgWriter::new(&h);
+                        let mut w = MsgWriter::new();
                         write(&mut w, p, base.as_ref(), &snap, &gs.baselines);
                         let re = w.into_ops();
 

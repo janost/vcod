@@ -80,6 +80,8 @@ rects placed by their screen alignment
   `net_disconnect` icon show when the server stops running cmds;
   `cg_drawLagometer` draws the lagometer. A changed `name`, `rate` or
   `snaps` goes out as `userinfo` (cod2-protocol.md 18).
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Our own body is predicted through the server's own pmove and weapon
   code: the sight's rise, zoom and clips, shots and reloads at the frame
   rate, retail's error decay, first-person bob and lean, mantles, and
@@ -119,8 +121,8 @@ rects placed by their screen alignment
   (9.14).
 - The `effect_zfeather*` sprites fade into the world behind them (9.5).
 
-**HUD.** The playerstate's hudelems and the stock `hud.menu`
-([cod2-hud.md](../research/cod2-hud.md)):
+**HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
+mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
@@ -187,7 +189,9 @@ eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
 at the rechamber. A shot's flash waits for its body's next draw, as
 retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
-players, our own body's in first person too (6.9).
+players, our own body's in first person too (6.9). An effect's light and a
+rocket's light the walls, the props, the players and the gun
+(cod2-materials.md 9.15).
 
 **Voice chat** ([cod2-voice.md](../research/cod2-voice.md)). `+talk` (Z)
 sends the microphone through the system's libspeex (narrowband at
@@ -421,6 +425,6 @@ a GPU, and sound and voice chat have not been compared by ear.
   specular and detail maps, and the map script's fog. It runs no game.
 - `vcod --game cod2 --net-probe ip:port` joins headless and prints a line
   a second; `--probe-team` / `--probe-weapon` play a 16 s scripted loop.
-  `VCOD_COD2_RECORD=<dir>/<name>` records the run.
+  `VCOD_PROBE_RECORD=<dir>/<name>` records the run.
 - `vcod --game cod2 --probe-demo <file.dm_1> [--probe-timedemo]` plays a
   demo headless.

@@ -97,6 +97,9 @@ pub const DEFORM_COD4_REFLEX: u32 = 2;
 /// vertices `dynamic_model.wgsl` waves (`cod4_flag.wgsl`) and whose sun
 /// takes `|N.L|` (cod4-world.md 3.4).
 pub const DEFORM_COD4_FLAG: u32 = 3;
+/// `StageParams::deform_kinds[3]`: `rgbGen entity` or `oneMinusEntity`. The tint is the colour
+/// with a zero `shaderRGBA`; a white one's is white less it.
+pub const DEFORM_ENTITY_RGB: u32 = 4;
 
 /// No blend, an alpha or a premultiplied one. An additive stage adds light, and
 /// a filter tints what the shadow mask has already darkened.
@@ -216,6 +219,9 @@ pub(crate) fn stage_params(
         RgbGen::LightingDiffuse => flags |= STAGE_FLAG_TINT_LIGHT | STAGE_FLAG_LIT,
         // the entity's shaderRGBA, which no stock entity material reads
         RgbGen::LightingPrecalc => {}
+        // Zero on the world's and the 2D entity too (cod11-shader-scripts.md 3).
+        RgbGen::Entity => rgb = [0.0; 3],
+        RgbGen::OneMinusEntity => {}
         RgbGen::Const(c) => rgb = *c,
         RgbGen::ConstLighting(c) => {
             flags |= STAGE_FLAG_TINT_LIGHT;
@@ -366,12 +372,17 @@ pub(crate) fn stage_params(
         p.deform[i] = rec;
         p.deform_ext[i] = ext;
     }
+    if matches!(st.rgb_gen, RgbGen::Entity | RgbGen::OneMinusEntity) {
+        p.deform_kinds[3] = DEFORM_ENTITY_RGB;
+    }
     match shader.sprite {
         Some(Sprite::Auto) => flags |= STAGE_FLAG_AUTOSPRITE,
         Some(Sprite::Auto2) => flags |= STAGE_FLAG_AUTOSPRITE2,
         None => {}
     }
-    if shader.nofog {
+    // a CoD2 multiply decal's own stage; the one after it has the fog
+    let fogs_next = shader.vertex_multiply && idx + 1 < shader.stages.len();
+    if shader.nofog || fogs_next {
         flags |= STAGE_FLAG_NOFOG;
     }
     if matches!(st.blend, Some((_, BlendFactor::One))) {
@@ -408,7 +419,7 @@ pub(crate) fn stage_params(
                 f32::from(u8::from(c.normal_map)),
                 f32::from(u8::from(ambient)),
                 f32::from(u8::from(c.sun_shadow)),
-                0.0,
+                f32::from(u8::from(c.glass)),
             ];
         }
     }
@@ -532,6 +543,8 @@ pub(super) enum StageVariant {
     /// A CoD2 multiply decal (`Material::vertex_multiply`): fs_multiply's
     /// factor times the framebuffer, no depth write.
     Multiply,
+    /// [`Self::Multiply`]'s second stage on CoD2: the fog the factor darkened, added back.
+    MultiplyFog,
     /// A CoD4 `distfalloff` stage (`Material::falloff`): (DstColor,
     /// SrcColor), twice the colour times the framebuffer, no depth write.
     Multiply2x,
@@ -545,7 +558,7 @@ pub(super) enum StageVariant {
     /// no depth write.
     BlendUnder,
 }
-pub(super) const STAGE_VARIANTS: usize = 12;
+pub(super) const STAGE_VARIANTS: usize = 13;
 /// `StageVariant`s in discriminant order, the stage pipeline table's index.
 pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Opaque,
@@ -556,6 +569,7 @@ pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::AdditiveFixedDepthWrite,
     StageVariant::AdditiveFadedDepthWrite,
     StageVariant::Multiply,
+    StageVariant::MultiplyFog,
     StageVariant::Multiply2x,
     StageVariant::AdditiveInvDst,
     StageVariant::Filter,
@@ -613,6 +627,7 @@ pub(super) fn stage_variant_state(
             }),
             false,
         ),
+        StageVariant::MultiplyFog => ("fs_multiply_fog", Some(one_one), false),
         // src * a * (1 - dst) + dst; the destination alpha stays
         StageVariant::AdditiveInvDst => (
             "fs_stage_premul",
@@ -879,7 +894,10 @@ pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVarian
     let st = &sh.stages[idx];
     let variant = match cs.class {
         DrawClass::Opaque => StageVariant::Opaque,
-        _ if sh.vertex_multiply => StageVariant::Multiply,
+        _ if sh.vertex_multiply => match idx {
+            0 => StageVariant::Multiply,
+            _ => StageVariant::MultiplyFog,
+        },
         _ if sh.falloff.is_some_and(|f| f.kind == FalloffKind::Distance) => {
             StageVariant::Multiply2x
         }

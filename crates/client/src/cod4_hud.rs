@@ -479,7 +479,7 @@ impl Cod4Hud {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
-            for d in self.weapon_info(l, s, snap, now) {
+            for d in self.weapon_info(l, s, snap, &env, now) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }

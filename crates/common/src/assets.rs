@@ -792,6 +792,7 @@ fn extension(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::testing::make_pk3;
 
     fn err_of<T>(r: Result<T>) -> String {
         match r {
@@ -1080,18 +1081,6 @@ mod tests {
         assert!(decode_image(".jpg", jpg.get_ref()).is_err());
     }
 
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &[u8])]) {
-        use std::io::Write;
-        let f = std::fs::File::create(dir.join(file)).unwrap();
-        let mut z = zip::ZipWriter::new(f);
-        let opts = zip::write::SimpleFileOptions::default();
-        for (name, content) in entries {
-            z.start_file(*name, opts).unwrap();
-            z.write_all(content).unwrap();
-        }
-        z.finish().unwrap();
-    }
-
     #[test]
     fn parses_shader_scripts() {
         let script = br#"
@@ -1291,7 +1280,7 @@ gfx/effects/second_stage_only
             dir.path(),
             "pak0.pk3",
             &[
-                ("scripts/test.shader", script),
+                ("scripts/test.shader", &script[..]),
                 ("textures/x/real@img.tga", tga),
             ],
         );
@@ -1664,7 +1653,7 @@ gfx/effects/second_stage_only
         make_pk3(
             dir.path(),
             "pak0.pk3",
-            &[("skins/a.tga", b"not a tga"), ("skins/a.dds", &dds)],
+            &[("skins/a.tga", &b"not a tga"[..]), ("skins/a.dds", &dds)],
         );
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
         let img = load_skin_image(&fs, "a.tga");

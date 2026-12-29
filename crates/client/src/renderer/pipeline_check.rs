@@ -26,16 +26,6 @@ pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> 
 /// unseen. A test that draws through a helper outside `renderer` is not found.
 #[test]
 fn every_test_that_draws_is_in_the_render_gate() {
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                rust_files(&p, out);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                out.push(p);
-            }
-        }
-    }
     let root = std::path::Path::new(vcod_common::manifest_dir!());
     let gate = std::fs::read_to_string(root.join("../../tools/render_gate.sh")).unwrap();
     let words = |var: &str| -> Vec<&str> {
@@ -45,8 +35,7 @@ fn every_test_that_draws_is_in_the_render_gate() {
     };
     let (gpu, live) = (words("\ngpu_tests=("), words("\nlive_tests=("));
     let src = root.join("src");
-    let mut files = Vec::new();
-    rust_files(&src, &mut files);
+    let files = vcod_common::testing::rust_files(&src);
     let mut seen = 0;
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().with_extension("");
@@ -212,6 +201,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         },
         DynamicModelInstance {
             model: handle,
@@ -220,6 +210,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: Some(2.0),
             lod_scale: 0.0,
+            white: false,
         },
     ]);
     let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
@@ -256,6 +247,11 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             .is_some_and(Option::is_some),
         "the <default> quad binds *default"
     );
+    assert!(r.census().sky > 0, "the sky draws");
+    r.fast_sky = true;
+    draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
+    assert_clean(&errors, "CoD1 mp_carentan frame, r_fastsky");
+    assert_eq!(r.census().sky, 0, "r_fastsky draws neither box nor dome");
 }
 
 /// With `VCOD_C1_SHOTS=<dir>`, a frame the app drew writes there as
@@ -306,6 +302,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
             light_origin: at.0,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         }]);
         let mut shot = |direct: bool, prepass: bool| {
             r.swap_direct = direct;
@@ -422,6 +419,7 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         light_origin: at,
         shader_time: None,
         lod_scale,
+        white: false,
     };
     r.set_dynamic_models(&[debris(0.0), debris(2.0)]);
     draw_view(&mut r, eye, yaw);
@@ -855,6 +853,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     let view_proj =
         crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
@@ -953,6 +952,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         light_origin: Vec3::from(o) + fwd * 60.0 + Vec3::Z * 40.0,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let above = (Vec3::new(600.0, 400.0, 900.0), 225.0);
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
@@ -1533,6 +1533,7 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
         light_origin: eye,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let skinned = shot(&mut r);
     assert_clean(&errors, "CoD1 lazy model frame");
@@ -1845,6 +1846,7 @@ fn cod1_vc_shadows_entity_casters_shot() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     // both shots darken with the sun keep, which lands a busy machine's
     // frames after the first shadowed one

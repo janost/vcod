@@ -20,14 +20,14 @@ pub(super) struct LobMemo {
 /// What a flight meets besides the thrower: which submodels clip and where the movers and
 /// vehicles hold them, and a `bas` base's models. Not in it: the entity number of a
 /// submodel's brushes (`CollisionWorld::set_model_entity`), which only a map spawn sets.
-struct WorldKey {
+pub(super) struct WorldKey {
     linked: Vec<bool>,
     placements: Vec<u32>,
     models: Vec<PlacedModel>,
 }
 
 impl WorldKey {
-    fn of(world: &CollisionWorld, models: &[PlacedModel]) -> WorldKey {
+    pub(super) fn of(world: &CollisionWorld, models: &[PlacedModel]) -> WorldKey {
         WorldKey {
             linked: (0..world.model_count())
                 .map(|m| world.model_linked(m))
@@ -37,7 +37,7 @@ impl WorldKey {
         }
     }
 
-    fn holds(&self, world: &CollisionWorld, models: &[PlacedModel]) -> bool {
+    pub(super) fn holds(&self, world: &CollisionWorld, models: &[PlacedModel]) -> bool {
         self.placements == world.placements()
             && self.linked.len() == world.model_count()
             && self

@@ -8,11 +8,11 @@ pub use fuzz::{fuzz, fuzz_files};
 use crate::game_dir::Home;
 use crate::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, install_protocol};
 use crate::pk3::Pk3Fs;
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashMap};
 use std::ffi::OsString;
 use std::io::Write;
 use std::path::{Path, PathBuf};
-use std::sync::Mutex;
+use std::sync::{LazyLock, Mutex, PoisonError};
 
 /// Comma list of installs whose absence fails a test instead of skipping it.
 pub const REQUIRE: &str = "VCOD_REQUIRE_INSTALL";
@@ -108,12 +108,34 @@ pub fn home_of(fs: &Pk3Fs) -> Home {
     main.and_then(Path::parent).unwrap_or(Path::new("")).into()
 }
 
-/// `fs` opened from `dir`, or a panic naming `dir`: the var that named it
-/// is set, so an open error or an empty search path is a broken install.
-fn opened(dir: &Path, fs: anyhow::Result<Pk3Fs>) -> Pk3Fs {
-    let fs = fs.unwrap_or_else(|e| panic!("{}: {e:#}", dir.display()));
-    assert!(fs.paks().next().is_some(), "{}: no paks", dir.display());
-    fs
+/// Which paks of a directory a helper searches.
+#[derive(Clone, Copy, PartialEq, Eq, Hash)]
+enum Search {
+    All,
+    Vanilla,
+    IwdStock,
+}
+
+/// `dir`'s search path, parsed once a process, or a panic naming `dir`: the var
+/// that named it is set, so an open error or an empty one is a broken install.
+fn opened(dir: &Path, search: Search) -> Pk3Fs {
+    type Parsed = HashMap<(PathBuf, Search), Pk3Fs>;
+    static PARSED: LazyLock<Mutex<Parsed>> = LazyLock::new(Mutex::default);
+    // A broken install's panic leaves nothing behind, so the next caller names it too.
+    let mut parsed = PARSED.lock().unwrap_or_else(PoisonError::into_inner);
+    let fs = parsed
+        .entry((dir.to_path_buf(), search))
+        .or_insert_with(|| {
+            let fs = match search {
+                Search::All => Pk3Fs::open(dir),
+                Search::Vanilla => Pk3Fs::open_search(dir, None, None, true),
+                Search::IwdStock => Pk3Fs::open_iwd_stock(dir),
+            };
+            let fs = fs.unwrap_or_else(|e| panic!("{}: {e:#}", dir.display()));
+            assert!(fs.paks().next().is_some(), "{}: no paks", dir.display());
+            fs
+        });
+    fs.reopened()
 }
 
 /// The shortest of three runs of `f`, for a check that work is not
@@ -137,7 +159,7 @@ pub fn game_dir() -> PathBuf {
 /// `None` without `COD_DIR`; callers return early so the run stays green.
 pub fn game_fs() -> Option<Pk3Fs> {
     let dir = install_root("COD_DIR", "cod1", "main")?.join("main");
-    Some(opened(&dir, Pk3Fs::open(&dir)))
+    Some(opened(&dir, Search::All))
 }
 
 /// [`game_fs`] for a test that reads only 1.1's 12 stock maps and their models. `None` at a UO
@@ -149,7 +171,7 @@ pub fn stock_maps_fs() -> Option<Pk3Fs> {
         return None;
     }
     let dir = root.join("main");
-    Some(opened(&dir, Pk3Fs::open(&dir)))
+    Some(opened(&dir, Search::All))
 }
 
 /// A CoD2 install's stock `main/` iwds ([`Pk3Fs::open_iwd_stock`]), from `$COD2_DIR`; `None`
@@ -158,7 +180,7 @@ pub fn cod2_fs() -> Option<Pk3Fs> {
     let root = install_root("COD2_DIR", "cod2", "main")?;
     crate::iwi::load_wavelet_tables(&root);
     let dir = root.join("main");
-    Some(opened(&dir, Pk3Fs::open_iwd_stock(&dir)))
+    Some(opened(&dir, Search::IwdStock))
 }
 
 /// `fs` when it is 1.1's install, else `None` (UO's `main/` is 1.5's,
@@ -205,7 +227,7 @@ pub fn game_fs_15() -> Option<Pk3Fs> {
 /// a third-party pak in `main/` cannot move them.
 pub fn stock_fs() -> Option<Pk3Fs> {
     let dir = install_root("COD_DIR", "cod1", "main")?.join("main");
-    Some(opened(&dir, Pk3Fs::open_search(&dir, None, None, true)))
+    Some(opened(&dir, Search::Vanilla))
 }
 
 /// [`stock_fs`] when the install is 1.1's, as [`game_fs_11`].
@@ -225,7 +247,7 @@ pub fn uo_fs() -> Option<Pk3Fs> {
         skip("uo", "COD_DIR has no uo/");
         return None;
     }
-    Some(opened(&dir, Pk3Fs::open(&dir)))
+    Some(opened(&dir, Search::All))
 }
 
 /// `path` off `fs`, a file every install of the game ships (a stock map):
@@ -403,7 +425,11 @@ pub fn fixture_frames(
                     commands.push(r.read_big_string());
                 }
                 SVC_SNAPSHOT => {
-                    let snap = ring.parse_into(&mut r, p, message_num).unwrap().clone();
+                    let snap = ring
+                        .parse_into(&mut r, p, message_num)
+                        .unwrap()
+                        .unwrap()
+                        .clone();
                     out.push(Frame {
                         commands: std::mem::take(&mut commands),
                         snapshot: snap,
@@ -557,6 +583,37 @@ pub fn pk3_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
         w.write_all(bytes).unwrap();
     }
     w.finish().unwrap().into_inner()
+}
+
+/// Every `.rs` file under `dir`, past build output and hidden folders.
+pub fn rust_files(dir: &Path) -> Vec<PathBuf> {
+    let mut out = Vec::new();
+    let entries = std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display()));
+    for entry in entries {
+        let path = entry.expect("dir entry").path();
+        let name = path.file_name().unwrap().to_string_lossy();
+        if path.is_dir() {
+            if name != "target" && !name.starts_with('.') {
+                out.extend(rust_files(&path));
+            }
+        } else if path.extension().is_some_and(|e| e == "rs") {
+            out.push(path);
+        }
+    }
+    out
+}
+
+/// FNV-1a over `words`, each xored in whole: the digest a pin keeps of an output's bits.
+pub fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
+    words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
+        (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
+/// [`pk3_with`] written to `dir/file`.
+pub fn make_pk3(dir: &Path, file: &str, entries: &[(&str, impl AsRef<[u8]>)]) {
+    let entries: Vec<(&str, &[u8])> = entries.iter().map(|(n, b)| (*n, b.as_ref())).collect();
+    std::fs::write(dir.join(file), pk3_with(&entries)).unwrap();
 }
 
 #[cfg(test)]

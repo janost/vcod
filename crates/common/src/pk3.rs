@@ -206,7 +206,7 @@ pub struct Pk3Fs {
     /// `localized_*` one, which sits under every directory.
     pak_dir: Vec<Option<usize>>,
     /// The directories' own files.
-    loose: loose::Loose,
+    loose: Arc<loose::Loose>,
     /// `pack->referenced`, set by a read (see `referenced_paks`).
     referenced: Vec<AtomicBool>,
     /// [`Self::set_surfs_unflagged`]: an `xmodelsurfs/` read flags nothing.
@@ -215,12 +215,12 @@ pub struct Pk3Fs {
     /// "Loose files").
     fake_checksum: AtomicI32,
     // lowercased entry path -> (archive index, entry index in that zip)
-    index: HashMap<String, (usize, usize)>,
+    index: Arc<HashMap<String, (usize, usize)>>,
     // Same with '@' normalized to '_'; BSP material names sometimes spell the
     // '@' surface-type separator as '_'. Consulted when the exact lookup misses.
-    alias_index: HashMap<String, (usize, usize)>,
+    alias_index: Arc<HashMap<String, (usize, usize)>>,
     /// `index` without the paks of `distrusted`, for the paths where one of them is on top.
-    trusted_index: HashMap<String, (usize, usize)>,
+    trusted_index: Arc<HashMap<String, (usize, usize)>>,
     /// Parallel to `archives`: a server sent it and `lists` do not use it.
     distrusted: Vec<bool>,
     sent: sent::SentPaks,
@@ -875,14 +875,14 @@ impl Pk3Fs {
             found,
             lists,
             pak_dir,
-            loose,
+            loose: Arc::new(loose),
             paks,
             referenced,
             surfs_unflagged: AtomicBool::new(false),
             fake_checksum: AtomicI32::new(0),
-            index,
-            alias_index,
-            trusted_index,
+            index: Arc::new(index),
+            alias_index: Arc::new(alias_index),
+            trusted_index: Arc::new(trusted_index),
             distrusted,
             sent,
             open,
@@ -891,6 +891,33 @@ impl Pk3Fs {
             game,
             assets: Default::default(),
         })
+    }
+
+    /// This search path as its open left it, the parsed paks shared and the disk not read.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn reopened(&self) -> Self {
+        Self {
+            dirs: self.dirs.clone(),
+            archives: self.archives.clone(),
+            found: self.found.clone(),
+            lists: self.lists.clone(),
+            paks: self.paks.clone(),
+            pak_dir: self.pak_dir.clone(),
+            loose: self.loose.clone(),
+            referenced: self.paks.iter().map(|_| AtomicBool::new(false)).collect(),
+            surfs_unflagged: AtomicBool::new(false),
+            fake_checksum: AtomicI32::new(0),
+            index: self.index.clone(),
+            alias_index: self.alias_index.clone(),
+            trusted_index: self.trusted_index.clone(),
+            distrusted: self.distrusted.clone(),
+            sent: self.sent.clone(),
+            open: self.open.clone(),
+            overlay: HashMap::new(),
+            vanilla: self.vanilla,
+            game: self.game,
+            assets: Default::default(),
+        }
     }
 
     /// Whether the search path was opened `--vanilla`.
@@ -1086,13 +1113,13 @@ impl Pk3Fs {
             lists: ServerPaks::default(),
             paks: Vec::new(),
             pak_dir: Vec::new(),
-            loose: loose::Loose::off(),
+            loose: loose::Loose::off().into(),
             referenced: Vec::new(),
             surfs_unflagged: AtomicBool::new(false),
             fake_checksum: AtomicI32::new(0),
-            index: HashMap::new(),
-            alias_index: HashMap::new(),
-            trusted_index: HashMap::new(),
+            index: Default::default(),
+            alias_index: Default::default(),
+            trusted_index: Default::default(),
             distrusted: Vec::new(),
             sent: sent::SentPaks::default(),
             open: Vec::new(),
@@ -1470,18 +1497,7 @@ fn flags_reference(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &str)]) {
-        let f = std::fs::File::create(dir.join(file)).unwrap();
-        let mut z = zip::ZipWriter::new(f);
-        let opts = zip::write::SimpleFileOptions::default();
-        for (name, content) in entries {
-            z.start_file(*name, opts).unwrap();
-            z.write_all(content.as_bytes()).unwrap();
-        }
-        z.finish().unwrap();
-    }
+    use crate::testing::make_pk3;
 
     /// An install and a mod copied with other cases: found, searched, and a
     /// download for the server's spelling lands in the folder that is there.
@@ -2481,6 +2497,10 @@ mod tests {
         assert_eq!(refs, ["pak0"]);
         fs.touch("c.shader");
         assert_eq!(fs.referenced_paks().len(), 1);
+        assert!(
+            fs.reopened().referenced_paks().is_empty(),
+            "a reopened path starts unreferenced"
+        );
     }
 
     #[test]

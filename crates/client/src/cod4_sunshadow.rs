@@ -28,8 +28,6 @@ pub(crate) const SAMPLER_BINDING: u32 = 20;
 /// left.
 pub(crate) const SPOT_X: u32 = PARTITION;
 const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// The world vertex's stride (`mapworld::DrawVert`).
-const VERTEX_STRIDE: u64 = 44;
 
 /// cod4_sunshadow_recv.wgsl's `SunShadow`.
 #[repr(C)]
@@ -721,11 +719,9 @@ impl SunShadowPass {
                     module: &module,
                     entry_point: Some("vs_cast"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_STRIDE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                    })],
+                    buffers: &[Some(gpu_util::world_vertex_layout(
+                        &gpu_util::WORLD_VERTEX_ATTRS,
+                    ))],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
@@ -1126,7 +1122,7 @@ impl SunShadowPass {
         self.tris = (drawn, c.tris);
     }
 
-    /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b3d0, cod4-world.md 9.10, 3.6). Call
+    /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b0b0, cod4-world.md 9.10, 3.6). Call
     /// before [`Self::encode`] each frame.
     pub fn pick_smodel_lods(&mut self, casters: Option<&Casters>, eye: Vec3, ramp: (f32, f32)) {
         self.picks.clear();
@@ -1585,14 +1581,23 @@ pub(crate) mod tests {
         tables.prepare(&device);
         let pass = SunShadowPass::new(&device, &queue, &tables.layout);
         // clip space is the world's
-        let vert = |x: f32, y: f32, z: f32| {
-            let mut v = [0.0f32; VERTEX_STRIDE as usize / 4];
-            v[..5].copy_from_slice(&[x, y, z, (x + 1.0) * 0.5, 0.0]);
-            v
+        let vert = |x: f32, y: f32, z: f32, alpha| vcod_common::mapworld::DrawVert {
+            pos: [x, y, z],
+            uv: [(x + 1.0) * 0.5, 0.0],
+            lm_uv: [0.0; 2],
+            normal: [0.0; 3],
+            color: [255, 255, 255, alpha],
         };
-        let verts: Vec<_> = CUT_TRI_Z
+        // the third's vertex alpha takes its opaque half under the test too
+        let verts: Vec<_> = [(CUT_TRI_Z[0], 255), (CUT_TRI_Z[1], 255), (0.125, 127)]
             .iter()
-            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .flat_map(|&(z, a)| {
+                [
+                    vert(-1.0, -1.0, z, a),
+                    vert(3.0, -1.0, z, a),
+                    vert(-1.0, 3.0, z, a),
+                ]
+            })
             .collect();
         let init = |contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1609,16 +1614,20 @@ pub(crate) mod tests {
         };
         let casters = Casters {
             index_buf: init(
-                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5]),
+                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5, 6, 7, 8]),
                 wgpu::BufferUsages::INDEX,
             ),
             solid: Vec::new(),
-            cuts: vec![(run(0..3), left_clear), (run(3..6), right_clear)],
+            cuts: vec![
+                (run(0..3), left_clear),
+                (run(3..6), right_clear),
+                (run(6..9), left_clear),
+            ],
             bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
-            tris: 2,
+            tris: 3,
             id: 0,
             smodels: Vec::new(),
-            max_draws: 2,
+            max_draws: 3,
         };
         let u = PartitionUniform {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
@@ -1639,7 +1648,7 @@ pub(crate) mod tests {
             rp.set_bind_group(0, &pass.parts[0].1, &[]);
             let pipes = (&pass.solid, &pass.cut);
             let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
-            assert_eq!(tris, 2);
+            assert_eq!(tris, 3);
         }
         draws.borrow().flush(&queue);
         let depth = read_cut_depth(&device, &queue, enc, &target);
@@ -1704,7 +1713,7 @@ pub(crate) mod tests {
             bone_base: 0,
             light_set: 0,
             time_offset: 0.0,
-            _pad: 0,
+            white: 0,
         });
         (
             init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),

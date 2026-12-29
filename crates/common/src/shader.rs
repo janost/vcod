@@ -286,12 +286,14 @@ impl Material {
                 textures.push(TextureBinding {
                     semantic: TexSemantic::Color,
                     image: b.image.clone(),
+                    filter: Default::default(),
                 });
             }
             if st.bundles.iter().any(|b| b.image == ImageRef::Lightmap) {
                 textures.push(TextureBinding {
                     semantic: TexSemantic::Lightmap,
                     image: ImageRef::Lightmap,
+                    filter: Default::default(),
                 });
             }
         }
@@ -1426,15 +1428,23 @@ fn apply_gen(
             }
             2.min(args.len())
         }
-        "entity" if !rgb => {
-            sb.alpha_gen = Some(AlphaGen::Entity);
+        "entity" => {
+            if rgb {
+                sb.rgb_gen = Some(RgbGen::Entity);
+            } else {
+                sb.alpha_gen = Some(AlphaGen::Entity);
+            }
+            1
+        }
+        "oneminusentity" if rgb => {
+            sb.rgb_gen = Some(RgbGen::OneMinusEntity);
             1
         }
         _ => {
             // the forms CoDMP.exe 0x4f8c21..0x4f8e5b knows; any other it warns about
             // and skips, keeping the stage's earlier gen
             let retail_knows: &[&str] = if rgb {
-                &["entity", "oneminusentity", "oneminusvertex"]
+                &["oneminusvertex"]
             } else {
                 &[
                     "constlighting",
@@ -1947,6 +1957,7 @@ fn body_image(body: &[&str]) -> Option<String> {
 mod tests {
     use super::*;
     use crate::sun::SunFile;
+    use crate::testing::make_pk3;
 
     const SAMPLE: &str = r#"
 textures\walls\big // the big wall
@@ -2650,6 +2661,13 @@ textures/sfx/test_water
         let (sh, w) = parse_warned("t\n{\n{\nmap *white\nalphaGen entity\n}\n}");
         assert_eq!(sh.stages[0].alpha_gen, AlphaGen::Entity);
         assert!(w.is_empty());
+        // a mod's skins (0x4f8d11, 0x4f8d30)
+        let (sh, w) = parse_warned(
+            "t\n{\n{\nmap a.tga\nrgbGen entity\n}\n{\nmap a.tga\nrgbGen oneMinusEntity\n}\n}",
+        );
+        let gens = [&sh.stages[0].rgb_gen, &sh.stages[1].rgb_gen];
+        assert_eq!(gens, [&RgbGen::Entity, &RgbGen::OneMinusEntity]);
+        assert!(w.is_empty());
         // UO: the flamethrower's flag, `depthFunc less` (retail keeps lequal)
         // and a noise wave
         let (sh, w) = parse_warned(
@@ -3263,29 +3281,25 @@ textures/sfx/test_water
         );
     }
 
-    fn make_pk3(dir: &std::path::Path, file: &str, script: &str) {
-        use std::io::Write;
-        let f = std::fs::File::create(dir.join(file)).unwrap();
-        let mut z = zip::ZipWriter::new(f);
-        z.start_file("scripts/s.shader", zip::write::SimpleFileOptions::default())
-            .unwrap();
-        z.write_all(script.as_bytes()).unwrap();
-        z.finish().unwrap();
-    }
-
     #[test]
     fn later_archive_wins_and_anonymous_blocks_are_skipped() {
         let dir = tempfile::tempdir().unwrap();
         make_pk3(
             dir.path(),
             "pak0.pk3",
-            "textures/x/dupe\n{\n\t{\n\t\tmap textures/x/a.tga\n\t}\n}\n",
+            &[(
+                "scripts/s.shader",
+                "textures/x/dupe\n{\n\t{\n\t\tmap textures/x/a.tga\n\t}\n}\n",
+            )],
         );
         // the glued `}{` block is a nameless continuation, not a material
         make_pk3(
             dir.path(),
             "pak1.pk3",
-            "textures/x/dupe\n{\n\t{\n\t\tmap textures/x/b.tga\n\t}\n}{\n\tmap $lightmap\n}\n",
+            &[(
+                "scripts/s.shader",
+                "textures/x/dupe\n{\n\t{\n\t\tmap textures/x/b.tga\n\t}\n}{\n\tmap $lightmap\n}\n",
+            )],
         );
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
         let lib = ShaderLib::load(&fs);
@@ -3304,7 +3318,7 @@ textures/sfx/test_water
     #[test]
     fn the_library_parses_once_until_the_cache_clears() {
         let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", "a\n{\n}\n");
+        make_pk3(dir.path(), "pak0.pk3", &[("scripts/s.shader", "a\n{\n}\n")]);
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
         let a = ShaderLib::load(&fs);
         assert!(Arc::ptr_eq(&a, &ShaderLib::load(&fs)));

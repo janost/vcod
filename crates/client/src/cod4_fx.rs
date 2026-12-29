@@ -463,17 +463,21 @@ fn emitter(
             falloff: trail_falloff(a, e),
         });
     }
+    em.cod4 = true;
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
-    if d.elem_type == Some(ElemType::Model) {
-        use crate::fx::efx::Cod4ModelFrame;
-        em.cod4_model = Some(match d.flags & flags::RUN_MASK {
-            0 => Cod4ModelFrame::World,
-            flags::RUN_MASK => Cod4ModelFrame::Offset {
+    if matches!(
+        d.elem_type,
+        Some(ElemType::Model | ElemType::OrientedSprite)
+    ) {
+        use crate::fx::efx::Cod4Frame;
+        em.cod4_frame = Some(match d.flags & flags::RUN_MASK {
+            0 => Cod4Frame::World,
+            flags::RUN_MASK => Cod4Frame::Offset {
                 sphere: d.flags & flags::SPAWN_OFFSET_MASK == flags::SPAWN_OFFSET_SPHERE,
             },
-            _ => Cod4ModelFrame::Effect,
+            _ => Cod4Frame::Effect,
         });
     }
     if !em.emit_fx.is_empty() {
@@ -3041,6 +3045,7 @@ mod tests {
             let now = f64::from(ms) / 1000.0;
             e.entity_fx(&mut fx, &fs, &[looped, spot], &cs, (ms, now), Vec3::ZERO);
         }
+        assert!(e.loopers() <= 2);
     }
 
     /// cod4-effects.md 11: 36 effects start settled.

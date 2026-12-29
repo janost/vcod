@@ -62,7 +62,7 @@ load a third-party map and refuses `fs_game`.
 | `--team <allies\|axis\|autoassign\|spectator>` | Answer the team menu without showing it, for `--connect` and every console `connect`. CoD4 answers it once per level. |
 | `--weapon <file>` | CoD1, UO, CoD2: answer the weapon menu, e.g. `kar98k_mp`. If the menu refuses it, you pick by hand. |
 | `--class <response>` | CoD4: answer the class menu, e.g. `assault_mp,0`, once per level. |
-| `--fs-game mods/<name>` | CoD4: load a map under a mod. A joined server's `fs_game` wins. |
+| `--fs-game mods/<name>` | CoD4: start under a mod: the map or the main menu, the stats, screenshots and demos are the mod's. A joined server's `fs_game` wins. |
 | `--debug-overlay` | Start with the F3 overlay up. |
 | `--pos "x y z yaw [pitch]"` | Fly mode (needs a map): start there instead of at the first spawn, in the F3 camera line's order and degrees. |
 | `--rtx-on` | Turn on every beyond-retail extra for this run, unsaved: `vc_bicubic`, `vc_bloom`, `vc_shadows`, `vc_ssao`, `vc_sunShafts`, `vc_softParticles`, `vc_hdr`, `vc_grade`, `vc_vignette`, `vc_grain`. No rays are traced. |
@@ -893,7 +893,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   `--probe-say` asks.
   `--probe-secs` sets how long it stays (default 65). On CoD2
   `--probe-team` / `--probe-weapon` make it join and play a scripted
-  loop; `VCOD_COD2_RECORD` records the run (below). On CoD4 `--team` and
+  loop; `VCOD_PROBE_RECORD` records the run (below). On CoD4 `--team` and
   `--class` make it join.
 - `vcod --game cod2 --probe-demo <file.dm_1> [--probe-timedemo]` plays a
   CoD2 demo headless and prints what it parsed and drew.
@@ -922,7 +922,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 | `VCOD_VOICE_INPUT=tone` | `vcod` | CoD2 and CoD4 voice: a 440 Hz tone in place of the microphone. |
 | `VCOD_NETSIM="ping=100,jitter=20,loss=2"` | `vcod` | A simulated bad link. |
 | `VCOD_FRAME_PROFILE=<path>` | `vcod` | Each frame's CPU and GPU time by stage. |
-| `VCOD_COD2_RECORD=<dir>/<name>` | `vcod --net-probe` on CoD2 | Records the probe's run as `<name>.dm_1`. |
+| `VCOD_PROBE_RECORD=<dir>/<name>` | `vcod --net-probe` on CoD2 and CoD4 | Records the probe's run as `<name>.dm_1`. |
 | `VCOD_TICK_TRACE=<path>` | `vcod-server` | The tick's step log. |
 | `VCOD_TICK_PROFILE_MS=<ms>` | `vcod-server` | Logs every tick slower than that. |
 | `VCOD_BOT_THREADS=<n>` | `vcod-server` | The threads the bots think on: the cores up to 4 by default, `1` on the tick's own thread. |

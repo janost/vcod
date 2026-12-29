@@ -1415,14 +1415,20 @@ impl<T: Transport> NetClient<T> {
                 }
                 SVC_SNAPSHOT => {
                     match self.snapshots.parse_into(&mut r, self.proto, message_num) {
-                        // `CL_ParseSnapshot` ends the demo's wait on a frame
-                        // that deltas from nothing (CoDMP.exe 0x415c5f).
-                        Ok(s) if s.delta_num <= 0 => {
-                            if let Some(rec) = &mut self.recording {
+                        Ok(Some(s)) => {
+                            self.server_time = s.server_time;
+                            self.server_time_at = self.now;
+                            let ran = s.ps.get(self.proto, PsField::CommandTime);
+                            self.meter.snapshot(ran, self.now);
+                            // `CL_ParseSnapshot` ends the demo's wait on a frame
+                            // that deltas from nothing (CoDMP.exe 0x415c5f).
+                            if s.delta_num <= 0
+                                && let Some(rec) = &mut self.recording
+                            {
                                 rec.waiting = false;
                             }
                         }
-                        Ok(_) => {}
+                        Ok(None) => {}
                         Err(e) => {
                             // Drop this frame; a later keyframe recovers.
                             log::warn!("snapshot {message_num} parse failed: {e}");
@@ -1431,12 +1437,6 @@ impl<T: Transport> NetClient<T> {
                     }
                     has_snapshot = true;
                     self.last_snapshot = self.now;
-                    if let Some(s) = self.snapshots.newest() {
-                        self.server_time = s.server_time;
-                        self.server_time_at = self.now;
-                        let ran = s.ps.get(self.proto, PsField::CommandTime);
-                        self.meter.snapshot(ran, self.now);
-                    }
                 }
                 SVC_EOF => break,
                 SVC_DOWNLOAD => match self.parse_download(&mut r) {
@@ -1904,7 +1904,7 @@ impl<T: Transport> NetClient<T> {
 
     /// The op block of [`Self::transmit`].
     fn message_ops(&self, cmds: &[UserCmd], message_ack: i32, reliable_ack: i32) -> Vec<u8> {
-        let mut w = MsgWriter::new(&self.huff);
+        let mut w = MsgWriter::new();
         // `reliable_acknowledge` comes off the wire; an all-ones ack must not
         // overflow the add.
         let from = self.netchan.reliable_acknowledge.wrapping_add(1);
@@ -2299,11 +2299,11 @@ mod tests {
     /// `[u32 reliableAck=0][compressed ops]`, the ops written by `f` plus `svc_EOF`.
     fn ops_message(f: impl Fn(&mut MsgWriter)) -> Vec<u8> {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         f(&mut w);
         w.write_byte(SVC_EOF);
         let mut msg = 0u32.to_le_bytes().to_vec();
-        msg.extend(w.finish());
+        msg.extend(w.finish(&h));
         msg
     }
 
@@ -2407,6 +2407,33 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         c.handle_message(&gs);
         assert_eq!(c.state(), NetState::Active);
+    }
+
+    #[test]
+    fn a_snapshot_without_its_base_leaves_the_clock() {
+        let mut c = active_client();
+        let p = c.proto;
+        let send = |c: &mut NetClient<FakeTransport>, num: u32, time: i32, back: Option<u32>| {
+            let at = |message_num, t| -> snapshot::Snapshot {
+                snapshot::Snapshot {
+                    message_num,
+                    server_time: Msec::from_raw(t),
+                    ps: msg::PlayerState::null(p),
+                    ..Default::default()
+                }
+            };
+            let base = back.map(|b| at(num - b, 0));
+            c.netchan.incoming_sequence = num;
+            c.handle_message(&ops_message(|w| {
+                w.write_byte(SVC_SNAPSHOT);
+                snapshot::write(w, p, base.as_ref(), &at(num, time), &Default::default());
+            }));
+        };
+        send(&mut c, 50, 1000, None);
+        c.now += Duration::from_millis(80);
+        send(&mut c, 52, 1100, Some(1));
+        assert_eq!(c.snapshots().missing_base, 1);
+        assert_eq!(c.server_clock_ms(), 1080);
     }
 
     /// Each gamestate after `donedl` brings another pak.

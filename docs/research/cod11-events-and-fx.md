@@ -145,6 +145,34 @@ Two paths, each VERIFIED (the decompilation) in `cgame_mp_x86.dll`:
   `cent->nextState` (`centity_t + 0xf0`) instead of `currentState`, one
   frame early. That is why impacts are handled in `CG_EntityPreEvent`.
 
+#### When an event plays, and how old its effect is
+
+VERIFIED (the decompilation), `CG_DrawActiveFrame` 0x30033980 in order:
+`CG_ProcessSnapshots` 0x300302c0, prediction, trap 0xea (`FX_AdjustTime`, the
+effects' clock takes `cg.time`), the packet entities, the view weapon with its
+flash, the marks, trap 0xe6 (the scheduled effects, then the pool's update and
+draw).
+
+- `CG_CheckPreEvents` runs when a snapshot becomes `cg.nextSnap` (0x3002fc80),
+  as soon as it arrived. `CG_EntityPreEvent` 0x3001e820 plays only the shots
+  (159 to 163, 168 to 170), the bullet hits (173 to 176; UO's table 0x300238b8
+  adds 178, its fourth hit) and 195.
+- `CG_CheckEvents` runs at the transition (0x3002faa0), when that snapshot
+  becomes `cg.snap`, so an explosion, a script effect, a footstep or a sound
+  waits until the drawn time reaches its snapshot.
+- Both run before `FX_AdjustTime`, so what an event starts is stamped with the
+  last frame's time and is one frame old when it first draws. A flash starts
+  with its gun's draw, after the clock moved, and draws at age 0.
+- The predicted playerstate's ring plays as it is predicted, a followed or
+  demo playerstate's at the transition.
+
+VERIFIED (pictures, `cl_avidemo 20`): a grenade's explosion, a brass and a flash
+first show in the same frames in both clients on 1.1's `street_scene` demo.
+
+vcod: `event_ids::plays_ahead` holds the first list, `play::events::SnapshotEvents`
+the two passes, and `live_frame` steps the effects after the events. An own
+predicted shot plays in the frame that predicts it, as before.
+
 ### An entity that enters the snapshot
 
 - `CG_ResetEntity` (1.1 cgame `0x3002f840`) runs on an entity whose
@@ -1074,6 +1102,21 @@ The name is vcod's; the cgame prints none for it. It takes the entity's
 
 ---
 
+### 5e. A missile's trail: `CG_Missile` (`0x3001b3f0`)
+
+VERIFIED (the decompilation), 1.1 and UO (uo cgame `0x3001edb0`): a drawn
+missile whose weapon has a `projTrailEffect` plays it once, on its
+`tag_origin` (syscalls `0xdf` and `0xe5`; UO `0xe3` and `0xe9`), and sets a
+flag in its centity (1.1 `+0x1f0`). The flag clears as an entity enters the
+snapshot.
+
+VERIFIED (the weapon files): 1.1's and 1.5's multiplayer files name no trail. United
+Offensive's bazooka, panzerfaust and panzerschreck do, and its flamethrower,
+whose shot is no missile. No grenade and no vehicle's gun has one.
+
+Each trail effect is an `Emitter` that rides the tag for 20 s and plays the
+smoke; `efx-grammar.md` R10 has its rate. vcod: `fx::missile_trails`.
+
 ## 6. How tracers are triggered
 
 Tracers are entirely client-side and are derived from the bullet impact
@@ -1713,3 +1756,44 @@ sets `cg_weaponSelect` to the playerstate's weapon, `cl_stance` 0 and
 vcod runs a server command when its packet arrives, up to a snapshot sooner
 than the cgame reaches it, so its re-peg can land on a snapshot one interval
 older than retail's (INFERRED, vcod's own command timing).
+
+## 10. The order effects draw in
+
+VERIFIED (`shaderlist 1`, the shaders in sorted order, in the 1.1 and UO
+clients on the demos `shots/fp/street_scene`; `imagelist` prints the image
+numbers): effect shaders of one sort stand in the order their images loaded, by
+0x4fb790's rule (`cod11-shader-scripts.md` 5). UO's smoke grenade
+is the case that shows it. Its two emitters both `sort additive`; the grey
+`smoke_grenade/smk_p_none_wht_*` take places 1392 to 1394 and the brown
+`smk_p_top_wht_*` 1400 to 1402, because the weapons' muzzle flashes loaded the
+grey images first. So every brown puff draws over every grey one.
+
+The load order. VERIFIED (the decompilation), `CG_RegisterGraphics`
+0x30020da0:
+
+1. `headiconDisconnected`, `headiconYouInKillCam`, `gfx/misc/tracer`,
+   `headiconVoiceChat`, `headiconTalkBalloon`.
+2. `CG_RegisterItems` 0x30036150: configstring 8's weapons by number, each
+   with its view flash, world flash, shell eject, last shot eject, projectile
+   explosion and projectile trail effects.
+3. The script's effects, configstring 780 up to the first empty one.
+4. The impact tables (0x3001a7e0), row by row over the 23 surfaces: 1.1's
+   small and large bullets (normal, reflect), bounce, grenade, rocket,
+   molotov. VERIFIED (the instructions), UO's (0x3001dfe8..0x3001e090): pistol,
+   rifle, smg, lmg, hmg, umg, each normal and reflect, then grenade, smoke,
+   rocket, molotov, artillery, mortar, tank, b17, bounce, molotov reflect.
+5. `flesh_hit_noblood`, and on UO the tank treads and jeep wheels.
+
+VERIFIED (the decompilation): an effect a `playfx`, `emitfx`, `impactfx` or
+`deathfx` key names registers while its parent's file is read (0x492eb0
+called from 0x49cf20 and its siblings), so before the parent's next element.
+
+Within one shader the scene order decides. VERIFIED (the decompilation): the
+pool walk 0x49f1e0 updates and draws its 1800 slots (0xc9ce60, 12 bytes each) in
+address order, and 0x49ecb0 gives a new element the slot freed last (the
+free list's head, 0xc9ce58).
+
+vcod: `registry::level_effects` and `FxSystem::preload_cod1` give the
+order, `FxOrder` the places, `fx::sim::Slots` the slots. All 247 effect shaders
+of UO's demo and 73 of 1.1's come out in retail's order. A shader no list
+names registers when it first draws.

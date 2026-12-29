@@ -9,6 +9,9 @@ use anyhow::Context;
 pub(crate) const MAX_BUCKETS: u32 = 1024;
 /// Most reflection probe cubes the world's probe array binds.
 pub(crate) const MAX_PROBES: u32 = 256;
+/// The samplers the tables group's images sample through (`TexSamplers::all`).
+pub(crate) const MAX_SAMPLERS: u32 = 4 * crate::texture_settings::TexSamplers::ROWS as u32;
+const MAX_ARRAY_ELEMENTS: u32 = MAX_BUCKETS + MAX_PROBES + MAX_SAMPLERS;
 /// Storage buffers a shader stage reads: the tables' share of them.
 pub(crate) const MIN_STORAGE_BUFFERS: u32 = 16;
 
@@ -38,8 +41,9 @@ pub(super) fn device_limits(adapter: &wgpu::Adapter) -> wgpu::Limits {
         max_texture_dimension_2d: a.max_texture_dimension_2d,
         // The CoD4 lit world pass binds 17 images, past WebGPU's 16.
         max_sampled_textures_per_shader_stage: a.max_sampled_textures_per_shader_stage,
-        // The image buckets and the probe cubes, one binding array each.
-        max_binding_array_elements_per_shader_stage: MAX_BUCKETS + MAX_PROBES,
+        // The image buckets, the probe cubes and the samplers, one binding array each.
+        max_binding_array_elements_per_shader_stage: MAX_ARRAY_ELEMENTS,
+        max_binding_array_sampler_elements_per_shader_stage: MAX_SAMPLERS,
         // The storage tables the multi-draw records read.
         max_storage_buffers_per_shader_stage: MIN_STORAGE_BUFFERS,
         ..Default::default()
@@ -91,7 +95,12 @@ pub(crate) fn check_adapter(
     limit(
         "max_binding_array_elements_per_shader_stage",
         have.max_binding_array_elements_per_shader_stage,
-        MAX_BUCKETS + MAX_PROBES,
+        MAX_ARRAY_ELEMENTS,
+    );
+    limit(
+        "max_binding_array_sampler_elements_per_shader_stage",
+        have.max_binding_array_sampler_elements_per_shader_stage,
+        MAX_SAMPLERS,
     );
     limit(
         "max_storage_buffers_per_shader_stage",

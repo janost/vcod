@@ -373,8 +373,7 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
 
 - Pool: `FX_AddPrimitive` (0x5a62a) refuses a primitive once
   `_effectActiveCount + 1` passes 0x708 (1800 live elements, bolted and
-  unbolted together). VERIFIED. vcod's pool is `fx::sim::MAX_PARTICLES`,
-  2048.
+  unbolted together). VERIFIED. vcod: `fx::sim::Slots`.
 - Cull: `FX_DrawAll` (0x5a154) keeps an element only when `fx_cull` (bool,
   default 1, registered in `CL_InitOnceForAllClients` 0x1485e2) is off or
   its `Cull` returns 0, then sorts the kept ones by camera distance under
@@ -445,6 +444,12 @@ sequence. VERIFIED. `CG_SetNextSnap` (0x1dee08) runs it on an entity not
 in the last snapshot and on one whose `eFlags` 0x2 (the teleport bit)
 flipped. VERIFIED. vcod's one tracker for sounds and effects is
 `play::cod2_events::EventTracker`.
+
+`CG_DrawActiveFrame` (0x1d4a50) runs the snapshots' events, then
+`FX_AdjustTime`, then the packet entities, `R_UpdateEffectsNonBolt`, the view
+weapon and `R_UpdateEffectsBolt`. VERIFIED (the calls). So an event's effect is
+stamped with the last frame's time and a frame old at its first draw, and a
+flash or a looped effect starts at age 0. vcod: `FxPlay::raised`.
 
 ### 6.2 The bullet hits
 
@@ -867,7 +872,7 @@ vcod's own approximations:
 
 - A bounced physics particle leaves the integral and falls under twice its
   gravity.
-- `wind`, `org2*`, `frustumCull` and the far-plane flags are not read.
+- `wind`, the `org2*` flags, `frustumCull` and the far-plane flags are not read.
 - `useRandomLength` draws a weight though retail draws none.
 - `CameraShake` is a debug log, as retail's empty `FxHelper::CameraShake`
   leaves it.

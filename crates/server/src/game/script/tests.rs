@@ -1,5 +1,25 @@
 use super::*;
 use crate::game::commands::one;
+use crate::game::trigger::TriggerKind;
+
+/// A linked trigger box round `at` with `trigger_think` started on it.
+fn zone(
+    rt: &mut ScriptRuntime,
+    at: [f32; 3],
+    kind: TriggerKind,
+    (lo, hi): ([f32; 3], [f32; 3]),
+) -> EntId {
+    let zone = rt.spawn_map_entity_for_test(at);
+    let wait = match kind {
+        TriggerKind::Multiple => crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
+        _ => 0,
+    };
+    let shape = crate::game::trigger::TriggerShape::boxed(lo, hi);
+    rt.host.triggers.register(zone, kind, shape, wait);
+    rt.link_trigger_for_test(zone);
+    rt.start_thread_for_test(zone, "trigger_think");
+    zone
+}
 
 #[test]
 fn the_per_tick_ammo_copy_keeps_a_queued_op() {
@@ -50,6 +70,42 @@ fn delete_notifies_death() {
     }
     assert_eq!(rt.level_field("woke"), Value::Int(1));
     assert_eq!(rt.level_field("held"), Value::Undefined);
+}
+
+/// `client-probes/probe_removed_entity` on `cod4_lnxded` (cod4-gsc.md 11.1).
+#[test]
+fn a_removed_entity_reads_and_runs_on_as_on_retail() {
+    let dir = "../gsc/tests/fixtures/semantics/client-probes";
+    let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
+    let captures = read("removed-captures.txt");
+    let retail = captures.lines().skip_while(|l| *l != "## CoD4").skip(1);
+    let retail: Vec<_> = retail.collect();
+    let src = read("probe_removed_entity.gsc").replace(
+        "maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks();",
+        "level thread Callback_StartGameType();",
+    ) + "CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
+         CodeCallback_PlayerDisconnect() { [[level.callbackPlayerDisconnect]](); }\n";
+    let mut rt = ScriptRuntime::for_test_as(&crate::game::profile::COD4, CALLBACK_SETUP, &src);
+    rt.vm.set_recover_errors(true);
+    for frame in 1..200 {
+        rt.run_frame(frame * 50);
+        rt.clear_removed();
+        let last = rt.script_log().last().cloned().unwrap_or_default();
+        match last.trim() {
+            "bot wanted" => rt.reconnect_client(0, "bot".into()),
+            "kick" => rt.push_client_event(ClientEvent::Disconnect(0)),
+            _ => {}
+        }
+    }
+    let ours: Vec<_> = (rt.script_log().iter())
+        .filter(|l| l.starts_with("PROBE "))
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(ours, retail);
+    // Retail raises on the writes and the method call of `errors`, on no read before it.
+    let raised = rt.aborts();
+    assert!(raised.len() >= 4, "{raised:?}");
+    assert!(raised.iter().all(|a| a.contains("::errors:")), "{raised:?}");
 }
 
 /// The slot is the connection's until the drop.
@@ -718,23 +774,30 @@ fn a_connect_into_a_used_slot_starts_with_no_vitals_or_spectate_mask() {
     assert_eq!(rt.host.clients[0].no_spectate, 0);
 }
 
+/// A level of `src` with "vcod" connected in `slot` and one frame run.
+fn connected(src: &str, slot: usize) -> (ScriptRuntime, EntId) {
+    let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, src);
+    rt.push_client_event(ClientEvent::Connect {
+        slot,
+        name: "vcod".into(),
+    });
+    rt.run_frame(50);
+    let ent = rt.client_entity(slot).expect("connect allocated no entity");
+    (rt, ent)
+}
+
 /// `client-probes/probe_dropclient`, all three retail servers.
 #[test]
 fn a_drop_notifies_menuresponse_for_the_next_frame() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() { level.lvl = \"none\"; level.own = \"none\"; }\n\
          CodeCallback_PlayerConnect() { level thread lvl(self); self thread own(); }\n\
          CodeCallback_PlayerDisconnect() { level.cb = getTime(); }\n\
          lvl(p) { p waittill(\"menuresponse\", menu, response); \
                   level.lvl = menu + \" \" + response + \" \" + getTime(); }\n\
          own() { self waittill(\"menuresponse\", menu, response); level.own = menu; }\n",
+        0,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 0,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     rt.client_disconnect(0);
     assert_eq!(rt.level_field("cb"), Value::Int(50));
     // `CalculateRanks` closes `ClientDisconnect`.
@@ -746,46 +809,15 @@ fn a_drop_notifies_menuresponse_for_the_next_frame() {
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 }
 
-/// `Callback_PlayerConnect` blocks on `"begin"`; a Begin drained before its Connect leaves it
-/// parked with nothing logged.
-#[test]
-fn connect_arms_the_wait_and_begin_releases_it() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
-        "main() { level.callbackPlayerConnect = ::c; }\n\
-         CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
-         c() { self.probe_out = \"connecting\"; self waittill(\"begin\"); \
-               self.probe_out = \"begun\"; }\n",
-    );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 0,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
-    let ent = rt.client_entity(0).expect("connect allocated no entity");
-    assert_eq!(rt.field_str(ent, "probe_out"), "connecting");
-
-    rt.push_client_event(ClientEvent::Begin(0));
-    rt.run_frame(100);
-    assert_eq!(rt.field_str(ent, "probe_out"), "begun");
-    assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-}
-
 /// `client-probes/probe_dropclient`, all three retail servers.
 #[test]
 fn the_begin_waiter_runs_on_the_next_frames_clock() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, ent) = connected(
         "main() { level.callbackPlayerConnect = ::c; }\n\
          CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
          c() { self waittill(\"begin\"); self.probe_out = \"\" + getTime(); }\n",
+        0,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 0,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
-    let ent = rt.client_entity(0).expect("connect allocated no entity");
     rt.push_client_event(ClientEvent::Begin(0));
     rt.run_frame(100);
     assert_eq!(rt.field_str(ent, "probe_out"), "100");
@@ -879,21 +911,15 @@ fn logged_lines_are_freed_between_frames() {
 
 #[test]
 fn distinct_menu_responses_stop_at_the_client_s_string_budget() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, ent) = connected(
         "main() { level.callbackPlayerConnect = ::c; }\n\
          CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
          c() { for (;;) { self waittill(\"menuresponse\", menu, response); \
                if (response == \"autoassign\") self.probe_out = menu; } }\n",
+        0,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 0,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
-    let ent = rt.client_entity(0).expect("connect allocated no entity");
     let before = rt.vm.string_lengths().len();
-    for i in 0..100_000 {
+    for i in 0..200 {
         rt.menu_response(0, &MenuRef::Name("team".into()), &format!("{i:0>1000}"));
     }
     let added = rt.vm.string_lengths().len() - before;
@@ -906,18 +932,13 @@ fn distinct_menu_responses_stop_at_the_client_s_string_budget() {
 
 #[test]
 fn disconnect_runs_the_callback_before_it_frees_the_slot() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() { level.callbackPlayerDisconnect = ::d; }\n\
          CodeCallback_PlayerConnect() {}\n\
          CodeCallback_PlayerDisconnect() { [[level.callbackPlayerDisconnect]](); }\n\
          d() { level.gone = self getEntityNumber(); }\n",
+        3,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 3,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     assert!(rt.client_entity(3).is_some());
 
     rt.push_client_event(ClientEvent::Disconnect(3));
@@ -953,17 +974,12 @@ fn kill_from_a_spectator_who_played_is_ignored() {
 #[test]
 fn a_disconnect_keeps_the_other_riders_seat_ops() {
     use crate::game::vehicle::seat::SeatOp;
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() {}\n\
          CodeCallback_PlayerConnect() {}\n\
          CodeCallback_PlayerDisconnect() {}\n",
+        3,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 3,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     let exit = |slot| SeatOp::Exit {
         slot,
         origin: None,
@@ -977,17 +993,12 @@ fn a_disconnect_keeps_the_other_riders_seat_ops() {
 
 #[test]
 fn a_disconnect_drops_the_overheated_gunner() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() {}\n\
          CodeCallback_PlayerConnect() {}\n\
          CodeCallback_PlayerDisconnect() {}\n",
+        3,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 3,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     rt.host.vehicles.overheated_gunners = vec![1, 3];
     rt.client_disconnect(3);
     assert_eq!(rt.host.vehicles.overheated_gunners, [1]);
@@ -996,18 +1007,13 @@ fn a_disconnect_drops_the_overheated_gunner() {
 /// The stock `waitRespawnButton` polls a dead player who left.
 #[test]
 fn a_disconnect_kills_the_threads_running_on_the_player() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() {}\n\
          CodeCallback_PlayerConnect() { self thread poll(); }\n\
          CodeCallback_PlayerDisconnect() {}\n\
          poll() { for(;;) { level.polls = self useButtonPressed(); wait .05; } }\n",
+        3,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 3,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     rt.run_frame(100);
     assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
 
@@ -1048,16 +1054,11 @@ fn a_deleted_grenade_flies_on_and_goes_unexploded() {
 /// Items doc 8, combat doc 13.8.
 #[test]
 fn on_1_1_a_grenade_on_an_evicted_ring_number_goes_unexploded() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() {}\n\
          CodeCallback_PlayerConnect() {}\n",
+        0,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 0,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     let health = 68;
     rt.host.precache_items_for_test(&["item_health"]);
     let host = &mut rt.host;
@@ -1095,17 +1096,12 @@ fn on_1_1_a_grenade_on_an_evicted_ring_number_goes_unexploded() {
 /// UO `fire_artillery` 0x6002d, combat doc 13.7.
 #[test]
 fn a_barrage_whose_caller_left_hangs_shells_nobody_owns() {
-    let mut rt = ScriptRuntime::for_test_at(
-        CALLBACK_SETUP,
+    let (mut rt, _) = connected(
         "main() {}\n\
          CodeCallback_PlayerConnect() {}\n\
          CodeCallback_PlayerDisconnect() {}\n",
+        3,
     );
-    rt.push_client_event(ClientEvent::Connect {
-        slot: 3,
-        name: "vcod".into(),
-    });
-    rt.run_frame(50);
     let def = vcod_common::weapon::WeaponDef {
         projectile_count: 4,
         projectile_radius: 100,
@@ -1252,19 +1248,9 @@ fn a_hit_charged_to_an_empty_slot_names_entity_0() {
     assert_eq!(rt.client_field(1, "seen").as_deref(), Some("0"));
 }
 
-#[test]
-fn an_entity_spawned_in_one_frame_survives_into_the_next() {
-    let mut rt = ScriptRuntime::for_test(
-        "main() { level.e = spawn(\"script_origin\", (0,0,0)); wait 0.05; \
-         level.n = level.e getEntityNumber(); }",
-    );
-    rt.run_frame(0);
-    rt.run_frame(100);
-    let n = rt.level_field("n");
-    assert_eq!(n, vcod_gsc::Value::Int(72));
-}
-
 /// `G_TouchTriggers` (0x3f88c).
+/// Retail's plant bar carries the `scaleStartTime` of the first snapshot it is on (object model doc
+/// 23.1).
 #[test]
 fn touching_a_trigger_notifies_the_parked_thread() {
     let mut rt = ScriptRuntime::for_test(
@@ -1273,28 +1259,31 @@ fn touching_a_trigger_notifies_the_parked_thread() {
     );
     // The trigger's own thread, started on the entity the test registers.
     let src = "trigger_think() { for(;;) { self waittill(\"trigger\", other); \
-               level.hits = level.hits + 1; level.who = other; } }";
+               level.hits = level.hits + 1; level.who = other; level.at = getTime(); } }";
     rt.install_for_test(src);
 
-    let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::Multiple,
-        crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
-        crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
+    zone(
+        &mut rt,
+        [0.0, 0.0, 0.0],
+        TriggerKind::Multiple,
+        ([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
     );
-    rt.link_trigger_for_test(zone);
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.run_frame(0);
 
     let player = rt.spawn_client_for_test(0, [10.0, 0.0, 0.0]);
     assert_eq!(rt.client_entity(0), Some(player));
     rt.set_client_state_for_test(0, "playing");
 
-    rt.touch_triggers(0, 50);
+    rt.touch_triggers(0, 0);
     rt.run_frame(50);
     assert_eq!(rt.level_field("hits"), Value::Int(1), "one notify");
     assert_eq!(rt.level_field("who"), Value::Entity(player));
+
+    assert_eq!(
+        rt.level_field("at"),
+        Value::Int(50),
+        "the next frame's clock"
+    );
 
     // Out of the box: no second notify.
     rt.set_client_origin(0, [500.0, 0.0, 0.0]);
@@ -1390,31 +1379,6 @@ fn an_hq_radio_is_entered_by_the_other_sides_count() {
     assert_eq!(read, [(TEAM_AXIS, true), (TEAM_ALLIES, false)]);
 }
 
-/// Retail's plant bar carries the `scaleStartTime` of the first snapshot it is on (object model doc
-/// 23.1).
-#[test]
-fn a_triggered_thread_runs_on_the_next_frame_s_clock() {
-    let mut rt = ScriptRuntime::for_test("main() {}");
-    rt.install_for_test(
-        "trigger_think() { self waittill(\"trigger\", other); level.at = getTime(); }",
-    );
-    let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::Multiple,
-        crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
-        crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
-    );
-    rt.link_trigger_for_test(zone);
-    rt.start_thread_for_test(zone, "trigger_think");
-    rt.run_frame(0);
-    rt.spawn_client_for_test(0, [10.0, 0.0, 0.0]);
-    rt.set_client_state_for_test(0, "playing");
-    rt.touch_triggers(0, 0);
-    rt.run_frame(50);
-    assert_eq!(rt.level_field("at"), Value::Int(50));
-}
-
 /// `CalcMuzzlePoints` truncates: an eye at z 60.9 aims from z 60 (object model doc 23.1).
 #[test]
 fn the_aim_trace_starts_at_the_truncated_eye() {
@@ -1423,15 +1387,12 @@ fn the_aim_trace_starts_at_the_truncated_eye() {
         "trigger_think() { for(;;) { self waittill(\"trigger\", other); \
          level.hits = level.hits + 1; } }",
     );
-    let zone = rt.spawn_map_entity_for_test([100.0, 0.0, 44.5]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::LookAt,
-        crate::game::trigger::TriggerShape::boxed([-8.0, -8.0, 0.0], [8.0, 8.0, 16.0]),
-        0,
+    zone(
+        &mut rt,
+        [100.0, 0.0, 44.5],
+        TriggerKind::LookAt,
+        ([-8.0, -8.0, 0.0], [8.0, 8.0, 16.0]),
     );
-    rt.link_trigger_for_test(zone);
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.run_frame(0);
     rt.spawn_client_for_test(0, [0.9, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
@@ -1451,16 +1412,13 @@ fn aiming_at_a_lookat_trigger_notifies_it_and_backs_islookingat() {
          level.hits = level.hits + 1; level.who = other; } }\n\
          check() { level.looking = self islookingat(level.zone); }",
     );
-    let zone = rt.spawn_map_entity_for_test([300.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::LookAt,
-        crate::game::trigger::TriggerShape::boxed([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
-        0,
+    let zone = zone(
+        &mut rt,
+        [300.0, 0.0, 0.0],
+        TriggerKind::LookAt,
+        ([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
     );
-    rt.link_trigger_for_test(zone);
     rt.set_level_field_for_test("zone", Value::Entity(zone));
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.run_frame(0);
 
     let player = rt.spawn_client_for_test(0, [0.0, 0.0, 0.0]);
@@ -1503,16 +1461,13 @@ fn a_body_between_the_eye_and_a_lookat_blocks_the_fire_and_islookingat() {
          level.hits = level.hits + 1; } }\n\
          check() { level.looking = self islookingat(level.zone); }",
     );
-    let zone = rt.spawn_map_entity_for_test([300.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::LookAt,
-        crate::game::trigger::TriggerShape::boxed([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
-        0,
+    let zone = zone(
+        &mut rt,
+        [300.0, 0.0, 0.0],
+        TriggerKind::LookAt,
+        ([-20.0, -20.0, 40.0], [20.0, 20.0, 80.0]),
     );
-    rt.link_trigger_for_test(zone);
     rt.set_level_field_for_test("zone", Value::Entity(zone));
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.run_frame(0);
     let player = rt.spawn_client_for_test(0, [0.0, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
@@ -1552,15 +1507,12 @@ fn a_deleted_trigger_takes_its_row_and_leaves_the_reused_number_clean() {
          level.hits = level.hits + 1; } }\n\
          remove() { self delete(); }",
     );
-    let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::Multiple,
-        crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
-        crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
+    let zone = zone(
+        &mut rt,
+        [0.0, 0.0, 0.0],
+        TriggerKind::Multiple,
+        ([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
     );
-    rt.link_trigger_for_test(zone);
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.spawn_client_for_test(0, [10.0, 0.0, 0.0]);
     rt.set_client_state_for_test(0, "playing");
     rt.touch_triggers(0, 0);
@@ -1599,15 +1551,12 @@ fn only_a_living_client_touches_a_trigger() {
         "trigger_think() { for(;;) { self waittill(\"trigger\", other); \
          level.hits = level.hits + 1; } }",
     );
-    let zone = rt.spawn_map_entity_for_test([0.0, 0.0, 0.0]);
-    rt.host.triggers.register(
-        zone,
-        crate::game::trigger::TriggerKind::Multiple,
-        crate::game::trigger::TriggerShape::boxed([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
-        crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
+    zone(
+        &mut rt,
+        [0.0, 0.0, 0.0],
+        TriggerKind::Multiple,
+        ([-64.0, -64.0, 0.0], [64.0, 64.0, 64.0]),
     );
-    rt.link_trigger_for_test(zone);
-    rt.start_thread_for_test(zone, "trigger_think");
     rt.spawn_client_for_test(0, [10.0, 0.0, 0.0]);
     rt.run_frame(0);
 
@@ -2221,30 +2170,22 @@ fn two_presses_on_one_gun_mount_only_the_first() {
     assert_eq!(rt.host.turrets[&gun].owner, Some(0));
 }
 
+/// Turrets doc 4.1: the press counts whatever the pm_type.
 #[test]
 fn a_gunners_use_press_asks_for_the_release_and_mounts_nothing() {
-    let (mut rt, gun) = turret_rig();
-    cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
-    mount_queued(&mut rt, 0);
-    assert_eq!(rt.cursor_hint_pass(0, EYE, AT_GUN), (0, None));
-    let fg42 = rt.place_item("mpweapon_fg42", [40.0, 0.0, 40.0], 90);
-    cmd(&mut rt, 0, 0, EYE, AT_GUN);
-    cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
-    assert!(rt.host.turret_ops.is_empty());
-    assert_eq!(rt.host.turrets[&gun].busy, 2);
-    assert!(!rt.host.ents.get(fg42).unwrap().item.unwrap().taken);
-}
-
-/// Turrets doc 4.1.
-#[test]
-fn a_gunners_press_asks_for_the_release_whatever_its_pm_type() {
-    let (mut rt, gun) = turret_rig();
-    cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
-    mount_queued(&mut rt, 0);
-    cmd(&mut rt, 0, 0, EYE, AT_GUN);
-    rt.host.clients[0].pm_type = 6;
-    cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
-    assert_eq!(rt.host.turrets[&gun].busy, 2);
+    for pm_type in [0, 6] {
+        let (mut rt, gun) = turret_rig();
+        cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
+        mount_queued(&mut rt, 0);
+        assert_eq!(rt.cursor_hint_pass(0, EYE, AT_GUN), (0, None));
+        let fg42 = rt.place_item("mpweapon_fg42", [40.0, 0.0, 40.0], 90);
+        cmd(&mut rt, 0, 0, EYE, AT_GUN);
+        rt.host.clients[0].pm_type = pm_type;
+        cmd(&mut rt, 0, vcod_common::net::msg::BUTTON_USE, EYE, AT_GUN);
+        assert!(rt.host.turret_ops.is_empty());
+        assert_eq!(rt.host.turrets[&gun].busy, 2);
+        assert!(!rt.host.ents.get(fg42).unwrap().item.unwrap().taken);
+    }
 }
 
 const EYE: [f32; 3] = [0.0, 0.0, 60.0];

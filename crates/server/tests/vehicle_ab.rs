@@ -6,6 +6,7 @@
 //! snapshot's playerstate and, on the drives, the vehicle's entity.
 
 use crate::common;
+use vcod_common::net::msg::PsField;
 
 use common::{ClientEnd, Join, Queues, step};
 use std::cell::RefCell;
@@ -128,11 +129,10 @@ fn holding(cl: &NetClient<ClientEnd>, buttons: u8) -> UserCmd {
         return UserCmd::default();
     };
     let v = s.ps.viewangles(p);
-    let da =
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n));
+    let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
     UserCmd {
         server_time: s.server_time.raw(),
-        angles: std::array::from_fn(|i| ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff),
+        angles: std::array::from_fn(|i| (common::angle_to_short(v[i]) - da[i]) & 0xffff),
         buttons,
         weapon: s.ps.field_i32(p, "weapon") as u8,
         ..UserCmd::default()
@@ -461,9 +461,10 @@ fn replay_with(
 /// retail's, both read at the capture's first snapshot.
 fn rebase_from(retail_da: [i32; 3], cl: &NetClient<ClientEnd>) -> [i32; 3] {
     let p = &PROTOCOL_V22;
-    let ours = cl.snapshots().newest().map_or([0; 3], |s| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n))
-    });
+    let ours = cl
+        .snapshots()
+        .newest()
+        .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f)));
     std::array::from_fn(|i| retail_da[i] - ours[i])
 }
 
@@ -479,9 +480,10 @@ fn shifted(mut c: UserCmd, base: [i32; 3]) -> UserCmd {
 /// the cmds at the seat's `SetClientViewAngle`.
 fn rebased(mut c: UserCmd, retail_da: [i32; 3], cl: &NetClient<ClientEnd>) -> UserCmd {
     let p = &PROTOCOL_V22;
-    let ours = cl.snapshots().newest().map_or([0; 3], |s| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n))
-    });
+    let ours = cl
+        .snapshots()
+        .newest()
+        .map_or([0; 3], |s| PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f)));
     for i in 0..3 {
         c.angles[i] = (c.angles[i] + retail_da[i] - ours[i]) & 0xffff;
     }
@@ -707,9 +709,7 @@ fn tally(lines: &[Line], ours: &[Sample]) -> Tally {
         })
         .collect();
     let mut t = Tally::default();
-    let da = |ps: &PlayerState| {
-        ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| ps.field_i32(p, n))
-    };
+    let da = |ps: &PlayerState| PsField::DELTA_ANGLES.map(|f| ps.get(p, f));
     for (k, (r, o)) in snaps.iter().zip(ours).enumerate() {
         for (name, kind) in PS_FIELDS {
             let i = PlayerState::field_index(p, name).unwrap();
@@ -894,29 +894,6 @@ fn the_jeep_driver_killed_in_his_seat_replays_on_ours() {
 const JEEP_BONES: &str = "tests/fixtures/playerstate/mp_peaks-tdm-slope-8ms-jeep-bones-uo.txt";
 const JEEP_BONES_LOG: &str = "tests/fixtures/vehicles/mp_peaks-jeep-bones-uo.txt";
 
-/// Each `PROBE bone <time> <client> <seat> <tag> <origin>` line by time
-/// and tag.
-fn bones(log: &[String], offset: i32) -> BTreeMap<(i32, String), [f32; 3]> {
-    let mut out = BTreeMap::new();
-    for l in log {
-        let Some(rest) = l.trim().strip_prefix("PROBE bone ") else {
-            continue;
-        };
-        let (head, at) = rest.split_once('(').unwrap();
-        let t: Vec<&str> = head.split_whitespace().collect();
-        let v: Vec<f32> = at
-            .trim_end_matches(')')
-            .split(", ")
-            .map(|x| x.parse().unwrap())
-            .collect();
-        out.insert(
-            (t[0].parse::<i32>().unwrap() - offset, t[3..].join(" ")),
-            [v[0], v[1], v[2]],
-        );
-    }
-    out
-}
-
 /// The steer's seat blend and its 100 ms ramp, the controls' easing and the
 /// rider's frame (coduo-vehicles.md 14, "The seat blend's ramp").
 #[test]
@@ -936,7 +913,10 @@ fn the_jeep_driver_s_bones_follow_retail_s() {
         .lines()
         .map(str::to_string)
         .collect();
-    let (r, o) = (bones(&retail, 0), bones(&ours.log, ours.offset));
+    let (r, o) = (
+        common::bones(&retail, 0),
+        common::bones(&ours.log, ours.offset),
+    );
     // The links' first frame: retail's marks read the pose of the frame
     // after, ours the frame's own (one sample a bone).
     let first = r.keys().map(|(t, _)| *t).min().unwrap_or(0) + 50;
@@ -1044,7 +1024,10 @@ fn the_tank_rider_s_bones_follow_retail_s_in_both_seats() {
             })
             .collect()
     };
-    let (r, o) = (bones(&retail, 0), bones(&ours.log, ours.offset));
+    let (r, o) = (
+        common::bones(&retail, 0),
+        common::bones(&ours.log, ours.offset),
+    );
     let seats = seat_of(&retail, 0);
     let first = r.keys().map(|(t, _)| *t).min().unwrap_or(0) + 50;
     // Per seat: samples, their sum, and the worst (miss, time, tag).

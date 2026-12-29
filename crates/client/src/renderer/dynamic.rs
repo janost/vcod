@@ -697,6 +697,9 @@ pub struct DynamicModelInstance {
     /// none: an effect's debris model's size, 0 for every entity
     /// (xmodel-v14-format.md 5.3.2).
     pub lod_scale: f32,
+    /// The refEntity's `shaderRGBA` is white: a player and a corpse. Every other model leaves it
+    /// zero (cgame 0x30028210, 0x30028400; cod11-shader-scripts.md 3).
+    pub white: bool,
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.
@@ -709,7 +712,8 @@ pub struct InstanceRaw {
     pub light_set: u32,
     /// Seconds this instance's material clock runs ahead of the frame's.
     pub time_offset: f32,
-    pub _pad: u32,
+    /// 1 for [`DynamicModelInstance::white`].
+    pub white: u32,
 }
 
 // The instance vertex layout below hardcodes this stride.
@@ -749,7 +753,7 @@ pub fn pack_instances(
             bone_base,
             light_set: 0,
             time_offset: 0.0,
-            _pad: 0,
+            white: 0,
         });
     }
     (raw, mats)
@@ -1732,7 +1736,10 @@ impl Renderer {
             .map(|((src, inst), raw)| Placed {
                 handle: inst.model.index,
                 src,
-                raw,
+                raw: InstanceRaw {
+                    white: inst.white.into(),
+                    ..raw
+                },
                 lod_origin: inst.transform.w_axis.truncate(),
                 lod_scale: inst.lod_scale,
                 light_origin: inst.light_origin,
@@ -1835,6 +1842,9 @@ impl Renderer {
             BitsMap::with_capacity_and_hasher(d.instances.len(), Default::default());
         if let Some(c2) = &d.cod2_light {
             // CoD2: a lit model's light set is its grid sample
+            let level = &self.level;
+            let points =
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights);
             for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
                 if !d.models[*model].lit {
                     raw.light_set = 0;
@@ -1842,7 +1852,7 @@ impl Renderer {
                 }
                 let key = origin.to_array().map(f32::to_bits);
                 raw.light_set = *seen.entry(key).or_insert_with(|| {
-                    sets.push(c2.entity_set(*origin, self.identity_light));
+                    sets.push(c2.entity_set(*origin, self.identity_light, &points));
                     sets.len() as u32 - 1
                 });
             }

@@ -173,13 +173,13 @@ impl Chat {
         (alpha > 0.0).then_some(alpha)
     }
 
-    /// Each live line from the newest up, 10 units apart from baseline 83, the
-    /// speaker's name (up to the first `^7`) in `team_rgb`, in style 3
-    /// (0x300152fb).
+    /// Each live line from the newest up, 10 units apart from baseline 83, in style 3
+    /// (0x300152fb). `team_rgb` is 1.1's: the strip and the speaker's name (up to the first
+    /// `^7`) take it. 1.5 and UO draw the line whole, on [`strip_rgb`] (1.5 0x30016190).
     pub fn build(
         &mut self,
         fonts: &UiFonts,
-        team_rgb: [f32; 3],
+        team_rgb: Option<[f32; 3]>,
         now_ms: i32,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
@@ -190,7 +190,7 @@ impl Chat {
                 continue;
             };
             let row = row as f32;
-            let [r, g, b] = team_rgb;
+            let [r, g, b] = team_rgb.unwrap_or_else(|| strip_rgb(&line));
             // Trap 0x34 returns an int (R_TextWidth, CoDMP.exe 0x4df310).
             let width = trap_width(font, &line, SCALE);
             out.push(v.quad(
@@ -203,7 +203,7 @@ impl Chat {
             ));
             let baseline = row * 10.0 + 93.0;
             let (name, rest) = match line.find("^7") {
-                Some(at) if at > 0 => line.split_at(at),
+                Some(at) if at > 0 && team_rgb.is_some() => line.split_at(at),
                 _ => ("", line.as_str()),
             };
             let mut x = 8.0;
@@ -225,6 +225,14 @@ impl Chat {
             );
         }
     }
+}
+
+/// The colour of the `^N` a line opens with, white without one.
+fn strip_rgb(line: &str) -> [f32; 3] {
+    let lead: String = line.chars().take(2).chain(['x']).collect();
+    let first = super::font::coloured(&lead, [1.0; 4]).next();
+    let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
+    [r, g, b]
 }
 
 /// Draws a string at a window px point, glyph scale and colour.
@@ -262,9 +270,7 @@ impl Chat {
             };
             let top = pos[1].trunc() + style.size * row as f32;
             if let Some(bar) = style.bar {
-                let lead: String = line.chars().take(2).chain(['x']).collect();
-                let first = super::font::coloured(&lead, [1.0; 4]).next();
-                let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
+                let [r, g, b] = strip_rgb(&line);
                 let width = text_width(style.font, &line, scale).trunc();
                 let (x, w) = sp.axis(0, 0.0, width + style.pad, 1);
                 let (y, h) = sp.axis(1, top, style.size, 1);
@@ -494,11 +500,35 @@ mod tests {
         });
         c.push("hi", 0);
         let mut out = Vec::new();
-        c.build(&fonts, [1.0; 3], 900, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), 900, &v, &mut out);
         assert!((out[0].rgba[3] - 0.3).abs() < 1e-4);
         out.clear();
-        c.build(&fonts, [1.0; 3], 1001, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), 1001, &v, &mut out);
         assert!(out.is_empty());
+    }
+
+    /// 1.1 0x300150b0, 1.5 0x30016190, UO 0x30018770.
+    #[test]
+    fn a_line_takes_the_viewers_team_colour_on_1_1_alone() {
+        let fonts = crate::hud::hudelem::tests::test_fonts();
+        let v = Virtual::new((640.0, 480.0));
+        // The strip's colour, then the first letter's past its shadow.
+        let colours = |line: &str, team: Option<[f32; 3]>| {
+            let mut c = Chat::new();
+            c.push(line, 0);
+            let mut out = Vec::new();
+            c.build(&fonts, team, 0, &v, &mut out);
+            [out[0].rgba, out[2].rgba].map(|[r, g, b, _]| [r, g, b])
+        };
+        let (green, white, red) = ([0.0, 1.0, 0.0], [1.0; 3], [1.0, 0.0, 0.0]);
+        let strip = |c: [f32; 3]| c.map(|c| c * 0.25);
+        for (line, team, want, case) in [
+            ("Bob^7: hi", Some(green), green, "1.1"),
+            ("Bob^7: hi", None, white, "1.5, no code"),
+            ("^1Bob^7: hi", None, red, "1.5, a red line"),
+        ] {
+            assert_eq!(colours(line, team), [strip(want), want], "{case}");
+        }
     }
 
     #[test]
@@ -568,13 +598,13 @@ mod tests {
         let mut c = Chat::new();
         c.push("Bob^7: ^7hi", 0);
         let mut out = Vec::new();
-        c.build(&fonts, [1.0; 3], CHAT_TIME_MS - 100, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), CHAT_TIME_MS - 100, &v, &mut out);
         // The strip, then shadow and glyph per character.
         assert_eq!(&*out[0].texture, "hudColorBar");
         assert!((out[0].rgba[3] - 0.3).abs() < 1e-4);
         assert!((out.last().unwrap().rgba[3] - 0.5).abs() < 1e-4);
         out.clear();
-        c.build(&fonts, [1.0; 3], CHAT_TIME_MS + 1, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), CHAT_TIME_MS + 1, &v, &mut out);
         assert!(out.is_empty());
     }
 }

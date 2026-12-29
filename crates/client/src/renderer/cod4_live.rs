@@ -145,6 +145,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     };
     let mut frames = Vec::new();
     for (name, o, specular) in [
@@ -302,10 +303,10 @@ fn cod4_live_picmip_blurs_and_anisotropy_sharpens() {
     let wall = (Vec3::from(o) + Vec3::Z * 60.0, yaw + 90.0, 0.0);
     let floor = (SUNNY, 57.0, -12.0);
     let full = detail(&shot(&mut l, wall, 1.0, None, "crash_picmip0"));
-    let tri = crate::texture_settings::TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR").unwrap();
-    l.r.set_texture_filter(tri.cod4_aniso(1, 16));
+    let filters = crate::texture_settings::Filters::cod4;
+    l.r.set_texture_filter(filters(None, 1, 1));
     let flat = detail(&shot(&mut l, floor, 1.0, None, "crash_aniso1"));
-    l.r.set_texture_filter(tri.cod4_aniso(16, 16));
+    l.r.set_texture_filter(filters(None, 16, 16));
     let aniso = detail(&shot(&mut l, floor, 1.0, None, "crash_aniso16"));
     eprintln!("floor detail: aniso 1 {flat}, aniso 16 {aniso}");
     assert!(aniso > flat + flat / 20, "aniso 1 {flat}, aniso 16 {aniso}");
@@ -359,6 +360,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
                 light_origin: view.0,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             }]);
             vm = Some(view_weapon(&mut l, view.0));
         }

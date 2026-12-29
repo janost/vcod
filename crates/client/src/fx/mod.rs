@@ -6,6 +6,7 @@ pub mod cod4_trail;
 pub mod efx;
 pub mod flame;
 pub mod looped;
+pub mod missile_trails;
 pub mod registry;
 pub mod sim;
 pub(crate) mod tags;

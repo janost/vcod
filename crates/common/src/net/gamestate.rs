@@ -169,7 +169,7 @@ mod tests {
         let mut r = MsgReader::new(&data[4..], &h);
         let gs = parse(&mut r, &PROTOCOL_V1).unwrap();
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         crate::net::msg::write_server_command(&mut w, 0, "");
         write(&mut w, &PROTOCOL_V1, &gs);
         let ops = w.into_ops();

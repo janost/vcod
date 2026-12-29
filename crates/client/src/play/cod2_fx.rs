@@ -23,6 +23,9 @@ pub struct FxPlay {
     pub play: Play,
     /// The event or entity that played it, for logs and tests.
     pub why: String,
+    /// Off a snapshot's event, which `CG_ProcessSnapshots` plays before `FX_AdjustTime` gives
+    /// the effects the frame's time (Mac 0x1d4a50): it starts on the last frame's.
+    pub raised: bool,
 }
 
 #[derive(Clone, Debug)]
@@ -113,6 +116,7 @@ impl FxPlay {
                 at,
             },
             why: why.into(),
+            raised: false,
         }
     }
 
@@ -128,11 +132,21 @@ impl FxPlay {
         }
     }
 
-    pub fn spawn(&self, fx: &mut FxSystem, fs: &dyn AssetSource, now: f64) {
+    /// When it starts in the frame at `now` that took `dt` seconds.
+    pub fn start(&self, now: f64, dt: f32) -> f64 {
+        if self.raised {
+            now - f64::from(dt)
+        } else {
+            now
+        }
+    }
+
+    pub fn spawn(&self, fx: &mut FxSystem, fs: &dyn AssetSource, now: f64, dt: f32) {
+        let start = self.start(now, dt);
         match &self.play {
             Play::Effect { path, at } => {
                 log::debug!("cod2 fx {path} ({})", self.why);
-                fx.spawn(fs, path, *at, now);
+                fx.spawn(fs, path, *at, start);
             }
             &Play::Tracer {
                 muzzle,
@@ -141,7 +155,7 @@ impl FxPlay {
             } => fx.spawn_local_tracer(crate::fx::cod2_tracer::COD2, muzzle, hit, now, back_ms),
             Play::OnTag { path, bolt, pose } => {
                 log::debug!("cod2 fx {path} on {bolt:?} ({})", self.why);
-                fx.spawn_on_tag(fs, path, *bolt, *pose, now);
+                fx.spawn_on_tag(fs, path, *bolt, *pose, start);
             }
             // The client's to place (`Cod2Client::effects`, `Cod2Client::view`).
             Play::OnEntity { .. } | Play::View { .. } | Play::ViewFlash => {}
@@ -330,6 +344,9 @@ impl Cod2Fx {
             self.weapon_fx(e, frame.snap, weapons, scene, &mut out);
             self.tracer(e, frame.snap, scene.muzzles, frametime, &mut out);
         }
+        for p in &mut out {
+            p.raised = true;
+        }
         // The events run before the frame adds its bodies, so a drawn
         // shooter flashes in his event's frame.
         self.held_flashes(frame.snap, weapons, scene, &mut out);
@@ -430,6 +447,7 @@ impl Cod2Fx {
                         pose,
                     },
                     why: why.into(),
+                    raised: false,
                 });
             }
         } else if e.etype == ET_PLAYER {
@@ -437,6 +455,7 @@ impl Cod2Fx {
                 out.push(FxPlay {
                     play: Play::ViewFlash,
                     why: why.into(),
+                    raised: false,
                 });
             } else {
                 self.flashes.insert(e.entity);
@@ -483,6 +502,7 @@ impl Cod2Fx {
                         pose,
                     },
                     why: format!("entity {n}'s flash flag"),
+                    raised: false,
                 });
             }
         }
@@ -529,7 +549,11 @@ impl Cod2Fx {
                 pose,
             }
         };
-        out.push(FxPlay { play, why });
+        out.push(FxPlay {
+            play,
+            why,
+            raised: false,
+        });
     }
 
     /// `CG_EntityEvent`'s effect arms (Mac 0x1e4650).
@@ -622,7 +646,11 @@ impl Cod2Fx {
                         tag: tag.into(),
                         from: pos,
                     };
-                    out.push(FxPlay { play, why });
+                    out.push(FxPlay {
+                        play,
+                        why,
+                        raised: false,
+                    });
                 }
             }
             _ => {}
@@ -680,6 +708,7 @@ impl Cod2Fx {
                 back_ms,
             },
             why: ev::event_name(e.event).unwrap_or("?").into(),
+            raised: false,
         });
     }
 
@@ -1003,7 +1032,7 @@ mod tests {
         ));
         // Spawned, it flies at 4500 u/s with the stock material.
         let mut sys = FxSystem::new();
-        out[0].spawn(&mut sys, &Pk3Fs::empty(), 0.0);
+        out[0].spawn(&mut sys, &Pk3Fs::empty(), 0.0, 0.0);
         let q = sys.build_quads(Vec3::new(0.0, -500.0, 0.0), Vec3::X, Vec3::Z, 0.1);
         assert_eq!(q.len(), 1);
         assert_eq!(&*q[0].shader, cod2_tracer::MATERIAL);
@@ -1145,6 +1174,22 @@ mod tests {
         let mut out = Vec::new();
         fx.weapon_fx(&turret, &gunner, &weapons, scene, &mut out);
         assert_eq!(out[0].path(), Some("fx/view.efx"));
+        // The event's brass is a frame old at the draw, the body's flash starts with it.
+        let cs = ConfigStrings::default();
+        let frame = Frame {
+            snap: &snap,
+            prev: None,
+            time_ms: 1000,
+            frac: 0.0,
+            configstrings: &cs,
+        };
+        let shot = [ev(3, ev::EV_FIRE_WEAPON, 1)];
+        let out = fx.frame(&frame, &shot, Vec3::ZERO, None, &weapons, scene);
+        let starts: Vec<_> = out
+            .iter()
+            .map(|p| (p.path().unwrap(), p.start(1.0, 0.25)))
+            .collect();
+        assert_eq!(starts, [("fx/shell.efx", 0.75), ("fx/world.efx", 1.0)]);
     }
 
     /// It flashes with the weapon it then holds (cod2-efx.md 6.8).

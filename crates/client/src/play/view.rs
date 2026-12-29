@@ -7,6 +7,8 @@ use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
+use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
+use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
 use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
@@ -40,7 +42,7 @@ pub struct ViewPs {
 
 /// `pm_type` at intermission.
 use vcod_common::net::flags::{
-    EF_TELEPORT_BIT, PM_INTERMISSION, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
+    EF_TELEPORT_BIT, PM_INTERMISSION, PM_NOCLIP, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
 };
 
 /// Over the drawn origin. An intermission's view (`CG_CalcViewValues`, cgame 0x300333f2) is
@@ -51,6 +53,22 @@ pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
     } else {
         view_height
     }
+}
+
+/// UO's `CG_CalcViewValues` (cgame 0x30041cdc): an eye with water 8 below it draws from the water's
+/// top, where a box of 8 dropped from 200 above the eye lands (coduo-diff.md 28).
+pub fn above_water(p: &Cod1Wire, pm_type: i32, eye: Vec3, world: &CollisionWorld) -> Vec3 {
+    if !p.is_uo() || pm_type == PM_NOCLIP || pm_type == PM_INTERMISSION {
+        return eye;
+    }
+    let world = MoveWorld::new(world, &[], u32::MAX);
+    let low = eye - Vec3::Z * 8.0;
+    if world.point_contents(low) & CONTENTS_WATER == 0 {
+        return eye;
+    }
+    let half = Vec3::splat(8.0);
+    let t = world.box_trace(eye + Vec3::Z * 200.0, low, -half, half, CONTENTS_WATER);
+    if t.fraction < 1.0 { t.endpos } else { eye }
 }
 
 impl ViewPs {
@@ -193,7 +211,7 @@ fn rig_names(
 
 /// `CG_RegisterItems`' walk of configstring 8 (cgame 0x30036150): item `i` is bit `i & 3` of the
 /// hex digit at `i >> 2`, items 1..0x46.
-fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
+pub fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
     let digits = cs8.as_bytes();
     (1..0x46).filter(move |&i| {
         let d = digits.get(i >> 2).and_then(|&c| (c as char).to_digit(16));
@@ -298,6 +316,9 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
+    /// How far into its clip the frame that starts one is: the frame's length, as retail moves
+    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61). 0 but in a demo.
+    pub clip_lead_ms: f64,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
     /// A `cg_shellshock` typed since the last frame, its arguments.
@@ -584,7 +605,7 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let (_, ms_in, trend) = self.clock.update(ps.weap_anim, frac, now_ms);
+        let (_, ms_in, trend) = (self.clock).update(ps.weap_anim, frac, now_ms, self.clip_lead_ms);
         let trend = held_trend(&mut self.trend, trend, frac);
 
         let def = &w.def;
@@ -803,6 +824,36 @@ mod tests {
         assert_eq!(v.draw_gun, DrawGun::Never);
     }
 
+    /// cgame 0x30041cdc: the box stops with its underside on the water at z 36.
+    #[test]
+    fn a_uo_eye_draws_from_above_the_water() {
+        use vcod_common::net::flags::PM_SPECTATOR;
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22 as UO};
+        let world = vcod_common::collision::synthetic_world(
+            &[("textures/common/water", CONTENTS_WATER, 0)],
+            &[(0, [100.0, -100.0, -316.0], [300.0, 100.0, 36.0])],
+        );
+        let eye = |p: &Cod1Wire, pm_type, x: f32, z: f32| {
+            above_water(p, pm_type, Vec3::new(x, 0.0, z), &world).z
+        };
+        for (z, want, what) in [
+            (-60.0, 44.0, "under water"),
+            (43.0, 44.0, "just above it"),
+            (45.0, 45.0, "clear of it"),
+            (-250.0, -50.0, "water still 200 above"),
+        ] {
+            for pm_type in [0, PM_SPECTATOR] {
+                let got = eye(&UO, pm_type, 200.0, z);
+                assert!((got - want).abs() < 0.2, "{what}: {got}, not {want}");
+            }
+        }
+        assert_eq!(eye(&UO, 0, 0.0, 20.0), 20.0, "beside the pool");
+        assert_eq!(eye(&UO, PM_NOCLIP, 200.0, 0.0), 0.0, "noclip");
+        assert_eq!(eye(&UO, PM_INTERMISSION, 200.0, 0.0), 0.0, "intermission");
+        assert_eq!(eye(&PROTOCOL_V6, 0, 200.0, 0.0), 0.0, "1.5");
+        assert_eq!(eye(&PROTOCOL_V1, 0, 200.0, 0.0), 0.0, "1.1");
+    }
+
     #[test]
     fn rig_names_follow_weapon_and_hands() {
         let cs = configstrings();
@@ -855,10 +906,13 @@ mod tests {
     #[test]
     fn not_drawing_restarts_the_clip_clock() {
         let mut view = OnlineView::default();
-        view.clock.update(10 | 512, 0.5, 0.0);
+        view.clock.update(10 | 512, 0.5, 0.0, 0.0);
         view.trend = 1;
         view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
-        assert!(view.clock.update(10 | 512, 0.5, 200.0).0, "raise restarts");
+        assert!(
+            view.clock.update(10 | 512, 0.5, 200.0, 0.0).0,
+            "raise restarts"
+        );
         assert_eq!(view.trend, 0);
     }
 

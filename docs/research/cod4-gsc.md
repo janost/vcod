@@ -3277,9 +3277,32 @@ Kept out, with no take and no stock data reaching them:
   vcod has neither dvar and always creates
   (`Allocators::localized_index`). So a HUD label a mod never precached
   draws.
+- `Scr_ConstructMessageString` (0x80c02aa) puts `\x15` before every part that is
+  no localized string (0x80c03c0): a string, a number, a vector and a player's
+  `<name>^7`. An empty one gets nothing (0x80c03b6), a key after the first part
+  a `\x14`. CoD2's marks only the first argument after a key
+  (cod2-protocol.md 15.5). VERIFIED live (a client on `cod4_lnxded`, the probe
+  `crates/cod4/tests/fixtures/gsc/messages`):
+
+  | call | the client gets |
+  |---|---|
+  | `iPrintLn(&"K", 1, 2)`, to all and to one player | `f "K\x151\x152"` |
+  | `iPrintLnBold(&"K", 1, 2)`, to all and to one player | `g "K\x151\x152"` |
+  | `iPrintLn(&"K", "", "two")` | `f "K\x15two"` |
+  | `iPrintLn(&"K", 1, &"L", 2, 3)` | `f "K\x151\x14L\x152\x153"` |
+  | `iPrintLn(7, 8, 9)` | `f "\x157\x158\x159"` |
+  | `iPrintLn(&"K", self, 5)` | ` "K\x15<name>^7\x155"`, the word empty as CoD2's |
+  | `self setClientDvar(d, &"K", 1, 2)` | `v d "K\x151\x152"` |
+  | `self setClientDvar(d, "one", 1, 2)` | `v d "one"` |
+  | `self setClientDvars(d, &"K", e, 2)` | nothing: each value is read as a string (0x80a9df4), and a localized one is an error |
+  | `iPrintLn(&"K", undefined, 2)` | nothing, a script error (cod11-gsc-language.md 9.7.1) |
+  | `self sayAll(&"K", 1, 2)` | `h` with the text `\x14K\x151\x152` |
+  | `announcement(&"K", 1, 2)`, `clientAnnouncement` | `c "K\x151\x152" 2` |
+
+  vcod: `message::construct`, `Packer::Cod4`.
 - `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
   string as its key, a string or a number as `\x15` and the text, nothing for
-  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  `""`, a player as `\x15` and his name. VERIFIED live, the same probe. 1.1's and
   CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
@@ -3332,6 +3355,13 @@ gate's `GAPS`.
   ui_deathicontext "1"`), the rest after `ClientBegin` in the first
   snapshot. VERIFIED live. The callback runs inside `ClientConnect`.
   INFERRED.
+- `ClientConnect` takes `sessionTeam` (client +0x3010) from 0x81753be, which
+  returns 0 on the Linux server, where 1.1 and CoD2 (0x80f8f5c) store 3.
+  VERIFIED (the instructions, 0x80a84ce..0x80a84d3). So `sessionteam` reads
+  `none` in the connect callback and after `begin` until a script writes it,
+  `sessionstate` `spectator`, and a `sayAll` then has `GAME_DEAD` ahead of the
+  name. VERIFIED live (`crates/cod4/tests/fixtures/gsc/messages`). vcod:
+  `HostProfile::connect_team`.
 - `iPrintLn(&"MP_CONNECTED", self)` reaches the clients as `
   "MP_CONNECTED\x15walker^7"`: the command letter is a space. VERIFIED
   live. vcod's shared message packer writes that form, and `f` for two or
@@ -3519,7 +3549,7 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sleight of Hand (`fastreload`) | 0x4 | reload time over `perk_weapReloadMultiplier` 0.5 (0x80636cb) | works (pmove; the view clips, cod4-client-view.md 4.7) | `sleight_of_hand_halves_the_reload` |
 | Double Tap (`rof`) | 0x8 | fire and rechamber time over `perk_weapRateMultiplier` 0.75 (0x8063926) | works (pmove, retail's rate, cod4-combat.md 2.1; the rechamber clip, cod4-client-view.md 4.7) | `double_tap_fires_faster`, `cod4_fire_rate_ab` |
 | Iron Lungs (`holdbreath`) | 0x10 | `perk_extraBreath` 5 s more breath (0x8062e7a) | works (pmove) | `iron_lungs_holds_the_breath_longer` |
-| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_and_deep_impact_goes_further` |
+| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_by_the_perks`, `pen_pin_tests::rounds_through_the_plate_and_two_bodies` |
 | Martyrdom (`grenadepulldeath`) | 0x40 | `player_die` drops `perk_grenadeDeath` (0x80b1bb2) | works | `martyrdom_drops_a_live_grenade` |
 | Last Stand (`pistoldeath`) | 0x80 | `finishPlayerDamage` goes down (0x80acc2a); the script's pistol and bleed out | works | `last_stand_goes_down_then_bleeds_out` |
 | Dead Silence (`quieter`) | 0x100 | client footsteps only | nothing server-side | client |
@@ -3529,12 +3559,12 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sonic Boom (`explosivedamage`) | 0x1000 | script: blast 125 per cent | works | `sonic_boom_scales_a_blast` |
 | (`exposeenemy`) | 0x2000 | no stock class gives it | nothing | none |
 | Stopping Power (`bulletdamage`) | 0x4000 | script: bullet 140 per cent | works | `stopping_power_and_juggernaut_scale_a_round` |
-| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `bandolier_fills_the_reserves` |
-| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `overkill_carries_two_primaries` |
+| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `custom_classes_hold_what_their_perks_give` |
+| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `custom_classes_hold_what_their_perks_give` |
 | Juggernaut (`armorvest`) | 0x20000 | script: damage 75 per cent, cancels the two above | works | `stopping_power_and_juggernaut_scale_a_round`, `sonic_boom_scales_a_blast` |
-| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `bandolier_fills_the_reserves` |
-| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `special_grenades_come_three` |
-| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `the_inventory_perks_give_two_of_their_weapon` |
+| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `custom_classes_hold_what_their_perks_give` |
+| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `custom_classes_hold_what_their_perks_give` |
+| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `custom_classes_hold_what_their_perks_give` |
 
 The custom class tests build `custom1` off the stats `cac_getdata` reads
 (201 primary, 203 secondary, 205..207 perks, 208 special grenade, each a
@@ -3799,6 +3829,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - `G_EntLinkTo` on a client sets `pm_type` 1 (8 dead), `G_EntUnlink` 0
   (7); `ClientEndFrame` writes 1 or 0 by `tagInfo`, 8 or 7 for the dead.
   INFERRED. Trap: an end frame writing 0 every frame hides the link.
+- `setOrigin`, `linkTo` and `unlink` leave `ps.velocity` to the next cmd's
+  pmove, whose linked arm zeroes it. VERIFIED, live on `cod4_lnxded` (mp_crash,
+  a test client pushed to (-229.9, 0, -11.0) by `finishPlayerDamage`):
+  `getVelocity` reads the same after each call and in the frames after it.
 - `PmoveSingle`'s linked arm ends in `PM_Weapon`, so the briefcase comes
   up under the link. INFERRED. `vcod_cod4::pmove`'s `LINKED_STEPS` end in
   `Weapon`; without it the planter's weapon never changes.
@@ -3824,8 +3858,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   `player_throwbackOuterRadius`; a turret `player_MGUseRadius`) at `(1 -
   (dot + 1) / 2) * 256` plus the distance to its bounds' middle, plus the
   offsets above. Sorted; ungrabbable items cut; each entry but a touch
-  trigger and a vehicle traced to from the eye (`G_TraceCapsuleComplete`,
-  mask 17), a blocked one cut; sorted again. INFERRED (control flow).
+  trigger and a vehicle traced to from the eye (0x80b3f5c, mask 17: the
+  world and the entities with no 1/8 off a brush, no static model,
+  cod4-collision.md 3.4.1.9), a blocked one cut; sorted again. INFERRED
+  (control flow).
 - The hint walk switches on the entry's `eType`, 0 to 14 (0x80d33dc, the
   jump table 0x8220954). VERIFIED (the instructions).
 - The item arm of the hint walk tests the player's `weapons` bit for the
@@ -4863,6 +4899,51 @@ ordering's unmatching pair, `cannot cast undefined to bool`). VERIFIED (a
 server log). This `developer 0` pair-type error ran on where section 8's `koth` one ended
 its level: that one fell inside the load, this one 7 s past it (8.1).
 VERIFIED (both consoles, 8.1's table).
+
+### 11.1 Removed entities
+
+What script sees of an entity, a hudelem or a player from its free on.
+`cod2_lnxded` 1.3 does the same but where a line names one game. The probe is
+`client-probes/probe_removed_entity`, both servers' lines are in
+`removed-captures.txt` (`developer 0`). VERIFIED (the runs), each item:
+
+- `isDefined` of the handle and of every copy is 0 on the next line, `getEnt`
+  finds nothing and `getEntArray` is one shorter. The handle equals its copies
+  and not the next spawn.
+- A field the script gave it reads on to the end of the frame, in its `death`
+  waiters and its own threads too, then undefined. `origin`, `targetname`,
+  `classname` and a hudelem's `x` read undefined at once, a gone player's
+  `sessionstate` too. No read raises an error.
+- A field write is the error `cannot set field of removed entity`, a method
+  call one too; at `developer 0` the thread runs on.
+- Its own threads run on: over a `wait`, a `waittill` on `level`, a return
+  into a frame on it, its own `self delete()` or `self destroy()`, and a
+  player's over the kick. A script function called on it runs.
+- `delete()` notifies `death` with no argument. On 1.7 `destroy()` notifies it
+  too, on CoD2 it does not.
+- A `waittill` on it from before the free never wakes once the frame is over,
+  and an `endon` from before it is off. One set later works: a `notify` on the
+  removed entity wakes that `waittill`.
+
+Where 1.7 does it. VERIFIED (the instructions), each item:
+
+- `Scr_FreeEntityNum` (0x8156fbe) turns the script object into type 0x13,
+  `removed entity`, and links it into a list at 0x8be412c. `G_FreeEntity`
+  reaches it through 0x80c8a5e (0x80c8aeb), a hudelem's free through 0x80c778e,
+  which notifies `death` first (0x80c77c8). All four hudelem frees call that
+  (0x808e0f5, 0x808e7d3, 0x808e823, 0x808ebcc).
+- `Scr_FreeEntityList` (0x815c6cc) empties the list: an object's waits
+  (0x815d78a), then its fields. The frame's last thread pass ends in it
+  (0x81653a8, cod4-combat.md 10.2.3.1), the pass after the trigger rounds
+  (0x816534c) does not.
+
+vcod on CoD4: `VmProfile::removed_entities` (reads and threads),
+`ObjectTable::removed` (the fields until the frame's end),
+`ScriptRuntime::clear_removed` (`Scr_FreeEntityList`). A queued engine notify
+goes out a frame late here, so an entity one names is cleared after it.
+`script::tests::a_removed_entity_reads_and_runs_on_as_on_retail` runs the
+probe. VERIFIED (the test, ours). vcod's CoD2 server keeps CoD1's rule: the
+entity lives 100 ms past `delete()` and its threads end with it.
 
 ## 12. A name change
 

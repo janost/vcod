@@ -1,15 +1,15 @@
 //! Interned script strings (docs/research/cod11-gsc-language.md, "Atom identity and case folding").
-//! Identifiers fold case (`intern_folded`), string values and array keys do not (`intern_exact`);
-//! `resolve` returns the spelling interned first.
+//! Identifiers fold case (`intern_folded`); string values, array keys and event names do not
+//! (`intern_exact`). `resolve` returns the spelling interned first.
 //!
-//! Whichever entry point sees a folded key first owns it, and `fold_atom` maps any atom onto that
-//! owner. Event names arrive as case-preserved values, so `Op::WaitTill`, `Op::EndOn` and
-//! `Vm::notify` fold before matching, or a waiting thread hangs with nothing logged.
+//! Whichever entry point sees a folded key first owns it, so `intern_folded("trigger")` may be
+//! the atom of `"Trigger"`: an engine notify interns its event exactly, or its waiter hangs.
 //!
 //! A string built at run time is temporary until the host sees it (`Interner::pin`); a sweep
 //! between frames frees it once no script value names it (cod2-gsc-diff.md 3.7).
 
 use std::cell::Cell;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 use crate::fxhash::FxHashMap;
@@ -29,19 +29,20 @@ enum Kind {
     Free,
 }
 
+/// The vectors and maps share one allocation of each text.
 pub struct Interner {
     id: u64,
     /// Exact-text lookup, for string values and array keys.
-    by_exact: FxHashMap<String, Atom>,
-    /// Case-folded lookup, for identifiers, field names, file paths,
-    /// function names and event names.
-    by_folded: FxHashMap<String, Atom>,
+    by_exact: FxHashMap<Rc<str>, Atom>,
+    /// Case-folded lookup, for identifiers, field names, file paths and
+    /// function names.
+    by_folded: FxHashMap<Rc<str>, Atom>,
     /// The spelling first interned for each atom; what `resolve` returns.
-    text: Vec<String>,
+    text: Vec<Rc<str>>,
     /// The case-folded form of the same atom; what `resolve_folded` returns.
-    folded: Vec<String>,
-    /// The atom that owns this atom's folded key; what `fold_atom` returns.
-    /// A permanent atom's is permanent ([`Interner::pin`]).
+    folded: Vec<Rc<str>>,
+    /// The atom that owns this atom's folded key. It lives as long as this one does, or the next
+    /// `intern_folded` would make a second atom of one text.
     canon: Vec<Atom>,
     /// A `Cell` so a read through `&Cx` can pin what it hands out.
     kind: Vec<Cell<Kind>>,
@@ -60,10 +61,19 @@ pub struct Interner {
     memory: usize,
 }
 
-/// About what an atom of `len` bytes takes: `text`, `folded` and both maps' keys each hold the
-/// text; the slots, the map entries and the allocator's rounding take some 256 bytes.
+/// What an atom of `len` bytes counts against `interp::MAX_STRING_BYTES`: at least the memory it
+/// takes. A lower count lets a leaking script hold more strings before it fails.
 fn atom_memory(len: usize) -> usize {
     len * 4 + 256
+}
+
+/// `text` in lower case: the same allocation when it has no capital.
+fn fold_case(text: &Rc<str>) -> Rc<str> {
+    let mut folded = text.clone();
+    if text.bytes().any(|c| c.is_ascii_uppercase()) {
+        Rc::make_mut(&mut folded).make_ascii_lowercase();
+    }
+    folded
 }
 
 /// How much temporary text may be interned past what the last sweep kept
@@ -124,20 +134,20 @@ impl Interner {
     }
 
     /// A slot for a new atom, a freed one first.
-    fn alloc(&mut self, s: &str, folded: String, canon: Option<Atom>, kind: Kind) -> Atom {
-        self.bytes += s.len();
-        self.memory += atom_memory(s.len());
+    fn alloc(&mut self, text: Rc<str>, folded: Rc<str>, canon: Option<Atom>, kind: Kind) -> Atom {
+        self.bytes += text.len();
+        self.memory += atom_memory(text.len());
         if let Some(i) = self.free.pop() {
             let a = Atom(i);
             let i = i as usize;
-            self.text[i] = s.to_string();
+            self.text[i] = text;
             self.folded[i] = folded;
             self.canon[i] = canon.unwrap_or(a);
             self.kind[i].set(kind);
             return a;
         }
         let a = Atom(self.text.len() as u32);
-        self.text.push(s.to_string());
+        self.text.push(text);
         self.folded.push(folded);
         self.canon.push(canon.unwrap_or(a));
         self.kind.push(Cell::new(kind));
@@ -147,13 +157,14 @@ impl Interner {
     /// Claims the folded key if nothing holds it yet, so `intern_exact` and `intern_folded` never
     /// disagree about which atom a folded key resolves to.
     fn new_exact(&mut self, s: &str, kind: Kind) -> Atom {
-        let folded = s.to_ascii_lowercase();
+        let text: Rc<str> = s.into();
+        let folded = fold_case(&text);
         let owner = self.by_folded.get(&folded).copied();
-        let a = self.alloc(s, folded.clone(), owner, kind);
+        let a = self.alloc(text.clone(), folded.clone(), owner, kind);
         if owner.is_none() {
             self.by_folded.insert(folded, a);
         }
-        self.by_exact.insert(s.to_string(), a);
+        self.by_exact.insert(text, a);
         a
     }
 
@@ -185,12 +196,13 @@ impl Interner {
             self.pin_atom(a);
             return a;
         }
-        let folded = s.to_ascii_lowercase();
-        let a = self.alloc(s, folded.clone(), None, Kind::Permanent);
+        let text: Rc<str> = s.into();
+        let folded = fold_case(&text);
+        let a = self.alloc(text.clone(), folded.clone(), None, Kind::Permanent);
         self.by_folded.insert(folded, a);
         // Two atoms with identical text would make `"x" == "x"` false, so
         // this spelling claims the exact key as well.
-        self.by_exact.entry(s.to_string()).or_insert(a);
+        self.by_exact.entry(text).or_insert(a);
         a
     }
 
@@ -214,7 +226,7 @@ impl Interner {
 
     fn lookup_folded(&self, s: &str) -> Option<Atom> {
         if s.bytes().any(|c| c.is_ascii_uppercase()) {
-            self.by_folded.get(&s.to_ascii_lowercase()).copied()
+            self.by_folded.get(s.to_ascii_lowercase().as_str()).copied()
         } else {
             self.by_folded.get(s).copied()
         }
@@ -229,12 +241,6 @@ impl Interner {
     /// fixed lowercase literal.
     pub fn resolve_folded(&self, a: Atom) -> &str {
         &self.folded[a.0 as usize]
-    }
-
-    /// The atom that owns this atom's folded key. This lets a `notify` reach a `waittill` that
-    /// spelled the event differently.
-    pub fn fold_atom(&self, a: Atom) -> Atom {
-        self.canon[a.0 as usize]
     }
 
     /// Makes `a`, and the atom owning its folded key, permanent.
@@ -289,12 +295,13 @@ impl Interner {
         }
         self.free.clear();
         self.temp_kept = 0;
+        let empty: Rc<str> = "".into();
         for i in (0..self.text.len()).rev() {
             match self.kind[i].get() {
                 Kind::Temporary if marked[i] => self.temp_kept += self.text[i].len(),
                 Kind::Temporary => {
-                    let text = std::mem::take(&mut self.text[i]);
-                    let folded = std::mem::take(&mut self.folded[i]);
+                    let text = std::mem::replace(&mut self.text[i], empty.clone());
+                    let folded = std::mem::replace(&mut self.folded[i], empty.clone());
                     self.bytes -= text.len();
                     self.memory -= atom_memory(text.len());
                     let a = Atom(i as u32);
@@ -330,7 +337,7 @@ impl Interner {
             .iter()
             .zip(&self.kind)
             .filter(|(_, k)| k.get() != Kind::Free)
-            .map(|(t, _)| t.as_str())
+            .map(|(t, _)| &**t)
     }
 }
 
@@ -370,19 +377,6 @@ mod tests {
     }
 
     #[test]
-    fn fold_atom_maps_every_spelling_onto_one_atom() {
-        let mut i = Interner::default();
-        let explode = i.intern_exact("Explode");
-        let lower = i.intern_exact("explode");
-        assert_ne!(explode, lower);
-        assert_eq!(i.fold_atom(explode), i.fold_atom(lower));
-        assert_eq!(i.fold_atom(lower), i.intern_folded("EXPLODE"));
-        // Folding is idempotent, so a doubly-folded atom is still the same.
-        let once = i.fold_atom(explode);
-        assert_eq!(i.fold_atom(once), once);
-    }
-
-    #[test]
     fn an_exact_intern_claims_the_folded_key_it_is_the_first_spelling_of() {
         let mut i = Interner::default();
         let literal = i.intern_exact("Panzerfaust");
@@ -406,7 +400,7 @@ mod tests {
         let garbage = i.intern_temp("garbage");
         let owner = i.intern_temp("Ev");
         let spelling = i.intern_temp("ev");
-        assert_eq!(i.fold_atom(spelling), owner);
+        assert_eq!(i.lookup_folded("ev"), Some(owner));
         // The host interning any spelling pins the atom owning the key.
         assert_eq!(i.intern_folded("EXPLODE"), event);
         let mut marks = i.marks();
@@ -414,7 +408,7 @@ mod tests {
         i.sweep(marks);
         assert_eq!(i.resolve(event), "Explode");
         assert_eq!(i.resolve(spelling), "ev");
-        assert_eq!(i.fold_atom(spelling), owner);
+        assert_eq!(i.lookup_folded("ev"), Some(owner));
         assert_eq!(i.resolve(owner), "Ev");
         assert_eq!(i.lookup_exact("garbage"), None);
         assert_eq!(i.texts().count(), 3);

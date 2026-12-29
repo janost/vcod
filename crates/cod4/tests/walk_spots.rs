@@ -3,13 +3,11 @@
 //! materials. `--nocapture` prints them.
 
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, Walked, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::walk::{Keep, WalkedFile, walk_file};
 
-fn walk_zone(name: &str) -> Option<Walked> {
+fn walk_zone(name: &str) -> Option<WalkedFile> {
     let path = cod4_install()?.zone("english", name);
-    let zone = Zone::open_path(&path).unwrap();
-    Some(walk(zone, Keep::All).unwrap())
+    Some(walk_file(&path, Keep::All).unwrap())
 }
 
 #[test]

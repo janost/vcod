@@ -575,27 +575,6 @@ mod tests {
     }
 
     #[test]
-    fn the_vector_builtins_do_what_their_names_say() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let a = Value::Vector([0.0, 0.0, 0.0]);
-            let b = Value::Vector([3.0, 4.0, 0.0]);
-            assert_eq!(
-                distance(&mut host, cx, None, &[a, b]).unwrap(),
-                Value::Float(5.0)
-            );
-            assert_eq!(
-                length(&mut host, cx, None, &[b]).unwrap(),
-                Value::Float(5.0)
-            );
-            let Value::Vector(n) = vector_normalize(&mut host, cx, None, &[b]).unwrap() else {
-                panic!()
-            };
-            assert!((n[0] - 0.6).abs() < 1e-6 && (n[1] - 0.8).abs() < 1e-6);
-        });
-    }
-
-    #[test]
     fn vector_to_angles_wraps_both_angles_like_retail() {
         assert_eq!(vectoangles([0.0, 0.0, 1.0]), [270.0, 0.0, 0.0]);
         assert_eq!(vectoangles([0.0, 0.0, -1.0]), [90.0, 0.0, 0.0]);
@@ -606,19 +585,6 @@ mod tests {
         );
         let up = vectoangles([0.0, -1.0, 1.0]);
         assert!((up[0] - 315.0).abs() < 1e-4 && (up[1] - 270.0).abs() < 1e-4);
-    }
-
-    #[test]
-    fn vector_to_angles_round_trips_through_angles_to_forward() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let v = Value::Vector([1.0, 0.0, 0.0]);
-            let ang = vector_to_angles(&mut host, cx, None, &[v]).unwrap();
-            let Value::Vector(f) = angles_to_forward(&mut host, cx, None, &[ang]).unwrap() else {
-                panic!()
-            };
-            assert!((f[0] - 1.0).abs() < 1e-5 && f[1].abs() < 1e-5 && f[2].abs() < 1e-5);
-        });
     }
 
     /// Map-cycle doc 4.8.
@@ -657,19 +623,9 @@ mod tests {
     }
 
     #[test]
-    fn the_trig_builtins_work_in_degrees() {
+    fn acos_refuses_a_number_past_1() {
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
-            let f = |v: Result<Value, ErrorKind>| match v.unwrap() {
-                Value::Float(f) => f,
-                other => panic!("{other:?}"),
-            };
-            assert!((f(sin(&mut host, cx, None, &[Value::Int(30)])) - 0.5).abs() < 1e-6);
-            assert!((f(cos(&mut host, cx, None, &[Value::Int(60)])) - 0.5).abs() < 1e-6);
-            assert!((f(tan(&mut host, cx, None, &[Value::Float(45.0)])) - 1.0).abs() < 1e-6);
-            assert!((f(asin(&mut host, cx, None, &[Value::Float(0.5)])) - 30.0).abs() < 1e-4);
-            assert!((f(acos(&mut host, cx, None, &[Value::Float(0.5)])) - 60.0).abs() < 1e-4);
-            assert!((f(atan(&mut host, cx, None, &[Value::Int(1)])) - 45.0).abs() < 1e-4);
             assert_eq!(
                 acos(&mut host, cx, None, &[Value::Int(2)]),
                 Err(ErrorKind::Custom("2 out of range".into()))

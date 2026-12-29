@@ -1242,6 +1242,10 @@ impl GameHost {
                 return None;
             }
         };
+        let team = Value::String(cx.intern_exact(self.profile.connect_team));
+        if let Some(c) = self.ents.get_mut(id).and_then(|e| e.client.as_mut()) {
+            c[fields::client_index("sessionteam")] = team;
+        }
         Some(id)
     }
 
@@ -1416,9 +1420,10 @@ impl GameHost {
         };
         let link = match shape.kind {
             LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
-                let brush = match self.as_cod4() {
-                    Some(_) => crate::area::Link::brush_cod4,
-                    None => crate::area::Link::brush,
+                let brush = match &self.ext {
+                    HostExt::Cod4(_) => crate::area::Link::brush_cod4,
+                    HostExt::Cod2(_) => crate::area::Link::brush_cod2,
+                    _ => crate::area::Link::brush,
                 };
                 brush(origin, angles, shape.mins, shape.maxs, shape.contents)
             }
@@ -2263,6 +2268,9 @@ impl GameHost {
         if let Some(ms) = profile.ent_reuse_after_ms {
             ents.set_reuse_after(ms);
         }
+        if profile.vm.removed_entities {
+            ents.keep_removed_objects();
+        }
         GameHost {
             configstrings: crate::configstrings::ConfigStrings::new(configstrings),
             ents,
@@ -2553,6 +2561,8 @@ impl GameHost {
         self.missiles.free_vehicle_refs(id);
         if let HostExt::Cod4(c) = &mut self.ext {
             c.missiles.retain(|m| m.id != id);
+            c.items.retain(|i| i.id != id);
+            c.placing.retain(|(_, i)| i.id != id);
             c.free_owner_refs(crate::game::combat::Attacker::Entity(id));
         }
         self.triggers.remove(id);
@@ -3027,7 +3037,9 @@ impl Host for GameHost {
         let (except, route) = self
             .memo
             .read(self.profile, cx, field, ent.0 >= FIRST_HUD_ELEM);
-        let e = self.ents.get(ent)?;
+        let Some(e) = self.ents.get(ent) else {
+            return Some(cx.get_field(self.ents.removed_object(ent)?, field));
+        };
         if except.is_none() {
             return Some(read_route(&self.ext, cx, ent, e, field, route));
         }

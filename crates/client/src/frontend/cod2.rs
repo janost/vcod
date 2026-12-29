@@ -180,13 +180,13 @@ impl Cod2Rects {
 
 /// The 640x480 grid CoD2's menus paint on: the window's centred 4:3
 /// column, nothing stretched to the window's edges.
-pub(super) fn grid(w: f32, h: f32) -> Virtual {
+pub(crate) fn grid(w: f32, h: f32) -> Virtual {
     Virtual::new((w, h)).boxed()
 }
 
 /// `rect` placed by `CalcScreenPlacement` under `align` (horizontal,
 /// vertical), then read back on `v`'s grid.
-fn on_grid(sp: &ScreenPlacement, v: &Virtual, rect: Rect, align: [i32; 2]) -> Rect {
+pub(crate) fn on_grid(sp: &ScreenPlacement, v: &Virtual, rect: Rect, align: [i32; 2]) -> Rect {
     let [x, y, w, h] = rect;
     let (px, pw) = sp.axis(0, x, w, align[0]);
     let (py, ph) = sp.axis(1, y, h, align[1]);
@@ -816,6 +816,10 @@ mod flow {
         ui.open_main(&shell, &mut Vec::new());
         click(&mut ui, &mut shell, "@MENU_START_NEW_SERVER");
         assert!(names(&ui).contains(&"createserver_serversettings".to_string()));
+        let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
+        let map = ui.active_maps()[0].map.clone();
+        let shot = format!("loadscreen_{map}");
+        assert!(quads.iter().any(|q| *q.texture == *shot), "{shot}");
         shell.execute("set sv_hostname \"my host\"; set g_password secret");
         for cvar in ["vc_bot_minplayers", "vc_bot_skill"] {
             let m = ui.find("createserver_serversettings").unwrap();

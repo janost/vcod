@@ -14,9 +14,13 @@ impl App {
         demo_over: &mut bool,
     ) -> (renderer::Frame, Option<renderer::VmDraw>) {
         let Tick { now, local_ms, .. } = *tick;
-        let Mode::Online { net, phase, .. } = &mut self.mode else {
+        let Mode::Online {
+            net, phase, input, ..
+        } = &mut self.mode
+        else {
             unreachable!()
         };
+        input.update_select();
         // The player bodies inside `build_instances` are the stage `bodies`.
         let mut prof = frame_prof::span(frame_prof::Stage::Net);
         let mut vm = None;
@@ -276,7 +280,7 @@ impl App {
                 server_time: 0,
                 snap_time: 0,
                 ps: None,
-                entities: &BTreeMap::new(),
+                entities: &vcod_common::net::snapshot::EntityMap::new(),
                 predicted: None,
                 weapons: &[],
                 localized: &self.localized,

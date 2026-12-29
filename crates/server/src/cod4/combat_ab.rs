@@ -7,7 +7,9 @@
 //! `COMBAT_REPORT=1` prints every row.
 
 use std::collections::VecDeque;
+use std::sync::OnceLock;
 
+use vcod_cod4::net::capture::Line;
 use vcod_cod4::net::parse::Snapshot;
 
 use super::test_harness::*;
@@ -18,12 +20,18 @@ use vcod_common::text::latin1;
 /// cod4-combat.md's section.
 const GAPS: &[(&str, &str)] = &[];
 
-/// The two clients against `Cod4Server` to [`RUN_MS`].
-fn ours(install: &vcod_cod4::install::Install, retail_cs0: &str) -> (Vec<Probe>, Vec<String>) {
-    ours_with(install, retail_cs0, None, &[])
+/// The two clients against `Cod4Server` to [`RUN_MS`], played once: the run is deterministic.
+/// Each probe's lines and the script aborts.
+fn kill_run(install: &vcod_cod4::install::Install) -> &'static (Vec<Vec<Line>>, Vec<String>) {
+    static RUN: OnceLock<(Vec<Vec<Line>>, Vec<String>)> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let cs0 = latin1(side(&kill("target")).gs.configstring(0));
+        let (probes, aborts) = ours_with(install, &cs0, None, &[]);
+        (probes.into_iter().map(|p| p.lines).collect(), aborts)
+    })
 }
 
-/// [`ours`], the shooter's cmds `shooter`'s when given.
+/// The kill pair to [`RUN_MS`], the shooter's cmds `shooter`'s when given.
 fn ours_with(
     install: &vcod_cod4::install::Install,
     retail_cs0: &str,
@@ -233,15 +241,14 @@ fn cod4_combat_ab() {
         return;
     };
     let (rt, rs) = (side(&kill("target")), side(&kill("shooter")));
-    let cs0 = latin1(rt.gs.configstring(0));
-    let (probes, aborts) = ours(&install, &cs0);
-    for a in &aborts {
+    let (lines, aborts) = kill_run(&install);
+    for a in aborts {
         eprintln!("script error: {a}");
     }
-    for p in &probes {
-        super::join_tests::reencodes(&p.lines);
+    for l in lines {
+        super::join_tests::reencodes(l);
     }
-    let (ot, os) = (side(&probes[0].lines), side(&probes[1].lines));
+    let (ot, os) = (side(&lines[0]), side(&lines[1]));
     let all = diffs(&rt, &rs, &ot, &os);
     let report = std::env::var_os("COMBAT_REPORT").is_some();
     let gap = |d: &str| GAPS.iter().find(|(g, _)| d.starts_with(g));
@@ -656,9 +663,8 @@ fn the_corpse_turns_ragdoll_when_retails_did() {
         return;
     };
     let (rt, rs) = (side(&kill("target")), side(&kill("shooter")));
-    let cs0 = latin1(rt.gs.configstring(0));
-    let (probes, _) = ours(&install, &cs0);
-    let (ot, os) = (side(&probes[0].lines), side(&probes[1].lines));
+    let (lines, _) = kill_run(&install);
+    let (ot, os) = (side(&lines[0]), side(&lines[1]));
     let changes = |s: &Side| {
         let mut out: Vec<(i32, Vec<u32>, Vec<u32>)> = Vec::new();
         for f in &s.snaps {
@@ -684,9 +690,8 @@ fn the_corpse_drifts_on_its_death_anim_as_on_retail() {
         return;
     };
     let rt = side(&kill("target"));
-    let cs0 = latin1(rt.gs.configstring(0));
-    let (probes, _) = ours(&install, &cs0);
-    let ot = side(&probes[0].lines);
+    let (lines, _) = kill_run(&install);
+    let ot = side(&lines[0]);
     let path = |s: &Side| {
         let mut out: Vec<(i32, Vec<[i32; 3]>)> = Vec::new();
         for f in &s.snaps {

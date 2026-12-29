@@ -329,6 +329,7 @@ impl Cod2Players {
                     light_origin,
                     shader_time: None,
                     lod_scale: 0.0,
+                    white: false,
                 });
             }
             casters.push(CookieEntity {

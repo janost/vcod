@@ -108,7 +108,7 @@ Each sub-block holds up to four keys: `start` (value at spawn), `end` (value at 
 | `size2` | 1 (85/96) or 2 (26/63) | `start 55 5` | as `size`, second axis |
 | `length` | 1 (120/182) or 2 (31/23) | `start 4 14` | tail length, or min/max |
 
-A curve's `flags` is a separate vocabulary from the top-level `flags`/`spawnFlags`: `linear` (2985 of 3164 curve-flag tokens), `random` (145), `clamp` (22), `wave` (14), `nonlinear` (7). `parm` (32 in all, arity 1 or 2, `parm 0.1 80`) appears only beside `wave`. INFERRED from the name: it holds the wave's frequency and amplitude.
+A curve's `flags` is a separate vocabulary from the top-level `flags`/`spawnFlags`: `linear` (2985 of 3164 curve-flag tokens), `random` (145), `clamp` (22), `wave` (14), `nonlinear` (7). `parm` (32 in all, arity 1 or 2, `parm 0.1 80`) is the mark of a mode, or its range (R3).
 
 ## 3. `flags` / `spawnFlags` tokens
 
@@ -137,7 +137,7 @@ Top-level `flags`, 11 tokens:
 | Token | Count | Meaning |
 |---|---|---|
 | `orgOnCylinder` | 214 | spawn point on a cylinder from `radius` and `height` (R6) |
-| `axisFromSphere` | 207 | INFERRED from the name: launch direction radial from the sphere or cylinder point |
+| `axisFromSphere` | 207 | the element's frame turns to the direction of its offset on the sphere or cylinder, and `velocity`, `acceleration` and `origin2` are read in that frame. VERIFIED (the decompilation, 0x494050) |
 | `evenDistribution` | 91 | read only by the effect runner's delay draw (R6); CoD1 and CoD2 spread delays by it (`fx::sim`) |
 | `rgbComponentInterpolation` | 72 | INFERRED from the name: R, G and B interpolate independently |
 | `orgOnSphere` | 53 | spawn point on a sphere from `radius` (R6) |
@@ -303,6 +303,18 @@ if (random)  f *= rand01
 value = f*start + (1 - f)*end
 ```
 
+The modes and `parm` (P, sampled once from its pair), VERIFIED (the instructions), 0x48e640 (rgb) with 0x48e7d0 (alpha) and the three above of the same shape; the constructor 0x49f360 turns P into a time (`start + life * P * 0.01`, 0x568f00) or, for `wave`, a rate (`P * 0.00314159`, 0x569134):
+
+- `nonlinear`: 1 until P percent of the life, then down to 0 at its end.
+- `clamp`: from 1 down to 0 at P percent of the life, then 0.
+- `wave`: `cos(age in ms * rate)`, times the linear `f`.
+- With `linear` too, `nonlinear` and `clamp` take the mean of theirs and the linear `f`.
+- `random` draws a new share every frame.
+
+United Offensive adds a peak. VERIFIED (the instructions), CoDUOMP.exe 0x4a18c0 (size), 0x4a1a80 (size2), 0x4a1c40 (rgb) and 0x4a1e50 (alpha): with `linear` and `0 < P < 0.999` the channel runs from `end` to `start` over the first `trunc(P * life)` ms, then back to `end` over the rest. With no mode bit the constructor stores P as written, which 1.1's drops. The length evaluator (0x4a2b90) has no peak, and 1.5's alpha code is 1.1's byte for byte. 2279 of United Offensive's alpha curves are such (`alpha { end 0 parm 0.15 0.25 flags linear }`: a puff fades in over its first fifth), 129 of its rgb and 74 of its size curves; 1.1's files hold one, a size. VERIFIED (pictures): retail UO shows nothing of a jeep wheel's snow in its first frame at 20 a second and all of it in the third or fourth. vcod: `fx::sim::UoRules::peaks`.
+
+Census of the curve blocks with a flag other than `linear` (`fx/**/*.efx`): 1.1 has 187, 144 of them `random linear`. United Offensive adds 743: `size` is `nonlinear` in 315, `alpha` in 169, and `clamp` runs `rgb` in 81 and `size` in 73, most in its explosions and smoke. vcod: `efx::Ramp`, `fx::sim::LiveRamp`.
+
 Without `linear` or a mode bit, `f` stays 1.0 and the curve holds `start` for the whole life: an unflagged curve is constant, not an implicit ramp.
 
 The results land on the instance: size at +0xb8, size2 at +0xa0, length (tail only) at +0x154.
@@ -336,7 +348,13 @@ v3 = origin + left - up
 
 So `size` is a half-extent and the sprite spans `2 * size`. `size2` is the vertical half-extent; with `nonUniformScale` off the particle constructor FUN_0049f360 @ 0x49f360 copies the `size` curve into the `size2` slots and the sprite is square.
 
-The `Cylinder` primitive (FUN_00511350 @ 0x511350) uses the same two values as ring radii: `size2` at `origin`, `size` at `oldorigin`.
+The `Cylinder` primitive (FUN_00511350 @ 0x511350) uses the same two values as ring radii: `size2` at `origin`, `size` at `oldorigin`. VERIFIED (the instructions):
+
+- `CCylinder::Update` (0x48f820) sets `oldorigin = origin + axis0 * length` each frame, `axis0` the play's forward axis. Its constructor (0x49ffb0) takes `size2` as it is, with or without `nonUniformScale`.
+- The two rings are joined by `n` quads: `n = round(32 (1 - fov / 90 * d / 1024))` in 8..32, `d` from the eye to the middle. The point at `u = k / n` is `r (sin(2 pi u) right + cos(2 pi u) up)` off `MakeNormalVectors` of `origin - oldorigin`. The image's `v` is 1 at `origin` and 0 at `oldorigin`.
+- CoD2's `RB_TessEntity` case 9 draws the same strip. No stock CoD2 file has a `Cylinder`.
+
+vcod: `fx::sim::push_ring`, `fov` at the stock 80.
 
 ### `nonUniformScale` and `size2`, in detail
 
@@ -387,14 +405,27 @@ with `w = ent[0x7c]` (the current `size`). So:
 - the segment runs from the particle (the head) back along its travel, not centred on it;
 - its extent is exactly `length`, not `2 * length`;
 - its width is `2 * size`, as for a sprite.
+- A is the refEntity's origin, the head, and B its oldorigin (0x511332, 0x51132e). So the image's top row (t 0) lies at the head and its columns run across: `gfx/impact/sparktrail.tga` holds a spark that points up.
+
+A sprite's corners: VERIFIED (the decompilation), 0x50fe20 puts st (0, 0) at `origin + left + up`, (1, 0) at `-left + up`, (1, 1) at `-left - up` and (0, 1) at `left - up`, so the image stands upright on the view's axes, then turned by `rotation`. CoD2 is the same: VERIFIED (the decompilation, Mac), `RB_AddQuadStamp` 0xfe330 and `RB_AddLine` 0xfee96. CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0) gives the lower v to the corner down the up axis and to a tail's far end, so its images stand on their heads (VERIFIED (the instructions), 0x497318..0x497520 with the axes 0x497b80 hands it).
+
+A `Line` spans its two ends through the same pair: VERIFIED (the decompilation), the spawner (0x494050, type 2) puts `origin` into the instance's origin and `origin2` into its other end (+0x13c), and 0x511250 draws it, so the image's top row lies at `origin`. `origin2` is measured from the play's point on the element's axes, not from `origin`; it takes no `velocity`. Under `axisFromSphere` those axes are the spread's: `MakeNormalVectors` of the direction on a sphere, on a cylinder the direction `d`, `z x d` and `d x (z x d)`, so the third stays near the world's z. No stock 1.1, UO or CoD2 file sets `org2fromTrace`, `org2isOffset` or `cheapOrg2Calc`.
+
+An `OrientedParticle` lies flat across the element's axis[0], the play's direction or, under `axisFromSphere`, the spread's: VERIFIED (the instructions), the spawner hands it to 0x4a08d0 (0x496d6f), and 0x5103c0 builds left and up from it with 0x42e1b0 (R11), scales them by `size` and `size2`, turns them by `rotation` and stamps the sprite's corners.
+
+CoD2 does both alike: VERIFIED (the decompilation, Mac), `FX_AddLine` 0x5ae00, `FX_AddOrientedParticle` 0x5b6fc, `RB_TessEntity` 0xff3cc cases 8 and 7.
+
+vcod: `fx::sim::push_quads` and `Lay`, `Emitter::cod4` for CoD4.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 
-From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0xf0, `height` at +0x10c/+0x110, `radius` at +0x114/+0x118, `spawnFlags` at +0xbc):
+From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0xf0, `radius` at +0x10c/+0x110, `height` at +0x114/+0x118 (their parsers 0x49b850 and 0x49b8a0), `spawnFlags` at +0xbc):
 
 - The sampled `origin` is rotated into the emitter's axis frame (`origin.x*axis0 + origin.y*axis1 + origin.z*axis2`).
 - `cheapOrgCalc` (0x100) skips that rotation and uses the sample as world offsets.
-- `orgOnSphere` (0x1) places the point on a sphere from `radius`; `orgOnCylinder` (0x4) from `radius` and `height`. Only these two flags read `radius`/`height`, so a `Tail` that sets them without either (`fx/tagged/tracers.efx`) ignores both.
+- `orgOnCylinder` (0x4): `(rand - 0.5) * height * axis0 + radius * axis1`, turned round `axis0` by `rand * 360` degrees (0x42df30), so the cylinder stands along the play's direction. VERIFIED (the decompilation; CoD2's `FX_CalcOriginAndAxis`, Mac 0x59856, is the same).
+- `orgOnSphere` (0x1): `(radius sin b sin a, radius sin b cos a, height cos b)` in the world's axes, `a` even over 360 degrees and `b` even over 180, so the points crowd at the poles, and without a `height` key (1.0) a `radius` alone is a flat disc. VERIFIED (the same two).
+- Only these two flags read `radius`/`height`, so a `Tail` that sets them without either (`fx/tagged/tracers.efx`) ignores both. vcod: `fx::sim::spawn_offset`.
 - `absoluteVel` (0x400) and `absoluteAccel` (0x800) keep the sampled velocity and acceleration in world space instead of the emitter frame.
 - `evenDistribution` (0x2000): VERIFIED, the spawner 0x494050..0x49709d never tests it; its nine `+0xbc` loads test 0x10, 0x1, 0x2, 0x400, 0x800, 0x10/0x40 and 0x4000, and its one byte test of 0x20 (0x494f2a) is `traceImpactFx`. The parser ORs it at 0x49c0a3..0x49c0b5 (string 0x559a58).
 - VERIFIED, the runner 0x493870 is its only reader: `count` (+0x54/+0x58) is `ftol(min)` when min equals max, else `ftol(flrand(min, max) + 0.5)` (0x493a25..0x493a61). With 0x2000 set, `step = |delay.max - delay.min| / (float)count` (0x493a6b..0x493aa2) and instance `i` (0-based) waits `ftol(i * step)` ms (0x493ac6..0x493ae8): from 0, `delay.min` never added. Without it the delay is `min`, or `min + (max - min) * r / 32768` with `r` the LCG's draw `>> 17` (0x493aea..0x493b56, 0x568f28). INFERRED: 0x538be0, `_ftol2`'s shape, truncates. The other `test dh, 0x20` in the fx code (0x48f4fa) reads the instance flags at +0x18, not `spawnFlags`.
@@ -490,6 +521,7 @@ The effect system is a class hierarchy with a vtable per primitive; the `Emitter
 - VERIFIED, the spawner's `Emitter` arm (case 5): it samples three `angle` pairs (+0x134..+0x148) and adds them to the spawn axis's angles (0x42e470), samples three `angleDelta` pairs (+0x14c..+0x160), and samples `bounce` (+0x254/+0x258). VERIFIED, 0x4a02c0: the instance stores angles at +0x168, angle deltas at +0x174 and its elasticity at +0x138. INFERRED, from the argument order: the sampled `bounce` is the elasticity.
 - VERIFIED, `CParticle::UpdateOrigin` (vcod's name, 0x48df20): first `vel += accel * frametime * 0.001` (0x48e340), then `new = org + vel*t + 0.5*accel*t*t` on the new velocity. With `usePhysics` it traces `org` to `new` through 0x424530, model 0, brush mask 1 (`CONTENTS_SOLID`), a point unless `useBBox` passes the instance's box (0x48e0e2..0x48e123).
 - INFERRED (branch conditions in 0x48df20): on a hit with neither start- nor all-solid, an `impactFx` particle plays its impact effect at the hit and an `impactKills` particle dies. Otherwise `vel += accel * fraction * t`, `vel -= 2 * (vel . n) * n`, `vel *= elasticity`, and when `n.z > 0` and the new `vel.z < 4` (constant at 0x569080) velocity and acceleration are zeroed and `usePhysics` and `impactFx` cleared (`& 0x7dffffff`). The origin moves to `org + (new - org) * fraction`; without a hit, to `new`.
+- INFERRED from those formulas: whether a piece rests depends on the frame time. On the floor each frame adds `gravity * t` and keeps `bounce` of it, so it settles near `bounce * gravity * t / (1 + bounce)` upward. With `gravity -850 bounce 0.3` that is 2 at 10 ms (it rests) and 9.8 at 50 ms, so the piece hits, and plays its `impactfx`, every frame of its life. VERIFIED (pictures, ten plays of `v_blast1wood` at 20 frames a second in retail 1.1 and vcod): `residual1`'s dust hangs over the fallen planks to the end of their 5 to 6 s in both.
 - INFERRED, from the call sites at 0x48dea5, 0x48ed15, 0x48f394, 0x48fa1c and 0x491272: every moving primitive integrates this way, sprites included.
 - VERIFIED, `CEmitter::Update` (vcod's name, 0x48f9e0): when `UpdateOrigin` leaves the origin where it was, the angle deltas are multiplied by 0.7 (0x5691a0); then 0x490300 adds `frametime * 0.01 * angleDelta` to the angles (0x568f00) and turns them into the model's axes. With `useModel` the axes are scaled by the instance's size (+0xb8) and the refEntity goes to the scene (0x48f9c0). INFERRED: `angleDelta` is degrees per 100 ms, a resting model's spin loses 30% a frame, and the model draws with no fade until `life` runs out.
 - VERIFIED, the effect runner 0x493870: each element reads its `cullrange` (+0x64) before its spawn count is drawn. INFERRED, with the decal note in the events doc (section 9): an element past its `cullrange` from the view is skipped at spawn.
@@ -511,6 +543,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 
 - VERIFIED, the effect runner 0x493870 (`CFxScheduler::PlayEffect` by its error string): per element it tests `cullrange` (R9), draws `count`, and per instance draws `delay` and truncates it (0x538be0).
 - INFERRED (branch on the truncated delay): under 1 ms it calls the spawner 0x494050 at once; otherwise it queues a 0x44-byte record (effect id, element index, due time `0x140750c + delay`, origin, axis, bolt) that 0x493f40 hands to the spawner once due, with the overshoot as its last argument.
+- VERIFIED (the decompilation): 0x49f310 stamps every element with the effects' clock (`0x140750c`) as it is built, so a delayed one starts in the frame it falls due in, at age 0, not at its due time. With an overshoot `s` seconds the spawner adds `s * accel` to the velocity and `(s + s^2 / 2) * velocity` to the origin (0x494050). CoD2 stamps the same way (Mac `FX_AddPrimitive` 0x5a62a). vcod: `fx::sim::start_late`; CoD4's elements age from their due time.
 - VERIFIED, the spawner's case 10 (0x494050, template type 0xa): `PlayEffect(pick(+0xa8), origin, axis, bolt)`, with the origin and axis the spawner computed for the element (`origin` rotated unless `cheapOrgCalc`, then `orgOnSphere`/`orgOnCylinder`, R6). INFERRED: the child effect runs its own runner loop inside the call, so an undelayed `FxRunner` chain plays within one `PlayEffect`.
 - VERIFIED: nothing on this path counts depth. INFERRED: a self-referencing `playfx` would recurse without end; the stock self-reference is an `impactfx`, which replays only on a later frame's hit.
 
@@ -521,12 +554,14 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - INFERRED from those writes: the plays follow the emitter's launch arc, not its traced path, so a bounce does not move them, and once the emitter rests (R9 zeroes its acceleration) they carry on in a straight line at the launch-arc velocity. The walk samples one 12 ms step past `now`, so a play can land up to 12 ms ahead of the frame.
 - INFERRED, from that loop: `density` is a distance, not a rate, and `variance` its jitter. A `variance` above `density` (`grenade2.efx`'s particulates, `density 4 variance 14`) can draw a spacing near zero, and the Newton step then lands about half a step after the last play.
 
+- VERIFIED (the instructions): a bolted emitter's walk also adds the tag's own motion, `s` times a vector it takes from the pose and an accumulator (+0x154). That vector is computed only under `useModel` (the skip at 0x48fada, UO 0x4a329a), so an emitter without a model reads stack that nothing in the function set. VERIFIED (pictures, UO retail at 20 and 100 frames a second, bazooka and panzerschreck seen from the side): the smoke comes at the rocket's pose of each frame, about one play for each 12 ms step. INFERRED: the leftover carries every step past the spacing. CoD2's Mac client sets the vector to zero there (`Emitter::Update`), so its rockets' emitter, which has no velocity, never plays. vcod: `fx::sim::emit_held`.
+
 ### `impactfx` and `deathfx`
 
 - `impactfx` plays where a physics particle hits (R9), through 0x493730 with no bolt.
 - VERIFIED, `Die` (0x48dda0, slot 1 of every primitive vtable, e.g. 0x559f48/0x559f80): with `deathFx` set and `impactKills` (0x40000000) clear it builds a direction from three `rand() / 32768 * 2 - 1` draws, normalizes it (0x42db90) and plays +0x38 at the instance origin +4 through 0x493730, with no bolt.
 - VERIFIED, the pool walk 0x49f1e0 (1800 slots, 0x708): a primitive past its end time has 0x40000000 cleared (`& 0xbfffffff`) before `Die`; one whose `Update` (slot 2) returns false gets `Die` with the bit as it was. INFERRED: an expired element always plays its `deathfx`, an `impactKills` hit never does, and any other failed update (a lost bolt) does.
-- VERIFIED, 0x49ecb0: a full pool shows `gfx/2d/warning@maxeffects.jpg` (behind a cvar) and recycles slot 0 through `Die`.
+- VERIFIED, 0x49ecb0: a full pool shows `gfx/2d/warning@maxeffects.jpg` (behind a cvar) and recycles slot 0 through `Die`, so past the limit new elements replace each other there and the older ones live on. Only started elements hold a slot: a delayed one waits in the scheduler's list (0x493870 adds it, 0x493f40 starts it), which has no limit. vcod: `fx::sim::Slots`, and `FxSystem::waiting` for the list, at most `MAX_WAITING` (32768).
 
 ### `relative`
 
@@ -557,7 +592,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - `FxRunner` is `Behavior::Runner`: per instance, its origin and spawn frame, then a `Chain` due after its `delay`. `FxSystem::spawn_marked` plays the undelayed ones before it returns; `FxSystem::spawn_chained`, called each frame after `step`, plays the rest with every `impactfx`, `emitfx` and `deathfx` the step raised.
 - An `Emitter` with `emitfx` carries the `Emit` cursor and walks it as above, in integer ms. The Newton step is floored at 1 ms past the last play, so a zero spacing cannot spin; retail has no such floor. The child plays along the emitter's forward, not its full axis, and without the `useModel` size scale on that axis.
 - `deathfx` plays on expiry and on a lost tag, never on an `impactKills` hit.
-- Chains stop at `MAX_CHAIN_DEPTH` (8); retail's only limit is its pool. One top-level spawn and the chains it plays at once create at most `MAX_SPAWN_BUDGET` (8192) particles, chains and marks, and at most `MAX_PENDING` (8192) chains and marks wait, the oldest dropped past it: vcod's bounds on a hostile fan-out (`FxRunner { count 2048 playfx itself }`), far above any stock effect. A number the parser reads as infinite or NaN refuses the file.
+- Chains stop at `MAX_CHAIN_DEPTH` (8); retail's only limit is its pool. One top-level spawn and the chains it plays at once create at most `MAX_SPAWN_BUDGET` (8192) particles, chains and marks, and at most `MAX_PENDING` (8192) chains and marks wait, the oldest dropped past it: vcod's bounds on a hostile fan-out (`FxRunner { count 2048 playfx itself }`), far above any stock effect.
 - `relative`: `Resolved::Spawn::bolt` names the shooter's `ctx.muzzles` key for a muzzle flash, and `FxSystem::set_bolts` takes each muzzle's whole tag pose every frame (`BuiltScene::muzzle_poses`; the viewmodel's tag through the view's yaw, pitch and roll, `OnlineView::muzzle_pose`). The flash spawns on that pose, and a relative element keeps its origin, velocity and acceleration in it. A muzzle with no tag falls back to `TagPose::along`, the frame `tangent_basis` builds on its forward. It dies when its key leaves the map. A bolted physics particle traces its move posed on this frame's pose and reflects off the normal taken into it. Brass passes no bolt; its two stock effects have no `relative` element. An `EV_PLAY_FX_ON_TAG` effect is bolted to its tag's full axis instead (`FxSystem::spawn_on_tag`, `set_tag_bolts`, `cod11-events-and-fx.md` 2, "playFxOnTag").
 - A delayed element on a tag waits in the tag's frame and is posed on the tag as it stands the frame it falls due, as retail poses the bolt again then (0x493f40): particles, `Emitter` models (their angles off the due pose's forward, case 5's `vectoangles` at 0x4964b9), `FxRunner` chains and `Decal` marks (`PendingMark::repose`). With the tag gone it spawns nothing (INFERRED; retail's due branch does not test the pose's result, `cod11-events-and-fx.md` 2, "playFxOnTag").
 - `useBBox` traces its box (`Emitter::bbox`, through `efx::trace_box`). vcod's own bound: a box turned inside out, or with a corner past `MAX_BBOX` (128) on an axis, traces a point.
@@ -573,11 +608,25 @@ The cgame plays a script effect through one of three syscalls, dispatched at 0x4
 
 `EV_PLAY_FX` and an `ET_FX` entity with a zero `origin2` take 0xe3; `EV_PLAY_FX_DIR`, an `ET_FX` with a forward, and every impact and explosion event take 0xe4 (`cod11-events-and-fx.md` 2). vcod: `fx::sim::tangent_basis` is `MakeNormalVectors`, and `SpawnAt::Point` plays on `UP_AXIS`. Any other tangent basis turns a directed effect's sideways spread about its forward.
 
+## R12. How the text is read, and what a bad line does
+
+The loader (0x492f50) hands the file to Raven's `GenericParser2`: group parse 0x4a2640, list parse 0x4a1f90, `GetToken` 0x4a19a0. 1.5 has the same code to the instruction (its `CoDMP.exe` 0x4a7b80, 0x4a74d0, 0x4a6ee0). UO's (`CoDUOMP.exe` 0x4b3a90, 0x4b33b0, 0x4b2d60) differs by one test for `]` between blanks, which no byte passes (0x4b2d88 sees only bytes up to 0x20). All VERIFIED.
+
+- A key is a word. Its value is the next token in rest-of-line mode: it starts at the next byte that is no blank, on a later line too, and ends at a line end, a `//` or a `/*` (0x4a1a80..0x4a1aa9), so a comment may touch the value. Trailing bytes below a space go, a space stays (0x4a1ab5). So `{` or `[` followed by a space opens nothing.
+- A comment in front of a token is passed over whatever is glued to its opener (0x4a19ec..0x4a1a3c), `/*----` too.
+- A list's entries are read in the same mode up to an entry `]`. A `]` behind an entry on its line is part of the entry, and the list runs on. Seven stock files do this, all in UO's `lofx/` (`weapon/impacts/impact_*_ice.efx` and `_snow.efx`), which nothing loads (INFERRED, `coduo-diff.md` 14).
+- Numbers go through `sscanf`: `"%f %f"` for one or two (0x49b5f0 and its siblings), `"%f %f %f   %f %f %f"` for vectors (0x49b360). More numbers are ignored. None, or for a vector anything but 3 or 6, leaves the key's default. `cullrange` and `nonUniformScale` are `atol`. `flags` and `spawnFlags` read at most 7 words, a curve's `flags` 4. A second `flags` line adds its words. In a curve one unknown word drops the line (0x49b511, 0x49c42b), in a block only the word goes.
+- The loader does not read the parse's result: a file with a syntax error (a `}` too many or too few, a list left open) plays the blocks read before it. The only file it refuses is one of 0xffff bytes or more. A block of an unknown kind is passed over, and the 25th primitive on is dropped (0x49339b).
+
+vcod reads the text with `vcod_cod2::efx::parse_tree`, which CoD2 shares. A number past an `f32`, an infinity to retail, counts as no number, and groups nested past 16 levels end the read: vcod's bounds. An empty value, where retail's `sscanf` returns -1 and it stores what is on its stack, leaves the default.
+
+Census: all 459 files of 1.1, 460 of 1.5 and 375 of CoD2 read as they did under vcod's own tokenizer, and 1729 of UO's 1738. The other nine are the seven above and two whose `name` line holds a second key. Of 265 files of three mods (BraXi's zombies, anarchicmod 2, World at Weaps) ten did not read before, and all do now.
+
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (unflagged curves hold `start`; `length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` on `Tail` and `Cylinder`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
 
 Not implemented:
 
-- The `nonlinear` / `wave` / `clamp` / `random` curve modes; only `linear` against constant is honoured (`parm` is parsed and dropped). One `size` block and five `alpha`/`rgb` blocks in the corpus use another mode.
 - `electricity`.
+- `org2fromTrace`, `org2isOffset` and `cheapOrg2Calc`.

@@ -8,7 +8,7 @@ use super::*;
 use std::collections::BTreeMap;
 use vcod_cod4::map::{Map, MapMaterial, NO_LIGHTMAP};
 use vcod_cod4::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor};
-use vcod_cod4::techset::Family;
+use vcod_cod4::techset::{Blend, Family};
 use vcod_common::material::Technique;
 
 /// An allowed difference: its name, a test on the set's name, the reason.
@@ -84,7 +84,9 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
     if c.family == Family::Sky {
         return Some(sky_draw());
     }
-    let premul_src = c.premultiplied;
+    // `b0` with `s0` multiplies the diffuse alone (cod4-world.md 8.1), and so does vcod
+    let glass = c.family == Family::Lit && c.blend == Blend::Blend && c.spec_map;
+    let premul_src = c.premultiplied && !glass;
     let (blend, premul) = match st.blend {
         None | Some((Factor::One, Factor::Zero, _)) => (None, false),
         Some((Factor::One, d, _)) if premul_src => (
@@ -212,7 +214,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         });
     }
     let lit = model || (sh.phong.is_some() && lightmap && cod2::variant_state(v).is_some());
-    let (entry, blend, depth_write) = match cod2::variant_state(v).filter(|_| lit) {
+    let (entry, blend, depth_write) = match cod2::lit_state(sh, v).filter(|_| lit) {
         Some((_, blend, dw)) => ("fs_main", blend, dw),
         None => stage_variant_state(v),
     };
@@ -421,7 +423,7 @@ fn entity_draw(sh: &Material, fs: &Pk3Fs) -> Option<Draw> {
     let lib = vcod_common::material::MaterialLib::from_materials([(sh.clone(), None)], 0);
     let mut warns = vcod_common::shader::WarnSet::default();
     let ent = crate::entity_material::load(fs, &lib, &sh.name, &mut warns);
-    d.blend = sh.stages[0].blend.as_ref().map(|(s, t)| {
+    d.blend = ent.stages[0].blend.as_ref().map(|(s, t)| {
         pair(
             crate::entity_material::wgpu_blend_factor(s),
             crate::entity_material::wgpu_blend_factor(t),

@@ -1806,7 +1806,6 @@ impl Cod4Level {
         let brushes = self.brushes.clone();
         let host = &mut self.rt.host;
         let mut items = std::mem::take(&mut host.cod4_mut().items);
-        items.retain(|i| host.ents.get(i.id).is_some_and(|e| !e.unlinked));
         let mut freed = Vec::new();
         for it in items.iter_mut() {
             let Some(c) = clip.as_deref() else { continue };
@@ -1830,11 +1829,9 @@ impl Cod4Level {
                 it.owner = ITEM_NO_OWNER;
             }
         }
-        items.retain(|i| !freed.contains(&i.id));
         let placing = std::mem::take(&mut host.cod4_mut().placing);
         for (at, mut it) in placing {
-            let deleted = host.ents.get(it.id).is_none_or(|e| e.unlinked);
-            let Some(clip) = clip.as_deref().filter(|_| !deleted) else {
+            let Some(clip) = clip.as_deref() else {
                 continue;
             };
             if now < at {
@@ -1955,9 +1952,9 @@ impl Cod4Level {
                 it.alt.stock = alt_stock;
             }
         }
-        // Out of the world now, freed once the frame's notifies reached it.
-        c4.items.retain(|i| !taken.contains(&i.id));
-        c4.taken.extend(taken);
+        for id in taken {
+            self.rt.host.free_entity(id);
+        }
     }
 
     /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),

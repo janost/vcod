@@ -425,7 +425,6 @@ mod tests {
     use super::super::write::write_delta_playerstate;
     use super::{Illegible, Parser, PlayerState2};
     use vcod_common::net::codec::MsgWriter;
-    use vcod_common::net::huffman::Huffman;
 
     fn illegible(plain: &[u8]) -> Option<i32> {
         let e = Parser::new().parse(1, plain).err()?;
@@ -445,7 +444,6 @@ mod tests {
 
     #[test]
     fn a_message_holds_one_snapshot() {
-        let huff = Huffman::new();
         let parse = |n: usize| {
             let mut p = Parser::new();
             p.gamestate = Some(super::Gamestate2 {
@@ -455,7 +453,7 @@ mod tests {
                 client_num: 0,
                 checksum_feed: 0,
             });
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             for _ in 0..n {
                 w.write_byte(Svc::Snapshot as u8);
                 w.write_long(1000);

@@ -1418,16 +1418,10 @@ impl<'a> SnapView<'a> {
 
     /// Every entity in number order, `own` in its place.
     fn entities(&self) -> impl Iterator<Item = (u32, &'a EntityState)> + use<'a> {
-        use std::ops::Bound::{Excluded, Unbounded};
         let ents = &self.snap.entities;
         let own = self.own;
-        let below = match own {
-            Some(e) => ents.range(..e.number),
-            None => ents.range(..),
-        };
-        let above = own
-            .into_iter()
-            .flat_map(move |e| ents.range((Excluded(e.number), Unbounded)));
+        let below = (ents.iter()).take_while(move |(n, _)| own.is_none_or(|e| **n < e.number));
+        let above = (ents.iter()).skip_while(move |(n, _)| own.is_none_or(|e| **n <= e.number));
         below
             .chain(own.map(|e| (&e.number, e)))
             .chain(above)
@@ -1478,8 +1472,8 @@ impl<'a> LerpFrom<'a> {
 }
 
 /// Where an entity model samples the light grid (`RF_LIGHTING_ORIGIN`,
-/// cod11-light-grid-and-leaf-lights.md, section 13): a player or corpse by stance (cgame
-/// 0x30028210, 0x30028400), a turret 32 up (0x3001b2e0), else the drawn origin.
+/// cod11-light-grid-and-leaf-lights.md, section 13): a player or corpse by stance, a turret and
+/// UO's vehicle and wreck 32 up, else the drawn origin.
 fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn: Vec3) -> Vec3 {
     match etype {
         ET_PLAYER | ET_CORPSE => {
@@ -1493,7 +1487,7 @@ fn light_origin(etype: i32, ent: &EntityState, p: &Cod1Wire, lerped: Vec3, drawn
             };
             lerped + Vec3::Z * (ent.get_f32(p, EsField::FTorsoHeight) + stance)
         }
-        ET_TURRET => lerped + Vec3::Z * 32.0,
+        ET_TURRET | ET_VEHICLE_V22 | ET_VEHICLE_CORPSE_V22 => lerped + Vec3::Z * 32.0,
         _ => drawn,
     }
 }
@@ -2115,6 +2109,7 @@ fn draw_entity(
                 light_origin,
                 shader_time: Some(v.pose.shader_time),
                 lod_scale: 0.0,
+                white: false,
             });
             vehicle_worlds.insert(num, v.worlds.clone());
             drawn.insert(
@@ -2164,6 +2159,7 @@ fn draw_plain(
         light_origin: e.light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
 }
 
@@ -2471,6 +2467,7 @@ fn draw_player(
             light_origin,
             shader_time: None,
             lod_scale: 0.0,
+            white: true,
         });
     }
 }
@@ -2821,6 +2818,7 @@ fn draw_turret(
         light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
     if let Some(st) = turret_anims.get_mut(&num) {
         st.worlds = worlds;
@@ -3024,7 +3022,7 @@ mod tests {
     /// The live mp_cassino Sherman: `xmodel` 36, configstring 441. On 1.1 `eType` 12 is an event
     /// entity.
     #[test]
-    fn a_uo_vehicle_draws_its_xmodel() {
+    fn a_uo_vehicle_draws_its_xmodel_lit_from_32_up() {
         use vcod_common::net::protocol::PROTOCOL_V22;
         let p = &PROTOCOL_V22;
         let mut cs = vec![String::new(); 2048];
@@ -3041,6 +3039,11 @@ mod tests {
         let mut wreck = tank.clone();
         wreck.fields[EntityState::field_index(p, "eType").unwrap()] = 13;
         assert_eq!(resolve_visual(&wreck, &clients, &cs, p), want);
+        let at = Vec3::new(-274.0, -288.0, -7.875);
+        for e in [&tank, &wreck] {
+            let etype = e.get(p, EsField::EType);
+            assert_eq!(light_origin(etype, e, p, at, at), at + Vec3::Z * 32.0);
+        }
 
         let v1 = &PROTOCOL_V1;
         let mut event = EntityState::null(v1);

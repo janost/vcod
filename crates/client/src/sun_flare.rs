@@ -5,6 +5,7 @@
 
 use crate::renderer::gpu_util;
 use vcod_common::fguard;
+use vcod_common::material::{Clamp, TexFilter};
 
 use bytemuck::Zeroable;
 use vcod_common::sun::{SunFade, SunFile};
@@ -627,8 +628,10 @@ pub(crate) fn image_group(
         layout,
         entries: &gpu_util::entries([
             wgpu::BindingResource::TextureView(view),
-            wgpu::BindingResource::Sampler(&samplers.clamp),
-            wgpu::BindingResource::Sampler(&samplers.linear_clamp),
+            wgpu::BindingResource::Sampler(
+                samplers.get(TexSamplers::row(TexFilter::Common), Clamp::BOTH),
+            ),
+            wgpu::BindingResource::Sampler(samplers.get(TexSamplers::UNMIPPED, Clamp::BOTH)),
         ]),
     })
 }
