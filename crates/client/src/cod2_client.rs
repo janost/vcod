@@ -376,10 +376,14 @@ impl Cod2Client {
         let audio = &mut *cx.audio;
         let (cues, (cs3, ambient, fade)) =
             s.sound_cues(events, cx.fs, cam_pos, self.draw.muzzles());
-        for c in cues {
-            audio.play(cx.fs, c);
-        }
         let hud_now = s.frame().map_or(0, |f| f.time_ms);
+        for (shooter, c) in cues {
+            let started = audio.play(cx.fs, c);
+            if let Some(n) = shooter {
+                let ms = started.and_then(|id| audio.voice_ms(id)).unwrap_or(0);
+                self.hud.player.hold_shot(n, hud_now.wrapping_add(ms));
+            }
+        }
         for (key, ms) in audio.take_subtitles() {
             // `CL_SubtitlePrint`: the key itself when
             // `subtitle.str` lacks it.

@@ -157,8 +157,8 @@ decompile).
   gun (`CG_OutOfAmmoChange`, 0x1dc0c2).
 
 `ps.weapon` stamps nothing, so no name comes after a ladder, a mantle or a
-plant, nor when a followed man changes guns. VERIFIED (`cv_fol` and `cv_lad`,
-demos off the retail server in the retail client).
+plant, nor when a followed man changes guns. VERIFIED (two demos off the
+retail server, a follower's and a climber's, in the retail client).
 
 83: the weapon's `modeIcon` material (`cg_weapons[w] + 0x13c`) over the
 item's rect, always (its fade is `hud_fade_ammodisplay`'s 0). VERIFIED
@@ -251,21 +251,27 @@ standing one fading after he stands up or respawns out of a crouch, then none.
   (`eType` 1) fire to `CG_CompassAddWeaponPingInfo` (0x18f060) with the
   fire sound's play length, for `EV_FIRE_WEAPON`..`_LASTSHOT` (158..160).
   VERIFIED. The ping is kept per client (`cg + 0x2c5d0 + n * 0x1c`); none
-  for the local client or a shooter on team 3. The end time is `cg.time`
-  plus that length; an enemy (local team 0, or another team) also keeps
-  the fire's x and y. VERIFIED. `CG_DrawCompassFriendlies` draws a
+  for the local client or a shooter on team 3. Both the local client and his
+  team are `cg.clientNum`'s (`cg + 4`), not the followed one's: a spectator
+  hears every shot as an enemy's, the followed man's in the middle of the
+  compass, and the victim's own shots ping nothing in his killcam. The end
+  time is `cg.time` plus that length; an enemy (local team 0, or another
+  team) also keeps the fire's x and y. VERIFIED. `CG_DrawCompassFriendlies` draws a
   teammate pinging as `compassping_friendlyfiring` turned with him (his
   own icon dropped at full alpha), and every live enemy ping as an
   unturned 10 x 10 `compassping_enemyfiring` at the fire's spot, its
   distance capped at `cg_hudCompassMaxRange`. Alpha is 1 to the end, then
   falls over `cg_hudCompassSoundPingFadeTime` (2 s), at most the HUD's
   fade. VERIFIED (the materials at cgs +0x28360 and +0x28368,
-  `CG_RegisterGraphics`). vcod ends a ping at the fire's own time: the HUD
-  does not know the sound's length.
+  `CG_RegisterGraphics`). The length is the sound's over its playback rate,
+  0 for one out of its range or without a channel (`SND_StartAlias3DSample`,
+  0x57806). VERIFIED. vcod hands the voice's length over once the shot's
+  sound started (`PlayerHud::hold_shot`).
 - The MG42's ping: `CG_EntityEvent`'s `EV_FIRE_WEAPON_MG42` arm (175,
   0x1e4650) shakes the camera, runs `CG_FireWeapon`, then, when the entity
   the event's parm names is a valid `eType` 1 and the event's entity is
-  not the local client, pings that gunner at the event's origin for 50 ms
+  not the drawn playerstate's `viewlocked_entNum`, pings that gunner at the
+  event's origin for 50 ms
   (`CG_CompassAddWeaponPingInfo(..., 0x32)`). VERIFIED. vcod pings the
   gunner when the parm names a player in the snapshot.
 

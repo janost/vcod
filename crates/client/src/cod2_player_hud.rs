@@ -951,12 +951,12 @@ impl PlayerHud {
 
     /// Fire pings on the compass (`CG_FireWeapon`, Mac 0x1d823c, `CG_CompassAddWeaponPingInfo`,
     /// 0x18f060): an enemy's keeps his spot; an MG42 pings its gunner, the event's parm, for 50 ms
-    /// at the turret (0x1e4650).
+    /// at the turret (0x1e4650), but for the gun the view rides.
     pub fn on_events(&mut self, events: &[Event2], frame: &Frame, now: i32) {
-        use vcod_cod2::net::events::{
-            EV_FIRE_WEAPON, EV_FIRE_WEAPON_LASTSHOT, EV_FIRE_WEAPON_MG42,
-        };
-        let own = frame.snap.ps.client_num;
+        use vcod_cod2::net::events::EV_FIRE_WEAPON_MG42;
+        let ps = &frame.snap.ps;
+        // `cg.clientNum`, not the followed client's: his shots ping.
+        let own = ps.own_client_num;
         for ev in events {
             let (n, until) = if ev.event == EV_FIRE_WEAPON_MG42 {
                 let gunner = frame
@@ -964,16 +964,12 @@ impl PlayerHud {
                     .entities
                     .iter()
                     .find(|e| e.number as i32 == ev.parm);
-                if gunner.is_none_or(|g| g.etype != 1) || ev.entity as i32 == own {
+                let ridden = ps.raw.i32_at(ps!("viewlocked_entNum"));
+                if gunner.is_none_or(|g| g.etype != 1) || ev.entity as i32 == ridden {
                     continue;
                 }
                 (ev.parm, now + MG42_PING_MS)
-            } else if (EV_FIRE_WEAPON..=EV_FIRE_WEAPON_LASTSHOT).contains(&ev.event)
-                && ev.etype == 1
-                && !ev.from_ps
-            {
-                // Not measured: the ping lasts as long as the fire sound `CG_PlaySoundAlias`
-                // returns; vcod starts the fade at once.
+            } else if ev.is_player_shot() {
                 (ev.entity as i32, now)
             } else {
                 continue;
@@ -997,6 +993,15 @@ impl PlayerHud {
             if p.enemy {
                 p.pos = [ev.pos.x, ev.pos.y];
             }
+        }
+    }
+
+    /// Keeps the ping of a shot `client` fired this frame whole until its sound ends
+    /// (`CG_PlaySoundAlias` returns the length).
+    pub fn hold_shot(&mut self, client: u32, until: i32) {
+        let ping = self.pings.get_mut(client as usize);
+        if let Some(p) = ping.filter(|p| p.until != 0) {
+            p.until = until;
         }
     }
 
@@ -2626,8 +2631,7 @@ mod tests {
         let f = frame(&s, &cs);
         let mut hud = PlayerHud::default();
         let at = glam::Vec3::new(300.0, 0.0, 0.0);
-        let mut own = fire(0, EV_FIRE_WEAPON, 0, at);
-        own.from_ps = true;
+        let own = fire(0, EV_FIRE_WEAPON, 0, at);
         hud.on_events(
             &[
                 fire(1, EV_FIRE_WEAPON, 0, at),
@@ -2650,6 +2654,26 @@ mod tests {
         assert_eq!(hud.pings[0].until, 0, "the viewer");
         hud.on_events(&[fire(9, EV_FIRE_WEAPON_MG42, 2, at)], &f, 1500);
         assert_eq!(hud.pings[2].until, 1500 + MG42_PING_MS, "the gunner");
+        let mut riding = PlayerState2::default();
+        set_ps(&mut riding, "viewlocked_entNum", 9);
+        let s = snap(&riding, 1600, &[2, 2, 1, 3]);
+        let ridden = [fire(9, EV_FIRE_WEAPON_MG42, 2, at)];
+        hud.on_events(&ridden, &frame(&s, &cs), 1600);
+        assert_eq!(hud.pings[2].until, 1550, "the gun the view rides");
+        hud.on_events(&[fire(2, EV_FIRE_WEAPON, 0, at)], &f, 1700);
+        hud.hold_shot(2, 1700 + 900);
+        hud.hold_shot(0, 1700 + 900);
+        assert_eq!(hud.pings[2].until, 2600, "as long as the shot sounds");
+        assert_eq!(hud.pings[0].until, 0, "ours still pings nothing");
+        // We are on no side and follow an ally: his shots are an enemy's at his own spot.
+        let mut following = PlayerState2::default();
+        set_ps(&mut following, "clientNum", 1);
+        let s = snap(&following, 1800, &[3, 2, 1, 3]);
+        let mut shot = fire(1, EV_FIRE_WEAPON, 0, at);
+        shot.from_ps = true;
+        hud.on_events(&[shot], &frame(&s, &cs), 1800);
+        assert_eq!((hud.pings[1].until, hud.pings[1].enemy), (1800, true));
+        hud.pings[1] = Ping::default();
         hud.pings[2].until = 1000;
         let enemy = |now| {
             let q = draw(now, |cx, out| {

@@ -1798,14 +1798,15 @@ impl Cod2Session {
         self.land_dips.1
     }
 
-    /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
+    /// What `events` play heard at `view`, a player's shot with its shooter; fire sounds and
+    /// whizbys start at `muzzles`.
     pub fn sound_cues(
         &mut self,
         events: &[Event2],
         fs: &Pk3Fs,
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
-    ) -> (Vec<Cue>, (String, Option<String>, i32)) {
+    ) -> (Vec<(Option<u32>, Cue)>, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
         self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let cur = self
@@ -1822,8 +1823,10 @@ impl Cod2Session {
         let cues = events
             .iter()
             .flat_map(|e| {
-                self.sounds
-                    .cues(e, cur, &self.view.configstrings, &self.weapons, view)
+                let shooter = e.is_player_shot().then_some(e.entity);
+                let cs = &self.view.configstrings;
+                let cues = self.sounds.cues(e, cur, cs, &self.weapons, view);
+                cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();
         (cues, ambient)
