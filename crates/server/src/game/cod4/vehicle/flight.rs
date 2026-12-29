@@ -7,7 +7,7 @@
 //! and the test below replays every one.
 
 use glam::Vec3;
-use vcod_common::x87::F80;
+use vcod_common::x87::{F80, normalize2_f80};
 
 use super::{DT, Heli4, INV_360, MAX_TILT_VEL, d};
 use crate::game::cod4::item::vectoangles;
@@ -17,14 +17,6 @@ use crate::game::cod4::item::vectoangles;
 fn norm_e(a: f64) -> f64 {
     let x = a * d(INV_360);
     (x - (x + 0.5).floor()) * 360.0
-}
-
-/// `Vec2Normalize` (0x81915d8): the length on the stack, each component
-/// times its reciprocal stored.
-fn normalize2(x: f32, y: f32) -> (f32, f32) {
-    let len = (d(x) * d(x) + d(y) * d(y)).sqrt();
-    let inv = if -len < 0.0 { 1.0 / len } else { 1.0 };
-    ((d(x) * inv) as f32, (inv * d(y)) as f32)
 }
 
 /// `x` over the vehicle file's `accel`, `x` held to `0..=accel` first
@@ -203,7 +195,7 @@ impl Heli4 {
             && wx * d(v0.x) + wy * d(v0.y) > 0.0
             && 0.0 > d(v0.x) * d(cx) + d(cy) * d(v0.y)
         {
-            let (nx, ny) = normalize2(v0.x, v0.y);
+            let (nx, ny) = normalize2_f80(v0.x, v0.y);
             let back = d(cx) * d(nx) + d(cy) * d(ny);
             cx = (d(cx) - d((d(nx) * back) as f32)) as f32;
             cy = (d(cy) - back * d(ny)) as f32;
@@ -432,7 +424,7 @@ impl Heli4 {
         let accel = self.info.accel;
         let gs = (d(vel.x) * d(vel.x) + d(vel.y) * d(vel.y)).sqrt();
         let drag_share = ((if d(ar) - gs < 0.0 { d(ar) } else { gs }) / d(ar)) as f32;
-        let (nx, ny) = normalize2(vel.x, vel.y);
+        let (nx, ny) = normalize2_f80(vel.x, vel.y);
         let drag = d(drag_share) * d(drag_share) * 5.0;
         let px = d(sc.x) + d((d(nx) * drag) as f32);
         let py = (drag * d(ny) + d(sc.y)) as f32;

@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use super::args::{float, int, vector};
 use crate::game::host::GameHost;
 use glam::Vec3;
-use vcod_common::x87::{self, F80};
+use vcod_common::x87::{self, F80, vectoangles_1_7};
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -269,29 +269,6 @@ pub fn vectoangles(v: [f32; 3]) -> [f32; 3] {
     let fwd = (x * x + y * y).sqrt() as f32 as f64;
     let pitch = wrap(z.atan2(fwd) * -180.0 / std::f64::consts::PI);
     [pitch, yaw, 0.0]
-}
-
-/// 1.7's `vectoangles` (0x8191a72): the pitch's flat length stays unrounded into its `atan2`
-/// (0x8191afc), and a non-negative angle gets 0 added, so a -0 comes back +0 (cod4-gsc.md 3.2,
-/// "Missiles under 1.7").
-pub fn vectoangles_1_7(v: [f32; 3]) -> [f32; 3] {
-    use vcod_common::x87::F80;
-    if v[0] == 0.0 && v[1] == 0.0 {
-        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
-    }
-    let pi = F80::from_f64(std::f64::consts::PI);
-    let degrees = |atan: f64, k: f32| {
-        let a = (F80::from_f64(atan) * F80::from_f32(k) / pi).to_f32();
-        let add = if a < 0.0 { 360.0 } else { 0.0 };
-        (F80::from_f32(add) + F80::from_f32(a)).to_f32()
-    };
-    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
-    let flat = (x * x + y * y).sqrt().to_f64();
-    [
-        degrees(f64::from(v[2]).atan2(flat), -180.0),
-        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
-        0.0,
-    ]
 }
 
 /// CoD4's `vectorToAngles(v)`: [`vectoangles_1_7`].

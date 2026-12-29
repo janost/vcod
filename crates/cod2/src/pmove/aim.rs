@@ -664,7 +664,9 @@ impl AimState {
             let a = angles_to_axis(w);
             let b = angles_to_axis(sum);
             let m = matrix_multiply(a, b);
-            return axis_to_angles(m);
+            // `AxisToAngles` (0x80a9558): a shot reads the forward's pitch and yaw alone.
+            let [pitch, yaw, _] = vectoangles(m[0].to_array());
+            return [pitch, yaw];
         }
         [sum[0], sum[1]]
     }
@@ -784,12 +786,6 @@ pub fn vectoangles(v: [f32; 3]) -> [f32; 3] {
         degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
         0.0,
     ]
-}
-
-/// `AxisToAngles` (0x80a9558)'s pitch and yaw, off the forward. The roll no shot reads.
-fn axis_to_angles(m: [Vec3; 3]) -> [f32; 2] {
-    let [pitch, yaw, _] = vectoangles(m[0].to_array());
-    [pitch, yaw]
 }
 
 /// `G_random` (lnxded 0x80a3774): glibc `rand()` over 2^31, on the stack.

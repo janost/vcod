@@ -323,7 +323,7 @@ pub struct Burst4 {
 }
 
 fn vectoangles(v: Vec3) -> Vec3 {
-    Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
+    Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
 }
 
 /// `AngleNormalize360` (0x8190540): `x = a * 0.0027777778f` on the stack,
@@ -2244,7 +2244,7 @@ fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
         let [forward, _, _] = angle_vectors_libm(tumble);
         let back = -dot(forward);
         let laid = [0, 1, 2].map(|i| (f(forward[i]) + f(n[i]) * back).to_f32());
-        Vec3::from(crate::game::builtins::math::vectoangles_1_7(laid))
+        Vec3::from(vcod_common::x87::vectoangles_1_7(laid))
     };
     let [_, right, up] = angle_vectors_libm(a);
     let atan = dot(right).to_f64().atan2(dot(up).to_f64());

@@ -169,9 +169,9 @@ pub fn rest_angles(angles: Vec3, normal: Vec3) -> Vec3 {
     axis_to_angles(forward.as_vec3(), left.as_vec3())
 }
 
-/// `vectoangles` (0x8191a72): [`crate::game::builtins::math::vectoangles_1_7`].
+/// [`vcod_common::x87::vectoangles_1_7`] on a `Vec3`.
 pub fn vectoangles(v: Vec3) -> Vec3 {
-    Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
+    Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
 }
 
 /// `AxisToAngles` (0x81951fe): the roll turns the left back by the yaw and pitch (`sinf`, `cosf` of
