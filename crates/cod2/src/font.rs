@@ -2,6 +2,7 @@
 //! pointers as file offsets (docs/research/cod2-fonts-menus.md, section 1).
 
 use anyhow::{Result, bail, ensure};
+use vcod_common::bytes::{f32_at, u32_at};
 
 /// The file's 16-byte header; the glyphs follow it.
 const HEADER: usize = 16;
@@ -77,8 +78,6 @@ pub fn name_for_size(size: u32) -> Option<&'static str> {
 /// Parses a `fonts/*` file (`R_LoadFont`).
 pub fn parse(bytes: &[u8]) -> Result<Font> {
     ensure!(bytes.len() >= HEADER, "font file is {} bytes", bytes.len());
-    let u32_at = |o: usize| u32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-    let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
     let cstr = |o: usize| -> Result<String> {
         let tail = bytes.get(o..).unwrap_or_default();
         let Some(end) = tail.iter().position(|&b| b == 0) else {
@@ -86,10 +85,10 @@ pub fn parse(bytes: &[u8]) -> Result<Font> {
         };
         Ok(vcod_common::text::latin1(&tail[..end]))
     };
-    let name = cstr(u32_at(0) as usize)?;
-    let pixel_height = u32_at(4) as i32;
-    let count = u32_at(8) as usize;
-    let material = cstr(u32_at(12) as usize)?;
+    let name = cstr(u32_at(bytes, 0) as usize)?;
+    let pixel_height = u32_at(bytes, 4) as i32;
+    let count = u32_at(bytes, 8) as usize;
+    let material = cstr(u32_at(bytes, 12) as usize)?;
     ensure!(count > MISSING, "{name}: {count} glyphs");
     ensure!(
         bytes.len() >= HEADER + count * GLYPH,
@@ -106,10 +105,10 @@ pub fn parse(bytes: &[u8]) -> Result<Font> {
                 dx: bytes[o + 4],
                 pixel_width: bytes[o + 5],
                 pixel_height: bytes[o + 6],
-                s0: f32_at(o + 8),
-                t0: f32_at(o + 12),
-                s1: f32_at(o + 16),
-                t1: f32_at(o + 20),
+                s0: f32_at(bytes, o + 8),
+                t0: f32_at(bytes, o + 12),
+                s1: f32_at(bytes, o + 16),
+                t1: f32_at(bytes, o + 20),
             }
         })
         .collect();

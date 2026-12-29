@@ -6,6 +6,7 @@
 
 use crate::assets::model::XModel;
 use std::ops::{Add, Mul, Neg, Sub};
+use vcod_common::bytes::{f32_at, i16_at};
 use vcod_common::playerpose::{Cod4Arith, Controllers};
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
 
@@ -253,18 +254,14 @@ impl SkelModel {
             }
             parents.push(bone - off);
         }
-        let i16_at = |o: usize| i16::from_le_bytes([x.quats[o], x.quats[o + 1]]);
-        let f32_at = |o: usize| {
-            f32::from_le_bytes([x.trans[o], x.trans[o + 1], x.trans[o + 2], x.trans[o + 3]])
-        };
         Some(SkelModel {
             roots,
             parents,
             quats: (0..k)
-                .map(|j| [0, 1, 2, 3].map(|c| i16_at(8 * j + 2 * c)))
+                .map(|j| [0, 1, 2, 3].map(|c| i16_at(&x.quats, 8 * j + 2 * c)))
                 .collect(),
             trans: (0..k)
-                .map(|j| [0, 1, 2].map(|c| f32_at(12 * j + 4 * c)))
+                .map(|j| [0, 1, 2].map(|c| f32_at(&x.trans, 12 * j + 4 * c)))
                 .collect(),
         })
     }

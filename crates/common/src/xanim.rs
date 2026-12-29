@@ -2,7 +2,8 @@
 //! header flags: `docs/research/player-model-anim-system.md`, "xanim v14 header flags".
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
-use crate::xmodel::Reader;
+use crate::bytes::Reader;
+use crate::text::latin1;
 use anyhow::{Result, anyhow, ensure};
 use glam::{Quat, Vec3};
 use std::collections::HashMap;
@@ -200,7 +201,7 @@ fn read_root(name: &str, r: &mut Reader, frame_count: u32) -> Result<Track> {
     );
     let trans_keys = frames_of(name, r, tc, frame_count)?
         .into_iter()
-        .map(|f| Ok((f, Vec3::new(r.f32()?, r.f32()?, r.f32()?))))
+        .map(|f| Ok((f, r.vec3()?)))
         .collect::<Result<Vec<_>>>()?;
     Ok(Track {
         bone: String::new(),
@@ -274,13 +275,13 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
     let nb = bone_count.div_ceil(8);
     // Bitset A: negate the track's first rotation key; bitset B: z-only keys (cod_lnxded
     // 0x080b7160, xanim-v14-format.md, "Rotation keys as the engine rebuilds them").
-    let flip = r.take(nb)?.to_vec();
-    let simple = r.take(nb)?.to_vec();
+    let flip = r.bytes(nb)?.to_vec();
+    let simple = r.bytes(nb)?.to_vec();
     let is_flipped = |i: usize| flip[i / 8] >> (i % 8) & 1 == 1;
     let is_simple = |i: usize| simple[i / 8] >> (i % 8) & 1 == 1;
-    let mut names = Vec::with_capacity(bone_count);
+    let mut names = Vec::with_capacity(r.count(bone_count, 1, "bone names")?);
     for _ in 0..bone_count {
-        names.push(r.cstr()?);
+        names.push(latin1(r.cstr()?));
     }
     let mut tracks = Vec::with_capacity(bone_count);
     for (i, bone) in names.into_iter().enumerate() {
@@ -325,7 +326,7 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
         let tframes = frames_of(name, &mut r, tc, frame_count)?;
         let mut trans_keys = Vec::with_capacity(tc as usize);
         for f in tframes {
-            trans_keys.push((f, Vec3::new(r.f32()?, r.f32()?, r.f32()?)));
+            trans_keys.push((f, r.vec3()?));
         }
         tracks.push(Track {
             bone,
@@ -337,7 +338,7 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
     let note_count = r.u8()?;
     let mut notes = Vec::with_capacity(note_count as usize);
     for _ in 0..note_count {
-        let n = r.cstr()?;
+        let n = latin1(r.cstr()?);
         notes.push((n, r.u16()?));
     }
     // No length prefixes: landing exactly on EOF is the proof of a correct decode.

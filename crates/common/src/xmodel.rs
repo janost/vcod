@@ -3,82 +3,12 @@
 //! `docs/research/xmodel-v14-format.md`.
 
 use crate::asset_source::AssetSource;
+use crate::bytes::Reader;
 use crate::model::{Bone, CollSurf, Lod, Model, ModelFormat, Surface, Vertex};
+use crate::text::latin1;
 use anyhow::{Result, anyhow, ensure};
 use glam::{DMat3, DVec3, Quat, Vec3};
 use std::collections::{BTreeMap, HashMap};
-
-/// Little-endian cursor; bounds-checked, never panics on a truncated file.
-pub(crate) struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
-
-    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        ensure!(
-            self.pos + n <= self.data.len(),
-            "unexpected EOF at offset {} reading {n} bytes (len {})",
-            self.pos,
-            self.data.len()
-        );
-        let s = &self.data[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(s)
-    }
-
-    pub(crate) fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-
-    pub(crate) fn skip(&mut self, n: usize) -> Result<()> {
-        self.take(n)?;
-        Ok(())
-    }
-
-    pub(crate) fn u8(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn i8(&mut self) -> Result<i8> {
-        Ok(self.take(1)?[0] as i8)
-    }
-
-    pub(crate) fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn i16(&mut self) -> Result<i16> {
-        Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn cstr(&mut self) -> Result<String> {
-        let rest = &self.data[self.pos..];
-        let nul = rest
-            .iter()
-            .position(|&b| b == 0)
-            .ok_or_else(|| anyhow!("unterminated string at offset {}", self.pos))?;
-        let s = crate::text::latin1(&rest[..nul]);
-        self.pos += nul + 1;
-        Ok(s)
-    }
-}
 
 #[derive(Debug)]
 struct Descriptor {
@@ -142,30 +72,24 @@ fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
     }
     let mut slots = Vec::with_capacity(3);
     for _ in 0..3 {
-        slots.push((r.f32()?, r.cstr()?));
+        slots.push((r.f32()?, latin1(r.cstr()?)));
     }
-    r.skip(4)?; // collision LOD (i32), -1 when there is no collision
-    let surf_count = r.u32()?;
-    let mut collision = Vec::with_capacity(surf_count.min(64) as usize);
+    r.bytes(4)?; // collision LOD (i32), -1 when there is no collision
+    let surf_count = r.u32()? as usize;
+    let surf_count = r.count(surf_count, 40, "collision surfaces")?;
+    let mut collision = Vec::with_capacity(surf_count);
     let mut degenerate = 0usize;
     for _ in 0..surf_count {
-        let tri_count = r.u32()?;
-        let mut tris = Vec::with_capacity(tri_count.min(1024) as usize);
+        let tri_count = r.u32()? as usize;
+        let tri_count = r.count(tri_count, 48, "collision triangles")?;
+        let mut tris = Vec::with_capacity(tri_count);
         for _ in 0..tri_count {
-            let mut rec = [0f32; 12];
-            for v in &mut rec {
-                *v = r.f32()?;
-            }
-            match coll_tri_verts(&rec) {
+            match coll_tri_verts(&r.f32s()?) {
                 Some(t) => tris.push(t),
                 None => degenerate += 1,
             }
         }
-        let mut b = [0f32; 6];
-        for v in &mut b {
-            *v = r.f32()?;
-        }
-        let bounds = (Vec3::new(b[0], b[1], b[2]), Vec3::new(b[3], b[4], b[5]));
+        let bounds = (r.vec3()?, r.vec3()?);
         let bone = r.i32()?;
         let contents = r.u32()?;
         let flags = r.u32()?;
@@ -183,10 +107,11 @@ fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
     // The loader's LOD loop ends at the first empty name (CoDMP.exe 0x48b411).
     let mut lods = Vec::with_capacity(3);
     for (dist, name) in slots.into_iter().take_while(|(_, n)| !n.is_empty()) {
-        let tex_count = r.u16()?;
-        let mut materials = Vec::with_capacity(tex_count as usize);
+        let tex_count = r.u16()? as usize;
+        let tex_count = r.count(tex_count, 1, "materials")?;
+        let mut materials = Vec::with_capacity(tex_count);
         for _ in 0..tex_count {
-            materials.push(r.cstr()?);
+            materials.push(latin1(r.cstr()?));
         }
         lods.push(DescLod {
             dist,
@@ -229,7 +154,7 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     locals.resize(num_root, (-1, Vec3::ZERO, Quat::IDENTITY));
     for _ in 0..num_bones {
         let parent = r.i8()? as i32;
-        let pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let pos = r.vec3()?;
         let (rx, ry, rz) = (r.i16()?, r.i16()?, r.i16()?);
         let (qx, qy, qz) = (
             rx as f32 / 32768.0,
@@ -245,9 +170,9 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     let is_viewhands = model_type == b'4';
     let mut bones: Vec<Bone> = Vec::with_capacity(total);
     for &(parent, mut local_pos, local_rot) in &locals {
-        let name = r.cstr()?;
-        let hit_mins = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
-        let hit_maxs = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let name = latin1(r.cstr()?);
+        let hit_mins = r.vec3()?;
+        let hit_maxs = r.vec3()?;
         if is_viewhands && is_viewhands_posed(&name) {
             local_pos = Vec3::ZERO;
         }
@@ -331,16 +256,17 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
         "unsupported xmodelsurfs version {version}, expected 14"
     );
     let surface_count = r.u16()? as usize;
+    let surface_count = r.count(surface_count, 9, "surfaces")?;
     let mut surfaces = Vec::with_capacity(surface_count);
     for si in 0..surface_count {
-        r.skip(1)?;
+        r.bytes(1)?;
         let vertex_count = r.u16()? as usize;
         let triangle_count = r.u16()? as usize;
-        r.skip(2)?;
+        r.bytes(2)?;
         let default_bone = r.u16()?;
         let rigged = default_bone == u16::MAX;
         if rigged {
-            r.skip(4)?; // rigged-only header word
+            r.bytes(4)?; // rigged-only header word
         }
 
         let indices = decode_tri_strip(&mut r, triangle_count)?;
@@ -349,17 +275,18 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
             "surface {si} has a strip index past its {vertex_count} vertices"
         );
 
+        let vertex_count = r.count(vertex_count, 32, "vertices")?;
         let mut verts = Vec::with_capacity(vertex_count);
         let mut extra_counts = Vec::with_capacity(vertex_count);
         for _ in 0..vertex_count {
-            let normal = [r.f32()?, r.f32()?, r.f32()?];
-            let uv = [r.f32()?, r.f32()?];
+            let normal = r.f32s()?;
+            let uv = r.f32s()?;
             let (weight_count, bone) = if rigged {
                 (r.u16()?, r.u16()?)
             } else {
                 (0u16, default_bone)
             };
-            let local_pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+            let local_pos = r.vec3()?;
             let primary_influence = if weight_count != 0 { r.f32()? } else { 1.0 };
             verts.push(RawVert {
                 normal,
@@ -372,7 +299,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
         for (v, &count) in verts.iter_mut().zip(&extra_counts) {
             for _ in 0..count {
                 let bone = r.u16()?;
-                let local_pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+                let local_pos = r.vec3()?;
                 let influence = r.f32()?;
                 v.weights.push((bone, local_pos, influence));
             }
