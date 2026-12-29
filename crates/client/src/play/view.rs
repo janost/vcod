@@ -3,6 +3,7 @@
 
 use super::quake::{Quake, Quakes};
 use super::recoil::Recoil;
+use crate::fx::sim::TagPose;
 use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
@@ -680,19 +681,8 @@ impl OnlineView {
 
     /// `tag_flash` in world space, for the camera at `eye` with basis `(forward, right, up)`: the
     /// viewmodel shares the world's fov.
-    pub fn muzzle(&self, eye: Vec3, basis: (Vec3, Vec3, Vec3)) -> Option<(Vec3, Vec3)> {
-        self.flash
-            .map(|(pos, axis)| view_to_world((pos, axis[0]), eye, basis))
-    }
-
-    /// [`Self::muzzle`] with the tag's whole axis: the bolt its flash spawns on (CoDMP.exe
-    /// 0x49e8d0).
-    pub fn muzzle_pose(
-        &self,
-        eye: Vec3,
-        basis: (Vec3, Vec3, Vec3),
-    ) -> Option<crate::fx::sim::TagPose> {
-        self.flash.map(|(pos, axis)| crate::fx::sim::TagPose {
+    pub fn muzzle(&self, eye: Vec3, basis: (Vec3, Vec3, Vec3)) -> Option<TagPose> {
+        self.flash.map(|(pos, axis)| TagPose {
             origin: view_to_world((pos, axis[0]), eye, basis).0,
             axis: axis.map(|v| view_to_world((Vec3::ZERO, v), eye, basis).1),
         })
@@ -1072,14 +1062,14 @@ mod tests {
         for fov in [CG_FOV, 50.0] {
             let want = crate::camera::perspective(fov, aspect, crate::renderer::VM_NEAR, 500.0)
                 .project_point3(at);
-            let (pos, dir) = view.muzzle(eye, basis).expect("drawn");
+            let TagPose { origin, axis } = view.muzzle(eye, basis).expect("drawn");
             let got = crate::camera::view_proj_from(eye, yaw, pitch, 0.0, fov, aspect)
-                .project_point3(pos);
+                .project_point3(origin);
             assert!(
                 (got.truncate() - want.truncate()).length() < 1e-4,
                 "{fov}: {got} {want}"
             );
-            assert!(dir.dot(basis.0) > 0.999, "along the view: {dir}");
+            assert!(axis[0].dot(basis.0) > 0.999, "along the view: {axis:?}");
         }
         view.flash = None;
         assert!(view.muzzle(eye, basis).is_none());

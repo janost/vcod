@@ -8,6 +8,7 @@ use std::collections::HashMap;
 use glam::Vec3;
 
 use crate::fx::registry::*;
+use crate::fx::sim::TagPose;
 use vcod_common::net::events::GameEvent;
 use vcod_common::weapon::{WeaponDef, WeaponSounds};
 
@@ -101,8 +102,8 @@ pub struct CueCtx<'a> {
     pub sounds: usize,
     /// Configstring 7's weapons, by the events' 1-based index.
     pub weapons: &'a [Option<WeaponDef>],
-    /// `(position, forward)` per entity this frame; the whizby start point.
-    pub muzzles: &'a HashMap<u32, (Vec3, Vec3)>,
+    /// The muzzle tag per entity this frame; the whizby start point.
+    pub muzzles: &'a HashMap<u32, TagPose>,
     /// Bodies with no muzzle tag: `CG_CalcMuzzlePoint`'s stance point
     /// (`fx::registry::muzzle_fallback`), the whizby's start in its place.
     pub shot_fallbacks: &'a HashMap<u32, Vec3>,
@@ -144,9 +145,9 @@ fn entity_source(ev: &GameEvent, ctx: &CueCtx) -> Source {
 fn fire_source(ev: &GameEvent, ctx: &CueCtx) -> Source {
     let own = ev.entity_num == u32::MAX || ev.entity_num == ctx.ps_entity;
     match ctx.muzzles.get(&ev.entity_num) {
-        Some(&(pos, _)) => Source::Tag {
+        Some(tag) => Source::Tag {
             num: if own { ctx.ps_entity } else { ev.entity_num },
-            pos,
+            pos: tag.origin,
         },
         None => entity_source(ev, ctx),
     }
@@ -552,7 +553,7 @@ pub(super) mod tests {
     fn ctx<'a>(
         cs: &'a [String],
         ws: &'a [Option<WeaponDef>],
-        mz: &'a HashMap<u32, (Vec3, Vec3)>,
+        mz: &'a HashMap<u32, TagPose>,
     ) -> CueCtx<'a> {
         CueCtx {
             configstrings: cs,
@@ -630,17 +631,18 @@ pub(super) mod tests {
             fire: Some("weap_mg42_fire".into()),
             ..Default::default()
         });
+        let muzzle = |at: Vec3| TagPose::along(at, Vec3::X);
         let flash = Vec3::new(40.0, 20.0, 80.0);
-        let mz = HashMap::from([(5, (flash, Vec3::X)), (2, (Vec3::ONE, Vec3::X))]);
+        let mz = HashMap::from([(5, muzzle(flash)), (2, muzzle(Vec3::ONE))]);
         let mut e = ev(EV_FIRE_WEAPON_MG42);
         e.weapon = 3;
         let cues = resolve(&e, &ctx(&cs, &ws, &mz));
         assert_eq!(cues[0].source, Source::Tag { num: 5, pos: flash });
         let view = Vec3::new(1.0, 2.0, 3.0);
         let mz = HashMap::from([
-            (5, (flash, Vec3::X)),
-            (2, (view, Vec3::X)),
-            (u32::MAX, (view, Vec3::X)),
+            (5, muzzle(flash)),
+            (2, muzzle(view)),
+            (u32::MAX, muzzle(view)),
         ]);
         for num in [2, u32::MAX] {
             e.entity_num = num;
@@ -962,7 +964,7 @@ pub(super) mod tests {
             let mut mz = HashMap::new();
             let mut fallbacks = HashMap::new();
             match muzzle {
-                Flash => drop(mz.insert(7u32, (muzzle_at, Vec3::Y))),
+                Flash => drop(mz.insert(7u32, TagPose::along(muzzle_at, Vec3::Y))),
                 Stance => drop(fallbacks.insert(7u32, muzzle_at)),
                 Unknown => {}
             }
