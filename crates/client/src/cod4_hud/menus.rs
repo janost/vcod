@@ -254,15 +254,7 @@ impl Cod4Hud {
         let grid = ScreenPlacement::new(640.0, 480.0);
         let fnt = l.fonts.pick(it.font, it.text_scale, &grid);
         let width = |t: &str| font::measure(fnt, t, it.text_scale / fnt.unit_scale());
-        // `UI_GetKeyBindingLocalizedString` down a list: the first bound.
-        let key = |cmds: &[&str]| {
-            cmds.iter()
-                .find(|c| shell.key_text(c, &l.localized).is_some())
-                .map_or_else(
-                    || self.key_binding(shell, cmds[cmds.len() - 1]),
-                    |c| self.key_binding(shell, c),
-                )
-        };
+        let key = |cmds: &[&str]| self.first_key(shell, cmds);
         let [x, y, w, h] = rect;
         match it.owner_draw {
             OD_HOLD_BREATH => {

@@ -334,15 +334,14 @@ closes; `CL_Disconnect(0)`; `CL_NextDemo` (0x469380), which runs
 `nextdemo` (VERIFIED, 0x468df3..0x468e90).
 
 That the cgame predicts nothing in a demo is INFERRED from CoD2's
-(`cod2-demos.md` 5). The recorder's view angles, which his snapshots leave out
-(`cod4-netfields.md` 7), come off the archive rows lerped at the drawn time;
-that 1.7's cgame reads them so is INFERRED.
-
-A row is stamped with the recorder's drawn time, which lags the newest
-snapshot, so it lands in the file a message or two after the snapshot it
-belongs beside. Trap: rows read only with their messages leave nothing past
-the drawn time to lerp to, and the view holds six frames in seven at 144 fps.
-vcod reads every row when the demo opens (`DemoPlay::views`).
+(`cod2-demos.md` 5). A snapshot whose playerstate went without origin takes
+its view angles, as its origin, off the archive row for its `commandTime`
+(0x472d00, `cod4-netfields.md` 13), and nothing else reads the archive's rows
+(the only references to 0xcc5ffc are the packet's at 0x464263 and the demo
+reader's at 0x468ee0). VERIFIED (the code). So the drawn view is the
+snapshots' lerped, as far behind the drawn time as the recorder's cmds were
+behind his snapshots, and in step with the eye. VERIFIED (a turn in one demo
+in both clients, picture by picture).
 
 Any key under 0x80 and Esc in a demo leave for the main menu, as CoD2's.
 INFERRED (1.7's `CL_KeyEvent` not read).

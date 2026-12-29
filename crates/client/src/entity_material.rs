@@ -1295,7 +1295,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod2_point.wgsl"),
-    include_str!("cod4_sunshadow_none.wgsl"),
+    include_str!("cod4_sunshadow_recv.wgsl"),
     include_str!("fog.wgsl"),
     include_str!("noise.wgsl"),
     include_str!("deform.wgsl"),
@@ -1303,8 +1303,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("sample_img.wgsl")
 );
 
-/// The view model's module, viewmodel.wgsl and its parts; it reads no sun
-/// shadow map.
+/// The view model's module, viewmodel.wgsl and its parts.
 pub(crate) fn viewmodel_wgsl() -> String {
     crate::renderer::tables::table_shader(&[VIEWMODEL_PARTS])
 }

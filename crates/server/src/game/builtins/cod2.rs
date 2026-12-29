@@ -1124,7 +1124,7 @@ fn dead_yaw(host: &GameHost, slot: usize, attacker: Option<usize>) -> i32 {
         return own;
     };
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    super::math::vectoangles(d)[1] as i32
+    vcod_cod2::pmove::aim::vectoangles(d)[1] as i32
 }
 
 /// `self cloneplayer(deathAnimDuration)` (`PlayerCmd_ClonePlayer`, Mac 0x1c3574): a corpse in the

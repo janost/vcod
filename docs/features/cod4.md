@@ -22,9 +22,10 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - Join Game: the `pc_join_unranked` browser. Local (a `getinfo`
   broadcast to 28960-28963), Internet (`getservers 6 full empty` to
   `masterServerName`, `master.cod.pm` by default) and Favorites
-  (`servercache.dat`; vcod writes only the favourites). Pings, the filter
-  popup, column sorts, Server Info's status, New and Del. Favorite, the
-  password popup. The master is asked only on Refresh List
+  (`servercache.dat`; vcod writes only the favourites, and tells you when
+  the file has to stay as it is: unreadable, damaged or another game's).
+  Pings, the filter popup, column sorts, Server Info's status, New and
+  Del. Favorite, the password popup. The master is asked only on Refresh List
   ([cod4-handshake.md](../research/cod4-handshake.md) 12).
 - Start New Server starts `vcod-server --game cod4`; Dedicated No joins
   it. Server Name and Password are typed into it. In such a game the
@@ -224,8 +225,9 @@ The weapon byte is the client's own pick
   sends each as retail does, and the client lerps its light's colour,
   radius and cone from the entity and turns and moves it within the
   light's limits (cod4-world.md 3.5.2.1, 3.5.2.2).
-- Sun shadows (`sm_enable`, default 1): world, static models and
-  entities in retail's two-partition sun shadow map (3.6).
+- Sun shadows (`sm_enable`, default 1): world, static models,
+  entities and the view weapon in retail's two-partition sun shadow map
+  (3.6).
 - Spot light shadows: up to four in view (`sm_maxLights`), fading in and
   out (`r_spotLightShadows`, `sm_spotEnable`; 3.5).
 - Exp fog (`setExpFog`) and the vision set's film tweak and glow:
@@ -267,7 +269,8 @@ The weapon byte is the client's own pick
   `cg_enemyNameFadeIn` has passed (17).
 - Names over heads: the player under the crosshair and every teammate
   in sight, sized by distance, in team colours with the rank icon
-  (17.1).
+  (17.1). Signs over them: a script's head icon, YOU over our own body in
+  the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
   offscreen ones with a pointer.
 - The killcam's letterbox and title; the prematch's countdown text. The
@@ -425,7 +428,8 @@ swapped for with the use key and come back
 ([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
-`follownext` and `followprev` commands step too.
+`follownext` and `followprev` commands step too. The name of the player and
+the keys stand over his view ([cod4-hud.md](../research/cod4-hud.md) 26).
 
 **Combat** ([cod4-combat.md](../research/cod4-combat.md)), matched
 against a retail kill capture, entity numbers included:

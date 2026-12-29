@@ -8,7 +8,6 @@ struct Partition {
     offset: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> part: Partition;
-@group(0) @binding(1) var s_cut: sampler;
 
 struct CastOut {
     @builtin(position) clip: vec4<f32>,
@@ -66,6 +65,11 @@ fn vs_cast_entity(
     return cast_at(part.view_proj * (inst.transform * p), uv, color.a, rec.image);
 }
 
+// The colour map's alpha through its material's sampler (cod4-world.md 9.11), times the vertex's.
+fn cut_alpha(in: CastOut) -> f32 {
+    return img(in.image, samplers[(in.image >> 28u) * 4u], in.uv).a * in.alpha;
+}
+
 fn stored(z: f32) -> f32 {
     return z + part.offset.x + part.offset.y * (abs(dpdx(z)) + abs(dpdy(z)));
 }
@@ -77,7 +81,7 @@ fn fs_cast(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment
 fn fs_cast_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = img(in.image, s_cut, in.uv).a * in.alpha;
+    let a = cut_alpha(in);
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;
@@ -94,7 +98,7 @@ fn fs_cast_sun(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment @early_depth_test(greater_equal)
 fn fs_cast_sun_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = img(in.image, s_cut, in.uv).a * in.alpha;
+    let a = cut_alpha(in);
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;

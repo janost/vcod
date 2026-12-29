@@ -318,7 +318,7 @@ pub(crate) fn dead_yaw(
     };
     let (to, from) = (vector(toward, "origin"), vector(me, "origin"));
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    super::math::vectoyaw(d) as i32
+    vcod_common::pmove::vectoyaw(d.into()) as i32
 }
 
 /// What `suicide()` and `Cmd_Kill_f` share: the vitals and the sim's op, without knockback. Returns
@@ -1582,6 +1582,64 @@ mod tests {
             };
             assert_eq!(cx.resolve(name), "default");
         });
+    }
+
+    /// Two surfaces in one place, on the three retail servers (`tests/fixtures/leaforder.txt`).
+    #[test]
+    fn bullettrace_reads_the_first_of_two_surfaces_in_leaf_order() {
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        use vcod_common::testing::{game_fs_11, game_fs_15, uo_fs};
+        let retail = include_str!("../../../tests/fixtures/leaforder.txt");
+        let (mut vm, mut host) = fixture();
+        let mut off = Vec::new();
+        for (build, fs, p) in [
+            ("1.1", game_fs_11(), &PROTOCOL_V1),
+            ("1.5", game_fs_15(), &PROTOCOL_V6),
+            ("uo", uo_fs(), &PROTOCOL_V22),
+        ] {
+            let Some(fs) = fs else { continue };
+            let mut map = "";
+            for line in retail.lines() {
+                let w: Vec<&str> = line.split(' ').collect();
+                if w[0] != build {
+                    continue;
+                }
+                if w[1] != map {
+                    map = w[1];
+                    let bytes = fs.read(&format!("maps/mp/{map}.bsp")).unwrap();
+                    let bsp = vcod_common::bsp::parse(&bytes).unwrap();
+                    let world = World::try_from_bsp(&bsp, Some(&fs), p).unwrap();
+                    host.world = Some(Rc::new(world));
+                }
+                let point = |i: usize| [i, i + 1, i + 2].map(|i| w[i].parse::<f32>().unwrap());
+                let (from, to) = (point(2), point(5));
+                let ours = vm.with_cx(|cx| {
+                    let (a, b) = (Value::Vector(from), Value::Vector(to));
+                    let args = [a, b, Value::Int(0), Value::Undefined];
+                    let Value::Array(arr) = bullet_trace(&mut host, cx, None, &args).unwrap()
+                    else {
+                        panic!()
+                    };
+                    let mut bits = Vec::new();
+                    for key in ["fraction", "position", "normal"] {
+                        let key = ArrayKey::Str(cx.intern_exact(key));
+                        match cx.get_index(arr, key) {
+                            Value::Float(f) => bits.push(f.to_bits()),
+                            Value::Vector(v) => bits.extend(v.map(f32::to_bits)),
+                            v => panic!("{v:?}"),
+                        }
+                    }
+                    // What a round's impact names; the script's surfacetype is always "default".
+                    let (hit, _) = bullet_hit(&mut host, cx, from.into(), to.into(), false, None);
+                    bits.push(hit.unwrap().3);
+                    bits.iter().map(|b| format!("{b:08x}")).collect::<Vec<_>>()
+                });
+                if ours != w[8..] {
+                    off.push(format!("{line}: ours {}", ours.join(" ")));
+                }
+            }
+        }
+        assert!(off.is_empty(), "{} off:\n{}", off.len(), off.join("\n"));
     }
 
     #[test]

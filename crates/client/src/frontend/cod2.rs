@@ -805,7 +805,6 @@ mod flow {
                 _ => None,
             })
             .unwrap_or_else(|| panic!("{out:?}"));
-        assert!(req.cod2);
         assert!(ui.arenas.iter().any(|a| a.map == req.map), "{}", req.map);
         let value = |n: &str| shell.cvar(n).map(str::to_string);
         let home = "d".into();

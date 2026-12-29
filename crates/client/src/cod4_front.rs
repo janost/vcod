@@ -10,19 +10,16 @@ use vcod_cod4::net::stats::Stats;
 use vcod_common::game_dir::Home;
 use winit::keyboard::KeyCode;
 
-use anyhow::Context;
-
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{JoinArgs, Loader};
 use crate::console::shell::Shell;
-use crate::frontend::listbox::ListKey;
 use crate::hud::HudQuad;
 use crate::play::cod4_menus::browser::{Browser, JoinRequest};
 use crate::play::cod4_menus::front::{Request, active_profile, add_bot_rows};
 use crate::play::cod4_menus::{MenuKey, ScriptMenus};
 use crate::play::cod4_profile::ProfileStats;
 use crate::session::Session;
-use crate::{App, Mode, cod4_fly, console};
+use crate::{App, Mode, cod4_fly};
 
 /// The menu `UI_SetActiveMenu(UIMENU_MAIN)` opens, and the one over it when `com_errorMessage` is
 /// set.
@@ -117,21 +114,7 @@ impl Cod4Front {
             self.sounds = sounds.map(Arc::new);
             self.loaded = Some(want);
             self.sounds_installed = false;
-            if let Some((defs, tables)) = self.hud.script_menus() {
-                let mut defs = defs.clone();
-                add_bot_rows(&mut defs);
-                self.menus.set_defs(defs, tables.clone());
-                self.menus.strings = self.hud.strings();
-                if let Some(d) = self.hud.startup_dvars() {
-                    self.menus.startup = d.clone();
-                }
-                if let Some(c) = self.hud.menu_cfgs() {
-                    self.menus.cfgs = c.clone();
-                }
-                if let Some(l) = self.hud.ui_lists() {
-                    self.menus.set_lists(l.clone());
-                }
-            }
+            self.menus.install(&self.hud, add_bot_rows);
         }
         self.hud.menu_assets().is_some()
     }
@@ -226,20 +209,8 @@ impl Cod4Front {
             }
             return true;
         }
-        let key = match code {
-            KeyCode::Escape => MenuKey::Escape,
-            KeyCode::Tab => MenuKey::Next,
-            KeyCode::ArrowLeft => MenuKey::Left,
-            KeyCode::ArrowRight => MenuKey::Right,
-            KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
-            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
-            c => {
-                use crate::console::keys;
-                match keys::key_name(c).map(keys::number) {
-                    Some(n @ 33..=126) => MenuKey::Char(n as u8),
-                    _ => return false,
-                }
-            }
+        let Some(key) = MenuKey::of(code) else {
+            return false;
         };
         let mut out = Vec::new();
         let taken = self.menus.key(key, &self.gs, &mut out);
@@ -255,18 +226,8 @@ impl Cod4Front {
 
     /// `key` is the button's or wheel notch's key name.
     pub(crate) fn button(&mut self, key: &str, size: (f32, f32)) {
-        if self.menus.waiting_for_key() {
-            self.menus.bind_key(key);
-        } else if key == "MOUSE1" {
-            let out = self.menus.click(size, &self.gs);
-            log_unsent(out);
-        } else if let Some(up) = match key {
-            "MWHEELUP" => Some(true),
-            "MWHEELDOWN" => Some(false),
-            _ => None,
-        } {
-            self.menus.wheel(up);
-        }
+        let out = self.menus.button(key, size, &self.gs);
+        log_unsent(out);
     }
 
     /// MOUSE1 up: a drag ends.
@@ -548,60 +509,23 @@ impl App {
                     gametype,
                     dedicated,
                     cvars,
-                } => self.start_cod4_server(map, gametype, dedicated, cvars),
+                } => {
+                    let req = crate::frontend::create::StartServer {
+                        map,
+                        gametype,
+                        dedicated,
+                        cvars: cvars.iter().map(|(k, _)| k.clone()).collect(),
+                        game: vcod_common::game::Game::Cod4,
+                    };
+                    let value =
+                        |n: &str| cvars.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
+                    self.start_server(&req, |_, n| value(n));
+                }
                 Request::RunMod(game) => self.run_cod4_mod(game),
                 Request::LoadProfile(name) => self.load_cod4_profile(&name),
                 Request::ProfileDeleted(name) => self.cod4_profile_deleted(&name),
                 Request::Tell(text) => self.tell_player(text),
             }
-        }
-    }
-
-    /// `vcod-server --game cod4` beside this executable; Dedicated No joins it once it answers (no
-    /// listen server).
-    fn start_cod4_server(
-        &mut self,
-        map: String,
-        gametype: String,
-        dedicated: i32,
-        cvars: Vec<(String, String)>,
-    ) {
-        use crate::frontend::create;
-        if self.server_starting() {
-            return;
-        }
-        self.lookup = None;
-        self.stop_server();
-        let req = create::StartServer {
-            map,
-            gametype,
-            dedicated,
-            cvars: cvars.iter().map(|(k, _)| k.clone()).collect(),
-            cod2: false,
-        };
-        let fs_game = self.cod4_fs_game();
-        let launched = (|| {
-            let exe = create::server_exe()?;
-            let port = create::free_port(28960).context("no free UDP port from 28960")?;
-            let value = |n: &str| cvars.iter().find(|(k, _)| k == n).map(|(_, v)| v.clone());
-            let dirs = (&self.home, "main", fs_game.as_deref(), false);
-            let mut args = create::server_args(&req, port, dirs, &value);
-            args.extend(["--game".into(), "cod4".into()]);
-            let log = self.server_log();
-            log::info!("starting {} {}", exe.display(), args.join(" "));
-            let game = vcod_common::game::Game::Cod4;
-            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, dedicated == 0)
-        })();
-        match launched {
-            Ok(server) => {
-                console::log::print(&format!(
-                    "vcod-server on port {}, log in {}",
-                    server.port,
-                    server.log.display()
-                ));
-                self.server_process = Some(server);
-            }
-            Err(e) => self.tell_player(format!("The server did not start: {e:#}")),
         }
     }
 

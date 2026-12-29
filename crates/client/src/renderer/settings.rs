@@ -141,12 +141,14 @@ impl Renderer {
         self.textures.filter = filter;
         self.tex_samplers = TexSamplers::new(&self.device, &filter);
         self.tables.set_samplers(&self.tex_samplers);
+        self.sun_shadow.drop_statics();
         self.rebuild_camera_bg();
         self.vm_pass.uniform_bg = vm_uniform_group(
             &self.device,
             &self.vm_pass.uniform_layout,
             &self.vm_pass.uniform_buf,
             &self.tex_samplers,
+            &self.sun_shadow,
         );
         if let Some(flare) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             flare.set_samplers(&self.device, &self.tex_samplers);

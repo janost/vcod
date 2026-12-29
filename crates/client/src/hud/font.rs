@@ -6,6 +6,7 @@ use super::HudQuad;
 use super::hudelem::Virtual;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::bytes::{f32_at, i32_at};
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 
@@ -80,9 +81,6 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         ));
     }
 
-    let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-    let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-
     let mut pages: Vec<Arc<str>> = vec![format!("fonts/fontImage_0_{size}").into()];
     let mut glyphs = Vec::with_capacity(GLYPH_COUNT);
     for i in 0..GLYPH_COUNT {
@@ -105,17 +103,17 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         let page = u8::try_from(page)
             .map_err(|_| format!("bad fontImage_{size}.dat: more than 256 pages"))?;
         glyphs.push(Glyph {
-            height: i32_at(o),
-            width: i32_at(o + 4),
-            top: f32_at(o + 8),
-            bearing: f32_at(o + 12),
-            advance: f32_at(o + 16),
-            image_width: i32_at(o + 20),
-            image_height: i32_at(o + 24),
-            s: f32_at(o + 28),
-            t: f32_at(o + 32),
-            s2: f32_at(o + 36),
-            t2: f32_at(o + 40),
+            height: i32_at(bytes, o),
+            width: i32_at(bytes, o + 4),
+            top: f32_at(bytes, o + 8),
+            bearing: f32_at(bytes, o + 12),
+            advance: f32_at(bytes, o + 16),
+            image_width: i32_at(bytes, o + 20),
+            image_height: i32_at(bytes, o + 24),
+            s: f32_at(bytes, o + 28),
+            t: f32_at(bytes, o + 32),
+            s2: f32_at(bytes, o + 36),
+            t2: f32_at(bytes, o + 40),
             // +44 glyph handle: skipped.
             page,
         });
@@ -123,10 +121,10 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
 
     // `unit_scale` divides by both, so they are kept positive as `to_font`
     // keeps CoD4's; a broken scale takes Q3's `48 / pointSize`.
-    let glyph_scale = Some(f32_at(GLYPH_BLOCK))
+    let glyph_scale = Some(f32_at(bytes, GLYPH_BLOCK))
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or(48.0 / size.max(1) as f32);
-    let line_advance = f32_at(GLYPH_BLOCK + 4);
+    let line_advance = f32_at(bytes, GLYPH_BLOCK + 4);
     let max_height = (0x20u8..=0x7e)
         .map(|b| glyphs[b as usize].height)
         .max()

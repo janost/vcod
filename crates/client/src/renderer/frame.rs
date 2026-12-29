@@ -879,7 +879,8 @@ impl Renderer {
                         let vmp = &self.vm_pass;
                         let model = &vmp.models[d.inst as usize];
                         if !matches!(emit, Emit::Gun(_)) {
-                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
+                            let range = self.dynamic.gun_depth_range();
+                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, range);
                             pass.set_bind_group(0, &vmp.uniform_bg, &[]);
                             pass.set_bind_group(1, &self.tables.group, &[]);
                             tally(&self.census, |c| c.bind_groups += 2);

@@ -5,10 +5,12 @@
 //! or a float that is not finite is a miss, and the graph is built.
 
 use super::{CacheKey, Columns, Edge, FRAME_MS, Landing, NavGraph, SPACING_MAX, SPACING_MIN};
+use anyhow::{Context, Result, ensure};
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock};
+use vcod_common::bytes::Reader;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::pmove::MoveRules;
 
@@ -259,7 +261,7 @@ pub(super) fn load(
         return None;
     }
     let bytes = std::fs::read(&k.path).ok()?;
-    let g = parse(&bytes, &k.bytes, rules, step);
+    let g = parse(&bytes, &k.bytes, rules, step).ok();
     if g.is_none() {
         log::warn!(
             "{}: not a graph for this map and build; rebuilding",
@@ -352,20 +354,15 @@ fn parse(
     key: &[u8],
     rules: MoveRules,
     step: Option<Arc<dyn super::WalkStep>>,
-) -> Option<NavGraph> {
-    let mut r = Reader(bytes);
-    if r.take(MAGIC.len())? != MAGIC {
-        return None;
-    }
-    let n = r.len(1)?;
-    if r.take(n)? != key {
-        return None;
-    }
-    let n = usize::try_from(r.u64()?).ok()?;
-    let body = r.take(n)?;
-    if r.u64()? != fnv(FNV_BASIS, body) || !r.0.is_empty() {
-        return None;
-    }
+) -> Result<NavGraph> {
+    let mut r = Reader::new(bytes);
+    ensure!(r.bytes(MAGIC.len())? == MAGIC, "not a graph file");
+    let n = len(&mut r, 1)?;
+    ensure!(r.bytes(n)? == key, "another map's or build's graph");
+    let n = usize::try_from(r.u64()?)?;
+    let body = r.bytes(n)?;
+    ensure!(r.u64()? == fnv(FNV_BASIS, body), "a damaged graph");
+    r.end("graph file")?;
     decode(body, rules, step)
 }
 
@@ -432,27 +429,31 @@ fn decode(
     body: &[u8],
     rules: MoveRules,
     step: Option<Arc<dyn super::WalkStep>>,
-) -> Option<NavGraph> {
-    let mut r = Reader(body);
-    let spacing = r.f32()?;
-    if !(SPACING_MIN..=SPACING_MAX).contains(&spacing) {
-        return None;
-    }
-    let count = r.len(12)?;
-    let nodes: Vec<Vec3> = (0..count).map(|_| r.vec3()).collect::<Option<_>>()?;
+) -> Result<NavGraph> {
+    let mut r = Reader::new(body);
+    let spacing = finite(&mut r)?;
+    ensure!(
+        (SPACING_MIN..=SPACING_MAX).contains(&spacing),
+        "spacing {spacing}"
+    );
+    let count = len(&mut r, 12)?;
+    let nodes: Vec<Vec3> = (0..count).map(|_| vec3(&mut r)).collect::<Result<_>>()?;
     let node = |id: u32| (id as usize) < nodes.len();
     let mut edges: Vec<Vec<Edge>> = Vec::with_capacity(count);
     for _ in 0..count {
-        let out = r.ids()?;
+        let out = ids(&mut r)?;
         let fresh: HashSet<u32> = out.iter().copied().collect();
-        if !out.iter().all(|&b| node(b)) || fresh.len() != out.len() {
-            return None;
-        }
+        ensure!(
+            out.iter().all(|&b| node(b)) && fresh.len() == out.len(),
+            "edges to no node or listed twice"
+        );
         edges.push(out.into_iter().map(Edge::to).collect());
     }
     // Each kind, aim and landing names an edge the lists above hold.
-    fn edge(edges: &mut [Vec<Edge>], (a, b): (u32, u32)) -> Option<&mut Edge> {
-        edges.get_mut(a as usize)?.iter_mut().find(|e| e.to == b)
+    fn edge(edges: &mut [Vec<Edge>], (a, b): (u32, u32)) -> Result<&mut Edge> {
+        let out = edges.get_mut(a as usize);
+        out.and_then(|out| out.iter_mut().find(|e| e.to == b))
+            .context("no such edge")
     }
     let kinds: [fn(&mut Edge); 5] = [
         |e| e.jump = true,
@@ -462,37 +463,40 @@ fn decode(
         |e| e.mantle = true,
     ];
     for set in kinds {
-        for pair in r.pairs()? {
-            set(edge(&mut edges, pair)?);
+        for _ in 0..len(&mut r, 8)? {
+            set(edge(&mut edges, pair(&mut r)?)?);
         }
     }
-    let perches = r.ids()?;
-    for _ in 0..r.len(16)? {
-        let e = r.pair()?;
-        let a = Vec2::new(r.f32()?, r.f32()?);
+    let perches = ids(&mut r)?;
+    for _ in 0..len(&mut r, 16)? {
+        let e = pair(&mut r)?;
+        let a = Vec2::new(finite(&mut r)?, finite(&mut r)?);
         edge(&mut edges, e)?.aim = Some(a);
     }
-    for _ in 0..r.len(24)? {
-        let e = r.pair()?;
-        let (at, fall) = (r.vec3()?, r.f32()?);
+    for _ in 0..len(&mut r, 24)? {
+        let e = pair(&mut r)?;
+        let (at, fall) = (vec3(&mut r)?, finite(&mut r)?);
         edge(&mut edges, e)?.land = Some(Landing { at, fall });
     }
-    let seeds = r.ids()?;
+    let seeds = ids(&mut r)?;
     let mut columns = Columns::default();
-    for _ in 0..r.len(12)? {
+    for _ in 0..len(&mut r, 12)? {
         let c = (r.u32()? as i32, r.u32()? as i32);
-        let ids = r.ids()?;
-        if !ids.iter().all(|&n| node(n)) || columns.insert(c, ids).is_some() {
-            return None;
-        }
+        let ids = ids(&mut r)?;
+        ensure!(
+            ids.iter().all(|&n| node(n)) && columns.insert(c, ids).is_none(),
+            "a column of no node or listed twice"
+        );
     }
     let mut ladder_boxes = Vec::new();
-    for _ in 0..r.len(24)? {
-        ladder_boxes.push((r.vec3()?, r.vec3()?));
+    for _ in 0..len(&mut r, 24)? {
+        ladder_boxes.push((vec3(&mut r)?, vec3(&mut r)?));
     }
-    if !r.0.is_empty() || !perches.iter().chain(&seeds).all(|&n| node(n)) {
-        return None;
-    }
+    r.end("graph body")?;
+    ensure!(
+        perches.iter().chain(&seeds).all(|&n| node(n)),
+        "a perch or seed of no node"
+    );
     let mut g = NavGraph {
         nodes,
         edges,
@@ -510,7 +514,7 @@ fn decode(
         step,
     };
     g.index_components();
-    Some(g)
+    Ok(g)
 }
 
 fn sorted<T: Ord>(it: impl Iterator<Item = T>) -> Vec<T> {
@@ -557,43 +561,29 @@ impl Writer {
     }
 }
 
-/// [`Writer`]'s words back, each read bounded by what is left: a count
-/// that claims more than the bytes hold fails before anything is
-/// allocated for it.
-struct Reader<'a>(&'a [u8]);
+/// A finite float; no written graph holds another.
+fn finite(r: &mut Reader) -> Result<f32> {
+    let v = r.f32()?;
+    ensure!(v.is_finite(), "a float that is not finite");
+    Ok(v)
+}
 
-impl<'a> Reader<'a> {
-    fn take(&mut self, n: usize) -> Option<&'a [u8]> {
-        let (head, rest) = self.0.split_at_checked(n)?;
-        self.0 = rest;
-        Some(head)
-    }
-    fn u32(&mut self) -> Option<u32> {
-        Some(u32::from_le_bytes(self.take(4)?.try_into().ok()?))
-    }
-    fn u64(&mut self) -> Option<u64> {
-        Some(u64::from_le_bytes(self.take(8)?.try_into().ok()?))
-    }
-    /// A count of items at least `size` bytes each.
-    fn len(&mut self, size: usize) -> Option<usize> {
-        let n = self.u32()? as usize;
-        (n.checked_mul(size)? <= self.0.len()).then_some(n)
-    }
-    fn f32(&mut self) -> Option<f32> {
-        Some(f32::from_bits(self.u32()?)).filter(|v| v.is_finite())
-    }
-    fn vec3(&mut self) -> Option<Vec3> {
-        Some(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
-    }
-    fn pair(&mut self) -> Option<(u32, u32)> {
-        Some((self.u32()?, self.u32()?))
-    }
-    fn pairs(&mut self) -> Option<Vec<(u32, u32)>> {
-        (0..self.len(8)?).map(|_| self.pair()).collect()
-    }
-    fn ids(&mut self) -> Option<Vec<u32>> {
-        (0..self.len(4)?).map(|_| self.u32()).collect()
-    }
+fn vec3(r: &mut Reader) -> Result<Vec3> {
+    Ok(Vec3::new(finite(r)?, finite(r)?, finite(r)?))
+}
+
+/// A count of items at least `size` bytes each.
+fn len(r: &mut Reader, size: usize) -> Result<usize> {
+    let n = r.u32()? as usize;
+    r.count(n, size, "graph items")
+}
+
+fn pair(r: &mut Reader) -> Result<(u32, u32)> {
+    Ok((r.u32()?, r.u32()?))
+}
+
+fn ids(r: &mut Reader) -> Result<Vec<u32>> {
+    (0..len(r, 4)?).map(|_| r.u32()).collect()
 }
 
 #[cfg(test)]
@@ -666,7 +656,7 @@ mod tests {
     }
 
     fn parsed(bytes: &[u8], key: &[u8]) -> Option<NavGraph> {
-        parse(bytes, key, MoveRules::Uo, None)
+        parse(bytes, key, MoveRules::Uo, None).ok()
     }
 
     #[test]
@@ -712,7 +702,7 @@ mod tests {
         // A node count past what the bytes hold allocates nothing.
         let mut body = encode(&graph());
         body[4..8].copy_from_slice(&u32::MAX.to_le_bytes());
-        assert!(decode(&body, MoveRules::Uo, None).is_none());
+        assert!(decode(&body, MoveRules::Uo, None).is_err());
     }
 
     #[test]
