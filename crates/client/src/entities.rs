@@ -1245,7 +1245,7 @@ pub struct BuiltScene {
     /// Per entry of `entity_pos`: the centity's `lerpAngles` (+0x204). A player's are its view's,
     /// pitch included, not the yaw it draws with.
     pub entity_angles: HashMap<u32, Vec3>,
-    /// Per drawn `ET_PLAYER`: its `Bip01 Head` bone in the world, where the head icon hangs.
+    /// Per drawn `ET_PLAYER`: its `bip01 head` bone in the world, where the head icon hangs.
     pub heads: HashMap<u32, Vec3>,
     /// The gun `b.ps` rides, when it was drawn: the first-person eye.
     pub turret_eye: Option<TurretEye>,
@@ -2282,7 +2282,7 @@ fn draw_body(st: &EntityAnim, body: &Body, out: &mut BuiltScene) {
     let skel = &st.assembly.skeleton;
     // Composed once for the tags and every model's skin.
     let worlds = st.pose.bone_worlds(skel);
-    if live && let Some(bone) = skel.bone_index("Bip01 Head") {
+    if live && let Some(bone) = skel.bone_index("bip01 head") {
         let (local, _) = worlds[bone];
         out.heads.insert(num, transform.transform_point3(local));
     }
@@ -3102,6 +3102,7 @@ mod tests {
         let stands = |y: f32| Mat4::from_translation(Vec3::new(300.0, y, 8.0));
         let (flash, _) = pose.bone_world(skel, skel.bone_index("tag_flash").unwrap());
         let flash = |y: f32| Some(stands(y).transform_point3(flash));
+        let (head, _) = pose.bone_world(skel, skel.bone_index("bip01 head").unwrap());
         let nobody = Snapshot::default();
         let mut finish = |yaw: f32, needed: &[u32], drawn: Option<f32>| {
             let mut out = BuiltScene::default();
@@ -3128,13 +3129,18 @@ mod tests {
             (
                 out.muzzles.get(&0).map(|m| m.0),
                 out.shot_fallbacks.get(&0).copied(),
+                out.heads.get(&0).copied(),
             )
         };
         let behind = std::f32::consts::PI;
-        assert_eq!(finish(0.0, &[], Some(10.0)).0, flash(10.0), "in view");
+        let seen = finish(0.0, &[], Some(10.0));
+        assert_eq!(seen.0, flash(10.0), "in view");
+        let head = stands(10.0).transform_point3(head);
+        assert_eq!(seen.2, Some(head), "the head its icon hangs over");
         let named = finish(behind, &[0], Some(20.0));
         assert_eq!(named.0, flash(20.0), "named, out of view");
-        assert_eq!(finish(behind, &[], Some(30.0)), (None, None), "out of view");
+        let unseen = finish(behind, &[], Some(30.0));
+        assert_eq!(unseen, (None, None, None), "out of view");
         let left = finish(behind, &[0], None);
         assert_eq!(left.1, flash(30.0), "named the frame after he left");
     }
