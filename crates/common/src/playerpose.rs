@@ -2624,7 +2624,7 @@ main
                 return;
             };
             let anims = PlayerAnims::load(&fs).expect("the player anims");
-            let wire = |name: &str| anims.index.wire_of(&anims.tree, name).unwrap();
+            let wire = |name: &str| anims.index.wire_of(name).unwrap();
             let named = |leaves: Option<Vec<(usize, f32)>>| -> Vec<(String, f32)> {
                 leaves
                     .unwrap_or_default()
