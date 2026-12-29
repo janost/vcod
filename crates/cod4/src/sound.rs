@@ -19,9 +19,8 @@ pub const FLAG_MASTER: u32 = 0x2;
 pub const FLAG_SLAVE: u32 = 0x4;
 /// Bit 4: no reverb send (`nowetlevel`).
 pub const FLAG_NO_WET: u32 = 0x10;
-/// Bits 6-7: the sound file's type, [`TYPE_LOADED`] or [`TYPE_STREAMED`].
+/// Bits 6-7: the sound file's type, 1 loaded or [`TYPE_STREAMED`].
 const TYPE_SHIFT: u32 = 6;
-pub const TYPE_LOADED: u32 = 1;
 pub const TYPE_STREAMED: u32 = 2;
 /// Bits 8-13: the entity channel, a row of `channels.def`.
 const CHANNEL_SHIFT: u32 = 8;

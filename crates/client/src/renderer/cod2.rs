@@ -1369,12 +1369,8 @@ impl<'a> Cod2Builder<'a> {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
                 | (u32::from(b.clamp.t) * super::STAGE_FLAG_CLAMP_T)
         });
-        let uniform = MaterialUniform::new(
-            &lit,
-            sh.nofog,
-            stage.and_then(|st| st.alpha_func.clone()),
-            clamp,
-        );
+        let uniform =
+            MaterialUniform::new(&lit, sh.nofog, stage.and_then(|st| st.alpha_func), clamp);
         let path = |sem| match sh.texture(sem) {
             Some(ImageRef::Path(p)) => Some(p.clone()),
             _ => None,

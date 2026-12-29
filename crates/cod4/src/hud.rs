@@ -9,7 +9,7 @@ use crate::assets::Assets;
 use crate::assets::material::Material;
 use crate::assets::ui::Font;
 use crate::assets::weapon::Weapon;
-use crate::install::Install;
+use crate::install::{Install, STARTUP_ZONES, startup_zones};
 use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
@@ -52,27 +52,9 @@ pub const CS_GAME_TYPE: u16 = 18;
 /// The zones the HUD's assets come from, in load order (the server's
 /// `com_startup` order, cod4-handshake.md 1; iw3mp.exe 0x46cd60 names the
 /// same four for the client's game load); the map's goes last.
-pub const HUD_ZONES: [&str; 4] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "common_mp",
-    "localized_common_mp",
-];
-
-/// The front end's zones in the order iw3mp.exe 0x5f3c00 loads the names 0x46ccb0 sets
-/// (cod4-front-end.md 1). vcod walks a mod's `mod.ff` after them.
-pub const FRONT_ZONES: [&str; 5] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "ui_mp",
-    "common_mp",
-    "localized_common_mp",
-];
-
-/// The front end's sound zones: the code zones, whose aliases hold
-/// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
-/// (cod4-front-end.md 8).
-const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
+pub fn hud_zones() -> impl Iterator<Item = &'static str> {
+    startup_zones(&["ui_mp"])
+}
 
 /// One row of `b`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -92,7 +74,6 @@ pub struct ScoreRow {
 pub struct Scores {
     /// Team 1's (axis, opfor) and team 2's (allies, marines) score.
     pub team_scores: [i32; 2],
-    pub score_limit: i32,
     pub rows: Vec<ScoreRow>,
 }
 
@@ -118,7 +99,6 @@ impl Scores {
             .collect();
         Scores {
             team_scores: [num(2), num(3)],
-            score_limit: num(4),
             rows,
         }
     }
@@ -377,8 +357,6 @@ pub mod scoreboard {
     pub const TEXT_OFFSET: f32 = 0.5;
     pub const FONT: i32 = 0;
     pub const HEADER_FONT_SCALE: f32 = 0.35;
-    /// `cg_scoreboardPingText` 1: the ping column is drawn.
-    pub const PING_TEXT: bool = true;
     pub const RANK_FONT_SCALE: f32 = 0.25;
     /// The list's text scale (`CG_DrawClientScore`'s 0.35).
     pub const LIST_SCALE: f32 = 0.35;
@@ -490,8 +468,6 @@ pub struct HudAssets {
     pub weapon_hud: HashMap<String, WeaponHud>,
     /// The `weaponinfo` menu's items by name (`ammoStock`, `weapname`, ..).
     pub weapon_info: HashMap<String, MenuItem>,
-    /// The `stance` menu's one item.
-    pub stance: Option<MenuItem>,
     /// The `killcam` menu's items in draw order: the letterbox's two bars
     /// and the `KILLCAM` title (cod4-hud.md 11).
     pub killcam: Vec<MenuItem>,
@@ -723,9 +699,8 @@ pub struct MenuRect {
 }
 
 pub const COMPASS_MENU: &str = "compass_old";
-/// The ammo counter, weapon name and offhand menu, and the stance menu.
+/// The ammo counter, weapon name and offhand menu.
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
-const STANCE_MENU: &str = "stance";
 /// The killcam's letterbox and title.
 pub const KILLCAM_MENU: &str = "killcam";
 
@@ -734,10 +709,9 @@ impl HudAssets {
     /// its weapon files (cod4-fastfile.md 13).
     pub fn load(install: &Install, map: &str) -> Result<HudAssets> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        let mut out = Self::load_zones(
-            install,
-            HUD_ZONES.iter().copied().chain([map]).chain(mod_zone),
-        )?;
+        let mut zones: Vec<&str> = hud_zones().collect();
+        zones.extend([map].into_iter().chain(mod_zone));
+        let mut out = Self::load_zones(install, zones)?;
         if install.fs_game().is_some() {
             let fs = install.clone().with_map(Some(map)).open_iwds()?;
             let names = out.weapon_hud.keys().cloned().collect::<Vec<_>>();
@@ -746,13 +720,15 @@ impl HudAssets {
         Ok(out)
     }
 
-    /// The front end's zones ([`FRONT_ZONES`]), then under an `fs_game` its
-    /// `mod.ff`: the assets, and the sounds the menus' `play` and
-    /// `soundName` read.
+    /// The front end loads every one of [`STARTUP_ZONES`], in the order iw3mp.exe 0x5f3c00 loads
+    /// the names 0x46ccb0 sets (cod4-front-end.md 1), then under an `fs_game` its `mod.ff`: the
+    /// assets, and the sounds the menus' `play` and `soundName` read.
     pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        let zones: Vec<&str> = FRONT_ZONES.into_iter().chain(mod_zone).collect();
-        let sounds = |name: &str| name == "mod" || FRONT_SOUND_ZONES.contains(&name);
+        let zones: Vec<&str> = startup_zones(&[]).chain(mod_zone).collect();
+        // The code zones, whose aliases hold `mouse_click`, `mouse_over` and `music_mainmenu_mp`,
+        // and `ui_mp` (cod4-front-end.md 8).
+        let sounds = |name: &str| name == "mod" || STARTUP_ZONES[..3].iter().any(|z| z.0 == name);
         let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
         let keep = |name: &str| if sounds(name) { Keep::All } else { Keep::None };
         for (name, assets) in zones.iter().zip(walk_zones(install, &zones, keep)?) {
@@ -920,9 +896,6 @@ impl HudAssets {
                     && let Some(name) = &item.window.name
                 {
                     self.weapon_info.insert(name.clone(), hud_item());
-                }
-                if menu_name == Some(STANCE_MENU) {
-                    self.stance = Some(hud_item());
                 }
                 if menu_name == Some(KILLCAM_MENU) {
                     self.killcam.push(hud_item());
@@ -1156,7 +1129,6 @@ mod tests {
         let args = cmd_tokenize(Game::Cod4, "b 2 10 20 750 0 5 48 1 0 5 2 1 3 999 4 1 3 0");
         let s = Scores::parse(&args);
         assert_eq!(s.team_scores, [10, 20]);
-        assert_eq!(s.score_limit, 750);
         assert_eq!(
             s.rows,
             [

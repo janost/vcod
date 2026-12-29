@@ -631,7 +631,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .map(|m| {
                     let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
-                        alpha_test: st.alpha_test.is_some(),
+                        alpha_test: st.alpha_func.is_some(),
                         image: match crate::materials::color_image(m) {
                             vcod_common::material::ImageRef::Path(p) => p,
                             _ => String::new(),

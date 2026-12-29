@@ -1400,6 +1400,7 @@ impl Renderer {
         if cull_far > 0.0 {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
+        self.marks.pool.draw(&frustum);
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
             crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,

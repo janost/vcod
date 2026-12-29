@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     Zero,
     One,
@@ -133,7 +133,7 @@ pub enum TcGen {
 
 /// `depthFunc`: the stage's depth test (CoDMP.exe 0x4f8990, GL state bits
 /// 0x20000 and 0x40000).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DepthFunc {
     #[default]
     LessEqual,
@@ -141,7 +141,7 @@ pub enum DepthFunc {
     Always,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlphaFunc {
     Gt0,
     Lt128,
@@ -1516,25 +1516,10 @@ mod tests {
             (None, None, Cull::Back, classed(Opaque, true, false)),
             (None, Some(true), Cull::Back, classed(Opaque, true, false)),
             (None, Some(false), Cull::Back, classed(Opaque, false, false)),
-            (
-                alpha.clone(),
-                None,
-                Cull::Back,
-                classed(Blend, false, false),
-            ),
-            (
-                alpha.clone(),
-                Some(true),
-                Cull::Back,
-                classed(Blend, true, false),
-            ),
-            (zero.clone(), None, Cull::Back, classed(Blend, true, false)),
-            (
-                zero.clone(),
-                Some(false),
-                Cull::Back,
-                classed(Blend, false, false),
-            ),
+            (alpha, None, Cull::Back, classed(Blend, false, false)),
+            (alpha, Some(true), Cull::Back, classed(Blend, true, false)),
+            (zero, None, Cull::Back, classed(Blend, true, false)),
+            (zero, Some(false), Cull::Back, classed(Blend, false, false)),
             (
                 Some((One, One)),
                 None,
@@ -1560,18 +1545,13 @@ mod tests {
                 classed(Blend, false, false),
             ),
             (None, None, Cull::None, classed(Opaque, true, true)),
-            (
-                alpha.clone(),
-                Some(true),
-                Cull::None,
-                classed(Blend, true, true),
-            ),
+            (alpha, Some(true), Cull::None, classed(Blend, true, true)),
         ] {
             let material = Material {
                 cull,
                 stages: vec![Stage {
                     bundles: Vec::new(),
-                    blend: blend.clone(),
+                    blend,
                     depth_write,
                     alpha_func: None,
                     depth_func: DepthFunc::LessEqual,

@@ -5,8 +5,7 @@
 
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::skel::{
-    AnimMat, SkelModel, angles_to_quat, angles_to_quat_in, compose_controlled,
-    compose_controlled_in,
+    AnimMat, SkelModel, angles_to_quat, angles_to_quat_in, compose_controlled_in,
 };
 use vcod_cod4::testing::zone;
 use vcod_common::playerpose::Cod4Arith;
@@ -151,7 +150,13 @@ fn a_players_control_bones_match_retails_word_for_word() {
             let parent = mats
                 .get(&p)
                 .unwrap_or_else(|| panic!("bone {b}'s parent {p} not dumped"));
-            let m = compose_controlled(&mats[&0], parent, &local, skel.trans[b - skel.roots]);
+            let m = compose_controlled_in(
+                &mats[&0],
+                parent,
+                &local,
+                skel.trans[b - skel.roots],
+                Cod4Arith::Server,
+            );
             checked += 1;
             // `iw3mp.exe`'s arm at double precision with its own stores, off
             // the same inputs.
