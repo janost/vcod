@@ -1547,6 +1547,81 @@ fn model_instances_clip_where_their_entities_stand() {
     assert_eq!(ray(&world, None).1, ENTITYNUM_NONE);
 }
 
+/// Every coordinate is a multiple of 1/256, so moving a sweep with its brush rounds nothing. In the
+/// second round the mover stands on the floor, which stops him before any entity.
+#[test]
+fn a_moved_brush_clips_as_at_its_spawn_place() {
+    let (lo, hi) = ([-24.0, -40.0, 200.0], [24.0, 40.0, 264.0]);
+    let still = submodel_test_world("", &[(lo, hi)]);
+    let floor = test_world(&[]);
+    let posed = submodel_test_world("", &[(lo, hi)]);
+    let hull = submodel_test_world("", &[(lo, hi)]);
+    hull.set_model_linked(1, false);
+    let copy = test_world(&[(lo.into(), hi.into())]);
+    let mut seed = 0x4492u64;
+    let mut draw = |span: i64| (crate::rng::xorshift(&mut seed) >> 16) as i64 % (2 * span) - span;
+    for on_floor in [false, true] {
+        for i in 0..2000 {
+            let (mins, maxs) = [
+                (Vec3::ZERO, Vec3::ZERO),
+                (Vec3::splat(-4.0), Vec3::splat(4.0)),
+                (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0)),
+            ][i % 3];
+            let mut q = |units: i64| draw(units * 256) as f32 / 256.0;
+            let mid = Vec3::Z * 232.0;
+            let mut start = mid + Vec3::new(q(100), q(100), q(100));
+            let mut end = start + Vec3::new(q(64), q(64), q(64));
+            let near = q(1).abs() / 4.0;
+            // A third of the starts stand a hair off a face, a third of the sweeps pass an edge.
+            let axis = i / 9 % 3;
+            let off = |k: usize, by: f32| match (i / 27 + k) % 2 {
+                0 => hi[k] - mins[k] + by,
+                _ => lo[k] - maxs[k] - by,
+            };
+            if i % 9 < 3 {
+                start[axis] = off(axis, near);
+                end = start + (mid - start) / 8.0;
+            } else if i % 9 < 6 {
+                let mut edge = mid;
+                for k in [(axis + 1) % 3, (axis + 2) % 3] {
+                    edge[k] = off(k, -near / 2.0);
+                }
+                end = edge * 2.0 - start;
+            }
+            let mut by = Vec3::new(500.0 + q(100).round(), q(400).round(), q(100).abs().round());
+            if on_floor {
+                start.z = near / 4.0 - mins.z;
+                end.z = start.z - 1.0 - q(8).abs();
+                // The brush holds him.
+                by = Vec3::new(
+                    start.x.round() + 300.0,
+                    start.y.round(),
+                    start.z.round() - 200.0,
+                );
+                (start.x, end.x) = (start.x + 300.0, end.x + 300.0);
+            }
+            posed.set_model_pose(1, by, Vec3::ZERO);
+            hull.set_model_instance(300, 1, Some((by, Vec3::ZERO, 1)));
+            copy.set_world_copy(299, Some((by, Vec3::ZERO, 1)));
+            let shift = if on_floor { Vec3::ZERO } else { by };
+            let plain = if on_floor { &floor } else { &still };
+            for arith in [Arith::Kept, Arith::Stored] {
+                let clip = |w: &CollisionWorld, by: Vec3| {
+                    w.set_arith(arith);
+                    let t = w.box_trace(start + by, end + by, mins, maxs);
+                    let bits = (t.fraction.to_bits(), t.normal.to_array().map(f32::to_bits));
+                    (bits, t.startsolid, t.allsolid)
+                };
+                let want = clip(plain, Vec3::ZERO);
+                assert!(!on_floor || want.0.0 == 0, "{i}: the floor stops him");
+                for (what, w) in [("pose", &posed), ("instance", &hull), ("copy", &copy)] {
+                    assert_eq!(clip(w, shift), want, "{what} {arith:?} {i} {on_floor}");
+                }
+            }
+        }
+    }
+}
+
 /// UO 0x8059875: the jeep's collmap under a corpse its hull drove into (coduo-vehicles.md 11.7).
 #[test]
 fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
