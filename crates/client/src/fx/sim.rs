@@ -1961,7 +1961,15 @@ fn is_cod2(p: &Particle) -> bool {
     p.cod2.is_some() && !p.cod4
 }
 
-/// A CoD2 `Cloud`, drawn by [`FxSystem::clouds`] instead of as a quad.
+/// [`FxQuad::blast`] of `p`, off [`Clusters::places`].
+fn blast(p: &Particle, places: &HashMap<u32, u32>) -> u32 {
+    if !is_cod2(p) {
+        return 0;
+    }
+    places.get(&p.cluster).copied().unwrap_or(1)
+}
+
+/// A CoD2 or CoD4 `Cloud`, drawn by [`FxSystem::clouds`] instead of as a quad.
 fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
@@ -2901,8 +2909,7 @@ impl FxSystem {
             .filter(|p| is_cod2(p))
             .filter_map(|p| {
                 let (pos, _) = world_state(p, &self.bolts)?;
-                let blast = places.get(&p.cluster).copied().unwrap_or(1);
-                Some((blast, pos.distance_squared(cam_pos), p))
+                Some((blast(p, &places), pos.distance_squared(cam_pos), p))
             })
             .collect();
         cod2.sort_by(|a, b| a.0.cmp(&b.0).then(b.1.total_cmp(&a.1)));
@@ -2974,7 +2981,7 @@ impl FxSystem {
                 &p.shader,
                 (cam_right, cam_up),
             );
-            cloud.blast = places.get(&p.cluster).copied().unwrap_or(1);
+            cloud.blast = blast(p, &places);
             out.push(cloud);
         }
         let d = |c: &cod2_cloud::FxCloud| c.origin.distance_squared(cam_pos);

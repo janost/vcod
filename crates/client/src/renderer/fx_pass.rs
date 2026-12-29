@@ -319,7 +319,7 @@ pub(super) struct FxRun {
     pub(super) image: String,
     pub(super) blend: FxBlend,
     pub(super) quads: usize,
-    /// The material's sort, [`SORT_BLAST`] for a CoD2 effect's.
+    /// [`run_sort`].
     pub(super) sort: f32,
     /// A CoD2 effect's blast and its shader's place.
     pub(super) place: (u32, u32),
@@ -458,8 +458,7 @@ impl Renderer {
                     key
                 }
             };
-            let sort = if quad.blast > 0 { SORT_BLAST } else { key.0 };
-            order.push(((sort, quad.blast, key.1), quad));
+            order.push(((run_sort(quad.blast, key.0), quad.blast, key.1), quad));
         }
         order.sort_by(|(a, _), (b, _)| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         let mut verts: Vec<FxVert> = Vec::with_capacity(quads.len() * 4);

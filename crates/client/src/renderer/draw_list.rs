@@ -302,7 +302,13 @@ pub enum FxNames {
 
 /// Where a CoD2 effect draws among the sorts: its surfaces' keys lie above every other's
 /// (`fx_sort`, Mac 0xc5a04).
-pub(super) const SORT_BLAST: f32 = 40.0;
+const SORT_BLAST: f32 = 40.0;
+
+/// The sort an effect's run draws at: only a CoD2 effect has a `blast`, any other's draws at its
+/// material's.
+pub(super) fn run_sort(blast: u32, material: f32) -> f32 {
+    if blast > 0 { SORT_BLAST } else { material }
+}
 
 /// The effect shaders' places in one sort or blast.
 pub(super) enum FxOrder {

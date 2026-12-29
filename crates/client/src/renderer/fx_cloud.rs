@@ -429,6 +429,7 @@ impl Renderer {
             let (group, tail) = rest.split_at(len);
             rest = tail;
             let sh = self.shader_lib.get(name);
+            let sort = run_sort(first.blast, sh.map_or(SORT_BLEND, |sh| sh.sort));
             let fx_order = self.level.fx_order.as_mut();
             let place = fx_order.map_or(0, |o| o.place(&self.shader_lib, name));
             let draws = fx_stage_draws(sh, name, time);
@@ -479,7 +480,7 @@ impl Renderer {
                     image: draw.image.to_string(),
                     blend: draw.blend,
                     quads: 0,
-                    sort: SORT_BLAST,
+                    sort,
                     place: (first.blast, place),
                     feather: false,
                     view_depth: false,
