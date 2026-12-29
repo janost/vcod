@@ -1,13 +1,14 @@
-//! The native player HUD: crosshair, health, ammo, weapon name and fire-mode
-//! icon, stance, compass with teammates and objectives, cursor hint and
-//! damage direction, at the rects
-//! pak0 `ui_mp/hud.menu` gives. How the cgame draws each:
+//! The native player HUD: crosshair, damage direction and the owner draws of
+//! the loaded `hud.menu` (health, ammo, weapon name and fire-mode icon,
+//! stance, compass with teammates and objectives, cursor hint), at the
+//! file's rects. How the cgame draws each:
 //! docs/research/cod11-hud-protocol.md, section 9.
 
 use super::HudQuad;
-use super::font::{self, Font, TextStyle, trap_height, trap_width};
+use super::font::{self, Font, TextStyle, UiFonts, trap_height, trap_width};
 use super::friends::{CompassFriends, Sighting};
 use super::hudelem::{self, Virtual};
+use super::hudmenu::{HudMenu, OwnerDraw};
 use super::scope::{self, GunAim, GunPose};
 use super::uo::{self, CompassVehicles, UoView};
 use super::weapstrip::{StripView, WeaponStrip};
@@ -18,6 +19,7 @@ use vcod_common::net::msg::{Objective, PsField};
 use vcod_common::pmove::aim::DamageKick;
 use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
 use vcod_common::rng::MsvcRand;
+use vcod_common::ui_menu::UiItem;
 use vcod_common::weapon::{SightDirection, WeaponDef};
 
 pub use vcod_common::net::protocol::CS_NORTHYAW;
@@ -118,15 +120,23 @@ pub struct Context<'a> {
     /// Where its blocks sit (`Cod1Wire::cs`).
     pub cs: &'a CsLayout,
     pub loc: &'a Localized,
-    pub font: &'a Font,
-    /// The console font, the weapon-slot strip's key names.
-    pub console_font: &'a Font,
+    pub fonts: &'a UiFonts,
+    pub menu: &'a HudMenu,
+    /// A client cvar, the server's mirrored ones in it.
+    pub cvar: &'a dyn Fn(&str) -> Option<String>,
     /// An entity's current origin, for objectives placed on one.
     pub entity_origin: &'a dyn Fn(i32) -> Option<[f32; 3]>,
     /// The key text a command is bound to, `None` while unbound.
     pub bound_key: &'a dyn Fn(&str) -> Option<String>,
     pub draw: super::DrawToggles,
     pub scope: scope::Layout,
+}
+
+impl Context<'_> {
+    /// The font an item's text draws in.
+    fn font(&self, _: &UiItem) -> &Font {
+        &self.fonts.normal
+    }
 }
 
 /// The state the native HUD keeps across frames.
@@ -191,58 +201,6 @@ impl PlayerHud {
         // `cg_drawStatus` gates the `hud.menu` pass and every owner draw (0x30026bb0),
         // `cg_drawCrosshair` only the reticles. The name's stamp is set outside the draw.
         let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
-        if cx.draw.status {
-            let north = cx.configstrings.get(CS_NORTHYAW);
-            let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
-            // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
-            let ping_ms = if p.uo.is_some() { 4000 } else { 3000 };
-            self.friends.feed(now, p.friends.iter().copied(), ping_ms);
-            let face_yaw = self.compass_spring.step(p.view_yaw - north, now);
-            compass(p, cx, face_yaw, &mut self.friends, now, &v.left(), out);
-            if let Some(uo) = &p.uo {
-                self.vehicles.feed(now, uo.vehicles.iter().copied());
-                self.vehicles
-                    .build(now, (p.view_yaw, p.eye), &v.left(), out);
-            }
-            let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
-            // The stance owner draw runs the notice, the hints and the flash;
-            // from a vehicle seat the seat's status icons take its place.
-            let bits = (p.spread_stance.prone, p.spread_stance.ducked);
-            let flash = self.stance.step(bits, now);
-            match (&p.uo, seat) {
-                (_, Some(seat)) => uo::vehicle_status(seat, p.view_yaw, &lit.left(), out),
-                (uo, None) => {
-                    // Within the drawn HUD, not alive is `pm_type` 6 or 7, `EF_DEAD`.
-                    let dead = uo.is_some() && !p.alive;
-                    if let Some(alpha) = self.prone_blocked.step(p.prone_blocked, dead, now) {
-                        prone_blocked(cx, alpha, &v, out);
-                    }
-                    if let Some(alpha) = self.stance.hint_alpha(now) {
-                        stance_hints(bits, uo.is_some(), cx, alpha, &v.left(), out);
-                    }
-                    match uo {
-                        Some(uo) => uo::stance(uo, bits, flash, cx.draw.alpha, &v.left(), out),
-                        None => stance(bits, flash, cx.draw.alpha, &v.left(), out),
-                    }
-                }
-            }
-            let frac = health_fraction(p.health, p.max_health);
-            let lag = self.health_lag.step(p.client_num, frac, now);
-            let rects = match p.uo {
-                Some(_) => &uo::HEALTH_V22,
-                None => &uo::HEALTH_V1,
-            };
-            health(frac, lag, rects, &lit.right(), out);
-            // From a seat the weapon HUD is the jeep passenger's alone, its
-            // ammo 20 up (UO hud.menu's `_VEHICLE` items).
-            match seat {
-                None => weapon_info(p, cx, name_alpha, 0.0, &lit.right(), out),
-                Some(seat) if seat.jeep_passenger() => {
-                    weapon_info(p, cx, name_alpha, -20.0, &lit.right(), out)
-                }
-                Some(_) => {}
-            }
-        }
         let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
         if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
             if cx.draw.crosshair && p.alive {
@@ -273,7 +231,7 @@ impl PlayerHud {
             self.strip.build(
                 &view,
                 now,
-                cx.console_font,
+                &cx.fonts.console,
                 cx.bound_key,
                 cx.loc,
                 &lit.right(),
@@ -281,7 +239,7 @@ impl PlayerHud {
             );
         }
         if cx.draw.status {
-            cursor_hint(p, cx, now, &lit, out);
+            self.owner_draws(p, cx, name_alpha, now, &v, out);
         }
         // `cg_hudDamageIconInScope` 0.
         if scoped.is_none() {
@@ -290,31 +248,153 @@ impl PlayerHud {
     }
 }
 
-/// The stock `hud.menu`'s `textstyle` for `CG_PLAYER_STANCE` (its hints
-/// and the prone-blocked notice), which the owner draw passes to the text
-/// trap (cod11-hud-protocol.md 6.2).
-const STANCE_STYLE: TextStyle = TextStyle::SHADOWED_MORE;
-/// The stock `hud.menu`'s `textstyle` for `CG_PLAYER_WEAPON_NAME`.
-const WEAPON_NAME_STYLE: TextStyle = TextStyle::SHADOWED;
-/// The stock `hud.menu`'s `textstyle` for `CG_PLAYER_AMMO_VALUE`.
-const AMMO_STYLE: TextStyle = TextStyle::SHADOWED;
-/// The stock `hud.menu`'s `textstyle` for `CG_CURSORHINT`.
-const HINT_STYLE: TextStyle = TextStyle::SHADOWED_MORE;
+impl PlayerHud {
+    /// The `hud.menu` pass (0x3004a6f0). `cg_hudAlpha` scales each item's colour, not the
+    /// colours a draw makes itself (cod11-hud-protocol.md 9.17).
+    fn owner_draws(
+        &mut self,
+        p: &PlayerView,
+        cx: &Context,
+        name_alpha: Option<f32>,
+        now: i32,
+        v: &Virtual,
+        out: &mut Vec<HudQuad>,
+    ) {
+        let north = cx.configstrings.get(CS_NORTHYAW);
+        let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
+        // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
+        let ping_ms = if p.uo.is_some() { 4000 } else { 3000 };
+        self.friends.feed(now, p.friends.iter().copied(), ping_ms);
+        if let Some(uo) = &p.uo {
+            self.vehicles.feed(now, uo.vehicles.iter().copied());
+        }
+        let face_yaw = self.compass_spring.step(p.view_yaw - north, now);
+        let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
+        // From a seat the weapon HUD is the jeep passenger's alone, the ammo and the mode by
+        // items of their own (0x30030c60).
+        let passenger = seat.is_some_and(uo::Seat::jeep_passenger);
+        let armed = |vehicle: bool| if vehicle { passenger } else { seat.is_none() };
+        let named = p.name_weapon.filter(|_| seat.is_none() || passenger);
+        let whole = v;
+        let mut owner = |draw: OwnerDraw, item: &UiItem, v: Virtual, out: &mut Vec<HudQuad>| {
+            let lit = v.faded(cx.draw.alpha);
+            let [x, y, w, h] = item.rect;
+            let centre = (x + w / 2.0, y + h / 2.0);
+            let art = item.background.as_deref();
+            match (draw, art) {
+                (OwnerDraw::Ammo(vehicle), _) if armed(vehicle) => ammo(p, cx, item, &lit, out),
+                (OwnerDraw::ModeIcon(vehicle), _) if armed(vehicle) => {
+                    if (p.weapon.is_some() || name_alpha.is_some())
+                        && let Some(icon) = p.name_weapon.and_then(|d| d.mode_icon.as_ref())
+                    {
+                        out.push(lit.quad(x, y, w, h, item.fore, icon));
+                    }
+                }
+                (OwnerDraw::AmmoBack(vehicle), Some(art))
+                    if armed(vehicle) && p.weapon.is_some() =>
+                {
+                    out.push(lit.quad(x, y, w, h, item.fore, art));
+                }
+                (OwnerDraw::WeaponName | OwnerDraw::WeaponNameBack, _) => {
+                    if let (Some(alpha), Some(def)) = (name_alpha, named) {
+                        weapon_name(def, cx, (draw, item), alpha, &lit, out);
+                    }
+                }
+                (OwnerDraw::CursorHint, _) => cursor_hint(p, cx, item, now, &lit, out),
+                (OwnerDraw::Stance, _) if seat.is_none() => {
+                    self.stance_draw(p, cx, item, now, (&v, whole), out);
+                }
+                (OwnerDraw::Compass, Some(art)) => {
+                    out.push(lit.turned(item.rect, face_yaw, item.fore, art));
+                }
+                (OwnerDraw::CompassStill | OwnerDraw::Shader, Some(art)) => {
+                    out.push(lit.quad(x, y, w, h, item.fore, art));
+                }
+                (OwnerDraw::Objectives, _) => objectives(p, cx, item, &v, out),
+                (OwnerDraw::Friends, _) => {
+                    let at = (centre, opaque(item.fore));
+                    let view = (p.view_yaw, p.eye);
+                    self.friends.build(now, p.client_num, view, at, &v, out);
+                }
+                (OwnerDraw::Vehicles, _) => {
+                    self.vehicles
+                        .build(now, (p.view_yaw, p.eye), centre, &v, out);
+                }
+                (OwnerDraw::HealthBar, Some(art)) => {
+                    let frac = health_fraction(p.health, p.max_health);
+                    let lag = self.health_lag.step(p.client_num, frac, now);
+                    health(frac, lag, (item, art), &lit, out);
+                }
+                (OwnerDraw::VehicleBody, _) => {
+                    if let Some(seat) = seat {
+                        uo::vehicle_body(seat, p.view_yaw, item, &lit, out);
+                    }
+                }
+                (OwnerDraw::VehicleBarrel, _) => {
+                    if let Some(seat) = seat {
+                        uo::vehicle_barrel(seat, p.view_yaw, item, &lit, out);
+                    }
+                }
+                (OwnerDraw::VehicleSeat, _) => {
+                    let taken = 1i32.wrapping_shl(item.text_style as u32);
+                    if let Some(seat) = seat.filter(|s| s.seats_taken & taken != 0) {
+                        uo::vehicle_body(seat, p.view_yaw, item, &lit, out);
+                    }
+                }
+                _ => {}
+            }
+        };
+        cx.menu.build(
+            p.uo.is_some(),
+            cx.fonts,
+            v,
+            cx.loc,
+            cx.cvar,
+            &mut owner,
+            out,
+        );
+    }
 
-/// White text at a virtual baseline, at a menu `textscale`, in `style`.
-pub(super) fn menu_text(
-    font: &Font,
-    s: &str,
-    at: (f32, f32),
-    textscale: f32,
-    style: TextStyle,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    menu_text_rgba(font, s, at, textscale, WHITE, style, v, out);
+    /// `CG_PLAYER_STANCE` (0x30023f50, UO 0x3002efc0): the notice, in the middle of the `whole`
+    /// grid, the key hints, the icon and the flash.
+    fn stance_draw(
+        &mut self,
+        p: &PlayerView,
+        cx: &Context,
+        item: &UiItem,
+        now: i32,
+        (v, whole): (&Virtual, &Virtual),
+        out: &mut Vec<HudQuad>,
+    ) {
+        let bits = (p.spread_stance.prone, p.spread_stance.ducked);
+        let flash = self.stance.step(bits, now);
+        // Within the drawn HUD, not alive is `pm_type` 6 or 7, `EF_DEAD`.
+        let dead = p.uo.is_some() && !p.alive;
+        if let Some(alpha) = self.prone_blocked.step(p.prone_blocked, dead, now) {
+            prone_blocked(cx, item, alpha, whole, out);
+        }
+        if let Some(alpha) = self.stance.hint_alpha(now) {
+            stance_hints(bits, p.uo.is_some(), cx, item, alpha, v, out);
+        }
+        match &p.uo {
+            Some(uo) => uo::stance(uo, bits, flash, item, cx.draw.alpha, v, out),
+            None => stance(bits, flash, item, cx.draw.alpha, v, out),
+        }
+    }
 }
 
-/// [`menu_text`] in `rgba`, which a `^N` code overrides and `^7` restores.
+/// An item's colour under an alpha of the draw's own.
+fn with_alpha([r, g, b, _]: [f32; 4], a: f32) -> [f32; 4] {
+    [r, g, b, a]
+}
+
+/// What a compass mark draws in: its alpha goes by distance, 1 at the cvars' defaults.
+fn opaque(rgba: [f32; 4]) -> [f32; 4] {
+    with_alpha(rgba, 1.0)
+}
+
+/// Text at a virtual baseline and a menu `textscale` in `rgba`, which a `^N` code overrides and
+/// `^7` restores.
 pub(crate) fn menu_text_rgba(
     font: &Font,
     s: &str,
@@ -330,6 +410,21 @@ pub(crate) fn menu_text_rgba(
     hudelem::text(font, s, (x, top), px_scale, rgba, style, v, out);
 }
 
+/// [`menu_text_rgba`] in the item's `forecolor`, `textscale` and `textstyle`, at `alpha`.
+fn item_text(
+    font: &Font,
+    s: &str,
+    at: (f32, f32),
+    item: &UiItem,
+    alpha: f32,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
+    let style = TextStyle::Retail(item.text_style);
+    let rgba = with_alpha(item.fore, alpha);
+    menu_text_rgba(font, s, at, item.text_scale, rgba, style, v, out);
+}
+
 pub(crate) fn text_width(font: &Font, s: &str, textscale: f32) -> f32 {
     font::measure(font, s, textscale / font.unit_scale())
 }
@@ -343,10 +438,12 @@ pub(super) fn text_height(font: &Font, textscale: f32) -> f32 {
 fn stance(
     (prone, ducked): (bool, bool),
     flash: Option<f32>,
+    item: &UiItem,
     hud_alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
+    let [x, y, w, h] = item.rect;
     let material = if prone {
         "hudStanceProne"
     } else if ducked {
@@ -355,11 +452,11 @@ fn stance(
         "hudStanceStand"
     };
     let lit = v.faded(hud_alpha);
-    out.push(lit.quad(100.0, 434.375, 40.0, 40.0, WHITE, material));
+    out.push(lit.quad(x, y, w, h, item.fore, material));
     if let Some(alpha) = flash {
         // `cg_hudStanceFlash_r`, `_g` and `_b`.
         let rgba = [1.0, 1.0, 0.3, alpha];
-        out.push(v.quad(100.0, 434.375, 40.0, 40.0, rgba, "hudStanceFlash"));
+        out.push(v.quad(x, y, w, h, rgba, "hudStanceFlash"));
     }
 }
 
@@ -438,13 +535,16 @@ fn stance_hints(
     bits: (bool, bool),
     uo: bool,
     cx: &Context,
+    item: &UiItem,
     alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
     let lines = stance_hint_lines(bits, cx.bound_key, cx.loc);
-    let h = trap_height(cx.font, 0.21);
-    let mut y = 434.375 + 40.0 * 0.5 - 1.5;
+    let [x, y, w, rect_h] = item.rect;
+    let font = cx.font(item);
+    let h = trap_height(font, item.text_scale);
+    let mut y = y + rect_h * 0.5 - 1.5;
     if uo {
         y -= 35.0;
     }
@@ -454,16 +554,7 @@ fn stance_hints(
         _ => {}
     }
     for line in lines {
-        menu_text_rgba(
-            cx.font,
-            &line,
-            (140.0, y),
-            0.21,
-            [1.0, 1.0, 1.0, alpha],
-            STANCE_STYLE,
-            v,
-            out,
-        );
+        item_text(font, &line, (x + w, y), item, alpha, v, out);
         y += h + 1.5;
     }
 }
@@ -487,22 +578,14 @@ fn stance_hint_lines(
 }
 
 /// `CGAME_PRONE_BLOCKED` across the screen centre, blinking three times.
-fn prone_blocked(cx: &Context, alpha: f32, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn prone_blocked(cx: &Context, item: &UiItem, alpha: f32, v: &Virtual, out: &mut Vec<HudQuad>) {
     let text = cx
         .loc
         .get("CGAME_PRONE_BLOCKED")
         .unwrap_or("CGAME_PRONE_BLOCKED");
-    let x = 320.0 - trap_width(cx.font, text, 0.21) * 0.5;
-    menu_text_rgba(
-        cx.font,
-        text,
-        (x, 270.0),
-        0.21,
-        [1.0, 1.0, 1.0, alpha],
-        STANCE_STYLE,
-        v,
-        out,
-    );
+    let font = cx.font(item);
+    let x = 320.0 - trap_width(font, text, item.text_scale) * 0.5;
+    item_text(font, text, (x, 270.0), item, alpha, v, out);
 }
 
 /// When the prone-blocked notice runs out: 1.5 s after the flag is seen
@@ -679,12 +762,10 @@ pub fn health_fraction(health: i32, max_health: i32) -> f32 {
 }
 
 /// `lag` is the red tail left by health just lost.
-fn health(frac: f32, lag: f32, rects: &uo::HealthRects, v: &Virtual, out: &mut Vec<HudQuad>) {
-    let (bx, by, bw, bh, back) = rects.back;
-    let (x, y, w, h) = rects.bar;
-    out.push(v.quad(bx, by, bw, bh, WHITE, back));
+fn health(frac: f32, lag: f32, (item, art): (&UiItem, &str), v: &Virtual, out: &mut Vec<HudQuad>) {
+    let [x, y, w, h] = item.rect;
     if frac > 0.0 {
-        let mut rgba = [0.7, 0.4, 0.0, 1.0];
+        let mut rgba = item.fore;
         if frac > 0.5 {
             rgba[0] *= 2.0 * (1.0 - frac);
             rgba[2] *= 2.0 * (1.0 - frac);
@@ -692,7 +773,7 @@ fn health(frac: f32, lag: f32, rects: &uo::HealthRects, v: &Virtual, out: &mut V
             rgba[1] = (frac + 0.2) * rgba[1] + 0.3;
         }
         let uvs = [[0.0, 0.0], [frac, 0.0], [frac, 1.0], [0.0, 1.0]];
-        out.push(v.quad_uv(x, y, w * frac, h, uvs, rgba, "gfx/hud/hud@health_bar.tga"));
+        out.push(v.quad_uv(x, y, w * frac, h, uvs, rgba, art));
     }
     if lag > frac {
         let uvs = [[frac, 0.0], [lag, 0.0], [lag, 1.0], [frac, 1.0]];
@@ -702,12 +783,10 @@ fn health(frac: f32, lag: f32, rects: &uo::HealthRects, v: &Virtual, out: &mut V
             w * (lag - frac),
             h,
             uvs,
-            [1.0, 0.0, 0.0, 1.0],
-            "gfx/hud/hud@health_bar.tga",
+            [1.0, 0.0, 0.0, item.fore[3]],
+            art,
         ));
     }
-    let (cx, cy, cw, ch) = rects.cross;
-    out.push(v.quad(cx, cy, cw, ch, WHITE, "gfx/hud/hud@health_cross.tga"));
 }
 
 impl HealthLag {
@@ -732,62 +811,41 @@ impl HealthLag {
     }
 }
 
-/// `name_alpha` is the name's fade; `None` leaves the name and its backdrop
-/// out. The ammo backdrop and count wait for a `ps.weapon` (0x30023be0,
-/// 0x30025ab0), the mode icon does not (0x30023e90).
-fn weapon_info(
-    p: &PlayerView,
+/// The weapon's name at `alpha`, 28 short of the rect's right, or the art behind it, 36 wider
+/// than the name (0x30023c30, 0x30023d50).
+fn weapon_name(
+    def: &WeaponDef,
     cx: &Context,
-    name_alpha: Option<f32>,
-    ammo_dy: f32,
+    (draw, item): (OwnerDraw, &UiItem),
+    alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
     let translate = |key: &str| cx.loc.get(key).unwrap_or(key).to_string();
-    let faded = name_alpha.map(|a| [1.0, 1.0, 1.0, a]);
-    let named = p.name_weapon.map(|named| {
-        let name = match named.mode_name.as_str() {
-            "" => translate(&named.display_name),
-            mode => format!("{} / {}", translate(&named.display_name), translate(mode)),
-        };
-        let w = trap_width(cx.font, &name, 0.3);
-        (named, name, w)
-    });
-    // hud.menu's item order: name back, ammo back, mode icon, name, ammo.
-    if let (Some(rgba), Some((_, _, w))) = (faded, &named) {
-        out.push(v.quad(
-            562.5 - (w + 36.0),
-            431.0,
-            w + 36.0,
-            20.0,
-            rgba,
-            "gfx/hud/hud@weaponnameback.tga",
-        ));
+    let name = match def.mode_name.as_str() {
+        "" => translate(&def.display_name),
+        mode => format!("{} / {}", translate(&def.display_name), translate(mode)),
+    };
+    let font = cx.font(item);
+    let width = trap_width(font, &name, item.text_scale);
+    let [x, y, w, h] = item.rect;
+    if draw == OwnerDraw::WeaponName {
+        item_text(font, &name, (x + w - width - 28.0, y), item, alpha, v, out);
+    } else if let Some(art) = &item.background {
+        let back = width + 36.0;
+        let rgba = with_alpha(item.fore, alpha);
+        out.push(v.quad(x + w - back, y, back, h, rgba, art));
     }
-    if p.weapon.is_some() {
-        out.push(v.quad(
-            557.5,
-            421.625 + ammo_dy,
-            80.0,
-            40.0,
-            WHITE,
-            "gfx/hud/hud@ammocounterback.tga",
-        ));
-    }
-    if (p.weapon.is_some() || faded.is_some())
-        && let Some(icon) = named.as_ref().and_then(|(d, _, _)| d.mode_icon.as_ref())
-    {
-        out.push(v.quad(537.5, 430.375 + ammo_dy, 20.0, 20.0, WHITE, icon));
-    }
-    if let (Some(rgba), Some((_, name, w))) = (faded, &named) {
-        let at = (562.5 - w - 28.0, 446.0);
-        menu_text_rgba(cx.font, name, at, 0.3, rgba, WEAPON_NAME_STYLE, v, out);
-    }
+}
 
+/// The clip and the reserve either side of a bar, a `clipOnly` weapon's clip alone, nothing
+/// without a `ps.weapon` (0x30025ab0).
+fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
     let (Some(_), Some(def)) = (p.weapon, p.ammo_weapon) else {
         return;
     };
-    let (x, w, baseline) = (570.0, 55.0, 444.625 + ammo_dy);
+    let [x, y, w, _] = item.rect;
+    let font = cx.font(item);
     let clip = p.ammoclip.get(def.clip_index).copied().unwrap_or(0) as i32;
     let reserve = if def.clip_only {
         clip
@@ -795,33 +853,15 @@ fn weapon_info(
         p.ammo.get(def.ammo_index).copied().unwrap_or(0) as i32
     };
     let reserve = reserve.min(999).to_string();
-    let centred = |s: &str| x + (w - trap_width(cx.font, s, 0.21)) / 2.0;
+    let spare = |s: &str| w - trap_width(font, s, item.text_scale);
+    let mut text = |s: &str, x: f32| item_text(font, s, (x, y), item, item.fore[3], v, out);
     if def.clip_only {
-        let at = (centred(&reserve), baseline);
-        menu_text(cx.font, &reserve, at, 0.21, AMMO_STYLE, v, out);
+        text(&reserve, x + spare(&reserve) / 2.0);
         return;
     }
-    let clip = format!("{:2}", clip.min(999));
-    menu_text(cx.font, &clip, (x, baseline), 0.21, AMMO_STYLE, v, out);
-    menu_text(
-        cx.font,
-        "|",
-        (centred("|"), baseline),
-        0.21,
-        AMMO_STYLE,
-        v,
-        out,
-    );
-    let right = x + w - trap_width(cx.font, &reserve, 0.21);
-    menu_text(
-        cx.font,
-        &reserve,
-        (right, baseline),
-        0.21,
-        AMMO_STYLE,
-        v,
-        out,
-    );
+    text(&format!("{:2}", clip.min(999)), x);
+    text("|", x + spare("|") / 2.0);
+    text(&reserve, x + spare(&reserve));
 }
 
 /// How far each crosshair arm sits off the centre, in virtual pixels. `fov` is
@@ -926,44 +966,12 @@ pub fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
     ((1.0 - aim_spread_scale / 255.0) * fade * CROSSHAIR_ALPHA).max(CROSSHAIR_ALPHA_MIN)
 }
 
-/// The compass rect's centre, where objective bearings are measured from.
-pub const COMPASS_CENTRE: (f32, f32) = (55.0, 425.0);
 /// How far from the centre a mark at `cg_hudCompassMaxRange` or beyond sits.
 pub const COMPASS_RADIUS: f32 = 43.75;
 
-/// `face_yaw` turns the back and the face: the view's yaw less `northyaw`,
-/// through [`CompassSpring`].
-fn compass(
-    p: &PlayerView,
-    cx: &Context,
-    face_yaw: f32,
-    friends: &mut CompassFriends,
-    now: i32,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    let (x, y, size) = (-25.0, 345.0, 160.0);
-    let half = size / 2.0;
-    let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
-    let turn = face_yaw;
-    // `cg_hudAlpha` leaves the marks alone (cod11-hud-protocol.md 9.17).
-    let lit = v.faded(cx.draw.alpha);
-    // hud.menu's item order: back, highlight, face, needle.
-    let back = "gfx/hud/hud@compassback.tga";
-    out.push(lit.rotated(COMPASS_CENTRE, corners, turn, WHITE, back));
-    out.push(lit.quad(x, y, size, size, WHITE, "gfx/hud/hud@compasshighlight.tga"));
-    let face = "gfx/hud/hud@compassface.tga";
-    out.push(lit.rotated(COMPASS_CENTRE, corners, turn, WHITE, face));
-    out.push(lit.quad(
-        x + 60.0,
-        y + 50.0,
-        40.0,
-        40.0,
-        WHITE,
-        "gfx/hud/hud@compass_arrow.tga",
-    ));
-    friends.build(now, p.client_num, (p.view_yaw, p.eye), v, out);
-
+/// The objective pointers round the middle of the item's rect (0x30024d20).
+fn objectives(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
+    let [x, y, w, h] = item.rect;
     let from =
         p.uo.as_ref()
             .and_then(|uo| uo.objective_from)
@@ -978,8 +986,10 @@ fn compass(
         else {
             continue;
         };
-        let (ix, iy) = compass_point(p.view_yaw, from, target);
-        out.push(v.quad(ix - 10.0, iy - 10.0, 20.0, 20.0, WHITE, &icon));
+        let (dx, dy) = compass_offset(p.view_yaw, from, target);
+        let (ix, iy) = (x + w / 2.0 + dx, y + h / 2.0 + dy);
+        let rgba = opaque(item.fore);
+        out.push(v.quad(ix - 10.0, iy - 10.0, 20.0, 20.0, rgba, &icon));
     }
 }
 
@@ -1011,15 +1021,9 @@ pub fn objective_images(name: &str) -> impl Iterator<Item = String> {
         .flat_map(|stem| ["", "_up", "_down"].map(|s| format!("{stem}{s}")))
 }
 
-/// The virtual centre of an objective's compass icon for a viewer at `eye`
-/// looking along `view_yaw`: bearing off straight up, counter-clockwise for
-/// a bearing to the left, out to 43.75 at 1024 units and beyond.
-pub fn compass_point(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f32) {
-    let (dx, dy) = compass_offset(view_yaw, eye, target);
-    (COMPASS_CENTRE.0 + dx, COMPASS_CENTRE.1 + dy)
-}
-
-/// [`compass_point`] less the compass centre.
+/// A compass mark's offset from the compass centre for a viewer at `eye` looking along
+/// `view_yaw`: bearing off straight up, counter-clockwise for a bearing to the left, out to
+/// 43.75 at 1024 units and beyond.
 pub fn compass_offset(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f32) {
     let (dx, dy) = (target[0] - eye[0], target[1] - eye[1]);
     let bearing = (dy.atan2(dx).to_degrees() - view_yaw).to_radians();
@@ -1104,7 +1108,14 @@ impl HintLayout {
 /// The hint icon, pulsing, and the hint string above it, key-bound
 /// (0x300229b0) and with its `[%s]` filled with the use key
 /// ([`hint_use_key`]).
-fn cursor_hint(p: &PlayerView, cx: &Context, now: i32, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn cursor_hint(
+    p: &PlayerView,
+    cx: &Context,
+    item: &UiItem,
+    now: i32,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
     let hints = hint_layout(p);
     let Some(material) = hints.material(p.cursor_hint, cx.weapons) else {
         return;
@@ -1114,7 +1125,7 @@ fn cursor_hint(p: &PlayerView, cx: &Context, now: i32, v: &Virtual, out: &mut Ve
         HintText::Text(text) => Some(text),
         HintText::Server => None,
     };
-    let (x, y, w, h) = (300.0, 325.0, 40.0, 40.0);
+    let [x, y, w, h] = item.rect;
     let pulse = (super::wave(now, 0.006_666_667) + 1.0) * 0.5;
     let wide = hints
         .weapon(p.cursor_hint)
@@ -1144,10 +1155,13 @@ fn cursor_hint(p: &PlayerView, cx: &Context, now: i32, v: &Virtual, out: &mut Ve
             hint_use_key(&s, cx.bound_key, cx.loc)
         }
     };
-    let tw = trap_width(cx.font, &s, 0.21);
-    let baseline = y - trap_height(cx.font, 0.21);
-    let at = (x + (w - tw) / 2.0, baseline);
-    menu_text(cx.font, &s, at, 0.21, HINT_STYLE, v, out);
+    let (font, scale) = (cx.font(item), item.text_scale);
+    let at = (
+        x + (w - trap_width(font, &s, scale)) / 2.0,
+        y - trap_height(font, scale),
+    );
+    let style = TextStyle::Retail(item.text_style);
+    menu_text_rgba(font, &s, at, scale, WHITE, style, v, out);
 }
 
 /// The cursor hint numbering `p`'s game sends.
@@ -1398,9 +1412,10 @@ struct HealthLag {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
-    use crate::hud::hudelem::tests::test_font;
+    use crate::hud::hudelem::tests::test_fonts;
+    use crate::hud::hudmenu::tests::{menu, stock_menu};
     use crate::play::input::EF_PRONE;
 
     fn carbine() -> WeaponDef {
@@ -1459,6 +1474,16 @@ mod tests {
 
     fn close(a: f32, b: f32) -> bool {
         (a - b).abs() < 1e-3
+    }
+
+    /// The stock file's.
+    pub(crate) fn stance_item() -> UiItem {
+        UiItem {
+            rect: [100.0, 434.375, 40.0, 40.0],
+            text_scale: 0.21,
+            text_style: 6,
+            ..UiItem::default()
+        }
     }
 
     #[test]
@@ -1577,7 +1602,7 @@ mod tests {
 
     #[test]
     fn a_mounted_gun_draws_no_weapon_crosshair() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -1586,8 +1611,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -1614,7 +1640,7 @@ mod tests {
 
     #[test]
     fn draw_toggles_split_the_crosshair_from_the_status_hud() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -1631,8 +1657,9 @@ mod tests {
                 configstrings: &cs,
                 cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
                 loc: &Localized::default(),
-                font: &font,
-                console_font: &font,
+                fonts: &fonts,
+                menu: &menu,
+                cvar: &|_| None,
                 entity_origin: &origin,
                 bound_key: &|_| None,
                 draw: super::super::DrawToggles {
@@ -1660,7 +1687,7 @@ mod tests {
 
     #[test]
     fn a_raised_scope_draws_the_overlay_under_the_hud() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -1669,8 +1696,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -1713,7 +1741,7 @@ mod tests {
 
     #[test]
     fn a_mounted_gun_draws_its_own_reticle_on_the_centre() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -1722,8 +1750,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -1779,36 +1808,80 @@ mod tests {
         assert!(out.iter().all(|q| q.rgba[3] == CROSSHAIR_ALPHA_MIN));
     }
 
-    #[test]
-    fn compass_draws_in_the_menu_item_order() {
-        let font = test_font();
-        let ammo = [0i16; 64];
+    /// What `menu` paints for `p` on a 640 by 480 window.
+    fn painted(p: &PlayerView, menu: &HudMenu) -> Vec<HudQuad> {
         let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
         let cx = Context {
             weapons: &[],
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
-            entity_origin: &origin,
+            fonts: &test_fonts(),
+            menu,
+            cvar: &|_| None,
+            entity_origin: &|_| None,
             bound_key: &|_| None,
             draw: Default::default(),
             scope: Default::default(),
         };
         let mut out = Vec::new();
-        let v = Virtual::new((640.0, 480.0));
-        compass(
-            &view(&ammo, &[]),
-            &cx,
-            0.0,
-            &mut CompassFriends::default(),
-            0,
-            &v,
-            &mut out,
-        );
+        PlayerHud::default().build(p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
+        out
+    }
+
+    /// BraXi's zombies: the stance and the health at the lower left, a compass of pointers alone
+    /// and no weapon name.
+    #[test]
+    fn a_mods_file_places_colours_and_leaves_out_the_owner_draws() {
+        let art = |n: &str| format!(r#"background "gfx/hud/hud@{n}.tga""#);
+        let file = menu(&format!(
+            "itemDef {{ visible 1 rect 8 415 50 40 forecolor 0 1 0 1 ownerdraw 20 }}
+             itemDef {{ visible 1 rect 22 461 100 10 forecolor 0 .5 1 .5 {} ownerdraw 89 }}
+             itemDef {{ visible 0 rect 8 460 12 12 {} ownerdraw 91 }}
+             itemDef {{ visible 1 rect 50 415 96 40 {} ownerdraw 6 }}
+             itemDef {{ visible 1 rect 70 440 55 40 textscale .5 forecolor 1 0 0 1 ownerdraw 5 }}",
+            art("health_bar"),
+            art("health_cross"),
+            art("ammocounterback"),
+        ));
+        let def = carbine();
+        let ammo = [0i16; 64];
+        let p = PlayerView {
+            health: 50,
+            weapon: Some(&def),
+            name_weapon: Some(&def),
+            ammo_weapon: Some(&def),
+            ..view(&ammo, &[])
+        };
+        let quads = painted(&p, &file);
+        let of = |t: &str| -> Vec<_> { quads.iter().filter(|q| *q.texture == *t).collect() };
+        let rect = |q: &HudQuad| [q.verts[0], q.verts[2]];
+        let stance = of("hudStanceStand");
+        assert_eq!(rect(stance[0]), [[8.0, 415.0], [58.0, 455.0]]);
+        assert_eq!(stance[0].rgba, [0.0, 1.0, 0.0, 1.0]);
+        let bar = of("gfx/hud/hud@health_bar.tga");
+        assert_eq!(rect(bar[0]), [[22.0, 461.0], [72.0, 471.0]], "half of it");
+        assert!(close(bar[0].rgba[1], 0.65) && bar[0].rgba[3] == 0.5);
+        let back = of("gfx/hud/hud@ammocounterback.tga");
+        assert_eq!(rect(back[0]), [[50.0, 415.0], [146.0, 455.0]]);
+        // Style 0 has no shadow; the clip starts at the rect's left, on its top.
+        let text = of("fonts/test");
+        assert_eq!(text[0].verts[3], [70.0, 440.0]);
+        assert_eq!(text[0].rgba, [1.0, 0.0, 0.0, 1.0]);
+        for gone in ["health_cross", "weaponnameback", "compassback"] {
+            assert!(of(&format!("gfx/hud/hud@{gone}.tga")).is_empty(), "{gone}");
+        }
+    }
+
+    #[test]
+    fn compass_draws_in_the_menu_item_order() {
+        let ammo = [0i16; 64];
+        let out = painted(&view(&ammo, &[]), &stock_menu(false));
         let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
+        let order: Vec<&str> = order
+            .into_iter()
+            .filter(|t| t.contains("@compass"))
+            .collect();
         assert_eq!(
             order,
             [
@@ -1818,6 +1891,45 @@ mod tests {
                 "gfx/hud/hud@compass_arrow.tga",
             ]
         );
+    }
+
+    /// 0x30031d50, 0x30031e20 and 0x30031f70.
+    #[test]
+    fn a_tank_draws_its_body_turret_and_taken_seats() {
+        let ammo = [0i16; 64];
+        let p = PlayerView {
+            view_yaw: 90.0,
+            uo: Some(UoView {
+                seat: Some(uo::Seat {
+                    pos: 1,
+                    kind: 2,
+                    vehicle_kind: 2,
+                    body_yaw: 90.0,
+                    turret_yaw: Some(0.0),
+                    seats_taken: 0b10,
+                }),
+                ..UoView::default()
+            }),
+            ..view(&ammo, &[])
+        };
+        let mut out = painted(&p, &stock_menu(true));
+        assert!(out.iter().all(|q| !q.texture.starts_with("hudStance")));
+        out.retain(|q| q.verts[2][0] <= 200.0 && !q.texture.contains("compass"));
+        let names: Vec<_> = out.iter().map(|q| &*q.texture).collect();
+        assert_eq!(
+            names,
+            [
+                "gfx/hud/hud@tankbody.tga",
+                "gfx/hud/hud@tankbarrel.tga",
+                "gfx/hud/hud@tank_maingun.tga"
+            ]
+        );
+        // Facing along the body: upright about the stance slot's centre.
+        assert_eq!(out[0].verts[0], [100.0, 434.375]);
+        // A turret 90 degrees right of the view turns clockwise on screen by
+        // the view's yaw less its own: its top points right.
+        let top = out[1].verts[1];
+        assert!(close(top[0], 150.0) && close(top[1], 434.375), "{top:?}");
     }
 
     #[test]
@@ -1894,24 +2006,26 @@ mod tests {
     /// The test font's line is 6.3 units high.
     #[test]
     fn stance_hints_step_by_whole_lines_and_sit_35_higher_on_uo() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let origin = |_: i32| None;
         let cx = Context {
             weapons: &[],
             configstrings: &[],
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| Some("K".into()),
             draw: Default::default(),
             scope: Default::default(),
         };
+        let item = stance_item();
         let baselines = |bits: (bool, bool), uo: bool, h: f32| {
             let mut out = Vec::new();
             let v = Virtual::new((h * 4.0 / 3.0, h));
-            stance_hints(bits, uo, &cx, 1.0, &v, &mut out);
+            stance_hints(bits, uo, &cx, &item, 1.0, &v, &mut out);
             let mut y: Vec<f32> = out
                 .iter()
                 .filter(|q| q.rgba == [1.0; 4])
@@ -2000,7 +2114,7 @@ mod tests {
 
     #[test]
     fn a_faded_weapon_name_drops_name_and_backdrop_but_not_the_ammo() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2009,8 +2123,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2045,7 +2160,7 @@ mod tests {
     /// 0x30025ab0).
     #[test]
     fn empty_hands_name_the_selection_and_draw_no_ammo() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2054,8 +2169,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2151,20 +2267,21 @@ mod tests {
     fn the_stance_icon_reads_pm_flags_and_the_flash_sits_on_it() {
         let v = Virtual::new((640.0, 480.0));
         let mut out = Vec::new();
-        stance((true, true), Some(0.5), 1.0, &v, &mut out);
+        let item = stance_item();
+        stance((true, true), Some(0.5), &item, 1.0, &v, &mut out);
         assert_eq!(&*out[0].texture, "hudStanceProne");
         assert_eq!(&*out[1].texture, "hudStanceFlash");
         assert_eq!(out[1].rgba, [1.0, 1.0, 0.3, 0.5]);
         assert_eq!(out[0].verts, out[1].verts);
         out.clear();
-        stance((false, true), None, 1.0, &v, &mut out);
+        stance((false, true), None, &item, 1.0, &v, &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(&*out[0].texture, "hudStanceCrouch");
     }
 
     #[test]
     fn a_select_fire_gun_shows_its_mode_icon_beside_the_ammo() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2173,8 +2290,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2208,7 +2326,7 @@ mod tests {
 
     #[test]
     fn a_dead_view_keeps_the_hud_but_not_the_crosshair() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2217,8 +2335,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2247,7 +2366,7 @@ mod tests {
         assert_eq!(health_fraction(-5, 100), 0.0);
         assert_eq!(health_fraction(50, 0), 0.0);
 
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2256,8 +2375,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2279,7 +2399,7 @@ mod tests {
 
     #[test]
     fn a_north_yaw_of_nan_draws_the_compass_as_none_does() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let compass = |north: &str| {
             let mut cs = vec![String::new(); 2048];
@@ -2289,8 +2409,9 @@ mod tests {
                 configstrings: &cs,
                 cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
                 loc: &Localized::default(),
-                font: &font,
-                console_font: &font,
+                fonts: &fonts,
+                menu: &menu,
+                cvar: &|_| None,
                 entity_origin: &|_| None,
                 bound_key: &|_| None,
                 draw: Default::default(),
@@ -2310,7 +2431,7 @@ mod tests {
 
     #[test]
     fn a_wide_window_moves_the_side_pieces_to_its_edges() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
@@ -2319,8 +2440,9 @@ mod tests {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2359,11 +2481,11 @@ mod tests {
     #[test]
     fn objective_due_north_of_a_player_facing_east_sits_left() {
         // World yaw 0 is +x (east here) and 90 is +y (north).
-        let (x, y) = compass_point(0.0, [0.0; 3], [0.0, 512.0, 0.0]);
-        // Half the 1024-unit range: half the 43.75 radius, left of (55, 425).
-        assert!(close(x, 55.0 - 21.875) && close(y, 425.0), "{x} {y}");
-        let (x, y) = compass_point(90.0, [0.0; 3], [0.0, 4096.0, 0.0]);
-        assert!(close(x, 55.0) && close(y, 425.0 - 43.75), "{x} {y}");
+        let (x, y) = compass_offset(0.0, [0.0; 3], [0.0, 512.0, 0.0]);
+        // Half the 1024-unit range: half the 43.75 radius.
+        assert!(close(x, -21.875) && close(y, 0.0), "{x} {y}");
+        let (x, y) = compass_offset(90.0, [0.0; 3], [0.0, 4096.0, 0.0]);
+        assert!(close(x, 0.0) && close(y, -43.75), "{x} {y}");
     }
 
     /// 0x3002fe70.
@@ -2372,7 +2494,7 @@ mod tests {
         let layout = &vcod_common::net::protocol::CS_LAYOUT_V22;
         let mut cs = vec![String::new(); 2048];
         cs[layout.shaders() + 1] = "objective.tga".into();
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let loc = Localized::default();
         let origin = |_: i32| None;
         let cx = Context {
@@ -2380,8 +2502,9 @@ mod tests {
             configstrings: &cs,
             cs: layout,
             loc: &loc,
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &|_| None,
             draw: Default::default(),
@@ -2406,16 +2529,11 @@ mod tests {
                 ..view(&ammo, std::slice::from_ref(&objective))
             };
             let mut out = Vec::new();
-            let mut friends = CompassFriends::default();
-            compass(
-                &p,
-                &cx,
-                0.0,
-                &mut friends,
-                0,
-                &Virtual::new((640.0, 480.0)),
-                &mut out,
-            );
+            let item = UiItem {
+                rect: [-25.0, 345.0, 160.0, 160.0],
+                ..UiItem::default()
+            };
+            objectives(&p, &cx, &item, &Virtual::new((640.0, 480.0)), &mut out);
             let q = out.pop().expect("the pointer");
             let c = (q.verts[0][0] + 10.0, q.verts[0][1] + 10.0);
             (q.texture.to_string(), c)
@@ -2580,7 +2698,7 @@ mod tests {
     /// 0x300251f0.
     #[test]
     fn cursor_hints_compose_the_pickup_and_swap_sentences() {
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let mut loc = Localized::default();
         loc.parse_into(
             "cgame",
@@ -2625,8 +2743,9 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &loc,
-            font: &font,
-            console_font: &font,
+            fonts: &fonts,
+            menu: &menu,
+            cvar: &|_| None,
             entity_origin: &origin,
             bound_key: &key,
             draw: Default::default(),
@@ -2696,7 +2815,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
     #[test]
     fn the_hint_capture_draws_wide_only_an_unowned_weapon() {
         let fixture = include_str!("../../tests/fixtures/retail-client-hint.txt");
-        let font = test_font();
+        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let cs = vec![String::new(); 2048];
         let origin = |_: i32| None;
         let loc = Localized::default();
@@ -2726,8 +2845,9 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
                 configstrings: &cs,
                 cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
                 loc: &loc,
-                font: &font,
-                console_font: &font,
+                fonts: &fonts,
+                menu: &menu,
+                cvar: &|_| None,
                 entity_origin: &origin,
                 bound_key: &|_| None,
                 draw: Default::default(),

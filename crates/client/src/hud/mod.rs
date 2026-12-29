@@ -524,8 +524,9 @@ impl Hud {
                     configstrings: f.configstrings,
                     cs: &f.protocol.cs,
                     loc: f.localized,
-                    font: &self.fonts.normal,
-                    console_font: &self.fonts.console,
+                    fonts: &self.fonts,
+                    menu: &self.hud_menu,
+                    cvar: f.cvar,
                     entity_origin: f.entity_origin,
                     bound_key: f.bound_key,
                     draw: f.draw,
@@ -536,11 +537,6 @@ impl Hud {
             None => self.player.hidden(),
         }
         self.crosshair_name(f, &v, &mut out);
-        // `Menu_PaintAll` paints the rest of hud.menu over the native items.
-        if native.is_some() && f.draw.status {
-            self.hud_menu
-                .build(&self.fonts, &v, f.localized, f.cvar, &mut out);
-        }
         // The 2D pass draws only the scoreboard at intermission (pm_type 5),
         // no hudelems (cod11-hud-protocol.md 9.1).
         if let Some(ps) = f.ps.filter(|ps| f.draw.status && pm_type(ps) != 5) {
@@ -1337,7 +1333,10 @@ pub(crate) mod tests {
     /// A HUD over in-memory fonts and no paks: no `hud.menu`, no game
     /// types. The state a HUD keeps across frames needs nothing more.
     pub(crate) fn bare_hud() -> Hud {
-        Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
+        Hud {
+            hud_menu: hudmenu::tests::stock_menu(false),
+            ..Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
+        }
     }
 
     fn frame<'a>(

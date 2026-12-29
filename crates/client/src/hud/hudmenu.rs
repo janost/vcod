@@ -1,7 +1,6 @@
-//! The `hud.menu` items vcod does not draw natively: every visible item that is
-//! not an owner draw. Stock has none; mods add text that reads a cvar the
-//! server sets with `v`, and shader panels
-//! (docs/research/cod11-hud-protocol.md, section 9, "Mod items").
+//! The items of the loaded `hud.menu`, painted in file order
+//! (docs/research/cod11-hud-protocol.md 9.14). The stock file holds owner
+//! draws alone; mods move them and add text off a cvar and shader panels.
 
 use super::HudQuad;
 use super::font::UiFonts;
@@ -14,9 +13,74 @@ use vcod_common::ui_menu::{ITEM_TYPE_OWNERDRAW, MenuFile, UiItem};
 /// `cg_hudFiles`' default; CoD2 loads it by name (`CG_LoadHudMenu`, Mac 0x144100).
 const HUD_FILES: &str = "ui_mp/hud.txt";
 
+/// Every visible item of every visible menu.
 #[derive(Default)]
 pub struct HudMenu {
     items: Vec<UiItem>,
+}
+
+/// The owner draws of `menudef.h` vcod draws (1.1 0x30026bb0, UO 0x300320e0).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum OwnerDraw {
+    /// `true`: UO's `_VEHICLE` item, a jeep passenger's.
+    Ammo(bool),
+    AmmoBack(bool),
+    ModeIcon(bool),
+    WeaponName,
+    WeaponNameBack,
+    CursorHint,
+    Stance,
+    /// Turned by the view.
+    Compass,
+    /// The highlight and the needle.
+    CompassStill,
+    Objectives,
+    Friends,
+    Vehicles,
+    HealthBar,
+    Shader,
+    /// For the vehicle type in the item's `textfont`, 0 for any.
+    VehicleBody,
+    VehicleBarrel,
+    /// For the seat in the item's `textstyle` too.
+    VehicleSeat,
+}
+
+impl OwnerDraw {
+    /// UO numbers what follows the teammates' item one higher.
+    fn of(id: i32, uo: bool) -> Option<OwnerDraw> {
+        Some(match (id, uo) {
+            (5 | 70, _) => OwnerDraw::Ammo(false),
+            (6, _) => OwnerDraw::AmmoBack(false),
+            (20, _) => OwnerDraw::Stance,
+            (72, _) => OwnerDraw::CursorHint,
+            (81, _) => OwnerDraw::WeaponName,
+            (82, _) => OwnerDraw::WeaponNameBack,
+            (83, _) => OwnerDraw::ModeIcon(false),
+            (84, _) => OwnerDraw::Compass,
+            (85, _) => OwnerDraw::CompassStill,
+            (86, _) => OwnerDraw::Objectives,
+            (88, _) => OwnerDraw::Friends,
+            (89, true) => OwnerDraw::Vehicles,
+            (89, false) | (90, true) => OwnerDraw::HealthBar,
+            (91, false) | (92, true) => OwnerDraw::Shader,
+            (93, true) => OwnerDraw::VehicleBody,
+            (94, true) => OwnerDraw::VehicleBarrel,
+            (95, true) => OwnerDraw::VehicleSeat,
+            (103, true) => OwnerDraw::ModeIcon(true),
+            (105, true) => OwnerDraw::Ammo(true),
+            (106, true) => OwnerDraw::AmmoBack(true),
+            _ => return None,
+        })
+    }
+
+    /// The window edge its `rect` keeps to: the weapon name's text ends at the rect's right.
+    fn anchor(self, [x, _, w, _]: [f32; 4]) -> Anchor {
+        match self {
+            OwnerDraw::WeaponName | OwnerDraw::WeaponNameBack => Anchor::of_span(x + w, x + w),
+            _ => Anchor::of_span(x, x + w),
+        }
+    }
 }
 
 /// The menu files the list names, `ui_mp/hud.menu` without a list.
@@ -38,7 +102,7 @@ impl HudMenu {
             .flat_map(|file| file.menus)
             .filter(|m| m.visible)
             .flat_map(|m| m.items)
-            .filter(|i| i.visible && i.kind != ITEM_TYPE_OWNERDRAW && i.ownerdraw == 0)
+            .filter(|i| i.visible)
             .collect();
         HudMenu { items }
     }
@@ -47,31 +111,38 @@ impl HudMenu {
         self.items.iter().filter_map(|i| i.background.as_ref())
     }
 
-    /// Each item keeps to the window edge its rect is nearest
-    /// ([`Anchor::of_span`]); `cvar` reads a client cvar.
+    /// `Menu_PaintAll` (0x3004a6f0). Each item keeps to the window edge its rect is nearest
+    /// ([`Anchor::of_span`]); `cvar` reads a client cvar, `owner` draws an owner draw.
     pub fn build(
         &self,
+        uo: bool,
         fonts: &UiFonts,
         v: &Virtual,
         loc: &Localized,
         cvar: &dyn Fn(&str) -> Option<String>,
+        owner: &mut dyn FnMut(OwnerDraw, &UiItem, Virtual, &mut Vec<HudQuad>),
         out: &mut Vec<HudQuad>,
     ) {
         for item in &self.items {
+            let gate = item.gate.as_ref();
+            if !gate.is_none_or(|g| g.passes(cvar(&g.cvar).as_deref())) {
+                continue;
+            }
+            let draw = OwnerDraw::of(item.ownerdraw, uo);
             let [x, _, w, _] = item.rect;
+            let anchor = draw.map_or(Anchor::of_span(x, x + w), |d| d.anchor(item.rect));
             let p = Painter {
-                v: v.at(Anchor::of_span(x, x + w)),
+                v: v.at(anchor),
                 fonts: Some(fonts),
                 exact: false,
             };
-            if !item
-                .gate
-                .as_ref()
-                .is_none_or(|g| g.passes(cvar(&g.cvar).as_deref()))
-            {
+            p.window(item, (item.back, item.border_color), None, out);
+            if item.kind == ITEM_TYPE_OWNERDRAW {
+                if let Some(draw) = draw {
+                    owner(draw, item, p.v, out);
+                }
                 continue;
             }
-            p.window(item, (item.back, item.border_color), None, out);
             // `Item_Text_Paint`
             let text = if !item.text.is_empty() {
                 loc.translate(&item.text).into_owned()
@@ -100,9 +171,80 @@ fn menu_files(text: &str) -> Vec<String> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use vcod_common::pk3::Pk3Fs;
+
+    /// The owner draws at the rects of 1.1's stock file, or of UO's.
+    pub(crate) fn stock_menu(uo: bool) -> HudMenu {
+        let art = |n: &str| format!(r#"background "gfx/hud/hud@{n}.tga""#);
+        let small = "textscale .21 textstyle";
+        let mut items = vec![
+            (72, "300 325 40 40", format!("{small} 6")),
+            (20, "100 434.375 40 40", format!("{small} 6")),
+        ];
+        if uo {
+            for (id, rect, name, seat, kind) in [
+                (93, "100 434.375 40 40", "tankbody", 0, 2),
+                (94, "120 454.375 40 40", "tankbarrel", 0, 2),
+                (95, "100 434.375 40 40", "tank_maingun", 1, 2),
+                (95, "100 434.375 40 40", "tank_machinegun", 2, 2),
+                (93, "100 434.375 40 40", "jeepbody", 0, 1),
+                (95, "100 434.375 40 40", "jeep_driver_1", 1, 1),
+            ] {
+                let keys = format!("{} textstyle {seat} textfont {kind}", art(name));
+                items.push((id, rect, keys));
+            }
+        }
+        let name = "textscale .3 textstyle 3";
+        items.extend([
+            (
+                82,
+                "242.5 431 320 20",
+                format!("textscale .3 {}", art("weaponnameback")),
+            ),
+            (6, "557.5 421.625 80 40", art("ammocounterback")),
+            (83, "537.5 430.375 20 20", String::new()),
+            (81, "242.5 446 320 30", name.to_string()),
+            (5, "570 444.625 55 40", format!("{small} 3")),
+        ]);
+        let bar = format!("forecolor .7 .4 0 1 {}", art("health_bar"));
+        items.extend(match uo {
+            true => [
+                (92, "501 436 128 32", art("health")),
+                (90, "502 460 126 6", bar),
+                (92, "488 457 12 12", art("health_cross")),
+            ],
+            false => [
+                (91, "501 460 130 12", art("health_back")),
+                (89, "502 461 128 10", bar),
+                (91, "488 460 12 12", art("health_cross")),
+            ],
+        });
+        items.extend([
+            (84, "-25 345 160 160", art("compassback")),
+            (85, "-25 345 160 160", art("compasshighlight")),
+            (84, "-25 345 160 160", art("compassface")),
+            (85, "35 395 40 40", art("compass_arrow")),
+            (88, "-25 345 160 160", String::new()),
+            (86, "-25 345 160 160", String::new()),
+        ]);
+        let items: String = items
+            .iter()
+            .map(|(id, rect, keys)| {
+                format!("itemDef {{ visible 1 rect {rect} {keys} ownerdraw {id} }}\n")
+            })
+            .collect();
+        menu(&items)
+    }
+
+    /// `items` in one visible menu at the grid's corner.
+    pub(crate) fn menu(items: &str) -> HudMenu {
+        let mut fs = Pk3Fs::empty();
+        let file = format!("{{ menuDef {{ visible 1 rect 0 0 640 480 {items} }} }}");
+        fs.overlay("ui_mp/hud.menu", file.into_bytes());
+        HudMenu::load(&fs)
+    }
 
     /// Shaped like a mod's addition to `hud.menu`: two stock owner draws, a
     /// banner fed by a server-set cvar, a static label and a hidden menu.
@@ -126,14 +268,14 @@ mod tests {
 "#;
 
     #[test]
-    fn keeps_the_visible_items_that_are_not_owner_draws() {
+    fn keeps_the_visible_items_of_the_visible_menus() {
         let mut fs = Pk3Fs::empty();
         let menu = HUD.replace("\"Hello\"", "\"Gr\u{fc}\u{df}e\"");
         fs.overlay("ui_mp/hud.menu", vcod_common::text::latin1_bytes(&menu));
         let h = HudMenu::load(&fs);
         let names: Vec<_> = h.items.iter().map(|i| i.name.as_str()).collect();
-        assert_eq!(names, ["banner", "label", "gated", "boxed"]);
-        assert_eq!(h.items[1].text, "Gr\u{fc}\u{df}e", "a Latin-1 menu file");
+        assert_eq!(names, ["healthbar", "banner", "label", "gated", "boxed"]);
+        assert_eq!(h.items[2].text, "Gr\u{fc}\u{df}e", "a Latin-1 menu file");
     }
 
     #[test]
@@ -144,12 +286,21 @@ mod tests {
         );
     }
 
+    /// An owner draw vcod lacks leaves a hole in the stock HUD.
     #[test]
-    fn stock_hud_menu_adds_nothing() {
-        let Some(fs) = vcod_common::testing::stock_fs() else {
-            return;
-        };
-        assert!(HudMenu::load(&fs).items.is_empty());
+    fn vcod_draws_every_item_of_the_stock_files() {
+        let (stock, uo) = (
+            vcod_common::testing::stock_fs(),
+            vcod_common::testing::uo_fs(),
+        );
+        for (fs, uo) in [(stock, false), (uo, true)] {
+            let Some(fs) = fs else { continue };
+            let items = HudMenu::load(&fs).items;
+            assert!(!items.is_empty());
+            for i in items {
+                assert!(OwnerDraw::of(i.ownerdraw, uo).is_some(), "{i:?}");
+            }
+        }
     }
 
     #[test]
@@ -164,7 +315,9 @@ mod tests {
         let loc = Localized::default();
         let quads = |cvar: &dyn Fn(&str) -> Option<String>| {
             let mut out = Vec::new();
-            h.build(&fonts, &Virtual::new((640.0, 480.0)), &loc, cvar, &mut out);
+            let v = Virtual::new((640.0, 480.0));
+            let owner = &mut |_, _: &_, _, _: &mut _| {};
+            h.build(false, &fonts, &v, &loc, cvar, owner, &mut out);
             out
         };
         let boxed = quads(&|c| (c == "scr_mod_box").then(|| "1".to_string()));

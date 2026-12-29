@@ -12,7 +12,7 @@ use super::player::{HINTS_V1, objective_images};
 use super::{Hud, killfeed, scoreboard, uo};
 
 /// What 1.1's, 1.5's and UO's HUDs draw under names of their own.
-const GRAPHICS: [&str; 32] = [
+const GRAPHICS: [&str; 22] = [
     "white",
     "black",
     "gfx/2d/net.tga",
@@ -30,16 +30,6 @@ const GRAPHICS: [&str; 32] = [
     "hudFatigueCrouch",
     "hudFatigueStand",
     "hudFatigueSprint",
-    "gfx/hud/hud@health_back.tga",
-    "gfx/hud/hud@health.tga",
-    "gfx/hud/hud@health_bar.tga",
-    "gfx/hud/hud@health_cross.tga",
-    "gfx/hud/hud@weaponnameback.tga",
-    "gfx/hud/hud@ammocounterback.tga",
-    "gfx/hud/hud@compassback.tga",
-    "gfx/hud/hud@compasshighlight.tga",
-    "gfx/hud/hud@compassface.tga",
-    "gfx/hud/hud@compass_arrow.tga",
     "gfx/hud/hud@objective_friendly.tga",
     "gfx/hud/hud@objective_friendly_chat.tga",
     "gfx/hud/hud@objective_jeep.dds",
@@ -78,9 +68,6 @@ impl Hud {
             .chain(scoreboard::SCROLL_IMAGES.into_iter().flatten())
             .map(str::to_string)
             .collect();
-        if p.is_uo() {
-            out.extend(uo::seat_images().map(str::to_string));
-        }
         out.extend(self.fonts.pages().map(|p| p.to_string()));
         out.extend(self.hud_menu.images().cloned());
         out.extend(scoreboard::BANNERS.into_iter().filter_map(cvar));
