@@ -78,7 +78,7 @@ const IDLE: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks
     level.callbackStartGameType = ::start; } start() {}\n";
 
 /// `map` under the gametype `name`, whose source is `gsc`.
-fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
+pub(super) fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
     let fs = vcod_common::testing::cod2_fs()?;
     vcod_cod2::model::register();
     let mut cvars = crate::cvars::Cvars::new();

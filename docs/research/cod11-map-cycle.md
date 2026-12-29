@@ -584,7 +584,9 @@ message unread for every other state.
   and a retail client interpolates a respawning player from its old spot to
   its new spawn.
 - The flush of 4.3 follows the re-entries: `d 0` when the serverinfo is not
-  what the clients hold, `d 1`, then the mirror's changed slots.
+  what the clients hold, `d 1`, then the mirror's changed slots. vcod flushes
+  at the end of a frame, so a cvar written in the frame that asks for the
+  restart goes out a frame earlier, ahead of the burst.
   `a_restart_sends_the_slots_the_incoming_level_changed`.
 - Not modelled: step 6's `sv.state`, `sv.restarting` and the
   `sv_serverRestarting` cvar (what `sv.restarting` gates on retail,

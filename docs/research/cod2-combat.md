@@ -1419,11 +1419,25 @@ VERIFIED (the instructions).
 
 vcod: `GameHost::item_of_class` is the lookup, for a script's `spawn` and a
 map's entity, `item::spawn_in_place` the rest. A map's weapon is on the floor at
-once. `.model` reads empty, a weapon with no file makes no item at the start
-where retail takes the default weapon, and another unknown class makes a bare
-entity with no error. Gates `game::cod2_movers_ab` (the gun's rows from its
-fall to the end) and `game::cod2_pickup_ab` (hung with flags 1, taken with the
-use key).
+once. The health items' rows are registered, refused past the start and named
+in configstring 8, but nobody can take one: `Touch_Item`'s health arm is not
+measured on CoD2. Gates `game::cod2_movers_ab` (the gun's rows from its
+fall to the end), `game::cod2_pickup_ab` (hung with flags 1, taken with the
+use key) and `game::cod2_gaps` (the names and the errors).
+
+A weapon's name with no file. `BG_LoadWeaponDef` (0x80f2844) loads the file
+(0x80f3382) and, when that fails, `defaultweapon_mp`'s, then writes the asked
+name into the def (0x80f32c2). VERIFIED (the instructions). So while the level
+starts every lookup by name registers a new weapon: `precacheItem`,
+`getWeaponModel` and `spawn` of a `nosuch_mp` each read
+`xmodel/defaultweapon`, with no script error. VERIFIED live, the same runs. An
+empty name and `none` stay 0 (0x80ebc2d, 0x80ebc45). VERIFIED (the
+instructions). vcod: `vcod_cod2::weapon::load`, `builtins::cod2::register_weapon`.
+
+`.model` of an item is `G_SetModel` (0x811d87a) off its row, in `G_SpawnItem`
+(0x8107394) and in `LaunchItem` (0x810634d), so a dropped weapon has one too.
+VERIFIED (the instructions). 1.1, 1.5, UO and 1.7 do the same:
+cod11-gsc-object-model.md 20, "`spawn` is two builtins under one name".
 
 ## 7. Missiles and blasts
 

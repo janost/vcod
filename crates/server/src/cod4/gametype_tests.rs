@@ -311,7 +311,7 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
     let rt = &mut sv.game.level.as_mut().unwrap().rt;
     let me = rt.client_entity(slot).unwrap();
     rt.install_for_test(
-        "drop(p)\n{\n\tw = p getCurrentWeapon();\n\tp freezeControls(true);\n\titem = p dropItem(w);\n\titem itemWeaponSetAmmo(30, 60);\n\tp giveWeapon(w);\n\tp setWeaponAmmoStock(w, 0);\n\tlevel.wakes = 0;\n\tlevel.touches = 0;\n\titem thread once();\n\titem thread count();\n\titem thread taken();\n\tp thread mine(item);\n}\n\
+        "drop(p)\n{\n\tw = p getCurrentWeapon();\n\tp freezeControls(true);\n\titem = p dropItem(w);\n\tlevel.model = item.model == getWeaponModel(w);\n\titem itemWeaponSetAmmo(30, 60);\n\tp giveWeapon(w);\n\tp setWeaponAmmoStock(w, 0);\n\tlevel.wakes = 0;\n\tlevel.touches = 0;\n\titem thread once();\n\titem thread count();\n\titem thread taken();\n\tp thread mine(item);\n}\n\
          once()\n{\n\tself waittill(\"touch\", who);\n\tlevel.wakes++;\n\tlevel.toucher = who;\n}\n\
          count()\n{\n\tfor(;;)\n\t{\n\t\tself waittill(\"touch\", who);\n\t\tlevel.touches++;\n\t}\n}\n\
          taken()\n{\n\tself waittill(\"trigger\", who, dropped);\n\tlevel.taker = who;\n\tlevel.no_drop = !isDefined(dropped);\n\tlevel.touches_at_take = level.touches;\n}\n\
@@ -329,6 +329,7 @@ fn a_dropped_weapon_is_notified_touch_then_trigger() {
         v => panic!("level.{n}: {v:?}"),
     };
     assert_eq!(int(rt, "wakes"), 1);
+    assert_eq!(int(rt, "model"), 1, "the drop's `.model`");
     assert!(matches!(rt.level_field("toucher"), vcod_gsc::Value::Entity(e) if e == me));
     assert_eq!(int(rt, "mine"), 1, "the dropper's touch names the item");
     assert!(matches!(rt.level_field("taker"), vcod_gsc::Value::Entity(e) if e == me));
