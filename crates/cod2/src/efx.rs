@@ -1232,6 +1232,16 @@ pub fn parse(text: &[u8]) -> Result<Effect, ParseError> {
 /// The effect `name` names ([`effect_key`]), its `.efx` parsed; an error
 /// carries the engine's reason for refusing it. Built through
 /// [`Asset::find`], uncached: the client's fx system keeps its own cache.
+impl Effect {
+    /// Ms from its play to the end of its last element (`FxScheduler::GetEffectLength`, Mac
+    /// 0x60e88): the longest `delay` plus `life`, an effect it runs left out.
+    pub fn length_ms(&self) -> f32 {
+        (self.primitives.iter())
+            .map(|p| p.delay.1 + p.life.1)
+            .fold(0.0, f32::max)
+    }
+}
+
 impl Asset for Effect {
     fn find(src: &dyn AssetSource, name: &str) -> anyhow::Result<Self> {
         let key = effect_key(name).ok_or_else(|| anyhow!("'{name}' is not under fx/"))?;

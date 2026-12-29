@@ -35,7 +35,7 @@ const WHIZBY_BACK: f32 = -16.0;
 const MUZZLE_PRONE: f32 = 11.0;
 const MUZZLE_CROUCH: f32 = 40.0;
 const MUZZLE_STAND: f32 = 60.0;
-use vcod_cod2::net::flags::{EF_CROUCHING, EF_NODRAW, EF_PRONE};
+use vcod_cod2::net::flags::{EF_CROUCHING, EF_EXPLOSION_RUNS, EF_NODRAW, EF_PRONE};
 
 /// A server command `CG_ServerCommand` (Mac 0x1e2ea4) turns into sound.
 #[derive(Clone, Debug, PartialEq)]
@@ -335,10 +335,10 @@ impl Cod2Sounds {
                 out.push(at_point(format!("rocket_explode_{surf}")));
                 out.extend(explosion().map(at_point));
             }
-            // Played unless the entity carries eFlags 0x10000 and the
-            // blast is 50 ms old or more.
+            // Played unless the entity carries the flag and the blast is
+            // 50 ms old or more.
             ev::EV_CUSTOM_EXPLODE
-                if e.eflags & 0x10000 == 0
+                if e.eflags & EF_EXPLOSION_RUNS == 0
                     || snap.server_time.since(Msec::from_raw(e.time)) < 50 =>
             {
                 out.extend(explosion().map(at_point));
