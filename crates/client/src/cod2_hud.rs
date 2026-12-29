@@ -310,22 +310,11 @@ fn connection_interrupted(
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    use crate::hud::font::Slot;
-    use crate::hud::player::{menu_text_rgba, text_width};
+    use crate::hud::font::{Pen, Slot};
     let text = loc.message("CGAME_CONNECTIONINTERUPTED");
-    let font = fonts.pick(Slot::Default, 0.5, 480.0 * v.scale);
-    let w = text_width(font, &text, 0.5) as i32;
-    let x = ((640 - w) / 2) as f32;
-    menu_text_rgba(
-        font,
-        &text,
-        (x, 100.0),
-        0.5,
-        [1.0; 4],
-        TextStyle::COD2,
-        v,
-        out,
-    );
+    let pen = Pen::pick(fonts, Slot::Default, 0.5, TextStyle::COD2, v);
+    let w = pen.width(&text) as i32;
+    pen.text(&text, (((640 - w) / 2) as f32, 100.0), [1.0; 4], out);
     if now & 0x200 == 0 {
         out.push(v.quad(296.0, 416.0, 48.0, 48.0, [1.0; 4], "net_disconnect"));
     }
@@ -712,8 +701,8 @@ impl Cod2Hud {
             pad: 24.0,
             bar: Some("hudColorBar"),
             // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
-            text: &|s, [x, y], px, rgba, out| {
-                font::layout_styled(font, s, x, y, px, rgba, TextStyle::COD2, k, out);
+            text: &|s, at, px, rgba, out| {
+                font::layout(font, s, at, px, None, rgba, TextStyle::COD2, k, out);
             },
         };
         self.chat.expire(now);
