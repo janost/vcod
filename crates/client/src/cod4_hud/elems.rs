@@ -93,7 +93,7 @@ impl Cod4Hud {
                 s.client()
                     .snapshots
                     .last()
-                    .and_then(|x| x.clients.iter().find(|c| c.0[0] == n))
+                    .and_then(|x| x.client(n))
                     .map(client_name)
                     .unwrap_or_default()
             }
@@ -347,7 +347,7 @@ mod tests {
     #[test]
     fn a_clock_draws_its_face_and_its_needle() {
         let (mut hud, mut s) = replay("play-1.7-walk.txt", |_, _, _| {});
-        let Some(Some(l)) = &mut hud.loaded else {
+        let Some(l) = &mut hud.loaded else {
             return;
         };
         for name in ["dial", "dialneedle"] {
@@ -366,7 +366,7 @@ mod tests {
         };
         let sp = ScreenPlacement::cod4(640.0, 480.0);
         let mut out = Vec::new();
-        let (Some(Some(l)), shell) = (&hud.loaded, Shell::cod4()) else {
+        let (Some(l), shell) = (&hud.loaded, Shell::cod4()) else {
             unreachable!()
         };
         hud.draw_elems(l, &s, &[e], false, &sp, 4000, &shell, &mut out);
@@ -395,8 +395,7 @@ mod tests {
                     seen.entry(t).or_insert((now, now)).1 = now;
                 }
             }
-            if hidden.is_none() && now > 10_000 && hud.loaded.as_ref().is_some_and(Option::is_some)
-            {
+            if hidden.is_none() && now > 10_000 && hud.loaded.is_some() {
                 let size = (640.0, 480.0);
                 let shown = hud.build(s, size, now, None, &shell).len();
                 let gs = s.gamestate().unwrap().clone();
@@ -410,7 +409,7 @@ mod tests {
             }
             // `ui_hud_hardcore` reads 1 until the prematch's end clears it
             // (`d 247 0`, level time 19850): no ammo counter till then.
-            if let Some(Some(l)) = &hud.loaded {
+            if let Some(l) = &hud.loaded {
                 let snap = s.client().snapshots.last().unwrap();
                 if hud.hardcore(s) {
                     before = now;

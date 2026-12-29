@@ -43,17 +43,16 @@ impl Cod4Hud {
         let attacker = ent_u32(e, "attackerEntityNum");
         let parm = ent_u32(e, "eventParm");
         let in_killcam = in_killcam(snap);
-        let client = |n: u32| snap.clients.iter().find(|c| c.0[0] == n);
-        let Some(v) = client(victim) else { return };
+        let Some(v) = snap.client(victim) else { return };
         let team = |c| crate::play::cod4::client_u32(c, "team");
-        let me = client(own).map_or(0, team);
+        let me = snap.client(own).map_or(0, team);
         let colour = |t: u32| match (t, me) {
             (1 | 2, 1 | 2) if t == me => '8',
             (1 | 2, 1 | 2) => '9',
             _ => '7',
         };
         let victim_name = client_name(v);
-        let attacker_c = (attacker < 64).then(|| client(attacker)).flatten();
+        let attacker_c = (attacker < 64).then(|| snap.client(attacker)).flatten();
         if attacker < 64 && attacker_c.is_none() {
             return;
         }
@@ -92,7 +91,7 @@ impl Cod4Hud {
     pub(super) fn push_message(&mut self, window: usize, t: &str, now: i32, size: (f32, f32)) {
         let t = self.message(t);
         let lines = match &self.loaded {
-            Some(Some(l)) => {
+            Some(l) => {
                 let font = [0, 4][window];
                 let sp = ScreenPlacement::cod4(size.0, size.1);
                 let font = l.fonts.pick(font, MESSAGE_SCALE, &sp);
@@ -125,7 +124,6 @@ impl Cod4Hud {
         let Some(k) = self
             .loaded
             .as_ref()
-            .and_then(|l| l.as_ref())
             .and_then(|l| l.kill_icons.get(weapon.as_deref()?))
         else {
             return icon("killicondied", ICON_SIZE);
@@ -317,7 +315,7 @@ impl Cod4Hud {
         let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         if flags & 2 != 0
             && !in_killcam(snap)
-            && let Some(c) = snap.clients.iter().find(|c| c.0[0] == viewed)
+            && let Some(c) = snap.client(viewed)
         {
             let head = |text: String, y: f32| FollowLine {
                 text,
@@ -441,7 +439,7 @@ impl Cod4Hud {
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(Some(l)) = &self.loaded else { return };
+        let Some(l) = &self.loaded else { return };
         let px = h / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
@@ -613,7 +611,7 @@ mod tests {
         let mut images = None;
         let shell = Shell::cod4();
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
-            let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
             let images = images.get_or_insert_with(|| hud.level_images(s, &shell));
@@ -695,7 +693,7 @@ mod tests {
                 assert!(!in_killcam(s.client().snapshots.last().unwrap()));
                 icon.push((now, i.verts[0][1], i.verts[2][1] - i.verts[0][1]));
             }
-            let Some(Some(l)) = &hud.loaded else { return };
+            let Some(l) = &hud.loaded else { return };
             let mut c = Vec::new();
             hud.draw_center(l, &ScreenPlacement::new(1280.0, 960.0), now, &mut c);
             // Every quad of it in the frame's HUD.
@@ -861,7 +859,7 @@ mod tests {
             .expect("the message");
         assert_eq!(built[at - 1].rgba, [0.0, 0.0, 0.0, 1.0], "its shadow");
         let foot = built[at].verts[2][1];
-        let y = hud.loaded.as_ref().unwrap().as_ref().unwrap().windows[&0].y;
+        let y = hud.loaded.as_ref().unwrap().windows[&0].y;
         let base = 2.0 * (480.0 + y - 14.0);
         assert!(
             (base - 14.0..=base).contains(&foot),
@@ -880,7 +878,7 @@ mod tests {
         hud.chat = Default::default();
         hud.chat.push("older", last);
         hud.chat.push("^1red", last);
-        let l = hud.loaded.as_ref().unwrap().as_ref().unwrap();
+        let l = hud.loaded.as_ref().unwrap();
         for (h, size) in [(720.0, 16.0), (960.0, 10.0)] {
             let sp = ScreenPlacement::new(h * 4.0 / 3.0, h);
             let mut q = Vec::new();

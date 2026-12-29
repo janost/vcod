@@ -132,12 +132,11 @@ pub(crate) struct Entry<'a> {
 
 /// The rows whose client the snapshot knows (`infoValid`), in `b`'s order.
 pub(crate) fn entries<'a>(i: &Inputs<'a>) -> Vec<Entry<'a>> {
-    let known = |n: u32| i.snap.clients.iter().find(|c| c.0[0] == n);
     i.scores
         .rows
         .iter()
         .filter_map(|row| {
-            let client = known(row.client as u32)?;
+            let client = i.snap.client(row.client as u32)?;
             Some(Entry {
                 row,
                 client,
@@ -157,8 +156,7 @@ fn head_count(entries: &[Entry]) -> [usize; 4] {
 
 /// Our own team off the snapshot's client states, 0 when absent.
 fn own_team(i: &Inputs) -> u32 {
-    let own = i.snap.clients.iter().find(|c| c.0[0] == i.own);
-    own.map_or(0, |c| client_field(c, "team"))
+    i.snap.client(i.own).map_or(0, |c| client_field(c, "team"))
 }
 
 /// On the grid (cod4-hud.md 7, 7.1): the backdrop is centred, the list runs 9 in from each side.

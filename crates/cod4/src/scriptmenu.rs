@@ -486,6 +486,11 @@ impl Layout {
         }
     }
 
+    /// The menu's `visible when`; true without one.
+    pub fn shows(&self, env: &dyn Env) -> bool {
+        self.visible.is_empty() || menuexp::truth(&self.visible, env)
+    }
+
     /// How far off its `rect` the menu's own rect expressions put it (`iw3mp.exe` 0x55481f); its
     /// items go along (0x558cf0).
     pub fn moved(&self, env: &impl Env) -> [f32; 2] {

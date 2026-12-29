@@ -25,11 +25,7 @@ impl Cod4Hud {
     ) -> Vec<OwnerDraw> {
         use vcod_cod4::menuexp;
         let mut out = Vec::new();
-        let Some(layout) = l
-            .script_menus
-            .get(DPAD_MENU)
-            .and_then(|m| m.layout.as_ref())
-        else {
+        let Some(layout) = l.layout(DPAD_MENU) else {
             return out;
         };
         let fade = env.game.fade_dpad;
@@ -37,12 +33,9 @@ impl Cod4Hud {
             return out;
         };
         let list = crate::play::cod4::weapon_list(gs);
-        let slots = l.ammo_slots(&list);
         let ps = &snap.ps;
         for it in &layout.items {
-            if it.dynamic_flags & vcod_cod4::scriptmenu::WINDOW_VISIBLE == 0
-                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
-            {
+            if !it.visible(env) {
                 continue;
             }
             match it.owner_draw {
@@ -64,11 +57,7 @@ impl Cod4Hud {
                         });
                         continue;
                     }
-                    let w = usize::from(slot.weapon);
-                    let Some(d) = w
-                        .checked_sub(1)
-                        .and_then(|i| l.weapon_hud.get(list.get(i)?))
-                    else {
+                    let Some((d, (ammo, clip))) = l.weapon_slots(&list, slot.weapon.into()) else {
                         continue;
                     };
                     // The icon's ratio (cod4-hud.md 15.2): 4:1 twice as
@@ -91,7 +80,6 @@ impl Cod4Hud {
                         });
                     }
                     // `BG_WeaponAmmo`: the clip and the reserve.
-                    let (ammo, clip) = slots[w - 1];
                     let rounds = ps.ammoclip.get(clip).copied().unwrap_or(0)
                         + ps.ammo.get(ammo).copied().unwrap_or(0);
                     if rounds == 0 {
@@ -149,11 +137,7 @@ impl Cod4Hud {
         shell: &Shell,
     ) -> Vec<OwnerDraw> {
         let mut out = Vec::new();
-        let Some(layout) = l
-            .script_menus
-            .get(TALKERS_MENU)
-            .and_then(|m| m.layout.as_ref())
-        else {
+        let Some(layout) = l.layout(TALKERS_MENU) else {
             return out;
         };
         let draw_talk = shell.cvar("cg_drawTalk");
@@ -172,7 +156,7 @@ impl Cod4Hud {
             let Some(&client) = talkers.get(n as usize) else {
                 continue;
             };
-            let Some(c) = snap.clients.iter().find(|c| c.0[0] == client) else {
+            let Some(c) = snap.client(client) else {
                 continue;
             };
             let name = crate::play::cod4::client_name(c);
@@ -220,19 +204,18 @@ impl Cod4Hud {
     /// A material's HUD texture once the zones load, to find its quads.
     #[cfg(test)]
     pub(crate) fn texture_of(&self, material: &str) -> Option<String> {
-        image_of(self.loaded.as_ref()?.as_ref()?, material)
+        image_of(self.loaded.as_ref()?, material)
     }
 
     /// `None` before the zones load.
     #[cfg(test)]
     pub(crate) fn weapon_hud(&self, weapon: &str) -> Option<&h::WeaponHud> {
-        self.loaded.as_ref()?.as_ref()?.weapon_hud.get(weapon)
+        self.loaded.as_ref()?.weapon_hud.get(weapon)
     }
 
     #[cfg(test)]
     pub(crate) fn dpad_icon(&self, weapon: &str) -> Option<String> {
         self.loaded
-            .as_ref()?
             .as_ref()?
             .weapon_hud
             .get(weapon)?
@@ -242,7 +225,7 @@ impl Cod4Hud {
 
     /// The held clip is low (`CG_CheckPlayerForLowClipSpecific`).
     pub(super) fn low_clip(&self, s: &Cod4Session) -> bool {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return false;
         };
         held_ammo(l, s, snap).is_some_and(|w| w.low_clip())
@@ -377,10 +360,7 @@ fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
         return None;
     }
     let list = crate::play::cod4::weapon_list(s.gamestate()?);
-    let slots = l.ammo_slots(&list);
-    let w = (ps.word(ps_word!("weapon")) as usize).checked_sub(1)?;
-    let d = l.weapon_hud.get(list.get(w)?)?;
-    let (ammo, clip) = slots[w];
+    let (d, (ammo, clip)) = l.weapon_slots(&list, ps.word(ps_word!("weapon")))?;
     let clip_n = ps.ammoclip.get(clip).copied().unwrap_or(0);
     // `BG_GetAmmoPlayerMax`: a shared cap, a clip-only weapon's clip, else
     // the sum over every held weapon on this ammo slot.
@@ -390,10 +370,9 @@ fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
         d.def.clip_size
     } else {
         held_weapons(ps)
-            .map(|w| usize::from(w) - 1)
-            .filter(|&k| slots.get(k).is_some_and(|s| s.0 == ammo))
-            .filter_map(|k| l.weapon_hud.get(&list[k]))
-            .map(|d| d.def.max_ammo)
+            .filter_map(|w| l.weapon_slots(&list, w.into()))
+            .filter(|(_, slots)| slots.0 == ammo)
+            .map(|(d, _)| d.def.max_ammo)
             .sum()
     };
     Some(HeldAmmo {
@@ -464,18 +443,10 @@ impl Cod4Hud {
             return out;
         };
         let list = crate::play::cod4::weapon_list(gs);
-        let slots = l.ammo_slots(&list);
-        let def = |w: usize| {
-            l.weapon_hud
-                .get(list.get(w.checked_sub(1)?)?)
-                .map(|d| (d, slots[w - 1]))
-        };
+        let def = |w: u32| l.weapon_slots(&list, w);
         let clip = |slot: usize| ps.ammoclip.get(slot).copied().unwrap_or(0);
         let stock = |slot: usize| ps.ammo.get(slot).copied().unwrap_or(0);
-        let layout = l
-            .script_menus
-            .get(h::WEAPON_INFO_MENU)
-            .and_then(|m| m.layout.as_ref());
+        let layout = l.layout(h::WEAPON_INFO_MENU);
         let moved = layout.map_or([0.0; 2], |l| l.moved(env));
         let item = |name: &str| {
             let mut it = l.weapon_info.get(name)?.clone();
@@ -491,7 +462,7 @@ impl Cod4Hud {
                 rgba,
             })
         };
-        let weapon = ps.word(ps_word!("weapon")) as usize;
+        let weapon = ps.word(ps_word!("weapon"));
         let low = held_ammo(l, s, snap);
         if let Some((d, (ammo, cl))) = def(weapon) {
             if let Some(it) = item("ammoStock") {
@@ -512,7 +483,7 @@ impl Cod4Hud {
                 let i = list
                     .iter()
                     .position(|w| !n.is_empty() && w.eq_ignore_ascii_case(n))?;
-                def(i + 1)
+                def(i as u32 + 1)
             };
             if let Some(it) = item("clipGraphic")
                 && let Some((c, (_, ccl))) = clip_source((d, (ammo, cl)), by_name)
@@ -549,8 +520,8 @@ impl Cod4Hud {
             ("offhandFragIcon", "offHandFragAmmo", 1),
             ("offhandSmokeIcon", "offHandSmokeAmmo", second),
         ] {
-            let of_class: Vec<(usize, i32, i32)> = held_weapons(ps)
-                .map(usize::from)
+            let of_class: Vec<(u32, i32, i32)> = held_weapons(ps)
+                .map(u32::from)
                 .filter_map(|w| {
                     let (d, (ammo, cl)) = def(w)?;
                     (d.def.offhand_class == class).then_some((w, clip(cl), stock(ammo)))
@@ -561,7 +532,7 @@ impl Cod4Hud {
             };
             // The equipped offhand when it is of the class, else the
             // class's first with rounds, else its first (cod4-hud.md 9).
-            let equipped = ps.word(ps_word!("offHandIndex")) as usize;
+            let equipped = ps.word(ps_word!("offHandIndex"));
             let throwback = ps.word(ps_word!("throwBackGrenadeTimeLeft")) as i32 > 0;
             let best = if equipped != 0
                 && def(equipped).is_some_and(|(d, _)| d.def.offhand_class == class)
@@ -732,7 +703,7 @@ mod tests {
         let (mut low, mut pulsed, mut white_low, mut red_high) = (0, 0, 0, 0);
         let (mut stock_red, mut stock_wrong) = (0, 0);
         replay("play-1.7-kill-shooter.txt", |hud, s, now| {
-            let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
             let held = held_ammo(l, s, snap);
@@ -774,7 +745,7 @@ mod tests {
     fn kill_capture_draws_the_targets_weapon_info() {
         let mut seen: Vec<OwnerDraw> = Vec::new();
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, _| {
-            let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
             if snap.ps.word(ps_word!("weapon")) == 27 && snap.ps.word(ps_word!("pm_type")) == 0 {
@@ -809,7 +780,7 @@ mod tests {
             .count();
         assert_eq!(pics, 2, "{seen:?}");
         // Drawn at 1280x960 the bullets touch no other piece.
-        let Some(Some(l)) = &hud.loaded else { return };
+        let Some(l) = &hud.loaded else { return };
         let sp = ScreenPlacement::new(1280.0, 960.0);
         let boxes = |d: &OwnerDraw| {
             let mut q = Vec::new();

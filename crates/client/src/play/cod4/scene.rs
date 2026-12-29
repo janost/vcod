@@ -667,12 +667,7 @@ impl Cod4Session {
             }
         }
         let crosshair_hit = self.world.as_ref().and_then(|w| {
-            let team = |n: u32| {
-                new.clients
-                    .iter()
-                    .find(|c| c.0[0] == n)
-                    .map_or(0, client_team)
-            };
+            let team = |n: u32| new.client(n).map_or(0, client_team);
             let world = cod4_predict::Solids {
                 clip: &w.clip,
                 solids: &self.shot_solids,
@@ -852,7 +847,7 @@ pub(super) fn model_cs(gs: &Gamestate, index: u32) -> Option<String> {
 }
 
 fn body_model(gs: &Gamestate, snap: &Snapshot, client: u32) -> Option<String> {
-    let c = snap.clients.iter().find(|c| c.0[0] == client)?;
+    let c = snap.client(client)?;
     model_cs(gs, client_u32(c, "modelindex"))
 }
 
@@ -994,7 +989,7 @@ fn body_view(
         return None;
     }
     let client = ent_u32(e, "clientNum");
-    let c = snap.clients.iter().find(|c| c.0[0] == client)?;
+    let c = snap.client(client)?;
     let body = model_cs(gs, client_u32(c, "modelindex"))?;
     let attachments = (0..6)
         .filter_map(|i| {

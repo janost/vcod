@@ -112,7 +112,7 @@ impl Cod4Hud {
     fn shots(&self, snap: &Snapshot, fired: &[Fired]) -> Vec<crate::cod4_radar::Shot> {
         use crate::play::cod4::ET_PLAYER;
         let mut out = Vec::new();
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return out;
         };
         let me = snap.ps.word(ps_word!("clientNum"));
@@ -129,10 +129,7 @@ impl Cod4Hud {
                         continue;
                     };
                     let client = ent_u32(e, "clientNum");
-                    let def = (f.weapon as usize)
-                        .checked_sub(1)
-                        .and_then(|w| self.weapons.get(w))
-                        .and_then(|w| l.weapon_hud.get(w));
+                    let def = l.weapon(&self.weapons, f.weapon);
                     if client == me || def.is_none_or(|d| d.silenced || d.def.weap_type == 1) {
                         continue;
                     }
@@ -328,12 +325,7 @@ impl Cod4Hud {
                 alpha,
             };
         let me = snap.ps.word(ps_word!("clientNum"));
-        let team_of = |n: u32| {
-            snap.clients
-                .iter()
-                .find(|c| c.0[0] == n)
-                .map_or(0, |c| client_u32(c, "team"))
-        };
+        let team_of = |n: u32| snap.client(n).map_or(0, |c| client_u32(c, "team"));
         let my_team = team_of(me);
         for mark in self.objective_marks(s, snap) {
             out.push(CompassIcon {
@@ -600,7 +592,7 @@ mod tests {
         let (mut frames, mut pinged, mut others) = (0, 0, 0);
         let mut tex = false;
         let (hud, mut s) = replay("play-1.7-walk.txt", |hud, s, now| {
-            let (Some(Some(l)), Some(scene)) = (&hud.loaded, s.scene()) else {
+            let (Some(l), Some(scene)) = (&hud.loaded, s.scene()) else {
                 return;
             };
             frames += 1;

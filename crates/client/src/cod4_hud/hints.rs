@@ -4,7 +4,6 @@ use super::assets::Loaded;
 use super::env::HudEnv;
 use super::weapon_info::{OwnerDraw, layout_item};
 use super::*;
-use vcod_cod4::menuexp;
 use vcod_cod4::ps_word;
 
 /// The menu and its owner draw.
@@ -232,8 +231,7 @@ impl Cod4Hud {
             });
         }
         let list = crate::play::cod4::weapon_list(s.gamestate()?);
-        let def_of = |n: usize| l.weapon_hud.get(list.get(n.checked_sub(1)?)?);
-        let def = def_of((hint - 4) as usize)?;
+        let def = l.weapon(&list, hint - 4)?;
         let icon = HintIcon {
             material: def.hud_icon.clone()?,
             ratio: def.hud_icon_ratio,
@@ -250,7 +248,7 @@ impl Cod4Hud {
             }
         } else {
             let primaries_held = crate::play::cod4_input::held_weapons(ps)
-                .filter_map(|w| def_of(usize::from(w)))
+                .filter_map(|w| l.weapon(&list, w.into()))
                 .filter(|d| d.def.inventory_type == 0)
                 .count();
             let text = if primaries_held >= 2 {
@@ -277,17 +275,11 @@ impl Cod4Hud {
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(layout) = l
-            .script_menus
-            .get(CURSOR_HINTS_MENU)
-            .and_then(|m| m.layout.as_ref())
-        else {
+        let Some(layout) = l.layout(CURSOR_HINTS_MENU) else {
             return;
         };
         for it in &layout.items {
-            if it.owner_draw != OD_CURSOR_HINT
-                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
-            {
+            if it.owner_draw != OD_CURSOR_HINT || !it.visible(env) {
                 continue;
             }
             let Some((d, alpha)) = self.cursor_hint_draw(l, s, it, env.shell, sp, now) else {
@@ -332,10 +324,10 @@ impl Cod4Hud {
         size: (f32, f32),
         now: i32,
     ) -> Option<(HintDraw, f32)> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return None;
         };
-        let layout = l.script_menus.get(CURSOR_HINTS_MENU)?.layout.as_ref()?;
+        let layout = l.layout(CURSOR_HINTS_MENU)?;
         let it = layout
             .items
             .iter()
@@ -347,7 +339,7 @@ impl Cod4Hud {
     /// `None` before the zones load.
     #[cfg(test)]
     pub(crate) fn weapon_icon(&self, name: &str) -> Option<String> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return None;
         };
         l.weapon_hud.get(name)?.hud_icon.clone()

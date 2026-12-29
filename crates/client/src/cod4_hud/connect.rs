@@ -95,7 +95,7 @@ impl Cod4Hud {
         ring: &mut TimeLeft,
     ) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return out;
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
@@ -110,10 +110,7 @@ impl Cod4Hud {
             false,
         ));
         if st.map.is_some()
-            && let Some(layout) = l
-                .script_menus
-                .get(CONNECT_MENU)
-                .and_then(|m| m.layout.as_ref())
+            && let Some(layout) = l.layout(CONNECT_MENU)
         {
             self.connect_menu(l, layout, st, levelshot, &sp, &mut out);
         }

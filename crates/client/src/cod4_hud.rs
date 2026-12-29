@@ -161,8 +161,8 @@ struct Line {
 
 #[derive(Default)]
 pub(crate) struct Cod4Hud {
-    /// Loaded on first use; `None` inside once that failed.
-    loaded: Option<Option<Box<Loaded>>>,
+    /// Loaded on first use; `None` before it and when it failed.
+    loaded: Option<Box<Loaded>>,
     /// The search path `loaded` was loaded under.
     at: ServerPath,
     /// `None` for the front end's or the connect screen's zones.
@@ -377,7 +377,7 @@ impl Cod4Hud {
         shell: &Shell,
     ) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return out;
         };
         let Some(snap) = s.client().snapshots.last() else {
@@ -445,7 +445,7 @@ impl Cod4Hud {
         // cod4-hud.md 15: the compass draws also in hardcore while our team's UAV is up;
         // `ui_hud_hardcore` alone when a menu's expression does not evaluate.
         let hardcore = self.hardcore(s);
-        let shown = |m: &str| self.menu_visible(l, m, &env).unwrap_or(!hardcore);
+        let shown = |m: &str| l.layout(m).map_or(!hardcore, |m| m.shows(&env));
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
@@ -477,7 +477,7 @@ impl Cod4Hud {
         // The location selector's full map (cod4-hud.md 15.8).
         self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
         for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
-            let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
+            let layout = l.layout(m);
             if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
                 self.draw_window(l, i, &sp, now, &mut out);
             }
@@ -581,7 +581,7 @@ pub(crate) mod tests {
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
             hud.load(install.home(), "mp_crash");
-            assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
+            assert!(hud.loaded.is_some(), "the HUD's zones load");
             s.menus.startup = hud.startup_dvars().unwrap().clone();
         }
         let mut ms = 0.0;
@@ -626,7 +626,7 @@ pub(crate) mod tests {
                     };
                     assert!(s.menus.open().is_some(), "{menu}");
                 }
-                let (Some(Some(l)), Some(ps)) = (&hud.loaded, s.drawn_view) else {
+                let (Some(l), Some(ps)) = (&hud.loaded, s.drawn_view) else {
                     return;
                 };
                 let snap = s.client().snapshots.last().unwrap();

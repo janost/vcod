@@ -144,7 +144,7 @@ impl Cod4Hud {
         s: &Cod4Session,
         shell: &Shell,
     ) -> Vec<crate::cod4_scoreboard::Piece> {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return Vec::new();
         };
         let sp = ScreenPlacement::new(1280.0, 960.0);
@@ -159,7 +159,7 @@ impl Cod4Hud {
         size: (f32, f32),
         shell: &Shell,
     ) -> Vec<HudQuad> {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return Vec::new();
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
@@ -288,7 +288,7 @@ mod tests {
                 hud.set_scores(true, scene.render_time);
             }
             hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
-            if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
+            if let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::cod4());
                 let q = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::cod4());

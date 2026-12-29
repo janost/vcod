@@ -110,10 +110,7 @@ pub(crate) fn client_u32(c: &ClientState, name: &str) -> u32 {
 /// `CG_EntityEvent`'s clamp does (`iw3mp.exe` 0x435dc7..0x435dce).
 pub fn client_perks(s: &Snapshot, client: u32) -> u32 {
     let client = if client < 64 { client } else { 0 };
-    s.clients
-        .iter()
-        .find(|c| c.0[0] == client)
-        .map_or(0, |c| client_u32(c, "perks"))
+    s.client(client).map_or(0, |c| client_u32(c, "perks"))
 }
 
 /// `team_t`: 0 free, 1 axis, 2 allies, 3 spectator.
@@ -687,10 +684,7 @@ impl Cod4Session {
         let (Some(snap), Some(me)) = (self.level_snapshot(), self.own_client()) else {
             return 0;
         };
-        snap.clients
-            .iter()
-            .find(|c| c.0[0] == me)
-            .map_or(0, |c| client_u32(c, "team") as i32)
+        snap.client(me).map_or(0, client_team)
     }
 
     /// The named players of the level's newest snapshot, (client number, name) by number

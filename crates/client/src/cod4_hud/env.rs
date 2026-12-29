@@ -8,7 +8,6 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::ps_word;
 use vcod_common::localize::Localized;
 
-use super::assets::Loaded;
 use super::{CS_GAME_END_TIME, Cod4Hud, PM_DEAD, in_killcam, menus};
 use crate::console::shell::Shell;
 use crate::play::cod4::Cod4Session;
@@ -53,8 +52,7 @@ impl Cod4Hud {
         let weap_flags = u(ps_word!("weapFlags"));
         g.night_vision = crate::cod4_look::night_vision(weap_flags, s.night_vision_off);
         // `CG_GetPlayerClipAmmoCount`: the held weapon's clip slot.
-        if let (Some(l), Some(gs)) = (self.loaded.as_ref().and_then(|l| l.as_ref()), s.gamestate())
-        {
+        if let (Some(l), Some(gs)) = (&self.loaded, s.gamestate()) {
             let list = crate::play::cod4::weapon_list(gs);
             let slots = l.ammo_slots(&list);
             let w = u(ps_word!("weapon")) as usize;
@@ -86,15 +84,6 @@ impl Cod4Hud {
             shell,
             board_menu: self.show_scores || intermission,
         }
-    }
-
-    /// `None` before the zones load.
-    pub(super) fn menu_visible(&self, l: &Loaded, name: &str, env: &HudEnv) -> Option<bool> {
-        let layout = l.script_menus.get(name)?.layout.as_ref()?;
-        if layout.visible.is_empty() {
-            return Some(true);
-        }
-        Some(vcod_cod4::menuexp::truth(&layout.visible, env))
     }
 
     /// `SEH_LocalizeTextMessage`; the key as itself before the strings are loaded.
@@ -149,7 +138,6 @@ impl Cod4Hud {
         let name = self
             .loaded
             .as_ref()
-            .and_then(|l| l.as_ref())
             .and_then(|l| {
                 let key = l.gametypes.get(&gametype.to_ascii_lowercase())?;
                 Some(l.localized.get(key).unwrap_or(key).to_string())
@@ -313,16 +301,17 @@ mod tests {
         let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         replay_in("play-1.7-walk.txt", true, |hud, s, now| {
-            let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
             let env = hud.env(s, now, &shell);
-            if hud.menu_visible(l, DPAD_MENU, &env) == Some(true) {
+            let shown = |menu, env: &HudEnv| l.layout(menu).unwrap().shows(env);
+            if shown(DPAD_MENU, &env) {
                 let d = hud.dpad(l, s, snap, &env);
                 if !d.is_empty() {
                     seen = d;
                 }
-                if hud.menu_visible(l, h::COMPASS_MENU, &env) != Some(true) {
+                if !shown(h::COMPASS_MENU, &env) {
                     return;
                 }
                 scoped += 1;
@@ -336,8 +325,7 @@ mod tests {
                 });
                 let env = hud.env(s, now, &shell);
                 for menu in [DPAD_MENU, h::COMPASS_MENU] {
-                    let got = hud.menu_visible(l, menu, &env);
-                    assert_eq!(got, Some(false), "{menu} under the M40A3's scope");
+                    assert!(!shown(menu, &env), "{menu} under the M40A3's scope");
                 }
             }
         });
