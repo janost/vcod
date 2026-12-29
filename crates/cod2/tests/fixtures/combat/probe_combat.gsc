@@ -16,7 +16,8 @@
 // offhand. Each damage callback logs a PROBE line; the damage is capped at
 // 99 and the health set back to 100 first, so nobody dies, unless
 // probe_mortal is 1, when the stock damage runs and a death logs and
-// raises the obituary.
+// raises the obituary. With probe_dead 1 the dead man's sessionstate goes to
+// "dead" as well, as the stock callback leaves him.
 // With probe_noknock 1 the damage carries DFLAGS_NO_KNOCKBACK (4): the
 // target stands where it spawned.
 //
@@ -233,4 +234,6 @@ playerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitL
 {
 	logPrint("PROBE killed " + self getEntityNumber() + " " + getTime() + " " + iDamage + " " + sMeansOfDeath + " " + sWeapon + " " + sHitLoc + "\n");
 	obituary(self, eAttacker, sWeapon, sMeansOfDeath);
+	if(getCvarInt("probe_dead"))
+		self.sessionstate = "dead";
 }
