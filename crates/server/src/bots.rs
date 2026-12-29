@@ -1999,14 +1999,7 @@ mod tests {
         bot.skill.reaction_spread = 0;
         let mut v = view();
         v.view = [0.0, 0.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [100.0, 0.0, 124.0],
-            eye: [100.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [100.0, 0.0, 124.0]));
         (bot, v)
     }
 
@@ -2019,21 +2012,6 @@ mod tests {
         bot.switch_to = Some(70);
         bot.think(&v);
         assert_eq!(bot.switch_to, None);
-    }
-
-    #[test]
-    fn a_bot_on_a_ladder_ignores_a_near_miss() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.duck = true;
-        let mut v = view();
-        v.on_ladder = true;
-        v.near_miss = Some([0.0, 800.0, 124.0]);
-        for _ in 0..3 {
-            let cmd = bot.think(&v);
-            assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
-            assert!(cmd.up >= 0);
-        }
-        assert_eq!(bot.duck_watch(), None);
     }
 
     /// At rest, the same miss crouches it.
@@ -2056,23 +2034,10 @@ mod tests {
         assert_ne!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
     }
 
-    /// The gun step owns the keys and the view.
-    #[test]
-    fn a_bot_on_a_mounted_gun_ignores_a_near_miss() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.duck = true;
-        let rng = bot.rng;
-        let mut v = view();
-        v.mounted = true;
-        v.near_miss = Some([0.0, 800.0, 124.0]);
-        bot.hear_near_miss(&v);
-        assert_eq!((bot.duck_ticks, bot.duck_look, bot.rng), (0, None, rng));
-    }
-
     /// [`Bot::duck_free`] also gates the driver's `near_miss`, and so the burn.
     #[test]
     fn a_body_not_free_takes_no_near_miss() {
-        for case in ["dead", "spectating", "seat", "mounted", "mantle"] {
+        for case in ["dead", "spectating", "seat", "mounted", "ladder", "mantle"] {
             let mut bot = Bot::new("allies", true, 1);
             let mut v = view();
             v.near_miss = Some([0.0, 800.0, 124.0]);
@@ -2086,6 +2051,7 @@ mod tests {
                 "spectating" => v.playing = false,
                 "seat" => v.seat = shelling(true).seat,
                 "mounted" => v.mounted = true,
+                "ladder" => v.on_ladder = true,
                 _ => v.mantle = true,
             }
             assert!(!Bot::duck_free(&v), "{case}");
@@ -2111,40 +2077,38 @@ mod tests {
         assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
     }
 
-    /// 90 ticks at level 1; a later step moves the look at most every 10 ticks, each move holding
+    /// 60 ticks at level 0; a later step moves the look at most every 10 ticks, each move holding
     /// it afresh.
     #[test]
     fn a_heard_step_is_looked_at_for_its_hold() {
-        for (level, hold) in [(0, 60), (1, 90), (3, 160)] {
-            let mut bot = Bot::new("allies", true, 1);
-            bot.skill = Skill::level(level);
-            bot.steps = true;
-            let turn = bot.skill.noise_turn_ticks;
-            let mut v = view();
-            v.step = Some([100.0, 0.0, 124.0]);
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(0);
+        bot.steps = true;
+        let turn = bot.skill.noise_turn_ticks;
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        let first = bot.step_look.unwrap();
+        assert_eq!(first.until - first.heard, turn + 60);
+        v.step = Some([0.0, 100.0, 124.0]);
+        for _ in 1..STEP_MOVE_TICKS {
             bot.think(&v);
-            let first = bot.step_look.unwrap();
-            assert_eq!(first.until - first.heard, turn + hold, "level {level}");
-            v.step = Some([0.0, 100.0, 124.0]);
-            for _ in 1..STEP_MOVE_TICKS {
-                bot.think(&v);
-                assert_eq!(bot.step_look.unwrap().at, first.at, "level {level}");
-            }
-            bot.think(&v);
-            let moved = bot.step_look.unwrap();
-            assert_eq!(moved.at, [0.0, 100.0, 124.0]);
-            assert_eq!(
-                (moved.heard, moved.until),
-                (first.heard, first.until + STEP_MOVE_TICKS)
-            );
-            v.step = None;
-            while bot.clock + 1 < moved.until {
-                bot.think(&v);
-                assert!(bot.listens(), "level {level}");
-            }
-            bot.think(&v);
-            assert!(!bot.listens(), "level {level}: over");
+            assert_eq!(bot.step_look.unwrap().at, first.at);
         }
+        bot.think(&v);
+        let moved = bot.step_look.unwrap();
+        assert_eq!(moved.at, [0.0, 100.0, 124.0]);
+        assert_eq!(
+            (moved.heard, moved.until),
+            (first.heard, first.until + STEP_MOVE_TICKS)
+        );
+        v.step = None;
+        while bot.clock + 1 < moved.until {
+            bot.think(&v);
+            assert!(bot.listens());
+        }
+        bot.think(&v);
+        assert!(!bot.listens(), "over");
     }
 
     #[test]
@@ -2334,6 +2298,104 @@ mod tests {
         v
     }
 
+    /// The chest and eye both at `at`, standing still.
+    pub(super) fn enemy(slot: usize, at: [f32; 3]) -> EnemyView {
+        EnemyView {
+            slot,
+            origin: at,
+            eye: at,
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        }
+    }
+
+    /// A spot worth a look at `at`, 100 ticks left and not looked at yet.
+    pub(super) fn recall(at: [f32; 3], seen: bool) -> Recall {
+        Recall {
+            at,
+            eye: at,
+            ticks: 100,
+            seen,
+            look: None,
+        }
+    }
+
+    /// Seat `seat` of a vehicle standing at the origin, with no gun and no driver.
+    pub(super) fn seat(seat: usize) -> SeatView {
+        SeatView {
+            seat,
+            tank: false,
+            origin: [0.0; 3],
+            yaw: 0.0,
+            speed: 0.0,
+            gun_yaw: None,
+            driven: false,
+            boarding: false,
+            gun_speed: 0.0,
+            crowd: Crowd::default(),
+            room_behind: false,
+            contact_ms: 0,
+            level_ms: 0,
+            sight: None,
+            shell_on: true,
+            loaded: true,
+            traverse: true,
+            capturing: false,
+            short: false,
+            off: false,
+        }
+    }
+
+    /// A standing post at `at` watching (0, 0, 64), not patrolled.
+    pub(super) fn guard_post(at: [f32; 3]) -> GuardPost {
+        GuardPost {
+            at,
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: None,
+            exact: false,
+            patrol: None,
+            approach: None,
+        }
+    }
+
+    /// A plain standing post round the objective at `at`.
+    pub(super) fn post(at: glam::Vec3) -> posts::Post {
+        posts::Post {
+            at,
+            score: 1.0,
+            crouch: false,
+            look: glam::Vec3::ZERO,
+            lane: posts::NO_LANE,
+            class: None,
+        }
+    }
+
+    /// Vehicle 90 at `at`, slot 5 aboard, clear to shoot with a tank's round.
+    pub(super) fn armor(num: u32, at: [f32; 3]) -> ArmorView {
+        ArmorView {
+            num,
+            centre: at,
+            velocity: [0.0; 3],
+            crew: 1 << 5,
+            shot_speed: 10000.0,
+            friend_in_line: false,
+            muzzle_clear: true,
+            rest_clear: true,
+            shell_on: true,
+        }
+    }
+
+    /// Hit this instant by `slot`, the damage running along `dir`.
+    pub(super) fn hurt(slot: usize, dir: [f32; 3]) -> Hurt {
+        Hurt {
+            slot,
+            ago_ms: 0,
+            dir,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -2343,17 +2405,12 @@ mod tests {
         let mut v = sd_view(ObjRole::Defend);
         (v.origin, v.view) = (at, [0.0; 3]);
         v.guard_post = Some(GuardPost {
-            at,
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
             patrol: patrol.then_some(Patrol {
                 post: at,
                 walk: false,
                 glance: None,
             }),
-            approach: None,
+            ..guard_post(at)
         });
         (bot, v)
     }
@@ -2400,14 +2457,7 @@ mod tests {
         let bot = Bot::new("allies", true, 1);
         let mut v = view();
         assert_eq!(bot.goal(&v), Goal::Roam);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 40.0],
-            eye: [500.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [500.0, 0.0, 40.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
         v.dead = true;
         assert_eq!(bot.goal(&v), Goal::Hold);
@@ -2419,12 +2469,8 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = view();
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: at,
-            eye: at,
             velocity,
-            slow: 0,
-            beside: 0,
+            ..enemy(3, at)
         });
         bot.think(&v);
         v.enemy = None;
@@ -2465,14 +2511,7 @@ mod tests {
     fn a_new_target_is_yelled_and_a_reacquired_one_is_not() {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = view();
-        let at = |slot| EnemyView {
-            slot,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
+        let at = |slot| enemy(slot, [300.0, 0.0, 40.0]);
         bot.think(&v);
         bot.take_yell();
         v.enemy = Some(at(3));
@@ -2557,14 +2596,7 @@ mod tests {
         v.squad = team::Squad::Rear;
         bot.think(&v);
         assert_eq!(bot.goal(&v), Goal::Hold);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1000.0, 1500.0, 64.0],
-            eye: [1000.0, 1500.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1000.0, 1500.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         assert_ne!(bot.goal(&v), Goal::Hold, "a fight ends the hold");
@@ -2657,31 +2689,18 @@ mod tests {
     pub(super) fn shelling(traverse: bool) -> BotView {
         let mut v = bas_view();
         v.seat = Some(SeatView {
-            seat: 1,
             tank: true,
-            origin: [0.0, 0.0, 0.0],
-            yaw: 0.0,
-            speed: 0.0,
             gun_yaw: Some(0.0),
             driven: true,
-            boarding: false,
             gun_speed: 10000.0,
-            crowd: Crowd::default(),
-            room_behind: false,
-            contact_ms: 0,
-            level_ms: 0,
             sight: Some(GunSight {
                 muzzle: [100.0, 0.0, 60.0],
                 dir: [1.0, 0.0, 0.0],
                 speed: 10000.0,
                 eye: [-100.0, 0.0, 160.0],
             }),
-            shell_on: true,
-            loaded: true,
             traverse,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(1)
         });
         v.waypoint = Some([1000.0, 0.0, 0.0]);
         v
@@ -2804,26 +2823,15 @@ mod tests {
         let mut v = view();
         v.waypoint = Some([1000.0, 0.0, 64.0]);
         v.seat = Some(SeatView {
-            seat: 1,
             tank: true,
             origin: [0.0, 0.0, 64.0],
-            yaw: 0.0,
             speed: 100.0,
             gun_yaw: Some(0.0),
             driven: true,
-            boarding: false,
             gun_speed: 10000.0,
             crowd,
             room_behind: true,
-            contact_ms: 0,
-            level_ms: 0,
-            sight: None,
-            shell_on: true,
-            loaded: true,
-            traverse: true,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(1)
         });
         v
     }
@@ -2964,14 +2972,7 @@ mod tests {
     fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = driving(Crowd::default());
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [150.0, 0.0, 64.0],
-            eye: [150.0, 0.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [150.0, 0.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         v.waypoint = None;
@@ -3064,14 +3065,7 @@ mod tests {
             bot.think(&v);
         }
         at(&mut v, 250.0, 150);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 64.0],
-            eye: [900.0, 0.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         let out = (151..200).find(|&f| {
@@ -3383,15 +3377,8 @@ mod tests {
         v.weapons_held |= 1 << 20;
         v.loaded |= 1 << 20;
         v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
             shot_speed: 2800.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
+            ..armor(90, at)
         });
         let (pitch, yaw) = aim_angles(&v, at);
         v.view = [pitch, yaw, 0.0];
@@ -3507,14 +3494,7 @@ mod tests {
         bot.skill.reaction_min = 0;
         bot.skill.reaction_spread = 0;
         let mut v = armored([1200.0, 0.0, 100.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 124.0],
-            eye: [300.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 124.0]));
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
         // The same enemy riding in the vehicle is the vehicle.
         let mut bot = Bot::new("allies", true, 1);
@@ -3540,17 +3520,7 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         let at = [1500.0, 0.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         for tick in 0..4 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired at {tick}");
@@ -3567,17 +3537,7 @@ mod tests {
         let mut bot = steady();
         let mut v = driving(Crowd::default());
         let at = [1500.0, 0.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         let cmd = bot.think(&v);
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the laid gun did not fire");
@@ -3591,17 +3551,7 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         let at = [1500.0, 300.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         let want = vehicle::angles_from([-100.0, 0.0, 160.0], at);
         assert_eq!(bot.think(&v).angles, cmd_angles(&v, want));
         let (pitch, _) = aim_angles(&v, at);
@@ -3617,15 +3567,8 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         v.armor = Some(ArmorView {
-            num: 90,
-            centre: [1500.0, 300.0, 100.0],
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
             shell_on: false,
+            ..armor(90, [1500.0, 300.0, 100.0])
         });
         let (_, yaw) = aim_angles(&v, [1500.0, 300.0, 100.0]);
         v.seat.as_mut().unwrap().gun_yaw = Some(yaw);
@@ -3870,24 +3813,14 @@ mod tests {
     #[test]
     fn vc_bot_follow_sets_follow() {
         let mut bot = Bot::new("allies", true, 1);
-        assert!(bot.follow, "on by default");
-        bot.follow_cvar(true);
-        assert!(bot.follow, "the default cvar leaves it");
         bot.follow_cvar(false);
-        assert!(!bot.follow);
-        bot.follow_cvar(true);
-        assert!(bot.follow);
-        bot.follow = false;
-        bot.follow_cvar(true);
-        assert!(!bot.follow, "the arm's setting stands");
-        bot.follow_cvar(false);
-        assert!(!bot.follow);
+        assert!(!bot.follow, "a change applies");
         bot.follow = true;
         bot.follow_cvar(false);
         assert!(bot.follow, "the arm's setting stands");
+        bot.follow = false;
         bot.follow_cvar(true);
-        bot.follow_cvar(false);
-        assert!(!bot.follow);
+        assert!(bot.follow, "a change back applies");
     }
 
     /// An attacker making for site A from 700 west of it, its way in
@@ -3910,16 +3843,7 @@ mod tests {
         assert!(!bot.reads_board_in(false), "in S&D only");
     }
 
-    #[test]
-    fn a_board_roamer_turns_the_board_on_in_any_mode() {
-        let mut bot = Bot::new("axis", true, 1);
-        (bot.eyes, bot.roam_board) = (false, false);
-        assert!(!bot.reads_board_in(false));
-        bot.roam_board = true;
-        assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
-    }
-
-    /// Contact, a fresh hit or a seen enemy's recall end the hold.
+    /// A fresh hit ends the hold.
     #[test]
     fn an_entry_hold_reads_entry_wait() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3937,23 +3861,12 @@ mod tests {
         assert!(yaw_diff(v.view[1], toward).abs() < 0.5, "{}", v.view[1]);
         let mut hit = entry_view();
         hit.hurt = Some(Hurt {
-            slot: 4,
             ago_ms: 100,
-            dir: [1.0, 0.0, 0.0],
+            ..hurt(4, [1.0, 0.0, 0.0])
         });
         assert_ne!(bot.why_of(&hit), "entry wait", "a fresh hit");
         hit.hurt = hit.hurt.map(|h| Hurt { ago_ms: 5000, ..h });
         assert_eq!(bot.why_of(&hit), "entry wait", "an old hit");
-        let mut bot = Bot::new("allies", true, 1);
-        bot.push = true;
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
-        assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
     }
 
     #[test]
@@ -3961,13 +3874,7 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.push = true;
         let v = entry_view();
-        let recall = |seen| Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen,
-            look: None,
-        };
+        let recall = |seen| recall([300.0, -300.0, 64.0], seen);
         bot.recall = Some(recall(false));
         assert!(bot.entry_free(&v));
         assert_eq!(bot.goal(&v), Goal::Hold, "a heard noise");

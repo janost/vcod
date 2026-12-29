@@ -4816,6 +4816,7 @@ fn plan_one<W: BotWorld>(
 mod tests {
     use super::*;
     use crate::bots::posts;
+    use crate::bots::tests::{enemy, hurt, post};
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
@@ -5338,12 +5339,9 @@ mod tests {
     /// A post on `lane` at (`x`, `y`) classed `class`.
     fn post_at(x: f32, y: f32, lane: u8, class: Option<posts::PostClass>) -> posts::Post {
         posts::Post {
-            at: Vec3::new(x, y, 0.0),
-            score: 1.0,
-            crouch: false,
-            look: Vec3::ZERO,
             lane,
             class,
+            ..post(Vec3::new(x, y, 0.0))
         }
     }
 
@@ -6096,12 +6094,9 @@ mod tests {
         assert!((10..=24).contains(&held), "{held} ticks");
 
         let at = |x: f32| posts::Post {
-            at: Vec3::new(x, 0.0, 0.0),
-            score: 1.0,
-            crouch: false,
             look: Vec3::new(x + 400.0, 0.0, 0.0),
             lane: 0,
-            class: None,
+            ..post(Vec3::new(x, 0.0, 0.0))
         };
         let outer = posts::Outer {
             posts: vec![at(1000.0), at(2000.0), at(3000.0)],
@@ -6880,7 +6875,7 @@ mod tests {
             .collect();
         assert_eq!(lined.len(), 1);
         let line = lined[0];
-        a.views[0].1.enemy = Some(seen(3, [0.0, 400.0, 40.0]));
+        a.views[0].1.enemy = Some(enemy(3, [0.0, 400.0, 40.0]));
         a.deal(&mut kept, 500, None);
         assert_eq!(kept.falling.len(), 1);
         assert!(!kept.collapse.contains_key(&line));
@@ -7716,18 +7711,6 @@ mod tests {
         }
     }
 
-    /// An enemy in `slot` seen at `chest`.
-    fn seen(slot: usize, chest: [f32; 3]) -> EnemyView {
-        EnemyView {
-            slot,
-            origin: chest,
-            eye: chest,
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        }
-    }
-
     /// A shot by `source` from `eye` that struck at `end`.
     fn shot_line(source: usize, eye: [f32; 3], end: [f32; 3]) -> Noise {
         Noise {
@@ -7742,9 +7725,8 @@ mod tests {
     /// A fresh hit along `dir`, `ago_ms` old.
     fn hit(dir: [f32; 3], ago_ms: i32) -> crate::bots::Hurt {
         crate::bots::Hurt {
-            slot: 5,
             ago_ms,
-            dir,
+            ..hurt(5, dir)
         }
     }
 
@@ -7872,8 +7854,8 @@ mod tests {
     #[test]
     fn a_restart_clears_the_boards() {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (2, [0.0; 3], TEAM_AXIS)]);
-        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
-        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(1).enemy = Some(enemy(2, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(enemy(1, [0.0, 0.0, 40.0]));
         s.tick();
         assert_eq!(
             s.board(1),
@@ -7885,7 +7867,7 @@ mod tests {
         s.round = 2;
         s.tick();
         assert!(s.board(0).is_empty() && s.board(1).is_empty());
-        s.view(1).enemy = Some(seen(2, [300.0, 0.0, 40.0]));
+        s.view(1).enemy = Some(enemy(2, [300.0, 0.0, 40.0]));
         s.tick();
         s.d.new_level(true);
         assert!(s.board(1).is_empty());
@@ -7898,7 +7880,7 @@ mod tests {
             (b.retake, b.push) = (false, false);
         }
         s.d.bots.get_mut(&2).unwrap().board_probe = false;
-        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(enemy(1, [0.0, 0.0, 40.0]));
         s.view(2).step = Some([0.0, 0.0, 60.0]);
         s.view(2).hurt = Some(hit([1.0, 0.0, 0.0], 0));
         s.tick();
@@ -7920,8 +7902,8 @@ mod tests {
         s.d.bots.get_mut(&2).unwrap().board_probe = false;
         s.look(1);
         assert!(!sd_tick(&s.views), "a dom tick");
-        s.view(1).enemy = Some(seen(5, [300.0, 0.0, 40.0]));
-        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(1).enemy = Some(enemy(5, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(enemy(1, [0.0, 0.0, 40.0]));
         s.tick();
         assert_eq!(
             s.board(1),
@@ -7938,8 +7920,8 @@ mod tests {
         s.d.bots.get_mut(&1).unwrap().eyes_parts.look = false;
         let b = s.d.bots.get_mut(&2).unwrap();
         (b.board_probe, b.retake, b.push) = (false, true, true);
-        s.view(1).enemy = Some(seen(5, [300.0, 0.0, 40.0]));
-        s.view(2).enemy = Some(seen(1, [0.0, 0.0, 40.0]));
+        s.view(1).enemy = Some(enemy(5, [300.0, 0.0, 40.0]));
+        s.view(2).enemy = Some(enemy(1, [0.0, 0.0, 40.0]));
         s.tick();
         assert!(s.board(0).is_empty() && s.board(1).is_empty());
     }
@@ -7950,7 +7932,7 @@ mod tests {
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES)]);
         let b = s.d.bots.get_mut(&1).unwrap();
         (b.board_probe, b.roam_board) = (false, true);
-        s.view(1).enemy = Some(seen(5, [800.0, 0.0, 40.0]));
+        s.view(1).enemy = Some(enemy(5, [800.0, 0.0, 40.0]));
         s.tick();
         s.view(1).enemy = None;
         s
@@ -8056,7 +8038,7 @@ mod tests {
             s.view(slot).deployed = slot != 2;
         }
         s.d.bots.get_mut(&6).unwrap().eyes_parts.look = false;
-        s.view(3).enemy = Some(seen(5, [600.0, 0.0, 40.0]));
+        s.view(3).enemy = Some(enemy(5, [600.0, 0.0, 40.0]));
         s.view(4).linked = true;
         s.tick();
         let now = s.now + crate::bots::board::READ_DELAY_MS.1;
@@ -8082,7 +8064,7 @@ mod tests {
             }
             s.view(1).deployed = true;
             s.view(2).deployed = true;
-            s.view(3).enemy = Some(seen(enemy, [800.0, 0.0, 40.0]));
+            s.view(3).enemy = Some(crate::bots::tests::enemy(enemy, [800.0, 0.0, 40.0]));
             let since = s.now;
             let mut first = [None, None];
             for tick in 0..30 {
@@ -8108,7 +8090,7 @@ mod tests {
     fn a_seen_contact_is_pre_aimed_at_its_written_height() {
         let chest = [300.0, 0.0, 40.0];
         let mut s = BoardScene::new(&[(1, [0.0; 3], TEAM_ALLIES), (3, [0.0; 3], TEAM_ALLIES)]);
-        s.view(1).enemy = Some(seen(2, chest));
+        s.view(1).enemy = Some(enemy(2, chest));
         s.tick();
         let p = push::Pusher {
             slot: 3,

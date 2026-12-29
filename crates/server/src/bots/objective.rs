@@ -1441,13 +1441,8 @@ mod tests {
         let mut v = sd_view(ObjRole::Defend);
         v.origin = [100.0, 0.0, 64.0];
         let post = GuardPost {
-            at: [-150.0, 60.0, 64.0],
             crouch: true,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([-150.0, 60.0, 64.0])
         };
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::To(post.at), "to the post, not held");
@@ -1477,15 +1472,7 @@ mod tests {
     fn a_guard_on_an_exact_post_stands_on_its_node() {
         let mut bot = Bot::new("axis", true, 1);
         let mut v = sd_view(ObjRole::Defend);
-        let mut post = GuardPost {
-            at: [-150.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
-            patrol: None,
-            approach: None,
-        };
+        let mut post = guard_post([-150.0, 60.0, 64.0]);
         v.origin = [-150.0, 84.0, 64.0];
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::Hold, "within ARRIVE");
@@ -1573,6 +1560,8 @@ mod tests {
         for tick in 0..100 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}");
+            let pitch = deg_short(PLANT_PITCH);
+            assert_eq!(cmd.angles[0], pitch, "tick {tick}: pressed looking down");
             assert_eq!((cmd.forward, cmd.right, cmd.up), (0, 0, 0), "tick {tick}");
             assert_eq!(cmd.weapon, 10, "the cmd carries the held weapon byte");
             assert_eq!(bot.goal(&v), Goal::Hold);
@@ -1593,14 +1582,7 @@ mod tests {
         let mut v = sd_view(ObjRole::Attack);
         bot.think(&v);
         v.linked = true;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 104.0],
-            eye: [300.0, 0.0, 104.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 104.0]));
         for tick in 0..90 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}: let go to fight");
@@ -1779,19 +1761,6 @@ mod tests {
             throws(vec![[1500.0, 0.0, -176.0]], false),
             0,
             "died outside the room"
-        );
-    }
-
-    #[test]
-    fn a_planter_looks_up_off_the_floor() {
-        let mut bot = attacker();
-        let v = sd_view(ObjRole::Attack);
-        let cmd = bot.think(&v);
-        assert_eq!(cmd.buttons, BUTTON_USE);
-        assert_eq!(
-            cmd.angles[0],
-            deg_short(PLANT_PITCH),
-            "pressed looking down"
         );
     }
 
@@ -2155,14 +2124,7 @@ mod tests {
             Bot::new("allies", true, 1).goal(&calm),
             Goal::Away([-300.0, 0.0, 64.0])
         );
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 40.0],
-            eye: [500.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [500.0, 0.0, 40.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
     }
 
@@ -2179,13 +2141,8 @@ mod tests {
             v.on_ground = true;
             v.move_scale = 1.0;
             v.guard_post = Some(GuardPost {
-                at: [100.0, 60.0, 64.0],
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
-                exact: false,
-                patrol: None,
-                approach: None,
+                ..guard_post([100.0, 60.0, 64.0])
             });
             bot.think(&v)
         };
@@ -2211,13 +2168,8 @@ mod tests {
             v.move_scale = 1.0;
             v.narrow = narrow;
             v.guard_post = Some(GuardPost {
-                at: [100.0, 60.0, 64.0],
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
-                exact: false,
-                patrol: None,
-                approach: None,
+                ..guard_post([100.0, 60.0, 64.0])
             });
             bot.think(&v)
         };
@@ -3012,14 +2964,7 @@ mod tests {
         b.guns.push(gun);
         let fetches = |bot: &Bot, v: &BotView| matches!(bot.objective_target(v), Some(ObjTarget::Pickup { from, .. }) if from == gun);
         assert!(!fetches(&bot, &v), "no enemy given up on");
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1950.0, 0.0, -136.0],
-            eye: [1950.0, 0.0, -136.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1950.0, 0.0, -136.0]));
         assert!(!fetches(&bot, &v), "in the fight");
         for _ in 0..FUTILE_TICKS {
             bot.think(&v);
@@ -3062,14 +3007,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "in the room, on guard");
         their_base(&mut v).blows_in = Some(BAS_CLEAR_S);
         assert_eq!(bot.goal(&v), Goal::Away(charge), "inside the blast");
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1800.0, 0.0, -150.0],
-            eye: [1800.0, 0.0, -150.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1800.0, 0.0, -150.0]));
         assert_eq!(bot.goal(&v), Goal::Away(charge), "a fight in the blast");
         v.enemy = None;
         v.origin = [1400.0, 0.0, 0.0];
