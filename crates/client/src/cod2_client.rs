@@ -479,6 +479,7 @@ impl Cod2Client {
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Scene);
         s.ensure_weapons(cx.fs);
         let f = s.frame()?;
+        let now = f.time_ms;
         let dt = cx.dt;
         let audio = &mut *cx.audio;
         let kick = self.hud.damage_kick();
@@ -534,7 +535,8 @@ impl Cod2Client {
         } else {
             audio.release(crate::audio::BREATH_ENTITY);
         }
-        cx.r.set_screen_blend(out.shock.blend_ms);
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
         self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
         // The weapon the gun is placed with this frame, the flash a held
         // flag plays on it.

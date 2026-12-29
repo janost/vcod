@@ -511,17 +511,17 @@ pub struct Renderer {
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
-    /// The shellshock's screen blend, and this frame's decay for it
+    /// The shellshock's screen blend, and this frame's
     /// (`set_screen_blend`).
     screen_blend: crate::screen_blend::ScreenBlend,
-    shock_blend: Option<i32>,
+    shock_blend: Option<crate::screen_blend::Trail>,
     /// A CoD4 shellshock's screen for the next frame, over
     /// [`Self::shock_blend`] (`set_cod4_shock`).
     cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// The CoD2 view's blur radius (`set_world_blur`).
     world_blur: f32,
-    /// When the blend last captured, for render command 10's wall clock.
-    shock_captured_at: Option<std::time::Instant>,
+    /// When the blend last captured, on [`crate::screen_blend::Trail::now`]'s clock.
+    shock_captured_at: Option<i32>,
     /// Decoded model skins and their stage images. Emptied at each upload
     /// batch's end and with the map, as the GPU holds what was taken.
     model_images: assets::DecodedImages,
