@@ -5,6 +5,7 @@ use vcod_cod4::hud::scoreboard::{self as sb, Column};
 use vcod_cod4::hud::{CS_STATUS_ICONS, Scores};
 use vcod_cod4::net::parse::Snapshot;
 
+use crate::console::shell::{Shell, dvar_colour};
 use crate::hud::font::{self, Font};
 
 /// Text whose baseline is `y`, or a picture by its material.
@@ -93,17 +94,25 @@ pub(crate) struct PingGraph {
     pub(crate) bg: [f32; 4],
 }
 
+impl PingGraph {
+    pub(crate) fn read(shell: &Shell) -> PingGraph {
+        let colour = |n: &str| dvar_colour(shell.cvar(n).unwrap_or_default());
+        PingGraph {
+            enabled: shell.cvar_bool("cg_scoreboardPingGraph"),
+            max_bars: shell.cvar_i32("cg_ScoresPing_MaxBars").clamp(1, 10),
+            interval: shell.cvar_i32("cg_ScoresPing_Interval").clamp(1, 500),
+            high: colour("cg_ScoresPing_HighColor"),
+            med: colour("cg_ScoresPing_MedColor"),
+            low: colour("cg_ScoresPing_LowColor"),
+            bg: colour("cg_ScoresPing_BgColor"),
+        }
+    }
+}
+
+#[cfg(test)]
 impl Default for PingGraph {
     fn default() -> Self {
-        PingGraph {
-            enabled: false,
-            max_bars: 4,
-            interval: 100,
-            high: [0.8, 0.0, 0.0, 1.0],
-            med: [0.8, 0.8, 0.0, 1.0],
-            low: [0.0, 0.75, 0.0, 1.0],
-            bg: [0.25, 0.25, 0.25, 0.5],
-        }
+        PingGraph::read(&Shell::cod4())
     }
 }
 

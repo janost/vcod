@@ -31,7 +31,10 @@ use crate::play::input::{EF_CROUCH, EF_PRONE};
 use vcod_common::localize::Localized;
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
-use vcod_common::net::flags::{EF_VOTED, PM_DEAD, PMF_FOLLOW, PMF_PRONE_BLOCKED, TEAM_SPECTATOR};
+use vcod_common::net::flags::{
+    EF_DEAD, EF_MOUNTED, EF_VOTED, PM_DEAD, PM_INTERMISSION, PM_SPECTATOR, PMF_DUCKED, PMF_FOLLOW,
+    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, TEAM_SPECTATOR,
+};
 use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
@@ -50,9 +53,6 @@ use hudelem::Virtual;
 use player::{DamageFeedback, PlayerHud, PlayerView};
 use scope::GunPose;
 use scoreboard::Scoreboard;
-
-/// A HUD-scale setting would change only this.
-pub const HUD_SCALE: f32 = 1.0;
 
 /// One screen-space textured quad, pixel coordinates with the origin at
 /// the top-left of the window. The renderer converts to clip space.
@@ -238,12 +238,12 @@ pub struct DrawToggles {
 
 impl DrawToggles {
     pub fn read(shell: &crate::console::shell::Shell) -> DrawToggles {
-        let int = |name: &str| shell.cvar_f32(name) as i32;
         DrawToggles {
-            crosshair: int("cg_drawCrosshair") != 0,
-            status: int("cg_drawStatus") != 0,
+            crosshair: shell.cvar_bool("cg_drawCrosshair"),
+            status: shell.cvar_bool("cg_drawStatus"),
             // 0x30016f70 returns on a negative `cg_drawCrosshair` alone.
-            names: int("cg_drawCrosshair") >= 0 && int("cg_drawCrosshairNames") != 0,
+            names: shell.cvar_i32("cg_drawCrosshair") >= 0
+                && shell.cvar_bool("cg_drawCrosshairNames"),
             alpha: shell.cvar_f32("cg_hudAlpha"),
         }
     }
@@ -491,7 +491,7 @@ impl Hud {
         gun_kick: [f32; 2],
     ) -> Option<GunPose> {
         self.player.gun_pose = None;
-        if !steps_gun(ps.get(p, PsField::PmType), ps.get(p, PsField::EFlags)) {
+        if !steps_gun(p, ps) {
             return None;
         }
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -513,13 +513,13 @@ impl Hud {
         // vcod's: `vc_widescreen 0` keeps the whole HUD in the 4:3 box.
         let edges = (f.cvar)("vc_widescreen").is_none_or(|c| vcod_common::text::atoi_msvc(&c) != 0);
         let v = hudelem::Virtual::with_edges(screen, edges);
-        let pm_type = |ps: &PlayerState| ps.get(f.protocol, PsField::PmType);
-        let native = f.ps.filter(|ps| draws_native_hud(pm_type(ps)));
+        let view = f.ps.map(|ps| View::of(f.protocol, ps));
+        let native = f.ps.filter(|_| view.is_some_and(View::native));
         match native {
             Some(ps) => {
                 let friends = compass_friends(ps, f);
-                let mut view = player_view(ps, &friends, f);
-                view.gun_angles = self.player.gun_pose.map(|g| g.angles);
+                let mut player = player_view(ps, &friends, f);
+                player.gun_angles = self.player.gun_pose.map(|g| g.angles);
                 let cx = player::Context {
                     weapons: f.weapons,
                     configstrings: f.configstrings,
@@ -533,14 +533,15 @@ impl Hud {
                     draw: f.draw,
                     scope: scope::Layout::of(f.protocol),
                 };
-                self.player.build(&view, &cx, f.server_time, &v, &mut out);
+                self.player.build(&player, &cx, f.server_time, &v, &mut out);
             }
             None => self.player.hidden(),
         }
         self.crosshair_name(f, &v, &mut out);
-        // The 2D pass draws only the scoreboard at intermission (pm_type 5),
-        // no hudelems (cod11-hud-protocol.md 9.1).
-        if let Some(ps) = f.ps.filter(|ps| f.draw.status && pm_type(ps) != 5) {
+        let intermission = view == Some(View::Intermission);
+        // The 2D pass draws only the scoreboard at intermission, no hudelems
+        // (cod11-hud-protocol.md 9.1).
+        if let Some(ps) = f.ps.filter(|_| f.draw.status && !intermission) {
             let elems: Vec<HudElem> = ps
                 .arrays
                 .hud_archived
@@ -560,20 +561,15 @@ impl Hud {
                 &mut out,
             );
         }
-        // `CG_Draw2D` returns for intermission (pm_type 5) after the board:
-        // no chat, votes, messages or say field (cod11-hud-protocol.md 9.1).
-        let intermission = f.ps.is_some_and(|ps| pm_type(ps) == 5);
+        // `CG_Draw2D` returns for intermission after the board: no chat, votes, messages or say
+        // field (cod11-hud-protocol.md 9.1).
+        self.scoreboard.intermission = intermission;
         // While the board is up the cgame skips the spectator lines (0x300188b8), the
         // centre print, the message windows and the say field (0x300188e4).
         let mut board = Vec::new();
         let board_up = self.build_scoreboard(f, &v, &mut board);
         let board_down = !board_up && !intermission;
         if let Some(ps) = f.ps.filter(|_| board_down) {
-            let rules = match f.protocol.transport.version {
-                6 => spectator::Rules::V15,
-                22 => spectator::Rules::Uo,
-                _ => spectator::Rules::V1,
-            };
             let descriptive = (f.cvar)("cg_descriptiveText")
                 .is_none_or(|c| vcod_common::text::atoi_msvc(&c) != 0);
             let followed = u32::try_from(ps.get(f.protocol, PsField::ClientNum)).ok();
@@ -581,7 +577,7 @@ impl Hud {
                 .and_then(|n| f.clients.get(&n))
                 .map(|c| c.name(f.protocol));
             let lines = spectator::lines(
-                rules,
+                f.protocol,
                 ps.get(f.protocol, PsField::PmFlags),
                 descriptive,
                 name.as_deref(),
@@ -679,8 +675,9 @@ impl Hud {
     fn crosshair_name(&mut self, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) {
         const SCALE: f32 = 0.25;
         let p = f.protocol;
-        let pm_type = |ps: &&PlayerState| ps.get(p, PsField::PmType);
-        let Some(ps) = f.ps.filter(|ps| pm_type(ps) < 5 && f.draw.names) else {
+        let named =
+            |ps: &&PlayerState| matches!(View::of(p, ps), View::Alive | View::FreeSpectator);
+        let Some(ps) = f.ps.filter(|ps| f.draw.names && named(ps)) else {
             return;
         };
         self.names.update(f.crosshair_client, f.server_time);
@@ -691,10 +688,14 @@ impl Hud {
         let own = ps.get(p, PsField::ClientNum) as u32;
         let stats = [3, 4].map(|i| ps.arrays.stats[i]);
         if let Some((name, rgba)) = self.names.shown(f.server_time, own, stats, client) {
-            let font = self.fonts.pick(font::Slot::Default, SCALE, 480.0 * v.scale);
-            let style = font::TextStyle::SHADOWED;
             let v = v.faded(f.draw.alpha);
-            player::menu_text_rgba(font, &name, (345.0, 217.0), SCALE, rgba, style, &v, out);
+            let style = font::TextStyle::SHADOWED;
+            font::Pen::pick(&self.fonts, font::Slot::Default, SCALE, style, &v).text(
+                &name,
+                (345.0, 217.0),
+                rgba,
+                out,
+            );
         }
     }
 }
@@ -707,12 +708,10 @@ fn connection_interrupted(fonts: &UiFonts, f: &HudFrame, v: &Virtual, out: &mut 
         false => "CGAME_CONNECTIONINTERRUPTED",
     };
     let text = f.localized.message(key);
-    let scale = 1.0 / 3.0;
-    let font = fonts.pick(font::Slot::Default, scale, 480.0 * v.scale);
-    let w = player::text_width(font, &text, scale) as i32;
-    let at = (((640 - w) / 2) as f32, 100.0);
     let style = font::TextStyle::default();
-    player::menu_text_rgba(font, &text, at, scale, [1.0; 4], style, v, out);
+    let pen = font::Pen::pick(fonts, font::Slot::Default, 1.0 / 3.0, style, v);
+    let w = pen.width(&text) as i32;
+    pen.text(&text, (((640 - w) / 2) as f32, 100.0), [1.0; 4], out);
     if f.server_time & 0x200 == 0 {
         out.push(v.quad(296.0, 416.0, 48.0, 48.0, [1.0; 4], "gfx/2d/net.tga"));
     }
@@ -723,8 +722,6 @@ impl Hud {
     /// 1.5 and UO draw none while `timescale` is 0, a match timeout
     /// (1.5 cgame 0x3002cae0, UO 0x30037d90). True when drawn.
     fn build_scoreboard(&mut self, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) -> bool {
-        self.scoreboard.intermission =
-            f.ps.is_some_and(|ps| ps.get(f.protocol, PsField::PmType) == 5);
         let paused = !f.protocol.is_v1()
             && (f.cvar)("timescale").is_some_and(|t| vcod_common::text::atoi_msvc(&t) == 0);
         if paused {
@@ -867,10 +864,10 @@ pub fn bind_keys(text: &str, bound: &dyn Fn(&str) -> Option<String>) -> String {
 /// 0x3008adb8, 24-byte rows): the only commands its key lookup
 /// (0x30046860) names. Anything else reads unbound.
 pub fn bind_commands(p: &Cod1Wire) -> &'static [&'static str] {
-    match p.transport.version {
-        6 => BIND_COMMANDS_15,
-        22 => BIND_COMMANDS_UO,
-        _ => BIND_COMMANDS_11,
+    match (p.is_v1(), p.is_uo()) {
+        (true, _) => BIND_COMMANDS_11,
+        (_, true) => BIND_COMMANDS_UO,
+        _ => BIND_COMMANDS_15,
     }
 }
 
@@ -915,17 +912,37 @@ const BIND_COMMANDS_UO: &[&str] = &[
     "screenshotJPEG",
 ];
 
-/// `pm_type` 4 is a free-flying spectator and 5 the intermission; any other,
-/// a follower's copy of its target included, draws the menu HUD.
-fn draws_native_hud(pm_type: i32) -> bool {
-    !matches!(pm_type, 4 | 5)
+/// What the drawn playerstate's `pm_type` makes of the view.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum View {
+    /// Below 4, a follower's copy of its target included.
+    Alive,
+    FreeSpectator,
+    Intermission,
+    Dead,
+}
+
+impl View {
+    fn of(p: &Cod1Wire, ps: &PlayerState) -> View {
+        match ps.get(p, PsField::PmType) {
+            PM_SPECTATOR => View::FreeSpectator,
+            PM_INTERMISSION => View::Intermission,
+            t if t < PM_DEAD => View::Alive,
+            _ => View::Dead,
+        }
+    }
+
+    /// Whether the menu HUD draws.
+    fn native(self) -> bool {
+        matches!(self, View::Alive | View::Dead)
+    }
 }
 
 /// `0x300371f0`'s gates on the drawn playerstate: spectator or intermission,
 /// dead (or `cg_thirdPerson`, which CoD1 lacks here), or a mounted gun (combat
 /// doc 17.4).
-fn steps_gun(pm_type: i32, e_flags: i32) -> bool {
-    draws_native_hud(pm_type) && pm_type < PM_DEAD && e_flags & 0xc000 == 0
+fn steps_gun(p: &Cod1Wire, ps: &PlayerState) -> bool {
+    View::of(p, ps) == View::Alive && ps.get(p, PsField::EFlags) & EF_MOUNTED == 0
 }
 
 /// The playerstate the gun's aim and the damage kick run on, and its clock: the
@@ -976,7 +993,7 @@ impl Hud {
         server_time: i32,
         weapons: &[Option<WeaponDef>],
     ) -> [f32; 3] {
-        if !draws_native_hud(ps.get(p, PsField::PmType)) {
+        if !View::of(p, ps).native() {
             return [0.0; 3];
         }
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -987,7 +1004,7 @@ impl Hud {
         let aim = vcod_common::pmove::aim::view_angles;
         let mut out = aim(&gun_ps, def, &kick, gun_ms);
         // 1.5's sight bob (0x30013cd0) skips a mounted gun; 1.1's does not.
-        if p.transport.version == 6 && ps.get(p, PsField::EFlags) & 0xc000 != 0 {
+        if !p.is_v1() && !p.is_uo() && ps.get(p, PsField::EFlags) & EF_MOUNTED != 0 {
             let bob = aim(&gun_ps, def, &Default::default(), gun_ms);
             for (o, b) in out.iter_mut().zip(bob) {
                 *o -= b;
@@ -1007,7 +1024,7 @@ impl Hud {
         server_time: i32,
         view: [f32; 3],
     ) -> glam::Vec3 {
-        if ps.get(p, PsField::EFlags) & 0xc000 != 0 {
+        if ps.get(p, PsField::EFlags) & EF_MOUNTED != 0 {
             return glam::Vec3::ZERO;
         }
         let (gun_ps, _) = gun_clock(p, ps, predicted, server_time, self.bob);
@@ -1031,7 +1048,7 @@ fn compass_friends(ps: &PlayerState, f: &HudFrame) -> Vec<Sighting> {
         .filter(|&(&num, ent)| {
             num < 64
                 && ent.get(p, EsField::EType) == crate::entities::ET_PLAYER
-                && ent.get(p, EsField::EFlags) & 1 == 0
+                && ent.get(p, EsField::EFlags) & EF_DEAD == 0
                 && team(num) == Some(our_team)
         })
         .map(|(&num, ent)| {
@@ -1081,13 +1098,13 @@ fn player_view<'a>(
             let pm_flags = int(PsField::PmFlags);
             let lerp_time = int(PsField::ViewHeightLerpTime);
             let stance = SpreadStance {
-                prone: pm_flags & 0x1 != 0,
-                ducked: pm_flags & 0x2 != 0,
+                prone: pm_flags & PMF_PRONE != 0,
+                ducked: pm_flags & PMF_DUCKED != 0,
                 view_height: ps.get_f32(f.protocol, PsField::ViewHeightCurrent),
                 // A signed byte on the wire, which reads back unsigned.
                 lerp_target: f32::from(int(PsField::ViewHeightLerpTarget) as u8 as i8),
                 lerp_down: int(PsField::ViewHeightLerpDown) != 0,
-                dive: pm_flags & 0x4 != 0,
+                dive: pm_flags & PMF_PRONE_DIVE != 0,
                 into_leg_ms: (lerp_time != 0).then(|| f.snap_time.wrapping_sub(lerp_time)),
             };
             (
@@ -1143,7 +1160,7 @@ fn player_view<'a>(
         gun_angles: None,
         objectives: &ps.arrays.objectives,
         friends,
-        alive: int(PsField::PmType) < 4,
+        alive: View::of(f.protocol, ps) == View::Alive,
         cursor_hint: int(PsField::ServerCursorHint),
         // Playerstate fields arrive unsigned; retail's -1 is 255.
         cursor_hint_string: i32::from(int(PsField::ServerCursorHintString) as u8 as i8),
@@ -1324,11 +1341,18 @@ pub(crate) mod tests {
 
     #[test]
     fn the_gun_holds_still_dead_spectating_or_mounted() {
-        assert!(steps_gun(0, 0) && steps_gun(1, 0));
+        let p = &PROTOCOL_V1;
+        let steps = |pm_type, e_flags| {
+            let mut ps = PlayerState::null(p);
+            ps.set(p, PsField::PmType, pm_type);
+            ps.set(p, PsField::EFlags, e_flags);
+            steps_gun(p, &ps)
+        };
+        assert!(steps(0, 0) && steps(1, 0));
         for pm_type in [4, 5, 6, 7] {
-            assert!(!steps_gun(pm_type, 0), "pm_type {pm_type}");
+            assert!(!steps(pm_type, 0), "pm_type {pm_type}");
         }
-        assert!(!steps_gun(0, 0x4000) && !steps_gun(0, 0x8000));
+        assert!(!steps(0, 0x4000) && !steps(0, 0x8000));
     }
 
     /// A HUD over in-memory fonts and no paks: no `hud.menu`, no game

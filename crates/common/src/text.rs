@@ -450,6 +450,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clean_str_drops_colours_and_controls() {
+        assert_eq!(clean_str("^1Able^7\u{7f}"), "Able");
+        assert_eq!(clean_str("a^^b"), "a^");
+    }
+
+    #[test]
     fn float_prefix_takes_the_longest_finite_number() {
         for (word, want) in [
             ("1", Some(1.0)),

@@ -120,19 +120,17 @@ impl Default for Places {
 }
 
 impl Places {
-    /// `shell` holds each to its domain; one it does not know keeps its default.
+    /// `shell` holds each to its domain.
     fn read(shell: &Shell) -> Places {
-        let d = Places::default();
-        let vec2 = |name: &str, def| shell.cvar(name).map_or(def, dvar_vec2);
-        let width = |name: &str, def| shell.cvar(name).map_or(def, |_| shell.cvar_f32(name));
+        let vec2 = |name: &str| dvar_vec2(shell.cvar(name).unwrap_or_default());
         Places {
-            chat: vec2("cg_hudChatPosition", d.chat),
-            chat_scores: vec2("cg_hudChatIntermissionPosition", d.chat_scores),
-            say: vec2("cg_hudSayPosition", d.say),
-            vote: vec2("cg_hudVotePosition", d.vote),
+            chat: vec2("cg_hudChatPosition"),
+            chat_scores: vec2("cg_hudChatIntermissionPosition"),
+            say: vec2("cg_hudSayPosition"),
+            vote: vec2("cg_hudVotePosition"),
             widths: [
-                width("cg_gameMessageWidth", d.widths[0]),
-                width("cg_gameBoldMessageWidth", d.widths[1]),
+                shell.cvar_f32("cg_gameMessageWidth"),
+                shell.cvar_f32("cg_gameBoldMessageWidth"),
             ],
         }
     }
@@ -240,13 +238,11 @@ impl Cod4Hud {
         use crate::hud::chat;
         self.chat.set_rules(chat::Rules {
             width: chat::WRAP_COD4,
-            ..chat::Rules::read(|c| shell.cvar(c), false)
+            ..chat::Rules::read(shell, false)
         });
-        self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
+        self.team_chats_only = shell.cvar_bool("cg_teamChatsOnly");
         self.places = Places::read(shell);
-        self.menus_hide = shell
-            .cvar("cl_hudDrawsBehindUI")
-            .is_some_and(|v| vcod_common::text::atoi(v) == 0);
+        self.menus_hide = !shell.cvar_bool("cl_hudDrawsBehindUI");
     }
 
     /// The HUD test 0x440f00 (cod4-hud.md 2.1). A quick message menu never hides it.
@@ -635,8 +631,7 @@ pub(crate) mod tests {
         const TEAM: &str = "team_marinesopfor";
         let size = (1280.0, 960.0);
         let run = |capture: &str, command: &str, menu: &str, behind_ui: &str| {
-            let mut shell = Shell::new();
-            shell.register_cod4_options();
+            let mut shell = Shell::cod4();
             shell.server_set("cl_hudDrawsBehindUI", behind_ui);
             let mut set = Cod4Hud::default();
             set.read_cvars(&shell);

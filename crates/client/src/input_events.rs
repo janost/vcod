@@ -18,7 +18,7 @@ impl App {
             && self.modifiers.alt_key()
             && matches!(code, KeyCode::Enter | KeyCode::NumpadEnter)
         {
-            let on = video::toggled(self.shell.cvar_f32("r_fullscreen") as i32);
+            let on = video::toggled(self.shell.cvar_i32("r_fullscreen"));
             let effects = self
                 .shell
                 .execute(&format!("r_fullscreen {on}; vid_restart"));
@@ -30,7 +30,7 @@ impl App {
         if code == KeyCode::Backquote {
             let restricted = self.fs.game() == vcod_common::game::Game::Cod4
                 && !self.console.open
-                && self.shell.cvar_f32("monkeytoy") != 0.0;
+                && self.shell.cvar_bool("monkeytoy");
             if pressed && !event.repeat && !restricted {
                 self.toggle_console();
             }
