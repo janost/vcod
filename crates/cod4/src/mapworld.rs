@@ -518,6 +518,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
             origin: sm.origin,
             scale: sm.scale,
             cull_dist: sm.cull_dist,
+            casts: sm.flags & 1 == 0,
             lods,
         });
         smodel_group[i] = Some(cull_groups.len() as u32);
@@ -621,7 +622,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .materials
                 .iter()
                 .map(|m| {
-                    let st = m.caster_state?;
+                    let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
                         alpha_test: st.alpha_test.is_some(),
                         image: match crate::materials::color_image(m) {
@@ -994,6 +995,45 @@ mod tests {
         m.static_models = vec![placed; 100_000];
         let e = refused(&m);
         assert!(e.contains("bake 6000100000 vertices"), "{e}");
+    }
+
+    /// `R_AddAllStaticModelSurfacesSunShadow` (0x63b0b0; cod4-world.md 3.6.1).
+    #[test]
+    fn the_sun_map_takes_the_static_models_retail_does() {
+        let material = |custom| MapMaterial {
+            caster_state: Some(crate::state::GfxState::decode([0x1812_8812, 0xD])),
+            order: crate::drawsurf::MaterialOrder {
+                custom,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mesh = |material| crate::map::ModelMesh {
+            surfaces: vec![crate::map::ModelSurface {
+                material,
+                vertices: vec![Default::default(); 3],
+                indices: vec![0, 1, 2],
+            }],
+            lod_dists: vec![100.0],
+            ..Default::default()
+        };
+        let mut m = map(vec![]);
+        m.materials = vec![material(true), material(false)];
+        m.models = vec![mesh(0), mesh(1)];
+        for (mesh, flags, casts, why) in [
+            (0, 0, true, "a trunk"),
+            (1, 0, false, "leaves, whose material lacks gameFlags 0x40"),
+            (0, 1, false, "a placement with flag 1"),
+        ] {
+            m.static_models = vec![crate::map::StaticModel {
+                mesh: Some(mesh),
+                flags,
+                ..Default::default()
+            }];
+            let (w, _) = to_mapworld(&m, &[]).unwrap();
+            let casters = crate::sunshadow::smodel_casters(&w);
+            assert_eq!(!casters.is_empty(), casts, "{why}");
+        }
     }
 
     fn cells(m: &mut Map, n: usize) {
