@@ -816,6 +816,10 @@ mod flow {
         ui.open_main(&shell, &mut Vec::new());
         click(&mut ui, &mut shell, "@MENU_START_NEW_SERVER");
         assert!(names(&ui).contains(&"createserver_serversettings".to_string()));
+        let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
+        let map = ui.active_maps()[0].map.clone();
+        let shot = format!("loadscreen_{map}");
+        assert!(quads.iter().any(|q| *q.texture == *shot), "{shot}");
         shell.execute("set sv_hostname \"my host\"; set g_password secret");
         for cvar in ["vc_bot_minplayers", "vc_bot_skill"] {
             let m = ui.find("createserver_serversettings").unwrap();
