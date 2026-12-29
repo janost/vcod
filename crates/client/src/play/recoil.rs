@@ -419,4 +419,12 @@ pub(crate) mod tests {
         r.step(50, Some(&def), 0.0, true);
         assert_eq!(r.gun_kick(), [0.0; 2]);
     }
+
+    #[test]
+    fn the_reduced_kick_scale() {
+        assert_eq!(kick_scale(0, 1.0, [25.0, 50.0]), 1.0);
+        assert_eq!(kick_scale(1, 0.0, [25.0, 50.0]), 0.25);
+        assert_eq!(kick_scale(1, 0.99, [25.0, 50.0]), 0.25);
+        assert_eq!(kick_scale(1, 1.0, [25.0, 50.0]), 0.5);
+    }
 }

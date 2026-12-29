@@ -20,6 +20,7 @@ use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, install_protocol};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
+use vcod_common::weapon::WeaponDef;
 
 use super::bad_link::{self, Run};
 use super::clock::ServerClock;
@@ -140,24 +141,44 @@ fn setup() -> Option<(Pk3Fs, &'static Cod1Wire)> {
     Some((fs, p))
 }
 
-/// Joins mp_carentan dm as axis: one client frame at a time beside a server frame every 50 ms.
-fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
+/// The install and the client's mp_carentan, loaded once for a test's runs.
+struct Level {
+    fs: Rc<Pk3Fs>,
+    p: &'static Cod1Wire,
+    world: CollisionWorld,
+}
+
+fn level() -> Option<Level> {
     let (fs, p) = setup()?;
-    let uo = p.is_uo();
     let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let props = vcod_common::props::static_models(&fs, &bsp.entities);
     let build = vcod_common::patch::TraceBuild::client(p);
     let world = CollisionWorld::with_statics(&bsp, &props, build);
+    Some(Level {
+        fs: Rc::new(fs),
+        p,
+        world,
+    })
+}
+
+fn boot(fs: &Rc<Pk3Fs>, p: &'static Cod1Wire, gametype: &str) -> (vcod_server::Server, Instant) {
+    let boot = common::Boot {
+        proto: Some(p),
+        ..common::Boot::new("mp_carentan", gametype)
+    };
+    boot.start(fs.clone())
+}
+
+/// Joins `level` as axis: one client frame at a time beside a server frame every 50 ms.
+fn run(level: &Level, mut c: Conditions, weapon: &str) -> (Outcome, Run) {
+    let Level { fs, p, world } = level;
+    let p = *p;
+    let uo = p.is_uo();
     // No friendly fire among a team.
     let gametype = if c.walker { "tdm" } else { "dm" };
-    let fs = Rc::new(fs);
-    let t0 = Instant::now();
+    let (mut sv, t0) = boot(fs, p, gametype);
     let mut now = t0;
-    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", gametype), now);
-    sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
-    sv.load_scripts(fs.clone()).expect("load the scripts");
     let [q, qw] = [(); 2].map(|()| Rc::new(RefCell::new(common::Queues::default())));
     let gun = ("axis", weapon);
     let (mut net, mut walker) = if c.walker {
@@ -168,7 +189,7 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
         (common::join(&mut sv, &q, &mut now, gun.0, gun.1).0, None)
     };
     let mut walk = Run::default();
-    let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
+    let weapons = vcod_common::weapon_table::from_configstring(&**fs, net.configstring(7));
     let ps0 = net.snapshots().newest().unwrap().ps.clone();
     let held = ps0.field_i32(p, "weapon") as u8;
     assert_eq!(
@@ -307,9 +328,7 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
                 SnapshotMovers::from_entities(p, &snap.entities),
                 snap.server_time.raw(),
             );
-            predictor.predict(
-                p, &snap.ps, &ring, &world, &bodies, &movers, &weapons, local,
-            )
+            predictor.predict(p, &snap.ps, &ring, world, &bodies, &movers, &weapons, local)
         } else {
             None
         };
@@ -360,7 +379,7 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     }
     out.misses = predictor.misses - joined;
     out.rounds = ammo(&ps0) - ammo(&net.snapshots().newest().unwrap().ps);
-    Some((out, walk))
+    (out, walk)
 }
 
 /// An uneven rate with hitches, a delayed, jittery link, and one that also loses 3% each way. While
@@ -387,6 +406,9 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
             1,
         ),
     ];
+    let Some(level) = level() else {
+        return;
+    };
     for (name, frame_ms, hitch_pct, link, seed) in cases {
         let c = Conditions {
             link: NetSim::new(link, seed),
@@ -395,9 +417,7 @@ fn each_round_of_held_fire_plays_and_kicks_once() {
             seed,
             walker: false,
         };
-        let Some((o, _)) = run(c, "mp44_mp") else {
-            return;
-        };
+        let (o, _) = run(&level, c, "mp44_mp");
         println!("{name}: {o:?}");
         assert!(o.rounds > 50, "{name}: only {} rounds", o.rounds);
         assert_eq!(o.fires as i32, o.rounds, "{name}: fire events played");
@@ -417,11 +437,39 @@ fn a_bad_link_keeps_up() {
         seed: 1,
         walker: true,
     };
-    if let Some((o, walk)) = run(c, "mp44_mp") {
+    if let Some(level) = level() {
+        let (o, walk) = run(&level, c, "mp44_mp");
         assert_eq!(o.misses, 0, "the kept cmds reach every snapshot");
         assert!(o.jump < 16.0, "the view jumped {} units", o.jump);
         walk.check(8.0);
     }
+}
+
+/// A client of an mp_carentan dm server as axis, just spawned.
+struct Joined {
+    p: &'static Cod1Wire,
+    sv: vcod_server::Server,
+    q: Rc<RefCell<common::Queues>>,
+    net: vcod_common::net::NetClient<common::ClientEnd>,
+    now: Instant,
+    weapons: Vec<Option<WeaponDef>>,
+}
+
+fn joined(weapon: &str) -> Option<Joined> {
+    let (fs, p) = setup()?;
+    let fs = Rc::new(fs);
+    let (mut sv, mut now) = boot(&fs, p, "dm");
+    let q = Rc::new(RefCell::new(common::Queues::default()));
+    let (net, _) = common::join(&mut sv, &q, &mut now, "axis", weapon);
+    let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
+    Some(Joined {
+        p,
+        sv,
+        q,
+        net,
+        now,
+        weapons,
+    })
 }
 
 /// Joins mp_carentan dm as axis, then presses each of `binds` a second apart, gated on
@@ -430,18 +478,15 @@ fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Op
     use super::input::{Held, PlayInput};
     use crate::hud::player::WeaponNameFade;
     type Client = vcod_common::net::NetClient<common::ClientEnd>;
-    let (fs, p) = setup()?;
-    let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let fs = Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
-    sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
-    sv.load_scripts(fs.clone()).expect("load the scripts");
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", weapon);
-    let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
+    let Joined {
+        p,
+        mut sv,
+        q,
+        mut net,
+        mut now,
+        weapons,
+        ..
+    } = joined(weapon)?;
     let mut input = PlayInput::default();
     input.new_gamestate();
     let mut name = WeaponNameFade::default();
@@ -588,20 +633,18 @@ fn each_thrown_frag_explodes_once() {
     use super::input::{Action, Held, PlayInput};
     use vcod_common::net::event_ids::{EV_GRENADE_EXPLODE, EV_UO_PROJECTILE_EXPLODE};
     use vcod_common::net::flags::ET_MISSILE;
-    let Some((fs, p)) = setup() else {
+    let Some(Joined {
+        p,
+        mut sv,
+        q,
+        mut net,
+        mut now,
+        weapons,
+        ..
+    }) = joined("kar98k_mp")
+    else {
         return;
     };
-    let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let fs = Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
-    sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
-    sv.load_scripts(fs.clone()).expect("load the scripts");
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", "kar98k_mp");
-    let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
     let ps = &net.snapshots().newest().unwrap().ps;
     let frag = Held::from_ps(ps, p, &weapons).slots[4] as usize;
     let frag = net
@@ -656,20 +699,18 @@ fn each_thrown_frag_explodes_once() {
 fn a_key_catcher_lights_the_talk_flag() {
     use super::input::{Held, PlayInput};
     use vcod_common::net::flags::EF_TALK;
-    let Some((fs, p)) = setup() else {
+    let Some(Joined {
+        p,
+        mut sv,
+        q,
+        mut net,
+        mut now,
+        weapons,
+        ..
+    }) = joined("kar98k_mp")
+    else {
         return;
     };
-    let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let fs = Rc::new(fs);
-    let mut now = Instant::now();
-    let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
-    sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
-    sv.load_scripts(fs.clone()).expect("load the scripts");
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", "kar98k_mp");
-    let weapons = vcod_common::weapon_table::from_configstring(&*fs, net.configstring(7));
     let mut input = PlayInput::default();
     input.new_gamestate();
     let mut talk = |talking: bool| {
