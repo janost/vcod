@@ -959,12 +959,8 @@ mod tests {
         let mut v = view();
         v.view = [0.0; 3];
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 104.0],
             eye: [500.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, [500.0, 0.0, 104.0])
         });
         bot.think(&v);
         v.enemy = None;
@@ -1053,14 +1049,7 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = driving(Default::default());
         let spot = [1000.0, 0.0, 104.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: spot,
-            eye: spot,
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, spot));
         bot.think(&v);
         v.enemy = None;
         v.hunt = Some([700.0, 400.0, 64.0]);
@@ -1231,12 +1220,8 @@ mod tests {
         }
         let foe = [300.0, 520.0, 64.0];
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: foe,
             eye: [foe[0], foe[1], 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, foe)
         });
         for _ in 0..4 {
             think(&mut v, behind);
@@ -1377,12 +1362,8 @@ mod tests {
         v.noise = Some(heard);
         bot.think(&v);
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: foe,
             eye: [foe[0], foe[1], 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, foe)
         });
         assert_eq!(bot.goal(&v), Goal::To(foe));
         bot.think(&v);
@@ -1462,14 +1443,7 @@ mod tests {
 
     #[test]
     fn the_attacker_then_the_held_target_then_the_nearest() {
-        let e = |slot| EnemyView {
-            slot,
-            origin: [0.0; 3],
-            eye: [0.0; 3],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
+        let e = |slot| enemy(slot, [0.0; 3]);
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
         let order = [(1e4, 1), (4e4, 2), (9e4, 3)];
         let seen = |i: usize| (order[i].1 != 3).then(|| e(order[i].1));
@@ -1490,14 +1464,7 @@ mod tests {
     }
 
     fn foe_view(slot: usize) -> EnemyView {
-        EnemyView {
-            slot,
-            origin: [0.0; 3],
-            eye: [0.0; 3],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        }
+        enemy(slot, [0.0; 3])
     }
 
     /// The enemy picked out of the tracked slot 2 at 500 units and slot 1

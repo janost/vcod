@@ -4376,7 +4376,7 @@ mod tests {
     /// Not with an enemy in sight, a bomb down or `Bot::squad` off.
     #[test]
     fn a_bot_walks_behind_a_teammate_just_ahead() {
-        let forward = |ahead: bool, enemy: bool, bomb: bool, on: bool| {
+        let forward = |ahead: bool, foe: bool, bomb: bool, on: bool| {
             let mut bot = Bot::new("allies", false, 1);
             bot.squad = on;
             let mut v = sd_view(ObjRole::Attack);
@@ -4392,15 +4392,8 @@ mod tests {
                     aim: [0.0; 3],
                 });
             }
-            if enemy {
-                v.enemy = Some(EnemyView {
-                    slot: 3,
-                    origin: [3000.0, 3000.0, 64.0],
-                    eye: [3000.0, 3000.0, 64.0],
-                    velocity: [0.0; 3],
-                    slow: 0,
-                    beside: 0,
-                });
+            if foe {
+                v.enemy = Some(enemy(3, [3000.0, 3000.0, 64.0]));
             }
             bot.think(&v).forward
         };
@@ -4954,14 +4947,7 @@ mod tests {
             // An enemy 160 off the path on the watch's side.
             let (s, c) = 250.0f32.to_radians().sin_cos();
             let o = v.origin;
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
-                eye: [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [o[0] + 300.0 * c, o[1] + 300.0 * s, 124.0]));
             v.sides = None;
             for _ in 0..fight {
                 let cmd = bot.think(&v);
@@ -5296,12 +5282,8 @@ mod tests {
             }),
             ("an enemy", |_, v| {
                 v.enemy = Some(EnemyView {
-                    slot: 3,
-                    origin: [0.0, 600.0, 64.0],
                     eye: [0.0, 600.0, 124.0],
-                    velocity: [0.0; 3],
-                    slow: 0,
-                    beside: 0,
+                    ..enemy(3, [0.0, 600.0, 64.0])
                 })
             }),
         ];
@@ -5540,12 +5522,8 @@ mod tests {
         bot.skill.memory_ticks = 1000;
         assert!(crouched(&bot.think(&v)));
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [0.0, 600.0, 64.0],
             eye: [0.0, 600.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, [0.0, 600.0, 64.0])
         });
         assert!(!crouched(&bot.think(&v)), "an enemy");
         // Out of view: the crouch comes back 5 s on, the recall still held.
@@ -6175,14 +6153,7 @@ mod tests {
     /// The contact it ended starts none after.
     #[test]
     fn a_fighting_bot_takes_no_still_look() {
-        let enemy = EnemyView {
-            slot: 3,
-            origin: [-150.0, 900.0, 124.0],
-            eye: [-150.0, 900.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
+        let enemy = enemy(3, [-150.0, 900.0, 124.0]);
         let (mut bot, mut v) = still_guard(false);
         v.contact = Some(seen_contact(NORTH, 1000));
         let mut fight = v.clone();

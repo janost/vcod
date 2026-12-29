@@ -154,6 +154,7 @@ mod tests {
     use super::*;
     use crate::bots::Skill;
     use crate::bots::skill::DEFAULT_LEVEL;
+    use crate::bots::tests::enemy;
 
     /// A row of nodes along +x, 40 apart, a wall at x 200..210 hiding the
     /// spot past it from all but the nodes at y 120 and over.
@@ -213,12 +214,8 @@ mod tests {
         let mut v = crate::bots::tests::view();
         v.board_roams = board_roams;
         v.enemy = Some(super::super::EnemyView {
-            slot: 9,
-            origin: [500.0, 0.0, 0.0],
             eye: [500.0, 0.0, 60.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(9, [500.0, 0.0, 0.0])
         });
         b.remember(&v);
         b

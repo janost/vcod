@@ -1999,14 +1999,7 @@ mod tests {
         bot.skill.reaction_spread = 0;
         let mut v = view();
         v.view = [0.0, 0.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [100.0, 0.0, 124.0],
-            eye: [100.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [100.0, 0.0, 124.0]));
         (bot, v)
     }
 
@@ -2334,6 +2327,18 @@ mod tests {
         v
     }
 
+    /// The chest and eye both at `at`, standing still.
+    pub(super) fn enemy(slot: usize, at: [f32; 3]) -> EnemyView {
+        EnemyView {
+            slot,
+            origin: at,
+            eye: at,
+            velocity: [0.0; 3],
+            slow: 0,
+            beside: 0,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -2400,14 +2405,7 @@ mod tests {
         let bot = Bot::new("allies", true, 1);
         let mut v = view();
         assert_eq!(bot.goal(&v), Goal::Roam);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 40.0],
-            eye: [500.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [500.0, 0.0, 40.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
         v.dead = true;
         assert_eq!(bot.goal(&v), Goal::Hold);
@@ -2419,12 +2417,8 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = view();
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: at,
-            eye: at,
             velocity,
-            slow: 0,
-            beside: 0,
+            ..enemy(3, at)
         });
         bot.think(&v);
         v.enemy = None;
@@ -2465,14 +2459,7 @@ mod tests {
     fn a_new_target_is_yelled_and_a_reacquired_one_is_not() {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = view();
-        let at = |slot| EnemyView {
-            slot,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
+        let at = |slot| enemy(slot, [300.0, 0.0, 40.0]);
         bot.think(&v);
         bot.take_yell();
         v.enemy = Some(at(3));
@@ -2557,14 +2544,7 @@ mod tests {
         v.squad = team::Squad::Rear;
         bot.think(&v);
         assert_eq!(bot.goal(&v), Goal::Hold);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1000.0, 1500.0, 64.0],
-            eye: [1000.0, 1500.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1000.0, 1500.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         assert_ne!(bot.goal(&v), Goal::Hold, "a fight ends the hold");
@@ -2964,14 +2944,7 @@ mod tests {
     fn a_driver_at_the_end_of_its_route_by_a_lost_enemys_spot_gives_it_up() {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = driving(Crowd::default());
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [150.0, 0.0, 64.0],
-            eye: [150.0, 0.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [150.0, 0.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         v.waypoint = None;
@@ -3064,14 +3037,7 @@ mod tests {
             bot.think(&v);
         }
         at(&mut v, 250.0, 150);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 64.0],
-            eye: [900.0, 0.0, 64.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 64.0]));
         bot.think(&v);
         v.enemy = None;
         let out = (151..200).find(|&f| {
@@ -3507,14 +3473,7 @@ mod tests {
         bot.skill.reaction_min = 0;
         bot.skill.reaction_spread = 0;
         let mut v = armored([1200.0, 0.0, 100.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 124.0],
-            eye: [300.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 124.0]));
         assert_eq!(bot.think(&v).weapon, 10, "the launcher came out");
         // The same enemy riding in the vehicle is the vehicle.
         let mut bot = Bot::new("allies", true, 1);

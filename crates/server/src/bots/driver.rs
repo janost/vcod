@@ -4816,6 +4816,7 @@ fn plan_one<W: BotWorld>(
 mod tests {
     use super::*;
     use crate::bots::posts;
+    use crate::bots::tests::enemy;
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
@@ -7718,14 +7719,7 @@ mod tests {
 
     /// An enemy in `slot` seen at `chest`.
     fn seen(slot: usize, chest: [f32; 3]) -> EnemyView {
-        EnemyView {
-            slot,
-            origin: chest,
-            eye: chest,
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        }
+        enemy(slot, chest)
     }
 
     /// A shot by `source` from `eye` that struck at `end`.

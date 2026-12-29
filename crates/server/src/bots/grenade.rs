@@ -973,14 +973,7 @@ mod tests {
     fn a_bot_throw_switches_to_the_frag_cooks_and_throws() {
         let mut bot = Bot::new("allies", true, 0x1234_5678);
         let mut v = view();
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         // The server's probe found the flight clear.
         v.lob = Some([-12.0, 0.0]);
         // Grind until the grenade machine starts; the cooldown is short with
@@ -1012,14 +1005,7 @@ mod tests {
         let mut v = view();
         v.weapon = 6;
         v.view = [-12.0, 0.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         v.lob = Some([-12.0, 0.0]);
         v.grenade_ready = false;
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -1045,14 +1031,7 @@ mod tests {
         v.weapon = 6;
         v.view = [-70.0, 173.0, 0.0];
         v.gun_offset = [-17.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [-300.0, 40.0, 40.0],
-            eye: [-300.0, 40.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [-300.0, 40.0, 40.0]));
         v.lob = Some([-70.0, 173.0]);
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
         let cmd = bot.think(&v);
@@ -1072,14 +1051,7 @@ mod tests {
         let mut v = view();
         v.weapon = 6;
         v.view = [-12.0, 0.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         v.lob = Some([-12.0, 0.0]);
         v.grenade_ready = false;
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
@@ -1098,14 +1070,10 @@ mod tests {
         v.weapon = 6;
         // The enemy 400 ahead at eye height, the view level on it: the
         // pitch rises over the line, a bounded step a tick.
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
-            eye: [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(
+            3,
+            [0.0, 400.0, 64.0 + vcod_common::pmove::VIEW_STAND],
+        ));
         bot.stage = Stage::Cook { left: 20, spoon: 0 };
         let cmd = bot.think(&v);
         let pitch = cmd.angles[0] as f32 / ANGLE2SHORT;
@@ -1121,14 +1089,10 @@ mod tests {
         let mut v = view();
         v.weapon = 6;
         v.view = [0.0, 90.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
-            eye: [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(
+            3,
+            [0.0, 100.0, 64.0 + vcod_common::pmove::VIEW_STAND],
+        ));
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
         let mut released = None;
         for tick in 0..30 {
@@ -1156,14 +1120,7 @@ mod tests {
         let mut v = view();
         v.weapon = 6;
         v.view = [-22.0, 6.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [270.0, -6.0, 40.0],
-            eye: [270.0, -6.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [270.0, -6.0, 40.0]));
         v.lob = Some([-5.75, -1.35]);
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
         let mut released = None;
@@ -1191,14 +1148,7 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = view();
         v.weapon = 6;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         v.lob = Some([-10.0, 0.0]);
         bot.stage = Stage::Cook { left: 3, spoon: 0 };
         bot.think(&v);
@@ -1227,14 +1177,7 @@ mod tests {
             let mut v = view();
             v.weapon = 6;
             v.grenade_cooks = cooks;
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [300.0, 0.0, 40.0],
-                eye: [300.0, 0.0, 40.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
             bot.stage = Stage::Cook { left: 1, spoon: 0 };
             let cmd = (0..=AWAY_TICKS)
                 .map(|_| bot.think(&v))
@@ -1253,14 +1196,7 @@ mod tests {
         let mut v = view();
         v.weapon = 6;
         v.frag_put_back = false;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         bot.stage = Stage::Cook { left: 1, spoon: 0 };
         for tick in 0..AWAY_TICKS {
             let cmd = bot.think(&v);
@@ -1300,14 +1236,7 @@ mod tests {
             v.weapon = 6;
             v.frag_put_back = false;
             v.view = [0.0; 3];
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [200.0, 0.0, 40.0],
-                eye: [200.0, 0.0, 40.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [200.0, 0.0, 40.0]));
             bot.stage = Stage::Cook { left: 1, spoon: 0 };
             // The first think turns the throw away; the probe answers from then on.
             let mut held = 0;
@@ -1390,14 +1319,7 @@ mod tests {
         v.delta_angles = [0, 8192, 0];
         v.grenade = Some(6);
         v.lob = Some([-10.0, 0.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [400.0, 0.0, 40.0]));
         let mut bot = Bot::new("allies", true, 1);
         let cmd = (0..400)
             .find_map(|_| {
@@ -1418,14 +1340,7 @@ mod tests {
         let mut v = view();
         v.grenade = Some(6);
         v.lob = Some([-10.0, 0.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [400.0, 0.0, 40.0]));
         v.on_ladder = true;
         let mut bot = Bot::new("allies", true, 1);
         for _ in 0..400 {
@@ -1482,14 +1397,7 @@ mod tests {
     fn a_bot_throws_at_an_enemy_only_once_the_gun_has_failed() {
         let mut v = view();
         v.lob = Some([-10.0, 0.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [400.0, 0.0, 40.0]));
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
         bot.gun_failed = Some((3, COVER_THROW_TICKS - 2));
@@ -1524,14 +1432,7 @@ mod tests {
     fn only_a_bot_that_may_throw_asks_for_a_lob() {
         let mut v = view();
         v.lob = Some([-10.0, 0.0]);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [400.0, 0.0, 40.0]));
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
         bot.gun_failed = Some((3, COVER_THROW_TICKS));
@@ -1555,14 +1456,7 @@ mod tests {
     fn the_switch_back_holds_the_view() {
         let mut v = view();
         v.view = [-20.0, 30.0, 0.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [400.0, 0.0, 40.0]));
         let mut bot = Bot::new("allies", true, 1);
         bot.stage = Stage::BackToRifle { weapon: 10 };
         let held = cmd_angles(&v, [-20.0, 30.0]);
@@ -1632,14 +1526,7 @@ mod tests {
     fn no_frag_goes_without_a_clear_lob() {
         let mut v = view();
         v.lob = None;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 40.0],
-            eye: [300.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 40.0]));
         let mut bot = Bot::new("allies", true, 0x1234_5678);
         for _ in 0..600 {
             let cmd = bot.think(&v);

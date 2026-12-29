@@ -1593,14 +1593,7 @@ mod tests {
         let mut v = sd_view(ObjRole::Attack);
         bot.think(&v);
         v.linked = true;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [300.0, 0.0, 104.0],
-            eye: [300.0, 0.0, 104.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [300.0, 0.0, 104.0]));
         for tick in 0..90 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}: let go to fight");
@@ -2155,14 +2148,7 @@ mod tests {
             Bot::new("allies", true, 1).goal(&calm),
             Goal::Away([-300.0, 0.0, 64.0])
         );
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 40.0],
-            eye: [500.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [500.0, 0.0, 40.0]));
         assert_eq!(bot.goal(&v), Goal::To([500.0, 0.0, 40.0]));
     }
 
@@ -3012,14 +2998,7 @@ mod tests {
         b.guns.push(gun);
         let fetches = |bot: &Bot, v: &BotView| matches!(bot.objective_target(v), Some(ObjTarget::Pickup { from, .. }) if from == gun);
         assert!(!fetches(&bot, &v), "no enemy given up on");
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1950.0, 0.0, -136.0],
-            eye: [1950.0, 0.0, -136.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1950.0, 0.0, -136.0]));
         assert!(!fetches(&bot, &v), "in the fight");
         for _ in 0..FUTILE_TICKS {
             bot.think(&v);
@@ -3062,14 +3041,7 @@ mod tests {
         assert_eq!(bot.goal(&v), Goal::Hold, "in the room, on guard");
         their_base(&mut v).blows_in = Some(BAS_CLEAR_S);
         assert_eq!(bot.goal(&v), Goal::Away(charge), "inside the blast");
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [1800.0, 0.0, -150.0],
-            eye: [1800.0, 0.0, -150.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [1800.0, 0.0, -150.0]));
         assert_eq!(bot.goal(&v), Goal::Away(charge), "a fight in the blast");
         v.enemy = None;
         v.origin = [1400.0, 0.0, 0.0];

@@ -257,6 +257,7 @@ pub(super) fn pulled(kept: &[[f32; 2]; RECOIL_KEEP], skill: &Skill) -> [f32; 2] 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::tests::enemy;
 
     #[test]
     fn the_top_draw_gives_a_finite_pair() {
@@ -268,12 +269,8 @@ mod tests {
 
     fn e(origin: [f32; 3], velocity: [f32; 3]) -> EnemyView {
         EnemyView {
-            slot: 3,
-            origin,
-            eye: origin,
             velocity,
-            slow: 0,
-            beside: 0,
+            ..enemy(3, origin)
         }
     }
 
