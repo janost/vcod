@@ -232,6 +232,9 @@ impl NavGraph {
         g.link_pockets(world, hazards, &inside, &back);
         let shut = if lip { g.shut_goals(goals) } else { Vec::new() };
         g.walk_into(world, goal_nodes.chain(shut));
+        if let Some(probe) = mantle {
+            g.land_jumps(world, probe);
+        }
         g.mark_perches(world);
         g.mark_risky(world);
         g.index_components();
@@ -240,7 +243,7 @@ impl NavGraph {
 
     /// Marks [`Edge::risky`]: a way down that falls from [`RISK_ASIDE`] off its node, a drop onto a
     /// beam or caught only by the rungs, a walk that falls from [`GAP_ASIDE`] off its line or
-    /// crosses a ladder's shaft, a mantle whose own fall hurts, which no walk's does ([`max_drop`]).
+    /// crosses a ladder's shaft, a climb whose own fall hurts, which no walk's does ([`max_drop`]).
     /// Runs after [`Self::mark_perches`].
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
@@ -411,6 +414,27 @@ impl NavGraph {
             }
         }
         new
+    }
+
+    /// Gives each jump edge at a wall that pmove climbs instead the climb of the deepest fall, from
+    /// the node or [`RISK_ASIDE`] off it: a few units along the wall decide whether a body ends on
+    /// the edge's top or behind it.
+    fn land_jumps(&mut self, world: &CollisionWorld, probe: &MantleProbe) {
+        let jumps: Vec<(u32, u32)> = self.edges_where(|e| e.jump && !e.mantle).collect();
+        let lands = par_map(&jumps, |&(a, b)| {
+            let p = self.nodes[a as usize];
+            let d = self.aim(a, b) - p.truncate();
+            let yaw = d.y.atan2(d.x).to_degrees();
+            [Vec3::ZERO, Vec3::X, -Vec3::X, Vec3::Y, -Vec3::Y]
+                .iter()
+                .filter_map(|&d| probe.land(world, p + d * RISK_ASIDE, yaw))
+                .max_by(|l, m| l.fall.total_cmp(&m.fall))
+        });
+        for ((a, b), land) in jumps.into_iter().zip(lands) {
+            if let Some(e) = self.edge_mut(a, b) {
+                e.land = land;
+            }
+        }
     }
 
     /// Marks [`Self::perches`]: nodes with no floor under their middle within a fall that kills
@@ -1494,12 +1518,15 @@ pub(super) mod tests {
         assert!(g.reaches(street, radio));
     }
 
+    /// The probe's climbs all lead 128 on: over the floor a mantle edge, at the box the climb a
+    /// jump onto it turns into.
     #[test]
-    fn a_mantle_whose_fall_hurts_is_risky() {
-        let world = vcod_common::collision::test_world(&[]);
+    fn a_climb_whose_fall_hurts_is_risky() {
+        let step = (Vec3::new(300.0, -64.0, 0.0), Vec3::new(400.0, 64.0, 30.0));
+        let world = vcod_common::collision::test_world(&[step]);
         let risky = |fall: f32| {
-            let probe = MantleProbe::new(Sources::Cod4, &(), move |_, from, yaw| {
-                (from.truncate().length() < 1.0 && yaw == 0.0).then_some(Landing {
+            let probe = MantleProbe::new(Sources::Cod4, &(), move |_, from, _| {
+                Some(Landing {
                     at: from + Vec3::X * 128.0,
                     fall,
                 })
@@ -1517,10 +1544,15 @@ pub(super) mod tests {
             );
             let [a, b] = [0.0, 128.0].map(|x| g.nearest([x, 0.0, 0.0]).unwrap());
             assert!(g.has(a, b, |e| e.mantle));
-            g.has(a, b, |e| e.risky)
+            let jumps: Vec<bool> = (g.edges_where(|e| e.jump))
+                .map(|(a, b)| g.has(a, b, |e| e.risky))
+                .collect();
+            assert!(!jumps.is_empty());
+            assert!(jumps.iter().all(|&r| r == jumps[0]), "{jumps:?}");
+            [g.has(a, b, |e| e.risky), jumps[0]]
         };
-        assert!(risky(falls().min + 1.0));
-        assert!(!risky(falls().min - 1.0));
+        assert_eq!(risky(falls().min + 1.0), [true; 2]);
+        assert_eq!(risky(falls().min - 1.0), [false; 2]);
     }
 
     /// A door frame whose jamb stands 4 units into the line between two nodes: a body run node to

@@ -33,7 +33,8 @@ pub struct Edge {
     /// ([`NavGraph::link_back`]) lands only aimed at: a bot on the edge steers there
     /// ([`NavGraph::aim`]).
     pub aim: Option<glam::Vec2>,
-    /// A mantle's landing as its probe proved it.
+    /// A mantle's landing as its probe proved it, or the one a jump ends at where pmove climbs
+    /// instead ([`NavGraph::land_jumps`]).
     pub land: Option<Landing>,
 }
 
@@ -450,7 +451,7 @@ impl NavGraph {
 
     /// How far down the edge from `a` leads to `b`, the most a body can fall
     /// on it: a run may come down on something halfway. 0 where a climb leads
-    /// back up, so the way down is a ladder's. A mantle's from the wall's top.
+    /// back up, so the way down is a ladder's. A climb's own where it lands.
     pub(super) fn fall(&self, a: u32, b: u32) -> f32 {
         if let Some(l) = self.edge(a, b).and_then(|e| e.land) {
             return l.fall;
