@@ -1079,9 +1079,8 @@ mod tests {
         let (mut bot, mut v) = engaged(7);
         bot.skill.reaction_min = 9;
         v.hurt = Some(Hurt {
-            slot: 3,
             ago_ms: 50,
-            dir: [0.0, 1.0, 0.0],
+            ..hurt(3, [0.0, 1.0, 0.0])
         });
         bot.track(&v);
         let t = bot.target.as_ref().unwrap();
@@ -1117,7 +1116,7 @@ mod tests {
     /// the attacker does.
     #[test]
     fn an_eye_only_target_reacts_four_ticks_later() {
-        let react = |slow: u8, again: bool, hurt: bool| {
+        let react = |slow: u8, again: bool, shot: bool| {
             let (mut bot, mut v) = engaged(7);
             bot.skill.reaction_min = 9;
             if again {
@@ -1129,11 +1128,10 @@ mod tests {
                 });
                 bot.track(&other);
             }
-            if hurt {
+            if shot {
                 v.hurt = Some(Hurt {
-                    slot: 3,
                     ago_ms: 50,
-                    dir: [0.0, 1.0, 0.0],
+                    ..hurt(3, [0.0, 1.0, 0.0])
                 });
             }
             v.enemy = Some(EnemyView {
@@ -1155,9 +1153,8 @@ mod tests {
         v.view = [0.0, 0.0, 0.0];
         // From an attacker at -x toward the body.
         v.hurt = Some(Hurt {
-            slot: 5,
             ago_ms: 50,
-            dir: [1.0, 0.0, 0.0],
+            ..hurt(5, [1.0, 0.0, 0.0])
         });
         let mut yaw = 0.0f32;
         for _ in 0..20 {

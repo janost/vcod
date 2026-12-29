@@ -4816,7 +4816,7 @@ fn plan_one<W: BotWorld>(
 mod tests {
     use super::*;
     use crate::bots::posts;
-    use crate::bots::tests::{enemy, post};
+    use crate::bots::tests::{enemy, hurt, post};
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
@@ -7725,9 +7725,8 @@ mod tests {
     /// A fresh hit along `dir`, `ago_ms` old.
     fn hit(dir: [f32; 3], ago_ms: i32) -> crate::bots::Hurt {
         crate::bots::Hurt {
-            slot: 5,
             ago_ms,
-            dir,
+            ..hurt(5, dir)
         }
     }
 

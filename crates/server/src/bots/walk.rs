@@ -5379,9 +5379,8 @@ mod tests {
         let cases: [Case; 3] = [
             ("a hit", |_, v| {
                 v.hurt = Some(Hurt {
-                    slot: 4,
                     ago_ms: 1000,
-                    dir: [1.0, 0.0, 0.0],
+                    ..hurt(4, [1.0, 0.0, 0.0])
                 })
             }),
             ("the plant", |_, v| {
@@ -5400,11 +5399,7 @@ mod tests {
         // A hit held 2 s, then gone: the stretch opens 5 s after it, and the crouch follows once
         // the walker has turned back to steer.
         let (mut bot, mut v) = quiet_walker();
-        v.hurt = Some(Hurt {
-            slot: 4,
-            ago_ms: 0,
-            dir: [1.0, 0.0, 0.0],
-        });
+        v.hurt = Some(hurt(4, [1.0, 0.0, 0.0]));
         for _ in 0..2000 / crate::server::FRAME_MS {
             assert!(!crouched(&bot.think(&v)), "a hit");
         }

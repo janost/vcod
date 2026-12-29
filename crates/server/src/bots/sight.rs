@@ -1146,9 +1146,8 @@ mod tests {
                     _ => None,
                 };
                 v.hurt = hit.then_some(crate::bots::Hurt {
-                    slot: 3,
                     ago_ms: (tick + 19) % 20 * 50,
-                    dir: [1.0, 0.0, 0.0],
+                    ..hurt(3, [1.0, 0.0, 0.0])
                 });
                 bot.think(&v);
                 if tick > 2 {
@@ -1268,11 +1267,7 @@ mod tests {
         v.noise = Some(fight);
         bot.think(&v);
         assert!(bot.recall.is_none(), "given up");
-        v.hurt = Some(crate::bots::Hurt {
-            slot: 3,
-            ago_ms: 0,
-            dir: [-1.0, 0.0, 0.0],
-        });
+        v.hurt = Some(hurt(3, [-1.0, 0.0, 0.0]));
         bot.think(&v);
         assert_eq!(bot.recall.map(|r| r.at), Some(fight));
     }

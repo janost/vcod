@@ -2416,6 +2416,15 @@ mod tests {
         }
     }
 
+    /// Hit this instant by `slot`, the damage running along `dir`.
+    pub(super) fn hurt(slot: usize, dir: [f32; 3]) -> Hurt {
+        Hurt {
+            slot,
+            ago_ms: 0,
+            dir,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -3900,9 +3909,8 @@ mod tests {
         assert!(yaw_diff(v.view[1], toward).abs() < 0.5, "{}", v.view[1]);
         let mut hit = entry_view();
         hit.hurt = Some(Hurt {
-            slot: 4,
             ago_ms: 100,
-            dir: [1.0, 0.0, 0.0],
+            ..hurt(4, [1.0, 0.0, 0.0])
         });
         assert_ne!(bot.why_of(&hit), "entry wait", "a fresh hit");
         hit.hurt = hit.hurt.map(|h| Hurt { ago_ms: 5000, ..h });
