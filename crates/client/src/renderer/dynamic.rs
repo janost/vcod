@@ -17,7 +17,10 @@ pub const VM_NEAR: f32 = 0.1;
 pub(crate) const VM_FAR: f32 = 500.0;
 /// The depth range's front slice the viewmodel is squeezed into, retail's
 /// 0..0.2 for a depth-hack entity (CoDMP.exe 0x4d6a7e).
-pub(crate) const VM_DEPTH_RANGE: f32 = 0.2;
+const VM_DEPTH_RANGE: f32 = 0.2;
+/// 1.7 has 0..1/64 and its scene behind that (`iw3mp.exe` 0x631fb0). The scene here starts at 0,
+/// so a slice this thin keeps all but the near plane itself behind the gun.
+pub(crate) const COD4_VM_DEPTH_RANGE: f32 = 1.0 / 4096.0;
 /// `proj` (64) + `model` (64) + the light set (656) + `misc` (16) +
 /// `view_to_world` (64) + the camera's fog fields (48), std140-compatible as is.
 pub(super) const VM_UNIFORM_SIZE: u64 = VM_FOG_OFFSET + 48;
@@ -1901,10 +1904,10 @@ pub(super) fn create_vm_pass(
     sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> VmPass {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = TexSamplers::layout_entries();
+    let [m0, m1, m2] = crate::cod4_sunshadow::layout_entries();
     let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel uniform layout"),
         entries: &[
-    let [m0, m1, m2] = crate::cod4_sunshadow::layout_entries();
             gpu_util::uniform_sized(
                 0,
                 wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -1919,12 +1922,12 @@ pub(super) fn create_vm_pass(
             s5,
             s6,
             s7,
-        ],
-    });
-    let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             m0,
             m1,
             m2,
+        ],
+    });
+    let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel bone layout"),
         entries: &[gpu_util::uniform_sized(
             0,
@@ -1961,13 +1964,13 @@ pub(super) fn vm_uniform_group(
     layout: &wgpu::BindGroupLayout,
     buf: &wgpu::Buffer,
     tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [m0, m1, m2] = sun_shadow.entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
-    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
         label: Some("viewmodel uniform bind group"),
         layout,
-    let [m0, m1, m2] = sun_shadow.entries();
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -1981,12 +1984,12 @@ pub(super) fn vm_uniform_group(
             s5,
             s6,
             s7,
-        ],
-    })
-}
             m0,
             m1,
             m2,
+        ],
+    })
+}
 
 pub(super) fn bone_boxes_of<'a>(
     surfaces: impl Iterator<Item = &'a model::Surface>,
@@ -2149,6 +2152,15 @@ pub(super) fn create_dynamic_pass(
         materials,
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),
+    }
+}
+
+impl DynamicPass {
+    pub(super) fn gun_depth_range(&self) -> f32 {
+        match self.cod4_light {
+            Some(_) => COD4_VM_DEPTH_RANGE,
+            None => VM_DEPTH_RANGE,
+        }
     }
 }
 
