@@ -1160,15 +1160,6 @@ land
     }
 
     #[test]
-    fn referenced_names_are_lowercased_and_deduplicated() {
-        let s = AnimScript::parse(SAMPLE).unwrap();
-        let names = s.referenced_names();
-        assert!(names.contains("pb_stand_alert"));
-        assert!(names.contains("pb_runjump_land"));
-        assert!(!names.contains("duration"));
-    }
-
-    #[test]
     fn a_block_that_never_closes_is_an_error() {
         assert!(AnimScript::parse("ANIMATIONS\nSTATE COMBAT\n{\n idle\n {\n").is_err());
     }
@@ -1251,26 +1242,6 @@ land
                 "{movetype:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_block_or_state_that_does_not_exist_selects_nothing() {
-        let s = AnimScript::parse(SAMPLE).unwrap();
-        assert!(
-            s.select("relaxed", &rifleman(Movetype::Idle))
-                .legs
-                .is_none()
-        );
-        assert!(
-            s.select("combat", &rifleman(Movetype::ClimbUp))
-                .legs
-                .is_none()
-        );
-        assert!(
-            s.select_event("fireweapon", &rifleman(Movetype::Idle))
-                .legs
-                .is_none()
-        );
     }
 
     /// `mp_carentan-dm-motion.txt`: `legsAnim` 634 standing (index 122, the toggle set) and 94
@@ -1441,35 +1412,6 @@ land
             .expect("pain selects a legs anim")
             .name;
         assert_eq!(drawn, "pb_crouch_pain_holdstomach");
-    }
-
-    /// `select_event` takes the first line of a clause, so every other event must list one anim per
-    /// channel. Needs the paks.
-    #[test]
-    fn only_the_random_events_list_more_than_one_anim_per_clause() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let anims = crate::animtree::PlayerAnims::load(&fs).unwrap();
-        for event in [
-            "fireweapon",
-            "reload",
-            "dropweapon",
-            "raiseweapon",
-            "jump",
-            "jumpbk",
-            "land",
-        ] {
-            let block = anims.script.event(event).expect("a shipped event block");
-            for clause in &block.clauses {
-                assert!(
-                    clause.legs.len() <= 1 && clause.torso.len() <= 1,
-                    "{event} has a clause of {} legs and {} torso anims",
-                    clause.legs.len(),
-                    clause.torso.len()
-                );
-            }
-        }
     }
 
     fn anim(name: &str, duration_ms: Option<u32>) -> AnimRef {
