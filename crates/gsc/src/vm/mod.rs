@@ -1162,7 +1162,7 @@ impl Vm {
                 *notifies
                     .entry(target)
                     .or_default()
-                    .entry(self.interner.fold_atom(event))
+                    .entry(event)
                     .or_insert(0) += 1;
             }
         }

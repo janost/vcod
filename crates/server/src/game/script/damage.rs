@@ -155,7 +155,7 @@ impl ScriptRuntime {
                 host.damage_nonclient(cx, id, hit.damage, attacker, &entity_hit)
             };
             out.into_iter()
-                .map(|(event, args)| (cx.intern_folded(event), args))
+                .map(|(event, args)| (cx.intern_exact(event), args))
                 .collect::<Vec<_>>()
         });
         for (event, args) in notifies {
@@ -173,7 +173,7 @@ impl ScriptRuntime {
                 .vm
                 .with_cx(|cx| crate::game::vehicle::die::drain(host, cx));
             for (on, event, args) in std::mem::take(&mut self.host.vehicles.die_notifies) {
-                let event = self.vm.with_cx(|cx| cx.intern_folded(event));
+                let event = self.vm.with_cx(|cx| cx.intern_exact(event));
                 self.vm.notify(Target::Entity(on), event, &args);
             }
             match next {
@@ -352,7 +352,7 @@ impl ScriptRuntime {
             return false;
         };
         // `player_die`'s "death" ahead of the callback, as the builtin's.
-        let death = self.vm.with_cx(|cx| cx.intern_folded("death"));
+        let death = self.vm.with_cx(|cx| cx.intern_exact("death"));
         self.vm.notify(Target::Entity(id), death, &args[1..2]);
         let killed = (self.vm).func_ref(CALLBACK_SETUP, "CodeCallback_PlayerKilled");
         let host = &mut self.host;
@@ -439,7 +439,7 @@ impl ScriptRuntime {
                 mod_,
             )
             .into_iter()
-            .map(|(event, args)| (cx.intern_folded(event), args))
+            .map(|(event, args)| (cx.intern_exact(event), args))
             .collect::<Vec<_>>()
         });
         for (event, args) in notifies {

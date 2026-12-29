@@ -555,6 +555,32 @@ PROBE loadfx_case 1
 PROBE at loadfx_new
 PROBE_FATAL effect "fx/smoke/chimneysmoke.efx" not precached
 
+# probe_name_case
+PROBE notify_first
+PROBE woke lit
+PROBE woke built
+PROBE woke literal
+PROBE matched same
+PROBE notify_built
+PROBE woke after_built
+PROBE outlived literal
+PROBE outlived lower
+PROBE woke ent
+PROBE outlived ent_lower
+PROBE woke engine
+PROBE outlived engine_mixed
+PROBE struct_field 1
+PROBE entity_script_field 1
+PROBE entity_engine_field 1
+PROBE entity_engine_value Mixed
+PROBE local 1
+PROBE array_key 0
+PROBE string_value 0
+PROBE function 1
+PROBE function_ref 1
+PROBE builtin 1
+PROBE name_case done
+
 # probe_nan
 PROBE inf_gt_big 1
 PROBE nan_eq_nan 0

@@ -978,7 +978,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     let fatal = !v.dead && v.health - damage <= 0;
     v.health = (v.health - damage).max(-999);
     if let Some(r) = recv {
-        let event = cx.intern_folded("damage");
+        let event = cx.intern_exact("damage");
         cx.notify(
             r,
             event,
@@ -1014,7 +1014,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
         _ => Value::Entity(world),
     };
     if let Some(r) = recv {
-        let death = cx.intern_folded("death");
+        let death = cx.intern_exact("death");
         cx.notify(r, death, vec![attacker_v]);
     }
     // `player_die` (lnxded 0x810175a): a weapon killed by an attacker on a

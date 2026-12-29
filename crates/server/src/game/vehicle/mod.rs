@@ -852,7 +852,7 @@ pub fn free_to_corpse(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     ) {
         e.engine[slot] = Value::String(cx.intern_exact("script_vehicle_corpse"));
     }
-    let death = cx.intern_folded("death");
+    let death = cx.intern_exact("death");
     cx.notify(vcod_gsc::Target::Entity(id), death, Vec::new());
     // These are gentity storage on retail and outlive the object; vcod keeps them with the
     // script's.
@@ -1092,7 +1092,7 @@ pub fn g_damage(
         for (event, args) in vehicle_damage(
             host, cx, target, inflictor, attacker, dir, point, damage, dflags, mod_,
         ) {
-            let event = cx.intern_folded(event);
+            let event = cx.intern_exact(event);
             cx.notify(vcod_gsc::Target::Entity(target), event, args);
         }
         // The die callback runs inside `G_Damage`: the riders' probe hits
@@ -1152,7 +1152,7 @@ pub fn g_damage(
 pub fn die_next(host: &mut GameHost, cx: &mut Cx) {
     let next = die::step(host, cx);
     for (on, event, args) in std::mem::take(&mut host.vehicles.die_notifies) {
-        let event = cx.intern_folded(event);
+        let event = cx.intern_exact(event);
         cx.notify(vcod_gsc::Target::Entity(on), event, args);
     }
     if let Some((victim, args)) = next {

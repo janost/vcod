@@ -76,7 +76,7 @@ impl ScriptRuntime {
         }
         let (event, menu, response) = self.vm.with_cx(|cx| {
             (
-                cx.intern_folded(MENURESPONSE_NOTIFY),
+                cx.intern_exact(MENURESPONSE_NOTIFY),
                 cx.intern_exact(&menu),
                 cx.intern_exact(response),
             )
@@ -124,7 +124,7 @@ impl ScriptRuntime {
                 .iter()
                 .map(|a| Value::String(cx.intern_exact(a)))
                 .collect();
-            (cx.intern_folded(event), args)
+            (cx.intern_exact(event), args)
         });
         self.vm.notify(id, event, &args);
     }
@@ -135,7 +135,7 @@ impl ScriptRuntime {
         let Some(id) = self.client_entity(slot) else {
             return;
         };
-        let event = self.vm.with_cx(|cx| cx.intern_folded(event));
+        let event = self.vm.with_cx(|cx| cx.intern_exact(event));
         let args: Vec<Value> = arg.into_iter().collect();
         self.vm.notify(id, event, &args);
     }
@@ -788,7 +788,7 @@ impl ScriptRuntime {
                 // `ClientBegin` (1.1d 0x42f88): the notify's waiters run in the next frame's thread
                 // pass (cod11-server-handshake.md, "When the game hears a drop").
                 self.host.ranks_dirty = true;
-                let event = self.vm.with_cx(|cx| cx.intern_folded(BEGIN_NOTIFY));
+                let event = self.vm.with_cx(|cx| cx.intern_exact(BEGIN_NOTIFY));
                 self.vm.notify(id, event, &[]);
             }
             ClientEvent::Disconnect(slot) => {
@@ -797,7 +797,7 @@ impl ScriptRuntime {
                 if let Some(id) = self.client_entity(slot) {
                     let (event, menu, response) = self.vm.with_cx(|cx| {
                         (
-                            cx.intern_folded(MENURESPONSE_NOTIFY),
+                            cx.intern_exact(MENURESPONSE_NOTIFY),
                             cx.intern_exact("-1"),
                             cx.intern_exact("disconnect"),
                         )

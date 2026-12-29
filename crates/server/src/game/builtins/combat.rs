@@ -378,7 +378,7 @@ pub fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) ->
 /// lands after the killed callback's first run, where retail raises it before.
 fn notify_death(cx: &mut Cx, victim: Recv, attacker: Value) {
     if let Some(victim) = victim {
-        let death = cx.intern_folded("death");
+        let death = cx.intern_exact("death");
         cx.notify(victim, death, vec![attacker]);
     }
 }
