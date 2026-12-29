@@ -665,14 +665,16 @@ pub(super) fn stage_variant_state(
     }
 }
 
-/// The engine's polygon offsets at `r_offsetfactor` -1 and `r_offsetunits` -2,
-/// doubled for `polygonOffset2` and with no slope for `polygonOffsetConst`
-/// (CoDMP.exe 0x4d5991..0x4d5a05, 0x4b3f0a; events doc 9.5).
+/// CoD1's at `r_offsetfactor` -1 and `r_offsetunits` -2 (CoDMP.exe 0x4d5991, 0x4b3f0a; events doc
+/// 9.5), CoD2's and CoD4's at 1/65536 of the depth range (cod2-materials.md 3.1): 256 units of a
+/// float depth past 0.5.
 pub(crate) fn depth_bias(form: PolygonOffset) -> wgpu::DepthBiasState {
     let (slope_scale, constant) = match form {
         PolygonOffset::Single => (-1.0, -2),
         PolygonOffset::Double => (-2.0, -4),
         PolygonOffset::Const => (0.0, -2),
+        PolygonOffset::Range => (-1.0, -256),
+        PolygonOffset::RangeDouble => (-2.0, -512),
     };
     wgpu::DepthBiasState {
         constant,

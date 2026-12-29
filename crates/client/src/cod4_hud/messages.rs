@@ -557,15 +557,6 @@ mod tests {
             }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
-        // `^8` is our own team's colour, `^9` the other's (0x45c740).
-        let codes = font::coloured("^8a^9b", [1.0; 4]);
-        let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
-        let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
-        assert_ne!(teams[0], teams[1]);
-        if s.own_team() == 2 {
-            teams.reverse();
-        }
-        assert_eq!(codes, teams);
         let c = &hud.counts;
         // The killcam replays the obituary; only the live one prints
         // (`ps.deltaTime`, cod4-hud.md 3).
@@ -580,6 +571,15 @@ mod tests {
         assert!(matches!(&line[1], Piece::Icon { .. }), "{line:?}");
         assert_eq!(line[2], Piece::Text(" ^8target".into()));
         if hud.loaded.is_some() {
+            // `^8` is our own team's colour, `^9` the other's (0x45c740).
+            let codes = font::coloured("^8a^9b", [1.0; 4]);
+            let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
+            let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
+            assert_ne!(teams[0], teams[1]);
+            if s.own_team() == 2 {
+                teams.reverse();
+            }
+            assert_eq!(codes, teams);
             let (center, _) = hud.center.as_ref().unwrap();
             assert_eq!(center, "Killed by shooter");
             assert!(
@@ -627,7 +627,7 @@ mod tests {
                     timers.extend(hud.elem_text(s, e, now, &shell));
                 }
             }
-            let mut all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let all = hud.build(s, (1280.0, 960.0), now, None, &shell);
             let view = crate::cod2_world_hud::WorldView {
                 view_proj: glam::Mat4::from_scale(glam::Vec3::splat(1e-3)),
                 right: glam::Vec3::X,
@@ -636,10 +636,10 @@ mod tests {
             };
             let mut signs = Cod4Hud::signs(s, false, &|_| None, &|_| glam::Vec3::ZERO);
             let own = hud.draw_signs(s, &signs, &view);
-            let you = |q: &HudQuad| q.texture.contains("killcamindicator");
+            let you = |q: &&crate::fx::sim::FxQuad| *q.shader == *"headiconyouinkillcam";
             let me = |e: &&EntityState| in_killcam(snap) && Some(e.number()) == s.own_client();
             let alive = snap.entities.iter().filter(me).count();
-            assert_eq!(own.iter().filter(|q| you(q)).count(), alive);
+            assert_eq!(own.iter().filter(you).count(), alive);
             marked += alive;
             for p in &mut signs {
                 (p.you, p.eflags, p.icon) = (false, 0x20_0000, 0);
@@ -647,7 +647,6 @@ mod tests {
             let talking = hud.draw_signs(s, &signs, &view).len();
             let mates = signs.iter().filter(|p| p.team == p.viewer).count();
             assert_eq!(talking, mates, "a talk balloon over an enemy");
-            all.extend(own);
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()

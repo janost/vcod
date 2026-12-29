@@ -2,7 +2,9 @@
 //! marks and the players' and vehicles' icons.
 
 use vcod_cod4::hud as h;
+use vcod_cod4::net::delta;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 
 use super::assets::Loaded;
 use super::{
@@ -84,18 +86,17 @@ impl Cod4Hud {
             })
             .collect();
         let ps = &snap.ps;
-        let f = |n: &str| ps.get_f32(n).unwrap_or(0.0);
         let map = self.minimap(s).map(|(_, m)| m);
         self.radar.step(&Frame {
             time: now,
-            radar: ps.word(vcod_cod4::ps_word!("radarEnabled")) != 0,
+            radar: ps.word(ps_word!("radarEnabled")) != 0,
             map,
-            me: ps.word(vcod_cod4::ps_word!("clientNum")) as usize,
+            me: ps.word(ps_word!("clientNum")) as usize,
             infos: &infos,
             bodies: &bodies,
-            compass_info: ps.word(vcod_cod4::ps_word!("iCompassPlayerInfo")),
-            compass_pinged: ps.word(vcod_cod4::ps_word!("eFlags")) & EF_COMPASS_PING != 0,
-            view: [f("origin[0]"), f("origin[1]")],
+            compass_info: ps.word(ps_word!("iCompassPlayerInfo")),
+            compass_pinged: ps.word(ps_word!("eFlags")) & EF_COMPASS_PING != 0,
+            view: ps_word!(2 "origin").map(|w| ps.word_f32(w)),
             shots: &shots,
         });
     }
@@ -114,7 +115,7 @@ impl Cod4Hud {
         let Some(Some(l)) = &self.loaded else {
             return out;
         };
-        let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let me = snap.ps.word(ps_word!("clientNum"));
         let player = |n: u32| {
             snap.entities
                 .iter()
@@ -145,7 +146,7 @@ impl Cod4Hud {
                     let Some(gunner) = player(f.parm) else {
                         continue;
                     };
-                    if snap.ps.word(vcod_cod4::ps_word!("viewlocked_entNum")) == n {
+                    if snap.ps.word(ps_word!("viewlocked_entNum")) == n {
                         continue;
                     }
                     out.push(crate::cod4_radar::Shot {
@@ -185,30 +186,33 @@ impl Cod4Hud {
     /// cod4-hud.md 10, 22: the icon is configstring 2002 + `icon`, the place its entity's, else its
     /// own origin.
     pub(super) fn objective_marks(&self, s: &Cod4Session, snap: &Snapshot) -> Vec<ObjectiveMark> {
-        let field = |o: &vcod_cod4::net::delta::Objective, name: &str| {
-            vcod_cod4::net::fields::OBJECTIVE
-                .iter()
-                .find(|f| f.name == name)
-                .map_or(0, |f| o.words[f.word()])
-        };
+        macro_rules! word {
+            ($o:ident $name:literal) => {
+                $o.words[const { delta::word_named(&vcod_cod4::net::fields::OBJECTIVE, $name) }]
+            };
+        }
         snap.ps
             .objectives
             .iter()
             .filter(|o| o.state == OBJST_ACTIVE || o.state == OBJST_CURRENT)
             .map(|o| {
-                let ent = field(o, "entNum");
+                let ent = word!(o "entNum");
                 let entity = (ent != ENTITYNUM_NONE)
                     .then(|| snap.entities.iter().find(|e| e.number() == ent))
                     .flatten();
                 let at = entity.map_or_else(
                     || {
-                        let axis = |k: usize| f32::from_bits(field(o, &format!("origin[{k}]")));
-                        glam::Vec3::new(axis(0), axis(1), axis(2))
+                        let at = [
+                            word!(o "origin[0]"),
+                            word!(o "origin[1]"),
+                            word!(o "origin[2]"),
+                        ];
+                        at.map(f32::from_bits).into()
                     },
                     crate::play::cod4::origin_of,
                 );
                 ObjectiveMark {
-                    material: self.configstring(s, h::CS_MATERIALS + field(o, "icon") as u16),
+                    material: self.configstring(s, h::CS_MATERIALS + word!(o "icon") as u16),
                     at,
                     current: o.state == OBJST_CURRENT,
                 }
@@ -249,7 +253,7 @@ impl Cod4Hud {
             .client()
             .snapshots
             .last()
-            .is_some_and(|snap| snap.ps.word(vcod_cod4::ps_word!("radarEnabled")) != 0);
+            .is_some_and(|snap| snap.ps.word(ps_word!("radarEnabled")) != 0);
         if uav
             && let Some((_, map)) = &minimap
             && let Some(tex) = image_of(l, "compass_radarline")
@@ -323,7 +327,7 @@ impl Cod4Hud {
                 lines: false,
                 alpha,
             };
-        let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let me = snap.ps.word(ps_word!("clientNum"));
         let team_of = |n: u32| {
             snap.clients
                 .iter()

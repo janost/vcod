@@ -8,6 +8,7 @@ use super::weapon_info::{LOW_HEALTH_MENU, OD_LOW_HEALTH};
 use super::{Cod4Hud, PM_SPECTATOR, image_of, in_killcam, quad};
 use crate::cod2_world_hud::{CONSTANT_SCALE, Signs, Size, WorldView};
 use crate::console::shell::Shell;
+use crate::fx::sim::FxQuad;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::{fade, lerp, tween};
@@ -269,7 +270,7 @@ impl Cod4Hud {
     /// `CG_AddDrawSurfsFor3dHudElems` (each one `iw3mp.exe` 0x43a190..0x43a2b4, cod4-hud.md 16):
     /// the waypoints without an offscreen material. A sprite's world radius is its height, or with
     /// a `value` above 0 that height times 0.0043 of the screen.
-    pub(crate) fn world_quads(&self, s: &Cod4Session, view: &WorldView, now: i32) -> Vec<HudQuad> {
+    pub(crate) fn waypoints(&self, s: &Cod4Session, view: &WorldView, now: i32) -> Vec<FxQuad> {
         let mut out = Vec::new();
         let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
             return out;
@@ -289,9 +290,9 @@ impl Cod4Hud {
                 continue;
             }
             let name = self.configstring(s, h::CS_MATERIALS + e.material as u16);
-            let Some(tex) = image_of(l, &name) else {
+            if !l.in_scene(&name) {
                 continue;
-            };
+            }
             let t = tween(e.scale_start_time, e.scale_time, now);
             let [height] = lerp([e.from_height as f32], [e.height as f32], t);
             if height == 0.0 {
@@ -305,7 +306,7 @@ impl Cod4Hud {
                     min: 0.0,
                 }
             };
-            out.extend(view.sprite(glam::Vec3::new(e.x, e.y, e.z), size, rgba, &tex));
+            out.extend(view.scene_sprite(glam::Vec3::new(e.x, e.y, e.z), size, rgba, &name));
         }
         out
     }
@@ -352,12 +353,17 @@ impl Cod4Hud {
         s: &Cod4Session,
         signs: &[Signs],
         view: &WorldView,
-    ) -> Vec<HudQuad> {
+    ) -> Vec<FxQuad> {
         let mut out = Vec::new();
         if let Some(Some(l)) = &self.loaded {
             let icon = |n: i32| self.configstring(s, h::CS_HEAD_ICONS + n as u16);
+            let mut put = |at: glam::Vec3, size: Size, m: &str| {
+                if l.in_scene(m) {
+                    out.extend(view.scene_sprite(at, size, [1.0; 4], m));
+                }
+            };
             for p in signs {
-                p.draw(view, &icon, &|m| image_of(l, m), &mut out);
+                p.draw(&icon, &mut put);
             }
         }
         out

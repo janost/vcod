@@ -12,6 +12,7 @@ pub struct Material {
     pub name: String,
     pub game_flags: u8,
     pub sort_key: u8,
+    pub surface_type_bits: u32,
     /// `stateBitsEntry[34]`: per technique, the state bits entry it uses.
     pub state_bits_entry: Vec<u8>,
     pub state_flags: u8,
@@ -20,6 +21,15 @@ pub struct Material {
     pub constants: Vec<Constant>,
     /// `GfxStateBits.loadBits[2]` per entry.
     pub state_bits: Vec<[u32; 2]>,
+}
+
+impl Material {
+    /// Whether a sprite in the scene draws with it, by its state for `TECHNIQUE_EMISSIVE`
+    /// (cod4-hud.md 17.3).
+    pub fn in_scene(&self) -> bool {
+        let entry = self.state_bits_entry.get(5);
+        entry.is_some_and(|&e| usize::from(e) < self.state_bits.len())
+    }
 }
 
 /// `MaterialTextureDef`, 0xC.
@@ -113,6 +123,7 @@ pub fn material<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
                 name,
                 game_flags: s.u8(4),
                 sort_key: s.u8(5),
+                surface_type_bits: s.u32(16),
                 state_bits_entry: s.b[24..58].to_vec(),
                 state_flags: s.u8(61),
                 techset,

@@ -4875,12 +4875,12 @@ pub(super) mod tests {
             (decal_pipeline, mat_bg, stage_bg)
         });
 
-        let tri = |rgba: [u8; 4]| {
+        let tri = |z: f32, rgba: [u8; 4]| {
             let verts: Vec<vcod_common::mapworld::DrawVert> =
                 // clockwise on screen: the map's front face
                 [[-1.0, -1.0], [-1.0, 3.0], [3.0, -1.0]]
                     .map(|[x, y]| vcod_common::mapworld::DrawVert {
-                        pos: [x, y, 0.5],
+                        pos: [x, y, z],
                         uv: [0.5, 0.5],
                         lm_uv: [0.5, 0.5],
                         normal: [0.0, 0.0, 1.0],
@@ -4932,7 +4932,9 @@ pub(super) mod tests {
                 );
             }
         };
-        let red = tri([255, 0, 0, 255]);
+        let red = tri(0.5, [255, 0, 0, 255]);
+        // half a polygon offset 1 behind the wall (cod2-materials.md 3.1)
+        let behind = 0.5 + 0.5 / 65536.0;
         let base_key = (StageVariant::Opaque, false, false);
         // the layer's own colour is green; its vertex alpha is its weight
         for (a, want) in [
@@ -4940,7 +4942,7 @@ pub(super) mod tests {
             (255, [0.0, 200.0, 0.0]),
             (102, [120.0, 80.0, 0.0]),
         ] {
-            let green = tri([0, 255, 0, a]);
+            let green = tri(behind, [0, 255, 0, a]);
             // a light adds 25.5 to the base whatever the layer hides of it
             let under_lamp = [want[0] + 25.5, want[1] + f32::from(a) * 0.1, 0.0];
             for (cam, want) in [(&cam, want), (&lamp, under_lamp)] {
@@ -4955,13 +4957,13 @@ pub(super) mod tests {
             }
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
-        let grey = tri([255; 4]);
+        let grey = tri(0.5, [255; 4]);
         for (a, want) in [
             (0u8, [200.0, 200.0, 200.0]),
             (255, [100.4, 50.2, 200.0]),
             (128, [150.0, 125.1, 200.0]),
         ] {
-            let stain = tri([128, 64, 255, a]);
+            let stain = tri(behind, [128, 64, 255, a]);
             // in fog the wall is multiplied first and fogged after
             let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
             for (cam, want) in [(&cam, want), (&fogged, hazy)] {

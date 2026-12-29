@@ -1,7 +1,7 @@
 //! `--save-hit` and `--probe-target`: the shooter, the target and their fixtures.
 
 use super::fixture::{
-    PLAYERSTATE_FIXTURE_DIR, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
+    PLAYERSTATE_FIXTURE_DIR, Save, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
     write_fixture_file,
 };
 use super::*;
@@ -853,10 +853,14 @@ pub(super) struct HitProbe {
     engaged_los: bool,
     /// An obituary named this probe as the attacker.
     killed: bool,
+    /// The cmd the last frame sent.
+    sent: net::msg::UserCmd,
     /// How many offsets a `--probe-sweep` run has spent, which is also the
-    /// index of the one it is firing, and the tap period it was spent in.
+    /// index of the one it is aiming with, and whether that one was fired.
     sweep_index: usize,
-    sweep_period: Option<u128>,
+    sweep_fired: bool,
+    /// The offset the last cmd was aimed with at a live target.
+    sweep_aimed: Option<usize>,
     /// `--probe-sweep`: one tap per pitch offset instead of the shots.
     sweep: bool,
     /// Held for the one frame a respawn press falls on.
@@ -892,8 +896,10 @@ impl Default for HitProbe {
             engaged_at: None,
             engaged_los: false,
             killed: false,
+            sent: net::msg::NULL_USERCMD,
             sweep_index: 0,
-            sweep_period: None,
+            sweep_fired: false,
+            sweep_aimed: None,
             sweep: false,
             press_use: false,
             used_at: None,
@@ -998,7 +1004,28 @@ impl HitProbe {
     /// The phase's held input with the aim on it, the trigger tapped until the
     /// phase's taps are spent. A sweep taps only at a live target and ends on
     /// its table.
-    pub(super) fn cmd(&self, now: Instant) -> net::msg::UserCmd {
+    pub(super) fn cmd(&mut self, now: Instant) -> net::msg::UserCmd {
+        let ms = self
+            .phase_started
+            .map_or(0, |t| now.duration_since(t).as_millis());
+        let period = self.period.as_millis();
+        let press = ms % period < PULSE_HOLD.as_millis();
+        let tap = if self.phase == HitPhase::Sweep {
+            // Moved on ahead of the tap: a shot leaves along the view of the cmd before the press
+            // (cod11-combat.md 15.1). Not at the release: the hit's snapshot may still be out.
+            if self.sweep_fired && period - ms % period <= PULSE_HOLD.as_millis() {
+                self.sweep_fired = false;
+                self.sweep_index += 1;
+            }
+            let live = self.shootable() && self.sweep_index < SWEEP_PITCH_OFFSETS.len();
+            let aim = live.then_some(self.sweep_index);
+            let aimed = std::mem::replace(&mut self.sweep_aimed, aim);
+            let tap = press && live && aimed == aim;
+            self.sweep_fired |= tap;
+            tap
+        } else {
+            press && ms / period < u128::from(self.phase.taps())
+        };
         let mut cmd = self.phase.base();
         if let Some((yaw, pitch)) = self.aim {
             cmd.angles[1] = yaw;
@@ -1007,17 +1034,10 @@ impl HitProbe {
         if self.press_use {
             cmd.buttons |= BUTTON_USE;
         }
-        let Some(t) = self.phase_started else {
-            return cmd;
-        };
-        let ms = now.duration_since(t).as_millis();
-        let period = self.period.as_millis();
-        let sweeping = self.phase == HitPhase::Sweep;
-        let within = sweeping || ms / period < u128::from(self.phase.taps());
-        let allowed = !sweeping || self.shootable();
-        if within && allowed && ms % period < PULSE_HOLD.as_millis() {
+        if tap {
             cmd.buttons |= BUTTON_ATTACK;
         }
+        self.sent = cmd;
         cmd
     }
 
@@ -1116,20 +1136,8 @@ impl HitProbe {
             self.press_use = true;
         }
 
-        // One offset per tap the sweep took, before the trace line, so the line
-        // and this frame's cmd carry the same one.
-        if self.phase == HitPhase::Sweep
-            && self.cmd(now).buttons & BUTTON_ATTACK != 0
-            && self
-                .sweep_period
-                .replace(in_phase.as_millis() / self.period.as_millis())
-                .is_some_and(|p| p != in_phase.as_millis() / self.period.as_millis())
-        {
-            self.sweep_index += 1;
-        }
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
-            let cmd = self.cmd(now);
             let f = |n: PsField| snap.ps.get(p, n);
             let (target_num, target_etype, target_origin) = match self.target {
                 Some((n, t, o)) => (n as i32, t, o),
@@ -1139,8 +1147,8 @@ impl HitProbe {
                 phase: self.phase.label(),
                 elapsed_ms: ms,
                 server_time: snap.server_time.raw(),
-                buttons: cmd.buttons,
-                wbuttons: cmd.wbuttons,
+                buttons: self.sent.buttons,
+                wbuttons: self.sent.wbuttons,
                 weaponstate: f(PsField::Weaponstate),
                 weap_anim: f(PsField::WeapAnim),
                 legs_anim: f(PsField::LegsAnim),
@@ -1253,8 +1261,7 @@ fn write_hit_fixture(
     taken: &str,
     notes: &[String],
     body: &str,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let key = |k: &str| serverinfo_key(configstrings, k);
     let map = key("mapname");
@@ -1305,9 +1312,9 @@ fn write_hit_fixture(
 
     let path = write_fixture_file(
         &PLAYERSTATE_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}-{role}"), tag),
+        &tagged_name(&format!("{map}-{gametype}-{role}"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!("hit: {role} -> {path}");
     Ok(())
@@ -1320,8 +1327,7 @@ pub(super) fn write_target_fixture(
     join: &JoinProbe,
     target: &TargetProbe,
     now: Instant,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
     if target.trace.iter().all(|s| s.damage_event == 0) {
@@ -1392,8 +1398,7 @@ and carries nothing about what a shot does to a player."
         &taken,
         &notes,
         &body,
-        tag,
-        overwrite,
+        save,
     )
 }
 
@@ -1404,8 +1409,7 @@ pub(super) fn write_shooter_fixture(
     join: &JoinProbe,
     hit: &HitProbe,
     now: Instant,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
     if !hit.los_ever {
@@ -1461,8 +1465,7 @@ traced={} obituaries={} corpse_edges={}\n",
         &taken,
         &notes,
         &body,
-        tag,
-        overwrite,
+        save,
     )
 }
 
@@ -1526,6 +1529,53 @@ mod tests {
         assert_eq!(HitPhase::Sweep.advance(t, &cx), HitPhase::Sweep);
         cx.taps = SWEEP_PITCH_OFFSETS.len() as u32;
         assert_eq!(HitPhase::Sweep.advance(t, &cx), HitPhase::Watch);
+    }
+
+    #[test]
+    fn a_sweep_logs_each_shot_under_the_offset_it_went_out_with() {
+        use net::msg::{EntityState, PlayerState};
+        let p = &net::protocol::PROTOCOL_V1;
+        set_wire(p);
+        let mut hit = HitProbe::new(true);
+        hit.world = Some(Box::new(vcod_common::collision::test_world(&[])));
+        let mut target = EntityState::null(p);
+        target.set(p, EsField::EType, crate::entities::ET_PLAYER);
+        target.set_f32(p, EsField::PosTrBase0, 100.0);
+        let mut snap = net::snapshot::Snapshot {
+            server_time: net::Msec::from_raw(0),
+            message_num: 0,
+            delta_num: -1,
+            snap_flags: 0,
+            ps: PlayerState::null(p),
+            entities: FromIterator::from_iter([(1, target)]),
+            clients: BTreeMap::new(),
+        };
+        let t0 = Instant::now();
+        let mut last = net::msg::NULL_USERCMD;
+        let (mut fired, mut logged, mut unlogged) = (Vec::new(), Vec::new(), false);
+        for frame in 0..600 {
+            // `probe()`'s order: the cmd goes out, then the newest snapshot is read.
+            let now = t0 + Duration::from_millis(16 * frame);
+            let cmd = hit.cmd(now);
+            if cmd.buttons & !last.buttons & BUTTON_ATTACK != 0 {
+                fired.push((last.angles[0] as i16 as f32 * 360.0 / 65536.0).round());
+                unlogged = true;
+            }
+            last = cmd;
+            snap.message_num = frame as u32 / 3;
+            let rows = hit.trace.len();
+            hit.step(now, &snap);
+            if unlogged && hit.trace.len() > rows {
+                logged.push(hit.trace[rows].pitch_offset);
+                unlogged = false;
+            }
+        }
+        assert_eq!(hit.phase, HitPhase::Watch);
+        assert_eq!(
+            fired, SWEEP_PITCH_OFFSETS,
+            "the view of the cmd before each press"
+        );
+        assert_eq!(logged, fired, "the !trace line after each shot");
     }
 
     #[test]

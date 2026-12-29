@@ -9,6 +9,7 @@ use crate::map::{Map, NO_LIGHTMAP};
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use vcod_common::assets::{Image, ImageData};
+use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
@@ -200,7 +201,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         .iter()
         .map(|m| Material {
             name: m.name.clone(),
-            surface_flags: 0,
+            surface_flags: if m.nomarks { SURF_NOMARKS } else { 0 },
             content_flags: 0,
         })
         .collect();
@@ -638,6 +639,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                     })
                 })
                 .collect(),
+            mark_materials: map.mark_materials.clone(),
+            surface_types: map.materials.iter().map(|m| m.surface_types).collect(),
             spot_casters: map
                 .shadow_geom
                 .iter()

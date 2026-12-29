@@ -1279,6 +1279,11 @@ impl Renderer {
                 batch_draws[bi].pass = Pass::Stage;
             }
         }
+        let lit_marks = lit.as_mut().map(|b| {
+            let views = &mut bundle_views;
+            self.marks
+                .bind_lit(b, (fs, views, &self.textures), &self.shader_lib, bsp)
+        });
 
         // A scripted material's dlight stages bind their own groups, an
         // implicit one its base group and a neutral bundle 1.
@@ -1813,6 +1818,10 @@ impl Renderer {
             ),
             false => Vec::new(),
         };
+        self.marks.set_lit(
+            lit_marks.unwrap_or_default(),
+            &mut self.tables.world_records,
+        );
         self.tables.reserve_world(device);
         self.world = Some(WorldGpu {
             sun_casters,

@@ -1375,7 +1375,7 @@ The bit layout is INFERRED:
 | 1 | 0x00000001 | depth write |
 | 1 | 0x00000002 | depth test off |
 | 1 | 0x0000000C | depth test: 0 always, 4 less, 8 equal, 0xC less-equal |
-| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets, 3 the shadow map's |
+| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets (cod2-materials.md 3.1), 3 the shadow map's |
 | 1 | 0xFFFFFFC0 | stencil |
 
 The tables that turn the fields into D3D9 render states sit in
@@ -1432,9 +1432,9 @@ two `b0c0s0` sets). `wc_l_sm_r0c0n0s0` has no such scaling. VERIFIED
 step of retail's mean colour. VERIFIED (`retail_shot_diff.sh cod4`).
 
 vcod: `Cod4Lit::glass` has the lit world and the entity and view model
-shaders write the colour premultiplied under the blend's own One. Every other
-stage colour is not premultiplied, that of an impact mark (`gfx_impact_glass01`,
-`_metal01`, `_blood_spatter01`: `b0` with `s0`) among them: a premultiplying
+shaders write the colour premultiplied under the blend's own One, an impact mark's
+(`gfx_impact_glass01`, `_metal01`, `_blood_spatter01`) too. Every other
+stage colour is not premultiplied: a premultiplying
 set's (One, d) draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
