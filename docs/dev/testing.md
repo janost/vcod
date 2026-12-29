@@ -175,7 +175,7 @@ example runs them by name: `cargo run -p vcod --features testing
 | `cod4_soak`, `cod2_soak` | `COD4_DIR`, `COD2_DIR` | the soaks; `tools/cod4_soak.sh` runs them a map a process (Soaks, below) | `tools/cod4_sweep.rs`, `tools/cod2_soak.rs` |
 | `cod4_load_profile` | `COD4_DIR`, `VCOD_PROFILE_MAPS` | a CoD4 map change's zone load, each map loaded twice, with the heap and resident set between loads (Performance, below) | `tools/cod4_load.rs` |
 | `cod2_map_census` | `COD2_DIR` | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
-| `cod2_cull_profile`, `cod2_cell_walks_draw_alike`, `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 cell walk's cost and holes, and the map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
+| `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
 
 The rigs a tool shares with the live gates (`play/cod4_sweep.rs`,
 `play/cod2_soak.rs`, the clock reads in `harness.rs`) stay in the crate

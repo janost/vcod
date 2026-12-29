@@ -620,12 +620,19 @@ impl ViewTail<'_> {
         prof.next(frame_prof::Stage::Sound);
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
+        let view_proj =
+            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
+                cam.view_proj(fly_fov, aspect)
+            } else {
+                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
+            };
+        let angles = (draw_yaw, draw_pitch, draw_roll);
+        let mut quads = session.scene_sprites(view_proj, angles, r.screen_size());
         // `fx_draw 0` runs the effects and draws none of them
         let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
-        let quads = match draw_fx {
-            true => fx.build_quads(cam.pos, cam_right, cam_up, time),
-            false => Vec::new(),
-        };
+        if draw_fx {
+            quads.extend(fx.build_quads(cam.pos, cam_right, cam_up, time));
+        }
         let shader_time = session.demo_time().unwrap_or(time);
         r.set_fx_quads(fs, quads, shader_time);
         if draw_fx && let Some(c) = session.cod2_mut() {
@@ -653,20 +660,8 @@ impl ViewTail<'_> {
         r.set_fx_lights(&lights);
         drop(prof);
         *fx_ms = fx_t0.elapsed().as_secs_f32() * 1000.0;
-        let view_proj =
-            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
-                cam.view_proj(fly_fov, aspect)
-            } else {
-                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
-            };
-        // Waypoints, head icons and CoD4's crosshair, under the 2D HUD.
-        session.world_hud(
-            hud_quads,
-            view_proj,
-            (draw_yaw, draw_pitch, draw_roll),
-            r.screen_size(),
-            shell,
-        );
+        // CoD2's waypoints and head icons, CoD4's crosshair, under the 2D HUD.
+        session.world_hud(hud_quads, view_proj, angles, r.screen_size(), shell);
         (
             renderer::Frame {
                 view_proj,

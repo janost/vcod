@@ -10,28 +10,13 @@
 
 use std::sync::Arc;
 
-use super::math::{M3, V3};
+use super::math::{M3, V3, w};
 use crate::assets::model::PhysBrush;
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// `sqrt(1/2)` as a float widened (the double at 0x70ae70).
 const HALF_SQRT2: f64 = 0.707_106_769_084_930_4;
 /// A brush's bounds' share in its sweep size (the double at 0x70afb8, 0.01f).
 const BRUSH_SWEEP_SHARE: f64 = 0.009_999_999_776_482_582;
-
-/// A geom's class (+4).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum GeomClass {
-    Box = 1,
-    Transform = 6,
-    Brush = 12,
-    Cylinder = 13,
-    Capsule = 14,
-}
 
 /// A geom of a body. A body's geoms are newest first, as ODE links them
 /// (body +0x1c, then geom +0x14).
@@ -72,16 +57,6 @@ pub struct Transform {
 }
 
 impl Geom {
-    pub fn class(&self) -> GeomClass {
-        match self {
-            Geom::Box { .. } => GeomClass::Box,
-            Geom::Brush { .. } => GeomClass::Brush,
-            Geom::Cylinder { .. } => GeomClass::Cylinder,
-            Geom::Capsule { .. } => GeomClass::Capsule,
-            Geom::Transform(_) => GeomClass::Transform,
-        }
-    }
-
     /// 0x5a9a20's box about the body, `-m..m` on each axis: `m` is half a box's least side
     /// (0x5a9a44), a cylinder's `min(r sqrt(1/2), +0x54)` (0x5a688b), a capsule's `r sqrt(1/2)`
     /// unless `2 r + h` is less (0x5a68b7), a transform's inner geom's (0x5aed10).

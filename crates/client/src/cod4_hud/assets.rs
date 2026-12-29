@@ -1,6 +1,6 @@
 //! The zones the HUD reads, loaded on first use beside the map's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vcod_cod4::hud::{self as h, HudAssets, KillIcon, MessageWindow};
 use vcod_common::game_dir::Home;
@@ -13,6 +13,7 @@ use crate::cod4_fly::ServerPath;
 pub(super) struct Loaded {
     pub(super) fonts: Fonts,
     pub(super) images: HashMap<String, String>,
+    in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
     pub(super) windows: HashMap<i32, MessageWindow>,
@@ -36,6 +37,11 @@ pub(super) struct Loaded {
 type AmmoSlots = (std::sync::Arc<[String]>, std::sync::Arc<[(usize, usize)]>);
 
 impl Loaded {
+    /// Whether 1.7 draws `material` as a sprite in the scene (cod4-hud.md 17.3).
+    pub(super) fn in_scene(&self, material: &str) -> bool {
+        self.in_scene.contains(&material.to_ascii_lowercase())
+    }
+
     /// Kept while `list` stays the same one ([`crate::play::cod4::weapon_list`] hands out one per
     /// change).
     pub(super) fn ammo_slots(
@@ -127,6 +133,7 @@ impl HudParts {
         Some(Box::new(Loaded {
             fonts: fonts?,
             images: a.images,
+            in_scene: a.in_scene,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
             windows: a.windows,

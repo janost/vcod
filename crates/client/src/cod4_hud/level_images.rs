@@ -53,6 +53,16 @@ const MATERIALS: [&str; 25] = [
 ];
 
 impl Cod4Hud {
+    /// The materials the level's sprites in the scene may take. Empty before the zones load.
+    pub(crate) fn scene_materials(&self, s: &Cod4Session) -> BTreeSet<String> {
+        let Some(Some(l)) = &self.loaded else {
+            return BTreeSet::new();
+        };
+        let named = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15).map(|i| s.configstring(i));
+        let signs = crate::cod2_world_hud::SIGNS.into_iter().map(str::to_string);
+        named.chain(signs).filter(|m| l.in_scene(m)).collect()
+    }
+
     /// Empty before the zones load. A menu item's material expression reads as it stands now.
     pub(crate) fn level_images(&self, s: &Cod4Session, shell: &Shell) -> BTreeSet<String> {
         let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
@@ -61,7 +71,6 @@ impl Cod4Hud {
         let mut materials: BTreeSet<&str> = MATERIALS
             .into_iter()
             .chain([grenades::POINTER])
-            .chain(crate::cod2_world_hud::SIGNS)
             .chain(hints::HINT_MATERIALS)
             .chain(CLIP_MATERIALS)
             .chain(killfeed::iw_mod_icons(true))

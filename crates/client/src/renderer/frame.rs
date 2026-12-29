@@ -914,7 +914,9 @@ impl Renderer {
                             pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
-                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        let lit = self.world.as_ref().and_then(|w| w.cod2.as_ref());
+                        let lit = lit.map(|w| (w, &self.tables.group));
+                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit);
                         // a run's lights after its stages, as a batch's,
                         // unless they wait for the shadow mask
                         let d = match dlights_from.is_none_or(|at| k >= at) {

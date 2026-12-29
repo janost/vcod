@@ -676,7 +676,7 @@ pub(crate) mod tests {
                     hud.damage_icons(s, size, now, 0.0).len(),
                     hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)
                         .len(),
-                    hud.world_quads(s, &view, now).len(),
+                    hud.waypoints(s, &view, now).len(),
                     hud.menu_game(s, now).fade_compass as usize,
                 ];
                 for (sum, n) in seen.iter_mut().zip(drawn) {

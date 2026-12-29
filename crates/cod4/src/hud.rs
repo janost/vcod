@@ -18,7 +18,7 @@ use crate::sound::SoundSet;
 use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
@@ -457,6 +457,8 @@ pub struct HudAssets {
     pub fonts: Vec<(Font, Option<String>)>,
     /// A material's name, lowercased, to its colour map's image name.
     pub images: HashMap<String, String>,
+    /// The materials a sprite in the scene draws with, lowercased.
+    pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
     pub localize: HashMap<String, String>,
     pub kill_icons: HashMap<String, KillIcon>,
@@ -784,6 +786,9 @@ impl HudAssets {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
                 self.images.insert(m.name.to_ascii_lowercase(), img);
+            }
+            if m.in_scene() {
+                self.in_scene.insert(m.name.to_ascii_lowercase());
             }
         }
         for f in &a.fonts {

@@ -629,7 +629,7 @@ mod tests {
                     timers.extend(hud.elem_text(s, e, now, &shell));
                 }
             }
-            let mut all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let all = hud.build(s, (1280.0, 960.0), now, None, &shell);
             let view = crate::cod2_world_hud::WorldView {
                 view_proj: glam::Mat4::from_scale(glam::Vec3::splat(1e-3)),
                 right: glam::Vec3::X,
@@ -638,10 +638,10 @@ mod tests {
             };
             let mut signs = Cod4Hud::signs(s, false, &|_| None, &|_| glam::Vec3::ZERO);
             let own = hud.draw_signs(s, &signs, &view);
-            let you = |q: &HudQuad| q.texture.contains("killcamindicator");
+            let you = |q: &&crate::fx::sim::FxQuad| *q.shader == *"headiconyouinkillcam";
             let me = |e: &&EntityState| in_killcam(snap) && Some(e.number()) == s.own_client();
             let alive = snap.entities.iter().filter(me).count();
-            assert_eq!(own.iter().filter(|q| you(q)).count(), alive);
+            assert_eq!(own.iter().filter(you).count(), alive);
             marked += alive;
             for p in &mut signs {
                 (p.you, p.eflags, p.icon) = (false, 0x20_0000, 0);
@@ -649,7 +649,6 @@ mod tests {
             let talking = hud.draw_signs(s, &signs, &view).len();
             let mates = signs.iter().filter(|p| p.team == p.viewer).count();
             assert_eq!(talking, mates, "a talk balloon over an enemy");
-            all.extend(own);
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()

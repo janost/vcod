@@ -1,6 +1,7 @@
 //! CoD2's sprites in the world (cod2-hud.md 19): the waypoint hudelems (`CG_Draw3dHudElems`, Mac
 //! 0x1e1ade) and the icons over players' heads (`CG_DrawPlayerSprites`, Mac 0x1cef3e). Their
-//! materials test no depth, so each is projected onto the screen under the 2D HUD.
+//! materials test no depth, so each is projected onto the screen under the 2D HUD. CoD4's, some
+//! of which do, draw in the scene ([`WorldView::scene_sprite`]).
 
 use std::collections::HashMap;
 
@@ -9,6 +10,7 @@ use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
 use vcod_cod2::{cs, es, ps};
 
+use crate::fx::sim::FxQuad;
 use crate::hud::HudQuad;
 use crate::hud::hudelem::{lerp, tween};
 
@@ -71,8 +73,8 @@ impl WorldView {
         self.view_proj * p.extend(1.0)
     }
 
-    /// The quad `sprite` draws, `None` behind the eye.
-    pub(crate) fn sprite(&self, at: Vec3, size: Size, rgba: [f32; 4], m: &str) -> Option<HudQuad> {
+    /// A sprite's corners in the world, from the top left clockwise; `None` behind the eye.
+    fn corners(&self, at: Vec3, size: Size) -> Option<[Vec3; 4]> {
         let c = self.clip(at);
         if c.w <= 0.0 {
             return None;
@@ -92,22 +94,39 @@ impl WorldView {
                 (r, at + Vec3::new(0.0, 0.0, r))
             }
         };
+        let (rx, uy) = (self.right * r, self.up * r);
+        Some([at - rx + uy, at + rx + uy, at + rx - uy, at - rx - uy])
+    }
+
+    /// The quad a sprite draws on the 2D layer, `m` its texture.
+    fn sprite(&self, at: Vec3, size: Size, rgba: [f32; 4], m: &str) -> Option<HudQuad> {
         let (w, h) = self.size;
         let screen = |p: Vec3| {
             let c = self.clip(p);
             [(c.x / c.w * 0.5 + 0.5) * w, (0.5 - c.y / c.w * 0.5) * h]
         };
-        let (rx, uy) = (self.right * r, self.up * r);
         Some(HudQuad {
-            verts: [
-                screen(at - rx + uy),
-                screen(at + rx + uy),
-                screen(at + rx - uy),
-                screen(at - rx - uy),
-            ],
+            verts: self.corners(at, size)?.map(screen),
             uvs: HudQuad::UNIT_UVS,
             rgba,
             texture: m.into(),
+        })
+    }
+
+    /// The quad a CoD4 sprite draws in the scene (cod4-hud.md 17.3).
+    pub(crate) fn scene_sprite(
+        &self,
+        at: Vec3,
+        size: Size,
+        rgba: [f32; 4],
+        material: &str,
+    ) -> Option<FxQuad> {
+        Some(FxQuad {
+            blast: 0,
+            verts: self.corners(at, size)?.map(|p| p.to_array()),
+            uvs: HudQuad::UNIT_UVS,
+            rgba,
+            shader: material.into(),
         })
     }
 }
@@ -178,14 +197,8 @@ pub(crate) struct Signs {
 }
 
 impl Signs {
-    /// `icon` names a head icon's material, `image` a material's texture.
-    pub(crate) fn draw(
-        &self,
-        view: &WorldView,
-        icon: &dyn Fn(i32) -> String,
-        image: &dyn Fn(&str) -> Option<String>,
-        out: &mut Vec<HudQuad>,
-    ) {
+    /// `icon` names a head icon's material, `put` draws a sprite in one.
+    pub(crate) fn draw(&self, icon: &dyn Fn(i32) -> String, put: &mut dyn FnMut(Vec3, Size, &str)) {
         let place = |offset: f32| match self.head {
             Some(h) => h + Vec3::Z * (offset + ABOVE_HEAD),
             None => self.origin + Vec3::Z * (offset + ABOVE_ORIGIN),
@@ -197,11 +210,9 @@ impl Signs {
         let mut offset = 0.0;
         let shown =
             self.icon_team == 0 || self.viewer == TEAM_SPECTATOR || self.viewer == self.icon_team;
-        if self.icon != 0
-            && shown
-            && let Some(m) = image(&icon(self.icon))
-        {
-            out.extend(view.sprite(place(0.0), world, [1.0; 4], &m));
+        let icon = (self.icon != 0 && shown).then(|| icon(self.icon));
+        if let Some(m) = icon.filter(|m| !m.is_empty()) {
+            put(place(0.0), world, &m);
             offset = STACK;
         }
         let ours = self.team == self.viewer || self.viewer == TEAM_SPECTATOR;
@@ -215,9 +226,7 @@ impl Signs {
         } else {
             return;
         };
-        if let Some(m) = image(material) {
-            out.extend(view.sprite(place(offset), size, [1.0; 4], &m));
-        }
+        put(place(offset), size, material);
     }
 }
 
@@ -241,7 +250,7 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
         let m = frame.configstrings.get(CS_HEAD_ICONS + n as usize);
         m.to_string()
     };
-    let image = |m: &str| (!m.is_empty()).then(|| m.to_string());
+    let mut put = |at: Vec3, size: Size, m: &str| out.extend(view.sprite(at, size, [1.0; 4], m));
     for e in frame.snap.entities.iter().filter(|e| e.etype == ET_PLAYER) {
         // The viewed body, seen from inside: `CG_PlayerFloatSprite` skips
         // it in the first person (`ps.pm_flags` 0xc00000 while following).
@@ -262,7 +271,7 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
             // cod2-hud.md 19.3.
             you: killcam && e.number as i32 == ps.own_client_num,
         };
-        signs.draw(view, &icon, &image, out);
+        signs.draw(&icon, &mut put);
     }
 }
 

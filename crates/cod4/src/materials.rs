@@ -191,8 +191,8 @@ pub fn compile(m: &MapMaterial) -> Material {
     out.entity_cull = st.cull == GfxCull::Back;
     out.depth_bias = match st.polygon_offset {
         0 => None,
-        1 => Some(PolygonOffset::Single),
-        _ => Some(PolygonOffset::Double),
+        1 => Some(PolygonOffset::Range),
+        _ => Some(PolygonOffset::RangeDouble),
     };
     // `mul.hlsl`, the multiply decals' shader as on CoD2.
     out.vertex_multiply = multiply && blend.is_some();
@@ -370,10 +370,7 @@ mod tests {
             state_bits: vec![bits],
             state_bits_entry: entries.clone(),
             draw_state: crate::state::draw_state(&entries, &[bits]),
-            caster_state: None,
-            constants: Vec::new(),
-            water: None,
-            order: Default::default(),
+            ..MapMaterial::default()
         }
     }
 
