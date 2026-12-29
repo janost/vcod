@@ -1,3 +1,5 @@
+//! The renderer's unit tests, which need no GPU.
+
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;

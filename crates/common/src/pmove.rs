@@ -3,7 +3,8 @@
 //!
 //! Q3/RTCW-derived player movement on top of `movetrace::MoveWorld`. Every
 //! constant's provenance: docs/research/cod11-mantle.md, "Movement
-//! constants and their provenance".
+//! constants and their provenance". The shared tunables sit here; `pmove/` splits along retail's
+//! functions and is re-exported, so every `pmove::X` path holds.
 
 use glam::Vec3;
 

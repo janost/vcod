@@ -1,3 +1,5 @@
+//! The ODE port's colliders against the clip map, and the brush worlds they are tested on.
+
 use glam::Vec3;
 
 use super::selfcol::{Bone, closest, self_pair};

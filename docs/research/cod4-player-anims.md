@@ -1118,9 +1118,8 @@ The ragdoll's world steps them (10.7).
   leaves is collided twice: 0x5a7a60 keeps no check count. VERIFIED (the
   instructions). 0x5a79b0 calls the brush collider only while the
   contacts have room; 0x59ed10 returns at once when they have none.
-  VERIFIED (the compares at 0x5a79bd, 0x59ed2a). vcod's `world_solids`
-  (cod4-gsc.md 3.6.1) sorts and dedups the brushes and triangles, which
-  the box collider keeps; the capsule's walk is its own.
+  VERIFIED (the compares at 0x5a79bd, 0x59ed2a). Every collider of vcod's
+  walks `ClipMap::world_pieces`.
 - **Brush faces.** A brush's faces are its six axial ones in 0x596ae0's
   order (`-x <= -mins.x`, `x <= maxs.x`, then y and z; face `i` reads
   `[i & 1][i >> 1]` of the brush's tables) and its sides. Each face's
@@ -1205,7 +1204,7 @@ The ragdoll's world steps them (10.7).
   capsule and world pair is reversed, as ODE's `dCreateGeomClass` sets a
   user class's colliders, is INFERRED; so the ported normals point out of
   the world into the capsule, as the joint pushing `b1` needs.
-- **The near callback** (0x5a5f20, `near_world`). Bodies joined by a
+- **The near callback** (0x5a5f20, `collide::near_contacts`). Bodies joined by a
   joint other than a contact do not collide (0x5a5f60..0x5a5f85). The
   collide has room for 0x80; none sets the lone body's state 2
   (0x5a612d). `mu` is `(friction1 + 0) + friction2` times

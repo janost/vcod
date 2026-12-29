@@ -2,7 +2,7 @@
 //! xmodel's skeleton and skinned mesh ([`model`]) and an xanim's tracks
 //! ([`clip`]), so the shared pose code (`animtree`, `animclock`,
 //! `playerpose`, `skeleton`) poses CoD4 bodies as it poses CoD1's and
-//! CoD2's. docs/research/cod4-player-anims.md.
+//! CoD2's. [`BodySource`] serves the player tree. docs/research/cod4-player-anims.md.
 
 use crate::assets::Assets;
 use crate::assets::model::{XAnim, XModel};

@@ -1,5 +1,6 @@
-//! The binaries are meant to sit inside the CoD 1.1 install next to
-//! `CoDMP.exe`, hence the executable-directory fallback.
+//! Where an install, the home path and the mod folders are, and paths from outside kept inside
+//! them. The binaries are meant to sit inside the CoD 1.1 install next to `CoDMP.exe`, hence the
+//! executable-directory fallback.
 
 use std::path::{Path, PathBuf};
 
