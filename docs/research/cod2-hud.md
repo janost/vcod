@@ -779,6 +779,10 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 `CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
 `CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
+Under `pm_type` 5 the view is the predicted `origin` and `viewangles` as they
+are, with no view height, and the function returns past `CG_CalcFov`. VERIFIED
+(0x1d3c9c, 0x1d4281..0x1d42e0).
+
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
 `0x284d4`, `AddLeanToPosition` (16, 20), and the floor 8 over the origin.
