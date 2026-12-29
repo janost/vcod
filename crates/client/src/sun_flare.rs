@@ -1,7 +1,8 @@
 //! The sun flare and the blind and glare screen washes of a `.sun` file
-//! (docs/research/cod11-shader-scripts.md section 8). Retail measures the flare
-//! by reading the depth buffer (0x4d9310); vcod uses the newest finished
-//! occlusion query, a frame or two old, and the fades absorb the lag.
+//! (docs/research/cod11-shader-scripts.md section 8, CoD2's in cod2-materials.md
+//! 9.16). CoD1 measures the flare by reading the depth buffer (0x4d9310); vcod uses
+//! the newest finished occlusion query, a frame or two old as CoD2's own, and the
+//! fades absorb the lag.
 
 use crate::renderer::gpu_util;
 use vcod_common::fguard;
@@ -10,13 +11,17 @@ use vcod_common::material::{Clamp, TexFilter};
 use bytemuck::Zeroable;
 use vcod_common::sun::{SunFade, SunFile};
 
-use crate::renderer::{DEPTH_FORMAT, Frame};
+use crate::renderer::{DEPTH_FORMAT, Frame, SCENE_FORMAT};
 use crate::texture_settings::TexSamplers;
 
 /// Window sizes are in 640-wide virtual pixels (0x568fe4 is 1/640).
 const VIRTUAL_WIDTH: f32 = 640.0;
+const VIRTUAL_HEIGHT: f32 = 480.0;
 /// The depth window is at most 65 pixels across (0x4d9310).
 const MAX_WINDOW: i32 = 65;
+/// CoD2's window, pixels at any size, and the depth its query tests at.
+const COD2_WINDOW: i32 = 16;
+const COD2_PROBE_DEPTH: f32 = 0.999;
 /// A new flare's first fade step is 10 ms (0x4d8ca0 backdates it).
 const FIRST_STEP_MS: f32 = 10.0;
 
@@ -24,6 +29,8 @@ const FIRST_STEP_MS: f32 = 10.0;
 /// 0x4e7be0 stores them.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FlareParams {
+    /// CoD2's rules (cod2-materials.md 9.16) in place of CoD1's.
+    pub cod2: bool,
     pub sprite_size: f32,
     pub min_size: f32,
     pub max_size: f32,
@@ -63,8 +70,9 @@ impl Wash {
 }
 
 impl FlareParams {
-    pub fn of(sf: &SunFile) -> Self {
+    pub fn of(sf: &SunFile, cod2: bool) -> Self {
         FlareParams {
+            cod2,
             sprite_size: sf.sprite_size,
             min_size: sf.flare_min_size,
             max_size: sf.flare_max_size,
@@ -174,6 +182,9 @@ pub struct FrameIn {
 
 impl FlareSim {
     pub fn step(&mut self, p: &FlareParams, f: &FrameIn) -> FrameOut {
+        if p.cod2 {
+            return self.step_cod2(p, f);
+        }
         let mut out = FrameOut::default();
         let scale = f.width / VIRTUAL_WIDTH;
         // A .sun file's size is unchecked: held where the window math
@@ -253,19 +264,78 @@ impl FlareSim {
             }
         }
         // 0x4e8270, every frame
-        let dt = self.wash_ms.map_or(FIRST_STEP_MS, |t| f.now_ms - t);
-        self.wash_ms = Some(f.now_ms);
+        let dt = self.wash_step(f.now_ms);
+        self.washes(p, f.dot, sun_vis, dt, &mut out);
+        out
+    }
+
+    /// `RB_DrawSun`'s query (0xdf038) and `RB_DrawSunPostEffects` (0xdeb08). Outside its band the
+    /// flare rests as it was, and a sun off the screen reads as covered.
+    fn step_cod2(&mut self, p: &FlareParams, f: &FrameIn) -> FrameOut {
+        let mut out = FrameOut::default();
+        let dt = self.wash_step(f.now_ms);
+        if !f.sun {
+            return out;
+        }
+        let r = COD2_WINDOW as f32 * 0.5;
+        let seen = |c: f32, size: f32| c + r > 0.0 && c - r < size;
+        out.query = (f.window)
+            .filter(|c| seen(c[0], f.width) && seen(c[1], f.height))
+            .map(|c| {
+                let rect = Rect {
+                    x: (c[0] - r).round() as i32,
+                    y: (c[1] - r).round() as i32,
+                    w: COD2_WINDOW,
+                    h: COD2_WINDOW,
+                };
+                (rect, COD2_WINDOW)
+            });
+        let vis = out.query.map_or(0.0, |_| f.measured);
+        if let Some(center) = f.window.filter(|_| f.dot > p.cos_min) {
+            let frac = band(f.dot, p.cos_min, p.cos_max);
+            let cur = self.flare.as_ref().map_or(0.0, |fl| fl.intensity);
+            let fl = Flare {
+                intensity: fade(cur, vis, p.fade_in_ms, p.fade_out_ms, dt),
+                last_ms: f.now_ms,
+                center,
+                // retail's share of each side is this at 4:3 and an ellipse on a wider window
+                half: (p.min_size + frac * p.max_size) * 0.5 * f.height / (2.0 * VIRTUAL_HEIGHT),
+                color: p.max_alpha * frac,
+            };
+            out.flare = (fl.intensity > 0.0).then_some(FlareDraw {
+                center,
+                half: fl.half,
+                color: fl.color,
+                intensity: fl.intensity,
+            });
+            self.flare = Some(fl);
+        }
+        self.washes(p, f.dot, vis, dt, &mut out);
+        // the quad's colour is bytes, cut and not rounded
+        for v in [&mut out.darken, &mut out.lighten] {
+            *v = (*v * 255.0).floor() / 255.0;
+        }
+        out
+    }
+
+    /// The time the washes step this frame.
+    fn wash_step(&mut self, now_ms: f32) -> f32 {
+        self.wash_ms
+            .replace(now_ms)
+            .map_or(FIRST_STEP_MS, |t| now_ms - t)
+    }
+
+    fn washes(&mut self, p: &FlareParams, dot: f32, sun_vis: f32, dt: f32, out: &mut FrameOut) {
         let wash = |cur: &mut f32, w: &Wash| {
             if w.max <= 0.0 {
                 return 0.0;
             }
-            let target = band(f.dot, w.cos_min, w.cos_max) * sun_vis;
+            let target = band(dot, w.cos_min, w.cos_max) * sun_vis;
             *cur = fade(*cur, target, w.fade_in_ms, w.fade_out_ms, dt);
             *cur * w.max
         };
         out.darken = wash(&mut self.blind, &p.blind);
         out.lighten = wash(&mut self.glare, &p.glare);
-        out
     }
 }
 
@@ -298,10 +368,12 @@ pub(crate) struct Pipelines {
 }
 
 impl Pipelines {
-    /// Into the scene's format at its sample count.
+    /// The probe into the scene's format at its sample count; the wash and the flare too, or
+    /// `after_post` into the 2D's pass.
     pub(crate) fn new(
         device: &wgpu::Device,
         (format, scene_samples): (wgpu::TextureFormat, u32),
+        after_post: bool,
     ) -> Self {
         let module = device.create_shader_module(wgpu::include_wgsl!("sun_flare.wgsl"));
         let tex_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -322,7 +394,8 @@ impl Pipelines {
             bind_group_layouts: &[],
             immediate_size: 0,
         });
-        let pipeline = |label, layout, fs, blend, write_mask, depth_compare| {
+        // no depth test: the 2D's pass, which has no depth and one sample
+        let pipeline = |label, layout, fs, blend, write_mask, depth: Option<_>| {
             device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
                 label: Some(label),
                 layout: Some(layout),
@@ -343,21 +416,21 @@ impl Pipelines {
                     entry_point: Some(fs),
                     compilation_options: Default::default(),
                     targets: &[Some(wgpu::ColorTargetState {
-                        format,
+                        format: depth.map_or(SCENE_FORMAT, |_| format),
                         blend,
                         write_mask,
                     })],
                 }),
                 primitive: wgpu::PrimitiveState::default(),
-                depth_stencil: Some(wgpu::DepthStencilState {
+                depth_stencil: depth.map(|compare| wgpu::DepthStencilState {
                     format: DEPTH_FORMAT,
                     depth_write_enabled: Some(false),
-                    depth_compare: Some(depth_compare),
+                    depth_compare: Some(compare),
                     stencil: Default::default(),
                     bias: Default::default(),
                 }),
                 multisample: wgpu::MultisampleState {
-                    count: scene_samples,
+                    count: depth.map_or(1, |_| scene_samples),
                     mask: !0,
                     alpha_to_coverage_enabled: false,
                 },
@@ -380,8 +453,9 @@ impl Pipelines {
             "fs_wash",
             None,
             wgpu::ColorWrites::empty(),
-            wgpu::CompareFunction::LessEqual,
+            Some(wgpu::CompareFunction::LessEqual),
         );
+        let over = (!after_post).then_some(wgpu::CompareFunction::Always);
         // state 0x10062: GL_ONE, GL_ONE_MINUS_SRC_ALPHA, no depth test
         let wash = pipeline(
             "sun wash pipeline",
@@ -389,16 +463,17 @@ impl Pipelines {
             "fs_wash",
             blend(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha),
             wgpu::ColorWrites::ALL,
-            wgpu::CompareFunction::Always,
+            over,
         );
-        // the stock flare blocks and `flareShader`: `blendFunc gl_src_alpha gl_one`
+        // the stock flare blocks and `flareShader`: `blendFunc gl_src_alpha gl_one`; CoD2's
+        // materials say One One, and their images have no alpha
         let flare = pipeline(
             "sun flare pipeline",
             &textured,
             "fs_flare",
             blend(wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::One),
             wgpu::ColorWrites::ALL,
-            wgpu::CompareFunction::Always,
+            over,
         );
         Pipelines {
             probe,
@@ -442,7 +517,7 @@ impl SunFlareGpu {
         image: &wgpu::TextureView,
         samplers: &TexSamplers,
     ) -> Self {
-        let pipes = Pipelines::new(device, (format, scene_samples));
+        let pipes = Pipelines::new(device, (format, scene_samples), params.cod2);
         let image_view = image.clone();
         let image = image_group(device, &pipes.image_layout, &image_view, samplers);
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
@@ -522,6 +597,10 @@ impl SunFlareGpu {
                 sun,
             },
         );
+        if self.params.cod2 && out.query.is_none() {
+            // CoD2 asks every frame, and off the screen no pixel passes
+            self.measured = 0.0;
+        }
         let slot = self.readbacks.iter().position(|rb| rb.back.is_free());
         self.issued = None;
         let mut quads = [[Vert::zeroed(); 6]; QUADS];
@@ -530,7 +609,12 @@ impl SunFlareGpu {
             self.issued = Some((slot, samples));
             let (x0, y0) = (rect.x as f32, rect.y as f32);
             let (x1, y1) = (x0 + rect.w as f32, y0 + rect.h as f32);
-            quads[0] = quad([x0, y0, x1, y1], 1.0, [0.0; 4], width, height);
+            let z = if self.params.cod2 {
+                COD2_PROBE_DEPTH
+            } else {
+                1.0
+            };
+            quads[0] = quad([x0, y0, x1, y1], z, [0.0; 4], width, height);
         }
         self.draw_wash = out.darken != 0.0 || out.lighten != 0.0;
         if self.draw_wash {
@@ -550,6 +634,12 @@ impl SunFlareGpu {
                 width,
                 height,
             );
+            if self.params.cod2 {
+                // `RB_TessSunBillboard`: s runs down the screen and t to the left
+                for v in &mut quads[2] {
+                    v.uv = [1.0 - v.uv[1], 1.0 - v.uv[0]];
+                }
+            }
         }
         queue.write_buffer(&self.verts, 0, bytemuck::cast_slice(&quads));
     }
@@ -570,27 +660,40 @@ impl SunFlareGpu {
         self.issued.is_some()
     }
 
-    /// The probe (query 0 of the renderer's flare queries), the wash, then the
-    /// flare, in 0x4d9770's order, after every 3D draw.
-    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
-        if self.issued.is_none() && !self.draw_wash && !self.draw_flare {
+    /// [`Self::draw`] goes over the glow, into the 2D's pass, as CoD2's does.
+    pub fn after_post(&self) -> bool {
+        self.params.cod2
+    }
+
+    /// The probe (query 0 of the renderer's flare queries), after every 3D draw.
+    pub fn probe(&self, pass: &mut wgpu::RenderPass<'_>) {
+        if self.issued.is_none() {
             return;
         }
         pass.set_vertex_buffer(0, self.verts.slice(..));
-        if self.issued.is_some() {
-            pass.set_pipeline(&self.pipes.probe);
-            pass.begin_occlusion_query(0);
-            pass.draw(0..6, 0..1);
-            pass.end_occlusion_query();
-        }
-        if self.draw_wash {
+        pass.set_pipeline(&self.pipes.probe);
+        pass.begin_occlusion_query(0);
+        pass.draw(0..6, 0..1);
+        pass.end_occlusion_query();
+    }
+
+    /// The wash, then the flare (0x4d9770); CoD2's flare comes first.
+    pub fn draw(&self, pass: &mut wgpu::RenderPass<'_>) {
+        pass.set_vertex_buffer(0, self.verts.slice(..));
+        let wash = |pass: &mut wgpu::RenderPass<'_>| {
             pass.set_pipeline(&self.pipes.wash);
             pass.draw(6..12, 0..1);
+        };
+        if self.draw_wash && !self.params.cod2 {
+            wash(pass);
         }
         if self.draw_flare {
             pass.set_pipeline(&self.pipes.flare);
             pass.set_bind_group(0, &self.image, &[]);
             pass.draw(12..18, 0..1);
+        }
+        if self.draw_wash && self.params.cod2 {
+            wash(pass);
         }
     }
 
@@ -673,7 +776,15 @@ mod tests {
              r_sunglare_fadein \".5\"\nr_sunglare_fadeout \"3\"\n",
             "x",
         );
-        FlareParams::of(&sf.expect("mp_harbor.sun sets every cvar"))
+        FlareParams::of(&sf.expect("mp_harbor.sun sets every cvar"), false)
+    }
+
+    /// The same file under CoD2's rules.
+    fn cod2() -> FlareParams {
+        FlareParams {
+            cod2: true,
+            ..harbor()
+        }
     }
 
     fn frame(now_ms: f32, dot: f32, window: Option<[f32; 2]>, measured: f32) -> FrameIn {
@@ -706,6 +817,15 @@ mod tests {
         assert_eq!(out.query, None);
         assert_eq!(out.flare.expect("fading").intensity, 0.75);
         assert!(sim.glare < 1.0 && sim.blind < 1.0);
+        // CoD2's r_drawSun 0 draws nothing at once
+        let mut sim = FlareSim::default();
+        sim.step(&cod2(), &frame(1000.0, 1.0, Some(c), 1.0));
+        sim.step(&cod2(), &frame(2000.0, 1.0, Some(c), 1.0));
+        let off = FrameIn {
+            sun: false,
+            ..frame(2250.0, 1.0, Some(c), 1.0)
+        };
+        assert_eq!(sim.step(&cod2(), &off), FrameOut::default());
     }
 
     #[test]
@@ -751,6 +871,20 @@ mod tests {
         let out = sim.step(&p, &frame(2000.0, 1.0, Some(c), 1.0));
         assert_eq!(out.flare.expect("drawn").intensity, 1.0);
         assert!((out.darken - 0.3).abs() < 1e-6 && (out.lighten - 0.1).abs() < 1e-6);
+        // CoD2: 16 pixels whatever the disc, a flare half CoD1's size that keeps its shape on a
+        // wide window, a hidden one's time counted
+        let mut sim = FlareSim::default();
+        let wide = |now_ms| FrameIn {
+            width: 1706.0,
+            ..frame(now_ms, 1.0, Some(c), 1.0)
+        };
+        let out = sim.step(&cod2(), &wide(1000.0));
+        let (rect, n) = out.query.expect("on screen");
+        assert_eq!((n, rect.x, rect.y, rect.w), (16, 640 - 8, 480 - 8, 16));
+        assert_eq!(out.flare.expect("drawn").half, 6.0 + 300.0);
+        let out = sim.step(&cod2(), &wide(2000.0));
+        assert_eq!(out.flare.expect("drawn").intensity, 1.0);
+        assert_eq!((out.darken, out.lighten), (76.0 / 255.0, 25.0 / 255.0));
     }
 
     #[test]
@@ -779,6 +913,14 @@ mod tests {
         assert_eq!(out.query, None);
         assert_eq!(out.flare.expect("fading").intensity, 0.75);
         assert_eq!(out.lighten, sim.glare * 0.1);
+        // CoD2's flare is gone at once, and back as bright as it was
+        let mut sim = FlareSim::default();
+        sim.step(&cod2(), &frame(0.0, 1.0, Some(c), 1.0));
+        sim.step(&cod2(), &frame(500.0, 1.0, Some(c), 1.0));
+        let out = sim.step(&cod2(), &frame(1250.0, -0.5, None, 1.0));
+        assert_eq!((out.query, out.flare), (None, None));
+        let out = sim.step(&cod2(), &frame(1260.0, 1.0, Some(c), 1.0));
+        assert!((out.flare.expect("in the band").intensity - 0.52).abs() < 1e-6);
     }
 
     #[test]
@@ -792,5 +934,12 @@ mod tests {
         let out = sim.step(&p, &frame(510.0, 0.5, Some([-200.0, 480.0]), 0.0));
         assert_eq!(out.query, None);
         assert!(out.flare.expect("still added").intensity > 0.5);
+        // CoD2 reads it as covered
+        let mut sim = FlareSim::default();
+        sim.step(&cod2(), &frame(0.0, 1.0, Some([640.0, 480.0]), 1.0));
+        sim.step(&cod2(), &frame(1000.0, 1.0, Some([640.0, 480.0]), 1.0));
+        let out = sim.step(&cod2(), &frame(1500.0, 0.5, Some([-200.0, 480.0]), 1.0));
+        assert_eq!(out.query, None);
+        assert_eq!(out.flare.expect("fading").intensity, 0.5);
     }
 }
