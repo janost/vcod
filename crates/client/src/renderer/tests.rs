@@ -1,4 +1,4 @@
-//! The renderer's unit tests, which need no GPU.
+//! The renderer's unit tests, a few of them on a headless renderer.
 
 use super::*;
 use glam::Mat4;
