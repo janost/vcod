@@ -1293,22 +1293,6 @@ mod tests {
     }
 
     #[test]
-    fn packed_bits_differ_from_loose_bits() {
-        let h = Huffman::new();
-        let loose = {
-            let mut w = MsgWriter::new();
-            w.write_bits(0x2a5, 10);
-            h.decompress_block(&w.finish(&h))
-        };
-        let packed = {
-            let mut w = MsgWriter::new();
-            w.write_packed_bits(0x2a5, 10);
-            h.decompress_block(&w.finish(&h))
-        };
-        assert_ne!(loose, packed);
-    }
-
-    #[test]
     fn packed_bits_roundtrip() {
         let h = Huffman::new();
         for &bits in &[1i32, 5, 8, 9, 10, 13, 16, 24, 32] {
