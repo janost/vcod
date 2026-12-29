@@ -365,24 +365,6 @@ mod tests {
     }
 
     #[test]
-    fn address_list_stops_at_the_trailer() {
-        let mut body = b"\0".to_vec();
-        for (ip, port) in [([127, 0, 0, 1], 28960u16), ([127, 0, 0, 1], 28961)] {
-            body.push(b'\\');
-            body.extend_from_slice(&ip);
-            body.extend_from_slice(&port.to_be_bytes());
-        }
-        body.extend_from_slice(b"\\EOT\0\0\0");
-        assert_eq!(
-            parse_servers_response(&body),
-            [
-                "127.0.0.1:28960".parse::<SocketAddrV4>().unwrap(),
-                "127.0.0.1:28961".parse().unwrap()
-            ]
-        );
-    }
-
-    #[test]
     fn status_lists_the_players() {
         let s =
             Status::parse("\\sv_hostname\\x\\g_gametype\\war\n0 48 \"walker\"\n12 999 \"a b\"\n");

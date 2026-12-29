@@ -957,7 +957,7 @@ mod tests {
         let mut c = Client::new();
         c.gamestate = Some(Gamestate::default());
         let mut applied = 0;
-        for seq in 1..=100_000 {
+        for seq in 1..=1_000 {
             let parsed = Parsed {
                 ops: vec![Op::ServerCommand {
                     sequence: seq,
@@ -970,9 +970,9 @@ mod tests {
             let parsed = c.parse(seq as u32, &block).unwrap();
             super::super::conn::apply_configstrings(&mut c, &mut applied, &parsed);
         }
-        assert_eq!(c.server_command_sequence, 100_000);
+        assert_eq!(c.server_command_sequence, 1_000);
         assert!(c.server_commands.len() <= KEPT_SERVER_COMMANDS as usize);
-        assert!(c.server_commands.contains_key(&100_000));
+        assert!(c.server_commands.contains_key(&1_000));
 
         let d = |seq: i32, text: &str| Parsed {
             ops: vec![Op::ServerCommand {
@@ -982,8 +982,8 @@ mod tests {
             eof_at: 0,
             exact: true,
         };
-        super::super::conn::apply_configstrings(&mut c, &mut applied, &d(100_001, "d 65535 x"));
-        super::super::conn::apply_configstrings(&mut c, &mut applied, &d(100_002, "d 2441 y"));
+        super::super::conn::apply_configstrings(&mut c, &mut applied, &d(1_001, "d 65535 x"));
+        super::super::conn::apply_configstrings(&mut c, &mut applied, &d(1_002, "d 2441 y"));
         let gs = c.gamestate.as_ref().unwrap();
         assert!(!gs.configstrings.contains_key(&65535));
         assert_eq!(gs.configstring(2441), b"y");

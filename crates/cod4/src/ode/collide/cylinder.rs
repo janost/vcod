@@ -9,18 +9,11 @@
 
 use glam::Vec3;
 
-use super::ContactGeom;
-use super::cull;
-use super::poly::clip;
-use super::world::Pieces;
-use crate::collision::{BrushFaces, Piece};
-use crate::ode::math::{M3, V3, cross, dot, neg, sub};
-use crate::ode::phys::normalize;
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use super::poly::{contacts, edge_plane, turns_against};
+use super::world::{Pieces, walk};
+use super::{ContactGeom, Out, cull};
+use crate::collision::BrushFaces;
+use crate::ode::math::{M3, V3, cross, dot, fmax, neg, normalize, sub, w};
 
 /// `sqrt(2)` as the double at 0x70ba88.
 const SQRT2: f64 = 1.414_214_015_007_019;
@@ -90,7 +83,7 @@ impl Cylinder {
     /// `max(r, h)` (0x4093c0) times the double sqrt(2) grown by 1 round the
     /// centre.
     pub fn bounds(&self) -> (Vec3, Vec3) {
-        let e = (w(crate::ode::phys::fmax(self.radius, self.half_height)) * SQRT2) as f32;
+        let e = (w(fmax(self.radius, self.half_height)) * SQRT2) as f32;
         let e1 = w(e) + 1.0;
         let c = self.centre;
         (
@@ -107,29 +100,6 @@ struct Best {
     depth: f32,
     code: usize,
     axis: V3,
-}
-
-/// The contacts a collide gives (the list 0x5973e0 adds to: room for
-/// `max`).
-struct Out<'a> {
-    v: &'a mut Vec<ContactGeom>,
-    max: usize,
-}
-
-impl Out<'_> {
-    /// 0x5973e0: nothing once full; false once the contact made it full.
-    fn add(&mut self, pos: V3, normal: V3, depth: f32, surface: u32) -> bool {
-        if self.v.len() >= self.max {
-            return false;
-        }
-        self.v.push(ContactGeom {
-            pos,
-            normal,
-            depth,
-            surface,
-        });
-        self.v.len() < self.max
-    }
 }
 
 /// `p - q` turned by `t` from `q`, each part stored: `(p - q) t + q`
@@ -314,39 +284,6 @@ fn sat(cy: &Cylinder, plane: Plane, poly: &[V3], best: &mut Best) -> bool {
     true
 }
 
-/// 0x5974b0: 2 when no two edges from the first corner span over 0.01
-/// squared, else 1 when they wind clockwise round `n`, 0 otherwise.
-fn orient(poly: &[V3], n: V3) -> u8 {
-    let k = poly.len();
-    if k < 3 {
-        return 2;
-    }
-    let e0 = sub(poly[1], poly[0]);
-    for i in 1..k - 1 {
-        let c = cross(e0, sub(poly[i + 1], poly[i]));
-        if w(dot(c, c)) > w(0.01f32) {
-            return u8::from(dot(n, c) < 0.0);
-        }
-    }
-    2
-}
-
-/// 0x5975e0: the plane through `b` of the edge `b` to `a` facing out of the polygon (`n x d` when
-/// it winds clockwise, else `d x n`, not normalized); `None` for an edge or a normal under 0.1
-/// squared (0x70b040).
-fn edge_plane(a: V3, b: V3, n: V3, clockwise: bool) -> Option<Plane> {
-    const MIN: f64 = 0.100_000_001_490_116_12;
-    let d = sub(a, b);
-    if w(dot(d, d)) < MIN {
-        return None;
-    }
-    let m = if clockwise { cross(n, d) } else { cross(d, n) };
-    if w(dot(m, m)) < MIN {
-        return None;
-    }
-    Some((m, dot(b, m)))
-}
-
 /// 0x597700: the segment `q`..`p` cut to the plane's back (`n . x - d` at
 /// most 0); false when both ends lie in front.
 fn clip_seg(pl: Plane, q: &mut V3, p: &mut V3) -> bool {
@@ -372,13 +309,12 @@ fn clip_seg(pl: Plane, q: &mut V3, p: &mut V3) -> bool {
 /// from each corner to the next); false when the polygon has no area or
 /// an edge leaves nothing.
 fn seg_in_poly(poly: &[V3], n: V3, q: &mut V3, p: &mut V3) -> bool {
-    let o = orient(poly, n);
-    if o == 2 {
+    let Some(against) = turns_against(poly, n) else {
         return false;
-    }
+    };
     for k in 0..poly.len() {
         let j = (k + 1) % poly.len();
-        if let Some(pl) = edge_plane(poly[j], poly[k], n, o == 1)
+        if let Some(pl) = edge_plane(poly[k], poly[j], n, against)
             && !clip_seg(pl, q, p)
         {
             return false;
@@ -387,32 +323,11 @@ fn seg_in_poly(poly: &[V3], n: V3, q: &mut V3, p: &mut V3) -> bool {
     true
 }
 
-/// 0x597e70: `pts` cut by each edge of `poly` in turn (0x5975e0 from the
-/// corner before to each), empty once fewer than three corners stay.
-fn poly_in_poly(mut pts: Vec<V3>, poly: &[V3], n: V3) -> Vec<V3> {
-    let o = orient(poly, n);
-    if o == 2 {
-        return Vec::new();
-    }
-    let k = poly.len();
-    for i in 0..k {
-        let prev = if i == 0 { k - 1 } else { i - 1 };
-        if let Some(pl) = edge_plane(poly[i], poly[prev], n, o == 1) {
-            let c = clip(&mut pts, pl);
-            pts.truncate(c);
-            if c < 3 {
-                return Vec::new();
-            }
-        }
-    }
-    pts
-}
-
 /// 0x59ee60: a contact at `p` when it lies on the plane's back.
 fn plane_contact(out: &mut Out, pl: Plane, p: V3, normal: V3, surface: u32) {
     let depth = (w(pl.1) - w(dot(p, pl.0))) as f32;
     if depth >= 0.0 {
-        out.add(p, normal, depth, surface);
+        out.push(p, normal, depth, surface);
     }
 }
 
@@ -479,12 +394,7 @@ fn cap(cy: &Cylinder, (n, d): Plane, poly: &[V3], surface: u32, out: &mut Out) {
         std::array::from_fn(|k| ((w(cs) * w(x[k]) + w(cc[k])) + w(sn) * w(v[k])) as f32)
     })
     .collect();
-    for q in poly_in_poly(rim, poly, n) {
-        let depth = (w(d) - w(dot(n, q))) as f32;
-        if depth > 0.0 && !out.add(q, nn, depth, surface) {
-            return;
-        }
-    }
+    contacts(out, rim, poly, (n, d), nn, surface);
 }
 
 /// 0x59eeb0: the segment `s`..`e` cut to the infinite cylinder round the
@@ -582,10 +492,10 @@ fn axis_arm(cy: &Cylinder, (n, _): Plane, poly: &[V3], surface: u32, out: &mut O
         let s = (w(dot(p, a)) - w(ac)) as f32;
         if t >= 0.0 || t.is_nan() {
             if -h <= s || s.is_nan() {
-                out.add(p, neg(a), (w(s) + w(h)) as f32, surface);
+                out.push(p, neg(a), (w(s) + w(h)) as f32, surface);
             }
         } else if !(h < s) {
-            out.add(p, a, (w(h) - w(s)) as f32, surface);
+            out.push(p, a, (w(h) - w(s)) as f32, surface);
         }
     }
 }
@@ -683,7 +593,7 @@ fn rim_arm(cy: &Cylinder, p0: V3, p1: V3, best: &Best, surface: u32, out: &mut O
     for x in [q, p] {
         let depth = (w(dot(x, b)) - w(k1)) as f32;
         if !(depth < 0.0) {
-            out.add(x, b, depth, surface);
+            out.push(x, b, depth, surface);
         }
     }
 }
@@ -723,9 +633,9 @@ fn polygon(cy: &Cylinder, pl: Plane, poly: &[V3], surface: u32, out: &mut Out) {
                 // 0x5a0ef0: the edge's point nearest the axis.
                 let e = sub(poly[(j + 1) % k], poly[j]);
                 let (_, s2) = nearest(cy.a(), poly[j], e, cy.centre);
-                out.add(mad(e, s2, poly[j]), best.axis, best.depth, surface);
+                out.push(mad(e, s2, poly[j]), best.axis, best.depth, surface);
             } else if j - k < k {
-                out.add(poly[j - k], best.axis, best.depth, surface);
+                out.push(poly[j - k], best.axis, best.depth, surface);
             } else {
                 let i = (j - 2 * k) >> 1;
                 rim_arm(cy, poly[i], poly[(i + 1) % k], &best, surface, out);
@@ -798,24 +708,16 @@ pub fn tris(
     }
 }
 
-/// The class 13 geom against the world (0x5a95a0 into 0x5a8110): the walk round
-/// [`Cylinder::bounds`] under `mask`, a brush only while there is room (0x5a79b0). Each normal
-/// points out of the world into the cylinder.
+/// `dCollide(o1 = the cylinder geom (class 13), o2 = the world)` (0x5a95a0): the [`walk`]
+/// round [`Cylinder::bounds`].
 pub fn collide_world(world: &dyn Pieces, cy: &Cylinder, mask: u32, max: usize) -> Vec<ContactGeom> {
-    let (lo, hi) = cy.bounds();
-    let mut out = Vec::new();
-    for piece in world.pieces(Vec3::from(cy.centre), lo, hi, mask) {
-        match piece {
-            Piece::Brush(b) => {
-                if out.len() < max {
-                    brush(&mut out, max, cy, &world.brush(b));
-                }
-            }
-            Piece::Tris { tris: t, surface } => tris(&mut out, max, cy, &t, surface),
-        }
-    }
-    for c in &mut out {
-        c.normal = neg(c.normal);
-    }
-    out
+    walk(
+        world,
+        cy.centre,
+        cy.bounds(),
+        mask,
+        max,
+        |out, f| brush(out, max, cy, f),
+        |out, t, surface| tris(out, max, cy, t, surface),
+    )
 }

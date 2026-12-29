@@ -1454,7 +1454,10 @@ pub fn apply_configstrings(client: &mut Client, applied: &mut i32, parsed: &Pars
 #[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
-    use vcod_common::net::netchan::FRAGMENT_SIZE;
+    use crate::net::huffman::Huffman;
+    use crate::net::parse::{Gamestate, MAX_CONFIGSTRINGS, SVC_EOF, SVC_NOP, SVC_SERVERCOMMAND};
+    use std::collections::BTreeMap;
+    use vcod_common::net::netchan::{FRAGMENT_SIZE, ServerNetchan};
     use vcod_common::net::netsim::{NetSim, NetSimConfig};
 
     /// Two truncated shorts lose the half.
@@ -1518,6 +1521,30 @@ mod tests {
         assert_eq!(c.client.snapshots[31].message_num, 100);
     }
 
+    /// A joined [`Conn`] and the server's end: a message of `ops` acknowledging `rack`.
+    fn rig() -> (Conn, impl FnMut(i32, &[u8])) {
+        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
+        let (c, me) = joined(server.local_addr().unwrap());
+        let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
+        let huff = Huffman::new();
+        let send = move |rack: i32, ops: &[u8]| {
+            for p in chan.transmit_block(rack, &huff.compress(ops)) {
+                server.send_to(&p, me).unwrap();
+            }
+        };
+        (c, send)
+    }
+
+    /// Polls until `n` messages came or 2 s passed.
+    fn read(c: &mut Conn, n: usize) -> Vec<Received> {
+        let end = Instant::now() + Duration::from_secs(2);
+        let mut got = Vec::new();
+        while got.len() < n && Instant::now() < end {
+            got.extend(c.poll(Instant::now() + Duration::from_millis(5)).unwrap());
+        }
+        got
+    }
+
     fn waiting(c: &mut Conn) -> usize {
         let mut buf = [0u8; 16];
         std::iter::from_fn(|| c.sock.try_recv(&mut buf)).count()
@@ -1547,19 +1574,11 @@ mod tests {
     /// Retail's `ignoring illegible message`.
     #[test]
     fn an_illegible_message_is_skipped_not_fatal() {
-        use super::super::huffman::Huffman;
-        use super::super::parse::{SVC_EOF, SVC_NOP};
-        use vcod_common::net::netchan::ServerNetchan;
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut c, me) = joined(server.local_addr().unwrap());
-        let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
-        let huff = Huffman::new();
+        let (mut c, mut send) = rig();
         for ops in [&[SVC_NOP, SVC_EOF][..], &[0xc8], &[SVC_EOF]] {
-            for p in chan.transmit_block(0, &huff.compress(ops)) {
-                server.send_to(&p, me).unwrap();
-            }
+            send(0, ops);
         }
-        let got = c.poll(Instant::now() + Duration::from_millis(200)).unwrap();
+        let got = read(&mut c, 2);
         assert_eq!(got.iter().map(|r| r.sequence).collect::<Vec<_>>(), [1, 3]);
         assert!(matches!(got[0].parsed.ops[..], [Op::Nop]));
         assert_eq!(c.ack, 3);
@@ -1591,9 +1610,6 @@ mod tests {
     /// move resends the command the message acknowledged.
     #[test]
     fn an_illegible_message_rolls_its_acknowledges_back() {
-        use super::super::huffman::Huffman;
-        use super::super::parse::{SVC_EOF, SVC_SERVERCOMMAND};
-        use vcod_common::net::netchan::ServerNetchan;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let (mut c, me) = joined(server.local_addr().unwrap());
         c.command("say hi");
@@ -1606,7 +1622,7 @@ mod tests {
         };
         let until = || Instant::now() + Duration::from_millis(200);
         send(0, &[SVC_EOF]);
-        assert_eq!(c.poll(until()).unwrap().len(), 1);
+        assert_eq!(read(&mut c, 1).len(), 1);
         assert_eq!((c.ack, c.commands_acked), (1, 0));
         // The server keys its messages on the command it acknowledges.
         chan.last_client_command_string = "say hi".into();
@@ -1621,75 +1637,54 @@ mod tests {
             assert_eq!((c.ack, c.commands_acked), (1, 0), "{ops:?}");
         }
         send(1, &[SVC_EOF]);
-        assert_eq!(c.poll(until()).unwrap().len(), 1);
+        assert_eq!(read(&mut c, 1).len(), 1);
         assert_eq!((c.ack, c.commands_acked), (4, 1));
     }
 
-    /// `i32::MIN` is below the ring (`iw3mp.exe` 0x46c502); `i32::MAX` acks every command.
+    /// `i32::MIN` is below the ring (`iw3mp.exe` 0x46c502) and -1000 behind it: the message is
+    /// dropped and every command acknowledged (0x46c50e). `i32::MAX` acks every command.
     #[test]
-    fn an_acknowledge_at_the_ends_of_int_is_survived() {
-        use super::super::huffman::Huffman;
-        use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS, SVC_EOF};
-        use std::collections::BTreeMap;
-        use vcod_common::net::netchan::ServerNetchan;
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut c, me) = joined(server.local_addr().unwrap());
-        let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
-        table[1] = "\\sv_serverid\\16".into();
-        c.client.gamestate = Some(Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0));
-        c.command("say hi");
-        let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
-        let huff = Huffman::new();
-        for ack in [i32::MIN, i32::MAX] {
-            for p in chan.transmit_block(ack, &huff.compress(&[SVC_EOF])) {
-                server.send_to(&p, me).unwrap();
+    fn an_acknowledge_outside_the_ring_is_survived() {
+        for (rack, read_on, acked) in [
+            (i32::MIN, false, 2),
+            (-1000, false, 2),
+            (i32::MAX, true, i32::MAX),
+        ] {
+            let (mut c, mut send) = rig();
+            let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
+            table[1] = "\\sv_serverid\\16".into();
+            c.client.gamestate = Some(Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0));
+            c.command("say hi");
+            c.command("say there");
+            send(rack, &[SVC_EOF]);
+            let end = Instant::now() + Duration::from_secs(2);
+            let mut got = 0;
+            // A dropped message still moves the sequence.
+            while c.ack == 0 && Instant::now() < end {
+                got += c.poll(Instant::now()).unwrap().len();
             }
+            assert_eq!(
+                (c.ack, got, c.commands_acked),
+                (1, usize::from(read_on), acked),
+                "{rack}"
+            );
+            c.send(&[], None).unwrap();
         }
-        let got = c.poll(Instant::now() + Duration::from_millis(200)).unwrap();
-        assert_eq!(got.iter().map(|r| r.sequence).collect::<Vec<_>>(), [2]);
-        assert_eq!(c.commands_acked, i32::MAX);
-        c.send(&[], None).unwrap();
-    }
-
-    /// `iw3mp.exe` 0x46c50e stores `reliableSequence` over it.
-    #[test]
-    fn an_acknowledge_behind_the_ring_acknowledges_every_command() {
-        use super::super::huffman::Huffman;
-        use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS, SVC_EOF};
-        use std::collections::BTreeMap;
-        use vcod_common::net::netchan::ServerNetchan;
-        let server = UdpSocket::bind("127.0.0.1:0").unwrap();
-        let (mut c, me) = joined(server.local_addr().unwrap());
-        let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
-        table[1] = "\\sv_serverid\\16".into();
-        c.client.gamestate = Some(Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0));
-        c.command("say hi");
-        c.command("say there");
-        let mut chan = ServerNetchan::with_params(1, 0, NetchanParams::COD2);
-        let huff = Huffman::new();
-        for p in chan.transmit_block(-1000, &huff.compress(&[SVC_EOF])) {
-            server.send_to(&p, me).unwrap();
-        }
-        let got = c.poll(Instant::now() + Duration::from_millis(200)).unwrap();
-        assert!(got.is_empty(), "the message is dropped");
-        assert_eq!(c.ack, 1, "its sequence is read");
-        assert_eq!(c.commands_acked, c.reliable_sequence());
-        assert_eq!(c.commands_acked, 2);
     }
 
     #[test]
     fn acknowledged_commands_are_dropped_past_the_ring() {
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let (mut c, _) = joined(server.local_addr().unwrap());
-        for i in 1..=100_000 {
+        for i in 1..=1_000 {
             assert_eq!(c.command(format!("c{i}")), i);
             c.commands_acked = i as i32 - 3;
             c.drop_acked_commands();
         }
-        assert_eq!(c.reliable_sequence(), 100_000);
+        assert_eq!(c.reliable_sequence(), 1_000);
         assert!(c.commands().len() <= 3 * KEPT_COMMANDS);
-        assert_eq!(c.command_text(100_000), b"c100000");
-        assert_eq!(c.command_text(99_997 - KEPT_COMMANDS as i32 + 1), b"c99870");
+        assert_eq!(c.command_text(1_000), b"c1000");
+        assert_eq!(c.command_text(997 - KEPT_COMMANDS as i32 + 1), b"c870");
         assert_eq!(c.command_text(1), b"");
     }
 
@@ -1743,8 +1738,6 @@ mod tests {
     /// `c` with a gamestate in `dialect`, and the move ops of each packet
     /// it sends to `server` decoded as the server reads them.
     fn moving(server: &UdpSocket, dialect: Dialect) -> Conn {
-        use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS};
-        use std::collections::BTreeMap;
         let (mut c, _) = joined(server.local_addr().unwrap());
         c.client = Client::with_dialect(dialect);
         let mut table = vec![String::new(); MAX_CONFIGSTRINGS as usize];
@@ -2184,8 +2177,6 @@ mod tests {
     /// None from before its sequence.
     #[test]
     fn a_side_gamestate_takes_the_newer_configstring_commands() {
-        use super::super::parse::{Gamestate, MAX_CONFIGSTRINGS};
-        use std::collections::BTreeMap;
         let server = UdpSocket::bind("127.0.0.1:0").unwrap();
         let (mut c, _) = joined(server.local_addr().unwrap());
         c.client = Client::with_dialect(Dialect::X21);

@@ -760,7 +760,7 @@ impl Physics {
             } else {
                 let view_yaw = input.driver.map_or(0.0, |d| d.view[1]);
                 let d = angle_subtract(view_yaw, s.prev_angles.y);
-                let t = fguard::clamp((f64::from(d) / f64::from(STEP)) as f32, -rot, rot);
+                let t = fguard::clamp(d / STEP, -rot, rot);
                 aa.y = (t - yr) / STEP;
             }
         } else {

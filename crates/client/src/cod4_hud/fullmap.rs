@@ -94,11 +94,12 @@ impl Cod4Hud {
                 let t = self.menu_text(t, shell);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
-                let tw = font::measure(f, &t, px);
-                let fh = text_height(it.text_scale);
-                let [tx, base] = crate::cod4_menu::text_origin(it, it.rect, tw, fh);
+                let tw = text_width(f, &t, it.text_scale);
+                let ascent = f.ascent(px);
+                let th = text_height(it.text_scale);
+                let [tx, base] = crate::cod4_menu::text_origin(it, it.rect, tw, th);
                 let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
-                let (ry, _) = sp.axis(1, base, fh, it.align[1]);
+                let (ry, _) = sp.axis(1, base - ascent, ascent, it.align[1]);
                 text(
                     f,
                     &t,

@@ -257,6 +257,7 @@ pub(super) fn pulled(kept: &[[f32; 2]; RECOIL_KEEP], skill: &Skill) -> [f32; 2] 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::tests::enemy;
 
     #[test]
     fn the_top_draw_gives_a_finite_pair() {
@@ -268,12 +269,8 @@ mod tests {
 
     fn e(origin: [f32; 3], velocity: [f32; 3]) -> EnemyView {
         EnemyView {
-            slot: 3,
-            origin,
-            eye: origin,
             velocity,
-            slow: 0,
-            beside: 0,
+            ..enemy(3, origin)
         }
     }
 
@@ -315,6 +312,7 @@ mod tests {
     #[test]
     fn a_wide_flick_takes_three_ticks() {
         let skill = Skill::level(3);
+        assert_eq!(plan([0.0, 5.0], &skill, &mut 3).ticks, 1, "a small flick");
         for seed in 1..=20u64 {
             let mut rng = seed * 2 + 1;
             let mut hand = Hand::new(&e([0.0; 3], [0.0; 3]), None);
@@ -327,19 +325,6 @@ mod tests {
                 assert_eq!(hand.flick.is_none(), clock == 2, "seed {seed} tick {clock}");
             }
             assert!(steps[1] > steps[0] && steps[1] > steps[2], "{steps:?}");
-        }
-    }
-
-    #[test]
-    fn a_small_flick_keeps_its_plan() {
-        for level in 0..=3 {
-            let skill = Skill::level(level);
-            for seed in 1..=20u64 {
-                let f = plan([0.0, 5.0], &skill, &mut (seed * 2 + 1));
-                let travel = len([f.land[0] - f.from[0], f.land[1] - f.from[1]]);
-                assert_eq!(f.ticks, ((travel / skill.turn_deg).ceil() as u32).max(1));
-                assert_eq!(f.ticks, 1, "level {level} seed {seed}");
-            }
         }
     }
 

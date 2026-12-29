@@ -196,15 +196,18 @@ pub fn gunner_placement(
     if f.eflags & eflags::MOUNTED == 0 {
         return None;
     }
-    vcod_common::turretpose::place_gunner_by(
-        rule,
+    vcod_common::turretpose::place_gunner(
         &set.anims,
         |n| set.clip(fs, n),
-        f.legs_anim,
-        vcod_common::turretpose::tag_weapon_local(tags.0, tags.1, gun.barrel),
-        (gun.origin, vcod_common::turretpose::angles_quat(gun.angles)),
-        f.origin,
-        rotate_inc,
+        &vcod_common::turretpose::Mount {
+            rule,
+            legs_anim: f.legs_anim,
+            tag_weapon: vcod_common::turretpose::tag_weapon_local(tags.0, tags.1, gun.barrel),
+            turret: (gun.origin, vcod_common::turretpose::angles_quat(gun.angles)),
+            player_origin: f.origin,
+            rotate_inc,
+            seconds: 0.0,
+        },
     )
 }
 

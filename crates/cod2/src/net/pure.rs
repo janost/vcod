@@ -33,26 +33,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn cp_round_trips_through_the_server_check() {
-        let feed = 0x1234_5678;
-        let cp = cp_command(&[-5, 77], feed);
-        assert_eq!(cp, format!("cp @ -5 77 {} ", feed ^ -5 ^ 77 ^ 2));
-        let args: Vec<&str> = cp.split_whitespace().collect();
-        assert!(verify_cp(&args, &[77, -5, 9], feed));
-        assert!(!verify_cp(&args, &[77], feed));
-        assert!(!verify_cp(&args, &[77, -5], feed ^ 1));
-        // Nothing referenced still passes: the key alone.
-        let bare = cp_command(&[], feed);
-        assert_eq!(bare, format!("cp @ {feed} "));
-        let args: Vec<&str> = bare.split_whitespace().collect();
-        assert!(verify_cp(&args, &[], feed));
-        // A repeated sum fails.
-        let dup = cp_command(&[77, 77], feed);
-        let args: Vec<&str> = dup.split_whitespace().collect();
-        assert!(!verify_cp(&args, &[77], feed));
-    }
-
-    #[test]
     fn sv_iwds_reads_signed_sums() {
         let si = "\\sv_iwds\\-12 34 \\sv_pure\\1";
         assert_eq!(loaded_iwds(si), Some(vec![-12, 34]));

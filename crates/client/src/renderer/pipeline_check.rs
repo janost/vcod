@@ -182,7 +182,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
     };
     assert_clean(&errors, "CoD1 renderer build");
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     r.set_submodels(
         &(1..bsp.models.len())
@@ -286,7 +286,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let body = model::load(&fs, "playerbody_american_airborne").unwrap();
     for samples in [1, 4] {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
@@ -341,7 +341,7 @@ fn cod1_chateau_window_draws_through_its_blend() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let window = "textures/austria/transparents/cloth_blend@austriaintwindow";
     let soup = bsp
         .soups
@@ -404,7 +404,7 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     // fx/test/barrelblast.efx's debris
     let barrel = model::load(&fs, "barrel_black2").unwrap();
@@ -445,7 +445,7 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     let Some(data) = fs.read("maps/mp/mp_ship.bsp") else {
         return;
     };
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let window = "textures/battleship/bridgewindowbroken";
     // a soup of the world model, which draws without a mover
     let m0 = &bsp.models[0];
@@ -759,7 +759,7 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -814,7 +814,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -1163,7 +1163,7 @@ fn cod1_frame_shapes_draw_without_validation_errors() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     for samples in [1, 4] {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
             return;
@@ -1543,7 +1543,7 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     let (eye, yaw) = spawn_eye(&bsp);
     let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
@@ -1594,7 +1594,7 @@ fn cod1_view_model_keeps_its_skins_through_map_loads() {
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     let map = |name: &str| {
         let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
-        vcod_common::mapworld::load(&data).unwrap()
+        vcod_common::bsp::parse(&data).unwrap()
     };
     let carentan = map("mp_carentan");
     r.load_world(&carentan, &fs).unwrap();
@@ -1649,7 +1649,7 @@ fn cod1_map_change_draws_the_gun() {
     };
     let map = |name: &str| {
         let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
-        vcod_common::mapworld::load(&data).unwrap()
+        vcod_common::bsp::parse(&data).unwrap()
     };
     let (carentan, chateau) = (map("mp_carentan"), map("mp_chateau"));
     let body = model::load(&fs, "playerbody_american_airborne").unwrap();
@@ -1764,7 +1764,7 @@ fn cod1_still_view_regathers_when_a_brush_model_changes() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let (pose, centre, face) = door_swing(&bsp, gate, 45.0);
@@ -1822,7 +1822,7 @@ fn cod1_door_mid_swing_shot() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let shot = ("VCOD_C1_SHOTS", "mp_chateau_gate_swing.tga");
     if let Some(runs) = door_mid_swing((&fs, &bsp), gate, -160.0, shot) {
@@ -1852,7 +1852,7 @@ fn cod1_vc_shadows_entity_casters_shot() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -1949,7 +1949,7 @@ mod uo {
         let data = fs
             .read("maps/mp/mp_uo_stanjel.bsp")
             .expect("UO's mp_uo_stanjel");
-        let bsp = vcod_common::mapworld::load(&data).unwrap();
+        let bsp = vcod_common::bsp::parse(&data).unwrap();
         let (i, (tuft, _)) = vcod_common::bsp::entity_blocks(&bsp.entities)
             .filter_map(|b| Some((vcod_common::props::placement(&b)?, b)))
             .enumerate()

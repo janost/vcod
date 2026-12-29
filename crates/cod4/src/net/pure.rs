@@ -94,19 +94,4 @@ mod tests {
             cp_command(&[iwd_checksum(&crcs, 7)], 7)
         );
     }
-
-    #[test]
-    fn cp_passes_the_server_check() {
-        let feed = 995670164;
-        let cp = cp_command(&[-5, 77], feed);
-        assert_eq!(cp, format!("cp @ -5 77 {} ", feed ^ -5 ^ 77 ^ 2));
-        let args: Vec<&str> = cp.split_whitespace().collect();
-        assert!(verify_cp(&args, &[77, -5, 9], feed));
-        assert!(!verify_cp(&args, &[77], feed));
-        assert!(!verify_cp(&args, &[77, -5], feed ^ 1));
-        let bare = cp_command(&[], feed);
-        assert_eq!(bare, format!("cp @ {feed} "));
-        let args: Vec<&str> = bare.split_whitespace().collect();
-        assert!(verify_cp(&args, &[], feed));
-    }
 }

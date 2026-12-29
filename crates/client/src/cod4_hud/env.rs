@@ -139,7 +139,7 @@ impl Cod4Hud {
     /// (names at `CS_CODINFO`..=147, each value 128 slots on). The menus ask some fifty a frame:
     /// compare without copying (cod4-client-perf.md 33).
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
-        if let Some(v) = self.dvars.get(name) {
+        if let Some(v) = self.dvars.get(&name.to_ascii_lowercase()) {
             return Some(v.clone());
         }
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)

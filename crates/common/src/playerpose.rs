@@ -1483,59 +1483,44 @@ fn pose_player_onto(
     // under the turret group.
     let mut legs: Vec<(Arc<XAnim>, f64, f32)> = Vec::new();
     let mut shape: Vec<LegsShape> = Vec::new();
+    // The turret anim's group, and one a dismount left (`turret_left`), pose by the rows their
+    // placement weighted. Every leaf takes its group's time (UO 0x80bd7e4).
     let groups = [inputs.turret_leaves, inputs.turret_left];
-    // Off the gun, a group left behind counts while its layer fades.
-    let fading_left = inputs.turret_left.is_some_and(|(n, _)| {
-        inputs
-            .legs_layers
-            .iter()
-            .any(|l| inputs.anims.index.node_id(l.index) == Some(n))
-    });
-    match inputs.turret_leaves.is_some() || fading_left {
-        true => {
-            // The turret anim's group, and one a dismount left (`turret_left`), pose by the rows
-            // their placement weighted. Every leaf takes its group's time (UO 0x80bd7e4).
-            let layers = &inputs.legs_layers;
-            for l in layers {
-                let node = inputs.anims.index.node_id(l.index);
-                let group = groups
-                    .into_iter()
-                    .flatten()
-                    .find(|(n, _)| Some(*n) == node)
-                    .map(|(_, w)| w);
-                let Some(group) = group else {
-                    for c in layer_clips(inputs, std::slice::from_ref(l), &mut clip) {
-                        shape.push(LegsShape::Clip(legs.len()));
-                        legs.push(c);
-                    }
-                    continue;
-                };
-                let node_t = l.time.filter(|_| inputs.node_time);
-                let mut group_rows = Vec::new();
-                for (rw, leaves) in group {
-                    let mut ids = Vec::new();
-                    for &(leaf, w) in leaves {
-                        let Some(anim) = tree.nodes.get(leaf).and_then(|n| clip(&n.name)) else {
-                            continue;
-                        };
-                        let frame = match node_t {
-                            Some(nt) => node_frame(nt, &anim),
-                            None => f64::from(anim.frame_pos(l.seconds, anim.looping)),
-                        };
-                        ids.push(legs.len());
-                        legs.push((anim, frame, w));
-                    }
-                    group_rows.push((*rw, ids));
-                }
-                shape.push(LegsShape::Group(l.weight, group_rows));
-            }
-        }
-        false => {
-            for c in layer_clips(inputs, &inputs.legs_layers, &mut clip) {
+    // Children in anim index order, as [`layer_clips`] takes them.
+    let mut layers: Vec<&crate::animclock::Layer> = inputs.legs_layers.iter().collect();
+    layers.sort_by_key(|l| l.index);
+    for l in layers {
+        let node = inputs.anims.index.node_id(l.index);
+        let group = groups
+            .into_iter()
+            .flatten()
+            .find(|(n, _)| Some(*n) == node)
+            .map(|(_, w)| w);
+        let Some(group) = group else {
+            for c in layer_clips(inputs, std::slice::from_ref(l), &mut clip) {
                 shape.push(LegsShape::Clip(legs.len()));
                 legs.push(c);
             }
+            continue;
+        };
+        let node_t = l.time.filter(|_| inputs.node_time);
+        let mut group_rows = Vec::new();
+        for (rw, leaves) in group {
+            let mut ids = Vec::new();
+            for &(leaf, w) in leaves {
+                let Some(anim) = tree.nodes.get(leaf).and_then(|n| clip(&n.name)) else {
+                    continue;
+                };
+                let frame = match node_t {
+                    Some(nt) => node_frame(nt, &anim),
+                    None => f64::from(anim.frame_pos(l.seconds, anim.looping)),
+                };
+                ids.push(legs.len());
+                legs.push((anim, frame, w));
+            }
+            group_rows.push((*rw, ids));
         }
+        shape.push(LegsShape::Group(l.weight, group_rows));
     }
     let torso = layer_clips(inputs, &inputs.torso_layers, &mut clip);
     let bind = |clips: &[(Arc<XAnim>, f64, f32)]| -> Vec<_> {
@@ -2339,7 +2324,7 @@ main
         assert_eq!(time(&r, 1250, 2), Some(0.0));
         let mut t = 0.0f32;
         for _ in 0..5 {
-            t = (f64::from(t) + f64::from(0.05f32)) as f32;
+            t += 0.05f32;
         }
         assert_eq!(time(&r, 1250, 1), Some(t));
     }
@@ -2624,7 +2609,7 @@ main
                 return;
             };
             let anims = PlayerAnims::load(&fs).expect("the player anims");
-            let wire = |name: &str| anims.index.wire_of(&anims.tree, name).unwrap();
+            let wire = |name: &str| anims.index.wire_of(name).unwrap();
             let named = |leaves: Option<Vec<(usize, f32)>>| -> Vec<(String, f32)> {
                 leaves
                     .unwrap_or_default()

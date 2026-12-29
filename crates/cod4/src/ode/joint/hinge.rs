@@ -8,7 +8,7 @@ use super::Info2;
 use super::ball::{set_anchors, set_ball};
 use super::limot::LimitMotor;
 use crate::ode::body::Body;
-use crate::ode::math::{Quat, neg};
+use crate::ode::math::{Quat, neg, w};
 use crate::ode::math::{V3, cross, dot, mul0_331, mul1_331, normalize3, plane_space};
 use crate::ode::rotation::{q_multiply1, q_multiply2, q_multiply3};
 use crate::ode::world::Params;
@@ -125,7 +125,6 @@ fn hinge_angle(b: [Option<&Body>; 2], axis: V3, q_initial: Quat) -> f32 {
 /// `-pi..pi`, IW storing the sine, the arctangent and the angle as floats.
 fn angle_from_relative_quat(q: Quat, axis: V3) -> f32 {
     let cost2 = q[0];
-    let w = |x: f32| x as f64;
     let s2 = ((w(q[1]) * w(q[1]) + w(q[2]) * w(q[2])) + w(q[3]) * w(q[3])) as f32;
     let sint2 = (w(s2).sqrt()) as f32;
     let d = dot([q[1], q[2], q[3]], axis);

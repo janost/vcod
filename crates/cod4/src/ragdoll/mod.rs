@@ -241,8 +241,7 @@ fn apply(defs: &mut [RagdollDef; RAGDOLL_DEFS], cmd: &str, a: &[&str]) -> Result
 }
 
 /// The `ragdoll_*` dvars the ragdoll reads, at 1.7's registered defaults
-/// (iw3mp.exe 0x5ba330); the `phys_*` ones are `ode::world::PhysDvars`
-/// and `ode::collide::Dvars`.
+/// (iw3mp.exe 0x5ba330); the `phys_*` ones are `ode::world::PhysDvars`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dvars {
     /// `ragdoll_enable` (1, archived): off, a corpse plays its death anim

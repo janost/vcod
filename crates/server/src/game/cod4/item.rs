@@ -179,8 +179,7 @@ pub fn axis_to_angles(forward: Vec3, left: Vec3) -> Vec3 {
     let mut out = vectoangles(forward);
     let rad = |deg: f32| (-f64::from(deg) * (std::f64::consts::PI / 180.0)) as f32;
     let (sy, cy) = (rad(out.y).sin(), rad(out.y).cos());
-    let a = (f64::from((f64::from(left.x) * f64::from(cy)) as f32)
-        - f64::from(left.y) * f64::from(sy)) as f32;
+    let a = (f64::from(left.x * cy) - f64::from(left.y) * f64::from(sy)) as f32;
     let b = (f64::from(left.x) * f64::from(sy) + f64::from(left.y) * f64::from(cy)) as f32;
     let (sp, cp) = (rad(out.x).sin(), rad(out.x).cos());
     let (a, lz) = (f64::from(a), f64::from(left.z));

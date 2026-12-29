@@ -2,7 +2,9 @@
 //! header flags: `docs/research/player-model-anim-system.md`, "xanim v14 header flags".
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
-use crate::xmodel::Reader;
+use crate::bytes::Reader;
+use crate::text::latin1;
+use crate::x87::F80;
 use anyhow::{Result, anyhow, ensure};
 use glam::{Quat, Vec3};
 use std::collections::HashMap;
@@ -121,32 +123,8 @@ fn x87_length_ms(frames: u32, fps: u32) -> u32 {
     if frames == 0 || fps == 0 {
         return 0;
     }
-    // Rounds `m * 2^-e` (m > 0) to a 64-bit mantissa.
-    fn round64(m: u128, e: i32) -> (u128, i32) {
-        let bits = 128 - m.leading_zeros() as i32;
-        if bits <= 64 {
-            return (m, e);
-        }
-        let sh = bits - 64;
-        let (mut q, rem, half) = (m >> sh, m & ((1 << sh) - 1), 1u128 << (sh - 1));
-        if rem > half || (rem == half && q & 1 == 1) {
-            q += 1;
-        }
-        (q, e - sh)
-    }
-    // The quotient, with enough bits below the mantissa to round it.
-    let shift = 100;
-    let num = u128::from(frames) << shift;
-    let (mut q, rem) = (num / u128::from(fps), num % u128::from(fps));
-    // A sticky bit, so an inexact tie rounds up.
-    if rem != 0 {
-        q = (q << 1) | 1;
-    } else {
-        q <<= 1;
-    }
-    let (q, e) = round64(q, shift + 1);
-    let (p, e) = round64(q * 1000, e);
-    (if e >= 0 { p >> e } else { p << -e }) as u32
+    let ms = F80::from_f64(frames.into()) / F80::from_f64(fps.into()) * F80::from_f32(1000.0);
+    ms.floor().to_f64() as u32
 }
 
 /// A track's key frame list: an explicit index list only when
@@ -200,7 +178,7 @@ fn read_root(name: &str, r: &mut Reader, frame_count: u32) -> Result<Track> {
     );
     let trans_keys = frames_of(name, r, tc, frame_count)?
         .into_iter()
-        .map(|f| Ok((f, Vec3::new(r.f32()?, r.f32()?, r.f32()?))))
+        .map(|f| Ok((f, r.vec3()?)))
         .collect::<Result<Vec<_>>>()?;
     Ok(Track {
         bone: String::new(),
@@ -274,13 +252,13 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
     let nb = bone_count.div_ceil(8);
     // Bitset A: negate the track's first rotation key; bitset B: z-only keys (cod_lnxded
     // 0x080b7160, xanim-v14-format.md, "Rotation keys as the engine rebuilds them").
-    let flip = r.take(nb)?.to_vec();
-    let simple = r.take(nb)?.to_vec();
+    let flip = r.bytes(nb)?.to_vec();
+    let simple = r.bytes(nb)?.to_vec();
     let is_flipped = |i: usize| flip[i / 8] >> (i % 8) & 1 == 1;
     let is_simple = |i: usize| simple[i / 8] >> (i % 8) & 1 == 1;
-    let mut names = Vec::with_capacity(bone_count);
+    let mut names = Vec::with_capacity(r.count(bone_count, 1, "bone names")?);
     for _ in 0..bone_count {
-        names.push(r.cstr()?);
+        names.push(latin1(r.cstr()?));
     }
     let mut tracks = Vec::with_capacity(bone_count);
     for (i, bone) in names.into_iter().enumerate() {
@@ -325,7 +303,7 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
         let tframes = frames_of(name, &mut r, tc, frame_count)?;
         let mut trans_keys = Vec::with_capacity(tc as usize);
         for f in tframes {
-            trans_keys.push((f, Vec3::new(r.f32()?, r.f32()?, r.f32()?)));
+            trans_keys.push((f, r.vec3()?));
         }
         tracks.push(Track {
             bone,
@@ -337,7 +315,7 @@ pub fn parse(name: &str, data: &[u8]) -> Result<XAnim> {
     let note_count = r.u8()?;
     let mut notes = Vec::with_capacity(note_count as usize);
     for _ in 0..note_count {
-        let n = r.cstr()?;
+        let n = latin1(r.cstr()?);
         notes.push((n, r.u16()?));
     }
     // No length prefixes: landing exactly on EOF is the proof of a correct decode.

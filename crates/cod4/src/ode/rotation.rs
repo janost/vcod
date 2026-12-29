@@ -3,7 +3,7 @@
 //!
 //! ODE's quaternion helpers the stepper calls (cod4-player-anims.md 10.4).
 
-use super::math::{M3, Quat, V3};
+use super::math::{M3, Quat, V3, w};
 
 /// `qb * qc` (`dQMultiply0`, 0x5b95e0).
 pub fn q_multiply0(qb: Quat, qc: Quat) -> Quat {
@@ -75,7 +75,6 @@ pub fn normalize4(q: &mut Quat) {
 /// The unit quaternion of a rotation matrix (`dQfromR`, 0x5b98b0): the
 /// trace's branch, else the largest diagonal's.
 pub fn r_to_q(r: &M3) -> Quat {
-    let w = |x: f32| x as f64;
     let (r0, r5, r10) = (w(r[0][0]), w(r[1][1]), w(r[2][2]));
     // `s = sqrt(x + 1)` and `0.5 / s`, each stored.
     let root = |x: f64| -> (f32, f64) {

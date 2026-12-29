@@ -6,6 +6,7 @@ use super::HudQuad;
 use super::hudelem::Virtual;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::bytes::{f32_at, i32_at};
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 
@@ -56,6 +57,11 @@ impl Font {
         self.size as f32 / (self.max_height as f32 * self.glyph_scale)
     }
 
+    /// How far [`layout`] puts the baseline under the text's top, for text at `scale`.
+    pub fn ascent(&self, scale: f32) -> f32 {
+        self.max_height as f32 * self.glyph_scale * self.unit_scale() * scale
+    }
+
     /// The atlas image `g` sits on.
     pub fn glyph_page(&self, g: &Glyph) -> &Arc<str> {
         self.pages.get(g.page as usize).unwrap_or(&self.page)
@@ -80,9 +86,6 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         ));
     }
 
-    let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-    let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-
     let mut pages: Vec<Arc<str>> = vec![format!("fonts/fontImage_0_{size}").into()];
     let mut glyphs = Vec::with_capacity(GLYPH_COUNT);
     for i in 0..GLYPH_COUNT {
@@ -105,17 +108,17 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         let page = u8::try_from(page)
             .map_err(|_| format!("bad fontImage_{size}.dat: more than 256 pages"))?;
         glyphs.push(Glyph {
-            height: i32_at(o),
-            width: i32_at(o + 4),
-            top: f32_at(o + 8),
-            bearing: f32_at(o + 12),
-            advance: f32_at(o + 16),
-            image_width: i32_at(o + 20),
-            image_height: i32_at(o + 24),
-            s: f32_at(o + 28),
-            t: f32_at(o + 32),
-            s2: f32_at(o + 36),
-            t2: f32_at(o + 40),
+            height: i32_at(bytes, o),
+            width: i32_at(bytes, o + 4),
+            top: f32_at(bytes, o + 8),
+            bearing: f32_at(bytes, o + 12),
+            advance: f32_at(bytes, o + 16),
+            image_width: i32_at(bytes, o + 20),
+            image_height: i32_at(bytes, o + 24),
+            s: f32_at(bytes, o + 28),
+            t: f32_at(bytes, o + 32),
+            s2: f32_at(bytes, o + 36),
+            t2: f32_at(bytes, o + 40),
             // +44 glyph handle: skipped.
             page,
         });
@@ -123,10 +126,10 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
 
     // `unit_scale` divides by both, so they are kept positive as `to_font`
     // keeps CoD4's; a broken scale takes Q3's `48 / pointSize`.
-    let glyph_scale = Some(f32_at(GLYPH_BLOCK))
+    let glyph_scale = Some(f32_at(bytes, GLYPH_BLOCK))
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or(48.0 / size.max(1) as f32);
-    let line_advance = f32_at(GLYPH_BLOCK + 4);
+    let line_advance = f32_at(bytes, GLYPH_BLOCK + 4);
     let max_height = (0x20u8..=0x7e)
         .map(|b| glyphs[b as usize].height)
         .max()
@@ -526,8 +529,15 @@ fn push_quad(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextStyle {
     Retail(i32),
-    /// CoD4's and vcod's own text: a black shadow at this alpha, 1 window px right and down.
+    /// vcod's own text: a black shadow at this alpha, 1 window px right and down.
     Shadow(f32),
+    /// CoD4 1.7's renderer (`iw3mp.exe` 0x613ea0, cod4-hud.md 4.1): a black shadow so many window px
+    /// right and down, at this alpha, and every glyph half a texel up and left. `snap`:
+    /// `UI_DrawText` (0x542f50) rounds the x and the baseline.
+    Cod4 {
+        shadow: Option<(f32, f32)>,
+        snap: bool,
+    },
     /// CoD2 1.3's renderer (`gfx_d3d_mp_x86_s.dll` 0x100329c0, cod2-fonts-menus.md 1.1):
     /// every glyph half a texel up and left. `snap`: `UI_DrawText` (0x5322c0) rounds the
     /// x and the baseline; hudelems and message windows do not.
@@ -555,11 +565,25 @@ impl TextStyle {
         snap: true,
     };
 
+    /// CoD4's `style` for text at `alpha`: 3 and 6 shadow it 1 and 2 px off (0x5f6bab, 0x614596).
+    pub fn cod4(style: i32, alpha: f32, snap: bool) -> TextStyle {
+        let off = match style {
+            3 => Some(1.0),
+            6 => Some(2.0),
+            _ => None,
+        };
+        TextStyle::Cod4 {
+            shadow: off.map(|px| (px, alpha)),
+            snap,
+        }
+    }
+
     /// The same draw in style 0, no shadow.
     pub fn plain(self) -> TextStyle {
         match self {
             TextStyle::Retail(_) | TextStyle::Shadow(_) => TextStyle::NORMAL,
             TextStyle::Cod2 { snap, .. } => TextStyle::Cod2 { style: 0, snap },
+            TextStyle::Cod4 { snap, .. } => TextStyle::Cod4 { shadow: None, snap },
         }
     }
 
@@ -571,26 +595,25 @@ impl TextStyle {
             TextStyle::Retail(6) => Some((2.0 * unit, alpha)),
             TextStyle::Retail(_) => None,
             TextStyle::Shadow(alpha) => Some((1.0, alpha)),
+            TextStyle::Cod4 { shadow, .. } => shadow,
             TextStyle::Cod2 { style: 3, .. } => Some((1.0, alpha)),
             TextStyle::Cod2 { style: 6, .. } => Some((2.0, alpha)),
             TextStyle::Cod2 { .. } => None,
         }
     }
 
-    /// Where CoD2's renderer puts text whose top-left is `(x, y)`: the snap
-    /// (0x5322ee), then half a glyph texel up and left (0x100329c3). Other
-    /// styles keep it.
+    /// Where CoD2's and CoD4's renderers put text whose top-left is `(x, y)`: the snap (0x5322ee,
+    /// 0x542f93), then half a glyph texel up and left (0x100329c3, 0x613f88). Other styles keep it.
     fn origin(self, font: &Font, x: f32, y: f32, scale: f32) -> (f32, f32) {
-        let TextStyle::Cod2 { snap, .. } = self else {
-            return (x, y);
+        let (snap, round): (bool, fn(f32) -> f32) = match self {
+            TextStyle::Cod2 { snap, .. } => (snap, f32::round_ties_even),
+            TextStyle::Cod4 { snap, .. } => (snap, |v| (v + 0.5).floor()),
+            _ => return (x, y),
         };
         let s = font.glyph_scale * font.unit_scale() * scale;
-        let ascent = font.max_height as f32 * s;
+        let ascent = font.ascent(scale);
         let (x, y) = match snap {
-            true => (
-                f32::round_ties_even(x),
-                f32::round_ties_even(y + ascent) - ascent,
-            ),
+            true => (round(x), round(y + ascent) - ascent),
             false => (x, y),
         };
         (x - 0.5 * s, y - 0.5 * s)
@@ -738,18 +761,18 @@ pub(super) mod tests {
         layout(font, text, at, scale, None, COLORS[7], style, 1.0, out)
     }
 
-    /// cod2-fonts-menus.md 1.1.
+    /// cod2-fonts-menus.md 1.1, cod4-hud.md 4.1.
     #[test]
-    fn cod2_text_snaps_and_shifts_half_a_texel() {
+    fn cod2_and_cod4_text_snaps_and_shifts_half_a_texel() {
         let f = test_font();
         // A texel is 2 px at this scale; the ascent 20.
-        let draw = |snap| {
+        let draw_at = |at, style| {
             let mut out = Vec::new();
-            let style = TextStyle::Cod2 { style: 3, snap };
             let rgba = [1.0, 1.0, 1.0, 0.5];
-            layout(&f, "a", [10.3, 5.6], 1.25, None, rgba, style, 2.0, &mut out);
+            layout(&f, "a", at, 1.25, None, rgba, style, 2.0, &mut out);
             out
         };
+        let draw = |snap| draw_at([10.3, 5.6], TextStyle::Cod2 { style: 3, snap });
         let near =
             |a: [f32; 2], b: [f32; 2]| (a[0] - b[0]).abs() < 1e-4 && (a[1] - b[1]).abs() < 1e-4;
         let q = draw(true);
@@ -759,6 +782,21 @@ pub(super) mod tests {
         assert_eq!(q[0].rgba, [0.0, 0.0, 0.0, 0.5]);
         let q = draw(false);
         assert!(near(q[1].verts[0], [9.3, 4.6]), "{:?}", q[1].verts[0]);
+        // A half goes to even on CoD2 and up on CoD4.
+        for (snap, cod2, cod4) in [
+            (true, [9.0, 3.0], [10.0, 4.0]),
+            (false, [9.5, 3.5], [9.5, 3.5]),
+        ] {
+            for (style, want) in [
+                (TextStyle::Cod2 { style: 3, snap }, cod2),
+                (TextStyle::cod4(3, 0.5, snap), cod4),
+            ] {
+                let at = draw_at([10.5, 4.5], style)[1].verts[0];
+                assert!(near(at, want), "{style:?}: {at:?}");
+            }
+        }
+        let q = draw_at([10.5, 4.5], TextStyle::cod4(6, 0.5, true));
+        assert!(near(q[0].verts[0], [12.0, 6.0]), "{:?}", q[0].verts[0]);
         assert_eq!(
             TextStyle::COD2.plain(),
             TextStyle::Cod2 {

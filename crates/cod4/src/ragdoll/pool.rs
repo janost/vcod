@@ -6,20 +6,21 @@
 
 use glam::{Mat3, Quat, Vec3};
 use vcod_common::fguard;
+use vcod_common::rng::MsvcRand;
 use vcod_common::skeleton::Skeleton;
 
 use super::iw::{self, IwQuat};
 use super::{Dvars, Explosion, JointKind, Limit, RagdollDef, Reach};
 use crate::ode::body::DISABLED;
+use crate::ode::collide::Obj;
 use crate::ode::collide::selfcol::{self, bone_segment};
-use crate::ode::collide::{self, Obj};
 use crate::ode::joint::amotor::{AMotor, Rel};
 use crate::ode::joint::ball::Ball;
 use crate::ode::joint::hinge::Hinge;
 use crate::ode::joint::limot::LimitMotor;
 use crate::ode::math::{M3, V3, mul0_331};
-use crate::ode::phys::{self, Geom, PhysObj, PhysWorld, WorldId, axes_of};
-use crate::ode::world::PhysDvars;
+use crate::ode::math::{transpose, w};
+use crate::ode::phys::{self, Geom, PhysObj, PhysWorld, WorldId};
 use crate::ode::{BodyId, Joint, JointId, Kind, Mass, World};
 
 pub use crate::ode::phys::Clip;
@@ -165,18 +166,11 @@ pub struct SlotId {
 pub struct Ragdolls {
     pub def: std::sync::Arc<RagdollDef>,
     pub dvars: Dvars,
-    pub phys: PhysDvars,
-    pub contact: collide::Dvars,
     pub(super) pw: PhysWorld,
     slots: Vec<Slot>,
     generations: Vec<u64>,
     /// The ragdoll clock (0xd5ec534).
     pub(super) time: i32,
-}
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
 }
 
 fn v3(v: Vec3) -> V3 {
@@ -194,8 +188,6 @@ impl Ragdolls {
         Ragdolls {
             def,
             dvars,
-            phys: PhysDvars::default(),
-            contact: collide::Dvars::default(),
             pw: PhysWorld::new(WorldId::Ragdoll),
             slots: (0..SLOTS).map(|_| Slot::new()).collect(),
             generations: vec![0; SLOTS],
@@ -495,11 +487,12 @@ impl Ragdolls {
                 f.fresh = false;
             }
         }
-        let (slots, def, contact) = (&self.slots, &*self.def, &self.contact);
-        self.pw
-            .run_to_time(self.time, &self.phys, contact, clip, &mut |pw| {
-                self_collide(slots, def, contact, pw)
-            });
+        let (slots, def) = (&self.slots, &*self.def);
+        // World 2 takes no jitter region, so nothing draws on the stream.
+        let mut rand = MsvcRand::default();
+        self.pw.run_to_time(self.time, clip, &mut rand, &mut |pw| {
+            self_collide(slots, def, pw)
+        });
     }
 
     fn handle(&mut self, i: usize, clip: &dyn Clip) {
@@ -627,7 +620,7 @@ impl Ragdolls {
             mass.adjust(m.mass);
             body.set_mass(mass);
             let pos = body.pos;
-            let axes = axes_of(&body.r);
+            let axes = transpose(&body.r);
             let sb = &mut self.slots[i].bones[b];
             sb.body = Some(id);
             sb.len = len;
@@ -668,7 +661,7 @@ impl Ragdolls {
             let offset = sb.offset;
             let body1 = self.pw.world.body(b1);
             let r1 = body1.r;
-            let anchor = iw::offset(body1.pos, &axes_of(&r1), offset);
+            let anchor = iw::offset(body1.pos, &transpose(&r1), offset);
             let lims = &mut self.slots[i].limits[j];
             if lims.is_empty() {
                 lims.push(Limit {
@@ -932,7 +925,7 @@ impl Ragdolls {
             let Some(id) = sb.body else { return };
             let body = self.pw.world.body(id);
             let prev = self.pw.obj(id).expect("a body's object").prev;
-            let a = axes_of(&body.r);
+            let a = transpose(&body.r);
             let o0 = Vec3::from(iw::offset(prev.0, &prev.1, sb.offset));
             let o1 = Vec3::from(iw::offset(body.pos, &a, sb.offset));
             let quat =
@@ -1181,7 +1174,7 @@ impl Ragdolls {
 
 /// World 2's hook (0x5bd9c0, run by `Phys_RunFrame` before the space's
 /// collide): each building or simulating slot's self pairs.
-fn self_collide(slots: &[Slot], def: &RagdollDef, contact: &collide::Dvars, pw: &mut PhysWorld) {
+fn self_collide(slots: &[Slot], def: &RagdollDef, pw: &mut PhysWorld) {
     for s in slots {
         if !matches!(s.state, State::Build | State::Simulating) {
             continue;
@@ -1202,7 +1195,7 @@ fn self_collide(slots: &[Slot], def: &RagdollDef, contact: &collide::Dvars, pw: 
             let (bone_a, bone_b) = (bone(a, ba), bone(b, bb));
             let obj = |id: BodyId| pw.obj(id).expect("a body's object").obj;
             let (mut oa, mut ob) = (obj(ba), obj(bb));
-            selfcol::self_pair(&mut pw.world, &bone_a, &mut oa, &bone_b, &mut ob, contact);
+            selfcol::self_pair(&mut pw.world, &bone_a, &mut oa, &bone_b, &mut ob, &pw.dvars);
             pw.obj_mut(ba).expect("a body's object").obj = oa;
             pw.obj_mut(bb).expect("a body's object").obj = ob;
         }
