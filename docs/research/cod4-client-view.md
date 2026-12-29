@@ -995,8 +995,17 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
   per 50 ms (`CG_UpdateAdsDofValue`). `CG_AddViewWeapon` sets the view
   model pair to the playerstate's lerped toward the weapon's
   `adsDofStart` and `adsDofEnd` (WeaponDef +2160 and +2164, the weapon
-  file's keys at those offsets; VERIFIED) by `fWeaponPosFrac`. INFERRED. vcod runs these with no aim assist targets and the trace
+  file's keys at those offsets) by `fWeaponPosFrac` (0x456e98..0x456ed2).
+  VERIFIED. vcod runs these with no aim assist targets and the trace
   through the clip map's world only.
+- The easing above is read off the code: the targets and the caps are at
+  0x4521b0..0x4526a4, the step (half the gap, at least 1, at most the cap
+  times the frame over 50 ms) at 0x4520d0. VERIFIED. It eases off whatever
+  `cg.refdef` held, and that is the hip's six values on a demo's first drawn
+  frame with the sight already up: retail's memory (0x797660, eight floats)
+  read near blur 6 from the first sample on, near end 178, 217, 236.5 and
+  far start 3350, 2950, 2725 at 50 ms a frame. VERIFIED (live). So the gun
+  is blurred in full at once.
 - `R_UsingDepthOfField`: a view model range over a unit, a
   near range over a unit, or a far range over a unit with a far blur.
   INFERRED. `R_SetDepthOfField` takes the tweak's dvars under
@@ -1011,9 +1020,8 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     + eqViewModel.z))` over their 16 depths: `floatZ` is negative on the
     view model, so it reads its own equation there.
   - A gaussian of that into `postEffect0`, sigma `nearBlur / 4` at
-    640x480 scaled by the scene's height (`RB_GetDepthOfFieldInputImages`,
-    `RB_VirtualToSceneRadius`, `RB_GaussianFilterPoints1D`).
-    INFERRED.
+    640x480 scaled by the scene's height (0x63bb57 and 0x6517a0, the
+    weights at 0x650e70). VERIFIED (the instructions).
   - `dof_near_coc.hlsl`: colour the unblurred quarter's, alpha
     `2 max(blurred, own) - own`; `small_blur.hlsl`: four bilinear taps
     half a pixel out.
@@ -1023,7 +1031,8 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     `saturate(coc * dofLerpScale + dofLerpBias)`; `coc` the quarter's
     near blur, widened by `saturate(eqScene.y z + eqScene.w) *
     eqViewModel.w` where `z` is under 1500000.
-  - The constants (`RB_ApplyMergedPostEffects`, INFERRED):
+  - The constants (0x63bcf0, VERIFIED; the view model's equation and the
+    lerp scale also live, on an M4's sight at 800x600):
     the scene equation off the near and far ranges and `viewParms.zNear`,
     the view model's off its range and `r_znear_depthhack`, `w` the far
     over the near blur to the bias; the small and medium fractions
