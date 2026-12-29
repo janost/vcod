@@ -312,10 +312,7 @@ impl CollisionWorld {
     /// Whether [`Self::sight_trace`] reaches `end`.
     pub fn sight_clear(&self, start: Vec3, end: Vec3) -> bool {
         self.line_clear(start, end)
-            && self
-                .unclipped
-                .as_ref()
-                .is_none_or(|p| (p.static_trace(start, end, MASK_SHOT, 1.0)).is_none())
+            && (self.unclipped.as_ref()).is_none_or(|p| p.line_clear(start, end))
     }
 
     /// A point segment with any mask, with or without the static models:
