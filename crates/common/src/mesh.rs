@@ -1,3 +1,5 @@
+//! A map's draw batches and what each material draws as.
+
 use crate::mapworld::{MapWorld, Material};
 
 pub struct Batch {

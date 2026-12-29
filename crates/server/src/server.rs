@@ -3,7 +3,8 @@
 //!
 //! The server state machine, transport-free. `main.rs` owns the socket, the
 //! tests own a queue. Ported from RTCW-MP sv_main.c / sv_client.c; reply
-//! strings come from docs/research/cod11-server-handshake.md.
+//! strings come from docs/research/cod11-server-handshake.md. Here: the types, construction, the
+//! packet entry and the test helpers several seams share; `server/` splits `impl Server` by seam.
 
 use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
 use crate::compass;

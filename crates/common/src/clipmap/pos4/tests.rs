@@ -1,3 +1,5 @@
+//! 1.7's position test kernels against cases run on retail's own instructions.
+
 use glam::Vec3;
 
 use crate::x87::F80;

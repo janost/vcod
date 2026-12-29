@@ -1,5 +1,6 @@
 //! CoD1's network client (1.1, 1.5 and United Offensive), headless: play,
-//! demos, UDP and HTTP downloads. Wire reference: docs/protocol-1.1.md.
+//! demos, UDP and HTTP downloads, beside what every game's wire shares ([`wire`]). Wire reference:
+//! docs/protocol-1.1.md.
 
 pub mod capture;
 pub mod cdkey;
