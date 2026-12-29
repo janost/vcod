@@ -300,8 +300,11 @@ CoD2 effect path:
 
 - Muzzle flashes and shell ejects on the posed weapon's tags, impacts,
   explosions, effects emitted along an element's flight, missile smoke
-  trails on `tag_fx`. Effect model elements (debris) draw the zones'
-  xmodels at their visual scale, turning as 1.7 turns them. An element
+  trails on `tag_fx`. The killcam's start and end drop the smoke grenades'
+  clouds, and each whose grenade the server still sends, as vcod's does,
+  stands as thick as it was at that time, for a client who joins too
+  ([cod4-effects.md](../research/cod4-effects.md) 22). Effect model
+  elements (debris) draw the zones' xmodels at their visual scale, turning as 1.7 turns them. An element
   with its own physics body (a watermelon's chunks, a paper box's, a
   cluster bomb's, the splinters of a frag on wood) flies as a body on
   the same physics as the launched parts, spawned where 1.7 spawns it,
