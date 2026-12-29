@@ -2078,8 +2078,7 @@ fn push_quads<'a>(
         };
 
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
-        // 0x511010; CoD2's Mac 0xfe330, 0xfee96), on CoD4 the other end (iw3mp.exe 0x496ef0).
-        let rows = if p.cod4 { 1.0 } else { -1.0 };
+        // 0x511010; CoD2's Mac 0xfe330, 0xfee96; CoD4's iw3mp.exe 0x496ef0).
         let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
             Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
             None => p.lay,
@@ -2110,7 +2109,7 @@ fn push_quads<'a>(
             let axis = (head - tail) * 0.5;
             let view_dir = (cam_pos - mid).normalize_or_zero();
             let side = stretch_side_dir(axis, view_dir, cam_up, cam_right) * half;
-            push(make_quad(mid, side, axis * rows, rgb, alpha, shader));
+            push(make_quad(mid, side, -axis, rgb, alpha, shader));
         } else {
             // `size` across the view, `size2` up it, both turned by the
             // rotation (0x5101d0, 0x5103c0).
@@ -2127,14 +2126,7 @@ fn push_quads<'a>(
                 _ => (cam_right, cam_up),
             };
             let (rx, ry) = rotate2(right, up, rad);
-            push(make_quad(
-                pos,
-                rx * half,
-                ry * height * rows,
-                rgb,
-                alpha,
-                shader,
-            ));
+            push(make_quad(pos, rx * half, -ry * height, rgb, alpha, shader));
         }
     }
 }
@@ -3794,16 +3786,18 @@ mod tests {
             end: R1 { a: 12.0, b: 12.0 },
             ramp: Ramp::LINEAR,
         };
-        for (cod4, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
+        for cod4 in [false, true] {
             e.cod4 = cod4;
             let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
             let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
             assert_eq!(q.len(), 1);
-            // The image's rows run exactly length(t) back from the head (grammar doc R5),
-            // CoD4's toward it.
+            // The image's rows run exactly length(t) back from the head (grammar doc R5).
             let edge = up_the_image(&q[0]);
-            assert!((edge - dir * 9.0).length() < 1e-3, "{edge:?}");
+            assert!(
+                (edge - Vec3::Y * 9.0).length() < 1e-3,
+                "cod4 {cod4}: {edge:?}"
+            );
         }
     }
 
@@ -5366,16 +5360,16 @@ mod tests {
         assert!((w - 3.0).abs() < 1e-4 && (h - 62.0).abs() < 1e-3, "{w} {h}");
     }
 
-    /// `RB_AddQuadStamp` (CoDMP.exe 0x50fe20): st (0, 0) is the corner up and left, on CoD4
-    /// (iw3mp.exe 0x496ef0) the one down and left.
+    /// `RB_AddQuadStamp` (CoDMP.exe 0x50fe20), CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0):
+    /// st (0, 0) is the corner up and left.
     #[test]
     fn a_sprite_stands_the_image_upright() {
-        for (cod4, up) in [(false, 1.0), (true, -1.0)] {
+        for cod4 in [false, true] {
             let mut e = still_particle();
             e.cod4 = cod4;
             let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
             let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-            assert_eq!(up_the_image(q).z.signum(), up, "cod4 {cod4}");
+            assert!(up_the_image(q).z > 0.0, "cod4 {cod4}");
             assert!(
                 q.verts[0][0] < q.verts[1][0],
                 "the first column is on the left"
@@ -5395,9 +5389,10 @@ mod tests {
         e.cod4_frame = Some(efx::Cod4Frame::World);
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-        let [a, b, _, d] = q.verts.map(Vec3::from);
+        let [a, b, ..] = q.verts.map(Vec3::from);
         assert!((b - a).normalize().abs_diff_eq(Vec3::Y, 1e-4), "{a} {b}");
-        assert!((d - a).normalize().abs_diff_eq(Vec3::Z, 1e-4), "{a} {d}");
+        let up = up_the_image(q).normalize();
+        assert!(up.abs_diff_eq(Vec3::Z, 1e-4), "{up}");
     }
 
     /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`.

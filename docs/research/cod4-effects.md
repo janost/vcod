@@ -348,6 +348,18 @@ does the same, so the explode plays.
   the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
   draw state at +0x10 (0x4992a8). The element's angles are not read, its
   rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
+- **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
+  two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
+  cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
+  - B`, `A - B`, `A + B` at (s0, t1), (s0, t0), (s1, t0), (s1, t1)
+  (0x497318..0x497670), s in the high half. The billboard hands it the view's
+  right and up (0x497b80), the tail the side and its direction (0x497e60). So the
+  image's top row is a sprite's upper edge and a tail's head, as on CoD1 and CoD2
+  (`efx-grammar.md` R5). vcod had missed the `fchs` and drew every CoD4 sprite and
+  tail upside down: the splash of `explosions/grenadeexp_dirt_1` (element 11,
+  `gfx_dirt_splash_inside`, no rotation, yellow in its first 100 ms) stood as a
+  yellow net over the fireball. In retail its root is on the ground behind the
+  fire. VERIFIED (four retail plays of one demo).
 - **Sizes are radii.** VERIFIED (the instructions). The draw state's
   visual (0x496ad0) is the lerp of the samples' `size[0]` (+0xc, +0x24,
   +0x3c, +0x54) at the draw's +0x78, with no factor; `size[1]` takes its

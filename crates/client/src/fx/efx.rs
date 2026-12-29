@@ -297,8 +297,7 @@ pub struct Emitter {
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
-    /// CoD4's sprites have the image's bottom row up and at a tail's head
-    /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
+    /// CoD4's delayed elements age from their due time.
     pub cod4: bool,
     /// How much a CoD4 element takes of the light where its effect starts, 0..1
     /// (`FxElemDef` +0xf9, cod4-effects.md 19).
