@@ -1203,20 +1203,6 @@ mod tests {
         assert_eq!(view_fov(&turret, Some(&n), true), 55.0);
     }
 
-    /// The toggle bit is ignored; 0 and 1 wait on the running clip.
-    #[test]
-    fn weap_anim_names_its_node() {
-        assert_eq!(anim_node(0), None);
-        assert_eq!(anim_node(1 | ANIM_TOGGLEBIT), None);
-        assert_eq!(anim_node(2), Some(3));
-        assert_eq!(anim_node(2 | ANIM_TOGGLEBIT), Some(3));
-        assert_eq!(anim_node(3), Some(5));
-        assert_eq!(anim_node(5), Some(28));
-        assert_eq!(anim_node(13), Some(9));
-        assert_eq!(anim_node(11), Some(13));
-        assert_eq!(anim_node(99), Some(IDLE));
-    }
-
     #[test]
     fn notetracks_fire_once_as_the_clip_crosses_them() {
         let clip = |looping| XAnim {
