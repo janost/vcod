@@ -268,7 +268,8 @@ The weapon byte is the client's own pick
   `cg_enemyNameFadeIn` has passed (17).
 - Names over heads: the player under the crosshair and every teammate
   in sight, sized by distance, in team colours with the rank icon
-  (17.1).
+  (17.1). Signs over them: a script's head icon, YOU over our own body in
+  the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
   offscreen ones with a pointer.
 - The killcam's letterbox and title; the prematch's countdown text. The
@@ -426,7 +427,8 @@ swapped for with the use key and come back
 ([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
-`follownext` and `followprev` commands step too.
+`follownext` and `followprev` commands step too. The name of the player and
+the keys stand over his view ([cod4-hud.md](../research/cod4-hud.md) 26).
 
 **Combat** ([cod4-combat.md](../research/cod4-combat.md)), matched
 against a retail kill capture, entity numbers included:

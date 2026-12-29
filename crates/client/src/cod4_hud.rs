@@ -526,6 +526,10 @@ impl Cod4Hud {
             };
             self.draw_chat(l, &sp, at, now, &mut out);
         }
+        if board.is_none() {
+            let lines = self.follow_lines(snap, in_menu, shell);
+            self.draw_follow(l, &lines, &sp, &mut out);
+        }
         self.draw_vote(l, s, snap, &sp, now, shell, &mut out);
         if s.interrupted() {
             draw_interrupted(l, &sp, now, &mut out);

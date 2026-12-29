@@ -21,6 +21,19 @@ use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
 
+/// The hints' letters and their step, grid units.
+const HINT_HEIGHT: f32 = 10.0;
+
+/// One white line at a baseline, grid units.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FollowLine {
+    pub(super) text: String,
+    font: i32,
+    height: f32,
+    at: [f32; 2],
+    align: [i32; 2],
+}
+
 impl Cod4Hud {
     /// `CG_Obituary`: a kill line, `^8` for the team of `own`, our client, and `^9` for the other,
     /// and a centre print for the drawn player's kill or death; nothing in the killcam
@@ -265,6 +278,87 @@ impl Cod4Hud {
         let (x, _) = sp.axis(0, -0.5 * w, w, 2);
         let (y, _) = sp.axis(1, CENTER_Y - h, h, 2);
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
+    }
+
+    /// What a follower reads over the player's view: the keys his `otherFlags` allow and whom he
+    /// watches (`iw3mp.exe` 0x42f180, 0x42f3e0, cod4-hud.md 26).
+    pub(super) fn follow_lines(
+        &self,
+        snap: &Snapshot,
+        menu: bool,
+        shell: &Shell,
+    ) -> Vec<FollowLine> {
+        let flags = snap.ps.word(vcod_cod4::ps_word!("otherFlags"));
+        let mut out = Vec::new();
+        let hint = |key: &str, cmds: &[&str], row: usize| FollowLine {
+            text: self
+                .message(key)
+                .replace("&&1", &self.first_key(shell, cmds)),
+            font: 0,
+            height: HINT_HEIGHT,
+            at: [240.0, 416.0 + row as f32 * HINT_HEIGHT],
+            align: [0, 0],
+        };
+        if flags & 8 != 0 && !menu {
+            let previous = ["+toggleads_throw", "+speed_throw", "+speed", "toggleads"];
+            out.push(hint("PLATFORM_FOLLOWNEXTPLAYER", &["+attack"], 0));
+            out.push(hint("PLATFORM_FOLLOWPREVIOUSPLAYER", &previous, 1));
+        }
+        if flags & 0x10 != 0 && !menu {
+            let stop = ["+melee", "+melee_breath"];
+            out.push(hint("PLATFORM_FOLLOWSTOP", &stop, out.len()));
+        }
+        let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        if flags & 2 != 0
+            && !in_killcam(snap)
+            && let Some(c) = snap.clients.iter().find(|c| c.0[0] == viewed)
+        {
+            let head = |text: String, y: f32| FollowLine {
+                text,
+                font: 6,
+                height: 16.0,
+                at: [0.0, y],
+                align: [7, 1],
+            };
+            out.push(head(self.message("CGAME_FOLLOWING"), 20.0));
+            out.push(head(client_name(c), 36.0));
+        }
+        out
+    }
+
+    /// What the live gate reads.
+    #[cfg(test)]
+    pub(crate) fn follow_texts(&self, s: &Cod4Session, shell: &Shell) -> Vec<String> {
+        let snap = s.client().snapshots.last().unwrap();
+        let lines = self.follow_lines(snap, false, shell);
+        lines.into_iter().map(|p| p.text).collect()
+    }
+
+    pub(super) fn draw_follow(
+        &self,
+        l: &Loaded,
+        lines: &[FollowLine],
+        sp: &ScreenPlacement,
+        out: &mut Vec<HudQuad>,
+    ) {
+        for p in lines {
+            let scale = p.height / 48.0;
+            let f = l.fonts.pick(p.font, scale, sp);
+            let px = scale / f.unit_scale();
+            let w = font::measure(f, &p.text, px);
+            let x = p.at[0] - if p.align[0] == 7 { 0.5 * w } else { 0.0 };
+            let (rx, _) = sp.axis(0, x, w, p.align[0]);
+            let (ry, _) = sp.axis(1, p.at[1] - p.height, p.height, p.align[1]);
+            text(
+                f,
+                &p.text,
+                rx,
+                ry,
+                px * sp.virtual_to_real[1],
+                [1.0; 4],
+                out,
+            );
+        }
     }
 
     /// Its letterbox bars and its title (cod4-hud.md 11).
