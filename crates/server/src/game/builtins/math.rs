@@ -243,28 +243,9 @@ pub fn vector_to_angles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[
         return Err(ErrorKind::BadType("vectorToAngles takes a vector"));
     };
     Ok(Value::Vector(match host.profile.math {
-        MathRounding::Cod2 => vectoangles_cod2(*v),
+        MathRounding::Cod2 => vcod_cod2::pmove::aim::vectoangles(*v),
         _ => vectoangles(*v),
     }))
-}
-
-/// CoD2's `vectoangles` (0x80a4fe2, `vectorToAngles` 0x81142ce): the flat length is stored as a
-/// float (0x80a50ae).
-pub fn vectoangles_cod2(v: [f32; 3]) -> [f32; 3] {
-    if v[1] == 0.0 && v[0] == 0.0 {
-        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
-    }
-    let degrees = |atan: f64, k: f64| {
-        let a = (F80::from_f64(atan) * F80::from_f64(k) / F80::from_f64(PI)).to_f32();
-        if a < 0.0 { a + 360.0 } else { a }
-    };
-    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
-    let flat = root(MathRounding::Cod2, x * x + y * y);
-    [
-        degrees(f64::from(v[2]).atan2(f64::from(flat)), -180.0),
-        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
-        0.0,
-    ]
 }
 
 /// `vectoangles` on the x87: the atans in double, each angle stored as a

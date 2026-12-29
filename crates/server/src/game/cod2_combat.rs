@@ -1854,7 +1854,7 @@ impl Cod2Level {
         let now = self.level_time();
         let id = self.spawn_missile_entity(origin)?;
         let delta = Vec3::new(velocity.x.trunc(), velocity.y.trunc(), velocity.z.trunc());
-        let angles = super::builtins::math::vectoangles(velocity.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(velocity.to_array());
         let pitch = (angles[0] - 120.0).rem_euclid(360.0);
         let tumble = |about: f32| {
             (f64::from(about) + f64::from(self.combat.rand.flrand(-45.0, 45.0))) as f32
@@ -1926,7 +1926,7 @@ impl Cod2Level {
         let speed = w.projectile_speed as f32;
         let delta = (dir * speed).trunc();
         let destab = (1000.0 * (f64::from(w.destabilize_distance) / f64::from(speed))) as f32;
-        let angles = super::builtins::math::vectoangles(dir.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(dir.to_array());
         let stable = self.rt.host.cod2().clients[slot].flags
             & crate::game::cod2_cmds::FL_STABLE_MISSILE
             != 0;
@@ -1991,7 +1991,7 @@ impl Cod2Level {
             dir[k] += push;
         }
         let dir = normalize_stored(dir);
-        let angles = super::builtins::math::vectoangles(dir.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(dir.to_array());
         let m = &mut self.combat.missiles[i];
         m.delta = dir * speed;
         m.base = m.origin;

@@ -6,7 +6,9 @@
 //! (here `f64`) and every assignment to a float is stored ([`super::fpu`]).
 
 use glam::Vec3;
+use std::f64::consts::PI;
 use vcod_common::rng::GlibcRand;
+use vcod_common::x87::{F80, sqrt_stored};
 
 use super::fpu::{angle_normalize180, angle_subtract, d, sqrt};
 use super::weapon::{WeaponState, Weapons};
@@ -765,22 +767,28 @@ fn matrix_multiply(a: [Vec3; 3], b: [Vec3; 3]) -> [Vec3; 3] {
     std::array::from_fn(|i| Vec3::new(el(i, 0), el(i, 1), el(i, 2)))
 }
 
-/// `AxisToAngles` (0x80a9558)'s pitch and yaw: `vectoangles` (0x80a4fe2) of
-/// the forward. The roll it goes on to work out no shot reads.
+/// `vectoangles` (0x80a4fe2, `vectorToAngles` 0x81142ce): x87 quotients stored as floats, and the
+/// flat length the root of a stored sum (0x80a50ae).
+pub fn vectoangles(v: [f32; 3]) -> [f32; 3] {
+    if v[1] == 0.0 && v[0] == 0.0 {
+        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
+    }
+    let degrees = |atan: f64, k: f64| {
+        let a = (F80::from_f64(atan) * F80::from_f64(k) / F80::from_f64(PI)).to_f32();
+        if a < 0.0 { a + 360.0 } else { a }
+    };
+    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
+    let flat = sqrt_stored((x * x + y * y).to_f32().into());
+    [
+        degrees(f64::from(v[2]).atan2(f64::from(flat)), -180.0),
+        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
+        0.0,
+    ]
+}
+
+/// `AxisToAngles` (0x80a9558)'s pitch and yaw, off the forward. The roll no shot reads.
 fn axis_to_angles(m: [Vec3; 3]) -> [f32; 2] {
-    let v = m[0];
-    if v.y == 0.0 && v.x == 0.0 {
-        return [if v.z > 0.0 { 270.0 } else { 90.0 }, 0.0];
-    }
-    let mut yaw = (180.0 * d(v.y).atan2(d(v.x)) / std::f64::consts::PI) as f32;
-    if yaw < 0.0 {
-        yaw += 360.0;
-    }
-    let flat = sqrt(d(v.y) * d(v.y) + d(v.x) * d(v.x));
-    let mut pitch = (-180.0 * d(v.z).atan2(d(flat)) / std::f64::consts::PI) as f32;
-    if pitch < 0.0 {
-        pitch += 360.0;
-    }
+    let [pitch, yaw, _] = vectoangles(m[0].to_array());
     [pitch, yaw]
 }
 
