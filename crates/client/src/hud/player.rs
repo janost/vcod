@@ -5,7 +5,7 @@
 //! docs/research/cod11-hud-protocol.md, section 9.
 
 use super::HudQuad;
-use super::font::{self, Font, TextStyle, trap_height};
+use super::font::{self, Font, TextStyle, trap_height, trap_width};
 use super::friends::{CompassFriends, Sighting};
 use super::hudelem::{self, Virtual};
 use super::scope::{self, GunAim, GunPose};
@@ -492,7 +492,7 @@ fn prone_blocked(cx: &Context, alpha: f32, v: &Virtual, out: &mut Vec<HudQuad>) 
         .loc
         .get("CGAME_PRONE_BLOCKED")
         .unwrap_or("CGAME_PRONE_BLOCKED");
-    let x = 320.0 - text_width(cx.font, text, 0.21) * 0.5;
+    let x = 320.0 - trap_width(cx.font, text, 0.21) * 0.5;
     menu_text_rgba(
         cx.font,
         text,
@@ -750,7 +750,7 @@ fn weapon_info(
             "" => translate(&named.display_name),
             mode => format!("{} / {}", translate(&named.display_name), translate(mode)),
         };
-        let w = text_width(cx.font, &name, 0.3);
+        let w = trap_width(cx.font, &name, 0.3);
         (named, name, w)
     });
     // hud.menu's item order: name back, ammo back, mode icon, name, ammo.
@@ -795,7 +795,7 @@ fn weapon_info(
         p.ammo.get(def.ammo_index).copied().unwrap_or(0) as i32
     };
     let reserve = reserve.min(999).to_string();
-    let centred = |s: &str| x + (w - text_width(cx.font, s, 0.21)) / 2.0;
+    let centred = |s: &str| x + (w - trap_width(cx.font, s, 0.21)) / 2.0;
     if def.clip_only {
         let at = (centred(&reserve), baseline);
         menu_text(cx.font, &reserve, at, 0.21, AMMO_STYLE, v, out);
@@ -812,7 +812,7 @@ fn weapon_info(
         v,
         out,
     );
-    let right = x + w - text_width(cx.font, &reserve, 0.21);
+    let right = x + w - trap_width(cx.font, &reserve, 0.21);
     menu_text(
         cx.font,
         &reserve,
@@ -1144,8 +1144,8 @@ fn cursor_hint(p: &PlayerView, cx: &Context, now: i32, v: &Virtual, out: &mut Ve
             hint_use_key(&s, cx.bound_key, cx.loc)
         }
     };
-    let tw = text_width(cx.font, &s, 0.21);
-    let baseline = y - text_height(cx.font, 0.21);
+    let tw = trap_width(cx.font, &s, 0.21);
+    let baseline = y - trap_height(cx.font, 0.21);
     let at = (x + (w - tw) / 2.0, baseline);
     menu_text(cx.font, &s, at, 0.21, HINT_STYLE, v, out);
 }
@@ -2027,7 +2027,14 @@ mod tests {
         let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
         let mut out = Vec::new();
         hud.build(&p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
-        assert!(has(&out, "gfx/hud/hud@weaponnameback.tga"));
+        let at = |t: &str| out.iter().find(|q| *q.texture == *t).map(|q| q.verts[0][0]);
+        // 18 letters of 7.2 units: 129 whole ones.
+        assert_eq!(
+            at("gfx/hud/hud@weaponnameback.tga"),
+            Some(562.5 - 129.0 - 36.0)
+        );
+        // The name's first shadow, a unit right of its glyph.
+        assert_eq!(at("fonts/test"), Some(562.5 - 129.0 - 28.0 + 1.0));
         out.clear();
         hud.build(&p, &cx, 12_000, &Virtual::new((640.0, 480.0)), &mut out);
         assert!(!has(&out, "gfx/hud/hud@weaponnameback.tga"));
