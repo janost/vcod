@@ -3453,10 +3453,12 @@ mod uo {
             (2, "late"),
             (1, "fire"),
             (0, "tracer"),
+            // snow_wind_doorway twice: the second one's clouds go between
+            (3, "smoke"),
         ];
         r.set_fx_quads(&fs, quads.map(|(b, s)| quad(b, s)).into(), 0.0);
         let drawn: Vec<&str> = r.fx.runs.iter().map(|r| &*r.image).collect();
-        assert_eq!(drawn, ["tracer", "fire", "smoke", "late", "smoke"]);
+        assert_eq!(drawn, ["tracer", "fire", "smoke", "late", "smoke", "smoke"]);
     }
 
     /// The order `shaderlist 1` prints in the retail UO client on this demo

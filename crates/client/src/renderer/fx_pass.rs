@@ -467,7 +467,8 @@ impl Renderer {
         let mut rest = &order[..];
         'runs: while let Some(&((sort, blast, place), first)) = rest.first() {
             let name = &*first.shader;
-            let len = rest.iter().take_while(|(_, q)| &*q.shader == name).count();
+            let same = |q: &FxQuad| &*q.shader == name && q.blast == blast;
+            let len = rest.iter().take_while(|(_, q)| same(q)).count();
             let (group, tail) = rest.split_at(len);
             rest = tail;
             let sh = fx_material(&self.shader_lib, name);
