@@ -167,9 +167,9 @@ fn check_language(shell: &mut console::shell::Shell, fs: &Pk3Fs) {
             "^1ERROR: No languages available because no localized assets were found",
         );
     }
-    shell.force_set("cl_languagesavailable", &count.to_string());
+    shell.force("cl_languagesavailable", &count.to_string());
     if let Some(v) = set {
-        shell.force_set("cl_language", &v);
+        shell.force("cl_language", &v);
     }
 }
 
