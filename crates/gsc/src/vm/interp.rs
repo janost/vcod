@@ -10,7 +10,7 @@ use std::rc::Rc;
 use crate::atom::{Atom, Interner};
 use crate::bytecode::{Function, Op};
 use crate::heap::ArrayKey;
-use crate::value::{FuncRef, Value, format_number};
+use crate::value::{FuncRef, Value, format_number, write_text};
 
 use super::profile::{EqPairs, INDEX_MAX, NumberEq, SwitchOther, VmProfile};
 use super::sched::ThreadId;
@@ -322,14 +322,6 @@ pub(crate) const THREAD_VARIABLES: u64 = 8;
 /// The same limit on the interned strings' memory ([`Interner::memory`]), unswept ones included.
 pub(crate) const MAX_STRING_BYTES: usize = 256 << 20;
 
-/// `lhs` and `rhs` joined, or a script error past [`MAX_STRING_LEN`].
-fn concat(lhs: &str, rhs: &str) -> Result<String, ErrorKind> {
-    if lhs.len() + rhs.len() > MAX_STRING_LEN {
-        return Err(ErrorKind::BadType("string too long"));
-    }
-    Ok(format!("{lhs}{rhs}"))
-}
-
 /// `s` interned as a temporary string, unless the interner already holds
 /// `max_bytes`.
 fn intern_within(interner: &mut Interner, max_bytes: usize, s: &str) -> Result<Value, ErrorKind> {
@@ -339,9 +331,11 @@ fn intern_within(interner: &mut Interner, max_bytes: usize, s: &str) -> Result<V
     Ok(Value::String(interner.intern_temp(s)))
 }
 
-/// `a + b`; a concatenation past `max_bytes` of interned text fails.
+/// `a + b`; a concatenation past [`MAX_STRING_LEN`] or `max_bytes` of interned text fails. `text`
+/// is scratch: two strings join in it.
 fn eval_add(
     interner: &mut Interner,
+    text: &mut String,
     max_bytes: usize,
     a: Value,
     b: Value,
@@ -352,15 +346,15 @@ fn eval_add(
             Ok(Value::Vector([x[0] + y[0], x[1] + y[1], x[2] + y[2]]))
         }
         // `probe_concat`; by exact text, not folded, so a built display string keeps its case.
-        (Value::String(x), other) => {
-            let rhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
-            let s = concat(interner.resolve(x), &rhs)?;
-            intern_within(interner, max_bytes, &s)
-        }
-        (other, Value::String(y)) => {
-            let lhs = format_number(other, interner).ok_or_else(|| unmatching(a, b))?;
-            let s = concat(&lhs, interner.resolve(y))?;
-            intern_within(interner, max_bytes, &s)
+        (Value::String(_), _) | (_, Value::String(_)) => {
+            text.clear();
+            if !(write_text(text, a, interner) && write_text(text, b, interner)) {
+                return Err(unmatching(a, b));
+            }
+            if text.len() > MAX_STRING_LEN {
+                return Err(ErrorKind::BadType("string too long"));
+            }
+            intern_within(interner, max_bytes, text)
         }
         (a, b) => match (a.as_f32(), b.as_f32()) {
             (Some(x), Some(y)) => Ok(Value::Float(x + y)),
@@ -485,7 +479,7 @@ pub(crate) fn fold(
     b: Value,
 ) -> Result<Value, ErrorKind> {
     match op {
-        Op::Add => eval_add(interner, usize::MAX, a, b),
+        Op::Add => eval_add(interner, &mut String::new(), usize::MAX, a, b),
         Op::Sub => eval_sub(a, b),
         Op::MulNumber => eval_mul_number(a, b),
         Op::MulVector => eval_vector_op(a, b, false),
@@ -944,7 +938,8 @@ impl Vm {
         // ceiling fails before it is built, so the check here only warns.
         macro_rules! add {
             ($a:expr, $b:expr) => {{
-                let v = tri!(eval_add(&mut self.interner, self.max_string_bytes, $a, $b));
+                let max = self.max_string_bytes;
+                let v = tri!(eval_add(&mut self.interner, &mut self.text, max, $a, $b));
                 if matches!(v, Value::String(_)) {
                     let _ = over_ceiling!();
                 }
@@ -1549,15 +1544,14 @@ impl Vm {
                 }
                 Op::CastString => {
                     let v = pop!();
-                    let text = match v {
-                        Value::Localized(_) => None,
-                        _ => format_number(v, &self.interner),
-                    };
-                    let Some(text) = text else {
+                    self.text.clear();
+                    if matches!(v, Value::Localized(_))
+                        || !write_text(&mut self.text, v, &self.interner)
+                    {
                         fail!(no_cast(v, "string"))
-                    };
+                    }
                     let max = self.max_string_bytes;
-                    push!(tri!(intern_within(&mut self.interner, max, &text)));
+                    push!(tri!(intern_within(&mut self.interner, max, &self.text)));
                 }
                 Op::CastBool => {
                     let v = pop!();
