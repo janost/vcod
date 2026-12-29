@@ -187,6 +187,25 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   `reliableAcknowledge` are any word, and the snapshot's
   `messageNum - deltaNum` is `wrapping_sub` in all four games.
 
+### Platforms
+
+- UDP errors (a closed port or a long datagram, on unconnected sockets
+  too): `net::recv_each` and `net::recv_waiting`.
+- Path names: `game_dir::resolve_ci` for case, `game_dir::confined_rel_path`
+  for a trailing dot or space and device names in a name off a server.
+- Console close: `os::on_console_close`; QuickEdit: `os::no_quick_edit`;
+  a log-off of the windowed client: open.
+- `recv_timeout` and condvar waits step 15.6 ms on Windows, `thread::sleep`
+  does not: `next_packet` in the server's `main.rs`.
+- 1 MB main stack: `crates/version.rs` links 8 MB.
+- Cmd+Q ends inside `run_app`: `App::exiting` calls `App::leave`.
+- A read-only install: `game_dir::Home::choose`, and writes go through
+  `Home::write`.
+- A vanishing audio device: `AudioSystem::watch_device`; GPU:
+  `GpuFaults::watch` and `App::rebuild_renderer`.
+- A comment that says how Windows or macOS behaves needs a test in the
+  `windows` job of `ci.yml` or in `macos.yml`, or the words not tried.
+
 ### Bots
 
 What bots do is in `docs/bots.md`. A rule about one function stands on that
