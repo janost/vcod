@@ -8,7 +8,7 @@
 //! `bit` for bit fields: a raw byte read in the middle of a bit run lands after the byte those bits
 //! still fill.
 
-use super::huffman::{Huffman, add_bit, get_bit};
+use super::huffman::Huffman;
 use std::borrow::Cow;
 
 const MAX_STRING_CHARS: usize = 1024;
@@ -423,11 +423,7 @@ impl MsgReader {
             return 0;
         }
         let width = (bits.unsigned_abs() as usize).min(32);
-        let mut value: u32 = 0;
-        for i in 0..width {
-            value |= u32::from(self.next_bit()) << i;
-        }
-        sign_extend(value, width, bits < 0)
+        sign_extend(self.next_bits(width), width, bits < 0)
     }
 
     /// The delta codec's inlined bit read (cod_lnxded 0x807c904): `bits & 7` loose bits, then whole
@@ -438,12 +434,8 @@ impl MsgReader {
             return 0;
         }
         let width = (bits.unsigned_abs() as usize).min(32);
-        let mut value: u32 = 0;
-        let rem = width & 7;
-        for i in 0..rem {
-            value |= u32::from(self.next_bit()) << i;
-        }
-        let mut got = rem;
+        let mut got = width & 7;
+        let mut value = self.next_bits(got);
         while got < width {
             value |= u32::from(self.next_byte()) << got;
             got += 8;
@@ -554,17 +546,27 @@ impl MsgReader {
         }
     }
 
-    /// One bit, resyncing onto `readcount` at each byte boundary as the C does.
-    fn next_bit(&mut self) -> u8 {
-        if self.bit & 7 == 0 {
-            if self.readcount >= self.data.len() {
-                self.overflowed = true;
-                return 0;
-            }
-            self.bit = self.readcount * 8;
-            self.readcount += 1;
+    /// `width` bits: the rest of the open byte, then whole bytes at `readcount`, as the C resyncs at
+    /// each byte boundary. Bits past the end read as 0.
+    fn next_bits(&mut self, width: usize) -> u32 {
+        let (mut value, mut got) = (0, 0);
+        let at = self.bit & 7;
+        if at != 0 {
+            value = u64::from(self.data[self.bit >> 3] >> at);
+            got = 8 - at;
         }
-        get_bit(&self.data, &mut self.bit)
+        if width <= got {
+            self.bit += width;
+        } else {
+            while got < width {
+                value |= u64::from(self.next_byte()) << got;
+                got += 8;
+            }
+            if !self.overflowed {
+                self.bit = self.readcount * 8 - (got - width);
+            }
+        }
+        (value & ((1 << width) - 1)) as u32
     }
 
     fn next_byte(&mut self) -> u8 {
@@ -611,26 +613,16 @@ impl<'a> MsgWriter<'a> {
     pub fn write_bits(&mut self, value: i32, bits: i32) {
         debug_assert!(bits != 0 && (-31..=32).contains(&bits), "bad bits {bits}");
         let width = (bits.unsigned_abs() as usize).min(32);
-        let mut value = (value as u32) & (u32::MAX >> (32 - width));
-        for _ in 0..width {
-            self.put_bit((value & 1) as u8);
-            value >>= 1;
-        }
+        self.put_bits(value as u32, width);
     }
 
     pub fn write_packed_bits(&mut self, value: i32, bits: i32) {
         debug_assert!(bits != 0 && (-32..=32).contains(&bits), "bad bits {bits}");
         let width = (bits.unsigned_abs() as usize).min(32);
-        let mut value = (value as u32) & (u32::MAX >> (32 - width));
         let rem = width & 7;
-        for _ in 0..rem {
-            self.put_bit((value & 1) as u8);
-            value >>= 1;
-        }
-        for _ in 0..(width - rem) / 8 {
-            self.out.push((value & 0xff) as u8);
-            value >>= 8;
-        }
+        self.put_bits(value as u32, rem);
+        self.out
+            .extend_from_slice(&(value as u32 >> rem).to_le_bytes()[..width / 8]);
     }
 
     pub fn write_byte(&mut self, c: u8) {
@@ -650,14 +642,25 @@ impl<'a> MsgWriter<'a> {
         }
     }
 
-    /// At each byte boundary the next bit byte goes at the end of the message,
-    /// as `MSG_WriteBits` does.
-    fn put_bit(&mut self, bit: u8) {
-        if self.bit & 7 == 0 {
-            self.bit = self.out.len() * 8;
-            self.out.push(0);
+    /// The low `width` bits of `value`: the rest of the open byte, then new bytes at the end of the
+    /// message, as `MSG_WriteBits` does.
+    fn put_bits(&mut self, value: u32, width: usize) {
+        let mut value = u64::from(value) & ((1 << width) - 1);
+        let mut width = width;
+        let at = self.bit & 7;
+        if at != 0 {
+            self.out[self.bit >> 3] |= (value << at) as u8;
+            let room = 8 - at;
+            if width <= room {
+                self.bit += width;
+                return;
+            }
+            value >>= room;
+            width -= room;
         }
-        add_bit(bit, &mut self.out, &mut self.bit);
+        self.bit = self.out.len() * 8 + width;
+        let bytes = value.to_le_bytes();
+        self.out.extend_from_slice(&bytes[..width.div_ceil(8)]);
     }
 
     pub fn write_string(&mut self, s: &str) {

@@ -44,14 +44,19 @@ impl Node {
     };
 }
 
-/// The frozen static tree.
+/// A symbol's code, bit `i` the `i`-th sent, and its length.
+pub type Code = (u16, u8);
+
+/// The longest code of either game's tree.
+const LUT_BITS: usize = 11;
+
+/// A frozen tree as tables.
 #[derive(Clone)]
 pub struct Huffman {
-    nodes: Vec<Node>,
-    root: i32,
-    /// Each byte's code (bit `i` is the `i`-th sent) and its length: the tree is frozen, so
-    /// `Huff_offsetTransmit`'s walk is done once.
-    codes: [(u64, u8); 256],
+    /// By symbol, the NYT leaf last.
+    codes: [Code; HMAX + 1],
+    /// The symbol whose code starts each run of [`LUT_BITS`] bits, first bit lowest, and its length.
+    lut: [(u16, u8); 1 << LUT_BITS],
 }
 
 /// `huff_t`, the adaptive coder.
@@ -88,6 +93,17 @@ impl Builder {
         b.loc[NYT as usize] = n;
         b.nodes[n as usize].symbol = NYT;
         b.nodes[n as usize].weight = 0;
+        b
+    }
+
+    /// `MSG_initHuffman`: the tree every message uses.
+    fn of_messages() -> Self {
+        let mut b = Builder::new();
+        for (i, &freq) in MSG_HDATA.iter().enumerate() {
+            for _ in 0..freq {
+                b.add_ref(i as u8);
+            }
+        }
         b
     }
 
@@ -328,6 +344,20 @@ impl Builder {
             self.send(self.loc[ch as usize], out, bloc);
         }
     }
+
+    /// `Huff_offsetReceive`: the symbol at `bloc`. Bits past the end of `data` read as 0, so the
+    /// walk still ends at a leaf.
+    fn receive(&self, data: &[u8], bloc: &mut usize) -> i32 {
+        let mut node = self.tree;
+        while self.nodes[node as usize].symbol == INTERNAL_NODE {
+            node = if get_bit(data, bloc) != 0 {
+                self.nodes[node as usize].right
+            } else {
+                self.nodes[node as usize].left
+            };
+        }
+        self.nodes[node as usize].symbol
+    }
 }
 
 /// Adaptive `Huff_Compress` over `buf[offset..]`, in place: a big-endian u16
@@ -366,19 +396,7 @@ pub fn decompress(buf: &mut Vec<u8>, offset: usize) {
             seq.push(0);
             break;
         }
-        let mut node = b.tree;
-        while node != NIL && b.nodes[node as usize].symbol == INTERNAL_NODE {
-            node = if get_bit(&input, &mut bloc) != 0 {
-                b.nodes[node as usize].right
-            } else {
-                b.nodes[node as usize].left
-            };
-        }
-        let mut ch = if node == NIL {
-            0
-        } else {
-            b.nodes[node as usize].symbol
-        };
+        let mut ch = b.receive(&input, &mut bloc);
         if ch == NYT {
             ch = 0;
             for _ in 0..8 {
@@ -401,61 +419,59 @@ impl Huffman {
     }
 
     fn build() -> Self {
-        let mut b = Builder::new();
-        for (i, &freq) in MSG_HDATA.iter().enumerate() {
-            for _ in 0..freq {
-                b.add_ref(i as u8);
-            }
-        }
-        let nodes = b.nodes[..b.bloc_node].to_vec();
-        let mut codes = [(0u64, 0u8); 256];
-        for (ch, code) in codes.iter_mut().enumerate() {
-            let mut node = b.loc[ch];
-            while nodes[node as usize].parent != NIL {
-                let parent = nodes[node as usize].parent;
-                let bit = u64::from(nodes[parent as usize].right == node);
-                assert!(code.1 < 64, "a Huffman code longer than 64 bits");
-                code.0 = (code.0 << 1) | bit;
-                code.1 += 1;
-                node = parent;
-            }
-        }
-        Huffman {
-            nodes,
-            root: b.tree,
-            codes,
-        }
+        let b = Builder::of_messages();
+        Self::of_codes(b.loc.map(|node| {
+            let (mut code, mut len) = (Vec::new(), 0);
+            b.send(node, &mut code, &mut len);
+            code.resize(2, 0);
+            (u16::from_le_bytes([code[0], code[1]]), len as u8)
+        }))
     }
 
-    /// `Huff_offsetReceive`. Bits past the end of `data` read as 0, so the
-    /// walk still ends at a leaf.
-    pub fn offset_receive(&self, data: &[u8], bit_offset: &mut usize) -> u8 {
-        let mut bloc = *bit_offset;
-        let mut node = self.root;
-        while node != NIL && self.nodes[node as usize].symbol == INTERNAL_NODE {
-            node = if get_bit(data, &mut bloc) != 0 {
-                self.nodes[node as usize].right
-            } else {
-                self.nodes[node as usize].left
-            };
+    /// The tables of the full tree with these codes.
+    pub fn of_codes(codes: [Code; HMAX + 1]) -> Self {
+        let mut lut = [(0, 0); 1 << LUT_BITS];
+        for (symbol, &(code, len)) in codes.iter().enumerate() {
+            assert!(usize::from(len) <= LUT_BITS, "a code of {len} bits");
+            for slot in lut.iter_mut().skip(usize::from(code)).step_by(1 << len) {
+                *slot = (symbol as u16, len);
+            }
         }
-        if node == NIL {
-            // illegal tree; the C leaves *offset untouched
-            return 0;
-        }
-        *bit_offset = bloc;
-        // Only the unreachable NYT leaf would truncate here.
-        self.nodes[node as usize].symbol as u8
+        Huffman { codes, lut }
     }
 
     /// `Huff_Decompress` (cod_lnxded 0x807f23c): no length prefix, decode
     /// until the input runs out.
     pub fn decompress_block(&self, src: &[u8]) -> Vec<u8> {
-        let mut bit = 0usize;
-        let limit = src.len() * 8;
+        // The NYT leaf reads as its symbol's low byte, 0.
+        self.decode(src, |symbol, _| Some(symbol as u8))
+    }
+
+    /// Each symbol and whether `src` held its whole code, through `byte` until that says `None` or
+    /// the input runs out. Bits past the end read as 0.
+    pub fn decode(&self, src: &[u8], byte: impl Fn(u16, bool) -> Option<u8>) -> Vec<u8> {
         let mut out = Vec::with_capacity(src.len() * 2);
-        while bit < limit {
-            out.push(self.offset_receive(src, &mut bit));
+        let mut words = src.chunks(4);
+        let (mut acc, mut held) = (0u64, 0);
+        let mut left = src.len() * 8;
+        while left > 0 {
+            if held < LUT_BITS {
+                let mut word = [0; 4];
+                if let Some(w) = words.next() {
+                    word[..w.len()].copy_from_slice(w);
+                }
+                acc |= u64::from(u32::from_le_bytes(word)) << held;
+                held += 32;
+            }
+            let (symbol, len) = self.lut[acc as usize & (self.lut.len() - 1)];
+            let len = usize::from(len);
+            let Some(b) = byte(symbol, len <= left) else {
+                break;
+            };
+            out.push(b);
+            acc >>= len;
+            held -= len;
+            left = left.saturating_sub(len);
         }
         out
     }
@@ -463,23 +479,20 @@ impl Huffman {
     /// `Huff_Compress` (cod_lnxded 0x807f03c), inverse of
     /// [`Self::decompress_block`].
     pub fn compress_block(&self, src: &[u8]) -> Vec<u8> {
-        let mut bit = 0usize;
         let mut out = Vec::with_capacity(src.len());
+        let (mut acc, mut held) = (0u64, 0);
         for &ch in src {
-            self.offset_transmit(ch, &mut out, &mut bit);
+            let (code, len) = self.codes[usize::from(ch)];
+            acc |= u64::from(code) << held;
+            held += usize::from(len);
+            if held >= 32 {
+                out.extend_from_slice(&(acc as u32).to_le_bytes());
+                acc >>= 32;
+                held -= 32;
+            }
         }
-        out.resize(bit.div_ceil(8), 0);
+        out.extend_from_slice(&acc.to_le_bytes()[..held.div_ceil(8)]);
         out
-    }
-
-    /// `Huff_offsetTransmit`; `out` grows as needed.
-    pub fn offset_transmit(&self, ch: u8, out: &mut Vec<u8>, bit_offset: &mut usize) {
-        let mut bloc = *bit_offset;
-        let (code, len) = self.codes[ch as usize];
-        for i in 0..len {
-            add_bit((code >> i) as u8 & 1, out, &mut bloc);
-        }
-        *bit_offset = bloc;
     }
 }
 
@@ -489,8 +502,8 @@ impl Default for Huffman {
     }
 }
 
-/// Append one bit at `bloc`, LSB first within a byte; `msg` shares the layout.
-pub(crate) fn add_bit(bit: u8, out: &mut Vec<u8>, bloc: &mut usize) {
+/// Append one bit at `bloc`, LSB first within a byte.
+fn add_bit(bit: u8, out: &mut Vec<u8>, bloc: &mut usize) {
     let idx = *bloc >> 3;
     if idx >= out.len() {
         out.resize(idx + 1, 0);
@@ -503,7 +516,7 @@ pub(crate) fn add_bit(bit: u8, out: &mut Vec<u8>, bloc: &mut usize) {
 }
 
 /// Read the bit at `bloc`; past the end reads as 0.
-pub(crate) fn get_bit(fin: &[u8], bloc: &mut usize) -> u8 {
+fn get_bit(fin: &[u8], bloc: &mut usize) -> u8 {
     let idx = *bloc >> 3;
     let t = if idx < fin.len() {
         (fin[idx] >> (*bloc & 7)) & 1
@@ -554,36 +567,27 @@ const MSG_HDATA: [u32; 256] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::rng::xorshift;
 
+    /// [`Builder::send`] and [`Builder::receive`] are the C's walks.
     #[test]
-    fn single_byte_roundtrip_all_values() {
-        let h = Huffman::new();
-        for ch in 0u16..256 {
-            let mut out = Vec::new();
-            let mut wbit = 0usize;
-            h.offset_transmit(ch as u8, &mut out, &mut wbit);
-            let mut rbit = 0usize;
-            assert_eq!(h.offset_receive(&out, &mut rbit), ch as u8, "byte {ch}");
-            assert_eq!(rbit, wbit);
+    fn the_tables_code_as_the_tree_walks_do() {
+        let (h, tree) = (Huffman::new(), Builder::of_messages());
+        let mut seed = 1;
+        for n in 0..2000 {
+            // Any bytes: a coded block, a cut one and garbage at once.
+            let block: Vec<u8> = (0..n % 71).map(|_| xorshift(&mut seed) as u8).collect();
+            let (mut coded, mut bit) = (Vec::new(), 0);
+            for &ch in &block {
+                tree.send(tree.loc[usize::from(ch)], &mut coded, &mut bit);
+            }
+            assert_eq!(h.compress_block(&block), coded, "{block:?}");
+            let (mut plain, mut bit) = (Vec::new(), 0);
+            while bit < block.len() * 8 {
+                plain.push(tree.receive(&block, &mut bit) as u8);
+            }
+            assert_eq!(h.decompress_block(&block), plain, "{block:?}");
         }
-    }
-
-    #[test]
-    fn stream_roundtrip() {
-        let h = Huffman::new();
-        let data: Vec<u8> = (0u32..4096)
-            .map(|i| (i.wrapping_mul(2654435761) >> 24) as u8)
-            .collect();
-        let mut out = Vec::new();
-        let mut wbit = 0usize;
-        for &b in &data {
-            h.offset_transmit(b, &mut out, &mut wbit);
-        }
-        let mut rbit = 0usize;
-        let decoded: Vec<u8> = (0..data.len())
-            .map(|_| h.offset_receive(&out, &mut rbit))
-            .collect();
-        assert_eq!(decoded, data);
     }
 
     #[test]

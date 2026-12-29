@@ -1285,8 +1285,9 @@ mod tests {
     fn empty_message_overflows() {
         let h = Huffman::new();
         let mut r = MsgReader::new(&[], &h);
-        assert_eq!(r.read_byte(), 0);
+        assert_eq!(r.read_bits(1), 0);
         assert!(r.is_overflowed());
+        assert_eq!(r.bits_read(), 0);
     }
 
     #[test]
