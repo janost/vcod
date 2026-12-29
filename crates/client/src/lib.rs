@@ -648,12 +648,13 @@ impl ViewTail<'_> {
             } else {
                 camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
             };
-        // CoD2's waypoints and head icons, under the 2D HUD.
+        // Waypoints, head icons and CoD4's crosshair, under the 2D HUD.
         session.world_hud(
             hud_quads,
             view_proj,
             (draw_yaw, draw_pitch, draw_roll),
             r.screen_size(),
+            shell,
         );
         (
             renderer::Frame {

@@ -52,6 +52,11 @@ fn main() -> anyhow::Result<()> {
         if !m.visible_exp.is_empty() {
             println!("  visible {:?}", m.visible_exp);
         }
+        for (k, st) in ["rectX", "rectY"].iter().zip(&m.rect_exps) {
+            if !st.is_empty() {
+                println!("  {k} {st:?}");
+            }
+        }
         for it in m.items.iter().flatten() {
             let r = &it.raw;
             let f = |o: usize| f32::from_le_bytes(r[o..o + 4].try_into().unwrap());

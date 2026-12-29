@@ -1054,6 +1054,7 @@ mod tests {
             on_key: Vec::new(),
             visible_exp: Default::default(),
             sound_name: None,
+            rect_exps: Default::default(),
             items: items
                 .iter()
                 .map(|n| {

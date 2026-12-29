@@ -2275,13 +2275,15 @@ impl Cod4Client {
         }
     }
 
-    /// The waypoints in the world, put under `quads` (the 2D HUD).
+    /// The waypoints in the world, the crosshair and a sight's overlay, put under `quads` (the 2D
+    /// HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<crate::hud::HudQuad>,
         view_proj: glam::Mat4,
         (yaw, pitch, roll): (f32, f32, f32),
         size: (f32, f32),
+        shell: &Shell,
     ) {
         if self.map_load.is_some() {
             return;
@@ -2298,6 +2300,21 @@ impl Cod4Client {
         if let (Some(ps), false) = (&self.view_ps, self.free) {
             let off = self.session.night_vision_off;
             q.extend(self.hud.night_vision_overlay(ps, size, off));
+        }
+        // The crosshair at the fov and aspect the world draws at
+        // (`draw_view`, `Renderer::view_aspect`), after the goggles and under the rest (0x42f6b5).
+        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
+            let aspect = self.drawn_fov.get().map_or_else(
+                || {
+                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
+                    crate::camera::cod4_aspect(setting, size.0, size.1)
+                },
+                |(_, a)| a,
+            );
+            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
+            let tan_x = (fov_x * 0.5).to_radians().tan();
+            let tan = [tan_x, tan_x / aspect];
+            q.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
@@ -2340,21 +2357,6 @@ impl Cod4Client {
         let mut out = self
             .hud
             .build(&self.session, size, self.render_time, self.view, shell);
-        // The crosshair at the fov and aspect the world draws at
-        // (`draw_view`, `Renderer::view_aspect`).
-        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
-            let aspect = self.drawn_fov.get().map_or_else(
-                || {
-                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
-                    crate::camera::cod4_aspect(setting, size.0, size.1)
-                },
-                |(_, a)| a,
-            );
-            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
-            let tan_x = (fov_x * 0.5).to_radians().tan();
-            let tan = [tan_x, tan_x / aspect];
-            out.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
-        }
         if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
             out.extend(
                 self.hud
