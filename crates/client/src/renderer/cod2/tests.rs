@@ -1,7 +1,10 @@
 //! The tables and the bundles of the lit world, and its shaders against the maths of the HLSL.
 
+use super::super::headless::{read_texture, shoot, test_device};
 use super::*;
 use vcod_common::fguard;
+use vcod_common::mapworld::DrawVert;
+use vcod_common::material::{Cod4Lit, TextureBinding};
 use vcod_common::static_light::SceneLight;
 
 /// The scene target the tests' pipelines draw into.
@@ -101,40 +104,312 @@ fn tangents_pad_past_the_map() {
     assert_eq!(t[4], [[0.0; 3]; 2]);
 }
 
-/// A world record at the identity for every material and lighting
-/// record a test's builder pushed, the tables grown, bound and
-/// written; returns a lit draw's instance range for its bind.
-fn lit_records(
-    device: &wgpu::Device,
-    queue: &wgpu::Queue,
-    tables: &mut Tables,
-) -> impl Fn(&LitBind) -> std::ops::Range<u32> + use<> {
-    let base = tables.world_records.len();
-    let lighting = tables.lighting.len();
-    for material in 0..tables.materials.len() {
-        for l in 0..lighting {
-            tables
-                .world_records
-                .push(super::super::tables::WorldRecord {
-                    material,
-                    lighting: l,
-                    transform: 0,
-                    _pad: 0,
-                });
-        }
-    }
-    tables.reserve_world(device);
-    tables.prepare(device);
-    tables.flush(queue);
-    move |b| {
-        let r = base + b.material * lighting + b.lightmap;
+/// A device, the camera's layout and what a lit world's draws read.
+struct LitRig {
+    device: wgpu::Device,
+    queue: wgpu::Queue,
+    camera: wgpu::BindGroupLayout,
+    tables: Tables,
+    views: BundleViews<'static>,
+}
+
+/// A built world, and where its draws' records start.
+struct Lit {
+    world: Cod2World,
+    base: u32,
+    lighting: u32,
+}
+
+impl Lit {
+    /// The instance range of a draw of `bind`.
+    fn record(&self, bind: &LitBind) -> std::ops::Range<u32> {
+        let r = self.base + bind.material * self.lighting + bind.lightmap;
         r..r + 1
     }
 }
 
-/// A device off a headless adapter, `None` where the machine has none.
-pub(in crate::renderer) fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    super::super::headless::test_device()
+impl LitRig {
+    /// `None` without an adapter.
+    fn new() -> Option<LitRig> {
+        let (device, queue) = test_device()?;
+        Some(LitRig {
+            camera: camera_layout(&device),
+            tables: Tables::new(&device, &queue),
+            views: BundleViews::default(),
+            device,
+            queue,
+        })
+    }
+
+    fn builder<'a>(
+        &'a mut self,
+        bsp: &'a MapWorld,
+    ) -> (Cod2Builder<'a>, &'a mut BundleViews<'static>) {
+        let (device, queue, tables) = (&self.device, &self.queue, &mut self.tables);
+        let b = Cod2Builder::new(device, queue, tables, TARGET, &self.camera, bsp);
+        (b, &mut self.views)
+    }
+
+    /// `world` with a record at the identity for every material and
+    /// lighting record its builder pushed, the tables grown, bound and
+    /// written.
+    fn lit(&mut self, world: Cod2World) -> Lit {
+        let base = self.tables.world_records.len();
+        let lighting = self.tables.lighting.len();
+        for material in 0..self.tables.materials.len() {
+            for l in 0..lighting {
+                self.tables
+                    .world_records
+                    .push(super::super::tables::WorldRecord {
+                        material,
+                        lighting: l,
+                        transform: 0,
+                        _pad: 0,
+                    });
+            }
+        }
+        self.tables.reserve_world(&self.device);
+        self.tables.prepare(&self.device);
+        self.tables.flush(&self.queue);
+        Lit {
+            world,
+            base,
+            lighting,
+        }
+    }
+
+    /// The camera group of `eye` under an identity view, with `light` on
+    /// the world.
+    fn camera(
+        &self,
+        eye: glam::Vec3,
+        exp_fog: Option<([f32; 3], f32)>,
+        light: Option<SceneLight>,
+    ) -> wgpu::BindGroup {
+        let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, exp_fog);
+        let points = crate::cod2_light::point_lights(&[], light.as_slice());
+        bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+        camera_group(&self.device, &self.queue, &self.camera, &bytes)
+    }
+
+    fn vertices(&self, verts: &[DrawVert]) -> wgpu::Buffer {
+        self.device
+            .create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::cast_slice(verts),
+                usage: wgpu::BufferUsages::VERTEX,
+            })
+    }
+
+    /// The lit draw of the triangle `verts`.
+    fn draw(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        lit: &Lit,
+        bind: &LitBind,
+        cam: &wgpu::BindGroup,
+        verts: &wgpu::Buffer,
+    ) {
+        pass.set_pipeline(lit.world.pipeline(bind, false));
+        pass.set_bind_group(0, cam, &[]);
+        pass.set_bind_group(1, &self.tables.group, &[]);
+        pass.set_vertex_buffer(0, verts.slice(..));
+        pass.set_vertex_buffer(1, lit.world.tangent_buf.slice(..));
+        pass.draw(0..3, lit.record(bind));
+    }
+
+    /// The centre texel of what `draw` draws.
+    fn texel(&self, draw: impl FnOnce(&mut wgpu::RenderPass<'_>)) -> [u8; 4] {
+        centre_texel(&self.device, &self.queue, draw)
+    }
+
+    /// [`Self::draw`]'s centre texel.
+    fn shade(
+        &self,
+        lit: &Lit,
+        bind: &LitBind,
+        cam: &wgpu::BindGroup,
+        verts: &wgpu::Buffer,
+    ) -> [u8; 4] {
+        self.texel(|pass| self.draw(pass, lit, bind, cam, verts))
+    }
+}
+
+/// [`triangle`]'s corners in clip space.
+const CORNERS: [[f32; 2]; 3] = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]];
+
+/// A triangle over the whole target at depth 0.5, facing +z.
+fn triangle(uv: [f32; 2], lm_uv: [f32; 2], color: [u8; 4]) -> [DrawVert; 3] {
+    CORNERS.map(|[x, y]| DrawVert {
+        pos: [x, y, 0.5],
+        uv,
+        lm_uv,
+        normal: [0.0, 0.0, 1.0],
+        color,
+    })
+}
+
+/// [`triangle`] at `depth`, clockwise on screen: the map's front face.
+fn front(depth: f32, color: [u8; 4]) -> [DrawVert; 3] {
+    let [a, b, c] = triangle([0.5; 2], [0.5; 2], color);
+    [a, c, b].map(|v| DrawVert {
+        pos: [v.pos[0], v.pos[1], depth],
+        ..v
+    })
+}
+
+/// A stage of a material that the lit world leaves to the renderer's own
+/// pipelines.
+struct StageDraw {
+    pipeline: wgpu::RenderPipeline,
+    material: super::super::AnimFrames,
+    params: super::super::AnimFrames,
+}
+
+impl StageDraw {
+    fn new(rig: &mut LitRig, sh: &Material, si: usize) -> StageDraw {
+        use super::super as renderer;
+        let (device, queue) = (&rig.device, &rig.queue);
+        let material_layout = renderer::material_layout(device);
+        let stage_layout = renderer::stage_layout(device);
+        let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
+            label: None,
+            source: wgpu::ShaderSource::Wgsl(renderer::WORLD_WGSL.into()),
+        });
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: None,
+            bind_group_layouts: &[
+                Some(&rig.camera),
+                Some(&material_layout),
+                Some(&stage_layout),
+            ],
+            immediate_size: 0,
+        });
+        let state = renderer::stage_draw_facts(sh, si).unwrap();
+        let (fs_entry, blend, depth_write) = renderer::stage_variant_state(state.variant);
+        let pipeline = renderer::scene_pipeline(
+            device,
+            &shader,
+            TARGET,
+            "test stage",
+            &layout,
+            ("vs_stage", fs_entry),
+            state.offset.map_or_else(Default::default, depth_bias),
+            false,
+            blend,
+            depth_write,
+            wgpu::CompareFunction::LessEqual,
+            (!state.two_sided).then_some(wgpu::Face::Back),
+        );
+        let white = renderer::upload_rgba(device, queue, "white", 1, 1, &[255; 4]);
+        let page = crate::lightmap_blocks::LightmapPage {
+            view: white.clone(),
+            edges: crate::lightmap_blocks::upload_edges(device, queue, "edges", 1, &[[0; 4]]),
+        };
+        // the binding spans a whole slot
+        let stage = renderer::stage_params(sh, si, 0.0).unwrap();
+        let mut contents = bytemuck::bytes_of(&stage).to_vec();
+        contents.resize(renderer::STAGE_PARAMS_SIZE as usize, 0);
+        let params = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+            label: None,
+            contents: &contents,
+            usage: wgpu::BufferUsages::UNIFORM,
+        });
+        let (material, params) = renderer::stage_bind_groups(
+            device,
+            queue,
+            &Pk3Fs::empty(),
+            &material_layout,
+            &stage_layout,
+            &params,
+            renderer::STAGE_PARAMS_SIZE,
+            &white,
+            &page,
+            &device.create_sampler(&Default::default()),
+            &mut rig.views,
+            ImageRule::FULL,
+            &sh.stages[si],
+        );
+        StageDraw {
+            pipeline,
+            material,
+            params,
+        }
+    }
+
+    fn draw(&self, pass: &mut wgpu::RenderPass<'_>, cam: &wgpu::BindGroup, verts: &wgpu::Buffer) {
+        pass.set_pipeline(&self.pipeline);
+        pass.set_bind_group(0, cam, &[]);
+        pass.set_bind_group(1, self.material.bind_group(0.0), &[]);
+        pass.set_bind_group(2, self.params.bind_group(0.0), &[0]);
+        pass.set_vertex_buffer(0, verts.slice(..));
+        pass.draw(0..3, 0..1);
+    }
+}
+
+const PLAIN: PhongLit = PhongLit {
+    specular: false,
+    detail: false,
+    alpha: false,
+    detail_scale: [1.0, 1.0],
+    cod4: None,
+};
+
+const PLAIN4: Cod4Lit = Cod4Lit {
+    normal_map: false,
+    env: [0.0; 4],
+    light: Cod4Light::Lightmap,
+    water_color: [0.0; 4],
+    flag: false,
+    sun_shadow: false,
+    glass: false,
+};
+
+/// A material of `images/<name>.iwi`s ([`flat_images`]).
+fn textured(images: &[(TexSemantic, &str)]) -> Material {
+    let binding = |&(semantic, name): &(TexSemantic, &str)| TextureBinding {
+        semantic,
+        image: ImageRef::Path(format!("images/{name}.iwi")),
+        filter: Default::default(),
+    };
+    Material {
+        textures: images.iter().map(binding).collect(),
+        ..Material::from_shader(&vcod_common::shader::Shader::default())
+    }
+}
+
+/// [`textured`] in the lit world's pass.
+fn lit(phong: PhongLit, images: &[(TexSemantic, &str)]) -> Material {
+    Material {
+        phong: Some(phong),
+        ..textured(images)
+    }
+}
+
+/// `images/<name>.iwi`, each one colour.
+fn flat_images(images: &[(&str, [u8; 4])]) -> Pk3Fs {
+    let mut fs = Pk3Fs::empty();
+    for (name, rgba) in images {
+        fs.overlay(&format!("images/{name}.iwi"), flat_iwi(*rgba));
+    }
+    fs
+}
+
+/// A page whose three coefficient maps are one texel each, repeated, as is its
+/// sun visibility.
+fn page(coeffs: [[u8; 4]; 3], sun: u8) -> LightmapBasis {
+    LightmapBasis {
+        coeffs: coeffs.map(|c| c.repeat(512 * 512)),
+        sun: vec![sun; 1024 * 1024],
+    }
+}
+
+/// Three vertices' tangents along x and y.
+const FLAT: [[[f32; 3]; 2]; 3] = [[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3];
+
+fn assert_close(px: [u8; 4], want: [f32; 3], tol: f32) {
+    let near = (0..3).all(|k| (f32::from(px[k]) - want[k]).abs() <= tol);
+    assert!(near, "{px:?} vs {want:?}");
 }
 
 /// The camera group the shaders read: the uniform and the image
@@ -162,8 +437,7 @@ pub(in crate::renderer) fn camera_layout(device: &wgpu::Device) -> wgpu::BindGro
 #[test]
 #[ignore = "tool: a driver's shader statistics"]
 fn lit_pipeline_register_census() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let camera = camera_layout(&device);
@@ -203,8 +477,7 @@ fn lit_pipeline_register_census() {
 #[test]
 #[ignore = "tool: a driver's shader statistics"]
 fn table_pipeline_register_census() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let camera = camera_layout(&device);
@@ -230,8 +503,7 @@ fn table_pipeline_register_census() {
 
 #[test]
 fn lit_and_sky_pipelines_build_on_a_device() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let internal = device.push_error_scope(wgpu::ErrorFilter::Internal);
@@ -246,12 +518,7 @@ fn lit_and_sky_pipelines_build_on_a_device() {
         ..Default::default()
     };
     let fs = Pk3Fs::empty();
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
+    let mut views = BundleViews::default();
     let mut tables = Tables::new(&device, &queue);
     let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
     let sh = Material {
@@ -337,8 +604,7 @@ fn lit_and_sky_pipelines_build_on_a_device() {
 
 #[test]
 fn floatz_writers_build_only_for_a_floatz_draw() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let camera = camera_layout(&device);
@@ -461,185 +727,48 @@ pub(in crate::renderer) fn camera_group_sun(
     })
 }
 
-/// Runs `draw` into an 8 x 8 multisampled scene-format target and
-/// returns its resolved centre texel.
+/// The centre texel of an 8 x 8 target `draw` draws into.
 fn centre_texel(
     device: &wgpu::Device,
     queue: &wgpu::Queue,
     draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
 ) -> [u8; 4] {
-    let target = |samples, format, usage| {
-        device.create_texture(&wgpu::TextureDescriptor {
-            label: None,
-            size: wgpu::Extent3d {
-                width: 8,
-                height: 8,
-                depth_or_array_layers: 1,
-            },
-            mip_level_count: 1,
-            sample_count: samples,
-            dimension: wgpu::TextureDimension::D2,
-            format,
-            usage,
-            view_formats: &[],
-            texture_binding_view_dimension: None,
-        })
-    };
-    let att = wgpu::TextureUsages::RENDER_ATTACHMENT;
-    let msaa = target(TARGET.1, TARGET.0, att);
-    let depth = target(TARGET.1, DEPTH_FORMAT, att);
-    let resolved = target(
-        1,
-        super::super::SCENE_FORMAT,
-        att | wgpu::TextureUsages::COPY_SRC,
-    );
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: 256 * 8,
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    let (mv, dv, rv) = (
-        msaa.create_view(&Default::default()),
-        depth.create_view(&Default::default()),
-        resolved.create_view(&Default::default()),
-    );
-    let mut enc = device.create_command_encoder(&Default::default());
-    {
-        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
-            label: None,
-            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
-                view: &mv,
-                depth_slice: None,
-                resolve_target: Some(&rv),
-                ops: wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
-                    store: wgpu::StoreOp::Store,
-                },
-            })],
-            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
-                view: &dv,
-                depth_ops: Some(wgpu::Operations {
-                    load: wgpu::LoadOp::Clear(1.0),
-                    store: wgpu::StoreOp::Store,
-                }),
-                stencil_ops: None,
-            }),
-            timestamp_writes: None,
-            occlusion_query_set: None,
-            multiview_mask: None,
-        });
-        draw(&mut pass);
-    }
-    enc.copy_texture_to_buffer(
-        resolved.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(256),
-                rows_per_image: Some(8),
-            },
-        },
-        wgpu::Extent3d {
-            width: 8,
-            height: 8,
-            depth_or_array_layers: 1,
-        },
-    );
-    queue.submit([enc.finish()]);
-    readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let data = readback.slice(..).get_mapped_range().unwrap();
-    let at = 4 * 256 + 4 * 4;
-    [data[at], data[at + 1], data[at + 2], data[at + 3]]
+    let px = shoot((device, queue), TARGET, (8, 8), draw);
+    px.as_chunks::<4>().0[4 * 8 + 4]
 }
 
 /// The basis weights sum to one, the sun stands straight overhead.
 #[test]
 fn lit_surface_shades_lightmap_plus_sun() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
-    let coeff = |v: u8| vec![v; 512 * 512 * 4];
     let bsp = MapWorld {
-            lightmap_basis: vec![LightmapBasis {
-                coeffs: [coeff(200), coeff(100), coeff(0)],
-                sun: vec![255; 1024 * 1024],
-            }],
-            tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
-            entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-90 0 0\"\n\"sunlight\" \"0.4\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
-            ..Default::default()
-        };
-    let fs = Pk3Fs::empty();
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
+        lightmap_basis: vec![page([[200; 4], [100; 4], [0; 4]], 255)],
+        tangents: FLAT.to_vec(),
+        entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-90 0 0\"\n\"sunlight\" \"0.4\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
+        ..Default::default()
     };
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: false,
-            detail: false,
-            alpha: false,
-            detail_scale: [1.0, 1.0],
-            cod4: None,
-        }),
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
-    };
-    let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
-    let tangents = tangent_stream(&bsp, 3);
-    let world = b.finish(&tangents);
-    let rec = lit_records(&device, &queue, &mut tables);
-    // clip-space positions under an identity view_proj
-    let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0, -1.0], [3.0, -1.0], [-1.0, 3.0]]
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: [0.5, 0.5],
-            normal: [0.0, 0.0, 1.0],
-            color: [255; 4],
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let (mut b, views) = rig.builder(&bsp);
+    let sh = lit(PLAIN, &[]);
+    let bind = b.bind(&Pk3Fs::empty(), views, ImageRule::FULL, &sh, 0, OPAQUE);
+    let world = b.finish(&FLAT);
+    let lit = rig.lit(world);
+    let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], [255; 4]));
     let eye = glam::Vec3::new(0.0, 0.0, 10.0);
     let shade_under = |fog, light: Option<SceneLight>| {
-        let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, fog);
-        let points = crate::cod2_light::point_lights(&[], light.as_slice());
-        bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
-        let cam = camera_group(&device, &queue, &camera, &bytes);
-        centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(&bind, false));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(&bind));
-            pass.set_pipeline(world.points_pipeline(&bind).unwrap());
-            pass.draw(0..3, rec(&bind));
+        let cam = rig.camera(eye, fog, light);
+        rig.texel(|pass| {
+            rig.draw(pass, &lit, &bind, &cam, &verts);
+            pass.set_pipeline(lit.world.points_pipeline(&bind).unwrap());
+            pass.draw(0..3, lit.record(&bind));
         })
     };
-    let close = |px: [u8; 4], want: [f32; 3]| {
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 3.0,
-                "{px:?} vs {want:?}"
-            );
-        }
-    };
+    let close = |px, want| assert_close(px, want, 3.0);
     let shade = |fog| shade_under(fog, None);
     // lightmap (200, 100, 0) plus the sun's 0.2 * 255 = 51 on each
-    let lit = [251.0, 151.0, 51.0];
-    close(shade(None), lit);
+    let full = [251.0, 151.0, 51.0];
+    close(shade(None), full);
     // the centre texel, (0, 0) at barycentrics (1/2, 1/4, 1/4), keeps the
     // vertices' keeps so weighted (cod2-client-perf.md 9)
     let k = |x: f32, y: f32| (-0.1 * (glam::Vec3::new(x, y, 0.5) - eye).length()).exp();
@@ -647,7 +776,7 @@ fn lit_surface_shades_lightmap_plus_sun() {
     let fogged = [0.0, 0.0, 255.0].map(|f: f32| f * (1.0 - keep));
     close(
         shade(Some(([0.0, 0.0, 1.0], 0.1))),
-        [0, 1, 2].map(|k| lit[k] * keep + fogged[k]),
+        [0, 1, 2].map(|k| full[k] * keep + fogged[k]),
     );
     // A light straight over the surface at half its radius: falloff 0.5 (`l_point`).
     let light = SceneLight {
@@ -661,7 +790,7 @@ fn lit_surface_shades_lightmap_plus_sun() {
         intensity: 50.0,
         ..light
     };
-    close(shade_under(None, Some(far)), lit);
+    close(shade_under(None, Some(far)), full);
 }
 
 /// A 4 x 4 `.iwi` of one A8R8G8B8 texel `rgba`, unmipped.
@@ -698,24 +827,18 @@ fn bilinear(tex: &[u8], (w, h): (usize, usize), stride: usize, comp: usize, u: f
 /// phong.hlsl (cod2-materials.md 9, 9.1).
 #[test]
 fn detail_and_normal_mapped_surface_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     // four different coefficients per channel, so the weights matter
-    let basis = |c: [u8; 4]| c.repeat(512 * 512);
     let coeffs = [[90, 30, 50, 70], [70, 20, 40, 60], [40, 10, 30, 50]];
     let bsp = MapWorld {
-            lightmap_basis: vec![LightmapBasis {
-                coeffs: coeffs.map(basis),
-                sun: vec![255; 1024 * 1024],
-            }],
-            tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
-            // the sun 45 degrees up along +x, colour (0.8 - 0) * 0.5
-            entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-45 0 0\"\n\"sunlight\" \"0.8\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
-            ..Default::default()
-        };
+        lightmap_basis: vec![page(coeffs, 255)],
+        tangents: FLAT.to_vec(),
+        // the sun 45 degrees up along +x, colour (0.8 - 0) * 0.5
+        entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-45 0 0\"\n\"sunlight\" \"0.8\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
+        ..Default::default()
+    };
     let (color, detail, normal, spec) = (
         [153u8, 102, 51, 255],
         [191u8, 191, 191, 255],
@@ -723,73 +846,30 @@ fn detail_and_normal_mapped_surface_matches_the_hlsl() {
         [128u8, 128, 128, 191],
         [128u8, 128, 128, 128],
     );
-    let mut fs = Pk3Fs::empty();
-    for (name, rgba) in [("c", color), ("d", detail), ("n", normal), ("s", spec)] {
-        fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
-    }
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
+    let fs = flat_images(&[("c", color), ("d", detail), ("n", normal), ("s", spec)]);
+    let phong = PhongLit {
+        specular: true,
+        detail: true,
+        detail_scale: [8.0, 8.0],
+        ..PLAIN
     };
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
-        semantic,
-        image: ImageRef::Path(format!("images/{name}.iwi")),
-        filter: Default::default(),
-    };
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: true,
-            detail: true,
-            alpha: false,
-            detail_scale: [8.0, 8.0],
-            cod4: None,
-        }),
-        textures: vec![
-            bind_tex(TexSemantic::Color, "c"),
-            bind_tex(TexSemantic::Detail, "d"),
-            bind_tex(TexSemantic::Normal, "n"),
-            bind_tex(TexSemantic::Specular, "s"),
+    let sh = lit(
+        phong,
+        &[
+            (TexSemantic::Color, "c"),
+            (TexSemantic::Detail, "d"),
+            (TexSemantic::Normal, "n"),
+            (TexSemantic::Specular, "s"),
         ],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
-    };
-    let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
-    let world = b.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
-    let vcolor = [255u8, 204, 255, 255];
-    let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
-    let verts: Vec<vcod_common::mapworld::DrawVert> = corners
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: [0.5, 0.5],
-            normal: [0.0, 0.0, 1.0],
-            color: vcolor,
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let eye = glam::Vec3::new(0.0, 0.0, 10.0);
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, eye, None),
     );
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(world.pipeline(&bind, false));
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, vbuf.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&bind));
-    });
+    let (mut b, views) = rig.builder(&bsp);
+    let bind = b.bind(&fs, views, ImageRule::FULL, &sh, 0, OPAQUE);
+    let world = b.finish(&FLAT);
+    let lit = rig.lit(world);
+    let vcolor = [255u8, 204, 255, 255];
+    let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], vcolor));
+    let eye = glam::Vec3::new(0.0, 0.0, 10.0);
+    let px = rig.shade(&lit, &bind, &rig.camera(eye, None, None), &verts);
 
     // the HLSL by hand
     let unit = |b: u8| f32::from(b) / 255.0;
@@ -807,7 +887,7 @@ fn detail_and_normal_mapped_surface_matches_the_hlsl() {
     // the half angle per vertex, interpolated to the centre texel at
     // clip (0.125, -0.125) and renormalized
     let half = |p: glam::Vec3| ((eye - p).normalize() + sun).normalize();
-    let [h0, h1, h2] = corners.map(|[x, y]| half(glam::Vec3::new(x, y, 0.5)));
+    let [h0, h1, h2] = CORNERS.map(|[x, y]| half(glam::Vec3::new(x, y, 0.5)));
     let (cx, cy) = (0.125f32, -0.125f32);
     let (b1, b2) = ((cx + 1.0) / 4.0, (cy + 1.0) / 4.0);
     let h = (h0 * (1.0 - b1 - b2) + h1 * b1 + h2 * b2).normalize();
@@ -820,35 +900,21 @@ fn detail_and_normal_mapped_surface_matches_the_hlsl() {
     eprintln!("got {px:?}, want {want:?} (weights {w:?}, N.L {n_dot_l}, strength {strength})");
     // the tilt is real: a flat normal would read byte 0's coefficient
     assert!(w[0] < 0.6 && w[1] + w[2] + w[3] > 0.4, "{w:?}");
-    for k in 0..3 {
-        assert!(
-            (f32::from(px[k]) - want[k]).abs() <= 3.0,
-            "{px:?} vs {want:?}"
-        );
-    }
+    assert_close(px, want, 3.0);
 }
 
 /// `wc_l_sm_r0c0n0s0` against `lm_sun_r0c0n0s0_sm3.hlsl` (cod4-world.md
 /// 9.6), without a reflection probe.
 #[test]
 fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     let (a, b) = ([90u8, 60, 40, 150], [120u8, 100, 70, 110]);
     let sun_dir = glam::Vec3::new(-0.65, 0.65, 0.33).normalize();
     let bsp = MapWorld {
-        lightmap_basis: vec![LightmapBasis {
-            coeffs: [
-                a.repeat(512 * 512),
-                b.repeat(512 * 512),
-                vec![0; 4 * 512 * 512],
-            ],
-            sun: vec![204; 1024 * 1024],
-        }],
-        tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
+        lightmap_basis: vec![page([a, b, [0; 4]], 204)],
+        tangents: FLAT.to_vec(),
         sun: Some(vcod_common::mapworld::MapSun {
             dir: sun_dir.to_array(),
             colour: [0.6, 0.5, 0.4],
@@ -861,81 +927,33 @@ fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
         [128u8, 160, 128, 100],
         [200u8, 180, 160, 170],
     );
-    let mut fs = Pk3Fs::empty();
-    for (name, rgba) in [("c", color), ("n", normal), ("s", spec)] {
-        fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
-    }
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
-    let mut tables = Tables::new(&device, &queue);
-    let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
-        semantic,
-        image: ImageRef::Path(format!("images/{name}.iwi")),
-        filter: Default::default(),
-    };
+    let fs = flat_images(&[("c", color), ("n", normal), ("s", spec)]);
     let env = [0.25, 0.9, 3.0, 1.5];
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: true,
-            detail: false,
-            alpha: false,
-            detail_scale: [1.0, 1.0],
-            cod4: Some(vcod_common::material::Cod4Lit {
-                normal_map: true,
-                env,
-                light: vcod_common::material::Cod4Light::Lightmap,
-                water_color: [0.0; 4],
-                flag: false,
-                sun_shadow: false,
-                glass: false,
-            }),
+    let phong = PhongLit {
+        specular: true,
+        cod4: Some(Cod4Lit {
+            normal_map: true,
+            env,
+            ..PLAIN4
         }),
-        textures: vec![
-            bind_tex(TexSemantic::Color, "c"),
-            bind_tex(TexSemantic::Normal, "n"),
-            bind_tex(TexSemantic::Specular, "s"),
-        ],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
+        ..PLAIN
     };
-    let bind = builder.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
-    let world = builder.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
-    let vcolor = [255u8, 204, 255, 255];
-    let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
-    let verts: Vec<vcod_common::mapworld::DrawVert> = corners
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: [0.5, 0.5],
-            normal: [0.0, 0.0, 1.0],
-            color: vcolor,
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let eye = glam::Vec3::new(0.4, -0.2, 3.0);
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, eye, None),
+    let sh = lit(
+        phong,
+        &[
+            (TexSemantic::Color, "c"),
+            (TexSemantic::Normal, "n"),
+            (TexSemantic::Specular, "s"),
+        ],
     );
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(world.pipeline(&bind, false));
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, vbuf.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&bind));
-    });
+    let (mut builder, views) = rig.builder(&bsp);
+    let bind = builder.bind(&fs, views, ImageRule::FULL, &sh, 0, OPAQUE);
+    let world = builder.finish(&FLAT);
+    let lit = rig.lit(world);
+    let vcolor = [255u8, 204, 255, 255];
+    let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], vcolor));
+    let eye = glam::Vec3::new(0.4, -0.2, 3.0);
+    let px = rig.shade(&lit, &bind, &rig.camera(eye, None, None), &verts);
 
     // the HLSL by hand
     let unit = |b: u8| f32::from(b) / 255.0;
@@ -968,12 +986,7 @@ fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
     });
     eprintln!("got {px:?}, want {want:?} (cos {cosine}, glint {glint}, fresnel {fresnel})");
     assert!(glint > 0.05, "{glint}");
-    for k in 0..3 {
-        assert!(
-            (f32::from(px[k]) - want[k]).abs() <= 3.0,
-            "{px:?} vs {want:?}"
-        );
-    }
+    assert_close(px, want, 3.0);
 }
 
 /// Techniques 9 and 11, `lm_hsm_sun_r0c0_sm3.hlsl` and `lm_hsm_spot_r0c0_sm3.hlsl`
@@ -985,14 +998,11 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
     use vcod_common::mapworld::{
         MapSun, Model, ModelLightSource, SpotCasters, SunCaster, TriangleSoup,
     };
-    use vcod_common::material::{Cod4Light, Cod4Lit};
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     let to_sun = glam::Vec3::new(0.3, 0.1, 1.0).normalize();
-    let vert = |x: f32, y: f32, z: f32| vcod_common::mapworld::DrawVert {
+    let vert = |x: f32, y: f32, z: f32| DrawVert {
         pos: [x, y, z],
         uv: [0.5, 0.5],
         lm_uv: [0.5, 0.5],
@@ -1041,14 +1051,7 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
                 static_lods: Vec::new(),
             },
         ],
-        lightmap_basis: vec![LightmapBasis {
-            coeffs: [
-                [0, 0, 0, 130].repeat(512 * 512),
-                [0, 0, 0, 130].repeat(512 * 512),
-                vec![0; 4 * 512 * 512],
-            ],
-            sun: vec![255; 1024 * 1024],
-        }],
+        lightmap_basis: vec![page([[0, 0, 0, 130], [0, 0, 0, 130], [0; 4]], 255)],
         tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 8],
         sun: Some(MapSun {
             dir: to_sun.to_array(),
@@ -1069,64 +1072,36 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         }],
         ..Default::default()
     };
-    let mut fs = Pk3Fs::empty();
-    fs.overlay("images/c.iwi", flat_iwi([255; 4]));
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
-    let mut tables = Tables::new(&device, &queue);
-    let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: false,
-            detail: false,
-            alpha: false,
-            detail_scale: [1.0, 1.0],
-            cod4: Some(Cod4Lit {
-                normal_map: false,
-                env: [0.0; 4],
-                light: Cod4Light::Lightmap,
-                water_color: [0.0; 4],
-                flag: false,
-                sun_shadow: true,
-                glass: false,
-            }),
+    let fs = flat_images(&[("c", [255; 4])]);
+    let phong = PhongLit {
+        cod4: Some(Cod4Lit {
+            sun_shadow: true,
+            ..PLAIN4
         }),
-        textures: vec![vcod_common::material::TextureBinding {
-            semantic: TexSemantic::Color,
-            image: ImageRef::Path("images/c.iwi".into()),
-            filter: Default::default(),
-        }],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
+        ..PLAIN
     };
+    let sh = lit(phong, &[(TexSemantic::Color, "c")]);
+    let (mut builder, views) = rig.builder(&bsp);
     let [bind, spot_bind] = [1u8, 2]
-        .map(|light| builder.bind_in(&fs, &mut views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE));
+        .map(|light| builder.bind_in(&fs, views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE));
     let world = builder.finish(&tangent_stream(&bsp, verts.len()));
-    let rec = lit_records(&device, &queue, &mut tables);
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let lit = rig.lit(world);
+    let vbuf = rig.vertices(&verts);
+    let (device, queue, tables) = (&rig.device, &rig.queue, &rig.tables);
     let ibuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
         label: None,
         contents: bytemuck::cast_slice(&[0u32, 1, 2, 0, 2, 3]),
         usage: wgpu::BufferUsages::INDEX,
     });
-    let mut pass = SunShadowPass::new(&device, &queue, &tables.layout);
-    let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(&device, 64));
+    let mut pass = SunShadowPass::new(device, queue, &tables.layout);
+    let draws = std::cell::RefCell::new(crate::renderer::FrameDraws::new(device, 64));
     let cf = crate::renderer::CastFrame {
         tables: &tables.group,
         records: &tables.ent_records,
         draws: &draws,
     };
     let casters = pass
-        .casters(&device, &queue, &bsp, &[0, 0], |_, _| {
-            unreachable!("no cut")
-        })
+        .casters(device, queue, &bsp, &[0, 0], |_, _| unreachable!("no cut"))
         .expect("both soups cast");
 
     // eye 48 up, looking down 50 degrees toward `at` on the floor
@@ -1147,140 +1122,57 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         let eye = at + glam::Vec3::new(40.0, 6.0, 48.0);
         let fwd = (at - eye).normalize();
         let view_proj = proj * glam::camera::rh::view::look_to_mat4(eye, fwd, glam::Vec3::Z);
-        let mut enc = device.create_command_encoder(&Default::default());
-        draws.borrow_mut().begin();
-        pass.encode(
-            &device,
-            &queue,
-            &mut enc,
-            Some((&casters, &vbuf)),
-            (None, &cf),
-            (view_proj, eye, fwd, crate::camera::Z_NEAR),
-            to_sun,
-            &Default::default(),
-        );
-        pass.encode_spot(
-            &device,
-            &queue,
-            &mut enc,
-            Some((&casters, &vbuf)),
-            (None, &cf),
-            (&bsp.model_lights, &[false, false, true]),
-            (eye, fwd, 1.0),
-            &Default::default(),
-        );
-        // the atlas as written, whole (a depth copy takes no part): the
-        // partitions, then the spot's tile
+        // the atlas whole: the partitions, then the spot's tile
         let width = PARTITION + crate::cod4_spotshadow::TILE;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(width * PARTITION * 2 * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: pass.atlas(),
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::DepthOnly,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(2 * PARTITION),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height: 2 * PARTITION,
-                depth_or_array_layers: 1,
-            },
-        );
-        draws.borrow().flush(&queue);
-        queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let atlas: Vec<f32> =
-            bytemuck::cast_slice(&readback.slice(..).get_mapped_range().unwrap()).to_vec();
+        let mut cast = || {
+            let mut enc = device.create_command_encoder(&Default::default());
+            draws.borrow_mut().begin();
+            pass.encode(
+                device,
+                queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (view_proj, eye, fwd, crate::camera::Z_NEAR),
+                to_sun,
+                &Default::default(),
+            );
+            pass.encode_spot(
+                device,
+                queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
+                &Default::default(),
+            );
+            draws.borrow().flush(queue);
+            queue.submit([enc.finish()]);
+            let depths = read_texture((device, queue), pass.atlas(), 0, 0);
+            let depths: Vec<f32> = bytemuck::pod_collect_to_vec(&depths);
+            (depths, pass.sun_redraws())
+        };
+        let (atlas, redraws) = cast();
         // the same view again: the partitions' static layers come out
         // of their caches, the atlas bit for bit the same
-        let redraws = pass.sun_redraws();
-        let mut enc = device.create_command_encoder(&Default::default());
-        draws.borrow_mut().begin();
-        pass.encode(
-            &device,
-            &queue,
-            &mut enc,
-            Some((&casters, &vbuf)),
-            (None, &cf),
-            (view_proj, eye, fwd, crate::camera::Z_NEAR),
-            to_sun,
-            &Default::default(),
-        );
-        pass.encode_spot(
-            &device,
-            &queue,
-            &mut enc,
-            Some((&casters, &vbuf)),
-            (None, &cf),
-            (&bsp.model_lights, &[false, false, true]),
-            (eye, fwd, 1.0),
-            &Default::default(),
-        );
-        assert_eq!(pass.sun_redraws(), redraws, "a still view redrew");
-        let first = atlas;
-        let width = PARTITION + crate::cod4_spotshadow::TILE;
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(width * PARTITION * 2 * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture: pass.atlas(),
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::DepthOnly,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(width * 4),
-                    rows_per_image: Some(2 * PARTITION),
-                },
-            },
-            wgpu::Extent3d {
-                width,
-                height: 2 * PARTITION,
-                depth_or_array_layers: 1,
-            },
-        );
-        draws.borrow().flush(&queue);
-        queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let atlas: Vec<f32> =
-            bytemuck::cast_slice(&readback.slice(..).get_mapped_range().unwrap()).to_vec();
-        assert!(first == atlas, "the cached atlas differs");
+        let (again, still) = cast();
+        assert_eq!(still, redraws, "a still view redrew");
+        assert!(again == atlas, "the cached atlas differs");
 
         let [open, shadowed] = [None, Some(&pass)].map(|maps| {
             let bytes = camera_bytes(view_proj, eye, None);
-            camera_group_sun(&device, &queue, &camera, &bytes, maps)
+            camera_group_sun(device, queue, &rig.camera, &bytes, maps)
         });
         let floor = |cam: &wgpu::BindGroup, bind: &LitBind| {
-            centre_texel(&device, &queue, |p| {
-                p.set_pipeline(world.pipeline(bind, false));
+            rig.texel(|p| {
+                p.set_pipeline(lit.world.pipeline(bind, false));
                 p.set_bind_group(0, cam, &[]);
                 p.set_bind_group(1, &tables.group, &[]);
                 p.set_vertex_buffer(0, vbuf.slice(..));
-                p.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                p.set_vertex_buffer(1, lit.world.tangent_buf.slice(..));
                 p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(0..6, 0, rec(bind));
+                p.draw_indexed(0..6, 0, lit.record(bind));
             })
         };
         let px = floor(&shadowed, &bind);
@@ -1323,11 +1215,11 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
             glam::Vec2::new(512.0, 2048.0),
             |x, y| atlas[(y * width + PARTITION + x) as usize],
         );
-        let (lit, px) = (floor(&open, &spot_bind), floor(&shadowed, &spot_bind));
-        eprintln!("the spot's visibility {spot_vis}, got {px:?} of {lit:?}");
-        assert!(lit[0] > 100, "{lit:?}");
+        let (open, px) = (floor(&open, &spot_bind), floor(&shadowed, &spot_bind));
+        eprintln!("the spot's visibility {spot_vis}, got {px:?} of {open:?}");
+        assert!(open[0] > 100, "{open:?}");
         for k in 0..3 {
-            let full = f32::from(lit[k]);
+            let full = f32::from(open[k]);
             let off = (f32::from(px[k]) - spot_vis * full).abs();
             assert!(
                 off <= slack(spot_vis, full),
@@ -1349,12 +1241,9 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
 #[test]
 fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
     use vcod_common::mapworld::{MapSun, ModelLightSource};
-    use vcod_common::material::{Cod4Light, Cod4Lit};
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     let (a, b) = ([90u8, 60, 40, 150], [120u8, 100, 70, 110]);
     let sun_dir = glam::Vec3::new(-0.65, 0.65, 0.33).normalize();
     let sun_colour = [0.6f32, 0.5, 0.4];
@@ -1384,15 +1273,8 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         ..omni.clone()
     };
     let bsp = MapWorld {
-        lightmap_basis: vec![LightmapBasis {
-            coeffs: [
-                a.repeat(512 * 512),
-                b.repeat(512 * 512),
-                vec![0; 4 * 512 * 512],
-            ],
-            sun: vec![204; 1024 * 1024],
-        }],
-        tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
+        lightmap_basis: vec![page([a, b, [0; 4]], 204)],
+        tangents: FLAT.to_vec(),
         model_lights: vec![None, None, Some(omni.clone()), Some(spot.clone())],
         sun: Some(MapSun {
             dir: sun_dir.to_array(),
@@ -1401,64 +1283,20 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         ..Default::default()
     };
     let color = [153u8, 102, 51, 255];
-    let mut fs = Pk3Fs::empty();
-    fs.overlay("images/c.iwi", flat_iwi(color));
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
+    let fs = flat_images(&[("c", color)]);
+    let phong = PhongLit {
+        cod4: Some(PLAIN4),
+        ..PLAIN
     };
-    let mut tables = Tables::new(&device, &queue);
-    let mut builder = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: false,
-            detail: false,
-            alpha: false,
-            detail_scale: [1.0, 1.0],
-            cod4: Some(Cod4Lit {
-                normal_map: false,
-                env: [0.0; 4],
-                light: Cod4Light::Lightmap,
-                water_color: [0.0; 4],
-                flag: false,
-                sun_shadow: false,
-                glass: false,
-            }),
-        }),
-        textures: vec![vcod_common::material::TextureBinding {
-            semantic: TexSemantic::Color,
-            image: ImageRef::Path("images/c.iwi".into()),
-            filter: Default::default(),
-        }],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
-    };
+    let sh = lit(phong, &[(TexSemantic::Color, "c")]);
+    let (mut builder, views) = rig.builder(&bsp);
     let binds = [0u8, 1, 2, 3]
-        .map(|light| builder.bind_in(&fs, &mut views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE));
-    let world = builder.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
+        .map(|light| builder.bind_in(&fs, views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE));
+    let world = builder.finish(&FLAT);
+    let built = rig.lit(world);
     let vcolor = [255u8, 204, 255, 255];
-    let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]]
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: [0.5, 0.5],
-            normal: [0.0, 0.0, 1.0],
-            color: vcolor,
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, glam::Vec3::new(0.4, -0.2, 3.0), None),
-    );
+    let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], vcolor));
+    let cam = rig.camera(glam::Vec3::new(0.4, -0.2, 3.0), None, None);
 
     // the HLSL by hand
     let unit = |v: u8| f32::from(v) / 255.0;
@@ -1509,21 +1347,9 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
         std::array::from_fn(|k| lit(k, source(&spot, k))),
     ];
     for (bind, want) in binds.iter().zip(wants) {
-        let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(bind, false));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(bind));
-        });
+        let px = rig.shade(&built, bind, &cam, &verts);
         eprintln!("got {px:?}, want {want:?}");
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 3.0,
-                "{px:?} vs {want:?}"
-            );
-        }
+        assert_close(px, want, 3.0);
     }
     // four groups: no light, the sun, the omni and the spot
     let mut groups: Vec<u32> = binds.iter().map(|b| b.lightmap).collect();
@@ -1536,12 +1362,9 @@ fn cod4_world_surface_takes_its_primary_light_as_the_hlsl_does() {
 #[test]
 fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
     use vcod_common::mapworld::{MapSun, ModelLightVolume};
-    use vcod_common::material::{Cod4Light, Cod4Lit};
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     // a 256 x 4 slice, blocks 0 and 2 white, block 1 every texel apart
     let (w, h) = (256usize, 4usize);
     let mut rgba = vec![255u8; w * h * 4 * 4];
@@ -1620,67 +1443,52 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         [128u8, 112, 128, 150],
         [200u8, 180, 160, 170],
     );
-    let mut fs = Pk3Fs::empty();
     let clear = [color[0], color[1], color[2], 64];
-    for (name, rgba) in [("c", color), ("n", normal), ("s", spec), ("g", clear)] {
-        fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
-    }
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
+    let fs = flat_images(&[("c", color), ("n", normal), ("s", spec), ("g", clear)]);
+    let (mut b, views) = rig.builder(&bsp);
     assert!(b.has_model_volume());
-    let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
-        semantic,
-        image: ImageRef::Path(format!("images/{name}.iwi")),
-        filter: Default::default(),
-    };
     let env = [0.25, 0.9, 3.0, 1.5];
-    let material = |name: &str, light, normal_map, specular| Material {
-        name: name.into(),
-        phong: Some(PhongLit {
-            specular,
-            detail: false,
-            alpha: false,
-            detail_scale: [1.0, 1.0],
-            cod4: Some(Cod4Lit {
-                normal_map,
-                env,
-                light,
-                water_color: [0.0; 4],
-                flag: false,
-                sun_shadow: false,
-                glass: false,
-            }),
-        }),
-        textures: vec![
-            bind_tex(TexSemantic::Color, "c"),
-            bind_tex(TexSemantic::Normal, "n"),
-            bind_tex(TexSemantic::Specular, "s"),
-        ],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
+    let maps = |color| {
+        [
+            (TexSemantic::Color, color),
+            (TexSemantic::Normal, "n"),
+            (TexSemantic::Specular, "s"),
+        ]
     };
-    let lit = material("lit", Cod4Light::Grid, true, true);
+    let material = |name: &str, light, normal_map, specular| {
+        let cod4 = Some(Cod4Lit {
+            normal_map,
+            env,
+            light,
+            ..PLAIN4
+        });
+        let phong = PhongLit {
+            specular,
+            cod4,
+            ..PLAIN
+        };
+        Material {
+            name: name.into(),
+            ..lit(phong, &maps("c"))
+        }
+    };
+    let grid = material("lit", Cod4Light::Grid, true, true);
     let amb = material("amb", Cod4Light::GridAmbient, false, false);
-    let mut pane = lit.clone();
+    let mut pane = grid.clone();
     pane.name = "pane".into();
-    pane.textures[0] = bind_tex(TexSemantic::Color, "g");
+    pane.textures = textured(&maps("g")).textures;
     let phong = pane.phong.as_mut().unwrap();
     phong.alpha = true;
     phong.cod4.as_mut().unwrap().glass = true;
-    assert!(draws_cod4_model(&lit, StageVariant::Opaque));
-    assert!(!draws_lit(&lit, 0, 1, StageVariant::Opaque));
-    let bl = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 1), OPAQUE);
-    let ba = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &amb, (0, 1), OPAQUE);
-    let bo = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 2), OPAQUE);
-    let bs = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 3), OPAQUE);
+    assert!(draws_cod4_model(&grid, StageVariant::Opaque));
+    assert!(!draws_lit(&grid, 0, 1, StageVariant::Opaque));
+    let bl = b.bind_cod4_model(&fs, views, ImageRule::FULL, &grid, (0, 1), OPAQUE);
+    let ba = b.bind_cod4_model(&fs, views, ImageRule::FULL, &amb, (0, 1), OPAQUE);
+    let bo = b.bind_cod4_model(&fs, views, ImageRule::FULL, &grid, (0, 2), OPAQUE);
+    let bs = b.bind_cod4_model(&fs, views, ImageRule::FULL, &grid, (0, 3), OPAQUE);
     let bp = b.bind_cod4_model(
         &fs,
-        &mut views,
+        views,
         ImageRule::FULL,
         &pane,
         (0, 1),
@@ -1690,12 +1498,12 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         },
     );
     // the ambient set keeps the sun whatever its batch's light
-    let bao = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &amb, (0, 2), OPAQUE);
+    let bao = b.bind_cod4_model(&fs, views, ImageRule::FULL, &amb, (0, 2), OPAQUE);
     assert_eq!(bao.lightmap, ba.lightmap);
     assert_ne!(bo.lightmap, bl.lightmap);
     // index 0 is no primary light at all (technique 7), the sun's own
     // group not
-    let bn0 = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 0), OPAQUE);
+    let bn0 = b.bind_cod4_model(&fs, views, ImageRule::FULL, &grid, (0, 0), OPAQUE);
     assert_ne!(bn0.lightmap, bl.lightmap);
     assert_eq!((bl.entry, bl.lightmap), (LitEntry::Cod4Model, ba.lightmap));
     let (t, bn) = (
@@ -1703,23 +1511,10 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         glam::Vec3::new(-0.5, 0.8660254, 0.0),
     );
     let world = b.finish(&[[t.to_array(), bn.to_array()]; 3]);
-    let rec = lit_records(&device, &queue, &mut tables);
+    let built = rig.lit(world);
     let vcolor = [255u8, 204, 255, 255];
     let base = [6.0 / 256.0, 2.0 / 4.0];
-    let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]]
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: base,
-            normal: [0.0, 0.0, 1.0],
-            color: vcolor,
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let verts = rig.vertices(&triangle([0.5; 2], base, vcolor));
     let unit = |b: u8| f32::from(b) / 255.0;
     let nt = glam::Vec2::new(
         unit(normal[3]) * 4.08 - 2.08,
@@ -1728,22 +1523,8 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
     let n = (glam::Vec3::Z + nt.x * t + nt.y * bn).normalize();
     // the eye where the sun's reflection off the centre texel meets it
     let eye = p - 3.0 * (sun_dir - 2.0 * sun_dir.dot(n) * n).normalize();
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, eye, None),
-    );
-    let shade = |bind: LitBind| {
-        centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(&bind, false));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(&bind));
-        })
-    };
+    let cam = rig.camera(eye, None, None);
+    let shade = |bind: LitBind| rig.shade(&built, &bind, &cam, &verts);
 
     // the HLSL by hand: the volume's linear filter in texels, centres
     // at i + 0.5, the block from x 4
@@ -1798,23 +1579,13 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
     let want = shaded(1.0);
     // clear glass keeps its reflection whole (cod4-world.md 8.1)
     let (pane, clear) = (shade(bp), shaded(unit(clear[3])));
-    for k in 0..3 {
-        assert!(
-            (f32::from(pane[k]) - clear[k]).abs() <= 3.0,
-            "glass: {pane:?} vs {clear:?}"
-        );
-    }
+    assert_close(pane, clear, 3.0);
     assert!(glint > 0.05, "{glint}");
     let px = shade(bl);
     eprintln!(
         "lit: got {px:?}, want {want:?} (volume {ml:?}, N.L {n_dot_l}, glint {glint}, face {face})"
     );
-    for k in 0..3 {
-        assert!(
-            (f32::from(px[k]) - want[k]).abs() <= 3.0,
-            "{px:?} vs {want:?}"
-        );
-    }
+    assert_close(px, want, 3.0);
     // the ambient set: the centre's eight inner texels, the sun whole
     let mc = volume(centre);
     let want: [f32; 3] = std::array::from_fn(|k| {
@@ -1822,12 +1593,7 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
     });
     let px = shade(ba);
     eprintln!("ambient: got {px:?}, want {want:?} (volume {mc:?})");
-    for k in 0..3 {
-        assert!(
-            (f32::from(px[k]) - want[k]).abs() <= 3.0,
-            "{px:?} vs {want:?}"
-        );
-    }
+    assert_close(px, want, 3.0);
     for (bind, l) in [(bo, &omni), (bs, &spot)] {
         let lv = glam::Vec3::from(l.origin) - p;
         let ld = lv.normalize();
@@ -1863,12 +1629,7 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
         });
         let px = shade(bind);
         eprintln!("spot {}: got {px:?}, want {want:?}", l.spot);
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 3.0,
-                "{px:?} vs {want:?}"
-            );
-        }
+        assert_close(px, want, 3.0);
     }
 }
 
@@ -1877,12 +1638,9 @@ fn cod4_model_shades_its_volume_block_as_the_hlsl_does() {
 #[test]
 fn cod4_water_shades_as_water_l_sun() {
     use vcod_common::mapworld::{MapSun, ProbeCube};
-    use vcod_common::material::{Cod4Light, Cod4Lit};
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     let face_colour = |f: usize| [40 + 20 * f as u8, 90 - 9 * f as u8, 30 + 15 * f as u8, 150];
     let sun_dir = glam::Vec3::new(0.2, 0.3, 0.9).normalize();
     let sun_colour = [0.8f32, 0.7, 0.6];
@@ -1927,84 +1685,41 @@ fn cod4_water_shades_as_water_l_sun() {
     }
     let mut fs = Pk3Fs::empty();
     fs.overlay("images/w.iwi", iwi);
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
+    let (mut b, views) = rig.builder(&bsp);
     let env = [0.2, 0.8, 2.0, 2.5];
     let water_color = [0.4, 0.35, 0.3, 1.0];
-    let sh = Material {
-        phong: Some(PhongLit {
-            specular: true,
-            detail: false,
-            alpha: true,
-            detail_scale: [1.0, 1.0],
-            cod4: Some(Cod4Lit {
-                normal_map: true,
-                env,
-                light: Cod4Light::Water,
-                water_color,
-                flag: false,
-                sun_shadow: false,
-                glass: false,
-            }),
+    let phong = PhongLit {
+        specular: true,
+        alpha: true,
+        cod4: Some(Cod4Lit {
+            normal_map: true,
+            env,
+            light: Cod4Light::Water,
+            water_color,
+            ..PLAIN4
         }),
-        textures: vec![vcod_common::material::TextureBinding {
-            semantic: TexSemantic::Normal,
-            image: ImageRef::Path("images/w.iwi".into()),
-            filter: Default::default(),
-        }],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
+        ..PLAIN
     };
+    let sh = lit(phong, &[(TexSemantic::Normal, "w")]);
     assert!(draws_cod4_water(&sh, StageVariant::Opaque));
     assert!(!draws_cod4_model(&sh, StageVariant::Opaque));
     assert!(!draws_lit(&sh, 0, 1, StageVariant::Opaque));
-    let bind = b.bind_cod4_water(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
+    let bind = b.bind_cod4_water(&fs, views, ImageRule::FULL, &sh, 0, OPAQUE);
     let sim = Material {
         name: "sim".into(),
         ..sh.clone()
     };
-    let sim_bind = b.bind_cod4_water(&fs, &mut views, ImageRule::FULL, &sim, 0, OPAQUE);
+    let sim_bind = b.bind_cod4_water(&fs, views, ImageRule::FULL, &sim, 0, OPAQUE);
     assert_ne!(sim_bind.material, bind.material);
-    let mut world = b.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
+    let world = b.finish(&tangent_stream(&bsp, 3));
+    let mut lit = rig.lit(world);
     // the spectrum's height map is made and runs on the view's time
-    assert_eq!(world.cod4_waters.len(), 1);
-    world.cod4_waters[0].update(&queue, &tables.images, 2.5);
+    assert_eq!(lit.world.cod4_waters.len(), 1);
+    lit.world.cod4_waters[0].update(&rig.queue, &rig.tables.images, 2.5);
     let (uv, alpha) = ([0.3f32, 0.55], 200u8);
-    let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]]
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv,
-            lm_uv: [0.0; 2],
-            normal: [0.0, 0.0, 1.0],
-            color: [255, 255, 255, alpha],
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let verts = rig.vertices(&triangle(uv, [0.0; 2], [255, 255, 255, alpha]));
     let eye = glam::Vec3::new(-0.6, 0.9, 2.5);
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, eye, None),
-    );
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(world.pipeline(&bind, false));
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, vbuf.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&bind));
-    });
+    let px = rig.shade(&lit, &bind, &rig.camera(eye, None, None), &verts);
 
     // the HLSL by hand: the test sampler clamps to the edge
     let tex: Vec<u8> = (0..16).flat_map(|i| [red(i % 4, i / 4), 0, 0, 0]).collect();
@@ -2056,12 +1771,7 @@ fn cod4_water_shades_as_water_l_sun() {
         "got {px:?}, want {want:?} (normal {n}, face {face}, fresnel {fresnel}, glint {glint})"
     );
     assert!(n.x > 1e-3, "the heights tilt the normal: {n}");
-    for k in 0..3 {
-        assert!(
-            (f32::from(px[k]) - want[k]).abs() <= 3.0,
-            "{px:?} vs {want:?}"
-        );
-    }
+    assert_close(px, want, 3.0);
     assert_eq!(px[3], alpha);
 }
 
@@ -2071,19 +1781,14 @@ fn cod4_water_shades_as_water_l_sun() {
 fn static_model_shades_its_cached_block_as_the_hlsl_does() {
     use crate::cod2_light::SmodelCache;
     use vcod_cod2::lightgrid::{self, GridSample};
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let camera = camera_layout(&device);
     let bsp = MapWorld {
-            lightmap_basis: vec![LightmapBasis {
-                coeffs: [[0u8; 4]; 3].map(|c| c.repeat(512 * 512)),
-                sun: vec![0; 1024 * 1024],
-            }],
-            entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-45 0 0\"\n\"sunlight\" \"0.8\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
-            ..Default::default()
-        };
+        lightmap_basis: vec![page([[0; 4]; 3], 0)],
+        entities: "{\n\"classname\" \"worldspawn\"\n\"sundirection\" \"-45 0 0\"\n\"sunlight\" \"0.8\"\n\"suncolor\" \"1 1 1\"\n}\n".into(),
+        ..Default::default()
+    };
     // eight different corners per channel, the sun 60 percent visible
     let lit = GridSample {
         rgb: [
@@ -2104,24 +1809,9 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
         [128u8, 96, 128, 191],
         [128u8, 160, 96, 128],
     );
-    let mut fs = Pk3Fs::empty();
-    for (name, rgba) in [("c", color), ("n", normal), ("s", spec)] {
-        fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
-    }
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
+    let fs = flat_images(&[("c", color), ("n", normal), ("s", spec)]);
+    let (mut b, views) = rig.builder(&bsp);
     b.set_smodel_cache(&cache);
-    let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
-        semantic,
-        image: ImageRef::Path(format!("images/{name}.iwi")),
-        filter: Default::default(),
-    };
     let sm = vcod_common::material::ProbeLit {
         specular: true,
         alpha: false,
@@ -2133,16 +1823,15 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
     let sh = Material {
         model_light: ModelLight::Probe,
         smodel: Some(sm),
-        textures: vec![
-            bind_tex(TexSemantic::Color, "c"),
-            bind_tex(TexSemantic::Normal, "n"),
-            bind_tex(TexSemantic::Specular, "s"),
-        ],
-        ..Material::from_shader(&vcod_common::shader::Shader::default())
+        ..textured(&[
+            (TexSemantic::Color, "c"),
+            (TexSemantic::Normal, "n"),
+            (TexSemantic::Specular, "s"),
+        ])
     };
     assert!(draws_smodel(&sh, StageVariant::Opaque));
     assert!(!draws_smodel(&sh, StageVariant::AdditiveFixed));
-    let bind = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &sh, OPAQUE);
+    let bind = b.bind_smodel(&fs, views, ImageRule::FULL, &sh, OPAQUE);
     assert_eq!(bind.entry, LitEntry::Smodel);
     // `ambient_*`: the corners' mean and the whole sun, whatever the normal
     let ambient = Material {
@@ -2154,7 +1843,7 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
         }),
         ..sh.clone()
     };
-    let ambient = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &ambient, OPAQUE);
+    let ambient = b.bind_smodel(&fs, views, ImageRule::FULL, &ambient, OPAQUE);
     // a prop's frame: normal up, tangent along +x turned 30 degrees
     // about z, binormal across it
     let (t, bn) = (
@@ -2162,41 +1851,13 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
         glam::Vec3::new(-0.5, 0.8660254, 0.0),
     );
     let world = b.finish(&[[t.to_array(), bn.to_array()]; 3]);
-    let rec = lit_records(&device, &queue, &mut tables);
+    let built = rig.lit(world);
     let vcolor = [255u8, 204, 255, 255];
-    let corners = [[-1.0f32, -1.0], [3.0, -1.0], [-1.0, 3.0]];
     let base = cache.centre(1);
-    let verts: Vec<vcod_common::mapworld::DrawVert> = corners
-        .map(|[x, y]| vcod_common::mapworld::DrawVert {
-            pos: [x, y, 0.5],
-            uv: [0.5, 0.5],
-            lm_uv: base,
-            normal: [0.0, 0.0, 1.0],
-            color: vcolor,
-        })
-        .to_vec();
-    let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-        label: None,
-        contents: bytemuck::cast_slice(&verts),
-        usage: wgpu::BufferUsages::VERTEX,
-    });
+    let verts = rig.vertices(&triangle([0.5; 2], base, vcolor));
     let eye = glam::Vec3::new(0.0, 0.0, 10.0);
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, eye, None),
-    );
-    let [px, ambient_px] = [bind, ambient].map(|bind| {
-        centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(&bind, false));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(&bind));
-        })
-    });
+    let cam = rig.camera(eye, None, None);
+    let [px, ambient_px] = [bind, ambient].map(|bind| rig.shade(&built, &bind, &cam, &verts));
 
     // the HLSL by hand: the cache holds bytes, the lookup weights its
     // corners linearly
@@ -2214,7 +1875,7 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
     let sun_colour = 0.4;
     let n_dot_l = n.dot(sun).max(0.0);
     let half = |p: glam::Vec3| ((eye - p).normalize() + sun).normalize();
-    let [h0, h1, h2] = corners.map(|[x, y]| half(glam::Vec3::new(x, y, 0.5)));
+    let [h0, h1, h2] = CORNERS.map(|[x, y]| half(glam::Vec3::new(x, y, 0.5)));
     let (cx, cy) = (0.125f32, -0.125f32);
     let (b1, b2) = ((cx + 1.0) / 4.0, (cy + 1.0) / 4.0);
     let h = (h0 * (1.0 - b1 - b2) + h1 * b1 + h2 * b2).normalize();
@@ -2233,20 +1894,14 @@ fn static_model_shades_its_cached_block_as_the_hlsl_does() {
         diffuse[k] * (mean + vis * sun_colour) * 255.0
     });
     for (px, want) in [(px, want), (ambient_px, ambient_want)] {
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 2.0,
-                "{px:?} vs {want:?}"
-            );
-        }
+        assert_close(px, want, 2.0);
     }
 }
 
 /// Looking down +x reads face 0, +y face 2, -z face 5.
 #[test]
 fn sky_cube_reads_the_face_the_view_looks_at() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let faces: Vec<Image> = (0..6u8)
@@ -2400,28 +2055,17 @@ fn compiled(technique: &str, bits: [u32; 2], sort_key: u8) -> Material {
 /// set `GALLIVM_PERF=nopt`, or llvmpipe spends minutes on shader.wgsl.
 #[test]
 fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let camera = camera_layout(&device);
+    let scope = (rig.device).push_error_scope(wgpu::ErrorFilter::Validation);
     // every coefficient 200 and no sun: a white surface lights to 200
     let bsp = MapWorld {
-        lightmap_basis: vec![LightmapBasis {
-            coeffs: std::array::from_fn(|_| vec![200; 512 * 512 * 4]),
-            sun: vec![0; 1024 * 1024],
-        }],
-        tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
+        lightmap_basis: vec![page([[200; 4]; 3], 0)],
+        tangents: FLAT.to_vec(),
         ..Default::default()
     };
     let fs = Pk3Fs::empty();
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
-    };
     // stock words (cod2-materials.md 3, 6); the bit 0x20000000 fogs the first and the last
     let base = compiled("lmap", [0x2812_8812, 0x0000_0005], 3);
     let layer = compiled("lmap_a", [0x0812_9965, 0x0000_0014], 8);
@@ -2433,117 +2077,32 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
     assert_eq!(facts(&decal).variant, StageVariant::Multiply);
     assert!(base.sort < layer.sort && layer.sort < decal.sort);
 
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let base_bind = b.bind(&fs, &mut views, ImageRule::FULL, &base, 0, facts(&base));
+    let (mut b, views) = rig.builder(&bsp);
+    let base_bind = b.bind(&fs, views, ImageRule::FULL, &base, 0, facts(&base));
     assert!(draws_lit(&layer, 0, b.page_count(), facts(&layer).variant));
-    let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, facts(&layer));
+    let layer_bind = b.bind(&fs, views, ImageRule::FULL, &layer, 0, facts(&layer));
     // the same two as CoD4's `wc_l_sm_r0c0` and `_b0c0`
     let mut bind4 = |sh: &Material| {
-        let cod4 = Some(vcod_common::material::Cod4Lit {
-            normal_map: false,
-            env: [0.0; 4],
-            light: Cod4Light::Lightmap,
-            water_color: [0.0; 4],
-            flag: false,
-            sun_shadow: false,
-            glass: false,
-        });
+        let cod4 = Some(PLAIN4);
         let sh = Material {
             name: format!("{} cod4", sh.name),
             phong: sh.phong.map(|p| PhongLit { cod4, ..p }),
             ..sh.clone()
         };
-        b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, facts(&sh))
+        b.bind(&fs, views, ImageRule::FULL, &sh, 0, facts(&sh))
     };
     let (base4, layer4) = (bind4(&base), bind4(&layer));
     let world = b.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
+    let lit = rig.lit(world);
 
     // the decal through the renderer's own stage pipeline and groups
-    let material_layout = super::super::material_layout(&device);
-    let stage_layout = super::super::stage_layout(&device);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: None,
-        source: wgpu::ShaderSource::Wgsl(super::super::WORLD_WGSL.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
-        immediate_size: 0,
-    });
-    let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);
-    let page = crate::lightmap_blocks::LightmapPage {
-        view: white.clone(),
-        edges: crate::lightmap_blocks::upload_edges(&device, &queue, "edges", 1, &[[0; 4]]),
-    };
-    let lm_sampler = device.create_sampler(&Default::default());
-    let decal_stages = [0, 1].map(|si| {
-        let state = super::super::stage_draw_facts(&decal, si).unwrap();
-        let (fs_entry, blend, depth_write) = super::super::stage_variant_state(state.variant);
-        let decal_pipeline = super::super::scene_pipeline(
-            &device,
-            &shader,
-            TARGET,
-            "test multiply",
-            &layout,
-            ("vs_stage", fs_entry),
-            state.offset.map_or_else(Default::default, depth_bias),
-            false,
-            blend,
-            depth_write,
-            wgpu::CompareFunction::LessEqual,
-            (!state.two_sided).then_some(wgpu::Face::Back),
-        );
-        let params = super::super::stage_params(&decal, si, 0.0).unwrap();
-        let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        let (mat_bg, stage_bg) = super::super::stage_bind_groups(
-            &device,
-            &queue,
-            &fs,
-            &material_layout,
-            &stage_layout,
-            &params_buf,
-            super::super::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &lm_sampler,
-            &mut views,
-            ImageRule::FULL,
-            &decal.stages[si],
-        );
-        (decal_pipeline, mat_bg, stage_bg)
-    });
+    let decal_stages = [0, 1].map(|si| StageDraw::new(&mut rig, &decal, si));
 
-    let tri = |z: f32, rgba: [u8; 4]| {
-        let verts: Vec<vcod_common::mapworld::DrawVert> =
-                // clockwise on screen: the map's front face
-                [[-1.0, -1.0], [-1.0, 3.0], [3.0, -1.0]]
-                    .map(|[x, y]| vcod_common::mapworld::DrawVert {
-                        pos: [x, y, z],
-                        uv: [0.5, 0.5],
-                        lm_uv: [0.5, 0.5],
-                        normal: [0.0, 0.0, 1.0],
-                        color: rgba,
-                    })
-                    .to_vec();
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        })
-    };
+    let tri = |z: f32, rgba: [u8; 4]| rig.vertices(&front(z, rgba));
     let eye = glam::Vec3::new(0.0, 0.0, 10.0);
     // 9.5 units to the middle: 35% fog
     let fog = [0.4, 0.6, 0.2];
-    let [cam, fogged] = [None, Some((fog, 0.04535))].map(|f| {
-        let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
-        camera_group(&device, &queue, &camera, &bytes)
-    });
+    let [cam, fogged] = [None, Some((fog, 0.04535))].map(|f| rig.camera(eye, f, None));
     // at half its radius over the middle: falloff 0.5
     let [lamp, bright] = [0.2, 1.0].map(|c| {
         let light = SceneLight {
@@ -2551,30 +2110,9 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
             color: glam::Vec3::splat(c),
             intensity: 100.0,
         };
-        let points = crate::cod2_light::point_lights(&[], &[light]);
-        let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, None);
-        bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
-        camera_group(&device, &queue, &camera, &bytes)
+        rig.camera(eye, None, Some(light))
     });
-    let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
-                    cam: &wgpu::BindGroup,
-                    bind: LitBind,
-                    vbuf: &wgpu::Buffer| {
-        pass.set_pipeline(world.pipeline(&bind, false));
-        pass.set_bind_group(0, cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, vbuf.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&bind));
-    };
-    let close = |px: [u8; 4], want: [f32; 3]| {
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 3.0,
-                "{px:?} vs {want:?}"
-            );
-        }
-    };
+    let close = |px, want| assert_close(px, want, 3.0);
     let red = tri(0.5, [255, 0, 0, 255]);
     // half a polygon offset 1 behind the wall (cod2-materials.md 3.1)
     let behind = 0.5 + 0.5 / 65536.0;
@@ -2588,33 +2126,33 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
         // a light adds 25.5 to the base whatever the layer hides of it
         let under_lamp = [want[0] + 25.5, want[1] + f32::from(a) * 0.1, 0.0];
         for (cam, want) in [(&cam, want), (&lamp, under_lamp)] {
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, cam, base_bind, &red);
-                lit_draw(pass, cam, layer_bind, &green);
-                pass.set_pipeline(world.points_pipeline(&base_bind).unwrap());
+            let px = rig.texel(|pass| {
+                rig.draw(pass, &lit, &base_bind, cam, &red);
+                rig.draw(pass, &lit, &layer_bind, cam, &green);
+                pass.set_pipeline(lit.world.points_pipeline(&base_bind).unwrap());
                 pass.set_vertex_buffer(0, red.slice(..));
-                pass.draw(0..3, rec(&base_bind));
+                pass.draw(0..3, lit.record(&base_bind));
             });
             close(px, want);
         }
         // on CoD4 the layer takes its weight of the light too, and the base what that leaves:
         // half its radius is 0.555 of a light there
         let (red, green) = (tri(0.5, [64, 0, 0, 255]), tri(behind, [0, 64, 0, a]));
-        let [dark, lit] = [&cam, &bright].map(|cam| {
-            centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, cam, base4, &red);
-                lit_draw(pass, cam, layer4, &green);
-                pass.set_pipeline(world.clear_alpha.as_ref().unwrap());
+        let [dark, lamplit] = [&cam, &bright].map(|cam| {
+            rig.texel(|pass| {
+                rig.draw(pass, &lit, &base4, cam, &red);
+                rig.draw(pass, &lit, &layer4, cam, &green);
+                pass.set_pipeline(lit.world.clear_alpha.as_ref().unwrap());
                 pass.draw(0..3, 0..1);
                 for (bind, vbuf) in [(layer4, &green), (base4, &red)] {
-                    pass.set_pipeline(world.points_pipeline(&bind).unwrap());
+                    pass.set_pipeline(lit.world.points_pipeline(&bind).unwrap());
                     pass.set_vertex_buffer(0, vbuf.slice(..));
-                    pass.draw(0..3, rec(&bind));
+                    pass.draw(0..3, lit.record(&bind));
                 }
             })
         });
         let (share, light) = (f32::from(a) / 255.0, 0.555 * 64.0);
-        let gain = [0, 1, 2].map(|k| lit[k].saturating_sub(dark[k]));
+        let gain = [0, 1, 2].map(|k| lamplit[k].saturating_sub(dark[k]));
         close(
             [gain[0], gain[1], gain[2], 0],
             [light * (1.0 - share), light * share, 0.0],
@@ -2631,15 +2169,10 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
         // in fog the wall is multiplied first and fogged after
         let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
         for (cam, want) in [(&cam, want), (&fogged, hazy)] {
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, cam, base_bind, &grey);
-                for (pipeline, mat_bg, stage_bg) in &decal_stages {
-                    pass.set_pipeline(pipeline);
-                    pass.set_bind_group(0, cam, &[]);
-                    pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
-                    pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
-                    pass.set_vertex_buffer(0, stain.slice(..));
-                    pass.draw(0..3, 0..1);
+            let px = rig.texel(|pass| {
+                rig.draw(pass, &lit, &base_bind, cam, &grey);
+                for stage in &decal_stages {
+                    stage.draw(pass, cam, &stain);
                 }
             });
             close(px, want);
@@ -2653,202 +2186,68 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
 /// the radial distance fogs. Under lavapipe set `GALLIVM_PERF=nopt`.
 #[test]
 fn carentan_fog_keeps_82_percent_at_2000_units() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some(mut rig) = LitRig::new() else {
         return;
     };
-    let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
-    let camera = camera_layout(&device);
+    let scope = (rig.device).push_error_scope(wgpu::ErrorFilter::Validation);
     let bsp = MapWorld {
-        lightmap_basis: vec![LightmapBasis {
-            coeffs: std::array::from_fn(|_| vec![200; 512 * 512 * 4]),
-            sun: vec![0; 1024 * 1024],
-        }],
-        tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 3],
+        lightmap_basis: vec![page([[200; 4]; 3], 0)],
+        tangents: FLAT.to_vec(),
         ..Default::default()
-    };
-    let fs = Pk3Fs::empty();
-    let mut views = BundleViews {
-        views: HashMap::new(),
-        table: None,
-        store: Default::default(),
-        prefetched: None,
     };
     // stock words after `fogged` with the material's fog bit, and
     // after `nofog` (cod2-materials.md 3, 6)
-    let lit = compiled("lmap", [0x2812_8812, 5], 3);
+    let wall = compiled("lmap", [0x2812_8812, 5], 3);
     let stage = compiled("vertcol_simple", [0x2812_8812, 5], 3);
     let clear = compiled("vertcol_simple", [0x0812_8812, 5], 3);
-    assert!(!lit.nofog && !stage.nofog && clear.nofog);
+    assert!(!wall.nofog && !stage.nofog && clear.nofog);
 
-    let mut tables = Tables::new(&device, &queue);
-    let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-    let state = super::super::stage_draw_facts(&lit, 0).unwrap();
-    let lit_bind = b.bind(&fs, &mut views, ImageRule::FULL, &lit, 0, state);
-    let world = b.finish(&tangent_stream(&bsp, 3));
-    let rec = lit_records(&device, &queue, &mut tables);
+    let (mut b, views) = rig.builder(&bsp);
+    let state = super::super::stage_draw_facts(&wall, 0).unwrap();
+    let bind = b.bind(&Pk3Fs::empty(), views, ImageRule::FULL, &wall, 0, state);
+    let world = b.finish(&FLAT);
+    let lit = rig.lit(world);
+    let [fogged_stage, clear_stage] = [&stage, &clear].map(|sh| StageDraw::new(&mut rig, sh, 0));
 
-    let material_layout = super::super::material_layout(&device);
-    let stage_layout = super::super::stage_layout(&device);
-    let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
-        label: None,
-        source: wgpu::ShaderSource::Wgsl(super::super::WORLD_WGSL.into()),
-    });
-    let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
-        label: None,
-        bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
-        immediate_size: 0,
-    });
-    let (fs_entry, blend, depth_write) = super::super::stage_variant_state(
-        super::super::stage_draw_facts(&stage, 0).unwrap().variant,
-    );
-    let pipeline = super::super::scene_pipeline(
-        &device,
-        &shader,
-        TARGET,
-        "test fog",
-        &layout,
-        ("vs_stage", fs_entry),
-        Default::default(),
-        false,
-        blend,
-        depth_write,
-        wgpu::CompareFunction::LessEqual,
-        None,
-    );
-    let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);
-    let page = crate::lightmap_blocks::LightmapPage {
-        view: white.clone(),
-        edges: crate::lightmap_blocks::upload_edges(&device, &queue, "edges", 1, &[[0; 4]]),
-    };
-    let lm_sampler = device.create_sampler(&Default::default());
-    let groups = |sh: &Material, views: &mut BundleViews| {
-        let params = super::super::stage_params(sh, 0, 0.0).unwrap();
-        // the binding spans a whole slot
-        let mut contents = bytemuck::bytes_of(&params).to_vec();
-        contents.resize(super::super::STAGE_PARAMS_SIZE as usize, 0);
-        let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: &contents,
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
-        super::super::stage_bind_groups(
-            &device,
-            &queue,
-            &fs,
-            &material_layout,
-            &stage_layout,
-            &params_buf,
-            super::super::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &lm_sampler,
-            views,
-            ImageRule::FULL,
-            &sh.stages[0],
-        )
-    };
-    let fogged_groups = groups(&stage, &mut views);
-    let clear_groups = groups(&clear, &mut views);
-
-    let tri = |rgba: [u8; 4]| {
-        // clockwise on screen: the map's front face
-        let verts: Vec<vcod_common::mapworld::DrawVert> = [[-1.0, -1.0], [-1.0, 3.0], [3.0, -1.0]]
-            .map(|[x, y]| vcod_common::mapworld::DrawVert {
-                pos: [x, y, 0.5],
-                uv: [0.5, 0.5],
-                lm_uv: [0.5, 0.5],
-                normal: [0.0, 0.0, 1.0],
-                color: rgba,
-            })
-            .to_vec();
-        device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::cast_slice(&verts),
-            usage: wgpu::BufferUsages::VERTEX,
-        })
-    };
     // the centre texel sits at (0, 0, 0.5), 2000 from the eye
     let fog = Some(([0.55, 0.6, 0.55], 0.0001));
-    let cam = camera_group(
-        &device,
-        &queue,
-        &camera,
-        &camera_bytes(glam::Mat4::IDENTITY, glam::Vec3::new(0.0, 0.0, 2000.5), fog),
-    );
+    let eye = glam::Vec3::new(0.0, 0.0, 2000.5);
+    let cam = rig.camera(eye, fog, None);
     let keep = (-0.2f32).exp();
     assert!((keep - 0.8187).abs() < 1e-4);
     let fogged =
         |c: [f32; 3]| [0, 1, 2].map(|k| c[k] * keep + [0.55, 0.6, 0.55][k] * 255.0 * (1.0 - keep));
-    let close = |px: [u8; 4], want: [f32; 3]| {
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 3.0,
-                "{px:?} vs {want:?}"
-            );
-        }
-    };
+    let close = |px, want| assert_close(px, want, 3.0);
     // lit: white under every coefficient 200
-    let white_tri = tri([255; 4]);
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(world.pipeline(&lit_bind, false));
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, white_tri.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&lit_bind));
-    });
+    let white_tri = rig.vertices(&front(0.5, [255; 4]));
+    let px = rig.shade(&lit, &bind, &cam, &white_tri);
     close(px, fogged([200.0; 3]));
     // stage: the vertex colour, exactVertex
-    let col = tri([200, 100, 50, 255]);
+    let col = rig.vertices(&front(0.5, [200, 100, 50, 255]));
 
     for (g, want) in [
-        (&fogged_groups, fogged([200.0, 100.0, 50.0])),
-        (&clear_groups, [200.0, 100.0, 50.0]),
+        (&fogged_stage, fogged([200.0, 100.0, 50.0])),
+        (&clear_stage, [200.0, 100.0, 50.0]),
     ] {
-        let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(&pipeline);
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, g.0.bind_group(0.0), &[]);
-            pass.set_bind_group(2, g.1.bind_group(0.0), &[0]);
-            pass.set_vertex_buffer(0, col.slice(..));
-            pass.draw(0..3, 0..1);
-        });
+        let px = rig.texel(|pass| g.draw(pass, &cam, &col));
         close(px, want);
     }
     // mp_crash's `setExpFog(500, 3500, ...)`: the fog starts 500 out, so at
     // 2000 it keeps exp(-1500 ln 2 / 3500) (cod4-world.md 11.1)
     let density = 0.000_198_042_f32;
-    let mut crash = camera_bytes(
-        glam::Mat4::IDENTITY,
-        glam::Vec3::new(0.0, 0.0, 2000.5),
-        Some(([0.5, 0.5, 0.45], density)),
-    );
+    let fog = Some(([0.5, 0.5, 0.45], density));
+    let mut crash = camera_bytes(glam::Mat4::IDENTITY, eye, fog);
     crash[31 * 4..32 * 4].copy_from_slice(&500.0f32.to_le_bytes());
-    let cam = camera_group(&device, &queue, &camera, &crash);
+    let cam = camera_group(&rig.device, &rig.queue, &rig.camera, &crash);
     let keep = (-density * 1500.0).exp();
     assert!((keep - 0.743).abs() < 1e-3);
     let want = [200.0, 100.0, 50.0].map(|c| c * keep);
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(&pipeline);
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, fogged_groups.0.bind_group(0.0), &[]);
-        pass.set_bind_group(2, fogged_groups.1.bind_group(0.0), &[0]);
-        pass.set_vertex_buffer(0, col.slice(..));
-        pass.draw(0..3, 0..1);
-    });
+    let px = rig.texel(|pass| fogged_stage.draw(pass, &cam, &col));
     close(
         px,
         [0, 1, 2].map(|k| want[k] + [0.5, 0.5, 0.45][k] * 255.0 * (1.0 - keep)),
     );
-    let px = centre_texel(&device, &queue, |pass| {
-        pass.set_pipeline(world.pipeline(&lit_bind, false));
-        pass.set_bind_group(0, &cam, &[]);
-        pass.set_bind_group(1, &tables.group, &[]);
-        pass.set_vertex_buffer(0, white_tri.slice(..));
-        pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-        pass.draw(0..3, rec(&lit_bind));
-    });
+    let px = rig.shade(&lit, &bind, &cam, &white_tri);
     close(
         px,
         [0.5, 0.5, 0.45].map(|f| 200.0 * keep + f * 255.0 * (1.0 - keep)),
