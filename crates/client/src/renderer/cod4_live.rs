@@ -239,33 +239,43 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
     eprintln!("the gun in the shade, sm_enable 1 and 0: {gun:?}, at a wall {seen:?}");
     assert!(gun[0] * 10 < gun[1] * 9, "sm_enable 1 and 0: {gun:?}");
 
-    // cod4-effects.md 21: a hole in metal, silver in its image, on a wall in the shade
-    let at = (SHADE, 57.0, 0.0);
+    // cod4-effects.md 21: a hole in metal, silver in its image, on a wall in the shade and on
+    // an electric box, a static model
     let (fwd, _, _) = crate::camera::basis(57f32.to_radians(), 0.0);
     let to = SHADE + fwd * 4000.0;
     let hit = world.clip.trace(SHADE, to, Vec3::ZERO, Vec3::ZERO, 1);
-    let bare = shot(&mut l, at, 1.0, None, "crash_shade");
-    let hole = crate::marks::MarkRequest {
-        shader: "wc/gfx_impact_metal02".into(),
-        origin: SHADE + (to - SHADE) * hit.fraction,
-        dir: hit.normal,
-        orientation: 0.0,
-        rgba: [1.0; 4],
-        alpha_fade: true,
-        radius: 8.0,
-        life_ms: None,
-    };
-    l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
-    let marked = shot(&mut l, at, 1.0, None, "crash_shade_mark");
-    let (n, _) = diff(&bare, &marked);
-    let of = |f: &[u8]| -> u64 {
-        let under = f.chunks(4).zip(bare.chunks(4).zip(marked.chunks(4)));
-        let under = under.filter(|(_, (a, b))| a != b);
-        brightness(&under.flat_map(|(p, _)| p.to_vec()).collect::<Vec<_>>())
-    };
-    let (wall, mark) = (of(&bare), of(&marked));
-    eprintln!("a hole in the shade: {n} pixels, {wall} before and {mark} after");
-    assert!(n > 50 && mark < wall * 2, "{n} pixels, {wall} to {mark}");
+    let wall = (SHADE + (to - SHADE) * hit.fraction, hit.normal);
+    let on_box = (Vec3::new(784.47, 1420.0, 190.0), Vec3::X);
+    for (what, at, (origin, dir)) in [
+        ("wall", (SHADE, 57.0, 0.0), wall),
+        ("box", (on_box.0 + Vec3::X * 24.0, 180.0, 0.0), on_box),
+    ] {
+        let bare = shot(&mut l, at, 1.0, None, &format!("crash_{what}_bare"));
+        let hole = crate::marks::MarkRequest {
+            shader: "wc/gfx_impact_metal02".into(),
+            origin,
+            dir,
+            orientation: 0.0,
+            rgba: [1.0; 4],
+            alpha_fade: true,
+            radius: 8.0,
+            life_ms: None,
+        };
+        l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
+        let marked = shot(&mut l, at, 1.0, None, &format!("crash_{what}_mark"));
+        let (n, _) = diff(&bare, &marked);
+        let of = |f: &[u8]| -> u64 {
+            let under = f.chunks(4).zip(bare.chunks(4).zip(marked.chunks(4)));
+            let under = under.filter(|(_, (a, b))| a != b);
+            brightness(&under.flat_map(|(p, _)| p.to_vec()).collect::<Vec<_>>())
+        };
+        let (under, mark) = (of(&bare), of(&marked));
+        eprintln!("a hole in the {what}: {n} pixels, {under} before and {mark} after");
+        assert!(
+            n > 50 && mark < under,
+            "{what}: {n} pixels, {under} to {mark}"
+        );
+    }
 }
 
 /// cod4-hud.md 17.3.

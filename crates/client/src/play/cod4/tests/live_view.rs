@@ -53,10 +53,10 @@ fn cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer() {
     assert_eq!(quads[1].0, icon);
     let centre = |v: [[f32; 2]; 4]| [(v[0][0] + v[2][0]) * 0.5, (v[0][1] + v[2][1]) * 0.5];
     let [x, y] = centre(quads[1].1);
-    // Behind and above the eye, so to the top edge's padding (0x439320; 6 + 30 of the 480 grid, 2
+    // Behind and above the eye, so to the top edge's padding (0x439320; 6 + 20 of the 480 grid, 2
     // px a unit), the arrow over it; 0.9 of 36 square at 2000 units (`waypointDistScale*`).
     assert!(
-        (x - 640.0).abs() < 40.0 && (y - 72.0).abs() < 1.0,
+        (x - 640.0).abs() < 40.0 && (y - 52.0).abs() < 1.0,
         "icon at ({x}, {y})"
     );
     assert!(centre(quads[0].1)[1] < y, "the pointer points up and out");
