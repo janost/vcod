@@ -438,11 +438,11 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   byte for byte from run to run (1.1), effects too, but vcod draws other
   random numbers: compare size, colour, height and lifetime by eye. vcod's
   picture `n + 2` shows the moment of retail's `n` on CoD1 and UO.
-- CoD2's own screenshots are black under wined3d, so hold its demo and grab
-  the window: `+set cl_avidemo 20 +demo <name> +wait <n> +cl_freezeDemo 1
-  +wait 5 +screenshot <marker>`, one run a moment. Not `+set cl_freezeDemo`:
-  every `+set` runs before the demo starts. Match the moment by the clock
-  and the men.
+- CoD2's own screenshots are black under wined3d, so `retail_shot_diff.sh cod2
+  film <demo>` grabs the window at each picture of a `cl_avidemo 20` run, and
+  films vcod the same way. 400 pictures take 2 to 3 minutes a client. Retail's
+  picture `n` is vcod's `n`, or its neighbour: a run of vcod can start a picture
+  off, so check at a cut. A grab of retail now and then shows the next picture.
 - Trap: retail draws no props from some eyes in mp_brecourt's bunker
   (1118 -900 20) and all of them a step away (1180 -860 10). Before a new
   spot is committed, look at retail's shot from a second eye near it.
