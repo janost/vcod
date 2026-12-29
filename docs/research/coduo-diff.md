@@ -1008,7 +1008,8 @@ replays the probe.
   three (VERIFIED). Every stock UO shader script parses without a warning
   (VERIFIED, `cod11-shader-scripts.md` 3).
 - **Effects.** 768 `fx/` and 970 `lofx/` files, the latter a new low-detail
-  tree; vcod's efx parser reads all 1738 (VERIFIED). No string `lofx` is
+  tree; vcod's efx parser reads all 1738 (VERIFIED), seven of `lofx/`
+  cut short as retail would (`efx-grammar.md` R12). No string `lofx` is
   in `CoDUOMP.exe`, `CoDUOSP.exe` or any of the install's cgame, game and
   ui modules, whose one effect path format is `fx/%s` (cgame 0x30076e04)
   (VERIFIED, a strings search). So nothing loads the tree (INFERRED). New: a `CameraShake`
@@ -2753,7 +2754,7 @@ switches on the owner draw id through 0x300326e8 / 0x30032648 (VERIFIED).
 | Teammates (88) | 1.1's, the ping flash 4 s | VERIFIED |
 | Vehicle status (93, 94, 95) | at the stance slot from a seat, keyed on the vehicle type through the item's `textfont`: the body outline turned by `AngleNormalize180(viewYaw - vehicleYaw)`, the barrel about the body's centre by the `tag_turret` yaw (pivot a quarter up the art, mirrored), and each seat icon whose `textstyle` bit is set in `es.animMovetype`. 101, 102 and 104 draw nothing | VERIFIED |
 | Seat crosshair (0x30019cf0) | two 60% black bars: (300,240,40,2) and (319,242,2,16) for a non-jeep's position 1, (310,240,20,2) and (319,242,2,8) for position 2; none for a jeep driver or the passenger | VERIFIED |
-| Weapon HUD (81..83, 5, 6, 70, 103, 105, 106) | hidden from a seat but the jeep's passenger (`vehType` 1, `vehPos` 3), whose ammo items sit 20 units up | VERIFIED for the rule, the rects from `hud.menu` |
+| Weapon HUD (81..83, 5, 6, 70, 103, 105, 106) | hidden from a seat but the jeep's passenger (`vehType` 1, `vehPos` 3), whose ammo items sit 20 units up. A mounted gun (`eFlags` 0x6000) hides the ammo (0x30030c60), its back (0x3002eb90) and the mode icon (0x3002eec0) but not the weapon name (0x3002ec10); 1.1 has no such test | VERIFIED for the rules, the rects from `hud.menu` |
 
 `iCompassTankInfo` is set only for vehicles a script
 `addVehicleToCompass`es, which no stock MP script does (INFERRED, section 9).
@@ -4701,6 +4702,36 @@ replay these steps.
 ## 27. `script_idnumber` on a brush reads 0
 
 VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawnint_uo_ab`): a `bas` base's wall brushes carry `"script_idnumber" "foo"`, and the field reads 0, defined, as `strtol` leaves it.
+
+## 28. The eye above water
+
+`uo_cgame_mp_x86.dll`, VERIFIED (the instructions, the constants' bytes):
+
+- `CG_CalcViewValues` (0x30041a30) lifts the eye out of water at 0x30041cdc,
+  after the first-person offsets, the vehicle's view and the turret's, and
+  before the refdef's axis and field of view. The intermission's arm returned
+  at 0x30041b1c. `pm_type` 2 (noclip) skips the step.
+- The test is `CG_PointContents` (0x30035420, mask 0x20, no entity passed)
+  8 below the eye (0x3007be08). So an eye up to 8 above the water is lifted
+  too.
+- Then `CG_Trace` (0x30035310, mask 0x20) drops a box of -8..8 (0x30085ed4,
+  0x30085ee0) from 200 above the eye (0x3007bf44) to that point. A fraction
+  under 1 puts the eye at the trace's end: 8 above the surface. Only water is
+  in the mask, so a roof or a bridge between the two does not count. Where the
+  box starts in water, the trace ends at its start and the eye goes up 200.
+- What is drawn off the eye goes with it: the view weapon, the crosshair's
+  name scan (0x3001a4d9 reads the same refdef origin). The rounds do not: the
+  server fires from the player's own eye.
+- 1.1's (0x300333b0) and 1.5's cgame test water for the field of view alone
+  (1.1 0x30032f52 and 0x30032fa5, 1.5 0x300345f2 and 0x30034645); neither
+  moves the eye.
+
+- VERIFIED (retail server, `enfield_mp` on mp_italy's shore, feet at z -466
+  under water at -412): the player dies on the spot, `MOD_WATER`, damage 200,
+  though his eye is 6 above the water. So the lift is mostly a spectator's
+  and a dead player's.
+
+vcod: `play::view::above_water`.
 
 ## Tools
 

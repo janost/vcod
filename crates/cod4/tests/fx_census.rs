@@ -4,17 +4,8 @@
 //! without `COD4_DIR`.
 
 use std::collections::BTreeMap;
-use vcod_cod4::assets::Assets;
 use vcod_cod4::fx::{ElemDef, ElemType, Role, VelState, roles};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
-
-fn zone(name: &str) -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
+use vcod_cod4::testing::zone;
 
 /// The largest gap between a sample's summed displacement and the last
 /// one's plus the segment's trapezoid.

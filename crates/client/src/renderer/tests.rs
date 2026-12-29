@@ -295,6 +295,10 @@ fn fx_stage_rgba_follows_the_stage_gens() {
         rgba("{ map a.tga blendfunc blend rgbGen exactVertex }"),
         [0.8, 0.6, 0.4, 0.5]
     );
+    assert_eq!(
+        rgba("{ map a.tga blendfunc blend rgbGen oneMinusEntity }"),
+        [1.0 - v[0], 1.0 - v[1], 1.0 - v[2], 1.0]
+    );
     // UO's impact/bullet_sand_a: the sprite's fade never reaches it
     assert_eq!(
         rgba("{ map a.dds blendfunc blend rgbgen identity }"),
@@ -1202,15 +1206,15 @@ fn hud_images_take_retail_flags_by_registration() {
     let mips: HashSet<String> = [hud_image_key("GFX/HUD/hud@death_kar98.tga")].into();
     let image = |n: &str| hud_image(n, lib.get(&n.to_lowercase()), &mips);
     let flags = |mip, picmip, clamp| HudImage { mip, picmip, clamp };
-    assert_eq!(image("hudA"), flags(false, true, true));
+    assert_eq!(image("hudA"), flags(false, true, Clamp::BOTH));
     // a script's keywords count whatever trap registered it
-    assert_eq!(image("hudB"), flags(true, true, false));
+    assert_eq!(image("hudB"), flags(true, true, Clamp::NONE));
     // implicit: RE_RegisterShader's 3, RE_RegisterShaderNoMip's 0x30
     assert_eq!(
         image("gfx/hud/hud@death_kar98.tga"),
-        flags(true, true, false)
+        flags(true, true, Clamp::NONE)
     );
-    assert_eq!(image("ui/assets/x.tga"), flags(false, false, true));
+    assert_eq!(image("ui/assets/x.tga"), flags(false, false, Clamp::BOTH));
 }
 
 #[test]

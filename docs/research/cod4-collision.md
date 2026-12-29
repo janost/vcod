@@ -2425,7 +2425,7 @@ took the server's. VERIFIED (the capture), each item but where marked:
 
 ## 5. The census
 
-`cod4_clip_census` over the 21 maps (debug build, 15 s). Each spawn is
+`clip_census` over the 21 maps (debug build, 15 s). Each spawn is
 put where `placeSpawnPoint` puts it: a capsule sweep 128 up, then 262144
 down, mask 0x2810011, the player's box (-15,-15,0)..(15,15,70). VERIFIED
 (the 1.7 trace calls below).

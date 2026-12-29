@@ -61,7 +61,7 @@ impl DownloadList {
 
 /// What the lists of a search path name: [`PakInfo::qualified_name`] in lower case and the
 /// checksum, so a player's own pak of the same name is not one of them.
-#[derive(Default)]
+#[derive(Clone, Default)]
 pub(super) struct SentPaks(HashSet<(String, i32)>);
 
 impl SentPaks {

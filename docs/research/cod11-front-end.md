@@ -3502,6 +3502,17 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   4 (`0x53a2df`..`0x53a316`). VERIFIED (asm). That `0x532120` is the top
   and bottom and `0x532040` the sides is INFERRED (the call order matching
   1.1's `drawRect`).
+- A border moves what is inside it. The menu's placement (`0x4000fd50`; cgame
+  `0x30041060`) adds the menu's `bordersize` to its origin when the menu has a
+  border, and `Item_SetScreenCoords` (`0x4000fd00`; cgame `0x30041010`) adds
+  the item's when the item has one. CoD2 does the same (Mac `Menu_UpdatePosition`
+  0x192720 and `Item_SetScreenCoords` 0x192612). VERIFIED (decompile). So a
+  stock bordered button in a bordered menu sits 2 units right of and below the
+  sum of the two rects.
+- `Menu_PostParse` (`0x4000fe30`) gives a menu with `fullscreen` the rect
+  `0 0 640 480` whatever its own says, before the placement. CoD2 does the same
+  (Mac 0x1a8c56). VERIFIED (decompile). `joinserver.menu` (1.1, 1.5, UO) says
+  `rect 1 0 640 480` and shows at 0.
 - Stock menus use types 0 and 1 (1.1 `pak0.pk3`; `UI_BUTTON_BORDER` is 1);
   the one `border 4` sits in `ui_mp/multi.menu` inside a comment. 1.5 and
   UO add `UI_TAB_BORDER`, also 1. VERIFIED (the paks).

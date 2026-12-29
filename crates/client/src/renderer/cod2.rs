@@ -125,7 +125,7 @@ pub fn specularity_map() -> Vec<u8> {
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MaterialUniform {
     pub detail_scale: [f32; 4],
-    /// Switches, alpha test, clamp flags, the mipmapped maps (`MIP_*`).
+    /// Switches, alpha test, clamp flags; w unused.
     pub flags: [u32; 4],
     /// A CoD4 set's `envMapParms` (`PhongLit::cod4`).
     pub env: [f32; 4],
@@ -151,12 +151,8 @@ const M_AMBIENT: u32 = 64;
 const M_FLAG: u32 = 128;
 /// A CoD4 `sm` set: technique 9's sun shadow map (`Cod4Lit::sun_shadow`).
 const M_SUN_SHADOW: u32 = 256;
-/// `MaterialUniform::flags[3]`: the colour, normal, specular and detail
-/// maps that carry mipmaps (cod2_world.wgsl's `MIP_*`).
-const MIP_COLOR: u32 = 1;
-const MIP_NORMAL: u32 = 2;
-const MIP_SPEC: u32 = 4;
-const MIP_DETAIL: u32 = 8;
+/// A CoD4 `b0` set with a specular map (`Cod4Lit::glass`): a premultiplied output.
+const M_GLASS: u32 = 512;
 
 impl MaterialUniform {
     /// The uniform for `lit` under the stage's alpha test, its colour
@@ -175,7 +171,8 @@ impl MaterialUniform {
                 M_AMBIENT,
             )
             | bit(lit.cod4.is_some_and(|c| c.flag), M_FLAG)
-            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW);
+            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW)
+            | bit(lit.cod4.is_some_and(|c| c.glass), M_GLASS);
         let test = match alpha {
             None => 0,
             Some(AlphaFunc::Gt0) => 1,
@@ -260,6 +257,20 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(usize, Option<wgpu::Blen
         StageVariant::BlendDepthWrite => (2, Some(wgpu::BlendState::ALPHA_BLENDING), true),
         _ => return None,
     })
+}
+
+/// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend.
+pub(super) fn lit_state(
+    sh: &Material,
+    v: StageVariant,
+) -> Option<(usize, Option<wgpu::BlendState>, bool)> {
+    let glass = sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.glass);
+    let (slot, blend, depth_write) = variant_state(v)?;
+    let blend = match glass {
+        true => blend.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        false => blend,
+    };
+    Some((slot, blend, depth_write))
 }
 
 /// Whether a world batch of `sh` on lightmap page `lightmap` draws through
@@ -690,11 +701,11 @@ pub(super) struct Cod2Builder<'a> {
     waters: &'a [(String, vcod_common::mapworld::WaterSpectrum)],
     cod4_waters: Vec<Cod4WaterSim>,
     /// The height map the next material binds as its normal map.
-    water_normal: Option<(Handle, u32)>,
+    water_normal: Option<Handle>,
     smodel_cache: Option<&'a crate::cod2_light::SmodelCache>,
     material_of: HashMap<(String, LitEntry), u32>,
     /// Data, so no gamma, with their mips.
-    raw_images: HashMap<String, (Handle, u32)>,
+    raw_images: HashMap<String, Handle>,
     /// CoD4's `r_picmip_bump` and `r_picmip_spec`.
     picmip: [u32; 2],
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -1127,7 +1138,7 @@ impl<'a> Cod2Builder<'a> {
             true => None,
             false => self.cod4_water_sim(&sh.name),
         };
-        self.water_normal = sim.as_ref().map(|s| (s.image, s.mips));
+        self.water_normal = sim.as_ref().map(|s| s.image);
         let material = self.prepare(fs, bundle_views, rule, sh, lit, entry);
         self.cod4_waters
             .extend(sim.map(|s| Cod4WaterSim { material, ..s }));
@@ -1260,7 +1271,7 @@ impl<'a> Cod2Builder<'a> {
             water: false,
             offset: lit_offset(bias, sh),
         };
-        let (slot, blend, depth_write) = variant_state(v).expect("a lit variant");
+        let (slot, blend, depth_write) = lit_state(sh, v).expect("a lit variant");
         let fs = self.fs_key(&bind);
         // [`Self::finish_keeping`] compiles every key
         self.made
@@ -1481,7 +1492,7 @@ impl<'a> Cod2Builder<'a> {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
                 | (u32::from(b.clamp.t) * super::STAGE_FLAG_CLAMP_T)
         });
-        let mut uniform = MaterialUniform::new(
+        let uniform = MaterialUniform::new(
             &lit,
             sh.nofog,
             stage.and_then(|st| st.alpha_func.clone()),
@@ -1495,7 +1506,7 @@ impl<'a> Cod2Builder<'a> {
         // picmip); white for a missing detail map, which the switch skips
         let color = match path(TexSemantic::Color) {
             Some(p) => self.bundle_image(fs, bundle_views, &p, rule),
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // detail maps take no picmip (0x616d40)
         let detail = match path(TexSemantic::Detail) {
@@ -1503,7 +1514,7 @@ impl<'a> Cod2Builder<'a> {
                 let rule = ImageRule { picmip: 0, ..rule };
                 self.bundle_image(fs, bundle_views, &p, rule)
             }
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // a flat normal without a map: (0.5, 0.5) in alpha and green
         let pre = bundle_views.prefetched;
@@ -1524,31 +1535,29 @@ impl<'a> Cod2Builder<'a> {
             path(TexSemantic::Specular),
             spec,
         );
-        // which maps carry mipmaps, so `sample_img` asks no
-        // `textureNumLevels` (cod4-client-perf.md 26)
-        let mipped = |(_, mips): (Handle, u32), b: u32| if mips > 1 { b } else { 0 };
-        uniform.flags[3] = mipped(color, MIP_COLOR)
-            | mipped(normal, MIP_NORMAL)
-            | mipped(spec, MIP_SPEC)
-            | mipped(detail, MIP_DETAIL);
+        let of = |h: Handle, sem| h.filtered(sh.filter(sem)).0;
         MaterialRecord {
             uniform,
-            images: [color.0.0, normal.0.0, spec.0.0, detail.0.0],
+            images: [
+                of(color, TexSemantic::Color),
+                of(normal, TexSemantic::Normal),
+                of(spec, TexSemantic::Specular),
+                of(detail, TexSemantic::Detail),
+            ],
         }
     }
 
     /// A stage image `path` in its bucket layer, as [`bundle_layer`] loads
-    /// it (once per load, the first rule winning); its handle and mips.
+    /// it (once per load, the first rule winning).
     fn bundle_image(
         &mut self,
         fs: &Pk3Fs,
         bundle_views: &mut BundleViews,
         path: &str,
         rule: ImageRule,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let gpu = (self.device, self.queue);
-        let (h, shape) = bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule);
-        (h, shape.mips)
+        bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule).0
     }
 
     /// A one-level image of tightly packed rows, keyed `name` under
@@ -1586,7 +1595,7 @@ impl<'a> Cod2Builder<'a> {
         h.0
     }
 
-    /// An image uploaded as stored, and its mips; `fallback`, a 1 x 1 constant,
+    /// An image uploaded as stored; `fallback`, a 1 x 1 constant,
     /// without a path or when the file does not load.
     fn raw_image(
         &mut self,
@@ -1595,9 +1604,9 @@ impl<'a> Cod2Builder<'a> {
         fallback: Handle,
         path: Option<String>,
         picmip: u32,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let Some(key) = path else {
-            return (fallback, 1);
+            return fallback;
         };
         if let Some(&h) = self.raw_images.get(&key) {
             return h;
@@ -1651,8 +1660,8 @@ impl<'a> Cod2Builder<'a> {
             shape,
             |dst, layer| write_image(queue, dst, layer, &img, &[]),
         );
-        self.raw_images.insert(key, (h, shape.mips));
-        (h, shape.mips)
+        self.raw_images.insert(key, h);
+        h
     }
 
     /// A CoD4 `primaryLightIndex` as a lighting key: 0 no primary light
@@ -2406,7 +2415,7 @@ pub(super) mod tests {
         let tables = Tables::new(&device, &queue);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
-        let tex = super::super::TexSamplers::new(&device, textures.filter);
+        let tex = super::super::TexSamplers::new(&device, &textures.filter);
         let vm = super::super::dynamic::create_vm_pass(&device, &tex);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
@@ -2916,6 +2925,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sh = Material {
             phong: Some(PhongLit {
@@ -3062,6 +3072,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let sh = Material {
@@ -3077,6 +3088,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3264,11 +3276,13 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: true,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -3550,11 +3564,13 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -3756,7 +3772,8 @@ pub(super) mod tests {
             [200u8, 180, 160, 170],
         );
         let mut fs = Pk3Fs::empty();
-        for (name, rgba) in [("c", color), ("n", normal), ("s", spec)] {
+        let clear = [color[0], color[1], color[2], 64];
+        for (name, rgba) in [("c", color), ("n", normal), ("s", spec), ("g", clear)] {
             fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
         }
         let mut views = BundleViews {
@@ -3771,6 +3788,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let material = |name: &str, light, normal_map, specular| Material {
@@ -3787,6 +3805,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3798,6 +3817,12 @@ pub(super) mod tests {
         };
         let lit = material("lit", Cod4Light::Grid, true, true);
         let amb = material("amb", Cod4Light::GridAmbient, false, false);
+        let mut pane = lit.clone();
+        pane.name = "pane".into();
+        pane.textures[0] = bind_tex(TexSemantic::Color, "g");
+        let phong = pane.phong.as_mut().unwrap();
+        phong.alpha = true;
+        phong.cod4.as_mut().unwrap().glass = true;
         assert!(draws_cod4_model(&lit, StageVariant::Opaque));
         assert!(!draws_lit(&lit, 0, 1, StageVariant::Opaque));
         let bl = b.bind_cod4_model(
@@ -3837,6 +3862,16 @@ pub(super) mod tests {
             &lit,
             (0, 3),
             StageVariant::Opaque,
+            true,
+            false,
+        );
+        let bp = b.bind_cod4_model(
+            &fs,
+            &mut views,
+            ImageRule::FULL,
+            &pane,
+            (0, 1),
+            StageVariant::Blend,
             true,
             false,
         );
@@ -3904,9 +3939,9 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let shade = |bind: LitBind| {
+        let shade_as = |v: StageVariant, bind: LitBind| {
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_pipeline(world.pipeline(v, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3914,6 +3949,7 @@ pub(super) mod tests {
                 pass.draw(0..3, rec(&bind));
             })
         };
+        let shade = |bind: LitBind| shade_as(StageVariant::Opaque, bind);
 
         // the HLSL by hand: the volume's linear filter in texels, centres
         // at i + 0.5, the block from x 4
@@ -3956,12 +3992,24 @@ pub(super) mod tests {
             4 + usize::from(r.z < 0.0)
         };
         let pc = face_colour(face);
-        let want: [f32; 3] = std::array::from_fn(|k| {
-            let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
-            let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
-            let specular = reflected * unit(spec[k]) * fresnel;
-            (diffuse[k] * light + specular) * 255.0
-        });
+        // over black at a diffuse alpha
+        let shaded = |a: f32| -> [f32; 3] {
+            std::array::from_fn(|k| {
+                let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
+                let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
+                let specular = reflected * unit(spec[k]) * fresnel;
+                (diffuse[k] * a * light + specular) * 255.0
+            })
+        };
+        let want = shaded(1.0);
+        // clear glass keeps its reflection whole (cod4-world.md 8.1)
+        let (pane, clear) = (shade_as(StageVariant::Blend, bp), shaded(unit(clear[3])));
+        for k in 0..3 {
+            assert!(
+                (f32::from(pane[k]) - clear[k]).abs() <= 3.0,
+                "glass: {pane:?} vs {clear:?}"
+            );
+        }
         assert!(glint > 0.05, "{glint}");
         let px = shade(bl);
         eprintln!(
@@ -4108,11 +4156,13 @@ pub(super) mod tests {
                     water_color,
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Normal,
                 image: ImageRef::Path("images/w.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -4295,6 +4345,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sm = vcod_common::material::ProbeLit {
             specular: true,
@@ -4583,10 +4634,10 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        // stock words after `nofog` (cod2-materials.md 3, 6)
-        let base = compiled("lmap", [0x0812_8812, 0x0000_0005], 3);
+        // stock words (cod2-materials.md 3, 6); the bit 0x20000000 fogs the first and the last
+        let base = compiled("lmap", [0x2812_8812, 0x0000_0005], 3);
         let layer = compiled("lmap_a", [0x0812_9965, 0x0000_0014], 8);
-        let decal = compiled("vertcol_mul", [0x0812_8931, 0x0000_0014], 11);
+        let decal = compiled("vertcol_mul", [0x2812_8931, 0x0000_0014], 11);
         let facts = |sh: &Material| super::super::stage_draw_facts(sh, 0).unwrap();
         assert_eq!(facts(&base).0, StageVariant::Opaque);
         assert_eq!(facts(&layer).0, StageVariant::Blend);
@@ -4625,53 +4676,56 @@ pub(super) mod tests {
             bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
             immediate_size: 0,
         });
-        let (dv, dtwo, dbias) = facts(&decal);
-        let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
-        let decal_pipeline = super::super::scene_pipeline(
-            &device,
-            &shader,
-            TARGET,
-            "test multiply",
-            &layout,
-            ("vs_stage", fs_entry),
-            if dbias {
-                depth_bias(decal.depth_bias.unwrap())
-            } else {
-                Default::default()
-            },
-            false,
-            blend,
-            depth_write,
-            wgpu::CompareFunction::LessEqual,
-            (!dtwo).then_some(wgpu::Face::Back),
-        );
-        let params = super::super::stage_params(&decal, 0, 0.0).unwrap();
-        let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);
         let page = crate::lightmap_blocks::LightmapPage {
             view: white.clone(),
             edges: crate::lightmap_blocks::upload_edges(&device, &queue, "edges", 1, &[[0; 4]]),
         };
         let lm_sampler = device.create_sampler(&Default::default());
-        let (mat_bg, stage_bg) = super::super::stage_bind_groups(
-            &device,
-            &queue,
-            &fs,
-            &material_layout,
-            &stage_layout,
-            &params_buf,
-            super::super::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &lm_sampler,
-            &mut views,
-            ImageRule::FULL,
-            &decal.stages[0],
-        );
+        let decal_stages = [0, 1].map(|si| {
+            let (dv, dtwo, dbias) = super::super::stage_draw_facts(&decal, si).unwrap();
+            let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
+            let decal_pipeline = super::super::scene_pipeline(
+                &device,
+                &shader,
+                TARGET,
+                "test multiply",
+                &layout,
+                ("vs_stage", fs_entry),
+                if dbias {
+                    depth_bias(decal.depth_bias.unwrap())
+                } else {
+                    Default::default()
+                },
+                false,
+                blend,
+                depth_write,
+                wgpu::CompareFunction::LessEqual,
+                (!dtwo).then_some(wgpu::Face::Back),
+            );
+            let params = super::super::stage_params(&decal, si, 0.0).unwrap();
+            let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::bytes_of(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let (mat_bg, stage_bg) = super::super::stage_bind_groups(
+                &device,
+                &queue,
+                &fs,
+                &material_layout,
+                &stage_layout,
+                &params_buf,
+                super::super::STAGE_PARAMS_SIZE,
+                &white,
+                &page,
+                &lm_sampler,
+                &mut views,
+                ImageRule::FULL,
+                &decal.stages[si],
+            );
+            (decal_pipeline, mat_bg, stage_bg)
+        });
 
         let tri = |rgba: [u8; 4]| {
             let verts: Vec<vcod_common::mapworld::DrawVert> =
@@ -4691,18 +4745,20 @@ pub(super) mod tests {
                 usage: wgpu::BufferUsages::VERTEX,
             })
         };
-        let cam = camera_group(
-            &device,
-            &queue,
-            &camera,
-            &camera_bytes(glam::Mat4::IDENTITY, glam::Vec3::new(0.0, 0.0, 10.0), None),
-        );
+        let eye = glam::Vec3::new(0.0, 0.0, 10.0);
+        // 9.5 units to the middle: 35% fog
+        let fog = [0.4, 0.6, 0.2];
+        let [cam, fogged] = [None, Some((fog, 0.04535))].map(|f| {
+            let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
+            camera_group(&device, &queue, &camera, &bytes)
+        });
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
+                        cam: &wgpu::BindGroup,
                         key: (StageVariant, bool, bool),
                         bind: LitBind,
                         vbuf: &wgpu::Buffer| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &bind));
-            pass.set_bind_group(0, &cam, &[]);
+            pass.set_bind_group(0, cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
@@ -4726,8 +4782,8 @@ pub(super) mod tests {
         ] {
             let green = tri([0, 255, 0, a]);
             let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &red);
-                lit_draw(pass, lit_layer_key, layer_bind, &green);
+                lit_draw(pass, &cam, base_key, base_bind, &red);
+                lit_draw(pass, &cam, lit_layer_key, layer_bind, &green);
             });
             close(px, want);
         }
@@ -4739,16 +4795,22 @@ pub(super) mod tests {
             (128, [150.0, 125.1, 200.0]),
         ] {
             let stain = tri([128, 64, 255, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &grey);
-                pass.set_pipeline(&decal_pipeline);
-                pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
-                pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
-                pass.set_vertex_buffer(0, stain.slice(..));
-                pass.draw(0..3, 0..1);
-            });
-            close(px, want);
+            // in fog the wall is multiplied first and fogged after
+            let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
+            for (cam, want) in [(&cam, want), (&fogged, hazy)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_key, base_bind, &grey);
+                    for (pipeline, mat_bg, stage_bg) in &decal_stages {
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, cam, &[]);
+                        pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
+                        pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
+                        pass.set_vertex_buffer(0, stain.slice(..));
+                        pass.draw(0..3, 0..1);
+                    }
+                });
+                close(px, want);
+            }
         }
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");

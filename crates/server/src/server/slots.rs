@@ -65,7 +65,6 @@ fn zombie_message(
         ps,
         entities: Default::default(),
         clients: Default::default(),
-        valid: true,
     };
     proto.write_snapshot(&mut w, None, &frame, frame.head(None), &HashMap::new());
     if fresh.is_some() {
@@ -937,9 +936,8 @@ mod tests {
                 delta_num: -1,
                 snap_flags: 0,
                 ps: commandtime(n as i32),
-                entities: [(100, Rc::new(e))].into(),
+                entities: FromIterator::from_iter([(100, Rc::new(e))]),
                 clients: Rc::new([(0, msg::ClientState::null(p))].into()),
-                valid: true,
             });
         }
         c.link.netchan.outgoing_sequence = 41;
@@ -950,7 +948,7 @@ mod tests {
         let mut r = MsgReader::new(&msgbytes[4..], &huff);
         assert_eq!(r.read_byte(), SVC_SNAPSHOT);
         let mut ring = SnapshotRing::new();
-        let z = ring.parse_into(&mut r, p, 41).unwrap();
+        let z = ring.parse_into(&mut r, p, 41).unwrap().unwrap();
         assert_eq!(z.delta_num, -1, "written whole");
         assert!(z.entities.is_empty() && z.clients.is_empty());
         assert_eq!(z.ps, commandtime(41 - 32));
@@ -991,6 +989,7 @@ mod tests {
             }
             let mut ring = SnapshotRing::new();
             ring.parse_into(&mut r, p, nc.incoming_sequence)
+                .unwrap()
                 .unwrap()
                 .snap_flags
         };

@@ -8,6 +8,14 @@
 //	spectator with his eye at `probe_x`, `probe_y`, `probe_z`. All views are
 //	set every frame, because the probe's own cmds look level.
 //
+//	With `probe_weapon` the first client is a player who records himself
+//	("shots/fp"): that gun, `probe_health`, his view turned to
+//	`probe_allies_pitch` once. The comma list `probe_kit` gives him more:
+//	frag_grenade_mp and smoke_grenade_mp on their keys, c4_mp on action slot 3,
+//	`nightvision` on slot 1. The comma list `probe_fx` plays at `probe_fx_x`,
+//	`_y`, `_z`, the first 6 s after his spawn, the rest 3 s apart, the last again
+//	every 0.4 s for 8 s, as a car burns.
+//
 //	PROBE at <origin>
 
 main()
@@ -34,7 +42,13 @@ start()
 	if (getDvar("probe_allies_x") != "")
 	{
 		mptype\mptype_ally_cqb::precache();
-		precacheItem("m16_mp");
+		precacheItem(allies_gun());
+		kit = strTok(getDvar("probe_kit"), ",");
+		for (i = 0; i < kit.size; i++)
+		{
+			if (kit[i] != "nightvision")
+				precacheItem(kit[i]);
+		}
 		level.probe_teams[level.probe_teams.size] = "allies";
 	}
 	if (getDvar("probe_axis_x") != "")
@@ -44,7 +58,39 @@ start()
 		level.probe_teams[level.probe_teams.size] = "axis";
 	}
 	level.probe_next = 0;
+	level.probe_fx = [];
+	names = strTok(getDvar("probe_fx"), ",");
+	for (i = 0; i < names.size; i++)
+		level.probe_fx[i] = loadfx(names[i]);
 	logPrint("PROBE start done\n");
+}
+
+allies_gun()
+{
+	if (getDvar("probe_weapon") != "")
+		return getDvar("probe_weapon");
+	return "m16_mp";
+}
+
+give_kit()
+{
+	kit = strTok(getDvar("probe_kit"), ",");
+	for (i = 0; i < kit.size; i++)
+	{
+		if (kit[i] == "nightvision")
+		{
+			self setActionSlot(1, "nightvision");
+			continue;
+		}
+		self giveWeapon(kit[i]);
+		self giveMaxAmmo(kit[i]);
+		if (kit[i] == "c4_mp")
+			self setActionSlot(3, "weapon", "c4_mp");
+		else if (kit[i] == "smoke_grenade_mp")
+			self setOffhandSecondaryClass("smoke");
+		else
+			self switchToOffhand(kit[i]);
+	}
 }
 
 spot(prefix)
@@ -67,9 +113,9 @@ connect()
 		self.sessionstate = "playing";
 		self.maxhealth = 100;
 		self.health = 100;
-		angles = (0, getDvarFloat("probe_" + team + "_yaw"), 0);
+		angles = (getDvarFloat("probe_" + team + "_pitch"), getDvarFloat("probe_" + team + "_yaw"), 0);
 		self spawn(spot("probe_" + team + "_"), angles);
-		weapon = "m16_mp";
+		weapon = allies_gun();
 		if (team == "axis")
 		{
 			weapon = "ak47_mp";
@@ -80,6 +126,16 @@ connect()
 		self giveWeapon(weapon);
 		self setSpawnWeapon(weapon);
 		self switchToWeapon(weapon);
+		if (team == "allies" && getDvar("probe_weapon") != "")
+		{
+			self give_kit();
+			if (getDvarInt("probe_health") > 0)
+				self.health = getDvarInt("probe_health");
+			self setPlayerAngles(angles);
+			logPrint("PROBE at " + self.origin + "\n");
+			self thread scene();
+			return;
+		}
 	}
 	else
 	{
@@ -92,6 +148,22 @@ connect()
 	self thread hold_view(angles);
 	wait 0.5;
 	logPrint("PROBE at " + self.origin + "\n");
+}
+
+scene()
+{
+	wait 6;
+	for (i = 0; i < level.probe_fx.size; i++)
+	{
+		logPrint("PROBE fx " + i + " " + getTime() + "\n");
+		playFx(level.probe_fx[i], spot("probe_fx_"));
+		wait 3;
+	}
+	for (i = 0; i < 20 && level.probe_fx.size > 0; i++)
+	{
+		playFx(level.probe_fx[level.probe_fx.size - 1], spot("probe_fx_"));
+		wait 0.4;
+	}
 }
 
 hold_view(angles)

@@ -76,6 +76,8 @@ const F_AUTOSPRITE2: u32 = 2097152u;
 // renderer::DEFORM_COD2_FLAG in `deform_kinds.w`, which deform.wgsl never
 // reads: a CoD2 `lprobe_flag*` stage (cod2_model.wgsl's `cod2_flap`)
 const COD2_FLAG: u32 = 1u;
+// renderer::DEFORM_ENTITY_RGB in `deform_kinds.w`
+const ENTITY_RGB: u32 = 4u;
 
 // @end light_model
 // GL_LIGHTING's vertex colour, clamped to 1: white material, no specular. Indexed in the
@@ -262,6 +264,11 @@ fn vs_main(
             flags &= ~F_COD2_SPEC;
         }
     }
+    // `rgbGen entity` and its complement: the tint is a zero entity's
+    if (stage.deform_kinds.w == ENTITY_RGB && instances[inst].white != 0u) {
+        out.light = vec3(1.0) - stage.tint.rgb;
+        flags |= F_LIT;
+    }
     out.light_set = light_set;
     out.ent = vec3<u32>(cur_stage, ent_records[rec].image, flags);
     out.game_time = game_time;
@@ -342,7 +349,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     frag_light_set = in.light_set;
-    let tex = sample_handle(in.ent.y, in.uv, flags);
+    let tex = sample_img(in.ent.y, in.uv, flags);
     var lit: vec4<f32>;
     if ((flags & F_OBJECTIVE) != 0u) {
         let c = objective_colour(tex, in.normal, camera.view_fwd.xyz, in.game_time);
@@ -372,7 +379,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if ((flags & F_FOG_BLACK) != 0u) {
         return vec4<f32>(rgb * (1.0 - pixel_fog(in.fog)), a);
     }
-    return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, pixel_fog(in.fog)), a);
+    // a CoD4 glass stage's colour is premultiplied (cod4_model)
+    let fog = camera.fog_color_density.rgb * select(1.0, a, stage.skip[1].w > 0.5);
+    return vec4<f32>(mix(rgb, fog, pixel_fog(in.fog)), a);
 }
 
 // The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first
@@ -386,7 +395,7 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     if ((flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
-        let tex = sample_handle(in.ent.y, in.uv, flags);
+        let tex = sample_img(in.ent.y, in.uv, flags);
         // fs_main's alpha: a probe stage's (cod2_probe_sided, cod4_model)
         // or a plain one's
         var a = stage_colour(tex, in.light, in.vcol, flags, stage.tint, 1.0).a;

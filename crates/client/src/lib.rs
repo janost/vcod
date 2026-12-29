@@ -613,7 +613,7 @@ impl ViewTail<'_> {
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
         // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && !scene_only();
+        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && scene_only().is_none();
         let quads = match draw_fx {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
@@ -663,6 +663,7 @@ impl ViewTail<'_> {
                 up: Vec3::Z,
                 time: shader_time,
                 fov_x: world_fov,
+                aspect: r.aspect(),
                 cull,
                 hud_lines: Vec::new(),
             },
@@ -671,10 +672,15 @@ impl ViewTail<'_> {
     }
 }
 
-/// `VCOD_SCENE_ONLY=1`: `fx_draw 0` and no 2D, for a demo, which turns no cheats on; read once.
-fn scene_only() -> bool {
-    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("VCOD_SCENE_ONLY").is_ok_and(|v| v == "1"))
+/// `VCOD_SCENE_ONLY` for a demo, which turns no cheats on; read once. `Some` is `fx_draw 0`, and
+/// true, its value `1`, no 2D either; `hud` keeps the 2D.
+fn scene_only() -> Option<bool> {
+    static OFF: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| match std::env::var("VCOD_SCENE_ONLY").as_deref() {
+        Ok("1") => Some(true),
+        Ok("hud") => Some(false),
+        _ => None,
+    })
 }
 
 /// A free function because the caller holds the renderer borrowed out of `App`.
@@ -1421,29 +1427,33 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
     .join("|")
 }
 
-/// Off CoD4 `filter` as it is; on it `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend
-/// over `r_textureMode`, and the anisotropy pair applies.
-fn cod4_filter(
-    shell: &console::shell::Shell,
-    filter: texture_settings::TextureFilter,
-) -> texture_settings::TextureFilter {
+/// `r_textureMode`'s filters, `None` for an unknown name. On CoD4 its default leaves each texture
+/// its own, and `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it.
+fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Filters> {
+    use texture_settings::{Filters, TextureFilter};
+    let name = shell.cvar("r_textureMode").unwrap_or_default();
+    let mode = TextureFilter::by_name(name)?;
     let Some(mip_mode) = shell.cvar("r_texFilterMipMode") else {
-        return filter;
+        return Some(Filters::all(mode));
     };
-    let forced = match mip_mode {
-        m if m.eq_ignore_ascii_case("Force Bilinear") => "GL_LINEAR_MIPMAP_NEAREST",
-        m if m.eq_ignore_ascii_case("Force Trilinear") => "GL_LINEAR_MIPMAP_LINEAR",
-        _ => "",
+    let mode = match mip_mode {
+        m if m.eq_ignore_ascii_case("Force Bilinear") => {
+            TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST")
+        }
+        m if m.eq_ignore_ascii_case("Force Trilinear") => {
+            TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR")
+        }
+        _ => (!name.eq_ignore_ascii_case("GL_LINEAR_MIPMAP_NEAREST")).then_some(mode),
     };
-    let filter = texture_settings::TextureFilter::by_name(forced).unwrap_or(filter);
     let aniso = |n| atoi_msvc(shell.cvar(n).unwrap_or("1"));
-    filter.cod4_aniso(aniso("r_texFilterAnisoMin"), aniso("r_texFilterAnisoMax"))
+    let (min, max) = (aniso("r_texFilterAnisoMin"), aniso("r_texFilterAnisoMax"));
+    Some(Filters::cod4(mode, min, max))
 }
 
-/// An unknown `r_textureMode` name keeps `prev`; CoD4 reads its picmip dvars and [`cod4_filter`].
+/// An unknown `r_textureMode` name keeps `prev`; CoD4 reads its picmip dvars.
 fn texture_cvars(
     shell: &console::shell::Shell,
-    prev: texture_settings::TextureFilter,
+    prev: texture_settings::Filters,
 ) -> texture_settings::TextureSettings {
     let mut t = texture_settings::TextureSettings::from_cvars(
         [
@@ -1454,15 +1464,13 @@ fn texture_cvars(
             "r_weightMipMaps",
         ]
         .map(|n| shell.cvar_f32(n)),
-        shell.cvar("r_textureMode").unwrap_or_default(),
-        prev,
+        texture_filters(shell).unwrap_or(prev),
     );
-    // CoD4's picmip dvars, mip mode and anisotropy (cod4-front-end.md 9)
+    // CoD4's picmip dvars (cod4-front-end.md 9)
     if shell.cvar("r_picmip_bump").is_some() {
         t.set_cod4_picmip(
             ["r_picmip", "r_picmip_bump", "r_picmip_spec"].map(|n| shell.cvar_f32(n)),
         );
-        t.filter = cod4_filter(shell, t.filter);
     }
     t
 }
@@ -3722,11 +3730,9 @@ impl App {
             return;
         }
         self.texture_mode_seen = seen;
-        let mode = self.shell.cvar("r_textureMode").unwrap_or_default();
-        match texture_settings::TextureFilter::by_name(mode) {
+        match texture_filters(&self.shell) {
             None => console::log::print("bad filter name"),
             Some(f) => {
-                let f = cod4_filter(&self.shell, f);
                 self.textures.filter = f;
                 if let Some(r) = &mut self.renderer {
                     r.set_texture_filter(f);

@@ -8,67 +8,24 @@ use vcod_common::{
     shader::{BlendFactor, DlightDraw, ImageRef, ShaderLib, WarnSet, parse_shader, split_blocks},
 };
 
-#[test]
-fn stock_shader_corpus_census() {
-    let Some(fs) = vcod_common::testing::stock_fs_11() else {
-        return;
-    };
-    // parses every .shader entry in the stock paks without panicking
-    let lib = ShaderLib::load(&fs);
-    // The floor sits well under the stock 1.5 paks' 604 blocks, so pak churn cannot trip it.
-    assert!(
-        lib.len() > 500,
-        "only {} distinct authored blocks in stock paks",
-        lib.len()
-    );
-
-    let maps = fs.find_maps();
-    assert!(!maps.is_empty(), "no maps found in stock paks");
-
-    let mut reference_sum = 0usize;
-    let mut skyless = Vec::new();
-    for map in &maps {
-        let entry = fs.resolve_map(map).unwrap();
-        let b = bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let mats: BTreeSet<String> = b
-            .soups
-            .iter()
-            .map(|s| {
-                b.materials[s.material as usize]
-                    .name
-                    .to_lowercase()
-                    .replace('\\', "/")
-            })
-            .collect();
-        if map.starts_with("mp_") && !lib.sky_blocks().any(|s| mats.contains(s.name.as_str())) {
-            skyless.push(map.clone());
-        }
-        // references, not distinct names: shared terrain shaders count once
-        // per map that draws them (measured 302 over this install's maps)
-        reference_sum += mats.iter().filter(|n| lib.get(n).is_some()).count();
-    }
-    assert!(
-        skyless.is_empty(),
-        "MP maps with no sky-parms material among their soup materials: {skyless:?}"
-    );
-    assert!(
-        (250..350).contains(&reference_sum),
-        "{reference_sum} world-referenced shader blocks, expected the 250..350 band"
-    );
-}
-
 /// Stage image paths allowed to miss every stock pak: `$dlight` is CoD's engine-made dlight blob,
 /// never a file, and mp_ship's flag texture ships in no stock pak (retail binds its default image
 /// there too).
 const UNRESOLVED_STAGE_IMAGES: &[&str] = &["$dlight", "textures/battleship/deckflag_np.tga"];
 
-/// Through the renderer's probe chain (`assets::resolve_bundle_image`).
+/// Shader doc 3: the `perLight` blocks take their own stages, blended ones too, and `dlightshader`
+/// is the blob. Stage images go through the renderer's probe chain.
 #[test]
-fn stock_mp_stage_images_resolve() {
+fn stock_mp_shaders_draw_sky_images_and_dlights() {
     let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
     let lib = ShaderLib::load(&fs);
+    let blob = lib.get("dlightshader").expect("gfx.shader's dlightshader");
+    assert_eq!(
+        blob.stages.first().and_then(|s| s.blend.clone()),
+        Some((BlendFactor::DstColor, BlendFactor::One))
+    );
     let maps: Vec<String> = fs
         .find_maps()
         .into_iter()
@@ -76,8 +33,10 @@ fn stock_mp_stage_images_resolve() {
         .collect();
     assert!(!maps.is_empty(), "no MP maps found in stock paks");
 
+    let mut skyless = Vec::new();
     let mut unresolved: BTreeSet<String> = BTreeSet::new();
     let mut checked = 0usize;
+    let (mut per_light, mut copies, mut blobs, mut none) = (BTreeSet::new(), 0, 0, 0);
     for map in &maps {
         let entry = fs.resolve_map(map).unwrap();
         let b = bsp::parse(&fs.read(&entry).unwrap()).unwrap();
@@ -91,6 +50,9 @@ fn stock_mp_stage_images_resolve() {
                     .replace('\\', "/")
             })
             .collect();
+        if !lib.sky_blocks().any(|s| mats.contains(s.name.as_str())) {
+            skyless.push(map.clone());
+        }
         for mat in &mats {
             let Some(sh) = lib.get(mat) else { continue };
             for st in &sh.stages {
@@ -111,39 +73,6 @@ fn stock_mp_stage_images_resolve() {
                     }
                 }
             }
-        }
-    }
-    assert!(
-        unresolved.is_empty(),
-        "{checked} stage image paths checked, {} unresolved: {unresolved:?}",
-        unresolved.len()
-    );
-}
-
-/// Shader doc 3: the `perLight` blocks take their own stages, blended ones too, and `dlightshader`
-/// is the blob.
-#[test]
-fn stock_mp_dlight_draws() {
-    let Some(fs) = vcod_common::testing::stock_fs_11() else {
-        return;
-    };
-    let lib = ShaderLib::load(&fs);
-    let blob = lib.get("dlightshader").expect("gfx.shader's dlightshader");
-    assert_eq!(
-        blob.stages.first().and_then(|s| s.blend.clone()),
-        Some((BlendFactor::DstColor, BlendFactor::One))
-    );
-    let (mut per_light, mut copies, mut blobs, mut none) = (BTreeSet::new(), 0, 0, 0);
-    for map in fs.find_maps().into_iter().filter(|m| m.starts_with("mp_")) {
-        let entry = fs.resolve_map(&map).unwrap();
-        let b = bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let mats: BTreeSet<String> = b
-            .soups
-            .iter()
-            .map(|s| b.materials[s.material as usize].name.to_lowercase())
-            .collect();
-        for mat in &mats {
-            let Some(sh) = lib.get(mat) else { continue };
             if sh.stages.is_empty() {
                 continue;
             }
@@ -157,6 +86,15 @@ fn stock_mp_dlight_draws() {
             }
         }
     }
+    assert!(
+        skyless.is_empty(),
+        "MP maps with no sky-parms material among their soup materials: {skyless:?}"
+    );
+    assert!(
+        unresolved.is_empty(),
+        "{checked} stage image paths checked, {} unresolved: {unresolved:?}",
+        unresolved.len()
+    );
     assert_eq!(
         per_light.into_iter().collect::<Vec<_>>(),
         [

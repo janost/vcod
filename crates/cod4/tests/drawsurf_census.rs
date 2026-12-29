@@ -6,87 +6,74 @@
 //! Prints a line per map. `COD4_MAPS=a,b` keeps only maps whose name holds one of those words.
 
 use std::collections::BTreeMap;
+use vcod_cod4::assets::Assets;
 use vcod_cod4::drawsurf::{MaterialOrder, ranks};
 use vcod_cod4::map::{Map, Surface};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
 
-#[test]
-fn every_stock_map_stores_its_surfaces_in_the_material_order() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let maps = vcod_cod4::testing::stock_maps(&install);
-    let common = Zone::open_path(&install.zone("english", "common_mp"))
-        .and_then(|z| walk(z, Keep::None))
-        .unwrap();
-    for name in &maps {
-        let (mut map, walked) = Map::load(&install, "english", name).unwrap();
-        map.resolve_material_orders(&[&walked.assets, &common.assets]);
-        let orders: Vec<_> = map.materials.iter().map(|m| m.order.clone()).collect();
-        let rank = ranks(&orders);
-        let key = |s: &Surface| (map.materials[s.material as usize].sort_key, s.primary_light);
-        // each (sort key, light) group's material runs, in surface order
-        let mut runs: BTreeMap<(u8, u8), Vec<u32>> = BTreeMap::new();
-        let mut within = 0;
-        // brush models' surfaces follow the world's (model 0's run)
-        let (first, count) = map.brush_models[0];
-        let world = first as usize..(first + count) as usize;
-        for (i, s) in map
-            .surfaces
-            .iter()
-            .enumerate()
-            .take(world.end)
-            .skip(world.start)
-        {
-            let v = runs.entry(key(s)).or_default();
-            if v.last() != Some(&s.material) {
-                v.push(s.material);
+pub(crate) fn check(name: &str, map: &mut Map, assets: &Assets, common: &Assets) {
+    map.resolve_material_orders(&[assets, common]);
+    let orders: Vec<_> = map.materials.iter().map(|m| m.order.clone()).collect();
+    let rank = ranks(&orders);
+    let key = |s: &Surface| (map.materials[s.material as usize].sort_key, s.primary_light);
+    // each (sort key, light) group's material runs, in surface order
+    let mut runs: BTreeMap<(u8, u8), Vec<u32>> = BTreeMap::new();
+    let mut within = 0;
+    // brush models' surfaces follow the world's (model 0's run)
+    let (first, count) = map.brush_models[0];
+    let world = first as usize..(first + count) as usize;
+    for (i, s) in map
+        .surfaces
+        .iter()
+        .enumerate()
+        .take(world.end)
+        .skip(world.start)
+    {
+        let v = runs.entry(key(s)).or_default();
+        if v.last() != Some(&s.material) {
+            v.push(s.material);
+        } else {
+            let p = &map.surfaces[i - 1];
+            let k = |s: &Surface| (s.reflection_probe, s.lightmap, s.first_vertex);
+            assert!(k(p) <= k(s), "{name}: surface {i} after {}", i - 1);
+            within += 1;
+        }
+    }
+    let (mut pairs, mut repeats) = (0, 0);
+    let mut out = Vec::new();
+    for v in runs.values() {
+        let mut seen = v.clone();
+        seen.sort_unstable();
+        seen.dedup();
+        repeats += v.len() - seen.len();
+        for w in v.windows(2) {
+            let (a, b) = (&orders[w[0] as usize], &orders[w[1] as usize]);
+            if rank[w[0] as usize] < rank[w[1] as usize] {
+                pairs += 1;
             } else {
-                let p = &map.surfaces[i - 1];
-                let k = |s: &Surface| (s.reflection_probe, s.lightmap, s.first_vertex);
-                assert!(k(p) <= k(s), "{name}: surface {i} after {}", i - 1);
-                within += 1;
+                out.push(format!(
+                    "{} before {}: {}",
+                    a.name,
+                    b.name,
+                    first_split(a, b)
+                ));
             }
         }
-        let (mut pairs, mut repeats) = (0, 0);
-        let mut out = Vec::new();
-        for v in runs.values() {
-            let mut seen = v.clone();
-            seen.sort_unstable();
-            seen.dedup();
-            repeats += v.len() - seen.len();
-            for w in v.windows(2) {
-                let (a, b) = (&orders[w[0] as usize], &orders[w[1] as usize]);
-                if rank[w[0] as usize] < rank[w[1] as usize] {
-                    pairs += 1;
-                } else {
-                    out.push(format!(
-                        "{} before {}: {}",
-                        a.name,
-                        b.name,
-                        first_split(a, b)
-                    ));
-                }
-            }
-        }
-        let unresolved = orders.iter().filter(|o| !o.has_techset()).count();
-        println!(
-            "{name}: {} world surfaces, {} groups, {pairs} material pairs in order, {} out, {within} \
+    }
+    let unresolved = orders.iter().filter(|o| !o.has_techset()).count();
+    println!(
+        "{name}: {} world surfaces, {} groups, {pairs} material pairs in order, {} out, {within} \
              neighbours within a material, {repeats} runs repeated, {unresolved} of {} \
              materials without techniques",
-            world.len(),
-            runs.len(),
-            out.len(),
-            orders.len()
-        );
-        for l in &out {
-            println!("  {l}");
-        }
-        assert_eq!(repeats, 0, "{name}: a material's surfaces split in a group");
-        assert!(out.is_empty(), "{name}: materials out of the zone's order");
+        world.len(),
+        runs.len(),
+        out.len(),
+        orders.len()
+    );
+    for l in &out {
+        println!("  {l}");
     }
+    assert_eq!(repeats, 0, "{name}: a material's surfaces split in a group");
+    assert!(out.is_empty(), "{name}: materials out of the zone's order");
 }
 
 /// The first key two materials' orders part on.
