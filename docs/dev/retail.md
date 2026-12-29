@@ -357,7 +357,8 @@ first frame is up in about 10 s.
   "Set Optimal Settings?" in a box and waits. Without it, it runs
   `configure_mp.csv`. Wine's GTX 470 matches that table's `GeForce 4*` row,
   which turns off the glow, the soft particles and the distortion and sets
-  four samples. `retail_shot_diff.sh` sets back what the `GeForce` row gives.
+  four samples. That row has the players' shadow cookies off too (`sc_enable` 0).
+  `retail_shot_diff.sh` sets back what the `GeForce` row gives.
 - About one start in 150 ends with `Direct3D 9 failed to initialize` in the
   console log, cause not found. The spot then has no shot: run it again.
 - With no key the client plays demos and hosts, but does not `connect`

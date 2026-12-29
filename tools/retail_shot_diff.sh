@@ -135,7 +135,7 @@ retail_shot() {
 		# says when to grab the window. The sets are what configure_mp.csv gives a current card;
 		# Wine's GTX 470 matches its GeForce 4 row.
 		UNTIL='Wrote screenshots/shotdiff_retail' SHOTS=1 "${run[@]}" +set r_aaSamples 1 +set r_glow 1 \
-			+set r_zFeather 1 +set r_distortion 1 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
+			+set r_zFeather 1 +set r_distortion 1 +set sc_enable 1 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
 			+wait 250 +screenshot shotdiff_retail
 		;;
 	cod4)
