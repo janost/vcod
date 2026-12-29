@@ -1241,6 +1241,11 @@ impl Ways {
         on
     }
 
+    /// Whether a hull by node `from` gets to node `to`.
+    fn leads(&self, g: &crate::nav::NavGraph, from: u32, to: u32) -> bool {
+        self.reach(g, from).contains(&self.comp[to as usize])
+    }
+
     /// How near node `to` a hull by node `from` gets: 0 where it gets there.
     fn nearest(&self, g: &crate::nav::NavGraph, from: u32, to: u32) -> f32 {
         let on = self.reach(g, from);
@@ -1434,7 +1439,8 @@ impl Server {
 
     /// Fills the hull fit cache for every node and every live vehicle's box and lays their
     /// grounds, at once where the graph is built on the tick, else off it
-    /// ([`HullFits::warm_off_tick`]). When that is changes no route (cod4-server-frame.md 15.4).
+    /// ([`HullFits::warm_off_tick`]). When that is changes a route only past the search's limit
+    /// (cod4-server-frame.md 15.4).
     pub(super) fn warm_hull_fits(&mut self) {
         let background = self.game.module.driver.nav_background;
         let graph = self.game.module.driver.graph;
@@ -1572,9 +1578,11 @@ impl Server {
 type FitCache = vcod_gsc::fxhash::FxHashMap<([u32; 3], u32), bool>;
 
 /// A* over the nodes `hull` fits on from `at` to `want` (or a [`roam_node`]), dearer where it is
-/// tight or within reach of one of `others`. A goal out of reach routes to the reached node
-/// nearest it, and a route short of its goal ends where the room does ([`keep_to_room`]).
-/// `ground` changes no route: with it a search ends once nothing nearer is left to reach.
+/// tight or within reach of one of `others`. A goal out of reach routes to the node nearest it
+/// that nodes with room for the full width lead to; any other route short of its goal ends where
+/// the room does ([`keep_to_room`]). With `ground` a search ends once nothing nearer is left to
+/// reach. It changes a route only where the search without it stops at its limit, which leaves
+/// open whether the goal is out of reach.
 fn plan_route(
     g: &crate::nav::NavGraph,
     collision: &vcod_common::collision::CollisionWorld,
@@ -1608,24 +1616,40 @@ fn plan_route(
         off.length() < LOOK_AHEAD && off.dot(facing) < 0.0
     };
     let room = test_fit(collision, at, long);
+    let wide = hull.half;
+    let roomy_start = test(from, wide);
     let mut plan = |roomy: bool| {
         let ways = ground.map(|gr| if roomy { &gr.wide } else { &gr.hard });
         let near = ways.map_or(0.0, |w| w.nearest(g, from, to));
         let ahead = (!room && near == 0.0)
-            .then(|| search(g, from, to, near, &mut test, hull, others, roomy, behind))
+            .then(|| search(g, from, to, near, &mut test, hull, others, roomy, behind).0)
             .flatten()
             .filter(|p| p.last() == Some(&to));
-        ahead.or_else(|| search(g, from, to, near, &mut test, hull, others, roomy, |_| false))
+        match ahead {
+            Some(p) => (Some(p), false),
+            None => search(g, from, to, near, &mut test, hull, others, roomy, |_| false),
+        }
     };
     // A roam, or a route short of its goal, stays where the full width fits.
     if want.is_none() {
-        return plan(true).or_else(|| plan(false));
+        return plan(true).0.or_else(|| plan(false).0);
     }
-    let path = plan(false)?;
-    if path.last() == Some(&to) {
-        return Some(path);
+    let mut out = ground.is_some_and(|gr| !gr.hard.leads(g, from, to));
+    let mut path = None;
+    if !out {
+        let limited;
+        (path, limited) = plan(false);
+        if path.as_ref().is_some_and(|p| p.last() == Some(&to)) {
+            return path;
+        }
+        out = ground.is_none() && !limited;
     }
-    let wide = hull.half;
+    // Cut where the room ends, a route over the hard fit gets no nearer. A goal in reach past the
+    // limit is not searched for again: that search runs to the limit too, on the same tick.
+    if out && roomy_start {
+        return plan(true).0;
+    }
+    let path = path.or_else(|| plan(false).0)?;
     keep_to_room(path, |n| test(n, wide))
 }
 
@@ -1645,7 +1669,8 @@ fn keep_to_room(mut path: Vec<u32>, mut roomy: impl FnMut(u32) -> bool) -> Optio
 
 /// [`plan_route`]'s A* from `from` to `to` through no node `shun` names,
 /// and with `roomy` none past `from` without room for the full width. No node
-/// it can expand stands nearer `to` than `near` ([`Ways::nearest`]).
+/// it can expand stands nearer `to` than `near` ([`Ways::nearest`]). Second,
+/// whether [`PLAN_EXPANSIONS`] stopped it.
 fn search(
     g: &crate::nav::NavGraph,
     from: u32,
@@ -1656,7 +1681,7 @@ fn search(
     others: &[(glam::Vec3, f32)],
     roomy: bool,
     shun: impl Fn(glam::Vec3) -> bool,
-) -> Option<Vec<u32>> {
+) -> (Option<Vec<u32>>, bool) {
     let [r, wide, long] = hull.radii();
     let tight = TIGHT_STEPS * g.spacing;
     let narrow = NARROW_STEPS * g.spacing;
@@ -1765,7 +1790,7 @@ fn search(
         path.push(prev);
     }
     path.reverse();
-    (path.len() > 1).then_some(path)
+    ((path.len() > 1).then_some(path), expanded > PLAN_EXPANSIONS)
 }
 
 /// Whether a route (`None` none found) leaves the hull at `at` more than
@@ -2507,12 +2532,11 @@ mod tests {
             let ground = Ground::lay(&g, hull, |n, r| r <= room[n as usize]);
             for (roomy, ways) in [(false, &ground.hard), (true, &ground.wide)] {
                 for from in 0..81 {
-                    let reached =
-                        |a: u32, b: u32| ways.reach(&g, a).contains(&ways.comp[b as usize]);
+                    let reached = |a: u32, b: u32| ways.leads(&g, a, b);
                     for to in (0..81).filter(|&to| to != from) {
                         let near = ways.nearest(&g, from, to);
                         let [path, early] = [0.0, near].map(|near| {
-                            search(&g, from, to, near, &mut test, hull, &[], roomy, |_| false)
+                            search(&g, from, to, near, &mut test, hull, &[], roomy, |_| false).0
                         });
                         assert_eq!(early, path, "{from} to {to}, roomy {roomy}");
                         let finds = path.is_some_and(|p| p.last() == Some(&to));
@@ -2586,6 +2610,12 @@ mod tests {
         assert_eq!((last.x, last.y), (144.0, 96.0), "{p:?}");
         let p = plan(&g, &test_world(&lane[..2]), 40.0, 18, 26);
         assert_eq!(p.last(), Some(&26), "the lane open to its end: {p:?}");
+        // From the lane's mouth, with rows past its far wall that end nearer.
+        let g = grid(9, 9, 48.0);
+        let thin = [lane[0], wall(200.0, 130.0, 500.0, 160.0), lane[2]];
+        let p = plan(&g, &test_world(&thin), 40.0, 21, 26);
+        let last = g.nodes[*p.last().unwrap() as usize];
+        assert_eq!((last.x, last.y), (384.0, 240.0), "round it: {p:?}");
     }
 
     /// One standing at a lane's mouth has nowhere to go.
