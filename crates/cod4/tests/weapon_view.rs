@@ -11,16 +11,8 @@ use vcod_cod4::map::map_material;
 use vcod_cod4::materials::compile;
 use vcod_cod4::state::{AlphaTest, Cull, DepthTest, Factor};
 use vcod_cod4::techset::Family;
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::zone;
 use vcod_common::material::{AlphaFunc, BlendFactor, Cull as MatCull};
-
-fn common_mp() -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
 
 fn gun<'a>(a: &'a Assets, weapon: &str) -> (&'a XModel, Vec<String>) {
     let w = a.weapons.iter().find(|w| w.name == weapon).unwrap();
@@ -40,7 +32,7 @@ fn kept_materials(a: &Assets, weapon: &str) -> Vec<String> {
 
 #[test]
 fn hide_tags_hide_the_attachments_a_weapon_lacks() {
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     let (x, tags) = gun(&a, "mp5_mp");
@@ -100,7 +92,7 @@ fn weapon_models(a: &Assets) -> BTreeMap<String, &XModel> {
 /// cod4-world.md 8; a reflex sight's dot draws through its own technique with its `detailScale`.
 #[test]
 fn weapon_model_materials_draw_their_state_bits() {
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     let models = weapon_models(&a);
@@ -241,13 +233,11 @@ fn draw_shader(a: &Assets, other: &Assets, id: vcod_cod4::assets::Id<Material>) 
 #[test]
 fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     use vcod_cod4::assets::fx::FxVisual;
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     // The sets `common_mp` holds as stubs (`effect_nofog`).
-    let install = cod4_install().unwrap();
-    let z = Zone::open_path(&install.zone("english", "code_post_gfx_mp")).unwrap();
-    let post = walk(z, Keep::All).unwrap().assets;
+    let post = zone("code_post_gfx_mp").unwrap();
     let mut ids = Vec::new();
     for x in weapon_models(&a).values() {
         ids.extend(x.materials.iter().flatten().copied());
@@ -306,11 +296,9 @@ fn material_id(a: &Assets, name: &str) -> vcod_cod4::assets::Id<Material> {
 /// capture's `partBits`.
 #[test]
 fn a_destructible_sedans_parts_keep_one_glass_pair() {
-    let Some(install) = cod4_install() else {
+    let Some(a) = zone("mp_crash") else {
         return;
     };
-    let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    let a = walk(z, Keep::All).unwrap().assets;
     let x = a
         .xmodels
         .iter()

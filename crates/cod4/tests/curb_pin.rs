@@ -7,9 +7,7 @@ use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
 use vcod_cod4::pmove::{self, Cmd, ENTITYNUM_NONE, PlayerState, Pmove, Rules, button};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::{cod4_install, zone};
 
 /// The pin's origin, as the census bot came to rest there.
 const PIN: [u32; 3] = [0x4593fb1f, 0x44192808, 0xc0685b7c];
@@ -54,12 +52,7 @@ fn citystreets_curb_pin_holds_and_mantles_as_retail() {
     };
     let (_, walked) = Map::load(&install, "english", "mp_citystreets").unwrap();
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
-    let common = walk(
-        Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        Keep::None,
-    )
-    .unwrap()
-    .assets;
+    let common = zone("common_mp").unwrap();
     pmove::mantle::install(&[&common]).expect("the mantle clips");
     // Retail's ends, its playerstate's origin bits read under gdb.
     let slid = bits([0x4593ff77, 0x44192ea2, 0xc06b9d3e]);
