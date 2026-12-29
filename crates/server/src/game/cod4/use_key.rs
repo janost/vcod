@@ -9,6 +9,7 @@ use vcod_gsc::{EntId, Host, Value};
 use super::combat::{EV_ITEM_PICKUP, Item4};
 use super::level::{Cod4Level, PsExt, ps};
 use super::missile::TR_STATIONARY;
+use crate::game::builtins::cod4_trace::sight_clear;
 use crate::game::combat::Attacker;
 use crate::game::trigger::TriggerKind;
 
@@ -230,14 +231,10 @@ impl Cod4Level {
                 sight: Some(at),
             });
         }
-        let clip = self.clip.as_deref();
+        let host = &self.rt.host;
         crate::game::use_list::sort_and_cut(&mut list, cut, |e| {
-            let (Some(clip), Some(to)) = (clip, e.sight) else {
-                return false;
-            };
-            clip.trace(eye, to, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK)
-                .fraction
-                < 1.0
+            e.sight
+                .is_some_and(|to| !sight_clear(host, eye, to, slot as u32, SIGHT_MASK))
         });
         list
     }

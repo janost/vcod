@@ -3824,8 +3824,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   `player_throwbackOuterRadius`; a turret `player_MGUseRadius`) at `(1 -
   (dot + 1) / 2) * 256` plus the distance to its bounds' middle, plus the
   offsets above. Sorted; ungrabbable items cut; each entry but a touch
-  trigger and a vehicle traced to from the eye (`G_TraceCapsuleComplete`,
-  mask 17), a blocked one cut; sorted again. INFERRED (control flow).
+  trigger and a vehicle traced to from the eye (0x80b3f5c, mask 17: the
+  world and the entities with no 1/8 off a brush, no static model,
+  cod4-collision.md 3.4.1.9), a blocked one cut; sorted again. INFERRED
+  (control flow).
 - The hint walk switches on the entry's `eType`, 0 to 14 (0x80d33dc, the
   jump table 0x8220954). VERIFIED (the instructions).
 - The item arm of the hint walk tests the player's `weapons` bit for the
