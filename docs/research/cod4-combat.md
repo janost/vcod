@@ -358,7 +358,8 @@ constants; the algebra between them is INFERRED.
   of the first two rounds took 43 (100, 57, 14). VERIFIED live. Ours: `1 -
   4.27 / 20` of 40 is 31, Stopping Power's 140 per cent makes 43; Deep
   Impact's doubled depth gives 35 without it
-  (`perk_tests::a_round_goes_through_a_wall_and_deep_impact_goes_further`).
+  (`perk_tests::a_round_goes_through_a_wall_by_the_perks`,
+  `pen_pin_tests::rounds_through_the_plate_and_two_bodies`).
 - The first leg eases each body's hit pose; later legs trace the same
   poses without stepping them, so penetration moves no pose a plain round
   would not. INFERRED (ours: a body's controls ease at most once a frame,
