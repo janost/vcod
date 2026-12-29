@@ -31,7 +31,7 @@ pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Opti
         rgba: [grey, grey, grey, 1.0],
         alpha_fade: false,
         radius: SHADOW_RADIUS,
-        life_ms: -1,
+        life_ms: Some(-1),
     })
 }
 

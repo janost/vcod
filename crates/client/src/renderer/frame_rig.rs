@@ -90,7 +90,7 @@ pub(super) fn draw_frames(
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     r.set_marks(fs, &[mark], &[], 1.0, true);
     r.set_hud_quads(
