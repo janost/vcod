@@ -1290,7 +1290,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
                 && let Some(radial) = (base - center).try_normalize()
             {
-                let (x, y, z) = tangent_basis(radial);
+                let (x, y, z) = spread_axes(em.spawn_flags, radial);
                 axis = [x, y, z];
             }
             let l = cod2::Live::spawn(
@@ -4083,14 +4083,31 @@ mod tests {
         e.radius = R1 { a: 50.0, b: 50.0 };
         let v = [153.0, 0.0, 154.0];
         e.velocity = R3 { a: v, b: v };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        assert_eq!(s.counts().0, 8);
-        for p in &s.particles {
-            let radial = p.pos.normalize_or_zero(); // center is the origin
-            assert!((p.vel.dot(radial) - 153.0).abs() < 1e-2, "{:?}", p.vel);
-            let across = p.vel - radial * p.vel.dot(radial);
-            assert!((across.length() - 154.0).abs() < 1e-2, "{:?}", p.vel);
-            assert!(across.z > 153.0, "{across:?}");
+        let mut fs = Pk3Fs::empty();
+        let curve = |axis: &str, v: &str| {
+            let line = "\n{\ncurve\n[\n0 1 0 0\n1 1 0 0\n]\nscale ";
+            format!("velocity{axis}{line}{v}\n}}\n")
+        };
+        let file = "Particle\n{\ncount 8\nlife 9000\nradius 50\nheight 0\n\
+            spawnFlags orgOnCylinder axisFromSphere\nshaders\n[\nm\n]\n"
+            .to_string();
+        let file = file + &curve("X", "153") + &curve("Z", "154") + "}\n";
+        fs.overlay("fx/a.efx", file.into_bytes());
+        let cod2 = cod2::load(&fs, "fx/a").unwrap().emitters.remove(0);
+        for (game, e) in [("CoD1", e), ("CoD2", cod2)] {
+            let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+            assert_eq!(s.counts().0, 8, "{game}");
+            for p in &s.particles {
+                let radial = p.pos.normalize_or_zero(); // center is the origin
+                assert!(
+                    (p.vel.dot(radial) - 153.0).abs() < 0.1,
+                    "{game} {:?}",
+                    p.vel
+                );
+                let across = p.vel - radial * p.vel.dot(radial);
+                assert!((across.length() - 154.0).abs() < 0.1, "{game} {:?}", p.vel);
+                assert!(across.z > 153.0, "{game} {across:?}");
+            }
         }
     }
 

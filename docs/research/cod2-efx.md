@@ -349,6 +349,11 @@ axis unless `absoluteVel` / `absoluteVel2` keeps them in world space; `s`
 is the age in seconds. VERIFIED (`IntegrateVelocity` 0xa20b4 multiplies by
 `life_ms * 0.001`; the gravity term has no half).
 
+Under `axisFromSphere` the axis is the spread's: on a sphere
+`MakeNormalVectors` of the offset's direction, on a cylinder the direction
+`d`, `z x d` and `d x (z x d)`, so a velocity on the third axis goes up.
+VERIFIED (`FX_CalcOriginAndAxis` 0x59856).
+
 Rotation: each update adds `rotationDelta(t) * frame_ms * 0.01` degrees,
 so the channel is degrees per 100 ms. VERIFIED (0xa7970,
 `theFxHelper +0xc` times 0x3262f0).
@@ -419,8 +424,8 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
   names at once with all it holds (0x5d218, 0x5f778). Every stock block that
   has more than one such key has `shaders`, `impactfx`, `deathfx`, `emitfx` in
   this order (VERIFIED, census).
-- VERIFIED (pictures, `cl_avidemo 20`, five frames each of seven blasts on
-  mp_carentan): retail's smoke lies over its fire, the grain under both.
+- VERIFIED (pictures, `cl_avidemo 20`, five frames each of seven blasts, an
+  impact and a tank fire on mp_carentan): retail's smoke lies over its fire, the grain under both.
   `gfx_smokepuff_atlas` is the ninth shader a stock level registers, through
   the smoke grenade weapon, the fireball the twelfth.
 
