@@ -9,7 +9,7 @@ use vcod_common::fguard;
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
+use super::text::{MESSAGE_SCALE, line, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
@@ -274,17 +274,11 @@ impl Cod4Hud {
             )
         };
         let size = font_size(sp);
-        let scale = size / 48.0;
-        let f = l.fonts.pick(0, scale, sp);
-        let px = scale / f.unit_scale();
         let [x, y] = self.places.vote;
-        for (k, line) in [first, second].iter().enumerate() {
+        for (k, said) in [first, second].iter().enumerate() {
             // UI_DrawText's y is the baseline, a font size under the last.
-            let baseline = y + size * (k + 1) as f32;
-            let h = f.ascent(px);
-            let (rx, _) = sp.axis(0, x, 0.0, 1);
-            let (ry, _) = sp.axis(1, baseline - h, h, 1);
-            text(f, line, rx, ry, px * sp.virtual_to_real[1], [1.0; 4], out);
+            let at = [x, y + size * (k + 1) as f32];
+            line(l, sp, (0, size / 48.0), said, at, [1, 1], [1.0; 4], out);
         }
     }
 
@@ -307,19 +301,15 @@ impl Cod4Hud {
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some((line, at)) = &self.center else {
+        let Some((said, at)) = &self.center else {
             return;
         };
         if now - at >= CENTER_MS {
             return;
         }
-        let f = l.fonts.pick(0, CENTER_SCALE, sp);
-        let px = CENTER_SCALE / f.unit_scale();
-        let w = text_width(f, line, CENTER_SCALE);
-        let h = f.ascent(px);
-        let (x, _) = sp.axis(0, -0.5 * w, w, 2);
-        let (y, _) = sp.axis(1, CENTER_Y - h, h, 2);
-        text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
+        let w = text_width(l.fonts.pick(0, CENTER_SCALE, sp), said, CENTER_SCALE);
+        let at = [-0.5 * w, CENTER_Y];
+        line(l, sp, (0, CENTER_SCALE), said, at, [2, 2], [1.0; 4], out);
     }
 
     /// What a follower reads over the player's view: the keys his `otherFlags` allow and whom he

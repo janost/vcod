@@ -4,7 +4,7 @@ use vcod_cod4::hud::{self as h, Scores};
 use vcod_cod4::net::parse::Snapshot;
 
 use super::assets::Loaded;
-use super::text::text;
+use super::text::line;
 use super::weapon_info::{VOICE_OFF, VOICE_ON};
 use super::{Cod4Hud, image_of, quad};
 use crate::cod4_scoreboard::PingGraph;
@@ -187,12 +187,8 @@ impl Cod4Hud {
                 scale,
                 rgba,
             } => {
-                let f = l.fonts.pick(h::scoreboard::FONT, *scale, sp);
-                let px = scale / f.unit_scale();
-                let h = f.ascent(px);
-                let (rx, _) = sp.axis(0, *x, 0.0, 1);
-                let (ry, _) = sp.axis(1, y - h, h, 0);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], *rgba, out);
+                let font = (h::scoreboard::FONT, *scale);
+                line(l, sp, font, t, [*x, *y], [1, 0], *rgba, out);
             }
             P::Pic {
                 material,

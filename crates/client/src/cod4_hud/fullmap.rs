@@ -3,7 +3,7 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::text::text;
+use super::text::line;
 use super::*;
 use vcod_cod4::menuexp;
 
@@ -82,26 +82,15 @@ impl Cod4Hud {
             } else if let Some(t) = &it.text {
                 let t = self.menu_text(t, shell);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
-                let px = it.text_scale / f.unit_scale();
                 let tw = text_width(f, &t, it.text_scale);
-                let fh = f.ascent(px);
                 let [x, y, w, hh] = it.rect;
                 let tx = match it.text_align {
                     1 => x + 0.5 * w - 0.5 * tw,
                     2 => x + w - tw,
                     _ => x,
                 };
-                let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
-                let (ry, _) = sp.axis(1, y + hh - fh, fh, it.align[1]);
-                text(
-                    f,
-                    &t,
-                    rx,
-                    ry,
-                    px * sp.virtual_to_real[1],
-                    it.fore_color,
-                    out,
-                );
+                let (font, at) = ((it.font, it.text_scale), [tx, y + hh]);
+                line(l, sp, font, &t, at, it.align, it.fore_color, out);
             }
         }
     }
@@ -189,10 +178,13 @@ impl Cod4Hud {
             let o = on_map(&map, r, at);
             let x = centre[0] + o[0] - size * 0.5;
             let y = centre[1] + o[1] - size * 0.5;
-            out.push(turned(
-                place(x, y, size, size),
-                angle,
-                [1.0, 1.0, 1.0, alpha],
+            let [x, y, w, h] = place(x, y, size, size);
+            let (middle, rgba) = ([x + 0.5 * w, y + 0.5 * h], [1.0, 1.0, 1.0, alpha]);
+            out.push(HudQuad::turned(
+                middle,
+                [w, h],
+                angle.to_radians(),
+                rgba,
                 tex,
             ));
         };
@@ -368,27 +360,6 @@ fn angle_delta(a: f32, b: f32) -> f32 {
         d + 360.0
     } else {
         d
-    }
-}
-
-/// A real-pixel rect turned `angle` degrees clockwise about its centre.
-fn turned([x, y, w, h]: [f32; 4], angle: f32, rgba: [f32; 4], texture: String) -> HudQuad {
-    let (s, c) = angle.to_radians().sin_cos();
-    let centre = [x + 0.5 * w, y + 0.5 * h];
-    let corner = |u: f32, v: f32| {
-        let (dx, dy) = (u * 0.5 * w, v * 0.5 * h);
-        [centre[0] + dx * c - dy * s, centre[1] + dx * s + dy * c]
-    };
-    HudQuad {
-        verts: [
-            corner(-1.0, -1.0),
-            corner(1.0, -1.0),
-            corner(1.0, 1.0),
-            corner(-1.0, 1.0),
-        ],
-        uvs: HudQuad::UNIT_UVS,
-        rgba,
-        texture: texture.into(),
     }
 }
 

@@ -282,7 +282,8 @@ impl Cod4Hud {
                 }
                 let [x, y, _, _] = to_screen(sp, icons_item, [cx, cy, 0.0, 0.0]);
                 let [_, _, w, h] = to_screen(sp, icons_item, [0.0, 0.0, icon.size, icon.size]);
-                out.push(spun_quad([x, y], [w, h], -icon.turn, icon.alpha, tex));
+                let (turn, rgba) = ((-icon.turn).to_radians(), [1.0, 1.0, 1.0, icon.alpha]);
+                out.push(HudQuad::turned([x, y], [w, h], turn, rgba, tex));
             }
         }
         if let Some((arrow, tex)) = backed(l, "compassplayer") {
@@ -454,35 +455,6 @@ struct CompassIcon {
     /// A current objective's crosshair through it.
     pub(super) lines: bool,
     pub(super) alpha: f32,
-}
-
-/// `degrees` clockwise on screen.
-fn spun_quad(
-    centre: [f32; 2],
-    size: [f32; 2],
-    degrees: f32,
-    alpha: f32,
-    texture: String,
-) -> HudQuad {
-    let (sin, cos) = degrees.to_radians().sin_cos();
-    let corner = |u: f32, v: f32| {
-        let (dx, dy) = (u * 0.5 * size[0], v * 0.5 * size[1]);
-        [
-            centre[0] + dx * cos - dy * sin,
-            centre[1] + dx * sin + dy * cos,
-        ]
-    };
-    HudQuad {
-        verts: [
-            corner(-1.0, -1.0),
-            corner(1.0, -1.0),
-            corner(1.0, 1.0),
-            corner(-1.0, 1.0),
-        ],
-        uvs: HudQuad::UNIT_UVS,
-        rgba: [1.0, 1.0, 1.0, alpha],
-        texture: texture.into(),
-    }
 }
 
 /// At the corners upper left, upper right, lower right, lower left, for a window of the texture of

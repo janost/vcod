@@ -9,7 +9,7 @@ use vcod_cod4::scriptmenu::{ITEM_TYPE_OWNERDRAW, LayoutItem};
 
 use super::assets::{Loaded, MenuAssets};
 use super::env::HudEnv;
-use super::text::text;
+use super::text::line;
 use super::{Cod4Hud, image_of, quad, text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -341,12 +341,8 @@ pub(super) fn material_name(l: &Loaded, m: &str) -> String {
 
 /// A hint's line, then its picture, at the item's alignment.
 fn draw_hint(l: &Loaded, it: &LayoutItem, h: &Hint, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
-    let f = l.fonts.pick(it.font, it.text_scale, sp);
-    let px = it.text_scale / f.unit_scale();
-    let th = f.ascent(px);
-    let (rx, _) = sp.axis(0, h.at[0], 0.0, it.align[0]);
-    let (ry, _) = sp.axis(1, h.at[1] - th, th, it.align[1]);
-    text(f, &h.text, rx, ry, px * sp.virtual_to_real[1], h.rgba, out);
+    let font = (it.font, it.text_scale);
+    line(l, sp, font, &h.text, h.at, it.align, h.rgba, out);
     if let Some((m, [x, y, w, hh])) = h.pic
         && let Some(tex) = image_of(l, m)
     {

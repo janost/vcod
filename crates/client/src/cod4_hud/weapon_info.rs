@@ -5,7 +5,7 @@ use vcod_cod4::scriptmenu::LayoutItem;
 
 use super::assets::Loaded;
 use super::env::{HudEnv, action_slot};
-use super::text::text;
+use super::text::line;
 use super::{Cod4Hud, PM_SPECTATOR, image_of, quad};
 use super::{text_height, text_width};
 use crate::console::shell::Shell;
@@ -584,16 +584,9 @@ impl Cod4Hud {
         d: &OwnerDraw,
         out: &mut Vec<HudQuad>,
     ) {
-        let put_text =
-            |out: &mut Vec<HudQuad>, it: &LayoutItem, t: &str, [x, y]: [f32; 2], rgba: [f32; 4]| {
-                let scale = it.text_scale;
-                let f = l.fonts.pick(it.font, scale, sp);
-                let px = scale / f.unit_scale();
-                let h = f.ascent(px);
-                let (rx, _) = sp.axis(0, x, 0.0, it.align[0]);
-                let (ry, _) = sp.axis(1, y - h, h, it.align[1]);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], rgba, out);
-            };
+        let put_text = |out: &mut Vec<HudQuad>, it: &LayoutItem, t: &str, at: [f32; 2], rgba| {
+            line(l, sp, (it.font, it.text_scale), t, at, it.align, rgba, out);
+        };
         match d {
             OwnerDraw::Text {
                 item,
