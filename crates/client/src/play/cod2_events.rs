@@ -44,6 +44,15 @@ pub struct Event2 {
     pub from_ps: bool,
 }
 
+impl Event2 {
+    /// A player's shot, whose sound's length holds his compass ping (`CG_FireWeapon`, Mac
+    /// 0x1d823c).
+    pub fn is_player_shot(&self) -> bool {
+        (ev::EV_FIRE_WEAPON..=ev::EV_FIRE_WEAPON_LASTSHOT).contains(&self.event)
+            && self.etype == ev::ET_PLAYER
+    }
+}
+
 /// What [`EventTracker`] keeps of an entity between snapshots.
 #[derive(Clone, Copy)]
 struct Seen {

@@ -983,6 +983,11 @@ impl AudioSystem {
         Source::Entity { num: ent, pos }
     }
 
+    /// The bodies with a fire loop, whose `muzzles` [`Self::step_fire_loops`] reads.
+    pub fn fire_loop_bodies(&self) -> impl Iterator<Item = u32> {
+        self.fire_loops.keys().copied()
+    }
+
     /// Runs the fire loops `ms` on (`cg.frametime`): each keeps its loop
     /// alias playing on the body while time is left, then plays the stop
     /// alias once and ends. Both start at `fire_loop_source`.
@@ -1495,9 +1500,12 @@ impl AudioSystem {
             // The bank already counted and warned about the failure.
             return None;
         }
+        // At its pitch: the samples over the rate just set (1.1 0x44cb90, CoD2 Mac 0x57806).
         let duration_ms = static_data
             .as_ref()
-            .map(|d| u32::try_from(d.duration().as_millis()).unwrap_or(ENDLESS_MS))
+            .map(|d| d.duration().as_secs_f64() / handle::playback_rate(pitch))
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .and_then(|d| u32::try_from(d.as_millis()).ok())
             .unwrap_or(ENDLESS_MS);
         let (id, replaced, stolen) = match self.table.add(
             NewVoice {
@@ -3929,9 +3937,11 @@ mod tests {
     fn cod2_rows_queue_their_subtitles() {
         let mut fs = Pk3Fs::empty();
         fs.overlay("sound/vo/a.wav", silent_wav(64));
-        let csv = "name,file,subtitle,channel\n\
-                   vo_a,vo/a.wav,SUBTITLE_VO_A,local\n\
-                   vo_b,vo/a.wav,,local\n";
+        fs.overlay("sound/vo/c.wav", silent_wav(22050));
+        let csv = "name,file,subtitle,channel,pitch_min,pitch_max\n\
+                   vo_a,vo/a.wav,SUBTITLE_VO_A,local,,\n\
+                   vo_b,vo/a.wav,,local,,\n\
+                   vo_c,vo/c.wav,SUBTITLE_VO_C,local,0.25,0.25\n";
         let mut a = cod2_silent(csv);
         let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::ZERO));
         assert!(a.play(&fs, cue("vo_a")).is_some());
@@ -3941,5 +3951,9 @@ mod tests {
             [("SUBTITLE_VO_A".to_string(), SUBTITLE_MIN_MS)]
         );
         assert!(a.take_subtitles().is_empty());
+        // A second of sound, four at its pitch.
+        a.play(&fs, cue("vo_c"));
+        let ms = a.take_subtitles()[0].1;
+        assert!((3900..=4000).contains(&ms), "{ms}");
     }
 }

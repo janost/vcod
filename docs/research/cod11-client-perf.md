@@ -149,9 +149,15 @@ ours).
 ## 7. The own body, and what a drawn body's sum costs
 
 - The own view's body joins the drawn pair so that `playFxOnTag` finds its
-  tags (`cod11-events-and-fx.md`, `playFxOnTag`). Its clocks, swings and
-  controllers step every frame, because they carry state; its pose is taken
-  only when a tag is read (`HeldPose`, `EntityScene::tag_pose`).
+  tags (`cod11-events-and-fx.md`, `playFxOnTag`). Every body's clocks, swings
+  and controllers step every frame, because they carry state; the own one's
+  pose is taken only when a tag is read (`HeldPose`, `EntityScene::tag_pose`).
+- Any other live body off a gun is posed when its box meets the frame's
+  frustum, `vc_shadows` is on or the frame reads its tags
+  (`EntityScene::finish_bodies`, `LiveCx::tagged_bodies`). 30 to 76% of the
+  bodies stay held, and `bodies` loses 28 to 69% of its instructions, the
+  main thread 12 to 27%. No pixel moves. VERIFIED (four demos of 12 to 60
+  bots on 1.1 and UO, all 3569 frames compared, ours).
 - A drawn body poses through the engine's records and rebuilds its locals
   off them (`PoseBuffer::locals_from_kept`), because that is the client's
   clip sum (cod11-movers.md 15.8.3). It costs 11 us a body for 5 without the

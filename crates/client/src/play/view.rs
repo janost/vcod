@@ -30,7 +30,6 @@ pub struct ViewPs {
     /// `leanf`, -1 (left) to 1 (right).
     pub lean: f32,
     pub ammoclip: [i16; NUM_AMMO],
-    pub pm_type: i32,
     /// On a mounted gun: `eFlags & 0xc000` on the wire.
     pub mounted: bool,
     /// 0x40000 the client's own view, 0x10000 a follow (`play::recoil`), and the sight, 0x20, which
@@ -81,7 +80,6 @@ impl ViewPs {
             ads_frac: pred.ps.weapon_pos_frac,
             lean: pred.ps.lean,
             ammoclip: pred.ps.ammoclip,
-            pm_type: pred.pm_type,
             mounted: pred.ps.mounted.is_some(),
             pm_flags: PMF_OWN_VIEW | if pred.ps.ads_active { PMF_ADS } else { 0 },
             eye: pred.ps.origin + Vec3::Z * pred.ps.view_height(),
@@ -100,7 +98,6 @@ impl ViewPs {
             ads_frac: f(PsField::FWeaponPosFrac),
             lean: f(PsField::Leanf),
             ammoclip,
-            pm_type: ps.get(p, PsField::PmType),
             mounted: ps.get(p, PsField::EFlags) & vcod_common::net::flags::EF_MOUNTED != 0,
             pm_flags: ps.get(p, PsField::PmFlags),
             eye: Vec3::new(
@@ -325,6 +322,8 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
+    /// `pm_type` is `PM_INTERMISSION`, set by the caller each frame.
+    pub intermission: bool,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
     /// A `cg_shellshock` typed since the last frame, its arguments.
@@ -597,17 +596,17 @@ impl OnlineView {
             return (None, fov);
         }
         let mut zooming_in = false;
-        let fov = ps.map_or(cg_fov, |ps| {
+        if let Some(ps) = ps {
             zooming_in = self.life.sight.step(held, ps.ads_frac);
-            weapon::view_fov_x(
-                cg_fov,
-                held,
-                ps.ads_frac,
-                zooming_in,
-                ps.pm_type == PM_INTERMISSION,
-                ps.mounted,
-            )
-        });
+        }
+        let fov = weapon::view_fov_x(
+            cg_fov,
+            held,
+            ps.map_or(0.0, |ps| ps.ads_frac),
+            zooming_in,
+            self.intermission,
+            ps.is_some_and(|ps| ps.mounted),
+        );
         self.scoped = ps.zip(held).is_some_and(|(ps, def)| {
             !ps.mounted && scope::overlay_frac(def, ps.ads_frac, zooming_in).is_some()
         });
@@ -816,7 +815,6 @@ mod tests {
             ads_frac: 0.0,
             lean: 0.0,
             ammoclip: [0; NUM_AMMO],
-            pm_type: 0,
             mounted: false,
             pm_flags: PMF_OWN_VIEW,
             eye: Vec3::ZERO,
@@ -926,6 +924,9 @@ mod tests {
         let (draw, fov) = view.frame(CG_FOV, &[], Some(&ps(0, 82)), 0.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none());
         assert_eq!(fov, CG_FOV);
+        view.intermission = true;
+        let (_, fov) = view.frame(CG_FOV, &[], None, 0.0, None, [0.0; 2], Vec3::Z);
+        assert_eq!(fov, 90.0, "the end of a match");
     }
 
     #[test]

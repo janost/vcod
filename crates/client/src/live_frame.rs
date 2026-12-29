@@ -77,17 +77,7 @@ impl App {
             quick_chat: &self.quick_chat,
         };
         let Posed {
-            mut instances,
-            mut muzzles,
-            mut muzzle_poses,
-            mut brass,
-            shot_fallbacks,
-            entity_pos,
-            entity_angles,
-            vehicle_angles,
-            vehicle_wheels,
-            heads,
-            turret_eye,
+            mut built,
             shadow_marks,
             mut view_lean,
             mut feet_z,
@@ -117,8 +107,8 @@ impl App {
             drawn_pos,
             drawn_vehicle_angles,
             render_time,
-            &entity_pos,
-            &vehicle_angles,
+            &built.entity_pos,
+            &built.vehicle_angles,
             &mut feet_z,
             &mut view_lean,
         );
@@ -140,9 +130,9 @@ impl App {
             gunner_sway,
             turret_sway,
             seat_frac,
-            &entity_pos,
-            &vehicle_angles,
-            turret_eye,
+            &built.entity_pos,
+            &built.vehicle_angles,
+            built.turret_eye,
             view_lean,
             feet_z,
             render_time,
@@ -153,11 +143,49 @@ impl App {
             &view_ps,
         );
 
-        let (local_player, fov, cam_forward, cam_right, cam_up, fx_t0) = cx.gun(
+        let (local_player, fov) = cx.gun(
+            tick,
+            viewer,
+            vm,
+            net,
+            cam,
+            view,
+            weapons,
+            render_time,
+            &predicted,
+            &view_ps,
+            view_roll,
+            shock,
+        );
+        let (fov_x, aspect) = match render_time.filter(|_| in_water) {
+            Some(now) => camera::water_sway(fov, aspect, now),
+            None => (fov, aspect),
+        };
+        if let Some(d) = vm {
+            d.fov_x = fov_x;
+        }
+        let view_proj =
+            camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov_x, aspect);
+        let drawn = render_time.and_then(|t| net.snapshots().two_for_time(t));
+        if let (Some(newest), Some((_, snap))) = (net.snapshots().newest(), drawn) {
+            let needed = cx.tagged_bodies(p, newest, weapons, &evs);
+            // `vc_shadows` casts what stands out of view, too.
+            let frustum = (!self.shell.cvar_bool("vc_shadows"))
+                .then(|| vcod_common::vis::Frustum::from_view_proj(view_proj));
+            scene.finish_bodies(
+                &self.fs,
+                p,
+                (snap, viewer.skip_num),
+                frustum.as_ref(),
+                &needed,
+                &mut built,
+            );
+        }
+
+        let (cam_forward, cam_right, cam_up, fx_t0) = cx.tagged_fx(
             tick,
             viewer,
             prof,
-            vm,
             net,
             cam,
             view,
@@ -167,15 +195,9 @@ impl App {
             looped_fx,
             missile_trails,
             vehicle_trails,
-            &mut muzzles,
-            &mut muzzle_poses,
-            &mut brass,
-            &vehicle_wheels,
+            &mut built,
             render_time,
-            &predicted,
-            &view_ps,
             view_roll,
-            shock,
         );
 
         prof.next(frame_prof::Stage::Events);
@@ -186,7 +208,7 @@ impl App {
         let newest = net.snapshots().newest();
         let entity_origin = |num: i32| {
             let num = u32::try_from(num).ok()?;
-            entity_pos.get(&num).map(|v| v.to_array())
+            built.entity_pos.get(&num).map(|v| v.to_array())
         };
         // Retail reads `cg_entities[n].currentState`;
         // the newest snapshot stands in.
@@ -226,7 +248,7 @@ impl App {
             pmove::movers::SnapshotMovers::from_entities(p, &s.entities)
                 .place(world, s.server_time.raw());
             let view = (cam.pos, cam_forward);
-            hud::crosshair_names::scan(p, &s.entities, own, &entity_pos, world, view)
+            hud::crosshair_names::scan(p, &s.entities, own, &built.entity_pos, world, view)
         });
         let hud_frame = hud::HudFrame {
             now: time,
@@ -272,10 +294,7 @@ impl App {
             world,
             weapons,
             scene,
-            &muzzles,
-            &brass,
-            &shot_fallbacks,
-            &entity_pos,
+            &built,
             &predicted,
             evs,
             local_player,
@@ -294,10 +313,10 @@ impl App {
             weapons,
             scene,
             last_loop_snap,
-            &mut instances,
-            &muzzles,
-            &entity_pos,
-            &entity_angles,
+            &mut built.instances,
+            &built.muzzles,
+            &built.entity_pos,
+            &built.entity_angles,
             render_time,
             newest,
         );
@@ -311,9 +330,7 @@ impl App {
             input,
             world,
             weapons,
-            &muzzles,
-            &entity_pos,
-            &heads,
+            &built,
             &shadow_marks,
             render_time,
             cam_forward,
@@ -345,20 +362,13 @@ impl App {
             net.send_reliable(&format!("fdc {n}"));
         }
 
-        let (fov, aspect) = match render_time.filter(|_| in_water) {
-            Some(now) => camera::water_sway(fov, aspect, now),
-            None => (fov, aspect),
-        };
-        if let Some(d) = vm {
-            d.fov_x = fov;
-        }
         renderer::Frame {
-            view_proj: camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov, aspect),
+            view_proj,
             eye: cam.pos,
             fwd: cam_forward,
             up: Vec3::Z,
             time: shader_clock(net, render_time, time),
-            fov_x: fov,
+            fov_x,
             aspect,
             cull,
             hud_lines: Vec::new(),
@@ -446,21 +456,14 @@ impl Viewer {
 /// A UO seat off the newest snapshot: the seat, the vehicle, its angles.
 type Seated = (play::seat::Seat, u32, [f32; 3]);
 
-/// `LiveCx::pose`'s locals, which the steps after it read.
+/// What the steps after `LiveCx::pose` read of it.
+#[derive(Default)]
 struct Posed {
-    instances: Vec<DynamicModelInstance>,
-    muzzles: HashMap<u32, (Vec3, Vec3)>,
-    muzzle_poses: HashMap<u32, fx::sim::TagPose>,
-    brass: HashMap<u32, (Vec3, Vec3)>,
-    shot_fallbacks: HashMap<u32, Vec3>,
-    entity_pos: HashMap<u32, Vec3>,
-    entity_angles: HashMap<u32, Vec3>,
-    vehicle_angles: HashMap<u32, [f32; 3]>,
-    vehicle_wheels: Vec<fx::vehicle_trails::Wheels>,
-    heads: HashMap<u32, Vec3>,
-    turret_eye: Option<crate::turret::TurretEye>,
+    built: entities::BuiltScene,
     shadow_marks: Vec<crate::marks::MarkRequest>,
+    /// The drawn `leanf`; the intermission view takes none (cgame 0x30033413).
     view_lean: f32,
+    /// The drawn origin's height, under which the eye never goes (cgame 0x30032de5).
     feet_z: Option<f32>,
     render_time: Option<i32>,
     /// The snapshots' `viewangles[2]`, radians.
@@ -514,36 +517,15 @@ impl LiveCx<'_> {
             skip_num,
             ..
         } = viewer;
-        // Rebuilt every frame so absent entities (PVS churn) drop out.
-        let mut instances: Vec<DynamicModelInstance> = Vec::new();
-        // Per-shooter muzzle transforms for flashes and tracers.
-        let mut muzzles: HashMap<u32, (Vec3, Vec3)> = HashMap::new();
-        let mut muzzle_poses: HashMap<u32, fx::sim::TagPose> = HashMap::new();
-        // Per-shooter `tag_brass`, for spent cases.
-        let mut brass: HashMap<u32, (Vec3, Vec3)> = HashMap::new();
-        // Bodies with no muzzle tag, where their tracers start.
-        let mut shot_fallbacks: HashMap<u32, Vec3> = HashMap::new();
-        let mut entity_pos: HashMap<u32, Vec3> = HashMap::new();
-        let mut entity_angles: HashMap<u32, Vec3> = HashMap::new();
-        let mut vehicle_angles: HashMap<u32, [f32; 3]> = HashMap::new();
-        let mut vehicle_wheels = Vec::new();
-        let mut heads: HashMap<u32, Vec3> = HashMap::new();
-        let mut turret_eye = None;
-        let mut shadow_marks = Vec::new();
-        // The drawn `leanf`; the intermission view
-        // takes none (cgame 0x30033413).
-        let mut view_lean = 0.0;
-        let mut intermission_roll = 0.0;
-        let mut death = None;
-        // The drawn origin's height, under which
-        // the eye never goes (cgame 0x30032de5).
-        let mut feet_z = None;
-
         let render_time = net
             .snapshots()
             .newest()
             .and(clock.delta())
             .map(|_| clock.server_time());
+        let mut posed = Posed {
+            render_time,
+            ..Posed::default()
+        };
         if let Some(render_time) = render_time
             && let Some((a, b)) = net.snapshots().two_for_time(render_time)
         {
@@ -552,7 +534,7 @@ impl LiveCx<'_> {
             // `cg.renderingThirdPerson` (cgame 0x30033d39) reads `cg.nextSnap`; the newest snapshot
             // may have him alive again, and the predicted eye is that one's.
             if ps.get(p, PsField::PmType) >= PM_DEAD && pm_type >= PM_DEAD {
-                death = Some((view_angles, ps.arrays.stats[1] as f32));
+                posed.death = Some((view_angles, ps.arrays.stats[1] as f32));
             }
             let f = fguard::clamp(
                 (Msec::from_raw(render_time) - a.server_time) as f32
@@ -587,7 +569,7 @@ impl LiveCx<'_> {
                         )
                     });
             let view = |s, own| entities::SnapView { snap: s, own };
-            let built = entities::build_instances(
+            let mut built = entities::build_instances(
                 scene,
                 (
                     view(a, own_pair.as_ref().map(|o| &o.0)),
@@ -609,25 +591,14 @@ impl LiveCx<'_> {
             );
             *self.build_ms = t0.elapsed().as_secs_f32() * 1000.0;
             prof.next(frame_prof::Stage::Net);
-            instances = built.instances;
-            muzzles = built.muzzles;
-            muzzle_poses = built.muzzle_poses;
-            shot_fallbacks = built.shot_fallbacks;
-            brass = built.brass;
-            entity_pos = built.entity_pos;
-            entity_angles = built.entity_angles;
-            vehicle_angles = built.vehicle_angles;
-            vehicle_wheels = built.vehicle_wheels;
-            heads = built.heads;
-            turret_eye = built.turret_eye;
             frame_digest::submodels(&built.submodels);
             r.set_submodels(&built.submodels);
-            r.set_entity_lights(built.scene_lights);
+            r.set_entity_lights(std::mem::take(&mut built.scene_lights));
             // `cg_shadows` 2 is the renderer's
             // stencil path; only 1 places blobs.
             if self.shell.cvar_i32("cg_shadows") == 1 {
                 let snap_origin = Vec3::from(a.ps.origin(p));
-                shadow_marks = built
+                posed.shadow_marks = built
                     .shadow_casters
                     .iter()
                     .filter_map(|&o| blob_shadow::player_shadow(&*world, snap_origin, o))
@@ -636,38 +607,21 @@ impl LiveCx<'_> {
             let pos = Vec3::from(ps.origin(p));
             let vh = ps.get_f32(p, PsField::ViewHeightCurrent);
             cam.pos = pos + Vec3::Z * play::view::eye_height(pm_type, vh);
-            feet_z = Some(pos.z);
+            posed.feet_z = Some(pos.z);
             if pm_type != 5 {
-                view_lean = ps.get_f32(p, PsField::Leanf);
+                posed.view_lean = ps.get_f32(p, PsField::Leanf);
             }
             if snapshot_view {
                 let [pitch, yaw, roll] = view_angles.map(f32::to_radians);
                 cam.yaw = yaw;
                 cam.pitch = -pitch;
                 if pm_type == 5 {
-                    intermission_roll = roll;
+                    posed.intermission_roll = roll;
                 }
             }
+            posed.built = built;
         }
-        Posed {
-            instances,
-            muzzles,
-            muzzle_poses,
-            brass,
-            shot_fallbacks,
-            entity_pos,
-            entity_angles,
-            vehicle_angles,
-            vehicle_wheels,
-            heads,
-            turret_eye,
-            shadow_marks,
-            view_lean,
-            feet_z,
-            render_time,
-            intermission_roll,
-            death,
-        }
+        posed
     }
 
     /// The seat, the prediction, the view's playerstate and the snapshot's events.
@@ -1196,36 +1150,25 @@ impl LiveCx<'_> {
         (view_roll, in_water, shock)
     }
 
-    /// The view weapon, the listener and the muzzles, then the effects' step.
+    /// The view weapon and the frame's fov.
     #[expect(clippy::too_many_arguments)]
     fn gun(
         &mut self,
         tick: &Tick,
         viewer: Viewer,
-        prof: &mut frame_prof::Span,
         vm: &mut Option<renderer::VmDraw>,
         net: &mut Box<net::NetClient<net::UdpTransport>>,
         cam: &mut FlyCamera,
         view: &mut Box<play::view::OnlineView>,
-        world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
-        scene: &mut entities::EntityScene,
-        looped_fx: &mut fx::looped::LoopedFx,
-        missile_trails: &mut fx::missile_trails::MissileTrails,
-        vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
-        muzzles: &mut HashMap<u32, (Vec3, Vec3)>,
-        muzzle_poses: &mut HashMap<u32, fx::sim::TagPose>,
-        brass: &mut HashMap<u32, (Vec3, Vec3)>,
-        vehicle_wheels: &[fx::vehicle_trails::Wheels],
         render_time: Option<i32>,
         predicted: &Option<play::predict::PredictedView>,
         view_ps: &Option<play::view::ViewPs>,
         view_roll: f32,
         shock: play::shock::ShockFrame,
-    ) -> (bool, f32, Vec3, Vec3, Vec3, Instant) {
+    ) -> (bool, f32) {
         let Tick {
             dt,
-            time,
             aspect,
             widescreen,
             ..
@@ -1235,7 +1178,6 @@ impl LiveCx<'_> {
             client_num,
             ps_client,
             pm_type,
-            skip_num,
             ..
         } = viewer;
         // `0x300371f0` poses the view weapon off the finished view; the gun's aim steps once for it
@@ -1268,6 +1210,7 @@ impl LiveCx<'_> {
         };
         let cg_fov = cg_fov(self.shell);
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
+        view.intermission = pm_type == net::flags::PM_INTERMISSION;
         let (mut vm_draw, fov) = view.frame(
             cg_fov,
             weapons,
@@ -1288,7 +1231,53 @@ impl LiveCx<'_> {
             d.fov_x = fov;
         }
         *vm = vm_draw;
+        (local_player, fov)
+    }
 
+    /// The bodies whose tags this frame reads in view or not: those its events start on, a live
+    /// flash rides, a fire loop sounds from or a flame leaves.
+    fn tagged_bodies(
+        &self,
+        p: &net::protocol::Cod1Wire,
+        newest: &net::snapshot::Snapshot,
+        weapons: &[Option<weapon::WeaponDef>],
+        evs: &[net::events::GameEvent],
+    ) -> HashSet<u32> {
+        (evs.iter())
+            .flat_map(|ev| [ev.entity_num, ev.other_entity_num])
+            .chain(self.fx.muzzle_bolts())
+            .chain(self.audio.fire_loop_bodies())
+            .chain(fx::flame::burning(p, newest, weapons))
+            .collect()
+    }
+
+    /// The listener and the muzzles, then the effects that ride a tag or an entity.
+    #[expect(clippy::too_many_arguments)]
+    fn tagged_fx(
+        &mut self,
+        tick: &Tick,
+        viewer: Viewer,
+        prof: &mut frame_prof::Span,
+        net: &mut Box<net::NetClient<net::UdpTransport>>,
+        cam: &mut FlyCamera,
+        view: &mut Box<play::view::OnlineView>,
+        world: &mut collision::CollisionWorld,
+        weapons: &[Option<weapon::WeaponDef>],
+        scene: &mut entities::EntityScene,
+        looped_fx: &mut fx::looped::LoopedFx,
+        missile_trails: &mut fx::missile_trails::MissileTrails,
+        vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
+        built: &mut entities::BuiltScene,
+        render_time: Option<i32>,
+        view_roll: f32,
+    ) -> (Vec3, Vec3, Vec3, Instant) {
+        let time = tick.time;
+        let Viewer {
+            p,
+            ps_client,
+            skip_num,
+            ..
+        } = viewer;
         let (cam_forward, cam_right, cam_up) = camera::basis(cam.yaw, cam.pitch);
         // The ridden body is `skip_num`, never in `entity_pos`,
         // so the listener is told which entity rides the camera.
@@ -1319,32 +1308,33 @@ impl LiveCx<'_> {
         // Under a scope our own shots draw no flash: with
         // no muzzle the fire event resolves to nothing.
         if !view.scoped() {
-            muzzles.insert(u32::MAX, (muzzle_pos, muzzle_dir));
-            muzzle_poses.insert(u32::MAX, muzzle_pose);
+            built.muzzles.insert(u32::MAX, (muzzle_pos, muzzle_dir));
+            built.muzzle_poses.insert(u32::MAX, muzzle_pose);
         }
         // Bullet hits name the shooter in `other_entity_num`, and the ridden body is not in the
         // muzzle map: it needs a muzzle too, for the whizby.
         if let Ok(num) = u32::try_from(skip_num) {
-            muzzles.insert(num, (muzzle_pos, muzzle_dir));
-            muzzle_poses.insert(num, muzzle_pose);
+            built.muzzles.insert(num, (muzzle_pos, muzzle_dir));
+            built.muzzle_poses.insert(num, muzzle_pose);
         }
         // The ridden body's cases leave the viewmodel's
         // `tag_brass` (`CG_EjectBrass`, cgame 0x30038a30).
         if let Some(tag) = view.brass(cam.pos, gun_basis) {
             self.fx.set_view_brass(tag.0);
-            brass.insert(u32::MAX, tag);
+            built.brass.insert(u32::MAX, tag);
             if let Ok(num) = u32::try_from(skip_num) {
-                brass.insert(num, tag);
+                built.brass.insert(num, tag);
             }
         }
 
         let fx_t0 = Instant::now();
         prof.next(frame_prof::Stage::Fx);
         self.fx.set_view(cam.pos);
-        let bolts: HashMap<u32, fx::sim::TagPose> = muzzles
+        let bolts: HashMap<u32, fx::sim::TagPose> = built
+            .muzzles
             .iter()
             .map(|(&k, &(pos, dir))| {
-                let pose = muzzle_poses.get(&k).copied();
+                let pose = built.muzzle_poses.get(&k).copied();
                 (k, pose.unwrap_or_else(|| fx::sim::TagPose::along(pos, dir)))
             })
             .collect();
@@ -1362,10 +1352,10 @@ impl LiveCx<'_> {
         self.fx.set_tag_bolts(&tag_poses);
         // UO's wheel dust (uo cgame 0x30020540): the world under each wheel, then every other
         // vehicle's collmap where drawn.
-        fx::vehicle_trails::place_collmaps(world, vehicle_wheels);
+        fx::vehicle_trails::place_collmaps(world, &built.vehicle_wheels);
         let trails = vehicle_trails.frame(
             self.shell.cvar_bool("cg_vehicletrails"),
-            vehicle_wheels,
+            &built.vehicle_wheels,
             |n, a, b| {
                 let t = fx::vehicle_trails::wheel_trace(world, n, a, b);
                 (t.fraction < 1.0).then_some(t.surface_flags)
@@ -1408,7 +1398,7 @@ impl LiveCx<'_> {
                 self.audio.play_fx(self.fs, sounds);
             }
         }
-        (local_player, fov, cam_forward, cam_right, cam_up, fx_t0)
+        (cam_forward, cam_right, cam_up, fx_t0)
     }
 
     #[expect(clippy::too_many_arguments)]
@@ -1423,10 +1413,7 @@ impl LiveCx<'_> {
         world: &mut collision::CollisionWorld,
         weapons: &Vec<Option<weapon::WeaponDef>>,
         scene: &mut entities::EntityScene,
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
-        brass: &HashMap<u32, (Vec3, Vec3)>,
-        shot_fallbacks: &HashMap<u32, Vec3>,
-        entity_pos: &HashMap<u32, Vec3>,
+        built: &entities::BuiltScene,
         predicted: &Option<play::predict::PredictedView>,
         evs: Vec<net::events::GameEvent>,
         local_player: bool,
@@ -1459,14 +1446,14 @@ impl LiveCx<'_> {
         let last_time = time - f64::from(dt);
         if let Some(newest) = newest {
             let ctx = fx::registry::ResolveCtx {
-                brass,
+                brass: &built.brass,
                 weapons: weapons.as_slice(),
                 eject_brass,
                 configstrings: net.configstrings(),
                 cs: &p.cs,
                 blood,
-                muzzles,
-                shot_fallbacks,
+                muzzles: &built.muzzles,
+                shot_fallbacks: &built.shot_fallbacks,
                 view_flash: vm.is_some().then_some(weapons.as_slice()),
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
@@ -1474,8 +1461,12 @@ impl LiveCx<'_> {
             // tag as its muzzle.
             let mut evs: std::collections::VecDeque<_> =
                 evs.into_iter().map(|e| (e, None)).collect();
-            let bodies =
-                play::predict::solid_bodies(p, &newest.entities, client_num as u32, entity_pos);
+            let bodies = play::predict::solid_bodies(
+                p,
+                &newest.entities,
+                client_num as u32,
+                &built.entity_pos,
+            );
             // Where the newest snapshot has them, as the cgame's entity clip meets them.
             let movers = pmove::movers::SnapshotMovers::from_entities(p, &newest.entities);
             movers.place(world, newest.server_time.raw());
@@ -1819,9 +1810,7 @@ impl LiveCx<'_> {
         input: &mut Box<play::input::PlayInput>,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
-        entity_pos: &HashMap<u32, Vec3>,
-        heads: &HashMap<u32, Vec3>,
+        built: &entities::BuiltScene,
         shadow_marks: &[crate::marks::MarkRequest],
         render_time: Option<i32>,
         cam_forward: Vec3,
@@ -1855,7 +1844,9 @@ impl LiveCx<'_> {
             });
             let bodies = snap
                 .zip(victim)
-                .map(|(s, v)| play::predict::solid_bodies(p, &s.entities, v.client, entity_pos))
+                .map(|(s, v)| {
+                    play::predict::solid_bodies(p, &s.entities, v.client, &built.entity_pos)
+                })
                 .unwrap_or_default();
             (victim, bodies)
         } else {
@@ -1864,7 +1855,7 @@ impl LiveCx<'_> {
         // UO's flamethrower streams off each firing
         // body's `tag_flash` (fx::flame).
         let nozzles = newest
-            .map(|s| fx::flame::nozzles(p, s, ps_client, weapons, muzzles))
+            .map(|s| fx::flame::nozzles(p, s, ps_client, weapons, &built.muzzles))
             .unwrap_or_default();
         if !nozzles.is_empty() || !self.flame.is_empty() {
             let sounds = self.flame.step(
@@ -1939,8 +1930,8 @@ impl LiveCx<'_> {
                     viewer: ps_client,
                     own: client_num,
                     eye: cam.pos,
-                    heads,
-                    entity_pos,
+                    heads: &built.heads,
+                    entity_pos: &built.entity_pos,
                     riding: (newest.ps.get(p, PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22
                         != 0)
                         .then(|| u32::try_from(newest.ps.get(p, PsField::ViewlockedEntNum)).ok())

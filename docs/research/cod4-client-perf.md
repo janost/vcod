@@ -750,8 +750,10 @@ again. VERIFIED (live runs, ours). A turn changes nearly every batch in view
 
 - `WorldGpu::dlight_soups` lists, at load, the soups whose batch takes
   dlights: filtering every soup each frame cost 0.2 ms and kept none on
-  mp_carentan. The gathered ranges are kept while the cull's key (31) and
-  the props' LOD picks hold.
+  mp_carentan. Now that an effect's light falls on the world (cod4-world.md
+  3.7) it lists most soups, and only a frame with a light in view walks it. The
+  gathered ranges are kept while the cull's key (31) and the props' LOD picks
+  hold.
 - The walk marks a cull group's soups at most once.
 - Tried and dropped for the index copy, one cache miss a range: 2 or 4
   threads, and reading each range's first index ahead. Both were slower.

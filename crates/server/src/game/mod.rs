@@ -17,6 +17,7 @@ pub mod cod2_cmds;
 pub mod cod2_combat;
 #[cfg(test)]
 mod cod2_combat_ab;
+mod cod2_compass;
 pub mod cod2_corpse;
 #[cfg(test)]
 mod cod2_dropring_ab;

@@ -1743,6 +1743,21 @@ An mp40 the script spawned over the slab fell on it, took its number as its
 ground and rode it as he did, `trType` 0 and a new `trBase` each frame, turned
 and slid with it (cod2-combat.md 6.3.2). VERIFIED, the same run.
 
+A script that writes the slab's `origin` 30 lower leaves the gun where it is,
+`trType` 0 in the air. A `moveTo` to the place the slab already has, half a
+second later, drops it in the same frame: `trType` 5, `trTime` that frame, and
+at rest on the slab 250 ms later. VERIFIED, the same run. The move sets the
+slab's `trType`, and `G_RunItem` lets go of a ground that moves
+(cod2-combat.md 6.3). While the slab's push still finds the gun it writes
+`trBase` too (206.125, then 202.125), so the gun falls faster than an arc from
+rest. VERIFIED, the wire; INFERRED, the cause.
+
+VERIFIED, a script on five retail servers without a client (not kept; a weapon
+on a brush model, whose origin it wrote 30 lower, then the same with a
+`moveTo` in that frame): CoD2 and CoD4 1.7 leave the gun in the air on the
+first and drop it on the second. 1.1d, 1.5b and UO 1.51b leave it in the air on
+both: their `G_RunItem` (1.1d 0x4eb24) asks for no ground alone.
+
 Who is listed, by contents: a playing client's 0x2000000 and an item's 0x100.
 A dying client (0x4000000), a dead or a spectating one (0, unlinked) and a
 corpse are not (cod2-combat.md 7.1). INFERRED. A client at a turret is listed

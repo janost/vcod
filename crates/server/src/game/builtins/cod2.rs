@@ -498,13 +498,11 @@ pub(crate) fn bullet_trace_passed(
 }
 
 /// Whether the world and the brush entities leave the line open, as `SV_SightTrace` (0x809de38)
-/// and the use list's `SV_TracePassed` (0x810a57e) ask them. Neither asks a static model
-/// (cod2-combat.md 9.3).
+/// and `SV_TracePassed` (0x809dbbe) ask them, with no 1/8 kept off a brush (cod2-combat.md 9.3).
 pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, mask: u32) -> bool {
     let clip = host.cod2().clip.as_ref();
-    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, mask, 1.0);
     clip.is_none_or(|c| c.sees(start, end, mask))
-        && host.world.as_deref().and_then(entity).is_none()
+        && (host.world.as_ref()).is_none_or(|w| w.collision.entity_sight_clear(start, end, mask))
 }
 
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):

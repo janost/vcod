@@ -93,24 +93,39 @@ pub fn clip_entity_box(
     }
 }
 
-/// Where a point segment meets the brush `planes` as `trap_SightTraceToEntity` reads it
-/// (cod11-combat.md 14.8.1): with no `SURFACE_CLIP_EPSILON`, so an end on or ahead of a face
-/// misses. The enter fraction, 0 for a start inside.
+/// Where a point segment meets the brush `planes` as a sight trace reads it (1.1d 0x8056d6c, CoD2
+/// 0x805bbe6; cod11-combat.md 14.8.1): with no `SURFACE_CLIP_EPSILON`, so an end on or ahead of a
+/// face misses, and so does a start on a face it leaves. The enter fraction, 0 for a start inside.
 pub fn sight_meets_brush(start: Vec3, end: Vec3, planes: &[(Vec3, f32)]) -> Option<f32> {
-    let (mut enter, mut leave, mut startout) = (0.0f32, 1.0f32, false);
+    let (mut enter, mut leave) = (0.0f32, 1.0f32);
     for &(n, d) in planes {
         let (d1, d2) = (n.dot(start) - d, n.dot(end) - d);
         if d1 > 0.0 {
             if d2 >= 0.0 {
                 return None;
             }
-            startout = true;
             enter = enter.max(d1 / (d1 - d2));
         } else if d2 > 0.0 {
             leave = leave.min(d1 / (d1 - d2));
         }
     }
-    (!planes.is_empty() && (!startout || enter < leave)).then_some(enter)
+    (!planes.is_empty() && enter < leave).then_some(enter)
+}
+
+/// One brush against a point sight trace, by [`sight_meets_brush`].
+pub(super) fn sight_brush(
+    trace: &mut Trace,
+    start: Vec3,
+    end: Vec3,
+    planes: &[(Vec3, f32)],
+    prim: Prim,
+) {
+    if let Some(f) = sight_meets_brush(start, end, planes)
+        && f < trace.fraction
+    {
+        trace.fraction = f;
+        trace.hit = Some(prim);
+    }
 }
 
 thread_local! {
@@ -544,13 +559,23 @@ pub fn segment_misses_box(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, max: f
     false
 }
 
-/// What a brush clip sweeps: the capsule every movement trace is, or the
-/// plain box of retail's `trap_Trace`, which `G_MoverPush` tests bodies with.
+/// What a brush clip sweeps: the capsule every movement trace is, the plain box of retail's
+/// `trap_Trace`, which `G_MoverPush` tests bodies with, or a sight trace's point.
 #[derive(Clone, Copy)]
 pub(super) enum Shape {
     /// The capsule and the box it was made of.
     Capsule(Capsule, Vec3, Vec3),
     Box(Vec3, Vec3),
+    Sight,
+}
+
+impl Shape {
+    pub(super) fn bounds(self) -> (Vec3, Vec3) {
+        match self {
+            Shape::Capsule(_, mins, maxs) | Shape::Box(mins, maxs) => (mins, maxs),
+            Shape::Sight => (Vec3::ZERO, Vec3::ZERO),
+        }
+    }
 }
 
 /// Whether a sweep reaches `patch`'s clip at all: a position test always
@@ -616,10 +641,25 @@ pub(super) fn clip_patch(
     let Some(hit) = collide.trace(s, e, sweep, trace.fraction, arith) else {
         return;
     };
-    trace.fraction = hit.fraction;
-    trace.normal = Vec3::from_array(hit.normal);
-    trace.surface_flags = patch.surface_flags;
-    trace.hit = Some(prim);
+    take_partition(trace, hit.fraction, hit.normal, patch.surface_flags, prim);
+}
+
+/// A partition's contact, as the leaf walk takes it (1.1d 0x8055722, 1.5b 0x805906b, UO 0x8058e9f):
+/// the clip writes the fraction and the normal, but the surface changes only when the stored
+/// fraction fell. 1.1d's clips compare unrounded, so a second contact can round to the first's.
+pub(super) fn take_partition(
+    trace: &mut Trace,
+    fraction: f32,
+    normal: [f32; 3],
+    surface_flags: u32,
+    prim: Prim,
+) {
+    if fraction < trace.fraction {
+        trace.surface_flags = surface_flags;
+        trace.hit = Some(prim);
+    }
+    trace.fraction = fraction;
+    trace.normal = Vec3::from_array(normal);
 }
 
 /// One patch against a point sight trace (1.1d 0x8057240): the bounds test (0x8054c48), then
