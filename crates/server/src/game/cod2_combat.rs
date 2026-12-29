@@ -2661,7 +2661,8 @@ pub(super) fn entity_hit(
     let brush = host.world.as_ref().and_then(|w| {
         let w = &w.collision;
         let t = w.entity_trace(start, end, mask & !CONTENTS_BODY, limit)?;
-        Some((t.fraction, t.normal, w.entity_num(&t), t.surface_flags))
+        let surface = super::builtins::combat::point_surface(host, w, &t);
+        Some((t.fraction, t.normal, w.entity_num(&t), surface))
     });
     // A submodel no entity links names the world.
     let entity = |n| {
