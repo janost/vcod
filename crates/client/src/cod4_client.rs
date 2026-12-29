@@ -450,7 +450,6 @@ impl Cod4Client {
         code: winit::keyboard::KeyCode,
         text: Option<&str>,
     ) -> Option<bool> {
-        use crate::frontend::listbox::ListKey;
         use crate::play::cod4_menus::MenuKey;
         use winit::keyboard::KeyCode;
         if !self.session.is_live() {
@@ -481,20 +480,8 @@ impl Cod4Client {
         // The quick message menus pass every key but Esc and their
         // `execKey`s on to the binds.
         let bypass = self.session.menus.bypass_mouse();
-        let key = match code {
-            KeyCode::Escape => MenuKey::Escape,
-            KeyCode::Tab => MenuKey::Next,
-            KeyCode::ArrowLeft => MenuKey::Left,
-            KeyCode::ArrowRight => MenuKey::Right,
-            KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
-            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
-            c => {
-                use crate::console::keys;
-                match keys::key_name(c).map(keys::number) {
-                    Some(n @ 33..=126) => MenuKey::Char(n as u8),
-                    _ => return Some(false),
-                }
-            }
+        let Some(key) = MenuKey::of(code) else {
+            return Some(false);
         };
         if bypass && !matches!(key, MenuKey::Escape | MenuKey::Char(_)) {
             return Some(false);
@@ -508,17 +495,7 @@ impl Cod4Client {
         if !self.menu_has_mouse() {
             return false;
         }
-        if self.session.menus.waiting_for_key() {
-            self.session.menus.bind_key(key);
-        } else if key == "MOUSE1" {
-            self.session.menu_mouse(None, None, size);
-        } else if let Some(up) = match key {
-            "MWHEELUP" => Some(true),
-            "MWHEELDOWN" => Some(false),
-            _ => None,
-        } {
-            self.session.menus.wheel(up);
-        }
+        self.session.menu_button(key, size);
         true
     }
 
@@ -835,21 +812,8 @@ impl Cod4Client {
         let reloaded = self
             .hud
             .load_under(cx.home, &map, &self.session.server_path());
-        if (reloaded || !self.menus_loaded)
-            && let Some((defs, tables)) = self.hud.script_menus()
-        {
-            self.menus_loaded = true;
-            self.session.menus.set_defs(defs.clone(), tables.clone());
-            self.session.menus.strings = self.hud.strings();
-            if let Some(d) = self.hud.startup_dvars() {
-                self.session.menus.startup = d.clone();
-            }
-            if let Some(c) = self.hud.menu_cfgs() {
-                self.session.menus.cfgs = c.clone();
-            }
-            if let Some(l) = self.hud.ui_lists() {
-                self.session.menus.set_lists(l.clone());
-            }
+        if reloaded || !self.menus_loaded {
+            self.menus_loaded = self.session.menus.install(&self.hud, |_| {});
         }
     }
 

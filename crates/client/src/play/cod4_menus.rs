@@ -14,6 +14,7 @@ pub mod server_keys;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_common::fguard;
+use winit::keyboard::KeyCode;
 
 pub use controls::Lists;
 
@@ -23,6 +24,7 @@ use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION};
 
+use crate::console::keys;
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
 use crate::frontend::listbox::ListKey;
@@ -104,6 +106,23 @@ pub enum MenuKey {
     Escape,
     /// A character key, for the menu's `execKey`s and the list's 1-9.
     Char(u8),
+}
+
+impl MenuKey {
+    pub fn of(code: KeyCode) -> Option<MenuKey> {
+        Some(match code {
+            KeyCode::Escape => MenuKey::Escape,
+            KeyCode::Tab => MenuKey::Next,
+            KeyCode::ArrowLeft => MenuKey::Left,
+            KeyCode::ArrowRight => MenuKey::Right,
+            KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
+            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
+            c => match keys::key_name(c).map(keys::number) {
+                Some(n @ 33..=126) => MenuKey::Char(n as u8),
+                _ => return None,
+            },
+        })
+    }
 }
 
 /// The configs the menus' `exec`s run themselves: they copy the video dvars into their `ui_r_*`
@@ -342,6 +361,31 @@ impl ScriptMenus {
     pub fn set_defs(&mut self, defs: HashMap<String, ScriptMenu>, tables: HashMap<String, Table>) {
         self.defs.extend(defs);
         self.tables = tables;
+    }
+
+    /// The menus of the zones `hud` loaded, `edit`ed first, with what they read; false without any.
+    pub(crate) fn install(
+        &mut self,
+        hud: &crate::cod4_hud::Cod4Hud,
+        edit: impl FnOnce(&mut HashMap<String, ScriptMenu>),
+    ) -> bool {
+        let Some((defs, tables)) = hud.script_menus() else {
+            return false;
+        };
+        let mut defs = defs.clone();
+        edit(&mut defs);
+        self.set_defs(defs, tables.clone());
+        self.strings = hud.strings();
+        if let Some(d) = hud.startup_dvars() {
+            self.startup = d.clone();
+        }
+        if let Some(c) = hud.menu_cfgs() {
+            self.cfgs = c.clone();
+        }
+        if let Some(l) = hud.ui_lists() {
+            self.set_lists(l.clone());
+        }
+        true
     }
 
     pub fn open(&self) -> Option<&OpenMenu> {
@@ -867,6 +911,19 @@ impl ScriptMenus {
         if let Some(o) = self.open.as_mut().and_then(|o| o.over.get_mut(i)) {
             *o = over;
         }
+    }
+
+    /// `key` is a mouse button's or a wheel notch's key name; a bind row waiting for its key takes
+    /// it first.
+    pub fn button(&mut self, key: &str, size: (f32, f32), gs: &Gamestate) -> Vec<String> {
+        match key {
+            _ if self.waiting_for_key() => self.bind_key(key),
+            "MOUSE1" => return self.click(size, gs),
+            "MWHEELUP" => self.wheel(true),
+            "MWHEELDOWN" => self.wheel(false),
+            _ => {}
+        }
+        Vec::new()
     }
 
     /// MOUSE1 (`Menu_HandleKey` 200): a bind waiting for its key takes it; else the focused item
