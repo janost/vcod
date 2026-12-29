@@ -34,7 +34,7 @@ pub use objectives::{
     BasBase, Bounds, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives, Sides,
     UoObjectives,
 };
-pub(crate) use objectives::team_of;
+pub(crate) use objectives::{live, team_of, truthy};
 
 /// Every gametype script includes this file, and it is where the engine's
 /// entry points into script live, `CodeCallback_StartGameType` among them.

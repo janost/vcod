@@ -6,12 +6,10 @@
 use vcod_gsc::{ArrayKey, EntId, Host, Target, Value};
 
 use super::builtins::entity::get_ent_array;
-use super::script::{CtfFlag, ScriptRuntime, SdObjectives, Sides, UoObjectives, team_of};
+use super::script::{
+    CtfFlag, ScriptRuntime, SdObjectives, Sides, UoObjectives, live, team_of, truthy,
+};
 use super::trigger::entity_abs_bounds;
-
-/// A trigger the script sent 10000 units down (`triggerOff`,
-/// `pickupFlag`) is not there to touch.
-const GONE_Z: f32 = -5000.0;
 
 fn entities(host: &mut super::host::GameHost, cx: &mut vcod_gsc::Cx, name: &str) -> Vec<EntId> {
     let args = [
@@ -33,14 +31,6 @@ fn text(cx: &mut vcod_gsc::Cx, v: Value) -> Option<String> {
     match v {
         Value::String(a) => Some(cx.resolve(a).to_string()),
         _ => None,
-    }
-}
-
-fn truthy(v: Value) -> bool {
-    match v {
-        Value::Int(i) => i != 0,
-        Value::Float(f) => f != 0.0,
-        _ => false,
     }
 }
 
@@ -72,8 +62,7 @@ impl ScriptRuntime {
             zones.sort();
             let sites = zones
                 .into_iter()
-                .map(|(_, id)| entity_abs_bounds(host, cx, id))
-                .filter(|b| b.1[2] > GONE_Z)
+                .filter_map(|(_, id)| live(entity_abs_bounds(host, cx, id)))
                 .collect();
             let planted = cx.intern_folded("bombplanted");
             let bomb = if truthy(cx.get_field(level, planted)) {
@@ -93,9 +82,7 @@ impl ScriptRuntime {
     /// carrier is the player whose `.flag` it is. He captures at his own flag at home, so a flag's
     /// goal is the other flag's home trigger.
     pub fn cod2_ctf_objectives(&mut self, clients: usize) -> Option<UoObjectives> {
-        let client_ents: Vec<(usize, EntId)> = (0..clients)
-            .filter_map(|slot| Some((slot, self.client_entity(slot)?)))
-            .collect();
+        let client_ents = self.client_entities(clients);
         self.with_host(|host, cx| {
             let [team, atbase, home, origin, flag] =
                 ["team", "atbase", "home_origin", "origin", "flag"].map(|n| cx.intern_folded(n));
@@ -126,7 +113,7 @@ impl ScriptRuntime {
                     side,
                     at_base,
                     carrier,
-                    (at[2] > GONE_Z).then(|| shift(at)),
+                    live(shift(at)),
                     shift(home_at),
                 ));
             }

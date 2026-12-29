@@ -800,8 +800,12 @@ plant(zone, origin)
         let uo = self.bot_uo()?;
         let mut p = crate::bots::ObjProbe::from_uo(&uo);
         if matches!(uo, crate::game::script::UoObjectives::Bas(_)) {
-            (p.bases, p.rooms) = (self.game.module.script.as_mut()?.test_bas_bases())
-                .into_iter()
+            (p.bases, p.rooms) = (self.game.module.script.as_mut()?.bas_bases()?.iter())
+                .map(|b| {
+                    let killed = b.alive == Some(false);
+                    let charged = b.planted || b.exploding;
+                    ((b.team, b.breached, killed, charged), b.room)
+                })
                 .unzip();
         }
         p.takers = self.game.module.driver.test_takers();

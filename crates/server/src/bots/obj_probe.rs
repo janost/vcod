@@ -26,7 +26,7 @@ pub struct ObjProbe {
 
 impl ObjProbe {
     /// United Offensive's and CoD2's `ctf`, `dom` and `hq`. A `bas` probe
-    /// takes its bases from `ScriptRuntime::test_bas_bases`, which keeps
+    /// takes its bases from `ScriptRuntime::bas_bases`, which keeps
     /// the killed ones [`UoObjectives::Bas`] leaves out.
     pub(crate) fn from_uo(o: &UoObjectives) -> ObjProbe {
         let mut p = ObjProbe::default();
