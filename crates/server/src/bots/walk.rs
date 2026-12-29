@@ -3903,26 +3903,9 @@ mod tests {
                 "dead" => v.dead = true,
                 "seated" => {
                     v.seat = Some(SeatView {
-                        seat: 2,
-                        tank: false,
                         origin: at,
-                        yaw: 0.0,
-                        speed: 0.0,
                         gun_yaw: Some(0.0),
-                        driven: false,
-                        boarding: false,
-                        gun_speed: 0.0,
-                        crowd: Crowd::default(),
-                        room_behind: false,
-                        contact_ms: 0,
-                        level_ms: 0,
-                        sight: None,
-                        shell_on: true,
-                        loaded: true,
-                        traverse: true,
-                        capturing: false,
-                        short: false,
-                        off: false,
+                        ..seat(2)
                     });
                     bot.watch = None;
                 }
@@ -4721,26 +4704,8 @@ mod tests {
         no_watch_when("mantle", |_, v| v.mantle = true);
         no_watch_when("seat", |_, v| {
             v.seat = Some(SeatView {
-                seat: 3,
-                tank: false,
                 origin: v.origin,
-                yaw: 0.0,
-                speed: 0.0,
-                gun_yaw: None,
-                driven: false,
-                boarding: false,
-                gun_speed: 0.0,
-                crowd: Crowd::default(),
-                room_behind: false,
-                contact_ms: 0,
-                level_ms: 0,
-                sight: None,
-                shell_on: true,
-                loaded: true,
-                traverse: true,
-                capturing: false,
-                short: false,
-                off: false,
+                ..seat(3)
             })
         });
         no_watch_when("sprint leg", |_, v| {
@@ -4755,26 +4720,8 @@ mod tests {
         let probes = |bot: &Bot, v: &BotView| (0..20).filter(|s| bot.reads_sides(v, *s)).count();
         assert_eq!(probes(&bot, &v), 4, "one slot in five");
         v.seat = Some(SeatView {
-            seat: 3,
-            tank: false,
             origin: v.origin,
-            yaw: 0.0,
-            speed: 0.0,
-            gun_yaw: None,
-            driven: false,
-            boarding: false,
-            gun_speed: 0.0,
-            crowd: Crowd::default(),
-            room_behind: false,
-            contact_ms: 0,
-            level_ms: 0,
-            sight: None,
-            shell_on: true,
-            loaded: true,
-            traverse: true,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(3)
         });
         assert_eq!(probes(&bot, &v), 0, "seated");
         bot.eyes = false;
@@ -5199,26 +5146,9 @@ mod tests {
             }),
             ("a seat", |_, v| {
                 v.seat = Some(SeatView {
-                    seat: 2,
-                    tank: false,
                     origin: v.origin,
-                    yaw: 0.0,
-                    speed: 0.0,
                     gun_yaw: Some(0.0),
-                    driven: false,
-                    boarding: false,
-                    gun_speed: 0.0,
-                    crowd: Crowd::default(),
-                    room_behind: false,
-                    contact_ms: 0,
-                    level_ms: 0,
-                    sight: None,
-                    shell_on: true,
-                    loaded: true,
-                    traverse: true,
-                    capturing: false,
-                    short: false,
-                    off: false,
+                    ..seat(2)
                 })
             }),
             ("an enemy", |_, v| {

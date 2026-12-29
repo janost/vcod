@@ -2350,6 +2350,32 @@ mod tests {
         }
     }
 
+    /// Seat `seat` of a vehicle standing at the origin, with no gun and no driver.
+    pub(super) fn seat(seat: usize) -> SeatView {
+        SeatView {
+            seat,
+            tank: false,
+            origin: [0.0; 3],
+            yaw: 0.0,
+            speed: 0.0,
+            gun_yaw: None,
+            driven: false,
+            boarding: false,
+            gun_speed: 0.0,
+            crowd: Crowd::default(),
+            room_behind: false,
+            contact_ms: 0,
+            level_ms: 0,
+            sight: None,
+            shell_on: true,
+            loaded: true,
+            traverse: true,
+            capturing: false,
+            short: false,
+            off: false,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -2648,31 +2674,18 @@ mod tests {
     pub(super) fn shelling(traverse: bool) -> BotView {
         let mut v = bas_view();
         v.seat = Some(SeatView {
-            seat: 1,
             tank: true,
-            origin: [0.0, 0.0, 0.0],
-            yaw: 0.0,
-            speed: 0.0,
             gun_yaw: Some(0.0),
             driven: true,
-            boarding: false,
             gun_speed: 10000.0,
-            crowd: Crowd::default(),
-            room_behind: false,
-            contact_ms: 0,
-            level_ms: 0,
             sight: Some(GunSight {
                 muzzle: [100.0, 0.0, 60.0],
                 dir: [1.0, 0.0, 0.0],
                 speed: 10000.0,
                 eye: [-100.0, 0.0, 160.0],
             }),
-            shell_on: true,
-            loaded: true,
             traverse,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(1)
         });
         v.waypoint = Some([1000.0, 0.0, 0.0]);
         v
@@ -2795,26 +2808,15 @@ mod tests {
         let mut v = view();
         v.waypoint = Some([1000.0, 0.0, 64.0]);
         v.seat = Some(SeatView {
-            seat: 1,
             tank: true,
             origin: [0.0, 0.0, 64.0],
-            yaw: 0.0,
             speed: 100.0,
             gun_yaw: Some(0.0),
             driven: true,
-            boarding: false,
             gun_speed: 10000.0,
             crowd,
             room_behind: true,
-            contact_ms: 0,
-            level_ms: 0,
-            sight: None,
-            shell_on: true,
-            loaded: true,
-            traverse: true,
-            capturing: false,
-            short: false,
-            off: false,
+            ..seat(1)
         });
         v
     }
