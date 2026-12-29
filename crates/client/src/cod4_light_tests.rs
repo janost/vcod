@@ -523,7 +523,7 @@ let b = cross(n, t);
 let flags = select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
 let eye = vec3<f32>(0.0, -200.0, 0.0);
 frag_light_set = half;
-let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, 1.0, eye, eye);
+let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, eye, eye);
 if (r >= 0.9) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }

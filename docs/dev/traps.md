@@ -589,7 +589,7 @@ otherwise.
   own origin, which a `setOrigin` earlier in the thread has moved (items doc
   14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
   its records under the clients' one sampler (`Arith::Msvc`,
-  `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
+  `playerpose::pose_player_engine`, 15.8.3), never the slerped blend. The
   client's world is `TraceBuild::client(..)` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It

@@ -420,8 +420,9 @@ event path.
   nothing of the ring it comes with. VERIFIED (pictures, retail 1.1 and UO): a
   spectator who changes to a man who fired 8 s before sees no flash.
 - VERIFIED, `crates/common/src/net/events.rs` (`EventTracker`, the
-  playerstate arm, `ps_slot_plays`): vcod takes that compare while
-  `ViewOwner::starts_over` says the view is the same man's in the same life.
+  playerstate arm, `ps_slot_plays`): vcod takes that compare, and the client
+  (`play::events::SnapshotEvents`) drops the ring of a snapshot whose
+  `ViewOwner::starts_over` the last one's.
 - VERIFIED, the capture: the playerstate `eventSequence` wraps on the wire.
   `mp_carentan-dm-slope-8ms-sprint-uo.txt` (UO 1.51b, six events a
   snapshot) reads 246, 252, then 2 and 8 at msg 334 and again at msg 596;
