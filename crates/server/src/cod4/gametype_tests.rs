@@ -400,6 +400,23 @@ fn a_script_spawns_a_weapon_and_reads_where_it_lies() {
     assert!(item(ids[1]).is_none() && host.ents.get(ids[1]).is_none());
 }
 
+/// `Reached_ScriptMover` (0x809ac0e), as retail's script reads the car (cod4-pmove.md 21.4).
+#[test]
+fn a_turned_script_model_ends_on_its_whole_angle() {
+    let Some((mut sv, mut now)) = level("mp_crash", "war", 100) else {
+        return;
+    };
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    rt.install_for_test(
+        "turn()\n{\n\tcar = spawn(\"script_model\", (1400, -2200, 88.125));\n\tcar rotatePitch(10, 0.1);\n\twait 0.3;\n\tlevel.turned = \"\" + car.angles;\n}\n",
+    );
+    let entry = rt.entry_for_test().to_string();
+    rt.start_script_thread_for_test(&entry, "turn", None, |_| Vec::new());
+    run(&mut sv, &mut now, 500);
+    let rt = &mut sv.game.level.as_mut().unwrap().rt;
+    assert_eq!(rt.level_field_str("turned"), "(10, 0, 0)");
+}
+
 /// `Touch_Item`'s ammo-only take (0x8060dd4, 0x8091d44; cod4-combat.md 6.2.1):
 /// the clip stays with the item.
 #[test]
