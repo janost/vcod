@@ -4,17 +4,18 @@
 //! (`CL_BeginDownload`, `CL_ParseDownload`, `CL_NextDownload`; Mac 0x14d668,
 //! 0x1d59c8, 0x14d784).
 
-use std::collections::{HashSet, VecDeque};
+use std::collections::HashSet;
 use std::net::IpAddr;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, plain_component, resolve_ci};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{
-    Block, Download, DownloadBudget, MAX_DOWNLOAD_SIZE, OverBudget, UdpFile, cannot_write,
-    full_block,
-};
+pub use vcod_common::net::download::queue::Progress;
+use vcod_common::net::download::queue::{Answer, BadFile, Current, Queue, QueueWire, Step, Wanted};
+use vcod_common::net::download::{DownloadBudget, MAX_DOWNLOAD_SIZE, WrongChecksum, full_block};
+use vcod_common::net::http::Fetch;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
 use vcod_common::pk3::sent::DownloadList;
 
@@ -187,289 +188,138 @@ pub enum DownloadEvent {
     Failed(String),
 }
 
-/// Bytes landed of the file in flight, for the connect screen
-/// (`UI_DisplayDownloadInfo`, Mac 0x156aa6).
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Progress {
-    pub remote: String,
-    pub got: u64,
-    /// 0 until block 0 or the redirect named it.
-    pub size: u64,
+/// The queue's words on 1.3.
+pub struct Cod2Wire {
+    list: Option<DownloadList>,
 }
 
-struct Current {
-    udp: UdpFile,
-    want: Option<i32>,
-    /// The HTTP transfer a www redirect started.
-    www: Option<vcod_common::net::http::Fetch>,
+impl QueueWire for Cod2Wire {
+    type Event = DownloadEvent;
+    const PASSES_OVER: bool = true;
+
+    fn say(&self, step: Step) -> Option<DownloadEvent> {
+        Some(DownloadEvent::Command(match step {
+            Step::Download(name) => format!("download {name}"),
+            Step::Next(block) => format!("nextdl {block}"),
+            Step::Retransmit(block) => format!("retransdl {block}"),
+            Step::Stop => "stopdl".into(),
+            Step::Done => "donedl".into(),
+            Step::WwwAck => "wwwdl ack".into(),
+            Step::WwwDone => "wwwdl done".into(),
+            Step::WwwFail => "wwwdl fail".into(),
+            Step::WwwChecksumFail => "wwwdl chkfail".into(),
+            Step::WwwDisconnect => "wwwdl bbl8r".into(),
+            Step::Landed(_, path, _) => return Some(DownloadEvent::Finished(path)),
+            Step::PassedOver(why) => return Some(DownloadEvent::Skipped(why)),
+            Step::Failed(why) => return Some(DownloadEvent::Failed(why)),
+            // The caller sees [`Queue::is_disconnected`] with the queue done.
+            Step::Flush | Step::Reconnect => return None,
+        }))
+    }
+
+    fn dest(&self, root: &Path, wanted: &Wanted) -> Result<PathBuf, String> {
+        let local = local_iwd_name(root, &wanted.remote, wanted.checksum.unwrap_or(0));
+        match safe_iwd_path(&local) {
+            Some(rel) => Ok(resolve_ci(root, &rel)),
+            None => Err(format!("Could not create {local}")),
+        }
+    }
+
+    /// The announced size is not held against the body: a repacked iwd keeps its checksum.
+    fn fetch(&self, url: &str, current: &Current, server: Option<IpAddr>) -> anyhow::Result<Fetch> {
+        let out = current.udp.spool.spool()?;
+        Fetch::spawn(url, out, u64::from(MAX_DOWNLOAD_SIZE), server)
+    }
+
+    /// Retail renames it unchecked and never says `chkfail`; vcod keeps no file the server does
+    /// not list, and tells it as CoD1's client does (cod15-protocol-diff.md 14.3).
+    fn land(&self, current: Current) -> Result<(), BadFile> {
+        let done = current
+            .udp
+            .spool
+            .finish(current.wanted.checksum, self.list.as_ref());
+        done.map_err(|e| BadFile {
+            answer: match e.is::<WrongChecksum>() {
+                true => Answer::ChecksumFail,
+                false => Answer::Fail,
+            },
+            why: format!("{e:#}"),
+        })
+    }
 }
 
 /// The download queue after a gamestate (`CL_InitDownloads`): one file at a time, `donedl` once it
-/// is empty. A www redirect goes over HTTP under [`Self::with_www`]; after `wwwdl fail` the server
-/// resends the gamestate: build a new queue on it.
-pub struct Downloads {
-    root: PathBuf,
-    queue: VecDeque<String>,
-    current: Option<Current>,
-    systeminfo: String,
-    /// Whether anything was asked for: `donedl` is owed at the end.
-    started: bool,
-    www: bool,
-    server: Option<IpAddr>,
-    budget: DownloadBudget,
-    list: Option<DownloadList>,
+/// is empty. A www redirect goes over HTTP under [`Self::with_www`]; after `wwwdl fail` or
+/// `chkfail` the server resends the gamestate: build a new queue on it.
+pub struct Downloads(Queue<Cod2Wire>);
+
+impl Deref for Downloads {
+    type Target = Queue<Cod2Wire>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Downloads {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
+    }
 }
 
 impl Downloads {
     /// The queue for `missing` (`<game>/<file>.iwd`), files landing under
     /// `root` (the homepath, `main/` and the mod directories inside it).
     pub fn new(root: &Path, systeminfo: &str, missing: Vec<String>) -> Self {
-        Downloads {
-            root: root.to_path_buf(),
-            queue: missing.into(),
-            current: None,
-            systeminfo: systeminfo.to_string(),
-            started: false,
-            www: false,
-            server: None,
-            budget: DownloadBudget::default(),
-            list: None,
-        }
+        let listed = referenced_iwds(systeminfo);
+        let wanted = missing
+            .into_iter()
+            .map(|remote| {
+                let stem = remote.strip_suffix(".iwd").unwrap_or(&remote);
+                let checksum = listed
+                    .iter()
+                    .find(|(n, _)| n.eq_ignore_ascii_case(stem))
+                    .map(|(_, s)| *s);
+                Wanted {
+                    remote,
+                    checksum,
+                    size: None,
+                }
+            })
+            .collect();
+        Downloads(Queue::new(Cod2Wire { list: None }, root, wanted, false))
     }
 
-    /// The game server's address: only one on a private network may
-    /// redirect to such an address (`http::Fetch::spawn`).
+    /// [`Queue::server`].
     pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
-        self.server = server;
+        self.0.server = server;
         self
     }
 
-    /// What the join may still download, over every queue it builds.
+    /// [`Queue::budget`].
     pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
-        self.budget = budget;
+        self.0.budget = budget;
         self
     }
 
     /// Where the files that land are put down.
     pub fn with_list(mut self, list: DownloadList) -> Self {
-        self.list = Some(list);
+        self.0.wire.list = Some(list);
         self
     }
 
     /// Fetch a www redirect over HTTP (`cl_wwwDownload`).
     pub fn with_www(mut self, www: bool) -> Self {
-        self.www = www;
+        self.0.www = www;
         self
-    }
-
-    pub fn is_done(&self) -> bool {
-        self.queue.is_empty() && self.current.is_none()
-    }
-
-    /// The block expected next, what [`DownloadMsg::read`] counts from.
-    pub fn block_due(&self) -> i32 {
-        self.current.as_ref().map_or(0, |c| c.udp.block)
-    }
-
-    /// The file in flight and how much of it landed.
-    pub fn progress(&self) -> Option<Progress> {
-        let cur = self.current.as_ref()?;
-        let got = match &cur.www {
-            Some(f) => f.received(),
-            None => cur.udp.spool.received,
-        };
-        Some(Progress {
-            remote: cur.udp.spool.remote.clone(),
-            got,
-            size: cur.udp.size,
-        })
-    }
-
-    /// `CL_NextDownload`: the next file's `download`, or `donedl` once
-    /// every file came (only when one was asked for).
-    pub fn next_download(&mut self) -> Vec<DownloadEvent> {
-        let mut out = Vec::new();
-        while let Some(remote) = self.queue.pop_front() {
-            let stem = remote.strip_suffix(".iwd").unwrap_or(&remote);
-            let want = referenced_iwds(&self.systeminfo)
-                .into_iter()
-                .find(|(n, _)| n.eq_ignore_ascii_case(stem))
-                .map(|(_, s)| s);
-            let local = local_iwd_name(&self.root, &remote, want.unwrap_or(0));
-            let Some(rel) = safe_iwd_path(&local) else {
-                out.push(DownloadEvent::Skipped(format!("Could not create {local}")));
-                continue;
-            };
-            match Download::create(&remote, &resolve_ci(&self.root, &rel), &self.budget) {
-                Ok(spool) => {
-                    self.current = Some(Current {
-                        udp: UdpFile::new(spool),
-                        want,
-                        www: None,
-                    });
-                    self.started = true;
-                    out.push(DownloadEvent::Command(format!("download {remote}")));
-                    return out;
-                }
-                Err(e) if e.is::<OverBudget>() => {
-                    self.queue.clear();
-                    self.started = false;
-                    out.push(DownloadEvent::Failed(cannot_write(&remote, &e)));
-                }
-                Err(e) => out.push(DownloadEvent::Skipped(format!(
-                    "Could not create {local}: {e:#}"
-                ))),
-            }
-        }
-        if self.started {
-            self.started = false;
-            out.push(DownloadEvent::Command("donedl".into()));
-        }
-        out
-    }
-
-    /// `CL_WWWDownload` once a frame: an HTTP transfer that ended lands
-    /// its file, says `wwwdl done` and asks for the next one, or says
-    /// `wwwdl fail` and waits for the gamestate the fallback brings.
-    pub fn poll(&mut self) -> Vec<DownloadEvent> {
-        let Some(res) = self
-            .current
-            .as_mut()
-            .and_then(|c| c.www.as_mut())
-            .and_then(|f| f.poll())
-        else {
-            return Vec::new();
-        };
-        let mut cur = self.current.take().unwrap();
-        cur.www = None;
-        let spool = cur.udp.spool;
-        let (remote, dest) = (spool.remote.clone(), spool.dest().to_path_buf());
-        let landed = res.and_then(|()| spool.finish(cur.want, self.list.as_ref()));
-        match landed {
-            Ok(()) => {
-                let mut out = vec![
-                    DownloadEvent::Finished(dest),
-                    DownloadEvent::Command("wwwdl done".into()),
-                ];
-                out.extend(self.next_download());
-                out
-            }
-            Err(e) => {
-                self.queue.clear();
-                self.started = false;
-                vec![
-                    DownloadEvent::Skipped(format!(
-                        "Download failure while getting '{remote}': {e:#}"
-                    )),
-                    DownloadEvent::Command("wwwdl fail".into()),
-                ]
-            }
-        }
-    }
-
-    /// `CL_ParseWWWDownload` (Mac 0x1d57c8): `wwwdl ack` and the HTTP transfer, or `wwwdl fail`
-    /// when it cannot start. Flag 2 opens the URL in a browser and quits on retail; vcod ends the
-    /// connection instead.
-    fn redirect(&mut self, url: &str, size: i32, flags: i32) -> Vec<DownloadEvent> {
-        if flags & 2 != 0 {
-            return vec![
-                DownloadEvent::Command("wwwdl bbl8r".into()),
-                DownloadEvent::Failed(format!("the server sends {url} to be opened in a browser")),
-            ];
-        }
-        let mut out = vec![DownloadEvent::Command("wwwdl ack".into())];
-        let fetch = match (self.www, self.current.as_ref()) {
-            // The UDP cap holds over HTTP too, as on CoD1.
-            (true, Some(cur)) if (0..=MAX_DOWNLOAD_SIZE as i32).contains(&size) => cur
-                .udp
-                .spool
-                .spool()
-                .map_err(anyhow::Error::from)
-                .and_then(|f| {
-                    vcod_common::net::http::Fetch::spawn(
-                        url,
-                        f,
-                        u64::from(MAX_DOWNLOAD_SIZE),
-                        self.server,
-                    )
-                }),
-            (true, _) => Err(anyhow::anyhow!("{url} announced {size} bytes")),
-            (false, _) => Err(anyhow::anyhow!("cl_wwwDownload is off")),
-        };
-        match fetch {
-            Ok(f) => {
-                log::info!("cod2: server redirected download: {url} ({size} bytes)");
-                let cur = self.current.as_mut().unwrap();
-                cur.udp.size = size as u64;
-                cur.www = Some(f);
-            }
-            Err(e) => {
-                self.current = None;
-                self.queue.clear();
-                self.started = false;
-                out.push(DownloadEvent::Command("wwwdl fail".into()));
-                out.push(DownloadEvent::Skipped(format!(
-                    "Failed to initialize download for '{url}': {e:#}"
-                )));
-            }
-        }
-        out
     }
 
     /// `CL_ParseDownload` for one message.
     pub fn on_message(&mut self, msg: &DownloadMsg) -> Vec<DownloadEvent> {
-        let Some(cur) = self.current.as_mut() else {
-            // Mac 0x1d59c8: blocks nobody asked for are stopped.
-            return match msg {
-                DownloadMsg::Block { .. } => vec![DownloadEvent::Command("stopdl".into())],
-                _ => Vec::new(),
-            };
-        };
-        let (block, size, data) = match msg {
-            // A redirect while one runs is read and dropped (Mac 0x1d59c8).
-            DownloadMsg::Redirect { .. } if cur.www.is_some() => return Vec::new(),
-            DownloadMsg::Redirect { url, size, flags } => {
-                return self.redirect(url, *size, *flags);
-            }
-            DownloadMsg::Refused(reason) => {
-                self.current = None;
-                return vec![DownloadEvent::Failed(reason.clone())];
-            }
-            DownloadMsg::Block { block, size, data } => (*block, *size, data),
-        };
-        // vcod's bound, CoD1's: the announced size, at most
-        // `MAX_DOWNLOAD_SIZE`.
-        match cur
-            .udp
-            .take(block, size, data, u64::from(MAX_DOWNLOAD_SIZE))
-        {
-            Block::Old => Vec::new(),
-            Block::Ahead(due) => vec![DownloadEvent::Command(format!("retransdl {due}"))],
-            Block::TooBig(why) | Block::Unwritable(why) => {
-                self.current = None;
-                vec![
-                    DownloadEvent::Command("stopdl".into()),
-                    DownloadEvent::Failed(why),
-                ]
-            }
-            Block::Took { block, eof } => {
-                let mut out = vec![DownloadEvent::Command(format!("nextdl {block}"))];
-                if eof {
-                    let cur = self.current.take().unwrap();
-                    let dest = cur.udp.spool.dest().to_path_buf();
-                    match cur.udp.spool.finish(cur.want, self.list.as_ref()) {
-                        Ok(()) => out.push(DownloadEvent::Finished(dest)),
-                        // Passed over, the gamestate `donedl` brings would
-                        // list it again, and it would come the same.
-                        Err(e) => {
-                            out.push(DownloadEvent::Failed(format!("{e:#}")));
-                            return out;
-                        }
-                    }
-                    out.extend(self.next_download());
-                }
-                out
-            }
+        match msg {
+            DownloadMsg::Redirect { url, size, flags } => self.0.redirect(url, *size, *flags),
+            DownloadMsg::Refused(reason) => self.0.refused(reason),
+            DownloadMsg::Block { block, size, data } => self.0.block(*block, *size, data),
         }
     }
 }
@@ -599,7 +449,7 @@ mod tests {
         let evs = dls.on_message(&block(0, Some(iwd.len() as i32), &iwd[..half]));
         assert_eq!(commands(&evs), ["nextdl 0"]);
         let p = dls.progress().unwrap();
-        assert_eq!((p.got, p.size), (half as u64, iwd.len() as u64));
+        assert_eq!((p.bytes, p.total), (half as u64, iwd.len() as u64));
         // A block past the one due asks for it again.
         assert_eq!(
             commands(&dls.on_message(&block(2, None, &[]))),
@@ -721,7 +571,7 @@ mod tests {
             flags: 0,
         });
         assert_eq!(commands(&evs), ["wwwdl ack", "wwwdl fail"]);
-        assert!(dls.is_done());
+        assert!(dls.next_download().is_empty(), "the gamestate comes first");
     }
 
     #[test]
@@ -736,62 +586,75 @@ mod tests {
             flags: 0,
         });
         assert_eq!(commands(&evs), ["wwwdl ack", "wwwdl fail"]);
-        assert!(dls.is_done());
+        assert!(dls.next_download().is_empty(), "the gamestate comes first");
     }
 
-    /// `CL_WWWDownload`: the HTTP body lands the file, `wwwdl done`, then
-    /// `donedl` for the empty queue.
+    /// `CL_WWWDownload`: the HTTP body lands the file, `wwwdl done`, then `donedl` for the empty
+    /// queue. Flag 1 says `bbl8r` and nothing after; a file off its checksum says `chkfail`.
     #[test]
     fn a_www_redirect_fetches_over_http() {
         use std::io::{Read, Write};
-        let dir = tempfile::tempdir().unwrap();
         let iwd = vcod_common::testing::pk3_with(&[("maps/mp/mp_x.d3dbsp", b"IBSP")]);
-        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
-        let port = listener.local_addr().unwrap().port();
-        let body = iwd.clone();
-        let server = std::thread::spawn(move || {
-            let (mut c, _) = listener.accept().unwrap();
-            let mut req = [0u8; 1024];
-            let n = c.read(&mut req).unwrap();
-            let line = vcod_common::text::latin1(&req[..n])
-                .lines()
-                .next()
-                .unwrap()
-                .to_string();
-            write!(
-                c,
-                "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n",
-                body.len()
-            )
-            .unwrap();
-            c.write_all(&body).unwrap();
-            line
-        });
         let sum = iwd_sum(&iwd);
-        let si = format!("\\sv_referencedIwds\\{sum} \\sv_referencedIwdNames\\main/z");
-        let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false))
-            .with_www(true)
-            .with_server(Some([127, 0, 0, 1].into()));
-        dls.next_download();
-        let evs = dls.on_message(&DownloadMsg::Redirect {
-            url: format!("http://127.0.0.1:{port}/main/z.iwd"),
-            size: iwd.len() as i32,
-            flags: 0,
-        });
-        assert_eq!(commands(&evs), ["wwwdl ack"]);
-        assert_eq!(server.join().unwrap(), "GET /main/z.iwd HTTP/1.0");
-        let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
-        let evs = loop {
-            let evs = dls.poll();
-            if !evs.is_empty() || std::time::Instant::now() > until {
-                break evs;
+        for (flags, listed, asked, answered) in [
+            (0, sum, &["wwwdl ack"][..], &["wwwdl done", "donedl"][..]),
+            (1, sum, &["wwwdl ack", "wwwdl bbl8r"], &[]),
+            (0, 1, &["wwwdl ack"], &["wwwdl chkfail"]),
+        ] {
+            let case = format!("flags {flags}, checksum {listed}");
+            let dir = tempfile::tempdir().unwrap();
+            let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+            let port = listener.local_addr().unwrap().port();
+            let body = iwd.clone();
+            let server = std::thread::spawn(move || {
+                let (mut c, _) = listener.accept().unwrap();
+                let mut req = [0u8; 1024];
+                let n = c.read(&mut req).unwrap();
+                let line = vcod_common::text::latin1(&req[..n])
+                    .lines()
+                    .next()
+                    .unwrap()
+                    .to_string();
+                write!(
+                    c,
+                    "HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n",
+                    body.len()
+                )
+                .unwrap();
+                c.write_all(&body).unwrap();
+                line
+            });
+            let si = format!("\\sv_referencedIwds\\{listed} \\sv_referencedIwdNames\\main/z");
+            let mut dls = Downloads::new(dir.path(), &si, missing_iwds(&si, |_| false))
+                .with_www(true)
+                .with_server(Some([127, 0, 0, 1].into()));
+            dls.next_download();
+            let evs = dls.on_message(&DownloadMsg::Redirect {
+                url: format!("http://127.0.0.1:{port}/main/z.iwd"),
+                size: iwd.len() as i32,
+                flags,
+            });
+            assert_eq!(commands(&evs), asked, "{case}");
+            assert_eq!(server.join().unwrap(), "GET /main/z.iwd HTTP/1.0");
+            let until = std::time::Instant::now() + std::time::Duration::from_secs(10);
+            let evs = loop {
+                let evs = dls.poll();
+                if !evs.is_empty() || std::time::Instant::now() > until {
+                    break evs;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            assert_eq!(commands(&evs), answered, "{case}");
+            let dest = dir.path().join("main/z.iwd");
+            assert_eq!(dest.exists(), listed == sum, "{case}");
+            if listed == sum {
+                assert!(evs.contains(&DownloadEvent::Finished(dest.clone())));
+                assert_eq!(std::fs::read(dest).unwrap(), iwd);
+            } else {
+                // The file again, on the gamestate the server answers with.
+                assert_eq!(commands(&dls.on_gamestate()), ["download main/z.iwd"]);
             }
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        };
-        assert_eq!(commands(&evs), ["wwwdl done", "donedl"]);
-        let dest = dir.path().join("main/z.iwd");
-        assert!(evs.contains(&DownloadEvent::Finished(dest.clone())));
-        assert_eq!(std::fs::read(dest).unwrap(), iwd);
+        }
     }
 
     /// The wire's block number is 16 bits; the ack carries the full number.
@@ -802,7 +665,7 @@ mod tests {
             let dir = tempfile::tempdir().unwrap();
             let mut dls = Downloads::new(dir.path(), si, missing_iwds(si, |_| false));
             dls.next_download();
-            let udp = &mut dls.current.as_mut().unwrap().udp;
+            let udp = &mut dls.current_mut().unwrap().udp;
             (udp.block, udp.size) = (due, 100);
             for n in [due, due + 1] {
                 let mut w = MsgWriter::new();
