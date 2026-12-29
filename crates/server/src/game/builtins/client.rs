@@ -129,7 +129,7 @@ pub fn add_test_client(host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[V
         }
         host.ranks_dirty = true;
     }
-    let begin = cx.intern_folded(crate::game::script::BEGIN_NOTIFY);
+    let begin = cx.intern_exact(crate::game::script::BEGIN_NOTIFY);
     cx.notify(me, begin, Vec::new());
     Ok(Value::Entity(id))
 }

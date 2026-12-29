@@ -380,7 +380,7 @@ fn entity_damage(
         point: source,
     };
     for (event, args) in host.damage_nonclient(cx, id, damage, attacker, &hit) {
-        let event = cx.intern_folded(event);
+        let event = cx.intern_exact(event);
         cx.notify(Target::Entity(id), event, args);
     }
     Ok(Value::Undefined)

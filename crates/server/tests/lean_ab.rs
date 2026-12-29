@@ -60,11 +60,6 @@ impl Shot {
     }
 }
 
-fn vec3(raw: &str) -> Vec3 {
-    let v: Vec<f32> = raw.split(',').map(|c| c.parse().unwrap()).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 /// Retail's shots: the first `!impact` line of each temp entity.
 fn retail_shots(text: &str) -> Vec<Shot> {
     let mut seen = std::collections::BTreeSet::new();
@@ -80,11 +75,11 @@ fn retail_shots(text: &str) -> Vec<Shot> {
         if !seen.insert((kv["ent"], kv["at"])) {
             continue;
         }
-        let view = vec3(kv["viewangles"]);
+        let view = Vec3::from(common::vec3(kv["viewangles"]));
         out.push(Shot {
             server_time: kv["serverTime"].parse().unwrap(),
-            at: vec3(kv["at"]),
-            origin: vec3(kv["ps_origin"]),
+            at: Vec3::from(common::vec3(kv["at"])),
+            origin: Vec3::from(common::vec3(kv["ps_origin"])),
             view_height: kv["viewHeightCurrent"].parse().unwrap(),
             leanf: kv["leanf"].parse().unwrap(),
             view: view.to_array(),

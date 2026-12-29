@@ -106,21 +106,6 @@ fn join_frames(idle_ms: i32, proto: &Cod1Wire) -> u32 {
     (idle_ms - join_ms) as u32 / FRAME_MS as u32
 }
 
-/// `(x, y, z)` as retail's `logPrint` renders a vector.
-fn vectors(line: &str) -> Vec<[f32; 3]> {
-    line.split('(')
-        .skip(1)
-        .filter_map(|s| {
-            let inner = s.split(')').next()?;
-            let v: Vec<f32> = inner
-                .split(',')
-                .filter_map(|t| t.trim().parse().ok())
-                .collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        })
-        .collect()
-}
-
 /// One frame of the bone log: the player's origin, then each bone's origin
 /// and angles (l foot, r foot, hand, head).
 #[derive(Clone, Debug, Default)]
@@ -139,7 +124,7 @@ fn frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame> {
         let (Some(kind), Some(time)) = (t.first(), t.get(1).and_then(|s| s.parse().ok())) else {
             continue;
         };
-        let v = vectors(rest);
+        let v = common::vectors(rest);
         let f = out.entry(time).or_default();
         match *kind {
             "f" => {
@@ -165,7 +150,7 @@ fn torso_frames<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<i32, Frame
         let (Some(kind), Some(time)) = (t.first(), t.get(1).and_then(|s| s.parse().ok())) else {
             continue;
         };
-        let v = vectors(rest);
+        let v = common::vectors(rest);
         let f = out.entry(time).or_default();
         match *kind {
             "o" => f.origin = v[0],

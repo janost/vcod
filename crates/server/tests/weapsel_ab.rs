@@ -26,12 +26,6 @@ const FIXTURE: &str = "tests/fixtures/playerstate/mp_carentan-dm-weapsel-raise.t
 /// and a ruling in the research doc.
 const GAPS: &[&str] = &[];
 
-fn kv(rest: &str) -> std::collections::BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|t| t.split_once('='))
-        .collect()
-}
-
 /// One snapshot, either side, in retail's time.
 #[derive(Default, Clone, Debug)]
 struct Sample {
@@ -82,7 +76,7 @@ fn parse(text: &str) -> Capture {
         let Some((kind, rest)) = line.split_once(' ') else {
             continue;
         };
-        let m = kv(rest);
+        let m = common::kv(rest);
         let i = |k: &str| m[k].parse::<i32>().unwrap();
         match kind {
             "!server"

@@ -627,6 +627,7 @@ mod tests {
     }
 
     /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
+    /// Each model draws as an entity, then as the view weapon.
     #[test]
     fn a_model_draws_its_outer_shell() {
         use vcod_common::model::{Lod, Model, Surface, Vertex};
@@ -680,6 +681,7 @@ mod tests {
                 }],
                 collision: Vec::new(),
             };
+            let gun = Arc::new(model.clone());
             let model = r.upload_dynamic_model(&fs, &model).unwrap();
             r.set_dynamic_models(&[super::super::DynamicModelInstance {
                 model,
@@ -692,15 +694,31 @@ mod tests {
             if fog.get() {
                 r.set_fog(Some(black_fog(1.0)), 0.0);
             }
-            middle(&mut r)[0]
+            let world = middle(&mut r)[0];
+            r.set_dynamic_models(&[]);
+            r.set_viewmodel(&fs, &[gun]);
+            let vm = VmDraw {
+                transform: crate::cod2_viewmodel::view_axes()
+                    * glam::Mat4::from_translation(Vec3::X * 50.0),
+                light_origin: Vec3::ZERO,
+                fov_x: 80.0,
+                bone_sets: vec![vec![glam::Mat4::IDENTITY]],
+            };
+            let f = Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0);
+            r.render(f, Some(vm));
+            let (w, h, px) = r.read_offscreen().unwrap();
+            [world, px[4 * (h / 2 * w + w / 2) as usize]]
         };
         // counterclockwise from the eye, then from behind
         let (front, back) = ([2, 1, 0], [0, 1, 2]);
-        assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
-        assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+        assert_eq!(
+            shot("helmet", vec![shell(0, front), shell(1, back)]),
+            [200; 2]
+        );
+        assert_eq!(shot("sheet", vec![shell(2, back)]), [90; 2], "`cull none`");
         fog.set(true);
-        assert_eq!(shot("fogged", vec![shell(0, front)]), 100);
-        assert_eq!(shot("clear", vec![shell(2, front)]), 90, "`nofog`");
+        assert_eq!(shot("fogged", vec![shell(0, front)]), [100; 2]);
+        assert_eq!(shot("clear", vec![shell(2, front)]), [90; 2], "`nofog`");
     }
 
     #[test]

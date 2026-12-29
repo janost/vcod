@@ -242,7 +242,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     flesh_events(host, cx, slot, &hit, outcome == Outcome::Killed);
     host.clients[slot].vitals.health -= damage;
     if let Some(r) = recv {
-        let event = cx.intern_folded("damage");
+        let event = cx.intern_exact("damage");
         cx.notify(
             r,
             event,
@@ -349,7 +349,7 @@ fn kill(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
         death_anim_duration: death.map_or(0, |d| d.duration),
     };
     if let Some(r) = recv {
-        let event = cx.intern_folded("death");
+        let event = cx.intern_exact("death");
         cx.notify(r, event, vec![Value::Entity(hit.attacker)]);
     }
     let killed = cx.func_ref(
@@ -447,7 +447,7 @@ fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret
     };
     let me = Value::Entity(me);
     if let Some(r) = recv {
-        let event = cx.intern_folded("death");
+        let event = cx.intern_exact("death");
         cx.notify(r, event, vec![me]);
     }
     host.cod4_mut().callback = crate::game::host::Cod2CallbackArgs {

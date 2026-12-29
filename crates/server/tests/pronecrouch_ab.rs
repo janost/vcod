@@ -23,18 +23,12 @@ const JOIN_TO_PHASE_MS: i32 = 5150;
 /// and the event ids it brought in 1.1's numbering.
 type Snap = (i32, i32, f32, Vec<i32>);
 
-fn kv(line: &str) -> BTreeMap<&str, &str> {
-    line.split_whitespace()
-        .filter_map(|t| t.split_once('='))
-        .collect()
-}
-
 fn retail_snaps(fixture: &str) -> Vec<Snap> {
     fixture
         .lines()
         .filter(|l| l.starts_with("!snap "))
         .map(|l| {
-            let m = kv(l);
+            let m = common::kv(l);
             let z = m["origin"].split(',').nth(2).unwrap().parse().unwrap();
             let events = m["ev"]
                 .split(',')
@@ -60,7 +54,7 @@ fn retail_cmds(fixture: &str) -> Cmds {
     let (mut times, mut pressed) = (Vec::new(), Vec::new());
     let mut last = None;
     for l in fixture.lines().filter(|l| l.starts_with("!cmd ")) {
-        let m = kv(l);
+        let m = common::kv(l);
         let t: i32 = m["st"].parse().unwrap();
         if times.last().is_some_and(|&n| t <= n) {
             continue;
@@ -80,7 +74,7 @@ fn retail_cmds(fixture: &str) -> Cmds {
         .lines()
         .filter(|l| l.starts_with("!snap "))
         .map(|l| {
-            let m = kv(l);
+            let m = common::kv(l);
             (m["t"].parse().unwrap(), m["ct"].parse().unwrap())
         })
         .collect();
