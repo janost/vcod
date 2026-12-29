@@ -593,12 +593,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let pipe_key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let pipe_key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 let pipeline = match self.pipelines.iter().position(|(k, _)| *k == pipe_key) {
                     Some(i) => i,
                     None => {
@@ -703,12 +698,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 if !fresh.contains(&key) && !self.pipelines.iter().any(|(k, _)| *k == key) {
                     fresh.push(key);
                 }

@@ -780,7 +780,7 @@ How 1.7's server builds a DObj's bones, read off `cod4_lnxded`.
   weight (0x81ae766..0x81ae819), which and the translation then run as
   the first arm's (0x81ae3a7). The control turns in `tag_origin`'s frame,
   where CoD1's turned in the model's. VERIFIED (the disassembly).
-  `vcod_cod4::skel::compose_controlled` is its port: rebuilt off retail's
+  `vcod_cod4::skel::compose_controlled_in` is its port: rebuilt off retail's
   own bone 0, parent and angles, all 804 control bones of 200 player
   skeletons gdb dumped match word for word, `tag_origin` yawed up to 42
   degrees. VERIFIED (`skel_ab`, `fixtures/skel/player-mp_crash-gdb.txt`).

@@ -6,7 +6,7 @@
 use std::collections::BTreeSet;
 use std::sync::Arc;
 use vcod_cod4::assets::Assets;
-use vcod_cod4::install::{Install, ZoneOrigin, zone_flags};
+use vcod_cod4::install::{Install, STARTUP_ZONES, ZoneOrigin, zone_flags};
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::testing::{cod4_install, cod4_mod_install};
 use vcod_cod4::walk::{Keep, walk_file};
@@ -52,11 +52,11 @@ fn modwarfare_overrides_resolve_to_the_mod() {
     };
     let mod_file = install.zone_file("english", "mod").unwrap();
     assert_eq!(mod_file.origin, ZoneOrigin::Mod);
-    let startup = install.startup_zones(true);
-    assert_eq!(startup.last(), Some(&("mod", zone_flags::MOD)));
-    // The stock install has no mod: the same list without it.
+    let mut startup = STARTUP_ZONES.to_vec();
+    startup.push(("mod", zone_flags::MOD));
+    // The stock install has no mod.
     let stock = cod4_install().unwrap();
-    assert!(stock.startup_zones(true).iter().all(|(n, _)| *n != "mod"));
+    assert!(stock.mod_zone().is_none());
 
     let mut src = Cod4Source::open(&install).unwrap();
     let mut stock_names = BTreeSet::new();

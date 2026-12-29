@@ -34,7 +34,7 @@ confirmed on 1.7.
   zones' rests on the asset table's rule for a name loaded twice, not
   read here. INFERRED. vcod walks the five in that order and a mod's
   `mod.ff` last, a later zone's asset over an earlier's
-  (`vcod_cod4::hud::FRONT_ZONES`, `HudAssets::load_front`).
+  (`vcod_cod4::install::STARTUP_ZONES`, `HudAssets::load_front`).
 - `ui_mp` holds the main menu (`main`, `main_text`), its screens
   (`createserver`, `mods_menu`, `pc_join_unranked`, `player_profile`,
   `main_options`, `main_controls`, `menu_challenges`, the `options_*`
