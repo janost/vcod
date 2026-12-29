@@ -58,3 +58,7 @@ fn map_detail(uv: vec2<f32>, flags: u32) -> vec4<f32> {
 fn specularity(uv: vec2<f32>) -> f32 {
     return textureSample(t_specularity, s_lin_clamp, uv).r;
 }
+
+fn reflection_probe(r: vec3<f32>, layer: i32, level: f32) -> vec4<f32> {
+    return textureSampleLevel(ent_probes, s_tex_clamp, r, layer, level);
+}

@@ -9,7 +9,7 @@
 use crate::game::host::GameHost;
 use crate::game::profile::Packer;
 use crate::game::slot::ClientSlot;
-use vcod_gsc::{Cx, Value};
+use vcod_gsc::{Cx, ErrorKind, Value};
 
 /// The separator before an argument the client substitutes into the key it
 /// follows (0x59797, 0x599e5).
@@ -21,7 +21,7 @@ const PART_SEP: char = '\u{14}';
 
 /// `Scr_ConstructMessageString`: a localized key joins with [`PART_SEP`], anything else as the
 /// game's [`Packer`] marks it. A player renders as his name with a `^7` colour reset (0x767d9).
-pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
+pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> Result<String, ErrorKind> {
     let mut out = String::new();
     // Retail opens with the flag set, so a message that opens with a number gets a leading `\x15`.
     let mut after_key = true;
@@ -39,14 +39,11 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
                 let text = match other {
                     Value::Entity(id) => match ClientSlot::of_entity(&host.ents, id) {
                         Some(s) => format!("{}^7", host.client_name(s.index())),
-                        // Retail raises "Entity is not a player" here; a
-                        // message is not worth killing the thread over.
-                        None => continue,
+                        None => return Err(ErrorKind::BadType("Entity is not a player")),
                     },
-                    _ => match cx.format_number(other) {
-                        Some(s) => s,
-                        None => continue,
-                    },
+                    _ => cx.format_number(other).ok_or_else(|| {
+                        ErrorKind::Custom(format!("cannot cast {} to string", other.type_name()))
+                    })?,
                 };
                 if text.is_empty() && packer == Packer::Cod4 {
                     continue;
@@ -71,7 +68,7 @@ pub fn construct(host: &GameHost, cx: &Cx, args: &[Value]) -> String {
     if after_key && packer == Packer::Cod1 {
         out.push(ARG_SEP);
     }
-    out
+    Ok(out)
 }
 
 #[cfg(test)]
@@ -95,7 +92,7 @@ mod tests {
         let host = host_with_client(&mut vm);
         let key = vm.with_cx(|cx| cx.intern_exact("MPSCRIPT_WINS"));
         assert_eq!(
-            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(key)])),
+            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(key)]).unwrap()),
             "MPSCRIPT_WINS\u{15}"
         );
         assert_eq!(
@@ -103,7 +100,8 @@ mod tests {
                 &host,
                 cx,
                 &[Value::Localized(key), Value::Entity(vcod_gsc::EntId(0, 0))]
-            )),
+            )
+            .unwrap()),
             "MPSCRIPT_WINS\u{15}vcod^7"
         );
     }
@@ -115,11 +113,13 @@ mod tests {
         let host = GameHost::new(&COD1_11, vec![String::new(); 2048]);
         let (a, b) = vm.with_cx(|cx| (cx.intern_exact("GAME_A"), cx.intern_exact("GAME_B")));
         assert_eq!(
-            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Int(25)])),
+            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Int(25)]).unwrap()),
             "GAME_A\u{15}25"
         );
         assert_eq!(
-            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::Localized(b)])),
+            vm.with_cx(
+                |cx| construct(&host, cx, &[Value::Localized(a), Value::Localized(b)]).unwrap()
+            ),
             "GAME_A\u{14}GAME_B\u{15}"
         );
         for (profile, two) in [
@@ -133,16 +133,29 @@ mod tests {
                     &host,
                     cx,
                     &[Value::Localized(a), Value::Int(1), Value::Int(2)]
-                )),
+                )
+                .unwrap()),
                 two,
                 "two arguments on {:?}",
                 profile.game
             );
+            let bad = [
+                Value::Undefined,
+                vm.with_cx(|cx| Value::Array(cx.new_array())),
+                Value::Entity(vcod_gsc::EntId(1, 0)),
+            ];
+            for v in bad {
+                let args = [Value::Localized(a), v];
+                let r = vm.with_cx(|cx| construct(&host, cx, &args));
+                assert!(r.is_err(), "{v:?} on {:?}", profile.game);
+            }
         }
         // `isalpha` in the C locale: letters past ASCII are no message.
         let accents = vm.with_cx(|cx| cx.intern_exact("\u{cf}\u{f0}"));
         assert_eq!(
-            vm.with_cx(|cx| construct(&host, cx, &[Value::Localized(a), Value::String(accents)])),
+            vm.with_cx(
+                |cx| construct(&host, cx, &[Value::Localized(a), Value::String(accents)]).unwrap()
+            ),
             "GAME_A\u{15}\u{cf}\u{f0}"
         );
     }

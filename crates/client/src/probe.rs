@@ -1357,9 +1357,8 @@ mod tests {
             delta_num: -1,
             snap_flags: 0,
             ps: PlayerState::null(p),
-            entities: [(70, obit)].into(),
+            entities: FromIterator::from_iter([(70, obit)]),
             clients: BTreeMap::new(),
-            valid: true,
         };
         let mut tracker = vcod_common::net::events::EventTracker::new();
         let obits: Vec<i32> = drain_v1(&mut tracker, &snap, p)

@@ -140,8 +140,8 @@ pub fn primitive(
         return Converted::Gap("unknown type");
     };
     let kind = match t {
-        // Retail lays an oriented sprite in its own plane; here it faces the camera.
-        ElemType::BillboardSprite | ElemType::OrientedSprite => Kind::Particle,
+        ElemType::BillboardSprite => Kind::Particle,
+        ElemType::OrientedSprite => Kind::OrientedParticle,
         ElemType::Tail => Kind::Tail,
         ElemType::Cloud => Kind::Cloud,
         ElemType::Model => Kind::Emitter,
@@ -467,14 +467,17 @@ fn emitter(
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
-    if d.elem_type == Some(ElemType::Model) {
-        use crate::fx::efx::Cod4ModelFrame;
-        em.cod4_model = Some(match d.flags & flags::RUN_MASK {
-            0 => Cod4ModelFrame::World,
-            flags::RUN_MASK => Cod4ModelFrame::Offset {
+    if matches!(
+        d.elem_type,
+        Some(ElemType::Model | ElemType::OrientedSprite)
+    ) {
+        use crate::fx::efx::Cod4Frame;
+        em.cod4_frame = Some(match d.flags & flags::RUN_MASK {
+            0 => Cod4Frame::World,
+            flags::RUN_MASK => Cod4Frame::Offset {
                 sphere: d.flags & flags::SPAWN_OFFSET_MASK == flags::SPAWN_OFFSET_SPHERE,
             },
-            _ => Cod4ModelFrame::Effect,
+            _ => Cod4Frame::Effect,
         });
     }
     if !em.emit_fx.is_empty() {

@@ -12,9 +12,10 @@ use bytemuck::{Pod, Zeroable};
 
 use super::cod2::{MaterialUniform, SunUniform, lightmap_weights, specularity_map};
 use super::dynamic::{InstanceRaw, Written};
-use super::gpu_caps::{MAX_BUCKETS, MAX_PROBES};
+use super::gpu_caps::{MAX_BUCKETS, MAX_PROBES, MAX_SAMPLERS};
 use super::image_buckets::{FixedImage, ImageBuckets, Shape, Usage};
 use super::stage::StageParams;
+use crate::texture_settings::{TexSamplers, TextureSettings};
 
 /// `prelude.wgsl`: the directives every shader that reads the group opens with.
 const PRELUDE: &str = include_str!("../prelude.wgsl");
@@ -303,6 +304,8 @@ pub struct Tables {
     pub grid_weights: wgpu::TextureView,
     pub model_volume: wgpu::TextureView,
     pub ent_volume: wgpu::TextureView,
+    /// [`TexSamplers::all`].
+    samplers: Vec<wgpu::Sampler>,
     black: Blacks,
     /// Probes the group was built with.
     bound_probes: usize,
@@ -375,6 +378,10 @@ impl Tables {
             grid_weights: black.cube_array.clone(),
             model_volume: black.volume.clone(),
             ent_volume: black.volume.clone(),
+            samplers: TexSamplers::new(device, &TextureSettings::default().filter)
+                .all()
+                .cloned()
+                .collect(),
             group: placeholder_group(device),
             layout,
             images,
@@ -395,6 +402,11 @@ impl Tables {
         }
         self.probes.push(view);
         self.probes.len() as u32 - 1
+    }
+
+    pub fn set_samplers(&mut self, samplers: &TexSamplers) {
+        self.samplers = samplers.all().cloned().collect();
+        self.stale = true;
     }
 
     pub fn set_plain(&mut self, which: Plain, view: wgpu::TextureView) {
@@ -430,6 +442,7 @@ impl Tables {
     fn rebuild(&mut self, device: &wgpu::Device) {
         let buckets = self.images.views();
         let probes: Vec<&wgpu::TextureView> = self.probes.iter().collect();
+        let samplers: Vec<&wgpu::Sampler> = self.samplers.iter().collect();
         let ent_records = self.ent_records.borrow();
         fn buf(binding: u32, b: &wgpu::Buffer) -> wgpu::BindGroupEntry<'_> {
             wgpu::BindGroupEntry {
@@ -467,6 +480,10 @@ impl Tables {
                 view(11, &self.grid_weights),
                 view(12, &self.model_volume),
                 view(13, &self.ent_volume),
+                wgpu::BindGroupEntry {
+                    binding: 14,
+                    resource: wgpu::BindingResource::SamplerArray(&samplers),
+                },
             ],
         });
         self.bound_probes = probes.len();
@@ -588,6 +605,11 @@ fn make_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
             texture(11, D::CubeArray, None),
             texture(12, D::D3, None),
             texture(13, D::D3, None),
+            wgpu::BindGroupLayoutEntry {
+                visibility: stages,
+                count: NonZeroU32::new(MAX_SAMPLERS),
+                ..super::gpu_util::filtering_sampler(14)
+            },
         ],
     })
 }
@@ -633,6 +655,7 @@ mod tests {
     #[test]
     fn wgsl_fixed_handles_match_rust() {
         use super::super::image_buckets::{LIGHTMAP_WEIGHTS, SPECULARITY};
+        use vcod_common::material::TexFilter;
         let src = [PRELUDE, TABLES].concat();
         let module = naga::front::wgsl::parse_str(&src).unwrap();
         let value = |name: &str| {
@@ -646,6 +669,8 @@ mod tests {
         };
         assert_eq!(value("IMG_LIGHTMAP_WEIGHTS"), LIGHTMAP_WEIGHTS.0);
         assert_eq!(value("IMG_SPECULARITY"), SPECULARITY.0);
+        let probe = 4 * TexSamplers::row(TexFilter::Aniso2Trilinear) + 3;
+        assert_eq!(value("S_PROBE") as usize, probe);
     }
 
     /// Naga 31 does not check derivative uniformity in a fragment stage; this
@@ -776,7 +801,7 @@ struct Out { @builtin(position) pos: vec4<f32>, @location(0) @interpolate(flat) 
 }
 @fragment fn fs(o: Out) -> @location(0) vec4<f32> {
     let l = lighting[o.rec];
-    var c = img(l.pages.x, samp, vec2<f32>(0.5)) * f32(img_levels(l.pages.x));
+    var c = img(l.pages.x, samplers[l.pages.x >> 28u], vec2<f32>(0.5));
     c += textureSample(probes[l.probe], samp, vec3<f32>(1.0, 0.0, 0.0));
     c += textureSample(ent_probes, samp, vec3<f32>(1.0, 0.0, 0.0), 0);
     c += textureSample(grid_weights, samp, vec3<f32>(1.0, 0.0, 0.0), 0);

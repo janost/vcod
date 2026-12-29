@@ -1842,6 +1842,9 @@ impl Renderer {
             BitsMap::with_capacity_and_hasher(d.instances.len(), Default::default());
         if let Some(c2) = &d.cod2_light {
             // CoD2: a lit model's light set is its grid sample
+            let level = &self.level;
+            let points =
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights);
             for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
                 if !d.models[*model].lit {
                     raw.light_set = 0;
@@ -1849,7 +1852,7 @@ impl Renderer {
                 }
                 let key = origin.to_array().map(f32::to_bits);
                 raw.light_set = *seen.entry(key).or_insert_with(|| {
-                    sets.push(c2.entity_set(*origin, self.identity_light));
+                    sets.push(c2.entity_set(*origin, self.identity_light, &points));
                     sets.len() as u32 - 1
                 });
             }

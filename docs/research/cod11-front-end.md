@@ -3229,7 +3229,12 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   - w: the text's width (display context `+0x14`, UI syscall `0x43`);
   - h: the font's height at the item's scale (`+0x18`, syscall `0x44`);
   - x: `textalignx` (`+0xd8`) less the width (right aligned) or half of it
-    (centred), an owner draw's width adding its own (`+0xc8`);
+    (centred), an owner draw's width adding its own (`+0xc8`,
+    `UI_OwnerDrawWidth` `0x40008d40`): the shown text's for ids 200, 205, 220,
+    222 and 250, the refresh date cvar's for 247, and 0 for every other, the
+    game types 245 and 253 among them. 1.5 (`0x40009155`) has the same six
+    cases, UO (`0x4000a1a5`) 251 too, CoD2 (Mac 0x1534e8) no 200. VERIFIED
+    (the jump tables; CoD2's decompile);
   - y: `textaligny` (`+0xdc`).
 
   `ToWindowCoords` (`0x40013b70`) then adds the border size (`+0x44`) to
@@ -3502,6 +3507,17 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   4 (`0x53a2df`..`0x53a316`). VERIFIED (asm). That `0x532120` is the top
   and bottom and `0x532040` the sides is INFERRED (the call order matching
   1.1's `drawRect`).
+- A border moves what is inside it. The menu's placement (`0x4000fd50`; cgame
+  `0x30041060`) adds the menu's `bordersize` to its origin when the menu has a
+  border, and `Item_SetScreenCoords` (`0x4000fd00`; cgame `0x30041010`) adds
+  the item's when the item has one. CoD2 does the same (Mac `Menu_UpdatePosition`
+  0x192720 and `Item_SetScreenCoords` 0x192612). VERIFIED (decompile). So a
+  stock bordered button in a bordered menu sits 2 units right of and below the
+  sum of the two rects.
+- `Menu_PostParse` (`0x4000fe30`) gives a menu with `fullscreen` the rect
+  `0 0 640 480` whatever its own says, before the placement. CoD2 does the same
+  (Mac 0x1a8c56). VERIFIED (decompile). `joinserver.menu` (1.1, 1.5, UO) says
+  `rect 1 0 640 480` and shows at 0.
 - Stock menus use types 0 and 1 (1.1 `pak0.pk3`; `UI_BUTTON_BORDER` is 1);
   the one `border 4` sits in `ui_mp/multi.menu` inside a comment. 1.5 and
   UO add `UI_TAB_BORDER`, also 1. VERIFIED (the paks).

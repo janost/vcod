@@ -17,6 +17,7 @@ use vcod_common::ui_menu::{
 use super::browser::{Source, Status};
 use super::feeder::List;
 use super::input::contains;
+use super::options::UI_KEYBINDSTATUS;
 use super::scan::{NOBODY_LOCAL, REFRESH_FAILED};
 use super::{
     ITEM_ALIGN_CENTER2, ITEM_TYPE_UPREDITFIELD, UI_GLINFO, UI_JOINGAMETYPE, UI_NETGAMETYPE,
@@ -31,27 +32,17 @@ use crate::voice_meter::UI_RECORDLEVEL;
 
 impl Ui {
     /// Left edge and baseline on the 640 grid (`Item_SetTextExtents`
-    /// 0x40013bb0, `ToWindowCoords` 0x40013b70). An owner draw's value width
-    /// counts in the shift.
-    pub(crate) fn text_origin(
-        item: &UiItem,
-        label_w: f32,
-        value_w: f32,
-        empty: bool,
-    ) -> (f32, f32) {
-        let b = if item.border != 0 {
-            item.border_size
-        } else {
-            0.0
-        };
+    /// 0x40013bb0, `ToWindowCoords` 0x40013b70).
+    pub(crate) fn text_origin(item: &UiItem, label_w: f32, empty: bool) -> (f32, f32) {
+        let b = item.border_inset();
         let x = item.rect[0] + item.text_align_x + b;
         let y = item.rect[1] + item.text_align_y + b;
         // An owner draw with no label draws at `textalignx` whatever its
         // alignment (`UI_OwnerDraw`'s `rect.x + text_x`).
         let left = match item.text_align {
             _ if empty => x,
-            ITEM_ALIGN_RIGHT => x - label_w - value_w,
-            ITEM_ALIGN_CENTER => x - (label_w + value_w) / 2.0,
+            ITEM_ALIGN_RIGHT => x - label_w,
+            ITEM_ALIGN_CENTER => x - label_w / 2.0,
             _ => x,
         };
         (left, y)
@@ -196,7 +187,7 @@ impl Ui {
                     true => p.wrap_lines(&label, item),
                     false => Vec::new(),
                 };
-                let (mut left, mut y) = Self::text_origin(item, label_w, value_w, label.is_empty());
+                let (mut left, mut y) = Self::text_origin(item, label_w, label.is_empty());
                 // Where the label's width ends, which a value follows.
                 let mut label_end = label_w;
                 if paints_text(item) {
@@ -613,7 +604,14 @@ fn text_extents(item: &UiItem, kept: Option<[f32; 4]>, widths: TextWidths) -> [f
         return r;
     }
     let w = widths.label as i32;
+    // `UI_OwnerDrawWidth` (0x40008d40) is 0 for the game types; of what it knows, these show
+    // a text here.
+    let measured = matches!(
+        item.ownerdraw,
+        UI_NETSOURCE | UI_SERVERREFRESHDATE | UI_KEYBINDSTATUS
+    );
     let extra = if item.kind == ITEM_TYPE_OWNERDRAW
+        && measured
         && matches!(align, ITEM_ALIGN_CENTER | ITEM_ALIGN_RIGHT)
     {
         widths.value as i32
@@ -630,11 +628,7 @@ fn text_extents(item: &UiItem, kept: Option<[f32; 4]>, widths: TextWidths) -> [f
         ITEM_ALIGN_CENTER | ITEM_ALIGN_CENTER2 => total / 2,
         _ => 0,
     };
-    let b = if item.border != 0 {
-        item.border_size
-    } else {
-        0.0
-    };
+    let b = item.border_inset();
     [
         item.rect[0] + item.text_align_x - shift as f32 + b,
         item.rect[1] + item.text_align_y + b,
@@ -838,7 +832,7 @@ impl Painter<'_> {
         } else {
             rect_w.trunc()
         };
-        let (x0, mut y) = Ui::text_origin(item, 0.0, 0.0, true);
+        let (x0, mut y) = Ui::text_origin(item, 0.0, true);
         let step = self.height(scale) + 5.0;
         let shown = text.replace('\r', " ");
         let mut lines = Vec::new();
@@ -1268,12 +1262,23 @@ mod tests {
         let owner = UiItem {
             kind: ITEM_TYPE_OWNERDRAW,
             text: "Source:".into(),
+            ownerdraw: UI_NETSOURCE,
             ..item.clone()
         };
         assert_eq!(
             text_extents(&owner, Some(r), widths(30.0, 21.0, 0.0))[0],
             140.0 - 25.0
         );
+        // The game types' width is 0, so their label keeps its column.
+        for ownerdraw in [UI_JOINGAMETYPE, UI_NETGAMETYPE] {
+            let game_type = UiItem {
+                ownerdraw,
+                text_align: ITEM_ALIGN_RIGHT,
+                ..owner.clone()
+            };
+            let left = text_extents(&game_type, None, widths(30.0, 21.0, 0.0))[0];
+            assert_eq!(left, 140.0 - 30.0);
+        }
         // A centred edit field with a cvar halves its cvar text too.
         let field = UiItem {
             kind: ITEM_TYPE_EDITFIELD,

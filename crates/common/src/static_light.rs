@@ -1276,6 +1276,7 @@ mod tests {
         assert!(l.lights.is_empty());
     }
 
+    /// A player on mp_carentan's open ground gets the sky pair and the sun.
     #[test]
     fn carentan_entity_pick() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1285,24 +1286,13 @@ mod tests {
             .resolve_map("mp_carentan")
             .expect("a stock map every install ships");
         let bsp = bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        let Some((origin, _)) = bsp::find_spawn(&bsp.entities) else {
-            return;
-        };
-        let mut s = StaticLighting::new(&bsp);
+        let (origin, _) = bsp::find_spawn(&bsp.entities).expect("a spawn");
         let at = Vec3::from_array(origin) + Vec3::Z * 32.0;
-        let l = s.entity_lights(at, &[]);
-        assert!(!l.lights.is_empty(), "no lights at {at}");
+        let l = StaticLighting::new(&bsp).entity_lights(at, &[]);
         assert!(l.lights.len() <= MAX_ENT_LIGHTS);
-        let t = std::time::Instant::now();
-        let n = 2000;
-        for i in 0..n {
-            let p = at + Vec3::new((i % 40) as f32 * 4.0, (i / 40) as f32 * 4.0, 0.0);
-            std::hint::black_box(s.entity_lights(p, &[]));
-        }
-        eprintln!(
-            "entity pick: {:.2} us each",
-            t.elapsed().as_secs_f64() * 1e6 / n as f64
-        );
+        let kinds: Vec<u32> = l.lights.iter().map(|(l, _)| l.kind).collect();
+        assert!(kinds.contains(&1), "no sun at {at}: {kinds:?}");
+        assert!(kinds.contains(&KIND_SKY), "no sky at {at}: {kinds:?}");
     }
 
     /// `vc_shadows` reads the default `diffuseFraction` split.

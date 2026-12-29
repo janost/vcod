@@ -574,43 +574,44 @@ fn mp_carentan_wire_matches_retail() {
     );
 }
 
-/// The gametype captures, `<map>-<tag>-{spec,join}.bin`: each with the seed
-/// whose `randomInt(2)` draws retail's team, its gametype and its run.
 const KILL: Run = Run {
     secs: 15,
     msgs: 240,
     kill_ms: Some(5000),
 };
-const GAMETYPES: &[(&str, &str, &str, u64, Run)] = &[
-    ("mp_toujane", "tdm", "tdm", 3, PLAIN),
-    ("mp_toujane", "sd", "sd", 1, PLAIN),
-    ("mp_toujane", "ctf", "ctf", 1, PLAIN),
-    ("mp_toujane", "hq", "hq", 3, PLAIN),
-    ("mp_toujane", "tdm-kill", "tdm", 3, KILL),
-    ("mp_toujane", "sd-kill", "sd", 1, KILL),
-    ("mp_carentan", "tdm", "tdm", 1, PLAIN),
-    ("mp_carentan", "sd", "sd", 3, PLAIN),
-    ("mp_carentan", "ctf", "ctf", 3, PLAIN),
-    ("mp_carentan", "hq", "hq", 3, PLAIN),
-    ("mp_burgundy", "dm", "dm", 1, PLAIN),
-    ("mp_burgundy", "sd", "sd", 1, PLAIN),
-];
 
-#[test]
-fn gametypes_wire_matches_retail() {
-    let dir = vcod_common::manifest_path!("/tests/fixtures/cod2-wire");
-    for &(map, tag, gametype, seed, run) in GAMETYPES {
-        let read = |side: &str| std::fs::read(format!("{dir}/{map}-{tag}-{side}.bin")).unwrap();
-        check(
-            map,
-            gametype,
-            &format!("{map} {tag}"),
-            &read("spec"),
-            &read("join"),
-            seed,
-            run,
-        );
-    }
+/// One test per gametype capture, `<map>-<tag>-{spec,join}.bin`: each with the seed whose
+/// `randomInt(2)` draws retail's team, its gametype and its run.
+macro_rules! gametype_captures {
+    ($($name:ident: $map:literal $tag:literal $gametype:literal $seed:literal $run:ident;)*) => {$(
+        #[test]
+        fn $name() {
+            check(
+                $map,
+                $gametype,
+                concat!($map, " ", $tag),
+                include_bytes!(concat!("../../tests/fixtures/cod2-wire/", $map, "-", $tag, "-spec.bin")),
+                include_bytes!(concat!("../../tests/fixtures/cod2-wire/", $map, "-", $tag, "-join.bin")),
+                $seed,
+                $run,
+            );
+        }
+    )*};
+}
+
+gametype_captures! {
+    mp_toujane_tdm_wire_matches_retail: "mp_toujane" "tdm" "tdm" 3 PLAIN;
+    mp_toujane_sd_wire_matches_retail: "mp_toujane" "sd" "sd" 1 PLAIN;
+    mp_toujane_ctf_wire_matches_retail: "mp_toujane" "ctf" "ctf" 1 PLAIN;
+    mp_toujane_hq_wire_matches_retail: "mp_toujane" "hq" "hq" 3 PLAIN;
+    mp_toujane_tdm_kill_wire_matches_retail: "mp_toujane" "tdm-kill" "tdm" 3 KILL;
+    mp_toujane_sd_kill_wire_matches_retail: "mp_toujane" "sd-kill" "sd" 1 KILL;
+    mp_carentan_tdm_wire_matches_retail: "mp_carentan" "tdm" "tdm" 1 PLAIN;
+    mp_carentan_sd_wire_matches_retail: "mp_carentan" "sd" "sd" 3 PLAIN;
+    mp_carentan_ctf_wire_matches_retail: "mp_carentan" "ctf" "ctf" 3 PLAIN;
+    mp_carentan_hq_wire_matches_retail: "mp_carentan" "hq" "hq" 3 PLAIN;
+    mp_burgundy_dm_wire_matches_retail: "mp_burgundy" "dm" "dm" 1 PLAIN;
+    mp_burgundy_sd_wire_matches_retail: "mp_burgundy" "sd" "sd" 1 PLAIN;
 }
 
 /// `WIRE_GT_DIR=<dir> WIRE_GT="<tag>.."` reads `<dir>/<WIRE_MAP>-<tag>-{spec,join}.bin`

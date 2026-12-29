@@ -49,6 +49,7 @@ impl App {
             clock,
             last_loop_snap,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             drawn_pos,
             drawn_vehicle_angles,
@@ -165,6 +166,7 @@ impl App {
             weapons,
             scene,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             &mut muzzles,
             &mut muzzle_poses,
@@ -181,7 +183,7 @@ impl App {
         let (screen_w, screen_h) = r.screen_size();
 
         let no_clients = BTreeMap::new();
-        let no_entities = BTreeMap::new();
+        let no_entities = vcod_common::net::snapshot::EntityMap::new();
         let newest = net.snapshots().newest();
         let entity_origin = |num: i32| {
             let num = u32::try_from(num).ok()?;
@@ -1210,6 +1212,7 @@ impl LiveCx<'_> {
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
         looped_fx: &mut fx::looped::LoopedFx,
+        missile_trails: &mut fx::missile_trails::MissileTrails,
         vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
         muzzles: &mut HashMap<u32, (Vec3, Vec3)>,
         muzzle_poses: &mut HashMap<u32, fx::sim::TagPose>,
@@ -1222,6 +1225,7 @@ impl LiveCx<'_> {
         shock: play::shock::ShockFrame,
     ) -> (bool, f32, Vec3, Vec3, Vec3, Instant) {
         let Tick {
+            dt,
             time,
             local_ms,
             aspect,
@@ -1232,6 +1236,7 @@ impl LiveCx<'_> {
             p,
             client_num,
             ps_client,
+            demo,
             pm_type,
             skip_num,
             ..
@@ -1265,6 +1270,7 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
+        view.clip_lead_ms = if demo { f64::from(dt) * 1000.0 } else { 0.0 };
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_f32("cg_drawGun") as i32);
         let (mut vm_draw, fov) =
             view.frame(cg_fov, weapons, view_ps.as_ref(), local_ms, gun, world_up);
@@ -1370,15 +1376,26 @@ impl LiveCx<'_> {
             let sounds = self.fx.spawn(self.fs, play.path, at, time);
             self.audio.play_fx(self.fs, sounds);
         }
-        // `ET_FX` off the drawn snapshot (`CG_FX`, cgame
-        // 0x3001cf20), on the drawn server time.
+        // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
+        // entities are drawn, `cg.nextSnap`, on the drawn server time.
         if let Some(t) = render_time
-            && let Some((a, _)) = net.snapshots().two_for_time(t)
+            && let Some((_, b)) = net.snapshots().two_for_time(t)
         {
-            for play in looped_fx.frame(a, p, t, cam.pos, net.configstrings()) {
+            for play in looped_fx.frame(b, p, t, cam.pos, net.configstrings()) {
                 let sounds = self
                     .fx
                     .spawn_marked(self.fs, &play.path, play.at, None, time, true);
+                self.audio.play_fx(self.fs, sounds);
+            }
+            let slot = fx::registry::BOLT_MISSILE;
+            let tag = fx::registry::bolt_tag(&[], &p.cs, slot).expect("a fixed tag");
+            let trails = missile_trails.frame(b, p, weapons, |n| scene.tag_pose(self.fs, n, tag));
+            for (entity, path, pose) in trails {
+                let bolt = fx::sim::TagBolt { entity, slot };
+                let from = scene.drawn_origin(entity);
+                let sounds = self
+                    .fx
+                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, from);
                 self.audio.play_fx(self.fs, sounds);
             }
         }

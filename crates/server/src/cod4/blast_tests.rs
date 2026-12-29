@@ -11,7 +11,7 @@ use vcod_common::net::msg::EsField;
 use vcod_gsc::{EntId, Value};
 
 use super::test_harness::{Probe, side};
-use super::test_harness::{kill, ours_hooked};
+use super::test_harness::{RUN_MS, kill, ours_hooked, ours_set_up};
 use super::*;
 use crate::game::cod4::level::Cod4Level;
 use crate::game::cod4::missile::ev;
@@ -20,13 +20,14 @@ use crate::game::cod4::missile::ev;
 const ACT_MS: i32 = 47_450;
 
 /// Runs the kill pair with the shooter (slot 1) holding still from its
-/// spawn and `act` called on every tick from [`ACT_MS`] on.
-fn run(act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
-    run_held(&[1], act)
+/// spawn and `act` called on every tick from [`ACT_MS`] on, to `until`: the
+/// end of the act's log, or [`RUN_MS`] where it kills, over the death scripts.
+fn run(until: i32, act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
+    run_held(&[1], until, act)
 }
 
 /// [`run`] with each slot in `held` holding still from the shooter's spawn.
-fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
+fn run_held(held: &[usize], until: i32, act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
     let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
@@ -51,7 +52,8 @@ fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<
             act(level, svs);
         }
     };
-    let (_, aborts, _) = ours_hooked(&install, &cs0, None, &[], &mut hook);
+    let classes = ["mr {sid} 15 assault_mp,0"; 2];
+    let (_, aborts, _) = ours_set_up(&install, &cs0, &[], classes, None, &[], until, &mut hook);
     assert!(aborts.is_empty(), "{aborts:?}");
     Some(())
 }
@@ -75,12 +77,18 @@ fn seen(level: &Cod4Level, id: EntId, svs: i32) -> Option<Seen> {
 
 /// Fires `weapon` from the shooter at `ACT_MS`, `from` the target's
 /// origin moving at `vel`, and logs the missile every tick until it is
-/// gone, with the target's health.
-fn flight(weapon: &str, from: Vec3, vel: Vec3, fuse_ms: i32) -> Option<(Vec<Seen>, Vec<i32>)> {
+/// gone, with the target's health, to `until`.
+fn flight(
+    weapon: &str,
+    from: Vec3,
+    vel: Vec3,
+    fuse_ms: i32,
+    until: i32,
+) -> Option<(Vec<Seen>, Vec<i32>)> {
     let mut id = None;
     let mut log = Vec::new();
     let mut health = Vec::new();
-    run(&mut |level, svs| {
+    run(until, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(1, weapon, ps.origin + from, vel, fuse_ms);
@@ -115,6 +123,7 @@ fn a_dud_at_rest_changes_to_a_dud() {
         Vec3::new(80.0, 0.0, 60.0),
         Vec3::new(0.0, 0.0, -300.0),
         0,
+        ACT_MS + 1_000,
     ) else {
         return;
     };
@@ -138,7 +147,7 @@ fn a_deleted_frag_neither_flies_nor_bursts() {
     let mut rows_after = Vec::new();
     let mut bursts = 0;
     let mut health = 0;
-    let done = run(&mut |level, svs| {
+    let done = run(ACT_MS + 2_050, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(
@@ -180,6 +189,7 @@ fn a_frag_bounces_off_a_body_as_off_flesh() {
         Vec3::new(-60.0, 0.0, 40.0),
         Vec3::new(600.0, 0.0, 0.0),
         3_000,
+        RUN_MS,
     ) else {
         return;
     };
@@ -207,7 +217,7 @@ fn a_smoke_grenade_bursts_only_on_the_ground() {
     let mut id = None;
     let mut grounds = Vec::new();
     let mut clouds = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 2_000, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(
@@ -258,7 +268,7 @@ const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 
 fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     let mut origin = None;
     let mut left = (0, 0);
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         let h = &mut level.rt.host;
         left = (
             left.0.max(h.blast_noises.len()),
@@ -289,7 +299,7 @@ fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
     let mut got = Vec::new();
     let mut id = None;
     let mut health = 0;
-    run(&mut |level, svs| {
+    run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.rest_grenade_for_test(1, "claymore_mp", ps.origin + off, 0);
@@ -323,7 +333,7 @@ fn a_claymore_blasts_only_inside_its_cone() {
     ];
     let mut ids = Vec::new();
     let mut got = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 500, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             ids = offsets
@@ -364,7 +374,7 @@ fn a_flashbang_shares_out_by_distance_and_view() {
         Vec3::new(60.0, 0.0, 20.0),
     ];
     let mut got = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 5_000, &mut |level, svs| {
         let k = (svs - ACT_MS) / 1_000;
         if (svs - ACT_MS) % 1_000 != 0 || k as usize >= offsets.len() {
             return;
@@ -515,7 +525,7 @@ fn a_car_hides_a_player_from_a_claymores_cone_trace() {
     let at = feet + Vec3::new(180.0, 0.0, 20.0);
     let mut mine = None;
     let mut shares = Vec::new();
-    let ran = run_held(&[0, 1], &mut |level, svs| {
+    let ran = run_held(&[0, 1], ACT_MS + 250, &mut |level, svs| {
         if svs == ACT_MS {
             stand_at(level, 0, feet);
             mine = level.rest_grenade_for_test(1, "claymore_mp", at, 0);
@@ -588,7 +598,7 @@ fn rounds_meet_a_c4_and_set_it_off() {
     let mut c4s = Vec::new();
     let mut hits = Vec::new();
     let mut gone = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let floor = level.pm_state(0).map(|ps| ps.origin);
         if svs == ACT_MS {
             let at = floor.unwrap();
@@ -630,7 +640,7 @@ fn a_frag_meets_another_players_c4_but_not_its_throwers() {
     // Where each frag first turned back up, over the C4's origin.
     let mut bounce = [None; 2];
     let mut health = vec![Value::Undefined, Value::Undefined];
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let at = level.pm_state(0).unwrap().origin;
             // The shooter's own C4, then the target's.
@@ -726,7 +736,7 @@ fn a_frag_beside_a_c4_sets_it_off() {
     let mut c4 = None;
     let mut hits = Vec::new();
     let mut gone = None;
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let floor = level.pm_state(0).map(|ps| ps.origin);
         if svs == ACT_MS {
             let at = floor.unwrap() + Vec3::new(0.0, -60.0, 1.5);
@@ -765,7 +775,7 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
     let mut set = None;
     let mut at_blast = Vec::new();
     let mut later = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let b_at = level.pm_state(0).unwrap().origin + Vec3::new(0.0, -60.0, 1.5);
             let a_at = b_at + Vec3::new(0.0, -40.0, 0.0);
@@ -821,7 +831,7 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
 fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
     let mut set = None;
     let mut met = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         let at = |x: f32, y: f32| Vec3::new(x, y, 280.329);
         if svs == ACT_MS {
             let shield = level.rest_grenade_for_test(0, "c4_mp", at(-208.0, 2324.72), 0);
@@ -881,7 +891,7 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     let mut hits = Vec::new();
     let mut others = Vec::new();
     let mut gone = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let ps = level.pm_state(1).unwrap();
         let eye = crate::game::cod4::combat::view_origin(&ps, svs);
         let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
@@ -994,7 +1004,7 @@ fn a_knife_meets_a_sedan_as_retails_did() {
     let (origin, view) = take.gunner;
     let mut car = None;
     let mut swings = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         if svs == ACT_MS {
             stand_at_view(level, 1, origin, view);
             let model = "vehicle_80s_sedan1_red_destructible_mp";
@@ -1077,7 +1087,7 @@ fn a_knife_meets_a_sedan_as_retails_did() {
 #[test]
 fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
     let mut met = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let o = level.pm_state(0).unwrap().origin;
             level.set_view_pos(1, [o.x - 40.0, o.y, o.z + 60.0], [20.0, 0.0, 0.0]);
@@ -1280,7 +1290,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
         let mut killed = None;
         let mut bad = Vec::new();
         let mut damage = Vec::new();
-        let ran = run_held(&[0, 1], &mut |level, svs| {
+        let ran = run_held(&[0, 1], RUN_MS, &mut |level, svs| {
             if svs == ACT_MS {
                 // The probe's test clients wear the body alone, no head.
                 for s in 0..2 {
@@ -1446,7 +1456,7 @@ fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
     let above = ground + Vec3::new(0.0, 0.0, 64.0);
     let mut first = None;
     let mut idle = Vec::new();
-    let ran = run_held(&[0], &mut |level, svs| {
+    let ran = run_held(&[0], RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             assert_eq!(level.kill_command(0), None);
             first = Some(level.level_time() + 500);

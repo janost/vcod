@@ -175,7 +175,7 @@ pub fn direct_replay(
 /// Every snapshot the client took, by server time: its entities.
 pub type SnapEntities = Vec<(
     i32,
-    std::collections::BTreeMap<u32, vcod_common::net::msg::EntityState>,
+    vcod_common::net::snapshot::EntityMap<vcod_common::net::msg::EntityState>,
 )>;
 
 /// [`direct_replay`] with the client spawned at the point nearest the capture's

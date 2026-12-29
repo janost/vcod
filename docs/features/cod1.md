@@ -215,7 +215,9 @@ Rendering and sound:
   shader scripts, sun disc and fog included. Water moves and reflects as
   on a GeForce 3 or 4. Lamp glows face the camera
   (`autosprite`), flags flap, and a `.sun` file's flare, glare and blind
-  follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
+  follow the sun's visibility; `r_drawSun 0` hides the sun. A
+  server's `r_fastsky 1` swaps the sky for a flat colour until the
+  connection ends. `corona`
   entities glow around their lamps seen from below. `r_flares 2` (a
   cheat) adds a flare on every dynamic light.
 - Culls with retail's cells, portals and occluders, and drops the world

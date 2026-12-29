@@ -178,8 +178,9 @@ pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The world's target with `vc_hdr 1`: framebuffer units that pass 1.0,
 /// tonemapped back into `SCENE_FORMAT` before the HUD (crate::post).
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model.
-const CAMERA_FLOATS: usize = 52;
+/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model; then the point lights
+/// cod2_world.wgsl alone reads.
+const CAMERA_FLOATS: usize = 84;
 const CAMERA_BYTES: u64 = (CAMERA_FLOATS * 4) as u64;
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -465,6 +466,8 @@ pub struct Renderer {
     /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
     /// sun's flare (0x4e84d0); the washes still fade.
     pub(crate) draw_sun: bool,
+    /// CoD1's `r_fastsky`: the sky stage draws the sun alone (0x4e84d0).
+    pub(crate) fast_sky: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -798,14 +801,14 @@ impl Renderer {
 
         let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera uniform"),
-            // proj + time + eye/fog tail + view forward + model, matching
-            // Camera in shader.wgsl; the other modules read a prefix
+            // Camera in cod2_world.wgsl; the other modules read a prefix
             size: CAMERA_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
-        let tex_samplers = TexSamplers::new(&device, textures.filter);
+        let tex_samplers = TexSamplers::new(&device, &textures.filter);
+        tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(
@@ -1137,6 +1140,7 @@ impl Renderer {
             flare_queries,
             zfar: 0.0,
             draw_sun: true,
+            fast_sky: false,
             sky_drawn: false,
             hud,
             hud_pass,

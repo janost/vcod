@@ -209,6 +209,8 @@ pub struct Cod1Module {
     /// Each dropped `re` objective's start and the level time it was first
     /// seen lying away from it (`crate::bots::ReObjView::returns`).
     pub(super) bot_re_drops: Vec<([f32; 3], i32)>,
+    /// [`bot_world::pickup_reach`] at each objective's middle, kept while the brushes hold still.
+    pub(super) bot_re_reach: Option<bot_world::PickupReaches>,
     /// [`Server::test_script_set_origin`]'s ops, queued once the tick's
     /// moves have run.
     pub(super) test_sim_ops: Vec<(usize, crate::game::host::SimOp)>,
@@ -245,6 +247,7 @@ impl Cod1Module {
             bot_lob_models: Vec::new(),
             bot_lobs: Default::default(),
             bot_re_drops: Vec::new(),
+            bot_re_reach: None,
             test_sim_ops: Vec::new(),
         }
     }
