@@ -13,10 +13,11 @@ use vcod_common::net::events::byte_to_dir;
 
 use crate::cod4_audio::WeaponAv;
 use crate::fx::efx::{self, Effect};
-use crate::fx::sim::{FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose};
+use crate::fx::sim::{FxLight, FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose};
 use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::vis::Frustum;
 
 /// Configstring `CS_EFFECT_NAMES` (cod4-handshake.md 5): effect `n` of
 /// `EV_PLAY_FX` is slot `1598 + n`.
@@ -41,6 +42,8 @@ const MAX_LOOPERS: usize = 1024;
 const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
 /// Seconds: a longer update of `FX_SpawnLoopingElems` starts its spawns late.
 const CATCH_UP_S: f64 = 0.128;
+/// Two times on the fx clock this near are the same millisecond: its seconds round.
+const SAME_MS_S: f64 = 1e-6;
 
 /// As the fx system's chains name effect `name` (`efx::chained_path`); asset names are case-blind
 /// (`FX_Register`).
@@ -906,7 +909,7 @@ impl Cod4Effects {
             }
             while l.next < l.spec.count {
                 let t = l.begin + l.spec.spawn_s(l.next);
-                if t > now.min(l.parent.stop) {
+                if t > now.min(l.parent.stop) + SAME_MS_S {
                     break;
                 }
                 if left == 0 {
@@ -914,7 +917,7 @@ impl Cod4Effects {
                     l.next = due.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t));
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t.min(now)));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
@@ -2223,6 +2226,25 @@ impl Cod4Effects {
     }
 }
 
+/// The lights 1.7 draws of a frame's (0x60b620, 0x634db0; cod4-world.md 3.7): those with a part of
+/// their sphere in the view, past `limit` the ones nearest to `eye` by their own radius.
+pub fn drawn_lights(
+    mut lights: Vec<FxLight>,
+    eye: Vec3,
+    view_proj: glam::Mat4,
+    limit: usize,
+) -> Vec<FxLight> {
+    let view = Frustum::from_view_proj(view_proj);
+    lights.retain(|l| {
+        let p = Vec3::from(l.pos);
+        l.radius > 0.0 && view.planes.iter().all(|(n, d)| n.dot(p) + d >= -l.radius)
+    });
+    let radii = |l: &FxLight| Vec3::from(l.pos).distance(eye) / l.radius;
+    lights.sort_by(|a, b| radii(a).total_cmp(&radii(b)));
+    lights.truncate(limit);
+    lights
+}
+
 /// `CG_StartShakeCamera`: `lerp.u.earthquake` is float scale, float radius, int duration ms
 /// (cod4-effects.md 7).
 pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
@@ -2243,6 +2265,35 @@ pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
 mod tests {
     use super::*;
     use vcod_common::fguard;
+
+    #[test]
+    fn a_far_explosion_keeps_its_light_beside_near_sparks() {
+        let view = crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, 80.0, 4.0 / 3.0);
+        let light = |x: f32, radius: f32| FxLight {
+            pos: [x, 0.0, 0.0],
+            radius,
+            rgb: [1.0; 3],
+        };
+        let kept = |lights: Vec<FxLight>, limit: usize| -> Vec<(f32, f32)> {
+            let l = drawn_lights(lights, Vec3::ZERO, view, limit);
+            l.iter().map(|l| (l.pos[0], l.radius)).collect()
+        };
+        let frame = || {
+            vec![
+                light(-300.0, 200.0),
+                light(100.0, 35.0),
+                light(150.0, 35.0),
+                light(-50.0, 200.0),
+                light(200.0, 0.0),
+                light(1500.0, 1750.0),
+            ]
+        };
+        let (behind, helicopter) = ((-50.0, 200.0), (1500.0, 1750.0));
+        assert_eq!(kept(frame(), 2), [behind, helicopter]);
+        let sparks = [(100.0, 35.0), (150.0, 35.0)];
+        assert_eq!(kept(frame(), 4), [behind, helicopter, sparks[0], sparks[1]]);
+        assert_eq!(kept(frame(), 0), []);
+    }
 
     /// Through mp_crash's walls and two boxes (a player's and a solid's), with and without Deep
     /// Impact (cod4-effects.md 12.1).
@@ -3148,6 +3199,18 @@ mod tests {
         assert_eq!(e.loopers(), 1);
         e.run_loops(&mut fx, &fs, 10.95);
         assert_eq!(e.loop_spawns, 6 + 7);
+        // A fire's light, one every ms: each has begun in the ms it is due.
+        let (mut e, mut fx) = looping(&[LoopSpec {
+            interval_ms: 1,
+            count: 400,
+            reach_ms: 1,
+        }]);
+        let clock = |ms: i32| f64::from(12_345 + ms) / 1000.0;
+        e.start(&mut fx, &fs, &play_t(), clock(0), None);
+        for ms in 0..400 {
+            e.run_loops(&mut fx, &fs, clock(ms));
+            assert_eq!(e.loop_spawns as i32, ms + 1, "{ms} ms in");
+        }
         // Settled 15 s ago: the spawns of the last 628 ms only.
         let (mut e, mut fx) = looping(&[forever]);
         e.start(&mut fx, &fs, &play_t(), 85.0, None);

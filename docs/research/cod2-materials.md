@@ -1942,6 +1942,11 @@ fallback; only the visible ones log a warning (9.13). The rest:
   `CG_Missile` (0x1646da) adds a rocket's `projectileDLight` with the
   entities, an effect's `Light` element adds itself as the effects draw
   (0xab07e). VERIFIED (the decompilation).
+- `R_GetPointLightPartitions` drops the lights out of the view and would keep
+  those of the smallest distance over radius past `r_dlightLimit`, but the queue
+  never holds more than that: the first ones queued win, those out of the view
+  among them. VERIFIED (the decompilation; its other bound, 0x100, comes from
+  0xc5e5c). vcod queues the effects' nearest to the eye first.
 - The pass: `R_GetPointLightPartitions` (0xedd24) lists, for each light, every
   draw surface whose bounds lie within its radius: world, static models,
   entities and the view weapon (the table at 0x34a420 has no bounds for

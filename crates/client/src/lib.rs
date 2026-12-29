@@ -652,10 +652,10 @@ impl ViewTail<'_> {
             shell.cvar_bool("cg_marks"),
         );
         let mut lights = fx.lights(cam.pos, time);
-        // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe
-        // 0x62b34d); vcod keeps the nearest, retail the most important.
+        // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe 0x62b34d)
         if let Some(limit) = shell.cvar("r_dlightLimit") {
-            lights.truncate(limit.trim().parse::<usize>().unwrap_or(4).min(4));
+            let limit = limit.trim().parse::<usize>().unwrap_or(4).min(4);
+            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit);
         }
         r.set_fx_lights(&lights);
         drop(prof);
