@@ -20,7 +20,7 @@ use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
 use vcod_common::testing::{SlopeLine, parse_slope};
-use vcod_common::weapon::{WeaponDef, WeaponSounds};
+use vcod_common::weapon::WeaponDef;
 
 use super::cmds::CmdRing;
 use super::events::{self, PredictedEvents, SnapshotEvents};
@@ -61,7 +61,6 @@ struct Client<'a> {
     p: &'static Cod1Wire,
     client_num: i32,
     weapons: &'a [Option<WeaponDef>],
-    sounds: HashMap<i32, Option<WeaponSounds>>,
     configstrings: &'a [String],
     tracked: PredictedEvents,
     snaps: SnapshotEvents,
@@ -77,16 +76,10 @@ impl<'a> Client<'a> {
         weapons: &'a [Option<WeaponDef>],
         configstrings: &'a [String],
     ) -> Self {
-        let sounds = weapons
-            .iter()
-            .enumerate()
-            .map(|(i, w)| (i as i32, w.as_ref().map(|d| d.sounds.clone())))
-            .collect();
         Client {
             p,
             client_num,
             weapons,
-            sounds,
             configstrings,
             tracked: PredictedEvents::default(),
             snaps: SnapshotEvents::default(),
@@ -159,11 +152,9 @@ impl<'a> Client<'a> {
             .map(|&n| (n, (Vec3::ZERO, Vec3::X)))
             .collect();
         muzzles.insert(u32::MAX, (Vec3::ZERO, Vec3::X));
-        let no_flash = HashMap::new();
         let ctx = ResolveCtx {
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            weapon_flash: &no_flash,
             view_flash: Some(self.weapons),
             view_body: registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
             blood: true,
@@ -176,7 +167,7 @@ impl<'a> Client<'a> {
         let cue_ctx = CueCtx {
             configstrings: self.configstrings,
             sounds: p.cs.sounds(),
-            weapon_sounds: &self.sounds,
+            weapons: self.weapons,
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
             listener_pos: Vec3::ZERO,
@@ -214,7 +205,7 @@ fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
         .count();
     let calls = super::recoil::fire_calls(ev.event).max(1);
     t.fires += 1;
-    t.fire_loops += usize::from(cues::fire_loop(ev, cue_ctx.uo, cue_ctx.weapon_sounds).is_some());
+    t.fire_loops += usize::from(cues::fire_loop(ev, cue_ctx.uo, cue_ctx.weapons).is_some());
     t.flashes += flashes;
     t.fire_sounds += sounds;
     t.doubled += usize::from(flashes > 1 || sounds > calls);
@@ -754,7 +745,6 @@ fn explodes(p: &'static Cod1Wire, tag: &str, fs: Option<&Pk3Fs>) -> (usize, usiz
     let ctx = ResolveCtx {
         muzzles: &HashMap::new(),
         shot_fallbacks: &HashMap::new(),
-        weapon_flash: &HashMap::new(),
         view_flash: None,
         view_body: None,
         blood: true,

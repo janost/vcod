@@ -128,16 +128,17 @@ impl ProbeWatch {
         for (&num, ent) in &s.entities {
             let etype = ent.get(p, EsField::EType);
             match resolve_visual(ent, &s.clients, configstrings, p) {
-                EntityVisual::Player { body, .. } if !body.contains("playerbody") => {
+                EntityVisual::Player(m) if !m.body.contains("playerbody") => {
                     println!(
-                        "entity {num} eType {etype} clientNum {} index {} resolves to {body}",
+                        "entity {num} eType {etype} clientNum {} index {} resolves to {}",
                         ent.get(p, EsField::ClientNum),
-                        ent.get(p, EsField::Index)
+                        ent.get(p, EsField::Index),
+                        m.body
                     );
                 }
                 EntityVisual::Model(m) if etype == ET_GENERAL => {
                     let o = ent.origin(p);
-                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.clone(), o))
+                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.to_string(), o))
                         && (old_m != m || dist(o, old_o) > 8.0)
                     {
                         println!(
@@ -217,14 +218,13 @@ impl ProbeWatch {
         self.loop_sounds.retain(|n, _| s.entities.contains_key(n));
 
         let ps_client = s.ps.get(p, PsField::ClientNum);
-        // No weapon cache or drawn entities headlessly; fire, reload and
+        // No weapon files or drawn entities headlessly; fire, reload and
         // whizby cues resolve to nothing.
-        let no_weapons = Default::default();
         let no_muzzles = Default::default();
         let ctx = crate::audio::cues::CueCtx {
             configstrings,
             sounds: p.cs.sounds(),
-            weapon_sounds: &no_weapons,
+            weapons: &[],
             muzzles: &no_muzzles,
             shot_fallbacks: &Default::default(),
             listener_pos: glam::Vec3::from(s.ps.origin(p)),

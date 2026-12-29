@@ -35,19 +35,24 @@ pub fn static_item(
     STATIC_ITEMS.get(row).copied()
 }
 
-/// Index 0 `None`, then one entry per space-separated configstring 7 name in
+/// Configstring 7's weapon file names. The wire's index is 1-based; an empty name takes none.
+pub fn names(cs7: &str) -> impl Iterator<Item = &str> {
+    cs7.split(' ').filter(|n| !n.is_empty())
+}
+
+/// Index 0 `None`, then one entry per name of configstring 7 in
 /// wire order, indexed by [`assign_indices`]. A file that fails to load
 /// leaves its slot `None`.
 pub fn from_configstring(fs: &dyn AssetSource, cs7: &str) -> Vec<Option<WeaponDef>> {
     let mut defs: Vec<Option<WeaponDef>> = std::iter::once(None)
-        .chain(cs7.split(' ').map(|name| {
+        .chain(names(cs7).map(|name| {
             crate::weapon::load(fs, name)
                 .map_err(|e| log::warn!("weapon table: {name}: {e:#}"))
                 .ok()
         }))
         .collect();
     assign_indices(&mut defs);
-    link_alts(&mut defs, cs7.split(' '));
+    link_alts(&mut defs, names(cs7));
     defs
 }
 
@@ -173,6 +178,10 @@ mod tests {
         let Some(fs) = crate::testing::game_fs_11() else {
             return;
         };
+        assert_eq!(from_configstring(&fs, "").len(), 1, "no names");
+        let gap = from_configstring(&fs, "colt_mp  bar_mp ");
+        assert_eq!(gap.len(), 3, "an empty name takes no index");
+        assert!(gap[2].is_some());
         // configstring 7 as retail sends it on mp_carentan dm
         let cs7 = include_str!("../../server/tests/fixtures/configstrings/mp_carentan-dm.txt")
             .lines()
