@@ -2389,6 +2389,18 @@ mod tests {
         }
     }
 
+    /// A plain standing post round the objective at `at`.
+    pub(super) fn post(at: glam::Vec3) -> posts::Post {
+        posts::Post {
+            at,
+            score: 1.0,
+            crouch: false,
+            look: glam::Vec3::ZERO,
+            lane: posts::NO_LANE,
+            class: None,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {

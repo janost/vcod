@@ -2160,6 +2160,7 @@ pub fn circuit_key(key: Key) -> Key {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::bots::tests::post;
 
     /// Whether the segment `a` to `b` meets the box `lo` to `hi` (slab test).
     fn meets(a: Vec3, b: Vec3, lo: Vec3, hi: Vec3) -> bool {
@@ -2250,12 +2251,9 @@ mod tests {
     fn row() -> Survey {
         let mut posts: Vec<Post> = (0..12)
             .map(|i| Post {
-                at: Vec3::new(40.0 * i as f32, 0.0, 0.0),
                 score: if i % 4 == 0 { 1.0 } else { 0.5 },
                 crouch: i % 4 == 0,
-                look: Vec3::ZERO,
-                lane: NO_LANE,
-                class: None,
+                ..post(Vec3::new(40.0 * i as f32, 0.0, 0.0))
             })
             .collect();
         posts.sort_by(|x, y| y.score.total_cmp(&x.score));
@@ -2659,12 +2657,9 @@ mod tests {
     fn a_corner_guard_steps_out_and_back() {
         let (at, step_out) = (Vec3::new(0.0, 0.0, 0.0), Vec3::new(32.0, 0.0, 0.0));
         let post = Post {
-            at,
-            score: 1.0,
-            crouch: false,
             look: Vec3::new(500.0, 0.0, 0.0),
-            lane: NO_LANE,
             class: Some(PostClass::Corner { step_out }),
+            ..post(at)
         };
         let mut held = BTreeMap::new();
         let far = Vec3::new(0.0, 600.0, 0.0);
@@ -2742,12 +2737,9 @@ mod tests {
         let side = Vec3::new(200.0, 300.0, 10.0);
         let g = graph_of(&[POST, side], &[(0, 1)]);
         let post = Post {
-            at: POST,
-            score: 1.0,
             crouch: true,
             look: Vec3::splat(1000.0),
-            lane: NO_LANE,
-            class: None,
+            ..post(POST)
         };
         let s = Survey {
             posts: vec![post],
@@ -2870,12 +2862,11 @@ mod tests {
                     && !clear(eye, p + Vec3::Z * CHEST_CROUCH);
                 let beside = if off > 48.0 { OUT_BESIDE } else { 0.0 };
                 let post = Post {
-                    at: p,
                     score: if hid { OUT_HIDDEN } else { OUT_OPEN } + beside,
                     crouch: hid,
                     look: w,
                     lane: l as u8,
-                    class: None,
+                    ..post(p)
                 };
                 lane_posts.push(match class {
                     Some(c) => covered(&post, w, c),
@@ -3030,12 +3021,9 @@ mod tests {
     #[test]
     fn preaim_spots_are_hull_down_and_corner_posts() {
         let post = |x: f32, class: Option<PostClass>| Post {
-            at: Vec3::new(x, 0.0, 0.0),
-            score: 1.0,
             crouch: class == Some(PostClass::HullDown),
-            look: Vec3::ZERO,
-            lane: NO_LANE,
             class,
+            ..post(Vec3::new(x, 0.0, 0.0))
         };
         let corner = Some(PostClass::Corner {
             step_out: Vec3::new(0.0, 40.0, 0.0),
@@ -3063,12 +3051,10 @@ mod tests {
     /// A post at (`x`, `y`) on `lane`, watching 400 further along x.
     fn laned(x: f32, y: f32, lane: u8, score: f32) -> Post {
         Post {
-            at: Vec3::new(x, y, 0.0),
             score,
-            crouch: false,
             look: Vec3::new(x + 400.0, y, 0.0),
             lane,
-            class: None,
+            ..post(Vec3::new(x, y, 0.0))
         }
     }
 
@@ -3325,12 +3311,10 @@ mod tests {
     fn out_at(x: f32, y: f32, lane: u8, score: f32) -> Post {
         let at = Vec3::new(x, y, 0.0);
         Post {
-            at,
             score,
-            crouch: false,
             look: at + at.normalize() * 400.0,
             lane,
-            class: None,
+            ..post(at)
         }
     }
 

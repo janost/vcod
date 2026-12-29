@@ -3222,12 +3222,9 @@ mod tests {
             Vec3::new(-150.0, 100.0, 64.0),
         );
         let post = Post {
-            at: node,
-            score: 1.0,
-            crouch: false,
             look: Vec3::new(0.0, 0.0, 64.0),
-            lane: posts::NO_LANE,
             class: Some(PostClass::Corner { step_out }),
+            ..post(node)
         };
         let mut held = Held {
             key: Default::default(),

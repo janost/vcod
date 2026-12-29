@@ -4816,7 +4816,7 @@ fn plan_one<W: BotWorld>(
 mod tests {
     use super::*;
     use crate::bots::posts;
-    use crate::bots::tests::enemy;
+    use crate::bots::tests::{enemy, post};
     use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
     use crate::nav::Footing;
 
@@ -5339,12 +5339,9 @@ mod tests {
     /// A post on `lane` at (`x`, `y`) classed `class`.
     fn post_at(x: f32, y: f32, lane: u8, class: Option<posts::PostClass>) -> posts::Post {
         posts::Post {
-            at: Vec3::new(x, y, 0.0),
-            score: 1.0,
-            crouch: false,
-            look: Vec3::ZERO,
             lane,
             class,
+            ..post(Vec3::new(x, y, 0.0))
         }
     }
 
@@ -6097,12 +6094,9 @@ mod tests {
         assert!((10..=24).contains(&held), "{held} ticks");
 
         let at = |x: f32| posts::Post {
-            at: Vec3::new(x, 0.0, 0.0),
-            score: 1.0,
-            crouch: false,
             look: Vec3::new(x + 400.0, 0.0, 0.0),
             lane: 0,
-            class: None,
+            ..post(Vec3::new(x, 0.0, 0.0))
         };
         let outer = posts::Outer {
             posts: vec![at(1000.0), at(2000.0), at(3000.0)],
