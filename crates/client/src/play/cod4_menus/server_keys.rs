@@ -104,6 +104,8 @@ mod tests {
     use vcod_cod4::scriptmenu::{Cmd, Layout, ScriptMenu};
 
     const PRESS: &str = "openscriptmenu y essentials_menu";
+    static FIXTURES: vcod_common::manifest::ManifestPath =
+        vcod_common::manifest_const!("/../cod4/tests/fixtures/net");
 
     /// The mod's `clientcmd` menu ran with `text` in its dvar.
     fn ran(text: &str) -> ScriptMenus {
@@ -187,13 +189,14 @@ mod tests {
         }
     }
 
-    /// `quit`, `set` and `seta` do through `vstr` what a menu's own line did before: `seta`
-    /// writes the menus' table, no config.
+    /// `quit`, `set` and `seta` are on the menus' list: an option's dvar goes to the console, any
+    /// other to the menus' table.
     #[test]
     fn a_vstr_runs_no_more_than_the_menus_own_lines() {
         for (line, console) in [
             ("seta mod_x 1", &[][..]),
             ("set mod_x 1", &[]),
+            ("seta sensitivity 3", &["set sensitivity \"3\""]),
             ("quit", &["quit"]),
             ("exec autoexec.cfg", &[]),
             ("rcon status", &[]),
@@ -237,11 +240,8 @@ mod tests {
     /// change and the end of the connection.
     #[test]
     fn a_servers_key_gives_way_to_the_player_and_ends_with_the_connection() {
-        let text = std::fs::read_to_string(concat!(
-            env!("CARGO_MANIFEST_DIR"),
-            "/../cod4/tests/fixtures/net/play-1.7-csb0-shooter.txt"
-        ))
-        .unwrap();
+        let text =
+            std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
         let mut app = crate::tests::bare_app(Game::Cod4);
         let join = |app: &mut crate::App| {
             let s = Cod4Session::open_capture(&text).unwrap();

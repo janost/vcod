@@ -2719,7 +2719,12 @@ mod tests {
         assert!(ran(&mut s, "vstr mine").0, "his own");
         assert!(matches!(
             s.key_event("J", true)[..],
-            [Effect::SaveConfig, Effect::Exec { .. }, Effect::Then(_)]
+            [
+                Effect::SaveConfig,
+                Effect::Rebound(_),
+                Effect::Exec { .. },
+                Effect::Then(_)
+            ]
         ));
 
         type Write = fn(&mut Shell);
