@@ -2343,13 +2343,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |at: [f32; 3]| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at,
-                eye: at,
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall(at, true));
             bot.think(&v)
         };
         let cmd = think([400.0, 1200.0, 64.0]);
@@ -2370,12 +2364,9 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.skill = Skill::level(level);
         bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
             // `remember` ages the spot a tick before the walk reads it.
             ticks: bot.skill.noise_ticks - age + 1,
-            seen: false,
-            look: None,
+            ..recall([300.0, -300.0, 64.0], false)
         });
         bot.think(&v).right != 0
     }
@@ -2401,13 +2392,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         assert_ne!(think(&v).right, 0, "the plain run turns to the spot");
@@ -2423,13 +2408,7 @@ mod tests {
         v.waypoint = Some([0.0, 100.0, 64.0]);
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         v.speed = RECALL_PACE - 1.0;
@@ -2447,13 +2426,7 @@ mod tests {
         // Already turned to the spot.
         v.view = [0.0, -45.0, 0.0];
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let cmd = bot.think(&v);
         // The keys in the world: the view's yaw turned by the keys' angle.
         let yaw = f32::from(cmd.angles[1] as i16) * 360.0 / 65536.0;
@@ -3698,13 +3671,7 @@ mod tests {
     #[test]
     fn a_whole_key_recall_look_keeps_the_path() {
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 5000.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -3773,13 +3740,7 @@ mod tests {
         assert!(bot.reads_footing(&v), "a heard step");
         let mut bot = Bot::new("allies", true, 1);
         bot.eyes = false;
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 100.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -3842,13 +3803,7 @@ mod tests {
         v.sprint_room = SPRINT_ROOM - 1.0;
         assert!(eyes.reads_footing(&v), "short of a sprint leg");
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         v.sprint_room = SPRINT_ROOM;
         assert!(bot.reads_footing(&v), "a seen spot on a sprint leg");
     }
@@ -3860,13 +3815,7 @@ mod tests {
         v.speed = vcod_common::pmove::SPEED_RUN;
         let think = |v: &BotView| {
             let mut bot = Bot::new("allies", true, 1);
-            bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen: true,
-                look: None,
-            });
+            bot.recall = Some(recall([300.0, -300.0, 64.0], true));
             bot.think(v)
         };
         assert_ne!(think(&v).right, 0, "wide footing: turned to the spot");
@@ -3904,13 +3853,7 @@ mod tests {
         let (mut bot, mut v) = walker_hears(40.0, 1);
         narrow_ends_the_look("step", &mut bot, &mut v, |_, _, _| {});
         let mut bot = Bot::new("allies", true, 1);
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         let mut v = view();
         v.waypoint = Some([0.0, 2000.0, 64.0]);
         v.speed = vcod_common::pmove::SPEED_RUN;
@@ -4727,11 +4670,9 @@ mod tests {
         let (mut bot, mut v) = side_walker(1);
         v.enemy_from = Some(at(60.0));
         bot.recall = Some(Recall {
-            at: at(120.0),
-            eye: at(120.0),
             ticks: 1000,
-            seen: true,
             look: Some(0),
+            ..recall(at(120.0), true)
         });
         let offs = offsets(&watch_walk(&mut bot, &mut v, 14, open));
         assert!(offs.iter().any(|o| (o - 30.0).abs() < 0.01), "{offs:?}");
@@ -5398,11 +5339,8 @@ mod tests {
                 v.preaim.clear();
             }
             bot.recall = Some(Recall {
-                at,
-                eye: at,
                 ticks: bot.skill.noise_ticks,
-                seen,
-                look: None,
+                ..recall(at, seen)
             });
             // The recall's look starts a think before any spot is tested.
             let spots = std::mem::take(&mut v.preaim);
@@ -5580,11 +5518,8 @@ mod tests {
         for seen in [false, true] {
             let (mut bot, v) = quiet_walker();
             bot.recall = Some(Recall {
-                at: [300.0, -300.0, 64.0],
-                eye: [300.0, -300.0, 64.0],
-                ticks: 100,
-                seen,
                 look: Some(0),
+                ..recall([300.0, -300.0, 64.0], seen)
             });
             // Short of the unstick a body held in place sets off.
             for tick in 0..10 {
@@ -6298,11 +6233,8 @@ mod tests {
         bot.think(&v);
         assert!(bot.still_looks());
         bot.recall = Some(Recall {
-            at: NORTH,
-            eye: NORTH,
-            ticks: 100,
-            seen: false,
             look: Some(20),
+            ..recall(NORTH, false)
         });
         assert!(!bot.still_free(&v));
         bot.think(&v);

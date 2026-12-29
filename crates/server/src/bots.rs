@@ -2339,6 +2339,17 @@ mod tests {
         }
     }
 
+    /// A spot worth a look at `at`, 100 ticks left and not looked at yet.
+    pub(super) fn recall(at: [f32; 3], seen: bool) -> Recall {
+        Recall {
+            at,
+            eye: at,
+            ticks: 100,
+            seen,
+            look: None,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -3905,13 +3916,7 @@ mod tests {
         assert_eq!(bot.why_of(&hit), "entry wait", "an old hit");
         let mut bot = Bot::new("allies", true, 1);
         bot.push = true;
-        bot.recall = Some(Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen: true,
-            look: None,
-        });
+        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
         assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
     }
 
@@ -3920,13 +3925,7 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.push = true;
         let v = entry_view();
-        let recall = |seen| Recall {
-            at: [300.0, -300.0, 64.0],
-            eye: [300.0, -300.0, 64.0],
-            ticks: 100,
-            seen,
-            look: None,
-        };
+        let recall = |seen| recall([300.0, -300.0, 64.0], seen);
         bot.recall = Some(recall(false));
         assert!(bot.entry_free(&v));
         assert_eq!(bot.goal(&v), Goal::Hold, "a heard noise");

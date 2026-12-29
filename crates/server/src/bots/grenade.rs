@@ -1373,11 +1373,8 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         bot.grenade_cooldown = 0;
         let lost = |ticks| Recall {
-            at: [400.0, 0.0, 40.0],
-            eye: [400.0, 0.0, 40.0],
             ticks,
-            seen: true,
-            look: None,
+            ..recall([400.0, 0.0, 40.0], true)
         };
         bot.recall = Some(lost(bot.skill.memory_ticks - LOST_THROW_TICKS - 2));
         bot.think(&v);
