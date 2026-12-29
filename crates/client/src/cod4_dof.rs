@@ -116,9 +116,18 @@ pub struct DofConsts {
 }
 
 /// The cgame's `refdef.dof`, kept from frame to frame as the sight eases it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct ViewDof {
     dof: Dof,
+}
+
+/// A view that opens up the sight eases off the hip's values, as retail's does.
+impl Default for ViewDof {
+    fn default() -> ViewDof {
+        let mut dof = Dof::default();
+        dof.set_scene(HIP);
+        ViewDof { dof }
+    }
 }
 
 /// `setDepthOfField`'s fields in `GfxDepthOfField`'s order past the view model: near start, near
@@ -521,6 +530,9 @@ mod tests {
 
     #[test]
     fn the_sight_blurs_up_to_30_short_of_the_wall() {
+        // a demo that opens with the sight up: the gun's blur is whole at once
+        let opened = ViewDof::default().frame(&ps(1.0), &PsDof::default(), None, 200.0, 0.016);
+        assert_eq!((opened.near_blur, opened.near_end), (6.0, 16.0));
         let mut v = ViewDof::default();
         let pd = PsDof::default();
         let hip = v.frame(&ps(0.0), &pd, Some([2.0, 8.0]), 200.0, 0.016);

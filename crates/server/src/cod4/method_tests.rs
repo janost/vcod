@@ -496,6 +496,11 @@ const ROWS: &[Row<Two>] = rows! {
          level.r = int(self getNormalHealth() * 100 + 0.5) + 1000 * int(m getNormalHealth()); \
          m delete();" => answer, Is(3080);
     setnormalhealth: "self setNormalHealth(0.5);" => |t| stat(t, 0), Is(50);
+    // What moves him leaves his velocity to his next cmd.
+    setorigin: "level.hold = spawn(\"script_origin\", self.origin); \
+         self finishPlayerDamage(self, self, 20, 0, \"MOD_RIFLE_BULLET\", \"none\", self.origin, \
+         (1, 0, 0), \"none\", 0); self setOrigin(self.origin); self linkTo(level.hold); \
+         self unlink(); level.hold delete();" => |t| float(t, ps!("velocity[0]")) as i32, Is(24);
     allowspectateteam: "self allowSpectateTeam(\"axis\", true);"
         => |t| i32::from(t.level.rt.host.clients[0].no_spectate) & 2, Is(0);
     cloneplayer: "self clonePlayer(1000);"

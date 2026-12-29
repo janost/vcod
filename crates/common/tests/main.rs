@@ -1,8 +1,6 @@
 //! The crate's integration tests as one binary: linked once, not once per file.
 
-mod area_census;
 mod cod2_iwd_iwi;
-mod cod2_wavelet;
 mod doc_citations;
 mod env_vars_documented;
 mod evidence_labels;
@@ -15,7 +13,6 @@ mod shader_corpus;
 mod skel11_ab;
 mod slope_seams;
 mod sun_census;
-mod trbase_census;
 
 /// Every crate's `tests/main.rs` has a `mod` line for each file beside it.
 #[test]

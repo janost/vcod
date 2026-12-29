@@ -71,6 +71,23 @@ installs; their doc comments say which one a test takes.
   picks through `Server::pin_spawns`, as `gametypes_ab` does.
 - The CoD4 censuses walk every stock map zone; `COD4_MAPS=<a,b>` narrows them.
 
+## Writing a test
+
+- A run costs a level load and up to a minute of ticks. Before you add a test,
+  look for a run that already has your state (`cod4::combat_ab`'s `kill_run`,
+  `cod4::wire_ab`'s `walk_run`). A new run needs a reason in its doc line:
+  another map, cvar or seed.
+- A recapture replaces the capture it repeats: delete the old file and its test
+  in the same commit, or say in the test what only the old one shows.
+- A test about one spot traces or walks that spot. It builds a map's graph only
+  when the graph is what it checks, and then shares the map and gametype another
+  test already uses.
+- A test that needs one thing to happen stops when it has happened.
+- A measurement is an example, not an ignored test.
+- Outside the server crate a test that calls `uo_fs()` or `game_fs_15()` sits in
+  a `mod uo`: the gate's UO pass runs `uo::`, `play::loopback::` and
+  `play::replay::` there, and `ignored_tests_named` fails on a call elsewhere.
+
 ## CI and the test binaries
 
 - CI has no game data, so no pak test and no A/B gate runs there but the taped

@@ -173,9 +173,11 @@ impl Server {
         }
         let mut _p = crate::tick_profile::phase("frame/configstrings");
         if let Some(rt) = self.game.module.script.as_mut() {
-            // The script owns the table while it runs: read it back each frame,
-            // the cvar mirror too.
-            rt.configstrings().clone_into(&mut self.core.configstrings);
+            // The game's writes since the last frame. The table's other owner is the engine: slots
+            // 0 and 1 and the cvar mirror, written below.
+            for (i, _) in rt.host.configstrings.writes() {
+                self.core.configstrings[*i].clone_from(&rt.host.configstrings[*i]);
+            }
             if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
                 log::warn!("rebuilding the cvar mirror: {e:?}");
             }

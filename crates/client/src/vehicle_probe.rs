@@ -739,9 +739,8 @@ mod tests {
             delta_num: -1,
             snap_flags: 0,
             ps: PlayerState::null(p),
-            entities: [(70, tank)].into(),
+            entities: FromIterator::from_iter([(70, tank)]),
             clients: Default::default(),
-            valid: true,
         };
         let mut v = VehicleProbe::with(SCRIPT, false);
         let t0 = Instant::now();

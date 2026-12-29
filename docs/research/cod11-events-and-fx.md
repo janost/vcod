@@ -1102,6 +1102,21 @@ The name is vcod's; the cgame prints none for it. It takes the entity's
 
 ---
 
+### 5e. A missile's trail: `CG_Missile` (`0x3001b3f0`)
+
+VERIFIED (the decompilation), 1.1 and UO (uo cgame `0x3001edb0`): a drawn
+missile whose weapon has a `projTrailEffect` plays it once, on its
+`tag_origin` (syscalls `0xdf` and `0xe5`; UO `0xe3` and `0xe9`), and sets a
+flag in its centity (1.1 `+0x1f0`). The flag clears as an entity enters the
+snapshot.
+
+VERIFIED (the weapon files): 1.1's and 1.5's multiplayer files name no trail. United
+Offensive's bazooka, panzerfaust and panzerschreck do, and its flamethrower,
+whose shot is no missile. No grenade and no vehicle's gun has one.
+
+Each trail effect is an `Emitter` that rides the tag for 20 s and plays the
+smoke; `efx-grammar.md` R10 has its rate. vcod: `fx::missile_trails`.
+
 ## 6. How tracers are triggered
 
 Tracers are entirely client-side and are derived from the bullet impact
@@ -1781,5 +1796,4 @@ free list's head, 0xc9ce58).
 vcod: `registry::level_effects` and `FxSystem::preload_cod1` give the
 order, `FxOrder` the places, `fx::sim::Slots` the slots. All 247 effect shaders
 of UO's demo and 73 of 1.1's come out in retail's order. A shader no list
-names registers when it first draws. `projTrailEffect` is not read (vcod
-draws no rocket trail).
+names registers when it first draws.

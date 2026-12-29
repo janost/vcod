@@ -704,9 +704,9 @@ mod tests {
         sv.load_scripts(fs).expect("load the scripts");
         let null = msg::EntityState::null(p);
         let wire = |e: &msg::EntityState| {
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             msg::write_delta_entity(&mut w, p, &null, Some(e));
-            w.finish()
+            w.finish(&huff)
         };
         assert_eq!(wire(&sv.game.baselines[&414]), wire(&retail[&414]));
     }

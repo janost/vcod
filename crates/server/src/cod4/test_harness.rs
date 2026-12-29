@@ -624,12 +624,13 @@ pub(super) fn ours_hooked(
         classes,
         shooter,
         target_extra,
+        RUN_MS,
         hook,
     )
 }
 
 /// [`ours_hooked`] with `cvars` set over the capture's serverinfo and each
-/// side's class menu answer (target, shooter).
+/// side's class menu answer (target, shooter), run to `until`.
 pub(super) fn ours_set_up(
     install: &vcod_cod4::install::Install,
     retail_cs0: &str,
@@ -637,15 +638,16 @@ pub(super) fn ours_set_up(
     classes: [&'static str; 2],
     shooter: Option<VecDeque<(i32, Vec<UserCmd>)>>,
     target_extra: &[(i32, &'static str)],
+    until: i32,
     hook: &mut Hook,
 ) -> (Vec<Probe>, Vec<String>, Cod4Server) {
-    // Past the capture's end when a request falls later.
+    // Past `until` when a request falls later.
     let run_ms = target_extra
         .iter()
         .map(|a| 43_350 + a.0 + 500)
         .max()
         .unwrap_or(0)
-        .max(RUN_MS);
+        .max(until);
     let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
     for (k, v) in vcod_common::net::connectionless::info_pairs(retail_cs0) {
         if !matches!(k, "protocol" | "shortversion") {

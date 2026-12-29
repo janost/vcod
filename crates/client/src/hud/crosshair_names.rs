@@ -2,7 +2,7 @@
 //! 0x30018000, UO 0x3001a610, docs/research/cod11-hud-protocol.md 9.18; CoD2 Mac 0x1cddb4,
 //! cod2-hud.md 19.6). The games differ in the scan and the place alone.
 
-use std::collections::{BTreeMap, HashMap};
+use std::collections::HashMap;
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
@@ -11,6 +11,7 @@ use vcod_common::movetrace::{CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::{ET_VEHICLE_V22, TEAM_SPECTATOR};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::snapshot::EntityMap;
 
 /// The trace's reach (cgame 0x30069688, CoD2 Mac 0x3265c8).
 pub const RANGE: f32 = 8192.0;
@@ -25,7 +26,7 @@ const NO_IDENTIFY: i32 = 63;
 /// models placed.
 pub fn scan(
     p: &Cod1Wire,
-    entities: &BTreeMap<u32, EntityState>,
+    entities: &EntityMap<EntityState>,
     own: u32,
     lerped: &HashMap<u32, Vec3>,
     world: &CollisionWorld,
@@ -125,7 +126,7 @@ mod tests {
         let player = [("eType", ET_PLAYER), ("solid", 6684943), ("eFlags", 16)];
         // Player 1 past a vehicle that client 9 drives.
         let see = |p: &Cod1Wire, vehicle: bool, own: u32, forward: Vec3| {
-            let mut ents = BTreeMap::from([entity(p, 1, &player, 400.0)]);
+            let mut ents = EntityMap::from_iter([entity(p, 1, &player, 400.0)]);
             if vehicle {
                 let etype = if p.is_uo() { ET_VEHICLE_V22 } else { 8 };
                 let tank = [
@@ -134,7 +135,8 @@ mod tests {
                     ("index", 1),
                     ("otherEntityNum", 9),
                 ];
-                ents.extend([entity(p, 186, &tank, 200.0)]);
+                let (n, e) = entity(p, 186, &tank, 200.0);
+                ents.insert(n, e);
             }
             vcod_common::pmove::movers::SnapshotMovers::from_entities(p, &ents).place(&world, 0);
             let view = (Vec3::new(0.0, 0.0, 60.0), forward);

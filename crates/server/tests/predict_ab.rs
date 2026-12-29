@@ -60,9 +60,9 @@ fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> (CollisionWorld, Strin
 fn over_the_wire(p: &Cod1Wire, w: &msg::PlayerState) -> msg::PlayerState {
     let huff = &Huffman::new();
     let null = msg::PlayerState::null(p);
-    let mut writer = msg::MsgWriter::new(huff);
+    let mut writer = msg::MsgWriter::new();
     msg::write_delta_playerstate(&mut writer, p, &null, w);
-    let data = writer.finish();
+    let data = writer.finish(huff);
     let mut reader = msg::MsgReader::new(&data, huff);
     let out = msg::read_delta_playerstate(&mut reader, p, &null);
     assert!(

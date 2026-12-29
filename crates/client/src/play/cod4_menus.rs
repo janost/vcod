@@ -901,25 +901,9 @@ impl ScriptMenus {
         out
     }
 
-    /// Its `rect` with its rect expressions (`Item_Paint`; x and y off the menu's).
+    /// Its rect as drawn, and its alignment.
     pub fn rect(&self, it: &LayoutItem, layout: &Layout) -> ([f32; 4], [i32; 2]) {
-        let env = Ctx(self);
-        let e = &it.exps;
-        let f = |s: &vcod_cod4::assets::ui::Statement| menuexp::float(s, &env);
-        let mut r = it.rect;
-        if !e.rect_x.is_empty() {
-            r[0] = f(&e.rect_x) + layout.rect[0];
-        }
-        if !e.rect_y.is_empty() {
-            r[1] = f(&e.rect_y) + layout.rect[1];
-        }
-        if !e.rect_w.is_empty() {
-            r[2] = f(&e.rect_w);
-        }
-        if !e.rect_h.is_empty() {
-            r[3] = f(&e.rect_h);
-        }
-        (r, it.align)
+        (layout.item_rect(it, &Ctx(self)), it.align)
     }
 
     /// The expression context, for the drawing.

@@ -572,7 +572,6 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 ps,
                 entities: visible,
                 clients: roster,
-                valid: true,
             };
 
             // The last acked frame, if still in the ring and within the byte-wide deltaNum.
@@ -586,7 +585,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 });
 
             let _w = crate::tick_profile::phase("messages/snapshot/write");
-            let mut w = MsgWriter::new(&self.core.huff);
+            let mut w = MsgWriter::new();
             write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
             self.game.proto.write_snapshot(
                 &mut w,
@@ -909,7 +908,7 @@ mod tests {
 
         let mut ring = SnapshotRing::new();
         let s = latest_snapshot(&mut sv, &mut nc, &mut ring, now);
-        assert!(s.valid && s.delta_num == -1);
+        assert_eq!(s.delta_num, -1);
         let p = &PROTOCOL_V1;
         assert_eq!(s.ps.field_i32(p, "pm_type"), 4);
         assert_eq!(s.clients[&0].name(p), "vcod");

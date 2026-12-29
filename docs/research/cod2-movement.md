@@ -1759,3 +1759,25 @@ script.
 The parent's angles are its `r.currentAngles`, which a finished turn leaves a
 65536th off the trajectory (cod11-movers.md 12.1): read off the trajectory,
 the capture's link moves him 0.014 units. VERIFIED (vcod measurement).
+
+## 24. A dead player's view
+
+- `CG_OffsetThirdPersonView` (Mac 0x1d3722) is CoD1's function
+  (`cod11-combat.md` 17.7) with the same numbers: 512 to the focus, 45 the most
+  it looks down, 8 up, half the pitch, `cg_thirdPersonRange` back, 32 times the
+  part a wall cuts off, a box of -4..4. Its two traces are `CG_TraceCapsule`
+  under mask 0x811. From `pm_type` 6 on the yaw is `stats[1]`, the way to the
+  killer. VERIFIED (the Mac decompile, the constants' bytes).
+- `CG_DrawActiveFrame` (Mac 0x1d4a50) sets `cg` + 0x25bc0 under `cg_thirdPerson`
+  or when `cg` + 0x24's `pm_type` is 6 or more. VERIFIED (the decompile). `cg`
+  + 0x24 is `cg.nextSnap`: the same function lerps from + 0x20 to it. INFERRED.
+  `CG_CalcViewValues` (0x1d3b28) then runs this in place of the whole
+  first-person arm; the quake and the shellshock still follow.
+- So a killcam, a respawn or a free spectator, whose playerstate is not dead,
+  ends it, and a follower or a demo sees the dead player's own view. VERIFIED
+  (live: a victim's and a follower's demo off the retail server, held at 11
+  moments in the Windows client, in the open and in a room, where the wall
+  behind stops the camera).
+
+vcod: `play::third_person::camera`, which CoD1 and CoD4 share. The two cvars
+have their defaults built in on CoD2.

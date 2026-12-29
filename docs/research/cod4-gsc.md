@@ -3294,6 +3294,8 @@ Kept out, with no take and no stock data reaching them:
   | `iPrintLn(&"K", self, 5)` | ` "K\x15<name>^7\x155"`, the word empty as CoD2's |
   | `self setClientDvar(d, &"K", 1, 2)` | `v d "K\x151\x152"` |
   | `self setClientDvar(d, "one", 1, 2)` | `v d "one"` |
+  | `self setClientDvars(d, &"K", e, 2)` | nothing: each value is read as a string (0x80a9df4), and a localized one is an error |
+  | `iPrintLn(&"K", undefined, 2)` | nothing, a script error (cod11-gsc-language.md 9.7.1) |
   | `self sayAll(&"K", 1, 2)` | `h` with the text `\x14K\x151\x152` |
   | `announcement(&"K", 1, 2)`, `clientAnnouncement` | `c "K\x151\x152" 2` |
 
@@ -3353,6 +3355,13 @@ gate's `GAPS`.
   ui_deathicontext "1"`), the rest after `ClientBegin` in the first
   snapshot. VERIFIED live. The callback runs inside `ClientConnect`.
   INFERRED.
+- `ClientConnect` takes `sessionTeam` (client +0x3010) from 0x81753be, which
+  returns 0 on the Linux server, where 1.1 and CoD2 (0x80f8f5c) store 3.
+  VERIFIED (the instructions, 0x80a84ce..0x80a84d3). So `sessionteam` reads
+  `none` in the connect callback and after `begin` until a script writes it,
+  `sessionstate` `spectator`, and a `sayAll` then has `GAME_DEAD` ahead of the
+  name. VERIFIED live (`crates/cod4/tests/fixtures/gsc/messages`). vcod:
+  `HostProfile::connect_team`.
 - `iPrintLn(&"MP_CONNECTED", self)` reaches the clients as `
   "MP_CONNECTED\x15walker^7"`: the command letter is a space. VERIFIED
   live. vcod's shared message packer writes that form, and `f` for two or
@@ -3540,7 +3549,7 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sleight of Hand (`fastreload`) | 0x4 | reload time over `perk_weapReloadMultiplier` 0.5 (0x80636cb) | works (pmove; the view clips, cod4-client-view.md 4.7) | `sleight_of_hand_halves_the_reload` |
 | Double Tap (`rof`) | 0x8 | fire and rechamber time over `perk_weapRateMultiplier` 0.75 (0x8063926) | works (pmove, retail's rate, cod4-combat.md 2.1; the rechamber clip, cod4-client-view.md 4.7) | `double_tap_fires_faster`, `cod4_fire_rate_ab` |
 | Iron Lungs (`holdbreath`) | 0x10 | `perk_extraBreath` 5 s more breath (0x8062e7a) | works (pmove) | `iron_lungs_holds_the_breath_longer` |
-| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_and_deep_impact_goes_further` |
+| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_by_the_perks`, `pen_pin_tests::rounds_through_the_plate_and_two_bodies` |
 | Martyrdom (`grenadepulldeath`) | 0x40 | `player_die` drops `perk_grenadeDeath` (0x80b1bb2) | works | `martyrdom_drops_a_live_grenade` |
 | Last Stand (`pistoldeath`) | 0x80 | `finishPlayerDamage` goes down (0x80acc2a); the script's pistol and bleed out | works | `last_stand_goes_down_then_bleeds_out` |
 | Dead Silence (`quieter`) | 0x100 | client footsteps only | nothing server-side | client |
@@ -3550,12 +3559,12 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sonic Boom (`explosivedamage`) | 0x1000 | script: blast 125 per cent | works | `sonic_boom_scales_a_blast` |
 | (`exposeenemy`) | 0x2000 | no stock class gives it | nothing | none |
 | Stopping Power (`bulletdamage`) | 0x4000 | script: bullet 140 per cent | works | `stopping_power_and_juggernaut_scale_a_round` |
-| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `bandolier_fills_the_reserves` |
-| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `overkill_carries_two_primaries` |
+| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `custom_classes_hold_what_their_perks_give` |
+| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `custom_classes_hold_what_their_perks_give` |
 | Juggernaut (`armorvest`) | 0x20000 | script: damage 75 per cent, cancels the two above | works | `stopping_power_and_juggernaut_scale_a_round`, `sonic_boom_scales_a_blast` |
-| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `bandolier_fills_the_reserves` |
-| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `special_grenades_come_three` |
-| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `the_inventory_perks_give_two_of_their_weapon` |
+| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `custom_classes_hold_what_their_perks_give` |
+| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `custom_classes_hold_what_their_perks_give` |
+| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `custom_classes_hold_what_their_perks_give` |
 
 The custom class tests build `custom1` off the stats `cac_getdata` reads
 (201 primary, 203 secondary, 205..207 perks, 208 special grenade, each a
@@ -3820,6 +3829,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - `G_EntLinkTo` on a client sets `pm_type` 1 (8 dead), `G_EntUnlink` 0
   (7); `ClientEndFrame` writes 1 or 0 by `tagInfo`, 8 or 7 for the dead.
   INFERRED. Trap: an end frame writing 0 every frame hides the link.
+- `setOrigin`, `linkTo` and `unlink` leave `ps.velocity` to the next cmd's
+  pmove, whose linked arm zeroes it. VERIFIED, live on `cod4_lnxded` (mp_crash,
+  a test client pushed to (-229.9, 0, -11.0) by `finishPlayerDamage`):
+  `getVelocity` reads the same after each call and in the frames after it.
 - `PmoveSingle`'s linked arm ends in `PM_Weapon`, so the briefcase comes
   up under the link. INFERRED. `vcod_cod4::pmove`'s `LINKED_STEPS` end in
   `Weapon`; without it the planter's weapon never changes.

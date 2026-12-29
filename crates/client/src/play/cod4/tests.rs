@@ -32,7 +32,7 @@ mod www;
 
 #[test]
 fn a_command_past_the_reliable_ring_drops_the_session() {
-    use vcod_cod4::net::parse::{Gamestate, SVC_EOF, SVC_SERVERCOMMAND, UNUSED_HUFF};
+    use vcod_cod4::net::parse::{Gamestate, SVC_EOF, SVC_SERVERCOMMAND};
     use vcod_common::net::codec::MsgWriter;
     let huff = vcod_cod4::net::huffman::Huffman::new();
     let gs = Gamestate {
@@ -46,7 +46,7 @@ fn a_command_past_the_reliable_ring_drops_the_session() {
     demo.extend(&opening);
     let mut s = Cod4Session::play_demo(demo, false).unwrap();
     let command = |seq: i32| {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         w.write_byte(SVC_SERVERCOMMAND);
         w.write_long(seq);
         w.write_string_bytes(b"x");

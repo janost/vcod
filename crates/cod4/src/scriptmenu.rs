@@ -49,6 +49,8 @@ pub struct Layout {
     pub visible: Statement,
     /// `soundName` (+224), played as the menu opens.
     pub sound: Option<String>,
+    /// `rectXExp` (+264) and `rectYExp` (+272).
+    pub rect_exps: [Statement; 2],
     pub items: Vec<LayoutItem>,
 }
 
@@ -519,6 +521,34 @@ impl Layout {
         }
     }
 
+    /// How far off its `rect` the menu's own rect expressions put it (`iw3mp.exe` 0x55481f); its
+    /// items go along (0x558cf0).
+    pub fn moved(&self, env: &impl Env) -> [f32; 2] {
+        [0, 1].map(|k| match &self.rect_exps[k] {
+            e if e.is_empty() => 0.0,
+            e => menuexp::float(e, env) - self.rect[k],
+        })
+    }
+
+    /// `it`'s `rect` with its rect expressions (`Item_Paint`; x and y off the menu's).
+    pub fn item_rect(&self, it: &LayoutItem, env: &impl Env) -> [f32; 4] {
+        let e = &it.exps;
+        let moved = self.moved(env);
+        let mut r = it.rect;
+        for (k, exp) in [&e.rect_x, &e.rect_y, &e.rect_w, &e.rect_h]
+            .into_iter()
+            .enumerate()
+        {
+            if !exp.is_empty() {
+                r[k] = menuexp::float(exp, env) + if k < 2 { self.rect[k] } else { 0.0 };
+            }
+            if k < 2 {
+                r[k] += moved[k];
+            }
+        }
+        r
+    }
+
     pub fn of(m: &Menu, a: &Assets) -> Layout {
         let r = Raw(&m.raw);
         let cmds = |s: &Option<String>| s.as_deref().map(Cmd::parse).unwrap_or_default();
@@ -540,6 +570,7 @@ impl Layout {
             on_key: keys(&m.on_key),
             visible: m.visible_exp.clone(),
             sound: m.sound_name.clone(),
+            rect_exps: m.rect_exps.clone(),
             items: m
                 .items
                 .iter()
