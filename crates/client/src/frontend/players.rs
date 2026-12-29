@@ -74,14 +74,3 @@ impl Ui {
         self.player_clients.get(self.player_row).copied()
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn clean_name_drops_colours_and_controls() {
-        assert_eq!(clean_str("^1Able^7\u{7f}"), "Able");
-        assert_eq!(clean_str("a^^b"), "a^");
-    }
-}

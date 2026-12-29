@@ -2731,12 +2731,11 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `war`, `_oldschool::deletePickups` (314..323, 368, 369) ahead of
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
-- vcod's `delete()` frees inside the call on CoD4 (`DeleteFrees::InCall`), a
-  gun's gunner let go with it (`G_FreeTurret` 0x80b8b8c). On CoD2 only the
-  number and the gunner go then (`NumberInCall`), the entity 100 ms on, which
-  is not retail's. `GameHost::free_entity` drops the entity's
-  missile or item row and its `setCanDamage` entry. Trap: freeing by number
-  100 ms on, as CoD1 does, gives the kill's first temp entities 99..104 where
+- vcod's `delete()` frees inside the call on CoD2 and CoD4
+  (`DeleteFrees::InCall`), a gun's gunner let go with it (`G_FreeTurret`
+  0x80b8b8c). `GameHost::free_entity` drops the entity's missile or item row
+  and its `setCanDamage` entry. Trap: freeing by number 100 ms on, as CoD1
+  does, gives the kill's first temp entities 99..104 where
   retail's take 315..320.
 - What a script sees of a freed entity: cod4-gsc.md 11.1.
 - The client refusal is ported as a script error

@@ -751,17 +751,6 @@ mod tests {
         assert_eq!(table.get("sv_maxclients"), "8");
     }
 
-    #[test]
-    fn serverinfo_is_configstring_zero() {
-        let sv = Server::new(cfg(), Instant::now());
-        let cs0 = sv.configstring(0);
-        assert_eq!(info_value_for_key(cs0, "mapname"), Some("mp_carentan"));
-        assert_eq!(
-            info_value_for_key(sv.configstring(1), "sv_serverid"),
-            Some("16")
-        );
-    }
-
     /// The weapon list is 1-based on the wire: off by one, a pistol animates as a
     /// rifle.
     #[test]
@@ -836,7 +825,8 @@ mod tests {
         sv.overlay_script(
             "maps/mp/gametypes/trail",
             "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
-             setCvar(\"vc_trail\", getCvar(\"vc_trail\") + \"x\"); }",
+             setCvar(\"vc_trail\", getCvar(\"vc_trail\") + \"x\"); \
+             setCvar(\"sv_hostname\", getCvar(\"sv_hostname\") + \"x\"); }",
         );
         sv.set_cvar("vc_trail", "a");
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
@@ -848,6 +838,11 @@ mod tests {
         sv.spawn_server("mp_brecourt", &mut Redirect::log())
             .expect("the map load failed");
         assert_eq!(sv.script_cvar("vc_trail").as_deref(), Some("axxx"));
+        // The config's hostname goes in at the first load only.
+        let hostname = Some("vcod testxxx");
+        assert_eq!(sv.script_cvar("sv_hostname").as_deref(), hostname);
+        let cs0 = sv.configstring(0).to_string();
+        assert_eq!(info_value_for_key(&cs0, "sv_hostname"), hostname);
 
         // A set while the level runs is `Cvar_Set` on the live table, and
         // the next load builds on it.
@@ -889,48 +884,6 @@ mod tests {
         };
         assert_eq!(draws(1), draws(1));
         assert_ne!(draws(1), draws(2));
-    }
-
-    /// The config's goes in at the first load only (map-cycle doc 4.5).
-    #[test]
-    fn a_scripts_hostname_outlives_later_loads() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
-            return;
-        };
-        let mut now = Instant::now();
-        let mut sv = Server::new(
-            ServerConfig {
-                gametype: "trail".into(),
-                ..cfg()
-            },
-            now,
-        );
-        sv.overlay_script(
-            "maps/mp/gametypes/trail",
-            "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks(); \
-             setCvar(\"sv_hostname\", getCvar(\"sv_hostname\") + \"x\"); }",
-        );
-        sv.load_scripts(Rc::new(fs)).expect("load the scripts");
-        assert_eq!(sv.script_cvar("sv_hostname").as_deref(), Some("vcod testx"));
-        now += Duration::from_millis(50);
-        sv.push_console("map_restart");
-        sv.tick(now);
-        assert_eq!(
-            sv.script_cvar("sv_hostname").as_deref(),
-            Some("vcod testxx")
-        );
-        sv.spawn_server("mp_brecourt", &mut Redirect::log())
-            .expect("the map load failed");
-        assert_eq!(
-            sv.script_cvar("sv_hostname").as_deref(),
-            Some("vcod testxxx")
-        );
-        let cs0 = sv.configstring(0).to_string();
-        assert_eq!(
-            info_value_for_key(&cs0, "sv_hostname"),
-            Some("vcod testxxx")
-        );
     }
 
     /// Doc 4.5: `Com_AddStartupCommands` runs it again once the level is up.

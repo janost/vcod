@@ -2,7 +2,8 @@
 //! (`CG_DeployServerCommand`), the score list, the playerstate's hudelems
 //! and the zone assets the HUD draws with: the fonts, each material's
 //! image, the localized strings, the weapons' kill icons and the game
-//! message windows' placement (docs/research/cod4-hud.md).
+//! message windows' placement, the minimap, the ammo slots, `weaponinfo` and the rank tables
+//! (docs/research/cod4-hud.md).
 
 use crate::assets::Assets;
 use crate::assets::material::Material;

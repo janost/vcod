@@ -625,13 +625,7 @@ impl Cod2Fx {
             ev::EV_PLAY_FX => match cs.effect(e.parm) {
                 Some(p) if (1..64).contains(&e.parm) => {
                     let (fwd, _, up) = angle_vectors(e.angles);
-                    play(
-                        p,
-                        SpawnAt::Oriented {
-                            pos,
-                            axis: [fwd, up.cross(fwd), up],
-                        },
-                    );
+                    play(p, facing(pos, fwd, up));
                 }
                 _ => self.bad_id(e.parm),
             },
@@ -762,13 +756,17 @@ impl Cod2Fx {
             // The up made square to the forward.
             let u = byte_to_dir(up);
             let u = (u - fwd * u.dot(fwd)).normalize_or_zero();
-            SpawnAt::Oriented {
-                pos: origin,
-                axis: [fwd, u.cross(fwd), u],
-            }
+            facing(origin, fwd, u)
         };
         out.push(FxPlay::effect(path, at, format!("ET_FX {}", e.number)));
     }
+}
+
+/// `FxScheduler::PlayEffect` with a forward and an up (Mac 0x6178e, `CoD2MP_s.exe` 0x4995c0): the
+/// second axis points right.
+fn facing(pos: Vec3, fwd: Vec3, up: Vec3) -> SpawnAt {
+    let axis = [fwd, fwd.cross(up), up];
+    SpawnAt::Oriented { pos, axis }
 }
 
 /// The playerstate's first-person body (`pm_flags` 0xc00000), whose gun is the view weapon.
@@ -959,6 +957,41 @@ mod tests {
         out.clear();
         fx.event(&large, &cs, &LevelWeapons::default(), &mut out);
         assert_eq!(out[0].path(), Some("fx/impacts/large.efx"));
+    }
+
+    /// `playfx` without a forward, on the angles the server sends for it (cod2-efx.md 6.6).
+    #[test]
+    fn a_script_effect_has_its_second_axis_to_the_right() {
+        let mut cs = cs_weapons("");
+        cs.apply_command(b"d 847 fx/script.efx");
+        let e = Event2 {
+            entity: 70,
+            event: ev::EV_PLAY_FX,
+            parm: 1,
+            etype: ev::ET_EVENTS + ev::EV_PLAY_FX,
+            eflags: 0,
+            weapon: 0,
+            surf: 0,
+            other_entity: 0,
+            time: 0,
+            scale: 0,
+            angles2: [0.0; 2],
+            pos: Vec3::ZERO,
+            angles: Vec3::new(-90.0, 0.0, 0.0),
+            from_ps: false,
+        };
+        let mut out = Vec::new();
+        Cod2Fx::default().event(&e, &cs, &LevelWeapons::default(), &mut out);
+        let Play::Effect {
+            at: SpawnAt::Oriented { axis, .. },
+            ..
+        } = &out[0].play
+        else {
+            panic!("{:?}", out[0]);
+        };
+        for (got, want) in axis.iter().zip([Vec3::Z, Vec3::NEG_Y, Vec3::NEG_X]) {
+            assert!(got.distance(want) < 1e-6, "{axis:?}");
+        }
     }
 
     /// Back-dated under half a frame.

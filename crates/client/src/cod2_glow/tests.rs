@@ -1,3 +1,5 @@
+//! The glow and blur plans, and their passes against retail's HLSL.
+
 use super::*;
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;

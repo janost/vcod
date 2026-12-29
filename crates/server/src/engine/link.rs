@@ -208,10 +208,6 @@ pub fn calc_ping(ring: &[(i32, i32)]) -> i32 {
 mod tests {
     use super::*;
 
-    fn cod2_rates(userinfo: &str, lan: bool, dedicated: i32) -> Rates {
-        Rates::of(userinfo, lan, dedicated)
-    }
-
     /// A held socket still gets through; LAN addresses and a cap of 0 are never
     /// full.
     #[test]
@@ -256,26 +252,26 @@ mod tests {
 
     #[test]
     fn rates_follow_sv_userinfo_changed() {
-        let r = cod2_rates("\\rate\\25000\\snaps\\20", false, 1);
+        let r = Rates::of("\\rate\\25000\\snaps\\20", false, 1);
         assert_eq!((r.rate, r.snapshot_msec, r.wants_www), (25000, 50, false));
-        assert_eq!(cod2_rates("", false, 1).rate, 5000);
-        assert_eq!(cod2_rates("\\rate\\10", false, 1).rate, 1000);
-        assert_eq!(cod2_rates("\\rate\\25000", true, 1).rate, 99999);
-        assert_eq!(cod2_rates("\\rate\\25000", true, 2).rate, 25000);
-        assert_eq!(cod2_rates("\\snaps\\10", false, 1).snapshot_msec, 100);
-        assert_eq!(cod2_rates("\\snaps\\99", false, 1).snapshot_msec, 33);
-        assert!(cod2_rates("\\cl_wwwDownload\\1", false, 1).wants_www);
-        assert_eq!(cod2_rates("\\rate\\25000", false, 1).send_rate(500), 1000);
+        assert_eq!(Rates::of("", false, 1).rate, 5000);
+        assert_eq!(Rates::of("\\rate\\10", false, 1).rate, 1000);
+        assert_eq!(Rates::of("\\rate\\25000", true, 1).rate, 99999);
+        assert_eq!(Rates::of("\\rate\\25000", true, 2).rate, 25000);
+        assert_eq!(Rates::of("\\snaps\\10", false, 1).snapshot_msec, 100);
+        assert_eq!(Rates::of("\\snaps\\99", false, 1).snapshot_msec, 33);
+        assert!(Rates::of("\\cl_wwwDownload\\1", false, 1).wants_www);
+        assert_eq!(Rates::of("\\rate\\25000", false, 1).send_rate(500), 1000);
     }
 
     /// As `strtol` does (cod_lnxded 0x8086b93, cod2_lnxded 0x809088a).
     #[test]
     fn an_overflowing_rate_saturates_into_the_clamp() {
-        let r = cod2_rates("\\rate\\99999999999\\snaps\\99999999999", false, 1);
+        let r = Rates::of("\\rate\\99999999999\\snaps\\99999999999", false, 1);
         assert_eq!((r.rate, r.snapshot_msec), (90000, 33));
-        let r = cod2_rates("\\rate\\-99999999999\\snaps\\-99999999999", false, 1);
+        let r = Rates::of("\\rate\\-99999999999\\snaps\\-99999999999", false, 1);
         assert_eq!((r.rate, r.snapshot_msec), (1000, 1000));
-        assert!(cod2_rates("\\cl_wwwDownload\\99999999999", false, 1).wants_www);
+        assert!(Rates::of("\\cl_wwwDownload\\99999999999", false, 1).wants_www);
     }
 
     /// cod2-protocol.md 17.2: a 1300-byte fragment at rate 5000, 25000 and 1000 (350 and

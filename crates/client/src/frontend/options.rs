@@ -1056,14 +1056,8 @@ mod tests {
 
     #[test]
     fn only_typed_text_and_backspace_repeat_in_an_edit_field() {
-        let Some((mut ui, loc)) = ui() else { return };
-        let mut shell = Shell::new();
-        shell.force("name", "vcod");
-        let mut out = Vec::new();
-        ui.open_main(&Shell::new(), &mut out);
-        click(&mut ui, "main", "@MENU_MULTIPLAYER_OPTIONS", &mut shell);
-        let field = item(&ui, "options_multi", "@MENU_PLAYER_NAME");
-        click_at(&mut ui, field, 200.0, &mut shell);
+        let (mut ui, field) = field_ui(4, "");
+        let mut shell = start(&mut ui, field, "vcod");
         for (code, text) in [
             (KeyCode::Backspace, None),
             (KeyCode::KeyX, Some("x")),
@@ -1077,7 +1071,7 @@ mod tests {
         }
         assert!(ui.editing(), "a repeated Enter, arrow or Esc ends nothing");
         // From the front in overstrike: Backspace at 0 deletes nothing.
-        assert_eq!(value(&ui, field, &loc, &shell), "xxod");
+        assert_eq!(shell.cvar("field"), Some("xxod"));
     }
 
     #[test]

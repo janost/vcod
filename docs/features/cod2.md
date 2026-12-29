@@ -160,8 +160,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
 kick roll, a landing dip, earthquakes and MG42 shake. A melee and a reload
 turn the view with the hands, not the aim (cod2-hud.md 17.5). A demo's or a
-followed player's eye bobs, dips on a landing and leans as a played one
-does; a followed one eases its steps too, which a demo skips as
+followed player's view and gun bob, sway, kick, dip on a landing and lean as
+a played one's do; a followed one eases its steps too, which a demo skips as
 retail's does ([cod2-demos.md](../research/cod2-demos.md) 5). Shellshock from
 `shock/*.shock`: screen blend, view kick, mouse scale and turn caps,
 sound mix and the cmd's 0x800 (`cg_shellshock <secs> [file]` on the
@@ -188,7 +188,9 @@ ambient effects, tracers from the shooter's `tag_flash`. Muzzle flashes
 and brass play on the guns' tags: the view weapon's flash and shell
 eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
-at the rechamber. A shot's flash waits for its body's next draw, as
+at the rechamber. Cases and a blast's debris are models that fall on the
+map. The heat haze a vehicle fire carries bends the picture behind it, which
+no stock MP map plays. A shot's flash waits for its body's next draw, as
 retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
 players, our own body's in first person too (6.9). An effect's light and a
 rocket's light the walls, the props, the players and the gun

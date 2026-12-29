@@ -2378,6 +2378,28 @@ VERIFIED. vcod: a dead player entity draws no body, and a fresh corpse new in
 a frame takes over its client's body state (`cod2_players`), so its death clip
 blends out of the live clip.
 
+`CG_Corpse` turns the body by `AnglesToAxis` of all three lerped angles.
+VERIFIED (the decompile). Ahead of it `CG_CalcEntityLerpPositions` (Mac
+0x163c40) zeroes pitch and roll of an `eType` 1 and 2 whose `pos.trType` it
+evaluates; its lerp (0x1636d2), which takes `TR_INTERPOLATE`, zeroes an
+`eType` 1's alone. VERIFIED (the decompile). CoD4 1.7 does both: 0x434fe0
+(0x43507d..0x4350c0), 0x4349a0 (0x434b3c), then 0x5f7b60, which turns by all
+three (0x5f7c6f..0x5f7c92). VERIFIED (the instructions). So a resting corpse
+(`TR_INTERPOLATE`) lies along its ground and a falling one stands upright.
+
+The server turns a clone, which starts with its player's yaw alone, onto the
+first face with a positive z normal it stops on (cod2-combat.md 6.2). Live,
+mp_toujane, a man killed at (2324, 482, 51): the clone met the wall beside him
+in 100 ms, went out with angles (0.33, 48.38, 89.71), and while its death anim
+dragged it down the slope its `pos.trType` read 5 and 1 on every other
+snapshot. VERIFIED (the run). So retail's client turns that body on its side
+against the wall and stands it up again ten times a second. INFERRED (the
+code above, not looked at).
+
+vcod leaves both out: `BodyFrame::transform` turns a corpse of either game by
+its three angles while it falls too, and by its yaw alone on a face steeper
+than a body stands on (`MIN_WALK_NORMAL`).
+
 `BG_UpdatePlayerDObj` (Mac 0x182312) builds a body's DObj with `es.weapon`, or
 no weapon while `eFlags & 0x300`, and rebuilds it when that changes;
 `CG_CreateDObj` (Mac 0x14420c) appends the weapon's world model
@@ -2790,9 +2812,8 @@ index mod 8). VERIFIED.
 vcod: `ObjectTable::set_reuse_after(500)`, on for a CoD2 level, with the
 allocator's clock moved each frame (`ObjectTable::set_clock`). CoD1 keeps its
 immediate reuse. `delete()` stamps and appends the number in the call, as `Scr_Delete`
-(0x8111ea2, its `G_FreeEntity` at 0x8111f0a) does, and the entity goes 100 ms on
-(cod4-combat.md 14). Both captures' baselines and snapshot entities carry retail's
-numbers.
+(0x8111ea2, its `G_FreeEntity` at 0x8111f0a) does (cod4-gsc.md 11.1). Both
+captures' baselines and snapshot entities carry retail's numbers.
 
 ### 15.2 Events in an entity's ring
 

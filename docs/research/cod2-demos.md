@@ -195,6 +195,13 @@ retail's committed demo's spectator, standing with `viewHeightCurrent`
 VERIFIED (the test). `Cod2Session::recoil_frame` takes no step in a
 demo.
 
+So the recorder's view and gun also get `BG_CalculateViewAngles`, the bob, the
+sway, the idle drift and the kicks, all off the lerped playerstate: nothing on
+the way asks for `cg` +8, and the demo needs no more than the server's
+messages. VERIFIED: the retail client, held in a demo vcod recorded of a run
+with a hit, draws them. vcod: `Cod2Session::lerped_body`, the same path as a
+followed player's.
+
 `CL_SystemInfoChanged` (Mac 0x1d535a) reads `sv_serverid` and returns
 while a demo plays: no cheat state, no `sv_iwds`, no `fs_game` (VERIFIED,
 the compare on +0x40188 right after `sv_serverid`). vcod's demo keeps

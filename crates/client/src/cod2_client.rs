@@ -45,6 +45,8 @@ pub(crate) struct Cod2Client {
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
     pub(crate) turn: play::shock::TurnCap,
+    /// This frame's, from the HUD to the view.
+    shock: play::shock::ShockFrame,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
@@ -85,6 +87,7 @@ impl Cod2Client {
             draw: cod2_scene::Cod2Draw::new(),
             view: cod2_viewmodel::Cod2View::default(),
             view_fx: play::cod2_view::ViewFx::default(),
+            shock: play::shock::ShockFrame::rest(),
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
             connecting: None,
@@ -316,6 +319,8 @@ impl Cod2Client {
         let mut angles = cod2_viewmodel::view_angles(&f);
         play::view::ride_camera(&mut eye, &mut angles, camera);
         self.hud.view = (eye, angles);
+        self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
+        self.hud.shock_kick = self.shock.kick;
         self.hud.crosshair_hit = s.crosshair_entity(camera);
         self.hud.crosshair_names = (
             shell.cvar_bool("cg_drawCrosshairNames"),
@@ -420,6 +425,10 @@ impl Cod2Client {
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
             cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
+            let models = built.models.iter();
+            let models = models.map(|m| m.strip_prefix("xmodel/").unwrap_or(m).to_string());
+            self.draw
+                .preload_models(&models.collect::<Vec<_>>(), cx.fs, cx.r);
             let tracer = crate::fx::cod2_tracer::MATERIAL;
             let sprites = built.sprites.iter().map(String::as_str);
             cx.r.prewarm_fx(cx.fs, sprites.chain([tracer]));
@@ -484,7 +493,7 @@ impl Cod2Client {
                     cam.pos,
                     [-cam.pitch.to_degrees(), cam.yaw.to_degrees(), 0.0],
                 ),
-                f.snap.ps.followed().is_some(),
+                s.lerped_body(&f),
             ),
         };
         let out = self.view_fx.frame(
@@ -495,6 +504,7 @@ impl Cod2Client {
             &kick,
             view,
             self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera),
+            std::mem::replace(&mut self.shock, play::shock::ShockFrame::rest()),
             first,
             camera::DEFAULT_FOV_DEG,
             (f.time_ms, (dt * 1000.0) as i32),

@@ -12,7 +12,7 @@ use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 use vcod_common::pmove::MoveRules;
 
-use super::{MantleProbe, Sources};
+use super::{Landing, MantleProbe, Sources};
 use crate::bots::bridge;
 
 /// The rules the graph's walks run under: CoD2's movement is 1.5's plus the mantle, the inertia
@@ -51,7 +51,7 @@ pub fn mantle_probe(rules: Rules) -> MantleProbe {
 /// Where a CoD2 body standing at `from` and run at the wall along `yaw`
 /// stands once it mantles over `world` ([`bridge::mantle_walk`],
 /// cod2-movement.md 9).
-pub fn mantle_walk(world: &CollisionWorld, rules: Rules, from: Vec3, yaw: f32) -> Option<Vec3> {
+pub fn mantle_walk(world: &CollisionWorld, rules: Rules, from: Vec3, yaw: f32) -> Option<Landing> {
     use vcod_common::movetrace::MoveWorld;
     if !rules.mantle_enable || rules.mantle_anims.is_none() {
         return None;

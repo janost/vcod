@@ -44,6 +44,8 @@ pub struct GunAim {
     /// How long the shellshock has left at this frame's clock, ms
     /// (`play::shock::ShockFrame::left_ms`), for the sway's scale.
     pub shock_left_ms: i32,
+    /// The shellshock's view kick this frame, which leaves the gun and the overlay behind.
+    pub shock_kick: [f32; 2],
 }
 
 impl GunAim {
@@ -122,11 +124,13 @@ pub fn damage_kick(fb: DamageFeedback, view: [f32; 3], time_ms: i32) -> DamageKi
     }
 }
 
-/// Where the gun points, window pixels: its forward projected through the
-/// drawn fovs (degrees). The screen centre when it points behind the view.
-pub fn gun_point(gun: [f32; 3], (fov_x, fov_y): (f32, f32), (w, h): (f32, f32)) -> [f32; 2] {
-    // Forward in the view's own frame: along it, to its left, up.
-    let [fwd, left, up] = aim::angles_to_axis_msvc(gun)[0];
+/// Where the gun points, window pixels: its (forward, left, up) in the drawn view projected
+/// through the drawn fovs (degrees). The screen centre when it points behind the view.
+pub fn gun_point(
+    [fwd, left, up]: [f32; 3],
+    (fov_x, fov_y): (f32, f32),
+    (w, h): (f32, f32),
+) -> [f32; 2] {
     let tx = (fov_x.to_radians() / 2.0).tan();
     let ty = (fov_y.to_radians() / 2.0).tan();
     if fwd <= 0.0 || tx <= 0.0 || ty <= 0.0 {
@@ -333,10 +337,11 @@ mod tests {
     fn the_gun_projects_through_the_drawn_fov() {
         let screen = (1600.0, 900.0);
         let fov = (16.0, 9.2);
-        assert_eq!(gun_point([0.0; 3], fov, screen), [800.0, 450.0]);
-        let [x, y] = gun_point([0.0, fov.0 / 2.0, 0.0], fov, screen);
+        let at = |angles| gun_point(aim::angles_to_axis_msvc(angles)[0], fov, screen);
+        assert_eq!(at([0.0; 3]), [800.0, 450.0]);
+        let [x, y] = at([0.0, fov.0 / 2.0, 0.0]);
         assert!(x.abs() < 1e-2 && (y - 450.0).abs() < 1e-2, "{x} {y}");
-        let [x, y] = gun_point([fov.1 / 2.0, 0.0, 0.0], fov, screen);
+        let [x, y] = at([fov.1 / 2.0, 0.0, 0.0]);
         assert!(
             (x - 800.0).abs() < 1e-2 && (y - 900.0).abs() < 0.5,
             "{x} {y}"

@@ -361,9 +361,10 @@ mod tests {
             Vec3::new(0.0, 200.0, 200.0),
         )]);
         let (a, b) = (Vec3::new(-16.0, 0.0, 200.125), Vec3::new(32.0, 0.0, 0.125));
-        let holds_by = |next: Vec<Vec<u32>>, kills: f32, mantle: bool| {
+        let holds_by = |next: Vec<Vec<u32>>, kills: f32, mantle: Option<Landing>| {
             let mut g = NavGraph::from_parts(vec![a, b], next);
-            g.edges[0][0].mantle = mantle;
+            g.edges[0][0].mantle = mantle.is_some();
+            g.edges[0][0].land = mantle;
             let mut f = Follower {
                 path: vec![0, 1],
                 fall_kills: Some(kills),
@@ -371,13 +372,14 @@ mod tests {
             };
             f.edge_holds(Some(&w), a, Vec3::ZERO, false, &g)
         };
-        let holds = |next, kills| holds_by(next, kills, false);
+        let holds = |next, kills| holds_by(next, kills, None);
         assert!(holds(vec![vec![1], vec![]], 480.0), "whole");
         assert!(!holds(vec![vec![1], vec![]], 190.0), "hurt");
         assert!(holds(vec![vec![1], vec![0]], 190.0), "a ladder");
-        // Most of CoD4's deep ways down are mantles over a rail.
-        assert!(holds_by(vec![vec![1], vec![]], 480.0, true), "whole");
-        assert!(!holds_by(vec![vec![1], vec![]], 190.0, true), "hurt");
+        // Most of CoD4's deep ways down are mantles over a rail, the fall read from its top.
+        let over = Some(Landing { at: b, fall: 230.0 });
+        assert!(holds_by(vec![vec![1], vec![]], 240.0, over), "whole");
+        assert!(!holds_by(vec![vec![1], vec![]], 220.0, over), "hurt");
     }
 
     /// The body and pace as a follower read them: flattened, the pace up the slope lands and only

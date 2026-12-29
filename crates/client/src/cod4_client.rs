@@ -1106,7 +1106,13 @@ impl Cod4Client {
         );
         self.fov = Some(out.fov);
         if let Some(v) = &mut self.view_ps {
-            v.gun_dir = out.gun_dir;
+            v.gun_dir = match self.shock_kick {
+                [0.0, 0.0] => out.gun_dir,
+                kick => {
+                    let dir = Vec3::from(out.gun_dir.unwrap_or([1.0, 0.0, 0.0]));
+                    Some((crate::play::shock::unkicked(kick) * dir).to_array())
+                }
+            };
         }
         // `CG_AddViewWeapon` draws nothing in third person (0x45704e): the
         // own shots flash and leave from the body's gun.
@@ -1175,9 +1181,13 @@ impl Cod4Client {
                     .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
                     .fraction
         });
-        let dof = self
-            .dof
-            .frame(&scene.view, &scene.dof, self.ads_dof, trace, cx.dt);
+        let dof = self.dof.frame(
+            &scene.view,
+            &scene.dof,
+            self.ads_dof,
+            trace,
+            scene.render_time,
+        );
         cx.r.set_cod4_dof(dof);
     }
 
@@ -1236,6 +1246,7 @@ impl Cod4Client {
             }
             crate::renderer::VmDraw {
                 fov_x: fov,
+                transform: crate::play::shock::unkicked_gun(self.shock_kick) * v.draw.transform,
                 ..v.draw
             }
         });

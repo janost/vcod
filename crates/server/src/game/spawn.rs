@@ -1283,18 +1283,7 @@ mod tests {
             &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])],
         );
         let (mut vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(collision)));
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
             .unwrap();
         let collision = &host.world.as_ref().unwrap().collision;

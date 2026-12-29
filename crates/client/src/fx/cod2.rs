@@ -324,6 +324,26 @@ impl Live {
         self.origin + d * life_s + self.up * (self.gravity * age_s * age_s)
     }
 
+    /// `Particle::GetTotalVelocity` (Mac 0xa3e5e).
+    pub fn velocity(&self, age_s: f32) -> Vec3 {
+        let p = &self.el.prim;
+        let life_s = self.life_ms * 0.001;
+        let t = (age_s / life_s).min(1.0);
+        let value = |first: Channel, w: [f32; 3]| {
+            Vec3::from_array(std::array::from_fn(|i| {
+                let c = first as usize + i;
+                let a = p.channels[c].curve.sample1(t);
+                let b = p.channels[c + 3].curve.sample1(t);
+                (a + (b - a) * w[i]) * self.scale[c]
+            }))
+        };
+        let v1 = value(Channel::VelocityX, self.vel_w);
+        let v2 = value(Channel::Velocity2X, self.vel2_w);
+        self.to_frame(v1, p.has(attr::ABSOLUTE_VEL))
+            + self.to_frame(v2, p.has(attr::ABSOLUTE_VEL2))
+            + self.up * (self.gravity * t * life_s)
+    }
+
     /// The atlas cell drawn `age_ms` in, as the quad's four uvs in
     /// `make_quad`'s corner order; `None` for a one-frame material
     /// (`Particle::Update`'s sequence step, Mac 0xa7970).

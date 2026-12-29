@@ -1,3 +1,5 @@
+//! Tests of [`ScriptRuntime`]: threads, entities, triggers and the builtins that reach them.
+
 use super::*;
 use crate::game::commands::one;
 use crate::game::trigger::TriggerKind;
@@ -72,40 +74,43 @@ fn delete_notifies_death() {
     assert_eq!(rt.level_field("held"), Value::Undefined);
 }
 
-/// `client-probes/probe_removed_entity` on `cod4_lnxded` (cod4-gsc.md 11.1).
+/// `client-probes/probe_removed_entity` on `cod2_lnxded` and `cod4_lnxded` (cod4-gsc.md 11.1).
 #[test]
 fn a_removed_entity_reads_and_runs_on_as_on_retail() {
     let dir = "../gsc/tests/fixtures/semantics/client-probes";
     let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
     let captures = read("removed-captures.txt");
-    let retail = captures.lines().skip_while(|l| *l != "## CoD4").skip(1);
-    let retail: Vec<_> = retail.collect();
     let src = read("probe_removed_entity.gsc").replace(
         "maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks();",
         "level thread Callback_StartGameType();",
     ) + "CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
          CodeCallback_PlayerDisconnect() { [[level.callbackPlayerDisconnect]](); }\n";
-    let mut rt = ScriptRuntime::for_test_as(&crate::game::profile::COD4, CALLBACK_SETUP, &src);
-    rt.vm.set_recover_errors(true);
-    for frame in 1..200 {
-        rt.run_frame(frame * 50);
-        rt.clear_removed();
-        let last = rt.script_log().last().cloned().unwrap_or_default();
-        match last.trim() {
-            "bot wanted" => rt.reconnect_client(0, "bot".into()),
-            "kick" => rt.push_client_event(ClientEvent::Disconnect(0)),
-            _ => {}
+    use crate::game::profile::{COD2, COD4};
+    for (profile, game) in [(&COD2, "## CoD2"), (&COD4, "## CoD4")] {
+        let retail = captures.lines().skip_while(|l| *l != game).skip(1);
+        let retail: Vec<_> = retail.take_while(|l| !l.is_empty()).collect();
+        let mut rt = ScriptRuntime::for_test_as(profile, CALLBACK_SETUP, &src);
+        rt.vm.set_recover_errors(true);
+        for frame in 1..200 {
+            rt.run_frame(frame * 50);
+            rt.clear_removed();
+            let last = rt.script_log().last().cloned().unwrap_or_default();
+            match last.trim() {
+                "bot wanted" => rt.reconnect_client(0, "bot".into()),
+                "kick" => rt.push_client_event(ClientEvent::Disconnect(0)),
+                _ => {}
+            }
         }
+        let ours: Vec<_> = (rt.script_log().iter())
+            .filter(|l| l.starts_with("PROBE "))
+            .map(|l| l.trim_end())
+            .collect();
+        assert_eq!(ours, retail, "{game}");
+        // Retail raises on the writes and the method call of `errors`, on no read before it.
+        let raised = rt.aborts();
+        assert!(raised.len() >= 4, "{raised:?}");
+        assert!(raised.iter().all(|a| a.contains("::errors:")), "{raised:?}");
     }
-    let ours: Vec<_> = (rt.script_log().iter())
-        .filter(|l| l.starts_with("PROBE "))
-        .map(|l| l.trim_end())
-        .collect();
-    assert_eq!(ours, retail);
-    // Retail raises on the writes and the method call of `errors`, on no read before it.
-    let raised = rt.aborts();
-    assert!(raised.len() >= 4, "{raised:?}");
-    assert!(raised.iter().all(|a| a.contains("::errors:")), "{raised:?}");
 }
 
 /// The slot is the connection's until the drop.
@@ -2405,18 +2410,10 @@ fn an_item_in_a_hazard_is_left_lying() {
     let side = |n: glam::Vec3| (n, 64.0);
     let (x, y, z) = (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z);
     rt.host.world = Some(Rc::new(crate::world::World {
-        collision: vcod_common::collision::test_world(&[]),
-        vis: vcod_common::mapworld::Visibility::none(),
-        spawn: ([0.0, 0.0, 64.0], 0.0),
-        spawn_points: Vec::new(),
-        spawns: Vec::new(),
         hazards: vec![crate::game::hulls::BrushHull {
             planes: [x, -x, y, -y, z, -z].map(side).to_vec(),
         }],
-        rubble: Vec::new(),
-        nav_cover: Vec::new(),
-        nav_goals: Vec::new(),
-        level: None,
+        ..crate::world::World::bare(vcod_common::collision::test_world(&[]))
     }));
     let clear = [200.0, 0.0, 0.0];
     for at in [[0.0; 3], clear] {

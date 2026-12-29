@@ -21,7 +21,8 @@ fn cod2_dm_plays_two_clients_on_mp_toujane() {
     let mut level = Cod2Level::load(Rc::new(fs), "mp_toujane", gametype, cvars, 0)
         .unwrap_or_else(|e| panic!("{gametype}: {e:#}"));
     assert!(level.rt.unimplemented_builtins().is_empty());
-    // mp_toujane's ten `trigger_radius` and three `trigger_use_touch`.
+    // What `_gameobjects::main` leaves of mp_toujane's ten `trigger_radius` and three
+    // `trigger_use_touch`, as on retail (cod2-gsc-diff.md 5.3).
     let triggers = level.rt.with_host(|h, _| {
         let round = h.triggers.iter().filter(|(_, t)| t.round.is_some()).count();
         let used = (h.triggers.iter())
@@ -29,7 +30,7 @@ fn cod2_dm_plays_two_clients_on_mp_toujane() {
             .count();
         (round, used)
     });
-    assert_eq!(triggers, (10, 3), "{gametype}");
+    assert_eq!(triggers, (8, 0), "{gametype}");
     // `Callback_StartGameType`'s last statements ran.
     assert_eq!(level.rt.level_field_str("mapended"), "0", "{gametype}");
     let mut now = 0;
