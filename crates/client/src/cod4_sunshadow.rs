@@ -2,6 +2,7 @@
 //! partitions fitted around the view in one 1024 x 2048 atlas, which the lit world, static model
 //! and entity shaders read in place of the baked sun visibility (cod4_sunshadow_recv.wgsl).
 
+use crate::renderer::gpu_util::Queries;
 use crate::renderer::image_buckets::Handle;
 use crate::renderer::tables::EntRecord;
 use crate::renderer::{
@@ -9,8 +10,7 @@ use crate::renderer::{
 };
 use bytemuck::Zeroable;
 use glam::{Mat4, Vec3};
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use vcod_cod4::sunshadow::{self, PARTITION, SunShadow, View};
 use wgpu::util::DeviceExt;
 
@@ -525,13 +525,7 @@ pub(crate) struct Entities<'a> {
 
 /// GPU timestamps around the two partitions' passes.
 struct Timer {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    readback: wgpu::Buffer,
-    /// Timestamps resolved and not yet read.
-    pending: bool,
-    mapping: bool,
-    mapped: Arc<AtomicBool>,
+    queries: Queries,
     period_ns: f32,
 }
 
@@ -1029,7 +1023,7 @@ impl SunShadowPass {
             };
             queue.write_buffer(&self.parts[p].0, 0, bytemuck::bytes_of(&u));
         }
-        let timer = self.timer.as_ref().filter(|t| !t.pending);
+        let timer = (self.timer.as_ref()).filter(|t| t.queries.read.is_free());
         let mut drawn = 0;
         let mut calls = 0;
         // Each partition's static casters redraw into their own cache only when what decides their
@@ -1103,7 +1097,7 @@ impl SunShadowPass {
                     stencil_ops: None,
                 }),
                 timestamp_writes: timer.map(|t| wgpu::RenderPassTimestampWrites {
-                    query_set: &t.queries,
+                    query_set: &t.queries.set,
                     beginning_of_pass_write_index: (p == 0).then_some(0),
                     end_of_pass_write_index: (p == 1).then_some(1),
                 }),
@@ -1133,11 +1127,10 @@ impl SunShadowPass {
         }
         crate::frame_prof::count(crate::frame_prof::Count::ShadowDraws, calls);
         self.entity_draws = entities.map_or(0, |e| e.draws.len());
-        if let Some(t) = self.timer.as_mut().filter(|t| !t.pending) {
-            encoder.resolve_query_set(&t.queries, 0..2, &t.resolve, 0);
-            encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.readback, 0, None);
-            t.pending = true;
-            t.mapped.store(false, Ordering::Release);
+        if let Some(t) = &self.timer
+            && t.queries.read.is_free()
+        {
+            t.queries.resolve(encoder, 2);
         }
         self.drawn = true;
         self.tris = (drawn, c.tris);
@@ -1356,39 +1349,17 @@ impl SunShadowPass {
 
     /// Starts the timestamps' readback; call after the frame's submit.
     pub fn after_submit(&mut self) {
-        let Some(t) = self.timer.as_mut().filter(|t| t.pending) else {
+        let Some(t) = &self.timer else {
             return;
         };
-        if t.mapped.load(Ordering::Acquire) {
-            let ticks: Option<Vec<u64>> = t
-                .readback
-                .get_mapped_range(..)
-                .ok()
-                .map(|v| bytemuck::cast_slice(&v).to_vec());
-            t.readback.unmap();
-            t.mapped.store(false, Ordering::Release);
-            t.pending = false;
-            t.mapping = false;
-            if let Some(ticks) = ticks {
-                let ms = ticks[1].wrapping_sub(ticks[0]) as f32 * t.period_ns / 1e6;
-                self.gpu_ms = if self.gpu_ms == 0.0 {
-                    ms
-                } else {
-                    self.gpu_ms * 0.9 + ms * 0.1
-                };
-            }
-            return;
+        if let Some(ticks) = t.queries.collect(2) {
+            let ms = ticks[1].wrapping_sub(ticks[0]) as f32 * t.period_ns / 1e6;
+            self.gpu_ms = if self.gpu_ms == 0.0 {
+                ms
+            } else {
+                self.gpu_ms * 0.9 + ms * 0.1
+            };
         }
-        if t.mapping {
-            return;
-        }
-        t.mapping = true;
-        let flag = t.mapped.clone();
-        t.readback.map_async(wgpu::MapMode::Read, .., move |r| {
-            if r.is_ok() {
-                flag.store(true, Ordering::Release);
-            }
-        });
     }
 
     /// The F3 line.
@@ -1428,27 +1399,9 @@ impl Timer {
         if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             return None;
         }
+        let ty = wgpu::QueryType::Timestamp;
         Some(Timer {
-            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("cod4 sun shadow timestamps"),
-                ty: wgpu::QueryType::Timestamp,
-                count: 2,
-            }),
-            resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("cod4 sun shadow resolve"),
-                size: 16,
-                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            }),
-            readback: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("cod4 sun shadow readback"),
-                size: 16,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            pending: false,
-            mapping: false,
-            mapped: Arc::new(AtomicBool::new(false)),
+            queries: Queries::new(device, "cod4 sun shadow timestamps", ty, 2),
             period_ns: queue.get_timestamp_period(),
         })
     }

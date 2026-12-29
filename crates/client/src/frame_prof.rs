@@ -11,7 +11,7 @@ use std::sync::Mutex;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Instant;
 
-use crate::renderer::gpu_util::Readback;
+use crate::renderer::gpu_util::{Queries, QueryRing};
 
 /// Where a frame's CPU time goes, in file order.
 #[derive(Clone, Copy)]
@@ -325,9 +325,7 @@ pub struct GpuStamps {
 }
 
 struct Slot {
-    set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: Readback,
+    queries: Queries,
     frame: u64,
 }
 
@@ -341,21 +339,14 @@ impl GpuStamps {
         if !on() || !device.features().contains(need) {
             return None;
         }
-        let bytes = u64::from(STAMPS) * 8;
         let ring = (0..4)
             .map(|_| Slot {
-                set: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("profile timestamps"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: STAMPS,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("profile resolve"),
-                    size: bytes,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: Readback::new(device, "profile read", bytes),
+                queries: Queries::new(
+                    device,
+                    "profile timestamps",
+                    wgpu::QueryType::Timestamp,
+                    STAMPS,
+                ),
                 frame: 0,
             })
             .collect();
@@ -369,7 +360,7 @@ impl GpuStamps {
     /// The slot this frame stamps into, when one is free.
     pub fn begin(&mut self) -> Option<usize> {
         let i = self.next;
-        self.ring[i].read.is_free().then(|| {
+        self.ring[i].queries.read.is_free().then(|| {
             self.ring[i].frame = frame();
             i
         })
@@ -377,35 +368,26 @@ impl GpuStamps {
 
     pub fn stamp(&self, slot: Option<usize>, encoder: &mut wgpu::CommandEncoder, index: u32) {
         if let Some(i) = slot {
-            encoder.write_timestamp(&self.ring[i].set, index);
+            encoder.write_timestamp(&self.ring[i].queries.set, index);
         }
     }
 
     /// After the last stamp, before submit.
     pub fn resolve(&mut self, slot: Option<usize>, encoder: &mut wgpu::CommandEncoder) {
         let Some(i) = slot else { return };
-        let s = &self.ring[i];
-        encoder.resolve_query_set(&s.set, 0..STAMPS, &s.resolve, 0);
-        encoder.copy_buffer_to_buffer(&s.resolve, 0, &s.read.buf, 0, None);
-        s.read.copied();
+        self.ring[i].queries.resolve(encoder, STAMPS);
         self.next = (i + 1) % self.ring.len();
     }
 
     /// After submit: maps the submitted copies and writes the mapped ones.
     pub fn collect(&mut self) {
         for s in &self.ring {
-            let read = |view: Option<&[u8]>| match view {
-                Some(view) => bytemuck::pod_collect_to_vec::<u8, u64>(view),
-                None => vec![0; STAMPS as usize],
-            };
-            if let Some(ticks) = s.read.collect(read) {
-                {
-                    let ms: Vec<f32> = ticks
-                        .windows(2)
-                        .map(|w| w[1].saturating_sub(w[0]) as f32 * self.ns_per_tick / 1.0e6)
-                        .collect();
-                    gpu(s.frame, &ms);
-                }
+            if let Some(ticks) = s.queries.collect(STAMPS as usize) {
+                let ms: Vec<f32> = ticks
+                    .windows(2)
+                    .map(|w| w[1].saturating_sub(w[0]) as f32 * self.ns_per_tick / 1.0e6)
+                    .collect();
+                gpu(s.frame, &ms);
             }
         }
     }
@@ -475,19 +457,9 @@ pub fn frag_features() -> wgpu::Features {
 
 const FRAG_QUERIES: u32 = 4096;
 
-struct FragSlot {
-    set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: Readback,
-    frame: u64,
-    kinds: Vec<Frag>,
-}
-
-/// Read back a few frames late through a ring of query sets, as [`GpuStamps`] are.
+/// Read back a few frames late, as [`GpuStamps`] are.
 pub struct FragStats {
-    ring: Vec<FragSlot>,
-    next: usize,
-    slot: Option<usize>,
+    ring: QueryRing<Frag>,
     open: Option<Frag>,
     /// The last frame read back: its number and counts.
     pub last: Option<(u64, [u64; FRAG_NAMES.len()])>,
@@ -503,31 +475,10 @@ impl FragStats {
         {
             return None;
         }
-        let bytes = u64::from(FRAG_QUERIES) * 8;
-        let ring = (0..4)
-            .map(|_| FragSlot {
-                set: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("fragment counts"),
-                    ty: wgpu::QueryType::PipelineStatistics(
-                        wgpu::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS,
-                    ),
-                    count: FRAG_QUERIES,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("fragment counts resolve"),
-                    size: bytes,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: Readback::new(device, "fragment counts read", bytes),
-                frame: 0,
-                kinds: Vec::new(),
-            })
-            .collect();
+        let counts = wgpu::PipelineStatisticsTypes::FRAGMENT_SHADER_INVOCATIONS;
+        let ty = wgpu::QueryType::PipelineStatistics(counts);
         Some(FragStats {
-            ring,
-            next: 0,
-            slot: None,
+            ring: QueryRing::new(device, "fragment counts", ty, FRAG_QUERIES),
             open: None,
             last: None,
         })
@@ -535,20 +486,14 @@ impl FragStats {
 
     /// Takes a free slot for this frame's counts, if there is one.
     pub fn begin_frame(&mut self, frame: u64) {
-        let i = self.next;
-        let s = &mut self.ring[i];
-        self.slot = s.read.is_free().then(|| {
-            s.frame = frame;
-            s.kinds.clear();
-            i
-        });
+        self.ring.begin(frame);
         self.open = None;
     }
 
     /// Whether [`Self::switch`] to `kind` ends or begins a query, which a
     /// multi-draw run must not span.
     pub fn switches(&self, kind: Option<Frag>) -> bool {
-        self.open != kind && self.slot.is_some()
+        self.open != kind && self.ring.open().is_some()
     }
 
     /// `None`: uncounted. Call with `None` before the pass ends.
@@ -556,60 +501,43 @@ impl FragStats {
         if self.open == kind {
             return;
         }
-        let Some(i) = self.slot else { return };
+        let Some((_, n)) = self.ring.open() else {
+            return;
+        };
         if self.open.take().is_some() {
             pass.end_pipeline_statistics_query();
         }
-        let s = &mut self.ring[i];
         if let Some(k) = kind
-            && (s.kinds.len() as u32) < FRAG_QUERIES
+            && n < FRAG_QUERIES
+            && let Some((set, i)) = self.ring.push(k)
         {
-            pass.begin_pipeline_statistics_query(&s.set, s.kinds.len() as u32);
-            s.kinds.push(k);
+            pass.begin_pipeline_statistics_query(set, i);
             self.open = Some(k);
         }
     }
 
     /// After the main pass, before submit.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        let Some(i) = self.slot.take() else { return };
-        let s = &self.ring[i];
-        let n = s.kinds.len() as u32;
-        if n > 0 {
-            encoder.resolve_query_set(&s.set, 0..n, &s.resolve, 0);
-            encoder.copy_buffer_to_buffer(&s.resolve, 0, &s.read.buf, 0, u64::from(n) * 8);
-        }
-        s.read.copied();
-        self.next = (i + 1) % self.ring.len();
+        self.ring.resolve(encoder);
     }
 
     /// After submit: maps the submitted copies and sums the mapped ones.
     pub fn collect(&mut self) {
-        for s in &mut self.ring {
-            if s.read.is_copied() && s.kinds.is_empty() {
-                s.read.release();
-                continue;
+        let last = &mut self.last;
+        self.ring.collect(|frame, kinds, counts| {
+            let mut sum = [0u64; FRAG_NAMES.len()];
+            for (k, n) in kinds.iter().zip(counts) {
+                sum[*k as usize] += n;
             }
-            let n = s.kinds.len() * 8;
-            let read = |view: Option<&[u8]>| match view {
-                Some(view) => bytemuck::pod_collect_to_vec::<u8, u64>(&view[..n]),
-                None => Vec::new(),
-            };
-            if let Some(counts) = s.read.collect(read) {
-                let mut sum = [0u64; FRAG_NAMES.len()];
-                for (k, n) in s.kinds.iter().zip(counts) {
-                    sum[*k as usize] += n;
+            *last = Some((frame, sum));
+            if let Some(st) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                let mut line = format!("p {frame}");
+                for n in sum {
+                    line += &format!(" {n}");
                 }
-                self.last = Some((s.frame, sum));
-                if let Some(st) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    let mut line = format!("p {}", s.frame);
-                    for n in sum {
-                        line += &format!(" {n}");
-                    }
-                    let _ = writeln!(st.out, "{line}");
-                }
+                let _ = writeln!(st.out, "{line}");
             }
-        }
+        });
     }
 }
 
@@ -688,22 +616,12 @@ pub const GROUP_NAMES: [&str; 23] = [
 
 const GROUP_STAMPS: u32 = 4096;
 
-struct GroupSlot {
-    set: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    read: Readback,
-    frame: u64,
-    /// The group each stamp opens, `None` a gap no group owns.
-    kinds: Vec<Option<Group>>,
-}
-
 /// GPU ms per [`Group`]: a timestamp wherever the work changes group, in and between the passes.
 /// Vulkan writes them at the bottom of the pipe, so overlapping draws land in the later group. Read
 /// back late, as [`GpuStamps`] are.
 pub struct GpuGroups {
-    ring: Vec<GroupSlot>,
-    next: usize,
-    slot: Option<usize>,
+    /// The group each stamp opens, `None` a gap no group owns.
+    ring: QueryRing<Option<Group>>,
     open: Option<Group>,
     ns_per_tick: f32,
 }
@@ -726,29 +644,9 @@ impl GpuGroups {
         if need.is_empty() || !device.features().contains(need) {
             return None;
         }
-        let bytes = u64::from(GROUP_STAMPS) * 8;
-        let ring = (0..4)
-            .map(|_| GroupSlot {
-                set: device.create_query_set(&wgpu::QuerySetDescriptor {
-                    label: Some("profile group timestamps"),
-                    ty: wgpu::QueryType::Timestamp,
-                    count: GROUP_STAMPS,
-                }),
-                resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                    label: Some("profile group resolve"),
-                    size: bytes,
-                    usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                    mapped_at_creation: false,
-                }),
-                read: Readback::new(device, "profile group read", bytes),
-                frame: 0,
-                kinds: Vec::new(),
-            })
-            .collect();
+        let ty = wgpu::QueryType::Timestamp;
         Some(GpuGroups {
-            ring,
-            next: 0,
-            slot: None,
+            ring: QueryRing::new(device, "profile group timestamps", ty, GROUP_STAMPS),
             open: None,
             ns_per_tick: queue.get_timestamp_period(),
         })
@@ -756,37 +654,25 @@ impl GpuGroups {
 
     /// Takes a free slot for this frame's stamps, if there is one.
     pub fn begin_frame(&mut self) {
-        let i = self.next;
-        let s = &mut self.ring[i];
-        self.slot = s.read.is_free().then(|| {
-            s.frame = frame();
-            s.kinds.clear();
-            i
-        });
+        self.ring.begin(frame());
         self.open = None;
     }
 
     /// `None` when `group` changes nothing that is open; the last stamp is kept for the closing
     /// `None`.
-    fn take(&mut self, group: Option<Group>) -> Option<(usize, u32)> {
-        if self.open == group {
+    fn take(&mut self, group: Option<Group>) -> Option<(&wgpu::QuerySet, u32)> {
+        let (_, n) = self.ring.open()?;
+        if self.open == group || n + 1 >= GROUP_STAMPS && group.is_some() {
             return None;
         }
-        let i = self.slot?;
-        let s = &mut self.ring[i];
-        let n = s.kinds.len() as u32;
-        if n + 1 >= GROUP_STAMPS && group.is_some() {
-            return None;
-        }
-        s.kinds.push(group);
         self.open = group;
-        Some((i, n))
+        self.ring.push(group)
     }
 
     /// The encoder's work from here on is `group`'s (between passes).
     pub fn enc(&mut self, encoder: &mut wgpu::CommandEncoder, group: Option<Group>) {
-        if let Some((i, n)) = self.take(group) {
-            encoder.write_timestamp(&self.ring[i].set, n);
+        if let Some((set, n)) = self.take(group) {
+            encoder.write_timestamp(set, n);
         }
     }
 
@@ -797,47 +683,28 @@ impl GpuGroups {
 
     /// The pass's draws from here on are `group`'s.
     pub fn pass(&mut self, pass: &mut wgpu::RenderPass, group: Option<Group>) {
-        if let Some((i, n)) = self.take(group) {
-            pass.write_timestamp(&self.ring[i].set, n);
+        if let Some((set, n)) = self.take(group) {
+            pass.write_timestamp(set, n);
         }
     }
 
     /// After the last stamp (an `enc(None)`), before submit.
     pub fn resolve(&mut self, encoder: &mut wgpu::CommandEncoder) {
-        let Some(i) = self.slot.take() else { return };
-        let s = &self.ring[i];
-        let n = s.kinds.len() as u32;
-        if n > 0 {
-            encoder.resolve_query_set(&s.set, 0..n, &s.resolve, 0);
-            encoder.copy_buffer_to_buffer(&s.resolve, 0, &s.read.buf, 0, u64::from(n) * 8);
-        }
-        s.read.copied();
-        self.next = (i + 1) % self.ring.len();
+        self.ring.resolve(encoder);
     }
 
     /// After submit: maps the submitted copies and writes the mapped ones.
     pub fn collect(&mut self) {
-        for s in &mut self.ring {
-            if s.read.is_copied() && s.kinds.is_empty() {
-                s.read.release();
-                continue;
-            }
-            let n = s.kinds.len() * 8;
-            let read = |view: Option<&[u8]>| match view {
-                Some(view) => bytemuck::pod_collect_to_vec::<u8, u64>(&view[..n]),
-                None => Vec::new(),
-            };
-            if let Some(ticks) = s.read.collect(read) {
-                let ms = group_ms(&s.kinds, &ticks, self.ns_per_tick);
-                if let Some(st) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
-                    let mut line = format!("q {}", s.frame);
-                    for m in ms {
-                        line += &format!(" {m:.3}");
-                    }
-                    let _ = writeln!(st.out, "{line}");
+        self.ring.collect(|frame, kinds, ticks| {
+            let ms = group_ms(kinds, &ticks, self.ns_per_tick);
+            if let Some(st) = STATE.lock().unwrap_or_else(|e| e.into_inner()).as_mut() {
+                let mut line = format!("q {frame}");
+                for m in ms {
+                    line += &format!(" {m:.3}");
                 }
+                let _ = writeln!(st.out, "{line}");
             }
-        }
+        });
     }
 }
 
