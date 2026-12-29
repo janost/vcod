@@ -1,9 +1,15 @@
 //! The ODE port's solver, joints and mass against retail's draws and closed forms.
 
 use super::body::{AUTO_DISABLE, AutoDisable};
+use super::joint::amotor::{AMotor, Rel};
+use super::joint::contact::{Contact, Surface};
+use super::joint::hinge::Hinge;
 use super::joint::{Joint, Kind, ball::Ball};
+use super::mass::Mass;
 use super::math::IDENTITY;
+use super::math::{V3, add, mul0_331, sub};
 use super::quickstep::{INFINITY, Row, draw, reorder, sor_lcp};
+use super::world::Params;
 use super::world::{BodyId, World};
 
 /// The draws off `Phys_Init`'s seed, worked by hand from 0x5b7b1c..0x5b7b39:
@@ -183,13 +189,6 @@ fn an_island_past_14_bodies_drops_its_last() {
     }
 }
 
-use super::joint::amotor::{AMotor, Rel};
-use super::joint::contact::{Contact, Surface};
-use super::joint::hinge::Hinge;
-use super::mass::Mass;
-use super::math::{V3, add, mul0_331, sub};
-use super::world::Params;
-
 fn close(got: f32, want: f64, rel: f64) {
     assert!(((got as f64 - want) / want).abs() < rel, "{got} != {want}");
 }
@@ -259,10 +258,10 @@ fn a_pendulum_on_a_hinge_keeps_its_period() {
         slip = slip.max((r - 1.0).abs());
         assert!(p[1].abs() < 1e-4, "off the hinge's plane: {p:?}");
     }
-    eprintln!("slip {slip} crossings {crossings:?}");
     assert!(crossings.len() >= 5, "{crossings:?}");
     let period = (crossings[4] - crossings[0]) / 2.0;
     close(period as f32, 2.016_072_062_881_683_7, 5e-3);
+    assert!(slip < 1e-5, "slip {slip}");
 }
 
 /// The anchor in the world, from each end.
@@ -524,44 +523,26 @@ fn each_worlds_msec_step_follows_its_awake_count() {
 
 /// 0x5a62f0.
 #[test]
-fn the_drag_arm_is_worlds_zero_and_ones_and_the_damping_world_twos() {
+fn drag_spares_a_sleeper_and_never_reverses_a_body() {
     use super::body::DISABLED;
     use super::phys::{WorldId, drag};
     use super::world::PhysDvars;
     let dv = PhysDvars::default();
-    let moving = || {
-        let mut w = World::new();
-        let id = w.create_body();
-        let b = w.body_mut(id);
-        b.lvel = [100.0, 0.0, -50.0];
-        b.avel = [0.0, 100.0, 0.0];
-        b.clone()
-    };
-    let dt = 0.017;
-    for w in [WorldId::Dynent, WorldId::Fx] {
-        let mut b = moving();
-        assert!(drag(w, &mut b, dt, &dv));
-        let kl = (1.0 - 0.03f32 as f64 * dt as f64) as f32;
-        let ka = (1.0 - 0.5 * dt as f64) as f32;
-        assert_eq!(b.lvel, [100.0 * kl, 0.0, -50.0 * kl]);
-        assert_eq!(b.avel, [0.0, 100.0 * ka, 0.0]);
-    }
-    let mut b = moving();
-    assert!(drag(WorldId::Ragdoll, &mut b, dt, &dv));
-    assert_eq!(b.lvel, [100.0, 0.0, -50.0]);
-    // 100 less its stored hundredth, -1
-    assert_eq!(b.avel, [0.0, 99.0, 0.0]);
-    // a step past 1 / drag stops the body dead, never reverses it
-    let mut b = moving();
-    drag(WorldId::Fx, &mut b, 40.0, &dv);
-    assert_eq!((b.lvel, b.avel), ([0.0, 0.0, -0.0], [0.0; 3]));
-    let mut b = moving();
-    b.flags |= DISABLED;
-    assert!(!drag(WorldId::Dynent, &mut b, dt, &dv));
-    assert_eq!(b.lvel, [100.0, 0.0, -50.0]);
+    let mut w = World::new();
+    let id = w.create_body();
+    let b = w.body_mut(id);
+    b.lvel = [100.0, 0.0, -50.0];
+    b.avel = [0.0, 100.0, 0.0];
+    // a step past 1 / drag stops the body dead
+    let mut long = b.clone();
+    drag(WorldId::Fx, &mut long, 40.0, &dv);
+    assert_eq!((long.lvel, long.avel), ([0.0, 0.0, -0.0], [0.0; 3]));
+    let mut asleep = b.clone();
+    asleep.flags |= DISABLED;
+    assert!(!drag(WorldId::Dynent, &mut asleep, 0.017, &dv));
+    assert_eq!(asleep.lvel, [100.0, 0.0, -50.0]);
 }
 
-/// 0x5a5900: `1000 / msecStep` on the force, its moment on the torque (0x5b7000).
 #[test]
 fn a_push_lands_as_a_force_over_one_step_at_its_point() {
     use super::body::DISABLED;

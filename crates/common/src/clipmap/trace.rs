@@ -362,7 +362,7 @@ impl<'a> Cx<'a> {
         } else if self.sw.floats == TraceFloats::Cod2 {
             2048.0
         } else {
-            (f64::from(self.sw.box_radius) + f64::from(CLIP_EPS)) as f32
+            self.sw.box_radius + CLIP_EPS
         };
         loop {
             if num < 0 {
@@ -376,7 +376,7 @@ impl<'a> Cx<'a> {
                 (
                     p1[k] - plane.dist,
                     p2[k] - plane.dist,
-                    (f64::from(CLIP_EPS) + f64::from(self.sw.half_box[k])) as f32,
+                    CLIP_EPS + self.sw.half_box[k],
                 )
             } else {
                 let at = |p: [f32; 4]| {
@@ -639,7 +639,7 @@ impl<'a> Cx<'a> {
                 let denom = d1 - d2;
                 let num = d1 - sw.brush_eps;
                 if f64::from(enter) * f64::from(denom) < f64::from(num) {
-                    enter = (f64::from(num) / f64::from(denom)) as f32;
+                    enter = num / denom;
                     if leave <= enter {
                         return;
                     }
@@ -650,7 +650,7 @@ impl<'a> Cx<'a> {
             } else if d2 > 0.0 {
                 let denom = d1 - d2;
                 if f64::from(leave) * f64::from(denom) < f64::from(d1) {
-                    leave = (f64::from(d1) / f64::from(denom)) as f32;
+                    leave = d1 / denom;
                     if leave <= enter {
                         return;
                     }
@@ -933,7 +933,7 @@ impl<'a> Cx<'a> {
             let dist = f64::from(p.dist) + f64::from(sw.radius) + f64::from(lift);
             let out = if client {
                 let d = dot(sw.start, p.normal) as f32;
-                (f64::from(d) - f64::from(dist as f32)) as f32
+                d - dist as f32
             } else {
                 (dot(sw.start, p.normal) - dist) as f32
             };

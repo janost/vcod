@@ -120,7 +120,7 @@ fn stock_material_pipeline_keys_hold() {
     }
     assert_eq!(
         (names.len(), stypes.len(), fnv1a(&out)),
-        (582, 129, 18404503184359958998),
+        (582, 129, 7737966815653156013),
         "a stock material draws differently"
     );
 }

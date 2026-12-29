@@ -104,10 +104,7 @@ pub fn compile(m: &MapMaterial) -> Material {
             // A world distortion set (`wc/office_brickglass`) is drawn by the client's
             // `cod4_worldfx` off `Material::distortion` (cod4-world.md 9.5).
             nodraw: family == Family::Invisible || st.is_none(),
-            trans: false,
             water: family == Family::Water,
-            nonsolid: false,
-            nolightmap: false,
             nodlight: false,
         },
         textures: m

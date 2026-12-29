@@ -1,10 +1,12 @@
 //! Capsules against mp_crash's clip map (`vcod_cod4::ode::collide`,
-//! cod4-player-anims.md 10.6). `COD4_DIR` unset passes vacuously.
+//! cod4-player-anims.md 10.6) and the player's trace against mp_carentan's. `COD4_DIR` unset passes
+//! vacuously.
 
 use glam::Vec3;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
 use vcod_cod4::ode::collide::{Capsule, MAX_CONTACTS, collide_world};
+use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
 use vcod_cod4::ragdoll::CLIP_MASK;
 use vcod_cod4::testing::cod4_install;
 
@@ -106,4 +108,24 @@ fn a_capsule_on_crashs_floors_takes_their_normal() {
         tested += 1;
     }
     assert!(tested >= 8, "{tested} spawns on flat floor");
+}
+
+/// A partition's border 8.3 units high, below the straight part of the capsule: 1.7 meets it
+/// with the lower sphere (0x811626a).
+#[test]
+fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
+    let Some(install) = cod4_install() else {
+        return;
+    };
+    let (_, walked) = Map::load(&install, "english", "mp_carentan").unwrap();
+    let clip = ClipMap::from_assets(&walked.assets).unwrap();
+    let (a, b) = (
+        Vec3::new(881.0, 1913.0, -47.875),
+        Vec3::new(881.0, 1857.0, -47.875),
+    );
+    let t = clip.trace(a, b, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
+    assert!(!t.startsolid && t.fraction < 0.35, "{t:?}");
+    let stop = a.lerp(b, t.fraction);
+    let held = clip.trace(stop, stop, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
+    assert!(!held.startsolid, "{stop}");
 }

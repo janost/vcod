@@ -1,6 +1,7 @@
 //! IBSP 59 (CoD 1) loader into a [`MapWorld`]. Layouts:
 //! docs/research/bsp-ibsp59-format.md.
 
+use crate::bytes::{f32_at, i32_at, u16_at, u32_at, vec3_at};
 use crate::fguard;
 use anyhow::{Result, anyhow, ensure};
 
@@ -52,8 +53,8 @@ pub(crate) fn parse_pvs(b: &[u8]) -> Result<Option<Pvs>> {
         return Ok(None);
     }
     ensure!(b.len() >= 8, "pvs lump too short for its header");
-    let cluster_count = le_i32(b, 0);
-    let row_bytes = le_i32(b, 4);
+    let cluster_count = i32_at(b, 0);
+    let row_bytes = i32_at(b, 4);
     ensure!(
         cluster_count >= 0 && row_bytes >= 0,
         "pvs header is negative: {cluster_count} clusters, {row_bytes} bytes a row"
@@ -81,26 +82,6 @@ fn lump<'a>(data: &'a [u8], dir: &[(u32, u32)], i: usize) -> Result<&'a [u8]> {
     }
     ensure!(off + len <= data.len(), "lump {i} out of bounds");
     Ok(&data[off..off + len])
-}
-
-fn le_u16(b: &[u8], off: usize) -> u16 {
-    u16::from_le_bytes([b[off], b[off + 1]])
-}
-
-fn le_u32(b: &[u8], off: usize) -> u32 {
-    u32::from_le_bytes(b[off..off + 4].try_into().unwrap())
-}
-
-fn le_i32(b: &[u8], off: usize) -> i32 {
-    i32::from_le_bytes(b[off..off + 4].try_into().unwrap())
-}
-
-fn le_f32(b: &[u8], off: usize) -> f32 {
-    f32::from_le_bytes(b[off..off + 4].try_into().unwrap())
-}
-
-fn le_vec3(b: &[u8], off: usize) -> [f32; 3] {
-    [le_f32(b, off), le_f32(b, off + 4), le_f32(b, off + 8)]
 }
 
 /// Fixed-size records; a lump length that is not a multiple is an error.
@@ -144,8 +125,8 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         Material {
             // some materials use '\' (mp_carride's curtains)
             name: crate::text::latin1(&c[..name_end]).replace('\\', "/"),
-            surface_flags: le_u32(c, 64),
-            content_flags: le_u32(c, 68),
+            surface_flags: u32_at(c, 64),
+            content_flags: u32_at(c, 68),
         }
     })?;
     const PAGE: usize = LIGHTMAP_SIZE * LIGHTMAP_SIZE * 3;
@@ -157,26 +138,26 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     )?;
     let soups = records(lump(data, &dir, LUMP_SOUPS)?, 16, "triangle soup", |c| {
         TriangleSoup {
-            material: le_u16(c, 0),
-            lightmap: le_u16(c, 2),
-            first_vertex: le_u32(c, 4),
-            vertex_count: le_u16(c, 8),
-            index_count: le_u16(c, 10),
-            first_index: le_u32(c, 12),
+            material: u16_at(c, 0),
+            lightmap: u16_at(c, 2),
+            first_vertex: u32_at(c, 4),
+            vertex_count: u16_at(c, 8),
+            index_count: u16_at(c, 10),
+            first_index: u32_at(c, 12),
         }
     })?;
     let planes = records(lump(data, &dir, LUMP_PLANES)?, 16, "plane", |c| Plane {
-        normal: le_vec3(c, 0),
-        dist: le_f32(c, 12),
+        normal: vec3_at(c, 0),
+        dist: f32_at(c, 12),
     })?;
     let brush_sides = records(lump(data, &dir, LUMP_BRUSHSIDES)?, 8, "brushside", |c| {
         BrushSide {
-            plane_or_dist: le_u32(c, 0),
-            material: le_u32(c, 4),
+            plane_or_dist: u32_at(c, 0),
+            material: u32_at(c, 4),
         }
     })?;
     let raw_brushes = records(lump(data, &dir, LUMP_BRUSHES)?, 4, "brush", |c| {
-        (le_u16(c, 0), le_u16(c, 2))
+        (u16_at(c, 0), u16_at(c, 2))
     })?;
     let mut first_side = 0u32;
     let mut brushes: Vec<Brush> = Vec::with_capacity(raw_brushes.len());
@@ -196,25 +177,25 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         brush_sides.len()
     );
     let models = records(lump(data, &dir, LUMP_MODELS)?, 48, "model", |c| Model {
-        mins: le_vec3(c, 0),
-        maxs: le_vec3(c, 12),
-        first_soup: le_u32(c, 24),
-        num_soups: le_u32(c, 28),
-        partitions: (le_u32(c, 32), le_u32(c, 36)),
-        first_brush: le_u32(c, 40),
-        num_brushes: le_u32(c, 44),
+        mins: vec3_at(c, 0),
+        maxs: vec3_at(c, 12),
+        first_soup: u32_at(c, 24),
+        num_soups: u32_at(c, 28),
+        partitions: (u32_at(c, 32), u32_at(c, 36)),
+        first_brush: u32_at(c, 40),
+        num_brushes: u32_at(c, 44),
     })?;
     let verts = records(lump(data, &dir, LUMP_DRAWVERTS)?, 44, "drawvert", |c| {
         DrawVert {
-            pos: le_vec3(c, 0),
-            uv: [le_f32(c, 12), le_f32(c, 16)],
-            lm_uv: [le_f32(c, 20), le_f32(c, 24)],
-            normal: le_vec3(c, 28),
+            pos: vec3_at(c, 0),
+            uv: [f32_at(c, 12), f32_at(c, 16)],
+            lm_uv: [f32_at(c, 20), f32_at(c, 24)],
+            normal: vec3_at(c, 28),
             color: [c[40], c[41], c[42], c[43]],
         }
     })?;
     let indices = records(lump(data, &dir, LUMP_DRAWINDICES)?, 2, "index", |c| {
-        le_u16(c, 0)
+        u16_at(c, 0)
     })?;
 
     // CoD2's surfaces share their batch's vertices, so the map check leaves
@@ -231,49 +212,49 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         32,
         "cull groups",
         |b| CullGroup {
-            mins: le_vec3(b, 0),
-            maxs: le_vec3(b, 12),
-            first_soup: le_u32(b, 24),
-            soup_count: le_u32(b, 28),
+            mins: vec3_at(b, 0),
+            maxs: vec3_at(b, 12),
+            first_soup: u32_at(b, 24),
+            soup_count: u32_at(b, 28),
         },
     )?;
     let cull_indices = records(
         lump(data, &dir, LUMP_CULL_INDICES)?,
         4,
         "cull indices",
-        |b| le_u32(b, 0),
+        |b| u32_at(b, 0),
     )?;
     let portal_verts = records(
         lump(data, &dir, LUMP_PORTAL_VERTS)?,
         12,
         "portal verts",
-        |b| le_vec3(b, 0),
+        |b| vec3_at(b, 0),
     )?;
     let aabb_nodes = records(lump(data, &dir, LUMP_AABB_NODES)?, 12, "aabb nodes", |b| {
         AabbNode {
-            first_soup: le_u32(b, 0),
-            soup_count: le_u32(b, 4),
-            child_count: le_u32(b, 8),
+            first_soup: u32_at(b, 0),
+            soup_count: u32_at(b, 4),
+            child_count: u32_at(b, 8),
         }
     })?;
     let cells = records(lump(data, &dir, LUMP_CELLS)?, 52, "cells", |b| Cell {
-        mins: le_vec3(b, 0),
-        maxs: le_vec3(b, 12),
-        first_aabb: le_u32(b, 24),
-        first_portal: le_u32(b, 28),
-        portal_count: le_u32(b, 32),
-        first_cull_index: le_u32(b, 36),
-        cull_count: le_u32(b, 40),
-        first_occluder: le_u32(b, 44),
-        occluder_count: le_u32(b, 48),
+        mins: vec3_at(b, 0),
+        maxs: vec3_at(b, 12),
+        first_aabb: u32_at(b, 24),
+        first_portal: u32_at(b, 28),
+        portal_count: u32_at(b, 32),
+        first_cull_index: u32_at(b, 36),
+        cull_count: u32_at(b, 40),
+        first_occluder: u32_at(b, 44),
+        occluder_count: u32_at(b, 48),
     })?;
     let occluders = records(lump(data, &dir, LUMP_OCCLUDERS)?, 20, "occluders", |b| {
         Occluder {
-            first_plane: le_u32(b, 0),
+            first_plane: u32_at(b, 0),
             num_planes: u16::from_le_bytes([b[4], b[5]]),
             num_edges: u16::from_le_bytes([b[6], b[7]]),
-            first_edge: le_u32(b, 8),
-            first_vert: le_u32(b, 12),
+            first_edge: u32_at(b, 8),
+            first_vert: u32_at(b, 12),
             vert_count: u16::from_le_bytes([b[16], b[17]]),
         }
     })?;
@@ -281,7 +262,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         lump(data, &dir, LUMP_OCCLUDER_PLANES)?,
         4,
         "occluder planes",
-        |b| le_u32(b, 0),
+        |b| u32_at(b, 0),
     )?;
     let occluder_edges = records(
         lump(data, &dir, LUMP_OCCLUDER_EDGES)?,
@@ -296,29 +277,29 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         |b| u16::from_le_bytes([b[0], b[1]]),
     )?;
     let portals = records(lump(data, &dir, LUMP_PORTALS)?, 16, "portals", |b| Portal {
-        plane: le_u32(b, 0),
-        cell: le_u32(b, 4),
-        first_vert: le_u32(b, 8),
-        vert_count: le_u32(b, 12),
+        plane: u32_at(b, 0),
+        cell: u32_at(b, 4),
+        first_vert: u32_at(b, 8),
+        vert_count: u32_at(b, 12),
     })?;
     let nodes = records(lump(data, &dir, LUMP_NODES)?, 36, "nodes", |b| Node {
-        plane: le_u32(b, 0),
-        children: [le_i32(b, 4), le_i32(b, 8)],
-        mins: [le_i32(b, 12), le_i32(b, 16), le_i32(b, 20)],
-        maxs: [le_i32(b, 24), le_i32(b, 28), le_i32(b, 32)],
+        plane: u32_at(b, 0),
+        children: [i32_at(b, 4), i32_at(b, 8)],
+        mins: [i32_at(b, 12), i32_at(b, 16), i32_at(b, 20)],
+        maxs: [i32_at(b, 24), i32_at(b, 28), i32_at(b, 32)],
     })?;
     let (leafs, (leaf_lights, leaf_lists)): (Vec<Leaf>, (Vec<_>, Vec<LeafLists>)) =
         records(lump(data, &dir, LUMP_LEAFS)?, 36, "leafs", |b| {
             let leaf = Leaf {
-                cluster: le_i32(b, 0),
-                area: le_i32(b, 4),
-                cell: le_i32(b, 24),
+                cluster: i32_at(b, 0),
+                area: i32_at(b, 4),
+                cell: i32_at(b, 24),
             };
             let lists = LeafLists {
-                brushes: (le_u32(b, 16), le_u32(b, 20)),
-                partitions: (le_u32(b, 8), le_u32(b, 12)),
+                brushes: (u32_at(b, 16), u32_at(b, 20)),
+                partitions: (u32_at(b, 8), u32_at(b, 12)),
             };
-            (leaf, ((le_u32(b, 28), le_u32(b, 32)), lists))
+            (leaf, ((u32_at(b, 28), u32_at(b, 32)), lists))
         })?
         .into_iter()
         .unzip();
@@ -335,14 +316,14 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         .as_chunks::<72>()
         .0
         .iter()
-        .map(|b| std::array::from_fn(|i| le_u32(b, i * 4)))
+        .map(|b| std::array::from_fn(|i| u32_at(b, i * 4)))
         .collect();
     let light_vis = lump(data, &dir, LUMP_LIGHT_VIS)?.to_vec();
     let collision_verts = records(
         lump(data, &dir, LUMP_COLLISION_VERTS)?,
         12,
         "collision verts",
-        |b| le_vec3(b, 0),
+        |b| vec3_at(b, 0),
     )?;
     let collision_indices = records(
         lump(data, &dir, LUMP_COLLISION_INDICES)?,
@@ -355,24 +336,24 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
     let mut kinds = Vec::new();
     let parts = lump(data, &dir, LUMP_COLLISION_PARTS)?.as_chunks::<16>().0;
     for b in parts {
-        let material = le_u16(b, 0);
-        let (a, c) = (le_u16(b, 4), le_u16(b, 6));
+        let material = u16_at(b, 0);
+        let (a, c) = (u16_at(b, 4), u16_at(b, 6));
         if b[2] == 0 {
             kinds.push(Partition::Patch(patches.len() as u32));
             patches.push(PatchPart {
                 material,
                 width: a,
                 height: c,
-                tolerance: le_i32(b, 8),
-                first_vert: le_u32(b, 12),
+                tolerance: i32_at(b, 8),
+                first_vert: u32_at(b, 12),
             });
         } else {
             kinds.push(Partition::Terrain(terrain.len() as u32));
             terrain.push(TerrainPart {
                 material,
-                first_vert: le_u32(b, 8),
+                first_vert: u32_at(b, 8),
                 vert_count: a,
-                first_index: le_u32(b, 12),
+                first_index: u32_at(b, 12),
                 index_count: c,
             });
         }
@@ -382,13 +363,13 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         lump(data, &dir, LUMP_LEAF_BRUSHES)?,
         4,
         "leaf brushes",
-        |b| le_u32(b, 0),
+        |b| u32_at(b, 0),
     )?;
     let leaf_partitions = records(
         lump(data, &dir, LUMP_LEAF_PARTITIONS)?,
         4,
         "leaf partitions",
-        |b| le_u32(b, 0),
+        |b| u32_at(b, 0),
     )?
     .into_iter()
     .enumerate()
@@ -1326,7 +1307,7 @@ mod tests {
         // The eye's leaf lists 4M lights, in a lump 19 at the file's end.
         let lights = 4u32 << 20;
         let mut crafted = good.clone();
-        let leaf = le_u32(&good, 8 + LUMP_LEAFS * 8 + 4) as usize;
+        let leaf = u32_at(&good, 8 + LUMP_LEAFS * 8 + 4) as usize;
         crafted[leaf + 32..leaf + 36].copy_from_slice(&lights.to_le_bytes());
         let entry = 8 + LUMP_LIGHT_INDICES * 8;
         crafted[entry..entry + 8].copy_from_slice(&le(&[2 * lights, good.len() as u32]));

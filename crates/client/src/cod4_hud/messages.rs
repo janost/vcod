@@ -7,13 +7,13 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_common::fguard;
 
 use super::assets::Loaded;
-use super::text::{MESSAGE_SCALE, text, wrap_message};
-use super::text_height;
+use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
     SCROLL_MS, image_of, in_killcam, quad,
 };
+use super::{text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::chat::StripStyle;
@@ -239,7 +239,7 @@ impl Cod4Hud {
         for (k, line) in [first, second].iter().enumerate() {
             // UI_DrawText's y is the baseline, a font size under the last.
             let baseline = y + size * (k + 1) as f32;
-            let h = text_height(scale);
+            let h = f.ascent(px);
             let (rx, _) = sp.axis(0, x, 0.0, 1);
             let (ry, _) = sp.axis(1, baseline - h, h, 1);
             text(f, line, rx, ry, px * sp.virtual_to_real[1], [1.0; 4], out);
@@ -273,8 +273,8 @@ impl Cod4Hud {
         }
         let f = l.fonts.pick(0, CENTER_SCALE, sp);
         let px = CENTER_SCALE / f.unit_scale();
-        let w = font::measure(f, line, px);
-        let h = text_height(CENTER_SCALE);
+        let w = text_width(f, line, CENTER_SCALE);
+        let h = f.ascent(px);
         let (x, _) = sp.axis(0, -0.5 * w, w, 2);
         let (y, _) = sp.axis(1, CENTER_Y - h, h, 2);
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
@@ -345,19 +345,12 @@ impl Cod4Hud {
             let scale = p.height / 48.0;
             let f = l.fonts.pick(p.font, scale, sp);
             let px = scale / f.unit_scale();
-            let w = font::measure(f, &p.text, px);
+            let w = text_width(f, &p.text, scale);
             let x = p.at[0] - if p.align[0] == 7 { 0.5 * w } else { 0.0 };
             let (rx, _) = sp.axis(0, x, w, p.align[0]);
-            let (ry, _) = sp.axis(1, p.at[1] - p.height, p.height, p.align[1]);
-            text(
-                f,
-                &p.text,
-                rx,
-                ry,
-                px * sp.virtual_to_real[1],
-                [1.0; 4],
-                out,
-            );
+            let (ry, _) = sp.axis(1, p.at[1], 0.0, p.align[1]);
+            let px = px * sp.virtual_to_real[1];
+            text(f, &p.text, rx, ry - f.ascent(px), px, [1.0; 4], out);
         }
     }
 
@@ -369,8 +362,8 @@ impl Cod4Hud {
                 let t = l.localized.get(t).unwrap_or(t);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
-                let tw = font::measure(f, t, px);
-                let fh = text_height(it.text_scale);
+                let tw = text_width(f, t, it.text_scale);
+                let fh = f.ascent(px);
                 let tx = match it.text_align {
                     1 => x + 0.5 * w - 0.5 * tw,
                     2 => x + w - tw,
@@ -378,7 +371,9 @@ impl Cod4Hud {
                 };
                 let (rx, _) = sp.axis(0, tx, tw, it.rect.horz_align);
                 let (ry, _) = sp.axis(1, y + h - fh, fh, it.rect.vert_align);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], it.fore_color, out);
+                let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
+                let px = px * sp.virtual_to_real[1];
+                font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
             } else if let Some(tex) = it.rect.background.as_deref().and_then(|m| image_of(l, m)) {
                 let (rx, rw) = sp.axis(0, x, w, it.rect.horz_align);
                 let (ry, rh) = sp.axis(1, y, h, it.rect.vert_align);
@@ -451,17 +446,19 @@ impl Cod4Hud {
             })
             .sum();
         let x = match w.alignment {
-            1 => w.x - 0.5 * width,
-            2 => w.x - width,
+            1 => w.x - (0.5 * width).trunc(),
+            2 => w.x - width.trunc(),
             _ => w.x,
         };
         let (mut rx, _) = sp.axis(0, x, width, w.horz_align);
         let (ry, rh) = sp.axis(1, y - h, h, w.vert_align);
         let k = sp.virtual_to_real[1];
+        let top = ry + rh - f.ascent(px * k);
         for p in &line.pieces {
             match p {
                 Piece::Text(t) => {
-                    rx += text(f, t, rx, ry, px * k, [1.0, 1.0, 1.0, alpha], out);
+                    let rgba = [1.0, 1.0, 1.0, alpha];
+                    rx += styled(f, t, [rx, top], px * k, rgba, false, out);
                 }
                 Piece::Icon {
                     material,
@@ -542,7 +539,7 @@ mod tests {
         let mut most = 0;
         let mut textures = std::collections::BTreeSet::new();
         let mut dead_maps = Vec::new();
-        let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
+        let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let dead = (s.client().snapshots.last()).is_some_and(|x| {
                 x.ps.word(vcod_cod4::ps_word!("pm_type")) >= vcod_cod4::net::flags::PM_DEAD
             });
@@ -560,15 +557,6 @@ mod tests {
             }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
-        // `^8` and `^9`'s colours off the configstring mirror (cod4-hud.md 3).
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_MyTeam").as_deref(),
-            Some("0.6 0.8 0.6 0")
-        );
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_EnemyTeam").as_deref(),
-            Some("1 0.45098 0.501961 0")
-        );
         let c = &hud.counts;
         // The killcam replays the obituary; only the live one prints
         // (`ps.deltaTime`, cod4-hud.md 3).
@@ -583,6 +571,15 @@ mod tests {
         assert!(matches!(&line[1], Piece::Icon { .. }), "{line:?}");
         assert_eq!(line[2], Piece::Text(" ^8target".into()));
         if hud.loaded.is_some() {
+            // `^8` is our own team's colour, `^9` the other's (0x45c740).
+            let codes = font::coloured("^8a^9b", [1.0; 4]);
+            let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
+            let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
+            assert_ne!(teams[0], teams[1]);
+            if s.own_team() == 2 {
+                teams.reverse();
+            }
+            assert_eq!(codes, teams);
             let (center, _) = hud.center.as_ref().unwrap();
             assert_eq!(center, "Killed by shooter");
             assert!(
@@ -599,6 +596,10 @@ mod tests {
                 "{textures:?}"
             );
         }
+        // The name in another case (cod4-hud.md 2).
+        s.add_command_for_test("v cg_objectivetext hunt");
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
+        assert_eq!(hud.gametype_strings(&s).2, "hunt", "v cg_objectivetext");
     }
 
     /// cod4-hud.md 11 and 17.2: over the killer's view, on every frame of the killcam and never
@@ -849,6 +850,21 @@ mod tests {
         assert!(
             verts(&hostile) == verts(&stock),
             "a value off the domain moved a piece"
+        );
+        // The last line's baseline is one line, 14 high, over the window's y (0x460f30).
+        hud.push_message(0, "H", last - 1000, size);
+        let built = hud.build(&s, size, last, None, &Shell::cod4());
+        let at = built
+            .iter()
+            .position(|q| q.rgba[0] > 0.0 && !verts(&stock).contains(&q.verts))
+            .expect("the message");
+        assert_eq!(built[at - 1].rgba, [0.0, 0.0, 0.0, 1.0], "its shadow");
+        let foot = built[at].verts[2][1];
+        let y = hud.loaded.as_ref().unwrap().as_ref().unwrap().windows[&0].y;
+        let base = 2.0 * (480.0 + y - 14.0);
+        assert!(
+            (base - 14.0..=base).contains(&foot),
+            "{foot}, not over {base}"
         );
     }
 

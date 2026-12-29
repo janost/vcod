@@ -162,22 +162,6 @@ pub(crate) fn collide_geom(
     }
 }
 
-/// 0x5a5f20 for a capsule body against the world: its contacts
-/// ([`collide_world`] under the ragdoll mask, room for 0x80), then
-/// [`near_contacts`] with no jitter.
-pub fn near_world(
-    world: &mut World,
-    body: BodyId,
-    obj: &mut Obj,
-    cap: &Capsule,
-    clip: &dyn Pieces,
-    dv: &Dvars,
-    world_index: usize,
-) -> Vec<ContactGeom> {
-    let contacts = collide_world(clip, cap, crate::ragdoll::CLIP_MASK, MAX_CONTACTS);
-    near_contacts(world, body, obj, contacts, dv, world_index, None)
-}
-
 /// The rest of 0x5a5f20 on a geom's `contacts`, the body as `b1` and the world as `b2`: none sets
 /// the state 2, five or more go through [`cut`]. Returns the list 0x5a5de0 reads ([`impact`]), the
 /// pass's after its 0x5a25d0.

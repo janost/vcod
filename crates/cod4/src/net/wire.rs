@@ -96,13 +96,6 @@ impl Dialect {
         self.wire().id()
     }
 
-    /// The dialect of a CoD4 wire, `None` for another game's.
-    pub fn of(id: WireId) -> Option<Dialect> {
-        [Dialect::V17, Dialect::X21]
-            .into_iter()
-            .find(|d| d.id() == id)
-    }
-
     /// Slots in the configstring table.
     pub fn max_configstrings(self) -> u32 {
         self.wire().transport.max_configstrings as u32
@@ -377,6 +370,7 @@ mod tests {
     use crate::net::fields;
     use crate::net::huffman::Huffman;
     use crate::net::parse::Client;
+    use crate::ps_word;
 
     fn table() -> Vec<String> {
         let mut t = vec![String::new(); MAX_CONFIGSTRINGS as usize];
@@ -470,20 +464,29 @@ mod tests {
         assert!(s.wire.entities.is_empty(), "an unchanged entity went out");
     }
 
-    /// CoD4 1.7 and CoD1 1.5 both speak protocol 6.
-    #[test]
-    fn each_dialect_names_its_own_wire() {
-        use vcod_common::game::Game;
-        assert_eq!(Dialect::of(PROTOCOL_17.id()), Some(Dialect::V17));
-        assert_eq!(Dialect::of(PROTOCOL_X21.id()), Some(Dialect::X21));
-        assert_ne!(PROTOCOL_17.id(), PROTOCOL_X21.id());
-        let cod15 = WireId {
-            game: Game::Cod1,
-            version: 6,
-        };
-        assert_eq!(Dialect::of(cod15), None);
-        assert_eq!(Dialect::X21.max_configstrings(), 4883);
-        assert_eq!(Dialect::V17.max_configstrings(), MAX_CONFIGSTRINGS);
+    /// A client that read `gs` as message 1.
+    fn client_with(gs: &Gamestate) -> Client {
+        let mut client = Client::new();
+        let mut w = MsgWriter::new();
+        PROTOCOL_17.write_gamestate(&mut w, gs);
+        w.write_byte(EOF);
+        client
+            .parse(1, &client.huff.compress(&w.into_ops()))
+            .unwrap();
+        client
+    }
+
+    /// A frame at 1000 ms under [`table`]'s map centre, its player at `x`.
+    fn at_x(x: f32) -> Frame4 {
+        let mut ps = PlayerState::default();
+        ps.words[ps_word!("origin[0]")] = x.to_bits();
+        Frame4 {
+            server_time: Msec::from_raw(1000),
+            map_center: [10.0, -20.0, 30.0],
+            ps,
+            entities: Vec::new(),
+            clients: Vec::new(),
+        }
     }
 
     /// A demo's sequence is any word: message 2^31 deltas one back from
@@ -492,24 +495,8 @@ mod tests {
     fn a_delta_across_the_sign_bit_resolves_its_base() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut client = Client::new();
-        let mut w = MsgWriter::new();
-        PROTOCOL_17.write_gamestate(&mut w, &gs);
-        w.write_byte(EOF);
-        client.parse(1, &huff.compress(&w.into_ops())).unwrap();
-        let mut ps = PlayerState::default();
-        let f = fields::PLAYER_STATE
-            .iter()
-            .find(|f| f.name == "origin[0]")
-            .unwrap();
-        ps.words[f.word()] = 336.0f32.to_bits();
-        let f1 = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps,
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
+        let mut client = client_with(&gs);
+        let f1 = at_x(336.0);
         for (n, base) in [(0x7fff_ffff, None), (0x8000_0000, Some(&f1))] {
             let mut w = MsgWriter::new();
             let head = SnapshotHead {
@@ -532,25 +519,9 @@ mod tests {
     fn a_delta_base_of_zero_or_less_reads_from_nothing() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut ps = PlayerState::default();
-        let f = fields::PLAYER_STATE
-            .iter()
-            .find(|f| f.name == "origin[0]")
-            .unwrap();
-        ps.words[f.word()] = 336.0f32.to_bits();
-        let f1 = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps,
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
+        let f1 = at_x(336.0);
         for (n, back) in [(3, 3u8), (2, 5)] {
-            let mut client = Client::new();
-            let mut w = MsgWriter::new();
-            PROTOCOL_17.write_gamestate(&mut w, &gs);
-            w.write_byte(EOF);
-            client.parse(1, &huff.compress(&w.into_ops())).unwrap();
+            let mut client = client_with(&gs);
             let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: back,
@@ -573,15 +544,8 @@ mod tests {
     fn a_base_past_the_parse_rings_reach_is_illegible() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut client = Client::new();
-        let mut w = MsgWriter::new();
-        PROTOCOL_17.write_gamestate(&mut w, &gs);
-        w.write_byte(EOF);
-        client.parse(1, &huff.compress(&w.into_ops())).unwrap();
+        let mut client = client_with(&gs);
         let f = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps: PlayerState::default(),
             entities: (0..960)
                 .map(|n| {
                     let mut e = EntityState::default();
@@ -589,7 +553,7 @@ mod tests {
                     e
                 })
                 .collect(),
-            clients: Vec::new(),
+            ..at_x(0.0)
         };
         let mut parse = |n: u32, back: u8| {
             let mut w = MsgWriter::new();

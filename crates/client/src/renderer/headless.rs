@@ -456,6 +456,66 @@ mod tests {
         assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
     }
 
+    /// `cloud_snowflake01`'s levels grow denser as they shrink, so its own 4x anisotropy draws
+    /// thinner rain than the common 2x (cod4-effects.md 5).
+    #[test]
+    fn a_cloud_filters_as_its_texture_says() {
+        use vcod_common::material::{
+            ImageRef, MaterialLib, TexFilter, TexSemantic, TextureBinding,
+        };
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        for level in 0..7u8 {
+            let side = 64u8 >> level;
+            let mut d = vec![0u8; 18];
+            (d[2], d[12], d[14], d[16]) = (3, side, side, 8);
+            d.resize(18 + usize::from(side) * usize::from(side), 1 << level);
+            fs.overlay(&format!("flake#{level}.tga"), d);
+        }
+        let script = b"flake\n{\n{\nmap flake#0.tga\nblendFunc add\n}\n}\n";
+        fs.overlay("scripts/a.shader", script.to_vec());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_gamma(1.0, 0);
+        r.set_texture_filter(texture_settings::Filters::cod4(None, 1, 4));
+        let (right, up) = (Vec3::NEG_Y, Vec3::Z);
+        let flakes = crate::fx::cod2_cloud::FxCloud::new(
+            Vec3::X * 200.0,
+            Vec3::NEG_Z,
+            (100.0, 10.0, 80.0),
+            0.0,
+            Vec3::Z,
+            [1.0; 4],
+            "flake",
+            (right, up),
+        );
+        let list = vec![flakes];
+        let clouds = crate::fx::cod2_cloud::Clouds { list, right, up };
+        let light = |r: &mut Renderer| {
+            frame(r);
+            let (.., px) = r.read_offscreen().unwrap();
+            px.iter().map(|&b| i64::from(b)).sum::<i64>()
+        };
+        let empty = light(&mut r);
+        let mut flakes_at = |filter| {
+            let mut m = r.shader_lib.get("flake").unwrap().clone();
+            m.textures = vec![TextureBinding {
+                semantic: TexSemantic::Color,
+                image: ImageRef::Path("flake#0.tga".into()),
+                filter,
+            }];
+            r.shader_lib = MaterialLib::from_materials([(m, None)], 0);
+            r.set_fx_quads(&fs, Vec::new(), 1.0);
+            r.set_fx_clouds(&fs, None, &clouds, 1.0);
+            light(&mut r) - empty
+        };
+        let (common, own) = (
+            flakes_at(TexFilter::Common),
+            flakes_at(TexFilter::Aniso4Trilinear),
+        );
+        assert!(own > 0 && own * 4 < common * 3, "{own} of {common}");
+    }
+
     /// A 2 by 2 image of one gray and one alpha.
     fn rgba_tga(level: u8, alpha: u8) -> Vec<u8> {
         let mut d = vec![0u8; 18];

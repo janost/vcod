@@ -1584,11 +1584,4 @@ mod tests {
         );
         assert!(dls.is_done());
     }
-
-    #[test]
-    fn stock_iwds() {
-        assert!(fs_iw_iwd("main/iw_13", "main"));
-        assert!(fs_iw_iwd("main/localized_english_iw05", "main"));
-        assert!(!fs_iw_iwd("mods/mw/iw_00", "main"));
-    }
 }

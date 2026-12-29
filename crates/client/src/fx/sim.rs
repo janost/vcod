@@ -163,6 +163,33 @@ pub struct PhysPlay {
     pub at: SpawnAt,
 }
 
+/// What a CoD4 effect takes from the one that started it.
+#[derive(Clone, Copy, Debug)]
+pub struct Parent {
+    /// The runner's owner and sort order, which stands for the effect's own mean (0x4a1f13).
+    pub runner: Option<(u64, u8)>,
+    /// When the first effect of the chain ends its loops, on the fx clock: that ends every loop
+    /// it started by then (0x4a19a0).
+    pub stop: f64,
+}
+
+impl Default for Parent {
+    fn default() -> Parent {
+        Parent {
+            runner: None,
+            stop: f64::INFINITY,
+        }
+    }
+}
+
+/// A looping CoD4 effect that a chain started: its loops are [`crate::cod4_fx::Cod4Effects`]' to
+/// run from `begin` on.
+pub(crate) struct ChainedLoops {
+    pub(crate) play: crate::cod4_fx::Play,
+    pub(crate) parent: Parent,
+    pub(crate) begin: f64,
+}
+
 /// A `Sound` block cue for the audio system.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxSound {
@@ -281,6 +308,8 @@ struct Particle {
     emit4: Option<Emit4>,
     /// How many effects up the chain this particle's effect sits.
     depth: u8,
+    /// [`Parent::stop`], for the effects it starts.
+    stop: f64,
     /// A `relative` element of an effect played on a tag rides that tag
     /// (R10).
     bolt: Option<Bolt>,
@@ -488,8 +517,7 @@ struct Chain {
     /// `at` is in the bolt's frame, posed on it when the chain falls due
     /// (0x493f40).
     repose: bool,
-    /// The CoD4 runner's owner and sort order, which stands for its effect's own mean (0x4a1f13).
-    runner: Option<(u64, u8)>,
+    parent: Parent,
 }
 
 /// A tag an effect was played on, this frame: its origin and its own
@@ -948,8 +976,10 @@ struct SpawnCx {
     /// This play of the effect, and the one whose runner started it, or itself.
     instance: u64,
     owner: u64,
-    /// [`Chain::runner`]'s.
+    /// [`Parent::runner`]'s.
     sort: Option<u8>,
+    /// [`Parent::stop`].
+    stop: f64,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1105,7 +1135,10 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     depth: cx.depth + 1,
                     bolt: cx.bolt.map(|(id, _)| id),
                     repose: tag.is_some(),
-                    runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+                    parent: Parent {
+                        runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+                        stop: cx.stop,
+                    },
                 });
             }
             continue;
@@ -1391,6 +1424,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             emit,
             emit4,
             depth: cx.depth,
+            stop: cx.stop,
             bolt: bolt.or(repose).map(|(id, _)| id),
             last_frame: bolt.map(|(_, f)| f),
             repose: repose.map(|_| gravity),
@@ -1616,7 +1650,10 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: p.bolt,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
             p.emit = Some(e);
@@ -1624,14 +1661,20 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         if let Some(e) = &mut p.emit4 {
             let end = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
             for (pos, dir) in emit4_along(e, end, rng) {
+                // iw3mp.exe 0x4a3651
+                let left = perpendicular(dir);
+                let axis = [dir, left, dir.cross(left)];
                 chains.push(Chain {
                     due: now,
                     path: e.fx.clone(),
-                    at: SpawnAt::Directed { pos, dir },
+                    at: SpawnAt::Oriented { pos, axis },
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
         }
@@ -1696,7 +1739,10 @@ fn death_chain(
         depth: p.depth + 1,
         bolt: None,
         repose: false,
-        runner: None,
+        parent: Parent {
+            stop: p.stop,
+            ..Parent::default()
+        },
     });
 }
 
@@ -1824,17 +1870,26 @@ fn update_origin(
         let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos), p.bbox);
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
+                let (pos, normal) = (tr.endpos, tr.normal);
+                // CoD4's stands on the normal as an offset frame does (iw3mp.exe 0x4a3ee0).
+                let at = match p.cod4 {
+                    true => SpawnAt::Oriented {
+                        pos,
+                        axis: offset_frame(normal, true),
+                    },
+                    false => SpawnAt::Surface { pos, normal },
+                };
                 chains.push(Chain {
                     due: now,
                     path: efx::chained_path(fx),
-                    at: SpawnAt::Surface {
-                        pos: tr.endpos,
-                        normal: tr.normal,
-                    },
+                    at,
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
             if p.impact_kills {
@@ -1876,17 +1931,12 @@ struct Order {
     elem: u8,
 }
 
-/// What a CoD4 frame draws in one go: `dist2` is the squared distance of the effect's origin.
+/// A CoD4 effect's sprites this frame: `dist2` is the squared distance of its origin.
 struct Group<'a> {
     dist2: f32,
     owner: u64,
     sort: u8,
-    draws: Draws<'a>,
-}
-
-enum Draws<'a> {
-    Sprites(Vec<&'a Particle>),
-    Tracer(FxQuad),
+    sprites: Vec<&'a Particle>,
 }
 
 /// Farthest from `cam_pos` first, the order `Renderer::set_fx_quads` draws in.
@@ -2217,6 +2267,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         emit: None,
         emit4: None,
         depth: 0,
+        stop: f64::INFINITY,
         bolt: None,
         last_frame: None,
         repose: None,
@@ -2273,6 +2324,7 @@ pub struct FxSystem {
     /// Effects with CoD4 physics model elements played since
     /// [`Self::take_phys_plays`].
     phys_plays: Vec<PhysPlay>,
+    chained_loops: Vec<ChainedLoops>,
 }
 
 /// What a CoD1 or CoD2 level's effects draw.
@@ -2345,6 +2397,7 @@ impl FxSystem {
             cod2_tracers: Vec::new(),
             trails: Vec::new(),
             phys_plays: Vec::new(),
+            chained_loops: Vec::new(),
         }
     }
 
@@ -2352,6 +2405,10 @@ impl FxSystem {
     /// spawns as bodies (`Emitter::cod4_phys`).
     pub fn take_phys_plays(&mut self) -> Vec<PhysPlay> {
         std::mem::take(&mut self.phys_plays)
+    }
+
+    pub(crate) fn take_chained_loops(&mut self) -> Vec<ChainedLoops> {
+        std::mem::take(&mut self.chained_loops)
     }
 
     /// A CoD2 or CoD4 tracer (`CG_SpawnTracer` under `rules`), spawned at `now`
@@ -2510,6 +2567,7 @@ impl FxSystem {
         self.cod2_tracers.clear();
         self.trails.clear();
         self.phys_plays.clear();
+        self.chained_loops.clear();
     }
 
     /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
@@ -2612,11 +2670,12 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
     ) -> Vec<FxSound> {
-        self.spawn_on_tag_from(fs, path, tag, pose, now, None)
+        self.spawn_on_tag_from(fs, path, tag, pose, now, None, Parent::default())
     }
 
     /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
-    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10).
+    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10), and
+    /// under `parent` for the loop of a chained effect ([`ChainedLoops`]).
     pub fn spawn_on_tag_from(
         &mut self,
         fs: &dyn AssetSource,
@@ -2625,6 +2684,7 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
         cull_from: Option<Vec3>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, pose.origin);
         self.bolts.insert(Bolt::Tag(tag), BoltFrame::tag(pose));
@@ -2635,7 +2695,7 @@ impl FxSystem {
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2665,7 +2725,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
     ) -> Vec<FxSound> {
-        self.spawn_marked_from(fs, path, at, bolt, now, marks, None)
+        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, Parent::default())
     }
 
     /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
@@ -2680,6 +2740,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
         cull_from: Option<Vec3>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, spawn_pos(at));
         let first_mark = self.marks.len();
@@ -2694,7 +2755,7 @@ impl FxSystem {
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
         if !marks {
@@ -2723,7 +2784,7 @@ impl FxSystem {
         depth: u8,
         bolt: Option<Bolt>,
         cull_from: Option<Vec3>,
-        runner: Option<(u64, u8)>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         if depth > MAX_CHAIN_DEPTH {
             return Vec::new();
@@ -2740,8 +2801,9 @@ impl FxSystem {
             peaks: self.uo_rules.peaks,
             light: effect.and_then(|e| self.light_on(e, at)),
             instance,
-            owner: runner.map_or(instance, |(owner, _)| owner),
-            sort: runner.map(|(_, sort)| sort),
+            owner: parent.runner.map_or(instance, |(owner, _)| owner),
+            sort: parent.runner.map(|(_, sort)| sort),
+            stop: parent.stop,
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2805,6 +2867,9 @@ impl FxSystem {
                 continue;
             }
             let mut c = self.chains.remove(i);
+            if c.due > c.parent.stop {
+                c.parent.stop = f64::INFINITY;
+            }
             if c.repose {
                 let frame = c.bolt.and_then(|id| self.bolts.get(&id).copied());
                 let Some(f) = frame else {
@@ -2812,8 +2877,21 @@ impl FxSystem {
                 };
                 c.at = f.carry(c.at, true);
             }
+            let one_shot = crate::cod4_fx::one_shot_key(&c.path);
+            if self.cache.contains_key(&one_shot) {
+                let bolt = match c.bolt {
+                    Some(Bolt::Tag(b)) => Some(b),
+                    _ => None,
+                };
+                let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
+                self.chained_loops.push(ChainedLoops {
+                    play: crate::cod4_fx::Play { key, at, bolt },
+                    parent: c.parent,
+                    begin: c.due,
+                });
+            }
             sounds
-                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.runner));
+                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.parent));
         }
         sounds
     }
@@ -2917,6 +2995,7 @@ impl FxSystem {
             instance: 0,
             owner: 0,
             sort: None,
+            stop: f64::INFINITY,
             depth: 0,
             bolt: None,
         };
@@ -3024,17 +3103,13 @@ impl FxSystem {
         let mut out = Vec::new();
         let cam_fwd = cam_up.cross(cam_right);
         if self.particles.iter().any(|p| p.cod4) {
-            let mut tracers = Vec::new();
+            // The beams come before all effects (0x4990ad, 0x4990df).
             for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
-                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut tracers);
+                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut out);
             }
-            for g in self.cod4_groups(cam_pos, now, tracers) {
-                match g.draws {
-                    Draws::Sprites(ps) => {
-                        push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
-                    }
-                    Draws::Tracer(q) => out.push(q),
-                }
+            for g in self.cod4_groups(cam_pos, now) {
+                let ps = g.sprites;
+                push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
             }
             // The trails of every effect come after all sprites (0x498f96).
             for (_, t) in &self.trails {
@@ -3076,8 +3151,8 @@ impl FxSystem {
     }
 
     /// A CoD4 frame's effects in draw order, each one's sprites by sort order, then far to near
-    /// (cod4-effects.md 20). A tracer stands among them by its distance.
-    fn cod4_groups(&self, eye: Vec3, now: f64, tracers: Vec<FxQuad>) -> Vec<Group<'_>> {
+    /// (cod4-effects.md 20).
+    fn cod4_groups(&self, eye: Vec3, now: f64) -> Vec<Group<'_>> {
         let mut at: HashMap<u64, usize> = HashMap::new();
         let mut found: Vec<Group> = Vec::new();
         for p in self.particles.iter().filter(|p| live(p, now)) {
@@ -3088,32 +3163,22 @@ impl FxSystem {
                     dist2: bolt.map_or(p.played_at, |f| f.origin).distance_squared(eye),
                     owner: o.owner,
                     sort: o.effect,
-                    draws: Draws::Sprites(Vec::new()),
+                    sprites: Vec::new(),
                 });
                 found.len() - 1
             });
-            if let Draws::Sprites(ps) = &mut found[i].draws {
-                ps.push(p);
-            }
+            found[i].sprites.push(p);
         }
         for g in &mut found {
-            if let Draws::Sprites(ps) = &mut g.draws {
-                ps.sort_by_cached_key(|p| {
-                    let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
-                    // non-negative floats order as their bits
-                    (
-                        p.order.elem,
-                        std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
-                    )
-                });
-            }
+            g.sprites.sort_by_cached_key(|p| {
+                let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
+                // non-negative floats order as their bits
+                (
+                    p.order.elem,
+                    std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
+                )
+            });
         }
-        found.extend(tracers.into_iter().map(|q| Group {
-            dist2: quad_center(&q).distance_squared(eye),
-            owner: 0,
-            sort: 0,
-            draws: Draws::Tracer(q),
-        }));
         // 0x49fa00's insertion, far to near; within a ten thousandth one owner's by sort order.
         let mut out: Vec<Group> = Vec::with_capacity(found.len());
         for g in found {
@@ -4956,10 +5021,10 @@ mod tests {
             s.step(0.007, now, None);
             for c in s.chains.drain(..) {
                 assert_eq!(c.path, "fx/puff.efx");
-                let SpawnAt::Directed { pos, dir } = c.at else {
+                let SpawnAt::Oriented { pos, axis } = c.at else {
                     panic!("{:?}", c.at);
                 };
-                assert!((dir - Vec3::X).length() < 1e-5);
+                assert!(axis[0].abs_diff_eq(Vec3::X, 1e-5) && axis[1].abs_diff_eq(Vec3::Y, 1e-5));
                 plays.push(pos.x);
             }
         }
@@ -5353,7 +5418,15 @@ mod tests {
         let mut s = sys_with_files(&[("fx/tag.efx", vec![e])]);
         // The tag is 90 from the view, the entity's origin 150.
         s.set_view(Vec3::new(0.0, 0.0, 150.0));
-        s.spawn_on_tag_from(&fs, "fx/tag.efx", tag, pose, 0.0, Some(Vec3::ZERO));
+        s.spawn_on_tag_from(
+            &fs,
+            "fx/tag.efx",
+            tag,
+            pose,
+            0.0,
+            Some(Vec3::ZERO),
+            Parent::default(),
+        );
         assert_eq!(s.counts().0, 0);
         s.spawn_on_tag(&fs, "fx/tag.efx", tag, pose, 0.0);
         assert_eq!(s.counts().0, 1);

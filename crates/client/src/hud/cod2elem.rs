@@ -274,8 +274,7 @@ pub fn build(
             let box_h = picture.map_or(text_h, |(_, h)| h.max(text_h));
             let [x, y] = position(sp, e, (both, text_h), box_h, now, pass.round);
             // The baseline lies `text_h` below the top, `layout`'s the tallest ascent.
-            let ascent = f.max_height as f32 * f.glyph_scale * scale;
-            let y = y + (text_h - ascent) * k;
+            let y = y + (text_h - f.ascent(px)) * k;
             (pass.draw)(n, f, &s, [x, y], px * k, rgba, out);
             lead = w;
         }
@@ -540,9 +539,9 @@ mod tests {
         let wide = font::measure(font, "ab", 0.25 / font.unit_scale());
         let left = 200.0 - (wide + 10.0);
         assert!(wide > 0.0);
-        let ascent = 0.25 * font.max_height as f32 * font.glyph_scale;
+        let ascent = font.ascent(0.5 / font.unit_scale());
         let [x, y] = front[1].verts[0];
-        assert_eq!([x, y + 2.0 * ascent], [left, 200.0], "the label's baseline");
+        assert_eq!([x, y + ascent], [left, 200.0], "the label's baseline");
         assert_eq!(front[2].verts[0], [left + 2.0 * wide, 180.0], "its picture");
     }
 }

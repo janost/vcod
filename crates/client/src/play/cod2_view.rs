@@ -447,6 +447,7 @@ impl ViewFx {
         let spawn = spawn_key(&ps.raw);
         if self.spawn.replace(spawn) != Some(spawn) {
             self.gun.respawn();
+            self.quakes.reset();
         }
         self.gun.aim.kick_time = kick.time;
         self.gun.aim.kick_pitch = kick.pitch;
@@ -901,6 +902,14 @@ mod tests {
         };
         let q = quake_of(&mg).unwrap();
         assert_eq!((q.scale, q.duration_ms, q.radius), (0.05, 100.0, 100.0));
+
+        let (mut fx, still) = (ViewFx::default(), DamageKick::default());
+        let mut at = |life, now| turned(&mut fx, life, &[], &still, now);
+        let rest = at(1, 1000);
+        fx.quakes.start(q, 1000);
+        let mut at = |life, now| turned(&mut fx, life, &[], &still, now);
+        assert_ne!(at(1, 1016), rest, "it shakes");
+        assert_eq!(at(2, 1032), rest, "`CG_Respawn` ends it");
     }
 
     /// A 15 degree zoom past 0.42 of the way in, `scope_overlay_german`.

@@ -378,7 +378,7 @@ impl MapSource {
                 let data = file(path)?;
                 let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
-                    false => mapworld::load(&data),
+                    false => bsp::parse(&data),
                 }
                 .with_context(|| format!("cannot parse {path}"))?;
                 bsp.name = path.clone();
@@ -1223,7 +1223,7 @@ fn run() -> Result<()> {
         let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
-            mapworld::load(&data)
+            bsp::parse(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
         bsp.name = path.clone();
@@ -2964,7 +2964,9 @@ impl App {
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
                 UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
-                UiEffect::StartServer(req) => self.start_server(&req),
+                UiEffect::StartServer(req) => {
+                    self.start_server(&req, |app, n| app.shell.cvar(n).map(str::to_string));
+                }
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
                 UiEffect::MutePlayer(client) => {
@@ -2977,9 +2979,13 @@ impl App {
     }
 
     /// Start New Server: runs `vcod-server` beside this executable, its output in `vcod-server.log`
-    /// ([`Self::server_log`]). A server started earlier goes first; one still starting is the one the
-    /// click meant.
-    fn start_server(&mut self, req: &frontend::create::StartServer) {
+    /// ([`Self::server_log`]), with each of `req.cvars` at its `value`. A server started earlier
+    /// goes first; one still starting is the one the click meant.
+    pub(crate) fn start_server(
+        &mut self,
+        req: &frontend::create::StartServer,
+        value: impl Fn(&App, &str) -> Option<String>,
+    ) {
         use frontend::create;
         if self.server_starting() {
             return;
@@ -2989,23 +2995,20 @@ impl App {
             self.disconnect(None);
         }
         self.stop_server();
-        let player_mod = self.fs_game_cvar();
-        let shell = &self.shell;
         let launched = (|| {
             let exe = create::server_exe()?;
             let port = create::free_port(28960).context("no free UDP port from 28960")?;
-            let value = |n: &str| shell.cvar(n).map(str::to_string);
-            let dirs = (
-                &self.home,
-                self.mod_dir.as_str(),
-                player_mod.as_deref(),
-                self.fs.vanilla(),
-            );
-            let args = create::server_args(req, port, dirs, &value);
+            let fs_game = match req.game {
+                vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
+                _ => self.fs_game_cvar(),
+            };
+            let (mod_dir, vanilla) = (self.mod_dir.as_str(), self.fs.vanilla());
+            let dirs = (&self.home, mod_dir, fs_game.as_deref(), vanilla);
+            let args = create::server_args(req, port, dirs, &|n| value(self, n));
             let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            let (game, join) = (self.fs.game(), req.dedicated == 0);
-            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
+            let join = req.dedicated == 0;
+            create::ServerProcess::spawn(req.game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -5752,6 +5755,7 @@ mod tests {
                 let sent = || to.peek(&mut [0; 2048]).is_ok();
                 assert!(!sent(), "sent before the answer");
                 poll_rcon_until(&mut app, |_| sent());
+                assert!(sent(), "nothing sent to {name}, told {:?}", app.told);
                 to.set_nonblocking(false).unwrap();
             }
             let mut buf = [0; 2048];

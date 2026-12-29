@@ -23,7 +23,7 @@ pub struct Pml<T> {
     pub previous_velocity: Vec3,
 }
 
-/// `touchents` and `numtouch`'s cap.
+/// `MAXTOUCH`, the cap of `touchents` and `numtouch` (1.1d 0x3466c, 1.5b 0x1e857).
 pub const MAX_TOUCH: usize = 32;
 
 /// `pmove_t.touchents`: every entity the cmd met, first meeting first.

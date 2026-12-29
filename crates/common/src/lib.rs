@@ -11,6 +11,7 @@ pub mod assets;
 pub mod bonetrace;
 pub mod bounds;
 pub mod bsp;
+pub mod bytes;
 pub mod clipmap;
 pub mod collision;
 pub mod contain;

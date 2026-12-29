@@ -2244,27 +2244,6 @@ mod tests {
         assert!(g.reaches(pool, site) && g.reaches(site, pool));
     }
 
-    /// A partition's border 8.3 units high, below the straight part of the capsule: 1.7 meets it
-    /// with the lower sphere (0x811626a).
-    #[test]
-    fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_carentan").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let (a, b) = (
-            Vec3::new(881.0, 1913.0, -47.875),
-            Vec3::new(881.0, 1857.0, -47.875),
-        );
-        let t = clip.trace(a, b, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!t.startsolid && t.fraction < 0.35, "{t:?}");
-        let stop = a.lerp(b, t.fraction);
-        let held = clip.trace(stop, stop, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!held.startsolid, "{stop}");
-    }
-
     /// Run at the node the edge ends at, the bot is never offered the climb.
     #[test]
     fn a_mantle_edge_keeps_the_landing_its_probe_climbed_to() {

@@ -4,8 +4,7 @@ use vcod_common::fguard;
 
 use super::assets::Loaded;
 use super::compass::{OBJECTIVE_SIZE, backed, to_screen};
-use super::text::text;
-use super::text_height;
+use super::text::styled;
 use super::{Cod4Hud, image_of, quad};
 use crate::hud::angle_normalize_180;
 use crate::hud::cod2elem::ScreenPlacement;
@@ -46,7 +45,7 @@ impl Cod4Hud {
         };
         let font = l.fonts.pick(0, TICKER_TEXT_SCALE, sp);
         let px = TICKER_TEXT_SCALE / font.unit_scale();
-        let text_height = text_height(TICKER_TEXT_SCALE);
+        let ascent = font.ascent(px);
         let [tx, ty, tw, th] = tape.rect;
         for mark in self.objective_marks(s, snap) {
             if mark.at == glam::Vec3::ZERO {
@@ -62,10 +61,19 @@ impl Cod4Hud {
             }
             let label = distance_text(metres);
             let width = font::measure(font, &label, px);
-            let top = centre[1] + OBJECTIVE_SIZE + 2.0 - text_height;
+            let top = centre[1] + OBJECTIVE_SIZE + 2.0 - ascent;
             let [qx, qy, _, _] = to_screen(sp, tape, [centre[0] - width * 0.5, top, 0.0, 0.0]);
             let scale = px * sp.virtual_to_real[1];
-            text(font, &label, qx, qy, scale, TICKER_TEXT_COLOUR, out);
+            // 0x4282f3 draws it unrounded.
+            styled(
+                font,
+                &label,
+                [qx, qy],
+                scale,
+                TICKER_TEXT_COLOUR,
+                false,
+                out,
+            );
         }
     }
 }

@@ -479,20 +479,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn fs_iw_iwd_takes_the_stock_names_only() {
-        assert!(fs_iw_iwd("main/iw_00", "main"));
-        assert!(fs_iw_iwd("MAIN\\IW_24", "main"));
-        assert!(!fs_iw_iwd("main/iw_25", "main"));
-        // The whole-name compare: with `.iwd` it is not stock.
-        assert!(!fs_iw_iwd("main/iw_00.iwd", "main"));
-        assert!(fs_iw_iwd("main/localized_english_iw07", "main"));
-        assert!(fs_iw_iwd("main/localized_english_iw07.iwd", "main"));
-        assert!(!fs_iw_iwd("main/localized_english_x", "main"));
-        assert!(!fs_iw_iwd("mod/iw_00", "main"));
-        assert!(!fs_iw_iwd("main/zzz_test", "main"));
-    }
-
-    #[test]
     fn missing_iwds_skips_stock_svr_and_held_ones() {
         let si = "\\sv_referencedIwds\\1 2 3 4 \\sv_referencedIwdNames\\main/iw_15 main/zzz_a main/x_svr_y main/zzz_b";
         assert_eq!(missing_iwds(si, |s| s == 4), vec!["main/zzz_a.iwd"]);
