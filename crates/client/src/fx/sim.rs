@@ -3219,7 +3219,7 @@ impl FxSystem {
                 let t = p.frac(now);
                 let radius = Shape::at(p, t).half;
                 let rgb = match &p.cod2 {
-                    Some(l) => l.rgb(t),
+                    Some(l) => l.light_rgb(t),
                     None => p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
                 };
                 let dist_sq = (pos - cam_pos).length_squared();
