@@ -1169,7 +1169,6 @@ impl LiveCx<'_> {
     ) -> (bool, f32) {
         let Tick {
             dt,
-            local_ms,
             aspect,
             widescreen,
             ..
@@ -1210,14 +1209,13 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
-        view.clip_lead_ms = f64::from(dt) * 1000.0;
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
         view.intermission = pm_type == net::flags::PM_INTERMISSION;
         let (mut vm_draw, fov) = view.frame(
             cg_fov,
             weapons,
             view_ps.as_ref(),
-            local_ms,
+            f64::from(dt) * 1000.0,
             gun,
             shock.kick,
             world_up,
