@@ -564,7 +564,7 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(
             &mut w,
             48_000,
@@ -573,7 +573,7 @@ pub(crate) mod tests {
             &[],
             &[(0, Some(12)), (3, Some(37))],
         );
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 10).unwrap();
         assert_eq!(s.clients.len(), 2);
@@ -581,9 +581,9 @@ pub(crate) mod tests {
         assert!(!r.is_overflowed());
 
         // delta frame touching only client 0
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0; 3], &[], &[(0, Some(13))]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 11).unwrap();
         assert_eq!(s.clients[&0].field_i32(p, "modelindex"), 13);
@@ -597,7 +597,7 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(
             &mut w,
             48_000,
@@ -606,7 +606,7 @@ pub(crate) mod tests {
             &[(5, Some(300.0)), (9, None)],
             &[],
         );
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
         let s = ring.parse_into(&mut r, p, 10).unwrap();
@@ -629,16 +629,16 @@ pub(crate) mod tests {
         ring.set_baselines(baselines());
 
         // frame 10: uncompressed, entity 5 at x=300
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_000, 0, [0.0, 0.0, 0.0], &[(5, Some(300.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         ring.parse_into(&mut r, p, 10).unwrap();
 
         // frame 11: delta from 10 (deltaByte 1), touching nothing
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0, 0.0, 0.0], &[], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 11).unwrap();
         assert!(s.valid);
@@ -656,15 +656,15 @@ pub(crate) mod tests {
         let mut ring = SnapshotRing::new();
         ring.set_baselines(baselines());
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_000, 0, [0.0; 3], &[(5, Some(300.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         ring.parse_into(&mut MsgReader::new(&d, &h), p, 0x7fff_ffff)
             .unwrap();
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0; 3], &[], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let s = ring
             .parse_into(&mut MsgReader::new(&d, &h), p, 0x8000_0000)
             .unwrap();
@@ -681,9 +681,9 @@ pub(crate) mod tests {
         ring.set_baselines(baselines());
 
         // delta from 10, which was never parsed
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, 48_050, 1, [0.0, 0.0, 0.0], &[(5, Some(7.0))], &[]);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 11).unwrap();
         assert!(!s.valid, "missing base must invalidate the frame");
@@ -988,18 +988,18 @@ pub(crate) mod tests {
                 ps: PlayerState::null(p),
                 ..Default::default()
             };
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write(&mut w, p, None, &a, &HashMap::new());
-            let d = w.finish();
+            let d = w.finish(&h);
             let mut ring = SnapshotRing::new();
             let s = ring
                 .parse_into(&mut MsgReader::new(&d, &h), p, 10)
                 .unwrap()
                 .clone();
             assert_eq!(s.server_time.raw(), t);
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write(&mut w, p, None, &s, &HashMap::new());
-            assert_eq!(w.finish(), d);
+            assert_eq!(w.finish(&h), d);
         }
         let mut ring = SnapshotRing::new();
         ring.insert(snap(1, -1, i32::MAX - 20, true));
@@ -1032,10 +1032,10 @@ pub(crate) mod tests {
             ..Default::default()
         };
         a.clients.insert(0, ClientState::named(p, 0, 3, "vcod"));
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &a, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 10).unwrap();
         assert!(s.valid);
@@ -1059,10 +1059,10 @@ pub(crate) mod tests {
         };
         b.clients.insert(0, ClientState::named(p, 0, 3, "bob"));
         b.clients.insert(3, ClientState::named(p, 3, 1, "eve"));
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &b, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 11).unwrap();
         assert!(s.valid);
@@ -1084,10 +1084,10 @@ pub(crate) mod tests {
             ..Default::default()
         };
         c.clients.insert(3, eve_cleared);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &c, &HashMap::new());
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let s = ring.parse_into(&mut r, p, 12).unwrap();
         assert!(s.valid);
@@ -1126,14 +1126,14 @@ pub(crate) mod tests {
         to.clients.insert(1, ClientState::named(p, 1, 3, "robert"));
         to.clients.insert(3, ClientState::named(p, 3, 3, "dave"));
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &HashMap::new());
 
         let mut ring = SnapshotRing::new();
         ring.insert(base.clone());
         // finish(), not into_ops(): MsgReader::new always block-decompresses,
         // so the reader needs huffman-coded bytes, not the plain wire bits.
-        let bytes = w.finish();
+        let bytes = w.finish(&h);
         let mut r = MsgReader::new(&bytes, &h);
         let got = ring.parse_into(&mut r, p, 11).unwrap().clone();
 
@@ -1194,7 +1194,7 @@ pub(crate) mod tests {
         to.entities.insert(5, ent(555));
         to.entities.insert(7, ent(700));
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &baselines);
         let bits = w.bits_written();
 
@@ -1203,7 +1203,7 @@ pub(crate) mod tests {
         ring.insert(base.clone());
         // finish(), not into_ops(): MsgReader::new always block-decompresses,
         // so the reader needs huffman-coded bytes, not the plain wire bits.
-        let bytes = w.finish();
+        let bytes = w.finish(&h);
         let mut r = MsgReader::new(&bytes, &h);
         let got = ring.parse_into(&mut r, p, 21).unwrap().clone();
 
@@ -1231,9 +1231,9 @@ pub(crate) mod tests {
 
         // Against a writer of the terminator alone, not a bit count: bits_written() rounds a
         // pure-bits write up to the next byte.
-        let mut w2 = MsgWriter::new(&h);
+        let mut w2 = MsgWriter::new();
         write_packet_entities(&mut w2, p, Some(&base.entities), &base.entities, &baselines);
-        let mut w_ref = MsgWriter::new(&h);
+        let mut w_ref = MsgWriter::new();
         w_ref.write_bits(ENTITYNUM_NONE as i32, GENTITYNUM_BITS as i32);
         assert_eq!(
             w2.into_ops(),
@@ -1246,7 +1246,6 @@ pub(crate) mod tests {
     #[should_panic(expected = "not below ENTITYNUM_WORLD")]
     fn write_packet_entities_rejects_a_number_at_entitynum_world() {
         let p = &PROTOCOL_V1;
-        let h = Huffman::new();
         let ent = |x: i32| {
             let mut e = EntityState::null(p);
             let o0 = EntityState::field_index(p, "pos.trBase[0]").unwrap();
@@ -1264,7 +1263,7 @@ pub(crate) mod tests {
             to.insert(num, ent(num as i32));
         }
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_packet_entities(&mut w, p, None, &to, &HashMap::new());
     }
 
@@ -1272,7 +1271,6 @@ pub(crate) mod tests {
     #[should_panic(expected = "out of the u8 wire range")]
     fn write_rejects_a_zero_delta_offset() {
         let p = &PROTOCOL_V1;
-        let h = Huffman::new();
         let base: Snapshot = Snapshot {
             message_num: 5,
             valid: true,
@@ -1286,7 +1284,7 @@ pub(crate) mod tests {
             ..Default::default()
         };
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, Some(&base), &to, &HashMap::new());
     }
 
@@ -1334,9 +1332,9 @@ pub(crate) mod tests {
         let cap = found.expect("capture holds no valid snapshot");
         assert!(!cap.clients.is_empty(), "no clientStates in the snapshot");
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write(&mut w, p, None, &cap, &HashMap::new());
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut out_ring = SnapshotRing::new();
         let mut r = MsgReader::new(&d, &h);
         let back = out_ring.parse_into(&mut r, p, cap.message_num).unwrap();
@@ -1425,7 +1423,7 @@ pub(crate) mod tests {
                             None
                         };
 
-                        let mut w = MsgWriter::new(&h);
+                        let mut w = MsgWriter::new();
                         write(&mut w, p, base.as_ref(), &snap, &gs.baselines);
                         let re = w.into_ops();
 

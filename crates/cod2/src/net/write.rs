@@ -300,14 +300,13 @@ mod tests {
     /// reliable acknowledge is the netchan's, so the ops start at byte 0.
     #[test]
     fn retail_gamestate_and_snapshots_re_encode_byte_for_byte() {
-        let huff = Huffman::new();
         let msgs = retail_messages();
         let mut parser = Parser::new();
         let mut frames: std::collections::BTreeMap<i32, Frame2> = Default::default();
         let (mut gamestates, mut snapshots) = (0, 0);
         for (seq, plain, consumed) in &msgs {
             let p = parser.parse(*seq, plain).unwrap();
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             for (s, text) in &p.commands {
                 write_server_command(&mut w, *s, text);
             }
@@ -352,7 +351,6 @@ mod tests {
 
     #[test]
     fn a_frame_round_trips_through_the_parser() {
-        let huff = Huffman::new();
         let mut gs = Gamestate2 {
             server_command_sequence: 3,
             configstrings: Default::default(),
@@ -395,14 +393,14 @@ mod tests {
         };
 
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_server_command(&mut w, 3, b"v x \"1\"");
         write_gamestate(&mut w, &gs);
         w.write_byte(Svc::Eof as u8);
         parser.parse(1, &w.into_ops()).unwrap();
         assert_eq!(parser.gamestate.as_ref().unwrap(), &gs);
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(
             &mut w,
             None,
@@ -420,7 +418,7 @@ mod tests {
             (&f1.ps, &f1.entities, &f1.clients)
         );
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, Some(&f1), 1, 4, &f2, |_| None, 2);
         w.write_byte(Svc::Eof as u8);
         let p = parser.parse(3, &w.into_ops()).unwrap();
@@ -435,7 +433,6 @@ mod tests {
 
     #[test]
     fn frames_at_the_ends_of_int_round_trip() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 0,
             configstrings: Default::default(),
@@ -444,7 +441,7 @@ mod tests {
             checksum_feed: 0,
         };
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_gamestate(&mut w, &gs);
         w.write_byte(Svc::Eof as u8);
         parser.parse(1, &w.into_ops()).unwrap();
@@ -463,7 +460,7 @@ mod tests {
         assert_eq!(f2.server_time, Msec::MIN + 49);
         let mut prev = None;
         for (n, f) in [(2, &f1), (3, &f2)] {
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_snapshot(&mut w, prev, 1, 4, f, |_| None, 0);
             w.write_byte(Svc::Eof as u8);
             let ops = w.into_ops();
@@ -476,7 +473,7 @@ mod tests {
                 entities: s.entities.clone(),
                 clients: s.clients.clone(),
             };
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_snapshot(&mut w, prev, 1, 4, &back, |_| None, 0);
             w.write_byte(Svc::Eof as u8);
             assert_eq!(w.into_ops(), ops);
@@ -487,7 +484,6 @@ mod tests {
     /// A demo's sequence is any word: retail's `int` subtraction wraps (CoD2MP_s.exe 0x413751).
     #[test]
     fn a_delta_across_the_sign_bit_resolves_its_base() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 0,
             configstrings: Default::default(),
@@ -496,7 +492,7 @@ mod tests {
             checksum_feed: 0,
         };
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_gamestate(&mut w, &gs);
         w.write_byte(Svc::Eof as u8);
         parser.parse(1, &w.into_ops()).unwrap();
@@ -508,12 +504,12 @@ mod tests {
             entities: vec![],
             clients: vec![],
         };
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, None, 0, 4, &f, |_| None, 0);
         w.write_byte(Svc::Eof as u8);
         parser.parse(i32::MAX, &w.into_ops()).unwrap();
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, Some(&f), 1, 4, &f, |_| None, 0);
         w.write_byte(Svc::Eof as u8);
         parser.parse(i32::MIN, &w.into_ops()).unwrap();
@@ -526,7 +522,6 @@ mod tests {
     /// `jg` at CoD2MP_s.exe 0x41377c: ring slot 0 is never looked at.
     #[test]
     fn a_delta_base_of_zero_or_less_reads_from_nothing() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 0,
             configstrings: Default::default(),
@@ -551,11 +546,11 @@ mod tests {
         };
         for (n, back) in [(3, 3), (2, 5)] {
             let mut parser = Parser::new();
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_gamestate(&mut w, &gs);
             w.write_byte(Svc::Eof as u8);
             parser.parse(1, &w.into_ops()).unwrap();
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_snapshot(&mut w, Some(&empty), back, 4, &f, |_| None, 0);
             w.write_byte(Svc::Eof as u8);
             parser.parse(n, &w.into_ops()).unwrap();
@@ -570,7 +565,6 @@ mod tests {
     /// gamestate left.
     #[test]
     fn a_delta_from_an_empty_slot_reads_from_zero_and_is_invalid() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 0,
             configstrings: Default::default(),
@@ -593,11 +587,11 @@ mod tests {
             clients: vec![],
         };
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_gamestate(&mut w, &gs);
         w.write_byte(Svc::Eof as u8);
         parser.parse(1, &w.into_ops()).unwrap();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, Some(&empty), 2, 4, &f, |_| None, 0);
         w.write_byte(Svc::Eof as u8);
         parser.parse(5, &w.into_ops()).unwrap();
@@ -609,7 +603,6 @@ mod tests {
 
     #[test]
     fn a_message_that_fails_late_changes_nothing() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 4,
             configstrings: Default::default(),
@@ -624,12 +617,12 @@ mod tests {
             clients: vec![],
         };
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_server_command(&mut w, 1, b"first");
         w.write_byte(Svc::Eof as u8);
         parser.parse(1, &w.into_ops()).unwrap();
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_server_command(&mut w, 2, b"lost");
         write_gamestate(&mut w, &gs);
         write_snapshot(&mut w, None, 0, 0, &frame, |_| None, 0);
@@ -642,11 +635,11 @@ mod tests {
         assert!(parser.frame(2).is_none() && parser.last_snapshot.is_none());
 
         // A snapshot under the kept gamestate rolls back the same way.
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_gamestate(&mut w, &gs);
         w.write_byte(Svc::Eof as u8);
         parser.parse(3, &w.into_ops()).unwrap();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_snapshot(&mut w, None, 0, 0, &frame, |_| None, 0);
         w.write_byte(0xee);
         assert!(parser.parse(4, &w.into_ops()).is_err());
@@ -658,7 +651,6 @@ mod tests {
     /// is refused: a stock server writes them ascending (3.3).
     #[test]
     fn a_list_out_of_order_is_refused() {
-        let huff = Huffman::new();
         let gs = Gamestate2 {
             server_command_sequence: 0,
             configstrings: Default::default(),
@@ -678,7 +670,7 @@ mod tests {
         ];
         for (entities, clients) in frames {
             let mut parser = Parser::new();
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_gamestate(&mut w, &gs);
             w.write_byte(Svc::Eof as u8);
             parser.parse(1, &w.into_ops()).unwrap();
@@ -688,7 +680,7 @@ mod tests {
                 entities,
                 clients,
             };
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             write_snapshot(&mut w, None, 0, 0, &to, |_| None, 0);
             w.write_byte(Svc::Eof as u8);
             assert!(parser.parse(2, &w.into_ops()).is_err());

@@ -681,9 +681,8 @@ mod tests {
     /// clc_move ops carrying several usercmds, chained as a real client
     /// chains them: each deltas from its predecessor.
     pub(super) fn move_ops_cmds(checksum_feed: i32, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
-        let huff = Huffman::new();
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(cmds.len() as u8);
         let mut prev = NULL_USERCMD;
@@ -712,9 +711,8 @@ mod tests {
         }
 
         pub(super) fn ops(&mut self, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
-            let huff = Huffman::new();
             let key = self.checksum_feed ^ message_ack ^ com_hash_key("", 32);
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             w.write_bits(CLC_MOVE, 2);
             w.write_byte(cmds.len() as u8);
             for cmd in cmds {
@@ -729,8 +727,7 @@ mod tests {
     /// Ack-only ops: an empty command/move run still ends in clc_EOF, which is
     /// what `parse_client_ops` demands before it commits anything.
     pub(super) fn ack_ops() -> Vec<u8> {
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_EOF, 2);
         w.into_ops()
     }

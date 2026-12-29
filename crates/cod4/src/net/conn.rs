@@ -1198,9 +1198,6 @@ impl Conn {
         self.cmd_base = UserCmd::default();
         self.state = ConnState::Loading;
         self.loading = None;
-        // The first move's writer builds it otherwise, in the first frame
-        // after the load (cod4-client-perf.md 17).
-        std::sync::LazyLock::force(&super::parse::UNUSED_HUFF);
     }
 
     /// `CL_SendPureChecksums` (`iw3mp.exe` 0x46a0f0): the gamestate's `cp`

@@ -48,7 +48,7 @@ fn zombie_message(
     proto: &'static Cod1Wire,
     huff: &Huffman,
 ) -> Vec<Vec<u8>> {
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let message_num = c.link.netchan.outgoing_sequence;
@@ -92,7 +92,7 @@ impl Server {
         c.last_cmd = NULL_USERCMD;
         c.delta_message = -1;
         c.gamestate_message_num = i64::from(c.link.netchan.outgoing_sequence);
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
         c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
         let gs = Gamestate {
@@ -348,7 +348,7 @@ impl Server {
             return;
         };
         let rate = c.send_rate(dedicated, snaps.max_rate);
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         write_download(c, &mut w, now, rate, &snaps.open, snaps.www.as_ref());
         c.stamp_sent(c.link.netchan.outgoing_sequence, now);
         let sent =

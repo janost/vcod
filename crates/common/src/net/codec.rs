@@ -589,20 +589,16 @@ fn sign_extend(value: u32, width: usize, signed: bool) -> i32 {
 }
 
 /// Assembled plain, block-compressed by [`Self::finish`].
-pub struct MsgWriter<'a> {
-    huff: &'a Huffman,
+#[derive(Default)]
+pub struct MsgWriter {
     out: Vec<u8>,
     /// `msg_t.bit`, the bit-field cursor.
     bit: usize,
 }
 
-impl<'a> MsgWriter<'a> {
-    pub fn new(huff: &'a Huffman) -> Self {
-        MsgWriter {
-            huff,
-            out: Vec::new(),
-            bit: 0,
-        }
+impl MsgWriter {
+    pub fn new() -> Self {
+        Self::default()
     }
 
     /// See [`MsgReader::bits_read`].
@@ -686,8 +682,8 @@ impl<'a> MsgWriter<'a> {
     }
 
     /// Block-compressed, as `SV_Netchan_Transmit` sends it.
-    pub fn finish(self) -> Vec<u8> {
-        self.huff.compress_block(&self.out)
+    pub fn finish(self, huff: &Huffman) -> Vec<u8> {
+        huff.compress_block(&self.out)
     }
 
     /// The plain bytes; the client netchan compresses its op block itself.
@@ -723,9 +719,9 @@ mod tests {
         f: impl FnOnce(&mut MsgWriter),
         g: impl FnOnce(&mut MsgReader) -> T,
     ) -> T {
-        let mut w = MsgWriter::new(h);
+        let mut w = MsgWriter::new();
         f(&mut w);
-        let data = w.finish();
+        let data = w.finish(h);
         let mut r = MsgReader::new(&data, h);
         let v = g(&mut r);
         assert!(!r.is_overflowed());
@@ -765,7 +761,7 @@ mod tests {
         // 511 still fits the 10 bits, 512 goes raw: 3 bits and 2 bytes
         // against 3 bits and 4 bytes.
         for (v, bytes) in [(511.0f32, 2), (512.0, 5), (-512.0, 2), (-513.0, 5)] {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_field(&mut w, 0, fbits(v), FLOAT10_BITS);
             assert_eq!(w.into_ops().len(), bytes, "{v}");
         }
@@ -832,7 +828,7 @@ mod tests {
         let from = [fbits(1.0), fbits(2.0), fbits(90.0), -2, 5, 1];
         let to = [fbits(-0.25), fbits(-400.0), fbits(-45.0), -32768, 0, -4];
         for codec in [FieldCodec::COD1, FieldCodec::COD2] {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_struct(&mut w, &TABLE, &from, Some(&to));
             let ops = w.into_ops();
             let got = read(
@@ -840,7 +836,7 @@ mod tests {
                 |w| ops.iter().for_each(|&b| w.write_byte(b)),
                 |r| struct_of(codec, r, &from).unwrap(),
             );
-            let mut again = MsgWriter::new(&h);
+            let mut again = MsgWriter::new();
             write_delta_struct(&mut again, &TABLE, &from, Some(&got));
             assert_eq!(again.into_ops(), ops, "{codec:?}");
             let want_signed = |v: i32, bits: i32| {
@@ -860,7 +856,7 @@ mod tests {
         let mut cur = base;
         cur[3] = -2;
         for codec in [FieldCodec::COD1, FieldCodec::COD2] {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_struct(&mut w, &TABLE, &base, Some(&cur));
             let ops = w.into_ops();
             let got = read(
@@ -869,7 +865,7 @@ mod tests {
                 |r| struct_of(codec, r, &base).unwrap(),
             );
             assert_ne!(got[3], base[3], "{codec:?}");
-            let mut again = MsgWriter::new(&h);
+            let mut again = MsgWriter::new();
             write_delta_struct(&mut again, &TABLE, &base, Some(&got));
             assert_eq!(again.into_ops(), ops, "{codec:?}");
         }
