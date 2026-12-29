@@ -11,6 +11,7 @@
 
 use std::time::Instant;
 use vcod_common::bsp::entity_blocks;
+use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V22};
 use vcod_common::pmove::MoveRules;
 use vcod_server::nav::{NavGraph, spawn_points};
 
@@ -38,6 +39,11 @@ fn main() {
         _ if uo => MoveRules::Uo,
         _ => MoveRules::V1_1,
     };
+    let proto = if rules.v15() {
+        &PROTOCOL_V22
+    } else {
+        &PROTOCOL_V1
+    };
     let mut maps: Vec<String> = std::env::args().skip(1).collect();
     if maps.is_empty() {
         maps = fs
@@ -52,7 +58,7 @@ fn main() {
             continue;
         };
         let bsp = vcod_common::bsp::parse(&fs.read(&entry).unwrap()).unwrap();
-        let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
+        let world = vcod_server::world::World::try_from_bsp(&bsp, Some(&fs), proto).unwrap();
         let seeds = spawn_points(&entity_blocks(&bsp.entities).collect::<Vec<_>>());
         let t = Instant::now();
         if let Ok(gt) = std::env::var("GAMETYPE") {

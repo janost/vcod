@@ -32,7 +32,7 @@ fn server_on(bots: usize, shoot: bool, gametype: &str) -> Option<(vcod_server::S
         Err(_) => vcod_server::Server::new(cfg, now),
     };
     sv.set_cvar("sv_pure", "0");
-    sv.load_world(common::kept_world(&fs, MAP, &bsp));
+    sv.load_world(common::kept_world(&fs, MAP, &bsp, sv.protocol()));
     sv.load_scripts(Rc::new(fs)).expect("load the scripts");
     Some((sv, now))
 }
@@ -483,7 +483,7 @@ fn a_bot_backing_onto_a_climber_climbs_back_onto_the_crows_nest() {
         let mut cfg = cfg(2, false, "dm");
         cfg.map = "mp_ship".into();
         let mut sv = vcod_server::Server::new(cfg, now);
-        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp));
+        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp, sv.protocol()));
         sv.load_scripts(fs.clone()).expect("load the scripts");
         let slots = (0..600)
             .find_map(|_| {
@@ -551,7 +551,7 @@ fn a_bot_climbs_over_mp_ships_hold_ladder_top() {
         let mut cfg = cfg(1, false, "dm");
         cfg.map = "mp_ship".into();
         let mut sv = vcod_server::Server::new(cfg, now);
-        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp));
+        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp, sv.protocol()));
         sv.load_scripts(fs.clone()).expect("load the scripts");
         let slot = (0..600)
             .find_map(|_| {
@@ -644,7 +644,7 @@ fn a_bot_gets_down_off_mp_depots_roof_onto_the_ledges() {
             let mut cfg = cfg(1, false, "dm");
             cfg.map = "mp_depot".into();
             let mut sv = vcod_server::Server::new(cfg, now);
-            sv.load_world(common::kept_world(&fs, "mp_depot", &bsp));
+            sv.load_world(common::kept_world(&fs, "mp_depot", &bsp, sv.protocol()));
             sv.load_scripts(fs.clone()).expect("load scripts");
             let slot = (0..900)
                 .find_map(|_| {
@@ -707,7 +707,7 @@ fn a_bot_comes_down_on_the_floor_a_deep_drop_leads_to() {
             let mut cfg = cfg(1, false, "dm");
             cfg.map = "mp_ship".into();
             let mut sv = vcod_server::Server::new(cfg, now);
-            sv.load_world(common::kept_world(&fs, "mp_ship", &bsp));
+            sv.load_world(common::kept_world(&fs, "mp_ship", &bsp, sv.protocol()));
             sv.load_scripts(fs.clone()).expect("load the scripts");
             let slot = (0..600)
                 .find_map(|_| {
@@ -772,7 +772,7 @@ fn a_bot_at_a_run_does_not_coast_over_a_lip() {
         let mut cfg = cfg(1, false, "dm");
         cfg.map = "mp_ship".into();
         let mut sv = vcod_server::Server::new(cfg, now);
-        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp));
+        sv.load_world(common::kept_world(&fs, "mp_ship", &bsp, sv.protocol()));
         sv.load_scripts(fs.clone()).expect("load the scripts");
         let slot = (0..600)
             .find_map(|_| {

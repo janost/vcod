@@ -21,6 +21,7 @@ use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, PsField, User
 
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
+use vcod_common::patch::{Arith, TraceBuild};
 
 const MAP: &str = "mp_cassino";
 const PROBE: &str = "probe_uofx";
@@ -272,7 +273,11 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
     let bsp_path = fs.resolve_map(MAP).expect("the map in the UO paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let props = vcod_common::props::static_models(&fs, &bsp.entities);
-    vcod_common::collision::CollisionWorld::with_statics(&bsp, &props)
+    vcod_common::collision::CollisionWorld::with_statics(
+        &bsp,
+        &props,
+        TraceBuild::server(Arith::Stored),
+    )
 }
 
 /// A 16-bit wire angle as the snapshot decodes it: degrees truncated to

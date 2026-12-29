@@ -106,45 +106,27 @@ fn perpendicular_v22(dir: [f32; 3]) -> [f32; 3] {
     out
 }
 
-/// One triangle's record (0x48 bytes in the binary): its plane, and the
-/// two barycentric planes `u` (along the first edge) and `v` (along the
-/// second), each as a normal and a distance.
+/// One triangle's record (0x48 bytes in the binary) in the world's one build.
 #[derive(Clone, Copy, Debug)]
 pub(crate) struct TerrainTri {
-    normal: [f32; 3],
-    dist: f32,
-    u: [f32; 3],
-    ud: f32,
-    v: [f32; 3],
-    vd: f32,
+    planes: PointPlanes,
     /// Vertex records of corners 0, 1, 2 (`NONE`: no record).
     verts: [u32; 3],
     /// Edge records opposite corners 0, 1, 2 (`NONE`: no record).
     edges: [u32; 3],
-    /// The plane did not normalize: the binary leaves the record half
-    /// written, and no trace can hit it.
+    /// 1.1d's record did not normalize or is not finite: no trace hits the
+    /// triangle, whatever the build.
     degenerate: bool,
     /// The corners' bounds: not in the record, a reject vcod adds in front
     /// of the clip (a sphere that never comes within its radius of them
     /// can't touch the face, an edge or a corner).
     lo: [f32; 3],
     hi: [f32; 3],
-    /// The same three planes as United Offensive's engine builds them
-    /// ([`PointPlanes::v22`]), which its point clip reads.
-    v22: PointPlanes,
-    /// The same three planes as the Windows clients build them
-    /// ([`PointPlanes::msvc`]), which their point clip reads.
-    msvc: PointPlanes,
-    /// Vertex and edge records of the Windows clients' build
-    /// (`Terrain::verts_msvc`, `Terrain::edges_msvc`), in `verts` and
-    /// `edges`' order.
-    msvc_verts: [u32; 3],
-    msvc_edges: [u32; 3],
 }
 
-/// A triangle's plane and its two barycentric planes, each a normal and a
-/// distance: the half of the record a point trace reads.
-#[derive(Clone, Copy, Debug, Default)]
+/// A triangle's plane and two barycentric planes, `u` along the first edge and `v` along the
+/// second, each a normal and a distance: the half of the record a point trace reads.
+#[derive(Clone, Copy, Debug)]
 struct PointPlanes {
     normal: [f32; 3],
     dist: f32,
@@ -174,21 +156,74 @@ fn normalize_v22(v: &mut [f32; 3]) -> f32 {
     len
 }
 
-impl TerrainTri {
-    /// The record's own planes, 1.1d's build.
-    fn planes(&self) -> PointPlanes {
-        PointPlanes {
-            normal: self.normal,
-            dist: self.dist,
-            u: self.u,
-            ud: self.ud,
-            v: self.v,
-            vd: self.vd,
-        }
-    }
-}
-
 impl PointPlanes {
+    /// 1.1d's record build: the plane (`PlaneFromPoints`, 0x8064fec: the normal is
+    /// `(p2 - p0) x (p1 - p0)`), the barycentric planes (0x80521a9-0x80523f4) and
+    /// [`TerrainTri::degenerate`].
+    fn kept(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> (PointPlanes, bool) {
+        let e = |p: [f32; 3], i: usize| d(p[i]) - d(p0[i]);
+        let (d1, d2) = (
+            [e(p1, 0), e(p1, 1), e(p1, 2)],
+            [e(p2, 0), e(p2, 1), e(p2, 2)],
+        );
+        let n = [
+            d2[1] * d1[2] - d2[2] * d1[1],
+            d2[2] * d1[0] - d2[0] * d1[2],
+            d2[0] * d1[1] - d2[1] * d1[0],
+        ];
+        let len = r(((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]).sqrt());
+        let mut normal = [r(n[0]), r(n[1]), r(n[2])];
+        let mut dist = 0.0;
+        if len != 0.0 {
+            let inv = 1.0 / d(len);
+            normal = [r(n[0] * inv), r(n[1] * inv), r(n[2] * inv)];
+            dist = r((d(p0[0]) * d(normal[0]) + d(p0[1]) * d(normal[1])) + d(p0[2]) * d(normal[2]));
+        }
+
+        let mut e1 = sub(p1, p0);
+        let len1 = normalize(&mut e1);
+        let mut e2 = sub(p2, p0);
+        let len2 = normalize(&mut e2);
+        let dot = (d(e1[0]) * d(e2[0]) + d(e1[1]) * d(e2[1])) + d(e1[2]) * d(e2[2]);
+        let k = 1.0 / (1.0 - dot * dot);
+        let nd = -dot;
+        let e1k = [d(e1[0]) * k, d(e1[1]) * k, d(e1[2]) * k];
+        let e2k = [d(e2[0]) * k, d(e2[1]) * k, d(e2[2]) * k];
+        let (e1s, e2s) = (e1k.map(r), e2k.map(r));
+        let mut u = [
+            r(e1k[0] + e2k[0] * nd),
+            r(d(e2s[1]) * nd + d(e1s[1])),
+            r(d(e2s[2]) * nd + d(e1s[2])),
+        ];
+        let inv1 = 1.0 / d(len1);
+        u[0] = r(d(u[0]) * inv1);
+        u[1] = r(d(u[1]) * inv1);
+        let uz = inv1 * d(u[2]);
+        u[2] = r(uz);
+        let ud = r((d(u[0]) * d(p0[0]) + d(u[1]) * d(p0[1])) + uz * d(p0[2]));
+        let mut v = [
+            r(d(e1s[0]) * nd + d(e2s[0])),
+            r(d(e1s[1]) * nd + d(e2s[1])),
+            r(nd * d(e1s[2]) + d(e2s[2])),
+        ];
+        let inv2 = 1.0 / d(len2);
+        v[0] = r(d(v[0]) * inv2);
+        v[1] = r(d(v[1]) * inv2);
+        let vz = inv2 * d(v[2]);
+        v[2] = r(vz);
+        let vd = r((d(v[0]) * d(p0[0]) + d(v[1]) * d(p0[1])) + vz * d(p0[2]));
+        let finite = u.iter().chain(&v).chain(&[ud, vd]).all(|c| c.is_finite());
+        let planes = PointPlanes {
+            normal,
+            dist,
+            u,
+            ud,
+            v,
+            vd,
+        };
+        (planes, len == 0.0 || !finite)
+    }
+
     /// `coduo_lnxded`'s record build (0x805403e, from the
     /// `PlaneFromPoints` call at 0x80547b8): the code keeps nothing on the
     /// stack across a statement, so every assignment rounds to a float.
@@ -300,15 +335,6 @@ pub(crate) struct Terrain {
     tris: Vec<TerrainTri>,
     verts: Vec<[f32; 3]>,
     edges: Vec<TerrainEdge>,
-    /// The same edge records as United Offensive's engine builds them
-    /// (0x805403e's edge loop: `VectorNormalize` 0x8066755,
-    /// [`perpendicular_v22`]), which its capsule clip reads.
-    edges_v22: Vec<TerrainEdge>,
-    /// The records the Windows clients build off their own edge list ([`edge_list`]), its frames as
-    /// UO's engine makes them, which the Windows `VectorNormalize` (CoDMP15.exe 0x42fc00) and
-    /// `PerpendicularVector` (0x4308b0) match (cod15-movement.md 8.5).
-    verts_msvc: Vec<[f32; 3]>,
-    edges_msvc: Vec<TerrainEdge>,
     pub(crate) parts: Vec<TerrainPart>,
 }
 
@@ -404,8 +430,22 @@ fn vertex_records(
     rec
 }
 
-/// An edge's record with United Offensive's frame: `VectorNormalize`
-/// 0x8066755, [`perpendicular_v22`].
+/// An edge's record as 1.1d builds it.
+fn edge_record(origin: [f32; 3], to: [f32; 3]) -> TerrainEdge {
+    let mut w = sub(to, origin);
+    let len = normalize(&mut w);
+    let u = perpendicular(w);
+    TerrainEdge {
+        origin,
+        u,
+        v: cross(w, u),
+        w,
+        len,
+    }
+}
+
+/// [`edge_record`] as 1.5b's, UO's (0x805403e's edge loop: `VectorNormalize` 0x8066755) and the
+/// Windows clients' builds make it (CoDMP15.exe 0x42fc00, 0x4308b0; cod15-movement.md 8.5).
 fn edge_v22(origin: [f32; 3], to: [f32; 3]) -> TerrainEdge {
     let mut w = sub(to, origin);
     let len = normalize_v22(&mut w);
@@ -425,68 +465,52 @@ impl Terrain {
         (self.tris[t].lo, self.tris[t].hi)
     }
 
-    /// `CM_GenerateTerrainCollide` on one partition's points and
-    /// triangles; the records go after every earlier partition's, so a
-    /// triangle's index here is its index in the world's `tris`.
-    pub(crate) fn add_partition(&mut self, points: &[[f32; 3]], tris: &[[u16; 3]]) -> u32 {
-        let list = edge_list(points, tris, false);
-        let msvc_list = edge_list(points, tris, true);
+    /// `CM_GenerateTerrainCollide` on one partition's points and triangles, as `arith`'s build makes
+    /// its records; they go after every earlier partition's, so a triangle's index here is its
+    /// index in the world's `tris`.
+    pub(crate) fn add_partition(
+        &mut self,
+        points: &[[f32; 3]],
+        tris: &[[u16; 3]],
+        arith: Arith,
+    ) -> u32 {
+        let list = edge_list(points, tris, arith == Arith::Msvc);
         let vert_rec = vertex_records(points, &list.list, &mut self.verts);
-        let msvc_vert = vertex_records(points, &msvc_list.list, &mut self.verts_msvc);
         let edge_base = self.edges.len() as u32;
-        let msvc_base = self.edges_msvc.len() as u32;
-        let record = |edges: &EdgeList, base: u32, x: u16, y: u16| {
-            edges.position(x, y).map_or(NONE, |j| base + j as u32)
-        };
-        let edge_of = |x: u16, y: u16| record(&list, edge_base, x, y);
-        let msvc_of = |x: u16, y: u16| record(&msvc_list, msvc_base, x, y);
+        let edge_of = |x: u16, y: u16| list.position(x, y).map_or(NONE, |j| edge_base + j as u32);
 
         let first = self.tris.len() as u32;
         let (mut down, mut up) = (false, false);
         for tri in tris {
             let [i0, i1, i2] = *tri;
-            let (p0, p1, p2) = (
-                points[i0 as usize],
-                points[i1 as usize],
-                points[i2 as usize],
-            );
-            let mut rec = plane_record(p0, p1, p2);
-            if rec.normal[2] < -FACING_EPS {
+            let [p0, p1, p2] = tri.map(|i| points[i as usize]);
+            let (kept, degenerate) = PointPlanes::kept(p0, p1, p2);
+            let planes = match arith {
+                Arith::Kept => kept,
+                Arith::Stored => PointPlanes::v22(p0, p1, p2),
+                Arith::Msvc => PointPlanes::msvc(p0, p1, p2),
+            };
+            if planes.normal[2] < -FACING_EPS {
                 down = true;
-            } else if rec.normal[2] > FACING_EPS {
+            } else if planes.normal[2] > FACING_EPS {
                 up = true;
             }
-            rec.verts = [
-                vert_rec[i0 as usize],
-                vert_rec[i1 as usize],
-                vert_rec[i2 as usize],
-            ];
-            rec.edges = [edge_of(i2, i1), edge_of(i0, i2), edge_of(i1, i0)];
-            rec.msvc_verts = [i0, i1, i2].map(|i| msvc_vert[i as usize]);
-            rec.msvc_edges = [msvc_of(i2, i1), msvc_of(i0, i2), msvc_of(i1, i0)];
-            rec.lo = std::array::from_fn(|i| p0[i].min(p1[i]).min(p2[i]));
-            rec.hi = std::array::from_fn(|i| p0[i].max(p1[i]).max(p2[i]));
-            self.tris.push(rec);
-        }
-
-        for &([a, b], _) in &list.list {
-            let origin = points[a as usize];
-            let mut w = sub(points[b as usize], origin);
-            let len = normalize(&mut w);
-            let u = perpendicular(w);
-            let v = cross(w, u);
-            self.edges.push(TerrainEdge {
-                origin,
-                u,
-                v,
-                w,
-                len,
+            self.tris.push(TerrainTri {
+                planes,
+                degenerate,
+                verts: tri.map(|i| vert_rec[i as usize]),
+                edges: [edge_of(i2, i1), edge_of(i0, i2), edge_of(i1, i0)],
+                lo: std::array::from_fn(|i| p0[i].min(p1[i]).min(p2[i])),
+                hi: std::array::from_fn(|i| p0[i].max(p1[i]).max(p2[i])),
             });
-            self.edges_v22.push(edge_v22(origin, points[b as usize]));
         }
-        for &([a, b], _) in &msvc_list.list {
-            self.edges_msvc
-                .push(edge_v22(points[a as usize], points[b as usize]));
+        let edge = match arith {
+            Arith::Kept => edge_record,
+            Arith::Stored | Arith::Msvc => edge_v22,
+        };
+        for &([a, b], _) in &list.list {
+            self.edges
+                .push(edge(points[a as usize], points[b as usize]));
         }
 
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
@@ -504,81 +528,6 @@ impl Terrain {
             hi,
         });
         self.parts.len() as u32 - 1
-    }
-}
-
-/// A triangle's plane (`PlaneFromPoints`, 0x8064fec: the normal is
-/// `(p2 - p0) x (p1 - p0)`) and barycentric planes (0x80521a9-0x80523f4).
-fn plane_record(p0: [f32; 3], p1: [f32; 3], p2: [f32; 3]) -> TerrainTri {
-    let e = |p: [f32; 3], i: usize| d(p[i]) - d(p0[i]);
-    let (d1, d2) = (
-        [e(p1, 0), e(p1, 1), e(p1, 2)],
-        [e(p2, 0), e(p2, 1), e(p2, 2)],
-    );
-    let n = [
-        d2[1] * d1[2] - d2[2] * d1[1],
-        d2[2] * d1[0] - d2[0] * d1[2],
-        d2[0] * d1[1] - d2[1] * d1[0],
-    ];
-    let len = r(((n[0] * n[0] + n[1] * n[1]) + n[2] * n[2]).sqrt());
-    let mut normal = [r(n[0]), r(n[1]), r(n[2])];
-    let mut dist = 0.0;
-    let degenerate = len == 0.0;
-    if !degenerate {
-        let inv = 1.0 / d(len);
-        normal = [r(n[0] * inv), r(n[1] * inv), r(n[2] * inv)];
-        dist = r((d(p0[0]) * d(normal[0]) + d(p0[1]) * d(normal[1])) + d(p0[2]) * d(normal[2]));
-    }
-
-    let mut e1 = sub(p1, p0);
-    let len1 = normalize(&mut e1);
-    let mut e2 = sub(p2, p0);
-    let len2 = normalize(&mut e2);
-    let dot = (d(e1[0]) * d(e2[0]) + d(e1[1]) * d(e2[1])) + d(e1[2]) * d(e2[2]);
-    let k = 1.0 / (1.0 - dot * dot);
-    let nd = -dot;
-    let e1k = [d(e1[0]) * k, d(e1[1]) * k, d(e1[2]) * k];
-    let e2k = [d(e2[0]) * k, d(e2[1]) * k, d(e2[2]) * k];
-    let (e1s, e2s) = (e1k.map(r), e2k.map(r));
-    let mut u = [
-        r(e1k[0] + e2k[0] * nd),
-        r(d(e2s[1]) * nd + d(e1s[1])),
-        r(d(e2s[2]) * nd + d(e1s[2])),
-    ];
-    let inv1 = 1.0 / d(len1);
-    u[0] = r(d(u[0]) * inv1);
-    u[1] = r(d(u[1]) * inv1);
-    let uz = inv1 * d(u[2]);
-    u[2] = r(uz);
-    let ud = r((d(u[0]) * d(p0[0]) + d(u[1]) * d(p0[1])) + uz * d(p0[2]));
-    let mut v = [
-        r(d(e1s[0]) * nd + d(e2s[0])),
-        r(d(e1s[1]) * nd + d(e2s[1])),
-        r(nd * d(e1s[2]) + d(e2s[2])),
-    ];
-    let inv2 = 1.0 / d(len2);
-    v[0] = r(d(v[0]) * inv2);
-    v[1] = r(d(v[1]) * inv2);
-    let vz = inv2 * d(v[2]);
-    v[2] = r(vz);
-    let vd = r((d(v[0]) * d(p0[0]) + d(v[1]) * d(p0[1])) + vz * d(p0[2]));
-    let finite = u.iter().chain(&v).all(|c| c.is_finite()) && ud.is_finite() && vd.is_finite();
-    TerrainTri {
-        normal,
-        dist,
-        u,
-        ud,
-        v,
-        vd,
-        verts: [NONE; 3],
-        edges: [NONE; 3],
-        msvc_verts: [NONE; 3],
-        msvc_edges: [NONE; 3],
-        degenerate: degenerate || !finite,
-        lo: [0.0; 3],
-        hi: [0.0; 3],
-        v22: PointPlanes::v22(p0, p1, p2),
-        msvc: PointPlanes::msvc(p0, p1, p2),
     }
 }
 
@@ -755,8 +704,7 @@ impl Terrain {
             {
                 continue;
             }
-            // 1.5b and UO read the planes their own build made.
-            let pl = if stored { t.v22 } else { t.planes() };
+            let pl = t.planes;
             let n = pl.normal.map(d);
             let d_e = st(((d(e[1]) * n[1] + d(e[0]) * n[0]) + d(e[2]) * n[2]) - d(pl.dist));
             if d_e >= re {
@@ -881,13 +829,12 @@ impl Terrain {
         let rad_sq = rad * rad;
         let dot = |a: [f64; 3], b: [f32; 3]| (a[0] * d(b[0]) + a[1] * d(b[1])) + a[2] * d(b[2]);
         let sd = s.map(d);
-        let edges = if stored { &self.edges_v22 } else { &self.edges };
         for ti in part.first..part.first + part.count {
             let t = &self.tris[ti as usize];
             if t.degenerate {
                 continue;
             }
-            let pl = if stored { t.v22 } else { t.planes() };
+            let pl = t.planes;
             let n2 = d(pl.normal[2]);
             let ds = st(dot(sd, pl.normal) - d(pl.dist));
             if ds >= rad {
@@ -938,7 +885,7 @@ impl Terrain {
                         return true;
                     }
                 } else {
-                    let Some(ed) = edges.get(t.edges[i] as usize) else {
+                    let Some(ed) = self.edges.get(t.edges[i] as usize) else {
                         continue;
                     };
                     let e: [f64; 3] = std::array::from_fn(|k| st(sd[k] - d(ed.origin[k])));
@@ -1053,9 +1000,8 @@ impl Terrain {
         Sweep::Hit(t, normal)
     }
 
-    /// [`Self::sweep_edge`] as 1.5b builds it (0x80562c5-0x8056690), on the edge frames that build
-    /// made (`edges_v22`): every variable stored, the normal after its `u` term and again after its
-    /// `v` term.
+    /// [`Self::sweep_edge`] as 1.5b builds it (0x80562c5-0x8056690): every variable stored, the
+    /// normal after its `u` term and again after its `v` term.
     fn sweep_edge_stored(
         &self,
         rec: u32,
@@ -1069,7 +1015,7 @@ impl Terrain {
         }
         let st = |x: f64| d(r(x));
         let dot = |a: &[f64; 3], b: [f32; 3]| (a[0] * d(b[0]) + a[1] * d(b[1])) + a[2] * d(b[2]);
-        let ed = &self.edges_v22[rec as usize];
+        let ed = &self.edges[rec as usize];
         let q: [f64; 3] = std::array::from_fn(|i| st(d(s[i]) - d(ed.origin[i])));
         let (a, b, c) = (st(dot(&q, ed.u)), st(dot(&q, ed.v)), st(dot(&q, ed.w)));
         let sep = st((a * a + b * b) - d(r_eps) * d(r_eps));
@@ -1125,6 +1071,7 @@ impl Terrain {
             if tri.degenerate {
                 continue;
             }
+            let tri = &tri.planes;
             let d2 = dot3(end, tri.normal) - d(tri.dist);
             if d2 >= 0.0 {
                 continue;
@@ -1173,7 +1120,7 @@ impl Terrain {
             if tri.degenerate {
                 continue;
             }
-            let pl = &tri.v22;
+            let pl = &tri.planes;
             let d2 = r(dot3(end, pl.normal) - d(pl.dist));
             if d2 >= 0.0 {
                 continue;
@@ -1223,7 +1170,7 @@ impl Terrain {
             if tri.degenerate {
                 continue;
             }
-            let pl = &tri.msvc;
+            let pl = &tri.planes;
             let d2 = dot3(end, pl.normal) - d(pl.dist);
             if d2 >= 0.0 {
                 continue;
@@ -1294,7 +1241,7 @@ impl Terrain {
         let mut hit: Option<TerrainHit> = None;
         for ti in part.first..part.first + part.count {
             let t = &self.tris[ti as usize];
-            let pl = t.msvc;
+            let pl = t.planes;
             let n = pl.normal;
             let d_e = dot_last(n, e, Last::X) - d(pl.dist);
             if d_e >= re {
@@ -1362,9 +1309,9 @@ impl Terrain {
 
             for i in 0..3 {
                 let swept = if bits & (1 << i) == 0 {
-                    self.sweep_vertex_msvc(t.msvc_verts[i], &s, &dl, delta_sq, r_eps, fraction)
+                    self.sweep_vertex_msvc(t.verts[i], &s, &dl, delta_sq, r_eps, fraction)
                 } else {
-                    self.sweep_edge_msvc(t.msvc_edges[i], &s, &dl, r_eps, fraction)
+                    self.sweep_edge_msvc(t.edges[i], &s, &dl, r_eps, fraction)
                 };
                 match swept {
                     SweepMsvc::Miss => {}
@@ -1401,7 +1348,7 @@ impl Terrain {
         r_eps: f32,
         fraction: f32,
     ) -> SweepMsvc {
-        let Some(&p) = self.verts_msvc.get(rec as usize) else {
+        let Some(&p) = self.verts.get(rec as usize) else {
             return SweepMsvc::Miss;
         };
         let st = |x: f64| d(r(x));
@@ -1444,7 +1391,7 @@ impl Terrain {
         r_eps: f32,
         fraction: f32,
     ) -> SweepMsvc {
-        let Some(ed) = self.edges_msvc.get(rec as usize) else {
+        let Some(ed) = self.edges.get(rec as usize) else {
             return SweepMsvc::Miss;
         };
         let st = |x: f64| d(r(x));
@@ -1516,7 +1463,7 @@ impl Terrain {
         let rad_sq = rad * rad;
         for ti in part.first..part.first + part.count {
             let t = &self.tris[ti as usize];
-            let pl = t.msvc;
+            let pl = t.planes;
             let n = pl.normal;
             let ds = dot_last(n, s, Last::X) - d(pl.dist);
             if ds >= rad {
@@ -1561,7 +1508,7 @@ impl Terrain {
             let sd = s.map(d);
             for i in 0..3 {
                 if bits & (1 << i) == 0 {
-                    let Some(&q) = self.verts_msvc.get(t.msvc_verts[i] as usize) else {
+                    let Some(&q) = self.verts.get(t.verts[i] as usize) else {
                         continue;
                     };
                     let e: [f64; 3] = std::array::from_fn(|k| sd[k] - d(q[k]));
@@ -1569,7 +1516,7 @@ impl Terrain {
                         return true;
                     }
                 } else {
-                    let Some(ed) = self.edges_msvc.get(t.msvc_edges[i] as usize) else {
+                    let Some(ed) = self.edges.get(t.edges[i] as usize) else {
                         continue;
                     };
                     let e: [f32; 3] = std::array::from_fn(|k| r(sd[k] - d(ed.origin[k])));
@@ -1647,7 +1594,16 @@ mod tests {
         }
     }
 
-    fn flat_square() -> Terrain {
+    /// One partition, or several over the same points, as `arith` builds it.
+    fn terrain(points: &[[f32; 3]], parts: &[&[[u16; 3]]], arith: Arith) -> Terrain {
+        let mut t = Terrain::default();
+        for tris in parts {
+            t.add_partition(points, tris, arith);
+        }
+        t
+    }
+
+    fn flat_square(arith: Arith) -> Terrain {
         // Two triangles of a 100-unit square at z 0, facing up
         // (`(p2 - p0) x (p1 - p0)` is +z).
         let points = [
@@ -1656,9 +1612,7 @@ mod tests {
             [100.0, 100.0, 0.0],
             [100.0, 0.0, 0.0],
         ];
-        let mut t = Terrain::default();
-        t.add_partition(&points, &[[0, 1, 2], [0, 2, 3]]);
-        t
+        terrain(&points, &[&[[0, 1, 2], [0, 2, 3]]], arith)
     }
 
     fn sweep(start: [f32; 3], end: [f32; 3]) -> CapsuleSweep {
@@ -1696,11 +1650,9 @@ mod tests {
                 tris.extend([[i, i + 9, i + 10], [i, i + 10, i + 1]]);
             }
         }
-        let mut t = Terrain::default();
-        t.add_partition(&points, &tris);
         let flipped: Vec<[u16; 3]> = tris.iter().map(|&[a, b, c]| [a, c, b]).collect();
-        t.add_partition(&points, &flipped);
-        assert!(t.parts[1].down);
+        let builds = [Arith::Kept, Arith::Stored].map(|a| terrain(&points, &[&tris, &flipped], a));
+        assert!(builds.iter().all(|t| t.parts[1].down));
         let mut hits = 0;
         for _ in 0..4000 {
             let mut p = || {
@@ -1719,8 +1671,10 @@ mod tests {
             };
             let sw = sweep(a, b);
             let f = if rnd() < 0.3 { rnd() } else { 1.0 };
-            for part in &t.parts {
+            for i in 0..2 {
                 let stored = rnd() < 0.5;
+                let t = &builds[usize::from(stored)];
+                let part = &t.parts[i];
                 let x = t.clip_capsule_as(part, &sw, f, true, stored);
                 let y = t.clip_capsule_as(part, &sw, f, false, stored);
                 let key = |h: &Option<TerrainHit>| {
@@ -1750,21 +1704,20 @@ mod tests {
             [1664.0, 1064.0, -101.75],
             [1664.0, 1000.0, -99.0],
         ];
-        let mut t = Terrain::default();
-        t.add_partition(&points, &[[0, 1, 2], [0, 2, 3]]);
+        let t = terrain(&points, &[&[[0, 1, 2], [0, 2, 3]]], Arith::Kept);
         let s = [1659.2268f32, 1006.322, -97.61637];
         let e = [1659.2722f32, 1039.1312, -102.645584];
         let (f, normal, tri) = t.point_clip(&t.parts[0], s, e, 1.0).unwrap();
         assert_eq!(f.to_bits(), 0x3ec6_0d85);
-        assert_eq!(normal, t.tris[tri as usize].normal);
+        assert_eq!(normal, t.tris[tri as usize].planes.normal);
         // A trace already stopped short of the face keeps its fraction.
         assert!(t.point_clip(&t.parts[0], s, e, 0.3).is_none());
     }
 
     #[test]
     fn a_flat_square_keeps_its_outer_edges_and_faces_up() {
-        let t = flat_square();
-        assert_eq!(t.tris[0].normal, [0.0, 0.0, 1.0]);
+        let t = flat_square(Arith::Kept);
+        assert_eq!(t.tris[0].planes.normal, [0.0, 0.0, 1.0]);
         assert!(!t.parts[0].down);
         // The diagonal is shared by two coplanar triangles and stays: the
         // drop needs the far corner in front of the second plane.
@@ -1774,7 +1727,7 @@ mod tests {
 
     #[test]
     fn the_lower_sphere_lands_on_the_face_short_of_the_pad() {
-        let t = flat_square();
+        let t = flat_square(Arith::Kept);
         // The box centre 35 over the feet; the lower sphere's centre at 15.
         let hit = t
             .clip_capsule(
@@ -1797,7 +1750,7 @@ mod tests {
 
     #[test]
     fn a_fall_ending_inside_the_pad_but_above_the_face_misses_the_bounds() {
-        let p = flat_square().parts[0];
+        let p = flat_square(Arith::Kept).parts[0];
         // Feet from 0.138 to 0.036 over the face: inside the pad, not
         // through the face, so the partition is never clipped.
         assert!(!p.touches(&sweep([50.0, 50.0, 35.138], [50.0, 50.0, 35.036])));
@@ -1807,10 +1760,13 @@ mod tests {
     /// Terrain is one-sided: one wholly under the face is not inside.
     #[test]
     fn a_capsule_sunk_into_the_face_is_inside() {
-        let t = flat_square();
+        let builds = [Arith::Kept, Arith::Stored].map(flat_square);
         let at = |feet: [f32; 3]| {
             let c = [feet[0], feet[1], feet[2] + 35.0];
-            [false, true].map(|stored| t.position_test(&t.parts[0], &sweep(c, c), stored))
+            [0, 1].map(|i| {
+                let t: &Terrain = &builds[i];
+                t.position_test(&t.parts[0], &sweep(c, c), i == 1)
+            })
         };
         assert_eq!(at([50.0, 50.0, 0.125]), [false; 2]);
         assert_eq!(at([50.0, 50.0, -0.8]), [true; 2]);
@@ -1836,11 +1792,14 @@ mod tests {
             [103.9, 99.1, 31.3],
             [98.3, 2.9, 7.1],
         ];
-        let mut t = Terrain::default();
-        t.add_partition(&points, &[[0, 1, 2], [0, 2, 3]]);
+        let builds =
+            [Arith::Kept, Arith::Stored].map(|a| terrain(&points, &[&[[0, 1, 2], [0, 2, 3]]], a));
         let at = |c: [u32; 3]| {
             let c = c.map(f32::from_bits);
-            [false, true].map(|stored| t.position_test(&t.parts[0], &sweep(c, c), stored))
+            [0, 1].map(|i| {
+                let t = &builds[i];
+                t.position_test(&t.parts[0], &sweep(c, c), i == 1)
+            })
         };
         // (90.96331, 100.55016, 30.1036) and (105.532265, 99.987595, 29.958782).
         assert_eq!(at([1119218999, 1120475567, 1106301996]), [false, true]);
@@ -1849,7 +1808,7 @@ mod tests {
 
     #[test]
     fn past_the_edge_the_sphere_meets_the_edge_cylinder() {
-        let t = flat_square();
+        let t = flat_square(Arith::Kept);
         // Falling 10 units outside the x = 100 edge: the sphere grazes the
         // edge cylinder of radius 15.125, at a height of sqrt(15.125^2 - 10^2).
         let hit = t
@@ -1881,9 +1840,8 @@ mod tests {
             let mut w = words(&case);
             let pts = [w.v(), w.v(), w.v()];
             let (start, end, fraction) = (w.v(), w.v(), w.f());
-            let mut t = Terrain::default();
-            t.add_partition(&pts, &[[0, 1, 2]]);
-            let pl = t.tris[0].msvc;
+            let t = terrain(&pts, &[&[[0, 1, 2]]], Arith::Msvc);
+            let pl = t.tris[0].planes;
             let (f, n) = t
                 .point_clip_msvc(&t.parts[0], start, end, fraction)
                 .map_or((fraction, [0.0; 3]), |(f, n, _)| (f, n));
@@ -1918,9 +1876,7 @@ mod tests {
         let tris: Vec<[u16; 3]> = (0..w.n())
             .map(|_| [w.n(), w.n(), w.n()].map(|i| i as u16))
             .collect();
-        let mut t = Terrain::default();
-        t.add_partition(&pts, &tris);
-        (t, tris.len())
+        (terrain(&pts, &[&tris], Arith::Msvc), tris.len())
     }
 
     fn fixture_sweep(
@@ -1958,7 +1914,7 @@ mod tests {
             let (t, n) = fixture_partition(&mut words(&case));
             let mut got = vec![u8::from(t.parts[0].down).to_string()];
             for tri in &t.tris[..n] {
-                let pl = tri.msvc;
+                let pl = tri.planes;
                 got.extend(
                     [
                         pl.normal,
@@ -1970,12 +1926,12 @@ mod tests {
                     .chain([pl.v[1], pl.v[2], pl.vd])
                     .map(hex),
                 );
-                got.extend(tri.msvc_verts.into_iter().chain(tri.msvc_edges).map(link));
+                got.extend(tri.verts.into_iter().chain(tri.edges).map(link));
             }
-            got.push(t.verts_msvc.len().to_string());
-            got.extend(t.verts_msvc.iter().flatten().copied().map(hex));
-            got.push(t.edges_msvc.len().to_string());
-            for e in &t.edges_msvc {
+            got.push(t.verts.len().to_string());
+            got.extend(t.verts.iter().flatten().copied().map(hex));
+            got.push(t.edges.len().to_string());
+            for e in &t.edges {
                 got.extend(
                     [e.origin, e.u, e.v, e.w]
                         .into_iter()
@@ -2001,8 +1957,7 @@ mod tests {
             .collect();
         let tris: Vec<[u16; 3]> = (0..n).map(|i| [n + 1, i, i + 1]).collect();
         let start = std::time::Instant::now();
-        let mut t = Terrain::default();
-        t.add_partition(&pts, &tris);
+        let t = terrain(&pts, &[&tris], Arith::Kept);
         assert!(start.elapsed().as_secs() < 2, "{:?}", start.elapsed());
         assert_eq!(t.edges.len(), 2 * usize::from(n) + 1);
     }

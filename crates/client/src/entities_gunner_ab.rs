@@ -63,7 +63,7 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
     for (k, v) in cvars {
         sv.set_cvar(k, v);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&fs), proto).unwrap());
     let fs = Rc::new(fs);
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let placed: i64 = text

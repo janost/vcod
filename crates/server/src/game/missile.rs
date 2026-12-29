@@ -3194,13 +3194,8 @@ mod tests {
         let fs = vcod_common::testing::uo_fs()?;
         let bsp_path = fs.resolve_map(map).expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-        world
-            .collision
-            .set_arith(vcod_common::patch::Arith::for_protocol(
-                &vcod_common::net::protocol::PROTOCOL_V22,
-            ));
-        Some(world)
+        let uo = &vcod_common::net::protocol::PROTOCOL_V22;
+        Some(crate::world::World::try_from_bsp(&bsp, Some(&fs), uo).unwrap())
     }
 
     /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned

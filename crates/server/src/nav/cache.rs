@@ -517,8 +517,10 @@ mod tests {
         c.set_world_copy(301, Some((Vec3::ZERO, Vec3::ZERO, 1)));
         assert_ne!(key(c), bare, "a world copy");
         c.set_world_copy(301, None);
-        c.set_arith(vcod_common::patch::Arith::Stored);
-        assert_ne!(key(c), bare, "another engine's arithmetic");
+        let flat = || vcod_common::collision::test_world(&[]);
+        assert_eq!(key(&flat()), key(&flat()));
+        let stored = flat().under(vcod_common::patch::Arith::Stored);
+        assert_ne!(key(&flat()), key(&stored), "another engine's arithmetic");
     }
 
     #[test]

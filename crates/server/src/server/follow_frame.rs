@@ -287,7 +287,7 @@ mod tests {
             sv.set_protocol(p);
             sv.load_world(World {
                 vis,
-                ..World::bare(test_world(&[]))
+                ..World::bare(test_world(&[]).under(vcod_common::patch::Arith::for_protocol(p)))
             });
             install_script(&mut sv, rt);
             let nc = begun(&mut sv, now);

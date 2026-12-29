@@ -7,7 +7,7 @@ use vcod_common::testing::rust_files;
 
 /// The files that may name a protocol: the per-game tables, 1.1's defaults
 /// and the tests on the version.
-const ALLOWED: [&str; 8] = [
+const ALLOWED: [&str; 9] = [
     "configstrings.rs",
     "cvars.rs",
     "defs.rs",
@@ -16,6 +16,7 @@ const ALLOWED: [&str; 8] = [
     "game/turret.rs",
     "server.rs",
     "server/level.rs",
+    "world.rs",
 ];
 
 /// Whether the file is a test module on its own.
