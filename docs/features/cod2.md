@@ -158,7 +158,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 - No health bar, as retail's default.
 
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
-kick roll, a landing dip, earthquakes and MG42 shake. A demo's or a
+kick roll, a landing dip, earthquakes and MG42 shake. A melee and a reload
+turn the view with the hands, not the aim (cod2-hud.md 17.5). A demo's or a
 followed player's eye bobs, dips on a landing and leans as a played one
 does; a followed one eases its steps too, which a demo skips as
 retail's does ([cod2-demos.md](../research/cod2-demos.md) 5). Shellshock from
@@ -366,7 +367,8 @@ Ranked by how much a player notices, worst first.
 
 1. **PunkBuster and CD key checks.** vcod runs no PunkBuster. vcod-server
    never asks the authorize server: an off-LAN client gets its challenge
-   at once and its IP stands in for its ban guid. In its place one
+   at once and its IP stands in for its ban guid
+   ([cod2-protocol.md](../research/cod2-protocol.md) 1.2, 1.3). In its place one
    public address holds at most `vc_maxClientsPerIP` slots (4). The client reads no
    CD key from the registry; set `VCOD_CDKEY` or enter it in the CD key
    menu, which saves it in vcod's config directory ([usage.md](../usage.md),
@@ -381,7 +383,7 @@ Ranked by how much a player notices, worst first.
    which vcod never plays back) does nothing
    ([cod2-voice.md](../research/cod2-voice.md) 4, 7).
 4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
-   second.
+   second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
 - Script functions a mod may call and vcod lacks: `animhasnotetrack`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
@@ -393,11 +395,13 @@ Ranked by how much a player notices, worst first.
   `isvalidgametype`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
   `setleftarc`, `setreverb`, `setrightarc`, `settoparc`, `setvotenocount`,
   `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `soundexists`.
+  `setwinningteam`, `soundexists`
+  ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not
-  model; on retail smoke hides.
+  model; on retail smoke hides
+  ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md) 8).
 
 Pending human checks: the in-game script menus have not been checked on
 a GPU, and sound and voice chat have not been compared by ear.

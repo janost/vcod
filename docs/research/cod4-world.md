@@ -637,9 +637,9 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   static model batches (`mesh::Batch::light`; entities do not mark
   theirs); candidates are their `canUseShadowMap` spots, best scored
   first, up to `sm_maxLights`.
-- `SunShadowPass::encode_spot` draws, from each held light, the sun's
-  casters (world surfaces; static models under `r_spotLightSModelShadows`,
-  alpha-tested ones cut) and, under `r_spotLightEntityShadows`, the
+- `SunShadowPass::encode_spot` draws, from each held light, the casters the
+  map lists for it (3.6.1; world surfaces; static models under
+  `r_spotLightSModelShadows`, alpha-tested ones cut) and, under `r_spotLightEntityShadows`, the
   entities into its 512 tile of the column right of the sun's partitions
   in their atlas (the world pipeline has no sampled texture slot left for
   a map of its own), storing clip z over the far plane. Lookups and taps
@@ -1145,10 +1145,16 @@ A technique 3 is not enough for the world and the static models:
 vcod: `to_mapworld` gives no `SunCaster` to a material without the flag and
 no `casts` to a placement with flag 1; `cod4_sunshadow.wgsl` kills on the
 product. The surfaces' bit 0 is not read: without those surfaces 0 to 21
-pixels of the six day and night shots change (dev/retail.md). VERIFIED. A
-spot in retail draws the surfaces and models `shadowGeom` (`GfxWorld` +
-0x23c) lists for its light (0x63caa0, 0x63b3d0), vcod all in its frustum.
-VERIFIED (the reads).
+pixels of the six day and night shots change (dev/retail.md). VERIFIED.
+
+A spot's pass draws only what `shadowGeom` (`GfxWorld` + 0x23c, 0xC a light:
+surface count, model count, two u16 lists) names for its light: indices into
+the surfaces (0x63cb40, through `GfxWorld` + 0x2a0) and the static model
+instances (0x63b484), culled by nothing but the rules above. VERIFIED. Of the
+136 shadowed spots a surface stores, 56 have casters in their frustum that
+the map leaves out and that would darken what they light: walls and railings
+near the lamp. VERIFIED (a census, against `bloc_shaft`, 53.3% of blocks off
+with all of them and 5.4% with the list). vcod: `MapWorld::spot_casters`.
 
 Against retail's shots, share of blocks off without and with the first
 rule: `creek_water` 22.2% and 8.2%, `overgrown_grass` 11.4% and 4.0%,

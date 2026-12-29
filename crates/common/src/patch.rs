@@ -145,13 +145,12 @@ pub enum Sweep {
     Capsule { radius: f32, offset: f32 },
 }
 
-/// A hit closer than the fraction handed in: retail's fraction, the plane
-/// normal it reports, and the unclamped enter fraction of that plane.
+/// A hit closer than the fraction handed in: retail's fraction and the plane
+/// normal it reports.
 #[derive(Clone, Copy, Debug)]
 pub struct PatchHit {
     pub fraction: f32,
     pub normal: V3,
-    pub raw: f32,
 }
 
 fn dot(a: V3, b: V3) -> f64 {
@@ -898,7 +897,6 @@ fn check_facet_plane(
     e: V3,
     arith: Arith,
     enter: &mut f32,
-    enter_raw: &mut f32,
     leave: &mut f32,
 ) -> Option<bool> {
     let d1 = arith.var(arith.dot(s, n, Last::X) - f64::from(d));
@@ -910,11 +908,11 @@ fn check_facet_plane(
         return Some(false);
     }
     if d1 > d2 {
-        let raw = arith.gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2));
-        let f = raw.max(0.0);
+        let f = arith
+            .gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2))
+            .max(0.0);
         if f > f64::from(*enter) {
             *enter = f as f32;
-            *enter_raw = raw as f32;
             return Some(true);
         }
     } else {
@@ -1166,14 +1164,11 @@ impl PatchCollide {
             }
             let mut enter = -1.0f32;
             let mut leave = fraction;
-            let mut enter_raw = -1.0f32;
             let mut hitnum: i64 = -1;
             let mut normal = [0.0f32; 3];
             let mut check = |n: V3, d: f32, hit_index: i64| -> bool {
                 let (d, s, e) = Self::capsule_plane(n, d, radius, offset, start, end);
-                let Some(hit) =
-                    check_facet_plane(n, d, s, e, arith, &mut enter, &mut enter_raw, &mut leave)
-                else {
+                let Some(hit) = check_facet_plane(n, d, s, e, arith, &mut enter, &mut leave) else {
                     return false;
                 };
                 if hit {
@@ -1207,7 +1202,6 @@ impl PatchCollide {
                 best = Some(PatchHit {
                     fraction: enter,
                     normal,
-                    raw: enter_raw,
                 });
             }
         }
@@ -1274,12 +1268,10 @@ impl PatchCollide {
             let p = self.planes[facet.surface as usize];
             let d1 = arith.gcc_var(arith.dot(start, p.n, Last::X) - f64::from(p.d));
             let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Z) - f64::from(p.d));
-            let raw = ((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32;
-            fraction = raw.max(0.0);
+            fraction = (((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32).max(0.0);
             best = Some(PatchHit {
                 fraction,
                 normal: p.n,
-                raw,
             });
         }
         best
@@ -1569,13 +1561,8 @@ pub(crate) mod tests {
             let x = patch.trace_as(a, b, sweep, f, true, Arith::Kept);
             let y = patch.trace_as(a, b, sweep, f, false, Arith::Kept);
             let key = |h: &Option<PatchHit>| {
-                h.as_ref().map(|h| {
-                    (
-                        h.fraction.to_bits(),
-                        h.normal.map(f32::to_bits),
-                        h.raw.to_bits(),
-                    )
-                })
+                h.as_ref()
+                    .map(|h| (h.fraction.to_bits(), h.normal.map(f32::to_bits)))
             };
             assert_eq!(key(&x), key(&y), "{a:?} -> {b:?} at {f}");
             hits += usize::from(x.is_some());
@@ -1750,8 +1737,7 @@ pub(crate) mod tests {
             let mut w = words(&case);
             let (n, d, s, e) = (w.v(), w.f(), w.v(), w.v());
             let (mut enter, mut leave) = (w.f(), w.f());
-            let mut raw = enter;
-            let r = check_facet_plane(n, d, s, e, Arith::Msvc, &mut enter, &mut raw, &mut leave);
+            let r = check_facet_plane(n, d, s, e, Arith::Msvc, &mut enter, &mut leave);
             let got = format!(
                 "{} {} {} {}",
                 u8::from(r.is_some()),

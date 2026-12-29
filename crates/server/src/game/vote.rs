@@ -815,27 +815,12 @@ impl GameHost {
 mod tests {
     use super::*;
     use crate::game::commands::one;
-    use crate::game::scoreboard::RosterSlot;
-    use vcod_gsc::{Host, Value};
 
     /// Clients in slots 0..teams.len(), in the world, on those teams.
     fn host(vm: &mut vcod_gsc::Vm, teams: &[&str]) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let names = ["Able", "Baker", "Charlie", "Dog"];
+        let mut host = crate::game::testing::clients(vm, teams, |slot| names[slot].into());
         host.cvars.set("g_allowVote", "1");
-        for (slot, team) in teams.iter().enumerate() {
-            vm.with_cx(|cx| {
-                host.ents.spawn_client(cx, slot, None).expect("a client");
-                let ent = host.ents.handle(slot as u32).unwrap();
-                let atom = cx.intern_folded("sessionteam");
-                let value = Value::String(cx.intern_exact(team));
-                host.set_field(cx, ent, atom, value).unwrap();
-            });
-            host.clients[slot].roster = Some(RosterSlot {
-                active: true,
-                ..Default::default()
-            });
-            host.clients[slot].name = ["Able", "Baker", "Charlie", "Dog"][slot].into();
-        }
         host
     }
 

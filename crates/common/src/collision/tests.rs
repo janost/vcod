@@ -37,6 +37,72 @@ fn shot_trace_takes_the_world_clips_mask() {
     assert!(world.shot_trace(start, end).fraction < 1.0);
 }
 
+/// 1.1d `SV_Trace` 0x80916f4 against 1.1's cgame, 0x300290b0. Each entity holds the capsule the
+/// floor stops at once.
+#[test]
+fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
+    let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+    let at = Vec3::Z;
+    let body = crate::movetrace::Body {
+        entity: 7,
+        origin: at,
+        mins,
+        maxs,
+        contents: crate::movetrace::CONTENTS_BODY,
+    };
+    for (what, entity) in [
+        ("pose", 1022),
+        ("instance", 300),
+        ("copy", 299),
+        ("body", 7),
+    ] {
+        let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+        world.set_model_linked(1, what == "pose");
+        match what {
+            "pose" => world.set_model_pose(1, at, Vec3::ZERO),
+            "instance" => world.set_model_instance(300, 1, Some((at, Vec3::ZERO, 1))),
+            "copy" => world.set_world_copy(299, Some((at, Vec3::ZERO, 1))),
+            _ => {}
+        }
+        let bodies = if what == "body" { &[body][..] } else { &[] };
+        for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
+            world.set_arith(arith);
+            let mover = crate::movetrace::MoveWorld::new(&world, bodies, 0);
+            let t = mover.box_trace(Vec3::Z * 0.1, -Vec3::Z, mins, maxs, MASK_PLAYERSOLID);
+            let got = (t.fraction, t.normal, t.allsolid, world.entity_num(&t));
+            if arith == Arith::Msvc {
+                assert!(t.fraction == 0.0 && t.allsolid, "{what}: {t:?}");
+                assert_eq!(world.entity_num(&t), entity, "{what}");
+            } else {
+                assert_eq!(got, (0.0, Vec3::Z, false, ENTITYNUM_WORLD), "{what}");
+            }
+        }
+    }
+}
+
+/// A tank's hull is an instance, and its trace named it over a nearer man.
+#[test]
+fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
+    let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+    world.set_model_linked(1, false);
+    world.set_model_instance(300, 1, Some((Vec3::X * 300.0, Vec3::ZERO, 1)));
+    let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+    let body = crate::movetrace::Body {
+        entity: 7,
+        origin: Vec3::new(200.0, 0.0, 8.0),
+        mins,
+        maxs,
+        contents: crate::movetrace::CONTENTS_BODY,
+    };
+    for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
+        world.set_arith(arith);
+        let mover = crate::movetrace::MoveWorld::new(&world, std::slice::from_ref(&body), 0);
+        let (start, end) = (Vec3::Z * 8.0, Vec3::new(400.0, 0.0, 8.0));
+        let t = mover.box_trace(start, end, mins, maxs, MASK_PLAYERSOLID);
+        assert_eq!(mover.entity_num(&t), 7, "{arith:?}: {t:?}");
+    }
+}
+
 /// `*1` is an exploder and a `bombzone`: `sd` keeps the gameobject and `_load.gsc` takes it out.
 /// `*2` has `script_exploder` and no targetname, and stays solid.
 #[test]
@@ -656,20 +722,31 @@ fn box_down_rests_on_brush_by_its_mins() {
 #[test]
 fn a_box_sweep_over_an_edge_leaves_without_the_epsilon() {
     let (mins, maxs) = (Vec3::splat(-1.0), Vec3::splat(1.0));
-    let t = world().box_sweep(
-        Vec3::new(-70.05, 0.0, -4.0),
-        Vec3::new(-60.05, 0.0, 6.0),
+    let (start, end) = (Vec3::new(-70.05, 0.0, -4.0), Vec3::new(-60.05, 0.0, 6.0));
+    let block = world().box_sweep(start, end, mins, maxs, 0x1, None);
+    // The same box as a model 128 up, moved up as much again.
+    let up = Vec3::Z * 128.0;
+    let door = submodel_test_world("", &[([-64.0, -64.0, 112.0], [64.0, 64.0, 128.0])]);
+    door.set_model_pose(1, up, Vec3::ZERO);
+    let posed = door.box_trace(start + up * 2.0, end + up * 2.0, mins, maxs);
+    let mut entity = Trace::clear(end);
+    let (lo, hi) = (Vec3::new(-64.0, -64.0, -16.0), Vec3::new(64.0, 64.0, 0.0));
+    clip_entity_box(
+        &mut entity,
+        start,
+        end,
         mins,
         maxs,
-        0x1,
-        None,
+        lo,
+        hi,
+        1,
+        7,
+        Arith::Kept,
     );
-    assert!(
-        (t.fraction - 0.4925).abs() < 1e-5,
-        "fraction {}",
-        t.fraction
-    );
-    assert!(t.normal.abs_diff_eq(-Vec3::X, 1e-6), "normal {}", t.normal);
+    for (what, t) in [("block", block), ("posed", posed), ("entity box", entity)] {
+        assert!((t.fraction - 0.4925).abs() < 1e-5, "{what}: {t:?}");
+        assert!(t.normal.abs_diff_eq(-Vec3::X, 1e-6), "{what}: {t:?}");
+    }
 }
 
 #[test]
@@ -1468,6 +1545,81 @@ fn model_instances_clip_where_their_entities_stand() {
     world.set_model_instance(301, 1, None);
     world.set_model_instance(300, 1, None);
     assert_eq!(ray(&world, None).1, ENTITYNUM_NONE);
+}
+
+/// Every coordinate is a multiple of 1/256, so moving a sweep with its brush rounds nothing. In the
+/// second round the mover stands on the floor, which stops him before any entity.
+#[test]
+fn a_moved_brush_clips_as_at_its_spawn_place() {
+    let (lo, hi) = ([-24.0, -40.0, 200.0], [24.0, 40.0, 264.0]);
+    let still = submodel_test_world("", &[(lo, hi)]);
+    let floor = test_world(&[]);
+    let posed = submodel_test_world("", &[(lo, hi)]);
+    let hull = submodel_test_world("", &[(lo, hi)]);
+    hull.set_model_linked(1, false);
+    let copy = test_world(&[(lo.into(), hi.into())]);
+    let mut seed = 0x4492u64;
+    let mut draw = |span: i64| (crate::rng::xorshift(&mut seed) >> 16) as i64 % (2 * span) - span;
+    for on_floor in [false, true] {
+        for i in 0..2000 {
+            let (mins, maxs) = [
+                (Vec3::ZERO, Vec3::ZERO),
+                (Vec3::splat(-4.0), Vec3::splat(4.0)),
+                (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0)),
+            ][i % 3];
+            let mut q = |units: i64| draw(units * 256) as f32 / 256.0;
+            let mid = Vec3::Z * 232.0;
+            let mut start = mid + Vec3::new(q(100), q(100), q(100));
+            let mut end = start + Vec3::new(q(64), q(64), q(64));
+            let near = q(1).abs() / 4.0;
+            // A third of the starts stand a hair off a face, a third of the sweeps pass an edge.
+            let axis = i / 9 % 3;
+            let off = |k: usize, by: f32| match (i / 27 + k) % 2 {
+                0 => hi[k] - mins[k] + by,
+                _ => lo[k] - maxs[k] - by,
+            };
+            if i % 9 < 3 {
+                start[axis] = off(axis, near);
+                end = start + (mid - start) / 8.0;
+            } else if i % 9 < 6 {
+                let mut edge = mid;
+                for k in [(axis + 1) % 3, (axis + 2) % 3] {
+                    edge[k] = off(k, -near / 2.0);
+                }
+                end = edge * 2.0 - start;
+            }
+            let mut by = Vec3::new(500.0 + q(100).round(), q(400).round(), q(100).abs().round());
+            if on_floor {
+                start.z = near / 4.0 - mins.z;
+                end.z = start.z - 1.0 - q(8).abs();
+                // The brush holds him.
+                by = Vec3::new(
+                    start.x.round() + 300.0,
+                    start.y.round(),
+                    start.z.round() - 200.0,
+                );
+                (start.x, end.x) = (start.x + 300.0, end.x + 300.0);
+            }
+            posed.set_model_pose(1, by, Vec3::ZERO);
+            hull.set_model_instance(300, 1, Some((by, Vec3::ZERO, 1)));
+            copy.set_world_copy(299, Some((by, Vec3::ZERO, 1)));
+            let shift = if on_floor { Vec3::ZERO } else { by };
+            let plain = if on_floor { &floor } else { &still };
+            for arith in [Arith::Kept, Arith::Stored] {
+                let clip = |w: &CollisionWorld, by: Vec3| {
+                    w.set_arith(arith);
+                    let t = w.box_trace(start + by, end + by, mins, maxs);
+                    let bits = (t.fraction.to_bits(), t.normal.to_array().map(f32::to_bits));
+                    (bits, t.startsolid, t.allsolid)
+                };
+                let want = clip(plain, Vec3::ZERO);
+                assert!(!on_floor || want.0.0 == 0, "{i}: the floor stops him");
+                for (what, w) in [("pose", &posed), ("instance", &hull), ("copy", &copy)] {
+                    assert_eq!(clip(w, shift), want, "{what} {arith:?} {i} {on_floor}");
+                }
+            }
+        }
+    }
 }
 
 /// UO 0x8059875: the jeep's collmap under a corpse its hull drove into (coduo-vehicles.md 11.7).

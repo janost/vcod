@@ -435,6 +435,8 @@ pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 
 /// What the caller knows that the playerstate does not.
 pub struct HudInput<'a> {
+    /// `cg.refdef`'s eye and angles.
+    pub view: (glam::Vec3, [f32; 3]),
     pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for.
     pub selected: u8,
@@ -899,13 +901,14 @@ impl PlayerHud {
     pub fn build_late(
         &mut self,
         frame: &Frame,
-        weapons: &LevelWeapons,
+        input: &HudInput,
         fonts: &UiFonts,
         (w, h): (f32, f32),
         now: i32,
         loc: &Localized,
         out: &mut Vec<HudQuad>,
     ) {
+        let weapons = input.weapons;
         let ps = &frame.snap.ps;
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
@@ -920,7 +923,7 @@ impl PlayerHud {
                 out,
             );
         }
-        self.damage_icons(frame, weapons, &cx, out);
+        self.damage_icons(frame, input, &cx, out);
         if let Some(weap) = weapons.get(weapons.in_view(ps)) {
             let ads = weap.sight.0.ads;
             self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
@@ -1118,8 +1121,8 @@ impl PlayerHud {
                 ps.raw.i32_at(ps!("damageYaw")),
                 ps.raw.i32_at(ps!("damagePitch")),
             );
-            let view = crate::cod2_viewmodel::view_angles(frame);
-            let axis = vcod_common::pmove::aim::angles_to_axis_msvc(view).map(glam::Vec3::from);
+            let axis =
+                vcod_common::pmove::aim::angles_to_axis_msvc(input.view.1).map(glam::Vec3::from);
             self.kick = DamageKick::feedback(
                 yaw,
                 pitch,
@@ -1152,6 +1155,7 @@ impl PlayerHud {
     ) -> Option<(i32, i32)> {
         let ps = &frame.snap.ps;
         let input = HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
             weapons,
             selected,
             use_key: "",
@@ -1335,7 +1339,7 @@ impl PlayerHud {
             }
             od::COMPASS => {
                 let north = vcod_common::text::cvar_float(frame.configstrings.get(CS_NORTH_YAW));
-                let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+                let yaw = input.view.1[1];
                 let r = [
                     x,
                     y - h * (COMPASS_SIZE - 1.0),
@@ -1345,8 +1349,8 @@ impl PlayerHud {
                 let angle = self.compass.step(angle_normalize_360(yaw - north), now);
                 cx.rotated(r, al, angle, item.fore, bg, out);
             }
-            od::COMPASS_POINTERS => self.compass_pointers(item, frame, cx, out),
-            od::COMPASS_FRIENDS => self.compass_friends(item, frame, cx, out),
+            od::COMPASS_POINTERS => self.compass_pointers(item, frame, input.view, cx, out),
+            od::COMPASS_FRIENDS => self.compass_friends(item, frame, input.view, cx, out),
             // `cg_drawHealth` is 0 by default: CoD2 MP shows no health bar.
             od::BAR_HEALTH | od::BAR_HEALTH_BACK => {}
             od::LOW_HEALTH_OVERLAY => {
@@ -1689,15 +1693,20 @@ impl PlayerHud {
     }
 
     /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.
-    fn compass_pointers(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_pointers(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let [x, y, w, h] = item.rect;
         let centre = (
             x + 0.5 * COMPASS_SIZE * w,
             y + 0.5 * COMPASS_SIZE * h - h * (COMPASS_SIZE - 1.0),
         );
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         for o in &ps.raw.objectives {
             if o.state != OBJST_CURRENT {
                 continue;
@@ -1752,7 +1761,14 @@ impl PlayerHud {
 
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
-    fn compass_friends(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_friends(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let Some(team) = team_of(frame, ps.client_num) else {
             return;
@@ -1762,8 +1778,6 @@ impl PlayerHud {
         }
         let [x, y, w, h] = item.rect;
         let centre = (x + 0.5 * COMPASS_SIZE * w, y + h - 0.5 * COMPASS_SIZE * h);
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         let now = cx.now;
         let size = 10.0 * COMPASS_SIZE;
         let place = |dx: f32, dy: f32, dist: f32| {
@@ -1953,17 +1967,11 @@ impl PlayerHud {
     }
 
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
-    fn damage_icons(
-        &self,
-        frame: &Frame,
-        weapons: &LevelWeapons,
-        cx: &Ctx,
-        out: &mut Vec<HudQuad>,
-    ) {
+    fn damage_icons(&self, frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
         // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
         let ps = &frame.snap.ps;
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
-        if let Some(weap) = weapons.get(weapons.in_view(ps))
+        if let Some(weap) = input.weapons.get(input.weapons.in_view(ps))
             && (weap.sight.0.overlay_alpha(pos, self.latch.zooming_in)).is_some()
         {
             return;
@@ -1972,7 +1980,7 @@ impl PlayerHud {
             cx.sp.axis(0, 320.0, 0.0, 0).0,
             cx.sp.axis(1, 240.0, 0.0, 0).0,
         );
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+        let yaw = input.view.1[1];
         let hw = 0.5 * DAMAGE_ICON_W;
         let near = DAMAGE_ICON_OFFSET;
         let far = DAMAGE_ICON_OFFSET + DAMAGE_ICON_H;
@@ -2227,6 +2235,7 @@ mod tests {
         voice: &'a VoiceShown,
     ) -> HudInput<'a> {
         HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
             weapons,
             selected: 0,
             use_key: "F",
@@ -2570,7 +2579,8 @@ mod tests {
         hud.pings[2].until = 1000;
         let enemy = |now| {
             let q = draw(now, |cx, out| {
-                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, cx, out)
+                let view = (glam::Vec3::ZERO, [0.0; 3]);
+                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
             });
             q.iter()
                 .find(|q| *q.texture == *"compassping_enemyfiring")

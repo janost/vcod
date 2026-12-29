@@ -435,20 +435,23 @@ Front end:
 - No listen server. Start New Server always runs a separate
   `vcod-server`; Dedicated No joins it as an ordinary client (it needs
   the password too), and LAN or Internet doesn't turn the window into a
-  server console.
+  server console ([cod11-front-end.md](../research/cod11-front-end.md) 18.4).
 - A mod's UI DLL is ignored; only its menu files count
   ([cod11-front-end.md](../research/cod11-front-end.md) 16-17).
 - Options: the sound provider and NVIDIA fog are stored but ignored, and
-  the language picker stays hidden.
+  the language picker stays hidden
+  ([cod11-front-end.md](../research/cod11-front-end.md) 14.5).
 
 Client:
 
-- No PunkBuster; PunkBuster servers refuse vcod.
+- No PunkBuster; PunkBuster servers refuse vcod
+  ([cod15-protocol-diff.md](../research/cod15-protocol-diff.md) 2.1).
 - `deformVertexes text` and `syncNormal` (no stock user) parse and do
   nothing. `portal` draws no portal view. NV/ATI hardware-path stages are
   dropped and three-unit stages give way to the scripts' two-unit ones,
   as on retail cards without them. mp_ship's deckflag has no file behind
-  it, so a stand-in draws.
+  it, so a stand-in draws
+  ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3, 7, 8 and 8.1).
 - Audio has had little checking by ear. If something sounds wrong, it
   probably is: [report it](../../README.md#reporting-bugs).
 
@@ -460,13 +463,15 @@ Server:
   `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
   `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`.
+  `setwinningteam`, `unlockdoor`
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
-  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
-- `sv_fps` cannot be changed: the server always runs 20 frames a second.
-- rcon is refused until `rconPassword` is set.
+  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
+- `sv_fps` cannot be changed: the server always runs 20 frames a second
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Pings").
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
   `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
@@ -485,15 +490,16 @@ Server:
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he
   leaves; on 1.5 it kicks an off-LAN player and does nothing to a LAN one.
-  A temporary ban refuses for `sv_kickBanTime` seconds.
-- `gameCompleteStatus` reaches only the masters the server resolved
-  itself, as retail's does.
+  A temporary ban refuses for `sv_kickBanTime` seconds
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Bans").
 - The heartbeat to `master.cod.pm` has not been tried against the live
-  master; tests heartbeat a loopback fake. If you try it, tell me how it
-  went.
+  master; tests heartbeat a loopback fake
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Master heartbeat").
+  If you try it, tell me how it went.
 - The master's `getchallenge` gets a `challengeResponse` at once. Retail
   sends `getIpAuthorize` to the authorize server instead, so Activision's
-  master may not list a vcod server even with `sv_master2` naming it.
+  master may not list a vcod server even with `sv_master2` naming it
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Master heartbeat").
 - No anti-cheat.
 
 ## Beyond retail

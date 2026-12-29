@@ -327,6 +327,8 @@ vcod:
 
 Viewmodels are authored around `tag_view` at the eye with X forward, Y left, Z up. Tags point +X forward, so the muzzle direction is `tag_flash`'s rotation applied to +X. View space is X right, Y up, -Z forward; the remap in `crates/client/src/viewmodel.rs` sends model +X to view -Z, +Y to -X and +Z to +Y. Its determinant is +1, a rotation, so the models' one-sided winding survives.
 
+No view model or its clips in 1.1, 1.5 or UO 1.51 has the bone `tag_camera`, by which CoD2's and CoD4's hands turn the view (cod2-hud.md 17.5), and no cgame or client binary of the three names it. VERIFIED (every `xmodelparts` and `xanim` of the stock paks; the strings).
+
 The gun hangs off the hands' `tag_weapon` whatever its own root is called. VERIFIED: the viewmodel setup in `cgame_mp_x86.dll` (1.1) at 0x30034cf0 builds a two-model list from the weapon def's strings at +0x14 and then +0x10, each prefixed `xmodel/`, and stores the literal `"tag_weapon"` in the second entry beside its model handle. VERIFIED (table entries 0x30075588 and 0x3007557C): the module's weapon field table names +0x14 `handModel` and +0x10 `gunModel`. INFERRED (from its slot): the literal is the tag the gun attaches at. VERIFIED (`xmodelparts`): the gun's root name varies, `tag_weapon` in `viewmodel_kar98k` and `tag_origin` in `viewmodel_m1carbine`. `viewmodel.rs` grafts the gun at an explicit `tag_weapon`, so a `tag_torso`-only ADS anim moves either gun; a graft by root name leaves the carbine as a separate root at the eye. Elsewhere a graft without a tag aliases a later model's root to the base bone of the same name, and a root name the base skeleton lacks becomes a new root with a warning.
 
 ## 8. The view fov
