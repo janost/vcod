@@ -306,17 +306,14 @@ pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
         .collect()
 }
 
-/// `CG_ClipMoveToEntities`' temp box of a packed `solid` (Mac 0x1de5b8): a unit inside the box the
-/// server packed on every side.
+/// A body with `CG_ClipMoveToEntities`' temp box of a packed `solid`.
 pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Body {
-    let x = (solid & 0xff) as f32;
-    let zd = ((solid >> 8) & 0xff) - 1;
-    let zu = ((solid >> 16) & 0xff) - 32;
+    let (mins, maxs) = crate::cod2_names::unpack_solid(solid);
     Body {
         entity,
         origin,
-        mins: Vec3::new(1.0 - x, 1.0 - x, 1.0 - zd as f32),
-        maxs: Vec3::new(x - 1.0, x - 1.0, zu as f32 - 1.0),
+        mins,
+        maxs,
         contents,
     }
 }

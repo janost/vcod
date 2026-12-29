@@ -7,6 +7,7 @@ use crate::game::combat::Attacker;
 use glam::Vec3;
 use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
+use vcod_cod4::pmove::angle_normalize360_kept;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
 use vcod_common::fguard;
 use vcod_common::pmove::cmd::EventRing;
@@ -324,15 +325,6 @@ pub struct Burst4 {
 
 fn vectoangles(v: Vec3) -> Vec3 {
     Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
-}
-
-/// `AngleNormalize360` (0x8190540): `x = a * 0.0027777778f` on the stack,
-/// its floor stored, `(x - floor) * 360` kept, less 360 when it reaches
-/// 360, one store.
-fn normalize360(a: f32) -> f32 {
-    let x = f64::from(a) * f64::from(0.002_777_777_8_f32);
-    let v = (x - f64::from(x.floor() as f32)) * 360.0;
-    (if v < 360.0 { v } else { v - 360.0 }) as f32
 }
 
 /// `AngleDelta`.
@@ -1900,7 +1892,11 @@ fn draw_spin(rand: &mut GlibcRand, facing: Vec3) -> Traj {
     Traj {
         tr_type: TR_LINEAR,
         time: 0,
-        base: Vec3::new(normalize360(facing.x - 120.0), facing.y, facing.z),
+        base: Vec3::new(
+            angle_normalize360_kept(facing.x - 120.0) as f32,
+            facing.y,
+            facing.z,
+        ),
         delta: Vec3::new(pitch_rate, 0.0, roll_rate),
     }
 }
@@ -2443,7 +2439,7 @@ fn tumble_on_contact(
     if normal.z <= 0.1 {
         if how == Landing::Bounce {
             let turn = (g_rand(rand) & 0x7f) - 63;
-            *rate = normalize360(turn as f32 + *rate);
+            *rate = angle_normalize360_kept(turn as f32 + *rate) as f32;
         }
         return angles;
     }
@@ -2456,7 +2452,7 @@ fn tumble_on_contact(
         *rate = if far { scaled } else { -scaled };
     }
     let pitch = normalize180(angles.x);
-    angles.x = normalize360(if how == Landing::Rest || off.abs() < 45.0 {
+    angles.x = angle_normalize360_kept(if how == Landing::Rest || off.abs() < 45.0 {
         if pitch.abs() <= 90.0 {
             flat
         } else {
@@ -2466,7 +2462,7 @@ fn tumble_on_contact(
         pitch
     } else {
         off * 0.25 + pitch
-    });
+    }) as f32;
     angles
 }
 

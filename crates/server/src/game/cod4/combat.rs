@@ -2106,7 +2106,7 @@ fn flinch_yaw(dir: Option<[f32; 3]>, view_yaw: f32) -> u32 {
     let Some(dir) = dir else {
         return 0;
     };
-    let yaw = crate::game::builtins::math::vectoyaw(dir) as f32;
+    let yaw = vcod_common::pmove::vectoyaw(dir.into()) as f32;
     let view = if view_yaw < 0.0 {
         (f64::from(view_yaw) + 360.0) as f32
     } else {

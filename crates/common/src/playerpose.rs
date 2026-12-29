@@ -628,7 +628,7 @@ const K360_CLIENT: f64 = (1.0f32 / 360.0) as f64;
 /// `iw3mp.exe`'s `AngleSubtract` (0x561690) and `AnglesSubtract`'s
 /// components (0x561530): the difference, its turns and the turns plus a
 /// half each stored as a float, less the floor, times 360, stored.
-fn angle_subtract_client(a: f32, b: f32) -> f32 {
+pub fn angle_subtract_client(a: f32, b: f32) -> f32 {
     let x = (f64::from(a - b) * K360_CLIENT) as f32;
     let n = ((f64::from(x) + 0.5) as f32).floor();
     ((f64::from(x) - f64::from(n)) * 360.0) as f32

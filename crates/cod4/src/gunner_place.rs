@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_common::animtree::PlayerAnims;
-use vcod_common::playerpose::Cod4Arith;
+use vcod_common::playerpose::{Cod4Arith, angle_subtract_client};
 use vcod_common::xanim::XAnim;
 
 use crate::skel::{AnimMat, PosedLocal, angles_to_quat_in, calc_posed};
@@ -113,7 +113,7 @@ pub fn place_client(
         return None;
     }
     let tag_yaw = vectoyaw(tag_axis0);
-    let yaw = angle_delta(tag_yaw, gun_angles[1]);
+    let yaw = angle_subtract_client(tag_yaw, gun_angles[1]);
     let axis = angles_to_axis(gun_angles);
     // 0x444e3a..0x444eac: each difference stored, the height kept, stored.
     let (p, g) = (player.to_array(), gun_origin.to_array());
@@ -152,7 +152,6 @@ fn s(x: f64) -> f32 {
 const DEG2RAD: u32 = 0x3c8e_fa35; // 0x70b2d0
 const RAD2DEG: u32 = 0x4265_2ee0; // 0x70b4c0
 const PI: u32 = 0x4049_0fdb; // 0x70b080
-const INV360: u32 = 0x3b36_0b61; // 0x70b4b8
 const INV32767: u32 = 0x3800_0100; // 0x70b2a0
 /// `XAnimSetGoalWeight`'s floor (0x584fd0, the float at 0x70b278): a goal
 /// under it is 0.
@@ -188,15 +187,6 @@ pub fn body_angles(yaw: f32) -> [f32; 3] {
     let y = vectoyaw([cs, sn]);
     let wrap = if y < 0.0 { 360.0 } else { 0.0 };
     [0.0, s(d(y) + wrap), 0.0]
-}
-
-/// `AngleDelta` (0x561690): the difference, its turns, the turns' nearest
-/// whole and the rest in degrees, each stored.
-fn angle_delta(a: f32, b: f32) -> f32 {
-    let diff = s(d(a) - d(b));
-    let turns = s(d(diff) * k(INV360));
-    let near = s(d(turns) + 0.5).floor();
-    s((d(turns) - d(near)) * 360.0)
 }
 
 /// `AnglesToAxis` (0x5635c0): each angle's radians stored, `fsincos`,
@@ -553,7 +543,7 @@ pub fn tag_weapon_world(
 ) -> (Vec3, [[f32; 3]; 3]) {
     let (o, v) = (origin.to_array(), view.to_array());
     let root = PosedLocal {
-        quat: axis_to_quat(angles_to_axis(angles)),
+        quat: crate::fx_phys::axis_to_quat(&angles_to_axis(angles)),
         trans: std::array::from_fn(|k| s(d(o[k]) - d(v[k]))),
         control: false,
     };
@@ -596,8 +586,8 @@ pub fn tag_weapon_world(
 /// against the gun's `angles`, and the lerped `roll` any gun takes.
 pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
     [
-        angle_delta(view[0], angles[0]),
-        angle_delta(view[1], angles[1]),
+        angle_subtract_client(view[0], angles[0]),
+        angle_subtract_client(view[1], angles[1]),
         roll,
     ]
 }
@@ -606,7 +596,7 @@ pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
 /// state's `a` to the current `b` by the frame's fraction: [`angle_delta`]
 /// of the two, times `frac` plus `a`, stored.
 pub fn lerp_angle(a: f32, b: f32, frac: f32) -> f32 {
-    s(d(angle_delta(b, a)) * d(frac) + d(a))
+    s(d(angle_subtract_client(b, a)) * d(frac) + d(a))
 }
 
 /// A bone matrix's rows as 0x434070 builds them (0x4340c5..0x4341c4): the
@@ -625,41 +615,6 @@ fn tag_axis(m: &AnimMat) -> [[f32; 3]; 3] {
         [s(xy - zw), s(1.0 - (zz + xx)), s(yz + xw)],
         [s(xz + yw), s(yz - xw), s(1.0 - (xx + yy))],
     ]
-}
-
-/// `AxisToQuat` (0x562980): the first of four candidates whose stored squared length is at least 1,
-/// else the last; scaled by `1 / sqrt` of that length. The root, the quotient and each word are
-/// stored.
-fn axis_to_quat(m: [[f32; 3]; 3]) -> [f32; 4] {
-    let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = m.map(|r| r.map(d));
-    let sq = |v: f32| d(v) * d(v);
-    let x0 = s(m12 - m21);
-    let y0 = s(m20 - m02);
-    let z0 = s(m01 - m10);
-    let w0 = s(((m11 + m00) + m22) + 1.0);
-    let x1 = s(m20 + m02);
-    let y1 = s(m21 + m12);
-    let x2 = s(((m00 - m11) - m22) + 1.0);
-    let y2 = s(m10 + m01);
-    let candidates = || {
-        let z1 = s(((m22 - m11) - m00) + 1.0);
-        let y3 = s(((m11 - m00) - m22) + 1.0);
-        [
-            ([x0, y0, z0, w0], ((sq(y0) + sq(x0)) + sq(z0)) + sq(w0)),
-            ([x1, y1, z1, z0], ((sq(x1) + sq(y1)) + sq(z1)) + sq(z0)),
-            ([x2, y2, x1, x0], ((sq(x2) + sq(y2)) + sq(x1)) + sq(x0)),
-            ([y2, y3, y1, y0], ((sq(y2) + sq(y3)) + sq(y1)) + sq(y0)),
-        ]
-    };
-    let all = candidates();
-    let (q, len) = all
-        .iter()
-        .take(3)
-        .map(|&(q, len)| (q, s(len)))
-        .find(|&(_, len)| len >= 1.0)
-        .unwrap_or((all[3].0, s(all[3].1)));
-    let scale = s(1.0 / d(s(d(len).sqrt())));
-    q.map(|c| s(d(c) * d(scale)))
 }
 
 #[cfg(test)]

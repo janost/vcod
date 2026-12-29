@@ -1128,7 +1128,7 @@ disassembly) offsets:
   `cosf` and `vectoangles` keeps its flat length a double (cod4-combat.md
   15). VERIFIED (the gate). The `vectorToAngles` builtin (0x80be762)
   calls the same `vectoangles` (0x80be79d), so vcod's CoD4 builtin takes
-  that path too (`math::vectoangles_1_7`). VERIFIED (the instructions).
+  that path too (`vcod_common::x87::vectoangles_1_7`). VERIFIED (the instructions).
 
 ### 3.3 The script traces
 

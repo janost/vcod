@@ -7,7 +7,6 @@
 
 use glam::Vec3;
 use std::f64::consts::PI;
-use vcod_common::rng::GlibcRand;
 use vcod_common::x87::{F80, sqrt_stored};
 
 use super::fpu::{angle_normalize180, angle_subtract, d, sqrt};
@@ -786,11 +785,6 @@ pub fn vectoangles(v: [f32; 3]) -> [f32; 3] {
         degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
         0.0,
     ]
-}
-
-/// `G_random` (lnxded 0x80a3774): glibc `rand()` over 2^31, on the stack.
-pub fn g_random(r: &mut GlibcRand) -> f64 {
-    f64::from(r.next_u31()) / 2_147_483_648.0
 }
 
 /// `G_GetPlayerViewOrigin` (0x80f8916) short of the lean: the eye
