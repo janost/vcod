@@ -1426,15 +1426,23 @@ fn apply_gen(
             }
             2.min(args.len())
         }
-        "entity" if !rgb => {
-            sb.alpha_gen = Some(AlphaGen::Entity);
+        "entity" => {
+            if rgb {
+                sb.rgb_gen = Some(RgbGen::Entity);
+            } else {
+                sb.alpha_gen = Some(AlphaGen::Entity);
+            }
+            1
+        }
+        "oneminusentity" if rgb => {
+            sb.rgb_gen = Some(RgbGen::OneMinusEntity);
             1
         }
         _ => {
             // the forms CoDMP.exe 0x4f8c21..0x4f8e5b knows; any other it warns about
             // and skips, keeping the stage's earlier gen
             let retail_knows: &[&str] = if rgb {
-                &["entity", "oneminusentity", "oneminusvertex"]
+                &["oneminusvertex"]
             } else {
                 &[
                     "constlighting",
@@ -2649,6 +2657,13 @@ textures/sfx/test_water
         // gfx.shader's viewFadeBlack
         let (sh, w) = parse_warned("t\n{\n{\nmap *white\nalphaGen entity\n}\n}");
         assert_eq!(sh.stages[0].alpha_gen, AlphaGen::Entity);
+        assert!(w.is_empty());
+        // a mod's skins (0x4f8d11, 0x4f8d30)
+        let (sh, w) = parse_warned(
+            "t\n{\n{\nmap a.tga\nrgbGen entity\n}\n{\nmap a.tga\nrgbGen oneMinusEntity\n}\n}",
+        );
+        let gens = [&sh.stages[0].rgb_gen, &sh.stages[1].rgb_gen];
+        assert_eq!(gens, [&RgbGen::Entity, &RgbGen::OneMinusEntity]);
         assert!(w.is_empty());
         // UO: the flamethrower's flag, `depthFunc less` (retail keeps lequal)
         // and a noise wave

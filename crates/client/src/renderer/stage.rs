@@ -97,6 +97,9 @@ pub const DEFORM_COD4_REFLEX: u32 = 2;
 /// vertices `dynamic_model.wgsl` waves (`cod4_flag.wgsl`) and whose sun
 /// takes `|N.L|` (cod4-world.md 3.4).
 pub const DEFORM_COD4_FLAG: u32 = 3;
+/// `StageParams::deform_kinds[3]`: `rgbGen entity` or `oneMinusEntity`. The tint is the colour
+/// with a zero `shaderRGBA`; a white one's is white less it.
+pub const DEFORM_ENTITY_RGB: u32 = 4;
 
 /// No blend, an alpha or a premultiplied one. An additive stage adds light, and
 /// a filter tints what the shadow mask has already darkened.
@@ -216,6 +219,9 @@ pub(crate) fn stage_params(
         RgbGen::LightingDiffuse => flags |= STAGE_FLAG_TINT_LIGHT | STAGE_FLAG_LIT,
         // the entity's shaderRGBA, which no stock entity material reads
         RgbGen::LightingPrecalc => {}
+        // Zero on the world's and the 2D entity too (cod11-shader-scripts.md 3).
+        RgbGen::Entity => rgb = [0.0; 3],
+        RgbGen::OneMinusEntity => {}
         RgbGen::Const(c) => rgb = *c,
         RgbGen::ConstLighting(c) => {
             flags |= STAGE_FLAG_TINT_LIGHT;
@@ -365,6 +371,9 @@ pub(crate) fn stage_params(
         p.deform_kinds[i] = kind;
         p.deform[i] = rec;
         p.deform_ext[i] = ext;
+    }
+    if matches!(st.rgb_gen, RgbGen::Entity | RgbGen::OneMinusEntity) {
+        p.deform_kinds[3] = DEFORM_ENTITY_RGB;
     }
     match shader.sprite {
         Some(Sprite::Auto) => flags |= STAGE_FLAG_AUTOSPRITE,
