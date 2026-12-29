@@ -6,11 +6,12 @@ use super::assets::Loaded;
 use super::compass::ENTITYNUM_NONE;
 use super::elems::{colour, material_size};
 use super::weapon_info::{LOW_HEALTH_MENU, OD_LOW_HEALTH};
-use super::{Cod4Hud, PM_SPECTATOR, image_of, quad};
+use super::{Cod4Hud, PM_SPECTATOR, image_of, in_killcam, quad};
+use crate::cod2_world_hud::{CONSTANT_SCALE, Signs, Size, WorldView};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::play::cod4::{Cod4Session, client_name};
+use crate::play::cod4::{Cod4Session, ET_PLAYER, client_name, client_team, ent_u32};
 
 /// `cgMedia`'s night vision overlay (registered at `iw3mp.exe` 0x43fdb5).
 pub(super) const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
@@ -268,13 +269,7 @@ impl Cod4Hud {
     /// `CG_AddDrawSurfsFor3dHudElems` (each one `iw3mp.exe` 0x43a190..0x43a2b4, cod4-hud.md 16):
     /// the waypoints without an offscreen material. A sprite's world radius is its height, or with
     /// a `value` above 0 that height times 0.0043 of the screen.
-    pub(crate) fn world_quads(
-        &self,
-        s: &Cod4Session,
-        view: &crate::cod2_world_hud::WorldView,
-        now: i32,
-    ) -> Vec<HudQuad> {
-        use crate::cod2_world_hud::{CONSTANT_SCALE, Size};
+    pub(crate) fn world_quads(&self, s: &Cod4Session, view: &WorldView, now: i32) -> Vec<HudQuad> {
         let mut out = Vec::new();
         let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
             return out;
@@ -309,6 +304,59 @@ impl Cod4Hud {
                 }
             };
             out.extend(view.sprite(glam::Vec3::new(e.x, e.y, e.z), size, rgba, &tex));
+        }
+        out
+    }
+
+    /// The players' signs the newest snapshot asks for (`iw3mp.exe` 0x444c10, cod4-hud.md 17.2);
+    /// `head` and `origin` place a player entity.
+    pub(crate) fn signs(
+        s: &Cod4Session,
+        third_person: bool,
+        head: &dyn Fn(u32) -> Option<glam::Vec3>,
+        origin: &dyn Fn(u32) -> glam::Vec3,
+    ) -> Vec<Signs> {
+        let Some(snap) = s.client().snapshots.last() else {
+            return Vec::new();
+        };
+        let team = |n: u32| snap.clients.iter().find(|c| c.0[0] == n).map(client_team);
+        let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let Some(viewer) = team(viewed) else {
+            return Vec::new();
+        };
+        let following = snap.ps.word(vcod_cod4::ps_word!("otherFlags")) & 6 != 0;
+        snap.entities
+            .iter()
+            .filter(|e| e.etype() == ET_PLAYER)
+            .filter(|e| !following || e.number() != viewed || third_person)
+            .filter_map(|e| {
+                Some(Signs {
+                    head: head(e.number()),
+                    origin: origin(e.number()),
+                    icon: ent_u32(e, "iHeadIcon") as i32,
+                    icon_team: ent_u32(e, "iHeadIconTeam") as i32,
+                    eflags: ent_u32(e, "lerp.eFlags") as i32,
+                    team: team(ent_u32(e, "clientNum"))?,
+                    viewer,
+                    you: in_killcam(snap) && Some(e.number()) == s.own_client(),
+                })
+            })
+            .collect()
+    }
+
+    /// `HUD_drawHud` 0 hides none of them.
+    pub(crate) fn draw_signs(
+        &self,
+        s: &Cod4Session,
+        signs: &[Signs],
+        view: &WorldView,
+    ) -> Vec<HudQuad> {
+        let mut out = Vec::new();
+        if let Some(Some(l)) = &self.loaded {
+            let icon = |n: i32| self.configstring(s, h::CS_HEAD_ICONS + n as u16);
+            for p in signs {
+                p.draw(view, &icon, &|m| image_of(l, m), &mut out);
+            }
         }
         out
     }
