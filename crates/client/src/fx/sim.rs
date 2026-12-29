@@ -2425,9 +2425,9 @@ impl FxSystem {
         sounds
     }
 
-    /// One tracer from `muzzle` towards `impact` (grammar doc R8). `heavy` is a
-    /// United Offensive lmg, hmg or umg round, `roll` false a server-rolled
-    /// tracer. False when the chance or a length gate drops it.
+    /// One tracer from `muzzle` towards `impact` (grammar doc R8). `heavy` is a United Offensive
+    /// lmg, hmg or umg round, `roll` false a server-rolled one. The step that follows moves it by
+    /// `frame_dt`. False when the chance or a length gate drops it.
     pub fn spawn_tracer(
         &mut self,
         (muzzle, impact): (Vec3, Vec3),
@@ -2483,7 +2483,7 @@ impl FxSystem {
             tracer_particle(
                 now - f64::from(back),
                 moving_tracer_life(muzzle, impact, len),
-                muzzle + dir * len + vel * back,
+                muzzle + dir * len + vel * (back - frame_dt),
                 vel,
                 len,
                 width,
@@ -3445,6 +3445,7 @@ mod tests {
             s.clear();
             let now = i as f64;
             assert!(spawn_tracer_retrying(&mut s, impact, false, now, 0.016));
+            s.step(0.016, now, None);
             let (tail, head, _) = tracer_extent(&s, now).unwrap();
             // `(rand() % 16) / 2` ms, so at most 7 ms of travel.
             assert!((0.0..=4500.0 * 0.007 + 1e-2).contains(&tail), "{tail}");

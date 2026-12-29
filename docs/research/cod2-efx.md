@@ -446,6 +446,12 @@ in the last snapshot and on one whose `eFlags` 0x2 (the teleport bit)
 flipped. VERIFIED. vcod's one tracker for sounds and effects is
 `play::cod2_events::EventTracker`.
 
+`CG_DrawActiveFrame` (0x1d4a50) runs the snapshots' events, then
+`FX_AdjustTime`, then the packet entities, `R_UpdateEffectsNonBolt`, the view
+weapon and `R_UpdateEffectsBolt`. VERIFIED (the calls). So an event's effect is
+stamped with the last frame's time and a frame old at its first draw, and a
+flash or a looped effect starts at age 0. vcod: `FxPlay::raised`.
+
 ### 6.2 The bullet hits
 
 The event name table (lnxded 0x8184da0, Mac `_eventnames` 0x3435e0,

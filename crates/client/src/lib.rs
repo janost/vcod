@@ -411,7 +411,7 @@ struct LivePhase {
     /// Configstring 7's weapons, for prediction.
     weapons: Vec<Option<weapon::WeaponDef>>,
     scene: entities::EntityScene,
-    events: net::events::EventTracker,
+    events: play::events::SnapshotEvents,
     /// Our own ring's events already played off the prediction.
     predicted_events: play::events::PredictedEvents,
     /// `cl.serverTime`: entities, the HUD and the cmds run on it.
@@ -481,7 +481,7 @@ impl LivePhase {
             world,
             weapons,
             scene: entities::EntityScene::new(),
-            events: net::events::EventTracker::new(),
+            events: play::events::SnapshotEvents::default(),
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,

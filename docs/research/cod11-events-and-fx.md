@@ -145,6 +145,34 @@ Two paths, each VERIFIED (the decompilation) in `cgame_mp_x86.dll`:
   `cent->nextState` (`centity_t + 0xf0`) instead of `currentState`, one
   frame early. That is why impacts are handled in `CG_EntityPreEvent`.
 
+#### When an event plays, and how old its effect is
+
+VERIFIED (the decompilation), `CG_DrawActiveFrame` 0x30033980 in order:
+`CG_ProcessSnapshots` 0x300302c0, prediction, trap 0xea (`FX_AdjustTime`, the
+effects' clock takes `cg.time`), the packet entities, the view weapon with its
+flash, the marks, trap 0xe6 (the scheduled effects, then the pool's update and
+draw).
+
+- `CG_CheckPreEvents` runs when a snapshot becomes `cg.nextSnap` (0x3002fc80),
+  as soon as it arrived. `CG_EntityPreEvent` 0x3001e820 plays only the shots
+  (159 to 163, 168 to 170), the bullet hits (173 to 176; UO's table 0x300238b8
+  adds 178, its fourth hit) and 195.
+- `CG_CheckEvents` runs at the transition (0x3002faa0), when that snapshot
+  becomes `cg.snap`, so an explosion, a script effect, a footstep or a sound
+  waits until the drawn time reaches its snapshot.
+- Both run before `FX_AdjustTime`, so what an event starts is stamped with the
+  last frame's time and is one frame old when it first draws. A flash starts
+  with its gun's draw, after the clock moved, and draws at age 0.
+- The predicted playerstate's ring plays as it is predicted, a followed or
+  demo playerstate's at the transition.
+
+VERIFIED (pictures, `cl_avidemo 20`): a grenade's explosion, a brass and a flash
+first show in the same frames in both clients on 1.1's `street_scene` demo.
+
+vcod: `event_ids::plays_ahead` holds the first list, `play::events::SnapshotEvents`
+the two passes, and `live_frame` steps the effects after the events. An own
+predicted shot plays in the frame that predicts it, as before.
+
 ### An entity that enters the snapshot
 
 - `CG_ResetEntity` (1.1 cgame `0x3002f840`) runs on an entity whose

@@ -437,6 +437,7 @@ impl Cod2Client {
         });
         self.draw.place_own_body(s, cx.fs, on);
         for play in plays {
+            let start = play.start(cx.time, cx.dt);
             #[cfg(test)]
             if let Play::OnTag { path, bolt, pose } = &play.play {
                 self.tag_spawned.push((path.clone(), *bolt, *pose));
@@ -456,9 +457,9 @@ impl Cod2Client {
                         continue;
                     };
                     cx.fx
-                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, cx.time, Some(from));
+                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, start, Some(from));
                 }
-                _ => play.spawn(cx.fx, cx.fs, cx.time),
+                _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }
         }
     }
@@ -595,11 +596,11 @@ impl Cod2Client {
             }
         }
         cx.fx.set_tag_bolts(&bolts);
-        let mut plays: Vec<(String, ViewTag, i32, &str)> = Vec::new();
+        let mut plays: Vec<(String, ViewTag, i32, &str, f64)> = Vec::new();
         let held = std::mem::take(&mut self.view_plays);
         for p in &held {
             if let Play::View { path, tag, weapon } = &p.play {
-                plays.push((path.clone(), *tag, *weapon, &p.why));
+                plays.push((path.clone(), *tag, *weapon, &p.why, p.start(cx.time, cx.dt)));
             }
         }
         if let Some((weapon, _, _)) = view
@@ -608,9 +609,9 @@ impl Cod2Client {
             && out.overlay.is_none()
             && let Some(path) = flash
         {
-            plays.push((path, ViewTag::Flash, weapon, "the flash flag"));
+            plays.push((path, ViewTag::Flash, weapon, "the flash flag", cx.time));
         }
-        for (path, tag, weapon, why) in plays {
+        for (path, tag, weapon, why, start) in plays {
             let Some((drawn, flash, brass)) = view else {
                 continue;
             };
@@ -626,7 +627,7 @@ impl Cod2Client {
                 slot: tag.slot(),
             };
             log::debug!("cod2 fx {path} on the view weapon's {tag:?} ({why})");
-            cx.fx.spawn_on_tag(cx.fs, &path, bolt, pose, cx.time);
+            cx.fx.spawn_on_tag(cx.fs, &path, bolt, pose, start);
             #[cfg(test)]
             self.view_spawned.push((path, tag, pose));
         }
