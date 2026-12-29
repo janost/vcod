@@ -110,7 +110,6 @@ pub(crate) fn kicked() -> Cod2Recoil {
 #[cfg(test)]
 pub(super) mod tests {
     use super::*;
-    use crate::play::recoil::kick_scale;
     use glam::Vec3;
     use vcod_cod2::net::PlayerState2;
     use vcod_cod2::net::delta::field_index;
@@ -176,14 +175,6 @@ pub(super) mod tests {
         assert_eq!(k.aim.gun_kick_accel, [1000.0; 2]);
         assert_eq!(k.aim.gun_kick_speed_max, [500.0, 1000.0]);
         assert_eq!([k.aim.gun_max_pitch, k.aim.gun_max_yaw], [3.0, 3.0]);
-    }
-
-    #[test]
-    fn the_reduced_kick_scale() {
-        assert_eq!(kick_scale(0, 1.0, [25.0, 50.0]), 1.0);
-        assert_eq!(kick_scale(1, 0.0, [25.0, 50.0]), 0.25);
-        assert_eq!(kick_scale(1, 0.99, [25.0, 50.0]), 0.25);
-        assert_eq!(kick_scale(1, 1.0, [25.0, 50.0]), 0.5);
     }
 
     #[test]

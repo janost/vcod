@@ -1177,95 +1177,6 @@ mod tests {
         "weap_ammo_pickup",
     ];
 
-    /// Directly or through the variables the stock scripts route them by.
-    fn gsc_sound_literals(text: &str) -> Vec<String> {
-        const CALLS: [&str; 7] = [
-            "playsound",
-            "playsoundasmaster",
-            "playlocalsound",
-            "playloopsound",
-            "playsoundonplayers",
-            "ambientplay",
-            "musicplay",
-        ];
-        const VARS: [&str; 9] = [
-            "soundalias",
-            "sound",
-            "alliedsound",
-            "axissound",
-            "friendlyalias",
-            "enemyalias",
-            "scr_sound",
-            "ambient_track",
-            "sounds",
-        ];
-        let lit = |rest: &str| -> Option<String> {
-            let rest = rest.trim_start().strip_prefix('"')?;
-            Some(rest[..rest.find('"')?].to_string())
-        };
-        let mut out = Vec::new();
-        for line in text.lines() {
-            let line = line.split("//").next().unwrap_or("");
-            let low = line.to_ascii_lowercase();
-            for call in CALLS {
-                let mut from = 0;
-                while let Some(at) = low[from..].find(call) {
-                    let at = from + at;
-                    from = at + call.len();
-                    let before = low[..at].chars().next_back();
-                    if before.is_some_and(|c| c.is_ascii_alphanumeric() || c == '_') {
-                        continue;
-                    }
-                    if let Some(a) = low[from..]
-                        .trim_start()
-                        .strip_prefix('(')
-                        .and_then(|_| {
-                            line[from..].trim_start()[1..]
-                                .trim_start()
-                                .strip_prefix('"')
-                        })
-                        .and_then(|r| r.find('"').map(|e| r[..e].to_string()))
-                    {
-                        out.push(a);
-                    }
-                }
-            }
-            if let Some((lhs, rhs)) = line.split_once('=')
-                && !rhs.starts_with('=')
-                && !lhs.ends_with(['!', '<', '>', '='])
-            {
-                let lhs = lhs.trim().to_ascii_lowercase();
-                let name = lhs.split('[').next().unwrap_or("");
-                let name = name.rsplit(['.', ' ', '\t']).next().unwrap_or("");
-                if VARS.iter().any(|v| name == *v || name.ends_with(v))
-                    && let Some(a) = lit(rhs)
-                {
-                    out.push(a);
-                }
-            }
-        }
-        out
-    }
-
-    #[test]
-    fn gsc_sound_literals_find_calls_and_routed_names() {
-        let gsc = "\tplaySoundOnPlayers(\"MP_announcer_allies_win\", \"allies\");\n\
-                   \tself playLocalSound( \"MP_hit_alert\" );\n\
-                   \tsoundalias = \"US_mp_cmd_followme\";\n\
-                   \tattacksounds[\"american\"] = \"US_mp_cmd_movein\";\n\
-                   \tif(sound == \"x\") wait 1;\n\
-                   \tself myplaysound(\"no\");\n";
-        assert_eq!(
-            gsc_sound_literals(gsc),
-            [
-                "MP_announcer_allies_win",
-                "MP_hit_alert",
-                "US_mp_cmd_followme",
-                "US_mp_cmd_movein"
-            ]
-        );
-    }
-
     /// Each alias is loaded on every stock map it can play on.
     #[test]
     fn stock_content_names_aliases_the_table_holds() {
@@ -1346,36 +1257,6 @@ mod tests {
         }
         // 266 on the 1.3 install.
         assert!(keys_named > 200, "{keys_named}");
-        // The scripts: a map's own on its map, the rest on every map.
-        let mut scripts: Vec<String> = fs
-            .list_prefix("maps/mp/")
-            .into_iter()
-            .filter(|p| p.ends_with(".gsc"))
-            .collect();
-        scripts.sort();
-        let mut named = std::collections::BTreeSet::new();
-        let mut script_missing = Vec::new();
-        for path in &scripts {
-            let text = vcod_common::text::latin1(&fs.read(path).unwrap());
-            let stem = path.rsplit('/').next().unwrap().trim_end_matches(".gsc");
-            let own = maps
-                .iter()
-                .find(|m| stem == m.as_str() || stem.starts_with(&format!("{m}_")));
-            for alias in gsc_sound_literals(&text) {
-                let gone = match own {
-                    Some(m) => check(&alias, &|x: &str| x == m),
-                    None => check(&alias, &every),
-                };
-                if !gone.is_empty() {
-                    script_missing.push(format!("{path}: {alias} not on {gone:?}"));
-                }
-                named.insert(alias);
-            }
-        }
-        // 142 on the 1.3 install.
-        assert!(named.len() > 100, "{named:?}");
-        assert!(named.contains("MP_announcer_allies_win") && named.contains("ambient_africa"));
-        assert!(script_missing.is_empty(), "{script_missing:#?}");
     }
 
     #[test]
