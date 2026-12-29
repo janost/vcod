@@ -2182,7 +2182,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {
-                    pass.set_pipeline(self.stage_pipeline((ds.variant, ds.two_sided, None, false)));
+                    pass.set_pipeline(self.stage_pipeline((ds.state, false)));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,
