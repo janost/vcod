@@ -1,7 +1,7 @@
 //! CoD1 xanim v14 parsing and sampling. Layout: `docs/research/xanim-v14-format.md`;
 //! header flags: `docs/research/player-model-anim-system.md`, "xanim v14 header flags".
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource};
 use crate::bytes::Reader;
 use crate::text::latin1;
 use crate::x87::F80;
@@ -435,8 +435,6 @@ pub fn load_cached(
 /// A clip by its `xanim/` entry's name. Not cached here: every caller keeps its own clip cache
 /// ([`load_cached`], the hit rigs, the view weapons).
 impl Asset for XAnim {
-    const KIND: AssetKind = AssetKind::Anim;
-
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self> {
         if let Some(clip) = src.decoded_anim(name) {
             return clip;

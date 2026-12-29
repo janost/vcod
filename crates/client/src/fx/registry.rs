@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::sync::LazyLock;
 #[cfg(not(test))]
 use std::sync::{PoisonError, RwLock};
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::clipmap::SURFACE_NAMES;
 use vcod_common::net::events::{GameEvent, byte_to_dir};
 use vcod_common::net::flags::{
@@ -184,8 +184,6 @@ fn parse_impacts_csv(text: &str) -> ImpactTable {
 /// rows (`CG_RegisterImpactEffects`, uo cgame 0x3001dfb0). Uncached: [`init`]
 /// keeps the table.
 impl Asset for ImpactTable {
-    const KIND: AssetKind = AssetKind::ImpactEffects;
-
     fn find(src: &dyn AssetSource, _: &str) -> anyhow::Result<Self> {
         let files: Vec<String> = src
             .list("fx", ".csv")

@@ -329,6 +329,12 @@ fn low_clip_flash(fore: [f32; 4], since_ms: i32) -> [f32; 4] {
     }
     rgba
 }
+
+/// `CG_DrawPlayerWeaponName` (0x441770): opaque until 700 ms before its end.
+fn name_alpha(since_ms: i32) -> f32 {
+    vcod_common::fguard::clamp((1800 - since_ms) as f32 / 700.0, 0.0, 1.0)
+}
+
 /// `CG_CheckPlayerForLowAmmoSpecific`: of the player's maximum.
 const LOW_RESERVE: f32 = 0.2;
 
@@ -358,14 +364,26 @@ impl HeldAmmo {
     }
 }
 
-/// `ps.weapon`'s; `None` for no weapon, a spectator or a dead player.
+/// `cg.weaponSelect` while held, else `ps.weapon` (0x440fa0). A demo and a followed view select
+/// nothing here.
+fn selected_weapon(s: &Cod4Session, ps: &vcod_cod4::net::delta::PlayerState) -> u32 {
+    let own =
+        (s.gamestate()).is_some_and(|g| ps.word(ps_word!("clientNum")) == g.client_num as u32);
+    let selected = s.input.weapons().0;
+    match own && !s.is_demo() && held_weapons(ps).any(|w| w == selected) {
+        true => selected.into(),
+        false => ps.word(ps_word!("weapon")),
+    }
+}
+
+/// [`selected_weapon`]'s; `None` for no weapon, a spectator or a dead player.
 fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
     let ps = &snap.ps;
     if ps.word(ps_word!("pm_type")) >= PM_SPECTATOR {
         return None;
     }
     let list = crate::play::cod4::weapon_list(s.gamestate()?);
-    let (d, (ammo, clip)) = l.weapon_slots(&list, ps.word(ps_word!("weapon")))?;
+    let (d, (ammo, clip)) = l.weapon_slots(&list, selected_weapon(s, ps))?;
     let clip_n = ps.ammoclip.get(clip).copied().unwrap_or(0);
     // `BG_GetAmmoPlayerMax`: a shared cap, a clip-only weapon's clip, else
     // the sum over every held weapon on this ammo slot.
@@ -420,6 +438,7 @@ pub(super) enum OwnerDraw<'a> {
         text: String,
         right: f32,
         y: f32,
+        alpha: f32,
     },
     Pic {
         item: &'a LayoutItem,
@@ -464,7 +483,7 @@ impl Cod4Hud {
             let it = layout.item(name)?;
             Some((it, [it.rect[0] + dx, it.rect[1] + dy]))
         };
-        let weapon = ps.word(ps_word!("weapon"));
+        let weapon = selected_weapon(s, ps);
         let low = held_ammo(l, s, snap);
         if let Some((d, (ammo, cl))) = def(weapon) {
             // the briefcases have no clip graphic, and no reserve (0x422bb4)
@@ -504,7 +523,8 @@ impl Cod4Hud {
                     rgba,
                 });
             }
-            if let Some((it, [x, y])) = item("weapname") {
+            let alpha = self.selected.map_or(0.0, |x| name_alpha(now - x.1));
+            if let Some((it, [x, y])) = item("weapname").filter(|_| alpha > 0.0) {
                 let mut name = self.message(&d.display_name);
                 if !d.mode_name.is_empty() {
                     name = format!("{name} / {}", self.message(&d.mode_name));
@@ -514,6 +534,7 @@ impl Cod4Hud {
                     text: name,
                     right: it.rect[2] + x,
                     y,
+                    alpha,
                 });
             }
         }
@@ -622,10 +643,12 @@ impl Cod4Hud {
                 text: t,
                 right,
                 y,
+                alpha,
             } => {
                 let f = l.fonts.pick(item.font, item.text_scale, sp);
                 let x = right - text_width(f, t, item.text_scale) - 28.0;
-                put_text(out, item, t, [x, *y], item.fore_color);
+                let [r, g, b, _] = item.fore_color;
+                put_text(out, item, t, [x, *y], [r, g, b, *alpha]);
             }
             OwnerDraw::Pic {
                 item,
@@ -735,11 +758,26 @@ mod tests {
         // Each piece's kind, text or rounds, and quads at 1280x960.
         type Seen = Vec<(&'static str, String, Vec<[[f32; 2]; 2]>)>;
         let mut seen: Seen = Vec::new();
-        let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, _| {
+        let name_alpha = |hud: &Cod4Hud, s: &Cod4Session, at: i32| {
+            let (l, snap) = (hud.loaded.as_ref()?, s.client().snapshots.last()?);
+            let draws = hud.weapon_info(l, s, snap, &hud.env(s, at, &shell), at);
+            draws.iter().find_map(|d| match d {
+                OwnerDraw::Name { alpha, .. } => Some(*alpha),
+                _ => None,
+            })
+        };
+        let mut names = Vec::new();
+        let mut spawns = std::collections::BTreeMap::new();
+        let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
+            for x in &s.client().snapshots {
+                let spawn = (x.ps.stats[4], x.ps.word(ps_word!("clientNum")));
+                spawns.entry(spawn).or_insert(x.server_time.raw());
+            }
             if snap.ps.word(ps_word!("weapon")) == 27 && snap.ps.word(ps_word!("pm_type")) == 0 {
+                names.push((now, name_alpha(hud, s, now)));
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 let draws = hud.weapon_info(l, s, snap, &hud.env(s, 0, &shell), 0);
                 let piece = |d: &OwnerDraw| {
@@ -767,6 +805,28 @@ mod tests {
         assert!(texts[1].starts_with("M16"), "{texts:?}");
         assert_eq!(&texts[2..], ["1", "1"], "{texts:?}");
         assert_eq!(of("pic").count(), 2, "{seen:?}");
+        // From the first snapshot of his life, of the killcam and of his respawn on the name stands
+        // 1.1 s and fades over 0.7 s (0x441770). The server's `a` and a select show it again.
+        assert_eq!(spawns.len(), 4, "the spectator's and these three");
+        for spawn in spawns.into_values().skip(1) {
+            let last = |least: f32| {
+                let life = names
+                    .iter()
+                    .filter(|n| (-100..2000).contains(&(n.0 - spawn)));
+                let shown = life.filter(|n| n.1.is_some_and(|a| a >= least));
+                shown.map(|n| n.0 - spawn).max().unwrap()
+            };
+            assert!((1080..=1120).contains(&last(1.0)), "{spawn} {names:?}");
+            assert!((1780..=1820).contains(&last(0.0)), "{spawn} {names:?}");
+        }
+        let end = names.last().unwrap().0;
+        s.add_command_for_test("a 27");
+        hud.update(&mut s, &[], end + 1, (1280.0, 960.0));
+        assert_eq!(name_alpha(&hud, &s, end + 1), Some(1.0), "a");
+        s.input.keys.time = end + 5000;
+        s.input.select(27);
+        hud.update(&mut s, &[], end + 5000, (1280.0, 960.0));
+        assert_eq!(name_alpha(&hud, &s, end + 5000), Some(1.0), "a select");
         // The clip as the magazine's 30 bullets, not a count.
         let [(_, rounds, bullets)] = of("clip").collect::<Vec<_>>()[..] else {
             panic!("one clip: {seen:?}");

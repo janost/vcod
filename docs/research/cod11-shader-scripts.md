@@ -157,6 +157,10 @@ CoD-only stage keywords read out of CoDMP.exe 1.1's stage parser
   `picmip`, `nomipmaps`, `mipmaps`, `clamp` (0x559bd4, image flags 0x30),
   `clampx` / `clamps` (0x10), `clampy` / `clampt` (0x20) and
   `heightToNormal` (0x54a5e0, flag 0x40), which reads a number after it.
+- VERIFIED, 0x4f35aa..0x4f35d7: that number is the line's next token
+  through `atof`. A 0 puts the token back (0x4499b0) and leaves the scale
+  1.0 (0x3f800000), so the token is the image name. Stock
+  `scripts/river_pj.shader` says `map heightToNormal textures/sfx/wave_bump`.
 - VERIFIED, 0x4ec490 (the image upload): `GL_TEXTURE_WRAP_S` (0x2802, the
   call at 0x4ec6e9) is `GL_CLAMP_TO_EDGE` (0x812f) when image flag 0x10
   is set and `GL_REPEAT` (0x2901) otherwise; `GL_TEXTURE_WRAP_T` (0x2803,

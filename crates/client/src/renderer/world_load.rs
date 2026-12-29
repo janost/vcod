@@ -582,7 +582,6 @@ impl Renderer {
             prefetched.prefetch(fs, prefetch_paths(fs, mats));
         }
         laps.lap("prefetch");
-        let shaders = ShaderLib::load(fs);
         let mut material_views: HashMap<u16, wgpu::TextureView> = HashMap::new();
         // materials whose image has texels the 0.5 alpha test cuts
         let mut cut_materials: HashSet<u16> = HashSet::new();
@@ -611,7 +610,7 @@ impl Renderer {
             if iwds {
                 mark_colour_map(fs, lib.get(name));
             } else {
-                assets::mark_material_image(fs, &shaders, name);
+                assets::mark_material_image(fs, lib, name);
             }
             material_views.insert(m, white_view.clone());
         }
@@ -622,7 +621,7 @@ impl Renderer {
             if iwds {
                 colour_map_path(lib.get(name)).map_or(0, |p| assets::decoded_size(fs, p))
             } else {
-                assets::material_image_size(fs, &shaders, name)
+                assets::material_image_size(fs, lib, name)
             }
         };
         for chunk in assets::decode_chunks(&based, sizes) {
@@ -633,7 +632,7 @@ impl Renderer {
                 let mut img = if iwds {
                     colour_map_image(fs, sh, &prefetched)
                 } else {
-                    assets::load_material_image(fs, &shaders, name)
+                    assets::load_material_image(fs, lib, name)
                 };
                 let picmip = textures.world_picmip(sh.is_some_and(|sh| sh.nopicmip));
                 let mips = if sh.is_some_and(|sh| sh.nomipmaps) {
@@ -745,7 +744,7 @@ impl Renderer {
             let mat = &bsp.materials[*material as usize];
             let pass = if mesh::is_overlay(mat) {
                 Pass::Overlay
-            } else if shaders.uses_polygon_offset(&mat.name) {
+            } else if lib.get(&mat.name).is_some_and(|m| m.polygon_offset_keyword) {
                 Pass::Layer
             } else if solid_materials.contains(material) {
                 Pass::Solid
@@ -1966,7 +1965,6 @@ impl Renderer {
     /// A download reopened the search path: drops what was resolved off the old
     /// paks, misses included.
     pub fn reopen(&mut self, fs: &dyn AssetSource) {
-        self.shaders = ShaderLib::load(fs);
         self.shader_lib = material_lib(fs);
         self.lib_warn_count = self.shader_lib.warn_count();
         self.forget_images();

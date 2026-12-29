@@ -211,7 +211,7 @@ impl Renderer {
             device: &self.device,
             queue: &self.queue,
             samplers: &self.tex_samplers,
-            image_map: self.shaders.image_map(),
+            image_map: self.shader_lib.image_map(),
             lib: &self.shader_lib,
             textures: &self.textures,
             image_gamma: self.image_gamma.as_ref(),
