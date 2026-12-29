@@ -2,6 +2,7 @@
 //! over the CRC-32s of a pk3's non-empty entries, folded to one word
 //! (docs/research/cod11-server-handshake.md, "Pak checksums").
 
+use crate::text::atoi;
 use anyhow::{Context, Result, bail};
 use std::io::{Read, Seek, SeekFrom};
 use std::path::Path;
@@ -135,33 +136,30 @@ pub fn verify_pure(
     let (Some(cgame), Some(ui)) = (cgame, ui) else {
         return false;
     };
-    // `strtol` reads a leading number; anything else reads 0.
-    let num = |s: &str| -> i32 {
-        let t = s.trim_start();
-        let end = t
-            .char_indices()
-            .find(|&(i, c)| !(c.is_ascii_digit() || (i == 0 && (c == '-' || c == '+'))))
-            .map_or(t.len(), |(i, _)| i);
-        t[..end].parse::<i64>().map_or(0, |v| v as i32)
-    };
     if args.len() <= 5
         || args[1].starts_with('@')
-        || num(args[1]) != cgame
+        || atoi(args[1]) != cgame
         || args[2].starts_with('@')
-        || num(args[2]) != ui
+        || atoi(args[2]) != ui
         || !args[3].starts_with('@')
     {
         return false;
     }
-    let tail: Vec<i32> = args[4..].iter().map(|a| num(a)).collect();
-    let (general, last) = tail.split_at(tail.len() - 1);
-    for (i, g) in general.iter().enumerate() {
-        if general[..i].contains(g) || !loaded.contains(g) {
+    sums_match(&args[4..], loaded, feed)
+}
+
+/// The tail of a `cp`: distinct sums, each among `loaded`, then `feed` XOR all of them XOR their
+/// count. `tail` holds at least the last number.
+fn sums_match(tail: &[&str], loaded: &[i32], feed: i32) -> bool {
+    let tail: Vec<i32> = tail.iter().map(|a| atoi(a)).collect();
+    let (sums, key) = tail.split_at(tail.len() - 1);
+    for (i, s) in sums.iter().enumerate() {
+        if sums[..i].contains(s) || !loaded.contains(s) {
             return false;
         }
     }
-    let key = general.iter().fold(feed, |k, g| k ^ g);
-    (general.len() as i32 ^ key) == last[0]
+    let k = sums.iter().fold(feed, |k, s| k ^ s);
+    (k ^ sums.len() as i32) == key[0]
 }
 
 /// `Com_BlockChecksum`: the MD4 digest's four little-endian words XORed.
@@ -274,15 +272,7 @@ pub fn verify_iwd_cp(args: &[&str], loaded: &[i32], checksum_feed: i32) -> bool 
     if args.len() < 3 || !args[1].starts_with('@') {
         return false;
     }
-    let tail: Vec<i32> = args[2..].iter().map(|a| crate::text::atoi(a)).collect();
-    let (sums, key) = tail.split_at(tail.len() - 1);
-    for (i, s) in sums.iter().enumerate() {
-        if sums[..i].contains(s) || !loaded.contains(s) {
-            return false;
-        }
-    }
-    let k = sums.iter().fold(checksum_feed, |k, s| k ^ s);
-    (k ^ sums.len() as i32) == key[0]
+    sums_match(&args[2..], loaded, checksum_feed)
 }
 
 /// `FS_iwIwd` (cod2_lnxded 0x8065324, cod4_lnxded 0x81286c2): `<base>/iw_00` .. `iw_24` compared
@@ -317,6 +307,13 @@ mod tests {
             &[77],
             feed
         ));
+        // 1.1's `cp` too (cod_lnxded 0x808681e, a 32-bit strtol).
+        let key = (feed ^ i32::MAX ^ 1).to_string();
+        let args = ["cp", "11", "22", "@", "99999999999", &key];
+        assert!(
+            verify_pure(&args, Some(11), Some(22), &[i32::MAX], feed),
+            "a sum past i32 reads as i32::MAX"
+        );
         assert!(!verify_iwd_cp(
             &["cp", "@", "x77", &key.to_string()],
             &[77],
