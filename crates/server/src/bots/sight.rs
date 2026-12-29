@@ -1443,10 +1443,9 @@ mod tests {
 
     #[test]
     fn the_attacker_then_the_held_target_then_the_nearest() {
-        let e = |slot| enemy(slot, [0.0; 3]);
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
         let order = [(1e4, 1), (4e4, 2), (9e4, 3)];
-        let seen = |i: usize| (order[i].1 != 3).then(|| e(order[i].1));
+        let seen = |i: usize| (order[i].1 != 3).then(|| enemy(order[i].1, [0.0; 3]));
         let pick = |a, t| pick_enemy(&order, a, t, None, seen).map(|e| e.slot);
         assert_eq!(pick(None, None), Some(1));
         assert_eq!(pick(Some(2), Some(1)), Some(2));
@@ -1456,15 +1455,11 @@ mod tests {
         // nearer than 0.6 of slot 1's.
         assert_eq!(pick(None, Some(2)), Some(1));
         let order = [(2e4, 1), (4e4, 2)];
-        let seen = |i: usize| Some(e(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         assert_eq!(
             pick_enemy(&order, None, Some(2), None, seen).map(|e| e.slot),
             Some(2)
         );
-    }
-
-    fn foe_view(slot: usize) -> EnemyView {
-        enemy(slot, [0.0; 3])
     }
 
     /// The enemy picked out of the tracked slot 2 at 500 units and slot 1
@@ -1480,7 +1475,7 @@ mod tests {
             known: 0,
         });
         pick_enemy(&order, None, Some(2), switch, |i| {
-            Some(foe_view(order[i].1))
+            Some(enemy(order[i].1, [0.0; 3]))
         })
         .map(|e| e.slot)
     }
@@ -1522,10 +1517,10 @@ mod tests {
                 known: 0,
             })
         };
-        let seen = |i: usize| Some(foe_view(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, Some(3), Some(2), switch(), seen);
         assert_eq!(pick.map(|e| e.slot), Some(3));
-        let unseen = |i: usize| (order[i].1 != 3).then(|| foe_view(order[i].1));
+        let unseen = |i: usize| (order[i].1 != 3).then(|| enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, Some(3), Some(2), switch(), unseen);
         assert_eq!(pick.map(|e| e.slot), Some(1), "unseen, it gives way");
     }
@@ -1544,7 +1539,7 @@ mod tests {
             central: &central,
             known: 0,
         };
-        let seen = |i: usize| Some(foe_view(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, None, Some(2), Some(switch), seen);
         assert_eq!(pick.map(|e| e.slot), Some(1));
     }
@@ -1563,7 +1558,7 @@ mod tests {
                 central: &central,
                 known: 0,
             };
-            let seen = |i: usize| Some(foe_view(order[i].1));
+            let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
             let pick = pick_enemy(&order, None, Some(tracked), Some(switch), seen).unwrap();
             if pick.slot != tracked {
                 switched.push(t);
@@ -1680,7 +1675,7 @@ mod tests {
         let traced = std::cell::RefCell::new(Vec::new());
         let seen = |i: usize| {
             traced.borrow_mut().push(order[i].1);
-            (order[i].1 == 2).then(|| foe_view(2))
+            (order[i].1 == 2).then(|| enemy(2, [0.0; 3]))
         };
         let switch = Switch {
             held: 40,
