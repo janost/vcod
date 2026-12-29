@@ -10471,6 +10471,13 @@ still. On the kar98k a run eases the gun 0.6 units left and 1 down at 4 a
 second, crouched it sits 2 back, 1 left and 0.2 down, and a prone crawl
 pulls it 120 back and 80 down, out of the picture.
 
+INFERRED (decompile): 1.5 (`0x30037c30`) and UO (`0x30044ce0`) read the same
+words, the `*Ofs` by `viewHeightTarget` and the `*Move` by `eFlags`. Both
+step with the eye there (`cod15-movement.md` 3), so a man who gets up from
+prone has `duckedOfs` until his eye passes the crouch height, whatever
+stance he asked for. UO's gun tilt (`0x30014ea0`) and idle (`0x300151d0`)
+take their stance off `eFlags` too. vcod: `pmove::aim::body_stance`.
+
 VERIFIED, after the world transform: `cg_gunX`, `cg_gunY` and `cg_gunZ`
 (`0x301db548`, `0x301ad2a8`, `0x301d9808`, all `"0"`) add along
 `0x302095a0`, `0x302095ac` and `0x302095b8` (`0x300372c6`-`0x30037390`),
