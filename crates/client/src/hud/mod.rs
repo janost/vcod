@@ -7,6 +7,7 @@ pub mod cod2elem;
 pub mod crosshair_names;
 pub mod font;
 pub mod friends;
+pub mod grenades;
 pub mod hudelem;
 pub mod hudmenu;
 pub mod killfeed;
