@@ -91,7 +91,7 @@ vcod: `Cod4Hud::hidden`, the one test.
   | `boldgamemessages` | (0, -60) | horizontal and vertical 7 | 0.417 | 6 (objective) | `textAlignMode` 1, window 1, mode 1 |
   | `subtitles` | (200, 400) | | 0.375 | | window 2, mode 1 |
 
-  That mode 1 grows the lines up from the rect is INFERRED.
+  Mode 1 (0x460f30) grows the lines up from the rect, the last one a line above it: 4.1. VERIFIED (the instructions, retail's shot).
 - `con_gameMsgWindow<n>MsgTime` 5, 8, 5, 5 s and `LineCount` 4, 5, 7, 5 are the tables at 0x6bdc7c and 0x6bdc8c, beside their names. VERIFIED. Fades (in 0.25 s, 0.75 s for window 2; out 0.5 s, 0.01 s for window 1) are INFERRED.
 - Registration defaults: `cg_chatTime` 12000 (0x43cdd0), `cg_chatHeight` 8 (0x43ce07). INFERRED (instruction order).
 - **Places and widths**, each archived (flags 1). VERIFIED (the arguments of the `Dvar_RegisterNew` 0x56c350 calls, 0x43ba33..0x43bb9a and 0x43d1b7..0x43d23f).
@@ -110,6 +110,17 @@ vcod: `Cod4Hud::hidden`, the one test.
 - **`iPrintLn` and `iPrintLnBold` wrap** as they arrive. 0x43dda0 hands `cg_gameMessageWidth` (0x8c6300) with window 2, 0x43de00 `cg_gameBoldMessageWidth` (0x8c6390) with window 3 to 0x45eba0, which breaks the text where `R_TextLineWrapPosition` (0x5f1f80) says: past a newline, else before the last whitespace once the text is wider than the width, a word wider than that whole. It measures at scale 0.25 (0x70b2b4) in the font `UI_GetFontHandle` (0x5432e0) picks for that scale and enum 0, or 4 for the bold window (0x45ec16..0x45ec58), not in the window's own. A line broken for its width drops the spaces after the break and opens with the running `^d` unless that is `^7` (0x45ee63..0x45ee83); after a newline neither happens (0x45ee61), and an empty line stays. VERIFIED (the code). So the bold window's lines, drawn at 0.417 in font 6, can be a little wider than a 4:3 screen on 1.7 too. vcod: `Cod4Hud::push_message`.
 - The obituary's centre print uses the `centerobituary` menu's item: rect (0, 150), centre aligned, scale 0.4583, style 3. VERIFIED (zone). That ownerdraw 90 is the centre print is INFERRED. `cg_centertime` loads 5.0 before its registration (0x43c295), INFERRED as its default.
 - `ui_smallFont` 0.25, `ui_bigFont` 0.4 and `ui_extraBigFont` 0.55 load before their registrations at 0x541d94, 0x541def and 0x541e4a. INFERRED. `UI_GetFontHandle`: enums 2, 3, 5 and 6 are big, small, console and objective; 4 picks small, normal or bold and any other small, normal, big or extra big by the scale against those three. INFERRED.
+
+### 4.1 The text draw
+
+Shots: one demo each of script text, a message window and the team menu, retail and vcod at 1280x960.
+
+- **Half a texel.** The text draw (`iw3mp.exe` 0x613ea0) first takes half a scale off x and y (0x613f88..0x613fb8, the double 0.5 at 0x70ace8), so every glyph sits half a texel up and left, as on CoD2 (cod2-fonts-menus.md 1.1). VERIFIED (the instructions and the shots).
+- **Whole pixels.** `UI_DrawText` (0x542f50) and its twin with effects (0x543030) round the placed x and the baseline by adding 0.5 (0x542f93, 0x542fba) and calling 0x68bd60. VERIFIED (the instructions). That 0x68bd60 is `floor` is INFERRED. The scoreboard, the menus, the chat, the hints and the weapon's name and ammo draw through it. VERIFIED (the calls). The compass's distances (0x543170 at 0x4282f3), the overhead names (0x4706c0, 0x470670), the hudelems (0x5f6d30 at 0x438ff1) and the message windows (0x5f7050, 0x5f70a0) do not. VERIFIED (the calls).
+- **Baseline.** The y is the baseline: `Item_SetTextExtents` (0x5514c0..0x5516f2) puts it the text height, cut to a whole grid unit (0x551557), under the top of a text aligned to its top. VERIFIED (the instructions).
+- **Width.** `UI_TextWidth` (0x542ee0) cuts to a whole grid unit too, and so does the item's own (0x5515a6). A right-aligned text ends up to a unit right of its real width. VERIFIED (the instructions and the shots).
+- **Message windows.** A line is `48 * scale` high, rounded to a whole grid unit (0x46145f), and its text is scaled to that height (0x460b3e..0x460b6f): 14 for `gamemessages`' 13.5. In mode 1 each line first goes up by that height, the last one from the rect's y (0x4610b0), and `textAlignMode & 0xc` 0 leaves the baseline there (0x460bda..0x460c09). VERIFIED (the instructions and the shots). While a new line comes in, the others slide (0x460fad..0x461048) and its fade waits for the slide (0x460e84..0x460ebe). VERIFIED (the instructions). vcod does neither.
+- vcod: `TextStyle::Cod4`, whose `snap` is `UI_DrawText`'s rounding, `cod4_hud::text_width`, `Cod4Hud::draw_window`.
 
 ## 5. Hudelems
 

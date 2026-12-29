@@ -346,7 +346,7 @@ pub(crate) fn distance_scale(dist_sq: f32, dv: &Dvars) -> f32 {
 /// `iw3mp.exe` 0x42d770, in real pixels: the baseline is where `n` projects, a line 48 pixels at
 /// size 1. Left of the name the rank's icon and level, both white.
 pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<HudQuad>) {
-    use crate::cod4_hud::{glow_text, quad, text};
+    use crate::cod4_hud::{glow_text, quad, styled};
     if n.alpha <= 0.001 {
         return;
     }
@@ -356,14 +356,13 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
     };
     let f = look.font;
     let scale = distance_scale((at - eye.origin).length_squared(), dv);
-    // A line `48 * size` real pixels tall; `font::layout` sets its top
-    // `max_height` glyph pixels over the baseline.
+    // A line `48 * size` real pixels tall.
     let size = dv.size * scale;
     let px = size / f.unit_scale();
     let w = font::measure(f, look.text, px);
     let x = (p.x - w * 0.5 + 0.5).floor();
     let base = (p.y + 0.5).floor();
-    let top = |size: f32| base - f.max_height as f32 * f.glyph_scale * size;
+    let top = |px: f32| base - f.ascent(px);
     let [r, g, b] = look.rgb;
     let mut glow = dv.glow;
     glow[3] *= n.alpha;
@@ -371,10 +370,11 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
         f,
         look.text,
         x,
-        top(size),
+        top(px),
         px,
         [r, g, b, n.alpha],
         glow,
+        false,
         out,
     );
     let Some(icon) = &look.rank_icon else {
@@ -397,8 +397,8 @@ pub(crate) fn quads(n: &Name, look: &Look, eye: &Eye, dv: &Dvars, out: &mut Vec<
         icon.clone(),
         false,
     ));
-    let rank_top = top(rank) + 0.25 * 48.0 * rank;
-    text(f, level, icon_x + icon_px, rank_top, rank_px, white, out);
+    let rank_at = [icon_x + icon_px, top(rank_px) + 0.25 * 48.0 * rank];
+    styled(f, level, rank_at, rank_px, white, false, out);
 }
 
 #[cfg(test)]

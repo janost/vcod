@@ -7,13 +7,13 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_common::fguard;
 
 use super::assets::Loaded;
-use super::text::{MESSAGE_SCALE, text, wrap_message};
-use super::text_height;
+use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
     image_of, in_killcam, quad,
 };
+use super::{text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::chat::StripStyle;
@@ -226,7 +226,7 @@ impl Cod4Hud {
         for (k, line) in [first, second].iter().enumerate() {
             // UI_DrawText's y is the baseline, a font size under the last.
             let baseline = y + size * (k + 1) as f32;
-            let h = text_height(scale);
+            let h = f.ascent(px);
             let (rx, _) = sp.axis(0, x, 0.0, 1);
             let (ry, _) = sp.axis(1, baseline - h, h, 1);
             text(f, line, rx, ry, px * sp.virtual_to_real[1], [1.0; 4], out);
@@ -260,8 +260,8 @@ impl Cod4Hud {
         }
         let f = l.fonts.pick(0, CENTER_SCALE, sp);
         let px = CENTER_SCALE / f.unit_scale();
-        let w = font::measure(f, line, px);
-        let h = text_height(CENTER_SCALE);
+        let w = text_width(f, line, CENTER_SCALE);
+        let h = f.ascent(px);
         let (x, _) = sp.axis(0, -0.5 * w, w, 2);
         let (y, _) = sp.axis(1, CENTER_Y - h, h, 2);
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
@@ -275,8 +275,8 @@ impl Cod4Hud {
                 let t = l.localized.get(t).unwrap_or(t);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
-                let tw = font::measure(f, t, px);
-                let fh = text_height(it.text_scale);
+                let tw = text_width(f, t, it.text_scale);
+                let fh = f.ascent(px);
                 let tx = match it.text_align {
                     1 => x + 0.5 * w - 0.5 * tw,
                     2 => x + w - tw,
@@ -294,7 +294,7 @@ impl Cod4Hud {
     }
 
     /// `gamemessages` 0, `boldgamemessages` 1, at the menu item's rect: the lines grow up from it
-    /// in mode 1 and down in mode 0.
+    /// in mode 1, the last a line above it, and down in mode 0 (cod4-hud.md 4.1).
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
@@ -322,48 +322,51 @@ impl Cod4Hud {
                 1.0,
             );
             let step = match w.mode {
-                1 => -((n - 1 - row) as f32),
+                1 => -((n - row) as f32),
                 _ => row as f32,
             };
-            self.draw_line(f, w, w.y + step * 48.0 * w.text_scale, line, a, sp, out);
+            // 0x46145f: a whole height, which the text is then as tall as.
+            let height = (48.0 * w.text_scale).round_ties_even();
+            self.draw_line(f, w, w.y + step * height, height, line, a, sp, out);
         }
     }
 
-    /// `y` is a grid line; an icon is font heights wide and tall, centred on the text.
+    /// `y` is the text's baseline on the grid; an icon is font heights wide and tall, centred on the text.
     fn draw_line(
         &self,
         f: &Font,
         w: &MessageWindow,
         y: f32,
+        height: f32,
         line: &Line,
         alpha: f32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
         let Some(Some(l)) = &self.loaded else { return };
-        let scale = w.text_scale;
-        let px = scale / f.unit_scale();
-        let h = text_height(scale);
+        let px = height / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
             .iter()
             .map(|p| match p {
                 Piece::Text(t) => font::measure(f, t, px),
-                Piece::Icon { w, .. } => w * h,
+                Piece::Icon { w, .. } => w * height,
             })
             .sum();
         let x = match w.alignment {
-            1 => w.x - 0.5 * width,
-            2 => w.x - width,
+            1 => w.x - (0.5 * width).trunc(),
+            2 => w.x - width.trunc(),
             _ => w.x,
         };
         let (mut rx, _) = sp.axis(0, x, width, w.horz_align);
-        let (ry, rh) = sp.axis(1, y - h, h, w.vert_align);
+        let (ry, rh) = sp.axis(1, y - height, height, w.vert_align);
         let k = sp.virtual_to_real[1];
+        let top = ry + rh - f.ascent(px * k);
         for p in &line.pieces {
             match p {
                 Piece::Text(t) => {
-                    rx += text(f, t, rx, ry, px * k, [1.0, 1.0, 1.0, alpha], out);
+                    let rgba = [1.0, 1.0, 1.0, alpha];
+                    rx += styled(f, t, [rx, top], px * k, rgba, false, out);
                 }
                 Piece::Icon {
                     material,
@@ -713,6 +716,20 @@ mod tests {
         assert!(
             verts(&hostile) == verts(&stock),
             "a value off the domain moved a piece"
+        );
+        // The last line's baseline is one line, 14 high, over the window's y (0x460f30).
+        hud.push_message(0, "H", last - 1000, size);
+        let built = hud.build(&s, size, last, None, &Shell::cod4());
+        let letter = built
+            .iter()
+            .find(|q| q.rgba[0] > 0.0 && !verts(&stock).contains(&q.verts))
+            .expect("the message");
+        let foot = letter.verts[2][1];
+        let y = hud.loaded.as_ref().unwrap().as_ref().unwrap().windows[&0].y;
+        let base = 2.0 * (480.0 + y - 14.0);
+        assert!(
+            (base - 14.0..=base).contains(&foot),
+            "{foot}, not over {base}"
         );
     }
 

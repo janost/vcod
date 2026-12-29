@@ -251,8 +251,8 @@ impl Paint<'_> {
         if s.is_empty() {
             return None;
         }
-        let (f, px, th) = self.font();
-        let tw = font::measure(f, s, px);
+        let (_, _, th) = self.font();
+        let tw = self.width(s);
         let [x, y] = text_rect(self.it, self.rect, tw, th, extra);
         let (s, p) = self.text_at(s, [x, y], out);
         Some((s, p, x + tw))
@@ -272,18 +272,18 @@ impl Paint<'_> {
         shadow: bool,
         out: &mut Vec<HudQuad>,
     ) -> (String, [f32; 2]) {
-        let (f, px, th) = self.font();
+        let (f, px, _) = self.font();
         let sp = self.sp;
-        let tw = font::measure(f, s, px);
-        let (rx, _) = sp.axis(0, x, tw, self.align[0]);
-        let (ry, _) = sp.axis(1, y - th, th, self.align[1]);
+        let (rx, _) = sp.axis(0, x, 0.0, self.align[0]);
+        let (ry, _) = sp.axis(1, y, 0.0, self.align[1]);
         let scale = px * sp.virtual_to_real[1];
-        let style = match shadow {
-            true => font::TextStyle::Shadow(0.8 * self.colour[3]),
-            false => font::TextStyle::NORMAL,
+        let style = font::TextStyle::Cod4 {
+            shadow: shadow.then_some(0.8 * self.colour[3]),
+            snap: true,
         };
-        font::layout(f, s, [rx, ry], scale, None, self.colour, style, 1.0, out);
-        (s.to_string(), [rx, ry + th * sp.virtual_to_real[1]])
+        let at = [rx, ry - f.ascent(scale)];
+        font::layout(f, s, at, scale, None, self.colour, style, 1.0, out);
+        (s.to_string(), [rx, ry])
     }
 
     /// `Item_Text_AutoWrapped_Paint` (0x551da0, cod4-hud.md 12.4): each line is aligned on its own,
@@ -311,8 +311,8 @@ impl Paint<'_> {
     }
 
     fn width(&self, s: &str) -> f32 {
-        let (f, px, _) = self.font();
-        font::measure(f, s, px)
+        let (f, _, _) = self.font();
+        crate::cod4_hud::text_width(f, s, self.it.text_scale)
     }
 }
 
@@ -811,7 +811,7 @@ mod tests {
             let f = a
                 .fonts
                 .pick(1, scale, &ScreenPlacement::new(size.0, size.1));
-            font::measure(f, t, scale / f.unit_scale())
+            font::measure(f, t, scale / f.unit_scale()).trunc()
         };
         // Right-aligned 10 in from x 220 (-100 centred), baselines on
         // (22 + 19) / 2 into each row, 19 the 0.4 scale's line height.

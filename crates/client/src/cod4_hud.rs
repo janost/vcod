@@ -29,7 +29,7 @@ pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
 use messages::draw_say;
 use text::draw_interrupted;
-pub(crate) use text::{glow_text, line_break, text};
+pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
 
@@ -82,6 +82,11 @@ const EF_COMPASS_PING: u32 = 0x80_0000;
 /// truncated as the layouts read it.
 fn text_height(scale: f32) -> f32 {
     (48.0 * scale) as i32 as f32
+}
+
+/// `UI_TextWidth` (`iw3mp.exe` 0x542ee0): whole grid units.
+pub(crate) fn text_width(f: &Font, t: &str, scale: f32) -> f32 {
+    font::measure(f, t, scale / f.unit_scale()).trunc()
 }
 
 /// `CG_Obituary`'s icon: 1.4 font heights square, twice as wide for a
