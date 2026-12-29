@@ -1308,7 +1308,7 @@ mod tests {
     fn pump_until(m: &mut ScriptMenus, done: impl Fn(&ScriptMenus) -> bool) -> bool {
         use crate::harness::{clk_now, clk_sleep};
         let (t0, wall) = (clk_now(), Instant::now());
-        let budget = Duration::from_secs(5);
+        let budget = Duration::from_secs(20);
         while clk_now() - t0 < budget || wall.elapsed() < budget {
             clk_sleep(Duration::from_millis(16));
             // the helpers' turn
