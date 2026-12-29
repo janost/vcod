@@ -19,7 +19,7 @@ use crate::play::cod2_input::spawn_key;
 use crate::play::cod2_predict::interpolated;
 use crate::play::cod2_shock;
 use crate::play::quake::{Quake, Quakes};
-use crate::play::shock::{ShellShock, ShockFrame, kicked_angles};
+use crate::play::shock::{ShellShock, ShockFrame, kicked_angles, unkicked};
 
 use vcod_cod2::net::flags::EF_TURRET_STANCE as EF_TURRET;
 use vcod_cod2::pmove::aim::{self, AimInput};
@@ -367,6 +367,37 @@ impl ViewFx {
         Some(weapons.get(weapons.in_view(&f.snap.ps))?.sight)
     }
 
+    /// The shellshock at cg.time `now`, once a frame and before [`Self::frame`]: the HUD's scope
+    /// leaves the view by its kick.
+    pub fn shellshock(&mut self, f: &Frame, fs: &Pk3Fs, now: i32) -> ShockFrame {
+        // `CG_ShellShock_f` (Mac 0x1d2e3c): record 0 at cg.time.
+        if let Some(args) = self.shock_command.take() {
+            let args: Vec<&str> = args.iter().map(String::as_str).collect();
+            match self.shock.command(fs, &args, now) {
+                Err(e) if !e.is_empty() => crate::console::log::print(&e),
+                _ => {}
+            }
+        }
+        // Index 0 is the console's record.
+        let raw = &f.snap.ps.raw;
+        let fields = (
+            raw.i32_at(ps!("shellshockIndex")),
+            raw.i32_at(ps!("shellshockTime")),
+            raw.i32_at(ps!("shellshockDuration")),
+        );
+        let cs = f.configstrings;
+        self.shock.frame(
+            fs,
+            |i| {
+                (1..16)
+                    .contains(&i)
+                    .then(|| cs.get(cod2_shock::CS_SHELLSHOCKS + i as usize))
+            },
+            fields,
+            now,
+        )
+    }
+
     /// One frame at cg.time `now`. `first_person` false (a turret's or a free spectator's view) skips
     /// `BG_CalculateViewAngles`; the view kick is already in `angles`; `land_z` is [`Land::gun`]'s
     /// drop, `camera` [`crate::cod2_viewmodel::ViewTags::camera`], `kick` the HUD's damage kick.
@@ -380,6 +411,7 @@ impl ViewFx {
         kick: &DamageKick,
         (mut eye, angles): (Vec3, [f32; 3]),
         camera: Mat4,
+        mut shock: ShockFrame,
         first_person: bool,
         cg_fov: f32,
         (now, msec): (i32, i32),
@@ -430,34 +462,8 @@ impl ViewFx {
         for (o, d) in out.iter_mut().zip(shake) {
             *o += d;
         }
-        // `CG_ShellShock_f` (Mac 0x1d2e3c): record 0 at cg.time.
-        if let Some(args) = self.shock_command.take() {
-            let args: Vec<&str> = args.iter().map(String::as_str).collect();
-            match self.shock.command(fs, &args, now) {
-                Err(e) if !e.is_empty() => crate::console::log::print(&e),
-                _ => {}
-            }
-        }
-        // Index 0 is the console's record.
-        let raw = &ps.raw;
-        let fields = (
-            raw.i32_at(ps!("shellshockIndex")),
-            raw.i32_at(ps!("shellshockTime")),
-            raw.i32_at(ps!("shellshockDuration")),
-        );
-        let cs = f.configstrings;
-        let mut shock = self.shock.frame(
-            fs,
-            |i| {
-                (1..16)
-                    .contains(&i)
-                    .then(|| cs.get(cod2_shock::CS_SHELLSHOCKS + i as usize))
-            },
-            fields,
-            now,
-        );
-        // The gun hangs off the view before `camera` turns it (cod2-hud.md 17.5).
-        let hung = kicked_angles(out, shock.kick);
+        // The gun hangs off the view before `camera` and the kick turn it (cod2-hud.md 17.5).
+        let hung = out;
         crate::play::view::ride_camera(&mut eye, &mut out, camera);
         out = kicked_angles(out, shock.kick);
         let mut breath = cod2_shock::BreathFrame::default();
@@ -501,13 +507,17 @@ impl ViewFx {
         {
             shock.sound.volumes = v;
         }
+        let gun = crate::cod2_viewmodel::view_axes()
+            * Mat4::from_mat3(unkicked(shock.kick))
+            * camera.inverse()
+            * place;
         ViewOut {
             eye,
             angles: out,
             fov,
             overlay,
             shock,
-            gun: crate::cod2_viewmodel::view_axes() * camera.inverse() * place,
+            gun,
             breath,
         }
     }
@@ -678,7 +688,8 @@ mod tests {
         kick: &DamageKick,
         now: i32,
     ) -> [f32; 3] {
-        drawn(fx, &body(life, words), None, Mat4::IDENTITY, kick, now).angles
+        let still = (Mat4::IDENTITY, [0.0; 2]);
+        drawn(fx, &body(life, words), None, still, kick, now).angles
     }
 
     /// One 16 ms frame on `raw`, halfway from `from` when the body is a followed one.
@@ -686,7 +697,7 @@ mod tests {
         fx: &mut ViewFx,
         raw: &PlayerState2,
         from: Option<&PlayerState2>,
-        camera: Mat4,
+        (camera, shock_kick): (Mat4, [f32; 2]),
         kick: &DamageKick,
         now: i32,
     ) -> ViewOut {
@@ -718,6 +729,10 @@ mod tests {
             kick,
             view,
             camera,
+            ShockFrame {
+                kick: shock_kick,
+                ..ShockFrame::rest()
+            },
             true,
             80.0,
             (now, 16),
@@ -743,7 +758,7 @@ mod tests {
         };
         let gun = |raw: &PlayerState2, from: Option<&PlayerState2>| {
             let kick = DamageKick::default();
-            let still = Mat4::IDENTITY;
+            let still = (Mat4::IDENTITY, [0.0; 2]);
             drawn(&mut ViewFx::default(), raw, from, still, &kick, 1000).gun
         };
         let (old, new) = (at(40, 40.0, 0.0, 100.0), at(80, 60.0, 1.0, 200.0));
@@ -753,7 +768,7 @@ mod tests {
     }
 
     #[test]
-    fn the_hands_tag_camera_moves_and_turns_the_view_and_not_the_gun() {
+    fn the_hands_tag_camera_and_a_shock_turn_the_view_and_not_the_gun() {
         let kick = DamageKick {
             time: 900,
             pitch: -10.0,
@@ -761,7 +776,10 @@ mod tests {
             flash_until: 0,
         };
         let raw = body(1, &[("velocity[0]", 100f32.to_bits())]);
-        let at = |camera| drawn(&mut ViewFx::default(), &raw, None, camera, &kick, 1000);
+        let at = |camera, shock| {
+            let turn = (camera, shock);
+            drawn(&mut ViewFx::default(), &raw, None, turn, &kick, 1000)
+        };
         let axes = crate::cod2_viewmodel::view_axes();
         let world = |o: &ViewOut| {
             let view = vcod_common::pmove::aim::angles_to_axis_msvc(o.angles).map(Vec3::from);
@@ -770,7 +788,7 @@ mod tests {
         };
         // 10 degrees to the left, 2 units along the view.
         let camera = Mat4::from_translation(Vec3::X * 2.0) * Mat4::from_rotation_z(0.1745);
-        let (rest, ridden) = (at(Mat4::IDENTITY), at(camera));
+        let (rest, ridden) = (at(Mat4::IDENTITY, [0.0; 2]), at(camera, [0.0; 2]));
         assert!((rest.angles[0] + 10.0).abs() < 1e-3, "{:?}", rest.angles);
         let forward = |o: &ViewOut| vcod_common::x87::angle_vectors(Vec3::from(o.angles))[0];
         assert!((ridden.eye - forward(&rest) * 2.0).length() < 1e-4);
@@ -780,9 +798,15 @@ mod tests {
             ridden.angles[2].abs() > 1.0,
             "a turn off a raised view rolls"
         );
-        let ((_, gun), (eye, moved)) = (world(&rest), world(&ridden));
-        let moved = Mat4::from_translation(eye) * moved;
-        assert!(moved.abs_diff_eq(gun, 1e-3), "{moved} for {gun}");
+        let shaken = at(camera, [0.03, -0.04]);
+        let kicked = forward(&shaken).angle_between(forward(&ridden));
+        assert!((kicked - 0.05).abs() < 1e-3, "{kicked}");
+        let (_, gun) = world(&rest);
+        for (what, out) in [("ridden", &ridden), ("in a shock", &shaken)] {
+            let (eye, moved) = world(out);
+            let moved = Mat4::from_translation(eye) * moved;
+            assert!(moved.abs_diff_eq(gun, 1e-3), "{what}: {moved} for {gun}");
+        }
     }
 
     #[test]
