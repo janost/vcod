@@ -395,7 +395,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         assert!(!gs.configstrings.contains_key(&20));
         assert_eq!(gs.configstrings.get(&350).map(Vec::len), Some(0));
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         let mut ps = PlayerState::default();
         let set = |ps: &mut PlayerState, name: &str, v: u32| {
@@ -456,7 +456,7 @@ mod tests {
         set(&mut f2.ps, "origin[0]", 340.0f32.to_bits());
         f2.clients.clear();
         f2.entities[0].0[6] = 100.25f32.to_bits();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         let head = SnapshotHead {
             delta_num: 1,
             snap_flags: 4,
@@ -496,7 +496,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
         let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         w.write_byte(EOF);
         client.parse(1, &huff.compress(&w.into_ops())).unwrap();
@@ -514,7 +514,7 @@ mod tests {
             clients: Vec::new(),
         };
         for (n, base) in [(0x7fff_ffff, None), (0x8000_0000, Some(&f1))] {
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: base.map_or(0, |_| 1),
                 snap_flags: 4,
@@ -550,11 +550,11 @@ mod tests {
         };
         for (n, back) in [(3, 3u8), (2, 5)] {
             let mut client = Client::new();
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             PROTOCOL_17.write_gamestate(&mut w, &gs);
             w.write_byte(EOF);
             client.parse(1, &huff.compress(&w.into_ops())).unwrap();
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: back,
                 snap_flags: 4,
@@ -577,7 +577,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
         let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         w.write_byte(EOF);
         client.parse(1, &huff.compress(&w.into_ops())).unwrap();
@@ -595,7 +595,7 @@ mod tests {
             clients: Vec::new(),
         };
         let mut parse = |n: u32, back: u8| {
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: back,
                 snap_flags: 4,
@@ -623,7 +623,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
         let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         let f1 = Frame4 {
             server_time: Msec::MAX,
@@ -652,7 +652,7 @@ mod tests {
                 client.write(&parsed).unwrap(),
                 huff.decompress(&block)[..parsed.eof_at]
             );
-            w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            w = MsgWriter::new();
         }
     }
 }

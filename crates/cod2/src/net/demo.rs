@@ -66,11 +66,11 @@ pub fn gamestate_message(
             .collect::<BTreeMap<u32, EntityState2>>(),
         ..gs.clone()
     };
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     write_gamestate(&mut w, &now);
     w.write_byte(Svc::Eof as u8);
     let mut out = reliable_sequence.to_le_bytes().to_vec();
-    out.extend(w.finish());
+    out.extend(w.finish(huff));
     out
 }
 

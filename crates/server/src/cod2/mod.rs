@@ -1330,7 +1330,7 @@ impl Cod2Server {
             checksum_feed: self.core.checksum_feed,
         };
         let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         conn::write_pending_commands::<Cod2Game>(&mut w, c);
         PROTOCOL_118.write_gamestate(
             &mut w,
@@ -1584,7 +1584,7 @@ impl Cod2Server {
             _ => (spectator_wire(&c.extra.ps, slot), Vec::new(), None),
         };
         let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         if in_world {
             conn::write_pending_commands::<Cod2Game>(&mut w, c);
             let to = Frame2 {
