@@ -1805,6 +1805,30 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   `3n - 6` triangles or `n` points are left, and the mark is not placed
   (`R_MarkFragments: Too many triangles to mark`). VERIFIED (the instructions,
   the string).
+- **Static models.** 0x6259e0 takes up to 32 whose box meets the box around the
+  mark's cube (0x623550); 0x625870 cuts the surfaces of each one's LOD 0
+  (0x6249a0), at most 64, by the rules above for the material and the types, with
+  no test of a lightmap or a probe. 0x625c50 turns each triangle into the world
+  and cuts it as a wall's. Each model gets a mark of its own; one too large ends
+  the walk. The mark keeps the model's number, probe and primary light (+0x44,
+  +0x45), and 0x646115 draws it with the model's light grid block (+0x46): it is
+  lit as its model. VERIFIED (the instructions). It is drawn while the model is
+  (`smodelVisData`, 0x49dac1), at whatever LOD, so it goes with the model past the
+  cull distance (0x63ae3d). VERIFIED (the instructions). `fx_marks_smodels 0`
+  hides them (0x5fa3be).
+- **Entities.** Only a bullet's effect names one, the entity it hit (0x458ba2,
+  0x4a14f0); every other effect names none (0x4a26a2).
+  `cg_marks_ents_player_only` (0x748650, 0 by default) leaves out other players'
+  bullets (0x458b69). A brush entity (`solid` 0xffffff) takes the `wc/` mark
+  (0x49bf80), a model entity within its radius and the mark's the `mc/` one
+  (0x49c570). It is cut in the pose of that moment (0x625690), a mark a bone and
+  surface, the bones a script hid left out (0x625510), and kept in the bone's
+  space: 0x49d230 and 0x49d720 draw it where the bone stands, 0x49d7c0 with the
+  brush entity. The marks go when the entity's hidden parts take the bone
+  (0x49ca60), when one of its models changes (0x49cbc0), when its DObj goes
+  (0x4351d3), and with an entity of the last snapshot that the next one lacks
+  (0x44dfeb). VERIFIED (the instructions); the snapshots' part INFERRED.
 - vcod: `MarkPass::bind_lit` binds the world's material on every light of the
-  surfaces, for the pipelines the world draws with. It marks no static model and
-  no entity.
+  surfaces and the models' on every light of the static models, for the pipelines
+  each draws with. It takes every static model in reach, not 32, and counts one in
+  view as drawn when a wall hides it. It marks no entity.
