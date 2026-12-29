@@ -7,6 +7,7 @@
 
 use anyhow::{Result, ensure};
 use std::collections::BTreeMap;
+use vcod_common::bytes::Reader;
 
 /// The word a side channel packet opens with, where the netchan's sequence
 /// stands (`SV_PacketEvent` routes it, 0x121ee2).
@@ -75,26 +76,26 @@ impl Packet {
 
     /// A whole datagram, to its last byte.
     pub fn read(d: &[u8]) -> Result<Packet> {
-        let mut r = Bytes(d, 0);
-        ensure!(r.long()? == MARK, "not a side channel packet");
-        let qport = r.short()? as u16;
-        let sequence = r.long()?;
-        let ack = r.long()?;
-        let flags = r.byte()?;
-        let n = r.byte()? as usize;
+        let mut r = Reader::new(d);
+        ensure!(r.i32()? == MARK, "not a side channel packet");
+        let qport = r.i16()? as u16;
+        let sequence = r.i32()?;
+        let ack = r.i32()?;
+        let flags = r.u8()?;
+        let n = r.u8()? as usize;
         ensure!(n <= MAX_SACKS, "{n} selective acknowledges");
         let mut sacks = Vec::with_capacity(n);
         for _ in 0..n {
-            sacks.push((r.short()?, r.short()?));
+            sacks.push((r.i16()?, r.i16()?));
         }
-        let window = r.short()?;
-        let len = r.short()?;
+        let window = r.i16()?;
+        let len = r.i16()?;
         ensure!(
             (0..=MAX_FRAGMENT as i16).contains(&len),
             "fragment of {len} bytes"
         );
-        let data = r.take(len as usize)?.to_vec();
-        ensure!(r.1 == d.len(), "{} bytes past the fragment", d.len() - r.1);
+        let data = r.bytes(len as usize)?.to_vec();
+        r.end("fragment")?;
         Ok(Packet {
             qport,
             sequence,
@@ -319,21 +320,17 @@ pub struct StatsMsg {
 impl StatsMsg {
     /// A message body, to its last byte.
     pub fn read(body: &[u8]) -> Result<StatsMsg> {
-        let mut r = Bytes(body, 0);
-        ensure!(r.long()? == CMD_STATS, "not a stats message");
-        let mode = r.byte()?;
+        let mut r = Reader::new(body);
+        ensure!(r.i32()? == CMD_STATS, "not a stats message");
+        let mode = r.u8()?;
         let block = if mode == 0 {
             Vec::new()
         } else {
-            let n = r.long()?;
+            let n = r.i32()?;
             ensure!(n as usize == STATS_LEN, "stats block of {n} bytes");
-            r.take(STATS_LEN)?.to_vec()
+            r.bytes(STATS_LEN)?.to_vec()
         };
-        ensure!(
-            r.1 == body.len(),
-            "{} bytes past the stats",
-            body.len() - r.1
-        );
+        r.end("stats")?;
         Ok(StatsMsg { mode, block })
     }
 
@@ -368,27 +365,6 @@ impl StatsMsg {
             b.extend_from_slice(&self.block);
         }
         b
-    }
-}
-
-/// A little-endian cursor that fails past the end.
-struct Bytes<'a>(&'a [u8], usize);
-
-impl<'a> Bytes<'a> {
-    fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let s = self.0.get(self.1..self.1 + n);
-        ensure!(s.is_some(), "short side channel data");
-        self.1 += n;
-        Ok(s.unwrap())
-    }
-    fn byte(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-    fn short(&mut self) -> Result<i16> {
-        Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-    fn long(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
     }
 }
 

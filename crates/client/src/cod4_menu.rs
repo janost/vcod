@@ -1188,7 +1188,7 @@ mod tests {
         assert_eq!(value_of(&m, &a, "Look Up"), "Page Up or Home");
         // A third key unbinds the two first.
         click(&mut m, &a, &gs, "Look Up");
-        m.bind_key("MOUSE3");
+        m.button("MOUSE3", SIZE, &gs);
         assert_eq!(
             m.take_console(),
             ["unbind PGUP", "unbind HOME", "bind MOUSE3 \"+lookup\""]
@@ -1423,11 +1423,11 @@ mod tests {
             assert_eq!(m.list_state(i), want, "{k:?}");
         }
         assert_eq!(m.open().unwrap().focus, Some(i));
-        m.key(MenuKey::Next, &gs, &mut Vec::new());
+        m.key(MenuKey::of(KeyCode::Tab).unwrap(), &gs, &mut Vec::new());
         assert_ne!(m.open().unwrap().focus, Some(i), "Tab leaves the list");
-        m.wheel(true);
+        m.button("MWHEELUP", SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max - 1, "the list under the cursor");
-        m.wheel(false);
+        m.button("MWHEELDOWN", SIZE, &gs);
         assert!(texts(&m, &a).iter().any(|t| t.0 == "p39"));
         // A double click mutes the row.
         let last = "p39";

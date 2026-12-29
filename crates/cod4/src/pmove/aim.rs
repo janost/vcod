@@ -613,7 +613,10 @@ impl AimState {
         if held.ads && ps.weapon_pos_frac != 0.0 && !held.overlay {
             let a = vcod_common::x87::angles_to_axis(Vec3::from(w));
             let b = vcod_common::x87::angles_to_axis(Vec3::from(sum));
-            return axis_to_angles(matrix_multiply(a, b));
+            // `AxisToAngles` (0x81951fe): the forward's pitch and yaw (cod4-combat.md 6.1).
+            let forward = matrix_multiply(a, b)[0].to_array();
+            let [pitch, yaw, _] = vcod_common::x87::vectoangles_1_7(forward);
+            return [pitch, yaw];
         }
         [sum[0], sum[1]]
     }
@@ -700,12 +703,6 @@ fn matrix_multiply(a: [Vec3; 3], b: [Vec3; 3]) -> [Vec3; 3] {
         (d(a[i][0]) * d(b[0][j]) + d(a[i][1]) * d(b[1][j]) + d(a[i][2]) * d(b[2][j])) as f32
     };
     std::array::from_fn(|i| Vec3::new(el(i, 0), el(i, 1), el(i, 2)))
-}
-
-/// `AxisToAngles`' pitch and yaw (0x81951fe) through `vectoangles` (0x8191a72) of the forward
-/// (cod4-combat.md 6.1).
-fn axis_to_angles(m: [Vec3; 3]) -> [f32; 2] {
-    [super::fpu::vectopitch(m[0]), super::fpu::vectoyaw(m[0])]
 }
 
 #[cfg(test)]

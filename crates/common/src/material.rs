@@ -1505,28 +1505,89 @@ mod tests {
     }
 
     #[test]
-    fn has_animated_tcmods_truth_table() {
-        assert!(!has_animated_tcmods(&[]));
-        assert!(!has_animated_tcmods(&[TcMod::Scale(2.0, 2.0)]));
-        assert!(!has_animated_tcmods(&[TcMod::Transform([1.0; 6])]));
-        assert!(has_animated_tcmods(&[TcMod::Scroll(0.1, 0.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Rotate(30.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Stretch(Wave {
-            form: WaveForm::Sin,
-            base: 1.0,
-            amp: 0.1,
-            phase: 0.0,
-            freq: 1.0
-        })]));
-        assert!(has_animated_tcmods(&[TcMod::Turb {
-            amp: 1.0,
-            phase: 0.0,
-            freq: 1.0
-        }]));
-        // static mods alongside an animated one still animate
-        assert!(has_animated_tcmods(&[
-            TcMod::Scale(2.0, 2.0),
-            TcMod::Scroll(0.1, 0.0)
-        ]));
+    fn a_stage_classes_by_its_blend_depth_write_and_cull() {
+        use BlendFactor::*;
+        use DrawClass::{Additive, Blend, Opaque};
+        let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
+        let zero = Some((One, Zero));
+        let classed = |class, depth_write, two_sided| ClassedStage {
+            class,
+            depth_write,
+            two_sided,
+        };
+        for (blend, depth_write, cull, want) in [
+            (None, None, Cull::Back, classed(Opaque, true, false)),
+            (None, Some(true), Cull::Back, classed(Opaque, true, false)),
+            (None, Some(false), Cull::Back, classed(Opaque, false, false)),
+            (
+                alpha.clone(),
+                None,
+                Cull::Back,
+                classed(Blend, false, false),
+            ),
+            (
+                alpha.clone(),
+                Some(true),
+                Cull::Back,
+                classed(Blend, true, false),
+            ),
+            (zero.clone(), None, Cull::Back, classed(Blend, true, false)),
+            (
+                zero.clone(),
+                Some(false),
+                Cull::Back,
+                classed(Blend, false, false),
+            ),
+            (
+                Some((One, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((SrcAlpha, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((DstColor, SrcAlphaSaturate)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((One, OneMinusSrcColor)),
+                None,
+                Cull::Back,
+                classed(Blend, false, false),
+            ),
+            (None, None, Cull::None, classed(Opaque, true, true)),
+            (
+                alpha.clone(),
+                Some(true),
+                Cull::None,
+                classed(Blend, true, true),
+            ),
+        ] {
+            let material = Material {
+                cull,
+                stages: vec![Stage {
+                    bundles: Vec::new(),
+                    blend: blend.clone(),
+                    depth_write,
+                    alpha_func: None,
+                    depth_func: DepthFunc::LessEqual,
+                    rgb_gen: RgbGen::Identity,
+                    alpha_gen: AlphaGen::Identity,
+                }],
+                ..Material::base("t")
+            };
+            assert_eq!(
+                material.classify_stage(0),
+                Some(want),
+                "{blend:?} {depth_write:?} {cull:?}"
+            );
+        }
     }
 }

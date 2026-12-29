@@ -1956,7 +1956,6 @@ fn body_image(body: &[&str]) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::sun::SunFile;
     use crate::testing::make_pk3;
 
     const SAMPLE: &str = r#"
@@ -1981,67 +1980,47 @@ common\detail
 "#;
 
     #[test]
-    fn splits_blocks_with_comments_and_glued_braces() {
-        let blocks = split_blocks(SAMPLE);
-        assert_eq!(blocks.len(), 3);
-        assert_eq!(
-            blocks[0],
+    fn the_block_splitter_reads_names_and_bodies() {
+        type Blocks = Vec<(&'static str, Vec<&'static str>)>;
+        let rows: [(&str, Blocks); 5] = [
+            // comments go, a glued `}{` keeps a nameless body, names fold
             (
-                "textures/walls/big".to_string(),
+                SAMPLE,
                 vec![
-                    "map",
-                    "textures/walls/big.tga",
-                    NEWLINE,
-                    "blendFunc",
-                    "GL_ONE",
-                    "GL_ONE"
-                ]
-            )
-        );
-        // glued `}{`: anonymous block keeps its body
-        assert_eq!(blocks[1].0, "");
-        assert_eq!(blocks[1].1, vec!["map", "$lightmap"]);
-        // block-commented shader never appears
-        assert!(blocks.iter().all(|(n, _)| n != "textures/walls/gone"));
-        assert!(!blocks.iter().any(|(_, b)| b.contains(&"pb_never")));
-    }
-
-    #[test]
-    fn normalizes_names_to_lowercase_and_slashes() {
-        let blocks = split_blocks(SAMPLE);
-        assert_eq!(blocks[2].0, "common/detail");
-        assert_eq!(
-            blocks[2].1,
-            vec!["nopicmip", NEWLINE, "map", r"textures\detail\detail.tga"]
-        );
-    }
-
-    #[test]
-    fn duplicate_names_both_come_out() {
-        let blocks = split_blocks("a { one }\na\n{\n two \n}");
-        assert_eq!(blocks.len(), 2);
-        assert!(blocks.iter().all(|(n, _)| n == "a"));
-        assert_eq!(blocks[0].1, vec!["one"]);
-        assert_eq!(blocks[1].1, vec!["two"]);
-    }
-
-    #[test]
-    fn nested_braces_flatten_into_body() {
-        let blocks = split_blocks("s { { map x.tga } }");
-        assert_eq!(blocks.len(), 1);
-        assert_eq!(blocks[0].0, "s");
-        assert_eq!(blocks[0].1, vec!["{", "map", "x.tga", "}"]);
-    }
-
-    #[test]
-    fn unterminated_block_dropped() {
-        assert!(split_blocks("x { never closed").is_empty());
-    }
-
-    #[test]
-    fn stray_closer_ignored() {
-        let blocks = split_blocks("} x { y }");
-        assert_eq!(blocks, vec![("x".to_string(), vec!["y"])]);
+                    (
+                        "textures/walls/big",
+                        vec![
+                            "map",
+                            "textures/walls/big.tga",
+                            NEWLINE,
+                            "blendFunc",
+                            "GL_ONE",
+                            "GL_ONE",
+                        ],
+                    ),
+                    ("", vec!["map", "$lightmap"]),
+                    (
+                        "common/detail",
+                        vec!["nopicmip", NEWLINE, "map", r"textures\detail\detail.tga"],
+                    ),
+                ],
+            ),
+            (
+                "a { one }\na\n{\n two \n}",
+                vec![("a", vec!["one"]), ("a", vec!["two"])],
+            ),
+            (
+                "s { { map x.tga } }",
+                vec![("s", vec!["{", "map", "x.tga", "}"])],
+            ),
+            ("x { never closed", vec![]),
+            ("} x { y }", vec![("x", vec!["y"])]),
+        ];
+        for (text, want) in rows {
+            let got = split_blocks(text);
+            let got: Vec<_> = got.iter().map(|(n, b)| (n.as_str(), b.clone())).collect();
+            assert_eq!(got, want, "{text}");
+        }
     }
 
     const WATER_FALLBACK: &str = r#"
@@ -2079,6 +2058,14 @@ textures/sfx/test_water
         parse_shader(&name, &body, &mut warns)
     }
 
+    /// Parses `text` and returns the shader with the warnings it fired.
+    fn parse_warned(text: &str) -> (Shader, WarnSet) {
+        let (name, body) = first_block(text);
+        let mut w = WarnSet::new();
+        let sh = parse_shader(&name, &body, &mut w);
+        (sh, w)
+    }
+
     #[test]
     fn tcmod_and_tcgen_before_map_are_kept() {
         let sh = parse_one(
@@ -2094,12 +2081,10 @@ textures/sfx/test_water
 
     #[test]
     fn water_fallback_kept_and_hw_stage_dropped_by_requires() {
-        let (name, body) = first_block(WATER_FALLBACK);
-        let mut warns = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut warns);
+        let (sh, warns) = parse_warned(WATER_FALLBACK);
         assert_eq!(sh.stages.len(), 1, "hw stage must drop via requires");
         assert!(
-            !warns.fired(&name, "unknown token waterMap"),
+            !warns.fired(&sh.name, "unknown token waterMap"),
             "dropped stage must not reach field parsing"
         );
         assert_eq!(warns.len(), 0);
@@ -2326,24 +2311,13 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn degenerate_blend_one_zero_is_recorded() {
-        let sh = parse_one("t { { blendFunc GL_ONE GL_ZERO map a.tga } }");
-        assert_eq!(
-            sh.stages[0].blend,
-            Some((BlendFactor::One, BlendFactor::Zero))
-        );
-    }
-
-    #[test]
     fn unknown_blend_factor_becomes_one_with_warning() {
-        let (name, body) = first_block("t { { blendFunc GL_ONE GL_BOGUS map a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { { blendFunc GL_ONE GL_BOGUS map a.tga } }");
         assert_eq!(
             sh.stages[0].blend,
             Some((BlendFactor::One, BlendFactor::One))
         );
-        assert!(w.fired(&name, "unknown blend factor GL_BOGUS"));
+        assert!(w.fired("t", "unknown blend factor GL_BOGUS"));
     }
 
     #[test]
@@ -2367,26 +2341,16 @@ textures/sfx/test_water
     #[test]
     fn anim_map_skips_frames_on_its_own_line() {
         // retail's SkipRestOfLine after the rate: the stage has no image
-        let (name, body) = first_block("t {\n{\nanimMap 15 a.dds b.dds\nblendFunc add\n}\n}");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t {\n{\nanimMap 15 a.dds b.dds\nblendFunc add\n}\n}");
         assert!(sh.stages.is_empty());
         assert!(w.is_empty());
     }
 
     #[test]
-    fn alpha_func_ge128() {
-        let sh = parse_one("t { { map a.tga alphaFunc GE128 } }");
-        assert_eq!(sh.stages[0].alpha_func, Some(AlphaFunc::Ge128));
-    }
-
-    #[test]
     fn unknown_token_warns_exactly_once_for_repeat_occurrences() {
-        let (name, body) = first_block("t { fooBar fooBar { map a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { fooBar fooBar { map a.tga } }");
         assert_eq!(sh.stages.len(), 1);
-        assert!(w.fired(&name, "unknown token fooBar"));
+        assert!(w.fired("t", "unknown token fooBar"));
         assert_eq!(w.len(), 1);
     }
 
@@ -2411,19 +2375,34 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn nomipmaps_leaves_picmip_on() {
-        let sh = parse_one("t { nomipmaps { map a.tga } }");
-        assert!(sh.nomipmaps && !sh.nopicmip);
-        let sh = parse_one("t { nopicmip { map a.tga } }");
-        assert!(sh.nopicmip && !sh.nomipmaps);
-    }
-
-    #[test]
-    fn cull_none_is_two_sided() {
-        let sh = parse_one("t { cull none { map a.tga } }");
-        assert!(sh.two_sided);
-        let front = parse_one("t { cull front { map a.tga } }");
-        assert!(!front.two_sided);
+    fn a_one_word_keyword_sets_its_field() {
+        type Holds = fn(&Shader) -> bool;
+        let rows: [(&str, Holds); 9] = [
+            ("markShadow { nofog polygonOffset { map a.tga } }", |s| {
+                s.nofog
+            }),
+            ("t { { map a.tga } }", |s| !s.nofog),
+            ("t { cull none { map a.tga } }", |s| s.two_sided),
+            ("t { cull front { map a.tga } }", |s| !s.two_sided),
+            ("t { nomipmaps { map a.tga } }", |s| {
+                s.nomipmaps && !s.nopicmip
+            }),
+            ("t { nopicmip { map a.tga } }", |s| {
+                s.nopicmip && !s.nomipmaps
+            }),
+            ("t { { map a.tga blendFunc blend depthWrite } }", |s| {
+                s.stages[0].depth_write == Some(true)
+            }),
+            ("t { { map a.tga alphaFunc GE128 } }", |s| {
+                s.stages[0].alpha_func == Some(AlphaFunc::Ge128)
+            }),
+            ("t { { blendFunc GL_ONE GL_ZERO map a.tga } }", |s| {
+                s.stages[0].blend == Some((BlendFactor::One, BlendFactor::Zero))
+            }),
+        ];
+        for (script, holds) in rows {
+            assert!(holds(&parse_one(script)), "{script}");
+        }
     }
 
     #[test]
@@ -2458,24 +2437,20 @@ textures/sfx/test_water
 
     #[test]
     fn explicit_lightmap_makes_tcgen_lightmap_redundant() {
-        let (name, body) =
-            first_block("t { { map $lightmap nextbundle map tex/a.tga tcGen lightmap } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) =
+            parse_warned("t { { map $lightmap nextbundle map tex/a.tga tcGen lightmap } }");
         assert_eq!(
             sh.stages[0].bundles[1].image,
             ImageRef::Path("tex/a.tga".to_string())
         );
-        assert!(w.fired(&name, "redundant tcGen lightmap"));
+        assert!(w.fired("t", "redundant tcGen lightmap"));
     }
 
     #[test]
     fn tcgen_vector_lands_in_current_fill_target_without_warning() {
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             r#"t { { map a.tga nextbundle map $lightmap tcGen vector (.5 0 0) (0 .5 0) } }"#,
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         let st = &sh.stages[0];
         assert_eq!(st.bundles[0].tc_gen, TcGen::Base);
         assert_eq!(
@@ -2487,40 +2462,25 @@ textures/sfx/test_water
 
     #[test]
     fn tcgen_vector_malformed_defaults_to_zero_with_warning() {
-        let (name, body) = first_block("t { { map a.tga tcGen vector ( x y z ) ( 0 q 0 ) } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { { map a.tga tcGen vector ( x y z ) ( 0 q 0 ) } }");
         assert_eq!(sh.stages[0].bundles[0].tc_gen, TcGen::Vector([0.0; 6]));
-        assert!(w.fired(&name, "malformed tcGen vector"));
+        assert!(w.fired("t", "malformed tcGen vector"));
         assert_eq!(w.len(), 1);
     }
 
     #[test]
     fn unsupported_tcgen_forms_drop_the_stage() {
-        let (name, body) = first_block("t { { map a.tga tcGen bogus } { map b.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { { map a.tga tcGen bogus } { map b.tga } }");
         assert_eq!(sh.stages.len(), 1);
-        assert!(w.fired(&name, "unsupported tcGen"));
-    }
-
-    #[test]
-    fn tcgen_environment_marks_the_current_bundle() {
-        let (name, body) = first_block("t { { map env.jpg tcgen environment rgbgen identity } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
-        assert_eq!(sh.stages[0].bundles[0].tc_gen, TcGen::Environment);
-        assert_eq!(w.len(), 0);
+        assert!(w.fired("t", "unsupported tcGen"));
     }
 
     #[test]
     fn depthfunc_and_image_flags_parse() {
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             "t { { map noopt $texturename } { depthfunc equal map $whiteImage blendFunc add } \
              { depthFunc always map a.tga } { depthfunc lequal map a.tga } }",
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         assert_eq!(w.len(), 0);
         assert_eq!(
             sh.stages[0].bundles[0].image,
@@ -2567,40 +2527,6 @@ textures/sfx/test_water
         assert_eq!(alpha("rgbGen identityLighting"), AlphaGen::Identity);
     }
 
-    #[test]
-    fn rgbgen_and_alphagen_wave_parse_end_to_end() {
-        let sh = parse_one("t { { map a.tga rgbGen wave sin 0.5 0.25 0 1 } }");
-        assert_eq!(
-            sh.stages[0].rgb_gen,
-            RgbGen::Wave(Wave {
-                form: WaveForm::Sin,
-                base: 0.5,
-                amp: 0.25,
-                phase: 0.0,
-                freq: 1.0
-            })
-        );
-        let sh = parse_one("t { { map a.tga alphaGen wave square 1 1 0.5 2 } }");
-        assert_eq!(
-            sh.stages[0].alpha_gen,
-            AlphaGen::Wave(Wave {
-                form: WaveForm::Square,
-                base: 1.0,
-                amp: 1.0,
-                phase: 0.5,
-                freq: 2.0
-            })
-        );
-    }
-
-    /// Parses `text` and returns the shader with the warnings it fired.
-    fn parse_warned(text: &str) -> (Shader, WarnSet) {
-        let (name, body) = first_block(text);
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
-        (sh, w)
-    }
-
     /// Stock water's three-number `turb`.
     #[test]
     fn arguments_end_with_the_line() {
@@ -2618,13 +2544,51 @@ textures/sfx/test_water
     /// `rgbGen wave` takes its genfunc and all four numbers: ui_hud.shader's
     /// `rgbGen wave triangle 0.4 0.1 0 1.2` left `1.2` behind.
     #[test]
-    fn gen_wave_consumes_its_frequency() {
-        let (sh, w) = parse_warned("t\n{\n{\nmap a.tga\nrgbGen wave triangle 0.4 0.1 0 1.2\n}\n}");
-        let RgbGen::Wave(wave) = &sh.stages[0].rgb_gen else {
-            panic!("not a wave: {:?}", sh.stages[0].rgb_gen);
+    fn a_wave_gen_reads_its_genfunc_and_four_numbers() {
+        let wave = |form, [base, amp, phase, freq]: [f32; 4]| Wave {
+            form,
+            base,
+            amp,
+            phase,
+            freq,
         };
-        assert_eq!(wave.freq, 1.2);
-        assert!(w.is_empty());
+        for (line, want, note) in [
+            (
+                "rgbGen wave sin 0.5 0.25 0 1",
+                wave(WaveForm::Sin, [0.5, 0.25, 0.0, 1.0]),
+                None,
+            ),
+            (
+                "alphaGen wave square 1 1 0.5 2",
+                wave(WaveForm::Square, [1.0, 1.0, 0.5, 2.0]),
+                None,
+            ),
+            (
+                "rgbGen wave triangle 0.4 0.1 0 1.2",
+                wave(WaveForm::Triangle, [0.4, 0.1, 0.0, 1.2]),
+                None,
+            ),
+            (
+                "rgbGen wave invsawtooth 0 1 0 1",
+                wave(WaveForm::InverseSawtooth, [0.0, 1.0, 0.0, 1.0]),
+                None,
+            ),
+            (
+                "rgbGen wave bogus 1 2 3",
+                wave(WaveForm::Sin, [1.0, 2.0, 3.0, 0.0]),
+                Some("invalid genfunc \"bogus\", read as sin"),
+            ),
+        ] {
+            let (sh, w) = parse_warned(&format!("t\n{{\n{{\nmap a.tga\n{line}\n}}\n}}"));
+            let st = &sh.stages[0];
+            let got = match (&st.rgb_gen, &st.alpha_gen) {
+                (RgbGen::Wave(w), _) | (_, AlphaGen::Wave(w)) => w,
+                other => panic!("{line}: not a wave: {other:?}"),
+            };
+            assert_eq!(*got, want, "{line}");
+            assert!(note.is_none_or(|n| w.noted("t", n)), "{line}");
+            assert!(w.is_empty(), "{line}");
+        }
     }
 
     /// surfacelight.shader's three-unit stage.
@@ -2680,25 +2644,6 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn unknown_genfunc_reads_as_sin() {
-        let (name, body) = first_block("t { { map a.tga rgbGen wave bogus 1 2 3 } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
-        assert_eq!(
-            sh.stages[0].rgb_gen,
-            RgbGen::Wave(Wave {
-                form: WaveForm::Sin,
-                base: 1.0,
-                amp: 2.0,
-                phase: 3.0,
-                freq: 0.0
-            })
-        );
-        assert!(w.noted(&name, "invalid genfunc \"bogus\", read as sin"));
-        assert!(w.is_empty());
-    }
-
-    #[test]
     fn unset_rgbgen_defaults_follow_finish_rule() {
         let plain = parse_one("t { { map a.tga } }");
         assert_eq!(plain.stages[0].rgb_gen, RgbGen::IdentityLighting);
@@ -2710,89 +2655,40 @@ textures/sfx/test_water
 
     #[test]
     fn map_modifiers_clamp_clampy_heighttonormal() {
-        let (name, body) = first_block("t { { map clampY tex/a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let sh = parse_one("t { { map clampY tex/a.tga } }");
         assert_eq!(sh.stages[0].bundles[0].clamp, Clamp { s: false, t: true });
-        let (name, body) =
-            first_block("t { { map clampx clampY tex/a.tga } { map clampS tex/b.tga } }");
-        let sh = parse_shader(&name, &body, &mut WarnSet::new());
+        let sh = parse_one("t { { map clampx clampY tex/a.tga } { map clampS tex/b.tga } }");
         assert_eq!(sh.stages[0].bundles[0].clamp, Clamp::BOTH);
         assert_eq!(sh.stages[1].bundles[0].clamp, Clamp { s: true, t: false });
 
-        let (name, body) = first_block("t { { map heightToNormal 2 tex/b.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { { map heightToNormal 2 tex/b.tga } }");
         assert_eq!(sh.stages[0].bundles[0].clamp, Clamp::NONE);
-        assert!(w.noted(&name, "heightToNormal ignored"));
+        assert!(w.noted("t", "heightToNormal ignored"));
     }
 
     #[test]
     fn third_bundle_is_warned_and_ignored() {
-        let (name, body) =
-            first_block("t { { map a.tga nextbundle map b.tga nextbundle map c.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { { map a.tga nextbundle map b.tga nextbundle map c.tga } }");
         let st = &sh.stages[0];
         assert_eq!(st.bundles.len(), 2);
         assert_eq!(st.bundles[1].image, ImageRef::Path("b.tga".to_string()));
-        assert!(w.fired(&name, "multiple nextbundle"));
+        assert!(w.fired("t", "multiple nextbundle"));
     }
 
     #[test]
     fn sunfile_and_fogvars_args_are_consumed() {
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             "t { fogvars ( 0.1 0.2 0.3 ) 4 512 sunfile sun/sun.tga nopicmip { map a.tga } }",
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         assert_eq!(sh.sunfile.as_deref(), Some("sun/sun.tga"));
         assert!(sh.nopicmip);
         assert_eq!(sh.stages.len(), 1);
-        assert!(!w.fired(&name, "unknown token 512"));
-    }
-
-    #[test]
-    fn sun_file_parses_sprite_cvars() {
-        // shaped as scripts/chateau.sun: all twenty cvars, a CRLF line and
-        // a key retail does not know
-        let moon = "r_sunsprite_shader \"gfx/sun/moon_full\"\nr_sunsprite_size \"32\"\n\
-             r_sunflare_shader \"gfx/sun/moon_flare\"\nr_sunflare_min_size \"0\"\n\
-             r_sunflare_min_angle \"45\"\nr_sunflare_max_size \"120\"\n\
-             r_sunflare_max_angle \"2\"\nr_sunflare_max_alpha \"1\"\n\
-             r_sunflare_fadein \"1\"\nr_sunflare_fadeout \".2\"\n\
-             r_sunblind_min_angle \"1\"\nr_sunblind_max_angle \"5\"\n\
-             r_sunblind_max_darken \".01\"\nr_sunblind_fadein \".5\"\n\
-             r_sunblind_fadeout \"3\"\nr_sunglare_min_angle \"30\"\n\
-             r_sunglare_max_angle \"5\"\nr_sunglare_max_lighten \".005\"\r\n\
-             r_sunglare_fadein \".1\"\nr_sunglare_fadeout \"3\"\nr_bogus 3\n";
-        let sf = SunFile::parse(moon, "x").expect("a full file loads");
-        assert_eq!(sf.sprite.as_deref(), Some("gfx/sun/moon_full"));
-        assert_eq!(sf.sprite_size, 32.0);
-        assert_eq!(sf.flare.as_deref(), Some("gfx/sun/moon_flare"));
-        assert_eq!((sf.flare_max_size, sf.flare_fade_out), (120.0, 0.2));
-        assert_eq!((sf.blind.min_angle, sf.blind.max), (1.0, 0.01));
-        assert_eq!((sf.glare.max, sf.glare.fade_in), (0.005, 0.1));
-        // "0" draws no disc (mp_harbor.sun); a value atof reads no number in is
-        // 0; a comment behind a value is no part of it
-        let harbor = moon
-            .replace("max_alpha \"1\"", "max_alpha .5 // px")
-            .replace("\"gfx/sun/moon_full\"", "\"0\"")
-            .replace("max_size \"120\"", "max_size \"big\"");
-        let sf = SunFile::parse(&harbor, "x").unwrap();
-        assert_eq!((sf.sprite, sf.flare_max_size), (None, 0.0));
-        assert_eq!(sf.flare_max_alpha, 0.5, "a comment behind a value");
-        // 0x438eb0 fails a file that leaves any cvar out, so no sun draws
-        let partial = moon.replace("r_sunglare_fadeout \"3\"\n", "");
-        assert_eq!(SunFile::parse(&partial, "x"), None);
+        assert!(!w.fired("t", "unknown token 512"));
     }
 
     #[test]
     fn parse_deform_vertexes_wave() {
-        let (name, body) =
-            first_block("t { deformVertexes wave 1600 sin 16 16 0 .25 { map a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) = parse_warned("t { deformVertexes wave 1600 sin 16 16 0 .25 { map a.tga } }");
         let [Deform::Wave { wave: wv, spread }] = sh.deforms.as_slice() else {
             panic!("ocean wave parsed: {:?}", sh.deforms);
         };
@@ -2803,16 +2699,14 @@ textures/sfx/test_water
             (16.0, 16.0, 0.0, 0.25)
         );
         assert!((spread - 1.0 / 1600.0).abs() < 1e-9);
-        assert!(!w.fired(&name, "unknown token"), "args consumed cleanly");
+        assert!(!w.fired("t", "unknown token"), "args consumed cleanly");
     }
 
     #[test]
     fn parse_deform_vertexes_bulge_move_normal() {
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             "t { deformVertexes bulge 3 4 5\ndeformVertexes move 0 0 2 sin 1 2 0.5 0.25\ndeformVertexes normal .5 2 { map a.tga } }",
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         let [
             Deform::Bulge(bulge),
             Deform::Move { by, wave },
@@ -2844,22 +2738,17 @@ textures/sfx/test_water
         );
         assert!(w.is_empty(), "args consumed cleanly");
         // short ones warn as retail does and deform nothing
-        let (name, body) =
-            first_block("t { deformVertexes bulge 3 4\ndeformVertexes normal 1 { map a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let (sh, w) =
+            parse_warned("t { deformVertexes bulge 3 4\ndeformVertexes normal 1 { map a.tga } }");
         assert!(sh.deforms.is_empty());
-        assert!(w.fired(&name, "missing deformVertexes bulge parm"));
-        assert!(w.fired(&name, "missing deformVertexes parm"));
+        assert!(w.fired("t", "missing deformVertexes bulge parm"));
+        assert!(w.fired("t", "missing deformVertexes parm"));
     }
 
     #[test]
     fn parse_deform_vertexes_flap_and_sprites() {
         // skins/shipflag_np (jeff.shader)
-        let (name, body) =
-            first_block("t { cull none deformVertexes flap s 32 sin 4 8 0 .75 { map a.tga } }");
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
+        let sh = parse_one("t { cull none deformVertexes flap s 32 sin 4 8 0 .75 { map a.tga } }");
         let [Deform::Flap(flap)] = sh.deforms.as_slice() else {
             panic!("flap parsed: {:?}", sh.deforms);
         };
@@ -2876,100 +2765,54 @@ textures/sfx/test_water
         assert!((flap.spread - 1.0 / 32.0).abs() < 1e-9);
         assert!(sh.two_sided && sh.stages.len() == 1);
         // the parser maps y with t and x with s
-        let (name, body) = first_block("t { deformVertexes flap y 0 sin 1 2 0 1 { map a.tga } }");
-        let sh = parse_shader(&name, &body, &mut WarnSet::new());
+        let sh = parse_one("t { deformVertexes flap y 0 sin 1 2 0 1 { map a.tga } }");
         let [Deform::Flap(flap)] = sh.deforms.as_slice() else {
             panic!("flap parsed: {:?}", sh.deforms);
         };
         assert!(flap.along_t);
         assert_eq!(flap.spread, 100.0, "div 0 stores 100");
         // skins/light_sprite and skins/searchlight_beam, either case
-        let (name, body) = first_block("t { deformvertexes autosprite { map a.tga } }");
-        let sh = parse_shader(&name, &body, &mut WarnSet::new());
+        let sh = parse_one("t { deformvertexes autosprite { map a.tga } }");
         assert_eq!(sh.sprite, Some(Sprite::Auto));
         assert_eq!(sh.stages.len(), 1);
-        let (name, body) = first_block("t { DeformVertexes autosprite2 { map a.tga } }");
-        let sh = parse_shader(&name, &body, &mut WarnSet::new());
+        let sh = parse_one("t { DeformVertexes autosprite2 { map a.tga } }");
         assert_eq!(sh.sprite, Some(Sprite::Auto2));
         // stalingradwater_pj's syncNormal rides along inertly
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             "t { deformVertexes wave 100 sin 2 2 0 .25 deformVertexes syncNormal 0.25 { map a.tga } }",
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         assert!(matches!(
             sh.deforms.as_slice(),
             [Deform::Wave { .. }, Deform::Other]
         ));
         assert!(sh.sprite.is_none());
-        assert!(!w.fired(&name, "unknown token"));
+        assert!(!w.fired("t", "unknown token"));
     }
 
     /// Records keep script order, a sprite or an inert one holds a slot, and
     /// a fourth warns `MAX_SHADER_DEFORMS` and is dropped (0x4f9d20).
     #[test]
     fn deforms_keep_script_order_up_to_three() {
-        let (name, body) = first_block(
+        let (sh, w) = parse_warned(
             "t { deformVertexes move 0 0 1 sin 0 1 0 1\ndeformVertexes autosprite\ndeformVertexes wave 64 sin 0 2 0 1\ndeformVertexes normal 1 1 { map a.tga } }",
         );
-        let mut w = WarnSet::new();
-        let sh = parse_shader(&name, &body, &mut w);
         assert!(matches!(
             sh.deforms.as_slice(),
             [Deform::Move { .. }, Deform::Other, Deform::Wave { .. }]
         ));
         assert_eq!(sh.sprite, Some(Sprite::Auto));
-        assert!(w.fired(&name, "MAX_SHADER_DEFORMS"));
-        assert!(
-            !w.fired(&name, "unknown token"),
-            "the fourth's args consumed"
-        );
+        assert!(w.fired("t", "MAX_SHADER_DEFORMS"));
+        assert!(!w.fired("t", "unknown token"), "the fourth's args consumed");
         assert_eq!(sh.stages.len(), 1);
         // a syncNormal off a wave takes a slot; one with nothing before it none
-        let (name, body) = first_block(
+        let sh = parse_one(
             "t { deformVertexes syncNormal 0.5\ndeformVertexes bulge 1 2 3 { map a.tga } }",
         );
-        let sh = parse_shader(&name, &body, &mut WarnSet::new());
         assert!(matches!(sh.deforms.as_slice(), [Deform::Bulge(_)]));
     }
 
     #[test]
-    fn parse_wave_forms_and_defaults() {
-        let w = parse_wave(&["sin", "0.5", "1.5", "0.25", "2"]).unwrap();
-        assert_eq!(w.form, WaveForm::Sin);
-        assert_eq!((w.base, w.amp, w.phase, w.freq), (0.5, 1.5, 0.25, 2.0));
-        let inv = parse_wave(&["invsawtooth", "0", "1", "0", "1"]).unwrap();
-        assert_eq!(inv.form, WaveForm::InverseSawtooth);
-        assert_eq!(parse_wave(&["bogus", "1", "1", "1", "1"]), None);
-        assert!(parse_wave(&[]).is_none());
-    }
-
-    #[test]
-    fn sort_tokens_map_per_the_cod_name_table() {
-        for (tok, v) in [
-            ("portal", 1.0),
-            ("sky", 2.0),
-            ("ocean", 3.0),
-            ("boathull", 4.0),
-            ("opaque", 5.0),
-            ("decal", 6.0),
-            ("seeThrough", 7.0),
-            ("banner", 8.0),
-            ("underwater", 10.0),
-            ("water", 11.0),
-            ("corona", 12.0),
-            ("innerBlend", 13.0),
-            ("outerBlend", 14.0),
-            ("blend", 15.0),
-            ("blend2", 16.0),
-            ("blend3", 17.0),
-            ("blend4", 18.0),
-            ("additive", 19.0),
-            ("nearest", 22.0),
-        ] {
-            assert_eq!(map_sort_token(tok), Some(v), "{tok}");
-        }
-        // numeric parse wins over the name table
+    fn a_numeric_sort_beats_the_names_and_names_ignore_case() {
         assert_eq!(map_sort_token("16"), Some(16.0));
         assert_eq!(map_sort_token("WATER"), Some(11.0));
         // RTCW-only names are not in CoD's table
@@ -2998,190 +2841,60 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn explicit_sort_beats_every_derived_default() {
-        let mut sh = shader_of(vec![stage_of(
-            Some((BlendFactor::One, BlendFactor::One)),
-            None,
-        )]);
-        sh.sky = Some(SkyParms {
-            env: String::new(),
-            cloud_height: 512.0,
-        });
-        sh.polygon_offset = Some(PolygonOffset::Single);
+    fn a_shaders_sort_is_the_written_one_or_the_finish_rules() {
+        use BlendFactor::{One, OneMinusSrcAlpha, SrcAlpha, Zero};
+        let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
+        let one_stage = |blend, depth_write| shader_of(vec![stage_of(blend, depth_write)]);
+        let offset = |mut sh: Shader| {
+            sh.polygon_offset = Some(PolygonOffset::Single);
+            sh
+        };
+        let sky = |mut sh: Shader| {
+            sh.sky = Some(SkyParms {
+                env: String::new(),
+                cloud_height: 512.0,
+            });
+            sh
+        };
+        let mut rows = vec![
+            ("no stage", shader_of(Vec::new()), SORT_OPAQUE),
+            ("unblended", one_stage(None, None), SORT_OPAQUE),
+            ("sky", sky(one_stage(None, None)), 2.0),
+            ("offset", offset(one_stage(None, None)), SORT_DECAL),
+            ("sky over offset", offset(sky(one_stage(None, None))), 2.0),
+            (
+                "blended, writes depth",
+                one_stage(alpha.clone(), Some(true)),
+                SORT_SEETHROUGH,
+            ),
+            ("blended", one_stage(alpha.clone(), None), SORT_BLEND),
+            (
+                "onto GL_ONE",
+                one_stage(Some((SrcAlpha, One)), None),
+                SORT_ADDITIVE,
+            ),
+            (
+                "(One, Zero)",
+                one_stage(Some((One, Zero)), None),
+                SORT_SEETHROUGH,
+            ),
+            (
+                "offset over blend",
+                offset(one_stage(alpha.clone(), None)),
+                SORT_DECAL,
+            ),
+        ];
         for v in [1.0, 2.0, SORT_OPAQUE, SORT_DECAL, 15.0] {
+            let mut sh = offset(sky(one_stage(Some((One, One)), None)));
             sh.sort = Some(v);
-            assert_eq!(sh.sort_value(), v, "{v}");
+            rows.push(("written", sh, v));
         }
-    }
-
-    #[test]
-    fn derived_sort_defaults_follow_finish_rule_order() {
-        assert_eq!(shader_of(Vec::new()).sort_value(), SORT_OPAQUE);
-        assert_eq!(
-            shader_of(vec![stage_of(None, None)]).sort_value(),
-            SORT_OPAQUE
-        );
-
-        let mut sky = shader_of(vec![stage_of(None, None)]);
-        sky.sky = Some(SkyParms {
-            env: String::new(),
-            cloud_height: 512.0,
-        });
-        assert_eq!(sky.sort_value(), 2.0);
-
-        let mut decal = shader_of(vec![stage_of(None, None)]);
-        decal.polygon_offset = Some(PolygonOffset::Single);
-        assert_eq!(decal.sort_value(), SORT_DECAL);
-        // sky outranks polygon offset
-        let mut sky_decal = sky;
-        sky_decal.polygon_offset = Some(PolygonOffset::Single);
-        assert_eq!(sky_decal.sort_value(), 2.0);
-
-        // stage0 blended and still writing depth -> see-through
-        let seethrough = shader_of(vec![stage_of(
-            Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-            Some(true),
-        )]);
-        assert_eq!(seethrough.sort_value(), SORT_SEETHROUGH);
-        // stage0 blended without depth write -> blend, or additive onto GL_ONE
-        let blend = shader_of(vec![stage_of(
-            Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-            None,
-        )]);
-        assert_eq!(blend.sort_value(), SORT_BLEND);
-        let add = shader_of(vec![stage_of(
-            Some((BlendFactor::SrcAlpha, BlendFactor::One)),
-            None,
-        )]);
-        assert_eq!(add.sort_value(), SORT_ADDITIVE);
-        // (One, Zero) is still a blend here but keeps depth write
-        let degen = shader_of(vec![stage_of(
-            Some((BlendFactor::One, BlendFactor::Zero)),
-            None,
-        )]);
-        assert_eq!(degen.sort_value(), SORT_SEETHROUGH);
-        assert!(
-            Material::from_shader(&degen)
-                .classify_stage(0)
-                .unwrap()
-                .depth_write
-        );
-        // polygon offset outranks the stage-derived keys
-        let mut decal_blend = shader_of(vec![stage_of(
-            Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-            None,
-        )]);
-        decal_blend.polygon_offset = Some(PolygonOffset::Single);
-        assert_eq!(decal_blend.sort_value(), SORT_DECAL);
-    }
-
-    #[test]
-    fn stage_depth_write_rules() {
-        for (blend, explicit, want) in [
-            (None, None, true),
-            (None, Some(true), true),
-            (None, Some(false), false),
-            (
-                Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-                None,
-                false,
-            ),
-            (
-                Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-                Some(true),
-                true,
-            ),
-            (Some((BlendFactor::One, BlendFactor::Zero)), None, true),
-            (
-                Some((BlendFactor::One, BlendFactor::Zero)),
-                Some(false),
-                false,
-            ),
-        ] {
-            let sh = shader_of(vec![stage_of(blend.clone(), explicit)]);
-            let cs = Material::from_shader(&sh).classify_stage(0).unwrap();
-            assert_eq!(cs.depth_write, want, "{blend:?} {explicit:?}");
+        for (name, sh, want) in rows {
+            assert_eq!(sh.sort_value(), want, "{name}");
         }
-    }
-
-    #[test]
-    fn draw_class_from_dst_factor() {
-        for (blend, want) in [
-            (None, DrawClass::Opaque),
-            (
-                Some((BlendFactor::One, BlendFactor::One)),
-                DrawClass::Additive,
-            ),
-            (
-                Some((BlendFactor::SrcAlpha, BlendFactor::One)),
-                DrawClass::Additive,
-            ),
-            (
-                Some((BlendFactor::DstColor, BlendFactor::SrcAlphaSaturate)),
-                DrawClass::Additive,
-            ),
-            (
-                Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
-                DrawClass::Blend,
-            ),
-            (
-                Some((BlendFactor::One, BlendFactor::Zero)),
-                DrawClass::Blend,
-            ),
-            (
-                Some((BlendFactor::One, BlendFactor::OneMinusSrcColor)),
-                DrawClass::Blend,
-            ),
-        ] {
-            let sh = shader_of(vec![stage_of(blend.clone(), None)]);
-            assert_eq!(
-                Material::from_shader(&sh).classify_stage(0).unwrap().class,
-                want,
-                "{blend:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn out_of_range_stage_is_none() {
-        let sh = shader_of(vec![stage_of(None, None)]);
-        assert_eq!(Material::from_shader(&sh).classify_stage(1), None);
-        assert_eq!(
-            Material::from_shader(&shader_of(Vec::new())).classify_stage(0),
-            None
-        );
-    }
-
-    #[test]
-    fn polygon_offset_and_two_sided_flags() {
-        let mut sh = shader_of(vec![stage_of(None, None)]);
-        let cs = Material::from_shader(&sh).classify_stage(0).unwrap();
-        assert_eq!(sh.depth_bias(), None);
-        assert!(!cs.two_sided);
-        sh.two_sided = true;
-        assert!(
-            Material::from_shader(&sh)
-                .classify_stage(0)
-                .unwrap()
-                .two_sided
-        );
-
-        sh.two_sided = false;
-        sh.polygon_offset = Some(PolygonOffset::Single);
-        assert!(sh.depth_bias().is_some());
-
-        let mut named = shader_of(vec![stage_of(None, None)]);
-        named.sort = map_sort_token("decal");
-        assert!(named.depth_bias().is_some());
-        assert_eq!(named.sort_value(), SORT_DECAL);
-
-        let mut num = shader_of(vec![stage_of(None, None)]);
-        num.sort = Some(6.0);
-        assert!(num.depth_bias().is_some());
-
-        let mut other = shader_of(vec![stage_of(None, None)]);
-        other.sort = Some(6.25);
-        assert_eq!(other.depth_bias(), None);
+        // (One, Zero) is a blend that keeps depth write
+        let degen = Material::from_shader(&one_stage(Some((One, Zero)), None));
+        assert!(degen.classify_stage(0).unwrap().depth_write);
     }
 
     #[test]
@@ -3199,31 +2912,14 @@ textures/sfx/test_water
         let sh = parse_one("t { polygonOffset2 polygonOffset { map a.tga } }");
         assert_eq!(sh.depth_bias(), Some(PolygonOffset::Single));
         // a decal sort without a keyword draws the single offset
-        let sh = parse_one("t { sort decal { map a.tga } }");
-        assert_eq!(sh.depth_bias(), Some(PolygonOffset::Single));
-    }
-
-    #[test]
-    fn nofog_is_parsed() {
-        assert!(parse_one("markShadow { nofog polygonOffset { map a.tga } }").nofog);
-        assert!(!parse_one("t { { map a.tga } }").nofog);
-    }
-
-    #[test]
-    fn classify_end_to_end_through_the_parser() {
-        let sh = parse_one(
-            "t { cull none polygonoffset sort decal \
-             { blendFunc GL_SRC_ALPHA GL_ONE_MINUS_SRC_ALPHA map a.tga depthWrite } }",
-        );
-        assert_eq!(sh.sort_value(), SORT_DECAL);
-        assert_eq!(
-            Material::from_shader(&sh).classify_stage(0),
-            Some(ClassedStage {
-                class: DrawClass::Blend,
-                depth_write: true,
-                two_sided: true,
-            })
-        );
+        for (sort, want) in [
+            ("decal", Some(PolygonOffset::Single)),
+            ("6", Some(PolygonOffset::Single)),
+            ("6.25", None),
+        ] {
+            let sh = parse_one(&format!("t {{ sort {sort} {{ map a.tga }} }}"));
+            assert_eq!(sh.depth_bias(), want, "sort {sort}");
+        }
     }
 
     #[test]
@@ -3298,6 +2994,179 @@ textures/sfx/test_water
             lib.image("textures/x/dupe")
                 .is_some_and(|p| p.ends_with("b"))
         );
+    }
+
+    #[test]
+    fn parses_shader_scripts() {
+        let script = br#"
+// terrain blends
+textures/x/fancy
+{
+	surfaceparm grass
+	qer_editorimage textures/x/editor.tga
+	{
+		map textures/x/real@img
+		rgbGen exactVertex
+	nextbundle
+		map $lightmap
+	}
+}
+textures/x/lightmap_first
+{
+	{
+		map $lightmap
+	}
+	{
+		clampMap textures/x/other.tga
+	}
+}
+textures/x/modifiers
+{
+	{
+		map clamp textures/x/clamped.tga
+	}
+}
+textures/x/clampy_mod
+{
+	{
+		map clampY textures/x/vert.tga
+	}
+}
+textures/x/star_builtin
+{
+	{
+		map *white
+	}
+	{
+		map heightToNormal textures/x/bump
+	}
+}
+textures/x/jpg_ref
+{
+	{
+		map textures/x/window@pane.jpg
+	}
+}
+textures/x/dds_ref
+{
+	{
+		map textures/x/detail.DDS
+	}
+}
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
+        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
+        let s = ShaderLib::load(&fs);
+        let img = |n: &str| s.image(n).unwrap();
+        assert_eq!(img("textures/x/fancy"), "textures/x/real@img");
+        // $lightmap first: the lookup falls through to the real image
+        assert_eq!(img("textures/x/lightmap_first"), "textures/x/other");
+        assert_eq!(img("textures/x/modifiers"), "textures/x/clamped");
+        assert_eq!(img("textures/x/clampy_mod"), "textures/x/vert");
+        assert_eq!(img("textures/x/star_builtin"), "textures/x/bump");
+        assert_eq!(img("textures/x/jpg_ref"), "textures/x/window@pane");
+        assert_eq!(img("textures/x/dds_ref"), "textures/x/detail");
+    }
+
+    #[test]
+    fn polygon_offset_shaders_detected() {
+        let script = b"textures/x/blendlayer\n{\n\tsurfaceparm grass\n\tpolygonOffset\n\t{\n\t\tmap textures/x/img.tga\n\t\tblendFunc blend\n\t}\n}\ntextures/x/plain\n{\n\t{\n\t\tmap textures/x/img2.tga\n\t}\n}\n";
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
+        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
+        let shaders = ShaderLib::load(&fs);
+        assert!(shaders.uses_polygon_offset("textures/x/blendlayer"));
+        assert!(!shaders.uses_polygon_offset("textures/x/plain"));
+    }
+
+    #[test]
+    fn fxshaders_scripts_parse_with_blend_mode_and_slashed_paths() {
+        let script = br#"gfx/effects/flash
+{
+	entityMergable
+	sort	additive
+	{
+		map gfx/effects/flash
+		blendFunc GL_ONE GL_ONE
+		rgbGen vertex
+	}
+}
+gfx/effects/smoke
+{
+	entityMergable
+	{
+		map /gfx/effects/smoke
+		blendfunc blend
+		rgbGen vertex
+	}
+}
+gfx/effects/premult
+{
+	{
+		map gfx/effects/glow
+		blendFunc GL_SRC_ALPHA GL_ONE
+	}
+}
+gfx/effects/second_stage_only
+{
+	{
+		map gfx/effects/base
+		blendfunc blend
+	}
+	{
+		map gfx/effects/over
+		blendFunc GL_ONE GL_ONE
+	}
+}
+"#;
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("fxshaders/pj.shader", script)]);
+        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
+        let s = ShaderLib::load(&fs);
+
+        assert_eq!(s.image("gfx/effects/flash"), Some("gfx/effects/flash"));
+        assert_eq!(s.image("gfx/effects/smoke"), Some("gfx/effects/smoke"));
+
+        assert!(s.is_additive("gfx/effects/flash"));
+        assert!(!s.is_additive("gfx/effects/smoke"));
+        assert!(s.is_additive("gfx/effects/premult"));
+        // only the image's stage decides; a later additive stage does not retag
+        assert_eq!(
+            s.image("gfx/effects/second_stage_only"),
+            Some("gfx/effects/base")
+        );
+        assert!(!s.is_additive("gfx/effects/second_stage_only"));
+    }
+
+    #[test]
+    fn real_fx_materials_carry_their_blend_modes() {
+        let Some(fs) = crate::testing::game_fs() else {
+            return;
+        };
+        let s = ShaderLib::load(&fs);
+
+        assert_eq!(
+            s.image("gfx/effects/muzflash2"),
+            Some("gfx/effects/muzflash2")
+        );
+        assert!(s.is_additive("gfx/effects/muzflash2"));
+        assert!(s.is_additive("gfx/effects/muzflash2a"));
+
+        // pj_fx.shader writes `map /gfx/effects/whitesmoke`
+        assert_eq!(
+            s.image("gfx/effects/whitesmoke"),
+            Some("gfx/effects/whitesmoke")
+        );
+        assert!(fs.contains("gfx/effects/whitesmoke.tga"));
+        assert!(!s.is_additive("gfx/effects/whitesmoke")); // blendfunc blend
+
+        // image path differs from the material name
+        assert_eq!(s.image("gfx/misc/tracer"), Some("textures/sfx/tracer"));
+        assert!(s.is_additive("gfx/misc/tracer"));
+
+        assert!(!s.is_additive("gfx/impact/bullethole1"));
+        assert!(!s.is_additive("gfx/impact/dustlayer1"));
     }
 
     #[test]

@@ -2296,10 +2296,12 @@ pub(super) mod tests {
         };
         let camera = camera_layout(&device);
         let tables = Tables::new(&device, &queue);
+        eprintln!("LIT_REGS casters");
+        let sun = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
         let tex = super::super::TexSamplers::new(&device, &textures.filter);
-        let vm = super::super::dynamic::create_vm_pass(&device, &tex);
+        let vm = super::super::dynamic::create_vm_pass(&device, &tex, &sun);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
             &queue,
@@ -2310,8 +2312,6 @@ pub(super) mod tests {
             textures,
             wgpu::Face::Back,
         );
-        eprintln!("LIT_REGS casters");
-        let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS end");
     }
 
@@ -3070,13 +3070,15 @@ pub(super) mod tests {
         }
     }
 
-    /// Technique 9, `lm_sm_sun_r0c0_sm3.hlsl` (cod4-world.md 3.6). At the
-    /// shadow's edge half the taps fall in it.
+    /// Techniques 9 and 11, `lm_hsm_sun_r0c0_sm3.hlsl` and `lm_hsm_spot_r0c0_sm3.hlsl`
+    /// (cod4-world.md 3.6.2). At the shadow's edge part of the taps fall in it.
     #[test]
-    fn cod4_floor_takes_the_sun_shadow_map_as_the_hlsl_does() {
+    fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         use crate::cod4_sunshadow::SunShadowPass;
         use vcod_cod4::sunshadow::{self, PARTITION, View};
-        use vcod_common::mapworld::{MapSun, Model, SunCaster, TriangleSoup};
+        use vcod_common::mapworld::{
+            MapSun, Model, ModelLightSource, SpotCasters, SunCaster, TriangleSoup,
+        };
         use vcod_common::material::{Cod4Light, Cod4Lit};
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
@@ -3113,7 +3115,26 @@ pub(super) mod tests {
         });
         let mut verts = quad(-512.0, 512.0, 0.0).to_vec();
         verts.extend(quad(-512.0, 0.0, 32.0));
+        let spot = ModelLightSource {
+            spot: true,
+            can_shadow: true,
+            origin: [38.4, 0.0, 160.0],
+            inv_radius: 1.0 / 400.0,
+            colour: [1.0; 3],
+            dir: [0.0, 0.0, 1.0],
+            spot_factors: [2.5, -1.75, 0.0],
+            attenuation: vec![[255; 4]; 32],
+        };
         let bsp = MapWorld {
+            model_lights: vec![None, None, Some(spot.clone())],
+            spot_casters: vec![
+                SpotCasters::default(),
+                SpotCasters::default(),
+                SpotCasters {
+                    soups: vec![1],
+                    static_lods: Vec::new(),
+                },
+            ],
             lightmap_basis: vec![LightmapBasis {
                 coeffs: [
                     [0, 0, 0, 130].repeat(512 * 512),
@@ -3175,7 +3196,9 @@ pub(super) mod tests {
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = builder.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
+        let [bind, spot_bind] = [1u8, 2].map(|light| {
+            builder.bind_in(&fs, &mut views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE)
+        });
         let world = builder.finish(&tangent_stream(&bsp, verts.len()));
         let rec = lit_records(&device, &queue, &mut tables);
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3224,6 +3247,16 @@ pub(super) mod tests {
                 (None, &cf),
                 (view_proj, eye, fwd, crate::camera::Z_NEAR),
                 to_sun,
+                &Default::default(),
+            );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
                 &Default::default(),
             );
             // the atlas as written, whole (a depth copy takes no part): the
@@ -3277,6 +3310,16 @@ pub(super) mod tests {
                 to_sun,
                 &Default::default(),
             );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
+                &Default::default(),
+            );
             assert_eq!(pass.sun_redraws(), redraws, "a still view redrew");
             let first = atlas;
             let width = PARTITION + crate::cod4_spotshadow::TILE;
@@ -3315,22 +3358,22 @@ pub(super) mod tests {
                 bytemuck::cast_slice(&readback.slice(..).get_mapped_range().unwrap()).to_vec();
             assert!(first == atlas, "the cached atlas differs");
 
-            let cam = camera_group_sun(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(view_proj, eye, None),
-                Some(&pass),
-            );
-            let px = centre_texel(&device, &queue, |p| {
-                p.set_pipeline(world.pipeline(&bind, false));
-                p.set_bind_group(0, &cam, &[]);
-                p.set_bind_group(1, &tables.group, &[]);
-                p.set_vertex_buffer(0, vbuf.slice(..));
-                p.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(0..6, 0, rec(&bind));
+            let [open, shadowed] = [None, Some(&pass)].map(|maps| {
+                let bytes = camera_bytes(view_proj, eye, None);
+                camera_group_sun(&device, &queue, &camera, &bytes, maps)
             });
+            let floor = |cam: &wgpu::BindGroup, bind: &LitBind| {
+                centre_texel(&device, &queue, |p| {
+                    p.set_pipeline(world.pipeline(bind, false));
+                    p.set_bind_group(0, cam, &[]);
+                    p.set_bind_group(1, &tables.group, &[]);
+                    p.set_vertex_buffer(0, vbuf.slice(..));
+                    p.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                    p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    p.draw_indexed(0..6, 0, rec(bind));
+                })
+            };
+            let px = floor(&shadowed, &bind);
 
             // the centre texel's floor point, clip (0.125, -0.125)
             let inv = view_proj.inverse();
@@ -3356,12 +3399,33 @@ pub(super) mod tests {
             for k in 0..3 {
                 assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
             }
-            seen.push(vis);
+            // technique 11's: the same test on the light's tile of its own map
+            let v = crate::cod4_spotshadow::light_view(&spot, 0);
+            let s = v.lookup * p.extend(1.0);
+            let [a, b, c, d] = crate::cod4_spotshadow::PIXEL_ADJUST;
+            let (xy, zw) = (glam::Vec2::new(a, b), glam::Vec2::new(c, d));
+            let spot_vis = sunshadow::pcf(
+                s.truncate().truncate() / s.w,
+                s.z * v.inv_far,
+                [xy, -xy, zw, -zw],
+                glam::Vec2::new(512.0, 2048.0),
+                |x, y| atlas[(y * width + PARTITION + x) as usize],
+            );
+            let (lit, px) = (floor(&open, &spot_bind), floor(&shadowed, &spot_bind));
+            eprintln!("the spot's visibility {spot_vis}, got {px:?} of {lit:?}");
+            assert!(lit[0] > 100, "{lit:?}");
+            for k in 0..3 {
+                let want = spot_vis * f32::from(lit[k]);
+                assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
+            }
+            seen.push([vis, spot_vis]);
         }
         // the slab shades its side of the floor and leaves the other lit,
-        // and the taps part on its edge
-        assert_eq!(&seen[..2], &[0.0, 1.0]);
-        assert!(seen[2] > 0.0 && seen[2] < 1.0, "{seen:?}");
+        // and the taps part on its edge, between the quarters point taps give
+        assert_eq!(&seen[..2], &[[0.0; 2], [1.0; 2]]);
+        for part in seen[2].map(|vis| vis * 4.0) {
+            assert!((part - part.round()).abs() > 0.1, "{seen:?}");
+        }
     }
 
     /// Techniques 12 (omni), 10 (spot), 8 (sun) and 7 (none) against

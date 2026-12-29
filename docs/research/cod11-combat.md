@@ -4000,7 +4000,7 @@ list below. INFERRED: the numbering and every condition in it.
     no spawn writes, so the map's origin, and `Cmd_Kill_f`, which passes
     `self` three times (0x49608..0x4960a), reads his own yaw.
     vcod: `builtins::combat::dead_yaw` on the entities, through
-    `builtins::math::vectoyaw` (`a_death_faces_what_player_die_reads`).
+    `vcod_common::pmove::vectoyaw` (`a_death_faces_what_player_die_reads`).
 12. `client->ps.viewangles` takes `self->angles`. INFERRED: those are
     (0, view yaw, 0), which `ClientThink_real`'s tail writes after every
     cmd (`cod11-gametypes-re-bel.md` 8.6), so the corpse's view loses its

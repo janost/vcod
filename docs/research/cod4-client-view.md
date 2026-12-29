@@ -1055,9 +1055,14 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     `(1.4 or 3.6 * 480 / height / nearBlur) ^ r_dof_bias`, the lerp
     scale `(-1/s, -1/(m-s), -1/(1-m), 1/(1-m))` and bias `(1, m/(m-s),
     1/(1-m), -m/(1-m))`.
-- `floatZ` under the view model's slice of the depth range (0..0.2) reads the
-  gun's depth off its own planes, negated, so in vcod a world surface nearer
-  than 5 units reads as the gun.
+- The view model draws in the depth range 0..1/64 and the scene in 1/64..1
+  (0x631fb0; the float at 0x70aed0), so no grass blade or wall covers the
+  gun. VERIFIED (the code). vcod's scene keeps 0..1 and the gun takes
+  0..1/4096 of a float depth buffer: what stands within 0.001 units of the
+  near plane at 4 can still cover it.
+- `floatZ` under the view model's slice reads the gun's depth off its own
+  planes, negated, so in vcod a world surface within that 0.001 reads as the
+  gun.
 - Left out: the aim assist targets' ranges, the killcam's hold
   (`CG_KillCamEntityEnabled`), `r_dof_tweak` and its dvars, the
   traced entities. The look is pending a hand check.

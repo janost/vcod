@@ -146,10 +146,7 @@ mod tests {
 
     #[test]
     fn the_banner_draws_in_style_6() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = crate::hud::hudelem::tests::test_fonts();
         let v = Virtual::new((1280.0, 960.0));
         let loc = Localized::default();
         let mut t = MatchTimeout::default();

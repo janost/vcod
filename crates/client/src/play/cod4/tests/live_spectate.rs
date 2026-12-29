@@ -51,16 +51,37 @@ fn cod4_live_spectator_at_1_holds_still_then_joins_a_team() {
 }
 
 /// Any team may be watched but no free flight, so `SpectatorClientEndFrame` runs
-/// `Cmd_FollowCycle_f(ent, 1)`.
+/// `Cmd_FollowCycle_f(ent, 1)`. Our team stays ours (`iw3mp.exe` 0x53d000).
 #[test]
 fn cod4_live_spectator_at_1_follows_the_bot_on_dm() {
     let Some(r) = live_spectate("dm", &[], |s, bot, _| {
         let (of, num, _, _) = spec_ps(s)?;
-        (of & 2 != 0 && num == bot as u32).then_some(())
+        if of & 2 == 0 || num != bot as u32 {
+            return None;
+        }
+        let install = vcod_cod4::testing::cod4_install().unwrap();
+        let mut hud = crate::cod4_hud::Cod4Hud::default();
+        hud.load(install.home(), "mp_crash");
+        let mut shell = crate::console::shell::Shell::cod4();
+        shell.execute("bind MOUSE1 +attack; bind MOUSE2 +speed_throw");
+        let read = hud.follow_texts(s, &shell);
+        Some((s.own_team(), of, read))
     }) else {
         return;
     };
-    assert!(r.is_some(), "never followed the bot");
+    let (team, flags, read) = r.expect("never followed the bot");
+    assert_eq!(team, 3, "our team while we follow the bot");
+    assert_eq!(flags & 0x18, 8, "the next and the previous player, no stop");
+    let [next, previous, watching, name] = &read[..] else {
+        panic!("{read:?}");
+    };
+    assert!(
+        next.contains("Left Mouse") && next.contains("next player"),
+        "{next}"
+    );
+    assert!(previous.contains("Right Mouse"), "{previous}");
+    assert_eq!(watching, "SPECTATING");
+    assert!(!name.is_empty());
 }
 
 /// Attack runs `SpectatorThink`'s `Cmd_FollowCycle_f`, melee `StopFollowing`.

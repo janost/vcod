@@ -202,6 +202,42 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
             "r_specular 0 dulls {dulled} of the {what}'s {all} pixels"
         );
     }
+
+    // cod4-world.md 3.6: the gun in a shadow that its light origin does not know of
+    l.r.set_dynamic_models(&[]);
+    let mut gun = [0u64; 2];
+    for (lit, on) in gun.iter_mut().zip([true, false]) {
+        l.r.sun_shadow_set.0 = on;
+        let at = (SHADE, 57.0, 0.0);
+        let bare = shot(&mut l, at, 1.0, None, "crash_shade");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, at, 1.0, Some(vm), &format!("crash_shade_gun_{on}"));
+        let pixels = held.chunks(4).zip(bare.chunks(4));
+        *lit = brightness(
+            &pixels
+                .filter(|(a, b)| a != b)
+                .flat_map(|(a, _)| a.to_vec())
+                .collect::<Vec<_>>(),
+        );
+    }
+    // cod4-client-view.md 12: a wall 4.02 units off does not cover the gun
+    let world = l.map.level.world.clone().unwrap();
+    let (fwd, _, _) = crate::camera::basis(0.0, 0.0);
+    let to = SUNNY + fwd * 4000.0;
+    let hit = world.clip.trace(SUNNY, to, Vec3::ZERO, Vec3::ZERO, 1);
+    let eye = SUNNY + (to - SUNNY) * hit.fraction - fwd * 4.02;
+    let seen = [SUNNY, eye].map(|eye| {
+        let bare = shot(&mut l, (eye, 0.0, 0.0), 1.0, None, "crash_wall");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, (eye, 0.0, 0.0), 1.0, Some(vm), "crash_wall_gun");
+        diff(&bare, &held).0
+    });
+    assert!(
+        seen[1] * 10 > seen[0] * 9,
+        "gun pixels in the open and at a wall: {seen:?}"
+    );
+    eprintln!("the gun in the shade, sm_enable 1 and 0: {gun:?}, at a wall {seen:?}");
+    assert!(gun[0] * 10 < gun[1] * 9, "sm_enable 1 and 0: {gun:?}");
 }
 
 /// Summed absolute differences between neighbouring pixels' brightness,

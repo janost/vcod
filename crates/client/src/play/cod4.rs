@@ -648,8 +648,13 @@ impl Cod4Session {
         self.voice.talkers(self.own_client(), self.now_ms)
     }
 
-    /// Our client number off the level's newest snapshot.
+    /// `cg.clientNum`, ours also while we follow another.
     pub fn own_client(&self) -> Option<u32> {
+        Some(self.gamestate()?.client_num as u32)
+    }
+
+    /// The client whose view the level's newest snapshot holds.
+    pub fn viewed_client(&self) -> Option<u32> {
         Some(
             self.level_snapshot()?
                 .ps
@@ -657,13 +662,12 @@ impl Cod4Session {
         )
     }
 
-    /// `clientinfo[clientNum].team`, a `team_t`, off the level's newest snapshot; 0 (free) without
+    /// [`Self::own_client`]'s team, a `team_t`, off the level's newest snapshot; 0 (free) without
     /// one.
     pub fn own_team(&self) -> i32 {
-        let Some(snap) = self.level_snapshot() else {
+        let (Some(snap), Some(me)) = (self.level_snapshot(), self.own_client()) else {
             return 0;
         };
-        let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         snap.clients
             .iter()
             .find(|c| c.0[0] == me)
@@ -990,20 +994,14 @@ impl Cod4Session {
         Some(taken)
     }
 
-    /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window,
-    /// or (both `None`) MOUSE1.
+    /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window.
     pub fn menu_mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
-        let Some(gs) = &source_client(&self.source).gamestate else {
-            return;
-        };
-        let out = if d.is_none() && at.is_none() {
-            self.menus.click(size, gs)
-        } else {
-            self.menus.mouse_move(d, at, size, gs)
-        };
-        for a in out {
-            self.command(&a);
-        }
+        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(d, at, size, gs)));
+    }
+
+    /// [`ScriptMenus::button`]; sends the menu's answers.
+    pub fn menu_button(&mut self, key: &str, size: (f32, f32)) {
+        self.menu_input(|menus, gs, out| out.extend(menus.button(key, size, gs)));
     }
 
     /// The stats go to the profile's file once settled, or at once, and to the connection, whose

@@ -968,7 +968,7 @@ impl Renderer {
                     (world_format, samples),
                 )
             });
-            let vm_pass = create_vm_pass(&device, &tex_samplers);
+            let vm_pass = create_vm_pass(&device, &tex_samplers, &sun_shadow);
             let dynamic = create_dynamic_pass(
                 &device,
                 &queue,

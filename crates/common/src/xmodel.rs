@@ -3,82 +3,12 @@
 //! `docs/research/xmodel-v14-format.md`.
 
 use crate::asset_source::AssetSource;
+use crate::bytes::Reader;
 use crate::model::{Bone, CollSurf, Lod, Model, ModelFormat, Surface, Vertex};
+use crate::text::latin1;
 use anyhow::{Result, anyhow, ensure};
 use glam::{DMat3, DVec3, Quat, Vec3};
-use std::collections::HashMap;
-
-/// Little-endian cursor; bounds-checked, never panics on a truncated file.
-pub(crate) struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
-}
-
-impl<'a> Reader<'a> {
-    pub(crate) fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
-
-    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        ensure!(
-            self.pos + n <= self.data.len(),
-            "unexpected EOF at offset {} reading {n} bytes (len {})",
-            self.pos,
-            self.data.len()
-        );
-        let s = &self.data[self.pos..self.pos + n];
-        self.pos += n;
-        Ok(s)
-    }
-
-    pub(crate) fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-
-    pub(crate) fn skip(&mut self, n: usize) -> Result<()> {
-        self.take(n)?;
-        Ok(())
-    }
-
-    pub(crate) fn u8(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-
-    fn i8(&mut self) -> Result<i8> {
-        Ok(self.take(1)?[0] as i8)
-    }
-
-    pub(crate) fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn i16(&mut self) -> Result<i16> {
-        Ok(i16::from_le_bytes(self.take(2)?.try_into().unwrap()))
-    }
-
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    fn u32(&mut self) -> Result<u32> {
-        Ok(u32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.take(4)?.try_into().unwrap()))
-    }
-
-    pub(crate) fn cstr(&mut self) -> Result<String> {
-        let rest = &self.data[self.pos..];
-        let nul = rest
-            .iter()
-            .position(|&b| b == 0)
-            .ok_or_else(|| anyhow!("unterminated string at offset {}", self.pos))?;
-        let s = crate::text::latin1(&rest[..nul]);
-        self.pos += nul + 1;
-        Ok(s)
-    }
-}
+use std::collections::{BTreeMap, HashMap};
 
 #[derive(Debug)]
 struct Descriptor {
@@ -142,30 +72,24 @@ fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
     }
     let mut slots = Vec::with_capacity(3);
     for _ in 0..3 {
-        slots.push((r.f32()?, r.cstr()?));
+        slots.push((r.f32()?, latin1(r.cstr()?)));
     }
-    r.skip(4)?; // collision LOD (i32), -1 when there is no collision
-    let surf_count = r.u32()?;
-    let mut collision = Vec::with_capacity(surf_count.min(64) as usize);
+    r.bytes(4)?; // collision LOD (i32), -1 when there is no collision
+    let surf_count = r.u32()? as usize;
+    let surf_count = r.count(surf_count, 40, "collision surfaces")?;
+    let mut collision = Vec::with_capacity(surf_count);
     let mut degenerate = 0usize;
     for _ in 0..surf_count {
-        let tri_count = r.u32()?;
-        let mut tris = Vec::with_capacity(tri_count.min(1024) as usize);
+        let tri_count = r.u32()? as usize;
+        let tri_count = r.count(tri_count, 48, "collision triangles")?;
+        let mut tris = Vec::with_capacity(tri_count);
         for _ in 0..tri_count {
-            let mut rec = [0f32; 12];
-            for v in &mut rec {
-                *v = r.f32()?;
-            }
-            match coll_tri_verts(&rec) {
+            match coll_tri_verts(&r.f32s()?) {
                 Some(t) => tris.push(t),
                 None => degenerate += 1,
             }
         }
-        let mut b = [0f32; 6];
-        for v in &mut b {
-            *v = r.f32()?;
-        }
-        let bounds = (Vec3::new(b[0], b[1], b[2]), Vec3::new(b[3], b[4], b[5]));
+        let bounds = (r.vec3()?, r.vec3()?);
         let bone = r.i32()?;
         let contents = r.u32()?;
         let flags = r.u32()?;
@@ -183,10 +107,11 @@ fn parse_descriptor(data: &[u8]) -> Result<Descriptor> {
     // The loader's LOD loop ends at the first empty name (CoDMP.exe 0x48b411).
     let mut lods = Vec::with_capacity(3);
     for (dist, name) in slots.into_iter().take_while(|(_, n)| !n.is_empty()) {
-        let tex_count = r.u16()?;
-        let mut materials = Vec::with_capacity(tex_count as usize);
+        let tex_count = r.u16()? as usize;
+        let tex_count = r.count(tex_count, 1, "materials")?;
+        let mut materials = Vec::with_capacity(tex_count);
         for _ in 0..tex_count {
-            materials.push(r.cstr()?);
+            materials.push(latin1(r.cstr()?));
         }
         lods.push(DescLod {
             dist,
@@ -222,12 +147,14 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     let total = num_root + num_bones;
     // Every stock and third-party part file holds a bone; a pose needs one.
     ensure!(total > 0, "xmodelparts with no bones");
+    // A vertex names its bones in a byte.
+    ensure!(total <= 256, "xmodelparts with {total} bones, at most 256");
 
     let mut locals: Vec<(i32, Vec3, Quat)> = Vec::with_capacity(total);
     locals.resize(num_root, (-1, Vec3::ZERO, Quat::IDENTITY));
     for _ in 0..num_bones {
         let parent = r.i8()? as i32;
-        let pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let pos = r.vec3()?;
         let (rx, ry, rz) = (r.i16()?, r.i16()?, r.i16()?);
         let (qx, qy, qz) = (
             rx as f32 / 32768.0,
@@ -243,9 +170,9 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     let is_viewhands = model_type == b'4';
     let mut bones: Vec<Bone> = Vec::with_capacity(total);
     for &(parent, mut local_pos, local_rot) in &locals {
-        let name = r.cstr()?;
-        let hit_mins = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
-        let hit_maxs = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+        let name = latin1(r.cstr()?);
+        let hit_mins = r.vec3()?;
+        let hit_maxs = r.vec3()?;
         if is_viewhands && is_viewhands_posed(&name) {
             local_pos = Vec3::ZERO;
         }
@@ -329,16 +256,17 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
         "unsupported xmodelsurfs version {version}, expected 14"
     );
     let surface_count = r.u16()? as usize;
+    let surface_count = r.count(surface_count, 9, "surfaces")?;
     let mut surfaces = Vec::with_capacity(surface_count);
     for si in 0..surface_count {
-        r.skip(1)?;
+        r.bytes(1)?;
         let vertex_count = r.u16()? as usize;
         let triangle_count = r.u16()? as usize;
-        r.skip(2)?;
+        r.bytes(2)?;
         let default_bone = r.u16()?;
         let rigged = default_bone == u16::MAX;
         if rigged {
-            r.skip(4)?; // rigged-only header word
+            r.bytes(4)?; // rigged-only header word
         }
 
         let indices = decode_tri_strip(&mut r, triangle_count)?;
@@ -347,17 +275,18 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
             "surface {si} has a strip index past its {vertex_count} vertices"
         );
 
+        let vertex_count = r.count(vertex_count, 32, "vertices")?;
         let mut verts = Vec::with_capacity(vertex_count);
         let mut extra_counts = Vec::with_capacity(vertex_count);
         for _ in 0..vertex_count {
-            let normal = [r.f32()?, r.f32()?, r.f32()?];
-            let uv = [r.f32()?, r.f32()?];
+            let normal = r.f32s()?;
+            let uv = r.f32s()?;
             let (weight_count, bone) = if rigged {
                 (r.u16()?, r.u16()?)
             } else {
                 (0u16, default_bone)
             };
-            let local_pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+            let local_pos = r.vec3()?;
             let primary_influence = if weight_count != 0 { r.f32()? } else { 1.0 };
             verts.push(RawVert {
                 normal,
@@ -370,7 +299,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
         for (v, &count) in verts.iter_mut().zip(&extra_counts) {
             for _ in 0..count {
                 let bone = r.u16()?;
-                let local_pos = Vec3::new(r.f32()?, r.f32()?, r.f32()?);
+                let local_pos = r.vec3()?;
                 let influence = r.f32()?;
                 v.weights.push((bone, local_pos, influence));
             }
@@ -385,7 +314,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
 /// placeholders, up to 12 units off. A connected group keeps its first bone's position.
 fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
     // (a, b) -> summed `pos_b - pos_a` and its sample count.
-    let mut offsets: HashMap<(usize, usize), (Vec3, u32)> = HashMap::new();
+    let mut offsets: BTreeMap<(usize, usize), (Vec3, u32)> = BTreeMap::new();
     for v in surfaces.iter().flat_map(|s| &s.verts) {
         let (p, p_pos, _) = v.weights[0];
         let Some(primary) = bones.get(p as usize) else {
@@ -405,16 +334,17 @@ fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
             }
         }
     }
+    let from = |a: usize| (a, 0)..(a + 1, 0);
     let mut placed = vec![false; bones.len()];
     for start in 0..bones.len() {
-        if placed[start] || !offsets.keys().any(|&(a, _)| a == start) {
+        if placed[start] || offsets.range(from(start)).next().is_none() {
             continue;
         }
         placed[start] = true;
         let mut queue = vec![start];
         while let Some(a) = queue.pop() {
-            for (&(from, to), &(sum, n)) in &offsets {
-                if from == a && !placed[to] {
+            for (&(_, to), &(sum, n)) in offsets.range(from(a)) {
+                if !placed[to] {
                     bones[to].pos = bones[a].pos + sum / n as f32;
                     placed[to] = true;
                     queue.push(to);
@@ -439,6 +369,11 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let normal = bone.rot * Vec3::from_array(rv.normal);
 
             let mut weights: Vec<(u16, f32)> = rv.weights.iter().map(|&(b, _, w)| (b, w)).collect();
+            if let Some(&(b, _)) = weights.iter().find(|w| w.0 as usize >= bones.len()) {
+                return Err(anyhow!(
+                    "surface {si} vertex references bone {b} out of range"
+                ));
+            }
             weights.sort_by(|a, b| b.1.total_cmp(&a.1));
             weights.truncate(4);
             let total: f32 = weights.iter().map(|(_, w)| w).sum();
@@ -447,10 +382,6 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let mut bone_indices = [0u8; 4];
             let mut bone_weights = [0f32; 4];
             for (i, (b, w)) in weights.iter().enumerate() {
-                ensure!(
-                    *b <= u8::MAX as u16,
-                    "surface {si} bone id {b} does not fit u8"
-                );
                 bone_indices[i] = *b as u8;
                 bone_weights[i] = w * norm;
             }
@@ -684,6 +615,12 @@ mod tests {
     fn a_part_file_with_no_bones_is_refused() {
         let parts = [14u8, 0, 0, 0, 0, 0];
         assert!(parse_parts(&parts, b'0').is_err());
+        // 257 roots, one more than a vertex's byte names.
+        let mut parts = vec![14u8, 0, 0, 0, 1, 1];
+        parts.extend(b"r\0".iter().chain(&[0; 24]).cycle().take(257 * 26));
+        parts.extend([0; 257]);
+        let err = err_of(parse_parts(&parts, b'0'));
+        assert!(err.contains("at most 256"), "{err}");
     }
 
     #[test]
@@ -934,6 +871,33 @@ mod tests {
         assert_eq!(m.bones[1].hit_mins, Vec3::new(-1.0, -2.0, -3.0));
         assert_eq!(m.bones[1].hit_maxs, Vec3::new(4.0, 5.0, 6.0));
         assert_eq!(m.bones[1].hit_location, 2);
+        // weights short of 1 are scaled up, the heaviest first
+        let skinned = vec![RawSurface {
+            verts: vec![RawVert {
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+                weights: vec![(0, Vec3::ZERO, 0.125), (1, Vec3::ZERO, 0.375)],
+            }],
+            indices: Vec::new(),
+        }];
+        let v = &bake_surfs(skinned, &m.bones).unwrap()[0].verts[0];
+        assert_eq!(v.bone_indices, [1, 0, 0, 0]);
+        assert_eq!(v.bone_weights, [0.75, 0.25, 0.0, 0.0]);
+        // The fifth and lightest weight is dropped by the bake and still checked.
+        let weights = [(0, 0.5), (1, 0.2), (0, 0.1), (1, 0.1), (2, 0.05)];
+        let stray = vec![RawSurface {
+            verts: vec![RawVert {
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+                weights: weights.map(|(b, w)| (b, Vec3::ZERO, w)).to_vec(),
+            }],
+            indices: Vec::new(),
+        }];
+        let err = err_of(bake_surfs(stray, &m.bones));
+        assert!(
+            err.contains("bone 2 out of range"),
+            "a weight on a missing bone: {err}"
+        );
     }
 
     /// The 24 bytes after each bone name are a bone-space hit box, the trailing byte per bone the
@@ -1031,6 +995,15 @@ mod tests {
         assert!(spread(&bones) > 10.0, "{}", spread(&bones));
         recover_viewhands_bind(&mut bones, &raw);
         assert!(spread(&bones) < 0.02, "{}", spread(&bones));
+        let bits = |bones: &[Bone]| -> Vec<[u32; 3]> {
+            let bits = |b: &Bone| b.pos.to_array().map(f32::to_bits);
+            bones.iter().map(bits).collect()
+        };
+        for _ in 0..16 {
+            let mut again = parse_parts(&parts, b'4').unwrap();
+            recover_viewhands_bind(&mut again, &raw);
+            assert_eq!(bits(&again), bits(&bones), "every run places the same bind");
+        }
     }
 
     #[test]

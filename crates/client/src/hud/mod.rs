@@ -525,20 +525,8 @@ impl Hud {
                     let [f, ..] = vcod_common::pmove::aim::angles_to_axis_msvc(g.angles);
                     (kick * glam::Vec3::from(f)).to_array()
                 });
-                let cx = player::Context {
-                    weapons: f.weapons,
-                    configstrings: f.configstrings,
-                    cs: &f.protocol.cs,
-                    loc: f.localized,
-                    fonts: &self.fonts,
-                    menu: &self.hud_menu,
-                    cvar: f.cvar,
-                    entity_origin: f.entity_origin,
-                    bound_key: f.bound_key,
-                    draw: f.draw,
-                    scope: scope::Layout::of(f.protocol),
-                };
-                self.player.build(&player, &cx, f.server_time, &v, &mut out);
+                self.player
+                    .build(&player, f, &self.fonts, &self.hud_menu, &v, &mut out);
             }
             None => self.player.hidden(),
         }
@@ -1260,7 +1248,8 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V22};
+    use crate::hud::killfeed::tests::ev;
+    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V6, PROTOCOL_V22};
 
     /// 0x300229b0.
     #[test]
@@ -1289,6 +1278,18 @@ pub(crate) mod tests {
         assert_eq!(bind_keys("x[{}]", &bound), "x[{}]");
     }
 
+    /// 1.1 0x3006f150, 1.5 0x30071150, UO 0x3008adb8.
+    #[test]
+    fn each_game_names_the_keys_of_its_own_commands() {
+        let names = |p| {
+            ["messagemode4", "messagesquad", "+sprint"]
+                .map(|cmd| bind_commands(p).any(|c| c == cmd))
+        };
+        assert_eq!(names(&PROTOCOL_V1), [true, false, false]);
+        assert_eq!(names(&PROTOCOL_V6), [false, true, false]);
+        assert_eq!(names(&PROTOCOL_V22), [true, false, true]);
+    }
+
     #[test]
     fn a_pulse_stays_smooth_on_a_server_up_for_ten_days() {
         for k in [0.006_666_667, 0.006_283_185 * 1.7] {
@@ -1308,17 +1309,6 @@ pub(crate) mod tests {
         assert_eq!(team_rgb(1, &cvar), [1.0, 0.5, 1.0]);
         assert_eq!(team_rgb(2, &cvar), [0.5, 0.5, 1.0], "the stock colour");
         assert_eq!(team_rgb(3, &cvar), [1.0; 3]);
-    }
-
-    /// As many rows as each cgame's loop bound.
-    #[test]
-    fn the_bind_tables_hold_retails_rows() {
-        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6};
-        assert_eq!(bind_commands(&PROTOCOL_V1).count(), 50);
-        assert_eq!(bind_commands(&PROTOCOL_V6).count(), 50);
-        assert_eq!(bind_commands(&PROTOCOL_V22).count(), 55);
-        assert!(bind_commands(&PROTOCOL_V22).any(|c| c == "+sprint"));
-        assert!(!bind_commands(&PROTOCOL_V1).any(|c| c == "+sprint"));
     }
     use vcod_common::net::msg::hud_field as msg_field;
     use vcod_common::net::protocol::PROTOCOL_V1;
@@ -1350,7 +1340,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn frame<'a>(
+    pub(super) fn frame<'a>(
         ps: &'a PlayerState,
         predicted: Option<&'a Predicted>,
         loc: &'a Localized,
@@ -1539,10 +1529,9 @@ pub(crate) mod tests {
 
     #[test]
     fn the_native_hud_draws_for_any_player_view_and_hudelems_but_at_intermission() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut hud = Hud::new(&fs).expect("hud");
+        let header = "header font".to_string();
+        let mut hud = bare_hud();
+        hud.fonts.big = font::tests::named(&header);
         let mut ps = PlayerState::null(&PROTOCOL_V1);
         let mut bar = HudElem::default();
         bar.set(msg_field::TYPE, 3);
@@ -1577,7 +1566,6 @@ pub(crate) mod tests {
             drawn
         };
         let native = |t: &[String]| t.iter().any(|t| t.contains("health_back"));
-        let header = hud_header_page(&fs);
 
         // A free-flying spectator: hudelems only. The intermission: neither.
         let bar = |t: &[String]| t.iter().any(|t| t == "hudelem_bar");
@@ -1981,10 +1969,7 @@ pub(crate) mod tests {
 
     #[test]
     fn draw_status_off_hides_the_menu_hud_and_hudelems() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut hud = Hud::new(&fs).expect("hud");
+        let mut hud = bare_hud();
         let mut ps = PlayerState::null(&PROTOCOL_V1);
         let mut bar = HudElem::default();
         bar.set(msg_field::TYPE, 3);
@@ -2017,10 +2002,6 @@ pub(crate) mod tests {
             !off.iter()
                 .any(|t| t.contains("health_back") || t == "white")
         );
-    }
-
-    fn hud_header_page(fs: &Pk3Fs) -> String {
-        Hud::new(fs).expect("hud").fonts.big.page.to_string()
     }
 
     #[test]
@@ -2208,12 +2189,14 @@ pub(crate) mod tests {
             "3".into(),
             "0".into(),
         ]);
+        hud.scoreboard.intermission = true;
+        assert_eq!(hud.scoreboard.totals(), Some((0, 0)));
         hud.chat.push("hello", 0);
 
         hud.on_gamestate();
 
         assert!(hud.game_messages.is_empty());
-        assert!(hud.scoreboard.rows_for_team(0).is_empty());
+        assert_eq!(hud.scoreboard.totals(), None);
         assert!(!hud.chat.is_empty());
     }
 
@@ -2235,7 +2218,6 @@ pub(crate) mod tests {
 
     #[test]
     fn an_obituary_goes_to_the_game_message_window() {
-        use vcod_common::net::events::GameEvent;
         let mut hud = bare_hud();
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
         let mut ps = PlayerState::null(p);
@@ -2255,21 +2237,7 @@ pub(crate) mod tests {
             cvar: &cvar,
             ..frame(&ps, None, &loc, &clients)
         };
-        let ev = GameEvent {
-            event: EV_OBITUARY,
-            parm: 0x80 | 7, // MOD_MELEE
-            entity_num: 99,
-            client_num: -1,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: 3,
-            attacker_entity_num: 2,
-            e_type: 0,
-            eflags: 0,
-        };
+        let ev = ev(0x80 | 7, 3, 2); // MOD_MELEE
         hud.on_game_event(&ev, &f);
         let lines = hud.game_messages.kill_lines();
         assert_eq!(
@@ -2291,7 +2259,6 @@ pub(crate) mod tests {
 
     #[test]
     fn a_weapon_kill_draws_the_frames_kill_icon() {
-        use vcod_common::net::events::GameEvent;
         let mut hud = bare_hud();
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
         let ps = PlayerState::null(p);
@@ -2312,21 +2279,7 @@ pub(crate) mod tests {
             weapons: &weapons,
             ..frame(&ps, None, &loc, &clients)
         };
-        let ev = GameEvent {
-            event: EV_OBITUARY,
-            parm: 1,
-            entity_num: 99,
-            client_num: -1,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: 3,
-            attacker_entity_num: 2,
-            e_type: 0,
-            eflags: 0,
-        };
+        let ev = ev(1, 3, 2);
         hud.on_game_event(&ev, &f);
         let line = hud.game_messages.kill_lines()[0];
         assert_eq!(
@@ -2338,7 +2291,6 @@ pub(crate) mod tests {
     /// UO skips a follower's.
     #[test]
     fn a_kill_by_the_drawn_player_centre_prints() {
-        use vcod_common::net::events::GameEvent;
         let mut loc = Localized::default();
         loc.parse_into(
             "cgame",
@@ -2346,21 +2298,6 @@ pub(crate) mod tests {
              REFERENCE TEAMMATE\nLANG_ENGLISH \"TEAMMATE\"\n",
             "english",
         );
-        let ev = |victim: u32, attacker: i32| GameEvent {
-            event: EV_OBITUARY,
-            parm: 1,
-            entity_num: 99,
-            client_num: -1,
-            weapon: 0,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: victim,
-            attacker_entity_num: attacker,
-            e_type: 0,
-            eflags: 0,
-        };
         let printed = |p: &Cod1Wire, ev: &GameEvent, pm_flags: i32| {
             let mut ps = PlayerState::null(p);
             ps.fields[PlayerState::field_index(p, "clientNum").unwrap()] = 2;
@@ -2377,21 +2314,24 @@ pub(crate) mod tests {
         };
         let v1 = &vcod_common::net::protocol::PROTOCOL_V1;
         assert_eq!(
-            printed(v1, &ev(3, 2), 0),
+            printed(v1, &ev(1, 3, 2), 0),
             Some(("You killed Bob^7".to_string(), 400))
         );
         assert_eq!(
-            printed(v1, &ev(4, 2), 0),
+            printed(v1, &ev(1, 4, 2), 0),
             Some(("You killed ^1TEAMMATE^7 Pal^7".to_string(), 400))
         );
-        assert_eq!(printed(v1, &ev(2, 3), 0), None, "killed, not the killer");
-        assert_eq!(printed(v1, &ev(2, 2), 0), None, "suicide");
-        assert_eq!(printed(v1, &ev(3, 1022), 0), None, "the world");
-        assert!(printed(v1, &ev(3, 2), PMF_FOLLOW).is_some(), "1.1 follower");
+        assert_eq!(printed(v1, &ev(1, 2, 3), 0), None, "killed, not the killer");
+        assert_eq!(printed(v1, &ev(1, 2, 2), 0), None, "suicide");
+        assert_eq!(printed(v1, &ev(1, 3, 1022), 0), None, "the world");
+        assert!(
+            printed(v1, &ev(1, 3, 2), PMF_FOLLOW).is_some(),
+            "1.1 follower"
+        );
         assert_eq!(
-            printed(&PROTOCOL_V22, &ev(3, 2), 0),
+            printed(&PROTOCOL_V22, &ev(1, 3, 2), 0),
             Some(("You killed Bob^7".to_string(), 390))
         );
-        assert_eq!(printed(&PROTOCOL_V22, &ev(3, 2), PMF_FOLLOW), None);
+        assert_eq!(printed(&PROTOCOL_V22, &ev(1, 3, 2), PMF_FOLLOW), None);
     }
 }

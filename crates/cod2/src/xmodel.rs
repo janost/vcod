@@ -4,6 +4,8 @@
 //! for that bone count.
 use anyhow::{Result, bail, ensure};
 use glam::{Quat, Vec3};
+use vcod_common::bytes::Reader;
+use vcod_common::text::latin1;
 
 /// The version all three files carry.
 pub const VERSION: u16 = 20;
@@ -225,24 +227,20 @@ pub fn parse_descriptor(
     bone_count: impl FnOnce(&str) -> Result<usize>,
 ) -> Result<Descriptor> {
     let mut r = Reader::new(data);
-    r.version()?;
+    version(&mut r)?;
     let flags = r.u8()?;
-    let mins = r.vec3()?;
-    let maxs = r.vec3()?;
+    let mins = r.f32s()?;
+    let maxs = r.f32s()?;
     let mut lods: [LodSlot; LOD_SLOTS] = Default::default();
     for lod in &mut lods {
         lod.dist = r.f32()?;
-        lod.name = r.cstr()?;
+        lod.name = name(&mut r)?;
     }
     let coll_lod = r.i32()?;
-    let num_coll = r.count_i32("collision surface")?;
-    let mut coll_surfs = Vec::with_capacity(num_coll.min(r.remaining() / 40));
+    let num_coll = count_i32(&mut r, 40, "collision surfaces")?;
+    let mut coll_surfs = Vec::with_capacity(num_coll);
     for _ in 0..num_coll {
-        let num_tris = r.count_i32("collision triangle")?;
-        ensure!(
-            num_tris <= r.remaining() / 48,
-            "collision surface claims {num_tris} triangles past the end"
-        );
+        let num_tris = count_i32(&mut r, 48, "collision triangles")?;
         let mut tris = Vec::with_capacity(num_tris);
         for _ in 0..num_tris {
             tris.push(CollTri {
@@ -253,8 +251,8 @@ pub fn parse_descriptor(
         }
         coll_surfs.push(CollSurf {
             tris,
-            mins: r.vec3()?,
-            maxs: r.vec3()?,
+            mins: r.f32s()?,
+            maxs: r.f32s()?,
             bone: r.i32()?,
             contents: r.i32()?,
             surf_flags: r.i32()?,
@@ -262,19 +260,16 @@ pub fn parse_descriptor(
     }
     for lod in lods.iter_mut().filter(|l| !l.name.is_empty()) {
         let count = r.u16()?;
-        lod.materials = (0..count).map(|_| r.cstr()).collect::<Result<_>>()?;
+        lod.materials = (0..count).map(|_| name(&mut r)).collect::<Result<_>>()?;
     }
     ensure!(!lods[0].name.is_empty(), "LOD 0 has no name");
     let num_bones = bone_count(&lods[0].name)?;
-    ensure!(
-        num_bones <= r.remaining() / 24,
-        "{num_bones} bone infos run past the end"
-    );
+    let num_bones = r.count(num_bones, 24, "bone infos")?;
     let bone_infos = (0..num_bones)
         .map(|_| {
             Ok(BoneInfo {
-                mins: r.vec3()?,
-                maxs: r.vec3()?,
+                mins: r.f32s()?,
+                maxs: r.f32s()?,
             })
         })
         .collect::<Result<_>>()?;
@@ -293,7 +288,7 @@ pub fn parse_descriptor(
 /// Parses an `xmodelparts` file.
 pub fn parse_parts(data: &[u8]) -> Result<Parts> {
     let mut r = Reader::new(data);
-    r.version()?;
+    version(&mut r)?;
     let num_child = r.i16()?;
     let num_root = r.i16()?;
     ensure!(
@@ -318,7 +313,7 @@ pub fn parse_parts(data: &[u8]) -> Result<Parts> {
     for i in num_root..total {
         let parent = r.u8()? as usize;
         ensure!(parent < i, "bone {i}'s parent {parent} does not precede it");
-        let trans = r.vec3()?;
+        let trans = r.f32s()?;
         let (x, y, z) = (r.i16()?, r.i16()?, r.i16()?);
         bones.push(PartBone {
             name: String::new(),
@@ -329,7 +324,7 @@ pub fn parse_parts(data: &[u8]) -> Result<Parts> {
         });
     }
     for bone in &mut bones {
-        bone.name = r.cstr()?;
+        bone.name = name(&mut r)?;
     }
     for (i, bone) in bones.iter_mut().enumerate() {
         bone.classification = r.u8()?;
@@ -346,9 +341,9 @@ pub fn parse_parts(data: &[u8]) -> Result<Parts> {
 /// Parses an `xmodelsurfs` file.
 pub fn parse_surfs(data: &[u8]) -> Result<Surfs> {
     let mut r = Reader::new(data);
-    r.version()?;
+    version(&mut r)?;
     let num_surfs = r.u16()?;
-    let mut surfaces = Vec::with_capacity(num_surfs as usize);
+    let mut surfaces = Vec::with_capacity(r.count(num_surfs.into(), 7, "surfaces")?);
     for si in 0..num_surfs {
         surfaces.push(read_surface(&mut r).map_err(|e| e.context(format!("surface {si}")))?);
     }
@@ -366,15 +361,15 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
         b => bail!("surface bone {b}"),
     };
     let blend_count = if bone.is_none() { r.u16()? as usize } else { 0 };
-    let mut vertices = Vec::with_capacity(vert_count.min(r.remaining() / 56));
+    let mut vertices = Vec::with_capacity(r.count(vert_count, 60, "vertices")?);
     let mut blends = 0;
     for _ in 0..vert_count {
-        let normal = r.vec3()?;
-        let [b, g, red, a] = [r.u8()?, r.u8()?, r.u8()?, r.u8()?];
+        let normal = r.f32s()?;
+        let [b, g, red, a] = r.take()?;
         let color = [red, g, b, a];
-        let uv = [r.f32()?, r.f32()?];
-        let binormal = r.vec3()?;
-        let tangent = r.vec3()?;
+        let uv = r.f32s()?;
+        let binormal = r.f32s()?;
+        let tangent = r.f32s()?;
         let mut v = Vertex {
             normal,
             color,
@@ -389,19 +384,19 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
         match bone {
             Some(b) => {
                 v.bone = b;
-                v.offset = r.vec3()?;
+                v.offset = r.f32s()?;
             }
             None => {
                 let num_weights = r.u8()? as usize;
                 v.bone = r.u16()?;
-                v.offset = r.vec3()?;
+                v.offset = r.f32s()?;
                 if num_weights > 0 {
                     v.primary_weight = r.u8()?;
                     v.extras = (0..num_weights)
                         .map(|_| {
                             Ok(BlendWeight {
                                 bone: r.u16()?,
-                                offset: r.vec3()?,
+                                offset: r.f32s()?,
                                 weight: r.u16()?,
                             })
                         })
@@ -416,7 +411,7 @@ fn read_surface(r: &mut Reader) -> Result<Surface> {
         blends == blend_count,
         "blend count {blend_count}, vertices carry {blends}"
     );
-    let mut triangles = Vec::with_capacity(tri_count.min(r.remaining() / 6));
+    let mut triangles = Vec::with_capacity(r.count(tri_count, 6, "triangles")?);
     for _ in 0..tri_count {
         let (i0, i1, i2) = (r.u16()?, r.u16()?, r.u16()?);
         ensure!(
@@ -513,86 +508,23 @@ fn hamilton(a: Quat, b: Quat) -> Quat {
     )
 }
 
-/// Little-endian cursor whose every read fails, never panics, past the end.
-struct Reader<'a> {
-    data: &'a [u8],
-    pos: usize,
+/// The `u16` all three files open with.
+fn version(r: &mut Reader) -> Result<()> {
+    let v = r.u16()?;
+    ensure!(v == VERSION, "version {v}, expected {VERSION}");
+    Ok(())
 }
 
-impl<'a> Reader<'a> {
-    fn new(data: &'a [u8]) -> Self {
-        Self { data, pos: 0 }
-    }
+/// An `i32` count of items at least `item_size` bytes each.
+fn count_i32(r: &mut Reader, item_size: usize, what: &str) -> Result<usize> {
+    let n = r.i32()?;
+    ensure!(n >= 0, "negative {what} count {n}");
+    r.count(n as usize, item_size, what)
+}
 
-    fn remaining(&self) -> usize {
-        self.data.len() - self.pos
-    }
-
-    fn take<const N: usize>(&mut self) -> Result<[u8; N]> {
-        let Some(bytes) = self.data.get(self.pos..self.pos + N) else {
-            bail!("short read of {N} at {}/{}", self.pos, self.data.len());
-        };
-        self.pos += N;
-        Ok(bytes.try_into().expect("slice of N"))
-    }
-
-    fn u8(&mut self) -> Result<u8> {
-        Ok(self.take::<1>()?[0])
-    }
-    fn u16(&mut self) -> Result<u16> {
-        Ok(u16::from_le_bytes(self.take()?))
-    }
-    fn i16(&mut self) -> Result<i16> {
-        Ok(i16::from_le_bytes(self.take()?))
-    }
-    fn i32(&mut self) -> Result<i32> {
-        Ok(i32::from_le_bytes(self.take()?))
-    }
-    fn f32(&mut self) -> Result<f32> {
-        Ok(f32::from_le_bytes(self.take()?))
-    }
-    fn f32s<const N: usize>(&mut self) -> Result<[f32; N]> {
-        let mut out = [0.0; N];
-        for v in &mut out {
-            *v = self.f32()?;
-        }
-        Ok(out)
-    }
-    fn vec3(&mut self) -> Result<[f32; 3]> {
-        self.f32s()
-    }
-
-    fn count_i32(&mut self, what: &str) -> Result<usize> {
-        let n = self.i32()?;
-        ensure!(n >= 0, "negative {what} count {n}");
-        Ok(n as usize)
-    }
-
-    fn cstr(&mut self) -> Result<String> {
-        let rest = &self.data[self.pos..];
-        let Some(len) = rest.iter().position(|&b| b == 0) else {
-            bail!("unterminated string at {}", self.pos);
-        };
-        // Latin-1, as the engine treats names as bytes.
-        let s = vcod_common::text::latin1(&rest[..len]);
-        self.pos += len + 1;
-        Ok(s)
-    }
-
-    fn version(&mut self) -> Result<()> {
-        let v = self.u16()?;
-        ensure!(v == VERSION, "version {v}, expected {VERSION}");
-        Ok(())
-    }
-
-    fn end(&self, what: &str) -> Result<()> {
-        ensure!(
-            self.pos == self.data.len(),
-            "{what}: {} trailing bytes",
-            self.data.len() - self.pos
-        );
-        Ok(())
-    }
+fn name(r: &mut Reader) -> Result<String> {
+    // Latin-1, as the engine treats names as bytes.
+    Ok(latin1(r.cstr()?))
 }
 
 #[cfg(test)]
