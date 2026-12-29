@@ -197,7 +197,8 @@ mod tests {
             r.load_world(bsp, fs).unwrap();
             assert_eq!(r.faults.take(), None);
             r.device.destroy();
-            r.device.poll(wgpu::PollType::Poll).unwrap();
+            // The lost callback runs in a poll that finds the queue empty.
+            r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             r.set_shadows(true);
             frame(&mut r);
             r.load_world(bsp, fs).unwrap();

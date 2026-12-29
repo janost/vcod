@@ -1411,10 +1411,7 @@ const PERK_PENETRATION_MULTIPLIER: f32 = 2.0;
 /// `bullet_penetrationMinFxDist`'s default (`iw3mp.exe` 0x40b993, read at
 /// 0x455e8b): a further contact this close to the last plays nothing.
 const PENETRATION_MIN_FX_DIST: f32 = 30.0;
-/// `SURF_NOPENETRATE` (its surface's depth reads 0) and `SURF_SKY` (no
-/// exit effect into it).
-const SURF_NOPENETRATE: u32 = 0x100;
-const SURF_SKY: u32 = 0x4;
+use vcod_common::contents::{SURF_FLESH, SURF_NOPENETRATE, SURF_SKY};
 
 /// `CM_Trace` on model 0 under the mask of 0x4a4301 (cod4-effects.md 2.1).
 impl FxWorld for vcod_cod4::collision::ClipMap {
@@ -1472,7 +1469,7 @@ struct Params {
 /// flags reads flesh (0x700000, 0x4559c4).
 fn leg(w: ShotWorld, bp: &Params, last: usize) -> Leg {
     use crate::play::cod4_predict::SolidKind;
-    use vcod_cod4::collision::MASK_SHOT;
+    use vcod_common::contents::cod4::MASK_SHOT;
     let (start, end) = (bp.start, bp.end);
     let mut tr = w.clip.trace(start, end, Vec3::ZERO, Vec3::ZERO, MASK_SHOT);
     w.clip.trace_static_models(start, end, MASK_SHOT, &mut tr);
@@ -1592,9 +1589,6 @@ pub(crate) fn first_contact(w: ShotWorld, start: Vec3, end: Vec3) -> (Vec3, Opti
     let l = leg(w, &bp, 0);
     (l.pos, l.entity)
 }
-
-/// The flesh surface a body's contact reads (`BulletTrace`).
-const SURF_FLESH: u32 = 0x70_0000;
 
 /// The surface type in `surfaceFlags` bits 20-24.
 fn surface_type(flags: u32) -> u32 {

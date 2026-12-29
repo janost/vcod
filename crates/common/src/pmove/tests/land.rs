@@ -1,6 +1,7 @@
 //! Landings: the events, the damage and the stun.
 
 use super::*;
+use crate::contents::{SURF_NODAMAGE, SURF_NOSTEPS};
 
 #[test]
 fn falls_and_lands_on_floor() {
@@ -88,7 +89,7 @@ fn landing_sound_bands_follow_fall_height() {
     assert_eq!(band(dirt, 38.0), Some((EV_LANDING_BASE + 6, 8)));
     assert_eq!(band(dirt, 200.0), Some((EV_LANDING_BASE + 6, 24)));
     // material 0 silences the steps but lands on the default surface
-    let quiet = SURF_NO_SOUND | dirt;
+    let quiet = SURF_NOSTEPS | dirt;
     assert_eq!(band(quiet, 11.5), None);
     assert_eq!(band(quiet, 38.0), Some((EV_LANDING_BASE, 8)));
 }

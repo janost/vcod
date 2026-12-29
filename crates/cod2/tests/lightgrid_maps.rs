@@ -6,9 +6,10 @@
 
 use crate::stock::{MAPS, load, spawns};
 use glam::Vec3;
-use vcod_cod2::collision::{ClipMap, MASK_SHOT, SURF_SKY};
+use vcod_cod2::collision::{ClipMap, SURF_SKY};
 use vcod_cod2::d3dbsp::D3dBsp;
 use vcod_cod2::lightgrid::{self, GridSample};
+use vcod_common::contents::cod2::MASK_SHOT;
 use vcod_common::mapworld::LightGrid;
 use vcod_common::testing;
 

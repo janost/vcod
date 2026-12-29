@@ -797,8 +797,8 @@ mod tests {
             let p = crate::server::install_protocol(&fs);
             let bsp_path = fs.resolve_map("mp_carentan").unwrap();
             let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-            let world = crate::world::World::from_bsp(&bsp, Some(&fs)).collision;
-            world.set_arith(Arith::for_protocol(p));
+            let world = crate::world::World::try_from_bsp(&bsp, Some(&fs), p).unwrap();
+            let world = world.collision;
             let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
             let slab = Pusher::Model(5);
             let rules = crate::game::profile::COD1_15.push;

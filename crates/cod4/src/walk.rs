@@ -13,6 +13,7 @@ use std::io::BufRead;
 use std::ops::Range;
 use std::path::Path;
 use std::sync::Arc;
+pub use vcod_common::bytes::{f32_at, i16_at, i32_at, u16_at, u32_at, vec3_at};
 
 /// Which bulk arrays the walk keeps as raw bytes beyond names and headers, each more than the one
 /// before. The others are read and dropped. A reader names the least walk that keeps its array.
@@ -157,31 +158,6 @@ pub fn u16s(b: &[u8]) -> Vec<u16> {
         .iter()
         .map(|c| u16::from_le_bytes(*c))
         .collect()
-}
-
-/// The little-endian `u16` at `o` in a raw blob; panics past its end, as
-/// every reader here does.
-#[inline]
-pub fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-pub fn i16_at(b: &[u8], o: usize) -> i16 {
-    u16_at(b, o) as i16
-}
-#[inline]
-pub fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-#[inline]
-pub fn i32_at(b: &[u8], o: usize) -> i32 {
-    u32_at(b, o) as i32
-}
-#[inline]
-pub fn f32_at(b: &[u8], o: usize) -> f32 {
-    f32::from_bits(u32_at(b, o))
-}
-pub fn vec3_at(b: &[u8], o: usize) -> [f32; 3] {
-    [f32_at(b, o), f32_at(b, o + 4), f32_at(b, o + 8)]
 }
 
 /// A struct as loaded: its bytes and where they landed.

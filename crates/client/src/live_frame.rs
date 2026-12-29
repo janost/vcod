@@ -1193,7 +1193,9 @@ impl LiveCx<'_> {
             .turn_cap
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
-        r.set_screen_blend(shock.blend_ms);
+        let now = tick.local_ms as i32;
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        r.set_screen_blend(shock.blend_ms.map(trail));
         (view_roll, in_water, shock)
     }
 
@@ -1485,7 +1487,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 fx::client_bullet::RoundTrace {
                     fraction: t.fraction,
@@ -1899,7 +1901,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, w.entity_num(&t))
             };

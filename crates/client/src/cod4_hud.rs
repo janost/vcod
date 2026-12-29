@@ -471,7 +471,7 @@ impl Cod4Hud {
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| !dead && shown(h::COMPASS_MENU)) {
+        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
@@ -493,7 +493,7 @@ impl Cod4Hud {
         for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
-        if !dead && shown(hints::CURSOR_HINTS_MENU) {
+        if shown(hints::CURSOR_HINTS_MENU) {
             self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).

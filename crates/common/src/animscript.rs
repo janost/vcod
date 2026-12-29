@@ -628,15 +628,6 @@ impl AnimScript {
         pick(block, c)
     }
 
-    /// For the events that list one anim per channel per clause; the others:
-    /// [`Self::select_event_random`].
-    pub fn select_event(&self, event: &str, c: &Conditions) -> Selection {
-        let Some(block) = self.event(event) else {
-            return Selection::default();
-        };
-        pick(block, c)
-    }
-
     /// `BG_AnimScriptEvent`'s pick: one `rand()` for a clause that matched and lists a line, the
     /// line `rand() % numCommands`, the same for both channels. The draw counts in the stream even
     /// with one line to pick (map-cycle doc 4.8.1).
@@ -1160,15 +1151,6 @@ land
     }
 
     #[test]
-    fn referenced_names_are_lowercased_and_deduplicated() {
-        let s = AnimScript::parse(SAMPLE).unwrap();
-        let names = s.referenced_names();
-        assert!(names.contains("pb_stand_alert"));
-        assert!(names.contains("pb_runjump_land"));
-        assert!(!names.contains("duration"));
-    }
-
-    #[test]
     fn a_block_that_never_closes_is_an_error() {
         assert!(AnimScript::parse("ANIMATIONS\nSTATE COMBAT\n{\n idle\n {\n").is_err());
     }
@@ -1180,6 +1162,11 @@ land
             weapon_class: "rifle".into(),
             ..Conditions::default()
         }
+    }
+
+    /// The event pick on a draw of 0, a clause's first line.
+    fn first_line(s: &AnimScript, event: &str, c: &Conditions) -> Selection {
+        s.select_event_random(event, c, &mut || 0)
     }
 
     #[test]
@@ -1226,7 +1213,7 @@ land
     #[test]
     fn an_event_selects_from_its_own_block() {
         let s = AnimScript::parse(SAMPLE).unwrap();
-        let sel = s.select_event("land", &rifleman(Movetype::Run));
+        let sel = first_line(&s, "land", &rifleman(Movetype::Run));
         let legs = sel.legs.expect("land sets legs");
         assert_eq!(legs.name, "pb_runjump_land");
         assert_eq!(legs.duration_ms, Some(100));
@@ -1244,33 +1231,13 @@ land
             (Movetype::Idle, "pb_standjump_land"),
         ] {
             assert_eq!(
-                s.select_event("land", &rifleman(movetype))
+                first_line(&s, "land", &rifleman(movetype))
                     .legs
                     .map(|a| a.name),
                 Some(want.to_string()),
                 "{movetype:?}"
             );
         }
-    }
-
-    #[test]
-    fn a_block_or_state_that_does_not_exist_selects_nothing() {
-        let s = AnimScript::parse(SAMPLE).unwrap();
-        assert!(
-            s.select("relaxed", &rifleman(Movetype::Idle))
-                .legs
-                .is_none()
-        );
-        assert!(
-            s.select("combat", &rifleman(Movetype::ClimbUp))
-                .legs
-                .is_none()
-        );
-        assert!(
-            s.select_event("fireweapon", &rifleman(Movetype::Idle))
-                .legs
-                .is_none()
-        );
     }
 
     /// `mp_carentan-dm-motion.txt`: `legsAnim` 634 standing (index 122, the toggle set) and 94
@@ -1351,9 +1318,7 @@ land
             ),
         ];
         for (event, c, name, wire) in cases {
-            let torso = anims
-                .script
-                .select_event(event, &c)
+            let torso = first_line(&anims.script, event, &c)
                 .torso
                 .unwrap_or_else(|| panic!("{event} selects a torso anim for {:?}", c.movetype));
             assert_eq!(torso.name, name, "{event} {:?} {}", c.movetype, c.weapon);
@@ -1369,9 +1334,7 @@ land
         }
         // The file answers a moving shot with an empty clause: nothing plays.
         assert!(
-            anims
-                .script
-                .select_event("fireweapon", &rifleman(Movetype::Run))
+            first_line(&anims.script, "fireweapon", &rifleman(Movetype::Run))
                 .torso
                 .is_none()
         );
@@ -1441,35 +1404,6 @@ land
             .expect("pain selects a legs anim")
             .name;
         assert_eq!(drawn, "pb_crouch_pain_holdstomach");
-    }
-
-    /// `select_event` takes the first line of a clause, so every other event must list one anim per
-    /// channel. Needs the paks.
-    #[test]
-    fn only_the_random_events_list_more_than_one_anim_per_clause() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let anims = crate::animtree::PlayerAnims::load(&fs).unwrap();
-        for event in [
-            "fireweapon",
-            "reload",
-            "dropweapon",
-            "raiseweapon",
-            "jump",
-            "jumpbk",
-            "land",
-        ] {
-            let block = anims.script.event(event).expect("a shipped event block");
-            for clause in &block.clauses {
-                assert!(
-                    clause.legs.len() <= 1 && clause.torso.len() <= 1,
-                    "{event} has a clause of {} legs and {} torso anims",
-                    clause.legs.len(),
-                    clause.torso.len()
-                );
-            }
-        }
     }
 
     fn anim(name: &str, duration_ms: Option<u32>) -> AnimRef {

@@ -22,6 +22,7 @@ use super::Cod4HostState;
 use super::clip::Cod4Clip;
 use super::combat::BULLET_RANGE;
 use super::level::{Cod4Level, ring_words, write_ring};
+use super::turret_place::angles_to_axis;
 
 mod flight;
 
@@ -346,9 +347,9 @@ fn heli_moves_of(c4: &Cod4HostState, h: &Heli4) -> Vec<Option<BoneMove>> {
 
 /// A point of the helicopter's model space in the world as
 /// `G_DObjGetWorldTagPos` places a bone (`MatrixTransformVector43`
-/// 0x819016e through the body's [`axis4`], plus the origin).
+/// 0x819016e through the body's `AnglesToAxis`, plus the origin).
 fn heli_world_pos(h: &Heli4, p: [f32; 3]) -> Vec3 {
-    let axis = axis4(h.link_angles);
+    let axis = angles_to_axis(h.link_angles.to_array());
     let at = |k: usize| {
         (((d(p[0]) * d(axis[0][k]) + d(p[1]) * d(axis[1][k])) + d(p[2]) * d(axis[2][k]))
             + d(h.origin[k])) as f32
@@ -379,7 +380,7 @@ fn heli_aim_from(c4: &Cod4HostState, h: &Heli4) -> Option<(Vec3, Vec3)> {
         .iter()
         .position(|n| n.eq_ignore_ascii_case("tag_barrel"))?;
     let mats = heli_skel(c4, h)?;
-    let axis = axis4(h.link_angles);
+    let axis = angles_to_axis(h.link_angles.to_array());
     // `MatrixMultiply` (0x818effc): each row's last product first.
     let through = |m: [f32; 3]| {
         let c = |k: usize| {
@@ -560,31 +561,6 @@ const INV_360: f32 = 0.002_777_777_8;
 fn norm180_kept(a: f64) -> f32 {
     let x = a * d(INV_360);
     ((x - (x + 0.5).floor()) * 360.0) as f32
-}
-
-/// `AnglesToAxis` (0x818e910): forward, left, up. Through `sinf` and `cosf`; forward's products are
-/// stored as floats, left's and up's sums kept until one store.
-fn axis4(a: Vec3) -> [Vec3; 3] {
-    let sc = |deg: f32| {
-        let r = (d(deg) * DEG2RAD) as f32;
-        (d(r.sin()), d(r.cos()))
-    };
-    let (sy, cy) = sc(a.y);
-    let (sp, cp) = sc(a.x);
-    let (sr, cr) = sc(a.z);
-    let forward = Vec3::new((cy * cp) as f32, (sy * cp) as f32, -sp as f32);
-    let (spr, spc) = (sp * sr, sp * cr);
-    let left = Vec3::new(
-        (cy * spr - sy * cr) as f32,
-        (spr * sy + cy * cr) as f32,
-        (cp * sr) as f32,
-    );
-    let up = Vec3::new(
-        (sy * sr + cy * spc) as f32,
-        (spc * sy - sr * cy) as f32,
-        (cr * cp) as f32,
-    );
-    [forward, left, up]
 }
 
 /// `to - from` normalized as `VEH_UpdateAim` does (0x80a00c3..0x80a0119):
@@ -787,8 +763,8 @@ impl Heli4 {
     /// sight notify after `turret_on_target`.
     pub fn aim(&mut self, barrel: Vec3, frame: Vec3, target: Vec3) -> Vec<&'static str> {
         let dir = normalize4(target, barrel);
-        let toward = axis4(super::item::vectoangles(dir));
-        let frame = axis4(frame);
+        let toward = angles_to_axis(super::item::vectoangles(dir).to_array());
+        let frame = angles_to_axis(frame.to_array());
         let el = |j: usize| {
             let (a, b) = (toward[0], frame[j]);
             (d(a.z) * d(b.z) + d(a.y) * d(b.y) + d(a.x) * d(b.x)) as f32

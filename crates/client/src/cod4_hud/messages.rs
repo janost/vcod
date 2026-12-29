@@ -446,7 +446,11 @@ mod tests {
     fn kill_capture_prints_one_kill_line_and_the_victims_centre_print() {
         let mut most = 0;
         let mut textures = std::collections::BTreeSet::new();
+        let mut dead_maps = Vec::new();
         let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
+            let dead = (s.client().snapshots.last()).is_some_and(|x| {
+                x.ps.word(vcod_cod4::ps_word!("pm_type")) >= vcod_cod4::net::flags::PM_DEAD
+            });
             let q = hud.build(
                 s,
                 (1280.0, 960.0),
@@ -455,6 +459,10 @@ mod tests {
                 &Shell::cod4(),
             );
             most = most.max(q.len());
+            if dead {
+                let map = |q: &HudQuad| *q.texture == *"images/compass_map_mp_crash.iwi";
+                dead_maps.push(q.iter().any(map));
+            }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
         // `^8` and `^9`'s colours off the configstring mirror (cod4-hud.md 3).
@@ -489,6 +497,8 @@ mod tests {
             assert!(textures.contains("images/gamefonts_pc.iwi"), "{textures:?}");
             assert!(textures.iter().any(|t| t.contains("m16a4")), "{textures:?}");
             assert!(most > 100, "{most} quads");
+            // cod4-hud.md 6: dead on the ground, before the killcam follows the killer.
+            assert!(dead_maps.contains(&true), "{} dead frames", dead_maps.len());
             assert!(
                 textures.contains("images/compass_map_mp_crash.iwi"),
                 "{textures:?}"

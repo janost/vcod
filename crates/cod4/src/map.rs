@@ -21,7 +21,7 @@ use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_r
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
 /// and lightmap coordinates, packed normal and tangent).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldVertex {
     pub pos: [f32; 3],
     /// The binormal is `cross(normal, tangent) * binormal_sign`.

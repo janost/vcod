@@ -19,7 +19,6 @@ use vcod_cod2::pmove::weapon::{self, WeaponParams, WeaponState};
 use vcod_cod2::pmove::{self, PlayerState, Rules};
 use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::patch::Arith;
 use vcod_common::testing;
 
 /// The captures, each `<name>.txt` beside `probe_moves.gsc`.
@@ -487,9 +486,7 @@ fn retail_moves_replay_on_vcod_pmove() {
             let data = fs.read(&format!("maps/mp/{}.d3dbsp", cap.map)).unwrap();
             let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
             let w = vcod_cod2::world::game_world(&b);
-            let cw = vcod_cod2::map::collision_world(&b, &w, &StaticModels::default()).unwrap();
-            cw.set_arith(Arith::Stored);
-            cw
+            vcod_cod2::map::collision_world(&b, &w, &StaticModels::default()).unwrap()
         });
         let mut out = Outcome::default();
         for resync in [false, true] {

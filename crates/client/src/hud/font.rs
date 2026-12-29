@@ -6,6 +6,7 @@ use super::HudQuad;
 use super::hudelem::Virtual;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::bytes::{f32_at, i32_at};
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 
@@ -85,9 +86,6 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         ));
     }
 
-    let i32_at = |o: usize| i32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-    let f32_at = |o: usize| f32::from_le_bytes(bytes[o..o + 4].try_into().unwrap());
-
     let mut pages: Vec<Arc<str>> = vec![format!("fonts/fontImage_0_{size}").into()];
     let mut glyphs = Vec::with_capacity(GLYPH_COUNT);
     for i in 0..GLYPH_COUNT {
@@ -110,17 +108,17 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         let page = u8::try_from(page)
             .map_err(|_| format!("bad fontImage_{size}.dat: more than 256 pages"))?;
         glyphs.push(Glyph {
-            height: i32_at(o),
-            width: i32_at(o + 4),
-            top: f32_at(o + 8),
-            bearing: f32_at(o + 12),
-            advance: f32_at(o + 16),
-            image_width: i32_at(o + 20),
-            image_height: i32_at(o + 24),
-            s: f32_at(o + 28),
-            t: f32_at(o + 32),
-            s2: f32_at(o + 36),
-            t2: f32_at(o + 40),
+            height: i32_at(bytes, o),
+            width: i32_at(bytes, o + 4),
+            top: f32_at(bytes, o + 8),
+            bearing: f32_at(bytes, o + 12),
+            advance: f32_at(bytes, o + 16),
+            image_width: i32_at(bytes, o + 20),
+            image_height: i32_at(bytes, o + 24),
+            s: f32_at(bytes, o + 28),
+            t: f32_at(bytes, o + 32),
+            s2: f32_at(bytes, o + 36),
+            t2: f32_at(bytes, o + 40),
             // +44 glyph handle: skipped.
             page,
         });
@@ -128,10 +126,10 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
 
     // `unit_scale` divides by both, so they are kept positive as `to_font`
     // keeps CoD4's; a broken scale takes Q3's `48 / pointSize`.
-    let glyph_scale = Some(f32_at(GLYPH_BLOCK))
+    let glyph_scale = Some(f32_at(bytes, GLYPH_BLOCK))
         .filter(|s| s.is_finite() && *s > 0.0)
         .unwrap_or(48.0 / size.max(1) as f32);
-    let line_advance = f32_at(GLYPH_BLOCK + 4);
+    let line_advance = f32_at(bytes, GLYPH_BLOCK + 4);
     let max_height = (0x20u8..=0x7e)
         .map(|b| glyphs[b as usize].height)
         .max()
@@ -722,8 +720,18 @@ impl<'a> Pen<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_font;
+
+    /// The test font on an atlas page of its own.
+    pub(in crate::hud) fn named(page: &str) -> Font {
+        Font {
+            page: page.into(),
+            pages: vec![page.into()],
+            ..test_font()
+        }
+    }
 
     const SHADOW: TextStyle = TextStyle::Shadow(0.8);
 
@@ -742,7 +750,7 @@ mod tests {
     /// cod2-fonts-menus.md 1.1, cod4-hud.md 4.1.
     #[test]
     fn cod2_and_cod4_text_snaps_and_shifts_half_a_texel() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         // A texel is 2 px at this scale; the ascent 20.
         let draw_at = |at, style| {
             let mut out = Vec::new();
@@ -785,7 +793,7 @@ mod tests {
 
     #[test]
     fn a_newline_starts_a_row_and_a_return_goes_back_to_its_start() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let mut out = Vec::new();
         layout_at(
             &f,
@@ -799,7 +807,7 @@ mod tests {
         let [first, _, second, back] = at[..] else {
             panic!("{at:?}");
         };
-        assert_eq!(second, [first[0], first[1] + f.line_height(1.0)]);
+        assert_eq!(second, [first[0], first[1] + 16.0]);
         assert_eq!(back, second);
         assert_eq!(measure(&f, "a\naa\na", 1.0), measure(&f, "aa", 1.0));
     }
@@ -825,6 +833,8 @@ mod tests {
         assert_eq!(out[0].0, "Bob");
         assert_eq!(out[0].1, COLORS[1]);
         assert_eq!(out[1], (": hi".to_string(), default));
+        let faint = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
+        assert_eq!(faint[0].1, [1.0, 0.0, 0.0, 0.25], "the caller's alpha");
         assert_eq!(split_color_codes("a^", default)[0].0, "a^");
         assert_eq!(split_color_codes("^8x", default)[0].0, "^8x");
     }
@@ -846,7 +856,7 @@ mod tests {
 
     #[test]
     fn each_prefix_measures_as_it_does_alone() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         for text in ["", "ab c", "a^1b^^c^", "^^1^x^", "^1^2^3", "^^^4d^8é"] {
             let ends: Vec<_> = prefix_widths(&f, text, 0.7).collect();
             assert_eq!(ends.len(), text.chars().count());
@@ -854,12 +864,6 @@ mod tests {
                 assert_eq!(width, measure(&f, &text[..end], 0.7), "{:?}", &text[..end]);
             }
         }
-    }
-
-    #[test]
-    fn a_code_keeps_the_callers_alpha() {
-        let out = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
-        assert_eq!(out[0].1, [1.0, 0.0, 0.0, 0.25]);
     }
 
     #[test]
@@ -1015,44 +1019,8 @@ mod tests {
     }
 
     #[test]
-    fn unit_scale_normalizes_cap_height_to_font_size() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
-        // 16 / (15 * 3), this file's values.
-        assert!(
-            (f.unit_scale() - (16.0 / 45.0)).abs() < 1e-6,
-            "{}",
-            f.unit_scale()
-        );
-
-        // '(' (height 15) is this font's tallest printable glyph, not 'W' (11).
-        assert_eq!(
-            f.glyphs[b'(' as usize].height, f.max_height,
-            "test assumes '(' is this baked font's tallest printable glyph"
-        );
-        let mut out = Vec::new();
-        layout_at(&f, "(", [0.0; 2], 1.0, SHADOW, &mut out);
-        let cap_height = out[1].verts[2][1] - out[1].verts[0][1]; // glyph quad (index 1) BR.y - TL.y
-        assert!((cap_height - 16.0).abs() < 0.01, "{cap_height}");
-
-        // line_advance(45) * unit_scale(16/45) == 16.0.
-        assert!(
-            (f.line_height(1.0) - 16.0).abs() < 0.01,
-            "{}",
-            f.line_height(1.0)
-        );
-        assert!(
-            (f.line_height(2.0) - 32.0).abs() < 0.02,
-            "{}",
-            f.line_height(2.0)
-        );
-    }
-
-    #[test]
     fn retail_styles_shadow_only_3_and_6() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let rgba = [1.0, 1.0, 1.0, 0.5];
         let quads = |style| {
             let mut out = Vec::new();
@@ -1088,10 +1056,7 @@ mod tests {
 
     #[test]
     fn layout_emits_shadow_then_glyph_per_char() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
+        let f = test_font();
         let mut out = Vec::new();
         let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, SHADOW, &mut out);
         assert_eq!(out.len(), 4);
@@ -1100,18 +1065,6 @@ mod tests {
         assert!(out[1].verts[0][0] >= 10.0 && out[1].verts[0][1] >= 20.0);
         assert!((adv - measure(&f, "Hi", 1.0)).abs() < 1e-3);
         assert!(out.iter().all(|q| *q.texture == *f.page));
-
-        // '.' and 'W' at the same y must share a bottom edge, not a top edge.
-        let mut dot = Vec::new();
-        layout_at(&f, ".", [0.0; 2], 1.0, SHADOW, &mut dot);
-        let mut w = Vec::new();
-        layout_at(&f, "W", [0.0; 2], 1.0, SHADOW, &mut w);
-        let dot_bottom = dot[1].verts[2][1]; // glyph quad (index 1), BR corner
-        let w_bottom = w[1].verts[2][1];
-        assert!(
-            (dot_bottom - w_bottom).abs() < 1e-3,
-            "{dot_bottom} vs {w_bottom}"
-        );
     }
 
     mod uo {

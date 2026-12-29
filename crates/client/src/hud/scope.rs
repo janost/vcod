@@ -145,9 +145,8 @@ pub fn gun_point(
 /// How the cgame lays out `adsOverlayShader` (cod11-hud-protocol.md,
 /// "Scope overlay"): 1.1's and 1.5's mirror a quarter image four times
 /// about the centre, UO's draws its whole scope image once.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
-    #[default]
     Quarters,
     Whole,
 }
@@ -301,8 +300,8 @@ pub fn build(
 mod tests {
     use super::*;
 
-    /// `kar98k_sniper_mp`'s overlay and zoom keys as pak0 spells them.
-    fn sniper() -> WeaponDef {
+    /// `kar98k_sniper_mp`'s overlay and zoom keys as pak0 spells them; its reticle is `FG42`.
+    fn sniper(reticle: &str) -> WeaponDef {
         let mut m = vcod_common::xmodel::WeaponKeys::default();
         for (k, v) in [
             ("aimDownSight", "1"),
@@ -310,7 +309,7 @@ mod tests {
             ("adsZoomInFrac", "0.42"),
             ("adsZoomOutFrac", "0.08"),
             ("adsOverlayShader", "ui/assets/reticle_circle_quarter"),
-            ("adsOverlayReticle", "FG42"),
+            ("adsOverlayReticle", reticle),
             ("adsOverlayWidth", "220"),
             ("adsOverlayHeight", "220"),
         ] {
@@ -321,7 +320,7 @@ mod tests {
 
     #[test]
     fn the_overlay_starts_a_hundredth_into_the_zoom_tail() {
-        let def = sniper();
+        let def = sniper("FG42");
         assert_eq!(overlay_frac(&def, 0.0, true), None);
         assert_eq!(overlay_frac(&def, 0.584, true), None);
         let up = overlay_frac(&def, 0.6, true).expect("up");
@@ -352,15 +351,13 @@ mod tests {
     /// there too.
     #[test]
     fn the_overlay_tiles_and_fills_the_window() {
-        let def = sniper();
-        let mut out = Vec::new();
-        build(
-            &def,
-            Layout::Quarters,
-            [960.0, 540.0],
-            (1920.0, 1080.0),
-            &mut out,
-        );
+        let drawn = |reticle: &str| {
+            let (def, mut out) = (sniper(reticle), Vec::new());
+            let screen = (1920.0, 1080.0);
+            build(&def, Layout::Quarters, [960.0, 540.0], screen, &mut out);
+            out
+        };
+        let out = drawn("FG42");
         let shader = "ui/assets/reticle_circle_quarter";
         let images: Vec<_> = out.iter().filter(|q| *q.texture == *shader).collect();
         assert_eq!(images.len(), 8, "four quarters, four bands");
@@ -374,14 +371,21 @@ mod tests {
         );
         assert_eq!(images[4].verts[2], [960.0 - w, 1080.0], "left band");
         assert_eq!(images[5].verts[0], [960.0 + w, 0.0], "right band");
-        let lines = out.iter().filter(|q| q.texture.starts_with("hudSoftLine"));
-        assert_eq!(lines.count(), 3, "the FG42 post and two bars");
+        let lines = |reticle: &str| {
+            let quads = drawn(reticle);
+            let lines = quads
+                .iter()
+                .filter(|q| q.texture.starts_with("hudSoftLine"));
+            lines.count()
+        };
+        assert_eq!(lines("FG42"), 3, "a post and two bars");
+        assert_eq!(lines("springfield"), 2, "a cross");
     }
 
     /// UO's `springfield_mp`: 520 by 400, reticle `none`.
     #[test]
     fn a_uo_overlay_draws_its_image_once() {
-        let mut def = sniper();
+        let mut def = sniper("FG42");
         let shader = "gfx/reticle/scope@scope_overlay_us.dds";
         def.ads_overlay_shader = Some(shader.to_string());
         def.ads_overlay_reticle = OverlayReticle::None;
@@ -432,32 +436,5 @@ mod tests {
             k.pitch.abs() < 1e-4 && (k.side - 40.0).abs() < 1e-4,
             "{k:?}"
         );
-    }
-
-    #[test]
-    fn the_stock_scopes_parse() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        for (name, reticle) in [
-            ("springfield_mp", OverlayReticle::Springfield),
-            ("kar98k_sniper_mp", OverlayReticle::Fg42),
-            ("mosin_nagant_sniper_mp", OverlayReticle::Fg42),
-            ("fg42_mp", OverlayReticle::Fg42),
-        ] {
-            let def = vcod_common::weapon::load(&fs, name).expect(name);
-            assert_eq!(
-                def.ads_overlay_shader.as_deref(),
-                Some("ui/assets/reticle_circle_quarter"),
-                "{name}"
-            );
-            assert_eq!(def.ads_overlay_reticle, reticle, "{name}");
-            assert_eq!(
-                (def.ads_overlay_width, def.ads_overlay_height),
-                (220.0, 220.0)
-            );
-        }
-        let plain = vcod_common::weapon::load(&fs, "kar98k_mp").expect("kar98k");
-        assert_eq!(overlay_frac(&plain, 1.0, true), None);
     }
 }

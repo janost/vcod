@@ -16,8 +16,6 @@ use vcod_common::net::events::{GameEvent, dir_to_byte};
 use vcod_common::net::protocol::ENTITYNUM_WORLD;
 use vcod_common::x87::{angle_subtract, angle_vectors};
 
-/// `CG_Trace`'s mask for the round (0x30045992).
-pub const MASK_CLIENT_SHOT: u32 = 0x2802031;
 /// The second trace's mask (0x300459f2): a vehicle's collmap brushes,
 /// which the first mask passes (docs/research/coduo-vehicles.md 10.3).
 pub const MASK_VEHICLE_SHOT: u32 = 0x10000;
@@ -453,7 +451,8 @@ mod tests {
             for (&n, e) in tanks {
                 let o = Vec3::from(e.origin(p)) + Vec3::Z * 40.0;
                 let (start, end) = (o + Vec3::X * 150.0, o - Vec3::X * 150.0);
-                let shot = world.point_trace(start, end, MASK_CLIENT_SHOT, false);
+                let shot =
+                    world.point_trace(start, end, vcod_common::contents::cod1::MASK_SHOT, false);
                 assert_eq!(shot.fraction, 1.0, "{n}: the shot mask met the collmap");
                 let hull = world.point_trace(start, end, MASK_VEHICLE_SHOT, false);
                 assert!(hull.fraction < 0.4, "{n}: {}", hull.fraction);

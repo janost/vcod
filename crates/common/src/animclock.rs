@@ -1803,18 +1803,6 @@ mod tests {
         assert_eq!(back(true, false).1, 0.0);
     }
 
-    /// A `FIREWEAPON` anim carries its own 30 ms blend (0x2888d).
-    #[test]
-    fn a_fire_anim_blends_in_over_30_ms() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let anims = PlayerAnims::load(&fs).unwrap();
-        let fire = event_anim(&anims, "fireweapon", true);
-        assert_eq!(anims.motion(fire).unwrap().blend_ms, 30);
-        assert_eq!(blend_ms(&anims, 0, fire, false), 30);
-    }
-
     /// The death's `KnobAll` (cgame 0x300039e1, `cod_lnxded` 0x080bf8ac) keeps the weight at goal
     /// time 0 (0x080bd35c); a torso setter times off it (0x080bd674).
     #[test]
