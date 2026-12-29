@@ -372,7 +372,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if ((flags & F_FOG_BLACK) != 0u) {
         return vec4<f32>(rgb * (1.0 - pixel_fog(in.fog)), a);
     }
-    return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, pixel_fog(in.fog)), a);
+    // a CoD4 glass stage's colour is premultiplied (cod4_model)
+    let fog = camera.fog_color_density.rgb * select(1.0, a, stage.skip[1].w > 0.5);
+    return vec4<f32>(mix(rgb, fog, pixel_fog(in.fog)), a);
 }
 
 // The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first

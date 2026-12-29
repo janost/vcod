@@ -1297,7 +1297,8 @@ sets).
 ### 8.1 Premultiplied colour
 
 The add and `b0` pixel shaders write colour times alpha, so a source
-factor of One reads as SrcAlpha on an unpremultiplied colour:
+factor of One reads as SrcAlpha on an unpremultiplied colour, but for the
+`b0` sets with a specular map (glass, below):
 
 | Shader | Sets | Writes | Label |
 |---|---|---|---|
@@ -1307,10 +1308,22 @@ factor of One reads as SrcAlpha on an unpremultiplied colour:
 | `lm_b0c0d0n0_sm3.hlsl` | `wc_l_sm_b0c0d0n0` (mp_bog) | lit colour times `tex.a * vertex.a`, written with that alpha | VERIFIED (bytecode) |
 | `lm_a0c0_sm3.hlsl` | `wc_l_sm_a0c0` (mp_bloc) | colour scaled by vertex alpha only, alpha 0 | VERIFIED (bytecode) |
 
-The other `b0` sets' shaders, stubs in the map zones, are INFERRED to
+The other `b0` sets without `s0`, stubs in the map zones, are INFERRED to
 match `lm_b0c0d0n0_sm3`.
 
-vcod's stage colour is not premultiplied: a premultiplying set's (One, d)
+Glass: `mc_l_sm_b0c0s0`, `mc_l_sm_b0c0n0s0` and the `wc_l` two multiply the
+diffuse alone by the alpha `a = tex.a * vertex.a` and add the specular whole:
+`rgb = lerp(fogColor * a, diffuse * a * light + specular, fog)`, 0 where `a`
+is 0, under (One, InvSrcAlpha). The specular is 9.6's with `spec.rgb` times
+`vertex.a`, and with `spec.a` and the four `envMapParms` times
+`saturate(10 (spec.r + spec.g + spec.b)) * vertex.a`. VERIFIED (bytecode of
+techniques 7 to 10 in `common_mp`; the scaling read off technique 8 of the
+two `b0c0s0` sets). `wc_l_sm_r0c0n0s0` has no such scaling. VERIFIED
+(bytecode). On the crash_cars and snow_night windows vcod is then within one
+step of retail's mean colour. VERIFIED (`retail_shot_diff.sh cod4`).
+
+vcod: `Cod4Lit::glass` keeps the blend and has the lit shaders write the
+colour premultiplied. Every other stage colour is not premultiplied: a premultiplying set's (One, d)
 draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to

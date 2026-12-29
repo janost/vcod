@@ -443,6 +443,9 @@ pub struct Cod4Lit {
     /// `sm`: technique 9 reads the sun's shadow map in place of the baked
     /// visibility while one is drawn (cod4-world.md 3.6).
     pub sun_shadow: bool,
+    /// `b0` with `s0`: the shader multiplies the diffuse by the alpha and adds the
+    /// specular whole, for a (One, InvSrcAlpha) blend (cod4-world.md 8.1).
+    pub glass: bool,
 }
 
 /// A CoD4 lit set's light source.

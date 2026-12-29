@@ -151,6 +151,8 @@ const M_AMBIENT: u32 = 64;
 const M_FLAG: u32 = 128;
 /// A CoD4 `sm` set: technique 9's sun shadow map (`Cod4Lit::sun_shadow`).
 const M_SUN_SHADOW: u32 = 256;
+/// A CoD4 `b0` set with a specular map (`Cod4Lit::glass`): a premultiplied output.
+const M_GLASS: u32 = 512;
 
 impl MaterialUniform {
     /// The uniform for `lit` under the stage's alpha test, its colour
@@ -169,7 +171,8 @@ impl MaterialUniform {
                 M_AMBIENT,
             )
             | bit(lit.cod4.is_some_and(|c| c.flag), M_FLAG)
-            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW);
+            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW)
+            | bit(lit.cod4.is_some_and(|c| c.glass), M_GLASS);
         let test = match alpha {
             None => 0,
             Some(AlphaFunc::Gt0) => 1,
@@ -254,6 +257,20 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(usize, Option<wgpu::Blen
         StageVariant::BlendDepthWrite => (2, Some(wgpu::BlendState::ALPHA_BLENDING), true),
         _ => return None,
     })
+}
+
+/// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend.
+pub(super) fn lit_state(
+    sh: &Material,
+    v: StageVariant,
+) -> Option<(usize, Option<wgpu::BlendState>, bool)> {
+    let glass = sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.glass);
+    let (slot, blend, depth_write) = variant_state(v)?;
+    let blend = match glass {
+        true => blend.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        false => blend,
+    };
+    Some((slot, blend, depth_write))
 }
 
 /// Whether a world batch of `sh` on lightmap page `lightmap` draws through
@@ -1254,7 +1271,7 @@ impl<'a> Cod2Builder<'a> {
             water: false,
             offset: lit_offset(bias, sh),
         };
-        let (slot, blend, depth_write) = variant_state(v).expect("a lit variant");
+        let (slot, blend, depth_write) = lit_state(sh, v).expect("a lit variant");
         let fs = self.fs_key(&bind);
         // [`Self::finish_keeping`] compiles every key
         self.made
@@ -3071,6 +3088,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3258,6 +3276,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: true,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
@@ -3545,6 +3564,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
@@ -3752,7 +3772,8 @@ pub(super) mod tests {
             [200u8, 180, 160, 170],
         );
         let mut fs = Pk3Fs::empty();
-        for (name, rgba) in [("c", color), ("n", normal), ("s", spec)] {
+        let clear = [color[0], color[1], color[2], 64];
+        for (name, rgba) in [("c", color), ("n", normal), ("s", spec), ("g", clear)] {
             fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
         }
         let mut views = BundleViews {
@@ -3784,6 +3805,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3795,6 +3817,12 @@ pub(super) mod tests {
         };
         let lit = material("lit", Cod4Light::Grid, true, true);
         let amb = material("amb", Cod4Light::GridAmbient, false, false);
+        let mut pane = lit.clone();
+        pane.name = "pane".into();
+        pane.textures[0] = bind_tex(TexSemantic::Color, "g");
+        let phong = pane.phong.as_mut().unwrap();
+        phong.alpha = true;
+        phong.cod4.as_mut().unwrap().glass = true;
         assert!(draws_cod4_model(&lit, StageVariant::Opaque));
         assert!(!draws_lit(&lit, 0, 1, StageVariant::Opaque));
         let bl = b.bind_cod4_model(
@@ -3834,6 +3862,16 @@ pub(super) mod tests {
             &lit,
             (0, 3),
             StageVariant::Opaque,
+            true,
+            false,
+        );
+        let bp = b.bind_cod4_model(
+            &fs,
+            &mut views,
+            ImageRule::FULL,
+            &pane,
+            (0, 1),
+            StageVariant::Blend,
             true,
             false,
         );
@@ -3901,9 +3939,9 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let shade = |bind: LitBind| {
+        let shade_as = |v: StageVariant, bind: LitBind| {
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_pipeline(world.pipeline(v, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3911,6 +3949,7 @@ pub(super) mod tests {
                 pass.draw(0..3, rec(&bind));
             })
         };
+        let shade = |bind: LitBind| shade_as(StageVariant::Opaque, bind);
 
         // the HLSL by hand: the volume's linear filter in texels, centres
         // at i + 0.5, the block from x 4
@@ -3953,12 +3992,24 @@ pub(super) mod tests {
             4 + usize::from(r.z < 0.0)
         };
         let pc = face_colour(face);
-        let want: [f32; 3] = std::array::from_fn(|k| {
-            let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
-            let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
-            let specular = reflected * unit(spec[k]) * fresnel;
-            (diffuse[k] * light + specular) * 255.0
-        });
+        // over black at a diffuse alpha
+        let shaded = |a: f32| -> [f32; 3] {
+            std::array::from_fn(|k| {
+                let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
+                let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
+                let specular = reflected * unit(spec[k]) * fresnel;
+                (diffuse[k] * a * light + specular) * 255.0
+            })
+        };
+        let want = shaded(1.0);
+        // clear glass keeps its reflection whole (cod4-world.md 8.1)
+        let (pane, clear) = (shade_as(StageVariant::Blend, bp), shaded(unit(clear[3])));
+        for k in 0..3 {
+            assert!(
+                (f32::from(pane[k]) - clear[k]).abs() <= 3.0,
+                "glass: {pane:?} vs {clear:?}"
+            );
+        }
         assert!(glint > 0.05, "{glint}");
         let px = shade(bl);
         eprintln!(
@@ -4105,6 +4156,7 @@ pub(super) mod tests {
                     water_color,
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {

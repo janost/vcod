@@ -61,6 +61,7 @@ const M_FLAG: u32 = 128u;
 // a CoD4 `sm` set: technique 9 reads the sun shadow map
 // (cod4_sunshadow_recv.wgsl)
 const M_SUN_SHADOW: u32 = 256u;
+const M_GLASS: u32 = 512u;
 const AT_GT0: u32 = 1u;
 const AT_LT128: u32 = 2u;
 const AT_GE128: u32 = 3u;
@@ -275,6 +276,9 @@ fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> v
         discard;
     }
     // the camera's fog colour already carries identityLight
+    if ((switches() & M_GLASS) != 0u) {
+        return vec4<f32>((diffuse.rgb * a * light + spec) * in.fog.w + in.fog.rgb * a, a);
+    }
     return vec4<f32>((diffuse.rgb * light + spec) * in.fog.w + in.fog.rgb, a);
 }
 
@@ -345,13 +349,19 @@ fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col
     var spec = vec3<f32>(0.0);
     // camera.time_pad.w 1: `r_specular` 0 (renderer::Cod4Options)
     if ((switches() & M_SPECULAR) != 0u && camera.time_pad.w == 0.0) {
-        let sm = sample_img(mat_img.z, in.uv, mat_flags.z);
+        var sm = sample_img(mat_img.z, in.uv, mat_flags.z);
+        var env = materials[mat_i].uniform.env;
+        if ((switches() & M_GLASS) != 0u) {
+            // the vertex alpha, off where the map is black
+            let on = clamp(dot(sm.rgb, vec3<f32>(10.0)), 0.0, 1.0) * in.color.a;
+            sm = vec4<f32>(sm.rgb * in.color.a, sm.a * on);
+            env *= on;
+        }
         let v = normalize(in.world_pos - camera.eye_fog_mode.xyz);
         let vn = dot(v, n);
         let r = v - 2.0 * vn * n;
         let power = exp2(sm.a * 9.3775177) + 7.0;
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
-        let env = materials[mat_i].uniform.env;
         let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
         let probe = textureSampleLevel(probes[probe_i], samplers[S_PROBE], r, max(6.0 - 8.0 * sm.a, 0.0));
         spec = (vis * glint * env.w * l_col + probe.rgb * probe.a) * sm.rgb * fresnel;
