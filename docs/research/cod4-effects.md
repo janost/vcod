@@ -162,10 +162,12 @@ axis of `cod2::Live`. Test:
 
 A visual sample is a base and an amplitude `FxElemVisualState`: colour
 bytes, rotation delta, rotation total, two sizes, scale (0x18).
-INFERRED, as is how the runtime samples it: the sample pair by the
-life fraction times the interval count, lerped; one random draw for all
-four colour bytes, its own for each size; rotation integrated like the
-velocity, in radians per ms over `intervalCount * 1000`.
+The runtime takes the sample pair by the life fraction times the interval
+count, lerped (0x496a50), with one random draw for all four colour bytes
+(entry 23 past the element's seed, 0x496c30) and its own for each size: 26
+for `size[0]`, 27 for `size[1]`, which only flag 0x10000000 reads
+(0x496ad0). VERIFIED (the instructions). That rotation is integrated like
+the velocity, in radians per ms over `intervalCount * 1000`, is INFERRED.
 
 - The colour bytes are a `D3DCOLOR`, B, G, R, A in memory: the converter
   packs both ends with `Byte4PackVertexColor` (red to byte 2, blue to
@@ -218,6 +220,15 @@ negative or past the amplitude, only when the amplitude is set
   here they slant. `particle_cloud*.hlsl` offsets a corner by the matrix times
   `uv - 0.5`, as CoD2's. VERIFIED (the instructions, the bytecode). vcod
   negates the velocity for CoD4 (`FxSystem::clouds`).
+- A flake thinner than a pixel is as bright as the mip level it samples.
+  `cloud_snowflake01`'s image is `snowflake#0`, whose stored levels grow denser as
+  they shrink: mean alpha 3.9 at 64, 12.5 at 16, 39 at 4 and 77 at 2 texels. It is
+  the one effect material with sampler state 0x14, 4x anisotropy (cod4-world.md
+  9.11); the others are 3 with nearest mips (127 materials) or 2 without mips (66).
+  VERIFIED (the zones, the iwi). With the common 2x a level too small was drawn, and
+  mp_cargoship's rain had a fifth more streaks than retail, whose count of clouds,
+  81 to 90 alive, and of flakes, 1024 in each (0x64684d), are vcod's. VERIFIED
+  (retail's memory, the instructions).
 - **One size or two.** Without flag 0x10000000 the drawn `size[1]` is the
   drawn `size[0]` (0x496b1d), whatever the samples hold. So the sparks of
   `explosions/small_vehicle_explosion` (a cloud, samples 5 and 25) are
@@ -241,8 +252,31 @@ negative or past the amplitude, only when the amplitude is set
   is INFERRED (`FX_SpawnLoopingElems`), as is that an update
   longer than 128 ms starts its spawns late (its
   `FX_LimitStabilizeTimeForElemDef_Recurse` arm).
-- vcod differs for an effect another effect's runner starts: a looping element
-  of it spawns its first eight intervals at once.
+- An effect that another one starts loops alike: 0x4a1e90 plays a runner's
+  through `FX_SpawnEffect` (0x4a1150) as a game event does. VERIFIED (the
+  instructions). 36 effects of the multiplayer zones loop and are started by
+  another: `explosions/grenade_flash` (15 grains, 30 sparks), `smoke/grenade_smoke`
+  (15 puffs, one every 800 ms), the fires of a burning car part and, for ever, what
+  the `ambient_runners` of mp_overgrown, mp_cargoship and mp_farm start. VERIFIED
+  (the zones). The fx system's chains hand such loops to the looper
+  (`FxSystem::take_chained_loops`, `Cod4Effects::run_loops`). vcod used to spawn
+  eight of each, with the element's own delay dropped: a grenade's orange grains
+  came and went 100 ms early.
+- An effect that stops looping stops what it started. The effect a chain begins
+  with owns every effect after it (+0x14; a runner 0x4a1f89, an impact
+  0x4a3f0f). 0x4a19a0 clears an effect's loop bit (0x4a1950) and then calls
+  itself on each effect in the ring that it owns. It runs when a bolted effect's
+  tag or entity is gone (0x4a5097) and when an effect's own `msecLoopingLife`
+  is over (0x4a4edf); a killed effect takes the ones it owns along (0x4a1ba0).
+  VERIFIED (the instructions). So `explosions/grenadeexp_blacktop`, which loops
+  for 90 ms, leaves one puff of its smoke's 15, and `grenadeexp_concrete_1`,
+  which does not loop, leaves all of them. An effect started after its owner's
+  loops ended runs on: a stun grenade's smoke starts as its can lands, 354 ms
+  in, past the 90. VERIFIED (retail's memory over a demo of the four grenades:
+  loop bits, elements, owners). vcod: `fx::sim::Parent::stop`; a chained loop
+  on a tag keeps the tag. Not ported: an `ET_FX` or `ET_LOOP_FX` entity that
+  goes ends its own loops, not those it started; whether a stock script
+  removes one that starts any was not checked.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's
@@ -296,7 +330,18 @@ That every name the replay gate meets is a zone effect is VERIFIED.
 - `EV_GRENADE_EXPLODE` and the rocket and custom explodes: the impact
   type's row (`explosions/grenadeexp_concrete_1`) and the weapon's
   `projExplosionEffect`. VERIFIED (the replay gate).
-- `EV_PLAY_FX`: configstring 1598 + parm, along the entity's angles.
+- `EV_PLAY_FX`: configstring 1598 + parm, on all three axes of the entity's
+  angles. VERIFIED (retail's memory: `playFx` with forward (-0.342, 0.94, 0) and
+  up z gave the effect and the ones its runners start the quaternion of yaw 110).
+- An effect along a normal (every impact, bounce and explosion, 0x458b5c and
+  0x48dde1) takes its axes from 0x458810: forward the normal `n`, left the vector
+  `(-n.z, n.x, -n.y)` less its share of `n`, turned about `n` by `rand() / 32768 *
+  360` degrees, up `n x left`. So no two hits lean alike. An element's impact
+  effect has 0x55fed0's perpendicular of the normal for its up (0x4a3ee0), an
+  emitted one that of its way for its left (0x4a3651). VERIFIED (the instructions).
+  vcod took all of these from CoD1's `MakeNormalVectors`, `EV_PLAY_FX` too: the
+  smoke of a grenade on a wall (`smoke/grenade_smoke`, up to 170 units to its right
+  and 250 up in 10 s) went into the wall, not up in front of it.
 - The impact table is the map zone's one `FxImpactTable`
   (`cod4-fastfile.md` 10).
 
@@ -623,8 +668,8 @@ one-shot one does: nothing in 0x4a25b0 reads the element's place
   (0x4a4e86) calls 0x4a32a0 into 0x4a30e0 for each looping element over
   `(from, to]` with the effect's start as the grid's anchor (+0x20,
   0x4a4ea4), then, when `to` less the start is past `msecLoopingLife`,
-  calls 0x4a19a0 (0x4a4ece..0x4a4edf). VERIFIED (the instructions). That
-  0x4a19a0 clears the bit is INFERRED.
+  calls 0x4a19a0, which clears the bit (0x4a4ece..0x4a4edf, 0x4a196e).
+  VERIFIED (the instructions).
 - 0x4a30e0 spawns sequence `k` at `start + k intervalMsec` (element +4)
   from `k = (from - start) / interval + 1` while that time is not past
   `to` and `k` is under the count (element +8), each through
@@ -1702,10 +1747,14 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   order above whatever the material, the clouds and flares of key 43 lie under
   it, and the `_sort` sparks of key 58 over it.
 - vcod: `FxSystem::build_quads`, `cod4_groups`; the renderer's stable sort by
-  material sort does the rest. It differs in three ways: equal sprites of one
-  effect go far to near by the frame's distances, not the spawn's; a looping
+  material sort does the rest. It differs in two ways: equal sprites of one
+  effect go far to near by the frame's distances, not the spawn's; and a looping
   element's spawns count as one effect by name and place (`instance_of`), as they
-  are one in retail; and a tracer stands among the effects by its distance, as
-  where retail draws it was not read. CoD1 and CoD2 order in their own ways.
+  are one in retail. CoD1 and CoD2 order in their own ways.
+- **The tracers.** `CG_DrawTracer` (0x458390) writes a beam into the list at
+  0x110bb00 (0x458478), and 0x492ab0 hands the list to the code mesh (0x492d5c, to
+  0x61a570) at 0x4990ad, before the effects' draw at 0x4990df. VERIFIED (the
+  instructions). `gfx_tracer` has key 58, VERIFIED (`localized_common_mp`),
+  so a tracer lies over the sprites of key 48 and under the `_sort` sparks.
 - What it changed: a grenade's and a car's fireball stay white-hot over the smoke
   they start, as in retail's pictures of crash_blasts.

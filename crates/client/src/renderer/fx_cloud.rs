@@ -486,6 +486,7 @@ impl Renderer {
                     view_depth: false,
                     distort: false,
                     cloud: Some(start..instances.len() as u32),
+                    filter: sh.map_or(TexFilter::Common, |sh| sh.filter(TexSemantic::Color)),
                     depth_always: false,
                 });
             }
