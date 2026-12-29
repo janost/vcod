@@ -305,10 +305,10 @@ pub struct ResolveCtx<'a> {
     /// Per player body with no `tag_flash` this frame:
     /// [`muzzle_fallback`], where its tracers start ([`shot_origin`]).
     pub shot_fallbacks: &'a HashMap<u32, Vec3>,
-    /// Configstring 7's weapons while a viewmodel is drawn, for the
-    /// `viewFlashEffect` of playerState-ring fire events
-    /// (`entity_num == u32::MAX`); `None` while none is drawn.
-    pub view_flash: Option<&'a [Option<WeaponDef>]>,
+    /// Whose fire events flash the `viewFlashEffect`: `u32::MAX`, the playerState ring's, while a
+    /// viewmodel is drawn; on UO the mounted gun the view rides (uo cgame 0x30047e1d), which on
+    /// 1.1 and 1.5 flashes for its gunner as for the others (0x30038bfe).
+    pub view_flash: Option<u32>,
     /// The shooter whose bullet hits draw no tracer; see [`view_body`].
     pub view_body: Option<u32>,
     /// `cg_blood`: off swaps a flesh hit's effect for
@@ -644,18 +644,17 @@ pub fn bolt_tag<'a>(configstrings: &'a [String], layout: &CsLayout, slot: i32) -
 fn fire_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Vec<Resolved> {
     match ctx.muzzles.get(&ev.entity_num) {
         Some(tag) => {
-            let path = match ctx.view_flash.filter(|_| ev.entity_num == u32::MAX) {
+            let def = weapon_at(ctx.weapons, ev.weapon);
+            let path = match def {
                 // First person draws the view flash or nothing
                 // (`CG_MuzzleFlash`, doc section 5b).
-                Some(weapons) => {
-                    weapon_at(weapons, ev.weapon).and_then(|d| d.view_flash_effect.clone())
+                _ if ctx.view_flash == Some(ev.entity_num) => {
+                    def.and_then(|d| d.view_flash_effect.clone())
                 }
                 // The class guess stands in only for a weapon not loaded: a file without
                 // a `worldFlashEffect` (a grenade, binoculars) flashes nothing.
-                None => match weapon_at(ctx.weapons, ev.weapon) {
-                    Some(def) => def.world_flash_effect.clone(),
-                    None => Some(flash_effect_path(ev.event).to_string()),
-                },
+                Some(def) => def.world_flash_effect.clone(),
+                None => Some(flash_effect_path(ev.event).to_string()),
             };
             match path {
                 Some(path) => vec![Resolved::Spawn {
@@ -1636,7 +1635,7 @@ mod tests {
             ..WeaponDef::default()
         });
         weapons[2] = Some(WeaponDef::default());
-        let ctx = ResolveCtx {
+        let mut ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &weapons,
             eject_brass: true,
@@ -1645,26 +1644,27 @@ mod tests {
             blood: true,
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            view_flash: Some(&weapons),
+            view_flash: Some(u32::MAX),
             view_body: None,
         };
-        let path = |entity_num, weapon| {
+        let path = |ctx: &ResolveCtx, entity_num, weapon| {
             let mut e = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
             e.entity_num = entity_num;
             e.weapon = weapon;
-            match resolve_with(&e, &ImpactTable::default(), &ctx).remove(0) {
+            match resolve_with(&e, &ImpactTable::default(), ctx).remove(0) {
                 Resolved::Spawn { path, .. } => Some(path),
                 Resolved::Known => None,
                 other => panic!("{other:?}"),
             }
         };
-        assert_eq!(
-            path(u32::MAX, 5).as_deref(),
-            Some("fx/muzzleflashes/thompsonview.efx")
-        );
-        assert_eq!(path(u32::MAX, 2), None, "no viewFlashEffect, no flash");
-        assert_eq!(path(u32::MAX, 9), None, "not in configstring 7");
-        assert_eq!(path(7, 5).as_deref(), Some("fx/muzzleflashes/thompson.efx"));
+        let view = Some("fx/muzzleflashes/thompsonview.efx");
+        assert_eq!(path(&ctx, u32::MAX, 5).as_deref(), view);
+        assert_eq!(path(&ctx, u32::MAX, 2), None, "no view flash, no flash");
+        assert_eq!(path(&ctx, u32::MAX, 9), None, "not in configstring 7");
+        let world = Some("fx/muzzleflashes/thompson.efx");
+        assert_eq!(path(&ctx, 7, 5).as_deref(), world);
+        ctx.view_flash = Some(7);
+        assert_eq!(path(&ctx, 7, 5).as_deref(), view, "UO's own mounted gun");
     }
 
     /// `CG_BulletHitWall`'s order.
