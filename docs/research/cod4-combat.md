@@ -695,9 +695,12 @@ gates).
   death anim (0x80b1c21), zeroes `stats[0]` (0x80b1c2f) and only then runs
   `CodeCallback_PlayerKilled` through 0x80c2a64 (0x80b1c75); after it the
   followers, contents 0x4000000, the dead yaw, `maxs[2]` 30 and health 0.
-  VERIFIED (the instructions). So the killed callback's `clonePlayer` reads
-  a velocity the push already holds. INFERRED. `P_DamageFeedback` stays at
-  the end frame.
+  VERIFIED (the instructions). So the killed callback reads a velocity the
+  push already holds: after one blow of 5000 along (-1, 0, 0.2)
+  `getVelocity` is (-235.339, 0, 47.068) there and the clone leaves 11.767 a
+  frame, along (1, 0, 0.2) 235.339 and 4 a frame (the cap is the clone's
+  alone), with `dflags` 4 it is 0. VERIFIED live. `P_DamageFeedback` stays
+  at the end frame.
 - Ours: `finishPlayerDamage` queues the playerstate half (`Damage4`) and
   the level applies it when the gsc call returns: a round's inside the
   attacker's cmd, a script thread's before the frame's spawns
@@ -1363,7 +1366,10 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   (0x817e3f0) sets `absmin` and `absmax` to `r.currentOrigin` plus `mins`
   and `maxs` (0x817e60e..0x817e67b) and then less and plus the `fld1` it
   loaded at 0x817e424 (0x817e67e..0x817e6ca), so both boxes grow 1.
-  VERIFIED (the instructions, the straight path). The item's box is ±1
+  VERIFIED (the instructions, the straight path). Only `r.bmodel` (+0xf5,
+  tested at 0x817e5c0) sends a turned entity to the radius arms, and
+  `SP_trigger_radius` (0x80c9000..0x80c910d) does not set it, so a turned `trigger_radius` keeps its own box. VERIFIED
+  (the instructions). The item's box is ±1
   (6.1), linked at its `r.currentOrigin`. So the area cut binds in z for a
   crouched or prone player, an item linked up to 73 or 53 above the
   origin, and `BG_PlayerTouchesItem` binds otherwise. VERIFIED (the

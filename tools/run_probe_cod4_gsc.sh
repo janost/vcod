@@ -24,6 +24,8 @@
 #                    trace and runs on
 #   PRE_MAP_ARGS     extra engine arguments placed before the map, e.g.
 #                    `+set developer 0`; the last `developer` wins
+#   MAPCMD           the command that starts the map (default map; devmap
+#                    turns sv_cheats on, which a recorded demo then carries)
 #   PROBE_UNTIL      ERE: stop once games_mp.log has a matching line (default
 #                    `PROBE [a-z_]*done`); SECS (default 25) bounds the run.
 #                    An error in the probe's own file stops it too
@@ -76,7 +78,7 @@ python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.wri
   "$HOMES/mods/vcodprobe/z_vcodprobe.iwd" "$STAGE/maps/mp/gametypes/war.gsc"
 export TREE HOMES MAP
 export PORT="${PORT:-28975}" SECS="${SECS:-25}" DEVELOPER="${DEVELOPER:-1}"
-export PRE_MAP_ARGS="${PRE_MAP_ARGS:-}" GDB_PY="${GDB_PY:-}"
+export MAPCMD="${MAPCMD:-map}" PRE_MAP_ARGS="${PRE_MAP_ARGS:-}" GDB_PY="${GDB_PY:-}"
 export PROBE_UNTIL="${PROBE_UNTIL:-PROBE [a-z_]*done}"
 export RCON="${RCON:-}" CLIENT="${CLIENT:-}" RCON_PY="$PWD/tools/rcon_lines.py" HOMEP
 CONSOLE="$HOMEP/console.log"
@@ -95,7 +97,7 @@ LD_LIBRARY_PATH=. "${GDB[@]}" ./cod4_lnxded +set fs_basepath "$TREE" +set fs_hom
   +set fs_game mods/vcodprobe +set dedicated 1 +set developer "$DEVELOPER" \
   +set logfile 2 +set g_log games_mp.log +set g_logSync 1 +set sv_pure 0 \
   +set net_ip 127.0.0.1 +set net_port "$PORT" +set g_gametype war +set rcon_password probe \
-  $PRE_MAP_ARGS +map "$MAP" > "$CONSOLE" 2>&1 &
+  $PRE_MAP_ARGS +$MAPCMD "$MAP" > "$CONSOLE" 2>&1 &
 SERVER=$!
 for _ in $(seq $((SECS * 5))); do
   kill -0 $SERVER 2>/dev/null || break

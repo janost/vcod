@@ -19,7 +19,8 @@ use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightLatch};
 use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
 use vcod_cod2::net::flags::{
-    EF_DEAD, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
+    EF_CROUCHING, EF_DEAD, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH,
+    PMF_PRONE, PMF_SIGHT,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -103,7 +104,7 @@ const OBJECTIVE_MAX_RANGE: f32 = 2048.0;
 const OBJECTIVE_MIN_ALPHA: f32 = 1.0;
 /// At full range, grid units (`CG_ApplyCompassPointerRadiusScale`'s 43.75).
 const COMPASS_RADIUS: f32 = 43.75;
-/// `hud_fade_stance`: the stance icon goes 1.7 s after a stance change.
+/// `hud_fade_stance`: the stance icon goes 1.7 s after the last cmd with a stance button.
 const STANCE_SHOW_MS: i32 = 1700;
 /// The weapon name stays 1.8 s after a switch (`CG_OwnerDraw` 0x51).
 const WEAPON_NAME_MS: i32 = 1800;
@@ -461,6 +462,9 @@ pub struct HudInput<'a> {
     /// A command's bound keys as the hints print them, `None` when it has none. `None` while
     /// `cg_hudStanceHintPrints` is 0.
     pub stance_keys: Option<&'a KeyLookup>,
+    /// A stance button in either of our newest two cmds (`CG_CheckTimedMenus`, `CoD2MP_s.exe`
+    /// 0x4ca250).
+    pub stance_button: bool,
     /// `cg_hintFadeTime`, ms: a cursor hint's life past its last frame.
     pub hint_fade_ms: i32,
     /// Voice chat's icons and talkers.
@@ -536,8 +540,8 @@ const STANCE_HINT_KEYS: [&str; 3] = [
 #[derive(Default)]
 pub struct PlayerHud {
     items: PakCache<Option<Vec<Item>>>,
-    /// `(pm_flags & 3, when it last changed)`.
-    stance: Option<(i32, i32)>,
+    /// `cg + 0x2c5cc` (`CoD2MP_s.exe` 0x151a64c): the stance icon's clock, 0 while hidden.
+    stance_shown_at: i32,
     /// When the weapon was selected is the name's clock.
     weapon_shown: Option<(i32, i32)>,
     pulse: Pulse,
@@ -555,8 +559,6 @@ pub struct PlayerHud {
     pings: Vec<Ping>,
     /// `cg + 0x2be30`: when the prone-blocked line goes.
     prone_blocked_until: i32,
-    /// `pm_flags` 0x10000 last frame.
-    refused: bool,
     /// `cg + 0x2be34`, `0x2be38`: the stance the hints last saw and when
     /// it changed under `cg_hudStanceHintPrints` (0 with it off).
     hint_stance: i32,
@@ -760,6 +762,7 @@ impl PlayerHud {
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
         }
+        self.time_stance(ps.eflags, input.stance_button, now);
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
         if ps.pm_type < PM_DEAD {
             self.crosshair(frame, &cx, input, out);
@@ -1010,11 +1013,10 @@ impl PlayerHud {
     }
 
     /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
-    fn reset_for_spawn(&mut self, spawn: (i32, i32), stance: i32, now: i32) {
+    fn reset_for_spawn(&mut self, spawn: (i32, i32)) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
-        self.stance = Some((stance, now));
         self.weapon_shown = None;
         self.damage = Default::default();
         self.kick = DamageKick {
@@ -1024,23 +1026,25 @@ impl PlayerHud {
         self.pulse.reset();
     }
 
+    /// `CG_CheckTimedMenus` (Mac 0x1ce0ae) for the stance menu: a stance button, or a gun manned
+    /// prone or crouched, shows the icon.
+    fn time_stance(&mut self, eflags: i32, button: bool, now: i32) {
+        let manned = [EF_PRONE | 0x100, EF_CROUCHING | 0x200]
+            .iter()
+            .any(|&gun| eflags & gun == gun);
+        if button || manned {
+            self.stance_shown_at = now;
+        } else if now < self.stance_shown_at {
+            // Another level's clock: a fresh `cg` starts at 0.
+            self.stance_shown_at = 0;
+        }
+    }
+
     /// The clocks the HUD fades on.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
-        self.reset_for_spawn(
-            crate::play::cod2_input::spawn_key(&ps.raw),
-            ps.pm_flags & 3,
-            now,
-        );
-        let stance = ps.pm_flags & (PMF_PRONE | PMF_CROUCH);
-        // A refused stance change came off a stance key, which `CG_CheckTimedMenus` (Mac 0x1ce0ae)
-        // answers with the stance menu; the playerstate carries the refusal, not the key.
-        let refused = ps.pm_flags & PMF_REFUSED != 0;
-        if self.stance.is_none_or(|(s, _)| s != stance) || (refused && !self.refused) {
-            self.stance = Some((stance, now));
-        }
-        self.refused = refused;
-        if refused && self.prone_blocked_until < now {
+        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw));
+        if ps.pm_flags & PMF_REFUSED != 0 && self.prone_blocked_until < now {
             self.prone_blocked_until = now + 1500;
         }
         // `CG_DrawPlayerStance` (Mac 0x18bbbc): the hints' clock.
@@ -1132,6 +1136,7 @@ impl PlayerHud {
             draw_gun: true,
             draw_crosshair: true,
             stance_keys: None,
+            stance_button: false,
             hint_fade_ms: 100,
             voice: &VoiceShown::default(),
         };
@@ -1184,15 +1189,12 @@ impl PlayerHud {
                 cx.pic(item.rect, al, c, bg, out);
             }
             od::STANCE => {
-                let Some((stance, at)) = self.stance else {
+                let Some(a) = fade(self.stance_shown_at, now, STANCE_SHOW_MS, FADE_MS) else {
                     return;
                 };
-                let Some(a) = fade(at, now, STANCE_SHOW_MS, FADE_MS) else {
-                    return;
-                };
-                let m = if stance & PMF_PRONE != 0 {
+                let m = if ps.pm_flags & PMF_PRONE != 0 {
                     "stance_prone"
-                } else if stance & PMF_CROUCH != 0 {
+                } else if ps.pm_flags & PMF_CROUCH != 0 {
                     "stance_crouch"
                 } else {
                     "stance_stand"
@@ -2073,7 +2075,7 @@ mod tests {
         };
         hud.spawn = Some((0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
-        hud.reset_for_spawn((0, 3), 0, 1500);
+        hud.reset_for_spawn((0, 3));
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
         hud.pulse.step(1.0, 1510);
@@ -2206,6 +2208,7 @@ mod tests {
             draw_gun: true,
             draw_crosshair: true,
             stance_keys,
+            stance_button: false,
             hint_fade_ms: 300,
             voice,
         }
@@ -2417,6 +2420,44 @@ mod tests {
         assert_eq!(icon(1199), Some(1.0));
         assert_eq!(icon(1250), Some(0.5));
         assert_eq!(icon(1300), None);
+    }
+
+    #[test]
+    fn the_stance_icon_shows_for_a_stance_button_not_a_stance() {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut hud = PlayerHud::default();
+        let mut icon = |stance: i32, eflags: i32, button: bool, now: i32| {
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "pm_flags", stance as u32);
+            let s = snap(&ps, now, &[2]);
+            let input = input(&none, None, &voice);
+            hud.track(&frame(&s, &cs), now, &input);
+            hud.time_stance(eflags, button, now);
+            let q = draw(now, |cx, out| {
+                hud.owner_draw(&item(od::STANCE), &frame(&s, &cs), cx, &input, out)
+            });
+            q.first().map(|q| (q.texture.to_string(), q.rgba[3]))
+        };
+        let at = |name: &str, alpha: f32| Some((name.to_string(), alpha));
+        assert_eq!(icon(0, 0, false, 1000), None, "a join");
+        assert_eq!(icon(PMF_CROUCH, 0, false, 2000), None, "a demo's crouch");
+        assert_eq!(icon(PMF_CROUCH, 0, true, 3000), at("stance_crouch", 1.0));
+        assert_eq!(icon(PMF_CROUCH, 0, true, 9000), at("stance_crouch", 1.0));
+        assert_eq!(icon(0, 0, false, 10_000), at("stance_stand", 1.0));
+        assert_eq!(icon(0, 0, false, 10_350), at("stance_stand", 0.5));
+        assert_eq!(icon(0, 0, false, 10_700), None);
+        assert_eq!(icon(0, 0, true, 10_800), at("stance_stand", 1.0));
+        assert_eq!(icon(0, 0, false, 500), None, "the next level's clock");
+        for (eflags, shown) in [
+            (EF_PRONE, false),
+            (EF_PRONE | 0x200, false),
+            (EF_PRONE | 0x100, true),
+            (EF_CROUCHING | 0x200, true),
+        ] {
+            let seen = icon(0, eflags, false, 20_000 + eflags * 10);
+            assert_eq!(seen.is_some(), shown, "eFlags {eflags:#x}");
+        }
     }
 
     /// Whole for 2 s and gone at 3 s, never above the icon's fade.
