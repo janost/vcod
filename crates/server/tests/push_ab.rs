@@ -45,37 +45,6 @@ fn rider_tol(t: i32, push_y: i32) -> f32 {
     TOL + YAW_RESIDUAL_PER_FRAME * ((t - push_y).max(0) / FRAME_MS as i32) as f32
 }
 
-/// One phase of the server half: its start, then per frame the items' and
-/// the mover's origins.
-#[derive(Default, Debug)]
-struct Phase {
-    start: Option<i32>,
-    frames: Vec<[[f32; 3]; 4]>,
-}
-
-fn phases<'a>(lines: impl Iterator<Item = &'a str>) -> BTreeMap<String, Phase> {
-    let mut out: BTreeMap<String, Phase> = BTreeMap::new();
-    for line in lines.filter(|l| !l.starts_with('#')) {
-        let Some(rest) = line.find("PROBE ").map(|i| &line[i + 6..]) else {
-            continue;
-        };
-        let tokens: Vec<&str> = rest.split_whitespace().collect();
-        match tokens.as_slice() {
-            ["f", phase, t, ..] => {
-                let v = common::vectors(rest);
-                let p = out.entry(phase.to_string()).or_default();
-                p.start.get_or_insert(t.parse().unwrap());
-                p.frames.push([v[0], v[1], v[2], v[3]]);
-            }
-            ["at", phase, t] => {
-                out.entry(phase.to_string()).or_default().start = Some(t.parse().unwrap());
-            }
-            _ => {}
-        }
-    }
-    out
-}
-
 /// The level time of `PROBE at ride_up`, the first verb.
 fn ride_up<'a>(mut lines: impl Iterator<Item = &'a str>) -> i32 {
     lines
@@ -157,8 +126,8 @@ fn a_brush_model_mover_pushes_and_carries_items_like_retail() {
         "the probe never finished on ours"
     );
     let retail_text = std::fs::read_to_string(FIXTURE).unwrap();
-    let retail = phases(retail_text.lines());
-    let ours_phases = phases(ours.log.iter().map(String::as_str));
+    let retail = common::phases::<4>(retail_text.lines());
+    let ours_phases = common::phases::<4>(ours.log.iter().map(String::as_str));
     let push_y = retail["push_y"].start.expect("a push_y start");
     // A brush model's `.model` reads "": the BSP's `*N` goes to `s.index`,
     // not to the model byte the field reads (movers doc, section 11).

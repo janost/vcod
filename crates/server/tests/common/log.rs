@@ -60,6 +60,42 @@ pub fn bones(log: &[String], offset: i32) -> BTreeMap<(i32, String), [f32; 3]> {
         .collect()
 }
 
+/// One phase of a probe's server half: its start, then `N` vectors a frame.
+#[derive(Debug)]
+pub struct Phase<const N: usize> {
+    pub start: Option<i32>,
+    pub frames: Vec<[[f32; 3]; N]>,
+}
+
+/// The `PROBE f <phase> <time> ...` and `PROBE at <phase> <time>` lines by phase.
+pub fn phases<'a, const N: usize>(
+    lines: impl Iterator<Item = &'a str>,
+) -> BTreeMap<String, Phase<N>> {
+    let mut out = BTreeMap::new();
+    let new = || Phase {
+        start: None,
+        frames: Vec::new(),
+    };
+    for line in lines.filter(|l| !l.starts_with('#')) {
+        let Some(rest) = line.find("PROBE ").map(|i| &line[i + 6..]) else {
+            continue;
+        };
+        match rest.split_whitespace().collect::<Vec<_>>().as_slice() {
+            ["f", phase, t, ..] => {
+                let v = vectors(rest);
+                let p = out.entry(phase.to_string()).or_insert_with(new);
+                p.start.get_or_insert(t.parse().unwrap());
+                p.frames.push(std::array::from_fn(|i| v[i]));
+            }
+            ["at", phase, t] => {
+                out.entry(phase.to_string()).or_insert_with(new).start = Some(t.parse().unwrap());
+            }
+            _ => {}
+        }
+    }
+    out
+}
+
 /// A line's `key=value` words.
 pub fn kv(line: &str) -> BTreeMap<&str, &str> {
     line.split_whitespace()
