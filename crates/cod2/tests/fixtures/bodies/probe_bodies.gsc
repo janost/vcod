@@ -3,7 +3,9 @@
 //
 // First axis_flag, a turned trigger_radius, hangs 60 over his origin and then
 // 45: `PROBE over <height> <heard> <isTouching>`, whether its thread heard him
-// within the second. It stays at 45.
+// within the second. It stays at 45. Then the same of the map's trigger_hurt,
+// 7745 about its origin and 8 high, turned on yaw alone, over 60 and 45 off,
+// and turned on pitch too, over 60.
 //
 // Then a blow throws him at -x and the next one, a frame later, kills him in
 // the air ahead of the brush model *10 (37 by 44 by 8): standing and crouched
@@ -76,10 +78,20 @@ playerConnect()
 	level.spot = (getCvarFloat("probe_x"), getCvarFloat("probe_y"), getCvarFloat("probe_z"));
 	level.late = 0;
 	level.over = getEnt("axis_flag", "targetname");
+	level.hurt = getEntArray("trigger_hurt", "classname")[0];
 	self life();
 	level.over thread heard();
-	self over(60);
-	self over(45);
+	level.hurt thread heard();
+	self over(level.over, 60, level.spot);
+	self over(level.over, 45, level.spot);
+	at = (0, 0, level.spot[2] + 64);
+	level.hurt.angles = (0, 5, 0);
+	self over(level.hurt, 60, at);
+	self over(level.hurt, 45, at);
+	level.hurt.angles = (0.1, 5, 0);
+	self over(level.hurt, 60, at);
+	level.hurt.angles = (0, 0, 0);
+	level.hurt.origin = (0, 0, 0);
 	self dies(56, 1.5);
 	self dies(56, 3);
 	self dies(40, 2);
@@ -114,12 +126,12 @@ heard()
 	}
 }
 
-over(up)
+over(zone, up, at)
 {
-	level.over.origin = level.spot + (0, 0, up);
-	level.over.heard = 0;
+	zone.origin = at + (0, 0, up);
+	zone.heard = 0;
 	wait 1;
-	logPrint("PROBE over " + up + " " + level.over.heard + " " + self isTouching(level.over) + "\n");
+	logPrint("PROBE over " + up + " " + zone.heard + " " + self isTouching(zone) + "\n");
 }
 
 dies(under, after)

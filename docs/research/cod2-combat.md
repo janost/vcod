@@ -1563,6 +1563,16 @@ turned about (1.5, 359.5, -1), hangs 60 over a standing man's origin:
 `G_TouchTriggers` asks the tree for 52 over the origin. 45 over him it is.
 VERIFIED, the capture. vcod: `trigger::link`.
 
+**A turned brush model.** Turned on yaw alone it is linked in a square of
+`RadiusFromBounds2` about its origin (0x80a8660, x and y) with its own `mins[2]`
+and `maxs[2]`; with any pitch or roll in a cube of `RadiusFromBounds`
+(0x80a85d2), where 1.1's takes the cube on any angle (0x8090b20). The radius is
+stored, and each side grown a unit after. VERIFIED (0x809c7f1..0x809c9d0). Live
+(the same capture), the map's `trigger_hurt` `*21`, 8 high and 7745 about its
+origin, hangs over the man: turned (0, 5, 0) and 60 up it touches him and is
+never notified, 45 up it is; turned (0.1, 5, 0) it is notified at 60 too.
+VERIFIED, the capture. vcod: `area::Link::brush_cod2`.
+
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.

@@ -1416,9 +1416,10 @@ impl GameHost {
         };
         let link = match shape.kind {
             LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
-                let brush = match self.as_cod4() {
-                    Some(_) => crate::area::Link::brush_cod4,
-                    None => crate::area::Link::brush,
+                let brush = match &self.ext {
+                    HostExt::Cod4(_) => crate::area::Link::brush_cod4,
+                    HostExt::Cod2(_) => crate::area::Link::brush_cod2,
+                    _ => crate::area::Link::brush,
                 };
                 brush(origin, angles, shape.mins, shape.maxs, shape.contents)
             }
