@@ -1632,10 +1632,13 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         if let Some(e) = &mut p.emit4 {
             let end = frame.map_or(p.pos, |f| f.origin + f.rotate(p.pos));
             for (pos, dir) in emit4_along(e, end, rng) {
+                // iw3mp.exe 0x4a3651
+                let left = perpendicular(dir);
+                let axis = [dir, left, dir.cross(left)];
                 chains.push(Chain {
                     due: now,
                     path: e.fx.clone(),
-                    at: SpawnAt::Directed { pos, dir },
+                    at: SpawnAt::Oriented { pos, axis },
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
@@ -1795,13 +1798,19 @@ fn update_origin(
         let tr = world.fx_trace(world_pos(p.pos), world_pos(new_pos), p.bbox);
         if tr.fraction < 1.0 && !tr.startsolid && !tr.allsolid {
             if let Some(fx) = &p.impact_fx {
+                let (pos, normal) = (tr.endpos, tr.normal);
+                // CoD4's stands on the normal as an offset frame does (iw3mp.exe 0x4a3ee0).
+                let at = match p.cod4 {
+                    true => SpawnAt::Oriented {
+                        pos,
+                        axis: offset_frame(normal, true),
+                    },
+                    false => SpawnAt::Surface { pos, normal },
+                };
                 chains.push(Chain {
                     due: now,
                     path: efx::chained_path(fx),
-                    at: SpawnAt::Surface {
-                        pos: tr.endpos,
-                        normal: tr.normal,
-                    },
+                    at,
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
@@ -4927,10 +4936,10 @@ mod tests {
             s.step(0.007, now, None);
             for c in s.chains.drain(..) {
                 assert_eq!(c.path, "fx/puff.efx");
-                let SpawnAt::Directed { pos, dir } = c.at else {
+                let SpawnAt::Oriented { pos, axis } = c.at else {
                     panic!("{:?}", c.at);
                 };
-                assert!((dir - Vec3::X).length() < 1e-5);
+                assert!(axis[0].abs_diff_eq(Vec3::X, 1e-5) && axis[1].abs_diff_eq(Vec3::Y, 1e-5));
                 plays.push(pos.x);
             }
         }

@@ -305,7 +305,18 @@ That every name the replay gate meets is a zone effect is VERIFIED.
 - `EV_GRENADE_EXPLODE` and the rocket and custom explodes: the impact
   type's row (`explosions/grenadeexp_concrete_1`) and the weapon's
   `projExplosionEffect`. VERIFIED (the replay gate).
-- `EV_PLAY_FX`: configstring 1598 + parm, along the entity's angles.
+- `EV_PLAY_FX`: configstring 1598 + parm, on all three axes of the entity's
+  angles. VERIFIED (retail's memory: `playFx` with forward (-0.342, 0.94, 0) and
+  up z gave the effect and the ones its runners start the quaternion of yaw 110).
+- An effect along a normal (every impact, bounce and explosion, 0x458b5c and
+  0x48dde1) takes its axes from 0x458810: forward the normal `n`, left the vector
+  `(-n.z, n.x, -n.y)` less its share of `n`, turned about `n` by `rand() / 32768 *
+  360` degrees, up `n x left`. So no two hits lean alike. An element's impact
+  effect has 0x55fed0's perpendicular of the normal for its up (0x4a3ee0), an
+  emitted one that of its way for its left (0x4a3651). VERIFIED (the instructions).
+  vcod took all of these from CoD1's `MakeNormalVectors`, `EV_PLAY_FX` too: the
+  smoke of a grenade on a wall (`smoke/grenade_smoke`, up to 170 units to its right
+  and 250 up in 10 s) went into the wall, not up in front of it.
 - The impact table is the map zone's one `FxImpactTable`
   (`cod4-fastfile.md` 10).
 

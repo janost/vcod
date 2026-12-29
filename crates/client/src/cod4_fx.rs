@@ -736,6 +736,7 @@ impl Cod4Effects {
                 Some(key) => {
                     self.spawned += 1;
                     self.named.insert(name);
+                    let at = self.rolled(at);
                     out.push(Play { key, at, bolt });
                 }
                 None => {
@@ -1011,10 +1012,9 @@ impl Cod4Effects {
             self.missing.insert(name);
             return None;
         };
-        let angles = [0, 1, 2].map(|k| ent_f32(e, &format!("lerp.apos.trBase[{k}]")));
         Some(Play {
             key,
-            at: on_axes(origin_of(e), angles),
+            at: on_axes(origin_of(e), angles_of(e)),
             bolt: None,
         })
     }
@@ -1041,6 +1041,10 @@ impl Cod4Effects {
         }
         sounds
     }
+}
+
+fn angles_of(e: &vcod_cod4::net::delta::EntityState) -> [f32; 3] {
+    [0, 1, 2].map(|k| ent_f32(e, &format!("lerp.apos.trBase[{k}]")))
 }
 
 /// An effect on `AnglesToAxis(angles)` at `pos`.
@@ -1303,18 +1307,8 @@ pub fn event_effects(
         "EV_PLAY_FX" => {
             let name = configstring(CS_EFFECT_NAMES + f.parm as u16);
             if !name.is_empty() {
-                let a = f.state.as_ref().map_or(Vec3::ZERO, |e| {
-                    Vec3::new(
-                        ent_f32(e, "lerp.apos.trBase[0]"),
-                        ent_f32(e, "lerp.apos.trBase[1]"),
-                        ent_f32(e, "lerp.apos.trBase[2]"),
-                    )
-                });
-                // `CG_PlayFx`: the entity's angles give the effect's
-                // forward.
-                let (p, y) = (a.x.to_radians(), a.y.to_radians());
-                let dir = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
-                out.push((name, directed(f.origin, dir), None));
+                let angles = f.state.as_ref().map_or([0.0; 3], angles_of);
+                out.push((name, on_axes(f.origin, angles), None));
             }
         }
         _ => {}
@@ -2165,6 +2159,18 @@ impl Cod4Effects {
         self.rand.unit()
     }
 
+    /// 0x458810: an effect along a normal is turned about it by chance.
+    fn rolled(&mut self, at: SpawnAt) -> SpawnAt {
+        let SpawnAt::Directed { pos, dir } = at else {
+            return at;
+        };
+        let side = Vec3::new(-dir.z, dir.x, -dir.y);
+        let side = (side - dir * side.dot(dir)).normalize();
+        let left = glam::Quat::from_axis_angle(dir, self.roll() * std::f32::consts::TAU) * side;
+        let axis = [dir, left, dir.cross(left)];
+        SpawnAt::Oriented { pos, axis }
+    }
+
     /// `CG_BulletHitEvent`'s effects for a client-side bullet that met the world, along the surface
     /// normal.
     pub(crate) fn bullet_plays(
@@ -2197,11 +2203,9 @@ impl Cod4Effects {
             match self.resolve(&name) {
                 Some(key) => {
                     self.spawned += 1;
-                    out.push(Play {
-                        key,
-                        at: directed(at, normal),
-                        bolt: None,
-                    });
+                    let at = self.rolled(directed(at, normal));
+                    let bolt = None;
+                    out.push(Play { key, at, bolt });
                 }
                 None => {
                     self.missing.insert(name);
@@ -2965,6 +2969,46 @@ mod tests {
             e.0[f.word()] = *v;
         }
         e
+    }
+
+    /// `EV_PLAY_FX` hands on all three axes of its entity's angles; a hit has a normal alone, and
+    /// each is turned about it by chance (0x458810).
+    #[test]
+    fn an_event_gives_its_effect_its_axes() {
+        let mut e = Cod4Effects::new(&[], Arc::new(HashMap::new()), "");
+        e.names.insert(key("t"));
+        e.impacts.nonflesh = vec![vec![Some("t".into())]; 9];
+        let mut axes = |name: &'static str| {
+            let yaw = 110f32.to_bits();
+            let f = Fired {
+                id: 0,
+                name,
+                entity: Some(70),
+                server_time: 0,
+                parm: 5,
+                origin: Vec3::ZERO,
+                state: Some(ent(0, 70, &[("lerp.apos.trBase[1]", yaw)])),
+                weapon: 0,
+                perks: 0,
+                aim: None,
+                ps_eflags: 0,
+            };
+            let p = e.plays(&f, &[], &|_| "t".into(), &HashMap::new(), None);
+            let SpawnAt::Oriented { axis, .. } = p[0].at else {
+                panic!("{name}: {:?}", p[0].at);
+            };
+            axis
+        };
+        let [_, left, up] = axes("EV_PLAY_FX");
+        assert!(left.abs_diff_eq(Vec3::new(-0.9397, -0.342, 0.0), 1e-3) && up == Vec3::Z);
+        let hits = [0; 8].map(|_| axes("EV_GRENADE_BOUNCE"));
+        for [f, l, u] in hits {
+            assert!(
+                f == hits[0][0] && f.cross(l).abs_diff_eq(u, 1e-5),
+                "{f} {l} {u}"
+            );
+        }
+        assert!(hits.iter().any(|h| h[1].dot(hits[0][1]) < 0.0), "{hits:?}");
     }
 
     /// No zones, one effect `t` with the given looping schedules.
