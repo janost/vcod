@@ -22,21 +22,6 @@ struct Camera {
 fn frame_point(i: i32) -> PointLight {
     return camera.points[i];
 }
-// CoD2's screen dynamic shadow (renderer::cod2_cookie::DynamicShadows), the share of the
-// sun left at the pixel (lib/lightprobe.hlsl's dynamicShadowSampler).
-@group(0) @binding(17) var t_dyn_shadow: texture_2d<f32>;
-
-// `tex2Dproj( dynamicShadowSampler, screenCoords )`: `sc` the vertex's
-// [`screen_coords`].
-fn dyn_shadow(sc: vec4<f32>) -> f32 {
-    return textureSampleLevel(t_dyn_shadow, s_lin_clamp, sc.xy / sc.w, 0.0).r;
-}
-
-// `Transform_ClipSpacePosToTexCoords` (lib/transform.hlsl): the screen's
-// texture coordinates times w, for a projective read in the pixel.
-fn screen_coords(clip: vec4<f32>) -> vec4<f32> {
-    return vec4<f32>(0.5 * (clip.x + clip.w), 0.5 * (clip.w - clip.y), 0.0, clip.w);
-}
 
 // All instances' bone matrices, world space. Slot 0 is the shared identity
 // block (bind pose).
@@ -146,11 +131,9 @@ struct VsOut {
     @location(10) game_time: f32,
     // camera_fog.wgsl's `vertex_fog`
     @location(11) fog: f32,
-    // CoD2's dynamic shadow lookup (`screen_coords`)
-    @location(12) screen: vec4<f32>,
     // the record's stage row, image and flags, read by `vs_main`: tables read at a flat
     // index in the fragment stage chain loads (cod4-client-perf.md 54.9)
-    @location(13) @interpolate(flat) ent: vec3<u32>,
+    @location(12) @interpolate(flat) ent: vec3<u32>,
 };
 
 @vertex
@@ -222,7 +205,6 @@ fn vs_main(
     }
     var out: VsOut;
     out.clip = camera.view_proj * world;
-    out.screen = screen_coords(out.clip);
     // rotation + translation, so the upper 3x3 is valid for the normal
     out.normal = (model * vec4<f32>(n, 0.0)).xyz;
     if (sprite) {
@@ -364,12 +346,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     } else if ((flags & F_COD2_PROBE) != 0u) {
         let fr = Cod2Frame(in.n0, in.t2, in.b2);
         let flag = stage.deform_kinds.w == COD2_FLAG;
-        // a CoD4 set (ambient.w -2) reads no dynamic shadow
-        var dyn = 1.0;
-        if (light_sets[in.light_set].ambient.w >= -1.5) {
-            dyn = dyn_shadow(in.screen);
-        }
-        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, flags, flag, dyn, camera.eye_fog_mode.xyz, in.world_pos);
+        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, flags, flag, camera.eye_fog_mode.xyz, in.world_pos);
     } else {
         lit = stage_colour(tex, in.light, in.vcol, flags, stage.tint, camera.time_pad.y);
     }

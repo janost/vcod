@@ -357,8 +357,10 @@ Mac 0x282e6c) `MUL r1, r0.w, c28; MAD oT4, r0, c27, r1`, `lprobe.pse` and
 `lmap.pse` one `TXP` each, the shadow straight onto the sun. VERIFIED
 (program text, HLSL).
 
-vcod's pixel samples through the same screen coordinates, and the target
-holds the share of the sun that is left, as retail's.
+vcod's world pixel samples through the same screen coordinates, and the
+target holds the share of the sun that is left, as retail's. A model's read
+finds a white image on retail (cod2-materials.md 9.8), so vcod's makes none:
+one fetch less than section 8's entity rows.
 
 ### The entity vertex stage
 
