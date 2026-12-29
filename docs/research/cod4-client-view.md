@@ -247,6 +247,13 @@ and `walker_draws_its_view_weapon`; the zones' census is
 - `CG_Respawn` (0x445fa0) zeroes the sway (0x79b6b0..0x79b6d0), the move
   offset, the tilt and the stance factor (0x7975b4, 0x30 bytes), the
   spring (0x79e780..0x79e794) and the idle clock (0x79e72c). VERIFIED.
+- A level's first frame: `cg.frametime` (0x79445c) is `cg.time` less the
+  last one with no upper limit (0x4527df..0x452828), and the last one is 0.
+  So a demo that opens in the middle of a life has the stance factor at 1 and
+  the idle clock at the server time times the speed at once. VERIFIED (live:
+  a G36C with an ACOG, speed 0.8, first picture at 18550: factor 1, clock
+  14840, then 40 more per 50 ms). A spawn zeroes both, so in play nothing of
+  it is left. vcod steps the same; it cut the first frame to 200 ms before.
 - The bob: the cycle `bobCycle / 255 * 2 pi + 2 pi`, plus pi / 4, the
   speed `xyspeed * 0.16`, the vertical and horizontal factors capped at
   10, the roll's at the cycle less 0.4712 and 1.5 times the speed, then
