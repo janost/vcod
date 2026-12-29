@@ -78,6 +78,14 @@ struct Bounds2 {
     maxs: [f32; 2],
 }
 
+/// `RadiusFromBounds`: how far the box's farthest corner is from its origin.
+fn radius(mins: &[f32], maxs: &[f32]) -> f32 {
+    (mins.iter().zip(maxs))
+        .map(|(a, b)| a.abs().max(b.abs()).powi(2))
+        .sum::<f32>()
+        .sqrt()
+}
+
 /// What one `SV_LinkEntity` hands the tree: the entity's world box, its
 /// contents, and the xy box it is filed under, which is the world box except
 /// for a live player (see [`Link::player`]).
@@ -115,7 +123,7 @@ impl Link {
         }
     }
 
-    /// A brush model's link: its box at `origin` while unrotated, a cube of the
+    /// CoD1's brush model link: its box at `origin` while unrotated, a cube of the
     /// bounds' radius once any angle is set (`RadiusFromBounds` at 0x8090b20),
     /// grown a unit each way.
     pub fn brush(
@@ -128,11 +136,24 @@ impl Link {
         if angles == [0.0; 3] {
             return Self::boxed(origin, mins, maxs, contents);
         }
-        let r = (0..3)
-            .map(|i| mins[i].abs().max(maxs[i].abs()).powi(2))
-            .sum::<f32>()
-            .sqrt();
+        let r = radius(&mins, &maxs);
         Self::boxed(origin, [-r; 3], [r; 3], contents)
+    }
+
+    /// CoD2's (lnxded 0x809c7f1..0x809c9d0): [`Self::brush`], but turned on yaw alone it is a
+    /// square of the xy bounds' radius (0x80a8660) with its own z.
+    pub fn brush_cod2(
+        origin: [f32; 3],
+        angles: [f32; 3],
+        mins: [f32; 3],
+        maxs: [f32; 3],
+        contents: i32,
+    ) -> Self {
+        if angles[1] == 0.0 || angles[0] != 0.0 || angles[2] != 0.0 {
+            return Self::brush(origin, angles, mins, maxs, contents);
+        }
+        let r = radius(&mins[..2], &maxs[..2]);
+        Self::boxed(origin, [-r, -r, mins[2]], [r, r, maxs[2]], contents)
     }
 
     /// 1.7's brush model link (0x817e5c0..0x817e60c, 0x817e87c..0x817e918, 0x817ea31..0x817eaa5):

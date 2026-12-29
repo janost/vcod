@@ -1011,6 +1011,20 @@ it (cod2-hud.md 14, 15).
   of a man on the floor nowhere: its first fall frame meets the floor at
   once and zeroes the velocity. So only a rising blow, or one on a man in
   the air, throws a corpse. VERIFIED, the capture.
+- `clonePlayer` (lnxded 0x80fcc76) reads `ps.origin` (+0x14) and
+  `ps.velocity` (+0x20) whenever it is called. VERIFIED, the reads. So a
+  callback that waits first throws the clone just as far. Stock `tdm`'s waits:
+  its `Callback_PlayerKilled` runs `checkScoreLimit`, whose first line is
+  `waittillframeend`, ahead of its `clonePlayer`; `ctf`'s has no such line.
+  VERIFIED, the scripts. Live (the same capture), with a frame's wait there the
+  man thrown under the slab at 56 and the one on the floor are cloned where the
+  playerstate has them, with the push. VERIFIED, the capture.
+- A clone made after the dead man's own end frame never slides. That frame puts
+  the death anim on his tree at node time 1, since he has no fresh bit
+  (`BG_RunLerpFrameRate`, 0x80d9d00), and the clone's copy of tree and
+  `clientInfo_t` holds it already, so its own update starts nothing. VERIFIED,
+  the decompile. Live, of 14 men shot on the floor the 7 cloned at once slide
+  and the 7 cloned a frame late lie still. VERIFIED, a run of the same probe.
 - `PlayerCmd_ClonePlayer` (lnxded 0x80fcc76) gives the corpse a `0x4c8`
   byte slot at 0x884e7b8: the anim tree cloned from the player's
   (`XAnimCloneAnimTree` 0x80c2c18), the player's `clientInfo_t` copied
@@ -1053,14 +1067,31 @@ it (cod2-hud.md 14, 15).
   after it rests, and 3.8 a frame back for three more 550 ms later, its
   angles fixed. VERIFIED, the fixture.
 - A falling corpse sweeps the box from `r.currentOrigin` to the
-  trajectory's point under the clipmask. A stop whose origin is in
-  `CONTENTS_NODROP` frees the corpse. Else the velocity is zeroed, and a
-  stop on a face with a positive z normal, or a start in solid, rests it
-  and clears the flag (0x810758e): `TR_INTERPOLATE` at the stop,
-  `groundEntityNum` the struck entity, the angles turned onto the face
-  (forward projected onto it, `AxisToAngles`). A stop on a wall moves it
-  out a unit along the normal and drops it again from there. VERIFIED,
-  the stores. Which `trace_t` byte is startsolid is INFERRED.
+  trajectory's point under the clipmask and lerps to the stop by the raw
+  fraction, which then reads 0 for `startsolid` (+0x23, 0x8107a5c). A stop
+  whose origin is in `CONTENTS_NODROP` frees the corpse. A sweep `allsolid`
+  (+0x22) is taken again from 64 over the origin (rodata 0x815a534) down to it,
+  with player clip (0x10000) out of the mask, and the origin goes to that one's
+  stop unless it is `allsolid` too (0x8107c4d..0x8107d08). Then the velocity is
+  zeroed, and a stop on a face with a positive z normal, or one still
+  `allsolid`, rests it and clears the flag (0x810758e): `TR_INTERPOLATE` at the
+  stop, `groundEntityNum` the struck entity, the angles turned onto the face
+  (forward projected onto it, `AxisToAngles`) unless `allsolid`. Any other moves
+  it out a unit along the normal and drops it again from there. VERIFIED, the
+  stores; the bytes are cod2-movement.md's `trace_t`.
+- Live (`bodies/toujane-bodies.txt`), a man sunk into the floor by `setOrigin`
+  in the frame he dies: his corpse stands on the floor from 20 and from 40
+  under it, 90 under it stays there. With a brush model of player clip alone
+  put into him the second sweep is clear, so the corpse stays where it is.
+  With that model half a unit into his head in the air he only starts in solid
+  a frame later, and falls out of it. VERIFIED, the capture. A man who dies on a
+  mantle is inside the wall he climbs, so his corpse comes up onto it: one set
+  at (1257.49, 1793.37, 50.99), where a bot died so, lands at z 97.685. VERIFIED,
+  a run of the same probe.
+- In that model on the floor the corpse rests in the next frame, since
+  `SV_Trace` (0x809d884) clips no entity once the world has stopped the sweep
+  at 0. VERIFIED, gdb at 0x8107a45. vcod's trace goes on to the model, so there
+  the corpse falls again on the spot each frame.
 - `BodyEnd` (Mac 0x1c14d4): `eFlags` 0x80000 off, contents 0x4000000.
   VERIFIED.
 
@@ -1075,10 +1106,10 @@ bit is the body queue's own think at `deathAnimDuration`
 (`BodyQueue::push_raw`'s `fresh`, cod2-player-anims.md 10). `kill` draws
 the death anim as `player_die` does, so its `cloneplayer` gets the
 duration. The kill runs' corpses match retail's bit for bit
-(cod2-protocol.md 15.7). VERIFIED, the gate. Open: the startsolid
-re-trace 64 units up, and a tree blending two weighted leaves (a corpse
-has only one with a goal weight). Test `a_corpse_falls_and_rests`
-(`game::cod2_gaps`).
+(cod2-protocol.md 15.7). VERIFIED, the gate. Open: a tree
+blending two weighted leaves (a corpse has only one with a goal weight).
+Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
+`game::cod2_bodies_ab`.
 
 ### 6.3 The dropped weapon
 
@@ -1498,6 +1529,14 @@ VERIFIED (the calls), who links a client:
 | the gunner's placement | 0x810aa50 | links |
 | `G_AntiLagRewindClientPos`, `G_AntiLag_RestoreClientPos` | 0x811fc76, 0x811fdec | unlink and link each rewound client, in slot order |
 
+**His velocity.** `setOrigin` writes `ps.origin`, the teleport bit and the
+entity state, `linkTo` and `unlink` (0x811181a, 0x8111a30) the link record and,
+let go, the view. None writes `ps.velocity`: the linked arm of the next cmd's
+pmove zeroes it. VERIFIED (the decompile). Live (`bodies/toujane-bodies.txt`), a
+blow along (-1, 0, 0.3) and then, in the same thread, a `setOrigin` 60 up or a
+`linkTo` with an `unlink` behind it: he flies on at (-229.9, 0, 69.0) either
+way. VERIFIED, the capture. vcod: `Cod2Level::apply_sim_ops`, `apply_link_ops`.
+
 **The box.** `ClientThink_real` copies `pm.mins` and `pm.maxs` into `r.mins`
 and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
 crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a
@@ -1531,6 +1570,16 @@ turned about (1.5, 359.5, -1), hangs 60 over a standing man's origin:
 `isTouching` is 1, but `trigger` is never notified, since
 `G_TouchTriggers` asks the tree for 52 over the origin. 45 over him it is.
 VERIFIED, the capture. vcod: `trigger::link`.
+
+**A turned brush model.** Turned on yaw alone it is linked in a square of
+`RadiusFromBounds2` about its origin (0x80a8660, x and y) with its own `mins[2]`
+and `maxs[2]`; with any pitch or roll in a cube of `RadiusFromBounds`
+(0x80a85d2), where 1.1's takes the cube on any angle (0x8090b20). The radius is
+stored, and each side grown a unit after. VERIFIED (0x809c7f1..0x809c9d0). Live
+(the same capture), the map's `trigger_hurt` `*21`, 8 high and 7745 about its
+origin, hangs over the man: turned (0, 5, 0) and 60 up it touches him and is
+never notified, 45 up it is; turned (0.1, 5, 0) it is notified at 60 too.
+VERIFIED, the capture. vcod: `area::Link::brush_cod2`.
 
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
@@ -1581,7 +1630,6 @@ Open:
 - the binoculars' hold mode and `ps+0x128` test (1.8);
 - the weapon slots' alt-weapon bookkeeping (`ps+0x555`, header of
   `pmove/weapon.rs`);
-- the corpse's startsolid re-trace (6.2);
 - the no-slot touch, the contents clear (6.3);
 - the look-at trace's smoke test (9.2);
 - the aim block's leftovers (9.6).
