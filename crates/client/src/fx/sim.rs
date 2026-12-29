@@ -173,6 +173,13 @@ pub struct Parent {
     pub stop: f64,
 }
 
+impl Parent {
+    /// One of the plays `ids` started it.
+    pub(crate) fn is_of(&self, ids: &[u64]) -> bool {
+        self.runner.is_some_and(|(owner, _)| ids.contains(&owner))
+    }
+}
+
 impl Default for Parent {
     fn default() -> Parent {
         Parent {
@@ -669,7 +676,7 @@ fn perpendicular(v: Vec3) -> Vec3 {
 /// The frame of 0x4a5d30's run bits 0xc0 on `dir` (forward, left, up), `(1, 0,
 /// 0)` for no direction. A sphere offset's up is [`perpendicular`] to it; any
 /// other's left is z x forward, or y x forward within 0.999 of z.
-fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
+pub(crate) fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
     let f = dir.try_normalize().unwrap_or(Vec3::X);
     if sphere {
         let up = perpendicular(f);
@@ -2319,8 +2326,8 @@ pub struct FxSystem {
     view_brass: Vec3,
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
-    /// Counts [`SpawnCx::instance`].
-    plays: u64,
+    /// The last [`SpawnCx::instance`] counted out.
+    pub(crate) plays: u64,
     /// The CoD4 level's; `None` elsewhere.
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
@@ -2584,6 +2591,13 @@ impl FxSystem {
         self.trails.clear();
         self.phys_plays.clear();
         self.chained_loops.clear();
+    }
+
+    /// Ends the CoD4 plays `ids` with what their runners started (iw3mp.exe 0x4a1ba0).
+    pub(crate) fn end_plays(&mut self, ids: &[u64]) {
+        self.particles.retain(|p| !ids.contains(&p.order.owner));
+        self.chains.retain(|c| !c.parent.is_of(ids));
+        self.chained_loops.retain(|c| !c.parent.is_of(ids));
     }
 
     /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
@@ -2915,8 +2929,15 @@ impl FxSystem {
                     begin: c.due,
                 });
             }
-            sounds
-                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.parent));
+            // A CoD4 runner hands its effect its own time (iw3mp.exe 0x4a2670).
+            let start = if c.parent.runner.is_some() {
+                c.due
+            } else {
+                now
+            };
+            sounds.extend(
+                self.spawn_effect(fs, &c.path, c.at, start, c.depth, c.bolt, None, c.parent),
+            );
         }
         sounds
     }

@@ -1025,6 +1025,7 @@ impl Cod4Client {
         let mut sounds = e.start_ambience(cx.fx, cx.fs, (scene.render_time, now));
         if let Some(snap) = self.session.client().snapshots.last() {
             let cs = |n: u16| gs.text(n);
+            sounds.extend(e.smoke_grenades(cx.fx, cx.fs, snap, (scene.render_time, now)));
             sounds.extend(e.entity_fx(
                 cx.fx,
                 cx.fs,
