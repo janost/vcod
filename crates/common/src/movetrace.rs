@@ -248,18 +248,18 @@ impl<'a> MoveWorld<'a> {
         if mask & CONTENTS_WATER != 0 {
             self.world.clip_water(start, end, mins, maxs, &mut t);
         }
-        if t.fraction == 0.0 {
+        if !self.world.walks_entities(&t) {
             return t;
         }
         let world_fraction = t.fraction;
-        let mover = Capsule::of(mins, maxs);
+        let arith = self.world.arith();
         // Broad phase: the backoff only ever shortens a real hit and startsolid needs overlap, so a
         // body off the padded swept box cannot be hit.
         const PAD: Vec3 = Vec3::splat(1.0);
         let swept_min = start.min(end) + mins - PAD;
         let swept_max = start.max(end) + maxs + PAD;
         for b in self.bodies {
-            if b.entity == self.pass || b.contents & mask == 0 {
+            if b.entity == self.pass || b.contents & mask == 0 || t.allsolid {
                 continue;
             }
             let b_min = b.origin + b.mins - PAD;
@@ -267,11 +267,12 @@ impl<'a> MoveWorld<'a> {
             if b_max.cmplt(swept_min).any() || b_min.cmpgt(swept_max).any() {
                 continue;
             }
-            match self.world.arith() {
-                Arith::Kept => kept::clip_capsule(&mut t, start, end, mins, maxs, b, false),
-                Arith::Stored => stored::clip_capsule(&mut t, start, end, mins, maxs, b),
-                Arith::Msvc => clip_capsule(&mut t, start, end, mover, (maxs - mins).z * 0.5, b),
-            }
+            let hit = match arith {
+                Arith::Kept => kept::clip_capsule(start, end, mins, maxs, b, false),
+                Arith::Stored => stored::clip_capsule(start, end, mins, maxs, b),
+                Arith::Msvc => body_trace(start, end, mins, maxs, b),
+            };
+            t.take_entity(hit, arith);
         }
         for b in self.clip_boxes {
             if b.entity == self.pass || b.owner == self.pass || b.contents & mask == 0 {
@@ -281,7 +282,7 @@ impl<'a> MoveWorld<'a> {
                 continue;
             }
             crate::collision::clip_entity_box(
-                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity,
+                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity, arith,
             );
         }
         // `SV_Trace` recomputes the end point only when an entity cut the world's fraction, in one
@@ -334,7 +335,8 @@ pub fn body_trace(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) -
 /// does, in the kept arm's float model under 1.5b's dispatch. CoD4 1.7's server traces another
 /// client so (`CM_Trace`'s temp box arm, `cod4_lnxded` 0x811d29c, docs/research/cod4-pmove.md 15).
 pub fn clip_body_kept(t: &mut Trace, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) {
-    kept::clip_capsule(t, start, end, mins, maxs, body, true);
+    let hit = kept::clip_capsule(start, end, mins, maxs, body, true);
+    t.take_entity(hit, Arith::Kept);
 }
 
 /// The mover's centre swept through the Minkowski sum of the two capsules (docs/research/cod11-player-clip.md 2.2).
@@ -447,14 +449,13 @@ mod kept {
     /// `dispatch` picks the primitives off the z relation as 1.5b's and
     /// CoD4's dispatchers do ([`super::stored`]); 1.1d tries all three.
     pub(super) fn clip_capsule(
-        t: &mut Trace,
         start: Vec3,
         end: Vec3,
         mins: Vec3,
         maxs: Vec3,
         b: &Body,
         dispatch: bool,
-    ) {
+    ) -> Trace {
         // The mover's box made symmetric about its centre, its points
         // shifted there and then into the body's frame, each step stored.
         let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
@@ -511,23 +512,15 @@ mod kept {
             sphere(&mut tw, hi(s), hi(e), bottom, r_b);
         }
 
-        let Some(hit) = tw.hit else {
-            return;
-        };
-        // `SV_ClipMoveToEntities`: the solid flags carry over whatever the
-        // fraction, the trace itself only when it is shorter.
-        if hit.allsolid {
-            t.allsolid = true;
-        } else if hit.startsolid {
-            t.startsolid = true;
-        }
-        if tw.fraction < t.fraction {
+        let mut t = Trace::clear(end);
+        if let Some(hit) = tw.hit {
             t.fraction = tw.fraction;
             t.normal = hit.normal;
-            t.surface_flags = 0;
+            t.startsolid = hit.startsolid;
+            t.allsolid = hit.allsolid;
             t.hit = Some(Prim::Body(b.entity));
-            t.startsolid |= hit.startsolid;
         }
+        t
     }
 
     struct Hit {
@@ -678,14 +671,7 @@ mod stored {
         Vec3::new(p.x, p.y, p.z + dz)
     }
 
-    pub(super) fn clip_capsule(
-        t: &mut Trace,
-        start: Vec3,
-        end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
-        b: &Body,
-    ) {
+    pub(super) fn clip_capsule(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, b: &Body) -> Trace {
         // `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a) and `CM_Trace` (0x805aba1, UO
         // 0x805a9d5), each step stored.
         let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
@@ -711,23 +697,15 @@ mod stored {
             allsolid: false,
         };
         dispatch(&mut tw, b, off_m);
-        if !tw.hit {
-            return;
-        }
-        // `SV_ClipMoveToEntities`, as 1.1d's: the solid flags carry over
-        // whatever the fraction, the trace itself only when it is shorter.
-        if tw.allsolid {
-            t.allsolid = true;
-        } else if tw.startsolid {
-            t.startsolid = true;
-        }
-        if tw.fraction < t.fraction {
+        let mut t = Trace::clear(end);
+        if tw.hit {
             t.fraction = tw.fraction;
             t.normal = tw.normal;
-            t.surface_flags = 0;
+            t.startsolid = tw.startsolid;
+            t.allsolid = tw.allsolid;
             t.hit = Some(Prim::Body(b.entity));
-            t.startsolid |= tw.startsolid;
         }
+        t
     }
 
     /// 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries that
