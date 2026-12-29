@@ -1295,11 +1295,15 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 owed: 0,
             })
         });
-        // A CoD2 element moves on its velocity curves from here, on the
-        // effect's axis or, under axisFromSphere, the spread's.
+        // A CoD2 element moves on its curves from here, on the effect's axis or, under
+        // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
         let mut live = em.cod2.as_ref().map(|el| {
             let (fx, fy, fz) = frame.unwrap_or(UP_AXIS);
-            let mut axis = [fx, fy, fz];
+            let mut axis = match em.cod4_frame {
+                Some(efx::Cod4Frame::World) => [Vec3::X, Vec3::Y, Vec3::Z],
+                Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(base - center, sphere),
+                _ => [fx, fy, fz],
+            };
             if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
                 && let Some(radial) = (base - center).try_normalize()
             {
