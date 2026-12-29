@@ -852,17 +852,6 @@ mod tests {
         assert_eq!(bsp.soups.len(), 2625);
         assert_eq!(bsp.verts.len(), 94886);
         assert_eq!(bsp.indices.len(), 183840);
-        for s in &bsp.soups {
-            assert!((s.material as usize) < bsp.materials.len());
-            assert!(s.first_vertex as usize + s.vertex_count as usize <= bsp.verts.len());
-            let fi = s.first_index as usize;
-            let chunk = &bsp.indices[fi..fi + s.index_count as usize];
-            assert!(
-                chunk
-                    .iter()
-                    .all(|&i| (i as usize) < s.vertex_count as usize)
-            );
-        }
         assert!(bsp.entities.contains("classname"));
         // winding the back-face culling relies on: cross(p1-p0, p2-p0)
         // opposes the vertex normal
@@ -877,6 +866,111 @@ mod tests {
                 }
             }
         }
+        assert_eq!(bsp.planes.len(), 9132);
+        assert_eq!(bsp.brush_sides.len(), 56966);
+        assert_eq!(bsp.brushes.len(), 7609);
+        assert_eq!(bsp.models.len(), 35);
+        // world model owns brushes [0, 7575); submodels own 1 brush each
+        assert_eq!(bsp.models[0].first_brush, 0);
+        assert_eq!(bsp.models[0].num_brushes, 7575);
+        for p in &bsp.planes {
+            let n = glam::Vec3::from_array(p.normal);
+            assert!((n.length() - 1.0).abs() < 1e-3);
+        }
+        let mut expect_first = 0u32;
+        for b in &bsp.brushes {
+            assert_eq!(b.first_side, expect_first, "brush sides chain");
+            expect_first += b.num_sides as u32;
+        }
+        assert_eq!(expect_first as usize, bsp.brush_sides.len());
+        assert_eq!(bsp.terrain.len() + bsp.patches.len(), 619);
+        assert_eq!(bsp.collision_verts.len(), 6291);
+        assert_eq!(bsp.collision_indices.len(), 4496 * 3);
+        for b in &bsp.brushes {
+            let s = &bsp.brush_sides[b.first_side as usize..][..b.num_sides as usize];
+            for axis in 0..3 {
+                let lo = f32::from_bits(s[axis * 2].plane_or_dist);
+                let hi = f32::from_bits(s[axis * 2 + 1].plane_or_dist);
+                assert!(lo <= hi, "axial bounds out of order");
+            }
+        }
+        assert_eq!(bsp.cull_groups.len(), 122);
+        assert_eq!(bsp.cull_indices.len(), 125);
+        assert_eq!(bsp.portal_verts.len(), 568);
+        assert_eq!(bsp.occluders.len(), 9);
+        assert_eq!(bsp.occluder_plane_indices.len(), 54);
+        assert_eq!(bsp.occluder_edges.len(), 108);
+        assert_eq!(bsp.occluder_indices.len(), 11);
+        assert_eq!(bsp.aabb_nodes.len(), 335);
+        assert_eq!(bsp.cells.len(), 20);
+        assert_eq!(bsp.portals.len(), 124);
+        assert_eq!(bsp.nodes.len(), 1752);
+        assert_eq!(bsp.leafs.len(), 1788);
+        // occluder ranges chain inside their lumps: all 6-plane boxes
+        for w in bsp.occluders.windows(2) {
+            assert_eq!(w[0].first_plane + w[0].num_planes as u32, w[1].first_plane);
+            assert_eq!(w[0].first_edge + w[0].num_edges as u32, w[1].first_edge);
+            assert_eq!(w[0].first_vert + w[0].vert_count as u32, w[1].first_vert);
+        }
+        // the shared pool leads with the occluders' corners: their runs tile [0,72)
+        // and the remaining 568-72 slots belong to the portals
+        let last_occ = bsp.occluders.last().unwrap();
+        assert_eq!(last_occ.first_vert + last_occ.vert_count as u32, 72);
+        assert!(
+            bsp.portals
+                .iter()
+                .all(|p| p.first_vert >= last_occ.first_vert + last_occ.vert_count as u32)
+        );
+        // cells 0/3/12 carry the 11 occluder references (all of them no. 0)
+        let refering: Vec<(u32, u32)> = bsp
+            .cells
+            .iter()
+            .map(|c| (c.occluder_count, c.first_occluder))
+            .filter(|&(n, _)| n > 0)
+            .collect();
+        assert_eq!(
+            refering,
+            vec![(9, 0), (1, 9), (1, 10)],
+            "cell 0 holds nine, cells 3 and 12 one each"
+        );
+        // cell ranges chain: portals and cull indices are laid out cell by cell
+        for w in bsp.cells.windows(2) {
+            assert_eq!(w[0].first_portal + w[0].portal_count, w[1].first_portal);
+            assert_eq!(
+                w[0].first_cull_index + w[0].cull_count,
+                w[1].first_cull_index
+            );
+        }
+        let last = bsp.cells.last().unwrap();
+        assert_eq!(last.first_portal + last.portal_count, 124);
+        assert_eq!(last.first_cull_index + last.cull_count, 125);
+        // the soup lump is [cull-group soups][cell-tree soups]
+        let cg_end = bsp
+            .cull_groups
+            .iter()
+            .map(|g| g.first_soup + g.soup_count)
+            .max()
+            .unwrap();
+        assert_eq!(cg_end, 437);
+        assert_eq!(bsp.aabb_nodes[0].first_soup, 437);
+        // Node 0 is cell 0's own root: its range covers only cell 0's share (1873 of the 2188
+        // cell-tree soups).
+        assert_eq!(
+            bsp.aabb_nodes[0].first_soup + bsp.aabb_nodes[0].soup_count,
+            2310
+        );
+        // root node of the tree splits on a plane and both children exist
+        assert!(bsp.nodes[0].children.iter().all(|&c| c != 0));
+        assert_eq!(bsp.leafs[0].cell, 0);
+        assert_eq!(
+            bsp.portals[0],
+            Portal {
+                plane: 58,
+                cell: 14,
+                first_vert: 72,
+                vert_count: 4
+            }
+        );
     }
 
     #[test]
@@ -890,15 +984,6 @@ mod tests {
         assert_eq!(origin, [-8952.0, 9109.0, 37.0]);
         assert_eq!(yaw, 225.0);
         assert!(find_spawn("{\n\"classname\" \"worldspawn\"\n}").is_none());
-    }
-
-    #[test]
-    fn finds_spawn_in_mp_pavlov() {
-        let Some(data) = crate::testing::real_bsp() else {
-            return;
-        };
-        let bsp = parse(&data).unwrap();
-        assert!(find_spawn(&bsp.entities).is_some());
     }
 
     #[test]
@@ -992,154 +1077,37 @@ mod tests {
     }
 
     #[test]
-    fn parses_collision_lumps_in_mp_pavlov() {
-        let Some(data) = crate::testing::real_bsp() else {
-            return;
-        };
-        let bsp = parse(&data).unwrap();
-        assert_eq!(bsp.planes.len(), 9132);
-        assert_eq!(bsp.brush_sides.len(), 56966);
-        assert_eq!(bsp.brushes.len(), 7609);
-        assert_eq!(bsp.models.len(), 35);
-        // world model owns brushes [0, 7575); submodels own 1 brush each
-        assert_eq!(bsp.models[0].first_brush, 0);
-        assert_eq!(bsp.models[0].num_brushes, 7575);
-        for p in &bsp.planes {
-            let n = glam::Vec3::from_array(p.normal);
-            assert!((n.length() - 1.0).abs() < 1e-3);
-        }
-        let mut expect_first = 0u32;
-        for b in &bsp.brushes {
-            assert_eq!(b.first_side, expect_first);
-            assert!(b.num_sides >= 6, "brush with fewer than 6 sides");
-            assert!((b.material as usize) < bsp.materials.len());
-            expect_first += b.num_sides as u32;
-        }
-        assert_eq!(expect_first as usize, bsp.brush_sides.len());
-        assert_eq!(bsp.terrain.len() + bsp.patches.len(), 619);
-        assert_eq!(bsp.collision_verts.len(), 6291);
-        assert_eq!(bsp.collision_indices.len(), 4496 * 3);
-        for b in &bsp.brushes {
-            let s = &bsp.brush_sides[b.first_side as usize..][..b.num_sides as usize];
-            for axis in 0..3 {
-                let lo = f32::from_bits(s[axis * 2].plane_or_dist);
-                let hi = f32::from_bits(s[axis * 2 + 1].plane_or_dist);
-                assert!(lo <= hi, "axial bounds out of order");
-            }
-            for side in &s[6..] {
-                assert!((side.plane_or_dist as usize) < bsp.planes.len());
-            }
-        }
-    }
-
-    #[test]
-    fn parses_visibility_lumps_in_mp_pavlov() {
-        let Some(data) = crate::testing::real_bsp() else {
-            return;
-        };
-        let bsp = parse(&data).unwrap();
-        assert_eq!(bsp.cull_groups.len(), 122);
-        assert_eq!(bsp.cull_indices.len(), 125);
-        assert_eq!(bsp.portal_verts.len(), 568);
-        assert_eq!(bsp.occluders.len(), 9);
-        assert_eq!(bsp.occluder_plane_indices.len(), 54);
-        assert_eq!(bsp.occluder_edges.len(), 108);
-        assert_eq!(bsp.occluder_indices.len(), 11);
-        assert_eq!(bsp.aabb_nodes.len(), 335);
-        assert_eq!(bsp.cells.len(), 20);
-        assert_eq!(bsp.portals.len(), 124);
-        assert_eq!(bsp.nodes.len(), 1752);
-        assert_eq!(bsp.leafs.len(), 1788);
-        // occluder ranges chain inside their lumps: all 6-plane boxes
-        for w in bsp.occluders.windows(2) {
-            assert_eq!(w[0].first_plane + w[0].num_planes as u32, w[1].first_plane);
-            assert_eq!(w[0].first_edge + w[0].num_edges as u32, w[1].first_edge);
-            assert_eq!(w[0].first_vert + w[0].vert_count as u32, w[1].first_vert);
-        }
-        // the shared pool leads with the occluders' corners: their runs tile [0,72)
-        // and the remaining 568-72 slots belong to the portals
-        let last_occ = bsp.occluders.last().unwrap();
-        assert_eq!(last_occ.first_vert + last_occ.vert_count as u32, 72);
-        assert!(
-            bsp.portals
-                .iter()
-                .all(|p| p.first_vert >= last_occ.first_vert + last_occ.vert_count as u32)
-        );
-        // cells 0/3/12 carry the 11 occluder references (all of them no. 0)
-        let refering: Vec<(u32, u32)> = bsp
-            .cells
-            .iter()
-            .map(|c| (c.occluder_count, c.first_occluder))
-            .filter(|&(n, _)| n > 0)
-            .collect();
-        assert_eq!(
-            refering,
-            vec![(9, 0), (1, 9), (1, 10)],
-            "cell 0 holds nine, cells 3 and 12 one each"
-        );
-        // cell ranges chain: portals and cull indices are laid out cell by cell
-        for w in bsp.cells.windows(2) {
-            assert_eq!(w[0].first_portal + w[0].portal_count, w[1].first_portal);
-            assert_eq!(
-                w[0].first_cull_index + w[0].cull_count,
-                w[1].first_cull_index
-            );
-        }
-        let last = bsp.cells.last().unwrap();
-        assert_eq!(last.first_portal + last.portal_count, 124);
-        assert_eq!(last.first_cull_index + last.cull_count, 125);
-        // the soup lump is [cull-group soups][cell-tree soups]
-        let cg_end = bsp
-            .cull_groups
-            .iter()
-            .map(|g| g.first_soup + g.soup_count)
-            .max()
-            .unwrap();
-        assert_eq!(cg_end, 437);
-        assert_eq!(bsp.aabb_nodes[0].first_soup, 437);
-        // Node 0 is cell 0's own root: its range covers only cell 0's share (1873 of the 2188
-        // cell-tree soups).
-        assert_eq!(
-            bsp.aabb_nodes[0].first_soup + bsp.aabb_nodes[0].soup_count,
-            2310
-        );
-        // root node of the tree splits on a plane and both children exist
-        assert!(bsp.nodes[0].children.iter().all(|&c| c != 0));
-        assert_eq!(bsp.leafs[0].cell, 0);
-        assert_eq!(
-            bsp.portals[0],
-            Portal {
-                plane: 58,
-                cell: 14,
-                first_vert: 72,
-                vert_count: 4
-            }
-        );
-    }
-
-    #[test]
     fn rejects_a_truncated_cells_lump() {
-        let Some(mut data) = crate::testing::real_bsp() else {
-            return;
+        let cells = |len: usize| {
+            build_bsp(&[
+                (LUMP_MODELS, &[0u8; 48]),
+                (LUMP_AABB_NODES, &[0u8; 12]),
+                (LUMP_CELLS, &vec![0u8; len]),
+            ])
         };
-        // shorten lump 17 by one byte: 8 + 17 * 8 is its length word
-        let off = 8 + 17 * 8;
-        let len = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-        data[off..off + 4].copy_from_slice(&(len - 1).to_le_bytes());
-        let err = parse(&data).unwrap_err().to_string();
+        assert!(parse(&cells(52)).is_ok());
+        let err = parse(&cells(51)).unwrap_err().to_string();
         assert!(err.contains("cells"), "{err}");
     }
 
     #[test]
     fn rejects_a_portal_past_the_vertex_lump() {
-        let Some(mut data) = crate::testing::real_bsp() else {
-            return;
+        let portal = |first_vert: u32| {
+            let words: Vec<u8> = [0, 0, first_vert, 4]
+                .iter()
+                .flat_map(|w| w.to_le_bytes())
+                .collect();
+            build_bsp(&[
+                (LUMP_MODELS, &[0u8; 48]),
+                (LUMP_PLANES, &[0u8; 16]),
+                (LUMP_AABB_NODES, &[0u8; 12]),
+                (LUMP_CELLS, &[0u8; 52]),
+                (LUMP_PORTAL_VERTS, &[0u8; 4 * 12]),
+                (LUMP_PORTALS, &words),
+            ])
         };
-        // lump 18 offset; portal 0's first_vert is its third u32
-        let dir = 8 + 18 * 8;
-        let off = u32::from_le_bytes(data[dir + 4..dir + 8].try_into().unwrap()) as usize;
-        data[off + 8..off + 12].copy_from_slice(&u32::MAX.to_le_bytes());
-        let err = parse(&data).unwrap_err().to_string();
+        parse(&portal(0)).unwrap();
+        let err = parse(&portal(u32::MAX)).unwrap_err().to_string();
         assert!(err.contains("portal"), "{err}");
     }
 

@@ -1503,28 +1503,137 @@ mod tests {
     }
 
     #[test]
-    fn has_animated_tcmods_truth_table() {
-        assert!(!has_animated_tcmods(&[]));
-        assert!(!has_animated_tcmods(&[TcMod::Scale(2.0, 2.0)]));
-        assert!(!has_animated_tcmods(&[TcMod::Transform([1.0; 6])]));
-        assert!(has_animated_tcmods(&[TcMod::Scroll(0.1, 0.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Rotate(30.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Stretch(Wave {
-            form: WaveForm::Sin,
-            base: 1.0,
-            amp: 0.1,
-            phase: 0.0,
-            freq: 1.0
-        })]));
-        assert!(has_animated_tcmods(&[TcMod::Turb {
-            amp: 1.0,
-            phase: 0.0,
-            freq: 1.0
-        }]));
-        // static mods alongside an animated one still animate
-        assert!(has_animated_tcmods(&[
-            TcMod::Scale(2.0, 2.0),
-            TcMod::Scroll(0.1, 0.0)
-        ]));
+    fn a_stage_classes_by_its_blend_depth_write_offset_and_cull() {
+        use BlendFactor::*;
+        use DrawClass::{Additive, Blend, Opaque};
+        let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
+        let zero = Some((One, Zero));
+        let offset = Some(PolygonOffset::Single);
+        let classed = |class, depth_write, bias, two_sided| ClassedStage {
+            class,
+            depth_write,
+            bias,
+            two_sided,
+        };
+        for (blend, depth_write, depth_bias, cull, want) in [
+            (
+                None,
+                None,
+                None,
+                Cull::Back,
+                classed(Opaque, true, false, false),
+            ),
+            (
+                None,
+                Some(true),
+                None,
+                Cull::Back,
+                classed(Opaque, true, false, false),
+            ),
+            (
+                None,
+                Some(false),
+                None,
+                Cull::Back,
+                classed(Opaque, false, false, false),
+            ),
+            (
+                alpha.clone(),
+                None,
+                None,
+                Cull::Back,
+                classed(Blend, false, false, false),
+            ),
+            (
+                alpha.clone(),
+                Some(true),
+                None,
+                Cull::Back,
+                classed(Blend, true, false, false),
+            ),
+            (
+                zero.clone(),
+                None,
+                None,
+                Cull::Back,
+                classed(Blend, true, false, false),
+            ),
+            (
+                zero.clone(),
+                Some(false),
+                None,
+                Cull::Back,
+                classed(Blend, false, false, false),
+            ),
+            (
+                Some((One, One)),
+                None,
+                None,
+                Cull::Back,
+                classed(Additive, false, false, false),
+            ),
+            (
+                Some((SrcAlpha, One)),
+                None,
+                None,
+                Cull::Back,
+                classed(Additive, false, false, false),
+            ),
+            (
+                Some((DstColor, SrcAlphaSaturate)),
+                None,
+                None,
+                Cull::Back,
+                classed(Additive, false, false, false),
+            ),
+            (
+                Some((One, OneMinusSrcColor)),
+                None,
+                None,
+                Cull::Back,
+                classed(Blend, false, false, false),
+            ),
+            (
+                None,
+                None,
+                None,
+                Cull::None,
+                classed(Opaque, true, false, true),
+            ),
+            (
+                None,
+                None,
+                offset,
+                Cull::Back,
+                classed(Opaque, true, true, false),
+            ),
+            (
+                alpha.clone(),
+                Some(true),
+                offset,
+                Cull::None,
+                classed(Blend, true, true, true),
+            ),
+        ] {
+            let material = Material {
+                cull,
+                depth_bias,
+                stages: vec![Stage {
+                    bundles: Vec::new(),
+                    blend: blend.clone(),
+                    depth_write,
+                    alpha_func: None,
+                    depth_func: DepthFunc::LessEqual,
+                    rgb_gen: RgbGen::Identity,
+                    alpha_gen: AlphaGen::Identity,
+                }],
+                ..Material::base("t")
+            };
+            assert_eq!(
+                material.classify_stage(0),
+                Some(want),
+                "{blend:?} {depth_write:?} {depth_bias:?} {cull:?}"
+            );
+        }
     }
 }

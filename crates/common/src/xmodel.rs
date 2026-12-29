@@ -934,6 +934,18 @@ mod tests {
         assert_eq!(m.bones[1].hit_mins, Vec3::new(-1.0, -2.0, -3.0));
         assert_eq!(m.bones[1].hit_maxs, Vec3::new(4.0, 5.0, 6.0));
         assert_eq!(m.bones[1].hit_location, 2);
+        // weights short of 1 are scaled up, the heaviest first
+        let skinned = vec![RawSurface {
+            verts: vec![RawVert {
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+                weights: vec![(0, Vec3::ZERO, 0.125), (1, Vec3::ZERO, 0.375)],
+            }],
+            indices: Vec::new(),
+        }];
+        let v = &bake_surfs(skinned, &m.bones).unwrap()[0].verts[0];
+        assert_eq!(v.bone_indices, [1, 0, 0, 0]);
+        assert_eq!(v.bone_weights, [0.75, 0.25, 0.0, 0.0]);
     }
 
     /// The 24 bytes after each bone name are a bone-space hit box, the trailing byte per bone the
