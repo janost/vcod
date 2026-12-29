@@ -66,6 +66,8 @@ struct Round {
 struct LevelState {
     /// [`Cod4Session::gamestate_count`] of the level.
     gamestate: u32,
+    /// `clientNum` and `stats[4]`: a change is `CG_Respawn`, which ends the quakes (0x4460b8).
+    spawn: Option<(u32, i32)>,
     quakes: Quakes,
     shock: crate::play::cod4_shock::Cod4Shock,
     /// `CG_ScanForCrosshairEntity`'s target and its times.
@@ -686,6 +688,11 @@ impl Cod4Client {
         );
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
         scene.view.name_seen = self.level.crosshair.seen();
+        let snap = self.session.client().snapshots.last();
+        let spawn = snap.map(|s| (scene.view.client_num, s.ps.stats[4]));
+        if std::mem::replace(&mut self.level.spawn, spawn) != spawn {
+            self.level.quakes.reset();
+        }
         let third = scene.third_person;
         self.third_person = third.is_some();
         self.view_roll = third.map_or(scene.drawn_angles.z, |_| 0.0);
@@ -3200,7 +3207,7 @@ mod new_map_tests {
 
     /// cod4-map-cycle.md 6.1.
     #[test]
-    fn a_new_gamestate_starts_the_levels_state_over() {
+    fn a_new_level_and_a_new_life_start_over() {
         let hit = crate::play::cod4::CrosshairHit {
             client: 3,
             friendly: Some(true),
@@ -3229,6 +3236,11 @@ mod new_map_tests {
                 2 => {
                     assert!(shakes(c), "within the level");
                     assert_eq!(c.level.crosshair.sighting().0, 3);
+                    c.level.spawn = Some((0, -1));
+                }
+                3 => {
+                    assert!(!shakes(c), "the last life's quake");
+                    c.level.quakes.start(quake, now);
                     c.session.add_gamestate_for_test();
                 }
                 _ => {
