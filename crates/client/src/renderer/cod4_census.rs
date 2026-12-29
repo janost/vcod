@@ -198,7 +198,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
             two_sided,
             offset: match sh.depth_bias.filter(|_| bias) {
                 None => 0,
-                Some(PolygonOffset::Single) => 1,
+                Some(PolygonOffset::Range) => 1,
                 Some(_) => 2,
             },
             vertex: "plain",
@@ -231,7 +231,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         two_sided,
         offset: match sh.depth_bias.filter(|_| bias) {
             None => 0,
-            Some(PolygonOffset::Single) => 1,
+            Some(PolygonOffset::Range) => 1,
             Some(_) => 2,
         },
         vertex: match sh.falloff.map(|f| f.kind) {
