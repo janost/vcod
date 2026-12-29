@@ -272,7 +272,7 @@ pub fn angle_normalize180_floor(a: f32) -> f32 {
 /// CoD4 1.7's `AngleDelta`: `AngleNormalize180(a - b)`, the difference
 /// stored.
 pub fn angle_delta_floor(a: f32, b: f32) -> f32 {
-    angle_normalize180_floor((f64::from(a) - f64::from(b)) as f32)
+    angle_normalize180_floor(a - b)
 }
 
 /// CoD2 1.3's `vectopitch` (`cod2_lnxded` 0x80a4e5a): `-180 / pi *

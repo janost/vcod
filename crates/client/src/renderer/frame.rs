@@ -914,7 +914,9 @@ impl Renderer {
                             pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
-                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        let lit = self.world.as_ref().and_then(|w| w.cod2.as_ref());
+                        let lit = lit.map(|w| (w, &self.tables.group));
+                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit);
                         // a run's lights after its stages, as a batch's,
                         // unless they wait for the shadow mask
                         let d = match dlights_from.is_none_or(|at| k >= at) {
@@ -980,8 +982,11 @@ impl Renderer {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
                             let vp = frame.view_proj;
-                            fx.clouds
-                                .draw(&mut pass, &self.camera_bg, bg, *blend, instances, vp);
+                            let camera = match fx.runs[fi].filter {
+                                TexFilter::Aniso4Trilinear => &self.cloud_bg,
+                                _ => &self.camera_bg,
+                            };
+                            fx.clouds.draw(&mut pass, camera, bg, *blend, instances, vp);
                             tally(&self.census, |c| {
                                 c.fx += 1;
                                 c.pipelines += 1;
@@ -1351,7 +1356,7 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let bg = self.camera_group(&buf);
+            let bg = self.camera_group(&buf, TexFilter::Common);
             self.moved_cams.push((buf, bg));
         }
         for (pose, (buf, _)) in moved.iter().zip(&self.moved_cams) {

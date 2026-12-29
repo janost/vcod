@@ -9,12 +9,7 @@
 //! cod4-player-anims.md 10.6.
 
 use super::ContactGeom;
-use crate::ode::math::{V3, add, cross, dot, neg, sub};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use crate::ode::math::{V3, add, cross, dot, neg, sub, w};
 
 /// The capsule as the colliders read it (0x59e870's block): its segment's ends `c + h a` (+0) and
 /// `c - h a` (+0xc), the centre (+0x18), `-a` (+0x24), the radius (+0x30), its square (+0x34),

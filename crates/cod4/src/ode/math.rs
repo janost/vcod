@@ -15,6 +15,11 @@ pub type Quat = [f32; 4];
 
 pub const IDENTITY: M3 = [[1.0, 0.0, 0.0], [0.0, 1.0, 0.0], [0.0, 0.0, 1.0]];
 
+#[inline]
+pub fn w(x: f32) -> f64 {
+    x as f64
+}
+
 /// `(a0 b0 + a1 b1) + a2 b2` on the x87 stack.
 #[inline]
 pub fn dot_wide(a: V3, b: V3) -> f64 {
@@ -103,7 +108,6 @@ pub fn normalize3(a: V3) -> V3 {
 /// Two unit vectors completing `n` to an orthonormal frame (`dPlaneSpace`,
 /// 0x5b7790).
 pub fn plane_space(n: V3) -> (V3, V3) {
-    let w = |x: f32| x as f64;
     if n[2].abs() > std::f32::consts::FRAC_1_SQRT_2 {
         let a = (w(n[1]) * w(n[1]) + w(n[2]) * w(n[2])) as f32;
         let k = (1.0 / ((w(a)).sqrt() as f32) as f64) as f32;
@@ -129,4 +133,22 @@ pub fn plane_space(n: V3) -> (V3, V3) {
 
 pub fn neg(a: V3) -> V3 {
     a.map(|x| -x)
+}
+
+pub fn transpose(m: &M3) -> M3 {
+    std::array::from_fn(|i| std::array::from_fn(|j| m[j][i]))
+}
+
+/// 0x4093c0: `b` when `a - b` stored is under 0, else `a`.
+pub fn fmax(a: f32, b: f32) -> f32 {
+    if ((w(a) - w(b)) as f32) < 0.0 { b } else { a }
+}
+
+/// 0x4076d0: `v` over its stored length (by 1 when that is not over 0),
+/// and the length.
+pub fn normalize(v: V3) -> (V3, f32) {
+    let l = w(dot(v, v)).sqrt() as f32;
+    let d = if -l >= 0.0 { 1.0 } else { l };
+    let inv = (1.0 / w(d)) as f32;
+    (v.map(|x| (w(x) * w(inv)) as f32), l)
 }

@@ -24,6 +24,15 @@ pub struct Material {
     pub state_bits: Vec<[u32; 2]>,
 }
 
+impl Material {
+    /// Whether a sprite in the scene draws with it, by its state for `TECHNIQUE_EMISSIVE`
+    /// (cod4-hud.md 17.3).
+    pub fn in_scene(&self) -> bool {
+        let entry = self.state_bits_entry.get(5);
+        entry.is_some_and(|&e| usize::from(e) < self.state_bits.len())
+    }
+}
+
 /// `MaterialTextureDef`, 0xC.
 #[derive(Clone, Debug)]
 pub struct TextureDef {

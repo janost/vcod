@@ -1,15 +1,17 @@
 use vcod_cod4::hud as h;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 
 use super::assets::Loaded;
 use super::env::{HudEnv, action_slot};
 use super::text::text;
-use super::text_height;
 use super::{Cod4Hud, PM_SPECTATOR, image_of, quad};
+use super::{text_height, text_width};
 use crate::console::shell::Shell;
+use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::{HudQuad, font};
 use crate::play::cod4::Cod4Session;
+use crate::play::cod4_input::held_weapons;
 
 impl Cod4Hud {
     /// The `dpad` menu's owner draws (cod4-hud.md 15): each visible action slot's (166..169,
@@ -119,7 +121,7 @@ impl Cod4Hud {
                     // Measured on the 640x480 grid.
                     let grid = ScreenPlacement::new(640.0, 480.0);
                     let f = l.fonts.pick(it.font, it.text_scale, &grid);
-                    let tw = font::measure(f, &t, it.text_scale / f.unit_scale());
+                    let tw = text_width(f, &t, it.text_scale);
                     let th = text_height(it.text_scale);
                     let [x, y] =
                         crate::cod4_menu::text_origin(it, layout.item_rect(it, env), tw, th);
@@ -157,8 +159,8 @@ impl Cod4Hud {
         let draw_talk = shell.cvar("cg_drawTalk");
         let talkers = s.talkers();
         let own_team = s.own_team();
-        let perks = snap.ps.word(vcod_cod4::ps_word!("perks"));
-        let intermission = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION;
+        let perks = snap.ps.word(ps_word!("perks"));
+        let intermission = snap.ps.word(ps_word!("pm_type")) == h::PM_INTERMISSION;
         for it in &layout.items {
             let Some(n) = it
                 .owner_draw
@@ -371,13 +373,12 @@ impl HeldAmmo {
 /// `ps.weapon`'s; `None` for no weapon, a spectator or a dead player.
 fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
     let ps = &snap.ps;
-    let u = |n: &str| ps.get(n).unwrap_or(0);
-    if u("pm_type") >= PM_SPECTATOR {
+    if ps.word(ps_word!("pm_type")) >= PM_SPECTATOR {
         return None;
     }
     let list = crate::play::cod4::weapon_list(s.gamestate()?);
     let slots = l.ammo_slots(&list);
-    let w = (u("weapon") as usize).checked_sub(1)?;
+    let w = (ps.word(ps_word!("weapon")) as usize).checked_sub(1)?;
     let d = l.weapon_hud.get(list.get(w)?)?;
     let (ammo, clip) = slots[w];
     let clip_n = ps.ammoclip.get(clip).copied().unwrap_or(0);
@@ -388,9 +389,9 @@ fn held_ammo(l: &Loaded, s: &Cod4Session, snap: &Snapshot) -> Option<HeldAmmo> {
     } else if d.def.clip_only {
         d.def.clip_size
     } else {
-        (0..list.len())
-            .filter(|&k| u(&format!("weapons[{}]", (k + 1) / 32)) >> ((k + 1) % 32) & 1 != 0)
-            .filter(|&k| slots[k].0 == ammo)
+        held_weapons(ps)
+            .map(|w| usize::from(w) - 1)
+            .filter(|&k| slots.get(k).is_some_and(|s| s.0 == ammo))
             .filter_map(|k| l.weapon_hud.get(&list[k]))
             .map(|d| d.def.max_ammo)
             .sum()
@@ -453,8 +454,9 @@ impl Cod4Hud {
     ) -> Vec<OwnerDraw> {
         let mut out = Vec::new();
         let ps = &snap.ps;
-        let u = |n: &str| ps.get(n).unwrap_or(0);
-        if u("pm_type") >= PM_SPECTATOR || u("weapFlags") & 0x80 != 0 || u("eFlags") & 0x20000 != 0
+        if ps.word(ps_word!("pm_type")) >= PM_SPECTATOR
+            || ps.word(ps_word!("weapFlags")) & 0x80 != 0
+            || ps.word(ps_word!("eFlags")) & 0x20000 != 0
         {
             return out;
         }
@@ -468,9 +470,6 @@ impl Cod4Hud {
                 .get(list.get(w.checked_sub(1)?)?)
                 .map(|d| (d, slots[w - 1]))
         };
-        let held: Vec<usize> = (1..list.len() + 1)
-            .filter(|&b| u(&format!("weapons[{}]", b / 32)) >> (b % 32) & 1 != 0)
-            .collect();
         let clip = |slot: usize| ps.ammoclip.get(slot).copied().unwrap_or(0);
         let stock = |slot: usize| ps.ammo.get(slot).copied().unwrap_or(0);
         let layout = l
@@ -492,7 +491,7 @@ impl Cod4Hud {
                 rgba,
             })
         };
-        let weapon = u("weapon") as usize;
+        let weapon = ps.word(ps_word!("weapon")) as usize;
         let low = held_ammo(l, s, snap);
         if let Some((d, (ammo, cl))) = def(weapon) {
             if let Some(it) = item("ammoStock") {
@@ -542,14 +541,17 @@ impl Cod4Hud {
                 });
             }
         }
-        let second = if u("offhandSecondary") == 1 { 3 } else { 2 };
+        let second = match ps.word(ps_word!("offhandSecondary")) {
+            1 => 3,
+            _ => 2,
+        };
         for (icon, count, class) in [
             ("offhandFragIcon", "offHandFragAmmo", 1),
             ("offhandSmokeIcon", "offHandSmokeAmmo", second),
         ] {
-            let of_class: Vec<(usize, i32, i32)> = held
-                .iter()
-                .filter_map(|&w| {
+            let of_class: Vec<(usize, i32, i32)> = held_weapons(ps)
+                .map(usize::from)
+                .filter_map(|w| {
                     let (d, (ammo, cl)) = def(w)?;
                     (d.def.offhand_class == class).then_some((w, clip(cl), stock(ammo)))
                 })
@@ -559,8 +561,8 @@ impl Cod4Hud {
             };
             // The equipped offhand when it is of the class, else the
             // class's first with rounds, else its first (cod4-hud.md 9).
-            let equipped = u("offHandIndex") as usize;
-            let throwback = (u("throwBackGrenadeTimeLeft") as i32) > 0;
+            let equipped = ps.word(ps_word!("offHandIndex")) as usize;
+            let throwback = ps.word(ps_word!("throwBackGrenadeTimeLeft")) as i32 > 0;
             let best = if equipped != 0
                 && def(equipped).is_some_and(|(d, _)| d.def.offhand_class == class)
             {
@@ -605,14 +607,14 @@ impl Cod4Hud {
                 let scale = it.text_scale;
                 let f = l.fonts.pick(it.font, scale, sp);
                 let px = scale / f.unit_scale();
-                let h = text_height(scale);
+                let h = f.ascent(px);
                 let (rx, _) = sp.axis(0, x, 0.0, it.rect.horz_align);
                 let (ry, _) = sp.axis(1, it.rect.rect[1] - h, h, it.rect.vert_align);
                 text(f, t, rx, ry, px * sp.virtual_to_real[1], rgba, out);
             };
         let width = |it: &h::MenuItem, t: &str| {
             let f = l.fonts.pick(it.font, it.text_scale, sp);
-            font::measure(f, t, it.text_scale / f.unit_scale())
+            text_width(f, t, it.text_scale)
         };
         match d {
             OwnerDraw::Text {
@@ -775,9 +777,7 @@ mod tests {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
-            if snap.ps.word(vcod_cod4::ps_word!("weapon")) == 27
-                && snap.ps.word(vcod_cod4::ps_word!("pm_type")) == 0
-            {
+            if snap.ps.word(ps_word!("weapon")) == 27 && snap.ps.word(ps_word!("pm_type")) == 0 {
                 let shell = Shell::cod4();
                 let env = hud.env(s, 0, &shell);
                 seen = hud.weapon_info(l, s, snap, &env, 0);

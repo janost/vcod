@@ -980,15 +980,10 @@ fn gfx_cell<R: BufRead>(
 pub(crate) mod tests {
     use crate::walk::{Keep, walk};
     use crate::zone::Zone;
-    use flate2::Compression;
-    use flate2::write::ZlibEncoder;
-    use std::io::Write;
+
+    use crate::testing::{fastfile, le};
 
     const INLINE: u32 = u32::MAX;
-
-    pub(crate) fn le(words: &[u32]) -> Vec<u8> {
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
-    }
 
     /// A zone of one `GameWorldSp` whose one path tree is a chain of
     /// `splits` splits, each inlining the next as its first child.
@@ -1024,26 +1019,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn zone(body: Vec<u8>) -> Vec<u8> {
-        let mut inflated = le(&[
-            body.len() as u32,
-            0,
-            0x1000,
-            1 << 16,
-            0,
-            0,
-            1 << 24,
-            0,
-            0,
-            0,
-            0,
-        ]);
-        inflated.extend(body);
-        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
-        z.write_all(&inflated).unwrap();
-        let mut out = b"IWffu100".to_vec();
-        out.extend(5u32.to_le_bytes());
-        out.extend(z.finish().unwrap());
-        out
+        fastfile(&[0x1000, 1 << 16, 0, 0, 1 << 24, 0, 0, 0, 0], &body)
     }
 
     fn walks(data: &[u8]) -> anyhow::Result<()> {
@@ -1108,13 +1084,17 @@ pub(crate) mod tests {
     #[test]
     fn a_path_tree_past_the_depth_cap_is_refused() {
         walks(&path_chain(super::MAX_PATH_TREE_DEPTH)).unwrap();
-        let e = format!("{:#}", walks(&path_chain(100_000)).unwrap_err());
+        let past = path_chain(super::MAX_PATH_TREE_DEPTH + 1);
+        let e = format!("{:#}", walks(&past).unwrap_err());
         assert!(e.contains("path tree deeper"), "{e}");
     }
 
     #[test]
     fn inline_cells_past_the_depth_cap_are_refused() {
-        let e = format!("{:#}", walks(&cell_chain(100_000)).unwrap_err());
+        // `cell_chain(n)` inlines n + 1 cells
+        walks(&cell_chain(super::MAX_INLINE_CELL_DEPTH - 1)).unwrap();
+        let past = cell_chain(super::MAX_INLINE_CELL_DEPTH);
+        let e = format!("{:#}", walks(&past).unwrap_err());
         assert!(e.contains("inline cells nest"), "{e}");
     }
 }

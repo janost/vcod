@@ -50,46 +50,44 @@ pub struct HudElem {
 impl HudElem {
     /// The element a snapshot's 32 words hold.
     pub fn from_wire(w: &HudElem2) -> HudElem {
-        let word = |name: &str| {
-            let i = HUDELEM_FIELDS.iter().position(|f| f.name == name);
-            w[i.unwrap_or_else(|| panic!("no hudelem field {name}"))]
-        };
-        let int = |name: &str| word(name) as i32;
-        let float = |name: &str| f32::from_bits(word(name));
-        let rgba = |name: &str| word(name).to_le_bytes();
+        macro_rules! word {
+            ($name:literal) => {
+                w[crate::field!(HUDELEM_FIELDS, $name)]
+            };
+        }
         HudElem {
-            kind: int("type"),
-            x: float("x"),
-            y: float("y"),
-            z: float("z"),
-            font_scale: float("fontScale"),
-            font: int("font"),
-            align_org: int("alignOrg"),
-            align_screen: int("alignScreen"),
-            color: rgba("color.rgba"),
-            from_color: rgba("fromColor.rgba"),
-            fade_start_time: int("fadeStartTime"),
-            fade_time: int("fadeTime"),
-            label: int("label"),
-            width: int("width"),
-            height: int("height"),
-            material: int("materialIndex"),
-            from_width: int("fromWidth"),
-            from_height: int("fromHeight"),
-            scale_start_time: int("scaleStartTime"),
-            scale_time: int("scaleTime"),
-            from_x: float("fromX"),
-            from_y: float("fromY"),
-            from_align_org: int("fromAlignOrg"),
-            from_align_screen: int("fromAlignScreen"),
-            move_start_time: int("moveStartTime"),
-            move_time: int("moveTime"),
-            time: int("time"),
-            duration: int("duration"),
-            value: float("value"),
-            text: int("text"),
-            sort: float("sort"),
-            foreground: word("foreground") != 0,
+            kind: word!("type") as i32,
+            x: f32::from_bits(word!("x")),
+            y: f32::from_bits(word!("y")),
+            z: f32::from_bits(word!("z")),
+            font_scale: f32::from_bits(word!("fontScale")),
+            font: word!("font") as i32,
+            align_org: word!("alignOrg") as i32,
+            align_screen: word!("alignScreen") as i32,
+            color: word!("color.rgba").to_le_bytes(),
+            from_color: word!("fromColor.rgba").to_le_bytes(),
+            fade_start_time: word!("fadeStartTime") as i32,
+            fade_time: word!("fadeTime") as i32,
+            label: word!("label") as i32,
+            width: word!("width") as i32,
+            height: word!("height") as i32,
+            material: word!("materialIndex") as i32,
+            from_width: word!("fromWidth") as i32,
+            from_height: word!("fromHeight") as i32,
+            scale_start_time: word!("scaleStartTime") as i32,
+            scale_time: word!("scaleTime") as i32,
+            from_x: f32::from_bits(word!("fromX")),
+            from_y: f32::from_bits(word!("fromY")),
+            from_align_org: word!("fromAlignOrg") as i32,
+            from_align_screen: word!("fromAlignScreen") as i32,
+            move_start_time: word!("moveStartTime") as i32,
+            move_time: word!("moveTime") as i32,
+            time: word!("time") as i32,
+            duration: word!("duration") as i32,
+            value: f32::from_bits(word!("value")),
+            text: word!("text") as i32,
+            sort: f32::from_bits(word!("sort")),
+            foreground: word!("foreground") != 0,
         }
     }
 

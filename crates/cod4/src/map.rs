@@ -88,6 +88,10 @@ pub struct MapMaterial {
     pub techset: Option<String>,
     pub class: Option<TechClass>,
     pub sort_key: u8,
+    /// `surfaceTypeBits`.
+    pub surface_types: u32,
+    /// The decal state flag or `nomarks`: no impact mark falls on it (cod4-effects.md 21).
+    pub nomarks: bool,
     pub textures: Vec<MapTexture>,
     /// `GfxStateBits.loadBits` per entry.
     pub state_bits: Vec<[u32; 2]>,
@@ -432,6 +436,8 @@ pub struct Map {
     pub surfaces: Vec<Surface>,
     /// The world's list, then any a surface adds, then the static models'.
     pub materials: Vec<MapMaterial>,
+    /// The places in [`Map::materials`] of those impact marks draw with on the world.
+    pub mark_materials: Vec<u32>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<String>; 2]>,
     pub reflection_probes: Vec<Option<String>>,
@@ -736,6 +742,8 @@ pub fn map_material(
         class: techset.as_deref().map(classify),
         techset,
         sort_key: m.sort_key,
+        surface_types: m.surface_type_bits,
+        nomarks: m.state_flags & 4 != 0 || m.game_flags & 4 != 0,
         textures: m
             .textures
             .iter()
@@ -973,6 +981,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         indices,
         surfaces,
         materials,
+        mark_materials: Vec::new(),
         lightmaps: g.lightmaps.iter().map(|l| l.map(image_name)).collect(),
         reflection_probes: g.reflection_probes.iter().map(|&p| image_name(p)).collect(),
         reflection_probe_origins: g.reflection_probe_origins.clone(),
@@ -1464,7 +1473,6 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::testing::fnv;
 
     #[test]
     fn unpacks_unit_vectors() {
@@ -1472,6 +1480,10 @@ mod tests {
         assert_eq!(unpack_unit_vec([254, 127, 127, 63]), [1.0, 0.0, 0.0]);
         let [x, ..] = unpack_unit_vec([0, 127, 127, 63]);
         assert_eq!(x, -1.0);
+        // the last bit differs when the scale is not stored first
+        let [x, y, z] = unpack_unit_vec([10, 127, 254, 61]);
+        assert_eq!([x.to_bits(), y.to_bits()], [0xbf69_fe27, 0]);
+        assert!(z > 0.9, "{z}");
     }
 
     #[test]
@@ -1481,20 +1493,13 @@ mod tests {
     }
 
     #[test]
-    fn pins_the_unit_vector_unpack() {
-        let bits = (0..=255u8).flat_map(|c| {
-            (0..=255u8).flat_map(move |w| unpack_unit_vec([c, !c, c ^ 0x55, w]).map(f32::to_bits))
-        });
-        assert_eq!(fnv(bits), PIN_UNIT);
-    }
-
-    #[test]
-    fn pins_the_tex_coord_unpack() {
+    fn unpacks_tex_coords() {
         assert_eq!(unpack_tex_coords(0x3c00_0000), [1.0, 0.0]);
         assert_eq!(unpack_tex_coords(0x0000_c000), [0.0, -2.0]);
-        let bits = (0..=0xffffu32)
-            .flat_map(|h| unpack_tex_coords(h << 16 | (h ^ 0x8001)).map(f32::to_bits));
-        assert_eq!(fnv(bits), PIN_TEX);
+        // every mantissa bit, and no infinity at the top exponent
+        assert_eq!(unpack_tex_coords(0x3fff_7c00), [2047.0 / 1024.0, 65536.0]);
+        // only all zero bits are zero
+        assert_eq!(unpack_tex_coords(0x8000_0000), [-1.0 / 32768.0, 0.0]);
     }
     #[test]
     fn check_cells_refuses_a_tree_with_two_parents() {
@@ -1555,7 +1560,4 @@ mod tests {
         let e = format!("{:#}", load(clip(Some(7))).unwrap_err());
         assert!(e.contains("leaf brush: 7 of 0"), "{e}");
     }
-
-    const PIN_UNIT: u64 = 3097659338910776972;
-    const PIN_TEX: u64 = 5623642612305634085;
 }

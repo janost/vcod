@@ -5,7 +5,7 @@
 //! update (`dxStepBody`, 0x5b8380); cod4-player-anims.md 10.4.
 
 use super::mass::Mass;
-use super::math::{IDENTITY, M3, Quat, V3};
+use super::math::{IDENTITY, M3, Quat, V3, w};
 use super::rotation::{normalize4, q_multiply0, q_to_r, w_to_dq};
 use super::world::JointId;
 
@@ -116,7 +116,6 @@ impl Body {
     /// `dBodyAddForceAtPos` (0x5b7000): `f` onto the force, `(p - pos) x
     /// f` onto the torque, each sum stored (ODE 0.5's `dCROSS`).
     pub fn add_force_at_pos(&mut self, f: V3, p: V3) {
-        let w = |x: f32| x as f64;
         self.facc = super::math::add(self.facc, f);
         let q = super::math::sub(p, self.pos);
         let t = &mut self.tacc;

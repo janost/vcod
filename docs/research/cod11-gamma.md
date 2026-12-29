@@ -185,7 +185,7 @@ switches with the window as retail's does at its `vid_restart`:
   shifts each and blends them (`lightmap_lit`), which is the same pixel
   without a reload when the window mode switches. Under `vc_bicubic`
   (vcod's own filter) it shifts the filtered sample.
-  VERIFIED (the stock 1.1 BSPs, read with `vcod_common::mapworld::load`,
+  VERIFIED (the stock 1.1 BSPs, read with `vcod_common::bsp::parse`,
   2026-11-23): the share of lightmap texels with a channel over 127, the
   ones the doubling clamps, is mp_carentan 13.7% (179,772 of 1,310,720),
   mp_harbor 9.9%, mp_railyard 8.8%, mp_dawnville 6.9%, mp_powcamp 1.9%,

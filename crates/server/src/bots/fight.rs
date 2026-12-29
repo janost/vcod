@@ -1079,9 +1079,8 @@ mod tests {
         let (mut bot, mut v) = engaged(7);
         bot.skill.reaction_min = 9;
         v.hurt = Some(Hurt {
-            slot: 3,
             ago_ms: 50,
-            dir: [0.0, 1.0, 0.0],
+            ..hurt(3, [0.0, 1.0, 0.0])
         });
         bot.track(&v);
         let t = bot.target.as_ref().unwrap();
@@ -1117,7 +1116,7 @@ mod tests {
     /// the attacker does.
     #[test]
     fn an_eye_only_target_reacts_four_ticks_later() {
-        let react = |slow: u8, again: bool, hurt: bool| {
+        let react = |slow: u8, again: bool, shot: bool| {
             let (mut bot, mut v) = engaged(7);
             bot.skill.reaction_min = 9;
             if again {
@@ -1129,11 +1128,10 @@ mod tests {
                 });
                 bot.track(&other);
             }
-            if hurt {
+            if shot {
                 v.hurt = Some(Hurt {
-                    slot: 3,
                     ago_ms: 50,
-                    dir: [0.0, 1.0, 0.0],
+                    ..hurt(3, [0.0, 1.0, 0.0])
                 });
             }
             v.enemy = Some(EnemyView {
@@ -1155,9 +1153,8 @@ mod tests {
         v.view = [0.0, 0.0, 0.0];
         // From an attacker at -x toward the body.
         v.hurt = Some(Hurt {
-            slot: 5,
             ago_ms: 50,
-            dir: [1.0, 0.0, 0.0],
+            ..hurt(5, [1.0, 0.0, 0.0])
         });
         let mut yaw = 0.0f32;
         for _ in 0..20 {
@@ -1179,14 +1176,7 @@ mod tests {
     fn the_view_turns_a_bounded_step_per_tick() {
         let (mut bot, mut v) = engaged(3);
         // The enemy is behind: yaw 180 from a view at 0.
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [-500.0, 0.0, 124.0],
-            eye: [-500.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [-500.0, 0.0, 124.0]));
         let step = 1.875 * bot.skill.turn_deg + 1.0;
         let mut yaw = 0.0f32;
         for _ in 0..30 {
@@ -1303,14 +1293,7 @@ mod tests {
     fn a_blocked_bot_steps_aside_to_clear_the_line() {
         for seed in [3, 9, 21] {
             let (mut bot, mut v) = engaged(seed);
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [900.0, 0.0, 124.0],
-                eye: [900.0, 0.0, 124.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [900.0, 0.0, 124.0]));
             v.friend_in_line = true;
             v.sidestep = Some([0.0, 64.0, 64.0]);
             for tick in 0..30 {
@@ -1331,14 +1314,7 @@ mod tests {
     #[test]
     fn a_sidestep_off_the_diagonal_runs_at_full_speed() {
         let (mut bot, mut v) = engaged(3);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 124.0],
-            eye: [900.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 124.0]));
         v.friend_in_line = true;
         v.sidestep = Some([40.0, 64.0, 64.0]);
         for tick in 0..10 {
@@ -1394,12 +1370,8 @@ mod tests {
                     (0..3).for_each(|i| at[i] += velocity[i] * 0.05);
                 }
                 v.enemy = Some(EnemyView {
-                    slot: 3,
-                    origin: at,
-                    eye: at,
                     velocity,
-                    slow: 0,
-                    beside: 0,
+                    ..enemy(3, at)
                 });
                 let (tp, ty) = aim_angles(&v, at);
                 let a = bot.think(&v).angles.map(|a| a as f32 / ANGLE2SHORT);
@@ -1443,14 +1415,7 @@ mod tests {
             v.fire_time_ms = fire_time_ms;
             v.ads_frac = 1.0;
             let at = [700.0, 0.0, 64.0];
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: at,
-                eye: at,
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, at));
             let (tp, ty) = aim_angles(&v, at);
             // The gun 2.5 cones off a view held on the chest.
             let cone = (HIT_RADIUS / 700.0).atan().to_degrees();
@@ -1493,14 +1458,7 @@ mod tests {
             bot.footwork = on;
             bot.skill.footwork = 1.0;
             v.fire_time_ms = 1300;
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [dist, 0.0, 64.0],
-                eye: [dist, 0.0, 64.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [dist, 0.0, 64.0]));
             (0..200).map(|_| bot.think(&v)).collect::<Vec<_>>()
         };
         let prone = |c: &UserCmd| c.wbuttons & msg::WBUTTON_PRONE != 0;
@@ -1518,14 +1476,7 @@ mod tests {
     fn footwork_steps_no_way_a_drop_lies_by_a_ladders_head() {
         let keys = |dist: f32, brink: &[usize]| {
             let (mut bot, mut v) = engaged(9);
-            v.enemy = Some(EnemyView {
-                slot: 3,
-                origin: [dist, 0.0, 64.0],
-                eye: [dist, 0.0, 64.0],
-                velocity: [0.0; 3],
-                slow: 0,
-                beside: 0,
-            });
+            v.enemy = Some(enemy(3, [dist, 0.0, 64.0]));
             for &o in brink {
                 v.brink[o] = true;
             }
@@ -1786,14 +1737,7 @@ mod tests {
     #[test]
     fn sights_go_up_at_range_and_hold_fire_until_they_are() {
         let (mut bot, mut v) = engaged(11);
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 124.0],
-            eye: [900.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 124.0]));
         for _ in 0..40 {
             let cmd = bot.think(&v);
             assert!(cmd.buttons & BUTTON_ADS != 0, "no sights at 900 units");
@@ -1907,14 +1851,7 @@ mod tests {
         let (mut bot, mut v) = engaged(21);
         v.pistol = Some(2);
         v.clip = 0;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 124.0],
-            eye: [900.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 124.0]));
         let cmd = bot.think(&v);
         assert_eq!(cmd.weapon, 10);
         assert!(cmd.wbuttons & WBUTTON_RELOAD != 0);
@@ -1927,14 +1864,7 @@ mod tests {
         for _ in 0..20 {
             assert_eq!(bot.think(&v).buttons & BUTTON_ADS, 0, "scoped at 100");
         }
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [900.0, 0.0, 124.0],
-            eye: [900.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [900.0, 0.0, 124.0]));
         assert!(bot.think(&v).buttons & BUTTON_ADS != 0, "no scope at 900");
     }
 
@@ -1965,14 +1895,7 @@ mod tests {
             "half a clip reloaded"
         );
         v.clip = 3;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [2000.0, 0.0, 40.0],
-            eye: [2000.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [2000.0, 0.0, 40.0]));
         assert!(
             !reloads(&mut Bot::new("allies", true, 1), &v),
             "reloaded mid-fight"
@@ -1986,14 +1909,7 @@ mod tests {
         v.grenade = None;
         v.survive.clip_size = 8;
         v.clip = 3;
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [2000.0, 0.0, 40.0],
-            eye: [2000.0, 0.0, 40.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, [2000.0, 0.0, 40.0]));
         (0..200)
             .filter(|&seed| {
                 let mut bot = Bot::new("allies", true, seed);

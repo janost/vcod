@@ -23,16 +23,7 @@ pub fn final_pose(t: &Transform, body_pos: V3, body_r: &M3) -> (V3, M3) {
 /// 0x5aee10: the transform's inner geom at its final pose (+0xc4, +0x94), collided by 0x5a95a0.
 /// `infomode` (+0x54) is 0 on every transform 0x5aeb50 makes, so the contacts keep the inner geom
 /// as theirs.
-pub fn collide(
-    world: &dyn Pieces,
-    t: &Transform,
-    pos: V3,
-    r: &M3,
-    body: V3,
-    narrow_max: f32,
-    mask: u32,
-    max: usize,
-) -> Vec<ContactGeom> {
+pub fn collide(world: &dyn Pieces, t: &Transform, pos: V3, r: &M3, body: V3) -> Vec<ContactGeom> {
     let (pos, r) = final_pose(t, pos, r);
-    super::collide_geom(world, &t.inner, pos, &r, body, narrow_max, mask, max)
+    super::collide_geom(world, &t.inner, pos, &r, body)
 }

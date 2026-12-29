@@ -28,7 +28,7 @@ pub const EF_MANTLE: u32 = 0x8000;
 pub use vcod_common::mantle::{ANIM_NAMES, MantleState, TRANSITIONS};
 use vcod_common::mantle::{
     CROUCH_TOP, DEG_TO_RAD, LEDGE_FLOOR, LEDGE_HEIGHTS, LEDGE_REACH, MIN_NORMAL_LEN, OVER_LOW,
-    OVER_REACH, RAD_TO_DEG, row, sub,
+    OVER_REACH, RAD_TO_DEG, row,
 };
 // Rodata: `LEDGE_FLOOR` 0x820a314, `MIN_NORMAL_LEN` 0x820aa04, `RAD_TO_DEG` 0x820aa08, `DEG_TO_RAD`
 // 0x820a288, `OVER_REACH` 0x820a9fc, `LEDGE_REACH` 0x820967c.
@@ -390,7 +390,7 @@ fn start_mantle(pm: &mut Pmove, anims: &MantleAnims, res: &Results) {
     };
     let (up, over) = anims.lengths(&ps.mantle);
     let delta = anims.delta(&ps.mantle, up + over);
-    ps.origin = sub(res.end, delta);
+    ps.origin = res.end - delta;
     ps.pm_flags |= pmf::MANTLE;
     ps.e_flags |= EF_MANTLE;
     pm.mantle_started = Some((res.end, up + over));

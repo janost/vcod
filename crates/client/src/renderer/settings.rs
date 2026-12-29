@@ -207,13 +207,13 @@ impl Renderer {
 
     /// The camera group over `camera` (the shared Camera block or a moved
     /// brush model's) and the renderer's receiver inputs and samplers.
-    pub(super) fn camera_group(&self, camera: &wgpu::Buffer) -> wgpu::BindGroup {
+    pub(super) fn camera_group(&self, camera: &wgpu::Buffer, filter: TexFilter) -> wgpu::BindGroup {
         camera_bind_group(
             &self.device,
             &self.camera_layout,
             camera,
             &self.shadow_receive(),
-            &self.tex_samplers,
+            (&self.tex_samplers, filter),
             self.dyn_shadows.view(),
             &self.sun_shadow,
         )
@@ -222,7 +222,8 @@ impl Renderer {
     /// Rebuilds the camera group after an input it binds changed; the moved
     /// brush models' groups are rebuilt as the next frame needs them.
     pub(super) fn rebuild_camera_bg(&mut self) {
-        self.camera_bg = self.camera_group(&self.camera_buf);
+        self.camera_bg = self.camera_group(&self.camera_buf, TexFilter::Common);
+        self.cloud_bg = self.camera_group(&self.camera_buf, TexFilter::Aniso4Trilinear);
         self.moved_cams.clear();
     }
 

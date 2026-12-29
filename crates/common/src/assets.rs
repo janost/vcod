@@ -43,6 +43,28 @@ pub struct Image {
     pub data: ImageData,
 }
 
+impl Image {
+    /// wgpu takes a BC texture only in whole blocks; retail's GL takes the odd
+    /// ones (mp_kharkov's 2-wide env/kharkov2_dn), decoded here to RGBA.
+    pub(crate) fn from_bc(
+        format: TextureFormat,
+        width: u32,
+        height: u32,
+        mips: Vec<Vec<u8>>,
+    ) -> Self {
+        let data = if width % 4 != 0 || height % 4 != 0 {
+            ImageData::Rgba8(decode_bc(format, width, height, &mips[0]))
+        } else {
+            ImageData::Bc { format, mips }
+        };
+        Image {
+            width,
+            height,
+            data,
+        }
+    }
+}
+
 /// Largest texture side any decoder here accepts; stock textures top out
 /// at 2048. Bounds every allocation the header sizes.
 pub const MAX_IMAGE_DIM: u32 = 8192;
@@ -69,38 +91,26 @@ pub fn parse_dds(data: &[u8]) -> Result<Image> {
 
     if pf_flags & 0x4 != 0 {
         let fourcc = &data[84..88];
-        let (format, block_size) = match fourcc {
-            b"DXT1" => (TextureFormat::Bc1RgbaUnorm, 8),
-            b"DXT3" => (TextureFormat::Bc2RgbaUnorm, 16),
-            b"DXT5" => (TextureFormat::Bc3RgbaUnorm, 16),
+        let format = match fourcc {
+            b"DXT1" => TextureFormat::Bc1RgbaUnorm,
+            b"DXT3" => TextureFormat::Bc2RgbaUnorm,
+            b"DXT5" => TextureFormat::Bc3RgbaUnorm,
             _ => bail!("unsupported DDS fourcc {:?}", crate::text::latin1(fourcc)),
         };
         let mut mips = Vec::new();
         let mut off = 128usize;
         let (mut w, mut h) = (width, height);
         for _ in 0..mip_count {
-            let size = w.max(1).div_ceil(4) as usize * h.max(1).div_ceil(4) as usize * block_size;
+            let size = w.max(1).div_ceil(4) as usize
+                * h.max(1).div_ceil(4) as usize
+                * format.block_size() as usize;
             ensure!(off + size <= data.len(), "DDS truncated");
             mips.push(data[off..off + size].to_vec());
             off += size;
             w = (w / 2).max(1);
             h = (h / 2).max(1);
         }
-        // wgpu takes a BC texture only in whole blocks; retail's GL takes
-        // the odd ones (mp_kharkov's 2-wide env/kharkov2_dn)
-        if width % 4 != 0 || height % 4 != 0 {
-            let px = decode_bc(format, width, height, &mips[0]);
-            return Ok(Image {
-                width,
-                height,
-                data: ImageData::Rgba8(px),
-            });
-        }
-        Ok(Image {
-            width,
-            height,
-            data: ImageData::Bc { format, mips },
-        })
+        Ok(Image::from_bc(format, width, height, mips))
     } else if pf_flags & 0x40 != 0 {
         // uncompressed BGRA / BGR
         let bitcount = u(88);

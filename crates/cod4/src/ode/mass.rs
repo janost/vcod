@@ -6,7 +6,7 @@
 //! geoms take (cod4-gsc.md 3.6.3). IW's sphere, box and cylinder take the
 //! total mass where ODE 0.5's take a density.
 
-use super::math::{IDENTITY, M3, V3};
+use super::math::{IDENTITY, M3, V3, w};
 
 /// `dMass`: the mass, the centre of mass in the body frame and the inertia
 /// about the body's point of reference.
@@ -25,19 +25,6 @@ impl Mass {
             c: [0.0; 3],
             i: IDENTITY,
         }
-    }
-
-    /// The 17 words of `dMass` (mass, `c[4]`, `I[12]`), the pads 0.
-    pub fn words(&self) -> [u32; 17] {
-        let mut w = [0u32; 17];
-        w[0] = self.mass.to_bits();
-        for k in 0..3 {
-            w[1 + k] = self.c[k].to_bits();
-            for j in 0..3 {
-                w[5 + 4 * k + j] = self.i[k][j].to_bits();
-            }
-        }
-        w
     }
 
     /// 0x5b5c70: a sphere of `total` mass, `I = total 0.4 r r` (0.4 the
@@ -156,7 +143,6 @@ impl Mass {
 /// per column (0x5b6680), every assignment stored. `None` when `a` is not
 /// positive definite.
 pub(crate) fn invert_pd3(a: &M3) -> Option<M3> {
-    let w = |x: f32| x as f64;
     let mut l = *a;
     let mut recip = [0.0f32; 3];
     for i in 0..3 {

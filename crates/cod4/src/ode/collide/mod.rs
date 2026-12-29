@@ -22,15 +22,12 @@ use vcod_common::rng::MsvcRand;
 
 use super::geom::Geom;
 use super::joint::contact::{Contact, Surface};
-use super::math::{M3, V3, cross, dot, normalize3, sub};
-use super::world::{BodyId, World};
+use super::math::{M3, V3, cross, dot, normalize, normalize3, sub, w};
+use super::phys::WorldId;
+use super::world::{BodyId, PhysDvars, World};
+use crate::ragdoll::CLIP_MASK;
 
 pub use world::{Capsule, Pieces, collide_world};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// A contact as a collider leaves it (ODE's `dContactGeom`, 0x30 bytes,
 /// with IW's surface flags at +0x2c): position, normal, depth.
@@ -42,6 +39,34 @@ pub struct ContactGeom {
     pub surface: u32,
 }
 
+/// The contacts a collide writes (the list 0x5973e0 adds to: room for `max`).
+pub(crate) struct Out<'a> {
+    pub v: &'a mut Vec<ContactGeom>,
+    pub max: usize,
+}
+
+impl Out<'_> {
+    pub fn full(&self) -> bool {
+        self.v.len() >= self.max
+    }
+
+    /// 0x5973e0: nothing once full; false once the contact made it full.
+    pub fn push(&mut self, pos: V3, normal: V3, depth: f32, surface: u32) -> bool {
+        if self.full() {
+            return false;
+        }
+        self.v.push(ContactGeom {
+            pos,
+            normal,
+            depth,
+            surface,
+        });
+        !self.full()
+    }
+}
+
+/// `phys_narrowObjMaxLength`'s default (0xcc54428, registered at 0x5a4408).
+pub const NARROW_MAX_LENGTH: f32 = 4.0;
 /// Room for a collide's contacts (the 0x80 0x5a5f20 pushes).
 pub const MAX_CONTACTS: usize = 0x80;
 /// The most joints a world holds and contacts its group holds (the 0x1000
@@ -57,30 +82,6 @@ const FACING: f64 = -0.990_000_009_536_743_2;
 /// the normal (the float at 0x6df494).
 const SEPARATING: f32 = 0.01;
 
-/// The contact dvars' defaults (their registrations, cod4-gsc.md 3.6).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Dvars {
-    pub friction_scale: f32,
-    pub contact_cfm: f32,
-    pub contact_erp: f32,
-    pub contact_cfm_ragdoll: f32,
-    pub contact_erp_ragdoll: f32,
-    pub self_collision_scale: f32,
-}
-
-impl Default for Dvars {
-    fn default() -> Dvars {
-        Dvars {
-            friction_scale: 1.0,
-            contact_cfm: 1e-5,
-            contact_erp: 0.8,
-            contact_cfm_ragdoll: 0.001,
-            contact_erp_ragdoll: 0.3,
-            self_collision_scale: 1.2,
-        }
-    }
-}
-
 /// What the near callback reads and writes on a body's phys object (body +0xc): friction (+0x44),
 /// bounce (+0x48) and the state (+0x4c): 2 after a collide with no contact, 1 once two of its
 /// contacts face each other (0x5a2280).
@@ -91,20 +92,16 @@ pub struct Obj {
     pub state: i32,
 }
 
-/// The ragdolls' world (`PHYS_WORLD_RAGDOLL`), whose contacts take
-/// `phys_contact_cfm_ragdoll` and `_erp_ragdoll` (0x5a603d).
-pub const RAGDOLL_WORLD: usize = 2;
-
 /// The near callback's surface for a body against the world (0x5a5fbd..0x5a60a4): `mu` its friction
 /// times `phys_frictionScale`, bounce at most 1 (0x409400), `bounce_vel` 0.1.
-pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
+pub(crate) fn world_surface(obj: &Obj, dv: &PhysDvars, world: WorldId) -> Surface {
     let f = (w(obj.friction) + 0.0) as f32;
     let bounce = if ((1.0 - w(obj.bounce)) as f32) < 0.0 {
         1.0
     } else {
         obj.bounce
     };
-    let (soft_erp, soft_cfm) = if world == RAGDOLL_WORLD {
+    let (soft_erp, soft_cfm) = if world == WorldId::Ragdoll {
         (dv.contact_erp_ragdoll, dv.contact_cfm_ragdoll)
     } else {
         (dv.contact_erp, dv.contact_cfm)
@@ -120,17 +117,14 @@ pub(crate) fn world_surface(obj: &Obj, dv: &Dvars, world: usize) -> Surface {
 
 /// `dCollide` (0x5a95a0) of a body's geom against the world geom (class 15): 0x5a8110's arm for the
 /// geom's class (cod4-gsc.md 3.6.1). Every normal points out of the world into the geom.
-/// `narrow_max` is `phys_narrowObjMaxLength`.
 pub(crate) fn collide_geom(
     world: &dyn Pieces,
     g: &Geom,
     pos: V3,
     r: &M3,
     body: V3,
-    narrow_max: f32,
-    mask: u32,
-    max: usize,
 ) -> Vec<ContactGeom> {
+    let (narrow_max, mask, max) = (NARROW_MAX_LENGTH, CLIP_MASK, MAX_CONTACTS);
     match g {
         &Geom::Box { sides } => {
             let b = boxes::BoxGeom::new(pos, r, sides, body, narrow_max);
@@ -158,24 +152,8 @@ pub(crate) fn collide_geom(
             };
             collide_world(world, &cap, mask, max)
         }
-        Geom::Transform(t) => transform::collide(world, t, pos, r, body, narrow_max, mask, max),
+        Geom::Transform(t) => transform::collide(world, t, pos, r, body),
     }
-}
-
-/// 0x5a5f20 for a capsule body against the world: its contacts
-/// ([`collide_world`] under the ragdoll mask, room for 0x80), then
-/// [`near_contacts`] with no jitter.
-pub fn near_world(
-    world: &mut World,
-    body: BodyId,
-    obj: &mut Obj,
-    cap: &Capsule,
-    clip: &dyn Pieces,
-    dv: &Dvars,
-    world_index: usize,
-) -> Vec<ContactGeom> {
-    let contacts = collide_world(clip, cap, crate::ragdoll::CLIP_MASK, MAX_CONTACTS);
-    near_contacts(world, body, obj, contacts, dv, world_index, None)
 }
 
 /// The rest of 0x5a5f20 on a geom's `contacts`, the body as `b1` and the world as `b2`: none sets
@@ -186,15 +164,15 @@ pub(crate) fn near_contacts(
     body: BodyId,
     obj: &mut Obj,
     contacts: Vec<ContactGeom>,
-    dv: &Dvars,
-    world_index: usize,
+    dv: &PhysDvars,
+    world_id: WorldId,
     jitter: Option<&mut Jitter>,
 ) -> Vec<ContactGeom> {
     if contacts.is_empty() {
         obj.state = 2;
         return contacts;
     }
-    let surface = world_surface(obj, dv, world_index);
+    let surface = world_surface(obj, dv, world_id);
     let contacts = if contacts.len() >= 5 {
         cut(&contacts)
     } else {
@@ -388,7 +366,7 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     };
     // 0x5a1aa0: each cluster's mean normal (0x4076d0, zero stays zero),
     // then each contact to the cluster it dots most with, five times over.
-    let means = |tags: &[usize]| sums(tags).map(world::normalize);
+    let means = |tags: &[usize]| sums(tags).map(|s| normalize(s).0);
     let mut m = means(&tags);
     for _ in 0..5 {
         for (i, t) in tags.iter_mut().enumerate() {
@@ -417,19 +395,20 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     let sums = sums(&tags);
     let mut out = Vec::new();
     for (k, sum) in sums.iter().enumerate() {
-        let nm = world::normalize(*sum);
+        let nm = normalize(*sum).0;
         let (uy, uz) = if nm[2].abs() < 0.5 {
             (0.0, 1.0)
         } else {
             (1.0, 0.0)
         };
         let x = |a: f32, b: f32, c: f32, d: f32| (w(a) * w(b) - w(c) * w(d)) as f32;
-        let t1 = world::normalize([
+        let t1 = normalize([
             x(nm[1], uz, uy, nm[2]),
             x(nm[2], 0.0, nm[0], uz),
             x(nm[0], uy, 0.0, nm[1]),
-        ]);
-        let t = [t1, world::normalize(cross(nm, t1))];
+        ])
+        .0;
+        let t = [t1, normalize(cross(nm, t1)).0];
         let (mut lo, mut hi) = ([f32::MAX; 2], [-f32::MAX; 2]);
         let (mut lo_at, mut hi_at) = ([usize::MAX; 2], [usize::MAX; 2]);
         let (mut deepest, mut deep_at) = (-f32::MAX, usize::MAX);

@@ -610,10 +610,7 @@ fn base_material(file: &MaterialFile, bits: StateBits) -> Material {
         surface: SurfaceBits {
             sky: sf & 0x4 != 0 || file.game_flags & 0x8 != 0,
             nodraw: sf & 0x80 != 0,
-            trans: false,
             water: file.contents & 0x20 != 0,
-            nonsolid: sf & 0x4000 != 0,
-            nolightmap: sf & 0x400 != 0,
             nodlight: sf & 0x20000 != 0,
         },
         nofog: bits[0] & FOG_BIT == 0,

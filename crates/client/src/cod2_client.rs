@@ -15,7 +15,7 @@ use crate::console::{
     shell::{Effect, Shell},
 };
 use crate::frontend::Ui;
-use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::sim::{Parent, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_fx::{FxPlay, Play, ViewTag};
 use crate::renderer::{self, Renderer};
@@ -463,8 +463,15 @@ impl Cod2Client {
                         log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
                         continue;
                     };
-                    cx.fx
-                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, start, Some(from));
+                    cx.fx.spawn_on_tag_from(
+                        cx.fs,
+                        &path,
+                        bolt,
+                        pose,
+                        start,
+                        Some(from),
+                        Parent::default(),
+                    );
                 }
                 _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }

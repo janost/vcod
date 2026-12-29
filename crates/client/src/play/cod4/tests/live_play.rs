@@ -523,8 +523,8 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
     else {
         return;
     };
-    // At 1440p the hint's font is not the 640 grid's; retail measures the text with the font it
-    // draws (cod4-hud.md 20). The last glyph's image and shadow reach about 3 px past its advance.
+    // Retail measures the text with the font it draws (cod4-hud.md 20). The last glyph's image and
+    // shadow reach about 3 px past its advance, which is cut to a grid unit, 3 px here.
     let icon_tex = icon_tex.expect("the frag icon's image");
     let icon = wide
         .iter()
@@ -544,7 +544,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         .fold(f32::MIN, f32::max);
     assert!(text_end > f32::MIN, "no hint text beside the icon");
     assert!(
-        text_end <= icon.verts[0][0] + 4.0,
+        text_end <= icon.verts[0][0] + 7.0,
         "text ends at {text_end}, icon starts at {}",
         icon.verts[0][0]
     );

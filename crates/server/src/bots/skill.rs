@@ -250,6 +250,8 @@ mod tests {
                 assert_eq!(Skill::at(f32::from(l), who), Skill::level(l));
             }
         }
+        assert_eq!(Skill::level(DEFAULT_LEVEL), Skill::default());
+        assert_eq!(Skill::default().level_of(), Some(DEFAULT_LEVEL));
     }
 
     #[test]
@@ -358,12 +360,6 @@ mod tests {
         for bad in ["abc", "", "nan", "inf"] {
             assert_eq!(parse_level(bad), None, "{bad}");
         }
-    }
-
-    #[test]
-    fn the_default_level_is_the_default_skill() {
-        assert_eq!(Skill::level(DEFAULT_LEVEL), Skill::default());
-        assert_eq!(Skill::default().level_of(), Some(DEFAULT_LEVEL));
     }
 
     #[test]

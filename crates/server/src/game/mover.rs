@@ -109,7 +109,7 @@ impl Plan {
         }
         if matches!(tr.tr_type, TR_ACCELERATE | TR_LINEAR_STOP) && s.decel > 0.0 {
             let dir = normalize_in_place(self.stored, s.dest - s.cruise_end);
-            let v = |c: f32| (f64::from(s.speed) * f64::from(c)) as f32;
+            let v = |c: f32| s.speed * c;
             *tr = Trajectory {
                 tr_type: TR_DECCELERATE,
                 tr_time: now_ms,
