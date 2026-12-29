@@ -91,38 +91,8 @@ impl Renderer {
     /// per pixel, row by row.
     pub(crate) fn read_floatz(&self) -> Vec<f32> {
         let t = self.soft.linz().texture();
-        let (w, h) = (t.width(), t.height());
-        let row = (w * 4).next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
-        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("floatZ readback"),
-            size: u64::from(row * h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            t.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(h),
-                },
-            },
-            t.size(),
-        );
-        self.queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.device
-            .poll(wgpu::PollType::wait_indefinitely())
-            .unwrap();
-        let bytes = buf.slice(..).get_mapped_range().unwrap().to_vec();
-        bytes
-            .chunks(row as usize)
-            .flat_map(|r| r[..(w * 4) as usize].chunks(4))
-            .map(|b| f32::from_le_bytes([b[0], b[1], b[2], b[3]]))
-            .collect()
+        let bytes = super::headless::read_texture((&self.device, &self.queue), t, 0, 0);
+        bytemuck::pod_collect_to_vec(&bytes)
     }
 
     /// Turns on every pass a cvar builds or enables, so their pipelines

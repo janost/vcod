@@ -134,37 +134,83 @@ impl Renderer {
         let Target::Offscreen(t) = &self.target else {
             return None;
         };
-        let (w, h) = (t.width(), t.height());
-        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("offscreen readback"),
-            size: u64::from(w * h * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            t.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(h),
-                },
-            },
-            t.size(),
-        );
-        self.queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        let mut bytes = buf.slice(..).get_mapped_range().ok()?.to_vec();
+        let mut bytes = read_texture((&self.device, &self.queue), t, 0, 0);
         // RGBA to BGRA; alpha as an opaque swapchain shows it, whatever the
         // 2D's blends wrote there when no gamma pass set it to 1
         for px in bytes.as_chunks_mut::<4>().0 {
             *px = [px[2], px[1], px[0], 255];
         }
-        Some((w, h, bytes))
+        Some((t.width(), t.height(), bytes))
     }
+}
+
+/// A device and its queue.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) type Gpu<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
+
+/// `size` bytes that `copy` copies into a buffer.
+#[cfg(any(test, feature = "testing"))]
+fn read(
+    (device, queue): Gpu,
+    size: u64,
+    copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer),
+) -> Vec<u8> {
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    copy(&mut enc, &buf);
+    queue.submit([enc.finish()]);
+    buf.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the copy lands");
+    buf.get_mapped_range(..).unwrap().to_vec()
+}
+
+/// `texture`'s `layer` at `mip`, tight rows of its texels or of whole BC blocks; of a depth
+/// format its depth.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn read_texture(gpu: Gpu, texture: &wgpu::Texture, layer: u32, mip: u32) -> Vec<u8> {
+    let format = texture.format();
+    let aspect = match format.has_depth_aspect() {
+        true => wgpu::TextureAspect::DepthOnly,
+        false => wgpu::TextureAspect::All,
+    };
+    let (bw, bh) = format.block_dimensions();
+    let block = format
+        .block_copy_size(Some(aspect))
+        .expect("a copy reads it");
+    let size = wgpu::Extent3d {
+        width: (texture.width() >> mip).max(1).next_multiple_of(bw),
+        height: (texture.height() >> mip).max(1).next_multiple_of(bh),
+        depth_or_array_layers: 1,
+    };
+    let (line, rows) = (size.width / bw * block, size.height / bh);
+    let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let got = read(gpu, u64::from(row * rows), |enc, buffer| {
+        let from = wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: mip,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
+            aspect,
+        };
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row),
+            rows_per_image: Some(rows),
+        };
+        enc.copy_texture_to_buffer(from, wgpu::TexelCopyBufferInfo { buffer, layout }, size);
+    });
+    let lines = got.chunks(row as usize);
+    lines.flat_map(|l| &l[..line as usize]).copied().collect()
 }
 
 #[cfg(test)]
