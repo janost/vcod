@@ -424,7 +424,7 @@ pub fn probe(
         let now = start.elapsed().as_secs_f32();
         fx.set_view(cam.pos);
         for p in &plays {
-            p.spawn(&mut fx, fs, f64::from(now));
+            p.spawn(&mut fx, fs, f64::from(now), 0.0);
         }
         fx.step(fx_last.elapsed().as_secs_f32(), f64::from(now), None);
         fx.spawn_chained(fs, f64::from(now));

@@ -667,7 +667,7 @@ impl LiveCx<'_> {
         join: &mut Box<play::join::Join>,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
-        events: &mut net::events::EventTracker,
+        events: &mut play::events::SnapshotEvents,
         predicted_events: &mut play::events::PredictedEvents,
         drawn_pos: &mut HashMap<u32, Vec3>,
         drawn_vehicle_angles: &mut HashMap<u32, [f32; 3]>,
@@ -799,12 +799,15 @@ impl LiveCx<'_> {
         let mut evs = Vec::new();
         if let Some(newest) = net.snapshots().newest() {
             let own = ps_client == client_num && !demo;
+            let cg_snap = render_time
+                .and_then(|t| net.snapshots().two_for_time(t))
+                .map(|(a, _)| a);
             evs = play::events::frame_events(
                 predicted_events,
                 events,
-                newest,
+                (newest, cg_snap),
                 p,
-                own,
+                (!demo).then_some(client_num),
                 own && pmove::predict::predictable(pm_type),
                 predicted.as_ref().map(|v| &v.pred),
                 ps_client,
@@ -1184,7 +1187,6 @@ impl LiveCx<'_> {
         shock: play::shock::ShockFrame,
     ) -> (bool, f32, Vec3, Vec3, Vec3, Instant) {
         let Tick {
-            dt,
             time,
             local_ms,
             aspect,
@@ -1292,10 +1294,8 @@ impl LiveCx<'_> {
             }
         }
 
-        // Step before this frame's events spawn, or their particles would move at once and a tracer
-        // start ahead of its muzzle.
         let fx_t0 = Instant::now();
-        prof.next(frame_prof::Stage::FxStep);
+        prof.next(frame_prof::Stage::Fx);
         self.fx.set_view(cam.pos);
         let bolts: HashMap<u32, fx::sim::TagPose> = muzzles
             .iter()
@@ -1316,11 +1316,6 @@ impl LiveCx<'_> {
             })
             .collect();
         self.fx.set_tag_bolts(&tag_poses);
-        self.fx.step(dt, time, Some(&*world));
-        prof.next(frame_prof::Stage::Fx);
-        let chained = self.fx.spawn_chained(self.fs, time);
-        // Placed by the wall-clock step (the brass).
-        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
         // UO's wheel dust (uo cgame 0x30020540): the world under each wheel, then every other
         // vehicle's collmap where drawn.
         fx::vehicle_trails::place_collmaps(world, vehicle_wheels);
@@ -1391,17 +1386,17 @@ impl LiveCx<'_> {
             ps_client,
             ..
         } = viewer;
-        // UO's tracers: the length gate, and `sv_night`
-        // off the systeminfo (fx::sim::TracerRules).
         let uo = p.is_uo();
-        self.fx.set_tracer_rules(fx::sim::TracerRules {
+        self.fx.set_uo_rules(fx::sim::UoRules {
+            peaks: uo,
             min_length: uo,
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
         });
-        // Events use the newest snapshot, not the interpolation
-        // pair; they must not wait out the interp delay.
+        // The events run before the effects' clock takes the frame's time (trap 0xea), a flash
+        // with its gun's draw after it.
+        let last_time = time - f64::from(dt);
         if let Some(newest) = newest {
             let ctx = fx::registry::ResolveCtx {
                 brass,
@@ -1570,8 +1565,12 @@ impl LiveCx<'_> {
                                 bolt.filter(|&n| n != u32::MAX)
                                     .and_then(|n| scene.drawn_origin(n))
                             };
+                            let start = match bolt {
+                                Some(_) if !brass => time,
+                                _ => last_time,
+                            };
                             let sounds = self.fx.spawn_marked_from(
-                                self.fs, &path, at, bolt, time, !nomarks, cull_from,
+                                self.fs, &path, at, bolt, start, !nomarks, cull_from,
                             );
                             self.audio.play_fx(self.fs, sounds);
                         }
@@ -1591,9 +1590,9 @@ impl LiveCx<'_> {
                             let origin = scene.drawn_origin(entity);
                             if let Some(pose) = scene.tag_pose(self.fs, entity, &tag) {
                                 let bolt = fx::sim::TagBolt { entity, slot };
-                                let sounds = self
-                                    .fx
-                                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, origin);
+                                let sounds = self.fx.spawn_on_tag_from(
+                                    self.fs, &path, bolt, pose, last_time, origin,
+                                );
                                 self.audio.play_fx(self.fs, sounds);
                             }
                         }
@@ -1648,6 +1647,13 @@ impl LiveCx<'_> {
     ) {
         let Tick { dt, time, .. } = *tick;
         let Viewer { p, .. } = viewer;
+        // The effects move and draw last (trap 0xe6, cgame 0x30033980), what this frame started too.
+        prof.next(frame_prof::Stage::FxStep);
+        self.fx.step(dt, time, Some(&*world));
+        prof.next(frame_prof::Stage::Fx);
+        let chained = self.fx.spawn_chained(self.fs, time);
+        // Placed by the wall-clock step (the brass).
+        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
         // A UO effect's `CameraShake` shakes as an earthquake does (uo cgame vmMain 16,
         // 0x3002b0e0).
         for sh in self.fx.take_shakes() {
@@ -1862,7 +1868,6 @@ impl LiveCx<'_> {
             input.in_flame = report.in_flame;
             fdc = report.fdc;
         }
-        let mut fx_quads = self.fx.build_quads(cam.pos, cam_right, cam_up, time);
         // The cgame halves the flame's colour under `r_fullscreen` and `r_overbrightbits`, which
         // vcod's renderer takes at retail's default 1 (coduo-diff.md 19.3.5).
         let view = fx::flame::SpriteView {
@@ -1870,7 +1875,7 @@ impl LiveCx<'_> {
             forward: cam_forward,
         };
         let halve = self.shell.cvar_f32("r_fullscreen") as i32 != 0;
-        fx_quads.extend(self.flame.quads(time * 1000.0, &view, halve));
+        let mut fx_quads = self.flame.quads(time * 1000.0, &view, halve);
         if let Some(newest) = newest {
             fx_quads.extend(head_icon::quads(
                 &head_icon::Scene {
@@ -1893,8 +1898,12 @@ impl LiveCx<'_> {
                 cam_right,
                 cam_up,
             ));
-            fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
         }
+        fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
+        fx_quads.extend(
+            self.fx
+                .quads_in_slot_order(cam.pos, cam_right, cam_up, time),
+        );
         let shader_time = shader_clock(net, render_time, time);
         r.set_fx_quads(self.fs, fx_quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs

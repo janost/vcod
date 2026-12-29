@@ -669,7 +669,24 @@ mod tests {
         }
     }
 
+    /// The middle pixel's gray with `gun` for the view weapon, 50 units off, and nothing else.
+    fn in_hand(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, gun: Arc<Model>) -> u8 {
+        r.set_dynamic_models(&[]);
+        r.set_viewmodel(fs, &[gun]);
+        let vm = VmDraw {
+            transform: crate::cod2_viewmodel::view_axes()
+                * glam::Mat4::from_translation(Vec3::X * 50.0),
+            light_origin: Vec3::ZERO,
+            fov_x: 80.0,
+            bone_sets: vec![vec![glam::Mat4::IDENTITY]],
+        };
+        let f = Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0);
+        r.render(f, Some(vm));
+        drawn_middle(r)[0]
+    }
+
     /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
+    /// Each model draws as an entity, then as the view weapon.
     #[test]
     fn a_model_draws_its_outer_shell() {
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
@@ -690,6 +707,7 @@ mod tests {
         let fog = std::cell::Cell::new(false);
         let mut shot = |name: &str, surfaces: Vec<Surface>| {
             let model = skin(name, surfaces, &["outer.tga", "inner.tga", "sheet.tga"]);
+            let gun = Arc::new(model.clone());
             let model = r.upload_dynamic_model(&fs, &model).unwrap();
             r.set_dynamic_models(&[super::super::DynamicModelInstance {
                 model,
@@ -703,15 +721,19 @@ mod tests {
             if fog.get() {
                 r.set_fog(Some(black_fog(1.0)), 0.0);
             }
-            middle(&mut r)[0]
+            let world = middle(&mut r)[0];
+            [world, in_hand(&mut r, &fs, gun)]
         };
         // counterclockwise from the eye, then from behind
         let (front, back) = ([2, 1, 0], [0, 1, 2]);
-        assert_eq!(shot("helmet", vec![shell(0, front), shell(1, back)]), 200);
-        assert_eq!(shot("sheet", vec![shell(2, back)]), 90, "`cull none`");
+        assert_eq!(
+            shot("helmet", vec![shell(0, front), shell(1, back)]),
+            [200; 2]
+        );
+        assert_eq!(shot("sheet", vec![shell(2, back)]), [90; 2], "`cull none`");
         fog.set(true);
-        assert_eq!(shot("fogged", vec![shell(0, front)]), 100);
-        assert_eq!(shot("clear", vec![shell(2, front)]), 90, "`nofog`");
+        assert_eq!(shot("fogged", vec![shell(0, front)]), [100; 2]);
+        assert_eq!(shot("clear", vec![shell(2, front)]), [90; 2], "`nofog`");
     }
 
     #[test]
@@ -748,18 +770,7 @@ mod tests {
                 middle(&mut r)[0]
             });
             assert_eq!(drawn, want, "{word} on a prop and on a player");
-            r.set_dynamic_models(&[]);
-            r.set_viewmodel(&fs, std::slice::from_ref(&model));
-            let fov = crate::camera::DEFAULT_FOV_DEG;
-            let gun = super::super::VmDraw {
-                transform: crate::cod2_viewmodel::view_axes() * transform,
-                light_origin: Vec3::ZERO,
-                fov_x: fov,
-                bone_sets: vec![vec![glam::Mat4::IDENTITY]],
-            };
-            let at = super::super::Frame::new(Vec3::ZERO, (0.0, 0.0), fov, 1.0, 1.0);
-            r.render(at, Some(gun));
-            assert_eq!(drawn_middle(&r)[0], want[1], "{word} in hand");
+            assert_eq!(in_hand(&mut r, &fs, model), want[1], "{word} in hand");
         }
     }
 

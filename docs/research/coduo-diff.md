@@ -1696,7 +1696,7 @@ The cgame side, `uo_cgame_mp_x86.dll`:
   Otherwise it is 1.1's `CG_SpawnTracer` (efx-grammar.md R8) with the local
   entity's 0x20 flag. 1.5's spawn (0x3003a680) discards the length (`fstp
   st(0)` at 0x3003a6dc) and 1.1's reads none (VERIFIED (the instructions)). vcod:
-  `fx::sim::TracerRules`, set per frame on a UO connection.
+  `fx::sim::UoRules`, set per frame on a UO connection.
 - **A player's round.** `CG_CalcMuzzlePoint` (0x30048b60) is 1.1's
   (`cod11-events-and-fx.md` 6): the shooter's `tag_flash`, else `trBase`
   plus the stance's `bg_viewheight`; for the ridden body `ps.origin` plus

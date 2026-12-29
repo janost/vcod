@@ -66,7 +66,7 @@ fn ends(p: &Primitive, c: Channel) -> Curve {
     Curve {
         start: v(0.0),
         end: v(1.0),
-        linear: true,
+        ramp: efx::Ramp::LINEAR,
     }
 }
 
@@ -95,7 +95,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         CurveV3 {
             start: v(0.0),
             end: v(1.0),
-            linear: true,
+            ramp: efx::Ramp::LINEAR,
         }
     };
     let atlas = p.materials.iter().map(|m| (m.clone(), atlas(m))).collect();
@@ -111,6 +111,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         radius: r1(p.radius),
         height: r1(p.height),
         origin: r3(p.origin),
+        origin2: r3(p.origin2),
         cullrange: p.spawn_range.1,
         rotation: r1(p.rotation),
         angle: r3(p.angle),
@@ -353,7 +354,7 @@ impl Live {
 
     /// Whether a sprite of this kind stretches along its travel.
     pub fn stretches(&self) -> bool {
-        matches!(self.el.prim.kind, Kind::Tail | Kind::Line)
+        self.el.prim.kind == Kind::Tail
     }
 
     /// The frame `f` maps points and directions through, applied to the

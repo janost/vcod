@@ -51,20 +51,55 @@ pub struct R3 {
     pub b: [f32; 3],
 }
 
-/// `linear` is the one curve flag that animates; the rest (`random`,
-/// `clamp`, `wave`, `nonlinear`) hold `start` (grammar doc R3).
+/// Which part of a channel's life its `parm` marks (grammar doc R3).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RampMode {
+    #[default]
+    None,
+    /// `start` until `parm` percent of the life, then towards `end`.
+    NonLinear,
+    /// `end` reached at `parm` percent of the life.
+    Clamp,
+    /// A cosine between the two.
+    Wave,
+}
+
+/// How a channel runs from `start` to `end`: its `flags` and `parm`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ramp {
+    pub linear: bool,
+    /// Scaled by a new random share every frame.
+    pub random: bool,
+    pub mode: RampMode,
+    pub parm: R1,
+}
+
+impl Ramp {
+    /// No flags: `start` for the whole life.
+    pub const HOLD: Ramp = Ramp {
+        linear: false,
+        random: false,
+        mode: RampMode::None,
+        parm: R1 { a: 0.0, b: 0.0 },
+    };
+    pub const LINEAR: Ramp = Ramp {
+        linear: true,
+        ..Ramp::HOLD
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     pub start: R1,
     pub end: R1,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurveV3 {
     pub start: R3,
     pub end: R3,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 /// A block's keyword, as CoD1 spells it (CoD2's [`vcod_cod2::efx::Kind`]
@@ -196,6 +231,8 @@ pub struct Emitter {
     pub radius: R1,
     pub height: R1,
     pub origin: R3, // offset from the trigger point
+    /// `Line` only: its other end, offset from the trigger point.
+    pub origin2: R3,
     pub velocity: R3,
     pub accel: R3,
     pub gravity: R1,        // units/sec^2, on z
@@ -260,6 +297,9 @@ pub struct Emitter {
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
+    /// CoD4's sprites have the image's bottom row up and at a tail's head
+    /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
+    pub cod4: bool,
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -306,6 +346,7 @@ impl Default for Emitter {
             radius: R1 { a: 1.0, b: 1.0 },
             height: R1 { a: 1.0, b: 1.0 },
             origin: zero3,
+            origin2: zero3,
             velocity: zero3,
             accel: zero3,
             gravity: zero1,
@@ -327,23 +368,23 @@ impl Default for Emitter {
             size: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             size2: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             non_uniform_scale: false,
             length: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             alpha: Curve {
                 start: R1 { a: 1.0, b: 1.0 },
                 end: R1 { a: 1.0, b: 1.0 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             rgb: CurveV3 {
                 start: R3 {
@@ -354,7 +395,7 @@ impl Default for Emitter {
                     a: [1.0; 3],
                     b: [1.0; 3],
                 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             shaders: Vec::new(),
             sounds: Vec::new(),
@@ -364,6 +405,7 @@ impl Default for Emitter {
             cod4_trail: None,
             cod4_model: None,
             cod4_phys: false,
+            cod4: false,
         }
     }
 }
@@ -390,11 +432,11 @@ fn some_r1(s: &str) -> Option<R1> {
     range(s).map(|(a, b)| R1 { a, b })
 }
 
-/// The `start`, `end` and `flags` of a curve group (0x49d040 and its siblings): a key it lacks
+/// The keys of a curve group (0x49d040 and its siblings): a key it lacks
 /// leaves the curve's default, which `start` and `end` share (grammar doc R7).
 fn curve<T>(
     g: &Group,
-    (start, end, linear): (&mut T, &mut T, &mut bool),
+    (start, end, ramp): (&mut T, &mut T, &mut Ramp),
     read: fn(&mut T, &str),
     unknown: &mut Vec<String>,
 ) {
@@ -403,14 +445,36 @@ fn curve<T>(
         match key.to_ascii_lowercase().as_str() {
             "start" => read(start, text),
             "end" => read(end, text),
-            "flags" | "flag" => {
-                let mut words = text.split_ascii_whitespace().take(MAX_CURVE_FLAGS);
-                *linear |= words.any(|w| w.eq_ignore_ascii_case("linear"));
-            }
-            "parm" | "parms" => {} // wave-mode parameters, not modeled
+            "flags" | "flag" => curve_flags(ramp, text),
+            "parm" | "parms" => r1(&mut ramp.parm, text),
             _ => unknown.push(key.clone()),
         }
     }
+}
+
+/// A curve's flag words (CoDMP.exe 0x49b3e0): each ORs its bits in, `clamp`'s are `nonlinear`'s and
+/// `wave`'s together, and a line with any other word sets none.
+fn curve_flags(ramp: &mut Ramp, text: &str) {
+    let mut to = *ramp;
+    let mut nonlinear = matches!(ramp.mode, RampMode::NonLinear | RampMode::Clamp);
+    let mut wave = matches!(ramp.mode, RampMode::Wave | RampMode::Clamp);
+    for w in text.split_ascii_whitespace().take(MAX_CURVE_FLAGS) {
+        match w.to_ascii_lowercase().as_str() {
+            "linear" => to.linear = true,
+            "random" => to.random = true,
+            "nonlinear" => nonlinear = true,
+            "wave" => wave = true,
+            "clamp" => (nonlinear, wave) = (true, true),
+            _ => return,
+        }
+    }
+    to.mode = match (nonlinear, wave) {
+        (true, true) => RampMode::Clamp,
+        (true, false) => RampMode::NonLinear,
+        (false, true) => RampMode::Wave,
+        (false, false) => RampMode::None,
+    };
+    *ramp = to;
 }
 
 /// How many words `sscanf` reads of a block's `flags` (0x49bb30, 0x49be30) and a curve's
@@ -475,6 +539,7 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "rotationdelta" => r1(&mut em.rotation_delta, text),
         "cullrange" => em.cullrange = atoi_msvc(text) as f32,
         "origin" => r3(&mut em.origin, text),
+        "origin2" => r3(&mut em.origin2, text),
         "angle" | "angles" => r3(&mut em.angle, text),
         "angledelta" => r3(&mut em.angle_delta, text),
         "bounce" => em.bounce = some_r1(text).or(em.bounce),
@@ -488,8 +553,8 @@ fn key_value(em: &mut Emitter, key: &str, value: &Value) {
         "density" => r1(&mut em.density, text),
         "variance" => r1(&mut em.variance, text),
         "nonuniformscale" => em.non_uniform_scale = atoi_msvc(text) != 0,
-        // Census keys without a field, kept out of unknown_keys.
-        "origin2" | "wind" => {}
+        // A census key without a field, kept out of unknown_keys.
+        "wind" => {}
         "shaders" | "shader" => (em.shaders).extend(entries(value).map(|e| e.as_str().into())),
         "sounds" | "sound" => em.sounds.extend(entries(value).cloned()),
         "models" | "model" => em.models.extend(entries(value).cloned()),
@@ -530,7 +595,7 @@ pub fn parse(text: &[u8]) -> Effect {
             let c = match g.name.to_ascii_lowercase().as_str() {
                 "rgb" => {
                     let c = &mut em.rgb;
-                    curve(g, (&mut c.start, &mut c.end, &mut c.linear), r3, unknown);
+                    curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r3, unknown);
                     continue;
                 }
                 "alpha" => &mut em.alpha,
@@ -542,7 +607,7 @@ pub fn parse(text: &[u8]) -> Effect {
                     continue;
                 }
             };
-            curve(g, (&mut c.start, &mut c.end, &mut c.linear), r1, unknown);
+            curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r1, unknown);
         }
         em.bbox = trace_box(em.flags, em.bbox);
         em
@@ -720,7 +785,7 @@ Tail
         assert!(em.non_uniform_scale);
         assert_eq!(em.size2.start, R1 { a: 122.0, b: 122.0 });
         assert_eq!(em.size2.end, R1 { a: 2.0, b: 2.0 });
-        assert!(em.size2.linear);
+        assert!(em.size2.ramp.linear);
         assert!(!parse("Particle\n{\n\tnonUniformScale 0\n}\n").emitters[0].non_uniform_scale);
     }
 
@@ -798,8 +863,8 @@ Tail
             ("size\n{\nend 1 2 3 //4\n}", "size\n{\nend 1 2\n}"),
             ("size //4\n{\nend 1\n}", "size\n{\nend 1\n}"),
             (
-                "size\n{\nflags linear\nflags random\n}",
-                "size\n{\nflags linear\n}",
+                "size\n{\nflags linear\nflags random wave\nflags nonlinear\nflags wave x\n}",
+                "size\n{\nflags linear random clamp\n}",
             ),
             ("shaders\n[\n//gfx/a\ngfx/b\t//c\n]", "shaders\n[\ngfx/b\n]"),
             ("life [\n5\n6\n]", "life 5"),

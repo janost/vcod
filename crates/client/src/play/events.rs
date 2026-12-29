@@ -1,6 +1,7 @@
 //! The playing client's own events, played off the prediction and not again off the snapshot that
 //! confirms them, as Q3's `CG_CheckChangedPredictableEvents` does.
 
+use vcod_common::net::event_ids::plays_ahead;
 use vcod_common::net::events::{EVENT_RING, EventTracker, GameEvent};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
@@ -105,24 +106,59 @@ impl PredictedEvents {
     }
 }
 
-/// The new slots of our predicted ring, then the newest snapshot's events less the copies the
-/// prediction played. `own` is no followed player's state. The frame we reach a state the client
+/// The cgame's two passes over a snapshot's events: `CG_SetNextSnap`'s on arrival
+/// (0x3002fc80), `CG_TransitionSnapshot`'s once `cg.time` reaches it (0x3002faa0).
+#[derive(Default)]
+pub struct SnapshotEvents {
+    next: EventTracker,
+    current: EventTracker,
+    /// The message `current` last read: `cg.snap` never goes back.
+    reached: Option<u32>,
+}
+
+impl SnapshotEvents {
+    /// `own` is our clientNum, whose ring the prediction reads as it arrives; `None` in a demo.
+    fn drain(
+        &mut self,
+        newest: &Snapshot,
+        cg_snap: Option<&Snapshot>,
+        p: &Cod1Wire,
+        own: Option<i32>,
+    ) -> Vec<(Option<i32>, GameEvent)> {
+        let ahead = |(seq, ev): &(Option<i32>, GameEvent)| match seq {
+            Some(_) => own == Some(ev.client_num),
+            None => plays_ahead(ev.event),
+        };
+        let mut out = Vec::new();
+        if let Some(snap) = cg_snap.filter(|s| self.reached.is_none_or(|m| s.message_num > m)) {
+            self.reached = Some(snap.message_num);
+            out = self.current.drain_seq(snap, p);
+            out.retain(|e| !ahead(e));
+        }
+        out.extend(self.next.drain_seq(newest, p).into_iter().filter(ahead));
+        out
+    }
+}
+
+/// The new slots of our predicted ring, then the snapshots' events less the copies the
+/// prediction played. `own` is [`SnapshotEvents::drain`]'s. The frame we reach a state the client
 /// does not predict still skips the copies, then tracking stops.
 pub fn frame_events(
     tracked: &mut PredictedEvents,
-    tracker: &mut EventTracker,
-    newest: &Snapshot,
+    snaps: &mut SnapshotEvents,
+    (newest, cg_snap): (&Snapshot, Option<&Snapshot>),
     p: &Cod1Wire,
-    own: bool,
+    own: Option<i32>,
     predicting: bool,
     predicted: Option<&Predicted>,
     ps_client: i32,
 ) -> Vec<GameEvent> {
     let mut evs = Vec::new();
-    if !own {
+    let ours = own == Some(ps_client);
+    if !ours {
         tracked.stop();
     } else if let Some(pred) = predicted.filter(|_| predicting) {
-        tracked.start_after(tracker.ps_sequence());
+        tracked.start_after(snaps.next.ps_sequence());
         evs.extend(
             tracked
                 .take_predicted(pred.ring.seq, pred.ring.events, pred.ring.parms)
@@ -130,8 +166,9 @@ pub fn frame_events(
                 .map(|(_, event, parm)| game_event(pred, ps_client, event, parm)),
         );
     }
-    for (seq, ev) in tracker.drain_seq(newest, p) {
-        if own && seq.is_some_and(|s| !tracked.filter_snapshot(s, ev.event)) {
+    for (seq, ev) in snaps.drain(newest, cg_snap, p, own) {
+        let own_slot = seq.filter(|_| ours && ev.client_num == ps_client);
+        if own_slot.is_some_and(|s| !tracked.filter_snapshot(s, ev.event)) {
             continue;
         }
         evs.push(ev);
@@ -382,6 +419,62 @@ mod tests {
                 assert!(stance.contains(&EV_STANCE_FORCE_STAND), "{tag}: {stance:?}");
             }
         }
+    }
+
+    /// A shot strikes as its snapshot arrives and a script's effect plays when `cg.time` gets
+    /// there (0x3002fc80, 0x3002faa0); a ring we predict arrives, a followed one is waited for.
+    #[test]
+    fn events_wait_for_the_drawn_snapshot_but_for_shots_and_our_own_ring() {
+        use vcod_common::net::event_ids::{EV_BULLET_HIT_LARGE, EV_PLAY_FX};
+        use vcod_common::net::msg::{EntityState, EsField, PlayerState, PsField};
+        let p = &vcod_common::net::protocol::PROTOCOL_V1;
+        let snap = |num: u32, ps: i32| {
+            let mut ps_now = PlayerState::null(p);
+            ps_now.set(p, PsField::ClientNum, ps);
+            ps_now.set(p, PsField::EventSequence, num as i32);
+            ps_now.set(p, PsField::EVENTS[0], RELOAD);
+            let entities = [EV_PLAY_FX, EV_BULLET_HIT_LARGE].map(|ev| {
+                let mut e = EntityState::null(p);
+                e.number = 100 + ev as u32;
+                e.set(p, EsField::EType, p.et_events + ev);
+                (e.number, e)
+            });
+            Snapshot {
+                server_time: vcod_common::net::Msec::from_raw(num as i32 * 50),
+                message_num: num,
+                delta_num: -1,
+                snap_flags: 0,
+                ps: ps_now,
+                entities: entities.into_iter().filter(|_| num == 1).collect(),
+                clients: Default::default(),
+                valid: true,
+            }
+        };
+        let events = |own: i32, ps: i32| {
+            let (mut snaps, first, second) = (SnapshotEvents::default(), snap(0, ps), snap(1, ps));
+            assert!(snaps.drain(&first, Some(&first), p, Some(own)).is_empty());
+            let frame = |snaps: &mut SnapshotEvents, at| {
+                let evs = snaps.drain(&second, Some(at), p, Some(own));
+                evs.iter().map(|(_, ev)| ev.event).collect::<Vec<_>>()
+            };
+            let arrived = frame(&mut snaps, &first);
+            let reached = frame(&mut snaps, &second);
+            assert!(
+                frame(&mut snaps, &first).is_empty(),
+                "the clock stepped back"
+            );
+            (arrived, reached)
+        };
+        assert_eq!(
+            events(3, 3),
+            (vec![EV_BULLET_HIT_LARGE, RELOAD], vec![EV_PLAY_FX]),
+            "our own ring"
+        );
+        assert_eq!(
+            events(3, 5),
+            (vec![EV_BULLET_HIT_LARGE], vec![EV_PLAY_FX, RELOAD]),
+            "a followed player's"
+        );
     }
 
     const FOOTSTEP: i32 = 1;
