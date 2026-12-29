@@ -669,7 +669,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 })
                 .collect(),
             ..MapWorld::default()
-        },
+        }
+        .checked()?,
         built,
     ))
 }
@@ -1013,6 +1014,15 @@ mod tests {
         m.brush_models = vec![(0, 10); 5];
         let e = refused(&m);
         assert!(e.contains("brush model surfaces overlap"), "{e}");
+
+        let mut m = map(vec![surface(1, 0)]);
+        m.indices = vec![0; 3];
+        m.vertices = vec![Default::default()];
+        m.sorted_surfaces = vec![0; 4];
+        to_mapworld(&m, &[]).unwrap();
+        m.sorted_surfaces = vec![0; 5];
+        let e = refused(&m);
+        assert!(e.contains("soup indices overlap"), "{e}");
 
         let vertex = crate::map::ModelVertex::default();
         let mut m = map(vec![]);

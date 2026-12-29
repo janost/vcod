@@ -1,8 +1,8 @@
 //! A CoD2 `.d3dbsp` as the engine's neutral [`MapWorld`] (`docs/research/cod2-d3dbsp-format.md`).
-//! [`D3dBsp::parse`] has range-checked every index used here. The light grid (lumps 2, 3) goes in
-//! as stored, sampled by [`crate::lightgrid`]. `crate::collision` traces the world's terrain, so
-//! only a submodel's own goes in. Lightmaps go in twice: as an RGB approximation, [`lightmap_rgb`], and
-//! as stored (`MapWorld::lightmap_basis`) for the shader path.
+//! [`D3dBsp::parse`] has checked every index used here. The light grid (lumps 2, 3) goes in as
+//! stored, sampled by [`crate::lightgrid`]. `crate::collision` traces the world's terrain, so only a
+//! submodel's own goes in. Lightmaps go in twice: as an RGB approximation, [`lightmap_rgb`], and as
+//! stored (`MapWorld::lightmap_basis`) for the shader path.
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -53,22 +53,6 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
             entries: b.light_grid.clone(),
             colours: b.light_grid_colours.clone(),
         }),
-        soups: b
-            .surfaces
-            .iter()
-            .map(|s| TriangleSoup {
-                material: s.material as u16,
-                lightmap: if s.lightmap == d3dbsp::NO_LIGHTMAP {
-                    mapworld::NO_LIGHTMAP
-                } else {
-                    s.lightmap as u16
-                },
-                first_vertex: s.first_vertex as u32,
-                vertex_count: s.vertex_count,
-                index_count: s.index_count,
-                first_index: s.first_index as u32,
-            })
-            .collect(),
         verts: b
             .verts
             .iter()
@@ -86,13 +70,37 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
             .map(|v| [v.tangent.to_array(), v.binormal.to_array()])
             .collect(),
         indices: b.indices.clone(),
+        ..drawn_records(b)
+    })
+}
+
+/// [`game_world`] with the records a renderer walks, but no draw vertex or index:
+/// [`D3dBsp::parse`] has its rules checked over this.
+pub(crate) fn drawn_records(b: &D3dBsp) -> MapWorld {
+    MapWorld {
+        soups: b
+            .surfaces
+            .iter()
+            .map(|s| TriangleSoup {
+                material: s.material as u16,
+                lightmap: if s.lightmap == d3dbsp::NO_LIGHTMAP {
+                    mapworld::NO_LIGHTMAP
+                } else {
+                    s.lightmap as u16
+                },
+                first_vertex: s.first_vertex as u32,
+                vertex_count: s.vertex_count,
+                index_count: s.index_count,
+                first_index: s.first_index as u32,
+            })
+            .collect(),
         cull_groups: b
             .cull_groups
             .iter()
             .map(|g| CullGroup {
                 mins: g.mins.to_array(),
                 maxs: g.maxs.to_array(),
-                first_soup: run_start(g.first_surface, g.surface_count),
+                first_soup: g.first_surface as u32,
                 soup_count: g.surface_count as u32,
             })
             .collect(),
@@ -121,7 +129,7 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
             .aabb_trees
             .iter()
             .map(|n| AabbNode {
-                first_soup: run_start(n.first_surface, n.surface_count),
+                first_soup: n.first_surface as u32,
                 soup_count: n.surface_count as u32,
                 child_count: n.child_count as u32,
             })
@@ -133,11 +141,11 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
                 mins: c.mins.to_array(),
                 maxs: c.maxs.to_array(),
                 first_aabb: c.first_aabb_tree as u32,
-                first_portal: run_start(c.first_portal, c.portal_count),
+                first_portal: c.first_portal as u32,
                 portal_count: c.portal_count as u32,
-                first_cull_index: run_start(c.first_cull_group_index, c.cull_group_count),
+                first_cull_index: c.first_cull_group_index as u32,
                 cull_count: c.cull_group_count as u32,
-                first_occluder: run_start(c.first_occluder, c.occluder_count),
+                first_occluder: c.first_occluder as u32,
                 occluder_count: c.occluder_count as u32,
             })
             .collect(),
@@ -156,7 +164,7 @@ fn drawn_world(b: &D3dBsp, data: &[u8]) -> Result<MapWorld> {
         // `r_portalMinClipArea`'s default (Mac dvar registration)
         portal_min_clip_area: 0.02,
         ..game_world(b)
-    })
+    }
 }
 
 /// The world as the game's rules read it, all that only a renderer reads left empty: a dedicated
@@ -179,9 +187,9 @@ pub fn game_world(b: &D3dBsp) -> MapWorld {
         .map(|(i, m)| Model {
             mins: m.mins.to_array(),
             maxs: m.maxs.to_array(),
-            first_soup: run_start(m.first_surface, m.surface_count),
+            first_soup: m.first_surface as u32,
             num_soups: m.surface_count as u32,
-            first_brush: run_start(m.first_brush, m.brush_count),
+            first_brush: m.first_brush as u32,
             num_brushes: m.brush_count as u32,
             partitions: if i == 0 {
                 (0, 0)
@@ -261,12 +269,6 @@ pub fn game_world(b: &D3dBsp) -> MapWorld {
         leaf_partitions: terrain.listed,
         ..MapWorld::default()
     }
-}
-
-/// A run's first index, 0 for an empty run: the renderer stores -1 there
-/// for a count of 0 (doc, lumps 10 and 35), which a `u32` cannot carry.
-fn run_start(first: i32, count: i32) -> u32 {
-    if count <= 0 { 0 } else { first as u32 }
 }
 
 /// The partitions under the submodels' collision trees as [`TerrainPart`]s.
