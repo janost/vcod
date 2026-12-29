@@ -1206,7 +1206,12 @@ fn hud_images_take_retail_flags_by_registration() {
         .collect();
     let mips: HashSet<String> = [hud_image_key("GFX/HUD/hud@death_kar98.tga")].into();
     let image = |n: &str| hud_image(n, lib.get(&n.to_lowercase()), &mips);
-    let flags = |mip, picmip, clamp| HudImage { mip, picmip, clamp };
+    let flags = |mip, picmip, clamp| HudImage {
+        mip,
+        picmip,
+        clamp,
+        nearest: false,
+    };
     assert_eq!(image("hudA"), flags(false, true, Clamp::BOTH));
     // a script's keywords count whatever trap registered it
     assert_eq!(image("hudB"), flags(true, true, Clamp::NONE));
@@ -1216,6 +1221,8 @@ fn hud_images_take_retail_flags_by_registration() {
         flags(true, true, Clamp::NONE)
     );
     assert_eq!(image("ui/assets/x.tga"), flags(false, false, Clamp::BOTH));
+    // CoD4's: a mipmapped one keeps its clamp and every level
+    assert_eq!(image("$mip:images/x.iwi"), flags(true, false, Clamp::BOTH));
 }
 
 #[test]

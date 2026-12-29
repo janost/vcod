@@ -286,6 +286,7 @@ mod tests {
     use super::*;
 
     use super::super::tests::replay;
+    use vcod_cod4::map::SamplerState;
 
     /// 0x613b30, 0x613c40.
     #[test]
@@ -351,7 +352,11 @@ mod tests {
             return;
         };
         for name in ["dial", "dialneedle"] {
-            l.images.insert(name.into(), name.into());
+            let map = h::ColourMap {
+                image: name.into(),
+                state: SamplerState(0xe2),
+            };
+            l.images.insert(name.into(), map);
         }
         s.set_configstring_for_test(h::CS_MATERIALS + 200, "dial");
         let e = HudElem {

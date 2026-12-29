@@ -43,6 +43,7 @@ use vcod_cod4::hud::{self as h, Command, HudElem, Scores};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
+use vcod_common::material::TexFilter;
 
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
@@ -579,6 +580,16 @@ impl Cod4Hud {
     }
 }
 
+/// A colour map as the HUD's texture name, its material's filter in front (cod4-world.md 9.11).
+fn texture_name(map: &h::ColourMap) -> String {
+    let filter = match map.state {
+        s if s.filter() == TexFilter::Point => crate::hud::NEAREST,
+        s if s.no_mips() => "",
+        _ => crate::hud::MIPMAPPED,
+    };
+    format!("{filter}images/{}.iwi", map.image)
+}
+
 /// A material's colour map as the HUD's texture name; `white`, whose image is the engine's
 /// `$white`, is the HUD's own white.
 fn image_of(l: &Loaded, material: &str) -> Option<String> {
@@ -591,7 +602,7 @@ fn image_of(l: &Loaded, material: &str) -> Option<String> {
         true => crate::hud::ADDITIVE,
         false => "",
     };
-    Some(format!("{blend}images/{img}.iwi"))
+    Some(format!("{blend}{}", texture_name(img)))
 }
 
 pub(crate) fn quad(

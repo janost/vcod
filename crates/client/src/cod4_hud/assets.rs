@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vcod_cod4::hud::{self as h, HudAssets, KillIcon};
+use vcod_cod4::hud::{self as h, ColourMap, HudAssets, KillIcon};
 use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
 
@@ -12,7 +12,7 @@ use crate::cod4_fly::ServerPath;
 
 pub(super) struct Loaded {
     pub(super) fonts: Fonts,
-    pub(super) images: HashMap<String, String>,
+    pub(super) images: HashMap<String, ColourMap>,
     pub(super) additive: HashSet<String>,
     in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
