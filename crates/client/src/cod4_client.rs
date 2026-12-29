@@ -60,6 +60,21 @@ struct Round {
     trails_made: HashSet<u32>,
 }
 
+/// What runs on from frame to frame within a level. A new gamestate starts it over, for the same map
+/// too, as `CG_Init`'s memsets do (`iw3mp.exe` 0x43fad0, cod4-map-cycle.md 6.1).
+#[derive(Default)]
+struct LevelState {
+    /// [`Cod4Session::gamestate_count`] of the level.
+    gamestate: u32,
+    quakes: Quakes,
+    shock: crate::play::cod4_shock::Cod4Shock,
+    /// `CG_ScanForCrosshairEntity`'s target and its times.
+    crosshair: crate::cod4_crosshair::CrosshairTarget,
+    names: crate::cod4_names::OverheadNames,
+    /// The depth of field the sight eases from frame to frame.
+    dof: crate::cod4_dof::ViewDof,
+}
+
 pub(crate) struct Cod4Client {
     pub(crate) session: Cod4Session,
     pub(crate) vehicles: Cod4Vehicles,
@@ -103,7 +118,7 @@ pub(crate) struct Cod4Client {
     aim: Option<(Vec3, Vec3)>,
     sounds: Option<Cod4Sounds>,
     effects: Option<Cod4Effects>,
-    quakes: Quakes,
+    level: LevelState,
     round: Round,
     /// The view weapon, this frame's draw of it for [`Self::take_view`], the fov the frame draws
     /// at, and the drawn view's client with its gun's tags in the world.
@@ -132,22 +147,16 @@ pub(crate) struct Cod4Client {
     menus_loaded: bool,
     /// The fog and vision set its configstrings name.
     look: crate::cod4_look::Cod4Look,
-    shock: crate::play::cod4_shock::Cod4Shock,
     shock_kick: [f32; 2],
     /// The drawn view's roll this frame, degrees.
     view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
     shock_look: crate::play::cod4_shock::Look,
-    /// `CG_ScanForCrosshairEntity`'s target and its times.
-    crosshair: crate::cod4_crosshair::CrosshairTarget,
-    names: crate::cod4_names::OverheadNames,
     overhead: Vec<crate::cod4_names::Name>,
     turn: crate::play::shock::TurnCap,
     perf_drive: crate::cod4_perf_drive::PerfDrive,
-    /// The depth of field the sight eases from frame to frame, and this frame's gun's `adsDofStart`
-    /// and `adsDofEnd`.
-    dof: crate::cod4_dof::ViewDof,
+    /// This frame's gun's `adsDofStart` and `adsDofEnd`.
     ads_dof: Option<[f32; 2]>,
     /// Made on the first live frame.
     voice: Option<crate::voice::VoiceChat>,
@@ -264,7 +273,7 @@ impl Cod4Client {
             aim: None,
             sounds: None,
             effects: None,
-            quakes: Quakes::default(),
+            level: LevelState::default(),
             round: Round::default(),
             view_weapon: Cod4View::default(),
             vm: None,
@@ -280,17 +289,13 @@ impl Cod4Client {
             restarts: 0,
             menus_loaded: false,
             look: Default::default(),
-            shock: Default::default(),
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
             third_person: false,
             shock_look: crate::play::cod4_shock::Look::NONE,
-            crosshair: Default::default(),
-            names: Default::default(),
             overhead: Default::default(),
             turn: Default::default(),
             perf_drive: crate::cod4_perf_drive::PerfDrive::from_env(),
-            dof: Default::default(),
             ads_dof: None,
             voice: None,
             map_load: None,
@@ -349,8 +354,6 @@ impl Cod4Client {
         self.view_weapon = Cod4View::default();
         self.turret_tags.clear();
         self.weapon_tags.clear();
-        // The memset of 0x7439d0 at `iw3mp.exe` 0x43fba8.
-        self.names = Default::default();
         self.session.legs_movetypes = self
             .bodies
             .as_ref()
@@ -610,6 +613,13 @@ impl Cod4Client {
         if let Err(e) = self.session.step(now) {
             self.session.fail(&e);
         }
+        let gamestate = self.session.gamestate_count();
+        if self.level.gamestate != gamestate {
+            self.level = LevelState {
+                gamestate,
+                ..LevelState::default()
+            };
+        }
         self.map_restart(cx);
         if self.session.is_live() {
             self.voice_frame(cx);
@@ -668,14 +678,14 @@ impl Cod4Client {
             .hud
             .enemy_crosshair_range(&self.session, scene.view.view_weapon());
         let fades = crate::cod4_crosshair::NameFades::read(cx.shell);
-        let bits = self.crosshair.scan(
+        let bits = self.level.crosshair.scan(
             scene.crosshair_hit.as_ref(),
             range,
             self.render_time,
             &fades,
         );
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
-        scene.view.name_seen = self.crosshair.seen();
+        scene.view.name_seen = self.level.crosshair.seen();
         let third = scene.third_person;
         self.third_person = third.is_some();
         self.view_roll = third.map_or(scene.drawn_angles.z, |_| 0.0);
@@ -694,7 +704,7 @@ impl Cod4Client {
             let (pos, angles) =
                 third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
-            let [p, y, _] = self.quakes.shake(now as i32, scene.eye);
+            let [p, y, _] = self.level.quakes.shake(now as i32, scene.eye);
             // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
             // own pitch clamp reads -180..180.
             cam.pitch = -angle_normalize180(angles.x + p).to_radians();
@@ -878,7 +888,7 @@ impl Cod4Client {
     /// mouse caps kept for the draw and the mouse.
     fn shellshock(&mut self, cx: &mut ClientFrame, now: i32) {
         let (parms, start, duration) = crate::play::cod4_shock::of_session(&self.session);
-        let f = self.shock.frame(parms.as_ref(), start, duration, now);
+        let f = self.level.shock.frame(parms.as_ref(), start, duration, now);
         cx.r.set_cod4_shock(Some(f.screen));
         cx.audio.set_cod4_shellshock(cx.fs, &f.sound);
         self.shock_kick = f.kick;
@@ -1181,7 +1191,7 @@ impl Cod4Client {
                     .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
                     .fraction
         });
-        let dof = self.dof.frame(
+        let dof = self.level.dof.frame(
             &scene.view,
             &scene.dof,
             self.ads_dof,
@@ -1677,7 +1687,7 @@ impl Cod4Client {
         }
         for f in fired {
             if let Some(q) = cod4_fx::earthquake(f) {
-                self.quakes.start(q, now_ms);
+                self.level.quakes.start(q, now_ms);
             }
             // `CG_StartShakeCamera(0.05, 100, origin, 100)` near the gun (cod4-client-view.md 13).
             if f.name == "EV_FIRE_WEAPON_MG42" {
@@ -1688,7 +1698,7 @@ impl Cod4Client {
                     radius: 100.0,
                     origin: f.origin,
                 };
-                self.quakes.start(q, now_ms);
+                self.level.quakes.start(q, now_ms);
             }
         }
     }
@@ -1726,10 +1736,10 @@ impl Cod4Client {
         };
         let dv = crate::cod4_names::Dvars::read(cx.shell);
         self.overhead = crate::cod4_names::session_frame(
-            &mut self.names,
+            &mut self.level.names,
             &self.session,
             view,
-            &self.crosshair,
+            &self.level.crosshair,
             &head,
             &origin,
             &dv,
@@ -3121,9 +3131,9 @@ mod new_map_tests {
         crate::tests::console_lines_are_chat(&mut app);
     }
 
-    /// Each name is warned of once.
-    #[test]
-    fn an_entity_without_a_model_draws_nothing() {
+    /// Pumps `play-1.7-spec.txt` with no install, `each` after a frame of 50 ms, while it returns
+    /// true.
+    fn pump_spectator(mut each: impl FnMut(i32, bool, &mut Cod4Client) -> bool) {
         let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
@@ -3147,8 +3157,7 @@ mod new_map_tests {
             Default::default(),
         );
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        let mut named = HashSet::new();
-        for i in 0..600 {
+        for i in 0..2000 {
             let mut cx = ClientFrame {
                 fs: &fs,
                 home: &vcod_common::testing::home_of(&fs),
@@ -3162,15 +3171,74 @@ mod new_map_tests {
                 time: f64::from(i) * 0.05,
                 dt: 0.05,
             };
-            c.pump(&mut cx, &mut cam);
+            let drawn = c.pump(&mut cx, &mut cam);
+            if !each(i, drawn, &mut c) {
+                return;
+            }
+        }
+        panic!("the capture ran out");
+    }
+
+    /// Each name is warned of once.
+    #[test]
+    fn an_entity_without_a_model_draws_nothing() {
+        let mut named = HashSet::new();
+        pump_spectator(|i, _, c| {
             assert_eq!(c.drawn.0, 0, "drew {:?}", c.drawn_names.borrow());
             named.extend(c.found.unknown.iter().cloned());
-        }
-        assert!(
-            named.iter().any(|n| n.starts_with("body_mp_")),
-            "asked for {named:?}"
-        );
-        assert_eq!(c.found.unknown, named);
+            if i < 599 {
+                return true;
+            }
+            assert!(
+                named.iter().any(|n| n.starts_with("body_mp_")),
+                "asked for {named:?}"
+            );
+            assert_eq!(c.found.unknown, named);
+            false
+        });
+    }
+
+    /// cod4-map-cycle.md 6.1.
+    #[test]
+    fn a_new_gamestate_starts_the_levels_state_over() {
+        let hit = crate::play::cod4::CrosshairHit {
+            client: 3,
+            friendly: Some(true),
+            dist_sq: 0.0,
+        };
+        let fades = crate::cod4_crosshair::NameFades::read(&Shell::cod4());
+        let mut step = 0;
+        pump_spectator(|_, drawn, c| {
+            if !drawn {
+                return true;
+            }
+            let now = c.played_ms as i32;
+            let quake = crate::play::quake::Quake {
+                scale: 1.0,
+                duration_ms: 10_000.0,
+                radius: 1e6,
+                ..Default::default()
+            };
+            let shakes = |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO) != [0.0; 3];
+            step += 1;
+            match step {
+                1 => {
+                    c.level.quakes.start(quake, now);
+                    c.level.crosshair.scan(Some(&hit), 0.0, now, &fades);
+                }
+                2 => {
+                    assert!(shakes(c), "within the level");
+                    assert_eq!(c.level.crosshair.sighting().0, 3);
+                    c.session.add_gamestate_for_test();
+                }
+                _ => {
+                    assert!(!shakes(c), "the last level's quake");
+                    assert_eq!(c.level.crosshair.sighting().0, 0, "its crosshair name");
+                    return false;
+                }
+            }
+            true
+        });
     }
 
     /// cod4-client-perf.md 34.4.

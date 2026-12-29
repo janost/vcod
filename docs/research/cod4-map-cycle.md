@@ -248,3 +248,29 @@ two menus sends them apart.
   restart does: the last level's `d` strings, scores, message windows,
   centre print, compass pings, damage overlay and hints go. VERIFIED on
   ours (`cod4_hud::tests::a_new_gamestate_drops_the_last_levels_d_strings`).
+
+### 6.1 What the cgame keeps over a new level
+
+`CG_Init` (0x43fad0, called at 0x45c008) starts with nine `memset`s to 0,
+0x43faec to 0x43fba8. VERIFIED (the instructions). What vcod keeps from
+frame to frame, against them:
+
+| State | On 1.7 | Label |
+|---|---|---|
+| The shellshock: its end sound's time 0x79e814, the kick 0x79e818 | zero, in `cg`'s 0xfe7f0 bytes from 0x74e338 (0x43faff) | VERIFIED |
+| The crosshair's client, start and last time, 0x79e630 to 0x79e638 | zero, in the same block | VERIFIED |
+| The depth of field, 0x797668 to 0x79767c | zero, then the hip's 0, 0, 5000, 5000, 6, 0 (0x43fbaf..0x43fbdc) | VERIFIED |
+| The friendly names' sightings, 0x7439d0 | zero, a `memset` of their own (0x43fba8) | VERIFIED |
+| The missiles' trail flags, in the entities at 0x84f2d8 | zero, 0x77000 bytes (0x43fb3d) | VERIFIED |
+| The sounds a script started | every voice stops: 0x5c6220, as in `CG_MapRestart`, called at 0x44032a unless the byte 0xd5ec421 is set | INFERRED |
+| The four earthquakes, 0x24 bytes each from 0x7380c0 | kept by `CG_Init`, zeroed by `CG_Respawn` (0x445fa0, the `memset` at 0x4460b8) | VERIFIED |
+
+`CG_Respawn` runs on a level's first snapshot, and when `stats[4]` or
+`clientNum` changes (0x44de56..0x44de91). VERIFIED (the instructions). So a
+quake ends with a level, with a life and with a change of the player
+watched. CoD2 1.3's `CG_Respawn` (Mac 0x1e3c56) clears its four slots too
+(`cg` + 0x2c50c, 0x90 bytes). VERIFIED (the `memset`).
+
+vcod holds these in `cod4_client::LevelState`, which any new gamestate
+replaces, and the trail flags and the scripts' sounds in `Round`, which an
+`n` or a `B` replaces too.
