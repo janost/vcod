@@ -29,6 +29,7 @@ pub(super) fn fx_quad(eye: Vec3, yaw: f32, ahead: f32, shader: &str) -> FxQuad {
     let c = eye + f * ahead;
     let s = 16.0;
     FxQuad {
+        blast: 0,
         verts: [
             c - r * s + u * s,
             c + r * s + u * s,

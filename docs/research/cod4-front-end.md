@@ -396,9 +396,11 @@ drop. It does not run `updategamerprofile`, nor `closemenu` (only
   fields, Maximum Players and the pings numeric fields, the yes/no rows,
   the map list and the map preview (254) of the picked map's
   `loadscreen_<map>`; how each draws is cod4-hud.md 12.4. VERIFIED (the
-  zone walk). vcod keeps the server settings in the UI's table with no
-  value until typed; retail's fields show the dvars' registered values.
-  INFERRED (`Item_TextField_Paint` reads the dvar).
+  zone walk). Until typed they hold the startup configs' values
+  (`sv_maxclients` 24), else the registered ones: `sv_hostname` `CoD4Host`
+  (0x5300a3), `sv_minPing` and `sv_maxPing` 0, `sv_voice` 0, `g_allowvote` 1
+  (0x54192e), `sv_punkbuster` 1 (0x530122). VERIFIED (the instructions). vcod
+  shows PunkBuster as No, as its server has none.
 - vcod has no listen server: Start New Server runs `vcod-server` as a child
   and joins it once it answers `getinfo` when Dedicated is No (0). Leaving the
   game stops a server the client joined this way.

@@ -26,16 +26,6 @@ pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> 
 /// unseen. A test that draws through a helper outside `renderer` is not found.
 #[test]
 fn every_test_that_draws_is_in_the_render_gate() {
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                rust_files(&p, out);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                out.push(p);
-            }
-        }
-    }
     let root = std::path::Path::new(vcod_common::manifest_dir!());
     let gate = std::fs::read_to_string(root.join("../../tools/render_gate.sh")).unwrap();
     let words = |var: &str| -> Vec<&str> {
@@ -45,8 +35,7 @@ fn every_test_that_draws_is_in_the_render_gate() {
     };
     let (gpu, live) = (words("\ngpu_tests=("), words("\nlive_tests=("));
     let src = root.join("src");
-    let mut files = Vec::new();
-    rust_files(&src, &mut files);
+    let files = vcod_common::testing::rust_files(&src);
     let mut seen = 0;
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().with_extension("");

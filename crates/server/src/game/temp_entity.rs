@@ -128,12 +128,6 @@ pub fn build(te: &TempEntity, number: u32, p: &Cod1Wire) -> EntityState {
     e
 }
 
-/// Whether a snapshot whose `ps.clientNum` is `client_num` may carry this temp entity at all. Only
-/// a `Broadcast` one then skips the PVS cull.
-pub fn visible_to(te: &TempEntity, client_num: usize) -> bool {
-    te.scope.admits(client_num)
-}
-
 /// The entities a snapshot whose `ps.clientNum` is `viewer` leaves out.
 pub fn withheld(scopes: &[(u32, Scope)], viewer: usize) -> std::collections::HashSet<u32> {
     (scopes.iter().filter(|(_, s)| !s.admits(viewer)))
@@ -142,8 +136,8 @@ pub fn withheld(scopes: &[(u32, Scope)], viewer: usize) -> std::collections::Has
 }
 
 impl Scope {
-    /// [`visible_to`] for the scope alone, which is what an archived frame
-    /// keeps of a temp entity.
+    /// Whether a snapshot whose `ps.clientNum` is `client_num` may carry the temp entity at all.
+    /// Only a `Broadcast` one then skips the PVS cull.
     pub fn admits(self, client_num: usize) -> bool {
         match self {
             Scope::Broadcast | Scope::Pvs => true,
@@ -214,27 +208,19 @@ mod tests {
     }
 
     #[test]
-    fn scope_all_but_hides_from_one_client() {
-        let te = TempEntity {
-            scope: Scope::AllBut(2),
-            quake: None,
-            origin2: None,
-            ..flesh_hit()
-        };
-        assert!(visible_to(&te, 0));
-        assert!(!visible_to(&te, 2));
-    }
-
-    #[test]
-    fn scope_only_reaches_one_client() {
-        let te = TempEntity {
-            scope: Scope::Only(2),
-            quake: None,
-            origin2: None,
-            ..flesh_hit()
-        };
-        assert!(!visible_to(&te, 0));
-        assert!(visible_to(&te, 2));
-        assert!(visible_to(&flesh_hit(), 0));
+    fn a_scope_admits_only_the_clients_it_names() {
+        for (scope, client, want) in [
+            (Scope::Broadcast, 2, true),
+            (Scope::Pvs, 2, true),
+            (Scope::AllBut(2), 0, true),
+            (Scope::AllBut(2), 2, false),
+            (Scope::Only(2), 0, false),
+            (Scope::Only(2), 2, true),
+            (Scope::Clients(0b100), 2, true),
+            (Scope::Clients(0b100), 0, false),
+            (Scope::Clients(u64::MAX), 64, false),
+        ] {
+            assert_eq!(scope.admits(client), want, "{scope:?} for {client}");
+        }
     }
 }

@@ -491,7 +491,6 @@ impl CollisionWorld {
             };
             if let Some((f, normal, t)) = hit {
                 trace.fraction = f;
-                trace.enter = f;
                 trace.normal = Vec3::from_array(normal);
                 trace.surface_flags = surface_flags;
                 trace.hit = Some(Prim::Tri(t));
@@ -534,7 +533,6 @@ impl CollisionWorld {
         };
         if let Some(h) = hit {
             trace.fraction = h.fraction;
-            trace.enter = h.fraction + crate::terrain::FRACTION_EPS;
             trace.normal = Vec3::from_array(h.normal);
             trace.surface_flags = surface_flags;
             trace.hit = Some(Prim::Tri(h.tri));

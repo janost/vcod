@@ -3,26 +3,13 @@
 //! `target/` keeps unit builds that name the seed's path, so tests would read
 //! the other checkout's docs and fixtures.
 
-use std::path::{Path, PathBuf};
-
-fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
-        let path = entry.expect("dir entry").path();
-        if path.is_dir() {
-            if path.file_name().is_some_and(|n| n != "target") {
-                rs_files(&path, out);
-            }
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
+use std::path::PathBuf;
+use vcod_common::testing::rust_files;
 
 #[test]
 fn manifest_dir_is_read_at_run_time() {
     let root = PathBuf::from(vcod_common::manifest_dir!()).join("../..");
-    let mut files = Vec::new();
-    rs_files(&root.join("crates"), &mut files);
+    let files = rust_files(&root.join("crates"));
     // Built in pieces so this file does not match itself.
     let needle = ["env!(\"CARGO_MANIFEST", "_DIR\")"].concat();
     let mut bad = Vec::new();

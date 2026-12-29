@@ -1687,8 +1687,10 @@ retail's own facet grid (`bsp-ibsp59-format.md`, "Patch collision").
 VERIFIED: a box touching two surfaces clips both at fraction 0. Reporting
 whichever the BVH walk reached first lets the ground trace and the snap
 trace at one origin name different normals, so the kickoff test reads a
-seam bevel's normal where the snap clipped into the facet's. vcod reports
-the contact with the largest unclamped enter fraction, which both agree on.
+seam bevel's normal where the snap clipped into the facet's. vcod settles a
+tie in the world by retail's walk order (bsp-ibsp59-format.md, "The leaf
+walk"); an entity's contact replaces the world's only when it is nearer
+(cod11-movers.md 12.5).
 
 VERIFIED: walked offline at 8 ms with the sight held from 300 sloped spots
 around `mp_carentan`'s deathmatch spawns, up and down each, the walks that

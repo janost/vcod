@@ -180,7 +180,7 @@ and reads the rest correctly.
 
 The low sixteen bits keep their 1.1 meaning except 0x2000. The bits above were
 renumbered. vcod rewrites a protocol 6 value into 1.1's layout on decode
-(`flags::pm_flags_v6_to_v1`, called through `Cod1Wire::pm_flags_to_v1`), so
+(`flags::PM_V6`, called through `Cod1Wire::pm_flags_to_v1`), so
 nothing past the decoder sees the difference.
 
 | 1.5 | 1.1 | Meaning | Evidence |
@@ -202,7 +202,7 @@ nothing past the decoder sees the difference.
   `PMF_MAY_FREE`. On a follow the cycle permission is the absence of
   `PMF_FORCED_FOLLOW` and sets no bit. The spectator's key lines read them
   (`cod11-spectator-follow.md` 11.2). The server keeps the same bits and
-  maps all three back on the way out (`flags::pm_flags_v1_to_v6`, section
+  maps all three back on the way out (`PmLayout::encode`, section
   13).
 
 ## 6. eFlags, entity types, events

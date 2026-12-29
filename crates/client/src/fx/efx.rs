@@ -300,6 +300,12 @@ pub struct Emitter {
     /// CoD4's sprites have the image's bottom row up and at a tail's head
     /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
     pub cod4: bool,
+    /// How much a CoD4 element takes of the light where its effect starts, 0..1
+    /// (`FxElemDef` +0xf9, cod4-effects.md 19).
+    pub light_frac: f32,
+    /// A CoD4 element's sort order (`FxElemDef` +0xf8), then the mean of its effect's
+    /// (cod4-effects.md 20).
+    pub sort_order: [u8; 2],
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -326,10 +332,16 @@ pub struct Cod4Emit {
 }
 
 impl Default for Emitter {
-    /// Defaults for keys absent from the file: grammar doc section 4 and R7.
-    /// The template initializer (CoDMP.exe 0x49a460) sets `life` to 1 ms.
+    /// Defaults for keys absent from the file, as the template initializer writes them
+    /// (CoDMP.exe 0x49a460, grammar doc R7).
     fn default() -> Self {
         let zero1 = R1 { a: 0.0, b: 0.0 };
+        let one = R1 { a: 1.0, b: 1.0 };
+        let hold = Curve {
+            start: one,
+            end: one,
+            ramp: Ramp::HOLD,
+        };
         let zero3 = R3 {
             a: [0.0; 3],
             b: [0.0; 3],
@@ -339,12 +351,12 @@ impl Default for Emitter {
             name: None,
             flags: 0,
             spawn_flags: 0,
-            count: R1 { a: 1.0, b: 1.0 },
-            life: R1 { a: 1.0, b: 1.0 },
+            count: one,
+            life: one,
             delay: zero1,
             // Only read under the orgOnSphere/orgOnCylinder spawnFlags.
-            radius: R1 { a: 1.0, b: 1.0 },
-            height: R1 { a: 1.0, b: 1.0 },
+            radius: one,
+            height: one,
             origin: zero3,
             origin2: zero3,
             velocity: zero3,
@@ -363,29 +375,13 @@ impl Default for Emitter {
             emit_fx: Vec::new(),
             death_fx: Vec::new(),
             play_fx: Vec::new(),
-            density: zero1,
-            variance: zero1,
-            size: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
-            size2: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
+            density: R1 { a: 10.0, b: 10.0 },
+            variance: one,
+            size: hold.clone(),
+            size2: hold.clone(),
             non_uniform_scale: false,
-            length: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
-            alpha: Curve {
-                start: R1 { a: 1.0, b: 1.0 },
-                end: R1 { a: 1.0, b: 1.0 },
-                ramp: Ramp::HOLD,
-            },
+            length: hold.clone(),
+            alpha: hold,
             rgb: CurveV3 {
                 start: R3 {
                     a: [1.0; 3],
@@ -406,6 +402,8 @@ impl Default for Emitter {
             cod4_frame: None,
             cod4_phys: false,
             cod4: false,
+            light_frac: 0.0,
+            sort_order: [0; 2],
         }
     }
 }
@@ -610,6 +608,14 @@ pub fn parse(text: &[u8]) -> Effect {
             curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r1, unknown);
         }
         em.bbox = trace_box(em.flags, em.bbox);
+        let sized = |g: &Group| ["size", "width"].contains(&&*g.name.to_ascii_lowercase());
+        let image = !matches!(em.kind, Kind::Emitter | Kind::Light);
+        if image && em.shaders.is_empty() && !g.groups.iter().any(sized) {
+            // Retail draws its missing image here, a dark box 2 units wide (grammar doc R4): a
+            // glitch, left out on purpose.
+            let zero = R1 { a: 0.0, b: 0.0 };
+            (em.size.start, em.size.end) = (zero, zero);
+        }
         em
     };
     Effect {
@@ -942,28 +948,20 @@ Tail
         assert!(chained >= 260, "{chained}");
     }
 
-    /// `fx::sim` draws no quad for an element without `shaders`, where
-    /// retail draws `<default>` at the element's size (grammar doc R4):
-    /// the two agree only while every such stock element is zero-sized.
-    fn elements_without_shaders_are_zero_sized(fs: &vcod_common::pk3::Pk3Fs) {
+    /// Retail draws these with its missing image (grammar doc R4).
+    fn elements_without_shaders_and_size_draw_nothing(fs: &vcod_common::pk3::Pk3Fs) {
         let mut seen = 0;
         for name in fs.names_with_suffix(".efx") {
-            let eff = super::parse(&fs.read(&name).unwrap());
-            let drawn = [
-                Kind::Particle,
-                Kind::OrientedParticle,
-                Kind::Cylinder,
-                Kind::Tail,
-                Kind::Line,
-            ];
-            for em in eff.emitters.iter().filter(|em| drawn.contains(&em.kind)) {
-                assert!(em.shaders.iter().all(|s| !s.is_empty()), "{name}");
-                if !em.shaders.is_empty() {
+            for em in super::parse(&fs.read(&name).unwrap()).emitters {
+                let image = !matches!(em.kind, Kind::Emitter | Kind::Light | Kind::FxRunner);
+                if !image || !em.shaders.is_empty() || !em.sounds.is_empty() {
                     continue;
                 }
                 seen += 1;
-                let zero = |c: &Curve| [c.start, c.end].iter().all(|r| r.a == 0.0 && r.b == 0.0);
-                assert!(zero(&em.size) && zero(&em.length), "{name}: {:?}", em.name);
+                let size = &em.size;
+                let zero = |r: R1| r.a == 0.0 && r.b == 0.0;
+                let ends = zero(size.end) || size.ramp == Ramp::HOLD;
+                assert!(zero(size.start) && ends, "{name}: {:?}", em.name);
             }
         }
         // 1.1: boom_dirt's `Particle {}` and fx/test/modeltest.efx.
@@ -971,9 +969,9 @@ Tail
     }
 
     #[test]
-    fn every_stock_element_without_shaders_is_zero_sized() {
+    fn stock_elements_without_shaders_and_size_draw_nothing() {
         if let Some(fs) = vcod_common::testing::game_fs() {
-            elements_without_shaders_are_zero_sized(&fs);
+            elements_without_shaders_and_size_draw_nothing(&fs);
         }
     }
 
@@ -988,9 +986,9 @@ Tail
         use super::*;
 
         #[test]
-        fn every_uo_element_without_shaders_is_zero_sized() {
+        fn uo_elements_without_shaders_and_size_draw_nothing() {
             if let Some(fs) = vcod_common::testing::uo_fs() {
-                elements_without_shaders_are_zero_sized(&fs);
+                elements_without_shaders_and_size_draw_nothing(&fs);
             }
         }
     }

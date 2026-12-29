@@ -348,7 +348,7 @@ impl Cod4Level {
         };
         match entry.kind {
             UseKind::Trigger { team, claimer } => {
-                let open = team == 0 || i32::from(team) == self.rt.client_team(slot);
+                let open = team == 0 || i32::from(team) == self.rt.client_team(slot).wire();
                 let mine = claimer.is_none_or(|c| usize::from(c) == slot);
                 if !(open && mine) {
                     return None;

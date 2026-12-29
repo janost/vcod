@@ -5,6 +5,7 @@
 use super::args::{float, string, vector};
 use glam::{Mat3, Vec3};
 use vcod_common::fguard;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Value};
 
 use super::client::client_receiver;
@@ -467,11 +468,9 @@ fn get_ammo_count(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> 
 
 /// `teamHasRadar`'s index for `allies` (2), `axis` (1) or `none` (0).
 fn radar_team(cx: &Cx, v: Option<&Value>) -> Result<usize, ErrorKind> {
-    let t = string(cx, v, "takes a team")?.into_owned();
-    match t.as_str() {
-        "allies" => Ok(2),
-        "axis" => Ok(1),
-        "none" => Ok(0),
+    let t = string(cx, v, "takes a team")?;
+    match Team::from_script(&t) {
+        Some(team) if team != Team::Spectator => Ok(team.wire() as usize),
         _ => Err(ErrorKind::Custom(format!(
             "Illegal team string '{t}'. Must be allies, axis, or none."
         ))),

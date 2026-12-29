@@ -270,6 +270,7 @@ impl Trail {
                 // `u` is the first texture coordinate, along the trail
                 // (cod4-effects.md 16, the packed vertex).
                 out.push(FxQuad {
+                    blast: 0,
                     verts: corners.map(|p| p.to_array()),
                     uvs: [[a.u, vi.tex], [a.u, vj.tex], [b.u, vj.tex], [b.u, vi.tex]],
                     rgba,

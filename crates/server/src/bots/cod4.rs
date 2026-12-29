@@ -29,7 +29,7 @@ use super::{
 use crate::game::cod4::bot_feed::{BombGame, Cod4Objectives, Zone};
 use crate::game::cod4::level::Cod4Level;
 use crate::game::combat::Attacker;
-use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS};
+use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS, Team};
 use crate::nav::cod4::{FALLS, GRAPH_RULES, LIP, bot_world, brush_key, cmd_angle, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
 use crate::world::World;
@@ -367,7 +367,7 @@ impl Cod4Bots {
         let now = level.level_time();
         let mut due = Vec::new();
         for (slot, mut r) in std::mem::take(&mut self.own.rejoins) {
-            if level.rt.client_team(slot) == crate::game::script::TEAM_SPECTATOR {
+            if level.rt.client_team(slot) == Team::Spectator {
                 due.push((slot, r.back));
                 continue;
             }
@@ -807,11 +807,7 @@ impl Cod4Bots {
         let Some(Cod4Objectives::Bomb(g)) = level.objectives() else {
             return None;
         };
-        let attackers = match level.game_value("attackers").as_str() {
-            "axis" => TEAM_AXIS,
-            "allies" => TEAM_ALLIES,
-            _ => 0,
-        };
+        let attackers = Team::from_script(&level.game_value("attackers"));
         let sites: Vec<SiteView> = g.zones.iter().map(|&(_, b)| self.site(b)).collect();
         let bomb = g.planted.map(|p| BombView {
             origin: p.at,

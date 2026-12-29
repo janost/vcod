@@ -359,6 +359,44 @@ impl LightGrid {
         }
     }
 
+    /// `R_GetAverageLightingAtPoint` (0x628c20), what an effect is lit by at `p`: the mean of the 56
+    /// directions plus half of `sun` by its share, 0..255. Where the vote is not the sun's there
+    /// is no mean and the share is 128.
+    pub fn average_at(
+        &self,
+        p: [f32; 3],
+        sun: [f32; 3],
+        blocked: &dyn Fn([f32; 3], [f32; 3]) -> bool,
+    ) -> [u8; 3] {
+        const SUN: u8 = 1;
+        let found = self.lookup(p, blocked);
+        let (mean, share) = if found.primary != SUN {
+            ([0; 3], 0x80)
+        } else {
+            let mut sets: Vec<(u16, f32)> = Vec::with_capacity(8);
+            let (mut total, mut lit) = (0.0f32, 0.0f32);
+            for (e, w) in found.corners.iter().flatten() {
+                match e.primary_light {
+                    SUN => lit += w,
+                    0 | 255 => {}
+                    _ => continue,
+                }
+                total += w;
+                match sets.iter_mut().find(|s| s.0 == e.colors) {
+                    Some(s) => s.1 += w,
+                    None => sets.push((e.colors, *w)),
+                }
+            }
+            let mut sum = [0u32; 3];
+            for rgb in self.blend(&fixed_weights(&sets, 1.0 / total)) {
+                (0..3).for_each(|k| sum[k] += u32::from(rgb[k]));
+            }
+            (sum.map(|s| s / 56), unit_byte(lit / total))
+        };
+        let half = f32::from(share) * 0.5;
+        std::array::from_fn(|k| (mean[k] as f32 + sun[k] * half) as u8)
+    }
+
     /// No corner found: the colour set of entry 1, or of entry 0 under the floor, with the sun in
     /// full; the last set, lit by nothing, when the grid has no such set (0x628b10-0x628b67,
     /// `r_showMissingLightGrid` off).
