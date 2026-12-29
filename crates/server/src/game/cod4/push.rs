@@ -266,9 +266,7 @@ impl Cod4Level {
         let Some(link) = (self.players[slot].as_ref()).and_then(|p| p.link_to.clone()) else {
             return;
         };
-        // A `delete()` lets its children go inside the call (`G_FreeEntity`); ours frees later.
-        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(&link).filter(|_| !deleted) {
+        match self.rt.linked_spot(&link) {
             Some(at) => {
                 if let Some(ps) = self.move_client(slot, at) {
                     self.relink(slot, &ps);

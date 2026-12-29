@@ -140,8 +140,8 @@ pub fn primitive(
         return Converted::Gap("unknown type");
     };
     let kind = match t {
-        ElemType::BillboardSprite => Kind::Particle,
-        ElemType::OrientedSprite => Kind::OrientedParticle,
+        // Retail lays an oriented sprite in its own plane; here it faces the camera.
+        ElemType::BillboardSprite | ElemType::OrientedSprite => Kind::Particle,
         ElemType::Tail => Kind::Tail,
         ElemType::Cloud => Kind::Cloud,
         ElemType::Model => Kind::Emitter,
@@ -463,6 +463,7 @@ fn emitter(
             falloff: trail_falloff(a, e),
         });
     }
+    em.cod4 = true;
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);

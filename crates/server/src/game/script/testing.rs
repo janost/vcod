@@ -161,6 +161,7 @@ impl ScriptRuntime {
         src: &str,
     ) -> ScriptRuntime {
         let mut vm = Vm::new();
+        vm.apply_profile(&profile.vm);
         let ast = vcod_gsc::parse::parse_file(src).expect("test script parses");
         let fns = vcod_gsc::compile::compile_file(&ast, path, vm.interner_mut())
             .expect("test script compiles");

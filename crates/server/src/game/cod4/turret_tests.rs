@@ -519,6 +519,27 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     let facing_drop = look(&mut run, [0.0, 180.0]);
     let looking_down = look(&mut run, [60.0, 0.0]);
     let down_behind = look(&mut run, [60.0, 180.0]);
+    // Its aim point hung off a brush: well clear, 0.06 off it and 0.075 behind it
+    // (cod4-collision.md 3.4.1.9).
+    let level = run.level();
+    let eye = super::combat::view_origin(&level.pm_state(slot).unwrap(), level.level_time());
+    let clip = level.clip.clone().unwrap();
+    // Behind him, where the gun scores behind the drop.
+    let mut views = (0..96).map(|k| [(k / 8) as f32 * 5.0, 160.0 + (k % 8) as f32 * 5.0]);
+    let face = views.find_map(|view| {
+        let [pitch, yaw] = view;
+        let to = eye + Vec3::from(crate::game::spawn::angle_forward([pitch, yaw, 0.0])) * 100.0;
+        let t = clip.trace(eye, to, Vec3::ZERO, Vec3::ZERO, 0x11);
+        let off = |d: f32| eye.lerp(to, t.fraction) + t.normal * (d - 0.125);
+        let brush = t.fraction < 1.0 && clip.world.sees(eye, off(0.06), 0x11);
+        brush.then(|| (view, [5.0, 0.06, -0.075].map(off)))
+    });
+    let (view, spots) = face.expect("a brush in reach");
+    let by_brush = spots.map(|at| {
+        let items = &mut run.level().rt.host.cod4_mut().items;
+        items.iter_mut().find(|i| i.id.0 == behind).unwrap().base = at;
+        look(&mut run, view).2 == behind
+    });
     run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
     run.tick();
     for _ in 0..10 {
@@ -536,6 +557,7 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     assert_eq!(facing_drop, (18, u32::MAX, behind));
     assert_eq!(looking_down, (12, 0, GUN));
     assert_eq!(down_behind, (18, u32::MAX, behind));
+    assert_eq!(by_brush, [true, true, false], "the drop by a brush");
     assert_eq!(mounted, (12, 1, 1023));
 }
 

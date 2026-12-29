@@ -412,7 +412,7 @@ impl ScriptRuntime {
                 id, owner, weapon, at, &def, now_ms,
             ));
         if let Some(player) = self.client_entity(owner) {
-            let event = self.vm.with_cx(|cx| cx.intern_folded("artillery"));
+            let event = self.vm.with_cx(|cx| cx.intern_exact("artillery"));
             self.vm.notify(
                 Target::Entity(player),
                 event,

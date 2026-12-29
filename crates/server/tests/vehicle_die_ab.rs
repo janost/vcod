@@ -7,37 +7,13 @@
 
 use crate::common;
 
-use common::{ClientEnd, Join, Queues, step_pair};
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Duration;
-use vcod_common::net::NetClient;
-use vcod_common::net::NetEvent;
-use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::PROTOCOL_V22;
-
-/// The yaw the probe's `PROBE place <t> <n> <spot> <yaw>` line gave client
-/// `n`.
-fn placed_yaw(log: &[String], n: usize) -> Option<f32> {
-    log.iter()
-        .filter(|l| l.starts_with("PROBE place "))
-        .find(|l| l.split(' ').nth(3) == Some(&n.to_string()))
-        .and_then(|l| l.split_whitespace().last()?.parse().ok())
-}
 
 /// How long after a client connects ours places him: client 0's `PROBE place`
 /// time less this is how much longer ours runs alone, so that both clocks
 /// agree.
 const PLACED_MS: i64 = 1400;
-
-/// The `getTime` of the capture's `PROBE place <t> <n>` line for client `n`.
-fn placed_time(capture: &str, n: usize) -> Option<i64> {
-    capture
-        .lines()
-        .filter(|l| l.starts_with("PROBE place "))
-        .find(|l| l.split(' ').nth(3) == Some(&n.to_string()))
-        .and_then(|l| l.split(' ').nth(2)?.parse().ok())
-}
 
 /// Our `PROBE` lines: `probe_vehdie` on `map` with `cvars`, two axis clients on
 /// the capture's clock, client 1 as much later as its placement came, up to 3 s
@@ -54,7 +30,9 @@ fn ours_aborts(
 ) -> Option<(Vec<String>, Vec<String>)> {
     let fs = vcod_common::testing::uo_fs()?;
     let placed = |n: usize| {
-        placed_time(capture, n).unwrap_or_else(|| panic!("the capture's PROBE place for {n}"))
+        common::placed(capture.lines(), "PROBE place ", n)
+            .unwrap_or_else(|| panic!("the capture's PROBE place for {n}"))
+            .t as i64
     };
     let late_ms = placed(0) - common::PROBE_JOIN_MS - PLACED_MS;
     let gunner_late_ms = placed(1) - placed(0);
@@ -69,78 +47,38 @@ fn ours_aborts(
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS + late_ms);
-    let (qa, qb) = (
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    );
-    let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
-    let mut cb: Option<NetClient<ClientEnd>> = None;
-    let (mut ja, mut jb) = (
-        Join::new("axis", "kar98k_mp"),
-        Join::new("axis", "kar98k_mp"),
-    );
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
+    let mut l = common::Lobby::new(sv, now);
     // A corpse in the hull gets out of it a cmd at a time (coduo-vehicles.md 11.6), and the
     // gunner's turn at the kill rides how many cmds his seat has run.
-    let mut holds: [common::ProbeHold; 2] = Default::default();
-    let mut inputs: [Vec<(i32, common::CmdInput)>; 2] = Default::default();
-    for (k, who) in ["driver", "gunner"].into_iter().enumerate() {
-        holds[k].framed = true;
-        holds[k].times = common::Cmds::parse(capture, who).times();
-        holds[k].ran = common::Cmds::parse(capture, who).ran();
-        inputs[k] = common::Cmds::parse(capture, who).inputs();
-        assert!(!holds[k].times.is_empty(), "the capture's {who} CMDS lines");
-    }
+    let join = |l: &mut common::Lobby, who: &str| {
+        let k = l.add("axis", "kar98k_mp");
+        l.peers[k].replay(capture, who);
+        let times = &l.peers[k].hold.times;
+        assert!(!times.is_empty(), "the capture's {who} CMDS lines");
+    };
+    join(&mut l, "driver");
     let mut killed = None::<i64>;
     for i in 0..3000i64 {
-        now += frame;
-        if cb.is_none() && i * common::FRAME_MS >= gunner_late_ms {
-            cb = Some(NetClient::start_with_qport(
-                ClientEnd(qb.clone()),
-                now,
-                0x2002,
-            ));
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
+        if l.peers.len() == 1 && i * common::FRAME_MS >= gunner_late_ms {
+            join(&mut l, "gunner");
         }
-        let clients = [Some(&mut ca), cb.as_mut()];
-        for (k, cl) in clients.into_iter().enumerate() {
-            let Some(cl) = cl else { continue };
-            let h = &mut holds[k];
-            if h.base.is_none() {
-                h.base = placed_yaw(sv.script_log(), k).map(|y| [10.0, y, 0.0]);
+        for (k, p) in l.peers.iter_mut().enumerate() {
+            if p.hold.base.is_none() {
+                let log = l.sv.script_log().iter().map(String::as_str);
+                p.hold.base = common::placed(log, "PROBE place ", k).map(|at| [10.0, at.yaw, 0.0]);
             }
-            if h.base.is_none() || cl.state() != vcod_common::net::NetState::Active {
-                if let Some(c) = cl.send_frame(&UserCmd::default()) {
-                    h.last = c.server_time;
-                }
-                continue;
-            }
-            let mut cmds = h.cmds(cl, 0);
-            for c in &mut cmds {
-                let at = inputs[k].partition_point(|(st, _)| *st <= c.server_time);
-                if let Some(&(_, (b, wb, up))) = at.checked_sub(1).map(|j| &inputs[k][j]) {
-                    (c.buttons, c.wbuttons, c.up) = (b, wb, up);
-                }
-            }
-            cl.send_cmds(&cmds);
-        }
-        let ea = match cb.as_mut() {
-            Some(cb) => {
-                let (ea, eb) = step_pair(&mut sv, (&qa, &mut ca), (&qb, cb), now);
-                for e in eb {
-                    if let NetEvent::ServerCommand(tokens) = e {
-                        jb.on_server_command(&tokens, cb, now);
-                    }
-                }
-                ea
-            }
-            None => common::step_at(&mut sv, common::ADDR, &qa, &mut ca, now),
-        };
-        for e in ea {
-            if let NetEvent::ServerCommand(tokens) = e {
-                ja.on_server_command(&tokens, &mut ca, now);
+            if let Some(cmds) = p.placed_cmds() {
+                p.cl.send_cmds(&cmds);
             }
         }
-        if killed.is_none() && sv.script_log().iter().any(|l| l.starts_with("PROBE kill ")) {
+        l.step(None);
+        if killed.is_none()
+            && l.sv
+                .script_log()
+                .iter()
+                .any(|l| l.starts_with("PROBE kill "))
+        {
             killed = Some(i);
         }
         if killed.is_some_and(|k| i - k > 60) {
@@ -150,15 +88,15 @@ fn ours_aborts(
     assert!(
         killed.is_some(),
         "the vehicle was never killed:\n{}",
-        sv.script_log().join("")
+        l.sv.script_log().join("")
     );
     Some((
-        sv.script_log()
+        l.sv.script_log()
             .iter()
             .filter(|l| l.starts_with("PROBE "))
             .map(|l| l.trim_end().to_string())
             .collect(),
-        sv.script_aborts(),
+        l.sv.script_aborts(),
     ))
 }
 

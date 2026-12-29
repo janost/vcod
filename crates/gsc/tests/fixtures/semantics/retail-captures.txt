@@ -406,6 +406,26 @@ PROBE hidewhendead undefined
 PROBE hidewheninmenu undefined
 PROBE archived [1]
 PROBE label [0]
+PROBE after reset
+PROBE x [0]
+PROBE y [0]
+PROBE z undefined
+PROBE fontscale [1]
+PROBE font [default]
+PROBE alignx [left]
+PROBE aligny [top]
+PROBE horzalign undefined
+PROBE vertalign undefined
+PROBE color [(1.00, 1.00, 1.00)]
+PROBE alpha [1]
+PROBE glowcolor undefined
+PROBE glowalpha undefined
+PROBE sort [0]
+PROBE foreground undefined
+PROBE hidewhendead undefined
+PROBE hidewheninmenu undefined
+PROBE archived [1]
+PROBE label [0]
 PROBE hud_defaults done
 
 # probe_late_attach
@@ -534,6 +554,32 @@ PROBE loadfx_again 1
 PROBE loadfx_case 1
 PROBE at loadfx_new
 PROBE_FATAL effect "fx/smoke/chimneysmoke.efx" not precached
+
+# probe_name_case
+PROBE notify_first
+PROBE woke lit
+PROBE woke built
+PROBE woke literal
+PROBE matched same
+PROBE notify_built
+PROBE woke after_built
+PROBE outlived literal
+PROBE outlived lower
+PROBE woke ent
+PROBE outlived ent_lower
+PROBE woke engine
+PROBE outlived engine_mixed
+PROBE struct_field 1
+PROBE entity_script_field 1
+PROBE entity_engine_field 1
+PROBE entity_engine_value Mixed
+PROBE local 1
+PROBE array_key 0
+PROBE string_value 0
+PROBE function 1
+PROBE function_ref 1
+PROBE builtin 1
+PROBE name_case done
 
 # probe_nan
 PROBE inf_gt_big 1

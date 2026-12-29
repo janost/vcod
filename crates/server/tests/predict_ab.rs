@@ -7,6 +7,7 @@
 //! `predictor_rides_retail_movers` predicts a player on a moving slab
 //! (cod11-movers.md 14).
 
+use crate::common;
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::collision::CollisionWorld;
@@ -1416,11 +1417,6 @@ struct Snap {
     gravity: i32,
 }
 
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 /// Retail's snapshot as a wire playerstate: the fields the fixture carries,
 /// a standing eye, and the weapon the cmds hold.
 fn wire_from(snap: &Snap, weapon: u8) -> msg::PlayerState {
@@ -1712,8 +1708,8 @@ fn parse_ride(text: &str, num: u32) -> (Vec<Ride>, Vec<(i32, Trajectory, Traject
                 t,
                 snap: Snap {
                     ct: int("ct"),
-                    origin: parse_vec3(kv["origin"]),
-                    velocity: parse_vec3(kv["vel"]),
+                    origin: Vec3::from(common::vec3(kv["origin"])),
+                    velocity: Vec3::from(common::vec3(kv["vel"])),
                     ground: int("ground"),
                     view: [0.0; 3],
                     delta_angles: [0, int("delta_yaw"), 0],
@@ -1727,7 +1723,7 @@ fn parse_ride(text: &str, num: u32) -> (Vec<Ride>, Vec<(i32, Trajectory, Traject
             });
         } else if let Some(rest) = line.strip_prefix(&format!("entity {num} serverTime ")) {
             let tokens: Vec<&str> = rest.split_whitespace().collect();
-            let v = |t: &str| parse_vec3(t.trim_matches(|c| c == '[' || c == ']'));
+            let v = |t: &str| Vec3::from(common::vec3(t.trim_matches(|c| c == '[' || c == ']')));
             let tr = |at: usize| Trajectory {
                 tr_type: tokens[at + 1].parse().unwrap(),
                 tr_time: tokens[at + 3].parse().unwrap(),

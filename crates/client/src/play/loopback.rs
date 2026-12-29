@@ -190,7 +190,7 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     let mut ring = CmdRing::default();
     let mut predictor = Predictor::default();
     let mut tracked = PredictedEvents::default();
-    let mut tracker = EventTracker::new();
+    let mut snaps = events::SnapshotEvents::default();
     let mut recoil = Recoil::default();
     let mut out = Outcome {
         rounds: 0,
@@ -335,10 +335,10 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
         }
         let evs = events::frame_events(
             &mut tracked,
-            &mut tracker,
-            &snap,
+            &mut snaps,
+            (&snap, Some(&snap)),
             p,
-            true,
+            Some(client_num),
             predicting,
             predicted.as_ref().map(|v| &v.pred),
             client_num,

@@ -119,8 +119,8 @@ rects placed by their screen alignment
   (9.14).
 - The `effect_zfeather*` sprites fade into the world behind them (9.5).
 
-**HUD.** The playerstate's hudelems and the stock `hud.menu`
-([cod2-hud.md](../research/cod2-hud.md)):
+**HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
+mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
@@ -421,6 +421,6 @@ a GPU, and sound and voice chat have not been compared by ear.
   specular and detail maps, and the map script's fog. It runs no game.
 - `vcod --game cod2 --net-probe ip:port` joins headless and prints a line
   a second; `--probe-team` / `--probe-weapon` play a 16 s scripted loop.
-  `VCOD_COD2_RECORD=<dir>/<name>` records the run.
+  `VCOD_PROBE_RECORD=<dir>/<name>` records the run.
 - `vcod --game cod2 --probe-demo <file.dm_1> [--probe-timedemo]` plays a
   demo headless.

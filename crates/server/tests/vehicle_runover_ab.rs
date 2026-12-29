@@ -10,14 +10,9 @@
 
 use crate::common;
 
-use common::{ClientEnd, Join, Queues, step_pair};
-use std::cell::RefCell;
-use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::event_ids::EV_SOUND_ALIAS;
-use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::PROTOCOL_V22;
-use vcod_common::net::{NetClient, NetEvent, NetState};
 
 const MAP: &str = "mp_kharkov";
 /// `vehicle_probe.rs` `RAM`, from the driver's placement.
@@ -70,36 +65,19 @@ fn ours(
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS + late_ms);
-    let (qa, qb) = (
-        Rc::new(RefCell::new(Queues::default())),
-        Rc::new(RefCell::new(Queues::default())),
-    );
+    let mut l = common::Lobby::new(sv, now);
     // The victim connects first, so he is client 0.
-    let mut ca = NetClient::start_with_qport(ClientEnd(qa.clone()), now, 0x2001);
-    let mut cb: Option<NetClient<ClientEnd>> = None;
-    let mut ja = Join::new("allies", "mosin_nagant_mp");
+    let victim_peer = l.add("allies", "mosin_nagant_mp");
     let weapon = if driver_team == "axis" {
         "kar98k_mp"
     } else {
         "mosin_nagant_mp"
     };
-    let mut jb = Join::new(driver_team, weapon);
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
     // Each holds the view his placement gave him, the driver from the use tap
     // on: the join's cmds, sent until then, keep the world view at 0.
-    let mut victim_hold = common::ProbeHold {
-        framed: true,
-        ..Default::default()
-    };
     // The use taps on the cmds that carried them, and the throttle on the cmds
     // his script clock put in `vehicle_probe.rs`'s drive step.
-    let mut hold = common::ProbeHold {
-        framed: true,
-        times: common::Cmds::parse(capture, "driver").times(),
-        ran: common::Cmds::parse(capture, "driver").ran(),
-        ..Default::default()
-    };
-    let driver_in = common::Cmds::parse(capture, "driver").inputs();
+    l.peers[victim_peer].replay(capture, "victim");
     // A capture that logs `mv=` gives the throttle as sent; an older one
     // takes it off the script clock.
     let driver_mv = common::Cmds::parse(capture, "driver").moves();
@@ -110,8 +88,6 @@ fn ours(
     );
     let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
     let throttle = throttle_ms(bail);
-    victim_hold.times = common::Cmds::parse(capture, "victim").times();
-    victim_hold.ran = common::Cmds::parse(capture, "victim").ran();
     // The placement shares the victim's spawn frame, and the cmds run at the
     // spawn point leave him moving (coduo-vehicles.md 11.6, "The first drop").
     let spawn_vel: Option<[f32; 3]> = capture
@@ -125,77 +101,50 @@ fn ours(
                 .collect();
             [v[0], v[1], v[2]]
         });
-    let victim_in = common::Cmds::parse(capture, "victim").inputs();
     let mut placed_at: Option<i64> = None;
     let mut sounds = Vec::new();
     let mut seen = std::collections::BTreeSet::new();
     for i in 0..3000i64 {
-        now += frame;
-        if cb.is_none() && i * common::FRAME_MS >= driver_late_ms {
-            cb = Some(NetClient::start_with_qport(
-                ClientEnd(qb.clone()),
-                now,
-                0x2002,
-            ));
+        l.now += Duration::from_millis(common::FRAME_MS as u64);
+        if l.peers.len() == 1 && i * common::FRAME_MS >= driver_late_ms {
+            let driver = l.add(driver_team, weapon);
+            l.peers[driver].replay(capture, "driver");
         }
         let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
         if since.is_some_and(|ms| ms as u64 >= ahead + AHEAD_MS) {
             break;
         }
-        if victim_hold.base.is_none() {
-            victim_hold.base = placed_yaw(sv.script_log(), "PROBE victim ").map(|y| [0.0, y, 0.0]);
-            if let (Some(_), Some(v)) = (victim_hold.base, spawn_vel) {
-                sv.test_set_client_velocity(0, v);
-            }
-        }
-        if hold.base.is_none() {
-            hold.base = placed_yaw(sv.script_log(), "PROBE place ").map(|y| [10.0, y, 0.0]);
-        }
-        let clients = [
-            Some((&mut ca, &mut victim_hold, true)),
-            cb.as_mut().map(|cb| (cb, &mut hold, false)),
-        ];
-        for (cl, h, is_victim) in clients.into_iter().flatten() {
-            if h.base.is_none() || cl.state() != NetState::Active {
-                if let Some(c) = cl.send_frame(&UserCmd::default()) {
-                    h.last = c.server_time;
+        for (k, p) in l.peers.iter_mut().enumerate() {
+            let is_victim = k == victim_peer;
+            if p.hold.base.is_none() {
+                let log = l.sv.script_log().iter().map(String::as_str);
+                let (head, pitch) = match is_victim {
+                    true => ("PROBE victim ", 0.0),
+                    false => ("PROBE place ", 10.0),
+                };
+                p.hold.base = common::placed(log, head, k).map(|at| [pitch, at.yaw, 0.0]);
+                if let (true, Some(_), Some(v)) = (is_victim, p.hold.base, spawn_vel) {
+                    l.sv.test_set_client_velocity(0, v);
                 }
+            }
+            let Some(mut cmds) = p.placed_cmds() else {
                 continue;
-            }
-            let mut cmds = h.cmds(cl, 0);
-            // Both clients' buttons, prone key and up move as their capture's
-            // `in=` changes set them.
-            let ins = if is_victim { &victim_in } else { &driver_in };
-            for c in &mut cmds {
-                let at = ins.partition_point(|(st, _)| *st <= c.server_time);
-                if let Some(&(_, (b, wb, up))) = at.checked_sub(1).map(|k| &ins[k]) {
-                    (c.buttons, c.wbuttons, c.up) = (b, wb, up);
-                }
-                if !is_victim && !driver_mv.is_empty() {
-                    (c.forward, c.right) = logged_move(&driver_mv, c.server_time);
-                } else if !is_victim {
-                    c.forward = script_forward(&driver_ms, &throttle, c.server_time);
+            };
+            if !is_victim {
+                for c in &mut cmds {
+                    (c.forward, c.right) = match driver_mv.is_empty() {
+                        false => logged_move(&driver_mv, c.server_time),
+                        true => (
+                            script_forward(&driver_ms, &throttle, c.server_time),
+                            c.right,
+                        ),
+                    };
                 }
             }
-            cl.send_cmds(&cmds);
+            p.cl.send_cmds(&cmds);
         }
-        let ea = if let Some(cb) = cb.as_mut() {
-            let (ea, eb) = step_pair(&mut sv, (&qa, &mut ca), (&qb, cb), now);
-            for e in eb {
-                if let NetEvent::ServerCommand(tokens) = e {
-                    jb.on_server_command(&tokens, cb, now);
-                }
-            }
-            ea
-        } else {
-            common::step_at(&mut sv, common::ADDR, &qa, &mut ca, now)
-        };
-        for e in ea {
-            if let NetEvent::ServerCommand(tokens) = e {
-                ja.on_server_command(&tokens, &mut ca, now);
-            }
-        }
-        if let Some(s) = ca.snapshots().newest() {
+        l.step(None);
+        if let Some(s) = l.peers[victim_peer].cl.snapshots().newest() {
             for (num, e) in &s.entities {
                 let i = |n: &str| e.field_i32(p, n);
                 if p.event_of(i("eType")) != Some(EV_SOUND_ALIAS) {
@@ -216,7 +165,7 @@ fn ours(
             }
         }
         if placed_at.is_none()
-            && sv
+            && l.sv
                 .script_log()
                 .iter()
                 .any(|l| l.starts_with("PROBE place "))
@@ -224,12 +173,12 @@ fn ours(
             placed_at = Some(i);
         }
     }
-    let mut out: Vec<String> = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.starts_with("PROBE "))
-        .map(|l| l.trim_end().to_string())
-        .collect();
+    let mut out: Vec<String> =
+        l.sv.script_log()
+            .iter()
+            .filter(|l| l.starts_with("PROBE "))
+            .map(|l| l.trim_end().to_string())
+            .collect();
     out.extend(sounds);
     if let Some(path) = std::env::var_os("RUNOVER_DUMP") {
         std::fs::write(path, out.join("\n")).expect("write RUNOVER_DUMP");
@@ -261,14 +210,6 @@ fn script_forward(ms: &[(i32, u64)], throttle: &std::ops::Range<u64>, st: i32) -
     } else {
         0
     }
-}
-
-/// The yaw of the first line opening `head` (`PROBE place <t> <n> <spot>
-/// <yaw>`).
-fn placed_yaw(log: &[String], head: &str) -> Option<f32> {
-    log.iter()
-        .find(|l| l.starts_with(head))
-        .and_then(|l| l.split_whitespace().last()?.parse().ok())
 }
 
 fn read(path: &str) -> String {

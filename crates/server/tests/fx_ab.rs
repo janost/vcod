@@ -78,45 +78,17 @@ fn run_ours(probe: &str) -> Option<(Vec<String>, Vec<String>)> {
     let q = Rc::new(RefCell::new(Queues::default()));
     let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001);
     let mut cap = ScriptedCapture::default();
-    let (start, mut seen, mut answered) = (now, None, Vec::new());
-    let mut main_menu = String::new();
+    let (start, mut seen) = (now, None);
+    let mut join = common::Join::new("allies", "m1carbine_mp");
     for _ in 0..RUN_MS / FRAME_MS {
         now += Duration::from_millis(FRAME_MS);
         let ms = now.duration_since(start).as_millis() as i64;
         let cmd = cap.cmd(ms, cl.snapshots().newest());
         cl.send_frame(&cmd);
-        let pending: Vec<Vec<u8>> = q.borrow_mut().to_server.drain(..).collect();
-        for pkt in pending {
-            sv.handle_packet(ADDR, &pkt, now);
-        }
-        sv.tick(now);
-        for (_, pkt) in sv.take_outgoing() {
-            q.borrow_mut().to_client.push_back(pkt);
-        }
-        for e in cl.pump_at(now) {
+        for e in common::step_at(&mut sv, ADDR, &q, &mut cl, now) {
             match e {
-                NetEvent::GamestateReady => answered.clear(),
-                NetEvent::ServerCommand(t) => match t.first().map(String::as_str) {
-                    Some("v") if t.get(1).map(String::as_str) == Some("g_scriptMainMenu") => {
-                        main_menu = t.get(2).cloned().unwrap_or_default();
-                    }
-                    Some("t") => {
-                        let Some(idx) = t.get(1).and_then(|t| t.parse::<i32>().ok()) else {
-                            continue;
-                        };
-                        let reply = if main_menu.starts_with("team_") {
-                            "allies"
-                        } else {
-                            "m1carbine_mp"
-                        };
-                        if !answered.contains(&idx) {
-                            let id = cl.server_id();
-                            cl.send_reliable(&format!("mr {id} {idx} {reply}"));
-                            answered.push(idx);
-                        }
-                    }
-                    _ => {}
-                },
+                NetEvent::GamestateReady => join.reset_menus(),
+                NetEvent::ServerCommand(t) => join.on_server_command(&t, &mut cl, now),
                 NetEvent::Dropped(r) => panic!("dropped at {ms} ms: {r}"),
                 _ => {}
             }

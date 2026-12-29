@@ -90,8 +90,8 @@ Joining:
   and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
   where retail lets a server write screenshots to disk. A forced
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
-  and stays after you leave, as retail's does. A mod's script menus and
-  `hud.menu` text show up.
+  and stays after you leave, as retail's does. A mod's script menus show
+  up, and its `hud.menu` lays out the HUD.
 - Takes the front end's menus and the configs of a pak that a server sent
   only on a server that uses it, where retail takes them from then on
   ([usage](../usage.md#paks-that-servers-sent)).
@@ -149,7 +149,8 @@ Playing:
 
 HUD and menus:
 
-- The HUD the stock `hud.menu` lays out: crosshair that opens with
+- The HUD the loaded `hud.menu` lays out, the stock file or a mod's:
+  crosshair that opens with
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
@@ -453,7 +454,7 @@ Server:
   `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
   `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
   `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script
