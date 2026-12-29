@@ -547,6 +547,10 @@ impl Cod4Hud {
             };
             self.draw_chat(l, &sp, at, now, &mut out);
         }
+        let red = self.damage.flash(now);
+        if red[3] > 0.0 {
+            out.push(quad(0.0, 0.0, size.0, size.1, red, "white".into(), false));
+        }
         let told = dvar("cg_drawSpectatorMessages").is_none_or(|v| v != "0");
         if board.is_none() && told {
             let lines = self.follow_lines(snap, in_menu, shell);
