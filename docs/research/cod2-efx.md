@@ -445,8 +445,8 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
   the smoke grenade weapon, the fireball the twelfth.
 
 vcod: `fx::sim::Clusters`, `FxSystem::preload`'s order, `Cod2Fx::level_effects`
-and `renderer::FxNames::Cod2`. It draws no refractive sprite apart, and takes
-the weapons from CS 7, which names the same ones.
+and `renderer::FxNames::Cod2`, `draw_list::run_sort` for the refractive ones.
+It takes the weapons from CS 7, which names the same ones.
 
 A stock smoke grenade (`fx/props/american_smoke_grenade.efx` running
 `fx/explosions/smoke_grenade.efx`) holds 261 live elements at its first
