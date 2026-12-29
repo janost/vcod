@@ -556,6 +556,11 @@ From `CG_EntityEvent` (0x1e4650). VERIFIED.
 | 158..160, 175..177 (fire) | `CG_FireWeapon`: a turret's flash on its barrel tag, a player's flash flagged for his gun's next draw, the brass (6.8) |
 | 162 `EV_EJECT_BRASS` | `CG_EjectWeaponBrass` (6.8) |
 
+`FxScheduler::PlayEffect` with a forward and an up plays on the axis
+(forward, forward x up, up), so the second one points right. With a forward
+alone it takes `MakeNormalVectors`', with neither world z, x and y. VERIFIED
+(Mac 0x6178e, 0x61802, 0x61862; `CoD2MP_s.exe` 0x4995c0 for the first).
+
 The weapon's explosion is the weapon file's `projExplosionEffect`:
 `CG_RegisterWeapon` (0x1d85cc) registers def +0x394 into `cg_weapons
 +0x164`. VERIFIED (the store; the key's offset is `weapon::FIELDS`'s).
