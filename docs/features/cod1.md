@@ -138,6 +138,8 @@ Playing:
   rolls the view, springs back and clears on a respawn. A hit kicks the
   view along its direction, a landing dips it, and `earthquake` or a
   mounted MG's fire shakes it, on retail's curves.
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Mounted MG42s draw their fire anim and flash. On the gun the view rides
   `tag_player`, a hit still kicks it, and the crosshair becomes the gun's
   reticle. On 1.5 the view is held inside the gun's arcs, the gun turns

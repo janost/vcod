@@ -4,6 +4,7 @@
 use super::*;
 use crate::redraw::Tick;
 use vcod_common::fguard;
+use vcod_common::net::flags::PM_DEAD;
 use vcod_common::net::msg::{EsField, PsField};
 
 impl App {
@@ -91,6 +92,7 @@ impl App {
             mut feet_z,
             render_time,
             intermission_roll,
+            death,
         } = cx.pose(
             prof, r, net, cam, input, world, scene, clock, drawn_pos, seat_frac, viewer,
         );
@@ -120,7 +122,7 @@ impl App {
             &mut view_lean,
         );
 
-        let (view_roll, shock) = cx.view(
+        let (view_roll, in_water, shock) = cx.view(
             tick,
             viewer,
             prof,
@@ -144,6 +146,7 @@ impl App {
             feet_z,
             render_time,
             intermission_roll,
+            death,
             seat_now,
             &predicted,
             &view_ps,
@@ -341,6 +344,13 @@ impl App {
             net.send_reliable(&format!("fdc {n}"));
         }
 
+        let (fov, aspect) = match render_time.filter(|_| in_water) {
+            Some(now) => camera::water_sway(fov, aspect, now),
+            None => (fov, aspect),
+        };
+        if let Some(d) = vm {
+            d.fov_x = fov;
+        }
         renderer::Frame {
             view_proj: camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov, aspect),
             eye: cam.pos,
@@ -348,6 +358,7 @@ impl App {
             up: Vec3::Z,
             time: shader_clock(net, render_time, time),
             fov_x: fov,
+            aspect,
             cull,
             hud_lines: Vec::new(),
         }
@@ -454,6 +465,8 @@ struct Posed {
     render_time: Option<i32>,
     /// The snapshots' `viewangles[2]`, radians.
     intermission_roll: f32,
+    /// A dead player's `viewangles` and the yaw to his killer.
+    death: Option<([f32; 3], f32)>,
 }
 
 /// The App fields the live frame's steps use, borrowed apart from the mode and the renderer.
@@ -520,6 +533,7 @@ impl LiveCx<'_> {
         // takes none (cgame 0x30033413).
         let mut view_lean = 0.0;
         let mut intermission_roll = 0.0;
+        let mut death = None;
         // The drawn origin's height, under which
         // the eye never goes (cgame 0x30032de5).
         let mut feet_z = None;
@@ -534,6 +548,11 @@ impl LiveCx<'_> {
         {
             let ps = play::view::interpolated_ps(p, a, b, render_time);
             let view_angles = ps.viewangles(p).map(camera::wrap180);
+            // `cg.renderingThirdPerson` (cgame 0x30033d39) reads `cg.nextSnap`; the newest snapshot
+            // may have him alive again, and the predicted eye is that one's.
+            if ps.get(p, PsField::PmType) >= PM_DEAD && pm_type >= PM_DEAD {
+                death = Some((view_angles, ps.arrays.stats[1] as f32));
+            }
             let f = fguard::clamp(
                 (Msec::from_raw(render_time) - a.server_time) as f32
                     / (b.server_time - a.server_time).max(1) as f32,
@@ -647,6 +666,7 @@ impl LiveCx<'_> {
             feet_z,
             render_time,
             intermission_roll,
+            death,
         }
     }
 
@@ -870,10 +890,11 @@ impl LiveCx<'_> {
         feet_z: Option<f32>,
         render_time: Option<i32>,
         intermission_roll: f32,
+        death: Option<([f32; 3], f32)>,
         seat_now: Option<Seated>,
         predicted: &Option<play::predict::PredictedView>,
         view_ps: &Option<play::view::ViewPs>,
-    ) -> (f32, play::shock::ShockFrame) {
+    ) -> (f32, bool, play::shock::ShockFrame) {
         let Tick { dt, .. } = *tick;
         let Viewer {
             p,
@@ -882,6 +903,7 @@ impl LiveCx<'_> {
             ..
         } = viewer;
         prof.next(frame_prof::Stage::Vm);
+        let ps_eye = cam.pos;
         view.step_recoil(weapons, view_ps.as_ref(), render_time);
         // Next frame's cmds carry this kick, as
         // `CL_FinishMove` reads last frame's syscall 0x56.
@@ -1085,7 +1107,14 @@ impl LiveCx<'_> {
                 }
             }
         }
+        if let Some((angles, yaw)) = death {
+            let (at, angles) = play::view::death_view(ps_eye, angles, yaw, world);
+            let [pitch, yaw, roll] = angles.map(f32::to_radians);
+            cam.pos = at;
+            (cam.pitch, cam.yaw, view_roll) = (-pitch, yaw, roll);
+        }
         cam.pos = play::view::above_water(p, pm_type, cam.pos, world);
+        let in_water = world.point_contents(cam.pos) & collision::CONTENTS_WATER != 0;
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {
@@ -1158,7 +1187,7 @@ impl LiveCx<'_> {
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
         r.set_screen_blend(shock.blend_ms);
-        (view_roll, shock)
+        (view_roll, in_water, shock)
     }
 
     /// The view weapon, the listener and the muzzles, then the effects' step.

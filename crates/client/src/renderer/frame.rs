@@ -421,7 +421,7 @@ impl Renderer {
             forced: self.lod_force,
             ..model::LodView::new(
                 frame.fov_x,
-                crate::camera::fov_y(frame.fov_x, self.aspect()),
+                crate::camera::fov_y(frame.fov_x, frame.aspect),
                 self.lod_cvars.0,
                 self.lod_cvars.1,
             )
@@ -1405,7 +1405,7 @@ impl Renderer {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
-            crate::camera::fov_y(frame.fov_x, self.aspect()),
+            crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
@@ -1915,7 +1915,7 @@ impl Renderer {
                     }
                     (None, None) => GpuLightSet::default(),
                 };
-                let uniform = vm_uniform(draw.transform, draw.fov_x, self.aspect());
+                let uniform = vm_uniform(draw.transform, draw.fov_x, frame.aspect);
                 self.queue.write_buffer(
                     &self.vm_pass.uniform_buf,
                     0,
