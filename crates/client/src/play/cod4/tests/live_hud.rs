@@ -328,6 +328,7 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
             .hud
             .texture_of("compass_radarline")
             .expect("the sweep's line");
+        assert!(line.starts_with(crate::hud::ADDITIVE), "{line}");
         if f.both && !seen.given && f.level > 9000 {
             seen.given = true;
             f.tx.send((

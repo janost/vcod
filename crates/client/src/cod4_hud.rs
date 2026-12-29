@@ -288,6 +288,10 @@ impl Cod4Hud {
         if self.level_gamestates != s.gamestate_count() {
             self.level_gamestates = s.gamestate_count();
             self.new_level();
+            for i in h::CS_CODINFO..h::CS_CODINFO_VALUE {
+                let name = self.configstring(s, i).to_ascii_lowercase();
+                self.dvars.remove(&name);
+            }
         }
         for text in std::mem::take(&mut self.notices) {
             self.push_message(0, &text, now, size);
@@ -336,6 +340,11 @@ impl Cod4Hud {
                 }
                 Command::ConfigString(i, v) => {
                     self.counts.config_strings += 1;
+                    let values = h::CS_CODINFO_VALUE..2 * h::CS_CODINFO_VALUE - h::CS_CODINFO;
+                    if values.contains(&i) {
+                        let name = self.configstring(s, i + h::CS_CODINFO - h::CS_CODINFO_VALUE);
+                        self.dvars.remove(&name.to_ascii_lowercase());
+                    }
                     self.cs.insert(i, v);
                 }
                 Command::Dvars(d) => {
@@ -479,7 +488,15 @@ impl Cod4Hud {
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
+        // Its items hide under the location selector.
+        let compass = l
+            .script_menus
+            .get(h::COMPASS_MENU)
+            .and_then(|m| m.layout.as_ref());
+        if let Some(v) = view
+            && shown(h::COMPASS_MENU)
+            && compass.is_some_and(|x| x.items.iter().any(|it| it.visible(&env)))
+        {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
@@ -505,7 +522,7 @@ impl Cod4Hud {
             self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).
-        self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
+        self.draw_fullscreen_map(l, s, &env, (shell, now), view, &sp, &mut out);
         for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
             let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
             if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
@@ -530,7 +547,12 @@ impl Cod4Hud {
             };
             self.draw_chat(l, &sp, at, now, &mut out);
         }
-        if board.is_none() {
+        let red = self.damage.flash(now);
+        if red[3] > 0.0 {
+            out.push(quad(0.0, 0.0, size.0, size.1, red, "white".into(), false));
+        }
+        let told = dvar("cg_drawSpectatorMessages").is_none_or(|v| v != "0");
+        if board.is_none() && told {
             let lines = self.follow_lines(snap, in_menu, shell);
             self.draw_follow(l, &lines, &sp, &mut out);
         }
@@ -548,8 +570,13 @@ fn image_of(l: &Loaded, material: &str) -> Option<String> {
     if material.eq_ignore_ascii_case("white") {
         return Some("white".into());
     }
-    let img = l.images.get(&material.to_ascii_lowercase())?;
-    Some(format!("images/{img}.iwi"))
+    let name = material.to_ascii_lowercase();
+    let img = l.images.get(&name)?;
+    let blend = match l.additive.contains(&name) {
+        true => crate::hud::ADDITIVE,
+        false => "",
+    };
+    Some(format!("{blend}images/{img}.iwi"))
 }
 
 pub(crate) fn quad(

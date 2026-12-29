@@ -117,6 +117,12 @@ pub(crate) fn sweep_texture(map: &MapAxes, progress: f32, view: [f32; 2]) -> f32
     line.east_of(view) / COMPASS_RANGE / LINE_THICKNESS + 0.5
 }
 
+/// The texture's S at the full map's west and east edges (`iw3mp.exe` 0x42a521).
+pub(crate) fn map_sweep(map: &MapAxes, progress: f32) -> [f32; 2] {
+    let west = SweepLine::new(map, progress).east_of(map.corner) / map.extent[0];
+    [west, west + 1.0].map(|s| s / MAP_LINE_THICKNESS + 0.5)
+}
+
 /// One client's state as the snapshot's client list gives it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(crate) struct Info {
@@ -685,6 +691,10 @@ mod tests {
                 k += 1;
             }
         }
+        // the full map: half way the line stands in its middle, 0.15 wide (0x42a521)
+        let [west, east] = map_sweep(&m, 0.5);
+        assert!((west + east - 1.0).abs() < 1e-3, "{west} {east}");
+        assert!((east - west - 1.0 / 0.15).abs() < 1e-3, "{west} {east}");
     }
 
     /// Client 5, a teammate.

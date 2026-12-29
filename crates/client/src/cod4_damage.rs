@@ -25,6 +25,8 @@ const ICON_W: f32 = 128.0;
 const ICON_H: f32 = 64.0;
 const ICON_OFFSET: f32 = 128.0;
 const ICON_MS: i32 = 2000;
+/// 0x445f4a.
+const FLASH_MS: i32 = 500;
 /// The icons' material.
 pub(crate) const HIT_DIRECTION: &str = "hit_direction";
 /// `damageYaw` and `damagePitch` both 255: a hit from no direction.
@@ -158,6 +160,8 @@ pub(crate) struct Cod4Damage {
     rng: vcod_common::rng::MsvcRand,
     /// The view's and gun's kick of the last hit (`play::cod4_kick`).
     kick: vcod_cod4::pmove::aim::DamageKick,
+    /// When the last hit's flash is over.
+    flash_end: i32,
     /// The view the next hit is measured against (pitch, yaw).
     view: [f32; 2],
 }
@@ -171,7 +175,7 @@ impl Cod4Damage {
             .iter()
             .filter(|s| s.server_time > Msec::from_raw(after))
         {
-            self.take(snap);
+            self.take(snap, now);
         }
         if let Some(newest) = snaps.last() {
             self.health = health_frac(newest);
@@ -184,7 +188,7 @@ impl Cod4Damage {
 
     /// A respawn on the first snapshot or on a new spawn, else a hit on a new `damageEvent` with a
     /// `damageCount` (`CG_DamageFeedback`, 0x445d00).
-    fn take(&mut self, snap: &Snapshot) {
+    fn take(&mut self, snap: &Snapshot, now: i32) {
         let ps = &snap.ps;
         let word = |n: &str| ps.get(n).unwrap_or(0);
         let seen = Seen {
@@ -205,6 +209,7 @@ impl Cod4Damage {
         let (yaw, pitch) = (word("damageYaw"), word("damagePitch"));
         let time = snap.server_time.raw();
         self.kick = crate::play::cod4_kick::damage_kick(count, yaw, pitch, self.view, time);
+        self.flash_end = now + FLASH_MS;
         if (yaw, pitch) != NO_DIRECTION {
             self.mark(snap.server_time.raw(), yaw);
         }
@@ -237,6 +242,18 @@ impl Cod4Damage {
     /// The last hit's kick (cod4-client-view.md 14.2).
     pub(crate) fn kick(&self) -> vcod_cod4::pmove::aim::DamageKick {
         self.kick
+    }
+
+    /// The red over the whole screen (`iw3mp.exe` 0x42c600): the hit's pitch kick, 5 at most, fading
+    /// over its half second.
+    pub(crate) fn flash(&self, now: i32) -> [f32; 4] {
+        let left = (self.flash_end - now).max(0) as f32 / FLASH_MS as f32;
+        [
+            0.2,
+            0.0,
+            0.0,
+            (self.kick.pitch * left).abs().min(5.0) / 5.0 * 0.7,
+        ]
     }
 
     /// The eight slots, what the live gate reads.
@@ -407,7 +424,17 @@ mod tests {
             !starts.contains(&1100) && starts.contains(&1300),
             "{starts:?}"
         );
-        assert_eq!(hit(1400, 12, 30, 0, 0, 2).0, 0, "a respawn");
+        let respawned = hit(1400, 12, 30, 0, 0, 2);
+        assert_eq!(respawned.0, 0, "a respawn");
+        assert_eq!(respawned.1.flash(1400)[3], 0.0, "a respawn");
+        // The flash is the pitch's: 6 from behind, none from the side.
+        let behind = hit(1410, 13, 30, 0, 0, 2).1;
+        let red = |d: &Cod4Damage, t| (d.flash(t)[3] * 100.0).round();
+        assert_eq!(
+            [1410, 1660, 1910].map(|t| red(&behind, t)),
+            [70.0, 42.0, 0.0]
+        );
+        assert!(red(&first, 1100) < 2.0);
 
         let icon = *first.icons().iter().find(|i| i.ms > 0).unwrap();
         let hit_yaw = 64.0 / 255.0 * 360.0;

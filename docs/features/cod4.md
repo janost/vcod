@@ -259,8 +259,8 @@ The weapon byte is the client's own pick
 - Weapon HUD: the clip as bullets, weapon name, offhand icons and
   counts, a low clip's red pulse, a low reserve in red. The action slots
   (night vision, grenade launcher, earned hardpoints).
-- Low-health overlay and hit direction icons (19), the night vision
-  goggles overlay (25), cursor hints with key names (20), grenade
+- Low-health overlay, red flash and direction icon of a hit (19), the night
+  vision goggles overlay (25), cursor hints with key names (20), grenade
   indicators (21), mantle, hold breath and invalid command hints, XP and
   score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
