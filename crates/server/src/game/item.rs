@@ -34,6 +34,8 @@ pub struct ItemState {
     /// for a script spawn still to fall, 0 for a drop in the air and for a
     /// swap's drop, which never lands (docs/research/cod11-items.md 12.6).
     pub ground: i32,
+    /// `spawnflags & 1` at the spawn: CoD2's `G_RunItem` never drops it (0x8107e20).
+    pub hangs: bool,
     /// `s.pos` while it is not stationary, which is what `G_RunItem` flies;
     /// `None` at rest, where the wire carries the `origin` field.
     pub pos: Option<Trajectory>,
@@ -174,6 +176,7 @@ pub fn attach(host: &mut GameHost, id: EntId, index: usize) {
             dropped: false,
             taken: false,
             ground: ENTITYNUM_WORLD as i32,
+            hangs: false,
             pos: None,
             apos: None,
             clipmask: 0,
@@ -196,6 +199,7 @@ pub fn spawn_in_place(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize,
     let _ = host.set_field(cx, id, angles, Value::Vector([0.0, 0.0, roll]));
     if let Some(i) = host.ents.get_mut(id).and_then(|e| e.item.as_mut()) {
         i.ground = if suspended { 0 } else { ENTITYNUM_NONE as i32 };
+        i.hangs = suspended;
     }
     link(host, cx, id, CONTENTS_ITEM);
 }
@@ -414,16 +418,18 @@ pub fn run_item(host: &mut GameHost, cx: &mut Cx, id: EntId, now_ms: i32) -> boo
     {
         // `flags` 0x1000, which both the pickup and `ScrCmd_Hide` set (section 14.3).
         st.nodraw = st.taken || host.ents.get(id).is_some_and(|e| e.hidden());
-        if st.ground == ENTITYNUM_NONE as i32 && st.pos.is_none_or(|p| p.tr_type != TR_GRAVITY) {
-            let base = st
-                .pos
-                .map_or_else(|| host.vec_field(cx, id, "origin"), |p| p.base);
+        // CoD2's lets go of ground that moves too, and starts from rest (0x8107df2..0x8107e6a).
+        let own = host.profile.items.own_flight;
+        let loose =
+            st.ground == ENTITYNUM_NONE as i32 || own && host.moves(st.ground as u32, now_ms);
+        if loose && !(own && st.hangs) && st.pos.is_none_or(|p| p.tr_type != TR_GRAVITY) {
+            let from = st.pos.filter(|_| !own);
             st.pos = Some(Trajectory {
                 tr_type: TR_GRAVITY,
                 tr_time: now_ms,
                 tr_duration: 0,
-                base,
-                delta: st.pos.map_or(Vec3::ZERO, |p| p.delta),
+                base: from.map_or_else(|| host.vec_field(cx, id, "origin"), |p| p.base),
+                delta: from.map_or(Vec3::ZERO, |p| p.delta),
             });
         }
         if let (Some(mut pos), Some(world)) = (st.pos, world.as_deref()) {
@@ -660,12 +666,13 @@ pub enum DropAt {
     /// `dropItem`'s: launched off the dropper, from `tag` on its model.
     Thrown { tag: String },
     /// `Drop_Weapon` with no tag, then put at rest where the item it was swapped for lay. UO does
-    /// that only for a dropped item (`from_drop`); off a placed one the drop goes on the floor
-    /// under its launch, or flies on (coduo-diff.md 12.1).
+    /// that only for a dropped item; off a placed one the drop goes on the floor under its launch,
+    /// or flies on (coduo-diff.md 12.1). CoD2's takes the ground and the hanging of `taken` too
+    /// (cod2-combat.md 6.3).
     Swap {
         origin: [f32; 3],
         angles: [f32; 3],
-        from_drop: bool,
+        taken: ItemState,
     },
 }
 
@@ -723,6 +730,7 @@ pub(crate) fn launch(
             dropped: true,
             taken: false,
             ground: 0,
+            hangs: false,
             pos: Some(Trajectory {
                 tr_type: TR_GRAVITY,
                 tr_time: now,
@@ -962,10 +970,10 @@ pub fn launch_weapon(
         DropAt::Swap {
             origin,
             angles,
-            from_drop,
+            taken,
         } => {
             let id = launch_off(host, cx, slot, d.weapon as usize)?;
-            let rest = if *from_drop || !host.defs.proto.is_uo() {
+            let rest = if taken.dropped || !host.defs.proto.is_uo() {
                 Some((*origin, Some(*angles)))
             } else {
                 swap_floor(host, cx, id).map(|o| (o, None))
@@ -977,8 +985,12 @@ pub fn launch_weapon(
                     let atom = cx.intern_folded("angles");
                     host.set_field(cx, id, atom, Value::Vector(angles))?;
                 }
+                let own = host.profile.items.own_flight;
                 if let Some(i) = host.ents.get_mut(id).and_then(|e| e.item.as_mut()) {
                     i.pos = None;
+                    if own {
+                        (i.ground, i.hangs) = (taken.ground, taken.hangs);
+                    }
                 }
             }
             id
@@ -1275,7 +1287,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
         let at = DropAt::Swap {
             origin,
             angles,
-            from_drop: state.dropped,
+            taken: state,
         };
         launch_weapon(host, cx, slot, d, at)
             .inspect_err(|e| {
@@ -1597,7 +1609,7 @@ mod tests {
             let at = DropAt::Swap {
                 origin: [826.0, 2274.0, -22.8],
                 angles: [0.0, 270.0, 90.0],
-                from_drop: false,
+                taken: host.ents.get(id).unwrap().item.unwrap(),
             };
             (id, launch_weapon(&mut host, cx, 3, d, at).unwrap())
         });

@@ -17,6 +17,7 @@ use vcod_common::collision::{
 };
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld, body_trace};
 
+use super::registry::weapon_at;
 use super::sim::FxQuad;
 use vcod_common::net::flags::{EF_FIRING, ET_PLAYER};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_WORLD};
@@ -1381,9 +1382,30 @@ fn colour(kind: Kind, frac: f32, halve: bool) -> [f32; 4] {
     }
 }
 
-/// This frame's nozzles on a United Offensive connection: each body whose
-/// `eFlags` firing bit is up with a `gas` weapon in hand, at its muzzle, the
-/// view's for the ridden body.
+/// Weapon `w` of configstring 7 is a flamethrower.
+fn gas(weapons: &[Option<WeaponDef>], w: i32) -> bool {
+    weapon_at(weapons, w).is_some_and(|d| d.weapon_type == "gas")
+}
+
+/// The bodies of `snap` whose `eFlags` firing bit is up with a `gas` weapon in hand (UO alone has
+/// one).
+pub fn burning<'a>(
+    p: &'a Cod1Wire,
+    snap: &'a Snapshot,
+    weapons: &'a [Option<WeaponDef>],
+) -> impl Iterator<Item = u32> + 'a {
+    (snap.entities.iter())
+        .filter(|(_, ent)| {
+            p.is_uo()
+                && ent.get(p, EsField::EType) == ET_PLAYER
+                && ent.get(p, EsField::EFlags) & EF_FIRING != 0
+                && gas(weapons, ent.get(p, EsField::Weapon))
+        })
+        .map(|(&num, _)| num)
+}
+
+/// This frame's nozzles on a United Offensive connection: each of the
+/// [`burning`] bodies at its muzzle, the view's for the ridden body.
 pub fn nozzles(
     p: &Cod1Wire,
     snap: &Snapshot,
@@ -1394,12 +1416,6 @@ pub fn nozzles(
     if !p.is_uo() {
         return Vec::new();
     }
-    let gas = |w: i32| {
-        usize::try_from(w)
-            .ok()
-            .and_then(|w| weapons.get(w)?.as_ref())
-            .is_some_and(|d| d.weapon_type == "gas")
-    };
     let mut out = Vec::new();
     let mut add = |owner: u32, key: u32, own_view: bool| {
         if let Some(&(pos, dir)) = muzzles.get(&key) {
@@ -1418,18 +1434,12 @@ pub fn nozzles(
     let ridden = u32::try_from(ps_client).ok();
     if let Some(own) = ridden
         && snap.ps.get(p, PsField::EFlags) & EF_FIRING != 0
-        && gas(snap.ps.get(p, PsField::Weapon))
+        && gas(weapons, snap.ps.get(p, PsField::Weapon))
     {
         add(own, own, true);
     }
-    for (&num, ent) in &snap.entities {
-        if Some(num) != ridden
-            && ent.get(p, EsField::EType) == ET_PLAYER
-            && ent.get(p, EsField::EFlags) & EF_FIRING != 0
-            && gas(ent.get(p, EsField::Weapon))
-        {
-            add(num, num, false);
-        }
+    for num in burning(p, snap, weapons).filter(|&n| Some(n) != ridden) {
+        add(num, num, false);
     }
     out
 }

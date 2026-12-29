@@ -329,6 +329,14 @@ VERIFIED (0x32624c 20, 0x326250 0.00065, 0x326254 19).
 - Without `evenDistribution` each spawn draws its delay; under 1 ms it
   spawns at once, else it is scheduled. With it, spawn `i` is delayed
   `(int)(i * |delayMax - delayMin| / count)` ms, the near end not added.
+- Seeds: `FX_AdjustTime` sets `theFxHelper +0xf4` to `cg.time`, and each
+  `FxHelper::GetSeed` (0xab0b6) multiplies it by 0x369d035. A play seeds
+  `flrand` with one, and each scheduled element keeps one more (plus 0x369d035
+  times its primitive's index) and seeds with it when it falls due. So a demo
+  played twice draws the same cloud. VERIFIED (the instructions; the seeds of a
+  smoke grenade played at 18050 give the weights read out of the client). vcod
+  draws from a stream of its own: its clouds match retail's in spread, not puff
+  for puff.
 
 ### 4.2 A particle's spawn
 
@@ -341,13 +349,23 @@ VERIFIED.
 
 ### 4.3 Motion
 
-`Particle::IntegrateTotalVelocity` (0xa25fc) places a particle at its
-spawn origin plus `(I1(t) + I2(t)) * life_s` plus `gravity * s^2` on world
-z. `I1` and `I2` are the velocity and velocity2 channels' integrals to the
-life fraction `t`, blended and scaled as in 2.3, turned onto the effect
-axis unless `absoluteVel` / `absoluteVel2` keeps them in world space; `s`
-is the age in seconds. VERIFIED (`IntegrateVelocity` 0xa20b4 multiplies by
-`life_ms * 0.001`; the gravity term has no half).
+`Particle::UpdateOrigin` (0xa47f0; `CoD2MP_s.exe` 0x495b50 has the sum) moves
+a particle by `frame_ms * 0.001` times `GetTotalVelocity` (0xa3e5e) at its age:
+velocity and velocity2 at the life fraction, blended and scaled as in 2.3 and
+turned onto the effect axis unless `absoluteVel` / `absoluteVel2` keeps them in
+world space, plus `gravity * s` on world z (`s` the age in seconds), plus what
+an impact left (+0xc4). VERIFIED. So gravity is an acceleration, and a particle
+has fallen `gravity / 2 * s^2`.
+
+VERIFIED (live, the elements read out of the retail client's memory at 0x5d767c
+and 0x5d7680 in two demos on mp_carentan, 474 of a smoke grenade's followed 8 s
+and longer): with each element's own draws this path ends within 1.2 units of
+retail's on z. With `gravity * s^2` it is up to 503 low.
+
+`Particle::IntegrateTotalVelocity` (0xa25fc) does add `gravity * s^2`, on top of
+`(I1(t) + I2(t)) * life_s` (the channels' integrals). The spawn calls it alone,
+for an element that starts late (4.1), and scales its result once more by the
+lateness in seconds, so next to nothing is left of it. VERIFIED (0x5b08e).
 
 Under `axisFromSphere` the axis is the spread's: on a sphere
 `MakeNormalVectors` of the offset's direction, on a cylinder the direction
@@ -933,8 +951,7 @@ position as 2.3 and 4.3 give them, and the atlas cell as 4.4.
 
 vcod's own approximations:
 
-- A bounced physics particle leaves the integral and falls under twice its
-  gravity.
+- A bounced physics particle leaves its velocity curves and keeps its gravity.
 - `wind`, the `org2*` flags, `frustumCull` and the far-plane flags are not read.
 - `useRandomLength` draws a weight though retail draws none.
 - `CameraShake` is a debug log, as retail's empty `FxHelper::CameraShake`

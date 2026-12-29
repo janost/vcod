@@ -131,5 +131,14 @@ playerConnect()
 	phase("unlinked");
 	slab moveX(-24, 1);
 	wait 1.3;
+
+	// The slab written away from under the gun, alone and with a move that goes nowhere.
+	low = slab.origin - (0, 0, 30);
+	phase("written");
+	slab.origin = low;
+	wait 0.5;
+	phase("dropped");
+	slab moveTo(low, 0.05);
+	wait 0.8;
 	phase("done");
 }

@@ -77,6 +77,8 @@ pub(super) enum Depth {
     /// The prepass writing `floatZ` too (cod4-client-perf.md 35).
     FloatZ,
     Equal,
+    /// The frame's point lights over the first stage (`EntStageDraw::points`).
+    Points,
 }
 
 /// Before the first entity or view weapon surface, so the copy holds the world

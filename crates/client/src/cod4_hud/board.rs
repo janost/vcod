@@ -111,6 +111,7 @@ impl Cod4Hud {
         let host = gs
             .and_then(|g| crate::play::cod4::info_value(g.configstring(0), "sv_hostname"))
             .unwrap_or_default();
+        let address = s.server();
         let mut inputs = crate::cod4_scoreboard::Inputs {
             scores,
             snap,
@@ -118,6 +119,7 @@ impl Cod4Hud {
             grid_width: sp.real_size[0] / sp.virtual_to_real[0],
             fade,
             host_name: host,
+            address: address.map_or_else(|| localize("CGAME_LISTENSERVER"), |a| a.to_string()),
             configstring: &cs,
             dvar: &dvar,
             localize: &localize,
@@ -333,7 +335,15 @@ mod tests {
             texts.iter().filter(|t| t.0 == "( 1 )").count() == 2,
             "{texts:?}"
         );
-        for h in ["Score", "Kills", "Assists", "Deaths", "Ping"] {
+        // A capture has no server.
+        for h in [
+            "Score",
+            "Kills",
+            "Assists",
+            "Deaths",
+            "Ping",
+            "Listen Server",
+        ] {
             at(h);
         }
         let pics = board
@@ -341,6 +351,29 @@ mod tests {
             .filter(|p| matches!(p, crate::cod4_scoreboard::Piece::Pic { .. }))
             .count();
         assert!(pics >= 4, "{board:?}");
+        // The board's menu: not beside the script menu a match ends with, nor on a server that
+        // precaches none (cod4-hud.md 23).
+        let shell = Shell::cod4();
+        let menu = |s: &Cod4Session| {
+            use vcod_cod4::menuexp::Env;
+            let drawn = hud.build(s, (1280.0, 960.0), 0, None, &shell).len();
+            (hud.env(s, 0, &shell).menu_open("scoreboard"), drawn)
+        };
+        let (defs, tables) = hud.script_menus().unwrap();
+        s.menus.set_defs(defs.clone(), tables.clone());
+        let gs = s.gamestate().unwrap().clone();
+        let slot = |name| crate::play::cod4_menus::menu_slot(&gs, name).unwrap();
+        let (open, with_menu) = menu(&s);
+        assert!(open);
+        let popup = format!("t {}", slot("popup_unlock"));
+        s.menus.command(popup.as_bytes(), &gs);
+        assert!(!menu(&s).0, "beside popup_unlock");
+        s.menus.command(b"u", &gs);
+        assert_eq!(menu(&s), (true, with_menu));
+        let precached = crate::play::cod4_menus::CS_SCRIPT_MENUS + slot("scoreboard");
+        s.set_configstring_for_test(precached, "");
+        let (open, without) = menu(&s);
+        assert!(!open && without < with_menu, "{without} of {with_menu}");
         assert!(quads > 100, "{quads}");
     }
 }

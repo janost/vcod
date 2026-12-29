@@ -95,7 +95,7 @@ impl FlameProbe {
             (Some((r, scene)), Some(fs)) => {
                 let view = || SnapView { snap, own: None };
                 let t = snap.server_time.raw();
-                let built = build_instances(
+                let mut built = build_instances(
                     scene,
                     (view(), view(), 1.0),
                     t,
@@ -108,6 +108,8 @@ impl FlameProbe {
                     r,
                     p,
                 );
+                let needed = std::collections::HashSet::new();
+                scene.finish_bodies(fs, p, (snap, own), None, &needed, &mut built);
                 built.muzzles
             }
             _ => eye_muzzles(p, snap),

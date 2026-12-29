@@ -1170,9 +1170,12 @@ against `ext^2` with `cross = delta.j c.k - delta.k c.j` and
 `ext = h.k span.j + h.j span.k` for (j, k) = (y, z), (z, x), (x, y): the
 separating-axis test of the segment against the box on the axes
 `delta x e_i`, in doubled units. 1.1d keeps every product and both sums on
-the stack and stores only `c`, `h` and the span (its `fsts` of the cross
-term at 0x8054dde is not read back); 1.5b and UO store the cross term
-(-0x48, -0x44, -0x40) and the extent sum (-0x6c) of each. INFERRED, off the
+the stack (its `fsts` of the cross term at 0x8054dde is not read back). Of
+`c` it reads back x and y (-0x68, -0x6c), each rounded once, and holds z
+unrounded; of `h` only y (-0x64) is rounded, of the span x and y (-0x70,
+-0x74). The sums `end + start` and `hi + lo` are never rounded. 1.5b and UO
+store both sums of `c`, all of `h` and the span, the cross term (-0x48,
+-0x44, -0x40) and the extent sum (-0x6c) of each. INFERRED, off the
 branches: an axis that has `cross^2 > ext^2` returns 0, and a pass of all
 three returns 1.
 
@@ -1185,12 +1188,19 @@ return on every call, the trace's bounds are the segment's own box and the
 delta is `end - start` rounded once. The sample does not tell the stored
 cross terms from kept ones, nor the strict test from `>=`.
 
+VERIFIED, gdb on retail 1.1d (2026-12-29, `client-probes/probe_leaforder` on
+mp_brecourt and mp_carentan, 115 calls): the listing's sums give the return
+on every call. Rounding `end + start` and `hi + lo` first parts on two: the
+corner touch of bsp-ibsp59-format.md, "Two surfaces in one place", which
+retail passes, and a drop along the edge of a flat partition, which it
+fails. Both are the last lines of `pointarm-1.1.txt`.
+
 vcod: `terrain::segment_bounds_meet` runs the arm for a point trace's
 terrain partitions and patches, with 1.5b's and UO's stores under
 `Arith::Stored` (`terrain::tests::the_point_arm_returns_what_retail_returned`
-replays both fixtures). INFERRED, from the geometry: a segment the arm
-rejects misses the box, so no clip it skips could have hit, and the arm
-moves no answer, only work.
+replays both fixtures). A segment the arm rejects misses the box, but for a
+touch: there the build's rounding decides whether the partition is clipped,
+and with it which of two triangles that meet at the corner a round reads.
 
 VERIFIED, `cod_lnxded`, a patch record's bounds: the patch branch of
 `CM_LoadMap` hands the same `record + 0xc` to `CM_GeneratePatchCollide`

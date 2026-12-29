@@ -1,7 +1,7 @@
 //! `probe_scriptmodel.gsc` on ours against retail `cod2_lnxded` 1.3
 //! (`crates/cod2/tests/fixtures/scriptmodel/sherman.txt`): a spawned
 //! `script_model`'s collision met by `bulletTrace`, a surface at a time
-//! (cod2-combat.md 2.4.2).
+//! (cod2-combat.md 2.4.2). And the script traces on the maps.
 
 use std::rc::Rc;
 
@@ -31,12 +31,15 @@ struct Row(String, bool, f32, [f32; 3], [f32; 3]);
 impl Row {
     /// As retail's `r`, to what a model's clip is known to.
     fn near(&self, r: &Row) -> bool {
-        let near = |a: [f32; 3], b: [f32; 3], tol: f32| (0..3).all(|i| (a[i] - b[i]).abs() <= tol);
         (&self.0, self.1) == (&r.0, r.1)
             && (self.2 - r.2).abs() <= 2e-6
             && near(self.3, r.3, 1e-4)
             && near(self.4, r.4, 0.002)
     }
+}
+
+fn near(a: [f32; 3], b: [f32; 3], tol: f32) -> bool {
+    (0..3).all(|i| (a[i] - b[i]).abs() <= tol)
 }
 
 /// The `PROBE strace` lines; `smodel` names the model's entity.
@@ -83,25 +86,42 @@ fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
 }
 
 /// Retail's script traces, `hitCharacters` false, over 1729 and 1688 segments
-/// (cod2-d3dbsp-format.md 8). `trace_ab` holds the world's bits.
+/// (cod2-d3dbsp-format.md 8), and 102 about two moved brush models (cod2-combat.md 9.3).
+/// `trace_ab` holds the world's bits.
 #[test]
 fn the_script_traces_answer_as_retail_does() {
     let mut off = Vec::new();
-    for (map, traces) in [
+    for (map, script, ms, tol, traces) in [
         (
             "mp_toujane",
+            IDLE,
+            50,
+            0.0,
             include_str!("../../../cod2/tests/fixtures/traces/mp_toujane.txt"),
         ),
         (
             "mp_carentan",
+            IDLE,
+            50,
+            0.0,
             include_str!("../../../cod2/tests/fixtures/traces/mp_carentan.txt"),
         ),
+        (
+            "mp_leningrad",
+            include_str!("../../../cod2/tests/fixtures/scriptmodel/probe_pallets.gsc"),
+            1000,
+            1e-4,
+            include_str!("../../../cod2/tests/fixtures/scriptmodel/pallets.txt"),
+        ),
     ] {
-        let Some(mut level) = level(map, "probe_trace", IDLE) else {
+        let Some(mut level) = level(map, "probe_trace", script) else {
             return;
         };
-        level.run_frame(50);
-        compare_traces(&mut level, traces, &mut off);
+        for now in (50..=ms).step_by(50) {
+            level.run_frame(now);
+        }
+        assert!(level.rt.aborts().is_empty(), "{:?}", level.rt.aborts());
+        compare_traces(&mut level, traces, tol, &mut off);
     }
     assert!(
         off.is_empty(),
@@ -111,8 +131,9 @@ fn the_script_traces_answer_as_retail_does() {
     );
 }
 
-/// Each record of `traces` that `level` answers otherwise, into `off`.
-fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
+/// Each record of `traces` that `level` answers otherwise, into `off`: a `physicsTrace` end within
+/// `tol`.
+fn compare_traces(level: &mut Cod2Level, traces: &str, tol: f32, off: &mut Vec<String>) {
     let mut lines = traces.lines().filter(|l| l.starts_with(['b', 'p']));
     while let (Some(line), Some(then)) = (lines.next(), lines.next()) {
         let w: Vec<&str> = line.split_whitespace().collect();
@@ -146,8 +167,10 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
             };
             Row(cx.resolve(s).to_string(), e != Value::Undefined, f, n, p)
         });
+        // Gap: a brush entity's contact has no surface on retail.
+        let bare = w[14] != "-1" && w[13] == "default";
         let retail = Row(
-            w[13].to_string(),
+            if bare { &ours.0 } else { w[13] }.to_string(),
             w[14] != "-1",
             bits(w[9]),
             vec(10),
@@ -156,13 +179,14 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, off: &mut Vec<String>) {
         if !ours.near(&retail) {
             off.push(format!("{line}\nours {ours:?}\nretail {retail:?}"));
         }
-        let retail = (
-            Value::Vector([bits(p[3]), bits(p[4]), bits(p[5])]),
-            [p[6], p[7]].map(|n| Value::Int(n.parse().unwrap())),
-        );
-        if (end, passed) != retail {
+        let Value::Vector(end) = end else {
+            panic!("{then}: {end:?}");
+        };
+        let stop = [bits(p[3]), bits(p[4]), bits(p[5])];
+        let retail = [p[6], p[7]].map(|n| Value::Int(n.parse().unwrap()));
+        if !near(end, stop, tol) || passed != retail {
             off.push(format!(
-                "{then}\nours {end:?} {passed:?}\nretail {retail:?}"
+                "{then}\nours {end:?} {passed:?}\nretail {stop:?} {retail:?}"
             ));
         }
     }
