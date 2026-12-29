@@ -640,8 +640,9 @@ impl Renderer {
             let past_decals =
                 || ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts);
             let split_at = plan.split.then(past_decals);
-            let points_world = self.world.as_ref().filter(|_| self.points_lit());
-            let points_at = points_world.map(|_| past_decals());
+            let points = self.point_pass(&world_list, &ent_draws, past_decals);
+            // item `k` draws after the pass, so its lights go on after it
+            let late_points = |k: usize| points.as_ref().filter(|p| k >= p.at);
             let copy_at = split_at
                 .filter(|_| !plan.floatz)
                 .map(|at| match plan.feathered {
@@ -728,10 +729,10 @@ impl Renderer {
                         self.ssao.encode(&mut encoder, scene, &self.depth_view);
                     }
                     // after the darkening, before the copy a heat haze reads
-                    if let Some(world) = points_world {
+                    if let Some(points) = &points {
                         group(&mut encoder, Group::Dlight);
                         let mut pass = targets.begin(&mut encoder, false, false);
-                        self.encode_points(&mut pass, world, &world_list, &items[..k], false);
+                        self.encode_points(&mut pass, points, &items[..k], false);
                     }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
@@ -772,8 +773,8 @@ impl Renderer {
                         });
                     }
                 }
-                if let Some(world) = points_world
-                    && points_at == Some(k)
+                if let Some(points) = &points
+                    && points.at == k
                     && split_at.is_none()
                 {
                     enc.break_run(&mut pass, &self.frame_draws.borrow());
@@ -783,7 +784,7 @@ impl Renderer {
                     if let Some(g) = &mut gpu_groups {
                         g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
                     }
-                    self.encode_points(&mut pass, world, &world_list, &items[..k], false);
+                    self.encode_points(&mut pass, points, &items[..k], false);
                     emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
@@ -851,9 +852,9 @@ impl Renderer {
                             world_equal,
                             dlights_from.is_none_or(|at| k >= at),
                         ));
-                        if points_at.is_some_and(|at| k >= at) {
+                        if let Some(points) = late_points(k) {
                             enc.break_run(&mut pass, &self.frame_draws.borrow());
-                            self.encode_points(&mut pass, world, &world_list, &items[k..=k], true);
+                            self.encode_points(&mut pass, points, &items[k..=k], true);
                             emit = Emit::None;
                         }
                     }
@@ -878,6 +879,11 @@ impl Renderer {
                             ent_equal,
                         );
                         emit = Emit::Ent;
+                        if let Some(points) = late_points(k) {
+                            enc.break_run(&mut pass, &self.frame_draws.borrow());
+                            self.encode_points(&mut pass, points, &items[k..skip_to], true);
+                            emit = Emit::None;
+                        }
                     }
                     SortedItem::Model(mi) => {
                         let d = &ent_draws[mi];
@@ -1849,14 +1855,16 @@ impl Renderer {
                 }
             })
             .sum();
+        // one more a surface that takes the point lights
+        let points = usize::from(self.points_lit()) * ent_draws.len();
         let records = self.tables.ent_records.get_mut();
         records.truncate(0);
-        records.reserve(&self.device, (bound + casters.records()) as u32);
+        records.reserve(&self.device, (bound + points + casters.records()) as u32);
         self.tables.stages.reserve_rows(&self.device);
     }
 
     /// The frame's CoD2 or CoD4 point lights; none in another game.
-    fn point_lights(&self) -> crate::cod2_light::PointLights {
+    pub(super) fn point_lights(&self) -> crate::cod2_light::PointLights {
         let (level, d) = (&self.level, &self.dynamic);
         match d.cod2_light.is_some() || d.cod4_light.is_some() {
             true => {
@@ -1866,7 +1874,7 @@ impl Renderer {
         }
     }
 
-    /// Whether a point light shines, so [`Self::encode_points`] draws.
+    /// Whether a point light shines, so [`Self::encode_points`] may draw.
     fn points_lit(&self) -> bool {
         self.point_lights()[0][0][3] > 0.0
     }
@@ -1888,12 +1896,11 @@ impl Renderer {
                 model.skins[e.surf as usize].stages.len() + 1
             })
             .sum();
-        let points = self.points_lit();
+        let points = usize::from(self.points_lit());
         let draws = self.frame_draws.get_mut();
         draws.begin();
         // the prepass, the scene pass, the point lights
-        let world_passes = 2 + usize::from(points);
-        let args = world_passes * world + ents + casters.draws();
+        let args = (2 + points) * world + (1 + points) * ents + casters.draws();
         draws.reserve(&self.device, args as u32);
     }
 
@@ -1974,6 +1981,11 @@ impl Renderer {
                     &self.vm_pass.uniform_buf,
                     VM_FOG_OFFSET,
                     bytemuck::cast_slice(&camera[20..32]),
+                );
+                self.queue.write_buffer(
+                    &self.vm_pass.uniform_buf,
+                    VM_POINTS_OFFSET,
+                    bytemuck::cast_slice(&camera[52..]),
                 );
                 for (i, model) in self.vm_pass.models.iter().enumerate() {
                     let Some(bones) = draw.bone_sets.get(i) else {

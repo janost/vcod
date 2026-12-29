@@ -15,6 +15,16 @@ pub(super) struct PrepassParts {
     pub(super) load: bool,
 }
 
+/// The frame's point lights and what they draw over ([`Renderer::encode_points`]).
+pub(super) struct PointPass<'a> {
+    world_list: &'a [WorldItem],
+    ent_draws: &'a [EntDraw],
+    /// Per instance, whether a light reaches it.
+    ents: Vec<bool>,
+    /// The item the pass draws before, past the last that sorts up to decal.
+    pub(super) at: usize,
+}
+
 /// Whether world draw `kind` takes the depth prepass
 /// ([`cod2::LitBind::prepass`]): only the lit family's opaque ones.
 pub(super) fn takes_prepass(world: &WorldGpu, kind: DrawRef) -> bool {
@@ -755,39 +765,93 @@ impl Renderer {
         mark_draws
     }
 
-    /// The frame's point lights over all that is drawn up to the decals: on CoD2 every layer adds
-    /// its own (cod2-materials.md 9.15), on CoD4 what the target's alpha says the layers over it
-    /// left (cod4-world.md 3.7). `late`: over one draw past them instead, right after it.
+    /// What the frame's point lights reach of its draws; `None` without a light or with nothing to
+    /// light. `at` gives [`PointPass::at`].
+    pub(super) fn point_pass<'a>(
+        &self,
+        world_list: &'a [WorldItem],
+        ent_draws: &'a [EntDraw],
+        at: impl FnOnce() -> usize,
+    ) -> Option<PointPass<'a>> {
+        let lights = dlight::of_points(&self.point_lights());
+        let world = self.world.as_ref().filter(|_| !lights.is_empty())?;
+        let d = &self.dynamic;
+        let cod4 = d.cod4_light.is_some();
+        let ents: Vec<bool> = (0..d.instances.len())
+            .map(|k| cod4 && instance_reached(d, k, &lights))
+            .collect();
+        let any = ents.contains(&true) || !world.dlight_runs.is_empty();
+        any.then(|| PointPass {
+            world_list,
+            ent_draws,
+            ents,
+            at: at(),
+        })
+    }
+
+    /// The frame's point lights over `items`, all that is drawn up to the decals: on CoD2 every
+    /// layer adds its own (cod2-materials.md 9.15), on CoD4 what the target's alpha says the layers
+    /// over it left (cod4-world.md 3.7). `late`: over one draw past them instead, right after it.
     pub(super) fn encode_points(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
-        world: &WorldGpu,
-        world_list: &[WorldItem],
+        points: &PointPass,
         items: &[SortedItem],
         late: bool,
     ) {
-        let Some(c2) = &world.cod2 else {
-            return;
-        };
+        let world = self.world.as_ref().expect("a light reaches its draws");
+        let c2 = world.cod2.as_ref().expect("a CoD2 or CoD4 map");
+        let &PointPass {
+            world_list,
+            ent_draws,
+            ..
+        } = points;
+        let d = &self.dynamic;
         pass.set_bind_group(0, &self.camera_bg, &[]);
         pass.set_bind_group(1, &self.tables.group, &[]);
         if let Some(clear) = c2.clear_alpha.as_ref().filter(|_| !late) {
             pass.set_pipeline(clear);
             pass.draw(0..3, 0..1);
         }
+        pass.set_bind_group(2, &d.bone_bg, &[]);
         pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
         let geo = GeometryBufs {
             world: world.geometry().world.map(|w| GeomBuf {
                 indices: &world.dlight_index_buf,
                 ..w
             }),
-            pool: None,
+            ..d.pool.geometry()
         };
         let mut enc = RunEncoder::default();
         let args = &mut *self.frame_draws.borrow_mut();
         for item in items.iter().rev() {
-            let SortedItem::World(wi) = *item else {
-                continue;
+            let wi = match *item {
+                SortedItem::World(wi) => wi,
+                SortedItem::Model(mi) if !ent_draws[mi].gun => {
+                    let e = &ent_draws[mi];
+                    let model = &d.models[d.instances[e.inst as usize].0];
+                    let skin = &model.skins[e.surf as usize];
+                    let lit = skin.stages.first().is_some_and(|st| st.points.is_some());
+                    if lit && points.ents[e.inst as usize] {
+                        let surf = &model.vm.surfaces[e.surf as usize];
+                        draw_ent_stages(
+                            pass,
+                            (&mut enc, args),
+                            &geo,
+                            &d.materials,
+                            &self.tables.ent_records,
+                            (model.vm.skin_images[surf.skin], skin, surf.base_vertex),
+                            &EntJoin {
+                                items: 1,
+                                indices: surf.first_index..surf.first_index + surf.index_count,
+                                instances: e.inst..e.inst + 1,
+                            },
+                            Depth::Points,
+                        );
+                    }
+                    continue;
+                }
+                _ => continue,
             };
             let WorldItem { set, draw: i, .. } = world_list[wi];
             let (ranges, frame_draws, _) = self
@@ -820,7 +884,7 @@ impl Renderer {
         }
         enc.break_run(pass, args);
         tally(&self.census, |c| {
-            c.bind_groups += 2;
+            c.bind_groups += 3;
             *c += enc.census;
         });
     }

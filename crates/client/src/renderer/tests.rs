@@ -2180,6 +2180,7 @@ fn vm_surface(first_index: u32, index_count: u32, base_vertex: i32, skin: usize)
 fn ent_skin(stages: usize) -> Rc<EntSkin> {
     let st = crate::entity_material::EntStageDraw {
         pipeline: 0,
+        points: None,
         image: crate::entity_material::StageImage::Skin,
         slot: 0,
         prepass: true,

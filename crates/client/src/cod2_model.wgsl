@@ -234,19 +234,18 @@ fn cod4_rgb(f: f32) -> vec3<f32> {
     return vec3<f32>(vec3<u32>(rgb & 255u, (rgb >> 8u) & 255u, rgb >> 16u)) / 255.0;
 }
 
-// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
-// from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
-// vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
-fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
-    let cl = flags & F_CLAMP;
-    let v = normalize(to_surface);
+// The colour map (plus the detail map) times the vertex colour. The detail and normal maps are read
+// only where their switch uses them.
+fn cod4_diffuse(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, flags: u32) -> vec4<f32> {
     var diffuse = tex;
-    // the detail and normal maps read only where their switch uses them
     if ((flags & F_COD2_DETAIL) != 0u) {
         let detail = map_detail(uv * stage_skip(4u).xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
-    diffuse = diffuse * vcol;
+    return diffuse * vcol;
+}
+
+fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32) -> vec3<f32> {
     var nt = vec2<f32>(0.0);
     if (stage_skip(1u).x > 0.5) {
         let ns = map_normal(uv, cl).wy;
@@ -254,7 +253,24 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     }
     let t = 0.5 * fr.t2;
     let b = 0.5 * fr.b2;
-    let n = normalize(fr.n0 + t + b + nt.x * t + nt.y * b);
+    return normalize(fr.n0 + t + b + nt.x * t + nt.y * b);
+}
+
+// `l_omni_*` over a `lp_*` stage (cod4-world.md 3.7).
+fn cod4_model_points(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, flags: u32, world: vec3<f32>, keep: f32) -> vec4<f32> {
+    let diffuse = cod4_diffuse(tex, vcol, uv, flags);
+    let flag = deform_kind(3u) == COD4_FLAG;
+    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags & F_CLAMP), flag, keep);
+}
+
+// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
+// from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
+// vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
+fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
+    let cl = flags & F_CLAMP;
+    let v = normalize(to_surface);
+    let diffuse = cod4_diffuse(tex, vcol, uv, flags);
+    let n = cod4_normal(uv, fr, cl);
     let ambient = stage_skip(1u).y > 0.5;
     let an = abs(n);
     let q = select(n / max(max(an.x, an.y), max(an.z, 1e-6)), vec3<f32>(0.0), ambient);

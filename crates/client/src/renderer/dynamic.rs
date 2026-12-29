@@ -22,8 +22,10 @@ const VM_DEPTH_RANGE: f32 = 0.2;
 /// so a slice this thin keeps all but the near plane itself behind the gun.
 pub(crate) const COD4_VM_DEPTH_RANGE: f32 = 1.0 / 4096.0;
 /// `proj` (64) + `model` (64) + the light set (656) + `misc` (16) +
-/// `view_to_world` (64) + the camera's fog fields (48), std140-compatible as is.
-pub(super) const VM_UNIFORM_SIZE: u64 = VM_FOG_OFFSET + 48;
+/// `view_to_world` (64) + the camera's fog fields (48) + the point lights (128),
+/// std140-compatible as is.
+pub(super) const VM_UNIFORM_SIZE: u64 =
+    VM_POINTS_OFFSET + std::mem::size_of::<crate::cod2_light::PointLights>() as u64;
 /// The light set sits after the projection and motion transform.
 pub(super) const VM_LIGHTS_OFFSET: u64 = 128;
 /// `misc` (x identityLight, y 1 on CoD2, z the clock) follows the light set.
@@ -32,6 +34,8 @@ pub(super) const VM_MISC_OFFSET: u64 = VM_LIGHTS_OFFSET + std::mem::size_of::<Gp
 pub(super) const VM_VIEW_TO_WORLD_OFFSET: u64 = VM_MISC_OFFSET + 16;
 /// The camera block's floats 20 to 32: the fog's mode, colour, density and range.
 pub(super) const VM_FOG_OFFSET: u64 = VM_VIEW_TO_WORLD_OFFSET + 64;
+/// The camera block's point lights.
+pub(super) const VM_POINTS_OFFSET: u64 = VM_FOG_OFFSET + 48;
 /// Matches `array<mat4x4<f32>, 128>` in viewmodel.wgsl.
 pub(crate) const VM_BONE_COUNT: usize = 128;
 pub(super) const VM_BONE_BUF_SIZE: u64 = (VM_BONE_COUNT * 64) as u64;
@@ -178,7 +182,7 @@ pub(super) fn stage_records(
     instances: std::ops::Range<u32>,
     depth: Depth,
 ) -> impl Iterator<Item = (usize, impl ExactSizeIterator<Item = EntRecord>)> {
-    let first_only = matches!(depth, Depth::Prepass | Depth::FloatZ);
+    let first_only = matches!(depth, Depth::Prepass | Depth::FloatZ | Depth::Points);
     skin.stages
         .iter()
         .enumerate()
@@ -375,6 +379,10 @@ pub(super) fn draw_ent_stages(
             Depth::Prepass => &mats.prepass[c][0],
             Depth::FloatZ => &mats.floatz[c],
             Depth::Equal if si == 0 => &mats.prepass[c][1],
+            Depth::Points => {
+                let i = st.points.expect("the caller asked for a lit stage");
+                &mats.pipelines[i].1[EntPass::World as usize]
+            }
             _ => &mats.pipelines[st.pipeline].1[EntPass::World as usize],
         };
         let key = RunKey {
@@ -2067,6 +2075,17 @@ pub(super) fn instance_seen(
     match d.placed_boxes.boxes[d.instance_placed[k]].view {
         Some((lo, hi)) => frustum.intersects_aabb(lo, hi),
         None => true,
+    }
+}
+
+/// Whether a point light may reach instance `k`; one [`instance_seen`] always sees takes them all.
+pub(super) fn instance_reached(d: &DynamicPass, k: usize, points: &[Dlight]) -> bool {
+    let (m, _) = d.instances[k];
+    match d.placed_boxes.boxes[d.instance_placed[k]].view {
+        Some((lo, hi)) if d.models[m].rigid => {
+            (points.iter()).any(|l| dlight::reaches(l, l.origin, lo, hi))
+        }
+        _ => true,
     }
 }
 
