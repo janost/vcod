@@ -1202,12 +1202,7 @@ mod tests {
             (LUMP_COLLISION_VERTS, &verts),
             (LUMP_COLLISION_INDICES, &tris),
         ];
-        check(
-            "partition indices",
-            &clipped,
-            LUMP_COLLISION_PARTS,
-            &terrain,
-        );
+        check("terrain indices", &clipped, LUMP_COLLISION_PARTS, &terrain);
         let nine: [(usize, &[u8]); 1] = [(LUMP_COLLISION_VERTS, &points)];
         check("partition points", &nine, LUMP_COLLISION_PARTS, &patch);
         let solid: [(usize, &[u8]); 2] = [

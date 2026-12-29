@@ -1018,9 +1018,10 @@ mod tests {
         let mut m = map(vec![surface(1, 0)]);
         m.indices = vec![0; 3];
         m.vertices = vec![Default::default()];
-        m.sorted_surfaces = vec![0; 4];
+        // No cell lists it, so it is drawn once more as a loose one.
+        m.sorted_surfaces = vec![0; 3];
         to_mapworld(&m, &[]).unwrap();
-        m.sorted_surfaces = vec![0; 5];
+        m.sorted_surfaces = vec![0; 4];
         let e = refused(&m);
         assert!(e.contains("soup indices overlap"), "{e}");
 
