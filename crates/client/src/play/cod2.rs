@@ -2253,7 +2253,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn cod2_live_a_background_connect_hands_over_the_blocking_connects_session() {
+    fn cod2_live_a_background_connect_hands_over_its_session() {
         const CONNECT_SECS: Duration = Duration::from_secs(15);
         use vcod_server::cod2::{Cod2Config, Cod2Server, FRAME_MS};
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -2304,23 +2304,6 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
         };
-        let state = |s: &Cod2Session| {
-            (
-                s.settled(),
-                s.map_name().map(str::to_string),
-                s.view.gamestates,
-                s.level_gamestates,
-                s.loaded_map.clone(),
-                s.fs_game().map(str::to_string),
-            )
-        };
-        let (a, o) = (addr.clone(), opts.clone());
-        let blocking = std::thread::spawn(move || Cod2Session::connect(&a, &o, CONNECT_SECS));
-        serve(&mut sv, &mut |_| blocking.is_finished());
-        let mut first = blocking.join().unwrap().unwrap();
-        let want = state(&first);
-        first.disconnect();
-        serve(&mut sv, &mut |sv| sv.client_count() == 0);
         let connecting =
             Cod2Session::connect_in_background(&addr, opts, CONNECT_SECS, Fetched::default());
         assert!(connecting.poll().is_none(), "the connect ran on the caller");
@@ -2330,18 +2313,14 @@ pub(crate) mod tests {
             got.is_some()
         });
         let mut s = got.unwrap().unwrap();
-        assert_eq!(state(&s), want);
-        assert_eq!(
-            want,
-            (
-                true,
-                Some("mp_toujane".into()),
-                1,
-                1,
-                "mp_toujane".into(),
-                None
-            )
+        let state = (
+            s.settled(),
+            s.map_name(),
+            s.view.gamestates,
+            s.level_gamestates,
         );
+        assert_eq!(state, (true, Some("mp_toujane"), 1, 1));
+        assert_eq!((s.loaded_map.as_str(), s.fs_game()), ("mp_toujane", None));
         s.disconnect();
     }
 
@@ -2622,18 +2601,10 @@ pub(crate) mod tests {
         let install = vcod_common::testing::home_of(&stock);
         let home = tempfile::tempdir().unwrap();
         // A folder of its own: the list of downloads lands in it.
-        let main = home.path().join("main");
-        std::fs::create_dir(&main).unwrap();
-        let stock = install.install().join("main");
-        for iwd in std::fs::read_dir(&stock).unwrap().flatten() {
-            let name = iwd.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".iwd") {
-                crate::harness::link_dirs(&stock, &main, &[&name]);
-            }
-        }
+        crate::harness::link_stock_iwds(install.install(), home.path());
         for (version, pure) in [("0", "0"), ("1", "0"), ("1", "1")] {
             let base = tempfile::tempdir().unwrap();
-            crate::harness::link_dirs(install.install(), base.path(), &["main"]);
+            crate::harness::link_stock_iwds(install.install(), base.path());
             let game = base.path().join("mods/test");
             write_iwd(
                 &game.join("z_test.iwd"),
@@ -2705,7 +2676,7 @@ pub(crate) mod tests {
         };
         let install = vcod_common::testing::home_of(&stock);
         let base = tempfile::tempdir().unwrap();
-        crate::harness::link_dirs(install.install(), base.path(), &["main"]);
+        crate::harness::link_stock_iwds(install.install(), base.path());
         let game = base.path().join("mods/test");
         write_iwd(&game.join("z_test.iwd"), &[("vcod/f.txt", b"1")]);
         let body = std::fs::read(game.join("z_test.iwd")).unwrap();
