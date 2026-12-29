@@ -186,7 +186,8 @@ pub struct BoardView<'a> {
     /// The title row: the game type's name and the map.
     pub gametype: &'a str,
     pub map: &'a str,
-    /// The footer: `sv_hostname` and the server's address.
+    /// The footer: `sv_hostname` and the server's address, `None` for a demo, whose `0.0.0.0:0`
+    /// reads `CGAME_LISTENSERVER`.
     pub hostname: &'a str,
     pub address: Option<&'a str>,
     /// A `b` row's status icon index to its material.
@@ -803,7 +804,8 @@ fn frame(d: &Draw, b: &BoardView, out: &mut Vec<HudQuad>) {
     let x = 511.0 - (d.width(b.map, s) + 4.0);
     d.text(b.map, x, base(51.0, 24.0, s), s, WHITE, out);
 
-    let address = b.address.unwrap_or("");
+    let listen = b.loc.message("CGAME_LISTENSERVER");
+    let address = b.address.unwrap_or(&listen);
     let s = fit(address, b.hostname, 0.2, 0.01, false);
     let y = base(447.0, 14.0, s);
     d.text(b.hostname, LEFT, y, s, WHITE, out);
@@ -1081,6 +1083,10 @@ mod tests {
     }
 
     fn draw(board: &mut Scoreboard, own: Option<u32>) -> Vec<HudQuad> {
+        draw_from(board, own, Some("127.0.0.1:28960"))
+    }
+
+    fn draw_from(board: &mut Scoreboard, own: Option<u32>, address: Option<&str>) -> Vec<HudQuad> {
         let v = Virtual::new((640.0, 480.0));
         let view = BoardView {
             now: 0.0,
@@ -1092,7 +1098,7 @@ mod tests {
             gametype: "TDM_TEAM_DEATHMATCH",
             map: "mp_carentan",
             hostname: "vcod",
-            address: Some("127.0.0.1:28960"),
+            address,
             status_icon: &|_| None,
             voice: &|_| None,
         };
@@ -1146,6 +1152,17 @@ mod tests {
     }
 
     /// The first order starts with allies.
+    /// 1.1 0x30029ac0, CoD2 Mac 0x1c6e30.
+    #[test]
+    fn a_demos_footer_reads_listen_server() {
+        let mut board = Scoreboard::new();
+        board.press(0.0);
+        let mut quads = |address| draw_from(&mut board, None, address).len();
+        let bare = quads(Some(""));
+        let letter = quads(Some("x")) - bare;
+        assert_eq!(quads(None) - bare, "CGAME_LISTENSERVER".len() * letter);
+    }
+
     #[test]
     fn a_tie_keeps_the_last_leader() {
         let mut board = Scoreboard::new();

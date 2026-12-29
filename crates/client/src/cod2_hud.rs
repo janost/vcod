@@ -176,6 +176,8 @@ pub struct Cod2Hud {
     /// `cg_objectiveText`, which `CG_SetClientDvarFromServer` keeps for the
     /// board (Mac 0x1e2676).
     pub objective: String,
+    /// The server's address, `None` for a demo.
+    pub address: Option<String>,
     /// The keys bound to `+attack`, `toggleads` (else `+speed`) and
     /// `+melee` (else `+melee_breath`), for a spectator's follow lines.
     pub follow_keys: [String; 3],
@@ -292,6 +294,7 @@ impl Default for Cod2Hud {
             center,
             vote,
             objective: String::new(),
+            address: None,
             follow_keys: Default::default(),
             view: (glam::Vec3::ZERO, [0.0; 3]),
             shock_kick: [0.0; 2],
@@ -736,7 +739,7 @@ impl Cod2Hud {
             gametype,
             map: &map,
             hostname: info("sv_hostname"),
-            address: None,
+            address: self.address.as_deref(),
             status_icon: &status_icon,
             voice: &|n| self.voice.board_icon(n),
         };

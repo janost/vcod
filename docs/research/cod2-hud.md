@@ -524,7 +524,9 @@ cited function and the `__const` floats:
   (0x3265ac), at most 14 steps; the map ends at 511 less 4.
 - The footer: `sv_hostname` and the server's address
   (`CGAME_LISTENSERVER` for `0.0.0.0:0`), from 0.2 less 0.01 a step, 13
-  steps.
+  steps. `CL_GetServerIPAddress` (0x14938a) prints the connection's address
+  and port, so a game on a server shows them and a demo, which has none,
+  reads `Listen Server`. VERIFIED (the code; a demo in the retail client).
 - The objective: `cg_objectiveText`, as `CG_SetClientDvarFromServer`
   (0x1e2676) keeps it at `cg + 0x2a9fc`, through
   `CG_TranslateHudElemMessage`; font 0 at 0.24 from x 129, baselines 10.08
