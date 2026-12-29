@@ -612,8 +612,14 @@ impl Cod2Session {
         {
             self.queue_cp(fs);
         }
-        if let Some(fs) = fs
-            && let Some(model) = self.ridden_gun().map(|(m, _)| m)
+        if let Some(fs) = fs {
+            self.ensure_gun_tags(fs);
+        }
+    }
+
+    /// The ridden gun's `tag_aim` and `tag_player`, for [`Self::gunner_eye`].
+    fn ensure_gun_tags(&mut self, fs: &Pk3Fs) {
+        if let Some(model) = self.ridden_gun().map(|(m, _)| m)
             && !self.gun_tags.of(fs).contains_key(&model)
         {
             let path = format!("xmodel/{model}");
