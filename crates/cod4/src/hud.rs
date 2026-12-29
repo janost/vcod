@@ -92,7 +92,6 @@ pub struct ScoreRow {
 pub struct Scores {
     /// Team 1's (axis, opfor) and team 2's (allies, marines) score.
     pub team_scores: [i32; 2],
-    pub score_limit: i32,
     pub rows: Vec<ScoreRow>,
 }
 
@@ -118,7 +117,6 @@ impl Scores {
             .collect();
         Scores {
             team_scores: [num(2), num(3)],
-            score_limit: num(4),
             rows,
         }
     }
@@ -382,8 +380,6 @@ pub mod scoreboard {
     pub const TEXT_OFFSET: f32 = 0.5;
     pub const FONT: i32 = 0;
     pub const HEADER_FONT_SCALE: f32 = 0.35;
-    /// `cg_scoreboardPingText` 1: the ping column is drawn.
-    pub const PING_TEXT: bool = true;
     pub const RANK_FONT_SCALE: f32 = 0.25;
     /// The list's text scale (`CG_DrawClientScore`'s 0.35).
     pub const LIST_SCALE: f32 = 0.35;
@@ -493,8 +489,6 @@ pub struct HudAssets {
     pub weapon_hud: HashMap<String, WeaponHud>,
     /// The `weaponinfo` menu's items by name (`ammoStock`, `weapname`, ..).
     pub weapon_info: HashMap<String, MenuItem>,
-    /// The `stance` menu's one item.
-    pub stance: Option<MenuItem>,
     /// The `killcam` menu's items in draw order: the letterbox's two bars
     /// and the `KILLCAM` title (cod4-hud.md 11).
     pub killcam: Vec<MenuItem>,
@@ -726,9 +720,8 @@ pub struct MenuRect {
 }
 
 pub const COMPASS_MENU: &str = "compass_old";
-/// The ammo counter, weapon name and offhand menu, and the stance menu.
+/// The ammo counter, weapon name and offhand menu.
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
-const STANCE_MENU: &str = "stance";
 /// The killcam's letterbox and title.
 pub const KILLCAM_MENU: &str = "killcam";
 
@@ -920,9 +913,6 @@ impl HudAssets {
                     && let Some(name) = &item.window.name
                 {
                     self.weapon_info.insert(name.clone(), hud_item());
-                }
-                if menu_name == Some(STANCE_MENU) {
-                    self.stance = Some(hud_item());
                 }
                 if menu_name == Some(KILLCAM_MENU) {
                     self.killcam.push(hud_item());
@@ -1156,7 +1146,6 @@ mod tests {
         let args = cmd_tokenize(Game::Cod4, "b 2 10 20 750 0 5 48 1 0 5 2 1 3 999 4 1 3 0");
         let s = Scores::parse(&args);
         assert_eq!(s.team_scores, [10, 20]);
-        assert_eq!(s.score_limit, 750);
         assert_eq!(
             s.rows,
             [

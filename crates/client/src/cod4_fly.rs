@@ -1594,7 +1594,6 @@ mod tests {
         assert_eq!(keys(&shared.script_menus), keys(&own.script_menus));
         for (a, b) in [
             (format!("{:?}", shared.fonts), format!("{:?}", own.fonts)),
-            (format!("{:?}", shared.stance), format!("{:?}", own.stance)),
             (
                 format!("{:?}", shared.killcam),
                 format!("{:?}", own.killcam),

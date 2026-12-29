@@ -16,7 +16,6 @@ use vcod_common::pk3::Pk3Fs;
 /// One zone of the search: its load flags and the order it was added in.
 struct Loaded {
     flags: u8,
-    seq: u32,
     assets: Arc<Assets>,
 }
 
@@ -25,7 +24,6 @@ struct Loaded {
 pub struct Cod4Source {
     /// Lowest priority first: ascending flags, ties in load order.
     loaded: Vec<Loaded>,
-    next_seq: u32,
     iwds: Pk3Fs,
     /// Whether a file by path comes from the iwds before the zones'
     /// rawfiles: so under an `fs_game` (`Scr_ReadFile`).
@@ -40,7 +38,6 @@ impl Cod4Source {
         let iwds = install.open_iwds()?;
         Ok(Self {
             loaded: Vec::new(),
-            next_seq: 0,
             iwds,
             files_first: install.fs_game().is_some(),
             cache: AssetCache::default(),
@@ -57,23 +54,15 @@ impl Cod4Source {
     /// flags at or below its own, as `DB_LinkXAssetEntry` overrides.
     pub fn add_zone_flagged(&mut self, assets: Arc<Assets>, flags: u8) {
         let at = self.loaded.partition_point(|z| z.flags <= flags);
-        self.loaded.insert(
-            at,
-            Loaded {
-                flags,
-                seq: self.next_seq,
-                assets,
-            },
-        );
-        self.next_seq += 1;
+        self.loaded.insert(at, Loaded { flags, assets });
         self.cache.clear();
     }
 
-    /// Drops the last zone added, as a map change unloads the map's.
+    /// Drops the last of the highest priority, so a zone added by [`Self::add_zone`].
+    #[cfg(any(test, feature = "testing"))]
     pub fn pop_zone(&mut self) -> Option<Arc<Assets>> {
         self.cache.clear();
-        let i = (0..self.loaded.len()).max_by_key(|&i| self.loaded[i].seq)?;
-        Some(self.loaded.remove(i).assets)
+        Some(self.loaded.pop()?.assets)
     }
 
     /// The zones, highest priority first.

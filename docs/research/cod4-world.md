@@ -123,8 +123,7 @@ static models carry a non-zero `groundLighting`, 14962 of mp_creek's 22311
   (columns, z count, base z). The base z is one byte, two when `zCount`
   exceeds 255; a run of z count 0 is two bytes. On all 21 maps the runs'
   columns add up to `colCount`, each row's entries start where the last
-  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`,
-  `LightGrid::check_rows`).
+  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`).
 - 0x6279b0 reads the head at `rawRowData` (grid + 0x24) plus 4 times
   `rowDataStart` (grid + 0x1c), the row and column axes at + 0x14 and
   + 0x18, `mins`/`maxs` at + 8 and + 0xe, the entries (4 bytes) at + 0x2c.

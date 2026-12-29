@@ -88,9 +88,6 @@ pub struct GfxState {
     /// `GFXS1_POLYGON_OFFSET_*`: 0 none, 1 and 2 the decal offsets, 3 the
     /// shadow map's.
     pub polygon_offset: u8,
-    /// `GFXS0_COLORWRITE_RGB` and `_ALPHA`.
-    pub color_write: bool,
-    pub alpha_write: bool,
 }
 
 impl GfxState {
@@ -133,8 +130,6 @@ impl GfxState {
             depth_write: w1 & 1 != 0,
             depth_test,
             polygon_offset: ((w1 >> 4) & 3) as u8,
-            color_write: w0 & 0x0800_0000 != 0,
-            alpha_write: w0 & 0x1000_0000 != 0,
         }
     }
 }

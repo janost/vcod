@@ -5,6 +5,7 @@
 //! its edge. Matrices take column vectors: `m * (p, 1)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+#[cfg(any(test, feature = "testing"))]
 use vcod_common::fguard;
 use vcod_common::mapworld::{MapWorld, SpotCasters};
 
@@ -678,6 +679,7 @@ pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
 }
 
 /// The taps of `lm_sm_sun_*_sm3.hlsl` (cod4-world.md 3.6).
+#[cfg(any(test, feature = "testing"))]
 const SUN_TAPS: [Vec2; 4] = [
     Vec2::new(-1.0 / 2048.0, 1.0 / 8192.0),
     Vec2::new(1.0 / 4096.0, 1.0 / 4096.0),
@@ -688,6 +690,7 @@ const SUN_TAPS: [Vec2; 4] = [
 /// The lit share at map coordinates `at` and depth `z`: four `taps`, each the bilinear mix of
 /// four texels' tests, 1 where the stored depth is at or past `z` (cod4-world.md 3.6.2). `depth`
 /// reads the `size` texel map.
+#[cfg(any(test, feature = "testing"))]
 pub fn pcf(at: Vec2, z: f32, taps: [Vec2; 4], size: Vec2, depth: impl Fn(u32, u32) -> f32) -> f32 {
     let lit = |x: f32, y: f32| {
         let t = Vec2::new(x, y).clamp(Vec2::ZERO, size - 1.0);
@@ -705,6 +708,7 @@ pub fn pcf(at: Vec2, z: f32, taps: [Vec2; 4], size: Vec2, depth: impl Fn(u32, u3
 /// CPU copy of the technique 9 pixel shaders' visibility at `s` = `lookup * (p, 1)`: the near
 /// partition blends into the far one over the last quarter of its reach, the far one into `baked`
 /// toward its edge.
+#[cfg(any(test, feature = "testing"))]
 pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
     let far_at =
         s.truncate().truncate() * sh.switch_partition.w + sh.switch_partition.truncate().truncate();
