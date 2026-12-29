@@ -1652,7 +1652,7 @@ fn water_world() -> MapWorld {
 }
 
 #[test]
-fn point_contents_reports_water() {
+fn water_is_contents_and_stops_a_shot() {
     let world = CollisionWorld::build(&water_world(), &[]);
     assert_ne!(
         world.point_contents(Vec3::new(200.0, 0.0, 10.0)) & CONTENTS_WATER,
@@ -1669,6 +1669,23 @@ fn point_contents_reports_water() {
         0,
         "dry ground next to the pool"
     );
+    let at = |x: f32, z: f32| Vec3::new(x, 0.0, z);
+    for (from, to, fraction, name) in [
+        (at(200.0, 82.0), at(200.0, 18.0), 0.7168, "into the pool"),
+        (at(200.0, 18.0), at(200.0, 82.0), 1.0, "out of it"),
+        (at(200.0, 10.0), at(210.0, 20.0), 0.0, "wholly in it"),
+        (at(200.0, 60.0), at(210.0, 55.0), 1.0, "over it"),
+    ] {
+        let t = world.shot_trace(from, to);
+        assert!(
+            (t.fraction - fraction).abs() < 1e-3,
+            "{name}: {}",
+            t.fraction
+        );
+        assert_eq!(world.line_clear(from, to), fraction == 1.0, "{name}");
+        let blast = world.point_trace(from, to, MASK_BLAST, true);
+        assert_eq!(blast.fraction, 1.0, "a blast {name}");
+    }
 }
 
 /// One flagged playerclip wall at x 50..54 spanning y -200..200, z 0..100.

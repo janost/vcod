@@ -2066,6 +2066,43 @@ decompile; `bsp-ibsp59-format.md`, lump 3). VERIFIED: the pane's other face, x -
 different lump-0 entry of that name, contents 0x1; the round went on
 through both.
 
+**Water.** The trace mask 0x2802031 (1.1d 0x688fe, 1.5b 0x6e08b, UO 0x7a9bf)
+holds 0x20, `CONTENTS_WATER`, and the world trace clips every brush whose
+contents share a bit with it (`cod_lnxded` 0x8055645..0x805564d;
+`coduo_lnxded` 0x80598e9..0x80598f1). VERIFIED (the instructions). A stock
+water brush reads 0x28000020 with surface flags 0x14040a0: no glass bit (step
+3) and no 0x4 (step 2), so the round leaves its 173/174 with `surfType` 20 and
+ends. INFERRED (off those words and the steps above). The brush clip rejects
+no trace that starts inside and ends outside: it sets `startsolid` alone
+(0x8055578), and a trace wholly inside also gets `allsolid` and fraction 0
+(0x805557f..0x805558f).
+
+VERIFIED, live (retail 1.1d and 1.5b on mp_harbor, UO 1.51b on mp_arnhem,
+`client-probes/probe_watershot`; the three agree), a kar98k 60 to 200 units
+from a man who stands with his knees 20 under the surface and his chest 10
+over it, three rounds or swings a row:
+
+| Shooter's eye, aim | Rounds | Swings |
+|---|---|---|
+| over the water, his knees (13 and 31 degrees down) | no hit, a 174 on the surface with parm 5 (straight up), `surfType` 20 | stop on the surface, 167; the ones that met his head first hit it |
+| over the water, his chest | hit; 1.5's rifle round goes on and raises its 174 on the surface behind him | hit |
+| over the water, a man wholly under it | no hit, the 174 on the surface | |
+| under the water, his knees | hit | none: 167 at the swing's own start, parm 0 |
+| under the water, his chest | hit, and no impact on the surface | |
+
+- `bulletTrace` with `hitCharacters` 0 and 1 alike: from 60 over the surface
+  to 40 under it 0.59875, an eighth over the surface; from inside to outside,
+  the surface or the bed, clear up to what lies there; wholly inside, and from
+  the surface down, fraction 0.
+- `radiusDamage` from 20 over and 20 under the surface reaches him: the blast
+  mask has no 0x20. An `mpweapon` spawned 40 over the water falls to the bed.
+- A round's trace runs 8192 units, so it always leaves the brush it starts in;
+  a 64 unit swing need not.
+
+vcod: every trace under the shot mask meets the water brushes
+(`CollisionWorld::clip_water`), a bot's sight among them, so a bot sees what
+its round reaches.
+
 Glass does not break in MP. VERIFIED: `game.mp.i386.so` carries no
 `func_glass` string, and its only strings naming glass are the six
 `EV_*_GLASS` movement events. VERIFIED: the one stock script that breaks

@@ -3759,9 +3759,9 @@ mod tests {
         assert!(r.impacts().next().is_none());
     }
 
-    /// Combat doc 2.4, step 3; a pane met at under 0.125 of the normal is met again at every leg.
+    /// Combat doc 2.4, step 3 and "Water"; a pane met at under 0.125 of the normal is met again.
     #[test]
-    fn a_round_goes_on_through_glass_at_full_damage() {
+    fn a_round_goes_on_through_glass_and_ends_on_water() {
         let world = vcod_common::collision::synthetic_world(
             &[
                 ("textures/test/solid", 0x1, 0),
@@ -3821,6 +3821,34 @@ mod tests {
             r.impacts()
                 .all(|t| t.surf_type == 9 && (t.origin[0] - 40.0).abs() < 0.2)
         );
+
+        // mp_harbor's water between the two, then round the shooter's eye.
+        a.ps.yaw = 0.0;
+        for (x, name, hits, surfs) in [
+            ([40.0, 60.0], "into water", 0, vec![20]),
+            ([-20.0, 20.0], "out of water", 1, vec![0]),
+        ] {
+            let world = vcod_common::collision::synthetic_world(
+                &[
+                    ("textures/test/solid", 0x1, 0),
+                    ("textures/common/water", 0x28000020, 0x14040a0),
+                ],
+                &[
+                    (0, [-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0]),
+                    (1, [x[0], -1024.0, 0.0], [x[1], 1024.0, 128.0]),
+                    (0, [300.0, -64.0, 0.0], [308.0, 64.0, 128.0]),
+                ],
+            );
+            let r = fire(
+                &zero_spread_carbine(),
+                &[(0, &a), (1, &b)],
+                &world,
+                &mut rng,
+            );
+            assert_eq!(r.hits().count(), hits, "{name}");
+            let at: Vec<i32> = r.impacts().map(|t| t.surf_type).collect();
+            assert_eq!(at, surfs, "{name}");
+        }
     }
 
     /// Combat doc 4.5.

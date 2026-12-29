@@ -370,6 +370,8 @@ Game:
 - The panzerfaust fires a rocket that flies, strikes and explodes as
   retail's. A missile at the sky is freed; one dropping fast into water
   splashes. Melee works.
+- A round stops on water with its splash, and one fired from under the
+  surface leaves it, so legs in the water are hit only from below it.
 - Corpses in the eight-slot body queue, thrown at the dying player's speed
   and falling as retail's (combat doc 5.3); dropped weapons, pickups by touch
   or use key, items on retail's arc and respawn timer. On 1.5

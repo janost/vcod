@@ -992,9 +992,7 @@ otherwise.
 - UO has a grenade cook, started only by the sight button's edge on a pulled
   grenade (`weapon::cook`, `coduo-movement.md` 12).
 - UO's prone check traces water (mask 0x810031): a body can't start in it
-  and a feet or chest sample on it misses. Water stays out of the world's
-  brushes, so only a `MoveWorld` trace whose mask holds 0x20 meets it
-  (`coduo-movement.md` 17.1).
+  and a feet or chest sample on it misses (`coduo-movement.md` 17.1).
 - A UO rocket's splash peaks at 100 (the launchers' `explosionInnerDamage`,
   200 on 1.1 and 1.5): only the struck player dies. The direct hit runs
   `Damage_Falloff` over the distance flown and takes the contact as its
