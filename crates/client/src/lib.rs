@@ -419,6 +419,7 @@ struct LivePhase {
     last_loop_snap: Option<u32>,
     /// `ET_FX` replay timers (`fx::looped`).
     looped_fx: fx::looped::LoopedFx,
+    missile_trails: fx::missile_trails::MissileTrails,
     /// UO wheel and tread dust marks (`fx::vehicle_trails`).
     vehicle_trails: fx::vehicle_trails::VehicleTrails,
     /// Last frame's `entity_pos`, what prediction clips (docs/research/cod11-player-clip.md).
@@ -486,6 +487,7 @@ impl LivePhase {
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
             looped_fx: fx::looped::LoopedFx::default(),
+            missile_trails: fx::missile_trails::MissileTrails::default(),
             vehicle_trails: fx::vehicle_trails::VehicleTrails::default(),
             drawn_pos: HashMap::new(),
             drawn_vehicle_angles: HashMap::new(),

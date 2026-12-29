@@ -545,6 +545,8 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - INFERRED from those writes: the plays follow the emitter's launch arc, not its traced path, so a bounce does not move them, and once the emitter rests (R9 zeroes its acceleration) they carry on in a straight line at the launch-arc velocity. The walk samples one 12 ms step past `now`, so a play can land up to 12 ms ahead of the frame.
 - INFERRED, from that loop: `density` is a distance, not a rate, and `variance` its jitter. A `variance` above `density` (`grenade2.efx`'s particulates, `density 4 variance 14`) can draw a spacing near zero, and the Newton step then lands about half a step after the last play.
 
+- VERIFIED (the instructions): a bolted emitter's walk also adds the tag's own motion, `s` times a vector it takes from the pose and an accumulator (+0x154). That vector is computed only under `useModel` (the skip at 0x48fada, UO 0x4a329a), so an emitter without a model reads stack that nothing in the function set. VERIFIED (pictures, UO retail at 20 and 100 frames a second, bazooka and panzerschreck seen from the side): the smoke comes at the rocket's pose of each frame, about one play for each 12 ms step. INFERRED: the leftover carries every step past the spacing. CoD2's Mac client sets the vector to zero there (`Emitter::Update`), so its rockets' emitter, which has no velocity, never plays. vcod: `fx::sim::emit_held`.
+
 ### `impactfx` and `deathfx`
 
 - `impactfx` plays where a physics particle hits (R9), through 0x493730 with no bolt.

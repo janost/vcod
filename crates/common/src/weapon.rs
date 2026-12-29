@@ -691,6 +691,8 @@ pub struct WeaponDef {
     /// `projExplosionEffect`, the effect a projectile's explode adds on top
     /// of the impact table's.
     pub proj_explosion_effect: Option<String>,
+    /// `projTrailEffect`, played on the missile while it flies.
+    pub proj_trail_effect: Option<String>,
     /// UO's barrage keys (`binoculars_artillery_mp`): shells a strike drops, their scatter radius,
     /// the delay before the first and the spacing between two, ms (docs/research/coduo-diff.md 21).
     pub projectile_count: i32,
@@ -1079,6 +1081,7 @@ impl WeaponDef {
                 .map(|c| c.trim().to_ascii_lowercase())
                 .unwrap_or_default(),
             proj_explosion_effect: opt_str(map, "projExplosionEffect"),
+            proj_trail_effect: opt_str(map, "projTrailEffect"),
             projectile_count: parse_num(map, "projectileCount", 0),
             projectile_radius: parse_num(map, "projectileRadius", 0),
             projectile_delay: parse_num(map, "projectileDelay", 0),

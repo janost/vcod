@@ -1452,7 +1452,14 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             let forward = p.debris.as_ref().map_or(Vec3::X, |d| {
                 Vec3::from(angles_to_axis_msvc(d.angles.to_array())[0])
             });
-            for pos in emit_along(&mut e, p.accel, now_ms, rng) {
+            let still = e.vel == Vec3::ZERO && p.accel == Vec3::ZERO;
+            let held = frame.is_some() && still && p.cod2.is_none();
+            let plays = if held {
+                emit_held(&mut e, now_ms)
+            } else {
+                emit_along(&mut e, p.accel, now_ms, rng)
+            };
+            for pos in plays {
                 let (pos, dir) = match frame {
                     Some(f) => (f.origin + f.rotate(pos), f.rotate(forward)),
                     None => (pos, forward),
@@ -1543,6 +1550,15 @@ fn death_chain(
         bolt: None,
         repose: false,
     });
+}
+
+/// The same loop for an emitter that lies still on its tag. Retail never sets the tag's speed it
+/// adds to the walk (0x48fada skips it without a model), so every step plays, at the tag's pose
+/// of the frame (grammar doc R10).
+fn emit_held(e: &mut Emit, now_ms: i64) -> Vec<Vec3> {
+    let steps = (now_ms - e.last_ms + EMIT_STEP_MS - 1).max(0) / EMIT_STEP_MS;
+    e.last_ms += steps * EMIT_STEP_MS;
+    vec![e.pos; steps as usize]
 }
 
 /// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4..0x4902ef; grammar
@@ -4729,6 +4745,33 @@ mod tests {
         s.step(0.11, 0.11, None);
         assert_eq!(s.counts().0, 1);
         assert!(s.chains.is_empty(), "{:?}", s.chains.len());
+    }
+
+    /// `fx/smoke/smoke_trail_panzerfaust.efx`: `variance 1 5`, no velocity.
+    #[test]
+    fn an_emitter_still_on_its_tag_plays_each_step_where_the_tag_is() {
+        let mut e = still_particle();
+        e.kind = Kind::Emitter;
+        e.flags |= attr::RELATIVE;
+        e.variance = R1 { a: 5.0, b: 5.0 };
+        e.emit_fx = vec!["fx/puff".into()];
+        let mut s = sys_with_files(&[("fx/trail.efx", vec![e])]);
+        let tag = TagBolt {
+            entity: 70,
+            slot: -5,
+        };
+        let pose = |x: f32| TagPose {
+            origin: Vec3::new(x, 0.0, 0.0),
+            axis: [Vec3::X, Vec3::Y, Vec3::Z],
+        };
+        s.spawn_on_tag(&Pk3Fs::empty(), "fx/trail.efx", tag, pose(0.0), 0.0);
+        for (now, x, plays) in [(0.05, 50.0, 5), (0.1, 100.0, 4)] {
+            s.set_tag_bolts(&HashMap::from([(tag, pose(x))]));
+            s.step(0.05, now, None);
+            let at: Vec<f32> = s.chains.iter().map(|c| spawn_pos(c.at).x).collect();
+            assert_eq!(at, vec![x; plays]);
+            s.chains.clear();
+        }
     }
 
     #[test]

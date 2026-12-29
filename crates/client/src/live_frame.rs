@@ -47,6 +47,7 @@ impl App {
             clock,
             last_loop_snap,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             drawn_pos,
             drawn_vehicle_angles,
@@ -161,6 +162,7 @@ impl App {
             weapons,
             scene,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             &mut muzzles,
             &mut muzzle_poses,
@@ -1175,6 +1177,7 @@ impl LiveCx<'_> {
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
         looped_fx: &mut fx::looped::LoopedFx,
+        missile_trails: &mut fx::missile_trails::MissileTrails,
         vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
         muzzles: &mut HashMap<u32, (Vec3, Vec3)>,
         muzzle_poses: &mut HashMap<u32, fx::sim::TagPose>,
@@ -1335,15 +1338,26 @@ impl LiveCx<'_> {
             let sounds = self.fx.spawn(self.fs, play.path, at, time);
             self.audio.play_fx(self.fs, sounds);
         }
-        // `ET_FX` off the drawn snapshot (`CG_FX`, cgame
-        // 0x3001cf20), on the drawn server time.
+        // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
+        // entities are drawn, `cg.nextSnap`, on the drawn server time.
         if let Some(t) = render_time
-            && let Some((a, _)) = net.snapshots().two_for_time(t)
+            && let Some((_, b)) = net.snapshots().two_for_time(t)
         {
-            for play in looped_fx.frame(a, p, t, cam.pos, net.configstrings()) {
+            for play in looped_fx.frame(b, p, t, cam.pos, net.configstrings()) {
                 let sounds = self
                     .fx
                     .spawn_marked(self.fs, &play.path, play.at, None, time, true);
+                self.audio.play_fx(self.fs, sounds);
+            }
+            let slot = fx::registry::BOLT_MISSILE;
+            let tag = fx::registry::bolt_tag(&[], &p.cs, slot).expect("a fixed tag");
+            let trails = missile_trails.frame(b, p, weapons, |n| scene.tag_pose(self.fs, n, tag));
+            for (entity, path, pose) in trails {
+                let bolt = fx::sim::TagBolt { entity, slot };
+                let from = scene.drawn_origin(entity);
+                let sounds = self
+                    .fx
+                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, from);
                 self.audio.play_fx(self.fs, sounds);
             }
         }
