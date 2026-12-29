@@ -27,7 +27,7 @@ mod world;
 use assets::Loaded;
 pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
-use messages::{draw_killcam, draw_say};
+use messages::draw_say;
 use text::draw_interrupted;
 pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
@@ -451,9 +451,8 @@ impl Cod4Hud {
         }
         let shown = |m: &str| l.layout(m).filter(|m| m.shows(&env));
         // Under everything else (cod4-hud.md 11).
-        if let Some(m) = shown(h::KILLCAM_MENU) {
-            draw_killcam(l, m, &env, &sp, &mut out);
-        }
+        let killcam = h::KILLCAM_MENU;
+        self.draw_zone_menu(l, killcam, &env, s, snap, shell, &sp, now, &mut out);
         self.draw_elems(l, s, &elems, false, &sp, now, shell, &mut out);
         if let Some(m) = shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, m, &sp, now, &mut out);
