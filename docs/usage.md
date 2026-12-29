@@ -600,7 +600,8 @@ Cyrillic letters cannot be typed on any game.
 | `rcon login <pw>`, `rcon logout`, `rcon host <ip[:port]>` | CoD2, CoD4: these have no `rconPassword` or `rconAddress`. Log in once; then `rcon <command>` goes to the server joined, else to the host |
 | `bind`, `unbind`, `unbindall`, `bindlist` | Binds |
 | `set`, `seta`, `toggle`, `<cvar> [value]` | Cvars; `seta` also saves |
-| `cvarlist`, `cmdlist`, `echo`, `clear` | The usual |
+| `cmdlist`, `echo`, `clear` | The usual |
+| `cvarlist [prefix]` | The cvars and their values. A retail one that vcod does nothing with says `no effect in vcod` and why |
 | `exec <file>` | Run a config from the paks or `main/`. `.cfg` is added to a name without an extension. A menu's `exec` reads only a `.cfg` |
 | `vstr <cvar>` | Run the cvar's text as commands: `set hi "say hello; toggle cl_run"; bind x vstr hi` |
 | `wait [n]` | Hold the rest of the line or file for n/2 frames (1 without a number), as retail does. The rest is dropped when the game ends |
