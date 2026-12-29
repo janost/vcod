@@ -254,13 +254,18 @@ impl Live {
         (a + (b - a) * w) * self.scale[c as usize]
     }
 
-    /// Colour 0..1 (`Particle::UpdateRGB`, Mac 0xa1c6a): clamped as the
-    /// byte store clamps.
+    /// A particle's colour, 0..1 as the byte store clamps it.
     pub fn rgb(&self, t: f32) -> Vec3 {
+        self.light_rgb(t).clamp(Vec3::ZERO, Vec3::ONE)
+    }
+
+    /// `Particle::UpdateRGB` (Mac 0xa1c6a). `Light::Update` (Mac 0xa2bc8)
+    /// passes it on as floats, so a light goes past 1.
+    pub fn light_rgb(&self, t: f32) -> Vec3 {
         let p = &self.el.prim;
         let a = Vec3::from(p.channel(Channel::Rgb).curve.sample(t));
         let b = Vec3::from(p.channel(Channel::RgbRand).curve.sample(t));
-        (a.lerp(b, self.weight[0]) * self.scale[Channel::Rgb as usize]).clamp(Vec3::ZERO, Vec3::ONE)
+        a.lerp(b, self.weight[0]) * self.scale[Channel::Rgb as usize]
     }
 
     /// `Particle::UpdateAlpha` (Mac 0xa5178), clamped to 0..1.

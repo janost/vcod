@@ -1927,9 +1927,15 @@ fallback; only the visible ones log a warning (9.13). The rest:
   alpha and draws each list with its set's `l_point*` technique, after the
   scene and the sun, before the emissive surfaces. VERIFIED (the
   decompilation).
-- `additive_fogged.sm` blends `InvDestAlpha, One` and an opaque surface writes
-  alpha 1, so each light adds once to a pixel, on the first surface drawn
-  there. VERIFIED (the statemap).
+- `additive_fogged.sm` blends `InvDestAlpha, One` and masks alpha out
+  (`colorWrite Enable, Disable`), so the cleared alpha stays 0 and every
+  layer of a pixel adds its light: the ground keeps its own under a blended
+  layer. VERIFIED (the statemap; the ground under `v_dec_mudtrack` in a
+  capture).
+- The colour goes in as floats: `Light::Update` (Mac 0xa2bc8) takes
+  `UpdateRGB`'s, which only a particle's byte store clamps. `heavy_view`'s
+  light, (1, 0.714, 0.62) by 1.307, adds 1.33 times the red to green that a
+  light cut at 1 adds. VERIFIED (the decompilation, a capture).
 - `lib/light_point.hlsl`: the colour map (plus the detail map) times the vertex
   colour, times `lightColor * max(0, N.L)`, times the falloff at `distance /
   radius`. No technique sets `USE_SPECULAR`. VERIFIED.
@@ -1940,10 +1946,12 @@ fallback; only the visible ones log a warning (9.13). The rest:
   unlit, sky and water sets none. VERIFIED (the technique sets).
 
 vcod sums the lights in the lit shaders (`cod2_point.wgsl`,
-`cod2_light::point_lights`), on the world, static models, entities and the
-view weapon. Where it differs: a decal takes the light in place of the
-surface under it, a script model of an `ambient_*` set takes none, and of
-more than four effect lights the nearest four count.
+`cod2_light::point_lights`), on blended world layers, static models,
+entities and the view weapon. The opaque world takes them in one additive
+pass past the decals (`fs_points`), so a layer on it hides none. Where it
+differs: a decal on a static model takes the light in place of the model, a
+script model of an `ambient_*` set takes none, and of more than four effect
+lights the nearest four count.
 
 ## 10. Images
 

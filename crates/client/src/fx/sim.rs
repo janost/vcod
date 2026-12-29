@@ -3213,7 +3213,7 @@ impl FxSystem {
                 let t = p.frac(now);
                 let radius = Shape::at(p, t).half;
                 let rgb = match &p.cod2 {
-                    Some(l) => l.rgb(t),
+                    Some(l) => l.light_rgb(t),
                     None => p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
                 };
                 let dist_sq = (pos - cam_pos).length_squared();
@@ -3665,6 +3665,13 @@ mod tests {
         assert_eq!(lights[0].pos, [1.0, 2.0, 3.0]);
         assert!((lights[0].radius - 2.0).abs() < 1e-3); // size.start at t=0
         assert_eq!(lights[0].rgb, [1.0, 1.0, 1.0]); // rgb absent -> white
+        // CoD2's scale goes past 1
+        let efx = b"Light\n{\n\trgb\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 1 0.5 0.25\n\
+            \t\t\t1 1 0.5 0.25\n\t\t]\n\t\tscale 1.5\n\t}\n}\n";
+        let prim = vcod_cod2::efx::parse(efx).unwrap().primitives.remove(0);
+        let e = crate::fx::cod2::to_emitter(prim, &|_| (1, 1));
+        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        assert_eq!(s.lights(Vec3::ZERO, 0.0)[0].rgb, [1.5, 0.75, 0.375]);
     }
 
     #[test]
