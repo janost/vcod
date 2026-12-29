@@ -350,8 +350,8 @@ impl App {
         true
     }
 
-    /// The Mods menu's pick (`mods/<dir>`) or the last server's. Demos, screenshots and the
-    /// profile's stats are written under it.
+    /// `--fs-game`'s, the Mods menu's pick (`mods/<dir>`) or the last server's. Demos, screenshots
+    /// and the profile's stats are written under it.
     pub(crate) fn cod4_fs_game(&self) -> Option<String> {
         cod4_mod_dir(self.shell.cvar("fs_game")?)
     }
@@ -745,10 +745,17 @@ pub(crate) mod tests {
     #[test]
     fn a_mods_screenshots_go_where_its_demos_do() {
         let (install, own) = (std::path::Path::new("/i"), std::path::Path::new("/h"));
-        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod4);
-        app.home = Home::new(install, Some(own));
+        let started = |flags: &[&str]| {
+            let fs = vcod_common::pk3::Pk3Fs::empty_of(vcod_common::game::Game::Cod4);
+            let mut app = crate::tests::bare_app_with(fs, flags);
+            app.home = Home::new(install, Some(own));
+            app
+        };
         let dirs = |app: &App| (app.gamedir(), app.cod4_demo_dirs()[0].clone());
         let of = |g: &str| (own.join(g), own.join(g).join("demos"));
+        let flag = started(&["--fs-game", "mods/z"]);
+        assert_eq!(dirs(&flag), of("mods/z"), "--fs-game's mod");
+        let mut app = started(&[]);
         assert_eq!(dirs(&app), of("main"));
         app.run_cod4_mod(Some("mods/x".into()));
         assert_eq!(dirs(&app), of("mods/x"), "the Mods menu's mod");

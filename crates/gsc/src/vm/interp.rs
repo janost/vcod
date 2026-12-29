@@ -803,7 +803,8 @@ impl Vm {
                     };
                     // A return into a frame whose `self` was freed ends the
                     // thread (`probe_self_free_hud`).
-                    if let Some(Target::Entity(e)) = caller.recv
+                    if !self.rules.removed_entities
+                        && let Some(Target::Entity(e)) = caller.recv
                         && !host.is_live(e)
                     {
                         return Ok(Step::Returned(Value::Undefined));
@@ -1146,7 +1147,12 @@ impl Vm {
                     let obj = pop!();
                     match field_of!(obj, name) {
                         Some(v) => push!(v),
-                        None if matches!(obj, Value::Entity(_)) => fail!(DEAD_OBJECT),
+                        None if matches!(obj, Value::Entity(_)) => {
+                            if !self.rules.removed_entities {
+                                fail!(DEAD_OBJECT);
+                            }
+                            push!(Value::Undefined);
+                        }
                         None if name == self.size_atom => fail!(ErrorKind::Custom(format!(
                             "size cannot be applied to {}",
                             obj.type_name()

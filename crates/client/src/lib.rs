@@ -211,8 +211,8 @@ struct Args {
     /// reads 1.
     #[arg(long)]
     vanilla: bool,
-    /// CoD4: the mod a map loads under, `mods/<name>`: its `mod.ff` and
-    /// iwds over the stock ones. A joined server's own `fs_game` wins.
+    /// CoD4: start under a mod, `mods/<name>`, as a pick in the Mods menu
+    /// does. A joined server's own `fs_game` wins.
     #[arg(long)]
     fs_game: Option<String>,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
@@ -411,7 +411,7 @@ struct LivePhase {
     /// Configstring 7's weapons, for prediction.
     weapons: Vec<Option<weapon::WeaponDef>>,
     scene: entities::EntityScene,
-    events: net::events::EventTracker,
+    events: play::events::SnapshotEvents,
     /// Our own ring's events already played off the prediction.
     predicted_events: play::events::PredictedEvents,
     /// `cl.serverTime`: entities, the HUD and the cmds run on it.
@@ -481,7 +481,7 @@ impl LivePhase {
             world,
             weapons,
             scene: entities::EntityScene::new(),
-            events: net::events::EventTracker::new(),
+            events: play::events::SnapshotEvents::default(),
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
@@ -881,7 +881,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4 {
         home.adopt("players/profiles");
     }
-    play::cod4_profile::set_context(home.root(), "");
+    play::cod4_profile::set_context(home.root(), args.fs_game.as_deref().unwrap_or(""));
     // `vcod <map>` on CoD2 flies over it: no server, probe or list.
     let cod2_fly = game == Game::Cod2
         && args.map.is_some()
@@ -1870,7 +1870,12 @@ fn prewarm_level(
     let models = live.scene.prewarm(r, fs, net.configstrings(), p);
     laps.lap("models");
     let paths = fx::registry::level_effects(net.configstrings(), &p.cs, &live.weapons, p.is_uo());
-    let (mut marks, mut sprites, fx_models) = fx.preload_cod1(fs, paths.iter().map(String::as_str));
+    let fx::sim::Cod1Assets {
+        mut marks,
+        mut sprites,
+        models: fx_models,
+        order,
+    } = fx.preload_cod1(fs, paths.iter().map(String::as_str));
     laps.lap("effects");
     for m in &fx_models {
         live.scene.fx_model(r, fs, m);
@@ -1884,6 +1889,9 @@ fn prewarm_level(
     r.prewarm_marks(fs, marks.iter().map(String::as_str));
     laps.lap("marks");
     r.prewarm_fx(fs, sprites.iter().map(String::as_str));
+    // `CG_RegisterGraphics` has the tracer and the fixed icons ahead of the weapons.
+    let first = [fx::sim::TRACER_SHADER].into_iter().chain(head_icon::FIXED);
+    r.set_fx_order(first.map(str::to_string).chain(order).collect());
     laps.lap("sprites");
     laps.finish();
     log::info!(
@@ -2467,10 +2475,13 @@ impl App {
     fn new(
         args: &Args,
         fs: Pk3Fs,
-        shell: console::shell::Shell,
+        mut shell: console::shell::Shell,
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
+        if let Some(game) = &args.fs_game {
+            shell.force("fs_game", game);
+        }
         let home = Home::new(&args.game_dir, args.home.as_deref());
         let console = if fs.game() == vcod_common::game::Game::Cod4 {
             let font = cod4_hud::console_font(&home);
@@ -5438,9 +5449,14 @@ mod tests {
 
     /// [`bare_app`] over `fs`.
     pub(crate) fn bare_app_on(fs: Pk3Fs) -> App {
+        bare_app_with(fs, &[])
+    }
+
+    /// [`bare_app_on`] started with `flags`.
+    pub(crate) fn bare_app_with(fs: Pk3Fs, flags: &[&str]) -> App {
         // A folder that is not there: nothing of it is read or written.
-        let dir = std::path::Path::new("/nonexistent/vcod-test");
-        let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
+        let dir = "/nonexistent/vcod-test";
+        let args = Args::parse_from(["vcod", "--game-dir", dir].iter().chain(flags));
         let opts = audio::AudioOpts {
             enabled: false,
             volume: 1.0,
@@ -5448,7 +5464,7 @@ mod tests {
         };
         let audio = audio::AudioSystem::new(&fs, opts);
         let shell = console::shell::Shell::new();
-        let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
+        let config = config_file::ConfigFile::new(std::path::Path::new(dir).join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
     }
 

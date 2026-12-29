@@ -414,7 +414,7 @@ fn session(
         let now = start.elapsed().as_secs_f64();
         fx.set_view(eye);
         for p in &plays {
-            p.spawn(&mut fx, fs, now);
+            p.spawn(&mut fx, fs, now, 0.0);
         }
         fx.step(last.elapsed().as_secs_f32(), now, None);
         fx.spawn_chained(fs, now);

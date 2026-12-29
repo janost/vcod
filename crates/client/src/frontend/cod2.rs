@@ -180,13 +180,13 @@ impl Cod2Rects {
 
 /// The 640x480 grid CoD2's menus paint on: the window's centred 4:3
 /// column, nothing stretched to the window's edges.
-pub(super) fn grid(w: f32, h: f32) -> Virtual {
+pub(crate) fn grid(w: f32, h: f32) -> Virtual {
     Virtual::new((w, h)).boxed()
 }
 
 /// `rect` placed by `CalcScreenPlacement` under `align` (horizontal,
 /// vertical), then read back on `v`'s grid.
-fn on_grid(sp: &ScreenPlacement, v: &Virtual, rect: Rect, align: [i32; 2]) -> Rect {
+pub(crate) fn on_grid(sp: &ScreenPlacement, v: &Virtual, rect: Rect, align: [i32; 2]) -> Rect {
     let [x, y, w, h] = rect;
     let (px, pw) = sp.axis(0, x, w, align[0]);
     let (py, ph) = sp.axis(1, y, h, align[1]);
