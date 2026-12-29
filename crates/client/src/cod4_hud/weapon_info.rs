@@ -670,7 +670,7 @@ fn draws_talker(cg_draw_talk: Option<&str>, enemy: bool) -> bool {
 }
 
 /// A layout item as a HUD menu item at `rect`, coloured `rgba`.
-fn layout_item(
+pub(super) fn layout_item(
     it: &vcod_cod4::scriptmenu::LayoutItem,
     rect: [f32; 4],
     rgba: [f32; 4],

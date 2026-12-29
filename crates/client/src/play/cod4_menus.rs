@@ -26,7 +26,7 @@ use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATI
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
 use crate::frontend::listbox::ListKey;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 
 /// `CS_SCRIPT_MENUS` (cod4-netfields.md 8).
 pub const CS_SCRIPT_MENUS: u16 = 1970;
@@ -1232,13 +1232,6 @@ impl ScriptMenus {
         let sid = gs.systeminfo("sv_serverid")?;
         Some(format!("mr {sid} {} {response}", open.slot))
     }
-}
-
-/// An item's rect placed in window pixels: x, y, w, h.
-pub fn placed(sp: &ScreenPlacement, (r, align): ([f32; 4], [i32; 2])) -> [f32; 4] {
-    let (x, w) = sp.axis(0, r[0], r[2], align[0]);
-    let (y, h) = sp.axis(1, r[1], r[3], align[1]);
-    [x, y, w, h]
 }
 
 /// `Rect_ContainsPoint`.

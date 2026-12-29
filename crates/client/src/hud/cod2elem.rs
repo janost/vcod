@@ -137,6 +137,13 @@ impl ScreenPlacement {
     }
 }
 
+/// A menu item's rect placed in window pixels: x, y, w, h.
+pub fn placed(sp: &ScreenPlacement, (r, align): ([f32; 4], [i32; 2])) -> [f32; 4] {
+    let (x, w) = sp.axis(0, r[0], r[2], align[0]);
+    let (y, h) = sp.axis(1, r[1], r[3], align[1]);
+    [x, y, w, h]
+}
+
 /// `CG_AlignHudElemX` / `Y` (Mac 0x1e0178, 0x1e01c2): 1 centres on `at`,
 /// 2 ends there, anything else starts there.
 fn align_org(align: i32, at: f32, len: f32) -> f32 {
@@ -149,7 +156,7 @@ fn align_org(align: i32, at: f32, len: f32) -> f32 {
 
 /// The real-pixel top-left of an element `w` by `h` grid units placed by
 /// `org` and `screen` at grid `(x, y)`.
-fn placed(
+fn elem_origin(
     sp: &ScreenPlacement,
     (x, y): (f32, f32),
     (w, h): (f32, f32),
@@ -166,8 +173,8 @@ fn placed(
 /// Where `e` is drawn at `now`: mid-move it lerps from its `from*` placement
 /// to its own, both placed whole first (`CG_GetHudElemInfo`, Mac 0x1e047c).
 pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -> [f32; 2] {
-    let to = placed(sp, (e.x, e.y), size, e.align_org, e.align_screen);
-    let from = placed(
+    let to = elem_origin(sp, (e.x, e.y), size, e.align_org, e.align_screen);
+    let from = elem_origin(
         sp,
         (e.from_x, e.from_y),
         size,
@@ -250,8 +257,8 @@ pub fn build(
             6 | 11 | 12 => {
                 let (w, h) = scaled_size(e, text_h, now);
                 let [x, y] = position(sp, e, (w, h), now);
-                let rw = sp.axis(0, 0.0, w, e.align_screen >> 3 & 7).1;
-                let rh = sp.axis(1, 0.0, h, e.align_screen & 7).1;
+                let align = [e.align_screen >> 3 & 7, e.align_screen & 7];
+                let [_, _, rw, rh] = placed(sp, ([0.0, 0.0, w, h], align));
                 if let Some(face) = (pass.image)(e.material, "") {
                     out.push(HudQuad::rect([x, y, rw, rh], rgba, face));
                 }

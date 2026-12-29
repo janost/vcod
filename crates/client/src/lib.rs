@@ -5145,7 +5145,6 @@ fn bound_key(
     cmd: &str,
 ) -> Option<String> {
     hud::bind_commands(p)
-        .iter()
         .any(|c| c.eq_ignore_ascii_case(cmd))
         .then(|| shell.key_text(cmd, loc))
         .flatten()

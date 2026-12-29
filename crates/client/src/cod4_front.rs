@@ -818,7 +818,7 @@ pub(crate) mod tests {
             );
         };
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
-        let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, f.menus.rect(it, layout));
+        let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, f.menus.rect(it, layout));
         f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
@@ -915,7 +915,7 @@ pub(crate) mod tests {
         };
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
         let r = f.menus.rect(&layout.items[at], layout);
-        let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, r);
+        let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, r);
         f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
@@ -1303,7 +1303,7 @@ pub(crate) mod tests {
             if value.is_empty() {
                 continue;
             }
-            let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, f.menus.rect(it, layout));
+            let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, f.menus.rect(it, layout));
             let half = 0.5 * (48.0 * it.text_scale) as i32 as f32 * sp.virtual_to_real[1];
             assert!(
                 texts.iter().any(|(s, p)| *s == value
