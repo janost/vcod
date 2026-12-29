@@ -286,6 +286,8 @@ main()
 }
 start()
 {
+	// A killcam ends every effect (cod2-efx.md 6.10).
+	setCvar("scr_killcam", 0);
 	[[ level.dm ]]();
 	precacheModel("xmodel/weapon_mg42");
 	level.flare = loadFx("fx/misc/flare.efx");
