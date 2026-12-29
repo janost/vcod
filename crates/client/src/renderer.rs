@@ -30,7 +30,7 @@ use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, DLIGHT_IMAGE, Deform, DepthFunc, DrawClass,
     FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_BLEND,
-    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv,
+    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv, TexFilter,
     TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value,
     wave_value,
 };
@@ -403,6 +403,8 @@ pub struct Renderer {
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
     camera_bg: wgpu::BindGroup,
+    /// `camera_bg` for a cloud whose texture filters 4x ([`TexFilter::Aniso4Trilinear`]).
+    cloud_bg: wgpu::BindGroup,
     /// One camera per moved brush model drawn this frame, the shared camera
     /// with that model's pose in `model`; grown on demand, never shrunk.
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
@@ -783,15 +785,17 @@ impl Renderer {
         tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
-        let camera_bg = camera_bind_group(
-            &device,
-            &camera_layout,
-            &camera_buf,
-            &shadow_off.receive(),
-            &tex_samplers,
-            dyn_shadows.view(),
-            &sun_shadow,
-        );
+        let [camera_bg, cloud_bg] = [TexFilter::Common, TexFilter::Aniso4Trilinear].map(|filter| {
+            camera_bind_group(
+                &device,
+                &camera_layout,
+                &camera_buf,
+                &shadow_off.receive(),
+                (&tex_samplers, filter),
+                dyn_shadows.view(),
+                &sun_shadow,
+            )
+        });
 
         let lightmap_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lightmap sampler"),
@@ -968,7 +972,7 @@ impl Renderer {
                     (world_format, samples),
                 )
             });
-            let vm_pass = create_vm_pass(&device, &tex_samplers);
+            let vm_pass = create_vm_pass(&device, &tex_samplers, &sun_shadow);
             let dynamic = create_dynamic_pass(
                 &device,
                 &queue,
@@ -1089,6 +1093,7 @@ impl Renderer {
             camera_layout,
             camera_buf,
             camera_bg,
+            cloud_bg,
             moved_cams: Vec::new(),
             shadow_off,
             material_layout,
@@ -1193,13 +1198,13 @@ fn camera_bind_group(
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,
     recv: &shadows::Receive<'_>,
-    tex: &TexSamplers,
+    (tex, filter): (&TexSamplers, TexFilter),
     dyn_shadow: &wgpu::TextureView,
     sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
     let [r0, r1, r2, r3, r4, r5, r6] = recv.entries();
     let [m0, m1, m2] = sun_shadow.entries();
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(filter);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("camera bind group"),
         layout,

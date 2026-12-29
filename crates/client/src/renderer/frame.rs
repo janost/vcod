@@ -879,7 +879,8 @@ impl Renderer {
                         let vmp = &self.vm_pass;
                         let model = &vmp.models[d.inst as usize];
                         if !matches!(emit, Emit::Gun(_)) {
-                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
+                            let range = self.dynamic.gun_depth_range();
+                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, range);
                             pass.set_bind_group(0, &vmp.uniform_bg, &[]);
                             pass.set_bind_group(1, &self.tables.group, &[]);
                             tally(&self.census, |c| c.bind_groups += 2);
@@ -979,8 +980,11 @@ impl Renderer {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
                             let vp = frame.view_proj;
-                            fx.clouds
-                                .draw(&mut pass, &self.camera_bg, bg, *blend, instances, vp);
+                            let camera = match fx.runs[fi].filter {
+                                TexFilter::Aniso4Trilinear => &self.cloud_bg,
+                                _ => &self.camera_bg,
+                            };
+                            fx.clouds.draw(&mut pass, camera, bg, *blend, instances, vp);
                             tally(&self.census, |c| {
                                 c.fx += 1;
                                 c.pipelines += 1;
@@ -1350,7 +1354,7 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let bg = self.camera_group(&buf);
+            let bg = self.camera_group(&buf, TexFilter::Common);
             self.moved_cams.push((buf, bg));
         }
         for (pose, (buf, _)) in moved.iter().zip(&self.moved_cams) {

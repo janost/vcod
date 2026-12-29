@@ -89,8 +89,8 @@ impl Cod4Hud {
                 let t = self.menu_text(t, shell);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
-                let tw = font::measure(f, &t, px);
-                let fh = text_height(it.text_scale);
+                let tw = text_width(f, &t, it.text_scale);
+                let fh = f.ascent(px);
                 let [x, y, w, hh] = it.rect;
                 let tx = match it.text_align {
                     1 => x + 0.5 * w - 0.5 * tw,

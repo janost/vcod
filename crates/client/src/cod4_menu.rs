@@ -251,39 +251,34 @@ impl Paint<'_> {
         if s.is_empty() {
             return None;
         }
-        let (f, px, th) = self.font();
-        let tw = font::measure(f, s, px);
+        let (_, _, th) = self.font();
+        let tw = self.width(s);
         let [x, y] = text_rect(self.it, self.rect, tw, th, extra);
         let (s, p) = self.text_at(s, [x, y], out);
         Some((s, p, x + tw))
     }
 
     /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
-    /// Styles 3 and 6 shadow the text; the rest draw it plain.
     fn text_at(&self, s: &str, at: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
-        let shadow = matches!(self.it.text_style, 3 | 6);
-        self.styled_at(s, at, shadow, out)
+        self.styled_at(s, at, self.it.text_style, out)
     }
 
     fn styled_at(
         &self,
         s: &str,
         [x, y]: [f32; 2],
-        shadow: bool,
+        style: i32,
         out: &mut Vec<HudQuad>,
     ) -> (String, [f32; 2]) {
-        let (f, px, th) = self.font();
+        let (f, px, _) = self.font();
         let sp = self.sp;
-        let tw = font::measure(f, s, px);
-        let (rx, _) = sp.axis(0, x, tw, self.align[0]);
-        let (ry, _) = sp.axis(1, y - th, th, self.align[1]);
+        let (rx, _) = sp.axis(0, x, 0.0, self.align[0]);
+        let (ry, _) = sp.axis(1, y, 0.0, self.align[1]);
         let scale = px * sp.virtual_to_real[1];
-        let style = match shadow {
-            true => font::TextStyle::Shadow(0.8 * self.colour[3]),
-            false => font::TextStyle::NORMAL,
-        };
-        font::layout(f, s, [rx, ry], scale, None, self.colour, style, 1.0, out);
-        (s.to_string(), [rx, ry + th * sp.virtual_to_real[1]])
+        let style = font::TextStyle::cod4(style, self.colour[3], true);
+        let at = [rx, ry - f.ascent(scale)];
+        font::layout(f, s, at, scale, None, self.colour, style, 1.0, out);
+        (s.to_string(), [rx, ry])
     }
 
     /// `Item_Text_AutoWrapped_Paint` (0x551da0, cod4-hud.md 12.4): each line is aligned on its own,
@@ -311,8 +306,8 @@ impl Paint<'_> {
     }
 
     fn width(&self, s: &str) -> f32 {
-        let (f, px, _) = self.font();
-        font::measure(f, s, px)
+        let (f, _, _) = self.font();
+        crate::cod4_hud::text_width(f, s, self.it.text_scale)
     }
 }
 
@@ -405,7 +400,7 @@ fn text_field(
         let head: String = value.chars().take(at).collect();
         // Unshadowed whatever the style (0x613980).
         let x = right + gap + p.width(&head);
-        p.styled_at(&glyph.to_string(), [x, y], false, out);
+        p.styled_at(&glyph.to_string(), [x, y], 0, out);
     }
     drawn
 }
@@ -811,7 +806,7 @@ mod tests {
             let f = a
                 .fonts
                 .pick(1, scale, &ScreenPlacement::new(size.0, size.1));
-            font::measure(f, t, scale / f.unit_scale())
+            font::measure(f, t, scale / f.unit_scale()).trunc()
         };
         // Right-aligned 10 in from x 220 (-100 centred), baselines on
         // (22 + 19) / 2 into each row, 19 the 0.4 scale's line height.
@@ -1188,7 +1183,7 @@ mod tests {
         assert_eq!(value_of(&m, &a, "Look Up"), "Page Up or Home");
         // A third key unbinds the two first.
         click(&mut m, &a, &gs, "Look Up");
-        m.bind_key("MOUSE3");
+        m.button("MOUSE3", SIZE, &gs);
         assert_eq!(
             m.take_console(),
             ["unbind PGUP", "unbind HOME", "bind MOUSE3 \"+lookup\""]
@@ -1423,11 +1418,11 @@ mod tests {
             assert_eq!(m.list_state(i), want, "{k:?}");
         }
         assert_eq!(m.open().unwrap().focus, Some(i));
-        m.key(MenuKey::Next, &gs, &mut Vec::new());
+        m.key(MenuKey::of(KeyCode::Tab).unwrap(), &gs, &mut Vec::new());
         assert_ne!(m.open().unwrap().focus, Some(i), "Tab leaves the list");
-        m.wheel(true);
+        m.button("MWHEELUP", SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max - 1, "the list under the cursor");
-        m.wheel(false);
+        m.button("MWHEELDOWN", SIZE, &gs);
         assert!(texts(&m, &a).iter().any(|t| t.0 == "p39"));
         // A double click mutes the row.
         let last = "p39";

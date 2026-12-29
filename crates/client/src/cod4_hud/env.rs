@@ -111,6 +111,14 @@ impl Cod4Hud {
         shell.key_text_or_unbound(cmd, loc)
     }
 
+    /// [`Self::key_binding`] of the first of `cmds` with a key.
+    pub(super) fn first_key(&self, shell: &Shell, cmds: &[&str]) -> String {
+        let empty = Localized::default();
+        let loc = self.localized().unwrap_or(&empty);
+        let bound = cmds.iter().find_map(|c| shell.key_text(c, loc));
+        bound.unwrap_or_else(|| self.key_binding(shell, cmds[0]))
+    }
+
     /// Configstring `i`: a `d` change, else the gamestate's.
     pub(crate) fn configstring(&self, s: &Cod4Session, i: u16) -> String {
         match self.cs.get(&i) {

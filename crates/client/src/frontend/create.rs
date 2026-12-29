@@ -155,8 +155,7 @@ pub struct StartServer {
     /// The cvars the create server and game type settings menus edit; the
     /// app reads their values when it launches.
     pub cvars: Vec<String>,
-    /// A CoD2 front end starts `vcod-server --game cod2`.
-    pub cod2: bool,
+    pub game: Game,
 }
 
 /// A row of Start New Server that retail lacks.
@@ -290,11 +289,11 @@ pub fn server_args(
     if let Some(folder) = home.folder() {
         args.extend(["--home".into(), folder.display().to_string()]);
     }
-    if req.cod2 {
-        args.extend(["--game".into(), "cod2".into()]);
+    if req.game != Game::Cod1 {
+        args.extend(["--game".into(), req.game.id().into()]);
     }
-    // `--vanilla` is CoD1's; the CoD2 server refuses it.
-    if vanilla && !req.cod2 {
+    // `--vanilla` is CoD1's; the other servers refuse it.
+    if vanilla && req.game == Game::Cod1 {
         args.push("--vanilla".into());
     } else if let Some(game) = fs_game.filter(|g| !g.is_empty()) {
         args.extend(["--set".into(), format!("fs_game={game}")]);
@@ -432,7 +431,10 @@ impl Ui {
             gametype,
             dedicated,
             cvars: self.server_cvars(),
-            cod2: self.cod2.is_some(),
+            game: match self.cod2 {
+                Some(_) => Game::Cod2,
+                None => Game::Cod1,
+            },
         }));
     }
 
@@ -834,7 +836,7 @@ mod tests {
     #[test]
     fn start_maps_the_menu_cvars_onto_the_command_line() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "mp_carentan".into(),
             gametype: "tdm".into(),
             dedicated: 2,
@@ -917,7 +919,7 @@ mod tests {
     #[test]
     fn a_bad_player_count_keeps_the_default() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "m".into(),
             gametype: "dm".into(),
             dedicated: 0,
@@ -934,7 +936,7 @@ mod tests {
     #[test]
     fn a_vanilla_client_starts_a_vanilla_server() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "m".into(),
             gametype: "dm".into(),
             dedicated: 1,
@@ -946,6 +948,13 @@ mod tests {
         assert!(args.iter().any(|a| a == "--vanilla"));
         assert!(!args.iter().any(|a| a.starts_with("fs_game")));
         assert!(args.windows(2).any(|w| w == ["--home", "own"]), "{args:?}");
+        let req = StartServer {
+            game: Game::Cod4,
+            ..req
+        };
+        let args = server_args(&req, 1, dirs, &|_| None);
+        assert!(args.windows(2).any(|w| w == ["--game", "cod4"]), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--vanilla"), "CoD1's alone");
     }
 
     #[test]

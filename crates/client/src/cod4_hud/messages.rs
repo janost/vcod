@@ -7,19 +7,32 @@ use vcod_cod4::net::parse::Snapshot;
 use vcod_common::fguard;
 
 use super::assets::Loaded;
-use super::text::{MESSAGE_SCALE, text, wrap_message};
-use super::text_height;
+use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
-    image_of, in_killcam, quad,
+    SCROLL_MS, image_of, in_killcam, quad,
 };
+use super::{text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::chat::StripStyle;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
+
+/// The hints' letters and their step, grid units.
+const HINT_HEIGHT: f32 = 10.0;
+
+/// One white line at a baseline, grid units.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FollowLine {
+    pub(super) text: String,
+    font: i32,
+    height: f32,
+    at: [f32; 2],
+    align: [i32; 2],
+}
 
 impl Cod4Hud {
     /// `CG_Obituary`: a kill line, `^8` for the team of `own`, our client, and `^9` for the other,
@@ -226,7 +239,7 @@ impl Cod4Hud {
         for (k, line) in [first, second].iter().enumerate() {
             // UI_DrawText's y is the baseline, a font size under the last.
             let baseline = y + size * (k + 1) as f32;
-            let h = text_height(scale);
+            let h = f.ascent(px);
             let (rx, _) = sp.axis(0, x, 0.0, 1);
             let (ry, _) = sp.axis(1, baseline - h, h, 1);
             text(f, line, rx, ry, px * sp.virtual_to_real[1], [1.0; 4], out);
@@ -260,11 +273,85 @@ impl Cod4Hud {
         }
         let f = l.fonts.pick(0, CENTER_SCALE, sp);
         let px = CENTER_SCALE / f.unit_scale();
-        let w = font::measure(f, line, px);
-        let h = text_height(CENTER_SCALE);
+        let w = text_width(f, line, CENTER_SCALE);
+        let h = f.ascent(px);
         let (x, _) = sp.axis(0, -0.5 * w, w, 2);
         let (y, _) = sp.axis(1, CENTER_Y - h, h, 2);
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
+    }
+
+    /// What a follower reads over the player's view: the keys his `otherFlags` allow and whom he
+    /// watches (`iw3mp.exe` 0x42f180, 0x42f3e0, cod4-hud.md 26).
+    pub(super) fn follow_lines(
+        &self,
+        snap: &Snapshot,
+        menu: bool,
+        shell: &Shell,
+    ) -> Vec<FollowLine> {
+        let flags = snap.ps.word(vcod_cod4::ps_word!("otherFlags"));
+        let mut out = Vec::new();
+        let hint = |key: &str, cmds: &[&str], row: usize| FollowLine {
+            text: self
+                .message(key)
+                .replace("&&1", &self.first_key(shell, cmds)),
+            font: 0,
+            height: HINT_HEIGHT,
+            at: [240.0, 416.0 + row as f32 * HINT_HEIGHT],
+            align: [0, 0],
+        };
+        if flags & 8 != 0 && !menu {
+            let previous = ["+toggleads_throw", "+speed_throw", "+speed", "toggleads"];
+            out.push(hint("PLATFORM_FOLLOWNEXTPLAYER", &["+attack"], 0));
+            out.push(hint("PLATFORM_FOLLOWPREVIOUSPLAYER", &previous, 1));
+        }
+        if flags & 0x10 != 0 && !menu {
+            let stop = ["+melee", "+melee_breath"];
+            out.push(hint("PLATFORM_FOLLOWSTOP", &stop, out.len()));
+        }
+        let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        if flags & 2 != 0
+            && !in_killcam(snap)
+            && let Some(c) = snap.clients.iter().find(|c| c.0[0] == viewed)
+        {
+            let head = |text: String, y: f32| FollowLine {
+                text,
+                font: 6,
+                height: 16.0,
+                at: [0.0, y],
+                align: [7, 1],
+            };
+            out.push(head(self.message("CGAME_FOLLOWING"), 20.0));
+            out.push(head(client_name(c), 36.0));
+        }
+        out
+    }
+
+    /// What the live gate reads.
+    #[cfg(test)]
+    pub(crate) fn follow_texts(&self, s: &Cod4Session, shell: &Shell) -> Vec<String> {
+        let snap = s.client().snapshots.last().unwrap();
+        let lines = self.follow_lines(snap, false, shell);
+        lines.into_iter().map(|p| p.text).collect()
+    }
+
+    pub(super) fn draw_follow(
+        &self,
+        l: &Loaded,
+        lines: &[FollowLine],
+        sp: &ScreenPlacement,
+        out: &mut Vec<HudQuad>,
+    ) {
+        for p in lines {
+            let scale = p.height / 48.0;
+            let f = l.fonts.pick(p.font, scale, sp);
+            let px = scale / f.unit_scale();
+            let w = text_width(f, &p.text, scale);
+            let x = p.at[0] - if p.align[0] == 7 { 0.5 * w } else { 0.0 };
+            let (rx, _) = sp.axis(0, x, w, p.align[0]);
+            let (ry, _) = sp.axis(1, p.at[1], 0.0, p.align[1]);
+            let px = px * sp.virtual_to_real[1];
+            text(f, &p.text, rx, ry - f.ascent(px), px, [1.0; 4], out);
+        }
     }
 
     /// Its letterbox bars and its title (cod4-hud.md 11).
@@ -275,8 +362,8 @@ impl Cod4Hud {
                 let t = l.localized.get(t).unwrap_or(t);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
-                let tw = font::measure(f, t, px);
-                let fh = text_height(it.text_scale);
+                let tw = text_width(f, t, it.text_scale);
+                let fh = f.ascent(px);
                 let tx = match it.text_align {
                     1 => x + 0.5 * w - 0.5 * tw,
                     2 => x + w - tw,
@@ -284,7 +371,9 @@ impl Cod4Hud {
                 };
                 let (rx, _) = sp.axis(0, tx, tw, it.rect.horz_align);
                 let (ry, _) = sp.axis(1, y + h - fh, fh, it.rect.vert_align);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], it.fore_color, out);
+                let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
+                let px = px * sp.virtual_to_real[1];
+                font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
             } else if let Some(tex) = it.rect.background.as_deref().and_then(|m| image_of(l, m)) {
                 let (rx, rw) = sp.axis(0, x, w, it.rect.horz_align);
                 let (ry, rh) = sp.axis(1, y, h, it.rect.vert_align);
@@ -293,8 +382,8 @@ impl Cod4Hud {
         }
     }
 
-    /// `gamemessages` 0, `boldgamemessages` 1, at the menu item's rect: the lines grow up from it
-    /// in mode 1 and down in mode 0.
+    /// Window `i` at its item's rect: the lines grow up from it in mode 1, a new one pushing the
+    /// rest up as it comes, and down in mode 0 (`iw3mp.exe` 0x460f30, cod4-hud.md 4).
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
@@ -312,7 +401,12 @@ impl Cod4Hud {
             .filter(|x| now - x.at < life)
             .collect();
         let f = l.fonts.pick(w.font, w.text_scale, sp);
+        let h = (48.0 * w.text_scale).round();
         let n = lines.len();
+        let slid: f32 = lines
+            .iter()
+            .map(|x| (h * fguard::clamp(1.0 - (now - x.at) as f32 / SCROLL_MS, 0.0, 1.0)).round())
+            .sum();
         for (row, line) in lines.iter().enumerate() {
             let age = now - line.at;
             let a = fguard::clamp(
@@ -321,29 +415,28 @@ impl Cod4Hud {
                 0.0,
                 1.0,
             );
-            let step = match w.mode {
-                1 => -((n - 1 - row) as f32),
-                _ => row as f32,
+            let y = match w.mode {
+                1 => w.y + slid - (n - row) as f32 * h,
+                _ => w.y + row as f32 * h,
             };
-            self.draw_line(f, w, w.y + step * 48.0 * w.text_scale, line, a, sp, out);
+            self.draw_line(f, w, [y, h], line, a, sp, out);
         }
     }
 
-    /// `y` is a grid line; an icon is font heights wide and tall, centred on the text.
+    /// `y` is the baseline and `h` the font height, grid units; an icon is font heights wide and
+    /// tall, centred on the text.
     fn draw_line(
         &self,
         f: &Font,
         w: &MessageWindow,
-        y: f32,
+        [y, h]: [f32; 2],
         line: &Line,
         alpha: f32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
         let Some(Some(l)) = &self.loaded else { return };
-        let scale = w.text_scale;
-        let px = scale / f.unit_scale();
-        let h = text_height(scale);
+        let px = h / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
             .iter()
@@ -353,17 +446,19 @@ impl Cod4Hud {
             })
             .sum();
         let x = match w.alignment {
-            1 => w.x - 0.5 * width,
-            2 => w.x - width,
+            1 => w.x - (0.5 * width).trunc(),
+            2 => w.x - width.trunc(),
             _ => w.x,
         };
         let (mut rx, _) = sp.axis(0, x, width, w.horz_align);
         let (ry, rh) = sp.axis(1, y - h, h, w.vert_align);
         let k = sp.virtual_to_real[1];
+        let top = ry + rh - f.ascent(px * k);
         for p in &line.pieces {
             match p {
                 Piece::Text(t) => {
-                    rx += text(f, t, rx, ry, px * k, [1.0, 1.0, 1.0, alpha], out);
+                    let rgba = [1.0, 1.0, 1.0, alpha];
+                    rx += styled(f, t, [rx, top], px * k, rgba, false, out);
                 }
                 Piece::Icon {
                     material,
@@ -462,15 +557,15 @@ mod tests {
             }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
-        // `^8` and `^9`'s colours off the configstring mirror (cod4-hud.md 3).
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_MyTeam").as_deref(),
-            Some("0.6 0.8 0.6 0")
-        );
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_EnemyTeam").as_deref(),
-            Some("1 0.45098 0.501961 0")
-        );
+        // `^8` is our own team's colour, `^9` the other's (0x45c740).
+        let codes = font::coloured("^8a^9b", [1.0; 4]);
+        let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
+        let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
+        assert_ne!(teams[0], teams[1]);
+        if s.own_team() == 2 {
+            teams.reverse();
+        }
+        assert_eq!(codes, teams);
         let c = &hud.counts;
         // The killcam replays the obituary; only the live one prints
         // (`ps.deltaTime`, cod4-hud.md 3).
@@ -503,10 +598,11 @@ mod tests {
         }
     }
 
-    /// cod4-hud.md 11: over the killer's view, on every frame of the killcam and never outside.
+    /// cod4-hud.md 11 and 17.2: over the killer's view, on every frame of the killcam and never
+    /// outside, with the victim's own body marked.
     #[test]
     fn kill_capture_draws_the_killcam_letterbox_title_and_timer() {
-        let (mut frames, mut drawn, mut outside) = (0, 0, 0);
+        let (mut frames, mut drawn, mut outside, mut marked) = (0, 0, 0, 0);
         let mut timers = std::collections::BTreeSet::new();
         let mut images = None;
         let shell = Shell::cod4();
@@ -527,7 +623,27 @@ mod tests {
                     timers.extend(hud.elem_text(s, e, now, &shell));
                 }
             }
-            let all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let mut all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let view = crate::cod2_world_hud::WorldView {
+                view_proj: glam::Mat4::from_scale(glam::Vec3::splat(1e-3)),
+                right: glam::Vec3::X,
+                up: glam::Vec3::Y,
+                size: (1280.0, 960.0),
+            };
+            let mut signs = Cod4Hud::signs(s, false, &|_| None, &|_| glam::Vec3::ZERO);
+            let own = hud.draw_signs(s, &signs, &view);
+            let you = |q: &HudQuad| q.texture.contains("killcamindicator");
+            let me = |e: &&EntityState| in_killcam(snap) && Some(e.number()) == s.own_client();
+            let alive = snap.entities.iter().filter(me).count();
+            assert_eq!(own.iter().filter(|q| you(q)).count(), alive);
+            marked += alive;
+            for p in &mut signs {
+                (p.you, p.eflags, p.icon) = (false, 0x20_0000, 0);
+            }
+            let talking = hud.draw_signs(s, &signs, &view).len();
+            let mates = signs.iter().filter(|p| p.team == p.viewer).count();
+            assert_eq!(talking, mates, "a talk balloon over an enemy");
+            all.extend(own);
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()
@@ -552,7 +668,7 @@ mod tests {
             return;
         }
         println!("{frames} killcam frames, timers {timers:?}");
-        assert!(frames > 200, "{frames}");
+        assert!(frames > 200 && marked > 50, "{frames} {marked}");
         assert_eq!(drawn, frames);
         assert_eq!(outside, 0);
         assert!(
@@ -561,15 +677,18 @@ mod tests {
         );
     }
 
-    /// cod4-hud.md 3: from the death on, into the killcam, which starts 2 s on.
+    /// cod4-hud.md 3 and 4: from the death on, the line up to the killcam, which starts 2 s on, or
+    /// to a menu.
     #[test]
     fn kill_capture_draws_the_obituary_line_and_centre_print() {
         let (mut icon, mut centre) = (Vec::new(), Vec::new());
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::cod4());
             // `hud_icon_m16a4_grenade`'s image.
-            if q.iter().any(|q| *q.texture == *"images/hud_m16a4_m203.iwi") {
-                icon.push(now);
+            let killed = |q: &&HudQuad| *q.texture == *"images/hud_m16a4_m203.iwi";
+            if let Some(i) = q.iter().find(killed) {
+                assert!(!in_killcam(s.client().snapshots.last().unwrap()));
+                icon.push((now, i.verts[0][1], i.verts[2][1] - i.verts[0][1]));
             }
             let Some(Some(l)) = &hud.loaded else { return };
             let mut c = Vec::new();
@@ -595,9 +714,14 @@ mod tests {
             centre.first(),
             centre.last()
         );
-        assert!((4900..=5100).contains(&span(&icon)), "{}", span(&icon));
+        // Up a line of 14 over 0.25 s; the icon is 0.7 lines tall, its middle on the text's.
+        let (first, last) = (icon[0], *icon.last().unwrap());
+        assert!((1500..=2500).contains(&(last.0 - first.0)), "{icon:?}");
+        let near = |y: f32, h: f32| (last.1 - y).abs() < 0.1 && (last.2 - h).abs() < 0.1;
+        assert!(near(778.2, 19.6), "{last:?}");
+        assert!(first.1 > last.1 + 20.0, "{first:?}");
         assert!((4900..=5100).contains(&span(&centre)), "{}", span(&centre));
-        assert!(icon[0] < 50_000 && centre[0] < 50_000);
+        assert!(first.0 < 50_000 && centre[0] < 50_000);
     }
 
     /// `iw3mp.exe` 0x435819..0x4358bc.
@@ -723,6 +847,21 @@ mod tests {
         assert!(
             verts(&hostile) == verts(&stock),
             "a value off the domain moved a piece"
+        );
+        // The last line's baseline is one line, 14 high, over the window's y (0x460f30).
+        hud.push_message(0, "H", last - 1000, size);
+        let built = hud.build(&s, size, last, None, &Shell::cod4());
+        let at = built
+            .iter()
+            .position(|q| q.rgba[0] > 0.0 && !verts(&stock).contains(&q.verts))
+            .expect("the message");
+        assert_eq!(built[at - 1].rgba, [0.0, 0.0, 0.0, 1.0], "its shadow");
+        let foot = built[at].verts[2][1];
+        let y = hud.loaded.as_ref().unwrap().as_ref().unwrap().windows[&0].y;
+        let base = 2.0 * (480.0 + y - 14.0);
+        assert!(
+            (base - 14.0..=base).contains(&foot),
+            "{foot}, not over {base}"
         );
     }
 

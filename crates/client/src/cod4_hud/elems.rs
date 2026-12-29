@@ -54,7 +54,7 @@ impl Cod4Hud {
                 let e = &elems[n];
                 let glow = e.glow_color.map(|c| f32::from(c) / 255.0);
                 if e.fx_birth_time == 0 {
-                    glow_text(f, t, at[0], at[1], scale, rgba, glow, out);
+                    glow_text(f, t, at[0], at[1], scale, rgba, glow, false, out);
                     return;
                 }
                 let from = out.len();
@@ -266,7 +266,7 @@ fn pulse_text(
             let at = cursor + wider as f32 * 0.5 * px;
             colour[3] *= d.alpha;
             let from = out.len();
-            let style = font::TextStyle::Shadow(0.8 * rgba[3]);
+            let style = font::TextStyle::cod4(3, rgba[3], false);
             let glyph = d.glyph.to_string();
             font::layout(f, &glyph, [at, y], scale, None, colour, style, 1.0, out);
             if let (Some(cell), Some(cells)) = (d.cell, cells) {

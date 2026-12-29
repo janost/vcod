@@ -238,74 +238,71 @@ pub fn write_snapshot(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::Parser;
-    use crate::net::capture::{Capture, Dir};
+    use crate::net::capture::{Capture, replay};
     use crate::net::delta::{HUD_FIELDS, field_index};
-    use crate::net::oob::{self, Reply};
+    use crate::net::{Parsed, Parser};
     use vcod_common::net::huffman::Huffman;
-    use vcod_common::net::netchan::{Netchan, NetchanParams};
 
     const FIXTURE: &[u8] = include_bytes!("../../tests/fixtures/mp_toujane-spectate.bin");
 
-    /// Every server message of the retail session, decompressed, with the
-    /// parser's state after it.
-    fn retail_messages() -> Vec<(i32, Vec<u8>, usize)> {
-        let cap = Capture::decode(FIXTURE).unwrap();
-        let huff = Huffman::new();
-        let mut challenge = None;
-        let mut nc: Option<Netchan> = None;
-        let mut parser = Parser::new();
-        let mut out = Vec::new();
-        for (dir, p) in &cap.packets {
-            if let Some(pl) = oob::payload(p) {
-                match dir {
-                    Dir::FromServer => {
-                        if let Reply::Challenge(c) = oob::parse_reply(pl) {
-                            challenge = Some(c);
-                        }
-                    }
-                    Dir::ToServer => {
-                        let t = vcod_common::text::latin1(pl);
-                        if let Some(ui) = t.strip_prefix("connect \"") {
-                            let q = oob::info_value_for_key(ui.trim_end_matches('"'), "qport")
-                                .unwrap()
-                                .parse()
-                                .unwrap();
-                            nc = Some(Netchan::with_params(
-                                q,
-                                challenge.unwrap(),
-                                NetchanParams::COD2,
-                            ));
-                        }
-                    }
-                }
-                continue;
-            }
-            if *dir != Dir::FromServer {
-                continue;
-            }
-            let nc = nc.as_mut().unwrap();
-            let Some((seq, mut body)) = nc.frame(p).unwrap() else {
-                continue;
-            };
-            nc.decode(seq, b"", &mut body);
-            let plain = huff.decompress_block(&body[4..]);
-            let consumed = parser.parse(seq as i32, &plain).unwrap().consumed;
-            out.push((seq as i32, plain, consumed));
+    fn gamestate() -> Gamestate2 {
+        Gamestate2 {
+            server_command_sequence: 0,
+            configstrings: Default::default(),
+            baselines: Default::default(),
+            client_num: 0,
+            checksum_feed: 0,
         }
-        out
+    }
+
+    /// A parser that read `gs` as message 1.
+    fn joined(gs: &Gamestate2) -> Parser {
+        let mut parser = Parser::new();
+        send(&mut parser, 1, |w| write_gamestate(w, gs)).unwrap();
+        parser
+    }
+
+    fn frame(time: i32, ps: PlayerState2) -> Frame2 {
+        Frame2 {
+            server_time: Msec::from_raw(time),
+            ps,
+            entities: vec![],
+            clients: vec![],
+        }
+    }
+
+    /// Message `n` of what `write` puts in, `svc_EOF` after it.
+    fn send(
+        parser: &mut Parser,
+        n: i32,
+        write: impl FnOnce(&mut MsgWriter),
+    ) -> anyhow::Result<Parsed> {
+        let mut w = MsgWriter::new();
+        write(&mut w);
+        w.write_byte(Svc::Eof as u8);
+        parser.parse(n, &w.into_ops())
+    }
+
+    /// A playerstate that differs from the zeroed one.
+    fn dead() -> PlayerState2 {
+        let mut ps = PlayerState2::default();
+        ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = 4;
+        ps
     }
 
     /// Re-encode one retail message from what the parser decoded: the
     /// reliable acknowledge is the netchan's, so the ops start at byte 0.
     #[test]
     fn retail_gamestate_and_snapshots_re_encode_byte_for_byte() {
-        let msgs = retail_messages();
+        let msgs = replay(&Capture::decode(FIXTURE).unwrap()).unwrap().messages;
+        let huff = Huffman::new();
         let mut parser = Parser::new();
         let mut frames: std::collections::BTreeMap<i32, Frame2> = Default::default();
         let (mut gamestates, mut snapshots) = (0, 0);
-        for (seq, plain, consumed) in &msgs {
-            let p = parser.parse(*seq, plain).unwrap();
+        for (seq, body) in &msgs {
+            let plain = huff.decompress_block(&body[4..]);
+            let p = parser.parse(*seq, &plain).unwrap();
+            let consumed = p.consumed;
             let mut w = MsgWriter::new();
             for (s, text) in &p.commands {
                 write_server_command(&mut w, *s, text);
@@ -344,7 +341,7 @@ mod tests {
                 &plain[..ours.len()],
                 "message {seq} differs (retail consumed {consumed})"
             );
-            assert!(*consumed <= ours.len() + 1, "message {seq}");
+            assert!(consumed <= ours.len() + 1, "message {seq}");
         }
         assert_eq!((gamestates, snapshots), (1, 23));
     }
@@ -433,26 +430,8 @@ mod tests {
 
     #[test]
     fn frames_at_the_ends_of_int_round_trip() {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        let mut parser = Parser::new();
-        let mut w = MsgWriter::new();
-        write_gamestate(&mut w, &gs);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(1, &w.into_ops()).unwrap();
-        let mut ps = PlayerState2::default();
-        ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = 4;
-        let f1 = Frame2 {
-            server_time: Msec::MAX,
-            ps,
-            entities: vec![],
-            clients: vec![],
-        };
+        let mut parser = joined(&gamestate());
+        let f1 = frame(Msec::MAX.raw(), dead());
         let f2 = Frame2 {
             server_time: Msec::MAX + 50,
             ..f1.clone()
@@ -484,35 +463,16 @@ mod tests {
     /// A demo's sequence is any word: retail's `int` subtraction wraps (CoD2MP_s.exe 0x413751).
     #[test]
     fn a_delta_across_the_sign_bit_resolves_its_base() {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        let mut parser = Parser::new();
-        let mut w = MsgWriter::new();
-        write_gamestate(&mut w, &gs);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(1, &w.into_ops()).unwrap();
-        let mut ps = PlayerState2::default();
-        ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = 4;
-        let f = Frame2 {
-            server_time: Msec::from_raw(1000),
-            ps,
-            entities: vec![],
-            clients: vec![],
-        };
-        let mut w = MsgWriter::new();
-        write_snapshot(&mut w, None, 0, 4, &f, |_| None, 0);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(i32::MAX, &w.into_ops()).unwrap();
-
-        let mut w = MsgWriter::new();
-        write_snapshot(&mut w, Some(&f), 1, 4, &f, |_| None, 0);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(i32::MIN, &w.into_ops()).unwrap();
+        let mut parser = joined(&gamestate());
+        let f = frame(1000, dead());
+        send(&mut parser, i32::MAX, |w| {
+            write_snapshot(w, None, 0, 4, &f, |_| None, 0)
+        })
+        .unwrap();
+        send(&mut parser, i32::MIN, |w| {
+            write_snapshot(w, Some(&f), 1, 4, &f, |_| None, 0)
+        })
+        .unwrap();
         let s = parser.frame(i32::MIN).unwrap();
         assert!(s.valid);
         assert_eq!(s.delta_num, i32::MAX);
@@ -522,38 +482,15 @@ mod tests {
     /// `jg` at CoD2MP_s.exe 0x41377c: ring slot 0 is never looked at.
     #[test]
     fn a_delta_base_of_zero_or_less_reads_from_nothing() {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        let mut ps = PlayerState2::default();
-        ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = 4;
-        let f = Frame2 {
-            server_time: Msec::from_raw(1000),
-            ps,
-            entities: vec![],
-            clients: vec![],
-        };
+        let f = frame(1000, dead());
         // Written against an empty frame, which reads as one from nothing.
-        let empty = Frame2 {
-            server_time: Msec::from_raw(0),
-            ps: PlayerState2::default(),
-            entities: vec![],
-            clients: vec![],
-        };
+        let empty = frame(0, PlayerState2::default());
         for (n, back) in [(3, 3), (2, 5)] {
-            let mut parser = Parser::new();
-            let mut w = MsgWriter::new();
-            write_gamestate(&mut w, &gs);
-            w.write_byte(Svc::Eof as u8);
-            parser.parse(1, &w.into_ops()).unwrap();
-            let mut w = MsgWriter::new();
-            write_snapshot(&mut w, Some(&empty), back, 4, &f, |_| None, 0);
-            w.write_byte(Svc::Eof as u8);
-            parser.parse(n, &w.into_ops()).unwrap();
+            let mut parser = joined(&gamestate());
+            send(&mut parser, n, |w| {
+                write_snapshot(w, Some(&empty), back, 4, &f, |_| None, 0)
+            })
+            .unwrap();
             let s = parser.frame(n).unwrap();
             assert!(s.valid, "{n} - {back}");
             assert_eq!(s.delta_num, n - i32::from(back));
@@ -565,36 +502,13 @@ mod tests {
     /// gamestate left.
     #[test]
     fn a_delta_from_an_empty_slot_reads_from_zero_and_is_invalid() {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
-        let mut ps = PlayerState2::default();
-        ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = 4;
-        let f = Frame2 {
-            server_time: Msec::from_raw(1000),
-            ps,
-            entities: vec![],
-            clients: vec![],
-        };
-        let empty = Frame2 {
-            server_time: Msec::from_raw(0),
-            ps: PlayerState2::default(),
-            entities: vec![],
-            clients: vec![],
-        };
-        let mut parser = Parser::new();
-        let mut w = MsgWriter::new();
-        write_gamestate(&mut w, &gs);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(1, &w.into_ops()).unwrap();
-        let mut w = MsgWriter::new();
-        write_snapshot(&mut w, Some(&empty), 2, 4, &f, |_| None, 0);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(5, &w.into_ops()).unwrap();
+        let f = frame(1000, dead());
+        let empty = frame(0, PlayerState2::default());
+        let mut parser = joined(&gamestate());
+        send(&mut parser, 5, |w| {
+            write_snapshot(w, Some(&empty), 2, 4, &f, |_| None, 0)
+        })
+        .unwrap();
         let s = parser.frame(5).unwrap();
         assert!(!s.valid);
         assert_eq!(s.delta_num, 3);
@@ -605,22 +519,11 @@ mod tests {
     fn a_message_that_fails_late_changes_nothing() {
         let gs = Gamestate2 {
             server_command_sequence: 4,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
+            ..gamestate()
         };
-        let frame = Frame2 {
-            server_time: Msec::from_raw(1000),
-            ps: PlayerState2::default(),
-            entities: vec![],
-            clients: vec![],
-        };
+        let frame = frame(1000, PlayerState2::default());
         let mut parser = Parser::new();
-        let mut w = MsgWriter::new();
-        write_server_command(&mut w, 1, b"first");
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(1, &w.into_ops()).unwrap();
+        send(&mut parser, 1, |w| write_server_command(w, 1, b"first")).unwrap();
 
         let mut w = MsgWriter::new();
         write_server_command(&mut w, 2, b"lost");
@@ -635,10 +538,7 @@ mod tests {
         assert!(parser.frame(2).is_none() && parser.last_snapshot.is_none());
 
         // A snapshot under the kept gamestate rolls back the same way.
-        let mut w = MsgWriter::new();
-        write_gamestate(&mut w, &gs);
-        w.write_byte(Svc::Eof as u8);
-        parser.parse(3, &w.into_ops()).unwrap();
+        send(&mut parser, 3, |w| write_gamestate(w, &gs)).unwrap();
         let mut w = MsgWriter::new();
         write_snapshot(&mut w, None, 0, 0, &frame, |_| None, 0);
         w.write_byte(0xee);
@@ -651,13 +551,6 @@ mod tests {
     /// is refused: a stock server writes them ascending (3.3).
     #[test]
     fn a_list_out_of_order_is_refused() {
-        let gs = Gamestate2 {
-            server_command_sequence: 0,
-            configstrings: Default::default(),
-            baselines: Default::default(),
-            client_num: 0,
-            checksum_feed: 0,
-        };
         let mut e = EntityState2::null(5);
         e.f[1] = 7;
         let mut f = e;
@@ -669,21 +562,16 @@ mod tests {
             (vec![e], vec![cs, cs]),
         ];
         for (entities, clients) in frames {
-            let mut parser = Parser::new();
-            let mut w = MsgWriter::new();
-            write_gamestate(&mut w, &gs);
-            w.write_byte(Svc::Eof as u8);
-            parser.parse(1, &w.into_ops()).unwrap();
+            let mut parser = joined(&gamestate());
             let to = Frame2 {
-                server_time: Msec::from_raw(1000),
-                ps: PlayerState2::default(),
                 entities,
                 clients,
+                ..frame(1000, PlayerState2::default())
             };
-            let mut w = MsgWriter::new();
-            write_snapshot(&mut w, None, 0, 0, &to, |_| None, 0);
-            w.write_byte(Svc::Eof as u8);
-            assert!(parser.parse(2, &w.into_ops()).is_err());
+            let got = send(&mut parser, 2, |w| {
+                write_snapshot(w, None, 0, 0, &to, |_| None, 0)
+            });
+            assert!(got.is_err());
             assert!(parser.frame(2).is_none());
         }
     }
