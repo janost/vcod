@@ -5,6 +5,7 @@
 use crate::collision::{CONTENTS_WATER, Capsule, CollisionWorld, Prim, Trace};
 use crate::patch::Arith;
 use crate::pmshared::TouchList;
+use crate::x87;
 use glam::Vec3;
 use std::cell::{Cell, RefCell};
 
@@ -428,12 +429,124 @@ fn set_startsolid(t: &mut Trace, entity: u32, rel: Vec3, end_inside: bool) {
     }
 }
 
+/// One capsule clip in the body's frame (`traceWork_t`) and what it found so far.
+struct Work {
+    start: Vec3,
+    end: Vec3,
+    /// tw+0x18, stored by `CM_Trace`.
+    delta: Vec3,
+    /// tw+0x24, `deltaLenSq`, stored.
+    a: f32,
+    /// tw+0xf8 and +0xfc, the mover's radius and half height.
+    r_m: f32,
+    hh_m: f32,
+    fraction: f32,
+    normal: Vec3,
+    hit: bool,
+    startsolid: bool,
+    allsolid: bool,
+}
+
+/// The primitives, where the float models differ. Each is `false` on a hit or a start inside.
+trait Prims {
+    /// The mover's sphere from `s` to `e` against the body's at `o`.
+    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool;
+    /// The mover's centre against the body's upright cylinder about `o`, half height `h`.
+    fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool;
+}
+
+fn up(p: Vec3, dz: f32) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z + dz)
+}
+
+/// The body's temp capsule model from its own bounds: centre, half the cylinder, radius.
+fn body_capsule(b: &Body) -> (Vec3, f32, f32) {
+    let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
+    let sym = b.maxs - c;
+    let radius = if sym.x > sym.z { sym.z } else { sym.x };
+    (c, sym.z - radius, radius)
+}
+
+impl Work {
+    /// `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a; 1.1d 0x80568d8) and `CM_Trace`
+    /// (0x805aba1, UO 0x805a9d5; 1.1d 0x8056310), each step stored.
+    fn new(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, b: &Body) -> Work {
+        // The mover's box made symmetric about its centre, its points shifted there and then
+        // into the body's frame.
+        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
+        let half = maxs - off;
+        let s = (start + off) - b.origin;
+        let e = (end + off) - b.origin;
+        let delta = e - s;
+        Work {
+            start: s,
+            end: e,
+            delta,
+            a: x87::dot(delta, delta) as f32,
+            r_m: if half.x > half.z { half.z } else { half.x },
+            hh_m: half.z,
+            fraction: 1.0,
+            normal: Vec3::ZERO,
+            hit: false,
+            startsolid: false,
+            allsolid: false,
+        }
+    }
+
+    /// The mover's two sphere centres off its capsule's.
+    fn off_m(&self) -> f32 {
+        self.hh_m - self.r_m
+    }
+
+    /// 1.5b 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries
+    /// that sphere first and stops there on a hit or a move away.
+    fn dispatch<P: Prims>(&mut self, b: &Body) {
+        let off_m = self.off_m();
+        let (st, sb) = (up(self.start, off_m), up(self.start, -off_m));
+        let (et, eb) = (up(self.end, off_m), up(self.end, -off_m));
+        let (c, offs, radius) = body_capsule(b);
+        let top = up(c, offs);
+        let bottom = up(c, -offs);
+        if sb.z > top.z {
+            if !P::sphere(self, sb, eb, top, radius) || self.delta.z >= 0.0 {
+                return;
+            }
+        } else if bottom.z > st.z
+            && (!P::sphere(self, st, et, bottom, radius) || 0.0 >= self.delta.z)
+        {
+            return;
+        }
+        if !P::cylinder(self, c, offs, radius) {
+            return;
+        }
+        if eb.z > top.z {
+            if top.z >= sb.z {
+                P::sphere(self, sb, eb, top, radius);
+            }
+        } else if bottom.z > et.z && st.z >= bottom.z {
+            P::sphere(self, st, et, bottom, radius);
+        }
+    }
+
+    fn trace(&self, end: Vec3, entity: u32) -> Trace {
+        let mut t = Trace::clear(end);
+        if self.hit {
+            t.fraction = self.fraction;
+            t.normal = self.normal;
+            t.startsolid = self.startsolid;
+            t.allsolid = self.allsolid;
+            t.hit = Some(Prim::Body(entity));
+        }
+        t
+    }
+}
+
 /// 1.1d's capsule through capsule, rounded as its x87 code rounds: `CM_TransformedBoxTrace`
 /// (`cod_lnxded` 0x80568d8), `CM_Trace` (0x8056310), the sphere and cylinder (0x8055794, 0x8055980;
 /// docs/research/cod11-player-clip.md 2.4).
 mod kept {
-    use super::{BODY_RADIUS_EPS, Body};
-    use crate::collision::{Prim, Trace};
+    use super::{BODY_RADIUS_EPS, Body, Prims, Work, body_capsule, up};
+    use crate::collision::Trace;
     use crate::x87;
     use glam::{DVec3, Vec3};
 
@@ -447,98 +560,28 @@ mod kept {
         b: &Body,
         dispatch: bool,
     ) -> Trace {
-        // The mover's box made symmetric about its centre, its points
-        // shifted there and then into the body's frame, each step stored.
-        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
-        let half = maxs - off;
-        let s = (start + off) - b.origin;
-        let e = (end + off) - b.origin;
-        let r_m = half.x.min(half.z);
-        let hh_m = half.z;
-        let off_m = hh_m - r_m;
-        // `CM_Trace`: the delta stored, its squared length stored.
-        let delta = e - s;
-        let a = x87::dot(delta, delta) as f32;
-        // The body's temp capsule model, from its own bounds.
-        let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
-        let half_b = b.maxs - c;
-        let r_b = half_b.x.min(half_b.z);
-        let h_b = half_b.z - r_b;
-        let top = Vec3::new(c.x, c.y, c.z + h_b);
-        let bottom = Vec3::new(c.x, c.y, c.z - h_b);
-        let lo = |p: Vec3| Vec3::new(p.x, p.y, p.z - off_m);
-        let hi = |p: Vec3| Vec3::new(p.x, p.y, p.z + off_m);
-
-        let mut tw = Work {
-            fraction: 1.0,
-            hit: None,
-            delta,
-            a,
-            r_m,
-            hh_m,
-        };
+        let mut tw = Work::new(start, end, mins, maxs, b);
         if dispatch {
             // `cod4_lnxded` 0x811d29c..0x811dc95, as 1.5b's 0x805a181.
-            let (sb, eb, st, et) = (lo(s), lo(e), hi(s), hi(e));
-            let go_on = if sb.z > top.z {
-                sphere(&mut tw, sb, eb, top, r_b) && tw.delta.z < 0.0
-            } else if bottom.z > st.z {
-                sphere(&mut tw, st, et, bottom, r_b) && 0.0 < tw.delta.z
-            } else {
-                true
-            };
-            if go_on && cylinder(&mut tw, s, e, c, h_b, r_b) {
-                if eb.z > top.z {
-                    if top.z >= sb.z {
-                        sphere(&mut tw, sb, eb, top, r_b);
-                    }
-                } else if bottom.z > et.z && st.z >= bottom.z {
-                    sphere(&mut tw, st, et, bottom, r_b);
-                }
-            }
+            tw.dispatch::<Kept>(b);
         } else {
-            cylinder(&mut tw, s, e, c, h_b, r_b);
+            let (c, h, r) = body_capsule(b);
+            let off_m = tw.off_m();
+            let (s, e) = (tw.start, tw.end);
+            Kept::cylinder(&mut tw, c, h, r);
             // Each mover sphere meets the body's opposite one.
-            sphere(&mut tw, lo(s), lo(e), top, r_b);
-            sphere(&mut tw, hi(s), hi(e), bottom, r_b);
+            Kept::sphere(&mut tw, up(s, -off_m), up(e, -off_m), up(c, h), r);
+            Kept::sphere(&mut tw, up(s, off_m), up(e, off_m), up(c, -h), r);
         }
-
-        let mut t = Trace::clear(end);
-        if let Some(hit) = tw.hit {
-            t.fraction = tw.fraction;
-            t.normal = hit.normal;
-            t.startsolid = hit.startsolid;
-            t.allsolid = hit.allsolid;
-            t.hit = Some(Prim::Body(b.entity));
-        }
-        t
-    }
-
-    struct Hit {
-        normal: Vec3,
-        startsolid: bool,
-        allsolid: bool,
-    }
-
-    /// The trace state the primitives read and write.
-    struct Work {
-        fraction: f32,
-        hit: Option<Hit>,
-        delta: Vec3,
-        /// `deltaLenSq`, stored.
-        a: f32,
-        r_m: f32,
-        hh_m: f32,
+        tw.trace(end, b.entity)
     }
 
     fn start_solid(tw: &mut Work, rel: Vec3, allsolid: bool) {
-        let prev = tw.hit.take();
         tw.fraction = 0.0;
-        tw.hit = Some(Hit {
-            normal: x87::normalize(rel),
-            startsolid: true,
-            allsolid: allsolid || prev.is_some_and(|h| h.allsolid),
-        });
+        tw.normal = x87::normalize(rel);
+        tw.hit = true;
+        tw.startsolid = true;
+        tw.allsolid |= allsolid;
     }
 
     /// The backed-off entry root (0x80558d5-0x8055942, 0x8055b0d-0x8055bbb): the raw root is
@@ -554,80 +597,83 @@ mod kept {
 
     fn store(tw: &mut Work, f: f64, rel: Vec3) {
         tw.fraction = if f > 0.0 { f as f32 } else { 0.0 };
-        tw.hit = Some(Hit {
-            normal: x87::normalize(rel),
-            startsolid: false,
-            allsolid: false,
-        });
+        tw.normal = x87::normalize(rel);
+        tw.hit = true;
+        // A backoff below 0 takes a later sweep past an earlier start inside.
+        tw.startsolid = false;
+        tw.allsolid = false;
     }
 
-    /// 0x8055794: the sweep of the mover's sphere from `s` against the
-    /// body's sphere at `o`, the summed radius squared and stored.
-    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
-        let rel = s.as_dvec3() - o.as_dvec3();
-        let rel_f = rel.as_vec3();
-        let rr = ((f64::from(r) + f64::from(tw.r_m)).powi(2)) as f32;
-        let c = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z - f64::from(rr);
-        if c <= 0.0 {
-            let d = e.as_dvec3() - o.as_dvec3();
-            let inside = (d.x * d.x + d.y * d.y) + d.z * d.z <= f64::from(rr);
-            start_solid(tw, rel_f, inside);
-            return false;
-        }
-        let dl = tw.delta.as_dvec3();
-        let b = rel.z * dl.z + (rel.x * dl.x + rel.y * dl.y);
-        if b >= 0.0 {
-            return true;
-        }
-        let a = f64::from(tw.a);
-        let disc = b * b - a * c;
-        if disc < 0.0 {
-            return true;
-        }
-        let Some((f, _)) = root(tw, rel_f, b, disc, a) else {
-            return true;
-        };
-        store(tw, f, rel_f);
-        false
-    }
+    pub(super) struct Kept;
 
-    /// 0x8055980: the sweep of the mover's centre against the body's upright cylinder about `o`,
-    /// half height `h`. The squared summed radius and the squared delta stay on the stack.
-    fn cylinder(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, h: f32, r: f32) -> bool {
-        let rel = s.as_dvec3() - o.as_dvec3();
-        let rel_f = rel.as_vec3();
-        let big_r = f64::from(r) + f64::from(tw.r_m);
-        let c = (rel.y * rel.y + rel.x * rel.x) - big_r * big_r;
-        let span = f64::from(h) + (f64::from(tw.hh_m) - f64::from(tw.r_m));
-        let flat = Vec3::new(rel_f.x, rel_f.y, 0.0);
-        if c <= 0.0 {
-            if span < rel.z || -span > rel.z {
+    impl Prims for Kept {
+        /// 0x8055794, the summed radius squared and stored.
+        fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
+            let rel = s.as_dvec3() - o.as_dvec3();
+            let rel_f = rel.as_vec3();
+            let rr = ((f64::from(r) + f64::from(tw.r_m)).powi(2)) as f32;
+            let c = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z - f64::from(rr);
+            if c <= 0.0 {
+                let d = e.as_dvec3() - o.as_dvec3();
+                let inside = (d.x * d.x + d.y * d.y) + d.z * d.z <= f64::from(rr);
+                start_solid(tw, rel_f, inside);
+                return false;
+            }
+            let dl = tw.delta.as_dvec3();
+            let b = rel.z * dl.z + (rel.x * dl.x + rel.y * dl.y);
+            if b >= 0.0 {
                 return true;
             }
-            let ez = f64::from(e.z) - f64::from(o.z);
-            let inside = ez <= span && ez >= f64::from(-span as f32);
-            start_solid(tw, flat, inside);
-            return false;
+            let a = f64::from(tw.a);
+            let disc = b * b - a * c;
+            if disc < 0.0 {
+                return true;
+            }
+            let Some((f, _)) = root(tw, rel_f, b, disc, a) else {
+                return true;
+            };
+            store(tw, f, rel_f);
+            false
         }
-        let dl = DVec3::new(f64::from(tw.delta.x), f64::from(tw.delta.y), 0.0);
-        let b = rel.y * dl.y + rel.x * dl.x;
-        if b >= 0.0 {
-            return true;
+
+        /// 0x8055980. The squared summed radius and the squared delta stay on the stack.
+        fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
+            let (s, e) = (tw.start, tw.end);
+            let rel = s.as_dvec3() - o.as_dvec3();
+            let rel_f = rel.as_vec3();
+            let big_r = f64::from(r) + f64::from(tw.r_m);
+            let c = (rel.y * rel.y + rel.x * rel.x) - big_r * big_r;
+            let span = f64::from(h) + (f64::from(tw.hh_m) - f64::from(tw.r_m));
+            let flat = Vec3::new(rel_f.x, rel_f.y, 0.0);
+            if c <= 0.0 {
+                if span < rel.z || -span > rel.z {
+                    return true;
+                }
+                let ez = f64::from(e.z) - f64::from(o.z);
+                let inside = ez <= span && ez >= f64::from(-span as f32);
+                start_solid(tw, flat, inside);
+                return false;
+            }
+            let dl = DVec3::new(f64::from(tw.delta.x), f64::from(tw.delta.y), 0.0);
+            let b = rel.y * dl.y + rel.x * dl.x;
+            if b >= 0.0 {
+                return true;
+            }
+            let a = dl.y * dl.y + dl.x * dl.x;
+            let disc = b * b - a * c;
+            if disc < 0.0 {
+                return true;
+            }
+            let Some((f, back)) = root(tw, flat, b, disc, a) else {
+                return true;
+            };
+            let z = f64::from(s.z) + (f - back) * f64::from(tw.delta.z) - f64::from(o.z);
+            if z > span || -span > z {
+                return true;
+            }
+            store(tw, f, flat);
+            false
         }
-        let a = dl.y * dl.y + dl.x * dl.x;
-        let disc = b * b - a * c;
-        if disc < 0.0 {
-            return true;
-        }
-        let Some((f, back)) = root(tw, flat, b, disc, a) else {
-            return true;
-        };
-        let z = f64::from(s.z) + (f - back) * f64::from(tw.delta.z) - f64::from(o.z);
-        if z > span || -span > z {
-            return true;
-        }
-        store(tw, f, flat);
-        false
     }
 }
 
@@ -635,98 +681,15 @@ mod kept {
 /// dispatcher (1.5b 0x805a181, UO `coduo_lnxded` 0x8059fb5), its sphere (0x8059bb2, UO 0x80599e6)
 /// and cylinder (0x8059e37, UO 0x8059c6b), whose hit ends the dispatch.
 mod stored {
-    use super::{BODY_RADIUS_EPS, Body};
-    use crate::collision::{Prim, Trace};
+    use super::{BODY_RADIUS_EPS, Body, Prims, Work};
+    use crate::collision::Trace;
     use crate::x87;
     use glam::Vec3;
 
-    /// The trace work the primitives read and write (`traceWork_t`).
-    struct Work {
-        start: Vec3,
-        end: Vec3,
-        /// tw+0x18, stored by `CM_Trace`.
-        delta: Vec3,
-        /// tw+0x24, `deltaLenSq`, stored.
-        a: f32,
-        /// tw+0xf8 and +0xfc, the mover's radius and half height.
-        r_m: f32,
-        hh_m: f32,
-        fraction: f32,
-        normal: Vec3,
-        hit: bool,
-        startsolid: bool,
-        allsolid: bool,
-    }
-
-    fn up(p: Vec3, dz: f32) -> Vec3 {
-        Vec3::new(p.x, p.y, p.z + dz)
-    }
-
     pub(super) fn clip_capsule(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, b: &Body) -> Trace {
-        // `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a) and `CM_Trace` (0x805aba1, UO
-        // 0x805a9d5), each step stored.
-        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
-        let half = maxs - off;
-        let s = (start + off) - b.origin;
-        let e = (end + off) - b.origin;
-        let r_m = if half.x > half.z { half.z } else { half.x };
-        let hh_m = half.z;
-        let off_m = hh_m - r_m;
-        let delta = e - s;
-        let a = x87::dot(delta, delta) as f32;
-        let mut tw = Work {
-            start: s,
-            end: e,
-            delta,
-            a,
-            r_m,
-            hh_m,
-            fraction: 1.0,
-            normal: Vec3::ZERO,
-            hit: false,
-            startsolid: false,
-            allsolid: false,
-        };
-        dispatch(&mut tw, b, off_m);
-        let mut t = Trace::clear(end);
-        if tw.hit {
-            t.fraction = tw.fraction;
-            t.normal = tw.normal;
-            t.startsolid = tw.startsolid;
-            t.allsolid = tw.allsolid;
-            t.hit = Some(Prim::Body(b.entity));
-        }
-        t
-    }
-
-    /// 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries that
-    /// sphere first and stops there on a hit or a move away.
-    fn dispatch(tw: &mut Work, b: &Body, off_m: f32) {
-        let (st, sb) = (up(tw.start, off_m), up(tw.start, -off_m));
-        let (et, eb) = (up(tw.end, off_m), up(tw.end, -off_m));
-        let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
-        let sym = b.maxs - c;
-        let radius = if sym.x > sym.z { sym.z } else { sym.x };
-        let offs = sym.z - radius;
-        let top = up(c, offs);
-        let bottom = up(c, -offs);
-        if sb.z > top.z {
-            if !sphere(tw, sb, eb, top, radius) || tw.delta.z >= 0.0 {
-                return;
-            }
-        } else if bottom.z > st.z && (!sphere(tw, st, et, bottom, radius) || 0.0 >= tw.delta.z) {
-            return;
-        }
-        if !cylinder(tw, c, offs, radius) {
-            return;
-        }
-        if eb.z > top.z {
-            if top.z >= sb.z {
-                sphere(tw, sb, eb, top, radius);
-            }
-        } else if bottom.z > et.z && st.z >= bottom.z {
-            sphere(tw, st, et, bottom, radius);
-        }
+        let mut tw = Work::new(start, end, mins, maxs, b);
+        tw.dispatch::<Stored>(b);
+        tw.trace(end, b.entity)
     }
 
     /// The start inside: fraction 0, the normal `rel` normalized.
@@ -757,83 +720,85 @@ mod stored {
         ((-f64::from(b) - f64::from(disc).sqrt()) / f64::from(a)) as f32
     }
 
-    /// 0x8059bb2: the mover's sphere from `s` to `e` against the body's at
-    /// `o`. `false` on a hit or a start inside.
-    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
-        let rel = s - o;
-        let sum = f64::from(r) + f64::from(tw.r_m);
-        let rr = (sum * sum) as f32;
-        let c = (x87::dot(rel, rel) - f64::from(rr)) as f32;
-        if 0.0 >= c {
-            let rel2 = e - o;
-            start_solid(tw, rel, f64::from(rr) >= x87::dot(rel2, rel2));
-            return false;
-        }
-        let b = x87::dot(tw.delta, rel) as f32;
-        if b >= 0.0 {
-            return true;
-        }
-        let a = tw.a;
-        let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
-        if 0.0 > disc {
-            return true;
-        }
-        let (n, len) = normalize2(rel);
-        let f0 = raw_root(b, disc, a);
-        let f = (f64::from(f0) + f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
-        if tw.fraction > f {
-            take(tw, f, n);
-            return false;
-        }
-        true
-    }
+    pub(super) struct Stored;
 
-    /// 0x8059e37: the mover's centre against the body's upright cylinder
-    /// about `o`, its half span `h` plus the mover's half height less its
-    /// radius, in the plane. `false` on a hit or a start inside.
-    fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
-        let rel = tw.start - o;
-        let sum = f64::from(r) + f64::from(tw.r_m);
-        let rr = (sum * sum) as f32;
-        let rx = f64::from(rel.x);
-        let ry = f64::from(rel.y);
-        let c = ((rx * rx + ry * ry) - f64::from(rr)) as f32;
-        let span = || ((f64::from(tw.hh_m) - f64::from(tw.r_m)) + f64::from(h)) as f32;
-        if 0.0 >= c {
-            let span = span();
-            if rel.z > span || -span > rel.z {
+    impl Prims for Stored {
+        /// 0x8059bb2.
+        fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
+            let rel = s - o;
+            let sum = f64::from(r) + f64::from(tw.r_m);
+            let rr = (sum * sum) as f32;
+            let c = (x87::dot(rel, rel) - f64::from(rr)) as f32;
+            if 0.0 >= c {
+                let rel2 = e - o;
+                start_solid(tw, rel, f64::from(rr) >= x87::dot(rel2, rel2));
+                return false;
+            }
+            let b = x87::dot(tw.delta, rel) as f32;
+            if b >= 0.0 {
                 return true;
             }
-            let ez = tw.end.z - o.z;
-            start_solid(tw, rel.with_z(0.0), span >= ez && ez >= -span);
-            return false;
-        }
-        let (dx, dy) = (f64::from(tw.delta.x), f64::from(tw.delta.y));
-        let b = (dx * rx + dy * ry) as f32;
-        if b >= 0.0 {
-            return true;
-        }
-        let a = (dx * dx + dy * dy) as f32;
-        let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
-        if 0.0 > disc {
-            return true;
-        }
-        let (n, len) = normalize2(rel.with_z(0.0));
-        let back = (f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
-        let f0 = raw_root(b, disc, a);
-        let f = f0 + back;
-        if tw.fraction > f {
-            let span = span();
-            let z = (((f64::from(f) - f64::from(back)) * f64::from(tw.delta.z)
-                + f64::from(tw.start.z))
-                - f64::from(o.z)) as f32;
-            if z > span || -span > z {
+            let a = tw.a;
+            let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
+            if 0.0 > disc {
                 return true;
             }
-            take(tw, f, n);
-            return false;
+            let (n, len) = normalize2(rel);
+            let f0 = raw_root(b, disc, a);
+            let f =
+                (f64::from(f0) + f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
+            if tw.fraction > f {
+                take(tw, f, n);
+                return false;
+            }
+            true
         }
-        true
+
+        /// 0x8059e37: in the plane, the half span `h` plus the mover's half height less its radius.
+        fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
+            let rel = tw.start - o;
+            let sum = f64::from(r) + f64::from(tw.r_m);
+            let rr = (sum * sum) as f32;
+            let rx = f64::from(rel.x);
+            let ry = f64::from(rel.y);
+            let c = ((rx * rx + ry * ry) - f64::from(rr)) as f32;
+            let span = || ((f64::from(tw.hh_m) - f64::from(tw.r_m)) + f64::from(h)) as f32;
+            if 0.0 >= c {
+                let span = span();
+                if rel.z > span || -span > rel.z {
+                    return true;
+                }
+                let ez = tw.end.z - o.z;
+                start_solid(tw, rel.with_z(0.0), span >= ez && ez >= -span);
+                return false;
+            }
+            let (dx, dy) = (f64::from(tw.delta.x), f64::from(tw.delta.y));
+            let b = (dx * rx + dy * ry) as f32;
+            if b >= 0.0 {
+                return true;
+            }
+            let a = (dx * dx + dy * dy) as f32;
+            let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
+            if 0.0 > disc {
+                return true;
+            }
+            let (n, len) = normalize2(rel.with_z(0.0));
+            let back = (f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
+            let f0 = raw_root(b, disc, a);
+            let f = f0 + back;
+            if tw.fraction > f {
+                let span = span();
+                let z = (((f64::from(f) - f64::from(back)) * f64::from(tw.delta.z)
+                    + f64::from(tw.start.z))
+                    - f64::from(o.z)) as f32;
+                if z > span || -span > z {
+                    return true;
+                }
+                take(tw, f, n);
+                return false;
+            }
+            true
+        }
     }
 }
 
