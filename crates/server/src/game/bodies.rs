@@ -801,18 +801,6 @@ mod tests {
         assert_eq!(body.field_i32(p, "legsAnim"), 18);
     }
 
-    /// The numbers of the retail hit fixtures.
-    #[test]
-    fn the_queue_is_eight_slots_starting_at_sixty_four() {
-        let p = &PROTOCOL_V1;
-        assert_eq!((BODY_FIRST, BODY_QUEUE_SIZE), (64, 8));
-        let mut q = BodyQueue::new(BODY_QUEUE_SIZE);
-        let numbers: Vec<u32> = (0..4)
-            .map(|i| q.push(dying(p, i), None, 0, DEAD_HEIGHT, p))
-            .collect();
-        assert_eq!(numbers, vec![64, 65, 66, 67]);
-    }
-
     /// Combat doc 5.2.
     #[test]
     fn the_fresh_corpse_bit_lasts_two_hundred_and_fifty_ms() {

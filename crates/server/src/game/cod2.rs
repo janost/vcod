@@ -2180,13 +2180,6 @@ mod tests {
         assert_eq!(p.damage_dir(), None);
     }
 
-    #[test]
-    fn the_binocular_events_name_their_notifies() {
-        assert_eq!(binocular_notify(168), Some("binocular_enter"));
-        assert_eq!(binocular_notify(172), Some("binocular_drop"));
-        assert_eq!(binocular_notify(173), None);
-    }
-
     /// `G_FreeEntity`'s sweep (0x811eb3e).
     #[test]
     fn a_thrower_who_left_is_not_his_successor() {

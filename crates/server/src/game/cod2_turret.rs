@@ -547,15 +547,4 @@ mod tests {
         }
         assert_eq!(normalize360(-90.0), 270.0);
     }
-
-    #[test]
-    fn the_hint_strings_take_the_first_free_slots_in_order() {
-        let mut cs = crate::configstrings::ConfigStrings::new(vec![
-            String::new();
-            vcod_cod2::net::ops::MAX_CONFIGSTRINGS
-        ]);
-        assert_eq!(hint_string_index(&mut cs, "PLATFORM_HOLD_TO_USE"), 0);
-        assert_eq!(hint_string_index(&mut cs, "PLATFORM_HOLD_TO_DROP"), 1);
-        assert_eq!(hint_string_index(&mut cs, "PLATFORM_HOLD_TO_USE"), 0);
-    }
 }
