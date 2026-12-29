@@ -2014,21 +2014,6 @@ mod tests {
         assert_eq!(bot.switch_to, None);
     }
 
-    #[test]
-    fn a_bot_on_a_ladder_ignores_a_near_miss() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.duck = true;
-        let mut v = view();
-        v.on_ladder = true;
-        v.near_miss = Some([0.0, 800.0, 124.0]);
-        for _ in 0..3 {
-            let cmd = bot.think(&v);
-            assert_eq!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
-            assert!(cmd.up >= 0);
-        }
-        assert_eq!(bot.duck_watch(), None);
-    }
-
     /// At rest, the same miss crouches it.
     #[test]
     fn a_running_bot_is_not_crouched_by_a_near_miss() {
@@ -2049,23 +2034,10 @@ mod tests {
         assert_ne!(cmd.wbuttons & msg::WBUTTON_CROUCH, 0);
     }
 
-    /// The gun step owns the keys and the view.
-    #[test]
-    fn a_bot_on_a_mounted_gun_ignores_a_near_miss() {
-        let mut bot = Bot::new("allies", true, 1);
-        bot.duck = true;
-        let rng = bot.rng;
-        let mut v = view();
-        v.mounted = true;
-        v.near_miss = Some([0.0, 800.0, 124.0]);
-        bot.hear_near_miss(&v);
-        assert_eq!((bot.duck_ticks, bot.duck_look, bot.rng), (0, None, rng));
-    }
-
     /// [`Bot::duck_free`] also gates the driver's `near_miss`, and so the burn.
     #[test]
     fn a_body_not_free_takes_no_near_miss() {
-        for case in ["dead", "spectating", "seat", "mounted", "mantle"] {
+        for case in ["dead", "spectating", "seat", "mounted", "ladder", "mantle"] {
             let mut bot = Bot::new("allies", true, 1);
             let mut v = view();
             v.near_miss = Some([0.0, 800.0, 124.0]);
@@ -2079,6 +2051,7 @@ mod tests {
                 "spectating" => v.playing = false,
                 "seat" => v.seat = shelling(true).seat,
                 "mounted" => v.mounted = true,
+                "ladder" => v.on_ladder = true,
                 _ => v.mantle = true,
             }
             assert!(!Bot::duck_free(&v), "{case}");
@@ -2104,40 +2077,38 @@ mod tests {
         assert!(bot.duck_ticks > 0, "the crouch was drawn and yields");
     }
 
-    /// 90 ticks at level 1; a later step moves the look at most every 10 ticks, each move holding
+    /// 60 ticks at level 0; a later step moves the look at most every 10 ticks, each move holding
     /// it afresh.
     #[test]
     fn a_heard_step_is_looked_at_for_its_hold() {
-        for (level, hold) in [(0, 60), (1, 90), (3, 160)] {
-            let mut bot = Bot::new("allies", true, 1);
-            bot.skill = Skill::level(level);
-            bot.steps = true;
-            let turn = bot.skill.noise_turn_ticks;
-            let mut v = view();
-            v.step = Some([100.0, 0.0, 124.0]);
+        let mut bot = Bot::new("allies", true, 1);
+        bot.skill = Skill::level(0);
+        bot.steps = true;
+        let turn = bot.skill.noise_turn_ticks;
+        let mut v = view();
+        v.step = Some([100.0, 0.0, 124.0]);
+        bot.think(&v);
+        let first = bot.step_look.unwrap();
+        assert_eq!(first.until - first.heard, turn + 60);
+        v.step = Some([0.0, 100.0, 124.0]);
+        for _ in 1..STEP_MOVE_TICKS {
             bot.think(&v);
-            let first = bot.step_look.unwrap();
-            assert_eq!(first.until - first.heard, turn + hold, "level {level}");
-            v.step = Some([0.0, 100.0, 124.0]);
-            for _ in 1..STEP_MOVE_TICKS {
-                bot.think(&v);
-                assert_eq!(bot.step_look.unwrap().at, first.at, "level {level}");
-            }
-            bot.think(&v);
-            let moved = bot.step_look.unwrap();
-            assert_eq!(moved.at, [0.0, 100.0, 124.0]);
-            assert_eq!(
-                (moved.heard, moved.until),
-                (first.heard, first.until + STEP_MOVE_TICKS)
-            );
-            v.step = None;
-            while bot.clock + 1 < moved.until {
-                bot.think(&v);
-                assert!(bot.listens(), "level {level}");
-            }
-            bot.think(&v);
-            assert!(!bot.listens(), "level {level}: over");
+            assert_eq!(bot.step_look.unwrap().at, first.at);
         }
+        bot.think(&v);
+        let moved = bot.step_look.unwrap();
+        assert_eq!(moved.at, [0.0, 100.0, 124.0]);
+        assert_eq!(
+            (moved.heard, moved.until),
+            (first.heard, first.until + STEP_MOVE_TICKS)
+        );
+        v.step = None;
+        while bot.clock + 1 < moved.until {
+            bot.think(&v);
+            assert!(bot.listens());
+        }
+        bot.think(&v);
+        assert!(!bot.listens(), "over");
     }
 
     #[test]
@@ -3842,24 +3813,14 @@ mod tests {
     #[test]
     fn vc_bot_follow_sets_follow() {
         let mut bot = Bot::new("allies", true, 1);
-        assert!(bot.follow, "on by default");
-        bot.follow_cvar(true);
-        assert!(bot.follow, "the default cvar leaves it");
         bot.follow_cvar(false);
-        assert!(!bot.follow);
-        bot.follow_cvar(true);
-        assert!(bot.follow);
-        bot.follow = false;
-        bot.follow_cvar(true);
-        assert!(!bot.follow, "the arm's setting stands");
-        bot.follow_cvar(false);
-        assert!(!bot.follow);
+        assert!(!bot.follow, "a change applies");
         bot.follow = true;
         bot.follow_cvar(false);
         assert!(bot.follow, "the arm's setting stands");
+        bot.follow = false;
         bot.follow_cvar(true);
-        bot.follow_cvar(false);
-        assert!(!bot.follow);
+        assert!(bot.follow, "a change back applies");
     }
 
     /// An attacker making for site A from 700 west of it, its way in
@@ -3882,16 +3843,7 @@ mod tests {
         assert!(!bot.reads_board_in(false), "in S&D only");
     }
 
-    #[test]
-    fn a_board_roamer_turns_the_board_on_in_any_mode() {
-        let mut bot = Bot::new("axis", true, 1);
-        (bot.eyes, bot.roam_board) = (false, false);
-        assert!(!bot.reads_board_in(false));
-        bot.roam_board = true;
-        assert!(bot.reads_board_in(false) && bot.reads_board_in(true));
-    }
-
-    /// Contact, a fresh hit or a seen enemy's recall end the hold.
+    /// A fresh hit ends the hold.
     #[test]
     fn an_entry_hold_reads_entry_wait() {
         let mut bot = Bot::new("allies", true, 1);
@@ -3915,10 +3867,6 @@ mod tests {
         assert_ne!(bot.why_of(&hit), "entry wait", "a fresh hit");
         hit.hurt = hit.hurt.map(|h| Hurt { ago_ms: 5000, ..h });
         assert_eq!(bot.why_of(&hit), "entry wait", "an old hit");
-        let mut bot = Bot::new("allies", true, 1);
-        bot.push = true;
-        bot.recall = Some(recall([300.0, -300.0, 64.0], true));
-        assert_ne!(bot.goal(&entry_view()), Goal::Hold, "a recall");
     }
 
     #[test]

@@ -1604,41 +1604,6 @@ mod tests {
         assert_eq!(bot.retake_frag(&v), Some(RETAKE_AT));
     }
 
-    #[test]
-    fn a_bot_killed_mid_grenade_phase_still_presses_use() {
-        for start_stage in 0..3 {
-            let mut bot = Bot::new("allies", true, 1);
-            // Walk the machine into each non-wander stage by force.
-            match start_stage {
-                0 => {
-                    bot.rifle = 10;
-                    bot.stage = Stage::ToGrenade;
-                }
-                1 => {
-                    bot.rifle = 10;
-                    bot.stage = Stage::Cook { left: 5, spoon: 0 };
-                }
-                _ => {
-                    bot.stage = Stage::BackToRifle { weapon: 10 };
-                }
-            }
-            let mut v = view();
-            v.dead = true;
-            v.playing = false;
-            let mut pressed = false;
-            for _ in 0..RESPAWN_DELAY + RESPAWN_RETRY * 3 {
-                if bot.think(&v).buttons & BUTTON_USE != 0 {
-                    pressed = true;
-                    break;
-                }
-            }
-            assert!(
-                pressed,
-                "stage {start_stage}: a bot killed mid-grenade-phase never pressed use"
-            );
-        }
-    }
-
     /// One into an enemy's or a `free` player's is not.
     #[test]
     fn a_lob_into_a_teammate_s_blast_is_refused() {

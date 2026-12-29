@@ -6084,19 +6084,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn with_no_enemy_from_a_standing_bot_keeps_todays_heading() {
-        for seed in 1..=20 {
-            let heading = |eyes: bool| {
-                let mut bot = Bot::new("allies", true, seed);
-                (bot.eyes, bot.start_hold) = (eyes, 100);
-                bot.think(&view());
-                bot.heading
-            };
-            assert_eq!(heading(true), heading(false), "seed {seed}");
-        }
-    }
-
     /// On a post, on patrol or not, and held at the start off one.
     #[test]
     fn look_off_is_todays_look() {

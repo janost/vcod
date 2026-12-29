@@ -1560,6 +1560,8 @@ mod tests {
         for tick in 0..100 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons, BUTTON_USE, "tick {tick}");
+            let pitch = deg_short(PLANT_PITCH);
+            assert_eq!(cmd.angles[0], pitch, "tick {tick}: pressed looking down");
             assert_eq!((cmd.forward, cmd.right, cmd.up), (0, 0, 0), "tick {tick}");
             assert_eq!(cmd.weapon, 10, "the cmd carries the held weapon byte");
             assert_eq!(bot.goal(&v), Goal::Hold);
@@ -1759,19 +1761,6 @@ mod tests {
             throws(vec![[1500.0, 0.0, -176.0]], false),
             0,
             "died outside the room"
-        );
-    }
-
-    #[test]
-    fn a_planter_looks_up_off_the_floor() {
-        let mut bot = attacker();
-        let v = sd_view(ObjRole::Attack);
-        let cmd = bot.think(&v);
-        assert_eq!(cmd.buttons, BUTTON_USE);
-        assert_eq!(
-            cmd.angles[0],
-            deg_short(PLANT_PITCH),
-            "pressed looking down"
         );
     }
 
