@@ -4,7 +4,7 @@
 use vcod_common::net::event_ids::plays_ahead;
 use vcod_common::net::events::{EVENT_RING, EventTracker, GameEvent};
 use vcod_common::net::protocol::Cod1Wire;
-use vcod_common::net::snapshot::Snapshot;
+use vcod_common::net::snapshot::{Snapshot, ViewOwner};
 use vcod_common::pmove::predict::Predicted;
 
 use super::input::Stance;
@@ -106,12 +106,33 @@ impl PredictedEvents {
     }
 }
 
+/// One pass over the snapshots' events.
+#[derive(Default)]
+struct Pass {
+    tracker: EventTracker,
+    owner: Option<ViewOwner>,
+}
+
+impl Pass {
+    /// A view that starts over plays nothing of the ring it comes with
+    /// (cod11-spectator-follow.md 11.1).
+    fn drain(&mut self, snap: &Snapshot, p: &Cod1Wire) -> Vec<(Option<i32>, GameEvent)> {
+        let owner = ViewOwner::of(p, snap);
+        let was = self.owner.replace(owner);
+        let mut out = self.tracker.drain_seq(snap, p);
+        if was.is_some_and(|was| owner.starts_over(was)) {
+            out.retain(|(seq, _)| seq.is_none());
+        }
+        out
+    }
+}
+
 /// The cgame's two passes over a snapshot's events: `CG_SetNextSnap`'s on arrival
 /// (0x3002fc80), `CG_TransitionSnapshot`'s once `cg.time` reaches it (0x3002faa0).
 #[derive(Default)]
 pub struct SnapshotEvents {
-    next: EventTracker,
-    current: EventTracker,
+    next: Pass,
+    current: Pass,
     /// The message `current` last read: `cg.snap` never goes back.
     reached: Option<u32>,
 }
@@ -132,10 +153,10 @@ impl SnapshotEvents {
         let mut out = Vec::new();
         if let Some(snap) = cg_snap.filter(|s| self.reached.is_none_or(|m| s.message_num > m)) {
             self.reached = Some(snap.message_num);
-            out = self.current.drain_seq(snap, p);
+            out = self.current.drain(snap, p);
             out.retain(|e| !ahead(e));
         }
-        out.extend(self.next.drain_seq(newest, p).into_iter().filter(ahead));
+        out.extend(self.next.drain(newest, p).into_iter().filter(ahead));
         out
     }
 }
@@ -158,7 +179,7 @@ pub fn frame_events(
     if !ours {
         tracked.stop();
     } else if let Some(pred) = predicted.filter(|_| predicting) {
-        tracked.start_after(snaps.next.ps_sequence());
+        tracked.start_after(snaps.next.tracker.ps_sequence());
         evs.extend(
             tracked
                 .take_predicted(pred.ring.seq, pred.ring.events, pred.ring.parms)
@@ -415,6 +436,9 @@ mod tests {
                 stance.contains(&EV_STANCE_FORCE_CROUCH),
                 "{tag}: {stance:?}"
             );
+            if tag == "follow-stance" {
+                assert!(stance.contains(&EV_STANCE_FORCE_STAND), "{tag}: {stance:?}");
+            }
         }
     }
 
@@ -471,6 +495,27 @@ mod tests {
             (vec![EV_BULLET_HIT_LARGE], vec![EV_PLAY_FX, RELOAD]),
             "a followed player's"
         );
+
+        for own in [None, Some(3)] {
+            let mut snaps = SnapshotEvents::default();
+            for (num, seq, ps, spawns, plays, case) in [
+                (2, 40, 5, 0, 0, "the first view"),
+                (3, 41, 5, 0, 1, "his shot"),
+                (4, 44, 3, 0, 0, "another player"),
+                (5, 45, 3, 0, 1, "the next shot"),
+                (6, 48, 3, 1, 0, "a respawn"),
+                (7, 49, 3, 1, 1, "a shot of the new life"),
+            ] {
+                let mut s = snap(num, ps);
+                s.ps.set(p, PsField::EventSequence, seq);
+                for f in PsField::EVENTS {
+                    s.ps.set(p, f, RELOAD);
+                }
+                s.ps.arrays.stats[5] = spawns;
+                let played = snaps.drain(&s, Some(&s), p, own).len();
+                assert_eq!(played, plays, "{case}, own {own:?}");
+            }
+        }
     }
 
     const FOOTSTEP: i32 = 1;
