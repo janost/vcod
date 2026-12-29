@@ -1898,13 +1898,12 @@ fn update_origin(
             if p.impact_kills {
                 return false;
             }
-            // A bounced CoD2 element falls on as a CoD1 one does from here:
-            // `gravity * s^2` is an acceleration of twice `gravity`.
+            // A bounced CoD2 element falls on as a CoD1 one does from here.
             if let Some(l) = &mut p.cod2
                 && l.moving
             {
                 l.moving = false;
-                p.accel = l.up * (2.0 * l.gravity);
+                p.accel = l.up * l.gravity;
             }
             p.vel += p.accel * (tr.fraction * dt);
             let n = frame.map_or(tr.normal, |f| f.unrotate(tr.normal));
@@ -4504,6 +4503,23 @@ mod tests {
         let c = quad_center(&q[0]);
         // stopped just above the floor, not fallen through it
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
+
+        let efx = b"Particle\n{\n\tlife 5000\n\tgravity -800\n\tbounce 0.5\n\tshaders\n\t[\n\t\tm\n\t]\n}\n";
+        let prim = vcod_cod2::efx::parse(efx).unwrap().primitives.remove(0);
+        let e = crate::fx::cod2::to_emitter(prim, &|_| (1, 1));
+        let pos = Vec3::new(0.0, 0.0, 100.0);
+        let mut s = sys_with(e, SpawnAt::Point { pos });
+        let zs = (1..=250).map(|i| {
+            let now = f64::from(i) / 250.0;
+            s.step(1.0 / 250.0, now, Some(&world));
+            s.particles[0].pos.z
+        });
+        let zs: Vec<f32> = zs.collect();
+        // 100 units take 0.5 s at 800 a second squared; half the speed gives a quarter back.
+        let hit = zs.iter().position(|z| *z < 2.0).unwrap();
+        assert!((120..=127).contains(&hit), "CoD2 lands in frame {hit}");
+        let top = zs[hit..].iter().copied().fold(0.0, f32::max);
+        assert!((23.0..27.0).contains(&top), "CoD2 rises to {top}");
     }
 
     /// 0x48e0e2. The box of a mod's file that is inside out or huge traces a point.
