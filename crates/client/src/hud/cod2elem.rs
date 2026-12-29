@@ -231,8 +231,8 @@ pub struct Pass<'a> {
 type DrawText<'a> =
     dyn Fn(usize, &font::Font, &str, [f32; 2], f32, [f32; 4], &mut Vec<HudQuad>) + 'a;
 
-/// Draws the `foreground` pass of `elems` (archived first, then current) sorted by `sort`, but for
-/// the waypoints, which stand in the world.
+/// Draws the `foreground` pass of `elems`, which stand in drawing order, but for the waypoints,
+/// which stand in the world.
 pub fn build(
     pass: &Pass,
     elems: &[HudElem],
@@ -241,11 +241,8 @@ pub fn build(
     now: i32,
     out: &mut Vec<HudQuad>,
 ) {
-    let mut order: Vec<(usize, &HudElem)> = (elems.iter().enumerate())
-        .filter(|(_, e)| e.foreground == foreground)
-        .collect();
-    order.sort_by(|a, b| a.1.sort.total_cmp(&b.1.sort));
-    for (n, e) in order {
+    let pass_elems = (elems.iter().enumerate()).filter(|(_, e)| e.foreground == foreground);
+    for (n, e) in pass_elems {
         let t = tween(e.fade_start_time, e.fade_time, now);
         let rgba = fade(e.from_color, e.color, t);
         if rgba[3] == 0.0 {
@@ -492,16 +489,15 @@ mod tests {
     }
 
     #[test]
-    fn foreground_splits_the_passes_and_sort_orders_them() {
+    fn foreground_splits_the_passes() {
         let fonts = super::super::hudelem::tests::test_fonts();
-        let mat = |sort, foreground| HudElem {
+        let mat = |material, foreground| HudElem {
             kind: 6,
             width: 10,
             height: 10,
             color: [255; 4],
-            sort,
             foreground,
-            material: sort as i32,
+            material,
             ..HudElem::default()
         };
         let labelled = HudElem {
@@ -509,9 +505,9 @@ mod tests {
             x: 100.0,
             y: 100.0,
             align_org: 1 << 2 | 2,
-            ..mat(4.0, true)
+            ..mat(4, true)
         };
-        let elems = [mat(2.0, false), mat(1.0, false), labelled, mat(3.0, true)];
+        let elems = [mat(1, false), mat(3, true), mat(2, false), labelled];
         let font = fonts.pick(font::Slot::Default, 0.25, 480.0);
         let pass = Pass {
             round: f32::round_ties_even,

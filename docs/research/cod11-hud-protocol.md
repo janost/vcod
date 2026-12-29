@@ -1299,9 +1299,14 @@ comparator `0x3001f8e0`. VERIFIED: the comparator loads the float at `+0x6c`
 `0x3001f920`'s two loops: the list is the archived array, then the current
 one, each stopping at its first `type` 0, and `qsort` sorts it ascending by
 `sort`. INFERRED, off `0x3001f980`'s loop: the elements draw in that order.
-INFERRED: the CRT `qsort` is not stable, so equal `sort`s come in
-unspecified order; vcod sorts stably, archived first, one of the orders
-retail can produce.
+The CRT `qsort` is not stable, but it is always the same: up to eight
+elements by selection, the first of equals going to the end, more by a
+quicksort off the middle of three. VERIFIED (run under `tools/re/x87emu.py`
+on 13 lists of 2 to 62 keys): 1.1's, 1.5's (0x3004d690), UO's (0x3005ba40),
+`CoD2MP_s.exe`'s (0x57ac90) and `iw3mp.exe`'s (0x671320) leave the same order.
+So in a killcam, whose elements all have `sort` 0, the archived round clock is
+the first of the list and draws last, over the black bar. VERIFIED (pictures,
+retail 1.1, 1.5 and UO). vcod: `vcod_common::crt::qsort`.
 
 ### 8.2 Font slots
 
@@ -1937,7 +1942,7 @@ VERIFIED, the seven stores of `cg.time` (`0x30207148`) to `0x3020c920`:
 
 | at | in |
 |---|---|
-| `0x30037f28` | the weapon select `0x30037f20`, which the `a` server command calls (`0x3002e139`) |
+| `0x30037f28` | the weapon select `0x30037f20`, which the `a` server command calls (`0x3002e139`), and the out-of-ammo switch `0x300381b0` (`0x300382d4`) when it finds a weapon |
 | `0x300380a2`, `0x3003811c` | the two weapon-cycle commands, only when `cg.time` less the stamp is at least `cg_weaponCycleDelay` (record `0x30074c10`, integer `0x301df9ec`, default `"0"`) |
 | `0x30038342` | the weapon slot command, same gate |
 | `0x30028aa3` | `0x30028a70` |
@@ -2515,8 +2520,14 @@ hints 2..8 are the named ones in order, 9 is `hintFriendly`, `9 + w` weapon
 in pak4's `scripts/hud.shader`, which has `hintDoorLocked` instead.
 INFERRED: that hint has no art on retail either.
 
-INFERRED, same function: with `cg_cursorHints` 3 the icon's alpha pulses as
-`(sin(cg.time * 0.0066667) + 1) / 2`; a `wideListIcon` weapon's icon draws
+INFERRED, same function: with `cg_cursorHints` 3, the code's default, the alpha
+of the icon and of its text pulses as `(sin(cg.time * 0.0066667) + 1) / 2`;
+above 3 both are steady. VERIFIED (the files): `configure_mp.cfg` and
+`safemode_mp.cfg` in pak0 set 4 on 1.1, 1.5 and UO, and a retail client's
+saved config holds it after its first start under Wine. VERIFIED (pictures,
+retail 1.1, 10 ms apart over 1.1 s): neither fades. vcod draws both steady.
+
+INFERRED, same function: a `wideListIcon` weapon's icon draws
 twice as wide, shifted left by half the rect. A hint string (configstring
 `1212 + serverCursorHintString`, `cod11-gsc-object-model.md`) is localized,
 its `[%s]` filled with the use key's binding, and printed at textscale .21
@@ -2566,7 +2577,11 @@ field the weapon name draws (`0x30023c30`).
 
 INFERRED, off the branches: a weapon hint (10..73, weapon `hint - 9`) and
 an ammo hint (74..137, weapon `hint - 73`) never read the server's string;
-hint 7 reads it first and prints its own sentence only when none is sent.
+hint 7 reads it first and prints its own sentence only when it is below 0.
+The server's "none", -1, is an 8 bit field the client reads without a sign
+(`docs/protocol-1.1.md`), so it is 255, configstring 1467 is looked up, and
+the sentence never prints. VERIFIED (pictures, retail 1.1 and UO on a health
+pack): the icon stands alone.
 For a weapon, `0x3000f680` (weapon, predicted ps) returns a free slot: for
 slot type 1 or 2 (def `+0x78`) `weaponslots[1]` or `[2]` when empty, for
 3..5 the type's own slot, else 0. With one, the pick-up string has the key
