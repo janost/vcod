@@ -33,7 +33,7 @@ use crate::audio::handle::{Handle, start_sound};
 use crate::audio::spatial::{Listener, amplitude_db};
 use crate::audio::voices::{Admitted, ENDLESS_MS, NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
-use crate::fx::sim::{FxSound, Rng};
+use crate::fx::sim::{FxSound, Rng, TagPose};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE};
@@ -922,7 +922,7 @@ impl AudioSystem {
         fs: &dyn AssetSource,
         ev: &GameEvent,
         (configstrings, weapons): (&[String], &[Option<WeaponDef>]),
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
         shot_fallbacks: &HashMap<u32, Vec3>,
     ) {
         self.start_fire_loop(ev, weapons);
@@ -971,10 +971,13 @@ impl AudioSystem {
         &self,
         ent: u32,
         entity_pos: &HashMap<u32, Vec3>,
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
     ) -> Source {
-        if let Some(&(pos, _)) = muzzles.get(&ent) {
-            return Source::Tag { num: ent, pos };
+        if let Some(tag) = muzzles.get(&ent) {
+            return Source::Tag {
+                num: ent,
+                pos: tag.origin,
+            };
         }
         let pos = match ent {
             e if e == self.ps_entity => self.listener.pos,
@@ -997,7 +1000,7 @@ impl AudioSystem {
         weapons: &[Option<WeaponDef>],
         ms: f32,
         entity_pos: &HashMap<u32, Vec3>,
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
     ) {
         let ents: Vec<u32> = self.fire_loops.keys().copied().collect();
         for ent in ents {
@@ -3525,7 +3528,7 @@ mod tests {
         assert!(a.fire_loops.is_empty());
         // The loop starts at the body's `tag_flash`, else where it stands.
         let flash = Vec3::new(40.0, 10.0, 50.0);
-        let muzzles = HashMap::from([(3, (flash, Vec3::X))]);
+        let muzzles = HashMap::from([(3, TagPose::along(flash, Vec3::X))]);
         let at = HashMap::from([(3, Vec3::new(0.0, 0.0, 0.0)), (6, Vec3::ONE)]);
         assert_eq!(
             a.fire_loop_source(3, &at, &muzzles),

@@ -40,6 +40,11 @@ pub fn names(cs7: &str) -> impl Iterator<Item = &str> {
     cs7.split(' ').filter(|n| !n.is_empty())
 }
 
+/// `name`'s 1-based index in configstring 7, in any letter case.
+pub fn index_of(cs7: &str, name: &str) -> Option<usize> {
+    Some(names(cs7).position(|n| n.eq_ignore_ascii_case(name))? + 1)
+}
+
 /// Index 0 `None`, then one entry per name of configstring 7 in
 /// wire order, indexed by [`assign_indices`]. A file that fails to load
 /// leaves its slot `None`.
