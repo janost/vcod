@@ -129,7 +129,7 @@ pub(super) struct FramePlan {
     /// The scene pass splits after its last opaque or decal draw.
     pub(super) split: bool,
     /// The shellshock's decay and CoD4's shellshock screen.
-    pub(super) shock: Option<i32>,
+    pub(super) shock: Option<crate::screen_blend::Trail>,
     pub(super) cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// CoD2's glow and a `blurWorld` menu's blur.
     pub(super) glow: Option<crate::cod2_glow::Plan>,
@@ -216,7 +216,7 @@ impl Renderer {
                 self.cod4_shock,
                 Some(
                     crate::play::cod4_shock::Screen::Save
-                        | crate::play::cod4_shock::Screen::Blur { .. }
+                        | crate::play::cod4_shock::Screen::Blur(_)
                 )
             );
         #[cfg(test)]
@@ -336,7 +336,7 @@ impl Renderer {
             cod4_shock,
             Some(
                 crate::play::cod4_shock::Screen::Save
-                    | crate::play::cod4_shock::Screen::Blur { .. }
+                    | crate::play::cod4_shock::Screen::Blur(_)
                     | crate::play::cod4_shock::Screen::Flash { .. }
             )
         );
@@ -1098,42 +1098,39 @@ impl Renderer {
                     self.screen_blend.flash(&self.queue, &mut pass, white, grab);
                     None
                 }
-                (Some(Cod4Screen::Blur { decay_ms }), _) => {
-                    Some((decay_ms, crate::screen_blend::COD2_DESATURATE))
+                (Some(Cod4Screen::Blur(trail)), _) => {
+                    Some((trail, crate::screen_blend::COD2_DESATURATE))
                 }
                 (Some(Cod4Screen::Off), _) => {
                     self.screen_blend.drop_capture();
                     None
                 }
                 // CoD2 draws the capture through `shellshock`
-                (None, Some(decay)) => {
+                (None, Some(trail)) => {
                     let cod2 = self.world.as_ref().is_some_and(|w| w.cod2.is_some());
                     let desaturate = if cod2 {
                         crate::screen_blend::COD2_DESATURATE
                     } else {
                         0.0
                     };
-                    Some((decay, desaturate))
+                    Some((trail, desaturate))
                 }
                 (None, None) => {
                     self.screen_blend.drop_capture();
                     None
                 }
             };
-            if let Some((decay, desaturate)) = blend {
-                let since = self.shock_captured_at.map_or(i32::MAX, |t| {
-                    i32::try_from(t.elapsed().as_millis()).unwrap_or(i32::MAX)
-                });
+            if let Some((trail, desaturate)) = blend {
                 self.screen_blend.blend(
                     &self.queue,
                     &mut pass,
-                    crate::screen_blend::alpha(since, decay),
+                    crate::screen_blend::alpha(self.shock_captured_at, trail),
                     desaturate,
                 );
                 drop(pass);
                 self.screen_blend
                     .capture(&mut encoder, self.gamma.scene_view());
-                self.shock_captured_at = Some(std::time::Instant::now());
+                self.shock_captured_at = Some(trail.now);
                 pass = gpu_util::color_pass(
                     &mut encoder,
                     Some("hud pass"),

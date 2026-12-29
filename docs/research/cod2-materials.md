@@ -1579,6 +1579,14 @@ vcod's port.
   (VERIFIED, the disassembly; the Mac's `RB_BlendSavedScreenCmd` 0x000d968e
   builds the same colour byte-swapped). So CoD2's screen blend is CoD1's
   capture and blend (cod2-hud.md 16) through this material.
+- The two times are the drawn server time, where 1.1 takes the wall clock: the
+  command reads 0x10981bb8 (0x100311b0), which only the begin-view command
+  writes (0x1003268e), off the refdef's time, `cg.time` (Mac 0x1cefca,
+  `cg + 0x285b8`). VERIFIED (the stores). So a demo held by `cl_freezeDemo`
+  blends at 0.99 and greys and doubles a little more each frame, and under
+  `cl_avidemo 20` each picture keeps 0.56 of the last. Retail's running
+  pictures of the stock shock have vcod's colours to 0.2 of a level. VERIFIED
+  (window grabs of the running demo).
 - `shell_shock.hlsl`: the feedback times the vertex colour, its rgb
   `lerp(c, dot(c, (0.299, 0.587, 0.114)), 0.25)`, alpha the vertex
   alpha; the `shellshock` material blends SrcAlpha, InvSrcAlpha (VERIFIED,
