@@ -155,7 +155,7 @@ impl<'a> Client<'a> {
         let ctx = ResolveCtx {
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            view_flash: Some(self.weapons),
+            view_flash: Some(u32::MAX),
             view_body: registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
             blood: true,
             brass: &HashMap::new(),

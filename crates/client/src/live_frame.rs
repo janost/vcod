@@ -1456,7 +1456,12 @@ impl LiveCx<'_> {
                 blood,
                 muzzles: &built.muzzles,
                 shot_fallbacks: &built.shot_fallbacks,
-                view_flash: vm.is_some().then_some(weapons.as_slice()),
+                view_flash: match vm.is_some() {
+                    true => Some(u32::MAX),
+                    false => uo
+                        .then(|| u32::try_from(newest.ps.get(p, PsField::ViewlockedEntNum)).ok())
+                        .flatten(),
+                },
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
             // A client-traced round's hit joins the queue after its fire event, with the tracer's
