@@ -368,6 +368,17 @@ impl Cod4Client {
         self.reset_render();
     }
 
+    /// Before the frame: the systeminfo's dvars, `sv_cheats` among them (`CL_SystemInfoChanged`,
+    /// iw3mp.exe 0x473ab0), then the `v`s.
+    pub(crate) fn take_server_dvars(&mut self, shell: &mut Shell) -> Vec<Effect> {
+        let mut out = match self.session.take_systeminfo() {
+            Some(si) => shell.apply_systeminfo(&si),
+            None => Vec::new(),
+        };
+        out.extend(self.session.menus.set_server_dvars(shell));
+        out
+    }
+
     /// The fly keys held this frame, which a capture's camera flies by.
     pub(crate) fn set_keys(&mut self, keys: FlyKeys) {
         self.keys = keys;
