@@ -5760,6 +5760,7 @@ mod tests {
                 let sent = || to.peek(&mut [0; 2048]).is_ok();
                 assert!(!sent(), "sent before the answer");
                 poll_rcon_until(&mut app, |_| sent());
+                assert!(sent(), "nothing sent to {name}, told {:?}", app.told);
                 to.set_nonblocking(false).unwrap();
             }
             let mut buf = [0; 2048];
