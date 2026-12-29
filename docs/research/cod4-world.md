@@ -1289,10 +1289,10 @@ What an effect's light element does to the picture. Addresses are
 - The stock lights: a muzzle flash is (255, 182, 158) at 200 units, down to 1
   in 100 ms; a frag (190, 161, 7) at 800 down to 100 and to black in 100 ms; a
   flashbang and a cluster bomb 400 for 500 ms; `aerial_explosion` 1750 and
-  `aerial_explosion_large` 3500, both down to 0 in 1 s; a burning car's
-  `firelp_med_pm_nodistort` 150 and `firelp_small_pm` 27 to 38 for as long as
-  it burns; the flag bases and pickups 125. VERIFIED (the elements of the 22
-  zones).
+  `aerial_explosion_large` 3500, both down to 0 in 1 s; for as long as they
+  burn a car's `car_damage_blacksmoke_fire` and `firelp_small_pm` 27 to 38 and
+  mp_convoy's tanks (`tank_fire_hatch`) 150; the flag bases and pickups 125.
+  VERIFIED (the elements of the 22 zones).
 
 vcod: `cod4_fx::drawn_lights` makes the choice, `Renderer::encode_points` draws
 the pass, all the lights at once: the alpha a layer leaves does not depend on
