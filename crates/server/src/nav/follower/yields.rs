@@ -9,17 +9,39 @@ const MANTLE_HELD_REACH: f32 = 2.0 * vcod_common::pmove::HALF_WIDTH + 2.0;
 const MANTLE_HELD_NEAR: f32 = 96.0;
 /// A body this slow on the landing stands still on it.
 const MANTLE_HELD_STILL: f32 = 10.0;
+/// How far the push off another body carries (`game::stuck::stuck_in_client`): a run's 190 units/s
+/// over the 300 ms it lasts.
+const PUSHED: f32 = 57.0;
+
+/// Whether a push takes a body standing at `p` over a drop that hurts.
+fn pushed_off(world: &CollisionWorld, p: Vec3) -> bool {
+    (0..8).any(|i| {
+        let (s, c) = (i as f32 * 45.0).to_radians().sin_cos();
+        let dir = Vec3::new(c, s, 0.0);
+        drop_ahead(world, p, dir, PUSHED, &mut Creases::default()) == Some(f32::INFINITY)
+    })
+}
 
 impl Follower {
-    /// Whether the body under its mantle edge's landing, on the ground or in the jump that starts
-    /// the climb, would climb into another standing still there (`others`, off the rungs: origin,
-    /// velocity) and be pushed off. The caller plans round the edge ([`Self::stuck`]).
-    pub fn mantle_held(&self, g: &NavGraph, at: Vec3, others: &[(Vec3, Vec3)]) -> bool {
+    /// Whether the body's mantle edge, before the climb runs, ends in another standing still there
+    /// (`others`, off the rungs: origin, velocity): the caller plans round it ([`Self::stuck`]).
+    /// With `jumps` a jump up too, where the push apart takes him over a drop that hurts.
+    pub fn mantle_held(
+        &self,
+        g: &NavGraph,
+        jumps: Option<&CollisionWorld>,
+        at: Vec3,
+        others: &[(Vec3, Vec3)],
+    ) -> bool {
         use vcod_common::pmove::STEPSIZE;
-        let Some(edge) = self.mantle_edge(g) else {
+        let Some((_, top)) = self.edge_under_way() else {
             return false;
         };
-        let land = self.mantle_land(g).unwrap_or(g.nodes[edge.1 as usize]);
+        let jumps = jumps.filter(|_| self.jumping(g) && !self.jump_spent());
+        if !self.mantling(g) && jumps.is_none() {
+            return false;
+        }
+        let land = self.mantle_land(g).unwrap_or(g.nodes[top as usize]);
         !self.climbing
             && land.z - at.z > STEPSIZE
             && (land - at).truncate().length() < MANTLE_HELD_NEAR
@@ -27,6 +49,7 @@ impl Follower {
                 v.length() < MANTLE_HELD_STILL
                     && (o - land).truncate().length() < MANTLE_HELD_REACH
                     && (o.z - land.z).abs() < STEPSIZE
+                    && jumps.is_none_or(|w| pushed_off(w, o))
             })
     }
 
@@ -603,7 +626,8 @@ mod tests {
     use super::*;
     use crate::nav::build::tests::map_world;
 
-    /// One walking past, off to the side or on the next edge does not.
+    /// One walking past, off to the side or on the next edge does not. On a jump's top only one a
+    /// push takes over a drop that hurts.
     #[test]
     fn a_body_still_on_a_mantle_landing_holds_the_climb() {
         let (foot, top, on) = (
@@ -621,24 +645,42 @@ mod tests {
         let at = foot + Vec3::new(-10.0, 0.0, 0.0);
         let still = |o: Vec3| [(o, Vec3::ZERO)];
         let mate = Vec3::new(1403.0, 196.0, 188.0);
-        assert!(f.mantle_held(&g, at, &still(mate)));
+        assert!(f.mantle_held(&g, None, at, &still(mate)));
         // In the jump that starts the climb too: from it the bot climbed
         // into him. Not once the climb runs.
-        assert!(f.mantle_held(&g, at + Vec3::Z * 12.0, &still(mate)));
+        assert!(f.mantle_held(&g, None, at + Vec3::Z * 12.0, &still(mate)));
         f.climbing = true;
-        assert!(!f.mantle_held(&g, at, &still(mate)));
+        assert!(!f.mantle_held(&g, None, at, &still(mate)));
         f.climbing = false;
-        assert!(!f.mantle_held(&g, at, &[(mate, Vec3::new(150.0, 0.0, 0.0))]));
-        assert!(!f.mantle_held(&g, at, &still(mate + Vec3::new(0.0, 40.0, 0.0))));
+        assert!(!f.mantle_held(&g, None, at, &[(mate, Vec3::new(150.0, 0.0, 0.0))]));
+        assert!(!f.mantle_held(&g, None, at, &still(mate + Vec3::new(0.0, 40.0, 0.0))));
         // The landing the probe proved, off the node, is the one read.
         g.edge_mut(0, 1).unwrap().land = Some(Landing {
             at: Vec3::new(1380.0, 150.0, 188.0),
             fall: 0.0,
         });
-        assert!(!f.mantle_held(&g, at, &still(mate)));
+        assert!(!f.mantle_held(&g, None, at, &still(mate)));
         g.edge_mut(0, 1).unwrap().land = None;
         f.next = 2;
-        assert!(!f.mantle_held(&g, at, &still(mate)));
+        assert!(!f.mantle_held(&g, None, at, &still(mate)));
+        // A jump up: onto mp_ship's mast rail, 550 over the deck, and level with a spawn.
+        let Some(world) = map_world("mp_ship") else {
+            return;
+        };
+        f.next = 1;
+        let rail = Vec3::new(3335.0, 0.0, 1030.125);
+        let spawn = Vec3::from(world.spawn_points[0]);
+        for (top, mate, want) in [
+            (rail, rail + Vec3::new(2.9, -23.7, 0.0), true),
+            (spawn, spawn, false),
+        ] {
+            let foot = top + Vec3::new(33.0, 0.0, -38.0);
+            let mut g = NavGraph::from_parts(vec![foot, top], vec![vec![1], vec![]]);
+            g.edge_mut(0, 1).unwrap().jump = true;
+            let jumps = Some(&world.collision);
+            assert_eq!(f.mantle_held(&g, jumps, foot, &still(mate)), want, "{top}");
+            assert!(!f.mantle_held(&g, None, foot, &still(mate)), "{top}");
+        }
     }
 
     /// The one whose plan goes through the other stands in the alcove off node 1 until the other
