@@ -1099,10 +1099,11 @@ starts in water and stops on a floor reports depends on the engine's brush
 order; vcod reports water.
 
 vcod: under UO's rules `pmove::check_prone` traces with
-`MASK_DEADSOLID | CONTENTS_WATER`, and `MoveWorld::box_trace` clips the
-water volumes for a mask holding the bit (`CollisionWorld::clip_water`,
-the capsule brush arm; the hit is `Prim::Clip(CONTENTS_WATER)`, taped as
-`w`). `pmove::tests::prone::a_uo_chest_or_feet_sample_on_water_misses`
+`MASK_DEADSOLID | CONTENTS_WATER`, and a world trace clips the water
+volumes for a mask holding the bit (`CollisionWorld::clip_water`, the
+capsule brush arm; the hit is `Prim::Clip(CONTENTS_WATER)`, taped as `w`).
+`MoveWorld::box_trace` names water for a sweep that starts in it, whatever
+it stops on. `pmove::tests::prone::a_uo_chest_or_feet_sample_on_water_misses`
 and `a_uo_lie_down_refuses_a_body_starting_in_water`. Not measured: no
 capture lies down in water on UO.
 

@@ -259,8 +259,8 @@ The weapon byte is the client's own pick
 - Weapon HUD: the clip as bullets, weapon name, offhand icons and
   counts, a low clip's red pulse, a low reserve in red. The action slots
   (night vision, grenade launcher, earned hardpoints).
-- Low-health overlay and hit direction icons (19), the night vision
-  goggles overlay (25), cursor hints with key names (20), grenade
+- Low-health overlay, red flash and direction icon of a hit (19), the night
+  vision goggles overlay (25), cursor hints with key names (20), grenade
   indicators (21), mantle, hold breath and invalid command hints, XP and
   score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
@@ -272,7 +272,9 @@ The weapon byte is the client's own pick
   (17.1). Signs over them: a script's head icon, YOU over our own body in
   the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
-  offscreen ones with a pointer.
+  offscreen ones with a pointer. The signs and the world waypoints are part
+  of the scene: a wall hides those whose material tests the depth, and the
+  vision set and the sight's blur take them (17.3).
 - The killcam's letterbox and title; the prematch's countdown text. The
   compass and ammo counter hide under `ui_hud_hardcore`.
 - The scoreboard on Tab and at intermission: header, team scores, game

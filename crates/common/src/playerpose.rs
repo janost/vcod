@@ -80,7 +80,7 @@ fn pick_child(tree: &AnimTree, children: &[usize], pitch_deg: f32, yaw_deg: f32)
 
 /// Walks an aim group down to a leaf. Only the MG42 gunner groups are
 /// non-leaves in the shipped tree.
-pub fn descend_aim(tree: &AnimTree, node: usize, pitch_deg: f32, yaw_deg: f32) -> usize {
+fn descend_aim(tree: &AnimTree, node: usize, pitch_deg: f32, yaw_deg: f32) -> usize {
     let mut node = node;
     // cycle guard; the shipped tree nests two levels
     for _ in 0..8 {
@@ -1334,7 +1334,7 @@ fn control_quat([p, y, r]: [f32; 3]) -> Quat {
 /// Poses [`Controllers`] onto `pose`; call after the clips. A control turns its bone in model
 /// space: its world rotation is the control's times its parent's
 /// (`docs/research/cod11-combat.md` 16.3), so the bones go parent first. Missing bones are skipped.
-pub fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
+fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
     if let Some(bi) = skel.bone_index("tag_origin") {
         let record = Record::tag(c.origin, c.origin_trans, false);
         pose.set_control(bi, c.origin_trans, control_quat(c.origin), record);
@@ -1374,7 +1374,7 @@ fn is_aim_group(tree: &AnimTree, node: usize) -> bool {
 /// The leaf a UO vehicle seat group plays with no steer and the gun level
 /// (`G_PlayerVehiclePositionAndBlend`, game.mp.uo 0x9048f; docs/research/coduo-vehicles.md 11.4):
 /// the middle child of the child at `numChildren / 2`.
-pub fn seat_group_leaf(tree: &AnimTree, node: usize) -> usize {
+fn seat_group_leaf(tree: &AnimTree, node: usize) -> usize {
     let mut node = node;
     for _ in 0..8 {
         let children = &tree.nodes[node].children;

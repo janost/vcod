@@ -54,10 +54,10 @@ pub struct Shader {
 }
 
 /// Retail's deform record cap (`MAX_SHADER_DEFORMS`, CoDMP.exe 0x4f9d20).
-pub const MAX_SHADER_DEFORMS: usize = 3;
+const MAX_SHADER_DEFORMS: usize = 3;
 
 /// The line-break token [`tokens`] emits and block bodies keep.
-pub const NEWLINE: &str = "\n";
+const NEWLINE: &str = "\n";
 
 /// Script tokens: comments gone, glued braces split off as standalone tokens, every line break a
 /// [`NEWLINE`], but none for a `/* */` comment that spans lines, as Q3's `COM_ParseExt` skips it.
@@ -336,7 +336,7 @@ pub const DEFAULT_SHADER: &str = "<default>";
 /// Retail's `<default>` shader (CoDMP.exe 0x4fd780), which `R_FindShader` returns for a skin it
 /// cannot build: one opaque stage of `*default`, its rgbGen left 0, which 0x4ffa60 fills with
 /// identityLight (shader doc 8.2, "Model skin scripts").
-pub fn default_shader() -> Shader {
+fn default_shader() -> Shader {
     Shader {
         name: DEFAULT_SHADER.to_string(),
         stages: vec![Stage {
@@ -463,7 +463,7 @@ impl Default for WarnSet {
 }
 
 /// The genfunc names of CoDMP.exe 0x4f1980; `None` for any other.
-pub fn wave_form(tok: &str) -> Option<WaveForm> {
+fn wave_form(tok: &str) -> Option<WaveForm> {
     Some(match tok.to_ascii_lowercase().as_str() {
         "sin" => WaveForm::Sin,
         "square" => WaveForm::Square,
@@ -477,7 +477,7 @@ pub fn wave_form(tok: &str) -> Option<WaveForm> {
 
 /// A wave's genfunc and four numbers. Missing numbers read 0, as retail's
 /// parser leaves them (0x4f1a40). `None` for an unknown genfunc.
-pub fn parse_wave(args: &[&str]) -> Option<Wave> {
+fn parse_wave(args: &[&str]) -> Option<Wave> {
     let form = wave_form(args.first()?)?;
     let num = |i: usize| args.get(i + 1).map_or(0.0, |t| fnum(t));
     Some(Wave {
@@ -503,7 +503,7 @@ fn script_wave(args: &[&str], sname: &str, warns: &mut WarnSet) -> Wave {
 }
 
 /// Accepts `GL_`-prefixed and case/underscore variants.
-pub fn parse_blend_factor(tok: &str) -> Option<BlendFactor> {
+fn parse_blend_factor(tok: &str) -> Option<BlendFactor> {
     let t = tok.to_ascii_lowercase();
     let t = t.strip_prefix("gl_").unwrap_or(&t);
     Some(match t.replace('_', "").as_str() {
@@ -1044,7 +1044,7 @@ fn stage_token(
                     "GE128" => Some(AlphaFunc::Ge128),
                     _ => {
                         warns.warn_once(sname, &format!("unknown alphaFunc {m}"));
-                        sb.alpha_func.clone()
+                        sb.alpha_func
                     }
                 };
             }
@@ -2861,10 +2861,10 @@ textures/sfx/test_water
             ("sky over offset", offset(sky(one_stage(None, None))), 2.0),
             (
                 "blended, writes depth",
-                one_stage(alpha.clone(), Some(true)),
+                one_stage(alpha, Some(true)),
                 SORT_SEETHROUGH,
             ),
-            ("blended", one_stage(alpha.clone(), None), SORT_BLEND),
+            ("blended", one_stage(alpha, None), SORT_BLEND),
             (
                 "onto GL_ONE",
                 one_stage(Some((SrcAlpha, One)), None),
@@ -2877,7 +2877,7 @@ textures/sfx/test_water
             ),
             (
                 "offset over blend",
-                offset(one_stage(alpha.clone(), None)),
+                offset(one_stage(alpha, None)),
                 SORT_DECAL,
             ),
         ];
@@ -2903,10 +2903,6 @@ textures/sfx/test_water
         ] {
             let sh = parse_one(&format!("t {{ {kw} {{ map a.tga blendFunc blend }} }}"));
             assert_eq!(sh.sort_value(), SORT_DECAL, "{kw}");
-            assert!(
-                Material::from_shader(&sh).classify_stage(0).unwrap().bias,
-                "{kw}"
-            );
             assert_eq!(sh.depth_bias(), Some(form), "{kw}");
         }
         // the last keyword wins, as each clears the other two bits

@@ -478,7 +478,6 @@ pub struct WorldVis {
     leafs: Vec<mapworld::Leaf>,
     /// `(n, dist)`, front where `n·p - dist > 0`.
     planes: Vec<(Vec3, f32)>,
-    cull_indices: Vec<u32>,
     /// Per cell, its range of `group_nodes`: the cell's cull groups as a
     /// box tree, so a cell whose static models lie out of view tests a few
     /// boxes, not one a placement ([`WorldVis::mark_cell`]).
@@ -687,7 +686,6 @@ impl WorldVis {
                 .iter()
                 .map(|p| (Vec3::from(p.normal), p.dist))
                 .collect(),
-            cull_indices: bsp.cull_indices.clone(),
             cell_groups,
             group_nodes,
             group_order,
@@ -835,13 +833,8 @@ impl WorldVis {
             if ci == cell || c.maxs[2] >= eye.z {
                 continue;
             }
-            if self.mark_tree(c.first_aabb, frustum, &mut w.vis) {
+            if self.mark_cell(ci, frustum, &mut w.vis) {
                 w.vis.cells[ci] = true;
-            }
-            for &gi in &self.cull_indices
-                [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
-            {
-                self.mark_group(gi as usize, frustum, &mut w.vis);
             }
         }
         // The walk treats low walls (bulwarks, rails) as sealed. So every cell that shares a portal
@@ -861,15 +854,10 @@ impl WorldVis {
                 {
                     continue;
                 }
-                if self.mark_tree(c.first_aabb, frustum, &mut w.vis) {
+                if self.mark_cell(ci, frustum, &mut w.vis) {
                     w.vis.cells[ci] = true;
                     w.vis.stats.cells_visited += 1;
                     grew = true;
-                }
-                for &gi in &self.cull_indices
-                    [c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize]
-                {
-                    self.mark_group(gi as usize, frustum, &mut w.vis);
                 }
             }
         }
@@ -1293,12 +1281,12 @@ impl WorldVis {
     }
 
     /// The cell's AABB tree and cull groups under `frustum`
-    /// (`R_AddVisibleSurfacesInCell`).
-    fn mark_cell(&self, cell: usize, frustum: &Frustum, vis: &mut Visible) {
-        let c = &self.cells[cell];
+    /// (`R_AddVisibleSurfacesInCell`). Returns whether the tree's root intersected it.
+    fn mark_cell(&self, cell: usize, frustum: &Frustum, vis: &mut Visible) -> bool {
         let planes = Planes4::of(frustum);
-        self.mark_tree_in(c.first_aabb, &planes, vis);
+        let hit = self.mark_tree_in(self.cells[cell].first_aabb, &planes, vis);
         self.mark_groups(cell, &planes, vis);
+        hit
     }
 
     fn mark_groups(&self, cell: usize, planes: &Planes4, vis: &mut Visible) {
@@ -1942,14 +1930,11 @@ mod tests {
             index_count: 3,
             first_index: 0,
         };
-        let p = |normal: [f32; 3], dist: f32| Plane { normal, dist };
-        let plane = |normal: [f32; 3], dist: f32| p(normal, dist);
         let plane_idx = |normal: [f32; 3], dist: f32, planes: &mut Vec<Plane>| {
-            planes.push(plane(normal, dist));
+            planes.push(Plane { normal, dist });
             planes.len() as u32 - 1
         };
-        let mut planes: Vec<Plane> = vec![plane([1.0, 0.0, 0.0], 0.0)]; // placeholder
-        planes.clear();
+        let mut planes: Vec<Plane> = Vec::new();
         // portal planes: A/B walls at x=-100, B/C walls at x=+100
         let ab_front = plane_idx([1.0, 0.0, 0.0], -100.0, &mut planes);
         let ab_back = plane_idx([-1.0, 0.0, 0.0], 100.0, &mut planes);
@@ -1974,17 +1959,16 @@ mod tests {
         let mut portal_verts: Vec<[f32; 3]> = (0u8..8)
             .map(|c| corner(c >> 2 & 1, c >> 1 & 1, c & 1))
             .collect();
-        let quad = |x: f32, base: usize, out: &mut Vec<[f32; 3]>| {
+        let quad = |x: f32, out: &mut Vec<[f32; 3]>| {
             out.extend_from_slice(&[
                 [x, -50.0, -50.0],
                 [x, 50.0, -50.0],
                 [x, 50.0, 50.0],
                 [x, -50.0, 50.0],
             ]);
-            base as u32
         };
-        let _ = quad(-100.0, 8, &mut portal_verts); // slots 8..12
-        let bc_base = quad(100.0, 12, &mut portal_verts); // slots 12..16
+        quad(-100.0, &mut portal_verts); // slots 8..12
+        quad(100.0, &mut portal_verts); // slots 12..16
 
         // Cube corners x*4+y*2+z: 0=(0,-60,-60) .. 7=(10,60,60); plane ids 0..6 =
         // [+x,-x,+y,-y,+z,-z]. Each edge carries the two walls it borders and its endpoint slots.
@@ -2095,13 +2079,13 @@ mod tests {
                 Portal {
                     plane: bc_front,
                     cell: 2,
-                    first_vert: bc_base,
+                    first_vert: 12,
                     vert_count: 4,
                 },
                 Portal {
                     plane: bc_back,
                     cell: 1,
-                    first_vert: bc_base,
+                    first_vert: 12,
                     vert_count: 4,
                 },
             ],

@@ -468,8 +468,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 
 ## The probe client
 
-`vcod --net-probe <ip:port>` is a headless client that joins, prints a
-per-second snapshot summary, and dumps captures to `tmp/`. Each scripted mode
+`vcod --net-probe <ip:port>` is a headless client that joins and prints a
+per-second snapshot summary. Each scripted mode
 (`--save-*`, `--probe-*`) is documented on its flag in
 `crates/client/src/probe.rs`, `ProbeArgs` (`vcod --help`, under "Probe flags"): what it does, which fixture it
 writes, which gsc probe it pairs with. The fixture paths are fixed at build
@@ -482,10 +482,10 @@ version, so a vcod-server gets it too), most `sv_maxclients 8, sv_pure 0`
 lines, and the slope recipes' `<probe>`, `<script>` and `<type>`. Correct
 them by hand before committing a fixture. `--net-probe --game cod2` and
 `--game cod4` probe those servers through `play::cod2` and `play::cod4`.
-Every probe flag needs `--net-probe` (clap rejects it alone), and a CoD2 or
-CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
-`--probe-weapon` and `--probe-secs`, CoD4 `--probe-team` and `--probe-secs`
-(plus `--team` and `--class`).
+Every probe flag needs `--net-probe` (clap rejects it alone), and a run takes
+one mode (clap rejects two). A CoD2 or CoD4 probe refuses a flag it does not
+read: CoD2 reads `--probe-team`, `--probe-weapon` and `--probe-secs`, CoD4
+`--probe-team` and `--probe-secs` (plus `--team` and `--class`).
 
 - Both servers treat loopback and private addresses as LAN and skip rate
   pacing for them. `tools/offlan_capture.sh retail|ours <dir>` runs a server
@@ -501,6 +501,8 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
     (`VehicleProbe::weapon`);
   - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
     and pistols are semi-automatic);
+  - a new aim goes out a cmd ahead of the press, because the shot leaves along
+    the view of the cmd before it (`HitProbe::cmd`; `cod11-combat.md` 15.1);
   - joining goes through `JoinProbe`, which re-answers the team menu after
     every gamestate and `n`.
 
@@ -525,6 +527,10 @@ evidence by accident; the refused capture is kept under `tmp/` with the
 fixture's file name. Retaking a fixture is `--overwrite-fixture`;
 `--capture-tag` names a second run. A probe that ends on an error still
 sends `disconnect`, so the server does not hold a ghost player.
+
+A run the server drops exits 1 and keeps what it has, under a `# BROKEN` line
+in a text fixture. It replaces no file, even with `--overwrite-fixture`: the
+capture is then in `tmp/`. An interrupted run writes nothing.
 
 A mode leaves the probe once a gate replays its captures. A recipe that names
 such a flag runs at the commit that

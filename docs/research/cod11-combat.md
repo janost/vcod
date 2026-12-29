@@ -2066,6 +2066,43 @@ decompile; `bsp-ibsp59-format.md`, lump 3). VERIFIED: the pane's other face, x -
 different lump-0 entry of that name, contents 0x1; the round went on
 through both.
 
+**Water.** The trace mask 0x2802031 (1.1d 0x688fe, 1.5b 0x6e08b, UO 0x7a9bf)
+holds 0x20, `CONTENTS_WATER`, and the world trace clips every brush whose
+contents share a bit with it (`cod_lnxded` 0x8055645..0x805564d;
+`coduo_lnxded` 0x80598e9..0x80598f1). VERIFIED (the instructions). A stock
+water brush reads 0x28000020 with surface flags 0x14040a0: no glass bit (step
+3) and no 0x4 (step 2), so the round leaves its impact with `surfType` 20 and
+ends. INFERRED (off those words and the steps above). A trace that starts
+inside a brush and ends outside gets `startsolid` alone (0x8055578); one wholly
+inside also gets `allsolid` and fraction 0 (0x805557f..0x805558f). VERIFIED
+(the instructions).
+
+VERIFIED, live (retail 1.1d and 1.5b on mp_harbor, UO 1.51b on mp_arnhem,
+`client-probes/probe_watershot`; the three agree), a kar98k 60 to 200 units
+from a man who stands with his knees 20 under the surface and his chest 10
+over it, three rounds or swings a row:
+
+| Shooter's eye, aim | Rounds | Swings |
+|---|---|---|
+| over the water, his knees (13 and 31 degrees down) | no hit, an impact on the surface (173 on 1.1, 174 on 1.5, 178 on UO) with parm 5 (straight up), `surfType` 20 | stop on the surface, 167; the ones that met his head first hit it |
+| over the water, his chest | hit; 1.5's rifle round goes on and raises impact on the surface behind him | hit |
+| over the water, a man wholly under it | no hit, the impact on the surface | |
+| under the water, his knees | hit | none: 167 at the swing's own start, parm 0 |
+| under the water, his chest | hit, and no impact on the surface | |
+
+- `bulletTrace` with `hitCharacters` 0 and 1 alike: from 60 over the surface
+  to 40 under it 0.59875, an eighth over the surface; from inside to outside,
+  the surface or the bed, clear up to what lies there; wholly inside, and from
+  the surface down, fraction 0.
+- `radiusDamage` from 20 over and 20 under the surface reaches him: the blast
+  mask has no 0x20. An `mpweapon` spawned 40 over the water falls to the bed.
+- A round's trace runs 8192 units, so it always leaves the brush it starts in;
+  a 64 unit swing need not.
+
+vcod: every trace under the shot mask meets the water brushes
+(`CollisionWorld::clip_water`), a bot's sight among them. Of two bots whose eyes
+are inside one brush neither sees the other, though a round would reach.
+
 Glass does not break in MP. VERIFIED: `game.mp.i386.so` carries no
 `func_glass` string, and its only strings naming glass are the six
 `EV_*_GLASS` movement events. VERIFIED: the one stock script that breaks
@@ -3175,32 +3212,40 @@ at or before it. Run against retail: mp_carentan tdm,
 `scr_friendlyfire 1`, both probes allies, `m1carbine_mp` from the hip,
 shooter and target standing on the same floor, 24 taps, 16 hits over six
 lives. The height each bullet crossed the target's origin plane at is
-`shooter eye - range * tan(pitch)`, the eye 60 up, taken from the
-playerstate's `viewangles`, which the server echoes a snapshot late at
-times, so a height is good to one table step (1 to 4 units at these ranges)
-plus the 1.5 degree hip cone. VERIFIED, the labels and the numbers;
-INFERRED, the pairing of each hit with a tap.
+`shooter eye - range * tan(pitch)`, the eye 60 up and the pitch the aim at
+the target's eye plus the tap's offset, so a height is good to the 1.5
+degree hip cone, and up to a unit low for the muzzle's truncation (2.1).
+VERIFIED, the hit locations and the ranges; INFERRED, the pitches, the
+heights and the pairing of each hit with a tap.
 `tools/pair_sweep.py <shooter.log> <target.log> <labels.txt>` does the
 pairing and prints each crossing height.
+
+The probe of these runs logged each tap one table entry late, and its first
+tap left along the approach's level view, because a shot takes the view of
+the cmd before the press (15.1). The pitches and heights below are computed
+with the entry before the logged one. VERIFIED, live (retail 1.1d,
+`client-probes/probe_passthru`, the same probe): 17 rounds' impacts on the
+world behind the target lie 1.46 degrees off the logged entry on average and
+0.13 off the one before it.
 
 The first hit of each life, the victim idle in `legsAnim` 634 and not yet
 knocked back:
 
 | range | pitch | units above the victim's origin | retail |
 |---|---|---|---|
-| 112 | -3.4 | 65.8 | `head` |
-| 36 | -2.4 | 60.6 | `head` |
-| 37 | 0.6 | 58.7 | `head` |
-| 36 | 1.6 | 58.1 | `torso_upper` |
-| 37 | 10.6 | 52.2 | `torso_upper` |
-| 37 | 22.6 | 43.7 | `torso_upper` |
+| 112 | -4.4 | 67.8 | `head` |
+| 36 | -3.4 | 61.3 | `head` |
+| 37 | -0.4 | 59.4 | `head` |
+| 36 | 0.6 | 58.7 | `torso_upper` |
+| 37 | 8.6 | 53.5 | `torso_upper` |
+| 37 | 19.6 | 45.9 | `torso_upper` |
 
-Five taps above that, 67.8 to 83.6 units at 111 range, all missed: the head
-box tops out between 65.8 and 67.8. The idle `head` to `torso_upper` line
-sits between 58.1 and 58.7, and **no tap in the run read `neck`**, at any
-height, so a standing idle victim yields no neck from this bearing. Which
-way the target faced is not in the capture: the target probe stands with
-its spawn yaw, which the shooter walks up to from wherever tdm put it.
+Four taps above that, 71.7 to 83.6 units at 111 range, all missed: INFERRED,
+the head box tops out between 67.8 and 71.7, and the idle `head` to
+`torso_upper` line sits between 58.7 and 59.4. VERIFIED: **no tap in the run
+read `neck`**, so a standing idle victim yields no neck from this bearing.
+Which way the target faced is not in the capture: the target probe stands
+with its spawn yaw, which the shooter walks up to from wherever tdm put it.
 
 Every later hit in a life lands on a victim the first hit's knockback has
 set moving: the target's own trace reads `legsAnim` 94 with `torsoAnim` 0 and
@@ -3211,18 +3256,18 @@ with the running pose:
 
 | range | pitch | units above the victim's origin | retail |
 |---|---|---|---|
-| 118 | -2.4 | 64.0 | `head` |
-| 43 | -0.2 | 59.3 | `head` |
-| 43 | 0.8 | 58.5 | `head` |
-| 42 | 4.7 | 55.6 | `head` |
-| 47 | 6.9 | 53.4 | `head` |
-| 42 | 13.7 | 48.9 | `head` |
-| 48 | 17.0 | 44.4 | `head` |
-| 41 | 26.7 | 38.5 | `torso_upper` |
-| 45 | 30.8 | 32.3 | `right_leg_upper` |
-| 47 | 34.9 | 26.3 | `torso_lower` |
+| 118 | -3.4 | 66.2 | `head` |
+| 43 | -1.2 | 60.0 | `head` |
+| 43 | -0.2 | 59.2 | `head` |
+| 42 | 2.7 | 57.1 | `head` |
+| 47 | 4.9 | 55.1 | `head` |
+| 42 | 10.7 | 51.1 | `head` |
+| 48 | 14.0 | 47.2 | `head` |
+| 41 | 22.7 | 41.9 | `torso_upper` |
+| 45 | 26.8 | 36.3 | `right_leg_upper` |
+| 47 | 30.9 | 31.0 | `torso_lower` |
 
-`head` at 44 units up, chest height on the idle model, and `torso_lower`
+`head` at 47 units up, chest height on the idle model, and `torso_lower`
 below a `right_leg_upper`: the ray is against the posed skeleton, and the
 running pose carries the head lower and forward, where a descending ray
 clips it before the torso and the head's priority takes the hit (3.1).
@@ -3241,41 +3286,48 @@ within two frames of each knockback:
 
 | offset | units above the victim's origin | vcod | retail at the nearest height |
 |---|---|---|---|
-| -6 and above | 71.7 and up | miss | miss |
-| -4 | 67.8 | `head` | miss at 67.8, `head` at 65.8 |
-| -2 | 64.0 | `head` | `head` |
-| -1 | 61.9 | `head` | `head` |
-| 0 | 60.0 | `head` | `head` |
-| 1 | 58.1 | `torso_upper` | `torso_upper` at 58.1, `head` at 58.7 |
+| -8 and above | 75.6 and up | miss | miss |
+| -6 | 71.7 | `head` | miss at 71.7, `head` at 67.8 |
+| -3 | 65.8 | `head` | `head` at 67.8 |
+| -2 | 63.9 | `head` | `head` at 61.3 |
+| -1 | 61.9 | `head` | `head` at 61.3 |
+| 0 | 60.0 | `torso_upper` | `head` at 59.4 |
+| 1 | 58.1 | `torso_upper` | `torso_upper` at 58.7 |
 | 2 | 56.1 | `torso_upper` | |
-| 3 | 54.0 | `torso_upper` | |
-| 4 | 52.2 | `torso_upper` | `torso_upper` |
-| 6 | 48.2 | `torso_upper` | |
-| 8 | 43.9 | `torso_upper` | `torso_upper` |
+| 3 | 54.2 | `torso_upper` | `torso_upper` at 53.5 |
+| 4 | 52.2 | `torso_upper` | `torso_upper` at 53.5 |
+| 6 | 48.3 | `torso_upper` | `torso_upper` at 45.9 |
 
-The idle `head` to `torso_upper` line lands in the same step on both (58.1
-to 60.0 here, 58.1 to 58.7 on retail), neither side reads `neck` anywhere,
-and the one difference is the top of the head: vcod's box reaches 67.8 and
-retail's does not. The rig's own numbers put that box at 55.8 to 70.3 units
-up in `pb_stand_alert`, so the top is 2 to 4 units higher than retail's, a
-step and the hip cone. Not a finding yet; a finer sweep at a fixed short
-range would make it one either way.
+The idle `head` to `torso_upper` line lands between 60.0 and 61.9 here and
+between 58.7 and 59.4 on retail, and the top of the head past 71.7 here and
+short of it on retail. INFERRED, neither is a difference: at 111 units the
+hip cone is 2.9 units each way, and the grid of level traces of 3.6 matches
+retail's standing head cell by cell. Neither side reads `neck` anywhere.
+
+**The struck point itself.** VERIFIED, live (retail 1.1d,
+`client-probes/probe_passthru`, whose damage callback logs the point; one
+axis target, four runs, the sweep shooter 20 to 104 units away), the first
+hit of each life, units above the victim's origin: with the point on the
+side his yaw faces, `head` at 58.7 and up (nine hits, to 67.5) and
+`torso_upper` at 58.6 and below (six, to 51.1); on the other side `head` at
+61.9 and up (three, to 66.5) and `torso_upper` at 62.0 and 59.6. INFERRED:
+the line moves some three units with the bearing.
 
 Two earlier runs against vcod read nothing like this, and what they found
 is in 9.2: the server was playing the stock `pain` clause,
 `pb_crouch_pain_holdStomach`, on every surviving hit and holding it for the
 clip's 1.35 s, so every tap after the first met a doubled-over victim and
-missed. Retail plays no pain animation on the server: both captures keep
-`legsAnim` 634 through a surviving hit, bar the one frame the knockback
-reads as a run.
+missed. Retail plays no pain animation on the server: its captures keep
+`legsAnim` 634 through a surviving hit, bar the 50 to 200 ms the knockback
+reads as a run (VERIFIED, the four runs above).
 
-What the retail run still holds that vcod does not reproduce: the `head`
-reads at 44 to 49 units up on a victim hit 200 to 400 ms earlier (second
-table above), where vcod reads `torso_upper` on an idle victim at 48.2 and
-52.2. The retail victim was back in 634 by then, so a posed idle box does not
-explain it; whether the server's pose cross-fades out of the knockback's run
-frame over those 200 ms, or the echoed `viewangles` lag by more than a step
-there, is open (section 10).
+The `head` reads at 47 to 51 units up on a victim hit 200 to 400 ms earlier
+(second table above), whose `legsAnim` was back at 634, are the running pose
+as well. VERIFIED, the four runs: `head` at 50.5 and 49.1, 200 and 150 ms
+behind the hit before. VERIFIED (`cod11-movers.md` 15.7, "The blend",
+0x2a835..0x2a849): legs that leave an anim with a `moveSpeed` fade it out
+over 250 ms. INFERRED: 50 to 200 ms of run and 250 of fade keep the head low
+for up to 450 ms behind a hit.
 
 Retail's first head hit in each life killed on the second (67 + 67), so the
 run holds two idle points per life at most; a target with more health
@@ -5739,14 +5791,9 @@ server ran.
 
 ## 10. Open cells
 
-- UNRESOLVED: retail labels `head` at 44 to 49 units above the origin on a
-  victim hit 200 to 400 ms earlier, on a victim whose `legsAnim` is back at
-  634 (3.4, second table), where vcod reads `torso_upper` on an idle victim.
-  Candidates: a server-side cross-fade out of the knockback's one-frame run,
-  or the echoed `viewangles` lagging the tap by more than one snapshot. A
-  sweep against a target with more than two hits of health at a fixed short
-  range, with the pitch read off the cmd rather than the echo, would settle
-  it.
+- Settled, INFERRED: retail labels `head` at 47 to 51 units above the origin
+  on a victim hit 200 to 400 ms earlier, though his `legsAnim` is back at
+  634, because the knockback's run is still fading out of his legs (3.4).
 - UNVERIFIED: what `pm_flags 0x400` means. (0x800, which stops `PM_Weapon`
   outright, is `PMF_RESPAWNED`: 16.5 and `cod11-mantle.md`'s State
   reference give its set and clear; 0x4000 is `cod11-mantle.md`,

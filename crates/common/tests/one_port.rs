@@ -68,7 +68,6 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x4fc5c0, 2, "one cuts the skin lookup name, the other loads the skin image"),
     (0x562980, 2, "EffectFrame::of_axis calls axis_to_quat"),
     (0x5875f0, 2, "viewmodel composes a flat DObj tree, players sample locals off channels"),
-    (0x5a882c, 2, "box geom against capsule geom, each with its own contact kernels"),
     (0x80536ba, 2, "item adds TR_LINEAR_STOP and passes gravity to the missile's Traj::at"),
     (0x8056310, 2, "one builds the terrain capsule sweep, the other the trace's end point"),
     (0x805987e, 2, "walk_move calls walk_scale, the CmdScale retail inlines in it"),

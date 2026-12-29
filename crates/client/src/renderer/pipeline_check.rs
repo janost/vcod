@@ -778,7 +778,7 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     let mut dlights = |marks: &[crate::marks::MarkRequest], above: f32| {
         r.set_marks(&fs, &[], marks, 1.0, true);
@@ -839,7 +839,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     r.set_marks(&fs, &[], std::slice::from_ref(&hole), 1.0, true);
     // the eye on the hole's far side from the sun, the body between the

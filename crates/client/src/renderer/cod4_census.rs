@@ -7,9 +7,8 @@
 use super::*;
 use std::collections::BTreeMap;
 use vcod_cod4::map::{Map, MapMaterial, NO_LIGHTMAP};
-use vcod_cod4::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor};
 use vcod_cod4::techset::{Blend, Family};
-use vcod_common::material::Technique;
+use vcod_common::material::{BlendFactor, Technique};
 
 /// An allowed difference: its name, a test on the set's name, the reason.
 type Allowed = (&'static str, fn(&str) -> bool, &'static str);
@@ -50,19 +49,28 @@ struct Draw {
     detail: bool,
 }
 
-fn wgpu_factor(f: Factor) -> wgpu::BlendFactor {
+fn wgpu_factor(f: BlendFactor) -> wgpu::BlendFactor {
     use wgpu::BlendFactor as W;
     match f {
-        Factor::Zero => W::Zero,
-        Factor::One => W::One,
-        Factor::SrcColor => W::Src,
-        Factor::InvSrcColor => W::OneMinusSrc,
-        Factor::SrcAlpha => W::SrcAlpha,
-        Factor::InvSrcAlpha => W::OneMinusSrcAlpha,
-        Factor::DestAlpha => W::DstAlpha,
-        Factor::InvDestAlpha => W::OneMinusDstAlpha,
-        Factor::DestColor => W::Dst,
-        Factor::InvDestColor => W::OneMinusDst,
+        BlendFactor::Zero => W::Zero,
+        BlendFactor::One => W::One,
+        BlendFactor::SrcColor => W::Src,
+        BlendFactor::OneMinusSrcColor => W::OneMinusSrc,
+        BlendFactor::SrcAlpha => W::SrcAlpha,
+        BlendFactor::OneMinusSrcAlpha => W::OneMinusSrcAlpha,
+        BlendFactor::DstAlpha => W::DstAlpha,
+        BlendFactor::OneMinusDstAlpha => W::OneMinusDstAlpha,
+        BlendFactor::DstColor => W::Dst,
+        BlendFactor::OneMinusDstColor => W::OneMinusDst,
+        BlendFactor::SrcAlphaSaturate => W::SrcAlphaSaturated,
+    }
+}
+
+fn alpha_name(a: AlphaFunc) -> &'static str {
+    match a {
+        AlphaFunc::Gt0 => "gt0",
+        AlphaFunc::Lt128 => "lt128",
+        AlphaFunc::Ge128 => "ge128",
     }
 }
 
@@ -88,28 +96,21 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
     let glass = c.family == Family::Lit && c.blend == Blend::Blend && c.spec_map;
     let premul_src = c.premultiplied && !glass;
     let (blend, premul) = match st.blend {
-        None | Some((Factor::One, Factor::Zero, _)) => (None, false),
-        Some((Factor::One, d, _)) if premul_src => (
+        None | Some((BlendFactor::One, BlendFactor::Zero)) => (None, false),
+        Some((BlendFactor::One, d)) if premul_src => (
             Some(pair(wgpu::BlendFactor::SrcAlpha, wgpu_factor(d))),
             false,
         ),
-        Some((s, d, _)) => (Some(pair(wgpu_factor(s), wgpu_factor(d))), premul_src),
+        Some((s, d)) => (Some(pair(wgpu_factor(s), wgpu_factor(d))), premul_src),
     };
     let t = m.techset.as_deref().unwrap_or("");
-    let inputs = match c.family {
-        Family::Lit => vcod_cod4::materials::lit_inputs(t),
-        _ => Default::default(),
-    };
+    let lit = c.family == Family::Lit;
     Some(Draw {
         blend,
         premul,
-        depth_write: st.depth_write && st.depth_test != DepthTest::Disabled,
-        alpha_test: st.alpha_test.map(|a| match a {
-            AlphaTest::Gt0 => "gt0",
-            AlphaTest::Lt128 => "lt128",
-            AlphaTest::Ge128 => "ge128",
-        }),
-        two_sided: st.cull != GfxCull::Back,
+        depth_write: st.depth_write && st.depth_func.is_some(),
+        alpha_test: st.alpha_func.map(alpha_name),
+        two_sided: st.two_sided,
         offset: st.polygon_offset.min(2),
         vertex: if c.dist_falloff {
             "distance falloff"
@@ -132,10 +133,10 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
             _ if t == "mc_ambient_t0c0" => "model light",
             _ => "none",
         },
-        normal_map: inputs.normal,
-        specular: inputs.specular,
-        reflection: inputs.specular,
-        detail: inputs.detail,
+        normal_map: lit && c.normal_map,
+        specular: lit && c.spec_map,
+        reflection: lit && c.spec_map,
+        detail: lit && c.detail_map,
     })
 }
 
@@ -177,7 +178,8 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
     if sh.technique == Technique::Sky {
         return Some(sky_draw());
     }
-    let (v, two_sided, bias) = stage_draw_facts(sh, 0)?;
+    let state = stage_draw_facts(sh, 0)?;
+    let (v, two_sided) = (state.variant, state.two_sided);
     let st = &sh.stages[0];
     // a CoD4 model set off the model lighting volume, every stock map
     // carrying one (`lightgrid_census`)
@@ -187,18 +189,14 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         // water_l_sun's inputs are its own; the census compares the light
         let lit = cod2::variant_state(v).expect("a lit variant");
         return Some(Draw {
-            blend: lit.1.map(|b| pair(b.color.src_factor, b.color.dst_factor)),
+            blend: lit.0.map(|b| pair(b.color.src_factor, b.color.dst_factor)),
             premul: false,
-            depth_write: lit.2,
-            alpha_test: sh.stages[0].alpha_func.as_ref().map(|a| match a {
-                AlphaFunc::Gt0 => "gt0",
-                AlphaFunc::Lt128 => "lt128",
-                AlphaFunc::Ge128 => "ge128",
-            }),
+            depth_write: lit.1,
+            alpha_test: sh.stages[0].alpha_func.map(alpha_name),
             two_sided,
-            offset: match sh.depth_bias.filter(|_| bias) {
+            offset: match state.offset {
                 None => 0,
-                Some(PolygonOffset::Single) => 1,
+                Some(PolygonOffset::Range) => 1,
                 Some(_) => 2,
             },
             vertex: "plain",
@@ -215,7 +213,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
     }
     let lit = model || (sh.phong.is_some() && lightmap && cod2::variant_state(v).is_some());
     let (entry, blend, depth_write) = match cod2::lit_state(sh, v).filter(|_| lit) {
-        Some((_, blend, dw)) => ("fs_main", blend, dw),
+        Some((blend, dw)) => ("fs_main", blend, dw),
         None => stage_variant_state(v),
     };
     let lightmap_bundle = st.bundles.iter().any(|b| b.image == ImageRef::Lightmap);
@@ -223,15 +221,11 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         blend: blend.map(|b| pair(b.color.src_factor, b.color.dst_factor)),
         premul: entry == "fs_stage_premul",
         depth_write,
-        alpha_test: st.alpha_func.as_ref().map(|a| match a {
-            AlphaFunc::Gt0 => "gt0",
-            AlphaFunc::Lt128 => "lt128",
-            AlphaFunc::Ge128 => "ge128",
-        }),
+        alpha_test: st.alpha_func.map(alpha_name),
         two_sided,
-        offset: match sh.depth_bias.filter(|_| bias) {
+        offset: match state.offset {
             None => 0,
-            Some(PolygonOffset::Single) => 1,
+            Some(PolygonOffset::Range) => 1,
             Some(_) => 2,
         },
         vertex: match sh.falloff.map(|f| f.kind) {

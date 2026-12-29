@@ -8,6 +8,7 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::hud::HudAssets;
 use vcod_cod4::install::Install;
+use vcod_cod4::install::startup_zones;
 use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
@@ -241,7 +242,7 @@ fn walk_stock_in(cache: &ZoneCache, home: &Home) -> Result<StockZones> {
             vcod_common::game_dir::INSTALL_HINT
         )
     })?;
-    let names: Vec<&str> = std::iter::once("common_mp").chain(SOUND_ZONES).collect();
+    let names: Vec<&str> = std::iter::once("common_mp").chain(sound_zones()).collect();
     let mut walked = vcod_common::laps::par_map(&names, |name| {
         let path = install.zone("english", name);
         let walk = || walk_file(&path, Keep::All);
@@ -622,11 +623,11 @@ fn stock_hud(zones: &LevelZones) -> HudAssets {
         return hud.clone();
     }
     let by_name: HashMap<&str, &Arc<Assets>> = std::iter::once("common_mp")
-        .chain(SOUND_ZONES)
+        .chain(sound_zones())
         .zip(stock.iter().copied())
         .collect();
     let mut out = HudAssets::default();
-    for name in vcod_cod4::hud::HUD_ZONES {
+    for name in vcod_cod4::hud::hud_zones() {
         match by_name.get(name) {
             Some(a) => out.add(a),
             None => log::warn!("cod4 hud: {name} was not walked"),
@@ -819,11 +820,9 @@ impl FlyAv {
 }
 
 /// What a 1.7 client loads ahead of an MP map that carries sound (cod4-handshake.md 1).
-const SOUND_ZONES: [&str; 3] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "localized_common_mp",
-];
+fn sound_zones() -> impl Iterator<Item = &'static str> {
+    startup_zones(&["ui_mp", "common_mp"])
+}
 
 /// `cod2_tracer::COD4`'s material.
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;
@@ -860,12 +859,34 @@ fn sound_and_fx(
             for e in &fx.elems {
                 for v in &e.visuals {
                     use vcod_cod4::assets::fx::FxVisual;
-                    if let FxVisual::Material(Some(id)) | FxVisual::Mark([Some(id), _]) = v
-                        && !a.materials[id.index()].name.starts_with(',')
-                    {
-                        m.add_material(a, *id);
+                    let mut add = |id: vcod_cod4::assets::Id<_>| {
+                        let whole = !a.materials[id.index()].name.starts_with(',');
+                        whole.then(|| m.add_material(a, id))
+                    };
+                    match v {
+                        FxVisual::Material(Some(id)) => drop(add(*id)),
+                        FxVisual::Mark([on_model, Some(id)]) => {
+                            let on_model = on_model.and_then(&mut add);
+                            let pair = add(*id).map(|i| (i, on_model));
+                            if let Some(p) = pair.filter(|p| !m.mark_materials.contains(p)) {
+                                m.mark_materials.push(p);
+                            }
+                        }
+                        _ => {}
                     }
                 }
+            }
+        }
+    }
+    // the signs over heads and the waypoints, which a script names (cod4-hud.md 17.3)
+    for a in zones
+        .iter()
+        .copied()
+        .chain(sound_zones.iter().map(|z| &**z))
+    {
+        for (i, mt) in a.materials.iter().enumerate() {
+            if mt.in_scene() && !mt.name.starts_with(',') {
+                m.add_material(a, vcod_cod4::assets::Id::new(i));
             }
         }
     }
@@ -1573,11 +1594,6 @@ mod tests {
             v.sort();
             v
         }
-        let keys = |m: &HashMap<String, _>| {
-            let mut k: Vec<String> = m.keys().cloned().collect();
-            k.sort();
-            k
-        };
         assert!(!own.images.is_empty() && !own.localize.is_empty());
         assert_eq!(shared.images, own.images);
         assert_eq!(shared.localize, own.localize);
@@ -1585,20 +1601,12 @@ mod tests {
         assert_eq!(shared.gametypes, own.gametypes);
         assert_eq!(shared.gametype_order, own.gametype_order);
         assert_eq!(sorted(&shared.kill_icons), sorted(&own.kill_icons));
-        assert_eq!(sorted(&shared.windows), sorted(&own.windows));
-        assert_eq!(sorted(&shared.compass), sorted(&own.compass));
         assert_eq!(sorted(&shared.rank_icons), sorted(&own.rank_icons));
         assert_eq!(sorted(&shared.rank_levels), sorted(&own.rank_levels));
         assert_eq!(sorted(&shared.weapon_hud), sorted(&own.weapon_hud));
-        assert_eq!(sorted(&shared.weapon_info), sorted(&own.weapon_info));
-        assert_eq!(keys(&shared.script_menus), keys(&own.script_menus));
+        assert!(shared.script_menus == own.script_menus, "the menus");
         for (a, b) in [
             (format!("{:?}", shared.fonts), format!("{:?}", own.fonts)),
-            (format!("{:?}", shared.stance), format!("{:?}", own.stance)),
-            (
-                format!("{:?}", shared.killcam),
-                format!("{:?}", own.killcam),
-            ),
             (format!("{:?}", shared.arenas), format!("{:?}", own.arenas)),
         ] {
             assert_eq!(a, b);

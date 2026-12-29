@@ -99,7 +99,11 @@ impl Model {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaticLod {
     pub origin: [f32; 3],
+    /// Rows: forward, left, up.
+    pub axis: [[f32; 3]; 3],
     pub scale: f32,
+    /// One number for the placements of one model.
+    pub mesh: u32,
     /// `GfxStaticModelDrawInst.cullDist`.
     pub cull_dist: f32,
     /// Casts into the shadow maps.
@@ -478,6 +482,12 @@ pub struct MapWorld {
     /// CoD4 only, index-aligned with `materials`: how each casts into the
     /// sun's shadow map; `None` casts nothing. Empty elsewhere.
     pub sun_casters: Vec<Option<SunCaster>>,
+    /// CoD4 only, into `materials`: each impact mark's on the world and its one on static models.
+    /// Empty elsewhere.
+    pub mark_materials: Vec<(u32, Option<u32>)>,
+    /// CoD4 only, index-aligned with `materials`: the surface types each is of, or a mark's is
+    /// for, a bit each. Empty elsewhere.
+    pub surface_types: Vec<u32>,
     /// CoD4 only, by primary light: the soups and the places in `static_lods` its shadow map
     /// draws. Empty elsewhere.
     pub spot_casters: Vec<SpotCasters>,
@@ -1234,7 +1244,9 @@ mod pvs_tests {
     fn a_static_model_picks_its_lod_and_culls_at_its_cull_dist() {
         let sl = StaticLod {
             origin: [0.0; 3],
+            axis: [[0.0; 3]; 3],
             scale: 2.0,
+            mesh: 0,
             cull_dist: 2000.0,
             casts: true,
             lods: vec![(200.0, 0, 3), (500.0, 3, 2)],

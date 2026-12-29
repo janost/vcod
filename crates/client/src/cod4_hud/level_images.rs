@@ -53,15 +53,24 @@ const MATERIALS: [&str; 25] = [
 ];
 
 impl Cod4Hud {
+    /// The materials the level's sprites in the scene may take. Empty before the zones load.
+    pub(crate) fn scene_materials(&self, s: &Cod4Session) -> BTreeSet<String> {
+        let Some(l) = &self.loaded else {
+            return BTreeSet::new();
+        };
+        let named = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15).map(|i| s.configstring(i));
+        let signs = crate::cod2_world_hud::SIGNS.into_iter().map(str::to_string);
+        named.chain(signs).filter(|m| l.in_scene(m)).collect()
+    }
+
     /// Empty before the zones load. A menu item's material expression reads as it stands now.
     pub(crate) fn level_images(&self, s: &Cod4Session, shell: &Shell) -> BTreeSet<String> {
-        let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
+        let (Some(l), Some(gs)) = (&self.loaded, s.gamestate()) else {
             return BTreeSet::new();
         };
         let mut materials: BTreeSet<&str> = MATERIALS
             .into_iter()
             .chain([grenades::POINTER])
-            .chain(crate::cod2_world_hud::SIGNS)
             .chain(hints::HINT_MATERIALS)
             .chain(CLIP_MATERIALS)
             .chain(killfeed::iw_mod_icons(true))
@@ -71,7 +80,7 @@ impl Cod4Hud {
             .into_iter()
             .chain(menus::BAR_MENUS)
             .chain(menus::HINT_MENUS)
-            .filter_map(|m| l.script_menus.get(m)?.layout.as_ref())
+            .filter_map(|m| l.layout(m))
             .flat_map(|layout| &layout.items)
             .collect();
         materials.extend(menus.iter().filter_map(|i| i.background.as_deref()));
@@ -97,7 +106,7 @@ impl Cod4Hud {
         let env = self.env(s, 0, shell);
         let named: Vec<String> = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15)
             .chain(fullmap::CS_LOC_SEL_MTLS..fullmap::CS_LOC_SEL_MTLS + 3)
-            .map(|i| self.configstring(s, i))
+            .map(|i| s.configstring(i))
             .chain(self.minimap(s).map(|(material, _)| material))
             .chain(
                 (0..4)
@@ -115,7 +124,8 @@ impl Cod4Hud {
         materials.extend(needles.iter().map(String::as_str));
         let images = materials
             .iter()
-            .filter_map(|m| image_of(l, &menus::material_name(l, m)));
+            .filter_map(|m| image_of(l, &menus::material_name(l, m)))
+            .map(|i| i.trim_start_matches(crate::hud::ADDITIVE).to_string());
         let pages = l.fonts.pages().map(|p| p.to_string());
         images.chain(pages).collect()
     }

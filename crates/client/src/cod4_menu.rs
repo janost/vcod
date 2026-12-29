@@ -55,7 +55,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
+        if layout.shows(&env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -784,7 +784,7 @@ mod tests {
             ("g_teamicon_allies", "faction_128_usmc"),
             ("g_teamicon_axis", "faction_128_arab"),
         ] {
-            m.mirror.insert(k.into(), v.into());
+            std::sync::Arc::make_mut(&mut m.mirror).insert(k.into(), v.into());
         }
         let size = (640.0, 480.0);
         assert!(m.command(b"t 8", &gs).is_empty());
@@ -909,7 +909,7 @@ mod tests {
     }
 
     /// cod4-hud.md 23: the three aliases are in a zone a game loads its sounds from
-    /// (`cod4_fly::SOUND_ZONES`).
+    /// (`cod4_fly::sound_zones`).
     #[test]
     fn cod4_in_game_menus_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -975,7 +975,7 @@ mod tests {
         m.gametype = "war".into();
         m.gametype_name = "Team Deathmatch".into();
         m.objective = "Score 750 points for your team.".into();
-        m.mirror
+        std::sync::Arc::make_mut(&mut m.mirror)
             .insert("g_teamname_allies".into(), "MPUI_MARINES_SHORT".into());
         assert!(
             m.command(b"v g_scriptMainMenu \"class_marines\"", &gs)
@@ -1100,7 +1100,7 @@ mod tests {
         m.mapname = "mp_crash".into();
         m.team = 2;
         m.gametype = "war".into();
-        m.mirror.insert("ui_allowvote".into(), "1".into());
+        std::sync::Arc::make_mut(&mut m.mirror).insert("ui_allowvote".into(), "1".into());
         let mut shell = crate::console::shell::Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         m.host = crate::play::cod4_menus::Host::from_shell(&shell, Vec::new());

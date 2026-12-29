@@ -7,10 +7,10 @@ use std::sync::Mutex;
 use vcod_cod4::assets::Assets;
 use vcod_cod4::map::Map;
 use vcod_cod4::source::Cod4Source;
-use vcod_cod4::state::{AlphaTest, Cull};
 use vcod_cod4::techset::{Blend, Family};
 use vcod_cod4::testing::cod4_install;
 use vcod_common::fguard;
+use vcod_common::material::AlphaFunc;
 
 /// How many materials of each techset cast each way.
 pub(crate) type Casters = BTreeMap<String, BTreeMap<String, usize>>;
@@ -40,19 +40,19 @@ pub(crate) fn check_casters(name: &str, map: &Map, by_set: &Mutex<Casters>) {
             m.name
         );
         if let Some(st) = m.caster_state {
-            assert_eq!(st.cull, Cull::None, "{name}: {}", m.name);
+            assert!(st.two_sided, "{name}: {}", m.name);
             assert!(st.polygon_offset <= 1, "{name}: {}", m.name);
             let tested = class.blend == Blend::AlphaTest
                 || set == "mc_shadowcaster"
                 || set.ends_with("ambient_t0c0");
-            let want = tested.then_some(AlphaTest::Ge128);
-            assert_eq!(st.alpha_test, want, "{name}: {} ({set})", m.name);
+            let want = tested.then_some(AlphaFunc::Ge128);
+            assert_eq!(st.alpha_func, want, "{name}: {} ({set})", m.name);
         }
         let how = match m.caster_state {
             None => "none".to_owned(),
             Some(st) => format!(
-                "{:?} {:?} offset {}",
-                st.alpha_test, st.cull, st.polygon_offset
+                "{:?} two-sided {} offset {}",
+                st.alpha_func, st.two_sided, st.polygon_offset
             ),
         };
         *by_set

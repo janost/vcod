@@ -8,13 +8,8 @@
 
 use glam::Vec3;
 
-use crate::ode::math::{V3, cross, dot, sub};
-use crate::ode::phys::normalize;
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use crate::ode::math::normalize;
+use crate::ode::math::{V3, cross, dot, sub, w};
 
 /// `p` unless `p - q` stored is under 0 (or NaN), then `q`: the larger,
 /// as 0x596c70 picks it.

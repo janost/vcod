@@ -8,7 +8,7 @@ use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 use vcod_cod4::net::capture::{self, Item, Line};
 use vcod_cod4::net::clmsg::{ClOp, UserCmd};
-use vcod_cod4::net::conn::Conn;
+use vcod_cod4::net::conn::{Conn, apply_configstrings};
 use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
@@ -110,10 +110,7 @@ pub(crate) fn client_u32(c: &ClientState, name: &str) -> u32 {
 /// `CG_EntityEvent`'s clamp does (`iw3mp.exe` 0x435dc7..0x435dce).
 pub fn client_perks(s: &Snapshot, client: u32) -> u32 {
     let client = if client < 64 { client } else { 0 };
-    s.clients
-        .iter()
-        .find(|c| c.0[0] == client)
-        .map_or(0, |c| client_u32(c, "perks"))
+    s.client(client).map_or(0, |c| client_u32(c, "perks"))
 }
 
 /// `team_t`: 0 free, 1 axis, 2 allies, 3 spectator.
@@ -160,6 +157,8 @@ enum Source {
         lines: Vec<Line>,
         next: usize,
         session: Box<capture::Session>,
+        /// The newest server command [`apply_configstrings`] took.
+        applied: i32,
         /// The capture ms that maps to the session's 0.
         start_ms: u64,
         /// Every cmd its client sent, by time.
@@ -320,13 +319,14 @@ impl Cod4Session {
         let lines = capture::parse(text)?;
         let mut session = Box::new(capture::Session::new());
         let mut next = 0;
-        let mut start_ms = None;
+        let (mut start_ms, mut applied) = (None, 0);
         while next < lines.len() && start_ms.is_none() {
             let l = &lines[next];
             next += 1;
             if let Some(Item::Server { parsed, .. }) = session.feed(l)?
                 && parsed.ops.iter().any(|o| matches!(o, Op::Gamestate))
             {
+                apply_configstrings(&mut session.client, &mut applied, &parsed);
                 start_ms = Some(l.ms);
             }
         }
@@ -348,6 +348,7 @@ impl Cod4Session {
             lines,
             next,
             session,
+            applied,
             start_ms,
             cmds,
         }))
@@ -493,6 +494,16 @@ impl Cod4Session {
         self.commands.push(text.as_bytes().to_vec());
     }
 
+    /// A capture's.
+    #[cfg(test)]
+    pub(crate) fn set_configstring_for_test(&mut self, i: u16, text: &str) {
+        let Source::Capture { session, .. } = &mut self.source else {
+            panic!("not a capture");
+        };
+        let gs = session.client.gamestate.as_mut().unwrap();
+        gs.set_configstring(i, text.as_bytes().to_vec());
+    }
+
     /// The level is loaded, or about to be, for this gamestate.
     fn set_loaded(&mut self) {
         self.loaded = self.map_name().map(|m| (m, self.entity_assets()));
@@ -588,6 +599,11 @@ impl Cod4Session {
         self.client().gamestate.as_ref()
     }
 
+    /// Slot `i` as [`Gamestate::text`] reads it, empty before a gamestate.
+    pub(crate) fn configstring(&self, i: u16) -> String {
+        self.gamestate().map_or_else(String::new, |g| g.text(i))
+    }
+
     pub fn is_live(&self) -> bool {
         matches!(self.source, Source::Live { .. })
     }
@@ -668,10 +684,7 @@ impl Cod4Session {
         let (Some(snap), Some(me)) = (self.level_snapshot(), self.own_client()) else {
             return 0;
         };
-        snap.clients
-            .iter()
-            .find(|c| c.0[0] == me)
-            .map_or(0, |c| client_u32(c, "team") as i32)
+        snap.client(me).map_or(0, client_team)
     }
 
     /// The named players of the level's newest snapshot, (client number, name) by number
@@ -761,6 +774,7 @@ impl Cod4Session {
                 lines,
                 next,
                 session,
+                applied,
                 start_ms,
                 ..
             } => {
@@ -777,6 +791,9 @@ impl Cod4Session {
                                 _ => None,
                             });
                             self.cmd_angles = last.or(self.cmd_angles);
+                        }
+                        Ok(Some(Item::Server { parsed, .. })) => {
+                            apply_configstrings(&mut session.client, applied, &parsed);
                         }
                         Ok(_) => {}
                         Err(e) => log::warn!("cod4: capture line at {} ms: {e:#}", line.ms),

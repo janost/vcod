@@ -12,8 +12,8 @@ use glam::Vec3;
 
 /// `PM_UpdateLean`'s times for a full lean, out and back (rodata 0x70c60, 0x70c5c), and the
 /// crouched and prone limits, which also scale both (0x70c58, 0x70c54).
-pub const LEAN_TIME_TO_MS: f32 = 350.0;
-pub const LEAN_TIME_FROM_MS: f32 = 280.0;
+const LEAN_TIME_TO_MS: f32 = 350.0;
+const LEAN_TIME_FROM_MS: f32 = 280.0;
 const LEAN_SCALE_CROUCH: f32 = 0.5;
 const LEAN_SCALE_PRONE: f32 = 0.25;
 

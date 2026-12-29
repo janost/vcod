@@ -428,7 +428,11 @@ does the same, so the explode plays.
   `size[1]` along its direction (0x497eaf..0x497ee1) before the same
   corners, so it runs `2 * size[1]` back from the element's origin,
   `size[0]` either side; its cull (0x497dd0) tests the far end at -2.0
-  times `size[1]` (0x70b3f8). vcod drew a tail `size[1]` long, half
+  times `size[1]` (0x70b3f8). Its direction is the velocity at its age
+  (0x49823c calls 0x4a5f30, normalized at 0x498244), so a tail just spawned
+  has one too: the five flames of the SAW's flash
+  (`muzzleflashes/saw_flshview_a`) live 20 ms, and most frames show them at
+  age 0. VERIFIED (the instructions). vcod drew a tail `size[1]` long, half
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
@@ -981,8 +985,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
 - An impact effect's decal element marks the wall. The kill shooter's
-  30 own shots each place a mark (`mc/gfx_impact_concrete01..03`,
-  `mc/gfx_impact_plaster01`) that lands on the map's mark world, its
+  30 own shots each place a mark (`wc/gfx_impact_concrete01..03`,
+  `wc/gfx_impact_plaster01`, section 21) that lands on the map's mark world, its
   material in the map's material list, and 14 draw a tracer. VERIFIED
   (the gate `play::cod4::tests::capture_bullets::own_shots_strike_mark_and_trace`).
 - The impact table's surface-0 (`default`) column is empty for every
@@ -1758,3 +1762,73 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   so a tracer lies over the sprites of key 48 and under the `_sort` sparks.
 - What it changed: a grenade's and a car's fireball stay white-hot over the smoke
   they start, as in retail's pictures of crash_blasts.
+
+## 21. The impact marks
+
+- **Two materials.** A decal element's visual is a pair, `mc/<name>` (a model
+  set, gameFlags 0x10) then `wc/<name>` (a world set, 0x12): all 38 pairs of
+  `common_mp`. VERIFIED (the zone). 0x49c880 (element type 9, 0x4a267f) picks a
+  pair, and 0x49c750 marks the world with the second (0x49c82b), then static
+  models and entities with the first (0x49c868). `fx_marks`, `fx_marks_smodels`
+  and `fx_marks_ents` (0x499545, 0x499587, 0x4995c9) register 1. VERIFIED (the
+  instructions).
+- **The light is the surface's.** 0x623e10 copies the surface's lightmap, probe
+  and primary light (`GfxSurface` +0x14, +0x15, +0x16) into the mark's context,
+  and 0x61a670 puts them into the draw-surf key, as a world surface's
+  (cod4-world.md 12.1), under technique 7. VERIFIED (the instructions). So a hole
+  is lit as the wall around it: by its lightmap, its probe, its sun, spot or omni
+  light and their shadows, and by the hole's own normal and specular maps.
+- **Which surfaces** (0x6225f0 for the world, 0x624579 for brush models). Not one
+  whose material is a decal (stateFlags 4, +0x3d) or `nomarks` (gameFlags 4, +4),
+  nor one whose `surfaceTypeBits` (+0x10) lack one of the mark's: concrete's
+  (0x10) falls on concrete alone, metal's (0) on anything. 0x623e41 and 0x623e5d
+  then leave out a surface without a lightmap (31) or a probe (0) for a `wc/`
+  mark. VERIFIED (the instructions). So concrete's mark lies on the wall and not
+  again on the stain painted over it, and no mark on a fence or a grating.
+- **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
+  normal, cut by the mark's square; the mark's one axis as the tangent, a
+  binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
+- **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
+  polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
+- **No end.** 0x49c750 is handed no life, and nothing changes a mark's colour
+  after 0x49bdb0. An impact's pieces on the world are one mark. The pools
+  (0x49b5d0) hold 512 marks, 2048 groups of two triangles in one light (0x49b960)
+  and 3072 groups of two points (0x49b9d0). A new mark that finds one of them
+  empty frees whole marks until it fits: the one drawn longest ago (+4), of those
+  the one placed first (+8, 0x49b910). The frame count (0x1114430) goes up before
+  a frame's effects (0x452794); 0x49cf30 writes it to the marks the frame draws,
+  not to one whose sphere the camera culls (0x49d945), and a new mark starts with
+  the frame before (0x49bf09). So the marks out of view go first. A map load and a
+  restart empty the pools. VERIFIED (the instructions).
+- **Too large is none.** 0x625bb0 allows a mark 255 triangles and 765 points after
+  the cut; 0x623f52 and 0x623f69 stop at a polygon of `n` points when fewer than
+  `3n - 6` triangles or `n` points are left, and the mark is not placed
+  (`R_MarkFragments: Too many triangles to mark`). VERIFIED (the instructions,
+  the string).
+- **Static models.** 0x6259e0 takes up to 32 whose box meets the box around the
+  mark's cube (0x623550); 0x625870 cuts the surfaces of each one's LOD 0
+  (0x6249a0), at most 64, by the rules above for the material and the types, with
+  no test of a lightmap or a probe. 0x625c50 turns each triangle into the world
+  and cuts it as a wall's. Each model gets a mark of its own; one too large ends
+  the walk. The mark keeps the model's number, probe and primary light (+0x44,
+  +0x45), and 0x646115 draws it with the model's light grid block (+0x46): it is
+  lit as its model. VERIFIED (the instructions). It is drawn while the model is
+  (`smodelVisData`, 0x49dac1), at whatever LOD, so it goes with the model past the
+  cull distance (0x63ae3d). VERIFIED (the instructions). `fx_marks_smodels 0`
+  hides them (0x5fa3be).
+- **Entities.** Only a bullet's effect names one, the entity it hit (0x458ba2,
+  0x4a14f0); every other effect names none (0x4a26a2).
+  `cg_marks_ents_player_only` (0x748650, 0 by default) leaves out other players'
+  bullets (0x458b69). A brush entity (`solid` 0xffffff) takes the `wc/` mark
+  (0x49bf80), a model entity within its radius and the mark's the `mc/` one
+  (0x49c570). It is cut in the pose of that moment (0x625690), a mark a bone and
+  surface, the bones a script hid left out (0x625510), and kept in the bone's
+  space: 0x49d230 and 0x49d720 draw it where the bone stands, 0x49d7c0 with the
+  brush entity. The marks go when the entity's hidden parts take the bone
+  (0x49ca60), when one of its models changes (0x49cbc0), when its DObj goes
+  (0x4351d3), and with an entity of the last snapshot that the next one lacks
+  (0x44dfeb). VERIFIED (the instructions); the snapshots' part INFERRED.
+- vcod: `MarkPass::bind_lit` binds the world's material on every light of the
+  surfaces and the models' on every light of the static models, for the pipelines
+  each draws with. It takes every static model in reach, not 32, and counts one in
+  view as drawn when a wall hides it. It marks no entity.

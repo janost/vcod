@@ -18,7 +18,9 @@ use super::{
     weapon_list,
 };
 use crate::console::shell::Effect;
-use crate::play::cod4_input::{Cod4Input, primary_cycle, weapon_keys_live};
+use crate::play::cod4_input::{
+    Cod4Input, held_weapons, held_words, primary_cycle, weapon_keys_live,
+};
 use crate::play::cod4_predict;
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
 
@@ -252,7 +254,7 @@ impl Cod4Session {
             self.own_delta = Some(delta);
             self.view_jump = true;
         }
-        let held = std::array::from_fn(|i| u(&format!("weapons[{i}]")));
+        let held = held_words(&ps);
         self.input.keys.time = self.cg_time.unwrap_or(0);
         self.input.sync(
             own,
@@ -300,11 +302,8 @@ impl Cod4Session {
         else {
             return Vec::new();
         };
-        let held: [u32; 4] =
-            std::array::from_fn(|i| snap.ps.get(&format!("weapons[{i}]")).unwrap_or(0));
         let list = weapon_list(gs);
-        (1..128)
-            .filter(|&n| crate::play::cod4_input::holds(held, n))
+        held_weapons(&snap.ps)
             .filter(|&n| weapon_name(&list, u32::from(n)).is_some_and(|x| w.is_primary(x)))
             .collect()
     }
@@ -345,14 +344,14 @@ impl Cod4Session {
         let u = |name: &str| ps.get(name).unwrap_or(0);
         let k = n.saturating_sub(1).min(3);
         let s = crate::play::cod4_input::SlotState {
-            kind: u(&format!("actionSlotType[{k}]")),
-            param: u(&format!("actionSlotParam[{k}]")),
+            kind: ps.word(vcod_cod4::ps_word!(4 "actionSlotType")[k]),
+            param: ps.word(vcod_cod4::ps_word!(4 "actionSlotParam")[k]),
             weapon_state: u("weaponstate") as i32,
             pm_flags: u("pm_flags"),
             weap_flags: u("weapFlags"),
             e_flags: u("eFlags"),
             other_flags: u("otherFlags"),
-            held: std::array::from_fn(|i| u(&format!("weapons[{i}]"))),
+            held: held_words(ps),
             weapon: u("weapon") as u8,
         };
         let now = snap.server_time;
@@ -504,12 +503,7 @@ fn melee_charge(
     {
         return (0, 0);
     }
-    let team = |n: u32| {
-        s.clients
-            .iter()
-            .find(|c| c.0[0] == n)
-            .map_or(0, client_team)
-    };
+    let team = |n: u32| s.client(n).map_or(0, client_team);
     let own = team(ps.client_num);
     let t = 32.5f32.to_radians().tan();
     let eye = AimEye {

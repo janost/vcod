@@ -1,13 +1,14 @@
 //! What the HUD menus' expressions read ([`HudEnv`]), and the action slots.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use vcod_common::net::Msec;
 
 use vcod_cod4::hud as h;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 use vcod_common::localize::Localized;
 
-use super::assets::Loaded;
 use super::{CS_GAME_END_TIME, Cod4Hud, PM_DEAD, in_killcam, menus};
 use crate::console::shell::Shell;
 use crate::play::cod4::Cod4Session;
@@ -38,31 +39,31 @@ impl Cod4Hud {
         let Some(snap) = s.client().snapshots.last() else {
             return g;
         };
-        let u = |name: &str| snap.ps.get(name).unwrap_or(0);
+        let u = |w: usize| snap.ps.word(w);
         // The time left: configstring 11, `setGameEndTime`'s
         // level time (`CG_ParseGameEndTime`), against the snapshot's.
-        let end = vcod_common::text::atoi(&self.configstring(s, CS_GAME_END_TIME));
+        let end = vcod_common::text::atoi(&s.configstring(CS_GAME_END_TIME));
         g.time_left = Some((Msec::from_raw(end) - snap.server_time) / 1000);
         g.scoreboard = self.scoreboard_fade(snap, now).is_some();
         g.killcam = in_killcam(snap);
-        g.dead = u("pm_type") >= PM_DEAD;
-        g.intermission = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION;
-        g.following = u("otherFlags") & 2 != 0;
-        g.selecting_location = u("locationSelectionInfo") != 0;
-        g.night_vision = crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off);
+        g.dead = u(ps_word!("pm_type")) >= PM_DEAD;
+        g.intermission = u(ps_word!("pm_type")) == h::PM_INTERMISSION;
+        g.following = u(ps_word!("otherFlags")) & 2 != 0;
+        g.selecting_location = u(ps_word!("locationSelectionInfo")) != 0;
+        let weap_flags = u(ps_word!("weapFlags"));
+        g.night_vision = crate::cod4_look::night_vision(weap_flags, s.night_vision_off);
         // `CG_GetPlayerClipAmmoCount`: the held weapon's clip slot.
-        if let (Some(l), Some(gs)) = (self.loaded.as_ref().and_then(|l| l.as_ref()), s.gamestate())
-        {
+        if let (Some(l), Some(gs)) = (&self.loaded, s.gamestate()) {
             let list = crate::play::cod4::weapon_list(gs);
             let slots = l.ammo_slots(&list);
-            let w = u("weapon") as usize;
+            let w = u(ps_word!("weapon")) as usize;
             if let Some(&(_, clip)) = w.checked_sub(1).and_then(|i| slots.get(i)) {
                 g.clip_ammo = snap.ps.ammoclip.get(clip).copied().unwrap_or(0);
             }
         }
         g.action_slots = std::array::from_fn(|k| action_slot(s, snap, k).usable);
         (g.flashbanged, g.scoped) = self.flashed_and_scoped(s, now);
-        if u("weapFlags") & 0x80 != 0 {
+        if weap_flags & 0x80 != 0 {
             g.fade_dpad = 0.0;
         }
         g
@@ -75,7 +76,7 @@ impl Cod4Hud {
             .client()
             .snapshots
             .last()
-            .is_some_and(|x| x.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION);
+            .is_some_and(|x| x.ps.word(ps_word!("pm_type")) == h::PM_INTERMISSION);
         HudEnv {
             hud: self,
             s,
@@ -84,15 +85,6 @@ impl Cod4Hud {
             shell,
             board_menu: self.show_scores || intermission,
         }
-    }
-
-    /// `None` before the zones load.
-    pub(super) fn menu_visible(&self, l: &Loaded, name: &str, env: &HudEnv) -> Option<bool> {
-        let layout = l.script_menus.get(name)?.layout.as_ref()?;
-        if layout.visible.is_empty() {
-            return Some(true);
-        }
-        Some(vcod_cod4::menuexp::truth(&layout.visible, env))
     }
 
     /// `SEH_LocalizeTextMessage`; the key as itself before the strings are loaded.
@@ -119,40 +111,17 @@ impl Cod4Hud {
         bound.unwrap_or_else(|| self.key_binding(shell, cmds[0]))
     }
 
-    /// Configstring `i`: a `d` change, else the gamestate's.
-    pub(crate) fn configstring(&self, s: &Cod4Session, i: u16) -> String {
-        match self.cs.get(&i) {
-            Some(v) => v.clone(),
-            None => s.gamestate().map_or_else(String::new, |g| g.text(i)),
-        }
-    }
-
-    /// Without a copy, for a compare with ASCII: a changed one's bytes are UTF-8.
-    fn configstring_bytes<'a>(&'a self, s: &'a Cod4Session, i: u16) -> &'a [u8] {
-        match self.cs.get(&i) {
-            Some(v) => v.as_bytes(),
-            None => s.gamestate().map_or(&[], |g| g.configstring(i)),
-        }
-    }
-
-    /// The configstrings' mirror (names at `CS_CODINFO`..=147, each value 128 slots on), else a `v`
-    /// command's. The menus ask some fifty a frame: compare without copying (cod4-client-perf.md
-    /// 33).
+    /// A `v` command's since the name's last configstring change, else the configstrings' mirror.
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
-        (h::CS_CODINFO..h::CS_CODINFO_VALUE)
-            .find(|&i| {
-                self.configstring_bytes(s, i)
-                    .eq_ignore_ascii_case(name.as_bytes())
-            })
-            .map(|i| self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
-            .or_else(|| self.dvars.get(&name.to_ascii_lowercase()).cloned())
+        let (key, mirror) = (name.to_ascii_lowercase(), self.mirrored_dvars(s));
+        self.dvars.get(&key).or_else(|| mirror.get(&key)).cloned()
     }
 
     /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,
     /// its display name (the name itself for a game type the zones do not list) and
     /// `cg_objectiveText` localized.
     pub(crate) fn gametype_strings(&self, s: &Cod4Session) -> (String, String, String) {
-        let info = self.configstring(s, 0);
+        let info = s.configstring(0);
         let parts: Vec<&str> = info.split('\\').collect();
         let gametype = parts
             .iter()
@@ -164,7 +133,6 @@ impl Cod4Hud {
         let name = self
             .loaded
             .as_ref()
-            .and_then(|l| l.as_ref())
             .and_then(|l| {
                 let key = l.gametypes.get(&gametype.to_ascii_lowercase())?;
                 Some(l.localized.get(key).unwrap_or(key).to_string())
@@ -177,23 +145,24 @@ impl Cod4Hud {
         (gametype, name, objective)
     }
 
-    /// `ui_hud_hardcore`, which the prematch sets (cod4-hud.md 13).
-    pub(super) fn hardcore(&self, s: &Cod4Session) -> bool {
-        self.server_dvar(s, "ui_hud_hardcore")
-            .is_some_and(|v| vcod_cod4::menuexp::atoi(&v) != 0)
-    }
-
-    /// By lowercased name, for the script menus.
-    pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> HashMap<String, String> {
-        (h::CS_CODINFO..h::CS_CODINFO_VALUE)
-            .filter_map(|i| {
-                let name = self.configstring(s, i);
-                (!name.is_empty()).then(|| {
-                    let v = self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
-                    (name.to_ascii_lowercase(), v)
+    /// The configstrings' dvar mirror by lowercased name: names at `CS_CODINFO`..=147, each value
+    /// 128 slots on.
+    pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> Arc<HashMap<String, String>> {
+        let Some(g) = s.gamestate() else {
+            return Arc::default();
+        };
+        let mut mirror = self.mirror.borrow_mut();
+        if mirror.0 != g.mirror_version {
+            let by_name = (h::CS_CODINFO..h::CS_CODINFO_VALUE)
+                .filter(|&i| !g.configstring(i).is_empty())
+                .map(|i| {
+                    let v = g.text(i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
+                    (g.text(i).to_ascii_lowercase(), v)
                 })
-            })
-            .collect()
+                .collect();
+            *mirror = (g.mirror_version, Arc::new(by_name));
+        }
+        mirror.1.clone()
     }
 }
 
@@ -211,15 +180,13 @@ pub(super) struct ActionSlot {
 /// or a held primary has an alt mode; a night vision slot always is, active while the goggles are
 /// on.
 pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionSlot {
-    use crate::play::cod4_input::{holds, slot_kind};
+    use crate::play::cod4_input::{held_words, holds, slot_kind};
     let ps = &snap.ps;
-    let u = |n: &str| ps.get(n).unwrap_or(0);
-    let held: [u32; 4] = std::array::from_fn(|i| u(&format!("weapons[{i}]")));
     let selected = s.input.weapons().0;
-    match u(&format!("actionSlotType[{k}]")) {
+    match ps.word(ps_word!(4 "actionSlotType")[k]) {
         slot_kind::WEAPON => {
-            let w = u(&format!("actionSlotParam[{k}]")) as u8;
-            let usable = w != 0 && holds(held, w);
+            let w = ps.word(ps_word!(4 "actionSlotParam")[k]) as u8;
+            let usable = holds(held_words(ps), w);
             ActionSlot {
                 usable,
                 active: w != 0 && w == selected,
@@ -238,7 +205,10 @@ pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionS
         }
         slot_kind::NIGHT_VISION => ActionSlot {
             usable: true,
-            active: crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off),
+            active: crate::cod4_look::night_vision(
+                ps.word(ps_word!("weapFlags")),
+                s.night_vision_off,
+            ),
             weapon: 0,
             night_vision: true,
         },
@@ -322,21 +292,29 @@ mod tests {
         if vcod_cod4::testing::cod4_install().is_none() {
             return;
         }
-        let mut seen: Vec<OwnerDraw> = Vec::new();
+        let (mut pics, mut texts) = (Vec::new(), Vec::new());
         let mut scoped = 0;
         let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         replay_in("play-1.7-walk.txt", true, |hud, s, now| {
-            let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
+            let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
             let env = hud.env(s, now, &shell);
-            if hud.menu_visible(l, DPAD_MENU, &env) == Some(true) {
+            let shown = |menu, env: &HudEnv| l.layout(menu).unwrap().shows(env);
+            if shown(DPAD_MENU, &env) {
                 let d = hud.dpad(l, s, snap, &env);
                 if !d.is_empty() {
-                    seen = d;
+                    (pics, texts) = Default::default();
                 }
-                if hud.menu_visible(l, h::COMPASS_MENU, &env) != Some(true) {
+                for d in d {
+                    match d {
+                        OwnerDraw::Pic { material, .. } => pics.push(material),
+                        OwnerDraw::Text { text, .. } => texts.push(text),
+                        _ => {}
+                    }
+                }
+                if !shown(h::COMPASS_MENU, &env) {
                     return;
                 }
                 scoped += 1;
@@ -350,35 +328,18 @@ mod tests {
                 });
                 let env = hud.env(s, now, &shell);
                 for menu in [DPAD_MENU, h::COMPASS_MENU] {
-                    let got = hud.menu_visible(l, menu, &env);
-                    assert_eq!(got, Some(false), "{menu} under the M40A3's scope");
+                    assert!(!shown(menu, &env), "{menu} under the M40A3's scope");
                 }
             }
         });
-        let pics: Vec<&str> = seen
-            .iter()
-            .filter_map(|d| match d {
-                OwnerDraw::Pic { material, .. } => Some(material.as_str()),
-                _ => None,
-            })
-            .collect();
-        let texts: Vec<&str> = seen
-            .iter()
-            .filter_map(|d| match d {
-                OwnerDraw::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
         println!("{pics:?} {texts:?}");
         assert!(scoped > 0, "no frame with both the dpad and the compass");
         assert_eq!(pics.len(), 2, "{pics:?}");
         assert_eq!(pics[0], NVG_ICON);
         // `BG_WeaponAmmo`: the launcher's clip and its reserve, one each.
-        assert!(texts.contains(&"  2"), "{texts:?}");
-        assert!(
-            texts.contains(&"[N]") && texts.contains(&"[5]"),
-            "{texts:?}"
-        );
+        for t in ["  2", "[N]", "[5]"] {
+            assert!(texts.iter().any(|x| x == t), "no {t:?} in {texts:?}");
+        }
     }
 
     /// vcod's default bind, F (cod4-hud.md 8).

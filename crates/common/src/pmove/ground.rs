@@ -10,7 +10,7 @@ use glam::Vec3;
 
 // No swim and no water jump in 1.1 MP (0x34305-0x34322): the level acts through the wade scale, the
 // friction and the fall damage (docs/research/cod11-mantle.md, "Water").
-pub const WATER_FRICTION: f32 = 1.0;
+pub(super) const WATER_FRICTION: f32 = 1.0;
 
 /// A `jump` (`jumpbk` backward) anim event raised inside a move, its timer the clause's
 /// duration + 50. `forced` but for `PM_GroundTrace`'s kickoff, which takes the legs only once

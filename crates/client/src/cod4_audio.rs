@@ -1627,7 +1627,7 @@ mod tests {
                     rgba: [1.0; 4],
                     alpha_fade: true,
                     radius: 8.0,
-                    life_ms: 60_000,
+                    life_ms: None,
                 };
                 r.set_marks(&fs, &[hole], &[], clk_since(start).as_secs_f64(), true);
                 assert!(r.mark_count() > 0, "no mark at {floor}");

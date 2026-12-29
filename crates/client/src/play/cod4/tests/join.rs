@@ -534,7 +534,7 @@ fn cod4_live_name_change_reaches_the_client_states() {
         let own = |s: &Cod4Session| {
             let n = s.gamestate()?.client_num as u32;
             let snap = s.client().snapshots.last()?;
-            snap.clients.iter().find(|c| c.0[0] == n).map(client_name)
+            snap.client(n).map(client_name)
         };
         let t0 = clk_now();
         let mut seen = Vec::new();

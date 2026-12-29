@@ -328,6 +328,7 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
             .hud
             .texture_of("compass_radarline")
             .expect("the sweep's line");
+        assert!(line.starts_with(crate::hud::ADDITIVE), "{line}");
         if f.both && !seen.given && f.level > 9000 {
             seen.given = true;
             f.tx.send((
@@ -504,13 +505,13 @@ fn cod4_live_a_kill_moves_the_team_scores_without_the_board() {
         let now = f.level;
         let scores = f.hud.menu_game(f.s, now).team_scores;
         let bars = f.hud.zone_menu_texts(f.s, "scorebars", f.shell, now);
-        let asked = f.hud.counts.scores;
+        let asked = f.hud.scores.is_some();
         (scores[1] == 10 || now > at + 3000).then_some((scores, bars, asked))
     }) else {
         return;
     };
     let (scores, bars, asked) = out.expect("the kill never happened");
-    assert_eq!(asked, 0, "a `score` reply came in: the gate needs none");
+    assert!(!asked, "a `score` reply came in: the gate needs none");
     assert_eq!(scores, [0, 10, 0, 0], "axis's kill never reached the bars");
     assert!(bars.iter().any(|t| t.trim() == "10"), "{bars:?}");
 }
@@ -539,8 +540,8 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             let snap = f.s.client().snapshots.last()?;
             let icon = vcod_cod4::hud::hud_elems(&snap.ps).into_iter().find(|e| {
                 e.kind == vcod_cod4::hud::kind::WAYPOINT
-                    && f.hud
-                        .configstring(f.s, vcod_cod4::hud::CS_MATERIALS + e.material as u16)
+                    && f.s
+                        .configstring(vcod_cod4::hud::CS_MATERIALS + e.material as u16)
                         == "headicon_dead"
             });
             if t > k + 3000 {
@@ -567,9 +568,9 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             };
             let drawn = f
                 .hud
-                .world_quads(f.s, &view, t)
+                .waypoints(f.s, &view, t)
                 .iter()
-                .any(|q| q.texture.ends_with("headicon_dead.iwi"));
+                .any(|q| *q.shader == *"headicon_dead");
             let icon = Vec3::new(e.x, e.y, e.z);
             if !drawn {
                 // Turned to it: where we look after the spawn is the
@@ -831,9 +832,6 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             s.set_world(w.clone());
             e.set_world(w);
         }
-        let icon = hud
-            .texture_of("waypoint_bombsquad")
-            .expect("waypoint_bombsquad's image");
         let shell = crate::console::shell::Shell::cod4();
         // Assault's two perks, the third its `specialty_null`.
         let spawn_icons: Vec<String> = ["specialty_bulletdamage", "specialty_longersprint"]
@@ -937,13 +935,14 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
                 up: right.cross(fwd),
                 size,
             };
-            let quads = hud.world_quads(&s, &view, scene.render_time);
+            let quads = hud.waypoints(&s, &view, scene.render_time);
             // Backed off: the icon over the trigger is ahead, on screen.
             if backed(walked) {
-                drawn = quads
-                    .into_iter()
-                    .find(|q| *q.texture == *icon)
-                    .map(|q| q.verts);
+                let icon = quads.iter().find(|q| *q.shader == *"waypoint_bombsquad");
+                drawn = icon.map(|q| {
+                    let [a, _, c, _] = q.verts.map(Vec3::from);
+                    view_proj.project_point3((a + c) / 2.0)
+                });
             }
             clk_sleep(Duration::from_millis(16));
         }
@@ -982,11 +981,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     assert!(steps(&theirs, false), "{theirs:?}");
     assert!(!missing.iter().any(|m| m.starts_with('q')), "{missing:?}");
     let v = drawn.expect("the bomb squad waypoint never drew");
-    let centre = [(v[0][0] + v[2][0]) / 2.0, (v[0][1] + v[2][1]) / 2.0];
-    assert!(
-        (0.0..1280.0).contains(&centre[0]) && (0.0..960.0).contains(&centre[1]),
-        "{v:?}"
-    );
+    assert!(v.x.abs() < 1.0 && v.y.abs() < 1.0, "{v:?}");
 }
 
 /// Twenty bots, past one screen of rows (`CG_DrawScoreboard_ScoresList`, `Scoreboard_HandleInput`,

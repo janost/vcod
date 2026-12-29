@@ -123,8 +123,7 @@ static models carry a non-zero `groundLighting`, 14962 of mp_creek's 22311
   (columns, z count, base z). The base z is one byte, two when `zCount`
   exceeds 255; a run of z count 0 is two bytes. On all 21 maps the runs'
   columns add up to `colCount`, each row's entries start where the last
-  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`,
-  `LightGrid::check_rows`).
+  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`).
 - 0x6279b0 reads the head at `rawRowData` (grid + 0x24) plus 4 times
   `rowDataStart` (grid + 0x1c), the row and column axes at + 0x14 and
   + 0x18, `mins`/`maxs` at + 8 and + 0xe, the entries (4 bytes) at + 0x2c.
@@ -1376,7 +1375,7 @@ The bit layout is INFERRED:
 | 1 | 0x00000001 | depth write |
 | 1 | 0x00000002 | depth test off |
 | 1 | 0x0000000C | depth test: 0 always, 4 less, 8 equal, 0xC less-equal |
-| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets, 3 the shadow map's |
+| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets (cod2-materials.md 3.1), 3 the shadow map's |
 | 1 | 0xFFFFFFC0 | stencil |
 
 The tables that turn the fields into D3D9 render states sit in
@@ -1433,9 +1432,9 @@ two `b0c0s0` sets). `wc_l_sm_r0c0n0s0` has no such scaling. VERIFIED
 step of retail's mean colour. VERIFIED (`retail_shot_diff.sh cod4`).
 
 vcod: `Cod4Lit::glass` has the lit world and the entity and view model
-shaders write the colour premultiplied under the blend's own One. Every other
-stage colour is not premultiplied, that of an impact mark (`gfx_impact_glass01`,
-`_metal01`, `_blood_spatter01`: `b0` with `s0`) among them: a premultiplying
+shaders write the colour premultiplied under the blend's own One, an impact mark's
+(`gfx_impact_glass01`, `_metal01`, `_blood_spatter01`) too. Every other
+stage colour is not premultiplied: a premultiplying
 set's (One, d) draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
@@ -1708,7 +1707,7 @@ position. VERIFIED (bytecode, `--example techset_shaders`,
 first: `(detailMap(uv * detailScale) + colorMap - 0.5) * vertex`, as
 CoD2's `_dtl`. VERIFIED (bytecode). A set's last name part says which maps
 it reads: `n0` normal, `s0` specular (and the probe), `d0` detail
-(`vcod_cod4::materials::lit_inputs`). INFERRED (the sets' shader names).
+(`vcod_cod4::techset::classify`). INFERRED (the sets' shader names).
 
 `R_SetSunConstants` stores `sunDiffuse` as the sun's colour and
 `sunSpecular` as it times `r_specularColorScale`. INFERRED. Where that

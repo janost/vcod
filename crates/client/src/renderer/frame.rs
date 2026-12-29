@@ -914,7 +914,9 @@ impl Renderer {
                             pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
-                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        let lit = self.world.as_ref().and_then(|w| w.cod2.as_ref());
+                        let lit = lit.map(|w| (w, &self.tables.group));
+                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit);
                         // a run's lights after its stages, as a batch's,
                         // unless they wait for the shadow mask
                         let d = match dlights_from.is_none_or(|at| k >= at) {
@@ -1403,6 +1405,11 @@ impl Renderer {
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
+        let models = self.world.as_ref().map(|w| &w.static_lods);
+        self.marks.pool.draw(&frustum, |at| {
+            let lod = models.and_then(|l| l.get(at as usize));
+            lod.is_none_or(|l| l.pick(frame.eye.into(), cod4_lod.0, cod4_lod.1).is_none())
+        });
         self.cod4_lod = cod4_lod;
         self.sky_drawn = false;
         if let Some(world) = &mut self.world {
@@ -2186,7 +2193,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {
-                    pass.set_pipeline(self.stage_pipeline((ds.variant, ds.two_sided, None, false)));
+                    pass.set_pipeline(self.stage_pipeline((ds.state, false)));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,

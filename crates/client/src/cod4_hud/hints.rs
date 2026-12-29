@@ -2,9 +2,10 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::weapon_info::{OwnerDraw, layout_item};
+use super::weapon_info::OwnerDraw;
 use super::*;
-use vcod_cod4::menuexp;
+use vcod_cod4::ps_word;
+use vcod_cod4::scriptmenu::Layout;
 
 /// The menu and its owner draw.
 pub(super) const CURSOR_HINTS_MENU: &str = "cursorhints";
@@ -12,9 +13,6 @@ const OD_CURSOR_HINT: i32 = 72;
 /// `cg_hintFadeTime` (1.7 default 100, `iw3mp.exe` 0x43ad38): how long a
 /// hint stays, fading over its last 100 ms, once the playerstate drops it.
 const HINT_FADE_MS: i32 = 100;
-/// `cg_weaponHintsCoD1Style` (1.7 default 1, 0x43acfb): a weapon's name
-/// goes on the text's line and its icon under it.
-const COD1_STYLE: bool = true;
 /// The configstring of hint string 0 (the use string, 0x443140).
 const CS_HINT_STRINGS: u16 = 277;
 /// `cursorHint` 1 is the text alone; 2..4 `hint_usable`, `hint_health`,
@@ -99,8 +97,8 @@ pub(crate) struct HintSubject {
     pub name: Option<String>,
 }
 
-/// Places `subject` in `rect` (x, y, w, h), its text lines `line` high (cod4-hud.md 20); `None` for
-/// a text-only hint with no text.
+/// Places `subject` in `rect` (x, y, w, h), its text lines `line` high, as
+/// `cg_weaponHintsCoD1Style` 1 does (cod4-hud.md 20); `None` for a text-only hint with no text.
 pub(crate) fn lay_out_hint(
     subject: HintSubject,
     rect: [f32; 4],
@@ -122,8 +120,7 @@ pub(crate) fn lay_out_hint(
     let size = (w * sx, h * sy);
     let icon_top = y - h * sy * 0.5;
     let place = |left: f32, top: f32| Some((icon.material.clone(), [left, top, size.0, size.1]));
-    let name = subject.name.filter(|_| COD1_STYLE);
-    let draw = match (text, name) {
+    let draw = match (text, subject.name) {
         (Some(t), Some(name)) => {
             let prompt = measure(&t);
             let left = (prompt + measure(&name)) * -0.5;
@@ -158,13 +155,13 @@ pub(crate) fn lay_out_hint(
 impl Cod4Hud {
     pub(super) fn step_cursor_hint(&mut self, s: &Cod4Session, now: i32) {
         if let Some(snap) = s.client().snapshots.last() {
-            let u = |n: &str| snap.ps.get(n).unwrap_or(0);
+            let u = |w: usize| snap.ps.word(w);
             // None in third person, so a dead player's fades out.
-            if u("pm_type") >= PM_DEAD {
+            if u(ps_word!("pm_type")) >= PM_DEAD {
                 return;
             }
-            self.hint
-                .step(u("cursorHint"), u("cursorHintString") as i32, now);
+            let string = u(ps_word!("cursorHintString")) as i32;
+            self.hint.step(u(ps_word!("cursorHint")), string, now);
         }
     }
 
@@ -210,7 +207,7 @@ impl Cod4Hud {
         // The use string (0x443140): hint string `cursorHintString`'s
         // configstring, localized, `&&1` the use key; none when empty.
         let use_string = || -> Option<String> {
-            let cs = self.configstring(s, CS_HINT_STRINGS + u16::try_from(self.hint.string).ok()?);
+            let cs = s.configstring(CS_HINT_STRINGS + u16::try_from(self.hint.string).ok()?);
             (!cs.is_empty()).then(|| self.message(&cs).replacen("&&1", &key_of("+activate"), 1))
         };
         let hint = self.hint.icon;
@@ -235,8 +232,7 @@ impl Cod4Hud {
             });
         }
         let list = crate::play::cod4::weapon_list(s.gamestate()?);
-        let def_of = |n: usize| l.weapon_hud.get(list.get(n.checked_sub(1)?)?);
-        let def = def_of((hint - 4) as usize)?;
+        let def = l.weapon(&list, hint - 4)?;
         let icon = HintIcon {
             material: def.hud_icon.clone()?,
             ratio: def.hud_icon_ratio,
@@ -252,11 +248,9 @@ impl Cod4Hud {
                 (Some(prompt("PLATFORM_PICKUPNEWWEAPON", "+activate")), name)
             }
         } else {
-            let words = vcod_cod4::ps_word!(4 "weapons");
-            let holds =
-                |n: usize| words.get(n / 32).map_or(0, |&w| ps.word(w)) & 1 << (n % 32) != 0;
-            let primaries_held = (1..=list.len())
-                .filter(|&n| holds(n) && def_of(n).is_some_and(|d| d.def.inventory_type == 0))
+            let primaries_held = crate::play::cod4_input::held_weapons(ps)
+                .filter_map(|w| l.weapon(&list, w.into()))
+                .filter(|d| d.def.inventory_type == 0)
                 .count();
             let text = if primaries_held >= 2 {
                 "PLATFORM_SWAPWEAPONS"
@@ -276,23 +270,15 @@ impl Cod4Hud {
     pub(super) fn draw_cursor_hint(
         &self,
         l: &Loaded,
+        menu: &Layout,
         s: &Cod4Session,
         env: &HudEnv,
         sp: &ScreenPlacement,
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(layout) = l
-            .script_menus
-            .get(CURSOR_HINTS_MENU)
-            .and_then(|m| m.layout.as_ref())
-        else {
-            return;
-        };
-        for it in &layout.items {
-            if it.owner_draw != OD_CURSOR_HINT
-                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
-            {
+        for it in &menu.items {
+            if it.owner_draw != OD_CURSOR_HINT || !it.visible(env) {
                 continue;
             }
             let Some((d, alpha)) = self.cursor_hint_draw(l, s, it, env.shell, sp, now) else {
@@ -300,22 +286,20 @@ impl Cod4Hud {
             };
             let mut rgba = it.fore_color;
             rgba[3] = alpha;
-            let item = |rect: [f32; 4]| layout_item(it, rect, rgba);
-            for (t, x, y) in d.texts {
-                let draw = OwnerDraw::Text {
-                    text: t,
-                    x,
-                    item: item([x, y, 0.0, 0.0]),
-                    rgba,
-                };
-                self.draw_owner(l, sp, &draw, out);
-            }
-            if let Some((material, rect)) = d.icon {
-                let draw = OwnerDraw::Pic {
-                    material,
-                    item: item(rect),
-                };
-                self.draw_owner(l, sp, &draw, out);
+            let texts = d.texts.into_iter().map(|(text, x, y)| OwnerDraw::Text {
+                item: it,
+                text,
+                at: [x, y],
+                rgba,
+            });
+            let icon = d.icon.map(|(material, rect)| OwnerDraw::Pic {
+                item: it,
+                material,
+                rect,
+                rgba,
+            });
+            for d in texts.chain(icon) {
+                self.draw_owner(l, sp, &d, out);
             }
         }
     }
@@ -337,10 +321,10 @@ impl Cod4Hud {
         size: (f32, f32),
         now: i32,
     ) -> Option<(HintDraw, f32)> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return None;
         };
-        let layout = l.script_menus.get(CURSOR_HINTS_MENU)?.layout.as_ref()?;
+        let layout = l.layout(CURSOR_HINTS_MENU)?;
         let it = layout
             .items
             .iter()
@@ -352,7 +336,7 @@ impl Cod4Hud {
     /// `None` before the zones load.
     #[cfg(test)]
     pub(crate) fn weapon_icon(&self, name: &str) -> Option<String> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return None;
         };
         l.weapon_hud.get(name)?.hud_icon.clone()
