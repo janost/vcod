@@ -4,6 +4,7 @@
 //! a model set (`mc_l_*`, `mc_ambient_t0c0`) off the model lighting volume.
 //! `docs/research/cod4-world.md` 3.2 and 9.
 
+use crate::image::iwi_path;
 use crate::map::{Map, MapMaterial, MapTexture, SamplerState, sampler_hash};
 use crate::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor, GfxState};
 use crate::techset::{Blend, Family};
@@ -13,11 +14,6 @@ use vcod_common::material::{
     RgbGen, SORT_DECAL, SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique,
     TexEnv, TexSemantic, TextureBinding,
 };
-
-/// `images/<name>.iwi`: where an image without zone pixels lives.
-pub fn image_path(name: &str) -> String {
-    crate::image::iwi_path(name)
-}
 
 fn factor(f: Factor) -> BlendFactor {
     match f {
@@ -90,7 +86,7 @@ fn color_texture(m: &MapMaterial) -> Option<&MapTexture> {
 pub fn color_image(m: &MapMaterial) -> ImageRef {
     color_texture(m)
         .and_then(|t| t.image.as_deref())
-        .map_or(ImageRef::White, |n| ImageRef::Path(image_path(n)))
+        .map_or(ImageRef::White, |n| ImageRef::Path(iwi_path(n)))
 }
 
 /// `m` as the renderer draws it.
@@ -113,7 +109,7 @@ pub fn compile(m: &MapMaterial) -> Material {
             .filter_map(|t| {
                 Some(TextureBinding {
                     semantic: semantic(t.sampler)?,
-                    image: ImageRef::Path(image_path(t.image.as_deref()?)),
+                    image: ImageRef::Path(iwi_path(t.image.as_deref()?)),
                     filter: t.state.filter(),
                 })
             })
@@ -245,23 +241,19 @@ pub fn compile(m: &MapMaterial) -> Material {
         let water = light == Cod4Light::Water;
         // water_l_sun reads its normal map and the probe, and writes the
         // vertex alpha
-        let inputs = match water {
-            true => LitInputs {
-                normal: true,
-                specular: true,
-                detail: false,
-            },
-            false => lit_inputs(set),
+        let [normal, specular, detail] = match water {
+            true => [true, true, false],
+            false => class.map_or([false; 3], |c| [c.normal_map, c.spec_map, c.detail_map]),
         };
         let has = |sampler| m.textures.iter().any(|t| t.sampler == Some(sampler));
         out.phong = Some(PhongLit {
-            specular: inputs.specular && (water || has("specularMap")),
+            specular: specular && (water || has("specularMap")),
             // `(detail + colour - 0.5) * vertex`, as CoD2's `_dtl`
-            detail: inputs.detail && has("detailMap"),
+            detail: detail && has("detailMap"),
             alpha: water || st.alpha_test.is_some() || blend.is_some(),
             detail_scale: constant(m, "detailScale").map_or([1.0, 1.0], |c| [c[0], c[1]]),
             cod4: Some(Cod4Lit {
-                normal_map: inputs.normal && has("normalMap"),
+                normal_map: normal && has("normalMap"),
                 // `envMapParms` is set on every `s0` material the census
                 // reads; this default only keeps a stub drawable
                 env: constant(m, "envMapParms").unwrap_or([0.0, 1.0, 5.0, 1.0]),
@@ -277,29 +269,6 @@ pub fn compile(m: &MapMaterial) -> Material {
         stage.bundles.iter().map(|b| b.image.clone()).collect(),
     ));
     out.stages = vec![stage];
-    out
-}
-
-/// The codes in a lit set's last name part: `n0` a normal map, `s0` a specular map (and the
-/// reflection probe), `d0` a detail map (`wc_l_sm_r0c0n0s0`; cod4-world.md 4).
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct LitInputs {
-    pub normal: bool,
-    pub specular: bool,
-    pub detail: bool,
-}
-
-pub fn lit_inputs(techset: &str) -> LitInputs {
-    let last = techset.rsplit('_').next().unwrap_or("").as_bytes();
-    let mut out = LitInputs::default();
-    for code in last.chunks(2) {
-        match code {
-            b"n0" => out.normal = true,
-            b"s0" => out.specular = true,
-            b"d0" => out.detail = true,
-            _ => {}
-        }
-    }
     out
 }
 
@@ -375,15 +344,6 @@ mod tests {
             water: None,
             order: Default::default(),
         }
-    }
-
-    #[test]
-    fn lit_inputs_read_the_name_codes() {
-        let all = lit_inputs("wc_l_sm_r0c0d0n0s0");
-        assert!(all.normal && all.specular && all.detail);
-        assert_eq!(lit_inputs("wc_l_hsm_t0c0"), LitInputs::default());
-        let n = lit_inputs("mc_l_sm_b0c0n0");
-        assert!(n.normal && !n.specular && !n.detail);
     }
 
     #[test]

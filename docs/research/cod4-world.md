@@ -1707,7 +1707,7 @@ position. VERIFIED (bytecode, `--example techset_shaders`,
 first: `(detailMap(uv * detailScale) + colorMap - 0.5) * vertex`, as
 CoD2's `_dtl`. VERIFIED (bytecode). A set's last name part says which maps
 it reads: `n0` normal, `s0` specular (and the probe), `d0` detail
-(`vcod_cod4::materials::lit_inputs`). INFERRED (the sets' shader names).
+(`vcod_cod4::techset::classify`). INFERRED (the sets' shader names).
 
 `R_SetSunConstants` stores `sunDiffuse` as the sun's colour and
 `sunSpecular` as it times `r_specularColorScale`. INFERRED. Where that

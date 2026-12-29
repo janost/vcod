@@ -163,7 +163,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 let c = a.elem(i, 0x2C);
                 let mut tris = Vec::new();
                 if w.inline_only(c.ptr(0), 4)? {
-                    let b = w.bulk_kept(4, 0x30 * c.i32(4).max(0) as usize)?;
+                    let b = w.bytes(4, 0x30 * c.i32(4).max(0) as usize)?;
                     tris = b
                         .as_chunks::<0x30>()
                         .0
@@ -356,7 +356,7 @@ fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<(PhysBrush, usize)> {
         Default::default()
     };
     let edges = if w.inline_only(b.ptr(48), 1)? {
-        w.bulk_kept(1, b.u32(72) as usize)?
+        w.bytes(1, b.u32(72) as usize)?
     } else {
         Vec::new()
     };

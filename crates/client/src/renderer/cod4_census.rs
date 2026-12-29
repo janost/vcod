@@ -96,10 +96,7 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
         Some((s, d, _)) => (Some(pair(wgpu_factor(s), wgpu_factor(d))), premul_src),
     };
     let t = m.techset.as_deref().unwrap_or("");
-    let inputs = match c.family {
-        Family::Lit => vcod_cod4::materials::lit_inputs(t),
-        _ => Default::default(),
-    };
+    let lit = c.family == Family::Lit;
     Some(Draw {
         blend,
         premul,
@@ -132,10 +129,10 @@ fn retail(m: &MapMaterial, lightmap: bool) -> Option<Draw> {
             _ if t == "mc_ambient_t0c0" => "model light",
             _ => "none",
         },
-        normal_map: inputs.normal,
-        specular: inputs.specular,
-        reflection: inputs.specular,
-        detail: inputs.detail,
+        normal_map: lit && c.normal_map,
+        specular: lit && c.spec_map,
+        reflection: lit && c.spec_map,
+        detail: lit && c.detail_map,
     })
 }
 

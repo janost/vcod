@@ -4,9 +4,10 @@
 //! and the evidence for each: `docs/research/cod4-world.md`. [`ServerMap`] is the part a server
 //! reads.
 
-use crate::assets::Assets;
+use crate::assets::material::Image;
 use crate::assets::model::XModel;
 use crate::assets::world::{ClipMap, GfxCell, GfxWorld};
+use crate::assets::{Assets, Id};
 use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
 use crate::techset::{TechClass, classify};
@@ -52,6 +53,19 @@ impl WorldVertex {
             lm_uv: [f32_at(b, 28), f32_at(b, 32)],
             normal: unpack_unit_vec(b[36..40].try_into().unwrap()),
             tangent: unpack_unit_vec(b[40..44].try_into().unwrap()),
+        }
+    }
+}
+
+impl ModelVertex {
+    pub(crate) fn decode(b: &[u8]) -> Self {
+        ModelVertex {
+            pos: vec3_at(b, 0),
+            color: [b[18], b[17], b[16], b[19]],
+            uv: unpack_tex_coords(u32_at(b, 20)),
+            normal: unpack_unit_vec(b[24..28].try_into().unwrap()),
+            tangent: unpack_unit_vec(b[28..32].try_into().unwrap()),
+            binormal_sign: f32_at(b, 12),
         }
     }
 }
@@ -649,15 +663,14 @@ fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> 
         .with_context(|| format!("{what} not kept by the walk"))
 }
 
+fn image_name(a: &Assets, id: Option<Id<Image>>) -> Option<String> {
+    id.map(|i| stub_name(&a.images[i.index()].name).to_owned())
+}
+
 pub fn map_material(
     a: &Assets,
     id: crate::assets::Id<crate::assets::material::Material>,
 ) -> MapMaterial {
-    let image_name = |i: Option<crate::assets::Id<_>>| {
-        i.map(|i: crate::assets::Id<crate::assets::material::Image>| {
-            stub_name(&a.images[i.index()].name).to_owned()
-        })
-    };
     let m = &a.materials[id.index()];
     let techset = m
         .techset
@@ -680,7 +693,7 @@ pub fn map_material(
                 name_hash: t.name_hash,
                 sampler: sampler_name(t.name_hash),
                 state: SamplerState(t.sampler_state),
-                image: image_name(t.image),
+                image: image_name(a, t.image),
             })
             .collect(),
         state_bits: m.state_bits.clone(),
@@ -715,11 +728,6 @@ pub fn map_material(
 }
 
 fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
-    let image_name = |i: Option<crate::assets::Id<_>>| {
-        i.map(|i: crate::assets::Id<crate::assets::material::Image>| {
-            stub_name(&a.images[i.index()].name).to_owned()
-        })
-    };
     let vb = bulk(&g.vertices, "vertices")?;
     let vertices: Vec<WorldVertex> = vb
         .as_chunks::<0x2C>()
@@ -908,11 +916,19 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         indices,
         surfaces,
         materials,
-        lightmaps: g.lightmaps.iter().map(|l| l.map(image_name)).collect(),
-        reflection_probes: g.reflection_probes.iter().map(|&p| image_name(p)).collect(),
+        lightmaps: g
+            .lightmaps
+            .iter()
+            .map(|l| l.map(|i| image_name(a, i)))
+            .collect(),
+        reflection_probes: g
+            .reflection_probes
+            .iter()
+            .map(|&p| image_name(a, p))
+            .collect(),
         reflection_probe_origins: g.reflection_probe_origins.clone(),
-        sky_image: image_name(g.sky_image),
-        outdoor_image: image_name(g.outdoor_image),
+        sky_image: image_name(a, g.sky_image),
+        outdoor_image: image_name(a, g.outdoor_image),
         cells: g.cells.clone(),
         sorted_surfaces,
         dpvs_planes: planes,
@@ -993,14 +1009,7 @@ fn model_surfaces(
             .as_chunks::<0x20>()
             .0
             .iter()
-            .map(|b| ModelVertex {
-                pos: vec3_at(b, 0),
-                color: [b[18], b[17], b[16], b[19]],
-                uv: unpack_tex_coords(u32_at(b, 20)),
-                normal: unpack_unit_vec(b[24..28].try_into().unwrap()),
-                tangent: unpack_unit_vec(b[28..32].try_into().unwrap()),
-                binormal_sign: f32_at(b, 12),
-            })
+            .map(|b| ModelVertex::decode(b))
             .collect();
         let indices = u16s(tb);
         ensure!(

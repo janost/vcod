@@ -96,7 +96,7 @@ impl Cod4Source {
     /// [`ImageMissing`].
     pub fn image(&self, name: &str) -> Result<Image> {
         if let Some(img) = self.zone_image(name) {
-            return decode_zone(img, 0);
+            return decode_zone(img);
         }
         let path = iwi_path(name);
         let data = self
@@ -117,13 +117,7 @@ impl Cod4Source {
                 .materials
                 .iter()
                 .find(|m| !m.textures.is_empty() && m.name.eq_ignore_ascii_case(name))?;
-            let t = m
-                .textures
-                .iter()
-                .find(|t| matches!(t.semantic, 0 | 2) && t.image.is_some())
-                .or_else(|| m.textures.iter().find(|t| t.image.is_some()))?;
-            let img = &z.images[t.image?.index()].name;
-            Some(img.trim_start_matches(',').to_string())
+            crate::hud::colour_image(z, m)
         })
     }
 
