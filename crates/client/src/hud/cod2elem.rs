@@ -1,13 +1,13 @@
 //! CoD2's hudelems on the real screen: an element's `alignOrg` shifts it by
 //! its own size on the 640x480 grid, then its `alignScreen` places it
-//! against the screen (`CalcScreenPlacement`). CoD2 only; CoD1's hudelems
+//! against the screen (`CalcScreenPlacement`). CoD2 and CoD4; CoD1's hudelems
 //! are [`super::hudelem`]. docs/research/cod2-fonts-menus.md, section 3.
 
 use super::HudQuad;
-use super::font::{self, Slot, UiFonts};
+use super::font;
+use super::hudelem::{fade, lerp, tween};
 use std::sync::Arc;
 use vcod_cod2::hudelem::HudElem;
-use vcod_common::fguard;
 
 /// `ScreenPlacement` as `SetScreenScaling` (Mac 0x18eb38) fills it for the
 /// whole window as the safe area and square pixels: the 4:3 column of the
@@ -137,6 +137,13 @@ impl ScreenPlacement {
     }
 }
 
+/// A menu item's rect placed in window pixels: x, y, w, h.
+pub fn placed(sp: &ScreenPlacement, (r, align): ([f32; 4], [i32; 2])) -> [f32; 4] {
+    let (x, w) = sp.axis(0, r[0], r[2], align[0]);
+    let (y, h) = sp.axis(1, r[1], r[3], align[1]);
+    [x, y, w, h]
+}
+
 /// `CG_AlignHudElemX` / `Y` (Mac 0x1e0178, 0x1e01c2): 1 centres on `at`,
 /// 2 ends there, anything else starts there.
 fn align_org(align: i32, at: f32, len: f32) -> f32 {
@@ -149,7 +156,7 @@ fn align_org(align: i32, at: f32, len: f32) -> f32 {
 
 /// The real-pixel top-left of an element `w` by `h` grid units placed by
 /// `org` and `screen` at grid `(x, y)`.
-fn placed(
+fn elem_origin(
     sp: &ScreenPlacement,
     (x, y): (f32, f32),
     (w, h): (f32, f32),
@@ -163,163 +170,141 @@ fn placed(
     [px, py]
 }
 
-/// Where `e` is drawn at `now`: mid-move it lerps from its `from*` placement
-/// to its own, both placed whole first (`CG_GetHudElemInfo`, Mac 0x1e047c).
-pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -> [f32; 2] {
-    let to = placed(sp, (e.x, e.y), size, e.align_org, e.align_screen);
-    if e.move_time <= 0 {
-        return to;
+/// Where a `w` by `h` piece of `e` is drawn at `now`, in a box at least `box_h` high. A still
+/// element's box stands on a whole pixel (`round`); mid-move it lerps between its two places,
+/// unrounded (`CG_GetHudElemInfo`, Mac 0x1e047c; cod2-fonts-menus.md 3).
+fn position(
+    sp: &ScreenPlacement,
+    e: &HudElem,
+    (w, h): (f32, f32),
+    box_h: f32,
+    now: i32,
+    round: fn(f32) -> f32,
+) -> [f32; 2] {
+    let to = |h| elem_origin(sp, (e.x, e.y), (w, h), e.align_org, e.align_screen);
+    let t = tween(e.move_start_time, e.move_time, now);
+    if t < 1.0 {
+        let (org, screen) = (e.from_align_org, e.from_align_screen);
+        let from = elem_origin(sp, (e.from_x, e.from_y), (w, h), org, screen);
+        return lerp(from, to(h), t);
     }
-    let t = now.wrapping_sub(e.move_start_time);
-    let frac = if t < 1 {
-        0.0
-    } else if t < e.move_time {
-        t as f32 / e.move_time as f32
-    } else {
-        return to;
-    };
-    let from = placed(
-        sp,
-        (e.from_x, e.from_y),
-        size,
-        e.from_align_org,
-        e.from_align_screen,
-    );
-    [
-        from[0] + (to[0] - from[0]) * frac,
-        from[1] + (to[1] - from[1]) * frac,
-    ]
+    let [x, y] = to(h.max(box_h));
+    [round(x), round(y) + to(h)[1] - y]
 }
 
-fn colour(e: &HudElem, now: i32) -> [f32; 4] {
-    let to = e.color.map(|c| f32::from(c) / 255.0);
-    let t = now.wrapping_sub(e.fade_start_time);
-    if e.fade_time <= 0 || t >= e.fade_time {
-        return to;
-    }
-    let frac = fguard::clamp(t.max(0) as f32 / e.fade_time as f32, 0.0, 1.0);
-    let from = e.from_color.map(|c| f32::from(c) / 255.0);
-    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * frac)
-}
-
-/// The UI font and text scale an element's `font` picks: `default` at
-/// `0.25 * fontScale`, `bigfixed` at `0.5 *` and `smallfixed` at a third.
-fn text_font<'a>(fonts: &'a UiFonts, e: &HudElem, screen_h: f32) -> (&'a font::Font, f32) {
-    let (slot, scale) = font_slot(e);
-    (fonts.pick(slot, scale, screen_h), scale)
-}
-
-/// The font handle and text scale `e` draws with.
-fn font_slot(e: &HudElem) -> (Slot, f32) {
-    match e.font {
-        1 => (Slot::BigFixed, 0.5 * e.font_scale),
-        2 => (Slot::SmallFixed, e.font_scale / 3.0),
-        _ => (Slot::Default, 0.25 * e.font_scale),
-    }
-}
-
-/// The hand a clock element turns over its material `face`.
-pub fn clock_needle(face: &str) -> String {
-    format!("{face}needle")
-}
+/// What a clock element's needle has behind its material's name.
+pub const NEEDLE: &str = "needle";
 
 /// A clock's needle without a `duration` turns once a minute (Mac
 /// 0x326644).
 const CLOCK_DEG_PER_MS: f32 = 0.006;
 
-/// A material or clock element's grid size at `now` (`CG_Draw2dHudElems`, Mac
-/// 0x1e11b8). A size of 0 reads as the element's font height, so a bar
+/// A material or clock element's grid size at `now` (`CG_Draw2dHudElems`, Mac 0x1e11b8;
+/// `iw3mp.exe` 0x4384a0, 0x438560). A size of 0 reads as the font height `text_h`, so a bar
 /// `scaleOverTime`d from `setShader(m, 0, h)` grows from there.
-fn scaled_size(e: &HudElem, now: i32) -> (f32, f32) {
-    let scale = font_slot(e).1;
-    let text_h = (48.0 * scale) as i32 as f32;
-    let or = |v: i32| if v != 0 { v as f32 } else { text_h };
-    let (mut w, mut h) = (or(e.width), or(e.height));
-    let dt = now.wrapping_sub(e.scale_start_time);
-    if e.scale_time > 0 && dt < e.scale_time {
-        let t = fguard::clamp(dt as f32 * (1.0 / e.scale_time as f32), 0.0, 1.0);
-        w = (w - or(e.from_width)) * t + or(e.from_width);
-        h = (h - or(e.from_height)) * t + or(e.from_height);
-    }
+fn scaled_size(e: &HudElem, text_h: f32, now: i32) -> (f32, f32) {
+    let size = |w: i32, h: i32| [w, h].map(|v| if v != 0 { v as f32 } else { text_h });
+    let [w, h] = lerp(
+        size(e.from_width, e.from_height),
+        size(e.width, e.height),
+        tween(e.scale_start_time, e.scale_time, now),
+    );
     (w, h)
 }
 
-/// Draws the `foreground` pass of `elems` (archived first, then current)
-/// sorted by `sort`: text kinds through `text_of(e)` (the label and its
-/// text, already formatted) and materials through `material_of(index)`.
+/// What CoD2 and CoD4 each draw their elements with; `usize` is an element's index.
+pub struct Pass<'a> {
+    /// A still element's place to a whole pixel.
+    pub round: fn(f32) -> f32,
+    /// A text's width and height are cut to whole ones of these, so many to a grid unit.
+    pub text_unit: f32,
+    /// The font and the text scale.
+    pub font: &'a dyn Fn(&HudElem) -> (&'a font::Font, f32),
+    /// A text kind's label and text.
+    pub text: &'a dyn Fn(usize) -> String,
+    /// The image of a material by its index, with a suffix on its name.
+    pub image: &'a dyn Fn(i32, &str) -> Option<String>,
+    /// A text from a real pixel, in the glyph scale and colour given.
+    pub draw: &'a DrawText<'a>,
+}
+
+type DrawText<'a> =
+    dyn Fn(usize, &font::Font, &str, [f32; 2], f32, [f32; 4], &mut Vec<HudQuad>) + 'a;
+
+/// Draws the `foreground` pass of `elems` (archived first, then current) sorted by `sort`, but for
+/// the waypoints, which stand in the world.
 pub fn build(
+    pass: &Pass,
     elems: &[HudElem],
     foreground: bool,
-    fonts: &UiFonts,
     sp: &ScreenPlacement,
     now: i32,
-    text_of: &dyn Fn(&HudElem) -> String,
-    material_of: &dyn Fn(i32) -> Option<String>,
-) -> Vec<HudQuad> {
-    let mut order: Vec<&HudElem> = elems
-        .iter()
-        .filter(|e| e.kind != 0 && e.kind != 13 && e.foreground == foreground)
+    out: &mut Vec<HudQuad>,
+) {
+    let mut order: Vec<(usize, &HudElem)> = (elems.iter().enumerate())
+        .filter(|(_, e)| e.foreground == foreground)
         .collect();
-    order.sort_by(|a, b| a.sort.total_cmp(&b.sort));
-    let mut out = Vec::new();
-    for e in order {
-        let rgba = colour(e, now);
+    order.sort_by(|a, b| a.1.sort.total_cmp(&b.1.sort));
+    for (n, e) in order {
+        let t = tween(e.fade_start_time, e.fade_time, now);
+        let rgba = fade(e.from_color, e.color, t);
         if rgba[3] == 0.0 {
             continue;
         }
-        match e.kind {
-            // Text, value, player and map names, game type and timers (0x7be).
-            1..=5 | 7..=10 => {
-                let s = text_of(e);
-                if s.is_empty() {
-                    continue;
-                }
-                let (f, scale) = text_font(fonts, e, sp.real_size[1]);
-                let px = scale / f.unit_scale();
-                let w = font::measure(f, &s, px);
-                // `UI_TextHeight`: the font's em at `scale`, whole units.
-                let h = (48.0 * scale) as i32 as f32;
-                let [x, y] = position(sp, e, (w, h), now);
-                let k = sp.virtual_to_real[1];
-                // Style 3 through `R_AddCmdDrawText`, unsnapped
-                // (CoD2MP_s.exe 0x4dd9b8).
-                let style = font::TextStyle::Cod2 {
-                    style: 3,
-                    snap: false,
-                };
-                font::layout(f, &s, [x, y], px * k, None, rgba, style, k, &mut out);
-            }
-            6 | 11 | 12 => {
-                let Some(name) = material_of(e.material) else {
-                    continue;
-                };
-                let (w, h) = scaled_size(e, now);
-                let [x, y] = position(sp, e, (w, h), now);
-                let rw = sp.axis(0, 0.0, w, e.align_screen >> 3 & 7).1;
-                let rh = sp.axis(1, 0.0, h, e.align_screen & 7).1;
-                let quad =
-                    |angle: f32, texture: String| rotated_pic([x, y, rw, rh], angle, rgba, texture);
-                if e.kind == 6 {
-                    out.push(quad(0.0, name));
-                    continue;
-                }
-                // A clock: its face, then `<face>needle` turned about the
-                // centre, once a minute or once a `duration`.
-                let ms = super::hudelem::timer_ms(e.kind - 3, e.time, now) as f32;
-                let angle = if e.duration == 0 {
-                    ms * CLOCK_DEG_PER_MS
-                } else {
-                    ms * 360.0 / e.duration as f32
-                }
-                .rem_euclid(360.0);
-                let needle = clock_needle(&name);
-                out.push(quad(0.0, name));
-                out.push(quad(angle, needle));
-            }
-            _ => {}
+        let (f, scale) = (pass.font)(e);
+        let whole = |v: f32| (v * pass.text_unit).trunc() / pass.text_unit;
+        // `UI_TextHeight`: the font's em at `scale`.
+        let text_h = whole(48.0 * scale);
+        // Text, value, player and map names, game type and timers (0x7be), else a material (6) or
+        // a clock.
+        let picture = match e.kind {
+            1..=5 | 7..=10 => None,
+            6 | 11 | 12 => Some(scaled_size(e, text_h, now)),
+            _ => continue,
+        };
+        // A picture's label leads it in one box, each at its own height (Mac 0x1e11b8;
+        // `iw3mp.exe` 0x439f72). CoD2 adds the label's width unscaled and overlaps the two.
+        let s = (pass.text)(n);
+        let mut lead = 0.0;
+        if !s.is_empty() {
+            let px = scale / f.unit_scale();
+            let k = sp.virtual_to_real[1];
+            let w = whole(font::measure(f, &s, px));
+            let both = w + picture.map_or(0.0, |(w, _)| w);
+            let box_h = picture.map_or(text_h, |(_, h)| h.max(text_h));
+            let [x, y] = position(sp, e, (both, text_h), box_h, now, pass.round);
+            // The baseline lies `text_h` below the top, `layout`'s the tallest ascent.
+            let ascent = f.max_height as f32 * f.glyph_scale * scale;
+            let y = y + (text_h - ascent) * k;
+            (pass.draw)(n, f, &s, [x, y], px * k, rgba, out);
+            lead = w;
+        }
+        let Some((w, h)) = picture else {
+            continue;
+        };
+        let [x, y] = position(sp, e, (lead + w, h), text_h, now, pass.round);
+        let x = x + lead * sp.virtual_to_real[1];
+        let align = [e.align_screen >> 3 & 7, e.align_screen & 7];
+        let [_, _, rw, rh] = placed(sp, ([0.0, 0.0, w, h], align));
+        if let Some(face) = (pass.image)(e.material, "") {
+            out.push(HudQuad::rect([x, y, rw, rh], rgba, face));
+        }
+        if e.kind == 6 {
+            continue;
+        }
+        // A clock's needle turns about the centre, once a minute or once a `duration`
+        // (`iw3mp.exe` 0x439000).
+        let ms = super::hudelem::timer_ms(e.kind - 3, e.time, now) as f32;
+        let angle = if e.duration == 0 {
+            ms * CLOCK_DEG_PER_MS
+        } else {
+            ms * 360.0 / e.duration as f32
+        }
+        .rem_euclid(360.0);
+        if let Some(needle) = (pass.image)(e.material, NEEDLE) {
+            out.push(rotated_pic([x, y, rw, rh], angle, rgba, needle));
         }
     }
-    out
 }
 
 /// `CG_DrawRotatedPic` (Mac 0x1a242e)'s corners: the real-pixel rect
@@ -373,12 +358,11 @@ mod tests {
             from_height: 8,
             scale_start_time: 1000,
             scale_time: 5000,
-            font_scale: 1.0,
             ..HudElem::default()
         };
-        assert_eq!(scaled_size(&e, 1000), (12.0, 8.0));
-        assert_eq!(scaled_size(&e, 3500), (102.0, 8.0));
-        assert_eq!(scaled_size(&e, 6000), (192.0, 8.0));
+        assert_eq!(scaled_size(&e, 12.0, 1000), (12.0, 8.0));
+        assert_eq!(scaled_size(&e, 12.0, 3500), (102.0, 8.0));
+        assert_eq!(scaled_size(&e, 12.0, 6000), (192.0, 8.0));
     }
 
     #[test]
@@ -438,17 +422,37 @@ mod tests {
         };
         // Centre and right of x, bottom of y.
         assert_eq!(
-            position(&sp, &e(1 << 2 | 2, 0), (40.0, 10.0), 0),
+            position(
+                &sp,
+                &e(1 << 2 | 2, 0),
+                (40.0, 10.0),
+                0.0,
+                0,
+                f32::round_ties_even
+            ),
             [80.0, 40.0]
         );
-        assert_eq!(position(&sp, &e(2 << 2, 0), (40.0, 10.0), 0), [60.0, 50.0]);
+        assert_eq!(
+            position(
+                &sp,
+                &e(2 << 2, 0),
+                (40.0, 10.0),
+                0.0,
+                0,
+                f32::round_ties_even
+            ),
+            [60.0, 50.0]
+        );
         // RIGHT / BOTTOM screen alignment with negative offsets.
         let br = HudElem {
             x: -10.0,
             y: -10.0,
             ..e(2 << 2 | 2, 3 << 3 | 3)
         };
-        assert_eq!(position(&sp, &br, (40.0, 10.0), 0), [590.0, 460.0]);
+        assert_eq!(
+            position(&sp, &br, (40.0, 10.0), 0.0, 0, f32::round_ties_even),
+            [590.0, 460.0]
+        );
     }
 
     #[test]
@@ -461,15 +465,36 @@ mod tests {
             move_time: 200,
             ..HudElem::default()
         };
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1000)[0], 0.0);
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1100)[0], 50.0);
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1200)[0], 100.0);
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1000, f32::round_ties_even)[0],
+            0.0
+        );
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1100, f32::round_ties_even)[0],
+            50.0
+        );
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1200, f32::round_ties_even)[0],
+            100.0
+        );
+        // 1.6 pixels to a grid unit: whole ones only while it stands still.
+        let sp = ScreenPlacement::new(1024.0, 768.0);
+        let e = HudElem {
+            y: 101.0,
+            from_y: 101.0,
+            align_org: 1,
+            from_align_org: 1,
+            ..e
+        };
+        let at = |now| position(&sp, &e, (0.0, 10.0), 20.0, now, f32::round_ties_even);
+        assert!((at(1100)[1] - (101.0 - 5.0) * 1.6).abs() < 1e-3, "moving");
+        // The box of 20 starts at 145.6, the piece 5 units into it.
+        assert_eq!(at(1200), [160.0, 146.0 + 8.0], "its last frame stands");
     }
 
     #[test]
     fn foreground_splits_the_passes_and_sort_orders_them() {
         let fonts = super::super::hudelem::tests::test_fonts();
-        let sp = ScreenPlacement::new(640.0, 480.0);
         let mat = |sort, foreground| HudElem {
             kind: 6,
             width: 10,
@@ -480,12 +505,44 @@ mod tests {
             material: sort as i32,
             ..HudElem::default()
         };
-        let elems = [mat(2.0, false), mat(1.0, false), mat(3.0, true)];
-        let name = |i: i32| Some(format!("m{i}"));
-        let back = build(&elems, false, &fonts, &sp, 0, &|_| String::new(), &name);
-        let names: Vec<&str> = back.iter().map(|q| &*q.texture).collect();
-        assert_eq!(names, ["m1", "m2"]);
-        let front = build(&elems, true, &fonts, &sp, 0, &|_| String::new(), &name);
-        assert_eq!(front.len(), 1);
+        let labelled = HudElem {
+            label: 1,
+            x: 100.0,
+            y: 100.0,
+            align_org: 1 << 2 | 2,
+            ..mat(4.0, true)
+        };
+        let elems = [mat(2.0, false), mat(1.0, false), labelled, mat(3.0, true)];
+        let font = fonts.pick(font::Slot::Default, 0.25, 480.0);
+        let pass = Pass {
+            round: f32::round_ties_even,
+            text_unit: 1.0,
+            font: &|_| (font, 0.25),
+            text: &|n| ["", "ab"][elems[n].label as usize].into(),
+            image: &|i, suffix| Some(format!("m{i}{suffix}")),
+            draw: &|_, _, s, [x, y], _, rgba, out| {
+                out.push(HudQuad::rect([x, y, 0.0, 0.0], rgba, s));
+            },
+        };
+        let sp = ScreenPlacement::new(1280.0, 960.0);
+        let run = |foreground| {
+            let mut out = Vec::new();
+            build(&pass, &elems, foreground, &sp, 0, &mut out);
+            out
+        };
+        let names = |out: &[HudQuad]| -> Vec<String> {
+            out.iter().map(|q| q.texture.to_string()).collect()
+        };
+        assert_eq!(names(&run(false)), ["m1", "m2"]);
+        let front = run(true);
+        assert_eq!(names(&front), ["m3", "ab", "m4"]);
+        // Centred as one box and each on its own bottom, two pixels to a grid unit.
+        let wide = font::measure(font, "ab", 0.25 / font.unit_scale());
+        let left = 200.0 - (wide + 10.0);
+        assert!(wide > 0.0);
+        let ascent = 0.25 * font.max_height as f32 * font.glyph_scale;
+        let [x, y] = front[1].verts[0];
+        assert_eq!([x, y + 2.0 * ascent], [left, 200.0], "the label's baseline");
+        assert_eq!(front[2].verts[0], [left + 2.0 * wide, 180.0], "its picture");
     }
 }

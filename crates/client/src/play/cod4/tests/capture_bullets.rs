@@ -534,7 +534,7 @@ fn shooter_view_is_its_cmds_aim() {
 /// mp_crash's brick rubble is a common_mp model (cod4-combat.md 10.2).
 #[test]
 fn a_round_meets_a_static_model_of_another_zone() {
-    use vcod_cod4::collision::MASK_SHOT;
+    use vcod_common::contents::cod4::MASK_SHOT;
     let Some(world) = crash_world() else { return };
     let brick = world
         .clip

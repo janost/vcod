@@ -8,13 +8,12 @@ use vcod_common::patch::Arith;
 use super::combat::Item4;
 use super::missile::{TR_GRAVITY, TR_STATIONARY, Traj};
 use crate::game::item::{Ran, Swept, run_ahead};
+use vcod_common::contents::CONTENTS_NODROP;
 
 /// `TR_LINEAR_STOP`: a hit's 50 ms move.
 pub const TR_LINEAR_STOP: u32 = 3;
 /// An item's clip mask when `clipmask` is 0, as `LaunchItem` leaves it.
 pub const MASK_ITEM: u32 = 0x491;
-/// `CONTENTS_NODROP`: an item coming to rest in it is freed.
-const CONTENTS_NODROP: u32 = 0x8000_0000;
 /// `ENTITYNUM_NONE`.
 const NONE: u32 = 1023;
 /// The item's box, ±1 on every axis (`LaunchItem`, 0x809141b..0x8091453).
@@ -169,9 +168,9 @@ pub fn rest_angles(angles: Vec3, normal: Vec3) -> Vec3 {
     axis_to_angles(forward.as_vec3(), left.as_vec3())
 }
 
-/// `vectoangles` (0x8191a72): [`crate::game::builtins::math::vectoangles_1_7`].
+/// [`vcod_common::x87::vectoangles_1_7`] on a `Vec3`.
 pub fn vectoangles(v: Vec3) -> Vec3 {
-    Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
+    Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
 }
 
 /// `AxisToAngles` (0x81951fe): the roll turns the left back by the yaw and pitch (`sinf`, `cosf` of

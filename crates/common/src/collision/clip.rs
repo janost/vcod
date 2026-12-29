@@ -561,12 +561,11 @@ pub(super) fn patch_meets(
     capsule: Capsule,
     patch: &WorldPatch,
     arith: Arith,
-    uo: bool,
 ) -> bool {
     if start == end {
         return true;
     }
-    let collide = patch.clip(arith, uo);
+    let collide = &patch.collide;
     let (lo, hi) = (collide.mins, collide.maxs);
     let (s, e) = (
         (start + capsule.center).to_array(),
@@ -589,10 +588,9 @@ pub(super) fn clip_patch(
     capsule: Capsule,
     patch: &WorldPatch,
     arith: Arith,
-    uo: bool,
     prim: Prim,
 ) {
-    let collide = patch.clip(arith, uo);
+    let collide = &patch.collide;
     let sweep = if capsule.radius == 0.0 {
         Sweep::Point
     } else {
@@ -611,7 +609,7 @@ pub(super) fn clip_patch(
         }
         return;
     }
-    if !patch_meets(start, end, capsule, patch, arith, uo) {
+    if !patch_meets(start, end, capsule, patch, arith) {
         return;
     }
     let (s, e) = (s.to_array(), e.to_array());
@@ -633,7 +631,6 @@ pub(super) fn sight_patch(
     end: Vec3,
     patch: &WorldPatch,
     arith: Arith,
-    uo: bool,
     prim: Prim,
 ) {
     if !patch_meets(
@@ -642,12 +639,10 @@ pub(super) fn sight_patch(
         Capsule::of(Vec3::ZERO, Vec3::ZERO),
         patch,
         arith,
-        uo,
     ) {
         return;
     }
-    let collide = patch.clip(arith, uo);
-    if let Some(f) = collide.sight_point(start.to_array(), end.to_array(), arith)
+    if let Some(f) = (patch.collide).sight_point(start.to_array(), end.to_array(), arith)
         && f < trace.fraction
     {
         trace.fraction = f;

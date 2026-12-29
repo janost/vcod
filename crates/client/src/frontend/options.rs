@@ -25,67 +25,16 @@ use super::paint::Painter;
 use super::script::{Trigger, key_field};
 use super::{Ui, UiEffect};
 use crate::console::shell::{Shell, bare, quotable};
-use crate::hud::HudQuad;
+use crate::hud::{BIND_COMMANDS_UO, HudQuad};
 
 /// The commands a bind item can change; any other shows as unbound. The
 /// `g_bindings` of 1.1 (0x40036130), United Offensive (0x400406b0) and CoD2 1.3
-/// (0x5dcd60) in one table, as no stock menu names only another game's.
-const BIND_COMMANDS: &[&str] = &[
-    "+scores",
-    "+speed",
-    "+forward",
-    "+back",
-    "+moveleft",
-    "+moveright",
-    "+moveup",
-    "+movedown",
-    "+left",
-    "+right",
-    "+strafe",
-    "+lookup",
-    "+lookdown",
-    "+mlook",
-    "centerview",
-    "+attack",
-    "weapprev",
-    "weapnext",
-    "weapalt",
-    "scoresUp",
-    "scoresDown",
-    "messagemode",
-    "messagemode2",
-    "messagemode3",
-    "messagemode4",
-    "+activate",
-    "+reload",
-    "help",
-    "+leanleft",
-    "+leanright",
-    "vote yes",
-    "vote no",
-    "mp_QuickMessage",
-    "mp_quickmap",
-    "mp_purchase",
-    "weaponslot primary",
-    "weaponslot primaryb",
-    "weaponslot pistol",
-    "weaponslot grenade",
-    "weaponslot smokegrenade",
-    "weaponslot satchel",
-    "weaponslot binocular",
-    "+melee",
-    "+prone",
-    "lowerstance",
-    "raisestance",
-    "togglecrouch",
-    "toggleprone",
-    "goprone",
-    "gocrouch",
-    "+gostand",
-    "toggle cl_run",
-    "+sprint",
-    "screenshot",
-    "screenshotJPEG",
+/// (0x5dcd60) together, as no stock menu names only another game's.
+fn bind_commands() -> impl Iterator<Item = &'static str> {
+    BIND_COMMANDS_UO.iter().chain(COD2_ONLY).copied()
+}
+
+const COD2_ONLY: &[&str] = &[
     "+frag",
     "+smoke",
     "chatmodepublic",
@@ -351,7 +300,7 @@ impl Ui {
         let Some(cmd) = self.menus[m].items[i].cvar.clone() else {
             return out;
         };
-        if !BIND_COMMANDS.iter().any(|c| c.eq_ignore_ascii_case(&cmd)) || key == "ESCAPE" {
+        if !bind_commands().any(|c| c.eq_ignore_ascii_case(&cmd)) || key == "ESCAPE" {
             return out;
         }
         let bound = shell.keys_bound_to(&cmd);
@@ -649,7 +598,7 @@ pub(super) fn bind_text(cmd: &str, loc: &Localized, shell: &Shell) -> String {
         loc.get(&format!("KEY_{k}"))
             .map_or_else(|| k.to_string(), str::to_string)
     };
-    let in_table = BIND_COMMANDS.iter().any(|c| c.eq_ignore_ascii_case(cmd));
+    let in_table = bind_commands().any(|c| c.eq_ignore_ascii_case(cmd));
     let keys = if in_table {
         shell.keys_bound_to(cmd)
     } else {
@@ -955,9 +904,7 @@ mod tests {
     #[test]
     fn every_bindable_command_does_something() {
         use crate::console::shell::{Effect, Origin};
-        let unknown: Vec<&str> = BIND_COMMANDS
-            .iter()
-            .copied()
+        let unknown: Vec<&str> = bind_commands()
             .filter(|c| {
                 Shell::new()
                     .execute_as(c, Origin::Key)

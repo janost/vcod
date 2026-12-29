@@ -14,9 +14,7 @@ use vcod_cod2::player::BodyFrame;
 
 use super::clip::Cod4Clip;
 use crate::game::bodies::Body;
-use crate::game::corpse::{
-    CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep,
-};
+use crate::game::corpse::{CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep};
 
 /// 1.7's `TR_GRAVITY` (0x80ad004) and `TR_INTERPOLATE`, and the ragdoll
 /// pair `startRagdoll` switches a clone to (9..11; cod4-combat.md 5.1):
@@ -74,7 +72,7 @@ impl CorpseWorld for Cod4Clip<'_> {
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
-        self.clip.point_contents(at) & CONTENTS_NODROP != 0
+        self.clip.point_contents(at) & vcod_common::contents::CONTENTS_NODROP != 0
     }
 
     /// 1.7's drag (0x80b9c96; cod4-collision.md 3.4.1.8.2.2): the forward is stored, the left's x

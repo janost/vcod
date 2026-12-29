@@ -226,11 +226,28 @@ no drop"). VERIFIED (the instructions). The `jg` that splits the arms tests the 
 (0x4737c9..0x4737d1), so a byte that reaches message 0 or before takes
 the no-base arm too (VERIFIED, the instructions). vcod's
 `Client::parse_snapshot` wraps the same way and reads a base of 0 or
-less from nothing; `demowaiting` clears on any snapshot without a base.
+less from nothing.
 The parse runs before `CL_PacketEvent`'s write, so the full frame is
 the first message written (VERIFIED, the call at 0x46c534 ahead of the
-compare at 0x46c56e). vcod: `Conn::no_delta`, cleared on a snapshot
-with delta 0 before the write.
+compare at 0x46c56e).
+
+Retail's rule can write a file that does not play. A server answers the
+no-delta request a round trip after `record`. A frame it builds before
+that is whole if it has not read an acknowledge yet, as right after a
+join, and that frame clears `demowaiting`. If the server then reads a move
+sent before the record, its next frame deltas from one ahead of the file's
+first. No playback holds that base, so the message is illegible, and so is
+every later one that deltas from it (INFERRED from the clear and the refusals
+above; vcod's port of the rule wrote such a file against vcod-server, but
+no retail client was run).
+
+vcod departs from retail here (`vcod_common::net::demo::DemoWait`): a
+snapshot with no base ends the wait, and one that deltas from a message
+before the frame the wait ended on starts it again. That message is not
+written and the moves ask for a full frame again, so each snapshot in the
+file has its base in the file. The file then opens with the first full
+frame and a gap before the next one. A recording whose first full frame
+is the answer to its request is the same as retail's.
 
 A server command that arrives only in the messages read while
 `demowaiting` is set never reaches the file: the gamestate record took

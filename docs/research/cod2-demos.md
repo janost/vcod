@@ -125,8 +125,13 @@ snapshot (VERIFIED, the compare on +0x40190 before
 `CL_ParseSnapshot` (Mac 0x1d5cb2) clears it on a frame whose delta byte
 is 0 (VERIFIED, the store of 0 in the `deltaNum < 1` arm). The write
 follows the parse, so the first message after the gamestate record is
-that full frame's. vcod: `Recording::waiting`, read by
+that full frame's. vcod: `Recording::wait`, read by
 `Client::can_delta`.
+
+A full frame the server built before it read the request ends the wait
+too, and the next one can delta from a frame ahead of the file's first
+(cod4-demos.md 4 has the case). vcod waits again there (`DemoWait`);
+retail does not (INFERRED from the store above).
 
 ## 5. Playback
 

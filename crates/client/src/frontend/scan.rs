@@ -4,13 +4,16 @@
 //! "Master query", "Local servers"; cod4-handshake.md 12).
 
 use std::net::{SocketAddr, SocketAddrV4, UdpSocket};
+use std::path::Path;
 use std::sync::mpsc;
 use std::time::Duration;
 
+use vcod_common::files;
 use vcod_common::net::connectionless::{build_oob, parse_oob};
 use vcod_common::net::master::{
     GETINFO, LAN_ROUNDS, getservers, master_send_allowed, resolve_blocking,
 };
+use vcod_common::net::server_cache::{self, Layout};
 
 /// How long the master gets before a refresh stops waiting on it. vcod's
 /// own: retail waits for as long as the refresh runs.
@@ -29,10 +32,48 @@ pub const NOBODY_LOCAL: &str = "No server on your network. Click Source for Inte
 
 /// What the player is told when a changed favourites list was not written.
 pub fn unsaved_favourites(why: &str) -> String {
+    format!("Your favourites are not saved and stay only until you quit. {why}")
+}
+
+fn read_file(path: &Path) -> Result<Option<Vec<u8>>, String> {
+    files::read_if_any(path).map_err(|e| {
+        format!(
+            "vcod cannot read {}: {e}. Check that you may read it, then start vcod again.",
+            path.display()
+        )
+    })
+}
+
+fn foreign(path: &Path) -> String {
     format!(
-        "Your favourites are not saved: {why}. They stay until you quit. Check that the file can \
-         be written."
+        "{} is damaged or not from this game. Move it away, then start vcod again.",
+        path.display()
     )
+}
+
+/// The server cache at `path`, `None` when there is none. For a file that must stay as it is the
+/// error says why, then what the player can do.
+pub fn read_cache(path: &Path, layout: Layout) -> Result<Option<Vec<u8>>, String> {
+    let file = read_file(path)?;
+    match &file {
+        Some(f) if server_cache::read_favorites(layout, f).is_none() => Err(foreign(path)),
+        _ => Ok(file),
+    }
+}
+
+/// `update` takes what the file holds and gives the new bytes, or `None` for a file that is no
+/// cache; that one stays as it is, with an error as [`read_cache`]'s.
+pub fn write_cache(
+    path: &Path,
+    update: impl FnOnce(Option<&[u8]>) -> Option<Vec<u8>>,
+) -> Result<(), String> {
+    let new = update(read_file(path)?.as_deref()).ok_or_else(|| foreign(path))?;
+    files::write_whole(path, &new).map_err(|e| {
+        format!(
+            "vcod cannot write {}: {e}. Check that the file can be written.",
+            path.display()
+        )
+    })
 }
 
 /// A server's name looked up on a helper thread, as a slow name server

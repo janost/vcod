@@ -2,7 +2,7 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::weapon_info::OwnerDraw;
+use super::weapon_info::{OwnerDraw, layout_item};
 use super::*;
 use vcod_cod4::menuexp;
 
@@ -300,21 +300,7 @@ impl Cod4Hud {
             };
             let mut rgba = it.fore_color;
             rgba[3] = alpha;
-            let item = |rect: [f32; 4]| h::MenuItem {
-                rect: h::MenuRect {
-                    rect,
-                    horz_align: it.align[0],
-                    vert_align: it.align[1],
-                    background: None,
-                },
-                owner_draw: it.owner_draw,
-                font: it.font,
-                text_scale: it.text_scale,
-                text_style: it.text_style,
-                fore_color: rgba,
-                text_align: it.text_align,
-                text: None,
-            };
+            let item = |rect: [f32; 4]| layout_item(it, rect, rgba);
             for (t, x, y) in d.texts {
                 let draw = OwnerDraw::Text {
                     text: t,

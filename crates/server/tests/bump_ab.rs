@@ -16,7 +16,6 @@ use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::{PMF_JUMP_HELD, PMF_JUMP_PENALTY};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::ENTITYNUM_NONE;
-use vcod_common::patch::Arith;
 use vcod_common::pmove::cmd::{self, ANGLE2SHORT};
 use vcod_common::pmove::{MoveRules, PMF_TIME_KNOCKBACK, PlayerState, pmove};
 use vcod_common::weapon::WeaponDef;
@@ -434,17 +433,8 @@ fn load(case: &Case) -> Option<(CollisionWorld, vcod_server::weapons::WeaponTabl
         }
         MoveRules::Uo => (vcod_common::testing::uo_fs()?, &vcod_server::defs::UO),
     };
-    let bsp_path = fs
-        .resolve_map("mp_carentan")
-        .expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs)).collision;
-    world.unlink_script_brushes(&bsp.entities, "dm");
-    world.set_arith(if case.rules.v15() {
-        Arith::Stored
-    } else {
-        Arith::Kept
-    });
+    let [kept, stored] = common::both_builds(&fs, "mp_carentan", "dm");
+    let world = if case.rules.v15() { stored } else { kept };
     Some((world, vcod_server::weapons::WeaponTable::load(&fs, defs)))
 }
 

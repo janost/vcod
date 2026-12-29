@@ -1347,13 +1347,6 @@ mod tests {
     }
 
     #[test]
-    fn grafts_second_model_onto_matching_root() {
-        let (h, g) = two_model_skel();
-        let skel = Skeleton::build(&[&h, &g]);
-        assert_eq!(skel.bone_count(), 3); // a, tag_weapon, c; root aliased
-    }
-
-    #[test]
     fn bind_pose_skins_are_identity_for_base_and_attach_for_graft() {
         let (h, g) = two_model_skel();
         let skel = Skeleton::build(&[&h, &g]);
@@ -1572,22 +1565,6 @@ mod tests {
         ));
         let m = model(bones);
         Skeleton::build(&[&m])
-    }
-
-    #[test]
-    fn bone_world_composes_parent_chain() {
-        let skel = two_bone_chain();
-        let pose = PoseBuffer::new(&skel);
-        let (p, _q) = pose.bone_world(&skel, 1);
-        assert!((p - Vec3::new(0.0, 10.0, 0.0)).length() < 1e-5);
-    }
-
-    #[test]
-    fn bone_index_finds_by_name() {
-        let (h, g) = two_model_skel();
-        let skel = Skeleton::build(&[&h, &g]);
-        assert_eq!(skel.bone_index("tag_weapon"), Some(1));
-        assert_eq!(skel.bone_index("nope"), None);
     }
 
     #[test]

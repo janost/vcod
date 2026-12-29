@@ -116,8 +116,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 ### Assets
 
 - A map's records may all name one large run, and a load copies or walks the
-  run once a record. A loader that reads a new run holds its sum with
-  `treecheck::check_runs` before it loops over the entries. Not a CoD2
+  run once a record. A run or an index of a `MapWorld` has its rule in
+  `mapcheck.rs`, for every game. A loader that walks a run before that holds
+  its sum with `treecheck::check_runs`. Not a CoD2
   surface's vertex run or a CoD4 surface's `vertexCount`: stock maps give
   each surface the whole batch.
 - The CoD2 loads read ahead on every core (`assets::DecodedImages::prefetch`,
@@ -185,6 +186,25 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   number before its range check: a demo record's sequence and a server's
   `reliableAcknowledge` are any word, and the snapshot's
   `messageNum - deltaNum` is `wrapping_sub` in all four games.
+
+### Platforms
+
+- UDP errors (a closed port or a long datagram, on unconnected sockets
+  too): `net::recv_each` and `net::recv_waiting`.
+- Path names: `game_dir::resolve_ci` for case, `game_dir::confined_rel_path`
+  for a trailing dot or space and device names in a name off a server.
+- Console close: `os::on_console_close`; QuickEdit: `os::no_quick_edit`;
+  a log-off of the windowed client: open.
+- `recv_timeout` and condvar waits step 15.6 ms on Windows, `thread::sleep`
+  does not: `next_packet` in the server's `main.rs`.
+- 1 MB main stack: `crates/version.rs` links 8 MB.
+- Cmd+Q ends inside `run_app`: `App::exiting` calls `App::leave`.
+- A read-only install: `game_dir::Home::choose`, and writes go through
+  `Home::write`.
+- A vanishing audio device: `AudioSystem::watch_device`; GPU:
+  `GpuFaults::watch` and `App::rebuild_renderer`.
+- A comment that says how Windows or macOS behaves needs a test in the
+  `windows` job of `ci.yml` or in `macos.yml`, or the words not tried.
 
 ### Bots
 
@@ -557,9 +577,9 @@ otherwise.
   - The locational bone trace (`BoneTraceCtx::arith`, 3.1). Its hit point on
     a body keeps the stack (`combat::trace_point`).
 
-  A 1.5 or UO server sets
-  `CollisionWorld::set_arith(Arith::for_protocol(..))`; a replay world in a
-  test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
+  A world's terrain and patch records are built for one arithmetic, which its
+  traces then run: a server's and a replay test's for
+  `TraceBuild::server(Arith::for_protocol(..))`. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
@@ -570,12 +590,12 @@ otherwise.
   14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
   its records under the clients' one sampler (`Arith::Msvc`,
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
-  client's world runs `Arith::for_client()` on every protocol: the Windows
+  client's world is `TraceBuild::client(..)` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It
   sums each dot product in an order of its own per site and builds its own
   terrain records, edge list and edge frames (8.4, 8.5); a UO install's
-  client sets `CollisionWorld::set_uo_client`, whose patch build and
+  client has `TraceBuild::uo_client`, whose patch build and
   terrain capsule clip can part from 1.5's. Its terrain position test reads
   a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in

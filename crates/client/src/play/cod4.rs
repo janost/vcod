@@ -832,18 +832,19 @@ impl Cod4Session {
                 if let Some(rec) = self.recording.as_mut() {
                     // A CoD4x side channel gamestate has no netchan message.
                     for r in got.iter().filter(|r| !r.msg.is_empty()) {
-                        // `CL_ParseSnapshot` clears `demowaiting` on a full
-                        // frame (0x4737d5) before `CL_PacketEvent` writes.
-                        if r.parsed.ops.iter().any(|o| {
-                            matches!(o, Op::Snapshot(i) if conn.client.snapshots[*i].base.is_none())
-                        }) {
-                            rec.waiting = false;
+                        // `CL_ParseSnapshot` (0x4737d5), before `CL_PacketEvent` writes.
+                        let snaps = &conn.client.snapshots;
+                        for o in &r.parsed.ops {
+                            if let Op::Snapshot(i) = o {
+                                let base = snaps[*i].base.map(|b| snaps[b].message_num);
+                                rec.wait.snapshot(snaps[*i].message_num, base);
+                            }
                         }
                         if let Err(e) = rec.write(r.sequence as i32, &r.msg, &conn.client.archive) {
                             log::warn!("cod4: demo write: {e}");
                         }
                     }
-                    conn.no_delta = rec.waiting;
+                    conn.no_delta = rec.wait.waiting();
                 }
                 // The snapshots read past each op, so a gamestate knows
                 // how many came before it.

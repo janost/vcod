@@ -29,7 +29,7 @@ pub fn spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, pairs: &[(String, Stri
         return false;
     };
     let back = l.dir.map(|c| -c);
-    let angles = crate::game::builtins::math::vectoangles_1_7(back);
+    let angles = vcod_common::x87::vectoangles_1_7(back);
     for (name, v) in [("origin", l.origin), ("angles", angles)] {
         let atom = cx.intern_folded(name);
         let _ = host.write_field(cx, id, atom, Value::Vector(v));

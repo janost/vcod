@@ -1797,7 +1797,7 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
         p.aim.kick_roll = 0.0;
         p.aim.kick_pitch = -kick;
     } else {
-        let a = crate::game::builtins::math::vectoangles(p.damage_from.to_array());
+        let a = vcod_cod2::pmove::aim::vectoangles(p.damage_from.to_array());
         let axis = vcod_common::x87::angles_to_axis(Vec3::from_array(p.ps.view_angles));
         let dot = |v: Vec3| vcod_common::x87::dot(p.damage_from, v);
         p.aim.kick_roll = (dot(axis[1]) * -d(kick)) as f32;

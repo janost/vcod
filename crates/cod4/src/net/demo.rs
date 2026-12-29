@@ -7,6 +7,7 @@ use std::io::{self, Write};
 
 use vcod_common::net::Msec;
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::demo::DemoWait;
 
 use super::constant_cs;
 use super::delta::{self, Ctx, EntityState, GENTITYNUM_BITS};
@@ -336,9 +337,8 @@ pub struct Recording {
     out: Box<dyn Write + Send>,
     written: u64,
     pub name: String,
-    /// No full snapshot since the record began: messages are not written
-    /// and the client sends `clc_moveNoDelta`.
-    pub waiting: bool,
+    /// `demowaiting`: while it lasts the client sends `clc_moveNoDelta`.
+    pub wait: DemoWait,
     archived: usize,
 }
 
@@ -357,7 +357,7 @@ impl Recording {
             out,
             written: 0,
             name: name.to_string(),
-            waiting: true,
+            wait: DemoWait::default(),
             archived: archive.index,
         };
         r.message(sequence, gamestate)?;
@@ -396,9 +396,9 @@ impl Recording {
 
     /// One parsed server message, as `CL_PacketEvent` writes it once a full
     /// frame came (0x46c565): the archive rows added since the last, then
-    /// the message. Nothing while [`Self::waiting`].
+    /// the message. Nothing while [`Self::wait`] lasts.
     pub fn write(&mut self, sequence: i32, msg: &[u8], archive: &ArchiveRing) -> io::Result<()> {
-        if self.waiting {
+        if self.wait.waiting() {
             return Ok(());
         }
         while self.archived != archive.index {
@@ -510,9 +510,9 @@ mod tests {
         let mut r =
             Recording::start(Box::new(out.clone()), "t", 5, &[9, 9, 9, 9, 1], &ring).unwrap();
         let opening = ring.rows.clone();
-        assert!(r.waiting);
+        assert!(r.wait.waiting());
         r.write(6, &[1, 2, 3, 4], &ring).unwrap();
-        r.waiting = false;
+        r.wait.snapshot(7, None);
         ring.add(Archive {
             server_time: 1250,
             ..row

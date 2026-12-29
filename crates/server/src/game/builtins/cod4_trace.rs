@@ -17,6 +17,8 @@ use crate::game::cod4::clip::Cod4Clip;
 use crate::game::cod4::radius::world_clear;
 use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
+use vcod_common::contents::MASK_SIGHT;
+use vcod_common::contents::cod4::MASK_SHOT;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("bullettrace", bullet_trace),
@@ -24,13 +26,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("sighttracepassed", sight_trace_passed),
 ];
 
-/// `bulletTrace`'s and `bulletTracePassed`'s mask, `MASK_SHOT`
-/// (0x80c6640, 0x80beed8).
-const MASK_BULLET: u32 = 0x280_6831;
-/// `sightTracePassed`'s (0x80c01de).
-const MASK_SIGHT: u32 = 0x280_1803;
 /// A clone's `r.contents` (`PlayerCmd_ClonePlayer`, 0x80ad1d8): its 0x4000
-/// stays in [`MASK_BULLET`] without `hitCharacters`, so the bullet traces
+/// stays in [`MASK_SHOT`] without `hitCharacters`, so the bullet traces
 /// meet a corpse either way (cod4-collision.md 3.4.1.7).
 const CONTENTS_CLONE: u32 = 0x400_4000;
 const NONE: u32 = 1023;
@@ -309,7 +306,7 @@ fn clear(t: &Tr) -> Value {
 /// order. `position` is `start + (end - start) fraction` rounded once (0x80c66a2); a miss gives
 /// [`miss_normal`] and `none`.
 fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let q = Query::read(a, MASK_BULLET)?;
+    let q = Query::read(a, MASK_SHOT)?;
     let t = q.locational(host, cx);
     let hit_entity = (t.entity_num < WORLD)
         .then(|| host.ents.handle(t.entity_num))
@@ -340,7 +337,7 @@ fn miss_normal(start: Vec3, end: Vec3) -> Vec3 {
 /// the bullet trace met nothing.
 fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(clear(
-        &Query::read(a, MASK_BULLET)?.locational_passed(host, cx),
+        &Query::read(a, MASK_SHOT)?.locational_passed(host, cx),
     ))
 }
 
@@ -502,7 +499,7 @@ PROBE pass done";
                     SHOOTER => "shooter",
                     _ => "none",
                 };
-                let mask = MASK_BULLET & !CONTENTS_BODY;
+                let mask = MASK_SHOT & !CONTENTS_BODY;
                 let mut ours = Vec::new();
                 for (key, over, other, at) in [("a", a, b, &wa), ("b", b, a, &wb)] {
                     let origin = v(at);
@@ -542,11 +539,11 @@ PROBE pass done";
                 }
                 let start = shooter + Vec3::new(0.0, 0.0, 100.0);
                 let end = shooter + Vec3::new(0.0, 0.0, 30.0);
-                let t = locational4(host, cx, start, end, a, MASK_BULLET).unwrap();
+                let t = locational4(host, cx, start, end, a, MASK_SHOT).unwrap();
                 let q = Query {
                     start,
                     end,
-                    mask: MASK_BULLET,
+                    mask: MASK_SHOT,
                     pass: a,
                 };
                 let p = q.locational_passed(host, cx);
@@ -653,7 +650,7 @@ PROBE pass done";
                     v(0).into(),
                     v(3).into(),
                     NONE,
-                    MASK_BULLET & !CONTENTS_BODY,
+                    MASK_SHOT & !CONTENTS_BODY,
                 )
                 .unwrap();
                 let flags = u32::from(tr.allsolid)
@@ -749,7 +746,7 @@ PROBE pass done";
             // The ground under the map's middle, where the take's client stood.
             let top = Vec3::new(429.0, 126.0, 1540.0);
             let down = top - Vec3::new(0.0, 0.0, 4000.0);
-            let g = locational4(host, cx, top, down, NONE, MASK_BULLET).unwrap();
+            let g = locational4(host, cx, top, down, NONE, MASK_SHOT).unwrap();
             let o = vcod_common::x87::lerp_stored(top, down, g.fraction);
             assert!((o.z - 134.642).abs() < 1e-3, "{o}");
             host.cod4_mut().trace_bodies = vec![Body4 {
@@ -771,7 +768,7 @@ PROBE pass done";
                 o + Vec3::new(100.0, 0.0, 40.0),
             );
             let through =
-                |pass| trace4(host, from, to, Vec3::ZERO, Vec3::ZERO, pass, MASK_BULLET).unwrap();
+                |pass| trace4(host, from, to, Vec3::ZERO, Vec3::ZERO, pass, MASK_SHOT).unwrap();
             assert_eq!(through(NONE).entity_num, 0);
             assert_eq!(through(0).fraction, 1.0, "passed");
         });

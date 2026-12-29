@@ -3,7 +3,6 @@
 //! materials test no depth, so each is projected onto the screen under the 2D HUD.
 
 use std::collections::HashMap;
-use vcod_common::fguard;
 
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
@@ -11,6 +10,7 @@ use vcod_cod2::net::Frame;
 use vcod_cod2::{cs, es, ps};
 
 use crate::hud::HudQuad;
+use crate::hud::hudelem::{lerp, tween};
 
 use vcod_cod2::net::events::ET_PLAYER;
 use vcod_cod2::net::flags::TEAM_SPECTATOR;
@@ -141,12 +141,8 @@ fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) 
         let Some(m) = frame.configstrings.material(e.material) else {
             continue;
         };
-        let mut height = e.height as f32;
-        let since = now - e.scale_start_time;
-        if e.scale_time > 0 && since < e.scale_time {
-            let t = fguard::clamp(since as f32 / e.scale_time as f32, 0.0, 1.0);
-            height = (height - e.from_height as f32) * t + e.from_height as f32;
-        }
+        let t = tween(e.scale_start_time, e.scale_time, now);
+        let [height] = lerp([e.from_height as f32], [e.height as f32], t);
         if height == 0.0 {
             continue;
         }

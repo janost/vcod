@@ -410,7 +410,7 @@ impl Cod4Hud {
         let n = lines.len();
         let slid: f32 = lines
             .iter()
-            .map(|x| (h * (1.0 - (now - x.at) as f32 / SCROLL_MS).clamp(0.0, 1.0)).round())
+            .map(|x| (h * fguard::clamp(1.0 - (now - x.at) as f32 / SCROLL_MS, 0.0, 1.0)).round())
             .sum();
         for (row, line) in lines.iter().enumerate() {
             let age = now - line.at;

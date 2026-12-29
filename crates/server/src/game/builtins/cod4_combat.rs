@@ -383,7 +383,7 @@ fn dead_yaw(
         host.vec_field(cx, to, "origin").to_array(),
     );
     let dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    Some(crate::game::builtins::math::vectoyaw(dir) as f32 as i32)
+    Some(vcod_common::pmove::vectoyaw(dir.into()) as f32 as i32)
 }
 
 /// `player_die`'s death anim: one of the clause's commands by `rand() % n`

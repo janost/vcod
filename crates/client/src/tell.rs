@@ -130,9 +130,14 @@ mod tests {
 
     #[test]
     fn a_failure_is_a_popup_over_the_cod4_menu() {
-        let Some((front, _, _players)) = crate::cod4_front::tests::front() else {
+        let Some((mut front, _, players)) = crate::cod4_front::tests::front() else {
             return;
         };
+        let cache = players.path().join("servercache.dat");
+        std::fs::write(&cache, b"torn").unwrap();
+        front.menus.browser = crate::play::cod4_menus::browser::Browser::with_cache(cache);
+        let addr = "10.0.0.1:28960".parse().ok();
+        front.menus.browser.add_favorite(addr, "Home");
         let mut app = bare_app(Game::Cod4);
         app.session = Session::Cod4Menu(Box::new(front));
         app.load_cod4_profile("gone");
@@ -148,6 +153,11 @@ mod tests {
         let f = app.session.cod4_front_mut().unwrap();
         assert!(f.key(KeyCode::Escape, None));
         assert_eq!(top(&mut app), ("main_text".into(), String::new()));
+        app.cod4_front_requests();
+        app.show_told();
+        let (menu, text) = top(&mut app);
+        assert_eq!(menu, "error_popmenu");
+        assert!(text.starts_with("Your favourites are not saved"), "{text}");
     }
 
     /// The line waits for the map; an open console has it already.

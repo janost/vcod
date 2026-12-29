@@ -89,10 +89,10 @@ impl Renderer {
     }
 
     /// The shellshock's screen blend for the next frame
-    /// (`play::shock::ShockFrame::blend_ms`): `Some(decay)` blends the
+    /// (`play::shock::ShockFrame::blend_ms`): `Some` blends the
     /// last capture over the 3D view and captures again, `None` drops it.
-    pub fn set_screen_blend(&mut self, decay_ms: Option<i32>) {
-        self.shock_blend = decay_ms;
+    pub fn set_screen_blend(&mut self, trail: Option<crate::screen_blend::Trail>) {
+        self.shock_blend = trail;
     }
 
     /// This frame's CoD4 depth of field (`cod4_client`); drawn under
@@ -141,6 +141,7 @@ impl Renderer {
         self.textures.filter = filter;
         self.tex_samplers = TexSamplers::new(&self.device, &filter);
         self.tables.set_samplers(&self.tex_samplers);
+        self.sun_shadow.drop_statics();
         self.rebuild_camera_bg();
         self.vm_pass.uniform_bg = vm_uniform_group(
             &self.device,

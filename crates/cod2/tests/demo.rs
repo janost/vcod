@@ -7,7 +7,11 @@ use std::io::Write;
 use std::sync::{Arc, Mutex};
 
 use vcod_cod2::net::capture::{Capture, replay};
+use vcod_cod2::net::ops::Svc;
+use vcod_cod2::net::write::{Frame2, write_snapshot};
 use vcod_cod2::net::{Client, NetView, Parser, demo};
+use vcod_common::net::Msec;
+use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::demo::DemoEnd;
 use vcod_common::net::huffman::Huffman;
 
@@ -102,6 +106,60 @@ fn a_recorded_retail_session_plays_back_snapshot_for_snapshot() {
         back.parser.gamestate.as_ref().unwrap().configstrings,
         live.parser.gamestate.as_ref().unwrap().configstrings
     );
+}
+
+/// `record` right after a join: the server sends 11 whole before it reads that 10 arrived, then 12
+/// as a delta from 10 (docs/research/cod2-demos.md 4).
+#[test]
+fn a_demo_holds_the_base_of_every_frame_in_it() {
+    let rep = replay(&Capture::decode(FIXTURE).unwrap()).unwrap();
+    let huff = Huffman::new();
+    let mut live = Client::new(0, 0);
+    let opening = (rep.messages.iter())
+        .find(|(seq, m)| Client::new(0, 0).server_message(*seq, m).unwrap().gamestate)
+        .unwrap();
+    live.server_message(opening.0, &opening.1).unwrap();
+    let frame = |n: i32| Frame2 {
+        server_time: Msec::from_raw(n * 50),
+        ps: Default::default(),
+        entities: Vec::new(),
+        clients: Vec::new(),
+    };
+    let hear = |live: &mut Client, n: i32, base: Option<i32>| {
+        let mut w = MsgWriter::new();
+        let (from, back) = (base.map(frame), n - base.unwrap_or(n));
+        write_snapshot(&mut w, from.as_ref(), back as u8, 0, &frame(n), |_| None, 0);
+        w.write_byte(Svc::Eof as u8);
+        let mut msg = vec![0; 4];
+        msg.extend(w.finish(&huff));
+        live.netchan.incoming_sequence = n as u32;
+        live.server_message(n, &msg).unwrap();
+        live.can_delta()
+    };
+    hear(&mut live, 10, None);
+    let file = Shared::default();
+    live.start_recording(Box::new(file.clone()), "early", &[])
+        .unwrap();
+    let deltas = [
+        (11, None),
+        (12, Some(10)),
+        (13, Some(12)),
+        (14, None),
+        (15, Some(14)),
+    ]
+    .map(|(n, base)| hear(&mut live, n, base));
+    assert_eq!(deltas, [true, false, false, true, true]);
+    live.stop_recording().unwrap().unwrap();
+
+    let mut r = demo::reader(file.0.lock().unwrap().clone());
+    let mut back = Client::new(0, 0);
+    let mut held = Vec::new();
+    while let Ok((seq, msg)) = r.next_message() {
+        let p = back.demo_message(seq as i32, &msg).unwrap().unwrap();
+        held.extend(p.snapshot);
+        assert_eq!(back.parser.last_snapshot, held.last().copied(), "{held:?}");
+    }
+    assert_eq!(held, [11, 14, 15]);
 }
 
 /// Retail `CoD2MP_s.exe` 1.3, killed without `stoprecord`, so the file ends where its buffer was

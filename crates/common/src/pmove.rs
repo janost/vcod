@@ -31,7 +31,7 @@ mod uo;
 mod walk;
 
 pub(crate) use angles::{angle_delta, normalize360_accurate, view_deg};
-pub use angles::{angle_normalize180, angle_shorts};
+pub use angles::{angle_normalize180, angle_shorts, vectoyaw};
 pub use frame::{dead_linked_move, dead_move, pmove};
 pub use ground::{Takeoff, WATER_FRICTION};
 pub use jump::{JUMP_COOLDOWN_MS, JUMP_HEIGHT};

@@ -10,9 +10,7 @@ use vcod_common::patch::Arith;
 use super::*;
 
 fn world(extra: &[(Vec3, Vec3)]) -> CollisionWorld {
-    let w = test_world(extra);
-    w.set_arith(Arith::Stored);
-    w
+    test_world(extra).under(Arith::Stored)
 }
 
 fn cmd(time: i32, buttons: i32, forward: i8, right: i8) -> UserCmd2 {
@@ -207,7 +205,6 @@ fn the_step_down_refuses_a_plane_under_0_3() {
     // the face.
     let slide_off = |deg: f32| {
         let w = ramp_test_world(deg, 0.0, 100.0);
-        w.set_arith(Arith::Stored);
         let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0, 1000);
         let mw = MoveWorld::bare(&w);
         let (top, bottom) = (Vec3::new(50.0, 0.0, 1000.0), Vec3::new(50.0, 0.0, 0.0));
@@ -453,7 +450,6 @@ fn a_gunners_view_is_held_inside_the_turret_clamp() {
 #[test]
 fn the_prone_pitches_ease_onto_the_ground_at_70_a_second() {
     let w = ramp_test_world(10.0, 0.0, 600.0);
-    w.set_arith(Arith::Stored);
     let mut ps = PlayerState::spawn(Vec3::new(-300.0, 0.0, 0.125), 0.0, 1000);
     run(&mut ps, &w, 14, button::PRONE, 0);
     assert_ne!(ps.pm_flags & pmf::PRONE, 0, "{ps:?}");
@@ -569,7 +565,7 @@ impl vcod_common::collision::WorldClip for Bush {
     }
 
     fn shot_mask(&self) -> u32 {
-        vcod_common::clipmap::MASK_SHOT
+        vcod_common::contents::cod2::MASK_SHOT
     }
 
     fn has_ladder(&self) -> bool {

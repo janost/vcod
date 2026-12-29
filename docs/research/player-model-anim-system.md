@@ -351,7 +351,7 @@ INFERRED: a gate counts `events[]` entries equal to 159, or 161 for a clip's las
 
 ### 7.8 As implemented
 
-The torso channel has no table of its own. The weapon machine raises an animscript event and the script's `EVENTS` clauses pick the index. `ClientSim::update_anims` (`crates/server/src/spectate.rs`) maps each `PmEvent` the frame's moves raised onto a block (`weapon_anim_event`) and runs it through `AnimScript::select_event`:
+The torso channel has no table of its own. The weapon machine raises an animscript event and the script's `EVENTS` clauses pick the index. `ClientSim::update_anims` (`crates/server/src/spectate.rs`) maps each `PmEvent` the frame's moves raised onto a block (`weapon_anim_event`) and runs it through `AnimScript::select_event_random`:
 
 | event | block |
 |---|---|

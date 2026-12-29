@@ -39,7 +39,8 @@ fn main() {
         let (k, v) = kv.split_once('=').expect("SET name=value");
         sv.set_cvar(k, v);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&fs)));
+    let world = vcod_server::world::World::try_from_bsp(&bsp, Some(&fs), sv.protocol()).unwrap();
+    sv.load_world(world);
     sv.load_scripts(Rc::new(fs)).expect("load the scripts");
     // `PROBE=x,y,z;...`: the floor under each point and the route to it
     // from the first bot, once the graph is up.

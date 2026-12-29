@@ -8,8 +8,8 @@
 //! hands the result to its own `G_Damage`.
 
 use glam::Vec3;
-use vcod_cod2::collision::MASK_BLAST;
 use vcod_cod2::pmove::PlayerState;
+use vcod_common::contents::cod2::MASK_BLAST;
 use vcod_gsc::{Cx, EntId, Value};
 
 use super::blast_walk::Notifies;

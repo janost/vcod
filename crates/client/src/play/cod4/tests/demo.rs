@@ -178,6 +178,116 @@ fn cod4_live_recorded_demo_plays_back_what_the_session_saw() {
     assert_eq!(a, b);
 }
 
+/// A server that reads each packet 400 ms late.
+struct LateUplink {
+    sv: vcod_server::cod4::Cod4Server,
+    held: std::collections::VecDeque<(Instant, std::net::SocketAddr, Vec<u8>)>,
+}
+
+impl Held for LateUplink {
+    fn turn(&mut self) {
+        self.sv.turn();
+    }
+
+    fn frame(&mut self, at: Instant) {
+        while self.held.front().is_some_and(|(due, ..)| *due <= at) {
+            let (_, from, pkt) = self.held.pop_front().unwrap();
+            self.sv.handle_packet(from, &pkt, at);
+        }
+        self.sv.frame(at);
+    }
+
+    fn frame_ms(&self) -> u64 {
+        Held::frame_ms(&self.sv)
+    }
+
+    fn handle_packet(&mut self, from: std::net::SocketAddr, pkt: &[u8], now: Instant) {
+        self.held
+            .push_back((now + Duration::from_millis(400), from, pkt.to_vec()));
+    }
+
+    fn take_outgoing(&mut self) -> Vec<(std::net::SocketAddr, Vec<u8>)> {
+        self.sv.take_outgoing()
+    }
+}
+
+/// `record` 150 ms after the first snapshot: the server's next one is whole and the one after it
+/// deltas from the first (cod4-demos.md 4).
+#[test]
+fn cod4_live_a_demo_recorded_right_after_the_join_plays_to_its_end() {
+    use vcod_server::cod4::{Cod4Config, Cod4Server};
+    let Some(install) = vcod_cod4::testing::cod4_install() else {
+        return;
+    };
+    let _live = live_slot();
+    let mut sv = Cod4Server::new(
+        Cod4Config {
+            map: "mp_crash".into(),
+            gametype: "war".into(),
+            hostname: "vcod".into(),
+            max_clients: 8,
+        },
+        7,
+    );
+    sv.load(Some(&install)).unwrap();
+    let mut sv = LateUplink {
+        sv,
+        held: Default::default(),
+    };
+    let dir = tempfile::tempdir().unwrap();
+    let demos = dir.path().to_path_buf();
+    let live = run_held(
+        &mut sv,
+        move |addr| {
+            let join = MenuJoin {
+                team: Some("axis".into()),
+                class: Some("assault_mp,0".into()),
+            };
+            let mut s = Cod4Session::connect(addr, Connect::new("recorder", join)).unwrap();
+            let t0 = clk_now();
+            let mut first = None;
+            let mut seen: Vec<(i32, Option<i32>)> = Vec::new();
+            while since(t0) < Duration::from_secs(8) {
+                s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
+                s.take_commands();
+                let c = s.client();
+                if let Some(last) = c.snapshots.last() {
+                    let base = last.base.map(|b| c.snapshots[b].message_num);
+                    seen.push((last.message_num, base));
+                    if since(*first.get_or_insert_with(clk_now)) >= Duration::from_millis(150)
+                        && s.recording.is_none()
+                    {
+                        s.start_recording(&demos, Some("early")).unwrap();
+                    }
+                }
+                clk_sleep(Duration::from_millis(16));
+            }
+            assert_eq!(s.stop_recording(), "Stopped demo.");
+            seen.dedup();
+            assert!(
+                matches!(seen[..], [(at, None), (_, None), (_, Some(base)), ..] if base == at),
+                "no delta from before the record: {:?}",
+                &seen[..8]
+            );
+            let last = s.client().snapshots.last().unwrap().server_time;
+            s.disconnect();
+            last
+        },
+        |_, _, _| true,
+    );
+    let data = std::fs::read(dir.path().join("early.dm_1")).unwrap();
+    let mut d = Cod4Session::play_demo(data, false).unwrap();
+    let mut now = 0.0;
+    while !d.demo_over() && now < 60_000.0 {
+        d.step(now).unwrap();
+        d.take_commands();
+        now += 16.0;
+    }
+    let (messages, errors) = d.demo_counts().unwrap();
+    assert_eq!(errors, 0, "of {messages} messages");
+    assert_eq!(d.client().snapshots.last().unwrap().server_time, live);
+}
+
 /// Written byte by byte off the binary (cod4-demos.md 2, 3, 8), apart from
 /// [`vcod_cod4::net::demo::Recording`].
 #[derive(Default)]
@@ -279,15 +389,15 @@ fn capture_demo(name: &str) -> (Vec<u8>, Vec<u8>, Vec<Vec<u8>>) {
             );
             continue;
         };
-        // Cleared inside the snapshot parse, ahead of the write
-        // (0x4737d5).
-        let full = parsed
-            .ops
-            .iter()
-            .any(|o| matches!(o, Op::Snapshot(i) if c.snapshots[*i].base.is_none()));
-        if full {
-            waiting = false;
-            r.waiting = false;
+        for o in &parsed.ops {
+            if let Op::Snapshot(i) = o {
+                let s = &c.snapshots[*i];
+                // Cleared inside the snapshot parse, ahead of the write
+                // (0x4737d5).
+                waiting &= s.base.is_some();
+                let base = s.base.map(|b| c.snapshots[b].message_num);
+                r.wait.snapshot(s.message_num, base);
+            }
         }
         let mut bytes = msg.reliable_ack.to_le_bytes().to_vec();
         bytes.extend(&msg.block);

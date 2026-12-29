@@ -387,6 +387,8 @@ fn kill_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::font::tests::named;
+    use crate::hud::hudelem::tests::test_fonts;
 
     fn live(w: &Window) -> Vec<(String, i32, i32)> {
         w.slots
@@ -510,10 +512,7 @@ mod tests {
 
     #[test]
     fn a_kill_line_draws_in_the_game_window() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let red = [1.0, 0.5, 0.5];
         let blue = [0.5, 0.5, 1.0];
@@ -560,10 +559,11 @@ mod tests {
     /// 720 (cod11-chat.md 3.3.1).
     #[test]
     fn the_bold_window_draws_its_baseline_in_the_handle_4_font() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
+        let fonts = UiFonts {
+            normal: named("normal"),
+            bold: named("bold"),
+            ..test_fonts()
         };
-        let fonts = UiFonts::load(&fs).unwrap();
         for (h, atlas) in [(480.0, &fonts.normal), (720.0, &fonts.bold)] {
             let v = Virtual::new((h * 4.0 / 3.0, h));
             let mut w = Window::new(Kind::Bold);

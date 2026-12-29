@@ -4,13 +4,13 @@ use vcod_cod4::hud::{self as h, HudElem};
 
 use super::assets::Loaded;
 use super::compass::ENTITYNUM_NONE;
-use super::elems::{colour, material_size};
 use super::weapon_info::{LOW_HEALTH_MENU, OD_LOW_HEALTH};
 use super::{Cod4Hud, PM_SPECTATOR, image_of, in_killcam, quad};
 use crate::cod2_world_hud::{CONSTANT_SCALE, Signs, Size, WorldView};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::hudelem::{fade, lerp, tween};
 use crate::play::cod4::{Cod4Session, ET_PLAYER, client_name, client_team, ent_u32};
 
 /// `cgMedia`'s night vision overlay (registered at `iw3mp.exe` 0x43fdb5).
@@ -283,7 +283,8 @@ impl Cod4Hud {
             .collect();
         elems.sort_by(|a, b| a.sort.total_cmp(&b.sort));
         for e in &elems {
-            let rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
+            let t = tween(e.fade_start_time, e.fade_time, now);
+            let rgba = fade(e.from_color, e.color, t);
             if rgba[3] <= 0.0 || e.material == 0 {
                 continue;
             }
@@ -291,7 +292,8 @@ impl Cod4Hud {
             let Some(tex) = image_of(l, &name) else {
                 continue;
             };
-            let height = material_size(e, now).1;
+            let t = tween(e.scale_start_time, e.scale_time, now);
+            let [height] = lerp([e.from_height as f32], [e.height as f32], t);
             if height == 0.0 {
                 continue;
             }
@@ -387,7 +389,8 @@ impl Cod4Hud {
             .collect();
         elems.sort_by(|a, b| a.sort.total_cmp(&b.sort));
         for e in &elems {
-            let rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
+            let t = tween(e.fade_start_time, e.fade_time, now);
+            let rgba = fade(e.from_color, e.color, t);
             if rgba[3] <= 0.0 {
                 continue;
             }

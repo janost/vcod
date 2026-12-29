@@ -1509,10 +1509,13 @@ mod tests {
         sv.set_protocol(&PROTOCOL_V22);
         sv.load_world(World {
             spawn: ([0.0, 0.0, 0.125], 0.0),
-            ..World::bare(test_world(&[(
-                glam::Vec3::new(-4000.0, -4000.0, -64.0),
-                glam::Vec3::new(4000.0, 4000.0, 0.0),
-            )]))
+            ..World::bare(
+                test_world(&[(
+                    glam::Vec3::new(-4000.0, -4000.0, -64.0),
+                    glam::Vec3::new(4000.0, 4000.0, 0.0),
+                )])
+                .under(vcod_common::patch::Arith::Stored),
+            )
         });
         let mut nc = begun(&mut sv, now);
         let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
@@ -1554,10 +1557,13 @@ mod tests {
             sv.set_protocol(p);
             sv.load_world(World {
                 spawn: ([0.0, 0.0, 0.125], 0.0),
-                ..World::bare(test_world(&[(
-                    glam::Vec3::new(-2000.0, -2000.0, -64.0),
-                    glam::Vec3::new(2000.0, 2000.0, 0.0),
-                )]))
+                ..World::bare(
+                    test_world(&[(
+                        glam::Vec3::new(-2000.0, -2000.0, -64.0),
+                        glam::Vec3::new(2000.0, 2000.0, 0.0),
+                    )])
+                    .under(vcod_common::patch::Arith::for_protocol(p)),
+                )
             });
             let mut nc = begun(&mut sv, now);
             let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();

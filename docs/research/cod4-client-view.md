@@ -719,6 +719,10 @@ at `time` ms into a shock of `duration`:
   3.5 s before the end and its still until the last second; the
   concussion's fades over 7.5 and 15 s, so its white never reaches full.
   VERIFIED (the rawfiles).
+- That blend's age is on the server clock: 0x6124e1 takes the scene's time
+  (0xd5404ac) less the capture's, and `cg.time` goes into the refdef at
+  0x4528c6. VERIFIED (the code). That the scene's time is the refdef's is
+  INFERRED (CoD2's is).
 - The camera: 1.1's kick (`cod11-shellshock.md`), the same 128 points,
   `time * 0.001 / period` along them, `radius` eased out over the last
   3 s, turning the drawn view only (`CG_PerturbCamera`).

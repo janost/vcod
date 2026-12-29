@@ -20,43 +20,12 @@ use glam::Vec3;
 
 use crate::collision::WorldClip;
 
-/// `surfaceparm` content bits, from the material compiler's table (Mac
-/// `.data` 0x348820; `cod2-d3dbsp-format.md`, "Contents and surface flags").
-pub const CONTENTS_SOLID: u32 = 0x1;
-pub const CONTENTS_FOLIAGE: u32 = 0x2;
-pub const CONTENTS_GLASS: u32 = 0x10;
-pub const CONTENTS_WATER: u32 = 0x20;
-pub const CONTENTS_CANSHOOTCLIP: u32 = 0x40;
-pub const CONTENTS_MISSILECLIP: u32 = 0x80;
-pub const CONTENTS_VEHICLECLIP: u32 = 0x200;
-pub const CONTENTS_ITEMCLIP: u32 = 0x400;
-pub const CONTENTS_SKY: u32 = 0x800;
-pub const CONTENTS_AI_NOSIGHT: u32 = 0x1000;
-pub const CONTENTS_CLIPSHOT: u32 = 0x2000;
-pub const CONTENTS_PLAYERCLIP: u32 = 0x1_0000;
-pub const CONTENTS_MONSTERCLIP: u32 = 0x2_0000;
-/// `mantleOn` and `mantleOver`.
-pub const CONTENTS_MANTLE: u32 = 0x100_0000;
-/// A player's own contents; no material carries it.
-pub const CONTENTS_BODY: u32 = 0x200_0000;
-pub const CONTENTS_DETAIL: u32 = 0x800_0000;
-pub const CONTENTS_STRUCTURAL: u32 = 0x1000_0000;
-pub const CONTENTS_NODROP: u32 = 0x8000_0000;
-
-/// `surfaceparm` surface bits (same table); the sound material rides bits
-/// 20-24.
-pub const SURF_NODAMAGE: u32 = 0x1;
-pub const SURF_SLICK: u32 = 0x2;
-pub const SURF_SKY: u32 = 0x4;
-pub const SURF_LADDER: u32 = 0x8;
-pub const SURF_NOIMPACT: u32 = 0x10;
-pub const SURF_NOMARKS: u32 = 0x20;
-pub const SURF_NOSTEPS: u32 = 0x2000;
-pub const SURF_NONSOLID: u32 = 0x4000;
-pub const SURF_MANTLE_ON: u32 = 0x200_0000;
-pub const SURF_MANTLE_OVER: u32 = 0x400_0000;
-/// The sound material's bits.
-pub const SURF_MATERIAL_MASK: u32 = 0x1f0_0000;
+pub use crate::contents::{
+    CONTENTS_BODY, CONTENTS_FOLIAGE, CONTENTS_GLASS, CONTENTS_MANTLE, CONTENTS_NODROP,
+    CONTENTS_PLAYERCLIP, CONTENTS_SKY, CONTENTS_SOLID, CONTENTS_WATER, MASK_DEADSOLID,
+    MASK_PLAYERSOLID, SURF_LADDER, SURF_MANTLE_ON, SURF_MANTLE_OVER, SURF_MATERIAL_MASK,
+    SURF_NODAMAGE, SURF_NOIMPACT, SURF_NOMARKS, SURF_NOSTEPS, SURF_SKY, SURF_SLICK,
+};
 
 /// CoD1's and CoD2's sound materials, in the bits' order: `Com_SurfaceTypeToName`'s table
 /// (`cod2_lnxded` 0x8182dec).
@@ -74,18 +43,6 @@ pub const LADDER_SURFACE: u32 = 0x15;
 pub const fn surface_material(flags: u32) -> u32 {
     (flags & SURF_MATERIAL_MASK) >> 20
 }
-
-/// A live player's `pm->tracemask` (`ClientThink_real`, Mac 1.3): SOLID,
-/// GLASS, PLAYERCLIP, BODY and 0x800000, which no material carries.
-pub const MASK_PLAYERSOLID: u32 = 0x281_0011;
-/// A dead player's (`pm_type` 6 and up): the live mask without BODY.
-pub const MASK_DEADSOLID: u32 = 0x81_0011;
-/// `Bullet_Fire_Extended`'s and `Melee_Trace`'s `G_LocationalTrace` mask:
-/// SOLID, GLASS, WATER, SKY, CLIPSHOT, BODY and 0x800000.
-pub const MASK_SHOT: u32 = 0x280_2831;
-/// `CanDamage`'s blast probes: the shot mask with MISSILECLIP for WATER and
-/// no BODY.
-pub const MASK_BLAST: u32 = 0x80_2891;
 
 /// Which binary's float model a trace keeps: what its kernels store to a
 /// float and what stays on the x87 stack.
@@ -536,7 +493,7 @@ impl WorldClip for ClipMap {
     }
 
     fn shot_mask(&self) -> u32 {
-        MASK_SHOT
+        crate::contents::cod2::MASK_SHOT
     }
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {

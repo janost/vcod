@@ -306,17 +306,14 @@ pub fn solid_bodies(frame: &Frame, own: i32) -> Vec<Body> {
         .collect()
 }
 
-/// `CG_ClipMoveToEntities`' temp box of a packed `solid` (Mac 0x1de5b8): a unit inside the box the
-/// server packed on every side.
+/// A body with `CG_ClipMoveToEntities`' temp box of a packed `solid`.
 pub fn body_of_solid(entity: u32, origin: Vec3, solid: i32, contents: u32) -> Body {
-    let x = (solid & 0xff) as f32;
-    let zd = ((solid >> 8) & 0xff) - 1;
-    let zu = ((solid >> 16) & 0xff) - 32;
+    let (mins, maxs) = crate::cod2_names::unpack_solid(solid);
     Body {
         entity,
         origin,
-        mins: Vec3::new(1.0 - x, 1.0 - x, 1.0 - zd as f32),
-        maxs: Vec3::new(x - 1.0, x - 1.0, zu as f32 - 1.0),
+        mins,
+        maxs,
         contents,
     }
 }
@@ -542,8 +539,7 @@ mod tests {
     /// On the default dvars the jump is corrected.
     #[test]
     fn a_jump_is_predicted_with_the_servers_dvars() {
-        let world = vcod_common::collision::test_world(&[]);
-        world.set_arith(vcod_common::patch::Arith::Stored);
+        let world = vcod_common::collision::test_world(&[]).under(Arith::Stored);
         let play = |mut p: Cod2Predictor| {
             let mut rules = Rules::default();
             assert!(rules.set("jump_height", 100.0) && rules.set("jump_slowdownEnable", 0.0));
@@ -595,8 +591,7 @@ mod tests {
 
     #[test]
     fn a_history_gap_is_replayed_by_the_oldest_cmd() {
-        let world = vcod_common::collision::test_world(&[]);
-        world.set_arith(vcod_common::patch::Arith::Stored);
+        let world = vcod_common::collision::test_world(&[]).under(Arith::Stored);
         let ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
         let snap = ps.to_wire(&PlayerState2::default());
         let run = |oldest: i32, step: usize| {
@@ -763,14 +758,8 @@ mod tests {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
         let w = vcod_cod2::world::game_world(&b);
-        let cw = vcod_cod2::map::collision_world(
-            &b,
-            &w,
-            &vcod_common::collision::StaticModels::default(),
-        )
-        .unwrap();
-        cw.set_arith(Arith::Stored);
-        cw
+        vcod_cod2::map::collision_world(&b, &w, &vcod_common::collision::StaticModels::default())
+            .unwrap()
     }
 
     fn fixtures(sub: &str) -> String {
@@ -1140,8 +1129,8 @@ mod tests {
         let world = vcod_common::collision::submodel_test_world(
             "",
             &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
-        );
-        world.set_arith(Arith::Stored);
+        )
+        .under(Arith::Stored);
         for (speed, spin) in [
             (Vec3::X * 100.0, 90.0),
             (Vec3::Z * 24.0, 0.0),

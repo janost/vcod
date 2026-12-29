@@ -49,12 +49,9 @@ const BOUNCE_EVENT_SPEED: f32 = 100.0;
 const GROUND_SNAP: f32 = 1.5;
 /// The lift off the surface a bounce that did not rest takes (12.4).
 const BOUNCE_NUDGE: f32 = 0.1;
-use vcod_common::clipmap::{SURF_NOIMPACT, SURF_SKY};
+use vcod_common::contents::{CONTENTS_SKY, SURF_MATERIAL_MASK, SURF_NOIMPACT, SURF_SKY};
 /// UO's push along `-normal` (`.rodata 0xa180c`, -2.0).
 const UO_SKY_PUSH: f32 = 2.0;
-/// The sky brushes' contents bit: UO's `G_MissileTrace` (0x5edf4) reads a
-/// trace that starts inside one as clear.
-const CONTENTS_SKY: u32 = 0x800;
 /// How far the explode looks down for the normal its `eventParm` packs
 /// (13.2).
 const EXPLODE_TRACE_DOWN: f32 = 16.0;
@@ -67,8 +64,6 @@ const WATER_SURF_TYPE: i32 = 0x14;
 /// 12.1: a move whose `trDelta[2]` is past this (`.rodata 0x75B50`) and
 /// that starts out of water traces water too, and splashes on it.
 const WATER_ENTRY_SPEED: f32 = 30.0;
-/// The surface type's bits in `surfaceFlags`.
-const SURF_TYPE_MASK: u32 = 0x1F0_0000;
 use crate::game::temp_entity::EVENT_VALID_MS;
 /// United Offensive's `G_BounceMissile` (game.mp.uo 0x5d6e5; coduo-diff.md 21) scales the whole
 /// reflected velocity, 0.4 off a surface and 0.1 in water or off a body, where 1.1 splits it into a
@@ -722,7 +717,7 @@ impl Missile {
         if wet
             && let Some(w) = world.water_hit(self.origin, to)
             && w.fraction < tr.fraction
-            && w.surface_flags & SURF_TYPE_MASK == (WATER_SURF_TYPE as u32) << 20
+            && w.surface_flags & SURF_MATERIAL_MASK == (WATER_SURF_TYPE as u32) << 20
         {
             self.splash = Some(self.splash_at(self.origin, w.normal));
             // UO frees a smoke grenade on the splash (0x5f1f3).
@@ -2590,7 +2585,7 @@ mod tests {
                 (
                     "textures/test/water",
                     CONTENTS_WATER,
-                    SURF_TYPE_MASK & 0x140_0000,
+                    SURF_MATERIAL_MASK & 0x140_0000,
                 ),
             ],
             &[
@@ -3194,13 +3189,8 @@ mod tests {
         let fs = vcod_common::testing::uo_fs()?;
         let bsp_path = fs.resolve_map(map).expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-        world
-            .collision
-            .set_arith(vcod_common::patch::Arith::for_protocol(
-                &vcod_common::net::protocol::PROTOCOL_V22,
-            ));
-        Some(world)
+        let uo = &vcod_common::net::protocol::PROTOCOL_V22;
+        Some(crate::world::World::try_from_bsp(&bsp, Some(&fs), uo).unwrap())
     }
 
     /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
