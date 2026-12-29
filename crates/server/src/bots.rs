@@ -2376,6 +2376,19 @@ mod tests {
         }
     }
 
+    /// A standing post at `at` watching (0, 0, 64), not patrolled.
+    pub(super) fn guard_post(at: [f32; 3]) -> GuardPost {
+        GuardPost {
+            at,
+            crouch: false,
+            look: [0.0, 0.0, 64.0],
+            careful: None,
+            exact: false,
+            patrol: None,
+            approach: None,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -2385,17 +2398,12 @@ mod tests {
         let mut v = sd_view(ObjRole::Defend);
         (v.origin, v.view) = (at, [0.0; 3]);
         v.guard_post = Some(GuardPost {
-            at,
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
             patrol: patrol.then_some(Patrol {
                 post: at,
                 walk: false,
                 glance: None,
             }),
-            approach: None,
+            ..guard_post(at)
         });
         (bot, v)
     }

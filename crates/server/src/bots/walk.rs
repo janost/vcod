@@ -3193,13 +3193,8 @@ mod tests {
             let out = tick % 80 < 30;
             let at = if out { step } else { node };
             v.guard_post = Some(GuardPost {
-                at,
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
-                careful: None,
                 exact: true,
-                patrol: None,
-                approach: None,
+                ..guard_post(at)
             });
             v.waypoint = Some(at);
             let cmd = bot.think(&v);
@@ -3318,17 +3313,13 @@ mod tests {
             let mut v = sd_view(ObjRole::Defend);
             (v.origin, v.on_ground, v.move_scale, v.whole_keys) = (at, true, 1.0, true);
             let mut post = GuardPost {
-                at,
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
-                careful: None,
-                exact: false,
                 patrol: patrol.then_some(crate::bots::Patrol {
                     post: at,
                     walk: false,
                     glance: None,
                 }),
                 approach: Some(way),
+                ..guard_post(at)
             };
             let (mut watched, mut redrawn) = ([0; 2], 0);
             for tick in 0..TICKS {
@@ -3373,17 +3364,12 @@ mod tests {
     /// A patrolling guard's post at `at`, watching the site's middle.
     fn patrol_post(at: [f32; 3], walk: bool, glance: Option<[f32; 3]>) -> GuardPost {
         GuardPost {
-            at,
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
             patrol: Some(Patrol {
                 post: at,
                 walk,
                 glance,
             }),
-            approach: None,
+            ..guard_post(at)
         }
     }
 
@@ -3753,13 +3739,8 @@ mod tests {
         v.waypoint = Some([-500.0, 400.0, 64.0]);
         v.on_ground = true;
         v.guard_post = Some(GuardPost {
-            at: [100.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
             careful: Some([0.0, 0.0, 64.0]),
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([100.0, 60.0, 64.0])
         });
         assert!(bot.reads_footing(&v), "a careful walk in");
         let (mut bot, v) = escort_walker(1);
@@ -3876,13 +3857,8 @@ mod tests {
         v.on_ground = true;
         v.move_scale = 1.0;
         v.guard_post = Some(GuardPost {
-            at: [100.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
             careful: Some([0.0, 0.0, 64.0]),
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([100.0, 60.0, 64.0])
         });
         narrow_ends_the_look("careful", &mut bot, &mut v, |_, _, _| {});
     }

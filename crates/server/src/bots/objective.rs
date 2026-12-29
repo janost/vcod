@@ -1441,13 +1441,8 @@ mod tests {
         let mut v = sd_view(ObjRole::Defend);
         v.origin = [100.0, 0.0, 64.0];
         let post = GuardPost {
-            at: [-150.0, 60.0, 64.0],
             crouch: true,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
-            patrol: None,
-            approach: None,
+            ..guard_post([-150.0, 60.0, 64.0])
         };
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::To(post.at), "to the post, not held");
@@ -1477,15 +1472,7 @@ mod tests {
     fn a_guard_on_an_exact_post_stands_on_its_node() {
         let mut bot = Bot::new("axis", true, 1);
         let mut v = sd_view(ObjRole::Defend);
-        let mut post = GuardPost {
-            at: [-150.0, 60.0, 64.0],
-            crouch: false,
-            look: [0.0, 0.0, 64.0],
-            careful: None,
-            exact: false,
-            patrol: None,
-            approach: None,
-        };
+        let mut post = guard_post([-150.0, 60.0, 64.0]);
         v.origin = [-150.0, 84.0, 64.0];
         v.guard_post = Some(post);
         assert_eq!(bot.goal(&v), Goal::Hold, "within ARRIVE");
@@ -2165,13 +2152,8 @@ mod tests {
             v.on_ground = true;
             v.move_scale = 1.0;
             v.guard_post = Some(GuardPost {
-                at: [100.0, 60.0, 64.0],
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
-                exact: false,
-                patrol: None,
-                approach: None,
+                ..guard_post([100.0, 60.0, 64.0])
             });
             bot.think(&v)
         };
@@ -2197,13 +2179,8 @@ mod tests {
             v.move_scale = 1.0;
             v.narrow = narrow;
             v.guard_post = Some(GuardPost {
-                at: [100.0, 60.0, 64.0],
-                crouch: false,
-                look: [0.0, 0.0, 64.0],
                 careful: Some([0.0, 0.0, 64.0]),
-                exact: false,
-                patrol: None,
-                approach: None,
+                ..guard_post([100.0, 60.0, 64.0])
             });
             bot.think(&v)
         };
