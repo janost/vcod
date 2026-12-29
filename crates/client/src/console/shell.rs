@@ -1391,13 +1391,7 @@ impl Shell {
         // `CG_Init` (Mac 0x145214): a bool, 1, flags 0x1080, cheat and not
         // archived (cod2-efx.md 6.8).
         self.register("cg_drawGun", "1", CHEAT);
-        for &(name, default, flags) in COD2_DVARS {
-            match self.cvars.edit().get_mut(&name.to_ascii_lowercase()) {
-                // The rest is the config's: its `seta` keeps the line in the next one.
-                Some(c) if flags == 0 => c.default = default.to_string(),
-                _ => self.register_kept(name, default, flags),
-            }
-        }
+        self.register_table(COD2_DVARS);
     }
 
     /// Makes `name` an enum dvar over `entries` (`Dvar_RegisterEnum`): a set of
@@ -1467,13 +1461,18 @@ impl Shell {
         }
     }
 
-    /// Registers `name` at `value`, keeping the value a config already set.
+    /// Registers `name` at `value`, keeping what a config made of it (cod4-front-end.md 9.4): its
+    /// value, but a cheat dvar's only under `sv_cheats`, and the mark of its `seta`. The other
+    /// flags retail keeps would here be CoD1's.
     fn register_kept(&mut self, name: &str, value: &str, flags: u32) {
-        let kept = self.cvar(name).map(str::to_string);
-        self.register(name, value, flags);
-        if let (Some(v), Some(c)) = (kept, self.cvars.edit().get_mut(&name.to_ascii_lowercase())) {
-            c.value = v;
+        let mut c = Cvar::new(name, value, flags, Author::Client);
+        if let Some(old) = self.cvars.get(&name.to_ascii_lowercase()) {
+            c.flags |= old.flags & ARCHIVE;
+            if !c.is(CHEAT) || self.cheats() {
+                c.value.clone_from(&old.value);
+            }
         }
+        self.cvars.edit().insert(name.to_ascii_lowercase(), c);
     }
 
     /// [`COD4_OPTION_DVARS`] and [`COD4_HUD_DVARS`], registered after the config ran; a value
@@ -3418,12 +3417,29 @@ mod tests {
         assert!(s.config_text().contains("snd_volume"));
         s.execute("setfromdvar ui_snd_khz snd_volume");
         assert_eq!(s.cvar("ui_snd_khz"), Some("0.3"));
-        let mut s = Shell::new();
-        s.execute("seta sc_enable 0");
-        s.use_cod2_cvars();
-        assert!(s.config_text().contains("seta sc_enable \"0\""), "kept");
-        s.execute("reset sc_enable");
-        assert_eq!(s.cvar("sc_enable"), Some("1"), "not the config's");
+    }
+
+    #[test]
+    fn a_registration_keeps_a_config_s_value_and_seta() {
+        for (game, name, default) in [
+            (Game::Cod2, "sc_enable", "1"),
+            (Game::Cod4, "r_specular", "1"),
+        ] {
+            let mut s = Shell::of(game);
+            s.execute(&format!("seta {name} 0; seta cg_thirdPersonRange 9"));
+            match game {
+                Game::Cod2 => s.use_cod2_cvars(),
+                _ => s.register_cod4_options(),
+            }
+            let line = format!("seta {name} \"0\"\n");
+            assert!(s.config_text().contains(&line), "{game:?}");
+            s.execute(&format!("reset {name}"));
+            assert_eq!(s.cvar(name), Some(default), "{game:?}: not the config's");
+            if game == Game::Cod4 {
+                assert_eq!(s.cvar("cg_thirdPersonRange"), Some("120"), "a cheat");
+                assert!(!s.cvars["r_picmip"].is(LATCH), "CoD1's flag");
+            }
+        }
     }
 
     #[test]
