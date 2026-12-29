@@ -270,13 +270,13 @@ pub fn primitive(
         let (s1, s1r) = ch(&|v| v.size[1]);
         if kind == Kind::Cloud {
             // `FX_DrawElem_Cloud`: the cube is the visual state's scale, a flake `size[0]` wide and
-            // `size[1]` long along the velocity (cod4-effects.md 5).
+            // `size[1]` long, or square (cod4-effects.md 5).
             let (sc, scr) = ch(&|v| v.scale);
             put(&mut p, Channel::Size, &sc, &scr);
             put(&mut p, Channel::Size2, &s0, &s0r);
             put(&mut p, Channel::Length, &s1, &s1r);
+            p.use_length = p.non_uniform_scale;
             p.non_uniform_scale = true;
-            p.use_length = true;
         } else if kind == Kind::Emitter {
             // `FX_DrawElem_Model` (iw3mp.exe 0x498380) scales the model by
             // the visual state's scale and draws none at 0.
@@ -2720,52 +2720,40 @@ mod tests {
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
     }
 
-    /// mp_cargoship's `weather/rain_mp_cargoship` element 0: a cube of 1000, each flake 1.5 wide
-    /// and 150 long.
+    /// The first cloud `name`'s elements draw 100 ms in, seen looking along -x.
+    fn cloud_of(zone: &str, name: &str) -> Option<crate::fx::cod2_cloud::FxCloud> {
+        let install = vcod_cod4::testing::cod4_install()?;
+        let z = install.zone("english", zone);
+        let a = walk_file(&z, Keep::All).unwrap().assets;
+        let fx = a.fx.iter().find(|f| f.name == name).unwrap();
+        let mut sim = FxSystem::new();
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        sim.spawn_effect_for_test(parts(&a, fx).full, at, 0.0);
+        sim.step(0.1, 0.1, None);
+        let clouds = sim.clouds(Vec3::X * 100.0, Vec3::Y, Vec3::Z, 0.1);
+        Some(clouds.list.into_iter().next().expect("a cloud"))
+    }
+
+    /// mp_cargoship's rain drifts by an eighth to a quarter of its fall: flakes 1.5 by 150 in a cube
+    /// of 1000. A vehicle explosion's sparks have one size: squares (cod4-effects.md 5).
     #[test]
-    fn cargoship_rain_clouds_are_thin_streaks_in_a_wide_cube() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
+    fn rain_slants_with_its_fall_and_one_sized_sparks_are_squares() {
+        let Some(c) = cloud_of("mp_cargoship", "weather/rain_mp_cargoship") else {
             return;
         };
-        let z = install.zone("english", "mp_cargoship");
-        let a = walk_file(&z, Keep::All).unwrap().assets;
-        let fx =
-            a.fx.iter()
-                .find(|f| f.name == "weather/rain_mp_cargoship")
-                .unwrap();
-        let (role, e) = roles(fx).next().unwrap();
-        let d = ElemDef::of(e);
-        assert_eq!(d.elem_type, Some(ElemType::Cloud));
-        let Converted::Primitive(p, _) = primitive(&a, fx, role, &d, 0, Looping::Spread) else {
-            panic!("cloud not converted");
-        };
-        let key = |c: Channel| p.channels[c as usize].curve.keys[1];
-        assert_eq!(key(Channel::Size), 1000.0);
-        assert_eq!(key(Channel::Size2), 1.5);
-        assert_eq!(key(Channel::Length), 150.0);
-        assert!(p.non_uniform_scale && p.use_length);
-        let c = crate::fx::cod2_cloud::FxCloud::new(
-            Vec3::ZERO,
-            Vec3::new(0.0, -0.4, -1.5),
-            (
-                key(Channel::Size),
-                key(Channel::Size2),
-                key(Channel::Length),
-            ),
-            0.0,
-            Vec3::Z,
-            [1.0; 4],
-            "cloud_snowflake01",
-            (Vec3::X, Vec3::Z),
-        );
         assert!((c.axis[0].length() - 1000.0).abs() < 0.01, "{:?}", c.axis);
-        let [m0, m1, m2, m3] = c.matrix;
-        let (w, l) = (m0.hypot(m1), m2.hypot(m3));
+        let [a, b, x, y] = c.matrix;
+        assert!((a.hypot(b) - 1.5).abs() < 0.01, "{:?}", c.matrix);
         assert!(
-            (w - 1.5).abs() < 0.01 && (l - 150.0).abs() < 0.5,
-            "{:?}",
+            x > 15.0 && y > 140.0,
+            "up and against the drift: {:?}",
             c.matrix
         );
+        assert!((140.0..=150.0).contains(&x.hypot(y)), "{:?}", c.matrix);
+
+        let c = cloud_of("common_mp", "explosions/small_vehicle_explosion").unwrap();
+        let [a, b, x, y] = c.matrix;
+        assert!((a.hypot(b) - x.hypot(y)).abs() < 1e-3, "{:?}", c.matrix);
     }
 
     /// Without the tag it is his state's origin raised by his stance (0x45867f..0x458704).

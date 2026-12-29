@@ -1745,7 +1745,13 @@ impl Shape {
                 } else {
                     l.size(t)
                 },
-                len: l.stretches().then(|| l.length(t)),
+                // A CoD4 tail with one size is as long as it is wide (0x496b1d).
+                len: l
+                    .stretches()
+                    .then(|| match p.cod4 && !l.prim().non_uniform_scale {
+                        true => 2.0 * l.size(t),
+                        false => l.length(t),
+                    }),
             },
             None => Shape {
                 half: lerp(p.size0, p.size1, p.ramp(Ramped::Size, t)),
@@ -2784,9 +2790,11 @@ impl FxSystem {
                 width
             };
             let (rgb, alpha) = faded_colour(p, t, pos, cam_pos);
+            // CoD4's flakes point back along the motion (cod4-effects.md 5).
+            let along = if p.cod4 { -vel } else { vel };
             out.push(cod2_cloud::FxCloud::new(
                 pos,
-                vel,
+                along,
                 (size, width, length),
                 p.rot,
                 axis,

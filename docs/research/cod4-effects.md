@@ -195,21 +195,28 @@ negative or past the amplitude, only when the amplitude is set
   times `intervalCount * 1000`. With the random weight drawn per
   channel, this is CoD4's `base + amplitude * random` per channel.
 - A cloud (type 4) is not CoD2's: its cube is the visual state's
-  `scale` and each flake `size[0]` wide and `size[1]` long, streaked
-  along the element's velocity (`FX_DrawElem_Cloud` puts the scale in the
-  placement and the two sizes in `GfxParticleCloud.radius`, its end point
-  the position less the velocity's direction; `R_SetParticleCloudConstants`
-  turns the long side onto the view's image of that direction).
-  INFERRED. So a CoD4 cloud
-  converts with `size` from the scale, `size2` and `length` from the two
-  sizes, `nonUniformScale` and `useLength` on. mp_cargoship's
-  `weather/rain_mp_cargoship` element 0 is a cloud of
-  `cloud_snowflake01` at size (1.5, 150) and scale 1000 (VERIFIED, the
-  zone); read as CoD2's sizes it draws as a 1.5-unit cube of 150-unit
-  flakes, giant white discs. The gate
-  `cod4_fx::tests::cargoship_rain_clouds_are_thin_streaks_in_a_wide_cube`
-  holds the conversion; how the rain looks beside retail's is pending a
-  human's look.
+  `scale` and each flake `size[0]` wide and `size[1]` long. `FX_DrawElem_Cloud`
+  (0x498200) puts the scale in the placement, the two drawn sizes in
+  `GfxParticleCloud.radius` (+0x30, +0x34) and in `endpos` (+0x20) the
+  position less the velocity's direction (0x49831a..0x498331). The backend
+  (0x6464e0) takes the direction from the placement to `endpos`, so against
+  the motion, times the length, onto the view's right and up (0x646340), and
+  0x646400 lays the flake along it when either part is 0.001 or more, else
+  upright. The test is signed, as CoD2's (cod2-materials.md 9.14), but CoD2
+  takes the direction along the motion: there falling flakes stand upright,
+  here they slant. `particle_cloud*.hlsl` offsets a corner by the matrix times
+  `uv - 0.5`, as CoD2's. VERIFIED (the instructions, the bytecode). vcod
+  negates the velocity for CoD4 (`FxSystem::clouds`).
+- **One size or two.** Without flag 0x10000000 the drawn `size[1]` is the
+  drawn `size[0]` (0x496b1d), whatever the samples hold. So the sparks of
+  `explosions/small_vehicle_explosion` (a cloud, samples 5 and 25) are
+  squares, and a one-sized tail (`impacts/small_grass`, `small_gravel`,
+  `explosions/grenadeexp_mud` and more) is as long as it is wide. VERIFIED
+  (the instructions, the zones). vcod took `size[1]` for both before.
+- mp_cargoship's `weather/rain_mp_cargoship` element 0 is a cloud of
+  `cloud_snowflake01` at size (1.5, 150) and scale 1000, falling 1.54 to 3
+  units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
+  to 14 degrees.
 - Gravity becomes CoD2's `gravity` range at -400 times CoD4's.
 - An element running relative to the effect (flags 0xc0 at 0x80 or
   above) rides the effect's tag (`relative`).
