@@ -294,6 +294,7 @@ impl Cod2Client {
         }
         let shell = cx.shell;
         self.hud.selected = s.input.weapons().0;
+        self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
             .cvar("cg_drawLagometer")

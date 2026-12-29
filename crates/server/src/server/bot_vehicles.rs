@@ -6,7 +6,7 @@ use super::bot_world::team_of;
 use super::*;
 use crate::botmgmt::cvar;
 use crate::bots::{ArmorView, Crowd, GunSight, SeatView, VehicleSpot};
-use crate::game::vehicle::info::KIND_TANK;
+use crate::game::vehicle::info::{KIND_ARTILLERY, KIND_TANK};
 use vcod_common::collision::{CollisionWorld, Reach};
 
 impl Server {
@@ -568,6 +568,7 @@ fn spot_of(
         mins: info.mins,
         maxs: info.maxs,
         tank: info.kind == KIND_TANK,
+        drives: info.kind != KIND_ARTILLERY,
     }
 }
 
@@ -2062,6 +2063,7 @@ mod tests {
             mins: [-100.0, -50.0, 0.0],
             maxs: [100.0, 50.0, 80.0],
             tank: true,
+            drives: true,
         };
         let hull = (Vec3::new(700.0, -50.0, 0.0), Vec3::new(900.0, 50.0, 80.0));
         let behind = (
@@ -2941,6 +2943,7 @@ mod tests {
             mins: [-130.0, -70.0, 0.0],
             maxs: [120.0, 70.0, 90.0],
             tank: true,
+            drives: true,
         }
     }
 

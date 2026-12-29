@@ -43,23 +43,37 @@ pub fn vec3_normalize_to(v: Vec3) -> Vec3 {
 /// cod2-combat.md 4); `dir` is normalized. None on a turret (`eFlags` 0x300). The server's write,
 /// outside pmove.
 pub fn knock_back(ps: &mut PlayerState, damage: i32, dir: Vec3, g_knockback: f32) {
-    let scale: f32 = if ps.pm_flags & pmf::PRONE != 0 {
+    let flags = (ps.pm_flags, ps.e_flags);
+    let Some(knock) = push(&mut ps.velocity, flags, damage, dir, g_knockback) else {
+        return;
+    };
+    if ps.pm_time == 0 {
+        ps.pm_time = (knock * 2).clamp(50, 200);
+        ps.pm_flags |= pmf::TIME_KNOCKBACK;
+    }
+}
+
+/// [`knock_back`]'s add to `velocity` under `pm_flags` and `eFlags`; the knock, `None` for no push.
+pub fn push(
+    velocity: &mut Vec3,
+    (pm_flags, e_flags): (u32, u32),
+    damage: i32,
+    dir: Vec3,
+    g_knockback: f32,
+) -> Option<i32> {
+    let scale: f32 = if pm_flags & pmf::PRONE != 0 {
         0.02
-    } else if ps.pm_flags & pmf::DUCKED != 0 {
+    } else if pm_flags & pmf::DUCKED != 0 {
         0.15
     } else {
         0.3
     };
     let knock = ((f64::from(scale) * f64::from(damage)) as i32).min(60);
-    if knock == 0 || ps.e_flags & 0x300 != 0 {
-        return;
+    if knock == 0 || e_flags & 0x300 != 0 {
+        return None;
     }
-    let push = (f64::from(knock) * f64::from(g_knockback) / 250.0) as f32;
-    ps.velocity += dir * push;
-    if ps.pm_time == 0 {
-        ps.pm_time = (knock * 2).clamp(50, 200);
-        ps.pm_flags |= pmf::TIME_KNOCKBACK;
-    }
+    *velocity += dir * (f64::from(knock) * f64::from(g_knockback) / 250.0) as f32;
+    Some(knock)
 }
 
 /// `groundEntityNum` off the ground.

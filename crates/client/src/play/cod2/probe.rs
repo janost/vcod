@@ -343,9 +343,9 @@ pub fn probe(
     let mut traced_time = 0;
     // What the HUD's ammo counter reads, off the level's weapon table.
     let player_hud = crate::cod2_player_hud::PlayerHud::default();
-    // `VCOD_COD2_RECORD=<dir>/<name>`: `record <name>` into `<dir>` once
+    // `VCOD_PROBE_RECORD=<dir>/<name>`: `record <name>` into `<dir>` once
     // the first snapshot is in, `stoprecord` as the probe ends.
-    let mut record = std::env::var_os("VCOD_COD2_RECORD").map(PathBuf::from);
+    let mut record = std::env::var_os("VCOD_PROBE_RECORD").map(PathBuf::from);
     let mut first_fly_ms = None;
     let mut first_count = true;
     // `VCOD_PROBE_SNAPS_AT=<secs>:<snaps>`: change the `snaps` userinfo

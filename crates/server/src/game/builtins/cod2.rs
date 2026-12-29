@@ -850,6 +850,13 @@ fn first_available_offhand(host: &GameHost, slot: usize, class: i32) -> Option<u
     })
 }
 
+pub(crate) fn g_knockback(host: &GameHost) -> f32 {
+    match host.cvars.get("g_knockback") {
+        "" => 1000.0,
+        v => super::cvar::atof(v),
+    }
+}
+
 /// `self finishPlayerDamage(.., vPoint, vDir, sHitLoc, psOffsetTime)`
 /// (`PlayerCmd_finishPlayerDamage` 0x80fb170, Mac 0x1c2e32): 1.1's with a tenth argument. The
 /// playerstate's half goes out as a `SimOp` for `Cod2Level`.
@@ -890,6 +897,13 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
         Value::Entity(a) => *a,
         _ => world,
     };
+    let knockback = dflags & crate::game::cod2_combat::DFLAG_NO_KNOCKBACK == 0;
+    let g = g_knockback(host);
+    if let Some(b) = host.cod2_mut().clients[slot].body.as_mut()
+        && knockback
+    {
+        vcod_cod2::pmove::push(&mut b.velocity, b.flags, damage, dir.into(), g);
+    }
     // A god (`ent->flags` 1) is knocked back and nothing more.
     let flags = host.cod2().clients[slot].flags;
     if flags & crate::game::cod2_cmds::FL_GODMODE != 0 {
@@ -899,7 +913,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
                 damage,
                 point,
                 dir,
-                knockback: dflags & crate::game::cod2_combat::DFLAG_NO_KNOCKBACK == 0,
+                knockback,
                 attacker: attacker_slot,
                 dead_yaw: 0,
                 fatal: false,
@@ -978,7 +992,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
             damage,
             point,
             dir,
-            knockback: dflags & crate::game::cod2_combat::DFLAG_NO_KNOCKBACK == 0,
+            knockback,
             attacker: attacker_slot,
             dead_yaw: dead_yaw(host, slot, attacker_slot),
             fatal,
@@ -1151,16 +1165,23 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // `G_SetOrigin` from `ps.origin`, not a shot's rewound `r.currentOrigin`.
     let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
-    let origin = host.cod2().clients[slot]
-        .body
-        .map_or_else(|| get_vec(EsField::POS_TR_BASE), |b| b.ps_origin);
-    let velocity = get_vec(EsField::POS_TR_DELTA);
+    // `player_die` lowers `r.maxs` to 30 only after the callback; `host.die` already has.
+    let (origin, maxs, velocity) = host.cod2().clients[slot].body.map_or_else(
+        || {
+            (
+                get_vec(EsField::POS_TR_BASE),
+                host.client_box(slot).1.into(),
+                get_vec(EsField::POS_TR_DELTA),
+            )
+        },
+        |b| (b.ps_origin, b.maxs, b.velocity),
+    );
     let max_velocity = match host.cvars.get("g_clonePlayerMaxVelocity") {
         "" => crate::game::cod2_corpse::MAX_VELOCITY,
         v => super::cvar::atof(v),
     };
     if let Some(body) = host.bodies.body_mut(number) {
-        crate::game::cod2_corpse::launch(body, origin, velocity, now, max_velocity, p);
+        crate::game::cod2_corpse::launch(body, origin, velocity, now, max_velocity, maxs, p);
     }
     Ok(Value::Entity(host.ents.spawn_body(cx, number)))
 }

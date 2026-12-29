@@ -2560,10 +2560,7 @@ impl Cod2Level {
         fatal: bool,
         dead_yaw: i32,
     ) {
-        let g_knockback = match self.rt.host.cvars.get("g_knockback") {
-            "" => 1000.0,
-            v => crate::game::builtins::cvar::atof(v),
-        };
+        let g_knockback = crate::game::builtins::cod2::g_knockback(&self.rt.host);
         let now = self.level_time();
         let Some(p) = self.players.get_mut(slot).and_then(Option::as_mut) else {
             return;
@@ -2610,11 +2607,11 @@ impl Cod2Level {
         } else {
             pm_type::DEAD
         };
-        p.ps.maxs.z = 30.0;
         // The dead look level, (0, view yaw, 0) (cod2-killcam.md 5). A `setPlayerAngles` since the
         // last cmd, which sets them whole, is not kept apart.
         if !was_dead {
             p.ps.view_angles = [0.0, p.ps.view_angles[1], 0.0];
+            p.contents = vcod_common::movetrace::CONTENTS_CORPSE;
         }
         p.dead_yaw = dead_yaw;
         p.died_at = now;
