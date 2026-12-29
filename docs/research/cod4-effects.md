@@ -357,8 +357,8 @@ does the same, so the explode plays.
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
-  list compiles them; the lighting fraction (19) is applied, the sort order is
-  not. The distance fades (section 18) and collision against the
+  list compiles them; the lighting fraction (19) and the sort order (20) are
+  applied. The distance fades (section 18) and collision against the
   world (2.1) are.
 
 ### 9.1 Model elements' axes
@@ -1635,4 +1635,42 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   `render_pins::an_effects_light_is_retails` holds ten points of mp_crash to what a
   retail client had packed for the effects it played there. The smoke grenade's
   cloud in crash_smoke lay in the shade (88, 80, 64): its picture's brightest mean
-  went from 195 to 168, retail's is 147.
+  went from 195 to 168, and to 160 with the order of 20; retail's is 147.
+
+## 20. The order effects draw in
+
+- **Within an effect** (0x49fe80, 0x49fdd0, as its new elements spawn). Each is
+  put into the effect's list by its elem def's sort order (byte 248), the lower
+  first; among equals before the first one that is no farther from the camera
+  than itself at that time (0x49fbe0, 0x49fd00). Elements above type 3 are
+  passed over, one without a visual ends the search. VERIFIED (the
+  instructions). So the list is in order of sort, then far to near at the spawn.
+- **Between effects** (0x49fa00, once a frame before the draw, 0x5fb0f9): an
+  insertion sort of the ring of active effects (0x115d100 +0x1bc) by the squared
+  distance of the effect's origin (+0x54) to the camera, far first. Within a
+  ten thousandth (0.9999 and 1.0001 at 0x70b780, 0x70b778) two effects of one
+  owner (the word at +0x14) go by the byte at +0x1b, the lower first; two of
+  different owners stay as they were, the older first. VERIFIED (the
+  instructions).
+- **The effect's byte.** A runner's child (0x4a2670, element type 10 alone) takes
+  the runner's sort order (0x4a1f13) and its owner. Any other effect is its own
+  owner and has 0xff, which the first comparison turns into the mean of its
+  elements' sort orders without the runners', at most 254 (0x49f9a0). VERIFIED
+  (the instructions; retail's memory showed `small_vehicle_explosion` at 7 and
+  the `grenadeexp_concrete_1` it starts at 1, one owner, one origin).
+- **The draw** (0x498ec0). Effect by effect in that order: its sprites (the list
+  at +8), then the list at +0xc; after all effects, their trails. VERIFIED.
+- **Materials.** A code mesh (0x61a570) goes to list 13 with sort key 48, to 14
+  with 24, else to 12, and a cloud (0x61a7b3) by the same rule. Only list 12 is
+  sorted by the draw-surf key (0x5fa4d8); the lists are merged by sort key
+  (0x5fa5a3). VERIFIED. So key 48, which nearly all stock sprites have, keeps the
+  order above whatever the material, the clouds and flares of key 43 lie under
+  it, and the `_sort` sparks of key 58 over it.
+- vcod: `FxSystem::build_quads`, `cod4_groups`; the renderer's stable sort by
+  material sort does the rest. It differs in three ways: equal sprites of one
+  effect go far to near by the frame's distances, not the spawn's; a looping
+  element's spawns count as one effect by name and place (`instance_of`), as they
+  are one in retail; and a tracer stands among the effects by its distance, as
+  where retail draws it was not read. CoD1 and CoD2 order in their own ways.
+- What it changed: a grenade's and a car's fireball stay white-hot over the smoke
+  they start, as in retail's pictures of crash_blasts.

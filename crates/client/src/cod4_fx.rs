@@ -447,6 +447,7 @@ fn emitter(
     grid: (u32, u32),
     d: &ElemDef,
     e: &vcod_cod4::assets::fx::FxElem,
+    effect_sort: u8,
 ) -> crate::fx::efx::Emitter {
     let range_i = |r| {
         let (a, b) = range_ms(r);
@@ -465,6 +466,7 @@ fn emitter(
     }
     em.cod4 = true;
     em.light_frac = f32::from(d.lighting_frac) / 255.0;
+    em.sort_order = [d.sort_order, effect_sort];
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
@@ -501,6 +503,17 @@ pub fn convert(a: &Assets, fx: &Fx) -> (Effect, Vec<&'static str>) {
     (p.full, p.gaps)
 }
 
+/// 0x49f9a0: the mean of the elements' sort orders, the runners' left out, at most 254.
+fn mean_sort_order(fx: &Fx) -> u8 {
+    let of = |e| {
+        let d = ElemDef::of(e);
+        (d.elem_type != Some(ElemType::Runner)).then_some(u32::from(d.sort_order))
+    };
+    let orders: Vec<u32> = fx.elems.iter().filter_map(of).collect();
+    let mean = orders.iter().sum::<u32>() / orders.len().max(1) as u32;
+    mean.min(254) as u8
+}
+
 pub fn parts(a: &Assets, fx: &Fx) -> Parts {
     let mut out = Parts {
         full: Effect {
@@ -512,6 +525,7 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
         loops: Vec::new(),
         gaps: Vec::new(),
     };
+    let effect_sort = mean_sort_order(fx);
     for (i, (role, e)) in roles(fx).enumerate() {
         // Copies of the one-shot elements of an element's `effectEmitted`, which plays as its own
         // effect; no play of this one spawns them (cod4-effects.md 15).
@@ -521,7 +535,7 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
         let d = ElemDef::of(e);
         match primitive(a, fx, role, &d, i, Looping::Spread) {
             Converted::Primitive(p, grid) => {
-                let em = emitter(a, *p, grid, &d, e);
+                let em = emitter(a, *p, grid, &d, e, effect_sort);
                 if role == Role::OneShot {
                     out.one_shot.emitters.push(em.clone());
                 }
@@ -556,7 +570,7 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
             };
             out.loops.push((
                 Effect {
-                    emitters: vec![emitter(a, *p, grid, &d, e)],
+                    emitters: vec![emitter(a, *p, grid, &d, e, effect_sort)],
                 },
                 spec,
             ));
@@ -2527,7 +2541,7 @@ mod tests {
                 panic!("{name} not converted");
             };
             let effect = Effect {
-                emitters: vec![emitter(&a, *p, grid, &d, e)],
+                emitters: vec![emitter(&a, *p, grid, &d, e, 0)],
             };
             let mut fx = FxSystem::new();
             let at = SpawnAt::Directed {
@@ -2724,6 +2738,51 @@ mod tests {
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
     }
 
+    /// The runner of 1 puts its smoke (1, 2) and debris (10) under the explosion, mean order 7, at
+    /// the same point (cod4-effects.md 20).
+    #[test]
+    fn a_car_explosions_fireball_draws_over_the_smoke_it_starts() {
+        // the first and last places of a material's sprites after `plays` at one spot
+        let ends = |plays: usize, name: &str| {
+            let (mut sim, _) = common_fx()?;
+            let fs = vcod_common::pk3::Pk3Fs::empty();
+            let at = SpawnAt::Directed {
+                pos: Vec3::ZERO,
+                dir: Vec3::Z,
+            };
+            for _ in 0..plays {
+                sim.spawn(&fs, &key("explosions/small_vehicle_explosion"), at, 0.0);
+            }
+            for i in 1..=6 {
+                let now = f64::from(i) * 0.025;
+                sim.step(0.025, now, None);
+                sim.spawn_chained(&fs, now);
+            }
+            let quads = sim.build_quads(Vec3::X * 800.0, Vec3::Y, Vec3::Z, 0.15);
+            let is = |q: &crate::fx::sim::FxQuad| q.shader.contains(name);
+            Some((quads.iter().position(is)?, quads.iter().rposition(is)?))
+        };
+        let (smoke, debris, fire) = (
+            "gfx_smk_white_atlas",
+            "gfx_debris_conc",
+            "gfx_fire_ball_atlas",
+        );
+        let Some(first_smoke) = ends(1, smoke) else {
+            return;
+        };
+        let (first_debris, first_fire) = (ends(1, debris).unwrap(), ends(1, fire).unwrap());
+        assert!(
+            first_smoke.1 < first_debris.0,
+            "{first_smoke:?} {first_debris:?}"
+        );
+        assert!(
+            first_debris.1 < first_fire.0,
+            "{first_debris:?} {first_fire:?}"
+        );
+        // another play's smoke, of another owner, stays over the older fireball
+        assert!(ends(2, fire).unwrap().0 < ends(2, smoke).unwrap().1);
+    }
+
     /// `smoke/smoke_grenade_11sec_mp`'s smoke takes 89 parts of 255 of the light where it starts, five
     /// bits a channel: 88 of 255 is 90 (cod4-effects.md 19).
     #[test]
@@ -2740,7 +2799,8 @@ mod tests {
             sim.spawn_effect_for_test(parts(&a, def).full, at, 0.0);
             sim.step(0.5, 0.5, None);
             let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
-            quads.first().expect("a sprite").rgba
+            let smoke = quads.iter().find(|q| q.rgba[0] < 1.0);
+            smoke.expect("the lit smoke").rgba
         };
         let (plain, dark) = (first(None), first(Some([88, 80, 64])));
         let want = 1.0 + 89.0 / 255.0 * (2.0 * 90.0 / 255.0 - 1.0);

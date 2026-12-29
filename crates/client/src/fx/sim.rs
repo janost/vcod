@@ -282,6 +282,7 @@ struct Particle {
     cod4: bool,
     /// What the light at its effect's start scales the colour by (cod4-effects.md 19).
     lit: Vec3,
+    order: Order,
     /// Its place in CoD1's pool, once it is live ([`Slots`]).
     slot: Option<usize>,
 }
@@ -383,6 +384,8 @@ struct Chain {
     /// `at` is in the bolt's frame, posed on it when the chain falls due
     /// (0x493f40).
     repose: bool,
+    /// The CoD4 runner's owner and sort order, which stands for its effect's own mean (0x4a1f13).
+    runner: Option<(u64, u8)>,
 }
 
 /// A tag an effect was played on, this frame: its origin and its own
@@ -817,6 +820,11 @@ struct SpawnCx {
     peaks: bool,
     /// The light at `at`, for a CoD4 effect with an element that takes some.
     light: Option<[u8; 3]>,
+    /// This play of the effect, and the one whose runner started it, or itself.
+    instance: u64,
+    owner: u64,
+    /// [`Chain::runner`]'s.
+    sort: Option<u8>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -972,6 +980,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     depth: cx.depth + 1,
                     bolt: cx.bolt.map(|(id, _)| id),
                     repose: tag.is_some(),
+                    runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
                 });
             }
             continue;
@@ -1264,6 +1273,13 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             cod2: live,
             cod4: em.cod4,
             lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
+            order: Order {
+                start: spawn_pos(at),
+                instance: cx.instance,
+                owner: cx.owner,
+                effect: cx.sort.unwrap_or(em.sort_order[1]),
+                elem: em.sort_order[0],
+            },
             slot: None,
         };
 
@@ -1469,6 +1485,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: p.bolt,
                     repose: false,
+                    runner: None,
                 });
             }
             p.emit = Some(e);
@@ -1483,6 +1500,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
+                    runner: None,
                 });
             }
         }
@@ -1547,6 +1565,7 @@ fn death_chain(
         depth: p.depth + 1,
         bolt: None,
         repose: false,
+        runner: None,
     });
 }
 
@@ -1638,6 +1657,7 @@ fn update_origin(
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
+                    runner: None,
                 });
             }
             if p.impact_kills {
@@ -1667,6 +1687,30 @@ fn update_origin(
     }
     p.pos = new_pos;
     true
+}
+
+/// What a CoD4 sprite is ordered by (cod4-effects.md 20): its effect's origin, play, owner and
+/// sort order, and its own.
+#[derive(Clone, Copy, Default)]
+struct Order {
+    start: Vec3,
+    instance: u64,
+    owner: u64,
+    effect: u8,
+    elem: u8,
+}
+
+/// What a CoD4 frame draws in one go: `dist2` is the squared distance of the effect's origin.
+struct Group<'a> {
+    dist2: f32,
+    owner: u64,
+    sort: u8,
+    draws: Draws<'a>,
+}
+
+enum Draws<'a> {
+    Sprites(Vec<&'a Particle>),
+    Tracer(FxQuad),
 }
 
 /// Farthest from `cam_pos` first, the order `Renderer::set_fx_quads` draws in.
@@ -1952,6 +1996,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         cod2: None,
         cod4: false,
         lit: Vec3::ONE,
+        order: Order::default(),
         slot: None,
     }
 }
@@ -1975,6 +2020,8 @@ pub struct FxSystem {
     view_brass: Vec3,
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
+    /// Counts [`SpawnCx::instance`].
+    plays: u64,
     /// The CoD4 level's; `None` elsewhere.
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
@@ -2055,6 +2102,7 @@ impl FxSystem {
             view: None,
             view_brass: Vec3::ZERO,
             frustum: None,
+            plays: 0,
             light: None,
             bolts: HashMap::new(),
             rng: Rng::new(0x9E3779B97F4A7C15),
@@ -2269,6 +2317,19 @@ impl FxSystem {
         self.phys_plays.clear();
     }
 
+    /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
+    /// place they are one play.
+    fn instance_of(&mut self, path: &str, at: SpawnAt) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let Some((effect, _)) = path.rsplit_once('#') else {
+            self.plays += 1;
+            return self.plays;
+        };
+        let mut h = DefaultHasher::new();
+        (effect, spawn_pos(at).to_array().map(f32::to_bits)).hash(&mut h);
+        h.finish() | 1 << 63
+    }
+
     /// The light at `at`, when an element of `effect` takes some.
     fn light_on(&self, effect: &Effect, at: SpawnAt) -> Option<[u8; 3]> {
         let light = self.light.as_ref()?;
@@ -2379,7 +2440,7 @@ impl FxSystem {
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2438,7 +2499,7 @@ impl FxSystem {
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
         if !marks {
@@ -2467,11 +2528,13 @@ impl FxSystem {
         depth: u8,
         bolt: Option<Bolt>,
         cull_from: Option<Vec3>,
+        runner: Option<(u64, u8)>,
     ) -> Vec<FxSound> {
         if depth > MAX_CHAIN_DEPTH {
             return Vec::new();
         }
         self.ensure_cached(fs, path);
+        let instance = self.instance_of(path, at);
         let effect = self.cache.get(path).and_then(Option::as_ref);
         let cx = SpawnCx {
             at,
@@ -2481,6 +2544,9 @@ impl FxSystem {
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
             light: effect.and_then(|e| self.light_on(e, at)),
+            instance,
+            owner: runner.map_or(instance, |(owner, _)| owner),
+            sort: runner.map(|(_, sort)| sort),
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2550,7 +2616,8 @@ impl FxSystem {
                 };
                 c.at = f.carry(c.at, true);
             }
-            sounds.extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None));
+            sounds
+                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.runner));
         }
         sounds
     }
@@ -2650,6 +2717,9 @@ impl FxSystem {
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
             light: self.light_on(&effect, at),
+            instance: 0,
+            owner: 0,
+            sort: None,
             depth: 0,
             bolt: None,
         };
@@ -2748,6 +2818,26 @@ impl FxSystem {
         now: f64,
     ) -> Vec<FxQuad> {
         let mut out = Vec::new();
+        let cam_fwd = cam_up.cross(cam_right);
+        if self.particles.iter().any(|p| p.cod4) {
+            let mut tracers = Vec::new();
+            for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
+                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut tracers);
+            }
+            for g in self.cod4_groups(cam_pos, now, tracers) {
+                match g.draws {
+                    Draws::Sprites(ps) => {
+                        push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
+                    }
+                    Draws::Tracer(q) => out.push(q),
+                }
+            }
+            // The trails of every effect come after all sprites (0x498f96).
+            for (_, t) in &self.trails {
+                t.quads(now, cam_pos, &mut out);
+            }
+            return out;
+        }
         push_quads(
             &self.particles,
             &self.bolts,
@@ -2757,7 +2847,6 @@ impl FxSystem {
             now,
             &mut out,
         );
-        let cam_fwd = cam_up.cross(cam_right);
         for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
             t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut out);
         }
@@ -2765,6 +2854,57 @@ impl FxSystem {
             t.quads(now, cam_pos, &mut out);
         }
         sort_back_to_front(&mut out, cam_pos);
+        out
+    }
+
+    /// A CoD4 frame's effects in draw order, each one's sprites by sort order, then far to near
+    /// (cod4-effects.md 20). A tracer stands among them by its distance.
+    fn cod4_groups(&self, eye: Vec3, now: f64, tracers: Vec<FxQuad>) -> Vec<Group<'_>> {
+        let mut at: HashMap<u64, usize> = HashMap::new();
+        let mut found: Vec<Group> = Vec::new();
+        for p in self.particles.iter().filter(|p| live(p, now)) {
+            let o = p.order;
+            let i = *at.entry(o.instance).or_insert_with(|| {
+                let bolt = p.bolt.and_then(|b| self.bolts.get(&b));
+                found.push(Group {
+                    dist2: bolt.map_or(o.start, |f| f.origin).distance_squared(eye),
+                    owner: o.owner,
+                    sort: o.effect,
+                    draws: Draws::Sprites(Vec::new()),
+                });
+                found.len() - 1
+            });
+            if let Draws::Sprites(ps) = &mut found[i].draws {
+                ps.push(p);
+            }
+        }
+        for g in &mut found {
+            if let Draws::Sprites(ps) = &mut g.draws {
+                ps.sort_by_cached_key(|p| {
+                    let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
+                    // non-negative floats order as their bits
+                    (
+                        p.order.elem,
+                        std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
+                    )
+                });
+            }
+        }
+        found.extend(tracers.into_iter().map(|q| Group {
+            dist2: quad_center(&q).distance_squared(eye),
+            owner: 0,
+            sort: 0,
+            draws: Draws::Tracer(q),
+        }));
+        // 0x49fa00's insertion, far to near; within a ten thousandth one owner's by sort order.
+        let mut out: Vec<Group> = Vec::with_capacity(found.len());
+        for g in found {
+            let i = out.iter().rposition(|h| {
+                let level = h.dist2 < g.dist2 * 1.0001;
+                h.dist2 >= g.dist2 * 0.9999 && !(level && h.owner == g.owner && g.sort < h.sort)
+            });
+            out.insert(i.map_or(0, |i| i + 1), g);
+        }
         out
     }
 
