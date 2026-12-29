@@ -5,6 +5,7 @@ use vcod_common::net::Msec;
 
 use vcod_cod4::hud as h;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 use vcod_common::localize::Localized;
 
 use super::assets::Loaded;
@@ -38,31 +39,32 @@ impl Cod4Hud {
         let Some(snap) = s.client().snapshots.last() else {
             return g;
         };
-        let u = |name: &str| snap.ps.get(name).unwrap_or(0);
+        let u = |w: usize| snap.ps.word(w);
         // The time left: configstring 11, `setGameEndTime`'s
         // level time (`CG_ParseGameEndTime`), against the snapshot's.
         let end = vcod_common::text::atoi(&self.configstring(s, CS_GAME_END_TIME));
         g.time_left = Some((Msec::from_raw(end) - snap.server_time) / 1000);
         g.scoreboard = self.scoreboard_fade(snap, now).is_some();
         g.killcam = in_killcam(snap);
-        g.dead = u("pm_type") >= PM_DEAD;
-        g.intermission = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION;
-        g.following = u("otherFlags") & 2 != 0;
-        g.selecting_location = u("locationSelectionInfo") != 0;
-        g.night_vision = crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off);
+        g.dead = u(ps_word!("pm_type")) >= PM_DEAD;
+        g.intermission = u(ps_word!("pm_type")) == h::PM_INTERMISSION;
+        g.following = u(ps_word!("otherFlags")) & 2 != 0;
+        g.selecting_location = u(ps_word!("locationSelectionInfo")) != 0;
+        let weap_flags = u(ps_word!("weapFlags"));
+        g.night_vision = crate::cod4_look::night_vision(weap_flags, s.night_vision_off);
         // `CG_GetPlayerClipAmmoCount`: the held weapon's clip slot.
         if let (Some(l), Some(gs)) = (self.loaded.as_ref().and_then(|l| l.as_ref()), s.gamestate())
         {
             let list = crate::play::cod4::weapon_list(gs);
             let slots = l.ammo_slots(&list);
-            let w = u("weapon") as usize;
+            let w = u(ps_word!("weapon")) as usize;
             if let Some(&(_, clip)) = w.checked_sub(1).and_then(|i| slots.get(i)) {
                 g.clip_ammo = snap.ps.ammoclip.get(clip).copied().unwrap_or(0);
             }
         }
         g.action_slots = std::array::from_fn(|k| action_slot(s, snap, k).usable);
         (g.flashbanged, g.scoped) = self.flashed_and_scoped(s, now);
-        if u("weapFlags") & 0x80 != 0 {
+        if weap_flags & 0x80 != 0 {
             g.fade_dpad = 0.0;
         }
         g
@@ -75,7 +77,7 @@ impl Cod4Hud {
             .client()
             .snapshots
             .last()
-            .is_some_and(|x| x.ps.word(vcod_cod4::ps_word!("pm_type")) == h::PM_INTERMISSION);
+            .is_some_and(|x| x.ps.word(ps_word!("pm_type")) == h::PM_INTERMISSION);
         HudEnv {
             hud: self,
             s,
@@ -213,15 +215,13 @@ pub(super) struct ActionSlot {
 /// or a held primary has an alt mode; a night vision slot always is, active while the goggles are
 /// on.
 pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionSlot {
-    use crate::play::cod4_input::{holds, slot_kind};
+    use crate::play::cod4_input::{held_words, holds, slot_kind};
     let ps = &snap.ps;
-    let u = |n: &str| ps.get(n).unwrap_or(0);
-    let held: [u32; 4] = std::array::from_fn(|i| u(&format!("weapons[{i}]")));
     let selected = s.input.weapons().0;
-    match u(&format!("actionSlotType[{k}]")) {
+    match ps.word(ps_word!(4 "actionSlotType")[k]) {
         slot_kind::WEAPON => {
-            let w = u(&format!("actionSlotParam[{k}]")) as u8;
-            let usable = w != 0 && holds(held, w);
+            let w = ps.word(ps_word!(4 "actionSlotParam")[k]) as u8;
+            let usable = holds(held_words(ps), w);
             ActionSlot {
                 usable,
                 active: w != 0 && w == selected,
@@ -240,7 +240,10 @@ pub(super) fn action_slot(s: &Cod4Session, snap: &Snapshot, k: usize) -> ActionS
         }
         slot_kind::NIGHT_VISION => ActionSlot {
             usable: true,
-            active: crate::cod4_look::night_vision(u("weapFlags"), s.night_vision_off),
+            active: crate::cod4_look::night_vision(
+                ps.word(ps_word!("weapFlags")),
+                s.night_vision_off,
+            ),
             weapon: 0,
             night_vision: true,
         },

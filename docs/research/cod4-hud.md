@@ -674,7 +674,7 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
 
 - **Sprite** (`iw3mp.exe` 0x43a190..0x43a2b4). An element of type 13 whose lerped colour has an alpha (0x40d500), with no offscreen material (+0x44) and a material (+0x40), adds a sprite at `(x, y, z)` (+4, +8, +0xc) in that colour. Its radius is the element's height as 0x4392b0 gives it, or with `value` (+0x78) above 0 that height times 0.0043 (0x70ba60, flags 3, the constant-size sprite). VERIFIED (the code). The height scales from `fromHeight` over `scaleTime`. INFERRED.
 - An element with an offscreen material (`setWaypoint(true, material)`) draws in the 2D pass instead, clamped to the screen's edges with a pointer. INFERRED. vcod draws them (16.3).
-- vcod draws the sprites under the 2D HUD on CoD2's camera-facing quad (`Cod4Hud::world_quads`, `cod2_world_hud::WorldView`).
+- vcod: `Cod4Hud::waypoints`, in the scene (17.3).
 - vcod-server spawns a script `trigger_radius` with its radius and height (`spawn(classname, origin, flags, radius, height)`) and runs `G_TouchTriggers` after each cmd's events, so `detectIconWaiter` sees the touch. INFERRED (`ClientThink_real`).
 - Live on vcod-server: a player on Assault, the class changed in the grace period to `offline_class2_mp` (Bomb Squad, UAV Jammer, Dead Silence, client state perks 0x901), the stock `_weapons::claymoreDetectionTrigger("axis")` laid where he stands. The stock `showHeadIcon` raises his `waypoint_bombsquad`, and backed off 1.5 s it draws ahead on the screen. VERIFIED (the gate in 16.1).
 
@@ -710,7 +710,7 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
 
   The pointer's name is the string at 0x6cbe5c, pushed at 0x43ed1f. VERIFIED. The 1.7 draw reads the corner dvars at 0x43966e and 0x439681 and warns `targetEnt %i not in snapshot` at 0x439c26. VERIFIED (the reads and the push).
 - **Projection** (`iw3mp.exe` 0x439320). A point ahead (depth along the view at least 0) lands at `size / 2 * (1 - (left, up) / tanHalfFov / depth)`. One behind takes `(-left, -up)`; an axis under the float 0.001 at 0x70b278 is replaced by 0.001, and both under it give twice the window's height down; then the pair is multiplied by the width until x clears it and by the height until y does (0x439358..0x4394ab). VERIFIED (the disassembly). The edge clamp is 0x439510 (the corner dvar reads above sit in it). VERIFIED (the call at 0x439cda). Gates: `cod4_waypoints`' unit pins and the live gate below.
-- No stock 1.7 script passes `setWaypoint` an offscreen material (`_objpoints::createTeamObjpoint` passes `true` alone). VERIFIED (rawfiles). So the gate runs a probe gsc: `crates/cod4/tests/fixtures/gsc/offscreen_waypoint` gives each player a client waypoint 2000 units behind him, 64 up.
+- `_gameobjects.gsc` (a carried or defended objective's icon) and `koth.gsc` pass `setWaypoint` an offscreen material, a `2d` one (17.3); `_objpoints::createTeamObjpoint` passes `true` alone. VERIFIED (rawfiles). The gate runs a probe gsc: `crates/cod4/tests/fixtures/gsc/offscreen_waypoint` gives each player a client waypoint 2000 units behind him, 64 up.
 - Gate `play::cod4::tests::live_view::cod4_live_offscreen_waypoint_sits_on_the_edge_with_its_pointer` (vcod-server under the probe: the icon at the top edge's padding, 0.9 of 36 at 2000 units, the pointer over it).
 
 ### 16.4 The death icons
@@ -761,8 +761,23 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
 - **Calls.** `CG_PlayerSprites` (`iw3mp.exe` 0x444a90) runs for each `ET_PLAYER` entity of the snapshot (0x444c10) out of the scene's build (0x5fb091), with no test of `hud_drawHud`, and queues world sprites through 0x444960. VERIFIED (the code). Both the player's and the viewed client's client info must be valid. VERIFIED.
 - **The rules are CoD2's** (cod2-hud.md 19): `iHeadIcon` n (entity +0x15c) draws the material that configstring 2266 + n names, when `iHeadIconTeam` (+0x160) is 0 or the viewer's team, or the viewer is on team 3. Over it stands one of these, in this order: `headiconyouinkillcam` over our own body (entity number `cg.clientNum`) while `cg.inKillCam`, `headicondisconnected` for `eFlags` 0x80, `headicontalkballoon`, 5 lower, for `eFlags` 0x200000 on a teammate or for a viewer on team 3. VERIFIED (0x444aec..0x444c03).
 - **Place and size.** 21 over `j_head`, else 82 over the lerped origin, raised by the head icon's size plus 16; the radius is the size dvar plus 10, for the killcam's sign times 0.0043 of the screen's height whatever the distance. The followed player has none in first person (`otherFlags` & 6). VERIFIED (0x444960..0x444a68).
-- **Depth.** `headiconyouinkillcam` and `headicondisconnected` test no depth (state word 1 is 2), `headicontalkballoon` does (0xc, less or equal), in `localized_common_mp`. VERIFIED (the materials). vcod draws all of them on the 2D layer, so a talk balloon shows through a wall, and none takes the vision set or the depth of field, which retail's do as part of the scene (the killcam's sign on mp_crash is 223 92 79 in retail and 220 52 31 here). VERIFIED (pictures of one demo in both clients).
-- vcod: `Cod4Hud::signs` and `cod2_world_hud::Signs`, one copy for both games.
+- vcod: `Cod4Hud::signs` and `cod2_world_hud::Signs`, one copy for both games; CoD4's draw in the scene (17.3), CoD2's on the 2D layer (cod2-hud.md 19.1).
+
+### 17.3 Sprites in the scene
+
+- **The queue.** The signs (17.2), then the waypoints without an offscreen material (16.2, 0x5fb099), fill one list of 96 (0x115c480) while the scene is built, before the effects are sorted (0x5fb0f9). 0x499030 turns it into code meshes ahead of the beams and the effects, with no test of `fx_draw`. VERIFIED (the instructions).
+- **Order.** A code mesh keeps its place in the queue under sort key 48 and is sorted by any other key (cod4-effects.md 20). So a sign or waypoint of key 48 lies under every effect of key 48, `headiconyouinkillcam` (59) and `headicon_american` (57) over them. VERIFIED (the zone, the instructions).
+- **After it.** The depth of field, the glow and the vision set's film take the sprites as they take the scene. VERIFIED (pictures of one demo in both clients: `objpoint_b`'s orange ring is pale yellow under mp_crash's set and white under mp_cargoship's).
+- **Fog.** `effect` materials (the signs, `headicon_*`) fog as an effect does, `effect_nofog` ones (`objpoint_*`, `headicon_dead`, `waypoint_bombsquad`) do not. VERIFIED (the technique sets, cod4-effects.md 13).
+- **Depth**, by the material's state in `localized_common_mp`, VERIFIED (the zone):
+
+  | Test | Materials |
+  |---|---|
+  | none (2, or 0: always) | `headiconyouinkillcam`, `headicondisconnected`, `headicon_dead`, `headicon_carrier`, `waypoint_defend_headicon`, `objpoint_*`, `waypoint_bombsquad`, `waypoint_airstrike_*`, `_radar_*`, `_heli_*` |
+  | less or equal (0xc) | `headicontalkballoon`, `headicon_american`, `_british`, `_opfor`, `_russian`, `waypoint_bomb_headicon` |
+
+- **No technique 5, no sprite.** 0x61a576 drops a mesh whose set lacks `TECHNIQUE_EMISSIVE`. VERIFIED (the instructions). The `2d` materials have none: `waypoint_capture_*`, `waypoint_defend_*` and their kin, which the scripts give as offscreen materials, and `faction_128_*`, `_friendicons.gsc`'s head icons, which so never show over a head. VERIFIED (the zone; a `faction_128_usmc` waypoint draws nothing in retail).
+- vcod: `Cod4Client::scene_sprites`, quads of the effects' pass put before the effects'. Sprites of one key and one `sort` keep their slots' order; retail's `qsort` (0x43a0e6) leaves them in another.
 
 ## 18. The connect screen
 

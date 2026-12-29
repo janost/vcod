@@ -303,57 +303,52 @@ pub struct HudElem {
 
 impl HudElem {
     pub fn from_wire(w: &delta::HudElem) -> HudElem {
-        let word = |name: &str| {
-            let f = HUDELEM
-                .iter()
-                .find(|f| f.name == name)
-                .unwrap_or_else(|| panic!("no hudelem field {name}"));
-            w.0[f.word()]
-        };
-        let int = |name: &str| word(name) as i32;
-        let float = |name: &str| f32::from_bits(word(name));
-        let rgba = |name: &str| word(name).to_le_bytes();
+        macro_rules! word {
+            ($name:literal) => {
+                w.0[const { delta::word_named(&HUDELEM, $name) }]
+            };
+        }
         HudElem {
-            kind: int("type"),
-            x: float("x"),
-            y: float("y"),
-            z: float("z"),
-            target_ent: int("targetEntNum"),
-            font_scale: float("fontScale"),
-            font: int("font"),
-            align_org: int("alignOrg"),
-            align_screen: int("alignScreen"),
-            color: rgba("color.rgba"),
-            from_color: rgba("fromColor.rgba"),
-            fade_start_time: int("fadeStartTime"),
-            fade_time: int("fadeTime"),
-            label: int("label"),
-            width: int("width"),
-            height: int("height"),
-            material: int("materialIndex"),
-            offscreen_material: int("offscreenMaterialIdx"),
-            from_width: int("fromWidth"),
-            from_height: int("fromHeight"),
-            scale_start_time: int("scaleStartTime"),
-            scale_time: int("scaleTime"),
-            from_x: float("fromX"),
-            from_y: float("fromY"),
-            from_align_org: int("fromAlignOrg"),
-            from_align_screen: int("fromAlignScreen"),
-            move_start_time: int("moveStartTime"),
-            move_time: int("moveTime"),
-            time: int("time"),
-            duration: int("duration"),
-            value: float("value"),
-            text: int("text"),
-            sort: float("sort"),
-            glow_color: rgba("glowColor.rgba"),
-            fx_birth_time: int("fxBirthTime"),
-            fx_letter_time: int("fxLetterTime"),
-            fx_decay_start_time: int("fxDecayStartTime"),
-            fx_decay_duration: int("fxDecayDuration"),
-            sound_id: int("soundID"),
-            flags: int("flags"),
+            kind: word!("type") as i32,
+            x: f32::from_bits(word!("x")),
+            y: f32::from_bits(word!("y")),
+            z: f32::from_bits(word!("z")),
+            target_ent: word!("targetEntNum") as i32,
+            font_scale: f32::from_bits(word!("fontScale")),
+            font: word!("font") as i32,
+            align_org: word!("alignOrg") as i32,
+            align_screen: word!("alignScreen") as i32,
+            color: word!("color.rgba").to_le_bytes(),
+            from_color: word!("fromColor.rgba").to_le_bytes(),
+            fade_start_time: word!("fadeStartTime") as i32,
+            fade_time: word!("fadeTime") as i32,
+            label: word!("label") as i32,
+            width: word!("width") as i32,
+            height: word!("height") as i32,
+            material: word!("materialIndex") as i32,
+            offscreen_material: word!("offscreenMaterialIdx") as i32,
+            from_width: word!("fromWidth") as i32,
+            from_height: word!("fromHeight") as i32,
+            scale_start_time: word!("scaleStartTime") as i32,
+            scale_time: word!("scaleTime") as i32,
+            from_x: f32::from_bits(word!("fromX")),
+            from_y: f32::from_bits(word!("fromY")),
+            from_align_org: word!("fromAlignOrg") as i32,
+            from_align_screen: word!("fromAlignScreen") as i32,
+            move_start_time: word!("moveStartTime") as i32,
+            move_time: word!("moveTime") as i32,
+            time: word!("time") as i32,
+            duration: word!("duration") as i32,
+            value: f32::from_bits(word!("value")),
+            text: word!("text") as i32,
+            sort: f32::from_bits(word!("sort")),
+            glow_color: word!("glowColor.rgba").to_le_bytes(),
+            fx_birth_time: word!("fxBirthTime") as i32,
+            fx_letter_time: word!("fxLetterTime") as i32,
+            fx_decay_start_time: word!("fxDecayStartTime") as i32,
+            fx_decay_duration: word!("fxDecayDuration") as i32,
+            sound_id: word!("soundID") as i32,
+            flags: word!("flags") as i32,
         }
     }
 }
@@ -364,8 +359,8 @@ pub fn hud_elems(ps: &delta::PlayerState) -> Vec<HudElem> {
     ps.hud_archival
         .iter()
         .chain(ps.hud_current.iter())
+        .filter(|e| e.0[const { delta::word_named(&HUDELEM, "type") }] != kind::FREE as u32)
         .map(HudElem::from_wire)
-        .filter(|e| e.kind != kind::FREE)
         .collect()
 }
 
@@ -478,6 +473,8 @@ pub struct HudAssets {
     pub images: HashMap<String, String>,
     /// The materials, lowercased, that blend (SrcAlpha, One).
     pub additive: HashSet<String>,
+    /// The materials a sprite in the scene draws with, lowercased.
+    pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
     pub localize: HashMap<String, String>,
     pub kill_icons: HashMap<String, KillIcon>,
@@ -814,6 +811,9 @@ impl HudAssets {
                     _ => self.additive.remove(&name),
                 };
                 self.images.insert(name, img);
+            }
+            if m.in_scene() {
+                self.in_scene.insert(m.name.to_ascii_lowercase());
             }
         }
         for f in &a.fonts {
