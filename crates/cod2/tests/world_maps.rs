@@ -3,28 +3,11 @@
 //! converted world draws cells and stops a fall at a spawn. Needs
 //! `COD2_DIR`.
 
+use crate::stock::{MAPS, load, spawns};
 use glam::{Mat4, Vec3};
 use vcod_common::mapworld::{LIGHTMAP_SIZE, MapWorld, NO_LIGHTMAP};
 use vcod_common::testing;
 use vcod_common::vis::{Frustum, WorldVis};
-
-const MAPS: [&str; 15] = [
-    "mp_breakout",
-    "mp_brecourt",
-    "mp_burgundy",
-    "mp_carentan",
-    "mp_dawnville",
-    "mp_decoy",
-    "mp_downtown",
-    "mp_farmhouse",
-    "mp_harbor",
-    "mp_leningrad",
-    "mp_matmata",
-    "mp_railyard",
-    "mp_rhine",
-    "mp_toujane",
-    "mp_trainstation",
-];
 
 fn within(first: u32, count: u32, len: usize) -> bool {
     first as u64 + count as u64 <= len as u64
@@ -170,28 +153,13 @@ fn check(map: &str, w: &MapWorld) {
     assert!(w.entities.contains("worldspawn"), "{map}");
 }
 
-/// The spawn origins of the entity text.
-fn spawns(entities: &str) -> Vec<Vec3> {
-    vcod_common::bsp::entity_blocks(entities)
-        .filter(|b| {
-            b.get("classname")
-                .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
-        })
-        .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
-        .map(Vec3::from_array)
-        .collect()
-}
-
 #[test]
 fn stock_maps_convert_to_a_world() {
     let Some(fs) = testing::cod2_fs() else {
         return;
     };
     for map in MAPS {
-        let data = fs
-            .read(&format!("maps/mp/{map}.d3dbsp"))
-            .unwrap_or_else(|| panic!("{map} not in the iwds"));
-        let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap_or_else(|e| panic!("{map}: {e:#}"));
+        let (b, data) = load(&fs, map);
         let w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         check(map, &w);
 
@@ -240,8 +208,7 @@ fn the_frustum_culls_soups_from_the_spawns() {
         return;
     };
     for map in MAPS {
-        let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
-        let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
+        let (b, data) = load(&fs, map);
         let w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let vis = WorldVis::build(&w);
         let (mut soups, mut views) = (0usize, 0usize);
@@ -286,8 +253,7 @@ fn cell_walks_side_by_side() {
         None => MAPS.to_vec(),
     };
     for map in maps {
-        let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
-        let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
+        let (b, data) = load(&fs, map);
         let mut w = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let queued = WorldVis::build(&w);
         w.portals_only = false;
@@ -384,8 +350,7 @@ fn the_games_world_collides_and_sees_as_the_whole_one() {
         return;
     };
     for map in MAPS {
-        let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
-        let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
+        let (b, data) = load(&fs, map);
         let whole = vcod_cod2::world::from_bsp(&b, &data).unwrap();
         let game = vcod_cod2::world::game_world(&b);
         assert!(game.verts.is_empty() && game.lightmap_basis.is_empty());

@@ -610,7 +610,7 @@ impl App {
             let k = console::scale(self.shell.cvar_f32("con_scale"), h);
             hud_quads.extend(self.console.build(w, h, k, elapsed.as_millis() as u64));
         }
-        if crate::scene_only() {
+        if crate::scene_only() == Some(true) {
             hud_quads.clear();
         }
         frame_digest::hud(&hud_quads);

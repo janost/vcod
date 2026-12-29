@@ -1008,7 +1008,8 @@ replays the probe.
   three (VERIFIED). Every stock UO shader script parses without a warning
   (VERIFIED, `cod11-shader-scripts.md` 3).
 - **Effects.** 768 `fx/` and 970 `lofx/` files, the latter a new low-detail
-  tree; vcod's efx parser reads all 1738 (VERIFIED). No string `lofx` is
+  tree; vcod's efx parser reads all 1738 (VERIFIED), seven of `lofx/`
+  cut short as retail would (`efx-grammar.md` R12). No string `lofx` is
   in `CoDUOMP.exe`, `CoDUOSP.exe` or any of the install's cgame, game and
   ui modules, whose one effect path format is `fx/%s` (cgame 0x30076e04)
   (VERIFIED, a strings search). So nothing loads the tree (INFERRED). New: a `CameraShake`
@@ -1696,7 +1697,7 @@ The cgame side, `uo_cgame_mp_x86.dll`:
   Otherwise it is 1.1's `CG_SpawnTracer` (efx-grammar.md R8) with the local
   entity's 0x20 flag. 1.5's spawn (0x3003a680) discards the length (`fstp
   st(0)` at 0x3003a6dc) and 1.1's reads none (VERIFIED (the instructions)). vcod:
-  `fx::sim::TracerRules`, set per frame on a UO connection.
+  `fx::sim::UoRules`, set per frame on a UO connection.
 - **A player's round.** `CG_CalcMuzzlePoint` (0x30048b60) is 1.1's
   (`cod11-events-and-fx.md` 6): the shooter's `tag_flash`, else `trBase`
   plus the stance's `bg_viewheight`; for the ridden body `ps.origin` plus
@@ -4701,6 +4702,36 @@ replay these steps.
 ## 27. `script_idnumber` on a brush reads 0
 
 VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawnint_uo_ab`): a `bas` base's wall brushes carry `"script_idnumber" "foo"`, and the field reads 0, defined, as `strtol` leaves it.
+
+## 28. The eye above water
+
+`uo_cgame_mp_x86.dll`, VERIFIED (the instructions, the constants' bytes):
+
+- `CG_CalcViewValues` (0x30041a30) lifts the eye out of water at 0x30041cdc,
+  after the first-person offsets, the vehicle's view and the turret's, and
+  before the refdef's axis and field of view. The intermission's arm returned
+  at 0x30041b1c. `pm_type` 2 (noclip) skips the step.
+- The test is `CG_PointContents` (0x30035420, mask 0x20, no entity passed)
+  8 below the eye (0x3007be08). So an eye up to 8 above the water is lifted
+  too.
+- Then `CG_Trace` (0x30035310, mask 0x20) drops a box of -8..8 (0x30085ed4,
+  0x30085ee0) from 200 above the eye (0x3007bf44) to that point. A fraction
+  under 1 puts the eye at the trace's end: 8 above the surface. Only water is
+  in the mask, so a roof or a bridge between the two does not count. Where the
+  box starts in water, the trace ends at its start and the eye goes up 200.
+- What is drawn off the eye goes with it: the view weapon, the crosshair's
+  name scan (0x3001a4d9 reads the same refdef origin). The rounds do not: the
+  server fires from the player's own eye.
+- 1.1's (0x300333b0) and 1.5's cgame test water for the field of view alone
+  (1.1 0x30032f52 and 0x30032fa5, 1.5 0x300345f2 and 0x30034645); neither
+  moves the eye.
+
+- VERIFIED (retail server, `enfield_mp` on mp_italy's shore, feet at z -466
+  under water at -412): the player dies on the spot, `MOD_WATER`, damage 200,
+  though his eye is 6 above the water. So the lift is mostly a spectator's
+  and a dead player's.
+
+vcod: `play::view::above_water`.
 
 ## Tools
 

@@ -71,6 +71,10 @@ pub struct VmProfile {
     /// A script function runs on a freed entity and on an array (here with no `self`); else each
     /// `is not an object` (`probe_undef_ops`).
     pub loose_receivers: bool,
+    /// A freed entity is script's `removed entity`: its fields read undefined and raise nothing,
+    /// and its own threads run on; else the read raises and the threads end. Retail CoD2 does it
+    /// too, vcod's does not yet (cod4-gsc.md 11.1).
+    pub removed_entities: bool,
     /// How `==`, `!=` and `waittillmatch` round the difference of two numbers
     /// (live, `probe_eq_tol`).
     pub number_eq: NumberEq,
@@ -102,6 +106,7 @@ impl VmProfile {
         endons_end_with_call: false,
         errors_return: false,
         loose_receivers: false,
+        removed_entities: false,
         number_eq: NumberEq::Kept,
         eq_pairs: EqPairs::Text,
         nan_ne: false,
@@ -135,6 +140,7 @@ impl VmProfile {
         endons_end_with_call: false,
         errors_return: false,
         loose_receivers: true,
+        removed_entities: false,
         number_eq: NumberEq::Stored,
         eq_pairs: EqPairs::OneType,
         nan_ne: true,
@@ -143,11 +149,12 @@ impl VmProfile {
     };
 
     /// CoD2's rules until a retail probe says otherwise (docs/research/cod4-gsc.md 4), but for the
-    /// frame-counted `wait`, the call-scoped `endon` and a vector's `==`.
+    /// frame-counted `wait`, the call-scoped `endon`, `removed entity` and a vector's `==`.
     pub const COD4: VmProfile = VmProfile {
         dialect: Dialect::Cod4,
         frame_waits: true,
         endons_end_with_call: true,
+        removed_entities: true,
         eq_pairs: EqPairs::Spread,
         index_min: -0x7e_8000,
         ..VmProfile::COD2

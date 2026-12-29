@@ -232,7 +232,9 @@ pub(super) fn fx_stage_rgba(
         RgbGen::Identity => [1.0; 3],
         RgbGen::IdentityLighting => [il; 3],
         RgbGen::Vertex | RgbGen::LightingDiffuse => [r * il, g * il, b * il],
-        RgbGen::ExactVertex | RgbGen::LightingPrecalc => [r, g, b],
+        // a sprite's vertex colour is its entity's `shaderRGBA` (grammar doc R4)
+        RgbGen::ExactVertex | RgbGen::LightingPrecalc | RgbGen::Entity => [r, g, b],
+        RgbGen::OneMinusEntity => [1.0 - r, 1.0 - g, 1.0 - b],
         RgbGen::Const(c) => *c,
         RgbGen::ConstLighting(c) => c.map(|x| x * il),
         // a table wave clamps after its identityLight scale; the noise
@@ -394,6 +396,13 @@ impl Renderer {
         }
     }
 
+    /// `names`: the level's effect shaders in the order CoD1's cgame registers
+    /// them. Without this call one sort's sprites keep the caller's order.
+    pub fn set_fx_order(&mut self, names: Vec<String>) {
+        self.level.fx_order = Some(FxOrder::new(&self.shader_lib, &names));
+        self.level.prewarmed.fx_order = Some(names);
+    }
+
     /// What the level built ahead, for the renderer that takes this one's place.
     pub fn take_prewarmed(&mut self) -> Prewarmed {
         std::mem::take(&mut self.level.prewarmed)
@@ -404,6 +413,9 @@ impl Renderer {
     pub fn prewarm_as(&mut self, fs: &Pk3Fs, old: &Prewarmed) {
         self.prewarm_marks(fs, old.marks.iter().map(String::as_str));
         self.prewarm_fx(fs, old.sprites.iter().map(String::as_str));
+        if let Some(names) = &old.fx_order {
+            self.set_fx_order(names.clone());
+        }
     }
 
     /// Images the fx pass holds, loaded or not found.
@@ -412,7 +424,7 @@ impl Renderer {
         self.fx.textures.len()
     }
 
-    /// Quads back to front; `time` in seconds ([`ShaderClock`]). An image that
+    /// Quads in draw order within one shader; `time` in seconds ([`ShaderClock`]). An image that
     /// does not resolve warns once and is cached as `None`.
     pub fn set_fx_quads(&mut self, fs: &dyn AssetSource, quads: Vec<FxQuad>, time: f64) {
         let time = ShaderClock(time);
@@ -424,29 +436,33 @@ impl Renderer {
         }
         let quads = nearest(&quads);
 
-        // By material sort first, as retail's draw list (shader doc 5), back to
-        // front within one. One lookup per run of a shader.
-        let mut sorts: HashMap<&str, f32> = HashMap::new();
-        let mut last: Option<(&str, f32)> = None;
-        let mut order: Vec<(f32, &FxQuad)> = Vec::with_capacity(quads.len());
+        // By material sort first, as retail's draw list (shader doc 5), then by the shader's
+        // place on CoD1. One lookup per run of a shader.
+        let mut keys: HashMap<&str, (f32, u32)> = HashMap::new();
+        let mut last: Option<(&str, (f32, u32))> = None;
+        let mut order: Vec<((f32, u32), &FxQuad)> = Vec::with_capacity(quads.len());
         for quad in quads {
-            let sort = match last {
-                Some((name, sort)) if name == &*quad.shader => sort,
+            let key = match last {
+                Some((name, key)) if name == &*quad.shader => key,
                 _ => {
-                    let sort = *sorts.entry(&*quad.shader).or_insert_with(|| {
-                        fx_material(&self.shader_lib, &quad.shader).map_or(SORT_BLEND, |sh| sh.sort)
+                    let key = *keys.entry(&*quad.shader).or_insert_with(|| {
+                        let sort = fx_material(&self.shader_lib, &quad.shader)
+                            .map_or(SORT_BLEND, |sh| sh.sort);
+                        let fx_order = self.level.fx_order.as_mut();
+                        let place = fx_order.map_or(0, |o| o.place(&self.shader_lib, &quad.shader));
+                        (sort, place)
                     });
-                    last = Some((&*quad.shader, sort));
-                    sort
+                    last = Some((&*quad.shader, key));
+                    key
                 }
             };
-            order.push((sort, quad));
+            order.push((key, quad));
         }
-        order.sort_by(|a, b| a.0.total_cmp(&b.0));
+        order.sort_by(|((s, p), _), ((t, q), _)| s.total_cmp(t).then(p.cmp(q)));
         let mut verts: Vec<FxVert> = Vec::with_capacity(quads.len() * 4);
         let mut runs: Vec<FxRun> = Vec::new();
         let mut rest = &order[..];
-        'runs: while let Some(&(sort, first)) = rest.first() {
+        'runs: while let Some(&((sort, _), first)) = rest.first() {
             let name = &*first.shader;
             let len = rest.iter().take_while(|(_, q)| &*q.shader == name).count();
             let (group, tail) = rest.split_at(len);

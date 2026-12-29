@@ -454,7 +454,7 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
   (`0x55ea2c`). So under a mod the pictures and demos land in the mod's
   folder, else in `main`. VERIFIED (the instructions). vcod's
   `App::gamedir` and `App::cod4_demo_dirs` read the `fs_game` cvar, which
-  the Mods menu and a server's systeminfo set.
+  `--fs-game`, the Mods menu and a server's systeminfo set.
 - `Wrote %s` (`0x7007e4`, `0x60edea`) unless `silent` (VERIFIED), printed
   whether the write took or not: only `silent` is tested behind the writers'
   calls (`0x60edb9..0x60eddc`), VERIFIED (the instructions). A failed
@@ -528,6 +528,9 @@ runs of `tools/retail_shot_diff.sh cod4`).
   console log). The shot tool clears them in memory: `fx_draw`'s pointer is at
   0x110ceac, `cg_draw2D`'s at 0x74a8bc (the store at 0x43aede), the value at
   +0xc. VERIFIED (both leave the picture).
+- Held by `cl_freezeDemo` in a living player's demo, retail draws `Connection
+  Interrupted` and its icon. Under `cl_avidemo` in the same demo it does not.
+  VERIFIED (its pictures).
 - `screenshot` runs during the load, because the `wait`s behind `+demo` run out
   there, and it refuses a window that is partly off the screen (`cannot take
   screenshot: game window is partially off-screen`) but still prints `Wrote`.

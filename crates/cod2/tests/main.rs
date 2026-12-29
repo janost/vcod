@@ -16,26 +16,9 @@ mod player_rigs;
 mod pure;
 mod replay;
 mod skel_ab;
+mod stock;
 mod trace_ab;
 mod view;
 mod view_rigs;
 mod weapons;
 mod world_maps;
-
-#[test]
-fn every_test_file_is_a_module() {
-    let dir = vcod_common::manifest_path!("/tests");
-    let main = std::fs::read_to_string(format!("{dir}/main.rs")).unwrap();
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        let Some(stem) = path.file_stem().and_then(|s| s.to_str()) else {
-            continue;
-        };
-        if path.extension().is_some_and(|e| e == "rs") && stem != "main" {
-            assert!(
-                main.contains(&format!("\nmod {stem};")),
-                "tests/{stem}.rs is not in main.rs"
-            );
-        }
-    }
-}

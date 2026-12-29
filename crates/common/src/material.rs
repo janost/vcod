@@ -163,6 +163,9 @@ pub enum RgbGen {
     LightingDiffuse,
     /// `lightingPrecalc` (gen 0xb): the entity's `shaderRGBA` on a model.
     LightingPrecalc,
+    /// The entity's `shaderRGBA`, or white less it (gens 3 and 4).
+    Entity,
+    OneMinusEntity,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -518,7 +521,7 @@ pub struct Material {
     pub phong: Option<PhongLit>,
     /// A CoD2 `vertcol_mul*` decal (`effect_multiply`): the stage multiplies
     /// the framebuffer by `lerp(1, colour * vertex rgb, vertex alpha)`
-    /// (cod2-materials.md 9, "Multiply decal"). Always false on CoD1.
+    /// (cod2-materials.md 9), and CoD2's second adds the fog back.
     pub vertex_multiply: bool,
     /// How a CoD2 model surface takes the map's light. Always
     /// [`ModelLight::None`] on CoD1.

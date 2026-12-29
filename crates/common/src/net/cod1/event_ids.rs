@@ -145,6 +145,20 @@ pub fn event_v1_to_v22(id: i32) -> i32 {
     }
 }
 
+/// `CG_EntityPreEvent`'s cases (1.1 cgame 0x3001e820, UO's table 0x300238b8): an entity's
+/// event the cgame plays off the snapshot ahead of the drawn one.
+pub fn plays_ahead(event: i32) -> bool {
+    matches!(
+        event,
+        EV_FIRE_WEAPON..=EV_EJECT_BRASS
+            | EV_UO_FIRE_WEAPONC
+            | EV_FIRE_WEAPON_MG42..=170
+            | EV_BULLET_HIT_SMALL..=EV_BULLET_HIT_CLIENT_LARGE
+            | EV_UO_BULLET_HIT
+            | EV_EARTHQUAKE
+    )
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -156,6 +170,17 @@ mod tests {
         }
         assert_eq!(event_v1_to_v22(EV_BULLET_HIT_LARGE), 178);
         assert_eq!(event_v1_to_v22(EV_ROCKET_EXPLODE_NOMARKS), 186);
+    }
+
+    /// The two cgames' pre-event tables, each by its own ids.
+    #[test]
+    fn the_events_that_play_ahead_are_the_cgames() {
+        for id in 0..=210 {
+            let v1 = matches!(id, 159..=163 | 168..=170 | 173..=176 | 195);
+            assert_eq!(plays_ahead(id), v1, "1.1 event {id}");
+            let uo = matches!(id, 163..=168 | 173..=175 | 178..=180 | 201);
+            assert_eq!(plays_ahead(event_v22_to_v1(id)), uo, "UO event {id}");
+        }
     }
 
     #[test]

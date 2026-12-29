@@ -39,6 +39,13 @@ const OWNER_SHADER: &str = "gfx/hud/headicon@us_rank1";
 const TALK_SHADER: &str = "headiconTalkBalloon";
 const DISCONNECTED_SHADER: &str = "headiconDisconnected";
 const KILLCAM_SHADER: &str = "headiconYouInKillCam";
+/// What every level's cgame registers, in its order (cgame 0x30020da0).
+pub const FIXED: [&str; 4] = [
+    DISCONNECTED_SHADER,
+    KILLCAM_SHADER,
+    VOICE_SHADER,
+    TALK_SHADER,
+];
 
 /// Whether a viewer on `viewer_team` sees an icon limited to `icon_team`
 /// (0 is everyone). A spectator sees every icon.
@@ -102,17 +109,12 @@ fn distance_scaled(centre: Vec3, eye: Vec3) -> (Vec3, f32) {
 /// Every icon a level may draw over a head or a UO vehicle.
 pub fn level_shaders(p: &Cod1Wire, configstrings: &[String]) -> BTreeSet<String> {
     let announced = announced(configstrings, &p.cs, &[CsRange::HeadIcon]).cloned();
-    [
-        TALK_SHADER,
-        DISCONNECTED_SHADER,
-        KILLCAM_SHADER,
-        VOICE_SHADER,
-    ]
-    .into_iter()
-    .chain(p.is_uo().then_some(OWNER_SHADER))
-    .map(str::to_string)
-    .chain(announced)
-    .collect()
+    FIXED
+        .into_iter()
+        .chain(p.is_uo().then_some(OWNER_SHADER))
+        .map(str::to_string)
+        .chain(announced)
+        .collect()
 }
 
 /// A `RADIUS` sprite at `centre`, texture top-left at the view's top-left.
