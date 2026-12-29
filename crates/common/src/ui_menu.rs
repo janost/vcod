@@ -612,9 +612,7 @@ fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
             }
             "itemdef" => {
                 i += 1;
-                let mut item = parse_item(block(body, &mut i), game, errors);
-                item.rect[0] += menu.rect[0];
-                item.rect[1] += menu.rect[1];
+                let item = parse_item(block(body, &mut i), game, errors);
                 menu.items.push(item);
             }
             // `MenuParse_execKey` (0x40018780) keys on the string's first
@@ -641,7 +639,30 @@ fn parse_menu(body: &[String], game: Game, errors: &mut Vec<String>) -> UiMenu {
             _ => i += 1,
         }
     }
+    // `Menu_PostParse` (0x4000fe30): a fullscreen menu's own rect is dropped.
+    if menu.fullscreen {
+        menu.rect = [0.0, 0.0, 640.0, 480.0];
+    }
+    let [x, y, ..] = menu.rect;
+    let base = menu.window.border_inset();
+    for item in &mut menu.items {
+        let b = base + item.border_inset();
+        item.rect[0] += x + b;
+        item.rect[1] += y + b;
+    }
     menu
+}
+
+impl UiItem {
+    /// What a border moves a window's contents by: its size, 0 without one
+    /// (`Item_SetScreenCoords`, cod11-front-end.md 20.10).
+    pub fn border_inset(&self) -> f32 {
+        if self.border != 0 {
+            self.border_size
+        } else {
+            0.0
+        }
+    }
 }
 
 fn parse_item(tokens: &[String], game: Game, errors: &mut Vec<String>) -> UiItem {
@@ -1095,6 +1116,8 @@ mod tests {
       text "@MENU_JOIN_GAME"
       type 1
       rect 385 190 250 15
+      border 1
+      borderSize 3
       textscale .4
       textaligny 14
       textstyle ITEM_TEXTSTYLE_SHADOWEDMORE
@@ -1142,10 +1165,11 @@ mod tests {
         let bg = &m.items[0];
         assert_eq!(bg.style, WINDOW_STYLE_SHADER);
         assert!(bg.decoration);
-        assert_eq!(bg.rect, [10.0, 20.0, 640.0, 320.0]);
+        // the menu's border moves an item by 2, its own by its size
+        assert_eq!(bg.rect, [12.0, 22.0, 640.0, 320.0]);
         let play = &m.items[1];
         assert_eq!(play.kind, ITEM_TYPE_BUTTON);
-        assert_eq!(play.rect, [395.0, 210.0, 250.0, 15.0]);
+        assert_eq!(play.rect, [400.0, 215.0, 250.0, 15.0]);
         assert_eq!(play.fore, [0.9, 0.9, 0.9, 0.9]);
         assert_eq!((play.text_align_y, play.text_style), (14.0, 6));
         assert_eq!((play.text_font, m.items[2].text_font), (2, 0));
@@ -1343,8 +1367,10 @@ mod tests {
                 .iter()
                 .any(|c| c == &["uiScript", "quit"])
         );
-        // Popups place their items inside their own rect.
-        assert_eq!(yes.rect[0], 204.0 + 44.0);
+        // Popups place their items inside their own rect, past both borders.
+        assert_eq!(yes.rect[0], 204.0 + 44.0 + 2.0);
+        // the file says `rect 1 0`, but a fullscreen menu sits at 0 0
+        assert_eq!((js[0].fullscreen, js[0].rect[0]), (true, 0.0));
     }
 
     #[test]
@@ -1370,7 +1396,7 @@ mod tests {
             .iter()
             .find(|i| i.feeder == Some(FEEDER_ALLMAPS))
             .unwrap();
-        assert_eq!(list.rect, [403.0, 273.0, 192.0, 130.0]);
+        assert_eq!(list.rect, [404.0, 274.0, 192.0, 130.0]);
     }
 
     #[test]
