@@ -1279,6 +1279,23 @@ mod tests {
             &|_| SkinDraw::default(),
             MAX_PROP_VERTS,
         );
+        assert!(props.verts.iter().all(|v| v.color[3] == 255), "rgb None");
+        let constant = |_: &str| SkinDraw {
+            rgb: Some(RgbGen::ConstLighting([0.4, 0.3, 0.1])),
+            ..SkinDraw::default()
+        };
+        let tinted = build_with(
+            &Placed::load_drawn(&fs, ents),
+            None,
+            &constant,
+            MAX_PROP_VERTS,
+        );
+        let byte = static_light::precalc_byte;
+        let want = [byte(0.4), byte(0.3), byte(0.1), 0];
+        assert!(
+            tinted.verts.iter().all(|v| v.color == want),
+            "constLighting"
+        );
         assert_eq!(props.bounds.len(), 1);
         let (lo, hi) = props.bounds[0];
         assert!(
