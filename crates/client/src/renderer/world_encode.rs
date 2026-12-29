@@ -815,6 +815,56 @@ impl Renderer {
         mark_draws
     }
 
+    /// The CoD2 point lights on the opaque world, over the layers and marks drawn on it: every
+    /// layer adds its own (cod2-materials.md 9.15).
+    pub(super) fn encode_world_points(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        world: &WorldGpu,
+        world_list: &[WorldItem],
+    ) {
+        let Some(c2) = &world.cod2 else {
+            return;
+        };
+        pass.set_bind_group(0, &self.camera_bg, &[]);
+        pass.set_bind_group(1, &self.tables.group, &[]);
+        pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+        let mut enc = RunEncoder::default();
+        let args = &mut *self.frame_draws.borrow_mut();
+        for &WorldItem { set, draw: i, .. } in world_list {
+            let (ranges, frame_draws, _) = self
+                .world_sets(world)
+                .nth(set)
+                .expect("collected from these sets");
+            let fd = &frame_draws[i as usize];
+            let DrawRef::Stage(sb_idx) = fd.kind else {
+                continue;
+            };
+            let sb = &world.stage_batches[sb_idx as usize];
+            if sb.cod2.is_none_or(|l| l.entry != cod2::LitEntry::Opaque) {
+                continue;
+            }
+            let range = &ranges[fd.src as usize];
+            let key = RunKey {
+                pipeline: c2.points_pipeline(sb.two_sided).clone(),
+                geometry: Geometry::World,
+            };
+            let a = Args {
+                index_count: range.count,
+                instance_count: 1,
+                first_index: range.first,
+                base_vertex: 0,
+                first_instance: world.record(set, sb_idx),
+            };
+            enc.draw(pass, args, &world.geometry(), (&key, DrawKind::World), a);
+        }
+        enc.break_run(pass, args);
+        tally(&self.census, |c| {
+            c.bind_groups += 2;
+            *c += enc.census;
+        });
+    }
+
     /// The dlight runs of `set`'s `batch`, under the set's camera, which the
     /// caller has bound. Leaves the dlight pipelines, groups 1 to 3, vertex
     /// slot 1 and the dlight indices bound; returns its draws.
