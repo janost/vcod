@@ -2,7 +2,7 @@
 //! steps it, and flattens it into [`FxQuad`]/[`FxLight`] data. No wgpu, no
 //! wire knowledge. Engine semantics: `docs/research/efx-grammar.md`, R1 to R10.
 
-use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3};
+use crate::fx::efx::{self, Effect, Emitter, Kind, R1, R3, Ramp, RampMode};
 use crate::fx::{cod2, cod2_cloud, cod2_tracer, cod4_trail};
 use crate::marks::MarkRequest;
 use glam::Vec3;
@@ -215,6 +215,8 @@ struct Particle {
     alpha1: f32,
     rgb0: Vec3,
     rgb1: Vec3,
+    /// By [`Ramped`].
+    ramps: [LiveRamp; 5],
     /// `useAlpha`: the alpha curve rides the vertex alpha; without it the
     /// curve scales the vertex rgb and the alpha byte is 255 (CoDMP.exe
     /// 0x48e92c..0x48e9a8).
@@ -294,6 +296,11 @@ impl Particle {
     /// Seconds since the spawn, off the f64 clock so it stays exact.
     fn age(&self, now: f64) -> f32 {
         (now - self.spawn) as f32
+    }
+
+    /// How far `channel` is from its start to its end, `t` through the life.
+    fn ramp(&self, channel: Ramped, t: f32) -> f32 {
+        self.ramps[channel as usize].at(t, self.life * 1000.0)
     }
 
     /// How far through its life the particle is, 0 to 1.
@@ -527,18 +534,91 @@ fn sample_r3(rng: &mut Rng, r: R3) -> Vec3 {
     )
 }
 
-/// Non-animating curves collapse onto `start`. Both ends are always sampled
-/// so the rng stream does not depend on the flags.
+/// A curve that holds collapses onto `start`. Both ends are always sampled
+/// so the rng stream does not depend on `linear`.
 fn sample_curve(rng: &mut Rng, c: &efx::Curve) -> (f32, f32) {
     let a = sample_r1(rng, c.start);
     let b = sample_r1(rng, c.end);
-    if c.linear { (a, b) } else { (a, a) }
+    if c.ramp == Ramp::HOLD { (a, a) } else { (a, b) }
 }
 
 fn sample_curve_v3(rng: &mut Rng, c: &efx::CurveV3) -> (Vec3, Vec3) {
     let a = sample_r3(rng, c.start);
     let b = sample_r3(rng, c.end);
-    if c.linear { (a, b) } else { (a, a) }
+    if c.ramp == Ramp::HOLD { (a, a) } else { (a, b) }
+}
+
+/// One particle's draw of a channel's [`Ramp`].
+#[derive(Clone, Copy)]
+struct LiveRamp {
+    ramp: Ramp,
+    parm: f32,
+    /// This frame's random share (0x48e913).
+    share: f32,
+}
+
+impl LiveRamp {
+    const LINEAR: LiveRamp = LiveRamp {
+        ramp: Ramp::LINEAR,
+        parm: 0.0,
+        share: 1.0,
+    };
+
+    fn sample(rng: &mut Rng, ramp: Ramp) -> LiveRamp {
+        let parm = match ramp.mode {
+            RampMode::None => 0.0,
+            _ => sample_r1(rng, ramp.parm),
+        };
+        let mut live = LiveRamp {
+            ramp,
+            parm,
+            share: 1.0,
+        };
+        live.roll(rng);
+        live
+    }
+
+    fn roll(&mut self, rng: &mut Rng) {
+        if self.ramp.random {
+            self.share = rng.next_f32();
+        }
+    }
+
+    /// How far from `start` to `end` the channel is, `t` through a life of
+    /// `life_ms` (CoDMP.exe 0x48e7d0 and its siblings).
+    fn at(&self, t: f32, life_ms: f32) -> f32 {
+        let linear = if self.ramp.linear { 1.0 - t } else { 1.0 };
+        let mark = self.parm * 0.01;
+        let mean = |f: f32| {
+            if self.ramp.linear {
+                (f + linear) * 0.5
+            } else {
+                f
+            }
+        };
+        let f = match self.ramp.mode {
+            RampMode::None => linear,
+            RampMode::NonLinear if t > mark => mean(1.0 - (t - mark) / (1.0 - mark)),
+            RampMode::NonLinear => mean(1.0),
+            RampMode::Clamp if t < mark => mean((mark - t) / mark),
+            RampMode::Clamp => mean(0.0),
+            RampMode::Wave => (t * life_ms * self.parm * WAVE_STEP).cos() * linear,
+        };
+        1.0 - f * self.share
+    }
+}
+
+/// `wave`'s radians a millisecond for each unit of `parm` (CoDMP.exe 0x569134).
+const WAVE_STEP: f32 = 0.003_141_59;
+
+/// CoD1's animated channels, each at its [`LiveRamp`] in `Particle::ramps`.
+#[derive(Clone, Copy)]
+enum Ramped {
+    Size,
+    Height,
+    Length,
+    Alpha,
+    Rgb,
 }
 
 impl SpawnAt {
@@ -914,6 +994,22 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         };
         let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
         let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
+        let height = if em.non_uniform_scale {
+            em.size2.ramp
+        } else {
+            em.size.ramp
+        };
+        let ramps = [
+            em.size.ramp,
+            height,
+            em.length.ramp,
+            em.alpha.ramp,
+            em.rgb.ramp,
+        ];
+        let mut ramps = ramps.map(|r| LiveRamp::sample(rng, r));
+        if !em.non_uniform_scale {
+            ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
+        }
         // `bounce` and an `impactfx` list each turn physics on (R9).
         let physics =
             em.flags & attr::USE_PHYSICS != 0 || em.bounce.is_some() || !em.impact_fx.is_empty();
@@ -1074,6 +1170,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             alpha1,
             rgb0,
             rgb1,
+            ramps,
             use_alpha: em.flags & attr::USE_ALPHA != 0,
             physics,
             bbox: em.bbox,
@@ -1237,6 +1334,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             p.rot_delta = l.rotation_delta(p.frac(now)) * 10.0;
         }
         p.rot += p.rot_delta * dt;
+        p.ramps.iter_mut().for_each(|r| r.roll(rng));
         let (age_ms, life_ms) = (p.age(now) * 1000.0, p.life * 1000.0);
         if let Some(d) = &mut p.debris {
             match &mut d.cod4 {
@@ -1557,9 +1655,10 @@ impl Shape {
                 len: l.stretches().then(|| l.length(t)),
             },
             None => Shape {
-                half: lerp(p.size0, p.size1, t),
-                height: lerp(p.height0, p.height1, t),
-                len: (p.len0 != 0.0 || p.len1 != 0.0).then(|| lerp(p.len0, p.len1, t)),
+                half: lerp(p.size0, p.size1, p.ramp(Ramped::Size, t)),
+                height: lerp(p.height0, p.height1, p.ramp(Ramped::Height, t)),
+                len: (p.len0 != 0.0 || p.len1 != 0.0)
+                    .then(|| lerp(p.len0, p.len1, p.ramp(Ramped::Length, t))),
             },
         }
     }
@@ -1587,8 +1686,8 @@ fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
     let (rgb, alpha) = match &p.cod2 {
         Some(l) => (l.rgb(t), l.alpha(t)),
         None => (
-            p.rgb0.lerp(p.rgb1, t),
-            fguard::clamp(lerp(p.alpha0, p.alpha1, t), 0.0, 1.0),
+            p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
+            fguard::clamp(lerp(p.alpha0, p.alpha1, p.ramp(Ramped::Alpha, t)), 0.0, 1.0),
         ),
     };
     if p.use_alpha {
@@ -1703,6 +1802,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         alpha1: 1.0,
         rgb0: Vec3::ONE,
         rgb1: Vec3::ONE,
+        ramps: [LiveRamp::LINEAR; 5],
         use_alpha: false,
         physics: false,
         bbox: [Vec3::ZERO; 2],
@@ -2604,7 +2704,7 @@ impl FxSystem {
                 let radius = Shape::at(p, t).half;
                 let rgb = match &p.cod2 {
                     Some(l) => l.rgb(t),
-                    None => p.rgb0.lerp(p.rgb1, t),
+                    None => p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
                 };
                 let dist_sq = (pos - cam_pos).length_squared();
                 Some((
@@ -2683,12 +2783,12 @@ mod tests {
         e.size = Curve {
             start: R1 { a: 2.0, b: 2.0 },
             end: R1 { a: 4.0, b: 4.0 },
-            linear: true,
+            ramp: Ramp::LINEAR,
         };
         e.alpha = Curve {
             start: R1 { a: 1.0, b: 1.0 },
             end: R1 { a: 0.0, b: 0.0 },
-            linear: true,
+            ramp: Ramp::LINEAR,
         };
         e.shaders = vec!["gfx/effects/test".into()];
         // World-space vectors, so a `Point` spawn's up axis leaves them be.
@@ -2754,7 +2854,7 @@ mod tests {
             a: [0.7608, 0.4353, 0.2392],
             b: [0.7608, 0.4353, 0.2392],
         };
-        e.rgb.linear = true;
+        e.rgb.ramp = Ramp::LINEAR;
         e.alpha.start = R1 { a: 1.5, b: 1.5 };
         e.alpha.end = R1 { a: -0.5, b: -0.5 };
         let colour = |e: &Emitter, t: f32| {
@@ -3151,7 +3251,7 @@ mod tests {
         e.length = Curve {
             start: R1 { a: 6.0, b: 6.0 },
             end: R1 { a: 12.0, b: 12.0 },
-            linear: true,
+            ramp: Ramp::LINEAR,
         };
         for (rows_up, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
             e.rows_up = rows_up;
@@ -3210,7 +3310,7 @@ mod tests {
         e.length = Curve {
             start: R1 { a: 8.0, b: 8.0 },
             end: R1 { a: 8.0, b: 8.0 },
-            linear: false,
+            ramp: Ramp::HOLD,
         };
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.0);
@@ -3232,7 +3332,7 @@ mod tests {
         e.length = Curve {
             start: R1 { a: 12.0, b: 12.0 },
             end: R1 { a: 275.0, b: 275.0 },
-            linear: true,
+            ramp: Ramp::LINEAR,
         };
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.5);
@@ -3244,20 +3344,30 @@ mod tests {
         assert!((h - 6.0).abs() < 1e-3, "{h}");
     }
 
+    /// The size's `flags` and `parm`, start 10 and end 0 over a second: CoDMP.exe 0x48e3a0.
     #[test]
-    fn curve_without_linear_flag_holds_its_start_value() {
-        let mut e = simple_emitter();
-        e.gravity = R1 { a: 0.0, b: 0.0 };
-        e.size = Curve {
-            start: R1 { a: 3.0, b: 3.0 },
-            end: R1 { a: 40.0, b: 40.0 },
-            linear: false,
-        };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        for now in [0.0f64, 0.5, 0.99] {
-            let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
-            assert_eq!(q.len(), 1);
-            assert!((quad_half_x(&q[0]) - 3.0).abs() < 1e-4, "{now}");
+    fn a_curves_flags_say_how_it_runs_from_start_to_end() {
+        for (flags, at_quarter, at_half, at_end) in [
+            ("", 10.0, 10.0, 10.0),
+            ("linear", 7.5, 5.0, 0.0),
+            ("nonlinear\nparm 50", 10.0, 10.0, 0.0),
+            ("nonlinear\nparm 0", 7.5, 5.0, 0.0),
+            ("clamp\nparm 50", 5.0, 0.0, 0.0),
+            ("linear nonlinear\nparm 50", 8.75, 7.5, 0.0),
+            // an eighth of a turn at half the life
+            ("wave\nparm 0.5", 9.239, 7.071, 0.0),
+        ] {
+            let text = format!(
+                "Particle\n{{\nlife 1000\nsize\n{{\nstart 10\nend 0\nflags {flags}\n}}\nshaders a\n}}\n"
+            );
+            let effect = efx::parse(&text).unwrap();
+            let mut s = FxSystem::new();
+            s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            for (now, want) in [(0.25, at_quarter), (0.5, at_half), (1.0, at_end)] {
+                let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
+                let half = quad_half_x(&q[0]).abs();
+                assert!((half - want).abs() < 0.01, "{flags} at {now}: {half}");
+            }
         }
     }
 
@@ -3478,7 +3588,7 @@ mod tests {
         e.length = Curve {
             start: R1 { a: 6.0, b: 6.0 },
             end: R1 { a: 6.0, b: 6.0 },
-            linear: false,
+            ramp: Ramp::HOLD,
         };
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         // Camera along the velocity axis degenerates the primary cross product.
@@ -3769,7 +3879,7 @@ mod tests {
         let size = efx::Curve {
             start: one(2.0),
             end: one(2.0),
-            linear: false,
+            ramp: Ramp::HOLD,
         };
         Effect {
             emitters: vec![Emitter {
@@ -4617,7 +4727,7 @@ mod tests {
         e.size2 = Curve {
             start: R1 { a: 122.0, b: 122.0 },
             end: R1 { a: 2.0, b: 2.0 },
-            linear: true,
+            ramp: Ramp::LINEAR,
         };
         let extents = |e: &Emitter| {
             let mut s = sys_with_files(&[("fx/flash.efx", vec![e.clone()])]);

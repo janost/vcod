@@ -66,7 +66,7 @@ fn ends(p: &Primitive, c: Channel) -> Curve {
     Curve {
         start: v(0.0),
         end: v(1.0),
-        linear: true,
+        ramp: efx::Ramp::LINEAR,
     }
 }
 
@@ -95,7 +95,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         CurveV3 {
             start: v(0.0),
             end: v(1.0),
-            linear: true,
+            ramp: efx::Ramp::LINEAR,
         }
     };
     let atlas = p.materials.iter().map(|m| (m.clone(), atlas(m))).collect();

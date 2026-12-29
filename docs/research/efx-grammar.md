@@ -108,7 +108,7 @@ Each sub-block holds up to four keys: `start` (value at spawn), `end` (value at 
 | `size2` | 1 (85/96) or 2 (26/63) | `start 55 5` | as `size`, second axis |
 | `length` | 1 (120/182) or 2 (31/23) | `start 4 14` | tail length, or min/max |
 
-A curve's `flags` is a separate vocabulary from the top-level `flags`/`spawnFlags`: `linear` (2985 of 3164 curve-flag tokens), `random` (145), `clamp` (22), `wave` (14), `nonlinear` (7). `parm` (32 in all, arity 1 or 2, `parm 0.1 80`) appears only beside `wave`. INFERRED from the name: it holds the wave's frequency and amplitude.
+A curve's `flags` is a separate vocabulary from the top-level `flags`/`spawnFlags`: `linear` (2985 of 3164 curve-flag tokens), `random` (145), `clamp` (22), `wave` (14), `nonlinear` (7). `parm` (32 in all, arity 1 or 2, `parm 0.1 80`) is the mark of a mode, or its range (R3).
 
 ## 3. `flags` / `spawnFlags` tokens
 
@@ -302,6 +302,16 @@ switch (mode bits) { nonlinear / wave / clamp -> replace or average f }
 if (random)  f *= rand01
 value = f*start + (1 - f)*end
 ```
+
+The modes and `parm` (P, sampled once from its pair), VERIFIED (the instructions), 0x48e640 (rgb) with 0x48e7d0 (alpha) and the three above of the same shape; the constructor 0x49f360 turns P into a time (`start + life * P * 0.01`, 0x568f00) or, for `wave`, a rate (`P * 0.00314159`, 0x569134):
+
+- `nonlinear`: 1 until P percent of the life, then down to 0 at its end.
+- `clamp`: from 1 down to 0 at P percent of the life, then 0.
+- `wave`: `cos(age in ms * rate)`, times the linear `f`.
+- With `linear` too, `nonlinear` and `clamp` take the mean of theirs and the linear `f`.
+- `random` draws a new share every frame.
+
+Census of the curve blocks with a flag other than `linear` (`fx/**/*.efx`): 1.1 has 187, 144 of them `random linear`. United Offensive adds 743: `size` is `nonlinear` in 315, `alpha` in 169, and `clamp` runs `rgb` in 81 and `size` in 73, most in its explosions and smoke. vcod: `efx::Ramp`, `fx::sim::LiveRamp`.
 
 Without `linear` or a mode bit, `f` stays 1.0 and the curve holds `start` for the whole life: an unflagged curve is constant, not an implicit ramp.
 
@@ -580,9 +590,8 @@ The cgame plays a script effect through one of three syscalls, dispatched at 0x4
 
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (unflagged curves hold `start`; `length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
 
 Not implemented:
 
-- The `nonlinear` / `wave` / `clamp` / `random` curve modes; only `linear` against constant is honoured (`parm` is parsed and dropped). One `size` block and five `alpha`/`rgb` blocks in the corpus use another mode.
 - `electricity`.
