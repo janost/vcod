@@ -6,7 +6,7 @@ use crate::asset_source::AssetSource;
 use crate::model::{Bone, CollSurf, Lod, Model, ModelFormat, Surface, Vertex};
 use anyhow::{Result, anyhow, ensure};
 use glam::{DMat3, DVec3, Quat, Vec3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Little-endian cursor; bounds-checked, never panics on a truncated file.
 pub(crate) struct Reader<'a> {
@@ -387,7 +387,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
 /// placeholders, up to 12 units off. A connected group keeps its first bone's position.
 fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
     // (a, b) -> summed `pos_b - pos_a` and its sample count.
-    let mut offsets: HashMap<(usize, usize), (Vec3, u32)> = HashMap::new();
+    let mut offsets: BTreeMap<(usize, usize), (Vec3, u32)> = BTreeMap::new();
     for v in surfaces.iter().flat_map(|s| &s.verts) {
         let (p, p_pos, _) = v.weights[0];
         let Some(primary) = bones.get(p as usize) else {
@@ -407,16 +407,17 @@ fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
             }
         }
     }
+    let from = |a: usize| (a, 0)..(a + 1, 0);
     let mut placed = vec![false; bones.len()];
     for start in 0..bones.len() {
-        if placed[start] || !offsets.keys().any(|&(a, _)| a == start) {
+        if placed[start] || offsets.range(from(start)).next().is_none() {
             continue;
         }
         placed[start] = true;
         let mut queue = vec![start];
         while let Some(a) = queue.pop() {
-            for (&(from, to), &(sum, n)) in &offsets {
-                if from == a && !placed[to] {
+            for (&(_, to), &(sum, n)) in offsets.range(from(a)) {
+                if !placed[to] {
                     bones[to].pos = bones[a].pos + sum / n as f32;
                     placed[to] = true;
                     queue.push(to);
@@ -1067,6 +1068,15 @@ mod tests {
         assert!(spread(&bones) > 10.0, "{}", spread(&bones));
         recover_viewhands_bind(&mut bones, &raw);
         assert!(spread(&bones) < 0.02, "{}", spread(&bones));
+        let bits = |bones: &[Bone]| -> Vec<[u32; 3]> {
+            let bits = |b: &Bone| b.pos.to_array().map(f32::to_bits);
+            bones.iter().map(bits).collect()
+        };
+        for _ in 0..16 {
+            let mut again = parse_parts(&parts, b'4').unwrap();
+            recover_viewhands_bind(&mut again, &raw);
+            assert_eq!(bits(&again), bits(&bones), "every run places the same bind");
+        }
     }
 
     #[test]
