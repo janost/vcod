@@ -275,7 +275,8 @@ pub struct ItemRules {
     /// The module's `rand() / 2^31` reads negated (1.1d's compile, items
     /// doc 14.2; CoD2's `crandom` reads [-1, 1)).
     pub negative_unit_draw: bool,
-    /// `G_RunItem` runs CoD2's own flight (`cod2_items::run_flight`).
+    /// `G_RunItem` is CoD2's: it lets go of a ground that moves, and flies by
+    /// `cod2_items::run_flight`.
     pub own_flight: bool,
     /// `BG_TakePlayerWeapon` empties the hand when it takes the weapon in
     /// it (CoD2's, Mac 0x7bec4); 1.1's leaves `ps.weapon` for pmove.

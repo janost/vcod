@@ -1145,6 +1145,16 @@ Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
   (rodata 0x815a3e8 60, 0x815a3ec 40, 0x815a3f0 50). VERIFIED, the calls
   and stores.
 - `G_RunItem` (lnxded 0x8107de6). VERIFIED, the decompile:
+  - with no ground, or on an entity whose `pos.trType` is not 0, an item not
+    falling already turns to `trType` 5 from `r.currentOrigin` at
+    `level.time`, no velocity (0x8107df2..0x8107e6a), unless `spawnflags & 1`
+    (+0x170) hangs it. So one on a mover under way falls and lands again
+    each frame, and falls for good when the mover is no longer under it
+    (cod2-movement.md 23). A client's entity and a linked one always have a
+    `trType`, and a drop in flight has ground 0, client 0's number. The use
+    key's swap gives the drop the `spawnflags` and the ground of the item it
+    was swapped for (`Pickup_Weapon`, 0x810561d..0x8105632), so it hangs or
+    lies as that one did;
   - reads the arc 50 ms ahead (a unit lower when that is under 0.1
     squared from `r.currentOrigin`, rodata 0x815a538) and sweeps to it;
   - on a stop: `Vec3Lerp` to it, then a second sweep along a face met
