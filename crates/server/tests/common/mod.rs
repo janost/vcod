@@ -5,6 +5,7 @@ mod boot;
 mod cmds;
 mod combat;
 mod join;
+pub mod ladder;
 mod lobby;
 mod log;
 mod netchan;
