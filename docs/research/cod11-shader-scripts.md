@@ -107,7 +107,7 @@ of its line (below). RTCW line anchors from `tr_shader.c` unless noted.
 | nextbundle | no RTCW keyword (CoD-only) | opens bundle 1 of the same stage (`shader.rs` nextbundle arm) |
 | blendFunc | ParseStage :529 | full factor pair plus shorthands add/filter/blend; after `nextbundle` the bundle's texture environment instead (below) |
 | alphaFunc GE128 | ParseStage :529 | cutout band; GE128 is the only form the corpus uses |
-| rgbGen / alphaGen forms | ParseStage :529 | exactVertex, vertex, identity, identityLighting, const(Lighting), wave; alphaGen vertex/const/entity |
+| rgbGen / alphaGen forms | ParseStage :529 | exactVertex, vertex, identity, identityLighting, const(Lighting), wave, entity, oneMinusEntity; alphaGen vertex/const/entity |
 | tcMod scroll/scale/turb/transform/rotate/stretch | ParseTexMod :321 | runtime math in §4 |
 | tcGen (or `texGen`) vector / lightmap / environment | ParseStage :529 | vector basis dots world position in the VS; environment reflects the view (below); other forms drop the stage with a warning |
 | depthFunc lequal / equal / always | no RTCW keyword (CoD-only) | entity and viewmodel stages honour it; a world stage draws `equal` where no stage of its block wrote depth before it, else `LessEqual` (below) |
@@ -223,6 +223,21 @@ and CoDUOMP.exe (0x4fea30) parse stages with the same keyword strings:
   `alphaGen entity` (0x4f9014) is a form it knows. INFERRED from Q3's
   `AGEN_ENTITY`: the entity's `shaderRGBA` alpha; vcod draws it opaque,
   the world entity's.
+- VERIFIED, `rgbGen entity` (0x4f8d11, gen 3) and `oneMinusEntity`
+  (0x4f8d30, gen 4): 0x514ac0 copies the current refEntity's `shaderRGBA`
+  (`+0x6c`) to every vertex, 0x514b00 writes 255 less each byte. The light
+  plays no part. No stock script of 1.1, 1.5 or UO uses either.
+- VERIFIED, who writes that colour on a model: the cgame zeroes a refEntity
+  (0x27 dwords) before it fills it, and only three places write white over
+  the zero: the player (0x30028210), the corpse (0x30028400) and the view
+  weapon (0x30036cf0). 1.5 has the same three (0x300295f8, 0x300297f3,
+  0x300386fa), and so has UO (0x3003443b, 0x30034746, 0x30045daf). An item,
+  a missile, a mover, a script model and a turret keep zero, so `entity`
+  draws them black and `oneMinusEntity` at the texture's full colour.
+- INFERRED: the world's entity (0x16c508c) and the 2D one (0x16d8e7c) are
+  zero too, as nothing in CoDMP.exe writes their colour. vcod draws a world
+  stage so; a HUD quad's `entity` stage takes the quad's own colour. An
+  effect's debris model is zero as well: no stock emitter has an `rgb` key.
 - VERIFIED, 0x4f8f94..0x4f8fcc: `alphaGen const` hands its token to
   0x526353, multiplies by 255 (0x5690c0) and stores the byte at `+0x683`;
   nothing looks at the text past the number. INFERRED: 0x526353 is the

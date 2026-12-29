@@ -232,7 +232,9 @@ pub(super) fn fx_stage_rgba(
         RgbGen::Identity => [1.0; 3],
         RgbGen::IdentityLighting => [il; 3],
         RgbGen::Vertex | RgbGen::LightingDiffuse => [r * il, g * il, b * il],
-        RgbGen::ExactVertex | RgbGen::LightingPrecalc => [r, g, b],
+        // a sprite's vertex colour is its entity's `shaderRGBA` (grammar doc R4)
+        RgbGen::ExactVertex | RgbGen::LightingPrecalc | RgbGen::Entity => [r, g, b],
+        RgbGen::OneMinusEntity => [1.0 - r, 1.0 - g, 1.0 - b],
         RgbGen::Const(c) => *c,
         RgbGen::ConstLighting(c) => c.map(|x| x * il),
         // a table wave clamps after its identityLight scale; the noise

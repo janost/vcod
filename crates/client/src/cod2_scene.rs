@@ -457,6 +457,7 @@ impl Cod2Scene {
                 light_origin: light,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         out

@@ -163,6 +163,9 @@ pub enum RgbGen {
     LightingDiffuse,
     /// `lightingPrecalc` (gen 0xb): the entity's `shaderRGBA` on a model.
     LightingPrecalc,
+    /// The entity's `shaderRGBA`, or white less it (gens 3 and 4).
+    Entity,
+    OneMinusEntity,
 }
 
 #[derive(Debug, Clone, PartialEq)]
