@@ -339,6 +339,15 @@ The 19 stock `blurWorld` lines are all 5.0, in 15 files under
 `serverinfo_*`, three `team_*`, four `weapon_*`). VERIFIED (grep of the
 iwds).
 
+### The map picture
+
+`UI_LoadArenas` (0x180bee) registers `loadscreen_<map>` for each arena, where
+CoD1 has `levelshots/<map>`. `UI_DrawMapPreview` draws it for the owner draws
+206, 244 and 255, 255 being the picture over Start New Server's map list, and
+`menu/art/unknownmap` without one. VERIFIED (decompile; `CoD2MP_s.exe` has the
+string). The browser's row (`UI_FeederSelection`) still asks for
+`levelshots/<map>`, which no stock iwd holds. VERIFIED (the iwds).
+
 ### Localized strings
 
 `SE_LoadLanguage` (Mac 0x00049804) lists `localizedstrings` through

@@ -1506,8 +1506,11 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
         let (nx, ny) = (150u8, 112u8);
         let spec = [200u8, 180, 160, 140];
         let vcol = [255u8, 204, 153, 255];
-        let fs = format!(
-            r#"
+        // the plain set, then a `b0` one under its texture's and vertex's alpha
+        for (glass, tex_a, vcol_a) in [(false, 1.0f32, 1.0f32), (true, 0.4, 0.6)] {
+            params.vec0_t[3] = f32::from(u8::from(glass));
+            let fs = format!(
+                r#"
 @fragment
 fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
     let h = 64.0;
@@ -1519,109 +1522,111 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
     var t = cross(vec3<f32>(0.0, 0.0, 1.0), n);
     t = select(vec3<f32>(1.0, 0.0, 0.0), normalize(t), dot(t, t) > 1e-12);
     let b = cross(n, t);
-    let flags = select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
-    let vcol = vec4<f32>({}, {}, {}, 1.0);
-    let c = cod2_probe(light_sets[0], vec4<f32>(1.0), vcol, vec2<f32>(0.5), cod2_frame(n, t, b), vec3<f32>(0.0, 2.0, 0.0), flags);
+    let flags = F_COD2_ALPHA | select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
+    let vcol = vec4<f32>({}, {}, {}, {vcol_a});
+    let c = cod2_probe(light_sets[0], vec4<f32>(vec3<f32>(1.0), {tex_a}), vcol, vec2<f32>(0.5), cod2_frame(n, t, b), vec3<f32>(0.0, 2.0, 0.0), flags);
     if (r >= 0.9) {{
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }}
     return vec4<f32>(c.rgb, 1.0);
 }}
 "#,
-            f32::from(vcol[0]) / 255.0,
-            f32::from(vcol[1]) / 255.0,
-            f32::from(vcol[2]) / 255.0,
-        );
-        use wgpu::TextureFormat as F;
-        let px = draw_harness_probes(
-            &device,
-            &queue,
-            &harness_wgsl(&fs),
-            &[set],
-            [
-                (1, 1, F::Rgba8Unorm, vec![0, ny, 0, nx]),
-                (1, 1, F::Rgba8Unorm, spec.to_vec()),
-                (1, 1, F::Rgba8Unorm, vec![128; 4]),
-                (32, 256, F::R8Unorm, crate::renderer::specularity_map()),
-            ],
-            params,
-            &probes,
-            &[block],
-        );
-        let unorm = |b: u8| f32::from(b) / 255.0;
-        let nt = (unorm(nx) * 4.08 - 2.08, unorm(ny) * 4.064_516 - 2.064_516);
-        // the block's linear filter in texels, centres at i + 0.5, clamped
-        // to the block (a lookup along an axis sits on its outer centres)
-        let volume = |p: Vec3| -> [f32; 4] {
-            let q = (p - 0.5).clamp(Vec3::ZERO, Vec3::splat(3.0));
-            let i0 = q.floor().min(Vec3::splat(2.0));
-            let f = q - i0;
-            std::array::from_fn(|c| {
-                let mut sum = 0.0;
-                for (dx, dy, dz) in (0..8).map(|i| (i & 1, (i >> 1) & 1, i >> 2)) {
-                    let w = [f.x, f.y, f.z]
-                        .iter()
-                        .zip([dx, dy, dz])
-                        .map(|(&f, d)| if d == 1 { f } else { 1.0 - f })
-                        .product::<f32>();
-                    let at = |k: f32, d: usize| k as usize + d;
-                    sum += w * unorm(texel(at(i0.x, dx), at(i0.y, dy), at(i0.z, dz))[c]);
-                }
-                sum
-            })
-        };
-        let v = Vec3::Y;
-        let (mut checked, mut spec_seen) = (0, 0.0f32);
-        for y in 0..H {
-            for x in 0..W {
-                let Some(n) = sphere_normal(x, y) else {
-                    continue;
-                };
-                if n.y > -0.2 || n.x.abs() + n.y.abs() < 0.05 {
-                    continue;
-                }
-                let (t, b) = sphere_frame(n);
-                let nm = (n + nt.0 * t + nt.1 * b).normalize();
-                let ml = volume(Vec3::splat(2.0) + 1.5 * nm / nm.abs().max_element());
-                let n_dot_l = fguard::clamp(nm.dot(sun_dir), 0.0, 1.0);
-                let vn = v.dot(nm);
-                let r = v - 2.0 * vn * nm;
-                let power = (unorm(spec[3]) * 9.377_518).exp2() + 7.0;
-                let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
-                let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
-                // the cube face along r: +x -x +y -y +z -z; skip its seams
-                let ra = r.abs().to_array();
-                let major = (0..3).max_by(|&a, &b| ra[a].total_cmp(&ra[b])).unwrap();
-                if (0..3).any(|k| k != major && ra[major] - ra[k] < 0.3 * ra[major]) {
-                    continue;
-                }
-                let face = faces[2 * major + usize::from(r[major] < 0.0)];
-                let want: [f32; 3] = std::array::from_fn(|k| {
-                    let light = 2.0 * ml[k] + ml[3] * sun[k] * n_dot_l;
-                    let mut c = unorm(vcol[k]) * light;
-                    if x < H {
-                        let probe = unorm(face[k]) * unorm(face[3]);
-                        let glint = ml[3] * glint * env[3] * sun[k];
-                        let s = (glint + probe) * unorm(spec[k]) * fresnel;
-                        spec_seen = spec_seen.max(s);
-                        c += s;
+                f32::from(vcol[0]) / 255.0,
+                f32::from(vcol[1]) / 255.0,
+                f32::from(vcol[2]) / 255.0,
+            );
+            use wgpu::TextureFormat as F;
+            let px = draw_harness_probes(
+                &device,
+                &queue,
+                &harness_wgsl(&fs),
+                &[set],
+                [
+                    (1, 1, F::Rgba8Unorm, vec![0, ny, 0, nx]),
+                    (1, 1, F::Rgba8Unorm, spec.to_vec()),
+                    (1, 1, F::Rgba8Unorm, vec![128; 4]),
+                    (32, 256, F::R8Unorm, crate::renderer::specularity_map()),
+                ],
+                params,
+                &probes,
+                &[block],
+            );
+            let unorm = |b: u8| f32::from(b) / 255.0;
+            let nt = (unorm(nx) * 4.08 - 2.08, unorm(ny) * 4.064_516 - 2.064_516);
+            // the block's linear filter in texels, centres at i + 0.5, clamped
+            // to the block (a lookup along an axis sits on its outer centres)
+            let volume = |p: Vec3| -> [f32; 4] {
+                let q = (p - 0.5).clamp(Vec3::ZERO, Vec3::splat(3.0));
+                let i0 = q.floor().min(Vec3::splat(2.0));
+                let f = q - i0;
+                std::array::from_fn(|c| {
+                    let mut sum = 0.0;
+                    for (dx, dy, dz) in (0..8).map(|i| (i & 1, (i >> 1) & 1, i >> 2)) {
+                        let w = [f.x, f.y, f.z]
+                            .iter()
+                            .zip([dx, dy, dz])
+                            .map(|(&f, d)| if d == 1 { f } else { 1.0 - f })
+                            .product::<f32>();
+                        let at = |k: f32, d: usize| k as usize + d;
+                        sum += w * unorm(texel(at(i0.x, dx), at(i0.y, dy), at(i0.z, dz))[c]);
                     }
-                    c
-                });
-                let at = ((y * W + x) * 4) as usize;
-                for k in 0..3 {
-                    let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
-                    assert!(
-                        (f32::from(px[at + k]) - w).abs() <= 2.0,
-                        "({x}, {y}) n {n} mapped {nm}: {:?} vs {want:?}",
-                        &px[at..at + 3]
-                    );
+                    sum
+                })
+            };
+            let v = Vec3::Y;
+            let (mut checked, mut spec_seen) = (0, 0.0f32);
+            for y in 0..H {
+                for x in 0..W {
+                    let Some(n) = sphere_normal(x, y) else {
+                        continue;
+                    };
+                    if n.y > -0.2 || n.x.abs() + n.y.abs() < 0.05 {
+                        continue;
+                    }
+                    let (t, b) = sphere_frame(n);
+                    let nm = (n + nt.0 * t + nt.1 * b).normalize();
+                    let ml = volume(Vec3::splat(2.0) + 1.5 * nm / nm.abs().max_element());
+                    let n_dot_l = fguard::clamp(nm.dot(sun_dir), 0.0, 1.0);
+                    let vn = v.dot(nm);
+                    let r = v - 2.0 * vn * nm;
+                    let power = (unorm(spec[3]) * vcol_a * 9.377_518).exp2() + 7.0;
+                    let env = env.map(|e| e * vcol_a);
+                    let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
+                    let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
+                    // the cube face along r: +x -x +y -y +z -z; skip its seams
+                    let ra = r.abs().to_array();
+                    let major = (0..3).max_by(|&a, &b| ra[a].total_cmp(&ra[b])).unwrap();
+                    if (0..3).any(|k| k != major && ra[major] - ra[k] < 0.3 * ra[major]) {
+                        continue;
+                    }
+                    let face = faces[2 * major + usize::from(r[major] < 0.0)];
+                    let want: [f32; 3] = std::array::from_fn(|k| {
+                        let light = 2.0 * ml[k] + ml[3] * sun[k] * n_dot_l;
+                        let mut c = unorm(vcol[k]) * tex_a * vcol_a * light;
+                        if x < H {
+                            let probe = unorm(face[k]) * unorm(face[3]);
+                            let glint = ml[3] * glint * env[3] * sun[k];
+                            let s = (glint + probe) * unorm(spec[k]) * vcol_a * fresnel;
+                            spec_seen = spec_seen.max(s);
+                            c += s;
+                        }
+                        c
+                    });
+                    let at = ((y * W + x) * 4) as usize;
+                    for k in 0..3 {
+                        let w = (fguard::clamp(want[k], 0.0, 1.0) * 255.0).round();
+                        assert!(
+                            (f32::from(px[at + k]) - w).abs() <= 2.0,
+                            "({x}, {y}) n {n} mapped {nm}: {:?} vs {want:?}",
+                            &px[at..at + 3]
+                        );
+                    }
+                    checked += 1;
                 }
-                checked += 1;
             }
+            assert!(checked > 3000, "{checked}");
+            assert!(spec_seen > 0.05, "{spec_seen}");
         }
-        assert!(checked > 3000, "{checked}");
-        assert!(spec_seen > 0.05, "{spec_seen}");
     }
 
     /// `lp_spot_r0c0n0s0_sm3.hlsl` and `lp_omni_r0c0n0s0_sm3.hlsl` on the CPU (cod4-world.md 3.5),

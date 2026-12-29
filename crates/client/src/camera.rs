@@ -40,6 +40,15 @@ pub fn fov_x(fov_y: f32, aspect: f32) -> f32 {
         .to_degrees()
 }
 
+/// The `fov_x` and aspect of an eye in water at `cg.time` (`CG_CalcFov`, cgame 1.1 0x30032f82): 1
+/// degree more across and less down, and back, at 0.4 Hz (cod11-combat.md 17.8).
+pub fn water_sway(fov_x: f32, aspect: f32, time_ms: i32) -> (f32, f32) {
+    let v = (time_ms as f32 * 0.002_513_274_3).sin();
+    let (x, y) = (fov_x + v, fov_y(fov_x, aspect) - v);
+    let tan = |fov: f32| (fov / 2.0).to_radians().tan();
+    (x, tan(x) / tan(y))
+}
+
 /// vcod's Hor+ (`vc_widescreen 1`): every fov the game names is the width of a
 /// 4:3 view, so a wider viewport keeps its vertical fov and sees more at the
 /// sides. A 4:3 or narrower one keeps `fov_x`, as retail does at any aspect.
@@ -458,6 +467,20 @@ mod tests {
             16.0 / 9.0,
         );
         assert!(a.abs_diff_eq(b, 1e-5));
+    }
+
+    #[test]
+    fn an_eye_in_water_sways_its_fov() {
+        let at = |ms| {
+            let (x, aspect) = water_sway(80.0, 4.0 / 3.0, ms);
+            (x, fov_y(x, aspect))
+        };
+        let dry = fov_y(80.0, 4.0 / 3.0);
+        for (ms, v) in [(0, 0.0), (625, 1.0), (1250, 0.0), (1875, -1.0)] {
+            let (x, y) = at(ms);
+            assert!((x - 80.0 - v).abs() < 0.01, "{ms}: {x}");
+            assert!((y - dry + v).abs() < 0.01, "{ms}: {y}");
+        }
     }
 
     #[test]

@@ -462,7 +462,6 @@ pub fn blocks_per_message(rate: i32, snapshot_msec: i32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::net::huffman::Huffman;
     use vcod_common::net::msg::MsgReader;
 
     /// A wire whose blocks read back as `(block, size, len)` triples.
@@ -509,33 +508,30 @@ mod tests {
 
     #[test]
     fn the_window_waits_for_acks_and_retransmits_after_a_second() {
-        let huff = Huffman::new();
         let mut t = started(20 * BLOCK);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 0, 20).unwrap();
         assert_eq!(blocks(w).len(), 8, "one window");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1000, 20).unwrap();
         assert!(blocks(w).is_empty(), "nothing acked yet");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1001, 2).unwrap();
         let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
         assert_eq!(again, [0, 1]);
         assert_eq!(t.next_dl(5, 1001), NextDl::Broken, "out of order");
         t.retransmit(0);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, 1002, 1).unwrap();
         assert_eq!(blocks(w)[0].0, 0, "retransdl rewinds to the due block");
     }
 
     #[test]
     fn the_resend_clock_wraps() {
-        let huff = Huffman::new();
         let mut t = started(20 * BLOCK);
         let t0 = i32::MAX - 100;
-        t.write::<Plain>(&mut MsgWriter::new(&huff), t0, 20)
-            .unwrap();
-        let mut w = MsgWriter::new(&huff);
+        t.write::<Plain>(&mut MsgWriter::new(), t0, 20).unwrap();
+        let mut w = MsgWriter::new();
         t.write::<Plain>(&mut w, t0.wrapping_add(1500), 2).unwrap();
         let again: Vec<i32> = blocks(w).iter().map(|b| b.0).collect();
         assert_eq!(again, [0, 1]);

@@ -3,7 +3,6 @@
 //! `cod4_lnxded` 1.7's reader (0x813928e), the choice of branch `iw3mp.exe`'s writer (0x505c60).
 
 use super::huffman::Huffman;
-use super::parse::UNUSED_HUFF;
 use super::wire::Dialect;
 use anyhow::{Result, bail};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
@@ -597,7 +596,7 @@ pub fn read_ops(plain: Vec<u8>, key: i32, base: &UserCmd) -> Result<Vec<ClOp>> {
 
 /// The plain op bits, to be compressed and scrambled into the block.
 pub fn write_ops(ops: &[ClOp], key: i32, base: &UserCmd) -> Vec<u8> {
-    let mut w = MsgWriter::new(&UNUSED_HUFF);
+    let mut w = MsgWriter::new();
     for op in ops {
         match op {
             ClOp::Eof => w.write_bits(CLC_EOF as i32, 3),

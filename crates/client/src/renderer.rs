@@ -243,6 +243,8 @@ pub struct Frame {
     pub time: f64,
     /// The refdef's horizontal fov in degrees; the LOD pick reads it.
     pub fov_x: f32,
+    /// `view_proj`'s, and the view weapon's.
+    pub aspect: f32,
     pub cull: CullMode,
     /// Debug-HUD lines, top line first; empty when the overlay is off.
     pub hud_lines: Vec<String>,
@@ -265,6 +267,7 @@ impl Frame {
             up: crate::camera::up_hint(yaw, pitch, 0.0),
             time,
             fov_x,
+            aspect,
             cull: CullMode::On,
             hud_lines: Vec::new(),
         }
@@ -804,7 +807,8 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
-        let tex_samplers = TexSamplers::new(&device, textures.filter);
+        let tex_samplers = TexSamplers::new(&device, &textures.filter);
+        tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(

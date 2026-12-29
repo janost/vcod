@@ -612,9 +612,9 @@ impl<'a> Ctx<'a> {
         p.window(&placed, (placed.back, placed.border_color), None, out);
         let text = self.loc.translate(&item.text);
         let w = p.width(&text, &placed);
-        let (x, y) = Ui::text_origin(&placed, w, 0.0, false);
+        let (x, y) = Ui::text_origin(&placed, w, false);
         p.text(&text, x, y, &placed, placed.fore, placed.text_style, out);
-        Ui::text_origin(&item.ui, w, 0.0, false).0 + w
+        Ui::text_origin(&item.ui, w, false).0 + w
     }
 
     /// `UI_DrawHandlePic`: `rect` placed by `align`, `uv` its corners.

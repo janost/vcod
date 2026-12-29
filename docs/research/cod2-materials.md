@@ -339,6 +339,11 @@ The 34 types, in table order, with STABS enum names (VERIFIED):
   glow) draws after every lit one whatever its `sortKey`, and the `sky` type's
   `unlit_*` backdrops before them. VERIFIED (retail's shots of a mp_matmata
   wall, its key 11 stain over key 11 `phong_blend` decals). vcod: `sort_of`.
+- An unblended material keeps its place by key too: mp_breakout's
+  `v_dec_debris` (key 10, alpha tested) lies over the blended
+  `v_woodfloor01dec` (key 8) of the same floor. VERIFIED (retail's shot at
+  5400 4759 250). Nine of the 15 stock maps have such a pair on one plane.
+  VERIFIED (a walk of their triangles).
 - `RB_RenderDrawSurfList` (0x000d5630) turns the lit base into the real
   type per draw surface (INFERRED, the branches in the decompile): a surface with a lightmap
   stays 6 (lightmap); a surface without one (lightmap index 0x1f out of
