@@ -3,7 +3,6 @@
 //! materials test no depth, so each is projected onto the screen under the 2D HUD.
 
 use std::collections::HashMap;
-use vcod_common::fguard;
 
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
@@ -11,6 +10,7 @@ use vcod_cod2::net::Frame;
 use vcod_cod2::{cs, es, ps};
 
 use crate::hud::HudQuad;
+use crate::hud::hudelem::{lerp, tween};
 
 use vcod_cod2::net::events::ET_PLAYER;
 use vcod_cod2::net::flags::TEAM_SPECTATOR;
@@ -40,6 +40,11 @@ const MIN_SCREEN_RADIUS: f32 = 0.02;
 pub(crate) const CONSTANT_SCALE: f32 = 0.0043;
 /// `cg_youInKillCamSize`'s default (`CG_RegisterDvars`).
 const YOU_IN_KILLCAM_SIZE: f32 = 6.0;
+const YOU: &str = "headiconyouinkillcam";
+const DISCONNECTED: &str = "headicondisconnected";
+const TALKING: &str = "headicontalkballoon";
+/// The signs' own materials.
+pub(crate) const SIGNS: [&str; 3] = [YOU, DISCONNECTED, TALKING];
 
 /// The view the scene is drawn with.
 pub struct WorldView {
@@ -136,12 +141,8 @@ fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) 
         let Some(m) = frame.configstrings.material(e.material) else {
             continue;
         };
-        let mut height = e.height as f32;
-        let since = now - e.scale_start_time;
-        if e.scale_time > 0 && since < e.scale_time {
-            let t = fguard::clamp(since as f32 / e.scale_time as f32, 0.0, 1.0);
-            height = (height - e.from_height as f32) * t + e.from_height as f32;
-        }
+        let t = tween(e.scale_start_time, e.scale_time, now);
+        let [height] = lerp([e.from_height as f32], [e.height as f32], t);
         if height == 0.0 {
             continue;
         }
@@ -156,6 +157,67 @@ fn waypoints(frame: &Frame, view: &WorldView, now: i32, out: &mut Vec<HudQuad>) 
         let a = e.color[3] as f32 / 255.0;
         let at = Vec3::new(e.x, e.y, e.z);
         out.extend(view.sprite(at, size, [1.0, 1.0, 1.0, a], m));
+    }
+}
+
+/// What `CG_PlayerSprites` (Mac 0x1e662c, `iw3mp.exe` 0x444a90) reads for one player entity.
+#[derive(Clone, Copy, Debug)]
+pub(crate) struct Signs {
+    /// The drawn body's `j_head`.
+    pub head: Option<Vec3>,
+    pub origin: Vec3,
+    /// `iHeadIcon` and `iHeadIconTeam`.
+    pub icon: i32,
+    pub icon_team: i32,
+    pub eflags: i32,
+    pub team: i32,
+    /// The viewed client's team.
+    pub viewer: i32,
+    /// The local client's own body in the killcam.
+    pub you: bool,
+}
+
+impl Signs {
+    /// `icon` names a head icon's material, `image` a material's texture.
+    pub(crate) fn draw(
+        &self,
+        view: &WorldView,
+        icon: &dyn Fn(i32) -> String,
+        image: &dyn Fn(&str) -> Option<String>,
+        out: &mut Vec<HudQuad>,
+    ) {
+        let place = |offset: f32| match self.head {
+            Some(h) => h + Vec3::Z * (offset + ABOVE_HEAD),
+            None => self.origin + Vec3::Z * (offset + ABOVE_ORIGIN),
+        };
+        let world = Size::World {
+            radius: ICON_RADIUS,
+            min: MIN_SCREEN_RADIUS,
+        };
+        let mut offset = 0.0;
+        let shown =
+            self.icon_team == 0 || self.viewer == TEAM_SPECTATOR || self.viewer == self.icon_team;
+        if self.icon != 0
+            && shown
+            && let Some(m) = image(&icon(self.icon))
+        {
+            out.extend(view.sprite(place(0.0), world, [1.0; 4], &m));
+            offset = STACK;
+        }
+        let ours = self.team == self.viewer || self.viewer == TEAM_SPECTATOR;
+        let (offset, size, material) = if self.you {
+            let size = Size::Constant((YOU_IN_KILLCAM_SIZE + ICON_RADIUS) * CONSTANT_SCALE);
+            (offset, size, YOU)
+        } else if self.eflags & EF_DISCONNECTED != 0 {
+            (offset, world, DISCONNECTED)
+        } else if ours && self.eflags & EF_TALK != 0 {
+            (offset - TALK_DROP, world, TALKING)
+        } else {
+            return;
+        };
+        if let Some(m) = image(material) {
+            out.extend(view.sprite(place(offset), size, [1.0; 4], &m));
+        }
     }
 }
 
@@ -175,48 +237,32 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
         return;
     };
     let killcam = ps.raw.i32_at(ps!("deltaTime")) != 0;
+    let icon = |n: i32| {
+        let m = frame.configstrings.get(CS_HEAD_ICONS + n as usize);
+        m.to_string()
+    };
+    let image = |m: &str| (!m.is_empty()).then(|| m.to_string());
     for e in frame.snap.entities.iter().filter(|e| e.etype == ET_PLAYER) {
         // The viewed body, seen from inside: `CG_PlayerFloatSprite` skips
         // it in the first person (`ps.pm_flags` 0xc00000 while following).
         if e.client_num == ps.client_num {
             continue;
         }
-        let Some(his) = team_of(e.client_num) else {
+        let Some(team) = team_of(e.client_num) else {
             continue;
         };
-        let place = |offset: f32| match heads.get(&e.number) {
-            Some(h) => *h + Vec3::new(0.0, 0.0, offset.trunc() + ABOVE_HEAD),
-            None => frame.entity_origin(e) + Vec3::new(0.0, 0.0, offset.trunc() + ABOVE_ORIGIN),
+        let signs = Signs {
+            head: heads.get(&e.number).copied(),
+            origin: frame.entity_origin(e),
+            icon: e.raw.i32_at(es!("iHeadIcon")),
+            icon_team: e.raw.i32_at(es!("iHeadIconTeam")),
+            eflags: e.eflags,
+            team,
+            viewer,
+            // cod2-hud.md 19.3.
+            you: killcam && e.number as i32 == ps.own_client_num,
         };
-        let world = Size::World {
-            radius: ICON_RADIUS,
-            min: MIN_SCREEN_RADIUS,
-        };
-        let icon = e.raw.i32_at(es!("iHeadIcon"));
-        let icon_team = e.raw.i32_at(es!("iHeadIconTeam"));
-        let mut offset = 0.0;
-        if icon != 0 && (icon_team == 0 || viewer == TEAM_SPECTATOR || viewer == icon_team) {
-            let m = frame.configstrings.get(CS_HEAD_ICONS + icon as usize);
-            if !m.is_empty() {
-                out.extend(view.sprite(place(0.0), world, [1.0; 4], m));
-                offset = STACK;
-            }
-        }
-        // The local client's own body in the killcam (`ps.deltaTime` set,
-        // cod2-hud.md 19.3), whatever his team, always constant size.
-        if killcam && e.number as i32 == ps.own_client_num {
-            let size = Size::Constant((YOU_IN_KILLCAM_SIZE + ICON_RADIUS) * CONSTANT_SCALE);
-            out.extend(view.sprite(place(offset), size, [1.0; 4], "headiconyouinkillcam"));
-        } else if e.eflags & EF_DISCONNECTED != 0 {
-            out.extend(view.sprite(place(offset), world, [1.0; 4], "headicondisconnected"));
-        } else if (his == viewer || viewer == TEAM_SPECTATOR) && e.eflags & EF_TALK != 0 {
-            out.extend(view.sprite(
-                place(offset - TALK_DROP),
-                world,
-                [1.0; 4],
-                "headicontalkballoon",
-            ));
-        }
+        signs.draw(view, &icon, &image, out);
     }
 }
 

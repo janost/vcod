@@ -111,6 +111,14 @@ impl Cod4Hud {
         shell.key_text_or_unbound(cmd, loc)
     }
 
+    /// [`Self::key_binding`] of the first of `cmds` with a key.
+    pub(super) fn first_key(&self, shell: &Shell, cmds: &[&str]) -> String {
+        let empty = Localized::default();
+        let loc = self.localized().unwrap_or(&empty);
+        let bound = cmds.iter().find_map(|c| shell.key_text(c, loc));
+        bound.unwrap_or_else(|| self.key_binding(shell, cmds[0]))
+    }
+
     /// Configstring `i`: a `d` change, else the gamestate's.
     pub(crate) fn configstring(&self, s: &Cod4Session, i: u16) -> String {
         match self.cs.get(&i) {
@@ -316,7 +324,7 @@ mod tests {
         }
         let mut seen: Vec<OwnerDraw> = Vec::new();
         let mut scoped = 0;
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         replay_in("play-1.7-walk.txt", true, |hud, s, now| {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
@@ -376,7 +384,7 @@ mod tests {
     /// vcod's default bind, F (cod4-hud.md 8).
     #[test]
     fn kill_capture_names_the_activate_key() {
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let mut texts = std::collections::BTreeSet::new();
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let Some(snap) = s.client().snapshots.last() else {

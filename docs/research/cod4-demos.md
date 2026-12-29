@@ -4,9 +4,9 @@ What the retail CoD4 1.7 client (`iw3mp.exe`) writes into a demo and how
 it plays one back, read off its disassembly. CoD2's account is
 `cod2-demos.md`; this doc lists what 1.7 keeps and what it changes.
 Function names are INFERRED; the addresses and the facts are the 1.7
-binary's. No retail-recorded 1.7 demo has been read and retail has not
-played vcod's, so the byte layout below rests on the binary, gated
-against a retail capture written in that layout (section 8).
+binary's. No retail-recorded 1.7 demo has been read. Retail plays vcod's
+(section 11); the byte layout below rests on the binary, gated against a
+retail capture written in that layout (section 8).
 vcod's code: `crates/cod4/src/net/demo.rs`
 (the format, `Recording`, `DemoReader`, `gamestate_message`),
 `vcod_cod4::net::conn::{Received::msg, Conn::no_delta}` (the bytes a
@@ -226,11 +226,28 @@ no drop"). VERIFIED (the instructions). The `jg` that splits the arms tests the 
 (0x4737c9..0x4737d1), so a byte that reaches message 0 or before takes
 the no-base arm too (VERIFIED, the instructions). vcod's
 `Client::parse_snapshot` wraps the same way and reads a base of 0 or
-less from nothing; `demowaiting` clears on any snapshot without a base.
+less from nothing.
 The parse runs before `CL_PacketEvent`'s write, so the full frame is
 the first message written (VERIFIED, the call at 0x46c534 ahead of the
-compare at 0x46c56e). vcod: `Conn::no_delta`, cleared on a snapshot
-with delta 0 before the write.
+compare at 0x46c56e).
+
+Retail's rule can write a file that does not play. A server answers the
+no-delta request a round trip after `record`. A frame it builds before
+that is whole if it has not read an acknowledge yet, as right after a
+join, and that frame clears `demowaiting`. If the server then reads a move
+sent before the record, its next frame deltas from one ahead of the file's
+first. No playback holds that base, so the message is illegible, and so is
+every later one that deltas from it (INFERRED from the clear and the refusals
+above; vcod's port of the rule wrote such a file against vcod-server, but
+no retail client was run).
+
+vcod departs from retail here (`vcod_common::net::demo::DemoWait`): a
+snapshot with no base ends the wait, and one that deltas from a message
+before the frame the wait ended on starts it again. That message is not
+written and the moves ask for a full frame again, so each snapshot in the
+file has its base in the file. The file then opens with the first full
+frame and a gap before the next one. A recording whose first full frame
+is the answer to its request is the same as retail's.
 
 A server command that arrives only in the messages read while
 `demowaiting` is set never reaches the file: the gamestate record took
@@ -317,15 +334,14 @@ closes; `CL_Disconnect(0)`; `CL_NextDemo` (0x469380), which runs
 `nextdemo` (VERIFIED, 0x468df3..0x468e90).
 
 That the cgame predicts nothing in a demo is INFERRED from CoD2's
-(`cod2-demos.md` 5). The recorder's view angles, which his snapshots leave out
-(`cod4-netfields.md` 7), come off the archive rows lerped at the drawn time;
-that 1.7's cgame reads them so is INFERRED.
-
-A row is stamped with the recorder's drawn time, which lags the newest
-snapshot, so it lands in the file a message or two after the snapshot it
-belongs beside. Trap: rows read only with their messages leave nothing past
-the drawn time to lerp to, and the view holds six frames in seven at 144 fps.
-vcod reads every row when the demo opens (`DemoPlay::views`).
+(`cod2-demos.md` 5). A snapshot whose playerstate went without origin takes
+its view angles, as its origin, off the archive row for its `commandTime`
+(0x472d00, `cod4-netfields.md` 13), and nothing else reads the archive's rows
+(the only references to 0xcc5ffc are the packet's at 0x464263 and the demo
+reader's at 0x468ee0). VERIFIED (the code). So the drawn view is the
+snapshots' lerped, as far behind the drawn time as the recorder's cmds were
+behind his snapshots, and in step with the eye. VERIFIED (a turn in one demo
+in both clients, picture by picture).
 
 Any key under 0x80 and Esc in a demo leave for the main menu, as CoD2's.
 INFERRED (1.7's `CL_KeyEvent` not read).
@@ -344,10 +360,8 @@ count within two. VERIFIED live.
 
 ## 7. Not done
 
-- No retail client runs here, so `iw3mp.exe` has neither recorded a demo
-  for vcod to read nor played one of vcod's. Section 8 gates both ways
-  against the binary's layout; the run itself (a CD-keyless 1.7 client
-  under Wine, as `cod2-demos.md` 6 ran for CoD2) is still to do.
+- `iw3mp.exe` has not recorded a demo for vcod to read. Section 8 gates that
+  way against the binary's layout. It plays vcod's (section 11).
 - 1.7's front end lists no demos: `UI_RunMenuScript` (0x545bc0)
   compares no demo name (`tools/re/cod4_menu_commands.py`: `LoadMods`
   and `RunMod` are there, no `LoadDemos` or `RunDemo`), and `ui_mp`'s list
@@ -382,8 +396,8 @@ one from a retail capture instead:
 - vcod to retail: vcod's `Recording`, fed the same messages, rows and
   `demowaiting`, writes the same file byte for byte, so its framing is
   section 2's throughout (VERIFIED, the gate). The opening record's plain
-  bytes are section 3's (VERIFIED, `net_decode`). That `iw3mp.exe` plays
-  vcod's files is INFERRED from the two together; no retail client ran.
+  bytes are section 3's (VERIFIED, `net_decode`). `iw3mp.exe` plays vcod's
+  files (section 11).
 
 ## 9. The `RECORDING` line
 
@@ -456,7 +470,7 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
   (`0x55ea2c`). So under a mod the pictures and demos land in the mod's
   folder, else in `main`. VERIFIED (the instructions). vcod's
   `App::gamedir` and `App::cod4_demo_dirs` read the `fs_game` cvar, which
-  the Mods menu and a server's systeminfo set.
+  `--fs-game`, the Mods menu and a server's systeminfo set.
 - `Wrote %s` (`0x7007e4`, `0x60edea`) unless `silent` (VERIFIED), printed
   whether the write took or not: only `silent` is tested behind the writers'
   calls (`0x60edb9..0x60eddc`), VERIFIED (the instructions). A failed
@@ -507,3 +521,33 @@ older games. vcod: `screenshot.rs`, `renderer/capture.rs`,
 - vcod steps its frame clock by it: a demo's clock reads the frame's
   step and a live session's cmd clock the clock (`play::cod4::clock_now`).
 
+## 11. Retail plays vcod's demos
+
+`iw3mp.exe` under Wine (`docs/dev/retail.md`, "The CoD4 Windows client")
+plays the demos `vcod --net-probe` records off `cod4_lnxded`
+(`crates/cod4/tests/fixtures/shots`), eight spots over eight maps. VERIFIED (the
+runs of `tools/retail_shot_diff.sh cod4`).
+
+- `demo` opens no loose file of `main/`: `demos/x.dm_1 must be in an IWD or
+  not in the main directory`, then `not found`. The same file in the folder
+  `fs_game` names plays. VERIFIED (the console log). vcod reads both.
+- A fresh profile plays the intro after the first load (`nextmap cinematic
+  cod_intro`), which ends a demo that `+demo` started. `com_introPlayed 1` in
+  the profile stops that. VERIFIED (the console log).
+- `cl_freezeDemo 1` holds the first frame: two runs give the same picture to
+  the pixel once the effects are off. The effects are not: they start from
+  random numbers. VERIFIED (window grabs).
+- A demo turns no cheats on. `CL_SystemInfoChanged` (0x473ab0) keeps
+  `sv_serverid` and returns when 0x934e74 (`demoplaying`) is set (0x473b07 to
+  0x473b22), before it reads `sv_cheats`. So `fx_draw` and `cg_draw2D` stay
+  locked in a demo recorded under `devmap`. VERIFIED (the instructions, the
+  console log). The shot tool clears them in memory: `fx_draw`'s pointer is at
+  0x110ceac, `cg_draw2D`'s at 0x74a8bc (the store at 0x43aede), the value at
+  +0xc. VERIFIED (both leave the picture).
+- Held by `cl_freezeDemo` in a living player's demo, retail draws `Connection
+  Interrupted` and its icon. Under `cl_avidemo` in the same demo it does not.
+  VERIFIED (its pictures).
+- `screenshot` runs during the load, because the `wait`s behind `+demo` run out
+  there, and it refuses a window that is partly off the screen (`cannot take
+  screenshot: game window is partially off-screen`) but still prints `Wrote`.
+  VERIFIED (the console log).

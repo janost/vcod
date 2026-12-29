@@ -1,3 +1,6 @@
+//! The file system over an install: the search path of paks and loose files, the reads off it
+//! and the pak lists a server and a client compare.
+
 use crate::game_dir::Home;
 use crate::text::utf8_or_latin1;
 use anyhow::{Context, Result, bail};
@@ -206,7 +209,7 @@ pub struct Pk3Fs {
     /// `localized_*` one, which sits under every directory.
     pak_dir: Vec<Option<usize>>,
     /// The directories' own files.
-    loose: loose::Loose,
+    loose: Arc<loose::Loose>,
     /// `pack->referenced`, set by a read (see `referenced_paks`).
     referenced: Vec<AtomicBool>,
     /// [`Self::set_surfs_unflagged`]: an `xmodelsurfs/` read flags nothing.
@@ -215,12 +218,12 @@ pub struct Pk3Fs {
     /// "Loose files").
     fake_checksum: AtomicI32,
     // lowercased entry path -> (archive index, entry index in that zip)
-    index: HashMap<String, (usize, usize)>,
+    index: Arc<HashMap<String, (usize, usize)>>,
     // Same with '@' normalized to '_'; BSP material names sometimes spell the
     // '@' surface-type separator as '_'. Consulted when the exact lookup misses.
-    alias_index: HashMap<String, (usize, usize)>,
+    alias_index: Arc<HashMap<String, (usize, usize)>>,
     /// `index` without the paks of `distrusted`, for the paths where one of them is on top.
-    trusted_index: HashMap<String, (usize, usize)>,
+    trusted_index: Arc<HashMap<String, (usize, usize)>>,
     /// Parallel to `archives`: a server sent it and `lists` do not use it.
     distrusted: Vec<bool>,
     sent: sent::SentPaks,
@@ -875,14 +878,14 @@ impl Pk3Fs {
             found,
             lists,
             pak_dir,
-            loose,
+            loose: Arc::new(loose),
             paks,
             referenced,
             surfs_unflagged: AtomicBool::new(false),
             fake_checksum: AtomicI32::new(0),
-            index,
-            alias_index,
-            trusted_index,
+            index: Arc::new(index),
+            alias_index: Arc::new(alias_index),
+            trusted_index: Arc::new(trusted_index),
             distrusted,
             sent,
             open,
@@ -891,6 +894,33 @@ impl Pk3Fs {
             game,
             assets: Default::default(),
         })
+    }
+
+    /// This search path as its open left it, the parsed paks shared and the disk not read.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn reopened(&self) -> Self {
+        Self {
+            dirs: self.dirs.clone(),
+            archives: self.archives.clone(),
+            found: self.found.clone(),
+            lists: self.lists.clone(),
+            paks: self.paks.clone(),
+            pak_dir: self.pak_dir.clone(),
+            loose: self.loose.clone(),
+            referenced: self.paks.iter().map(|_| AtomicBool::new(false)).collect(),
+            surfs_unflagged: AtomicBool::new(false),
+            fake_checksum: AtomicI32::new(0),
+            index: self.index.clone(),
+            alias_index: self.alias_index.clone(),
+            trusted_index: self.trusted_index.clone(),
+            distrusted: self.distrusted.clone(),
+            sent: self.sent.clone(),
+            open: self.open.clone(),
+            overlay: HashMap::new(),
+            vanilla: self.vanilla,
+            game: self.game,
+            assets: Default::default(),
+        }
     }
 
     /// Whether the search path was opened `--vanilla`.
@@ -1086,13 +1116,13 @@ impl Pk3Fs {
             lists: ServerPaks::default(),
             paks: Vec::new(),
             pak_dir: Vec::new(),
-            loose: loose::Loose::off(),
+            loose: loose::Loose::off().into(),
             referenced: Vec::new(),
             surfs_unflagged: AtomicBool::new(false),
             fake_checksum: AtomicI32::new(0),
-            index: HashMap::new(),
-            alias_index: HashMap::new(),
-            trusted_index: HashMap::new(),
+            index: Default::default(),
+            alias_index: Default::default(),
+            trusted_index: Default::default(),
             distrusted: Vec::new(),
             sent: sent::SentPaks::default(),
             open: Vec::new(),
@@ -1470,18 +1500,7 @@ fn flags_reference(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &str)]) {
-        let f = std::fs::File::create(dir.join(file)).unwrap();
-        let mut z = zip::ZipWriter::new(f);
-        let opts = zip::write::SimpleFileOptions::default();
-        for (name, content) in entries {
-            z.start_file(*name, opts).unwrap();
-            z.write_all(content.as_bytes()).unwrap();
-        }
-        z.finish().unwrap();
-    }
+    use crate::testing::make_pk3;
 
     /// An install and a mod copied with other cases: found, searched, and a
     /// download for the server's spelling lands in the folder that is there.
@@ -1712,15 +1731,6 @@ mod tests {
     }
 
     #[test]
-    fn case_insensitive_lookup() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("maps/MP/mp_test.bsp", "data")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("maps/mp/MP_TEST.bsp").unwrap(), b"data");
-        assert!(fs.read("maps/mp/missing.bsp").is_none());
-    }
-
-    #[test]
     fn a_latin1_or_utf8_entry_name_is_found() {
         let dir = tempfile::tempdir().unwrap();
         let entries = [("maps/mp/mp_tQr.bsp", "latin1"), ("m\u{f6}.txt", "utf8")];
@@ -1938,15 +1948,6 @@ mod tests {
     }
 
     #[test]
-    fn later_pk3_overrides_earlier() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("a.txt", "old")]);
-        make_pk3(dir.path(), "pak1.pk3", &[("A.TXT", "new")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("a.txt").unwrap(), b"new");
-    }
-
-    #[test]
     fn finds_and_resolves_maps() {
         let dir = tempfile::tempdir().unwrap();
         make_pk3(
@@ -1995,6 +1996,15 @@ mod tests {
     }
 
     #[test]
+    fn huge_declared_size_does_not_preallocate() {
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
+        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        assert!(fs.read("lie.txt").is_none());
+    }
+
+    #[test]
     fn read_refuses_a_stream_longer_than_its_declared_size() {
         let dir = tempfile::tempdir().unwrap();
         let body = "x".repeat(100);
@@ -2005,15 +2015,6 @@ mod tests {
         assert!(fs.read_limited("lie.txt", 50).is_none());
         // zip stops the stream one byte past the declared size, whatever our limit
         assert!(fs.read_limited("lie.txt", 100).is_none());
-    }
-
-    #[test]
-    fn huge_declared_size_does_not_preallocate() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
-        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert!(fs.read("lie.txt").is_none());
     }
 
     #[test]
@@ -2481,6 +2482,10 @@ mod tests {
         assert_eq!(refs, ["pak0"]);
         fs.touch("c.shader");
         assert_eq!(fs.referenced_paks().len(), 1);
+        assert!(
+            fs.reopened().referenced_paks().is_empty(),
+            "a reopened path starts unreferenced"
+        );
     }
 
     #[test]
@@ -2529,16 +2534,5 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn real_game_dir_smoke() {
-        let dir = crate::testing::game_dir().join("main");
-        if !dir.is_dir() {
-            return;
-        }
-        let fs = Pk3Fs::open(&dir).unwrap();
-        assert!(fs.resolve_map("mp_pavlov").is_some());
-        assert!(fs.find_maps().contains(&"mp_pavlov".to_string()));
     }
 }

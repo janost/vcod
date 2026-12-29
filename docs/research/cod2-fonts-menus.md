@@ -136,7 +136,8 @@ read with `objdump` (2026-11-23); addresses are theirs.
   (`0x53f6d4`, `0x53f8f5`, `0x53fa1d`, `0x53fb30`, `0x53fdfd`,
   `0x53ffcf`, `0x54015f`, `0x540b60`, `0x54136f`, `0x541468`) push
   `+0x290` too. VERIFIED (asm).
-- Text drawn past `UI_DrawText`, unrounded: a hudelem's text
+- Text drawn past `UI_DrawText`, whose draw rounds nothing: a hudelem's text
+  (its placement is whole already, section 3)
   (`0x4dd8e0`, `R_AddCmdDrawText` with 3 pushed at `0x4dd9b8`), the say
   line's label (`0x406d00`, 3 at `0x406dd4`) and field (`Field_Draw`
   `0x409b00`, 3 stored at `0x409c67`), and the message windows' lines
@@ -339,6 +340,15 @@ The 19 stock `blurWorld` lines are all 5.0, in 15 files under
 `serverinfo_*`, three `team_*`, four `weapon_*`). VERIFIED (grep of the
 iwds).
 
+### The map picture
+
+`UI_LoadArenas` (0x180bee) registers `loadscreen_<map>` for each arena, where
+CoD1 has `levelshots/<map>`. `UI_DrawMapPreview` draws it for the owner draws
+206, 244 and 255, 255 being the picture over Start New Server's map list, and
+`menu/art/unknownmap` without one. VERIFIED (decompile; `CoD2MP_s.exe` has the
+string). The browser's row (`UI_FeederSelection`) still asks for
+`levelshots/<map>`, which no stock iwd holds. VERIFIED (the iwds).
+
 ### Localized strings
 
 `SE_LoadLanguage` (Mac 0x00049804) lists `localizedstrings` through
@@ -372,11 +382,29 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
   (0x3263cc 4/3), the scales `column / 640` and `h / 480`, and
   `subScreenLeft = 0.5 * (w - column)`. VERIFIED. That `cls + 0x2b46f8` is
   the pixel aspect is INFERRED. vcod's CoD2 placement takes square pixels
-  and the whole window as the safe area.
+  and the whole window as the safe area. Retail's shot at 1366x768 has a text
+  of x 101 at pixel 332, where square pixels give 332.6. VERIFIED (the shot).
+  An aspect of 16:9 gives 332.4, and fits the shot's other still elements
+  too. INFERRED (the arithmetic).
 - A move (`moveTime > 0`) places the `from*` position with its own
   `fromAlignOrg` / `fromAlignScreen`, places the current one, and lerps the
   placed points by `(time - moveStartTime) / moveTime`; at or before the
   start it draws the from point. VERIFIED.
+- **Whole pixels.** `CoD2MP_s.exe` 0x4dd0c0 rounds the placement of an element
+  that stands still, x and y each with 2^-30 added (0x5c3f20) through `fistp`
+  (0x4dd1ab..0x4dd1f0). The lerp of a move is not rounded
+  (0x4dd137..0x4dd15c). An element whose `moveTime` has passed takes the still
+  path (0x4dd164), so the last frame of a move is whole. VERIFIED (asm). It
+  is the box of the whole element, label and picture, text, material and clock
+  alike; a piece lower than the box then moves down by its alignment's share
+  (0x4dd200), unrounded. VERIFIED (asm).
+- **Halves go to even.** `gfx_d3d_mp_x86_s.dll` sets the x87 to single
+  precision after a device reset (0x1001386e..0x1001387a), which loses the
+  2^-30. VERIFIED (asm). Retail's shots at 1366x768 put 202.5 at 202 and 203.5
+  at 204. VERIFIED (the shots).
+- **Baseline.** A text's baseline lies its truncated height below its top
+  (0x4dd9a5..0x4dd9ad), not the font's ascent. VERIFIED (asm). At `fontScale`
+  1.4 that is 16 units for 16.8. VERIFIED (the shots at 1280x960).
 - The draw sorts archived then current elements by `sort` with `qsort` and
   draws those whose `foreground` equals the pass's argument; type 13 is
   skipped there. Text kinds are types 1-5 and 7-10 (mask 0x7be), material
@@ -394,8 +422,8 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
 | 7 | CENTER_SAFEAREA | the middle of the viewable span |
 
 vcod: `hud::cod2elem` places and draws text and material elements by these
-rules. `cod2_hud.rs` feeds it the snapshot's hudelems on a CoD2 server; the
-CoD4 HUD reuses its `ScreenPlacement`.
+rules (`position` rounds). `cod2_hud.rs` feeds it the snapshot's hudelems on a
+CoD2 server; the CoD4 HUD reuses its `ScreenPlacement`.
 
 ## 4. The front end
 

@@ -88,8 +88,14 @@ confirmed on 1.7.
 `GfxStaticModelDrawInst` 0x4C: `cullDist` 0, placement (origin 4, axis
 rows 0x10..0x34, scale 0x34), xmodel 0x38, `smodelCacheIndex[4]` 0x3C,
 `reflectionProbeIndex` 0x44, `primaryLightIndex` 0x45, `lightingHandle`
-0x46, `flags` 0x48. INFERRED. Every stock static model names an xmodel.
-VERIFIED.
+0x46, `flags` 0x48 (bit 0 casts no shadow, 3.6.1). INFERRED. Every stock
+static model names an xmodel. VERIFIED.
+
+Eight maps place models their zone holds only as a stub (`,name`): 827 in
+all, mp_bloc's 273 the most, nearly all `fx_me_brick_01`. `common_mp` holds
+each of them. VERIFIED (a census over the 21 maps).
+`Map::resolve_static_models` takes the geometry from there, as
+`ClipMap::from_zones` does the collision (cod4-collision.md).
 
 `GfxStaticModelInst` 0x1C (`dpvs.smodelInsts`): bounds (0, 0xC) and
 `groundLighting` (0x18, four bytes). INFERRED. 1804 of mp_crash's 4038
@@ -505,7 +511,7 @@ pixels do not move. VERIFIED (our runs, RADV Renoir, Mesa 26.3.1).
   index 0 (no light) technique 7, the sun 8 (9 with its shadow map), a
   spot 10, an omni 12. INFERRED (`R_UpdateDrawMethod`, `litTechType`).
   Lit world surfaces by stored index, VERIFIED
-  (`sunshadow_census`'s `world_surfaces_by_primary_light`):
+  (`sunshadow_census`'s `check_primary_lights`):
 
   | Map | Index 0 | Sun | Spot | Omni |
   |---|---|---|---|---|
@@ -545,7 +551,7 @@ vcod:
   1024-wide page, mp_carentan's first, takes each pair lerped at a quarter
   and three quarters); the lookup through the page's sampler reads within
   1.5 / 255 of the def's row through a linear clamped filter. VERIFIED
-  (`sunshadow_census`'s `secondary_lightmaps_hold_the_falloff_rows`, 22
+  (`sunshadow_census`'s `check_falloff`, 22
   rows). That the lightmap samplers are state 0x62, linear and clamped, is
   INFERRED (`R_DrawBspDrawSurfsLit`).
 - Not ported: `lp_flag_spot_*`'s face (taken as the sun's `|N.L|`). Spot
@@ -624,6 +630,16 @@ Gates: `cod4_spot_and_omni_light_a_sphere_as_the_hlsl_does`,
     plane 1, far its radius, the outer cone's tangent both ways. The
     lookup is the light's view projection with x onto 0..1 and y onto its
     tile. `R_GetAllowShadowMaps` gates all of it.
+- The light's view (0x639cb0): forward is the light's `dir` negated, up the
+  world axis along which forward's component is smallest (x before y before
+  z when equal) made square to it (0x55fed0), left up cross forward; near is
+  1, the tangent `sqrt(1 - c * c) / c` of `cosHalfFovOuter` (+ 0x2c). The
+  view matrix (0x561470) takes left negated as its x. The lookup (0x639df0)
+  is x and y onto 0..1 of the tile with no part of a texel added. VERIFIED
+  (the disassembly). The axes show in the picture: a D3D9 map is drawn half
+  a texel off its lookup, along the map's own axes. With u mirrored the
+  shadows on the landing of `bloc_stairs` (3.6.2) lay one texel off.
+  VERIFIED (retail's shot).
 
 vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
 
@@ -631,13 +647,14 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   static model batches (`mesh::Batch::light`; entities do not mark
   theirs); candidates are their `canUseShadowMap` spots, best scored
   first, up to `sm_maxLights`.
-- `SunShadowPass::encode_spot` draws, from each held light, the sun's
-  casters (world surfaces; static models under `r_spotLightSModelShadows`,
-  alpha-tested ones cut) and, under `r_spotLightEntityShadows`, the
+- `SunShadowPass::encode_spot` draws, from each held light, the casters the
+  map lists for it (3.6.1; world surfaces; static models under
+  `r_spotLightSModelShadows`, alpha-tested ones cut) and, under `r_spotLightEntityShadows`, the
   entities into its 512 tile of the column right of the sun's partitions
   in their atlas (the world pipeline has no sampled texture slot left for
   a map of its own), storing clip z over the far plane. Lookups and taps
-  run in retail's 512 x 2048 map coordinates, each tap kept to its tile.
+  run in retail's 512 x 2048 map coordinates, each tap's texels kept to its
+  tile.
 - `cod4_spot_shadow` (`cod4_sunshadow_recv.wgsl`) takes technique 11 in
   `cod4_lit` and `fs_cod4_model` and 13 in `cod4_model` for an `sm` set
   whose spot holds a tile. The maps run only under `sm_enable`,
@@ -854,7 +871,8 @@ The casters:
   + shadowmapPolygonOffset.y (|ddx z| + |ddy z|)` into the colour target
   (`dsx`, `dsy`). The `atest` variants read the colour map first.
   VERIFIED (bytecode of `wc_l_sm_r0c0`'s technique 3).
-- A material casts when it has a technique 3 state entry. Over the 21
+- A material can cast when it has a technique 3 state entry; which of them
+  the world and the static models do cast with: 3.6.1. Over the 21
   stock maps' world and static model materials those are the lit `r0` and
   `t0` sets except the flag ones, both `shadowcaster` sets and
   `mc_ambient_t0c0`. Every one draws both faces, alpha-tested at 128 when
@@ -1064,8 +1082,10 @@ vcod:
   where retail's does.
 - `cod2_world.wgsl`'s `cod4_lit` and `fs_cod4_model` and
   `cod2_model.wgsl`'s `cod4_model` read it through
-  `cod4_sunshadow_recv.wgsl` (camera group bindings 18, 19); the view
-  model reads none.
+  `cod4_sunshadow_recv.wgsl` (camera group bindings 18 to 20, the view
+  model's group 0 at the same numbers). The gun takes the map as any model:
+  on an M4 in the shade on mp_crash the sleeve is as dark as
+  retail's. VERIFIED (pictures of one demo in both clients).
 - Each partition's static casters draw into a depth cache of their own,
   redrawn only when the partition's matrix, viewport, offset, cull planes
   or casters change; each frame copies it into the atlas and draws the
@@ -1091,12 +1111,13 @@ in 60.7 ms under the squares and 73k in 47.9 ms under the planes, the
 image the same to the byte sum. Not measured on a real GPU.
 
 Static models cast at the LOD the camera picks, as 1.7's sun shadow pass
-does: its loop (0x63b3d0) reads the corrected rigid ramp (0xcc9f338,
-0xcc9f33c at 0x63b3da, 0x63b3ea). VERIFIED. It culls and picks per
-partition as the camera pass (0x63ac70) does. INFERRED (its compare at
-0x63b4fe; `R_AddAllStaticModelSurfacesRangeSunShadow`). That the spot pass
-(`R_AddAllStaticModelSurfacesSpotShadow`) picks by the camera's distance
-too, so vcod's spot tiles take the same picks, is INFERRED.
+does: its loop (0x63b0b0, once a partition, 0x5fa006 and 0x5fa012) reads
+the origin and the rigid ramp at 0xcc9f348..0xcc9f358 that the camera pass
+(0x63ac70) reads. VERIFIED (0x63b0ba-0x63b10e, 0x63acb7-0x63ad15). It drops
+a placement at or past its `cullDist` (0x63b210-0x63b220) and picks through
+`XModelGetLodForDist` (0x63b2a4). VERIFIED. The spot pass (0x63b3d0) picks
+by the view's distance too, off the copy at 0xcc9f32c (0x63b3da-0x63b42b),
+so vcod's spot tiles take the same picks. VERIFIED.
 `sunshadow::smodel_casters` keeps every LOD's casting runs;
 `SunShadowPass::pick_smodel_lods` picks them each frame through
 `StaticLod::pick` (9.10), and the caches key on the picked models. From
@@ -1104,6 +1125,95 @@ the spawn views the partitions hold 36k static model triangles a view on
 mp_crash and 29k on mp_bog at the picks, 70k and 78k at LOD 0
 (`caster_culling_from_the_spawn_views`). The sun shadow gate's world holds
 no static model, so the picks do not move its atlas.
+
+#### 3.6.1 Which surfaces cast
+
+A technique 3 is not enough for the world and the static models:
+
+- 0x63a900, which queues a static model's surfaces for both shadow passes,
+  skips a material whose byte + 4 (`gameFlags`) lacks 0x40
+  (0x63a966-0x63a96a). VERIFIED.
+- Both passes skip a placement whose `flags` (+ 0x48) has bit 0: the sun's
+  at 0x63b19e, the spot's at 0x63b493. VERIFIED.
+- The world's surfaces pass the same material test through the draw surface
+  key, whose bits 24..28 (`customIndex`, 12) are that flag: 0x63c96c, and
+  0x61a4d2 where the load builds `surfaceCastsSunShadow` (`GfxWorld` +
+  0x2a4). VERIFIED. That list also asks for bit 0 of the surface's `flags`
+  (+ 0x17, 0x61a4de) and is read under `sm_fastSunShadow` (0x63c85f,
+  0x63c8a1). VERIFIED.
+- An entity's surface (0x5f8780, 0x5f8b10) and a brush model's (0x5f84f0)
+  ask for the technique alone. VERIFIED (0x5f87fb, 0x5f8c11, 0x5f8547).
+- The materials without the flag, over the 21 maps: the tree canopies
+  (birch, oak, pine), ivy, river reeds, the green grasses, one bush, one
+  canopy pole and two barrel labels. Every casting world material and every
+  one of `common_mp` has it. The dry grasses, shrubs and trunks cast. 218
+  placements on five maps have flag 1: small rocks, lamps, window frames.
+  VERIFIED (a census).
+- The alpha test is the pixel shader's: `texkill` on the colour map's alpha
+  times the vertex colour's, less 0.50196. VERIFIED (bytecode of
+  `mc_l_sm_t0c0n0s0`'s and `mc_l_sm_t0c0n0`'s technique 3). Every casting
+  static model vertex has alpha 255; world surfaces fade theirs. VERIFIED
+  (a census).
+
+vcod: `to_mapworld` gives no `SunCaster` to a material without the flag and
+no `casts` to a placement with flag 1; `cod4_sunshadow.wgsl` kills on the
+product. The surfaces' bit 0 is not read: without those surfaces 0 to 21
+pixels of the six day and night shots change (dev/retail.md). VERIFIED.
+
+A spot's pass draws only what `shadowGeom` (`GfxWorld` + 0x23c, 0xC a light:
+surface count, model count, two u16 lists) names for its light: indices into
+the surfaces (0x63cb40, through `GfxWorld` + 0x2a0) and the static model
+instances (0x63b484), culled by nothing but the rules above. VERIFIED. Of the
+136 shadowed spots a surface stores, 56 have casters in their frustum that
+the map leaves out and that would darken what they light: walls and railings
+near the lamp. VERIFIED (a census, against `bloc_shaft`, 53.3% of blocks off
+with all of them and 5.4% with the list). vcod: `MapWorld::spot_casters`.
+
+Against retail's shots, share of blocks off without and with the first
+rule: `creek_water` 22.2% and 8.2%, `overgrown_grass` 11.4% and 4.0%,
+`farm_fog` 1.7% and 1.1%. VERIFIED.
+
+#### 3.6.2 The hardware shadow map path
+
+3.5.1 and 3.6 describe the `sm` sets, which 1.7 draws with where the card
+samples no depth texture. Any current card, and Wine's, takes the other path.
+
+- At start-up 1.7 asks `CheckDeviceFormat` for a depth texture (0x5f38d0).
+  With one, `[0xcc9f464]` is 1, the casters' technique `[0xcc9f470]` 2 and
+  the maps' sampler state `[0xcc9f474]` 0x62, linear and clamped. Without
+  one they are 0, 3 and 0x61, the nearest texel and clamped (0x5f396a,
+  0x5f3996). 0x615b29 sets that state for the sun's map and the spots'.
+  VERIFIED (the disassembly).
+- With the flag every `sm` set is drawn as its `hsm` twin (0x6191e0, the
+  names at 0x6b1698). VERIFIED.
+- `lm_hsm_sun_*` and `lm_hsm_spot_*` take the taps of the `sm` shaders at the
+  same offsets and average them, but have no `cmp`: each tap is the card's
+  own compare, which with a linear filter mixes the results of the four
+  texels round it. VERIFIED (bytecode; the mix is Direct3D's for a depth
+  format). So an edge is a ramp about two texels wide and not steps of a
+  quarter.
+- Technique 2 (`wc_l_hsm_t0c0n0`, `mc_l_hsm_t0c0n0`) outputs the colour map
+  times the vertex colour and leaves the test at 128 to the state, the same
+  cut as technique 3's. The world's state for it draws both faces, the
+  static models' culls the back ones. VERIFIED (bytecode, mp_bloc's state
+  bits).
+- The casters' offset is then the device's: `D3DRS_DEPTHBIAS`
+  `sm_polygonOffsetBias` / 65536 (0x70b408) and the slope scale
+  `sm_polygonOffsetScale` (0x632db0). VERIFIED.
+- The colour map is read through its material's own sampler state (9.11). A
+  thin card nearly edge-on to the light shows it: without its anisotropy the
+  test reads a small mipmap, and the rebar over mp_bloc's stairs casts a
+  wedge and not a bar. VERIFIED (retail's shot).
+
+vcod takes this path's filter on both maps (`receive_sampler`) and each
+caster's own sampler. It keeps the `sm` path's offset and draws both faces:
+with the device's offset the two shots below moved by under 0.5% of their mean
+difference, with the back faces culled not at all.
+
+Against retail's shots, share of blocks off: `bloc_shaft` 5.4% before, 5.1%
+with the filter, 4.8% with the casters' samplers too, 4.3% with the light's
+axes (3.5.1); `bloc_stairs` (mp_bloc, eye 1191 -4574 358, pitch 35, yaw 270,
+no fixture) 10.1%, 9.5%, 7.0% and 1.2%. VERIFIED.
 
 ## 4. Technique sets by name
 
@@ -1297,7 +1407,8 @@ sets).
 ### 8.1 Premultiplied colour
 
 The add and `b0` pixel shaders write colour times alpha, so a source
-factor of One reads as SrcAlpha on an unpremultiplied colour:
+factor of One reads as SrcAlpha on an unpremultiplied colour, but for the
+`b0` sets with a specular map (glass, below):
 
 | Shader | Sets | Writes | Label |
 |---|---|---|---|
@@ -1307,11 +1418,25 @@ factor of One reads as SrcAlpha on an unpremultiplied colour:
 | `lm_b0c0d0n0_sm3.hlsl` | `wc_l_sm_b0c0d0n0` (mp_bog) | lit colour times `tex.a * vertex.a`, written with that alpha | VERIFIED (bytecode) |
 | `lm_a0c0_sm3.hlsl` | `wc_l_sm_a0c0` (mp_bloc) | colour scaled by vertex alpha only, alpha 0 | VERIFIED (bytecode) |
 
-The other `b0` sets' shaders, stubs in the map zones, are INFERRED to
+The other `b0` sets without `s0`, stubs in the map zones, are INFERRED to
 match `lm_b0c0d0n0_sm3`.
 
-vcod's stage colour is not premultiplied: a premultiplying set's (One, d)
-draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
+Glass: `mc_l_sm_b0c0s0`, `mc_l_sm_b0c0n0s0` and the `wc_l` two multiply the
+diffuse alone by the alpha `a = tex.a * vertex.a` and add the specular whole:
+`rgb = lerp(fogColor * a, diffuse * a * light + specular, fog)`, 0 where `a`
+is 0, under (One, InvSrcAlpha). The specular is 9.6's with `spec.rgb` times
+`vertex.a`, and with `spec.a` and the four `envMapParms` times
+`saturate(10 (spec.r + spec.g + spec.b)) * vertex.a`. VERIFIED (bytecode of
+techniques 7 to 10 in `common_mp`; the scaling read off technique 8 of the
+two `b0c0s0` sets). `wc_l_sm_r0c0n0s0` has no such scaling. VERIFIED
+(bytecode). On the crash_cars and snow_night windows vcod is then within one
+step of retail's mean colour. VERIFIED (`retail_shot_diff.sh cod4`).
+
+vcod: `Cod4Lit::glass` has the lit world and the entity and view model
+shaders write the colour premultiplied under the blend's own One. Every other
+stage colour is not premultiplied, that of an impact mark (`gfx_impact_glass01`,
+`_metal01`, `_blood_spatter01`: `b0` with `s0`) among them: a premultiplying
+set's (One, d) draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
 black, the same where the fog colour is black.
@@ -1678,8 +1803,8 @@ vcod:
   material and lightmap (`mesh::build_batches`; every soup probe is 0 off
   CoD4), and a specular set reads its batch's cube as `probes[i]` (the
   tables group's binding 9) at the probe index of its lighting record.
-  `cod2_world.wgsl`'s `cod4_specular` samples it through `r_textureMode`'s
-  clamped sampler; the sampler state retail sets on the probe is not read.
+  `cod2_world.wgsl`'s `cod4_specular` samples it through `S_PROBE`,
+  retail's state 0x72 (9.11).
   Gate: `cod4_model_shades_its_volume_block_as_the_hlsl_does` (the probe's
   face along `r`).
 - Entities and the view model: `vcod_cod4::map::ProbeFinder` picks the
@@ -1891,15 +2016,56 @@ vcod:
   `vc_shadows` casters and an unculled view (F4 off) draw LOD 0 alone; the
   sun shadow casters take the camera's picks (3.6). At the war spot on
   mp_crossfire the live client draws 133671 triangles instead of 263289.
-  VERIFIED (`tools/cod4_perf.sh`). The sun shadow pass's own loop
-  (0x63b3d0) culls and picks per partition the same way; vcod's cached
-  casters do not cull per partition. INFERRED (its compare at 0x63b4fe).
+  VERIFIED (`tools/cod4_perf.sh`). The sun shadow pass's own loop: 3.6.
+
+### 9.11 The sampler state byte
+
+`MaterialTextureDef::samplerState` (+6): bits 0 to 2 the filter, bits 3 and
+4 the mip filter, 0x20, 0x40 and 0x80 clamp u, v and w. `R_SetSampler`
+(0x6324a0) looks the low five bits up in a table of 24 device states
+(0xd584010) that `R_SetTexFilter` (0x631740) builds. VERIFIED (the
+disassembly).
+
+- With `max` the card's limit under `r_texFilterAnisoMax` and `min`
+  `r_texFilterAnisoMin` under `max` (VERIFIED, the disassembly):
+
+  | filter | sampled |
+  |---|---|
+  | 1 | nearest texel |
+  | 2, no mip filter | linear |
+  | 2, with one | linear, `min` anisotropy |
+  | 3 | the larger of `min` and 2, under `max` |
+  | 4 | the larger of `min` and 4, under `max` |
+
+  An anisotropy of 1 is plain linear.
+- The mip filter goes through the table at 0x6af7ac by
+  `r_texFilterMipMode`: Unchanged keeps none, nearest and linear (0, 1, 2),
+  Force Trilinear makes both linear, Force Bilinear both nearest, and
+  `r_texFilterDisable` none and the nearest texel for all. VERIFIED (the
+  table's words, the disassembly).
+- Of the 7222 colour maps the stock zones' materials name, 5283 are filter 3
+  with nearest mips, 1758 filter 3 with linear ones, 33 filter 4, 132 filter
+  2 and 16 filter 1, neither with mips. 108 images of filter 2, icons and
+  effects, carry mips in their files all the same.
+  Three backdrop materials (`mtl_facade_building_*`) are filter 1.
+  VERIFIED (a walk of the 21 maps, `common_mp` and `ui_mp`).
+- The reflection probe's sampler is state 0x72, linear with linear mips,
+  u and v clamped (0x646157, 0x646d39, 0x6489be, 0x655410), a lightmap's
+  0x62 (0x631f04). VERIFIED (the pushed constants).
+- vcod: `Filters::cod4` holds one filter for each byte the stock maps use,
+  `Handle::filtered` puts a texture's on its image handle, and a colour map
+  without a mip filter loads without mips. wgpu takes anisotropy only with
+  linear mips, so a texture of filter 3 or 4 blends its mips whatever its
+  byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages,
+  effects and the HUD share the common byte's filter (3, nearest mips), but for
+  the clouds of filter 4 (cod4-effects.md 5).
+- The water's height map says filter 2 without mips; vcod reads it with
+  mips.
 
 ## 10. Open
 
 - The vertex layer data.
-- Entities marking their primary light used for the spot history (3.5);
-  the view model's sun shadow map (3.6).
+- Entities marking their primary light used for the spot history (3.5).
 - The census's allow list (9.5): material stubs.
   `wc_l_sm_a0c0` (12 surfaces) draws (One, One) without its vertex alpha
   (8.1).
@@ -2185,6 +2351,11 @@ wins. INFERRED (control flow):
   `MaterialTechniqueSet`+8 (`remappedTechniqueSet`) before its techniques;
   vcod reads the set's own, which the census bears out for the stock
   zones. INFERRED.
+
+- Blending has no say in it. mp_vacant's floor paper `wc/me_decal_papers`
+  (key 14, alpha tested) covers `wc/me_trash01` (key 12, blended) on the
+  same plane. VERIFIED (retail's shot, `vacant_hall`). vcod:
+  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort.
 
 ### 12.3 The world's surfaces and the lit list
 

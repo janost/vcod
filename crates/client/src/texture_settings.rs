@@ -8,6 +8,7 @@
 use crate::renderer::gpu_util;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::assets::{self, Image, ImageData, TextureFormat};
+use vcod_common::material::{Clamp, TexFilter};
 
 /// What one renderer build loads and samples images with.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -20,7 +21,7 @@ pub struct TextureSettings {
     pub bits: u32,
     /// `r_simpleMipMaps` and `r_weightMipMaps`.
     pub mip_filter: MipFilter,
-    pub filter: TextureFilter,
+    pub filter: Filters,
     /// CoD4's `r_picmip_bump` and `r_picmip_spec`: levels dropped from a
     /// normal and a specular map ([`iwi_picmip`]); 0 off CoD4.
     pub picmip_bump: u32,
@@ -43,7 +44,7 @@ impl Default for TextureSettings {
             picmip2: 0,
             bits: 0,
             mip_filter: MipFilter::Box,
-            filter: TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST").unwrap(),
+            filter: Filters::all(TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST").unwrap()),
             picmip_bump: 0,
             picmip_spec: 0,
             refuse_bad_levels: false,
@@ -53,19 +54,16 @@ impl Default for TextureSettings {
 }
 
 impl TextureSettings {
-    /// A filter name retail would refuse keeps `prev`'s filter, as
-    /// `GL_TextureMode` leaves the images alone.
     pub fn from_cvars(
         [picmip, picmip2, bits, simple, weight]: [f32; 5],
-        texture_mode: &str,
-        prev: TextureFilter,
+        filter: Filters,
     ) -> TextureSettings {
         TextureSettings {
             picmip: picmip_level(picmip),
             picmip2: picmip_level(picmip2),
             bits: bits as i32 as u32,
             mip_filter: MipFilter::from_cvars(simple, weight),
-            filter: TextureFilter::by_name(texture_mode).unwrap_or(prev),
+            filter,
             picmip_bump: 0,
             picmip_spec: 0,
             refuse_bad_levels: false,
@@ -158,7 +156,7 @@ pub struct TextureFilter {
     pub mag: wgpu::FilterMode,
     pub mip: Option<wgpu::MipmapFilterMode>,
     /// The anisotropy a trilinear sampler takes: vcod's 16 on CoD1 and
-    /// CoD2, CoD4's `r_texFilterAnisoMin` ([`TextureFilter::cod4_aniso`]).
+    /// CoD2, a CoD4 texture's own ([`Filters::cod4`]).
     pub aniso: u16,
 }
 
@@ -185,16 +183,6 @@ impl TextureFilter {
         })
     }
 
-    /// `R_SetTexFilter` (iw3mp.exe 0x631740): `r_texFilterAnisoMax` capped at
-    /// the card's limit (wgpu's 16), `r_texFilterAnisoMin` capped at that.
-    pub fn cod4_aniso(self, min: i32, max: i32) -> TextureFilter {
-        let max = max.clamp(1, 16);
-        TextureFilter {
-            aniso: min.clamp(1, max) as u16,
-            ..self
-        }
-    }
-
     /// The anisotropy rides only the trilinear mode, the one wgpu allows it
     /// with; retail 1.1 forces `r_ext_texture_filter_anisotropic` to 0.
     pub fn sampler<'a>(
@@ -217,6 +205,41 @@ impl TextureFilter {
             anisotropy_clamp: if trilinear { self.aniso.max(1) } else { 1 },
             ..Default::default()
         }
+    }
+}
+
+/// The filter of each [`TexFilter`], in its order.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Filters(pub [TextureFilter; TexSamplers::ROWS - 1]);
+
+impl Filters {
+    /// CoD1's and CoD2's: `r_textureMode`'s for every image.
+    pub fn all(f: TextureFilter) -> Filters {
+        Filters([f; TexSamplers::ROWS - 1])
+    }
+
+    /// `R_SetTexFilter` (iw3mp.exe 0x631740; cod4-world.md 9.11). `mode` replaces every
+    /// mipmapped texture's filter and mip mode. Else a texture with anisotropy blends its
+    /// mipmaps: wgpu takes the two only together.
+    pub fn cod4(mode: Option<TextureFilter>, min: i32, max: i32) -> Filters {
+        let max = max.clamp(1, 16);
+        let min = min.clamp(1, max);
+        let own = |own: i32, trilinear: bool| {
+            let aniso = min.max(own.min(max)) as u16;
+            let name = match trilinear || aniso > 1 {
+                true => "GL_LINEAR_MIPMAP_LINEAR",
+                false => "GL_LINEAR_MIPMAP_NEAREST",
+            };
+            let f = mode.or(TextureFilter::by_name(name)).unwrap();
+            TextureFilter { aniso, ..f }
+        };
+        Filters([
+            own(2, false),
+            own(2, true),
+            own(4, false),
+            own(4, true),
+            TextureFilter::by_name("GL_NEAREST").unwrap(),
+        ])
     }
 }
 
@@ -267,84 +290,83 @@ pub fn skin_levels(fs: &dyn AssetSource) -> impl Fn(&str) -> Option<Image> + '_ 
     }
 }
 
-/// `r_textureMode`'s samplers at bindings 9, 10, 13 and 14 of group 0, and the
-/// fixed `GL_LINEAR` set for images without mipmaps at 11, 12, 15 and 16.
-/// Images bind no sampler, so a filter change rebuilds only these.
+/// The samplers in rows: [`TexSamplers::UNMIPPED`]'s fixed `GL_LINEAR`, then one a
+/// [`TexFilter`]; each row's by the clamped axes, `s` 1 and `t` 2. Images bind no
+/// sampler, so a filter change rebuilds only these.
 pub struct TexSamplers {
-    pub repeat: wgpu::Sampler,
-    pub clamp: wgpu::Sampler,
-    pub linear: wgpu::Sampler,
-    pub linear_clamp: wgpu::Sampler,
-    pub clamp_s: wgpu::Sampler,
-    pub clamp_t: wgpu::Sampler,
-    pub linear_clamp_s: wgpu::Sampler,
-    pub linear_clamp_t: wgpu::Sampler,
+    rows: [[wgpu::Sampler; 4]; TexSamplers::ROWS],
 }
 
 impl TexSamplers {
-    pub const REPEAT_BINDING: u32 = 9;
-    pub const CLAMP_BINDING: u32 = 10;
-    pub const LINEAR_BINDING: u32 = 11;
-    pub const LINEAR_CLAMP_BINDING: u32 = 12;
-    pub const CLAMP_S_BINDING: u32 = 13;
-    pub const CLAMP_T_BINDING: u32 = 14;
-    pub const LINEAR_CLAMP_S_BINDING: u32 = 15;
-    pub const LINEAR_CLAMP_T_BINDING: u32 = 16;
-    const BINDINGS: [u32; 8] = [
-        Self::REPEAT_BINDING,
-        Self::CLAMP_BINDING,
-        Self::LINEAR_BINDING,
-        Self::LINEAR_CLAMP_BINDING,
-        Self::CLAMP_S_BINDING,
-        Self::CLAMP_T_BINDING,
-        Self::LINEAR_CLAMP_S_BINDING,
-        Self::LINEAR_CLAMP_T_BINDING,
+    pub const ROWS: usize = 6;
+    /// The row of an image without mipmaps.
+    pub const UNMIPPED: usize = 0;
+    /// Group 0's (`tex_samplers.wgsl`): binding, for mipmapped images, and clamped axes.
+    const BINDINGS: [(u32, bool, usize); 8] = [
+        (9, true, 0),
+        (10, true, 3),
+        (11, false, 0),
+        (12, false, 3),
+        (13, true, 1),
+        (14, true, 2),
+        (15, false, 1),
+        (16, false, 2),
     ];
 
-    pub fn new(device: &wgpu::Device, filter: TextureFilter) -> Self {
+    pub const fn row(filter: TexFilter) -> usize {
+        1 + filter as usize
+    }
+
+    pub fn new(device: &wgpu::Device, filters: &Filters) -> Self {
         use wgpu::AddressMode::{ClampToEdge, Repeat};
         let linear = TextureFilter::by_name("GL_LINEAR").unwrap();
-        // `s` is u, `t` is v
-        let one_axis = |f: TextureFilter, label, s_clamped: bool| {
-            let mut d = f.sampler(label, Repeat);
-            if s_clamped {
-                d.address_mode_u = ClampToEdge;
-            } else {
-                d.address_mode_v = ClampToEdge;
-            }
-            device.create_sampler(&d)
-        };
         TexSamplers {
-            repeat: device.create_sampler(&filter.sampler("image sampler", Repeat)),
-            clamp: device.create_sampler(&filter.sampler("image clamp sampler", ClampToEdge)),
-            linear: device.create_sampler(&linear.sampler("unmipped image sampler", Repeat)),
-            linear_clamp: device
-                .create_sampler(&linear.sampler("unmipped image clamp sampler", ClampToEdge)),
-            clamp_s: one_axis(filter, "image clamp s sampler", true),
-            clamp_t: one_axis(filter, "image clamp t sampler", false),
-            linear_clamp_s: one_axis(linear, "unmipped image clamp s sampler", true),
-            linear_clamp_t: one_axis(linear, "unmipped image clamp t sampler", false),
+            rows: std::array::from_fn(|row| {
+                let f = match row {
+                    Self::UNMIPPED => linear,
+                    _ => filters.0[row - 1],
+                };
+                std::array::from_fn(|axes| {
+                    let mut d = f.sampler("image sampler", Repeat);
+                    // `s` is u, `t` is v
+                    if axes & 1 != 0 {
+                        d.address_mode_u = ClampToEdge;
+                    }
+                    if axes & 2 != 0 {
+                        d.address_mode_v = ClampToEdge;
+                    }
+                    if axes == 3 {
+                        d.address_mode_w = ClampToEdge;
+                    }
+                    device.create_sampler(&d)
+                })
+            }),
         }
     }
 
-    pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
-        Self::BINDINGS.map(gpu_util::filtering_sampler)
+    pub fn get(&self, row: usize, clamp: Clamp) -> &wgpu::Sampler {
+        &self.rows[row][usize::from(clamp.s) | usize::from(clamp.t) << 1]
     }
 
-    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
-        let samplers = [
-            &self.repeat,
-            &self.clamp,
-            &self.linear,
-            &self.linear_clamp,
-            &self.clamp_s,
-            &self.clamp_t,
-            &self.linear_clamp_s,
-            &self.linear_clamp_t,
-        ];
-        std::array::from_fn(|i| wgpu::BindGroupEntry {
-            binding: Self::BINDINGS[i],
-            resource: wgpu::BindingResource::Sampler(samplers[i]),
+    /// Every sampler in the order `tables.wgsl`'s `samplers` holds them.
+    pub fn all(&self) -> impl Iterator<Item = &wgpu::Sampler> {
+        self.rows.iter().flatten()
+    }
+
+    pub fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 8] {
+        Self::BINDINGS.map(|(binding, ..)| gpu_util::filtering_sampler(binding))
+    }
+
+    /// Group 0's samplers, the mipmapped images' of `filter`.
+    pub fn entries(&self, filter: TexFilter) -> [wgpu::BindGroupEntry<'_>; 8] {
+        Self::BINDINGS.map(|(binding, mipped, axes)| {
+            let row = if mipped {
+                Self::row(filter)
+            } else {
+                Self::UNMIPPED
+            };
+            let resource = wgpu::BindingResource::Sampler(&self.rows[row][axes]);
+            wgpu::BindGroupEntry { binding, resource }
         })
     }
 }
@@ -835,8 +857,8 @@ mod tests {
 
     #[test]
     fn picmip_cvars_clamp_to_three_levels() {
-        let f = TextureFilter::by_name("GL_LINEAR").unwrap();
-        let s = TextureSettings::from_cvars([-1.0, 7.0, 16.0, 1.0, 0.0], "gl_linear", f);
+        let f = Filters::all(TextureFilter::by_name("GL_LINEAR").unwrap());
+        let s = TextureSettings::from_cvars([-1.0, 7.0, 16.0, 1.0, 0.0], f);
         assert_eq!((s.picmip, s.picmip2, s.bits), (0, 3, 16));
         assert_eq!(s.world_picmip(false), 0);
         assert_eq!(s.model_picmip(false), 3);
@@ -870,9 +892,7 @@ mod tests {
                 .anisotropy_clamp,
             1
         );
-        // a refused name keeps the filter already set
-        let s = TextureSettings::from_cvars([1.0, 2.0, 0.0, 1.0, 0.0], "GL_CUBIC", tri);
-        assert_eq!(s.filter, tri);
+        assert_eq!(TextureFilter::by_name("GL_CUBIC"), None);
     }
 
     #[test]
@@ -1274,19 +1294,24 @@ mod tests {
 
     /// iw3mp.exe 0x631740.
     #[test]
-    fn cod4_anisotropy_is_the_minimum_under_the_maximum() {
-        let tri = TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR").unwrap();
-        assert_eq!(tri.aniso, 16);
-        assert_eq!(tri.cod4_aniso(1, 16).aniso, 1);
-        assert_eq!(tri.cod4_aniso(8, 16).aniso, 8);
-        assert_eq!(tri.cod4_aniso(8, 4).aniso, 4);
-        assert_eq!(tri.cod4_aniso(8, 0).aniso, 1);
-        assert_eq!(tri.cod4_aniso(32, 64).aniso, 16);
-        let bilinear = TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST").unwrap();
-        let d = bilinear
-            .cod4_aniso(8, 16)
-            .sampler("t", wgpu::AddressMode::Repeat);
-        assert_eq!(d.anisotropy_clamp, 1, "wgpu takes it trilinear only");
+    fn cod4_textures_take_their_own_anisotropy_between_the_cvars() {
+        let aniso = |min, max| Filters::cod4(None, min, max).0.map(|f| f.aniso);
+        assert_eq!(aniso(1, 16)[..4], [2, 2, 4, 4]);
+        assert_eq!(aniso(8, 16)[..4], [8; 4]);
+        assert_eq!(aniso(8, 3)[..4], [3; 4]);
+        assert_eq!(aniso(8, 0)[..4], [1; 4]);
+        assert_eq!(aniso(32, 64)[..4], [16; 4]);
+        // the byte's own mip filter without anisotropy; wgpu takes that trilinear only
+        let mips = |max| {
+            Filters::cod4(None, 1, max)
+                .0
+                .map(|f| f.mip == Some(wgpu::MipmapFilterMode::Linear))
+        };
+        assert_eq!(mips(1)[..4], [false, true, false, true]);
+        assert_eq!(mips(16)[..4], [true; 4]);
+        let bilinear = TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST");
+        let d = Filters::cod4(bilinear, 8, 16).0[0].sampler("t", wgpu::AddressMode::Repeat);
+        assert_eq!(d.anisotropy_clamp, 1);
     }
 
     mod uo {

@@ -3,6 +3,7 @@
 //! launches where retail runs `map` in process. Dedicated No runs the same
 //! child and joins it once it answers.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::net::UdpSocket;
@@ -154,8 +155,7 @@ pub struct StartServer {
     /// The cvars the create server and game type settings menus edit; the
     /// app reads their values when it launches.
     pub cvars: Vec<String>,
-    /// A CoD2 front end starts `vcod-server --game cod2`.
-    pub cod2: bool,
+    pub game: Game,
 }
 
 /// A row of Start New Server that retail lacks.
@@ -246,6 +246,24 @@ pub(super) fn add_bot_rows(menus: &mut [UiMenu]) {
     menu.items.iter_mut().for_each(|i| i.rect[1] -= over);
 }
 
+/// What the started server has for the cvars nobody set, by lower-case name: `default_mp.cfg`'s,
+/// which `vcod-server` runs too, over the votes the game registers on (1.5 and UO the kinds'
+/// too). A row shows these; [`server_args`] passes none of them (cod11-front-end.md 18.5).
+pub(super) fn server_defaults(fs: &Pk3Fs) -> HashMap<String, String> {
+    let on = [
+        "g_allowvote",
+        "g_allowvotegametype",
+        "g_allowvotemap",
+        "g_allowvotemaprestart",
+        "g_allowvotemaprotate",
+        "g_allowvotetypemap",
+    ];
+    let cfg = vcod_common::text::startup_cvars(fs.game(), |n| fs.read(n));
+    (on.into_iter().map(|n| (n.to_string(), "1".to_string())))
+        .chain(cfg.into_iter().map(|(n, v)| (n.to_ascii_lowercase(), v)))
+        .collect()
+}
+
 /// `value` reads a cvar; an empty one stays at the server's default. Dedicated
 /// 0 (No) runs as 1, as the child is a dedicated server either way and only 2
 /// heartbeats. A `vanilla` client's server runs no mod.
@@ -271,11 +289,11 @@ pub fn server_args(
     if let Some(folder) = home.folder() {
         args.extend(["--home".into(), folder.display().to_string()]);
     }
-    if req.cod2 {
-        args.extend(["--game".into(), "cod2".into()]);
+    if req.game != Game::Cod1 {
+        args.extend(["--game".into(), req.game.id().into()]);
     }
-    // `--vanilla` is CoD1's; the CoD2 server refuses it.
-    if vanilla && !req.cod2 {
+    // `--vanilla` is CoD1's; the other servers refuse it.
+    if vanilla && req.game == Game::Cod1 {
         args.push("--vanilla".into());
     } else if let Some(game) = fs_game.filter(|g| !g.is_empty()) {
         args.extend(["--set".into(), format!("fs_game={game}")]);
@@ -345,10 +363,8 @@ impl Ui {
             .position(|g| g.script.eq_ignore_ascii_case(&current))
         {
             Some(i) => self.select_gametype(i, out),
-            None => {
-                self.map_row = 0;
-                self.tops[List::Maps] = 0;
-            }
+            // CoD2's first `g_gametype` is "random"; its name picks the settings page.
+            None => self.select_gametype(self.net_gametype(), out),
         }
     }
 
@@ -365,11 +381,14 @@ impl Ui {
         self.set_cvar("ui_currentNetMap", "0", out);
     }
 
-    /// `UI_STARTMAPCINEMATIC`'s image: the selected map's levelshot, which
-    /// `UI_LoadArenas` names `levelshots/<map>`.
+    /// `UI_STARTMAPCINEMATIC`'s image, which `UI_LoadArenas` names for the selected
+    /// map: `levelshots/<map>`, on CoD2 `loadscreen_<map>` (Mac 0x180bee).
     pub(super) fn start_map_preview(&self) -> String {
         let map = self.active_maps().get(self.map_row).map(|a| a.map.clone());
-        self.levelshot(&map.unwrap_or_default())
+        match map {
+            Some(map) if self.cod2.is_some() => format!("loadscreen_{}", map.to_ascii_lowercase()),
+            map => self.levelshot(&map.unwrap_or_default()),
+        }
     }
 
     /// `UI_NETGAMETYPE`'s text: the game type's localized name, `EXE_ALL`
@@ -412,7 +431,10 @@ impl Ui {
             gametype,
             dedicated,
             cvars: self.server_cvars(),
-            cod2: self.cod2.is_some(),
+            game: match self.cod2 {
+                Some(_) => Game::Cod2,
+                None => Game::Cod1,
+            },
         }));
     }
 
@@ -559,6 +581,7 @@ pub struct ServerProcess {
     /// Dedicated No: the client joins it, and leaving the game stops it.
     pub joined: bool,
     probe: Option<JoinProbe>,
+    quit_wait: Duration,
 }
 
 impl ServerProcess {
@@ -610,6 +633,7 @@ impl ServerProcess {
             map: map.to_string(),
             joined: join,
             probe: Some(probe),
+            quit_wait: QUIT_WAIT,
         })
     }
 
@@ -632,7 +656,7 @@ impl ServerProcess {
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 
-    /// Stops the server off this thread, as it can take [`QUIT_WAIT`]. A client that quits joins
+    /// Stops the server off this thread, as it can take `quit_wait`. A client that quits joins
     /// the thread (`App::leave`).
     pub fn stop(self) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || drop(self))
@@ -673,12 +697,12 @@ impl ServerProcess {
 
 impl Drop for ServerProcess {
     /// `quit` first, so the players get their disconnect and a master its
-    /// flatline; a server still up after [`QUIT_WAIT`] is killed.
+    /// flatline; a server still up after `quit_wait` is killed.
     fn drop(&mut self) {
         if let Some(mut pipe) = self.stdin.take() {
             let _ = pipe.write_all(b"quit\n");
         }
-        let until = Instant::now() + QUIT_WAIT;
+        let until = Instant::now() + self.quit_wait;
         while Instant::now() < until {
             if !matches!(self.child.try_wait(), Ok(None)) {
                 return;
@@ -749,6 +773,7 @@ mod tests {
 
     #[test]
     fn a_stopped_server_gets_quit_before_a_kill() {
+        const SHORT_WAIT: Duration = Duration::from_millis(200);
         let dir = tempfile::tempdir().unwrap();
         let exe = std::env::current_exe().unwrap();
         let name = concat!(module_path!(), "::stands_in_for_a_server");
@@ -757,7 +782,7 @@ mod tests {
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server =
+            let mut server =
                 ServerProcess::spawn(Game::Cod4, &exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
@@ -766,6 +791,10 @@ mod tests {
                     "{word} never ran"
                 );
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            // Only the deaf one waits it out: a loaded machine can take long to quit.
+            if word == "deaf" {
+                server.quit_wait = SHORT_WAIT;
             }
             let mut app = crate::tests::bare_app(Game::Cod4);
             app.server_process = Some(server);
@@ -777,7 +806,7 @@ mod tests {
         let quits = stop("quits");
         assert!(quits < QUIT_WAIT, "{quits:?}");
         let deaf = stop("deaf");
-        assert!(deaf >= QUIT_WAIT, "{deaf:?}");
+        assert!(deaf >= SHORT_WAIT, "{deaf:?}");
     }
 
     #[test]
@@ -807,7 +836,7 @@ mod tests {
     #[test]
     fn start_maps_the_menu_cvars_onto_the_command_line() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "mp_carentan".into(),
             gametype: "tdm".into(),
             dedicated: 2,
@@ -890,7 +919,7 @@ mod tests {
     #[test]
     fn a_bad_player_count_keeps_the_default() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "m".into(),
             gametype: "dm".into(),
             dedicated: 0,
@@ -907,7 +936,7 @@ mod tests {
     #[test]
     fn a_vanilla_client_starts_a_vanilla_server() {
         let req = StartServer {
-            cod2: false,
+            game: Game::Cod1,
             map: "m".into(),
             gametype: "dm".into(),
             dedicated: 1,
@@ -919,6 +948,13 @@ mod tests {
         assert!(args.iter().any(|a| a == "--vanilla"));
         assert!(!args.iter().any(|a| a.starts_with("fs_game")));
         assert!(args.windows(2).any(|w| w == ["--home", "own"]), "{args:?}");
+        let req = StartServer {
+            game: Game::Cod4,
+            ..req
+        };
+        let args = server_args(&req, 1, dirs, &|_| None);
+        assert!(args.windows(2).any(|w| w == ["--game", "cod4"]), "{args:?}");
+        assert!(!args.iter().any(|a| a == "--vanilla"), "CoD1's alone");
     }
 
     #[test]
@@ -931,5 +967,43 @@ mod tests {
         assert!(carentan.allows("bel"));
         let chateau = arenas.iter().find(|a| a.map == "mp_chateau").unwrap();
         assert!(!chateau.allows("sd"));
+    }
+
+    mod uo {
+        use super::*;
+
+        /// 1.5's and UO's page copies the vote kinds into `ui_` rows as it opens and back as it
+        /// closes, unset ones as 0.
+        #[test]
+        fn a_page_opened_and_closed_turns_no_vote_off() {
+            use crate::console::shell::Shell;
+            use vcod_common::testing::{game_fs_15, uo_fs};
+            for fs in [game_fs_15(), uo_fs()].into_iter().flatten() {
+                let (mut ui, mut shell, mut out) = (Ui::new(&fs, "0"), Shell::new(), Vec::new());
+                ui.browser.lan_targets.clear();
+                ui.open_menu("createserver", &shell, &mut out);
+                super::super::super::tests::apply(&mut shell, &out);
+                let rows = [
+                    "g_allowvote",
+                    "g_allowvotemap",
+                    "ui_allow_vote_gametype",
+                    "scr_killcam",
+                ];
+                for row in rows {
+                    assert_eq!(ui.cvar(row, &shell).as_deref(), Some("1"), "{row}");
+                }
+                out.clear();
+                ui.close_menu("createserver", &shell, &mut out);
+                super::super::super::tests::apply(&mut shell, &out);
+                let cvars = ui.server_cvars();
+                let passed = |n: &str| {
+                    assert!(cvars.iter().any(|c| c.eq_ignore_ascii_case(n)), "{n}");
+                    shell.cvar(n).map(str::to_string)
+                };
+                assert_eq!(passed("g_allowvotegametype").as_deref(), Some("1"));
+                assert_eq!(passed("g_allowvotetypemap").as_deref(), Some("1"));
+                assert_eq!(passed("scr_killcam"), None, "left to the server");
+            }
+        }
     }
 }

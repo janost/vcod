@@ -155,6 +155,7 @@ fn cull_box_from_hull(h: &LightRegionHull, diff: [f32; 3], half: [f32; 3]) -> bo
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     fn omni(origin: [f32; 3], radius: f32) -> PrimaryLight {
         PrimaryLight {
@@ -220,13 +221,6 @@ mod tests {
             [150.0, 0.0, 0.0],
             half
         ));
-    }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     #[test]

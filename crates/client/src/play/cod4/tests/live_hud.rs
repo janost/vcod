@@ -4,8 +4,8 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s, a blurred
-/// screen blend, under which 1.7 draws no icon (0x42c6f3).
+/// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s with a `blurred`
+/// record, which hides nothing; a flashbang's hides the icon and the crosshair (0x42c6f3).
 #[test]
 fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     let sets = [
@@ -17,7 +17,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
             hud.load(install.home(), "mp_crash");
-            let shell = crate::console::shell::Shell::new();
+            let shell = crate::console::shell::Shell::cod4();
             let size = (1280.0, 960.0);
             let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
                 s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -76,9 +76,9 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             tx.send(Ctl::DropFrag(at, 50)).unwrap();
             let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
             let (mut icons, mut gone) = (Vec::new(), false);
-            // Whether a frame with a live slot under the shock's blend came, and whether one drew
-            // an icon or left the menus' `flashbanged()` 0.
-            let mut shocked = (false, false, false);
+            // With a live slot, under the frag's shock and with a flashbang's in its place: whether
+            // the icon, the crosshair and the menus' `flashbanged()` show.
+            let mut shocked = [(false, false, false); 2];
             // The view's damage kick (cod4-client-view.md 14): its peak
             // and its last value.
             let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
@@ -106,20 +106,35 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 }
                 let q = hud.damage_icons(s, size, now, scene.angles.y);
                 let (p, start, ms) = crate::play::cod4_shock::of_session(s);
-                let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
+                let in_shock = crate::play::cod4_shock::left_ms(p.as_ref(), start, ms, now) > 0;
                 let live = hud
                     .damage_slots()
                     .iter()
                     .any(|i| i.ms != 0 && now - i.start > 0 && now - i.start < i.ms);
-                let lag = match flashed {
+                let lag = match in_shock {
                     true => &mut lag_shocked,
                     false => &mut lag_calm,
                 };
                 *lag = lag.max(scene.view.gun_lag[1].abs());
-                if flashed && live {
-                    shocked.0 = true;
-                    shocked.1 |= !q.is_empty();
-                    shocked.2 |= !hud.menu_game(s, now).flashbanged;
+                if in_shock && live {
+                    let gs = s.gamestate().unwrap();
+                    let flashbang = (1..16).find(|&i| gs.text(1954 + i) == "flashbang");
+                    let index = vcod_cod4::ps_word!("shellshockIndex");
+                    let frag = s.client().snapshots.last().unwrap().ps.word(index);
+                    for (row, i) in shocked.iter_mut().zip([frag, flashbang.unwrap().into()]) {
+                        let Source::Live { conn, .. } = &mut s.source else {
+                            unreachable!()
+                        };
+                        conn.client.snapshots.last_mut().unwrap().ps.words[index] = i;
+                        let aim = hud.crosshair(s, &scene.view, [0.75, 0.5], size, now, &shell);
+                        row.0 |= !hud.damage_icons(s, size, now, scene.angles.y).is_empty();
+                        row.1 |= !aim.is_empty();
+                        row.2 |= hud.menu_game(s, now).flashbanged;
+                    }
+                    let Source::Live { conn, .. } = &mut s.source else {
+                        unreachable!()
+                    };
+                    conn.client.snapshots.last_mut().unwrap().ps.words[index] = frag;
                 }
                 if !q.is_empty() && icons.is_empty() {
                     icons = hud
@@ -153,8 +168,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     );
     assert_eq!(
         shocked,
-        (true, false, false),
-        "(hit under the shock, icon drawn then, `flashbanged()` 0 then)"
+        [(true, true, false), (false, false, true)],
+        "(icon, crosshair, `flashbanged()`) under the frag's shock and a flashbang's"
     );
     // A blast from the left, `damageCount` * 0.2 (at least 5): the
     // view rolls right, barely pitches, and is level again by 500 ms.
@@ -197,7 +212,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
             hud.load(install.home(), "mp_crash");
-            let shell = crate::console::shell::Shell::new();
+            let shell = crate::console::shell::Shell::cod4();
             let size = (1280.0, 960.0);
             // The newest snapshot runs ahead of the drawn time, so the elem may be seen before its
             // typewriter (`fx_birth_time`) shows a letter.
@@ -819,7 +834,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
         let icon = hud
             .texture_of("waypoint_bombsquad")
             .expect("waypoint_bombsquad's image");
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         // Assault's two perks, the third its `specialty_null`.
         let spawn_icons: Vec<String> = ["specialty_bulletdamage", "specialty_longersprint"]
             .iter()
@@ -1009,8 +1024,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
         let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let mut shell = crate::console::shell::Shell::new();
-        shell.register_cod4_options();
+        let mut shell = crate::console::shell::Shell::cod4();
         let size = (1280.0, 960.0);
         let t0 = clk_now();
         let mut held = false;

@@ -242,7 +242,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     flesh_events(host, cx, slot, &hit, outcome == Outcome::Killed);
     host.clients[slot].vitals.health -= damage;
     if let Some(r) = recv {
-        let event = cx.intern_folded("damage");
+        let event = cx.intern_exact("damage");
         cx.notify(
             r,
             event,
@@ -349,7 +349,7 @@ fn kill(host: &mut GameHost, cx: &mut Cx, slot: usize, recv: Recv, hit: &Hit) {
         death_anim_duration: death.map_or(0, |d| d.duration),
     };
     if let Some(r) = recv {
-        let event = cx.intern_folded("death");
+        let event = cx.intern_exact("death");
         cx.notify(r, event, vec![Value::Entity(hit.attacker)]);
     }
     let killed = cx.func_ref(
@@ -383,7 +383,7 @@ fn dead_yaw(
         host.vec_field(cx, to, "origin").to_array(),
     );
     let dir = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
-    Some(crate::game::builtins::math::vectoyaw(dir) as f32 as i32)
+    Some(vcod_common::pmove::vectoyaw(dir.into()) as f32 as i32)
 }
 
 /// `player_die`'s death anim: one of the clause's commands by `rand() % n`
@@ -447,7 +447,7 @@ fn suicide(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret
     };
     let me = Value::Entity(me);
     if let Some(r) = recv {
-        let event = cx.intern_folded("death");
+        let event = cx.intern_exact("death");
         cx.notify(r, event, vec![me]);
     }
     host.cod4_mut().callback = crate::game::host::Cod2CallbackArgs {
@@ -1061,10 +1061,9 @@ mod tests {
     /// cod4-combat.md 6.1; none plays, so every item ties.
     #[test]
     fn a_full_dropped_weapons_list_frees_one_for_the_new_item() {
-        let Some(mut rt) = crate::game::cod4::boot::booted_for_test() else {
-            return;
-        };
-        rt.with_host(|host, cx| {
+        let mut vm = vcod_gsc::Vm::new();
+        vm.with_cx(|cx| {
+            let host = &mut crate::game::builtins::cod4::tests::cod4_host(cx).0;
             host.cvars.set("g_maxDroppedWeapons", "2");
             let a = item(host, cx, 0.0);
             hold_dropped(host, cx, a, None);

@@ -35,13 +35,14 @@ use crate::play::clock::ServerClock;
 use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
-use crate::play::cod2_input::{self, Binds, Cod2Input};
+use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
 use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
+use crate::play::third_person;
 use std::collections::{HashMap, VecDeque};
 use vcod_cod2::net::{PlayerView, SnapshotView};
 use vcod_common::collision::{CollisionWorld, StaticModels};
@@ -1093,9 +1094,41 @@ impl Cod2Session {
         ps.map_or((0, 0), |ps| (ps.pm_flags, ps.eflags))
     }
 
-    /// The predicted eye and view angles (degrees, pitch down-positive); `None` while the body is
-    /// not predicted.
+    /// The view of a dead player, or of a follower of one, from outside. `cg.nextSnap`'s `pm_type`
+    /// turns it on (Mac 0x1d4a50); the newest snapshot, which the prediction runs on, may have him
+    /// alive again.
+    fn death_view(&self) -> Option<(Vec3, [f32; 3])> {
+        let next = self.view.frame(self.render_time()?)?.snap;
+        let f = self.frame()?;
+        if next.ps.pm_type.min(f.snap.ps.pm_type) < vcod_cod2::pmove::pm_type::DEAD {
+            return None;
+        }
+        let (ps, origin) = match &self.predicted {
+            Some((p, _)) => (p.drawn.clone(), Some(p.origin)),
+            None => (crate::play::cod2_predict::interpolated(&f), None),
+        };
+        // `CG_OffsetThirdPersonView`'s mask (Mac 0x1d3722).
+        const MASK: u32 = 0x811;
+        let (mins, maxs) = third_person::BOX;
+        let trace = |a, b| {
+            self.world
+                .as_ref()
+                .map_or(1.0, |(_, w)| w.move_trace(a, b, mins, maxs, MASK).fraction)
+        };
+        let eye = origin.unwrap_or(ps.origin) + Vec3::Z * ps.view_height_current;
+        let yaw = f.snap.ps.raw.stats[1] as f32;
+        let view = Vec3::from(ps.view_angles);
+        let (at, angles) =
+            third_person::camera(eye, view, Some(yaw), third_person::RANGE, 0.0, &trace);
+        Some((at, angles.to_array()))
+    }
+
+    /// The [`death_view`](Self::death_view), else the predicted eye and view angles (degrees, pitch
+    /// down-positive); `None` while the body is not predicted.
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
+        if let Some(view) = self.death_view() {
+            return Some(view);
+        }
         let (p, _) = self.predicted.as_ref()?;
         let dips = (self.land_dips.0, self.step_dip);
         let mut eye = crate::play::cod2_predict::first_person_eye(
@@ -1115,6 +1148,14 @@ impl Cod2Session {
         Some((eye, angles))
     }
 
+    /// Whether the view is out of a body that nothing predicts: a followed player's, or a demo's
+    /// recorder's (cod2-demos.md 5).
+    pub fn lerped_body(&self, f: &Frame) -> bool {
+        let ps = &f.snap.ps;
+        ps.followed().is_some()
+            || self.is_demo() && ps.pm_type != vcod_cod2::pmove::pm_type::SPECTATOR
+    }
+
     /// Where the body the view rides stands.
     pub fn body_origin(&self) -> Option<Vec3> {
         if let Some((p, _)) = &self.predicted {
@@ -1124,18 +1165,19 @@ impl Cod2Session {
         Some(Vec3::from(f.eye()) - Vec3::Z * f.snap.ps.view_height)
     }
 
-    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
-    pub fn crosshair_entity(&self) -> Option<u32> {
+    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names), which ride
+    /// the hands' `camera`.
+    pub fn crosshair_entity(&self, camera: glam::Mat4) -> Option<u32> {
         let f = self.frame()?;
-        let (eye, angles) = self.view().unwrap_or_else(|| {
+        let (mut eye, mut angles) = self.view().unwrap_or_else(|| {
             (
                 self.snapshot_eye(&f),
                 crate::cod2_viewmodel::view_angles(&f),
             )
         });
+        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
-        let world = self.world.as_ref().map(|(_, w)| w);
-        crate::cod2_names::scan(&f, eye, forward, world)
+        crate::cod2_names::scan(&f, eye, forward, self.world())
     }
 
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
@@ -1290,6 +1332,10 @@ impl Cod2Session {
         self.install_world(fs, &map, built);
     }
 
+    pub fn world(&self) -> Option<&CollisionWorld> {
+        self.world.as_ref().map(|(_, w)| w)
+    }
+
     /// `map`'s collision, which the load builds beside the renderer's upload (`cod2_front`).
     pub fn install_world(&mut self, fs: &Pk3Fs, map: &str, built: anyhow::Result<CollisionWorld>) {
         // The mantle's anims, which the predictor climbs along.
@@ -1346,6 +1392,17 @@ impl Cod2Session {
         while self.sent.len() > KEPT_CMDS {
             self.sent.pop_front();
         }
+    }
+
+    /// Whether one of the newest two cmds has a stance button (`CG_CheckTimedMenus`,
+    /// `CoD2MP_s.exe` 0x4ca400).
+    pub fn stance_button(&self) -> bool {
+        const STANCE: i32 = bit::PRONE | bit::CROUCH | bit::STANCE_HELD;
+        self.sent
+            .iter()
+            .rev()
+            .take(2)
+            .any(|c| c.buttons & STANCE != 0)
     }
 
     /// Queues a cmd looking along `view` (pitch down-positive, yaw, degrees; `None` holds the
@@ -1460,7 +1517,7 @@ impl Cod2Session {
     /// One frame: read, step the clock, build and send the cmds, predict, place the camera.
     pub fn fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         if self.demo.is_some() {
-            return self.demo_fly(cam);
+            return self.demo_fly(cam, fs);
         }
         self.poll(Some(fs));
         self.advance_clock();
@@ -1951,14 +2008,11 @@ impl Cod2Session {
     }
 }
 
-/// With the server's stored floats (play::cod2_predict).
 pub fn prediction_world(
     w: &vcod_common::mapworld::MapWorld,
     clip: Arc<vcod_cod2::collision::ClipMap>,
 ) -> CollisionWorld {
-    let cw = vcod_cod2::collision::collision_world(w, clip, &StaticModels::default());
-    cw.set_arith(vcod_common::patch::Arith::Stored);
-    cw
+    vcod_cod2::collision::collision_world(w, clip, &StaticModels::default())
 }
 
 /// What Enter on the `messagemode` / `messagemode2` field sends (`Con_ChatModePublic_f`,
@@ -3117,6 +3171,25 @@ pub(crate) mod tests {
         assert_eq!(packet_cmds(3, &dup, 4), 4, "only what is kept");
         dup[0] = 40;
         assert_eq!(packet_cmds(3, &dup, 128), 32);
+    }
+
+    /// `CG_CheckTimedMenus` compares the newest two cmds.
+    #[test]
+    fn a_stance_button_counts_in_the_newest_two_cmds() {
+        use crate::play::input::Stance;
+        let mut s = session(None);
+        s.view.snap = Some(snapshot(0, 0));
+        let cmd = |s: &mut Cod2Session, stance: Stance| {
+            s.input.keys.stance = stance;
+            let c = s.play_cmd(1000, [0.0; 2]);
+            s.keep(c);
+            s.stance_button()
+        };
+        assert!(!cmd(&mut s, Stance::Stand));
+        assert!(cmd(&mut s, Stance::Crouch));
+        assert!(cmd(&mut s, Stance::Stand), "the change back");
+        assert!(!cmd(&mut s, Stance::Stand));
+        assert!(cmd(&mut s, Stance::Prone));
     }
 
     #[test]

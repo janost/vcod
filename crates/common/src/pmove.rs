@@ -3,7 +3,8 @@
 //!
 //! Q3/RTCW-derived player movement on top of `movetrace::MoveWorld`. Every
 //! constant's provenance: docs/research/cod11-mantle.md, "Movement
-//! constants and their provenance".
+//! constants and their provenance". The shared tunables sit here; `pmove/` splits along retail's
+//! functions and is re-exported, so every `pmove::X` path holds.
 
 use glam::Vec3;
 
@@ -30,7 +31,7 @@ mod uo;
 mod walk;
 
 pub(crate) use angles::{angle_delta, normalize360_accurate, view_deg};
-pub use angles::{angle_normalize180, angle_shorts};
+pub use angles::{angle_normalize180, angle_shorts, vectoyaw};
 pub use frame::{dead_linked_move, dead_move, pmove};
 pub use ground::{Takeoff, WATER_FRICTION};
 pub use jump::{JUMP_COOLDOWN_MS, JUMP_HEIGHT};

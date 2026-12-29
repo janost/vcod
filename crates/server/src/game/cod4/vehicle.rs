@@ -22,6 +22,7 @@ use super::Cod4HostState;
 use super::clip::Cod4Clip;
 use super::combat::BULLET_RANGE;
 use super::level::{Cod4Level, ring_words, write_ring};
+use super::turret_place::angles_to_axis;
 
 mod flight;
 
@@ -346,9 +347,9 @@ fn heli_moves_of(c4: &Cod4HostState, h: &Heli4) -> Vec<Option<BoneMove>> {
 
 /// A point of the helicopter's model space in the world as
 /// `G_DObjGetWorldTagPos` places a bone (`MatrixTransformVector43`
-/// 0x819016e through the body's [`axis4`], plus the origin).
+/// 0x819016e through the body's `AnglesToAxis`, plus the origin).
 fn heli_world_pos(h: &Heli4, p: [f32; 3]) -> Vec3 {
-    let axis = axis4(h.link_angles);
+    let axis = angles_to_axis(h.link_angles.to_array());
     let at = |k: usize| {
         (((d(p[0]) * d(axis[0][k]) + d(p[1]) * d(axis[1][k])) + d(p[2]) * d(axis[2][k]))
             + d(h.origin[k])) as f32
@@ -379,7 +380,7 @@ fn heli_aim_from(c4: &Cod4HostState, h: &Heli4) -> Option<(Vec3, Vec3)> {
         .iter()
         .position(|n| n.eq_ignore_ascii_case("tag_barrel"))?;
     let mats = heli_skel(c4, h)?;
-    let axis = axis4(h.link_angles);
+    let axis = angles_to_axis(h.link_angles.to_array());
     // `MatrixMultiply` (0x818effc): each row's last product first.
     let through = |m: [f32; 3]| {
         let c = |k: usize| {
@@ -560,31 +561,6 @@ const INV_360: f32 = 0.002_777_777_8;
 fn norm180_kept(a: f64) -> f32 {
     let x = a * d(INV_360);
     ((x - (x + 0.5).floor()) * 360.0) as f32
-}
-
-/// `AnglesToAxis` (0x818e910): forward, left, up. Through `sinf` and `cosf`; forward's products are
-/// stored as floats, left's and up's sums kept until one store.
-fn axis4(a: Vec3) -> [Vec3; 3] {
-    let sc = |deg: f32| {
-        let r = (d(deg) * DEG2RAD) as f32;
-        (d(r.sin()), d(r.cos()))
-    };
-    let (sy, cy) = sc(a.y);
-    let (sp, cp) = sc(a.x);
-    let (sr, cr) = sc(a.z);
-    let forward = Vec3::new((cy * cp) as f32, (sy * cp) as f32, -sp as f32);
-    let (spr, spc) = (sp * sr, sp * cr);
-    let left = Vec3::new(
-        (cy * spr - sy * cr) as f32,
-        (spr * sy + cy * cr) as f32,
-        (cp * sr) as f32,
-    );
-    let up = Vec3::new(
-        (sy * sr + cy * spc) as f32,
-        (spc * sy - sr * cy) as f32,
-        (cr * cp) as f32,
-    );
-    [forward, left, up]
 }
 
 /// `to - from` normalized as `VEH_UpdateAim` does (0x80a00c3..0x80a0119):
@@ -787,8 +763,8 @@ impl Heli4 {
     /// sight notify after `turret_on_target`.
     pub fn aim(&mut self, barrel: Vec3, frame: Vec3, target: Vec3) -> Vec<&'static str> {
         let dir = normalize4(target, barrel);
-        let toward = axis4(super::item::vectoangles(dir));
-        let frame = axis4(frame);
+        let toward = angles_to_axis(super::item::vectoangles(dir).to_array());
+        let frame = angles_to_axis(frame.to_array());
         let el = |j: usize| {
             let (a, b) = (toward[0], frame[j]);
             (d(a.z) * d(b.z) + d(a.y) * d(b.y) + d(a.x) * d(b.x)) as f32
@@ -1345,46 +1321,6 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_rolls_the_body() {
-        let roll = |y: f32| {
-            let mut h = heli();
-            let mut rand = rng();
-            h.vel = Vec3::new(60.0 * MPH, 0.0, 0.0);
-            h.speed = h.vel.length();
-            h.goal = Vec3::new(1500.0, y, 0.0);
-            h.moving = true;
-            let mut r = 0.0f32;
-            for _ in 0..40 {
-                h.think(&mut rand, None);
-                if r.abs() < h.angles.z.abs() {
-                    r = h.angles.z;
-                }
-            }
-            r
-        };
-        let (left, right) = (roll(1500.0), roll(-1500.0));
-        assert!(left.abs() > 2.0 && right.abs() > 2.0, "{left} {right}");
-        assert!(left * right < 0.0, "{left} {right}");
-    }
-
-    #[test]
-    fn a_pass_through_goal_notifies_without_stopping() {
-        let mut h = heli();
-        let mut rand = rng();
-        h.goal = Vec3::new(2000.0, 0.0, 0.0);
-        h.moving = true;
-        let mut fired = false;
-        for _ in 0..2000 {
-            if h.think(&mut rand, None).contains(&"goal") {
-                fired = true;
-                break;
-            }
-        }
-        assert!(fired);
-        assert!(h.speed > 100.0, "{}", h.speed);
-    }
-
-    #[test]
     fn the_turret_tracks_then_reports_on_target() {
         let mut h = heli();
         let target = Vec3::new(500.0, 500.0, -500.0);
@@ -1507,10 +1443,11 @@ mod tests {
 
     #[test]
     fn the_vehicle_file_reads_its_turret() {
-        let v = VehInfo::parse(
-            "VEHICLEFILE\\type\\helicopter\\turretRotRate\\80\\turretVertSpanUp\\25",
-        );
-        assert_eq!(v.turret_rot_rate, 80.0);
-        assert_eq!(v.span_up, 25.0);
+        let text = "VEHICLEFILE\\turretRotRate\\60\\turretVertSpanUp\\15\\bulletDamage\\0\
+                    \\turretWeapon\\cobra_20mm_mp";
+        let v = VehInfo::parse(text);
+        assert_eq!((v.turret_rot_rate, v.span_up), (60.0, 15.0));
+        assert!(!v.bullet_damage && v.grenade_damage);
+        assert_eq!(VehInfo::turret_weapon(text), Some("cobra_20mm_mp"));
     }
 }

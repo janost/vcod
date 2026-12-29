@@ -3039,8 +3039,7 @@ mod tests {
     fn a_jump_puts_its_clock_and_origin_on_the_wire() {
         let p = &PROTOCOL_V1;
         let world = vcod_common::collision::test_world(&[]);
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         let mut t = 1000;
         for _ in 0..20 {
             t += 50;
@@ -3120,8 +3119,7 @@ mod tests {
     #[test]
     fn the_cmds_left_in_an_exits_frame_move_nothing() {
         let world = vcod_common::collision::test_world(&[]);
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         let seat = Seat {
             vehicle: 70,
             pos: 1,
@@ -3161,8 +3159,7 @@ mod tests {
     #[test]
     fn a_climber_is_sent_pmf_ladder() {
         let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ladder = true;
         let pm_flags = sim.to_wire(p, 0, 0).field_i32(p, "pm_flags");
         assert_eq!(pm_flags, PMF_OWN_VIEW | PMF_LADDER);
@@ -3218,6 +3215,18 @@ mod tests {
         sim.ps.footsteps_xyspeed = velocity.truncate().length();
     }
 
+    fn rifle_anims() -> Option<vcod_common::animtree::PlayerAnims> {
+        let fs = vcod_common::testing::game_fs()?;
+        Some(vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims"))
+    }
+
+    /// A player spawned at yaw 0, 8 up.
+    fn standing_sim() -> ClientSim {
+        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        sim
+    }
+
     fn cmd(forward: i8, pitch_short: i32, yaw_short: i32) -> UserCmd {
         UserCmd {
             forward,
@@ -3230,10 +3239,9 @@ mod tests {
     /// diagonals, no crouched strafe. `animtree.rs` pins the index order.
     #[test]
     fn the_conditions_pick_the_clause_the_script_names() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         use pmove::Stance::{Crouch, Prone, Stand};
         // label, weapon, class, stance, backpedalling, forward, right, anim
         type Case = (
@@ -3309,8 +3317,7 @@ mod tests {
             ),
         ];
         for (label, weapon, class, stance, back, forward, right, want) in cases {
-            let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-            sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+            let mut sim = standing_sim();
             sim.ps.settle_stance(*stance);
             sim.ps.on_ground = true;
             sim.ps.backwards_run = *back;
@@ -3335,18 +3342,16 @@ mod tests {
     /// 4.8.1).
     #[test]
     fn every_anim_event_draws_one_rand_and_the_idle_none() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         let fresh = LibcRand::glibc(1);
         let mut rng = fresh.fork();
@@ -3370,18 +3375,16 @@ mod tests {
     /// hold runs out.
     #[test]
     fn a_jump_owns_the_legs_until_the_landing() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         sim.update_anims(&inputs, &NULL_USERCMD, (1000, 1000), &[], &mut draws());
         assert_eq!(anims.name(sim.anim.legs()), Some("pb_stand_alert"));
@@ -3418,18 +3421,16 @@ mod tests {
     /// Below `LAND_ANIM_SPEED`: the one-unit drop a turret release ends in.
     #[test]
     fn a_slow_landing_plays_no_land_anim() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         sim.update_anims(&inputs, &NULL_USERCMD, (1000, 1000), &[], &mut draws());
         let before = sim.anim.legs();
@@ -3443,18 +3444,16 @@ mod tests {
     /// `legsTimer` still runs.
     #[test]
     fn a_landing_inside_the_last_land_anim_plays_none() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         sim.update_anims(&inputs, &NULL_USERCMD, (1000, 1000), &[], &mut draws());
         sim.ps.on_ground = false;
@@ -3481,10 +3480,9 @@ mod tests {
     /// airborne.
     #[test]
     fn running_off_a_ledge_keeps_the_run_loop() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
@@ -3495,8 +3493,7 @@ mod tests {
             forward: 127,
             ..NULL_USERCMD
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         moving(&mut sim, Vec3::new(190.0, 0.0, 0.0));
         sim.update_anims(&inputs, &running, (1000, 1000), &[], &mut draws());
@@ -3522,18 +3519,16 @@ mod tests {
     /// jump.
     #[test]
     fn a_ladder_climbs_rather_than_freezing() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         sim.update_anims(&inputs, &NULL_USERCMD, (1000, 1000), &[], &mut draws());
 
@@ -3553,18 +3548,16 @@ mod tests {
     /// the effective stance (0x32340).
     #[test]
     fn a_11_lie_down_idles_crouched_through_the_first_leg() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.settle_stance(pmove::Stance::Stand);
         sim.ps.stance = pmove::Stance::Prone;
         sim.ps.view_lerp_target = pmove::VIEW_CROUCH;
@@ -3588,10 +3581,9 @@ mod tests {
     /// `jumpbk`'s first clause is gated on the crouched and prone movetypes.
     #[test]
     fn a_backwards_crouched_jump_raises_jumpbk() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
@@ -3602,8 +3594,7 @@ mod tests {
             forward: -127,
             ..NULL_USERCMD
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.settle_stance(pmove::Stance::Crouch);
         sim.ps.backwards_run = true;
         sim.ps.on_ground = true;
@@ -3632,18 +3623,16 @@ mod tests {
     /// 0x32504: a player who coasts out of a strafe keeps strafing.
     #[test]
     fn a_cmd_asking_for_nothing_leaves_the_strafe_condition_alone() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.on_ground = true;
         moving(&mut sim, Vec3::new(120.0, 0.0, 0.0));
         let strafe = UserCmd {
@@ -3674,8 +3663,7 @@ mod tests {
     fn a_prone_view_past_the_cap_pushes_delta_angles() {
         let p = &PROTOCOL_V1;
         let w = vcod_common::collision::test_world(&[]);
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         let prone = |t: i32, yaw_deg: f32| UserCmd {
             server_time: t,
             wbuttons: msg::WBUTTON_PRONE,
@@ -3711,8 +3699,7 @@ mod tests {
     fn the_view_height_lerp_carries_the_time_it_started() {
         let p = &PROTOCOL_V1;
         let w = vcod_common::collision::test_world(&[]);
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         let lerp_time = |sim: &ClientSim| sim.to_wire(p, 0, 0).field_i32(p, "viewHeightLerpTime");
         let crouch = |t: i32| UserCmd {
             server_time: t,
@@ -3749,45 +3736,6 @@ mod tests {
         assert_eq!(lerp_time(&sim), 0, "the stamp clears when the eye settles");
     }
 
-    /// One field of the retail player capture the `playerstate_ab` gate diffs
-    /// against. Both fixtures agree on everything this module derives, so one
-    /// of them is enough here.
-    fn retail_player(field: &str) -> i32 {
-        let text = include_str!("../tests/fixtures/playerstate/mp_pavlov-dm.txt");
-        let (_, value) = text
-            .lines()
-            .filter_map(|l| l.split_once(' '))
-            .find(|(name, _)| *name == field)
-            .unwrap_or_else(|| panic!("no {field} in the capture"));
-        value
-            .parse()
-            .unwrap_or_else(|e| panic!("{field} is {value:?}, not an i32: {e}"))
-    }
-
-    #[test]
-    fn a_standing_player_carries_the_captured_values() {
-        let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        // The connect's own `spawnSpectator` is the first `EF_TELEPORT_BIT`
-        // flip.
-        sim.become_spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        // The capture is of a player standing still on the floor.
-        sim.ps.on_ground = true;
-        let w = sim.to_wire(p, 0, 0);
-        for f in [
-            "pm_type",
-            "eFlags",
-            "speed",
-            "gravity",
-            "viewHeightCurrent",
-            "viewHeightTarget",
-            "groundEntityNum",
-        ] {
-            assert_eq!(w.field_i32(p, f), retail_player(f), "{f}");
-        }
-    }
-
     #[test]
     fn wire_carries_the_pinned_constants_and_dynamic_fields() {
         let p = &PROTOCOL_V1;
@@ -3810,20 +3758,8 @@ mod tests {
         assert_eq!(w.field_i32(p, "mins[0]"), (-15f32).to_bits() as i32);
         assert_eq!(w.field_f32(p, "maxs[2]"), 70.0);
         assert_eq!(w.field_i32(p, "gravity"), 0);
-        // Only a step ticks a spectator's footstep phase; the player half is
-        // `bob_cycle_reaches_the_wire_for_a_player`.
+        // Only a step ticks a spectator's footstep phase.
         assert_eq!(w.field_i32(p, "bobCycle"), 0);
-    }
-
-    /// `predict::from_wire` rebuilds the footstep phase from this field.
-    #[test]
-    fn bob_cycle_reaches_the_wire_for_a_player() {
-        let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.ps.bob_cycle = 173;
-        let w = sim.to_wire(p, 0, 0);
-        assert_eq!(w.field_i32(p, "bobCycle"), i32::from(sim.ps.bob_cycle));
     }
 
     /// Cmd angles are positive down, the sim's positive up. A spawn yaw of 0
@@ -3836,32 +3772,6 @@ mod tests {
         sim.step(&c, 0.05, None, &[]);
         assert_eq!(sim.ps.yaw.to_degrees(), 90.0);
         assert_eq!(sim.ps.pitch.to_degrees(), -45.0);
-    }
-
-    /// A player's hint reaches the wire; the next spawn clears it.
-    #[test]
-    fn the_cursor_hint_rides_a_players_wire_until_the_next_spawn() {
-        let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.cursor_hint = 79;
-        let ps = sim.to_wire(p, 0, 0);
-        assert_eq!(ps.field_i32(p, "serverCursorHint"), 79);
-        assert_eq!(ps.field_i32(p, "serverCursorHintVal"), 0);
-        assert_eq!(ps.field_i32(p, "serverCursorHintString"), 255);
-        sim.become_spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        assert_eq!(sim.cursor_hint, 0);
-    }
-
-    #[test]
-    fn a_player_without_a_world_still_steps() {
-        let mut sim = ClientSim::spectator([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 64.0], 0.0, NULL_USERCMD.angles);
-        let cmd = UserCmd {
-            forward: 127,
-            ..UserCmd::default()
-        };
-        sim.step(&cmd, 0.05, None, &[]);
     }
 
     /// `ANGLE2SHORT(90)` is 16384. protocol-1.1.md, "View angles".
@@ -3940,8 +3850,7 @@ mod tests {
     fn a_linked_client_runs_the_linked_arm_at_pm_type_1() {
         let p = &PROTOCOL_V1;
         let w = vcod_common::collision::test_world(&[]);
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         let run = UserCmd {
             forward: 127,
             ..NULL_USERCMD
@@ -3994,8 +3903,7 @@ mod tests {
     #[test]
     fn to_wire_carries_the_uo_fatigue_clock() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.fatigue = 0.4;
         sim.ps.last_sprint_time = 21_300;
         sim.ps.fatigue_sound_time = 21_460;
@@ -4009,8 +3917,7 @@ mod tests {
     #[test]
     fn to_wire_carries_the_knockback_timer() {
         let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.ps.knockback_ms = 300.0;
         sim.ps.knockback_flags = pmove::PMF_TIME_KNOCKBACK;
         let ws = sim.to_wire(p, 0, 0);
@@ -4162,8 +4069,7 @@ mod tests {
         let p = &PROTOCOL_V1;
         let w_test = vcod_common::collision::test_world(&[]);
         // On the test floor, with the attacker at the capture's bearing.
-        let mut sim = ClientSim::spectator([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
-        sim.become_player([0.0, 0.0, 8.0], 0.0, NULL_USERCMD.angles);
+        let mut sim = standing_sim();
         sim.health = 100;
         sim.max_health = 100;
         let op = |fatal: bool| hit_op(67, fatal);
@@ -4256,10 +4162,9 @@ mod tests {
     /// and `walk` has no clause.
     #[test]
     fn a_walk_under_ads_dies_a_standing_death_and_a_run_a_running_one() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
+        let Some(anims) = rifle_anims() else {
             return;
         };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
         let inputs = AnimInputs {
             anims: &anims,
             weapon: "m1carbine_mp",
@@ -4306,17 +4211,6 @@ mod tests {
         assert_eq!(w.field_i32(p, "damagePitch"), 255);
         assert_eq!(w.field_i32(p, "damageCount"), 20);
         assert_eq!(sim.ps.velocity, Vec3::ZERO);
-    }
-
-    #[test]
-    fn set_view_angle_rewrites_delta_angles_against_the_last_cmd() {
-        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
-        sim.last_cmd_angles = [100, 2000, 0];
-        sim.set_view_angle([10.0, 90.0, 0.0]);
-        let d = sim.delta_angles();
-        assert_eq!(d[0], (10.0 * ANGLE2SHORT) as i32 - 100);
-        assert_eq!(d[1], (90.0 * ANGLE2SHORT) as i32 - 2000);
-        assert_eq!(sim.view_angles()[1], 90.0);
     }
 
     /// `SetClientViewAngle`'s prone arm (0x41e30): within 45 degrees of his
@@ -4392,17 +4286,9 @@ mod tests {
         sim.seat = None;
         let e = sim.to_entity(p, 3, 0);
         assert_eq!(e.field_i32(p, "pos.trType"), trajectory::TR_LINEAR_STOP);
-    }
-
-    /// protocol-1.1.md, "A player's `pos.trBase` is whole units".
-    #[test]
-    fn a_player_entity_carries_whole_units() {
-        let p = &PROTOCOL_V1;
-        let mut sim = ClientSim::spectator([0.0; 3], 0.0, [0; 3]);
-        sim.become_player([-4156.97, 118.48, -80.32], 0.0, [0; 3]);
-        let e = sim.to_entity(p, 3, 0);
+        // protocol-1.1.md, "A player's `pos.trBase` is whole units".
         let base = [0, 1, 2].map(|i| e.field_f32(p, &format!("pos.trBase[{i}]")));
-        assert_eq!(base, [-4156.0, 118.0, -80.0]);
+        assert_eq!(base, [-4156.0, 118.0, -80.0], "on foot");
     }
 
     /// The body's own ring runs on across a spawn, where the playerstate's

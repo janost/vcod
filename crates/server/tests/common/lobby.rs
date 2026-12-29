@@ -1,11 +1,15 @@
 //! The one frame loop of the client-driven tests, for any number of clients.
 
-use super::{ADDR, ClientEnd, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding};
+use super::{
+    ADDR, ClientEnd, CmdInput, Cmds, FRAME_MS, Join, ProbeHold, Queues, SentPackets, echo_weapon,
+    holding,
+};
 use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::{PlayerState, UserCmd};
+use vcod_common::net::snapshot::Snapshot;
 use vcod_common::net::{NetClient, NetEvent, NetState};
 use vcod_server::Server;
 
@@ -105,6 +109,9 @@ pub struct Peer {
     pub join: Option<Join>,
     pub hold: ProbeHold,
     pub input: DirectInput,
+    /// A capture's logged inputs ([`super::Cmds::inputs`]), which override the script's once
+    /// there are any.
+    pub pressed: Vec<(i32, CmdInput)>,
     spawned: bool,
 }
 
@@ -143,14 +150,53 @@ impl Peer {
         }
     }
 
-    /// A net probe's frame: [`ProbeHold`]'s cmds under the direct input while he plays.
-    pub fn send_probe(&mut self) {
+    /// A net probe's frame, unsent: [`ProbeHold`]'s cmds under the direct input or the logged
+    /// one while he plays, else `None` with the empty cmd sent.
+    pub fn probe_cmds(&mut self) -> Option<Vec<UserCmd>> {
         if !self.live() {
-            return self.send_idle();
+            self.send_idle();
+            return None;
+        }
+        let mut cmds = self.hold.cmds(&self.cl, self.input.buttons);
+        self.input.apply(&mut cmds);
+        self.press(&mut cmds);
+        Some(cmds)
+    }
+
+    /// The logged inputs on `cmds`, once there are any.
+    pub fn press(&self, cmds: &mut [UserCmd]) {
+        if !self.pressed.is_empty() {
+            for c in cmds {
+                let i = self.pressed.partition_point(|e| e.0 <= c.server_time);
+                (c.buttons, c.wbuttons, c.up) =
+                    i.checked_sub(1).map_or((0, 0, 0), |i| self.pressed[i].1);
+            }
+        }
+    }
+
+    /// Takes the cmd times and inputs of `who`'s `CMDS` lines in `capture`.
+    pub fn replay(&mut self, capture: &str, who: &str) {
+        let cmds = Cmds::parse(capture, who);
+        (self.hold.framed, self.hold.times, self.hold.ran) = (true, cmds.times(), cmds.ran());
+        self.pressed = cmds.inputs();
+    }
+
+    /// [`Peer::probe_cmds`] for a probe that holds the view its placement gave
+    /// ([`ProbeHold::base`]) and sends the empty cmd until it has one.
+    pub fn placed_cmds(&mut self) -> Option<Vec<UserCmd>> {
+        if self.hold.base.is_none() || self.cl.state() != NetState::Active {
+            self.send_idle();
+            return None;
         }
         let mut cmds = self.hold.cmds(&self.cl, 0);
-        self.input.apply(&mut cmds);
-        self.cl.send_cmds(&cmds);
+        self.press(&mut cmds);
+        Some(cmds)
+    }
+
+    pub fn send_probe(&mut self) {
+        if let Some(cmds) = self.probe_cmds() {
+            self.cl.send_cmds(&cmds);
+        }
     }
 
     /// One cmd a snapshot, stamped with its time and at its view, from the spawn on. It keeps
@@ -171,7 +217,7 @@ impl Peer {
         let view = s.ps.viewangles(p);
         let angles = std::array::from_fn(|i| {
             let da = s.ps.field_i32(p, &format!("delta_angles[{i}]"));
-            ((view[i] * 65536.0 / 360.0).round() as i32 - da) & 0xffff
+            (super::angle_to_short(view[i]) - da) & 0xffff
         });
         let cmd = UserCmd {
             server_time: t,
@@ -213,6 +259,31 @@ impl Lobby {
         }
     }
 
+    /// Two clients, each `(team, weapon)`, joined.
+    pub fn pair((sv, now): (Server, Instant), a: (&str, &str), b: (&str, &str)) -> Lobby {
+        let mut l = Lobby::new(sv, now);
+        l.add(a.0, a.1);
+        l.add(b.0, b.1);
+        l.join_all();
+        l
+    }
+
+    /// Peer `i`'s newest snapshot.
+    pub fn snap(&self, i: usize) -> &Snapshot {
+        self.peers[i].cl.snapshots().newest().expect("a snapshot")
+    }
+
+    /// Peer 1 40 units along +x of peer 0, which stays where it is, facing `yaw`. Returns
+    /// peer 0's spot.
+    pub fn together(&mut self, yaw: f32) -> [f32; 3] {
+        let spot = self.peers[0].ps().origin(self.peers[0].cl.protocol());
+        let [a, b] = [0, 1].map(|i| self.peers[i].num());
+        self.sv.place_client(a, spot, 0.0);
+        self.sv
+            .place_client(b, [spot[0] + 40.0, spot[1], spot[2]], yaw);
+        spot
+    }
+
     /// A client at the next address and qport that will join as `team` with `weapon`, at any
     /// time of the run. Returns its index.
     pub fn add(&mut self, team: &str, weapon: &str) -> usize {
@@ -227,6 +298,7 @@ impl Lobby {
             join: Some(Join::new(team, weapon)),
             hold: ProbeHold::default(),
             input: DirectInput::default(),
+            pressed: Vec::new(),
             spawned: false,
         });
         i
@@ -251,6 +323,21 @@ impl Lobby {
             p.cl.send_frame(c);
         }
         self.step(None)
+    }
+
+    /// [`Lobby::frame`] with each weapon byte of 0 filled by [`echo_weapon`].
+    pub fn echo(&mut self, cmds: &[UserCmd]) -> Vec<Vec<NetEvent>> {
+        let cmds: Vec<UserCmd> = (self.peers.iter().zip(cmds))
+            .map(|(p, c)| echo_weapon(&p.cl, c))
+            .collect();
+        self.frame(&cmds)
+    }
+
+    /// `frames` of [`Lobby::echo`].
+    pub fn hold(&mut self, frames: usize, cmds: &[UserCmd]) {
+        for _ in 0..frames {
+            self.echo(cmds);
+        }
     }
 
     /// Routes the peers' packets in `order` (every peer's, in turn, if `None`), ticks, pumps

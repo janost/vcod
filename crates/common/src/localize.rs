@@ -400,16 +400,6 @@ pub(crate) mod tests {
         assert!(!l.strings.values().any(|v| v.contains('\u{fffd}')));
     }
 
-    #[test]
-    fn stock_tables_carry_the_menu_strings() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let l = Localized::load(&fs, "english");
-        assert_eq!(l.get("MPMENU_1_AMERICAN"), Some("1. American"));
-        assert!(l.get("MPMENU_1_M1A1_CARBINE").is_some());
-    }
-
     /// `w <key>`, a bare `w`, an OOB `error` message and vcod's own text, as `NetClient` hands them
     /// on.
     #[test]

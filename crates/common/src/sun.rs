@@ -283,4 +283,39 @@ mod tests {
             "a map without sky surfaces"
         );
     }
+
+    #[test]
+    fn sun_file_parses_sprite_cvars() {
+        // shaped as scripts/chateau.sun: all twenty cvars, a CRLF line and
+        // a key retail does not know
+        let moon = "r_sunsprite_shader \"gfx/sun/moon_full\"\nr_sunsprite_size \"32\"\n\
+             r_sunflare_shader \"gfx/sun/moon_flare\"\nr_sunflare_min_size \"0\"\n\
+             r_sunflare_min_angle \"45\"\nr_sunflare_max_size \"120\"\n\
+             r_sunflare_max_angle \"2\"\nr_sunflare_max_alpha \"1\"\n\
+             r_sunflare_fadein \"1\"\nr_sunflare_fadeout \".2\"\n\
+             r_sunblind_min_angle \"1\"\nr_sunblind_max_angle \"5\"\n\
+             r_sunblind_max_darken \".01\"\nr_sunblind_fadein \".5\"\n\
+             r_sunblind_fadeout \"3\"\nr_sunglare_min_angle \"30\"\n\
+             r_sunglare_max_angle \"5\"\nr_sunglare_max_lighten \".005\"\r\n\
+             r_sunglare_fadein \".1\"\nr_sunglare_fadeout \"3\"\nr_bogus 3\n";
+        let sf = SunFile::parse(moon, "x").expect("a full file loads");
+        assert_eq!(sf.sprite.as_deref(), Some("gfx/sun/moon_full"));
+        assert_eq!(sf.sprite_size, 32.0);
+        assert_eq!(sf.flare.as_deref(), Some("gfx/sun/moon_flare"));
+        assert_eq!((sf.flare_max_size, sf.flare_fade_out), (120.0, 0.2));
+        assert_eq!((sf.blind.min_angle, sf.blind.max), (1.0, 0.01));
+        assert_eq!((sf.glare.max, sf.glare.fade_in), (0.005, 0.1));
+        // "0" draws no disc (mp_harbor.sun); a value atof reads no number in is
+        // 0; a comment behind a value is no part of it
+        let harbor = moon
+            .replace("max_alpha \"1\"", "max_alpha .5 // px")
+            .replace("\"gfx/sun/moon_full\"", "\"0\"")
+            .replace("max_size \"120\"", "max_size \"big\"");
+        let sf = SunFile::parse(&harbor, "x").unwrap();
+        assert_eq!((sf.sprite, sf.flare_max_size), (None, 0.0));
+        assert_eq!(sf.flare_max_alpha, 0.5, "a comment behind a value");
+        // 0x438eb0 fails a file that leaves any cvar out, so no sun draws
+        let partial = moon.replace("r_sunglare_fadeout \"3\"\n", "");
+        assert_eq!(SunFile::parse(&partial, "x"), None);
+    }
 }

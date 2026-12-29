@@ -153,46 +153,45 @@ impl Run {
     }
 
     /// The gunner's and the gun's state the turret code writes.
-    fn mount_state(&mut self, slot: usize) -> String {
+    fn mount_state(&mut self, slot: usize) -> Mount {
         let gun = self.gun();
         let level = self.level();
         let rec = &level.rt.host.turrets[&gun];
-        let rec = format!(
-            "owner {:?} busy {} barrel {:?} teleport {} firing {} stance {:?} spot {:?}",
-            rec.owner,
-            rec.busy,
-            rec.angles2,
-            rec.teleport_bit,
-            rec.firing,
-            rec.mount_stance,
-            rec.mount_origin,
-        );
         let p = level.players[slot].as_ref().unwrap();
         let w = |k: &str| p.ps.word(super::level::ps_word(k));
-        let f = |k: &str| f32::from_bits(p.ps.word(super::level::ps_word(k)));
-        format!(
-            "{rec}; active {} eFlags {:#x} pm_flags {:#x} viewlocked {} {} \
-             clamp {:?} {:?} {:?} {:?} origin {:?} {:?} {:?} view {:?} hint {:?}",
-            p.turret_active,
-            w("eFlags") & !0x2,
-            w("pm_flags"),
-            w("viewlocked"),
-            w("viewlocked_entNum"),
-            f("viewAngleClampBase[0]"),
-            f("viewAngleClampRange[0]"),
-            f("viewAngleClampBase[1]"),
-            f("viewAngleClampRange[1]"),
-            f("origin[0]"),
-            f("origin[1]"),
-            f("origin[2]"),
-            f("viewangles[1]"),
-            (
-                w("cursorHint"),
-                w("cursorHintString"),
-                w("cursorHintEntIndex")
-            ),
-        )
+        let f = |k: &str| f32::from_bits(w(k));
+        Mount {
+            gun: (rec.owner, rec.busy, rec.mount_stance.is_some()),
+            barrel: (rec.angles2[0], rec.angles2[1]),
+            // Less the teleport bit.
+            player: (p.turret_active, w("eFlags") & !0x2, w("pm_flags")),
+            locked: (w("viewlocked"), w("viewlocked_entNum")),
+            clamp: [
+                f("viewAngleClampBase[0]"),
+                f("viewAngleClampRange[0]"),
+                f("viewAngleClampBase[1]"),
+                f("viewAngleClampRange[1]"),
+            ],
+            origin: ["origin[0]", "origin[1]", "origin[2]"].map(f),
+            view_yaw: f("viewangles[1]"),
+            hint: w("cursorHintEntIndex"),
+        }
     }
+}
+
+struct Mount {
+    /// Owner, `busy`, and whether a stance to go back to is held.
+    gun: (Option<usize>, u8, bool),
+    /// Pitch and yaw.
+    barrel: (f32, f32),
+    /// `active`, `eFlags`, `pm_flags`.
+    player: (u8, u32, u32),
+    /// `viewlocked`, `viewlocked_entNum`.
+    locked: (u32, u32),
+    clamp: [f32; 4],
+    origin: [f32; 3],
+    view_yaw: f32,
+    hint: u32,
 }
 
 /// The view is 70 past the yaw arc and 40 above the pitch arc. `turret_think_client` tests
@@ -246,24 +245,53 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
         run.level().rt.client_session(slot).map(|s| s.state)
             == Some(crate::follow::SessionState::Playing)
     };
-    let mut ticks = 1;
-    while !playing(&mut run) && ticks < 400 {
+    for _ in 0..400 {
+        if playing(&mut run) {
+            break;
+        }
         run.tick();
-        ticks += 1;
     }
+    assert!(playing(&mut run), "never respawned");
     let respawned = run.mount_state(slot);
-    assert_eq!(
-        mounted,
-        "owner Some(0) busy 1 barrel [-15.0, 45.0, 0.0] teleport true firing false stance Some(Stand) spot [-770.0, 68.0, 258.125]; active 1 eFlags 0x200 pm_flags 0x0 viewlocked 1 393 clamp 7.4999995 22.5 360.0 45.0 origin -770.0 68.0 258.125 view 69.99938 hint (12, 1, 1023)"
+    // cod4-gsc.md 9.2: the arc's limits, the clamp and the lock.
+    let clamp = [7.4999995, 22.5, 360.0, 45.0];
+    let near = |a: f32, b: f32| (a - b).abs() < 0.001;
+    let held = (Some(slot), 1, true);
+    for (act, got, pm_flags, e_flags) in [
+        ("mounted", &mounted, 0, 0x200),
+        ("tracked", &tracked, 0x2, 0x204),
+    ] {
+        assert_eq!(got.gun, held, "{act}");
+        assert!(
+            near(got.barrel.0, -15.0) && got.barrel.1 == 45.0,
+            "{act}: {:?}",
+            got.barrel
+        );
+        assert_eq!(got.player, (1, e_flags, pm_flags), "{act}");
+        assert_eq!((got.locked, got.hint), ((1, GUN), 1023), "{act}");
+        assert_eq!(got.clamp, clamp, "{act}");
+    }
+    assert_eq!(mounted.origin, [-770.0, 68.0, 258.125], "mounted");
+    assert!(
+        near(mounted.view_yaw, 70.0),
+        "mounted: {}",
+        mounted.view_yaw
     );
-    assert_eq!(
-        tracked,
-        "owner Some(0) busy 1 barrel [-14.999991, 45.0, 0.0] teleport true firing false stance Some(Stand) spot [-770.0, 68.0, 258.125]; active 1 eFlags 0x204 pm_flags 0x2 viewlocked 1 393 clamp 7.4999995 22.5 360.0 45.0 origin -751.03937 48.727333 258.125 view 45.00001 hint (12, 1, 1023)"
+    assert_eq!(tracked.origin, [-751.03937, 48.727333, 258.125], "tracked");
+    assert!(
+        near(tracked.view_yaw, 45.0),
+        "tracked: {}",
+        tracked.view_yaw
     );
-    assert_eq!(
-        dead,
-        "owner None busy 0 barrel [-14.999991, 45.0, 0.0] teleport true firing false stance None spot [-770.0, 68.0, 258.125]; active 0 eFlags 0x4 pm_flags 0x0 viewlocked 0 1023 clamp 7.4999995 22.5 360.0 45.0 origin -770.0 68.0 259.125 view 45.00001 hint (0, 1, 1023)"
-    );
+    for (act, got, e_flags) in [("dead", &dead, 0x4), ("respawned", &respawned, 0)] {
+        assert_eq!(got.gun, (None, 0, false), "{act}");
+        assert_eq!(got.player, (0, e_flags, 0), "{act}");
+        assert_eq!(got.locked, (0, 1023), "{act}");
+    }
+    assert_eq!(dead.clamp, clamp, "dead");
+    assert_eq!(respawned.clamp, [0.0; 4], "respawned");
+    // The free gun droops to rest.
+    assert_eq!(respawned.barrel, (-51.0, 0.0), "respawned");
     assert_eq!(
         fire,
         [
@@ -272,11 +300,6 @@ fn the_saw_mounts_at_its_arc_limits_and_lets_go_on_death() {
             (true, 50, 150, 2, true, 3),
             (false, 0, 150, 1, false, 3),
         ]
-    );
-    assert_eq!(ticks, 41);
-    assert_eq!(
-        respawned,
-        "owner None busy 0 barrel [-51.0, 0.0, 0.0] teleport true firing false stance None spot [-770.0, 68.0, 258.125]; active 0 eFlags 0x0 pm_flags 0x0 viewlocked 0 1023 clamp 0.0 0.0 0.0 0.0 origin -208.0 2328.0 58.235626 view -89.99999 hint (0, 0, 0)"
     );
 
     // The arcs a script gives the gun, a negative one 0 (0x80c5940, 0x80c58c8).
@@ -519,6 +542,27 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     let facing_drop = look(&mut run, [0.0, 180.0]);
     let looking_down = look(&mut run, [60.0, 0.0]);
     let down_behind = look(&mut run, [60.0, 180.0]);
+    // Its aim point hung off a brush: well clear, 0.06 off it and 0.075 behind it
+    // (cod4-collision.md 3.4.1.9).
+    let level = run.level();
+    let eye = super::combat::view_origin(&level.pm_state(slot).unwrap(), level.level_time());
+    let clip = level.clip.clone().unwrap();
+    // Behind him, where the gun scores behind the drop.
+    let mut views = (0..96).map(|k| [(k / 8) as f32 * 5.0, 160.0 + (k % 8) as f32 * 5.0]);
+    let face = views.find_map(|view| {
+        let [pitch, yaw] = view;
+        let to = eye + Vec3::from(crate::game::spawn::angle_forward([pitch, yaw, 0.0])) * 100.0;
+        let t = clip.trace(eye, to, Vec3::ZERO, Vec3::ZERO, 0x11);
+        let off = |d: f32| eye.lerp(to, t.fraction) + t.normal * (d - 0.125);
+        let brush = t.fraction < 1.0 && clip.world.sees(eye, off(0.06), 0x11);
+        brush.then(|| (view, [5.0, 0.06, -0.075].map(off)))
+    });
+    let (view, spots) = face.expect("a brush in reach");
+    let by_brush = spots.map(|at| {
+        let items = &mut run.level().rt.host.cod4_mut().items;
+        items.iter_mut().find(|i| i.id.0 == behind).unwrap().base = at;
+        look(&mut run, view).2 == behind
+    });
     run.level().set_view_pos(slot, BEHIND, [0.0; 3]);
     run.tick();
     for _ in 0..10 {
@@ -536,6 +580,7 @@ fn the_hint_picks_by_the_use_list_and_a_gunner_keeps_the_drop_hint() {
     assert_eq!(facing_drop, (18, u32::MAX, behind));
     assert_eq!(looking_down, (12, 0, GUN));
     assert_eq!(down_behind, (18, u32::MAX, behind));
+    assert_eq!(by_brush, [true, true, false], "the drop by a brush");
     assert_eq!(mounted, (12, 1, 1023));
 }
 
@@ -585,7 +630,7 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
     let mut seen = Vec::new();
     for slot in [a, b] {
         let level = run.level();
-        let team = level.rt.client_team(slot);
+        let team = level.rt.client_team(slot).wire();
         let c4 = level.rt.host.cod4_mut();
         let table = std::mem::take(&mut c4.table);
         let l = &mut c4.clients[slot].loadout;

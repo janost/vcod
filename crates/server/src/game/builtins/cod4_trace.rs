@@ -17,6 +17,8 @@ use crate::game::cod4::clip::Cod4Clip;
 use crate::game::cod4::radius::world_clear;
 use crate::game::combat::{Attacker, Pass};
 use crate::game::host::GameHost;
+use vcod_common::contents::MASK_SIGHT;
+use vcod_common::contents::cod4::MASK_SHOT;
 
 pub const NAMES: &[(&str, Builtin)] = &[
     ("bullettrace", bullet_trace),
@@ -24,13 +26,8 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("sighttracepassed", sight_trace_passed),
 ];
 
-/// `bulletTrace`'s and `bulletTracePassed`'s mask, `MASK_SHOT`
-/// (0x80c6640, 0x80beed8).
-const MASK_BULLET: u32 = 0x280_6831;
-/// `sightTracePassed`'s (0x80c01de).
-const MASK_SIGHT: u32 = 0x280_1803;
 /// A clone's `r.contents` (`PlayerCmd_ClonePlayer`, 0x80ad1d8): its 0x4000
-/// stays in [`MASK_BULLET`] without `hitCharacters`, so the bullet traces
+/// stays in [`MASK_SHOT`] without `hitCharacters`, so the bullet traces
 /// meet a corpse either way (cod4-collision.md 3.4.1.7).
 const CONTENTS_CLONE: u32 = 0x400_4000;
 const NONE: u32 = 1023;
@@ -309,7 +306,7 @@ fn clear(t: &Tr) -> Value {
 /// order. `position` is `start + (end - start) fraction` rounded once (0x80c66a2); a miss gives
 /// [`miss_normal`] and `none`.
 fn bullet_trace(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
-    let q = Query::read(a, MASK_BULLET)?;
+    let q = Query::read(a, MASK_SHOT)?;
     let t = q.locational(host, cx);
     let hit_entity = (t.entity_num < WORLD)
         .then(|| host.ents.handle(t.entity_num))
@@ -340,12 +337,13 @@ fn miss_normal(start: Vec3, end: Vec3) -> Vec3 {
 /// the bullet trace met nothing.
 fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret {
     Ok(clear(
-        &Query::read(a, MASK_BULLET)?.locational_passed(host, cx),
+        &Query::read(a, MASK_SHOT)?.locational_passed(host, cx),
     ))
 }
 
 /// Whether the world and the brush entities but `pass` leave the line open, as `SV_SightTrace`
-/// (0x817cf14) asks them. It asks no static model (cod4-collision.md 3.4.1.9).
+/// (0x817cf14) and the use list's `SV_TracePassed` (0x80b3f5c) ask them. Neither asks a static
+/// model (cod4-collision.md 3.4.1.9).
 pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, pass: u32, mask: u32) -> bool {
     let c4 = host.cod4();
     c4.clip.as_deref().is_none_or(|clip| {
@@ -375,121 +373,13 @@ fn sight_trace_passed(host: &mut GameHost, _: &mut Cx, _: Recv, a: &[Value]) -> 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::game::cod4::clip::{Body4, Brush4};
+    use crate::game::cod4::clip::Body4;
     use vcod_gsc::ArrayKey;
 
     /// The mp_crash host as `cod4_boot` loads it, with a body linked; `None`
     /// without `COD4_DIR`.
     fn level() -> Option<crate::game::script::ScriptRuntime> {
         crate::game::cod4::boot::booted_for_test()
-    }
-
-    #[test]
-    fn a_body_cuts_a_trace_that_hits_characters() {
-        let Some(mut rt) = level() else {
-            return;
-        };
-        // Open air over the map's middle.
-        let (s, e) = (
-            Vec3::new(429.0, 126.0, 1500.0),
-            Vec3::new(629.0, 126.0, 1500.0),
-        );
-        let body = Body4 {
-            entity: 3,
-            origin: Vec3::new(529.0, 126.0, 1460.0),
-            mins: Vec3::new(-15.0, -15.0, 0.0),
-            maxs: Vec3::new(15.0, 15.0, 70.0),
-            contents: CONTENTS_BODY,
-            owner: None,
-        };
-        let host = &mut rt.host;
-        let clear = trace4(host, s, e, Vec3::ZERO, Vec3::ZERO, NONE, MASK_BULLET).unwrap();
-        assert_eq!(clear.fraction, 1.0, "the spot must be open air");
-        host.cod4_mut().trace_bodies = vec![body];
-        let hit = trace4(host, s, e, Vec3::ZERO, Vec3::ZERO, NONE, MASK_BULLET).unwrap();
-        assert!((hit.fraction - 0.425).abs() < 0.01, "{}", hit.fraction);
-        assert_eq!(hit.entity_num, 3);
-        // Without the characters, or passing the body, it goes through.
-        let off = trace4(
-            host,
-            s,
-            e,
-            Vec3::ZERO,
-            Vec3::ZERO,
-            NONE,
-            MASK_BULLET & !CONTENTS_BODY,
-        );
-        assert_eq!(off.unwrap().fraction, 1.0);
-        let pass = trace4(host, s, e, Vec3::ZERO, Vec3::ZERO, 3, MASK_BULLET).unwrap();
-        assert_eq!(pass.fraction, 1.0);
-        // A brush entity with no model of its own clips nothing.
-        host.cod4_mut().trace_brushes = vec![Brush4 {
-            entity: 90,
-            model: 0,
-            origin: Vec3::ZERO,
-            angles: Vec3::ZERO,
-        }];
-        let t = trace4(host, s, e, Vec3::ZERO, Vec3::ZERO, 3, MASK_SIGHT).unwrap();
-        assert_eq!(t.fraction, 1.0);
-    }
-
-    #[test]
-    fn bullet_trace_fills_its_array_for_a_miss_and_a_hit() {
-        let Some(mut rt) = level() else {
-            return;
-        };
-        rt.with_host(|host, cx| {
-            let call = |host: &mut GameHost, cx: &mut Cx, s: Vec3, e: Vec3| {
-                let a = [
-                    Value::Vector(s.to_array()),
-                    Value::Vector(e.to_array()),
-                    Value::Int(0),
-                    Value::Undefined,
-                ];
-                let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a) else {
-                    panic!("bulletTrace returns an array");
-                };
-                let keys: Vec<String> = cx
-                    .array_keys_newest_first(arr)
-                    .into_iter()
-                    .rev()
-                    .map(|k| match k {
-                        ArrayKey::Str(a) => cx.resolve(a).to_string(),
-                        k => panic!("{k:?}"),
-                    })
-                    .collect();
-                assert_eq!(
-                    keys,
-                    ["fraction", "position", "entity", "normal", "surfacetype"]
-                );
-                let field = |cx: &mut Cx, k: &str| {
-                    let key = ArrayKey::Str(cx.intern_exact(k));
-                    cx.get_index(arr, key)
-                };
-                let surface = match field(cx, "surfacetype") {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    v => panic!("{v:?}"),
-                };
-                let (Value::Float(f), Value::Vector(n), entity) = (
-                    field(cx, "fraction"),
-                    field(cx, "normal"),
-                    field(cx, "entity"),
-                ) else {
-                    panic!("fraction and normal");
-                };
-                assert_eq!(entity, Value::Undefined);
-                (f, Vec3::from(n), surface)
-            };
-            // Open air over the map's middle.
-            let s = Vec3::new(429.0, 126.0, 1500.0);
-            let (f, n, surface) = call(host, cx, s, s + Vec3::new(0.0, 200.0, 0.0));
-            assert_eq!((f, n, surface.as_str()), (1.0, Vec3::Y, "none"));
-            // Straight down onto the ground.
-            let (f, n, surface) = call(host, cx, s, s - Vec3::new(0.0, 0.0, 4000.0));
-            assert!(f < 1.0, "{f}");
-            assert!(n.z > 0.5, "{n:?}");
-            assert_ne!(surface, "none");
-        });
     }
 
     /// The bullet take's probe, `maps/mp/gametypes/war.gsc` under it.
@@ -609,7 +499,7 @@ PROBE pass done";
                     SHOOTER => "shooter",
                     _ => "none",
                 };
-                let mask = MASK_BULLET & !CONTENTS_BODY;
+                let mask = MASK_SHOT & !CONTENTS_BODY;
                 let mut ours = Vec::new();
                 for (key, over, other, at) in [("a", a, b, &wa), ("b", b, a, &wb)] {
                     let origin = v(at);
@@ -649,11 +539,11 @@ PROBE pass done";
                 }
                 let start = shooter + Vec3::new(0.0, 0.0, 100.0);
                 let end = shooter + Vec3::new(0.0, 0.0, 30.0);
-                let t = locational4(host, cx, start, end, a, MASK_BULLET).unwrap();
+                let t = locational4(host, cx, start, end, a, MASK_SHOT).unwrap();
                 let q = Query {
                     start,
                     end,
-                    mask: MASK_BULLET,
+                    mask: MASK_SHOT,
                     pass: a,
                 };
                 let p = q.locational_passed(host, cx);
@@ -725,6 +615,19 @@ PROBE pass done";
                 let Ok(Value::Array(arr)) = bullet_trace(host, cx, None, &a) else {
                     panic!("bulletTrace returns an array");
                 };
+                let keys: Vec<String> = cx
+                    .array_keys_newest_first(arr)
+                    .into_iter()
+                    .rev()
+                    .map(|k| match k {
+                        ArrayKey::Str(a) => cx.resolve(a).to_string(),
+                        k => panic!("{k:?}"),
+                    })
+                    .collect();
+                assert_eq!(
+                    keys,
+                    ["fraction", "position", "entity", "normal", "surfacetype"]
+                );
                 let mut field = |k: &str| {
                     let key = ArrayKey::Str(cx.intern_exact(k));
                     cx.get_index(arr, key)
@@ -747,7 +650,7 @@ PROBE pass done";
                     v(0).into(),
                     v(3).into(),
                     NONE,
-                    MASK_BULLET & !CONTENTS_BODY,
+                    MASK_SHOT & !CONTENTS_BODY,
                 )
                 .unwrap();
                 let flags = u32::from(tr.allsolid)
@@ -843,7 +746,7 @@ PROBE pass done";
             // The ground under the map's middle, where the take's client stood.
             let top = Vec3::new(429.0, 126.0, 1540.0);
             let down = top - Vec3::new(0.0, 0.0, 4000.0);
-            let g = locational4(host, cx, top, down, NONE, MASK_BULLET).unwrap();
+            let g = locational4(host, cx, top, down, NONE, MASK_SHOT).unwrap();
             let o = vcod_common::x87::lerp_stored(top, down, g.fraction);
             assert!((o.z - 134.642).abs() < 1e-3, "{o}");
             host.cod4_mut().trace_bodies = vec![Body4 {
@@ -859,6 +762,15 @@ PROBE pass done";
                 .filter_map(|(name, s, e)| body_row(host, cx, TAKE, name, (o, s, e), 1e-6))
                 .collect();
             assert!(bad.is_empty(), "{}", bad.join("\n"));
+            // The passed entity's body clips nothing.
+            let (from, to) = (
+                o + Vec3::new(-100.0, 0.0, 40.0),
+                o + Vec3::new(100.0, 0.0, 40.0),
+            );
+            let through =
+                |pass| trace4(host, from, to, Vec3::ZERO, Vec3::ZERO, pass, MASK_SHOT).unwrap();
+            assert_eq!(through(NONE).entity_num, 0);
+            assert_eq!(through(0).fraction, 1.0, "passed");
         });
     }
 

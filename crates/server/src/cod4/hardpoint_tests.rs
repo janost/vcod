@@ -89,8 +89,16 @@ fn run_classes(
         }
     };
     let late = [(until - 43_850, "score")];
-    let (probes, aborts, _) =
-        super::test_harness::ours_set_up(&install, &cs0, &[], classes, None, &late, &mut hook);
+    let (probes, aborts, _) = super::test_harness::ours_set_up(
+        &install,
+        &cs0,
+        &[],
+        classes,
+        None,
+        &late,
+        super::test_harness::RUN_MS,
+        &mut hook,
+    );
     Some(Seen {
         snaps: side(&probes[0].lines).snaps,
         low_health: low,

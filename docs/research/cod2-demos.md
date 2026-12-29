@@ -125,8 +125,13 @@ snapshot (VERIFIED, the compare on +0x40190 before
 `CL_ParseSnapshot` (Mac 0x1d5cb2) clears it on a frame whose delta byte
 is 0 (VERIFIED, the store of 0 in the `deltaNum < 1` arm). The write
 follows the parse, so the first message after the gamestate record is
-that full frame's. vcod: `Recording::waiting`, read by
+that full frame's. vcod: `Recording::wait`, read by
 `Client::can_delta`.
+
+A full frame the server built before it read the request ends the wait
+too, and the next one can delta from a frame ahead of the file's first
+(cod4-demos.md 4 has the case). vcod waits again there (`DemoWait`);
+retail does not (INFERRED from the store above).
 
 ## 5. Playback
 
@@ -195,6 +200,13 @@ retail's committed demo's spectator, standing with `viewHeightCurrent`
 VERIFIED (the test). `Cod2Session::recoil_frame` takes no step in a
 demo.
 
+So the recorder's view and gun also get `BG_CalculateViewAngles`, the bob, the
+sway, the idle drift and the kicks, all off the lerped playerstate: nothing on
+the way asks for `cg` +8, and the demo needs no more than the server's
+messages. VERIFIED: the retail client, held in a demo vcod recorded of a run
+with a hit, draws them. vcod: `Cod2Session::lerped_body`, the same path as a
+followed player's.
+
 `CL_SystemInfoChanged` (Mac 0x1d535a) reads `sv_serverid` and returns
 while a demo plays: no cheat state, no `sv_iwds`, no `fs_game` (VERIFIED,
 the compare on +0x40188 right after `sv_serverid`). vcod's demo keeps
@@ -226,7 +238,7 @@ All in one `unshare -rn` namespace (loopback only):
 
 - vcod recorded retail `cod2_lnxded` 1.3 (`mp_toujane`, dm, a moving
   second client): `vcod --net-probe 127.0.0.1:28970 --game cod2
-  --probe-secs 20` with `VCOD_COD2_RECORD`, 31291 bytes. Played back
+  --probe-secs 20` with `VCOD_PROBE_RECORD`, 31291 bytes. Played back
   headless (`--probe-demo`): 395 messages, 394 snapshots (393 deltas), 0
   parse errors, server time 17300..36950, 28 entities. VERIFIED live.
 - Retail `CoD2MP_s.exe` 1.3 under Wine played that file as `timedemo

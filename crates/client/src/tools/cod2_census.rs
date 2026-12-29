@@ -362,7 +362,6 @@ fn world_and_walk(row: &mut Row, fs: &Pk3Fs, map: &str) -> anyhow::Result<MapWor
         .and_then(|g| vcod_cod2::world::script_fog(&vcod_common::text::latin1(&g)))
         .is_some();
     let cw = vcod_cod2::map::collision_world(&b, &w, &StaticModels::default())?;
-    cw.set_arith(vcod_common::patch::Arith::Stored);
     let spots = spawns(&w.entities);
     row.spawns = spots.len();
     (row.fell, row.stuck, row.moved) = walk(&cw, w.models[0].mins[2] - 1.0, &spots);
@@ -414,7 +413,7 @@ fn session(
         let now = start.elapsed().as_secs_f64();
         fx.set_view(eye);
         for p in &plays {
-            p.spawn(&mut fx, fs, now);
+            p.spawn(&mut fx, fs, now, 0.0);
         }
         fx.step(last.elapsed().as_secs_f32(), now, None);
         fx.spawn_chained(fs, now);

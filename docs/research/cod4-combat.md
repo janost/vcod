@@ -358,7 +358,8 @@ constants; the algebra between them is INFERRED.
   of the first two rounds took 43 (100, 57, 14). VERIFIED live. Ours: `1 -
   4.27 / 20` of 40 is 31, Stopping Power's 140 per cent makes 43; Deep
   Impact's doubled depth gives 35 without it
-  (`perk_tests::a_round_goes_through_a_wall_and_deep_impact_goes_further`).
+  (`perk_tests::a_round_goes_through_a_wall_by_the_perks`,
+  `pen_pin_tests::rounds_through_the_plate_and_two_bodies`).
 - The first leg eases each body's hit pose; later legs trace the same
   poses without stepping them, so penetration moves no pose a plain round
   would not. INFERRED (ours: a body's controls ease at most once a frame,
@@ -1413,8 +1414,7 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
 - vcod: `Cod4Level::touch_items` takes for a held weapon or one on the
   slot (`vcod_cod4::pmove::weapon::take_ammo` returns the rounds that went
   in), queues `trigger` with the toucher and `Value::Undefined`, and frees
-  a held weapon's item through `taken`, after the frame's notifies
-  reached it. `a_dropped_weapon_is_notified_touch_then_trigger` (a bot on
+  a held weapon's item. `a_dropped_weapon_is_notified_touch_then_trigger` (a bot on
   its own drop: `touch` each frame of the dropper's 1000 ms, then the take
   and `trigger`) and `a_weapon_on_the_same_ammo_slot_takes_the_stock_only`
   (`m16_gl_mp`'s item to a holder of `g36c_gl_mp`: 60 stock taken, the
@@ -1424,9 +1424,9 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   reads 0, on a thread of its own too, which runs on, reads the item's script
   fields and outlives a `wait`. No `death` is notified. VERIFIED (a throwaway
   capture on mp_crash, two takes by touch). `_oldschool.gsc`'s `trackPickup`
-  tells a taken gun from taken ammo by it. vcod: `Cod4HostState::taken`, freed
-  after that thread pass, where a thread of the item's own ends at its next
-  `wait`; `turret_tests::an_old_school_gun_is_swapped_for_and_comes_back`.
+  tells a taken gun from taken ammo by it. That is every freed entity's rule
+  (cod4-gsc.md 11.1);
+  `turret_tests::an_old_school_gun_is_swapped_for_and_comes_back`.
 - The damage soak (10.7) stalled with these rules at
   `KillInKillcam(1)`'s check: the shooter, killed there, never left its
   killcam. The cause was the script VM's notify index, not the
@@ -2731,24 +2731,13 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `war`, `_oldschool::deletePickups` (314..323, 368, 369) ahead of
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
-- vcod frees the entity 100 ms on, so `death` waiters run on a live `self`
-  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD2's
-  and CoD4's `delete()` puts the number on the list's tail and lets a gun's
-  gunner go (`G_FreeTurret` 0x80b8b8c) inside the call
-  (`HostProfile::delete_frees_in_call`). Trap: freeing by number at 100 ms
-  gives the kill's first temp entities 99..104 where retail's take 315..320.
-- What a script sees of a deleted entity on 1.7: from the line after the
-  `delete()` on, `isDefined` of it and of a copy is 0, a field the script
-  gave it still reads, `.origin` reads undefined, and it is not equal to the
-  next `spawn`. Its `death` waiter runs in that frame, and a thread of its
-  own asleep in `wait` wakes with `isDefined(self)` 0 and runs on. VERIFIED
-  (a throwaway capture on mp_crash, `developer` 0). vcod keeps CoD1's 100 ms
-  and ends such a thread at its next wake.
-- A deleted grenade's missile row goes with `delete()`'s unlink, at the
-  next missile pass and from the next snapshot, so it neither bursts nor
-  is sent in the 100 ms (`Cod4Level::run_missiles`, `missile_entities`).
-  The module's own frees go through `GameHost::free_entity`, which drops
-  the row and the entity's `setCanDamage` entry.
+- vcod's `delete()` frees inside the call on CoD2 and CoD4
+  (`DeleteFrees::InCall`), a gun's gunner let go with it (`G_FreeTurret`
+  0x80b8b8c). `GameHost::free_entity` drops the entity's missile or item row
+  and its `setCanDamage` entry. Trap: freeing by number 100 ms on, as CoD1
+  does, gives the kill's first temp entities 99..104 where
+  retail's take 315..320.
+- What a script sees of a freed entity: cod4-gsc.md 11.1.
 - The client refusal is ported as a script error
   (`HostProfile::delete_refuses_client`); the think refusal is not, as no
   stock script deletes an entity from its own think. CoD2's refuses a client

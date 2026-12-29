@@ -6,9 +6,9 @@ use super::args::{float, string_or_localized};
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
-use crate::game::script::{TEAM_ALLIES, TEAM_AXIS, TEAM_SPECTATOR};
 use crate::game::slot::ClientSlot;
-use vcod_gsc::{Cx, EntId, ErrorKind, Value};
+use vcod_common::net::flags::Team;
+use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
 use super::{Builtin, Recv, Ret};
 
@@ -25,6 +25,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("settext", set_text),
     ("setvalue", set_value),
     ("setshader", set_shader),
+    ("reset", reset),
     ("destroy", destroy),
     ("scaleovertime", scale_over_time),
     ("fadeovertime", fade_over_time),
@@ -88,14 +89,12 @@ pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
 /// matches (clientstate-wire-format.md, "`team`"). A `none` client, every player under `dm`,
 /// matches no team.
 pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let team = match &*super::args::string(cx, args.first(), "newTeamHudElem takes a team name")? {
-        "allies" => TEAM_ALLIES,
-        "axis" => TEAM_AXIS,
-        "spectator" => TEAM_SPECTATOR,
-        _ => return Err(ErrorKind::BadType("not a team name")),
-    };
+    let team = super::args::string(cx, args.first(), "newTeamHudElem takes a team name")?;
+    let team = Team::from_script(&team)
+        .filter(|t| *t != Team::None)
+        .ok_or(ErrorKind::BadType("not a team name"))?;
     let elem = host.ents.spawn_hud_elem(cx, host.profile.game)?;
-    with_hud(host, elem, |h| h.team = team)?;
+    with_hud(host, elem, |h| h.team = team.wire())?;
     Ok(Value::Entity(elem))
 }
 
@@ -106,7 +105,7 @@ pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let id = hud_receiver(host, recv)?;
     let name = match args {
         [v, ..] if host.as_cod4().is_some() && *v != Value::Undefined => {
-            super::message::construct(host, cx, &args[..1])
+            super::message::construct(host, cx, &args[..1])?
         }
         [Value::String(a) | Value::Localized(a)] => cx.resolve(*a).to_string(),
         _ => return Err(ErrorKind::BadType("setText takes one string")),
@@ -245,15 +244,19 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
 
 /// `<hudelem> destroy()` (0x4c9d0): `ObjectTable::free` takes a number in the HUD range down
 /// retail's `HudElem_Free` path, not `G_FreeEntity`'s.
-pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+pub fn destroy(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
+    if host.profile.hud_free_notifies_death {
+        let death = cx.intern_exact("death");
+        cx.notify(Target::Entity(id), death, Vec::new());
+    }
     host.free_entity(id);
     Ok(Value::Undefined)
 }
 
-/// CoD2's `<hudelem> reset()` (0x81047ba): a new element's defaults over all but the client and the
-/// team it is drawn for.
-pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+/// `<hudelem> reset()` (0x4c8c0): a new element's defaults over all but the client and the team it
+/// is drawn for.
+pub fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     with_hud(host, id, |h| {
         *h = HudState {
@@ -471,7 +474,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::game::entity::HUD_OWNER_ALL;
     use crate::game::testing::fixture;
-    use vcod_gsc::{Host, Target};
+    use vcod_gsc::Host;
 
     /// `names()` on a player: sorts 901 to 904 are his name, `map`'s, `sd`'s and a value that no
     /// unknown name replaces.
@@ -614,7 +617,7 @@ pub(crate) mod tests {
             assert_eq!(state(&host, all).team, 0);
             assert_eq!(state(&host, mine).owner, 3);
             assert_eq!(state(&host, team).owner, HUD_OWNER_ALL);
-            assert_eq!(state(&host, team).team, TEAM_AXIS);
+            assert_eq!(state(&host, team).team, Team::Axis.wire());
 
             let bad = Value::String(cx.intern_exact("none"));
             assert!(new_team_hud_elem(&mut host, cx, None, &[bad]).is_err());

@@ -146,18 +146,17 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     let uo = p.is_uo();
     let bsp_path = fs.resolve_map("mp_carentan").expect("mp_carentan");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let world =
-        CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
+    let props = vcod_common::props::static_models(&fs, &bsp.entities);
+    let build = vcod_common::patch::TraceBuild::client(p);
+    let world = CollisionWorld::with_statics(&bsp, &props, build);
     // No friendly fire among a team.
     let gametype = if c.walker { "tdm" } else { "dm" };
-    world.set_arith(vcod_common::patch::Arith::for_client());
-    world.set_uo_client(uo);
     let fs = Rc::new(fs);
     let t0 = Instant::now();
     let mut now = t0;
     let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", gametype), now);
     sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let [q, qw] = [(); 2].map(|()| Rc::new(RefCell::new(common::Queues::default())));
     let gun = ("axis", weapon);
@@ -190,7 +189,7 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
     let mut ring = CmdRing::default();
     let mut predictor = Predictor::default();
     let mut tracked = PredictedEvents::default();
-    let mut tracker = EventTracker::new();
+    let mut snaps = events::SnapshotEvents::default();
     let mut recoil = Recoil::default();
     let mut out = Outcome {
         rounds: 0,
@@ -335,10 +334,10 @@ fn run(mut c: Conditions, weapon: &str) -> Option<(Outcome, Run)> {
         }
         let evs = events::frame_events(
             &mut tracked,
-            &mut tracker,
-            &snap,
+            &mut snaps,
+            (&snap, Some(&snap)),
             p,
-            true,
+            Some(client_num),
             predicting,
             predicted.as_ref().map(|v| &v.pred),
             client_num,
@@ -438,7 +437,7 @@ fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Op
     let mut now = Instant::now();
     let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
     sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", weapon);
@@ -598,7 +597,7 @@ fn each_thrown_frag_explodes_once() {
     let mut now = Instant::now();
     let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
     sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", "kar98k_mp");
@@ -666,7 +665,7 @@ fn a_key_catcher_lights_the_talk_flag() {
     let mut now = Instant::now();
     let mut sv = vcod_server::Server::new(common::cfg("mp_carentan", "dm"), now);
     sv.set_protocol(p);
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
     sv.load_scripts(fs.clone()).expect("load the scripts");
     let q = Rc::new(RefCell::new(common::Queues::default()));
     let (mut net, _) = common::join(&mut sv, &q, &mut now, "axis", "kar98k_mp");

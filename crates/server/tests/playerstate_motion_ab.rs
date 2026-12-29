@@ -139,7 +139,7 @@ fn movement_disagrees(pose: &Pose, ours: &PlayerState) -> bool {
 const MOVING_POSES_MIN: usize = 3;
 
 /// A `PM_FLAG_GAPS` entry whose bit stopped differing is an entry to delete,
-/// the same guard `playerstate_ab::GAPS` and `two_clients::PLAYER_GAPS` carry.
+/// the same guard `playerstate_ab::GAPS` carries.
 fn check_pm_flag_gaps(map: &str, path: &str, poses: &[Pose], mine: &[PlayerState]) {
     for (gap_map, label, bit, why) in PM_FLAG_GAPS {
         if *gap_map != map {

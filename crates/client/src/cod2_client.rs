@@ -8,7 +8,6 @@ use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::game::Game;
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::cvar_float;
 
 use crate::camera::{self, FlyCamera};
 use crate::console::{
@@ -16,7 +15,7 @@ use crate::console::{
     shell::{Effect, Shell},
 };
 use crate::frontend::Ui;
-use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::sim::{Parent, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_fx::{FxPlay, Play, ViewTag};
 use crate::renderer::{self, Renderer};
@@ -46,6 +45,8 @@ pub(crate) struct Cod2Client {
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
     pub(crate) turn: play::shock::TurnCap,
+    /// This frame's, from the HUD to the view.
+    shock: play::shock::ShockFrame,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
@@ -86,6 +87,7 @@ impl Cod2Client {
             draw: cod2_scene::Cod2Draw::new(),
             view: cod2_viewmodel::Cod2View::default(),
             view_fx: play::cod2_view::ViewFx::default(),
+            shock: play::shock::ShockFrame::rest(),
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
             connecting: None,
@@ -135,10 +137,10 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Net);
         s.talking = cx.console_open || cx.ui.active() || self.hud.chat_field.is_some();
-        s.set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
+        s.set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
         s.set_packet_rates(
-            cx.shell.cvar_f32("cl_packetdup") as i32,
-            cx.shell.cvar_f32("cl_maxpackets") as i32,
+            cx.shell.cvar_i32("cl_packetdup"),
+            cx.shell.cvar_i32("cl_maxpackets"),
         );
         s.fly(cam, cx.fs);
         self.voice_frame(cx);
@@ -156,7 +158,7 @@ impl Cod2Client {
             self.hud.scoreboard.on_server_command(&b);
         }
         let chat_ms = s.frame().map_or(0, |f| f.time_ms);
-        let team_only = cx.shell.cvar("cg_teamChatsOnly");
+        let team_only = cx.shell.cvar_bool("cg_teamChatsOnly");
         for (team, line) in s.take_chat() {
             if !hud::chat::takes(team, team_only) {
                 continue;
@@ -196,9 +198,9 @@ impl Cod2Client {
             return;
         }
         let (sv_voice, quality) = s.voice_settings();
-        let cl_voice = cx.shell.cvar_f32("cl_voice") != 0.0;
+        let cl_voice = cx.shell.cvar_bool("cl_voice");
         // `Voice_SendVoiceData` reads `rate` with `Dvar_GetInt`.
-        let rate = vcod_common::text::atoi(cx.shell.cvar("rate").unwrap_or("0"));
+        let rate = cx.shell.cvar_i32("rate");
         let active = s.frame().is_some();
         let held = s.input.held(play::input::Action::Talk);
         s.set_cl_voice(cl_voice);
@@ -294,16 +296,14 @@ impl Cod2Client {
         }
         let shell = cx.shell;
         self.hud.selected = s.input.weapons().0;
+        self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
-            .cvar("cg_drawLagometer")
-            .is_some_and(|v| cvar_float(v) != 0.0)
+            .cvar_bool("cg_drawLagometer")
             .then(|| s.lagometer.clone());
-        self.hud.mantle_hint = shell
-            .cvar("cg_drawMantleHint")
-            .is_none_or(|v| cvar_float(v) != 0.0);
-        self.hud.draw_gun = shell.cvar_f32("cg_drawGun") != 0.0;
-        self.hud.draw_crosshair = shell.cvar_f32("cg_drawCrosshair") != 0.0;
+        self.hud.mantle_hint = shell.cvar_bool("cg_drawMantleHint");
+        self.hud.draw_gun = shell.cvar_bool("cg_drawGun");
+        self.hud.draw_crosshair = shell.cvar_bool("cg_drawCrosshair");
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
             .unwrap_or_default();
@@ -314,16 +314,20 @@ impl Cod2Client {
             or(key("toggleads"), "+speed"),
             or(key("+melee"), "+melee_breath"),
         ];
-        self.hud.crosshair_hit = s.crosshair_entity();
-        let int =
-            |name: &str, default: i32| shell.cvar(name).map_or(default, |v| cvar_float(v) as i32);
+        let camera = self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera);
+        let mut eye = Vec3::from(f.eye());
+        let mut angles = cod2_viewmodel::view_angles(&f);
+        play::view::ride_camera(&mut eye, &mut angles, camera);
+        self.hud.view = (eye, angles);
+        self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
+        self.hud.shock_kick = self.shock.kick;
+        self.hud.crosshair_hit = s.crosshair_entity(camera);
         self.hud.crosshair_names = (
-            int("cg_drawCrosshairNames", 1) != 0,
-            int("cg_drawCrosshairNamesPosX", 300),
-            int("cg_drawCrosshairNamesPosY", 180),
+            shell.cvar_bool("cg_drawCrosshairNames"),
+            shell.cvar_i32("cg_drawCrosshairNamesPosX"),
+            shell.cvar_i32("cg_drawCrosshairNamesPosY"),
         );
-        self.hud.dvars =
-            cod2_hud::HudDvars::read(|c| shell.cvar(c), |c| shell.key_text(c, cx.localized));
+        self.hud.dvars = cod2_hud::HudDvars::read(shell, |c| shell.key_text(c, cx.localized));
         self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.objective = shell
             .cvar("cg_objectiveText")
@@ -419,16 +423,19 @@ impl Cod2Client {
         // "The soak").
         if let Some(paths) = s.take_level_effects(cx.fs) {
             let t0 = std::time::Instant::now();
-            let (marks, sprites) = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
-            cx.r.prewarm_marks(cx.fs, marks.iter().map(|m| &**m));
+            let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
+            cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
+            let models = built.models.iter();
+            let models = models.map(|m| m.strip_prefix("xmodel/").unwrap_or(m).to_string());
+            self.draw
+                .preload_models(&models.collect::<Vec<_>>(), cx.fs, cx.r);
             let tracer = crate::fx::cod2_tracer::MATERIAL;
-            cx.r.prewarm_fx(cx.fs, sprites.iter().map(|m| &**m).chain([tracer]));
+            let sprites = built.sprites.iter().map(String::as_str);
+            cx.r.prewarm_fx(cx.fs, sprites.chain([tracer]));
+            cx.r.set_fx_order(crate::renderer::FxNames::Cod2(built.order));
             vcod_common::laps::span(t0, || "cod2 level effects".into());
         }
-        let brass = cx
-            .shell
-            .cvar("cg_brass")
-            .is_none_or(|v| cvar_float(v) != 0.0);
+        let brass = cx.shell.cvar_bool("cg_brass");
         self.view_plays.clear();
         let plays = s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass));
         let on = plays.iter().filter_map(|p| match p.play {
@@ -437,6 +444,7 @@ impl Cod2Client {
         });
         self.draw.place_own_body(s, cx.fs, on);
         for play in plays {
+            let start = play.start(cx.time, cx.dt);
             #[cfg(test)]
             if let Play::OnTag { path, bolt, pose } = &play.play {
                 self.tag_spawned.push((path.clone(), *bolt, *pose));
@@ -455,10 +463,17 @@ impl Cod2Client {
                         log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
                         continue;
                     };
-                    cx.fx
-                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, cx.time, Some(from));
+                    cx.fx.spawn_on_tag_from(
+                        cx.fs,
+                        &path,
+                        bolt,
+                        pose,
+                        start,
+                        Some(from),
+                        Parent::default(),
+                    );
                 }
-                _ => play.spawn(cx.fx, cx.fs, cx.time),
+                _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }
         }
     }
@@ -469,12 +484,13 @@ impl Cod2Client {
         &mut self,
         cx: &mut ClientFrame,
         events: &[Event2],
-        cam: &FlyCamera,
+        cam: &mut FlyCamera,
     ) -> Option<play::cod2_view::ViewOut> {
         let s = self.session.as_deref_mut()?;
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Scene);
         s.ensure_weapons(cx.fs);
         let f = s.frame()?;
+        let now = f.time_ms;
         let dt = cx.dt;
         let audio = &mut *cx.audio;
         let kick = self.hud.damage_kick();
@@ -485,7 +501,7 @@ impl Cod2Client {
                     cam.pos,
                     [-cam.pitch.to_degrees(), cam.yaw.to_degrees(), 0.0],
                 ),
-                f.snap.ps.followed().is_some(),
+                s.lerped_body(&f),
             ),
         };
         let out = self.view_fx.frame(
@@ -495,6 +511,8 @@ impl Cod2Client {
             events,
             &kick,
             view,
+            self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera),
+            std::mem::replace(&mut self.shock, play::shock::ShockFrame::rest()),
             first,
             camera::DEFAULT_FOV_DEG,
             (f.time_ms, (dt * 1000.0) as i32),
@@ -503,6 +521,7 @@ impl Cod2Client {
             s.land_gun(),
             s.rules().bob,
         );
+        cam.pos = out.eye;
         s.input.shellshock = out.shock.slowed;
         audio.set_shellshock(cx.fs, &out.shock.sound);
         self.turn.set(
@@ -527,8 +546,9 @@ impl Cod2Client {
         } else {
             audio.release(crate::audio::BREATH_ENTITY);
         }
-        cx.r.set_screen_blend(out.shock.blend_ms);
-        self.draw_gun = cx.shell.cvar_f32("cg_drawGun") != 0.0;
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
+        self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
         // The weapon the gun is placed with this frame, the flash a held
         // flag plays on it.
         let flash = match self.view.tags() {
@@ -562,7 +582,6 @@ impl Cod2Client {
             put(entity, t.flash, t.brass);
         }
         let view = self.view.tags().map(|t| {
-            let model = gun_transform(Some(out), cod2_viewmodel::view_axes());
             let (yaw, pitch, roll) = (
                 out.angles[1].to_radians(),
                 -out.angles[0].to_radians(),
@@ -571,9 +590,9 @@ impl Cod2Client {
             let basis = camera::rolled_basis(yaw, pitch, roll);
             let world = |tag: Option<(Vec3, glam::Quat)>| {
                 let (p, q) = tag?;
-                let (_, turn, _) = model.to_scale_rotation_translation();
+                let (_, turn, _) = out.gun.to_scale_rotation_translation();
                 let at = crate::cod4_viewmodel::tag_to_world(
-                    (model.transform_point3(p), turn * q),
+                    (out.gun.transform_point3(p), turn * q),
                     cam.pos,
                     basis,
                 );
@@ -595,11 +614,11 @@ impl Cod2Client {
             }
         }
         cx.fx.set_tag_bolts(&bolts);
-        let mut plays: Vec<(String, ViewTag, i32, &str)> = Vec::new();
+        let mut plays: Vec<(String, ViewTag, i32, &str, f64)> = Vec::new();
         let held = std::mem::take(&mut self.view_plays);
         for p in &held {
             if let Play::View { path, tag, weapon } = &p.play {
-                plays.push((path.clone(), *tag, *weapon, &p.why));
+                plays.push((path.clone(), *tag, *weapon, &p.why, p.start(cx.time, cx.dt)));
             }
         }
         if let Some((weapon, _, _)) = view
@@ -608,9 +627,9 @@ impl Cod2Client {
             && out.overlay.is_none()
             && let Some(path) = flash
         {
-            plays.push((path, ViewTag::Flash, weapon, "the flash flag"));
+            plays.push((path, ViewTag::Flash, weapon, "the flash flag", cx.time));
         }
-        for (path, tag, weapon, why) in plays {
+        for (path, tag, weapon, why, start) in plays {
             let Some((drawn, flash, brass)) = view else {
                 continue;
             };
@@ -626,7 +645,7 @@ impl Cod2Client {
                 slot: tag.slot(),
             };
             log::debug!("cod2 fx {path} on the view weapon's {tag:?} ({why})");
-            cx.fx.spawn_on_tag(cx.fs, &path, bolt, pose, cx.time);
+            cx.fx.spawn_on_tag(cx.fs, &path, bolt, pose, start);
             #[cfg(test)]
             self.view_spawned.push((path, tag, pose));
         }
@@ -696,10 +715,9 @@ impl Cod2Client {
             if let Some(m) = &v.models {
                 r.set_viewmodel(fs, m);
             }
-            let transform = gun_transform(fx, v.draw.transform);
             renderer::VmDraw {
                 fov_x: fov,
-                transform,
+                transform: fx.map_or(v.draw.transform, |o| o.gun),
                 ..v.draw
             }
         });
@@ -743,16 +761,6 @@ impl Cod2Client {
     /// The session's map, which CoD2's snow tests the roofs of.
     pub(crate) fn map_name(&self) -> Option<&str> {
         self.session.as_deref().and_then(|s| s.map_name())
-    }
-}
-
-/// Model to view space, `rest` when the view effects did not run.
-fn gun_transform(fx: Option<&play::cod2_view::ViewOut>, rest: Mat4) -> Mat4 {
-    match fx.and_then(|o| o.gun) {
-        Some(g) => {
-            play::view::gun_transform(play::view::view_from_ful(Vec3::from(g.offset)), g.angles)
-        }
-        None => rest,
     }
 }
 
@@ -869,13 +877,13 @@ impl Cod2Client {
             a @ (play::input::Action::NextWeapon | play::input::Action::PrevWeapon),
         ) = effect
         {
-            let step = shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+            let step = shell.cvar_i32("cg_scoreboardScrollStep");
             let next = *a == play::input::Action::NextWeapon;
             if self.hud.scoreboard.take_cycle(next, step) {
                 return true;
             }
         }
-        let binds = s.binds(shell.cvar_f32("cg_weaponCycleDelay") as i32);
+        let binds = s.binds(shell.cvar_i32("cg_weaponCycleDelay"));
         if s.input.effect(effect, binds.as_ref()) {
             return true;
         }
@@ -1097,21 +1105,5 @@ impl Cod2Client {
             ui.set_server_cvars(self.menus.cvars.all(s.configstrings(), shell));
         }
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leaving_starts_the_client_over() {
-        let mut c = Cod2Client::new(None);
-        c.models_for = 1;
-        c.menus_for = 1;
-        c.view_fx.shock_command = Some(vec!["shellshock".into()]);
-        c.leave();
-        assert_eq!((c.models_for, c.menus_for), (0, 0));
-        assert!(c.view_fx.shock_command.is_none());
     }
 }

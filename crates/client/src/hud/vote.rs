@@ -4,9 +4,8 @@
 //! (docs/research/cod11-votes.md, "The client").
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::menu_text_rgba;
 use vcod_common::localize::Localized;
 use vcod_common::text::atoi_msvc;
 
@@ -126,9 +125,9 @@ impl Vote {
         let Some(lines) = self.lines(loc, now, voted, key) else {
             return false;
         };
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, self.style, v);
         for (line, y) in lines.iter().zip([200.0, 210.0]) {
-            menu_text_rgba(font, line, (8.0, y), SCALE, COLOR, self.style, v, out);
+            pen.text(line, (8.0, y), COLOR, out);
         }
         std::mem::take(&mut self.modified)
     }
@@ -213,18 +212,9 @@ impl Complaint {
         let Some(lines) = self.lines(loc, now, name, key) else {
             return false;
         };
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, TextStyle::SHADOWED, v);
         for (line, y) in lines.iter().zip([200.0, 210.0]) {
-            menu_text_rgba(
-                font,
-                line,
-                (8.0, y),
-                SCALE,
-                COLOR,
-                TextStyle::SHADOWED,
-                v,
-                out,
-            );
+            pen.text(line, (8.0, y), COLOR, out);
         }
         true
     }

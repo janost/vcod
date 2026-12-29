@@ -12,7 +12,8 @@ use vcod_common::assets::{Image, ImageData};
 use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
-    MapWorld, Material, Model, Node, Plane, Portal, StaticLod, SunCaster, TriangleSoup,
+    MapWorld, Material, Model, Node, Plane, Portal, SpotCasters, StaticLod, SunCaster,
+    TriangleSoup,
 };
 use vcod_common::treecheck::{NESTED_RUN_FOLD, RUN_FOLD, check_runs};
 
@@ -338,7 +339,10 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         reached[start..start + g.surface_count as usize].fill(true);
     }
     let mut seen = vec![false; map.surfaces.len()];
+    // a soup of each surface, for the spots' casters
+    let mut soup_at = vec![None; map.surfaces.len()];
     for (k, &si) in map.sorted_surfaces.iter().enumerate() {
+        soup_at[si as usize] = Some(soups.len() as u32);
         soups.push(soup_of(si as usize));
         soup_probes.push(map.surfaces[si as usize].reflection_probe);
         soup_order.push(surface_order(List::World, si as usize));
@@ -434,6 +438,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     // keeps one LOD's (`StaticLod`).
     let mut smodel_group: Vec<Option<u32>> = vec![None; map.static_models.len()];
     let mut static_lods = Vec::new();
+    let mut lod_at = vec![None; map.static_models.len()];
     for (i, sm) in map.static_models.iter().enumerate() {
         let Some(mesh) = sm.mesh.map(|m| &map.models[m]) else {
             continue;
@@ -514,10 +519,12 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 soups.len() as u32 - lod_first,
             ));
         }
+        lod_at[i] = Some(static_lods.len() as u32);
         static_lods.push(StaticLod {
             origin: sm.origin,
             scale: sm.scale,
             cull_dist: sm.cull_dist,
+            casts: sm.flags & 1 == 0,
             lods,
         });
         smodel_group[i] = Some(cull_groups.len() as u32);
@@ -621,7 +628,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .materials
                 .iter()
                 .map(|m| {
-                    let st = m.caster_state?;
+                    let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
                         alpha_test: st.alpha_test.is_some(),
                         image: match crate::materials::color_image(m) {
@@ -629,6 +636,20 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                             _ => String::new(),
                         },
                     })
+                })
+                .collect(),
+            spot_casters: map
+                .shadow_geom
+                .iter()
+                .map(|[surfaces, models]| SpotCasters {
+                    soups: surfaces
+                        .iter()
+                        .filter_map(|&s| soup_at[usize::from(s)])
+                        .collect(),
+                    static_lods: models
+                        .iter()
+                        .filter_map(|&m| lod_at[usize::from(m)])
+                        .collect(),
                 })
                 .collect(),
             // square power-of-two spectra only, as `water_t`'s FFT takes
@@ -648,7 +669,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 })
                 .collect(),
             ..MapWorld::default()
-        },
+        }
+        .checked()?,
         built,
     ))
 }
@@ -711,6 +733,23 @@ pub fn model_lighting(
         height: h,
         rgba,
     })
+}
+
+/// The light an effect that starts at a point takes ([`crate::lightgrid::LightGrid::average_at`]).
+pub type PointLight =
+    std::sync::Arc<dyn Fn([f32; 3]) -> [u8; 3] + Send + Sync + std::panic::RefUnwindSafe>;
+
+/// `None` without a grid.
+pub fn effect_light(
+    map: &Map,
+    blocked: std::sync::Arc<
+        dyn Fn([f32; 3], [f32; 3]) -> bool + Send + Sync + std::panic::RefUnwindSafe,
+    >,
+) -> Option<PointLight> {
+    let (grid, sun) = (map.light_grid.clone()?, map.sun_colour);
+    Some(std::sync::Arc::new(move |p| {
+        grid.average_at(p, sun, &*blocked)
+    }))
 }
 
 /// `R_AllocModelLighting` (cod4-world.md 3.3): the grid at the entity's lighting origin, the
@@ -976,6 +1015,16 @@ mod tests {
         let e = refused(&m);
         assert!(e.contains("brush model surfaces overlap"), "{e}");
 
+        let mut m = map(vec![surface(1, 0)]);
+        m.indices = vec![0; 3];
+        m.vertices = vec![Default::default()];
+        // No cell lists it, so it is drawn once more as a loose one.
+        m.sorted_surfaces = vec![0; 3];
+        to_mapworld(&m, &[]).unwrap();
+        m.sorted_surfaces = vec![0; 4];
+        let e = refused(&m);
+        assert!(e.contains("soup indices overlap"), "{e}");
+
         let vertex = crate::map::ModelVertex::default();
         let mut m = map(vec![]);
         m.models = vec![crate::map::ModelMesh {
@@ -994,6 +1043,45 @@ mod tests {
         m.static_models = vec![placed; 100_000];
         let e = refused(&m);
         assert!(e.contains("bake 6000100000 vertices"), "{e}");
+    }
+
+    /// `R_AddAllStaticModelSurfacesSunShadow` (0x63b0b0; cod4-world.md 3.6.1).
+    #[test]
+    fn the_sun_map_takes_the_static_models_retail_does() {
+        let material = |custom| MapMaterial {
+            caster_state: Some(crate::state::GfxState::decode([0x1812_8812, 0xD])),
+            order: crate::drawsurf::MaterialOrder {
+                custom,
+                ..Default::default()
+            },
+            ..Default::default()
+        };
+        let mesh = |material| crate::map::ModelMesh {
+            surfaces: vec![crate::map::ModelSurface {
+                material,
+                vertices: vec![Default::default(); 3],
+                indices: vec![0, 1, 2],
+            }],
+            lod_dists: vec![100.0],
+            ..Default::default()
+        };
+        let mut m = map(vec![]);
+        m.materials = vec![material(true), material(false)];
+        m.models = vec![mesh(0), mesh(1)];
+        for (mesh, flags, casts, why) in [
+            (0, 0, true, "a trunk"),
+            (1, 0, false, "leaves, whose material lacks gameFlags 0x40"),
+            (0, 1, false, "a placement with flag 1"),
+        ] {
+            m.static_models = vec![crate::map::StaticModel {
+                mesh: Some(mesh),
+                flags,
+                ..Default::default()
+            }];
+            let (w, _) = to_mapworld(&m, &[]).unwrap();
+            let casters = crate::sunshadow::smodel_casters(&w);
+            assert_eq!(!casters.is_empty(), casts, "{why}");
+        }
     }
 
     fn cells(m: &mut Map, n: usize) {

@@ -1,9 +1,11 @@
 //! One map out of its walked zone: the render world's vertices, surfaces,
 //! materials, cells and static models, the entity string, and the
 //! collision map's counts with every index in it range-checked. Layouts
-//! and the evidence for each: `docs/research/cod4-world.md`.
+//! and the evidence for each: `docs/research/cod4-world.md`. [`ServerMap`] is the part a server
+//! reads.
 
 use crate::assets::Assets;
+use crate::assets::model::XModel;
 use crate::assets::world::{ClipMap, GfxCell, GfxWorld};
 use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
@@ -14,11 +16,12 @@ use crate::walk::{
 use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap};
+use vcod_common::material::{Clamp, TexFilter};
 use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
 /// and lightmap coordinates, packed normal and tangent).
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct WorldVertex {
     pub pos: [f32; 3],
     /// The binormal is `cross(normal, tangent) * binormal_sign`.
@@ -122,7 +125,36 @@ pub struct MapTexture {
     pub name_hash: u32,
     /// The sampler's name when the hash is a stock one ([`SAMPLERS`]).
     pub sampler: Option<&'static str>,
+    pub state: SamplerState,
     pub image: Option<String>,
+}
+
+/// `MaterialTextureDef::samplerState` (cod4-world.md 9.11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SamplerState(pub u8);
+
+impl SamplerState {
+    /// Whether the byte names a filter and no mip filter.
+    pub fn no_mips(self) -> bool {
+        self.0 & 7 != 0 && self.0 & 0x18 == 0
+    }
+
+    pub fn clamp(self) -> Clamp {
+        Clamp {
+            s: self.0 & 0x20 != 0,
+            t: self.0 & 0x40 != 0,
+        }
+    }
+
+    pub fn filter(self) -> TexFilter {
+        match (self.0 & 7, self.0 >> 3 & 3) {
+            (1, _) => TexFilter::Point,
+            (3, 2) => TexFilter::Aniso2Trilinear,
+            (4, 2) => TexFilter::Aniso4Trilinear,
+            (4, _) => TexFilter::Aniso4,
+            _ => TexFilter::Common,
+        }
+    }
 }
 
 /// `TS_*` texture semantics a world material uses.
@@ -151,7 +183,8 @@ fn sampler_name(hash: u32) -> Option<&'static str> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StaticModel {
     pub model: Option<String>,
-    /// Index into [`Map::models`], `None` for a model with no geometry kept.
+    /// Index into [`Map::models`], `None` for a model with no geometry kept,
+    /// a stub's until [`Map::resolve_static_models`].
     pub mesh: Option<usize>,
     pub origin: [f32; 3],
     /// Rows: forward, left, up.
@@ -426,6 +459,9 @@ pub struct Map {
     pub primary_lights: Vec<PrimaryLight>,
     /// Each primary light's region hulls (`GfxWorld::lightRegion`).
     pub light_regions: Vec<Vec<crate::assets::world::LightRegionHull>>,
+    /// `GfxWorld::shadowGeom` by primary light: places in [`Map::surfaces`] and
+    /// [`Map::static_models`] a spot's shadow map draws.
+    pub shadow_geom: Vec<[Vec<u16>; 2]>,
     /// `sunPrimaryLightIndex`.
     pub sun_light_index: u32,
     /// `GfxWorld::sunLight`'s colour, the sun's `sunDiffuse`
@@ -537,6 +573,36 @@ impl Map {
         Ok(map)
     }
 
+    /// Gives each static model the map's zone names only as a stub the
+    /// geometry of the first of `zones` (highest priority first) that holds it.
+    pub fn resolve_static_models(&mut self, zones: &[&Assets]) -> Result<()> {
+        let mut mesh_of: HashMap<String, Option<usize>> = HashMap::new();
+        for i in 0..self.static_models.len() {
+            let sm = &self.static_models[i];
+            let Some(name) = sm.model.as_deref().and_then(|m| m.strip_prefix(',')) else {
+                continue;
+            };
+            let mesh = match mesh_of.get(name) {
+                Some(&m) => m,
+                None => {
+                    let name = name.to_owned();
+                    let mesh = match whole_xmodel(zones, &name) {
+                        Some((z, x)) => model_mesh(x, &mut |id| self.add_material(z, id))?,
+                        None => None,
+                    };
+                    let mesh = mesh.map(|m| {
+                        self.models.push(m);
+                        self.models.len() - 1
+                    });
+                    mesh_of.insert(name, mesh);
+                    mesh
+                }
+            };
+            self.static_models[i].mesh = mesh;
+        }
+        Ok(())
+    }
+
     /// Fills the material order keys of each material whose technique set
     /// the map's zone holds only as a stub, from the first of `zones`
     /// (highest priority first) that holds the set's techniques.
@@ -634,6 +700,14 @@ pub fn stub_name(name: &str) -> &str {
     name.strip_prefix(',').unwrap_or(name)
 }
 
+/// The first of `zones` holding xmodel `name` whole, not as a stub.
+pub fn whole_xmodel<'a>(zones: &[&'a Assets], name: &str) -> Option<(&'a Assets, &'a XModel)> {
+    zones.iter().find_map(|a| {
+        let x = a.xmodels.iter().find(|x| x.name == name)?;
+        Some((*a, x))
+    })
+}
+
 fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> Result<&'a [u8]> {
     b.as_deref()
         .with_context(|| format!("{what} not kept by the walk"))
@@ -669,6 +743,7 @@ pub fn map_material(
                 semantic: t.semantic,
                 name_hash: t.name_hash,
                 sampler: sampler_name(t.name_hash),
+                state: SamplerState(t.sampler_state),
                 image: image_name(t.image),
             })
             .collect(),
@@ -793,18 +868,9 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
             Some(id) => match mesh_of.get(id) {
                 Some(&i) => i,
                 None => {
-                    let x = &a.xmodels[id.index()];
-                    let surfaces = model_surfaces(x, 0, &mut add)?;
-                    let coarser = (1..usize::from(x.num_lods).min(x.lods.len()))
-                        .map(|l| model_surfaces(x, l, &mut add))
-                        .collect::<Result<Vec<_>>>()?;
-                    let i = (!surfaces.is_empty()).then(|| {
-                        models.push(ModelMesh {
-                            name: x.name.clone(),
-                            surfaces,
-                            lod_dists: lod_dists(x),
-                            coarser,
-                        });
+                    let mesh = model_mesh(&a.xmodels[id.index()], &mut add)?;
+                    let i = mesh.map(|m| {
+                        models.push(m);
                         models.len() - 1
                     });
                     mesh_of.insert(*id, i);
@@ -858,6 +924,19 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         .collect();
     for &s in &sky_surfaces {
         ensure!((s as usize) < surfaces.len(), "sky surface {s}");
+    }
+    let list = |b: &Option<_>| b.as_deref().map(u16s).unwrap_or_default();
+    let shadow_geom: Vec<[Vec<u16>; 2]> = g
+        .shadow_geom
+        .iter()
+        .map(|[surfaces, models]| [list(surfaces), list(models)])
+        .collect();
+    for (i, [listed, placed]) in shadow_geom.iter().enumerate() {
+        ensure!(
+            listed.iter().all(|&s| usize::from(s) < surfaces.len())
+                && placed.iter().all(|&m| usize::from(m) < static_models.len()),
+            "light {i}: shadow geometry past the map's"
+        );
     }
     let mut cull_groups = Vec::new();
     for (i, c) in g
@@ -918,6 +997,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         models,
         primary_lights: Vec::new(),
         light_regions: g.light_regions.clone(),
+        shadow_geom,
         sun_light_index: g.sun_primary_light_index,
         sun_colour: g.sun_colour,
         entity_string: String::new(),
@@ -928,7 +1008,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
 }
 
 /// `x`'s `lodInfo[].dist`, its `numLods` of them.
-fn lod_dists(x: &crate::assets::model::XModel) -> Vec<f32> {
+fn lod_dists(x: &XModel) -> Vec<f32> {
     x.lods
         .iter()
         .take(usize::from(x.num_lods))
@@ -936,11 +1016,30 @@ fn lod_dists(x: &crate::assets::model::XModel) -> Vec<f32> {
         .collect()
 }
 
+/// `x`'s geometry; `None` when its first LOD keeps none, as a stub's.
+fn model_mesh(
+    x: &XModel,
+    add: &mut impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> u32,
+) -> Result<Option<ModelMesh>> {
+    let surfaces = model_surfaces(x, 0, add)?;
+    if surfaces.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(ModelMesh {
+        name: x.name.clone(),
+        surfaces,
+        lod_dists: lod_dists(x),
+        coarser: (1..usize::from(x.num_lods).min(x.lods.len()))
+            .map(|l| model_surfaces(x, l, add))
+            .collect::<Result<_>>()?,
+    }))
+}
+
 /// LOD `lod`'s surfaces of `x` in model space, each with its material
 /// added to the map's through `add`. A surface whose geometry the walk did
 /// not keep is left out.
 fn model_surfaces(
-    x: &crate::assets::model::XModel,
+    x: &XModel,
     lod: usize,
     add: &mut impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> u32,
 ) -> Result<Vec<ModelSurface>> {
@@ -1365,6 +1464,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     #[test]
     fn unpacks_unit_vectors() {
@@ -1378,13 +1478,6 @@ mod tests {
     fn hashes_sampler_names() {
         assert_eq!(sampler_hash("colorMap"), 0xA0AB_1041);
         assert_eq!(sampler_name(0x59D3_0D0F), Some("normalMap"));
-    }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     #[test]

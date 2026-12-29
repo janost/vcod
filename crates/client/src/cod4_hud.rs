@@ -56,6 +56,10 @@ const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
 const MSG_LINES: [usize; 4] = [4, 5, 7, 5];
 const FADE_IN_MS: [i32; 4] = [250, 250, 750, 250];
 const FADE_OUT_MS: [i32; 4] = [500, 10, 500, 500];
+/// `con_gameMsgWindow<n>ScrollTime`.
+const SCROLL_MS: f32 = 250.0;
+/// Windows 0 and 1.
+const MESSAGE_MENUS: [&str; 2] = ["gamemessages", "boldgamemessages"];
 /// `cg_centertime` 5 s; the centre print sits 150 under the screen's
 /// middle in the `centerobituary` menu's font scale.
 const CENTER_MS: i32 = 5000;
@@ -87,11 +91,6 @@ fn text_height(scale: f32) -> f32 {
 /// `CG_Obituary`'s icon: 1.4 font heights square, twice as wide for a
 /// 2:1 or 4:1 icon, half as tall for 4:1.
 const ICON_SIZE: f32 = 1.4;
-/// `ui_smallFont`, `ui_bigFont`, `ui_extraBigFont` (`iw3mp.exe` 0x541d94,
-/// 0x541def, 0x541e4a).
-const UI_SMALL: f32 = 0.25;
-const UI_BIG: f32 = 0.4;
-const UI_EXTRA_BIG: f32 = 0.55;
 
 /// The archived dvars that place the chat, the say field and the vote and wrap the messages
 /// (`iw3mp.exe` 0x43ba5f..0x43d23f), in grid units.
@@ -120,19 +119,17 @@ impl Default for Places {
 }
 
 impl Places {
-    /// `shell` holds each to its domain; one it does not know keeps its default.
+    /// `shell` holds each to its domain.
     fn read(shell: &Shell) -> Places {
-        let d = Places::default();
-        let vec2 = |name: &str, def| shell.cvar(name).map_or(def, dvar_vec2);
-        let width = |name: &str, def| shell.cvar(name).map_or(def, |_| shell.cvar_f32(name));
+        let vec2 = |name: &str| dvar_vec2(shell.cvar(name).unwrap_or_default());
         Places {
-            chat: vec2("cg_hudChatPosition", d.chat),
-            chat_scores: vec2("cg_hudChatIntermissionPosition", d.chat_scores),
-            say: vec2("cg_hudSayPosition", d.say),
-            vote: vec2("cg_hudVotePosition", d.vote),
+            chat: vec2("cg_hudChatPosition"),
+            chat_scores: vec2("cg_hudChatIntermissionPosition"),
+            say: vec2("cg_hudSayPosition"),
+            vote: vec2("cg_hudVotePosition"),
             widths: [
-                width("cg_gameMessageWidth", d.widths[0]),
-                width("cg_gameBoldMessageWidth", d.widths[1]),
+                shell.cvar_f32("cg_gameMessageWidth"),
+                shell.cvar_f32("cg_gameBoldMessageWidth"),
             ],
         }
     }
@@ -240,13 +237,11 @@ impl Cod4Hud {
         use crate::hud::chat;
         self.chat.set_rules(chat::Rules {
             width: chat::WRAP_COD4,
-            ..chat::Rules::read(|c| shell.cvar(c), false)
+            ..chat::Rules::read(shell, false)
         });
-        self.team_chats_only = !chat::takes(false, shell.cvar("cg_teamChatsOnly"));
+        self.team_chats_only = shell.cvar_bool("cg_teamChatsOnly");
         self.places = Places::read(shell);
-        self.menus_hide = shell
-            .cvar("cl_hudDrawsBehindUI")
-            .is_some_and(|v| vcod_common::text::atoi(v) == 0);
+        self.menus_hide = !shell.cvar_bool("cl_hudDrawsBehindUI");
     }
 
     /// The HUD test 0x440f00 (cod4-hud.md 2.1). A quick message menu never hides it.
@@ -475,11 +470,11 @@ impl Cod4Hud {
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| !dead && shown(h::COMPASS_MENU)) {
+        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
-            for d in self.weapon_info(l, s, snap, now) {
+            for d in self.weapon_info(l, s, snap, &env, now) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
@@ -497,13 +492,16 @@ impl Cod4Hud {
         for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
-        if !dead && shown(hints::CURSOR_HINTS_MENU) {
+        if shown(hints::CURSOR_HINTS_MENU) {
             self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).
         self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
-        for i in 0..2 {
-            self.draw_window(l, i, &sp, now, &mut out);
+        for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
+            let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
+            if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
+                self.draw_window(l, i, &sp, now, &mut out);
+            }
         }
         if board.is_none() {
             self.draw_chat(l, &sp, self.places.chat, now, &mut out);
@@ -522,6 +520,10 @@ impl Cod4Hud {
                 self.places.chat
             };
             self.draw_chat(l, &sp, at, now, &mut out);
+        }
+        if board.is_none() {
+            let lines = self.follow_lines(snap, in_menu, shell);
+            self.draw_follow(l, &lines, &sp, &mut out);
         }
         self.draw_vote(l, s, snap, &sp, now, shell, &mut out);
         if s.interrupted() {
@@ -601,6 +603,7 @@ pub(crate) mod tests {
         if let Some(install) = vcod_cod4::testing::cod4_install() {
             hud.load(install.home(), "mp_crash");
             assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
+            s.menus.startup = hud.startup_dvars().unwrap().clone();
         }
         let mut ms = 0.0;
         while !s.finished() {
@@ -635,8 +638,7 @@ pub(crate) mod tests {
         const TEAM: &str = "team_marinesopfor";
         let size = (1280.0, 960.0);
         let run = |capture: &str, command: &str, menu: &str, behind_ui: &str| {
-            let mut shell = Shell::new();
-            shell.register_cod4_options();
+            let mut shell = Shell::cod4();
             shell.server_set("cl_hudDrawsBehindUI", behind_ui);
             let mut set = Cod4Hud::default();
             set.read_cvars(&shell);
@@ -700,9 +702,9 @@ pub(crate) mod tests {
                 let names = crate::cod4_names::Dvars::read(&shell);
                 let drawn = [
                     foreground.len(),
-                    hud.crosshair(s, &scoped, tan, size, &shell).len(),
+                    hud.crosshair(s, &scoped, tan, size, now, &shell).len(),
                     hud.build(s, size, now, None, &shell).len() - foreground.len(),
-                    hud.crosshair(s, &ps, tan, size, &shell).len(),
+                    hud.crosshair(s, &ps, tan, size, now, &shell).len(),
                     hud.overhead_names(s, &[name], &eye, &names).len(),
                     hud.damage_icons(s, size, now, 0.0).len(),
                     hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)

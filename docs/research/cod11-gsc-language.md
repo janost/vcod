@@ -223,15 +223,25 @@ The five builtin tables, their record layouts, lookup order and the `.rel.data` 
 
 ## 8. Atom identity and case folding
 
-The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names and file paths case-insensitively, and compares string values and array keys case-sensitively (VERIFIED, below). An event name is compared case-sensitively too: `level waittill("sPELLED")` sleeps through `level notify("spelled")` on all five servers (VERIFIED live, `client-probes/probe_undef_ops` case 188).
+The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names and file paths case-insensitively, and compares string values, array keys and event names case-sensitively. VERIFIED live, `probe_name_case` on 1.1d, 1.5b, UO 1.51b, CoD2 1.3 and CoD4 1.7, which print the same but for CoD2's and CoD4's order of waiters (cod2-gsc-diff.md):
+
+| Name | Another case is |
+|---|---|
+| the event of `notify`, `waittill`, `waittillmatch` and `endon`, a literal or a built string | another event |
+| the engine's own event: `moveTo` ends in `"movedone"`, and a `waittill` or an `endon` on `"MoveDone"` sleeps through it | another event |
+| the value of a `waittillmatch`, a string in `==`, an array key | another value |
+| a field of a struct or an entity, the engine's (`targetname`) and a script's | the same field |
+| a local, a function, a builtin | the same one |
+
+Every event the servers raise is a constant of the binary in lower case. VERIFIED (each event vcod raises, looked up in the binaries of the games that raise it).
 
 `vcod-gsc`'s interner (`crates/gsc/src/atom.rs`) has two entry points over one storage vector. `intern_folded` dedups on lowercased text, so two spellings of an identifier share one `Atom`. `intern_exact` dedups on exact text, so `"ABC"` and `"abc"` are two atoms. Both store the spelling given, and `Interner::resolve` returns it, so a display string is never lowercased. Whichever entry point sees a folded key first owns it, so the two never hand out different atoms for one identifier.
 
-Re-verified: grouping every string literal in the corpus by case-folded form finds 86 keys with more than one spelling, all weapon, tag, animtree-model or asset-path names (`Panzerfaust`/`panzerfaust`, `TAG_groupA`/`tag_groupA`, `xmodel/head_Elder`/`xmodel/head_elder`, ...), none display text. 7 of the 86 are used as event names (`"SPAWNED"`/`"spawned"`, `"DIED"`/`"died"`), 17 as a literal `array["key"]` index.
+Re-verified: grouping every string literal in the corpus by case-folded form finds 86 keys with more than one spelling, all weapon, tag, animtree-model or asset-path names (`Panzerfaust`/`panzerfaust`, `TAG_groupA`/`tag_groupA`, `xmodel/head_Elder`/`xmodel/head_elder`, ...), none display text. 17 are used as a literal `array["key"]` index.
 
-VERIFIED against retail (`crates/gsc/tests/fixtures/semantics/retail-captures.txt`, `# probe_field_case`, `# probe_arraykey_case`, `# probe_cmp`): `level.myField` reads back through `level.myfield`; `a["medFire"]` and `a["medfire"]` are two entries (`.size` 2); `"ABC" == "abc"` is false. vcod routes each call site to the matching entry point: of the 86, the identifier, field, path and event-name uses collapse onto one atom, the array-key and string-literal uses do not.
+No event in the multiplayer scripts of the five builds is notified in one spelling and waited for in another. VERIFIED (every literal of the four statements, and the literals passed to the helpers that wait on a parameter). The single-player scripts have such pairs: `"Dialogue Done"` (`maps/brecourt.gsc`), `"Explode"` (`maps/carride.gsc`), `"Stop Anim"` (`maps/brecourt.gsc`), CoD2's `"stopIdle"` (`maps/credits.gsc`). `"SPAWNED"` and `"DIED"` are texts of `debug_message` (`maps/_spawner.gsc`), no events. VERIFIED.
 
-Not as retail: vcod folds event names, so a `waittill` on one spelling wakes on a `notify` with another. An event name is a string literal, so it reaches the VM case-preserved; `Op::WaitTill`, `Op::Notify`, `Op::EndOn` and `Vm::notify` each map it through `Interner::fold_atom` before matching, which also covers a built name (`self notify(level.eventName)`).
+VERIFIED against retail (`crates/gsc/tests/fixtures/semantics/retail-captures.txt`, `# probe_field_case`, `# probe_arraykey_case`, `# probe_cmp`): `level.myField` reads back through `level.myfield`; `a["medFire"]` and `a["medfire"]` are two entries (`.size` 2); `"ABC" == "abc"` is false. vcod routes each call site to the matching entry point: of the 86, the identifier, field and path uses collapse onto one atom, the array-key, event-name and string-literal uses do not.
 
 Known divergence: when two spellings of an identifier collapse onto one atom, `resolve` returns the first spelling interned, so what a script prints depends on load order, not on the call site's spelling. Fixing it would need a custom `PartialEq` on `Value`; not done.
 
@@ -401,7 +411,7 @@ Three of the server-crate probes measure the gametype bootstrap; each needs the 
 
 vcod uses a generation. `EntId` carries the slot's generation beside its number; `ObjectTable` bumps it on every free (entity, hudelem, client). A handle whose generation is stale reaches nothing; `Host::is_live` tells the interpreter, which raises retail's two messages on a field access or method call; `==` compares both halves, so a handle equals only its copies. A script function called on a dead handle: 9.1.2. Unmeasured: a dead handle passed to a builtin other than `isDefined` (`linkTo(dead)`), or used with `notify`, `waittill` or `endon`; vcod leaves each to the builtin or the scheduler.
 
-**Freeing an object ends every thread whose `self` it is (`probe_stale_self`, `probe_stale_self_hud`).** VERIFIED on 1.1d and UO 1.51b (`probe_stale_self` on both, the hudelem case on 1.1d): a thread on an entity asleep in `wait` over the free, and one waiting on a `level` notify sent after the free, never log again and raise no error. A thread on `level` holding the entity in a local wakes and reads `isDefined` 0. A thread on a hudelem that `destroy()` frees ends the same way. INFERRED, from the free chain: the end rides `Scr_FreeEntityNum`'s engine call. vcod drops such a thread when the scheduler picks it (`Vm::step_runnable`, through `Host::is_live`); no script can tell this from an end at the free, since the thread runs no step in between. The stock jeep self-destruct timer depends on it (`_jeepdrive_gmi::process_deactivate`, `client-probes/probe_jeepdeact`, `crates/server/tests/fixtures/vehicles/mp_foy-jeep-deactivate-uo.txt`): a jeep destroyed while it waits is deleted, and retail runs past the timer's `dodamage` line with nothing in its console.
+**Freeing an object ends every thread whose `self` it is (`probe_stale_self`, `probe_stale_self_hud`).** CoD2 and CoD4 run them on (cod4-gsc.md 11.1). VERIFIED on 1.1d and UO 1.51b (`probe_stale_self` on both, the hudelem case on 1.1d): a thread on an entity asleep in `wait` over the free, and one waiting on a `level` notify sent after the free, never log again and raise no error. A thread on `level` holding the entity in a local wakes and reads `isDefined` 0. A thread on a hudelem that `destroy()` frees ends the same way. INFERRED, from the free chain: the end rides `Scr_FreeEntityNum`'s engine call. vcod drops such a thread when the scheduler picks it (`Vm::step_runnable`, through `Host::is_live`); no script can tell this from an end at the free, since the thread runs no step in between. The stock jeep self-destruct timer depends on it (`_jeepdrive_gmi::process_deactivate`, `client-probes/probe_jeepdeact`, `crates/server/tests/fixtures/vehicles/mp_foy-jeep-deactivate-uo.txt`): a jeep destroyed while it waits is deleted, and retail runs past the timer's `dodamage` line with nothing in its console.
 
 **A thread never resumes in a frame whose `self` was freed (`probe_self_free_hud`).** VERIFIED on 1.1d, 1.5b and UO 1.51b, the same lines on all three (2026-12-02):
 
@@ -614,6 +624,18 @@ The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) 
 #### 9.7.1 A number where a string goes
 
 VERIFIED (the instructions): `Scr_GetConstString` (1.1d 0x080a846c, CoD2 0x8084a08, CoD4 0x816072c), which `Scr_GetString` wraps, runs the string cast (1.1d 0x080a4160, UO 0x080aad7c, CoD2 0x807d31e, CoD4 0x8157af0). It is one rule on all five games: an int, a float or a vector becomes the text `+` gives it, anything else raises `cannot cast %s to string`, a localized string too. An entity field of type 3 (`targetname`, `target`, `classname`, ...) reads its value with the same call (`Scr_SetGenericField`, 1.1d 0x6257c).
+
+The message packers (`Scr_ConstructMessageString`, 1.1d 0x594d0, CoD2 0x8110720, CoD4 0x80c02aa) read an argument that is neither a localized string nor a player the same way. `iPrintLn(&"K", x)` on 1.1d, CoD2 and CoD4 at `developer 1`, `announcement` alike. VERIFIED live (`client-probes/probe_print_args`):
+
+| `x` | error |
+|---|---|
+| undefined | `cannot cast undefined to string` |
+| an array, `level` | `cannot cast object to string` |
+| a function | `cannot cast function to string` |
+| an entity that is no player | `Entity is not a player` |
+| a hudelem | `not an entity` |
+
+At `developer 0` 1.1d sends nothing and the thread runs on. 1.5b and UO die on each of them at both values, without a message. VERIFIED live. vcod: `message::construct`, an error on every game.
 
 VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines; its `name_*` rows on CoD2 and CoD4, where a vector is `(1, 2.5, 3)`): `setCvar(55, "five")` sets the cvar `55` and `getCvar(55)` reads it, `ent.targetname = 2.50` stores `2.5` and `getEnt(2.5, "targetname")` finds it, `setShader(7, 10, 10)` takes the shader `7`. CoD2 and CoD4 alone: `strTok(1.5, ".")` has two tokens and `isSubStr(1.5, 5)` is 1.
 

@@ -11,8 +11,20 @@ use super::{
 };
 use crate::cod4_radar::{COMPASS_RANGE, MapAxes, SWEEP_HALF};
 use crate::hud::HudQuad;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::play::cod4::{Cod4Session, Fired, ent_u32};
+
+/// `r` placed as `item` is, in window pixels.
+pub(super) fn to_screen(sp: &ScreenPlacement, item: &h::MenuRect, r: [f32; 4]) -> [f32; 4] {
+    placed(sp, (r, [item.horz_align, item.vert_align]))
+}
+
+/// `compass_old`'s item `name` and its background's image.
+pub(super) fn backed<'a>(l: &'a Loaded, name: &str) -> Option<(&'a h::MenuRect, String)> {
+    let item = l.compass.get(name)?;
+    let tex = item.background.as_deref().and_then(|m| image_of(l, m))?;
+    Some((item, tex))
+}
 
 impl Cod4Hud {
     /// One frame of the compass's radar at `now` (cod4-hud.md 15).
@@ -214,25 +226,15 @@ impl Cod4Hud {
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        let to_screen = |item: &h::MenuRect, [x, y, w, h]: [f32; 4]| {
-            let (sx, sw) = sp.axis(0, x, w, item.horz_align);
-            let (sy, sh) = sp.axis(1, y, h, item.vert_align);
-            (sx, sy, sw, sh)
-        };
-        let backed = |name: &str| {
-            let item = l.compass.get(name)?;
-            let tex = item.background.as_deref().and_then(|m| image_of(l, m))?;
-            Some((item, tex))
-        };
-        if let Some((bg, tex)) = backed("minimapBG") {
-            let (x, y, w, h) = to_screen(bg, bg.rect);
+        if let Some((bg, tex)) = backed(l, "minimapBG") {
+            let [x, y, w, h] = to_screen(sp, bg, bg.rect);
             out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
         self.draw_ticker(l, s, sp, (eye, yaw), out);
         let Some(map_item) = l.compass.get("mini_map") else {
             return;
         };
-        let (mx, my, mw, mh) = to_screen(map_item, map_item.rect);
+        let [mx, my, mw, mh] = to_screen(sp, map_item, map_item.rect);
         let over_map = |uvs, texture: String| HudQuad {
             uvs,
             ..HudQuad::rect([mx, my, mw, mh], [1.0; 4], texture)
@@ -256,7 +258,7 @@ impl Cod4Hud {
             out.push(over_map(sweep_uvs(map, progress, [eye.x, eye.y], yaw), tex));
         }
         if let Some(icons_item) = l.compass.get("compassfriendlies") {
-            let crosshair = backed("compasspointers").map(|(_, tex)| tex);
+            let crosshair = backed(l, "compasspointers").map(|(_, tex)| tex);
             for icon in self.compass_icons(l, s, eye, yaw) {
                 let Some(tex) = image_of(l, &icon.material) else {
                     continue;
@@ -267,16 +269,16 @@ impl Cod4Hud {
                 {
                     let [rx, ry, rw, rh] = icons_item.rect;
                     for r in [[rx, cy - 1.0, rw, 2.0], [cx - 1.0, ry, 2.0, rh]] {
-                        let (x, y, w, h) = to_screen(icons_item, r);
+                        let [x, y, w, h] = to_screen(sp, icons_item, r);
                         out.push(quad(x, y, w, h, [1.0; 4], line.clone(), false));
                     }
                 }
-                let (x, y, _, _) = to_screen(icons_item, [cx, cy, 0.0, 0.0]);
-                let (_, _, w, h) = to_screen(icons_item, [0.0, 0.0, icon.size, icon.size]);
+                let [x, y, _, _] = to_screen(sp, icons_item, [cx, cy, 0.0, 0.0]);
+                let [_, _, w, h] = to_screen(sp, icons_item, [0.0, 0.0, icon.size, icon.size]);
                 out.push(spun_quad([x, y], [w, h], -icon.turn, icon.alpha, tex));
             }
         }
-        if let Some((arrow, tex)) = backed("compassplayer") {
+        if let Some((arrow, tex)) = backed(l, "compassplayer") {
             let [rx, ry, rw, rh] = arrow.rect;
             let at = [
                 rx + 0.5 * (rw - PLAYER_ARROW),
@@ -284,7 +286,7 @@ impl Cod4Hud {
                 PLAYER_ARROW,
                 PLAYER_ARROW,
             ];
-            let (x, y, w, h) = to_screen(arrow, at);
+            let [x, y, w, h] = to_screen(sp, arrow, at);
             out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
     }
@@ -619,9 +621,9 @@ mod tests {
                     (1280.0, 960.0),
                     now,
                     Some((scene.eye, scene.angles.y)),
-                    &Shell::new(),
+                    &Shell::cod4(),
                 );
-                let images = hud.level_images(s, &Shell::new());
+                let images = hud.level_images(s, &Shell::cod4());
                 assert_eq!(not_prewarmed(&images, &q), [""; 0], "read in play");
                 tex |= q
                     .iter()

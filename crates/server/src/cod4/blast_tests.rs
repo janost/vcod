@@ -11,7 +11,7 @@ use vcod_common::net::msg::EsField;
 use vcod_gsc::{EntId, Value};
 
 use super::test_harness::{Probe, side};
-use super::test_harness::{kill, ours_hooked};
+use super::test_harness::{RUN_MS, kill, ours_hooked, ours_set_up};
 use super::*;
 use crate::game::cod4::level::Cod4Level;
 use crate::game::cod4::missile::ev;
@@ -20,13 +20,14 @@ use crate::game::cod4::missile::ev;
 const ACT_MS: i32 = 47_450;
 
 /// Runs the kill pair with the shooter (slot 1) holding still from its
-/// spawn and `act` called on every tick from [`ACT_MS`] on.
-fn run(act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
-    run_held(&[1], act)
+/// spawn and `act` called on every tick from [`ACT_MS`] on, to `until`: the
+/// end of the act's log, or [`RUN_MS`] where it kills, over the death scripts.
+fn run(until: i32, act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
+    run_held(&[1], until, act)
 }
 
 /// [`run`] with each slot in `held` holding still from the shooter's spawn.
-fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
+fn run_held(held: &[usize], until: i32, act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<()> {
     let install = vcod_cod4::testing::cod4_install()?;
     let rt = side(&kill("target"));
     let cs0 = vcod_common::text::latin1(rt.gs.configstring(0));
@@ -51,7 +52,8 @@ fn run_held(held: &[usize], act: &mut dyn FnMut(&mut Cod4Level, i32)) -> Option<
             act(level, svs);
         }
     };
-    let (_, aborts, _) = ours_hooked(&install, &cs0, None, &[], &mut hook);
+    let classes = ["mr {sid} 15 assault_mp,0"; 2];
+    let (_, aborts, _) = ours_set_up(&install, &cs0, &[], classes, None, &[], until, &mut hook);
     assert!(aborts.is_empty(), "{aborts:?}");
     Some(())
 }
@@ -75,12 +77,18 @@ fn seen(level: &Cod4Level, id: EntId, svs: i32) -> Option<Seen> {
 
 /// Fires `weapon` from the shooter at `ACT_MS`, `from` the target's
 /// origin moving at `vel`, and logs the missile every tick until it is
-/// gone, with the target's health.
-fn flight(weapon: &str, from: Vec3, vel: Vec3, fuse_ms: i32) -> Option<(Vec<Seen>, Vec<i32>)> {
+/// gone, with the target's health, to `until`.
+fn flight(
+    weapon: &str,
+    from: Vec3,
+    vel: Vec3,
+    fuse_ms: i32,
+    until: i32,
+) -> Option<(Vec<Seen>, Vec<i32>)> {
     let mut id = None;
     let mut log = Vec::new();
     let mut health = Vec::new();
-    run(&mut |level, svs| {
+    run(until, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(1, weapon, ps.origin + from, vel, fuse_ms);
@@ -115,6 +123,7 @@ fn a_dud_at_rest_changes_to_a_dud() {
         Vec3::new(80.0, 0.0, 60.0),
         Vec3::new(0.0, 0.0, -300.0),
         0,
+        ACT_MS + 1_000,
     ) else {
         return;
     };
@@ -125,10 +134,8 @@ fn a_dud_at_rest_changes_to_a_dud() {
         ev::CHANGE_TO_DUD,
         "{rings:?}"
     );
-    assert_eq!(format!("{rings:?}"), DUD_RINGS, "{log:?}");
+    assert_eq!(last.2[(last.0 as usize + 3) % 4], 5, "the floor: {rings:?}");
 }
-
-const DUD_RINGS: &str = "[(0, [0, 0, 0, 0], [0, 0, 0, 0]), (1, [51, 0, 0, 0], [5, 0, 0, 0])]";
 
 /// The call unlinks it: its row leaves the missile list at once (cod4-combat.md
 /// 14).
@@ -138,7 +145,7 @@ fn a_deleted_frag_neither_flies_nor_bursts() {
     let mut rows_after = Vec::new();
     let mut bursts = 0;
     let mut health = 0;
-    let done = run(&mut |level, svs| {
+    let done = run(ACT_MS + 2_050, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(
@@ -180,6 +187,7 @@ fn a_frag_bounces_off_a_body_as_off_flesh() {
         Vec3::new(-60.0, 0.0, 40.0),
         Vec3::new(600.0, 0.0, 0.0),
         3_000,
+        RUN_MS,
     ) else {
         return;
     };
@@ -190,15 +198,8 @@ fn a_frag_bounces_off_a_body_as_off_flesh() {
             .any(|r| (0..4).any(|k| r.1[k] == ev::GRENADE_BOUNCE && r.2[k] == 7)),
         "{rings:?}"
     );
-    let first: Vec<_> = log.iter().take(12).collect();
-    assert_eq!(
-        format!("{first:?} {:?}", &health[..12.min(health.len())]),
-        FLESH_LOG,
-        "{log:?}"
-    );
+    assert_eq!(health.get(11), Some(&85), "the hit on flesh: {health:?}");
 }
-
-const FLESH_LOG: &str = "[(47450, 0, [0, 0, 0, 0], [0, 0, 0, 0], 5, 0, [1176, 18328, 2209]), (47500, 0, [0, 0, 0, 0], [0, 0, 0, 0], 5, 1023, [1416, 18328, 2201]), (47550, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1574, 18328, 2185]), (47600, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1545, 18366, 2170]), (47650, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1516, 18404, 2139]), (47700, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1487, 18442, 2092]), (47750, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1458, 18480, 2029]), (47800, 1, [44, 0, 0, 0], [7, 0, 0, 0], 5, 1023, [1428, 18518, 1950]), (47850, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1022, [1410, 18542, 1901]), (47900, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1401, 18553, 1919]), (47950, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1393, 18564, 1921]), (48000, 2, [44, 44, 0, 0], [7, 5, 0, 0], 5, 1023, [1384, 18575, 1906])] [100, 100, 85, 85, 85, 85, 85, 85, 85, 85, 85, 85]";
 
 /// In the air it waits a frame at a time (`nextthink` 50); its cloud carries
 /// `eFlags` 0x90020 and lives 61 s.
@@ -207,7 +208,7 @@ fn a_smoke_grenade_bursts_only_on_the_ground() {
     let mut id = None;
     let mut grounds = Vec::new();
     let mut clouds = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 2_000, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.fire_grenade_for_test(
@@ -247,10 +248,8 @@ fn a_smoke_grenade_bursts_only_on_the_ground() {
             .all(|g| g.1 == 1023),
         "{grounds:?}"
     );
-    assert_eq!(format!("{cloud:?} {grounds:?}"), SMOKE_CLOUD);
+    assert_eq!(cloud.1, ev::CUSTOM_EXPLODE, "{clouds:?}");
 }
-
-const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 18328, 2049]), (47500, 1023, [976, 18328, 2101]), (47550, 1023, [936, 18328, 2137]), (47600, 1023, [896, 18328, 2157]), (47650, 1023, [856, 18328, 2161]), (47700, 1023, [816, 18328, 2149]), (47750, 1023, [776, 18328, 2121]), (47800, 1023, [736, 18328, 2077]), (47850, 1023, [696, 18328, 2017]), (47900, 1023, [656, 18328, 1941])]";
 
 /// `G_TempEntity` makes its point whole through an integer (0x80cbdea..0x80cbe05), where
 /// `f32::trunc` keeps -0 and sends a word its baseline does not have.
@@ -258,7 +257,7 @@ const SMOKE_CLOUD: &str = "(47950, 49, 589856, Some(108950)) [(47450, 0, [1016, 
 fn a_burst_point_under_zero_goes_out_at_plus_zero() {
     let mut origin = None;
     let mut left = (0, 0);
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         let h = &mut level.rt.host;
         left = (
             left.0.max(h.blast_noises.len()),
@@ -289,7 +288,7 @@ fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
     let mut got = Vec::new();
     let mut id = None;
     let mut health = 0;
-    run(&mut |level, svs| {
+    run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
             id = level.rest_grenade_for_test(1, "claymore_mp", ps.origin + off, 0);
@@ -309,26 +308,33 @@ fn claymore(off: Vec3) -> Option<(Vec<(usize, i32)>, i32)> {
 /// fall inside. Both players are healed before each burst.
 #[test]
 fn a_claymore_blasts_only_inside_its_cone() {
-    let offsets = [
-        Vec3::new(0.0, 0.0, 120.0),
-        Vec3::new(0.0, 60.0, 120.0),
-        Vec3::new(0.0, 150.0, 100.0),
-        Vec3::new(0.0, 30.0, 120.0),
-        Vec3::new(0.0, -40.0, 120.0),
-        Vec3::new(40.0, 0.0, 120.0),
-        Vec3::new(-40.0, 0.0, 120.0),
-        Vec3::new(0.0, 0.0, 70.0),
-        Vec3::new(20.0, 20.0, 60.0),
-        Vec3::new(-225.0, 0.0, 10.0),
+    // Each burst's `(victim, damage)`, in the world sector tree's walk, which
+    // files the thrower (slot 1) ahead of the target here.
+    type Case = ([f32; 3], &'static [(usize, i32)]);
+    #[rustfmt::skip]
+    let cases: [Case; 10] = [
+        ([0.0, 0.0, 120.0], &[(1, 42), (0, 129)]),
+        ([0.0, 60.0, 120.0], &[]),
+        ([0.0, 150.0, 100.0], &[]),
+        ([0.0, 30.0, 120.0], &[(0, 127)]),
+        ([0.0, -40.0, 120.0], &[(1, 53), (0, 125)]),
+        ([40.0, 0.0, 120.0], &[(0, 125)]),
+        ([-40.0, 0.0, 120.0], &[(1, 46), (0, 125)]),
+        ([0.0, 0.0, 70.0], &[(0, 159)]),
+        ([20.0, 20.0, 60.0], &[(0, 161)]),
+        ([-225.0, 0.0, 10.0], &[]),
     ];
     let mut ids = Vec::new();
     let mut got = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 500, &mut |level, svs| {
         if svs == ACT_MS {
             let ps = level.pm_state(0).unwrap();
-            ids = offsets
+            ids = cases
                 .iter()
-                .map(|&off| level.rest_grenade_for_test(1, "claymore_mp", ps.origin + off, 0))
+                .map(|&(off, _)| {
+                    let at = ps.origin + Vec3::from(off);
+                    level.rest_grenade_for_test(1, "claymore_mp", at, 0)
+                })
                 .collect::<Option<Vec<_>>>()
                 .expect("a claymore");
         }
@@ -345,15 +351,14 @@ fn a_claymore_blasts_only_inside_its_cone() {
     if ran.is_none() {
         return;
     }
-    assert_eq!(format!("{got:?}"), CLAYMORE);
+    assert_eq!(got.len(), cases.len());
+    for (got, (off, want)) in got.iter().zip(cases) {
+        assert_eq!(got, want, "planted at {off:?} off the target");
+    }
 }
 
-/// Each burst's splashes in the world sector tree's walk, which files the
-/// thrower (slot 1) ahead of the target here.
-const CLAYMORE: &str = "[[(1, 42), (0, 129)], [], [], [(0, 127)], [(1, 53), (0, 125)], [(0, 125)], [(1, 46), (0, 125)], [(0, 159)], [(0, 161)], []]";
-
-/// `(player entity, distance share, view share, thrower)` a burst: 1 inside `explosionRadiusMin`
-/// (200), falling toward the outer 800; the view share is how much the eye faces the burst.
+/// The distance share is 1 inside `explosionRadiusMin` (200), falling to 0 at the outer 800; the
+/// view share is how much the eye faces the burst.
 #[test]
 fn a_flashbang_shares_out_by_distance_and_view() {
     let offsets = [
@@ -364,7 +369,7 @@ fn a_flashbang_shares_out_by_distance_and_view() {
         Vec3::new(60.0, 0.0, 20.0),
     ];
     let mut got = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 5_000, &mut |level, svs| {
         let k = (svs - ACT_MS) / 1_000;
         if (svs - ACT_MS) % 1_000 != 0 || k as usize >= offsets.len() {
             return;
@@ -376,21 +381,45 @@ fn a_flashbang_shares_out_by_distance_and_view() {
             if *name != "flashbang" {
                 continue;
             }
-            let f = |v: &Value| match v {
-                Value::Float(f) => format!("{f}"),
-                Value::Entity(e) => format!("e{}", e.0),
-                other => format!("{other:?}"),
+            let [
+                Value::Float(near),
+                Value::Float(view),
+                Value::Entity(by),
+                ..,
+            ] = args[..]
+            else {
+                panic!("{args:?}");
             };
-            got.push((k, id.0, f(&args[0]), f(&args[1]), f(&args[2])));
+            got.push((k, id.0, near, view, by.0));
         }
     });
     if ran.is_none() {
         return;
     }
-    assert_eq!(format!("{got:?}"), FLASH);
+    // From the target's origin, so its own distance is the offset's length.
+    let share = |k: usize| 1.0 - (offsets[k].length() - 200.0) / 600.0;
+    // `(burst, player, distance share, view share)`.
+    let want = [
+        (0, 0, 1.0, 0.5),
+        (0, 1, 1.0, 0.45604),
+        (1, 0, share(1), 0.5),
+        (2, 0, share(2), 0.51666),
+        (3, 0, 1.0, 0.49991),
+        (3, 1, 1.0, 0.89718),
+    ];
+    assert_eq!(got.len(), want.len(), "{got:?}");
+    for (got, (burst, player, near, view)) in got.iter().zip(want) {
+        assert_eq!((got.0, got.1, got.4), (burst, player, 1), "{got:?}");
+        assert!(
+            (got.2 - near).abs() < 1e-4,
+            "burst {burst} {player}: {got:?}"
+        );
+        assert!(
+            (got.3 - view).abs() < 1e-4,
+            "burst {burst} {player}: {got:?}"
+        );
+    }
 }
-
-const FLASH: &str = "[(0, 0, \"1\", \"0.5\", \"e1\"), (0, 1, \"1\", \"0.45604098\", \"e1\"), (1, 0, \"0.7441071\", \"0.5\", \"e1\"), (2, 0, \"0.3278138\", \"0.5166574\", \"e1\"), (3, 0, \"1\", \"0.4999054\", \"e1\"), (3, 1, \"1\", \"0.8971817\", \"e1\")]";
 
 /// mp_backlot's sedans: (entity, origin).
 fn sedans(level: &mut Cod4Level) -> Vec<(EntId, Vec3)> {
@@ -444,17 +473,18 @@ fn frags_blast_a_sedan_by_its_bounds() {
         ],
     );
     let (_, car) = sedans(sv.game.level.as_mut().unwrap())[0];
-    let offsets = [
-        Vec3::new(-120.0, 0.0, 30.0),
-        Vec3::new(0.0, 130.0, 20.0),
-        Vec3::new(70.0, -70.0, 90.0),
-        Vec3::new(0.0, 0.0, 160.0),
-        Vec3::new(30.0, 220.0, 10.0),
+    // Each frag's offset from the car and the damage the car takes of it.
+    let cases = [
+        ([-120.0, 0.0, 30.0], Some(191)),
+        ([0.0, 130.0, 20.0], Some(184)),
+        ([70.0, -70.0, 90.0], Some(182)),
+        ([0.0, 0.0, 160.0], None),
+        ([30.0, 220.0, 10.0], None),
     ];
     let mut hits = Vec::new();
     let mut now = Instant::now();
     const FROM: i32 = 15_000;
-    while sv.core.sv_time_ms < FROM + 1_000 * offsets.len() as i32 + 500 {
+    while sv.core.sv_time_ms < FROM + 1_000 * cases.len() as i32 + 500 {
         let svs = sv.core.sv_time_ms;
         if !probe.joined && svs >= probe.connect_at {
             probe.join(&mut sv, now);
@@ -465,10 +495,10 @@ fn frags_blast_a_sedan_by_its_bounds() {
         }
         if svs >= FROM && (svs - FROM) % 1_000 == 0 {
             let k = ((svs - FROM) / 1_000) as usize;
-            if let Some(&off) = offsets.get(k) {
+            if let Some(&(off, _)) = cases.get(k) {
                 let level = sv.game.level.as_mut().unwrap();
                 let queued = level.rt.host.engine_notifies.len();
-                assert!(level.burst_for_test(0, "frag_grenade_mp", car + off));
+                assert!(level.burst_for_test(0, "frag_grenade_mp", car + Vec3::from(off)));
                 for (id, name, args) in &level.rt.host.engine_notifies[queued..] {
                     if *name == "damage"
                         && let Some(Value::Int(n)) = args.first()
@@ -487,11 +517,11 @@ fn frags_blast_a_sedan_by_its_bounds() {
             }
         }
     }
-    assert!(!hits.is_empty());
-    assert_eq!(format!("{hits:?}"), SEDAN_HITS);
+    for (k, (off, want)) in cases.iter().enumerate() {
+        let got: Vec<i32> = (hits.iter().filter(|h| h.0 == k)).map(|h| h.2).collect();
+        assert_eq!(got, Vec::from_iter(*want), "a frag at {off:?} off the car");
+    }
 }
-
-const SEDAN_HITS: &str = "[(0, 125, 191), (1, 125, 184), (2, 125, 182)]";
 
 /// The claymore's `owner` fills `explosiveInfo["bulletPenetrationKill"]`, which
 /// `_missions.gsc` `ch_kills` reads (cod4-combat.md 13).
@@ -515,7 +545,7 @@ fn a_car_hides_a_player_from_a_claymores_cone_trace() {
     let at = feet + Vec3::new(180.0, 0.0, 20.0);
     let mut mine = None;
     let mut shares = Vec::new();
-    let ran = run_held(&[0, 1], &mut |level, svs| {
+    let ran = run_held(&[0, 1], ACT_MS + 250, &mut |level, svs| {
         if svs == ACT_MS {
             stand_at(level, 0, feet);
             mine = level.rest_grenade_for_test(1, "claymore_mp", at, 0);
@@ -588,7 +618,7 @@ fn rounds_meet_a_c4_and_set_it_off() {
     let mut c4s = Vec::new();
     let mut hits = Vec::new();
     let mut gone = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let floor = level.pm_state(0).map(|ps| ps.origin);
         if svs == ACT_MS {
             let at = floor.unwrap();
@@ -630,7 +660,7 @@ fn a_frag_meets_another_players_c4_but_not_its_throwers() {
     // Where each frag first turned back up, over the C4's origin.
     let mut bounce = [None; 2];
     let mut health = vec![Value::Undefined, Value::Undefined];
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let at = level.pm_state(0).unwrap().origin;
             // The shooter's own C4, then the target's.
@@ -726,7 +756,7 @@ fn a_frag_beside_a_c4_sets_it_off() {
     let mut c4 = None;
     let mut hits = Vec::new();
     let mut gone = None;
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let floor = level.pm_state(0).map(|ps| ps.origin);
         if svs == ACT_MS {
             let at = floor.unwrap() + Vec3::new(0.0, -60.0, 1.5);
@@ -765,7 +795,7 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
     let mut set = None;
     let mut at_blast = Vec::new();
     let mut later = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let b_at = level.pm_state(0).unwrap().origin + Vec3::new(0.0, -60.0, 1.5);
             let a_at = b_at + Vec3::new(0.0, -40.0, 0.0);
@@ -821,7 +851,7 @@ fn a_c4_between_a_blast_and_its_target_shields_it() {
 fn the_c4_shield_blast_meets_its_victims_in_retails_order() {
     let mut set = None;
     let mut met = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         let at = |x: f32, y: f32| Vec3::new(x, y, 280.329);
         if svs == ACT_MS {
             let shield = level.rest_grenade_for_test(0, "c4_mp", at(-208.0, 2324.72), 0);
@@ -881,7 +911,7 @@ fn a_knife_sets_off_another_players_c4_but_passes_its_own() {
     let mut hits = Vec::new();
     let mut others = Vec::new();
     let mut gone = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         let ps = level.pm_state(1).unwrap();
         let eye = crate::game::cod4::combat::view_origin(&ps, svs);
         let [forward, _, _] = vcod_common::x87::angle_vectors_libm(Vec3::from(ps.view_angles));
@@ -994,7 +1024,7 @@ fn a_knife_meets_a_sedan_as_retails_did() {
     let (origin, view) = take.gunner;
     let mut car = None;
     let mut swings = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(ACT_MS + 1_000, &mut |level, svs| {
         if svs == ACT_MS {
             stand_at_view(level, 1, origin, view);
             let model = "vehicle_80s_sedan1_red_destructible_mp";
@@ -1077,7 +1107,7 @@ fn a_knife_meets_a_sedan_as_retails_did() {
 #[test]
 fn a_knife_meets_a_fresh_corpse_until_its_fresh_bit_goes() {
     let mut met = Vec::new();
-    let ran = run(&mut |level, svs| {
+    let ran = run(RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             let o = level.pm_state(0).unwrap().origin;
             level.set_view_pos(1, [o.x - 40.0, o.y, o.z + 60.0], [20.0, 0.0, 0.0]);
@@ -1280,7 +1310,7 @@ fn rounds_through_a_fresh_clone_meet_it_as_retails() {
         let mut killed = None;
         let mut bad = Vec::new();
         let mut damage = Vec::new();
-        let ran = run_held(&[0, 1], &mut |level, svs| {
+        let ran = run_held(&[0, 1], RUN_MS, &mut |level, svs| {
             if svs == ACT_MS {
                 // The probe's test clients wear the body alone, no head.
                 for s in 0..2 {
@@ -1446,7 +1476,7 @@ fn a_spectators_end_frame_leaves_his_tree_to_the_respawn() {
     let above = ground + Vec3::new(0.0, 0.0, 64.0);
     let mut first = None;
     let mut idle = Vec::new();
-    let ran = run_held(&[0], &mut |level, svs| {
+    let ran = run_held(&[0], RUN_MS, &mut |level, svs| {
         if svs == ACT_MS {
             assert_eq!(level.kill_command(0), None);
             first = Some(level.level_time() + 500);

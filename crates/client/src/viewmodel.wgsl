@@ -48,6 +48,8 @@ const F_NOFOG: u32 = 4194304u;
 const ATEST128: f32 = 0.5019607843137255;
 // renderer::DEFORM_COD4_REFLEX in `deform_kinds.w`
 const COD4_REFLEX: u32 = 2u;
+// renderer::DEFORM_ENTITY_RGB there: the view weapon's entity is white (cgame 0x30036cf0)
+const ENTITY_RGB: u32 = 4u;
 
 struct VsOut {
     @builtin(position) @invariant pos: vec4<f32>,
@@ -68,6 +70,8 @@ struct VsOut {
     @location(9) @interpolate(flat) rec: u32,
     // the eye distance, for the fog
     @location(10) fog: f32,
+    // CoD2: the vertex in the world
+    @location(11) world_pos: vec3<f32>,
 };
 
 // tcGen environment, as dynamic_model.wgsl's `env_uv`.
@@ -180,6 +184,7 @@ fn vs_main(
         out.t2 = fr.t2;
         out.b2 = fr.b2;
         let to_eye = (u.view_to_world * vec4<f32>(-view.xyz, 0.0)).xyz;
+        out.world_pos = u.view_to_world[3].xyz - to_eye;
         out.half_angle = normalize(normalize(to_eye) + u.lights.lights[1].diffuse.xyz);
         if (u.lights.ambient.w < -1.5) {
             // a CoD4 set (cod2_model.wgsl's `cod4_model`) reads the eye-to-surface vector
@@ -211,7 +216,7 @@ fn alphafunc_pass(a: f32) -> bool {
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     cur_stage = ent_records[in.rec].stage;
     let stage = &stages[cur_stage].params;
-    let tex = sample_handle(ent_records[in.rec].image, in.uv, stage.flags);
+    let tex = sample_img(ent_records[in.rec].image, in.uv, stage.flags);
     if (stage.deform_kinds.w == COD4_REFLEX) {
         return reflex_fragment(in);
     }
@@ -225,6 +230,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         c = stage.tint.rgb;
         if ((stage.flags & F_TINT_LIGHT) != 0u) {
             c = min(c * u.misc.x, vec3(1.0));
+        }
+        if (stage.deform_kinds.w == ENTITY_RGB) {
+            c = vec3(1.0) - c;
         }
     }
     let a = tex.a * stage.tint.a;
@@ -255,7 +263,7 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
         let no_spec = u.lights.ambient.w < -1.5 && u.misc.w != 0.0;
         let flags = select(stage.flags, stage.flags & ~F_COD2_SPEC, no_spec);
         // the eye: view space's origin in the world
-        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz);
+        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz, in.world_pos);
     } else {
         var c = stage.tint.rgb;
         if ((stage.flags & F_LIT) != 0u) {
@@ -282,7 +290,7 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
 // alpha, as retail blends it premultiplied. The detail map's mask is left out.
 fn reflex_fragment(in: VsOut) -> vec4<f32> {
     let flags = stages[cur_stage].params.flags;
-    let m = sample_handle(ent_records[in.rec].image, clamp(in.reflex_uv, vec2<f32>(0.0), vec2<f32>(1.0)), flags).r;
+    let m = sample_img(ent_records[in.rec].image, clamp(in.reflex_uv, vec2<f32>(0.0), vec2<f32>(1.0)), flags).r;
     let o = clamp(vec4<f32>(2.0 * m, 1.2 * (m - 0.2), 1.2 * (m - 0.2), 1.2 * m), vec4<f32>(0.0), vec4<f32>(1.0));
     if (o.a <= 0.0) { discard; }
     return vec4<f32>(min(o.rgb / o.a, vec3<f32>(1.0)), o.a);

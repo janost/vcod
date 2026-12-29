@@ -2,7 +2,8 @@
 //! (`CG_DeployServerCommand`), the score list, the playerstate's hudelems
 //! and the zone assets the HUD draws with: the fonts, each material's
 //! image, the localized strings, the weapons' kill icons and the game
-//! message windows' placement (docs/research/cod4-hud.md).
+//! message windows' placement, the minimap, the ammo slots, `weaponinfo` and the rank tables
+//! (docs/research/cod4-hud.md).
 
 use crate::assets::Assets;
 use crate::assets::material::Material;
@@ -19,7 +20,7 @@ use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::HashMap;
 use vcod_common::game::Game;
-use vcod_common::text::{atoi, cmd_tokenize, latin1, split_commands, utf8_or_latin1};
+use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
 /// `CS_CODINFO_VALUE - CS_CODINFO` slots on. `sv_hostname` is not in it, it lives in the
@@ -34,6 +35,9 @@ pub const CS_MATERIALS: u16 = 2002;
 /// (`[ebp*4 + 0xc64c34]` in `CG_ParseScores`, cod4-hud.md 7): slot 0 is
 /// the weapon list, 2259 `hud_status_dead`, 2260 `hud_status_connecting`.
 pub const CS_STATUS_ICONS: u16 = 2258;
+/// A player's `iHeadIcon` `n` is `CS_HEAD_ICONS + n` (`[eax*4 + 0xc64c54]` at 0x444b0b, off the
+/// gamestate's offsets at 0xc628ec).
+pub const CS_HEAD_ICONS: u16 = 2266;
 /// `pm_type` 5, the intermission.
 pub const PM_INTERMISSION: u32 = 5;
 /// `"compass_map_<map>" x0 y0 x1 y1`: the minimap material and the world
@@ -69,41 +73,6 @@ pub const FRONT_ZONES: [&str; 5] = [
 /// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
 /// (cod4-front-end.md 8).
 const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
-
-/// The dvars `default_mp.cfg` and the cfgs it execs set, in order, as (name, rest of the tokens)
-/// (`iw3mp.exe` 0x4ff130, cod4-hud.md 12.2). The team menu's `scr_game_spectatetype` 1 comes from
-/// `default_mp_gamesettings.cfg`.
-pub fn startup_dvars(read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, String)> {
-    fn exec(
-        name: &str,
-        read: &dyn Fn(&str) -> Option<Vec<u8>>,
-        depth: u32,
-        out: &mut Vec<(String, String)>,
-    ) {
-        // `Cbuf_Execute`'s alias loop guard is 1024 deep; a cfg chain
-        // past a handful is a loop.
-        if depth > 8 {
-            return;
-        }
-        let Some(data) = read(name) else {
-            return;
-        };
-        let text = utf8_or_latin1(data);
-        for line in split_commands(&text) {
-            let t = cmd_tokenize(Game::Cod4, &line);
-            match t.first().map(|w| w.to_ascii_lowercase()).as_deref() {
-                Some("set" | "seta" | "sets") if t.len() >= 2 => {
-                    out.push((t[1].clone(), t[2..].join(" ")));
-                }
-                Some("exec") if t.len() >= 2 => exec(&t[1], read, depth + 1, out),
-                _ => {}
-            }
-        }
-    }
-    let mut out = Vec::new();
-    exec("default_mp.cfg", &read, 0, &mut out);
-    out
-}
 
 /// One row of `b`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -1054,6 +1023,7 @@ mod tests {
             on_key: Vec::new(),
             visible_exp: Default::default(),
             sound_name: None,
+            rect_exps: Default::default(),
             items: items
                 .iter()
                 .map(|n| {
@@ -1143,34 +1113,6 @@ mod tests {
         assert_eq!(consolidate("Private &&1 &&1", "I"), "Private I &&1");
         assert_eq!(consolidate("Score: ", "10"), "Score: 10");
         assert_eq!(consolidate("&&1 Kill Streak!", ""), "&&1 Kill Streak!");
-    }
-
-    #[test]
-    fn startup_dvars_follow_the_execs() {
-        let read = |n: &str| {
-            Some(
-                match n {
-                    "default_mp.cfg" => {
-                        "bind TAB \"+scores\"\nexec gs.cfg // the rules\nset ui_buildLocation -60 460\n"
-                    }
-                    "gs.cfg" => {
-                        "set scr_game_spectatetype\t\t1 // free\nseta a 2; sets b \"x \u{fc}\"\n"
-                    }
-                    _ => return None,
-                }
-                .to_string(),
-            )
-        };
-        let want = [
-            ("scr_game_spectatetype".to_string(), "1".to_string()),
-            ("a".into(), "2".into()),
-            ("b".into(), "x \u{fc}".into()),
-            ("ui_buildLocation".into(), "-60 460".into()),
-        ];
-        let latin1 = |n: &str| read(n).map(|t| vcod_common::text::latin1_bytes(&t));
-        assert_eq!(startup_dvars(latin1), want, "Latin-1 files");
-        let utf8 = |n: &str| read(n).map(String::into_bytes);
-        assert_eq!(startup_dvars(utf8), want, "UTF-8 files");
     }
 
     #[test]

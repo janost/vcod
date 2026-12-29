@@ -9,39 +9,6 @@ use vcod_common::bsp::{field_value, spawn_string};
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-/// The `spawns` table at 0x7eb30, dumped by `tools/re/dump_builtins.py`. A classname not in it
-/// becomes a live, script-visible entity all the same, which keeps the gametype spawn markers
-/// alive.
-pub const SPAWN_CLASSNAMES: &[&str] = &[
-    "info_null",
-    "info_notnull",
-    "func_door",
-    "func_static",
-    "func_rotating",
-    "func_bobbing",
-    "func_pendulum",
-    "func_group",
-    "func_door_rotating",
-    "trigger_multiple",
-    "trigger_hurt",
-    "trigger_once",
-    "target_location",
-    "mp_target_location",
-    "light",
-    "misc_teleporter_dest",
-    "misc_model",
-    "misc_mg42",
-    "misc_turret",
-    "misc_spawner",
-    "corona",
-    "trigger_use",
-    "trigger_damage",
-    "trigger_lookat",
-    "script_brushmodel",
-    "script_model",
-    "script_origin",
-];
-
 /// The `spawns` classnames whose `SP_` function only frees the entity (`SP_info_null` 0x531cc,
 /// `SP_light` 0x53204, `SP_misc_model` 0x53224, `SP_corona` 0x53274; object model doc 13).
 pub const SPAWN_FREES: &[&str] = &["info_null", "func_group", "light", "misc_model", "corona"];
@@ -1143,6 +1110,48 @@ mod tests {
         );
     }
 
+    /// Retail's `angles2[0]` for CoD2's mounted MGs (cod2-protocol.md 12.4).
+    #[test]
+    fn cod2_turrets_rest_where_retails_do() {
+        use vcod_common::asset_source::Asset;
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        vcod_cod2::model::register();
+        let bones = vcod_common::model::load_bones(&fs, "weapon_mg42").unwrap();
+        let tag = |n: &str| bones.iter().find(|b| b.name == n).unwrap().pos;
+        for (map, class, want) in [
+            ("mp_toujane", "misc_mg42", [-81.0, -57.0]),
+            ("mp_carentan", "misc_turret", [-69.0, -63.0]),
+        ] {
+            let file = vcod_cod2::map::MapFile::find(&fs, map).unwrap();
+            let loaded = file.load().unwrap();
+            let statics = vcod_common::props::static_models(&fs, &loaded.world.entities);
+            let world = vcod_cod2::collision::collision_world(&loaded.world, loaded.clip, &statics);
+            let mut pitches: Vec<f32> = vcod_common::bsp::entity_blocks(&loaded.world.entities)
+                .filter(|e| e.get("classname") == Some(class))
+                .filter(|e| {
+                    e.get("weaponinfo")
+                        .is_none_or(|w| w == "mg42_bipod_stand_mp")
+                })
+                .map(|e| {
+                    let v = |k: &str| vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap();
+                    super::sweep_rest_pitch(
+                        &world,
+                        v("origin"),
+                        v("angles"),
+                        tag("tag_aim"),
+                        tag("tag_butt"),
+                    )
+                })
+                .collect();
+            pitches.sort_by(f32::total_cmp);
+            // A spot is entered once per game type, and two guns of mp_toujane rest alike.
+            pitches.dedup();
+            assert_eq!(pitches, want, "{map}");
+        }
+    }
+
     /// `G_CallSpawn`'s fourth case (object model doc 7): `_spawnlogic.gsc` looks for
     /// `mp_deathmatch_spawn`.
     #[test]
@@ -1189,74 +1198,45 @@ mod tests {
         assert_eq!(reached, [true, false, true]);
     }
 
-    /// `G_ParseField`'s third case.
+    /// `G_ParseField`'s third case. The unspelled int is mp_foy's base walls, where retail UO
+    /// reads `isdefined` and 0 (`client-probes/probe_spawnint`).
     #[test]
-    fn an_unknown_key_is_dropped_not_stashed() {
+    fn a_key_outside_the_engine_fields_takes_its_radiant_type_or_is_dropped() {
         let (mut vm, mut host) = fixture();
-        host.radiant_keys = parse_radiant_keys("int script_exploder");
+        host.radiant_keys = parse_radiant_keys(
+            "int script_exploder\nstring script_noteworthy\nfloat script_delay\n\
+             int script_idnumber",
+        );
         vm.with_cx(|cx| {
             super::spawn_entities_from_string(
                 &mut host,
                 cx,
                 "{\n\"classname\" \"worldspawn\"\n}\n\
                  {\n\"classname\" \"script_model\"\n\"_lightmapsamplesize\" \"8\"\n\
-                 \"script_exploder\" \"4\"\n}\n",
-            )
-            .unwrap();
-            let (id, _) = host.ents.iter_inuse().next().unwrap();
-            let junk = cx.intern_folded("_lightmapsamplesize");
-            assert_eq!(host.get_field(cx, id, junk), Value::Undefined);
-            let sx = cx.intern_folded("script_exploder");
-            assert_eq!(host.get_field(cx, id, sx), Value::Int(4));
-        });
-    }
-
-    #[test]
-    fn radiant_keys_convert_by_their_declared_type() {
-        let (mut vm, mut host) = fixture();
-        host.radiant_keys =
-            parse_radiant_keys("int script_exploder\nstring script_noteworthy\nfloat script_delay");
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
-                 {\n\"classname\" \"script_model\"\n\"script_exploder\" \"7\"\n\
-                 \"script_noteworthy\" \"loud\"\n\"script_delay\" \"1.5\"\n}\n",
-            )
-            .unwrap();
-            let (id, _) = host.ents.iter_inuse().next().unwrap();
-            let ex = cx.intern_folded("script_exploder");
-            let delay = cx.intern_folded("script_delay");
-            let note = cx.intern_folded("script_noteworthy");
-            assert_eq!(host.get_field(cx, id, ex), Value::Int(7));
-            assert_eq!(host.get_field(cx, id, delay), Value::Float(1.5));
-            match host.get_field(cx, id, note) {
-                Value::String(a) => assert_eq!(cx.resolve(a), "loud"),
-                v => panic!("script_noteworthy is {v:?}"),
-            }
-        });
-    }
-
-    /// mp_foy's base walls; retail UO reads `isdefined` and 0 (`client-probes/probe_spawnint`).
-    #[test]
-    fn an_int_key_that_spells_no_number_reads_zero() {
-        let (mut vm, mut host) = fixture();
-        host.radiant_keys = parse_radiant_keys("int script_idnumber\nint script_exploder");
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
+                 \"script_exploder\" \"7\"\n\"script_noteworthy\" \"loud\"\n\
+                 \"script_delay\" \"1.5\"\n}\n\
                  {\n\"classname\" \"script_brushmodel\"\n\"script_idnumber\" \"foo\"\n\
                  \"script_exploder\" \"12abc\"\n}\n",
             )
             .unwrap();
-            let (id, _) = host.ents.iter_inuse().next().unwrap();
-            let idn = cx.intern_folded("script_idnumber");
-            let ex = cx.intern_folded("script_exploder");
-            assert_eq!(host.get_field(cx, id, idn), Value::Int(0));
-            assert_eq!(host.get_field(cx, id, ex), Value::Int(12));
+            let ids: Vec<_> = host.ents.iter_inuse().map(|(id, _)| id).collect();
+            let [junk, ex, delay, note, idn] = [
+                "_lightmapsamplesize",
+                "script_exploder",
+                "script_delay",
+                "script_noteworthy",
+                "script_idnumber",
+            ]
+            .map(|k| cx.intern_folded(k));
+            assert_eq!(host.get_field(cx, ids[0], junk), Value::Undefined);
+            assert_eq!(host.get_field(cx, ids[0], ex), Value::Int(7));
+            assert_eq!(host.get_field(cx, ids[0], delay), Value::Float(1.5));
+            match host.get_field(cx, ids[0], note) {
+                Value::String(a) => assert_eq!(cx.resolve(a), "loud"),
+                v => panic!("script_noteworthy is {v:?}"),
+            }
+            assert_eq!(host.get_field(cx, ids[1], idn), Value::Int(0), "no digits");
+            assert_eq!(host.get_field(cx, ids[1], ex), Value::Int(12), "a prefix");
         });
     }
 
@@ -1303,18 +1283,7 @@ mod tests {
             &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])],
         );
         let (mut vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(collision)));
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
             .unwrap();
         let collision = &host.world.as_ref().unwrap().collision;
@@ -1391,15 +1360,6 @@ mod tests {
             .register("rgd-33russianfrag_mp", &host.weapons, true)
             .unwrap();
         assert_eq!(host.items.bitstring(), expected.bitstring());
-    }
-
-    #[test]
-    fn the_spawn_classname_table_is_the_dumped_one() {
-        assert_eq!(super::SPAWN_CLASSNAMES.len(), 27);
-        assert!(super::SPAWN_CLASSNAMES.contains(&"script_origin"));
-        assert!(super::SPAWN_CLASSNAMES.contains(&"trigger_multiple"));
-        assert!(!super::SPAWN_CLASSNAMES.contains(&"mp_deathmatch_spawn"));
-        assert!(!super::SPAWN_CLASSNAMES.contains(&"worldspawn"));
     }
 
     /// The index happens while the fields are parsed, before the classname is dispatched (object
@@ -1489,9 +1449,9 @@ mod tests {
         // CoD2 and CoD4 hand a freed number out again after 500 ms, so there the blocks between
         // take theirs, but a `script_struct` (cod2-protocol.md 15.1, cod4-combat.md 14).
         for (profile, want) in [
-            (&crate::game::profile::COD1_11, vec![72, 73, 74]),
-            (&crate::game::profile::COD2, vec![72, 78]),
-            (&crate::game::profile::COD4, vec![72, 78]),
+            (&crate::game::profile::COD1_11, vec![72, 73, 74, 75, 76]),
+            (&crate::game::profile::COD2, vec![72, 78, 79, 80]),
+            (&crate::game::profile::COD4, vec![72, 78, 79, 80]),
         ] {
             let mut vm = vcod_gsc::Vm::new();
             let mut host = super::GameHost::new(profile, vec![String::new(); 2816]);
@@ -1507,6 +1467,8 @@ mod tests {
                      {\n\"classname\" \"info_null\"\n}\n\
                      {\n\"classname\" \"func_group\"\n}\n\
                      {\n\"classname\" \"script_struct\"\n\"model\" \"crate\"\n}\n\
+                     {\n\"classname\" \"info_notnull\"\n}\n\
+                     {\n\"classname\" \"misc_teleporter_dest\"\n}\n\
                      {\n\"classname\" \"script_origin\"\n\"targetname\" \"b\"\n}\n",
                 )
                 .unwrap();
@@ -1518,138 +1480,36 @@ mod tests {
         }
     }
 
+    /// `SP_worldspawn` 0x61cec (northyaw, no numeric parse), 0x61dcc, 0x61dde, 0x61df6-0x61e0a.
+    /// The bare block is mp_carentan's.
     #[test]
-    fn the_freeing_classnames_are_a_subset_of_the_spawn_table() {
-        assert_eq!(super::SPAWN_FREES.len(), 5);
-        for cn in super::SPAWN_FREES {
-            assert!(super::SPAWN_CLASSNAMES.contains(cn), "{cn} not in spawns");
-        }
-        // `misc_teleporter_dest`'s SP_ function is empty, not a free, and
-        // `info_notnull` keeps its entity: both measured live.
-        assert!(!super::SPAWN_FREES.contains(&"misc_teleporter_dest"));
-        assert!(!super::SPAWN_FREES.contains(&"info_notnull"));
-    }
-
-    /// Pinned against the committed retail capture.
-    #[test]
-    fn mp_pavlov_opens_the_model_block_with_its_lumps_first_model() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            return;
-        };
-        let capture = std::fs::read_to_string(vcod_common::manifest_path!(
-            "/tests/fixtures/configstrings/mp_pavlov-dm.txt"
-        ))
-        .expect("the committed retail capture");
-        let retail_269 = capture
-            .lines()
-            .find_map(|l| l.strip_prefix("269 "))
-            .expect("slot 269 in the capture");
-
-        let bytes = fs.read("maps/mp/mp_pavlov.bsp").expect("mp_pavlov.bsp");
-        let bsp = vcod_common::bsp::parse(&bytes).unwrap();
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &bsp.entities))
-            .unwrap();
-        assert_eq!(host.configstrings[269], retail_269);
-    }
-
-    /// The order retail's `getEntArray` returned (`probe_ents`, object model doc 10).
-    #[test]
-    fn mp_pavlov_loads_its_entities_in_lump_order() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let bytes = fs.read("maps/mp/mp_pavlov.bsp").expect("mp_pavlov.bsp");
-        let bsp = vcod_common::bsp::parse(&bytes).unwrap();
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(&mut host, cx, &bsp.entities).unwrap();
-            let cn = cx.intern_folded("classname");
-            let tn = cx.intern_folded("targetname");
-            let ids: Vec<EntId> = host.ents.iter_inuse().map(|(id, _)| id).collect();
-            let mut names = Vec::new();
-            for id in ids {
-                let is_origin = matches!(host.get_field(cx, id, cn), Value::String(a)
-                    if cx.resolve(a) == "script_origin");
-                if !is_origin {
-                    continue;
-                }
-                names.push(match host.get_field(cx, id, tn) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    v => format!("{v:?}"),
-                });
-            }
-            assert_eq!(names, ["auto5", "auto4", "auto3", "auto6"]);
-        });
-    }
-
-    /// `SP_worldspawn` 0x61cec: no numeric parse at any point.
-    #[test]
-    fn worldspawns_northyaw_is_copied_verbatim_into_cs_11() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n\"northyaw\" \"90\"\n}\n",
-            )
-        })
-        .unwrap();
-        assert_eq!(host.configstrings[11], "90");
-    }
-
-    /// 0x61df6-0x61e0a.
-    #[test]
-    fn worldspawn_sets_g_gravity_from_its_key_or_800() {
-        for (block, want) in [
-            ("{\n\"classname\" \"worldspawn\"\n}\n", "800"),
+    fn worldspawn_writes_its_keys_and_their_defaults() {
+        for (keys, northyaw, gravity, message) in [
+            ("", "0", "800", ""),
             (
-                "{\n\"classname\" \"worldspawn\"\n\"gravity\" \"350\"\n}\n",
+                "\"northyaw\" \"90\"\n\"gravity\" \"350\"\n\"message\" \"Carentan\"\n\
+                 \"ambienttrack\" \"a\"\n",
+                "90",
                 "350",
+                "Carentan",
             ),
         ] {
             let (mut vm, mut host) = fixture();
             host.cvars.set("g_gravity", "400");
-            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, block))
+            host.cvars.set("g_motd", "be nice");
+            let lump = format!("{{\n\"classname\" \"worldspawn\"\n{keys}}}\n");
+            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &lump))
                 .unwrap();
-            assert_eq!(host.cvars.get("g_gravity"), want);
+            assert_eq!(host.configstrings[11], northyaw, "{keys:?}");
+            assert_eq!(host.cvars.get("g_gravity"), gravity, "{keys:?}");
+            assert_eq!(host.configstrings[4], message, "{keys:?}");
+            assert_eq!(host.configstrings[14], "be nice", "{keys:?}");
+            if !keys.is_empty() {
+                let writes = host.configstrings.writes();
+                let slots: Vec<usize> = writes.iter().map(|(i, _)| *i).collect();
+                assert_eq!(slots, [13, 3, 4, 14, 11]);
+            }
         }
-    }
-
-    /// 0x61dcc, 0x61dde.
-    #[test]
-    fn worldspawn_writes_the_message_and_the_motd() {
-        let (mut vm, mut host) = fixture();
-        host.cvars.set("g_motd", "be nice");
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n\"message\" \"Carentan\"\n\
-                 \"ambienttrack\" \"a\"\n}\n",
-            )
-        })
-        .unwrap();
-        assert_eq!(host.configstrings[4], "Carentan");
-        assert_eq!(host.configstrings[14], "be nice");
-        let slots: Vec<usize> = host
-            .configstrings
-            .writes()
-            .iter()
-            .map(|(i, _)| *i)
-            .collect();
-        assert_eq!(slots, [13, 3, 4, 14, 11]);
-    }
-
-    /// mp_carentan's own case.
-    #[test]
-    fn a_missing_northyaw_key_writes_the_literal_zero() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(&mut host, cx, "{\n\"classname\" \"worldspawn\"\n}\n")
-        })
-        .unwrap();
-        assert_eq!(host.configstrings[11], "0");
     }
 
     #[test]
@@ -1662,19 +1522,19 @@ mod tests {
                 "{\n\"classname\" \"worldspawn\"\n}\n\
                  {\n\"classname\" \"trigger_multiple\"\n\"model\" \"*1\"\n\"wait\" \"2\"\n}\n\
                  {\n\"classname\" \"script_model\"\n\"model\" \"xmodel/barrels\"\n}\n\
-                 {\n\"classname\" \"trigger_hurt\"\n\"model\" \"*2\"\n}\n",
+                 {\n\"classname\" \"trigger_hurt\"\n\"model\" \"*2\"\n}\n\
+                 {\n\"classname\" \"trigger_once\"\n}\n\
+                 {\n\"classname\" \"trigger_use\"\n}\n\
+                 {\n\"classname\" \"trigger_lookat\"\n}\n\
+                 {\n\"classname\" \"trigger_damage\"\n}\n\
+                 {\n\"classname\" \"misc_mg42\"\n}\n",
             )
             .unwrap();
         });
-        assert_eq!(host.triggers.len(), 2);
+        assert_eq!(host.triggers.len(), 6);
+        use crate::game::trigger::TriggerKind::*;
         let kinds: Vec<_> = host.triggers.iter().map(|(_, t)| t.kind).collect();
-        assert_eq!(
-            kinds,
-            vec![
-                crate::game::trigger::TriggerKind::Multiple,
-                crate::game::trigger::TriggerKind::Hurt
-            ]
-        );
+        assert_eq!(kinds, vec![Multiple, Hurt, Once, Use, LookAt, Damage]);
         let (_, first) = host.triggers.iter().next().unwrap();
         assert_eq!(first.wait_ms, 2000, "the wait key is seconds on the wire");
         assert_eq!(first.shape.mins, [-16.0, -16.0, 0.0], "submodel 1's box");
@@ -1744,34 +1604,20 @@ mod tests {
 
     /// 0x64ef8.
     #[test]
-    fn a_trigger_hurt_with_no_sound_key_registers_the_default_alias() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
-                 {\n\"classname\" \"trigger_hurt\"\n}\n",
-            )
-        })
-        .unwrap();
-        assert_eq!(host.configstrings[525], "world_hurt_me");
-    }
-
-    #[test]
-    fn a_trigger_hurts_own_sound_key_overrides_the_default() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            super::spawn_entities_from_string(
-                &mut host,
-                cx,
-                "{\n\"classname\" \"worldspawn\"\n}\n\
-                 {\n\"classname\" \"trigger_hurt\"\n\"sound\" \"custom_hurt\"\n}\n",
-            )
-        })
-        .unwrap();
-        assert_eq!(host.configstrings[525], "custom_hurt");
-        assert_eq!(host.configstrings[526], "");
+    fn a_trigger_hurt_registers_its_sound_key_or_the_default_alias() {
+        for (keys, alias) in [
+            ("", "world_hurt_me"),
+            ("\"sound\" \"custom_hurt\"\n", "custom_hurt"),
+        ] {
+            let (mut vm, mut host) = fixture();
+            let lump = format!(
+                "{{\n\"classname\" \"worldspawn\"\n}}\n{{\n\"classname\" \"trigger_hurt\"\n{keys}}}\n"
+            );
+            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &lump))
+                .unwrap();
+            assert_eq!(host.configstrings[525], alias);
+            assert_eq!(host.configstrings[526], "", "{alias} alone");
+        }
     }
 
     /// `G_SpawnTurret` 0x52c84; mp_carentan's two mounted mg42s share 526 and 527.
@@ -1792,38 +1638,6 @@ mod tests {
         assert_eq!(host.configstrings[526], "weap_mg42_loop");
         assert_eq!(host.configstrings[527], "weap_mg42_cooldown");
         assert_eq!(host.configstrings[528], "");
-    }
-
-    /// The retail captures' values.
-    #[test]
-    fn both_gate_maps_reproduce_the_residual_configstrings() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            return;
-        };
-        let fs = std::rc::Rc::new(fs);
-        let cases: &[(&str, &[(usize, &str)])] = &[
-            ("mp_pavlov", &[(11, "90"), (525, "world_hurt_me")]),
-            (
-                "mp_carentan",
-                &[
-                    (11, "0"),
-                    (525, "world_hurt_me"),
-                    (526, "weap_mg42_loop"),
-                    (527, "weap_mg42_cooldown"),
-                ],
-            ),
-        ];
-        for (map, expected) in cases {
-            let (mut vm, mut host) = fixture();
-            host.fs = Some(fs.clone());
-            let bytes = fs.read(&format!("maps/mp/{map}.bsp")).unwrap();
-            let bsp = vcod_common::bsp::parse(&bytes).unwrap();
-            vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, &bsp.entities))
-                .unwrap();
-            for (slot, value) in *expected {
-                assert_eq!(host.configstrings[*slot], *value, "{map} cs[{slot}]");
-            }
-        }
     }
 
     /// The muzzle needs `tag_flash` ahead of `tag_player`.

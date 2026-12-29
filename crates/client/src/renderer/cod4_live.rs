@@ -145,6 +145,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     };
     let mut frames = Vec::new();
     for (name, o, specular) in [
@@ -201,6 +202,42 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
             "r_specular 0 dulls {dulled} of the {what}'s {all} pixels"
         );
     }
+
+    // cod4-world.md 3.6: the gun in a shadow that its light origin does not know of
+    l.r.set_dynamic_models(&[]);
+    let mut gun = [0u64; 2];
+    for (lit, on) in gun.iter_mut().zip([true, false]) {
+        l.r.sun_shadow_set.0 = on;
+        let at = (SHADE, 57.0, 0.0);
+        let bare = shot(&mut l, at, 1.0, None, "crash_shade");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, at, 1.0, Some(vm), &format!("crash_shade_gun_{on}"));
+        let pixels = held.chunks(4).zip(bare.chunks(4));
+        *lit = brightness(
+            &pixels
+                .filter(|(a, b)| a != b)
+                .flat_map(|(a, _)| a.to_vec())
+                .collect::<Vec<_>>(),
+        );
+    }
+    // cod4-client-view.md 12: a wall 4.02 units off does not cover the gun
+    let world = l.map.level.world.clone().unwrap();
+    let (fwd, _, _) = crate::camera::basis(0.0, 0.0);
+    let to = SUNNY + fwd * 4000.0;
+    let hit = world.clip.trace(SUNNY, to, Vec3::ZERO, Vec3::ZERO, 1);
+    let eye = SUNNY + (to - SUNNY) * hit.fraction - fwd * 4.02;
+    let seen = [SUNNY, eye].map(|eye| {
+        let bare = shot(&mut l, (eye, 0.0, 0.0), 1.0, None, "crash_wall");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, (eye, 0.0, 0.0), 1.0, Some(vm), "crash_wall_gun");
+        diff(&bare, &held).0
+    });
+    assert!(
+        seen[1] * 10 > seen[0] * 9,
+        "gun pixels in the open and at a wall: {seen:?}"
+    );
+    eprintln!("the gun in the shade, sm_enable 1 and 0: {gun:?}, at a wall {seen:?}");
+    assert!(gun[0] * 10 < gun[1] * 9, "sm_enable 1 and 0: {gun:?}");
 }
 
 /// Summed absolute differences between neighbouring pixels' brightness,
@@ -302,10 +339,10 @@ fn cod4_live_picmip_blurs_and_anisotropy_sharpens() {
     let wall = (Vec3::from(o) + Vec3::Z * 60.0, yaw + 90.0, 0.0);
     let floor = (SUNNY, 57.0, -12.0);
     let full = detail(&shot(&mut l, wall, 1.0, None, "crash_picmip0"));
-    let tri = crate::texture_settings::TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR").unwrap();
-    l.r.set_texture_filter(tri.cod4_aniso(1, 16));
+    let filters = crate::texture_settings::Filters::cod4;
+    l.r.set_texture_filter(filters(None, 1, 1));
     let flat = detail(&shot(&mut l, floor, 1.0, None, "crash_aniso1"));
-    l.r.set_texture_filter(tri.cod4_aniso(16, 16));
+    l.r.set_texture_filter(filters(None, 16, 16));
     let aniso = detail(&shot(&mut l, floor, 1.0, None, "crash_aniso16"));
     eprintln!("floor detail: aniso 1 {flat}, aniso 16 {aniso}");
     assert!(aniso > flat + flat / 20, "aniso 1 {flat}, aniso 16 {aniso}");
@@ -359,6 +396,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
                 light_origin: view.0,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             }]);
             vm = Some(view_weapon(&mut l, view.0));
         }
@@ -447,4 +485,20 @@ fn cod4_live_sweep_switches_change_the_frame() {
     let again = frame(&mut l, Cod4Options::default(), "sweep_base2");
     assert!(base == again, "the defaults draw the first frame again");
     eprintln!("film in the vision set: {film}");
+}
+
+/// cod4-world.md 3.6.1: the map leaves the shaft's own walls out of its lamp's casters.
+#[test]
+fn cod4_live_spot_draws_the_casters_its_map_lists() {
+    let Some(mut l) = live("mp_bloc", &[], &[]) else {
+        return;
+    };
+    let view = (Vec3::new(1021.0, -7004.0, 511.0), 270.0, -36.0);
+    let px = shot(&mut l, view, 1.0, None, "bloc_shaft");
+    // the wall on the right, white under the lamp in retail's shot
+    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+    let wall = (0..h).flat_map(|y| (w * 3 / 4..w).map(move |x| 4 * (y * w + x)));
+    let sum: usize = wall.map(|i| usize::from(px[i + 1])).sum();
+    let mean = sum / (h * w / 4);
+    assert!(mean > 180, "{mean}");
 }

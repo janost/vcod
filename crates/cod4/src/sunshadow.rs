@@ -6,7 +6,7 @@
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use vcod_common::fguard;
-use vcod_common::mapworld::MapWorld;
+use vcod_common::mapworld::{MapWorld, SpotCasters};
 
 /// A partition's side in texels; the atlas stacks the near partition over
 /// the far one, 1024 x 2048.
@@ -573,16 +573,23 @@ pub struct CasterGroup {
 /// Retail culls each surface on its own (`R_AddCellSurfacesAndCullGroupsInFrustumDelayed`); the
 /// groups trade that for fewer draws.
 pub fn caster_groups(w: &MapWorld, soup_model: &[u32], cell: f32) -> Vec<CasterGroup> {
-    let mut groups: std::collections::BTreeMap<(Option<u16>, i32, i32), CasterGroup> =
-        Default::default();
     let mut smodel = vec![false; w.soups.len()];
     for &(_, first, count) in w.static_lods.iter().flat_map(|l| l.lods.iter()) {
         smodel[first as usize..(first + count) as usize].fill(true);
     }
-    for (si, s) in w.soups.iter().enumerate() {
-        if soup_model.get(si) != Some(&0) || s.index_count == 0 || smodel[si] {
-            continue;
-        }
+    let world = (0..w.soups.len()).filter(|&si| soup_model.get(si) == Some(&0) && !smodel[si]);
+    grouped(w, world, cell)
+}
+
+/// The world's part of a spot light's casters, a group a material (`MapWorld::spot_casters`).
+pub fn spot_groups(w: &MapWorld, spot: &SpotCasters) -> Vec<CasterGroup> {
+    grouped(w, spot.soups.iter().map(|&si| si as usize), f32::INFINITY)
+}
+
+fn grouped(w: &MapWorld, soups: impl Iterator<Item = usize>, cell: f32) -> Vec<CasterGroup> {
+    let mut groups: std::collections::BTreeMap<(Option<u16>, i32, i32), CasterGroup> =
+        Default::default();
+    for si in soups.filter(|&si| w.soups[si].index_count > 0) {
         let Some((cut, idx, lo, hi)) = caster_soup(w, si) else {
             continue;
         };
@@ -626,6 +633,8 @@ fn caster_soup(w: &MapWorld, si: usize) -> Option<(Option<u16>, Vec<u32>, Vec3, 
 /// material, world vertex indices), and the bounds of them all.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SmodelCaster {
+    /// Its place in `MapWorld::static_lods`.
+    pub place: u32,
     /// Its placement's LOD pick (`StaticLod::pick`).
     pub lod: vcod_common::mapworld::StaticLod,
     pub lods: Vec<Vec<(Option<u16>, Vec<u32>)>>,
@@ -638,7 +647,9 @@ pub struct SmodelCaster {
 pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
     w.static_lods
         .iter()
-        .filter_map(|sl| {
+        .enumerate()
+        .filter(|(_, sl)| sl.casts)
+        .filter_map(|(place, sl)| {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(-f32::MAX));
             let lods: Vec<Vec<(Option<u16>, Vec<u32>)>> = sl
                 .lods
@@ -656,6 +667,7 @@ pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
                 })
                 .collect();
             lods.iter().any(|l| !l.is_empty()).then(|| SmodelCaster {
+                place: place as u32,
                 lod: sl.clone(),
                 lods,
                 lo,
@@ -665,22 +677,29 @@ pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
         .collect()
 }
 
-/// The 4-tap test of `lm_sm_sun_*_sm3.hlsl` (cod4-world.md 3.6) at atlas
-/// coordinates `at` and depth `z`, `depth` reading the atlas at a texel:
-/// the share of four taps whose stored depth is at or past `z`.
-pub fn pcf(at: Vec2, z: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
-    let size = Vec2::new(PARTITION as f32, 2.0 * PARTITION as f32);
-    let taps = [
-        Vec2::new(-1.0 / 2048.0, 1.0 / 8192.0),
-        Vec2::new(1.0 / 4096.0, 1.0 / 4096.0),
-        Vec2::new(-1.0 / 4096.0, -1.0 / 4096.0),
-        Vec2::new(1.0 / 2048.0, -1.0 / 8192.0),
-    ];
-    let lit = taps.iter().filter(|&&t| {
-        let tx = ((at + t) * size).floor().clamp(Vec2::ZERO, size - 1.0);
-        depth(tx.x as u32, tx.y as u32) >= z
-    });
-    lit.count() as f32 * 0.25
+/// The taps of `lm_sm_sun_*_sm3.hlsl` (cod4-world.md 3.6).
+const SUN_TAPS: [Vec2; 4] = [
+    Vec2::new(-1.0 / 2048.0, 1.0 / 8192.0),
+    Vec2::new(1.0 / 4096.0, 1.0 / 4096.0),
+    Vec2::new(-1.0 / 4096.0, -1.0 / 4096.0),
+    Vec2::new(1.0 / 2048.0, -1.0 / 8192.0),
+];
+
+/// The lit share at map coordinates `at` and depth `z`: four `taps`, each the bilinear mix of
+/// four texels' tests, 1 where the stored depth is at or past `z` (cod4-world.md 3.6.2). `depth`
+/// reads the `size` texel map.
+pub fn pcf(at: Vec2, z: f32, taps: [Vec2; 4], size: Vec2, depth: impl Fn(u32, u32) -> f32) -> f32 {
+    let lit = |x: f32, y: f32| {
+        let t = Vec2::new(x, y).clamp(Vec2::ZERO, size - 1.0);
+        f32::from(depth(t.x as u32, t.y as u32) >= z)
+    };
+    let tap = |t: Vec2| {
+        let c = (at + t) * size - 0.5;
+        let (i, f) = (c.floor(), c - c.floor());
+        let row = |y: f32| lit(i.x, y) * (1.0 - f.x) + lit(i.x + 1.0, y) * f.x;
+        row(i.y) * (1.0 - f.y) + row(i.y + 1.0) * f.y
+    };
+    taps.into_iter().map(tap).sum::<f32>() * 0.25
 }
 
 /// CPU copy of the technique 9 pixel shaders' visibility at `s` = `lookup * (p, 1)`: the near
@@ -689,12 +708,14 @@ pub fn pcf(at: Vec2, z: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
 pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
     let far_at =
         s.truncate().truncate() * sh.switch_partition.w + sh.switch_partition.truncate().truncate();
+    let size = Vec2::new(PARTITION as f32, 2.0 * PARTITION as f32);
+    let pcf = |at| pcf(at, s.z, SUN_TAPS, size, &depth);
     if s.w <= 1.0 {
-        let near = pcf(s.truncate().truncate(), s.z, &depth);
+        let near = pcf(s.truncate().truncate());
         if s.w <= 0.75 {
             return near;
         }
-        let far = pcf(far_at, s.z, &depth);
+        let far = pcf(far_at);
         let t = s.w * 4.0 - 3.0;
         return t * far + (1.0 - t) * near;
     }
@@ -703,7 +724,7 @@ pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) 
     if edge - 8.0 >= 0.0 {
         return baked;
     }
-    let far = pcf(far_at, s.z, &depth);
+    let far = pcf(far_at);
     let t = fguard::clamp(edge - 7.0, 0.0, 1.0);
     t * baked + (1.0 - t) * far
 }

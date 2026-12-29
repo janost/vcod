@@ -8,6 +8,7 @@
 //! each case's `pushes`. 1.1d's fixture has no `fJumpPeak`, so a rebased run
 //! starts airborne without a jump's step allowance.
 
+use crate::common;
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::collision::CollisionWorld;
@@ -15,7 +16,6 @@ use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
 use vcod_common::net::flags::{PMF_JUMP_HELD, PMF_JUMP_PENALTY};
 use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::ENTITYNUM_NONE;
-use vcod_common::patch::Arith;
 use vcod_common::pmove::cmd::{self, ANGLE2SHORT};
 use vcod_common::pmove::{MoveRules, PMF_TIME_KNOCKBACK, PlayerState, pmove};
 use vcod_common::weapon::WeaponDef;
@@ -80,11 +80,6 @@ struct Fixture {
     lines: Vec<Line>,
 }
 
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 fn parse_fixture(text: &str) -> Fixture {
     let header = text
         .lines()
@@ -94,7 +89,7 @@ fn parse_fixture(text: &str) -> Fixture {
         .split_whitespace()
         .filter_map(|kv| kv.split_once('='))
         .collect();
-    let spot = parse_vec3(hv["spot"]);
+    let spot = Vec3::from(common::vec3(hv["spot"]));
     let yaw_deg: f32 = hv["yaw"].parse().unwrap();
     let mut lines = Vec::new();
     let mut cmd_angles: Option<[i32; 3]> = None;
@@ -146,13 +141,13 @@ fn parse_fixture(text: &str) -> Fixture {
                 assert_eq!(kv["stance"], "stand", "the walker always stands: {line}");
                 lines.push(Line::Snap(Snap {
                     ct: int("ct"),
-                    origin: parse_vec3(kv["origin"]),
-                    velocity: parse_vec3(kv["vel"]),
+                    origin: Vec3::from(common::vec3(kv["origin"])),
+                    velocity: Vec3::from(common::vec3(kv["vel"])),
                     ground: int("ground") as u32,
                     pm_flags: int("pm_flags"),
                     pm_time: int("pm_time"),
                     jump_peak: kv.get("jump_peak").map(|v| v.parse().expect("a float")),
-                    target: parse_vec3(kv["target"]),
+                    target: Vec3::from(common::vec3(kv["target"])),
                     target_solid: int("target_solid"),
                     target_num: int("target_num") as u32,
                 }));
@@ -438,17 +433,8 @@ fn load(case: &Case) -> Option<(CollisionWorld, vcod_server::weapons::WeaponTabl
         }
         MoveRules::Uo => (vcod_common::testing::uo_fs()?, &vcod_server::defs::UO),
     };
-    let bsp_path = fs
-        .resolve_map("mp_carentan")
-        .expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs)).collision;
-    world.unlink_script_brushes(&bsp.entities, "dm");
-    world.set_arith(if case.rules.v15() {
-        Arith::Stored
-    } else {
-        Arith::Kept
-    });
+    let [kept, stored] = common::both_builds(&fs, "mp_carentan", "dm");
+    let world = if case.rules.v15() { stored } else { kept };
     Some((world, vcod_server::weapons::WeaponTable::load(&fs, defs)))
 }
 

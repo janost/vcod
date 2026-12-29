@@ -1,7 +1,7 @@
-//! The interpreter's microbench, ignored: CoD2's `getSpawnpoint_DM`
+//! The interpreter's microbenches, ignored. `spawn_wave` is CoD2's `getSpawnpoint_DM`
 //! (`maps/mp/gametypes/_spawnlogic.gsc`) cut to its loops, every spawn point weighed against every
-//! other player (cod4-server-frame.md 9.7). Prints the wave's wall time and the result, which must
-//! not move.
+//! other player (cod4-server-frame.md 9.7); `string_joins` builds kill log lines. Each prints its
+//! best wall time and the result, which must not move.
 //!
 //! cargo test --release -p vcod-gsc --test gsc bench:: -- --ignored --nocapture
 
@@ -88,16 +88,30 @@ pick( spawnpoints )
 }
 "#;
 
+const JOINS: &str = r#"
+main()
+{
+	guid = 76561;
+	line = "";
+	for ( i = 0; i < 25000; i++ )
+	{
+		line = "D;" + guid + ";" + i;
+		line = line + ";MOD_RIFLE_BULLET";
+	}
+	return line.size;
+}
+"#;
+
 const PLAYERS: u32 = 60;
 const SPAWNS: u32 = 40;
 /// Entities that are neither, which `getentarray` walks past.
 const OTHERS: u32 = 400;
 
-struct Source;
+struct Source(&'static str);
 
 impl ScriptSource for Source {
     fn read(&self, canonical: &str) -> Option<String> {
-        (canonical == PATH).then(|| SCRIPT.to_string())
+        (canonical == PATH).then(|| self.0.to_string())
     }
 }
 
@@ -202,11 +216,11 @@ impl Host for BenchHost {
     }
 }
 
-#[test]
-#[ignore = "tool: a benchmark, run in release with --nocapture"]
-fn spawn_wave() {
+/// Runs `script`'s `main` `BENCH_N` times (10 unset), sweeping between the runs: the best time in
+/// ms, and the result.
+fn best_of(script: &'static str) -> (f64, Value) {
     let mut vm = Vm::new();
-    Loader::with_dialect(Box::new(Source), Dialect::Cod2)
+    Loader::with_dialect(Box::new(Source(script)), Dialect::Cod2)
         .load(&mut vm, PATH)
         .unwrap_or_else(|e| panic!("compile: {} (line {})", e.msg, e.at.line));
     vm.apply_profile(&VmProfile::COD2);
@@ -223,12 +237,27 @@ fn spawn_wave() {
         let t0 = std::time::Instant::now();
         let v = vm
             .call_now(&mut host, main, None, vec![])
-            .expect("the wave runs");
+            .expect("the bench runs");
         best = best.min(t0.elapsed().as_secs_f64() * 1000.0);
         assert!(result.is_none_or(|r| r == v));
         result = Some(v);
+        vm.collect(&host);
     }
+    (best, result.expect("at least one run"))
+}
+
+#[test]
+#[ignore = "tool: a benchmark, run in release with --nocapture"]
+fn spawn_wave() {
+    let (best, result) = best_of(SCRIPT);
     println!(
-        "bench spawn_wave: {PLAYERS} spawns x {SPAWNS} points x {PLAYERS} players: best of 10 {best:.2} ms, result {result:?}"
+        "bench spawn_wave: {PLAYERS} spawns x {SPAWNS} points x {PLAYERS} players: best {best:.2} ms, result {result:?}"
     );
+}
+
+#[test]
+#[ignore = "tool: a benchmark, run in release with --nocapture"]
+fn string_joins() {
+    let (best, result) = best_of(JOINS);
+    println!("bench string_joins: 100000 joins: best {best:.2} ms, result {result:?}");
 }

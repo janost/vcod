@@ -13,6 +13,11 @@ use super::*;
 
 pub(crate) use super::headless::Errors;
 
+const TRAIL: crate::screen_blend::Trail = crate::screen_blend::Trail {
+    decay_ms: 500,
+    now: 0,
+};
+
 /// One map-loading live session at a time in the test binary, as each holds up
 /// to 3.6 GB. Take it before the server loads. `None` without an adapter: the
 /// test returns before it loads a map it could not draw.
@@ -26,16 +31,6 @@ pub(crate) fn live_session_slot() -> Option<std::sync::MutexGuard<'static, ()>> 
 /// unseen. A test that draws through a helper outside `renderer` is not found.
 #[test]
 fn every_test_that_draws_is_in_the_render_gate() {
-    fn rust_files(dir: &std::path::Path, out: &mut Vec<std::path::PathBuf>) {
-        for e in std::fs::read_dir(dir).unwrap() {
-            let p = e.unwrap().path();
-            if p.is_dir() {
-                rust_files(&p, out);
-            } else if p.extension().is_some_and(|x| x == "rs") {
-                out.push(p);
-            }
-        }
-    }
     let root = std::path::Path::new(vcod_common::manifest_dir!());
     let gate = std::fs::read_to_string(root.join("../../tools/render_gate.sh")).unwrap();
     let words = |var: &str| -> Vec<&str> {
@@ -45,8 +40,7 @@ fn every_test_that_draws_is_in_the_render_gate() {
     };
     let (gpu, live) = (words("\ngpu_tests=("), words("\nlive_tests=("));
     let src = root.join("src");
-    let mut files = Vec::new();
-    rust_files(&src, &mut files);
+    let files = vcod_common::testing::rust_files(&src);
     let mut seen = 0;
     for f in files {
         let rel = f.strip_prefix(&src).unwrap().with_extension("");
@@ -146,7 +140,7 @@ impl Renderer {
             vignette: 1.0,
             grain: 1.0,
         };
-        self.set_screen_blend(Some(500));
+        self.set_screen_blend(Some(TRAIL));
         self.dynamic_light = 1;
         self.dlight_quality = true;
     }
@@ -212,6 +206,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         },
         DynamicModelInstance {
             model: handle,
@@ -220,6 +215,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: Some(2.0),
             lod_scale: 0.0,
+            white: false,
         },
     ]);
     let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
@@ -256,6 +252,11 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             .is_some_and(Option::is_some),
         "the <default> quad binds *default"
     );
+    assert!(r.census().sky > 0, "the sky draws");
+    r.fast_sky = true;
+    draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
+    assert_clean(&errors, "CoD1 mp_carentan frame, r_fastsky");
+    assert_eq!(r.census().sky, 0, "r_fastsky draws neither box nor dome");
 }
 
 /// With `VCOD_C1_SHOTS=<dir>`, a frame the app drew writes there as
@@ -306,6 +307,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
             light_origin: at.0,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         }]);
         let mut shot = |direct: bool, prepass: bool| {
             r.swap_direct = direct;
@@ -422,6 +424,7 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         light_origin: at,
         shader_time: None,
         lod_scale,
+        white: false,
     };
     r.set_dynamic_models(&[debris(0.0), debris(2.0)]);
     draw_view(&mut r, eye, yaw);
@@ -855,6 +858,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     let view_proj =
         crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
@@ -953,6 +957,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         light_origin: Vec3::from(o) + fwd * 60.0 + Vec3::Z * 40.0,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let above = (Vec3::new(600.0, 400.0, 900.0), 225.0);
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
@@ -1054,7 +1059,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ] {
         r.set_cod4_shock(Some(screen));
@@ -1094,7 +1099,7 @@ fn draw_shapes(
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ];
     for (shape, settings) in [("no post pass", Default::default()), ("post only", post)] {
@@ -1109,7 +1114,7 @@ fn draw_shapes(
                 assert_clean(errors, &format!("{what}, {shape}, {screen:?}"));
             }
         } else {
-            r.set_screen_blend(Some(500));
+            r.set_screen_blend(Some(TRAIL));
             draw_frames(r, fs, at, &[], || None);
             assert_clean(errors, &format!("{what}, {shape}, the shock blend"));
         }
@@ -1181,6 +1186,8 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
             return;
         };
+        // without the client's ramp the frame reads black
+        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.load_world(&bsp, &fs).unwrap();
         let what = format!("CoD2 mp_toujane {samples}x");
         draw_shapes(&mut r, (&fs, &errors), spawn_eye(&bsp), false, &what);
@@ -1192,7 +1199,36 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let body = crate::cod2_scene::players(&f)[0].frame.origin;
         let behind = (body - Vec3::X * 100.0 + Vec3::Z * 60.0, 0.0);
         assert_runs_hold(&mut r, (&fs, &errors), behind, &what, true);
+        r.post_settings = Default::default();
+        for (shape, ssao) in [("one scene pass", 0.0), ("split", 1.0)] {
+            r.set_ssao(ssao);
+            assert_light_reaches_ground(&mut r, spawn_eye(&bsp), &format!("{what}, {shape}"));
+            assert_clean(&errors, &format!("{what}, {shape}, an effect light"));
+        }
     }
+}
+
+/// The ground ahead of `eye` takes a light under its blended layer (cod2-materials.md 9.15).
+fn assert_light_reaches_ground(r: &mut Renderer, (eye, yaw): (Vec3, f32), what: &str) {
+    let down = -45f32.to_radians();
+    let (ahead, ..) = crate::camera::basis(yaw.to_radians(), down);
+    let light = crate::fx::sim::FxLight {
+        pos: (eye + ahead * 50.0).to_array(),
+        radius: 200.0,
+        rgb: [0.5; 3],
+    };
+    let mut middle = |lights: &[crate::fx::sim::FxLight]| {
+        r.set_fx_lights(lights);
+        let view = (yaw.to_radians(), down);
+        r.render(Frame::new(eye, view, 80.0, r.aspect(), 1.0), None);
+        let (w, h, px) = r.read_offscreen().expect("offscreen target");
+        let row = |y: u32| (w / 2 - 4..w / 2 + 4).map(move |x| ((y * w + x) * 4) as usize);
+        let texels = (h / 2 - 4..h / 2 + 4).flat_map(row);
+        texels.map(|i| u32::from(px[i + 1])).sum::<u32>() / 64
+    };
+    let (dark, lit) = (middle(&[]), middle(&[light]));
+    // the blended layer on the ground adds 16 of its own
+    assert!(lit > dark + 25, "{what}: green {dark} to {lit}");
 }
 
 #[test]
@@ -1363,7 +1399,6 @@ fn cod2_cookie_receivers_over_the_prepass() {
         return;
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.depth_prepass = true;
     vcod_cod2::model::register();
     let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
@@ -1379,7 +1414,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
     for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
         let mut frames = Vec::new();
         for (tag, on) in [("own", false), ("prepass", true)] {
-            r.cookies_on_prepass = on;
+            r.depth_prepass = on;
             draw_frames(&mut r, &fs, at, &[], || None);
             assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name}, {tag})"));
             let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
@@ -1533,6 +1568,7 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
         light_origin: eye,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let skinned = shot(&mut r);
     assert_clean(&errors, "CoD1 lazy model frame");
@@ -1845,6 +1881,7 @@ fn cod1_vc_shadows_entity_casters_shot() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     // both shots darken with the sun keep, which lands a busy machine's
     // frames after the first shadowed one

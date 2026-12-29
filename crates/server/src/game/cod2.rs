@@ -15,6 +15,7 @@ use vcod_common::movetrace::CONTENTS_BODY;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::{MoveRules, ProneCone};
 
+use crate::follow::SessionState;
 use crate::game::host::{ClientEvent, GameHost, SimOp, SpawnMode};
 use crate::game::scoreboard::RosterSlot;
 use crate::game::script::{MenuRef, PakScripts, PassStop, ScriptRuntime};
@@ -1106,6 +1107,7 @@ impl Cod2Level {
         crate::tick_trace::step!("Scr_RunThreads");
         _p = crate::tick_profile::phase("frame/scripts");
         self.rt.run_threads(now_ms);
+        self.rt.clear_removed();
         self.sync_rules();
         _p = crate::tick_profile::phase("frame/drops");
         self.place_drops();
@@ -1203,10 +1205,7 @@ impl Cod2Level {
         let Some(link) = p.link_to.clone() else {
             return;
         };
-        // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
-        // free ours waits with.
-        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(&link).filter(|_| !deleted) {
+        match self.rt.linked_spot(&link) {
             Some(at) => {
                 self.move_client(slot, at);
                 self.link_body(slot, at.to_array(), false);
@@ -1296,7 +1295,6 @@ impl Cod2Level {
             match (op, p.ps.pm_type) {
                 (LinkOp::Link(link), pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
-                    p.ps.velocity = Vec3::ZERO;
                     p.link_to = Some(link);
                 }
                 (LinkOp::Link(_), _) => {}
@@ -1319,7 +1317,6 @@ impl Cod2Level {
             match op {
                 SimOp::SetOrigin { origin } => {
                     p.ps.origin = Vec3::from(origin);
-                    p.ps.velocity = Vec3::ZERO;
                     p.ps.e_flags ^= EF_TELEPORT_BIT;
                 }
                 SimOp::SetViewAngles { angles } => set_view_angles(&mut p.ps, &p.oldcmd, angles),
@@ -1398,7 +1395,7 @@ impl Cod2Level {
     /// `StuckInClient`'s CoD2 form (0x80f6e9e): both players of the first overlapping pair take the
     /// push as x/y velocity; `slot` turns to contents 0x4000000. `sessions` is each slot's
     /// `sessionstate`.
-    fn stuck_in_client(&mut self, slot: usize, eject: f32, sessions: &[Option<String>]) {
+    fn stuck_in_client(&mut self, slot: usize, eject: f32, sessions: &[Option<SessionState>]) {
         use crate::game::stuck::{StuckRules, StuckView, stuck_in_client};
         let views: Vec<Option<StuckView>> = (0..self.players.len())
             .map(|i| {
@@ -1406,7 +1403,7 @@ impl Cod2Level {
                 let (mins, maxs) = p.ps.stance_box();
                 Some(StuckView {
                     own_view: p.ps.pm_flags & PMF_PLAYING != 0,
-                    playing: sessions[i].as_deref() == Some("playing"),
+                    playing: sessions[i] == Some(SessionState::Playing),
                     health: self.rt.client_vitals(i).health,
                     contents: p.contents,
                     origin: p.ps.origin,
@@ -1449,7 +1446,7 @@ impl Cod2Level {
         // client's copy but for its state 0.
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
-                let team = self.rt.client_team(slot);
+                let team = self.rt.client_team(slot).wire();
                 self.rt.host.objectives_for(slot, team);
             }
         }
@@ -1464,10 +1461,10 @@ impl Cod2Level {
         let mut spectators = Vec::new();
         // Each client's session, read once: nothing in the end frame writes
         // one, and every slot's push test reads them all.
-        let sessions: Vec<Option<String>> = (0..self.players.len())
+        let sessions: Vec<Option<SessionState>> = (0..self.players.len())
             .map(|i| {
                 self.players[i].as_ref()?;
-                self.rt.client_field(i, "sessionstate")
+                self.rt.client_session(i).map(|s| s.state)
             })
             .collect();
         for slot in 0..self.players.len() {
@@ -1478,16 +1475,16 @@ impl Cod2Level {
             // The attachments' tags take their configstrings here, so the `d` leads the first
             // snapshot whose client state names one (0x80f72f8; cod2-player-anims.md 1).
             self.rt.client_attachments(slot);
-            let session = sessions[slot].clone();
+            let session = sessions[slot];
             // `ClientEndFrame` (Mac 0x1a47a8) takes its arm off the session: out of "spectator" a
             // follow copy is `ClientSpawn`ed (cod2-killcam.md 3, 5).
-            if session.as_deref() != Some("spectator") {
-                self.spawn_at_follow_copy(slot, session.as_deref() == Some("dead"));
+            if session != Some(SessionState::Spectator) {
+                self.spawn_at_follow_copy(slot, session == Some(SessionState::Dead));
             }
             let Some(p) = self.players[slot].as_mut() else {
                 continue;
             };
-            if session.as_deref() == Some("spectator") && p.ps.pm_type != pm_type::SPECTATOR {
+            if session == Some(SessionState::Spectator) && p.ps.pm_type != pm_type::SPECTATOR {
                 set_spectator(&mut p.ps);
             }
             // `ClientEndFrame` (Mac 0x1a47a8): a client the script made
@@ -1496,17 +1493,17 @@ impl Cod2Level {
                 let linked = matches!(p.ps.pm_type, pm_type::NORMAL_LINKED | pm_type::DEAD_LINKED);
                 // `noclip` and `ufo` win over the session (`pm_type` 2, 3).
                 let state = self.rt.host.cod2().clients[slot];
-                match session.as_deref() {
+                match session {
                     _ if state.noclip => p.ps.pm_type = pm_type::NOCLIP,
                     _ if state.ufo => p.ps.pm_type = pm_type::UFO,
-                    Some("dead") => {
+                    Some(SessionState::Dead) => {
                         p.ps.pm_type = if linked {
                             pm_type::DEAD_LINKED
                         } else {
                             pm_type::DEAD
                         };
                     }
-                    Some("playing")
+                    Some(SessionState::Playing)
                         if p.ps.pm_type >= pm_type::DEAD
                             || matches!(p.ps.pm_type, pm_type::NOCLIP | pm_type::UFO) =>
                     {
@@ -1538,7 +1535,7 @@ impl Cod2Level {
                 // `G_SetClientContents` (lnxded 0x80f5682): no body under
                 // noclip or ufo or while dead.
                 let state = self.rt.host.cod2().clients[slot];
-                let solid = !state.noclip && !state.ufo && session.as_deref() != Some("dead");
+                let solid = !state.noclip && !state.ufo && session != Some(SessionState::Dead);
                 p.contents = if solid { CONTENTS_BODY } else { 0 };
             } else {
                 p.contents = 0;
@@ -1800,7 +1797,7 @@ fn damage_feedback(p: &mut Cod2Player, max_health: i32, level_time: i32) {
         p.aim.kick_roll = 0.0;
         p.aim.kick_pitch = -kick;
     } else {
-        let a = crate::game::builtins::math::vectoangles(p.damage_from.to_array());
+        let a = vcod_cod2::pmove::aim::vectoangles(p.damage_from.to_array());
         let axis = vcod_common::x87::angles_to_axis(Vec3::from_array(p.ps.view_angles));
         let dot = |v: Vec3| vcod_common::x87::dot(p.damage_from, v);
         p.aim.kick_roll = (dot(axis[1]) * -d(kick)) as f32;
@@ -2180,13 +2177,6 @@ mod tests {
         assert_eq!(p.damage_dir(), Some(dir));
         p.damage_from_world = true;
         assert_eq!(p.damage_dir(), None);
-    }
-
-    #[test]
-    fn the_binocular_events_name_their_notifies() {
-        assert_eq!(binocular_notify(168), Some("binocular_enter"));
-        assert_eq!(binocular_notify(172), Some("binocular_drop"));
-        assert_eq!(binocular_notify(173), None);
     }
 
     /// `G_FreeEntity`'s sweep (0x811eb3e).

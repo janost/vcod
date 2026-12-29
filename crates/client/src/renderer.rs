@@ -1,3 +1,6 @@
+//! [`Renderer`], its construction, the frame types and the shared formats; the passes and the
+//! rest of the renderer are in `renderer/`.
+
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -27,7 +30,7 @@ use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, DLIGHT_IMAGE, Deform, DepthFunc, DrawClass,
     FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_BLEND,
-    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv,
+    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv, TexFilter,
     TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value,
     wave_value,
 };
@@ -39,17 +42,6 @@ use vcod_common::props;
 use vcod_common::shader::{Shader, ShaderLib};
 use vcod_common::static_light::{SceneLight, StaticLighting};
 use vcod_common::vis::{Frustum, Visible, WorldVis};
-
-/// Logs a frame write on `$r` in tests; nothing in the shipped client.
-macro_rules! frame_write {
-    ($r:expr, $what:expr, $bytes:expr) => {
-        #[cfg(test)]
-        $r.frame_writes.borrow_mut().push(FrameWrite {
-            what: ($what).to_string(),
-            bytes: ($bytes) as u64,
-        });
-    };
-}
 
 mod capture;
 #[cfg(test)]
@@ -68,8 +60,6 @@ mod cod4_dof_live;
 mod cod4_draws_live;
 #[cfg(test)]
 mod cod4_live;
-#[cfg(test)]
-mod cod4_passes_live;
 #[cfg(test)]
 mod cod4_scope_live;
 #[cfg(test)]
@@ -125,6 +115,7 @@ pub(crate) mod tables;
 mod upload;
 mod world_encode;
 mod world_load;
+pub use draw_list::FxNames;
 use draw_list::*;
 pub(crate) use draw_list::{AFTER_THE_WORLD, ShaderList};
 pub(crate) use dynamic::*;
@@ -178,8 +169,9 @@ pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The world's target with `vc_hdr 1`: framebuffer units that pass 1.0,
 /// tonemapped back into `SCENE_FORMAT` before the HUD (crate::post).
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model.
-const CAMERA_FLOATS: usize = 52;
+/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model; then the point lights
+/// cod2_world.wgsl alone reads.
+const CAMERA_FLOATS: usize = 84;
 const CAMERA_BYTES: u64 = (CAMERA_FLOATS * 4) as u64;
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -209,16 +201,6 @@ impl std::fmt::Display for CullMode {
     }
 }
 
-/// One GPU write of a frame (cod4-client-perf.md 24): a pass with the
-/// bytes its attachments store (each attachment once, whatever the
-/// overdraw), a copy or a buffer upload.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct FrameWrite {
-    pub what: String,
-    pub bytes: u64,
-}
-
 /// The shaders' seconds: `time` wrapped at 3840 s, a whole number of every
 /// cycle they run off it (the waves' 10 s, the scroll's 1 s, the grain seed's
 /// 128/3 s).
@@ -241,6 +223,8 @@ pub struct Frame {
     pub time: f64,
     /// The refdef's horizontal fov in degrees; the LOD pick reads it.
     pub fov_x: f32,
+    /// `view_proj`'s, and the view weapon's.
+    pub aspect: f32,
     pub cull: CullMode,
     /// Debug-HUD lines, top line first; empty when the overlay is off.
     pub hud_lines: Vec<String>,
@@ -263,6 +247,7 @@ impl Frame {
             up: crate::camera::up_hint(yaw, pitch, 0.0),
             time,
             fov_x,
+            aspect,
             cull: CullMode::On,
             hud_lines: Vec::new(),
         }
@@ -359,6 +344,7 @@ enum Target {
 pub struct Prewarmed {
     marks: BTreeSet<String>,
     sprites: BTreeSet<String>,
+    fx_order: Option<FxNames>,
 }
 
 /// What the loaded map brought and its last frame set, which goes whole
@@ -385,6 +371,7 @@ struct LevelState {
     frame_dlights: Vec<dlight::Dlight>,
     vis_counts: VisCounts,
     prewarmed: Prewarmed,
+    fx_order: Option<draw_list::FxOrder>,
 }
 
 pub struct Renderer {
@@ -416,6 +403,8 @@ pub struct Renderer {
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
     camera_bg: wgpu::BindGroup,
+    /// `camera_bg` for a cloud whose texture filters 4x ([`TexFilter::Aniso4Trilinear`]).
+    cloud_bg: wgpu::BindGroup,
     /// One camera per moved brush model drawn this frame, the shared camera
     /// with that model's pose in `model`; grown on demand, never shrunk.
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
@@ -459,6 +448,8 @@ pub struct Renderer {
     /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
     /// sun's flare (0x4e84d0); the washes still fade.
     pub(crate) draw_sun: bool,
+    /// CoD1's `r_fastsky`: the sky stage draws the sun alone (0x4e84d0).
+    pub(crate) fast_sky: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -473,7 +464,8 @@ pub struct Renderer {
     /// The frame read back (`None` inside when it could not be), until
     /// [`Renderer::take_capture`].
     captured: Option<Option<Capture>>,
-    /// Off keeps the gamma pass on an identity ramp, for an A/B.
+    /// Off keeps the gamma pass on an identity ramp.
+    #[cfg(test)]
     swap_direct: bool,
     /// `SCENE_FORMAT`, or `HDR_FORMAT` with `vc_hdr`: what every world,
     /// entity, fx and sky pipeline draws into. Fixed for the renderer's life.
@@ -502,17 +494,17 @@ pub struct Renderer {
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
-    /// The shellshock's screen blend, and this frame's decay for it
+    /// The shellshock's screen blend, and this frame's
     /// (`set_screen_blend`).
     screen_blend: crate::screen_blend::ScreenBlend,
-    shock_blend: Option<i32>,
+    shock_blend: Option<crate::screen_blend::Trail>,
     /// A CoD4 shellshock's screen for the next frame, over
     /// [`Self::shock_blend`] (`set_cod4_shock`).
     cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// The CoD2 view's blur radius (`set_world_blur`).
     world_blur: f32,
-    /// When the blend last captured, for render command 10's wall clock.
-    shock_captured_at: Option<std::time::Instant>,
+    /// When the blend last captured, on [`crate::screen_blend::Trail::now`]'s clock.
+    shock_captured_at: Option<i32>,
     /// Decoded model skins and their stage images. Emptied at each upload
     /// batch's end and with the map, as the GPU holds what was taken.
     model_images: assets::DecodedImages,
@@ -553,14 +545,8 @@ pub struct Renderer {
     /// `r_vc_depthprepass`: opaque lit world and entity surfaces draw their
     /// depth first, their colour under EQUAL (cod4-client-perf.md 12).
     pub(crate) depth_prepass: bool,
-    /// Off in tests only: CoD2's cookie receivers draw on their own depth, not
-    /// the prepass's.
-    cookies_on_prepass: bool,
     prepass_drawn: std::cell::Cell<usize>,
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// Off in tests only: the prepass draws one by one and the view culls no
-    /// entity.
-    draw_joins: bool,
     /// The prepass writes `floatZ` for a feathered CoD4 frame, so the scene
     /// pass needs no split (cod4-client-perf.md 35). `VCOD_C4_FLOATZ=0` turns
     /// it off.
@@ -570,9 +556,6 @@ pub struct Renderer {
     frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
-    /// The last frame's GPU writes in order (`frame_write!`).
-    #[cfg(test)]
-    frame_writes: std::cell::RefCell<Vec<FrameWrite>>,
     /// The time the CoD4 waters' height maps were last built at; it holds
     /// while `r_drawWater` is 0.
     water_time: f32,
@@ -792,25 +775,27 @@ impl Renderer {
 
         let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera uniform"),
-            // proj + time + eye/fog tail + view forward + model, matching
-            // Camera in shader.wgsl; the other modules read a prefix
+            // Camera in cod2_world.wgsl; the other modules read a prefix
             size: CAMERA_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
-        let tex_samplers = TexSamplers::new(&device, textures.filter);
+        let tex_samplers = TexSamplers::new(&device, &textures.filter);
+        tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
-        let camera_bg = camera_bind_group(
-            &device,
-            &camera_layout,
-            &camera_buf,
-            &shadow_off.receive(),
-            &tex_samplers,
-            dyn_shadows.view(),
-            &sun_shadow,
-        );
+        let [camera_bg, cloud_bg] = [TexFilter::Common, TexFilter::Aniso4Trilinear].map(|filter| {
+            camera_bind_group(
+                &device,
+                &camera_layout,
+                &camera_buf,
+                &shadow_off.receive(),
+                (&tex_samplers, filter),
+                dyn_shadows.view(),
+                &sun_shadow,
+            )
+        });
 
         let lightmap_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lightmap sampler"),
@@ -987,7 +972,7 @@ impl Renderer {
                     (world_format, samples),
                 )
             });
-            let vm_pass = create_vm_pass(&device, &tex_samplers);
+            let vm_pass = create_vm_pass(&device, &tex_samplers, &sun_shadow);
             let dynamic = create_dynamic_pass(
                 &device,
                 &queue,
@@ -1108,6 +1093,7 @@ impl Renderer {
             camera_layout,
             camera_buf,
             camera_bg,
+            cloud_bg,
             moved_cams: Vec::new(),
             shadow_off,
             material_layout,
@@ -1131,6 +1117,7 @@ impl Renderer {
             flare_queries,
             zfar: 0.0,
             draw_sun: true,
+            fast_sky: false,
             sky_drawn: false,
             hud,
             hud_pass,
@@ -1138,6 +1125,7 @@ impl Renderer {
             gamma_skipped: false,
             capture_wanted: None,
             captured: None,
+            #[cfg(test)]
             swap_direct: true,
             world_format,
             samples,
@@ -1173,15 +1161,11 @@ impl Renderer {
             lod_force: model::LodForce::default(),
             cod4_options: Cod4Options::default(),
             depth_prepass: false,
-            cookies_on_prepass: true,
             prepass_drawn: Default::default(),
             floatz_drawn: Default::default(),
-            draw_joins: true,
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
             frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),
-            #[cfg(test)]
-            frame_writes: Default::default(),
             water_time: 0.0,
             dlight_quality: true,
             hud_quad_cap_warned: false,
@@ -1214,13 +1198,13 @@ fn camera_bind_group(
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,
     recv: &shadows::Receive<'_>,
-    tex: &TexSamplers,
+    (tex, filter): (&TexSamplers, TexFilter),
     dyn_shadow: &wgpu::TextureView,
     sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
     let [r0, r1, r2, r3, r4, r5, r6] = recv.entries();
     let [m0, m1, m2] = sun_shadow.entries();
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(filter);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("camera bind group"),
         layout,

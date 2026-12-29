@@ -442,7 +442,7 @@ fn ours_pair_run(
     if let Some(at) = thrower_at {
         let path = fs.resolve_map(map).expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        let world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+        let world = vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), proto).unwrap();
         // The target joins first, slot 0; the thrower is slot 1.
         let spot = placed_spawn_under(&world, common::spawn_points(&fs, map), at);
         let target = target_play

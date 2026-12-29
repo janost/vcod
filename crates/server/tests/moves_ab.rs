@@ -12,13 +12,12 @@ use vcod_common::movetrace::{ContentsBox, MoveWorld};
 use vcod_common::net::event_ids::EV_PAIN;
 use vcod_common::net::msg::{self, NULL_USERCMD, UserCmd};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::patch::Arith;
 use vcod_common::pmove::predict::{self, Predicted};
 use vcod_common::pmove::{MoveRules, Stance};
 use vcod_common::testing::SlopeLine;
 use vcod_common::tracetape::Tape;
 
-use crate::common::tapes;
+use crate::common::{self, tapes};
 use vcod_common::weapon::WeaponDef;
 use vcod_common::x87::angle_subtract;
 
@@ -32,14 +31,6 @@ fn retail_cs7() -> &'static str {
         .lines()
         .find_map(|l| l.strip_prefix("7 "))
         .expect("configstring 7 in the fixture")
-}
-
-fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> (CollisionWorld, String) {
-    let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world =
-        CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(fs, &bsp.entities));
-    (world, bsp.entities.clone())
 }
 
 /// A `--save-slope` line, less what these gates do not read.
@@ -264,19 +255,20 @@ fn replay(
     p: &Cod1Wire,
     rules: MoveRules,
     lines: &[Line],
-    world: &CollisionWorld,
+    worlds: &[CollisionWorld; 2],
     weapons: &[Option<WeaponDef>],
 ) -> Report {
-    replay_taped(p, rules, lines, world, None, &[], weapons)
+    replay_taped(p, rules, lines, worlds, None, &[], weapons)
 }
 
 /// [`replay`], its traces recorded on or answered from `tape`, its point
-/// contents meeting `mounts` as the server's do ([`script_mounts`]).
+/// contents meeting `mounts` as the server's do ([`script_mounts`]). `worlds` as
+/// [`common::both_builds`] has them.
 fn replay_taped(
     p: &Cod1Wire,
     rules: MoveRules,
     lines: &[Line],
-    world: &CollisionWorld,
+    worlds: &[CollisionWorld; 2],
     tape: Option<&Tape>,
     mounts: &[ContentsBox],
     weapons: &[Option<WeaponDef>],
@@ -311,12 +303,7 @@ fn replay_taped(
             _ => None,
         })
         .collect();
-    world.set_arith(if rules.v15() {
-        Arith::Stored
-    } else {
-        Arith::Kept
-    });
-    let mw = MoveWorld::bare(world).with_boxes(mounts);
+    let mw = MoveWorld::bare(&worlds[usize::from(rules.v15())]).with_boxes(mounts);
     let mw = tape.map_or(mw, |t| mw.with_tape(t));
     let mut report = Report {
         compared: 0,
@@ -546,17 +533,15 @@ const GAPS: &[(&str, &str, &[i32])] = &[
     (PRONE_MOUND_1_1, "fTorsoPitch", &[86833, 86899]),
 ];
 
-fn setup() -> Option<(CollisionWorld, Vec<Option<WeaponDef>>)> {
+fn setup() -> Option<([CollisionWorld; 2], Vec<Option<WeaponDef>>)> {
     let fs = vcod_common::testing::game_fs()?;
     let weapons = vcod_common::weapon_table::from_configstring(&fs, retail_cs7());
-    let (world, entities) = load_world(&fs, "mp_carentan");
-    world.unlink_script_brushes(&entities, "dm");
-    Some((world, weapons))
+    Some((common::both_builds(&fs, "mp_carentan", "dm"), weapons))
 }
 
 #[test]
 fn the_predictor_replays_each_patch_under_its_own_rules() {
-    let Some((world, weapons)) = setup() else {
+    let Some((worlds, weapons)) = setup() else {
         return;
     };
     let mut failures = Vec::new();
@@ -575,7 +560,7 @@ fn the_predictor_replays_each_patch_under_its_own_rules() {
             c.protocol,
             c.rules,
             &parse(c.protocol, &text),
-            &world,
+            &worlds,
             &weapons,
         );
         print(c.file, &r);
@@ -607,7 +592,7 @@ fn the_predictor_replays_each_patch_under_its_own_rules() {
 /// The jump penalty, the missing dive and the stepped eye.
 #[test]
 fn the_1_5_capture_fails_under_1_1_rules() {
-    let Some((world, weapons)) = setup() else {
+    let Some((worlds, weapons)) = setup() else {
         return;
     };
     let c = &CAPTURES[1];
@@ -616,7 +601,7 @@ fn the_1_5_capture_fails_under_1_1_rules() {
         c.protocol,
         MoveRules::V1_1,
         &parse(c.protocol, &text),
-        &world,
+        &worlds,
         &weapons,
     );
     print("1.5 under 1.1 rules", &r);
@@ -640,7 +625,7 @@ fn the_1_5_capture_fails_under_1_1_rules() {
         c.protocol,
         MoveRules::V1_1,
         &parse(c.protocol, &text),
-        &world,
+        &worlds,
         &weapons,
     );
     print("1.5 turns under 1.1 rules", &r);
@@ -651,7 +636,7 @@ fn the_1_5_capture_fails_under_1_1_rules() {
 /// The scripts differ in nothing else than the sight under the talk bit.
 #[test]
 fn the_talk_captures_fail_under_the_other_rules() {
-    let Some((world, weapons)) = setup() else {
+    let Some((worlds, weapons)) = setup() else {
         return;
     };
     let install_11 = vcod_common::testing::game_fs_11().is_some();
@@ -663,7 +648,7 @@ fn the_talk_captures_fail_under_the_other_rules() {
             continue;
         }
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
-        let r = replay(protocol, rules, &parse(protocol, &text), &world, &weapons);
+        let r = replay(protocol, rules, &parse(protocol, &text), &worlds, &weapons);
         print(&format!("{file} under {rules:?}"), &r);
         let off = r.count("fWeaponPosFrac") + r.count("pm_flags");
         assert!(off > 20, "{file}: {off}");
@@ -682,14 +667,14 @@ fn the_predictor_replays_uo_prone_moves() {
         PRONEMOVE_DEPLOY_CROUCH_UO,
     ] {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
-        let Some((world, weapons)) = uo_setup(&text, "mp_carentan") else {
+        let Some((worlds, weapons)) = uo_setup(&text, "mp_carentan") else {
             return;
         };
         let r = replay_taped(
             &PROTOCOL_V22,
             MoveRules::Uo,
             &parse(&PROTOCOL_V22, &text),
-            &world,
+            &worlds,
             None,
             &script_mounts(file),
             &weapons,
@@ -730,11 +715,11 @@ fn script_mounts(file: &str) -> Vec<ContentsBox> {
 #[test]
 fn the_predictor_replays_uo_talk() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{TALK_UO}")).unwrap();
-    let Some((world, weapons)) = uo_setup(&text, "mp_carentan") else {
+    let Some((worlds, weapons)) = uo_setup(&text, "mp_carentan") else {
         return;
     };
     let lines = parse(&PROTOCOL_V22, &text);
-    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
     print(TALK_UO, &r);
     assert!(r.compared > 400, "only {} snapshots", r.compared);
     let failures = over(&r, &[]);
@@ -747,17 +732,17 @@ const SPRINT_UO: &str = "mp_carentan-dm-slope-8ms-sprint-uo.txt";
 #[test]
 fn the_predictor_replays_uo_sprint_and_bipod() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{SPRINT_UO}")).unwrap();
-    let Some((world, weapons)) = uo_setup(&text, "mp_carentan") else {
+    let Some((worlds, weapons)) = uo_setup(&text, "mp_carentan") else {
         return;
     };
     let lines = parse(&PROTOCOL_V22, &text);
-    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
     print(SPRINT_UO, &r);
     assert!(r.compared > 500, "only {} snapshots", r.compared);
     let failures = over(&r, &[]);
     assert!(failures.is_empty(), "{failures:#?}");
 
-    let r = replay(&PROTOCOL_V22, MoveRules::V1_5, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::V1_5, &lines, &worlds, &weapons);
     print("UO under 1.5 rules", &r);
     let off = r.count("origin.xy") + r.count("velocity") + r.count("sprinting");
     assert!(off > 50, "{off}");
@@ -816,11 +801,11 @@ fn the_predictor_replays_uo_jumps_through_low_windows() {
     let mut failures = Vec::new();
     for (map, file) in CROUCHJUMP_UO {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
-        let Some((world, weapons)) = uo_setup(&text, map) else {
+        let Some((worlds, weapons)) = uo_setup(&text, map) else {
             return;
         };
         let lines = parse(&PROTOCOL_V22, &text);
-        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
         print(file, &r);
         assert!(r.compared > 120, "{file}: only {} snapshots", r.compared);
         failures.extend(over(&r, &[]).into_iter().map(|f| format!("{file}: {f}")));
@@ -834,11 +819,11 @@ const AUTOFIRE_UO: &str = "mp_carentan-dm-slope-8ms-autofire-uo.txt";
 #[test]
 fn the_predictor_replays_uo_automatic_fire() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{AUTOFIRE_UO}")).unwrap();
-    let Some((world, weapons)) = uo_setup(&text, "mp_carentan") else {
+    let Some((worlds, weapons)) = uo_setup(&text, "mp_carentan") else {
         return;
     };
     let lines = parse(&PROTOCOL_V22, &text);
-    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
     print(AUTOFIRE_UO, &r);
     assert!(r.compared > 200, "only {} snapshots", r.compared);
     let failures = over(&r, &[]);
@@ -864,15 +849,14 @@ fn the_predictor_replays_uo_seats() {
             .find_map(|l| l.strip_prefix("# cs7 "))
             .expect("the capture names its weapon list");
         let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
-        let (world, entities) = load_world(&fs, map);
-        world.unlink_script_brushes(&entities, "tdm");
+        let worlds = common::both_builds(&fs, map, "tdm");
         let lines = parse(&PROTOCOL_V22, &text);
         let seated = lines
             .iter()
             .filter(|l| matches!(l, Line::Snap(_, Some(_))))
             .count();
         assert!(seated > 400, "{file}: only {seated} seated snapshots");
-        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
         print(file, &r);
         let failures = over(&r, &gaps_of(SEAT_GAPS, file));
         assert!(failures.is_empty(), "{file}: {failures:#?}");
@@ -890,7 +874,7 @@ fn the_predictor_replays_uo_seats() {
                 cmd => cmd,
             })
             .collect();
-        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &on_foot, &world, &weapons);
+        let r = replay(&PROTOCOL_V22, MoveRules::Uo, &on_foot, &worlds, &weapons);
         print("seats taken off", &r);
         let off =
             r.count("delta_angles[0]") + r.count("delta_angles[1]") + r.count("fWeaponPosFrac");
@@ -951,7 +935,7 @@ fn the_tank_capture_drives_and_turns_on_the_seat_cmds() {
 
 /// The UO captures' weapon list, defs and world: `COD_DIR` at a United
 /// Offensive install (its `uo/` over `main/`), or `None`.
-fn uo_setup(text: &str, map: &str) -> Option<(CollisionWorld, Vec<Option<WeaponDef>>)> {
+fn uo_setup(text: &str, map: &str) -> Option<([CollisionWorld; 2], Vec<Option<WeaponDef>>)> {
     let uo = vcod_common::testing::game_dir().join("uo");
     if !uo.is_dir() {
         return None;
@@ -962,9 +946,7 @@ fn uo_setup(text: &str, map: &str) -> Option<(CollisionWorld, Vec<Option<WeaponD
         .find_map(|l| l.strip_prefix("# cs7 "))
         .expect("the capture names its weapon list");
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
-    let (world, entities) = load_world(&fs, map);
-    world.unlink_script_brushes(&entities, "dm");
-    Some((world, weapons))
+    Some((common::both_builds(&fs, map, "dm"), weapons))
 }
 
 /// A gap: a field a replay misses and the commandTimes it misses it on.
@@ -1017,7 +999,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
     let mut failures = Vec::new();
     for file in UOFOOT {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
-        let Some((world, weapons)) = uo_setup(&text, "mp_foy") else {
+        let Some((worlds, weapons)) = uo_setup(&text, "mp_foy") else {
             return;
         };
         let lines = parse(&PROTOCOL_V22, &text);
@@ -1026,7 +1008,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
             &PROTOCOL_V22,
             MoveRules::Uo,
             &lines,
-            &world,
+            &worlds,
             None,
             &mounts,
             &weapons,
@@ -1038,7 +1020,7 @@ fn the_predictor_replays_uo_mounts_and_cook() {
 
         // Without the trigger each crouched deploy must stand for one snapshot.
         if file == UOFOOT_MOUNT {
-            let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+            let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
             print("mount without the trigger", &r);
             let stance = r.misses.get("stance").map_or(0, Vec::len);
             assert_eq!(stance, 2, "{file}: the client's deploys");
@@ -1115,10 +1097,10 @@ fn the_predictor_replays_walks_against_patches() {
         } else {
             None
         };
-        let Some((world, weapons)) = setup else {
+        let Some((worlds, weapons)) = setup else {
             continue;
         };
-        let r = replay(p, rules, &parse(p, &text), &world, &weapons);
+        let r = replay(p, rules, &parse(p, &text), &worlds, &weapons);
         print(file, &r);
         assert!(r.compared > 300, "{file}: only {} snapshots", r.compared);
         failures.extend(over(&r, &[]).into_iter().map(|f| format!("{file}: {f}")));
@@ -1142,7 +1124,7 @@ fn at_stock_speed_and_gravity(p: &Cod1Wire, mut lines: Vec<Line>) -> Vec<Line> {
 
 #[test]
 fn the_speedgrav_captures_fail_at_stock_speed_and_gravity() {
-    let Some((world, weapons)) = setup() else {
+    let Some((worlds, weapons)) = setup() else {
         return;
     };
     let install_11 = vcod_common::testing::game_fs_11().is_some();
@@ -1155,7 +1137,7 @@ fn the_speedgrav_captures_fail_at_stock_speed_and_gravity() {
         }
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
         let lines = at_stock_speed_and_gravity(p, parse(p, &text));
-        let r = replay(p, rules, &lines, &world, &weapons);
+        let r = replay(p, rules, &lines, &worlds, &weapons);
         print(&format!("{file} at stock"), &r);
         let off = r.count("origin.xy") + r.count("origin.z") + r.count("velocity");
         assert!(off > 100, "{file}: {off}");
@@ -1166,18 +1148,18 @@ fn the_speedgrav_captures_fail_at_stock_speed_and_gravity() {
 #[test]
 fn the_predictor_replays_uo_at_maxspeed_and_gravity() {
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{SPEEDGRAV_UO}")).unwrap();
-    let Some((world, weapons)) = uo_setup(&text, "mp_carentan") else {
+    let Some((worlds, weapons)) = uo_setup(&text, "mp_carentan") else {
         return;
     };
     let lines = parse(&PROTOCOL_V22, &text);
-    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
     print(SPEEDGRAV_UO, &r);
     assert!(r.compared > 500, "only {} snapshots", r.compared);
     let failures = over(&r, &[]);
     assert!(failures.is_empty(), "{failures:#?}");
 
     let lines = at_stock_speed_and_gravity(&PROTOCOL_V22, lines);
-    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &world, &weapons);
+    let r = replay(&PROTOCOL_V22, MoveRules::Uo, &lines, &worlds, &weapons);
     print("UO speedgrav at stock", &r);
     let off = r.count("origin.xy") + r.count("origin.z") + r.count("velocity");
     assert!(off > 100, "{off}");
@@ -1203,7 +1185,7 @@ fn summary(r: &Report) -> Vec<String> {
 /// `RECORD_TAPES=1` with `COD_DIR` at the 1.1 install: replays each taped
 /// capture against mp_carentan, writes its tape and the weapon list.
 fn record_tapes() {
-    let Some((world, weapons)) = setup().filter(|_| vcod_common::testing::game_fs_11().is_some())
+    let Some((worlds, weapons)) = setup().filter(|_| vcod_common::testing::game_fs_11().is_some())
     else {
         panic!("RECORD_TAPES needs COD_DIR at the 1.1 install");
     };
@@ -1221,7 +1203,7 @@ fn record_tapes() {
             &PROTOCOL_V1,
             MoveRules::V1_1,
             &lines,
-            &world,
+            &worlds,
             Some(&tape),
             &[],
             &weapons,
@@ -1246,8 +1228,8 @@ fn the_taped_captures_replay_without_the_paks() {
         record_tapes();
     }
     let weapons = tapes::read_weapons(TAPED_WEAPONS);
-    // The tape answers every query; this world only carries the arithmetic.
-    let world = vcod_common::collision::test_world(&[]);
+    // The tape answers every query; these worlds only carry the arithmetic.
+    let worlds = [(); 2].map(|()| vcod_common::collision::test_world(&[]));
     let mut failures = Vec::new();
     for &(file, floor) in TAPED {
         let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{file}")).unwrap();
@@ -1257,7 +1239,7 @@ fn the_taped_captures_replay_without_the_paks() {
             &PROTOCOL_V1,
             MoveRules::V1_1,
             &parse(&PROTOCOL_V1, &text),
-            &world,
+            &worlds,
             Some(&tape),
             &[],
             &weapons,
@@ -1279,14 +1261,14 @@ fn the_taped_captures_replay_without_the_paks() {
 #[should_panic(expected = "trace tape: query 1 (line")]
 fn a_tape_from_another_capture_stops_at_the_first_query() {
     let weapons = tapes::read_weapons(TAPED_WEAPONS);
-    let world = vcod_common::collision::test_world(&[]);
+    let worlds = [(); 2].map(|()| vcod_common::collision::test_world(&[]));
     let text = std::fs::read_to_string(format!("{FIXTURE_DIR}/{MOVES_1_1}")).unwrap();
     let tape = Tape::replay(&std::fs::read_to_string(tapes::tape_path(TAPED[1].0)).unwrap());
     replay_taped(
         &PROTOCOL_V1,
         MoveRules::V1_1,
         &parse(&PROTOCOL_V1, &text),
-        &world,
+        &worlds,
         Some(&tape),
         &[],
         &weapons,

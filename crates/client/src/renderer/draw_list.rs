@@ -262,6 +262,10 @@ impl ShaderList {
             ImageRef::Path(p) => images.number(p),
             ImageRef::Lightmap | ImageRef::White | ImageRef::Water(_) => images.number("$white"),
         });
+        self.insert(entry);
+    }
+
+    fn insert(&mut self, entry: SortEntry) {
         self.entries.push(entry);
         insert_sorted(&self.entries, &mut self.list, self.entries.len() - 1);
     }
@@ -286,6 +290,115 @@ impl ShaderList {
             models_seen += 1;
         }
         keys
+    }
+}
+
+/// The level's effect shaders in the order the cgame registers them.
+#[derive(Clone)]
+pub enum FxNames {
+    Cod1(Vec<String>),
+    Cod2(Vec<String>),
+}
+
+/// Where a CoD2 effect draws among the sorts: its surfaces' keys lie above every other's
+/// (`fx_sort`, Mac 0xc5a04).
+const SORT_BLAST: f32 = 40.0;
+
+/// The sort an effect's run draws at: only a CoD2 effect has a `blast`, any other's draws at its
+/// material's. The refractive ones go before every blast (`CompareSortedEffects`, Mac 0x58d06).
+pub(super) fn run_sort(blast: u32, material: Option<&Material>) -> f32 {
+    let refractive = material.is_some_and(|m| m.distortion.is_some());
+    match blast {
+        0 => material.map_or(SORT_BLEND, |m| m.sort),
+        _ if refractive => SORT_BLAST - 1.0,
+        _ => SORT_BLAST,
+    }
+}
+
+/// The effect shaders' places in one sort or blast.
+pub(super) enum FxOrder {
+    Cod1(SortedShaders),
+    /// By the materials' addresses, which the hunk gives out downward (Mac 0x38358,
+    /// CoD2MP_s.exe 0x42cb80): the last registered draws first.
+    Cod2(HashMap<String, u32>),
+}
+
+impl FxOrder {
+    pub(super) fn new(lib: &MaterialLib, names: &FxNames) -> Self {
+        match names {
+            FxNames::Cod1(names) => FxOrder::Cod1(SortedShaders::new(lib, names)),
+            FxNames::Cod2(names) => {
+                let places = names.iter().cloned().zip((0..u32::MAX).rev());
+                FxOrder::Cod2(places.collect())
+            }
+        }
+    }
+
+    /// The place of `name`, registered now when the level did not name it.
+    pub(super) fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
+        match self {
+            FxOrder::Cod1(list) => list.place(lib, name),
+            FxOrder::Cod2(places) => {
+                if let Some(&p) = places.get(name) {
+                    return p;
+                }
+                let next = u32::MAX - 1 - places.len() as u32;
+                places.insert(name.to_string(), next);
+                next
+            }
+        }
+    }
+}
+
+/// CoD1's sorted shader list (cod11-events-and-fx.md 10).
+pub(super) struct SortedShaders {
+    list: ShaderList,
+    /// Index into `places`.
+    ids: HashMap<String, usize>,
+    places: Vec<u32>,
+}
+
+impl SortedShaders {
+    fn new(lib: &MaterialLib, names: &[String]) -> Self {
+        let mut order = SortedShaders {
+            list: ShaderList::new(Vec::new(), ImageNumbers::default()),
+            ids: HashMap::new(),
+            places: Vec::new(),
+        };
+        for name in names {
+            order.register(lib, name);
+        }
+        order.update_places();
+        order
+    }
+
+    fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
+        if !self.ids.contains_key(name) {
+            self.register(lib, name);
+            self.update_places();
+        }
+        self.places[self.ids[name]]
+    }
+
+    fn register(&mut self, lib: &MaterialLib, name: &str) {
+        if self.ids.contains_key(name) {
+            return;
+        }
+        self.ids.insert(name.to_string(), self.ids.len());
+        match fx_material(lib, name) {
+            Some(sh) => self.list.register(sh, name),
+            None => {
+                let image = self.list.images.number(name);
+                self.list.insert(SortEntry {
+                    sort: SORT_BLEND,
+                    images: Some([image, 0]),
+                });
+            }
+        }
+    }
+
+    fn update_places(&mut self) {
+        self.places = self.list.model_keys().into_iter().map(|k| k.0).collect();
     }
 }
 

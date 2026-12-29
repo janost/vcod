@@ -7,15 +7,16 @@ use std::io::{self, Write};
 
 use vcod_common::net::Msec;
 use vcod_common::net::codec::MsgWriter;
+use vcod_common::net::demo::DemoWait;
 
 use super::constant_cs;
 use super::delta::{self, Ctx, EntityState, GENTITYNUM_BITS};
 use super::huffman::Huffman;
 use super::parse::{
     CS_MAPCENTER, Gamestate, MAX_CONFIGSTRINGS, SVC_BASELINE, SVC_CONFIGSTRING, SVC_EOF,
-    SVC_GAMESTATE, UNUSED_HUFF,
+    SVC_GAMESTATE,
 };
-use super::wire::{Dialect, entity_wire, map_center};
+use super::wire::{Dialect, map_center};
 
 /// The number after `.dm_`: `CL_Record_f` and `CL_PlayDemo_f` push a
 /// literal 1 (`iw3mp.exe` 0x4689f5, 0x46919d).
@@ -171,7 +172,7 @@ pub fn gamestate_message(
     server_command_sequence: i32,
     gs: &Gamestate,
 ) -> Vec<u8> {
-    let mut w = MsgWriter::new(&UNUSED_HUFF);
+    let mut w = MsgWriter::new();
     w.write_byte(SVC_GAMESTATE);
     w.write_long(server_command_sequence);
     let held: Vec<(u16, &[u8])> = (0..MAX_CONFIGSTRINGS as u16)
@@ -197,8 +198,8 @@ pub fn gamestate_message(
         w.write_byte(SVC_BASELINE);
         delta::write_entity_index(&mut w, &mut last, n, GENTITYNUM_BITS);
         let from = EntityState::default();
-        let wire = entity_wire(&from, e, true).unwrap_or(delta::Wire::Unchanged);
-        delta::write_delta_entity(&mut w, &ctx, &from, e, &wire);
+        let wire = delta::Wire::natural(&from, e);
+        delta::write_delta(&mut w, &ctx, &from, e, &wire);
     }
     w.write_byte(SVC_EOF);
     w.write_long(gs.client_num);
@@ -336,9 +337,8 @@ pub struct Recording {
     out: Box<dyn Write + Send>,
     written: u64,
     pub name: String,
-    /// No full snapshot since the record began: messages are not written
-    /// and the client sends `clc_moveNoDelta`.
-    pub waiting: bool,
+    /// `demowaiting`: while it lasts the client sends `clc_moveNoDelta`.
+    pub wait: DemoWait,
     archived: usize,
 }
 
@@ -357,7 +357,7 @@ impl Recording {
             out,
             written: 0,
             name: name.to_string(),
-            waiting: true,
+            wait: DemoWait::default(),
             archived: archive.index,
         };
         r.message(sequence, gamestate)?;
@@ -396,9 +396,9 @@ impl Recording {
 
     /// One parsed server message, as `CL_PacketEvent` writes it once a full
     /// frame came (0x46c565): the archive rows added since the last, then
-    /// the message. Nothing while [`Self::waiting`].
+    /// the message. Nothing while [`Self::wait`] lasts.
     pub fn write(&mut self, sequence: i32, msg: &[u8], archive: &ArchiveRing) -> io::Result<()> {
-        if self.waiting {
+        if self.wait.waiting() {
             return Ok(());
         }
         while self.archived != archive.index {
@@ -510,9 +510,9 @@ mod tests {
         let mut r =
             Recording::start(Box::new(out.clone()), "t", 5, &[9, 9, 9, 9, 1], &ring).unwrap();
         let opening = ring.rows.clone();
-        assert!(r.waiting);
+        assert!(r.wait.waiting());
         r.write(6, &[1, 2, 3, 4], &ring).unwrap();
-        r.waiting = false;
+        r.wait.snapshot(7, None);
         ring.add(Archive {
             server_time: 1250,
             ..row

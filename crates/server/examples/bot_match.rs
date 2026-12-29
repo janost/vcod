@@ -13,6 +13,7 @@ use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::fguard;
+use vcod_common::net::flags::Team;
 use vcod_server::bots::trial::Trials;
 
 const TICK_MS: u64 = 50;
@@ -1695,10 +1696,9 @@ impl SdRoles {
             return;
         };
         let r = &mut self.round;
-        use vcod_server::game::script::{TEAM_ALLIES, TEAM_AXIS};
         r.attackers = match p.attackers {
-            TEAM_AXIS => Some("axis"),
-            TEAM_ALLIES => Some("allies"),
+            Some(Team::Axis) => Some("axis"),
+            Some(Team::Allies) => Some("allies"),
             _ => r.attackers,
         };
         if p.bomb.is_some() && r.plant.is_none() {
@@ -3757,7 +3757,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     for name in crate::knob("TRIAL").iter().flat_map(|v| v.split(',')) {
         sv.test_bot_trial(Trials::named(name).expect("checked"), true);
     }
-    let mut world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+    let mut world =
+        vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), sv.protocol()).unwrap();
     // A kept graph is keyed on it (`NAVCACHE=`), as the server's are.
     world
         .collision
@@ -8130,17 +8131,18 @@ mod tests {
 #[cfg(test)]
 mod sd_roles {
     use super::{SdBody, SdCounts, SdRoles};
+    use vcod_common::net::flags::Team;
     use vcod_server::bots::SdProbe;
 
-    const AXIS: i32 = 1;
-    const ALLIES: i32 = 2;
+    const AXIS: Team = Team::Axis;
+    const ALLIES: Team = Team::Allies;
     const SITE: [f32; 3] = [0.0, 0.0, 0.0];
 
     /// An `sd` frame with axis attacking, the site at the origin and the
     /// bomb, if down, at `bomb`.
-    fn probe(attackers: i32, bomb: Option<[f32; 3]>, held: &[usize]) -> SdProbe {
+    fn probe(attackers: Team, bomb: Option<[f32; 3]>, held: &[usize]) -> SdProbe {
         SdProbe {
-            attackers,
+            attackers: Some(attackers),
             bomb: bomb.map(|b| (b, [b[0], b[1], b[2] + 8.0])),
             held: held.to_vec(),
             sites: if bomb.is_some() { vec![] } else { vec![SITE] },

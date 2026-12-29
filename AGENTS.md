@@ -54,7 +54,7 @@ Read the pointer that matches what you are doing:
 | run a retail server, write a probe or a fixture, add an A/B gate | `docs/dev/retail.md` |
 | read a retail binary or port disassembly | `docs/dev/reverse-engineering.md` |
 | run the binaries, read the F3 overlay, set debug env vars | `docs/dev/running.md` |
-| find which module owns something | `docs/dev/layout.md` |
+| find which module owns something | `tools/layout.sh <word>`; how the games split, `docs/dev/layout.md` |
 | learn a subsystem's retail behaviour | its research doc, picked from `docs/research/README.md` |
 
 ## Workflow

@@ -83,10 +83,8 @@ lavapipe, ours).
 `Cod4Client::prewarm` loads the HUD's and the script menus' zones, takes
 the level's effects and uploads every model of the entity model set before
 the first frame. Built on first use they made one frame of 600 to 1300 ms.
-The unused CoD1 Huffman tree is built with the gamestate for the same
-reason. Retail registers the level's models in `CG_Init`, before its first
-frame. INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of
-iw3mp.exe).
+Retail registers the level's models in `CG_Init`, before its first frame.
+INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of iw3mp.exe).
 
 ## 18. A hidden part's model
 
@@ -119,8 +117,8 @@ sedans start with ten later-state tags hidden.
   one (cod2-materials.md 9.5).
 - The client applies configstring 1 as `CL_SystemInfoChanged` (0x473ab0)
   does: `sv_cheats` 0 puts every cheat dvar back, then every key is
-  force-set. A demo sets none. INFERRED (CoD1's `CL_SystemInfoChanged`;
-  1.7's at that address not re-read). Without it `fx_draw` and `r_glow`
+  force-set. INFERRED (CoD1's `CL_SystemInfoChanged`). A demo sets none.
+  VERIFIED (cod4-demos.md 11). Without it `fx_draw` and `r_glow`
   stay locked while `setviewpos`, which the server checks, works.
 
 ## 21. Draws, binds and the lit pixel
@@ -227,8 +225,7 @@ sedans start with ten later-state tags hidden.
   One back buffer, `PresentationInterval` 1 or immediate by `r_vsync`
   (`R_SetD3DPresentParameters`, INFERRED); vcod asks for frame latency 2.
 
-`renderer::cod4_passes_live` counts what vcod's frame writes. A
-single-sampled renderer keeps its multisampled target at one texel instead
+A single-sampled renderer keeps its multisampled target at one texel instead
 of a second full-screen colour target.
 
 ## 25. The sweep: a setting a pass at one view
@@ -299,8 +296,8 @@ throughout.
 - The normal-mapped normal is `N + x T + y B` off the vertex's frame (`mov
   r1, v2; mad r1, r0.x, v4, r1; mad r1, r0.y, v3, r1; nrm`), where CoD2
   sends `N - T - B, 2T, 2B`. VERIFIED (bytecode).
-- Retail asks no texture for its size. vcod's material uniform carries which
-  maps have mipmaps (`MIP_*`), so a fetch needs no `textureNumLevels`.
+- Retail asks no texture for its size. vcod's image handle carries the
+  sampler the image takes, so a fetch needs no `textureNumLevels`.
 
 ## 27. The model lighting block in one volume fetch
 
@@ -323,16 +320,14 @@ up to 2 levels from the HLSL's arithmetic.
 slots. The taps are `def c8` (1/2048, -1/8192) and `def c7.z` (1/4096) both
 ways: (-0.5, 0.25), (0.25, 0.5), (-0.25, -0.5), (0.5, -0.25) texels of the
 1024 x 2048 map. The compare is ALU work; the sampler only filters (point)
-and addresses (clamp). VERIFIED (bytecode). Its point filter and clamp are
-a reading of the technique's sampler state. INFERRED.
+and addresses (clamp). VERIFIED (bytecode). That is the path of a card with no
+depth texture; a current one filters the four compares of each tap
+(cod4-world.md 3.6.2).
 
-vcod takes the same four taps through a comparison sampler. Two roundings
-differ. A tap's texel is the sampler's `floor(uv * 1536)` and not
-`floor((at + tap) * 1024)` in f32, so a lookup on a texel edge can land a
-texel over. The sampler clamps at the atlas's 1535 and not at the sun's
-1023, which only the far partition's edge fade reaches. The spot taps keep
-their own clamp to the light's 512 tile, which keeps four lights' tiles
-apart in one column.
+vcod takes the same four taps through a linear comparison sampler. The sampler
+clamps at the atlas's 1535 and not at the sun's 1023, which only the far
+partition's edge fade reaches. The spot taps clamp half a texel inside the
+light's 512 tile, which keeps four lights' tiles apart in one column.
 
 ## 29. One lit pipeline per path, as 1.7 compiles a technique
 
@@ -585,7 +580,10 @@ needs `TURN=<deg/s>`.
   sheets and, through them, the far ones' inside sheets. INFERRED (the
   states).
 - A CoD4 material whose lit state culls back faces culls on a world entity
-  too (`Material::entity_cull`). The view model stays two-sided.
+  and on the view model too (`Material::entity_cull`). INFERRED for the view
+  model (the same material states; no retail shot compared). Drawn two-sided,
+  the M4's reload shows the inside of the left sleeve over a sixth of the
+  screen. VERIFIED (ours).
   `VCOD_C4_ENTITY_CULL=0` draws every entity two-sided.
 
 ## 38. Recording a frame

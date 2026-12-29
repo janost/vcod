@@ -50,21 +50,10 @@ struct Frame {
     target_solid: i32,
 }
 
-fn kv(rest: &str) -> BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|kv| kv.split_once('='))
-        .collect()
-}
-
-fn vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().unwrap()).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 fn seen(kv: &BTreeMap<&str, &str>) -> Seen {
-    let vel = vec3(kv["vel"]);
+    let vel = Vec3::from(common::vec3(kv["vel"]));
     Seen {
-        origin: vec3(kv["origin"]),
+        origin: Vec3::from(common::vec3(kv["origin"])),
         vel: vel.truncate(),
         pm_flags: kv["pm_flags"].parse().unwrap(),
         pm_time: kv["pm_time"].parse().unwrap(),
@@ -87,7 +76,7 @@ fn retail_frames(tag: &str) -> Vec<Frame> {
         .lines()
         .filter_map(|l| l.strip_prefix("# BUMPT !snap "))
         .map(|rest| {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             (kv["t"].parse().unwrap(), seen(&kv))
         })
         .collect();
@@ -95,7 +84,7 @@ fn retail_frames(tag: &str) -> Vec<Frame> {
         .lines()
         .filter_map(|l| l.strip_prefix("!snap "))
         .map(|rest| {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             let t = kv["t"].parse().unwrap();
             Frame {
                 t,
@@ -300,12 +289,12 @@ fn our_stuck_test_fires_where_retail_pushed_in_the_bump_capture() {
     let spot = text
         .lines()
         .find_map(|l| l.strip_prefix("# bump "))
-        .map(|h| vec3(kv(h)["spot"]))
+        .map(|h| Vec3::from(common::vec3(common::kv(h)["spot"])))
         .unwrap();
     let snaps: Vec<_> = text
         .lines()
         .filter_map(|l| l.strip_prefix("!snap "))
-        .map(kv)
+        .map(common::kv)
         .collect();
     let mut solid = STAND_SOLID;
     let mut fired = Vec::new();
@@ -632,7 +621,7 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
     let mut snaps = Vec::new();
     for line in text.lines() {
         if let Some(rest) = line.strip_prefix("!cmd ") {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             let n = |k: &str| kv[k].parse::<i32>().unwrap();
             let a: Vec<i32> = kv["angles"]
                 .split(',')
@@ -650,11 +639,11 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
                 ..NULL_USERCMD
             });
         } else if let Some(rest) = line.strip_prefix("!snap ") {
-            let kv = kv(rest);
+            let kv = common::kv(rest);
             snaps.push(WallSnap {
                 ct: kv["ct"].parse().unwrap(),
-                origin: vec3(kv["origin"]),
-                vel: vec3(kv["vel"]),
+                origin: Vec3::from(common::vec3(kv["origin"])),
+                vel: Vec3::from(common::vec3(kv["vel"])),
                 on_ground: kv["ground"] != "1023",
                 pm_flags: kv["pm_flags"].parse().unwrap(),
                 pm_time: kv["pm_time"].parse().unwrap(),
@@ -668,7 +657,6 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
 /// 10.4). The push's direction is `rand()`'s: the gates above hold it.
 #[test]
 fn a_pushed_player_slides_along_a_wall_as_retail_does() {
-    use vcod_common::collision::CollisionWorld;
     use vcod_common::movetrace::MoveWorld;
     use vcod_common::pmove::cmd::{self, EventRing};
     use vcod_common::pmove::{PMF_TIME_KNOCKBACK, PlayerState};
@@ -680,11 +668,7 @@ fn a_pushed_player_slides_along_a_wall_as_retail_does() {
         .find_map(|l| l.strip_prefix("7 "))
         .expect("configstring 7");
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
-    let bsp_path = fs.resolve_map("mp_carentan").unwrap();
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let world =
-        CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
-    world.unlink_script_brushes(&bsp.entities, "dm");
+    let [world, _] = common::both_builds(&fs, "mp_carentan", "dm");
     let mw = MoveWorld::bare(&world);
     let (cmds, snaps) = wall_capture();
     let (mut compared, mut pushed, mut held) = (0, 0, 0);

@@ -449,7 +449,7 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   (0x5800c3..0x58014c). `AnglesToQuat` takes `fsincos` of the stored half
   angle and stores each sine and cosine and the four products, the sums
   kept (0x580a40..0x580b5e). VERIFIED (the instructions). The drawn
-  bodies compose so (`vcod_cod4::skel::player_mats` with
+  bodies compose so (`vcod_cod4::skel::player_mats_sampled` with
   `Cod4Arith::Client`); the
   server's hit poses take the same composition with `Cod4Arith::Server`
   over the locals 1.7's own sampler leaves (`player_mats_sampled`, 11).
@@ -1118,9 +1118,8 @@ The ragdoll's world steps them (10.7).
   leaves is collided twice: 0x5a7a60 keeps no check count. VERIFIED (the
   instructions). 0x5a79b0 calls the brush collider only while the
   contacts have room; 0x59ed10 returns at once when they have none.
-  VERIFIED (the compares at 0x5a79bd, 0x59ed2a). vcod's `world_solids`
-  (cod4-gsc.md 3.6.1) sorts and dedups the brushes and triangles, which
-  the box collider keeps; the capsule's walk is its own.
+  VERIFIED (the compares at 0x5a79bd, 0x59ed2a). Every collider of vcod's
+  walks `ClipMap::world_pieces`.
 - **Brush faces.** A brush's faces are its six axial ones in 0x596ae0's
   order (`-x <= -mins.x`, `x <= maxs.x`, then y and z; face `i` reads
   `[i & 1][i >> 1]` of the brush's tables) and its sides. Each face's
@@ -1205,7 +1204,7 @@ The ragdoll's world steps them (10.7).
   capsule and world pair is reversed, as ODE's `dCreateGeomClass` sets a
   user class's colliders, is INFERRED; so the ported normals point out of
   the world into the capsule, as the joint pushing `b1` needs.
-- **The near callback** (0x5a5f20, `near_world`). Bodies joined by a
+- **The near callback** (0x5a5f20, `collide::near_contacts`). Bodies joined by a
   joint other than a contact do not collide (0x5a5f60..0x5a5f85). The
   collide has room for 0x80; none sets the lone body's state 2
   (0x5a612d). `mu` is `(friction1 + 0) + friction2` times
@@ -1619,8 +1618,9 @@ two dumps).
   step's parting of 10.7 was the base pose's place. VERIFIED (the runs,
   ours: `ragdoll_ab::the_max_life_capture_against_the_port`,
   `the_build_off_retails_snapshots`). The client builds under the entity
-  as drawn; the gate under the take's `ent`, and the slept take, which
-  has none, at the origin.
+  as drawn, so along the slope a corpse lies on, where 1.7 stands one of a
+  ragdoll type upright first (cod2-protocol.md 12.5); the gate under the
+  take's `ent`, and the slept take, which has none, at the origin.
 - **The entity follows the root.** `CG_CalcEntityLerpPositions`'s tail
   (0x4350fb..0x43511a) calls 0x434fa0 when `ragdoll_enable` (0xcc789f8,
   registered with the name at 0x6f8464, 0x5ba36b) is on and `pos.trType`

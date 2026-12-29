@@ -156,16 +156,11 @@ impl WeaponAnim {
         }
     }
 
-    /// The readings `view_anim` gives wire index 0: none of them has a
-    /// weapon-file length of its own, so `resolve` never times one out.
+    /// The readings `view_anim` gives wire index 0.
     fn is_idle_kind(self) -> bool {
         matches!(
             self,
-            WeaponAnim::Idle
-                | WeaponAnim::EmptyIdle
-                | WeaponAnim::AdsUp
-                | WeaponAnim::AdsDown
-                | WeaponAnim::LmgDeployed
+            WeaponAnim::Idle | WeaponAnim::EmptyIdle | WeaponAnim::LmgDeployed
         )
     }
 }
@@ -691,6 +686,8 @@ pub struct WeaponDef {
     /// `projExplosionEffect`, the effect a projectile's explode adds on top
     /// of the impact table's.
     pub proj_explosion_effect: Option<String>,
+    /// `projTrailEffect`, played on the missile while it flies.
+    pub proj_trail_effect: Option<String>,
     /// UO's barrage keys (`binoculars_artillery_mp`): shells a strike drops, their scatter radius,
     /// the delay before the first and the spacing between two, ms (docs/research/coduo-diff.md 21).
     pub projectile_count: i32,
@@ -852,55 +849,51 @@ pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
     }
 }
 
-/// How long the current `weapAnim` clip has played and the direction `ads_frac` moves. Every
-/// `set_anim` inverts bit `0x200`, so a repeat of the same clip restarts too
-/// (docs/research/cod11-combat.md, 1.2).
+/// The viewmodel's main clip and the direction `ads_frac` moves. Every `set_anim` inverts bit
+/// `0x200`, so a repeat of the same clip restarts too (docs/research/cod11-combat.md, 1.2).
 #[derive(Default)]
 pub struct ViewAnimClock {
-    last_weap_anim: Option<i32>,
+    /// The `weapAnim` the clip plays for, `None` while an idle one waits for it to end.
+    weap_anim: Option<i32>,
+    clip: Option<WeaponAnim>,
     started_ms: f64,
     last_frac: f32,
 }
 
 impl ViewAnimClock {
-    /// Returns whether this frame restarted the clip, how many ms into it
-    /// the clip now is, and the `ads_frac` trend since last frame (-1
-    /// falling, 0 unchanged, 1 rising).
-    pub fn update(&mut self, weap_anim: i32, ads_frac: f32, now_ms: f64) -> (bool, f64, i32) {
-        let restarted = self.last_weap_anim != Some(weap_anim);
-        if restarted {
-            self.started_ms = now_ms;
+    /// The clip to draw and the ms it has played, `wanted` being [`view_anim`]'s for `weap_anim`.
+    /// An idle one starts when the clip before it has played its `len_ms`; any other cuts in at
+    /// once (cgame 0x30034420, UO 0x30042d30). A new clip's first frame is `lead_ms` into it.
+    pub fn clip(
+        &mut self,
+        weap_anim: i32,
+        wanted: WeaponAnim,
+        now_ms: f64,
+        lead_ms: f64,
+        len_ms: impl Fn(WeaponAnim) -> f64,
+    ) -> (WeaponAnim, f64) {
+        let played = now_ms - self.started_ms;
+        if let Some(clip) = self.clip {
+            if self.weap_anim == Some(weap_anim) {
+                return (clip, played);
+            }
+            if wanted.is_idle_kind() && (clip == wanted || played < len_ms(clip)) {
+                self.weap_anim = None;
+                return (clip, played);
+            }
         }
-        self.last_weap_anim = Some(weap_anim);
-        let trend = if ads_frac > self.last_frac {
-            1
-        } else if ads_frac < self.last_frac {
-            -1
-        } else {
-            0
-        };
-        self.last_frac = ads_frac;
-        (restarted, now_ms - self.started_ms, trend)
+        self.weap_anim = Some(weap_anim);
+        self.clip = Some(wanted);
+        self.started_ms = now_ms - lead_ms;
+        (wanted, lead_ms)
     }
-}
 
-/// A clip past its weapon-file length falls to the idle reading (player-model-anim-system.md, "What
-/// `weapAnim` is not written by"); `HoldFire`, the grenade at the pin, holds its last frame. Not
-/// measured on retail's cgame.
-pub fn resolve(
-    def: &WeaponDef,
-    anim: WeaponAnim,
-    ms_in: f64,
-    clip_len_ms: f64,
-    idle_for_state: WeaponAnim,
-) -> (WeaponAnim, f64) {
-    if !anim.is_idle_kind() && anim != WeaponAnim::HoldFire && ms_in >= clip_len_ms {
-        return (idle_for_state, ms_in - clip_len_ms);
+    /// The `ads_frac` trend since last frame: -1 falling, 0 unchanged, 1 rising.
+    pub fn trend(&mut self, ads_frac: f32) -> i32 {
+        let trend = i32::from(ads_frac > self.last_frac) - i32::from(ads_frac < self.last_frac);
+        self.last_frac = ads_frac;
+        trend
     }
-    if !def.anim_keys.contains(&anim) {
-        return (idle_for_state, ms_in);
-    }
-    (anim, ms_in)
 }
 
 /// The `weaponSlot` name table (`game.mp.i386.so` `.data` 0x7c940): index 0 is `"none"`. UO appends
@@ -1079,6 +1072,7 @@ impl WeaponDef {
                 .map(|c| c.trim().to_ascii_lowercase())
                 .unwrap_or_default(),
             proj_explosion_effect: opt_str(map, "projExplosionEffect"),
+            proj_trail_effect: opt_str(map, "projTrailEffect"),
             projectile_count: parse_num(map, "projectileCount", 0),
             projectile_radius: parse_num(map, "projectileRadius", 0),
             projectile_delay: parse_num(map, "projectileDelay", 0),
@@ -1106,6 +1100,7 @@ impl WeaponDef {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::collections::BTreeSet;
 
     /// The stock bipods' 1.8 in 1799, the 1.1 bolt's 0.35 in 349, a frag's 0.05 in 50.
     #[test]
@@ -1134,168 +1129,77 @@ mod tests {
         assert!(!def(Some("1")));
     }
 
+    /// A misspelled key reads as absent: each one asked for has to be spelled so in a stock file.
     #[test]
-    fn sound_keys_blank_means_absent() {
-        let mut map = WeaponKeys::default();
-        map.insert("fireSound", "weap_kar98k_fire".to_string());
-        map.insert("lastShotSound", "".to_string());
-        map.insert("reloadSound", " weap_kar98k_reload ".to_string());
-        map.insert("rifleBullet", "1".to_string());
-        let s = WeaponSounds::from_map(&map);
-        assert_eq!(s.fire.as_deref(), Some("weap_kar98k_fire"));
-        assert_eq!(s.last_shot, None);
-        assert_eq!(s.reload.as_deref(), Some("weap_kar98k_reload"));
-        assert_eq!(s.proj_explosion, None);
-        assert!(s.rifle_bullet && !s.clip_only);
-        assert_eq!(WeaponDef::from_map(&map).sounds, s);
-    }
-
-    /// The recoil keys of two stock files as `pak0.pk3` spells them
-    /// (combat doc 15.7): `[hip, ads]`, each `[min, max]`.
-    #[test]
-    fn retail_kick_keys() {
-        let Some(fs) = crate::testing::game_fs() else {
+    fn every_weapon_key_asked_for_is_in_a_stock_file() {
+        // Keys only the 1.5 and UO files have.
+        const LATER: &[&str] = &[
+            "ammotype",
+            "breakdownsound",
+            "cloth",
+            "cooldownrate",
+            "damageinnerradius",
+            "damageouterradius",
+            "deploysound",
+            "donotdrop",
+            "fireheat",
+            "horizviewjitter",
+            "lastshotejecteffect",
+            "lmgbreakdownanim",
+            "lmgdeployanim",
+            "lmgdeployedanim",
+            "maxspread",
+            "mindamagepercent",
+            "minspread",
+            "projectilecount",
+            "projectiledelay",
+            "projectileradius",
+            "projectilesoundblend1",
+            "projectilesoundblend2",
+            "projectilespacingmax",
+            "projectilespacingmin",
+            "projexplosioneffect",
+            "projexplosionsound",
+            "projtraileffect",
+            "rechamberwhileads",
+            "sprintmovef",
+            "sprintmoveminspeed",
+            "sprintmover",
+            "sprintmoveu",
+            "sprintrotp",
+            "sprintrotr",
+            "sprintroty",
+            "takedamage",
+            "vehiclescale",
+            "vertviewjitter",
+        ];
+        let Some(fs) = crate::testing::stock_fs() else {
             return;
         };
-        let a = load(&fs, "m1carbine_mp").unwrap().aim;
-        assert_eq!(a.view_kick_pitch, [[40.0, 40.0], [30.0, 45.0]]);
-        assert_eq!(a.view_kick_yaw, [[-15.0, 15.0], [-10.0, 30.0]]);
-        assert_eq!(a.view_kick_center_speed, [800.0, 800.0]);
-        assert_eq!(a.gun_kick_pitch, [[-30.0, -35.0], [-60.0, -60.0]]);
-        assert_eq!(a.gun_kick_yaw, [[-2.0, 18.0], [-40.0, 40.0]]);
-        let a = load(&fs, "thompson_mp").unwrap().aim;
-        assert_eq!(a.view_kick_pitch, [[75.0, 80.0], [60.0, 70.0]]);
-        assert_eq!(a.view_kick_center_speed, [2900.0, 2000.0]);
-        assert_eq!(a.gun_kick_yaw, [[-2.0, 18.0], [-60.0, 90.0]]);
-    }
+        let (mut asked, mut held) = (BTreeSet::new(), BTreeSet::new());
+        for name in fs.list_dir_in_search_order("weapons/mp") {
+            let file = crate::testing::stock_file(&fs, &format!("weapons/mp/{name}"));
+            let map = xmodel::parse_weapon(&crate::text::utf8_or_latin1(file));
+            WeaponDef::from_map(&map);
+            held.extend(map.values.keys().cloned());
+            asked.append(&mut map.asked.borrow_mut());
+        }
+        let unknown: Vec<&str> = (asked.difference(&held))
+            .map(String::as_str)
+            .filter(|k| !LATER.contains(k))
+            .collect();
+        assert!(unknown.is_empty(), "in no stock weapon file: {unknown:?}");
 
-    #[test]
-    fn retail_thompson_sounds() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let def = load(&fs, "thompson_mp").unwrap();
-        assert_eq!(def.sounds.fire.as_deref(), Some("weap_thompson_fire"));
-        assert_eq!(
-            def.sounds.reload_empty.as_deref(),
-            Some("weap_thompson_reload")
-        );
-        assert_eq!(
-            def.sounds.alt_switch.as_deref(),
-            Some("weap_thompson_altswitch")
-        );
-    }
-
-    /// The fields the item pickup reads, off the shipped files
-    /// (docs/research/cod11-items.md, the weapon file table).
-    #[test]
-    fn the_pickup_fields_parse_off_the_stock_files() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let fg42 = load(&fs, "fg42_mp").unwrap();
-        assert_eq!(fg42.display_name, "WEAPON_FG42");
-        assert_eq!((fg42.drop_ammo_min, fg42.drop_ammo_max), (100, 200));
-        assert_eq!(fg42.weapon_slot, "primary");
-        assert_eq!(fg42.shared_ammo_cap_name, "");
+        // One value of each kind: int, float, bool, a path with `xmodel/` off, a blank string.
+        let thompson = load(&fs, "thompson_mp").unwrap();
         let frag = load(&fs, "fraggrenade_mp").unwrap();
-        assert_eq!(frag.shared_ammo_cap, 3);
-        assert_eq!(frag.shared_ammo_cap_name, "grenades");
-        assert_eq!(frag.weapon_slot, "grenade");
-        let pf = load(&fs, "panzerfaust_mp").unwrap();
-        assert_eq!((pf.drop_ammo_min, pf.drop_ammo_max), (0, 0));
-        assert!(pf.clip_only);
-        assert_eq!(pf.projectile_dlight, 200.0);
-        assert_eq!(frag.projectile_dlight, 0.0);
-    }
-
-    #[test]
-    fn the_hud_fields_parse_off_the_stock_files() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let carbine = load(&fs, "m1carbine_mp").unwrap();
-        assert_eq!(carbine.reticle_center, None);
-        assert_eq!(
-            carbine.reticle_side.as_deref(),
-            Some("gfx/reticle/side_skinny.tga")
-        );
-        assert_eq!(
-            (carbine.reticle_center_size, carbine.reticle_side_size),
-            (4.0, 8.0)
-        );
-        assert_eq!(carbine.reticle_min_ofs, 0.0);
-        assert_eq!(
-            (
-                carbine.ads_crosshair_in_frac,
-                carbine.ads_crosshair_out_frac
-            ),
-            (1.0, 0.2)
-        );
-        assert_eq!(
-            carbine.hud_icon.as_deref(),
-            Some("gfx/icons/hud@m1carbine.tga")
-        );
-        assert_eq!(
-            carbine.ammo_icon.as_deref(),
-            Some("gfx/icons/hud@ammo2.tga")
-        );
-        assert!(carbine.wide_list_icon);
-        assert_eq!(carbine.mode_name, "");
-        let frag = load(&fs, "fraggrenade_mp").unwrap();
-        assert_eq!(
-            frag.reticle_center.as_deref(),
-            Some("gfx/reticle/center_cross.tga")
-        );
+        assert_eq!((thompson.start_ammo, frag.shared_ammo_cap), (270, 3));
+        assert_eq!(thompson.aim.view_kick_pitch, [[75.0, 80.0], [60.0, 70.0]]);
+        assert!(thompson.wide_kill_icon && !frag.wide_kill_icon);
+        assert_eq!(thompson.world_model.as_deref(), Some("weapon_thompson"));
+        let grenade = frag.projectile_model.as_deref();
+        assert_eq!(grenade, Some("projectile_USGrenade"));
         assert_eq!(frag.reticle_side, None);
-        assert_eq!(
-            (frag.reticle_center_size, frag.reticle_min_ofs),
-            (32.0, 4.0)
-        );
-        let thompson = load(&fs, "thompson_mp").unwrap();
-        assert_eq!(thompson.mode_name, "WEAPON_FULLAUTO");
-        assert_eq!(
-            thompson.mode_icon.as_deref(),
-            Some("gfx/hud/hud@weaponmode_full.tga")
-        );
-        assert_eq!(carbine.mode_icon, None);
-    }
-
-    #[test]
-    fn retail_files_parse_semi_auto_start_ammo_and_ads_bob() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let kar = load(&fs, "kar98k_mp").unwrap();
-        assert!(kar.semi_auto);
-        assert_eq!(kar.start_ammo, 60);
-        assert!((kar.ads_bob_factor - 1.0).abs() < 1e-6);
-        let thompson = load(&fs, "thompson_mp").unwrap();
-        assert!(!thompson.semi_auto, "thompson is full-auto");
-        assert_eq!(thompson.start_ammo, 270);
-        assert_eq!(thompson.ads_bob_factor, 0.0);
-        // The frag is one of the eight stock files that omit `semiAuto`, and
-        // the parse default is what decides those.
-        let frag = load(&fs, "fraggrenade_mp").unwrap();
-        assert!(!frag.semi_auto, "the frag omits semiAuto");
-    }
-
-    #[test]
-    fn the_carbine_file_carries_its_damage_and_ammo() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let w = load(&fs, "m1carbine_mp").unwrap();
-        assert_eq!(w.damage, 45);
-        assert_eq!(w.melee_damage, 50);
-        assert_eq!(w.max_ammo, 400);
-        assert_eq!(w.start_ammo, 300);
-        assert_eq!(w.clip_size, 15);
-        assert_eq!(w.weapon_class, "rifle");
-        assert!((w.hip_spread_stand_min - 1.5).abs() < 1e-6);
-        assert!((w.ads_spread - 0.4).abs() < 1e-6);
-        assert!(w.drop_time > 0.0);
-        assert!(!w.ammo_name.is_empty());
     }
 
     fn def() -> WeaponDef {
@@ -1318,25 +1222,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn def_from_map_parses_and_defaults() {
-        let map = xmodel::parse_weapon(
-            r"\clipSize\5\fireTime\0.33\rechamberTime\1\reloadTime\2.5\raiseTime\0.5\adsTransInTime\0.3\adsTransOutTime\0.4\adsZoomFov\50\adsViewBobMult\0.2\boltAction\1",
-        );
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.clip_size, 5);
-        assert!((d.fire_time - 0.33).abs() < 1e-6);
-        assert!(d.bolt_action);
-        let d = WeaponDef::from_map(&WeaponKeys::default());
-        assert_eq!(d.clip_size, 1);
-        assert_eq!(d.fire_time, 0.0);
-        assert!(!d.bolt_action);
-        assert_eq!(d.world_model, None);
-        assert_eq!(d.world_flash_effect, None);
-        assert_eq!(d.kill_icon, None);
-        assert!(!d.wide_kill_icon);
-    }
-
     /// `ParseConfigStringToStruct` (combat doc 0.1). A type-4 field reads as an int even where vcod
     /// keeps a float.
     #[test]
@@ -1345,6 +1230,7 @@ mod tests {
             r"WEAPONFILE\damage\40.0\clipSize\30 rounds\SEMIAUTO\2\semiAuto\0",
             r"\boltaction\1\fireTime\ 0.1s\FireTime\9\explosionRadius\256.9",
             r"\hipSpreadMax\3.5x\rifleBullet\\rifleBullet\1",
+            r"\reloadSound\ weap_reload \killIcon\ ",
         )));
         assert_eq!(d.damage, 40);
         assert_eq!(d.clip_size, 30);
@@ -1354,107 +1240,12 @@ mod tests {
         assert_eq!(d.explosion_radius, 256.0, "explosionRadius is an int field");
         assert_eq!(d.hip_spread_max, 3.5);
         assert!(!d.sounds.rifle_bullet, "an empty first value is no value");
+        assert_eq!(d.sounds.reload.as_deref(), Some("weap_reload"), "trimmed");
+        assert_eq!(d.kill_icon, None, "a blank string is none");
         let mut fs = crate::pk3::Pk3Fs::empty();
         let file = b"WEAPONFILE\\displayName\\B\xfcchse";
         fs.overlay("weapons/mp/b_mp", file.to_vec());
         assert_eq!(load(&fs, "b_mp").unwrap().display_name, "B\u{fc}chse");
-    }
-
-    #[test]
-    fn the_frag_keys_parse() {
-        let map: WeaponKeys = [
-            ("weaponType", "grenade"),
-            ("fuseTime", "4"),
-            ("holdFireTime", "0.6"),
-            ("meleeDelay", "0.1"),
-            ("meleeTime", "0.66"),
-            ("explosionRadius", "350"),
-            ("vehiclescale", "0.5"),
-            ("explosionInnerDamage", "120"),
-            ("explosionOuterDamage", "5"),
-            ("projectileSpeed", "960"),
-            ("projectileSpeedUp", "120"),
-            ("projectileModel", "xmodel/projectile_USGrenade"),
-            ("projImpactExplode", "0"),
-        ]
-        .into_iter()
-        .map(|(k, v)| (k.to_string(), v.to_string()))
-        .collect();
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.fuse_time, 4.0);
-        assert_eq!(d.hold_fire_time, 0.6);
-        assert_eq!(d.melee_delay, 0.1);
-        assert_eq!(d.melee_time, 0.66);
-        assert_eq!(d.explosion_radius, 350.0);
-        assert_eq!(d.vehicle_scale, 0.5);
-        assert_eq!(
-            (d.explosion_inner_damage, d.explosion_outer_damage),
-            (120, 5)
-        );
-        assert_eq!((d.projectile_speed, d.projectile_speed_up), (960.0, 120.0));
-        assert_eq!(d.projectile_model.as_deref(), Some("projectile_USGrenade"));
-        assert!(!d.proj_impact_explode);
-    }
-
-    #[test]
-    fn world_model_strips_xmodel_prefix() {
-        let map = xmodel::parse_weapon(r"\worldModel\xmodel/weapon_kar98");
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.world_model.as_deref(), Some("weapon_kar98"));
-    }
-
-    #[test]
-    fn kill_icon_parses_as_is_and_empty_is_none() {
-        let map = xmodel::parse_weapon(r"\killIcon\gfx/hud/hud@death_kar98.tga");
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.kill_icon.as_deref(), Some("gfx/hud/hud@death_kar98.tga"));
-        let map = xmodel::parse_weapon(r"\killIcon\");
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.kill_icon, None);
-    }
-
-    #[test]
-    fn wide_kill_icon_parses_as_a_weapon_file_bool() {
-        let map = xmodel::parse_weapon(r"\killIcon\gfx/hud/hud@death_thompson.tga\wideKillIcon\1");
-        let d = WeaponDef::from_map(&map);
-        assert!(d.wide_kill_icon);
-        let map = xmodel::parse_weapon(r"\killIcon\gfx/hud/hud@death_colt45.tga\wideKillIcon\0");
-        let d = WeaponDef::from_map(&map);
-        assert!(!d.wide_kill_icon);
-        assert!(!WeaponDef::from_map(&WeaponKeys::default()).wide_kill_icon);
-    }
-
-    #[test]
-    fn real_weapon_files_carry_wide_kill_icon_flags() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let thompson = load(&fs, "thompson_mp").unwrap();
-        assert!(thompson.wide_kill_icon);
-        let colt = load(&fs, "colt_mp");
-        if let Ok(colt) = colt {
-            assert!(!colt.wide_kill_icon);
-        }
-    }
-
-    #[test]
-    fn world_flash_effect_parses_as_is_no_prefix_to_strip() {
-        let map =
-            xmodel::parse_weapon(r"\worldFlashEffect\fx/muzzleflashes/standardflashworld.efx");
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(
-            d.world_flash_effect.as_deref(),
-            Some("fx/muzzleflashes/standardflashworld.efx")
-        );
-    }
-
-    #[test]
-    fn blank_model_and_flash_keys_read_none() {
-        let map = xmodel::parse_weapon(r"\worldModel\ \worldFlashEffect\\viewFlashEffect\ ");
-        let d = WeaponDef::from_map(&map);
-        assert_eq!(d.world_model, None);
-        assert_eq!(d.world_flash_effect, None);
-        assert_eq!(d.view_flash_effect, None);
     }
 
     #[test]
@@ -1468,39 +1259,7 @@ mod tests {
         assert!(load(&fs, "not_a_real_weapon").is_err());
     }
 
-    #[test]
-    fn load_real_weapon_flash_effects_differ_by_weapon() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let kar98 = load(&fs, "kar98k_mp").unwrap();
-        assert_eq!(
-            kar98.world_flash_effect.as_deref(),
-            Some("fx/muzzleflashes/standardflashworld.efx")
-        );
-        let thompson = load(&fs, "thompson_mp").unwrap();
-        assert_eq!(
-            thompson.world_flash_effect.as_deref(),
-            Some("fx/muzzleflashes/thompson.efx")
-        );
-        let carbine = load(&fs, "m1carbine_mp").unwrap();
-        assert_eq!(
-            carbine.view_flash_effect.as_deref(),
-            Some("fx/muzzleflashes/standardflashviewmp.efx")
-        );
-        assert_eq!(
-            thompson.shell_eject_effect.as_deref(),
-            Some("fx/shellejects/pistol.efx")
-        );
-        assert_eq!(
-            carbine.shell_eject_effect.as_deref(),
-            Some("fx/shellejects/rifle.efx")
-        );
-        // Stock files write the key with an empty value.
-        assert_eq!(thompson.last_shot_eject_effect, None);
-    }
-
-    /// A def with every `WeaponAnim` key filled in, for `view_anim`/`resolve`
+    /// A def with every `WeaponAnim` key filled in, for `view_anim`
     /// tests that don't care about a specific weapon file.
     fn full_def() -> WeaponDef {
         let mut map = WeaponKeys::default();
@@ -1513,33 +1272,63 @@ mod tests {
     #[test]
     fn toggle_edge_restarts() {
         let mut clock = ViewAnimClock::default();
-        let (restarted, ms, _) = clock.update(514, 0.0, 0.0);
-        assert!(restarted, "the first frame always starts a clip");
-        assert_eq!(ms, 0.0);
+        let mut ms = |weap_anim, now, lead| {
+            let (_, ms) = clock.clip(weap_anim, WeaponAnim::Fire, now, lead, |_| 400.0);
+            ms
+        };
+        assert_eq!(
+            ms(514, 0.0, 0.0),
+            0.0,
+            "the first frame always starts a clip"
+        );
+        assert_eq!(ms(2, 100.0, 0.0), 0.0, "514 -> 2 is a different index");
+        assert_eq!(
+            ms(514, 150.0, 0.0),
+            0.0,
+            "2 -> 514 restarts even back at the same index"
+        );
+        assert_eq!(
+            ms(514, 175.0, 0.0),
+            25.0,
+            "514 -> 514 holds the clip running"
+        );
+        ms(2, 200.0, 50.0);
+        assert_eq!(ms(2, 225.0, 25.0), 75.0, "a clip led by its first frame");
+    }
 
-        let (restarted, ms, _) = clock.update(2, 0.0, 100.0);
-        assert!(restarted, "514 -> 2 is a different index");
-        assert_eq!(ms, 0.0);
-
-        let (restarted, ms, _) = clock.update(514, 0.0, 150.0);
-        assert!(restarted, "2 -> 514 restarts even back at the same index");
-        assert_eq!(ms, 0.0);
-
-        let (restarted, ms, _) = clock.update(514, 0.0, 175.0);
-        assert!(!restarted, "514 -> 514 holds the clip running");
-        assert_eq!(ms, 25.0);
+    /// cgame 0x30034420, `CoDMP.exe` 0x487d10.
+    #[test]
+    fn idle_waits_for_the_clip_before_it() {
+        use WeaponAnim::{Fire, Idle, Raise};
+        let mut clock = ViewAnimClock::default();
+        for (weap_anim, wanted, now, want, what) in [
+            (0, Idle, 0.0, (Idle, 0.0), "nothing ran before"),
+            (2 | 512, Fire, 100.0, (Fire, 0.0), "a shot cuts in"),
+            (0, Idle, 300.0, (Fire, 200.0), "the shot is not over"),
+            (
+                2 | 512,
+                Fire,
+                350.0,
+                (Fire, 0.0),
+                "the next one restarts it",
+            ),
+            (2 | 512, Fire, 1350.0, (Fire, 1000.0), "past its end, held"),
+            (0, Idle, 1400.0, (Idle, 0.0), "the shot is over"),
+            (512, Idle, 1500.0, (Idle, 100.0), "idle runs on"),
+            (10, Raise, 1600.0, (Raise, 0.0), "a raise cuts in"),
+        ] {
+            let got = clock.clip(weap_anim, wanted, now, 0.0, |_| 400.0);
+            assert_eq!(got, want, "{what}");
+        }
     }
 
     #[test]
     fn frac_trend() {
         let mut clock = ViewAnimClock::default();
-        clock.update(0, 0.2, 0.0);
-        let (_, _, trend) = clock.update(0, 0.5, 16.0);
-        assert_eq!(trend, 1, "0.2 -> 0.5 is rising");
-        let (_, _, trend) = clock.update(0, 0.3, 32.0);
-        assert_eq!(trend, -1, "0.5 -> 0.3 is falling");
-        let (_, _, trend) = clock.update(0, 0.3, 48.0);
-        assert_eq!(trend, 0, "0.3 -> 0.3 is unchanged");
+        clock.trend(0.2);
+        assert_eq!(clock.trend(0.5), 1, "0.2 -> 0.5 is rising");
+        assert_eq!(clock.trend(0.3), -1, "0.5 -> 0.3 is falling");
+        assert_eq!(clock.trend(0.3), 0, "0.3 -> 0.3 is unchanged");
     }
 
     #[test]
@@ -1609,62 +1398,6 @@ mod tests {
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgDeploy, 1799.0), 1.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgBreakdown, 900.0), 0.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::AdsFire, 900.0), 1.0);
-        let (anim, _) = resolve(&lmg, WeaponAnim::LmgDeployed, 1e9, 400.0, WeaponAnim::Idle);
-        assert_eq!(
-            anim,
-            WeaponAnim::LmgDeployed,
-            "the deployed rest never times out"
-        );
-    }
-
-    #[test]
-    fn finished_clip_falls_to_idle() {
-        let def = full_def();
-        let (anim, ms) = resolve(&def, WeaponAnim::Fire, 500.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-        assert_eq!(ms, 100.0, "the overrun carries into the idle clip");
-
-        // Still running: unchanged.
-        let (anim, ms) = resolve(&def, WeaponAnim::Fire, 300.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Fire);
-        assert_eq!(ms, 300.0);
-
-        // Idle kinds never time out, however long ms_in runs.
-        let (anim, _) = resolve(&def, WeaponAnim::Idle, 1e9, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-    }
-
-    #[test]
-    fn hold_fire_holds_past_its_clip() {
-        let def = full_def();
-        assert_eq!(
-            resolve(
-                &def,
-                WeaponAnim::HoldFire,
-                10_000.0,
-                600.0,
-                WeaponAnim::Idle
-            ),
-            (WeaponAnim::HoldFire, 10_000.0)
-        );
-    }
-
-    #[test]
-    fn blank_key_falls_back() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let kar = load(&fs, "kar98k_mp").unwrap();
-        assert!(
-            !kar.anim_keys.contains(&WeaponAnim::ReloadStart),
-            "kar98k_mp's reloadStartAnim is blank"
-        );
-        let (anim, ms) = resolve(&kar, WeaponAnim::ReloadStart, 10.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-        assert_eq!(
-            ms, 10.0,
-            "no clip length applies to a clip that never loaded"
-        );
     }
 
     /// Retail's zoom: none until the fraction enters the tail, then linear

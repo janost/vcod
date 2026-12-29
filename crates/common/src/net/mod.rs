@@ -1,5 +1,6 @@
 //! CoD1's network client (1.1, 1.5 and United Offensive), headless: play,
-//! demos, UDP and HTTP downloads. Wire reference: docs/protocol-1.1.md.
+//! demos, UDP and HTTP downloads, beside what every game's wire shares ([`wire`]). Wire reference:
+//! docs/protocol-1.1.md.
 
 pub mod capture;
 pub mod cdkey;
@@ -28,7 +29,7 @@ pub mod netsim;
 pub mod protocol;
 pub mod ps_arrays;
 pub mod server_cache;
-pub use protocol::{CS_FOG_V1, FogParams};
+pub use protocol::FogParams;
 pub mod snapshot;
 pub mod thread_clock;
 pub mod trajectory;
@@ -44,8 +45,8 @@ use gamestate::Gamestate;
 use huffman::Huffman;
 use msg::{
     CLC_BITS, CLC_CLIENT_COMMAND, CLC_EOF, CLC_MOVE, CLC_MOVE_NO_DELTA, MsgReader, MsgWriter,
-    NULL_USERCMD, SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT,
-    UserCmd, write_delta_usercmd_in,
+    SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT, UserCmd,
+    write_usercmd,
 };
 use netchan::Netchan;
 use protocol::{Cod1Wire, PROTOCOL_V1};
@@ -292,9 +293,8 @@ struct Recording {
     writer: demo::DemoWriter<Box<dyn std::io::Write + Send>>,
     /// `clc.demoName` (0x15eefc0): the name `record` was given or chose.
     name: String,
-    /// `clc.demowaiting` (0x15ef008): nothing is written until a snapshot
-    /// that deltas from no frame, which the cmds ask for meanwhile.
-    waiting: bool,
+    /// `clc.demowaiting` (0x15ef008).
+    wait: demo::DemoWait,
 }
 
 /// The userinfo keys the client's cvars drive (`name`, `rate`, `snaps`,
@@ -314,11 +314,7 @@ impl Userinfo {
     /// Every value without `\`, `;`, `"` and the control characters, which
     /// would break the info string or the command that carries it.
     pub fn cleaned(&self) -> Self {
-        let clean = |v: &str| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"') && !c.is_ascii_control())
-                .collect()
-        };
+        let clean = connectionless::info_value;
         Userinfo {
             name: clean(&self.name),
             rate: clean(&self.rate),
@@ -393,15 +389,13 @@ pub struct NetClient<T: Transport> {
     netchan: Netchan,
     pub meter: meter::NetMeter,
 
+    /// The level's, its configstrings kept up to date by the server's commands.
     gamestate: Option<Gamestate>,
     snapshots: SnapshotRing,
-    configstrings: Vec<String>,
     /// `bigConfigString`: the index and value of an `x`..`z` update being
     /// put together.
     configstring_join: ConfigstringJoin,
     server_id: i32,
-    checksum_feed: i32,
-    client_num: i32,
     /// Highest serverCommand sequence executed; the `reliableAcknowledge` we send.
     command_sequence: i32,
     /// Cursor for [`NetClient::take_server_commands`]; `None` until its first
@@ -411,9 +405,6 @@ pub struct NetClient<T: Transport> {
     /// Server clock estimate and the pump time it was taken.
     server_time: Msec,
     server_time_at: Instant,
-
-    /// The last usercmd put on the wire, cleared at every gamestate.
-    last_sent_cmd: UserCmd,
 
     // Timers, all measured against the `now` handed to `pump_at`.
     now: Instant,
@@ -498,22 +489,6 @@ struct WwwDownload {
     want: Option<i32>,
 }
 
-/// The fields after block -1: the URL (`sv_wwwBaseURL/<pak>`), the size, the flags
-/// (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
-#[derive(Debug, PartialEq, Eq)]
-struct WwwRedirect {
-    url: String,
-    size: i32,
-    flags: i32,
-}
-
-fn read_www_redirect(r: &mut MsgReader) -> WwwRedirect {
-    let url = r.read_string();
-    let size = r.read_long();
-    let flags = r.read_long();
-    WwwRedirect { url, size, flags }
-}
-
 impl NetClient<UdpTransport> {
     pub fn connect(addr: &str) -> anyhow::Result<Self> {
         let transport = UdpTransport::connect(addr)?;
@@ -553,10 +528,7 @@ impl<T: Transport> NetClient<T> {
         proto: &'static Cod1Wire,
     ) -> Self {
         let mut c = Self::idle(transport, now, qport, proto);
-        c.send_getchallenge();
-        c.state = NetState::Challenging;
-        c.tries = 1;
-        c.last_send = now;
+        c.begin_handshake();
         c
     }
 
@@ -586,16 +558,12 @@ impl<T: Transport> NetClient<T> {
             meter: Default::default(),
             gamestate: None,
             snapshots: SnapshotRing::new(),
-            configstrings: vec![String::new(); proto.transport.max_configstrings],
             configstring_join: ConfigstringJoin::default(),
             server_id: 0,
-            checksum_feed: 0,
-            client_num: 0,
             command_sequence: 0,
             commands_taken: None,
             server_time: Msec::ZERO,
             server_time_at: now,
-            last_sent_cmd: NULL_USERCMD,
             now,
             tries: 0,
             last_send: now,
@@ -705,11 +673,10 @@ impl<T: Transport> NetClient<T> {
             anyhow::bail!("You must be in a level to record.");
         };
         let now = Gamestate {
-            configstrings: self.configstrings.clone(),
+            configstrings: gs.configstrings.clone(),
             baselines: gs.baselines.clone(),
-            client_num: self.client_num,
-            checksum_feed: self.checksum_feed,
             server_command_sequence: self.command_sequence,
+            ..*gs
         };
         let msg = demo::gamestate_message(
             self.proto,
@@ -722,7 +689,7 @@ impl<T: Transport> NetClient<T> {
         self.recording = Some(Recording {
             writer,
             name: name.to_string(),
-            waiting: true,
+            wait: demo::DemoWait::default(),
         });
         Ok(())
     }
@@ -779,11 +746,12 @@ impl<T: Transport> NetClient<T> {
         self.last_snapshot.elapsed()
     }
     pub fn configstring(&self, i: usize) -> &str {
-        self.configstrings.get(i).map(String::as_str).unwrap_or("")
+        self.configstrings().get(i).map_or("", String::as_str)
     }
 
+    /// Empty before the first gamestate.
     pub fn configstrings(&self) -> &[String] {
-        &self.configstrings
+        self.gamestate.as_ref().map_or(&[], |g| &g.configstrings)
     }
 
     pub fn server_id(&self) -> i32 {
@@ -1040,6 +1008,13 @@ impl<T: Transport> NetClient<T> {
         c.set_userinfo(info);
         c.listen = listen;
         c
+    }
+
+    fn begin_handshake(&mut self) {
+        self.send_getchallenge();
+        self.state = NetState::Challenging;
+        self.tries = 1;
+        self.last_send = self.now;
     }
 
     /// `CL_CheckForResend`'s challenge (CoDMP.exe 0x4105b5): the key goes to the authorize server
@@ -1324,11 +1299,7 @@ impl<T: Transport> NetClient<T> {
                 );
                 self.proto = proto;
                 self.proto_switched = true;
-                self.configstrings = vec![String::new(); proto.transport.max_configstrings];
-                self.send_getchallenge();
-                self.state = NetState::Challenging;
-                self.tries = 1;
-                self.last_send = self.now;
+                self.begin_handshake();
             }
             // A refused connect; CoDMP.exe 0x410e41 localizes the reason
             // (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
@@ -1415,14 +1386,18 @@ impl<T: Transport> NetClient<T> {
                 }
                 SVC_SNAPSHOT => {
                     match self.snapshots.parse_into(&mut r, self.proto, message_num) {
-                        // `CL_ParseSnapshot` ends the demo's wait on a frame
-                        // that deltas from nothing (CoDMP.exe 0x415c5f).
-                        Ok(s) if s.delta_num <= 0 => {
+                        Ok(Some(s)) => {
+                            self.server_time = s.server_time;
+                            self.server_time_at = self.now;
+                            let ran = s.ps.get(self.proto, PsField::CommandTime);
+                            self.meter.snapshot(ran, self.now);
+                            // `CL_ParseSnapshot` (CoDMP.exe 0x415c5f).
                             if let Some(rec) = &mut self.recording {
-                                rec.waiting = false;
+                                let base = (s.delta_num > 0).then_some(s.delta_num);
+                                rec.wait.snapshot(message_num as i32, base);
                             }
                         }
-                        Ok(_) => {}
+                        Ok(None) => {}
                         Err(e) => {
                             // Drop this frame; a later keyframe recovers.
                             log::warn!("snapshot {message_num} parse failed: {e}");
@@ -1431,12 +1406,6 @@ impl<T: Transport> NetClient<T> {
                     }
                     has_snapshot = true;
                     self.last_snapshot = self.now;
-                    if let Some(s) = self.snapshots.newest() {
-                        self.server_time = s.server_time;
-                        self.server_time_at = self.now;
-                        let ran = s.ps.get(self.proto, PsField::CommandTime);
-                        self.meter.snapshot(ran, self.now);
-                    }
                 }
                 SVC_EOF => break,
                 SVC_DOWNLOAD => match self.parse_download(&mut r) {
@@ -1464,7 +1433,7 @@ impl<T: Transport> NetClient<T> {
         // `CL_PacketEvent` writes the message once it is parsed (CoDMP.exe
         // 0x41110e).
         if let Some(rec) = &mut self.recording
-            && !rec.waiting
+            && !rec.wait.waiting()
             && let Err(e) = rec.writer.write_message(message_num, msg)
         {
             log::warn!("demo: write failed, recording stopped: {e}");
@@ -1579,7 +1548,8 @@ impl<T: Transport> NetClient<T> {
     /// 1.5 CoDMP.exe 0x417d80 and 0x417b10). The server repeats it every frame until `wwwdl ack`
     /// lands.
     fn parse_www_redirect(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
-        let WwwRedirect { url, size, flags } = read_www_redirect(r);
+        // The URL is `sv_wwwBaseURL/<pak>` (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
+        let (url, size, flags) = (r.read_string(), r.read_long(), r.read_long());
         if r.is_overflowed() {
             self.drop(JoinError::BadData("truncated download redirect".into()));
             return Err(());
@@ -1753,36 +1723,26 @@ impl<T: Transport> NetClient<T> {
         self.netchan = Netchan::with_params(self.qport, 0, self.proto.transport.netchan);
         self.gamestate = None;
         self.snapshots.clear();
-        self.configstrings = vec![String::new(); self.proto.transport.max_configstrings];
         self.configstring_join = ConfigstringJoin::default();
         self.server_id = 0;
         self.command_sequence = 0;
         self.commands_taken = None;
-        self.last_sent_cmd = NULL_USERCMD;
         self.last_packet = None;
         self.handshake_print = None;
         self.stopdl_sent = false;
-        self.send_getchallenge();
-        self.state = NetState::Challenging;
-        self.tries = 1;
-        self.last_send = self.now;
+        self.begin_handshake();
     }
 
     fn on_gamestate(&mut self, gs: Gamestate) {
-        self.configstrings = gs.configstrings.clone();
         self.configstring_join = ConfigstringJoin::default();
         self.snapshots.clear();
         self.snapshots.set_baselines(gs.baselines.clone());
         self.server_id = server_id_from_gamestate(&gs);
-        self.checksum_feed = gs.checksum_feed;
-        self.client_num = gs.client_num;
         self.command_sequence = gs.server_command_sequence;
         // The sequence jumps to the server's, past ring slots this client never
         // wrote; replanting the cursor keeps those out of the drain.
         self.commands_taken = None;
         self.gamestate = Some(gs);
-        // A map change re-sends the gamestate on the live netchan.
-        self.last_sent_cmd = NULL_USERCMD;
         self.state = NetState::Active;
         self.last_snapshot = self.now;
         // A gamestate resent after a failed www transfer only re-asks for
@@ -1855,14 +1815,15 @@ impl<T: Transport> NetClient<T> {
     /// A configstring update; a trailing newline is the line terminator,
     /// not part of the value.
     fn apply_configstring(&mut self, i: usize, text: &str) {
-        let Some(slot) = self.configstrings.get_mut(i) else {
+        let live = self.gamestate.as_mut().map(|g| &mut g.configstrings);
+        let Some(slot) = live.and_then(|cs| cs.get_mut(i)) else {
             return;
         };
         *slot = text.trim_end_matches('\n').to_string();
         if i == 1 {
             // The server drops messages that carry the old sv_serverid (docs/protocol-1.1.md,
             // "map_restart and sv_serverid").
-            self.server_id = server_id_from_systeminfo(&self.configstrings[1]);
+            self.server_id = server_id_from_systeminfo(self.configstring(1));
         }
         self.events.push(NetEvent::ConfigstringChanged(i));
     }
@@ -1891,9 +1852,6 @@ impl<T: Transport> NetClient<T> {
         }
         self.meter
             .sent(cmds.last().map(|c| c.server_time), self.now);
-        if let Some(to) = cmds.last() {
-            self.last_sent_cmd = *to;
-        }
         Ok(())
     }
 
@@ -1904,7 +1862,7 @@ impl<T: Transport> NetClient<T> {
 
     /// The op block of [`Self::transmit`].
     fn message_ops(&self, cmds: &[UserCmd], message_ack: i32, reliable_ack: i32) -> Vec<u8> {
-        let mut w = MsgWriter::new(&self.huff);
+        let mut w = MsgWriter::new();
         // `reliable_acknowledge` comes off the wire; an all-ones ack must not
         // overflow the add.
         let from = self.netchan.reliable_acknowledge.wrapping_add(1);
@@ -1920,7 +1878,7 @@ impl<T: Transport> NetClient<T> {
             let key = self.usercmd_key(message_ack, reliable_ack);
             // Asks for a full frame: the acked message held no valid one to delta from, or a
             // recording waits (CoDMP.exe 0x40bc44..0x40bc6f, cod11-demos.md 4).
-            let waiting = self.recording.as_ref().is_some_and(|r| r.waiting);
+            let waiting = self.recording.as_ref().is_some_and(|r| r.wait.waiting());
             let acked_valid = self.snapshots.get(self.netchan.incoming_sequence).is_some();
             let clc = if acked_valid && !waiting {
                 CLC_MOVE
@@ -1929,10 +1887,8 @@ impl<T: Transport> NetClient<T> {
             };
             w.write_bits(clc, CLC_BITS);
             w.write_byte(cmds.len() as u8);
-            let mut from = self.last_sent_cmd;
             for to in cmds {
-                write_delta_usercmd_in(&mut w, self.proto, key, &from, to);
-                from = *to;
+                write_usercmd(&mut w, self.proto, key, to);
             }
         }
         w.write_bits(CLC_EOF, CLC_BITS);
@@ -1943,7 +1899,8 @@ impl<T: Transport> NetClient<T> {
     fn usercmd_key(&self, message_ack: i32, reliable_ack: i32) -> i32 {
         let slot = reliable_ack as usize & (self.netchan.server_commands.len() - 1);
         let cmd = &self.netchan.server_commands[slot];
-        self.checksum_feed ^ message_ack ^ com_hash_key(cmd, 32)
+        let feed = self.gamestate.as_ref().map_or(0, |g| g.checksum_feed);
+        feed ^ message_ack ^ com_hash_key(cmd, 32)
     }
 
     /// The server's clock, extrapolated from the last snapshot's `server_time`
@@ -2075,18 +2032,34 @@ mod tests {
         connectionless::parse_oob(pkt).map(|(c, _)| c.to_string())
     }
 
-    #[test]
-    fn connect_sends_getchallenge() {
-        let t0 = Instant::now();
-        let c = NetClient::start(FakeTransport::default(), t0);
-        assert_eq!(c.state(), NetState::Challenging);
-        assert_eq!(last_oob(&c.transport).as_deref(), Some("getchallenge"));
+    /// A client that answered the challenge, 100, and sent `connect`.
+    fn joining(t0: Instant) -> NetClient<FakeTransport> {
+        let mut c = NetClient::start(FakeTransport::default(), t0);
+        c.transport
+            .incoming
+            .push_back(oob("challengeResponse", " 100"));
+        c.pump_at(t0);
+        c
+    }
+
+    /// The fixture gamestate at sequence 100, the challenge, so the netchan decode is a no-op.
+    fn active_client(t0: Instant) -> NetClient<FakeTransport> {
+        let mut c = joining(t0);
+        c.transport.incoming.push_back(oob("connectResponse", ""));
+        c.pump_at(t0);
+        let gs = crate::testing::fixture("net/gamestate.bin");
+        c.transport.incoming.push_back(server_packet(100, &gs));
+        c.pump_at(t0);
+        assert_eq!(c.state(), NetState::Active);
+        c
     }
 
     #[test]
     fn challenge_resends_after_two_seconds_then_drops() {
         let t0 = Instant::now();
         let mut c = NetClient::start(FakeTransport::default(), t0);
+        assert_eq!(c.state(), NetState::Challenging);
+        assert_eq!(last_oob(&c.transport).as_deref(), Some("getchallenge"));
         assert_eq!(c.transport.sent.len(), 1);
         c.pump_at(t0 + Duration::from_millis(1900));
         assert_eq!(c.transport.sent.len(), 1);
@@ -2123,14 +2096,8 @@ mod tests {
     fn gamestate_fixture_drives_to_active() {
         let gs = crate::testing::fixture("net/gamestate.bin");
         let seq = 100u32;
-        let challenge = seq as i32; // challenge ^ sequence == 0
-
         let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", &format!(" {challenge}")));
-        c.pump_at(t0);
+        let mut c = joining(t0);
         c.transport.incoming.push_back(oob("connectResponse", ""));
         c.pump_at(t0);
         assert_eq!(c.state(), NetState::LoadingGamestate);
@@ -2149,18 +2116,8 @@ mod tests {
     fn a_gamestate_while_active_reloads() {
         let gs = crate::testing::fixture("net/gamestate.bin");
         let seq = 100u32;
-        let challenge = seq as i32;
         let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", &format!(" {challenge}")));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(oob("connectResponse", ""));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(server_packet(seq, &gs));
-        c.pump_at(t0);
-        assert_eq!(c.state(), NetState::Active);
+        let mut c = active_client(t0);
         // A map switch: the same gamestate, one sequence later. +256 keeps the scramble seed's low
         // byte zero, so the decode stays a no-op.
         c.transport
@@ -2194,12 +2151,8 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         for state in [NetState::LoadingGamestate, NetState::Active] {
             let mut now = Instant::now();
-            let mut c = NetClient::start(FakeTransport::default(), now);
+            let mut c = joining(now);
             let mut seq = 100u32;
-            c.transport
-                .incoming
-                .push_back(oob("challengeResponse", &format!(" {seq}")));
-            c.pump_at(now);
             c.transport.incoming.push_back(oob("connectResponse", ""));
             c.pump_at(now);
             if state == NetState::Active {
@@ -2243,19 +2196,7 @@ mod tests {
 
     #[test]
     fn max_ack_does_not_overflow_send() {
-        let gs = crate::testing::fixture("net/gamestate.bin");
-        let seq = 100u32;
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", &format!(" {seq}")));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(oob("connectResponse", ""));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(server_packet(seq, &gs));
-        c.pump_at(t0);
-        assert_eq!(c.state(), NetState::Active);
+        let mut c = active_client(Instant::now());
 
         c.handle_message(&[0xff, 0xff, 0xff, 0xff]);
         assert_eq!(c.netchan.reliable_acknowledge, u32::MAX);
@@ -2264,26 +2205,9 @@ mod tests {
         c.send_message(&[]);
     }
 
-    fn active_client() -> NetClient<FakeTransport> {
-        let gs = crate::testing::fixture("net/gamestate.bin");
-        let seq = 100u32;
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", &format!(" {seq}")));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(oob("connectResponse", ""));
-        c.pump_at(t0);
-        c.transport.incoming.push_back(server_packet(seq, &gs));
-        c.pump_at(t0);
-        assert_eq!(c.state(), NetState::Active);
-        c
-    }
-
     #[test]
     fn a_print_while_connected_is_printed() {
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.send_oob(b"\xff\xff\xff\xffrcon pw status\0");
         assert_eq!(
             c.transport.sent.last().map(Vec::as_slice),
@@ -2299,11 +2223,11 @@ mod tests {
     /// `[u32 reliableAck=0][compressed ops]`, the ops written by `f` plus `svc_EOF`.
     fn ops_message(f: impl Fn(&mut MsgWriter)) -> Vec<u8> {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         f(&mut w);
         w.write_byte(SVC_EOF);
         let mut msg = 0u32.to_le_bytes().to_vec();
-        msg.extend(w.finish());
+        msg.extend(w.finish(&h));
         msg
     }
 
@@ -2338,7 +2262,7 @@ mod tests {
                 .contains("\\rate\\5000\\name\\Big Bob\\protocol\\")
         );
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.set_userinfo(info("Rob", "5000"));
         let sent = format!("userinfo \"{}\"", c.base_userinfo());
         assert!(sent.ends_with("\\rate\\5000\\name\\Rob\""));
@@ -2368,7 +2292,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         assert_eq!(reliable_count(&c, "download main/foo.pk3"), 1);
 
@@ -2409,6 +2333,33 @@ mod tests {
         assert_eq!(c.state(), NetState::Active);
     }
 
+    #[test]
+    fn a_snapshot_without_its_base_leaves_the_clock() {
+        let mut c = active_client(Instant::now());
+        let p = c.proto;
+        let send = |c: &mut NetClient<FakeTransport>, num: u32, time: i32, back: Option<u32>| {
+            let at = |message_num, t| -> snapshot::Snapshot {
+                snapshot::Snapshot {
+                    message_num,
+                    server_time: Msec::from_raw(t),
+                    ps: msg::PlayerState::null(p),
+                    ..Default::default()
+                }
+            };
+            let base = back.map(|b| at(num - b, 0));
+            c.netchan.incoming_sequence = num;
+            c.handle_message(&ops_message(|w| {
+                w.write_byte(SVC_SNAPSHOT);
+                snapshot::write(w, p, base.as_ref(), &at(num, time), &Default::default());
+            }));
+        };
+        send(&mut c, 50, 1000, None);
+        c.now += Duration::from_millis(80);
+        send(&mut c, 52, 1100, Some(1));
+        assert_eq!(c.snapshots().missing_base, 1);
+        assert_eq!(c.server_clock_ms(), 1080);
+    }
+
     /// Each gamestate after `donedl` brings another pak.
     #[test]
     fn a_join_takes_64_files_and_the_world_starts_it_anew() {
@@ -2417,7 +2368,7 @@ mod tests {
         let gs = crate::testing::fixture("net/gamestate.bin");
         let snaps = crate::testing::fixture("net/snapshots.bin");
         let len = u32::from_le_bytes(snaps[4..8].try_into().unwrap()) as usize;
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let take = |c: &mut NetClient<FakeTransport>, msg: &[u8]| {
             let acked = c.netchan.reliable_sequence.to_le_bytes();
             c.handle_message(&[&acked, &msg[4..]].concat());
@@ -2463,7 +2414,7 @@ mod tests {
     fn download_blocks_count_on_past_16_bits() {
         for due in [32767u32, 65534, 65535] {
             let tmp = tempfile::tempdir().unwrap();
-            let mut c = active_client();
+            let mut c = active_client(Instant::now());
             c.begin_download("main/foo.pk3", &tmp.path().join("main/foo.pk3"))
                 .unwrap();
             let dl = c.download.as_mut().unwrap();
@@ -2487,7 +2438,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         // One 11800-byte block, the size a public 1.1 server sends.
         let zip = crate::testing::pk3_with(&[("maps/mp/foo.bsp", &[7u8; 11672])]);
@@ -2516,7 +2467,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&ops_message(|w| {
             w.write_byte(SVC_DOWNLOAD);
@@ -2546,7 +2497,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
 
         c.handle_message(&ops_message(|w| {
@@ -2579,7 +2530,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&ops_message(|w| {
             w.write_byte(SVC_DOWNLOAD);
@@ -2613,7 +2564,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&ops_message(|w| {
             w.write_byte(SVC_DOWNLOAD);
@@ -2647,7 +2598,7 @@ mod tests {
         let dir = tmp.path().to_path_buf();
         let dest = dir.join("main/foo.pk3");
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&ops_message(|w| {
             w.write_byte(SVC_DOWNLOAD);
@@ -2747,7 +2698,7 @@ mod tests {
 
     #[test]
     fn unrequested_download_gets_one_stopdl_and_parsing_continues() {
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let seq = c.command_sequence + 1;
         c.handle_message(&ops_message(|w| {
             w.write_byte(SVC_DOWNLOAD);
@@ -2784,30 +2735,30 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
+    /// In a level whose gamestate held no configstring.
+    fn empty_level_client() -> NetClient<FakeTransport> {
+        let mut c = NetClient::start(FakeTransport::default(), Instant::now());
+        c.gamestate = Some(Gamestate {
+            configstrings: vec![String::new(); c.proto.transport.max_configstrings],
+            ..Default::default()
+        });
+        c
+    }
+
     /// Unscramble and decompress packet `i` the way the server would:
     /// returns the usercmd key and a reader at the first op.
     fn sent_ops(c: &NetClient<FakeTransport>, h: &Huffman, i: usize) -> (i32, MsgReader) {
-        let pkt = &c.transport.sent[i];
-        let body = &pkt[6..];
-        let server_id = body[0] as i32;
-        let message_ack = i32::from_le_bytes(body[1..5].try_into().unwrap());
-        let reliable_ack = i32::from_le_bytes(body[5..9].try_into().unwrap());
-        let mut comp = body[9..].to_vec();
-        let string = c.netchan.server_commands[reliable_ack as usize & 63].as_bytes();
-        let mut key = (c.netchan.challenge as u32 ^ server_id as u32 ^ message_ack as u32) as u8;
-        let mut index = 0usize;
-        for (n, b) in comp.iter_mut().enumerate() {
-            if index >= string.len() {
-                index = 0;
-            }
-            key ^= string.get(index).copied().unwrap_or(0) << (n & 1);
-            index += 1;
-            *b ^= key;
-        }
+        let ring = |ack: i32| {
+            c.netchan.server_commands[ack as usize & 63]
+                .as_bytes()
+                .to_vec()
+        };
+        let m = netchan::read_client_message(&c.transport.sent[i], c.netchan.challenge, ring)
+            .expect("a client packet");
         // MsgReader::new block-decompresses; the body only needed unscrambling.
         (
-            c.usercmd_key(message_ack, reliable_ack),
-            MsgReader::new(&comp, h),
+            c.usercmd_key(m.message_ack, m.reliable_ack),
+            MsgReader::new(&m.ops, h),
         )
     }
 
@@ -2847,7 +2798,7 @@ mod tests {
 
     #[test]
     fn a_long_message_goes_out_whole() {
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let h = Huffman::new();
         // About 3 KB of text Huffman cannot squeeze much.
         let mut x = 1;
@@ -2862,7 +2813,6 @@ mod tests {
             c.send_reliable(q);
         }
         let first_seq = c.netchan.reliable_acknowledge + 1;
-        let base = c.last_sent_cmd;
         let cmd = UserCmd {
             server_time: 1000,
             forward: 127,
@@ -2881,7 +2831,7 @@ mod tests {
         c.transport.sent.push(whole);
         let want: Vec<(u32, String)> = (first_seq..).zip(queued).collect();
         assert_eq!(sent_reliables(&c, &h, at), want);
-        assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd]));
+        assert_eq!(decoded_move_cmds(&c, &h, at), Some(vec![cmd]));
 
         // Past what the server joins, `ERR_DROP`.
         for _ in 0..50 {
@@ -2891,58 +2841,21 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
-    /// Decode packet `i`'s clc_move's first cmd against `base`.
-    fn decoded_move_cmd(
-        c: &NetClient<FakeTransport>,
-        h: &Huffman,
-        i: usize,
-        base: &UserCmd,
-    ) -> Option<UserCmd> {
-        let (key, mut r, _count) = sent_move(c, h, i)?;
-        msg::read_delta_usercmd(&mut r, key, base).ok()
-    }
-
-    /// Decode every cmd of packet `i`'s clc_move, chained from `base`.
+    /// Decode every cmd of packet `i`'s clc_move.
     fn decoded_move_cmds(
         c: &NetClient<FakeTransport>,
         h: &Huffman,
         i: usize,
-        base: &UserCmd,
     ) -> Option<Vec<UserCmd>> {
         let (key, mut r, count) = sent_move(c, h, i)?;
-        let mut prev = *base;
-        let mut out = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            prev = msg::read_delta_usercmd(&mut r, key, &prev).ok()?;
-            out.push(prev);
-        }
-        Some(out)
-    }
-
-    #[test]
-    fn sent_moves_chain_from_the_last_sent_cmd() {
-        let mut c = active_client();
-        let base_pkt = c.transport.sent.len();
-        c.send_frame(&UserCmd {
-            up: 127,
-            ..Default::default()
-        });
-        c.send_frame(&UserCmd {
-            up: 0,
-            ..Default::default()
-        });
-        assert_eq!(c.transport.sent.len(), base_pkt + 2);
-
-        let h = Huffman::new();
-        let press = decoded_move_cmd(&c, &h, base_pkt, &NULL_USERCMD).expect("first move decodes");
-        assert_eq!(press.up, 127);
-        let release = decoded_move_cmd(&c, &h, base_pkt + 1, &press).expect("second move decodes");
-        assert_eq!(release.up, 0, "release must decode as 0, not replay 127");
+        (0..count)
+            .map(|_| msg::read_delta_usercmd(&mut r, c.proto, key, &msg::NULL_USERCMD).ok())
+            .collect()
     }
 
     #[test]
     fn send_cmds_packs_several_cmds_the_server_decodes_in_order() {
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let h = Huffman::new();
 
         let base_pkt = c.transport.sent.len();
@@ -2958,7 +2871,7 @@ mod tests {
         c.send_cmds(&cmds);
         assert_eq!(c.transport.sent.len(), base_pkt + 1, "one message per call");
 
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded, cmds, "unrebased, unstamped, field for field");
 
@@ -2974,7 +2887,7 @@ mod tests {
             })
             .collect();
         c.send_cmds(&many);
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 32);
         assert_eq!(decoded, many[8..], "the last 32, not the first");
     }
@@ -3122,11 +3035,7 @@ mod tests {
     #[test]
     fn oob_disconnect_waits_out_the_guard() {
         let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", " 42"));
-        c.pump_at(t0);
+        let mut c = joining(t0);
         c.transport.incoming.push_back(oob("connectResponse", ""));
         c.pump_at(t0);
         c.transport.incoming.push_back(oob("disconnect", ""));
@@ -3157,11 +3066,7 @@ mod tests {
     #[test]
     fn handshake_print_is_motd_not_rejection() {
         let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", " 42"));
-        c.pump_at(t0);
+        let mut c = joining(t0);
         c.transport
             .incoming
             .push_back(oob("print", "\n^1Welcome to Sample TDM\n"));
@@ -3179,11 +3084,7 @@ mod tests {
     #[test]
     fn handshake_print_reported_when_connect_times_out() {
         let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
-        c.transport
-            .incoming
-            .push_back(oob("challengeResponse", " 42"));
-        c.pump_at(t0);
+        let mut c = joining(t0);
         c.transport
             .incoming
             .push_back(oob("print", "\nServer is full.\n"));
@@ -3339,8 +3240,7 @@ mod tests {
 
     #[test]
     fn server_commands_map_to_events() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
 
         c.handle_server_command(1, "h \"^1hi ^7there\"".to_string());
         assert_eq!(
@@ -3395,8 +3295,7 @@ mod tests {
 
     #[test]
     fn systeminfo_update_refreshes_server_id() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
         c.server_id = 220;
         c.handle_server_command(1, "d 1 \\sv_pure\\0\\sv_serverid\\221\\timescale\\1".into());
         assert_eq!(c.server_id, 221);
@@ -3419,12 +3318,11 @@ mod tests {
         assert_eq!(configstring_commands(1, &"a".repeat(999), PIECE).len(), 1);
         assert_eq!(configstring_commands(1, &"a".repeat(1000), PIECE).len(), 2);
 
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
         for (seq, cmd) in cmds.into_iter().enumerate() {
             c.handle_server_command(seq as i32 + 1, cmd);
         }
-        assert_eq!(c.configstrings[1], info);
+        assert_eq!(c.gamestate().unwrap().configstrings[1], info);
         assert_eq!(c.server_id, 7);
         assert_eq!(c.events, vec![NetEvent::ConfigstringChanged(1)]);
     }
@@ -3482,34 +3380,27 @@ mod tests {
     /// (docs/research/cod15-protocol-diff.md, "HTTP downloads").
     #[test]
     fn retail_www_redirects_decode() {
-        let url = "http://127.0.0.1:31072/main/nsf_mp_j5outpost.pk3";
-        let h = Huffman::new();
-        for (file, flags) in [
-            ("net/www-redirect-uo.bin", 0),
-            ("net/www-redirect-uo-discon.bin", WWW_FLAG_DISCON),
-            ("net/www-redirect-1.5.bin", 0),
+        let dest = tempfile::tempdir().unwrap();
+        for (file, disconnected) in [
+            ("net/www-redirect-uo.bin", false),
+            ("net/www-redirect-uo-discon.bin", true),
+            ("net/www-redirect-1.5.bin", false),
         ] {
-            let msg = crate::testing::fixture(file);
-            let mut r = MsgReader::new(&msg[4..], &h);
-            assert_eq!(r.read_byte(), SVC_DOWNLOAD, "{file}");
-            assert_eq!(r.read_short(), -1, "{file}");
-            assert_eq!(
-                read_www_redirect(&mut r),
-                WwwRedirect {
-                    url: url.into(),
-                    size: 953499,
-                    flags
-                },
-                "{file}"
-            );
-            assert_eq!(r.read_byte(), SVC_EOF, "{file}");
-            assert!(!r.is_overflowed(), "{file}");
+            let mut c = active_client(Instant::now());
+            c.proto = &protocol::PROTOCOL_V22;
+            let pak = "main/nsf_mp_j5outpost.pk3";
+            c.begin_download(pak, &dest.path().join(pak)).unwrap();
+            c.handle_message(&crate::testing::fixture(file));
+            assert_eq!(c.download_progress(), Some((0, 953499)), "{file}");
+            let www = c.www.as_ref().expect(file);
+            assert_eq!(www.url, format!("http://127.0.0.1:31072/{pak}"), "{file}");
+            assert_eq!(www.disconnected, disconnected, "{file}");
         }
     }
 
     #[test]
     fn the_www_userinfo_key_rides_protocols_6_and_22_only() {
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         assert!(!c.base_userinfo().contains("cl_wwwDownload"));
         c.proto = &protocol::PROTOCOL_V22;
         assert!(
@@ -3562,7 +3453,7 @@ mod tests {
         let zip = crate::testing::pk3_bytes();
         let port = http_once(zip.clone());
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
         c.begin_download("main/foo.pk3", &dest).unwrap();
         let url = format!("http://127.0.0.1:{port}/main/foo.pk3");
@@ -3598,7 +3489,7 @@ mod tests {
         let zip = crate::testing::pk3_bytes();
         let port = http_once(zip.clone());
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
         c.begin_download("main/foo.pk3", &dest).unwrap();
         let url = format!("http://127.0.0.1:{port}/main/foo.pk3");
@@ -3641,7 +3532,7 @@ mod tests {
         let dest = dir.path().join("main/foo.pk3");
         // Garbage instead of a zip.
         let port = http_once(b"not a zip".to_vec());
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V6;
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&redirect(
@@ -3660,9 +3551,10 @@ mod tests {
     fn after_chkfail(dest: &std::path::Path) -> NetClient<FakeTransport> {
         let zip = crate::testing::pk3_bytes();
         let port = http_once(zip.clone());
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
-        c.configstrings[1] = "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
+        c.gamestate.as_mut().unwrap().configstrings[1] =
+            "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
         c.begin_download("main/foo.pk3", dest).unwrap();
         c.handle_message(&redirect(
             &format!("http://127.0.0.1:{port}/main/foo.pk3"),
@@ -3721,9 +3613,10 @@ mod tests {
         let dest = dir.path().join("main/foo.pk3");
         let zip = crate::testing::pk3_bytes();
         let port = http_once(zip.clone());
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
-        c.configstrings[1] = "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
+        c.gamestate.as_mut().unwrap().configstrings[1] =
+            "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&redirect(
             &format!("http://127.0.0.1:{port}/main/foo.pk3"),
@@ -3778,18 +3671,18 @@ mod tests {
         let msg = redirect("http://127.0.0.1:1/main/foo.pk3", 10, 0);
         let unread = JoinError::BadData(String::new()).to_string();
         // Protocol 1 has no redirect.
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.begin_download("main/foo.pk3", &dir.path().join("main/foo.pk3"))
             .unwrap();
         c.handle_message(&msg);
         assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if *r == unread));
         // Nothing asked for.
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
         c.handle_message(&msg);
         assert!(matches!(&c.events[..], [NetEvent::Dropped(r)] if *r == unread));
         // A page to open in a browser.
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.proto = &protocol::PROTOCOL_V22;
         c.begin_download("main/foo.pk3", &dir.path().join("main/foo.pk3"))
             .unwrap();
@@ -3829,7 +3722,7 @@ mod tests {
         assert!(c.events.iter().all(|e| !matches!(e, NetEvent::Dropped(_))));
         assert_ne!(c.state(), NetState::Disconnected);
 
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let len = c.netchan.reliable.len() as u32;
         let ack = c.netchan.reliable_acknowledge;
         while c.netchan.reliable_sequence.wrapping_sub(ack) < len {
@@ -3857,7 +3750,7 @@ mod tests {
             );
             let mut want = Vec::new();
             snapshot::tests::regate_as(p, &gs, &snaps, false, |s| {
-                want.push(format!("{s:?}"));
+                want.push(s.clone());
             });
             let now = Instant::now();
             let mut c =
@@ -3875,12 +3768,12 @@ mod tests {
                 if let Some(s) = c.snapshots().newest()
                     && s.server_time.raw() > until
                 {
-                    got.push(format!("{s:?}"));
+                    got.push(s.clone());
                 }
             }
             assert_eq!(got.len(), want.len(), "{tag}: frames");
             for (i, (g, w)) in got.iter().zip(&want).enumerate() {
-                assert_eq!(g, w, "{tag}: frame {i}");
+                assert!(g == w, "{tag}: frame {i}: {g:?}, want {w:?}");
             }
             assert_eq!(c.state(), NetState::Disconnected);
             assert!(c.transport.sent.is_empty(), "{tag}: a demo sent a packet");
@@ -3949,6 +3842,54 @@ mod tests {
         (plain.get(at) == Some(&SVC_SNAPSHOT)).then(|| plain[at + 5])
     }
 
+    /// `record` right after a join: the server sends 11 whole before it reads that 10 arrived, then
+    /// 12 as a delta from 10 (docs/research/cod11-demos.md, "Waiting for a full frame").
+    #[test]
+    fn a_demo_holds_the_base_of_every_frame_in_it() {
+        let p = &PROTOCOL_V1;
+        let mut c = empty_level_client();
+        c.state = NetState::Active;
+        let frame = |n: u32| -> snapshot::Snapshot {
+            snapshot::Snapshot {
+                message_num: n,
+                server_time: Msec::from_raw(n as i32 * 50),
+                ps: msg::PlayerState::null(p),
+                ..Default::default()
+            }
+        };
+        let hear = |c: &mut NetClient<FakeTransport>, n: u32, base: Option<u32>| {
+            c.netchan.incoming_sequence = n;
+            c.handle_message(&ops_message(|w| {
+                w.write_byte(SVC_SNAPSHOT);
+                let base = base.map(frame);
+                snapshot::write(w, p, base.as_ref(), &frame(n), &Default::default());
+            }));
+            c.recording.as_ref().is_none_or(|r| r.wait.waiting())
+        };
+        hear(&mut c, 10, None);
+        let sink = Sink::default();
+        c.start_recording(Box::new(sink.clone()), "early").unwrap();
+        let waits = [
+            (11, None),
+            (12, Some(10)),
+            (13, Some(12)),
+            (14, None),
+            (15, Some(14)),
+        ]
+        .map(|(n, base)| hear(&mut c, n, base));
+        assert_eq!(waits, [false, true, true, false, false]);
+        c.stop_recording().unwrap();
+
+        let data = sink.0.lock().unwrap().clone();
+        let mut d = NetClient::play_demo(FakeTransport::default(), Instant::now(), p, data);
+        while d.state() != NetState::Disconnected {
+            d.pump_demo(Instant::now(), Some(i32::MAX));
+        }
+        assert_eq!(d.snapshots().missing_base, 0);
+        let held = |n: &u32| d.snapshots().get(*n).is_some();
+        assert!((10..16).filter(held).eq([11, 14, 15]));
+    }
+
     /// A live capture of each retail server, framed by [`RetailDemo`] as retail does: vcod's
     /// recorder and the probe's own demo are the same bytes (cod11-demos.md 9.2).
     #[test]
@@ -4010,11 +3951,10 @@ mod tests {
                         let ours = demo::gamestate_message(p, &h, reliable, &{
                             let g = c.gamestate().unwrap();
                             Gamestate {
-                                configstrings: c.configstrings.clone(),
+                                configstrings: g.configstrings.clone(),
                                 baselines: g.baselines.clone(),
-                                client_num: c.client_num,
-                                checksum_feed: c.checksum_feed,
                                 server_command_sequence: command_sequence,
+                                ..*g
                             }
                         });
                         // `CL_Record_f`'s ops are the server's gamestate's past its leading
@@ -4037,7 +3977,7 @@ mod tests {
                             if let Some(s) =
                                 c.snapshots().newest().filter(|s| s.message_num == *seq)
                             {
-                                frames.push(format!("{s:?}"));
+                                frames.push(s.clone());
                             }
                         }
                     }
@@ -4067,7 +4007,7 @@ mod tests {
                 if let Some(s) = d.snapshots().newest()
                     && s.server_time.raw() > until
                 {
-                    got.push(format!("{s:?}"));
+                    got.push(s.clone());
                 }
                 if evs.contains(&NetEvent::DemoEnded(demo::DemoEnd::Completed)) {
                     break;
@@ -4081,9 +4021,13 @@ mod tests {
             );
             assert_eq!(got.len(), frames.len(), "{tag}: frames");
             for (i, (g, f)) in got.iter().zip(&frames).enumerate() {
-                assert_eq!(g, f, "{tag}: frame {i}");
+                assert!(g == f, "{tag}: frame {i}: {g:?}, want {f:?}");
             }
-            assert_eq!(d.configstrings, c.configstrings, "{tag}: the closing table");
+            assert_eq!(
+                d.configstrings(),
+                c.configstrings(),
+                "{tag}: the closing table"
+            );
             assert!(d.transport.sent.is_empty(), "{tag}: a demo sent a packet");
         }
     }
@@ -4164,11 +4108,11 @@ mod tests {
             c.take_server_commands();
             c.state = NetState::Active;
         };
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let gs = crate::testing::fixture("net/gamestate.bin");
         fuzz("cod1 gamestate", &gs, 400, |m| feed(&mut c, m));
         let data = crate::testing::fixture("net/snapshots.bin");
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         let mut off = 0;
         while off + 8 <= data.len() {
             let num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
@@ -4187,7 +4131,7 @@ mod tests {
     #[test]
     fn take_server_commands_at_the_ends_of_the_sequence() {
         for seq in [i32::MIN, i32::MIN + 1, i32::MAX] {
-            let mut c = active_client();
+            let mut c = active_client(Instant::now());
             c.command_sequence = seq;
             c.commands_taken = None;
             assert!(c.take_server_commands().is_empty());
@@ -4199,7 +4143,7 @@ mod tests {
     #[test]
     fn hostile_packets_never_panic() {
         use crate::testing::fuzz;
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         for (cmd, tail) in [
             ("challengeResponse", " 7"),
             ("print", "\nhello\n"),
@@ -4230,7 +4174,7 @@ mod tests {
         fuzz("connect", &connect, 2000, |p| {
             let _ = connectionless::parse_connect(p);
         });
-        let mut c = active_client();
+        let mut c = active_client(Instant::now());
         c.send_frame(&UserCmd::default());
         c.send_reliable("say hello");
         c.send_frame(&UserCmd::default());

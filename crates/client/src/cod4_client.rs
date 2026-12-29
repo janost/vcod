@@ -1,16 +1,18 @@
 //! A CoD4 session on screen: clock, camera, entities, events, menus (`play::cod4` holds the
 //! session). An entity whose xmodel no zone holds draws nothing.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
+use vcod_common::fguard::clamp;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 use vcod_common::model::Model;
+use vcod_common::pmove::aim::angles_to_axis_msvc;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
 
-use crate::camera::FlyCamera;
+use crate::camera::{FlyCamera, PITCH_MAX, PITCH_MIN};
 use crate::cod2_viewmodel::ViewFrame;
 use crate::cod4_audio::{self, Cod4Sounds};
 use crate::cod4_fly::{LevelParts, WeaponModels};
@@ -18,7 +20,7 @@ use crate::cod4_fx::{self, Cod4Effects};
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{Loader, MapLoaded};
 use crate::cod4_vehicles::Cod4Vehicles;
-use crate::cod4_viewmodel::{Cod4View, tag_to_world};
+use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
 use crate::play::cod4::{
@@ -58,6 +60,23 @@ struct Round {
     trails_made: HashSet<u32>,
 }
 
+/// What runs on from frame to frame within a level. A new gamestate starts it over, for the same map
+/// too, as `CG_Init`'s memsets do (`iw3mp.exe` 0x43fad0, cod4-map-cycle.md 6.1).
+#[derive(Default)]
+struct LevelState {
+    /// [`Cod4Session::gamestate_count`] of the level.
+    gamestate: u32,
+    /// `clientNum` and `stats[4]`: a change is `CG_Respawn`, which ends the quakes (0x4460b8).
+    spawn: Option<(u32, i32)>,
+    quakes: Quakes,
+    shock: crate::play::cod4_shock::Cod4Shock,
+    /// `CG_ScanForCrosshairEntity`'s target and its times.
+    crosshair: crate::cod4_crosshair::CrosshairTarget,
+    names: crate::cod4_names::OverheadNames,
+    /// The depth of field the sight eases from frame to frame.
+    dof: crate::cod4_dof::ViewDof,
+}
+
 pub(crate) struct Cod4Client {
     pub(crate) session: Cod4Session,
     pub(crate) vehicles: Cod4Vehicles,
@@ -94,14 +113,14 @@ pub(crate) struct Cod4Client {
     free: bool,
     /// The 2D layer, drawn on [`Self::render_time`].
     pub(crate) hud: Cod4Hud,
-    render_time: i32,
+    pub(crate) render_time: i32,
     /// The drawn eye and yaw, for the compass.
     view: Option<(Vec3, f32)>,
     /// The drawn eye and angles, which the own shots' client-side bullets leave from.
     aim: Option<(Vec3, Vec3)>,
     sounds: Option<Cod4Sounds>,
     effects: Option<Cod4Effects>,
-    quakes: Quakes,
+    level: LevelState,
     round: Round,
     /// The view weapon, this frame's draw of it for [`Self::take_view`], the fov the frame draws
     /// at, and the drawn view's client with its gun's tags in the world.
@@ -130,22 +149,17 @@ pub(crate) struct Cod4Client {
     menus_loaded: bool,
     /// The fog and vision set its configstrings name.
     look: crate::cod4_look::Cod4Look,
-    shock: crate::play::cod4_shock::Cod4Shock,
     shock_kick: [f32; 2],
     /// The drawn view's roll this frame, degrees.
     view_roll: f32,
     /// The frame draws in third person (`play::cod4_third_person`).
     third_person: bool,
     shock_look: crate::play::cod4_shock::Look,
-    /// `CG_ScanForCrosshairEntity`'s target and its times.
-    crosshair: crate::cod4_crosshair::CrosshairTarget,
-    names: crate::cod4_names::OverheadNames,
-    overhead: (Vec<crate::cod4_names::Name>, crate::cod4_names::Dvars),
+    overhead: Vec<crate::cod4_names::Name>,
+    signs: Vec<crate::cod2_world_hud::Signs>,
     turn: crate::play::shock::TurnCap,
     perf_drive: crate::cod4_perf_drive::PerfDrive,
-    /// The depth of field the sight eases from frame to frame, and this frame's gun's `adsDofStart`
-    /// and `adsDofEnd`.
-    dof: crate::cod4_dof::ViewDof,
+    /// This frame's gun's `adsDofStart` and `adsDofEnd`.
     ads_dof: Option<[f32; 2]>,
     /// Made on the first live frame.
     voice: Option<crate::voice::VoiceChat>,
@@ -262,7 +276,7 @@ impl Cod4Client {
             aim: None,
             sounds: None,
             effects: None,
-            quakes: Quakes::default(),
+            level: LevelState::default(),
             round: Round::default(),
             view_weapon: Cod4View::default(),
             vm: None,
@@ -278,17 +292,14 @@ impl Cod4Client {
             restarts: 0,
             menus_loaded: false,
             look: Default::default(),
-            shock: Default::default(),
             shock_kick: [0.0, 0.0],
             view_roll: 0.0,
             third_person: false,
             shock_look: crate::play::cod4_shock::Look::NONE,
-            crosshair: Default::default(),
-            names: Default::default(),
             overhead: Default::default(),
+            signs: Default::default(),
             turn: Default::default(),
             perf_drive: crate::cod4_perf_drive::PerfDrive::from_env(),
-            dof: Default::default(),
             ads_dof: None,
             voice: None,
             map_load: None,
@@ -347,8 +358,6 @@ impl Cod4Client {
         self.view_weapon = Cod4View::default();
         self.turret_tags.clear();
         self.weapon_tags.clear();
-        // The memset of 0x7439d0 at `iw3mp.exe` 0x43fba8.
-        self.names = Default::default();
         self.session.legs_movetypes = self
             .bodies
             .as_ref()
@@ -369,6 +378,10 @@ impl Cod4Client {
     pub(crate) fn apply(&mut self, effect: &Effect, shell: &Shell) -> bool {
         if let Effect::Scores(down) = effect {
             self.set_scores(*down);
+            return true;
+        }
+        if let Effect::Rebound(key) = effect {
+            self.session.menus.server_keys.players_own(key.as_deref());
             return true;
         }
         if !self.session.is_live() {
@@ -406,7 +419,7 @@ impl Cod4Client {
                 true
             }
             _ => {
-                let cycle_delay = shell.cvar_f32("cg_weaponCycleDelay") as i32;
+                let cycle_delay = shell.cvar_i32("cg_weaponCycleDelay");
                 self.session.key_effect(effect, cycle_delay)
             }
         }
@@ -439,7 +452,6 @@ impl Cod4Client {
         code: winit::keyboard::KeyCode,
         text: Option<&str>,
     ) -> Option<bool> {
-        use crate::frontend::listbox::ListKey;
         use crate::play::cod4_menus::MenuKey;
         use winit::keyboard::KeyCode;
         if !self.session.is_live() {
@@ -470,20 +482,8 @@ impl Cod4Client {
         // The quick message menus pass every key but Esc and their
         // `execKey`s on to the binds.
         let bypass = self.session.menus.bypass_mouse();
-        let key = match code {
-            KeyCode::Escape => MenuKey::Escape,
-            KeyCode::Tab => MenuKey::Next,
-            KeyCode::ArrowLeft => MenuKey::Left,
-            KeyCode::ArrowRight => MenuKey::Right,
-            KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
-            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
-            c => {
-                use crate::console::keys;
-                match keys::key_name(c).map(keys::number) {
-                    Some(n @ 33..=126) => MenuKey::Char(n as u8),
-                    _ => return Some(false),
-                }
-            }
+        let Some(key) = MenuKey::of(code) else {
+            return Some(false);
         };
         if bypass && !matches!(key, MenuKey::Escape | MenuKey::Char(_)) {
             return Some(false);
@@ -497,17 +497,7 @@ impl Cod4Client {
         if !self.menu_has_mouse() {
             return false;
         }
-        if self.session.menus.waiting_for_key() {
-            self.session.menus.bind_key(key);
-        } else if key == "MOUSE1" {
-            self.session.menu_mouse(None, None, size);
-        } else if let Some(up) = match key {
-            "MWHEELUP" => Some(true),
-            "MWHEELDOWN" => Some(false),
-            _ => None,
-        } {
-            self.session.menus.wheel(up);
-        }
+        self.session.menu_button(key, size);
         true
     }
 
@@ -566,12 +556,8 @@ impl Cod4Client {
         let mut prof = span(Stage::Net);
         let now = self.now_ms(cx.dt);
         if let Some(fx) = &mut self.effects {
-            // `cg_blood` (cod4-effects.md 6), on unless set to 0
-            fx.set_blood(
-                cx.shell
-                    .cvar("cg_blood")
-                    .is_none_or(|v| vcod_cod4::menuexp::atoi(v) != 0),
-            );
+            // cod4-effects.md 6
+            fx.set_blood(cx.shell.cvar_bool("cg_blood"));
         }
         let menu_was = self.session.menus.open().is_some();
         if self.session.is_live() {
@@ -599,14 +585,21 @@ impl Cod4Client {
             self.session.talking = cx.console_open || menu_talks || self.hud.chat_field.is_some();
         }
         self.session
-            .set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
+            .set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
         self.session.set_packet_rates(
-            cx.shell.cvar_f32("cl_packetdup") as i32,
-            cx.shell.cvar_f32("cl_maxpackets") as i32,
-            cx.shell.cvar_f32("cl_nodelta") != 0.0,
+            cx.shell.cvar_i32("cl_packetdup"),
+            cx.shell.cvar_i32("cl_maxpackets"),
+            cx.shell.cvar_bool("cl_nodelta"),
         );
         if let Err(e) = self.session.step(now) {
             self.session.fail(&e);
+        }
+        let gamestate = self.session.gamestate_count();
+        if self.level.gamestate != gamestate {
+            self.level = LevelState {
+                gamestate,
+                ..LevelState::default()
+            };
         }
         self.map_restart(cx);
         if self.session.is_live() {
@@ -636,9 +629,8 @@ impl Cod4Client {
         self.load_hud(cx);
         // The scene first: its prediction fires our own events this frame (cod4-effects.md 12).
         prof.next(Stage::Scene);
-        self.session.third_person =
-            crate::play::cod4_third_person::Dvars::read(|n| cx.shell.cvar_f32(n));
-        self.session.night_vision_off = cx.shell.cvar_f32("nightVisionDisableEffects") != 0.0;
+        self.session.third_person = crate::play::cod4_third_person::Dvars::read(cx.shell);
+        self.session.night_vision_off = cx.shell.cvar_bool("nightVisionDisableEffects");
         self.share_body_pool();
         self.session.damage_kick = self.hud.damage_kick();
         let scene = self.session.scene();
@@ -667,14 +659,19 @@ impl Cod4Client {
             .hud
             .enemy_crosshair_range(&self.session, scene.view.view_weapon());
         let fades = crate::cod4_crosshair::NameFades::read(cx.shell);
-        let bits = self.crosshair.scan(
+        let bits = self.level.crosshair.scan(
             scene.crosshair_hit.as_ref(),
             range,
             self.render_time,
             &fades,
         );
         scene.view.weap_flags = scene.view.weap_flags & !0x18 | bits;
-        scene.view.name_seen = self.crosshair.seen();
+        scene.view.name_seen = self.level.crosshair.seen();
+        let snap = self.session.client().snapshots.last();
+        let spawn = snap.map(|s| (scene.view.client_num, s.ps.stats[4]));
+        if std::mem::replace(&mut self.level.spawn, spawn) != spawn {
+            self.level.quakes.reset();
+        }
         let third = scene.third_person;
         self.third_person = third.is_some();
         self.view_roll = third.map_or(scene.drawn_angles.z, |_| 0.0);
@@ -693,7 +690,7 @@ impl Cod4Client {
             let (pos, angles) =
                 third.map_or((scene.eye, scene.drawn_angles), |t| (t.origin, t.angles));
             cam.pos = pos;
-            let [p, y, _] = self.quakes.shake(now as i32, scene.eye);
+            let [p, y, _] = self.level.quakes.shake(now as i32, scene.eye);
             // A gunner's clamp leaves the pitch in 0..360 (cod4-client-view.md 13); the camera's
             // own pitch clamp reads -180..180.
             cam.pitch = -angle_normalize180(angles.x + p).to_radians();
@@ -728,8 +725,6 @@ impl Cod4Client {
                 cam.yaw += y.to_radians();
             }
         }
-        // The mouse's next turn is from the view drawn.
-        self.cam_left = Some((cam.pitch, cam.yaw));
         scene.view.drawn_angles = Vec3::new(
             -cam.pitch.to_degrees(),
             cam.yaw.to_degrees(),
@@ -737,6 +732,8 @@ impl Cod4Client {
         );
         prof.next(Stage::Vm);
         self.view_weapon(cx, &scene, cam);
+        // The mouse's next turn is from the view drawn.
+        self.cam_left = Some((cam.pitch, cam.yaw));
         // A gunner's shots flash on the gun's own `tag_flash`, as the view
         // weapon's would (the flash step with `playerUsingTurret`).
         if let Some(gun) = self.own_gun()
@@ -817,21 +814,8 @@ impl Cod4Client {
         let reloaded = self
             .hud
             .load_under(cx.home, &map, &self.session.server_path());
-        if (reloaded || !self.menus_loaded)
-            && let Some((defs, tables)) = self.hud.script_menus()
-        {
-            self.menus_loaded = true;
-            self.session.menus.set_defs(defs.clone(), tables.clone());
-            self.session.menus.strings = self.hud.strings();
-            if let Some(d) = self.hud.startup_dvars() {
-                self.session.menus.startup = d.clone();
-            }
-            if let Some(c) = self.hud.menu_cfgs() {
-                self.session.menus.cfgs = c.clone();
-            }
-            if let Some(l) = self.hud.ui_lists() {
-                self.session.menus.set_lists(l.clone());
-            }
+        if reloaded || !self.menus_loaded {
+            self.menus_loaded = self.session.menus.install(&self.hud, |_| {});
         }
     }
 
@@ -852,13 +836,11 @@ impl Cod4Client {
         cx.audio.stop_all();
     }
 
-    /// `cl_voice` defaults to 1 and `rate` to the userinfo's 25000.
     fn voice_frame(&mut self, cx: &mut ClientFrame) {
         use crate::voice::may_send;
-        let atoi = vcod_cod4::menuexp::atoi;
         let (sv_voice, quality) = self.session.voice_settings();
-        let cl_voice = cx.shell.cvar("cl_voice").is_none_or(|v| atoi(v) != 0);
-        let rate = cx.shell.cvar("rate").map_or(25000, atoi);
+        let cl_voice = cx.shell.cvar_bool("cl_voice");
+        let rate = cx.shell.cvar_i32("rate");
         let active = self.session.client().snapshots.last().is_some();
         let held = self.session.input.held(crate::play::input::Action::Talk);
         self.session.voice.enabled = cl_voice;
@@ -879,7 +861,7 @@ impl Cod4Client {
     /// mouse caps kept for the draw and the mouse.
     fn shellshock(&mut self, cx: &mut ClientFrame, now: i32) {
         let (parms, start, duration) = crate::play::cod4_shock::of_session(&self.session);
-        let f = self.shock.frame(parms.as_ref(), start, duration, now);
+        let f = self.level.shock.frame(parms.as_ref(), start, duration, now);
         cx.r.set_cod4_shock(Some(f.screen));
         cx.audio.set_cod4_shellshock(cx.fs, &f.sound);
         self.shock_kick = f.kick;
@@ -979,7 +961,7 @@ impl Cod4Client {
         let mut ridden = cx.fx.tag_bolts();
         ridden.extend(self.effects.iter().flat_map(|e| e.looper_bolts()));
         self.finish_bodies(ridden.iter().map(|b| b.entity));
-        let own = self.session.own_client();
+        let own = self.session.viewed_client();
         if ridden.iter().any(|b| Some(b.entity) == own) {
             self.place_own_body();
         }
@@ -1083,7 +1065,7 @@ impl Cod4Client {
     }
 
     /// A camera flown off the recorded view draws no view weapon and keeps the fly fov.
-    fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &FlyCamera) {
+    fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
         self.vm = None;
         self.view_tags = None;
         self.ads_dof = None;
@@ -1107,7 +1089,13 @@ impl Cod4Client {
         );
         self.fov = Some(out.fov);
         if let Some(v) = &mut self.view_ps {
-            v.gun_dir = out.gun_dir;
+            v.gun_dir = match self.shock_kick {
+                [0.0, 0.0] => out.gun_dir,
+                kick => {
+                    let dir = Vec3::from(out.gun_dir.unwrap_or([1.0, 0.0, 0.0]));
+                    Some((crate::play::shock::unkicked(kick) * dir).to_array())
+                }
+            };
         }
         // `CG_AddViewWeapon` draws nothing in third person (0x45704e): the
         // own shots flash and leave from the body's gun.
@@ -1115,6 +1103,7 @@ impl Cod4Client {
             self.view_weapon.undrawn(out);
             return;
         }
+        let axes = self.turn_to_camera(&scene.view, out.camera, cam);
         // `CG_PlayClientSoundAliasByName`: the clip's mapped notetracks.
         for alias in &out.sounds {
             cx.audio.play_local(cx.fs, alias);
@@ -1123,7 +1112,7 @@ impl Cod4Client {
         // (cod4-client-view.md 4.6).
         let posed = out.frame.is_some() || out.tags.flash.is_some();
         if posed {
-            let basis = crate::camera::basis(cam.yaw, cam.pitch);
+            let basis = (axes.x_axis, -axes.y_axis, axes.z_axis);
             let world = |t: Option<(Vec3, Quat)>| t.map(|t| tag_to_world(t, cam.pos, basis));
             self.view_tags = Some((
                 scene.view.client_num,
@@ -1143,6 +1132,25 @@ impl Cod4Client {
         self.vm = Some(frame);
     }
 
+    /// 0x4509ad: the view model's `tag_camera` is the view (cod4-client-view.md 17.1). Returns its
+    /// forward, left and up.
+    fn turn_to_camera(&mut self, ps: &ViewPs, camera: Mat4, cam: &mut FlyCamera) -> Mat3 {
+        let mut angles = ps.drawn_angles.to_array();
+        if camera != Mat4::IDENTITY {
+            crate::play::view::ride_camera(&mut cam.pos, &mut angles, camera);
+            let [pitch, yaw, roll] = angles;
+            cam.pitch = clamp(-pitch.to_radians(), PITCH_MIN, PITCH_MAX);
+            cam.yaw = yaw.to_radians();
+            self.view_roll = roll;
+            // The compass turns by the refdef's yaw (0x4283c2).
+            if let Some((_, y)) = &mut self.view {
+                *y = yaw;
+            }
+        }
+        let [f, l, u] = angles_to_axis_msvc(angles).map(Vec3::from);
+        Mat3::from_cols(f, l, u)
+    }
+
     /// `CG_UpdateSceneDepthOfField` (cod4-client-view.md 12): the scripted `dof*` fields, else the
     /// sight's. The sight's targets reach as far as the view's forward trace.
     fn depth_of_field(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &FlyCamera) {
@@ -1156,9 +1164,13 @@ impl Cod4Client {
                     .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
                     .fraction
         });
-        let dof = self
-            .dof
-            .frame(&scene.view, &scene.dof, self.ads_dof, trace, cx.dt);
+        let dof = self.level.dof.frame(
+            &scene.view,
+            &scene.dof,
+            self.ads_dof,
+            trace,
+            scene.render_time,
+        );
         cx.r.set_cod4_dof(dof);
     }
 
@@ -1217,6 +1229,7 @@ impl Cod4Client {
             }
             crate::renderer::VmDraw {
                 fov_x: fov,
+                transform: crate::play::shock::unkicked_gun(self.shock_kick) * v.draw.transform,
                 ..v.draw
             }
         });
@@ -1373,7 +1386,7 @@ impl Cod4Client {
                 Some(n) => tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
             };
             let at = cod4_audio::Placement {
-                own: self.session.own_client(),
+                own: self.session.viewed_client(),
                 flash: &flash,
             };
             play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, &weapons, &cs, &at);
@@ -1590,7 +1603,7 @@ impl Cod4Client {
                     continue;
                 };
                 let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let on = f.entity.or(self.session.own_client()).and_then(|n| {
+                let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
                     let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
                     self.vehicles.bolt(n, tag).or_else(body)
                 });
@@ -1647,7 +1660,7 @@ impl Cod4Client {
         }
         for f in fired {
             if let Some(q) = cod4_fx::earthquake(f) {
-                self.quakes.start(q, now_ms);
+                self.level.quakes.start(q, now_ms);
             }
             // `CG_StartShakeCamera(0.05, 100, origin, 100)` near the gun (cod4-client-view.md 13).
             if f.name == "EV_FIRE_WEAPON_MG42" {
@@ -1658,15 +1671,17 @@ impl Cod4Client {
                     radius: 100.0,
                     origin: f.origin,
                 };
-                self.quakes.start(q, now_ms);
+                self.level.quakes.start(q, now_ms);
             }
         }
     }
 
-    /// Each over its posed `j_head` or its drawn origin; none while the camera flies free.
+    /// The names and signs, each over its posed `j_head` or its drawn origin; none while the camera
+    /// flies free.
     fn names_frame(&mut self, cx: &ClientFrame, scene: &Scene, cam: &FlyCamera) {
         if self.free {
-            self.overhead.0.clear();
+            self.overhead.clear();
+            self.signs.clear();
             return;
         }
         let view = crate::cod4_names::View {
@@ -1695,16 +1710,16 @@ impl Cod4Client {
                 .unwrap_or_default()
         };
         let dv = crate::cod4_names::Dvars::read(cx.shell);
-        let names = crate::cod4_names::session_frame(
-            &mut self.names,
+        self.overhead = crate::cod4_names::session_frame(
+            &mut self.level.names,
             &self.session,
             view,
-            &self.crosshair,
+            &self.level.crosshair,
             &head,
             &origin,
             &dv,
         );
-        self.overhead = (names, dv);
+        self.signs = Cod4Hud::signs(&self.session, self.third_person, &head, &origin);
     }
 
     /// `eFlags` 0x300 and `viewlocked_entNum`, as `CG_mg42_PreControllers` tests them.
@@ -1797,6 +1812,7 @@ impl Cod4Client {
                 light_origin: origin + Vec3::Z * 4.0,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
     }
@@ -1907,6 +1923,7 @@ impl Cod4Client {
                 light_origin: light_origin(d),
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         // The effects' model elements (`FX_DrawElem_Model`, iw3mp.exe
@@ -1936,6 +1953,7 @@ impl Cod4Client {
                 light_origin: m.origin,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         self.vehicles.end();
@@ -2064,12 +2082,8 @@ impl Cod4Client {
                 })
             })
             .collect();
-        // `ragdoll_enable` (on unless set to 0) and the level's ragdoll
-        // def and clip map (cod4-player-anims.md 10).
-        let enable = cx
-            .shell
-            .cvar("ragdoll_enable")
-            .is_none_or(|v| vcod_cod4::menuexp::atoi(v) != 0);
+        // The level's ragdoll def and clip map (cod4-player-anims.md 10).
+        let enable = cx.shell.cvar_bool("ragdoll_enable");
         self.players.ragdoll = self.session.world().and_then(|w| {
             Some(crate::play::cod4_players::RagdollWorld {
                 def: w.ragdoll.clone()?,
@@ -2107,6 +2121,7 @@ impl Cod4Client {
                     light_origin,
                     shader_time: None,
                     lod_scale: 0.0,
+                    white: false,
                 });
             }
             drawn.push(views[i].0);
@@ -2246,13 +2261,15 @@ impl Cod4Client {
         }
     }
 
-    /// The waypoints in the world, put under `quads` (the 2D HUD).
+    /// The waypoints in the world, the crosshair and a sight's overlay, put under `quads` (the 2D
+    /// HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<crate::hud::HudQuad>,
         view_proj: glam::Mat4,
         (yaw, pitch, roll): (f32, f32, f32),
         size: (f32, f32),
+        shell: &Shell,
     ) {
         if self.map_load.is_some() {
             return;
@@ -2264,11 +2281,28 @@ impl Cod4Client {
             up,
             size,
         };
-        let mut q = self.hud.world_quads(&self.session, &view, self.render_time);
+        let mut q = self.hud.draw_signs(&self.session, &self.signs, &view);
+        q.extend(self.hud.world_quads(&self.session, &view, self.render_time));
         // The goggles, `CG_Draw2D`'s first draw, under the names over heads.
         if let (Some(ps), false) = (&self.view_ps, self.free) {
             let off = self.session.night_vision_off;
             q.extend(self.hud.night_vision_overlay(ps, size, off));
+        }
+        // The crosshair at the fov and aspect the world draws at
+        // (`draw_view`, `Renderer::view_aspect`), after the goggles and under the rest (0x42f6b5).
+        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
+            let aspect = self.drawn_fov.get().map_or_else(
+                || {
+                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
+                    crate::camera::cod4_aspect(setting, size.0, size.1)
+                },
+                |(_, a)| a,
+            );
+            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
+            let tan_x = (fov_x * 0.5).to_radians().tan();
+            let tan = [tan_x, tan_x / aspect];
+            let now = self.render_time;
+            q.extend(self.hud.crosshair(&self.session, ps, tan, size, now, shell));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
@@ -2289,9 +2323,9 @@ impl Cod4Client {
             // (`CG_Draw2D`, cod4-hud.md 17.1).
             q.extend(self.hud.overhead_names(
                 &self.session,
-                &self.overhead.0,
+                &self.overhead,
                 &eye,
-                &self.overhead.1,
+                &crate::cod4_names::Dvars::read(shell),
             ));
             q.extend(
                 self.hud
@@ -2311,21 +2345,6 @@ impl Cod4Client {
         let mut out = self
             .hud
             .build(&self.session, size, self.render_time, self.view, shell);
-        // The crosshair at the fov and aspect the world draws at
-        // (`draw_view`, `Renderer::view_aspect`).
-        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
-            let aspect = self.drawn_fov.get().map_or_else(
-                || {
-                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
-                    crate::camera::cod4_aspect(setting, size.0, size.1)
-                },
-                |(_, a)| a,
-            );
-            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
-            let tan_x = (fov_x * 0.5).to_radians().tan();
-            let tan = [tan_x, tan_x / aspect];
-            out.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
-        }
         if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
             out.extend(
                 self.hud
@@ -2517,6 +2536,7 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
     for (k, v) in all {
         cx.fx.insert(&k, v);
     }
+    cx.fx.light = e.light.take();
 }
 
 fn upload(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, m: &Model) -> Option<ModelHandle> {
@@ -2875,7 +2895,7 @@ mod saw_tests {
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
@@ -2883,7 +2903,7 @@ mod saw_tests {
             AudioOpts {
                 enabled: false,
                 volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
             },
             Default::default(),
         );
@@ -3089,15 +3109,15 @@ mod new_map_tests {
         crate::tests::console_lines_are_chat(&mut app);
     }
 
-    /// Each name is warned of once.
-    #[test]
-    fn an_entity_without_a_model_draws_nothing() {
+    /// Pumps `play-1.7-spec.txt` with no install, `each` after a frame of 50 ms, while it returns
+    /// true.
+    fn pump_spectator(mut each: impl FnMut(i32, bool, &mut Cod4Client) -> bool) {
         let text = std::fs::read_to_string(format!("{FIXTURES}/play-1.7-spec.txt")).unwrap();
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
             return;
         };
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = crate::audio::AudioSystem::with_aliases(
@@ -3115,8 +3135,7 @@ mod new_map_tests {
             Default::default(),
         );
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        let mut named = HashSet::new();
-        for i in 0..600 {
+        for i in 0..2000 {
             let mut cx = ClientFrame {
                 fs: &fs,
                 home: &vcod_common::testing::home_of(&fs),
@@ -3130,15 +3149,79 @@ mod new_map_tests {
                 time: f64::from(i) * 0.05,
                 dt: 0.05,
             };
-            c.pump(&mut cx, &mut cam);
+            let drawn = c.pump(&mut cx, &mut cam);
+            if !each(i, drawn, &mut c) {
+                return;
+            }
+        }
+        panic!("the capture ran out");
+    }
+
+    /// Each name is warned of once.
+    #[test]
+    fn an_entity_without_a_model_draws_nothing() {
+        let mut named = HashSet::new();
+        pump_spectator(|i, _, c| {
             assert_eq!(c.drawn.0, 0, "drew {:?}", c.drawn_names.borrow());
             named.extend(c.found.unknown.iter().cloned());
-        }
-        assert!(
-            named.iter().any(|n| n.starts_with("body_mp_")),
-            "asked for {named:?}"
-        );
-        assert_eq!(c.found.unknown, named);
+            if i < 599 {
+                return true;
+            }
+            assert!(
+                named.iter().any(|n| n.starts_with("body_mp_")),
+                "asked for {named:?}"
+            );
+            assert_eq!(c.found.unknown, named);
+            false
+        });
+    }
+
+    /// cod4-map-cycle.md 6.1.
+    #[test]
+    fn a_new_level_and_a_new_life_start_over() {
+        let hit = crate::play::cod4::CrosshairHit {
+            client: 3,
+            friendly: Some(true),
+            dist_sq: 0.0,
+        };
+        let fades = crate::cod4_crosshair::NameFades::read(&Shell::cod4());
+        let mut step = 0;
+        pump_spectator(|_, drawn, c| {
+            if !drawn {
+                return true;
+            }
+            let now = c.played_ms as i32;
+            let quake = crate::play::quake::Quake {
+                scale: 1.0,
+                duration_ms: 10_000.0,
+                radius: 1e6,
+                ..Default::default()
+            };
+            let shakes = |c: &mut Cod4Client| c.level.quakes.shake(now, Vec3::ZERO) != [0.0; 3];
+            step += 1;
+            match step {
+                1 => {
+                    c.level.quakes.start(quake, now);
+                    c.level.crosshair.scan(Some(&hit), 0.0, now, &fades);
+                }
+                2 => {
+                    assert!(shakes(c), "within the level");
+                    assert_eq!(c.level.crosshair.sighting().0, 3);
+                    c.level.spawn = Some((0, -1));
+                }
+                3 => {
+                    assert!(!shakes(c), "the last life's quake");
+                    c.level.quakes.start(quake, now);
+                    c.session.add_gamestate_for_test();
+                }
+                _ => {
+                    assert!(!shakes(c), "the last level's quake");
+                    assert_eq!(c.level.crosshair.sighting().0, 0, "its crosshair name");
+                    return false;
+                }
+            }
+            true
+        });
     }
 
     /// cod4-client-perf.md 34.4.
@@ -3170,5 +3253,75 @@ mod new_map_tests {
         };
         assert!(landed.is_err());
         assert!(c.in_game());
+    }
+
+    /// Water, clouds and scrolling textures run on the drawn frame's time.
+    #[test]
+    fn a_frozen_demo_holds_the_drawn_frames_time() {
+        let data = std::fs::read(format!("{FIXTURES}/../shots/creek_water.dm_1")).unwrap();
+        let mut app = crate::tests::bare_app(Game::Cod4);
+        let Some((r, _)) = Renderer::headless_sized(&app.fs, false, 1, (64, 64)) else {
+            return;
+        };
+        app.renderer = Some(r);
+        app.mode = crate::Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        let s = Cod4Session::play_demo(data, false).unwrap();
+        let c = Cod4Client::new(s, Default::default());
+        app.session = crate::session::Session::Cod4(Box::new(c));
+        let step = std::time::Duration::from_millis(50);
+        let mut wall = std::time::Duration::ZERO;
+        let mut drawn = |freeze: &str| {
+            app.shell.execute(&format!("set cl_freezeDemo {freeze}"));
+            wall += step;
+            let tick = crate::redraw::Tick {
+                now: crate::frame_clock::tick(Instant::now(), Some(step)),
+                dt: step.as_secs_f32(),
+                elapsed: wall,
+                time: wall.as_secs_f64(),
+                local_ms: wall.as_secs_f64() * 1000.0,
+                cull: crate::renderer::CullMode::On,
+                blood: true,
+                eject_brass: true,
+                aspect: 1.0,
+                widescreen: false,
+            };
+            app.cod2_frame(&tick, &mut Vec::new()).0.time
+        };
+        // one record a frame up to the first snapshot, the 256 archive rows among them
+        let mut first = 0.0;
+        for _ in 0..300 {
+            first = drawn("1");
+        }
+        let held = [drawn("1"), drawn("1")];
+        let on = drawn("0");
+        crate::frame_clock::tick(Instant::now(), None);
+        assert_eq!(held, [first; 2], "frozen");
+        assert!(on > first && first > 1.0, "playing: {on} after {first}");
+    }
+
+    #[test]
+    fn the_hands_tag_camera_moves_and_turns_the_drawn_view() {
+        let text =
+            std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
+        let s = Cod4Session::open_capture(&text).unwrap();
+        let mut c = Cod4Client::new(s, LevelParts::default());
+        c.view = Some((Vec3::ZERO, 90.0));
+        let ps = ViewPs {
+            drawn_angles: Vec3::new(20.0, 90.0, 0.0),
+            ..Default::default()
+        };
+        let mut cam = FlyCamera::new(Vec3::ZERO, 90.0);
+        cam.pitch = -20f32.to_radians();
+        // 10 degrees to the left and 2 units along the view.
+        let camera = Mat4::from_translation(Vec3::X * 2.0) * Mat4::from_rotation_z(0.1745);
+        let rest = crate::camera::basis(cam.yaw, cam.pitch);
+        let axes = c.turn_to_camera(&ps, camera, &mut cam);
+        assert!((cam.pos - rest.0 * 2.0).length() < 1e-4, "{}", cam.pos);
+        let want = rest.0 * 0.1745f32.cos() - rest.1 * 0.1745f32.sin();
+        let (forward, ..) = crate::camera::basis(cam.yaw, cam.pitch);
+        assert!((forward - want).length() < 1e-4, "{forward} for {want}");
+        assert!((axes.x_axis - want).length() < 1e-4);
+        assert_eq!(c.view.unwrap().1, cam.yaw.to_degrees(), "the compass");
+        assert!(c.view_roll.abs() > 1.0, "a turn off a lowered view rolls");
     }
 }

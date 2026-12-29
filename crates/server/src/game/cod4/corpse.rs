@@ -14,9 +14,7 @@ use vcod_cod2::player::BodyFrame;
 
 use super::clip::Cod4Clip;
 use crate::game::bodies::Body;
-use crate::game::corpse::{
-    CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep,
-};
+use crate::game::corpse::{CorpseAnim, CorpseWorld, Kinds, MAX_VELOCITY, MINS, Moved, Sweep};
 
 /// 1.7's `TR_GRAVITY` (0x80ad004) and `TR_INTERPOLATE`, and the ragdoll
 /// pair `startRagdoll` switches a clone to (9..11; cod4-combat.md 5.1):
@@ -25,11 +23,6 @@ const PLAIN: Kinds = Kinds { rest: 1, fall: 5 };
 const RAGDOLL: Kinds = Kinds { rest: 11, fall: 10 };
 #[cfg(test)]
 const TR_GRAVITY: i32 = PLAIN.fall;
-/// How far above a clone stuck in solid its second sweep starts
-/// (0x821b094, read at 0x80b9e31).
-const UNSTICK_RAISE: f32 = 32.0;
-/// `CONTENTS_PLAYERCLIP`, which the second sweep leaves out (0x80b9e55).
-const CONTENTS_PLAYERCLIP: u32 = 0x1_0000;
 
 /// [`crate::game::corpse::launch`] at 1.7's defaults, the cap `g_clonePlayerMaxVelocity`'s 80.
 /// `height` is the live body's `r.maxs[2]`: the killed callback clones it before `player_die`
@@ -55,9 +48,10 @@ pub fn launch(
     );
 }
 
-/// `G_TraceCapsule` for the clone: the lerp by the fraction both ways (0x80b9983..0x80b99fd),
-/// `startsolid` read as stuck, `allsolid` as embedded (cod4-combat.md 5.2).
 impl CorpseWorld for Cod4Clip<'_> {
+    /// 0x821b094, read at 0x80b9e31.
+    const UNSTICK_RAISE: f32 = 32.0;
+
     fn kinds(&self, now: i32) -> Kinds {
         if (9..=11).contains(&now) {
             RAGDOLL
@@ -66,47 +60,19 @@ impl CorpseWorld for Cod4Clip<'_> {
         }
     }
 
-    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, _fall: bool) -> Sweep {
-        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, CLIPMASK);
+    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, mask: u32) -> Sweep {
+        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, mask);
         Sweep {
-            fraction: if tr.startsolid { 0.0 } else { tr.fraction },
-            end: crate::game::corpse::lerp(from, to, tr.fraction),
+            fraction: tr.fraction,
             normal: tr.normal,
-            embedded: tr.allsolid,
-            ground: tr.entity_num as i32,
+            startsolid: tr.startsolid,
+            allsolid: tr.allsolid,
+            entity: tr.entity_num as i32,
         }
     }
 
-    fn clear(&self, from: Vec3, to: Vec3, maxs: Vec3) -> bool {
-        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, CLIPMASK);
-        tr.fraction >= 1.0 && !tr.startsolid
-    }
-
-    /// A fall embedded all along sweeps again from 32 over `at`, playerclip left out, and lerps
-    /// from there back toward `at` by its fraction (0x80b9e1b); still embedded, it stays at `at`.
-    fn unstick(&self, at: Vec3, to: Vec3, maxs: Vec3) -> Option<Sweep> {
-        let from = Vec3::new(
-            at.x,
-            at.y,
-            (f64::from(UNSTICK_RAISE) + f64::from(at.z)) as f32,
-        );
-        let mask = CLIPMASK & !CONTENTS_PLAYERCLIP;
-        let tr = self.trace(from, to, MINS, maxs, ENTITYNUM_NONE, mask);
-        Some(Sweep {
-            fraction: tr.fraction,
-            end: if tr.allsolid {
-                at
-            } else {
-                crate::game::corpse::lerp(from, at, tr.fraction)
-            },
-            normal: tr.normal,
-            embedded: tr.allsolid,
-            ground: tr.entity_num as i32,
-        })
-    }
-
     fn no_drop(&self, at: Vec3) -> bool {
-        self.clip.point_contents(at) & CONTENTS_NODROP != 0
+        self.clip.point_contents(at) & vcod_common::contents::CONTENTS_NODROP != 0
     }
 
     /// 1.7's drag (0x80b9c96; cod4-collision.md 3.4.1.8.2.2): the forward is stored, the left's x

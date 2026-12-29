@@ -435,7 +435,6 @@ impl Renderer {
                     }
                 },
                 model_colour: iwds && script.is_some_and(cod2_model_colour),
-                ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
                 smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
                 skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
             }
@@ -1666,10 +1665,19 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(bi, call)| {
-                if batch_keys.get(bi).is_some_and(|k| k.0 > SORT_OPAQUE) {
+                let world = batches.get(bi).map(|b| b.material);
+                let script = match world {
+                    Some(m) => self.shader_lib.get(&bsp.materials[m as usize].name),
+                    None => prop_scripts[bi - batches.len()].map(|(sh, _)| sh),
+                };
+                // an unblended iwd material keeps its sort key past the base
+                let keyed = iwds
+                    && script
+                        .and_then(|sh| sh.stages.first())
+                        .is_some_and(|st| st.blend.is_none());
+                if !keyed && batch_keys.get(bi).is_some_and(|k| k.0 > SORT_OPAQUE) {
                     return ShadowCast::None;
                 }
-                let world = batches.get(bi).map(|b| b.material);
                 // water lets the sun through; mp_ship's ocean also waves
                 // away from the pose the static layer would hold
                 if world.is_some_and(|m| {
@@ -1682,10 +1690,6 @@ impl Renderer {
                 let image_cut = match world {
                     Some(m) => cut_materials.contains(&m),
                     None => prop_cut[bi - batches.len()],
-                };
-                let script = match world {
-                    Some(m) => self.shader_lib.get(&bsp.materials[m as usize].name),
-                    None => prop_scripts[bi - batches.len()].map(|(sh, _)| sh),
                 };
                 let deformed = script.is_some_and(|sh| sh.deforms.iter().any(Deform::moves));
                 let solid_or_cut = |cut| {
@@ -1766,7 +1770,8 @@ impl Renderer {
                     .get(usize::from(m))
                     .and_then(|m| self.shader_lib.get(&m.name));
                 let rule = ImageRule::world_or_bare(&self.textures, sh);
-                bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
+                let h = bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0;
+                h.filtered(sh.map_or_else(Default::default, |s| s.filter(TexSemantic::Color)))
             });
         bundle_views.fill_from_layers(&self.tables.images, (device, queue));
         let cookie_bounds = soup_ranges

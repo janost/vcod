@@ -154,11 +154,22 @@ impl ScreenBlend {
 /// `shell_shock.hlsl`'s `lerp(colour, luminance, 0.25)`.
 pub const COD2_DESATURATE: f32 = 0.25;
 
-/// Render command 10's alpha (CoDMP.exe `0x4d86b0`): `0.01` raised to the
-/// wall time since the capture over the decay, capped at 0.99 and rounded
-/// to a byte; nothing once the capture is older than the decay.
-pub fn alpha(since_capture_ms: i32, decay_ms: i32) -> f32 {
-    if decay_ms <= 0 || since_capture_ms >= decay_ms {
+/// A frame's blend of the last capture over it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Trail {
+    pub decay_ms: i32,
+    /// Wall time on CoD1 (`Sys_Milliseconds`), the drawn server time on CoD2 and CoD4.
+    pub now: i32,
+}
+
+/// Render command 10's alpha (CoDMP.exe `0x4d86b0`): `0.01` raised to the time since the capture
+/// over the decay, capped at 0.99 and rounded to a byte; nothing once the capture is older than the
+/// decay.
+pub fn alpha(captured_at: Option<i32>, Trail { decay_ms, now }: Trail) -> f32 {
+    let Some(since_capture_ms) = captured_at.map(|t| now.wrapping_sub(t)) else {
+        return 0.0;
+    };
+    if since_capture_ms < 0 || since_capture_ms >= decay_ms {
         return 0.0;
     }
     let a = 0.01f64
@@ -203,11 +214,16 @@ mod tests {
     /// millisecond keeps 0.99's byte.
     #[test]
     fn alpha_decays_to_a_hundredth_over_the_decay() {
-        assert_eq!(alpha(0, 400), 252.0 / 255.0);
+        let alpha = |since, decay_ms| {
+            let now = 5000 + since;
+            super::alpha(Some(5000), Trail { decay_ms, now })
+        };
+        assert_eq!(alpha(0, 400), 252.0 / 255.0, "a held demo's clock stands");
         let a = alpha(16, 400);
         assert_eq!(a, (0.01f64.powf(0.04) as f32 * 255.0).round() / 255.0);
         assert_eq!(alpha(400, 400), 0.0);
         assert_eq!(alpha(10, 0), 0.0);
+        assert_eq!(alpha(-10, 400), 0.0, "the clock went back");
     }
 
     /// `shell_shock.hlsl`: `lerp(capture, luminance, 0.25)`, drawn SrcAlpha,
@@ -239,7 +255,11 @@ mod tests {
         blend.capture(&mut enc, &view);
         queue.submit([enc.finish()]);
         put(&now);
-        let alpha = super::alpha(100, 400);
+        let trail = Trail {
+            decay_ms: 400,
+            now: 100,
+        };
+        let alpha = super::alpha(Some(0), trail);
         let mut enc = device.create_command_encoder(&Default::default());
         {
             let mut pass = gpu_util::color_pass(&mut enc, None, &view, wgpu::LoadOp::Load);

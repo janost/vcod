@@ -8,6 +8,7 @@ use vcod_cod4::scriptmenu::LayoutItem;
 
 use super::weapon_info::{CLIP_MATERIALS, NVG_ICON, PARABOLIC_ICON, VOICE_OFF, VOICE_ON};
 use super::*;
+use crate::hud::cod2elem::NEEDLE;
 use crate::hud::{killfeed, scoreboard};
 
 /// The menus the HUD draws off the zones.
@@ -60,6 +61,7 @@ impl Cod4Hud {
         let mut materials: BTreeSet<&str> = MATERIALS
             .into_iter()
             .chain([grenades::POINTER])
+            .chain(crate::cod2_world_hud::SIGNS)
             .chain(hints::HINT_MATERIALS)
             .chain(CLIP_MATERIALS)
             .chain(killfeed::iw_mod_icons(true))
@@ -93,7 +95,7 @@ impl Cod4Hud {
             materials.extend(icons.into_iter().filter_map(|m| m.as_deref()));
         }
         let env = self.env(s, 0, shell);
-        let named: Vec<String> = (h::CS_MATERIALS..=h::CS_STATUS_ICONS + 8)
+        let named: Vec<String> = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15)
             .chain(fullmap::CS_LOC_SEL_MTLS..fullmap::CS_LOC_SEL_MTLS + 3)
             .map(|i| self.configstring(s, i))
             .chain(self.minimap(s).map(|(material, _)| material))
@@ -109,6 +111,8 @@ impl Cod4Hud {
             )
             .collect();
         materials.extend(named.iter().map(String::as_str));
+        let needles: Vec<String> = named.iter().map(|m| format!("{m}{NEEDLE}")).collect();
+        materials.extend(needles.iter().map(String::as_str));
         let images = materials
             .iter()
             .filter_map(|m| image_of(l, &menus::material_name(l, m)));

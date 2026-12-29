@@ -89,10 +89,10 @@ impl Renderer {
     }
 
     /// The shellshock's screen blend for the next frame
-    /// (`play::shock::ShockFrame::blend_ms`): `Some(decay)` blends the
+    /// (`play::shock::ShockFrame::blend_ms`): `Some` blends the
     /// last capture over the 3D view and captures again, `None` drops it.
-    pub fn set_screen_blend(&mut self, decay_ms: Option<i32>) {
-        self.shock_blend = decay_ms;
+    pub fn set_screen_blend(&mut self, trail: Option<crate::screen_blend::Trail>) {
+        self.shock_blend = trail;
     }
 
     /// This frame's CoD4 depth of field (`cod4_client`); drawn under
@@ -134,18 +134,21 @@ impl Renderer {
     /// `r_textureMode`, applied from the next frame: new samplers and the
     /// group-0 bind groups that hold them, as `GL_TextureMode` (0x4ea530)
     /// resets every mipmapped image's filter in place.
-    pub fn set_texture_filter(&mut self, filter: texture_settings::TextureFilter) {
+    pub fn set_texture_filter(&mut self, filter: texture_settings::Filters) {
         if filter == self.textures.filter {
             return;
         }
         self.textures.filter = filter;
-        self.tex_samplers = TexSamplers::new(&self.device, filter);
+        self.tex_samplers = TexSamplers::new(&self.device, &filter);
+        self.tables.set_samplers(&self.tex_samplers);
+        self.sun_shadow.drop_statics();
         self.rebuild_camera_bg();
         self.vm_pass.uniform_bg = vm_uniform_group(
             &self.device,
             &self.vm_pass.uniform_layout,
             &self.vm_pass.uniform_buf,
             &self.tex_samplers,
+            &self.sun_shadow,
         );
         if let Some(flare) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             flare.set_samplers(&self.device, &self.tex_samplers);
@@ -204,13 +207,13 @@ impl Renderer {
 
     /// The camera group over `camera` (the shared Camera block or a moved
     /// brush model's) and the renderer's receiver inputs and samplers.
-    pub(super) fn camera_group(&self, camera: &wgpu::Buffer) -> wgpu::BindGroup {
+    pub(super) fn camera_group(&self, camera: &wgpu::Buffer, filter: TexFilter) -> wgpu::BindGroup {
         camera_bind_group(
             &self.device,
             &self.camera_layout,
             camera,
             &self.shadow_receive(),
-            &self.tex_samplers,
+            (&self.tex_samplers, filter),
             self.dyn_shadows.view(),
             &self.sun_shadow,
         )
@@ -219,7 +222,8 @@ impl Renderer {
     /// Rebuilds the camera group after an input it binds changed; the moved
     /// brush models' groups are rebuilt as the next frame needs them.
     pub(super) fn rebuild_camera_bg(&mut self) {
-        self.camera_bg = self.camera_group(&self.camera_buf);
+        self.camera_bg = self.camera_group(&self.camera_buf, TexFilter::Common);
+        self.cloud_bg = self.camera_group(&self.camera_buf, TexFilter::Aniso4Trilinear);
         self.moved_cams.clear();
     }
 
@@ -291,11 +295,6 @@ impl Renderer {
     #[cfg(test)]
     pub(crate) fn census(&self) -> PassCensus {
         self.census.get()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn frame_writes(&self) -> Vec<FrameWrite> {
-        self.frame_writes.borrow().clone()
     }
 
     /// The table uncompressed images bake in from the next `load_world`

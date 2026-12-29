@@ -1,10 +1,9 @@
 //! The compass ticker: the heading tape, its marks and distance text.
 
-use vcod_cod4::hud as h;
 use vcod_common::fguard;
 
 use super::assets::Loaded;
-use super::compass::OBJECTIVE_SIZE;
+use super::compass::{OBJECTIVE_SIZE, backed, to_screen};
 use super::text::text;
 use super::text_height;
 use super::{Cod4Hud, image_of, quad};
@@ -24,24 +23,14 @@ impl Cod4Hud {
         (eye, yaw): (glam::Vec3, f32),
         out: &mut Vec<HudQuad>,
     ) {
-        let to_screen = |item: &h::MenuRect, [x, y, w, h]: [f32; 4]| {
-            let (sx, sw) = sp.axis(0, x, w, item.horz_align);
-            let (sy, sh) = sp.axis(1, y, h, item.vert_align);
-            (sx, sy, sw, sh)
-        };
-        let backed = |name: &str| {
-            let item = l.compass.get(name)?;
-            let tex = item.background.as_deref().and_then(|m| image_of(l, m))?;
-            Some((item, tex))
-        };
-        if let Some((border, tex)) = backed("minimapTickerBorder") {
-            let (x, y, w, h) = to_screen(border, border.rect);
+        if let Some((border, tex)) = backed(l, "minimapTickerBorder") {
+            let [x, y, w, h] = to_screen(sp, border, border.rect);
             out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
-        let Some((tape, tex)) = backed("minimapTicker") else {
+        let Some((tape, tex)) = backed(l, "minimapTicker") else {
             return;
         };
-        let (x, y, w, h) = to_screen(tape, tape.rect);
+        let [x, y, w, h] = to_screen(sp, tape, tape.rect);
         let turn = self.north_yaw(s) - yaw;
         for (from, to, s0, s1) in ticker_spans(turn / 360.0) {
             let (qx, qw) = (x + from * w, (to - from) * w);
@@ -68,13 +57,13 @@ impl Cod4Hud {
             if let Some(icon) = image_of(l, &mark.material) {
                 let size = OBJECTIVE_SIZE;
                 let r = [centre[0] - size * 0.5, centre[1] - size * 0.5, size, size];
-                let (qx, qy, qw, qh) = to_screen(tape, r);
+                let [qx, qy, qw, qh] = to_screen(sp, tape, r);
                 out.push(quad(qx, qy, qw, qh, [1.0; 4], icon, false));
             }
             let label = distance_text(metres);
             let width = font::measure(font, &label, px);
             let top = centre[1] + OBJECTIVE_SIZE + 2.0 - text_height;
-            let (qx, qy, _, _) = to_screen(tape, [centre[0] - width * 0.5, top, 0.0, 0.0]);
+            let [qx, qy, _, _] = to_screen(sp, tape, [centre[0] - width * 0.5, top, 0.0, 0.0]);
             let scale = px * sp.virtual_to_real[1];
             text(font, &label, qx, qy, scale, TICKER_TEXT_COLOUR, out);
         }

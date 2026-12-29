@@ -8,7 +8,7 @@ use vcod_gsc::{ArrayKey, Cx, EntId, Host, Target, Value};
 
 use crate::game::combat::Attacker;
 use crate::game::host::GameHost;
-use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS};
+use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS, Team};
 use crate::game::trigger::entity_abs_bounds;
 
 use super::level::Cod4Level;
@@ -112,13 +112,9 @@ pub struct Zone {
 /// use it) is not there to touch.
 const GONE_Z: f32 = -5000.0;
 
-/// `"axis"` and `"allies"` as the team numbers; anything else 0.
+/// The team an object names: `neutral`, `any` and an unset one are 0.
 fn team_of(s: &str) -> i32 {
-    match s {
-        "axis" => TEAM_AXIS,
-        "allies" => TEAM_ALLIES,
-        _ => 0,
-    }
+    Team::from_script(s).unwrap_or(Team::None).wire()
 }
 
 fn other(team: i32) -> i32 {

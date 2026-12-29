@@ -8,7 +8,6 @@ struct Partition {
     offset: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> part: Partition;
-@group(0) @binding(1) var s_cut: sampler;
 
 struct CastOut {
     @builtin(position) clip: vec4<f32>,
@@ -16,9 +15,11 @@ struct CastOut {
     @location(1) z: f32,
     // an alpha-tested caster's colour map, an image handle
     @location(2) @interpolate(flat) image: u32,
+    // the vertex colour's
+    @location(3) alpha: f32,
 };
 
-fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>, image: u32) -> CastOut {
+fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>, alpha: f32, image: u32) -> CastOut {
     var out: CastOut;
     var clip = clip_in;
     out.z = select(clip.z / clip.w, clip.z * part.offset.z, part.offset.z > 0.0);
@@ -28,6 +29,7 @@ fn cast_at(clip_in: vec4<f32>, uv: vec2<f32>, image: u32) -> CastOut {
     clip.y -= clip.w * part.offset.w;
     out.clip = clip;
     out.uv = uv;
+    out.alpha = alpha;
     out.image = image;
     return out;
 }
@@ -37,8 +39,9 @@ fn vs_cast(
     @builtin(instance_index) image: u32,
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
+    @location(4) color: vec4<f32>,
 ) -> CastOut {
-    return cast_at(part.view_proj * vec4<f32>(pos, 1.0), uv, image);
+    return cast_at(part.view_proj * vec4<f32>(pos, 1.0), uv, color.a, image);
 }
 
 // An entity surface, skinned as dynamic_model.wgsl does.
@@ -51,6 +54,7 @@ fn vs_cast_entity(
     @location(2) uv: vec2<f32>,
     @location(3) bi: vec4<u32>,
     @location(4) bw: vec4<f32>,
+    @location(12) color: vec4<f32>,
 ) -> CastOut {
     let rec = ent_records[r];
     let inst = instances[rec.instance];
@@ -58,7 +62,12 @@ fn vs_cast_entity(
     for (var i = 0u; i < 4u; i++) {
         p += bw[i] * (bones[inst.bone_base + bi[i]] * vec4<f32>(pos, 1.0));
     }
-    return cast_at(part.view_proj * (inst.transform * p), uv, rec.image);
+    return cast_at(part.view_proj * (inst.transform * p), uv, color.a, rec.image);
+}
+
+// The colour map's alpha through its material's sampler (cod4-world.md 9.11), times the vertex's.
+fn cut_alpha(in: CastOut) -> f32 {
+    return img(in.image, samplers[(in.image >> 28u) * 4u], in.uv).a * in.alpha;
 }
 
 fn stored(z: f32) -> f32 {
@@ -72,7 +81,7 @@ fn fs_cast(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment
 fn fs_cast_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = img(in.image, s_cut, in.uv).a;
+    let a = cut_alpha(in);
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;
@@ -89,7 +98,7 @@ fn fs_cast_sun(in: CastOut) -> @builtin(frag_depth) f32 {
 
 @fragment @early_depth_test(greater_equal)
 fn fs_cast_sun_cut(in: CastOut) -> @builtin(frag_depth) f32 {
-    let a = img(in.image, s_cut, in.uv).a;
+    let a = cut_alpha(in);
     let z = stored(in.z);
     if (a < 128.0 / 255.0) {
         discard;

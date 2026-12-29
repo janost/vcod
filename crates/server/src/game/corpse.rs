@@ -8,6 +8,7 @@
 //! run it each frame.
 
 use glam::{DVec3, Vec3};
+use vcod_common::clipmap::CONTENTS_PLAYERCLIP;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 
@@ -19,8 +20,6 @@ pub const CLIPMASK: u32 = 0x1_0001;
 pub const MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 /// `g_clonePlayerMaxVelocity`'s default in both games.
 pub const MAX_VELOCITY: f32 = 80.0;
-/// `CONTENTS_NODROP`: a clone that stops with its origin in it is freed.
-pub const CONTENTS_NODROP: u32 = 0x8000_0000;
 /// Half of `g_gravity`'s 800, the fall's `t * t` factor.
 const HALF_GRAVITY: f32 = 400.0;
 
@@ -44,14 +43,12 @@ pub struct CorpseAnim {
 
 /// One sweep of the clone's box as a game's trace reports it.
 pub struct Sweep {
-    /// How far the box got; 0 where the game's trace reads it stuck.
     pub fraction: f32,
-    pub end: Vec3,
     pub normal: Vec3,
-    /// In solid all along: it rests where it is, its angles as they were.
-    pub embedded: bool,
-    /// The entity it came down on.
-    pub ground: i32,
+    pub startsolid: bool,
+    pub allsolid: bool,
+    /// The entity it met.
+    pub entity: i32,
 }
 
 /// The trajectory types a clone rests and falls with.
@@ -63,18 +60,12 @@ pub struct Kinds {
 
 /// A game's side of the move.
 pub trait CorpseWorld {
+    /// How far above a clone stuck in solid its second sweep starts, which leaves out player clip.
+    const UNSTICK_RAISE: f32;
     /// The rest and fall types for a clone whose `pos.trType` is `now`.
     fn kinds(&self, now: i32) -> Kinds;
-    /// The box ([`MINS`] to `maxs`) swept under [`CLIPMASK`]; `fall` for
-    /// the trajectory's sweep, as against the root motion's drag.
-    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, fall: bool) -> Sweep;
-    /// Whether the box swept from `from` to `to` meets nothing.
-    fn clear(&self, from: Vec3, to: Vec3, maxs: Vec3) -> bool;
-    /// A fall stopped in solid all along, from `at` toward `to`: the
-    /// game's second sweep, or `None` where the clone rests where it is.
-    fn unstick(&self, _at: Vec3, _to: Vec3, _maxs: Vec3) -> Option<Sweep> {
-        None
-    }
+    /// The box ([`MINS`] to `maxs`) swept under `mask` (`G_TraceCapsule`).
+    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, mask: u32) -> Sweep;
     /// Whether `at` is in `CONTENTS_NODROP`.
     fn no_drop(&self, at: Vec3) -> bool;
     /// Where root motion `root` drags a clone resting at `base` with
@@ -145,8 +136,8 @@ enum Goal {
 /// One frame of `G_RunCorpseMove`: fall, rest, or drag by the death anim's root motion `root`. A
 /// resting clone moves only when the root moved more than a unit (1.7 0x80b9c3c); a stop with the
 /// origin in `CONTENTS_NODROP` frees it.
-pub fn step(
-    world: &impl CorpseWorld,
+pub fn step<W: CorpseWorld>(
+    world: &W,
     body: &mut Body,
     now_ms: i32,
     root: Vec3,
@@ -175,30 +166,27 @@ pub fn step(
         Goal::Fall(to) | Goal::Drag { to, .. } => to,
     };
     let maxs = corpse.maxs;
-    let sweep = world.sweep(corpse.origin, to, maxs, matches!(goal, Goal::Fall(_)));
-    corpse.origin = sweep.end;
-    if sweep.fraction < 1.0 {
+    let mut sweep = world.sweep(corpse.origin, to, maxs, CLIPMASK);
+    corpse.origin = lerp(corpse.origin, to, sweep.fraction);
+    if sweep.startsolid || sweep.fraction < 1.0 {
         if world.no_drop(corpse.origin) {
             body.moving = None;
             return Moved::Freed;
         }
         if let Goal::Fall(_) = goal {
-            let again = sweep
-                .embedded
-                .then(|| world.unstick(corpse.origin, to, maxs))
-                .flatten();
-            let sweep = match again {
-                Some(s) => {
-                    corpse.origin = s.end;
-                    s
+            if sweep.allsolid {
+                let mut above = corpse.origin;
+                above.z += W::UNSTICK_RAISE;
+                sweep = world.sweep(above, corpse.origin, maxs, CLIPMASK & !CONTENTS_PLAYERCLIP);
+                if !sweep.allsolid {
+                    corpse.origin = lerp(above, corpse.origin, sweep.fraction);
                 }
-                None => sweep,
-            };
+            }
             put_vec(e, p, EsField::POS_TR_DELTA, Vec3::ZERO);
-            if sweep.embedded || sweep.normal.z > 0.0 {
+            if sweep.allsolid || sweep.normal.z > 0.0 {
                 settle(e, p, kinds.rest, corpse.origin);
-                e.set(p, EsField::GroundEntityNum, sweep.ground);
-                if !sweep.embedded {
+                e.set(p, EsField::GroundEntityNum, sweep.entity);
+                if !sweep.allsolid {
                     let angles = field_vec(e, p, EsField::APOS_TR_BASE).to_array();
                     let on = super::spawn::align_to_surface(angles, sweep.normal.to_array(), false);
                     put_vec(e, p, EsField::APOS_TR_BASE, Vec3::from(on));
@@ -211,7 +199,8 @@ pub fn step(
         }
     } else if let Goal::Drag { pace, .. } = goal {
         settle(e, p, kinds.rest, corpse.origin);
-        if world.clear(corpse.origin, to - Vec3::Z, maxs) {
+        let below = world.sweep(corpse.origin, to - Vec3::Z, maxs, CLIPMASK);
+        if below.fraction >= 1.0 && !below.startsolid {
             e.set(p, EsField::PosTrType, kinds.fall);
             put_vec(e, p, EsField::POS_TR_DELTA, pace);
             e.set(p, EsField::PosTrTime, now_ms);

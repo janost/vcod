@@ -18,12 +18,6 @@ use std::collections::BTreeMap;
 use vcod_common::net::Msec;
 use vcod_common::net::codec::{MsgReader, MsgWriter};
 use vcod_common::net::configstring::ConfigstringJoin;
-use vcod_common::net::huffman::Huffman as Cod1Huffman;
-
-/// `MsgWriter` wants a CoD1 tree for `finish`, which these writers never call. Built once, as it
-/// costs tens of milliseconds: with the gamestate, not in the first frame's send.
-pub static UNUSED_HUFF: std::sync::LazyLock<Cod1Huffman> =
-    std::sync::LazyLock::new(Cod1Huffman::new);
 
 pub const SVC_NOP: u8 = 0;
 pub const SVC_GAMESTATE: u8 = 1;
@@ -349,7 +343,7 @@ impl Client {
     /// back from the gamestate.
     pub fn write_side_gamestate(&self) -> Result<Vec<u8>> {
         let gs = self.gamestate.as_ref().context("no gamestate")?;
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         w.write_long(super::reliable::CMD_GAMESTATE);
         write_gamestate(&mut w, gs);
         Ok(w.into_ops())
@@ -626,7 +620,7 @@ impl Client {
     /// choices `parsed` recorded. Call it before the next message's parse, which may replace the
     /// gamestate.
     pub fn write(&self, parsed: &Parsed) -> Result<Vec<u8>> {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         for op in &parsed.ops {
             match op {
                 Op::Nop => w.write_byte(SVC_NOP),
@@ -682,7 +676,7 @@ impl Client {
                 .find(|e| e.number() == *num)
                 .copied()
                 .unwrap_or(from);
-            delta::write_delta_entity(w, &ctx, &from, &to, wire);
+            delta::write_delta(w, &ctx, &from, &to, wire);
         }
         delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
 
@@ -702,7 +696,7 @@ impl Client {
                 .find(|c| c.0[0] == *num)
                 .copied()
                 .unwrap_or(from);
-            delta::write_delta_client(w, &ctx, &from, &to, wire);
+            delta::write_delta(w, &ctx, &from, &to, wire);
         }
         w.write_bits(0, 1);
         Ok(())
@@ -836,7 +830,7 @@ pub fn write_gamestate(w: &mut MsgWriter, gs: &Gamestate) {
                 w.write_byte(SVC_BASELINE);
                 delta::write_entity_index(w, &mut last_entity, *num, GENTITYNUM_BITS);
                 let to = gs.baselines.get(num).copied().unwrap_or_default();
-                delta::write_delta_entity(w, &ctx, &EntityState::default(), &to, wire);
+                delta::write_delta(w, &ctx, &EntityState::default(), &to, wire);
             }
             GamestateOp::ClientConfig(c) => {
                 w.write_byte(SVC_CLIENT_CONFIG);
@@ -875,7 +869,7 @@ mod tests {
         }
         let huff = Huffman::new();
         let message = |w: MsgWriter| huff.compress(&w.into_ops());
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         let frame = Frame4 {
             server_time: Msec::from_raw(1000),
             map_center: Default::default(),
@@ -912,7 +906,7 @@ mod tests {
             time: Msec::from_raw(1050),
             ..Ctx::default()
         };
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         w.write_byte(SVC_SNAPSHOT);
         w.write_long(1050);
         w.write_byte(1);
@@ -1010,7 +1004,7 @@ mod tests {
         for &n in entities {
             delta::write_entity_index(w, &mut last, n, GENTITYNUM_BITS);
             let e = EntityState::default();
-            delta::write_delta_entity(w, &ctx, &e, &e, &Wire::Unchanged);
+            delta::write_delta(w, &ctx, &e, &e, &Wire::Unchanged);
         }
         delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
         let mut last = -1;
@@ -1018,7 +1012,7 @@ mod tests {
             w.write_bits(1, 1);
             delta::write_entity_index(w, &mut last, n, CLIENTNUM_BITS);
             let c = ClientState::default();
-            delta::write_delta_client(w, &ctx, &c, &c, &Wire::Unchanged);
+            delta::write_delta(w, &ctx, &c, &c, &Wire::Unchanged);
         }
         w.write_bits(0, 1);
     }
@@ -1029,7 +1023,7 @@ mod tests {
         let parse = |snapshots: &[(&[u32], &[u32])]| {
             let mut c = Client::new();
             c.gamestate = Some(Gamestate::default());
-            let mut w = MsgWriter::new(&UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             for (entities, clients) in snapshots {
                 write_lists(&mut w, entities, clients);
             }

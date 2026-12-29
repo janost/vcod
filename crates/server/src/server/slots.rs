@@ -48,7 +48,7 @@ fn zombie_message(
     proto: &'static Cod1Wire,
     huff: &Huffman,
 ) -> Vec<Vec<u8>> {
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
     c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
     let message_num = c.link.netchan.outgoing_sequence;
@@ -65,7 +65,6 @@ fn zombie_message(
         ps,
         entities: Default::default(),
         clients: Default::default(),
-        valid: true,
     };
     proto.write_snapshot(&mut w, None, &frame, frame.head(None), &HashMap::new());
     if fresh.is_some() {
@@ -92,7 +91,7 @@ impl Server {
         c.last_cmd = NULL_USERCMD;
         c.delta_message = -1;
         c.gamestate_message_num = i64::from(c.link.netchan.outgoing_sequence);
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
         c.link.reliable_sent = c.link.netchan.reliable_sequence as i32;
         let gs = Gamestate {
@@ -348,7 +347,7 @@ impl Server {
             return;
         };
         let rate = c.send_rate(dedicated, snaps.max_rate);
-        let mut w = MsgWriter::new(&self.core.huff);
+        let mut w = MsgWriter::new();
         write_download(c, &mut w, now, rate, &snaps.open, snaps.www.as_ref());
         c.stamp_sent(c.link.netchan.outgoing_sequence, now);
         let sent =
@@ -662,7 +661,7 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         // Enough configstrings to pass one fragment.
         for i in 0..40 {
-            sv.core.configstrings[vcod_common::net::protocol::CS_SOUNDS_V1 + 1 + i] =
+            sv.core.configstrings[PROTOCOL_V1.cs.sounds() + 1 + i] =
                 format!("sound/misc/{i:03}_{}", "x".repeat(40));
         }
         let mut nc = connected(&mut sv, addr(5), now);
@@ -937,9 +936,8 @@ mod tests {
                 delta_num: -1,
                 snap_flags: 0,
                 ps: commandtime(n as i32),
-                entities: [(100, Rc::new(e))].into(),
+                entities: FromIterator::from_iter([(100, Rc::new(e))]),
                 clients: Rc::new([(0, msg::ClientState::null(p))].into()),
-                valid: true,
             });
         }
         c.link.netchan.outgoing_sequence = 41;
@@ -950,7 +948,7 @@ mod tests {
         let mut r = MsgReader::new(&msgbytes[4..], &huff);
         assert_eq!(r.read_byte(), SVC_SNAPSHOT);
         let mut ring = SnapshotRing::new();
-        let z = ring.parse_into(&mut r, p, 41).unwrap();
+        let z = ring.parse_into(&mut r, p, 41).unwrap().unwrap();
         assert_eq!(z.delta_num, -1, "written whole");
         assert!(z.entities.is_empty() && z.clients.is_empty());
         assert_eq!(z.ps, commandtime(41 - 32));
@@ -991,6 +989,7 @@ mod tests {
             }
             let mut ring = SnapshotRing::new();
             ring.parse_into(&mut r, p, nc.incoming_sequence)
+                .unwrap()
                 .unwrap()
                 .snap_flags
         };

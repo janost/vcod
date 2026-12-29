@@ -346,15 +346,12 @@ fn placed_points(
 ) -> Vec<([f32; 3], [f32; 3], [f32; 3])> {
     let path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(fs));
     let proto = if uo {
         &PROTOCOL_V22
     } else {
         &vcod_common::net::protocol::PROTOCOL_V1
     };
-    world
-        .collision
-        .set_arith(vcod_common::patch::Arith::for_protocol(proto));
+    let world = vcod_server::world::World::try_from_bsp(&bsp, Some(fs), proto).unwrap();
     common::spawn_points(fs, map)
         .into_iter()
         .map(|(origin, angles)| {
@@ -374,16 +371,6 @@ fn point_under(points: &[([f32; 3], [f32; 3], [f32; 3])], at: [f32; 3]) -> Spawn
         .filter(|(p, ..)| (p[0] - at[0]).hypot(p[1] - at[1]) < 2.0 && (p[2] - at[2]).abs() < 4.0)
         .min_by(|a, b| a.1[2].total_cmp(&b.1[2]))
         .map(|&(placed, _, angles)| (placed, angles))
-}
-
-/// `(x, y, z)` as gsc prints a vector, or a trace's `x,y,z`.
-fn parse_vec(v: &str) -> [f32; 3] {
-    let v: Vec<f32> = v
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|t| t.trim().parse().expect("a coordinate"))
-        .collect();
-    [v[0], v[1], v[2]]
 }
 
 /// Where retail spawned client `slot` into play, each time, in order: the probe's `PROBE
@@ -409,7 +396,7 @@ fn retail_spawns(
             let rest = l.strip_prefix("PROBE spawned ")?;
             let mut w = rest.splitn(4, ' ');
             (w.next()?.parse::<usize>().ok()? == slot).then_some(())?;
-            Some(parse_vec(w.nth(2)?))
+            Some(common::vec3(w.nth(2)?))
         })
         .collect();
     if !logged.is_empty() {
@@ -455,7 +442,7 @@ fn retail_spawns(
             continue;
         }
         if now && !playing {
-            let at = parse_vec(field(line, "origin").expect("a trace origin"));
+            let at = common::vec3(field(line, "origin").expect("a trace origin"));
             lives.push((point_under(&points, at), false, line.clone()));
         }
         playing = now;

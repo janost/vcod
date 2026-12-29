@@ -11,6 +11,7 @@ use crate::fguard;
 use crate::collision::{CollisionWorld, StaticModels};
 use crate::mapworld;
 use crate::mapworld::MapWorld;
+use crate::patch::{Arith, TraceBuild};
 use glam::Vec3;
 use std::sync::Arc;
 
@@ -680,6 +681,9 @@ pub struct StaticLighting {
     collision: Option<Arc<CollisionWorld>>,
 }
 
+/// 1.1d's arithmetic at every install.
+const LIGHT_BUILD: TraceBuild = TraceBuild::server(Arith::Kept);
+
 impl StaticLighting {
     pub fn new(bsp: &MapWorld) -> Self {
         let world = Self::collision_for(bsp).expect("a map within its collision budget");
@@ -693,7 +697,7 @@ impl StaticLighting {
         if bsp.light_indices.is_empty() {
             return Ok(None);
         }
-        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]))?;
+        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]), LIGHT_BUILD)?;
         Ok(Some(Arc::new(world)))
     }
 
@@ -1276,6 +1280,7 @@ mod tests {
         assert!(l.lights.is_empty());
     }
 
+    /// A player on mp_carentan's open ground gets the sky pair and the sun.
     #[test]
     fn carentan_entity_pick() {
         let Some(fs) = crate::testing::game_fs() else {
@@ -1285,24 +1290,13 @@ mod tests {
             .resolve_map("mp_carentan")
             .expect("a stock map every install ships");
         let bsp = bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        let Some((origin, _)) = bsp::find_spawn(&bsp.entities) else {
-            return;
-        };
-        let mut s = StaticLighting::new(&bsp);
+        let (origin, _) = bsp::find_spawn(&bsp.entities).expect("a spawn");
         let at = Vec3::from_array(origin) + Vec3::Z * 32.0;
-        let l = s.entity_lights(at, &[]);
-        assert!(!l.lights.is_empty(), "no lights at {at}");
+        let l = StaticLighting::new(&bsp).entity_lights(at, &[]);
         assert!(l.lights.len() <= MAX_ENT_LIGHTS);
-        let t = std::time::Instant::now();
-        let n = 2000;
-        for i in 0..n {
-            let p = at + Vec3::new((i % 40) as f32 * 4.0, (i / 40) as f32 * 4.0, 0.0);
-            std::hint::black_box(s.entity_lights(p, &[]));
-        }
-        eprintln!(
-            "entity pick: {:.2} us each",
-            t.elapsed().as_secs_f64() * 1e6 / n as f64
-        );
+        let kinds: Vec<u32> = l.lights.iter().map(|(l, _)| l.kind).collect();
+        assert!(kinds.contains(&1), "no sun at {at}: {kinds:?}");
+        assert!(kinds.contains(&KIND_SKY), "no sky at {at}: {kinds:?}");
     }
 
     /// `vc_shadows` reads the default `diffuseFraction` split.
@@ -1378,6 +1372,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let k = sun_keep(
@@ -1438,6 +1433,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let (lit, shadowed) = split_by_sun(

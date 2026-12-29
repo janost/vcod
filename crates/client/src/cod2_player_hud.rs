@@ -9,9 +9,9 @@ use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
-use vcod_common::menu::CvarGate;
 use vcod_common::ui_menu::UiItem;
 
+use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
@@ -19,7 +19,8 @@ use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightLatch};
 use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
 use vcod_cod2::net::flags::{
-    EF_DEAD, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
+    EF_CROUCHING, EF_DEAD, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH,
+    PMF_PRONE, PMF_SIGHT,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -103,7 +104,7 @@ const OBJECTIVE_MAX_RANGE: f32 = 2048.0;
 const OBJECTIVE_MIN_ALPHA: f32 = 1.0;
 /// At full range, grid units (`CG_ApplyCompassPointerRadiusScale`'s 43.75).
 const COMPASS_RADIUS: f32 = 43.75;
-/// `hud_fade_stance`: the stance icon goes 1.7 s after a stance change.
+/// `hud_fade_stance`: the stance icon goes 1.7 s after the last cmd with a stance button.
 const STANCE_SHOW_MS: i32 = 1700;
 /// The weapon name stays 1.8 s after a switch (`CG_OwnerDraw` 0x51).
 const WEAPON_NAME_MS: i32 = 1800;
@@ -134,24 +135,18 @@ const PULSE_END_MS: i32 = 700;
 /// `pulseMags`, one per pulse of the overlay.
 const PULSE_MAGS: [f32; 4] = [1.0, 0.8, 0.6, 0.3];
 
-/// One owner draw item, its rect already offset by its menu's and its alignment the menu's when it
-/// gives none.
-#[derive(Clone, Debug, PartialEq)]
+/// One item, its rect already offset by its menu's.
+#[derive(Clone, Debug)]
 struct Item {
-    ownerdraw: i32,
-    rect: [f32; 4],
-    align: [i32; 2],
-    fore: [f32; 4],
-    background: Option<String>,
-    text_scale: f32,
-    text_style: i32,
-    /// `dvarTest` with `showDvar` or `hideDvar`.
-    gate: Option<CvarGate>,
-    /// What `gate` said this frame ([`PlayerHud::read_gates`]).
+    /// Its `align` is the menu's where it has none.
+    ui: UiItem,
+    /// What its `dvarTest` said this frame ([`PlayerHud::read_gates`]).
     shown: bool,
+    /// Its text as the file has it, else its dvar's this frame.
+    text: String,
 }
 
-/// The owner draw items of the visible menus `ui_mp/hud.txt` lists.
+/// The visible items of the visible menus `ui_mp/hud.txt` lists.
 fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
     let files = crate::hud::hudmenu::load_files(fs);
     if files.is_empty() {
@@ -165,21 +160,16 @@ fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
             let align = m.align;
             m.items.into_iter().map(move |i| (align, i))
         })
-        .filter(|(_, i)| i.visible && i.ownerdraw != 0)
-        .map(|(menu_align, i): ([i32; 2], UiItem)| Item {
-            ownerdraw: i.ownerdraw,
-            rect: i.rect,
-            align: if i.align == [0, 0] {
-                menu_align
-            } else {
-                i.align
-            },
-            fore: i.fore,
-            background: i.background,
-            text_scale: i.text_scale,
-            text_style: i.text_style,
-            gate: i.gate,
-            shown: true,
+        .filter(|(_, i)| i.visible)
+        .map(|(menu_align, mut ui)| {
+            if ui.align == [0, 0] {
+                ui.align = menu_align;
+            }
+            Item {
+                text: ui.text.clone(),
+                ui,
+                shown: true,
+            }
         })
         .collect()
 }
@@ -445,6 +435,10 @@ pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 
 /// What the caller knows that the playerstate does not.
 pub struct HudInput<'a> {
+    /// `cg.refdef`'s eye and angles.
+    pub view: (glam::Vec3, [f32; 3]),
+    /// The shellshock's, on the refdef's axis alone.
+    pub shock_kick: [f32; 2],
     pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for.
     pub selected: u8,
@@ -461,6 +455,9 @@ pub struct HudInput<'a> {
     /// A command's bound keys as the hints print them, `None` when it has none. `None` while
     /// `cg_hudStanceHintPrints` is 0.
     pub stance_keys: Option<&'a KeyLookup>,
+    /// A stance button in either of our newest two cmds (`CG_CheckTimedMenus`, `CoD2MP_s.exe`
+    /// 0x4ca250).
+    pub stance_button: bool,
     /// `cg_hintFadeTime`, ms: a cursor hint's life past its last frame.
     pub hint_fade_ms: i32,
     /// Voice chat's icons and talkers.
@@ -469,7 +466,7 @@ pub struct HudInput<'a> {
 
 /// `UI_OwnerDraw` 267..270 (Mac 0x1536b2, cod2-voice.md 5): `voice_on` in the item's rect, the
 /// talker's name 2 past it. A talker the player list lacks gets the icon alone.
-fn talker(item: &Item, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQuad>) {
+fn talker(item: &UiItem, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQuad>) {
     let [x, y, w, h] = item.rect;
     cx.pic(item.rect, item.align, item.fore, "voice_on", out);
     let Some(c) = frame.snap.clients.iter().find(|c| c.number == client) else {
@@ -536,8 +533,8 @@ const STANCE_HINT_KEYS: [&str; 3] = [
 #[derive(Default)]
 pub struct PlayerHud {
     items: PakCache<Option<Vec<Item>>>,
-    /// `(pm_flags & 3, when it last changed)`.
-    stance: Option<(i32, i32)>,
+    /// `cg + 0x2c5cc` (`CoD2MP_s.exe` 0x151a64c): the stance icon's clock, 0 while hidden.
+    stance_shown_at: i32,
     /// When the weapon was selected is the name's clock.
     weapon_shown: Option<(i32, i32)>,
     pulse: Pulse,
@@ -555,8 +552,6 @@ pub struct PlayerHud {
     pings: Vec<Ping>,
     /// `cg + 0x2be30`: when the prone-blocked line goes.
     prone_blocked_until: i32,
-    /// `pm_flags` 0x10000 last frame.
-    refused: bool,
     /// `cg + 0x2be34`, `0x2be38`: the stance the hints last saw and when
     /// it changed under `cg_hudStanceHintPrints` (0 with it off).
     hint_stance: i32,
@@ -603,6 +598,27 @@ impl<'a> Ctx<'a> {
             loc,
             now,
         }
+    }
+
+    /// `Window_Paint` and `Item_Text_Paint` (Mac 0x169784) of an item; returns where its text
+    /// ends on its rect's grid.
+    fn plain(&self, item: &Item, out: &mut Vec<HudQuad>) -> f32 {
+        let v = crate::frontend::cod2::grid(self.screen_w, self.screen_h);
+        let p = Painter {
+            v,
+            fonts: Some(self.fonts),
+            exact: true,
+        };
+        let placed = UiItem {
+            rect: crate::frontend::cod2::on_grid(&self.sp, &v, item.ui.rect, item.ui.align),
+            ..item.ui.clone()
+        };
+        p.window(&placed, (placed.back, placed.border_color), None, out);
+        let text = self.loc.translate(&item.text);
+        let w = p.width(&text, &placed);
+        let (x, y) = Ui::text_origin(&placed, w, false);
+        p.text(&text, x, y, &placed, placed.fore, placed.text_style, out);
+        Ui::text_origin(&item.ui, w, false).0 + w
     }
 
     /// `UI_DrawHandlePic`: `rect` placed by `align`, `uv` its corners.
@@ -700,7 +716,7 @@ impl<'a> Ctx<'a> {
         let py = self.sp.axis(1, top, 0.0, align[1]).0;
         let style = font::TextStyle::Cod2 { style, snap: true };
         let px_scale = scale / f.unit_scale() * self.k;
-        font::layout_styled(f, s, px, py, px_scale, rgba, style, self.k, out);
+        font::layout(f, s, [px, py], px_scale, None, rgba, style, self.k, out);
     }
 }
 
@@ -739,7 +755,11 @@ impl PlayerHud {
     /// Which items their `dvarTest` shows, off `dvar`'s values (`Item_EnableShowViaDvar`).
     pub fn read_gates<'a>(&mut self, fs: &dyn AssetSource, dvar: impl Fn(&str) -> Option<&'a str>) {
         for item in self.items.of(fs).get_or_insert_with(|| load_items(fs)) {
-            item.shown = item.gate.as_ref().is_none_or(|g| g.passes(dvar(&g.cvar)));
+            let gate = item.ui.gate.as_ref();
+            item.shown = gate.is_none_or(|g| g.passes(dvar(&g.cvar)));
+            if let Some(name) = item.ui.cvar.as_ref().filter(|_| item.ui.text.is_empty()) {
+                dvar(name).unwrap_or_default().clone_into(&mut item.text);
+            }
         }
     }
 
@@ -760,6 +780,7 @@ impl PlayerHud {
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
         }
+        self.time_stance(ps.eflags, input.stance_button, now);
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
         if ps.pm_type < PM_DEAD {
             self.crosshair(frame, &cx, input, out);
@@ -767,7 +788,16 @@ impl PlayerHud {
         let items = self.items.of(fs).take();
         let items = items.unwrap_or_else(|| load_items(fs));
         for item in items.iter().filter(|i| i.shown) {
-            self.owner_draw(item, frame, &cx, input, out);
+            if item.ui.ownerdraw == 0 {
+                cx.plain(item, out);
+            } else if item.ui.text.is_empty() {
+                self.owner_draw(&item.ui, frame, &cx, input, out);
+            } else {
+                // `Item_OwnerDraw_Paint` (Mac 0x16a712): 8 past the item's text.
+                let mut after = item.ui.clone();
+                after.rect[0] = cx.plain(item, out) + 8.0;
+                self.owner_draw(&after, frame, &cx, input, out);
+            }
         }
         *self.items.of(fs) = Some(items);
     }
@@ -873,13 +903,14 @@ impl PlayerHud {
     pub fn build_late(
         &mut self,
         frame: &Frame,
-        weapons: &LevelWeapons,
+        input: &HudInput,
         fonts: &UiFonts,
         (w, h): (f32, f32),
         now: i32,
         loc: &Localized,
         out: &mut Vec<HudQuad>,
     ) {
+        let weapons = input.weapons;
         let ps = &frame.snap.ps;
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
@@ -894,7 +925,7 @@ impl PlayerHud {
                 out,
             );
         }
-        self.damage_icons(frame, weapons, &cx, out);
+        self.damage_icons(frame, input, &cx, out);
         if let Some(weap) = weapons.get(weapons.in_view(ps)) {
             let ads = weap.sight.0.ads;
             self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
@@ -960,7 +991,14 @@ impl PlayerHud {
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
     /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
     /// screen round it with the texture's edge.
-    fn scope_overlay(&self, weap: &LevelWeapon, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn scope_overlay(
+        &self,
+        weap: &LevelWeapon,
+        ps: &PlayerView,
+        kick: [f32; 2],
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
         let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
@@ -974,22 +1012,34 @@ impl PlayerHud {
             weap.def.float("adsOverlayWidth"),
             weap.def.float("adsOverlayHeight"),
         );
-        // `CG_CalcCrosshairPosition`: a scope's gun points down the view.
+        // `CG_CalcCrosshairPosition`: a scope's gun points down the view before the kick.
+        let gun = crate::play::shock::unkicked(kick).x_axis;
+        let fov = crate::play::cod2_view::view_fov(
+            crate::camera::DEFAULT_FOV_DEG,
+            ps.pm_type,
+            ps.eflags,
+            Some(&weap.sight.0),
+            pos,
+            self.latch,
+        );
+        let fov = (fov, crate::camera::fov_y(fov, 4.0 / 3.0));
+        let [x, y] = crate::hud::scope::gun_point(gun.to_array(), fov, (640.0, 480.0));
+        let (x, y) = (x - 320.0, y - 240.0);
         let al = [2, 2];
         let rect = if w > 320.0 || h > 240.0 {
-            let r = [w * -0.5, h * -0.5, w, h];
+            let r = [x + w * -0.5, y + h * -0.5, w, h];
             cx.stretch(r, al, [0.0, 0.0, 1.0, 1.0], c, m, out);
             r
         } else {
             for (r, uv) in [
-                ([-w, -h, w, h], [0.0, 0.0, 1.0, 1.0]),
-                ([0.0, -h, w, h], [1.0, 0.0, 0.0, 1.0]),
-                ([-w, 0.0, w, h], [0.0, 1.0, 1.0, 0.0]),
-                ([0.0, 0.0, w, h], [1.0, 1.0, 0.0, 0.0]),
+                ([x - w, y - h, w, h], [0.0, 0.0, 1.0, 1.0]),
+                ([x, y - h, w, h], [1.0, 0.0, 0.0, 1.0]),
+                ([x - w, y, w, h], [0.0, 1.0, 1.0, 0.0]),
+                ([x, y, w, h], [1.0, 1.0, 0.0, 0.0]),
             ] {
                 cx.stretch(r, al, uv, c, m, out);
             }
-            [-w, -h, w + w, h + h]
+            [x - w, y - h, w + w, h + h]
         };
         let (x0, pw) = cx.sp.axis(0, rect[0], rect[2], 2);
         let (y0, ph) = cx.sp.axis(1, rect[1], rect[3], 2);
@@ -1010,11 +1060,10 @@ impl PlayerHud {
     }
 
     /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
-    fn reset_for_spawn(&mut self, spawn: (i32, i32), stance: i32, now: i32) {
+    fn reset_for_spawn(&mut self, spawn: (i32, i32)) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
-        self.stance = Some((stance, now));
         self.weapon_shown = None;
         self.damage = Default::default();
         self.kick = DamageKick {
@@ -1024,23 +1073,25 @@ impl PlayerHud {
         self.pulse.reset();
     }
 
+    /// `CG_CheckTimedMenus` (Mac 0x1ce0ae) for the stance menu: a stance button, or a gun manned
+    /// prone or crouched, shows the icon.
+    fn time_stance(&mut self, eflags: i32, button: bool, now: i32) {
+        let manned = [EF_PRONE | 0x100, EF_CROUCHING | 0x200]
+            .iter()
+            .any(|&gun| eflags & gun == gun);
+        if button || manned {
+            self.stance_shown_at = now;
+        } else if now < self.stance_shown_at {
+            // Another level's clock: a fresh `cg` starts at 0.
+            self.stance_shown_at = 0;
+        }
+    }
+
     /// The clocks the HUD fades on.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
-        self.reset_for_spawn(
-            crate::play::cod2_input::spawn_key(&ps.raw),
-            ps.pm_flags & 3,
-            now,
-        );
-        let stance = ps.pm_flags & (PMF_PRONE | PMF_CROUCH);
-        // A refused stance change came off a stance key, which `CG_CheckTimedMenus` (Mac 0x1ce0ae)
-        // answers with the stance menu; the playerstate carries the refusal, not the key.
-        let refused = ps.pm_flags & PMF_REFUSED != 0;
-        if self.stance.is_none_or(|(s, _)| s != stance) || (refused && !self.refused) {
-            self.stance = Some((stance, now));
-        }
-        self.refused = refused;
-        if refused && self.prone_blocked_until < now {
+        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw));
+        if ps.pm_flags & PMF_REFUSED != 0 && self.prone_blocked_until < now {
             self.prone_blocked_until = now + 1500;
         }
         // `CG_DrawPlayerStance` (Mac 0x18bbbc): the hints' clock.
@@ -1091,8 +1142,8 @@ impl PlayerHud {
                 ps.raw.i32_at(ps!("damageYaw")),
                 ps.raw.i32_at(ps!("damagePitch")),
             );
-            let view = crate::cod2_viewmodel::view_angles(frame);
-            let axis = vcod_common::pmove::aim::angles_to_axis_msvc(view).map(glam::Vec3::from);
+            let axis =
+                vcod_common::pmove::aim::angles_to_axis_msvc(input.view.1).map(glam::Vec3::from);
             self.kick = DamageKick::feedback(
                 yaw,
                 pitch,
@@ -1125,6 +1176,8 @@ impl PlayerHud {
     ) -> Option<(i32, i32)> {
         let ps = &frame.snap.ps;
         let input = HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected,
             use_key: "",
@@ -1132,6 +1185,7 @@ impl PlayerHud {
             draw_gun: true,
             draw_crosshair: true,
             stance_keys: None,
+            stance_button: false,
             hint_fade_ms: 100,
             voice: &VoiceShown::default(),
         };
@@ -1156,7 +1210,7 @@ impl PlayerHud {
 
     fn owner_draw(
         &mut self,
-        item: &Item,
+        item: &UiItem,
         frame: &Frame,
         cx: &Ctx,
         input: &HudInput,
@@ -1184,15 +1238,12 @@ impl PlayerHud {
                 cx.pic(item.rect, al, c, bg, out);
             }
             od::STANCE => {
-                let Some((stance, at)) = self.stance else {
+                let Some(a) = fade(self.stance_shown_at, now, STANCE_SHOW_MS, FADE_MS) else {
                     return;
                 };
-                let Some(a) = fade(at, now, STANCE_SHOW_MS, FADE_MS) else {
-                    return;
-                };
-                let m = if stance & PMF_PRONE != 0 {
+                let m = if ps.pm_flags & PMF_PRONE != 0 {
                     "stance_prone"
-                } else if stance & PMF_CROUCH != 0 {
+                } else if ps.pm_flags & PMF_CROUCH != 0 {
                     "stance_crouch"
                 } else {
                     "stance_stand"
@@ -1310,7 +1361,7 @@ impl PlayerHud {
             }
             od::COMPASS => {
                 let north = vcod_common::text::cvar_float(frame.configstrings.get(CS_NORTH_YAW));
-                let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+                let yaw = input.view.1[1];
                 let r = [
                     x,
                     y - h * (COMPASS_SIZE - 1.0),
@@ -1320,8 +1371,8 @@ impl PlayerHud {
                 let angle = self.compass.step(angle_normalize_360(yaw - north), now);
                 cx.rotated(r, al, angle, item.fore, bg, out);
             }
-            od::COMPASS_POINTERS => self.compass_pointers(item, frame, cx, out),
-            od::COMPASS_FRIENDS => self.compass_friends(item, frame, cx, out),
+            od::COMPASS_POINTERS => self.compass_pointers(item, frame, input.view, cx, out),
+            od::COMPASS_FRIENDS => self.compass_friends(item, frame, input.view, cx, out),
             // `cg_drawHealth` is 0 by default: CoD2 MP shows no health bar.
             od::BAR_HEALTH | od::BAR_HEALTH_BACK => {}
             od::LOW_HEALTH_OVERLAY => {
@@ -1369,7 +1420,7 @@ impl PlayerHud {
     /// centred.
     fn ammo_value(
         &self,
-        item: &Item,
+        item: &UiItem,
         ps: &PlayerView,
         cx: &Ctx,
         input: &HudInput,
@@ -1442,7 +1493,7 @@ impl PlayerHud {
     /// frag, 2 smoke.
     fn offhand(
         &self,
-        item: &Item,
+        item: &UiItem,
         ps: &PlayerView,
         weapons: &LevelWeapons,
         cx: &Ctx,
@@ -1500,7 +1551,7 @@ impl PlayerHud {
     /// line for each other stance with a bound command. They never draw above the icon's `fade`.
     fn stance_hints(
         &self,
-        item: &Item,
+        item: &UiItem,
         fade: f32,
         cx: &Ctx,
         input: &HudInput,
@@ -1563,7 +1614,7 @@ impl PlayerHud {
     /// key), the health and pickup hints, or a weapon on the ground's icon.
     fn cursor_hint(
         &self,
-        item: &Item,
+        item: &UiItem,
         frame: &Frame,
         cx: &Ctx,
         input: &HudInput,
@@ -1652,7 +1703,10 @@ impl PlayerHud {
     /// Every image of the menu's items and of configstring 7's weapons.
     pub fn level_images(&mut self, weapons: &LevelWeapons, fs: &dyn AssetSource) -> Vec<String> {
         let items = self.items.of(fs).get_or_insert_with(|| load_items(fs));
-        let mut out: Vec<String> = items.iter().filter_map(|i| i.background.clone()).collect();
+        let mut out: Vec<String> = items
+            .iter()
+            .filter_map(|i| i.ui.background.clone())
+            .collect();
         for (_, w) in weapons.iter() {
             let images = WEAPON_IMAGES.into_iter().map(|k| w.def.str(k));
             out.extend(images.filter(|m| !m.is_empty()).map(str::to_string));
@@ -1661,15 +1715,20 @@ impl PlayerHud {
     }
 
     /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.
-    fn compass_pointers(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_pointers(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let [x, y, w, h] = item.rect;
         let centre = (
             x + 0.5 * COMPASS_SIZE * w,
             y + 0.5 * COMPASS_SIZE * h - h * (COMPASS_SIZE - 1.0),
         );
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         for o in &ps.raw.objectives {
             if o.state != OBJST_CURRENT {
                 continue;
@@ -1724,7 +1783,14 @@ impl PlayerHud {
 
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
-    fn compass_friends(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_friends(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let Some(team) = team_of(frame, ps.client_num) else {
             return;
@@ -1734,8 +1800,6 @@ impl PlayerHud {
         }
         let [x, y, w, h] = item.rect;
         let centre = (x + 0.5 * COMPASS_SIZE * w, y + h - 0.5 * COMPASS_SIZE * h);
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         let now = cx.now;
         let size = 10.0 * COMPASS_SIZE;
         let place = |dx: f32, dy: f32, dist: f32| {
@@ -1810,7 +1874,7 @@ impl PlayerHud {
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
-        self.scope_overlay(weap, ps, cx, out);
+        self.scope_overlay(weap, ps, input.shock_kick, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
@@ -1925,17 +1989,11 @@ impl PlayerHud {
     }
 
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
-    fn damage_icons(
-        &self,
-        frame: &Frame,
-        weapons: &LevelWeapons,
-        cx: &Ctx,
-        out: &mut Vec<HudQuad>,
-    ) {
+    fn damage_icons(&self, frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
         // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
         let ps = &frame.snap.ps;
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
-        if let Some(weap) = weapons.get(weapons.in_view(ps))
+        if let Some(weap) = input.weapons.get(input.weapons.in_view(ps))
             && (weap.sight.0.overlay_alpha(pos, self.latch.zooming_in)).is_some()
         {
             return;
@@ -1944,7 +2002,7 @@ impl PlayerHud {
             cx.sp.axis(0, 320.0, 0.0, 0).0,
             cx.sp.axis(1, 240.0, 0.0, 0).0,
         );
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+        let yaw = input.view.1[1];
         let hw = 0.5 * DAMAGE_ICON_W;
         let near = DAMAGE_ICON_OFFSET;
         let far = DAMAGE_ICON_OFFSET + DAMAGE_ICON_H;
@@ -2073,7 +2131,7 @@ mod tests {
         };
         hud.spawn = Some((0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
-        hud.reset_for_spawn((0, 3), 0, 1500);
+        hud.reset_for_spawn((0, 3));
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
         hud.pulse.step(1.0, 1510);
@@ -2117,13 +2175,6 @@ mod tests {
             CrosshairParts::of(1.0, None, false, 0.5),
             parts(1.0, false, Some(1.0))
         );
-    }
-
-    #[test]
-    fn the_compass_radius_scales_to_the_rim() {
-        assert_eq!(radius_frac(0.0), 0.0);
-        assert_eq!(radius_frac(750.0), 0.5);
-        assert_eq!(radius_frac(4000.0), 1.0);
     }
 
     use vcod_cod2::net::SnapshotView;
@@ -2199,6 +2250,8 @@ mod tests {
         voice: &'a VoiceShown,
     ) -> HudInput<'a> {
         HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected: 0,
             use_key: "F",
@@ -2206,22 +2259,18 @@ mod tests {
             draw_gun: true,
             draw_crosshair: true,
             stance_keys,
+            stance_button: false,
             hint_fade_ms: 300,
             voice,
         }
     }
 
-    fn item(ownerdraw: i32) -> Item {
-        Item {
+    fn item(ownerdraw: i32) -> UiItem {
+        UiItem {
             ownerdraw,
             rect: [0.0, 0.0, 64.0, 32.0],
-            align: [0, 0],
-            fore: [1.0; 4],
-            background: None,
             text_scale: 0.5,
-            text_style: 0,
-            gate: None,
-            shown: true,
+            ..UiItem::default()
         }
     }
 
@@ -2358,16 +2407,20 @@ mod tests {
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+        let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
             set_ps(ps, "fWeaponPosFrac", sight.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
+                shock_kick,
                 ..input(&weapons, None, &voice)
             };
-            let quads = draw(1000, |cx, out| {
+            draw(1000, |cx, out| {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
-            });
+            })
+        };
+        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+            let quads = quads(ps, sight, on, [0.0; 2]);
             quads.into_iter().map(|q| q.texture.to_string()).collect()
         };
         assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
@@ -2377,6 +2430,10 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("scope"))
         );
+        // A shellshock's kick down and to the left leaves the scope up and to the right.
+        let mut corner = |kick| quads(&mut ps, 1.0, false, kick)[0].verts[0];
+        let (still, kicked) = (corner([0.0; 2]), corner([0.01, -0.01]));
+        assert!(kicked[0] > still[0] + 5.0 && kicked[1] < still[1] - 5.0);
         set_ps(
             &mut ps,
             "pm_flags",
@@ -2417,6 +2474,44 @@ mod tests {
         assert_eq!(icon(1199), Some(1.0));
         assert_eq!(icon(1250), Some(0.5));
         assert_eq!(icon(1300), None);
+    }
+
+    #[test]
+    fn the_stance_icon_shows_for_a_stance_button_not_a_stance() {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut hud = PlayerHud::default();
+        let mut icon = |stance: i32, eflags: i32, button: bool, now: i32| {
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "pm_flags", stance as u32);
+            let s = snap(&ps, now, &[2]);
+            let input = input(&none, None, &voice);
+            hud.track(&frame(&s, &cs), now, &input);
+            hud.time_stance(eflags, button, now);
+            let q = draw(now, |cx, out| {
+                hud.owner_draw(&item(od::STANCE), &frame(&s, &cs), cx, &input, out)
+            });
+            q.first().map(|q| (q.texture.to_string(), q.rgba[3]))
+        };
+        let at = |name: &str, alpha: f32| Some((name.to_string(), alpha));
+        assert_eq!(icon(0, 0, false, 1000), None, "a join");
+        assert_eq!(icon(PMF_CROUCH, 0, false, 2000), None, "a demo's crouch");
+        assert_eq!(icon(PMF_CROUCH, 0, true, 3000), at("stance_crouch", 1.0));
+        assert_eq!(icon(PMF_CROUCH, 0, true, 9000), at("stance_crouch", 1.0));
+        assert_eq!(icon(0, 0, false, 10_000), at("stance_stand", 1.0));
+        assert_eq!(icon(0, 0, false, 10_350), at("stance_stand", 0.5));
+        assert_eq!(icon(0, 0, false, 10_700), None);
+        assert_eq!(icon(0, 0, true, 10_800), at("stance_stand", 1.0));
+        assert_eq!(icon(0, 0, false, 500), None, "the next level's clock");
+        for (eflags, shown) in [
+            (EF_PRONE, false),
+            (EF_PRONE | 0x200, false),
+            (EF_PRONE | 0x100, true),
+            (EF_CROUCHING | 0x200, true),
+        ] {
+            let seen = icon(0, eflags, false, 20_000 + eflags * 10);
+            assert_eq!(seen.is_some(), shown, "eFlags {eflags:#x}");
+        }
     }
 
     /// Whole for 2 s and gone at 3 s, never above the icon's fade.
@@ -2508,7 +2603,8 @@ mod tests {
         hud.pings[2].until = 1000;
         let enemy = |now| {
             let q = draw(now, |cx, out| {
-                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, cx, out)
+                let view = (glam::Vec3::ZERO, [0.0; 3]);
+                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
             });
             q.iter()
                 .find(|q| *q.texture == *"compassping_enemyfiring")
@@ -2565,8 +2661,53 @@ mod tests {
         let mut hud = PlayerHud::default();
         hud.read_gates(&fs, |c| (c == "ui_class").then_some("sniper"));
         let items = hud.items.of(&fs).take().unwrap();
-        let shown = items.iter().filter(|i| i.shown).map(|i| i.ownerdraw);
+        let shown = items.iter().filter(|i| i.shown).map(|i| i.ui.ownerdraw);
         assert_eq!(shown.collect::<Vec<_>>(), [82, 83]);
+    }
+
+    /// The labels of Demon's `dpadhud.menu`.
+    #[test]
+    fn a_mods_hud_text_reads_its_dvar_each_frame() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let keys = "visible 1 rect 0 50 70 70 textalignx 14 textscale .25 forecolor 1 1 1 .5";
+        let menu = format!(
+            "{{ menuDef {{ visible 1 rect 300 100 640 40
+                itemDef {{ {keys} dvar ui_hint }}
+                itemDef {{ {keys} text \"ab\" ownerdraw 85 background dot }} }} }}"
+        );
+        fs.overlay("ui_mp/hud.menu", menu.into_bytes());
+        let mut hud = PlayerHud::default();
+        let mut paint = |hint: Option<&str>| {
+            hud.read_gates(&fs, |c| hint.filter(|_| c == "ui_hint"));
+            let items = hud.items.of(&fs).clone().unwrap();
+            draw(0, |cx, out| {
+                cx.plain(&items[0], out);
+            })
+        };
+        assert!(paint(None).is_empty());
+        let quads = paint(Some("[ M ]"));
+        assert_eq!(quads.len(), 5);
+        assert_eq!(quads[0].rgba, [1.0, 1.0, 1.0, 0.5]);
+        // The scale's glyph is 6 wide and 7.5 high, half a texel up and left.
+        assert_eq!(quads[0].verts[3], [313.625, 149.625]);
+        assert_eq!(paint(Some("a")).len(), 1);
+
+        let cs = configstrings(&[]);
+        let s = snap(&PlayerState2::default(), 1000, &[2]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut out = Vec::new();
+        hud.build(
+            &frame(&s, &cs),
+            &fs,
+            &Localized::default(),
+            &crate::hud::hudelem::tests::test_fonts(),
+            (640.0, 480.0),
+            1000,
+            &input(&none, None, &voice),
+            &mut out,
+        );
+        let art = out.iter().find(|q| *q.texture == *"dot").expect("the art");
+        assert_eq!(art.verts[0], [300.0 + 14.0 + 12.0 + 8.0, 150.0]);
     }
 
     #[test]
@@ -2575,7 +2716,7 @@ mod tests {
             return;
         };
         let items = load_items(&fs);
-        let find = |od: i32| items.iter().find(|i| i.ownerdraw == od).cloned();
+        let find = |od: i32| items.iter().map(|i| &i.ui).find(|i| i.ownerdraw == od);
         let ammo = find(od::AMMO_VALUE).expect("the ammo counter");
         // `weaponinfo` sits at the window's bottom right.
         assert_eq!(ammo.rect, [-85.0, -15.0, 70.0, 40.0]);

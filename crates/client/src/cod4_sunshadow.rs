@@ -28,8 +28,6 @@ pub(crate) const SAMPLER_BINDING: u32 = 20;
 /// left.
 pub(crate) const SPOT_X: u32 = PARTITION;
 const ATLAS_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Depth32Float;
-/// The world vertex's stride (`mapworld::DrawVert`).
-const VERTEX_STRIDE: u64 = 44;
 
 /// cod4_sunshadow_recv.wgsl's `SunShadow`.
 #[repr(C)]
@@ -93,15 +91,15 @@ pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
-/// `shadowmapSamplerSun`'s point filter and clamp (cod4-client-perf.md 28): a tap is 1 where the
-/// stored depth is at or past the lookup's.
+/// `shadowmapSamplerSun`'s and `shadowmapSamplerSpot`'s linear filter and clamp (cod4-world.md
+/// 3.6.2): a tap mixes four texels' tests, 1 where the stored depth is at or past the lookup's.
 pub(crate) fn receive_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("cod4 sun shadow compare"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Nearest,
-        min_filter: wgpu::FilterMode::Nearest,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     })
@@ -166,17 +164,26 @@ pub(crate) struct Casters {
     id: u64,
     /// Each drawn at the LOD the camera picks (`sunshadow::smodel_casters`, cod4-world.md 3.6).
     smodels: Vec<SmodelRuns>,
+    /// By primary light, what 1.7 lists for its shadow map (cod4-world.md 3.6.1).
+    spots: Vec<SpotRuns>,
     /// Every world run and each static model's longest LOD.
     max_draws: u32,
 }
 
 /// A run in [`Casters`]' index buffer, and its colour map's image handle when alpha-tested.
-type SmodelRun = (std::ops::Range<u32>, Option<u32>);
+type CastRun = (std::ops::Range<u32>, Option<u32>);
+
+/// A spot light's world runs, and places in [`Casters::smodels`].
+#[derive(Default)]
+struct SpotRuns {
+    world: Vec<CastRun>,
+    smodels: Vec<usize>,
+}
 
 /// Casting runs per LOD, the placement's LOD pick and its bounds.
 struct SmodelRuns {
     lod: vcod_common::mapworld::StaticLod,
-    lods: Vec<Vec<SmodelRun>>,
+    lods: Vec<Vec<CastRun>>,
     lo: Vec3,
     hi: Vec3,
 }
@@ -266,36 +273,47 @@ impl Picked {
     }
 }
 
-/// The runs of `c` to draw at `picks` (`None` past a placement's last LOD or its `cullDist`) where
-/// `keep` holds for the bounds, and which models those are at which LODs.
+/// The runs of the static models `which` to draw at `picks` (`None` past a placement's last LOD or
+/// its `cullDist`), and which models those are at which LODs.
 fn picked_smodels<'a>(
     c: &'a Casters,
     picks: &[Option<u8>],
-    keep: impl Fn(Vec3, Vec3) -> bool,
-) -> (Vec<&'a SmodelRun>, Picked) {
+    which: impl Iterator<Item = usize>,
+) -> (Vec<&'a CastRun>, Picked) {
     let mut kept = Vec::new();
     let mut runs = Vec::new();
-    for (i, (m, &pick)) in c.smodels.iter().zip(picks).enumerate() {
-        if !keep(m.lo, m.hi) {
-            continue;
-        }
+    for i in which {
+        let pick = picks[i];
         kept.push((i as u32, pick));
         if let Some(l) = pick {
-            runs.extend(m.lods[usize::from(l)].iter());
+            runs.extend(c.smodels[i].lods[usize::from(l)].iter());
         }
     }
     (runs, Picked(kept))
 }
 
-/// Multi-draws through `cf` into `pass` (its group 0 bound): the solid runs, then the alpha-tested
-/// ones, whose first instance is their colour map's handle. Returns the triangles.
-fn draw_casters(
+/// The world's runs `keep` holds for, the solid ones first.
+fn world_runs(
+    c: &Casters,
+    keep: impl Fn(&Run) -> bool,
+) -> impl Iterator<Item = (&std::ops::Range<u32>, Option<u32>)> {
+    let solid = c.solid.iter().map(|r| (r, None));
+    let cuts = c.cuts.iter().map(|(r, h)| (r, Some(*h)));
+    solid
+        .chain(cuts)
+        .filter(move |(r, _)| keep(r))
+        .map(|(r, h)| (&r.range, h))
+}
+
+/// Multi-draws `world` and the static models' runs through `cf` into `pass` (its group 0 bound),
+/// an alpha-tested one's first instance its colour map's handle. Returns the triangles.
+fn draw_casters<'a>(
     pass: &mut wgpu::RenderPass<'_>,
     (c, vertex_buf): (&Casters, &wgpu::Buffer),
     (solid, cut): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
     cf: &CastFrame<'_>,
-    keep: impl Fn(&Run) -> bool,
-    smodel_runs: &[&SmodelRun],
+    world: impl Iterator<Item = (&'a std::ops::Range<u32>, Option<u32>)>,
+    smodel_runs: &[&CastRun],
 ) -> u32 {
     pass.set_bind_group(1, cf.tables, &[]);
     let geo = GeometryBufs {
@@ -329,11 +347,8 @@ fn draw_casters(
             );
             drawn += r.len() as u32 / 3;
         };
-    for r in c.solid.iter().filter(|r| keep(r)) {
-        draw(pass, &r.range, None);
-    }
-    for (r, h) in c.cuts.iter().filter(|(r, _)| keep(r)) {
-        draw(pass, &r.range, Some(*h));
+    for (r, image) in world {
+        draw(pass, r, image);
     }
     for (r, _) in smodel_runs.iter().filter(|r| r.1.is_none()) {
         draw(pass, r, None);
@@ -600,19 +615,7 @@ impl SunShadowPass {
         });
         let part_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod4 sun shadow partition"),
-            entries: &[
-                gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                gpu_util::filtering_sampler(1),
-            ],
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("cod4 sun shadow cut"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
+            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         // a partition's or spot tile's uniform and its group
         let part_uniform = |label, group_label| {
@@ -625,10 +628,7 @@ impl SunShadowPass {
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(group_label),
                 layout: &part_layout,
-                entries: &gpu_util::entries([
-                    buf.as_entire_binding(),
-                    wgpu::BindingResource::Sampler(&sampler),
-                ]),
+                entries: &gpu_util::entries([buf.as_entire_binding()]),
             });
             (buf, bg)
         };
@@ -721,11 +721,9 @@ impl SunShadowPass {
                     module: &module,
                     entry_point: Some("vs_cast"),
                     compilation_options: Default::default(),
-                    buffers: &[Some(wgpu::VertexBufferLayout {
-                        array_stride: VERTEX_STRIDE,
-                        step_mode: wgpu::VertexStepMode::Vertex,
-                        attributes: &wgpu::vertex_attr_array![0 => Float32x3, 1 => Float32x2],
-                    })],
+                    buffers: &[Some(gpu_util::world_vertex_layout(
+                        &gpu_util::WORLD_VERTEX_ATTRS,
+                    ))],
                 },
                 fragment: Some(wgpu::FragmentState {
                     module: &module,
@@ -906,6 +904,7 @@ impl SunShadowPass {
         }
         // the static models' runs
         let mut smodels = Vec::new();
+        let mut smodel_at = vec![None; bsp.static_lods.len()];
         for sm in sunshadow::smodel_casters(bsp) {
             let mut lods = Vec::with_capacity(sm.lods.len());
             for runs in sm.lods {
@@ -924,6 +923,7 @@ impl SunShadowPass {
                 }
                 lods.push(out);
             }
+            smodel_at[sm.place as usize] = Some(smodels.len());
             smodels.push(SmodelRuns {
                 lod: sm.lod,
                 lods,
@@ -934,6 +934,21 @@ impl SunShadowPass {
         if indices.is_empty() {
             return None;
         }
+        let tris = indices.len() as u32 / 3;
+        let mut spots = Vec::with_capacity(bsp.spot_casters.len());
+        for listed in &bsp.spot_casters {
+            let mut world = Vec::new();
+            for g in sunshadow::spot_groups(bsp, listed) {
+                let first = indices.len() as u32;
+                indices.extend(g.indices);
+                world.push((first..indices.len() as u32, g.cut.and_then(&mut cut_group)));
+            }
+            let smodels = listed.static_lods.iter();
+            spots.push(SpotRuns {
+                world,
+                smodels: smodels.filter_map(|&i| smodel_at[i as usize]).collect(),
+            });
+        }
         // the groups nearest the sun first too, by their box's corner
         // nearest it
         let top = |r: &Run| {
@@ -942,12 +957,12 @@ impl SunShadowPass {
         };
         solid.sort_by(|a, b| top(b).total_cmp(&top(a)));
         let m0 = bsp.models.first()?;
-        let tris = indices.len() as u32 / 3;
         let longest = |m: &SmodelRuns| m.lods.iter().map(Vec::len).max().unwrap_or(0);
         let max_draws = solid.len() + cuts.len() + smodels.iter().map(longest).sum::<usize>();
         Some(Casters {
             id: CASTERS_ID.fetch_add(1, Ordering::Relaxed),
             smodels,
+            spots,
             index_buf: gpu_util::buffer_init(
                 device,
                 queue,
@@ -1027,8 +1042,10 @@ impl SunShadowPass {
             {
                 continue;
             }
-            let (smodel_runs, picked) =
-                picked_smodels(c, &self.picks, |lo, hi| !part.cull.culls(lo, hi));
+            let in_part = (c.smodels.iter().enumerate())
+                .filter(|(_, m)| !part.cull.culls(m.lo, m.hi))
+                .map(|(i, _)| i);
+            let (smodel_runs, picked) = picked_smodels(c, &self.picks, in_part);
             self.sun_static_key[p] = Some((key, picked));
             self.sun_redraws += 1;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1065,7 +1082,7 @@ impl SunShadowPass {
                 (c, vertex_buf),
                 pipes,
                 cf,
-                |r| !cull.culls(r.lo, r.hi),
+                world_runs(c, |r| !cull.culls(r.lo, r.hi)),
                 &smodel_runs,
             );
         }
@@ -1126,7 +1143,13 @@ impl SunShadowPass {
         self.tris = (drawn, c.tris);
     }
 
-    /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b3d0, cod4-world.md 9.10, 3.6). Call
+    /// Redraws every static caster at the next frame: the alpha test's samplers changed.
+    pub fn drop_statics(&mut self) {
+        self.sun_static_key = Default::default();
+        self.spot_static_key = Default::default();
+    }
+
+    /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b0b0, cod4-world.md 9.10, 3.6). Call
     /// before [`Self::encode`] each frame.
     pub fn pick_smodel_lods(&mut self, casters: Option<&Casters>, eye: Vec3, ramp: (f32, f32)) {
         self.picks.clear();
@@ -1223,9 +1246,11 @@ impl SunShadowPass {
             let held = matches!(&self.spot_static_key[t],
                 Some((k, picked)) if *k == key && picked.holds(&self.picks));
             if !held {
-                let (smodel_runs, picked) = picked_smodels(c, &self.picks, |lo, hi| {
-                    settings.smodels && !spot::culls(&v.planes, lo, hi)
-                });
+                let none = SpotRuns::default();
+                let listed = c.spots.get(e.light).unwrap_or(&none);
+                let placed = listed.smodels.iter().copied();
+                let (smodel_runs, picked) =
+                    picked_smodels(c, &self.picks, placed.filter(|_| settings.smodels));
                 self.spot_static_key[t] = Some((key, picked));
                 self.spot_redraws += 1;
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1249,7 +1274,7 @@ impl SunShadowPass {
                     (c, vertex_buf),
                     (&self.solid, &self.cut),
                     cf,
-                    |r| !spot::culls(&v.planes, r.lo, r.hi),
+                    listed.world.iter().map(|(r, h)| (r, *h)),
                     &smodel_runs,
                 );
             }
@@ -1389,13 +1414,6 @@ impl SunShadowPass {
     #[cfg(test)]
     pub fn sun_redraws(&self) -> u32 {
         self.sun_redraws
-    }
-
-    /// Whether the last encode drew the sun's atlas, and the sun and spot static layers redrawn so
-    /// far.
-    #[cfg(test)]
-    pub fn redraws(&self) -> (bool, u32, u32) {
-        (self.drawn, self.sun_redraws, self.spot_redraws)
     }
 
     /// The atlas, for a test reading it back.
@@ -1582,17 +1600,51 @@ pub(crate) mod tests {
         };
         let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
         let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        // clear at its top level alone
+        let fine = {
+            use crate::texture_settings::{Filters, TexSamplers};
+            use vcod_common::assets::{Image, ImageData};
+            tables.set_samplers(&TexSamplers::new(&device, &Filters::cod4(None, 1, 16)));
+            let level =
+                |side: u32, alpha: u8| [255, 255, 255, alpha].repeat((side * side) as usize);
+            let img = Image {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                data: ImageData::Rgba8(level(CUT_SIDE, 0)),
+            };
+            let smaller = [8, 4, 2, 1].map(|side| level(side, 255));
+            let gpu = (&device, &queue);
+            crate::renderer::bucket_image(&mut tables.images, gpu, None, &img, &smaller)
+                .filtered(vcod_common::material::TexFilter::Aniso4)
+                .0
+        };
         tables.prepare(&device);
         let pass = SunShadowPass::new(&device, &queue, &tables.layout);
         // clip space is the world's
-        let vert = |x: f32, y: f32, z: f32| {
-            let mut v = [0.0f32; VERTEX_STRIDE as usize / 4];
-            v[..5].copy_from_slice(&[x, y, z, (x + 1.0) * 0.5, 0.0]);
-            v
+        let vert = |x: f32, y: f32, z: f32, alpha, repeats| vcod_common::mapworld::DrawVert {
+            pos: [x, y, z],
+            uv: [(x + 1.0) * 0.5 * repeats, 0.0],
+            lm_uv: [0.0; 2],
+            normal: [0.0; 3],
+            color: [255, 255, 255, alpha],
         };
-        let verts: Vec<_> = CUT_TRI_Z
+        // the third's vertex alpha takes its opaque half under the test too, and the fourth, seen
+        // edge-on, stays clear through its image's own anisotropic sampler
+        let tris = [
+            (CUT_TRI_Z[0], 255, 1.0),
+            (CUT_TRI_Z[1], 255, 1.0),
+            (0.125, 127, 1.0),
+            (0.0625, 255, 4.0),
+        ];
+        let verts: Vec<_> = tris
             .iter()
-            .flat_map(|&z| [vert(-1.0, -1.0, z), vert(3.0, -1.0, z), vert(-1.0, 3.0, z)])
+            .flat_map(|&(z, a, n)| {
+                [
+                    vert(-1.0, -1.0, z, a, n),
+                    vert(3.0, -1.0, z, a, n),
+                    vert(-1.0, 3.0, z, a, n),
+                ]
+            })
             .collect();
         let init = |contents: &[u8], usage| {
             device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -1609,16 +1661,22 @@ pub(crate) mod tests {
         };
         let casters = Casters {
             index_buf: init(
-                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5]),
+                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
                 wgpu::BufferUsages::INDEX,
             ),
             solid: Vec::new(),
-            cuts: vec![(run(0..3), left_clear), (run(3..6), right_clear)],
+            cuts: vec![
+                (run(0..3), left_clear),
+                (run(3..6), right_clear),
+                (run(6..9), left_clear),
+                (run(9..12), fine),
+            ],
             bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
-            tris: 2,
+            tris: 4,
             id: 0,
             smodels: Vec::new(),
-            max_draws: 2,
+            spots: Vec::new(),
+            max_draws: 4,
         };
         let u = PartitionUniform {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
@@ -1638,8 +1696,15 @@ pub(crate) mod tests {
             let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
             rp.set_bind_group(0, &pass.parts[0].1, &[]);
             let pipes = (&pass.solid, &pass.cut);
-            let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
-            assert_eq!(tris, 2);
+            let tris = draw_casters(
+                &mut rp,
+                (&casters, &vbuf),
+                pipes,
+                &cf,
+                world_runs(&casters, |_| true),
+                &[],
+            );
+            assert_eq!(tris, 4);
         }
         draws.borrow().flush(&queue);
         let depth = read_cut_depth(&device, &queue, enc, &target);
@@ -1704,7 +1769,7 @@ pub(crate) mod tests {
             bone_base: 0,
             light_set: 0,
             time_offset: 0.0,
-            _pad: 0,
+            white: 0,
         });
         (
             init(bytemuck::cast_slice(&verts), wgpu::BufferUsages::VERTEX),

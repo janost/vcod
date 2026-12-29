@@ -366,7 +366,7 @@ impl BotWorld for Cod2Server {
             return Vec::new();
         };
         (0..level.players.len())
-            .map(|s| level.rt.client_team(s))
+            .map(|s| level.rt.client_team(s).wire())
             .collect()
     }
 

@@ -117,6 +117,7 @@ in its `KNOBS` table.
 | `VCOD_CDKEY=<key>` | `vcod` | Overrides the install's CD key ([usage.md](../usage.md#cd-keys)). |
 | `VCOD_VOICE_INPUT=tone` | `vcod` | A 440 Hz tone in place of the microphone (cod2-voice.md). |
 | `VCOD_NO_DYNENTS=1` | `vcod` | CoD4 dynamic entities not drawn, for a frame time A/B (cod4-client-perf.md 41); F3's `cod4 dynents` line counts them. |
+| `VCOD_SCENE_ONLY=1`, `=hud` | `vcod` | Neither the effects nor the 2D are drawn, or with `hud` the effects alone are not, for a CoD4 demo's shot (`tools/retail_shot_diff.sh`). |
 | `VCOD_PERF_TURN=<deg/s>` | `vcod` | Turns a CoD4 spectator's view on its own (`tools/cod4_perf.sh`'s `TURN`). |
 | `VCOD_PERF_AIM=1` | `vcod` | Turns a CoD4 player's view onto the nearest enemy in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |
 | `VCOD_PERF_MG="x y z yaw pitch"` | `vcod` | Puts a CoD4 player back on the mounted gun behind that spot, firing while an enemy is in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |
@@ -125,7 +126,7 @@ in its `KNOBS` table.
 | `VCOD_C4_DRAW_ORDER=0`, `VCOD_C4_ENTITY_CULL=0`, `VCOD_C4_FLOATZ=0` | `vcod` | CoD4 renderer A/B switches back to the older path, each named in cod4-client-perf.md. |
 | `VCOD_LIT_SPLIT=0` | `vcod` | CoD2 lit draws not split by light kind (cod2-client-perf.md 8). |
 | `VCOD_SOAK=<path>`, `VCOD_SOAK_SEED=<n>` | `vcod` | The CoD1 soak player and its seed (`play::cod1_soak`, `tools/cod1_soak.sh`). |
-| `VCOD_COD2_RECORD=<dir>/<name>` | `vcod --net-probe --game cod2` | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |
+| `VCOD_PROBE_RECORD=<dir>/<name>` | `vcod --net-probe`, CoD2 and CoD4 | Records the run as `<name>.dm_1` ([usage.md](../usage.md)). |
 | `VCOD_COD2_TIMEOUT=<secs>`, `VCOD_COD2_LOAD_STALL=<secs>` | CoD2 probe | The join's timeout; a stall before the map load (cod2-protocol.md). |
 | `VCOD_COD2_TRACE_WEAPON=1` | CoD2 probe | A line per snapshot with the weapon's state, clip and reserve. |
 | `VCOD_PROBE_CMDS="<secs>:<cmd>\|..."` | CoD2 probe | Sends each command that far in and prints the server commands back. |
@@ -151,7 +152,7 @@ in its `KNOBS` table.
 | `VCOD_CENSUS_VIEWS` | `renderer/cod4_draws_live.rs` | The views the joined-draws test holds byte for byte. |
 | `VCOD_PROFILE_MAPS`, `VCOD_WALK_SPAWNS=<n>` | `client_tools cod2_cull_profile`, `cod2_cell_walks_draw_alike`, `cell_walks_side_by_side` | Maps to measure; spawns a map (default 8). |
 | `VCOD_FRONT_PPM=<path>` | `cod4_front` test | Saves the drawn Start New Server frame. |
-| `VCOD_BODY_TGA`, `VCOD_LIGHTGRID_TGA`, `VCOD_PROBE_STAGE_TGA` | `cod2_light.rs` tests | Save the lit body, the light grid and the probe stage images. |
+| `VCOD_LIGHTGRID_TGA`, `VCOD_PROBE_STAGE_TGA` | `cod2_light.rs` tests | Save the light grid and the probe stage images. |
 | `VCOD_VERSION`, `VCOD_GIT_SHA` | the build (`crates/version.rs`) | The version string; its sha is `VCOD_GIT_SHA` (the nightly sets it), else `unknown`. |
 | `VCOD_NAV_SOURCES`, `VCOD_NAV_SOURCES_COD2`, `VCOD_NAV_SOURCES_COD4` | the build (`crates/server/build.rs`) | A hash of the code a CoD1, CoD2 or CoD4 nav graph is built by, which graphs kept by `NAVCACHE=` and by the tests are keyed on (`testing.md`). |
 

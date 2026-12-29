@@ -2,9 +2,8 @@
 //! holds a time (docs/research/cod15-protocol-diff.md, "Match timeout").
 
 use super::HudQuad;
-use super::font::{self, Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::menu_text_rgba;
 use vcod_common::localize::Localized;
 
 /// Font 0.
@@ -41,15 +40,7 @@ impl MatchTimeout {
             self.seen = Some((time, text));
             return;
         }
-        // `atol`
-        let digits: String = time
-            .trim_start()
-            .chars()
-            .enumerate()
-            .take_while(|&(i, c)| c.is_ascii_digit() || (i == 0 && c == '-'))
-            .map(|(_, c)| c)
-            .collect();
-        let ms = digits.parse::<i32>().unwrap_or(0);
+        let ms = vcod_common::text::atoi_msvc(&time);
         self.end_ms = (ms != 0).then(|| now_ms.saturating_add(ms));
         self.from_gamestate = fresh && ms != 0;
         self.seen = Some((time, text));
@@ -81,15 +72,12 @@ impl MatchTimeout {
         let Some(text) = self.text(loc, now_ms) else {
             return;
         };
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
-        let w = font::trap_width(font, &text, SCALE);
-        let h = font::trap_height(font, SCALE);
-        let x = (640.0 - w) * 0.5;
-        let y = (480.0 - h) * 0.5;
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, TextStyle::SHADOWED_MORE, v);
+        let x = (640.0 - pen.trap_width(&text)) * 0.5;
+        let y = (480.0 - pen.trap_height()) * 0.5;
         for (i, line) in text.split('\n').enumerate() {
-            let baseline = y + i as f32 * SCALE * font.line_advance;
-            let style = TextStyle::SHADOWED_MORE;
-            menu_text_rgba(font, line, (x, baseline), SCALE, [1.0; 4], style, v, out);
+            let baseline = y + i as f32 * SCALE * pen.font.line_advance;
+            pen.text(line, (x, baseline), [1.0; 4], out);
         }
     }
 }
@@ -158,10 +146,7 @@ mod tests {
 
     #[test]
     fn the_banner_draws_in_style_6() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = crate::hud::hudelem::tests::test_fonts();
         let v = Virtual::new((1280.0, 960.0));
         let loc = Localized::default();
         let mut t = MatchTimeout::default();

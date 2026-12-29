@@ -173,9 +173,11 @@ impl Server {
         }
         let mut _p = crate::tick_profile::phase("frame/configstrings");
         if let Some(rt) = self.game.module.script.as_mut() {
-            // The script owns the table while it runs: read it back each frame,
-            // the cvar mirror too.
-            rt.configstrings().clone_into(&mut self.core.configstrings);
+            // The game's writes since the last frame. The table's other owner is the engine: slots
+            // 0 and 1 and the cvar mirror, written below.
+            for (i, _) in rt.host.configstrings.writes() {
+                self.core.configstrings[*i].clone_from(&rt.host.configstrings[*i]);
+            }
             if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
                 log::warn!("rebuilding the cvar mirror: {e:?}");
             }
@@ -391,18 +393,7 @@ mod tests {
     fn command_time_never_runs_ahead_of_the_last_simulated_cmd() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let p = &PROTOCOL_V1;
@@ -458,18 +449,7 @@ mod tests {
         let fs = vcod_common::testing::game_fs()?;
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         install_script(&mut sv, rt);
         sv.game.module.weapon_table =
             Rc::new(crate::weapons::WeaponTable::load(&fs, &crate::defs::V1));
@@ -702,16 +682,8 @@ mod tests {
                 glam::Vec3::new(70.0, 512.0, 30.0),
             )];
             sv.load_world(World {
-                collision: test_world(&wall),
-                vis: vcod_common::bsp::Visibility::none(),
                 spawn: ([100.0, 0.0, 1.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                ..World::bare(test_world(&wall))
             });
             let mut rt = crate::game::script::ScriptRuntime::for_test_at(
                 crate::game::script::CALLBACK_SETUP,
@@ -931,16 +903,8 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 1.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
+            ..World::bare(test_world(&[]))
         });
         install_script(
             &mut sv,
@@ -1008,23 +972,12 @@ mod tests {
         assert_eq!(dropped, vec![thompson]);
     }
 
-    /// `ClientEndFrame` stores `g_speed` in a 1.1 player's `ps.speed`
-    /// (0x41100), and the wire carries it.
-    #[test]
-    fn a_player_runs_at_g_speed() {
-        let now = Instant::now();
+    /// Slot 0 playing, a unit over a bare floor.
+    fn playing_on_a_floor(now: Instant) -> Server {
         let mut sv = Server::new(cfg(), now);
         sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 1.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
+            ..World::bare(test_world(&[]))
         });
         install_script(
             &mut sv,
@@ -1035,7 +988,23 @@ mod tests {
         sv.place_client(0, [0.0, 0.0, 1.0], 0.0);
         let rt = sv.game.module.script.as_mut().unwrap();
         rt.set_client_state_for_test(0, "playing");
-        rt.host.cvars.set("g_speed", "250.9");
+        sv
+    }
+
+    /// `ClientEndFrame` stores `g_speed` in a 1.1 player's `ps.speed`
+    /// (0x41100), and the wire carries it.
+    #[test]
+    fn a_player_runs_at_g_speed() {
+        let now = Instant::now();
+        let mut sv = playing_on_a_floor(now);
+        sv.game
+            .module
+            .script
+            .as_mut()
+            .unwrap()
+            .host
+            .cvars
+            .set("g_speed", "250.9");
         sv.tick(now + Duration::from_millis(50));
         let c = sv.core.clients[0].as_mut().unwrap();
         assert_eq!(c.sim.as_ref().unwrap().ps.speed, 250.0);
@@ -1062,28 +1031,7 @@ mod tests {
     fn a_cmd_flood_runs_no_faster_than_real_time() {
         let run = |per_tick: i32| {
             let now = Instant::now();
-            let mut sv = Server::new(cfg(), now);
-            sv.load_world(World {
-                collision: test_world(&[]),
-                vis: vcod_common::bsp::Visibility::none(),
-                spawn: ([0.0, 0.0, 1.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
-            });
-            install_script(
-                &mut sv,
-                crate::game::script::ScriptRuntime::for_test("main() {}"),
-            );
-            let _nc = begun(&mut sv, now);
-            sv.tick(now);
-            sv.place_client(0, [0.0, 0.0, 1.0], 0.0);
-            let rt = sv.game.module.script.as_mut().unwrap();
-            rt.set_client_state_for_test(0, "playing");
+            let mut sv = playing_on_a_floor(now);
             sv.tick(now + Duration::from_millis(50));
             let st = sv.core.clients[0].as_ref().unwrap().last_processed_st;
             let start = sv.core.clients[0]
@@ -1127,29 +1075,16 @@ mod tests {
     fn a_player_jumps_at_g_gravity() {
         let airtime = |gravity: &str| {
             let now = Instant::now();
-            let mut sv = Server::new(cfg(), now);
-            sv.load_world(World {
-                collision: test_world(&[]),
-                vis: vcod_common::bsp::Visibility::none(),
-                spawn: ([0.0, 0.0, 1.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
-            });
-            install_script(
-                &mut sv,
-                crate::game::script::ScriptRuntime::for_test("main() {}"),
-            );
-            let _nc = begun(&mut sv, now);
-            sv.tick(now);
+            let mut sv = playing_on_a_floor(now);
             sv.place_client(0, [0.0, 0.0, 0.125], 0.0);
-            let rt = sv.game.module.script.as_mut().unwrap();
-            rt.set_client_state_for_test(0, "playing");
-            rt.host.cvars.set("g_gravity", gravity);
+            sv.game
+                .module
+                .script
+                .as_mut()
+                .unwrap()
+                .host
+                .cvars
+                .set("g_gravity", gravity);
             sv.tick(now + Duration::from_millis(50));
             let st = sv.core.clients[0].as_ref().unwrap().last_processed_st;
             let mut top = 0.0f32;
@@ -1189,16 +1124,8 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 1.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
+            ..World::bare(test_world(&[]))
         });
         install_script(
             &mut sv,
@@ -1362,16 +1289,8 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 64.0], 90.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
+            ..World::bare(test_world(&[]))
         });
         let mut nc = active(&mut sv, now);
 
@@ -1484,11 +1403,12 @@ mod tests {
             "held behind the heartbeat"
         );
         sv.handle_packet(master, &oob("getinfo 4711"), t);
-        let got = statuses(
-            &mut sv,
-            master,
-            (2 * crate::master::STATUS_MS / FRAME_MS) as u32,
-        );
+        let mut got = statuses(&mut sv, master, 20);
+        for eve in 1..=2 {
+            // Two seconds early, so the overdue heartbeat's packet is out of the status's way.
+            sv.core.sv_time_ms = eve * crate::master::STATUS_MS - 2000;
+            got.extend(statuses(&mut sv, master, 50));
+        }
         let at: Vec<i32> = got.iter().map(|(ms, _)| *ms).collect();
         assert_eq!(at, [1050, 600_050, 1_200_050]);
         let info = got[0].1.lines().nth(1).unwrap();

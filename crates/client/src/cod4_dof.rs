@@ -116,9 +116,19 @@ pub struct DofConsts {
 }
 
 /// The cgame's `refdef.dof`, kept from frame to frame as the sight eases it.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug)]
 pub struct ViewDof {
     dof: Dof,
+    last_ms: i32,
+}
+
+/// A view that opens up the sight eases off the hip's values, as retail's does.
+impl Default for ViewDof {
+    fn default() -> ViewDof {
+        let mut dof = Dof::default();
+        dof.set_scene(HIP);
+        ViewDof { dof, last_ms: 0 }
+    }
 }
 
 /// `setDepthOfField`'s fields in `GfxDepthOfField`'s order past the view model: near start, near
@@ -164,15 +174,18 @@ impl Dof {
 
 impl ViewDof {
     /// `ads` is the held weapon's `adsDofStart` and `adsDofEnd`, `trace` how far the view's forward
-    /// trace ran (8192 open), `dt` in seconds. A script's distances win over the sight's.
+    /// trace ran (8192 open), `now` `cg.time`. A script's distances win over the sight's.
     pub fn frame(
         &mut self,
         ps: &ViewPs,
         dof: &PsDof,
         ads: Option<[f32; 2]>,
         trace: f32,
-        dt: f32,
+        now: i32,
     ) -> Dof {
+        // `cg.frametime`: the whole clock on a level's first frame, 0 in a frozen demo.
+        let dt = now.wrapping_sub(self.last_ms).max(0) as f32 * 0.001;
+        self.last_ms = now;
         let scripted = dof.scripted[..4].iter().any(|&d| d != 0.0);
         let scene = if scripted {
             dof.scripted
@@ -350,14 +363,14 @@ impl DofPass {
         c: &DofConsts,
     ) {
         use crate::camera::{Z_FAR, Z_NEAR};
-        use crate::renderer::{VM_DEPTH_RANGE, VM_FAR, VM_NEAR};
+        use crate::renderer::{COD4_VM_DEPTH_RANGE, VM_FAR, VM_NEAR};
         let p: [[f32; 4]; 6] = [
             c.scene,
             c.viewmodel,
             c.lerp_scale,
             c.lerp_bias,
             [c.sigma, Z_NEAR, Z_FAR, VM_FAR],
-            [VM_NEAR, VM_DEPTH_RANGE, 0.0, 0.0],
+            [VM_NEAR, COD4_VM_DEPTH_RANGE, 0.0, 0.0],
         ];
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
         let t = &self.targets;
@@ -523,18 +536,23 @@ mod tests {
     fn the_sight_blurs_up_to_30_short_of_the_wall() {
         let mut v = ViewDof::default();
         let pd = PsDof::default();
-        let hip = v.frame(&ps(0.0), &pd, Some([2.0, 8.0]), 200.0, 0.016);
+        // a demo that opens with the sight up: the gun's blur is whole at once, the first step
+        // half way; held there it stays
+        let opened = v.frame(&ps(1.0), &pd, None, 200.0, 5000);
+        assert_eq!((opened.near_blur, opened.near_end), (6.0, 85.0));
+        assert_eq!(v.frame(&ps(1.0), &pd, None, 200.0, 5000), opened, "frozen");
+        let hip = v.frame(&ps(0.0), &pd, Some([2.0, 8.0]), 200.0, 5016);
         assert!(!hip.used(), "{hip:?}");
         // halfway up: the hip and sighted values lerped
-        let d = v.frame(&ps(0.5), &pd, Some([2.0, 8.0]), 200.0, 0.016);
+        let d = v.frame(&ps(0.5), &pd, Some([2.0, 8.0]), 200.0, 5032);
         assert_eq!((d.near_start, d.near_end), (0.5, 85.0));
         assert_eq!((d.viewmodel_start, d.viewmodel_end), (1.0, 4.0));
         assert!(d.used());
         // up: eased to the targets
-        for _ in 0..200 {
-            v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 0.016);
+        for k in 0..200 {
+            v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 5048 + k * 16);
         }
-        let d = v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 0.016);
+        let d = v.frame(&ps(1.0), &pd, Some([2.0, 8.0]), 200.0, 8248);
         assert_eq!((d.near_start, d.near_end), (1.0, 170.0));
         assert_eq!((d.far_start, d.far_end), (2500.0, 10000.0));
         assert_eq!((d.near_blur, d.far_blur), (6.0, 0.0));
@@ -542,13 +560,13 @@ mod tests {
             scripted: [0.0, 100.0, 500.0, 2000.0, 6.0, 1.8],
             ..pd
         };
-        let d = v.frame(&ps(1.0), &script, None, 200.0, 0.016);
+        let d = v.frame(&ps(1.0), &script, None, 200.0, 8264);
         assert_eq!(d.scene(), script.scripted, "a script's win");
         let dead = ViewPs {
             pm_type: PM_DEAD,
             ..ps(0.0)
         };
-        let d = v.frame(&dead, &pd, None, 200.0, 0.016);
+        let d = v.frame(&dead, &pd, None, 200.0, 8280);
         assert_eq!((d.near_end, d.far_start), (116.0, 628.0), "the dead ease");
     }
 

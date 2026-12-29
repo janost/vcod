@@ -350,14 +350,15 @@ pub struct Cod2View {
     sounds: Vec<String>,
 }
 
-/// The posed `tag_flash` and `tag_brass` in model space (position, rotation) and the CS 7 weapon
-/// drawn (`CG_AddPlayerWeapon`, Mac 0x1d9c8e, `CG_EjectWeaponBrass`, Mac 0x1d80ba; cod2-weapons.md
-/// 6, "Flash, brass and notetracks").
+/// The posed tags in model space and the CS 7 weapon drawn (`CG_AddPlayerWeapon`, Mac 0x1d9c8e,
+/// `CG_EjectWeaponBrass`, Mac 0x1d80ba; cod2-weapons.md 6, "Flash, brass and notetracks").
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ViewTags {
     pub weapon: i32,
     pub flash: Option<(Vec3, Quat)>,
     pub brass: Option<(Vec3, Quat)>,
+    /// The view in the gun's own frame (cod2-hud.md 17.5).
+    pub camera: Mat4,
 }
 
 /// The models when they changed since the last frame, and the draw, its fov left to the caller.
@@ -504,6 +505,9 @@ impl Cod2View {
             weapon,
             flash: tag("tag_flash"),
             brass: tag("tag_brass"),
+            camera: tag("tag_camera").map_or(Mat4::IDENTITY, |(p, q)| {
+                Mat4::from_rotation_translation(q, p)
+            }),
         });
         let bone_sets = (0..rig.models.len())
             .map(|m| pose_buf.skin_matrices(&rig.skeleton, m))
@@ -804,8 +808,21 @@ mod tests {
         // The fire node starts at the shot's frame, 10 ms in.
         let due = ((note_at - 0.01) / 0.01).ceil() as i32;
         assert_eq!(heard, [(due, "weap_test_note".to_string())]);
+        // The melee's clip turns the view off this frame's pose, from rest and back to it.
+        let mut turns = Vec::new();
+        for t in 0..100 {
+            let anim = if t < 5 { 8 | weapon::ANIM_TOGGLEBIT } else { 0 };
+            ps_frame(&cs, 2, anim, 1300 + t * 10, |f| {
+                view.frame(f, &weapons, &fs, true).unwrap();
+            });
+            let camera = view.tags().unwrap().camera;
+            turns.push(camera.x_axis.x.min(1.0).acos().to_degrees());
+        }
+        let peak = turns.iter().copied().fold(0.0, f32::max);
+        assert!(peak > 10.0, "the melee turned the view {peak} degrees");
+        assert!(turns[0] < 2.0 && turns[99] == 0.0, "{turns:?}");
         // No weapon, no tags.
-        ps_frame(&cs, 0, 0, 1300, |f| {
+        ps_frame(&cs, 0, 0, 2300, |f| {
             assert!(view.frame(f, &weapons, &fs, true).is_none());
         });
         assert_eq!(view.tags(), None);

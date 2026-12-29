@@ -12,9 +12,8 @@ use vcod_cod2::pmove::{ef, pm_type, pmf};
 use vcod_gsc::{EntId, Host, Value};
 
 use super::cod2::Cod2Level;
-use crate::game::trigger::TriggerKind;
-
-use crate::game::trigger::CONTENTS_USE;
+use crate::game::builtins::cod2::sight_clear;
+use crate::game::trigger::{CONTENTS_USE, TriggerKind};
 pub use crate::game::use_list::USE_BUTTONS;
 use crate::game::use_list::{ANGLE_WEIGHT, AREA_BOX, PENALTY, REACH, SIGHT_MASK};
 /// `+usereload` alone: a tap with nothing to use is a reload.
@@ -226,14 +225,10 @@ impl Cod2Level {
                 )
             })
             .count();
-        // That the static models do not stop the sight trace is not measured.
-        let collision = &self.world.collision;
+        let host = &self.rt.host;
         crate::game::use_list::sort_and_cut(&mut list, ungrabbable, |e| {
             !matches!(e.kind, UseKind::Trigger { touch: true, .. })
-                && collision
-                    .point_trace(eye, e.sight, SIGHT_MASK, false)
-                    .fraction
-                    < 1.0
+                && !sight_clear(host, eye, e.sight, SIGHT_MASK)
         });
         list
     }
@@ -253,7 +248,7 @@ impl Cod2Level {
         if alive && !(17..=22).contains(&state) {
             if busy == 0 && pm & pmf::MANTLE == 0 && !spectating {
                 let list = self.use_list(slot);
-                let team = self.rt.client_team(slot);
+                let team = self.rt.client_team(slot).wire();
                 let grenade: Vec<bool> = (self.combat.weapons.iter())
                     .map(|d| d.as_ref().is_some_and(|d| d.weap_type == WEAP_TYPE_GRENADE))
                     .collect();
@@ -511,6 +506,24 @@ mod tests {
             } else {
                 assert_eq!(hint(&f), gun_hint);
             }
+            // The gun hung off a brush: well clear, 0.06 off it and 0.075 behind it.
+            let eye = Cod2Level::view_origin(&f.level.players[0].as_ref().unwrap().ps);
+            let clip = f.level.rt.host.cod2().clip.clone().unwrap();
+            let spots = (0..96).find_map(|k| {
+                let view = [(k / 24) as f32 * 10.0, (k % 24) as f32 * 15.0, 0.0];
+                let to = eye + Vec3::from(crate::game::spawn::angle_forward(view)) * 100.0;
+                let t = clip.trace(eye, to, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK);
+                let off = |d: f32| eye.lerp(to, t.fraction) + t.normal * (d - 0.125);
+                let brush = t.fraction < 1.0 && clip.sees(eye, off(0.06), SIGHT_MASK);
+                brush.then(|| [5.0, 0.06, -0.075].map(off))
+            });
+            let listed = spots.expect("a brush in reach").map(|at| {
+                f.level.rt.with_host(|host, cx| {
+                    host.link_entity_at(cx, item, Some((at.into(), [0.0; 3])))
+                });
+                f.level.use_list(0).iter().any(|e| e.id == item)
+            });
+            assert_eq!(listed, [true, true, false], "the gun by a brush");
             f.buttons[0] = 0x8;
             f.frame();
             f.buttons[0] = 0;

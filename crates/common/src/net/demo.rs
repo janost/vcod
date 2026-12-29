@@ -74,11 +74,11 @@ pub fn gamestate_message(
             es.fields[i] = (p.eflags_from_v1)(es.fields[i]);
         }
     }
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     gamestate::write(&mut w, p, &gs_now);
     w.write_byte(SVC_EOF);
     let mut out = reliable_sequence.to_le_bytes().to_vec();
-    out.extend(w.finish());
+    out.extend(w.finish(huff));
     out
 }
 
@@ -115,6 +115,29 @@ impl<W: Write> DemoWriter<W> {
         self.out.write_all(&(-1i32).to_le_bytes())?;
         self.out.flush()?;
         Ok(self.out)
+    }
+}
+
+/// `clc.demowaiting`: until a full frame comes nothing is written and the cmds ask for one. Retail's
+/// ends for good with any full frame. One the server sent before it read the request can be
+/// followed by a delta from a frame ahead of it, which no playback holds: here that waits again.
+#[derive(Debug, Default)]
+pub struct DemoWait {
+    /// The full frame the wait ended on.
+    first: Option<i32>,
+}
+
+impl DemoWait {
+    pub fn waiting(&self) -> bool {
+        self.first.is_none()
+    }
+
+    /// A live snapshot was read: its message and the one it deltas from, `None` for a full frame.
+    pub fn snapshot(&mut self, message: i32, base: Option<i32>) {
+        self.first = match base {
+            None => self.first.or(Some(message)),
+            Some(base) => self.first.filter(|&first| first <= base),
+        };
     }
 }
 

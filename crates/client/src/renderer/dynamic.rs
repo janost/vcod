@@ -3,6 +3,7 @@
 //! pass.
 
 use super::*;
+use crate::fx::sim::FxModel;
 use crate::renderer::geometry_pool::{GeometryPool, PoolRange, START_INDICES, START_VERTS};
 use crate::renderer::gpu_util;
 use crate::renderer::image_buckets::{Handle, WHITE};
@@ -16,7 +17,10 @@ pub const VM_NEAR: f32 = 0.1;
 pub(crate) const VM_FAR: f32 = 500.0;
 /// The depth range's front slice the viewmodel is squeezed into, retail's
 /// 0..0.2 for a depth-hack entity (CoDMP.exe 0x4d6a7e).
-pub(crate) const VM_DEPTH_RANGE: f32 = 0.2;
+const VM_DEPTH_RANGE: f32 = 0.2;
+/// 1.7 has 0..1/64 and its scene behind that (`iw3mp.exe` 0x631fb0). The scene here starts at 0,
+/// so a slice this thin keeps all but the near plane itself behind the gun.
+pub(crate) const COD4_VM_DEPTH_RANGE: f32 = 1.0 / 4096.0;
 /// `proj` (64) + `model` (64) + the light set (656) + `misc` (16) +
 /// `view_to_world` (64) + the camera's fog fields (48), std140-compatible as is.
 pub(super) const VM_UNIFORM_SIZE: u64 = VM_FOG_OFFSET + 48;
@@ -254,7 +258,7 @@ pub(super) struct EntJoin {
 }
 
 /// The draw entity item `items[k]` opens in the scene pass: the surfaces
-/// [`ent_run`] joins and, with `joins`, the instances [`ent_instances`] repeats
+/// [`ent_run`] joins and the instances [`ent_instances`] repeats
 /// them on.
 pub(super) fn ent_join(
     items: &[SortedItem],
@@ -263,7 +267,6 @@ pub(super) fn ent_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     stops: &[Option<usize>],
-    joins: bool,
 ) -> EntJoin {
     let SortedItem::Model(mi) = items[k] else {
         unreachable!("an entity run holds entity items")
@@ -272,17 +275,14 @@ pub(super) fn ent_join(
     let n = ent_run(items, k, draws, (surfaces, skins), stops);
     let surf = &surfaces[d.surf as usize];
     let last = &surfaces[d.surf as usize + n - 1];
-    let r = match joins {
-        true => ent_instances(
-            items,
-            (k, n),
-            draws,
-            model_of,
-            skins[d.surf as usize].stages.len() == 1,
-            stops,
-        ),
-        false => 1,
-    };
+    let r = ent_instances(
+        items,
+        (k, n),
+        draws,
+        model_of,
+        skins[d.surf as usize].stages.len() == 1,
+        stops,
+    );
     EntJoin {
         items: n * r,
         indices: surf.first_index..last.first_index + last.index_count,
@@ -312,7 +312,7 @@ pub(super) fn prepass_reads(
     (cull_of(st.pipeline), cut)
 }
 
-/// The prepass's draw at `surfs[k]`: with `joins` (then `surfs` is sorted), the
+/// The prepass's draw at `surfs[k]` (`surfs` is sorted): the
 /// instance's next rigid surfaces with matching `reads`, whose indices follow
 /// on, repeated over the next instances of the model.
 pub(super) fn prepass_join(
@@ -321,14 +321,13 @@ pub(super) fn prepass_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     reads: impl Fn(u32) -> PrepassReads,
-    joins: bool,
 ) -> EntJoin {
     let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
     let (i, s) = surfs[k];
     let surf = &surfaces[s as usize];
     let mut end = surf.first_index + surf.index_count;
     let mut n = 1;
-    if joins && rigid(&skins[s as usize]) {
+    if rigid(&skins[s as usize]) {
         let first = reads(s);
         while let Some(&(i2, s2)) = surfs.get(k + n)
             && i2 == i
@@ -342,10 +341,7 @@ pub(super) fn prepass_join(
             n += 1;
         }
     }
-    let r = match joins {
-        true => prepass_instances(surfs, (k, n), model_of),
-        false => 1,
-    };
+    let r = prepass_instances(surfs, (k, n), model_of);
     EntJoin {
         items: n * r,
         indices: surf.first_index..end,
@@ -697,6 +693,25 @@ pub struct DynamicModelInstance {
     /// none: an effect's debris model's size, 0 for every entity
     /// (xmodel-v14-format.md 5.3.2).
     pub lod_scale: f32,
+    /// The refEntity's `shaderRGBA` is white: a player and a corpse. Every other model leaves it
+    /// zero (cgame 0x30028210, 0x30028400; cod11-shader-scripts.md 3).
+    pub white: bool,
+}
+
+impl DynamicModelInstance {
+    /// An effect's model element, uploaded as `model`.
+    pub fn of_effect(m: &FxModel, model: ModelHandle, light_origin: glam::Vec3) -> Self {
+        let [f, l, u] = m.axis.map(|a| a.extend(0.0));
+        DynamicModelInstance {
+            model,
+            transform: glam::Mat4::from_cols(f, l, u, m.origin.extend(1.0)),
+            bones: None,
+            light_origin,
+            shader_time: None,
+            lod_scale: m.lod_scale,
+            white: false,
+        }
+    }
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.
@@ -709,7 +724,8 @@ pub struct InstanceRaw {
     pub light_set: u32,
     /// Seconds this instance's material clock runs ahead of the frame's.
     pub time_offset: f32,
-    pub _pad: u32,
+    /// 1 for [`DynamicModelInstance::white`].
+    pub white: u32,
 }
 
 // The instance vertex layout below hardcodes this stride.
@@ -749,7 +765,7 @@ pub fn pack_instances(
             bone_base,
             light_set: 0,
             time_offset: 0.0,
-            _pad: 0,
+            white: 0,
         });
     }
     (raw, mats)
@@ -1732,7 +1748,10 @@ impl Renderer {
             .map(|((src, inst), raw)| Placed {
                 handle: inst.model.index,
                 src,
-                raw,
+                raw: InstanceRaw {
+                    white: inst.white.into(),
+                    ..raw
+                },
                 lod_origin: inst.transform.w_axis.truncate(),
                 lod_scale: inst.lod_scale,
                 light_origin: inst.light_origin,
@@ -1789,8 +1808,8 @@ impl Renderer {
 
     /// Picks each instance's lights (one pick per distinct origin, so a
     /// player's parts share one), points its `light_set` at them and writes
-    /// the sets that changed; returns the bytes written.
-    pub(super) fn write_entity_lights(&mut self) -> usize {
+    /// the sets that changed.
+    pub(super) fn write_entity_lights(&mut self) {
         let d = &mut self.dynamic;
         if let Some(c4) = &mut d.cod4_light {
             // one block per distinct lighting origin, as `R_AllocModelLighting`'s cache
@@ -1821,7 +1840,7 @@ impl Renderer {
             d.materials
                 .cod4_volume
                 .write_blocks(&self.queue, c4.blocks(), changed.clone());
-            return match c4.sets() {
+            match c4.sets() {
                 [] => d
                     .light_written
                     .write(&self.queue, &d.light_buf, &[GpuLightSet::default()]),
@@ -1829,12 +1848,16 @@ impl Renderer {
                     .light_written
                     .write_within(&self.queue, &d.light_buf, sets, changed),
             };
+            return;
         }
         let mut sets = Vec::new();
         let mut seen: BitsMap<[u32; 3], u32> =
             BitsMap::with_capacity_and_hasher(d.instances.len(), Default::default());
         if let Some(c2) = &d.cod2_light {
             // CoD2: a lit model's light set is its grid sample
+            let level = &self.level;
+            let points =
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights);
             for ((model, raw), origin) in d.instances.iter_mut().zip(&d.light_origins) {
                 if !d.models[*model].lit {
                     raw.light_set = 0;
@@ -1842,7 +1865,7 @@ impl Renderer {
                 }
                 let key = origin.to_array().map(f32::to_bits);
                 raw.light_set = *seen.entry(key).or_insert_with(|| {
-                    sets.push(c2.entity_set(*origin, self.identity_light));
+                    sets.push(c2.entity_set(*origin, self.identity_light, &points));
                     sets.len() as u32 - 1
                 });
             }
@@ -1869,14 +1892,19 @@ impl Renderer {
         if sets.is_empty() {
             sets.push(GpuLightSet::default());
         }
-        d.light_written.write(&self.queue, &d.light_buf, &sets)
+        d.light_written.write(&self.queue, &d.light_buf, &sets);
     }
 }
 
 /// The pipelines are the entity materials' `EntPass::View` ones, built with the
 /// dynamic pass.
-pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass {
+pub(super) fn create_vm_pass(
+    device: &wgpu::Device,
+    tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
+) -> VmPass {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = TexSamplers::layout_entries();
+    let [m0, m1, m2] = crate::cod4_sunshadow::layout_entries();
     let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel uniform layout"),
         entries: &[
@@ -1894,6 +1922,9 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
             s5,
             s6,
             s7,
+            m0,
+            m1,
+            m2,
         ],
     });
     let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1911,7 +1942,7 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex);
+    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex, sun_shadow);
 
     VmPass {
         uniform_layout,
@@ -1927,14 +1958,16 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
     }
 }
 
-/// The viewmodel's group 0: its uniform and `r_textureMode`'s samplers.
+/// The viewmodel's group 0: its uniform, `r_textureMode`'s samplers and CoD4's sun shadow map.
 pub(super) fn vm_uniform_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     buf: &wgpu::Buffer,
     tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(vcod_common::material::TexFilter::Common);
+    let [m0, m1, m2] = sun_shadow.entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("viewmodel uniform bind group"),
         layout,
@@ -1951,6 +1984,9 @@ pub(super) fn vm_uniform_group(
             s5,
             s6,
             s7,
+            m0,
+            m1,
+            m2,
         ],
     })
 }
@@ -2116,6 +2152,15 @@ pub(super) fn create_dynamic_pass(
         materials,
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),
+    }
+}
+
+impl DynamicPass {
+    pub(super) fn gun_depth_range(&self) -> f32 {
+        match self.cod4_light {
+            Some(_) => COD4_VM_DEPTH_RANGE,
+            None => VM_DEPTH_RANGE,
+        }
     }
 }
 

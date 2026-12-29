@@ -128,21 +128,33 @@ pub mod testing {
         )
     }
 
+    /// A host with a playing client on each of `teams`, named by `name` of its slot.
+    pub fn clients(vm: &mut Vm, teams: &[&str], name: impl Fn(usize) -> String) -> GameHost {
+        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        for (slot, team) in teams.iter().enumerate() {
+            vm.with_cx(|cx| {
+                let ent = host.ents.spawn_client(cx, slot, None).expect("a client");
+                for (field, value) in [("sessionteam", *team), ("sessionstate", "playing")] {
+                    let atom = cx.intern_folded(field);
+                    let value = vcod_gsc::Value::String(cx.intern_exact(value));
+                    vcod_gsc::Host::set_field(&mut host, cx, ent, atom, value)
+                        .expect("a client field");
+                }
+            });
+            host.clients[slot].roster = Some(crate::game::scoreboard::RosterSlot {
+                active: true,
+                ..Default::default()
+            });
+            host.clients[slot].name = name(slot);
+            host.clients[slot].vitals.health = 100;
+        }
+        host
+    }
+
     /// [`fixture`] in a world of `world` alone.
     pub fn floor_host(world: vcod_common::collision::CollisionWorld) -> (Vm, GameHost) {
         let (vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision: world,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(world)));
         (vm, host)
     }
 }

@@ -22,13 +22,14 @@ use vcod_common::asset_source::Asset;
 use vcod_common::assets::{Image, ImageData, ImageMissing};
 use vcod_common::mapworld::{LightmapBasis, MapWorld, NO_LIGHTMAP};
 use vcod_common::material::{
-    AlphaFunc, Cod4Light, ImageRef, Material, PhongLit, PolygonOffset, TexSemantic,
+    AlphaFunc, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset, TexSemantic,
 };
 use vcod_common::pk3::Pk3Fs;
 
 /// cod2_world.wgsl with CoD4's flag waves and the image samplers.
 const COD2_WORLD_PARTS: &str = concat!(
     include_str!("../cod2_world.wgsl"),
+    include_str!("../cod2_point.wgsl"),
     include_str!("../cod4_flag.wgsl"),
     include_str!("../cod4_sunshadow_recv.wgsl"),
     include_str!("../tex_samplers.wgsl"),
@@ -125,7 +126,7 @@ pub fn specularity_map() -> Vec<u8> {
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MaterialUniform {
     pub detail_scale: [f32; 4],
-    /// Switches, alpha test, clamp flags, the mipmapped maps (`MIP_*`).
+    /// Switches, alpha test, clamp flags; w unused.
     pub flags: [u32; 4],
     /// A CoD4 set's `envMapParms` (`PhongLit::cod4`).
     pub env: [f32; 4],
@@ -143,20 +144,16 @@ pub(super) const M_NOFOG: u32 = 8;
 const M_COD4: u32 = 16;
 /// The CoD4 set reads its normal map.
 const M_NORMAL: u32 = 32;
-/// A CoD4 `mc_ambient_*` set: the volume's block centre, the sun without
-/// `N.L` (`Cod4Light::GridAmbient`).
+/// A static model's `ambient` set, CoD2's (`ModelLight::Ambient`) or CoD4's
+/// (`Cod4Light::GridAmbient`): its block's centre, the sun without `N.L`.
 const M_AMBIENT: u32 = 64;
 /// A CoD4 `mc_l_*_flag_*` set: the vertices wave, the sun takes `|N.L|`
 /// (`Cod4Lit::flag`).
 const M_FLAG: u32 = 128;
 /// A CoD4 `sm` set: technique 9's sun shadow map (`Cod4Lit::sun_shadow`).
 const M_SUN_SHADOW: u32 = 256;
-/// `MaterialUniform::flags[3]`: the colour, normal, specular and detail
-/// maps that carry mipmaps (cod2_world.wgsl's `MIP_*`).
-const MIP_COLOR: u32 = 1;
-const MIP_NORMAL: u32 = 2;
-const MIP_SPEC: u32 = 4;
-const MIP_DETAIL: u32 = 8;
+/// A CoD4 `b0` set with a specular map (`Cod4Lit::glass`): a premultiplied output.
+const M_GLASS: u32 = 512;
 
 impl MaterialUniform {
     /// The uniform for `lit` under the stage's alpha test, its colour
@@ -175,7 +172,8 @@ impl MaterialUniform {
                 M_AMBIENT,
             )
             | bit(lit.cod4.is_some_and(|c| c.flag), M_FLAG)
-            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW);
+            | bit(lit.cod4.is_some_and(|c| c.sun_shadow), M_SUN_SHADOW)
+            | bit(lit.cod4.is_some_and(|c| c.glass), M_GLASS);
         let test = match alpha {
             None => 0,
             Some(AlphaFunc::Gt0) => 1,
@@ -262,6 +260,20 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(usize, Option<wgpu::Blen
     })
 }
 
+/// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend.
+pub(super) fn lit_state(
+    sh: &Material,
+    v: StageVariant,
+) -> Option<(usize, Option<wgpu::BlendState>, bool)> {
+    let glass = sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.glass);
+    let (slot, blend, depth_write) = variant_state(v)?;
+    let blend = match glass {
+        true => blend.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
+        false => blend,
+    };
+    Some((slot, blend, depth_write))
+}
+
 /// Whether a world batch of `sh` on lightmap page `lightmap` draws through
 /// the lit pipeline: a `PhongLit` material, a page the map carries in its
 /// basis form, and an unblended or alpha-blended stage.
@@ -295,12 +307,10 @@ pub fn draws_cod4_water(sh: &Material, v: StageVariant) -> bool {
 }
 
 /// Whether a static prop batch of `sh` draws through the lit pipeline's
-/// `fs_smodel`: a probe lit set with an `lprobe_smc*` technique and an
-/// unblended or alpha-blended stage (cod2-materials.md 9.6).
+/// `fs_smodel`: a set with an `lprobe_smc*` technique and an unblended or
+/// alpha-blended stage (cod2-materials.md 9.6).
 pub fn draws_smodel(sh: &Material, v: StageVariant) -> bool {
-    sh.model_light == vcod_common::material::ModelLight::Probe
-        && sh.smodel.is_some()
-        && variant_state(v).is_some()
+    sh.smodel.is_some() && variant_state(v).is_some()
 }
 
 /// A lit batch's rows in the tables' `materials` and `lighting`. With `water`
@@ -326,6 +336,10 @@ pub(super) fn lit_offset(bias: bool, sh: &Material) -> Option<PolygonOffset> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LitEntry {
     Main,
+    /// An opaque CoD2 surface, its point lights left to [`Self::Points`].
+    Opaque,
+    /// The additive point lights of an [`Self::Opaque`] draw (cod2-materials.md 9.15).
+    Points,
     Smodel,
     Cod4Model,
     Cod4Water,
@@ -335,6 +349,8 @@ impl LitEntry {
     fn name(self) -> &'static str {
         match self {
             LitEntry::Main => "fs_main",
+            LitEntry::Opaque => "fs_opaque",
+            LitEntry::Points => "fs_points",
             LitEntry::Smodel => "fs_smodel",
             LitEntry::Cod4Model => "fs_cod4_model",
             LitEntry::Cod4Water => "fs_cod4_water",
@@ -625,6 +641,11 @@ impl Cod2World {
         &self.floatz[&(two_sided, atest)]
     }
 
+    /// The [`LitEntry::Points`] pipeline, under EQUAL on the depth the draw left.
+    pub fn points_pipeline(&self, two_sided: bool) -> &wgpu::RenderPipeline {
+        &self.prepass[&(two_sided, Some((LitEntry::Points, None)))]
+    }
+
     /// Whether material record `material`'s vertices wave as a flag.
     pub fn waves(&self, material: u32) -> bool {
         self.waves[material as usize]
@@ -690,11 +711,11 @@ pub(super) struct Cod2Builder<'a> {
     waters: &'a [(String, vcod_common::mapworld::WaterSpectrum)],
     cod4_waters: Vec<Cod4WaterSim>,
     /// The height map the next material binds as its normal map.
-    water_normal: Option<(Handle, u32)>,
+    water_normal: Option<Handle>,
     smodel_cache: Option<&'a crate::cod2_light::SmodelCache>,
     material_of: HashMap<(String, LitEntry), u32>,
     /// Data, so no gamma, with their mips.
-    raw_images: HashMap<String, (Handle, u32)>,
+    raw_images: HashMap<String, Handle>,
     /// CoD4's `r_picmip_bump` and `r_picmip_spec`.
     picmip: [u32; 2],
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -994,7 +1015,11 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, LitEntry::Main)
+        let entry = match v == StageVariant::Opaque && !bias && lit.cod4.is_none() {
+            true => LitEntry::Opaque,
+            false => LitEntry::Main,
+        };
+        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
     }
 
     /// Binds a water batch of `sh`, which
@@ -1127,7 +1152,7 @@ impl<'a> Cod2Builder<'a> {
             true => None,
             false => self.cod4_water_sim(&sh.name),
         };
-        self.water_normal = sim.as_ref().map(|s| (s.image, s.mips));
+        self.water_normal = sim.as_ref().map(|s| s.image);
         let material = self.prepare(fs, bundle_views, rule, sh, lit, entry);
         self.cod4_waters
             .extend(sim.map(|s| Cod4WaterSim { material, ..s }));
@@ -1260,7 +1285,7 @@ impl<'a> Cod2Builder<'a> {
             water: false,
             offset: lit_offset(bias, sh),
         };
-        let (slot, blend, depth_write) = variant_state(v).expect("a lit variant");
+        let (slot, blend, depth_write) = lit_state(sh, v).expect("a lit variant");
         let fs = self.fs_key(&bind);
         // [`Self::finish_keeping`] compiles every key
         self.made
@@ -1300,7 +1325,10 @@ impl<'a> Cod2Builder<'a> {
             Some(&i) => i,
             None => {
                 let waves = lit.cod4.is_some_and(|c| c.flag);
-                let record = self.material_record(fs, bundle_views, rule, sh, lit);
+                let mut record = self.material_record(fs, bundle_views, rule, sh, lit);
+                if entry == LitEntry::Smodel && sh.model_light == ModelLight::Ambient {
+                    record.uniform.flags[0] |= M_AMBIENT;
+                }
                 let uniform = record.uniform;
                 let i = self.tables.materials.push(record);
                 // one shader per technique, as retail compiles them
@@ -1413,7 +1441,8 @@ impl<'a> Cod2Builder<'a> {
     }
 
     /// The prepass pair of every opaque key the map's draws made (water's
-    /// aside): a depth-only pipeline per sidedness, an EQUAL one per entry.
+    /// aside): a depth-only pipeline per sidedness, an EQUAL one per entry,
+    /// and the point lights' of an [`LitEntry::Opaque`] one.
     fn prepass_pipelines(&mut self) -> HashMap<PrepassKey, wgpu::RenderPipeline> {
         let opaque = variant_state(StageVariant::Opaque).expect("lit").0;
         let mut keys: Vec<PrepassKey> = self
@@ -1422,7 +1451,13 @@ impl<'a> Cod2Builder<'a> {
             .filter(|&&(slot, _, offset, (entry, _))| {
                 slot == opaque && offset.is_none() && entry != LitEntry::Cod4Water
             })
-            .flat_map(|&(_, two_sided, _, fs)| [(two_sided, None), (two_sided, Some(fs))])
+            .flat_map(|&(_, two_sided, _, fs)| {
+                let points = (fs.0 == LitEntry::Opaque).then_some((LitEntry::Points, None));
+                let colour = [Some(fs), points].into_iter().flatten().map(Some);
+                std::iter::once(None)
+                    .chain(colour)
+                    .map(move |fs| (two_sided, fs))
+            })
             .collect();
         keys.sort_by_key(|&(two_sided, fs)| {
             let fs = fs.map(|(e, p)| (e.name(), p.map(|p| (p.flags, p.test, p.light))));
@@ -1481,7 +1516,7 @@ impl<'a> Cod2Builder<'a> {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
                 | (u32::from(b.clamp.t) * super::STAGE_FLAG_CLAMP_T)
         });
-        let mut uniform = MaterialUniform::new(
+        let uniform = MaterialUniform::new(
             &lit,
             sh.nofog,
             stage.and_then(|st| st.alpha_func.clone()),
@@ -1495,7 +1530,7 @@ impl<'a> Cod2Builder<'a> {
         // picmip); white for a missing detail map, which the switch skips
         let color = match path(TexSemantic::Color) {
             Some(p) => self.bundle_image(fs, bundle_views, &p, rule),
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // detail maps take no picmip (0x616d40)
         let detail = match path(TexSemantic::Detail) {
@@ -1503,7 +1538,7 @@ impl<'a> Cod2Builder<'a> {
                 let rule = ImageRule { picmip: 0, ..rule };
                 self.bundle_image(fs, bundle_views, &p, rule)
             }
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // a flat normal without a map: (0.5, 0.5) in alpha and green
         let pre = bundle_views.prefetched;
@@ -1524,31 +1559,29 @@ impl<'a> Cod2Builder<'a> {
             path(TexSemantic::Specular),
             spec,
         );
-        // which maps carry mipmaps, so `sample_img` asks no
-        // `textureNumLevels` (cod4-client-perf.md 26)
-        let mipped = |(_, mips): (Handle, u32), b: u32| if mips > 1 { b } else { 0 };
-        uniform.flags[3] = mipped(color, MIP_COLOR)
-            | mipped(normal, MIP_NORMAL)
-            | mipped(spec, MIP_SPEC)
-            | mipped(detail, MIP_DETAIL);
+        let of = |h: Handle, sem| h.filtered(sh.filter(sem)).0;
         MaterialRecord {
             uniform,
-            images: [color.0.0, normal.0.0, spec.0.0, detail.0.0],
+            images: [
+                of(color, TexSemantic::Color),
+                of(normal, TexSemantic::Normal),
+                of(spec, TexSemantic::Specular),
+                of(detail, TexSemantic::Detail),
+            ],
         }
     }
 
     /// A stage image `path` in its bucket layer, as [`bundle_layer`] loads
-    /// it (once per load, the first rule winning); its handle and mips.
+    /// it (once per load, the first rule winning).
     fn bundle_image(
         &mut self,
         fs: &Pk3Fs,
         bundle_views: &mut BundleViews,
         path: &str,
         rule: ImageRule,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let gpu = (self.device, self.queue);
-        let (h, shape) = bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule);
-        (h, shape.mips)
+        bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule).0
     }
 
     /// A one-level image of tightly packed rows, keyed `name` under
@@ -1586,7 +1619,7 @@ impl<'a> Cod2Builder<'a> {
         h.0
     }
 
-    /// An image uploaded as stored, and its mips; `fallback`, a 1 x 1 constant,
+    /// An image uploaded as stored; `fallback`, a 1 x 1 constant,
     /// without a path or when the file does not load.
     fn raw_image(
         &mut self,
@@ -1595,9 +1628,9 @@ impl<'a> Cod2Builder<'a> {
         fallback: Handle,
         path: Option<String>,
         picmip: u32,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let Some(key) = path else {
-            return (fallback, 1);
+            return fallback;
         };
         if let Some(&h) = self.raw_images.get(&key) {
             return h;
@@ -1651,8 +1684,8 @@ impl<'a> Cod2Builder<'a> {
             shape,
             |dst, layer| write_image(queue, dst, layer, &img, &[]),
         );
-        self.raw_images.insert(key, (h, shape.mips));
-        (h, shape.mips)
+        self.raw_images.insert(key, h);
+        h
     }
 
     /// A CoD4 `primaryLightIndex` as a lighting key: 0 no primary light
@@ -1889,12 +1922,25 @@ fn make_prepass_pipeline(
         None => (true, wgpu::CompareFunction::LessEqual),
         Some(_) => (false, wgpu::CompareFunction::Equal),
     };
+    let adds = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
     lit_pipeline(
         device,
         module,
         layout,
         target,
-        None,
+        fs.is_some_and(|(e, _)| e == LitEntry::Points)
+            .then_some(adds),
         depth,
         two_sided,
         fs_entry,
@@ -2186,6 +2232,7 @@ fn make_sky_pipeline(
 pub(super) mod tests {
     use super::*;
     use vcod_common::fguard;
+    use vcod_common::static_light::SceneLight;
 
     /// The scene target the tests' pipelines draw into.
     const TARGET: (wgpu::TextureFormat, u32) = (super::super::SCENE_FORMAT, 4);
@@ -2404,10 +2451,12 @@ pub(super) mod tests {
         };
         let camera = camera_layout(&device);
         let tables = Tables::new(&device, &queue);
+        eprintln!("LIT_REGS casters");
+        let sun = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
-        let tex = super::super::TexSamplers::new(&device, textures.filter);
-        let vm = super::super::dynamic::create_vm_pass(&device, &tex);
+        let tex = super::super::TexSamplers::new(&device, &textures.filter);
+        let vm = super::super::dynamic::create_vm_pass(&device, &tex, &sun);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
             &queue,
@@ -2418,8 +2467,6 @@ pub(super) mod tests {
             textures,
             wgpu::Face::Back,
         );
-        eprintln!("LIT_REGS casters");
-        let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS end");
     }
 
@@ -2474,7 +2521,10 @@ pub(super) mod tests {
                         LitBind {
                             material: 0,
                             lightmap: 0,
-                            entry: LitEntry::Main,
+                            entry: match (v, bias) {
+                                (StageVariant::Opaque, false) => LitEntry::Opaque,
+                                _ => LitEntry::Main,
+                            },
                             water: false,
                             offset: bias.then_some(PolygonOffset::Single),
                         }
@@ -2573,6 +2623,8 @@ pub(super) mod tests {
         f.extend([0.0, 0.0, f32::from(u8::from(exp_fog.is_some())), 0.0]);
         f.extend([0.0; 4]);
         f.extend(glam::Mat4::IDENTITY.to_cols_array());
+        // no point lights
+        f.resize(crate::renderer::CAMERA_FLOATS, 0.0);
         bytemuck::cast_slice(&f).to_vec()
     }
 
@@ -2797,19 +2849,19 @@ pub(super) mod tests {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let eye = glam::Vec3::new(0.0, 0.0, 10.0);
-        let shade = |fog| {
-            let cam = camera_group(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(glam::Mat4::IDENTITY, eye, fog),
-            );
+        let shade_under = |fog, light: Option<SceneLight>| {
+            let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, fog);
+            let points = crate::cod2_light::point_lights(&[], light.as_slice());
+            bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+            let cam = camera_group(&device, &queue, &camera, &bytes);
             centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                pass.draw(0..3, rec(&bind));
+                pass.set_pipeline(world.points_pipeline(true));
                 pass.draw(0..3, rec(&bind));
             })
         };
@@ -2821,6 +2873,7 @@ pub(super) mod tests {
                 );
             }
         };
+        let shade = |fog| shade_under(fog, None);
         // lightmap (200, 100, 0) plus the sun's 0.2 * 255 = 51 on each
         let lit = [251.0, 151.0, 51.0];
         close(shade(None), lit);
@@ -2833,6 +2886,19 @@ pub(super) mod tests {
             shade(Some(([0.0, 0.0, 1.0], 0.1))),
             [0, 1, 2].map(|k| lit[k] * keep + fogged[k]),
         );
+        // A light straight over the surface at half its radius: falloff 0.5 (`l_point`).
+        let light = SceneLight {
+            origin: glam::Vec3::new(0.0, 0.0, 50.5),
+            color: glam::Vec3::new(0.0, 0.4, 0.8),
+            intensity: 100.0,
+        };
+        close(shade_under(None, Some(light)), [251.0, 202.0, 153.0]);
+        // and one that does not reach it
+        let far = SceneLight {
+            intensity: 50.0,
+            ..light
+        };
+        close(shade_under(None, Some(far)), lit);
     }
 
     /// A 4 x 4 `.iwi` of one A8R8G8B8 texel `rgba`, unmipped.
@@ -2916,6 +2982,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sh = Material {
             phong: Some(PhongLit {
@@ -3062,6 +3129,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let sh = Material {
@@ -3077,6 +3145,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3169,13 +3238,15 @@ pub(super) mod tests {
         }
     }
 
-    /// Technique 9, `lm_sm_sun_r0c0_sm3.hlsl` (cod4-world.md 3.6). At the
-    /// shadow's edge half the taps fall in it.
+    /// Techniques 9 and 11, `lm_hsm_sun_r0c0_sm3.hlsl` and `lm_hsm_spot_r0c0_sm3.hlsl`
+    /// (cod4-world.md 3.6.2). At the shadow's edge part of the taps fall in it.
     #[test]
-    fn cod4_floor_takes_the_sun_shadow_map_as_the_hlsl_does() {
+    fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         use crate::cod4_sunshadow::SunShadowPass;
         use vcod_cod4::sunshadow::{self, PARTITION, View};
-        use vcod_common::mapworld::{MapSun, Model, SunCaster, TriangleSoup};
+        use vcod_common::mapworld::{
+            MapSun, Model, ModelLightSource, SpotCasters, SunCaster, TriangleSoup,
+        };
         use vcod_common::material::{Cod4Light, Cod4Lit};
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
@@ -3212,7 +3283,26 @@ pub(super) mod tests {
         });
         let mut verts = quad(-512.0, 512.0, 0.0).to_vec();
         verts.extend(quad(-512.0, 0.0, 32.0));
+        let spot = ModelLightSource {
+            spot: true,
+            can_shadow: true,
+            origin: [38.4, 0.0, 160.0],
+            inv_radius: 1.0 / 400.0,
+            colour: [1.0; 3],
+            dir: [0.0, 0.0, 1.0],
+            spot_factors: [2.5, -1.75, 0.0],
+            attenuation: vec![[255; 4]; 32],
+        };
         let bsp = MapWorld {
+            model_lights: vec![None, None, Some(spot.clone())],
+            spot_casters: vec![
+                SpotCasters::default(),
+                SpotCasters::default(),
+                SpotCasters {
+                    soups: vec![1],
+                    static_lods: Vec::new(),
+                },
+            ],
             lightmap_basis: vec![LightmapBasis {
                 coeffs: [
                     [0, 0, 0, 130].repeat(512 * 512),
@@ -3264,24 +3354,28 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: true,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = builder.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let [bind, spot_bind] = [1u8, 2].map(|light| {
+            builder.bind_in(
+                &fs,
+                &mut views,
+                ImageRule::FULL,
+                &sh,
+                (0, 0, light),
+                StageVariant::Opaque,
+                true,
+                false,
+            )
+        });
         let world = builder.finish(&tangent_stream(&bsp, verts.len()));
         let rec = lit_records(&device, &queue, &mut tables);
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3330,6 +3424,16 @@ pub(super) mod tests {
                 (None, &cf),
                 (view_proj, eye, fwd, crate::camera::Z_NEAR),
                 to_sun,
+                &Default::default(),
+            );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
                 &Default::default(),
             );
             // the atlas as written, whole (a depth copy takes no part): the
@@ -3383,6 +3487,16 @@ pub(super) mod tests {
                 to_sun,
                 &Default::default(),
             );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
+                &Default::default(),
+            );
             assert_eq!(pass.sun_redraws(), redraws, "a still view redrew");
             let first = atlas;
             let width = PARTITION + crate::cod4_spotshadow::TILE;
@@ -3421,22 +3535,22 @@ pub(super) mod tests {
                 bytemuck::cast_slice(&readback.slice(..).get_mapped_range().unwrap()).to_vec();
             assert!(first == atlas, "the cached atlas differs");
 
-            let cam = camera_group_sun(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(view_proj, eye, None),
-                Some(&pass),
-            );
-            let px = centre_texel(&device, &queue, |p| {
-                p.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
-                p.set_bind_group(0, &cam, &[]);
-                p.set_bind_group(1, &tables.group, &[]);
-                p.set_vertex_buffer(0, vbuf.slice(..));
-                p.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(0..6, 0, rec(&bind));
+            let [open, shadowed] = [None, Some(&pass)].map(|maps| {
+                let bytes = camera_bytes(view_proj, eye, None);
+                camera_group_sun(&device, &queue, &camera, &bytes, maps)
             });
+            let floor = |cam: &wgpu::BindGroup, bind: &LitBind| {
+                centre_texel(&device, &queue, |p| {
+                    p.set_pipeline(world.pipeline(StageVariant::Opaque, true, bind));
+                    p.set_bind_group(0, cam, &[]);
+                    p.set_bind_group(1, &tables.group, &[]);
+                    p.set_vertex_buffer(0, vbuf.slice(..));
+                    p.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                    p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    p.draw_indexed(0..6, 0, rec(bind));
+                })
+            };
+            let px = floor(&shadowed, &bind);
 
             // the centre texel's floor point, clip (0.125, -0.125)
             let inv = view_proj.inverse();
@@ -3462,12 +3576,33 @@ pub(super) mod tests {
             for k in 0..3 {
                 assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
             }
-            seen.push(vis);
+            // technique 11's: the same test on the light's tile of its own map
+            let v = crate::cod4_spotshadow::light_view(&spot, 0);
+            let s = v.lookup * p.extend(1.0);
+            let [a, b, c, d] = crate::cod4_spotshadow::PIXEL_ADJUST;
+            let (xy, zw) = (glam::Vec2::new(a, b), glam::Vec2::new(c, d));
+            let spot_vis = sunshadow::pcf(
+                s.truncate().truncate() / s.w,
+                s.z * v.inv_far,
+                [xy, -xy, zw, -zw],
+                glam::Vec2::new(512.0, 2048.0),
+                |x, y| atlas[(y * width + PARTITION + x) as usize],
+            );
+            let (lit, px) = (floor(&open, &spot_bind), floor(&shadowed, &spot_bind));
+            eprintln!("the spot's visibility {spot_vis}, got {px:?} of {lit:?}");
+            assert!(lit[0] > 100, "{lit:?}");
+            for k in 0..3 {
+                let want = spot_vis * f32::from(lit[k]);
+                assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
+            }
+            seen.push([vis, spot_vis]);
         }
         // the slab shades its side of the floor and leaves the other lit,
-        // and the taps part on its edge
-        assert_eq!(&seen[..2], &[0.0, 1.0]);
-        assert!(seen[2] > 0.0 && seen[2] < 1.0, "{seen:?}");
+        // and the taps part on its edge, between the quarters point taps give
+        assert_eq!(&seen[..2], &[[0.0; 2], [1.0; 2]]);
+        for part in seen[2].map(|vis| vis * 4.0) {
+            assert!((part - part.round()).abs() > 0.1, "{seen:?}");
+        }
     }
 
     /// Techniques 12 (omni), 10 (spot), 8 (sun) and 7 (none) against
@@ -3550,11 +3685,13 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -3756,7 +3893,8 @@ pub(super) mod tests {
             [200u8, 180, 160, 170],
         );
         let mut fs = Pk3Fs::empty();
-        for (name, rgba) in [("c", color), ("n", normal), ("s", spec)] {
+        let clear = [color[0], color[1], color[2], 64];
+        for (name, rgba) in [("c", color), ("n", normal), ("s", spec), ("g", clear)] {
             fs.overlay(&format!("images/{name}.iwi"), flat_iwi(rgba));
         }
         let mut views = BundleViews {
@@ -3771,6 +3909,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let material = |name: &str, light, normal_map, specular| Material {
@@ -3787,6 +3926,7 @@ pub(super) mod tests {
                     water_color: [0.0; 4],
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![
@@ -3798,6 +3938,12 @@ pub(super) mod tests {
         };
         let lit = material("lit", Cod4Light::Grid, true, true);
         let amb = material("amb", Cod4Light::GridAmbient, false, false);
+        let mut pane = lit.clone();
+        pane.name = "pane".into();
+        pane.textures[0] = bind_tex(TexSemantic::Color, "g");
+        let phong = pane.phong.as_mut().unwrap();
+        phong.alpha = true;
+        phong.cod4.as_mut().unwrap().glass = true;
         assert!(draws_cod4_model(&lit, StageVariant::Opaque));
         assert!(!draws_lit(&lit, 0, 1, StageVariant::Opaque));
         let bl = b.bind_cod4_model(
@@ -3837,6 +3983,16 @@ pub(super) mod tests {
             &lit,
             (0, 3),
             StageVariant::Opaque,
+            true,
+            false,
+        );
+        let bp = b.bind_cod4_model(
+            &fs,
+            &mut views,
+            ImageRule::FULL,
+            &pane,
+            (0, 1),
+            StageVariant::Blend,
             true,
             false,
         );
@@ -3904,9 +4060,9 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let shade = |bind: LitBind| {
+        let shade_as = |v: StageVariant, bind: LitBind| {
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_pipeline(world.pipeline(v, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3914,6 +4070,7 @@ pub(super) mod tests {
                 pass.draw(0..3, rec(&bind));
             })
         };
+        let shade = |bind: LitBind| shade_as(StageVariant::Opaque, bind);
 
         // the HLSL by hand: the volume's linear filter in texels, centres
         // at i + 0.5, the block from x 4
@@ -3956,12 +4113,24 @@ pub(super) mod tests {
             4 + usize::from(r.z < 0.0)
         };
         let pc = face_colour(face);
-        let want: [f32; 3] = std::array::from_fn(|k| {
-            let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
-            let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
-            let specular = reflected * unit(spec[k]) * fresnel;
-            (diffuse[k] * light + specular) * 255.0
-        });
+        // over black at a diffuse alpha
+        let shaded = |a: f32| -> [f32; 3] {
+            std::array::from_fn(|k| {
+                let light = 2.0 * ml[k] + ml[3] * sun_colour[k] * n_dot_l;
+                let reflected = ml[3] * glint * env[3] * sun_colour[k] + unit(pc[k]) * unit(pc[3]);
+                let specular = reflected * unit(spec[k]) * fresnel;
+                (diffuse[k] * a * light + specular) * 255.0
+            })
+        };
+        let want = shaded(1.0);
+        // clear glass keeps its reflection whole (cod4-world.md 8.1)
+        let (pane, clear) = (shade_as(StageVariant::Blend, bp), shaded(unit(clear[3])));
+        for k in 0..3 {
+            assert!(
+                (f32::from(pane[k]) - clear[k]).abs() <= 3.0,
+                "glass: {pane:?} vs {clear:?}"
+            );
+        }
         assert!(glint > 0.05, "{glint}");
         let px = shade(bl);
         eprintln!(
@@ -4108,11 +4277,13 @@ pub(super) mod tests {
                     water_color,
                     flag: false,
                     sun_shadow: false,
+                    glass: false,
                 }),
             }),
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Normal,
                 image: ImageRef::Path("images/w.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -4295,6 +4466,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sm = vcod_common::material::ProbeLit {
             specular: true,
@@ -4305,7 +4477,7 @@ pub(super) mod tests {
             detail_scale: [1.0, 1.0],
         };
         let sh = Material {
-            model_light: vcod_common::material::ModelLight::Probe,
+            model_light: ModelLight::Probe,
             smodel: Some(sm),
             textures: vec![
                 bind_tex(TexSemantic::Color, "c"),
@@ -4324,6 +4496,18 @@ pub(super) mod tests {
             (StageVariant::Opaque, true, false),
         );
         assert_eq!(bind.entry, LitEntry::Smodel);
+        // `ambient_*`: the corners' mean and the whole sun, whatever the normal
+        let ambient = Material {
+            name: "ambient".into(),
+            model_light: ModelLight::Ambient,
+            smodel: Some(vcod_common::material::ProbeLit {
+                specular: false,
+                ..sm
+            }),
+            ..sh.clone()
+        };
+        let facts = (StageVariant::Opaque, true, false);
+        let ambient = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &ambient, facts);
         // a prop's frame: normal up, tangent along +x turned 30 degrees
         // about z, binormal across it
         let (t, bn) = (
@@ -4356,13 +4540,15 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(&bind));
+        let [px, ambient_px] = [bind, ambient].map(|bind| {
+            centre_texel(&device, &queue, |pass| {
+                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_bind_group(0, &cam, &[]);
+                pass.set_bind_group(1, &tables.group, &[]);
+                pass.set_vertex_buffer(0, vbuf.slice(..));
+                pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                pass.draw(0..3, rec(&bind));
+            })
         });
 
         // the HLSL by hand: the cache holds bytes, the lookup weights its
@@ -4395,11 +4581,17 @@ pub(super) mod tests {
         eprintln!("got {px:?}, want {want:?} (weights {w:?}, N.L {n_dot_l}, strength {strength})");
         // the tilt spreads the weight over several corners
         assert!(w.iter().filter(|&&x| x > 0.05).count() >= 3, "{w:?}");
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 2.0,
-                "{px:?} vs {want:?}"
-            );
+        let ambient_want: [f32; 3] = std::array::from_fn(|k| {
+            let mean = (0..8).map(|j| unit(texel(j)[k])).sum::<f32>() / 8.0;
+            diffuse[k] * (mean + vis * sun_colour) * 255.0
+        });
+        for (px, want) in [(px, want), (ambient_px, ambient_want)] {
+            for k in 0..3 {
+                assert!(
+                    (f32::from(px[k]) - want[k]).abs() <= 2.0,
+                    "{px:?} vs {want:?}"
+                );
+            }
         }
     }
 
@@ -4583,10 +4775,10 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        // stock words after `nofog` (cod2-materials.md 3, 6)
-        let base = compiled("lmap", [0x0812_8812, 0x0000_0005], 3);
+        // stock words (cod2-materials.md 3, 6); the bit 0x20000000 fogs the first and the last
+        let base = compiled("lmap", [0x2812_8812, 0x0000_0005], 3);
         let layer = compiled("lmap_a", [0x0812_9965, 0x0000_0014], 8);
-        let decal = compiled("vertcol_mul", [0x0812_8931, 0x0000_0014], 11);
+        let decal = compiled("vertcol_mul", [0x2812_8931, 0x0000_0014], 11);
         let facts = |sh: &Material| super::super::stage_draw_facts(sh, 0).unwrap();
         assert_eq!(facts(&base).0, StageVariant::Opaque);
         assert_eq!(facts(&layer).0, StageVariant::Blend);
@@ -4625,53 +4817,56 @@ pub(super) mod tests {
             bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
             immediate_size: 0,
         });
-        let (dv, dtwo, dbias) = facts(&decal);
-        let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
-        let decal_pipeline = super::super::scene_pipeline(
-            &device,
-            &shader,
-            TARGET,
-            "test multiply",
-            &layout,
-            ("vs_stage", fs_entry),
-            if dbias {
-                depth_bias(decal.depth_bias.unwrap())
-            } else {
-                Default::default()
-            },
-            false,
-            blend,
-            depth_write,
-            wgpu::CompareFunction::LessEqual,
-            (!dtwo).then_some(wgpu::Face::Back),
-        );
-        let params = super::super::stage_params(&decal, 0, 0.0).unwrap();
-        let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);
         let page = crate::lightmap_blocks::LightmapPage {
             view: white.clone(),
             edges: crate::lightmap_blocks::upload_edges(&device, &queue, "edges", 1, &[[0; 4]]),
         };
         let lm_sampler = device.create_sampler(&Default::default());
-        let (mat_bg, stage_bg) = super::super::stage_bind_groups(
-            &device,
-            &queue,
-            &fs,
-            &material_layout,
-            &stage_layout,
-            &params_buf,
-            super::super::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &lm_sampler,
-            &mut views,
-            ImageRule::FULL,
-            &decal.stages[0],
-        );
+        let decal_stages = [0, 1].map(|si| {
+            let (dv, dtwo, dbias) = super::super::stage_draw_facts(&decal, si).unwrap();
+            let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
+            let decal_pipeline = super::super::scene_pipeline(
+                &device,
+                &shader,
+                TARGET,
+                "test multiply",
+                &layout,
+                ("vs_stage", fs_entry),
+                if dbias {
+                    depth_bias(decal.depth_bias.unwrap())
+                } else {
+                    Default::default()
+                },
+                false,
+                blend,
+                depth_write,
+                wgpu::CompareFunction::LessEqual,
+                (!dtwo).then_some(wgpu::Face::Back),
+            );
+            let params = super::super::stage_params(&decal, si, 0.0).unwrap();
+            let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::bytes_of(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let (mat_bg, stage_bg) = super::super::stage_bind_groups(
+                &device,
+                &queue,
+                &fs,
+                &material_layout,
+                &stage_layout,
+                &params_buf,
+                super::super::STAGE_PARAMS_SIZE,
+                &white,
+                &page,
+                &lm_sampler,
+                &mut views,
+                ImageRule::FULL,
+                &decal.stages[si],
+            );
+            (decal_pipeline, mat_bg, stage_bg)
+        });
 
         let tri = |rgba: [u8; 4]| {
             let verts: Vec<vcod_common::mapworld::DrawVert> =
@@ -4691,18 +4886,32 @@ pub(super) mod tests {
                 usage: wgpu::BufferUsages::VERTEX,
             })
         };
-        let cam = camera_group(
-            &device,
-            &queue,
-            &camera,
-            &camera_bytes(glam::Mat4::IDENTITY, glam::Vec3::new(0.0, 0.0, 10.0), None),
-        );
+        let eye = glam::Vec3::new(0.0, 0.0, 10.0);
+        // 9.5 units to the middle: 35% fog
+        let fog = [0.4, 0.6, 0.2];
+        let [cam, fogged] = [None, Some((fog, 0.04535))].map(|f| {
+            let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
+            camera_group(&device, &queue, &camera, &bytes)
+        });
+        // at half its radius over the middle: falloff 0.5
+        let lamp = {
+            let light = SceneLight {
+                origin: glam::Vec3::new(0.0, 0.0, 50.5),
+                color: glam::Vec3::splat(0.2),
+                intensity: 100.0,
+            };
+            let points = crate::cod2_light::point_lights(&[], &[light]);
+            let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, None);
+            bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+            camera_group(&device, &queue, &camera, &bytes)
+        };
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
+                        cam: &wgpu::BindGroup,
                         key: (StageVariant, bool, bool),
                         bind: LitBind,
                         vbuf: &wgpu::Buffer| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &bind));
-            pass.set_bind_group(0, &cam, &[]);
+            pass.set_bind_group(0, cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
@@ -4725,11 +4934,18 @@ pub(super) mod tests {
             (102, [120.0, 80.0, 0.0]),
         ] {
             let green = tri([0, 255, 0, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &red);
-                lit_draw(pass, lit_layer_key, layer_bind, &green);
-            });
-            close(px, want);
+            // a light adds 25.5 to the base whatever the layer hides of it
+            let under_lamp = [want[0] + 25.5, want[1] + f32::from(a) * 0.1, 0.0];
+            for (cam, want) in [(&cam, want), (&lamp, under_lamp)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_key, base_bind, &red);
+                    lit_draw(pass, cam, lit_layer_key, layer_bind, &green);
+                    pass.set_pipeline(world.points_pipeline(base_key.1));
+                    pass.set_vertex_buffer(0, red.slice(..));
+                    pass.draw(0..3, rec(&base_bind));
+                });
+                close(px, want);
+            }
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
         let grey = tri([255; 4]);
@@ -4739,16 +4955,22 @@ pub(super) mod tests {
             (128, [150.0, 125.1, 200.0]),
         ] {
             let stain = tri([128, 64, 255, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &grey);
-                pass.set_pipeline(&decal_pipeline);
-                pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
-                pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
-                pass.set_vertex_buffer(0, stain.slice(..));
-                pass.draw(0..3, 0..1);
-            });
-            close(px, want);
+            // in fog the wall is multiplied first and fogged after
+            let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
+            for (cam, want) in [(&cam, want), (&fogged, hazy)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_key, base_bind, &grey);
+                    for (pipeline, mat_bg, stage_bg) in &decal_stages {
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, cam, &[]);
+                        pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
+                        pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
+                        pass.set_vertex_buffer(0, stain.slice(..));
+                        pass.draw(0..3, 0..1);
+                    }
+                });
+                close(px, want);
+            }
         }
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");

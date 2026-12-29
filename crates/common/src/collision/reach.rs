@@ -189,7 +189,7 @@ impl CollisionWorld {
     pub fn clip_state(&self) -> ClipState {
         let bits = |v: Vec3| v.to_array().map(f32::to_bits);
         let mut items = BTreeMap::new();
-        items.insert(Item::Arith, (vec![u32::from(self.arith.get())], Reach::ALL));
+        items.insert(Item::Arith, (vec![self.arith() as u32], Reach::ALL));
         let boxes = self.model_boxes();
         let poses = self.poses.read().clone();
         for (m, spawn) in boxes.into_iter().enumerate().skip(1) {

@@ -375,6 +375,9 @@ else:
   xmodel and its `mtlCullFace`). Drawn two-sided, the sheet that lands last on
   equal depth wins, and that order changes with the level of detail: an awning
   went dark at a distance. VERIFIED (ours, against retail's shots).
+- The view model culls by its materials too: of the 25 pixels where that and
+  drawing both sides differ in the `salon_sights` shot, 21 are then nearer
+  retail's. VERIFIED (ours, against retail's shot).
 
 ## 5. What the server loads
 

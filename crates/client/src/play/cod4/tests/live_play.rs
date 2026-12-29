@@ -108,8 +108,7 @@ fn cod4_live_cheat_dvars_follow_the_servers_sv_cheats() {
         ("scr_game_matchstarttime", "1"),
     ];
     let Some(r) = live_join_on("mp_crash", None, &sets, |s, _, t0, ctl| {
-        let mut shell = Shell::new();
-        shell.register_cod4_options();
+        let mut shell = Shell::cod4();
         // steps until the systeminfo's sv_cheats reads `want`
         let follow = |s: &mut Cod4Session, shell: &mut Shell, want: &str| {
             let end = since(t0) + Duration::from_secs(5);
@@ -203,8 +202,9 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
                 let mut hud = crate::cod4_hud::Cod4Hud::default();
                 hud.load(install.home(), "mp_backlot");
                 let v = s.scene()?.view;
-                let shell = crate::console::shell::Shell::new();
-                let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), &shell);
+                let shell = crate::console::shell::Shell::cod4();
+                let now = s.scene()?.render_time;
+                let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), now, &shell);
                 let name = weapon_list(s.gamestate().unwrap())
                     .get(weapon? as usize - 1)?
                     .clone();
@@ -461,7 +461,7 @@ fn cod4_live_frag_at_our_feet_draws_the_throw_back_hint() {
         let install = vcod_cod4::testing::cod4_install().unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.execute("bind G +frag");
         let size = (1280.0, 960.0);
         let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {

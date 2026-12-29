@@ -1,3 +1,5 @@
+//! A map's draw batches and what each material draws as.
+
 use crate::mapworld::{MapWorld, Material};
 
 pub struct Batch {
@@ -319,8 +321,19 @@ mod tests {
     }
 
     #[test]
-    fn reports_each_soups_range_in_its_batch() {
+    fn batches_merge_rebase_and_report_each_soups_range() {
         let (indices, batches, ranges) = build_batches(&test_bsp(), &test_kinds());
+        assert_eq!(batches.len(), 2);
+        let b0 = &batches[0];
+        assert_eq!((b0.material, b0.lightmap, b0.index_count), (0, 0, 6));
+        // soup 0 rebased by 0, soup 2 rebased by 6
+        let range0 = &indices[b0.first_index as usize..(b0.first_index + b0.index_count) as usize];
+        assert_eq!(range0, &[0, 1, 2, 6, 7, 8]);
+        let b1 = &batches[1];
+        assert_eq!((b1.material, b1.lightmap, b1.index_count), (2, 1, 3));
+        let range1 = &indices[b1.first_index as usize..(b1.first_index + b1.index_count) as usize];
+        assert_eq!(range1, &[9, 11, 10]);
+        assert_eq!(indices.len(), 9); // clip soup contributed nothing
         assert_eq!(ranges.len(), 4);
         assert_eq!(ranges[1], None, "clip soup has no range");
         assert_eq!(
@@ -352,22 +365,6 @@ mod tests {
             &indices[r.first as usize..(r.first + r.count) as usize],
             &[6, 7, 8]
         );
-    }
-
-    #[test]
-    fn merges_batches_and_rebases_indices() {
-        let (indices, batches, _) = build_batches(&test_bsp(), &test_kinds());
-        assert_eq!(batches.len(), 2);
-        let b0 = &batches[0];
-        assert_eq!((b0.material, b0.lightmap, b0.index_count), (0, 0, 6));
-        // soup 0 rebased by 0, soup 2 rebased by 6
-        let range0 = &indices[b0.first_index as usize..(b0.first_index + b0.index_count) as usize];
-        assert_eq!(range0, &[0, 1, 2, 6, 7, 8]);
-        let b1 = &batches[1];
-        assert_eq!((b1.material, b1.lightmap, b1.index_count), (2, 1, 3));
-        let range1 = &indices[b1.first_index as usize..(b1.first_index + b1.index_count) as usize];
-        assert_eq!(range1, &[9, 11, 10]);
-        assert_eq!(indices.len(), 9); // clip soup contributed nothing
     }
 
     #[test]

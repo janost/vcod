@@ -84,9 +84,8 @@ fn cod4_live_crosshair_spreads_by_the_weapon_and_steady_aim() {
             let gs = f.s.gamestate()?;
             let name = weapon_list(gs).get(v.weapon as usize - 1)?.clone();
             let def = f.hud.weapon_hud(&name)?.clone();
-            let q = f
-                .hud
-                .crosshair(f.s, v, [TAN_Y * 4.0 / 3.0, TAN_Y], (1280.0, 960.0), f.shell);
+            let (now, tan) = (f.s.scene()?.render_time, [TAN_Y * 4.0 / 3.0, TAN_Y]);
+            let q = f.hud.crosshair(f.s, v, tan, (1280.0, 960.0), now, f.shell);
             Some((q, def, *v))
         })
     };
@@ -305,8 +304,8 @@ fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
     let root = vcod_cod4::testing::cod4_install().map(|i| i.root().to_path_buf());
     let mut view = crate::cod4_viewmodel::Cod4View::default();
     let mut bodies = None;
-    let mut dynamic = crate::console::shell::Shell::new();
-    dynamic.execute("set cg_crosshairDynamic 1");
+    let mut dynamic = crate::console::shell::Shell::cod4();
+    dynamic.force("cg_crosshairDynamic", "1");
     let mut raised = false;
     let Some(out) = live_war_pair(move |f| {
         let v = *f.view;
@@ -346,8 +345,9 @@ fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
         };
         let tan = [0.75, 0.5];
         let size = (1280.0, 960.0);
-        let still = f.hud.crosshair(f.s, &v, tan, size, f.shell);
-        let moved = f.hud.crosshair(f.s, &v, tan, size, &dynamic);
+        let now = scene.render_time;
+        let still = f.hud.crosshair(f.s, &v, tan, size, now, f.shell);
+        let moved = f.hud.crosshair(f.s, &v, tan, size, now, &dynamic);
         (!still.is_empty() && dir[1].abs() + dir[2].abs() > 1e-4)
             .then(|| (still[0].verts, moved[0].verts, dir))
     }) else {

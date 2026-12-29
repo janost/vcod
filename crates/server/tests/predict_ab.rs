@@ -7,6 +7,7 @@
 //! `predictor_rides_retail_movers` predicts a player on a moving slab
 //! (cod11-movers.md 14).
 
+use crate::common;
 use glam::Vec3;
 use std::collections::{BTreeMap, HashMap};
 use vcod_common::collision::CollisionWorld;
@@ -20,6 +21,7 @@ use vcod_common::net::protocol::{
     Cod1Wire, ENTITYNUM_WORLD, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22,
 };
 use vcod_common::net::trajectory::Trajectory;
+use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict::{self, Predicted};
 use vcod_common::pmove::{self as pm, weapon::WEAPON_READY};
@@ -46,11 +48,12 @@ fn weapon_index(cs7: &str, name: &str) -> u8 {
 
 /// A map's collision world the way `World::from_bsp` builds it, and the
 /// entity string for the spawn and `unlink_script_brushes`.
-fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> (CollisionWorld, String) {
+fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str, p: &Cod1Wire) -> (CollisionWorld, String) {
     let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world =
-        CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(fs, &bsp.entities));
+    let props = vcod_common::props::static_models(fs, &bsp.entities);
+    let build = TraceBuild::server(Arith::for_protocol(p));
+    let world = CollisionWorld::with_statics(&bsp, &props, build);
     (world, bsp.entities.clone())
 }
 
@@ -59,9 +62,9 @@ fn load_world(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> (CollisionWorld, Strin
 fn over_the_wire(p: &Cod1Wire, w: &msg::PlayerState) -> msg::PlayerState {
     let huff = &Huffman::new();
     let null = msg::PlayerState::null(p);
-    let mut writer = msg::MsgWriter::new(huff);
+    let mut writer = msg::MsgWriter::new();
     msg::write_delta_playerstate(&mut writer, p, &null, w);
-    let data = writer.finish();
+    let data = writer.finish(huff);
     let mut reader = msg::MsgReader::new(&data, huff);
     let out = msg::read_delta_playerstate(&mut reader, p, &null);
     assert!(
@@ -486,7 +489,7 @@ fn server_and_predictor_agree_beside_a_body() {
         return;
     };
     let weapons = vcod_common::weapon_table::from_configstring(&fs, retail_cs7());
-    let (world, entities) = load_world(&fs, "mp_carentan");
+    let (world, entities) = load_world(&fs, "mp_carentan", &PROTOCOL_V1);
     let mut run = start(&world, &entities, &weapons);
     run.hold(input(|_| {}), 40, 0.0);
     let yaw = run.sim.view_angles()[1].to_radians();
@@ -557,7 +560,7 @@ fn predictor_ring_matches_the_server_step() {
     };
     let cs7 = retail_cs7();
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
-    let (world, entities) = load_world(&fs, "mp_carentan");
+    let (world, entities) = load_world(&fs, "mp_carentan", &PROTOCOL_V1);
     let colt = weapon_index(cs7, "colt_mp");
     let def = |i: u8| weapons[i as usize].as_ref().expect("weapon loads");
     let mut run = start(&world, &entities, &weapons);
@@ -895,9 +898,8 @@ fn capture_side_by_side(
         .find_map(|l| l.strip_prefix("# cs7 "))
         .unwrap_or(retail_cs7());
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7);
-    let (world, entities) = load_world(fs, map);
+    let (world, entities) = load_world(fs, map, p);
     world.unlink_script_brushes(&entities, "dm");
-    world.set_arith(vcod_common::patch::Arith::for_protocol(p));
     let lines = parse_capture(p, &text);
     let first = lines
         .iter()
@@ -1068,9 +1070,8 @@ fn retail_state_rows(
         .find_map(|l| l.strip_prefix("# cs7 "))
         .unwrap_or(retail_cs7());
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7);
-    let (world, entities) = load_world(fs, "mp_carentan");
+    let (world, entities) = load_world(fs, "mp_carentan", p);
     world.unlink_script_brushes(&entities, "dm");
-    world.set_arith(vcod_common::patch::Arith::for_protocol(p));
     let mw = MoveWorld::bare(&world);
     let lines = parse_capture(p, &text);
     let cmds: Vec<UserCmd> = lines
@@ -1185,9 +1186,8 @@ fn mounted_eye_rows(p: &Cod1Wire, fs: &vcod_common::pk3::Pk3Fs, file: &str) -> u
     .unwrap();
     let cs7 = text.lines().find_map(|l| l.strip_prefix("# cs7 "));
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7.unwrap_or(retail_cs7()));
-    let (world, entities) = load_world(fs, "mp_carentan");
+    let (world, entities) = load_world(fs, "mp_carentan", p);
     world.unlink_script_brushes(&entities, "dm");
-    world.set_arith(vcod_common::patch::Arith::for_protocol(p));
     let mw = MoveWorld::bare(&world);
     let lines = parse_capture(p, &text);
     let cmds: Vec<UserCmd> = lines
@@ -1416,11 +1416,6 @@ struct Snap {
     gravity: i32,
 }
 
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 /// Retail's snapshot as a wire playerstate: the fields the fixture carries,
 /// a standing eye, and the weapon the cmds hold.
 fn wire_from(snap: &Snap, weapon: u8) -> msg::PlayerState {
@@ -1617,9 +1612,8 @@ fn replay_retail_runs(
         let world = worlds
             .entry((map.to_owned(), gametype.to_owned()))
             .or_insert_with(|| {
-                let (world, entities) = load_world(fs, map);
+                let (world, entities) = load_world(fs, map, p);
                 world.unlink_script_brushes(&entities, gametype);
-                world.set_arith(vcod_common::patch::Arith::for_protocol(p));
                 world
             });
         let cs7 = text
@@ -1712,8 +1706,8 @@ fn parse_ride(text: &str, num: u32) -> (Vec<Ride>, Vec<(i32, Trajectory, Traject
                 t,
                 snap: Snap {
                     ct: int("ct"),
-                    origin: parse_vec3(kv["origin"]),
-                    velocity: parse_vec3(kv["vel"]),
+                    origin: Vec3::from(common::vec3(kv["origin"])),
+                    velocity: Vec3::from(common::vec3(kv["vel"])),
                     ground: int("ground"),
                     view: [0.0; 3],
                     delta_angles: [0, int("delta_yaw"), 0],
@@ -1727,7 +1721,7 @@ fn parse_ride(text: &str, num: u32) -> (Vec<Ride>, Vec<(i32, Trajectory, Traject
             });
         } else if let Some(rest) = line.strip_prefix(&format!("entity {num} serverTime ")) {
             let tokens: Vec<&str> = rest.split_whitespace().collect();
-            let v = |t: &str| parse_vec3(t.trim_matches(|c| c == '[' || c == ']'));
+            let v = |t: &str| Vec3::from(common::vec3(t.trim_matches(|c| c == '[' || c == ']')));
             let tr = |at: usize| Trajectory {
                 tr_type: tokens[at + 1].parse().unwrap(),
                 tr_time: tokens[at + 3].parse().unwrap(),
@@ -1788,7 +1782,7 @@ fn predictor_rides_retail_movers() {
     let cs7 = retail_cs7();
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
     let weapon = weapon_index(cs7, "m1carbine_mp");
-    let (world, _) = load_world(&fs, "mp_carentan");
+    let (world, _) = load_world(&fs, "mp_carentan", &PROTOCOL_V1);
     let mw = MoveWorld::bare(&world);
     let (rides, slab) = parse_ride(&std::fs::read_to_string(RIDE_WIRE).unwrap(), SLAB);
     let starts: Vec<(String, i32)> = std::fs::read_to_string(RIDE_SERVER)
@@ -1875,7 +1869,7 @@ fn predictor_rides_a_retail_world_copy() {
     let cs7 = retail_cs7();
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
     let weapon = weapon_index(cs7, "m1carbine_mp");
-    let (world, _) = load_world(&fs, "mp_carentan");
+    let (world, _) = load_world(&fs, "mp_carentan", &PROTOCOL_V1);
     let mw = MoveWorld::bare(&world);
     let (rides, mut copy) = parse_ride(&std::fs::read_to_string(WORLDCOPY_WIRE).unwrap(), COPY);
     let spawned = Trajectory {
@@ -1940,10 +1934,9 @@ fn a_body_sunk_in_terrain_finds_no_ground() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let (world, entities) = load_world(&fs, "mp_carentan");
-    world.unlink_script_brushes(&entities, "dm");
     for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
-        world.set_arith(vcod_common::patch::Arith::for_protocol(p));
+        let (world, entities) = load_world(&fs, "mp_carentan", p);
+        world.unlink_script_brushes(&entities, "dm");
         let mw = MoveWorld::bare(&world);
         let mut ps = pm::PlayerState::spawn(Vec3::new(902.2071, 2019.3634, -43.596127), 90.0);
         ps.rules = pm::MoveRules::for_protocol(p);

@@ -5,7 +5,7 @@
 use crate::server::ServerConfig;
 use vcod_common::net::connectionless::Info;
 use vcod_common::net::protocol::{
-    CS_LEVEL_START_TIME_V1, CS_SERVERINFO, CS_SYSTEMINFO, Cod1Wire, CsLayout, PROTOCOL_V1,
+    CS_LAYOUT_V1, CS_SERVERINFO, CS_SYSTEMINFO, Cod1Wire, CsLayout, PROTOCOL_V1,
 };
 use vcod_common::pk3::PakInfo;
 use vcod_common::pmove::FallHeights;
@@ -17,7 +17,7 @@ pub const CS_WEAPONS: usize = 7;
 /// Map-independent configstrings the engine itself sets.
 pub const STATIC: &[(usize, &str)] = &[
     (2, "cod"),
-    (CS_LEVEL_START_TIME_V1, "0"),
+    (CS_LAYOUT_V1.level_start, "0"),
     (20, "\\winner\\0"),
 ];
 
@@ -989,14 +989,10 @@ mod tests {
     /// An allocation into a range that covers a static slot would overwrite a
     /// configstring the client needs.
     #[test]
-    fn the_ranges_are_the_documented_ones_and_clear_of_the_static_table() {
-        assert_eq!(CsRange::Model.bounds(), (269, 523));
-        assert_eq!(CsRange::SoundAlias.bounds(), (525, 779));
-        assert_eq!(CsRange::Effect.bounds(), (781, 843));
-        assert_eq!(CsRange::Tag.bounds(), (109, 139));
+    fn no_range_overlaps_another_or_the_static_table() {
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for r in CsRange::ALL {
-            let (lo, hi) = r.bounds();
+            let (lo, hi) = CS_LAYOUT_V1.bounds(r);
             assert!(lo <= hi);
             assert!(
                 seen.iter().all(|(a, b)| hi < *a || lo > *b),
@@ -1018,17 +1014,17 @@ mod tests {
     /// ones from 1.
     #[test]
     fn the_ranges_are_the_ones_the_indexers_walk() {
-        assert_eq!(CsRange::Tag.bounds(), (109, 139));
-        assert_eq!(CsRange::StatusIcon.bounds(), (21, 28));
-        assert_eq!(CsRange::HeadIcon.bounds(), (29, 43));
-        assert_eq!(CsRange::Model.bounds(), (269, 523));
-        assert_eq!(CsRange::SoundAlias.bounds(), (525, 779));
-        assert_eq!(CsRange::Effect.bounds(), (781, 843));
-        assert_eq!(CsRange::FxTag.bounds(), (845, 1099));
-        assert_eq!(CsRange::ShellShock.bounds(), (1101, 1115));
-        assert_eq!(CsRange::Menu.bounds(), (1180, 1211));
-        assert_eq!(CsRange::Localized.bounds(), (1245, 1499));
-        assert_eq!(CsRange::Shader.bounds(), (1501, 1627));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Tag), (109, 139));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::StatusIcon), (21, 28));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::HeadIcon), (29, 43));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Model), (269, 523));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::SoundAlias), (525, 779));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Effect), (781, 843));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::FxTag), (845, 1099));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::ShellShock), (1101, 1115));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Menu), (1180, 1211));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Localized), (1245, 1499));
+        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Shader), (1501, 1627));
         assert_eq!(CsRange::ALL.len(), 11);
     }
 
@@ -1036,7 +1032,7 @@ mod tests {
     fn an_exhausted_range_is_an_error() {
         let mut cs = ConfigStrings::new(vec![String::new(); 2048]);
         let mut a = Allocators::default();
-        let (lo, hi) = CsRange::Effect.bounds();
+        let (lo, hi) = CS_LAYOUT_V1.bounds(CsRange::Effect);
         for i in 0..=(hi - lo) {
             a.index(&mut cs, CsRange::Effect, &format!("fx{i}"))
                 .unwrap();

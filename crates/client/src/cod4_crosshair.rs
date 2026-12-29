@@ -2,12 +2,13 @@
 //! (docs/research/cod4-hud.md 17).
 
 use crate::cod4_viewmodel::ViewPs;
+use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use vcod_cod4::hud::{Reticle, WeaponHud};
 use vcod_common::fguard;
 
-/// The crosshair dvars, 1.7's defaults (cod4-hud.md 17).
+/// The crosshair dvars (cod4-hud.md 17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dvars {
     /// `cg_drawCrosshair` and `ui_drawCrosshair`.
@@ -22,25 +23,13 @@ pub(crate) struct Dvars {
     pub fades: NameFades,
 }
 
-/// `cg_friendlyNameFadeIn` and its three siblings, ms, at 0, 250, 1500 and 250; cheat-protected
-/// (`iw3mp.exe` 0x43d801..0x43d916).
+/// `cg_friendlyNameFadeIn` and its three siblings, ms (`iw3mp.exe` 0x43d801..0x43d916).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct NameFades {
     pub friendly_in: i32,
     pub enemy_in: i32,
     pub friendly_out: i32,
     pub enemy_out: i32,
-}
-
-impl Default for NameFades {
-    fn default() -> Self {
-        NameFades {
-            friendly_in: 0,
-            enemy_in: 250,
-            friendly_out: 1500,
-            enemy_out: 250,
-        }
-    }
 }
 
 /// `iw3mp.exe` 0x79e630..0x79e638: the client last under the crosshair, when the crosshair came
@@ -91,60 +80,45 @@ impl CrosshairTarget {
     }
 }
 
-impl Default for Dvars {
-    fn default() -> Self {
-        Dvars {
-            draw: true,
-            alpha: 1.0,
-            alpha_min: 0.5,
-            dynamic: false,
-            draw_gun: true,
-            enemy_colour: true,
-            draw_turret: true,
-            fades: NameFades::default(),
-        }
-    }
-}
-
 impl Dvars {
-    /// The shell's values over the defaults.
-    pub fn read(shell: &crate::console::shell::Shell) -> Dvars {
-        let d = Dvars::default();
-        let flag = |n: &str, def: bool| shell.cvar(n).map_or(def, |v| v.trim() != "0");
-        let num = |n: &str, def: f32| {
-            shell
-                .cvar(n)
-                .and_then(|v| v.trim().parse().ok())
-                .unwrap_or(def)
-        };
+    pub fn read(shell: &Shell) -> Dvars {
+        let alpha = |n: &str| fguard::clamp(shell.cvar_f32(n), 0.0, 1.0);
         Dvars {
-            draw: flag("cg_drawCrosshair", d.draw) && flag("ui_drawCrosshair", true),
-            alpha: fguard::clamp(num("cg_crosshairAlpha", d.alpha), 0.0, 1.0),
-            alpha_min: fguard::clamp(num("cg_crosshairAlphaMin", d.alpha_min), 0.0, 1.0),
-            dynamic: flag("cg_crosshairDynamic", d.dynamic),
-            draw_gun: flag("cg_drawGun", d.draw_gun),
-            enemy_colour: flag("cg_crosshairEnemyColor", d.enemy_colour),
-            draw_turret: flag("cg_drawTurretCrosshair", d.draw_turret),
+            draw: shell.cvar_bool("cg_drawCrosshair") && shell.cvar_bool("ui_drawCrosshair"),
+            alpha: alpha("cg_crosshairAlpha"),
+            alpha_min: alpha("cg_crosshairAlphaMin"),
+            dynamic: shell.cvar_bool("cg_crosshairDynamic"),
+            draw_gun: shell.cvar_bool("cg_drawGun"),
+            enemy_colour: shell.cvar_bool("cg_crosshairEnemyColor"),
+            draw_turret: shell.cvar_bool("cg_drawTurretCrosshair"),
             fades: NameFades::read(shell),
         }
     }
 }
 
 impl NameFades {
-    /// The shell's values over the defaults.
-    pub fn read(shell: &crate::console::shell::Shell) -> NameFades {
-        let d = NameFades::default();
-        let ms = |n: &str, def: i32| {
-            shell
-                .cvar(n)
-                .map_or(def, |v| vcod_common::text::atoi(v).max(0))
-        };
+    pub fn read(shell: &Shell) -> NameFades {
+        let ms = |n: &str| shell.cvar_i32(n).max(0);
         NameFades {
-            friendly_in: ms("cg_friendlyNameFadeIn", d.friendly_in),
-            enemy_in: ms("cg_enemyNameFadeIn", d.enemy_in),
-            friendly_out: ms("cg_friendlyNameFadeOut", d.friendly_out),
-            enemy_out: ms("cg_enemyNameFadeOut", d.enemy_out),
+            friendly_in: ms("cg_friendlyNameFadeIn"),
+            enemy_in: ms("cg_enemyNameFadeIn"),
+            friendly_out: ms("cg_friendlyNameFadeOut"),
+            enemy_out: ms("cg_enemyNameFadeOut"),
         }
+    }
+}
+
+#[cfg(test)]
+impl Default for Dvars {
+    fn default() -> Self {
+        Dvars::read(&Shell::cod4())
+    }
+}
+
+#[cfg(test)]
+impl Default for NameFades {
+    fn default() -> Self {
+        NameFades::read(&Shell::cod4())
     }
 }
 
@@ -316,7 +290,7 @@ impl Canvas<'_> {
         let r = &gun.reticle;
         if r.overlay.is_some() {
             if let Some(img) = self.overlay_image(r) {
-                self.scope(r.overlay_size, [1.0; 4], &img);
+                self.scope([0.0; 2], r.overlay_size, [1.0; 4], &img);
             }
             return;
         }
@@ -337,7 +311,7 @@ impl Canvas<'_> {
             return 1.0;
         };
         if let Some(img) = self.overlay_image(r) {
-            self.scope(r.overlay_size, [1.0, 1.0, 1.0, zoom], &img);
+            self.scope(aim_point(v), r.overlay_size, [1.0, 1.0, 1.0, zoom], &img);
         }
         1.0 - zoom
     }
@@ -444,12 +418,12 @@ impl Canvas<'_> {
     }
 
     /// cod4-hud.md 17, "ADS overlay": mirrored into four quarters when it fits a quarter of the
-    /// grid, the window around it filled by stretching its edge texels.
-    fn scope(&mut self, [w, h]: [f32; 2], rgba: [f32; 4], img: &str) {
+    /// grid, the window around it filled by stretching its edge texels. `at` is its middle.
+    fn scope(&mut self, at: [f32; 2], [w, h]: [f32; 2], rgba: [f32; 4], img: &str) {
         let sp = self.sp;
         let to_real = |x: f32, y: f32, w: f32, h: f32| {
-            let (rx, rw) = sp.axis(0, x, w, 2);
-            let (ry, rh) = sp.axis(1, y, h, 2);
+            let (rx, rw) = sp.axis(0, at[0] + x, w, 2);
+            let (ry, rh) = sp.axis(1, at[1] + y, h, 2);
             [rx, ry, rw, rh]
         };
         let mut stretched = |rect: [f32; 4], st: [f32; 4]| {
@@ -731,6 +705,13 @@ mod tests {
             };
             let covered: f32 = q[..pieces].iter().map(area).sum();
             assert_eq!(covered, 1280.0 * 960.0, "{size:?}");
+            // A shellshock leaves the gun to the left of the view and under it.
+            let mut shaken = up.ps.to_owned();
+            shaken.gun_dir = Some([1.0, 0.1, -0.05]);
+            let shaken = View { ps: &shaken, ..up };
+            let moved = quads(&shaken, &Dvars::default(), &sp, &|m| Some(m.to_string()));
+            let [from, to] = [&q[0], &moved[0]].map(|q| q.verts[0]);
+            assert_eq!([to[0] - from[0], to[1] - from[1]], [-64.0, 32.0]);
             let dot = q.iter().find(|q| *q.texture == *"reticle_center");
             assert_eq!(dot.unwrap().rgba[3], 0.5, "the crosshair keeps the rest");
         }

@@ -115,7 +115,7 @@ impl Fight {
         let a = &self.level.players[from].as_ref().unwrap().ps;
         let eye = Cod2Level::view_origin(a);
         let target = self.level.players[to].as_ref().unwrap().ps.origin + Vec3::Z * up;
-        let ang = crate::game::builtins::math::vectoangles((target - eye).to_array());
+        let ang = vcod_cod2::pmove::aim::vectoangles((target - eye).to_array());
         self.aim[from] = [ang[0], ang[1]];
     }
 
@@ -448,18 +448,6 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
         probe.distance(burst) < 8.0,
         "probe {probe}, frag {burst}, wall {wall}"
     );
-}
-
-/// `G_SpawnTurret`'s rest pitch sweep reads the gun's bones.
-#[test]
-fn the_turrets_load_their_v20_bones() {
-    let Some(f) = fight() else {
-        return;
-    };
-    assert_eq!(f.level.rt.host.turrets.len(), 3);
-    let fs = f.level.rt.host.fs.clone().unwrap();
-    let bones = vcod_common::model::load_bones(&*fs, "weapon_mg42").expect("weapon_mg42");
-    assert!(bones.iter().any(|b| b.name == "tag_aim"));
 }
 
 /// Retail's walker capture (cod2-player-anims.md 10), under `scr_forcerespawn 0`.

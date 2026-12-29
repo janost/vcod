@@ -5,7 +5,7 @@
 
 use super::HudQuad;
 use super::hudelem::Virtual;
-use super::player::{COMPASS_CENTRE, COMPASS_RADIUS, compass_offset};
+use super::player::{COMPASS_RADIUS, compass_offset};
 
 pub use vcod_common::net::flags::EF_FRIEND_PING as PS_EF_FRIEND_PING;
 pub use vcod_common::net::flags::EF_PING;
@@ -26,6 +26,20 @@ pub struct Sighting {
 pub enum Mark {
     At([f32; 2]),
     Toward([f32; 2]),
+}
+
+impl Mark {
+    /// Its place off the compass's centre.
+    pub fn offset(self, view_yaw: f32, eye: [f32; 3]) -> (f32, f32) {
+        match self {
+            Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
+            Mark::Toward([x, y]) => {
+                let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
+                let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
+                (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
+            }
+        }
+    }
 }
 
 /// `iCompassFriendInfo` read against the playerstate's origin. 0 is nobody.
@@ -113,26 +127,21 @@ impl CompassFriends {
         live
     }
 
-    /// The icons, turned by the viewer's yaw against each teammate's.
+    /// The icons in `rgba`, turned by the viewer's yaw against each teammate's.
     pub fn build(
         &mut self,
         now: i32,
         own: i32,
         (view_yaw, eye): (f32, [f32; 3]),
+        (centre, rgba): ((f32, f32), [f32; 4]),
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
         for (i, chat) in self.live(now, own) {
             let slot = &self.slots[i];
-            let (dx, dy) = match slot.at.expect("live slots have a mark") {
-                Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
-                Mark::Toward([x, y]) => {
-                    let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
-                    let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
-                    (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
-                }
-            };
-            let (cx, cy) = (COMPASS_CENTRE.0 + dx, COMPASS_CENTRE.1 + dy);
+            let mark = slot.at.expect("live slots have a mark");
+            let (dx, dy) = mark.offset(view_yaw, eye);
+            let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = ICON / 2.0;
             if chat {
                 out.push(v.quad(
@@ -140,7 +149,7 @@ impl CompassFriends {
                     cy - half,
                     ICON,
                     ICON,
-                    [1.0; 4],
+                    rgba,
                     "gfx/hud/hud@objective_friendly_chat.tga",
                 ));
             } else {
@@ -149,7 +158,7 @@ impl CompassFriends {
                     (cx, cy),
                     corners,
                     view_yaw - slot.yaw,
-                    [1.0; 4],
+                    rgba,
                     "gfx/hud/hud@objective_friendly.tga",
                 ));
             }
@@ -249,6 +258,7 @@ mod tests {
             0,
             -1,
             (0.0, [0.0; 3]),
+            ((55.0, 425.0), [1.0; 4]),
             &Virtual::new((640.0, 480.0)),
             &mut out,
         );

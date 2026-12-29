@@ -1014,7 +1014,7 @@ VERIFIED (the instructions):
 |---|---|---|
 | `bulletTrace(a, b, chars, ignore)` | `Scr_BulletTrace` 0x8113818 | the mask 0x2802831 loses the bodies' bit only for a false `chars` (0x811386b..0x8113874); `position` is `Vec3Lerp` at the stored fraction, hit or not (0x811391f); `surfacetype` is bits 20..24 of the surface flags through 0x80b948a (0x81139ab..0x81139ca), `none` on a miss, where `normal` is `Vec3Normalize(b - a)` (0x80a4424) |
 | `solid()`, `notSolid()` | `ScriptEntCmd_Solid` 0x811a004, `ScriptEntCmd_NotSolid` 0x811a106 | a `script_model`'s `r.contents` (+0x11c) becomes 0x2080 (0x811a0ef) or 0 (0x811a1c0), a brush model's 1 or 0, then `SV_LinkEntity` 0x809c63a; a `script_origin` gets a console line and nothing else |
-| `delete()` | `Scr_Delete` 0x8111ea2 | a client (+0x158) is the error `Cannot delete a client entity` (0x815b7b9); `death` is notified and `G_FreeEntity` (0x811ee50) runs inside the call |
+| `delete()` | `Scr_Delete` 0x8111ea2 | a client (+0x158) is the error `Cannot delete a client entity` (0x815b7b9); `death` is notified and `G_FreeEntity` (0x811ee50) runs inside the call; what script sees of it from there: cod4-gsc.md 11.1 |
 | `hide()`, `show()`, `showToPlayer(player)` | 0x8112130, 0x81120e8, 0x8112178 | `ent->flags` 0x800 and both `r.clientMask` words (+0xf4): all bits on; off; `showToPlayer` takes the flag and the player's bit off, an error for an entity number over 63 (`showToClient error: param must be a client entity`). On an entity that is not hidden it changes nothing. The spawn (0x80f910e) leaves the mask alone, so a hidden player stays hidden over it. A live `r.broadcastTime` goes ahead of the mask (0x8098c3f; live: cod4-gsc.md 9.5). vcod: `GEntity::hidden_from` |
 | `linkTo(player, tag[, origin, angles])` | 0x811181a | the player's DObj has the tag as a model's has. The link pass places the child at the bone through `r.currentOrigin` and `r.currentAngles` (0x811dfca), building his skeleton under the frame's stamp. In the frame of his first spawn he has no DObj: `failed to link entity since parent model '%s' is invalid` |
 | `playFxOnTag(fx, ent, tag)` | 0x81152d6 | the tag in lower case (`Scr_GetConstLowercaseString`), looked up in the DObj; the event goes on a player's playerstate ring (`G_AddEvent` 0x811f232) |
@@ -1046,6 +1046,11 @@ suite; `COD2_DIR`). VERIFIED. The census runs at `developer 0`, the
 server's default. Without the thread return (3.5) a map with a `soundfx`
 line loses the rest of its `main` at `developer 1`, game[] team names
 included.
+
+`_gameobjects::main` deletes what the gametype does not name, and it is gone
+at once: on retail mp_toujane stock `dm` and `tdm` count 10 `trigger_radius`
+and 3 `trigger_use_touch` ahead of the call, 8 and 0 on the line after it and
+a second later. VERIFIED (a probe run of both).
 
 `sd`'s bomb zones call four builtins on a `trigger_use` or
 `trigger_use_touch` (any other entity is the handlers' `trigger entity
@@ -1090,9 +1095,18 @@ alike. Addresses below are Mac's; the constants are lnxded rodata.
 - `qsort` by `compare_use` (0x1cc8e2: the score difference truncated to
   an int); the refused items, sorted last by their 10000, are cut.
 - Each entry left but a `trigger_use_touch` is traced to from the eye
-  (`G_TraceCapsuleComplete`, zero box, the player passed, mask 0x11), at
-  its bounds centre, a gun (`eType` 9) at its `tag_aim`; one the trace
-  does not reach takes 10000. Sorted again, the blocked ones are cut.
+  (lnxded 0x8121a18 into 0x810a57e, zero box, the player passed, mask
+  0x11), at its bounds centre, a gun (`eType` 9) at its `tag_aim`; one the
+  trace does not reach takes 10000. Sorted again, the blocked ones are cut.
+  0x810a57e is `SV_TracePassed` with its ninth argument 0 (0x810a584): the
+  world and the entities with no 1/8 off a brush, no static model
+  (cod2-combat.md 9.3).
+- Live, mp_toujane and mp_carentan: a client with no weapon beside 64 walls,
+  an mp40 spawned at five places on each face's normal, the call at 0x8121a18
+  and its answer read in gdb. 0.01, 0.065, 0.11 and 0.2 off the face it
+  answers 1 on all 64, 0.2 behind it 0 on 60 and 1 on four, which
+  `sight_clear` does too. VERIFIED (the runs). vcod asks
+  `builtins::cod2::sight_clear`.
 
 No kind outranks another: an item and a gun compete by score alone, and
 the use triggers win by their 256. VERIFIED (capture,
@@ -1154,8 +1168,9 @@ vcod: the item, the gun and the trigger arms above, the 0x8 reload
 request, `g_useholdtime`. Not done: `g_useholdspawndelay` (no spawn time
 is kept), the item's busy byte, the hint walk's stop on an `eType` 0
 entity that is not a use trigger (vcod leaves such entities out of the
-list), and the sight trace meets the world and brush models only.
-INFERRED, that no stock map has an entity the last two would change.
+list), and the sight line meets the world and brush models only, a brush
+model 1/8 early. INFERRED, that no stock map has an entity the last two
+would change.
 vcod's `spawn("weapon_<name>")` makes no item on CoD2, so the in-process
 replica of the check above (`an_item_and_a_gun_share_one_use_list`)
 launches the mp40 with `item::launch`. Tests in `game::cod2_use`.
@@ -1274,7 +1289,7 @@ line, `sin(36000)` and `sin(1e24)` included. `len_tinier` and
 root to 1e-23 (INFERRED from 1.5b's instructions, not run).
 
 vcod: `MathRounding::Cod2` on the CoD2 profile (`builtins::math`):
-`root` takes the float sum, `vectoangles_cod2`, `cod2_radians` and
+`root` takes the float sum, `vcod_cod2::pmove::aim::vectoangles`, `cod2_radians` and
 `cod2_degrees`, `x87::normalize_stored` and `x87::angle_vectors`;
 `builtins::cod2::cast_int` stores the integer indefinite. `semantics_ents`'s
 `probe_math_matches_retail_cod2` replays the capture.

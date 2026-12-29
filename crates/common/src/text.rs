@@ -240,6 +240,40 @@ pub fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| char::from(c)).collect()
 }
 
+/// The cvars `default_mp.cfg` and the cfgs it execs set, in order, as (name, rest of the tokens):
+/// every game runs it ahead of its config (CoD4 `iw3mp.exe` 0x4ff130, cod4-hud.md 12.2).
+pub fn startup_cvars(game: Game, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, String)> {
+    fn exec(
+        game: Game,
+        name: &str,
+        read: &dyn Fn(&str) -> Option<Vec<u8>>,
+        depth: u32,
+        out: &mut Vec<(String, String)>,
+    ) {
+        // `Cbuf_Execute`'s alias loop guard is 1024 deep; a cfg chain
+        // past a handful is a loop.
+        if depth > 8 {
+            return;
+        }
+        let Some(data) = read(name) else {
+            return;
+        };
+        for line in split_commands(&utf8_or_latin1(data)) {
+            let t = cmd_tokenize(game, &line);
+            match t.first().map(|w| w.to_ascii_lowercase()).as_deref() {
+                Some("set" | "seta" | "sets") if t.len() >= 2 => {
+                    out.push((t[1].clone(), t[2..].join(" ")));
+                }
+                Some("exec") if t.len() >= 2 => exec(game, &t[1], read, depth + 1, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    exec(game, "default_mp.cfg", &read, 0, &mut out);
+    out
+}
+
 /// A text file's bytes: UTF-8 when they are, else [`latin1`], so a file
 /// in the engine's byte strings (a retail config's `ö`) loses nothing.
 pub fn utf8_or_latin1(bytes: Vec<u8>) -> String {
@@ -350,6 +384,22 @@ pub fn atof(s: &str) -> f64 {
 /// `%f` on one word: the longest leading float, `None` without one. Like
 /// retail's it knows no `inf` or `nan`; one past an `f32` is `None` too.
 pub fn float_prefix(s: &str) -> Option<f32> {
+    leading_float(s).map(|(v, _)| v)
+}
+
+/// `sscanf("%f %f ...")`: the numbers up to the first text that is none.
+pub fn scan_floats(s: &str) -> Vec<f32> {
+    let mut rest = s.trim_ascii_start();
+    let mut out = Vec::new();
+    while let Some((v, len)) = leading_float(rest) {
+        out.push(v);
+        rest = rest[len..].trim_ascii_start();
+    }
+    out
+}
+
+/// [`float_prefix`] and its length.
+fn leading_float(s: &str) -> Option<(f32, usize)> {
     let b = s.as_bytes();
     let digits = |mut i: usize| {
         while b.get(i).is_some_and(u8::is_ascii_digit) {
@@ -375,7 +425,8 @@ pub fn float_prefix(s: &str) -> Option<f32> {
             end = exp_end;
         }
     }
-    s[..end].parse().ok().filter(|v: &f32| v.is_finite())
+    let v: f32 = s[..end].parse().ok()?;
+    v.is_finite().then_some((v, end))
 }
 
 /// A cvar's text as a float, as `Cvar_Set2` fills `value`: [`atof`], and 0
@@ -397,6 +448,12 @@ fn sign(s: &str) -> (bool, &str) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn clean_str_drops_colours_and_controls() {
+        assert_eq!(clean_str("^1Able^7\u{7f}"), "Able");
+        assert_eq!(clean_str("a^^b"), "a^");
+    }
 
     #[test]
     fn float_prefix_takes_the_longest_finite_number() {
@@ -541,5 +598,33 @@ mod tests {
         assert_eq!(atoi_msvc("2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("-2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("4294967297"), 1);
+    }
+
+    #[test]
+    fn startup_cvars_follow_the_execs() {
+        let read = |n: &str| {
+            Some(
+                match n {
+                    "default_mp.cfg" => {
+                        "bind TAB \"+scores\"\nexec gs.cfg // the rules\nset ui_buildLocation -60 460\n"
+                    }
+                    "gs.cfg" => {
+                        "set scr_game_spectatetype\t\t1 // free\nseta a 2; sets b \"x \u{fc}\"\n"
+                    }
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        };
+        let want = [
+            ("scr_game_spectatetype".to_string(), "1".to_string()),
+            ("a".into(), "2".into()),
+            ("b".into(), "x \u{fc}".into()),
+            ("ui_buildLocation".into(), "-60 460".into()),
+        ];
+        let latin1 = |n: &str| read(n).map(|t| latin1_bytes(&t));
+        assert_eq!(startup_cvars(Game::Cod4, latin1), want, "Latin-1 files");
+        let utf8 = |n: &str| read(n).map(String::into_bytes);
+        assert_eq!(startup_cvars(Game::Cod4, utf8), want, "UTF-8 files");
     }
 }

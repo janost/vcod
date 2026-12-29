@@ -1,6 +1,7 @@
 use std::rc::Rc;
 use std::time::Duration;
 use vcod_common::net::NetClient;
+use vcod_common::net::msg::PsField;
 use vcod_common::net::msg::UserCmd;
 
 use super::*;
@@ -59,8 +60,7 @@ impl ProbeHold {
             true => s.ps.viewangles(p),
             false => *self.base.get_or_insert_with(|| s.ps.viewangles(p)),
         };
-        let da =
-            ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"].map(|n| s.ps.field_i32(p, n));
+        let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
         let mut t = self.last.max(s.server_time.raw() - FRAME_MS as i32);
         let mut times = Vec::new();
         if self.framed {
@@ -126,9 +126,7 @@ impl ProbeHold {
             };
             out.push(UserCmd {
                 server_time: t,
-                angles: std::array::from_fn(|i| {
-                    ((v[i] * 65536.0 / 360.0).round() as i32 - da[i]) & 0xffff
-                }),
+                angles: std::array::from_fn(|i| (angle_to_short(v[i]) - da[i]) & 0xffff),
                 buttons,
                 weapon: s.ps.field_i32(p, "weapon") as u8,
                 forward: self.forward,
@@ -177,7 +175,7 @@ pub fn direct_replay(
 /// Every snapshot the client took, by server time: its entities.
 pub type SnapEntities = Vec<(
     i32,
-    std::collections::BTreeMap<u32, vcod_common::net::msg::EntityState>,
+    vcod_common::net::snapshot::EntityMap<vcod_common::net::msg::EntityState>,
 )>;
 
 /// [`direct_replay`] with the client spawned at the point nearest the capture's

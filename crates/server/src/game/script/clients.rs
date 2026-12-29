@@ -76,7 +76,7 @@ impl ScriptRuntime {
         }
         let (event, menu, response) = self.vm.with_cx(|cx| {
             (
-                cx.intern_folded(MENURESPONSE_NOTIFY),
+                cx.intern_exact(MENURESPONSE_NOTIFY),
                 cx.intern_exact(&menu),
                 cx.intern_exact(response),
             )
@@ -124,7 +124,7 @@ impl ScriptRuntime {
                 .iter()
                 .map(|a| Value::String(cx.intern_exact(a)))
                 .collect();
-            (cx.intern_folded(event), args)
+            (cx.intern_exact(event), args)
         });
         self.vm.notify(id, event, &args);
     }
@@ -135,7 +135,7 @@ impl ScriptRuntime {
         let Some(id) = self.client_entity(slot) else {
             return;
         };
-        let event = self.vm.with_cx(|cx| cx.intern_folded(event));
+        let event = self.vm.with_cx(|cx| cx.intern_exact(event));
         let args: Vec<Value> = arg.into_iter().collect();
         self.vm.notify(id, event, &args);
     }
@@ -426,95 +426,59 @@ impl ScriptRuntime {
 
     /// The body model as `clientState.modelindex` (clientstate-wire-format.md), 0 without one.
     pub fn client_model_index(&mut self, slot: usize) -> i32 {
-        let Some(name) = self.client_field(slot, "model") else {
+        let Some(ent) = self.client_entity(slot) else {
             return 0;
         };
-        // Before any `setModel` retail sends 0; "" must not match the first unused model slot.
-        if name.is_empty() {
-            return 0;
-        }
         let (first, last) = self
             .host
             .allocators
             .layout()
             .bounds(crate::configstrings::CsRange::Model);
-        self.host.configstrings[first..=last]
-            .iter()
-            .position(|cs| *cs == name)
-            .map_or(0, |i| (i + 1) as i32)
+        self.with_host(|h, cx| {
+            let field = cx.intern_folded("model");
+            // Before any `setModel` retail sends 0; "" must not match the first unused model slot.
+            let name = match vcod_gsc::Host::get_field(h, cx, ent, field) {
+                Value::String(a) if !cx.resolve(a).is_empty() => cx.resolve(a),
+                _ => return 0,
+            };
+            (h.configstrings[first..=last].iter())
+                .position(|cs| cs == name)
+                .map_or(0, |i| (i + 1) as i32)
+        })
     }
 
-    /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). Unset reads
-    /// `TEAM_SPECTATOR`, as retail's connect leaves it.
-    pub fn client_team(&mut self, slot: usize) -> i32 {
-        match self.client_field(slot, "sessionteam").as_deref() {
-            Some("none") => TEAM_NONE,
-            Some("axis") => TEAM_AXIS,
-            Some("allies") => TEAM_ALLIES,
-            _ => TEAM_SPECTATOR,
-        }
+    /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). A slot with no client
+    /// is a spectator, as 1.1's and CoD2's connect leaves one.
+    pub fn client_team(&mut self, slot: usize) -> Team {
+        let host = &self.host;
+        (self.vm)
+            .with_cx(|cx| host.client_team(cx, slot))
+            .unwrap_or(Team::Spectator)
     }
 
     /// What the follow pass reads off a client's script fields, `None` for a
-    /// slot with no client entity. A `sessionstate` outside the four legal
-    /// strings reads as playing, the arm `ClientEndFrame` falls through to.
+    /// slot with no client entity.
     pub fn client_session(&mut self, slot: usize) -> Option<crate::follow::Session> {
-        use crate::follow::{Session, SessionState};
-        let state = match self.client_field(slot, "sessionstate")?.as_str() {
-            "spectator" => SessionState::Spectator,
-            "dead" => SessionState::Dead,
-            "intermission" => SessionState::Intermission,
-            _ => SessionState::Playing,
+        let host = &self.host;
+        let state = self.vm.with_cx(|cx| host.client_state(cx, slot))?;
+        let i = crate::game::fields::client_index("spectatorclient");
+        let spectator_client = match host.client_fields(slot)?[i] {
+            Value::Int(n) => n,
+            _ => -1,
         };
-        let spectator_client = self
-            .client_field(slot, "spectatorclient")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(-1);
-        let archive_ms = self.client_archive_ms(slot);
-        let no_spectate = self
-            .host
-            .clients
-            .get(slot)
-            .map(|c| c.no_spectate)
-            .unwrap_or(0);
-        Some(Session {
+        Some(crate::follow::Session {
             state,
             spectator_client,
-            archive_ms,
-            no_spectate,
+            archive_ms: self.client_archive_ms(slot),
+            no_spectate: self.host.clients.get(slot).map_or(0, |c| c.no_spectate),
         })
     }
 
-    /// The character `slot`'s entity carries: its model and attachments,
-    /// what a CoD2 or CoD4 hit rig is built from.
-    pub fn client_character(&mut self, slot: usize) -> Option<vcod_cod2::player::Character> {
-        let strip = |s: &str| s.strip_prefix("xmodel/").unwrap_or(s).to_string();
-        let body = strip(&self.client_field(slot, "model")?);
-        if body.is_empty() {
-            return None;
-        }
-        let id = self.client_entity(slot)?;
-        let (attachments, ignore_collision) = self.with_host(|h, cx| {
-            h.ents.get(id).map_or_else(
-                || (Vec::new(), 0),
-                |e| {
-                    let list = e
-                        .attachments
-                        .iter()
-                        .map(|(m, t)| {
-                            let tag = cx.resolve(*t).to_string();
-                            (strip(cx.resolve(*m)), (!tag.is_empty()).then_some(tag))
-                        })
-                        .collect();
-                    (list, e.attach_ignore_collision)
-                },
-            )
-        });
-        Some(vcod_cod2::player::Character {
-            body,
-            attachments,
-            ignore_collision,
-        })
+    /// What `slot`'s entity wears, which a CoD2 or CoD4 hit rig is built from; `None` without a
+    /// model.
+    pub fn client_character(&mut self, slot: usize) -> Option<Assembly> {
+        let ent = self.client_entity(slot)?;
+        self.with_host(|h, cx| wear(h, cx, ent))
     }
 
     /// A client's `archivetime` in the milliseconds the engine reads, 0 for
@@ -653,11 +617,14 @@ impl ScriptRuntime {
         out
     }
 
-    /// The models a client wears, by name: what the locational trace poses.
-    pub fn client_assembly(&mut self, slot: usize) -> Option<crate::game::hitrig::Assembly> {
+    /// The models a client wears, by name, what the locational trace poses: `None` without a
+    /// model and while they are still `worn`.
+    pub fn changed_assembly(&mut self, slot: usize, worn: &Assembly) -> Option<Assembly> {
         let ent = self.client_entity(slot)?;
-        let host = &mut self.host;
-        self.vm.with_cx(|cx| wear(host, cx, ent))
+        self.with_host(|h, cx| match wears(h, cx, ent, worn) {
+            true => None,
+            false => wear(h, cx, ent),
+        })
     }
 
     /// A client entity's `.origin` as the scripts read it.
@@ -788,7 +755,7 @@ impl ScriptRuntime {
                 // `ClientBegin` (1.1d 0x42f88): the notify's waiters run in the next frame's thread
                 // pass (cod11-server-handshake.md, "When the game hears a drop").
                 self.host.ranks_dirty = true;
-                let event = self.vm.with_cx(|cx| cx.intern_folded(BEGIN_NOTIFY));
+                let event = self.vm.with_cx(|cx| cx.intern_exact(BEGIN_NOTIFY));
                 self.vm.notify(id, event, &[]);
             }
             ClientEvent::Disconnect(slot) => {
@@ -797,7 +764,7 @@ impl ScriptRuntime {
                 if let Some(id) = self.client_entity(slot) {
                     let (event, menu, response) = self.vm.with_cx(|cx| {
                         (
-                            cx.intern_folded(MENURESPONSE_NOTIFY),
+                            cx.intern_exact(MENURESPONSE_NOTIFY),
                             cx.intern_exact("-1"),
                             cx.intern_exact("disconnect"),
                         )
@@ -827,7 +794,13 @@ impl ScriptRuntime {
                 }
                 // Before the callback, as retail (cod11-hud-protocol.md, "A client's elements die
                 // with it"): the slot's next client has the owner's number.
-                self.host.ents.free_client_hud_elems(slot);
+                let elems = self.host.ents.free_client_hud_elems(slot);
+                if self.host.profile.hud_free_notifies_death {
+                    let death = self.vm.with_cx(|cx| cx.intern_exact("death"));
+                    for id in elems {
+                        self.vm.notify(Target::Entity(id), death, &[]);
+                    }
+                }
                 // The callback runs first: it reads `self`, and freeing the
                 // slot ahead of it would hand it a dead entity.
                 if let Some(id) = self.client_entity(slot) {

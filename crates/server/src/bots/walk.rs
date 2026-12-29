@@ -5793,8 +5793,7 @@ mod tests {
 
     impl Cod2Body {
         fn new(at: [f32; 3]) -> Self {
-            let world = stepping_floor();
-            world.set_arith(vcod_common::patch::Arith::Stored);
+            let world = stepping_floor().under(vcod_common::patch::Arith::Stored);
             let ps = vcod_cod2::pmove::PlayerState::spawn(at.into(), 0.0, 1000);
             Cod2Body {
                 old: vcod_cod2::net::UserCmd2 {

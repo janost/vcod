@@ -648,8 +648,13 @@ impl Cod4Session {
         self.voice.talkers(self.own_client(), self.now_ms)
     }
 
-    /// Our client number off the level's newest snapshot.
+    /// `cg.clientNum`, ours also while we follow another.
     pub fn own_client(&self) -> Option<u32> {
+        Some(self.gamestate()?.client_num as u32)
+    }
+
+    /// The client whose view the level's newest snapshot holds.
+    pub fn viewed_client(&self) -> Option<u32> {
         Some(
             self.level_snapshot()?
                 .ps
@@ -657,13 +662,12 @@ impl Cod4Session {
         )
     }
 
-    /// `clientinfo[clientNum].team`, a `team_t`, off the level's newest snapshot; 0 (free) without
+    /// [`Self::own_client`]'s team, a `team_t`, off the level's newest snapshot; 0 (free) without
     /// one.
     pub fn own_team(&self) -> i32 {
-        let Some(snap) = self.level_snapshot() else {
+        let (Some(snap), Some(me)) = (self.level_snapshot(), self.own_client()) else {
             return 0;
         };
-        let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         snap.clients
             .iter()
             .find(|c| c.0[0] == me)
@@ -828,18 +832,19 @@ impl Cod4Session {
                 if let Some(rec) = self.recording.as_mut() {
                     // A CoD4x side channel gamestate has no netchan message.
                     for r in got.iter().filter(|r| !r.msg.is_empty()) {
-                        // `CL_ParseSnapshot` clears `demowaiting` on a full
-                        // frame (0x4737d5) before `CL_PacketEvent` writes.
-                        if r.parsed.ops.iter().any(|o| {
-                            matches!(o, Op::Snapshot(i) if conn.client.snapshots[*i].base.is_none())
-                        }) {
-                            rec.waiting = false;
+                        // `CL_ParseSnapshot` (0x4737d5), before `CL_PacketEvent` writes.
+                        let snaps = &conn.client.snapshots;
+                        for o in &r.parsed.ops {
+                            if let Op::Snapshot(i) = o {
+                                let base = snaps[*i].base.map(|b| snaps[b].message_num);
+                                rec.wait.snapshot(snaps[*i].message_num, base);
+                            }
                         }
                         if let Err(e) = rec.write(r.sequence as i32, &r.msg, &conn.client.archive) {
                             log::warn!("cod4: demo write: {e}");
                         }
                     }
-                    conn.no_delta = rec.waiting;
+                    conn.no_delta = rec.wait.waiting();
                 }
                 // The snapshots read past each op, so a gamestate knows
                 // how many came before it.
@@ -989,20 +994,14 @@ impl Cod4Session {
         Some(taken)
     }
 
-    /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window,
-    /// or (both `None`) MOUSE1.
+    /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window.
     pub fn menu_mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
-        let Some(gs) = &source_client(&self.source).gamestate else {
-            return;
-        };
-        let out = if d.is_none() && at.is_none() {
-            self.menus.click(size, gs)
-        } else {
-            self.menus.mouse_move(d, at, size, gs)
-        };
-        for a in out {
-            self.command(&a);
-        }
+        self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(d, at, size, gs)));
+    }
+
+    /// [`ScriptMenus::button`]; sends the menu's answers.
+    pub fn menu_button(&mut self, key: &str, size: (f32, f32)) {
+        self.menu_input(|menus, gs, out| out.extend(menus.button(key, size, gs)));
     }
 
     /// The stats go to the profile's file once settled, or at once, and to the connection, whose

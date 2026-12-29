@@ -1736,6 +1736,7 @@ one client who presses nothing and brush model `*10`, which the script moves:
 | Beside it, `moveY` into him | shoved from the frame the two touch, 2.4 a frame, and left there when it goes back; his `ps.groundEntityNum` stays the floor's |
 | By its cut corner | shoved 50 units into the move, where the capsule meets the side; his box meets it 7 sooner |
 | Under it, `moveZ` down | the slab stops on his head, `trTime` 50 later each frame, no damage; it goes on once he is away |
+| In it, `moveTo` away in 0.05 s | held for the ten frames he stands there, each snapshot's `trTime` a frame ahead of its time; the frame he leaves sends no change, the next has the slab at its end (cod11-movers.md 12) |
 | `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame while it slides and turns, `delta_angles[1]` still |
 
 An mp40 the script spawned over the slab fell on it, took its number as its
@@ -1759,3 +1760,25 @@ script.
 The parent's angles are its `r.currentAngles`, which a finished turn leaves a
 65536th off the trajectory (cod11-movers.md 12.1): read off the trajectory,
 the capture's link moves him 0.014 units. VERIFIED (vcod measurement).
+
+## 24. A dead player's view
+
+- `CG_OffsetThirdPersonView` (Mac 0x1d3722) is CoD1's function
+  (`cod11-combat.md` 17.7) with the same numbers: 512 to the focus, 45 the most
+  it looks down, 8 up, half the pitch, `cg_thirdPersonRange` back, 32 times the
+  part a wall cuts off, a box of -4..4. Its two traces are `CG_TraceCapsule`
+  under mask 0x811. From `pm_type` 6 on the yaw is `stats[1]`, the way to the
+  killer. VERIFIED (the Mac decompile, the constants' bytes).
+- `CG_DrawActiveFrame` (Mac 0x1d4a50) sets `cg` + 0x25bc0 under `cg_thirdPerson`
+  or when `cg` + 0x24's `pm_type` is 6 or more. VERIFIED (the decompile). `cg`
+  + 0x24 is `cg.nextSnap`: the same function lerps from + 0x20 to it. INFERRED.
+  `CG_CalcViewValues` (0x1d3b28) then runs this in place of the whole
+  first-person arm; the quake and the shellshock still follow.
+- So a killcam, a respawn or a free spectator, whose playerstate is not dead,
+  ends it, and a follower or a demo sees the dead player's own view. VERIFIED
+  (live: a victim's and a follower's demo off the retail server, held at 11
+  moments in the Windows client, in the open and in a room, where the wall
+  behind stops the camera).
+
+vcod: `play::third_person::camera`, which CoD1 and CoD4 share. The two cvars
+have their defaults built in on CoD2.

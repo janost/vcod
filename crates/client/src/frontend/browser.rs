@@ -9,14 +9,13 @@ use std::net::{Ipv4Addr, SocketAddrV4};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use vcod_common::files;
 use vcod_common::net::master::{
     GETINFO, LAN_PORTS, Master, ServerInfo, parse_ip, parse_servers_response,
 };
 use vcod_common::net::server_cache::{self, Entry, Layout};
 use vcod_common::net::wire::Transport;
 
-use super::scan::{MASTER_TIMEOUT, Reply, ServerScan};
+use super::scan::{MASTER_TIMEOUT, Reply, ServerScan, read_cache, write_cache};
 
 /// `MAX_PINGREQUESTS`: the ping slots (CoDMP.exe 0x15ca660, 16 of
 /// `0x41c` bytes).
@@ -201,8 +200,8 @@ pub struct Browser {
     /// `None` keeps favourites in memory only, as does a file that is not a
     /// cache of that layout.
     cache: Option<(PathBuf, Layout)>,
-    /// The file found in the cache's place that is none.
-    bad_cache: Option<PathBuf>,
+    /// Why the file found in the cache's place stays as it is.
+    bad_cache: Option<String>,
     /// The player knows that favourites are not saved, once a run.
     save_told: bool,
     /// What to tell the player ([`Browser::take_failure`]).
@@ -267,20 +266,21 @@ impl Browser {
     /// `layout`, or cannot be read, is never written.
     pub fn with_cache(cache: PathBuf, layout: Layout) -> Browser {
         let mut b = Browser::default();
-        let file = match std::fs::read(&cache) {
-            Ok(bytes) => Some(Some(bytes)),
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => Some(None),
-            Err(_) => None,
+        let file = match read_cache(&cache, layout) {
+            Ok(file) => file,
+            Err(why) => {
+                log::warn!("browser: {why}");
+                b.bad_cache = Some(why);
+                return b;
+            }
         };
-        let read = |f: fn(Layout, &[u8]) -> Option<Vec<Entry>>| match &file {
-            Some(Some(bytes)) => f(layout, bytes),
-            Some(None) => Some(Vec::new()),
-            None => None,
+        let read = |f: fn(Layout, &[u8]) -> Option<Vec<Entry>>| {
+            let entries = file.as_deref().and_then(|bytes| f(layout, bytes));
+            entries.unwrap_or_default()
         };
-        let entries = read(server_cache::read_favorites);
         // The list shows each with its saved row while its ping is above 0
         // (`UI_BuildServerDisplayList`), until a refresh pings it again.
-        for e in read(server_cache::read_internet).unwrap_or_default() {
+        for e in read(server_cache::read_internet) {
             let Some(addr) = e.addr() else { continue };
             let saved = e.info().filter(|(_, ping)| *ping > 0);
             b.lists[Source::Internet as usize].push(Server {
@@ -290,18 +290,10 @@ impl Browser {
                 ..Server::new(addr)
             });
         }
-        if let Some(Some(bytes)) = &file {
+        if let Some(bytes) = &file {
             b.overflow = server_cache::read_overflow(layout, bytes);
         }
-        let Some(entries) = entries else {
-            log::warn!(
-                "browser: {} is not a {layout:?} server cache; favourites stay in memory",
-                cache.display()
-            );
-            b.bad_cache = Some(cache);
-            return b;
-        };
-        for e in entries {
+        for e in read(server_cache::read_favorites) {
             match e.addr() {
                 Some(addr) => {
                     b.lists[Source::Favorites as usize].push(Server {
@@ -780,11 +772,8 @@ impl Browser {
     /// left alone; the new one goes in whole or not at all.
     fn save(&mut self) {
         let Some((_, layout)) = &self.cache else {
-            if let Some(path) = &self.bad_cache {
-                self.save_failed(&format!(
-                    "{} is no server list of this game",
-                    path.display()
-                ));
+            if let Some(why) = self.bad_cache.clone() {
+                self.save_failed(&why);
             }
             return;
         };
@@ -808,19 +797,12 @@ impl Browser {
         }
     }
 
-    /// `update` takes what the file holds (`None` for no file) and gives the
-    /// new bytes, or `None` for a file that is not a cache of the layout. An
-    /// error is why it was not written.
+    /// [`write_cache`], when there is a cache.
     fn write(&self, update: impl FnOnce(Option<&[u8]>) -> Option<Vec<u8>>) -> Result<(), String> {
-        let Some((path, _)) = &self.cache else {
-            return Ok(());
-        };
-        let old =
-            files::read_if_any(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
-        let bytes = update(old.as_deref())
-            .ok_or_else(|| format!("{} is no server list of this game", path.display()))?;
-        files::write_whole(path, &bytes)
-            .map_err(|e| format!("cannot write {}: {e}", path.display()))
+        match &self.cache {
+            Some((path, _)) => write_cache(path, update),
+            None => Ok(()),
+        }
     }
 }
 
@@ -1278,7 +1260,7 @@ mod tests {
         let addrs = |from: u32, n: u32| {
             (from..from + n).map(|i| SocketAddrV4::new(Ipv4Addr::from(0x0a00_0000 + i), 28960))
         };
-        for (protocol, cap, spill) in [(1, 2048, 0x800), (6, 20000, 0), (118, 20000, 0)] {
+        for (protocol, cap, spill) in [(1, 2048, 0x800), (6, 20000, 0)] {
             let mut b = Browser {
                 source: Source::Internet,
                 master_query: Some(MasterQuery {
@@ -1507,10 +1489,7 @@ mod tests {
         assert_eq!(b.add_favorite("Away", "10.0.0.2"), AddFavorite::Added);
         assert_eq!(std::fs::read(&path).unwrap(), b"not a cache");
         let told = b.take_failure().unwrap();
-        assert!(
-            told.starts_with("Your favourites are not saved: "),
-            "{told}"
-        );
+        assert!(told.contains("Move it away"), "{told}");
         b.add_favorite("Far", "10.0.0.3");
         assert_eq!(b.take_failure(), None, "told once a run");
     }

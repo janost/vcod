@@ -49,9 +49,7 @@ fn mirror_weapons_of(sim: &mut ClientSim, rt: &mut script::ScriptRuntime, slot: 
     sim.shellshock = c.life.shellshock;
     // The body, head and helmet the character script dressed the
     // client in: what a shot at it is traced against.
-    if let Some(a) = rt.client_assembly(slot)
-        && a != sim.assembly
-    {
+    if let Some(a) = rt.changed_assembly(slot, &sim.assembly) {
         sim.assembly = a;
     }
     // And back the other way: the sim owns where a player is, so the
@@ -329,27 +327,39 @@ pub(super) fn scoreboard(
 fn roster(
     clients: &[Option<Client>],
 ) -> impl Iterator<Item = Option<crate::game::scoreboard::RosterSlot>> + '_ {
-    clients.iter().map(|c| {
-        c.as_ref().map(|c| crate::game::scoreboard::RosterSlot {
-            connecting: c.state == ClientState::Connected,
-            active: c.state == ClientState::Active,
-            following: c.sim.as_ref().and_then(|s| s.follow.target),
-            ping: c.link.ping,
-            bot: c.is_bot,
-        })
-    })
+    clients.iter().map(|c| c.as_ref().map(roster_slot))
+}
+
+fn roster_slot(c: &Client) -> crate::game::scoreboard::RosterSlot {
+    crate::game::scoreboard::RosterSlot {
+        connecting: c.state == ClientState::Connected,
+        active: c.state == ClientState::Active,
+        following: c.sim.as_ref().and_then(|s| s.follow.target),
+        ping: c.link.ping,
+        bot: c.is_bot,
+    }
 }
 
 /// [`roster`] onto the host, ahead of every script entry that can kill: the
 /// walk runs inside the VM, the moment the killed callback returns.
 pub(super) fn mirror_roster(clients: &[Option<Client>], rt: &mut script::ScriptRuntime) {
     rt.host.engine_slots = clients.len();
-    let mut roster = roster(clients);
-    for (slot, h) in rt.host.clients.iter_mut().enumerate() {
-        h.roster = roster.next().flatten();
-        if let Some(c) = clients.get(slot) {
-            h.addr = c.as_ref().map(|c| c.link.addr.ip());
-        }
+    for slot in 0..rt.host.clients.len() {
+        mirror_roster_slot(clients, rt, slot);
+    }
+}
+
+/// `slot`'s part of [`mirror_roster`].
+pub(super) fn mirror_roster_slot(
+    clients: &[Option<Client>],
+    rt: &mut script::ScriptRuntime,
+    slot: usize,
+) {
+    let c = clients.get(slot);
+    let h = &mut rt.host.clients[slot];
+    h.roster = c.and_then(|c| c.as_ref()).map(roster_slot);
+    if let Some(c) = c {
+        h.addr = c.as_ref().map(|c| c.link.addr.ip());
     }
 }
 
