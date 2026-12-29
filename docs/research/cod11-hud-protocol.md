@@ -1937,7 +1937,7 @@ VERIFIED, the seven stores of `cg.time` (`0x30207148`) to `0x3020c920`:
 
 | at | in |
 |---|---|
-| `0x30037f28` | the weapon select `0x30037f20`, which the `a` server command calls (`0x3002e139`) |
+| `0x30037f28` | the weapon select `0x30037f20`, which the `a` server command calls (`0x3002e139`), and the out-of-ammo switch `0x300381b0` (`0x300382d4`) when it finds a weapon |
 | `0x300380a2`, `0x3003811c` | the two weapon-cycle commands, only when `cg.time` less the stamp is at least `cg_weaponCycleDelay` (record `0x30074c10`, integer `0x301df9ec`, default `"0"`) |
 | `0x30038342` | the weapon slot command, same gate |
 | `0x30028aa3` | `0x30028a70` |
