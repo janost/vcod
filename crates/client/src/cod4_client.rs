@@ -2525,6 +2525,7 @@ fn take_level_effects(e: &mut Cod4Effects, cx: &mut ClientFrame) {
     for (k, v) in all {
         cx.fx.insert(&k, v);
     }
+    cx.fx.light = e.light.take();
 }
 
 fn upload(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, m: &Model) -> Option<ModelHandle> {

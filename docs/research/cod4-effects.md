@@ -357,8 +357,8 @@ does the same, so the explode plays.
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
-  list compiles them; the lighting fraction and the sort order are not
-  applied. The distance fades (section 18) and collision against the
+  list compiles them; the lighting fraction (19) is applied, the sort order is
+  not. The distance fades (section 18) and collision against the
   world (2.1) are.
 
 ### 9.1 Model elements' axes
@@ -1610,3 +1610,29 @@ off the view against a half fov of 40.4 and the radius's 3.9), outside
 at the live harness's 5:3. The setviewpos drops the player to the
 ground there, the eye at z 234, not 293. VERIFIED (ours).
 
+## 19. The light an effect takes
+
+- **Per effect.** An effect whose def has flag 1 (+4) takes the light at its
+  origin once, as it spawns (0x4a1243..0x4a128c): `R_GetAverageLightingAtPoint`
+  (0x628c20), five bits a channel, red lowest, into the effect's word at +0x16.
+  Without the flag the word is 0xff. A runner's effect takes its own, at its own origin. VERIFIED (the
+  instructions, retail's memory).
+- **The light** (0x628c20). `R_LightGridLookup` (0x627e90, cod4-world.md 3.1) at
+  the point. Unless its vote is primary light 1, the sun, the mean is 0 and the
+  share 128. Else the corners on light 0, 1 or 255 count, by their weights: the
+  mean of the 56 directions of the blended set, truncated (0x626d70), and the
+  share of light 1 in 255ths; no corner gives 0 and 255. The result is the mean
+  plus the sun's colour (`GfxWorld` +0xc8, +4) times half the share, held to
+  0..255 and truncated. VERIFIED (the instructions).
+- **Per element** (0x496b60, from the visual state's 0x496d18 while the elem def's
+  byte 249 is above 0): each channel's five bits take their top three again below,
+  `c`; the element's channel scales by `255 + (2 c - 255) * fraction / 255` in
+  255ths, held to 0..255. VERIFIED. So a light over the middle brightens, one
+  under it darkens. Of `common_mp`, mp_crash and mp_cargoship 338 elements carry a
+  fraction, 192 of them 89.
+- vcod: `LightGrid::average_at`, `mapworld::effect_light` on the level's
+  effects, `FxSystem::light`, `fx::sim`'s `lit_scale` (in `f32`, not in bytes).
+  `render_pins::an_effects_light_is_retails` holds ten points of mp_crash to what a
+  retail client had packed for the effects it played there. The smoke grenade's
+  cloud in crash_smoke lay in the shade (88, 80, 64): its picture's brightest mean
+  went from 195 to 168, retail's is 147.

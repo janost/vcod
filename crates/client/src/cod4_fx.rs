@@ -464,6 +464,7 @@ fn emitter(
         });
     }
     em.cod4 = true;
+    em.light_frac = f32::from(d.lighting_frac) / 255.0;
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
@@ -632,6 +633,8 @@ struct Running {
 pub(crate) struct Cod4Effects {
     /// Waiting for the fx system, which takes them on the first frame.
     effects: Option<HashMap<String, Effect>>,
+    /// The level's light, which the fx system takes with them.
+    pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     names: HashSet<String>,
     /// By effect key; the `i`th schedule plays as [`loop_key`].
     loops: HashMap<String, Vec<LoopSpec>>,
@@ -710,6 +713,7 @@ impl Cod4Effects {
             .unwrap_or_default();
         let (ambience, client_sounds) = createfx(zones, map);
         Cod4Effects {
+            light: None,
             names: effects.keys().cloned().collect(),
             effects: Some(effects),
             loops,
@@ -2718,6 +2722,36 @@ mod tests {
             }
         }
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
+    }
+
+    /// `smoke/smoke_grenade_11sec_mp`'s smoke takes 89 parts of 255 of the light where it starts, five
+    /// bits a channel: 88 of 255 is 90 (cod4-effects.md 19).
+    #[test]
+    fn a_smoke_grenades_cloud_takes_the_light_where_it_starts() {
+        let Some((_, a)) = common_fx() else {
+            return;
+        };
+        let name = "smoke/smoke_grenade_11sec_mp";
+        let def = a.fx.iter().find(|f| f.name == name).unwrap();
+        let first = |light: Option<[u8; 3]>| {
+            let mut sim = FxSystem::new();
+            sim.light = light.map(|l| -> vcod_cod4::mapworld::PointLight { Arc::new(move |_| l) });
+            let at = SpawnAt::Point { pos: Vec3::ZERO };
+            sim.spawn_effect_for_test(parts(&a, def).full, at, 0.0);
+            sim.step(0.5, 0.5, None);
+            let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
+            quads.first().expect("a sprite").rgba
+        };
+        let (plain, dark) = (first(None), first(Some([88, 80, 64])));
+        let want = 1.0 + 89.0 / 255.0 * (2.0 * 90.0 / 255.0 - 1.0);
+        assert!(
+            (dark[0] / plain[0] - want).abs() < 1e-3,
+            "{dark:?} of {plain:?}"
+        );
+        assert!(
+            dark[2] < dark[0] && dark[3] == plain[3],
+            "{dark:?} of {plain:?}"
+        );
     }
 
     /// The first cloud `name`'s elements draw 100 ms in, seen looking along -x.

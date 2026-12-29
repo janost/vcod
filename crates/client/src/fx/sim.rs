@@ -280,6 +280,8 @@ struct Particle {
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
     cod4: bool,
+    /// What the light at its effect's start scales the colour by (cod4-effects.md 19).
+    lit: Vec3,
     /// Its place in CoD1's pool, once it is live ([`Slots`]).
     slot: Option<usize>,
 }
@@ -813,6 +815,8 @@ struct SpawnCx {
     frustum: Option<Frustum>,
     /// [`UoRules::peaks`].
     peaks: bool,
+    /// The light at `at`, for a CoD4 effect with an element that takes some.
+    light: Option<[u8; 3]>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1259,6 +1263,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             repose: repose.map(|_| gravity),
             cod2: live,
             cod4: em.cod4,
+            lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
             slot: None,
         };
 
@@ -1763,6 +1768,15 @@ impl Shape {
     }
 }
 
+/// 0x496b60: an element's colour scales by `1 + frac * (2 light - 1)`. The effect keeps five bits
+/// a channel, their top three repeated below (0x4a1249, 0x496b68).
+fn lit_scale(light: [u8; 3], frac: f32) -> Vec3 {
+    Vec3::from(light.map(|c| {
+        let c = c & 0xf8 | c >> 5;
+        1.0 + frac * (2.0 * f32::from(c) / 255.0 - 1.0)
+    }))
+}
+
 /// [`vertex_colour`] at `pos`, a CoD4 element's alpha scaled by its
 /// distance fade from `cam_pos` ([`cod2::Live::distance_fade`]).
 fn faded_colour(p: &Particle, t: f32, pos: Vec3, cam_pos: Vec3) -> (Vec3, f32) {
@@ -1783,7 +1797,7 @@ fn faded_colour(p: &Particle, t: f32, pos: Vec3, cam_pos: Vec3) -> (Vec3, f32) {
 /// rgb with an opaque alpha (0x48e640 then 0x48e7d0).
 fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
     let (rgb, alpha) = match &p.cod2 {
-        Some(l) => (l.rgb(t), l.alpha(t)),
+        Some(l) => ((l.rgb(t) * p.lit).min(Vec3::ONE), l.alpha(t)),
         None => (
             p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
             fguard::clamp(lerp(p.alpha0, p.alpha1, p.ramp(Ramped::Alpha, t)), 0.0, 1.0),
@@ -1937,6 +1951,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         repose: None,
         cod2: None,
         cod4: false,
+        lit: Vec3::ONE,
         slot: None,
     }
 }
@@ -1960,6 +1975,8 @@ pub struct FxSystem {
     view_brass: Vec3,
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
+    /// The CoD4 level's; `None` elsewhere.
+    pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
     /// and [`Self::set_tag_bolts`].
     bolts: HashMap<Bolt, BoltFrame>,
@@ -2038,6 +2055,7 @@ impl FxSystem {
             view: None,
             view_brass: Vec3::ZERO,
             frustum: None,
+            light: None,
             bolts: HashMap::new(),
             rng: Rng::new(0x9E3779B97F4A7C15),
             shakes: Vec::new(),
@@ -2251,6 +2269,13 @@ impl FxSystem {
         self.phys_plays.clear();
     }
 
+    /// The light at `at`, when an element of `effect` takes some.
+    fn light_on(&self, effect: &Effect, at: SpawnAt) -> Option<[u8; 3]> {
+        let light = self.light.as_ref()?;
+        let takes = effect.emitters.iter().any(|em| em.light_frac > 0.0);
+        takes.then(|| light(spawn_pos(at).to_array()))
+    }
+
     /// The camera this frame's spawns are culled against. Drops the last
     /// frustum: set that after this.
     pub fn set_view(&mut self, pos: Vec3) {
@@ -2447,6 +2472,7 @@ impl FxSystem {
             return Vec::new();
         }
         self.ensure_cached(fs, path);
+        let effect = self.cache.get(path).and_then(Option::as_ref);
         let cx = SpawnCx {
             at,
             now,
@@ -2454,6 +2480,7 @@ impl FxSystem {
             cull_from,
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
+            light: effect.and_then(|e| self.light_on(e, at)),
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2622,6 +2649,7 @@ impl FxSystem {
             cull_from: None,
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
+            light: self.light_on(&effect, at),
             depth: 0,
             bolt: None,
         };
