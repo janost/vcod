@@ -222,6 +222,8 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     let total = num_root + num_bones;
     // Every stock and third-party part file holds a bone; a pose needs one.
     ensure!(total > 0, "xmodelparts with no bones");
+    // A vertex names its bones in a byte.
+    ensure!(total <= 256, "xmodelparts with {total} bones, at most 256");
 
     let mut locals: Vec<(i32, Vec3, Quat)> = Vec::with_capacity(total);
     locals.resize(num_root, (-1, Vec3::ZERO, Quat::IDENTITY));
@@ -439,6 +441,11 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let normal = bone.rot * Vec3::from_array(rv.normal);
 
             let mut weights: Vec<(u16, f32)> = rv.weights.iter().map(|&(b, _, w)| (b, w)).collect();
+            if let Some(&(b, _)) = weights.iter().find(|w| w.0 as usize >= bones.len()) {
+                return Err(anyhow!(
+                    "surface {si} vertex references bone {b} out of range"
+                ));
+            }
             weights.sort_by(|a, b| b.1.total_cmp(&a.1));
             weights.truncate(4);
             let total: f32 = weights.iter().map(|(_, w)| w).sum();
@@ -447,10 +454,6 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let mut bone_indices = [0u8; 4];
             let mut bone_weights = [0f32; 4];
             for (i, (b, w)) in weights.iter().enumerate() {
-                ensure!(
-                    *b <= u8::MAX as u16,
-                    "surface {si} bone id {b} does not fit u8"
-                );
                 bone_indices[i] = *b as u8;
                 bone_weights[i] = w * norm;
             }
@@ -684,6 +687,12 @@ mod tests {
     fn a_part_file_with_no_bones_is_refused() {
         let parts = [14u8, 0, 0, 0, 0, 0];
         assert!(parse_parts(&parts, b'0').is_err());
+        // 257 roots, one more than a vertex's byte names.
+        let mut parts = vec![14u8, 0, 0, 0, 1, 1];
+        parts.extend(b"r\0".iter().chain(&[0; 24]).cycle().take(257 * 26));
+        parts.extend([0; 257]);
+        let err = err_of(parse_parts(&parts, b'0'));
+        assert!(err.contains("at most 256"), "{err}");
     }
 
     #[test]
@@ -946,6 +955,21 @@ mod tests {
         let v = &bake_surfs(skinned, &m.bones).unwrap()[0].verts[0];
         assert_eq!(v.bone_indices, [1, 0, 0, 0]);
         assert_eq!(v.bone_weights, [0.75, 0.25, 0.0, 0.0]);
+        // The fifth and lightest weight is dropped by the bake and still checked.
+        let weights = [(0, 0.5), (1, 0.2), (0, 0.1), (1, 0.1), (2, 0.05)];
+        let stray = vec![RawSurface {
+            verts: vec![RawVert {
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+                weights: weights.map(|(b, w)| (b, Vec3::ZERO, w)).to_vec(),
+            }],
+            indices: Vec::new(),
+        }];
+        let err = err_of(bake_surfs(stray, &m.bones));
+        assert!(
+            err.contains("bone 2 out of range"),
+            "a weight on a missing bone: {err}"
+        );
     }
 
     /// The 24 bytes after each bone name are a bone-space hit box, the trailing byte per bone the
