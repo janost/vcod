@@ -42,6 +42,8 @@ const MAX_LOOPERS: usize = 1024;
 const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
 /// Seconds: a longer update of `FX_SpawnLoopingElems` starts its spawns late.
 const CATCH_UP_S: f64 = 0.128;
+/// Two times on the fx clock this near are the same millisecond: its seconds round.
+const SAME_MS_S: f64 = 1e-6;
 
 /// As the fx system's chains name effect `name` (`efx::chained_path`); asset names are case-blind
 /// (`FX_Register`).
@@ -907,7 +909,7 @@ impl Cod4Effects {
             }
             while l.next < l.spec.count {
                 let t = l.begin + l.spec.spawn_s(l.next);
-                if t > now.min(l.parent.stop) {
+                if t > now.min(l.parent.stop) + SAME_MS_S {
                     break;
                 }
                 if left == 0 {
@@ -915,7 +917,7 @@ impl Cod4Effects {
                     l.next = due.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t));
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t.min(now)));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
@@ -3197,6 +3199,18 @@ mod tests {
         assert_eq!(e.loopers(), 1);
         e.run_loops(&mut fx, &fs, 10.95);
         assert_eq!(e.loop_spawns, 6 + 7);
+        // A fire's light, one every ms: each has begun in the ms it is due.
+        let (mut e, mut fx) = looping(&[LoopSpec {
+            interval_ms: 1,
+            count: 400,
+            reach_ms: 1,
+        }]);
+        let clock = |ms: i32| f64::from(12_345 + ms) / 1000.0;
+        e.start(&mut fx, &fs, &play_t(), clock(0), None);
+        for ms in 0..400 {
+            e.run_loops(&mut fx, &fs, clock(ms));
+            assert_eq!(e.loop_spawns as i32, ms + 1, "{ms} ms in");
+        }
         // Settled 15 s ago: the spawns of the last 628 ms only.
         let (mut e, mut fx) = looping(&[forever]);
         e.start(&mut fx, &fs, &play_t(), 85.0, None);
