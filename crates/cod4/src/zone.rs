@@ -530,24 +530,12 @@ fn align(p: u32, a: u32) -> u32 {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use flate2::Compression;
-    use flate2::write::ZlibEncoder;
-    use std::io::Write;
-
-    fn le(words: &[u32]) -> Vec<u8> {
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
-    }
+    use crate::testing::{fastfile, le};
 
     /// A fastfile holding an XFile and `list`, then `trailing` past the
     /// zlib stream.
     fn zone(list: &[u8], trailing: &[u8]) -> Vec<u8> {
-        let mut inflated = le(&[list.len() as u32, 7, 1, 0, 0, 0, 64, 0, 0, 0, 0]);
-        inflated.extend_from_slice(list);
-        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
-        z.write_all(&inflated).unwrap();
-        let mut out = b"IWffu100".to_vec();
-        out.extend_from_slice(&5u32.to_le_bytes());
-        out.extend(z.finish().unwrap());
+        let mut out = fastfile(&[1, 0, 0, 0, 64, 0, 0, 0, 0], list);
         out.extend_from_slice(trailing);
         out
     }

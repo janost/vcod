@@ -914,8 +914,8 @@ Questions for the owner:
 
 - `vcod_cod4::net::wire::Dialect` (`V17`, `X21`) names the wire the codec
   reads: `PROTOCOL_17` (CoD4, protocol 6) or `PROTOCOL_X21` (CoD4,
-  protocol 21, `shortversion` `x21`, 4883 slots). `Dialect::of` maps a
-  `WireId` back, so CoD4 1.7, CoD4x 21 and CoD1 1.5 stay apart.
+  protocol 21, `shortversion` `x21`, 4883 slots). Each names its `WireId`,
+  so CoD4 1.7, CoD4x 21 and CoD1 1.5 stay apart.
 - The dialect rides `delta::Ctx` (origins, section 10), `parse::Gamestate`
   (the table's size and defaults, the gamestate's form, section 9, 12),
   `parse::Client` (`svc 11` and `config_data_ack`, section 11,

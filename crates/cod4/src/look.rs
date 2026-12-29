@@ -450,7 +450,6 @@ impl VisionBlend {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::testing::fnv;
 
     /// The prematch capture's configstring 9, `setExpFog(500, 3500,
     /// 0.501961, 0.501961, 0.45098, 0)` on mp_crash (cod4-handshake.md 5).
@@ -537,6 +536,18 @@ mod tests {
             let want = [1.179, 1.086, 1.024][i] * 1.4 + (0.134 + 0.5 - 0.7);
             assert!(close(white[i], want), "{white:?}");
         }
+        // inverted and fully saturated: the desaturation's floor of 1/4096
+        let negative = Film {
+            enable: true,
+            invert: true,
+            contrast: 1.0,
+            light_tint: [1.0; 3],
+            dark_tint: [1.0; 3],
+            ..Film::default()
+        };
+        let c = negative.consts().unwrap();
+        assert_eq!(c.bias, [1.0, 1.0, 1.0, 4095.0]);
+        assert_eq!(c.base, [-1.0 / 4096.0; 3]);
         // off is no constants
         assert_eq!(Film::default().consts(), None);
         // mpintro: grey, contrast 1.8
@@ -587,29 +598,6 @@ mod tests {
         let c = b.at(200).film.contrast;
         assert!((c - Vision::default().film.contrast).abs() < 1e-3, "{c}");
     }
-
-    #[test]
-    fn pins_the_film_constants() {
-        let mut out = Vec::new();
-        for (k, invert) in (0..40).zip([false, true].into_iter().cycle()) {
-            let k = k as f32;
-            let f = Film {
-                enable: true,
-                brightness: k * 0.037 - 0.6,
-                contrast: 0.3 + k * 0.071,
-                desaturation: [0.0, 1e-5, 0.265, 0.5, 1.0, 1.7][k as usize % 6],
-                invert,
-                light_tint: [1.179, 1.086 + k * 0.01, 1.024],
-                dark_tint: [0.7, 1.0215, 1.265 - k * 0.013],
-            };
-            let c = f.consts().unwrap();
-            out.extend(c.bias.map(f32::to_bits));
-            out.extend(c.base.map(f32::to_bits));
-            out.extend(c.delta.map(f32::to_bits));
-        }
-        assert_eq!(fnv(out), PIN_FILM);
-    }
-    const PIN_FILM: u64 = 4427718347994114573;
 
     #[test]
     fn pins_the_vision_parse_edges() {

@@ -324,6 +324,40 @@ mod tests {
         ));
     }
 
+    #[test]
+    fn fs_iw_iwd_takes_the_stock_names_only() {
+        assert!(fs_iw_iwd("main/iw_00", "main"));
+        assert!(fs_iw_iwd("MAIN\\IW_24", "main"));
+        assert!(!fs_iw_iwd("main/iw_25", "main"));
+        // The whole-name compare: with `.iwd` it is not stock.
+        assert!(!fs_iw_iwd("main/iw_00.iwd", "main"));
+        assert!(fs_iw_iwd("main/localized_english_iw07", "main"));
+        assert!(fs_iw_iwd("main/localized_english_iw07.iwd", "main"));
+        assert!(!fs_iw_iwd("main/localized_english_x", "main"));
+        assert!(!fs_iw_iwd("mod/iw_00", "main"));
+        assert!(!fs_iw_iwd("main/zzz_test", "main"));
+    }
+
+    #[test]
+    fn cp_round_trips_through_the_server_check() {
+        let feed = 0x1234_5678;
+        let cp = iwd_cp_command(&[-5, 77], feed);
+        assert_eq!(cp, format!("cp @ -5 77 {} ", feed ^ -5 ^ 77 ^ 2));
+        let args: Vec<&str> = cp.split_whitespace().collect();
+        assert!(verify_iwd_cp(&args, &[77, -5, 9], feed));
+        assert!(!verify_iwd_cp(&args, &[77], feed));
+        assert!(!verify_iwd_cp(&args, &[77, -5], feed ^ 1));
+        // Nothing referenced still passes: the key alone.
+        let bare = iwd_cp_command(&[], feed);
+        assert_eq!(bare, format!("cp @ {feed} "));
+        let args: Vec<&str> = bare.split_whitespace().collect();
+        assert!(verify_iwd_cp(&args, &[], feed));
+        // A repeated sum fails.
+        let dup = iwd_cp_command(&[77, 77], feed);
+        let args: Vec<&str> = dup.split_whitespace().collect();
+        assert!(!verify_iwd_cp(&args, &[77], feed));
+    }
+
     fn hex(s: [u32; 4]) -> String {
         s.iter()
             .flat_map(|w| w.to_le_bytes())

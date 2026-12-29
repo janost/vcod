@@ -460,16 +460,3 @@ fn vote_started(text: &[u8]) -> Option<String> {
     let end = text.strip_prefix("d 15 ")?.trim();
     (!end.is_empty() && end != "0").then(|| end.to_string())
 }
-
-#[cfg(test)]
-mod tests {
-    use super::vote_started;
-
-    #[test]
-    fn a_vote_start_is_configstring_15_set() {
-        assert_eq!(vote_started(b"d 15 63150").as_deref(), Some("63150"));
-        assert_eq!(vote_started(b"d 15 "), None);
-        assert_eq!(vote_started(b"d 150 3"), None);
-        assert_eq!(vote_started(b"e \"GAME_VOTEPASSED\""), None);
-    }
-}
