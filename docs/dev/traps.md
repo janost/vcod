@@ -1410,6 +1410,9 @@ otherwise.
   test's `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
 - Jump edges stay as CoD1's walks prove them: walked again under 1.7's pmove
   and dropped where it missed, bots stalled by the dropped ones.
+- At a wall flagged for the mantle, pmove climbs where the bot meant to jump,
+  and may carry it over. Such a jump edge keeps the climb's landing and fall
+  (`NavGraph::land_jumps`).
 - 1.7's `kill` wants `sv_cheats`, so a bot held in a crease leaves through the
   team menu (`BotWorld::respawn`). The menu thread waits on one `menuresponse`
   at a time: a second `mr` in one frame is lost.

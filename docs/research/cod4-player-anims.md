@@ -1618,8 +1618,9 @@ two dumps).
   step's parting of 10.7 was the base pose's place. VERIFIED (the runs,
   ours: `ragdoll_ab::the_max_life_capture_against_the_port`,
   `the_build_off_retails_snapshots`). The client builds under the entity
-  as drawn; the gate under the take's `ent`, and the slept take, which
-  has none, at the origin.
+  as drawn, so along the slope a corpse lies on, where 1.7 stands one of a
+  ragdoll type upright first (cod2-protocol.md 12.5); the gate under the
+  take's `ent`, and the slept take, which has none, at the origin.
 - **The entity follows the root.** `CG_CalcEntityLerpPositions`'s tail
   (0x4350fb..0x43511a) calls 0x434fa0 when `ragdoll_enable` (0xcc789f8,
   registered with the name at 0x6f8464, 0x5ba36b) is on and `pos.trType`
