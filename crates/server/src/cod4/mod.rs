@@ -869,9 +869,7 @@ impl Cod4Server {
         self.core.configstrings[1] = self.systeminfo();
         // `CS_GAME_VERSION`: `cod` on every 1.7 capture.
         self.core.configstrings[2] = "cod".into();
-        let (first, last) = PROTOCOL_17.cs.cvar_names;
-        let values = PROTOCOL_17.cs.cvar_values;
-        for i in (first..=last).chain(values..=values + last - first) {
+        for i in PROTOCOL_17.cs.cvar_mirror() {
             self.core.configstrings[i].clear();
         }
         match mirror::writes(self.game.cvars().mirrored(), &self.core.configstrings) {

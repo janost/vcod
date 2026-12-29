@@ -504,6 +504,18 @@ new gametype, then a gamestate with it in configstring 0 and serverId 32,
 then 48. A 1.1 restart that leaves the serverinfo as it was sends no `d 0`
 (5.5's table).
 
+The same flush ends with the cvar mirror: a test of bit 0x800 over the walk of
+3.2 (1.1d 0x808d0e0..0x808d0fd, 1.5b 0x8094681..0x80946ab). VERIFIED, the
+instructions. So a restart in place sends the mirror's changed slots behind its
+`d 1`, ahead of what the script tells the client. VERIFIED live, one probe
+client on 1.1d, 1.5b (mp_harbor) and UO 1.51b (mp_cassino), a `dm` whose load
+and whose restart each write a cvar of `makeCvarServerInfo`, over two
+`map_restart(false)` and a `map_restart(true)`: `d 13` (UO 14), `d 12`, `d 3`,
+then `n` (`B` on 1.5b and UO for the two that persist nothing), `d 1`, `d 245`,
+`d 246` (1.5b 251 and 252, UO 354 and 355), then the connect's `f`, `v` and
+`t`. The value a script writes in the frame that asks for the restart goes
+there too, not ahead of the burst.
+
 ### 4.4 `SV_ExecuteClientMessage`'s two nibble branches
 
 Label for `cod_lnxded` `0x80872ec`.
@@ -572,7 +584,7 @@ message unread for every other state.
   and a retail client interpolates a respawning player from its old spot to
   its new spawn.
 - The flush of 4.3 follows the re-entries: `d 0` when the serverinfo is not
-  what the clients hold, then `d 1`.
+  what the clients hold, `d 1`, then the mirror's changed slots.
   `a_restart_sends_the_slots_the_incoming_level_changed`.
 - Not modelled: step 6's `sv.state`, `sv.restarting` and the
   `sv_serverRestarting` cvar (what `sv.restarting` gates on retail,
@@ -619,8 +631,8 @@ time, 3, 4 from the worldspawn's `message` key, `g_motd` at the start time's
 next slot, 11) and `G_InitGame`'s fog go through it like every builtin's.
 `map_restart` replays that log, from the load through the settle frames,
 against what the clients hold, then any slot the engine itself left
-different (the cvar mirror) in slot order, through `send_server_command`,
-whose squash is retail's. The frame's diff orders its slots by their last
+different, but for the flush's own (0, 1 and the cvar mirror, 4.3), in slot
+order, through `send_server_command`, whose squash is retail's. The frame's diff orders its slots by their last
 write in the log too, and drains it. `tests/mapchange_ab.rs` compares the
 burst slot for slot (vcod sends `d 13 70050` and an ambient `t` of 70050);
 `a_restart_s_burst_keeps_the_write_order` pins a level that writes 6 ahead
