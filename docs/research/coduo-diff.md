@@ -2753,7 +2753,7 @@ switches on the owner draw id through 0x300326e8 / 0x30032648 (VERIFIED).
 | Teammates (88) | 1.1's, the ping flash 4 s | VERIFIED |
 | Vehicle status (93, 94, 95) | at the stance slot from a seat, keyed on the vehicle type through the item's `textfont`: the body outline turned by `AngleNormalize180(viewYaw - vehicleYaw)`, the barrel about the body's centre by the `tag_turret` yaw (pivot a quarter up the art, mirrored), and each seat icon whose `textstyle` bit is set in `es.animMovetype`. 101, 102 and 104 draw nothing | VERIFIED |
 | Seat crosshair (0x30019cf0) | two 60% black bars: (300,240,40,2) and (319,242,2,16) for a non-jeep's position 1, (310,240,20,2) and (319,242,2,8) for position 2; none for a jeep driver or the passenger | VERIFIED |
-| Weapon HUD (81..83, 5, 6, 70, 103, 105, 106) | hidden from a seat but the jeep's passenger (`vehType` 1, `vehPos` 3), whose ammo items sit 20 units up | VERIFIED for the rule, the rects from `hud.menu` |
+| Weapon HUD (81..83, 5, 6, 70, 103, 105, 106) | hidden from a seat but the jeep's passenger (`vehType` 1, `vehPos` 3), whose ammo items sit 20 units up. A mounted gun (`eFlags` 0x6000) hides the ammo (0x30030c60), its back (0x3002eb90) and the mode icon (0x3002eec0) but not the weapon name (0x3002ec10); 1.1 has no such test | VERIFIED for the rules, the rects from `hud.menu` |
 
 `iCompassTankInfo` is set only for vehicles a script
 `addVehicleToCompass`es, which no stock MP script does (INFERRED, section 9).
