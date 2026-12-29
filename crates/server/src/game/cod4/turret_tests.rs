@@ -630,7 +630,7 @@ fn a_bomb_zone_and_a_drop_under_one_player() {
     let mut seen = Vec::new();
     for slot in [a, b] {
         let level = run.level();
-        let team = level.rt.client_team(slot);
+        let team = level.rt.client_team(slot).wire();
         let c4 = level.rt.host.cod4_mut();
         let table = std::mem::take(&mut c4.table);
         let l = &mut c4.clients[slot].loadout;

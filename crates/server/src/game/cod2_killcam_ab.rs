@@ -140,7 +140,7 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
     for (slot, side) in sides.iter().enumerate() {
         // The script's first spawn, out of `ClientConnect`'s zeroed
         // `eFlags`: the teleport bit flips on (cod2-killcam.md 5).
-        let team = level.rt.client_team(slot);
+        let team = level.rt.client_team(slot).wire();
         let ours = level.wire_playerstate(slot, team).unwrap();
         let (a, r) = (word(&ours, "eFlags"), word(&side.snaps[0].ps, "eFlags"));
         if a != r {
@@ -192,14 +192,14 @@ fn replay(fs: &Rc<vcod_common::pk3::Pk3Fs>, name: &str) -> Vec<(String, String)>
         level.run_frame(t);
         let world = level.world_entities(t);
         let live = roster(&mut level);
-        let team = level.rt.client_team(0);
+        let team = level.rt.client_team(0).wire();
         let ours: PlayerState2 = level.wire_playerstate(0, team).unwrap();
         let culled = level.prepare_cull(
             world.iter().map(|(n, (e, b))| (*n, e, *b)),
             level.level_time(),
         );
         let (ents, archived) = level.snapshot_entities(&culled, 0, &ours);
-        let team = level.rt.client_team(1);
+        let team = level.rt.client_team(1).wire();
         let shooter_ps = level.wire_playerstate(1, team).unwrap();
         level.archive_frame(Some(&world), &live);
         let row = format!("serverTime {t}");

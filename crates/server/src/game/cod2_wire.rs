@@ -377,7 +377,7 @@ impl Cod2Level {
     /// and attachments as its end frame left them.
     pub fn client_state(&mut self, slot: usize) -> ClientState2 {
         let mut cs = bare_client_state(slot, self.rt.host.client_name(slot));
-        cs.f[cs!("team")] = self.rt.client_team(slot) as u32;
+        cs.f[cs!("team")] = self.rt.client_team(slot).wire() as u32;
         cs.f[cs!("modelindex")] = self.rt.client_model_index(slot) as u32;
         let models = cs!(6 "attachModelIndex");
         let tags = cs!(6 "attachTagIndex");
@@ -494,7 +494,7 @@ impl Cod2Level {
             }) && roster.iter().any(|cs| cs.number as usize == slot);
             let archived = own
                 .then(|| {
-                    let team = self.rt.client_team(slot);
+                    let team = self.rt.client_team(slot).wire();
                     let ps = self.wire_playerstate(slot, team)?;
                     Some(std::rc::Rc::new(ArchivedPs::new(&ps, team)))
                 })
