@@ -145,7 +145,7 @@ impl Cod4Hud {
                     .eq_ignore_ascii_case(name.as_bytes())
             })
             .map(|i| self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
-            .or_else(|| self.dvars.get(name).cloned())
+            .or_else(|| self.dvars.get(&name.to_ascii_lowercase()).cloned())
     }
 
     /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,

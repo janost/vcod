@@ -184,7 +184,7 @@ pub(crate) struct Cod4Hud {
     /// read under (a capture's gamestate takes no `d`).
     cs: HashMap<u16, String>,
     level_gamestates: u32,
-    /// The server's `v` dvars.
+    /// The server's `v` dvars, by lowercased name.
     dvars: HashMap<String, String>,
     /// The level's last `v hud_drawHud` was 0 (cod4-hud.md 2.1).
     server_hides: bool,
@@ -343,6 +343,7 @@ impl Cod4Hud {
                     for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
                         self.server_hides = vcod_common::text::atoi(v) == 0;
                     }
+                    let d = d.into_iter().map(|(k, v)| (k.to_ascii_lowercase(), v));
                     self.dvars.extend(d);
                 }
                 // `G` and `H` (`iw3mp.exe` 0x44c38a, 0x44c3ac): what the

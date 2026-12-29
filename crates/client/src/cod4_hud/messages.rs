@@ -539,7 +539,7 @@ mod tests {
         let mut most = 0;
         let mut textures = std::collections::BTreeSet::new();
         let mut dead_maps = Vec::new();
-        let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
+        let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let dead = (s.client().snapshots.last()).is_some_and(|x| {
                 x.ps.word(vcod_cod4::ps_word!("pm_type")) >= vcod_cod4::net::flags::PM_DEAD
             });
@@ -596,6 +596,10 @@ mod tests {
                 "{textures:?}"
             );
         }
+        // The name in another case (cod4-hud.md 2).
+        s.add_command_for_test("v cg_objectivetext hunt");
+        hud.update(&mut s, &[], 0, (1280.0, 960.0));
+        assert_eq!(hud.gametype_strings(&s).2, "hunt", "v cg_objectivetext");
     }
 
     /// cod4-hud.md 11 and 17.2: over the killer's view, on every frame of the killcam and never
