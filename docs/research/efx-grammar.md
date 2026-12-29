@@ -137,7 +137,7 @@ Top-level `flags`, 11 tokens:
 | Token | Count | Meaning |
 |---|---|---|
 | `orgOnCylinder` | 214 | spawn point on a cylinder from `radius` and `height` (R6) |
-| `axisFromSphere` | 207 | INFERRED from the name: launch direction radial from the sphere or cylinder point |
+| `axisFromSphere` | 207 | the element's frame turns to the direction of its offset on the sphere or cylinder, and `velocity`, `acceleration` and `origin2` are read in that frame. VERIFIED (the decompilation, 0x494050) |
 | `evenDistribution` | 91 | read only by the effect runner's delay draw (R6); CoD1 and CoD2 spread delays by it (`fx::sim`) |
 | `rgbComponentInterpolation` | 72 | INFERRED from the name: R, G and B interpolate independently |
 | `orgOnSphere` | 53 | spawn point on a sphere from `radius` (R6) |
@@ -348,7 +348,13 @@ v3 = origin + left - up
 
 So `size` is a half-extent and the sprite spans `2 * size`. `size2` is the vertical half-extent; with `nonUniformScale` off the particle constructor FUN_0049f360 @ 0x49f360 copies the `size` curve into the `size2` slots and the sprite is square.
 
-The `Cylinder` primitive (FUN_00511350 @ 0x511350) uses the same two values as ring radii: `size2` at `origin`, `size` at `oldorigin`.
+The `Cylinder` primitive (FUN_00511350 @ 0x511350) uses the same two values as ring radii: `size2` at `origin`, `size` at `oldorigin`. VERIFIED (the instructions):
+
+- `CCylinder::Update` (0x48f820) sets `oldorigin = origin + axis0 * length` each frame, `axis0` the play's forward axis. Its constructor (0x49ffb0) takes `size2` as it is, with or without `nonUniformScale`.
+- The two rings are joined by `n` quads: `n = round(32 (1 - fov / 90 * d / 1024))` in 8..32, `d` from the eye to the middle. The point at `u = k / n` is `r (sin(2 pi u) right + cos(2 pi u) up)` off `MakeNormalVectors` of `origin - oldorigin`. The image's `v` is 1 at `origin` and 0 at `oldorigin`.
+- CoD2's `RB_TessEntity` case 9 draws the same strip. No stock CoD2 file has a `Cylinder`.
+
+vcod: `fx::sim::push_ring`, `fov` at the stock 80.
 
 ### `nonUniformScale` and `size2`, in detail
 
@@ -413,11 +419,13 @@ vcod: `fx::sim::push_quads` and `Lay`, `Emitter::cod4` for CoD4.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 
-From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0xf0, `height` at +0x10c/+0x110, `radius` at +0x114/+0x118, `spawnFlags` at +0xbc):
+From the spawner FUN_00494050 @ 0x494050 (template `origin` ranges at +0xdc..+0xf0, `radius` at +0x10c/+0x110, `height` at +0x114/+0x118 (their parsers 0x49b850 and 0x49b8a0), `spawnFlags` at +0xbc):
 
 - The sampled `origin` is rotated into the emitter's axis frame (`origin.x*axis0 + origin.y*axis1 + origin.z*axis2`).
 - `cheapOrgCalc` (0x100) skips that rotation and uses the sample as world offsets.
-- `orgOnSphere` (0x1) places the point on a sphere from `radius`; `orgOnCylinder` (0x4) from `radius` and `height`. Only these two flags read `radius`/`height`, so a `Tail` that sets them without either (`fx/tagged/tracers.efx`) ignores both.
+- `orgOnCylinder` (0x4): `(rand - 0.5) * height * axis0 + radius * axis1`, turned round `axis0` by `rand * 360` degrees (0x42df30), so the cylinder stands along the play's direction. VERIFIED (the decompilation; CoD2's `FX_CalcOriginAndAxis`, Mac 0x59856, is the same).
+- `orgOnSphere` (0x1): `(radius sin b sin a, radius sin b cos a, height cos b)` in the world's axes, `a` even over 360 degrees and `b` even over 180, so the points crowd at the poles, and without a `height` key (1.0) a `radius` alone is a flat disc. VERIFIED (the same two).
+- Only these two flags read `radius`/`height`, so a `Tail` that sets them without either (`fx/tagged/tracers.efx`) ignores both. vcod: `fx::sim::spawn_offset`.
 - `absoluteVel` (0x400) and `absoluteAccel` (0x800) keep the sampled velocity and acceleration in world space instead of the emitter frame.
 - `evenDistribution` (0x2000): VERIFIED, the spawner 0x494050..0x49709d never tests it; its nine `+0xbc` loads test 0x10, 0x1, 0x2, 0x400, 0x800, 0x10/0x40 and 0x4000, and its one byte test of 0x20 (0x494f2a) is `traceImpactFx`. The parser ORs it at 0x49c0a3..0x49c0b5 (string 0x559a58).
 - VERIFIED, the runner 0x493870 is its only reader: `count` (+0x54/+0x58) is `ftol(min)` when min equals max, else `ftol(flrand(min, max) + 0.5)` (0x493a25..0x493a61). With 0x2000 set, `step = |delay.max - delay.min| / (float)count` (0x493a6b..0x493aa2) and instance `i` (0-based) waits `ftol(i * step)` ms (0x493ac6..0x493ae8): from 0, `delay.min` never added. Without it the delay is `min`, or `min + (max - min) * r / 32768` with `r` the LCG's draw `>> 17` (0x493aea..0x493b56, 0x568f28). INFERRED: 0x538be0, `_ftol2`'s shape, truncates. The other `test dh, 0x20` in the fx code (0x48f4fa) reads the instance flags at +0x18, not `spawnFlags`.
@@ -601,10 +609,9 @@ The cgame plays a script effect through one of three syscalls, dispatched at 0x4
 
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` only on `Tail`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` on `Tail` and `Cylinder`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
 
 Not implemented:
 
 - `electricity`.
-- `Cylinder` as a ring; it draws as a camera-facing sprite.
 - `org2fromTrace`, `org2isOffset` and `cheapOrg2Calc`.

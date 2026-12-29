@@ -181,8 +181,7 @@ enum Behavior {
     NoOp,
 }
 
-/// `Cylinder` draws as a camera-facing sprite. [`Lay`] turns a `Line` and an
-/// `OrientedParticle`.
+/// [`Lay`] turns the sprites that do not face the camera.
 fn classify(kind: &Kind) -> Behavior {
     match kind {
         // CoD2's `Cloud` lives as a sprite does and draws through
@@ -209,6 +208,10 @@ enum Lay {
     To(Vec3),
     /// An `OrientedParticle`: flat across this normal.
     Across(Vec3),
+    /// A CoD4 oriented sprite: along its frame's axes 1 and 2 (iw3mp.exe 0x497c10).
+    In(PoseFrame),
+    /// A `Cylinder`: a ring round this axis at each end of its length.
+    Round(Vec3),
 }
 
 impl Lay {
@@ -217,6 +220,8 @@ impl Lay {
             Lay::View => Lay::View,
             Lay::To(p) => Lay::To(point(p)),
             Lay::Across(n) => Lay::Across(dir(n)),
+            Lay::In(f) => Lay::In(PoseFrame::Axes(f.axes(dir))),
+            Lay::Round(n) => Lay::Round(dir(n)),
         }
     }
 }
@@ -518,7 +523,8 @@ struct Cod4Pose {
     at_rest: u8,
 }
 
-/// [`Cod4Pose`]'s frame, bolt-local on a bolted element.
+/// A CoD4 element's frame, bolt-local on a bolted one.
+#[derive(Clone, Copy)]
 enum PoseFrame {
     Axes([Vec3; 3]),
     /// Run bits 0xc0: built each draw on the spawn offset's direction.
@@ -526,6 +532,15 @@ enum PoseFrame {
         dir: Vec3,
         sphere: bool,
     },
+}
+
+impl PoseFrame {
+    fn axes(self, rotate: impl Fn(Vec3) -> Vec3) -> [Vec3; 3] {
+        match self {
+            PoseFrame::Axes(a) => a.map(rotate),
+            PoseFrame::Offset { dir, sphere } => offset_frame(rotate(dir), sphere),
+        }
+    }
 }
 
 /// The ms 0x497c40 turns a CoD4 model element's angles by: its elapsed
@@ -760,25 +775,35 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// orgOnSphere / orgOnCylinder placement (grammar doc R6); otherwise `base`.
-fn distribute_origin(rng: &mut Rng, em: &Emitter, base: Vec3) -> Vec3 {
-    use std::f32::consts::TAU;
+/// The `orgOnSphere` or `orgOnCylinder` offset (grammar doc R6), the cylinder round the play's
+/// forward axis; else none.
+fn spawn_offset(rng: &mut Rng, em: &Emitter, (f, a1, a2): (Vec3, Vec3, Vec3)) -> Vec3 {
+    use std::f32::consts::{PI, TAU};
     if em.spawn_flags & spawn::ORG_ON_SPHERE != 0 {
         let radius = sample_r1(rng, em.radius);
-        let theta = rng.next_f32() * TAU;
-        // Uniform on the unit sphere: cos(phi) uniform in [-1, 1].
-        let cos_phi = 1.0 - 2.0 * rng.next_f32();
-        let sin_phi = (1.0 - cos_phi * cos_phi).max(0.0).sqrt();
-        let dir = Vec3::new(sin_phi * theta.cos(), sin_phi * theta.sin(), cos_phi);
-        base + dir * radius
+        let (s, c) = (rng.next_f32() * TAU).sin_cos();
+        if em.cod4 {
+            // Uniform on the sphere (iw3mp.exe 0x49f8e0).
+            let z = 1.0 - 2.0 * rng.next_f32();
+            let r = (1.0 - z * z).max(0.0).sqrt();
+            return Vec3::new(r * c, r * s, z) * radius;
+        }
+        // An even angle from the pole, and `height` on z (CoDMP.exe 0x494050).
+        let height = sample_r1(rng, em.height);
+        let (r, z) = (rng.next_f32() * PI).sin_cos();
+        Vec3::new(radius * r * c, radius * r * s, height * z)
     } else if em.spawn_flags & spawn::ORG_ON_CYLINDER != 0 {
         let radius = sample_r1(rng, em.radius);
         let height = sample_r1(rng, em.height);
-        let theta = rng.next_f32() * TAU;
-        let z = rng.range(-height * 0.5, height * 0.5);
-        base + Vec3::new(radius * theta.cos(), radius * theta.sin(), z)
+        let (s, c) = (rng.next_f32() * TAU).sin_cos();
+        // CoD4's height runs from the play's point (iw3mp.exe 0x4a5bad), the others' round it.
+        let along = match em.cod4 {
+            true => height,
+            false => rng.range(-0.5, 0.5) * height,
+        };
+        f * along + (a1 * c + a2 * s) * radius
     } else {
-        base
+        Vec3::ZERO
     }
 }
 
@@ -911,7 +936,8 @@ fn element_origin(
         offset = offset.x * x + offset.y * y + offset.z * z;
     }
     let center = spawn_pos(at) + offset;
-    (center, distribute_origin(rng, em, center))
+    let axes = frame.unwrap_or(UP_AXIS);
+    (center, center + spawn_offset(rng, em, axes))
 }
 
 fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) {
@@ -1047,38 +1073,49 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             continue;
         }
 
-        let mut vel = sample_r3(rng, em.velocity);
-        let mut accel = sample_r3(rng, em.accel);
-        // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
-        // vector world-space (grammar doc R6).
         let frame = spawn_frame(at);
-        if let Some((x, y, z)) = frame {
-            if em.flags & attr::ABSOLUTE_VEL == 0 {
-                vel = vel.x * x + vel.y * y + vel.z * z;
-            }
-            if em.flags & attr::ABSOLUTE_VEL2 == 0 {
-                accel = accel.x * x + accel.y * y + accel.z * z;
-            }
-        }
-
         let (center, base) = element_origin(rng, em, at, frame);
-
-        // axisFromSphere: velocity points radially out from the spawn center,
-        // magnitude kept. Without orgOnSphere/orgOnCylinder, base == center.
+        // axisFromSphere: the frame turns to the way the spread took the element.
         let mut axes = frame.unwrap_or(UP_AXIS);
         if em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0
             && let Some(radial) = (base - center).try_normalize()
         {
-            vel = radial * vel.length();
             axes = spread_axes(em.spawn_flags, radial);
         }
+        // The absoluteVel and absoluteAccel spawnFlags (not flags) keep a
+        // vector world-space (grammar doc R6).
+        let turned = |v: Vec3| v.x * axes.0 + v.y * axes.1 + v.z * axes.2;
+        let mut vel = sample_r3(rng, em.velocity);
+        if em.flags & attr::ABSOLUTE_VEL == 0 {
+            vel = turned(vel);
+        }
+        let mut accel = sample_r3(rng, em.accel);
+        if em.flags & attr::ABSOLUTE_VEL2 == 0 {
+            accel = turned(accel);
+        }
+        let pose = em.cod4_frame.map(|run| match run {
+            efx::Cod4Frame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
+            // a bolted element turns with the tag as it stands
+            efx::Cod4Frame::Effect => PoseFrame::Axes(match (frame, bolt) {
+                (Some((x, y, z)), None) => [x, y, z],
+                _ => [Vec3::X, Vec3::Y, Vec3::Z],
+            }),
+            efx::Cod4Frame::Offset { sphere } => PoseFrame::Offset {
+                dir: match bolt {
+                    Some((_, f)) => f.unrotate(base - center),
+                    None => base - center,
+                },
+                sphere,
+            },
+        });
         let mut lay = match em.kind {
             // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
             Kind::Line => {
                 let end = sample_r3(rng, em.origin2);
-                Lay::To(spawn_pos(at) + end.x * axes.0 + end.y * axes.1 + end.z * axes.2)
+                Lay::To(spawn_pos(at) + turned(end))
             }
-            Kind::OrientedParticle => Lay::Across(axes.0),
+            Kind::OrientedParticle => pose.map_or(Lay::Across(axes.0), Lay::In),
+            Kind::Cylinder => Lay::Round(axes.0),
             _ => Lay::View,
         };
 
@@ -1091,21 +1128,22 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         let rot_delta = sample_r1(rng, em.rotation_delta);
         let (size0, size1) = sample_curve(rng, &em.size);
         // The constructor copies `size` into `size2` without the flag
-        // (CoDMP.exe 0x49f360); only a sprite reads it (0x5101d0, 0x5103c0).
-        let (height0, height1) = if em.non_uniform_scale {
+        // (CoDMP.exe 0x49f360), but on a `Cylinder` (0x49ffb0).
+        let own_height = em.non_uniform_scale || em.kind == Kind::Cylinder;
+        let (height0, height1) = if own_height {
             sample_curve(rng, &em.size2)
         } else {
             (size0, size1)
         };
-        // `length` is a tail-only field (grammar doc R3); sprites carrying
-        // one (fx/muzzleflashes/heavy.efx) stay square.
+        // A `Tail` and a `Cylinder` have a `length` (grammar doc R3); sprites
+        // carrying one (fx/muzzleflashes/heavy.efx) stay square.
         let (len0, len1) = match sample_curve(rng, &em.length) {
-            l if behavior == Behavior::Stretch => l,
+            l if behavior == Behavior::Stretch || em.kind == Kind::Cylinder => l,
             _ => (0.0, 0.0),
         };
         let (alpha0, alpha1) = sample_curve(rng, &em.alpha);
         let (rgb0, rgb1) = sample_curve_v3(rng, &em.rgb);
-        let height = if em.non_uniform_scale {
+        let height = if own_height {
             em.size2.ramp
         } else {
             em.size.ramp
@@ -1128,7 +1166,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             let peaks = cx.peaks && !matches!(c, Ramped::Length);
             LiveRamp::sample(rng, ramps[c as usize], peaks)
         });
-        if !em.non_uniform_scale {
+        if !own_height {
             ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
         }
         // `bounce` and an `impactfx` list each turn physics on (R9).
@@ -1144,24 +1182,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             let model = pick(rng, &em.models).cloned();
             let mut angles = sample_r3(rng, em.angle);
             let angle_delta = sample_r3(rng, em.angle_delta);
-            if let Some(run) = em.cod4_model {
-                use efx::Cod4ModelFrame;
-                let effect = frame.map_or([Vec3::X, Vec3::Y, Vec3::Z], |(x, y, z)| [x, y, z]);
-                let frame = match run {
-                    Cod4ModelFrame::World => PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z]),
-                    // a bolted element turns with the tag as it stands
-                    Cod4ModelFrame::Effect if bolt.is_some() => {
-                        PoseFrame::Axes([Vec3::X, Vec3::Y, Vec3::Z])
-                    }
-                    Cod4ModelFrame::Effect => PoseFrame::Axes(effect),
-                    Cod4ModelFrame::Offset { sphere } => PoseFrame::Offset {
-                        dir: match bolt {
-                            Some((_, f)) => f.unrotate(base - center),
-                            None => base - center,
-                        },
-                        sphere,
-                    },
-                };
+            if let Some(frame) = pose {
                 return Debris {
                     model,
                     angles: Vec3::ZERO,
@@ -1861,6 +1882,35 @@ fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
 }
 
 /// A CoD2 `Cloud`, drawn by [`FxSystem::clouds`] instead of as a quad.
+/// A `Cylinder`'s sides (CoDMP.exe 0x511350): a ring of a radius round each end, the image's
+/// bottom row at the first, its columns once round.
+fn push_ring(
+    (near, near_radius): (Vec3, f32),
+    (far, far_radius): (Vec3, f32),
+    cam_pos: Vec3,
+    mut push: impl FnMut([[f32; 3]; 4], [[f32; 2]; 4]),
+) {
+    /// 32 segments close by, down to 8 at 1024 units, at the stock 80 degrees of view.
+    const FALLOFF: f32 = 80.0 / 90.0 / 1024.0;
+    let dist = ((near + far) * 0.5).distance(cam_pos);
+    let n = fguard::clamp((32.0 * (1.0 - dist * FALLOFF)).round(), 8.0, 32.0) as u32;
+    let (_, right, up) = tangent_basis((near - far).normalize_or_zero());
+    let column = |k: u32| {
+        let u = k as f32 / n as f32;
+        let (s, c) = (u * std::f32::consts::TAU).sin_cos();
+        let round = right * s + up * c;
+        let v = |p: Vec3, r: f32| (p + round * r).to_array();
+        (u, v(near, near_radius), v(far, far_radius))
+    };
+    for k in 0..n {
+        let ((u0, a0, b0), (u1, a1, b1)) = (column(k), column(k + 1));
+        push(
+            [a0, b0, b1, a1],
+            [[u0, 1.0], [u0, 0.0], [u1, 0.0], [u1, 1.0]],
+        );
+    }
+}
+
 fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
@@ -1916,6 +1966,18 @@ fn push_quads<'a>(
         // Anchored at the head, trailing `length` back along travel,
         // `2 * size` wide (grammar doc R5).
         let tail = match (lay, shape.len) {
+            (Lay::Round(axis), len) => {
+                let far = pos + axis * len.unwrap_or(0.0);
+                push_ring((pos, shape.height), (far, half), cam_pos, |verts, uvs| {
+                    out.push(FxQuad {
+                        verts,
+                        uvs,
+                        rgba: [rgb.x, rgb.y, rgb.z, alpha],
+                        shader: shader.clone(),
+                    });
+                });
+                continue;
+            }
             (Lay::To(end), _) => Some(end),
             (_, Some(len)) => Some(pos - vel.normalize_or_zero() * len),
             _ => None,
@@ -1935,6 +1997,10 @@ fn push_quads<'a>(
                 Lay::Across(normal) => {
                     let (_, left, up) = tangent_basis(normal);
                     (-left, up)
+                }
+                Lay::In(f) => {
+                    let [_, left, up] = f.axes(|v| v);
+                    (left, up)
                 }
                 _ => (cam_right, cam_up),
             };
@@ -2764,11 +2830,7 @@ impl FxSystem {
                         let life = p.life * 1000.0;
                         let ms = spin_msec((p.age(now) * 1000.0).min(life), life, c.at_rest);
                         let local = angles_to_axis_msvc((c.angles + c.rate * ms).to_array());
-                        let rotate = |v: Vec3| frame.map_or(v, |f| f.rotate(v));
-                        let f = match c.frame {
-                            PoseFrame::Axes(a) => a.map(rotate),
-                            PoseFrame::Offset { dir, sphere } => offset_frame(rotate(dir), sphere),
-                        };
+                        let f = c.frame.axes(|v| frame.map_or(v, |f| f.rotate(v)));
                         // 0x4a62f0: each axis is the angles' in the frame's
                         local.map(|a| (a[0] * f[0] + a[1] * f[1] + a[2] * f[2]) * scale)
                     }
@@ -3914,46 +3976,60 @@ mod tests {
         assert!((p.vel - Vec3::Z).length() < 1e-4, "{:?}", p.vel);
     }
 
+    /// CoDMP.exe 0x494050 and iw3mp.exe 0x4a5ab0, played off a wall that faces +y.
     #[test]
-    fn org_on_sphere_distributes_spawn_positions_on_a_sphere() {
-        let mut e = simple_emitter();
-        e.count = R1 { a: 8.0, b: 8.0 };
-        e.flags &= !ABSOLUTE;
-        e.spawn_flags = spawn::ORG_ON_SPHERE;
-        e.radius = R1 { a: 50.0, b: 50.0 };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        assert_eq!(s.counts().0, 8);
-        let positions: Vec<Vec3> = s.particles.iter().map(|p| p.pos).collect();
-        assert!(positions.windows(2).any(|w| (w[0] - w[1]).length() > 1.0));
-        for p in &positions {
-            assert!(p.length() <= 50.0 + 1e-3, "{p:?}");
-        }
+    fn a_spread_lies_round_the_play() {
+        let at = SpawnAt::Directed {
+            pos: Vec3::ZERO,
+            dir: Vec3::Y,
+        };
+        let spread = |flag: u32, cod4: bool| {
+            let mut e = still_particle();
+            e.count = R1 { a: 64.0, b: 64.0 };
+            e.spawn_flags = flag;
+            e.radius = R1 { a: 50.0, b: 50.0 };
+            e.height = R1 { a: 10.0, b: 10.0 };
+            e.cod4 = cod4;
+            let s = sys_with(e, at);
+            s.particles.iter().map(|p| p.pos).collect::<Vec<_>>()
+        };
+        let width = |p: &Vec3| Vec3::new(p.x, 0.0, p.z).length();
+        let round = spread(spawn::ORG_ON_CYLINDER, false);
+        assert!(round.iter().all(|p| (width(p) - 50.0).abs() < 1e-3));
+        assert!(round.iter().all(|p| p.y.abs() <= 5.0));
+        assert!(round.iter().any(|p| p.y < -1.0) && round.iter().any(|p| p.y > 1.0));
+        // CoD4's height starts at the play's point.
+        let round = spread(spawn::ORG_ON_CYLINDER, true);
+        assert!(round.iter().all(|p| (width(p) - 50.0).abs() < 1e-3));
+        assert!(round.iter().all(|p| (p.y - 10.0).abs() < 1e-3));
+        // The sphere stands on the world's z, `height` tall but on CoD4.
+        let ball = spread(spawn::ORG_ON_SPHERE, false);
+        let on = |p: &Vec3| (p.truncate() / 50.0).length_squared() + (p.z / 10.0).powi(2);
+        assert!(ball.iter().all(|p| (on(p) - 1.0).abs() < 1e-3));
+        assert!(ball.iter().any(|p| p.truncate().length() > 25.0));
+        let ball = spread(spawn::ORG_ON_SPHERE, true);
+        assert!(ball.iter().all(|p| (p.length() - 50.0).abs() < 1e-3));
     }
 
-    /// fx/impacts/default_hit.efx's debris: `orgOnSphere axisFromSphere`,
-    /// `velocity 700 0 0`.
+    /// fx/impacts/snowhit_large.efx's flakes: the velocity's x runs out from the centre, its z
+    /// across that (CoDMP.exe 0x494050).
     #[test]
-    fn axis_from_sphere_points_velocity_radially_outward() {
+    fn axis_from_sphere_turns_the_velocity_with_the_spread() {
         let mut e = simple_emitter();
         e.count = R1 { a: 8.0, b: 8.0 };
         e.flags &= !ABSOLUTE;
-        e.spawn_flags = spawn::ORG_ON_SPHERE | spawn::AXIS_FROM_SPHERE;
+        e.spawn_flags = spawn::ORG_ON_CYLINDER | spawn::AXIS_FROM_SPHERE;
         e.radius = R1 { a: 50.0, b: 50.0 };
-        e.velocity = R3 {
-            a: [700.0, 0.0, 0.0],
-            b: [700.0, 0.0, 0.0],
-        };
+        let v = [153.0, 0.0, 154.0];
+        e.velocity = R3 { a: v, b: v };
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         assert_eq!(s.counts().0, 8);
         for p in &s.particles {
             let radial = p.pos.normalize_or_zero(); // center is the origin
-            assert!((p.vel.length() - 700.0).abs() < 1e-2, "{:?}", p.vel);
-            assert!(
-                (p.vel.normalize_or_zero() - radial).length() < 1e-3,
-                "vel={:?} pos={:?}",
-                p.vel,
-                p.pos
-            );
+            assert!((p.vel.dot(radial) - 153.0).abs() < 1e-2, "{:?}", p.vel);
+            let across = p.vel - radial * p.vel.dot(radial);
+            assert!((across.length() - 154.0).abs() < 1e-2, "{:?}", p.vel);
+            assert!(across.z > 153.0, "{across:?}");
         }
     }
 
@@ -4137,7 +4213,7 @@ mod tests {
     /// A CoD4 model element: one `xmodel/m` of 1000 ms at angles
     /// (10, 20, 30) turning at (0, 90, 0) degrees a second, scale 2, its
     /// frame `run`.
-    fn cod4_model(run: efx::Cod4ModelFrame) -> Effect {
+    fn cod4_model(run: efx::Cod4Frame) -> Effect {
         let one = |v| R1 { a: v, b: v };
         let three = |v: [f32; 3]| R3 { a: v, b: v };
         let size = efx::Curve {
@@ -4154,7 +4230,7 @@ mod tests {
                 angle_delta: three([0.0, 90.0, 0.0]),
                 models: vec!["xmodel/m".into()],
                 size,
-                cod4_model: Some(run),
+                cod4_frame: Some(run),
                 ..Emitter::default()
             }],
         }
@@ -4168,7 +4244,7 @@ mod tests {
     /// not CoD1's per 100 ms.
     #[test]
     fn a_cod4_model_turns_by_its_angular_velocity_in_its_frame() {
-        use efx::Cod4ModelFrame;
+        use efx::Cod4Frame;
         // the effect faces +y, its left -x
         let axis = [Vec3::Y, -Vec3::X, Vec3::Z];
         let at = SpawnAt::Oriented {
@@ -4180,8 +4256,8 @@ mod tests {
             a.map(|a| (a[0] * frame[0] + a[1] * frame[1] + a[2] * frame[2]) * 2.0)
         };
         for (run, frame) in [
-            (Cod4ModelFrame::World, [Vec3::X, Vec3::Y, Vec3::Z]),
-            (Cod4ModelFrame::Effect, axis),
+            (Cod4Frame::World, [Vec3::X, Vec3::Y, Vec3::Z]),
+            (Cod4Frame::Effect, axis),
         ] {
             let mut s = FxSystem::new();
             s.spawn_effect_for_test(cod4_model(run), at, 0.0);
@@ -4206,7 +4282,7 @@ mod tests {
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
         let mut s = FxSystem::new();
-        s.spawn_effect_for_test(cod4_model(efx::Cod4ModelFrame::World), at, 0.0);
+        s.spawn_effect_for_test(cod4_model(efx::Cod4Frame::World), at, 0.0);
         // no velocity: it rests on the first update, 100 ms in
         s.step(0.1, 0.1, None);
         let rest = f32::from(at_rest_fraction(100.0, 1000.0)) * 1000.0 / 255.0;
@@ -5053,11 +5129,47 @@ mod tests {
         // the side the axis points to (0x5103c0).
         let mut e = still_particle();
         e.kind = Kind::OrientedParticle;
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
         let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
         let [a, b, ..] = q.verts.map(Vec3::from);
         assert!(q.verts.iter().all(|v| v[2].abs() < 1e-4), "{:?}", q.verts);
         assert!((b - a).cross(up_the_image(q)).z > 0.0);
+        // CoD4's lies along its frame's axes 1 and 2 (iw3mp.exe 0x497c10).
+        e.cod4 = true;
+        e.cod4_frame = Some(efx::Cod4Frame::World);
+        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
+        let [a, b, _, d] = q.verts.map(Vec3::from);
+        assert!((b - a).normalize().abs_diff_eq(Vec3::Y, 1e-4), "{a} {b}");
+        assert!((d - a).normalize().abs_diff_eq(Vec3::Z, 1e-4), "{a} {d}");
+    }
+
+    /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`.
+    #[test]
+    fn a_cylinder_is_two_rings_along_the_play() {
+        let curve = |v: f32| Curve {
+            start: R1 { a: v, b: v },
+            end: R1 { a: v, b: v },
+            ramp: Ramp::LINEAR,
+        };
+        let mut e = still_particle();
+        e.kind = Kind::Cylinder;
+        (e.size, e.size2, e.length) = (curve(5.0), curve(20.0), curve(100.0));
+        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        for (eye, sides) in [(0.0, 32), (5000.0, 8)] {
+            let q = s.build_quads(Vec3::new(eye, 0.0, 50.0), Vec3::Y, Vec3::Z, 0.0);
+            assert_eq!(q.len(), sides);
+            for (v, uv) in q.iter().flat_map(|q| q.verts.iter().zip(q.uvs)) {
+                let p = Vec3::from(*v);
+                let (z, r) = if uv[1] == 1.0 {
+                    (0.0, 20.0)
+                } else {
+                    (100.0, 5.0)
+                };
+                assert!((p.z - z).abs() < 1e-3, "{p}");
+                assert!((p.truncate().length() - r).abs() < 1e-3, "{p}");
+            }
+        }
     }
 
     /// `intensity` times 0.05, `life` ms, `radius`.
