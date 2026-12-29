@@ -154,12 +154,6 @@ fn the_team_and_class_menus_list_their_responses() {
         team.responses,
         ["axis", "allies", "autoassign", "spectator"]
     );
-    assert_eq!(team.esc.as_deref(), Some("back"));
-    let marines = &a.script_menus["changeclass_marines"];
-    let online = |d: &str| (d == "onlinegame").then(|| "1".to_string());
-    assert_eq!(marines.shown(online), "changeclass");
-    let offline = |d: &str| (d == "onlinegame").then(|| "0".to_string());
-    assert_eq!(marines.shown(offline), "changeclass_offline");
     let class = &a.script_menus["changeclass"];
     assert_eq!(
         &class.responses[..5],

@@ -76,7 +76,6 @@ pub struct OpenMenu {
     pub name: String,
     pub slot: u16,
     pub responses: Vec<String>,
-    pub esc: Option<String>,
     /// The drawn menu; `None` for one known by its responses alone.
     pub layout: Option<Arc<Layout>>,
     /// The focused item (`WINDOW_HASFOCUS`).
@@ -520,7 +519,7 @@ impl ScriptMenus {
     }
 
     /// `Menus_OpenByName` at `slot`, else its own configstring slot. A menu without a layout opens
-    /// the one its `opens` name, the fallback's redirect.
+    /// its `redirect`.
     fn open_menu(
         &mut self,
         name: &str,
@@ -547,7 +546,6 @@ impl ScriptMenus {
             name: def.name.clone(),
             slot,
             responses: def.responses.clone(),
-            esc: def.esc.clone(),
             over: vec![false; layout.as_ref().map_or(0, |l| l.items.len())],
             layout: layout.clone(),
             focus: None,
@@ -558,11 +556,9 @@ impl ScriptMenus {
         match layout {
             Some(l) => self.run(&def.name, &l.on_open, gs, out, depth),
             None => {
-                let shown = def.shown(|d| self.dvar(d)).to_string();
-                if !shown.eq_ignore_ascii_case(&def.name) {
-                    // The fallback's redirect stands in for its menu.
+                if let Some(menu) = &def.redirect {
                     self.open = None;
-                    self.open_menu(&shown, None, gs, out, depth + 1);
+                    self.open_menu(menu, None, gs, out, depth + 1);
                 }
             }
         }
@@ -641,7 +637,7 @@ impl ScriptMenus {
         self.answer(&r, gs)
     }
 
-    /// A drawn menu runs its `onEsc`; one without a layout answers its `onEsc` response and closes.
+    /// A drawn menu runs its `onEsc`; one without a layout answers the stock menus' and closes.
     pub fn escape(&mut self, gs: &Gamestate) -> Vec<String> {
         let Some(open) = self.open.as_ref() else {
             return Vec::new();
@@ -652,13 +648,7 @@ impl ScriptMenus {
             self.run(&name, &cmds, gs, &mut out, 0);
             return out;
         }
-        match open.esc.clone() {
-            Some(r) => self.answer(&r, gs).into_iter().collect(),
-            None => {
-                self.close();
-                Vec::new()
-            }
-        }
+        self.answer("back", gs).into_iter().collect()
     }
 
     /// `Menu_HandleKey`; false when the menu does nothing with the key.
@@ -1385,15 +1375,11 @@ pub(crate) fn script_response(gs: &Gamestate, menu: &str, response: &str) -> Opt
 /// The stock team and class menus' responses as `common_mp`'s menus give them, for a session whose
 /// zones are not loaded (the headless probe).
 pub fn fallback() -> HashMap<String, ScriptMenu> {
-    let menu = |name: &str, responses: &[&str], opens: &[&str]| ScriptMenu {
+    let menu = |name: &str, responses: &[&str], redirect: Option<&str>| ScriptMenu {
         name: name.to_string(),
         responses: responses.iter().map(|s| s.to_string()).collect(),
-        esc: Some("back".into()),
+        redirect: redirect.map(str::to_string),
         layout: None,
-        opens: opens
-            .iter()
-            .map(|m| (Some(("onlinegame".into(), "1".into())), m.to_string()))
-            .collect(),
     };
     let classes = [
         "assault_mp,0",
@@ -1411,11 +1397,11 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
         menu(
             "team_marinesopfor",
             &["axis", "allies", "autoassign", "spectator"],
-            &[],
+            None,
         ),
-        menu("changeclass_marines", &[], &["changeclass"]),
-        menu("changeclass_opfor", &[], &["changeclass"]),
-        menu("changeclass", &classes, &[]),
+        menu("changeclass_marines", &[], Some("changeclass")),
+        menu("changeclass_opfor", &[], Some("changeclass")),
+        menu("changeclass", &classes, None),
     ]
     .into_iter()
     .map(|m| (m.name.clone(), m))
