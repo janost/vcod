@@ -1127,6 +1127,21 @@ fn water_map(sb: &mut StageBuf, args: &[&str], sname: &str, warns: &mut WarnSet)
     v.len()
 }
 
+/// The words an image flag before a `map`'s name takes after itself, `None` for a word that is no
+/// flag, in lowercase (CoDMP.exe 0x4f34ad..0x4f3626). `heightToNormal` leaves a `next` that reads
+/// as 0 to be the name (0x4f35aa..0x4f35d7).
+fn image_flag(word: &str, next: Option<&str>) -> Option<usize> {
+    match word {
+        "heighttonormal" => Some(usize::from(
+            next.and_then(float_prefix)
+                .is_some_and(|scale| scale != 0.0),
+        )),
+        "clamp" | "clampx" | "clamps" | "clampy" | "clampt" | "noopt" | "only16bit"
+        | "only32bit" | "picmip" | "nopicmip" | "mipmaps" | "nomipmaps" => Some(0),
+        _ => None,
+    }
+}
+
 fn add_image(
     sb: &mut StageBuf,
     clamp_kw: bool,
@@ -1136,24 +1151,20 @@ fn add_image(
 ) -> usize {
     let mut clamp = if clamp_kw { Clamp::BOTH } else { Clamp::NONE };
     let mut k = 0;
-    // image flags before the name (CoDMP.exe 0x4f34ad..0x4f3626)
     while let Some(m) = args.get(k).map(|t| t.to_ascii_lowercase()) {
+        let Some(words) = image_flag(&m, args.get(k + 1).copied()) else {
+            break;
+        };
         match m.as_str() {
             "clamp" => clamp = Clamp::BOTH,
             // flags 0x10 and 0x20, one axis each
             "clampx" | "clamps" => clamp.s = true,
             "clampy" | "clampt" => clamp.t = true,
             // flag 0x40 and its scale
-            "heighttonormal" => {
-                warns.note_once(sname, "heightToNormal ignored");
-                k += 1;
-            }
-            // no effect here
-            "noopt" | "only16bit" | "only32bit" | "picmip" | "nopicmip" | "mipmaps"
-            | "nomipmaps" => {}
-            _ => break,
+            "heighttonormal" => warns.note_once(sname, "heightToNormal ignored"),
+            _ => {}
         }
-        k += 1;
+        k += 1 + words;
     }
     let Some(path) = args.get(k) else { return k };
     // after `animMap <fps>` each `map` adds a frame (0x4f84c1)
@@ -1923,19 +1934,22 @@ impl ShaderLib {
 }
 
 /// The first `map`/`clampmap` image of a raw block body: lowercased, leading slash and known
-/// extension gone, `$lightmap`/`*white` skipped, the clamps and `heightToNormal` read as modifiers
-/// before the path.
+/// extension gone, `$lightmap`/`*white` skipped, the image flags read as modifiers before the path.
 fn body_image(body: &[&str]) -> Option<String> {
     let mut want = false;
-    for &tok in body.iter().filter(|&&t| t != NEWLINE) {
+    let mut skip = 0;
+    let mut words = body.iter().filter(|&&t| t != NEWLINE).peekable();
+    while let Some(tok) = words.next() {
         let t = tok.to_ascii_lowercase();
+        if skip > 0 {
+            skip -= 1;
+            continue;
+        }
         if want {
             want = false;
-            if matches!(
-                t.as_str(),
-                "clamp" | "clampx" | "clampy" | "clamps" | "clampt" | "heighttonormal"
-            ) {
+            if let Some(n) = image_flag(&t, words.peek().map(|w| **w)) {
                 want = true;
+                skip = n;
             } else if !t.starts_with(['$', '*']) {
                 let stripped = [".tga", ".jpg", ".dds"]
                     .iter()
@@ -3023,6 +3037,18 @@ textures/x/modifiers
 		map clamp textures/x/clamped.tga
 	}
 }
+textures/x/nopicmip_mod
+{
+	{
+		map noPicMip textures/x/sharp.tga
+	}
+}
+textures/x/height_mod
+{
+	{
+		map heightToNormal 4 textures/x/height
+	}
+}
 textures/x/clampy_mod
 {
 	{
@@ -3060,8 +3086,22 @@ textures/x/dds_ref
         // $lightmap first: the lookup falls through to the real image
         assert_eq!(img("textures/x/lightmap_first"), "textures/x/other");
         assert_eq!(img("textures/x/modifiers"), "textures/x/clamped");
+        let flagged = img("textures/x/nopicmip_mod");
+        assert_eq!(flagged, "textures/x/sharp", "a flag other than a clamp");
+        let flagged = img("textures/x/height_mod");
+        assert_eq!(flagged, "textures/x/height", "heightToNormal's number");
         assert_eq!(img("textures/x/clampy_mod"), "textures/x/vert");
-        assert_eq!(img("textures/x/star_builtin"), "textures/x/bump");
+        let flagged = img("textures/x/star_builtin");
+        assert_eq!(
+            flagged, "textures/x/bump",
+            "heightToNormal without a number"
+        );
+        let stage = &s.get("textures/x/star_builtin").unwrap().stages[1];
+        let want = ImageRef::Path("textures/x/bump".into());
+        assert_eq!(
+            stage.bundles[0].image, want,
+            "the stage reads the same name"
+        );
         assert_eq!(img("textures/x/jpg_ref"), "textures/x/window@pane");
         assert_eq!(img("textures/x/dds_ref"), "textures/x/detail");
     }
