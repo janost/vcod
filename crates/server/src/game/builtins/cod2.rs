@@ -12,6 +12,7 @@ use vcod_common::{clipmap, x87};
 use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 use super::client::client_receiver;
+use super::entity::entity_receiver;
 use super::precache::before_any_wait;
 use super::{Builtin, Recv, Ret};
 
@@ -56,7 +57,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getweaponmodel", get_weapon_model),
     ("mapexists", map_exists),
     ("ambientstop", super::env::ambient_stop),
-    ("reset", super::hud::reset),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
     ("playsound", play_sound),
@@ -979,7 +979,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
     let fatal = !v.dead && v.health - damage <= 0;
     v.health = (v.health - damage).max(-999);
     if let Some(r) = recv {
-        let event = cx.intern_folded("damage");
+        let event = cx.intern_exact("damage");
         cx.notify(
             r,
             event,
@@ -1015,7 +1015,7 @@ fn finish_player_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Va
         _ => Value::Entity(world),
     };
     if let Some(r) = recv {
-        let death = cx.intern_folded("death");
+        let death = cx.intern_exact("death");
         cx.notify(r, death, vec![attacker_v]);
     }
     // `player_die` (lnxded 0x810175a): a weapon killed by an attacker on a
@@ -1164,18 +1164,17 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     };
     let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // `G_SetOrigin` from `ps.origin`, not a shot's rewound `r.currentOrigin`.
-    let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
     // `player_die` lowers `r.maxs` to 30 only after the callback; `host.die` already has.
-    let (origin, maxs, velocity) = host.cod2().clients[slot].body.map_or_else(
-        || {
-            (
-                get_vec(EsField::POS_TR_BASE),
-                host.client_box(slot).1.into(),
-                get_vec(EsField::POS_TR_DELTA),
-            )
-        },
-        |b| (b.ps_origin, b.maxs, b.velocity),
-    );
+    let (origin, maxs, velocity) = match host.cod2().clients[slot].body {
+        Some(b) => (b.ps_origin, b.maxs, b.velocity),
+        // Dead before the call: stock `tdm`'s callback waits out the frame ahead of it. The entity
+        // state's origin is truncated.
+        None => (
+            host.vec_field(cx, entity_receiver(recv)?, "origin"),
+            host.client_box(slot).1.into(),
+            crate::game::corpse::field_vec(&state, p, EsField::POS_TR_DELTA),
+        ),
+    };
     let max_velocity = match host.cvars.get("g_clonePlayerMaxVelocity") {
         "" => crate::game::cod2_corpse::MAX_VELOCITY,
         v => super::cvar::atof(v),

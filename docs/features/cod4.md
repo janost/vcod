@@ -602,7 +602,7 @@ Ranked by how much a player notices.
   `getclanname`, `getfractionstartammo`, `getmovedelta`, `isvalidgametype`,
   `isweapondetonationtimed`, `mapexists`, `matchend`,
   `playrumblelooponentity`, `playrumblelooponposition`, `quitlobby`,
-  `quitparty`, `reset`, `resetspreadoverride`, `searchforonlinegames`,
+  `quitparty`, `resetspreadoverride`, `searchforonlinegames`,
   `sendleaderboards`, `setchannelvolumes`, `setentertime`, `setleftarc`,
   `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
   `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,

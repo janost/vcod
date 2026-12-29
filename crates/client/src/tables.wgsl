@@ -49,7 +49,7 @@ struct Cod2Material {
     // xy the material's detailScale
     detail_scale: vec4<f32>,
     // x: M_* switches; y: alpha test (AT_*); z: sample_image clamp flags of
-    // the colour, normal and specular maps; w: the maps with mipmaps (MIP_*)
+    // the colour, normal and specular maps; w unused
     flags: vec4<u32>,
     // a CoD4 set's envMapParms: fresnel min, max, exponent; sun specular
     // scale
@@ -112,11 +112,12 @@ struct InstanceRaw {
     light_set: u32,
     // seconds this instance's material clock runs ahead of the frame's
     time_offset: f32,
-    _pad: u32,
+    // the entity's shaderRGBA is white, not zero
+    white: u32,
 };
 
-// A handle (renderer::image_buckets::Handle) names a bucket in its high 16
-// bits and a layer in its low 16.
+// A handle (renderer::image_buckets::Handle) holds a layer in its low 16 bits, a bucket in
+// the 12 above and a row of `samplers` in the top 4.
 @group(1) @binding(0) var images: binding_array<texture_2d_array<f32>, 1024>;
 @group(1) @binding(1) var<storage, read> materials: array<MaterialRecord>;
 @group(1) @binding(2) var<storage, read> lights: array<Sun>;
@@ -131,20 +132,23 @@ struct InstanceRaw {
 @group(1) @binding(11) var grid_weights: texture_cube_array<f32>;
 @group(1) @binding(12) var model_volume: texture_3d<f32>;
 @group(1) @binding(13) var ent_volume: texture_3d<f32>;
+// texture_settings::TexSamplers::all: a row is four, by the clamped axes
+@group(1) @binding(14) var samplers: binding_array<sampler, 24>;
+// a CoD4 reflection probe's, state 0x72 (cod4-world.md 9.7): trilinear, both axes clamped
+const S_PROBE: u32 = 11u;
+
+fn bucket(h: u32) -> u32 {
+    return (h >> 16u) & 0xfffu;
+}
 
 // Samples image `h` at `uv` through `s`.
 fn img(h: u32, s: sampler, uv: vec2<f32>) -> vec4<f32> {
-    return textureSample(images[h >> 16u], s, uv, h & 0xffffu);
-}
-
-// Mip levels of the image's bucket.
-fn img_levels(h: u32) -> u32 {
-    return textureNumLevels(images[h >> 16u]);
+    return textureSample(images[bucket(h)], s, uv, h & 0xffffu);
 }
 
 // Image `h`'s size at its top level.
 fn img_size(h: u32) -> vec2<u32> {
-    return textureDimensions(images[h >> 16u]);
+    return textureDimensions(images[bucket(h)]);
 }
 
 // The fixed images' handles (renderer::image_buckets' `LIGHTMAP_WEIGHTS` and

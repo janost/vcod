@@ -241,6 +241,8 @@ pub struct Frame {
     pub time: f64,
     /// The refdef's horizontal fov in degrees; the LOD pick reads it.
     pub fov_x: f32,
+    /// `view_proj`'s, and the view weapon's.
+    pub aspect: f32,
     pub cull: CullMode,
     /// Debug-HUD lines, top line first; empty when the overlay is off.
     pub hud_lines: Vec<String>,
@@ -263,6 +265,7 @@ impl Frame {
             up: crate::camera::up_hint(yaw, pitch, 0.0),
             time,
             fov_x,
+            aspect,
             cull: CullMode::On,
             hud_lines: Vec::new(),
         }
@@ -359,6 +362,8 @@ enum Target {
 pub struct Prewarmed {
     marks: BTreeSet<String>,
     sprites: BTreeSet<String>,
+    /// [`Renderer::set_fx_order`]'s names.
+    fx_order: Option<Vec<String>>,
 }
 
 /// What the loaded map brought and its last frame set, which goes whole
@@ -385,6 +390,7 @@ struct LevelState {
     frame_dlights: Vec<dlight::Dlight>,
     vis_counts: VisCounts,
     prewarmed: Prewarmed,
+    fx_order: Option<draw_list::FxOrder>,
 }
 
 pub struct Renderer {
@@ -459,6 +465,8 @@ pub struct Renderer {
     /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
     /// sun's flare (0x4e84d0); the washes still fade.
     pub(crate) draw_sun: bool,
+    /// CoD1's `r_fastsky`: the sky stage draws the sun alone (0x4e84d0).
+    pub(crate) fast_sky: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -799,7 +807,8 @@ impl Renderer {
             mapped_at_creation: false,
         });
         let shadow_off = shadows::ReceiveOff::new(&device);
-        let tex_samplers = TexSamplers::new(&device, textures.filter);
+        let tex_samplers = TexSamplers::new(&device, &textures.filter);
+        tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         let camera_bg = camera_bind_group(
@@ -1131,6 +1140,7 @@ impl Renderer {
             flare_queries,
             zfar: 0.0,
             draw_sun: true,
+            fast_sky: false,
             sky_drawn: false,
             hud,
             hud_pass,

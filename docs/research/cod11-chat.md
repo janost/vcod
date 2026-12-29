@@ -188,6 +188,14 @@ INFERRED, the draw, newest first, row `k` = -1, -2, ...:
 
 The chat sits top left, newest line lowest, in a band from y 4 to 84.
 
+VERIFIED (decompile), 1.5's draw (cgame `0x30016190`) and UO's (`0x30018770`) differ from 1.1's in three points:
+
+- They test no client info: a line draws whoever the drawn client is.
+- The strip takes the colour of the `^0`..`^9` the line opens with (trap 0x5e, UO 0x5f), white without one, times 0.25, not the viewer's team colour.
+- The whole line is one text call, white at x 8. The name has only the colours its own codes give, and no part starts at a whole-number width.
+
+VERIFIED (screenshots of one demo at 800x600): the text after the name sits a pixel further right on 1.5 and UO than on 1.1. vcod: `Chat::build` with a `team_rgb` on 1.1 alone.
+
 ### 3.3 Game and bold message windows (CoDMP.exe)
 
 VERIFIED, the cvars (0x408d70): `con_gamemessagetime` `5`, `con_boldgamemessagetime` `8` (seconds; times 1000 at 0x569090). VERIFIED, each window's record: a ring of 8 slots (start time, end time, console line), 3, 250, 250 and 500.

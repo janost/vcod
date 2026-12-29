@@ -2,11 +2,10 @@
 //! evaluated; that is `fx::sim`. Grammar and defaults: `docs/research/efx-grammar.md`.
 
 use glam::Vec3;
-use vcod_cod2::efx::{attr, spawn};
+use vcod_cod2::efx::{Group, MAX_PRIMITIVES, Value, attr, parse_tree, range, range3, spawn};
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
 use vcod_common::game::Game;
 use vcod_common::text::atoi_msvc;
-use vcod_common::text::latin1;
 
 pub struct Effect {
     pub emitters: Vec<Emitter>,
@@ -21,19 +20,20 @@ impl Asset for Effect {
         let Some(bytes) = src.read(&chained_path(path)) else {
             anyhow::bail!("not found");
         };
-        match src.game() {
-            Game::Cod2 | Game::Cod4 => crate::fx::cod2::load(src, path),
-            // CoDMP.exe 0x4930cf, CoDUOMP.exe 0x4a682d.
-            Game::Cod1 if bytes.len() >= 0xffff => Err("file too large".into()),
-            Game::Cod1 => parse(&latin1(&bytes)).inspect(|e| {
-                let unknown = e.emitters.iter().flat_map(|em| &em.unknown_keys);
-                let unknown: Vec<_> = unknown.collect();
-                if !unknown.is_empty() {
-                    log::debug!("fx {path}: unknown keys {unknown:?}");
-                }
-            }),
+        if src.game() != Game::Cod1 {
+            return crate::fx::cod2::load(src, path).map_err(anyhow::Error::msg);
         }
-        .map_err(anyhow::Error::msg)
+        // CoDMP.exe 0x4930cf, CoDUOMP.exe 0x4a682d.
+        if bytes.len() >= 0xffff {
+            anyhow::bail!("file too large");
+        }
+        let effect = parse(&bytes);
+        let unknown = effect.emitters.iter().flat_map(|em| &em.unknown_keys);
+        let unknown: Vec<_> = unknown.collect();
+        if !unknown.is_empty() {
+            log::debug!("fx {path}: unknown keys {unknown:?}");
+        }
+        Ok(effect)
     }
 }
 
@@ -51,20 +51,55 @@ pub struct R3 {
     pub b: [f32; 3],
 }
 
-/// `linear` is the one curve flag that animates; the rest (`random`,
-/// `clamp`, `wave`, `nonlinear`) hold `start` (grammar doc R3).
+/// Which part of a channel's life its `parm` marks (grammar doc R3).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RampMode {
+    #[default]
+    None,
+    /// `start` until `parm` percent of the life, then towards `end`.
+    NonLinear,
+    /// `end` reached at `parm` percent of the life.
+    Clamp,
+    /// A cosine between the two.
+    Wave,
+}
+
+/// How a channel runs from `start` to `end`: its `flags` and `parm`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ramp {
+    pub linear: bool,
+    /// Scaled by a new random share every frame.
+    pub random: bool,
+    pub mode: RampMode,
+    pub parm: R1,
+}
+
+impl Ramp {
+    /// No flags: `start` for the whole life.
+    pub const HOLD: Ramp = Ramp {
+        linear: false,
+        random: false,
+        mode: RampMode::None,
+        parm: R1 { a: 0.0, b: 0.0 },
+    };
+    pub const LINEAR: Ramp = Ramp {
+        linear: true,
+        ..Ramp::HOLD
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     pub start: R1,
     pub end: R1,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurveV3 {
     pub start: R3,
     pub end: R3,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 /// A block's keyword, as CoD1 spells it (CoD2's [`vcod_cod2::efx::Kind`]
@@ -97,7 +132,6 @@ impl Kind {
             "particle" => Kind::Particle,
             "orientedparticle" => Kind::OrientedParticle,
             "cylinder" => Kind::Cylinder,
-            "cloud" => Kind::Cloud,
             "decal" => Kind::Decal,
             "tail" => Kind::Tail,
             "line" => Kind::Line,
@@ -197,6 +231,8 @@ pub struct Emitter {
     pub radius: R1,
     pub height: R1,
     pub origin: R3, // offset from the trigger point
+    /// `Line` only: its other end, offset from the trigger point.
+    pub origin2: R3,
     pub velocity: R3,
     pub accel: R3,
     pub gravity: R1,        // units/sec^2, on z
@@ -261,6 +297,9 @@ pub struct Emitter {
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
+    /// CoD4's sprites have the image's bottom row up and at a tail's head
+    /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
+    pub cod4: bool,
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -307,6 +346,7 @@ impl Default for Emitter {
             radius: R1 { a: 1.0, b: 1.0 },
             height: R1 { a: 1.0, b: 1.0 },
             origin: zero3,
+            origin2: zero3,
             velocity: zero3,
             accel: zero3,
             gravity: zero1,
@@ -328,23 +368,23 @@ impl Default for Emitter {
             size: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             size2: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             non_uniform_scale: false,
             length: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             alpha: Curve {
                 start: R1 { a: 1.0, b: 1.0 },
                 end: R1 { a: 1.0, b: 1.0 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             rgb: CurveV3 {
                 start: R3 {
@@ -355,7 +395,7 @@ impl Default for Emitter {
                     a: [1.0; 3],
                     b: [1.0; 3],
                 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             shaders: Vec::new(),
             sounds: Vec::new(),
@@ -365,316 +405,108 @@ impl Default for Emitter {
             cod4_trail: None,
             cod4_model: None,
             cod4_phys: false,
+            cod4: false,
         }
     }
 }
 
-#[derive(Clone, Copy)]
-struct Tok<'a> {
-    line: usize,
-    text: &'a str,
+/// `sscanf("%f %f")` into `slot`, one number for both ends. A value with none, here and in [`r3`],
+/// leaves the key's default (CoDMP.exe 0x49b5f0 and its siblings).
+fn r1(slot: &mut R1, s: &str) {
+    if let Some((a, b)) = range(s) {
+        *slot = R1 { a, b };
+    }
 }
 
-/// `{ } [ ]` are tokens without whitespace round them too. Drops `//` lines:
-/// two retail files (`fx/atmosphere/rockets_altocloud.efx`,
-/// `missile_skyflash.efx`) carry one.
-fn tokenize(text: &str) -> Vec<Tok<'_>> {
-    let mut toks = Vec::new();
-    for (i, raw_line) in text.split('\n').enumerate() {
-        let line = i + 1;
-        // The corpus is CRLF throughout (grammar doc, section 0).
-        let content = raw_line.strip_suffix('\r').unwrap_or(raw_line);
-        if content.trim_start().starts_with("//") {
-            continue;
-        }
-        let mut start: Option<usize> = None;
-        for (pos, c) in content.char_indices() {
-            match c {
-                c if c.is_whitespace() => {
-                    if let Some(s) = start.take() {
-                        toks.push(Tok {
-                            line,
-                            text: &content[s..pos],
-                        });
-                    }
-                }
-                '{' | '}' | '[' | ']' => {
-                    if let Some(s) = start.take() {
-                        toks.push(Tok {
-                            line,
-                            text: &content[s..pos],
-                        });
-                    }
-                    toks.push(Tok {
-                        line,
-                        text: &content[pos..pos + c.len_utf8()],
-                    });
-                }
-                _ => {
-                    if start.is_none() {
-                        start = Some(pos);
-                    }
-                }
-            }
-        }
-        if let Some(s) = start.take() {
-            toks.push(Tok {
-                line,
-                text: &content[s..],
-            });
-        }
+/// Three numbers for both corners, or six (0x49b360).
+fn r3(slot: &mut R3, s: &str) {
+    if let Some(v) = range3(s) {
+        *slot = R3 {
+            a: v.map(|r| r.0),
+            b: v.map(|r| r.1),
+        };
     }
-    toks
 }
 
-struct Cursor<'a> {
-    toks: Vec<Tok<'a>>,
-    pos: usize,
+fn some_r1(s: &str) -> Option<R1> {
+    range(s).map(|(a, b)| R1 { a, b })
 }
 
-impl<'a> Cursor<'a> {
-    fn new(toks: Vec<Tok<'a>>) -> Self {
-        Cursor { toks, pos: 0 }
-    }
-
-    fn peek(&self) -> Option<Tok<'a>> {
-        self.toks.get(self.pos).copied()
-    }
-
-    fn next(&mut self) -> Option<Tok<'a>> {
-        let t = self.toks.get(self.pos).copied()?;
-        self.pos += 1;
-        Some(t)
-    }
-
-    fn eof_line(&self) -> usize {
-        self.toks.last().map(|t| t.line).unwrap_or(1)
-    }
-
-    /// A keyval's values sit on the key's own line throughout the corpus.
-    fn take_same_line_values(&mut self, line: usize) -> Vec<&'a str> {
-        let mut out = Vec::new();
-        while let Some(t) = self.peek() {
-            if t.line != line || matches!(t.text, "{" | "}" | "[" | "]") {
-                break;
-            }
-            out.push(t.text);
-            self.pos += 1;
-        }
-        out
-    }
-
-    /// Skip a balanced region whose opener was already consumed.
-    fn skip_balanced(&mut self, open: &str, close: &str) -> Result<(), String> {
-        let mut depth = 1u32;
-        loop {
-            match self.next() {
-                Some(t) if t.text == open => depth += 1,
-                Some(t) if t.text == close => {
-                    depth -= 1;
-                    if depth == 0 {
-                        return Ok(());
-                    }
-                }
-                Some(_) => {}
-                None => {
-                    return Err(format!(
-                        "line {}: unexpected end of input, expected '{close}'",
-                        self.eof_line()
-                    ));
-                }
-            }
+/// The keys of a curve group (0x49d040 and its siblings): a key it lacks
+/// leaves the curve's default, which `start` and `end` share (grammar doc R7).
+fn curve<T>(
+    g: &Group,
+    (start, end, ramp): (&mut T, &mut T, &mut Ramp),
+    read: fn(&mut T, &str),
+    unknown: &mut Vec<String>,
+) {
+    for (key, value) in &g.pairs {
+        let text = first(value);
+        match key.to_ascii_lowercase().as_str() {
+            "start" => read(start, text),
+            "end" => read(end, text),
+            "flags" | "flag" => curve_flags(ramp, text),
+            "parm" | "parms" => r1(&mut ramp.parm, text),
+            _ => unknown.push(key.clone()),
         }
     }
 }
 
-fn parse_f32(s: &str, line: usize) -> Result<f32, String> {
-    vcod_common::text::float_prefix(s).ok_or_else(|| format!("line {line}: invalid number '{s}'"))
+/// A curve's flag words (CoDMP.exe 0x49b3e0): each ORs its bits in, `clamp`'s are `nonlinear`'s and
+/// `wave`'s together, and a line with any other word sets none.
+fn curve_flags(ramp: &mut Ramp, text: &str) {
+    let mut to = *ramp;
+    let mut nonlinear = matches!(ramp.mode, RampMode::NonLinear | RampMode::Clamp);
+    let mut wave = matches!(ramp.mode, RampMode::Wave | RampMode::Clamp);
+    for w in text.split_ascii_whitespace().take(MAX_CURVE_FLAGS) {
+        match w.to_ascii_lowercase().as_str() {
+            "linear" => to.linear = true,
+            "random" => to.random = true,
+            "nonlinear" => nonlinear = true,
+            "wave" => wave = true,
+            "clamp" => (nonlinear, wave) = (true, true),
+            _ => return,
+        }
+    }
+    to.mode = match (nonlinear, wave) {
+        (true, true) => RampMode::Clamp,
+        (true, false) => RampMode::NonLinear,
+        (false, true) => RampMode::Wave,
+        (false, false) => RampMode::None,
+    };
+    *ramp = to;
 }
 
-fn parse_f32_list(vals: &[&str], line: usize) -> Result<Vec<f32>, String> {
-    vals.iter().map(|s| parse_f32(s, line)).collect()
-}
+/// How many words `sscanf` reads of a block's `flags` (0x49bb30, 0x49be30) and a curve's
+/// (0x49b3e0).
+const MAX_FLAGS: usize = 7;
+const MAX_CURVE_FLAGS: usize = 4;
 
-fn r1_from_values(v: &[f32], line: usize) -> Result<R1, String> {
+/// What a value key reads: its line, or the first entry of a list.
+fn first(v: &Value) -> &str {
     match v {
-        [a] => Ok(R1 { a: *a, b: *a }),
-        [a, b] => Ok(R1 { a: *a, b: *b }),
-        _ => Err(format!(
-            "line {line}: expected 1 or 2 numbers, got {}",
-            v.len()
-        )),
+        Value::Text(t) => t,
+        Value::List(items) => items.first().map_or("", String::as_str),
     }
 }
 
-fn r3_from_values(v: &[f32], line: usize) -> Result<R3, String> {
-    match v {
-        [x, y, z] => Ok(R3 {
-            a: [*x, *y, *z],
-            b: [*x, *y, *z],
-        }),
-        [x0, y0, z0, x1, y1, z1] => Ok(R3 {
-            a: [*x0, *y0, *z0],
-            b: [*x1, *y1, *z1],
-        }),
-        _ => Err(format!(
-            "line {line}: expected 3 or 6 numbers, got {}",
-            v.len()
-        )),
-    }
-}
-
-fn r1_from_tokens(vals: &[&str], line: usize) -> Result<R1, String> {
-    r1_from_values(&parse_f32_list(vals, line)?, line)
-}
-
-fn r3_from_tokens(vals: &[&str], line: usize) -> Result<R3, String> {
-    r3_from_values(&parse_f32_list(vals, line)?, line)
-}
-
-/// `cullrange` is arity 1 throughout the corpus (grammar doc, section 2a).
-fn scalar_from_tokens(vals: &[&str], line: usize) -> Result<f32, String> {
-    match vals {
-        [a] => parse_f32(a, line),
-        _ => Err(format!(
-            "line {line}: expected exactly 1 number, got {}",
-            vals.len()
-        )),
-    }
-}
-
-/// Curve sub-block contents before `start`/`end` are folded into `R1`/`R3`.
-#[derive(Default)]
-struct CurveRaw {
-    start: Option<Vec<f32>>,
-    end: Option<Vec<f32>>,
-    linear: bool,
-}
-
-/// Parse a curve sub-block body after its `{`, through its `}`.
-fn parse_curve_body(p: &mut Cursor, em: &mut Emitter) -> Result<CurveRaw, String> {
-    let mut raw = CurveRaw::default();
-    loop {
-        let key_tok = p.next().ok_or_else(|| {
-            format!(
-                "line {}: unexpected end of input, expected '}}'",
-                p.eof_line()
-            )
-        })?;
-        if key_tok.text == "}" {
-            return Ok(raw);
-        }
-        let key = key_tok.text;
-        let line = key_tok.line;
-        match p.peek().map(|t| t.text) {
-            Some("{") => {
-                p.next();
-                p.skip_balanced("{", "}")?;
-                em.unknown_keys.push(key.to_string());
-            }
-            Some("[") => {
-                p.next();
-                p.skip_balanced("[", "]")?;
-                em.unknown_keys.push(key.to_string());
-            }
-            _ => {
-                let vals = p.take_same_line_values(line);
-                match key.to_ascii_lowercase().as_str() {
-                    "start" => raw.start = Some(parse_f32_list(&vals, line)?),
-                    "end" => raw.end = Some(parse_f32_list(&vals, line)?),
-                    "flags" | "flag" => {
-                        raw.linear = vals.iter().any(|v| v.eq_ignore_ascii_case("linear"))
-                    }
-                    "parm" | "parms" => {} // wave-mode parameters, not modeled
-                    _ => em.unknown_keys.push(key.to_string()),
-                }
-            }
-        }
-    }
-}
-
-/// The engine shares one default per curve between `start` and `end` (grammar
-/// doc R7), so a `linear` curve with no `end` ramps to the default, not to
-/// `start`.
-fn curve_from_raw(raw: CurveRaw, missing_default: f32, line: usize) -> Result<Curve, String> {
-    let fallback = R1 {
-        a: missing_default,
-        b: missing_default,
+/// What a list key reads: its entries, or the one value on its line.
+fn entries(v: &Value) -> impl Iterator<Item = &String> {
+    let one = match v {
+        Value::Text(t) => std::slice::from_ref(t),
+        Value::List(items) => items.as_slice(),
     };
-    let start = match raw.start {
-        Some(v) => r1_from_values(&v, line)?,
-        None => fallback,
-    };
-    let end = match raw.end {
-        Some(v) => r1_from_values(&v, line)?,
-        None => fallback,
-    };
-    Ok(Curve {
-        start,
-        end,
-        linear: raw.linear,
-    })
+    one.iter().filter(|e| !e.is_empty())
 }
 
-/// `curve_from_raw` for the 3-wide `rgb` curve.
-fn curve_v3_from_raw(
-    raw: CurveRaw,
-    missing_default: [f32; 3],
-    line: usize,
-) -> Result<CurveV3, String> {
-    let fallback = R3 {
-        a: missing_default,
-        b: missing_default,
-    };
-    let start = match raw.start {
-        Some(v) => r3_from_values(&v, line)?,
-        None => fallback,
-    };
-    let end = match raw.end {
-        Some(v) => r3_from_values(&v, line)?,
-        None => fallback,
-    };
-    Ok(CurveV3 {
-        start,
-        end,
-        linear: raw.linear,
-    })
-}
-
-fn dispatch_curve(p: &mut Cursor, em: &mut Emitter, key: &str, line: usize) -> Result<(), String> {
-    let raw = parse_curve_body(p, em)?;
-    // Per-curve defaults: grammar doc, section 4.
+/// One `key value` line or list of a block (0x49d8b0). A repeated list or flag key adds to the
+/// one before.
+fn key_value(em: &mut Emitter, key: &str, value: &Value) {
+    let text = first(value);
     match key.to_ascii_lowercase().as_str() {
-        "rgb" => em.rgb = curve_v3_from_raw(raw, [1.0; 3], line)?,
-        "alpha" => em.alpha = curve_from_raw(raw, 1.0, line)?,
-        "size" | "width" => em.size = curve_from_raw(raw, 0.0, line)?,
-        "length" | "height" => em.length = curve_from_raw(raw, 0.0, line)?,
-        "size2" | "width2" => em.size2 = curve_from_raw(raw, 0.0, line)?,
-        _ => em.unknown_keys.push(key.to_string()),
-    }
-    Ok(())
-}
-
-/// A repeated list key adds to the list (CoDMP.exe 0x49c8b0 and its siblings).
-fn dispatch_list(em: &mut Emitter, key: &str, items: Vec<String>) {
-    match key.to_ascii_lowercase().as_str() {
-        "shaders" | "shader" => em.shaders.extend(items.into_iter().map(Into::into)),
-        "sounds" | "sound" => em.sounds.extend(items),
-        "models" | "model" => em.models.extend(items),
-        "impactfx" => em.impact_fx.extend(items),
-        "emitfx" => em.emit_fx.extend(items),
-        "deathfx" => em.death_fx.extend(items),
-        "playfx" => em.play_fx.extend(items),
-        _ => em.unknown_keys.push(key.to_string()),
-    }
-}
-
-fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> Result<(), String> {
-    match key.to_ascii_lowercase().as_str() {
-        "name" => em.name = Some(vals.join(" ")),
-        // A repeated key adds its tokens (0x49bb30, 0x49be30).
+        "name" => em.name = Some(text.to_string()),
         "flags" | "flag" => {
-            for &v in vals {
+            for v in text.split_ascii_whitespace().take(MAX_FLAGS) {
                 match FLAG_BITS.iter().find(|(n, _)| n.eq_ignore_ascii_case(v)) {
                     Some((_, bit)) => em.flags |= bit,
                     None => em.unknown_keys.push(v.to_string()),
@@ -682,7 +514,7 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
             }
         }
         "spawnflags" | "spawnflag" => {
-            for &v in vals {
+            for v in text.split_ascii_whitespace().take(MAX_FLAGS) {
                 match SPAWN_BITS
                     .iter()
                     .find(|(n, _, _)| n.eq_ignore_ascii_case(v))
@@ -695,82 +527,42 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
                 }
             }
         }
-        "count" => em.count = r1_from_tokens(vals, line)?,
-        "life" => em.life = r1_from_tokens(vals, line)?,
-        "delay" => em.delay = r1_from_tokens(vals, line)?,
-        "radius" => em.radius = r1_from_tokens(vals, line)?,
-        "height" => em.height = r1_from_tokens(vals, line)?,
-        "velocity" | "vel" => em.velocity = r3_from_tokens(vals, line)?,
-        "acceleration" | "accel" => em.accel = r3_from_tokens(vals, line)?,
-        "gravity" => em.gravity = r1_from_tokens(vals, line)?,
-        "rotation" => em.rotation = r1_from_tokens(vals, line)?,
-        "rotationdelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
-        "cullrange" => em.cullrange = scalar_from_tokens(vals, line)?,
-        "origin" => em.origin = r3_from_tokens(vals, line)?,
-        "angle" | "angles" => em.angle = r3_from_tokens(vals, line)?,
-        "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
-        "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
+        "count" => r1(&mut em.count, text),
+        "life" => r1(&mut em.life, text),
+        "delay" => r1(&mut em.delay, text),
+        "radius" => r1(&mut em.radius, text),
+        "height" => r1(&mut em.height, text),
+        "velocity" | "vel" => r3(&mut em.velocity, text),
+        "acceleration" | "accel" => r3(&mut em.accel, text),
+        "gravity" => r1(&mut em.gravity, text),
+        "rotation" => r1(&mut em.rotation, text),
+        "rotationdelta" => r1(&mut em.rotation_delta, text),
+        "cullrange" => em.cullrange = atoi_msvc(text) as f32,
+        "origin" => r3(&mut em.origin, text),
+        "origin2" => r3(&mut em.origin2, text),
+        "angle" | "angles" => r3(&mut em.angle, text),
+        "angledelta" => r3(&mut em.angle_delta, text),
+        "bounce" => em.bounce = some_r1(text).or(em.bounce),
         k @ ("min" | "max") => {
-            em.bbox[usize::from(k == "max")] = r3_from_tokens(vals, line)?.b.into();
-            em.flags |= attr::USE_BBOX | attr::USE_PHYSICS;
-        }
-        "intensity" => em.intensity = Some(r1_from_tokens(vals, line)?),
-        "density" => em.density = r1_from_tokens(vals, line)?,
-        "variance" => em.variance = r1_from_tokens(vals, line)?,
-        "nonuniformscale" => {
-            em.non_uniform_scale = atoi_msvc(vals.first().copied().unwrap_or("")) != 0
-        }
-        // Census keys without a field, kept out of unknown_keys.
-        "origin2" | "wind" => {}
-        // A list key also takes one value on its own line, spaces and all.
-        _ => {
-            let value = (!vals.is_empty()).then(|| vals.join(" "));
-            dispatch_list(em, key, value.into_iter().collect());
-        }
-    }
-    Ok(())
-}
-
-fn parse_block_body(p: &mut Cursor, em: &mut Emitter) -> Result<(), String> {
-    loop {
-        let key_tok = p.next().ok_or_else(|| {
-            format!(
-                "line {}: unexpected end of input, expected '}}'",
-                p.eof_line()
-            )
-        })?;
-        if key_tok.text == "}" {
-            return Ok(());
-        }
-        let key = key_tok.text;
-        let line = key_tok.line;
-        match p.peek().map(|t| t.text) {
-            Some("{") => {
-                p.next();
-                dispatch_curve(p, em, key, line)?;
-            }
-            Some("[") => {
-                p.next();
-                let mut items = Vec::new();
-                loop {
-                    let t = p.next().ok_or_else(|| {
-                        format!(
-                            "line {}: unexpected end of input, expected ']'",
-                            p.eof_line()
-                        )
-                    })?;
-                    if t.text == "]" {
-                        break;
-                    }
-                    items.push(t.text.to_string());
-                }
-                dispatch_list(em, key, items);
-            }
-            _ => {
-                let vals = p.take_same_line_values(line);
-                dispatch_keyval(em, key, &vals, line)?;
+            if let Some(v) = range3(text) {
+                em.bbox[usize::from(k == "max")] = v.map(|r| r.1).into();
+                em.flags |= attr::USE_BBOX | attr::USE_PHYSICS;
             }
         }
+        "intensity" => em.intensity = some_r1(text).or(em.intensity),
+        "density" => r1(&mut em.density, text),
+        "variance" => r1(&mut em.variance, text),
+        "nonuniformscale" => em.non_uniform_scale = atoi_msvc(text) != 0,
+        // A census key without a field, kept out of unknown_keys.
+        "wind" => {}
+        "shaders" | "shader" => (em.shaders).extend(entries(value).map(|e| e.as_str().into())),
+        "sounds" | "sound" => em.sounds.extend(entries(value).cloned()),
+        "models" | "model" => em.models.extend(entries(value).cloned()),
+        "impactfx" => em.impact_fx.extend(entries(value).cloned()),
+        "emitfx" => em.emit_fx.extend(entries(value).cloned()),
+        "deathfx" => em.death_fx.extend(entries(value).cloned()),
+        "playfx" => em.play_fx.extend(entries(value).cloned()),
+        _ => em.unknown_keys.push(key.to_string()),
     }
 }
 
@@ -782,41 +574,56 @@ pub fn chained_path(name: &str) -> String {
     format!("{stem}.efx")
 }
 
-/// Errors carry the offending line number.
-pub fn parse(text: &str) -> Result<Effect, String> {
-    let mut p = Cursor::new(tokenize(text));
-    let mut emitters = Vec::new();
-    while let Some(kind_tok) = p.next() {
-        let kind = kind_tok.text;
-        match p.next() {
-            Some(t) if t.text == "{" => {}
-            Some(t) => {
-                return Err(format!(
-                    "line {}: expected '{{' after block '{kind}', found '{}'",
-                    t.line, t.text
-                ));
-            }
-            None => {
-                return Err(format!(
-                    "line {}: expected '{{' after block '{kind}', found end of input",
-                    p.eof_line()
-                ));
-            }
-        }
-        let mut emitter = Emitter {
-            kind: Kind::parse(kind),
+/// The file as `CFxScheduler` reads it (CoDMP.exe 0x492f50..0x49341c, grammar doc R12). It
+/// refuses no text: a value it cannot read leaves the key's default, a block of an unknown kind is
+/// passed over, and a syntax error loses only what follows it.
+pub fn parse(text: &[u8]) -> Effect {
+    let (tree, _) = parse_tree(text);
+    let blocks = (tree.groups.iter())
+        .map(|g| (Kind::parse(&g.name), g))
+        .filter(|(kind, _)| *kind != Kind::Other);
+    let read = |(kind, g): (Kind, &Group)| {
+        let mut em = Emitter {
+            kind,
             ..Emitter::default()
         };
-        parse_block_body(&mut p, &mut emitter)?;
-        emitter.bbox = trace_box(emitter.flags, emitter.bbox);
-        emitters.push(emitter);
+        for (key, value) in &g.pairs {
+            key_value(&mut em, key, value);
+        }
+        let unknown = &mut em.unknown_keys;
+        for g in &g.groups {
+            let c = match g.name.to_ascii_lowercase().as_str() {
+                "rgb" => {
+                    let c = &mut em.rgb;
+                    curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r3, unknown);
+                    continue;
+                }
+                "alpha" => &mut em.alpha,
+                "size" | "width" => &mut em.size,
+                "length" | "height" => &mut em.length,
+                "size2" | "width2" => &mut em.size2,
+                _ => {
+                    unknown.push(g.name.clone());
+                    continue;
+                }
+            };
+            curve(g, (&mut c.start, &mut c.end, &mut c.ramp), r1, unknown);
+        }
+        em.bbox = trace_box(em.flags, em.bbox);
+        em
+    };
+    Effect {
+        emitters: blocks.take(MAX_PRIMITIVES).map(read).collect(),
     }
-    Ok(Effect { emitters })
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn parse(text: &str) -> Effect {
+        super::parse(text.as_bytes())
+    }
 
     // Verbatim body of fx/tagged/tracers.efx from main/pak5.pk3.
     const TRACER: &str = r#"
@@ -871,7 +678,7 @@ Tail
 
     #[test]
     fn parses_tracer_emitter() {
-        let e = parse(TRACER).unwrap();
+        let e = parse(TRACER);
         assert_eq!(e.emitters.len(), 1);
         let em = &e.emitters[0];
         assert_eq!(em.kind, Kind::Tail);
@@ -906,7 +713,7 @@ Tail
         let text = format!(
             "{TRACER}FxRunner\n{{\nrotationDelta 1\nangleDelta 1 2 3\nnonUniformScale 1\n}}\n"
         );
-        let read = |t: &str| format!("{:?}", parse(t).unwrap().emitters);
+        let read = |t: &str| format!("{:?}", parse(t).emitters);
         assert_eq!(read(&text.to_lowercase()), read(&text), "lower case");
         let upper = read(&text.to_uppercase()).to_lowercase();
         assert_eq!(upper, read(&text).to_lowercase(), "upper case");
@@ -944,14 +751,16 @@ Tail
     }
 
     #[test]
-    fn non_finite_numbers_and_a_huge_file_are_refused() {
+    fn a_non_finite_number_is_none_and_a_huge_file_is_refused() {
+        let runner = |line: &str| {
+            let e = parse(&format!("FxRunner\n{{\n\t{line}\n}}\n"));
+            (e.emitters[0].delay.a, e.emitters[0].bbox)
+        };
         for v in ["inf", "-inf", "nan", "1e39"] {
-            for key in ["delay", "min 0 0"] {
-                let text = format!("FxRunner\n{{\n\t{key}\t{v}\n}}\n");
-                assert!(parse(&text).is_err(), "{key} {v}");
-            }
+            assert_eq!(runner(&format!("delay\t{v}")), runner(""), "{v}");
+            assert_eq!(runner(&format!("min 0 0\t{v}")), runner(""), "{v}");
         }
-        assert!(parse("FxRunner\n{\n\tdelay\t1e30\n}\n").is_ok());
+        assert_eq!(runner("delay\t1e30").0, 1e30);
         let mut fs = vcod_common::pk3::Pk3Fs::empty();
         let mut found = |size: usize| {
             let text = TRACER.bytes().chain(vec![b'\n'; size]);
@@ -972,23 +781,18 @@ Tail
     #[test]
     fn non_uniform_scale_keeps_size2() {
         let text = "Particle\n{\n\tnonUniformScale\t\t1\n\tsize2\n\t{\n\t\tstart\t\t\t122\n\t\tend\t\t\t\t2\n\t\tflags\t\t\tlinear\n\t}\n}\n";
-        let em = &parse(text).unwrap().emitters[0];
+        let em = &parse(text).emitters[0];
         assert!(em.non_uniform_scale);
         assert_eq!(em.size2.start, R1 { a: 122.0, b: 122.0 });
         assert_eq!(em.size2.end, R1 { a: 2.0, b: 2.0 });
-        assert!(em.size2.linear);
-        assert!(
-            !parse("Particle\n{\n\tnonUniformScale 0\n}\n")
-                .unwrap()
-                .emitters[0]
-                .non_uniform_scale
-        );
+        assert!(em.size2.ramp.linear);
+        assert!(!parse("Particle\n{\n\tnonUniformScale 0\n}\n").emitters[0].non_uniform_scale);
     }
 
     #[test]
     fn sound_block_keeps_its_alias_list() {
         let text = "Sound\n{\n\tsounds\n\t[\n\t\tglass_break\n\t]\n}\n";
-        let e = parse(text).unwrap();
+        let e = parse(text);
         assert_eq!(e.emitters.len(), 1);
         assert_eq!(e.emitters[0].kind, Kind::Sound);
         assert_eq!(e.emitters[0].sounds, vec!["glass_break".to_string()]);
@@ -998,20 +802,20 @@ Tail
     #[test]
     fn two_particle_blocks_parse_as_two_emitters() {
         let two = format!("{TRACER}\n{TRACER}");
-        assert_eq!(parse(&two).unwrap().emitters.len(), 2);
+        assert_eq!(parse(&two).emitters.len(), 2);
     }
 
     #[test]
     fn an_absent_life_reads_one_millisecond() {
         let s = TRACER.replace("life\t\t\t\t3700 4300", "");
-        let e = parse(&s).unwrap();
+        let e = parse(&s);
         assert_eq!(e.emitters[0].life, R1 { a: 1.0, b: 1.0 });
     }
 
     #[test]
     fn unknown_key_is_recorded_not_fatal() {
         let s = TRACER.replace("radius\t\t\t\t45 55", "frobnicate 1 2 3");
-        let e = parse(&s).unwrap();
+        let e = parse(&s);
         assert!(
             e.emitters[0]
                 .unknown_keys
@@ -1022,7 +826,7 @@ Tail
     #[test]
     fn chained_lists_and_emit_spacing_parse() {
         let text = "Emitter\n{\n\tflags\temitFx\n\tdensity\t4\n\tvariance\t1 5\n\temitfx\n\t[\n\t\tfx/smoke/a\n\t\tfx/smoke/b\n\t]\n\tdeathfx\n\t[\n\t\tfx/c\n\t]\n}\nFxRunner\n{\n\tplayfx\n\t[\n\t\tfx/d\n\t]\n}\n";
-        let e = parse(text).unwrap();
+        let e = parse(text);
         let em = &e.emitters[0];
         assert_eq!(em.emit_fx, vec!["fx/smoke/a", "fx/smoke/b"]);
         assert_eq!(em.death_fx, vec!["fx/c"]);
@@ -1033,10 +837,72 @@ Tail
         assert_eq!(chained_path("fx/d.efx"), "fx/d.efx");
     }
 
+    /// `sscanf` over `GetToken`'s words (grammar doc R12), in the shapes mods write.
     #[test]
-    fn unbalanced_brace_is_an_error_with_line() {
-        let s = TRACER.replacen('}', "", 1);
-        assert!(parse(&s).is_err());
+    fn a_loose_line_reads_as_retail_reads_it() {
+        let read = |b: &str| {
+            let text = format!("/*---- a banner\nof two lines ----*/\nParticle\n{{\n{b}\n}}\n");
+            let e = parse(&text);
+            assert_eq!(e.emitters.len(), 1, "{b:?}");
+            format!("{:?}", e.emitters)
+        };
+        for (loose, plain) in [
+            ("radius 6 12 //4 8", "radius 6 12"),
+            ("radius 6 12//4 8", "radius 6 12"),
+            ("radius 6 /*8*/", "radius 6"),
+            ("origin 8 0 0\t//ZYX lol", "origin 8 0 0"),
+            ("rotationDelta 5 5 5", "rotationDelta 5 5"),
+            ("velocity 1 2 3 4 5 6 7", "velocity 1 2 3 4 5 6"),
+            ("velocity 1 2 3 4 5", ""),
+            ("velocity 1 2", ""),
+            ("life 5 x", "life 5"),
+            ("life 5x 6", "life 5"),
+            ("life x 5", ""),
+            ("cullrange 12.7 5", "cullrange 12"),
+            ("cullrange x\nlife 5", "life 5"),
+            ("size\n{\nend 1 2 3 //4\n}", "size\n{\nend 1 2\n}"),
+            ("size //4\n{\nend 1\n}", "size\n{\nend 1\n}"),
+            (
+                "size\n{\nflags linear\nflags random wave\nflags nonlinear\nflags wave x\n}",
+                "size\n{\nflags linear random clamp\n}",
+            ),
+            ("shaders\n[\n//gfx/a\ngfx/b\t//c\n]", "shaders\n[\ngfx/b\n]"),
+            ("life [\n5\n6\n]", "life 5"),
+            // A key alone on its line takes the next line as its value.
+            ("name\nlife 5", "name life 5"),
+            // Trailing bytes below a space go, a space stays: this opens no group.
+            ("size { \nend 1", "size \"{ \"\nend 1"),
+        ] {
+            assert_eq!(read(loose), read(plain), "{loose:?}");
+        }
+    }
+
+    /// 0x4a2640's result goes unread (0x492f50), 0x4931b0 passes over a kind it does not know.
+    #[test]
+    fn a_syntax_error_loses_only_what_follows_it() {
+        let kinds = |text: &str| -> Vec<Kind> {
+            let e = parse(text);
+            e.emitters.into_iter().map(|em| em.kind).collect()
+        };
+        let block = "Particle\n{\nlife 5\n}\n";
+        let cases = [
+            ("Light\n{\nlife 5\n".to_string(), vec![Kind::Light]),
+            (format!("Light\n{{\n}}\n}}\n{block}"), vec![Kind::Light]),
+            (
+                format!("Light\n{{\nmodels\n[\na\n}}\n{block}"),
+                vec![Kind::Light],
+            ),
+            (
+                format!("Nonsense\n{{\n}}\ncloud\n{{\n}}\n{block}"),
+                vec![Kind::Particle],
+            ),
+            (block.repeat(25), vec![Kind::Particle; 24]),
+        ];
+        for (text, want) in cases {
+            assert_eq!(kinds(&text), want, "{text:?}");
+        }
+        let open = parse(&TRACER.replace("\n\t]\n}", ""));
+        assert_eq!(open.emitters[0].shaders.len(), 1, "a list left open");
     }
 
     #[test]
@@ -1053,8 +919,11 @@ Tail
         let mut unknown: std::collections::BTreeMap<String, usize> = Default::default();
         let mut chained = 0;
         for name in &names {
-            let text = latin1(&fs.read(name).unwrap());
-            let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let text = fs.read(name).unwrap();
+            let (tree, whole) = parse_tree(&text);
+            whole.unwrap_or_else(|e| panic!("{name}: {e}"));
+            let eff = super::parse(&text);
+            assert_eq!(eff.emitters.len(), tree.groups.len(), "{name}");
             for em in &eff.emitters {
                 for k in &em.unknown_keys {
                     *unknown.entry(k.clone()).or_default() += 1;
@@ -1079,8 +948,7 @@ Tail
     fn elements_without_shaders_are_zero_sized(fs: &vcod_common::pk3::Pk3Fs) {
         let mut seen = 0;
         for name in fs.names_with_suffix(".efx") {
-            let text = latin1(&fs.read(&name).unwrap());
-            let eff = parse(&text).unwrap_or_else(|e| panic!("{name}: {e}"));
+            let eff = super::parse(&fs.read(&name).unwrap());
             let drawn = [
                 Kind::Particle,
                 Kind::OrientedParticle,
@@ -1112,7 +980,7 @@ Tail
     #[test]
     fn a_hostile_effect_never_panics() {
         vcod_common::testing::fuzz("efx", TRACER.as_bytes(), 3000, |b| {
-            let _ = parse(&latin1(b));
+            super::parse(b);
         });
     }
 

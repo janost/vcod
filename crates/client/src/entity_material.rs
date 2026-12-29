@@ -130,6 +130,12 @@ pub fn cod4(m: &Material) -> Material {
         return m.clone();
     };
     let mut m = lit_stages(m);
+    // `cod4_model` writes glass premultiplied
+    if p.cod4.is_some_and(|c| c.glass) {
+        for (src, _) in m.stages.iter_mut().filter_map(|st| st.blend.as_mut()) {
+            *src = BlendFactor::One;
+        }
+    }
     m.probe = Some(vcod_common::material::ProbeLit {
         specular: p.specular,
         alpha: p.alpha,
@@ -169,6 +175,10 @@ fn cod2(lib: &MaterialLib, name: &str) -> Material {
         ModelLight::Probe => lit_stages(m),
         _ => m.clone(),
     };
+    if m.vertex_multiply {
+        // the world's and the props' fog stage
+        m.stages.truncate(1);
+    }
     m.entity_cull = m.cull == Cull::Back;
     m
 }
@@ -866,12 +876,13 @@ impl EntityMaterials {
                 self.warns
                     .warn_once(skin, "entity stage nextbundle image not drawn");
             }
+            let filter = sh.filter(TexSemantic::Color);
             let image = match &b0.image {
                 ImageRef::White | ImageRef::Water(_) => StageImage::Own(WHITE),
                 ImageRef::Path(p) if p.eq_ignore_ascii_case(TEXTURE_NAME) => StageImage::Skin,
                 ImageRef::Path(p) => {
                     let (nopicmip, nomipmaps) = (sh.nopicmip, sh.nomipmaps);
-                    StageImage::Own(self.own_image(
+                    let h = self.own_image(
                         device,
                         queue,
                         &mut tables.images,
@@ -880,7 +891,8 @@ impl EntityMaterials {
                         p,
                         nopicmip,
                         nomipmaps,
-                    ))
+                    );
+                    StageImage::Own(h.filtered(filter))
                 }
                 ImageRef::Lightmap => {
                     self.warns
@@ -998,17 +1010,18 @@ impl EntityMaterials {
             Some(ImageRef::Path(p)) => p.clone(),
             _ => String::new(),
         };
-        let key = [
-            path(TexSemantic::Normal),
-            path(TexSemantic::Specular),
-            path(TexSemantic::Detail),
+        let maps = [
+            TexSemantic::Normal,
+            TexSemantic::Specular,
+            TexSemantic::Detail,
         ];
-        std::array::from_fn(|k| match key[k].as_str() {
+        std::array::from_fn(|k| match path(maps[k]).as_str() {
             "" => DEFAULT_MAPS[k],
             p => {
                 let src = (fs, decoded);
                 let (nopicmip, nomipmaps) = (sh.nopicmip, sh.nomipmaps);
                 self.own_image(device, queue, buckets, src, None, p, nopicmip, nomipmaps)
+                    .filtered(sh.filter(maps[k]))
             }
         })
     }

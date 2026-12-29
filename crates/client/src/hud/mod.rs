@@ -36,6 +36,7 @@ use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
 use vcod_common::net::protocol::{Cod1Wire, CsRange};
+use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::Stance;
 use vcod_common::pmove::predict::Predicted;
@@ -184,7 +185,7 @@ pub struct HudFrame<'a> {
     /// The native HUD and the hudelems are drawn whoever it belongs to.
     pub ps: Option<&'a PlayerState>,
     /// The newest snapshot's entities, for teammates on the compass.
-    pub entities: &'a BTreeMap<u32, EntityState>,
+    pub entities: &'a EntityMap<EntityState>,
     /// Our replay while predicting; its weapon, ammo, spread and stance stand
     /// in for the snapshot's.
     pub predicted: Option<&'a Predicted>,
@@ -524,8 +525,9 @@ impl Hud {
                     configstrings: f.configstrings,
                     cs: &f.protocol.cs,
                     loc: f.localized,
-                    font: &self.fonts.normal,
-                    console_font: &self.fonts.console,
+                    fonts: &self.fonts,
+                    menu: &self.hud_menu,
+                    cvar: f.cvar,
                     entity_origin: f.entity_origin,
                     bound_key: f.bound_key,
                     draw: f.draw,
@@ -536,11 +538,6 @@ impl Hud {
             None => self.player.hidden(),
         }
         self.crosshair_name(f, &v, &mut out);
-        // `Menu_PaintAll` paints the rest of hud.menu over the native items.
-        if native.is_some() && f.draw.status {
-            self.hud_menu
-                .build(&self.fonts, &v, f.localized, f.cvar, &mut out);
-        }
         // The 2D pass draws only the scoreboard at intermission (pm_type 5),
         // no hudelems (cod11-hud-protocol.md 9.1).
         if let Some(ps) = f.ps.filter(|ps| f.draw.status && pm_type(ps) != 5) {
@@ -642,7 +639,7 @@ impl Hud {
                 .map_or(0, |c| c.get(f.protocol, CsField::Team))
         });
         if !intermission {
-            let rgb = team_rgb(team, f.cvar);
+            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
             self.chat
                 .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
         }
@@ -1323,7 +1320,7 @@ pub(crate) mod tests {
     use vcod_common::net::msg::hud_field as msg_field;
     use vcod_common::net::protocol::PROTOCOL_V1;
 
-    static NO_ENTITIES: BTreeMap<u32, EntityState> = BTreeMap::new();
+    static NO_ENTITIES: EntityMap<EntityState> = EntityMap::new();
 
     #[test]
     fn the_gun_holds_still_dead_spectating_or_mounted() {
@@ -1337,7 +1334,10 @@ pub(crate) mod tests {
     /// A HUD over in-memory fonts and no paks: no `hud.menu`, no game
     /// types. The state a HUD keeps across frames needs nothing more.
     pub(crate) fn bare_hud() -> Hud {
-        Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
+        Hud {
+            hud_menu: hudmenu::tests::stock_menu(false),
+            ..Hud::with_fonts(hudelem::tests::test_fonts(), &Pk3Fs::empty())
+        }
     }
 
     fn frame<'a>(
@@ -2039,7 +2039,7 @@ pub(crate) mod tests {
             e.fields[EntityState::field_index(p, "eFlags").expect("eFlags")] = eflags;
             e
         };
-        let mut entities = BTreeMap::new();
+        let mut entities = EntityMap::new();
         entities.insert(1, player(1, friends::EF_PING)); // teammate, pinging
         entities.insert(2, player(1, 0)); // enemy
         entities.insert(3, player(1, 1)); // dead teammate

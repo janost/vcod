@@ -8,18 +8,11 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::NetEvent;
-use vcod_common::net::msg::{BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
 const MAP: &str = "mp_kharkov";
 /// `vehicle_probe.rs` `RAM`, from the placement.
 const SETTLE_MS: i64 = 2000;
-const TAP_MS: i64 = 150;
 const SEATED_MS: i64 = 2000;
 const AHEAD_MS: i64 = 6000;
 const STOP_MS: i64 = 3000;
@@ -32,7 +25,7 @@ fn ours(extra: &[(&str, &str)]) -> Option<Vec<String>> {
         ("probe_ahead", "680"),
     ];
     cvars.extend_from_slice(extra);
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(&PROTOCOL_V22),
         cvars: &cvars,
         script: Some(include_str!(
@@ -41,67 +34,25 @@ fn ours(extra: &[(&str, &str)]) -> Option<Vec<String>> {
         ..common::Boot::new(MAP, "probe_vehicle_ram")
     }
     .start(fs);
-    common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", "kar98k_mp");
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
-        follow: true,
-        ..Default::default()
+    let ride = common::Ride {
+        settle_ms: SETTLE_MS,
+        end_ms: SEATED_MS + AHEAD_MS + STOP_MS,
+        switch_ms: None,
+        drive_ms: SEATED_MS..SEATED_MS + AHEAD_MS,
     };
-    let mut placed_at: Option<i64> = None;
-    for i in 0..3000i64 {
-        now += frame;
-        let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
-        let ahead = SETTLE_MS + TAP_MS + SEATED_MS;
-        if since.is_some_and(|ms| ms >= ahead + AHEAD_MS + STOP_MS) {
-            break;
-        }
-        let tap = since.is_some_and(|ms| (SETTLE_MS..SETTLE_MS + TAP_MS).contains(&ms));
-        if tap {
-            hold.follow = false;
-        }
-        hold.forward = if since.is_some_and(|ms| (ahead..ahead + AHEAD_MS).contains(&ms)) {
-            127
-        } else {
-            0
-        };
-        if placed_at.is_some() && cl.state() == vcod_common::net::NetState::Active {
-            let buttons = if tap { BUTTON_USE } else { 0 };
-            cl.send_cmds(&hold.cmds(&cl, buttons));
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
-            placed_at = Some(i);
-        }
-    }
-    Some(sv.script_log().to_vec())
+    Some(common::ride(sv, now, &ride, 3000, |_| ()))
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
+/// The time of the driver's placement.
+fn placed_at(log: &[String]) -> i32 {
+    common::placed(log.iter().map(String::as_str), "PROBE place ", 0)
+        .expect("the driver was placed")
+        .t
 }
 
 /// One vehicle's `(time past the placement, origin, angles)` lines.
 fn poses(log: &[String], which: &str) -> Vec<(i32, [f32; 3], [f32; 3])> {
-    let placed: i32 = log
-        .iter()
-        .find_map(|l| l.trim().strip_prefix("PROBE place "))
-        .and_then(|r| r.split(' ').next()?.parse().ok())
-        .expect("the driver was placed");
+    let placed = placed_at(log);
     log.iter()
         .filter_map(|l| {
             l.trim()
@@ -112,20 +63,22 @@ fn poses(log: &[String], which: &str) -> Vec<(i32, [f32; 3], [f32; 3])> {
             let (t, rest) = l.split_once(" (").unwrap();
             let (o, rest) = rest.split_once(") (").unwrap();
             let a = rest.split(')').next().unwrap();
-            (t.parse::<i32>().unwrap() - placed, vec3(o), vec3(a))
+            (
+                t.parse::<i32>().unwrap() - placed,
+                common::vec3(o),
+                common::vec3(a),
+            )
         })
         .collect()
 }
 
-/// The struck tank's `(time past the placement, speed)` per think.
-fn tank_speeds(log: &[String]) -> Vec<(i32, f32)> {
-    let placed: i32 = log
-        .iter()
-        .find_map(|l| l.trim().strip_prefix("PROBE place "))
-        .and_then(|r| r.split(' ').next()?.parse().ok())
-        .expect("the driver was placed");
+/// The `(time past the placement, speed)` per think of the driver (`a`) or the struck tank
+/// (`b`).
+fn speeds(log: &[String], which: char) -> Vec<(i32, f32)> {
+    let placed = placed_at(log);
+    let head = format!("PROBE {which} ");
     log.iter()
-        .filter_map(|l| l.trim().strip_prefix("PROBE b "))
+        .filter_map(|l| l.trim().strip_prefix(&head))
         .map(|l| {
             let t: i32 = l.split(' ').next().unwrap().parse().unwrap();
             let v: f32 = l.rsplit(' ').next().unwrap().parse().unwrap();
@@ -137,21 +90,7 @@ fn tank_speeds(log: &[String]) -> Vec<(i32, f32)> {
 /// The time past the placement of the driver's first hit: the first think
 /// whose `speed` falls under half the last one's.
 fn first_hit(log: &[String]) -> i32 {
-    let placed: i32 = log
-        .iter()
-        .find_map(|l| l.trim().strip_prefix("PROBE place "))
-        .and_then(|r| r.split(' ').next()?.parse().ok())
-        .expect("the driver was placed");
-    let speeds: Vec<(i32, f32)> = log
-        .iter()
-        .filter_map(|l| l.trim().strip_prefix("PROBE a "))
-        .map(|l| {
-            let t: i32 = l.split(' ').next().unwrap().parse().unwrap();
-            let v: f32 = l.rsplit(' ').next().unwrap().parse().unwrap();
-            (t - placed, v)
-        })
-        .collect();
-    speeds
+    speeds(log, 'a')
         .windows(2)
         .find(|w| w[0].1 > 100.0 && w[1].1 < 0.5 * w[0].1)
         .map(|w| w[1].0)
@@ -188,28 +127,19 @@ fn a_jeep_driven_into_a_tank_shoves_it_as_on_uo() {
         ol, rl,
         "the tank's first move past the hit: retail {rl}, ours {ol}"
     );
-    // The first hit's shove, settled two thinks later: the whole pushed
-    // velocity on the first think, less the tank's accel on the second.
+    // A pose's origin at or past `at`.
     let settled = |v: &[(i32, [f32; 3], [f32; 3])], at: i32| {
         v.iter()
             .find(|p| p.0 >= at)
             .expect("a pose past the shove")
             .1
     };
-    let (rs, os) = (
-        settled(&rb, first_hit(&retail) + 150),
-        settled(&ob, first_hit(&log) + 150),
-    );
-    assert!(
-        (0..3).all(|i| (rs[i] - os[i]).abs() < 0.05),
-        "the first shove: retail {rs:?}, ours {os:?}"
-    );
     let (rm, om) = (moved(&rb), moved(&ob));
     assert!(rm > 1.0, "retail's tank moved {rm}");
     // From the first hit on, through the second: the pose to 0.02 and the speed
     // to 0.01.
     let (rh, oh) = (first_hit(&retail), first_hit(&log));
-    let (rs, os) = (tank_speeds(&retail), tank_speeds(&log));
+    let (rs, os) = (speeds(&retail, 'b'), speeds(&log, 'b'));
     let upto = second_hit(&retail) - rh + 1000;
     let mut checked = 0;
     for (r, rv) in rs.iter().filter(|(t, _)| (0..upto).contains(&(t - rh))) {
@@ -235,45 +165,19 @@ fn a_jeep_driven_into_a_tank_shoves_it_as_on_uo() {
     assert!(checked > 25, "only {checked} thinks past the first hit");
     // The second shove lands: retail's total, which the first alone falls
     // a unit short of.
-    let first = ((rs_pose(&rb, rh + 150)[0] - rb[0].1[0]).powi(2)
-        + (rs_pose(&rb, rh + 150)[1] - rb[0].1[1]).powi(2))
-    .sqrt();
+    let after = settled(&rb, rh + 150);
+    let first = ((after[0] - rb[0].1[0]).powi(2) + (after[1] - rb[0].1[1]).powi(2)).sqrt();
     assert!(
         rm > first + 0.5 && (om - rm).abs() < 0.01,
         "the shove past the second hit: retail {rm}, ours {om}, the first {first}"
     );
 }
 
-/// A pose's origin at or past `at`.
-fn rs_pose(v: &[(i32, [f32; 3], [f32; 3])], at: i32) -> [f32; 3] {
-    v.iter()
-        .find(|p| p.0 >= at)
-        .expect("a pose past the time")
-        .1
-}
-
-/// The driver's `(time past the placement, speed)` per think.
-fn log_speeds(log: &[String]) -> Vec<(i32, f32)> {
-    let placed: i32 = log
-        .iter()
-        .find_map(|l| l.trim().strip_prefix("PROBE place "))
-        .and_then(|r| r.split(' ').next()?.parse().ok())
-        .expect("the driver was placed");
-    log.iter()
-        .filter_map(|l| l.trim().strip_prefix("PROBE a "))
-        .map(|l| {
-            let t: i32 = l.split(' ').next().unwrap().parse().unwrap();
-            let v: f32 = l.rsplit(' ').next().unwrap().parse().unwrap();
-            (t - placed, v)
-        })
-        .collect()
-}
-
 /// The driver's second hit: the first think past the first hit whose speed
 /// falls under half the last one's.
 fn second_hit(log: &[String]) -> i32 {
     let first = first_hit(log);
-    log_speeds(log)
+    speeds(log, 'a')
         .windows(2)
         .find(|w| w[1].0 > first + 100 && w[1].1 < 0.5 * w[0].1)
         .map(|w| w[1].0)
@@ -282,11 +186,7 @@ fn second_hit(log: &[String]) -> i32 {
 
 /// The linked model's `(time past the placement, origin)` per frame.
 fn link_origins(log: &[String]) -> Vec<(i32, [f32; 3])> {
-    let placed: i32 = log
-        .iter()
-        .find_map(|l| l.trim().strip_prefix("PROBE place "))
-        .and_then(|r| r.split(' ').next()?.parse().ok())
-        .expect("the driver was placed");
+    let placed = placed_at(log);
     log.iter()
         .filter_map(|l| l.trim().strip_prefix("PROBE l "))
         .map(|l| {

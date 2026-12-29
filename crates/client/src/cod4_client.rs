@@ -1826,6 +1826,7 @@ impl Cod4Client {
                 light_origin: origin + Vec3::Z * 4.0,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
     }
@@ -1936,6 +1937,7 @@ impl Cod4Client {
                 light_origin: light_origin(d),
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         // The effects' model elements (`FX_DrawElem_Model`, iw3mp.exe
@@ -1965,6 +1967,7 @@ impl Cod4Client {
                 light_origin: m.origin,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         self.vehicles.end();
@@ -2136,6 +2139,7 @@ impl Cod4Client {
                     light_origin,
                     shader_time: None,
                     lod_scale: 0.0,
+                    white: false,
                 });
             }
             drawn.push(views[i].0);

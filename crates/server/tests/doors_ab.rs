@@ -9,6 +9,7 @@ use crate::common;
 use std::collections::BTreeMap;
 use vcod_common::net::msg::EntityState;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pk3::Pk3Fs;
 
 const MAP: &str = "mp_carentan";
@@ -148,7 +149,7 @@ fn doors_run_as_on_retail_uo() {
 /// `light`, and `W <time> hit <event> <surfType>` for each bullet impact's first snapshot.
 pub fn wire_lines<'a>(
     p: &Cod1Wire,
-    frames: impl IntoIterator<Item = (i32, &'a BTreeMap<u32, EntityState>)>,
+    frames: impl IntoIterator<Item = (i32, &'a EntityMap<EntityState>)>,
 ) -> Vec<String> {
     let mover = vcod_common::net::cod1::flags::ET_MOVER;
     let mut out = Vec::new();

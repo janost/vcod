@@ -1262,7 +1262,7 @@ mod tests {
             bone_base: 0,
             light_set: 0,
             time_offset: 0.0,
-            _pad: 0,
+            white: 0,
         };
         tables.instances.push(instance);
         tables.ent_records.get_mut().reserve(&device, 1);

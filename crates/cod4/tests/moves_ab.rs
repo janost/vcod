@@ -20,9 +20,7 @@ use vcod_cod4::net::parse::Op;
 use vcod_cod4::pmove::tape::Taped;
 use vcod_cod4::pmove::weapon::WeaponDef;
 use vcod_cod4::pmove::{self, Cmd, PlayerState, PmWorld, Rules, WeaponMove};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::{self, cod4_install};
 use vcod_common::animtree::PlayerAnims;
 use vcod_common::tracetape::Tape;
 
@@ -714,10 +712,7 @@ fn weapon_defs(
 ) -> Vec<WeaponDef> {
     let mut found: BTreeMap<String, (WeaponDef, String, String)> = BTreeMap::new();
     for zone in [map, "common_mp"] {
-        let path = install.zone("english", zone);
-        let z = Zone::open_path(&path).unwrap();
-        let w = walk(z, Keep::None).unwrap();
-        for d in &w.assets.weapons {
+        for d in &testing::zone(zone).unwrap().weapons {
             if let Some(def) = WeaponDef::of(d) {
                 let s = |k: &str| d.strings.get(k).cloned().unwrap_or_default();
                 found.entry(d.name.to_ascii_lowercase()).or_insert((
@@ -760,11 +755,8 @@ fn weapon_defs(
 
 /// The player tree and `mp/playeranim.script` off mp_crash and `common_mp`,
 /// as the server loads them.
-fn player_anims(install: &vcod_cod4::install::Install) -> PlayerAnims {
-    let zone = |name: &str| {
-        let z = Zone::open_path(&install.zone("english", name)).unwrap();
-        walk(z, Keep::All).unwrap().assets
-    };
+fn player_anims() -> PlayerAnims {
+    let zone = |name: &str| testing::zone(name).unwrap();
     let (map, common) = (zone("mp_crash"), zone("common_mp"));
     let src = vcod_cod4::anim::BodySource::from_zones(&[&map, &common], Default::default())
         .expect("the player clips");
@@ -773,17 +765,10 @@ fn player_anims(install: &vcod_cod4::install::Install) -> PlayerAnims {
 
 /// Each weapon's move scales by the level's weapon list, off the zones
 /// the map and `common_mp` hold.
-fn weapon_moves(
-    install: &vcod_cod4::install::Install,
-    map: &str,
-    names: &[String],
-) -> Vec<WeaponMove> {
+fn weapon_moves(map: &str, names: &[String]) -> Vec<WeaponMove> {
     let mut found: BTreeMap<String, WeaponMove> = BTreeMap::new();
     for zone in [map, "common_mp"] {
-        let path = install.zone("english", zone);
-        let z = Zone::open_path(&path).unwrap();
-        let w = walk(z, Keep::None).unwrap();
-        for d in &w.assets.weapons {
+        for d in &testing::zone(zone).unwrap().weapons {
             if let Some(m) = WeaponMove::from_raw(&d.raw) {
                 found.entry(d.name.clone()).or_insert(m);
             }
@@ -809,21 +794,16 @@ fn cod4_moves_ab() {
         (c == name && (mode == "resync") == resync).then_some(row)
     };
     // `Mantle_CreateAnims`: the clips out of `common_mp`.
-    let common = walk(
-        Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        Keep::None,
-    )
-    .unwrap()
-    .assets;
+    let common = testing::zone("common_mp").unwrap();
     pmove::mantle::install(&[&common]).expect("the mantle clips");
-    let anims = player_anims(&install);
+    let anims = player_anims();
     let mut unexplained = Vec::new();
     eprintln!("capture  rows  cmds  free-run  resynced  max free error  first free-run divergence");
     for &(name, file, map, from, armed) in CAPTURES {
         let cap = read(file);
         let (_, walked) = Map::load(&install, "english", map).unwrap();
         let world = ClipMap::from_assets(&walked.assets).unwrap();
-        let weapons = weapon_moves(&install, map, &cap.weapons);
+        let weapons = weapon_moves(map, &cap.weapons);
         let defs = armed.then(|| weapon_defs(&install, map, &cap.weapons, FS_GAME.contains(&name)));
         let r = Replay {
             cap: &cap,
@@ -862,17 +842,12 @@ fn the_trigger_fires_nothing_through_a_mantle() {
     let Some(install) = cod4_install() else {
         return;
     };
-    let common = walk(
-        Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        Keep::None,
-    )
-    .unwrap()
-    .assets;
+    let common = testing::zone("common_mp").unwrap();
     pmove::mantle::install(&[&common]).expect("the mantle clips");
     let cap = read("play-1.7-mantle.txt");
     let (_, walked) = Map::load(&install, "english", "mp_crash").unwrap();
     let world = ClipMap::from_assets(&walked.assets).unwrap();
-    let weapons = weapon_moves(&install, "mp_crash", &cap.weapons);
+    let weapons = weapon_moves("mp_crash", &cap.weapons);
     let defs = weapon_defs(&install, "mp_crash", &cap.weapons, false);
     let r = Replay {
         cap: &cap,
@@ -947,7 +922,7 @@ fn cod4_fire_rate_ab() {
         ("play-1.7-firerate-rof.txt", DOUBLETAP_FROM),
     ] {
         let cap = read(file);
-        let weapons = weapon_moves(&install, "mp_crash", &cap.weapons);
+        let weapons = weapon_moves("mp_crash", &cap.weapons);
         let defs = weapon_defs(&install, "mp_crash", &cap.weapons, true);
         let r = Replay {
             cap: &cap,
@@ -1050,12 +1025,7 @@ fn taped_outcome(
 /// writes its tape, the weapon list's move scales in its header.
 fn record_cod4_tapes() {
     let install = cod4_install().expect("RECORD_TAPES needs COD4_DIR");
-    let common = walk(
-        Zone::open_path(&install.zone("english", "common_mp")).unwrap(),
-        Keep::None,
-    )
-    .unwrap()
-    .assets;
+    let common = testing::zone("common_mp").unwrap();
     pmove::mantle::install(&[&common]).expect("the mantle clips");
     std::fs::create_dir_all(&TAPE_DIR).unwrap();
     for &name in TAPED {
@@ -1063,7 +1033,7 @@ fn record_cod4_tapes() {
         let cap = read(file);
         let (_, walked) = Map::load(&install, "english", map).unwrap();
         let world = ClipMap::from_assets(&walked.assets).unwrap();
-        let weapons = weapon_moves(&install, map, &cap.weapons);
+        let weapons = weapon_moves(map, &cap.weapons);
         let tape = Tape::record();
         let taped = Taped {
             tape: &tape,

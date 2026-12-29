@@ -6,7 +6,7 @@
 use crate::configstrings::CsRange;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
-use crate::game::profile::WeaponNumbering;
+use crate::game::profile::{DeleteFrees, WeaponNumbering};
 use crate::game::slot::ClientSlot;
 use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
@@ -142,7 +142,7 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     let index = match args.first() {
         Some(Value::String(a)) if cx.resolve(*a).is_empty() => -1,
         _ => {
-            let text = super::message::construct(host, cx, args);
+            let text = super::message::construct(host, cx, args)?;
             crate::configstrings::hint_string_alloc(
                 &mut host.configstrings,
                 host.allocators.layout(),
@@ -191,7 +191,7 @@ fn use_by(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let Some(&Value::Entity(user)) = args.first() else {
         return Err(ErrorKind::BadType("not an entity"));
     };
-    let trigger = cx.intern_folded("trigger");
+    let trigger = cx.intern_exact("trigger");
     cx.notify(Target::Entity(id), trigger, vec![Value::Entity(user)]);
     let now = host.level_time_ms;
     if let Some(life) = host.triggers.use_hurt(id, now) {
@@ -339,7 +339,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     let (moved, view_yaw, sim, touched) = spawn_think(host, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
-    let touch = cx.intern_folded("touch");
+    let touch = cx.intern_exact("touch");
     for (notified, other) in host.impacts(slot, &touched) {
         cx.notify(Target::Entity(notified), touch, vec![other]);
     }
@@ -602,22 +602,22 @@ pub fn spawn_struct(_host: &mut GameHost, cx: &mut Cx, _recv: Recv, _args: &[Val
     Ok(Value::Struct(cx.new_struct()))
 }
 
-/// `delete()` notifies `"death"`, unlinks the clip and arms the free for `DELETE_DEFER_MS` out, so
-/// a `getEntArray` until then still sees the entity (object model doc 14).
+/// `delete()` notifies `"death"`, unlinks the clip and frees the entity as `DeleteFrees` says. A
+/// `getEntArray` still sees one whose free is `DELETE_DEFER_MS` out (object model doc 14).
 pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = entity_receiver(recv)?;
     let client = host.ents.get(id).is_some_and(|e| e.client.is_some());
     if client && host.profile.delete_refuses_client {
         return Err(ErrorKind::Custom("Cannot delete a client entity".into()));
     }
-    let death = cx.intern_folded("death");
+    let death = cx.intern_exact("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
     unlink_and_free(host, id);
     Ok(Value::Undefined)
 }
 
-/// `delete()`'s unlink, and its free armed [`DELETE_DEFER_MS`] out. A
-/// client keeps his entity: its slot is the connection's until the drop.
+/// `delete()`'s unlink and free ([`delete`]). A client keeps his entity: its slot is the
+/// connection's until the drop.
 pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     link_submodel(host, id, false);
     // The unlink (0x5da81) is now; the slot's reuse waits.
@@ -630,9 +630,13 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
     if client {
         return;
     }
-    if host.profile.delete_frees_in_call {
-        host.ents.queue_number(id);
-        host.free_turret(id);
+    match host.profile.delete_frees {
+        DeleteFrees::InCall => return host.free_entity(id),
+        DeleteFrees::NumberInCall => {
+            host.ents.queue_number(id);
+            host.free_turret(id);
+        }
+        DeleteFrees::Later => {}
     }
     host.ents
         .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
@@ -890,10 +894,7 @@ pub fn is_alive(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
 pub fn is_defined(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let defined = match args.first() {
         None | Some(Value::Undefined) => false,
-        Some(Value::Entity(id)) => {
-            let taken = host.as_cod4().is_some_and(|c4| c4.taken.contains(id));
-            !taken && host.ents.get(*id).is_some()
-        }
+        Some(Value::Entity(id)) => host.ents.get(*id).is_some(),
         Some(_) => true,
     };
     Ok(Value::Int(defined as i32))

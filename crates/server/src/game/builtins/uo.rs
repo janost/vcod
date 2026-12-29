@@ -149,7 +149,7 @@ pub fn is_valid_player(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[V
 /// method (0x489fd) to one: `Scr_MakeGameMessage` with `g`, the bold
 /// centre print, where `iPrintLn` sends `f`.
 pub fn iprint_line_bold(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    let text = super::message::construct(host, cx, args);
+    let text = super::message::construct(host, cx, args)?;
     let cmd = format!("g \"{}\"", text.replace('"', "'"));
     match recv {
         Some(_) => {
@@ -380,7 +380,7 @@ fn entity_damage(
         point: source,
     };
     for (event, args) in host.damage_nonclient(cx, id, damage, attacker, &hit) {
-        let event = cx.intern_folded(event);
+        let event = cx.intern_exact(event);
         cx.notify(Target::Entity(id), event, args);
     }
     Ok(Value::Undefined)

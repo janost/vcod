@@ -3,7 +3,9 @@
 //
 // First axis_flag, a turned trigger_radius, hangs 60 over his origin and then
 // 45: `PROBE over <height> <heard> <isTouching>`, whether its thread heard him
-// within the second. It stays at 45.
+// within the second. It stays at 45. Then the same of the map's trigger_hurt,
+// 7745 about its origin and 8 high, turned on yaw alone, over 60 and 45 off,
+// and turned on pitch too, over 60.
 //
 // Then a blow throws him at -x and the next one, a frame later, kills him in
 // the air ahead of the brush model *10 (37 by 44 by 8): standing and crouched
@@ -14,6 +16,17 @@
 // Then single blows kill him standing on the floor, twelve such frames each: a
 // bullet at -x with the way clear and with the model standing in it, a melee
 // blow at +x, a grenade's at -y, a bullet with DFLAGS_NO_KNOCKBACK, a level one.
+//
+// Then the first of the air deaths and the first blow again, the killed callback
+// a frame late with its clone, as stock tdm's `waittillframeend` can make it.
+//
+// Then *10, player clip alone, is put into him as the bullet kills him, no
+// move, so nobody is pushed: 1 over the floor, 30 over it, and half a unit into
+// his head with `setOrigin` holding him 60 up. Then that sinks him 5, 20, 40
+// and 90 into the floor.
+//
+// Last a blow throws him and the same thread moves him: `setOrigin` 60 up, and
+// `linkTo` with an `unlink` behind it.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -38,6 +51,8 @@ nothing(a, b, c, d, e, f, g, h, i, j)
 playerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc, timeOffset, deathAnimDuration)
 {
 	self.sessionstate = "dead";
+	if(level.late)
+		wait 0.05;
 	self.corpse = self clonePlayer(deathAnimDuration);
 	logPrint("PROBE killed " + getTime() + "\n");
 }
@@ -64,11 +79,22 @@ playerConnect()
 	self.statusicon = "";
 	self.maxhealth = 100;
 	level.spot = (getCvarFloat("probe_x"), getCvarFloat("probe_y"), getCvarFloat("probe_z"));
+	level.late = 0;
 	level.over = getEnt("axis_flag", "targetname");
+	level.hurt = getEntArray("trigger_hurt", "classname")[0];
 	self life();
 	level.over thread heard();
-	self over(60);
-	self over(45);
+	level.hurt thread heard();
+	self over(level.over, 60, level.spot);
+	self over(level.over, 45, level.spot);
+	at = (0, 0, level.spot[2] + 64);
+	level.hurt.angles = (0, 5, 0);
+	self over(level.hurt, 60, at);
+	self over(level.hurt, 45, at);
+	level.hurt.angles = (0.1, 5, 0);
+	self over(level.hurt, 60, at);
+	level.hurt.angles = (0, 0, 0);
+	level.hurt.origin = (0, 0, 0);
 	self dies(56, 1.5);
 	self dies(56, 3);
 	self dies(40, 2);
@@ -79,6 +105,19 @@ playerConnect()
 	self blow("MOD_GRENADE_SPLASH", 1, (0, -1, 0.2), -200);
 	self blow("MOD_RIFLE_BULLET", 4, (-1, 0, 0.2), -200);
 	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0), -200);
+	level.late = 1;
+	self dies(56, 1.5);
+	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0.2), -200);
+	level.late = 0;
+	self inside(1);
+	self inside(30);
+	self inside(129.6, -60);
+	self inside(undefined, 5);
+	self inside(undefined, 20);
+	self inside(undefined, 40);
+	self inside(undefined, 90);
+	self moved(0);
+	self moved(1);
 	logPrint("PROBE done " + getTime() + "\n");
 }
 
@@ -92,12 +131,12 @@ heard()
 	}
 }
 
-over(up)
+over(zone, up, at)
 {
-	level.over.origin = level.spot + (0, 0, up);
-	level.over.heard = 0;
+	zone.origin = at + (0, 0, up);
+	zone.heard = 0;
 	wait 1;
-	logPrint("PROBE over " + up + " " + level.over.heard + " " + self isTouching(level.over) + "\n");
+	logPrint("PROBE over " + up + " " + zone.heard + " " + self isTouching(zone) + "\n");
 }
 
 dies(under, after)
@@ -121,6 +160,38 @@ blow(means, flags, dir, wall)
 	self finishPlayerDamage(self, self, 5000, flags, means, "kar98k_mp", self.origin, dir, "none", 0);
 	self after(12);
 	wait 0.4;
+	self life();
+}
+
+inside(under, sunk)
+{
+	wait 1;
+	if(isDefined(under))
+		getEntArray("script_brushmodel", "classname")[7].origin = level.spot - (2832, 1634, 123.125) + (0, 0, under);
+	if(isDefined(sunk))
+		self setOrigin(self.origin - (0, 0, sunk + 1));
+	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.2), "none", 0);
+	self after(12);
+	// Away before he is back, or he holds it up.
+	slab(-200, 1);
+	wait 0.4;
+	self life();
+}
+
+moved(linked)
+{
+	slab(-200, 1);
+	wait 1;
+	self.health = 10000;
+	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
+	if(linked)
+	{
+		self linkTo(level.hurt);
+		self unlink();
+	}
+	else
+		self setOrigin(self.origin + (0, 0, 60));
+	wait 1;
 	self life();
 }
 

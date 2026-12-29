@@ -16,6 +16,18 @@ use crate::game::netname::{DropColours, NameRules};
 use crate::game::trigger::{self, TriggerKind};
 use crate::game::vote::VoteRules;
 
+/// When `delete()` frees its entity (cod4-combat.md 14).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeleteFrees {
+    /// CoD1: 100 ms on.
+    Later,
+    /// CoD2: the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the call
+    /// (`Scr_Delete` 0x8111ea2), but the entity goes 100 ms on, where retail's goes too.
+    NumberInCall,
+    /// CoD4 1.7 (0x80c3cd6): inside the call.
+    InCall,
+}
+
 /// One game version's host rules.
 pub struct HostProfile {
     pub game: Game,
@@ -30,13 +42,12 @@ pub struct HostProfile {
     /// `G_Spawn` hands a freed slot out again only this long after its free
     /// (CoD2's 500 ms, cod2-protocol.md 15.1); `None` at once.
     pub ent_reuse_after_ms: Option<i32>,
-    /// `delete()` ends in `G_FreeEntity` (CoD2's `Scr_Delete` 0x8111ea2, CoD4 1.7's
-    /// 0x80c3cd6): the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the
-    /// call. The entity still goes 100 ms out, as CoD1's (cod4-combat.md 14).
-    pub delete_frees_in_call: bool,
+    pub delete_frees: DeleteFrees,
     /// `delete()` on a client is a script error (`Cannot delete a client
     /// entity`; CoD2's 0x8111ea2, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
     pub delete_refuses_client: bool,
+    /// A hudelem's free notifies it `death` (CoD4 1.7's 0x80c77c8).
+    pub hud_free_notifies_death: bool,
     /// `solid()` and `notSolid()` write a `script_model`'s contents and link it (CoD2's 0x811a004
     /// and 0x811a106, CoD4 1.7's 0x809a186 and 0x809a053), so a `notSolid()`ed one stops nothing;
     /// CoD1's still stops a round (cod11-combat.md 2.7).
@@ -101,6 +112,9 @@ pub struct HostProfile {
     /// in `SV_ClientEnterWorld` (CoD2's `SV_AddTestClient`, lnxded
     /// 0x80913da): a fresh client state, the roster connecting then active.
     pub test_client_enters_world: bool,
+    /// `sessionteam` from the connect to the script's first write: 3 on 1.1 (0x42516) and CoD2
+    /// (0x80f8f5c), 0 on CoD4 (0x80a84d3).
+    pub connect_team: &'static str,
     /// The loop sounds broadcast through `r.broadcastTime` on 1.1 too
     /// (CoD2's, cod2-protocol.md 15.7).
     pub loop_sounds_broadcast_time: bool,
@@ -245,9 +259,18 @@ pub struct PrintRules {
     /// `iPrintLn` with one player argument sends no command word (CoD2's,
     /// cod2-protocol.md 15.5); else the word is `f`.
     pub one_player_print_has_no_word: bool,
-    /// The localized-string packer has neither the trailing `\x15` nor the
-    /// letters arm (CoD2's 0x8110720).
-    pub plain_packer: bool,
+    pub packer: Packer,
+}
+
+/// How `Scr_ConstructMessageString` marks a part that is no localized string.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum Packer {
+    /// 1.1's (0x594d0): `\x15` after a key alone, `\x14` before letters, a trailing `\x15`.
+    Cod1,
+    /// CoD2's (0x8110720): `\x15` after a key alone (cod2-protocol.md 15.5).
+    Cod2,
+    /// CoD4's (0x80c02aa): `\x15` before each, nothing for an empty one (cod4-gsc.md 5).
+    Cod4,
 }
 
 /// The item code's rules (`game::item`).
@@ -368,8 +391,9 @@ const fn cod1(
         builtins,
         compile_against_builtins: false,
         ent_reuse_after_ms: None,
-        delete_frees_in_call: false,
+        delete_frees: DeleteFrees::Later,
         delete_refuses_client: false,
+        hud_free_notifies_death: false,
         solid_writes_models: false,
         earthquake_refuses_zero: false,
         attach_slots: 6,
@@ -421,10 +445,11 @@ const fn cod1(
         },
         print: PrintRules {
             one_player_print_has_no_word: false,
-            plain_packer: false,
+            packer: Packer::Cod1,
         },
         color_dvars: &[],
         test_client_enters_world: false,
+        connect_team: "spectator",
         loop_sounds_broadcast_time: false,
         broadcast_time_sends: false,
         trigger_wire: TriggerWire::Cod1,
@@ -510,8 +535,9 @@ pub static COD2: HostProfile = HostProfile {
     builtins: BuiltinSet::cod2,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees_in_call: true,
+    delete_frees: DeleteFrees::NumberInCall,
     delete_refuses_client: true,
+    hud_free_notifies_death: false,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
     attach_slots: 7,
@@ -560,10 +586,11 @@ pub static COD2: HostProfile = HostProfile {
     votes: VoteRules::COD2,
     print: PrintRules {
         one_player_print_has_no_word: true,
-        plain_packer: true,
+        packer: Packer::Cod2,
     },
     color_dvars: crate::game::builtins::cvar::COD2_COLOR_DVARS,
     test_client_enters_world: true,
+    connect_team: "spectator",
     loop_sounds_broadcast_time: true,
     broadcast_time_sends: true,
     trigger_wire: TriggerWire::Cod2,
@@ -623,8 +650,9 @@ pub static COD4: HostProfile = HostProfile {
     builtins: BuiltinSet::cod4,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees_in_call: true,
+    delete_frees: DeleteFrees::InCall,
     delete_refuses_client: true,
+    hud_free_notifies_death: true,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
     attach_slots: 19,
@@ -673,10 +701,11 @@ pub static COD4: HostProfile = HostProfile {
     votes: VoteRules::COD4,
     print: PrintRules {
         one_player_print_has_no_word: true,
-        plain_packer: true,
+        packer: Packer::Cod4,
     },
     color_dvars: crate::game::builtins::cvar::COD4_COLOR_DVARS,
     test_client_enters_world: true,
+    connect_team: "none",
     loop_sounds_broadcast_time: true,
     broadcast_time_sends: true,
     trigger_wire: TriggerWire::Cod4,

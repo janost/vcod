@@ -7,6 +7,8 @@ use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
+use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID, CONTENTS_WATER, CollisionWorld};
+use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
 use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
@@ -40,7 +42,7 @@ pub struct ViewPs {
 
 /// `pm_type` at intermission.
 use vcod_common::net::flags::{
-    EF_TELEPORT_BIT, PM_INTERMISSION, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
+    EF_TELEPORT_BIT, PM_INTERMISSION, PM_NOCLIP, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
 };
 
 /// Over the drawn origin. An intermission's view (`CG_CalcViewValues`, cgame 0x300333f2) is
@@ -51,6 +53,47 @@ pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
     } else {
         view_height
     }
+}
+
+/// `CG_OffsetThirdPersonView` (cgame 1.1 0x30032540, 1.5 0x30033cb0, UO 0x3003f610), a dead
+/// player's view: 120 behind his `eye` along `yaw`, short of walls (cod11-combat.md 17.7).
+pub fn death_view(
+    eye: Vec3,
+    [pitch, _, roll]: [f32; 3],
+    yaw: f32,
+    world: &CollisionWorld,
+) -> (Vec3, [f32; 3]) {
+    let forward = |pitch: f32| Vec3::from(aim::angles_to_axis_msvc([pitch, yaw, 0.0])[0]);
+    let focus = eye + forward(pitch.min(45.0)) * 512.0;
+    let half = Vec3::splat(4.0);
+    let clip = |to: Vec3| {
+        let t = world.move_trace(eye, to, -half, half, CONTENTS_SOLID | CONTENTS_GLASS);
+        (t.endpos, t.fraction)
+    };
+    let (mut at, clear) = clip(eye + Vec3::Z * 8.0 - forward(pitch * 0.5) * 120.0);
+    if clear != 1.0 {
+        // Up along the wall, as far as that is free.
+        (at, _) = clip(at + Vec3::Z * ((1.0 - clear) * 32.0));
+    }
+    let to = focus - at;
+    let pitch = -to.z.atan2(to.truncate().length().max(1.0)).to_degrees();
+    (at, [pitch, yaw, roll])
+}
+
+/// UO's `CG_CalcViewValues` (cgame 0x30041cdc): an eye with water 8 below it draws from the water's
+/// top, where a box of 8 dropped from 200 above the eye lands (coduo-diff.md 28).
+pub fn above_water(p: &Cod1Wire, pm_type: i32, eye: Vec3, world: &CollisionWorld) -> Vec3 {
+    if !p.is_uo() || pm_type == PM_NOCLIP || pm_type == PM_INTERMISSION {
+        return eye;
+    }
+    let world = MoveWorld::new(world, &[], u32::MAX);
+    let low = eye - Vec3::Z * 8.0;
+    if world.point_contents(low) & CONTENTS_WATER == 0 {
+        return eye;
+    }
+    let half = Vec3::splat(8.0);
+    let t = world.box_trace(eye + Vec3::Z * 200.0, low, -half, half, CONTENTS_WATER);
+    if t.fraction < 1.0 { t.endpos } else { eye }
 }
 
 impl ViewPs {
@@ -193,7 +236,7 @@ fn rig_names(
 
 /// `CG_RegisterItems`' walk of configstring 8 (cgame 0x30036150): item `i` is bit `i & 3` of the
 /// hex digit at `i >> 2`, items 1..0x46.
-fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
+pub fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
     let digits = cs8.as_bytes();
     (1..0x46).filter(move |&i| {
         let d = digits.get(i >> 2).and_then(|&c| (c as char).to_digit(16));
@@ -801,6 +844,62 @@ mod tests {
         assert_eq!(v.land_dip(1100), 0.0);
         assert_eq!(v.models(), uo.cs.models());
         assert_eq!(v.draw_gun, DrawGun::Never);
+    }
+
+    /// cgame 1.1 0x30032540, `viewangles` pitched 20 down and the killer along +x.
+    #[test]
+    fn a_death_view_stands_behind_the_body_and_short_of_a_wall() {
+        let eye = Vec3::new(0.0, 0.0, 60.0);
+        let seen = |walls: &[(Vec3, Vec3)]| {
+            let world = vcod_common::collision::test_world(walls);
+            death_view(eye, [20.0, 90.0, 3.0], 0.0, &world)
+        };
+        let (at, [pitch, yaw, roll]) = seen(&[]);
+        assert!(
+            at.abs_diff_eq(Vec3::new(-118.177, 0.0, 88.838), 0.01),
+            "{at}"
+        );
+        // At the point 512 ahead of the eye, 20 down.
+        assert!((pitch - 18.794).abs() < 0.01, "{pitch}");
+        assert_eq!((yaw, roll), (0.0, 3.0));
+        let wall = (
+            Vec3::new(-80.0, -200.0, 0.0),
+            Vec3::new(-60.0, 200.0, 400.0),
+        );
+        let (at, _) = seen(&[wall]);
+        assert!((-56.0..-55.0).contains(&at.x), "{at}");
+        // 13.6 up on the way to the wall, then 32 times the part cut off.
+        assert!((at.z - 90.5).abs() < 0.3, "{at}");
+    }
+
+    /// cgame 0x30041cdc: the box stops with its underside on the water at z 36.
+    #[test]
+    fn a_uo_eye_draws_from_above_the_water() {
+        use vcod_common::net::flags::PM_SPECTATOR;
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22 as UO};
+        let world = vcod_common::collision::synthetic_world(
+            &[("textures/common/water", CONTENTS_WATER, 0)],
+            &[(0, [100.0, -100.0, -316.0], [300.0, 100.0, 36.0])],
+        );
+        let eye = |p: &Cod1Wire, pm_type, x: f32, z: f32| {
+            above_water(p, pm_type, Vec3::new(x, 0.0, z), &world).z
+        };
+        for (z, want, what) in [
+            (-60.0, 44.0, "under water"),
+            (43.0, 44.0, "just above it"),
+            (45.0, 45.0, "clear of it"),
+            (-250.0, -50.0, "water still 200 above"),
+        ] {
+            for pm_type in [0, PM_SPECTATOR] {
+                let got = eye(&UO, pm_type, 200.0, z);
+                assert!((got - want).abs() < 0.2, "{what}: {got}, not {want}");
+            }
+        }
+        assert_eq!(eye(&UO, 0, 0.0, 20.0), 20.0, "beside the pool");
+        assert_eq!(eye(&UO, PM_NOCLIP, 200.0, 0.0), 0.0, "noclip");
+        assert_eq!(eye(&UO, PM_INTERMISSION, 200.0, 0.0), 0.0, "intermission");
+        assert_eq!(eye(&PROTOCOL_V6, 0, 200.0, 0.0), 0.0, "1.5");
+        assert_eq!(eye(&PROTOCOL_V1, 0, 200.0, 0.0), 0.0, "1.1");
     }
 
     #[test]

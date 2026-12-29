@@ -5,6 +5,7 @@
 //! returns. Vacuous without `COD4_DIR`.
 
 use std::collections::{BTreeMap, HashMap, HashSet};
+use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod4::assets::Assets;
@@ -17,9 +18,7 @@ use vcod_cod4::ode::math::M3;
 use vcod_cod4::ode::obj::{ObjPreset, impact_aliases, impact_sound_rows};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
 use vcod_cod4::ode::world::{BodyId, PhysDvars};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::{cod4_install, zone};
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/phys");
@@ -185,11 +184,6 @@ pub(crate) fn take(file: &str) -> Take {
     // listed newest first; made, and so built, in id order
     t.news.sort_by_key(|n| n.id);
     t
-}
-
-pub(crate) fn walked(install: &vcod_cod4::install::Install, name: &str) -> Assets {
-    let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    walk(z, Keep::None).unwrap().assets
 }
 
 /// The startup zones the cgame registers its presets off before the map's.
@@ -478,15 +472,17 @@ fn the_phys_takes_against_the_port() {
     let Some(install) = cod4_install() else {
         return;
     };
-    let startup: Vec<Assets> = STARTUP.iter().map(|n| walked(&install, n)).collect();
-    let mut maps: HashMap<&str, (Assets, ClipMap)> = HashMap::new();
+    let startup: Vec<Arc<Assets>> = STARTUP.iter().map(|n| zone(n).unwrap()).collect();
+    let mut maps: HashMap<&str, (Arc<Assets>, ClipMap)> = HashMap::new();
     for case in cases() {
         let (map, clip) = maps.entry(case.map).or_insert_with(|| {
-            let a = walked(&install, case.map);
+            let a = zone(case.map).unwrap();
             let (_, w) = vcod_cod4::map::Map::load(&install, "english", case.map).unwrap();
             (a, ClipMap::from_assets(&w.assets).unwrap())
         });
-        let zones: Vec<&Assets> = std::iter::once(&*map).chain(startup.iter()).collect();
+        let zones: Vec<&Assets> = std::iter::once(&**map)
+            .chain(startup.iter().map(|a| &**a))
+            .collect();
         let presets = startup.iter().chain(std::iter::once(&*map)).flat_map(|z| {
             z.phys_presets
                 .iter()
@@ -589,19 +585,16 @@ fn start_words(b: &Body) -> Vec<u32> {
 /// A map's zone and clip map with the startup zones, as an effect's take plays on them. Every zone
 /// keeps its bulk data: a `common_mp` effect's velocity graph is bulk.
 struct FxZones {
-    map: Assets,
-    startup: Vec<Assets>,
+    map: Arc<Assets>,
+    startup: Vec<Arc<Assets>>,
     clip: ClipMap,
     rows: vcod_cod4::ode::obj::SoundRows,
 }
 
 impl FxZones {
     fn load(install: &vcod_cod4::install::Install, map_name: &str) -> FxZones {
-        let kept = |n: &str| {
-            let z = Zone::open_path(&install.zone("english", n)).unwrap();
-            walk(z, Keep::All).unwrap().assets
-        };
-        let startup: Vec<Assets> = STARTUP.iter().map(|n| kept(n)).collect();
+        let kept = |n: &str| zone(n).unwrap();
+        let startup: Vec<Arc<Assets>> = STARTUP.iter().map(|n| kept(n)).collect();
         let map = kept(map_name);
         let (_, mw) = vcod_cod4::map::Map::load(install, "english", map_name).unwrap();
         let clip = ClipMap::from_assets(&mw.assets).unwrap();
@@ -621,8 +614,8 @@ impl FxZones {
 
     /// The map's zone first, then the startup zones.
     fn zones(&self) -> Vec<&Assets> {
-        std::iter::once(&self.map)
-            .chain(self.startup.iter())
+        std::iter::once(&*self.map)
+            .chain(self.startup.iter().map(|a| &**a))
             .collect()
     }
 
@@ -1028,17 +1021,18 @@ fn the_shipment_frag_against_the_port() {
     let Some(install) = cod4_install() else {
         return;
     };
-    let startup: Vec<Assets> = STARTUP.iter().map(|n| walked(&install, n)).collect();
-    let z = Zone::open_path(&install.zone("english", "mp_shipment")).unwrap();
-    let map = walk(z, Keep::All).unwrap().assets;
+    let startup: Vec<Arc<Assets>> = STARTUP.iter().map(|n| zone(n).unwrap()).collect();
+    let map = zone("mp_shipment").unwrap();
     let (_, mw) = vcod_cod4::map::Map::load(&install, "english", "mp_shipment").unwrap();
     let clip = ClipMap::from_assets(&mw.assets).unwrap();
-    let refs: Vec<&Assets> = startup.iter().collect();
+    let refs: Vec<&Assets> = startup.iter().map(|a| &**a).collect();
     let defs = vcod_cod4::dynent::defs(&map, &refs);
     let t = take("frag-mp_shipment-1.7.txt");
     let names: Vec<_> = dynents_of(&t, &defs).iter().map(|d| &d.model).collect();
     eprintln!("shipment models {names:?}");
-    let zones: Vec<&Assets> = std::iter::once(&map).chain(startup.iter()).collect();
+    let zones: Vec<&Assets> = std::iter::once(&*map)
+        .chain(startup.iter().map(|a| &**a))
+        .collect();
     let models: Vec<_> = names
         .iter()
         .map(|n| {

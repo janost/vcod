@@ -90,8 +90,8 @@ Joining:
   and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
   where retail lets a server write screenshots to disk. A forced
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
-  and stays after you leave, as retail's does. A mod's script menus and
-  `hud.menu` text show up.
+  and stays after you leave, as retail's does. A mod's script menus show
+  up, and its `hud.menu` lays out the HUD.
 - Takes the front end's menus and the configs of a pak that a server sent
   only on a server that uses it, where retail takes them from then on
   ([usage](../usage.md#paks-that-servers-sent)).
@@ -138,6 +138,8 @@ Playing:
   rolls the view, springs back and clears on a respawn. A hit kicks the
   view along its direction, a landing dips it, and `earthquake` or a
   mounted MG's fire shakes it, on retail's curves.
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Mounted MG42s draw their fire anim and flash. On the gun the view rides
   `tag_player`, a hit still kicks it, and the crosshair becomes the gun's
   reticle. On 1.5 the view is held inside the gun's arcs, the gun turns
@@ -149,7 +151,8 @@ Playing:
 
 HUD and menus:
 
-- The HUD the stock `hud.menu` lays out: crosshair that opens with
+- The HUD the loaded `hud.menu` lays out, the stock file or a mod's:
+  crosshair that opens with
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
@@ -212,7 +215,9 @@ Rendering and sound:
   shader scripts, sun disc and fog included. Water moves and reflects as
   on a GeForce 3 or 4. Lamp glows face the camera
   (`autosprite`), flags flap, and a `.sun` file's flare, glare and blind
-  follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
+  follow the sun's visibility; `r_drawSun 0` hides the sun. A
+  server's `r_fastsky 1` swaps the sky for a flat colour until the
+  connection ends. `corona`
   entities glow around their lamps seen from below. `r_flares 2` (a
   cheat) adds a flare on every dynamic light.
 - Culls with retail's cells, portals and occluders, and drops the world
@@ -453,7 +458,7 @@ Server:
   `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
   `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
   `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script

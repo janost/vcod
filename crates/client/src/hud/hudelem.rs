@@ -210,6 +210,19 @@ impl Virtual {
         }
     }
 
+    /// `rect` turned `deg` degrees clockwise about its middle (cgame 0x30019330).
+    pub fn turned(
+        &self,
+        [x, y, w, h]: [f32; 4],
+        deg: f32,
+        rgba: [f32; 4],
+        texture: &str,
+    ) -> HudQuad {
+        let (hw, hh) = (w / 2.0, h / 2.0);
+        let corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
+        self.rotated((x + hw, y + hh), corners, deg, rgba, texture)
+    }
+
     /// `corners` (TL, TR, BR, BL) relative to the virtual point `(cx, cy)`,
     /// turned `deg` degrees clockwise on screen about it.
     pub fn rotated(

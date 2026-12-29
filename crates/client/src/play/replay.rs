@@ -23,7 +23,7 @@ use vcod_common::testing::{SlopeLine, parse_slope};
 use vcod_common::weapon::{WeaponDef, WeaponSounds};
 
 use super::cmds::CmdRing;
-use super::events::{self, PredictedEvents};
+use super::events::{self, PredictedEvents, SnapshotEvents};
 use super::predict::{Predictor, solid_bodies};
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
@@ -63,7 +63,7 @@ struct Client<'a> {
     sounds: HashMap<i32, Option<WeaponSounds>>,
     configstrings: &'a [String],
     tracked: PredictedEvents,
-    tracker: EventTracker,
+    snaps: SnapshotEvents,
     predictor: Predictor,
     damage: DamageIndicators,
     tally: Tally,
@@ -88,7 +88,7 @@ impl<'a> Client<'a> {
             sounds,
             configstrings,
             tracked: PredictedEvents::default(),
-            tracker: EventTracker::new(),
+            snaps: SnapshotEvents::default(),
             predictor: Predictor::default(),
             damage: DamageIndicators::default(),
             tally: Tally::default(),
@@ -139,10 +139,10 @@ impl<'a> Client<'a> {
         }
         let evs = events::frame_events(
             &mut self.tracked,
-            &mut self.tracker,
-            newest,
+            &mut self.snaps,
+            (newest, Some(newest)),
             p,
-            own,
+            Some(self.client_num),
             own && predict::predictable(pm_type),
             predicted.as_ref().map(|v| &v.pred),
             ps_client,
@@ -278,9 +278,8 @@ fn replay_own_as(
                     delta_num: -1,
                     snap_flags: 0,
                     ps: s.ps,
-                    entities: BTreeMap::new(),
+                    entities: Default::default(),
                     clients: BTreeMap::new(),
-                    valid: true,
                 });
             }
             SlopeLine::Cmd(c) => {
@@ -683,9 +682,8 @@ fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
             delta_num: -1,
             snap_flags: 0,
             ps: s.ps,
-            entities: BTreeMap::new(),
+            entities: Default::default(),
             clients: BTreeMap::new(),
-            valid: true,
         };
         let played = tracker.drain_seq(&snap, p).len();
         match prev {

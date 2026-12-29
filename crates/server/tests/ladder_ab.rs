@@ -4,11 +4,13 @@
 //! at every snapshot. Older captures log no `vLadderVec`: a rebased run on the
 //! rungs takes the normal the probe faced, square into them.
 
+use crate::common;
+use common::ladder::{Line, Snap, parse_fixture};
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
+use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::ENTITYNUM_NONE;
 use vcod_common::patch::Arith;
 use vcod_common::pmove::cmd;
@@ -32,80 +34,6 @@ const FIXTURES: &[(&str, f32, MoveRules)] = &[
     ("mp_ship-dm-ladder-1.5.txt", 90.0, MoveRules::V1_5),
     ("mp_ship-dm-ladder-uo.txt", 90.0, MoveRules::Uo),
 ];
-
-#[derive(Clone, Debug)]
-struct Snap {
-    ct: i32,
-    origin: Vec3,
-    velocity: Vec3,
-    ground: u32,
-    pm_flags: i32,
-    da: [i32; 3],
-    weapon: u8,
-    /// `vLadderVec`, in the captures that log it.
-    lv: Option<Vec3>,
-}
-
-enum Line {
-    Phase(String),
-    Cmd(UserCmd),
-    Snap(Snap),
-}
-
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
-fn parse_fixture(text: &str) -> Vec<Line> {
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        if let Some(p) = line
-            .strip_prefix("[phase ")
-            .and_then(|p| p.strip_suffix(']'))
-        {
-            lines.push(Line::Phase(p.to_string()));
-            continue;
-        }
-        let Some((kind, rest)) = line.split_once(' ') else {
-            continue;
-        };
-        let kv: BTreeMap<&str, &str> = rest
-            .split_whitespace()
-            .filter_map(|kv| kv.split_once('='))
-            .collect();
-        let int = |k: &str| -> i32 { kv[k].parse().unwrap_or_else(|_| panic!("{k} in {line}")) };
-        let ints = |k: &str| -> [i32; 3] {
-            let v: Vec<i32> = kv[k].split(',').map(|x| x.parse().unwrap()).collect();
-            [v[0], v[1], v[2]]
-        };
-        match kind {
-            "!cmd" => lines.push(Line::Cmd(UserCmd {
-                server_time: int("st"),
-                buttons: int("buttons") as u8,
-                wbuttons: int("wbuttons") as u8,
-                weapon: int("weapon") as u8,
-                angles: ints("angles"),
-                forward: int("forward") as i8,
-                right: int("right") as i8,
-                up: int("up") as i8,
-                ..NULL_USERCMD
-            })),
-            "!snap" => lines.push(Line::Snap(Snap {
-                ct: int("ct"),
-                origin: parse_vec3(kv["origin"]),
-                velocity: parse_vec3(kv["vel"]),
-                ground: int("ground") as u32,
-                pm_flags: int("pm_flags"),
-                da: ints("da"),
-                weapon: int("weapon") as u8,
-                lv: kv.get("lv").map(|v| parse_vec3(v)),
-            })),
-            _ => {}
-        }
-    }
-    lines
-}
 
 /// The server's `replay_moves` clocking for one cmd.
 fn run_cmd(

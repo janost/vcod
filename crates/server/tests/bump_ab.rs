@@ -8,6 +8,7 @@
 //! each case's `pushes`. 1.1d's fixture has no `fJumpPeak`, so a rebased run
 //! starts airborne without a jump's step allowance.
 
+use crate::common;
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::collision::CollisionWorld;
@@ -80,11 +81,6 @@ struct Fixture {
     lines: Vec<Line>,
 }
 
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 fn parse_fixture(text: &str) -> Fixture {
     let header = text
         .lines()
@@ -94,7 +90,7 @@ fn parse_fixture(text: &str) -> Fixture {
         .split_whitespace()
         .filter_map(|kv| kv.split_once('='))
         .collect();
-    let spot = parse_vec3(hv["spot"]);
+    let spot = Vec3::from(common::vec3(hv["spot"]));
     let yaw_deg: f32 = hv["yaw"].parse().unwrap();
     let mut lines = Vec::new();
     let mut cmd_angles: Option<[i32; 3]> = None;
@@ -146,13 +142,13 @@ fn parse_fixture(text: &str) -> Fixture {
                 assert_eq!(kv["stance"], "stand", "the walker always stands: {line}");
                 lines.push(Line::Snap(Snap {
                     ct: int("ct"),
-                    origin: parse_vec3(kv["origin"]),
-                    velocity: parse_vec3(kv["vel"]),
+                    origin: Vec3::from(common::vec3(kv["origin"])),
+                    velocity: Vec3::from(common::vec3(kv["vel"])),
                     ground: int("ground") as u32,
                     pm_flags: int("pm_flags"),
                     pm_time: int("pm_time"),
                     jump_peak: kv.get("jump_peak").map(|v| v.parse().expect("a float")),
-                    target: parse_vec3(kv["target"]),
+                    target: Vec3::from(common::vec3(kv["target"])),
                     target_solid: int("target_solid"),
                     target_num: int("target_num") as u32,
                 }));

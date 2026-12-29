@@ -8,6 +8,7 @@
 //! its own cmds (cod4-pmove.md 15.1).
 
 use std::collections::{BTreeMap, VecDeque};
+use std::sync::OnceLock;
 use std::time::Instant;
 
 use vcod_cod4::net::capture::Line;
@@ -42,11 +43,18 @@ fn gap_matches(pattern: &str, diff: &str) -> bool {
         .all(|p| words.next().is_some_and(|w| p == "*" || w.starts_with(p)))
 }
 
+/// [`ours`] played once: the run is deterministic. Each probe's lines and the script aborts.
+fn walk_run(install: &vcod_cod4::install::Install) -> &'static (Vec<Vec<Line>>, Vec<String>) {
+    static RUN: OnceLock<(Vec<Vec<Line>>, Vec<String>)> = OnceLock::new();
+    RUN.get_or_init(|| {
+        let cs0 = latin1(side(&retail("walk")).gs.configstring(0));
+        let (probes, aborts) = ours(install, &cs0);
+        (probes.into_iter().map(|p| p.lines).collect(), aborts)
+    })
+}
+
 /// The three clients against `Cod4Server` until [`UNTIL_MS`].
-pub(super) fn ours(
-    install: &vcod_cod4::install::Install,
-    retail_cs0: &str,
-) -> (Vec<Probe>, Vec<String>) {
+fn ours(install: &vcod_cod4::install::Install, retail_cs0: &str) -> (Vec<Probe>, Vec<String>) {
     let mut sv = Cod4Server::new(test_cfg("mp_crash", "war"), 7);
     // Retail's command line as its serverinfo reflects it.
     for (k, v) in vcod_common::net::connectionless::info_pairs(retail_cs0) {
@@ -274,13 +282,12 @@ fn a_join_on_war_matches_retail() {
         return;
     };
     let (r_spec, r_walk) = (side(&retail("spec")), side(&retail("walk")));
-    let cs0 = latin1(r_walk.gs.configstring(0));
-    let (probes, aborts) = ours(&install, &cs0);
+    let (lines, aborts) = walk_run(&install);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
-    for p in &probes {
-        super::join_tests::reencodes(&p.lines);
+    for l in lines {
+        super::join_tests::reencodes(l);
     }
-    let (o_spec, o_walk) = (side(&probes[1].lines), side(&probes[2].lines));
+    let (o_spec, o_walk) = (side(&lines[1]), side(&lines[2]));
     let mut all = diffs(&[("spec", &r_spec, &o_spec), ("walker", &r_walk, &o_walk)]);
     // A row no difference matches is a gap closed: it goes.
     let unused: Vec<&str> = GAPS
@@ -393,10 +400,9 @@ fn the_walk_replays_on_ours_as_on_retail() {
         return;
     };
     let r_walk = side(&retail("walk"));
-    let cs0 = latin1(r_walk.gs.configstring(0));
-    let (probes, aborts) = ours(&install, &cs0);
+    let (lines, aborts) = walk_run(&install);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
-    let o_walk = side(&probes[2].lines);
+    let o_walk = side(&lines[2]);
     let mut rows = 0;
     let mut exact = 0;
     let mut close = 0;
@@ -457,7 +463,7 @@ fn the_walk_replays_on_ours_as_on_retail() {
         }
     }
     // The walker's body as the spectator is sent it.
-    let (r_spec, o_spec) = (side(&retail("spec")), side(&probes[1].lines));
+    let (r_spec, o_spec) = (side(&retail("spec")), side(&lines[1]));
     let body = |s: &Snapshot| s.entities.iter().find(|e| e.number() == 2).copied();
     let (mut bodies, mut body_exact) = (0, 0);
     let mut body_words: BTreeMap<String, (usize, String)> = BTreeMap::new();
@@ -555,10 +561,9 @@ fn the_frag_flies_on_ours_as_on_retail() {
         return;
     };
     let r_walk = side(&retail("walk"));
-    let cs0 = latin1(r_walk.gs.configstring(0));
-    let (probes, aborts) = ours(&install, &cs0);
+    let (lines, aborts) = walk_run(&install);
     assert!(aborts.is_empty(), "script errors:\n{}", aborts.join("\n"));
-    let o_walk = side(&probes[2].lines);
+    let o_walk = side(&lines[2]);
     type Is = fn(&EntityState) -> bool;
     let kinds: [(&str, Is); 3] = [
         ("missile", |e| e.etype() == 4),
@@ -645,11 +650,9 @@ fn the_challenges_come_off_the_levels_rand() {
     let Some(install) = vcod_cod4::testing::cod4_install() else {
         return;
     };
-    let r_walk = retail("walk");
-    let cs0 = latin1(side(&r_walk).gs.configstring(0));
-    let (probes, _) = ours(&install, &cs0);
-    for (probe, name) in [(&probes[1], "spec"), (&probes[2], "walk")] {
-        let (o, r) = (challenge_of(&probe.lines), challenge_of(&retail(name)));
+    let (lines, _) = walk_run(&install);
+    for (ours, name) in [(&lines[1], "spec"), (&lines[2], "walk")] {
+        let (o, r) = (challenge_of(ours), challenge_of(&retail(name)));
         assert_eq!(
             o.map(|c| c >> 17),
             r.map(|c| c >> 17),
