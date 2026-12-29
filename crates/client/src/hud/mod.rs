@@ -206,8 +206,9 @@ pub struct HudFrame<'a> {
     /// retail's `cg.snap->serverTime`, which the crosshair's stance blend
     /// reads the eye's leg against.
     pub snap_time: i32,
-    /// The newest snapshot's playerstate: ours, or the followed player's.
-    /// The native HUD and the hudelems are drawn whoever it belongs to.
+    /// Ours in the newest snapshot, or the followed player's as it is drawn
+    /// (`play::view::interpolated_ps`). The native HUD and the hudelems are
+    /// drawn whoever it belongs to.
     pub ps: Option<&'a PlayerState>,
     /// The newest snapshot's entities, for teammates on the compass.
     pub entities: &'a EntityMap<EntityState>,
