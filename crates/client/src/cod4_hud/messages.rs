@@ -176,9 +176,9 @@ pub(super) fn draw_say(
     let (x, _) = sp.axis(0, pos[0], 0.0, 1);
     let (y, _) = sp.axis(1, pos[1] + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
-    let w = font::layout(f, &label, x, y, px * k, [1.0; 4], out);
+    let w = text(f, &label, x, y, px * k, [1.0; 4], out);
     let shown = field.shown(|t| font::measure(f, t, px));
-    font::layout(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
+    text(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
 }
 
 impl Cod4Hud {

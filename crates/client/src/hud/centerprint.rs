@@ -4,9 +4,8 @@
 //! "The centre print".
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_height, text_width};
 
 /// `cg_centertime`'s default, seconds.
 const CENTER_TIME_S: i32 = 5;
@@ -75,9 +74,15 @@ impl CenterPrint {
             return;
         };
         let scale = self.char_width as f32 * 0.03125;
-        let font = fonts.pick(Slot::Default, scale, 480.0 * v.scale);
+        // Style 3 (CoD1 0x30015cea, CoD2MP_s.exe 0x4c8545).
+        let style = if self.cod2 {
+            TextStyle::COD2
+        } else {
+            TextStyle::SHADOWED
+        };
+        let pen = Pen::pick(fonts, Slot::Default, scale, style, v);
         // Traps 0x35 and 0x34 return ints.
-        let h = text_height(font, scale).trunc();
+        let h = pen.height().trunc();
         let mut y = if self.cod2 {
             480.0 + COD2_CENTER_Y - h * 1.2 * self.lines as f32
         } else {
@@ -85,20 +90,13 @@ impl CenterPrint {
         };
         for line in self.text.split('\n') {
             let line: String = line.chars().take(LINE_CHARS).collect();
-            let w = text_width(font, &line, scale).trunc();
+            let w = pen.width(&line).trunc();
             let x = if self.cod2 {
                 320.0 - w * 0.5
             } else {
                 (640.0 - w) * 0.5
             };
-            // Style 3 (CoD1 0x30015cea, CoD2MP_s.exe 0x4c8545).
-            let style = if self.cod2 {
-                TextStyle::COD2
-            } else {
-                TextStyle::SHADOWED
-            };
-            let rgba = [1.0, 1.0, 1.0, alpha];
-            menu_text_rgba(font, &line, (x, y), scale, rgba, style, v, out);
+            pen.text(&line, (x, y), [1.0, 1.0, 1.0, alpha], out);
             y += h * 1.2;
         }
     }

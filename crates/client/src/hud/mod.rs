@@ -691,10 +691,14 @@ impl Hud {
         let own = ps.get(p, PsField::ClientNum) as u32;
         let stats = [3, 4].map(|i| ps.arrays.stats[i]);
         if let Some((name, rgba)) = self.names.shown(f.server_time, own, stats, client) {
-            let font = self.fonts.pick(font::Slot::Default, SCALE, 480.0 * v.scale);
-            let style = font::TextStyle::SHADOWED;
             let v = v.faded(f.draw.alpha);
-            player::menu_text_rgba(font, &name, (345.0, 217.0), SCALE, rgba, style, &v, out);
+            let style = font::TextStyle::SHADOWED;
+            font::Pen::pick(&self.fonts, font::Slot::Default, SCALE, style, &v).text(
+                &name,
+                (345.0, 217.0),
+                rgba,
+                out,
+            );
         }
     }
 }
@@ -707,12 +711,10 @@ fn connection_interrupted(fonts: &UiFonts, f: &HudFrame, v: &Virtual, out: &mut 
         false => "CGAME_CONNECTIONINTERRUPTED",
     };
     let text = f.localized.message(key);
-    let scale = 1.0 / 3.0;
-    let font = fonts.pick(font::Slot::Default, scale, 480.0 * v.scale);
-    let w = player::text_width(font, &text, scale) as i32;
-    let at = (((640 - w) / 2) as f32, 100.0);
     let style = font::TextStyle::default();
-    player::menu_text_rgba(font, &text, at, scale, [1.0; 4], style, v, out);
+    let pen = font::Pen::pick(fonts, font::Slot::Default, 1.0 / 3.0, style, v);
+    let w = pen.width(&text) as i32;
+    pen.text(&text, (((640 - w) / 2) as f32, 100.0), [1.0; 4], out);
     if f.server_time & 0x200 == 0 {
         out.push(v.quad(296.0, 416.0, 48.0, 48.0, [1.0; 4], "gfx/2d/net.tga"));
     }

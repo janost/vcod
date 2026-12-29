@@ -4,9 +4,8 @@
 //! [`Style`] (docs/research/cod2-hud.md 13).
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_height, text_width};
 use vcod_common::localize::Localized;
 use vcod_common::text::atoi_msvc;
 
@@ -499,57 +498,42 @@ struct Draw<'a> {
 }
 
 impl Draw<'_> {
-    fn font(&self, scale: f32) -> &super::font::Font {
-        self.fonts.pick(Slot::Default, scale, 480.0 * self.v.scale)
+    /// Text traps 0x34 to 0x36 in font 0.
+    fn pen(&self, scale: f32) -> Pen<'_> {
+        let style = self.style.text_style;
+        Pen::pick(self.fonts, Slot::Default, scale, style, self.v)
     }
 
-    /// Text trap 0x36 in font 0 at a baseline.
     fn text(&self, s: &str, x: f32, y: f32, scale: f32, rgb: [f32; 3], out: &mut Vec<HudQuad>) {
-        self.text_in(self.style.text_style, s, (x, y), scale, rgb, out);
-    }
-
-    /// [`Self::text`] in `UI_DrawText`'s style 0, no shadow: CoD2's row
-    /// cell once it shrank below 0.16 (cod2-hud.md 13).
-    fn text_plain(
-        &self,
-        s: &str,
-        x: f32,
-        y: f32,
-        scale: f32,
-        rgb: [f32; 3],
-        out: &mut Vec<HudQuad>,
-    ) {
-        self.text_in(self.style.text_style.plain(), s, (x, y), scale, rgb, out);
+        self.text_in(self.pen(scale), s, (x, y), rgb, out);
     }
 
     fn text_in(
         &self,
-        style: TextStyle,
+        pen: Pen,
         s: &str,
         at: (f32, f32),
-        scale: f32,
-        rgb: [f32; 3],
+        [r, g, b]: [f32; 3],
         out: &mut Vec<HudQuad>,
     ) {
-        let rgba = [rgb[0], rgb[1], rgb[2], self.alpha];
-        menu_text_rgba(self.font(scale), s, at, scale, rgba, style, self.v, out);
+        pen.text(s, at, [r, g, b, self.alpha], out);
     }
 
     /// Trap 0x34: whole units.
     fn width(&self, s: &str, scale: f32) -> f32 {
-        text_width(self.font(scale), s, scale).floor()
+        self.pen(scale).width(s).floor()
     }
 
     /// Every prefix of `s` by its end in bytes, with the [`Self::width`] of it.
     fn prefix_widths(&self, s: &str, scale: f32) -> impl Iterator<Item = (usize, f32)> {
-        let font = self.font(scale);
+        let font = self.pen(scale).font;
         super::font::prefix_widths(font, s, scale / font.unit_scale())
             .map(|(end, w)| (end, w.floor()))
     }
 
     /// Trap 0x35: whole units.
     fn height(&self, scale: f32) -> f32 {
-        text_height(self.font(scale), scale).floor()
+        self.pen(scale).height().floor()
     }
 
     fn fill(&self, rect: [f32; 4], rgb: [f32; 3], a: f32, tex: &str, out: &mut Vec<HudQuad>) {
@@ -738,11 +722,11 @@ impl Cursor {
                 let ty = y + d.style.row_text_y;
                 // CoD2 shadows a cell (style 3) only at 0.16 or more
                 // (`CG_DrawClientScore`, Mac 0x1c51b2).
+                let mut pen = d.pen(scale);
                 if d.style.shrink_cells && scale < SHADOW_MIN_SCALE {
-                    d.text_plain(s, x + off, ty, scale, WHITE, out);
-                } else {
-                    d.text(s, x + off, ty, scale, WHITE, out);
+                    pen.style = pen.style.plain();
                 }
+                d.text_in(pen, s, (x + off, ty), WHITE, out);
             }
             x += w;
         }

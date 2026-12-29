@@ -32,7 +32,7 @@ pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: 
     }
 }
 
-/// [`font::layout`] with its shadow faded with the text.
+/// A string with a shadow that fades with it.
 pub(crate) fn text(
     f: &Font,
     s: &str,
@@ -42,7 +42,8 @@ pub(crate) fn text(
     rgba: [f32; 4],
     out: &mut Vec<HudQuad>,
 ) -> f32 {
-    font::layout_shadowed(f, s, x, y, scale, rgba, 0.8 * rgba[3], out)
+    let style = font::TextStyle::Shadow(0.8 * rgba[3]);
+    font::layout(f, s, [x, y], scale, None, rgba, style, 1.0, out)
 }
 
 /// [`text`] with its glow (`R_AddCmdDrawTextWithEffects`, cod4-hud.md 22; `iw3mp.exe` 0x5f6aa0, the

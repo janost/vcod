@@ -3,9 +3,8 @@
 //! and timing are in docs/research/cod11-chat.md.
 
 use super::HudQuad;
-use super::font::{Font, Slot, TextStyle, UiFonts, trap_width};
+use super::font::{Font, Pen, Slot, TextStyle, UiFonts, layout, text_width};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_width};
 
 /// The ring's size; `cg_chatHeight` (default 8) only lowers it.
 pub const CHAT_LINES: usize = 8;
@@ -184,7 +183,7 @@ impl Chat {
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, TextStyle::SHADOWED, v);
         for (row, line, t) in self.walk(now_ms) {
             let Some(alpha) = self.alpha(now_ms, t) else {
                 continue;
@@ -192,7 +191,7 @@ impl Chat {
             let row = row as f32;
             let [r, g, b] = team_rgb.unwrap_or_else(|| strip_rgb(&line));
             // Trap 0x34 returns an int (R_TextWidth, CoDMP.exe 0x4df310).
-            let width = trap_width(font, &line, SCALE);
+            let width = pen.trap_width(&line);
             out.push(v.quad(
                 0.0,
                 row * 10.0 + 84.0,
@@ -208,21 +207,10 @@ impl Chat {
             };
             let mut x = 8.0;
             if !name.is_empty() {
-                let rgba = [r, g, b, alpha];
-                let style = TextStyle::SHADOWED;
-                menu_text_rgba(font, name, (x, baseline), SCALE, rgba, style, v, out);
-                x += trap_width(font, name, SCALE);
+                pen.text(name, (x, baseline), [r, g, b, alpha], out);
+                x += pen.trap_width(name);
             }
-            menu_text_rgba(
-                font,
-                rest,
-                (x, baseline),
-                SCALE,
-                [1.0, 1.0, 1.0, alpha],
-                TextStyle::SHADOWED,
-                v,
-                out,
-            );
+            pen.text(rest, (x, baseline), [1.0, 1.0, 1.0, alpha], out);
         }
     }
 }
@@ -308,12 +296,12 @@ pub fn field_cod2(
         style: 3,
         snap: false,
     };
-    super::font::layout_styled(font, &label, x, y, px, white, style, k, out);
+    layout(font, &label, [x, y], px, None, white, style, k, out);
     let lw = text_width(font, &label, SCALE).trunc();
     let (x, _) = sp.axis(0, pos[0] + lw, 0.0, 1);
     // `Field_Draw` (0x409b00) passes style 3 too (0x409c67).
     let text = format!("{}_", field.shown(|t| text_width(font, t, SCALE)));
-    super::font::layout_styled(font, &text, x, y, px, white, style, k, out);
+    layout(font, &text, [x, y], px, None, white, style, k, out);
 }
 
 /// The chat field while `messagemode` is open (CoDMP.exe 0x409d80, from
@@ -329,34 +317,13 @@ pub fn field(
     const FIELD_SCALE: f32 = 1.0 / 3.0;
     let key = if field.team { "EXE_SAYTEAM" } else { "EXE_SAY" };
     let label = format!("{}:", loc.get(key).unwrap_or(key));
-    let font = fonts.pick(Slot::Default, FIELD_SCALE, 480.0 * v.scale);
-    let baseline = 116.0;
-    let white = [1.0; 4];
     // Both style 3 (CoDMP.exe 0x409e05, and 0x40c500 for font 0).
-    let style = TextStyle::SHADOWED;
-    menu_text_rgba(
-        font,
-        &label,
-        (8.0, baseline),
-        FIELD_SCALE,
-        white,
-        style,
-        v,
-        out,
-    );
-    let x = text_width(font, &label, FIELD_SCALE).trunc() + 8.0;
-    let shown = field.shown(|t| trap_width(font, t, FIELD_SCALE));
-    let typed = format!("{shown}_");
-    menu_text_rgba(
-        font,
-        &typed,
-        (x, baseline),
-        FIELD_SCALE,
-        white,
-        style,
-        v,
-        out,
-    );
+    let pen = Pen::pick(fonts, Slot::Default, FIELD_SCALE, TextStyle::SHADOWED, v);
+    let (baseline, white) = (116.0, [1.0; 4]);
+    pen.text(&label, (8.0, baseline), white, out);
+    let x = pen.width(&label).trunc() + 8.0;
+    let shown = field.shown(|t| pen.trap_width(t));
+    pen.text(&format!("{shown}_"), (x, baseline), white, out);
 }
 
 /// `CG_AddToTeamChat`'s line breaking (1.5 0x3002de50, UO 0x30039390). `uo`: a

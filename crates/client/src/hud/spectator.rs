@@ -3,9 +3,8 @@
 //! docs/research/cod11-spectator-follow.md 11.2).
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_width};
 use vcod_common::localize::Localized;
 use vcod_common::net::flags::{
     PMF_FOLLOW, PMF_FORCED_FOLLOW, PMF_MAY_CYCLE, PMF_MAY_FREE, PMF_OWN_VIEW,
@@ -95,16 +94,15 @@ pub fn build(
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    let style = TextStyle::SHADOWED;
-    let font = fonts.pick(Slot::Default, KEY_SCALE, 480.0 * v.scale);
+    let pen = |scale| Pen::pick(fonts, Slot::Default, scale, TextStyle::SHADOWED, v);
+    let key = pen(KEY_SCALE);
     for (text, y) in keys {
-        menu_text_rgba(font, text, (KEY_X, *y), KEY_SCALE, [1.0; 4], style, v, out);
+        key.text(text, (KEY_X, *y), [1.0; 4], out);
     }
     if let Some((text, y)) = following {
-        let font = fonts.pick(Slot::Default, NAME_SCALE, 480.0 * v.scale);
-        let w = text_width(font, text, NAME_SCALE).trunc();
-        let x = (640.0 - w) * 0.5;
-        menu_text_rgba(font, text, (x, *y), NAME_SCALE, [1.0; 4], style, v, out);
+        let name = pen(NAME_SCALE);
+        let x = (640.0 - name.width(text).trunc()) * 0.5;
+        name.text(text, (x, *y), [1.0; 4], out);
     }
 }
 

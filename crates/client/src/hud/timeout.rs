@@ -2,9 +2,8 @@
 //! holds a time (docs/research/cod15-protocol-diff.md, "Match timeout").
 
 use super::HudQuad;
-use super::font::{self, Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::menu_text_rgba;
 use vcod_common::localize::Localized;
 
 /// Font 0.
@@ -81,15 +80,12 @@ impl MatchTimeout {
         let Some(text) = self.text(loc, now_ms) else {
             return;
         };
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
-        let w = font::trap_width(font, &text, SCALE);
-        let h = font::trap_height(font, SCALE);
-        let x = (640.0 - w) * 0.5;
-        let y = (480.0 - h) * 0.5;
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, TextStyle::SHADOWED_MORE, v);
+        let x = (640.0 - pen.trap_width(&text)) * 0.5;
+        let y = (480.0 - pen.trap_height()) * 0.5;
         for (i, line) in text.split('\n').enumerate() {
-            let baseline = y + i as f32 * SCALE * font.line_advance;
-            let style = TextStyle::SHADOWED_MORE;
-            menu_text_rgba(font, line, (x, baseline), SCALE, [1.0; 4], style, v, out);
+            let baseline = y + i as f32 * SCALE * pen.font.line_advance;
+            pen.text(line, (x, baseline), [1.0; 4], out);
         }
     }
 }

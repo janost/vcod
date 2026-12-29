@@ -303,8 +303,9 @@ fn pulse_text(
             let at = cursor + wider as f32 * 0.5 * px;
             colour[3] *= d.alpha;
             let from = out.len();
-            let shadow = 0.8 * rgba[3];
-            font::layout_shadowed(f, &d.glyph.to_string(), at, y, scale, colour, shadow, out);
+            let style = font::TextStyle::Shadow(0.8 * rgba[3]);
+            let glyph = d.glyph.to_string();
+            font::layout(f, &glyph, [at, y], scale, None, colour, style, 1.0, out);
             if let (Some(cell), Some(cells)) = (d.cell, cells) {
                 let [u0, u1] = [cell, cell + 1].map(|c| f32::from(c) / 16.0);
                 for q in &mut out[from..] {
