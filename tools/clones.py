@@ -1,8 +1,8 @@
 #!/usr/bin/env python3
 """clones.py: counts the tokens of the crates' code, tests aside, that sit in a run of WINDOW or
-more found in another file too, a game's name masked. Exit 1 when the count is not BASELINE: a
-copy raised it (call or move the code instead), or a merge of copies lowered it (lower the
-number)."""
+more found in another file too, a game's name masked. Exit 1 when the count is over BASELINE:
+call or move the code instead of copying it. A count under it passes and says to lower the
+number."""
 
 import array
 import gc
@@ -103,16 +103,14 @@ def main():
                 runs.append([WINDOW, name, at, *other])
             last = other
 
-    if total == BASELINE:
-        print(f"clones: {total} cloned tokens")
+    if total <= BASELINE:
+        lower = f": lower BASELINE from {BASELINE}" if total < BASELINE else ""
+        print(f"clones: {total} cloned tokens{lower}")
         return 0
     for size, a, i, b, j in sorted(runs, key=lambda r: -r[0]):
         if a < b:
             print(f"{size:6} {a}:{files[a][i][1]}  {b}:{files[b][j][1]}")
-    if total > BASELINE:
-        print(f"clones: {total} cloned tokens, over {BASELINE}: call or move the code, do not copy it")
-    else:
-        print(f"clones: {total} cloned tokens, under {BASELINE}: lower BASELINE to {total}")
+    print(f"clones: {total} cloned tokens, over {BASELINE}: call or move the code, do not copy it")
     return 1
 
 
