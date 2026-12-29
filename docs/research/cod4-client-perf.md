@@ -83,10 +83,8 @@ lavapipe, ours).
 `Cod4Client::prewarm` loads the HUD's and the script menus' zones, takes
 the level's effects and uploads every model of the entity model set before
 the first frame. Built on first use they made one frame of 600 to 1300 ms.
-The unused CoD1 Huffman tree is built with the gamestate for the same
-reason. Retail registers the level's models in `CG_Init`, before its first
-frame. INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of
-iw3mp.exe).
+Retail registers the level's models in `CG_Init`, before its first frame.
+INFERRED (the Q3 lineage's `CL_InitCGame`; not read out of iw3mp.exe).
 
 ## 18. A hidden part's model
 

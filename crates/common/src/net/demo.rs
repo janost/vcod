@@ -74,11 +74,11 @@ pub fn gamestate_message(
             es.fields[i] = (p.eflags_from_v1)(es.fields[i]);
         }
     }
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     gamestate::write(&mut w, p, &gs_now);
     w.write_byte(SVC_EOF);
     let mut out = reliable_sequence.to_le_bytes().to_vec();
-    out.extend(w.finish());
+    out.extend(w.finish(huff));
     out
 }
 

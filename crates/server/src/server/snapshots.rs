@@ -585,7 +585,7 @@ pm_type={} health={} weapon={} hint={},{},{} hud={},{} es={} ev={}",
                 });
 
             let _w = crate::tick_profile::phase("messages/snapshot/write");
-            let mut w = MsgWriter::new(&self.core.huff);
+            let mut w = MsgWriter::new();
             write_pending_commands(&mut w, &c.link.netchan, c.link.reliable_ack);
             self.game.proto.write_snapshot(
                 &mut w,

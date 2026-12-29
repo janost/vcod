@@ -159,15 +159,15 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
     else {
         return;
     };
-    // Level: the menu's 2 plus -45, 64 high, from the bottom (480).
+    // Level: the menu's `rectYExp`, -10 in an online game, plus -45, 64 high, from the bottom.
     assert_eq!(level.len(), 1, "{level:?}");
     let (v, uv) = level[0];
-    assert_eq!((v[0], v[2]), ([4.0, 437.0], [132.0, 501.0]), "{level:?}");
+    assert_eq!((v[0], v[2]), ([4.0, 425.0], [132.0, 489.0]), "{level:?}");
     assert_eq!((uv[0], uv[2]), ([0.0, 0.0], [1.0, 1.0]), "{level:?}");
-    // Trailing: y -65 + 2, still 64 down, the picture upside down.
+    // Trailing: y -65 - 10, still 64 down, the picture upside down.
     assert_eq!(trailing.len(), 1, "{trailing:?}");
     let (v, uv) = trailing[0];
-    assert_eq!((v[0], v[2]), ([4.0, 417.0], [132.0, 481.0]), "{trailing:?}");
+    assert_eq!((v[0], v[2]), ([4.0, 405.0], [132.0, 469.0]), "{trailing:?}");
     assert_eq!((uv[0], uv[2]), ([0.0, 1.0], [1.0, 0.0]), "{trailing:?}");
 }
 

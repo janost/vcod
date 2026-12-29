@@ -10491,7 +10491,7 @@ goes outside on the first frame that draws the corpse, for the victim and
 (1.1) who follows him, and stays there until the killcam or the respawn. The gun is
 gone, the HUD stays. In a room the view stops at the wall behind.
 
-vcod: `play::view::death_view`, frame by frame retail's picture. The two
+vcod: `play::third_person::camera`, frame by frame retail's picture. The two
 cvars reach CoD4 alone: this view has their defaults built in.
 
 ### 17.8 The field of view in water

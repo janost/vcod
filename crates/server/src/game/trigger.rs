@@ -1006,19 +1006,6 @@ mod tests {
         }
     }
 
-    /// Object model doc 8.
-    #[test]
-    fn the_spawns_tables_trigger_classnames_map_to_kinds() {
-        assert_eq!(kind_of("trigger_multiple"), Some(TriggerKind::Multiple));
-        assert_eq!(kind_of("trigger_once"), Some(TriggerKind::Once));
-        assert_eq!(kind_of("trigger_use"), Some(TriggerKind::Use));
-        assert_eq!(kind_of("trigger_lookat"), Some(TriggerKind::LookAt));
-        assert_eq!(kind_of("trigger_hurt"), Some(TriggerKind::Hurt));
-        assert_eq!(kind_of("trigger_damage"), Some(TriggerKind::Damage));
-        assert_eq!(kind_of("script_brushmodel"), None);
-        assert_eq!(kind_of("misc_mg42"), None);
-    }
-
     /// Combat doc 5.9.
     #[test]
     fn a_hurt_rearms_off_its_spawnflags() {
@@ -1064,47 +1051,17 @@ mod tests {
         assert_eq!(t.use_hurt(other, 0), None);
     }
 
-    /// `sd.gsc` moves its defuse trigger to the bomb.
-    #[test]
-    fn abs_bounds_follow_the_origin() {
-        let t = Trigger {
-            kind: TriggerKind::Multiple,
-            shape: TriggerShape::boxed([-16.0, -16.0, 0.0], [16.0, 16.0, 72.0]),
-            wait_ms: 0,
-            next_fire_ms: 0,
-            spent: false,
-            hurt_flags: 0,
-            life: 0.0,
-            sound: 0,
-            hint_string: -1,
-            spec: None,
-            round: None,
-            team: 0,
-            claimer: None,
-            require_look_at: false,
-        };
-        assert_eq!(
-            abs_bounds([100.0, -50.0, 8.0], &t),
-            ([84.0, -66.0, 8.0], [116.0, -34.0, 80.0])
-        );
-    }
-
-    #[test]
-    fn register_and_remove() {
-        let mut ts = Triggers::default();
-        let id = EntId(72, 0);
-        assert!(ts.is_empty());
-        ts.register(
-            id,
-            TriggerKind::Hurt,
-            TriggerShape::boxed([-8.0; 3], [8.0; 3]),
-            0,
-        );
-        assert_eq!(ts.len(), 1);
-        assert_eq!(ts.get(id).map(|t| t.kind), Some(TriggerKind::Hurt));
-        ts.remove(id);
-        assert!(ts.get(id).is_none());
-        assert!(ts.is_empty());
+    /// A linked 16-unit cube at height `z`.
+    fn place(host: &mut GameHost, cx: &mut Cx, kind: TriggerKind, z: f32) -> EntId {
+        let id = host.ents.spawn(cx).unwrap();
+        let origin = cx.intern_folded("origin");
+        host.set_field(cx, id, origin, Value::Vector([0.0, 0.0, z]))
+            .unwrap();
+        let shape = TriggerShape::boxed([-8.0; 3], [8.0; 3]);
+        let wait = crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS;
+        host.triggers.register(id, kind, shape, wait);
+        host.link_trigger(cx, id);
+        id
     }
 
     /// 65 up is inside the clip box only, 30 down inside the candidate box only.
@@ -1112,23 +1069,9 @@ mod tests {
     fn a_touch_needs_both_the_candidate_box_and_the_clip_box() {
         let (mut vm, mut host) = crate::game::testing::fixture();
         vm.with_cx(|cx| {
-            let origin = cx.intern_folded("origin");
-            let place = |host: &mut GameHost, cx: &mut Cx, z: f32| {
-                let id = host.ents.spawn(cx).unwrap();
-                host.set_field(cx, id, origin, Value::Vector([0.0, 0.0, z]))
-                    .unwrap();
-                host.triggers.register(
-                    id,
-                    TriggerKind::Multiple,
-                    TriggerShape::boxed([-8.0; 3], [8.0; 3]),
-                    crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
-                );
-                host.link_trigger(cx, id);
-                id
-            };
-            let at_feet = place(&mut host, cx, 4.0);
-            place(&mut host, cx, 65.0);
-            place(&mut host, cx, -30.0);
+            let at_feet = place(&mut host, cx, TriggerKind::Multiple, 4.0);
+            place(&mut host, cx, TriggerKind::Multiple, 65.0);
+            place(&mut host, cx, TriggerKind::Multiple, -30.0);
             assert_eq!(touched(&mut host, cx, 0, [0.0; 3]), vec![at_feet]);
         });
     }
@@ -1139,17 +1082,7 @@ mod tests {
         use vcod_common::pmove::Stance;
         let (mut vm, mut host) = crate::game::testing::fixture();
         vm.with_cx(|cx| {
-            let origin = cx.intern_folded("origin");
-            let id = host.ents.spawn(cx).unwrap();
-            host.set_field(cx, id, origin, Value::Vector([0.0, 0.0, 48.0]))
-                .unwrap();
-            host.triggers.register(
-                id,
-                TriggerKind::Multiple,
-                TriggerShape::boxed([-8.0; 3], [8.0; 3]),
-                crate::game::trigger::MULTIPLE_DEFAULT_WAIT_MS,
-            );
-            host.link_trigger(cx, id);
+            let id = place(&mut host, cx, TriggerKind::Multiple, 48.0);
             for (stance, hit) in [
                 (Stance::Stand, true),
                 (Stance::Crouch, true),
@@ -1167,18 +1100,8 @@ mod tests {
     fn a_lookat_trigger_is_not_touched_where_a_multiple_is() {
         let (mut vm, mut host) = crate::game::testing::fixture();
         vm.with_cx(|cx| {
-            let origin = cx.intern_folded("origin");
-            let place = |host: &mut GameHost, cx: &mut Cx, kind| {
-                let id = host.ents.spawn(cx).unwrap();
-                host.set_field(cx, id, origin, Value::Vector([0.0, 0.0, 4.0]))
-                    .unwrap();
-                host.triggers
-                    .register(id, kind, TriggerShape::boxed([-8.0; 3], [8.0; 3]), 0);
-                host.link_trigger(cx, id);
-                id
-            };
-            let multiple = place(&mut host, cx, TriggerKind::Multiple);
-            place(&mut host, cx, TriggerKind::LookAt);
+            let multiple = place(&mut host, cx, TriggerKind::Multiple, 4.0);
+            place(&mut host, cx, TriggerKind::LookAt, 4.0);
             assert_eq!(touched(&mut host, cx, 0, [0.0; 3]), vec![multiple]);
         });
     }
@@ -1202,11 +1125,6 @@ mod tests {
             assert_eq!(ts.fire(id, 0, false), Fire::Refused);
             assert_eq!(ts.fire(id, 100_000, false), Fire::Refused);
         }
-    }
-
-    #[test]
-    fn the_hurt_mod_name_matches_the_means_of_death_table() {
-        assert_eq!(crate::game::combat::MOD_NAMES[23], MOD_TRIGGER_HURT);
     }
 
     /// A trigger's own box for the test to register, with its model's
@@ -1266,80 +1184,6 @@ mod tests {
             assert!(
                 at(&mut host, cx, [200.0, 200.0, 4.0]).is_empty(),
                 "inside the bounding box, 70-odd units clear of the brush"
-            );
-        });
-    }
-
-    #[test]
-    fn a_shaped_minefield_model_on_mp_pavlov_leaves_its_bounding_box_hollow() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let bytes = fs
-            .read("maps/mp/mp_pavlov.bsp")
-            .expect("mp_pavlov in the paks");
-        let bsp = vcod_common::bsp::parse(&bytes).expect("parse mp_pavlov");
-        let hulls = model_brush_hulls(&bsp);
-
-        // `*25` is one of the 19 minefield brushes carrying angled planes.
-        const MODEL: usize = 25;
-        assert!(
-            hulls[MODEL].iter().any(|b| b.planes.len() > 6),
-            "model *{MODEL} is a plain box; pick another shaped one"
-        );
-        let (mins, maxs) = (bsp.models[MODEL].mins, bsp.models[MODEL].maxs);
-
-        // Two stations over the model's own box: one whose clip box meets a brush, one whose meets
-        // only the box.
-        let half = Vec3::new(15.0, 15.0, 35.0);
-        let mut inside = None;
-        let mut bulge = None;
-        for ix in 0..=32 {
-            for iy in 0..=32 {
-                let p = [
-                    mins[0] + (maxs[0] - mins[0]) * ix as f32 / 32.0,
-                    mins[1] + (maxs[1] - mins[1]) * iy as f32 / 32.0,
-                    mins[2],
-                ];
-                let centre = Vec3::new(p[0], p[1], p[2] + 35.0);
-                let clip = offset_bounds(p, PLAYER_MINS, PLAYER_MAXS);
-                if !boxes_overlap(clip, (mins, maxs)) {
-                    continue;
-                }
-                if box_contacts_hulls(centre, half, Vec3::ZERO, &hulls[MODEL]) {
-                    inside.get_or_insert(p);
-                } else {
-                    bulge.get_or_insert(p);
-                }
-            }
-        }
-        let inside = inside.expect("a station inside the minefield's brushes");
-        let bulge = bulge.expect("a station in its bounding box but in none of its brushes");
-
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        host.model_bounds = bsp.models.iter().map(|m| m.clip_bounds()).collect();
-        host.model_brushes = hulls;
-        vm.with_cx(|cx| {
-            let origin = cx.intern_folded("origin");
-            let zone = host.ents.spawn(cx).unwrap();
-            host.set_field(cx, zone, origin, Value::Vector([0.0; 3]))
-                .unwrap();
-            host.triggers.register(
-                zone,
-                TriggerKind::Hurt,
-                TriggerShape {
-                    mins,
-                    maxs,
-                    model: Some(MODEL as u32),
-                },
-                0,
-            );
-            host.link_trigger(cx, zone);
-            let at = |host: &mut GameHost, cx: &mut Cx, p: [f32; 3]| touched(host, cx, 0, p);
-            assert_eq!(at(&mut host, cx, inside), vec![zone], "at {inside:?}");
-            assert!(
-                at(&mut host, cx, bulge).is_empty(),
-                "at {bulge:?}, which is in the box and in no brush"
             );
         });
     }

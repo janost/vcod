@@ -116,6 +116,8 @@ pub struct Menu {
     /// `soundName` (+224): the alias `Menus_Open` plays, the main menu's
     /// music.
     pub sound_name: Option<String>,
+    /// `rectXExp` (+264) and `rectYExp` (+272).
+    pub rect_exps: [Statement; 2],
     pub items: Vec<Option<Item>>,
     /// The whole struct as loaded.
     pub raw: Vec<u8>,
@@ -264,8 +266,7 @@ pub fn menu<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
         let visible_exp = statement(w, &s, 212)?;
         w.xstring(s.ptr(220))?; // allowedBinding
         let sound_name = w.xstring(s.ptr(224))?;
-        statement(w, &s, 264)?;
-        statement(w, &s, 272)?;
+        let rect_exps = [statement(w, &s, 264)?, statement(w, &s, 272)?];
         let mut items = Vec::new();
         if w.inline_only(s.ptr(280), 4)? {
             let n = s.i32(164).max(0) as usize;
@@ -290,6 +291,7 @@ pub fn menu<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
                 on_key,
                 visible_exp,
                 sound_name,
+                rect_exps,
                 items,
                 raw: s.b,
             },
