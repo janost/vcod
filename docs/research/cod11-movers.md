@@ -3026,6 +3026,11 @@ submodel goes through the same turn as a world copy (section 21): the box's
 centre into the model's frame, the box axial there, the capsule's sphere offset
 turned, the brushes clipped as built.
 
+VERIFIED: every sweep reaches the brush clip that way, a submodel that only
+moved too, with nothing to turn, and a temp box model by its six axial sides.
+`CM_TraceThroughBrush` (0x8054e90) is the one brush function: its leave
+fraction takes no 0.125. vcod: `CollisionWorld::clip_model`, `clip_entity_box`.
+
 INFERRED: against a turned submodel a box trace is a box turned with the
 model. A 30-wide box beside a face turned 45 degrees reaches 15 from it in
 retail's frame; a box kept axial in the world reaches 21.2 with its corner.

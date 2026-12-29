@@ -3,9 +3,7 @@
 //!
 //! What a script moves: model instances and poses, world copies, links and entity numbers.
 
-use super::clip::{
-    Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_segment, expand_brush,
-};
+use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule};
 use super::live::Live;
 use super::masks::NO_ENTITY_CONTENTS;
 use super::walk::TraceInput;
@@ -51,12 +49,10 @@ impl WorldCopy {
         }
     }
 
-    /// `CM_TransformedBoxTrace`'s sphere offset in this copy's frame
-    /// (`cod_lnxded` 0x80568d8): x and z along the forward and up axes as a
-    /// point turns, y along the right axis where a point takes the left.
+    /// The sphere offset in this copy's frame.
     pub(super) fn sphere(self, offset: Vec3) -> Vec3 {
         match self.axis {
-            Some([f, l, u]) => Vec3::new(f.z, -l.z, u.z) * offset.z,
+            Some(axis) => turned_sphere(axis, offset),
             None => offset,
         }
     }
@@ -67,6 +63,13 @@ impl WorldCopy {
             None => n,
         }
     }
+}
+
+/// `CM_TransformedBoxTrace`'s sphere offset in an entity's frame
+/// (`cod_lnxded` 0x80568d8): x and z along the forward and up axes as a
+/// point turns, y along the right axis where a point takes the left.
+fn turned_sphere([f, l, u]: [Vec3; 3], offset: Vec3) -> Vec3 {
+    Vec3::new(f.z, -l.z, u.z) * offset.z
 }
 
 /// One model's brushes as built: their run in `CollisionWorld::brushes`, the
@@ -86,9 +89,6 @@ pub(super) struct ModelPose {
     pub(super) origin: Vec3,
     /// `AnglesToAxis`: forward, left, up, the columns of local to world.
     pub(super) axis: [Vec3; 3],
-    /// Any angle non-zero: `CM_TransformedBoxTrace` then turns the sweep
-    /// into the model's frame instead of moving the brushes.
-    turned: bool,
     pub(super) lo: Vec3,
     pub(super) hi: Vec3,
 }
@@ -167,7 +167,6 @@ impl CollisionWorld {
         let mut pose = ModelPose {
             origin,
             axis: crate::x87::rotation_matrix(angles),
-            turned: angles != Vec3::ZERO,
             lo: Vec3::splat(f32::MAX),
             hi: Vec3::splat(f32::MIN),
         };
@@ -357,9 +356,9 @@ impl CollisionWorld {
         })
     }
 
-    /// One model's brushes alone, moved by `pose`, in lump order (1.1d 0x8055608, UO 0x8059875):
-    /// fraction 0 ends the model, so a box that meets a brush there never reads a later one all
-    /// solid (bsp-ibsp59-format.md, "The leaf walk"). `endpos` is left to the caller.
+    /// One model's brushes alone in lump order, in the model's frame (`cod_lnxded` 0x80568d8,
+    /// 0x8055608; movers doc 22). Fraction 0 ends the model (bsp-ibsp59-format.md, "The leaf
+    /// walk"). The normal comes back in the world's frame; `endpos` is left to the caller.
     pub(super) fn clip_model(
         &self,
         model: usize,
@@ -371,79 +370,16 @@ impl CollisionWorld {
     ) -> Trace {
         let mut trace = Trace::clear(end);
         let span = self.model_span[model];
-        if let Some(pose) = pose.filter(|p| p.turned) {
-            self.clip_turned_model(model, pose, start, end, shape, mask, &mut trace);
-            return trace;
-        }
-        let (mut moved, mut scratch) = (Vec::new(), Vec::new());
-        for b in span.brushes.0..span.brushes.1 {
-            let brush = &self.brushes[b as usize];
-            if brush.content_flags & mask == 0 {
-                continue;
-            }
-            if trace.fraction <= 0.0 {
-                break;
-            }
-            let planes = match pose {
-                Some(pose) => {
-                    moved.clear();
-                    moved.extend(brush.planes.iter().map(|&pl| pose.plane(pl, span.origin)));
-                    &moved[..]
-                }
-                None => &brush.planes[..],
-            };
-            match shape {
-                Shape::Capsule(c, _, _) => {
-                    expand_brush(planes, c.radius, &mut scratch);
-                    clip_segment(
-                        &mut trace,
-                        start + c.center,
-                        end + c.center,
-                        &scratch,
-                        &brush.side_surface_flags,
-                        c.offset,
-                        Prim::Brush(b),
-                    );
-                }
-                Shape::Box(mins, maxs) => clip_brush_box(
-                    &mut trace,
-                    start,
-                    end,
-                    mins,
-                    maxs,
-                    planes,
-                    &brush.side_surface_flags,
-                    Prim::Brush(b),
-                    self.arith(),
-                    false,
-                ),
-            }
-        }
-        trace
-    }
-
-    /// [`Self::clip_model`] for a turned pose, as `CM_TransformedBoxTrace` serves an inline model
-    /// with any angle set (`cod_lnxded` 0x80568d8, called from 0x8090f18; movers doc 22): the box
-    /// axial in the model's frame, the sphere offset turned. The normal comes back in the world's.
-    fn clip_turned_model(
-        &self,
-        model: usize,
-        pose: &ModelPose,
-        start: Vec3,
-        end: Vec3,
-        shape: Shape,
-        mask: u32,
-        trace: &mut Trace,
-    ) {
-        let span = self.model_span[model];
-        let (mins, maxs) = match shape {
-            Shape::Capsule(_, mins, maxs) | Shape::Box(mins, maxs) => (mins, maxs),
+        let (mins, maxs, offset) = match shape {
+            Shape::Capsule(c, mins, maxs) => (mins, maxs, c.offset),
+            Shape::Box(mins, maxs) => (mins, maxs, Vec3::ZERO),
         };
         let mid = (mins + maxs) * 0.5;
-        let (ls, le) = (
-            pose.to_local(start + mid, span.origin) - mid,
-            pose.to_local(end + mid, span.origin) - mid,
-        );
+        let (mins, maxs) = (mins - mid, maxs - mid);
+        let local = |p: Vec3| pose.map_or(p + mid, |pose| pose.to_local(p + mid, span.origin));
+        let (start, end) = (local(start), local(end));
+        let sphere = pose.map_or(offset, |p| turned_sphere(p.axis, offset));
+        let sweep = capsule_sweep(start, end, mins, maxs);
         for b in span.brushes.0..span.brushes.1 {
             let brush = &self.brushes[b as usize];
             if brush.content_flags & mask == 0 {
@@ -452,37 +388,21 @@ impl CollisionWorld {
             if trace.fraction <= 0.0 {
                 break;
             }
+            let (planes, flags) = (&brush.planes, &brush.side_surface_flags);
+            let (t, prim, arith) = (&mut trace, Prim::Brush(b), self.arith());
             match shape {
-                Shape::Capsule(c, _, _) => {
-                    let [f, l, u] = pose.axis;
-                    let sphere = Vec3::new(f.z, -l.z, u.z) * c.offset.z;
-                    let sweep = capsule_sweep(ls, le, mins, maxs);
-                    clip_brush_capsule(
-                        trace,
-                        &sweep,
-                        sphere,
-                        &brush.planes,
-                        &brush.side_surface_flags,
-                        Prim::Brush(b),
-                        self.arith(),
-                        false,
-                    );
+                Shape::Capsule(..) => {
+                    clip_brush_capsule(t, &sweep, sphere, planes, flags, prim, arith, false);
                 }
-                Shape::Box(_, _) => clip_brush_box(
-                    trace,
-                    ls,
-                    le,
-                    mins,
-                    maxs,
-                    &brush.planes,
-                    &brush.side_surface_flags,
-                    Prim::Brush(b),
-                    self.arith(),
-                    false,
-                ),
+                Shape::Box(..) => {
+                    clip_brush_box(t, start, end, mins, maxs, planes, flags, prim, arith, false);
+                }
             }
         }
-        trace.normal = pose.rotate(trace.normal);
+        if let Some(pose) = pose {
+            trace.normal = pose.rotate(trace.normal);
+        }
+        trace
     }
 
     /// The posed models' half of a trace: the BVH skipped their brushes. An all solid trace is

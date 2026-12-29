@@ -68,6 +68,7 @@ impl PmWorld for Cod4Clip<'_> {
                     b.origin + b.maxs,
                     b.contents,
                     b.entity,
+                    vcod_common::patch::Arith::Kept,
                 );
                 t.fold_body(&c, b.contents, b.entity);
             }

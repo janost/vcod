@@ -722,20 +722,31 @@ fn box_down_rests_on_brush_by_its_mins() {
 #[test]
 fn a_box_sweep_over_an_edge_leaves_without_the_epsilon() {
     let (mins, maxs) = (Vec3::splat(-1.0), Vec3::splat(1.0));
-    let t = world().box_sweep(
-        Vec3::new(-70.05, 0.0, -4.0),
-        Vec3::new(-60.05, 0.0, 6.0),
+    let (start, end) = (Vec3::new(-70.05, 0.0, -4.0), Vec3::new(-60.05, 0.0, 6.0));
+    let block = world().box_sweep(start, end, mins, maxs, 0x1, None);
+    // The same box as a model 128 up, moved up as much again.
+    let up = Vec3::Z * 128.0;
+    let door = submodel_test_world("", &[([-64.0, -64.0, 112.0], [64.0, 64.0, 128.0])]);
+    door.set_model_pose(1, up, Vec3::ZERO);
+    let posed = door.box_trace(start + up * 2.0, end + up * 2.0, mins, maxs);
+    let mut entity = Trace::clear(end);
+    let (lo, hi) = (Vec3::new(-64.0, -64.0, -16.0), Vec3::new(64.0, 64.0, 0.0));
+    clip_entity_box(
+        &mut entity,
+        start,
+        end,
         mins,
         maxs,
-        0x1,
-        None,
+        lo,
+        hi,
+        1,
+        7,
+        Arith::Kept,
     );
-    assert!(
-        (t.fraction - 0.4925).abs() < 1e-5,
-        "fraction {}",
-        t.fraction
-    );
-    assert!(t.normal.abs_diff_eq(-Vec3::X, 1e-6), "normal {}", t.normal);
+    for (what, t) in [("block", block), ("posed", posed), ("entity box", entity)] {
+        assert!((t.fraction - 0.4925).abs() < 1e-5, "{what}: {t:?}");
+        assert!(t.normal.abs_diff_eq(-Vec3::X, 1e-6), "{what}: {t:?}");
+    }
 }
 
 #[test]

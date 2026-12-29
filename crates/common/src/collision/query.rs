@@ -4,7 +4,7 @@
 //! The query entry points: traces, position tests and contents.
 
 use super::build::Volume;
-use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_capsule, clip_segment};
+use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule};
 use super::masks::{
     CONTENTS_NODROP, CONTENTS_WATER, MASK_MISSILE_MOVE, TRACE_MASK_MOVE, TRACE_MASK_SHOT,
 };
@@ -49,18 +49,20 @@ impl CollisionWorld {
             if !(start.min(end).cmple(v.hi).all() && start.max(end).cmpge(v.lo).all()) {
                 continue;
             }
-            clip_segment(
+            clip_brush_box(
                 &mut trace,
                 start,
                 end,
+                Vec3::ZERO,
+                Vec3::ZERO,
                 &v.planes,
                 &v.side_flags,
-                Vec3::ZERO,
                 Prim::Brush(0),
+                self.arith(),
+                false,
             );
-            if trace.allsolid {
-                trace.endpos = start;
-                return Some(trace);
+            if trace.fraction <= 0.0 {
+                break;
             }
         }
         trace.endpos = start + (end - start) * trace.fraction;

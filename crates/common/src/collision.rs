@@ -142,10 +142,6 @@ pub struct Trace {
     pub allsolid: bool,
     /// What the reported contact is against, for diagnostics (`describe`).
     pub hit: Option<Prim>,
-    /// The hit's unclamped enter fraction: of two surfaces a box touches at fraction 0 an entity's
-    /// clip reports the one it sits closest to. The world's clips settle a tie by retail's walk
-    /// order.
-    enter: f32,
     /// The entity of the world copy the contact is on
     /// ([`CollisionWorld::set_world_copy`]); `hit` is then the copy's prim.
     copy: Option<u32>,
@@ -161,7 +157,6 @@ impl Trace {
             startsolid: false,
             allsolid: false,
             hit: None,
-            enter: -1.0,
             copy: None,
         }
     }

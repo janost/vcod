@@ -282,7 +282,7 @@ impl<'a> MoveWorld<'a> {
                 continue;
             }
             crate::collision::clip_entity_box(
-                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity,
+                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity, arith,
             );
         }
         // `SV_Trace` recomputes the end point only when an entity cut the world's fraction, in one
