@@ -1067,14 +1067,31 @@ it (cod2-hud.md 14, 15).
   after it rests, and 3.8 a frame back for three more 550 ms later, its
   angles fixed. VERIFIED, the fixture.
 - A falling corpse sweeps the box from `r.currentOrigin` to the
-  trajectory's point under the clipmask. A stop whose origin is in
-  `CONTENTS_NODROP` frees the corpse. Else the velocity is zeroed, and a
-  stop on a face with a positive z normal, or a start in solid, rests it
-  and clears the flag (0x810758e): `TR_INTERPOLATE` at the stop,
-  `groundEntityNum` the struck entity, the angles turned onto the face
-  (forward projected onto it, `AxisToAngles`). A stop on a wall moves it
-  out a unit along the normal and drops it again from there. VERIFIED,
-  the stores. Which `trace_t` byte is startsolid is INFERRED.
+  trajectory's point under the clipmask and lerps to the stop by the raw
+  fraction, which then reads 0 for `startsolid` (+0x23, 0x8107a5c). A stop
+  whose origin is in `CONTENTS_NODROP` frees the corpse. A sweep `allsolid`
+  (+0x22) is taken again from 64 over the origin (rodata 0x815a534) down to it,
+  with player clip (0x10000) out of the mask, and the origin goes to that one's
+  stop unless it is `allsolid` too (0x8107c4d..0x8107d08). Then the velocity is
+  zeroed, and a stop on a face with a positive z normal, or one still
+  `allsolid`, rests it and clears the flag (0x810758e): `TR_INTERPOLATE` at the
+  stop, `groundEntityNum` the struck entity, the angles turned onto the face
+  (forward projected onto it, `AxisToAngles`) unless `allsolid`. Any other moves
+  it out a unit along the normal and drops it again from there. VERIFIED, the
+  stores; the bytes are cod2-movement.md's `trace_t`.
+- Live (`bodies/toujane-bodies.txt`), a man sunk into the floor by `setOrigin`
+  in the frame he dies: his corpse stands on the floor from 20 and from 40
+  under it, 90 under it stays there. With a brush model of player clip alone
+  put into him the second sweep is clear, so the corpse stays where it is.
+  With that model half a unit into his head in the air he only starts in solid
+  a frame later, and falls out of it. VERIFIED, the capture. A man who dies on a
+  mantle is inside the wall he climbs, so his corpse comes up onto it: one set
+  at (1257.49, 1793.37, 50.99), where a bot died so, lands at z 97.685. VERIFIED,
+  a run of the same probe.
+- In that model on the floor the corpse rests in the next frame, since
+  `SV_Trace` (0x809d884) clips no entity once the world has stopped the sweep
+  at 0. VERIFIED, gdb at 0x8107a45. vcod's trace goes on to the model, so there
+  the corpse falls again on the spot each frame.
 - `BodyEnd` (Mac 0x1c14d4): `eFlags` 0x80000 off, contents 0x4000000.
   VERIFIED.
 
@@ -1089,10 +1106,10 @@ bit is the body queue's own think at `deathAnimDuration`
 (`BodyQueue::push_raw`'s `fresh`, cod2-player-anims.md 10). `kill` draws
 the death anim as `player_die` does, so its `cloneplayer` gets the
 duration. The kill runs' corpses match retail's bit for bit
-(cod2-protocol.md 15.7). VERIFIED, the gate. Open: the startsolid
-re-trace 64 units up, and a tree blending two weighted leaves (a corpse
-has only one with a goal weight). Test `a_corpse_falls_and_rests`
-(`game::cod2_gaps`).
+(cod2-protocol.md 15.7). VERIFIED, the gate. Open: a tree
+blending two weighted leaves (a corpse has only one with a goal weight).
+Tests `a_corpse_falls_and_rests` (`game::cod2_gaps`) and the gate
+`game::cod2_bodies_ab`.
 
 ### 6.3 The dropped weapon
 
@@ -1595,7 +1612,6 @@ Open:
 - the binoculars' hold mode and `ps+0x128` test (1.8);
 - the weapon slots' alt-weapon bookkeeping (`ps+0x555`, header of
   `pmove/weapon.rs`);
-- the corpse's startsolid re-trace (6.2);
 - the no-slot touch, the contents clear (6.3);
 - the look-at trace's smoke test (9.2);
 - the aim block's leftovers (9.6).

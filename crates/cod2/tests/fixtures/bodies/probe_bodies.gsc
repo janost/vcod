@@ -17,6 +17,11 @@
 //
 // Then the first of the air deaths and the first blow again, the killed callback
 // a frame late with its clone, as stock tdm's `waittillframeend` can make it.
+//
+// Then *10, player clip alone, is put into him as the bullet kills him, no
+// move, so nobody is pushed: 1 over the floor, 30 over it, and half a unit into
+// his head with `setOrigin` holding him 60 up. Then that sinks him 5, 20, 40
+// and 90 into the floor.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -89,6 +94,13 @@ playerConnect()
 	self dies(56, 1.5);
 	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0.2), -200);
 	level.late = 0;
+	self inside(1);
+	self inside(30);
+	self inside(129.6, -60);
+	self inside(undefined, 5);
+	self inside(undefined, 20);
+	self inside(undefined, 40);
+	self inside(undefined, 90);
 	logPrint("PROBE done " + getTime() + "\n");
 }
 
@@ -130,6 +142,21 @@ blow(means, flags, dir, wall)
 	wait 1;
 	self finishPlayerDamage(self, self, 5000, flags, means, "kar98k_mp", self.origin, dir, "none", 0);
 	self after(12);
+	wait 0.4;
+	self life();
+}
+
+inside(under, sunk)
+{
+	wait 1;
+	if(isDefined(under))
+		getEntArray("script_brushmodel", "classname")[7].origin = level.spot - (2832, 1634, 123.125) + (0, 0, under);
+	if(isDefined(sunk))
+		self setOrigin(self.origin - (0, 0, sunk + 1));
+	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.2), "none", 0);
+	self after(12);
+	// Away before he is back, or he holds it up.
+	slab(-200, 1);
 	wait 0.4;
 	self life();
 }

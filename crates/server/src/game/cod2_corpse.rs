@@ -10,7 +10,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
-use super::corpse::{CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS};
+use super::corpse::{CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
 pub use super::corpse::{MAX_VELOCITY, Moved};
 
 /// CoD2's clone falls with `TR_GRAVITY` and rests with `TR_INTERPOLATE`
@@ -42,32 +42,23 @@ pub fn launch(
     );
 }
 
-/// `allsolid` reads the clone stuck, `startsolid` rests it where it is, the fall ends at the
-/// trace's own end point and a drag at the lerp. The fields' names are read off the trace layout.
 impl CorpseWorld for CollisionWorld {
+    /// 0x815a534, read at 0x8107c71.
+    const UNSTICK_RAISE: f32 = 64.0;
+
     fn kinds(&self, _: i32) -> Kinds {
         KINDS
     }
 
-    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, fall: bool) -> super::corpse::Sweep {
-        let tr = self.move_trace(from, to, MINS, maxs, CLIPMASK);
-        super::corpse::Sweep {
-            fraction: if tr.allsolid { 0.0 } else { tr.fraction },
-            end: if fall {
-                tr.endpos
-            } else {
-                super::corpse::lerp(from, to, tr.fraction)
-            },
+    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, mask: u32) -> Sweep {
+        let tr = self.move_trace(from, to, MINS, maxs, mask);
+        Sweep {
+            fraction: tr.fraction,
             normal: tr.normal,
-            embedded: tr.startsolid,
-            ground: self.entity_num(&tr) as i32,
+            startsolid: tr.startsolid,
+            allsolid: tr.allsolid,
+            entity: self.entity_num(&tr) as i32,
         }
-    }
-
-    /// `SV_TracePassed` (lnxded 0x810a57e).
-    fn clear(&self, from: Vec3, to: Vec3, maxs: Vec3) -> bool {
-        let tr = self.move_trace(from, to, MINS, maxs, CLIPMASK);
-        tr.fraction >= 1.0 && !tr.startsolid
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
