@@ -200,13 +200,15 @@ impl Cod4Hud {
                 let entity = (ent != ENTITYNUM_NONE)
                     .then(|| snap.entities.iter().find(|e| e.number() == ent))
                     .flatten();
-                let at = entity.map_or_else(
-                    || {
-                        let axis = |k: usize| f32::from_bits(field(o, &format!("origin[{k}]")));
-                        glam::Vec3::new(axis(0), axis(1), axis(2))
-                    },
-                    crate::play::cod4::origin_of,
-                );
+                let axis = |k: usize| f32::from_bits(field(o, &format!("origin[{k}]")));
+                let at = match entity {
+                    Some(e) => crate::play::cod4::origin_of(e),
+                    // on the player himself, whose entity no snapshot carries
+                    None if ent == snap.ps.word(vcod_cod4::ps_word!("clientNum")) => [0, 1, 2]
+                        .map(|k| snap.ps.get_f32(&format!("origin[{k}]")).unwrap_or(0.0))
+                        .into(),
+                    None => glam::Vec3::new(axis(0), axis(1), axis(2)),
+                };
                 ObjectiveMark {
                     material: self.configstring(s, h::CS_MATERIALS + field(o, "icon") as u16),
                     at,
@@ -230,7 +232,7 @@ impl Cod4Hud {
             let [x, y, w, h] = to_screen(sp, bg, bg.rect);
             out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
-        self.draw_ticker(l, s, sp, (eye, yaw), out);
+        self.draw_ticker(l, s, sp, yaw, out);
         let Some(map_item) = l.compass.get("mini_map") else {
             return;
         };
@@ -425,7 +427,7 @@ const PLAYER_ARROW: f32 = 18.75;
 /// `compassFriendlyWidth` / `Height` 18.75 (0x6c6884) times `compassSize`
 /// 1, `compassObjectiveWidth` / `Height` 20 (0x6df498); cod4-hud.md 10.
 pub(super) const FRIENDLY_SIZE: f32 = 18.75;
-pub(super) const OBJECTIVE_SIZE: f32 = 20.0;
+const OBJECTIVE_SIZE: f32 = 20.0;
 /// A helicopter's icon is 40 square and a plane's 20, times `compassSize`
 /// (cod4-hud.md 15.7).
 const HELICOPTER_SIZE: f32 = 40.0;
@@ -636,6 +638,23 @@ mod tests {
         println!("{frames} frames, {pinged} pings, {others} others");
         assert!(pinged > frames / 2, "{pinged} of {frames}");
         assert_eq!(others, 0);
+        // a carried bomb's mark sits on its carrier, whom his own snapshot does not hold
+        let mut snap = s.client().snapshots.last().unwrap().clone();
+        let us = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        let word = |n: &str| {
+            let f = vcod_cod4::net::fields::OBJECTIVE.iter();
+            f.clone().find(|f| f.name == n).unwrap().word()
+        };
+        for (k, ent) in [us, ENTITYNUM_NONE].into_iter().enumerate() {
+            let o = &mut snap.ps.objectives[k];
+            o.state = OBJST_ACTIVE;
+            o.words[word("entNum")] = ent;
+            o.words[word("origin[0]")] = 5000f32.to_bits();
+        }
+        let x: Vec<f32> = (hud.objective_marks(&s, &snap).iter())
+            .map(|m| m.at.x)
+            .collect();
+        assert_eq!(x, [snap.ps.get_f32("origin[0]").unwrap(), 5000.0]);
         assert!(tex, "the ping's image draws");
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
             hud.cs.insert(h::CS_NORTH_YAW, cs.into());

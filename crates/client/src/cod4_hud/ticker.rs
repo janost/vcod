@@ -1,26 +1,21 @@
-//! The compass ticker: the heading tape, its marks and distance text.
-
-use vcod_common::fguard;
+//! The compass ticker: the heading tape.
 
 use super::assets::Loaded;
-use super::compass::{OBJECTIVE_SIZE, backed, to_screen};
-use super::text::text;
-use super::text_height;
-use super::{Cod4Hud, image_of, quad};
-use crate::hud::angle_normalize_180;
+use super::compass::{backed, to_screen};
+use super::{Cod4Hud, quad};
+use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::{HudQuad, font};
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
-    /// `compass_old`'s tickertape (cod4-hud.md 22; `iw3mp.exe` 0x428310, the objectives' marks at
-    /// 0x428190).
+    /// `compass_old`'s tickertape (cod4-hud.md 22; `iw3mp.exe` 0x428310, called without the
+    /// objectives at 0x44426b).
     pub(super) fn draw_ticker(
         &self,
         l: &Loaded,
         s: &Cod4Session,
         sp: &ScreenPlacement,
-        (eye, yaw): (glam::Vec3, f32),
+        yaw: f32,
         out: &mut Vec<HudQuad>,
     ) {
         if let Some((border, tex)) = backed(l, "minimapTickerBorder") {
@@ -41,64 +36,12 @@ impl Cod4Hud {
                 tex.clone(),
             ));
         }
-        let Some(snap) = s.client().snapshots.last() else {
-            return;
-        };
-        let font = l.fonts.pick(0, TICKER_TEXT_SCALE, sp);
-        let px = TICKER_TEXT_SCALE / font.unit_scale();
-        let text_height = text_height(TICKER_TEXT_SCALE);
-        let [tx, ty, tw, th] = tape.rect;
-        for mark in self.objective_marks(s, snap) {
-            if mark.at == glam::Vec3::ZERO {
-                continue;
-            }
-            let (along, metres) = ticker_mark([eye.x, eye.y], [mark.at.x, mark.at.y], yaw);
-            let centre = [tx + tw * along, ty + th * 0.5];
-            if let Some(icon) = image_of(l, &mark.material) {
-                let size = OBJECTIVE_SIZE;
-                let r = [centre[0] - size * 0.5, centre[1] - size * 0.5, size, size];
-                let [qx, qy, qw, qh] = to_screen(sp, tape, r);
-                out.push(quad(qx, qy, qw, qh, [1.0; 4], icon, false));
-            }
-            let label = distance_text(metres);
-            let width = font::measure(font, &label, px);
-            let top = centre[1] + OBJECTIVE_SIZE + 2.0 - text_height;
-            let [qx, qy, _, _] = to_screen(sp, tape, [centre[0] - width * 0.5, top, 0.0, 0.0]);
-            let scale = px * sp.virtual_to_real[1];
-            text(font, &label, qx, qy, scale, TICKER_TEXT_COLOUR, out);
-        }
     }
 }
 
-/// The `minimapTicker` item's text scale and its distances' yellow-green (cod4-hud.md 22).
-const TICKER_TEXT_SCALE: f32 = 0.55;
-const TICKER_TEXT_COLOUR: [f32; 4] = [0.9, 1.0, 0.1, 1.0];
 /// `compassTickertapeStretch` 0.5 (0x42588b): the share of the tape's
 /// texture shown at once.
 const TAPE_STRETCH: f32 = 0.5;
-/// `compassObjectiveDetailDist` 10 m: nearer, a distance shows tenths.
-const DETAIL_METRES: f32 = 10.0;
-/// Inches to metres (the double at 0x70b048).
-const METRES_PER_UNIT: f32 = 0.0254;
-
-/// 0 at the tape's left end to 1 at the right, and the distance in metres (cod4-hud.md 22). A
-/// bearing 90 degrees either side of the view's yaw reaches an end.
-fn ticker_mark(eye: [f32; 2], goal: [f32; 2], yaw: f32) -> (f32, f32) {
-    let to = [goal[0] - eye[0], goal[1] - eye[1]];
-    let metres = to[0].hypot(to[1]) * METRES_PER_UNIT;
-    let leftward = angle_normalize_180(to[1].atan2(to[0]).to_degrees() - yaw);
-    (fguard::clamp(0.5 - leftward / 180.0, 0.0, 1.0), metres)
-}
-
-/// Whole metres from 10 out, tenths (truncated) inside.
-fn distance_text(metres: f32) -> String {
-    if metres >= DETAIL_METRES {
-        format!("{}m", metres as i32)
-    } else {
-        let tenths = (metres * 10.0) as i32;
-        format!("{}.{}m", tenths / 10, tenths % 10)
-    }
-}
 
 /// The tape's visible S range around `centre`, as `(x0, x1, s0, s1)` spans of the rect (fractions
 /// of its width): two where the range crosses a whole number, so the image never wraps inside a
@@ -122,32 +65,7 @@ mod tests {
 
     /// cod4-hud.md 22.
     #[test]
-    fn the_ticker_places_an_objective_by_its_bearing() {
-        let cases = [
-            ([0.0, 0.0], [1000.0, 0.0], 0.0, [0.5, 25.4]),
-            ([0.0, 0.0], [1000.0, 300.0], 0.0, [0.40722644, 26.518377]),
-            ([0.0, 0.0], [0.0, -1000.0], 0.0, [1.0, 25.4]),
-            (
-                [100.0, 50.0],
-                [-300.0, 400.0],
-                170.0,
-                [0.6732551, 13.500284],
-            ),
-            (
-                [100.0, 50.0],
-                [-300.0, -400.0],
-                170.0,
-                [0.17574191, 15.292825],
-            ),
-            ([0.0, 0.0], [-100.0, 1.0], 0.0, [0.0, 2.5401268]),
-            ([0.0, 0.0], [300.0, 200.0], 350.0, [0.25727743, 9.1581]),
-        ];
-        for (eye, goal, yaw, want) in cases {
-            let (percent, metres) = ticker_mark(eye, goal, yaw);
-            close([percent, metres], want);
-        }
-        let texts = [12.7, 10.0, 9.97, 0.05, 3.333, 0.0].map(distance_text);
-        assert_eq!(texts, ["12m", "10m", "9.9m", "0.0m", "3.3m", "0.0m"]);
+    fn the_tape_shows_half_its_image() {
         let spans = [
             (0.1, vec![(0.0, 0.3, 0.85, 1.0), (0.3, 1.0, 0.0, 0.35)]),
             (0.5, vec![(0.0, 1.0, 0.25, 0.75)]),
