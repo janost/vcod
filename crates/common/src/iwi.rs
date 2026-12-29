@@ -294,38 +294,21 @@ impl Iwi {
     /// Its bytes move out, so a face is taken once. Panics past the file's faces.
     pub fn take_face(&mut self, face: usize) -> Image {
         let (width, height) = (self.levels[0].width, self.levels[0].height);
-        let mut bc = |format| ImageData::Bc {
-            format,
-            mips: (self.levels.iter_mut())
+        let mut bc = |format| {
+            let mips = (self.levels.iter_mut())
                 .map(|l| std::mem::take(&mut l.faces[face]))
-                .collect(),
+                .collect();
+            Image::from_bc(format, width, height, mips)
         };
-        let data = match self.header.format {
-            // wgpu takes a BC texture only in whole blocks, as parse_dds
-            f @ (IwiFormat::Dxt1 | IwiFormat::Dxt3 | IwiFormat::Dxt5)
-                if width % 4 != 0 || height % 4 != 0 =>
-            {
-                let format = match f {
-                    IwiFormat::Dxt1 => TextureFormat::Bc1RgbaUnorm,
-                    IwiFormat::Dxt3 => TextureFormat::Bc2RgbaUnorm,
-                    _ => TextureFormat::Bc3RgbaUnorm,
-                };
-                ImageData::Rgba8(crate::assets::decode_bc(
-                    format,
-                    width,
-                    height,
-                    &self.levels[0].faces[face],
-                ))
-            }
+        match self.header.format {
             IwiFormat::Dxt1 => bc(TextureFormat::Bc1RgbaUnorm),
             IwiFormat::Dxt3 => bc(TextureFormat::Bc2RgbaUnorm),
             IwiFormat::Dxt5 => bc(TextureFormat::Bc3RgbaUnorm),
-            f => ImageData::Rgba8(bitmap_to_rgba(f.decoded(), &self.levels[0].faces[face])),
-        };
-        Image {
-            width,
-            height,
-            data,
+            f => Image {
+                width,
+                height,
+                data: ImageData::Rgba8(bitmap_to_rgba(f.decoded(), &self.levels[0].faces[face])),
+            },
         }
     }
 }

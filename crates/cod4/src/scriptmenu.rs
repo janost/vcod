@@ -15,12 +15,8 @@ pub struct ScriptMenu {
     pub name: String,
     /// Each item's `scriptMenuResponse`, in item order, each once.
     pub responses: Vec<String>,
-    /// `onEsc`'s `scriptMenuResponse`, if it sends one.
-    pub esc: Option<String>,
-    /// What `onOpen` opens: `(Some((dvar, value)), menu)` for an
-    /// `openMenuOnDvar` that opens `menu` when `dvar` reads `value`,
-    /// `(None, menu)` for a plain `open`.
-    pub opens: Vec<(Option<(String, String)>, String)>,
+    /// The menu that stands in for one without a layout.
+    pub redirect: Option<String>,
     /// The menu as drawn; `None` for one known only by its responses.
     pub layout: Option<Arc<Layout>>,
 }
@@ -92,6 +88,9 @@ pub struct LayoutItem {
     pub text_offset: [f32; 2],
     pub text_scale: f32,
     pub text_style: i32,
+    /// A message window's `gameMsgWindowIndex` (+216: 0 game messages, 1 bold, 2 subtitles) and
+    /// `gameMsgWindowMode` (+220: 0 lines run down from the rect, 1 up from it).
+    pub msg_window: [i32; 2],
     pub action: Vec<Cmd>,
     pub on_focus: Vec<Cmd>,
     pub leave_focus: Vec<Cmd>,
@@ -120,6 +119,7 @@ pub const ITEM_TYPE_YESNO: i32 = 11;
 pub const ITEM_TYPE_MULTI: i32 = 12;
 pub const ITEM_TYPE_DVARENUM: i32 = 13;
 pub const ITEM_TYPE_BIND: i32 = 14;
+pub const ITEM_TYPE_GAME_MESSAGE_WINDOW: i32 = 19;
 /// The edit field's kin: digits only, a file name, a decimal, upper case
 /// (`Item_TextField_HandleKey`).
 pub const ITEM_TYPE_NUMERICFIELD: i32 = 9;
@@ -432,52 +432,21 @@ const COMMANDS: [(&str, Args); 22] = [
 impl ScriptMenu {
     /// The menu `m` out of the zone `a` it was walked from.
     pub fn of(m: &Menu, a: &Assets) -> ScriptMenu {
-        let mut out = ScriptMenu {
-            name: m.window.name.clone().unwrap_or_default(),
-            layout: Some(Arc::new(Layout::of(m, a))),
-            ..ScriptMenu::default()
-        };
-        for it in m.items.iter().flatten() {
-            if let Some(r) = it.action.as_deref().and_then(response)
-                && !out.responses.contains(&r)
+        let layout = Layout::of(m, a);
+        let mut responses = Vec::new();
+        for c in layout.items.iter().flat_map(|it| &it.action) {
+            if let Cmd::Response(r) = c
+                && !responses.contains(r)
             {
-                out.responses.push(r);
+                responses.push(r.clone());
             }
         }
-        out.esc = m.on_esc.as_deref().and_then(response);
-        if let Some(open) = &m.on_open {
-            let t = tokens(open);
-            let mut i = 0;
-            while i < t.len() {
-                let rest = &t[i..];
-                if rest.len() >= 5
-                    && rest[0].eq_ignore_ascii_case("uiScript")
-                    && rest[1].eq_ignore_ascii_case("openMenuOnDvar")
-                {
-                    out.opens
-                        .push((Some((rest[2].clone(), rest[3].clone())), rest[4].clone()));
-                    i += 5;
-                } else if rest.len() >= 2 && rest[0].eq_ignore_ascii_case("open") {
-                    out.opens.push((None, rest[1].clone()));
-                    i += 2;
-                } else {
-                    i += 1;
-                }
-            }
+        ScriptMenu {
+            name: m.window.name.clone().unwrap_or_default(),
+            responses,
+            layout: Some(Arc::new(layout)),
+            ..ScriptMenu::default()
         }
-        out
-    }
-
-    /// The menu that shows when this one opens: the first redirect whose
-    /// dvar `dvar` reads as it asks, or this one.
-    pub fn shown(&self, dvar: impl Fn(&str) -> Option<String>) -> &str {
-        self.opens
-            .iter()
-            .find(|(when, _)| match when {
-                Some((d, v)) => dvar(d).is_some_and(|x| x == *v),
-                None => true,
-            })
-            .map_or(self.name.as_str(), |(_, m)| m.as_str())
     }
 }
 
@@ -519,6 +488,16 @@ impl Layout {
                 false => it.dynamic_flags & !WINDOW_VISIBLE,
             };
         }
+    }
+
+    /// The first item named `name`.
+    pub fn item(&self, name: &str) -> Option<&LayoutItem> {
+        self.items.iter().find(|it| it.name == name)
+    }
+
+    /// The menu's `visible when`; true without one.
+    pub fn shows(&self, env: &dyn Env) -> bool {
+        self.visible.is_empty() || menuexp::truth(&self.visible, env)
     }
 
     /// How far off its `rect` the menu's own rect expressions put it (`iw3mp.exe` 0x55481f); its
@@ -600,6 +579,7 @@ impl Layout {
                         text_offset: [r.f(200), r.f(204)],
                         text_scale: r.f(208),
                         text_style: r.i(212),
+                        msg_window: [r.i(216), r.i(220)],
                         action: cmds(&it.action),
                         on_focus: cmds(&it.scripts.on_focus),
                         leave_focus: cmds(&it.scripts.leave_focus),
@@ -678,13 +658,6 @@ impl Raw<'_> {
     fn colour(&self, o: usize) -> [f32; 4] {
         self.rect(o)
     }
-}
-
-fn response(script: &str) -> Option<String> {
-    let t = tokens(script);
-    t.windows(2)
-        .find(|w| w[0].eq_ignore_ascii_case("scriptMenuResponse"))
-        .map(|w| w[1].clone())
 }
 
 /// A menu script's words: quoted strings unquoted, `;` dropped.
@@ -827,24 +800,6 @@ mod tests {
                     map: "mp_bog".into(),
                     ..Arena::default()
                 },
-            ]
-        );
-    }
-
-    #[test]
-    fn scripts_split_into_words() {
-        assert_eq!(
-            response("\"play\" \"mouse_click\" ; \"scriptMenuResponse\" \"assault_mp,0\" ; ;"),
-            Some("assault_mp,0".into())
-        );
-        assert_eq!(
-            tokens("\"uiScript\" \"openMenuOnDvar\" \"onlinegame\" 1 \"changeclass\" ;"),
-            [
-                "uiScript",
-                "openMenuOnDvar",
-                "onlinegame",
-                "1",
-                "changeclass"
             ]
         );
     }

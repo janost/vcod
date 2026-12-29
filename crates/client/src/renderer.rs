@@ -1,3 +1,6 @@
+//! [`Renderer`], its construction, the frame types and the shared formats; the passes and the
+//! rest of the renderer are in `renderer/`.
+
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -27,7 +30,7 @@ use vcod_common::mapworld::MapWorld;
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, DLIGHT_IMAGE, Deform, DepthFunc, DrawClass,
     FalloffKind, ImageRef, Material, MaterialLib, ModelLight, PolygonOffset, RgbGen, SORT_BLEND,
-    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv,
+    SORT_DECAL, SORT_OPAQUE, ShaderClock, SortTie, Sprite, Stage, TcGen, TcMod, TexEnv, TexFilter,
     TexSemantic, Wave, WaveForm, bundle_affine, bundle_turb, has_animated_tcmods, rgb_wave_value,
     wave_value,
 };
@@ -80,7 +83,7 @@ mod draw_list;
 mod dynamic;
 mod fog;
 mod frame;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 mod frame_rig;
 #[cfg(test)]
 mod fx_feather;
@@ -400,6 +403,8 @@ pub struct Renderer {
     camera_layout: wgpu::BindGroupLayout,
     camera_buf: wgpu::Buffer,
     camera_bg: wgpu::BindGroup,
+    /// `camera_bg` for a cloud whose texture filters 4x ([`TexFilter::Aniso4Trilinear`]).
+    cloud_bg: wgpu::BindGroup,
     /// One camera per moved brush model drawn this frame, the shared camera
     /// with that model's pose in `model`; grown on demand, never shrunk.
     moved_cams: Vec<(wgpu::Buffer, wgpu::BindGroup)>,
@@ -489,17 +494,17 @@ pub struct Renderer {
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
-    /// The shellshock's screen blend, and this frame's decay for it
+    /// The shellshock's screen blend, and this frame's
     /// (`set_screen_blend`).
     screen_blend: crate::screen_blend::ScreenBlend,
-    shock_blend: Option<i32>,
+    shock_blend: Option<crate::screen_blend::Trail>,
     /// A CoD4 shellshock's screen for the next frame, over
     /// [`Self::shock_blend`] (`set_cod4_shock`).
     cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// The CoD2 view's blur radius (`set_world_blur`).
     world_blur: f32,
-    /// When the blend last captured, for render command 10's wall clock.
-    shock_captured_at: Option<std::time::Instant>,
+    /// When the blend last captured, on [`crate::screen_blend::Trail::now`]'s clock.
+    shock_captured_at: Option<i32>,
     /// Decoded model skins and their stage images. Emptied at each upload
     /// batch's end and with the map, as the GPU holds what was taken.
     model_images: assets::DecodedImages,
@@ -780,15 +785,17 @@ impl Renderer {
         tables.set_samplers(&tex_samplers);
         let dyn_shadows = cod2_cookie::DynamicShadows::new(&device, &queue, 1, 1);
         let sun_shadow = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
-        let camera_bg = camera_bind_group(
-            &device,
-            &camera_layout,
-            &camera_buf,
-            &shadow_off.receive(),
-            &tex_samplers,
-            dyn_shadows.view(),
-            &sun_shadow,
-        );
+        let [camera_bg, cloud_bg] = [TexFilter::Common, TexFilter::Aniso4Trilinear].map(|filter| {
+            camera_bind_group(
+                &device,
+                &camera_layout,
+                &camera_buf,
+                &shadow_off.receive(),
+                (&tex_samplers, filter),
+                dyn_shadows.view(),
+                &sun_shadow,
+            )
+        });
 
         let lightmap_sampler = device.create_sampler(&wgpu::SamplerDescriptor {
             label: Some("lightmap sampler"),
@@ -965,7 +972,7 @@ impl Renderer {
                     (world_format, samples),
                 )
             });
-            let vm_pass = create_vm_pass(&device, &tex_samplers);
+            let vm_pass = create_vm_pass(&device, &tex_samplers, &sun_shadow);
             let dynamic = create_dynamic_pass(
                 &device,
                 &queue,
@@ -1086,6 +1093,7 @@ impl Renderer {
             camera_layout,
             camera_buf,
             camera_bg,
+            cloud_bg,
             moved_cams: Vec::new(),
             shadow_off,
             material_layout,
@@ -1190,13 +1198,13 @@ fn camera_bind_group(
     layout: &wgpu::BindGroupLayout,
     camera: &wgpu::Buffer,
     recv: &shadows::Receive<'_>,
-    tex: &TexSamplers,
+    (tex, filter): (&TexSamplers, TexFilter),
     dyn_shadow: &wgpu::TextureView,
     sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
     let [r0, r1, r2, r3, r4, r5, r6] = recv.entries();
     let [m0, m1, m2] = sun_shadow.entries();
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(filter);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("camera bind group"),
         layout,

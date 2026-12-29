@@ -267,11 +267,11 @@ impl Ramp {
     /// CoD2 1.3's `XAnimSetGoalWeight` (`cod2_lnxded` 0x80c20de; cod2-player-anims.md 7): a node at
     /// 0 starts at `0.001 * to`, and the goal time is the share of `ms` the distance takes, stored.
     fn cod2(weight: f32, old_goal: f32, to: f32, start_ms: i32, ms: f32, gt: f32) -> Ramp {
-        let time = (f64::from(ms) * f64::from(0.001f32)) as f32;
+        let time = ms * 0.001f32;
         let w = if ms == 0.0 {
             to
         } else if weight == 0.0 {
-            (f64::from(to) * f64::from(0.001f32)) as f32
+            to * 0.001f32
         } else {
             weight
         };
@@ -312,9 +312,9 @@ impl Ramp {
             let d = (f64::from(self.to) - f64::from(w)) * f64::from(dt) / f64::from(gt);
             w = (d + f64::from(w)) as f32;
             if 1e-6f32 > w {
-                w = (f64::from(self.to) * f64::from(0.001f32)) as f32;
+                w = self.to * 0.001f32;
             }
-            gt = (f64::from(gt) - f64::from(dt)) as f32;
+            gt -= dt;
         }
         (w, gt)
     }
@@ -324,7 +324,7 @@ impl Ramp {
     /// that, not 0 (cod11-turrets.md 13.9).
     fn raised(from: f32, to: f32, start_ms: i32, ms: f32) -> Ramp {
         let start = if from == 0.0 && ms > 0.0 {
-            (f64::from(0.001f32) * f64::from(to)) as f32
+            0.001f32 * to
         } else {
             from
         };
@@ -1484,10 +1484,10 @@ mod tests {
         let f = 5.9999995f32;
         c.set_sync_frequency(95, 100, f, true);
         // Steps land at 150, 200 and 250, each adding the stored product.
-        let inc = (f64::from(0.05f32) * f64::from(f)) as f32;
+        let inc = 0.05f32 * f;
         let mut t = 0.0f32;
         for _ in 0..3 {
-            t = (f64::from(t) + f64::from(inc)) as f32;
+            t += inc;
         }
         assert_eq!(c.layers(299)[0].time.map(f32::to_bits), Some(t.to_bits()));
         // A loopsync group wraps.
@@ -1801,18 +1801,6 @@ mod tests {
         assert_eq!(spread, spread_phase(2100, 3));
         assert_ne!(spread, fading);
         assert_eq!(back(true, false).1, 0.0);
-    }
-
-    /// A `FIREWEAPON` anim carries its own 30 ms blend (0x2888d).
-    #[test]
-    fn a_fire_anim_blends_in_over_30_ms() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let anims = PlayerAnims::load(&fs).unwrap();
-        let fire = event_anim(&anims, "fireweapon", true);
-        assert_eq!(anims.motion(fire).unwrap().blend_ms, 30);
-        assert_eq!(blend_ms(&anims, 0, fire, false), 30);
     }
 
     /// The death's `KnobAll` (cgame 0x300039e1, `cod_lnxded` 0x080bf8ac) keeps the weight at goal

@@ -397,14 +397,18 @@ impl Cod2Level {
                     })
                     .clone()
             },
-            legs,
-            super::turret::tag_weapon_local(&tags, angles2),
-            (
-                Vec3::from(origin),
-                vcod_common::turretpose::angles_quat(angles),
-            ),
-            p.ps.origin,
-            rec.def.anim_hor_rotate_inc,
+            &vcod_common::turretpose::Mount {
+                rule: vcod_common::turretpose::GunnerRule::Cod1,
+                legs_anim: legs,
+                tag_weapon: super::turret::tag_weapon_local(&tags, angles2),
+                turret: (
+                    Vec3::from(origin),
+                    vcod_common::turretpose::angles_quat(angles),
+                ),
+                player_origin: p.ps.origin,
+                rotate_inc: rec.def.anim_hor_rotate_inc,
+                seconds: 0.0,
+            },
         );
         let Some(g) = placed else {
             return;

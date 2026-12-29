@@ -34,9 +34,6 @@ pub use vcod_common::clipmap::{
     SURF_LADDER,
 };
 
-/// `Bullet_Trace`'s mask, 0x2806831: CoD2's with 0x4000 (cod4-combat.md 5.3).
-pub const MASK_SHOT: u32 = 0x280_6831;
-
 /// `CM_Trace`'s closing rule: a contact no kernel called walkable is
 /// walkable when its normal climbs at least this steeply.
 pub const WALKABLE_NORMAL_Z: f32 = 0.7;
@@ -384,7 +381,7 @@ impl WorldClip for ClipMap {
     }
 
     fn shot_mask(&self) -> u32 {
-        MASK_SHOT
+        vcod_common::contents::cod4::MASK_SHOT
     }
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {
@@ -1096,7 +1093,6 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::testing::fnv;
 
     /// The `radius_damage` take's `pass` rows (cod4-collision.md 3.4.1.6): `bulletTracePassed` by a
     /// model-less script model on retail mp_crash.
@@ -1199,36 +1195,87 @@ mod tests {
         }
     }
 
-    /// Two stacked triangles and their back faces.
+    /// Stacked triangles `x/64, y/64` at 0, 10 and 20 and their back faces.
     #[test]
-    fn pins_the_model_line_trace() {
+    fn a_model_line_trace_takes_front_faces_within_the_edge_slack() {
         let surfs = [surf(0.0, 1), surf(10.0, 2), surf(20.0, 1)];
-        let mut out = Vec::new();
-        for (mask, frac) in [(1, 1.0), (3, 1.0), (3, 0.4), (2, 1.0)] {
-            for x in (-8..=72).step_by(5) {
-                for y in (-8..=72).step_by(7) {
-                    for (z0, z1) in [(30.0, -10.0), (15.0, 5.0), (-10.0, 30.0), (12.0, 12.0)] {
-                        let start = Vec3::new(x as f32 * 0.9, y as f32, z0);
-                        let end = Vec3::new(x as f32, y as f32 * 1.1 - 3.0, z1);
-                        let mut tr = ClipTrace::clear();
-                        tr.fraction = frac;
-                        let hit = trace_line(&surfs, start, end, mask, &mut tr);
-                        out.extend([
-                            u32::from(hit),
-                            tr.fraction.to_bits(),
-                            tr.contents,
-                            tr.surface_flags,
-                        ]);
-                        out.extend(tr.normal.to_array().map(f32::to_bits));
-                    }
+        let low = &surfs[..1];
+        let down = |x: f32, y: f32| (Vec3::new(x, y, 30.0), Vec3::new(x, y, -10.0));
+        let z = |from: f32, to: f32| (Vec3::new(16.0, 16.0, from), Vec3::new(16.0, 16.0, to));
+        // (case, surfaces, mask, fraction before, segment, the hit's fraction and surface)
+        let cases = [
+            (
+                "front face",
+                low,
+                1,
+                1.0,
+                z(30.0, -10.0),
+                Some((29.875 / 40.0, 1)),
+            ),
+            ("from behind", low, 1, 1.0, z(-10.0, 2.0), None),
+            ("starts on the plane", low, 1, 1.0, z(0.0, -10.0), None),
+            ("starts behind it", low, 1, 1.0, z(-1.0, -10.0), None),
+            (
+                "starts inside the clip epsilon",
+                low,
+                1,
+                1.0,
+                z(0.0625, -10.0),
+                Some((0.0, 1)),
+            ),
+            (
+                "s inside the slack",
+                low,
+                1,
+                1.0,
+                down(-0.032, 16.0),
+                Some((29.875 / 40.0, 1)),
+            ),
+            ("s outside it", low, 1, 1.0, down(-0.128, 16.0), None),
+            ("t outside it", low, 1, 1.0, down(16.0, -0.128), None),
+            (
+                "s + t inside",
+                low,
+                1,
+                1.0,
+                down(32.0, 32.032),
+                Some((29.875 / 40.0, 1)),
+            ),
+            ("s + t outside", low, 1, 1.0, down(32.0, 32.128), None),
+            ("masked", low, 2, 1.0, z(30.0, -10.0), None),
+            (
+                "nearest of three",
+                &surfs[..],
+                3,
+                1.0,
+                z(30.0, -10.0),
+                Some((9.875 / 40.0, 1)),
+            ),
+            (
+                "the middle one alone",
+                &surfs[..],
+                2,
+                1.0,
+                z(30.0, -10.0),
+                Some((19.875 / 40.0, 2)),
+            ),
+            ("past the fraction", low, 1, 0.73, z(30.0, -10.0), None),
+        ];
+        for (case, surfs, mask, before, (start, end), want) in cases {
+            let mut tr = ClipTrace::clear();
+            tr.fraction = before;
+            let hit = trace_line(surfs, start, end, mask, &mut tr);
+            let got = (tr.fraction, tr.normal, tr.contents, tr.surface_flags);
+            let want_all = match want {
+                Some((f, c)) => (f, Vec3::Z, c, 0x40 | c),
+                None => {
+                    let clear = ClipTrace::clear();
+                    (before, clear.normal, clear.contents, clear.surface_flags)
                 }
-            }
+            };
+            assert_eq!((hit, got), (want.is_some(), want_all), "{case}");
         }
-        let hits = out.chunks(7).filter(|c| c[0] == 1).count();
-        assert!(hits > 100 && hits < out.len() / 7, "{hits} hits");
-        assert_eq!(fnv(out), PIN_TRACE);
     }
-    const PIN_TRACE: u64 = 12001850731110781703;
 
     /// 400 triangles, from slivers to a hundred units, in the file's order.
     #[test]

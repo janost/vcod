@@ -4,9 +4,9 @@
 //! `PM_CrashLand`: the landing's damage, stun and events.
 
 use super::PMF_TIME_KNOCKBACK;
-use super::footsteps::SURF_NO_SOUND;
 use super::ground::on_slick;
 use super::state::{FallHeights, PlayerState, PmEvent};
+use crate::contents::{SURF_NODAMAGE, SURF_NOSTEPS};
 use crate::net::event_ids::{
     EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_LANDING_BASE, EV_LANDING_PAIN_BASE,
 };
@@ -62,9 +62,6 @@ pub(super) fn crash_land(
     damage
 }
 
-/// The ground surface flag that takes no fall damage (0x2feaa).
-pub(super) const SURF_NODAMAGE: u32 = 0x1;
-
 pub const EV_LANDING_PAIN_LAST: i32 =
     EV_LANDING_PAIN_BASE + crate::net::event_ids::SURFACE_GROUP_SIZE - 1;
 
@@ -99,7 +96,7 @@ const LANDING_DAMP: f32 = 0.67;
 
 /// The landing's surface index: 0, the default, on a no-sound surface.
 fn landing_material(sf: u32) -> i32 {
-    if sf & SURF_NO_SOUND != 0 {
+    if sf & SURF_NOSTEPS != 0 {
         0
     } else {
         crate::collision::sound_material(sf)
@@ -130,8 +127,5 @@ pub(super) fn landing_event(height: f32, ps: &PlayerState) -> Option<PmEvent> {
     } else {
         return None;
     };
-    (mat != 0).then_some(PmEvent {
-        event: base + mat,
-        parm: 0,
-    })
+    (mat != 0).then_some(PmEvent::plain(base + mat))
 }

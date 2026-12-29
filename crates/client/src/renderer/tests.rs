@@ -1,3 +1,5 @@
+//! The renderer's unit tests, a few of them on a headless renderer.
+
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;
@@ -70,14 +72,14 @@ fn past_the_quad_cap_the_farthest_go() {
 
 #[test]
 fn packs_identity_block_and_bone_bases() {
-    let id = Mat4::IDENTITY.to_cols_array();
+    let id = &Mat4::IDENTITY;
     let bones_a = vec![Mat4::from_translation(glam::Vec3::X); 3];
     let items = [
-        (0usize, id, None),                // static: identity block
-        (1, id, Some(bones_a.as_slice())), // skinned, 3 bones
-        (0, id, None),
+        (id, None),                     // static: identity block
+        (id, Some(bones_a.as_slice())), // skinned, 3 bones
+        (id, None),
     ];
-    let (raw, mats) = pack_instances(&items);
+    let (raw, mats) = pack_instances(items.into_iter());
     assert_eq!(raw.len(), 3);
     assert_eq!(raw[0].bone_base, 0);
     assert_eq!(raw[2].bone_base, 0);
@@ -545,9 +547,8 @@ fn the_default_shader_is_its_own_hud_texture() {
 
 #[test]
 fn over_cap_bone_set_truncates() {
-    let id = Mat4::IDENTITY.to_cols_array();
     let big = vec![Mat4::IDENTITY; MAX_INSTANCE_BONES + 40];
-    let (raw, mats) = pack_instances(&[(0, id, Some(big.as_slice()))]);
+    let (raw, mats) = pack_instances(std::iter::once((&Mat4::IDENTITY, Some(big.as_slice()))));
     assert_eq!(raw[0].bone_base, MAX_INSTANCE_BONES as u32);
     assert_eq!(mats.len(), 2 * MAX_INSTANCE_BONES); // identity block + truncated set
 }
@@ -1793,23 +1794,32 @@ fn script(blend: Option<(BlendFactor, BlendFactor)>, sort: Option<f32>, offset: 
 
 #[test]
 fn opaque_and_blend_variants_follow_class_and_depth_write() {
-    let (v, _, _) = stage_draw_facts(&script(None, None, false), 0).unwrap();
+    let v = stage_draw_facts(&script(None, None, false), 0)
+        .unwrap()
+        .variant;
     assert_eq!(v, StageVariant::Opaque);
 
     let alpha = Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha));
-    let (v, _, _) = stage_draw_facts(&script(alpha.clone(), None, false), 0).unwrap();
+    let v = stage_draw_facts(&script(alpha, None, false), 0)
+        .unwrap()
+        .variant;
     assert_eq!(v, StageVariant::Blend);
 
     // explicit depthWrite keeps writing
     let mut sh = script(alpha, None, false);
     sh.stages[0].depth_write = Some(true);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::BlendDepthWrite
     );
 
     // polygonOffset biases the stage
-    assert!(stage_draw_facts(&script(None, None, true), 0).unwrap().2);
+    assert!(
+        stage_draw_facts(&script(None, None, true), 0)
+            .unwrap()
+            .offset
+            .is_some()
+    );
 }
 
 /// cod4-world.md 9.5. The same blend pair from a CoD1 script keeps the faded
@@ -1822,7 +1832,7 @@ fn cod4_falloff_add_screens_its_premultiplied_colour() {
         false,
     );
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFaded
     );
     sh.premultiplied = true;
@@ -1835,7 +1845,7 @@ fn cod4_falloff_add_screens_its_premultiplied_colour() {
     });
     sh.eye_offset = Some(4.0);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveInvDst
     );
     let (entry, blend, depth_write) = stage_variant_state(StageVariant::AdditiveInvDst);
@@ -1863,7 +1873,10 @@ fn cod4_distfalloff_doubles_the_framebuffer() {
         None,
         false,
     );
-    assert_eq!(stage_draw_facts(&sh, 0).unwrap().0, StageVariant::Blend);
+    assert_eq!(
+        stage_draw_facts(&sh, 0).unwrap().variant,
+        StageVariant::Blend
+    );
     assert_eq!(stage_params(&sh, 0, 0.0).unwrap().falloff, [[0.0; 4]; 2]);
     sh.falloff = Some(vcod_common::material::Falloff {
         begin: [0.8, 0.8, 0.8],
@@ -1873,7 +1886,7 @@ fn cod4_distfalloff_doubles_the_framebuffer() {
         kind: FalloffKind::Distance,
     });
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::Multiply2x
     );
     let (_, blend, depth_write) = stage_variant_state(StageVariant::Multiply2x);
@@ -1895,23 +1908,23 @@ fn additive_depth_write_selects_a_depth_writing_variant() {
 
     let mut sh = script(one_one, None, false);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFixed
     );
     sh.stages[0].depth_write = Some(true);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFixedDepthWrite
     );
 
     let mut sh = script(src_one, None, false);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFaded
     );
     sh.stages[0].depth_write = Some(true);
     assert_eq!(
-        stage_draw_facts(&sh, 0).unwrap().0,
+        stage_draw_facts(&sh, 0).unwrap().variant,
         StageVariant::AdditiveFadedDepthWrite
     );
 }
@@ -3141,9 +3154,8 @@ fn each_polygon_offset_form_biases_as_retail() {
         ],
         &mut vcod_common::shader::WarnSet::new(),
     ));
-    let (_, _, bias) = stage_draw_facts(&sh, 0).unwrap();
-    assert!(bias);
-    assert_eq!(sh.depth_bias, Some(PolygonOffset::Double));
+    let state = stage_draw_facts(&sh, 0).unwrap();
+    assert_eq!(state.offset, Some(PolygonOffset::Double));
 }
 
 /// A stage batch with no bind groups, lit through `material` and
@@ -3151,17 +3163,21 @@ fn each_polygon_offset_form_biases_as_retail() {
 fn lit_batch(lit: Option<(u32, u32)>) -> StageBatch {
     StageBatch {
         slot: 0,
-        variant: StageVariant::Opaque,
-        two_sided: false,
-        bias: false,
-        form: PolygonOffset::Single,
+        state: DrawState {
+            variant: StageVariant::Opaque,
+            two_sided: false,
+            offset: None,
+        },
         groups: None,
         cod2: lit.map(|(material, lightmap)| cod2::LitBind {
             material,
             lightmap,
             entry: cod2::LitEntry::Main,
             water: false,
-            offset: None,
+            pipe: 0,
+            prepass: false,
+            floatz: None,
+            waves: false,
         }),
         fx: cod4_worldfx::WorldFx::None,
         equal: false,

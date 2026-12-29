@@ -256,17 +256,14 @@ mod tests {
         let text = std::fs::read_to_string(path).unwrap();
         let mut s = crate::play::cod4::Cod4Session::open_capture(&text).unwrap();
         let mut l = Cod4Look::new(sets());
-        let mut hud = crate::cod4_hud::Cod4Hud::default();
         let (mut fogs, mut films) = (Vec::new(), Vec::new());
         let mut ms = 0.0;
         while !s.finished() {
             ms += 1000.0 / 60.0;
             s.step(ms).unwrap();
-            let fired = s.take_fired();
             let Some(scene) = s.scene() else { continue };
-            hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             let now = scene.render_time;
-            let cs = |n: u16| hud.configstring(&s, n);
+            let cs = |n: u16| s.configstring(n);
             if let Some(f) = l.configstrings(cs, now) {
                 fogs.push((now, f));
             }

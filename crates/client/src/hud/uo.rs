@@ -7,7 +7,7 @@
 use super::HudQuad;
 use super::friends::{Mark, decode_friend_info};
 use super::hudelem::Virtual;
-use super::player::{COMPASS_RADIUS, HintLayout, compass_offset};
+use super::player::HintLayout;
 use vcod_common::ui_menu::UiItem;
 use vcod_common::x87::angle_subtract;
 
@@ -257,14 +257,7 @@ impl CompassVehicles {
             else {
                 continue;
             };
-            let (dx, dy) = match at {
-                Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
-                Mark::Toward([x, y]) => {
-                    let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
-                    let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
-                    (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
-                }
-            };
+            let (dx, dy) = at.offset(view_yaw, eye);
             let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = TANK_ICON / 2.0;
             let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];

@@ -12,6 +12,6 @@ fn the_windows_1_1_predictor_stores_the_angle_delta() {
     let delta =
         |w: &CollisionWorld| angle_delta(a, b, delta_stored(MoveRules::V1_1, &MoveWorld::bare(w)));
     assert_eq!(delta(&w), short(1295.0), "1.1d");
-    w.set_arith(crate::patch::Arith::Msvc);
+    let w = w.under(crate::patch::Arith::Msvc);
     assert_eq!(delta(&w), short(1296.0), "the 1.1 cgame");
 }

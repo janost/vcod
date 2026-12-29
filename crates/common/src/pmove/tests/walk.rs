@@ -1,6 +1,7 @@
 //! The walk: friction, the cmd scale, the accelerates and the legs' direction.
 
 use super::*;
+use crate::patch::Arith;
 
 /// Retail's shocked carbine runs at 89.6 and backs at 62.72 (`server/tests/shellshock_ab.rs`).
 #[test]
@@ -14,8 +15,8 @@ fn shellshock_bit_slows_the_walk_wish() {
         shellshock: true,
         ..run
     };
-    let (_, free) = wish(&ps, &run, None, WishArith::Kept);
-    let (_, slow) = wish(&ps, &shocked, None, WishArith::Kept);
+    let (_, free) = wish(&ps, &run, None, Arith::Kept);
+    let (_, slow) = wish(&ps, &shocked, None, Arith::Kept);
     assert!((slow - free * 0.4).abs() < 1e-4, "{slow} {free}");
 }
 
@@ -32,8 +33,8 @@ fn the_1_5_walk_scale_rounds_each_step() {
         ..Default::default()
     };
     let len = f64::from(32258f32.sqrt());
-    let (_, kept) = wish(&ps, &run, None, WishArith::Kept);
-    let (_, stored) = wish(&ps, &run, None, WishArith::Stored);
+    let (_, kept) = wish(&ps, &run, None, Arith::Kept);
+    let (_, stored) = wish(&ps, &run, None, Arith::Stored);
     assert_eq!(kept / len, f64::from(f32::from_bits(0x3f87687d)));
     assert_eq!(stored / len, f64::from(f32::from_bits(0x3f87687e)));
 }
@@ -86,8 +87,8 @@ fn the_windows_walk_scale_stores_the_run_product() {
         let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.1), 0.0);
         ps.rules = rules;
         ps.settle_stance(Stance::Crouch);
-        let (_, kept) = wish(&ps, &run, None, WishArith::Kept);
-        let (_, msvc) = wish(&ps, &run, None, WishArith::Msvc);
+        let (_, kept) = wish(&ps, &run, None, Arith::Kept);
+        let (_, msvc) = wish(&ps, &run, None, Arith::Msvc);
         assert_eq!(kept / len, f64::from((base * crouch) as f32), "{rules:?}");
         let windows = (f64::from(base as f32) * crouch) as f32;
         assert_eq!(msvc / len, f64::from(windows), "{rules:?}");
@@ -213,7 +214,6 @@ fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
     for rules in [MoveRules::V1_1, MoveRules::V1_5, MoveRules::Uo] {
         let input = PmInput {
             forward: 1.0,
-            walk_slow: rules == MoveRules::V1_1,
             lean_left: rules.v15(),
             ..Default::default()
         };
@@ -221,6 +221,9 @@ fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
         ps.rules = rules;
         // A lean carried off the ground, easing back in the air.
         ps.lean = 0.25;
+        if rules == MoveRules::V1_1 {
+            ps.speed = 76.0;
+        }
         pmove(&mut ps, &input, &w, 0.05, &[]);
         assert!(!ps.on_ground, "{rules:?}");
         assert_eq!(

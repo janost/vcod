@@ -24,7 +24,7 @@ const RING_CAP: usize = 32;
 
 /// One frame. `E` holds an entity and `C` the roster: owned in a client, shared where a server
 /// sends one frame's states to every client ([`SentSnapshot`]).
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
     pub server_time: Msec,
     pub message_num: u32,
@@ -827,190 +827,14 @@ pub(crate) mod tests {
         }
     }
 
-    /// A run of `[u32 message_num][u32 len][len bytes]`, each `[u32 reliableAck][huffman block]`;
-    /// the baselines come from the same map's gamestate fixture.
-    #[test]
-    fn parses_captured_snapshot_run() {
-        use crate::net::gamestate;
-        use crate::net::protocol::MAX_GENTITIES;
-        let p = &PROTOCOL_V1;
-        let h = Huffman::new();
-
-        let gs_data = crate::testing::fixture("net/gamestate.bin");
-        let mut gr = MsgReader::new(&gs_data[4..], &h);
-        let gs = gamestate::parse(&mut gr, p).unwrap();
-        let mut ring = SnapshotRing::new();
-        ring.set_baselines(gs.baselines.clone());
-
-        let data = crate::testing::fixture("net/snapshots.bin");
-        let mut off = 0usize;
-        let mut messages = 0usize;
-        let mut valid_count = 0usize;
-        let mut times: Vec<i32> = Vec::new();
-        let mut max_entities = 0usize;
-        let mut max_clients = 0usize;
-
-        while off + 8 <= data.len() {
-            let message_num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap()) as usize;
-            off += 8;
-            let msg = &data[off..off + len];
-            off += len;
-            messages += 1;
-
-            // four plain reliableAcknowledge bytes, then the huffman block
-            assert!(msg.len() >= 4, "message {message_num} shorter than the ack");
-            let mut r = MsgReader::new(&msg[4..], &h);
-
-            let mut saw_snapshot = false;
-            loop {
-                if r.is_overflowed() {
-                    break;
-                }
-                match r.read_byte() {
-                    SVC_NOP => {}
-                    SVC_SERVER_COMMAND => {
-                        r.read_long();
-                        r.read_big_string();
-                    }
-                    SVC_SNAPSHOT => {
-                        let s = ring.parse_into(&mut r, p, message_num).unwrap().unwrap();
-                        assert!(s.server_time > Msec::ZERO, "serverTime {}", s.server_time);
-                        assert!(s.snap_flags <= 0xff, "snapFlags {}", s.snap_flags);
-                        assert!(
-                            s.delta_num == -1
-                                || (s.delta_num > 0 && (s.delta_num as u32) < message_num),
-                            "deltaNum {} for message {message_num}",
-                            s.delta_num
-                        );
-                        assert!(
-                            !r.is_overflowed(),
-                            "snapshot {message_num} overran the message"
-                        );
-
-                        for &num in s.entities.keys() {
-                            assert!(
-                                num < ENTITYNUM_NONE,
-                                "entity {num} not below ENTITYNUM_NONE"
-                            );
-                        }
-                        assert!(
-                            s.entities.len() < MAX_GENTITIES,
-                            "{} entities in snapshot {message_num}",
-                            s.entities.len()
-                        );
-                        max_entities = max_entities.max(s.entities.len());
-                        for &cn in s.clients.keys() {
-                            assert!(cn < 64, "client index {cn}");
-                        }
-                        max_clients = max_clients.max(s.clients.len());
-                        let o = s.ps.origin(p);
-                        assert!(o.iter().all(|c| c.abs() < 65536.0), "origin {o:?}");
-                        // The worked example of docs/protocol-1.1.md, "A decoded frame":
-                        // stats[3] = 63 is "no teammate".
-                        assert_eq!(s.ps.arrays.stats, [0, 0, 0, 63, 0, 1]);
-                        assert!(s.ps.arrays.ammo.iter().all(|&v| v == 0));
-                        assert!(s.ps.arrays.ammoclip.iter().all(|&v| v == 0));
-                        // The server's own spectator wire rests on this (`ClientSim::to_wire`).
-                        for f in [
-                            "viewHeightCurrent",
-                            "viewHeightTarget",
-                            "groundEntityNum",
-                            "gravity",
-                            "pm_flags",
-                            "legsAnim",
-                            "serverCursorHintString",
-                        ] {
-                            assert_eq!(s.ps.field_i32(p, f), 0, "{f} in {message_num}");
-                        }
-                        valid_count += 1;
-                        times.push(s.server_time.raw());
-                        // The snapshot is the message's last op; huffman padding follows.
-                        saw_snapshot = true;
-                        break;
-                    }
-                    SVC_EOF => break,
-                    // trailing huffman padding reads back as a stray op
-                    _ => break,
-                }
-            }
-            assert!(
-                saw_snapshot,
-                "captured message {message_num} had no svc_snapshot"
-            );
-        }
-
-        assert!(messages >= 15, "only {messages} captured messages");
-        assert!(
-            valid_count >= 15,
-            "only {valid_count} valid snapshots in the run"
-        );
-        for w in times.windows(2) {
-            assert!(
-                w[1] > w[0],
-                "serverTime not strictly ascending: {} then {}",
-                w[0],
-                w[1]
-            );
-        }
-        // guards against an empty list passing the checks above vacuously
-        assert!(
-            max_entities > 0,
-            "no packet entities decoded across the run"
-        );
-        assert!(max_clients > 0, "no clientStates decoded across the run");
-    }
-
     #[test]
     fn clear_forgets_every_frame_but_keeps_nothing_stale() {
-        use crate::net::gamestate;
-        let p = &PROTOCOL_V1;
-        let h = Huffman::new();
-
-        let gs_data = crate::testing::fixture("net/gamestate.bin");
-        let mut gr = MsgReader::new(&gs_data[4..], &h);
-        let gs = gamestate::parse(&mut gr, p).unwrap();
         let mut ring = SnapshotRing::new();
-        ring.set_baselines(gs.baselines.clone());
-
-        let data = crate::testing::fixture("net/snapshots.bin");
-        let mut off = 0usize;
-
-        while off + 8 <= data.len() {
-            let message_num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap()) as usize;
-            off += 8;
-            let msg = &data[off..off + len];
-            off += len;
-
-            // four plain reliableAcknowledge bytes, then the huffman block
-            assert!(msg.len() >= 4, "message {message_num} shorter than the ack");
-            let mut r = MsgReader::new(&msg[4..], &h);
-
-            loop {
-                if r.is_overflowed() {
-                    break;
-                }
-                match r.read_byte() {
-                    SVC_NOP => {}
-                    SVC_SERVER_COMMAND => {
-                        r.read_long();
-                        r.read_big_string();
-                    }
-                    SVC_SNAPSHOT => {
-                        ring.parse_into(&mut r, p, message_num).unwrap().unwrap();
-                        break;
-                    }
-                    SVC_EOF => break,
-                    _ => break,
-                }
-            }
-        }
-
-        let newest = ring.newest().expect("fixture ring has frames").message_num;
+        ring.insert(snap(1, -1, 100));
+        assert!(ring.get(1).is_some() && ring.two_for_time(0).is_some());
         ring.clear();
         assert!(ring.newest().is_none());
-        assert!(ring.get(newest).is_none());
+        assert!(ring.get(1).is_none());
         assert!(ring.two_for_time(0).is_none());
     }
 
@@ -1312,72 +1136,6 @@ pub(crate) mod tests {
         write(&mut w, p, Some(&base), &to, &HashMap::new());
     }
 
-    #[test]
-    fn reencoded_capture_snapshot_round_trips() {
-        use crate::net::gamestate;
-        let p = &PROTOCOL_V1;
-        let h = Huffman::new();
-
-        let gs_data = crate::testing::fixture("net/gamestate.bin");
-        let mut gr = MsgReader::new(&gs_data[4..], &h);
-        let gs = gamestate::parse(&mut gr, p).unwrap();
-        let mut ring = SnapshotRing::new();
-        ring.set_baselines(gs.baselines.clone());
-
-        let data = crate::testing::fixture("net/snapshots.bin");
-        let mut off = 0usize;
-        let mut found: Option<Snapshot> = None;
-        while found.is_none() && off + 8 <= data.len() {
-            let message_num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap()) as usize;
-            off += 8;
-            let msg = &data[off..off + len];
-            off += len;
-
-            let mut r = MsgReader::new(&msg[4..], &h);
-            while !r.is_overflowed() {
-                match r.read_byte() {
-                    SVC_NOP => {}
-                    SVC_SERVER_COMMAND => {
-                        r.read_long();
-                        r.read_big_string();
-                    }
-                    SVC_SNAPSHOT => {
-                        let s = ring.parse_into(&mut r, p, message_num).unwrap();
-                        if let Some(s) = s {
-                            found = Some(s.clone());
-                        }
-                        break;
-                    }
-                    _ => break,
-                }
-            }
-        }
-        let cap = found.expect("capture holds no valid snapshot");
-        assert!(!cap.clients.is_empty(), "no clientStates in the snapshot");
-
-        let mut w = MsgWriter::new();
-        write(&mut w, p, None, &cap, &HashMap::new());
-        let d = w.finish(&h);
-        let mut out_ring = SnapshotRing::new();
-        let mut r = MsgReader::new(&d, &h);
-        let back = out_ring
-            .parse_into(&mut r, p, cap.message_num)
-            .unwrap()
-            .unwrap();
-        assert!(!r.is_overflowed());
-
-        assert_eq!(back.server_time, cap.server_time);
-        assert_eq!(back.ps, cap.ps);
-        assert_eq!(
-            back.clients.keys().copied().collect::<Vec<_>>(),
-            cap.clients.keys().copied().collect::<Vec<_>>()
-        );
-        for (&num, cs) in &cap.clients {
-            assert_eq!(back.clients[&num].fields, cs.fields, "client {num}");
-        }
-    }
-
     /// Re-encodes every snapshot in one captured run against the base the
     /// parse resolved, and returns `(frames, delta frames)`.
     fn regate(gs_fixture: &str, snap_fixture: &str) -> (usize, usize) {
@@ -1404,17 +1162,11 @@ pub(crate) mod tests {
         ring.set_baselines(gs.baselines.clone());
 
         let data = crate::testing::fixture(snap_fixture);
-        let mut off = 0usize;
+        let mut capture = crate::net::demo::DemoReader::with_max(data, usize::MAX);
         let mut checked = 0usize;
         let mut delta_frames = 0usize;
 
-        while off + 8 <= data.len() {
-            let message_num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-            let len = u32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap()) as usize;
-            off += 8;
-            let msg = &data[off..off + len];
-            off += len;
-
+        while let Ok((message_num, msg)) = capture.next_message() {
             let mut r = MsgReader::new(&msg[4..], &h);
             loop {
                 assert!(
@@ -1480,7 +1232,37 @@ pub(crate) mod tests {
     /// no roster delta: the round-trip tests cover those.
     #[test]
     fn writer_reproduces_the_captured_snapshots_byte_for_byte() {
-        let (connect, delta) = regate("net/gamestate.bin", "net/snapshots.bin");
+        let p = &PROTOCOL_V1;
+        let mut times = Vec::new();
+        let (mut entities, mut clients) = (0, 0);
+        let each = |s: &Snapshot| {
+            assert!(s.server_time > Msec::ZERO, "serverTime {}", s.server_time);
+            times.push(s.server_time.raw());
+            entities += s.entities.len();
+            clients += s.clients.len();
+            let o = s.ps.origin(p);
+            assert!(o.iter().all(|c| c.abs() < 65536.0), "origin {o:?}");
+            // The worked example of docs/protocol-1.1.md, "A decoded frame": stats[3] = 63 is
+            // "no teammate".
+            assert_eq!(s.ps.arrays.stats, [0, 0, 0, 63, 0, 1]);
+            assert!(s.ps.arrays.ammo.iter().all(|&v| v == 0));
+            assert!(s.ps.arrays.ammoclip.iter().all(|&v| v == 0));
+            // The server's own spectator wire rests on this (`ClientSim::to_wire`).
+            for f in [
+                "viewHeightCurrent",
+                "viewHeightTarget",
+                "groundEntityNum",
+                "gravity",
+                "pm_flags",
+                "legsAnim",
+                "serverCursorHintString",
+            ] {
+                assert_eq!(s.ps.field_i32(p, f), 0, "{f} in {}", s.message_num);
+            }
+        };
+        let (connect, delta) = regate_as(p, "net/gamestate.bin", "net/snapshots.bin", true, each);
+        assert!(times.windows(2).all(|w| w[0] < w[1]), "{times:?}");
+        assert!(entities > 0 && clients > 0, "the checks ran on empty lists");
         assert_eq!(
             (connect, delta),
             (24, 0),

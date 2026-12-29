@@ -202,6 +202,126 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
             "r_specular 0 dulls {dulled} of the {what}'s {all} pixels"
         );
     }
+
+    // cod4-world.md 3.6: the gun in a shadow that its light origin does not know of
+    l.r.set_dynamic_models(&[]);
+    let mut gun = [0u64; 2];
+    for (lit, on) in gun.iter_mut().zip([true, false]) {
+        l.r.sun_shadow_set.0 = on;
+        let at = (SHADE, 57.0, 0.0);
+        let bare = shot(&mut l, at, 1.0, None, "crash_shade");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, at, 1.0, Some(vm), &format!("crash_shade_gun_{on}"));
+        let pixels = held.chunks(4).zip(bare.chunks(4));
+        *lit = brightness(
+            &pixels
+                .filter(|(a, b)| a != b)
+                .flat_map(|(a, _)| a.to_vec())
+                .collect::<Vec<_>>(),
+        );
+    }
+    // cod4-client-view.md 12: a wall 4.02 units off does not cover the gun
+    let world = l.map.level.world.clone().unwrap();
+    let (fwd, _, _) = crate::camera::basis(0.0, 0.0);
+    let to = SUNNY + fwd * 4000.0;
+    let hit = world.clip.trace(SUNNY, to, Vec3::ZERO, Vec3::ZERO, 1);
+    let eye = SUNNY + (to - SUNNY) * hit.fraction - fwd * 4.02;
+    let seen = [SUNNY, eye].map(|eye| {
+        let bare = shot(&mut l, (eye, 0.0, 0.0), 1.0, None, "crash_wall");
+        let vm = view_weapon(&mut l, SUNNY);
+        let held = shot(&mut l, (eye, 0.0, 0.0), 1.0, Some(vm), "crash_wall_gun");
+        diff(&bare, &held).0
+    });
+    assert!(
+        seen[1] * 10 > seen[0] * 9,
+        "gun pixels in the open and at a wall: {seen:?}"
+    );
+    eprintln!("the gun in the shade, sm_enable 1 and 0: {gun:?}, at a wall {seen:?}");
+    assert!(gun[0] * 10 < gun[1] * 9, "sm_enable 1 and 0: {gun:?}");
+
+    // cod4-effects.md 21: a hole in metal, silver in its image, on a wall in the shade and on
+    // an electric box, a static model
+    let (fwd, _, _) = crate::camera::basis(57f32.to_radians(), 0.0);
+    let to = SHADE + fwd * 4000.0;
+    let hit = world.clip.trace(SHADE, to, Vec3::ZERO, Vec3::ZERO, 1);
+    let wall = (SHADE + (to - SHADE) * hit.fraction, hit.normal);
+    let on_box = (Vec3::new(784.47, 1420.0, 190.0), Vec3::X);
+    for (what, at, (origin, dir)) in [
+        ("wall", (SHADE, 57.0, 0.0), wall),
+        ("box", (on_box.0 + Vec3::X * 24.0, 180.0, 0.0), on_box),
+    ] {
+        let bare = shot(&mut l, at, 1.0, None, &format!("crash_{what}_bare"));
+        let hole = crate::marks::MarkRequest {
+            shader: "wc/gfx_impact_metal02".into(),
+            origin,
+            dir,
+            orientation: 0.0,
+            rgba: [1.0; 4],
+            alpha_fade: true,
+            radius: 8.0,
+            life_ms: None,
+        };
+        l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
+        let marked = shot(&mut l, at, 1.0, None, &format!("crash_{what}_mark"));
+        let (n, _) = diff(&bare, &marked);
+        let of = |f: &[u8]| -> u64 {
+            let under = f.chunks(4).zip(bare.chunks(4).zip(marked.chunks(4)));
+            let under = under.filter(|(_, (a, b))| a != b);
+            brightness(&under.flat_map(|(p, _)| p.to_vec()).collect::<Vec<_>>())
+        };
+        let (under, mark) = (of(&bare), of(&marked));
+        eprintln!("a hole in the {what}: {n} pixels, {under} before and {mark} after");
+        assert!(
+            n > 50 && mark < under,
+            "{what}: {n} pixels, {under} to {mark}"
+        );
+    }
+}
+
+/// cod4-hud.md 17.3.
+#[test]
+fn cod4_live_signs_draw_in_the_scene() {
+    use crate::cod2_world_hud::{Size, WorldView};
+    let Some(mut l) = live("mp_crash", &[], &[]) else {
+        return;
+    };
+    let yaw = 57f32.to_radians();
+    let (fwd, right, up) = crate::camera::rolled_basis(yaw, 0.0, 0.0);
+    let view = WorldView {
+        view_proj: crate::camera::view_proj_from(SHADE, yaw, 0.0, 0.0, 80.0, l.r.aspect()),
+        right,
+        up,
+        size: (SIZE.0 as f32, SIZE.1 as f32),
+    };
+    let install = vcod_cod4::testing::cod4_install().unwrap();
+    let world = crate::cod4_fly::load_world(install.home(), "mp_crash").unwrap();
+    let to = SHADE + fwd * 4000.0;
+    let hit = world.clip.trace(SHADE, to, Vec3::ZERO, Vec3::ZERO, 1);
+    // the pixels a sign changes and their mean green, `off` units past the wall
+    let mut sign = |material: &str, off: f32, film: bool| {
+        l.r.cod4_options = Cod4Options {
+            film,
+            ..Cod4Options::default()
+        };
+        let at = SHADE + fwd * (4000.0 * hit.fraction + off);
+        let quad = view.scene_sprite(at, Size::Constant(0.05), [1.0; 4], material);
+        let [bare, drawn] = [None, quad].map(|quad| {
+            let quads = quad.into_iter().collect();
+            l.r.set_fx_quads(&l.fs, quads, 1.0);
+            shot(&mut l, (SHADE, 57.0, 0.0), 1.0, None, "crash_sign")
+        });
+        let changed = drawn.chunks(4).zip(bare.chunks(4)).filter(|(a, b)| a != b);
+        let green: Vec<u64> = changed.map(|(a, _)| u64::from(a[1])).collect();
+        let n = green.len() as u64;
+        (n, green.iter().sum::<u64>() / n.max(1))
+    };
+    let (you, balloon) = ("headiconyouinkillcam", "headicontalkballoon");
+    let seen = [(you, 8.0), (balloon, -8.0), (balloon, 8.0)].map(|(m, off)| sign(m, off, true));
+    let plain = sign(you, 8.0, false);
+    eprintln!("YOU behind the wall, a balloon before and behind it: {seen:?}, no film {plain:?}");
+    assert!(seen[0].0 > 500 && seen[1].0 > 100, "{seen:?}");
+    assert_eq!(seen[2].0, 0, "a talk balloon shows through the wall");
+    assert!(seen[0].1 > plain.1 + 10, "the vision set leaves YOU alone");
 }
 
 /// Summed absolute differences between neighbouring pixels' brightness,

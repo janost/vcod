@@ -116,12 +116,10 @@ impl Default for PingGraph {
     }
 }
 
-/// The laid-out board, `scoresBottom` (the last line drawn) and `scoresOffBottom` for the scroll
-/// keys.
+/// The laid-out board, and `scoresOffBottom` for the scroll keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Board {
     pub(crate) pieces: Vec<Piece>,
-    pub(crate) bottom: i32,
     pub(crate) off_bottom: bool,
 }
 
@@ -134,12 +132,11 @@ pub(crate) struct Entry<'a> {
 
 /// The rows whose client the snapshot knows (`infoValid`), in `b`'s order.
 pub(crate) fn entries<'a>(i: &Inputs<'a>) -> Vec<Entry<'a>> {
-    let known = |n: u32| i.snap.clients.iter().find(|c| c.0[0] == n);
     i.scores
         .rows
         .iter()
         .filter_map(|row| {
-            let client = known(row.client as u32)?;
+            let client = i.snap.client(row.client as u32)?;
             Some(Entry {
                 row,
                 client,
@@ -159,8 +156,7 @@ fn head_count(entries: &[Entry]) -> [usize; 4] {
 
 /// Our own team off the snapshot's client states, 0 when absent.
 fn own_team(i: &Inputs) -> u32 {
-    let own = i.snap.clients.iter().find(|c| c.0[0] == i.own);
-    own.map_or(0, |c| client_field(c, "team"))
+    i.snap.client(i.own).map_or(0, |c| client_field(c, "team"))
 }
 
 /// On the grid (cod4-hud.md 7, 7.1): the backdrop is centred, the list runs 9 in from each side.
@@ -376,7 +372,6 @@ pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     }
     Board {
         pieces: c.pieces,
-        bottom: scroll.last(),
         off_bottom: scroll.overflow,
     }
 }
@@ -808,7 +803,6 @@ pub(crate) mod tests {
     fn short_scores() -> (Scores, Vec<ClientState>) {
         let scores = Scores {
             team_scores: [10, 0],
-            score_limit: 750,
             rows: vec![
                 row(0, 10, 18, 0),
                 row(1, 0, 145, 1),
@@ -830,7 +824,6 @@ pub(crate) mod tests {
     fn long_scores() -> (Scores, Vec<ClientState>) {
         let scores = Scores {
             team_scores: [120, 90],
-            score_limit: 750,
             rows: (0..20).map(|n| row(n, 100 - 5 * n, 30 * n, 0)).collect(),
         };
         let clients = (0..20)
@@ -870,7 +863,7 @@ pub(crate) mod tests {
         let (scores, clients) = short_scores();
         let (_, total, b) = board(&scores, clients.clone(), 1, 1, false);
         // The row without a client state counts and draws no line.
-        assert_eq!((total, b.bottom, b.off_bottom), (9, 8, false));
+        assert_eq!((total, b.off_bottom), (9, false));
         let (us, them) = (
             ["<MPUI_OPFOR_SHORT>", "Target with a ve"],
             ["<MPUI_MARINES_SHORT>", "^2Shooter"],
@@ -916,7 +909,7 @@ pub(crate) mod tests {
         assert_eq!(names(&second)[..6], names(&first)[1..7], "a line on");
         assert_eq!(arrows(&at(4).2), ["uparrow", "downarrow"]);
         let (_, _, end) = at(12);
-        assert_eq!((end.bottom, end.off_bottom), (total, false));
+        assert!(!end.off_bottom);
         assert_eq!(arrows(&end), ["uparrow"]);
         let bar = pics(&end);
         let track = bar.iter().position(|p| p.0 == "black").unwrap();

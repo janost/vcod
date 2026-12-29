@@ -732,10 +732,11 @@ impl D3dBsp {
             entities,
         };
         bsp.validate()?;
+        crate::world::drawn_records(&bsp).check_over(bsp.verts.len(), &bsp.indices)?;
         Ok(bsp)
     }
 
-    /// The loaders' and the census's index and cross-reference checks.
+    /// The loaders' and the census's checks beyond [`MapWorld::check_over`](vcod_common::mapworld::MapWorld::check_over)'s.
     fn validate(&self) -> Result<()> {
         let nm = self.materials.len();
         ensure!(nm > 0, "Map with no materials");
@@ -749,8 +750,6 @@ impl D3dBsp {
             "MAX_SUBMODELS exceeded: {}",
             self.models.len()
         );
-
-        self.check_run_folds()?;
 
         // Brushes and sides (CMod_LoadBrushes).
         ensure!(
@@ -780,18 +779,10 @@ impl D3dBsp {
                     "brush {i} side {k}: bad materialNum: {}",
                     side.material
                 );
-                if k < 6 {
-                    ensure!(
-                        side.material <= i16::MAX as i32,
-                        "brush {i}: axialMaterialNum exceeded"
-                    );
-                } else {
-                    ensure!(
-                        (side.plane_or_bound as usize) < self.planes.len(),
-                        "brush {i} side {k}: plane {} out of range",
-                        side.plane_or_bound
-                    );
-                }
+                ensure!(
+                    k >= 6 || side.material <= i16::MAX as i32,
+                    "brush {i}: axialMaterialNum exceeded"
+                );
             }
             for a in 0..3 {
                 ensure!(
@@ -805,11 +796,6 @@ impl D3dBsp {
         let mut lm_max = -1i32;
         for (i, s) in self.surfaces.iter().enumerate() {
             ensure!(
-                index_ok(s.material as i64, nm),
-                "surface {i}: material {} out of range",
-                s.material
-            );
-            ensure!(
                 s.lightmap == NO_LIGHTMAP || index_ok(s.lightmap as i64, self.lightmap_pages),
                 "surface {i}: lightmap {} out of range",
                 s.lightmap
@@ -818,26 +804,9 @@ impl D3dBsp {
                 lm_max = lm_max.max(s.lightmap as i32);
             }
             ensure!(
-                run_ok(
-                    s.first_vertex as i64,
-                    s.vertex_count as i64,
-                    self.verts.len()
-                ),
-                "surface {i}: vertex run out of range"
-            );
-            ensure!(
-                s.index_count % 3 == 0
-                    && run_ok(
-                        s.first_index as i64,
-                        s.index_count as i64,
-                        self.indices.len()
-                    ),
-                "surface {i}: index run out of range"
-            );
-            let idx = &self.indices[s.first_index as usize..][..s.index_count as usize];
-            ensure!(
-                idx.iter().all(|&x| x < s.vertex_count),
-                "surface {i}: index past its vertex count"
+                s.index_count % 3 == 0,
+                "surface {i}: {} indices",
+                s.index_count
             );
         }
         ensure!(
@@ -862,159 +831,16 @@ impl D3dBsp {
             "light grid entries not sorted by (key, low & 0xfe)"
         );
 
-        for (i, c) in self.cull_groups.iter().enumerate() {
-            ensure!(
-                run_ok(
-                    c.first_surface as i64,
-                    c.surface_count as i64,
-                    self.surfaces.len()
-                ),
-                "cull group {i}: surface run out of range"
-            );
-        }
-        for &x in &self.cull_group_indices {
-            ensure!(
-                index_ok(x as i64, self.cull_groups.len()),
-                "cull group index {x} out of range"
-            );
-        }
-
-        for (i, o) in self.occluders.iter().enumerate() {
-            ensure!(
-                run_ok(
-                    o.first_plane as i64,
-                    o.num_planes as i64,
-                    self.occluder_planes.len()
-                ) && run_ok(
-                    o.first_edge as i64,
-                    o.num_edges as i64,
-                    self.occluder_edges.len()
-                ) && run_ok(
-                    o.first_vert as i64,
-                    o.vert_count as i64,
-                    self.portal_verts.len()
-                ),
-                "occluder {i}: run out of range"
-            );
-            // Bytes: a plane counts from the occluder's first, a vertex is
-            // its lump slot modulo 256, as CoD1's are.
-            let plane_ok = |p: u8| u16::from(p) < o.num_planes;
-            let vert_ok =
-                |v: u8| u32::from(v.wrapping_sub(o.first_vert as u8)) < o.vert_count.into();
-            for e in &self.occluder_edges[o.first_edge as usize..][..o.num_edges as usize] {
-                ensure!(
-                    plane_ok(e.plane0)
-                        && plane_ok(e.plane1)
-                        && vert_ok(e.vert0)
-                        && vert_ok(e.vert1),
-                    "occluder {i}: edge past its planes or vertices: {e:?}"
-                );
-            }
-        }
-        for &p in &self.occluder_planes {
-            ensure!(
-                (p as usize) < self.planes.len(),
-                "occluder plane {p} out of range"
-            );
-        }
-        for &x in &self.occluder_indices {
-            ensure!(
-                index_ok(x as i64, self.occluders.len()),
-                "occluder index {x} out of range"
-            );
-        }
-
-        // Render AABB trees, cells, portals.
-        for (i, t) in self.aabb_trees.iter().enumerate() {
-            ensure!(
-                run_ok(
-                    t.first_surface as i64,
-                    t.surface_count as i64,
-                    self.surfaces.len()
-                ),
-                "aabb tree {i}: surface run out of range"
-            );
-            ensure!(
-                t.child_count >= 0,
-                "aabb tree {i}: child count {}",
-                t.child_count
-            );
-        }
-        let sizes = self.aabb_subtree_sizes();
-        for (i, c) in self.cells.iter().enumerate() {
-            ensure!(
-                index_ok(c.first_aabb_tree as i64, self.aabb_trees.len()),
-                "cell {i}: aabb tree {} out of range",
-                c.first_aabb_tree
-            );
-            ensure!(
-                sizes[c.first_aabb_tree as usize].is_some(),
-                "cell {i}: aabb tree walk from {} leaves lump 22",
-                c.first_aabb_tree
-            );
-            ensure!(
-                run_ok(
-                    c.first_portal as i64,
-                    c.portal_count as i64,
-                    self.portals.len()
-                ),
-                "cell {i}: portal run out of range"
-            );
-            ensure!(
-                run_ok(
-                    c.first_cull_group_index as i64,
-                    c.cull_group_count as i64,
-                    self.cull_group_indices.len()
-                ),
-                "cell {i}: cull group run out of range"
-            );
-            ensure!(
-                run_ok(
-                    c.first_occluder as i64,
-                    c.occluder_count as i64,
-                    self.occluder_indices.len()
-                ),
-                "cell {i}: occluder run out of range"
-            );
-        }
-        for (i, p) in self.portals.iter().enumerate() {
-            ensure!(
-                index_ok(p.plane as i64, self.planes.len())
-                    && index_ok(p.cell as i64, self.cells.len())
-                    && run_ok(
-                        p.first_vert as i64,
-                        p.vert_count as i64,
-                        self.portal_verts.len()
-                    ),
-                "portal {i}: plane, cell or vertex run out of range"
-            );
-        }
-
         // BSP nodes and leafs.
         for (i, n) in self.nodes.iter().enumerate() {
-            ensure!(
-                index_ok(n.plane as i64, self.planes.len()),
-                "node {i}: plane {} out of range",
-                n.plane
-            );
             for &c in &n.children {
                 // `CMod_LoadNodes` keeps each child as an `i16`.
                 ensure!(
                     i16::try_from(c).is_ok(),
                     "CMod_LoadNodes: children exceeded: node {i} child {c}"
                 );
-                let ok = if c < 0 {
-                    index_ok(-(c as i64 + 1), self.leafs.len())
-                } else {
-                    index_ok(c as i64, self.nodes.len())
-                };
-                ensure!(ok, "node {i}: child {c} out of range");
             }
         }
-        treecheck::check_bsp(self.nodes.len(), self.leafs.len(), |n| {
-            self.nodes[n].children
-        })
-        .context("bsp nodes")?;
         let clusters = self.visibility.as_ref().map(|v| v.cluster_count as i64);
         for (i, l) in self.leafs.iter().enumerate() {
             // `CMod_LoadLeafs` keeps the cluster as an `i16` and the
@@ -1047,20 +873,6 @@ impl D3dBsp {
                 ),
                 "leaf {i}: collision aabb run out of range"
             );
-            ensure!(
-                run_ok(
-                    l.first_leaf_brush as i64,
-                    l.leaf_brush_count as i64,
-                    self.leaf_brushes.len()
-                ),
-                "leaf {i}: leaf brush run out of range"
-            );
-            ensure!(
-                opt_index_ok(l.cell as i64, self.cells.len()),
-                "leaf {i}: cell {} out of range",
-                l.cell
-            );
-            treecheck::check_area(i, l.area)?;
         }
         for &b in &self.leaf_brushes {
             ensure!(
@@ -1099,6 +911,23 @@ impl D3dBsp {
                 "collision partition {i}: border run out of range"
             );
         }
+        // The loaders copy or walk each run.
+        let parts = &self.coll_partitions;
+        let tris = parts.iter().map(|p| u64::from(p.tri_count));
+        let fold = treecheck::RUN_FOLD;
+        treecheck::check_runs(
+            "partition triangles",
+            tris.clone(),
+            self.coll_tris.len(),
+            fold,
+        )?;
+        let borders = parts.iter().map(|p| p.border_count.into());
+        treecheck::check_runs("partition borders", borders, self.coll_borders.len(), fold)?;
+        let tris: u64 = tris.sum();
+        ensure!(
+            tris <= treecheck::MAX_TERRAIN_TRIS,
+            "{tris} collision triangles"
+        );
         for (i, a) in self.coll_aabb_trees.iter().enumerate() {
             ensure!(
                 (a.material as usize) < nm,
@@ -1133,27 +962,11 @@ impl D3dBsp {
         for (i, m) in self.models.iter().enumerate() {
             ensure!(
                 run_ok(
-                    m.first_surface as i64,
-                    m.surface_count as i64,
-                    self.surfaces.len()
-                ),
-                "model {i}: surface run out of range"
-            );
-            ensure!(
-                run_ok(
                     m.first_coll_aabb as i64,
                     m.coll_aabb_count as i64,
                     self.coll_aabb_trees.len()
                 ),
                 "model {i}: collision aabb run out of range"
-            );
-            ensure!(
-                run_ok(
-                    m.first_brush as i64,
-                    m.brush_count as i64,
-                    self.brushes.len()
-                ),
-                "model {i}: brush run out of range"
             );
         }
         treecheck::check_forest_walks(
@@ -1176,156 +989,6 @@ impl D3dBsp {
             .filter(|r| r.1 > 0)
             .map(|(first, count)| (first as usize, count as usize)),
         )
-    }
-
-    /// Refuses records whose runs list a lump many times over: the loaders
-    /// copy or walk each run. A surface's vertex run is left out: retail's
-    /// compiler gives surfaces the batch's whole run, and nothing reads it.
-    fn check_run_folds(&self) -> Result<()> {
-        fn runs<T, N: TryInto<u64>>(
-            what: &str,
-            records: &[T],
-            count: impl Fn(&T) -> N,
-            len: usize,
-            fold: u64,
-        ) -> Result<()> {
-            // a negative count is refused with its run
-            let counts = records.iter().map(|r| count(r).try_into().unwrap_or(0));
-            treecheck::check_runs(what, counts, len, fold)
-        }
-        use treecheck::{NESTED_RUN_FOLD as NESTED, RUN_FOLD as ONCE};
-        let surfaces = self.surfaces.len();
-        runs(
-            "surface indices",
-            &self.surfaces,
-            |s| s.index_count,
-            self.indices.len(),
-            ONCE,
-        )?;
-        runs(
-            "cull group surfaces",
-            &self.cull_groups,
-            |c| c.surface_count,
-            surfaces,
-            NESTED,
-        )?;
-        runs(
-            "aabb tree surfaces",
-            &self.aabb_trees,
-            |t| t.surface_count,
-            surfaces,
-            NESTED,
-        )?;
-        runs(
-            "model surfaces",
-            &self.models,
-            |m| m.surface_count,
-            surfaces,
-            ONCE,
-        )?;
-        runs(
-            "model brushes",
-            &self.models,
-            |m| m.brush_count,
-            self.brushes.len(),
-            ONCE,
-        )?;
-        runs(
-            "leaf brushes",
-            &self.leafs,
-            |l| l.leaf_brush_count,
-            self.leaf_brushes.len(),
-            ONCE,
-        )?;
-        let parts = &self.coll_partitions;
-        runs(
-            "partition triangles",
-            parts,
-            |p| p.tri_count,
-            self.coll_tris.len(),
-            ONCE,
-        )?;
-        runs(
-            "partition borders",
-            parts,
-            |p| p.border_count,
-            self.coll_borders.len(),
-            ONCE,
-        )?;
-        let tris: u64 = parts.iter().map(|p| u64::from(p.tri_count)).sum();
-        ensure!(
-            tris <= treecheck::MAX_TERRAIN_TRIS,
-            "{tris} collision triangles"
-        );
-        runs(
-            "portal vertices",
-            &self.portals,
-            |p| p.vert_count,
-            self.portal_verts.len(),
-            ONCE,
-        )?;
-        let cells = &self.cells;
-        runs(
-            "cell portals",
-            cells,
-            |c| c.portal_count,
-            self.portals.len(),
-            ONCE,
-        )?;
-        runs(
-            "cell cull groups",
-            cells,
-            |c| c.cull_group_count,
-            self.cull_group_indices.len(),
-            ONCE,
-        )?;
-        runs(
-            "cell occluders",
-            cells,
-            |c| c.occluder_count,
-            self.occluder_indices.len(),
-            ONCE,
-        )?;
-        let occluders = &self.occluders;
-        runs(
-            "occluder planes",
-            occluders,
-            |o| o.num_planes,
-            self.occluder_planes.len(),
-            ONCE,
-        )?;
-        runs(
-            "occluder edges",
-            occluders,
-            |o| o.num_edges,
-            self.occluder_edges.len(),
-            ONCE,
-        )?;
-        runs(
-            "occluder vertices",
-            occluders,
-            |o| o.vert_count,
-            self.portal_verts.len(),
-            ONCE,
-        )
-    }
-
-    /// The AABB subtree's size at every node of lump 22 in preorder, `None` where the walk leaves
-    /// the lump. One pass from the end: a walk per cell is quadratic when the cells share one tree.
-    fn aabb_subtree_sizes(&self) -> Vec<Option<usize>> {
-        let n = self.aabb_trees.len();
-        let mut sizes = vec![None; n];
-        for i in (0..n).rev() {
-            let mut next = Some(i + 1);
-            for _ in 0..self.aabb_trees[i].child_count.max(0) {
-                next = next.and_then(|j| Some(j + sizes.get(j).copied().flatten()?));
-                if next.is_none() {
-                    break;
-                }
-            }
-            sizes[i] = next.map(|j| j - i);
-        }
-        sizes
     }
 
     /// The bounds the axial sides give brush `i` and its runtime contents

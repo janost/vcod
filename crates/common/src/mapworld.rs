@@ -5,7 +5,7 @@
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::clipmap::ClipMap;
 use crate::game::Game;
-use anyhow::{Context, Result, anyhow, bail, ensure};
+use anyhow::{Context, Result, anyhow, bail};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
@@ -99,7 +99,11 @@ impl Model {
 #[derive(Debug, Clone, PartialEq)]
 pub struct StaticLod {
     pub origin: [f32; 3],
+    /// Rows: forward, left, up.
+    pub axis: [[f32; 3]; 3],
     pub scale: f32,
+    /// One number for the placements of one model.
+    pub mesh: u32,
     /// `GfxStaticModelDrawInst.cullDist`.
     pub cull_dist: f32,
     /// Casts into the shadow maps.
@@ -478,6 +482,12 @@ pub struct MapWorld {
     /// CoD4 only, index-aligned with `materials`: how each casts into the
     /// sun's shadow map; `None` casts nothing. Empty elsewhere.
     pub sun_casters: Vec<Option<SunCaster>>,
+    /// CoD4 only, into `materials`: each impact mark's on the world and its one on static models.
+    /// Empty elsewhere.
+    pub mark_materials: Vec<(u32, Option<u32>)>,
+    /// CoD4 only, index-aligned with `materials`: the surface types each is of, or a mark's is
+    /// for, a bit each. Empty elsewhere.
+    pub surface_types: Vec<u32>,
     /// CoD4 only, by primary light: the soups and the places in `static_lods` its shadow map
     /// draws. Empty elsewhere.
     pub spot_casters: Vec<SpotCasters>,
@@ -585,21 +595,6 @@ impl MapWorld {
     }
 }
 
-/// A map file's world, by its header: `IBSP` version 59 is CoD 1's. Other
-/// versions are refused here; a game crate with its own loader (CoD 2's
-/// IBSP 4) fills a [`MapWorld`] itself.
-pub fn load(data: &[u8]) -> Result<MapWorld> {
-    ensure!(data.len() >= 8, "file too small to be a map");
-    ensure!(&data[..4] == b"IBSP", "not an IBSP file");
-    let version = u32::from_le_bytes(data[4..8].try_into().unwrap());
-    match version {
-        59 => crate::bsp::parse(data),
-        v => Err(anyhow!(
-            "IBSP version {v} has no loader here (59 is CoD 1's)"
-        )),
-    }
-}
-
 /// A CoD1 map by its name, `maps/mp/<name>.bsp` before `maps/<name>.bsp`. Not cached: a level owns
 /// its map, and the source's cache would keep the last one resident beside it.
 impl Asset for MapWorld {
@@ -617,7 +612,7 @@ impl Asset for MapWorld {
             bail!("map {name} not found in the mounted paks");
         };
         let data = src.read(&path).ok_or_else(|| anyhow!("reading {path}"))?;
-        load(&data).with_context(|| path)
+        crate::bsp::parse(&data).with_context(|| path)
     }
 }
 
@@ -1133,7 +1128,7 @@ mod pvs_tests {
             return;
         };
         let path = fs.resolve_map("MP_Carentan").unwrap();
-        let direct = load(&fs.read(&path).unwrap()).unwrap();
+        let direct = crate::bsp::parse(&fs.read(&path).unwrap()).unwrap();
         fs.clear_references();
         let found = find(&fs, "MP_Carentan").unwrap();
         assert_eq!(found.entities, direct.entities);
@@ -1249,7 +1244,9 @@ mod pvs_tests {
     fn a_static_model_picks_its_lod_and_culls_at_its_cull_dist() {
         let sl = StaticLod {
             origin: [0.0; 3],
+            axis: [[0.0; 3]; 3],
             scale: 2.0,
+            mesh: 0,
             cull_dist: 2000.0,
             casts: true,
             lods: vec![(200.0, 0, 3), (500.0, 3, 2)],

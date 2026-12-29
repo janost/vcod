@@ -1,8 +1,8 @@
 //! CoD4 1.7's client ragdoll: the defs `ragdoll.cfg` builds (`iw_00.iwd`,
 //! exec'd at start up), the `ragdoll_*` dvars' 1.7 defaults, and the
 //! corpses' bodies, ODE capsules and joints in world 2 stepped against
-//! the clip map as iw3mp.exe steps them ([`pool`]; docs/research/
-//! cod4-player-anims.md 10, 10.7).
+//! the clip map as iw3mp.exe steps them ([`pool`];
+//! docs/research/cod4-player-anims.md 10, 10.7).
 
 use glam::Vec3;
 use vcod_common::fguard;
@@ -241,8 +241,7 @@ fn apply(defs: &mut [RagdollDef; RAGDOLL_DEFS], cmd: &str, a: &[&str]) -> Result
 }
 
 /// The `ragdoll_*` dvars the ragdoll reads, at 1.7's registered defaults
-/// (iw3mp.exe 0x5ba330); the `phys_*` ones are `ode::world::PhysDvars`
-/// and `ode::collide::Dvars`.
+/// (iw3mp.exe 0x5ba330); the `phys_*` ones are `ode::world::PhysDvars`.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Dvars {
     /// `ragdoll_enable` (1, archived): off, a corpse plays its death anim

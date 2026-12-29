@@ -2,23 +2,26 @@
 //! (`CG_DeployServerCommand`), the score list, the playerstate's hudelems
 //! and the zone assets the HUD draws with: the fonts, each material's
 //! image, the localized strings, the weapons' kill icons and the game
-//! message windows' placement (docs/research/cod4-hud.md).
+//! message windows' placement, the minimap, the ammo slots, `weaponinfo` and the rank tables
+//! (docs/research/cod4-hud.md).
 
 use crate::assets::Assets;
 use crate::assets::material::Material;
 use crate::assets::ui::Font;
 use crate::assets::weapon::Weapon;
-use crate::install::Install;
+use crate::install::{Install, STARTUP_ZONES, startup_zones};
 use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
 use crate::sound::SoundSet;
+use crate::state::GfxState;
 use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
+use vcod_common::material::BlendFactor;
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
@@ -34,6 +37,9 @@ pub const CS_MATERIALS: u16 = 2002;
 /// (`[ebp*4 + 0xc64c34]` in `CG_ParseScores`, cod4-hud.md 7): slot 0 is
 /// the weapon list, 2259 `hud_status_dead`, 2260 `hud_status_connecting`.
 pub const CS_STATUS_ICONS: u16 = 2258;
+/// A player's `iHeadIcon` `n` is `CS_HEAD_ICONS + n` (`[eax*4 + 0xc64c54]` at 0x444b0b, off the
+/// gamestate's offsets at 0xc628ec).
+pub const CS_HEAD_ICONS: u16 = 2266;
 /// `pm_type` 5, the intermission.
 pub const PM_INTERMISSION: u32 = 5;
 /// `"compass_map_<map>" x0 y0 x1 y1`: the minimap material and the world
@@ -48,27 +54,9 @@ pub const CS_GAME_TYPE: u16 = 18;
 /// The zones the HUD's assets come from, in load order (the server's
 /// `com_startup` order, cod4-handshake.md 1; iw3mp.exe 0x46cd60 names the
 /// same four for the client's game load); the map's goes last.
-pub const HUD_ZONES: [&str; 4] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "common_mp",
-    "localized_common_mp",
-];
-
-/// The front end's zones in the order iw3mp.exe 0x5f3c00 loads the names 0x46ccb0 sets
-/// (cod4-front-end.md 1). vcod walks a mod's `mod.ff` after them.
-pub const FRONT_ZONES: [&str; 5] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "ui_mp",
-    "common_mp",
-    "localized_common_mp",
-];
-
-/// The front end's sound zones: the code zones, whose aliases hold
-/// `mouse_click`, `mouse_over` and `music_mainmenu_mp`, then `ui_mp`
-/// (cod4-front-end.md 8).
-const FRONT_SOUND_ZONES: [&str; 3] = ["code_post_gfx_mp", "localized_code_post_gfx_mp", "ui_mp"];
+pub fn hud_zones() -> impl Iterator<Item = &'static str> {
+    startup_zones(&["ui_mp"])
+}
 
 /// One row of `b`.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -88,7 +76,6 @@ pub struct ScoreRow {
 pub struct Scores {
     /// Team 1's (axis, opfor) and team 2's (allies, marines) score.
     pub team_scores: [i32; 2],
-    pub score_limit: i32,
     pub rows: Vec<ScoreRow>,
 }
 
@@ -114,7 +101,6 @@ impl Scores {
             .collect();
         Scores {
             team_scores: [num(2), num(3)],
-            score_limit: num(4),
             rows,
         }
     }
@@ -132,8 +118,8 @@ pub enum Command {
     BoldMessage(String),
     /// `b`: the score list.
     Scores(Scores),
-    /// `d <slot> <text>`: a configstring changed.
-    ConfigString(u16, String),
+    /// `d <slot> ..`, or the last piece `z <slot> ..` of a long one: the slot changed.
+    ConfigString(u16),
     /// `v <name> <value> ...`: server dvars mirrored on the client.
     Dvars(Vec<(String, String)>),
     /// `G`, `H`: team 1's or 2's score.
@@ -164,17 +150,7 @@ impl Command {
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
-            'd' => {
-                let slot = u16::try_from(atoi(&arg(1))).ok()?;
-                // `CL_ConfigstringModified` takes the rest of the line.
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map(|(_, r)| r.trim_start())
-                    .and_then(|r| r.split_once(char::is_whitespace))
-                    .map_or("", |(_, r)| r);
-                Command::ConfigString(slot, rest.to_string())
-            }
+            'd' | 'z' => Command::ConfigString(u16::try_from(atoi(&arg(1))).ok()?),
             'v' => Command::Dvars(
                 args[1..]
                     .chunks(2)
@@ -298,57 +274,52 @@ pub struct HudElem {
 
 impl HudElem {
     pub fn from_wire(w: &delta::HudElem) -> HudElem {
-        let word = |name: &str| {
-            let f = HUDELEM
-                .iter()
-                .find(|f| f.name == name)
-                .unwrap_or_else(|| panic!("no hudelem field {name}"));
-            w.0[f.word()]
-        };
-        let int = |name: &str| word(name) as i32;
-        let float = |name: &str| f32::from_bits(word(name));
-        let rgba = |name: &str| word(name).to_le_bytes();
+        macro_rules! word {
+            ($name:literal) => {
+                w.0[const { delta::word_named(&HUDELEM, $name) }]
+            };
+        }
         HudElem {
-            kind: int("type"),
-            x: float("x"),
-            y: float("y"),
-            z: float("z"),
-            target_ent: int("targetEntNum"),
-            font_scale: float("fontScale"),
-            font: int("font"),
-            align_org: int("alignOrg"),
-            align_screen: int("alignScreen"),
-            color: rgba("color.rgba"),
-            from_color: rgba("fromColor.rgba"),
-            fade_start_time: int("fadeStartTime"),
-            fade_time: int("fadeTime"),
-            label: int("label"),
-            width: int("width"),
-            height: int("height"),
-            material: int("materialIndex"),
-            offscreen_material: int("offscreenMaterialIdx"),
-            from_width: int("fromWidth"),
-            from_height: int("fromHeight"),
-            scale_start_time: int("scaleStartTime"),
-            scale_time: int("scaleTime"),
-            from_x: float("fromX"),
-            from_y: float("fromY"),
-            from_align_org: int("fromAlignOrg"),
-            from_align_screen: int("fromAlignScreen"),
-            move_start_time: int("moveStartTime"),
-            move_time: int("moveTime"),
-            time: int("time"),
-            duration: int("duration"),
-            value: float("value"),
-            text: int("text"),
-            sort: float("sort"),
-            glow_color: rgba("glowColor.rgba"),
-            fx_birth_time: int("fxBirthTime"),
-            fx_letter_time: int("fxLetterTime"),
-            fx_decay_start_time: int("fxDecayStartTime"),
-            fx_decay_duration: int("fxDecayDuration"),
-            sound_id: int("soundID"),
-            flags: int("flags"),
+            kind: word!("type") as i32,
+            x: f32::from_bits(word!("x")),
+            y: f32::from_bits(word!("y")),
+            z: f32::from_bits(word!("z")),
+            target_ent: word!("targetEntNum") as i32,
+            font_scale: f32::from_bits(word!("fontScale")),
+            font: word!("font") as i32,
+            align_org: word!("alignOrg") as i32,
+            align_screen: word!("alignScreen") as i32,
+            color: word!("color.rgba").to_le_bytes(),
+            from_color: word!("fromColor.rgba").to_le_bytes(),
+            fade_start_time: word!("fadeStartTime") as i32,
+            fade_time: word!("fadeTime") as i32,
+            label: word!("label") as i32,
+            width: word!("width") as i32,
+            height: word!("height") as i32,
+            material: word!("materialIndex") as i32,
+            offscreen_material: word!("offscreenMaterialIdx") as i32,
+            from_width: word!("fromWidth") as i32,
+            from_height: word!("fromHeight") as i32,
+            scale_start_time: word!("scaleStartTime") as i32,
+            scale_time: word!("scaleTime") as i32,
+            from_x: f32::from_bits(word!("fromX")),
+            from_y: f32::from_bits(word!("fromY")),
+            from_align_org: word!("fromAlignOrg") as i32,
+            from_align_screen: word!("fromAlignScreen") as i32,
+            move_start_time: word!("moveStartTime") as i32,
+            move_time: word!("moveTime") as i32,
+            time: word!("time") as i32,
+            duration: word!("duration") as i32,
+            value: f32::from_bits(word!("value")),
+            text: word!("text") as i32,
+            sort: f32::from_bits(word!("sort")),
+            glow_color: word!("glowColor.rgba").to_le_bytes(),
+            fx_birth_time: word!("fxBirthTime") as i32,
+            fx_letter_time: word!("fxLetterTime") as i32,
+            fx_decay_start_time: word!("fxDecayStartTime") as i32,
+            fx_decay_duration: word!("fxDecayDuration") as i32,
+            sound_id: word!("soundID") as i32,
+            flags: word!("flags") as i32,
         }
     }
 }
@@ -359,8 +330,8 @@ pub fn hud_elems(ps: &delta::PlayerState) -> Vec<HudElem> {
     ps.hud_archival
         .iter()
         .chain(ps.hud_current.iter())
+        .filter(|e| e.0[const { delta::word_named(&HUDELEM, "type") }] != kind::FREE as u32)
         .map(HudElem::from_wire)
-        .filter(|e| e.kind != kind::FREE)
         .collect()
 }
 
@@ -378,8 +349,6 @@ pub mod scoreboard {
     pub const TEXT_OFFSET: f32 = 0.5;
     pub const FONT: i32 = 0;
     pub const HEADER_FONT_SCALE: f32 = 0.35;
-    /// `cg_scoreboardPingText` 1: the ping column is drawn.
-    pub const PING_TEXT: bool = true;
     pub const RANK_FONT_SCALE: f32 = 0.25;
     /// The list's text scale (`CG_DrawClientScore`'s 0.35).
     pub const LIST_SCALE: f32 = 0.35;
@@ -422,47 +391,6 @@ pub struct KillIcon {
     pub flip: bool,
 }
 
-/// A game message window's `itemDef_s` (`ITEM_TYPE_GAME_MESSAGE_WINDOW`,
-/// 19): its rect in the 640x480 grid and its text.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MessageWindow {
-    pub x: f32,
-    pub y: f32,
-    pub horz_align: i32,
-    pub vert_align: i32,
-    /// `textAlignMode`: 0 left, 1 centre, 2 right.
-    pub alignment: i32,
-    pub font: i32,
-    pub text_scale: f32,
-    pub text_style: i32,
-    /// `gameMsgWindowIndex`: 0 game messages, 1 bold, 2 subtitles.
-    pub index: i32,
-    /// `gameMsgWindowMode`: 0 lines run down from the rect, 1 up from it.
-    pub mode: i32,
-}
-
-/// `ITEM_TYPE_GAME_MESSAGE_WINDOW`.
-const ITEM_GAME_MESSAGE_WINDOW: i32 = 19;
-
-impl MessageWindow {
-    fn of(raw: &[u8]) -> MessageWindow {
-        let f = |o: usize| f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
-        let i = |o: usize| i32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
-        MessageWindow {
-            x: f(4),
-            y: f(8),
-            horz_align: i(20),
-            vert_align: i(24),
-            alignment: i(196),
-            font: i(192),
-            text_scale: f(208),
-            text_style: i(212),
-            index: i(216),
-            mode: i(220),
-        }
-    }
-}
-
 /// What the HUD draws with, out of [`HUD_ZONES`] and the map's zone.
 #[derive(Clone, Debug, Default)]
 pub struct HudAssets {
@@ -471,15 +399,13 @@ pub struct HudAssets {
     pub fonts: Vec<(Font, Option<String>)>,
     /// A material's name, lowercased, to its colour map's image name.
     pub images: HashMap<String, String>,
+    /// The materials, lowercased, that blend (SrcAlpha, One).
+    pub additive: HashSet<String>,
+    /// The materials a sprite in the scene draws with, lowercased.
+    pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
     pub localize: HashMap<String, String>,
     pub kill_icons: HashMap<String, KillIcon>,
-    /// The `gamemessages`, `boldgamemessages` and `subtitles` menus'
-    /// windows, by index.
-    pub windows: HashMap<i32, MessageWindow>,
-    /// The `compass_old` menu's items by name (`minimapBG`, `mini_map`,
-    /// `compassplayer`).
-    pub compass: HashMap<String, MenuRect>,
     /// `mp/rankIconTable.csv`: the icon of rank `r` at prestige `p` is
     /// row `r`'s column `p + 1` (`CL_GetRankIcon`).
     pub rank_icons: HashMap<(i32, i32), String>,
@@ -487,14 +413,7 @@ pub struct HudAssets {
     pub rank_levels: HashMap<i32, String>,
     /// Weapon HUD fields by weapon name (`weaponinfo`'s owner draws).
     pub weapon_hud: HashMap<String, WeaponHud>,
-    /// The `weaponinfo` menu's items by name (`ammoStock`, `weapname`, ..).
-    pub weapon_info: HashMap<String, MenuItem>,
-    /// The `stance` menu's one item.
-    pub stance: Option<MenuItem>,
-    /// The `killcam` menu's items in draw order: the letterbox's two bars
-    /// and the `KILLCAM` title (cod4-hud.md 11).
-    pub killcam: Vec<MenuItem>,
-    /// Every menu's script responses by its name, lowercased.
+    /// Every menu by its name, lowercased.
     pub script_menus: HashMap<String, crate::scriptmenu::ScriptMenu>,
     /// The string tables by name, lowercased (`mp/classTable.csv`), for
     /// the menus' `tableLookup`.
@@ -698,33 +617,9 @@ pub fn ammo_slots(list: &[String], defs: &HashMap<String, WeaponHud>) -> Vec<(us
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuItem {
-    pub rect: MenuRect,
-    pub owner_draw: i32,
-    pub font: i32,
-    pub text_scale: f32,
-    pub text_style: i32,
-    pub fore_color: [f32; 4],
-    /// `itemDef_s.textAlignMode` (+196): 0 left, 1 centre, 2 right.
-    pub text_align: i32,
-    /// The item's text, else its `textExp`'s first string.
-    pub text: Option<String>,
-}
-
-/// A menu item's rect in the 640x480 grid and its background material.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuRect {
-    pub rect: [f32; 4],
-    pub horz_align: i32,
-    pub vert_align: i32,
-    pub background: Option<String>,
-}
-
 pub const COMPASS_MENU: &str = "compass_old";
-/// The ammo counter, weapon name and offhand menu, and the stance menu.
+/// The ammo counter, weapon name and offhand menu.
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
-const STANCE_MENU: &str = "stance";
 /// The killcam's letterbox and title.
 pub const KILLCAM_MENU: &str = "killcam";
 
@@ -733,10 +628,9 @@ impl HudAssets {
     /// its weapon files (cod4-fastfile.md 13).
     pub fn load(install: &Install, map: &str) -> Result<HudAssets> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        let mut out = Self::load_zones(
-            install,
-            HUD_ZONES.iter().copied().chain([map]).chain(mod_zone),
-        )?;
+        let mut zones: Vec<&str> = hud_zones().collect();
+        zones.extend([map].into_iter().chain(mod_zone));
+        let mut out = Self::load_zones(install, zones)?;
         if install.fs_game().is_some() {
             let fs = install.clone().with_map(Some(map)).open_iwds()?;
             let names = out.weapon_hud.keys().cloned().collect::<Vec<_>>();
@@ -745,13 +639,15 @@ impl HudAssets {
         Ok(out)
     }
 
-    /// The front end's zones ([`FRONT_ZONES`]), then under an `fs_game` its
-    /// `mod.ff`: the assets, and the sounds the menus' `play` and
-    /// `soundName` read.
+    /// The front end loads every one of [`STARTUP_ZONES`], in the order iw3mp.exe 0x5f3c00 loads
+    /// the names 0x46ccb0 sets (cod4-front-end.md 1), then under an `fs_game` its `mod.ff`: the
+    /// assets, and the sounds the menus' `play` and `soundName` read.
     pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
         let mod_zone = install.mod_zone().map(|_| "mod");
-        let zones: Vec<&str> = FRONT_ZONES.into_iter().chain(mod_zone).collect();
-        let sounds = |name: &str| name == "mod" || FRONT_SOUND_ZONES.contains(&name);
+        let zones: Vec<&str> = startup_zones(&[]).chain(mod_zone).collect();
+        // The code zones, whose aliases hold `mouse_click`, `mouse_over` and `music_mainmenu_mp`,
+        // and `ui_mp` (cod4-front-end.md 8).
+        let sounds = |name: &str| name == "mod" || STARTUP_ZONES[..3].iter().any(|z| z.0 == name);
         let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
         let keep = |name: &str| if sounds(name) { Keep::All } else { Keep::None };
         for (name, assets) in zones.iter().zip(walk_zones(install, &zones, keep)?) {
@@ -797,7 +693,21 @@ impl HudAssets {
     pub fn add(&mut self, a: &Assets) {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
-                self.images.insert(m.name.to_ascii_lowercase(), img);
+                let name = m.name.to_ascii_lowercase();
+                let blend = m
+                    .state_bits
+                    .first()
+                    .and_then(|&b| GfxState::decode(b).blend);
+                match blend {
+                    Some((BlendFactor::SrcAlpha, BlendFactor::One)) => {
+                        self.additive.insert(name.clone())
+                    }
+                    _ => self.additive.remove(&name),
+                };
+                self.images.insert(name, img);
+            }
+            if m.in_scene() {
+                self.in_scene.insert(m.name.to_ascii_lowercase());
             }
         }
         for f in &a.fonts {
@@ -875,59 +785,9 @@ impl HudAssets {
             }
         }
         for menu in &a.menus {
+            // A later zone's menu replaces an earlier's whole (cod4-fastfile.md 13).
             let sm = crate::scriptmenu::ScriptMenu::of(menu, a);
             self.script_menus.insert(sm.name.to_ascii_lowercase(), sm);
-            let menu_name = menu.window.name.as_deref();
-            let compass = menu_name == Some(COMPASS_MENU);
-            // A later zone's menu replaces an earlier's whole.
-            match menu_name {
-                Some(KILLCAM_MENU) => self.killcam.clear(),
-                Some(COMPASS_MENU) => self.compass.clear(),
-                Some(WEAPON_INFO_MENU) => self.weapon_info.clear(),
-                _ => {}
-            }
-            for item in menu.items.iter().flatten() {
-                let r = &item.raw;
-                let f = |o: usize| f32::from_le_bytes(r[o..o + 4].try_into().unwrap());
-                let i = |o: usize| i32::from_le_bytes(r[o..o + 4].try_into().unwrap());
-                let rect = MenuRect {
-                    rect: [f(4), f(8), f(12), f(16)],
-                    horz_align: i(20),
-                    vert_align: i(24),
-                    background: item
-                        .window
-                        .background
-                        .map(|m| stub_name(&a.materials[m.index()].name).to_string()),
-                };
-                if compass && let Some(name) = &item.window.name {
-                    self.compass.insert(name.clone(), rect.clone());
-                }
-                let hud_item = || MenuItem {
-                    rect: rect.clone(),
-                    owner_draw: i(64),
-                    font: i(192),
-                    text_scale: f(208),
-                    text_style: i(212),
-                    fore_color: [f(88), f(92), f(96), f(100)],
-                    text_align: i(196),
-                    text: item.text.clone().or_else(|| item.text_exp.first().cloned()),
-                };
-                if menu_name == Some(WEAPON_INFO_MENU)
-                    && let Some(name) = &item.window.name
-                {
-                    self.weapon_info.insert(name.clone(), hud_item());
-                }
-                if menu_name == Some(STANCE_MENU) {
-                    self.stance = Some(hud_item());
-                }
-                if menu_name == Some(KILLCAM_MENU) {
-                    self.killcam.push(hud_item());
-                }
-                if item.kind == ITEM_GAME_MESSAGE_WINDOW && item.raw.len() >= 224 {
-                    let w = MessageWindow::of(&item.raw);
-                    self.windows.insert(w.index, w);
-                }
-            }
         }
     }
 
@@ -1027,7 +887,6 @@ mod tests {
                         window: window(n),
                         kind: 0,
                         text: None,
-                        text_exp: Vec::new(),
                         action: None,
                         dvar: None,
                         scripts: ItemScripts::default(),
@@ -1076,10 +935,14 @@ mod tests {
             ..Assets::default()
         };
         hud.add(&modded);
-        assert!(hud.weapon_info.contains_key("weapname"));
-        assert!(!hud.weapon_info.contains_key("ammoStock"));
-        assert!(hud.compass.contains_key("mini_map"));
-        assert!(!hud.compass.contains_key("minimapBG"));
+        let has = |hud: &HudAssets, menu, item| {
+            let layout = hud.script_menus[menu].layout.as_ref();
+            layout.unwrap().item(item).is_some()
+        };
+        assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
+        assert!(!has(&hud, WEAPON_INFO_MENU, "ammoStock"));
+        assert!(has(&hud, COMPASS_MENU, "mini_map"));
+        assert!(!has(&hud, COMPASS_MENU, "minimapBG"));
         // A zone without the menu keeps what the earlier one gave.
         let gametype = crate::assets::misc::RawFile {
             name: "maps/mp/gametypes/tuer.txt".into(),
@@ -1090,7 +953,7 @@ mod tests {
             ..Assets::default()
         });
         assert_eq!(hud.gametypes["tuer"], "T\u{fc}r", "a Latin-1 name");
-        assert!(hud.weapon_info.contains_key("weapname"));
+        assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
     }
 
     #[test]
@@ -1121,10 +984,6 @@ mod tests {
             })
         );
         assert_eq!(
-            Command::parse(b"d 1343 mp_spawn_usa"),
-            Some(Command::ConfigString(1343, "mp_spawn_usa".into()))
-        );
-        assert_eq!(
             Command::parse(b"G 10"),
             Some(Command::TeamScore { team: 1, score: 10 })
         );
@@ -1152,7 +1011,6 @@ mod tests {
         let args = cmd_tokenize(Game::Cod4, "b 2 10 20 750 0 5 48 1 0 5 2 1 3 999 4 1 3 0");
         let s = Scores::parse(&args);
         assert_eq!(s.team_scores, [10, 20]);
-        assert_eq!(s.score_limit, 750);
         assert_eq!(
             s.rows,
             [

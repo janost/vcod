@@ -33,27 +33,23 @@ impl PropRelight {
     /// is where the props start in the map's vertex buffer.
     pub(super) fn new(props: &props::Props, base: u32) -> Self {
         let mut placements = Vec::new();
-        let mut start = 0;
-        while start < props.verts.len() {
-            let pi = props.vert_placement[start];
-            let end = start
-                + props.vert_placement[start..]
-                    .iter()
-                    .take_while(|&&p| p == pi)
-                    .count();
-            if props.vert_lit[start..end].iter().any(|&l| l) {
-                let (lo, hi) = props.bounds[pi as usize];
-                placements.push(Relit {
-                    centre: (lo + hi) * 0.5,
-                    first: start as u32,
-                    verts: props.verts[start..end].to_vec(),
-                    normals: (start..end)
-                        .map(|v| props.vert_lit[v].then(|| props.vert_lit_normal[v].into()))
-                        .collect(),
-                    near: Vec::new(),
-                });
+        for run in props.surfs.chunk_by(|a, b| a.placement == b.placement) {
+            if !run.iter().any(|s| s.lit) {
+                continue;
             }
-            start = end;
+            let (start, end) = (run[0].verts.start, run[run.len() - 1].verts.end);
+            let (lo, hi) = props.bounds[run[0].placement as usize];
+            placements.push(Relit {
+                centre: (lo + hi) * 0.5,
+                first: start as u32,
+                verts: props.verts[start..end].to_vec(),
+                normals: run
+                    .iter()
+                    .flat_map(|s| s.verts.clone().map(move |v| (s.lit, v)))
+                    .map(|(lit, v)| lit.then(|| props.vert_lit_normal[v].into()))
+                    .collect(),
+                near: Vec::new(),
+            });
         }
         PropRelight { base, placements }
     }
@@ -137,7 +133,7 @@ mod tests {
             return;
         };
         let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-        let bsp = vcod_common::mapworld::load(&data).unwrap();
+        let bsp = vcod_common::bsp::parse(&data).unwrap();
         let mut lighting = StaticLighting::new(&bsp);
         let props = props::build(&fs, &bsp, &mut lighting, &|_| props::SkinDraw::default());
         let mut relight = PropRelight::new(&props, 1000);

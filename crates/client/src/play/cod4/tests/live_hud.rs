@@ -4,8 +4,8 @@
 use super::*;
 use crate::play::cod4_menus::Join as MenuJoin;
 
-/// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s, a blurred
-/// screen blend, under which 1.7 draws no icon (0x42c6f3).
+/// A frag 240 units off (cod4-hud.md 19). `shellshockOnDamage` shocks us for 0.5 s with a `blurred`
+/// record, which hides nothing; a flashbang's hides the icon and the crosshair (0x42c6f3).
 #[test]
 fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     let sets = [
@@ -76,9 +76,9 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             tx.send(Ctl::DropFrag(at, 50)).unwrap();
             let (mut alpha, mut overlay, mut health) = (0.0f32, false, 100);
             let (mut icons, mut gone) = (Vec::new(), false);
-            // Whether a frame with a live slot under the shock's blend came, and whether one drew
-            // an icon or left the menus' `flashbanged()` 0.
-            let mut shocked = (false, false, false);
+            // With a live slot, under the frag's shock and with a flashbang's in its place: whether
+            // the icon, the crosshair and the menus' `flashbanged()` show.
+            let mut shocked = [(false, false, false); 2];
             // The view's damage kick (cod4-client-view.md 14): its peak
             // and its last value.
             let (mut kick_peak, mut kick_last) = ([0.0f32; 3], [0.0f32; 3]);
@@ -106,20 +106,35 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
                 }
                 let q = hud.damage_icons(s, size, now, scene.angles.y);
                 let (p, start, ms) = crate::play::cod4_shock::of_session(s);
-                let flashed = crate::play::cod4_shock::flashbanged(p.as_ref(), start, ms, now);
+                let in_shock = crate::play::cod4_shock::left_ms(p.as_ref(), start, ms, now) > 0;
                 let live = hud
                     .damage_slots()
                     .iter()
                     .any(|i| i.ms != 0 && now - i.start > 0 && now - i.start < i.ms);
-                let lag = match flashed {
+                let lag = match in_shock {
                     true => &mut lag_shocked,
                     false => &mut lag_calm,
                 };
                 *lag = lag.max(scene.view.gun_lag[1].abs());
-                if flashed && live {
-                    shocked.0 = true;
-                    shocked.1 |= !q.is_empty();
-                    shocked.2 |= !hud.menu_game(s, now).flashbanged;
+                if in_shock && live {
+                    let gs = s.gamestate().unwrap();
+                    let flashbang = (1..16).find(|&i| gs.text(1954 + i) == "flashbang");
+                    let index = vcod_cod4::ps_word!("shellshockIndex");
+                    let frag = s.client().snapshots.last().unwrap().ps.word(index);
+                    for (row, i) in shocked.iter_mut().zip([frag, flashbang.unwrap().into()]) {
+                        let Source::Live { conn, .. } = &mut s.source else {
+                            unreachable!()
+                        };
+                        conn.client.snapshots.last_mut().unwrap().ps.words[index] = i;
+                        let aim = hud.crosshair(s, &scene.view, [0.75, 0.5], size, now, &shell);
+                        row.0 |= !hud.damage_icons(s, size, now, scene.angles.y).is_empty();
+                        row.1 |= !aim.is_empty();
+                        row.2 |= hud.menu_game(s, now).flashbanged;
+                    }
+                    let Source::Live { conn, .. } = &mut s.source else {
+                        unreachable!()
+                    };
+                    conn.client.snapshots.last_mut().unwrap().ps.words[index] = frag;
                 }
                 if !q.is_empty() && icons.is_empty() {
                     icons = hud
@@ -153,8 +168,8 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
     );
     assert_eq!(
         shocked,
-        (true, false, false),
-        "(hit under the shock, icon drawn then, `flashbanged()` 0 then)"
+        [(true, true, false), (false, false, true)],
+        "(icon, crosshair, `flashbanged()`) under the frag's shock and a flashbang's"
     );
     // A blast from the left, `damageCount` * 0.2 (at least 5): the
     // view rolls right, barely pitches, and is level again by 500 ms.
@@ -313,6 +328,7 @@ fn cod4_live_uav_hardpoint_shows_on_the_dpad_and_pings_the_enemy() {
             .hud
             .texture_of("compass_radarline")
             .expect("the sweep's line");
+        assert!(line.starts_with(crate::hud::ADDITIVE), "{line}");
         if f.both && !seen.given && f.level > 9000 {
             seen.given = true;
             f.tx.send((
@@ -489,13 +505,13 @@ fn cod4_live_a_kill_moves_the_team_scores_without_the_board() {
         let now = f.level;
         let scores = f.hud.menu_game(f.s, now).team_scores;
         let bars = f.hud.zone_menu_texts(f.s, "scorebars", f.shell, now);
-        let asked = f.hud.counts.scores;
+        let asked = f.hud.scores.is_some();
         (scores[1] == 10 || now > at + 3000).then_some((scores, bars, asked))
     }) else {
         return;
     };
     let (scores, bars, asked) = out.expect("the kill never happened");
-    assert_eq!(asked, 0, "a `score` reply came in: the gate needs none");
+    assert!(!asked, "a `score` reply came in: the gate needs none");
     assert_eq!(scores, [0, 10, 0, 0], "axis's kill never reached the bars");
     assert!(bars.iter().any(|t| t.trim() == "10"), "{bars:?}");
 }
@@ -524,8 +540,8 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             let snap = f.s.client().snapshots.last()?;
             let icon = vcod_cod4::hud::hud_elems(&snap.ps).into_iter().find(|e| {
                 e.kind == vcod_cod4::hud::kind::WAYPOINT
-                    && f.hud
-                        .configstring(f.s, vcod_cod4::hud::CS_MATERIALS + e.material as u16)
+                    && f.s
+                        .configstring(vcod_cod4::hud::CS_MATERIALS + e.material as u16)
                         == "headicon_dead"
             });
             if t > k + 3000 {
@@ -552,9 +568,9 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             };
             let drawn = f
                 .hud
-                .world_quads(f.s, &view, t)
+                .waypoints(f.s, &view, t)
                 .iter()
-                .any(|q| q.texture.ends_with("headicon_dead.iwi"));
+                .any(|q| *q.shader == *"headicon_dead");
             let icon = Vec3::new(e.x, e.y, e.z);
             if !drawn {
                 // Turned to it: where we look after the spawn is the
@@ -816,9 +832,6 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
             s.set_world(w.clone());
             e.set_world(w);
         }
-        let icon = hud
-            .texture_of("waypoint_bombsquad")
-            .expect("waypoint_bombsquad's image");
         let shell = crate::console::shell::Shell::cod4();
         // Assault's two perks, the third its `specialty_null`.
         let spawn_icons: Vec<String> = ["specialty_bulletdamage", "specialty_longersprint"]
@@ -922,13 +935,14 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
                 up: right.cross(fwd),
                 size,
             };
-            let quads = hud.world_quads(&s, &view, scene.render_time);
+            let quads = hud.waypoints(&s, &view, scene.render_time);
             // Backed off: the icon over the trigger is ahead, on screen.
             if backed(walked) {
-                drawn = quads
-                    .into_iter()
-                    .find(|q| *q.texture == *icon)
-                    .map(|q| q.verts);
+                let icon = quads.iter().find(|q| *q.shader == *"waypoint_bombsquad");
+                drawn = icon.map(|q| {
+                    let [a, _, c, _] = q.verts.map(Vec3::from);
+                    view_proj.project_point3((a + c) / 2.0)
+                });
             }
             clk_sleep(Duration::from_millis(16));
         }
@@ -967,11 +981,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
     assert!(steps(&theirs, false), "{theirs:?}");
     assert!(!missing.iter().any(|m| m.starts_with('q')), "{missing:?}");
     let v = drawn.expect("the bomb squad waypoint never drew");
-    let centre = [(v[0][0] + v[2][0]) / 2.0, (v[0][1] + v[2][1]) / 2.0];
-    assert!(
-        (0.0..1280.0).contains(&centre[0]) && (0.0..960.0).contains(&centre[1]),
-        "{v:?}"
-    );
+    assert!(v.x.abs() < 1.0 && v.y.abs() < 1.0, "{v:?}");
 }
 
 /// Twenty bots, past one screen of rows (`CG_DrawScoreboard_ScoresList`, `Scoreboard_HandleInput`,

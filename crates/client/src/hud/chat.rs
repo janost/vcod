@@ -384,6 +384,7 @@ fn wrap(text: &str, width: usize, uo: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_fonts;
 
     #[test]
     fn a_long_line_breaks_on_its_last_space_and_keeps_its_colour() {
@@ -450,10 +451,7 @@ mod tests {
 
     #[test]
     fn chat_time_sets_the_fade() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let mut c = Chat::new();
         c.set_rules(Rules {
@@ -472,7 +470,7 @@ mod tests {
     /// 1.1 0x300150b0, 1.5 0x30016190, UO 0x30018770.
     #[test]
     fn a_line_takes_the_viewers_team_colour_on_1_1_alone() {
-        let fonts = crate::hud::hudelem::tests::test_fonts();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         // The strip's colour, then the first letter's past its shadow.
         let colours = |line: &str, team: Option<[f32; 3]>| {
@@ -552,10 +550,7 @@ mod tests {
 
     #[test]
     fn a_line_fades_out_over_its_last_200_ms() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let mut c = Chat::new();
         c.push("Bob^7: ^7hi", 0);

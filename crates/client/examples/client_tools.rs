@@ -11,11 +11,6 @@ const TOOLS: &[(&str, fn())] = &[
     ("cod4_load_profile", tools::cod4_load::cod4_load_profile),
     ("cod2_soak", tools::cod2_soak::cod2_soak),
     ("cod2_map_census", tools::cod2_census::cod2_map_census),
-    ("cod2_cull_profile", tools::cod2_cull_profile),
-    (
-        "cod2_cell_walks_draw_alike",
-        tools::cod2_cell_walks_draw_alike,
-    ),
     ("cod2_load_profile", tools::cod2_load_profile),
 ];
 

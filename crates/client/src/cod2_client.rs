@@ -15,7 +15,7 @@ use crate::console::{
     shell::{Effect, Shell},
 };
 use crate::frontend::Ui;
-use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::sim::{Parent, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_fx::{FxPlay, Play, ViewTag};
 use crate::renderer::{self, Renderer};
@@ -45,6 +45,8 @@ pub(crate) struct Cod2Client {
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
     pub(crate) turn: play::shock::TurnCap,
+    /// This frame's, from the HUD to the view.
+    shock: play::shock::ShockFrame,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
@@ -85,6 +87,7 @@ impl Cod2Client {
             draw: cod2_scene::Cod2Draw::new(),
             view: cod2_viewmodel::Cod2View::default(),
             view_fx: play::cod2_view::ViewFx::default(),
+            shock: play::shock::ShockFrame::rest(),
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
             connecting: None,
@@ -316,6 +319,8 @@ impl Cod2Client {
         let mut angles = cod2_viewmodel::view_angles(&f);
         play::view::ride_camera(&mut eye, &mut angles, camera);
         self.hud.view = (eye, angles);
+        self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
+        self.hud.shock_kick = self.shock.kick;
         self.hud.crosshair_hit = s.crosshair_entity(camera);
         self.hud.crosshair_names = (
             shell.cvar_bool("cg_drawCrosshairNames"),
@@ -458,8 +463,15 @@ impl Cod2Client {
                         log::debug!("cod2 fx {path} on entity {entity}: no {tag} drawn");
                         continue;
                     };
-                    cx.fx
-                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, start, Some(from));
+                    cx.fx.spawn_on_tag_from(
+                        cx.fs,
+                        &path,
+                        bolt,
+                        pose,
+                        start,
+                        Some(from),
+                        Parent::default(),
+                    );
                 }
                 _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }
@@ -478,6 +490,7 @@ impl Cod2Client {
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Scene);
         s.ensure_weapons(cx.fs);
         let f = s.frame()?;
+        let now = f.time_ms;
         let dt = cx.dt;
         let audio = &mut *cx.audio;
         let kick = self.hud.damage_kick();
@@ -488,7 +501,7 @@ impl Cod2Client {
                     cam.pos,
                     [-cam.pitch.to_degrees(), cam.yaw.to_degrees(), 0.0],
                 ),
-                f.snap.ps.followed().is_some(),
+                s.lerped_body(&f),
             ),
         };
         let out = self.view_fx.frame(
@@ -499,6 +512,7 @@ impl Cod2Client {
             &kick,
             view,
             self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera),
+            std::mem::replace(&mut self.shock, play::shock::ShockFrame::rest()),
             first,
             camera::DEFAULT_FOV_DEG,
             (f.time_ms, (dt * 1000.0) as i32),
@@ -532,7 +546,8 @@ impl Cod2Client {
         } else {
             audio.release(crate::audio::BREATH_ENTITY);
         }
-        cx.r.set_screen_blend(out.shock.blend_ms);
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        cx.r.set_screen_blend(out.shock.blend_ms.map(trail));
         self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
         // The weapon the gun is placed with this frame, the flash a held
         // flag plays on it.

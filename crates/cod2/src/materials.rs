@@ -610,10 +610,7 @@ fn base_material(file: &MaterialFile, bits: StateBits) -> Material {
         surface: SurfaceBits {
             sky: sf & 0x4 != 0 || file.game_flags & 0x8 != 0,
             nodraw: sf & 0x80 != 0,
-            trans: false,
             water: file.contents & 0x20 != 0,
-            nonsolid: sf & 0x4000 != 0,
-            nolightmap: sf & 0x400 != 0,
             nodlight: sf & 0x20000 != 0,
         },
         nofog: bits[0] & FOG_BIT == 0,
@@ -737,8 +734,8 @@ pub fn state_of(bits: StateBits, name: &str, warn: &mut BTreeSet<String>) -> Pas
         _ => (DepthFunc::LessEqual, true),
     };
     let depth_bias = match w1 & 0x30 {
-        0x10 => Some(PolygonOffset::Single),
-        0x20 | 0x30 => Some(PolygonOffset::Double),
+        0x10 => Some(PolygonOffset::Range),
+        0x20 | 0x30 => Some(PolygonOffset::RangeDouble),
         _ => None,
     };
     PassState {
@@ -773,9 +770,9 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
     }
     Stage {
         bundles,
-        blend: st.blend.clone(),
+        blend: st.blend,
         depth_write: Some(st.depth_write),
-        alpha_func: st.alpha_func.clone(),
+        alpha_func: st.alpha_func,
         depth_func: st.depth_func,
         rgb_gen: RgbGen::Identity,
         alpha_gen: AlphaGen::Identity,
@@ -1011,7 +1008,7 @@ mod tests {
         );
         assert_eq!(st.alpha_func, Some(AlphaFunc::Gt0));
         assert_eq!(st.depth_write, Some(false));
-        assert_eq!(m.depth_bias, Some(PolygonOffset::Single));
+        assert_eq!(m.depth_bias, Some(PolygonOffset::Range));
         assert!(m.sort > SORT_OPAQUE && m.sort <= SORT_DECAL);
     }
 

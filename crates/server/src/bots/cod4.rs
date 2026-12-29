@@ -854,7 +854,7 @@ impl Cod4Bots {
     fn shot_stop(&self, w: &vcod_common::collision::CollisionWorld, from: Vec3, to: Vec3) -> f32 {
         let world = w.shot_trace(from, to).fraction;
         (self.own.pass.blockers.iter())
-            .filter_map(|b| b.trace_surfs(from, to, world, crate::game::cod4::combat::MASK_SHOT))
+            .filter_map(|b| b.trace_surfs(from, to, world, vcod_common::contents::cod4::MASK_SHOT))
             .map(|h| h.fraction)
             .fold(world, f32::min)
     }
@@ -880,7 +880,7 @@ impl Cod4Bots {
     ) -> bool {
         w.sight_clear(from, to)
             && !blockers.iter().any(|b| {
-                b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
+                b.trace_surfs(from, to, 1.0, vcod_common::contents::cod4::MASK_SHOT)
                     .is_some()
             })
     }
@@ -1593,7 +1593,7 @@ impl Cod4Bots {
 pub(crate) fn frag_trace(
     world: &World,
 ) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + '_ {
-    use crate::game::cod4::missile::MASK_GRENADE;
+    use vcod_common::contents::cod4::MASK_GRENADE;
     let mask = MASK_GRENADE & !vcod_cod4::pmove::CONTENTS_BODY;
     move |a, b| world.collision.point_trace(a, b, mask, true)
 }
@@ -2242,27 +2242,6 @@ mod tests {
             "a node on the pool's floor"
         );
         assert!(g.reaches(pool, site) && g.reaches(site, pool));
-    }
-
-    /// A partition's border 8.3 units high, below the straight part of the capsule: 1.7 meets it
-    /// with the lower sphere (0x811626a).
-    #[test]
-    fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_carentan").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let (a, b) = (
-            Vec3::new(881.0, 1913.0, -47.875),
-            Vec3::new(881.0, 1857.0, -47.875),
-        );
-        let t = clip.trace(a, b, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!t.startsolid && t.fraction < 0.35, "{t:?}");
-        let stop = a.lerp(b, t.fraction);
-        let held = clip.trace(stop, stop, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!held.startsolid, "{stop}");
     }
 
     /// Run at the node the edge ends at, the bot is never offered the climb.

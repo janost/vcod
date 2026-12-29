@@ -253,8 +253,8 @@ fn walk_snapshot(
             }
             if id == EV_OBITUARY {
                 let who = |k: u32| {
-                    let client = s.clients.iter().find(|cl| cl.0[0] == k);
-                    client.map_or_else(|| format!("entity {k}"), client_name)
+                    s.client(k)
+                        .map_or_else(|| format!("entity {k}"), client_name)
                 };
                 let weapons = c.gamestate.as_ref().map(weapon_list).unwrap_or_default();
                 let victim = ent_u32(e, "otherEntityNum");

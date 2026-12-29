@@ -347,12 +347,7 @@ pub(crate) type EntPipelineKey = (Option<(BlendFactor, BlendFactor)>, bool, Dept
 pub(crate) fn stage_key(sh: &Material, i: usize) -> EntPipelineKey {
     let st = &sh.stages[i];
     let depth_write = sh.classify_stage(i).is_some_and(|c| c.depth_write);
-    (
-        st.blend.clone(),
-        depth_write,
-        st.depth_func,
-        entity_cull(sh),
-    )
+    (st.blend, depth_write, st.depth_func, entity_cull(sh))
 }
 
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
@@ -519,7 +514,7 @@ impl EntityMaterials {
             ((None, false, DepthFunc::Equal), true),
         ];
         let prepass = [false, true].map(|cull| {
-            prepass.clone().map(|((b, w, d), color)| {
+            prepass.map(|((b, w, d), color)| {
                 ent_pipeline(
                     device,
                     &passes,
@@ -585,7 +580,7 @@ impl EntityMaterials {
         let mut fresh: Vec<EntPipelineKey> = Vec::new();
         for k in keys {
             if !self.pipelines.iter().any(|(b, _)| b == k) && !fresh.contains(k) {
-                fresh.push(k.clone());
+                fresh.push(*k);
             }
         }
         if fresh.is_empty() {
@@ -1295,7 +1290,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("deform_record.wgsl"),
     include_str!("cod2_model.wgsl"),
     include_str!("cod2_point.wgsl"),
-    include_str!("cod4_sunshadow_none.wgsl"),
+    include_str!("cod4_sunshadow_recv.wgsl"),
     include_str!("fog.wgsl"),
     include_str!("noise.wgsl"),
     include_str!("deform.wgsl"),
@@ -1303,8 +1298,7 @@ const VIEWMODEL_PARTS: &str = concat!(
     include_str!("sample_img.wgsl")
 );
 
-/// The view model's module, viewmodel.wgsl and its parts; it reads no sun
-/// shadow map.
+/// The view model's module, viewmodel.wgsl and its parts.
 pub(crate) fn viewmodel_wgsl() -> String {
     crate::renderer::tables::table_shader(&[VIEWMODEL_PARTS])
 }
@@ -1473,7 +1467,7 @@ mod tests {
         let drawn: Vec<_> = gun
             .stages
             .iter()
-            .map(|st| (&st.bundles[0].image, st.bundles.len(), st.blend.clone()))
+            .map(|st| (&st.bundles[0].image, st.bundles.len(), st.blend))
             .collect();
         assert_eq!(
             drawn,

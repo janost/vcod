@@ -1,4 +1,4 @@
-//! Snapshot entities to drawables, plus the per-entity legs/torso anim driver.
+//! CoD1's snapshot entities to drawables, plus the per-entity legs/torso anim driver.
 //! docs/research/clientstate-wire-format.md, docs/research/player-model-anim-system.md.
 
 use crate::camera;
@@ -31,7 +31,7 @@ use vcod_common::skeleton::{AnimBinding, PoseBuffer, Skeleton};
 use vcod_common::static_light::SceneLight;
 use vcod_common::turretpose::quat_angles;
 use vcod_common::turretpose::{
-    GunnerPlacement, GunnerRule, angles_quat, place_gunner_at, tag_weapon_local,
+    GunnerPlacement, GunnerRule, Mount, angles_quat, place_gunner, tag_weapon_local,
 };
 use vcod_common::vehiclepose::{self, VehicleFields};
 use vcod_common::xanim::{self, XAnim};
@@ -1574,16 +1574,18 @@ fn place_body(
         .ok()
         .filter(|n| (64..1023).contains(n))?;
     let gun = guns.get(&gun)?;
-    place_gunner_at(
-        GunnerRule::Cod1,
+    place_gunner(
         anims,
         |n| load_clip(clips, fs, n),
-        ent.get(p, EsField::LegsAnim),
-        gun.tag_weapon?,
-        (gun.pos, gun.rot),
-        pos,
-        gun.rotate_inc,
-        seconds(),
+        &Mount {
+            rule: GunnerRule::Cod1,
+            legs_anim: ent.get(p, EsField::LegsAnim),
+            tag_weapon: gun.tag_weapon?,
+            turret: (gun.pos, gun.rot),
+            player_origin: pos,
+            rotate_inc: gun.rotate_inc,
+            seconds: seconds(),
+        },
     )
     .map(|g| (g, gun.pos.z))
 }

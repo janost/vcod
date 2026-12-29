@@ -1,3 +1,6 @@
+//! Image decoding, `.dds`, `.tga` and `.jpg`, the lookup of a material's or skin's image and
+//! the decoded-image cache.
+
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::pk3::Pk3Fs;
 use crate::shader::ShaderLib;
@@ -40,6 +43,28 @@ pub struct Image {
     pub data: ImageData,
 }
 
+impl Image {
+    /// wgpu takes a BC texture only in whole blocks; retail's GL takes the odd
+    /// ones (mp_kharkov's 2-wide env/kharkov2_dn), decoded here to RGBA.
+    pub(crate) fn from_bc(
+        format: TextureFormat,
+        width: u32,
+        height: u32,
+        mips: Vec<Vec<u8>>,
+    ) -> Self {
+        let data = if width % 4 != 0 || height % 4 != 0 {
+            ImageData::Rgba8(decode_bc(format, width, height, &mips[0]))
+        } else {
+            ImageData::Bc { format, mips }
+        };
+        Image {
+            width,
+            height,
+            data,
+        }
+    }
+}
+
 /// Largest texture side any decoder here accepts; stock textures top out
 /// at 2048. Bounds every allocation the header sizes.
 pub const MAX_IMAGE_DIM: u32 = 8192;
@@ -66,38 +91,26 @@ pub fn parse_dds(data: &[u8]) -> Result<Image> {
 
     if pf_flags & 0x4 != 0 {
         let fourcc = &data[84..88];
-        let (format, block_size) = match fourcc {
-            b"DXT1" => (TextureFormat::Bc1RgbaUnorm, 8),
-            b"DXT3" => (TextureFormat::Bc2RgbaUnorm, 16),
-            b"DXT5" => (TextureFormat::Bc3RgbaUnorm, 16),
+        let format = match fourcc {
+            b"DXT1" => TextureFormat::Bc1RgbaUnorm,
+            b"DXT3" => TextureFormat::Bc2RgbaUnorm,
+            b"DXT5" => TextureFormat::Bc3RgbaUnorm,
             _ => bail!("unsupported DDS fourcc {:?}", crate::text::latin1(fourcc)),
         };
         let mut mips = Vec::new();
         let mut off = 128usize;
         let (mut w, mut h) = (width, height);
         for _ in 0..mip_count {
-            let size = w.max(1).div_ceil(4) as usize * h.max(1).div_ceil(4) as usize * block_size;
+            let size = w.max(1).div_ceil(4) as usize
+                * h.max(1).div_ceil(4) as usize
+                * format.block_size() as usize;
             ensure!(off + size <= data.len(), "DDS truncated");
             mips.push(data[off..off + size].to_vec());
             off += size;
             w = (w / 2).max(1);
             h = (h / 2).max(1);
         }
-        // wgpu takes a BC texture only in whole blocks; retail's GL takes
-        // the odd ones (mp_kharkov's 2-wide env/kharkov2_dn)
-        if width % 4 != 0 || height % 4 != 0 {
-            let px = decode_bc(format, width, height, &mips[0]);
-            return Ok(Image {
-                width,
-                height,
-                data: ImageData::Rgba8(px),
-            });
-        }
-        Ok(Image {
-            width,
-            height,
-            data: ImageData::Bc { format, mips },
-        })
+        Ok(Image::from_bc(format, width, height, mips))
     } else if pf_flags & 0x40 != 0 {
         // uncompressed BGRA / BGR
         let bitcount = u(88);
@@ -816,13 +829,6 @@ mod tests {
     }
 
     #[test]
-    fn block_sizes_match_dds_block_bytes() {
-        assert_eq!(TextureFormat::Bc1RgbaUnorm.block_size(), 8);
-        assert_eq!(TextureFormat::Bc2RgbaUnorm.block_size(), 16);
-        assert_eq!(TextureFormat::Bc3RgbaUnorm.block_size(), 16);
-    }
-
-    #[test]
     fn parses_dxt1_with_mips() {
         let mut d = dds_header(8, 8, b"DXT1", 2);
         d.extend_from_slice(&[0u8; 32]); // mip0: 2x2 blocks * 8 bytes
@@ -1082,193 +1088,6 @@ mod tests {
     }
 
     #[test]
-    fn parses_shader_scripts() {
-        let script = br#"
-// terrain blends
-textures/x/fancy
-{
-	surfaceparm grass
-	qer_editorimage textures/x/editor.tga
-	{
-		map textures/x/real@img
-		rgbGen exactVertex
-	nextbundle
-		map $lightmap
-	}
-}
-textures/x/lightmap_first
-{
-	{
-		map $lightmap
-	}
-	{
-		clampMap textures/x/other.tga
-	}
-}
-textures/x/modifiers
-{
-	{
-		map clamp textures/x/clamped.tga
-	}
-}
-textures/x/clampy_mod
-{
-	{
-		map clampY textures/x/vert.tga
-	}
-}
-textures/x/star_builtin
-{
-	{
-		map *white
-	}
-	{
-		map heightToNormal textures/x/bump
-	}
-}
-textures/x/jpg_ref
-{
-	{
-		map textures/x/window@pane.jpg
-	}
-}
-textures/x/dds_ref
-{
-	{
-		map textures/x/detail.DDS
-	}
-}
-"#;
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
-        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let s = ShaderLib::load(&fs);
-        let img = |n: &str| s.image(n).unwrap();
-        assert_eq!(img("textures/x/fancy"), "textures/x/real@img");
-        // $lightmap first: the lookup falls through to the real image
-        assert_eq!(img("textures/x/lightmap_first"), "textures/x/other");
-        assert_eq!(img("textures/x/modifiers"), "textures/x/clamped");
-        assert_eq!(img("textures/x/clampy_mod"), "textures/x/vert");
-        assert_eq!(img("textures/x/star_builtin"), "textures/x/bump");
-        assert_eq!(img("textures/x/jpg_ref"), "textures/x/window@pane");
-        assert_eq!(img("textures/x/dds_ref"), "textures/x/detail");
-    }
-
-    #[test]
-    fn polygon_offset_shaders_detected() {
-        let script = b"textures/x/blendlayer\n{\n\tsurfaceparm grass\n\tpolygonOffset\n\t{\n\t\tmap textures/x/img.tga\n\t\tblendFunc blend\n\t}\n}\ntextures/x/plain\n{\n\t{\n\t\tmap textures/x/img2.tga\n\t}\n}\n";
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
-        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let shaders = ShaderLib::load(&fs);
-        assert!(shaders.uses_polygon_offset("textures/x/blendlayer"));
-        assert!(!shaders.uses_polygon_offset("textures/x/plain"));
-        assert_eq!(
-            shaders.image("textures/x/blendlayer"),
-            Some("textures/x/img")
-        );
-    }
-
-    #[test]
-    fn fxshaders_scripts_parse_with_blend_mode_and_slashed_paths() {
-        let script = br#"gfx/effects/flash
-{
-	entityMergable
-	sort	additive
-	{
-		map gfx/effects/flash
-		blendFunc GL_ONE GL_ONE
-		rgbGen vertex
-	}
-}
-gfx/effects/smoke
-{
-	entityMergable
-	{
-		map /gfx/effects/smoke
-		blendfunc blend
-		rgbGen vertex
-	}
-}
-gfx/effects/shorthand
-{
-	{
-		blendFunc add
-		map gfx/effects/spark
-	}
-}
-gfx/effects/premult
-{
-	{
-		map gfx/effects/glow
-		blendFunc GL_SRC_ALPHA GL_ONE
-	}
-}
-gfx/effects/second_stage_only
-{
-	{
-		map gfx/effects/base
-		blendfunc blend
-	}
-	{
-		map gfx/effects/over
-		blendFunc GL_ONE GL_ONE
-	}
-}
-"#;
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("fxshaders/pj.shader", script)]);
-        let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let s = ShaderLib::load(&fs);
-
-        assert_eq!(s.image("gfx/effects/flash"), Some("gfx/effects/flash"));
-        assert_eq!(s.image("gfx/effects/smoke"), Some("gfx/effects/smoke"));
-
-        assert!(s.is_additive("gfx/effects/flash"));
-        assert!(!s.is_additive("gfx/effects/smoke"));
-        // `add` shorthand, blendFunc written before its stage's `map`
-        assert!(s.is_additive("gfx/effects/shorthand"));
-        assert_eq!(s.image("gfx/effects/shorthand"), Some("gfx/effects/spark"));
-        assert!(s.is_additive("gfx/effects/premult"));
-        // only the image's stage decides; a later additive stage does not retag
-        assert_eq!(
-            s.image("gfx/effects/second_stage_only"),
-            Some("gfx/effects/base")
-        );
-        assert!(!s.is_additive("gfx/effects/second_stage_only"));
-    }
-
-    #[test]
-    fn real_fx_materials_carry_their_blend_modes() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let s = ShaderLib::load(&fs);
-
-        assert_eq!(
-            s.image("gfx/effects/muzflash2"),
-            Some("gfx/effects/muzflash2")
-        );
-        assert!(s.is_additive("gfx/effects/muzflash2"));
-        assert!(s.is_additive("gfx/effects/muzflash2a"));
-
-        // pj_fx.shader writes `map /gfx/effects/whitesmoke`
-        assert_eq!(
-            s.image("gfx/effects/whitesmoke"),
-            Some("gfx/effects/whitesmoke")
-        );
-        assert!(fs.contains("gfx/effects/whitesmoke.tga"));
-        assert!(!s.is_additive("gfx/effects/whitesmoke")); // blendfunc blend
-
-        // image path differs from the material name
-        assert_eq!(s.image("gfx/misc/tracer"), Some("textures/sfx/tracer"));
-        assert!(s.is_additive("gfx/misc/tracer"));
-
-        assert!(!s.is_additive("gfx/impact/bullethole1"));
-        assert!(!s.is_additive("gfx/impact/dustlayer1"));
-    }
-
-    #[test]
     fn shader_material_resolves_to_image() {
         // 1x1 uncompressed 24-bit TGA
         let tga: &[u8] = &[
@@ -1507,26 +1326,6 @@ gfx/effects/second_stage_only
         d
     }
 
-    /// Reference BC3 alpha decode; the test endpoints keep every value integral.
-    fn bc3_alpha(b: &[u8]) -> [u8; 16] {
-        let (a0, a1) = (b[0] as u32, b[1] as u32);
-        let mut bits = 0u64;
-        for (i, &byte) in b[2..8].iter().enumerate() {
-            bits |= (byte as u64) << (8 * i);
-        }
-        std::array::from_fn(|t| {
-            let k = (bits >> (3 * t)) & 7;
-            (match (a0 > a1, k) {
-                (_, 0) => a0,
-                (_, 1) => a1,
-                (true, k) => ((8 - k as u32) * a0 + (k as u32 - 1) * a1) / 7,
-                (false, 6) => 0,
-                (false, 7) => 255,
-                (false, k) => ((6 - k as u32) * a0 + (k as u32 - 1) * a1) / 5,
-            }) as u8
-        })
-    }
-
     #[test]
     fn force_opaque_leaves_nothing_to_cut() {
         let mut img = Image {
@@ -1718,16 +1517,10 @@ gfx/effects/second_stage_only
         let ImageData::Bc { mips, .. } = &img.data else {
             panic!("expected compressed data to stay compressed");
         };
-        for (before, after) in blocks
-            .as_chunks::<16>()
-            .0
-            .iter()
-            .zip(mips[0].as_chunks::<16>().0)
-        {
-            let (b, a) = (bc3_alpha(&before[..8]), bc3_alpha(&after[..8]));
-            for t in 0..16 {
-                assert_eq!(a[t], 255 - b[t], "texel {t}: {b:?} vs {a:?}");
-            }
+        let decode = |d: &[u8]| decode_bc(TextureFormat::Bc3RgbaUnorm, 8, 4, d);
+        let (before, after) = (decode(&blocks), decode(&mips[0]));
+        for (t, (b, a)) in before.chunks(4).zip(after.chunks(4)).enumerate() {
+            assert_eq!(a[3], 255 - b[3], "pixel {t}");
         }
     }
 

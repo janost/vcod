@@ -123,6 +123,11 @@ and `CL_PacketEvent` writes nothing (VERIFIED, `0x41111a`).
 0, before it checks the frame (VERIFIED, `0x415c5f`). The write follows
 the parse, so the first message written is that full frame's.
 
+A full frame the server built before it read the request ends the wait
+too, and the next one can delta from a frame ahead of the file's first
+(cod4-demos.md 4 has the case). vcod waits again there, in 1.1, 1.5 and UO
+(`DemoWait`); retail does not (INFERRED from the clear above).
+
 ## 5. Playback
 
 `CL_SetCGameTime` (`0x404d60`) reads the demo (VERIFIED):

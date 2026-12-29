@@ -37,7 +37,6 @@ pub struct XModel {
     pub lods: Vec<XModelLod>,
     pub num_lods: u8,
     pub coll_lod: i8,
-    pub coll_surfs: usize,
     /// The collision surfaces, kept by every walk: a map's static models
     /// take theirs from the common zones' models too.
     pub coll: Arc<Vec<XModelCollSurf>>,
@@ -164,7 +163,7 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 let c = a.elem(i, 0x2C);
                 let mut tris = Vec::new();
                 if w.inline_only(c.ptr(0), 4)? {
-                    let b = w.bulk_kept(4, 0x30 * c.i32(4).max(0) as usize)?;
+                    let b = w.bytes(4, 0x30 * c.i32(4).max(0) as usize)?;
                     tris = b
                         .as_chunks::<0x30>()
                         .0
@@ -219,7 +218,6 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 lods,
                 num_lods: s.u8(196),
                 coll_lod: s.i8(198),
-                coll_surfs,
                 coll: Arc::new(coll),
                 contents: s.i32(160),
                 radius: s.f32(168),
@@ -358,7 +356,7 @@ fn brush_wrapper<R: BufRead>(w: &mut W<R>) -> Result<(PhysBrush, usize)> {
         Default::default()
     };
     let edges = if w.inline_only(b.ptr(48), 1)? {
-        w.bulk_kept(1, b.u32(72) as usize)?
+        w.bytes(1, b.u32(72) as usize)?
     } else {
         Vec::new()
     };

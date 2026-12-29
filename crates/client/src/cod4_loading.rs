@@ -46,8 +46,6 @@ pub(crate) struct Download {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Status {
     pub stage: Stage,
-    /// The server as given (`cstate.servername`).
-    pub server: String,
     /// `g_mapname` and `g_gametype`, once the gamestate names them.
     pub map: Option<String>,
     pub gametype: Option<String>,
@@ -59,16 +57,6 @@ pub(crate) struct Status {
     /// `clc.serverMessage`: a `print`'s text or `EXE_AWAITINGCDKEYAUTH`,
     /// drawn in yellow while the join is challenging.
     pub message: String,
-}
-
-impl Status {
-    /// A join's start: `server` challenging.
-    fn named(server: String) -> Status {
-        Status {
-            server,
-            ..Status::default()
-        }
-    }
 }
 
 /// The worker's status, shared with the window.
@@ -257,7 +245,6 @@ pub(crate) const LEAVE_WAIT: Duration = Duration::from_secs(1);
 /// The join's parameters.
 pub(crate) struct JoinArgs {
     pub addr: SocketAddr,
-    pub server: String,
     /// The console's userinfo cvars; `password` may be the browser's.
     pub info: vcod_common::net::Userinfo,
     pub join: crate::play::cod4_menus::Join,
@@ -272,7 +259,7 @@ pub(crate) struct JoinArgs {
 impl Loader {
     /// Starts the join.
     pub fn start(a: JoinArgs) -> Loader {
-        Self::start_job(Status::named(a.server.clone()), move |p, flag, held| {
+        Self::start_job(Status::default(), move |p, flag, held| {
             join(a, p, flag, held)
         })
     }
@@ -283,23 +270,16 @@ impl Loader {
         server: String,
         args: impl FnOnce(SocketAddr) -> JoinArgs + Send + 'static,
     ) -> Loader {
-        let typed = server.clone();
-        Self::start_job(Status::named(server), move |p, flag, held| {
-            let at = vcod_common::net::master::resolve_blocking(&typed)?;
+        Self::start_job(Status::default(), move |p, flag, held| {
+            let at = vcod_common::net::master::resolve_blocking(&server)?;
             join(args(SocketAddr::V4(at)), p, flag, held)
         })
     }
 
-    /// `demo` / `timedemo` (cod4-demos.md 5) behind the same screen, `name` in the server's place;
-    /// `csv` is `timedemo`'s dir and `r_mode`.
-    pub fn start_demo(
-        name: String,
-        data: Vec<u8>,
-        timedemo: bool,
-        home: Home,
-        csv: (PathBuf, i32),
-    ) -> Loader {
-        Self::start_job(Status::named(name), move |p, flag, held| {
+    /// `demo` / `timedemo` (cod4-demos.md 5) behind the same screen; `csv` is `timedemo`'s dir and
+    /// `r_mode`.
+    pub fn start_demo(data: Vec<u8>, timedemo: bool, home: Home, csv: (PathBuf, i32)) -> Loader {
+        Self::start_job(Status::default(), move |p, flag, held| {
             let mut s = Cod4Session::play_demo(data, timedemo)?;
             s.write_timedemo_csv(csv.0, csv.1);
             load_level(s, &home, p, flag, held, || None)
@@ -640,7 +620,6 @@ mod tests {
             super::test_hold::set(hold.clone());
             let mut l = Loader::start(JoinArgs {
                 addr,
-                server: addr.to_string(),
                 info: vcod_common::net::Userinfo {
                     name: "loader".into(),
                     ..Default::default()
@@ -793,7 +772,6 @@ mod tests {
     fn args(addr: std::net::SocketAddr, game_dir: PathBuf) -> JoinArgs {
         JoinArgs {
             addr,
-            server: addr.to_string(),
             info: vcod_common::net::Userinfo {
                 name: "canceller".into(),
                 ..Default::default()

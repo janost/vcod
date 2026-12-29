@@ -12,10 +12,10 @@ use super::jump::check_jump;
 use super::slide::step_slide_move;
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::walk::{
-    LADDER_MOVEMENT_DIR_CAP, accelerate_msvc, accelerate_stored, air_move, clamp_movement_dir,
-    cmd_scale, cmd_scale_x87, project_point_on_plane_x87, view_vectors,
+    LADDER_MOVEMENT_DIR_CAP, accelerate_msvc, accelerate_stored, air_move, cmd_scale,
+    cmd_scale_x87, project_point_on_plane_x87, view_vectors,
 };
-use super::{PMF_TIME_DAMAGE, PMF_TIME_KNOCKBACK};
+use super::{PM_STOPSPEED, PMF_TIME_DAMAGE, PMF_TIME_KNOCKBACK};
 use crate::collision::MASK_PLAYERSOLID;
 use crate::fguard;
 use crate::movetrace::MoveWorld;
@@ -24,36 +24,33 @@ use glam::Vec3;
 
 /// `bg_ladder_yawcap`'s default: how far a climber off the ground may look
 /// away from the rungs (cod11-mantle.md, "The ladder yaw cap").
-pub const LADDER_YAWCAP: f32 = 100.0;
+pub(super) const LADDER_YAWCAP: f32 = 100.0;
 
 // `PM_CheckLadderMove` (game.mp.i386.so 0x336e8) and `PM_LadderMove` (0x33944), rodata
 // 0x70ca8-0x70cdc (docs/research/cod11-mantle.md, "Ladders").
 /// Forward-trace reach while walking / airborne (0x70ca8, 0x70cac).
-pub const LADDER_TRACE_DIST_WALK: f32 = 8.0;
-pub const LADDER_TRACE_DIST_AIR: f32 = 30.0;
+const LADDER_TRACE_DIST_WALK: f32 = 8.0;
+const LADDER_TRACE_DIST_AIR: f32 = 30.0;
 /// Horizontal shrink per side of the ladder probe box (rodata 0x70cb0).
-pub const LADDER_PROBE_SHRINK: f32 = 6.0;
+const LADDER_PROBE_SHRINK: f32 = 6.0;
 /// The probe box's floor above the feet: the 8.0 at 0x70ca8 again
 /// (0x3383d-0x3384d), with the top at the body's own, at least that.
-pub const LADDER_PROBE_FLOOR: f32 = 8.0;
-pub const LADDER_UPSCALE_BIAS: f32 = 0.25;
-pub const LADDER_UPSCALE_GAIN: f32 = 2.5;
-pub const LADDER_CLIMB_SCALE: f32 = 0.5;
-pub const LADDER_STRAFE_SCALE: f32 = 0.2;
-/// The accelerate's rate is `9 * frametime * max(wishspeed, 100)` (0x70cc8, 0x70ccc): a floor, not
-/// a cap on the wish (cod11-mantle.md, "The walk's accel floor").
-pub const LADDER_ACCEL_FLOOR: f32 = 100.0;
-pub const LADDER_ACCELERATE: f32 = 9.0;
+const LADDER_PROBE_FLOOR: f32 = 8.0;
+const LADDER_UPSCALE_BIAS: f32 = 0.25;
+const LADDER_UPSCALE_GAIN: f32 = 2.5;
+const LADDER_CLIMB_SCALE: f32 = 0.5;
+const LADDER_STRAFE_SCALE: f32 = 0.2;
+const LADDER_ACCELERATE: f32 = 9.0;
 /// The only ladder friction: on the sideways velocity, with no strafe key
 /// (0x70cd0). `PM_Friction` has no ladder term.
-pub const PM_LADDER_FRICTION: f32 = 16.0;
+const PM_LADDER_FRICTION: f32 = 16.0;
 /// Re-grab lock after any jump: pm_ladderJumpTime = 300 int
 /// (rodata 0x70830, compared as delta <= 299 @0x33822).
-pub const LADDER_REGRAB_LOCK_MS: f32 = 300.0;
+pub(super) const LADDER_REGRAB_LOCK_MS: f32 = 300.0;
 
 /// Horizontal reset along the reflected forward when leaving a ladder
 /// (pm_ladderPushOff, rodata 0x708d8).
-pub const LADDER_PUSHOFF_SPEED: f32 = 128.0;
+pub(super) const LADDER_PUSHOFF_SPEED: f32 = 128.0;
 
 /// The ladder arm of `PM_UpdateViewAngles` (1.1 0x32e7d, 1.5 0x26270, UO 0x2b535): holds a
 /// climber's view within `bg_ladder_yawcap` of the rungs, by a push on `delta_angles`, on last
@@ -290,7 +287,7 @@ pub(super) fn ladder_move(
         if add > 0.0 {
             let rate = f64::from(LADDER_ACCELERATE)
                 * f64::from(dt)
-                * wishspeed.max(f64::from(LADDER_ACCEL_FLOOR));
+                * wishspeed.max(f64::from(PM_STOPSPEED));
             let speed = rate.min(add);
             ps.velocity = (wishdir.as_dvec3() * speed + ps.velocity.as_dvec3()).as_vec3();
         }
@@ -350,12 +347,10 @@ pub(super) fn ladder_move(
     step_slide_move(ps, world, dt, false, MASK_PLAYERSOLID, Some(events));
     // 0x33d71: the legs face into the wall, capped at 75 degrees where the ground takes 90.
     // `AngleDelta` (0x33daa) truncates to a short before the `(int)`.
-    ps.movement_dir = clamp_movement_dir(
-        angle_delta(
-            ladder_facing(normal, ps.rules),
-            view_deg(ps.yaw),
-            delta_stored(ps.rules, world),
-        ) as i32,
-        LADDER_MOVEMENT_DIR_CAP,
-    );
+    ps.movement_dir = (angle_delta(
+        ladder_facing(normal, ps.rules),
+        view_deg(ps.yaw),
+        delta_stored(ps.rules, world),
+    ) as i32)
+        .clamp(-LADDER_MOVEMENT_DIR_CAP, LADDER_MOVEMENT_DIR_CAP);
 }

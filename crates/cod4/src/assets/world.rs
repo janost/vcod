@@ -3,7 +3,7 @@
 
 use super::fx::{Fx, fx};
 use super::material::{Image, Material, image, material};
-use super::misc::{LightDef, PhysPreset, light_def, phys_preset};
+use super::misc::{PhysPreset, light_def, phys_preset};
 use super::model::{XModel, brush_sides, xmodel};
 use super::{Id, asset, push};
 use crate::walk::{Follow, Handle, Keep, S, W, product, u16s};
@@ -544,21 +544,15 @@ pub struct GfxWorld {
     pub node_count: u32,
     pub index_count: u32,
     pub surface_count: u32,
-    pub sky_surf_count: u32,
     pub vertex_count: u32,
-    pub vertex_layer_data_size: u32,
     pub sun_primary_light_index: u32,
-    pub primary_light_count: u32,
     pub cull_group_count: u32,
-    pub reflection_probe_count: u32,
     pub cell_count: u32,
     pub lightmap_count: u32,
-    pub model_count: u32,
     pub mins: [f32; 3],
     pub maxs: [f32; 3],
     pub checksum: u32,
     pub sky_image: Option<Id<Image>>,
-    pub sun_light: Option<Id<LightDef>>,
     /// `sunLight.color`: the sun's diffuse colour the renderer takes,
     /// dimmer than the comworld's primary light (cod4-world.md 9.6.1).
     pub sun_colour: [f32; 3],
@@ -582,7 +576,6 @@ pub struct GfxWorld {
     pub static_models: Vec<(Option<Id<XModel>>, Vec<u8>)>,
     /// `GfxWorldVertex`, 0x2C each.
     pub vertices: Bulk,
-    pub vertex_layer_data: Bulk,
     /// u16 indices.
     pub indices: Bulk,
     pub cells: Vec<GfxCell>,
@@ -646,16 +639,11 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         node_count: s.u32(12),
         index_count: s.u32(16),
         surface_count: s.u32(24),
-        sky_surf_count: s.u32(32),
         vertex_count: s.u32(48),
-        vertex_layer_data_size: s.u32(60),
         sun_primary_light_index: s.u32(216),
-        primary_light_count: s.u32(220),
         cull_group_count: s.u32(224),
-        reflection_probe_count: s.u32(228),
         cell_count: s.u32(240),
         lightmap_count: s.u32(264),
-        model_count: s.u32(336),
         mins: s.vec3(344),
         maxs: s.vec3(356),
         checksum: s.u32(368),
@@ -668,12 +656,12 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         Follow::Inline => {
             let at = w.here()?;
             let l = w.load(0x40)?;
-            g.sun_light = light_def(w, l.ptr(60), l.slot(60))?;
+            light_def(w, l.ptr(60), l.slot(60))?;
             g.sun_colour = l.vec3(4);
-            w.remember("sun light", at, (g.sun_light, g.sun_colour));
+            w.remember("sun light", at, g.sun_colour);
         }
         Follow::At(a) => {
-            (g.sun_light, g.sun_colour) = w.recall("sun light", a)?.unwrap_or_default();
+            g.sun_colour = w.recall("sun light", a)?.unwrap_or_default();
         }
         Follow::Null => {}
     }
@@ -739,7 +727,10 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         }
     }
     g.vertices = array(w, Keep::All, s, 52, 4, 0x2C * n(48))?;
-    g.vertex_layer_data = array(w, Keep::All, s, 64, 1, n(60))?;
+    // `vertexLayerData`, unread
+    if w.inline_only(s.ptr(64), 1)? {
+        w.skip(1, n(60))?;
+    }
     material(w, s.ptr(384), s.slot(384))?;
     material(w, s.ptr(388), s.slot(388))?;
     g.outdoor_image = image(w, s.ptr(540), s.slot(540))?;
@@ -884,7 +875,6 @@ pub struct GfxPortal {
     /// `None` for a cell inlined in the portal (no stock map has one).
     pub cell: Option<u32>,
     pub vertices: Vec<[f32; 3]>,
-    pub hull_axis: [[f32; 3]; 2],
 }
 
 /// A portal names a cell of `cells_at`'s array or carries one inline.
@@ -957,7 +947,6 @@ fn gfx_cell<R: BufRead>(
                 plane: [p.f32(12), p.f32(16), p.f32(20), p.f32(24)],
                 cell,
                 vertices,
-                hull_axis: [p.vec3(44), p.vec3(56)],
             });
         }
     }
@@ -980,15 +969,10 @@ fn gfx_cell<R: BufRead>(
 pub(crate) mod tests {
     use crate::walk::{Keep, walk};
     use crate::zone::Zone;
-    use flate2::Compression;
-    use flate2::write::ZlibEncoder;
-    use std::io::Write;
+
+    use crate::testing::{fastfile, le};
 
     const INLINE: u32 = u32::MAX;
-
-    pub(crate) fn le(words: &[u32]) -> Vec<u8> {
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
-    }
 
     /// A zone of one `GameWorldSp` whose one path tree is a chain of
     /// `splits` splits, each inlining the next as its first child.
@@ -1024,26 +1008,7 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn zone(body: Vec<u8>) -> Vec<u8> {
-        let mut inflated = le(&[
-            body.len() as u32,
-            0,
-            0x1000,
-            1 << 16,
-            0,
-            0,
-            1 << 24,
-            0,
-            0,
-            0,
-            0,
-        ]);
-        inflated.extend(body);
-        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
-        z.write_all(&inflated).unwrap();
-        let mut out = b"IWffu100".to_vec();
-        out.extend(5u32.to_le_bytes());
-        out.extend(z.finish().unwrap());
-        out
+        fastfile(&[0x1000, 1 << 16, 0, 0, 1 << 24, 0, 0, 0, 0], &body)
     }
 
     fn walks(data: &[u8]) -> anyhow::Result<()> {
@@ -1108,13 +1073,17 @@ pub(crate) mod tests {
     #[test]
     fn a_path_tree_past_the_depth_cap_is_refused() {
         walks(&path_chain(super::MAX_PATH_TREE_DEPTH)).unwrap();
-        let e = format!("{:#}", walks(&path_chain(100_000)).unwrap_err());
+        let past = path_chain(super::MAX_PATH_TREE_DEPTH + 1);
+        let e = format!("{:#}", walks(&past).unwrap_err());
         assert!(e.contains("path tree deeper"), "{e}");
     }
 
     #[test]
     fn inline_cells_past_the_depth_cap_are_refused() {
-        let e = format!("{:#}", walks(&cell_chain(100_000)).unwrap_err());
+        // `cell_chain(n)` inlines n + 1 cells
+        walks(&cell_chain(super::MAX_INLINE_CELL_DEPTH - 1)).unwrap();
+        let past = cell_chain(super::MAX_INLINE_CELL_DEPTH);
+        let e = format!("{:#}", walks(&past).unwrap_err());
         assert!(e.contains("inline cells nest"), "{e}");
     }
 }

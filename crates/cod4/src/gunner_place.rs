@@ -9,7 +9,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_common::animtree::PlayerAnims;
-use vcod_common::playerpose::Cod4Arith;
+use vcod_common::playerpose::{Cod4Arith, angle_subtract_client};
 use vcod_common::xanim::XAnim;
 
 use crate::skel::{AnimMat, PosedLocal, angles_to_quat_in, calc_posed};
@@ -113,7 +113,7 @@ pub fn place_client(
         return None;
     }
     let tag_yaw = vectoyaw(tag_axis0);
-    let yaw = angle_delta(tag_yaw, gun_angles[1]);
+    let yaw = angle_subtract_client(tag_yaw, gun_angles[1]);
     let axis = angles_to_axis(gun_angles);
     // 0x444e3a..0x444eac: each difference stored, the height kept, stored.
     let (p, g) = (player.to_array(), gun_origin.to_array());
@@ -152,7 +152,6 @@ fn s(x: f64) -> f32 {
 const DEG2RAD: u32 = 0x3c8e_fa35; // 0x70b2d0
 const RAD2DEG: u32 = 0x4265_2ee0; // 0x70b4c0
 const PI: u32 = 0x4049_0fdb; // 0x70b080
-const INV360: u32 = 0x3b36_0b61; // 0x70b4b8
 const INV32767: u32 = 0x3800_0100; // 0x70b2a0
 /// `XAnimSetGoalWeight`'s floor (0x584fd0, the float at 0x70b278): a goal
 /// under it is 0.
@@ -188,15 +187,6 @@ pub fn body_angles(yaw: f32) -> [f32; 3] {
     let y = vectoyaw([cs, sn]);
     let wrap = if y < 0.0 { 360.0 } else { 0.0 };
     [0.0, s(d(y) + wrap), 0.0]
-}
-
-/// `AngleDelta` (0x561690): the difference, its turns, the turns' nearest
-/// whole and the rest in degrees, each stored.
-fn angle_delta(a: f32, b: f32) -> f32 {
-    let diff = s(d(a) - d(b));
-    let turns = s(d(diff) * k(INV360));
-    let near = s(d(turns) + 0.5).floor();
-    s((d(turns) - d(near)) * 360.0)
 }
 
 /// `AnglesToAxis` (0x5635c0): each angle's radians stored, `fsincos`,
@@ -553,7 +543,7 @@ pub fn tag_weapon_world(
 ) -> (Vec3, [[f32; 3]; 3]) {
     let (o, v) = (origin.to_array(), view.to_array());
     let root = PosedLocal {
-        quat: axis_to_quat(angles_to_axis(angles)),
+        quat: crate::fx_phys::axis_to_quat(&angles_to_axis(angles)),
         trans: std::array::from_fn(|k| s(d(o[k]) - d(v[k]))),
         control: false,
     };
@@ -592,21 +582,21 @@ pub fn tag_weapon_world(
 }
 
 /// The barrel 0x446810 turns the gun our view mans by (cpose+0x4c set):
-/// [`angle_delta`] of the drawn view's pitch and yaw (`view`, 0x79b698)
+/// [`angle_subtract_client`] of the drawn view's pitch and yaw (`view`, 0x79b698)
 /// against the gun's `angles`, and the lerped `roll` any gun takes.
 pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
     [
-        angle_delta(view[0], angles[0]),
-        angle_delta(view[1], angles[1]),
+        angle_subtract_client(view[0], angles[0]),
+        angle_subtract_client(view[1], angles[1]),
         roll,
     ]
 }
 
 /// `LerpAngle` as 0x432be0 steps a gun's barrel angle from the previous
-/// state's `a` to the current `b` by the frame's fraction: [`angle_delta`]
+/// state's `a` to the current `b` by the frame's fraction: [`angle_subtract_client`]
 /// of the two, times `frac` plus `a`, stored.
 pub fn lerp_angle(a: f32, b: f32, frac: f32) -> f32 {
-    s(d(angle_delta(b, a)) * d(frac) + d(a))
+    s(d(angle_subtract_client(b, a)) * d(frac) + d(a))
 }
 
 /// A bone matrix's rows as 0x434070 builds them (0x4340c5..0x4341c4): the
@@ -625,41 +615,6 @@ fn tag_axis(m: &AnimMat) -> [[f32; 3]; 3] {
         [s(xy - zw), s(1.0 - (zz + xx)), s(yz + xw)],
         [s(xz + yw), s(yz - xw), s(1.0 - (xx + yy))],
     ]
-}
-
-/// `AxisToQuat` (0x562980): the first of four candidates whose stored squared length is at least 1,
-/// else the last; scaled by `1 / sqrt` of that length. The root, the quotient and each word are
-/// stored.
-fn axis_to_quat(m: [[f32; 3]; 3]) -> [f32; 4] {
-    let [[m00, m01, m02], [m10, m11, m12], [m20, m21, m22]] = m.map(|r| r.map(d));
-    let sq = |v: f32| d(v) * d(v);
-    let x0 = s(m12 - m21);
-    let y0 = s(m20 - m02);
-    let z0 = s(m01 - m10);
-    let w0 = s(((m11 + m00) + m22) + 1.0);
-    let x1 = s(m20 + m02);
-    let y1 = s(m21 + m12);
-    let x2 = s(((m00 - m11) - m22) + 1.0);
-    let y2 = s(m10 + m01);
-    let candidates = || {
-        let z1 = s(((m22 - m11) - m00) + 1.0);
-        let y3 = s(((m11 - m00) - m22) + 1.0);
-        [
-            ([x0, y0, z0, w0], ((sq(y0) + sq(x0)) + sq(z0)) + sq(w0)),
-            ([x1, y1, z1, z0], ((sq(x1) + sq(y1)) + sq(z1)) + sq(z0)),
-            ([x2, y2, x1, x0], ((sq(x2) + sq(y2)) + sq(x1)) + sq(x0)),
-            ([y2, y3, y1, y0], ((sq(y2) + sq(y3)) + sq(y1)) + sq(y0)),
-        ]
-    };
-    let all = candidates();
-    let (q, len) = all
-        .iter()
-        .take(3)
-        .map(|&(q, len)| (q, s(len)))
-        .find(|&(_, len)| len >= 1.0)
-        .unwrap_or((all[3].0, s(all[3].1)));
-    let scale = s(1.0 / d(s(d(len).sqrt())));
-    q.map(|c| s(d(c) * d(scale)))
 }
 
 #[cfg(test)]
@@ -760,40 +715,19 @@ mod tests {
 
     #[test]
     fn a_gun_tag_is_built_to_the_bit_as_iw3mp_builds_it() {
-        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = Vec::new();
-        let (mut skel, mut built, mut lerped) = (None, std::collections::HashMap::new(), 0);
+        let lines: Vec<Vec<&str>> = GUN_TAG
+            .lines()
+            .map(|l| l.split_whitespace().collect())
+            .collect();
+        let g = fixture_bones(&lines);
+        let (mut built, mut lerped) = (std::collections::HashMap::new(), 0);
         let mut lerps = std::collections::HashMap::new();
         let mut cases = 0;
-        for line in GUN_TAG.lines() {
-            let p: Vec<&str> = line.split_whitespace().collect();
+        for p in &lines {
             match p.first().copied() {
-                Some("roots") => {
-                    let n = p[1].parse().unwrap();
-                    bones = (0..n)
-                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
-                        .collect();
-                }
-                Some("bone") => {
-                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
-                    let local = AnimMat {
-                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
-                        trans: [0.0; 3],
-                        trans_weight: 0.0,
-                    };
-                    bones.push((
-                        p[2].into(),
-                        p[3].parse().unwrap(),
-                        v3(&p[8..11]).to_array(),
-                        local,
-                    ));
-                }
                 Some("case") => {
-                    let g = skel.get_or_insert_with(|| {
-                        GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m)))
-                            .unwrap()
-                    });
                     let at = tag_weapon_world(
-                        g,
+                        &g,
                         v3(&p[3..6]),
                         v3(&p[7..10]).to_array(),
                         v3(&p[11..14]).to_array(),
@@ -814,17 +748,7 @@ mod tests {
                 }
                 Some("out") if built.contains_key(p[1]) => {
                     let (o, axis) = built[p[1]];
-                    let words: Vec<String> = o
-                        .to_array()
-                        .iter()
-                        .chain(axis.as_flattened())
-                        .map(|x| format!("{:08x}", x.to_bits()))
-                        .collect();
-                    let ours = format!(
-                        "origin {} axis {}",
-                        words[..3].join(" "),
-                        words[3..].join(" ")
-                    );
+                    let ours = tag_words(o, axis);
                     assert_eq!(ours, p[2..].join(" "), "case {}", p[1]);
                     cases += 1;
                 }
@@ -832,6 +756,44 @@ mod tests {
             }
         }
         assert_eq!((cases, lerped), (12, 5));
+    }
+
+    /// The skeleton of a gun tag fixture's `roots` and `bone` lines.
+    fn fixture_bones(lines: &[Vec<&str>]) -> GunSkel {
+        let mut bones: Vec<(&str, i32, [f32; 3], AnimMat)> = Vec::new();
+        for p in lines {
+            match p.first().copied() {
+                Some("roots") => {
+                    let root = ("root", -1, [0.0; 3], AnimMat::IDENTITY);
+                    bones = vec![root; p[1].parse().unwrap()];
+                }
+                Some("bone") => {
+                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
+                    let local = AnimMat {
+                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
+                        trans: [0.0; 3],
+                        trans_weight: 0.0,
+                    };
+                    bones.push((p[2], p[3].parse().unwrap(), v3(&p[8..11]).to_array(), local));
+                }
+                _ => {}
+            }
+        }
+        GunSkel::new(bones).unwrap()
+    }
+
+    fn tag_words(o: Vec3, axis: [[f32; 3]; 3]) -> String {
+        let words: Vec<String> = o
+            .to_array()
+            .iter()
+            .chain(axis.as_flattened())
+            .map(|x| format!("{:08x}", x.to_bits()))
+            .collect();
+        format!(
+            "origin {} axis {}",
+            words[..3].join(" "),
+            words[3..].join(" ")
+        )
     }
 
     /// A `clip` line's `XAnimParts` with its `clipbones` and `clipdata`
@@ -894,33 +856,7 @@ mod tests {
         let idle = fixture_clip(&lines, "idle");
         let fire = fixture_clip(&lines, "fire");
         let clocks = [Clock::of(&idle), Clock::of(&fire)];
-        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = vec![];
-        for p in &lines {
-            match p[0] {
-                "roots" => {
-                    let n = p[1].parse().unwrap();
-                    bones = (0..n)
-                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
-                        .collect();
-                }
-                "bone" => {
-                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
-                    let local = AnimMat {
-                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
-                        trans: [0.0; 3],
-                        trans_weight: 0.0,
-                    };
-                    bones.push((
-                        p[2].into(),
-                        p[3].parse().unwrap(),
-                        v3(&p[8..11]).to_array(),
-                        local,
-                    ));
-                }
-                _ => {}
-            }
-        }
-        let g = GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m))).unwrap();
+        let g = fixture_bones(&lines);
         let mut runs: std::collections::BTreeMap<&str, Vec<GunTree>> = Default::default();
         let mut want: std::collections::HashMap<String, String> = Default::default();
         for p in &lines {
@@ -984,17 +920,7 @@ mod tests {
                 v3(&p[18..21]),
                 &sampled,
             );
-            let words: Vec<String> = o
-                .to_array()
-                .iter()
-                .chain(axis.as_flattened())
-                .map(|x| bits(*x))
-                .collect();
-            let ours = format!(
-                "origin {} axis {}",
-                words[..3].join(" "),
-                words[3..].join(" ")
-            );
+            let ours = tag_words(o, axis);
             assert_eq!(ours, want[p[1]], "case {}", p[1]);
             cases += 1;
         }

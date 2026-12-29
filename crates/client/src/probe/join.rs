@@ -2,15 +2,13 @@
 
 use super::*;
 
-/// The stage gates were all taken with a client joining allies.
 const DEFAULT_JOIN_TEAM: &str = "allies";
 
 /// How long after the weapon answer the capture is taken, so the spawn has
 /// landed and the drop to the floor has finished.
 pub(super) const SPAWN_SETTLE: Duration = Duration::from_secs(3);
 
-/// Drives the stock team/weapon menu handshake under `--save-playerstate` and
-/// keeps what the fixture header needs.
+/// Answers the menus and keeps what the fixture header needs.
 pub(super) struct JoinProbe {
     /// What the team menu is answered with: `allies`, `axis`, `autoassign`
     /// or `spectator`, the four the stock gametypes accept.
@@ -149,8 +147,7 @@ mod tests {
         join.answered_weapon = Some(t0);
         assert!(join.settled(t0 + SPAWN_SETTLE));
 
-        // A map restart reopens the menu without unspawning the run: the sd
-        // pair crosses four of them and its script must not pause.
+        // A map restart reopens the menu without unspawning the run.
         join.reopen_menus();
         assert!(join.answered.is_empty());
         assert!(join.main_menu.is_empty());
@@ -161,7 +158,6 @@ mod tests {
         join.rearm();
         assert!(join.answered.is_empty());
         assert!(!join.settled(t0 + SPAWN_SETTLE));
-        // The team is the run's, not the map's: it survives.
         assert_eq!(join.team, "allies");
     }
 }

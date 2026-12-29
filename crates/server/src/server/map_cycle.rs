@@ -105,7 +105,7 @@ impl Server {
         if let Some(e) = vcod_common::props::static_model_error(&bsp.entities, game, uo) {
             return Err(kept(anyhow::Error::msg(e)));
         }
-        let mut world = World::try_from_bsp(&bsp, Some(&*fs)).map_err(kept)?;
+        let mut world = World::try_from_bsp(&bsp, Some(&*fs), self.game.proto).map_err(kept)?;
 
         self.adopt_script_gametype();
         // Step 2: read off the outgoing level and handed to the incoming one's
@@ -700,7 +700,7 @@ mod tests {
         sv.set_protocol(p);
         let path = fs.resolve_map("mp_cassino").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
         sv.load_scripts(fs).expect("load the scripts");
         let null = msg::EntityState::null(p);
         let wire = |e: &msg::EntityState| {

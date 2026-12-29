@@ -17,7 +17,10 @@ pub const VM_NEAR: f32 = 0.1;
 pub(crate) const VM_FAR: f32 = 500.0;
 /// The depth range's front slice the viewmodel is squeezed into, retail's
 /// 0..0.2 for a depth-hack entity (CoDMP.exe 0x4d6a7e).
-pub(crate) const VM_DEPTH_RANGE: f32 = 0.2;
+const VM_DEPTH_RANGE: f32 = 0.2;
+/// 1.7 has 0..1/64 and its scene behind that (`iw3mp.exe` 0x631fb0). The scene here starts at 0,
+/// so a slice this thin keeps all but the near plane itself behind the gun.
+pub(crate) const COD4_VM_DEPTH_RANGE: f32 = 1.0 / 4096.0;
 /// `proj` (64) + `model` (64) + the light set (656) + `misc` (16) +
 /// `view_to_world` (64) + the camera's fog fields (48), std140-compatible as is.
 pub(super) const VM_UNIFORM_SIZE: u64 = VM_FOG_OFFSET + 48;
@@ -729,16 +732,15 @@ pub struct InstanceRaw {
 const _: () = assert!(std::mem::size_of::<InstanceRaw>() == 80);
 
 /// Bone buffer slot 0 is a [`MAX_INSTANCE_BONES`]-matrix identity block and
-/// `None` bone sets point there. The `usize` per tuple is the model index, unused here.
-#[allow(clippy::type_complexity)]
-pub fn pack_instances(
-    instances: &[(usize, [f32; 16], Option<&[glam::Mat4]>)],
+/// `None` bone sets point there.
+pub fn pack_instances<'a>(
+    instances: impl Iterator<Item = (&'a glam::Mat4, Option<&'a [glam::Mat4]>)>,
 ) -> (Vec<InstanceRaw>, Vec<[f32; 16]>) {
     static BONE_CAP_WARNED: std::sync::Once = std::sync::Once::new();
 
     let mut mats: Vec<[f32; 16]> = vec![glam::Mat4::IDENTITY.to_cols_array(); MAX_INSTANCE_BONES];
-    let mut raw = Vec::with_capacity(instances.len());
-    for &(_, transform, bones) in instances {
+    let mut raw = Vec::with_capacity(instances.size_hint().0);
+    for (transform, bones) in instances {
         let bone_base = match bones {
             None => 0u32,
             Some(bones) => {
@@ -758,7 +760,7 @@ pub fn pack_instances(
             }
         };
         raw.push(InstanceRaw {
-            transform,
+            transform: transform.to_cols_array(),
             bone_base,
             light_set: 0,
             time_offset: 0.0,
@@ -1707,7 +1709,6 @@ impl Renderer {
         static SKINNED_WARNED: std::sync::Once = std::sync::Once::new();
 
         let mut handles = Vec::with_capacity(instances.len());
-        let mut items = Vec::with_capacity(instances.len());
         let mut skinned = 0;
         for (src, inst) in instances.iter().enumerate() {
             if handles.len() == MAX_DYNAMIC_INSTANCES {
@@ -1718,12 +1719,12 @@ impl Renderer {
                 });
                 break;
             }
-            let Some(idx) = inst
+            let live = inst
                 .model
-                .live(self.dynamic.epoch, self.dynamic.handles.len())
-            else {
+                .live(self.dynamic.epoch, self.dynamic.handles.len());
+            if live.is_none() {
                 continue;
-            };
+            }
             if inst.bones.is_some() {
                 if skinned == MAX_SKINNED_INSTANCES {
                     SKINNED_WARNED.call_once(|| {
@@ -1736,9 +1737,12 @@ impl Renderer {
                 skinned += 1;
             }
             handles.push((src, inst));
-            items.push((idx, inst.transform.to_cols_array(), inst.bones.as_deref()));
         }
-        let (raw, bone_mats) = pack_instances(&items);
+        let (raw, bone_mats) = pack_instances(
+            handles
+                .iter()
+                .map(|(_, i)| (&i.transform, i.bones.as_deref())),
+        );
         self.dynamic.placed = handles
             .into_iter()
             .zip(raw)
@@ -1895,8 +1899,13 @@ impl Renderer {
 
 /// The pipelines are the entity materials' `EntPass::View` ones, built with the
 /// dynamic pass.
-pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass {
+pub(super) fn create_vm_pass(
+    device: &wgpu::Device,
+    tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
+) -> VmPass {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = TexSamplers::layout_entries();
+    let [m0, m1, m2] = crate::cod4_sunshadow::layout_entries();
     let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel uniform layout"),
         entries: &[
@@ -1914,6 +1923,9 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
             s5,
             s6,
             s7,
+            m0,
+            m1,
+            m2,
         ],
     });
     let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
@@ -1931,7 +1943,7 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex);
+    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex, sun_shadow);
 
     VmPass {
         uniform_layout,
@@ -1947,14 +1959,16 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
     }
 }
 
-/// The viewmodel's group 0: its uniform and `r_textureMode`'s samplers.
+/// The viewmodel's group 0: its uniform, `r_textureMode`'s samplers and CoD4's sun shadow map.
 pub(super) fn vm_uniform_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     buf: &wgpu::Buffer,
     tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(vcod_common::material::TexFilter::Common);
+    let [m0, m1, m2] = sun_shadow.entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("viewmodel uniform bind group"),
         layout,
@@ -1971,6 +1985,9 @@ pub(super) fn vm_uniform_group(
             s5,
             s6,
             s7,
+            m0,
+            m1,
+            m2,
         ],
     })
 }
@@ -2136,6 +2153,15 @@ pub(super) fn create_dynamic_pass(
         materials,
         skin_images: HashMap::new(),
         pool: GeometryPool::new(device, START_VERTS, START_INDICES),
+    }
+}
+
+impl DynamicPass {
+    pub(super) fn gun_depth_range(&self) -> f32 {
+        match self.cod4_light {
+            Some(_) => COD4_VM_DEPTH_RANGE,
+            None => VM_DEPTH_RANGE,
+        }
     }
 }
 

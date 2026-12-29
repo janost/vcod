@@ -378,7 +378,7 @@ impl MapSource {
                 let data = file(path)?;
                 let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
-                    false => mapworld::load(&data),
+                    false => bsp::parse(&data),
                 }
                 .with_context(|| format!("cannot parse {path}"))?;
                 bsp.name = path.clone();
@@ -459,11 +459,10 @@ fn client_world(
     bsp: &MapWorld,
     placed: &props::Placed,
 ) -> Result<collision::CollisionWorld> {
-    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models())?;
     // Predict as the retail Windows client does, not as the server, and as
     // the install's own exe (UO's builds some patches otherwise).
-    world.set_arith(vcod_common::patch::Arith::for_client());
-    world.set_uo_client(net::protocol::install_protocol(fs).is_uo());
+    let build = vcod_common::patch::TraceBuild::client(net::protocol::install_protocol(fs));
+    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models(), build)?;
     // A brush model clips only through its snapshot entity
     // (`pmove::movers::SnapshotMovers::place`), as retail's cgame meets it.
     for model in 1..world.model_count() {
@@ -621,12 +620,19 @@ impl ViewTail<'_> {
         prof.next(frame_prof::Stage::Sound);
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
+        let view_proj =
+            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
+                cam.view_proj(fly_fov, aspect)
+            } else {
+                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
+            };
+        let angles = (draw_yaw, draw_pitch, draw_roll);
+        let mut quads = session.scene_sprites(view_proj, angles, r.screen_size());
         // `fx_draw 0` runs the effects and draws none of them
         let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
-        let quads = match draw_fx {
-            true => fx.build_quads(cam.pos, cam_right, cam_up, time),
-            false => Vec::new(),
-        };
+        if draw_fx {
+            quads.extend(fx.build_quads(cam.pos, cam_right, cam_up, time));
+        }
         let shader_time = session.demo_time().unwrap_or(time);
         r.set_fx_quads(fs, quads, shader_time);
         if draw_fx && let Some(c) = session.cod2_mut() {
@@ -654,20 +660,8 @@ impl ViewTail<'_> {
         r.set_fx_lights(&lights);
         drop(prof);
         *fx_ms = fx_t0.elapsed().as_secs_f32() * 1000.0;
-        let view_proj =
-            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
-                cam.view_proj(fly_fov, aspect)
-            } else {
-                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
-            };
-        // Waypoints, head icons and CoD4's crosshair, under the 2D HUD.
-        session.world_hud(
-            hud_quads,
-            view_proj,
-            (draw_yaw, draw_pitch, draw_roll),
-            r.screen_size(),
-            shell,
-        );
+        // CoD2's waypoints and head icons, CoD4's crosshair, under the 2D HUD.
+        session.world_hud(hud_quads, view_proj, angles, r.screen_size(), shell);
         (
             renderer::Frame {
                 view_proj,
@@ -1145,7 +1139,6 @@ fn run() -> Result<()> {
             Some(play::cod4::Cod4Session::open_capture(&text)?)
         }
         (None, Some(addr)) => {
-            let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
@@ -1153,7 +1146,6 @@ fn run() -> Result<()> {
             let www = shell.cvar_bool("cl_wwwDownload");
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
-                server,
                 info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
@@ -1229,7 +1221,7 @@ fn run() -> Result<()> {
         let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
-            mapworld::load(&data)
+            bsp::parse(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
         bsp.name = path.clone();
@@ -2970,7 +2962,9 @@ impl App {
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
                 UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
-                UiEffect::StartServer(req) => self.start_server(&req),
+                UiEffect::StartServer(req) => {
+                    self.start_server(&req, |app, n| app.shell.cvar(n).map(str::to_string));
+                }
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
                 UiEffect::MutePlayer(client) => {
@@ -2983,9 +2977,13 @@ impl App {
     }
 
     /// Start New Server: runs `vcod-server` beside this executable, its output in `vcod-server.log`
-    /// ([`Self::server_log`]). A server started earlier goes first; one still starting is the one the
-    /// click meant.
-    fn start_server(&mut self, req: &frontend::create::StartServer) {
+    /// ([`Self::server_log`]), with each of `req.cvars` at its `value`. A server started earlier
+    /// goes first; one still starting is the one the click meant.
+    pub(crate) fn start_server(
+        &mut self,
+        req: &frontend::create::StartServer,
+        value: impl Fn(&App, &str) -> Option<String>,
+    ) {
         use frontend::create;
         if self.server_starting() {
             return;
@@ -2995,23 +2993,20 @@ impl App {
             self.disconnect(None);
         }
         self.stop_server();
-        let player_mod = self.fs_game_cvar();
-        let shell = &self.shell;
         let launched = (|| {
             let exe = create::server_exe()?;
             let port = create::free_port(28960).context("no free UDP port from 28960")?;
-            let value = |n: &str| shell.cvar(n).map(str::to_string);
-            let dirs = (
-                &self.home,
-                self.mod_dir.as_str(),
-                player_mod.as_deref(),
-                self.fs.vanilla(),
-            );
-            let args = create::server_args(req, port, dirs, &value);
+            let fs_game = match req.game {
+                vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
+                _ => self.fs_game_cvar(),
+            };
+            let (mod_dir, vanilla) = (self.mod_dir.as_str(), self.fs.vanilla());
+            let dirs = (&self.home, mod_dir, fs_game.as_deref(), vanilla);
+            let args = create::server_args(req, port, dirs, &|n| value(self, n));
             let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            let (game, join) = (self.fs.game(), req.dedicated == 0);
-            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
+            let join = req.dedicated == 0;
+            create::ServerProcess::spawn(req.game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -5150,7 +5145,6 @@ fn bound_key(
     cmd: &str,
 ) -> Option<String> {
     hud::bind_commands(p)
-        .iter()
         .any(|c| c.eq_ignore_ascii_case(cmd))
         .then(|| shell.key_text(cmd, loc))
         .flatten()
@@ -5258,6 +5252,10 @@ mod tests {
         assert_eq!(ok.probe.probe_secs, 5);
         // Flags inside the group keep their own `requires`.
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
+        let modes = |a: &[&str]| parse(&[&["--net-probe", "x", "--save-hit"], a].concat());
+        assert!(modes(&["--probe-sweep", "--save-snapshots"]).is_ok());
+        let e = modes(&["--save-scripted", "a"]).err().expect("two modes");
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]
@@ -5759,6 +5757,7 @@ mod tests {
                 let sent = || to.peek(&mut [0; 2048]).is_ok();
                 assert!(!sent(), "sent before the answer");
                 poll_rcon_until(&mut app, |_| sent());
+                assert!(sent(), "nothing sent to {name}, told {:?}", app.told);
                 to.set_nonblocking(false).unwrap();
             }
             let mut buf = [0; 2048];

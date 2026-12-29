@@ -80,7 +80,8 @@ fn main() {
             let (k, v) = kv.split_once('=').expect("SET name=value");
             sv.set_cvar(k, v);
         }
-        let mut world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+        let mut world =
+            vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), sv.protocol()).unwrap();
         world
             .collision
             .set_source(fs.map_checksum(&map).unwrap_or(0));

@@ -13,6 +13,11 @@ use super::*;
 
 pub(crate) use super::headless::Errors;
 
+const TRAIL: crate::screen_blend::Trail = crate::screen_blend::Trail {
+    decay_ms: 500,
+    now: 0,
+};
+
 /// One map-loading live session at a time in the test binary, as each holds up
 /// to 3.6 GB. Take it before the server loads. `None` without an adapter: the
 /// test returns before it loads a map it could not draw.
@@ -135,7 +140,7 @@ impl Renderer {
             vignette: 1.0,
             grain: 1.0,
         };
-        self.set_screen_blend(Some(500));
+        self.set_screen_blend(Some(TRAIL));
         self.dynamic_light = 1;
         self.dlight_quality = true;
     }
@@ -177,7 +182,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
     };
     assert_clean(&errors, "CoD1 renderer build");
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     r.set_submodels(
         &(1..bsp.models.len())
@@ -281,7 +286,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let body = model::load(&fs, "playerbody_american_airborne").unwrap();
     for samples in [1, 4] {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
@@ -336,7 +341,7 @@ fn cod1_chateau_window_draws_through_its_blend() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let window = "textures/austria/transparents/cloth_blend@austriaintwindow";
     let soup = bsp
         .soups
@@ -399,7 +404,7 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     // fx/test/barrelblast.efx's debris
     let barrel = model::load(&fs, "barrel_black2").unwrap();
@@ -440,7 +445,7 @@ fn cod1_ship_window_lights_after_its_own_stages() {
     let Some(data) = fs.read("maps/mp/mp_ship.bsp") else {
         return;
     };
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let window = "textures/battleship/bridgewindowbroken";
     // a soup of the world model, which draws without a mover
     let m0 = &bsp.models[0];
@@ -754,7 +759,7 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -773,7 +778,7 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     let mut dlights = |marks: &[crate::marks::MarkRequest], above: f32| {
         r.set_marks(&fs, &[], marks, 1.0, true);
@@ -809,7 +814,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -834,7 +839,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     r.set_marks(&fs, &[], std::slice::from_ref(&hole), 1.0, true);
     // the eye on the hole's far side from the sun, the body between the
@@ -1054,7 +1059,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ] {
         r.set_cod4_shock(Some(screen));
@@ -1094,7 +1099,7 @@ fn draw_shapes(
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ];
     for (shape, settings) in [("no post pass", Default::default()), ("post only", post)] {
@@ -1109,7 +1114,7 @@ fn draw_shapes(
                 assert_clean(errors, &format!("{what}, {shape}, {screen:?}"));
             }
         } else {
-            r.set_screen_blend(Some(500));
+            r.set_screen_blend(Some(TRAIL));
             draw_frames(r, fs, at, &[], || None);
             assert_clean(errors, &format!("{what}, {shape}, the shock blend"));
         }
@@ -1158,7 +1163,7 @@ fn cod1_frame_shapes_draw_without_validation_errors() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     for samples in [1, 4] {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
             return;
@@ -1181,6 +1186,8 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
             return;
         };
+        // without the client's ramp the frame reads black
+        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.load_world(&bsp, &fs).unwrap();
         let what = format!("CoD2 mp_toujane {samples}x");
         draw_shapes(&mut r, (&fs, &errors), spawn_eye(&bsp), false, &what);
@@ -1192,7 +1199,36 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let body = crate::cod2_scene::players(&f)[0].frame.origin;
         let behind = (body - Vec3::X * 100.0 + Vec3::Z * 60.0, 0.0);
         assert_runs_hold(&mut r, (&fs, &errors), behind, &what, true);
+        r.post_settings = Default::default();
+        for (shape, ssao) in [("one scene pass", 0.0), ("split", 1.0)] {
+            r.set_ssao(ssao);
+            assert_light_reaches_ground(&mut r, spawn_eye(&bsp), &format!("{what}, {shape}"));
+            assert_clean(&errors, &format!("{what}, {shape}, an effect light"));
+        }
     }
+}
+
+/// The ground ahead of `eye` takes a light under its blended layer (cod2-materials.md 9.15).
+fn assert_light_reaches_ground(r: &mut Renderer, (eye, yaw): (Vec3, f32), what: &str) {
+    let down = -45f32.to_radians();
+    let (ahead, ..) = crate::camera::basis(yaw.to_radians(), down);
+    let light = crate::fx::sim::FxLight {
+        pos: (eye + ahead * 50.0).to_array(),
+        radius: 200.0,
+        rgb: [0.5; 3],
+    };
+    let mut middle = |lights: &[crate::fx::sim::FxLight]| {
+        r.set_fx_lights(lights);
+        let view = (yaw.to_radians(), down);
+        r.render(Frame::new(eye, view, 80.0, r.aspect(), 1.0), None);
+        let (w, h, px) = r.read_offscreen().expect("offscreen target");
+        let row = |y: u32| (w / 2 - 4..w / 2 + 4).map(move |x| ((y * w + x) * 4) as usize);
+        let texels = (h / 2 - 4..h / 2 + 4).flat_map(row);
+        texels.map(|i| u32::from(px[i + 1])).sum::<u32>() / 64
+    };
+    let (dark, lit) = (middle(&[]), middle(&[light]));
+    // the blended layer on the ground adds 16 of its own
+    assert!(lit > dark + 25, "{what}: green {dark} to {lit}");
 }
 
 #[test]
@@ -1507,7 +1543,7 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     let (eye, yaw) = spawn_eye(&bsp);
     let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
@@ -1558,7 +1594,7 @@ fn cod1_view_model_keeps_its_skins_through_map_loads() {
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     let map = |name: &str| {
         let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
-        vcod_common::mapworld::load(&data).unwrap()
+        vcod_common::bsp::parse(&data).unwrap()
     };
     let carentan = map("mp_carentan");
     r.load_world(&carentan, &fs).unwrap();
@@ -1613,7 +1649,7 @@ fn cod1_map_change_draws_the_gun() {
     };
     let map = |name: &str| {
         let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
-        vcod_common::mapworld::load(&data).unwrap()
+        vcod_common::bsp::parse(&data).unwrap()
     };
     let (carentan, chateau) = (map("mp_carentan"), map("mp_chateau"));
     let body = model::load(&fs, "playerbody_american_airborne").unwrap();
@@ -1728,7 +1764,7 @@ fn cod1_still_view_regathers_when_a_brush_model_changes() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let (pose, centre, face) = door_swing(&bsp, gate, 45.0);
@@ -1786,7 +1822,7 @@ fn cod1_door_mid_swing_shot() {
         return;
     };
     let data = fs.read("maps/mp/mp_chateau.bsp").expect("mp_chateau");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let gate = brush_model(&bsp, "targetname", "gate right");
     let shot = ("VCOD_C1_SHOTS", "mp_chateau_gate_swing.tga");
     if let Some(runs) = door_mid_swing((&fs, &bsp), gate, -160.0, shot) {
@@ -1816,7 +1852,7 @@ fn cod1_vc_shadows_entity_casters_shot() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 1) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
@@ -1913,7 +1949,7 @@ mod uo {
         let data = fs
             .read("maps/mp/mp_uo_stanjel.bsp")
             .expect("UO's mp_uo_stanjel");
-        let bsp = vcod_common::mapworld::load(&data).unwrap();
+        let bsp = vcod_common::bsp::parse(&data).unwrap();
         let (i, (tuft, _)) = vcod_common::bsp::entity_blocks(&bsp.entities)
             .filter_map(|b| Some((vcod_common::props::placement(&b)?, b)))
             .enumerate()

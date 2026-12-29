@@ -151,10 +151,7 @@ mod tests {
 
     #[test]
     fn header_is_centered() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = crate::hud::font::load_font(&fs, 24).unwrap();
+        let f = crate::hud::hudelem::tests::test_font();
         let s = Status {
             gametype: "tdm".into(),
             allies: 1,

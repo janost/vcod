@@ -12,8 +12,8 @@ use wgpu::util::DeviceExt;
 use super::image_buckets::{self, Handle, ImageKey, ImageOwner, Shape};
 use super::tables::{LightingRecord, MaterialRecord, Plain, Table, Tables, table_shader};
 use super::{
-    BundleViews, DEPTH_FORMAT, ImageRule, SkyBox, StageBatch, StageVariant, bundle_layer,
-    depth_bias, image_shape, write_image, write_level,
+    BundleViews, DEPTH_FORMAT, DrawState, ImageRule, SkyBox, StageBatch, StageVariant,
+    bundle_layer, depth_bias, image_shape, write_image, write_level,
 };
 use crate::camera::{Z_FAR, Z_NEAR};
 use crate::sky;
@@ -251,11 +251,11 @@ impl SunUniform {
 /// The blend and depth write of the variants the lit family draws in:
 /// the phong replace and blend sets' opaque and alpha-blended passes.
 /// `None` for an additive variant, which keeps the stage path.
-pub(super) fn variant_state(v: StageVariant) -> Option<(usize, Option<wgpu::BlendState>, bool)> {
+pub(super) fn variant_state(v: StageVariant) -> Option<(Option<wgpu::BlendState>, bool)> {
     Some(match v {
-        StageVariant::Opaque => (0, None, true),
-        StageVariant::Blend => (1, Some(wgpu::BlendState::ALPHA_BLENDING), false),
-        StageVariant::BlendDepthWrite => (2, Some(wgpu::BlendState::ALPHA_BLENDING), true),
+        StageVariant::Opaque => (None, true),
+        StageVariant::Blend => (Some(wgpu::BlendState::ALPHA_BLENDING), false),
+        StageVariant::BlendDepthWrite => (Some(wgpu::BlendState::ALPHA_BLENDING), true),
         _ => return None,
     })
 }
@@ -264,14 +264,14 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(usize, Option<wgpu::Blen
 pub(super) fn lit_state(
     sh: &Material,
     v: StageVariant,
-) -> Option<(usize, Option<wgpu::BlendState>, bool)> {
+) -> Option<(Option<wgpu::BlendState>, bool)> {
     let glass = sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.glass);
-    let (slot, blend, depth_write) = variant_state(v)?;
+    let (blend, depth_write) = variant_state(v)?;
     let blend = match glass {
         true => blend.map(|_| wgpu::BlendState::PREMULTIPLIED_ALPHA_BLENDING),
         false => blend,
     };
-    Some((slot, blend, depth_write))
+    Some((blend, depth_write))
 }
 
 /// Whether a world batch of `sh` on lightmap page `lightmap` draws through
@@ -322,20 +322,26 @@ pub(super) struct LitBind {
     pub lightmap: u32,
     pub entry: LitEntry,
     pub water: bool,
-    /// The draw's polygon offset ([`lit_offset`]), part of its pipeline's key.
-    pub offset: Option<PolygonOffset>,
-}
-
-/// A lit draw's polygon offset: the material's kind when the stage takes
-/// one, `Single` for a stage that takes one off a material naming none.
-pub(super) fn lit_offset(bias: bool, sh: &Material) -> Option<PolygonOffset> {
-    bias.then(|| sh.depth_bias.unwrap_or(PolygonOffset::Single))
+    /// Its pipelines' place ([`Cod2World::pipeline`]); unread with `water`.
+    pub pipe: u16,
+    /// Whether it takes the depth prepass: unblended, depth written, no polygon offset, no alpha
+    /// test, not water. Every other draw keeps LessEqual.
+    pub prepass: bool,
+    /// Whether it writes `floatZ` in the prepass (`Material::floatz`, cod4-client-perf.md 35), and
+    /// alpha tests there. Water stays out: its pipeline reads another vertex stream.
+    pub floatz: Option<bool>,
+    /// Whether `vs_main` waves it as a flag (`M_FLAG`): the one material switch its position reads.
+    pub waves: bool,
 }
 
 /// The lit pipeline's fragment entry.
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LitEntry {
     Main,
+    /// An opaque CoD2 surface, its point lights left to [`Self::Points`].
+    Opaque,
+    /// The additive point lights of an [`Self::Opaque`] draw (cod2-materials.md 9.15).
+    Points,
     Smodel,
     Cod4Model,
     Cod4Water,
@@ -345,6 +351,8 @@ impl LitEntry {
     fn name(self) -> &'static str {
         match self {
             LitEntry::Main => "fs_main",
+            LitEntry::Opaque => "fs_opaque",
+            LitEntry::Points => "fs_points",
             LitEntry::Smodel => "fs_smodel",
             LitEntry::Cod4Model => "fs_cod4_model",
             LitEntry::Cod4Water => "fs_cod4_water",
@@ -389,8 +397,11 @@ impl LitPath {
 /// (`None` reads every switch off the uniforms).
 pub type FsKey = (LitEntry, Option<LitPath>);
 
-/// The pipeline key: variant slot, two-sided, polygon offset, fragment.
-type Key = (usize, bool, Option<PolygonOffset>, FsKey);
+/// A lit draw's pipeline, and the one that draws under EQUAL on the prepass's depth where it can.
+struct LitPipes {
+    plain: wgpu::RenderPipeline,
+    equal: Option<wgpu::RenderPipeline>,
+}
 
 /// A depth prepass pipeline's key: two-sided, and the fragment of the
 /// EQUAL colour pipeline (`None` the depth-only one).
@@ -400,33 +411,19 @@ type PrepassKey = (bool, Option<FsKey>);
 pub(super) struct Cod2World {
     /// Per vertex of the world's vertex buffer, tangent and binormal.
     pub tangent_buf: wgpu::Buffer,
-    pipelines: HashMap<Key, wgpu::RenderPipeline>,
-    /// What each of `pipelines` was made from, for the variants
-    /// [`Self::set_normal_maps`] makes.
-    made: HashMap<Key, MadeKey>,
+    /// By [`LitBind::pipe`], what its pipelines are made from.
+    made: Vec<MadeKey>,
+    pipes: Vec<LitPipes>,
+    /// `pipes` without the normal maps, made on the first switch off.
+    flat_pipes: Vec<LitPipes>,
     /// The map's water materials, when it draws any.
     pub water: Option<super::cod2_water::Waters>,
     /// The map's CoD4 water height maps.
     pub cod4_waters: Vec<Cod4WaterSim>,
-    /// `r_vc_depthprepass`' pipelines for the opaque keys
-    /// ([`Self::takes_prepass`]).
+    /// The depth-only and the point lights' pipelines of `r_vc_depthprepass`.
     prepass: HashMap<PrepassKey, wgpu::RenderPipeline>,
-    /// The prepass's `floatZ` writers by (two-sided, alpha tested)
-    /// ([`Self::takes_floatz`]).
+    /// The prepass's `floatZ` writers by (two-sided, alpha tested).
     floatz: HashMap<(bool, bool), wgpu::RenderPipeline>,
-    /// By material record, its CoD4 material's `floatZ` draw
-    /// (`Material::floatz`).
-    floatz_draws: Vec<Option<bool>>,
-    /// By material record, whether its stage alpha tests (`fs_*`'s discard).
-    alpha_tested: Vec<bool>,
-    /// By material record, whether `vs_main` waves it as a flag
-    /// (`M_FLAG`): the one material switch its position reads.
-    waves: Vec<bool>,
-    /// By material record, a split CoD4 set's switches and alpha test
-    /// ([`LitPath`]); `None` for one drawn unsplit.
-    paths: Vec<Option<(u32, u32)>>,
-    /// By lighting record, its light kind ([`LitPath::light`]).
-    light_kinds: Vec<i8>,
     /// By CoD4 spot or omni light, its row in the tables' `lights`, and
     /// the sun's uniform each row starts from ([`Self::set_light`]).
     light_rows: HashMap<u8, u32>,
@@ -436,13 +433,6 @@ pub(super) struct Cod2World {
     normal_maps: Vec<(u32, MaterialRecord)>,
     /// Whether the uniforms hold their `M_NORMAL`s ([`Self::set_normal_maps`]).
     pub normal_maps_on: bool,
-    /// The shader, layout and target (format, samples), for
-    /// [`Self::set_normal_maps`].
-    base: (
-        wgpu::ShaderModule,
-        wgpu::PipelineLayout,
-        (wgpu::TextureFormat, u32),
-    ),
 }
 
 impl Cod2World {
@@ -526,138 +516,37 @@ impl Cod2World {
             materials.set(i, m);
         }
         self.normal_maps_on = on;
-        if on {
-            return;
-        }
-        let (module, layout, target) = &self.base;
-        let off = |(e, p): FsKey| (e, p.map(LitPath::without_normal_map));
-        let todo: Vec<(Key, MadeKey)> = self
-            .made
-            .iter()
-            .map(|(&(slot, ts, bias, fs), &made)| {
-                (
-                    (slot, ts, bias, off(fs)),
-                    MadeKey {
-                        fs: off(made.fs),
-                        ..made
-                    },
-                )
-            })
-            .filter(|(k, _)| !self.pipelines.contains_key(k))
-            .collect();
-        let mut seen = std::collections::HashSet::new();
-        let fresh: Vec<MadeKey> = todo
-            .iter()
-            .map(|&(_, made)| made)
-            .filter(|m| !shared.pipelines.contains_key(m) && seen.insert(*m))
-            .collect();
-        let built = par_compile(&fresh, |&m| build_made(device, module, layout, *target, m));
-        shared.pipelines.extend(fresh.into_iter().zip(built));
-        for (key, made) in todo {
-            self.pipelines.insert(key, shared.pipelines[&made].clone());
-            self.made.insert(key, made);
-        }
-        let todo: Vec<PrepassKey> = self
-            .prepass
-            .keys()
-            .map(|&(ts, fs)| (ts, fs.map(off)))
-            .filter(|k| !self.prepass.contains_key(k))
-            .collect();
-        let fresh: Vec<PrepassKey> = todo
-            .iter()
-            .filter(|k| !shared.prepass.contains_key(k))
-            .copied()
-            .collect();
-        let built = par_compile(&fresh, |&(ts, fs)| {
-            make_prepass_pipeline(device, module, layout, *target, ts, fs)
-        });
-        shared.prepass.extend(fresh.into_iter().zip(built));
-        for key in todo {
-            self.prepass.insert(key, shared.prepass[&key].clone());
+        if !on && self.flat_pipes.is_empty() {
+            let flat: Vec<MadeKey> = self.made.iter().map(|m| m.without_normal_map()).collect();
+            self.flat_pipes = shared.pipes(device, &flat);
         }
     }
 
-    /// The fragment stage a lit draw of `lit` runs: its entry and, for a
-    /// split CoD4 set, the path its material and group fix
-    /// (`r_vc_normalMaps` 0 drops the normal map).
-    pub fn fs_key(&self, lit: &LitBind) -> FsKey {
-        if lit.water {
-            return (lit.entry, None);
-        }
-        let path = self.paths[lit.material as usize].map(|(flags, test)| {
-            let p = LitPath {
-                flags,
-                test,
-                light: self.light_kinds[lit.lightmap as usize],
-            };
-            if self.normal_maps_on {
-                p
-            } else {
-                p.without_normal_map()
-            }
-        });
-        (lit.entry, path)
-    }
-
-    /// Whether a lit draw of `lit` takes the depth prepass: unblended,
-    /// depth written, no polygon offset, no alpha test, not water. Every
-    /// other draw keeps its pipeline and LessEqual.
-    pub fn takes_prepass(
-        &self,
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
-        lit: &LitBind,
-    ) -> bool {
-        v == StageVariant::Opaque
-            && !bias
-            && !lit.water
-            && lit.entry != LitEntry::Cod4Water
-            && !self.alpha_tested[lit.material as usize]
-            && self
-                .prepass
-                .contains_key(&(two_sided, Some(self.fs_key(lit))))
-    }
-
-    /// Whether a lit draw writes `floatZ` in the prepass (`Material::floatz`,
-    /// cod4-client-perf.md 35), and whether it alpha tests there. Water stays
-    /// out: its pipeline reads another vertex stream.
-    pub fn takes_floatz(&self, v: StageVariant, lit: &LitBind) -> Option<bool> {
-        if v != StageVariant::Opaque || lit.water || lit.entry == LitEntry::Cod4Water {
-            return None;
-        }
-        self.floatz_draws[lit.material as usize]
-    }
-
-    /// The prepass's `floatZ` pipeline for a draw [`Self::takes_floatz`]
-    /// accepted.
+    /// The prepass's `floatZ` pipeline for a draw with [`LitBind::floatz`].
     pub fn floatz_pipeline(&self, two_sided: bool, atest: bool) -> &wgpu::RenderPipeline {
         &self.floatz[&(two_sided, atest)]
     }
 
-    /// Whether material record `material`'s vertices wave as a flag.
-    pub fn waves(&self, material: u32) -> bool {
-        self.waves[material as usize]
+    /// The [`LitEntry::Points`] pipeline, under EQUAL on the depth the draw left.
+    pub fn points_pipeline(&self, two_sided: bool) -> &wgpu::RenderPipeline {
+        &self.prepass[&(two_sided, Some((LitEntry::Points, None)))]
     }
 
-    /// The prepass's depth-only pipeline, or with `lit` its EQUAL colour
-    /// one, for a draw [`Self::takes_prepass`] accepted.
-    pub fn prepass_pipeline(
-        &self,
-        two_sided: bool,
-        lit: Option<&LitBind>,
-    ) -> &wgpu::RenderPipeline {
-        &self.prepass[&(two_sided, lit.map(|l| self.fs_key(l)))]
+    /// The prepass's depth-only pipeline.
+    pub fn prepass_pipeline(&self, two_sided: bool) -> &wgpu::RenderPipeline {
+        &self.prepass[&(two_sided, None)]
     }
 
-    pub fn pipeline(
-        &self,
-        v: StageVariant,
-        two_sided: bool,
-        lit: &LitBind,
-    ) -> &wgpu::RenderPipeline {
-        let (slot, ..) = variant_state(v).expect("lit draws take a lit variant");
-        &self.pipelines[&(slot, two_sided, lit.offset, self.fs_key(lit))]
+    /// `lit`'s pipeline, with `equal` ([`LitBind::prepass`]) the one on the prepass's depth.
+    pub fn pipeline(&self, lit: &LitBind, equal: bool) -> &wgpu::RenderPipeline {
+        let pipes = match self.normal_maps_on {
+            true => &self.pipes[usize::from(lit.pipe)],
+            false => &self.flat_pipes[usize::from(lit.pipe)],
+        };
+        match equal {
+            true => pipes.equal.as_ref().expect("a prepass draw has it"),
+            false => &pipes.plain,
+        }
     }
 }
 
@@ -708,18 +597,16 @@ pub(super) struct Cod2Builder<'a> {
     /// CoD4's `r_picmip_bump` and `r_picmip_spec`.
     picmip: [u32; 2],
     normal_maps: Vec<(u32, MaterialRecord)>,
-    /// By material record, whether its stage alpha tests.
-    alpha_tested: Vec<bool>,
-    /// By material record, [`Cod2World::floatz_draws`].
-    floatz_draws: Vec<Option<bool>>,
-    /// By material record, whether it waves as a flag.
-    waves: Vec<bool>,
-    /// By material record, [`Cod2World::paths`].
+    /// By material record, a split set's switches and alpha test ([`LitPath`]); `None` for one drawn
+    /// unsplit.
     paths: Vec<Option<(u32, u32)>>,
-    /// By lighting record, [`Cod2World::light_kinds`].
+    /// By lighting record, its light kind ([`LitPath::light`]).
     light_kinds: Vec<i8>,
-    /// The pipelines the binds asked for, made at the finish.
-    made: HashMap<Key, MadeKey>,
+    /// Whether a bind writes `floatZ`.
+    floatz: bool,
+    /// [`Cod2World::made`], and each one's place there.
+    made: Vec<MadeKey>,
+    pipe_of: HashMap<MadeKey, u16>,
     /// `VCOD_LIT_SPLIT=0` keeps the one shader with its uniform branches, to
     /// measure against.
     split: bool,
@@ -727,8 +614,7 @@ pub(super) struct Cod2Builder<'a> {
 }
 
 /// What the lit draws make the same on every map, kept across loads: the
-/// shader, the layouts, the constant images and every pipeline made. A load
-/// still keys its own ([`Key`]) and only skips compiling one made before.
+/// shader, the layouts, the constant images and every pipeline made.
 #[derive(Default)]
 pub(super) struct LitShared {
     base: Option<LitBase>,
@@ -754,6 +640,60 @@ struct MadeKey {
     fs: FsKey,
     blend: Option<wgpu::BlendState>,
     depth_write: bool,
+}
+
+impl MadeKey {
+    /// Whether the depth prepass may lay it down: opaque, no polygon offset, not water.
+    fn opaque(&self) -> bool {
+        self.blend.is_none()
+            && self.depth_write
+            && self.offset.is_none()
+            && self.fs.0 != LitEntry::Cod4Water
+    }
+
+    fn without_normal_map(self) -> Self {
+        let (entry, path) = self.fs;
+        MadeKey {
+            fs: (entry, path.map(LitPath::without_normal_map)),
+            ..self
+        }
+    }
+}
+
+impl LitShared {
+    /// `made`'s pipelines in its order, those no load made compiled first.
+    fn pipes(&mut self, device: &wgpu::Device, made: &[MadeKey]) -> Vec<LitPipes> {
+        let base = self.base.as_ref().expect("a builder made it");
+        let mut seen = std::collections::HashSet::new();
+        let fresh: Vec<MadeKey> = made
+            .iter()
+            .filter(|&m| !self.pipelines.contains_key(m) && seen.insert(*m))
+            .copied()
+            .collect();
+        let built = par_compile(&fresh, |&m| build_made(device, base, m));
+        self.pipelines.extend(fresh.into_iter().zip(built));
+        let equal = |m: &MadeKey| m.opaque().then_some((m.two_sided, Some(m.fs)));
+        self.build_prepass(device, made.iter().filter_map(equal));
+        made.iter()
+            .map(|m| LitPipes {
+                plain: self.pipelines[m].clone(),
+                equal: equal(m).map(|k| self.prepass[&k].clone()),
+            })
+            .collect()
+    }
+
+    /// Compiles the prepass pipelines of `keys` no load made.
+    fn build_prepass(&mut self, device: &wgpu::Device, keys: impl Iterator<Item = PrepassKey>) {
+        let base = self.base.as_ref().expect("a builder made it");
+        let mut seen = std::collections::HashSet::new();
+        let fresh: Vec<PrepassKey> = keys
+            .filter(|k| !self.prepass.contains_key(k) && seen.insert(*k))
+            .collect();
+        let built = par_compile(&fresh, |&(two_sided, fs)| {
+            make_prepass_pipeline(device, base, two_sided, fs)
+        });
+        self.prepass.extend(fresh.into_iter().zip(built));
+    }
 }
 
 impl LitBase {
@@ -929,12 +869,11 @@ impl<'a> Cod2Builder<'a> {
             raw_images: HashMap::new(),
             picmip: [0; 2],
             normal_maps: Vec::new(),
-            alpha_tested: Vec::new(),
-            floatz_draws: Vec::new(),
-            waves: Vec::new(),
             paths: Vec::new(),
             light_kinds: Vec::new(),
-            made: HashMap::new(),
+            floatz: false,
+            made: Vec::new(),
+            pipe_of: HashMap::new(),
             split: std::env::var_os("VCOD_LIT_SPLIT").is_none_or(|v| v != "0"),
             shared,
         }
@@ -961,20 +900,9 @@ impl<'a> Cod2Builder<'a> {
         rule: ImageRule,
         sh: &Material,
         lightmap: u16,
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
+        state: DrawState,
     ) -> LitBind {
-        self.bind_in(
-            fs,
-            bundle_views,
-            rule,
-            sh,
-            (lightmap, 0, 0),
-            v,
-            two_sided,
-            bias,
-        )
+        self.bind_in(fs, bundle_views, rule, sh, (lightmap, 0, 0), state)
     }
 
     /// Binds a lit batch [`draws_lit`] accepted. A CoD4 surface's spot or omni
@@ -986,9 +914,7 @@ impl<'a> Cod2Builder<'a> {
         rule: ImageRule,
         sh: &Material,
         (lightmap, probe, light): (u16, u8, u8),
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
+        state: DrawState,
     ) -> LitBind {
         let lit = sh.phong.expect("draws_lit checked");
         let material = self.prepare(fs, bundle_views, rule, sh, lit, LitEntry::Main);
@@ -1004,19 +930,17 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, LitEntry::Main)
+        let opaque = state.variant == StageVariant::Opaque && state.offset.is_none();
+        let entry = match opaque && lit.cod4.is_none() {
+            true => LitEntry::Opaque,
+            false => LitEntry::Main,
+        };
+        self.finish_bind(sh, state, material, lightmap, entry)
     }
 
     /// Binds a water batch of `sh`, which
     /// [`super::cod2_water::draws_water`] accepted.
-    pub fn bind_water(
-        &mut self,
-        fs: &dyn AssetSource,
-        sh: &Material,
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
-    ) -> LitBind {
+    pub fn bind_water(&mut self, fs: &dyn AssetSource, sh: &Material, state: DrawState) -> LitBind {
         let (device, camera_layout) = (self.device, self.camera_layout);
         let keep = &mut self.shared.water;
         let water = self.water.get_or_insert_with(|| {
@@ -1029,14 +953,17 @@ impl<'a> Cod2Builder<'a> {
             fs,
             &self.sun_buf,
             sh,
-            (v, two_sided, lit_offset(bias, sh)),
+            state,
         );
         LitBind {
             material: i,
             lightmap: i,
             entry: LitEntry::Main,
             water: true,
-            offset: lit_offset(bias, sh),
+            pipe: 0,
+            prepass: false,
+            floatz: None,
+            waves: false,
         }
     }
 
@@ -1053,7 +980,7 @@ impl<'a> Cod2Builder<'a> {
         bundle_views: &mut BundleViews,
         rule: ImageRule,
         sh: &Material,
-        facts: (StageVariant, bool, bool),
+        state: DrawState,
     ) -> LitBind {
         let sm = sh.smodel.expect("draws_smodel checked");
         let lit = PhongLit {
@@ -1073,7 +1000,7 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, facts, material, lightmap, LitEntry::Smodel)
+        self.finish_bind(sh, state, material, lightmap, LitEntry::Smodel)
     }
 
     /// Whether the map carries a model lighting volume for
@@ -1092,9 +1019,7 @@ impl<'a> Cod2Builder<'a> {
         rule: ImageRule,
         sh: &Material,
         (probe, light): (u8, u8),
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
+        state: DrawState,
     ) -> LitBind {
         let lit = sh.phong.expect("draws_cod4_model checked");
         let entry = LitEntry::Cod4Model;
@@ -1115,7 +1040,7 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
+        self.finish_bind(sh, state, material, lightmap, entry)
     }
 
     /// Binds a CoD4 water batch of `sh` under reflection probe `probe`,
@@ -1127,9 +1052,7 @@ impl<'a> Cod2Builder<'a> {
         rule: ImageRule,
         sh: &Material,
         probe: u8,
-        v: StageVariant,
-        two_sided: bool,
-        bias: bool,
+        state: DrawState,
     ) -> LitBind {
         let lit = sh.phong.expect("draws_cod4_water checked");
         let entry = LitEntry::Cod4Water;
@@ -1155,7 +1078,7 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
+        self.finish_bind(sh, state, material, lightmap, entry)
     }
 
     /// CoD4 water `name`'s height map in its own image, its `material` still to
@@ -1254,45 +1177,47 @@ impl<'a> Cod2Builder<'a> {
     }
 
     /// The bind of a lit draw of `sh` on material and lighting records
-    /// `material` and `lightmap`, its pipeline made on first use.
+    /// `material` and `lightmap`; [`Self::finish_keeping`] compiles its pipelines.
     fn finish_bind(
         &mut self,
         sh: &Material,
-        (v, two_sided, bias): (StageVariant, bool, bool),
+        state: DrawState,
         material: u32,
         lightmap: u32,
         entry: LitEntry,
     ) -> LitBind {
-        let bind = LitBind {
+        let (blend, depth_write) = lit_state(sh, state.variant).expect("a lit variant");
+        let path = self.paths[material as usize].map(|(flags, test)| LitPath {
+            flags,
+            test,
+            light: self.light_kinds[lightmap as usize],
+        });
+        let made = MadeKey {
+            two_sided: state.two_sided,
+            offset: state.offset,
+            fs: (entry, path),
+            blend,
+            depth_write,
+        };
+        let next = u16::try_from(self.made.len()).expect("a map's pipelines are few");
+        let pipe = *self.pipe_of.entry(made).or_insert(next);
+        if pipe == next {
+            self.made.push(made);
+        }
+        let floatz = sh
+            .floatz
+            .filter(|_| state.variant == StageVariant::Opaque && entry != LitEntry::Cod4Water);
+        self.floatz |= floatz.is_some();
+        LitBind {
             material,
             lightmap,
             entry,
             water: false,
-            offset: lit_offset(bias, sh),
-        };
-        let (slot, blend, depth_write) = lit_state(sh, v).expect("a lit variant");
-        let fs = self.fs_key(&bind);
-        // [`Self::finish_keeping`] compiles every key
-        self.made
-            .entry((slot, two_sided, bind.offset, fs))
-            .or_insert(MadeKey {
-                two_sided,
-                offset: bind.offset,
-                fs,
-                blend,
-                depth_write,
-            });
-        bind
-    }
-
-    /// [`Cod2World::fs_key`] with every map's normal map on.
-    fn fs_key(&self, lit: &LitBind) -> FsKey {
-        let path = self.paths[lit.material as usize].map(|(flags, test)| LitPath {
-            flags,
-            test,
-            light: self.light_kinds[lit.lightmap as usize],
-        });
-        (lit.entry, path)
+            pipe,
+            prepass: made.opaque() && sh.stages.first().is_none_or(|st| st.alpha_func.is_none()),
+            floatz,
+            waves: sh.phong.and_then(|p| p.cod4).is_some_and(|c| c.flag),
+        }
     }
 
     /// `sh`'s material record under `lit` for fragment entry `entry`.
@@ -1309,7 +1234,6 @@ impl<'a> Cod2Builder<'a> {
         match self.material_of.get(&mkey) {
             Some(&i) => i,
             None => {
-                let waves = lit.cod4.is_some_and(|c| c.flag);
                 let mut record = self.material_record(fs, bundle_views, rule, sh, lit);
                 if entry == LitEntry::Smodel && sh.model_light == ModelLight::Ambient {
                     record.uniform.flags[0] |= M_AMBIENT;
@@ -1328,11 +1252,7 @@ impl<'a> Cod2Builder<'a> {
                 if uniform.flags[0] & M_NORMAL != 0 {
                     self.normal_maps.push((i, record));
                 }
-                self.alpha_tested
-                    .push(sh.stages.first().is_some_and(|st| st.alpha_func.is_some()));
-                self.floatz_draws.push(sh.floatz);
-                self.waves.push(waves);
-                debug_assert_eq!(i as usize, self.waves.len() - 1);
+                debug_assert_eq!(i as usize, self.paths.len() - 1);
                 self.material_of.insert(mkey, i);
                 i
             }
@@ -1368,10 +1288,24 @@ impl<'a> Cod2Builder<'a> {
 
     /// [`Self::finish`], with what the next load reuses.
     pub fn finish_keeping(mut self, tangents: &[[[f32; 3]; 2]]) -> (Cod2World, LitShared) {
-        let pipelines = self.lit_pipelines();
-        let prepass = self.prepass_pipelines();
+        let pipes = self.shared.pipes(self.device, &self.made);
+        let opaque = self.made.iter().filter(|m| m.opaque());
+        let keys: Vec<PrepassKey> = opaque
+            .flat_map(|m| {
+                let points = (m.fs.0 == LitEntry::Opaque).then_some((LitEntry::Points, None));
+                [Some(None), points.map(Some)]
+                    .into_iter()
+                    .flatten()
+                    .map(|fs| (m.two_sided, fs))
+            })
+            .collect();
+        self.shared.build_prepass(self.device, keys.iter().copied());
+        let prepass = keys
+            .iter()
+            .map(|k| (*k, self.shared.prepass[k].clone()))
+            .collect();
         // a map with no `floatZ` draw (every CoD2 one) takes no writer
-        let keys: &[(bool, bool)] = match self.floatz_draws.iter().any(Option::is_some) {
+        let keys: &[(bool, bool)] = match self.floatz {
             true => &[(false, false), (false, true), (true, false), (true, true)],
             false => &[],
         };
@@ -1405,78 +1339,19 @@ impl<'a> Cod2Builder<'a> {
                     usage: wgpu::BufferUsages::VERTEX,
                 },
             ),
-            pipelines,
             made: self.made,
+            pipes,
+            flat_pipes: Vec::new(),
             water,
             cod4_waters: self.cod4_waters,
             prepass,
             floatz,
-            alpha_tested: self.alpha_tested,
-            floatz_draws: self.floatz_draws,
-            waves: self.waves,
-            paths: self.paths,
-            light_kinds: self.light_kinds,
             light_rows: self.light_rows,
             sun: self.sun,
             normal_maps: self.normal_maps,
             normal_maps_on: true,
-            base: (self.module.clone(), self.layout.clone(), self.target),
         };
         (world, self.shared)
-    }
-
-    /// The prepass pair of every opaque key the map's draws made (water's
-    /// aside): a depth-only pipeline per sidedness, an EQUAL one per entry.
-    fn prepass_pipelines(&mut self) -> HashMap<PrepassKey, wgpu::RenderPipeline> {
-        let opaque = variant_state(StageVariant::Opaque).expect("lit").0;
-        let mut keys: Vec<PrepassKey> = self
-            .made
-            .keys()
-            .filter(|&&(slot, _, offset, (entry, _))| {
-                slot == opaque && offset.is_none() && entry != LitEntry::Cod4Water
-            })
-            .flat_map(|&(_, two_sided, _, fs)| [(two_sided, None), (two_sided, Some(fs))])
-            .collect();
-        keys.sort_by_key(|&(two_sided, fs)| {
-            let fs = fs.map(|(e, p)| (e.name(), p.map(|p| (p.flags, p.test, p.light))));
-            (two_sided, fs)
-        });
-        keys.dedup();
-        let fresh: Vec<PrepassKey> = keys
-            .iter()
-            .filter(|k| !self.shared.prepass.contains_key(k))
-            .copied()
-            .collect();
-        let (device, module, layout, target) =
-            (self.device, &self.module, &self.layout, self.target);
-        let built = par_compile(&fresh, |&(two_sided, fs)| {
-            make_prepass_pipeline(device, module, layout, target, two_sided, fs)
-        });
-        self.shared.prepass.extend(fresh.into_iter().zip(built));
-        keys.into_iter()
-            .map(|key| (key, self.shared.prepass[&key].clone()))
-            .collect()
-    }
-
-    /// Every lit pipeline the map's binds asked for, those an earlier load
-    /// made taken from it.
-    fn lit_pipelines(&mut self) -> HashMap<Key, wgpu::RenderPipeline> {
-        // one key per variant slot, sidedness, offset and fragment: no
-        // two make the same pipeline
-        let fresh: Vec<MadeKey> = self
-            .made
-            .values()
-            .filter(|m| !self.shared.pipelines.contains_key(m))
-            .copied()
-            .collect();
-        let (device, module, layout, target) =
-            (self.device, &self.module, &self.layout, self.target);
-        let built = par_compile(&fresh, |&m| build_made(device, module, layout, target, m));
-        self.shared.pipelines.extend(fresh.into_iter().zip(built));
-        self.made
-            .iter()
-            .map(|(k, m)| (*k, self.shared.pipelines[m].clone()))
-            .collect()
     }
 
     /// The material record of `sh` under `lit`: its uniform and its four
@@ -1494,12 +1369,8 @@ impl<'a> Cod2Builder<'a> {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
                 | (u32::from(b.clamp.t) * super::STAGE_FLAG_CLAMP_T)
         });
-        let uniform = MaterialUniform::new(
-            &lit,
-            sh.nofog,
-            stage.and_then(|st| st.alpha_func.clone()),
-            clamp,
-        );
+        let uniform =
+            MaterialUniform::new(&lit, sh.nofog, stage.and_then(|st| st.alpha_func), clamp);
         let path = |sem| match sh.texture(sem) {
             Some(ImageRef::Path(p)) => Some(p.clone()),
             _ => None,
@@ -1866,16 +1737,18 @@ fn par_compile<T: Sync>(
 /// The lit pipeline `made` asks for.
 fn build_made(
     device: &wgpu::Device,
-    module: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    target: (wgpu::TextureFormat, u32),
+    LitBase {
+        target,
+        module,
+        layout,
+    }: &LitBase,
     made: MadeKey,
 ) -> wgpu::RenderPipeline {
     make_lit_pipeline(
         device,
         module,
         layout,
-        target,
+        *target,
         made.blend,
         made.depth_write,
         made.two_sided,
@@ -1889,9 +1762,11 @@ fn build_made(
 /// constant, so the depths match bit for bit.
 fn make_prepass_pipeline(
     device: &wgpu::Device,
-    module: &wgpu::ShaderModule,
-    layout: &wgpu::PipelineLayout,
-    target: (wgpu::TextureFormat, u32),
+    LitBase {
+        target,
+        module,
+        layout,
+    }: &LitBase,
     two_sided: bool,
     fs: Option<FsKey>,
 ) -> wgpu::RenderPipeline {
@@ -1900,12 +1775,25 @@ fn make_prepass_pipeline(
         None => (true, wgpu::CompareFunction::LessEqual),
         Some(_) => (false, wgpu::CompareFunction::Equal),
     };
+    let adds = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
     lit_pipeline(
         device,
         module,
         layout,
-        target,
-        None,
+        *target,
+        fs.is_some_and(|(e, _)| e == LitEntry::Points)
+            .then_some(adds),
         depth,
         two_sided,
         fs_entry,
@@ -2202,24 +2090,12 @@ pub(super) mod tests {
     /// The scene target the tests' pipelines draw into.
     const TARGET: (wgpu::TextureFormat, u32) = (super::super::SCENE_FORMAT, 4);
 
-    #[test]
-    fn a_lit_draw_keys_its_polygon_offset_kind() {
-        let with = |o: Option<PolygonOffset>| Material {
-            depth_bias: o,
-            ..Material::from_shader(&vcod_common::shader::Shader::default())
-        };
-        let (single, double) = (
-            with(Some(PolygonOffset::Single)),
-            with(Some(PolygonOffset::Double)),
-        );
-        assert_eq!(lit_offset(true, &single), Some(PolygonOffset::Single));
-        assert_eq!(lit_offset(true, &double), Some(PolygonOffset::Double));
-        assert_eq!(lit_offset(true, &with(None)), Some(PolygonOffset::Single));
-        assert_eq!(lit_offset(false, &double), None);
-        let fs: FsKey = (LitEntry::Main, None);
-        let key = |sh: &Material| -> Key { (0, false, lit_offset(true, sh), fs) };
-        assert_ne!(key(&single), key(&double));
-    }
+    /// Both faces, no polygon offset.
+    const OPAQUE: DrawState = DrawState {
+        variant: StageVariant::Opaque,
+        two_sided: true,
+        offset: None,
+    };
 
     #[test]
     fn weights_sum_to_one_and_favour_up_at_the_centre() {
@@ -2386,7 +2262,7 @@ pub(super) mod tests {
                 blend: None,
                 depth_write: true,
             };
-            build_made(&device, &base.module, &base.layout, TARGET, made);
+            build_made(&device, &base, made);
         };
         build("fs_main unsplit", LitEntry::Main, None);
         build("fs_cod4_model unsplit", LitEntry::Cod4Model, None);
@@ -2416,10 +2292,12 @@ pub(super) mod tests {
         };
         let camera = camera_layout(&device);
         let tables = Tables::new(&device, &queue);
+        eprintln!("LIT_REGS casters");
+        let sun = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
         let tex = super::super::TexSamplers::new(&device, &textures.filter);
-        let vm = super::super::dynamic::create_vm_pass(&device, &tex);
+        let vm = super::super::dynamic::create_vm_pass(&device, &tex, &sun);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
             &queue,
@@ -2430,8 +2308,6 @@ pub(super) mod tests {
             textures,
             wgpu::Face::Back,
         );
-        eprintln!("LIT_REGS casters");
-        let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS end");
     }
 
@@ -2469,28 +2345,46 @@ pub(super) mod tests {
                 detail_scale: [8.0, 8.0],
                 cod4: None,
             }),
-            depth_bias: Some(PolygonOffset::Single),
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        for v in [
+        let mut pipe = 0;
+        for variant in [
             StageVariant::Opaque,
             StageVariant::Blend,
             StageVariant::BlendDepthWrite,
         ] {
             for two_sided in [false, true] {
-                for bias in [false, true] {
-                    assert!(draws_lit(&sh, 0, b.page_count(), v));
-                    let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, v, two_sided, bias);
-                    assert_eq!(
-                        bind,
-                        LitBind {
-                            material: 0,
-                            lightmap: 0,
-                            entry: LitEntry::Main,
-                            water: false,
-                            offset: bias.then_some(PolygonOffset::Single),
-                        }
-                    );
+                for offset in [
+                    None,
+                    Some(PolygonOffset::Range),
+                    Some(PolygonOffset::RangeDouble),
+                ] {
+                    assert!(draws_lit(&sh, 0, b.page_count(), variant));
+                    let state = DrawState {
+                        variant,
+                        two_sided,
+                        offset,
+                    };
+                    let opaque = variant == StageVariant::Opaque && offset.is_none();
+                    let want = LitBind {
+                        material: 0,
+                        lightmap: 0,
+                        entry: match opaque {
+                            true => LitEntry::Opaque,
+                            false => LitEntry::Main,
+                        },
+                        water: false,
+                        pipe,
+                        prepass: opaque,
+                        floatz: None,
+                        waves: false,
+                    };
+                    // a state asked for again takes the pipeline it has
+                    for _ in 0..2 {
+                        let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, state);
+                        assert_eq!(bind, want);
+                    }
+                    pipe += 1;
                 }
             }
         }
@@ -2502,7 +2396,7 @@ pub(super) mod tests {
             StageVariant::AdditiveFixed
         ));
         let world = b.finish(&tangent_stream(&bsp, 3));
-        assert_eq!(world.pipelines.len(), 12);
+        assert_eq!(world.pipes.len(), usize::from(pipe));
 
         let faces: Vec<Image> = (0..6)
             .map(|_| Image {
@@ -2560,8 +2454,7 @@ pub(super) mod tests {
                 floatz,
                 ..Material::from_shader(&vcod_common::shader::Shader::default())
             };
-            let v = StageVariant::Opaque;
-            b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, v, false, false);
+            b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
             b.finish(&tangent_stream(&bsp, 3)).floatz.len()
         };
         assert_eq!(writers(None), 0);
@@ -2782,16 +2675,7 @@ pub(super) mod tests {
             }),
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = b.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
         let tangents = tangent_stream(&bsp, 3);
         let world = b.finish(&tangents);
         let rec = lit_records(&device, &queue, &mut tables);
@@ -2817,11 +2701,13 @@ pub(super) mod tests {
             bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
             let cam = camera_group(&device, &queue, &camera, &bytes);
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_pipeline(world.pipeline(&bind, false));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                pass.draw(0..3, rec(&bind));
+                pass.set_pipeline(world.points_pipeline(true));
                 pass.draw(0..3, rec(&bind));
             })
         };
@@ -2960,16 +2846,7 @@ pub(super) mod tests {
             ],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = b.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bind = b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
         let world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
@@ -2996,7 +2873,7 @@ pub(super) mod tests {
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
         let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+            pass.set_pipeline(world.pipeline(&bind, false));
             pass.set_bind_group(0, &cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3115,16 +2992,7 @@ pub(super) mod tests {
             ],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = builder.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bind = builder.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
         let world = builder.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
         let vcolor = [255u8, 204, 255, 255];
@@ -3151,7 +3019,7 @@ pub(super) mod tests {
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
         let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+            pass.set_pipeline(world.pipeline(&bind, false));
             pass.set_bind_group(0, &cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3198,13 +3066,15 @@ pub(super) mod tests {
         }
     }
 
-    /// Technique 9, `lm_sm_sun_r0c0_sm3.hlsl` (cod4-world.md 3.6). At the
-    /// shadow's edge half the taps fall in it.
+    /// Techniques 9 and 11, `lm_hsm_sun_r0c0_sm3.hlsl` and `lm_hsm_spot_r0c0_sm3.hlsl`
+    /// (cod4-world.md 3.6.2). At the shadow's edge part of the taps fall in it.
     #[test]
-    fn cod4_floor_takes_the_sun_shadow_map_as_the_hlsl_does() {
+    fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
         use crate::cod4_sunshadow::SunShadowPass;
         use vcod_cod4::sunshadow::{self, PARTITION, View};
-        use vcod_common::mapworld::{MapSun, Model, SunCaster, TriangleSoup};
+        use vcod_common::mapworld::{
+            MapSun, Model, ModelLightSource, SpotCasters, SunCaster, TriangleSoup,
+        };
         use vcod_common::material::{Cod4Light, Cod4Lit};
         let Some((device, queue)) = headless() else {
             eprintln!("no adapter; skipped");
@@ -3241,7 +3111,26 @@ pub(super) mod tests {
         });
         let mut verts = quad(-512.0, 512.0, 0.0).to_vec();
         verts.extend(quad(-512.0, 0.0, 32.0));
+        let spot = ModelLightSource {
+            spot: true,
+            can_shadow: true,
+            origin: [38.4, 0.0, 160.0],
+            inv_radius: 1.0 / 400.0,
+            colour: [1.0; 3],
+            dir: [0.0, 0.0, 1.0],
+            spot_factors: [2.5, -1.75, 0.0],
+            attenuation: vec![[255; 4]; 32],
+        };
         let bsp = MapWorld {
+            model_lights: vec![None, None, Some(spot.clone())],
+            spot_casters: vec![
+                SpotCasters::default(),
+                SpotCasters::default(),
+                SpotCasters {
+                    soups: vec![1],
+                    static_lods: Vec::new(),
+                },
+            ],
             lightmap_basis: vec![LightmapBasis {
                 coeffs: [
                     [0, 0, 0, 130].repeat(512 * 512),
@@ -3303,16 +3192,9 @@ pub(super) mod tests {
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
-        let bind = builder.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let [bind, spot_bind] = [1u8, 2].map(|light| {
+            builder.bind_in(&fs, &mut views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE)
+        });
         let world = builder.finish(&tangent_stream(&bsp, verts.len()));
         let rec = lit_records(&device, &queue, &mut tables);
         let vbuf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -3345,6 +3227,11 @@ pub(super) mod tests {
             crate::camera::Z_NEAR,
             60000.0,
         );
+        // A card blends a compare's four tests in its own steps, on Apple's 1/32 off the exact mix.
+        let slack = |vis: f32, full: f32| match vis {
+            0.0 | 1.0 => 2.0,
+            _ => 2.0 + 0.04 * full,
+        };
         let mut seen = Vec::new();
         for at_x in [-60.0f32, 40.0, -16.55] {
             let at = glam::Vec3::new(at_x, 0.0, 0.0);
@@ -3361,6 +3248,16 @@ pub(super) mod tests {
                 (None, &cf),
                 (view_proj, eye, fwd, crate::camera::Z_NEAR),
                 to_sun,
+                &Default::default(),
+            );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
                 &Default::default(),
             );
             // the atlas as written, whole (a depth copy takes no part): the
@@ -3414,6 +3311,16 @@ pub(super) mod tests {
                 to_sun,
                 &Default::default(),
             );
+            pass.encode_spot(
+                &device,
+                &queue,
+                &mut enc,
+                Some((&casters, &vbuf)),
+                (None, &cf),
+                (&bsp.model_lights, &[false, false, true]),
+                (eye, fwd, 1.0),
+                &Default::default(),
+            );
             assert_eq!(pass.sun_redraws(), redraws, "a still view redrew");
             let first = atlas;
             let width = PARTITION + crate::cod4_spotshadow::TILE;
@@ -3452,22 +3359,22 @@ pub(super) mod tests {
                 bytemuck::cast_slice(&readback.slice(..).get_mapped_range().unwrap()).to_vec();
             assert!(first == atlas, "the cached atlas differs");
 
-            let cam = camera_group_sun(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(view_proj, eye, None),
-                Some(&pass),
-            );
-            let px = centre_texel(&device, &queue, |p| {
-                p.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
-                p.set_bind_group(0, &cam, &[]);
-                p.set_bind_group(1, &tables.group, &[]);
-                p.set_vertex_buffer(0, vbuf.slice(..));
-                p.set_vertex_buffer(1, world.tangent_buf.slice(..));
-                p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
-                p.draw_indexed(0..6, 0, rec(&bind));
+            let [open, shadowed] = [None, Some(&pass)].map(|maps| {
+                let bytes = camera_bytes(view_proj, eye, None);
+                camera_group_sun(&device, &queue, &camera, &bytes, maps)
             });
+            let floor = |cam: &wgpu::BindGroup, bind: &LitBind| {
+                centre_texel(&device, &queue, |p| {
+                    p.set_pipeline(world.pipeline(bind, false));
+                    p.set_bind_group(0, cam, &[]);
+                    p.set_bind_group(1, &tables.group, &[]);
+                    p.set_vertex_buffer(0, vbuf.slice(..));
+                    p.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                    p.set_index_buffer(ibuf.slice(..), wgpu::IndexFormat::Uint32);
+                    p.draw_indexed(0..6, 0, rec(bind));
+                })
+            };
+            let px = floor(&shadowed, &bind);
 
             // the centre texel's floor point, clip (0.125, -0.125)
             let inv = view_proj.inverse();
@@ -3487,18 +3394,45 @@ pub(super) mod tests {
             );
             let s = sh.lookup * p.extend(1.0);
             let vis = sunshadow::visibility(&sh, s, 1.0, |x, y| atlas[(y * width + x) as usize]);
-            let want = vis * 0.5 * to_sun.z * 255.0;
+            let full = 0.5 * to_sun.z * 255.0;
+            let want = vis * full;
             eprintln!("floor at {p}: lookup {s}, visibility {vis}, got {px:?}, want {want}");
             assert!(s.w < 0.75, "the near partition alone: {s}");
             for k in 0..3 {
-                assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
+                let off = (f32::from(px[k]) - want).abs();
+                assert!(off <= slack(vis, full), "{px:?} vs {want}");
             }
-            seen.push(vis);
+            // technique 11's: the same test on the light's tile of its own map
+            let v = crate::cod4_spotshadow::light_view(&spot, 0);
+            let s = v.lookup * p.extend(1.0);
+            let [a, b, c, d] = crate::cod4_spotshadow::PIXEL_ADJUST;
+            let (xy, zw) = (glam::Vec2::new(a, b), glam::Vec2::new(c, d));
+            let spot_vis = sunshadow::pcf(
+                s.truncate().truncate() / s.w,
+                s.z * v.inv_far,
+                [xy, -xy, zw, -zw],
+                glam::Vec2::new(512.0, 2048.0),
+                |x, y| atlas[(y * width + PARTITION + x) as usize],
+            );
+            let (lit, px) = (floor(&open, &spot_bind), floor(&shadowed, &spot_bind));
+            eprintln!("the spot's visibility {spot_vis}, got {px:?} of {lit:?}");
+            assert!(lit[0] > 100, "{lit:?}");
+            for k in 0..3 {
+                let full = f32::from(lit[k]);
+                let off = (f32::from(px[k]) - spot_vis * full).abs();
+                assert!(
+                    off <= slack(spot_vis, full),
+                    "{px:?} vs {spot_vis} of {full}"
+                );
+            }
+            seen.push([vis, spot_vis]);
         }
         // the slab shades its side of the floor and leaves the other lit,
-        // and the taps part on its edge
-        assert_eq!(&seen[..2], &[0.0, 1.0]);
-        assert!(seen[2] > 0.0 && seen[2] < 1.0, "{seen:?}");
+        // and the taps part on its edge, between the quarters point taps give
+        assert_eq!(&seen[..2], &[[0.0; 2], [1.0; 2]]);
+        for part in seen[2].map(|vis| vis * 4.0) {
+            assert!((part - part.round()).abs() > 0.3, "{seen:?}");
+        }
     }
 
     /// Techniques 12 (omni), 10 (spot), 8 (sun) and 7 (none) against
@@ -3592,16 +3526,7 @@ pub(super) mod tests {
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
         let binds = [0u8, 1, 2, 3].map(|light| {
-            builder.bind_in(
-                &fs,
-                &mut views,
-                ImageRule::FULL,
-                &sh,
-                (0, 0, light),
-                StageVariant::Opaque,
-                true,
-                false,
-            )
+            builder.bind_in(&fs, &mut views, ImageRule::FULL, &sh, (0, 0, light), OPAQUE)
         });
         let world = builder.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
@@ -3678,7 +3603,7 @@ pub(super) mod tests {
         ];
         for (bind, want) in binds.iter().zip(wants) {
             let px = centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, bind));
+                pass.set_pipeline(world.pipeline(bind, false));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3842,81 +3767,28 @@ pub(super) mod tests {
         phong.cod4.as_mut().unwrap().glass = true;
         assert!(draws_cod4_model(&lit, StageVariant::Opaque));
         assert!(!draws_lit(&lit, 0, 1, StageVariant::Opaque));
-        let bl = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &lit,
-            (0, 1),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
-        let ba = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &amb,
-            (0, 1),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
-        let bo = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &lit,
-            (0, 2),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
-        let bs = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &lit,
-            (0, 3),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bl = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 1), OPAQUE);
+        let ba = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &amb, (0, 1), OPAQUE);
+        let bo = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 2), OPAQUE);
+        let bs = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 3), OPAQUE);
         let bp = b.bind_cod4_model(
             &fs,
             &mut views,
             ImageRule::FULL,
             &pane,
             (0, 1),
-            StageVariant::Blend,
-            true,
-            false,
+            DrawState {
+                variant: StageVariant::Blend,
+                ..OPAQUE
+            },
         );
         // the ambient set keeps the sun whatever its batch's light
-        let bao = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &amb,
-            (0, 2),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bao = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &amb, (0, 2), OPAQUE);
         assert_eq!(bao.lightmap, ba.lightmap);
         assert_ne!(bo.lightmap, bl.lightmap);
         // index 0 is no primary light at all (technique 7), the sun's own
         // group not
-        let bn0 = b.bind_cod4_model(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &lit,
-            (0, 0),
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bn0 = b.bind_cod4_model(&fs, &mut views, ImageRule::FULL, &lit, (0, 0), OPAQUE);
         assert_ne!(bn0.lightmap, bl.lightmap);
         assert_eq!((bl.entry, bl.lightmap), (LitEntry::Cod4Model, ba.lightmap));
         let (t, bn) = (
@@ -3956,9 +3828,9 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let shade_as = |v: StageVariant, bind: LitBind| {
+        let shade = |bind: LitBind| {
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(v, true, &bind));
+                pass.set_pipeline(world.pipeline(&bind, false));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -3966,7 +3838,6 @@ pub(super) mod tests {
                 pass.draw(0..3, rec(&bind));
             })
         };
-        let shade = |bind: LitBind| shade_as(StageVariant::Opaque, bind);
 
         // the HLSL by hand: the volume's linear filter in texels, centres
         // at i + 0.5, the block from x 4
@@ -4020,7 +3891,7 @@ pub(super) mod tests {
         };
         let want = shaded(1.0);
         // clear glass keeps its reflection whole (cod4-world.md 8.1)
-        let (pane, clear) = (shade_as(StageVariant::Blend, bp), shaded(unit(clear[3])));
+        let (pane, clear) = (shade(bp), shaded(unit(clear[3])));
         for k in 0..3 {
             assert!(
                 (f32::from(pane[k]) - clear[k]).abs() <= 3.0,
@@ -4186,30 +4057,12 @@ pub(super) mod tests {
         assert!(draws_cod4_water(&sh, StageVariant::Opaque));
         assert!(!draws_cod4_model(&sh, StageVariant::Opaque));
         assert!(!draws_lit(&sh, 0, 1, StageVariant::Opaque));
-        let bind = b.bind_cod4_water(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let bind = b.bind_cod4_water(&fs, &mut views, ImageRule::FULL, &sh, 0, OPAQUE);
         let sim = Material {
             name: "sim".into(),
             ..sh.clone()
         };
-        let sim_bind = b.bind_cod4_water(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sim,
-            0,
-            StageVariant::Opaque,
-            true,
-            false,
-        );
+        let sim_bind = b.bind_cod4_water(&fs, &mut views, ImageRule::FULL, &sim, 0, OPAQUE);
         assert_ne!(sim_bind.material, bind.material);
         let mut world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
@@ -4240,7 +4093,7 @@ pub(super) mod tests {
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
         let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+            pass.set_pipeline(world.pipeline(&bind, false));
             pass.set_bind_group(0, &cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -4384,13 +4237,7 @@ pub(super) mod tests {
         };
         assert!(draws_smodel(&sh, StageVariant::Opaque));
         assert!(!draws_smodel(&sh, StageVariant::AdditiveFixed));
-        let bind = b.bind_smodel(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &sh,
-            (StageVariant::Opaque, true, false),
-        );
+        let bind = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &sh, OPAQUE);
         assert_eq!(bind.entry, LitEntry::Smodel);
         // `ambient_*`: the corners' mean and the whole sun, whatever the normal
         let ambient = Material {
@@ -4402,8 +4249,7 @@ pub(super) mod tests {
             }),
             ..sh.clone()
         };
-        let facts = (StageVariant::Opaque, true, false);
-        let ambient = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &ambient, facts);
+        let ambient = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &ambient, OPAQUE);
         // a prop's frame: normal up, tangent along +x turned 30 degrees
         // about z, binormal across it
         let (t, bn) = (
@@ -4438,7 +4284,7 @@ pub(super) mod tests {
         );
         let [px, ambient_px] = [bind, ambient].map(|bind| {
             centre_texel(&device, &queue, |pass| {
-                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_pipeline(world.pipeline(&bind, false));
                 pass.set_bind_group(0, &cam, &[]);
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -4583,7 +4429,7 @@ pub(super) mod tests {
                 continue;
             }
             lightmapped += usize::from(s.index_count);
-            let v = super::super::stage_draw_facts(sh, 0).unwrap().0;
+            let v = super::super::stage_draw_facts(sh, 0).unwrap().variant;
             if draws_lit(sh, s.lightmap, bsp.lightmap_basis.len(), v) {
                 lit += usize::from(s.index_count);
             }
@@ -4676,28 +4522,17 @@ pub(super) mod tests {
         let layer = compiled("lmap_a", [0x0812_9965, 0x0000_0014], 8);
         let decal = compiled("vertcol_mul", [0x2812_8931, 0x0000_0014], 11);
         let facts = |sh: &Material| super::super::stage_draw_facts(sh, 0).unwrap();
-        assert_eq!(facts(&base).0, StageVariant::Opaque);
-        assert_eq!(facts(&layer).0, StageVariant::Blend);
+        assert_eq!(facts(&base).variant, StageVariant::Opaque);
+        assert_eq!(facts(&layer).variant, StageVariant::Blend);
         assert!(layer.phong.is_some_and(|p| p.alpha));
-        assert_eq!(facts(&decal).0, StageVariant::Multiply);
+        assert_eq!(facts(&decal).variant, StageVariant::Multiply);
         assert!(base.sort < layer.sort && layer.sort < decal.sort);
 
         let mut tables = Tables::new(&device, &queue);
         let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-        let base_bind = b.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &base,
-            0,
-            StageVariant::Opaque,
-            false,
-            false,
-        );
-        let (v, two, bias) = facts(&layer);
-        assert!(draws_lit(&layer, 0, b.page_count(), v));
-        let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, v, two, bias);
-        let lit_layer_key = (v, two, bias);
+        let base_bind = b.bind(&fs, &mut views, ImageRule::FULL, &base, 0, facts(&base));
+        assert!(draws_lit(&layer, 0, b.page_count(), facts(&layer).variant));
+        let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, facts(&layer));
         let world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
 
@@ -4720,8 +4555,8 @@ pub(super) mod tests {
         };
         let lm_sampler = device.create_sampler(&Default::default());
         let decal_stages = [0, 1].map(|si| {
-            let (dv, dtwo, dbias) = super::super::stage_draw_facts(&decal, si).unwrap();
-            let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
+            let state = super::super::stage_draw_facts(&decal, si).unwrap();
+            let (fs_entry, blend, depth_write) = super::super::stage_variant_state(state.variant);
             let decal_pipeline = super::super::scene_pipeline(
                 &device,
                 &shader,
@@ -4729,16 +4564,12 @@ pub(super) mod tests {
                 "test multiply",
                 &layout,
                 ("vs_stage", fs_entry),
-                if dbias {
-                    depth_bias(decal.depth_bias.unwrap())
-                } else {
-                    Default::default()
-                },
+                state.offset.map_or_else(Default::default, depth_bias),
                 false,
                 blend,
                 depth_write,
                 wgpu::CompareFunction::LessEqual,
-                (!dtwo).then_some(wgpu::Face::Back),
+                (!state.two_sided).then_some(wgpu::Face::Back),
             );
             let params = super::super::stage_params(&decal, si, 0.0).unwrap();
             let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
@@ -4764,12 +4595,12 @@ pub(super) mod tests {
             (decal_pipeline, mat_bg, stage_bg)
         });
 
-        let tri = |rgba: [u8; 4]| {
+        let tri = |z: f32, rgba: [u8; 4]| {
             let verts: Vec<vcod_common::mapworld::DrawVert> =
                 // clockwise on screen: the map's front face
                 [[-1.0, -1.0], [-1.0, 3.0], [3.0, -1.0]]
                     .map(|[x, y]| vcod_common::mapworld::DrawVert {
-                        pos: [x, y, 0.5],
+                        pos: [x, y, z],
                         uv: [0.5, 0.5],
                         lm_uv: [0.5, 0.5],
                         normal: [0.0, 0.0, 1.0],
@@ -4789,12 +4620,23 @@ pub(super) mod tests {
             let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
             camera_group(&device, &queue, &camera, &bytes)
         });
+        // at half its radius over the middle: falloff 0.5
+        let lamp = {
+            let light = SceneLight {
+                origin: glam::Vec3::new(0.0, 0.0, 50.5),
+                color: glam::Vec3::splat(0.2),
+                intensity: 100.0,
+            };
+            let points = crate::cod2_light::point_lights(&[], &[light]);
+            let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, None);
+            bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+            camera_group(&device, &queue, &camera, &bytes)
+        };
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
                         cam: &wgpu::BindGroup,
-                        key: (StageVariant, bool, bool),
                         bind: LitBind,
                         vbuf: &wgpu::Buffer| {
-            pass.set_pipeline(world.pipeline(key.0, key.1, &bind));
+            pass.set_pipeline(world.pipeline(&bind, false));
             pass.set_bind_group(0, cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
@@ -4809,34 +4651,42 @@ pub(super) mod tests {
                 );
             }
         };
-        let red = tri([255, 0, 0, 255]);
-        let base_key = (StageVariant::Opaque, false, false);
+        let red = tri(0.5, [255, 0, 0, 255]);
+        // half a polygon offset 1 behind the wall (cod2-materials.md 3.1)
+        let behind = 0.5 + 0.5 / 65536.0;
         // the layer's own colour is green; its vertex alpha is its weight
         for (a, want) in [
             (0u8, [200.0, 0.0, 0.0]),
             (255, [0.0, 200.0, 0.0]),
             (102, [120.0, 80.0, 0.0]),
         ] {
-            let green = tri([0, 255, 0, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, &cam, base_key, base_bind, &red);
-                lit_draw(pass, &cam, lit_layer_key, layer_bind, &green);
-            });
-            close(px, want);
+            let green = tri(behind, [0, 255, 0, a]);
+            // a light adds 25.5 to the base whatever the layer hides of it
+            let under_lamp = [want[0] + 25.5, want[1] + f32::from(a) * 0.1, 0.0];
+            for (cam, want) in [(&cam, want), (&lamp, under_lamp)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_bind, &red);
+                    lit_draw(pass, cam, layer_bind, &green);
+                    pass.set_pipeline(world.points_pipeline(false));
+                    pass.set_vertex_buffer(0, red.slice(..));
+                    pass.draw(0..3, rec(&base_bind));
+                });
+                close(px, want);
+            }
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
-        let grey = tri([255; 4]);
+        let grey = tri(0.5, [255; 4]);
         for (a, want) in [
             (0u8, [200.0, 200.0, 200.0]),
             (255, [100.4, 50.2, 200.0]),
             (128, [150.0, 125.1, 200.0]),
         ] {
-            let stain = tri([128, 64, 255, a]);
+            let stain = tri(behind, [128, 64, 255, a]);
             // in fog the wall is multiplied first and fogged after
             let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
             for (cam, want) in [(&cam, want), (&fogged, hazy)] {
                 let px = centre_texel(&device, &queue, |pass| {
-                    lit_draw(pass, cam, base_key, base_bind, &grey);
+                    lit_draw(pass, cam, base_bind, &grey);
                     for (pipeline, mat_bg, stage_bg) in &decal_stages {
                         pass.set_pipeline(pipeline);
                         pass.set_bind_group(0, cam, &[]);
@@ -4887,17 +4737,8 @@ pub(super) mod tests {
 
         let mut tables = Tables::new(&device, &queue);
         let mut b = Cod2Builder::new(&device, &queue, &mut tables, TARGET, &camera, &bsp);
-        let key = (StageVariant::Opaque, false, false);
-        let lit_bind = b.bind(
-            &fs,
-            &mut views,
-            ImageRule::FULL,
-            &lit,
-            0,
-            key.0,
-            key.1,
-            key.2,
-        );
+        let state = super::super::stage_draw_facts(&lit, 0).unwrap();
+        let lit_bind = b.bind(&fs, &mut views, ImageRule::FULL, &lit, 0, state);
         let world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
 
@@ -4912,8 +4753,9 @@ pub(super) mod tests {
             bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
             immediate_size: 0,
         });
-        let (fs_entry, blend, depth_write) =
-            super::super::stage_variant_state(super::super::stage_draw_facts(&stage, 0).unwrap().0);
+        let (fs_entry, blend, depth_write) = super::super::stage_variant_state(
+            super::super::stage_draw_facts(&stage, 0).unwrap().variant,
+        );
         let pipeline = super::super::scene_pipeline(
             &device,
             &shader,
@@ -5005,7 +4847,7 @@ pub(super) mod tests {
         // lit: white under every coefficient 200
         let white_tri = tri([255; 4]);
         let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(key.0, key.1, &lit_bind));
+            pass.set_pipeline(world.pipeline(&lit_bind, false));
             pass.set_bind_group(0, &cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, white_tri.slice(..));
@@ -5056,7 +4898,7 @@ pub(super) mod tests {
             [0, 1, 2].map(|k| want[k] + [0.5, 0.5, 0.45][k] * 255.0 * (1.0 - keep)),
         );
         let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(key.0, key.1, &lit_bind));
+            pass.set_pipeline(world.pipeline(&lit_bind, false));
             pass.set_bind_group(0, &cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, white_tri.slice(..));

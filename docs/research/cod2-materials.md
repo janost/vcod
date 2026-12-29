@@ -278,6 +278,28 @@ tables (VERIFIED, tables read):
   bits (INFERRED, the `& 0x30` test on the material's byte 0x30 in
   `RB_RenderDrawSurfList` 0x000d5630).
 
+### 3.1 The polygon offset
+
+- With `n` the field (1 or 2), `gfx_d3d_mp_x86_s.dll` sets
+  `D3DRS_SLOPESCALEDEPTHBIAS` (0xaf) to `n * r_polygonOffsetScale` and
+  `D3DRS_DEPTHBIAS` (0xc3) to `n * r_polygonOffsetBias / 65536` (the float at
+  0x1019be38; 0x1003d261..0x1003d347). Both dvars default to -1, in -4 to 4 and
+  -16 to 16 (0x1000ad6a, 0x1000ad8e). On a card without the slope state the
+  depth bias counts twice and nothing scales (0x1003d2e8). VERIFIED (the
+  disassembly).
+- 1.7 does the same (0x632db0, called at 0x632374 and 0x632f41;
+  `r_polygonOffsetScale` at 0x62a58e and `r_polygonOffsetBias` at 0x62a5d7,
+  both -1 (0x70ad40); 1/65536 at 0x70b408). Its field 3 is the shadow maps'
+  (cod4-world.md 3.6.2). VERIFIED (the disassembly).
+- So the bias is a share of the whole depth range: at a near plane of 4 it
+  pulls a decal 3.8 units nearer at 1000 units and 15 at 2000. CoD1's
+  `glPolygonOffset(-1, -2)` counts units of the depth buffer, 1/128 of it.
+  vcod drew CoD2's and CoD4's with that pair until it had
+  `PolygonOffset::Range`; on mp_carentan the edge under a roof's ridge showed
+  through the decal, and shadows on shutters were missing. Against retail's
+  shots the mean difference fell at ten spots of the 18 and rose at none.
+  VERIFIED (retail's shots).
+
 ## 4. Technique sets
 
 Grammar, read off the parser in 0x0010413a (INFERRED); all 77 stock dx9
@@ -1000,7 +1022,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   (VERIFIED, `objective.techset`). So an `objective` material on a static
   model draws nothing: the static model types 12 and 15 find no
   technique and retail skips the draw (INFERRED, 4.1). vcod leaves those
-  surfaces out of the props (`props::SkinDraw::skip`) rather than draw
+  surfaces out of the props (`props::SkinLight::Skip`) rather than draw
   the compiled stage, the colour map added.
 - Not drawn: `CG_General`'s locked lighting origin (`eFlags` 0x400). The
   dynamic shadow on the sun is 9.8's.
@@ -1579,6 +1601,14 @@ vcod's port.
   (VERIFIED, the disassembly; the Mac's `RB_BlendSavedScreenCmd` 0x000d968e
   builds the same colour byte-swapped). So CoD2's screen blend is CoD1's
   capture and blend (cod2-hud.md 16) through this material.
+- The two times are the drawn server time, where 1.1 takes the wall clock: the
+  command reads 0x10981bb8 (0x100311b0), which only the begin-view command
+  writes (0x1003268e), off the refdef's time, `cg.time` (Mac 0x1cefca,
+  `cg + 0x285b8`). VERIFIED (the stores). So a demo held by `cl_freezeDemo`
+  blends at 0.99 and greys and doubles a little more each frame, and under
+  `cl_avidemo 20` each picture keeps 0.56 of the last. Retail's running
+  pictures of the stock shock have vcod's colours to 0.2 of a level. VERIFIED
+  (window grabs of the running demo).
 - `shell_shock.hlsl`: the feedback times the vertex colour, its rgb
   `lerp(c, dot(c, (0.299, 0.587, 0.114)), 0.25)`, alpha the vertex
   alpha; the `shellshock` material blends SrcAlpha, InvSrcAlpha (VERIFIED,
@@ -1919,9 +1949,15 @@ fallback; only the visible ones log a warning (9.13). The rest:
   alpha and draws each list with its set's `l_point*` technique, after the
   scene and the sun, before the emissive surfaces. VERIFIED (the
   decompilation).
-- `additive_fogged.sm` blends `InvDestAlpha, One` and an opaque surface writes
-  alpha 1, so each light adds once to a pixel, on the first surface drawn
-  there. VERIFIED (the statemap).
+- `additive_fogged.sm` blends `InvDestAlpha, One` and masks alpha out
+  (`colorWrite Enable, Disable`), so the cleared alpha stays 0 and every
+  layer of a pixel adds its light: the ground keeps its own under a blended
+  layer. VERIFIED (the statemap; the ground under `v_dec_mudtrack` in a
+  capture).
+- The colour goes in as floats: `Light::Update` (Mac 0xa2bc8) takes
+  `UpdateRGB`'s, which only a particle's byte store clamps. `heavy_view`'s
+  light, (1, 0.714, 0.62) by 1.307, adds 1.33 times the red to green that a
+  light cut at 1 adds. VERIFIED (the decompilation, a capture).
 - `lib/light_point.hlsl`: the colour map (plus the detail map) times the vertex
   colour, times `lightColor * max(0, N.L)`, times the falloff at `distance /
   radius`. No technique sets `USE_SPECULAR`. VERIFIED.
@@ -1932,10 +1968,12 @@ fallback; only the visible ones log a warning (9.13). The rest:
   unlit, sky and water sets none. VERIFIED (the technique sets).
 
 vcod sums the lights in the lit shaders (`cod2_point.wgsl`,
-`cod2_light::point_lights`), on the world, static models, entities and the
-view weapon. Where it differs: a decal takes the light in place of the
-surface under it, a script model of an `ambient_*` set takes none, and of
-more than four effect lights the nearest four count.
+`cod2_light::point_lights`), on blended world layers, static models,
+entities and the view weapon. The opaque world takes them in one additive
+pass past the decals (`fs_points`), so a layer on it hides none. Where it
+differs: a decal on a static model takes the light in place of the model, a
+script model of an `ambient_*` set takes none, and of more than four effect
+lights the nearest four count.
 
 ## 10. Images
 

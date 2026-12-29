@@ -290,7 +290,7 @@ impl Canvas<'_> {
         let r = &gun.reticle;
         if r.overlay.is_some() {
             if let Some(img) = self.overlay_image(r) {
-                self.scope(r.overlay_size, [1.0; 4], &img);
+                self.scope([0.0; 2], r.overlay_size, [1.0; 4], &img);
             }
             return;
         }
@@ -311,7 +311,7 @@ impl Canvas<'_> {
             return 1.0;
         };
         if let Some(img) = self.overlay_image(r) {
-            self.scope(r.overlay_size, [1.0, 1.0, 1.0, zoom], &img);
+            self.scope(aim_point(v), r.overlay_size, [1.0, 1.0, 1.0, zoom], &img);
         }
         1.0 - zoom
     }
@@ -404,26 +404,17 @@ impl Canvas<'_> {
         let (left, w) = self.sp.axis(0, x, size, 2);
         let (top, h) = self.sp.axis(1, y, size, 2);
         let mid = [left + 0.5 * w, top + 0.5 * h];
-        let (sin, cos) = turn.to_radians().sin_cos();
-        let at = |sx: f32, sy: f32| {
-            let (dx, dy) = (sx * 0.5 * w, sy * 0.5 * h);
-            [mid[0] + dx * cos - dy * sin, mid[1] + dx * sin + dy * cos]
-        };
-        self.quads.push(HudQuad {
-            verts: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
-            uvs: HudQuad::UNIT_UVS,
-            rgba,
-            texture: img.into(),
-        });
+        let quad = HudQuad::turned(mid, [w, h], turn.to_radians(), rgba, img);
+        self.quads.push(quad);
     }
 
     /// cod4-hud.md 17, "ADS overlay": mirrored into four quarters when it fits a quarter of the
-    /// grid, the window around it filled by stretching its edge texels.
-    fn scope(&mut self, [w, h]: [f32; 2], rgba: [f32; 4], img: &str) {
+    /// grid, the window around it filled by stretching its edge texels. `at` is its middle.
+    fn scope(&mut self, at: [f32; 2], [w, h]: [f32; 2], rgba: [f32; 4], img: &str) {
         let sp = self.sp;
         let to_real = |x: f32, y: f32, w: f32, h: f32| {
-            let (rx, rw) = sp.axis(0, x, w, 2);
-            let (ry, rh) = sp.axis(1, y, h, 2);
+            let (rx, rw) = sp.axis(0, at[0] + x, w, 2);
+            let (ry, rh) = sp.axis(1, at[1] + y, h, 2);
             [rx, ry, rw, rh]
         };
         let mut stretched = |rect: [f32; 4], st: [f32; 4]| {
@@ -705,6 +696,13 @@ mod tests {
             };
             let covered: f32 = q[..pieces].iter().map(area).sum();
             assert_eq!(covered, 1280.0 * 960.0, "{size:?}");
+            // A shellshock leaves the gun to the left of the view and under it.
+            let mut shaken = up.ps.to_owned();
+            shaken.gun_dir = Some([1.0, 0.1, -0.05]);
+            let shaken = View { ps: &shaken, ..up };
+            let moved = quads(&shaken, &Dvars::default(), &sp, &|m| Some(m.to_string()));
+            let [from, to] = [&q[0], &moved[0]].map(|q| q.verts[0]);
+            assert_eq!([to[0] - from[0], to[1] - from[1]], [-64.0, 32.0]);
             let dot = q.iter().find(|q| *q.texture == *"reticle_center");
             assert_eq!(dot.unwrap().rgba[3], 0.5, "the crosshair keeps the rest");
         }

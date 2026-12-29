@@ -77,6 +77,18 @@ impl FlatTree {
         self.infos.iter().position(|i| i.node == node && !i.ghost)
     }
 
+    /// A new info for `node`, at its place in the node order.
+    fn insert(&mut self, node: usize) -> usize {
+        let at = self.infos.partition_point(|i| i.node <= node);
+        let info = Info {
+            node,
+            state: LeafState::default(),
+            ghost: false,
+        };
+        self.infos.insert(at, info);
+        at
+    }
+
     /// Node `node`'s state, `None` while it has no info.
     pub fn state(&self, node: usize) -> Option<&LeafState> {
         self.find(node).map(|i| &self.infos[i].state)
@@ -98,18 +110,7 @@ impl FlatTree {
             Some(i) if restart => self.restart(i, goal_time),
             Some(i) => i,
             None if weight == 0.0 => return,
-            None => {
-                let at = self.infos.partition_point(|i| i.node <= node);
-                self.infos.insert(
-                    at,
-                    Info {
-                        node,
-                        state: LeafState::default(),
-                        ghost: false,
-                    },
-                );
-                at
-            }
+            None => self.insert(node),
         };
         goal(&mut self.infos[i].state, weight, goal_time, rate);
     }
@@ -125,18 +126,7 @@ impl FlatTree {
         rate: f32,
     ) {
         let weight = if MIN_GOAL > weight { 0.0 } else { weight };
-        let i = self.find(node).unwrap_or_else(|| {
-            let at = self.infos.partition_point(|i| i.node <= node);
-            self.infos.insert(
-                at,
-                Info {
-                    node,
-                    state: LeafState::default(),
-                    ghost: false,
-                },
-            );
-            at
-        });
+        let i = self.find(node).unwrap_or_else(|| self.insert(node));
         self.clear_siblings(i, weight, goal_time);
         goal(&mut self.infos[i].state, weight, goal_time, rate);
     }

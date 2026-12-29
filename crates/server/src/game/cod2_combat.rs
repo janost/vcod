@@ -12,9 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec3;
-use vcod_cod2::collision::{
-    CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_BLAST, MASK_SHOT, SURF_NOIMPACT,
-};
+use vcod_cod2::collision::{CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_DEADSOLID, SURF_NOIMPACT};
 use vcod_cod2::net::flags::EF_DEAD;
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
@@ -22,6 +20,7 @@ use vcod_cod2::pmove::weapon::WeaponParams;
 use vcod_cod2::pmove::{Bob, PlayerState, Stance, pm_type};
 use vcod_common::animclock::Times;
 use vcod_common::bonetrace::PriorityMap;
+use vcod_common::contents::cod2::{MASK_BLAST, MASK_SHOT};
 use vcod_common::net::events::dir_to_byte;
 use vcod_common::x87::{F80, angle_vectors};
 use vcod_gsc::{EntId, Value};
@@ -134,24 +133,16 @@ pub struct Missile {
 }
 
 impl Missile {
-    /// `BG_EvaluateTrajectory` (lnxded 0x80df5d4): a line or an arc as 1.5b
-    /// stores it (`Trajectory::evaluate_stored`, which numbers both as CoD2
-    /// does), anything else its base.
+    /// [`vcod_cod2::trajectory::Trajectory2::evaluate_f32`] of its `pos`.
     fn evaluate(&self, at: i32) -> Vec3 {
-        use vcod_cod2::trajectory::{TR_GRAVITY, TR_LINEAR};
-        use vcod_common::net::trajectory::{self as v1, Trajectory};
-        const _: () = assert!(TR_LINEAR == v1::TR_LINEAR && TR_GRAVITY == v1::TR_GRAVITY);
-        match self.tr_type {
-            TR_LINEAR | TR_GRAVITY => Trajectory {
-                tr_type: self.tr_type,
-                tr_time: self.tr_time,
-                tr_duration: 0,
-                base: self.base,
-                delta: self.delta,
-            }
-            .evaluate_stored(at),
-            _ => self.base,
+        vcod_cod2::trajectory::Trajectory2 {
+            tr_type: self.tr_type,
+            tr_time: self.tr_time,
+            tr_duration: 0,
+            base: self.base,
+            delta: self.delta,
         }
+        .evaluate_f32(at)
     }
 
     /// `BG_EvaluateTrajectoryDelta` (lnxded 0x80df948): the seconds stored
@@ -347,7 +338,7 @@ impl Combat {
     pub fn floor_under(&self, p: Vec3) -> Option<Vec3> {
         let clip = self.clip.as_ref()?;
         let end = p - Vec3::Z * 2000.0;
-        let t = clip.trace(p, end, Vec3::ZERO, Vec3::ZERO, 0x81_0011);
+        let t = clip.trace(p, end, Vec3::ZERO, Vec3::ZERO, MASK_DEADSOLID);
         (t.fraction < 1.0 && !t.startsolid).then(|| p + (end - p) * t.fraction)
     }
 
@@ -542,7 +533,7 @@ impl GameRand {
         self.g.borrow_mut().next_u31()
     }
 
-    /// `G_random`: `rand() / 2^31` on the stack.
+    /// `G_random` (lnxded 0x80a3774): `rand() / 2^31` on the stack.
     pub fn g_random(&self) -> f64 {
         f64::from(self.rand()) / 2_147_483_648.0
     }
@@ -1854,7 +1845,7 @@ impl Cod2Level {
         let now = self.level_time();
         let id = self.spawn_missile_entity(origin)?;
         let delta = Vec3::new(velocity.x.trunc(), velocity.y.trunc(), velocity.z.trunc());
-        let angles = super::builtins::math::vectoangles(velocity.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(velocity.to_array());
         let pitch = (angles[0] - 120.0).rem_euclid(360.0);
         let tumble = |about: f32| {
             (f64::from(about) + f64::from(self.combat.rand.flrand(-45.0, 45.0))) as f32
@@ -1926,7 +1917,7 @@ impl Cod2Level {
         let speed = w.projectile_speed as f32;
         let delta = (dir * speed).trunc();
         let destab = (1000.0 * (f64::from(w.destabilize_distance) / f64::from(speed))) as f32;
-        let angles = super::builtins::math::vectoangles(dir.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(dir.to_array());
         let stable = self.rt.host.cod2().clients[slot].flags
             & crate::game::cod2_cmds::FL_STABLE_MISSILE
             != 0;
@@ -1991,7 +1982,7 @@ impl Cod2Level {
             dir[k] += push;
         }
         let dir = normalize_stored(dir);
-        let angles = super::builtins::math::vectoangles(dir.to_array());
+        let angles = vcod_cod2::pmove::aim::vectoangles(dir.to_array());
         let m = &mut self.combat.missiles[i];
         m.delta = dir * speed;
         m.base = m.origin;
@@ -2585,7 +2576,7 @@ impl Cod2Level {
         let flinch = if dir == Vec3::ZERO {
             0
         } else {
-            super::builtins::math::vectoyaw(dir.to_array()) as i32
+            vcod_common::pmove::vectoyaw(dir) as i32
         };
         let mut view = ps.view_angles[1];
         if view < 0.0 {

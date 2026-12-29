@@ -3054,7 +3054,7 @@ What the gates once listed, each closed:
   in `tag_origin`'s frame with no anim of their own, where the server
   had posed them as CoD1's `G_DObjSetControlTagAngles` did, a glam quat
   turned into the parent's frame. VERIFIED (gdb; `skel_ab`). Ported
-  (`skel::compose_controlled`), the bounce's words moved from (10, 6, 0)
+  (`skel::compose_controlled_in`), the bounce's words moved from (10, 6, 0)
   ulps off retail's to (26, 9, 2). VERIFIED (the gate).
 - The controller's arithmetic: 1.7 eases each control by `frametime *
   0.36f` kept on the x87 stack (18.0000007 a 50 ms frame, 0x804d5de),

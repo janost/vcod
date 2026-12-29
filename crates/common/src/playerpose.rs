@@ -80,7 +80,7 @@ fn pick_child(tree: &AnimTree, children: &[usize], pitch_deg: f32, yaw_deg: f32)
 
 /// Walks an aim group down to a leaf. Only the MG42 gunner groups are
 /// non-leaves in the shipped tree.
-pub fn descend_aim(tree: &AnimTree, node: usize, pitch_deg: f32, yaw_deg: f32) -> usize {
+fn descend_aim(tree: &AnimTree, node: usize, pitch_deg: f32, yaw_deg: f32) -> usize {
     let mut node = node;
     // cycle guard; the shipped tree nests two levels
     for _ in 0..8 {
@@ -623,12 +623,12 @@ fn swing_angles_client(
 
 /// `1 / 360` as `iw3mp.exe` multiplies by it: the float's double
 /// (0x70b4b8).
-const K360_CLIENT: f64 = 1.0 / 360.0f32 as f64;
+const K360_CLIENT: f64 = (1.0f32 / 360.0) as f64;
 
 /// `iw3mp.exe`'s `AngleSubtract` (0x561690) and `AnglesSubtract`'s
 /// components (0x561530): the difference, its turns and the turns plus a
 /// half each stored as a float, less the floor, times 360, stored.
-fn angle_subtract_client(a: f32, b: f32) -> f32 {
+pub fn angle_subtract_client(a: f32, b: f32) -> f32 {
     let x = (f64::from(a - b) * K360_CLIENT) as f32;
     let n = ((f64::from(x) + 0.5) as f32).floor();
     ((f64::from(x) - f64::from(n)) * 360.0) as f32
@@ -1334,7 +1334,7 @@ fn control_quat([p, y, r]: [f32; 3]) -> Quat {
 /// Poses [`Controllers`] onto `pose`; call after the clips. A control turns its bone in model
 /// space: its world rotation is the control's times its parent's
 /// (`docs/research/cod11-combat.md` 16.3), so the bones go parent first. Missing bones are skipped.
-pub fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
+fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
     if let Some(bi) = skel.bone_index("tag_origin") {
         let record = Record::tag(c.origin, c.origin_trans, false);
         pose.set_control(bi, c.origin_trans, control_quat(c.origin), record);
@@ -1374,7 +1374,7 @@ fn is_aim_group(tree: &AnimTree, node: usize) -> bool {
 /// The leaf a UO vehicle seat group plays with no steer and the gun level
 /// (`G_PlayerVehiclePositionAndBlend`, game.mp.uo 0x9048f; docs/research/coduo-vehicles.md 11.4):
 /// the middle child of the child at `numChildren / 2`.
-pub fn seat_group_leaf(tree: &AnimTree, node: usize) -> usize {
+fn seat_group_leaf(tree: &AnimTree, node: usize) -> usize {
     let mut node = node;
     for _ in 0..8 {
         let children = &tree.nodes[node].children;
@@ -1483,59 +1483,44 @@ fn pose_player_onto(
     // under the turret group.
     let mut legs: Vec<(Arc<XAnim>, f64, f32)> = Vec::new();
     let mut shape: Vec<LegsShape> = Vec::new();
+    // The turret anim's group, and one a dismount left (`turret_left`), pose by the rows their
+    // placement weighted. Every leaf takes its group's time (UO 0x80bd7e4).
     let groups = [inputs.turret_leaves, inputs.turret_left];
-    // Off the gun, a group left behind counts while its layer fades.
-    let fading_left = inputs.turret_left.is_some_and(|(n, _)| {
-        inputs
-            .legs_layers
-            .iter()
-            .any(|l| inputs.anims.index.node_id(l.index) == Some(n))
-    });
-    match inputs.turret_leaves.is_some() || fading_left {
-        true => {
-            // The turret anim's group, and one a dismount left (`turret_left`), pose by the rows
-            // their placement weighted. Every leaf takes its group's time (UO 0x80bd7e4).
-            let layers = &inputs.legs_layers;
-            for l in layers {
-                let node = inputs.anims.index.node_id(l.index);
-                let group = groups
-                    .into_iter()
-                    .flatten()
-                    .find(|(n, _)| Some(*n) == node)
-                    .map(|(_, w)| w);
-                let Some(group) = group else {
-                    for c in layer_clips(inputs, std::slice::from_ref(l), &mut clip) {
-                        shape.push(LegsShape::Clip(legs.len()));
-                        legs.push(c);
-                    }
-                    continue;
-                };
-                let node_t = l.time.filter(|_| inputs.node_time);
-                let mut group_rows = Vec::new();
-                for (rw, leaves) in group {
-                    let mut ids = Vec::new();
-                    for &(leaf, w) in leaves {
-                        let Some(anim) = tree.nodes.get(leaf).and_then(|n| clip(&n.name)) else {
-                            continue;
-                        };
-                        let frame = match node_t {
-                            Some(nt) => node_frame(nt, &anim),
-                            None => f64::from(anim.frame_pos(l.seconds, anim.looping)),
-                        };
-                        ids.push(legs.len());
-                        legs.push((anim, frame, w));
-                    }
-                    group_rows.push((*rw, ids));
-                }
-                shape.push(LegsShape::Group(l.weight, group_rows));
-            }
-        }
-        false => {
-            for c in layer_clips(inputs, &inputs.legs_layers, &mut clip) {
+    // Children in anim index order, as [`layer_clips`] takes them.
+    let mut layers: Vec<&crate::animclock::Layer> = inputs.legs_layers.iter().collect();
+    layers.sort_by_key(|l| l.index);
+    for l in layers {
+        let node = inputs.anims.index.node_id(l.index);
+        let group = groups
+            .into_iter()
+            .flatten()
+            .find(|(n, _)| Some(*n) == node)
+            .map(|(_, w)| w);
+        let Some(group) = group else {
+            for c in layer_clips(inputs, std::slice::from_ref(l), &mut clip) {
                 shape.push(LegsShape::Clip(legs.len()));
                 legs.push(c);
             }
+            continue;
+        };
+        let node_t = l.time.filter(|_| inputs.node_time);
+        let mut group_rows = Vec::new();
+        for (rw, leaves) in group {
+            let mut ids = Vec::new();
+            for &(leaf, w) in leaves {
+                let Some(anim) = tree.nodes.get(leaf).and_then(|n| clip(&n.name)) else {
+                    continue;
+                };
+                let frame = match node_t {
+                    Some(nt) => node_frame(nt, &anim),
+                    None => f64::from(anim.frame_pos(l.seconds, anim.looping)),
+                };
+                ids.push(legs.len());
+                legs.push((anim, frame, w));
+            }
+            group_rows.push((*rw, ids));
         }
+        shape.push(LegsShape::Group(l.weight, group_rows));
     }
     let torso = layer_clips(inputs, &inputs.torso_layers, &mut clip);
     let bind = |clips: &[(Arc<XAnim>, f64, f32)]| -> Vec<_> {
@@ -1733,6 +1718,11 @@ mod tests {
             "{} of {n} off:\n{}",
             off.len(),
             off.join("\n")
+        );
+        assert_eq!(
+            angle_subtract_client(241.75087, -48.40771),
+            -69.841415,
+            "the client's 1/360 is the float's"
         );
     }
 
@@ -2334,7 +2324,7 @@ main
         assert_eq!(time(&r, 1250, 2), Some(0.0));
         let mut t = 0.0f32;
         for _ in 0..5 {
-            t = (f64::from(t) + f64::from(0.05f32)) as f32;
+            t += 0.05f32;
         }
         assert_eq!(time(&r, 1250, 1), Some(t));
     }
@@ -2619,7 +2609,7 @@ main
                 return;
             };
             let anims = PlayerAnims::load(&fs).expect("the player anims");
-            let wire = |name: &str| anims.index.wire_of(&anims.tree, name).unwrap();
+            let wire = |name: &str| anims.index.wire_of(name).unwrap();
             let named = |leaves: Option<Vec<(usize, f32)>>| -> Vec<(String, f32)> {
                 leaves
                     .unwrap_or_default()

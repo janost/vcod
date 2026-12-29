@@ -2,6 +2,7 @@
 //! offsets where pointers go (docs/research/cod2-materials.md 2).
 
 use anyhow::{Result, bail, ensure};
+use vcod_common::bytes::{f32_at, u16_at, u32_at};
 
 /// `MaterialObj`'s size; the texture table always starts here.
 pub const HEADER_LEN: usize = 0x44;
@@ -157,18 +158,6 @@ impl<'a> Cover<'a> {
         }
         Ok(vcod_common::text::latin1(&rest[..len]))
     }
-}
-
-fn u16_at(b: &[u8], o: usize) -> u16 {
-    u16::from_le_bytes([b[o], b[o + 1]])
-}
-
-fn u32_at(b: &[u8], o: usize) -> u32 {
-    u32::from_le_bytes([b[o], b[o + 1], b[o + 2], b[o + 3]])
-}
-
-fn f32_at(b: &[u8], o: usize) -> f32 {
-    f32::from_bits(u32_at(b, o))
 }
 
 impl MaterialFile {

@@ -105,12 +105,7 @@ fn aim_at_nearest(s: &Cod4Session) -> Option<[f32; 2]> {
     let eye = vec3(|k| ps_f32(ps, &format!("origin[{k}]")))
         + Vec3::new(0.0, 0.0, ps_f32(ps, "viewHeightCurrent"));
     let view = s.view;
-    let team_of = |c: u32| {
-        snap.clients
-            .iter()
-            .find(|r| r.0[0] == c)
-            .map_or(0, client_team)
-    };
+    let team_of = |c: u32| snap.client(c).map_or(0, client_team);
     snap.entities
         .iter()
         .filter(|e| e.etype() == ET_PLAYER)

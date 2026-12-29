@@ -11,6 +11,7 @@ use crate::fguard;
 use crate::collision::{CollisionWorld, StaticModels};
 use crate::mapworld;
 use crate::mapworld::MapWorld;
+use crate::patch::{Arith, TraceBuild};
 use glam::Vec3;
 use std::sync::Arc;
 
@@ -22,8 +23,6 @@ const IDENTITY_LIGHT: f32 = 0.5;
 const OVERBRIGHT_SCALE: f32 = 2.0;
 /// `r_diffuseSunSteps` default: a 3x3 fan of sky rays per grid point.
 const SUN_STEPS: usize = 3;
-/// `r_diffuseSunQuality` default: the sky becomes two lights (above, below).
-const SUN_QUALITY: u32 = 2;
 /// `r_maxEntLights` default, also GL's light count.
 const MAX_ENT_LIGHTS: usize = 8;
 /// `r_minEntLightIntensity` default.
@@ -300,8 +299,8 @@ impl VisCache {
     }
 }
 
-/// Grid cell and the fraction past it along one axis: `cell_size` 32 for
-/// x and y, 64 for z. The cell is `fistp(v - 0.5) >> shift`, so an exact
+/// Grid cell and the fraction past it along one axis: `shift` 5 (cells of 32)
+/// for x and y, 6 (64) for z. The cell is `fistp(v - 0.5) >> shift`, so an exact
 /// odd integer rounds down one.
 pub fn grid_axis(v: f32, shift: u32) -> (i32, f32) {
     let off = v as f64 - GRID_ORIGIN;
@@ -680,6 +679,9 @@ pub struct StaticLighting {
     collision: Option<Arc<CollisionWorld>>,
 }
 
+/// 1.1d's arithmetic at every install.
+const LIGHT_BUILD: TraceBuild = TraceBuild::server(Arith::Kept);
+
 impl StaticLighting {
     pub fn new(bsp: &MapWorld) -> Self {
         let world = Self::collision_for(bsp).expect("a map within its collision budget");
@@ -693,7 +695,7 @@ impl StaticLighting {
         if bsp.light_indices.is_empty() {
             return Ok(None);
         }
-        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]))?;
+        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]), LIGHT_BUILD)?;
         Ok(Some(Arc::new(world)))
     }
 
@@ -878,8 +880,9 @@ impl StaticLighting {
             .collect();
         let mut sky_left = sky;
         let world = &self.world;
-        if sky != 0.0 && world.sky_luma != 0.0 && SUN_QUALITY != 0 {
-            if SUN_QUALITY == 1 || MAX_ENT_LIGHTS < cands.len() {
+        if sky != 0.0 && world.sky_luma != 0.0 {
+            // `r_diffuseSunQuality` 2: two sky lights (above, below) while a slot is left, else one
+            if MAX_ENT_LIGHTS < cands.len() {
                 cands.push((Light::sky(0.5, 0.5, 1.0, world.sky, world.sky_luma), sky));
             } else {
                 cands.push((Light::sky(0.75, 0.25, 1.0, world.sky, world.sky_luma), sky));
@@ -1058,7 +1061,7 @@ fn trace_sample(
         }
     }
     if sees_sky {
-        let spacing = if SUN_STEPS > 3 { 16384.0 } else { 32768.0 };
+        let spacing = 32768.0;
         let half = spacing * 0.5 * (SUN_STEPS - 1) as f32;
         for a in 0..SUN_STEPS {
             let oy = -half + a as f32 * spacing;
@@ -1368,6 +1371,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let k = sun_keep(
@@ -1428,6 +1432,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let (lit, shadowed) = split_by_sun(

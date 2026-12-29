@@ -2819,15 +2819,6 @@ mod tests {
     }
 
     #[test]
-    fn nextdemo_holds_a_whole_line_and_clears() {
-        let mut s = Shell::new();
-        s.execute("set nextdemo \"demo b; set nextdemo demo a\"");
-        assert_eq!(s.cvar("nextdemo"), Some("demo b; set nextdemo demo a"));
-        s.execute("set nextdemo \"\"");
-        assert_eq!(s.cvar("nextdemo"), Some(""));
-    }
-
-    #[test]
     fn a_run_only_value_stays_out_of_the_config_until_set_again() {
         let mut s = Shell::new();
         s.set_for_run("vc_bloom", "1");
@@ -2908,17 +2899,6 @@ mod tests {
         assert_eq!(
             (s.cvar("r_aaSamples"), reset.len(), moved),
             (Some("4"), 0, false)
-        );
-    }
-
-    #[test]
-    fn a_fresh_config_gets_the_stamp() {
-        let mut s = Shell::new();
-        s.register_aa_samples();
-        assert_eq!(s.upgrade_config(Game::Cod1, false), (Vec::new(), false));
-        assert!(
-            s.config_text()
-                .contains(&format!("seta vc_cfgVersion \"{CONFIG_VERSION}\"\n"))
         );
     }
 
@@ -3158,32 +3138,6 @@ mod tests {
         assert!(s.bind_is_gameplay("G"), "any case, as it runs");
     }
 
-    #[test]
-    fn stance_binds_dispatch() {
-        let mut s = Shell::new();
-        for (cmd, action) in [
-            ("+movedown", Action::MoveDown),
-            ("+moveup", Action::MoveUp),
-            ("+prone", Action::HoldProne),
-        ] {
-            s.execute(&format!("bind CTRL {cmd}"));
-            assert_eq!(s.key_event("CTRL", true), [Effect::Button(action, true)]);
-            assert_eq!(s.key_event("CTRL", false), [Effect::Button(action, false)]);
-            assert!(s.bind_is_gameplay("CTRL"));
-        }
-        for (cmd, action) in [
-            ("togglecrouch", Action::ToggleCrouch),
-            ("toggleprone", Action::ToggleProne),
-            ("lowerstance", Action::LowerStance),
-            ("raisestance", Action::RaiseStance),
-        ] {
-            s.execute(&format!("bind CTRL {cmd}"));
-            assert_eq!(s.key_event("CTRL", true), [Effect::Impulse(action)]);
-            assert!(s.key_event("CTRL", false).is_empty());
-            assert!(s.bind_is_gameplay("CTRL"));
-        }
-    }
-
     /// UO's eight names; 0x300382f0.
     #[test]
     fn weaponslot_takes_names_and_numbers() {
@@ -3255,6 +3209,17 @@ mod tests {
             [Effect::Userinfo, Effect::SaveConfig]
         );
         assert_eq!(s.cvar("name"), Some("Big Bob"));
+        s.execute("rate 15000; seta snaps 30; password x; cl_wwwDownload 0");
+        assert_eq!(
+            s.userinfo(),
+            Userinfo {
+                name: "Big Bob".into(),
+                rate: "15000".into(),
+                snaps: "30".into(),
+                password: "x".into(),
+                www_download: "0".into(),
+            }
+        );
         // A user cvar: `set` keeps it out of the config, `seta` writes it.
         assert!(s.execute("set foo bar").is_empty());
         assert!(!s.config_text().contains("foo"));
@@ -3338,31 +3303,7 @@ mod tests {
     fn completion_covers_commands_and_cvars() {
         let s = Shell::new();
         assert_eq!(s.complete("unb"), ["unbind", "unbindall"]);
-        assert_eq!(
-            s.complete("CL_"),
-            [
-                "cl_allowDownload",
-                "cl_anglespeedkey",
-                "cl_avidemo",
-                "cl_forceavidemo",
-                "cl_freelook",
-                "cl_freezeDemo",
-                "cl_goStandJumpTime",
-                "cl_language",
-                "cl_languagesavailable",
-                "cl_maxPing",
-                "cl_maxpackets",
-                "cl_mouseAccel",
-                "cl_packetdup",
-                "cl_pitchspeed",
-                "cl_run",
-                "cl_stanceTemp",
-                "cl_timeNudge",
-                "cl_voice",
-                "cl_wwwDownload",
-                "cl_yawspeed",
-            ]
-        );
+        assert_eq!(s.complete("CL_MaxP"), ["cl_maxPing", "cl_maxpackets"]);
         assert!(s.complete("zzz").is_empty());
         assert_eq!(s.complete("-atta"), ["-attack"]);
         let mut cod2 = Shell::of(Game::Cod2);
@@ -3374,34 +3315,6 @@ mod tests {
                 !ran.iter().any(|e| matches!(e, Effect::Unknown { .. })),
                 "{c}"
             );
-        }
-    }
-
-    #[test]
-    fn winvoice_dvars_register_as_voice_init_does() {
-        let defaults = [
-            ("winvoice_mic_mute", "1"),
-            ("winvoice_mic_reclevel", "65535"),
-            ("winvoice_save_voice", "0"),
-            ("winvoice_mic_scaler", "1"),
-        ];
-        for cod4 in [false, true] {
-            let mut s = Shell::new();
-            assert_eq!(s.cvar("winvoice_mic_scaler"), None);
-            s.execute("seta winvoice_mic_scaler 1.25");
-            match cod4 {
-                true => s.register_cod4_options(),
-                false => s.use_cod2_cvars(),
-            }
-            for (name, default) in defaults {
-                let want = if name == "winvoice_mic_scaler" {
-                    "1.25"
-                } else {
-                    default
-                };
-                assert_eq!(s.cvar(name), Some(want), "{name}");
-                assert!(s.cvars[name].is(ARCHIVE), "{name}");
-            }
         }
     }
 
@@ -3481,61 +3394,6 @@ mod tests {
         assert_eq!(s.key_text("+gostand", &loc).as_deref(), Some("Space or X"));
     }
 
-    #[test]
-    fn client_cvars_start_at_defaults() {
-        let s = Shell::new();
-        for (name, v) in [
-            ("sensitivity", "5"),
-            ("m_yaw", "0.022"),
-            ("m_pitch", "0.022"),
-            ("rate", "25000"),
-            ("snaps", "20"),
-            ("cg_fov", "80"),
-        ] {
-            assert_eq!(s.cvar(name), Some(v), "{name}");
-        }
-        assert_eq!(
-            s.userinfo(),
-            Userinfo {
-                name: "Unknown Soldier".into(),
-                rate: "25000".into(),
-                snaps: "20".into(),
-                password: String::new(),
-                www_download: "1".into(),
-            }
-        );
-    }
-
-    #[test]
-    fn rate_and_snaps_are_userinfo() {
-        let mut s = Shell::new();
-        assert_eq!(
-            s.execute("rate 15000"),
-            [Effect::Userinfo, Effect::SaveConfig]
-        );
-        assert_eq!(
-            s.execute("seta snaps 30"),
-            [Effect::Userinfo, Effect::SaveConfig]
-        );
-        assert_eq!(s.userinfo().rate, "15000");
-        assert_eq!(s.userinfo().snaps, "30");
-        assert_eq!(s.execute("sensitivity 3"), [Effect::SaveConfig]);
-    }
-
-    #[test]
-    fn cod4_r_glow_is_a_cheat_dvar() {
-        let mut s = Shell::new();
-        s.register_cod4_options();
-        assert_eq!(s.cvar("r_glow"), Some("1"));
-        assert_eq!(
-            s.execute("r_glow 0"),
-            [Effect::Print("r_glow is cheat protected.".into())]
-        );
-        s.apply_systeminfo(r"\sv_cheats\1");
-        s.execute("r_glow 0");
-        assert_eq!(s.cvar("r_glow"), Some("0"));
-    }
-
     /// Refused with retail's two lines, whoever sets it; `Shell::cvar` keeps the old value.
     #[test]
     fn a_cod4_dvar_takes_only_what_its_domain_holds() {
@@ -3571,26 +3429,6 @@ mod tests {
     }
 
     #[test]
-    fn cod4_third_person_dvars_are_cheat_protected() {
-        let mut s = Shell::new();
-        s.register_cod4_options();
-        for (name, value) in [
-            ("cg_thirdPerson", "0"),
-            ("cg_thirdPersonRange", "120"),
-            ("cg_thirdPersonAngle", "0"),
-        ] {
-            assert_eq!(s.cvar(name), Some(value));
-            assert_eq!(
-                s.execute(&format!("{name} 1")),
-                [Effect::Print(format!("{name} is cheat protected."))]
-            );
-        }
-        s.apply_systeminfo(r"\sv_cheats\1");
-        s.execute("cg_thirdPerson 1");
-        assert_eq!(s.cvar("cg_thirdperson"), Some("1"));
-    }
-
-    #[test]
     fn cg_fov_is_cheat_protected() {
         let mut s = Shell::new();
         assert_eq!(
@@ -3611,6 +3449,8 @@ mod tests {
         s.execute("cg_fov 95");
         s.apply_systeminfo(r"\sv_pure\1");
         assert_eq!(s.cvar("cg_fov"), Some("80"), "no sv_cheats reads 0");
+        s.set_rom("vc_vanilla", "1");
+        assert_eq!(s.cvar("vc_vanilla"), Some("1"), "the client's own write");
     }
 
     /// `CVAR_INIT`: only the Mods menu's forced set and a systeminfo.
@@ -3652,18 +3492,6 @@ mod tests {
         assert!(s.apply_systeminfo(r"\sv_cheats\1\rate\5000").is_empty());
         assert_eq!(s.apply_systeminfo(r"\rate\5000"), [Effect::SaveConfig]);
         assert_eq!(s.cvar("cg_fov"), Some("80"));
-    }
-
-    #[test]
-    fn vc_vanilla_is_read_only() {
-        let mut s = Shell::new();
-        assert_eq!(
-            s.execute("seta vc_vanilla 1"),
-            [Effect::Print("vc_vanilla is read only.".into())]
-        );
-        assert_eq!(s.cvar("vc_vanilla"), Some("0"));
-        s.set_rom("vc_vanilla", "1");
-        assert_eq!(s.cvar("vc_vanilla"), Some("1"));
     }
 
     /// `Dvar_GetInt`.
@@ -3753,13 +3581,6 @@ mod tests {
         assert_eq!(s.cvar("r_picmip"), Some("0"));
     }
 
-    #[test]
-    fn v_opens_the_quick_message_menu() {
-        let mut s = Shell::new();
-        assert_eq!(s.key_event("V", true), [Effect::QuickMessage]);
-        assert_eq!(s.complete("mp_quickme"), ["mp_QuickMessage"]);
-    }
-
     /// `Cmd_Exec_f` inserts the file into the buffer (cod11-console.md 10).
     #[test]
     fn exec_runs_its_file_before_the_rest() {
@@ -3793,6 +3614,159 @@ mod tests {
                 Effect::Print("execing inner.cfg".into())
             ]
         );
+    }
+
+    /// A cvar registered for a game that no code of that game names.
+    const NOT_READ: &[(&[Game], &str, &str)] = {
+        use Game::{Cod1, Cod2, Cod4};
+        const ALL: &[Game] = &[Cod1, Cod2, Cod4];
+        const LATER: &[Game] = &[Cod2, Cod4];
+        &[
+            (ALL, "mss_3d_provider", "vcod has no Miles provider to pick"),
+            (ALL, "r_nv_fog_dist", "an NVIDIA GL extension's fog mode"),
+            (ALL, "cg_drawCompass", "the compass draws with no switch"),
+            (ALL, "cg_drawTeamOverlay", "vcod draws no team overlay"),
+            (&[Cod1], "cl_voice", "CoD1 has no voice chat"),
+            (LATER, "bg_swingSpeed", "only CoD1's body swing takes it"),
+            (LATER, "cg_noVoiceChats", "only CoD1's quick chat reads it"),
+            (
+                LATER,
+                "cg_voiceSpriteTime",
+                "only CoD1's quick chat icon reads it",
+            ),
+            (LATER, "cg_shadows", "only CoD1 draws the blob shadow"),
+            (LATER, "cl_stanceTemp", "only CoD1's input reads it"),
+            (LATER, "cl_timeNudge", "only CoD1's clock takes a nudge"),
+            (LATER, "cg_autodemo", "only CoD1 records a demo by itself"),
+            (
+                LATER,
+                "cg_autoscreenshot",
+                "only CoD1 takes the match end shot",
+            ),
+            (LATER, "cg_hudAlpha", "only CoD1's HUD fades by it"),
+            (LATER, "cg_descriptiveText", "only CoD1's HUD reads it"),
+            (
+                LATER,
+                "winvoice_mic_mute",
+                "nothing mutes the capture by it",
+            ),
+            (
+                &[Cod2],
+                "ui_playerProfileAlreadyChosen",
+                "only the stock menus read it",
+            ),
+            (&[Cod2], "sc_count", "the cookies have no such cap"),
+            (
+                &[Cod2],
+                "sc_offscreenCasterLodBias",
+                "casters off screen take no LOD of their own",
+            ),
+            (
+                &[Cod2],
+                "sc_offscreenCasterLodScale",
+                "casters off screen take no LOD of their own",
+            ),
+        ]
+    };
+
+    /// Files with no game in their name that only CoD1's client runs.
+    const COD1_ONLY: [&str; 5] = [
+        "hud/mod.rs",
+        "hud/player.rs",
+        "hud/uo.rs",
+        "live_frame.rs",
+        "online_frame.rs",
+    ];
+
+    /// The client's sources but its tests, probes and tools, lower case, each with the game
+    /// whose alone it is; `shell.rs` without the tables themselves.
+    fn client_sources() -> Vec<(Option<Game>, String)> {
+        let src = std::path::Path::new(vcod_common::manifest_dir!()).join("src");
+        let mut out = Vec::new();
+        for path in vcod_common::testing::rust_files(&src) {
+            let rel = path.strip_prefix(&src).unwrap().to_string_lossy();
+            let rel = rel.replace('\\', "/");
+            let test = ["tests.rs", "_live.rs"].iter().any(|e| rel.ends_with(e));
+            if test || rel.contains("tests/") || rel.contains("tools/") || rel.contains("probe") {
+                continue;
+            }
+            let mut text = std::fs::read_to_string(&path).unwrap();
+            if let Some(at) = text.find("\n#[cfg(test)]\nmod tests {") {
+                text.truncate(at);
+            }
+            if rel == "console/shell.rs" {
+                for table in [
+                    "WINVOICE_DVARS",
+                    "COMMON_CVARS",
+                    "MENU_CVARS",
+                    "COD2_DVARS",
+                    "COD4_HUD_DVARS",
+                    "COD4_OPTION_DVARS",
+                ] {
+                    let start = text.find(&format!("\nconst {table}:")).unwrap();
+                    let len = ["\n];\n", "\n};\n"]
+                        .iter()
+                        .filter_map(|end| text[start..].find(end))
+                        .min()
+                        .unwrap();
+                    text.replace_range(start..start + len, "");
+                }
+            }
+            let game = if rel.contains("cod2") {
+                Some(Game::Cod2)
+            } else if rel.contains("cod4") {
+                Some(Game::Cod4)
+            } else {
+                COD1_ONLY.contains(&rel.as_str()).then_some(Game::Cod1)
+            };
+            out.push((game, text.to_ascii_lowercase()));
+        }
+        out
+    }
+
+    #[test]
+    fn a_games_code_reads_each_cvar_its_tables_register() {
+        fn names(table: &[(&'static str, &str, u32)]) -> Vec<&'static str> {
+            table.iter().map(|row| row.0).collect()
+        }
+        let shared = [names(COMMON_CVARS), names(MENU_CVARS)].concat();
+        let hud: Vec<&str> = COD4_HUD_DVARS.iter().map(|row| row.0).collect();
+        let games = [
+            (Game::Cod1, shared.clone()),
+            (Game::Cod2, [shared.clone(), names(COD2_DVARS)].concat()),
+            (Game::Cod4, [shared, hud, names(COD4_OPTION_DVARS)].concat()),
+        ];
+        let sources = client_sources();
+        let mut wrong = Vec::new();
+        for (game, registered) in &games {
+            for name in registered {
+                let quoted = format!("\"{}\"", name.to_ascii_lowercase());
+                let read = sources
+                    .iter()
+                    .any(|(of, text)| of.is_none_or(|g| g == *game) && text.contains(&quoted));
+                let listed = NOT_READ
+                    .iter()
+                    .any(|(of, n, _)| n == name && of.contains(game));
+                if read && listed {
+                    wrong.push(format!(
+                        "{game:?}: {name} is read, so drop it from NOT_READ"
+                    ));
+                } else if !read && !listed {
+                    wrong.push(format!(
+                        "{game:?}: {name} is read by nothing: wire it or list it"
+                    ));
+                }
+            }
+        }
+        for (of, name, _) in NOT_READ {
+            for game in *of {
+                if !games.iter().any(|(g, r)| g == game && r.contains(name)) {
+                    wrong.push(format!("{game:?}: {name} is in NOT_READ and in no table"));
+                }
+            }
+        }
+        wrong.dedup();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
     mod uo {

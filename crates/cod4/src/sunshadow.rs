@@ -5,6 +5,7 @@
 //! its edge. Matrices take column vectors: `m * (p, 1)`.
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
+#[cfg(any(test, feature = "testing"))]
 use vcod_common::fguard;
 use vcod_common::mapworld::{MapWorld, SpotCasters};
 
@@ -677,36 +678,48 @@ pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
         .collect()
 }
 
-/// The 4-tap test of `lm_sm_sun_*_sm3.hlsl` (cod4-world.md 3.6) at atlas
-/// coordinates `at` and depth `z`, `depth` reading the atlas at a texel:
-/// the share of four taps whose stored depth is at or past `z`.
-pub fn pcf(at: Vec2, z: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
-    let size = Vec2::new(PARTITION as f32, 2.0 * PARTITION as f32);
-    let taps = [
-        Vec2::new(-1.0 / 2048.0, 1.0 / 8192.0),
-        Vec2::new(1.0 / 4096.0, 1.0 / 4096.0),
-        Vec2::new(-1.0 / 4096.0, -1.0 / 4096.0),
-        Vec2::new(1.0 / 2048.0, -1.0 / 8192.0),
-    ];
-    let lit = taps.iter().filter(|&&t| {
-        let tx = ((at + t) * size).floor().clamp(Vec2::ZERO, size - 1.0);
-        depth(tx.x as u32, tx.y as u32) >= z
-    });
-    lit.count() as f32 * 0.25
+/// The taps of `lm_sm_sun_*_sm3.hlsl` (cod4-world.md 3.6).
+#[cfg(any(test, feature = "testing"))]
+const SUN_TAPS: [Vec2; 4] = [
+    Vec2::new(-1.0 / 2048.0, 1.0 / 8192.0),
+    Vec2::new(1.0 / 4096.0, 1.0 / 4096.0),
+    Vec2::new(-1.0 / 4096.0, -1.0 / 4096.0),
+    Vec2::new(1.0 / 2048.0, -1.0 / 8192.0),
+];
+
+/// The lit share at map coordinates `at` and depth `z`: four `taps`, each the bilinear mix of
+/// four texels' tests, 1 where the stored depth is at or past `z` (cod4-world.md 3.6.2). `depth`
+/// reads the `size` texel map.
+#[cfg(any(test, feature = "testing"))]
+pub fn pcf(at: Vec2, z: f32, taps: [Vec2; 4], size: Vec2, depth: impl Fn(u32, u32) -> f32) -> f32 {
+    let lit = |x: f32, y: f32| {
+        let t = Vec2::new(x, y).clamp(Vec2::ZERO, size - 1.0);
+        f32::from(depth(t.x as u32, t.y as u32) >= z)
+    };
+    let tap = |t: Vec2| {
+        let c = (at + t) * size - 0.5;
+        let (i, f) = (c.floor(), c - c.floor());
+        let row = |y: f32| lit(i.x, y) * (1.0 - f.x) + lit(i.x + 1.0, y) * f.x;
+        row(i.y) * (1.0 - f.y) + row(i.y + 1.0) * f.y
+    };
+    taps.into_iter().map(tap).sum::<f32>() * 0.25
 }
 
 /// CPU copy of the technique 9 pixel shaders' visibility at `s` = `lookup * (p, 1)`: the near
 /// partition blends into the far one over the last quarter of its reach, the far one into `baked`
 /// toward its edge.
+#[cfg(any(test, feature = "testing"))]
 pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) -> f32) -> f32 {
     let far_at =
         s.truncate().truncate() * sh.switch_partition.w + sh.switch_partition.truncate().truncate();
+    let size = Vec2::new(PARTITION as f32, 2.0 * PARTITION as f32);
+    let pcf = |at| pcf(at, s.z, SUN_TAPS, size, &depth);
     if s.w <= 1.0 {
-        let near = pcf(s.truncate().truncate(), s.z, &depth);
+        let near = pcf(s.truncate().truncate());
         if s.w <= 0.75 {
             return near;
         }
-        let far = pcf(far_at, s.z, &depth);
+        let far = pcf(far_at);
         let t = s.w * 4.0 - 3.0;
         return t * far + (1.0 - t) * near;
     }
@@ -715,7 +728,7 @@ pub fn visibility(sh: &SunShadow, s: Vec4, baked: f32, depth: impl Fn(u32, u32) 
     if edge - 8.0 >= 0.0 {
         return baked;
     }
-    let far = pcf(far_at, s.z, &depth);
+    let far = pcf(far_at);
     let t = fguard::clamp(edge - 7.0, 0.0, 1.0);
     t * baked + (1.0 - t) * far
 }
@@ -731,14 +744,6 @@ mod tests {
             glam::camera::rh::proj::directx::perspective(64f32.to_radians(), 1.3333, 4.0, 60000.0);
         let look = glam::camera::rh::view::look_to_mat4(origin, Vec3::X, Vec3::Z);
         View::of(proj * look, origin, Vec3::X, 4.0)
-    }
-
-    #[test]
-    fn the_near_corners_lie_on_the_near_plane() {
-        let v = view();
-        for c in v.near_corners {
-            assert!(((c - v.origin).dot(Vec3::X) - 4.0).abs() < 1e-3, "{c}");
-        }
     }
 
     fn bounds() -> (Vec3, Vec3) {
@@ -764,6 +769,9 @@ mod tests {
 
     #[test]
     fn the_lookup_finds_the_view_where_the_partitions_drew_it() {
+        for c in view().near_corners {
+            assert!(((c - view().origin).dot(Vec3::X) - 4.0).abs() < 1e-3, "{c}");
+        }
         let sh = setup(&view(), to_sun(), bounds(), &Settings::default());
         let p = view().origin + Vec3::new(30.0, 3.0, -5.0);
         let near = sh.partitions[0].view_proj * p.extend(1.0);

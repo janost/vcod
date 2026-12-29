@@ -605,6 +605,12 @@ fit cache hashes with FxHash.
 - In 20 of those matches 1912 of 4078 searches ran to the limit without the
   grounds, and 112 of 3496 with them. In 107 of the 112 the hull gets nearer
   than the limit lets the search see. VERIFIED (a count, ours).
+- A route short of its goal is cut where the room for the hull's full width
+  ends, often a step from the start. So a goal the grounds show out of reach
+  is searched over the nodes with room instead, one search for the other.
+  One in reach past the limit keeps the cut: with a second search one driver's
+  plan came to 90 003 nodes on a tick, 60 002 without it. VERIFIED (a trace
+  of one match, ours).
 
 ### 15.4 The fits at the level's start
 
@@ -623,4 +629,6 @@ fit cache hashes with FxHash.
   VERIFIED (every fit read was tested again, ours).
 - The pass ends with the hulls' grounds (15.2), laid by that thread where there
   is one. They go when a fit is dropped or the graph is rebuilt. A plan made
-  while there are none finds the same route by a longer search.
+  while there are none finds the same route by longer searches. Only where
+  the first runs to the limit it cannot tell a goal out of reach, and keeps
+  the cut route where one with the grounds goes round (15.2).

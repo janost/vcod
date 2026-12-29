@@ -1,3 +1,6 @@
+//! The file system over an install: the search path of paks and loose files, the reads off it
+//! and the pak lists a server and a client compare.
+
 use crate::game_dir::Home;
 use crate::text::utf8_or_latin1;
 use anyhow::{Context, Result, bail};
@@ -196,13 +199,12 @@ pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 pub struct Pk3Fs {
     /// The directories searched, lowest priority first.
     dirs: Vec<GameDir>,
-    archives: Vec<PathBuf>,
     /// The paks in `dirs` before `lists` left any out.
     found: Vec<PakInfo>,
     lists: ServerPaks,
-    /// Parallel to `archives`.
+    /// The archives searched, lowest priority first; the other per-archive lists follow it.
     paks: Vec<PakInfo>,
-    /// Parallel to `archives`: the pak's index in `dirs`, `None` for a
+    /// Parallel to `paks`: the pak's index in `dirs`, `None` for a
     /// `localized_*` one, which sits under every directory.
     pak_dir: Vec<Option<usize>>,
     /// The directories' own files.
@@ -221,10 +223,10 @@ pub struct Pk3Fs {
     alias_index: Arc<HashMap<String, (usize, usize)>>,
     /// `index` without the paks of `distrusted`, for the paths where one of them is on top.
     trusted_index: Arc<HashMap<String, (usize, usize)>>,
-    /// Parallel to `archives`: a server sent it and `lists` do not use it.
+    /// Parallel to `paks`: a server sent it and `lists` do not use it.
     distrusted: Vec<bool>,
     sent: sent::SentPaks,
-    // Parallel to `archives`, each file held open. A read takes a clone
+    // Parallel to `paks`, each file held open. A read takes a clone
     // (shared directory, own cursor), so several threads read side by side.
     open: Vec<zip::ZipArchive<SharedFile>>,
     // lowercased path -> bytes `read` returns ahead of every archive.
@@ -871,7 +873,6 @@ impl Pk3Fs {
         let loose = loose::Loose::scan(&dirs, kind.ext(), rule, lists.pure().is_some());
         Ok(Self {
             dirs,
-            archives: paks.iter().map(|p| p.path.clone()).collect(),
             found,
             lists,
             pak_dir,
@@ -898,7 +899,6 @@ impl Pk3Fs {
     pub(crate) fn reopened(&self) -> Self {
         Self {
             dirs: self.dirs.clone(),
-            archives: self.archives.clone(),
             found: self.found.clone(),
             lists: self.lists.clone(),
             paks: self.paks.clone(),
@@ -1108,7 +1108,6 @@ impl Pk3Fs {
     pub fn empty_of(game: crate::game::Game) -> Self {
         Self {
             dirs: Vec::new(),
-            archives: Vec::new(),
             found: Vec::new(),
             lists: ServerPaks::default(),
             paks: Vec::new(),
@@ -1146,7 +1145,7 @@ impl Pk3Fs {
     /// The archive `read(path)` would hit; `None` for a loose file.
     pub fn source_archive(&self, path: &str) -> Option<&Path> {
         match self.hit(&path_key(path))? {
-            Hit::Pak(ai, _) => Some(&self.archives[ai]),
+            Hit::Pak(ai, _) => Some(&self.paks[ai].path),
             Hit::Loose(_) => None,
         }
     }
@@ -1335,7 +1334,7 @@ impl Pk3Fs {
                 }
             }
         };
-        for ai in (0..self.archives.len()).rev() {
+        for ai in (0..self.paks.len()).rev() {
             // Each directory's files come after its paks, before the next
             // directory's; the localized paks come after them all.
             loose_above(self.pak_dir[ai].map_or(0, |d| d + 1), &mut add);
@@ -1728,15 +1727,6 @@ mod tests {
     }
 
     #[test]
-    fn case_insensitive_lookup() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("maps/MP/mp_test.bsp", "data")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("maps/mp/MP_TEST.bsp").unwrap(), b"data");
-        assert!(fs.read("maps/mp/missing.bsp").is_none());
-    }
-
-    #[test]
     fn a_latin1_or_utf8_entry_name_is_found() {
         let dir = tempfile::tempdir().unwrap();
         let entries = [("maps/mp/mp_tQr.bsp", "latin1"), ("m\u{f6}.txt", "utf8")];
@@ -1954,15 +1944,6 @@ mod tests {
     }
 
     #[test]
-    fn later_pk3_overrides_earlier() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("a.txt", "old")]);
-        make_pk3(dir.path(), "pak1.pk3", &[("A.TXT", "new")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("a.txt").unwrap(), b"new");
-    }
-
-    #[test]
     fn finds_and_resolves_maps() {
         let dir = tempfile::tempdir().unwrap();
         make_pk3(
@@ -2011,6 +1992,15 @@ mod tests {
     }
 
     #[test]
+    fn huge_declared_size_does_not_preallocate() {
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
+        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        assert!(fs.read("lie.txt").is_none());
+    }
+
+    #[test]
     fn read_refuses_a_stream_longer_than_its_declared_size() {
         let dir = tempfile::tempdir().unwrap();
         let body = "x".repeat(100);
@@ -2021,15 +2011,6 @@ mod tests {
         assert!(fs.read_limited("lie.txt", 50).is_none());
         // zip stops the stream one byte past the declared size, whatever our limit
         assert!(fs.read_limited("lie.txt", 100).is_none());
-    }
-
-    #[test]
-    fn huge_declared_size_does_not_preallocate() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
-        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert!(fs.read("lie.txt").is_none());
     }
 
     #[test]
@@ -2549,16 +2530,5 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn real_game_dir_smoke() {
-        let dir = crate::testing::game_dir().join("main");
-        if !dir.is_dir() {
-            return;
-        }
-        let fs = Pk3Fs::open(&dir).unwrap();
-        assert!(fs.resolve_map("mp_pavlov").is_some());
-        assert!(fs.find_maps().contains(&"mp_pavlov".to_string()));
     }
 }

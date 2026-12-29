@@ -123,8 +123,7 @@ static models carry a non-zero `groundLighting`, 14962 of mp_creek's 22311
   (columns, z count, base z). The base z is one byte, two when `zCount`
   exceeds 255; a run of z count 0 is two bytes. On all 21 maps the runs'
   columns add up to `colCount`, each row's entries start where the last
-  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`,
-  `LightGrid::check_rows`).
+  row's ended, and the rows cover every entry. VERIFIED (`lightgrid_census`).
 - 0x6279b0 reads the head at `rawRowData` (grid + 0x24) plus 4 times
   `rowDataStart` (grid + 0x1c), the row and column axes at + 0x14 and
   + 0x18, `mins`/`maxs` at + 8 and + 0xe, the entries (4 bytes) at + 0x2c.
@@ -630,6 +629,16 @@ Gates: `cod4_spot_and_omni_light_a_sphere_as_the_hlsl_does`,
     plane 1, far its radius, the outer cone's tangent both ways. The
     lookup is the light's view projection with x onto 0..1 and y onto its
     tile. `R_GetAllowShadowMaps` gates all of it.
+- The light's view (0x639cb0): forward is the light's `dir` negated, up the
+  world axis along which forward's component is smallest (x before y before
+  z when equal) made square to it (0x55fed0), left up cross forward; near is
+  1, the tangent `sqrt(1 - c * c) / c` of `cosHalfFovOuter` (+ 0x2c). The
+  view matrix (0x561470) takes left negated as its x. The lookup (0x639df0)
+  is x and y onto 0..1 of the tile with no part of a texel added. VERIFIED
+  (the disassembly). The axes show in the picture: a D3D9 map is drawn half
+  a texel off its lookup, along the map's own axes. With u mirrored the
+  shadows on the landing of `bloc_stairs` (3.6.2) lay one texel off.
+  VERIFIED (retail's shot).
 
 vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
 
@@ -643,7 +652,8 @@ vcod: `crate::cod4_spotshadow` keeps retail's history (`History`).
   entities into its 512 tile of the column right of the sun's partitions
   in their atlas (the world pipeline has no sampled texture slot left for
   a map of its own), storing clip z over the far plane. Lookups and taps
-  run in retail's 512 x 2048 map coordinates, each tap kept to its tile.
+  run in retail's 512 x 2048 map coordinates, each tap's texels kept to its
+  tile.
 - `cod4_spot_shadow` (`cod4_sunshadow_recv.wgsl`) takes technique 11 in
   `cod4_lit` and `fs_cod4_model` and 13 in `cod4_model` for an `sm` set
   whose spot holds a tile. The maps run only under `sm_enable`,
@@ -1071,8 +1081,10 @@ vcod:
   where retail's does.
 - `cod2_world.wgsl`'s `cod4_lit` and `fs_cod4_model` and
   `cod2_model.wgsl`'s `cod4_model` read it through
-  `cod4_sunshadow_recv.wgsl` (camera group bindings 18, 19); the view
-  model reads none.
+  `cod4_sunshadow_recv.wgsl` (camera group bindings 18 to 20, the view
+  model's group 0 at the same numbers). The gun takes the map as any model:
+  on an M4 in the shade on mp_crash the sleeve is as dark as
+  retail's. VERIFIED (pictures of one demo in both clients).
 - Each partition's static casters draw into a depth cache of their own,
   redrawn only when the partition's matrix, viewport, offset, cull planes
   or casters change; each frame copies it into the atlas and draws the
@@ -1159,6 +1171,48 @@ with all of them and 5.4% with the list). vcod: `MapWorld::spot_casters`.
 Against retail's shots, share of blocks off without and with the first
 rule: `creek_water` 22.2% and 8.2%, `overgrown_grass` 11.4% and 4.0%,
 `farm_fog` 1.7% and 1.1%. VERIFIED.
+
+#### 3.6.2 The hardware shadow map path
+
+3.5.1 and 3.6 describe the `sm` sets, which 1.7 draws with where the card
+samples no depth texture. Any current card, and Wine's, takes the other path.
+
+- At start-up 1.7 asks `CheckDeviceFormat` for a depth texture (0x5f38d0).
+  With one, `[0xcc9f464]` is 1, the casters' technique `[0xcc9f470]` 2 and
+  the maps' sampler state `[0xcc9f474]` 0x62, linear and clamped. Without
+  one they are 0, 3 and 0x61, the nearest texel and clamped (0x5f396a,
+  0x5f3996). 0x615b29 sets that state for the sun's map and the spots'.
+  VERIFIED (the disassembly).
+- With the flag every `sm` set is drawn as its `hsm` twin (0x6191e0, the
+  names at 0x6b1698). VERIFIED.
+- `lm_hsm_sun_*` and `lm_hsm_spot_*` take the taps of the `sm` shaders at the
+  same offsets and average them, but have no `cmp`: each tap is the card's
+  own compare, which with a linear filter mixes the results of the four
+  texels round it. VERIFIED (bytecode; the mix is Direct3D's for a depth
+  format). So an edge is a ramp about two texels wide and not steps of a
+  quarter.
+- Technique 2 (`wc_l_hsm_t0c0n0`, `mc_l_hsm_t0c0n0`) outputs the colour map
+  times the vertex colour and leaves the test at 128 to the state, the same
+  cut as technique 3's. The world's state for it draws both faces, the
+  static models' culls the back ones. VERIFIED (bytecode, mp_bloc's state
+  bits).
+- The casters' offset is then the device's: `D3DRS_DEPTHBIAS`
+  `sm_polygonOffsetBias` / 65536 (0x70b408) and the slope scale
+  `sm_polygonOffsetScale` (0x632db0). VERIFIED.
+- The colour map is read through its material's own sampler state (9.11). A
+  thin card nearly edge-on to the light shows it: without its anisotropy the
+  test reads a small mipmap, and the rebar over mp_bloc's stairs casts a
+  wedge and not a bar. VERIFIED (retail's shot).
+
+vcod takes this path's filter on both maps (`receive_sampler`) and each
+caster's own sampler. It keeps the `sm` path's offset and draws both faces:
+with the device's offset the two shots below moved by under 0.5% of their mean
+difference, with the back faces culled not at all.
+
+Against retail's shots, share of blocks off: `bloc_shaft` 5.4% before, 5.1%
+with the filter, 4.8% with the casters' samplers too, 4.3% with the light's
+axes (3.5.1); `bloc_stairs` (mp_bloc, eye 1191 -4574 358, pitch 35, yaw 270,
+no fixture) 10.1%, 9.5%, 7.0% and 1.2%. VERIFIED.
 
 ## 4. Technique sets by name
 
@@ -1321,7 +1375,7 @@ The bit layout is INFERRED:
 | 1 | 0x00000001 | depth write |
 | 1 | 0x00000002 | depth test off |
 | 1 | 0x0000000C | depth test: 0 always, 4 less, 8 equal, 0xC less-equal |
-| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets, 3 the shadow map's |
+| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets (cod2-materials.md 3.1), 3 the shadow map's |
 | 1 | 0xFFFFFFC0 | stencil |
 
 The tables that turn the fields into D3D9 render states sit in
@@ -1378,9 +1432,9 @@ two `b0c0s0` sets). `wc_l_sm_r0c0n0s0` has no such scaling. VERIFIED
 step of retail's mean colour. VERIFIED (`retail_shot_diff.sh cod4`).
 
 vcod: `Cod4Lit::glass` has the lit world and the entity and view model
-shaders write the colour premultiplied under the blend's own One. Every other
-stage colour is not premultiplied, that of an impact mark (`gfx_impact_glass01`,
-`_metal01`, `_blood_spatter01`: `b0` with `s0`) among them: a premultiplying
+shaders write the colour premultiplied under the blend's own One, an impact mark's
+(`gfx_impact_glass01`, `_metal01`, `_blood_spatter01`) too. Every other
+stage colour is not premultiplied: a premultiplying
 set's (One, d) draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
@@ -1653,7 +1707,7 @@ position. VERIFIED (bytecode, `--example techset_shaders`,
 first: `(detailMap(uv * detailScale) + colorMap - 0.5) * vertex`, as
 CoD2's `_dtl`. VERIFIED (bytecode). A set's last name part says which maps
 it reads: `n0` normal, `s0` specular (and the probe), `d0` detail
-(`vcod_cod4::materials::lit_inputs`). INFERRED (the sets' shader names).
+(`vcod_cod4::techset::classify`). INFERRED (the sets' shader names).
 
 `R_SetSunConstants` stores `sunDiffuse` as the sun's colour and
 `sunSpecular` as it times `r_specularColorScale`. INFERRED. Where that
@@ -2002,15 +2056,15 @@ disassembly).
   without a mip filter loads without mips. wgpu takes anisotropy only with
   linear mips, so a texture of filter 3 or 4 blends its mips whatever its
   byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages,
-  effects and the HUD share the common byte's filter (3, nearest mips).
+  effects and the HUD share the common byte's filter (3, nearest mips), but for
+  the clouds of filter 4 (cod4-effects.md 5).
 - The water's height map says filter 2 without mips; vcod reads it with
   mips.
 
 ## 10. Open
 
 - The vertex layer data.
-- Entities marking their primary light used for the spot history (3.5);
-  the view model's sun shadow map (3.6).
+- Entities marking their primary light used for the spot history (3.5).
 - The census's allow list (9.5): material stubs.
   `wc_l_sm_a0c0` (12 surfaces) draws (One, One) without its vertex alpha
   (8.1).

@@ -1,3 +1,5 @@
+//! Tests of [`ScriptRuntime`]: threads, entities, triggers and the builtins that reach them.
+
 use super::*;
 use crate::game::commands::one;
 use crate::game::trigger::TriggerKind;

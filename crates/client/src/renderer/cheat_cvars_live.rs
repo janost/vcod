@@ -41,7 +41,7 @@ fn stock_map(name: &str) -> Option<(Renderer, Vec3, f32)> {
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(Game::Cod1, false, true));
     let data = fs.read(&format!("maps/mp/{name}.bsp")).expect(name);
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     super::frame_rig::assert_clean(&errors, name);
     let (o, yaw) = vcod_common::bsp::find_spawn(&bsp.entities).expect("a spawn");

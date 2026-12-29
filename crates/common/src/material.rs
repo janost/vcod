@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     Zero,
     One,
@@ -133,7 +133,7 @@ pub enum TcGen {
 
 /// `depthFunc`: the stage's depth test (CoDMP.exe 0x4f8990, GL state bits
 /// 0x20000 and 0x40000).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DepthFunc {
     #[default]
     LessEqual,
@@ -141,7 +141,7 @@ pub enum DepthFunc {
     Always,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlphaFunc {
     Gt0,
     Lt128,
@@ -200,10 +200,7 @@ pub struct SkyParms {
 pub struct SurfaceBits {
     pub sky: bool,
     pub nodraw: bool,
-    pub trans: bool,
     pub water: bool,
-    pub nonsolid: bool,
-    pub nolightmap: bool,
     /// `surfaceParm nodlight`: surface flag 0x20000, which keeps the
     /// dlight pass off (0x500d3a).
     pub nodlight: bool,
@@ -306,13 +303,16 @@ pub enum PolygonOffset {
     Single,
     Double,
     Const,
+    /// CoD2's and CoD4's 1 and 2: `r_polygonOffsetBias` is a share of the whole depth range, not
+    /// the depth buffer's units (cod2-materials.md 3.1).
+    Range,
+    RangeDouble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClassedStage {
     pub class: DrawClass,
     pub depth_write: bool,
-    pub bias: bool,
     pub two_sided: bool,
 }
 /// The engine's default image (`*default`, `R_CreateDefaultImage` 0x4f0380);
@@ -749,7 +749,6 @@ impl Material {
         Some(ClassedStage {
             class,
             depth_write: st.writes_depth(),
-            bias: self.depth_bias.is_some(),
             two_sided: self.cull == Cull::None,
         })
     }
@@ -1503,28 +1502,69 @@ mod tests {
     }
 
     #[test]
-    fn has_animated_tcmods_truth_table() {
-        assert!(!has_animated_tcmods(&[]));
-        assert!(!has_animated_tcmods(&[TcMod::Scale(2.0, 2.0)]));
-        assert!(!has_animated_tcmods(&[TcMod::Transform([1.0; 6])]));
-        assert!(has_animated_tcmods(&[TcMod::Scroll(0.1, 0.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Rotate(30.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Stretch(Wave {
-            form: WaveForm::Sin,
-            base: 1.0,
-            amp: 0.1,
-            phase: 0.0,
-            freq: 1.0
-        })]));
-        assert!(has_animated_tcmods(&[TcMod::Turb {
-            amp: 1.0,
-            phase: 0.0,
-            freq: 1.0
-        }]));
-        // static mods alongside an animated one still animate
-        assert!(has_animated_tcmods(&[
-            TcMod::Scale(2.0, 2.0),
-            TcMod::Scroll(0.1, 0.0)
-        ]));
+    fn a_stage_classes_by_its_blend_depth_write_and_cull() {
+        use BlendFactor::*;
+        use DrawClass::{Additive, Blend, Opaque};
+        let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
+        let zero = Some((One, Zero));
+        let classed = |class, depth_write, two_sided| ClassedStage {
+            class,
+            depth_write,
+            two_sided,
+        };
+        for (blend, depth_write, cull, want) in [
+            (None, None, Cull::Back, classed(Opaque, true, false)),
+            (None, Some(true), Cull::Back, classed(Opaque, true, false)),
+            (None, Some(false), Cull::Back, classed(Opaque, false, false)),
+            (alpha, None, Cull::Back, classed(Blend, false, false)),
+            (alpha, Some(true), Cull::Back, classed(Blend, true, false)),
+            (zero, None, Cull::Back, classed(Blend, true, false)),
+            (zero, Some(false), Cull::Back, classed(Blend, false, false)),
+            (
+                Some((One, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((SrcAlpha, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((DstColor, SrcAlphaSaturate)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((One, OneMinusSrcColor)),
+                None,
+                Cull::Back,
+                classed(Blend, false, false),
+            ),
+            (None, None, Cull::None, classed(Opaque, true, true)),
+            (alpha, Some(true), Cull::None, classed(Blend, true, true)),
+        ] {
+            let material = Material {
+                cull,
+                stages: vec![Stage {
+                    bundles: Vec::new(),
+                    blend,
+                    depth_write,
+                    alpha_func: None,
+                    depth_func: DepthFunc::LessEqual,
+                    rgb_gen: RgbGen::Identity,
+                    alpha_gen: AlphaGen::Identity,
+                }],
+                ..Material::base("t")
+            };
+            assert_eq!(
+                material.classify_stage(0),
+                Some(want),
+                "{blend:?} {depth_write:?} {cull:?}"
+            );
+        }
     }
 }

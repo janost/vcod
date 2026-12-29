@@ -141,7 +141,7 @@ impl Parts {
                             let v = (0..keys.len())
                                 .map(|_| match part {
                                     5 => {
-                                        let b = s.rbyte.take(3)?;
+                                        let b = s.rbyte.bytes(3)?;
                                         Ok([b[0], b[1], b[2]].map(u16::from))
                                     }
                                     _ => Ok([s.rshort.u16()?, s.rshort.u16()?, s.rshort.u16()?]),

@@ -197,7 +197,7 @@ impl AnimIndex {
     /// The wire value that plays `name`, folded because the engine folds anim
     /// names. The first index that carries the name wins; the flattening
     /// gives a node exactly one slot.
-    pub fn wire_of(&self, _tree: &AnimTree, name: &str) -> Option<i32> {
+    pub fn wire_of(&self, name: &str) -> Option<i32> {
         crate::text::with_ascii_lowercase(name, |n| self.by_name.get(n).copied())
     }
 
@@ -431,7 +431,7 @@ impl PlayerAnims {
     /// The wire value for an anim name, or `None` when the tree has no such
     /// node.
     pub fn wire_of(&self, name: &str) -> Option<i32> {
-        self.index.wire_of(&self.tree, name)
+        self.index.wire_of(name)
     }
 }
 
@@ -594,12 +594,12 @@ turning
             .map(|s| s.to_string())
             .collect();
         let index = AnimIndex::build(&tree, &referenced);
-        let wire = index.wire_of(&tree, "pt_b").expect("pt_b is indexed");
+        let wire = index.wire_of("pt_b").expect("pt_b is indexed");
         assert_eq!(index.name(&tree, wire), Some("pt_b"));
-        assert_eq!(index.wire_of(&tree, "PT_B"), Some(wire));
+        assert_eq!(index.wire_of("PT_B"), Some(wire));
         // `pb_walk` is a leaf nothing references, so it is not in the array.
-        assert_eq!(index.wire_of(&tree, "pb_walk"), None);
-        assert_eq!(index.wire_of(&tree, "not_in_the_tree"), None);
+        assert_eq!(index.wire_of("pb_walk"), None);
+        assert_eq!(index.wire_of("not_in_the_tree"), None);
     }
 
     /// Needs the paks.
@@ -613,7 +613,7 @@ turning
             .script
             .referenced_names()
             .into_iter()
-            .filter(|n| anims.index.wire_of(&anims.tree, n).is_none())
+            .filter(|n| anims.index.wire_of(n).is_none())
             .collect();
         missing.sort();
         assert!(
@@ -661,7 +661,7 @@ turning
                 ("c_mg_lmg_idle", 341),
                 ("c_mp_binocular_ads_torso", 356),
             ] {
-                assert_eq!(a.index.wire_of(&a.tree, name), Some(wire), "{name}");
+                assert_eq!(a.index.wire_of(name), Some(wire), "{name}");
             }
         }
     }

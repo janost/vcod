@@ -1459,8 +1459,7 @@ fn foliage_sound(pm: &mut Pmove) {
         return;
     }
     let mins = fpu::scale(pm.mins, FOLIAGE_BOX_SCALE);
-    let maxs = fpu::scale(pm.maxs, FOLIAGE_BOX_SCALE)
-        .with_z((f64::from(FOLIAGE_BOX_HEIGHT) * f64::from(pm.maxs.z)) as f32);
+    let maxs = fpu::scale(pm.maxs, FOLIAGE_BOX_SCALE).with_z(FOLIAGE_BOX_HEIGHT * pm.maxs.z);
     let at = pm.ps.origin;
     if pm
         .trace_box(at, at, mins, maxs, CONTENTS_FOLIAGE)
@@ -1489,9 +1488,9 @@ fn settle_velocity(ps: &mut PlayerState, pml: &Pml) {
     // Each product stored (0x805d175, 0x805d184).
     let share = f64::from(pml.frametime.min(1.0));
     for (old, &now) in ps.old_velocity.iter_mut().zip(&ps.velocity.to_array()[..2]) {
-        let gap = (f64::from(now) - f64::from(*old)) as f32;
+        let gap = now - *old;
         let step = (share * f64::from(gap)) as f32;
-        *old = (f64::from(*old) + f64::from(step)) as f32;
+        *old += step;
     }
     ps.velocity = ps.velocity.map(f32::round_ties_even);
 }

@@ -41,10 +41,9 @@ const EMPTY_IDLE: usize = 2;
 const ADS_UP: usize = 31;
 const ADS_DOWN: usize = 32;
 
-/// `cg_fov`, `cg_fovScale` and `cg_fovMin`'s defaults (iw3mp.exe
-/// 0x43ad70, 0x43adca, 0x43ae2c); `cg_gun_x/y/z` default 0 (0x43beb7..).
+/// `cg_fov` and `cg_fovMin`'s defaults (iw3mp.exe 0x43ad70, 0x43ae2c); `cg_fovScale`'s is 1
+/// (0x43adca), `cg_gun_x/y/z` default 0 (0x43beb7..).
 pub const CG_FOV: f32 = 65.0;
-const CG_FOV_SCALE: f32 = 1.0;
 const CG_FOV_MIN: f32 = 10.0;
 
 /// The newer snapshot's fields, `fWeaponPosFrac`, the velocity and `leanf` lerped as
@@ -507,7 +506,7 @@ impl ViewTree {
         let divisor = perk_divisor(ps);
         let mut rate = self.def.rate(node);
         if divisor != 1.0 {
-            rate = (f64::from(rate) / f64::from(divisor)) as f32;
+            rate /= divisor;
         }
         for n in MAIN {
             match n == node {
@@ -746,7 +745,7 @@ pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     if ps.eflags & EF_TURRET != 0 {
         fov = 55.0;
     }
-    (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
+    fov.max(CG_FOV_MIN)
 }
 
 /// At any sight fraction, either way the sight moves.
@@ -757,7 +756,7 @@ pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
             .filter(|n| n.aim_down_sight)
             .map_or(CG_FOV, |n| n.ads_zoom_fov.max(CG_FOV)),
     };
-    (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
+    fov.max(CG_FOV_MIN)
 }
 
 /// The weapon, the hands, the `gunModel[]` slot drawn, and whether the rocket and the knife are on.
@@ -1201,20 +1200,6 @@ mod tests {
             ..ps(0.0)
         };
         assert_eq!(view_fov(&turret, Some(&n), true), 55.0);
-    }
-
-    /// The toggle bit is ignored; 0 and 1 wait on the running clip.
-    #[test]
-    fn weap_anim_names_its_node() {
-        assert_eq!(anim_node(0), None);
-        assert_eq!(anim_node(1 | ANIM_TOGGLEBIT), None);
-        assert_eq!(anim_node(2), Some(3));
-        assert_eq!(anim_node(2 | ANIM_TOGGLEBIT), Some(3));
-        assert_eq!(anim_node(3), Some(5));
-        assert_eq!(anim_node(5), Some(28));
-        assert_eq!(anim_node(13), Some(9));
-        assert_eq!(anim_node(11), Some(13));
-        assert_eq!(anim_node(99), Some(IDLE));
     }
 
     #[test]

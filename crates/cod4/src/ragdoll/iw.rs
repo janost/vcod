@@ -2,15 +2,10 @@
 //! the binary stores a DWORD (cod4-player-anims.md 10.7). IW's quaternions
 //! are `x y z w`; ODE's (`crate::ode`) are `w x y z`.
 
-use crate::ode::math::{M3, V3};
+use crate::ode::math::{M3, V3, w};
 
 /// An IW quaternion, `w` last.
 pub type IwQuat = [f32; 4];
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// 0x5bb840 called with `a` and `b`: `b (x) a`, each part stored.
 pub fn qmul(a: IwQuat, b: IwQuat) -> IwQuat {

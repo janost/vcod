@@ -301,16 +301,16 @@ impl TexSamplers {
     pub const ROWS: usize = 6;
     /// The row of an image without mipmaps.
     pub const UNMIPPED: usize = 0;
-    /// Group 0's (`tex_samplers.wgsl`): binding, row and clamped axes.
-    const BINDINGS: [(u32, usize, usize); 8] = [
-        (9, Self::row(TexFilter::Common), 0),
-        (10, Self::row(TexFilter::Common), 3),
-        (11, Self::UNMIPPED, 0),
-        (12, Self::UNMIPPED, 3),
-        (13, Self::row(TexFilter::Common), 1),
-        (14, Self::row(TexFilter::Common), 2),
-        (15, Self::UNMIPPED, 1),
-        (16, Self::UNMIPPED, 2),
+    /// Group 0's (`tex_samplers.wgsl`): binding, for mipmapped images, and clamped axes.
+    const BINDINGS: [(u32, bool, usize); 8] = [
+        (9, true, 0),
+        (10, true, 3),
+        (11, false, 0),
+        (12, false, 3),
+        (13, true, 1),
+        (14, true, 2),
+        (15, false, 1),
+        (16, false, 2),
     ];
 
     pub const fn row(filter: TexFilter) -> usize {
@@ -357,10 +357,16 @@ impl TexSamplers {
         Self::BINDINGS.map(|(binding, ..)| gpu_util::filtering_sampler(binding))
     }
 
-    pub fn entries(&self) -> [wgpu::BindGroupEntry<'_>; 8] {
-        Self::BINDINGS.map(|(binding, row, axes)| wgpu::BindGroupEntry {
-            binding,
-            resource: wgpu::BindingResource::Sampler(&self.rows[row][axes]),
+    /// Group 0's samplers, the mipmapped images' of `filter`.
+    pub fn entries(&self, filter: TexFilter) -> [wgpu::BindGroupEntry<'_>; 8] {
+        Self::BINDINGS.map(|(binding, mipped, axes)| {
+            let row = if mipped {
+                Self::row(filter)
+            } else {
+                Self::UNMIPPED
+            };
+            let resource = wgpu::BindingResource::Sampler(&self.rows[row][axes]);
+            wgpu::BindGroupEntry { binding, resource }
         })
     }
 }

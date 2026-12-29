@@ -9,6 +9,7 @@ use crate::map::{Map, NO_LIGHTMAP};
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use vcod_common::assets::{Image, ImageData};
+use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
@@ -200,7 +201,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         .iter()
         .map(|m| Material {
             name: m.name.clone(),
-            surface_flags: 0,
+            surface_flags: if m.nomarks { SURF_NOMARKS } else { 0 },
             content_flags: 0,
         })
         .collect();
@@ -440,9 +441,10 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     let mut static_lods = Vec::new();
     let mut lod_at = vec![None; map.static_models.len()];
     for (i, sm) in map.static_models.iter().enumerate() {
-        let Some(mesh) = sm.mesh.map(|m| &map.models[m]) else {
+        let Some(mesh_at) = sm.mesh else {
             continue;
         };
+        let mesh = &map.models[mesh_at];
         let first_soup = soups.len() as u32;
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let mut lods = Vec::with_capacity(mesh.lod_dists.len());
@@ -522,7 +524,9 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         lod_at[i] = Some(static_lods.len() as u32);
         static_lods.push(StaticLod {
             origin: sm.origin,
+            axis: sm.axis,
             scale: sm.scale,
+            mesh: mesh_at as u32,
             cull_dist: sm.cull_dist,
             casts: sm.flags & 1 == 0,
             lods,
@@ -630,7 +634,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .map(|m| {
                     let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
-                        alpha_test: st.alpha_test.is_some(),
+                        alpha_test: st.alpha_func.is_some(),
                         image: match crate::materials::color_image(m) {
                             vcod_common::material::ImageRef::Path(p) => p,
                             _ => String::new(),
@@ -638,6 +642,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                     })
                 })
                 .collect(),
+            mark_materials: map.mark_materials.clone(),
+            surface_types: map.materials.iter().map(|m| m.surface_types).collect(),
             spot_casters: map
                 .shadow_geom
                 .iter()
@@ -669,7 +675,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 })
                 .collect(),
             ..MapWorld::default()
-        },
+        }
+        .checked()?,
         built,
     ))
 }
@@ -1013,6 +1020,16 @@ mod tests {
         m.brush_models = vec![(0, 10); 5];
         let e = refused(&m);
         assert!(e.contains("brush model surfaces overlap"), "{e}");
+
+        let mut m = map(vec![surface(1, 0)]);
+        m.indices = vec![0; 3];
+        m.vertices = vec![Default::default()];
+        // No cell lists it, so it is drawn once more as a loose one.
+        m.sorted_surfaces = vec![0; 3];
+        to_mapworld(&m, &[]).unwrap();
+        m.sorted_surfaces = vec![0; 4];
+        let e = refused(&m);
+        assert!(e.contains("soup indices overlap"), "{e}");
 
         let vertex = crate::map::ModelVertex::default();
         let mut m = map(vec![]);
