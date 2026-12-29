@@ -1386,10 +1386,9 @@ impl LiveCx<'_> {
             ps_client,
             ..
         } = viewer;
-        // UO's tracers: the length gate, and `sv_night`
-        // off the systeminfo (fx::sim::TracerRules).
         let uo = p.is_uo();
-        self.fx.set_tracer_rules(fx::sim::TracerRules {
+        self.fx.set_uo_rules(fx::sim::UoRules {
+            peaks: uo,
             min_length: uo,
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")

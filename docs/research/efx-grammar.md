@@ -311,6 +311,8 @@ The modes and `parm` (P, sampled once from its pair), VERIFIED (the instructions
 - With `linear` too, `nonlinear` and `clamp` take the mean of theirs and the linear `f`.
 - `random` draws a new share every frame.
 
+United Offensive adds a peak. VERIFIED (the instructions), CoDUOMP.exe 0x4a18c0 (size), 0x4a1a80 (size2), 0x4a1c40 (rgb) and 0x4a1e50 (alpha): with `linear` and `0 < P < 0.999` the channel runs from `end` to `start` over the first `trunc(P * life)` ms, then back to `end` over the rest. With no mode bit the constructor stores P as written, which 1.1's drops. The length evaluator (0x4a2b90) has no peak, and 1.5's alpha code is 1.1's byte for byte. 2279 of United Offensive's alpha curves are such (`alpha { end 0 parm 0.15 0.25 flags linear }`: a puff fades in over its first fifth), 129 of its rgb and 74 of its size curves; 1.1's files hold one, a size. VERIFIED (pictures): retail UO shows nothing of a jeep wheel's snow in its first frame at 20 a second and all of it in the third or fourth. vcod: `fx::sim::UoRules::peaks`.
+
 Census of the curve blocks with a flag other than `linear` (`fx/**/*.efx`): 1.1 has 187, 144 of them `random linear`. United Offensive adds 743: `size` is `nonlinear` in 315, `alpha` in 169, and `clamp` runs `rgb` in 81 and `size` in 73, most in its explosions and smoke. vcod: `efx::Ramp`, `fx::sim::LiveRamp`.
 
 Without `linear` or a mode bit, `f` stays 1.0 and the curve holds `start` for the whole life: an unflagged curve is constant, not an implicit ramp.
@@ -407,7 +409,7 @@ An `OrientedParticle` lies flat across the element's axis[0], the play's directi
 
 CoD2 does both alike: VERIFIED (the decompilation, Mac), `FX_AddLine` 0x5ae00, `FX_AddOrientedParticle` 0x5b6fc, `RB_TessEntity` 0xff3cc cases 8 and 7.
 
-vcod: `fx::sim::push_quads` and `Lay`, `Emitter::rows_up` for CoD4.
+vcod: `fx::sim::push_quads` and `Lay`, `Emitter::cod4` for CoD4.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 
@@ -532,6 +534,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 
 - VERIFIED, the effect runner 0x493870 (`CFxScheduler::PlayEffect` by its error string): per element it tests `cullrange` (R9), draws `count`, and per instance draws `delay` and truncates it (0x538be0).
 - INFERRED (branch on the truncated delay): under 1 ms it calls the spawner 0x494050 at once; otherwise it queues a 0x44-byte record (effect id, element index, due time `0x140750c + delay`, origin, axis, bolt) that 0x493f40 hands to the spawner once due, with the overshoot as its last argument.
+- VERIFIED (the decompilation): 0x49f310 stamps every element with the effects' clock (`0x140750c`) as it is built, so a delayed one starts in the frame it falls due in, at age 0, not at its due time. With an overshoot `s` seconds the spawner adds `s * accel` to the velocity and `(s + s^2 / 2) * velocity` to the origin (0x494050). CoD2 stamps the same way (Mac `FX_AddPrimitive` 0x5a62a). vcod: `fx::sim::start_late`; CoD4's elements age from their due time.
 - VERIFIED, the spawner's case 10 (0x494050, template type 0xa): `PlayEffect(pick(+0xa8), origin, axis, bolt)`, with the origin and axis the spawner computed for the element (`origin` rotated unless `cheapOrgCalc`, then `orgOnSphere`/`orgOnCylinder`, R6). INFERRED: the child effect runs its own runner loop inside the call, so an undelayed `FxRunner` chain plays within one `PlayEffect`.
 - VERIFIED: nothing on this path counts depth. INFERRED: a self-referencing `playfx` would recurse without end; the stock self-reference is an `impactfx`, which replays only on a later frame's hit.
 

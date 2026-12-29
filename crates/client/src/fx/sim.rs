@@ -216,6 +216,8 @@ impl Lay {
 
 struct Particle {
     spawn: f64, // absolute seconds, after delay
+    /// Delayed, and stamped with the frame it falls due in (0x49f310).
+    waits: bool,
     lay: Lay,
     life: f32, // seconds
     /// Bolt-local while `bolt` is set, like `vel` and `accel`.
@@ -276,8 +278,8 @@ struct Particle {
     repose: Option<f32>,
     /// A CoD2 element's channels and spawn frame (`fx::cod2`).
     cod2: Option<Box<cod2::Live>>,
-    /// [`Emitter::rows_up`].
-    rows_up: bool,
+    /// [`Emitter::cod4`].
+    cod4: bool,
     /// Its place in CoD1's pool, once it is live ([`Slots`]).
     slot: Option<usize>,
 }
@@ -587,9 +589,10 @@ impl LiveRamp {
         share: 1.0,
     };
 
-    fn sample(rng: &mut Rng, ramp: Ramp) -> LiveRamp {
+    /// `peaks`: the channel reads `parm` under a bare `linear` ([`UoRules::peaks`]).
+    fn sample(rng: &mut Rng, ramp: Ramp, peaks: bool) -> LiveRamp {
         let parm = match ramp.mode {
-            RampMode::None => 0.0,
+            RampMode::None if !(peaks && ramp.linear) => 0.0,
             _ => sample_r1(rng, ramp.parm),
         };
         let mut live = LiveRamp {
@@ -620,6 +623,14 @@ impl LiveRamp {
             }
         };
         let f = match self.ramp.mode {
+            // from `end` up to `start` at the peak, then back (CoDUOMP.exe 0x4a1e50)
+            RampMode::None if self.parm > 0.0 && self.parm < 0.999 => {
+                if t < self.parm {
+                    t / self.parm
+                } else {
+                    (1.0 - t) / (1.0 - self.parm)
+                }
+            }
             RampMode::None => linear,
             RampMode::NonLinear if t > mark => mean(1.0 - (t - mark) / (1.0 - mark)),
             RampMode::NonLinear => mean(1.0),
@@ -800,6 +811,8 @@ struct SpawnCx {
     cull_from: Option<Vec3>,
     /// The camera's frustum, for `frustumCull` (CoD4 only).
     frustum: Option<Frustum>,
+    /// [`UoRules::peaks`].
+    peaks: bool,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -934,7 +947,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
         *out.budget -= 1;
         let delay = match even {
             Some(step) => (index as f32 * step).trunc() / 1000.0,
-            None => sample_r1(rng, em.delay) / 1000.0,
+            None if em.cod4 => sample_r1(rng, em.delay) / 1000.0,
+            None => sample_r1(rng, em.delay).trunc() / 1000.0,
         };
         let spawn = now + f64::from(delay);
         if behavior == Behavior::Runner {
@@ -1048,7 +1062,17 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             em.alpha.ramp,
             em.rgb.ramp,
         ];
-        let mut ramps = ramps.map(|r| LiveRamp::sample(rng, r));
+        let mut ramps = [
+            Ramped::Size,
+            Ramped::Height,
+            Ramped::Length,
+            Ramped::Alpha,
+            Ramped::Rgb,
+        ]
+        .map(|c| {
+            let peaks = cx.peaks && !matches!(c, Ramped::Length);
+            LiveRamp::sample(rng, ramps[c as usize], peaks)
+        });
         if !em.non_uniform_scale {
             ramps[Ramped::Height as usize].parm = ramps[Ramped::Size as usize].parm;
         }
@@ -1198,6 +1222,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let p = Particle {
             spawn,
+            waits: spawn > now && !em.cod4,
             lay,
             life,
             pos,
@@ -1233,7 +1258,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             last_frame: bolt.map(|(_, f)| f),
             repose: repose.map(|_| gravity),
             cod2: live,
-            rows_up: em.rows_up,
+            cod4: em.cod4,
             slot: None,
         };
 
@@ -1318,6 +1343,25 @@ struct StepCx<'a> {
     bolts: &'a HashMap<Bolt, BoltFrame>,
 }
 
+/// A delayed element starts in the frame it falls due in, at age 0, moved on by what it is late
+/// (CoDMP.exe 0x493f40, 0x494050; CoD2's Mac `FX_AddPrimitive` 0x5a62a).
+fn start_late(p: &mut Particle, now: f64) {
+    let late = (now - p.spawn) as f32;
+    p.spawn = now;
+    if let Some(l) = &mut p.cod2 {
+        l.origin = l.position(late);
+        p.pos = l.origin;
+    } else {
+        p.vel += p.accel * late;
+        p.pos += p.vel * (late + 0.5 * late * late);
+    }
+    if let Some(e) = &mut p.emit {
+        e.pos = p.pos;
+        e.vel = p.vel;
+        e.last_ms = (now * 1000.0).round() as i64;
+    }
+}
+
 /// Delayed particles wait, expired ones drop. Effects the step starts
 /// (impacts, emits, deaths) land in `chains`.
 fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: &mut Vec<Chain>) {
@@ -1349,6 +1393,9 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
             if let Some(d) = p.debris.as_mut().filter(|d| d.cod4.is_none()) {
                 d.angles += super::vectoangles(f.axis.0);
             }
+        }
+        if std::mem::take(&mut p.waits) {
+            start_late(p, now);
         }
         let frame = match p.bolt {
             None => None,
@@ -1791,7 +1838,7 @@ fn push_quads<'a>(
 
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
         // 0x511010; CoD2's Mac 0xfe330, 0xfee96), on CoD4 the other end (iw3mp.exe 0x496ef0).
-        let rows = if p.rows_up { 1.0 } else { -1.0 };
+        let rows = if p.cod4 { 1.0 } else { -1.0 };
         let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
             Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
             None => p.lay,
@@ -1847,6 +1894,7 @@ fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
 fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width: f32) -> Particle {
     Particle {
         spawn,
+        waits: false,
         lay: Lay::View,
         life,
         pos: head,
@@ -1882,7 +1930,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         last_frame: None,
         repose: None,
         cod2: None,
-        rows_up: false,
+        cod4: false,
         slot: None,
     }
 }
@@ -1914,8 +1962,8 @@ pub struct FxSystem {
     shakes: Vec<Shake>,
     /// A United Offensive `F` waiting for the next step, ms.
     rewind_ms: Option<f32>,
-    /// United Offensive's tracer rules, see [`Self::set_tracer_rules`].
-    tracer_rules: TracerRules,
+    /// See [`Self::set_uo_rules`].
+    uo_rules: UoRules,
     /// CoD2's and CoD4's tracers in flight ([`Self::spawn_local_tracer`]).
     cod2_tracers: Vec<cod2_tracer::Tracer>,
     /// CoD4 trails on their effects' tags.
@@ -1940,10 +1988,12 @@ pub struct Cod1Assets {
 /// Most CoD4 trails running at once; a new one past it ends the oldest.
 const MAX_TRAILS: usize = 64;
 
-/// How a United Offensive cgame draws a tracer where 1.1's and 1.5's do
-/// not (docs/research/coduo-diff.md 19.2, "The tracer cvars").
+/// What a United Offensive client draws otherwise than 1.1's and 1.5's
+/// (docs/research/coduo-diff.md 19.2, "The tracer cvars"; efx-grammar.md R3).
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-pub struct TracerRules {
+pub struct UoRules {
+    /// A `linear` curve whose `parm` lies in (0, 1) peaks there.
+    pub peaks: bool,
     /// The moving streak needs a shot at least as long as the tracer
     /// (uo cgame 0x300482ff); 1.1's and 1.5's spawn one for any length.
     pub min_length: bool,
@@ -1986,7 +2036,7 @@ impl FxSystem {
             rng: Rng::new(0x9E3779B97F4A7C15),
             shakes: Vec::new(),
             rewind_ms: None,
-            tracer_rules: TracerRules::default(),
+            uo_rules: UoRules::default(),
             cod2_tracers: Vec::new(),
             trails: Vec::new(),
             phys_plays: Vec::new(),
@@ -2020,10 +2070,10 @@ impl FxSystem {
             .push(cod2_tracer::Tracer::with(rules, muzzle, hit, now, back_ms));
     }
 
-    /// The connection's tracer rules: a United Offensive server's, with
+    /// The connection's rules: a United Offensive server's, with
     /// its systeminfo `sv_night`, or the plain ones.
-    pub fn set_tracer_rules(&mut self, rules: TracerRules) {
-        self.tracer_rules = rules;
+    pub fn set_uo_rules(&mut self, rules: UoRules) {
+        self.uo_rules = rules;
     }
 
     /// United Offensive's `F <ms>` (`rewindFx`; uo cgame trap 0xf0,
@@ -2397,6 +2447,7 @@ impl FxSystem {
             view: self.view,
             cull_from,
             frustum: self.frustum,
+            peaks: self.uo_rules.peaks,
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2509,13 +2560,13 @@ impl FxSystem {
         if roll && self.rng.next_f32() >= chance {
             return false;
         }
-        if self.tracer_rules.night {
+        if self.uo_rules.night {
             width *= TRACER_NIGHT_SCALE;
         }
         let delta = impact - muzzle;
         let dist = delta.length();
         let dir = delta.normalize_or_zero();
-        if !flesh && self.tracer_rules.min_length && dist < len {
+        if !flesh && self.uo_rules.min_length && dist < len {
             return false;
         }
         let p = if flesh {
@@ -2564,6 +2615,7 @@ impl FxSystem {
             view: self.view,
             cull_from: None,
             frustum: self.frustum,
+            peaks: self.uo_rules.peaks,
             depth: 0,
             bolt: None,
         };
@@ -2960,6 +3012,16 @@ mod tests {
         assert!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.25).is_empty());
         s.step(0.5, 0.75, None);
         assert_eq!(s.build_quads(Vec3::ZERO, Vec3::X, Vec3::Z, 0.75).len(), 1);
+        // Due a quarter of its life ago (size 2 to 4) it is new, but on CoD4.
+        for (cod4, size) in [(false, 2.0), (true, 2.5)] {
+            let mut e = still_particle();
+            e.delay = R1 { a: 500.0, b: 500.0 };
+            e.cod4 = cod4;
+            let mut s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+            s.step(0.75, 0.75, None);
+            let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.75);
+            assert!((quad_half_x(&q[0]) - size).abs() < 1e-4, "cod4 {cod4}");
+        }
     }
 
     #[test]
@@ -3315,8 +3377,8 @@ mod tests {
             end: R1 { a: 12.0, b: 12.0 },
             ramp: Ramp::LINEAR,
         };
-        for (rows_up, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
-            e.rows_up = rows_up;
+        for (cod4, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
+            e.cod4 = cod4;
             let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
             let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
@@ -3422,24 +3484,32 @@ mod tests {
         assert!((h - 6.0).abs() < 1e-3, "{h}");
     }
 
-    /// The size's `flags` and `parm`, start 10 and end 0 over a second: CoDMP.exe 0x48e3a0.
+    /// The size's `flags` and `parm`, start 10 and end 0 over a second: CoDMP.exe 0x48e3a0,
+    /// UO's CoDUOMP.exe 0x4a18c0.
     #[test]
     fn a_curves_flags_say_how_it_runs_from_start_to_end() {
-        for (flags, at_quarter, at_half, at_end) in [
-            ("", 10.0, 10.0, 10.0),
-            ("linear", 7.5, 5.0, 0.0),
-            ("nonlinear\nparm 50", 10.0, 10.0, 0.0),
-            ("nonlinear\nparm 0", 7.5, 5.0, 0.0),
-            ("clamp\nparm 50", 5.0, 0.0, 0.0),
-            ("linear nonlinear\nparm 50", 8.75, 7.5, 0.0),
+        for (uo, flags, at_quarter, at_half, at_end) in [
+            (false, "", 10.0, 10.0, 10.0),
+            (false, "linear", 7.5, 5.0, 0.0),
+            (false, "nonlinear\nparm 50", 10.0, 10.0, 0.0),
+            (false, "nonlinear\nparm 0", 7.5, 5.0, 0.0),
+            (false, "clamp\nparm 50", 5.0, 0.0, 0.0),
+            (false, "linear nonlinear\nparm 50", 8.75, 7.5, 0.0),
             // an eighth of a turn at half the life
-            ("wave\nparm 0.5", 9.239, 7.071, 0.0),
+            (false, "wave\nparm 0.5", 9.239, 7.071, 0.0),
+            (false, "linear\nparm 0.5", 7.5, 5.0, 0.0),
+            (true, "linear\nparm 0.5", 5.0, 10.0, 0.0),
+            (true, "linear\nparm 25", 7.5, 5.0, 0.0),
         ] {
             let text = format!(
                 "Particle\n{{\nlife 1000\nsize\n{{\nstart 10\nend 0\nflags {flags}\n}}\nshaders a\n}}\n"
             );
             let effect = efx::parse(&text).unwrap();
             let mut s = FxSystem::new();
+            s.set_uo_rules(UoRules {
+                peaks: uo,
+                ..UoRules::default()
+            });
             s.spawn_effect_for_test(effect, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
             for (now, want) in [(0.25, at_quarter), (0.5, at_half), (1.0, at_end)] {
                 let q = s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
@@ -3553,9 +3623,9 @@ mod tests {
     #[test]
     fn uo_tracers_need_their_length_and_widen_at_night() {
         let mut s = FxSystem::new();
-        s.set_tracer_rules(TracerRules {
+        s.set_uo_rules(UoRules {
             min_length: true,
-            night: false,
+            ..UoRules::default()
         });
         assert!(!spawn_tracer_retrying(
             &mut s,
@@ -3587,9 +3657,10 @@ mod tests {
             0.0
         ));
         s.clear();
-        s.set_tracer_rules(TracerRules {
+        s.set_uo_rules(UoRules {
             min_length: true,
             night: true,
+            ..UoRules::default()
         });
         assert!(spawn_tracer_retrying(
             &mut s,
@@ -4828,12 +4899,12 @@ mod tests {
     /// (iw3mp.exe 0x496ef0) the one down and left.
     #[test]
     fn a_sprite_stands_the_image_upright() {
-        for (rows_up, up) in [(false, 1.0), (true, -1.0)] {
+        for (cod4, up) in [(false, 1.0), (true, -1.0)] {
             let mut e = still_particle();
-            e.rows_up = rows_up;
+            e.cod4 = cod4;
             let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
             let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-            assert_eq!(up_the_image(q).z.signum(), up, "rows_up {rows_up}");
+            assert_eq!(up_the_image(q).z.signum(), up, "cod4 {cod4}");
             assert!(
                 q.verts[0][0] < q.verts[1][0],
                 "the first column is on the left"
