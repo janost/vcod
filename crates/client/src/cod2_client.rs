@@ -315,7 +315,12 @@ impl Cod2Client {
             or(key("toggleads"), "+speed"),
             or(key("+melee"), "+melee_breath"),
         ];
-        self.hud.crosshair_hit = s.crosshair_entity();
+        let camera = self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera);
+        let mut eye = Vec3::from(f.eye());
+        let mut angles = cod2_viewmodel::view_angles(&f);
+        play::view::ride_camera(&mut eye, &mut angles, camera);
+        self.hud.view = (eye, angles);
+        self.hud.crosshair_hit = s.crosshair_entity(camera);
         let int =
             |name: &str, default: i32| shell.cvar(name).map_or(default, |v| cvar_float(v) as i32);
         self.hud.crosshair_names = (
@@ -471,7 +476,7 @@ impl Cod2Client {
         &mut self,
         cx: &mut ClientFrame,
         events: &[Event2],
-        cam: &FlyCamera,
+        cam: &mut FlyCamera,
     ) -> Option<play::cod2_view::ViewOut> {
         let s = self.session.as_deref_mut()?;
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Scene);
@@ -497,6 +502,7 @@ impl Cod2Client {
             events,
             &kick,
             view,
+            self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera),
             first,
             camera::DEFAULT_FOV_DEG,
             (f.time_ms, (dt * 1000.0) as i32),
@@ -505,6 +511,7 @@ impl Cod2Client {
             s.land_gun(),
             s.rules().bob,
         );
+        cam.pos = out.eye;
         s.input.shellshock = out.shock.slowed;
         audio.set_shellshock(cx.fs, &out.shock.sound);
         self.turn.set(
@@ -564,7 +571,6 @@ impl Cod2Client {
             put(entity, t.flash, t.brass);
         }
         let view = self.view.tags().map(|t| {
-            let model = gun_transform(Some(out), cod2_viewmodel::view_axes());
             let (yaw, pitch, roll) = (
                 out.angles[1].to_radians(),
                 -out.angles[0].to_radians(),
@@ -573,9 +579,9 @@ impl Cod2Client {
             let basis = camera::rolled_basis(yaw, pitch, roll);
             let world = |tag: Option<(Vec3, glam::Quat)>| {
                 let (p, q) = tag?;
-                let (_, turn, _) = model.to_scale_rotation_translation();
+                let (_, turn, _) = out.gun.to_scale_rotation_translation();
                 let at = crate::cod4_viewmodel::tag_to_world(
-                    (model.transform_point3(p), turn * q),
+                    (out.gun.transform_point3(p), turn * q),
                     cam.pos,
                     basis,
                 );
@@ -698,10 +704,9 @@ impl Cod2Client {
             if let Some(m) = &v.models {
                 r.set_viewmodel(fs, m);
             }
-            let transform = gun_transform(fx, v.draw.transform);
             renderer::VmDraw {
                 fov_x: fov,
-                transform,
+                transform: fx.map_or(v.draw.transform, |o| o.gun),
                 ..v.draw
             }
         });
@@ -745,16 +750,6 @@ impl Cod2Client {
     /// The session's map, which CoD2's snow tests the roofs of.
     pub(crate) fn map_name(&self) -> Option<&str> {
         self.session.as_deref().and_then(|s| s.map_name())
-    }
-}
-
-/// Model to view space, `rest` when the view effects did not run.
-fn gun_transform(fx: Option<&play::cod2_view::ViewOut>, rest: Mat4) -> Mat4 {
-    match fx.and_then(|o| o.gun) {
-        Some(g) => {
-            play::view::gun_transform(play::view::view_from_ful(Vec3::from(g.offset)), g.angles)
-        }
-        None => rest,
     }
 }
 
