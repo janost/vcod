@@ -1881,7 +1881,6 @@ fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
     }
 }
 
-/// A CoD2 `Cloud`, drawn by [`FxSystem::clouds`] instead of as a quad.
 /// A `Cylinder`'s sides (CoDMP.exe 0x511350): a ring of a radius round each end, the image's
 /// bottom row at the first, its columns once round.
 fn push_ring(
@@ -1911,6 +1910,7 @@ fn push_ring(
     }
 }
 
+/// A CoD2 `Cloud`, drawn by [`FxSystem::clouds`] instead of as a quad.
 fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
