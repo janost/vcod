@@ -497,16 +497,22 @@ pub(crate) fn bullet_trace_passed(
     Ok(Value::Int(i32::from(passed)))
 }
 
+/// Whether the world and the brush entities leave the line open, as `SV_SightTrace` (0x809de38)
+/// and the use list's `SV_TracePassed` (0x810a57e) ask them. Neither asks a static model
+/// (cod2-combat.md 9.3).
+pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, mask: u32) -> bool {
+    let clip = host.cod2().clip.as_ref();
+    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, mask, 1.0);
+    clip.is_none_or(|c| c.sees(start, end, mask))
+        && host.world.as_deref().and_then(entity).is_none()
+}
+
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
-/// `G_SightTrace`, which passes static models. vcod's server holds no smoke for its
-/// `SV_FX_GetVisibility`.
+/// `G_SightTrace`. vcod's server holds no smoke for its `SV_FX_GetVisibility`.
 fn sight_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
     const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
     let (start, end, characters, ignore) = trace_args(cx, args)?;
-    let clip = host.cod2().clip.as_ref();
-    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, MASK, 1.0);
-    let sees = clip.is_none_or(|c| c.sees(start, end, MASK))
-        && host.world.as_deref().and_then(entity).is_none()
+    let sees = sight_clear(host, start, end, MASK)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(sees)))
 }

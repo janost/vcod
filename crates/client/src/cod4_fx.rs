@@ -470,19 +470,13 @@ fn emitter(
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);
-    if matches!(
-        d.elem_type,
-        Some(ElemType::Model | ElemType::OrientedSprite)
-    ) {
-        use crate::fx::efx::Cod4Frame;
-        em.cod4_frame = Some(match d.flags & flags::RUN_MASK {
-            0 => Cod4Frame::World,
-            flags::RUN_MASK => Cod4Frame::Offset {
-                sphere: d.flags & flags::SPAWN_OFFSET_MASK == flags::SPAWN_OFFSET_SPHERE,
-            },
-            _ => Cod4Frame::Effect,
-        });
-    }
+    em.cod4_frame = Some(match d.flags & flags::RUN_MASK {
+        0 => efx::Cod4Frame::World,
+        flags::RUN_MASK => efx::Cod4Frame::Offset {
+            sphere: d.flags & flags::SPAWN_OFFSET_MASK == flags::SPAWN_OFFSET_SPHERE,
+        },
+        _ => efx::Cod4Frame::Effect,
+    });
     if !em.emit_fx.is_empty() {
         let (a, b) = ends(d.emit_dist);
         em.cod4_emit = Some(crate::fx::efx::Cod4Emit {
@@ -2529,12 +2523,33 @@ mod tests {
             .fx_trace(sky, sky - Vec3::Z * 4000.0, [Vec3::ZERO; 2])
             .endpos
             .z;
-        for (name, index, flags, ends, falls_through) in [
-            ("explosions/small_vehicle_explosion", 0, 0x300, true, false),
-            ("impacts/small_gravel", 1, 0x100, false, false),
-            ("explosions/grenadeexp_concrete_1", 7, 0x200, false, true),
+        for (name, index, flags, frames, ends, falls_through) in [
+            (
+                "explosions/small_vehicle_explosion",
+                0,
+                0x300,
+                69,
+                true,
+                false,
+            ),
+            ("impacts/small_gravel", 1, 0x100, 69, false, false),
+            (
+                "explosions/grenadeexp_concrete_1",
+                7,
+                0x200,
+                90,
+                false,
+                true,
+            ),
             // It names an impact effect all the same.
-            ("shellejects/pistol_view_blurred02", 1, 0x200, false, true),
+            (
+                "shellejects/pistol_view_blurred02",
+                1,
+                0x200,
+                69,
+                false,
+                true,
+            ),
         ] {
             let def = a.fx.iter().find(|f| f.name == name).unwrap();
             let (role, e) = roles(def).nth(index).unwrap();
@@ -2554,7 +2569,7 @@ mod tests {
             };
             fx.spawn_effect_for_test(effect, at, 0.0);
             let (mut lowest, mut last) = (f32::MAX, 0);
-            for i in 1..=69 {
+            for i in 1..=frames {
                 let now = f64::from(i) / 60.0;
                 fx.step(1.0 / 60.0, now, Some(&*world.clip));
                 last = fx.counts().0;
@@ -2740,6 +2755,35 @@ mod tests {
             }
         }
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
+    }
+
+    /// Element 1's run bits are 0xc0: it starts 20 to 40 out and up, and moves on along that
+    /// offset (iw3mp.exe 0x4a5f30, cod4-effects.md 3).
+    #[test]
+    fn a_grenades_sparks_fly_outward_from_the_floor_and_from_a_wall() {
+        let Some((mut sim, _)) = common_fx() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        for dir in [Vec3::Z, Vec3::X] {
+            sim.clear();
+            let pos = Vec3::ZERO;
+            let at = SpawnAt::Directed { pos, dir };
+            sim.spawn(&fs, &key("explosions/grenade_flash"), at, 0.0);
+            for i in 1..=10 {
+                sim.step(0.025, f64::from(i) * 0.025, None);
+            }
+            let quads = sim.build_quads(Vec3::ONE * 900.0, Vec3::Y, Vec3::Z, 0.25);
+            let sparks: Vec<Vec3> = (quads.iter())
+                .filter(|q| q.shader.contains("gfx_spark_atlas"))
+                .map(|q| q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0)
+                .collect();
+            assert!(!sparks.is_empty(), "{dir}");
+            for p in sparks {
+                let up = p.dot(dir);
+                assert!(up > 40.0 && (p - dir * up).length() > 40.0, "{dir}: {p}");
+            }
+        }
     }
 
     /// The runner of 1 puts its smoke (1, 2) and debris (10) under the explosion, mean order 7, at

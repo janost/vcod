@@ -880,7 +880,11 @@ VERIFIED (0x1dd3fe).
 What reads which view. VERIFIED (the operands):
 
 - The copy: the gun's place (`CG_AddViewWeapon`, 0x1da2f8). So the turn leaves
-  the gun where it was in the world, and it moves on the screen against it.
+  the gun where it was in the world, and it moves on the screen against it. It
+  moves so against a shellshock's kick too, which turns the refdef's axis after
+  the copy (`CoD2MP_s.exe` 0x4cf680 copies, 0x4d2320 kicks 0x1516614).
+- The angles before the kick on the kicked axis: `CG_CalcCrosshairPosition`,
+  the middle of a scope's overlay. The overlay goes with the gun.
 - The turned refdef: the scene, `SND_SetListener`, the compass and its marks
   (0x1a1bbc, 0x1a1ee0, 0x18f13e), the damage icons (0x1d114a) and kick
   (0x1e3e10), the crosshair names' trace (19.6). The crosshair stays at the

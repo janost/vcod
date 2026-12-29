@@ -290,15 +290,14 @@ pub struct Emitter {
     pub cod4_emit: Option<Cod4Emit>,
     /// A CoD4 trail element (type 3; cod4-effects.md 16).
     pub cod4_trail: Option<crate::fx::cod4_trail::TrailDef>,
-    /// The frame a CoD4 model's angles turn in and an oriented sprite lies in
-    /// (cod4-effects.md 9, 9.1).
+    /// The frame a CoD4 element moves in, a model's angles turn in and an
+    /// oriented sprite lies in (cod4-effects.md 3, 9, 9.1).
     pub cod4_frame: Option<Cod4Frame>,
     /// A CoD4 physics model element (flag 0x8000000): played as a body through
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
-    /// CoD4's sprites have the image's bottom row up and at a tail's head
-    /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
+    /// CoD4's delayed elements age from their due time.
     pub cod4: bool,
     /// How much a CoD4 element takes of the light where its effect starts, 0..1
     /// (`FxElemDef` +0xf9, cod4-effects.md 19).
@@ -308,7 +307,7 @@ pub struct Emitter {
     pub sort_order: [u8; 2],
 }
 
-/// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
+/// The frame a CoD4 element moves, lies and turns in: 0x4a5d30's by the
 /// element's run bits (`FxElemDef` flags 0xc0, cod4-effects.md 9.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Cod4Frame {

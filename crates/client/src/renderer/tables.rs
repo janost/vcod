@@ -1,7 +1,8 @@
 //! The tables group (`@group(1)`): the image buckets, the world's probe
 //! cubes, four plain textures and the storage tables of records the lit
 //! passes index. `tables.wgsl` declares the bindings and the record
-//! structs; each record here is its `#[repr(C)]` mirror.
+//! structs, `stage_record.wgsl`, `deform_record.wgsl` and `prelude.wgsl` the rest of its WGSL;
+//! each record here is its `#[repr(C)]` mirror.
 //!
 //! A frame calls [`Tables::prepare`] before it encodes, so the group is
 //! current, then [`Tables::flush`] after it encodes and before the submit.

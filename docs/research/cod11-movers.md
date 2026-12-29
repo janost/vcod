@@ -265,6 +265,17 @@ INFERRED: a player is pushed when he stands on the pusher or his box overlaps
 the pusher where it now is; a corpse never is (its contents are outside the
 box mask).
 
+A move of zero is pushed too. VERIFIED, the instructions: `G_MoverTeam` calls
+the push for every part with no test of `move` or `amove` (1.1d 0x556b0 to
+0x55734, 1.5b 0x568ac, UO 0x613f0, CoD2 0x810fbb8), and the push's only branch
+on them ahead of its area query picks the box (1.1d 0x5516d, 1.5b 0x56195, UO
+0x60cd9, CoD2 0x810f51d; CoD4 1.7's inlined one 0x809958a). So a player inside
+a brush model at a verb's first frame, time 0 of its trajectory, refuses that
+frame and each one after it: every refusal puts `trTime` a frame on, and the
+next move is zero again. Once he is out, that frame's zero move goes through
+and the model leaves a frame later. VERIFIED, CoD2's capture (cod2-movement.md
+23). vcod: `mover::clip_step`.
+
 VERIFIED, `cod_lnxded`: the area-node walk at `0x08059590` (the function
 printing `CM_AreaEntities: MAXCOUNT`) lists an entity only when its
 `r.contents` (`+0x118`) shares a bit with the mask, and descends a node only

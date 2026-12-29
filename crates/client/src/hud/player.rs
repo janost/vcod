@@ -89,9 +89,9 @@ pub struct PlayerView<'a> {
     pub eye: [f32; 3],
     /// Horizontal and vertical, degrees.
     pub fov: (f32, f32),
-    /// The gun's angles off the view, which the scope overlay is centred
-    /// on; `None` centres it.
-    pub gun_angles: Option<[f32; 3]>,
+    /// The gun's (forward, left, up) in the drawn view, which the scope overlay is centred on;
+    /// `None` centres it.
+    pub gun_dir: Option<[f32; 3]>,
     pub objectives: &'a [Objective],
     /// Teammates seen this frame, for the compass.
     pub friends: &'a [Sighting],
@@ -201,7 +201,7 @@ impl PlayerHud {
             .filter(|_| p.eflags & EF_MOUNTED == 0)
             .filter(|def| scope::overlay_frac(def, p.ads_frac, raising).is_some());
         if let Some(def) = scoped {
-            let at = scope::gun_point(p.gun_angles.unwrap_or_default(), p.fov, screen);
+            let at = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, screen);
             scope::build(def, cx.scope, at, screen, out);
         }
         // The 2D pass draws the flash ahead of the hit icons (0x3001884a).
@@ -1406,7 +1406,7 @@ pub(crate) mod tests {
             view_yaw: 0.0,
             eye: [0.0; 3],
             fov: (80.0, 64.0),
-            gun_angles: None,
+            gun_dir: None,
             objectives,
             friends: &[],
             alive: true,

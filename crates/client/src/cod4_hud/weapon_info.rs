@@ -736,7 +736,7 @@ mod tests {
             let held = held_ammo(l, s, snap);
             let is_low = held.is_some_and(|w| w.low_clip());
             let reserve_low = held.is_some_and(|w| w.low_reserve());
-            for d in hud.weapon_info(l, s, snap, &hud.env(s, now, &Shell::new()), now) {
+            for d in hud.weapon_info(l, s, snap, &hud.env(s, now, &Shell::cod4()), now) {
                 match d {
                     OwnerDraw::Clip { rgba, item, .. } => {
                         let red = rgba[1] < item.fore_color[1] - 0.01;
@@ -778,7 +778,7 @@ mod tests {
             if snap.ps.word(vcod_cod4::ps_word!("weapon")) == 27
                 && snap.ps.word(vcod_cod4::ps_word!("pm_type")) == 0
             {
-                let shell = Shell::new();
+                let shell = Shell::cod4();
                 let env = hud.env(s, 0, &shell);
                 seen = hud.weapon_info(l, s, snap, &env, 0);
             }

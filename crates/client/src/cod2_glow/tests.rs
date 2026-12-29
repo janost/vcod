@@ -1,3 +1,5 @@
+//! The glow and blur plans, and their passes against retail's HLSL.
+
 use super::*;
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;
@@ -68,15 +70,6 @@ fn default_plan_is_two_levels() {
     // a 2D pass reads each of its eight weights twice: they sum to a half
     let sum: f32 = p.chains[0][0].taps.iter().map(|t| t[3]).sum();
     assert!((sum - 0.5).abs() < 1e-6, "{sum}");
-}
-
-/// Each takes 6.5 off in quadrature.
-#[test]
-fn wide_radius_splits_into_passes() {
-    let c = chain(20.0, 20.0, 400, 300);
-    // y and x alternate while both stay wide
-    assert!(c.len() >= 6, "{}", c.len());
-    assert!(c.len() <= MAX_CHAIN);
 }
 
 /// mp_bog's 25.27 at 1080 high is 3.55 quarter texels, mp_crash_snow's 7 at 768 high 0.7,

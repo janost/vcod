@@ -1106,7 +1106,7 @@ mod tests {
         m.team = 2;
         m.gametype = "war".into();
         m.mirror.insert("ui_allowvote".into(), "1".into());
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         m.host = crate::play::cod4_menus::Host::from_shell(&shell, Vec::new());
         m.host.players = vec![(0, "^9walker".into()), (3, "probe".into())];
@@ -1201,7 +1201,7 @@ mod tests {
         assert_eq!(m.take_console(), ["unbind MOUSE3"]);
         assert_eq!(value_of(&m, &a, "Look Up"), "Unbound");
         // The console runs the lines as `lib.rs` does; the config keeps them.
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.execute("bind PGUP \"+lookup\"");
         assert_eq!(shell.keys_bound_to("+lookup"), ["PGUP"]);
     }

@@ -375,7 +375,7 @@ mod tests {
     /// both gone at 19800 and both `hideWhenInMenu`.
     #[test]
     fn prematch_capture_draws_the_wait_text_and_the_countdown() {
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let mut seen = std::collections::BTreeMap::<String, (i32, i32)>::new();
         let mut hidden = None;
         let (mut before, mut after) = (0, 0);

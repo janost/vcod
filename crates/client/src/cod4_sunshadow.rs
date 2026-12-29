@@ -1425,13 +1425,6 @@ impl SunShadowPass {
         self.sun_redraws
     }
 
-    /// Whether the last encode drew the sun's atlas, and the sun and spot static layers redrawn so
-    /// far.
-    #[cfg(test)]
-    pub fn redraws(&self) -> (bool, u32, u32) {
-        (self.drawn, self.sun_redraws, self.spot_redraws)
-    }
-
     /// The atlas, for a test reading it back.
     #[cfg(test)]
     pub fn atlas(&self) -> &wgpu::Texture {

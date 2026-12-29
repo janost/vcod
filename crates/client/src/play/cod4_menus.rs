@@ -1493,7 +1493,7 @@ mod tests {
         m.host.players = vec![(3, "\";quit;".into())];
         m.player_index = Some(0);
         m.ui_script("votekick", &[]);
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert_eq!(
             effects,
@@ -1547,8 +1547,7 @@ mod tests {
     #[test]
     fn cod4_a_v_sets_the_console_as_the_server() {
         let mut m = ScriptMenus::default();
-        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
-        shell.register_cod4_options();
+        let mut shell = Shell::cod4();
         let mut v = |shell: &mut Shell, line: &str| {
             m.command(&vcod_common::text::latin1_bytes(line), &gamestate());
             (
@@ -1651,7 +1650,7 @@ mod tests {
     fn cod4_a_setdvar_newline_sets_one_cvar() {
         let mut m = ScriptMenus::front_end();
         m.set_dvar("sensitivity", "5\nquit");
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert!(
             effects
@@ -1664,7 +1663,7 @@ mod tests {
 
     #[test]
     fn host_refresh_copies_the_shell_only_after_it_moved() {
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut host = Host::from_shell(&shell, Vec::new());
         // A menu's own edit stands while the shell has not moved.
         host.cvars.insert("sensitivity".into(), "9".into());

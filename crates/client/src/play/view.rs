@@ -567,7 +567,7 @@ impl OnlineView {
 
     /// The viewmodel, `None` under a scope overlay or for a view that is not the client's own and
     /// alive, and the horizontal fov it and the world are drawn with. `world_up` is world +Z in the
-    /// drawn view's (forward, left, up) frame, for the landing's term.
+    /// drawn view's (forward, left, up) frame, for the landing's term, `kick` its shellshock's.
     pub fn frame(
         &mut self,
         cg_fov: f32,
@@ -575,6 +575,7 @@ impl OnlineView {
         ps: Option<&ViewPs>,
         now_ms: f64,
         gun: Option<scope::GunPose>,
+        kick: [f32; 2],
         world_up: Vec3,
     ) -> (Option<VmDraw>, f32) {
         self.flash = None;
@@ -651,9 +652,11 @@ impl OnlineView {
         // (`0x30036b3b`-`0x30036bb7`).
         let gun = gun.unwrap_or_default();
         let [f, l, u] = gun.offset;
-        let pos = lean_offset(ps.lean, frac)
-            + view_from_ful(Vec3::new(f, l, u) + world_up * (0.25 * self.land.dip));
-        let transform = gun_transform(pos, gun.angles);
+        let pos = lean_offset(ps.lean, frac) + view_from_ful(Vec3::new(f, l, u));
+        let landed = view_from_ful(world_up * (0.25 * self.land.dip));
+        let transform = Mat4::from_translation(landed)
+            * crate::play::shock::unkicked_gun(kick)
+            * gun_transform(pos, gun.angles);
         let tag = |name: &str| {
             let (pos, rot) = w.pose.bone_world(&w.skeleton, w.skeleton.bone_index(name)?);
             Some((
@@ -921,7 +924,7 @@ mod tests {
         let fs = Pk3Fs::empty();
         assert!(view.sync_rig(&fs, &cs, &ps(0, 82)).is_none());
         assert_eq!(view.built_for, Some(None));
-        let (draw, fov) = view.frame(CG_FOV, &[], Some(&ps(0, 82)), 0.0, None, Vec3::Z);
+        let (draw, fov) = view.frame(CG_FOV, &[], Some(&ps(0, 82)), 0.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none());
         assert_eq!(fov, CG_FOV);
     }
@@ -935,7 +938,7 @@ mod tests {
         };
         raise(&mut view, 0.0);
         view.trend = 1;
-        view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
+        view.frame(CG_FOV, &[], None, 100.0, None, [0.0; 2], Vec3::Z);
         assert_eq!(raise(&mut view, 200.0), 0.0, "raise restarts");
         assert_eq!(view.trend, 0);
     }
@@ -1112,7 +1115,8 @@ mod tests {
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
 
         let pose = |view: &mut OnlineView, state: &ViewPs, now: f64| {
-            let (draw, fov) = view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
+            let (draw, fov) =
+                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
             let draw = draw.expect("drawn");
             assert_eq!(draw.bone_sets.len(), 2);
             assert!(draw.bone_sets.iter().flatten().all(|m| m.is_finite()));
@@ -1176,18 +1180,25 @@ mod tests {
         let mut up = ps(1, 82);
         for (i, frac) in [0.0, 0.3, 0.9, 1.0].into_iter().enumerate() {
             up.ads_frac = frac;
-            let (draw, _) =
-                scoped.frame(CG_FOV, &weapons, Some(&up), i as f64 * 16.0, None, Vec3::Z);
+            let (draw, _) = scoped.frame(
+                CG_FOV,
+                &weapons,
+                Some(&up),
+                i as f64 * 16.0,
+                None,
+                [0.0; 2],
+                Vec3::Z,
+            );
             assert_eq!(draw.is_none(), frac >= 0.9, "at {frac}");
             assert_eq!(scoped.scoped(), frac >= 0.9);
         }
         // `cg_drawGun 2` keeps it under the overlay, 0 hides it always.
         scoped.draw_gun = DrawGun::from_cvar(2);
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 64.0, None, Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 64.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_some() && scoped.scoped());
         scoped.draw_gun = DrawGun::from_cvar(0);
         up.ads_frac = 0.0;
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 80.0, None, Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 80.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none() && !scoped.scoped());
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
 
@@ -1377,7 +1388,7 @@ mod tests {
             let mut view = OnlineView::default();
             view.sync_rig(&fs, &cs, &ps(1, 82)).expect("mg30cal rig");
             let mut flash = |state: &ViewPs, now: f64| {
-                view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
+                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
                 view.flash.expect("the mg30cal has a tag_flash").0
             };
             let at = |weap_anim: i32, deployed: bool, frac: f32| {

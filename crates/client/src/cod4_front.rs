@@ -386,9 +386,9 @@ impl App {
         let home = self.home.clone();
         // `cl_allowDownload` and `cl_wwwDownload`, on by default as
         // 1.7's (cod4-handshake.md 11).
-        let allow_download = self.shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
-        let www_download = self.shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
-        let max_packets = self.shell.cvar_f32("cl_maxpackets") as i32;
+        let allow_download = self.shell.cvar_bool("cl_allowDownload");
+        let www_download = self.shell.cvar_bool("cl_wwwDownload");
+        let max_packets = self.shell.cvar_i32("cl_maxpackets");
         let l = Loader::start_named(addr.clone(), move |at| JoinArgs {
             addr: at,
             server: addr,
@@ -781,7 +781,7 @@ pub(crate) mod tests {
         f.menus.browser = Browser::default();
         f.menus.browser.lan_targets.clear();
         assert!(f.load(None), "the front end's zones load");
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         f.open_main(&shell, None);
         // The fresh profile's class names.
@@ -1381,7 +1381,6 @@ pub(crate) mod tests {
         let Some((mut f, mut shell, _players)) = front() else {
             return;
         };
-        shell.register_cod4_options();
         shell.set_enum_domain(
             "r_mode",
             vec!["640x480".into(), "800x600".into(), "1920x1080".into()],
@@ -1477,7 +1476,6 @@ pub(crate) mod tests {
         let Some((mut f, mut shell, _players)) = front() else {
             return;
         };
-        shell.register_cod4_options();
         f.open_main(&shell, None);
         click(&mut f, "Options");
         click(&mut f, "Graphics...");
@@ -2025,7 +2023,7 @@ pub(crate) mod tests {
             "seta name \"Old Hand\"\nseta sensitivity \"7\"\n",
         )
         .unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
         change_profile(root.path(), "Fresh", &mut shell, &mut config, &mut |_| None).unwrap();
         assert_eq!(
@@ -2069,7 +2067,7 @@ pub(crate) mod tests {
         let dir = root.path().join("players/profiles/Retail");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config_mp.cfg"), b"seta name \"J\xf6rg\"\n").unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
         change_profile(root.path(), "Retail", &mut shell, &mut config, &mut |_| {
             None
@@ -2092,7 +2090,7 @@ pub(crate) mod tests {
             "unbindall\nbind w \"+forward\"\nseta name \"Old Hand\"\nseta m_pitch \"0.03\"\n",
         )
         .unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.execute("seta sensitivity 9; seta cl_run 0");
         let mut execed = Vec::new();
         let mut read = |file: &str| {

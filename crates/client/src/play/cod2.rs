@@ -1148,6 +1148,14 @@ impl Cod2Session {
         Some((eye, angles))
     }
 
+    /// Whether the view is out of a body that nothing predicts: a followed player's, or a demo's
+    /// recorder's (cod2-demos.md 5).
+    pub fn lerped_body(&self, f: &Frame) -> bool {
+        let ps = &f.snap.ps;
+        ps.followed().is_some()
+            || self.is_demo() && ps.pm_type != vcod_cod2::pmove::pm_type::SPECTATOR
+    }
+
     /// Where the body the view rides stands.
     pub fn body_origin(&self) -> Option<Vec3> {
         if let Some((p, _)) = &self.predicted {
@@ -1169,8 +1177,7 @@ impl Cod2Session {
         });
         crate::play::view::ride_camera(&mut eye, &mut angles, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
-        let world = self.world.as_ref().map(|(_, w)| w);
-        crate::cod2_names::scan(&f, eye, forward, world)
+        crate::cod2_names::scan(&f, eye, forward, self.world())
     }
 
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
@@ -1323,6 +1330,10 @@ impl Cod2Session {
             Ok(prediction_world(&map.world, map.clip))
         })();
         self.install_world(fs, &map, built);
+    }
+
+    pub fn world(&self) -> Option<&CollisionWorld> {
+        self.world.as_ref().map(|(_, w)| w)
     }
 
     /// `map`'s collision, which the load builds beside the renderer's upload (`cod2_front`).

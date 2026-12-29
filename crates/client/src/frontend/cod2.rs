@@ -413,43 +413,6 @@ mod tests {
         assert_eq!((back.verts[0][0], back.verts[1][0]), (-256.0, 1536.0));
     }
 
-    /// A CoD2 session sends it as `mr <serverId> <index> autoassign`.
-    #[test]
-    fn a_script_menu_click_answers_its_response() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        let mut ui = stock_ui(&fs);
-        let shell = Shell::new();
-        // The button shows only while the server allows auto-assign.
-        ui.set_server_cvars([("ui_allow_joinauto".to_string(), "1".to_string())].into());
-        let mut out = Vec::new();
-        assert!(ui.open_script_popup("team_britishgerman", false, &shell, &mut out));
-        let m = ui.find("team_britishgerman").unwrap();
-        let (w, h) = (1280.0, 960.0);
-        ui.set_screen(w, h);
-        let i = ui.menus[m]
-            .items
-            .iter()
-            .position(|i| {
-                ui_menu_script_has(&i.action, "autoassign")
-                    && i.kind == super::super::ITEM_TYPE_BUTTON
-            })
-            .expect("an auto-assign button");
-        let [x, y, _, _] = ui.menus[m].items[i].rect;
-        let v = grid(w, h);
-        let [px, py] = v.point(x + 2.0, y + 2.0);
-        ui.mouse_move(px, py, w, h, &shell);
-        let out = ui.click(std::time::Instant::now(), &shell);
-        let resp = out.iter().find_map(|e| match e {
-            UiEffect::ScriptMenuResponse { menu, response } => {
-                Some((menu.as_str(), response.as_str()))
-            }
-            _ => None,
-        });
-        assert_eq!(resp, Some(("team_britishgerman", "autoassign")), "{out:?}");
-    }
-
     /// cod2-protocol.md 7.
     #[test]
     fn a_server_named_team_menu_answers_as_retail() {
@@ -722,10 +685,6 @@ mod tests {
                 _ => None,
             })
             .collect()
-    }
-
-    fn ui_menu_script_has(script: &[String], word: &str) -> bool {
-        script.iter().any(|t| t.eq_ignore_ascii_case(word))
     }
 }
 

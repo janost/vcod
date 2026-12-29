@@ -335,7 +335,6 @@ impl Renderer {
             && self.world.is_some()
             && self.dynamic.cod2_light.is_some()
             && self.samples == 1
-            && self.cookies_on_prepass
     }
 
     /// With no cookie the dynamic shadow takes no sun. With `prepass` the
@@ -427,50 +426,6 @@ impl Renderer {
     /// CoD4's sun shadow map for this frame's view (cod4_sunshadow), or
     /// its receivers turned off when `sm_enable` is 0 or the map casts none.
     pub(super) fn encode_sun_shadow(
-        &mut self,
-        encoder: &mut wgpu::CommandEncoder,
-        frame: &Frame,
-        ents: &[crate::cod4_sunshadow::EntityCaster],
-    ) {
-        #[cfg(test)]
-        let before = self.sun_shadow.redraws();
-        self.encode_sun_shadow_maps(encoder, frame, ents);
-        #[cfg(test)]
-        {
-            // a depth texel is 4 bytes: the partitions are 1024 square,
-            // the spot tiles 512
-            let (drawn, sun, spot) = self.sun_shadow.redraws();
-            let part: u64 = 1024 * 1024 * 4;
-            if sun > before.1 {
-                frame_write!(
-                    self,
-                    "sun shadow static redraw",
-                    u64::from(sun - before.1) * part
-                );
-            }
-            if drawn {
-                frame_write!(self, "sun shadow atlas (static blit + entities)", 2 * part);
-            }
-            if spot > before.2 {
-                frame_write!(
-                    self,
-                    "spot shadow static redraw",
-                    u64::from(spot - before.2) * part / 4
-                );
-            }
-            let tiles = self.sun_shadow.spots().len();
-            if tiles > 0 {
-                frame_write!(
-                    self,
-                    "spot shadow tiles (static blit + entities)",
-                    tiles as u64 * part / 4
-                );
-            }
-        }
-    }
-
-    /// `ents` are [`Self::frame_casters`]' sun casters.
-    pub(super) fn encode_sun_shadow_maps(
         &mut self,
         encoder: &mut wgpu::CommandEncoder,
         frame: &Frame,

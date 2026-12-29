@@ -77,7 +77,7 @@ impl ScriptRuntime {
         // The notifies the last entity pass and the cmds raised. Their waiters run in the first
         // round below (language doc, "Engine notifies and the trigger queue").
         for (id, event, args) in std::mem::take(&mut self.host.engine_notifies) {
-            // Raised while `id` was in use: on CoD4 its free since then stops no waiter.
+            // Raised while `id` was in use: on CoD2 and CoD4 its free since then stops no waiter.
             let ents = &self.host.ents;
             if ents.get(id).is_some() || ents.removed_object(id).is_some() {
                 let event = self.vm.with_cx(|cx| cx.intern_exact(event));
@@ -104,9 +104,9 @@ impl ScriptRuntime {
         self.vm.run_woken(&mut self.host);
     }
 
-    /// `Scr_FreeEntityList` (`cod4_lnxded` 0x815c6cc), which closes the frame's last thread pass
-    /// (0x81653a8): the entities freed since lose their script fields and whatever waits on them.
-    /// One that a queued notify names keeps both until it went out.
+    /// `Scr_FreeEntityList` (1.7's 0x815c6cc) at the end of the frame's last thread pass: the
+    /// entities freed since lose their script fields and whatever waits on them, one that a queued
+    /// notify names once it went out (cod4-gsc.md 11.1).
     pub fn clear_removed(&mut self) {
         let queued = &self.host.engine_notifies;
         let gone = (self.host.ents).take_removed(|id| queued.iter().any(|n| n.0 == id));

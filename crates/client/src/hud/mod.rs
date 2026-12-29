@@ -238,12 +238,12 @@ pub struct DrawToggles {
 
 impl DrawToggles {
     pub fn read(shell: &crate::console::shell::Shell) -> DrawToggles {
-        let int = |name: &str| shell.cvar_f32(name) as i32;
         DrawToggles {
-            crosshair: int("cg_drawCrosshair") != 0,
-            status: int("cg_drawStatus") != 0,
+            crosshair: shell.cvar_bool("cg_drawCrosshair"),
+            status: shell.cvar_bool("cg_drawStatus"),
             // 0x30016f70 returns on a negative `cg_drawCrosshair` alone.
-            names: int("cg_drawCrosshair") >= 0 && int("cg_drawCrosshairNames") != 0,
+            names: shell.cvar_i32("cg_drawCrosshair") >= 0
+                && shell.cvar_bool("cg_drawCrosshairNames"),
             alpha: shell.cvar_f32("cg_hudAlpha"),
         }
     }
@@ -473,9 +473,10 @@ impl Hud {
     }
 
     /// The shellshock's time left at this frame's clock, which scales the
-    /// view weapon's turn sway ([`crate::play::shock::sway_scale`]).
-    pub fn set_shock_left(&mut self, ms: i32) {
-        self.player.gun.shock_left_ms = ms;
+    /// view weapon's turn sway ([`crate::play::shock::sway_scale`]), and its kick.
+    pub fn set_shock(&mut self, shock: &crate::play::shock::ShockFrame) {
+        self.player.gun.shock_left_ms = shock.left_ms;
+        self.player.gun.shock_kick = shock.kick;
     }
 
     /// Steps the gun's aim once a frame, as `0x300371f0` does before the 2D pass (combat
@@ -519,7 +520,11 @@ impl Hud {
             Some(ps) => {
                 let friends = compass_friends(ps, f);
                 let mut player = player_view(ps, &friends, f);
-                player.gun_angles = self.player.gun_pose.map(|g| g.angles);
+                let kick = crate::play::shock::unkicked(self.player.gun.shock_kick);
+                player.gun_dir = self.player.gun_pose.map(|g| {
+                    let [f, ..] = vcod_common::pmove::aim::angles_to_axis_msvc(g.angles);
+                    (kick * glam::Vec3::from(f)).to_array()
+                });
                 let cx = player::Context {
                     weapons: f.weapons,
                     configstrings: f.configstrings,
@@ -1138,7 +1143,7 @@ fn player_view<'a>(
             f.fov,
             crate::camera::fov_y(f.fov, f.screen_w / f.screen_h.max(1.0)),
         ),
-        gun_angles: None,
+        gun_dir: None,
         objectives: &ps.arrays.objectives,
         friends,
         alive: View::of(f.protocol, ps) == View::Alive,

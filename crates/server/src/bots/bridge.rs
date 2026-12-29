@@ -12,7 +12,7 @@ use vcod_common::net::protocol::ENTITYNUM_NONE;
 use vcod_common::pmove::{MoveRules, PlayerState as Cod1Ps, Stance};
 use vcod_common::pmshared::PmState;
 
-use crate::nav::WalkCarry;
+use crate::nav::{Landing, WalkCarry};
 
 /// How far ahead of a node a wall flagged for the mantle is looked for
 /// before the climb is walked: past half the graph's widest pitch.
@@ -311,7 +311,7 @@ pub(crate) fn mantle_walk<P: BridgePs>(
     radius: f32,
     wall: impl FnOnce(Vec3, Vec3, Vec3, Vec3, u32) -> Hit,
     mut step: impl FnMut(&mut P, i32, bool, bool),
-) -> Option<Vec3> {
+) -> Option<Landing> {
     let (s, c) = yaw.to_radians().sin_cos();
     let dir = Vec3::new(c, s, 0.0);
     let r = radius.max(1.0);
@@ -330,6 +330,8 @@ pub(crate) fn mantle_walk<P: BridgePs>(
     }
     let mut ps = P::spawn(from + Vec3::Z * 0.125, yaw, 0);
     let mut mantled = false;
+    // The highest the body was since it last stood or climbed, and its deepest fall from there.
+    let (mut top, mut fall) = (from.z, 0.0f32);
     for tick in 0..MANTLE_TICKS {
         if !mantled && tick >= MANTLE_WALK_TICKS {
             return None;
@@ -338,10 +340,16 @@ pub(crate) fn mantle_walk<P: BridgePs>(
         let jump = !mantled && s.mantle_flags & MANTLE_HINT != 0;
         step(&mut ps, s.command_time + 50, jump, !mantled);
         let s = ps.seen();
-        if s.pm_flags & P::PMF_MANTLE != 0 {
+        let climbs = s.pm_flags & P::PMF_MANTLE != 0;
+        top = top.max(s.origin.z);
+        fall = fall.max(top - s.origin.z);
+        if climbs || s.on_ground() {
+            top = s.origin.z;
+        }
+        if climbs {
             mantled = true;
         } else if mantled && s.on_ground() {
-            return Some(s.origin);
+            return Some(Landing { at: s.origin, fall });
         } else if !mantled && jump {
             // The jump key jumped instead.
             return None;
