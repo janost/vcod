@@ -795,17 +795,13 @@ impl Handle {
 mod tests {
     use super::*;
     use crate::assets::AssetRef;
-    use flate2::Compression;
-    use flate2::write::ZlibEncoder;
-    use std::io::Write;
+    use crate::testing::{deflated, fastfile, le};
 
-    fn le(words: &[u32]) -> Vec<u8> {
-        words.iter().flat_map(|w| w.to_le_bytes()).collect()
-    }
+    const LOCAL_BLOCKS: [u32; 9] = [28, 0, 0, 0, 40, 0, 0, 0, 0];
 
     /// A rawfile inline, a localize entry inline behind an alias slot, and
     /// a second localize header naming that slot.
-    fn zone() -> Vec<u8> {
+    fn localize_body() -> Vec<u8> {
         const INLINE: u32 = u32::MAX;
         let alias = (4 << 28 | 32) + 1;
         let mut body = le(&[0, 0, 3, INLINE]);
@@ -814,31 +810,20 @@ mod tests {
         body.extend(b"a\0xyz\0");
         body.extend(le(&[INLINE, INLINE]));
         body.extend(b"v\0n\0");
-        ff(&[28, 0, 0, 0, 40, 0, 0, 0, 0], &body, &[])
+        body
     }
 
-    /// A fastfile of `body` under `blocks`, its XFile size counting
-    /// `body` only, with `extra` inflated after it.
-    fn ff(blocks: &[u32; 9], body: &[u8], extra: &[u8]) -> Vec<u8> {
-        ff_sized(body.len() as u32, blocks, body, extra)
+    fn zone() -> Vec<u8> {
+        fastfile(&LOCAL_BLOCKS, &localize_body())
     }
 
+    /// A fastfile whose XFile claims `size` bytes, `extra` inflated after `body`.
     fn ff_sized(size: u32, blocks: &[u32; 9], body: &[u8], extra: &[u8]) -> Vec<u8> {
         let mut inflated = le(&[size, 0]);
         inflated.extend(le(blocks));
         inflated.extend(body);
         inflated.extend(extra);
         deflated(&inflated)
-    }
-
-    /// The fastfile around an inflated stream (XFile header on).
-    fn deflated(inflated: &[u8]) -> Vec<u8> {
-        let mut z = ZlibEncoder::new(Vec::new(), Compression::fast());
-        z.write_all(inflated).unwrap();
-        let mut out = b"IWffu100".to_vec();
-        out.extend(5u32.to_le_bytes());
-        out.extend(z.finish().unwrap());
-        out
     }
 
     /// One rawfile: a `name_len`-byte name and `data` under a header
@@ -865,10 +850,10 @@ mod tests {
     #[test]
     fn a_count_past_its_block_is_refused_before_allocating() {
         // 4 GiB of rawfile under a 1 KiB virtual block.
-        let e = walk_err(&ff(&BLOCKS, &raw_file(1, u32::MAX - 1, b"xy\0"), &[]));
+        let e = walk_err(&fastfile(&BLOCKS, &raw_file(1, u32::MAX - 1, b"xy\0")));
         assert!(e.contains("pass the block's size"), "{e}");
         walk(
-            Zone::open(&ff(&BLOCKS, &raw_file(1, 2, b"xy\0"), &[])[..]).unwrap(),
+            Zone::open(&fastfile(&BLOCKS, &raw_file(1, 2, b"xy\0"))[..]).unwrap(),
             Keep::All,
         )
         .unwrap();
@@ -876,13 +861,16 @@ mod tests {
 
     #[test]
     fn a_string_longer_than_its_block_is_refused() {
-        let e = walk_err(&ff(&BLOCKS, &raw_file(4096, 0, b"\0"), &[]));
+        let e = walk_err(&fastfile(&BLOCKS, &raw_file(4096, 0, b"\0")));
         assert!(e.contains("no NUL"), "{e}");
     }
 
     #[test]
     fn inflated_data_past_the_xfile_size_is_refused() {
-        let e = walk_err(&ff(&BLOCKS, &raw_file(1, 2, b"xy\0"), &[0; 4096]));
+        let e = walk_err(&{
+            let body = raw_file(1, 2, b"xy\0");
+            ff_sized(body.len() as u32, &BLOCKS, &body, &[0; 4096])
+        });
         assert!(e.contains("past the XFile size"), "{e}");
     }
 
@@ -891,9 +879,9 @@ mod tests {
         let body = raw_file(1, 2, b"xy\0");
         let mut blocks = BLOCKS;
         blocks[7] = 1 << 28;
-        assert!(walk_err(&ff(&blocks, &body, &[])).contains("block 7 size"));
+        assert!(walk_err(&fastfile(&blocks, &body)).contains("block 7 size"));
         let blocks = [MAX_BLOCK_SIZE; 9];
-        assert!(walk_err(&ff(&blocks, &body, &[])).contains("blocks total"));
+        assert!(walk_err(&fastfile(&blocks, &body)).contains("blocks total"));
         let e = walk_err(&ff_sized(u32::MAX, &BLOCKS, &body, &[]));
         assert!(e.contains("XFile size"), "{e}");
     }
@@ -911,7 +899,7 @@ mod tests {
         body.extend(le(&vec![(4 << 28 | at) + 1; cells as usize - 1]));
         body.extend(std::iter::repeat_n(b'x', len));
         body.push(0);
-        ff(&[64, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &body, &[])
+        fastfile(&[64, 0, 0, 0, 1 << 20, 0, 0, 0, 0], &body)
     }
 
     #[test]
@@ -1320,24 +1308,10 @@ mod tests {
             v.extend(body);
             v
         };
-        let mut local = le(&[0, 0, 3, u32::MAX]);
-        local.extend(le(&[
-            0x1F,
-            u32::MAX,
-            0x16,
-            u32::MAX - 1,
-            0x16,
-            (4 << 28 | 32) + 1,
-        ]));
-        local.extend(le(&[u32::MAX, 3, u32::MAX]));
-        local.extend(b"a\0xyz\0");
-        local.extend(le(&[u32::MAX, u32::MAX]));
-        local.extend(b"v\0n\0");
         let raw = raw_file(1, 2, b"xy\0");
-        let local_blocks = [28, 0, 0, 0, 40, 0, 0, 0, 0];
         let map_blocks = [0x1000, 1 << 16, 0, 0, 1 << 16, 0, 0, 0x1000, 0x1000];
         for (name, blocks, body, rounds) in [
-            ("localize zone", local_blocks, local, 1000),
+            ("localize zone", LOCAL_BLOCKS, localize_body(), 1000),
             ("rawfile zone", BLOCKS, raw, 1000),
             ("map zone", map_blocks, map_bodies(), 4000),
         ] {

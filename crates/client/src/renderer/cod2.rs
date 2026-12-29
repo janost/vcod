@@ -3408,6 +3408,11 @@ pub(super) mod tests {
             crate::camera::Z_NEAR,
             60000.0,
         );
+        // A card blends a compare's four tests in its own steps, on Apple's 1/32 off the exact mix.
+        let slack = |vis: f32, full: f32| match vis {
+            0.0 | 1.0 => 2.0,
+            _ => 2.0 + 0.04 * full,
+        };
         let mut seen = Vec::new();
         for at_x in [-60.0f32, 40.0, -16.55] {
             let at = glam::Vec3::new(at_x, 0.0, 0.0);
@@ -3570,11 +3575,13 @@ pub(super) mod tests {
             );
             let s = sh.lookup * p.extend(1.0);
             let vis = sunshadow::visibility(&sh, s, 1.0, |x, y| atlas[(y * width + x) as usize]);
-            let want = vis * 0.5 * to_sun.z * 255.0;
+            let full = 0.5 * to_sun.z * 255.0;
+            let want = vis * full;
             eprintln!("floor at {p}: lookup {s}, visibility {vis}, got {px:?}, want {want}");
             assert!(s.w < 0.75, "the near partition alone: {s}");
             for k in 0..3 {
-                assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
+                let off = (f32::from(px[k]) - want).abs();
+                assert!(off <= slack(vis, full), "{px:?} vs {want}");
             }
             // technique 11's: the same test on the light's tile of its own map
             let v = crate::cod4_spotshadow::light_view(&spot, 0);
@@ -3592,8 +3599,12 @@ pub(super) mod tests {
             eprintln!("the spot's visibility {spot_vis}, got {px:?} of {lit:?}");
             assert!(lit[0] > 100, "{lit:?}");
             for k in 0..3 {
-                let want = spot_vis * f32::from(lit[k]);
-                assert!((f32::from(px[k]) - want).abs() <= 2.0, "{px:?} vs {want}");
+                let full = f32::from(lit[k]);
+                let off = (f32::from(px[k]) - spot_vis * full).abs();
+                assert!(
+                    off <= slack(spot_vis, full),
+                    "{px:?} vs {spot_vis} of {full}"
+                );
             }
             seen.push([vis, spot_vis]);
         }
@@ -3601,7 +3612,7 @@ pub(super) mod tests {
         // and the taps part on its edge, between the quarters point taps give
         assert_eq!(&seen[..2], &[[0.0; 2], [1.0; 2]]);
         for part in seen[2].map(|vis| vis * 4.0) {
-            assert!((part - part.round()).abs() > 0.1, "{seen:?}");
+            assert!((part - part.round()).abs() > 0.3, "{seen:?}");
         }
     }
 

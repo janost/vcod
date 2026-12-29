@@ -378,7 +378,7 @@ impl MapSource {
                 let data = file(path)?;
                 let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
-                    false => mapworld::load(&data),
+                    false => bsp::parse(&data),
                 }
                 .with_context(|| format!("cannot parse {path}"))?;
                 bsp.name = path.clone();
@@ -1228,7 +1228,7 @@ fn run() -> Result<()> {
         let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
-            mapworld::load(&data)
+            bsp::parse(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
         bsp.name = path.clone();
@@ -5760,6 +5760,7 @@ mod tests {
                 let sent = || to.peek(&mut [0; 2048]).is_ok();
                 assert!(!sent(), "sent before the answer");
                 poll_rcon_until(&mut app, |_| sent());
+                assert!(sent(), "nothing sent to {name}, told {:?}", app.told);
                 to.set_nonblocking(false).unwrap();
             }
             let mut buf = [0; 2048];

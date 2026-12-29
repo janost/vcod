@@ -485,17 +485,17 @@ mod tests {
         });
     }
 
+    /// Facing +x: a wall that stops 9 units left (+y) of the line, one wider than a lean, none.
     #[test]
-    fn a_tall_walls_edge_is_no_cover() {
-        // Facing +x, the wall stops 9 units left (+y) of the line.
-        let wall = (Vec3::new(90.0, -100.0, 0.0), Vec3::new(100.0, 9.0, 100.0));
-        sight(&[wall], |s| assert_eq!(s.peek(Vec3::ZERO), None));
-    }
-
-    #[test]
-    fn a_wall_wider_than_a_lean_is_no_cover() {
-        let wall = (Vec3::new(90.0, -100.0, 0.0), Vec3::new(100.0, 100.0, 100.0));
-        sight(&[wall], |s| assert_eq!(s.peek(Vec3::ZERO), None));
+    fn a_wall_with_no_edge_in_a_leans_reach_is_no_cover() {
+        let wall = |y: f32| (Vec3::new(90.0, -100.0, 0.0), Vec3::new(100.0, y, 100.0));
+        for (case, walls) in [
+            ("a tall wall's edge", vec![wall(9.0)]),
+            ("a wall wider than a lean", vec![wall(100.0)]),
+            ("open ground", vec![]),
+        ] {
+            sight(&walls, |s| assert_eq!(s.peek(Vec3::ZERO), None, "{case}"));
+        }
     }
 
     #[test]
@@ -537,11 +537,6 @@ mod tests {
             let spot = find(&g, Vec3::ZERO, s).unwrap();
             assert_eq!((spot.at, spot.peek), ([0.0, 120.0, 0.0], Peek::Stand));
         });
-    }
-
-    #[test]
-    fn open_ground_is_no_cover() {
-        sight(&[], |s| assert_eq!(s.peek(Vec3::ZERO), None));
     }
 
     /// An engaged bot 600 units from its enemy, holding `peek` at its feet.

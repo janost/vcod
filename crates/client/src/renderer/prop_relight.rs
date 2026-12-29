@@ -137,7 +137,7 @@ mod tests {
             return;
         };
         let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-        let bsp = vcod_common::mapworld::load(&data).unwrap();
+        let bsp = vcod_common::bsp::parse(&data).unwrap();
         let mut lighting = StaticLighting::new(&bsp);
         let props = props::build(&fs, &bsp, &mut lighting, &|_| props::SkinDraw::default());
         let mut relight = PropRelight::new(&props, 1000);

@@ -2382,7 +2382,7 @@ fn contact_time(prev: i32, now: i32, fraction: f32) -> i32 {
 /// products are stored as floats, the third kept, and the mirror scales
 /// by the kept sum (10.2).
 fn mirror(v: Vec3, n: Vec3) -> (Vec3, f32) {
-    let xy = f64::from((f64::from(v.x) * f64::from(n.x)) as f32);
+    let xy = f64::from(v.x * n.x);
     let xy = f64::from((f64::from(v.y) * f64::from(n.y) + xy) as f32);
     let along = f64::from(v.z) * f64::from(n.z) + xy;
     (mad(v, -2.0 * along, n), along as f32)

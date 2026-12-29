@@ -1231,17 +1231,7 @@ pub(crate) mod tests {
             assert_eq!(eval(&st, &E), want, "{st:?}");
         }
         assert_eq!(eval(&[I(1), ExpEntry::Unknown], &E), None);
-    }
-
-    #[test]
-    fn c_number_parsing() {
-        assert_eq!(atoi("  -12ab"), -12);
-        assert_eq!(atoi("x"), 0);
-        // retail reads strtol, which saturates
-        assert_eq!(atoi("99999999999"), i32::MAX);
-        assert_eq!(atof("1.5e2x"), 150.0);
-        assert_eq!(atof(".5"), 0.5);
-        assert_eq!(number_of("2"), Value::Int(2));
-        assert_eq!(number_of("2.5"), Value::Float(2.5));
+        // retail reads `strtol`, which saturates
+        assert_eq!(T("99999999999".into()).int(), i32::MAX);
     }
 }

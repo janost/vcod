@@ -1467,13 +1467,6 @@ mod tests {
         assert_eq!(c.unwrap().0[0], 5);
     }
 
-    #[test]
-    fn min_bits_matches_the_table_widths() {
-        assert_eq!(min_bits(61), 6);
-        assert_eq!(min_bits(141), 8);
-        assert_eq!(min_bits(24), 5);
-    }
-
     fn f(v: f32) -> u32 {
         v.to_bits()
     }

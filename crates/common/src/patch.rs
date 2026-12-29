@@ -142,6 +142,18 @@ struct Border {
     inward: bool,
 }
 
+impl Border {
+    /// The border's plane as a trace takes it: `inward` flips it.
+    fn oriented(self, planes: &[Plane]) -> (V3, f32) {
+        let p = planes[self.plane as usize];
+        if self.inward {
+            ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
+        } else {
+            (p.n, p.d)
+        }
+    }
+}
+
 #[derive(Clone, Debug)]
 struct Facet {
     surface: i32,
@@ -954,19 +966,11 @@ fn snap_vector(v: &mut V3) {
     }
 }
 
-/// The box `facet`'s axial planes close, in the trace's sense of each
-/// border (`inward` flips the plane), when all six are there.
+/// The box `facet`'s axial planes close, each border [`Border::oriented`], when all six are there.
 fn facet_box(planes: &[Plane], facet: &Facet) -> Option<(V3, V3)> {
     let (mut lo, mut hi) = ([None; 3], [None; 3]);
     let s = planes[facet.surface as usize];
-    let borders = facet.borders.iter().map(|b| {
-        let p = planes[b.plane as usize];
-        if b.inward {
-            ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-        } else {
-            (p.n, p.d)
-        }
-    });
+    let borders = facet.borders.iter().map(|b| b.oriented(planes));
     for (n, d) in std::iter::once((s.n, s.d)).chain(borders) {
         for i in 0..3 {
             let axial = (0..3).all(|j| j == i || n[j] == 0.0);
@@ -1143,12 +1147,7 @@ impl PatchCollide {
                 continue;
             }
             for (j, b) in facet.borders.iter().enumerate() {
-                let p = self.planes[b.plane as usize];
-                let (n, d) = if b.inward {
-                    ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-                } else {
-                    (p.n, p.d)
-                };
+                let (n, d) = b.oriented(&self.planes);
                 if !check(n, d, j as i64) {
                     continue 'facets;
                 }
@@ -1275,12 +1274,8 @@ impl PatchCollide {
             let s = self.planes[facet.surface as usize];
             behind(s.n, s.d)
                 && facet.borders.iter().all(|b| {
-                    let p = self.planes[b.plane as usize];
-                    if b.inward {
-                        behind([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-                    } else {
-                        behind(p.n, p.d)
-                    }
+                    let (n, d) = b.oriented(&self.planes);
+                    behind(n, d)
                 })
         })
     }

@@ -199,13 +199,12 @@ pub const MAX_ENTRY_BYTES: u64 = 64 << 20;
 pub struct Pk3Fs {
     /// The directories searched, lowest priority first.
     dirs: Vec<GameDir>,
-    archives: Vec<PathBuf>,
     /// The paks in `dirs` before `lists` left any out.
     found: Vec<PakInfo>,
     lists: ServerPaks,
-    /// Parallel to `archives`.
+    /// The archives searched, lowest priority first; the other per-archive lists follow it.
     paks: Vec<PakInfo>,
-    /// Parallel to `archives`: the pak's index in `dirs`, `None` for a
+    /// Parallel to `paks`: the pak's index in `dirs`, `None` for a
     /// `localized_*` one, which sits under every directory.
     pak_dir: Vec<Option<usize>>,
     /// The directories' own files.
@@ -224,10 +223,10 @@ pub struct Pk3Fs {
     alias_index: Arc<HashMap<String, (usize, usize)>>,
     /// `index` without the paks of `distrusted`, for the paths where one of them is on top.
     trusted_index: Arc<HashMap<String, (usize, usize)>>,
-    /// Parallel to `archives`: a server sent it and `lists` do not use it.
+    /// Parallel to `paks`: a server sent it and `lists` do not use it.
     distrusted: Vec<bool>,
     sent: sent::SentPaks,
-    // Parallel to `archives`, each file held open. A read takes a clone
+    // Parallel to `paks`, each file held open. A read takes a clone
     // (shared directory, own cursor), so several threads read side by side.
     open: Vec<zip::ZipArchive<SharedFile>>,
     // lowercased path -> bytes `read` returns ahead of every archive.
@@ -874,7 +873,6 @@ impl Pk3Fs {
         let loose = loose::Loose::scan(&dirs, kind.ext(), rule, lists.pure().is_some());
         Ok(Self {
             dirs,
-            archives: paks.iter().map(|p| p.path.clone()).collect(),
             found,
             lists,
             pak_dir,
@@ -901,7 +899,6 @@ impl Pk3Fs {
     pub(crate) fn reopened(&self) -> Self {
         Self {
             dirs: self.dirs.clone(),
-            archives: self.archives.clone(),
             found: self.found.clone(),
             lists: self.lists.clone(),
             paks: self.paks.clone(),
@@ -1111,7 +1108,6 @@ impl Pk3Fs {
     pub fn empty_of(game: crate::game::Game) -> Self {
         Self {
             dirs: Vec::new(),
-            archives: Vec::new(),
             found: Vec::new(),
             lists: ServerPaks::default(),
             paks: Vec::new(),
@@ -1149,7 +1145,7 @@ impl Pk3Fs {
     /// The archive `read(path)` would hit; `None` for a loose file.
     pub fn source_archive(&self, path: &str) -> Option<&Path> {
         match self.hit(&path_key(path))? {
-            Hit::Pak(ai, _) => Some(&self.archives[ai]),
+            Hit::Pak(ai, _) => Some(&self.paks[ai].path),
             Hit::Loose(_) => None,
         }
     }
@@ -1338,7 +1334,7 @@ impl Pk3Fs {
                 }
             }
         };
-        for ai in (0..self.archives.len()).rev() {
+        for ai in (0..self.paks.len()).rev() {
             // Each directory's files come after its paks, before the next
             // directory's; the localized paks come after them all.
             loose_above(self.pak_dir[ai].map_or(0, |d| d + 1), &mut add);

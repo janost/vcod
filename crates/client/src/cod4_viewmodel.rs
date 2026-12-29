@@ -507,7 +507,7 @@ impl ViewTree {
         let divisor = perk_divisor(ps);
         let mut rate = self.def.rate(node);
         if divisor != 1.0 {
-            rate = (f64::from(rate) / f64::from(divisor)) as f32;
+            rate /= divisor;
         }
         for n in MAIN {
             match n == node {

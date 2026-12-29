@@ -959,12 +959,8 @@ mod tests {
         let mut v = view();
         v.view = [0.0; 3];
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: [500.0, 0.0, 104.0],
             eye: [500.0, 0.0, 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, [500.0, 0.0, 104.0])
         });
         bot.think(&v);
         v.enemy = None;
@@ -1053,14 +1049,7 @@ mod tests {
         let mut bot = Bot::new("allies", true, 1);
         let mut v = driving(Default::default());
         let spot = [1000.0, 0.0, 104.0];
-        v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: spot,
-            eye: spot,
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        });
+        v.enemy = Some(enemy(3, spot));
         bot.think(&v);
         v.enemy = None;
         v.hunt = Some([700.0, 400.0, 64.0]);
@@ -1157,9 +1146,8 @@ mod tests {
                     _ => None,
                 };
                 v.hurt = hit.then_some(crate::bots::Hurt {
-                    slot: 3,
                     ago_ms: (tick + 19) % 20 * 50,
-                    dir: [1.0, 0.0, 0.0],
+                    ..hurt(3, [1.0, 0.0, 0.0])
                 });
                 bot.think(&v);
                 if tick > 2 {
@@ -1231,12 +1219,8 @@ mod tests {
         }
         let foe = [300.0, 520.0, 64.0];
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: foe,
             eye: [foe[0], foe[1], 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, foe)
         });
         for _ in 0..4 {
             think(&mut v, behind);
@@ -1283,11 +1267,7 @@ mod tests {
         v.noise = Some(fight);
         bot.think(&v);
         assert!(bot.recall.is_none(), "given up");
-        v.hurt = Some(crate::bots::Hurt {
-            slot: 3,
-            ago_ms: 0,
-            dir: [-1.0, 0.0, 0.0],
-        });
+        v.hurt = Some(hurt(3, [-1.0, 0.0, 0.0]));
         bot.think(&v);
         assert_eq!(bot.recall.map(|r| r.at), Some(fight));
     }
@@ -1377,12 +1357,8 @@ mod tests {
         v.noise = Some(heard);
         bot.think(&v);
         v.enemy = Some(EnemyView {
-            slot: 3,
-            origin: foe,
             eye: [foe[0], foe[1], 124.0],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
+            ..enemy(3, foe)
         });
         assert_eq!(bot.goal(&v), Goal::To(foe));
         bot.think(&v);
@@ -1462,17 +1438,9 @@ mod tests {
 
     #[test]
     fn the_attacker_then_the_held_target_then_the_nearest() {
-        let e = |slot| EnemyView {
-            slot,
-            origin: [0.0; 3],
-            eye: [0.0; 3],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        };
         // Slots 1, 2, 3 at 100, 200, 300 units; slot 3 out of sight.
         let order = [(1e4, 1), (4e4, 2), (9e4, 3)];
-        let seen = |i: usize| (order[i].1 != 3).then(|| e(order[i].1));
+        let seen = |i: usize| (order[i].1 != 3).then(|| enemy(order[i].1, [0.0; 3]));
         let pick = |a, t| pick_enemy(&order, a, t, None, seen).map(|e| e.slot);
         assert_eq!(pick(None, None), Some(1));
         assert_eq!(pick(Some(2), Some(1)), Some(2));
@@ -1482,22 +1450,11 @@ mod tests {
         // nearer than 0.6 of slot 1's.
         assert_eq!(pick(None, Some(2)), Some(1));
         let order = [(2e4, 1), (4e4, 2)];
-        let seen = |i: usize| Some(e(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         assert_eq!(
             pick_enemy(&order, None, Some(2), None, seen).map(|e| e.slot),
             Some(2)
         );
-    }
-
-    fn foe_view(slot: usize) -> EnemyView {
-        EnemyView {
-            slot,
-            origin: [0.0; 3],
-            eye: [0.0; 3],
-            velocity: [0.0; 3],
-            slow: 0,
-            beside: 0,
-        }
     }
 
     /// The enemy picked out of the tracked slot 2 at 500 units and slot 1
@@ -1513,7 +1470,7 @@ mod tests {
             known: 0,
         });
         pick_enemy(&order, None, Some(2), switch, |i| {
-            Some(foe_view(order[i].1))
+            Some(enemy(order[i].1, [0.0; 3]))
         })
         .map(|e| e.slot)
     }
@@ -1555,10 +1512,10 @@ mod tests {
                 known: 0,
             })
         };
-        let seen = |i: usize| Some(foe_view(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, Some(3), Some(2), switch(), seen);
         assert_eq!(pick.map(|e| e.slot), Some(3));
-        let unseen = |i: usize| (order[i].1 != 3).then(|| foe_view(order[i].1));
+        let unseen = |i: usize| (order[i].1 != 3).then(|| enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, Some(3), Some(2), switch(), unseen);
         assert_eq!(pick.map(|e| e.slot), Some(1), "unseen, it gives way");
     }
@@ -1577,7 +1534,7 @@ mod tests {
             central: &central,
             known: 0,
         };
-        let seen = |i: usize| Some(foe_view(order[i].1));
+        let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
         let pick = pick_enemy(&order, None, Some(2), Some(switch), seen);
         assert_eq!(pick.map(|e| e.slot), Some(1));
     }
@@ -1596,7 +1553,7 @@ mod tests {
                 central: &central,
                 known: 0,
             };
-            let seen = |i: usize| Some(foe_view(order[i].1));
+            let seen = |i: usize| Some(enemy(order[i].1, [0.0; 3]));
             let pick = pick_enemy(&order, None, Some(tracked), Some(switch), seen).unwrap();
             if pick.slot != tracked {
                 switched.push(t);
@@ -1713,7 +1670,7 @@ mod tests {
         let traced = std::cell::RefCell::new(Vec::new());
         let seen = |i: usize| {
             traced.borrow_mut().push(order[i].1);
-            (order[i].1 == 2).then(|| foe_view(2))
+            (order[i].1 == 2).then(|| enemy(2, [0.0; 3]))
         };
         let switch = Switch {
             held: 40,
