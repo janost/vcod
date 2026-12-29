@@ -473,11 +473,7 @@ impl AnimFrames {
 pub(super) struct StageBatch {
     /// Dynamic-offset slot of this (material, stage)'s params.
     pub(super) slot: u32,
-    pub(super) variant: StageVariant,
-    pub(super) two_sided: bool,
-    pub(super) bias: bool,
-    /// The shader's offset form, which `bias` draws at.
-    pub(super) form: PolygonOffset,
+    pub(super) state: DrawState,
     /// The stage path's group(1) (bundle-0 image, lightmap page and
     /// sampler) and group(2) (params slot, bundle-1 image). `None` for a
     /// lit draw nothing reads them for ([`StageBatch::groups`]).
@@ -521,6 +517,14 @@ pub(super) fn anim_frame_index(fps: f32, len: usize, t: impl Into<ShaderClock>) 
         return 0;
     }
     (t.into().at_every(fps, len as f64).max(0.0) * fps) as usize % len
+}
+
+/// What a stage's pipeline takes from its material, beside the shader.
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct DrawState {
+    pub(super) variant: StageVariant,
+    pub(super) two_sided: bool,
+    pub(super) offset: Option<PolygonOffset>,
 }
 
 /// Which prebuilt stage pipeline a StageBatch draws with; selected from
@@ -694,8 +698,8 @@ pub(super) struct LazyStages {
     pipes: Vec<(StageKey, wgpu::RenderPipeline)>,
 }
 
-/// A stage pipeline's variant, sidedness, offset and [`StageBatch::equal`].
-pub(super) type StageKey = (StageVariant, bool, Option<PolygonOffset>, bool);
+/// A stage pipeline's state and [`StageBatch::equal`].
+pub(super) type StageKey = (DrawState, bool);
 
 impl LazyStages {
     pub(super) fn new(
@@ -718,7 +722,14 @@ impl LazyStages {
         if self.get(key).is_some() {
             return;
         }
-        let (variant, two_sided, offset, equal) = key;
+        let (
+            DrawState {
+                variant,
+                two_sided,
+                offset,
+            },
+            equal,
+        ) = key;
         let (fs_entry, blend, depth_write) = stage_variant_state(variant);
         let pipe = scene_pipeline(
             device,
@@ -889,9 +900,8 @@ pub(crate) fn scene_pipeline(
     })
 }
 
-/// Pipeline variant plus the draw facts a StageBatch needs. `None` when
-/// `idx` is out of range.
-pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVariant, bool, bool)> {
+/// `None` when `idx` is out of range.
+pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<DrawState> {
     let cs = sh.classify_stage(idx)?;
     let st = &sh.stages[idx];
     let variant = match cs.class {
@@ -926,7 +936,11 @@ pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVarian
             }
         }
     };
-    Some((variant, cs.two_sided, cs.bias))
+    Some(DrawState {
+        variant,
+        two_sided: cs.two_sided,
+        offset: sh.depth_bias,
+    })
 }
 
 /// Whether the stage's params change over time and need per-frame rewrites.
@@ -1049,17 +1063,17 @@ pub(super) fn claim_stage_images(
 }
 
 /// Whether `Renderer::stage_pipelines` holds `key`.
-pub(super) fn prebuilt((_, _, offset, equal): StageKey) -> bool {
-    !equal && matches!(offset, None | Some(PolygonOffset::Single))
+pub(super) fn prebuilt((state, equal): StageKey) -> bool {
+    !equal && matches!(state.offset, None | Some(PolygonOffset::Single))
 }
 
 impl Renderer {
     pub(super) fn stage_pipeline(&self, key: StageKey) -> &wgpu::RenderPipeline {
-        let (variant, two_sided, offset, _) = key;
+        let state = key.0;
         match prebuilt(key) {
             true => {
-                &self.stage_pipelines[variant as usize][usize::from(two_sided)]
-                    [usize::from(offset.is_some())]
+                &self.stage_pipelines[state.variant as usize][usize::from(state.two_sided)]
+                    [usize::from(state.offset.is_some())]
             }
             false => self
                 .lazy_stages
@@ -1070,12 +1084,8 @@ impl Renderer {
 }
 
 impl StageBatch {
-    pub(super) fn offset(&self) -> Option<PolygonOffset> {
-        self.bias.then_some(self.form)
-    }
-
     pub(super) fn key(&self) -> StageKey {
-        (self.variant, self.two_sided, self.offset(), self.equal)
+        (self.state, self.equal)
     }
 
     /// Whether the main pass binds this batch's stage groups

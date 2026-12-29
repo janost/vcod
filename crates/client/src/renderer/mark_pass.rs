@@ -17,8 +17,8 @@ use vcod_common::shader::Shader;
 use super::cod2::{self, Cod2Builder, Cod2World, LitBind};
 use super::tables::{Table, WorldRecord};
 use super::{
-    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, StageVariant,
-    depth_bias, scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
+    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias,
+    scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
 };
 use crate::dlight::{Dlight, DlightBlend, DlightPass};
 use crate::entity_material::wgpu_blend_factor;
@@ -55,13 +55,6 @@ struct MarkBatch {
     mat: AnimFrames,
     /// group(2): params UBO slot + bundle-1 image.
     stage: AnimFrames,
-}
-
-/// What a mark lit as the surface under it draws with (cod4-effects.md 21).
-pub(super) struct LitMark {
-    variant: StageVariant,
-    two_sided: bool,
-    bind: LitBind,
 }
 
 /// Params slots for mark shader stages; the stock decals use a few dozen.
@@ -152,7 +145,7 @@ pub(super) struct MarkPass {
     materials: HashMap<(String, u16), Vec<MarkBatch>>,
     /// By shader and surface light, with its row in the tables' `world_records`. Any other shader
     /// draws its stages.
-    lit: HashMap<String, HashMap<SurfaceLight, (LitMark, u32)>>,
+    lit: HashMap<String, HashMap<SurfaceLight, (LitBind, u32)>>,
     dlights: HashMap<(String, u16), Vec<MarkDlight>>,
     /// The marks' vertex positions, for the dlights' reach.
     positions: Vec<[f32; 3]>,
@@ -266,7 +259,7 @@ impl MarkPass {
         ),
         lib: &MaterialLib,
         map: &MapWorld,
-    ) -> Vec<(String, SurfaceLight, LitMark)> {
+    ) -> Vec<(String, SurfaceLight, LitBind)> {
         let (on_world, on_models) = (self.world.lights(), self.world.model_lights());
         let on_world = map.mark_materials.iter().map(|&(m, _)| (m, &on_world));
         let on_models = (map.mark_materials.iter()).filter_map(|&(_, m)| Some((m?, &on_models)));
@@ -275,26 +268,21 @@ impl MarkPass {
             let Some(sh) = lib.get(&map.materials[m as usize].name) else {
                 continue;
             };
-            let Some((variant, two_sided, bias)) = stage_draw_facts(sh, 0) else {
+            let Some(state) = stage_draw_facts(sh, 0) else {
                 continue;
             };
             let rule = ImageRule::world(textures, sh);
             for &l in lights {
-                let bind = if cod2::draws_lit(sh, l.lightmap, b.page_count(), variant) {
+                let bind = if cod2::draws_lit(sh, l.lightmap, b.page_count(), state.variant) {
                     let on = (l.lightmap, l.probe, l.primary);
-                    b.bind_in(fs, views, rule, sh, on, variant, two_sided, bias)
-                } else if cod2::draws_cod4_model(sh, variant) && b.has_model_volume() {
+                    b.bind_in(fs, views, rule, sh, on, state)
+                } else if cod2::draws_cod4_model(sh, state.variant) && b.has_model_volume() {
                     let on = (l.probe, l.primary);
-                    b.bind_cod4_model(fs, views, rule, sh, on, variant, two_sided, bias)
+                    b.bind_cod4_model(fs, views, rule, sh, on, state)
                 } else {
                     continue;
                 };
-                let mark = LitMark {
-                    variant,
-                    two_sided,
-                    bind,
-                };
-                out.push((sh.name.clone(), l, mark));
+                out.push((sh.name.clone(), l, bind));
             }
         }
         out
@@ -302,13 +290,13 @@ impl MarkPass {
 
     pub(super) fn set_lit(
         &mut self,
-        marks: Vec<(String, SurfaceLight, LitMark)>,
+        marks: Vec<(String, SurfaceLight, LitBind)>,
         records: &mut Table<WorldRecord>,
     ) {
         for (shader, light, m) in marks {
             let row = records.push(WorldRecord {
-                material: m.bind.material,
-                lighting: m.bind.lightmap,
+                material: m.material,
+                lighting: m.lightmap,
                 transform: 0,
                 _pad: 0,
             });
@@ -316,7 +304,7 @@ impl MarkPass {
         }
     }
 
-    fn lit(&self, shader: &str, light: SurfaceLight) -> Option<&(LitMark, u32)> {
+    fn lit(&self, shader: &str, light: SurfaceLight) -> Option<&(LitBind, u32)> {
         self.lit.get(shader)?.get(&light)
     }
 
@@ -792,7 +780,7 @@ impl MarkPass {
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
         if let Some(((m, row), (world, tables))) = self.lit(&run.key.0, run.light).zip(lit) {
-            pass.set_pipeline(world.pipeline(m.variant, m.two_sided, &m.bind));
+            pass.set_pipeline(world.pipeline(m, false));
             pass.set_bind_group(1, tables, &[]);
             pass.set_vertex_buffer(1, self.axes_buf.slice(..));
             let indices = run.first..run.first + run.count;
