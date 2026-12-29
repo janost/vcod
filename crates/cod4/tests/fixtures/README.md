@@ -43,6 +43,7 @@ has `+set probe_allies_x`, `_y`, `_z`, `_yaw` and the same for `axis` in
 
 | Spot | Map | Eye | Pitch, yaw | Shows |
 |---|---|---|---|---|
+| `bloc_shaft` | mp_bloc | 1021 -7004 511 | 36 270 | a stairwell under a shadowed spot light |
 | `city_dusk` | mp_citystreets | 2712 752 144 | 10 280 | dusk, fog down a street, cars |
 | `crash_cars` | mp_crash | 336 60 260 | 8 65 | day, a wreck, a car; allies at 470 330 200 yaw 200, axis at 360 400 200 yaw 300 |
 | `creek_water` | mp_creek | 46 7653 12 | 10 198 | day, a creek, leaves |
