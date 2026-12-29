@@ -621,18 +621,25 @@ pub fn apply_viewhands_placeholder_override(model: &mut Model) {
 /// 0x2003e960, 0x2003e650): a key in any case, the first value under it, an empty one as none
 /// (combat doc 0.1).
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct WeaponKeys(HashMap<String, String>);
+pub struct WeaponKeys {
+    pub(crate) values: HashMap<String, String>,
+    /// Every key a reader asked for, for the key spelling test.
+    #[cfg(test)]
+    pub(crate) asked: std::cell::RefCell<std::collections::BTreeSet<String>>,
+}
 
 impl WeaponKeys {
     /// The first value under `key` in any case; `None` when absent or
     /// empty.
     pub fn get(&self, key: &str) -> Option<&String> {
-        crate::text::with_ascii_lowercase(key, |k| self.0.get(k)).filter(|v| !v.is_empty())
+        #[cfg(test)]
+        self.asked.borrow_mut().insert(key.to_ascii_lowercase());
+        crate::text::with_ascii_lowercase(key, |k| self.values.get(k)).filter(|v| !v.is_empty())
     }
 
     /// `key`'s value unless the map holds one already: the first wins.
     pub fn insert(&mut self, key: impl AsRef<str>, value: impl Into<String>) {
-        self.0
+        self.values
             .entry(key.as_ref().to_ascii_lowercase())
             .or_insert_with(|| value.into());
     }
