@@ -457,6 +457,11 @@ pub fn compile(
             // mul.hlsl folds the vertex alpha into the colour; the blend
             // (Zero, SrcColor) then multiplies (cod2-materials.md 9)
             m.vertex_multiply = pass.technique.starts_with("vertcol_mul") && st.blend.is_some();
+            if m.vertex_multiply && pass.fogs {
+                let mut fog = m.stages[0].clone();
+                fog.blend = Some((BlendFactor::One, BlendFactor::One));
+                m.stages.push(fog);
+            }
             // z_feather.hlsl scales the depth gap by featherParms.x (9.5)
             if pass.technique.starts_with("zfeather") {
                 m.feather = Some(file.constant("featherParms").map_or(0.0, |c| c.literal[0]));
@@ -1041,6 +1046,10 @@ mod tests {
         assert_eq!(
             m.stages[0].blend,
             Some((BlendFactor::Zero, BlendFactor::SrcColor))
+        );
+        assert_eq!(
+            m.stages[1].blend,
+            Some((BlendFactor::One, BlendFactor::One))
         );
         let f = file([0x0812_9965, 0x14], 8, Vec::new());
         let (m, _) = compile(&f, Some(&lit("lmap_a", f.state_bits)), &mut w);

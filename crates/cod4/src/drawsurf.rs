@@ -24,7 +24,8 @@ pub struct MaterialOrder {
     /// `gameFlags` 0x2.
     pub lightmap: bool,
     /// `gameFlags` 0x40, the draw-surf key's `customIndex` as
-    /// `Material_Sort` sets it (0x6216a1).
+    /// `Material_Sort` sets it (0x6216a1): the world and the static models
+    /// cast with it alone (cod4-world.md 3.6.1).
     pub custom: bool,
     /// `R_DrawSurfStandardPrepassSortKey` (0x6211d0), 0..3.
     pub prepass: u8,

@@ -60,8 +60,12 @@ number. VERIFIED.
 `CG_LoadHudMenu` (Mac 0x1440da) loads every file `ui_mp/hud.txt` names, and
 `Item_Paint` (0x16fe0e) leaves out an item whose `dvarTest` its `showDvar` or
 `hideDvar` refuses (`Item_EnableShowViaDvar` with 4). VERIFIED (decompile).
-Mods do both. vcod draws the owner draws of every listed file by their dvars,
-and not an item without one, such as a text off a `dvar`.
+Mods do both. An item without an owner draw paints its window and its text:
+`text`, else the value of its `dvar`, translated from an `@`
+(`Item_Text_Paint`, 0x169784), in its own font, scale, style and `forecolor`.
+An owner draw with a `text` paints that first and draws from 8 past its end
+(`Item_OwnerDraw_Paint`, 0x16a712). VERIFIED (decompile). vcod draws every
+item of every listed file so.
 
 | menu | owner draws |
 |---|---|
@@ -93,9 +97,7 @@ shown). VERIFIED (the `Dvar_Register*` defaults).
 | `hud_fade_offhand` | 0 |
 
 The stance's clock is `cg + 0x2c5cc`, which `CG_MenuShowNotify(3)` stamps
-when `CG_CheckTimedMenus` (0x1ce0ae) sees the cmd's stance buttons
-(`0x2300`) change. VERIFIED. vcod stamps it when `pm_flags & 3` changes and
-at a spawn, a stand-in. INFERRED.
+off the cmd's stance buttons (5.1). VERIFIED.
 
 ## 3. The ammo counter (5, 6)
 
@@ -145,6 +147,28 @@ item's rect, always (its fade is `hud_fade_ammodisplay`'s 0). VERIFIED
 and `cg_hudStanceHintPrints` (default 0) adds key hints and a
 `stance_flash`. VERIFIED. vcod draws the icon, the prone-blocked line and
 the hints (section 9).
+
+### 5.1 When the icon shows
+
+VERIFIED (the instructions), `CG_CheckTimedMenus` (Mac 0x1ce0ae,
+`CoD2MP_s.exe` 0x4ca400) stamps the clock (Windows 0x151a64c) with `cg.time`:
+
+- With more than one cmd made, each frame that the newest cmd has a stance
+  button (`0x2300`: prone, crouch, held) or differs from the one before in one
+  (0x4ca250).
+- Each frame the snapshot's `eFlags` have 8 and `0x100`, or 4 and `0x200`: a
+  gun manned prone or crouched (0x4ca741).
+
+Nothing else stamps it: not the playerstate's stance, not `CG_Respawn`
+(0x1e3c56). `CG_Draw2D` calls it past the scoreboard and spectator arms. So
+the icon stays while the player is crouched or prone by his keys, fades 1.7 s
+after he stands, and is not there on a join, in a demo, or for a followed
+player's stance (INFERRED for the last).
+
+VERIFIED (window grabs of the retail client hosting a script that spawns the
+player and runs `gocrouch` and `+gostand`): no icon within 1.7 s of a join or
+a standing respawn, the crouched one still whole 5 s after `gocrouch`, the
+standing one fading after he stands up or respawns out of a crouch, then none.
 
 ## 6. The compass (84, 85, 86, 89)
 

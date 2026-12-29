@@ -121,6 +121,8 @@ pub struct VehicleSpot {
     pub mins: [f32; 3],
     pub maxs: [f32; 3],
     pub tank: bool,
+    /// Not an artillery piece (UO's Flak 88), which has a driver's seat and never moves.
+    pub drives: bool,
 }
 
 impl VehicleSpot {
@@ -694,7 +696,7 @@ impl Bot {
         }
         // The pick is refreshed off this tick's list: a vehicle somebody
         // else took, or one driven off, drops out of it.
-        let near = |s: &VehicleSpot| s.gap(view.origin) < reach_of(s);
+        let near = |s: &VehicleSpot| s.drives && s.gap(view.origin) < reach_of(s);
         let nearest = || {
             view.vehicles
                 .iter()
@@ -1251,6 +1253,7 @@ mod tests {
             mins: [-100.0, -60.0, 0.0],
             maxs: [100.0, 60.0, 80.0],
             tank: true,
+            drives: true,
         }
     }
 
@@ -1305,7 +1308,8 @@ mod tests {
         v.wrecks = vec![[0.0, 200.0, 0.0]];
         assert!(!presses(&mut bot, &v), "beside a burning hull");
         v.wrecks.clear();
-        assert!(presses(&mut bot, &v));
+        v.vehicles[0].drives = false;
+        assert!(presses(&mut bot, &v), "a field gun is a way out too");
         assert_eq!(bot.vehicle_target(), Some(7));
         v.wrecks = vec![[0.0, 200.0, 0.0]];
         assert!(!presses(&mut bot, &v), "a hull burns while it boards");
@@ -1426,6 +1430,7 @@ mod tests {
             mins: [-100.0, -60.0, 0.0],
             maxs: [100.0, 60.0, 80.0],
             tank: true,
+            drives: true,
         };
         let mut bot = Bot::new("allies", true, 1);
         let mut v = crate::bots::tests::view();
@@ -1439,6 +1444,11 @@ mod tests {
         assert_eq!(target(vec![spot(7, 1500.0)]), Some(7));
         assert_eq!(target(vec![spot(7, 1500.0), spot(8, 600.0)]), Some(8));
         assert_eq!(target(vec![spot(7, 700.0), spot(8, 600.0)]), Some(8));
+        let gun = VehicleSpot {
+            drives: false,
+            ..spot(9, 300.0)
+        };
+        assert_eq!(target(vec![gun, spot(8, 600.0)]), Some(8), "a field gun");
     }
 
     /// The walk's detour takes it just past the reach of the one walked to.
@@ -1451,6 +1461,7 @@ mod tests {
             mins: [-100.0, -60.0, 0.0],
             maxs: [100.0, 60.0, 80.0],
             tank: true,
+            drives: true,
         };
         let mut bot = Bot::new("allies", true, 1);
         let mut v = crate::bots::tests::view();

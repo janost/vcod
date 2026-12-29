@@ -1372,6 +1372,25 @@ drawn size. vcod does all three with the screen height in place of
 element's scale. INFERRED: trap `0x3a` counts the characters the renderer
 draws, colour codes excluded; vcod measures a fixed-slot string that way.
 
+#### 8.2.1 The font at 600 lines
+
+VERIFIED (the instructions), 1.1's `ui_mp_x86.dll`: `yscale` is the height
+times the float 1/480 (`0x4003001c`), stored as a float (`0x4000d336`..
+`0x4000d355`), and the scale is the hundredths times the float 0.01, stored
+as a float too (`0x40007782`..`0x40007791`). `0x40007a04` multiplies the two
+on the x87 stack and compares that product with `ui_smallFont`. At 600 lines
+`yscale` is 1.2500001, so 20 hundredths (the chat's 0.2083) give
+0.250000009, over 0.25: `font`, not `smallFont`. 1.5 (`0x4000da96`,
+`0x40031544`) and UO (`0x4000f934`, `0x40035a48`) build the same `yscale`.
+VERIFIED (screenshots at 800x600): the chat's letters are `font`'s on all
+three. vcod: `hud::font::UiFonts::pick`.
+
+The HUD's own texts go through the same pick at their items' scales. VERIFIED
+(screenshots at 640x480 and 960x720, 1.1 and UO): at 480 lines the ammo and
+the key hints (0.21) are `smallFont`'s and the weapon name (0.3) `font`'s, at
+720 lines the name is `bigFont`'s and the rest `font`'s. The whole-number width
+and height come off the font picked.
+
 ### 8.3 What each type prints
 
 VERIFIED, strings and constants: a non-zero `label` (`+0x2c`) is looked up
@@ -1893,6 +1912,10 @@ not blank, right-aligned 28 units in from the rect's right edge; the
 backdrop is the text's width plus 36, right-aligned on the same edge.
 VERIFIED: `0x30069400` reads 28.0, `0x30069584` 36.0.
 
+VERIFIED: the width both read is trap `0x34`'s, a whole number (6.1), as is
+the ammo's and the cursor hint's. A fractional width puts the name up to a
+unit too far left.
+
 INFERRED, off `0x30025ab0` and `0x3000f920`: a non-`clipOnly` weapon prints
 `ammoclip[clipIndex]` through `"%2i"` at the rect's left, `"|"` centred,
 and the reserve through `"%i"` right-aligned; a `clipOnly` weapon prints
@@ -2017,6 +2040,17 @@ it names sets `0x30096c20` to +1 (else -1), which runs back to 0 at `dt /
 below up to y 8 growing to full size, and the mode left slides down,
 shrinking. INFERRED: a backward slide (-1), which no stock chain produces,
 reads the colour's alpha off the stack as its first row; vcod copies that.
+
+VERIFIED: `CG_DrawActiveFrame` (`0x30033980`) updates its vmCvars (trap 8,
+the loop over `0x300749a0`) before it takes the snapshots (`0x300302c0`), and
+`CG_Respawn` (`0x30028a70`) sets `cg_weaponSelect` through the cvar trap
+alone. So the frame that spawns the player still reads the old selection, 0
+on a first spawn: its `dt`, all the time since the strip last drew, grows no
+slot, and the new selection's icon grows over the next 100 ms. A bind runs
+before the frame and is read in it. UO has the same order (`0x3003d2d0` after
+its loop, the set in its respawn reset). VERIFIED (a demo at 50 ms a frame):
+the icon is small and grey, then half grown, then large. vcod:
+`PlayInput::drawn_select`.
 
 United Offensive's strip, `uo_cgame_mp_x86.dll` `0x30046bb0`:
 
@@ -2654,12 +2688,41 @@ and the same 128/32/64/2000 defaults.
   `bordercolor` (item `+0x38`, `+0x44`, `+0x94`; `0x30040c18`, `0x30040c2e`,
   `0x30040ef7`), and the text extents (`0x30045470`) and draws pass the
   item's `textfont` (`+0xd0`, `0x300454f8`..`0x30045f3d`). VERIFIED (asm).
-- Every item of stock `hud.menu` is an owner draw, drawn natively by vcod
-  (above). VERIFIED (`pak0.pk3`). A mod's replacement adds plain items:
+- Every item of stock `hud.menu` is an owner draw. VERIFIED (`pak0.pk3`). A
+  mod's replacement adds plain items:
   `zzz_zfunmod.pk3` (a public server, 2026-10-09) adds menus `fm_corners`
   and `fm_announce` whose `type 1` items read `scr_fm_tl_d`, `scr_fm_bl_d`,
   `scr_fm_mk` and the like, set per client with `v` (seen live: `v
   scr_fm_tl_d "^3King of the Day: ..."`). VERIFIED.
+
+#### 9.14.1 What an owner draw takes from its item
+
+VERIFIED (the instructions): `0x30047b70` hands `0x30026bb0` the item's rect,
+`textfont`, `textscale`, `textstyle`, `background` and `forecolor`, the alpha
+times `cg_hudAlpha`. No owner draw has a place of its own:
+
+| Owner draw | Reads |
+|---|---|
+| 5 and 70 ammo (one handler) | rect, font, scale, style, colour |
+| 6 ammo back, 85 highlight and needle, 91 shader | rect, art, colour |
+| 20 stance (`0x30023f50`) | rect, colour; the key hints and the prone notice in the item's font, scale, style and rgb, the notice at (320, 270) whatever the rect |
+| 72 cursor hint | rect, font, scale, style |
+| 81 weapon name, 82 its back | the rect's right edge, font, scale, rgb, the name's fade for the alpha |
+| 83 mode icon | rect, colour |
+| 84 compass back and face | rect, art, colour, turned about the rect's middle |
+| 86 objectives, 88 teammates | the rect's middle, rgb; radius 43.75 and icon sizes 20 and 10 are fixed |
+| 89 health bar | rect, art, colour: over half the red and blue fall to 0, under it the green is `(share + 0.2) * green + 0.3` |
+
+1.5's stock file lists the objectives ahead of the teammates, 1.1's behind
+them. VERIFIED (`pak8.pk3`, `pak0.pk3`).
+
+The jump table has 14 more ids that no stock file uses: 4, 8, 9, 27, 28, 33,
+34, 39, 41, 50, 63, 67, 68, 90, and the text areas 46, 47, 48. VERIFIED
+(`0x300270f0`). vcod draws none of them, no `addColorRange`, no `text` beside
+an owner draw and no window of a `menuDef` itself.
+
+vcod: `hud::hudmenu::HudMenu` holds the loaded items, `PlayerHud::owner_draws`
+draws them.
 
 ### 9.15 What vcod does not draw
 
@@ -2712,7 +2775,7 @@ draws in `CG_FadeColor`'s takes it once. So of what vcod draws:
 |---|---|
 | health back, bar and cross; ammo back and count; weapon mode icon | the stance flash, the stance hints and the prone notice (`0x30023f50`: an alpha of their own) |
 | compass back, face, highlight and needle | compass friends (`0x30013540`), objective pointers (`0x30024d20`): an alpha by distance; UO's compass vehicles (`0x30016c00`) |
-| the stance icon, UO's fatigue fill over it (`0x3002efc0`), UO's vehicle status (`0x30031d50`, `0x30031e20`, `0x30031f70`) | crosshair, reticles, scope, hit icons, the red flash |
+| the stance icon, UO's vehicle status (`0x30031d50`, `0x30031e20`, `0x30031f70`) | crosshair, reticles, scope, hit icons, the red flash; UO's fatigue fill, white at 1 (`0x3002f73c`) |
 | weapon name and its back (`0x30023c30`, `0x30023d50`), the slot strip (`0x30037790`), the cursor hint (`0x300251f0`), the crosshair name (9.18), the centre print: `CG_FadeColor` | hudelems, chat, vote, spectator lines, the scoreboard |
 
 The scoreboard calls `CG_FadeColor` for its 100 ms after `-scores` but takes
@@ -2813,7 +2876,8 @@ vcod's rules:
   so the left-aligned progress bar from 192 to 448 stays centred and `bel`'s
   counter at 505 moves right.
 
-The native pieces:
+The native pieces, at the stock file's rects. An owner draw keeps to an edge
+by its own rect as above, the weapon name and its back by their right edge:
 
 | Piece | Grid position | Keeps to |
 |---|---|---|

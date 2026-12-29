@@ -414,13 +414,12 @@ pub fn replay_as(
     let (mut cl, _join) = self::join(&mut sv, &q, &mut now, join.0, join.1);
     // `!input yaw` is relative to the header's facing, an exact short printed as degrees:
     // round it. `place_client` truncates, so it gets the short's midpoint.
-    let short_of = |yaw: f32| (yaw * 65536.0 / 360.0).round() as i32 & 0xffff;
     let mut yaw_short = 0;
     let put = |sv: &mut vcod_server::Server,
                cl: &mut vcod_common::net::NetClient<ClientEnd>,
                now: &mut Instant,
                (origin, yaw): ([f32; 3], f32)| {
-        let short = short_of(yaw);
+        let short = angle_to_short(yaw);
         sv.place_client(0, origin, (short as f32 + 0.5) * 360.0 / 65536.0);
         // `place_client`'s delta puts the view at `yaw` under a raw 0. Rebased off the snapshot
         // before it, the view would turn twice and open UO's cone (cod11-combat.md 2.1).
@@ -437,7 +436,7 @@ pub fn replay_as(
     };
     if let Some(place) = place {
         put(&mut sv, &mut cl, &mut now, place);
-        yaw_short = short_of(place.1);
+        yaw_short = angle_to_short(place.1);
     }
     let p = proto;
     let mut out = Vec::new();
@@ -449,7 +448,7 @@ pub fn replay_as(
     for (si, step) in steps.iter().enumerate() {
         if let Some(place) = step.place {
             put(&mut sv, &mut cl, &mut now, place);
-            yaw_short = short_of(place.1);
+            yaw_short = angle_to_short(place.1);
         }
         let mut samples = Vec::new();
         // A byte that differs from `ps.weapon` is a holster request: send the

@@ -4,6 +4,7 @@
 //! and the evidence for each: `docs/research/cod4-world.md`.
 
 use crate::assets::Assets;
+use crate::assets::model::XModel;
 use crate::assets::world::{ClipMap, GfxCell, GfxWorld};
 use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
@@ -181,7 +182,8 @@ fn sampler_name(hash: u32) -> Option<&'static str> {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StaticModel {
     pub model: Option<String>,
-    /// Index into [`Map::models`], `None` for a model with no geometry kept.
+    /// Index into [`Map::models`], `None` for a model with no geometry kept,
+    /// a stub's until [`Map::resolve_static_models`].
     pub mesh: Option<usize>,
     pub origin: [f32; 3],
     /// Rows: forward, left, up.
@@ -567,6 +569,36 @@ impl Map {
         Ok(map)
     }
 
+    /// Gives each static model the map's zone names only as a stub the
+    /// geometry of the first of `zones` (highest priority first) that holds it.
+    pub fn resolve_static_models(&mut self, zones: &[&Assets]) -> Result<()> {
+        let mut mesh_of: HashMap<String, Option<usize>> = HashMap::new();
+        for i in 0..self.static_models.len() {
+            let sm = &self.static_models[i];
+            let Some(name) = sm.model.as_deref().and_then(|m| m.strip_prefix(',')) else {
+                continue;
+            };
+            let mesh = match mesh_of.get(name) {
+                Some(&m) => m,
+                None => {
+                    let name = name.to_owned();
+                    let mesh = match whole_xmodel(zones, &name) {
+                        Some((z, x)) => model_mesh(x, &mut |id| self.add_material(z, id))?,
+                        None => None,
+                    };
+                    let mesh = mesh.map(|m| {
+                        self.models.push(m);
+                        self.models.len() - 1
+                    });
+                    mesh_of.insert(name, mesh);
+                    mesh
+                }
+            };
+            self.static_models[i].mesh = mesh;
+        }
+        Ok(())
+    }
+
     /// Fills the material order keys of each material whose technique set
     /// the map's zone holds only as a stub, from the first of `zones`
     /// (highest priority first) that holds the set's techniques.
@@ -662,6 +694,14 @@ impl Map {
 /// names but an earlier zone carries.
 pub fn stub_name(name: &str) -> &str {
     name.strip_prefix(',').unwrap_or(name)
+}
+
+/// The first of `zones` holding xmodel `name` whole, not as a stub.
+pub fn whole_xmodel<'a>(zones: &[&'a Assets], name: &str) -> Option<(&'a Assets, &'a XModel)> {
+    zones.iter().find_map(|a| {
+        let x = a.xmodels.iter().find(|x| x.name == name)?;
+        Some((*a, x))
+    })
 }
 
 fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> Result<&'a [u8]> {
@@ -824,18 +864,9 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
             Some(id) => match mesh_of.get(id) {
                 Some(&i) => i,
                 None => {
-                    let x = &a.xmodels[id.index()];
-                    let surfaces = model_surfaces(x, 0, &mut add)?;
-                    let coarser = (1..usize::from(x.num_lods).min(x.lods.len()))
-                        .map(|l| model_surfaces(x, l, &mut add))
-                        .collect::<Result<Vec<_>>>()?;
-                    let i = (!surfaces.is_empty()).then(|| {
-                        models.push(ModelMesh {
-                            name: x.name.clone(),
-                            surfaces,
-                            lod_dists: lod_dists(x),
-                            coarser,
-                        });
+                    let mesh = model_mesh(&a.xmodels[id.index()], &mut add)?;
+                    let i = mesh.map(|m| {
+                        models.push(m);
                         models.len() - 1
                     });
                     mesh_of.insert(*id, i);
@@ -959,7 +990,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
 }
 
 /// `x`'s `lodInfo[].dist`, its `numLods` of them.
-fn lod_dists(x: &crate::assets::model::XModel) -> Vec<f32> {
+fn lod_dists(x: &XModel) -> Vec<f32> {
     x.lods
         .iter()
         .take(usize::from(x.num_lods))
@@ -967,11 +998,30 @@ fn lod_dists(x: &crate::assets::model::XModel) -> Vec<f32> {
         .collect()
 }
 
+/// `x`'s geometry; `None` when its first LOD keeps none, as a stub's.
+fn model_mesh(
+    x: &XModel,
+    add: &mut impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> u32,
+) -> Result<Option<ModelMesh>> {
+    let surfaces = model_surfaces(x, 0, add)?;
+    if surfaces.is_empty() {
+        return Ok(None);
+    }
+    Ok(Some(ModelMesh {
+        name: x.name.clone(),
+        surfaces,
+        lod_dists: lod_dists(x),
+        coarser: (1..usize::from(x.num_lods).min(x.lods.len()))
+            .map(|l| model_surfaces(x, l, add))
+            .collect::<Result<_>>()?,
+    }))
+}
+
 /// LOD `lod`'s surfaces of `x` in model space, each with its material
 /// added to the map's through `add`. A surface whose geometry the walk did
 /// not keep is left out.
 fn model_surfaces(
-    x: &crate::assets::model::XModel,
+    x: &XModel,
     lod: usize,
     add: &mut impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> u32,
 ) -> Result<Vec<ModelSurface>> {

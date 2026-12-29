@@ -143,6 +143,8 @@ pub struct Cod2Hud {
     pub selected: u8,
     /// `+activate`'s key, for the hints.
     pub use_key: String,
+    /// [`HudInput::stance_button`], set by the session each frame.
+    pub stance_button: bool,
     /// `cg_drawMantleHint`, set by the session each frame.
     pub mantle_hint: bool,
     /// `cg_drawGun`, set by the session each frame.
@@ -269,6 +271,7 @@ impl Default for Cod2Hud {
             fonts: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
+            stance_button: false,
             use_key: String::new(),
             mantle_hint: true,
             draw_gun: true,
@@ -603,6 +606,7 @@ impl Cod2Hud {
             draw_gun: self.draw_gun,
             draw_crosshair: self.draw_crosshair,
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
+            stance_button: self.stance_button,
             hint_fade_ms: self.dvars.hint_fade_ms,
             voice: &self.voice,
         };

@@ -376,16 +376,6 @@ fn point_under(points: &[([f32; 3], [f32; 3], [f32; 3])], at: [f32; 3]) -> Spawn
         .map(|&(placed, _, angles)| (placed, angles))
 }
 
-/// `(x, y, z)` as gsc prints a vector, or a trace's `x,y,z`.
-fn parse_vec(v: &str) -> [f32; 3] {
-    let v: Vec<f32> = v
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|t| t.trim().parse().expect("a coordinate"))
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// Where retail spawned client `slot` into play, each time, in order: the probe's `PROBE
 /// spawned` lines, else the point under each life's first playing snapshot (`pm_type` 0, or
 /// 1 linked). A killcam's run is no life. Every pick has to resolve.
@@ -409,7 +399,7 @@ fn retail_spawns(
             let rest = l.strip_prefix("PROBE spawned ")?;
             let mut w = rest.splitn(4, ' ');
             (w.next()?.parse::<usize>().ok()? == slot).then_some(())?;
-            Some(parse_vec(w.nth(2)?))
+            Some(common::vec3(w.nth(2)?))
         })
         .collect();
     if !logged.is_empty() {
@@ -455,7 +445,7 @@ fn retail_spawns(
             continue;
         }
         if now && !playing {
-            let at = parse_vec(field(line, "origin").expect("a trace origin"));
+            let at = common::vec3(field(line, "origin").expect("a trace origin"));
             lives.push((point_under(&points, at), false, line.clone()));
         }
         playing = now;

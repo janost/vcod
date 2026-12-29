@@ -695,9 +695,12 @@ gates).
   death anim (0x80b1c21), zeroes `stats[0]` (0x80b1c2f) and only then runs
   `CodeCallback_PlayerKilled` through 0x80c2a64 (0x80b1c75); after it the
   followers, contents 0x4000000, the dead yaw, `maxs[2]` 30 and health 0.
-  VERIFIED (the instructions). So the killed callback's `clonePlayer` reads
-  a velocity the push already holds. INFERRED. `P_DamageFeedback` stays at
-  the end frame.
+  VERIFIED (the instructions). So the killed callback reads a velocity the
+  push already holds: after one blow of 5000 along (-1, 0, 0.2)
+  `getVelocity` is (-235.339, 0, 47.068) there and the clone leaves 11.767 a
+  frame, along (1, 0, 0.2) 235.339 and 4 a frame (the cap is the clone's
+  alone), with `dflags` 4 it is 0. VERIFIED live. `P_DamageFeedback` stays
+  at the end frame.
 - Ours: `finishPlayerDamage` queues the playerstate half (`Damage4`) and
   the level applies it when the gsc call returns: a round's inside the
   attacker's cmd, a script thread's before the frame's spawns
@@ -1363,7 +1366,10 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   (0x817e3f0) sets `absmin` and `absmax` to `r.currentOrigin` plus `mins`
   and `maxs` (0x817e60e..0x817e67b) and then less and plus the `fld1` it
   loaded at 0x817e424 (0x817e67e..0x817e6ca), so both boxes grow 1.
-  VERIFIED (the instructions, the straight path). The item's box is ±1
+  VERIFIED (the instructions, the straight path). Only `r.bmodel` (+0xf5,
+  tested at 0x817e5c0) sends a turned entity to the radius arms, and
+  `SP_trigger_radius` (0x80c9000..0x80c910d) does not set it, so a turned `trigger_radius` keeps its own box. VERIFIED
+  (the instructions). The item's box is ±1
   (6.1), linked at its `r.currentOrigin`. So the area cut binds in z for a
   crouched or prone player, an item linked up to 73 or 53 above the
   origin, and `BG_PlayerTouchesItem` binds otherwise. VERIFIED (the
@@ -1407,8 +1413,7 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
 - vcod: `Cod4Level::touch_items` takes for a held weapon or one on the
   slot (`vcod_cod4::pmove::weapon::take_ammo` returns the rounds that went
   in), queues `trigger` with the toucher and `Value::Undefined`, and frees
-  a held weapon's item through `taken`, after the frame's notifies
-  reached it. `a_dropped_weapon_is_notified_touch_then_trigger` (a bot on
+  a held weapon's item. `a_dropped_weapon_is_notified_touch_then_trigger` (a bot on
   its own drop: `touch` each frame of the dropper's 1000 ms, then the take
   and `trigger`) and `a_weapon_on_the_same_ammo_slot_takes_the_stock_only`
   (`m16_gl_mp`'s item to a holder of `g36c_gl_mp`: 60 stock taken, the
@@ -1418,9 +1423,9 @@ triggers; the box test is `game::cod4::item::player_touches`, held by
   reads 0, on a thread of its own too, which runs on, reads the item's script
   fields and outlives a `wait`. No `death` is notified. VERIFIED (a throwaway
   capture on mp_crash, two takes by touch). `_oldschool.gsc`'s `trackPickup`
-  tells a taken gun from taken ammo by it. vcod: `Cod4HostState::taken`, freed
-  after that thread pass, where a thread of the item's own ends at its next
-  `wait`; `turret_tests::an_old_school_gun_is_swapped_for_and_comes_back`.
+  tells a taken gun from taken ammo by it. That is every freed entity's rule
+  (cod4-gsc.md 11.1);
+  `turret_tests::an_old_school_gun_is_swapped_for_and_comes_back`.
 - The damage soak (10.7) stalled with these rules at
   `KillInKillcam(1)`'s check: the shooter, killed there, never left its
   killcam. The cause was the script VM's notify index, not the
@@ -2725,24 +2730,14 @@ From the `cod4_lnxded` 1.7 disassembly, checked against the kill capture.
   `war`, `_oldschool::deletePickups` (314..323, 368, 369) ahead of
   `_gameobjects::main`'s other gametypes' objects (80, 99..365). INFERRED
   (the script order; the numbers below agree).
-- vcod frees the entity 100 ms on, so `death` waiters run on a live `self`
-  (`_hardpoints::delete_on_death` stops a jet's loop that way), but CoD2's
-  and CoD4's `delete()` puts the number on the list's tail and lets a gun's
-  gunner go (`G_FreeTurret` 0x80b8b8c) inside the call
-  (`HostProfile::delete_frees_in_call`). Trap: freeing by number at 100 ms
-  gives the kill's first temp entities 99..104 where retail's take 315..320.
-- What a script sees of a deleted entity on 1.7: from the line after the
-  `delete()` on, `isDefined` of it and of a copy is 0, a field the script
-  gave it still reads, `.origin` reads undefined, and it is not equal to the
-  next `spawn`. Its `death` waiter runs in that frame, and a thread of its
-  own asleep in `wait` wakes with `isDefined(self)` 0 and runs on. VERIFIED
-  (a throwaway capture on mp_crash, `developer` 0). vcod keeps CoD1's 100 ms
-  and ends such a thread at its next wake.
-- A deleted grenade's missile row goes with `delete()`'s unlink, at the
-  next missile pass and from the next snapshot, so it neither bursts nor
-  is sent in the 100 ms (`Cod4Level::run_missiles`, `missile_entities`).
-  The module's own frees go through `GameHost::free_entity`, which drops
-  the row and the entity's `setCanDamage` entry.
+- vcod's `delete()` frees inside the call on CoD4 (`DeleteFrees::InCall`), a
+  gun's gunner let go with it (`G_FreeTurret` 0x80b8b8c). On CoD2 only the
+  number and the gunner go then (`NumberInCall`), the entity 100 ms on, which
+  is not retail's. `GameHost::free_entity` drops the entity's
+  missile or item row and its `setCanDamage` entry. Trap: freeing by number
+  100 ms on, as CoD1 does, gives the kill's first temp entities 99..104 where
+  retail's take 315..320.
+- What a script sees of a freed entity: cod4-gsc.md 11.1.
 - The client refusal is ported as a script error
   (`HostProfile::delete_refuses_client`); the think refusal is not, as no
   stock script deletes an entity from its own think. CoD2's refuses a client
