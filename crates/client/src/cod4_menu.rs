@@ -784,7 +784,7 @@ mod tests {
             ("g_teamicon_allies", "faction_128_usmc"),
             ("g_teamicon_axis", "faction_128_arab"),
         ] {
-            m.mirror.insert(k.into(), v.into());
+            std::sync::Arc::make_mut(&mut m.mirror).insert(k.into(), v.into());
         }
         let size = (640.0, 480.0);
         assert!(m.command(b"t 8", &gs).is_empty());
@@ -975,7 +975,7 @@ mod tests {
         m.gametype = "war".into();
         m.gametype_name = "Team Deathmatch".into();
         m.objective = "Score 750 points for your team.".into();
-        m.mirror
+        std::sync::Arc::make_mut(&mut m.mirror)
             .insert("g_teamname_allies".into(), "MPUI_MARINES_SHORT".into());
         assert!(
             m.command(b"v g_scriptMainMenu \"class_marines\"", &gs)
@@ -1100,7 +1100,7 @@ mod tests {
         m.mapname = "mp_crash".into();
         m.team = 2;
         m.gametype = "war".into();
-        m.mirror.insert("ui_allowvote".into(), "1".into());
+        std::sync::Arc::make_mut(&mut m.mirror).insert("ui_allowvote".into(), "1".into());
         let mut shell = crate::console::shell::Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         m.host = crate::play::cod4_menus::Host::from_shell(&shell, Vec::new());

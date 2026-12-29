@@ -1,6 +1,7 @@
 //! What the HUD menus' expressions read ([`HudEnv`]), and the action slots.
 
 use std::collections::HashMap;
+use std::sync::Arc;
 use vcod_common::net::Msec;
 
 use vcod_cod4::hud as h;
@@ -110,17 +111,10 @@ impl Cod4Hud {
         bound.unwrap_or_else(|| self.key_binding(shell, cmds[0]))
     }
 
-    /// A `v` command's since the name's last configstring change, else the configstrings' mirror
-    /// (names at `CS_CODINFO`..=147, each value 128 slots on). The menus ask some fifty a frame:
-    /// compare without copying (cod4-client-perf.md 33).
+    /// A `v` command's since the name's last configstring change, else the configstrings' mirror.
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
-        if let Some(v) = self.dvars.get(&name.to_ascii_lowercase()) {
-            return Some(v.clone());
-        }
-        let g = s.gamestate()?;
-        let i = (h::CS_CODINFO..h::CS_CODINFO_VALUE)
-            .find(|&i| g.configstring(i).eq_ignore_ascii_case(name.as_bytes()))?;
-        Some(g.text(i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
+        let (key, mirror) = (name.to_ascii_lowercase(), self.mirrored_dvars(s));
+        self.dvars.get(&key).or_else(|| mirror.get(&key)).cloned()
     }
 
     /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,
@@ -151,17 +145,24 @@ impl Cod4Hud {
         (gametype, name, objective)
     }
 
-    /// By lowercased name, for the script menus.
-    pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> HashMap<String, String> {
-        (h::CS_CODINFO..h::CS_CODINFO_VALUE)
-            .filter_map(|i| {
-                let name = s.configstring(i);
-                (!name.is_empty()).then(|| {
-                    let v = s.configstring(i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
-                    (name.to_ascii_lowercase(), v)
+    /// The configstrings' dvar mirror by lowercased name: names at `CS_CODINFO`..=147, each value
+    /// 128 slots on.
+    pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> Arc<HashMap<String, String>> {
+        let Some(g) = s.gamestate() else {
+            return Arc::default();
+        };
+        let mut mirror = self.mirror.borrow_mut();
+        if mirror.0 != g.mirror_version {
+            let by_name = (h::CS_CODINFO..h::CS_CODINFO_VALUE)
+                .filter(|&i| !g.configstring(i).is_empty())
+                .map(|i| {
+                    let v = g.text(i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
+                    (g.text(i).to_ascii_lowercase(), v)
                 })
-            })
-            .collect()
+                .collect();
+            *mirror = (g.mirror_version, Arc::new(by_name));
+        }
+        mirror.1.clone()
     }
 }
 
