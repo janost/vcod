@@ -20,7 +20,8 @@ mod watch;
 
 use download::DownloadProbe;
 use fixture::{
-    finish_probe, write_configstrings_fixture, write_playerstate_fixture, write_scripted_fixture,
+    Save, finish_probe, write_configstrings_fixture, write_playerstate_fixture,
+    write_scripted_fixture,
 };
 use hit::{
     HitProbe, KILL_CMDS_QUIET, SWEEP_PITCH_OFFSETS, TARGET_SCORE_PERIOD, TargetProbe,
@@ -298,7 +299,8 @@ pub struct ProbeArgs {
     /// file is refused without --overwrite-fixture.
     #[arg(long)]
     capture_tag: Option<String>,
-    /// Let a --capture-tag write replace a fixture that is already there.
+    /// Let a --capture-tag write replace a fixture that is already there. A run
+    /// the server dropped replaces none: its capture goes to tmp/.
     #[arg(long)]
     overwrite_fixture: bool,
     /// The answer to the stock team menu: allies, axis, autoassign or
@@ -442,6 +444,12 @@ pub fn probe(
         || save_slope
         || ((save_hit || save_target) && !sweep)
         || scripted_role.is_some();
+    let mut save = Save {
+        tag: tag.as_deref(),
+        overwrite,
+        dropped: None,
+        keep: std::path::Path::new("tmp"),
+    };
     let mut client = Connected(NetClient::connect(addr)?);
     if rate.is_some() || snaps.is_some() || name.is_some() {
         let def = net::Userinfo::default();
@@ -507,7 +515,8 @@ pub fn probe(
     let aliases_all = fs.map(crate::audio::alias::AliasTable::load);
 
     loop {
-        // A signal skips `finish_probe`: a cut-short run writes no fixture.
+        // A signal writes nothing: who sent it does not want the run. A drop is
+        // the server's, and what the run saw until then stands.
         if crate::quit::requested() {
             client.disconnect();
             anyhow::bail!("interrupted; sent disconnect");
@@ -584,11 +593,7 @@ pub fn probe(
                         }
                     }
                     if save_configstrings {
-                        write_configstrings_fixture(
-                            client.configstrings(),
-                            tag.as_deref(),
-                            overwrite,
-                        )?;
+                        write_configstrings_fixture(client.configstrings(), &save)?;
                     }
                     let cs = client.protocol().cs;
                     let (first, last) = cs.bounds(net::protocol::CsRange::Model);
@@ -669,14 +674,14 @@ pub fn probe(
                 }
                 NetEvent::Print(t) => print!("print: {t}"),
                 NetEvent::Dropped(r) => {
-                    println!("dropped: {}", escape_ctl(&r));
-                    return finish_probe(
-                        &mut client,
-                        save_fixture,
-                        save_snapshots,
-                        tag.as_deref(),
-                        overwrite,
+                    let secs = now.duration_since(start).as_secs();
+                    let why = format!(
+                        "the server dropped this run at {secs} s: {}",
+                        escape_ctl(&r)
                     );
+                    println!("{why}");
+                    anyhow::ensure!(gamestates > 0, why);
+                    save.dropped = Some(why);
                 }
                 NetEvent::ConfigstringChanged(i) => {
                     println!("configstring {i} changed");
@@ -1046,23 +1051,9 @@ pub fn probe(
             }
             if done {
                 if save_target {
-                    write_target_fixture(
-                        client.configstrings(),
-                        &join,
-                        &target_probe,
-                        now,
-                        tag.as_deref(),
-                        overwrite,
-                    )?;
+                    write_target_fixture(client.configstrings(), &join, &target_probe, now, &save)?;
                 } else if !sweep {
-                    write_shooter_fixture(
-                        client.configstrings(),
-                        &join,
-                        &hit,
-                        now,
-                        tag.as_deref(),
-                        overwrite,
-                    )?;
+                    write_shooter_fixture(client.configstrings(), &join, &hit, now, &save)?;
                 }
                 wrote_hit = true;
                 break;
@@ -1085,21 +1076,14 @@ pub fn probe(
                             cmd_ms,
                             slope_walk,
                             client.protocol(),
-                            tag.as_deref(),
-                            overwrite,
+                            &save,
                         )?;
                         wrote_playerstate = true;
                     }
                     break;
                 }
             } else if save_playerstate {
-                write_playerstate_fixture(
-                    s,
-                    client.configstrings(),
-                    &join,
-                    tag.as_deref(),
-                    overwrite,
-                )?;
+                write_playerstate_fixture(s, client.configstrings(), &join, &save)?;
                 wrote_playerstate = true;
                 break;
             }
@@ -1131,12 +1115,13 @@ pub fn probe(
         {
             break;
         }
-        if now.duration_since(start) >= Duration::from_secs(secs) {
+        // A drop ends the run as its clock does, behind what came with it.
+        if save.dropped.is_some() || now.duration_since(start) >= Duration::from_secs(secs) {
             break;
         }
         std::thread::sleep(Duration::from_millis(cmd_ms));
     }
-    if save_slope && !wrote_playerstate {
+    if save_slope && !wrote_playerstate && slope_capture.recording() {
         println!("slope: the run ended before the script did, writing what it has");
         write_slope_fixture(
             client.configstrings(),
@@ -1145,34 +1130,19 @@ pub fn probe(
             cmd_ms,
             slope_walk,
             client.protocol(),
-            tag.as_deref(),
-            overwrite,
+            &save,
         )?;
     }
 
-    // The run's clock can end before the script does; what it has by then is
-    // still the capture, and the header says how long it ran.
-    if (save_hit || save_target) && !wrote_hit && !sweep {
+    // The run's clock or the server can end before the script does; what it has
+    // by then is still the capture, and the header says how long it ran.
+    if (save_hit || save_target) && !wrote_hit && !sweep && spawned {
         let now = Instant::now();
         println!("hit: the run ended before the script did, writing what it has");
         if save_target {
-            write_target_fixture(
-                client.configstrings(),
-                &join,
-                &target_probe,
-                now,
-                tag.as_deref(),
-                overwrite,
-            )?;
+            write_target_fixture(client.configstrings(), &join, &target_probe, now, &save)?;
         } else {
-            write_shooter_fixture(
-                client.configstrings(),
-                &join,
-                &hit,
-                now,
-                tag.as_deref(),
-                overwrite,
-            )?;
+            write_shooter_fixture(client.configstrings(), &join, &hit, now, &save)?;
         }
     }
     if probe_fall || probe_ride || probe_items || vehicle.is_some() {
@@ -1185,28 +1155,28 @@ pub fn probe(
             &join,
             &scripted,
             &first_map,
-            tag.as_deref(),
-            overwrite,
+            &save,
         )?;
     }
-    if save_playerstate && !wrote_playerstate {
+    finish_probe(&mut client, save_fixture, save_snapshots, &save)?;
+    if let Some(why) = save.dropped {
+        anyhow::bail!(why);
+    }
+    if save_playerstate && !wrote_playerstate
+        || save_slope && !slope_capture.recording()
+        || (save_hit || save_target) && !spawned
+    {
         let pm_type = client
             .snapshots()
             .newest()
             .map(|s| s.ps.get(client.protocol(), PsField::PmType));
-        println!(
-            "no playerstate fixture: the join never completed (menus answered: {:?}, pm_type {pm_type:?}); \
+        anyhow::bail!(
+            "no fixture: the join never completed (menus answered: {:?}, pm_type {pm_type:?}); \
              a spectator pm_type means the weapon answer was refused",
             join.answered
         );
     }
-    finish_probe(
-        &mut client,
-        save_fixture,
-        save_snapshots,
-        tag.as_deref(),
-        overwrite,
-    )
+    Ok(())
 }
 
 /// The probe's connection, which says `disconnect` however the run ends:

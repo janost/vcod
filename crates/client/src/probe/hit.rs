@@ -1,7 +1,7 @@
 //! `--save-hit` and `--probe-target`: the shooter, the target and their fixtures.
 
 use super::fixture::{
-    PLAYERSTATE_FIXTURE_DIR, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
+    PLAYERSTATE_FIXTURE_DIR, Save, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
     write_fixture_file,
 };
 use super::*;
@@ -1261,8 +1261,7 @@ fn write_hit_fixture(
     taken: &str,
     notes: &[String],
     body: &str,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let key = |k: &str| serverinfo_key(configstrings, k);
     let map = key("mapname");
@@ -1313,9 +1312,9 @@ fn write_hit_fixture(
 
     let path = write_fixture_file(
         &PLAYERSTATE_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}-{role}"), tag),
+        &tagged_name(&format!("{map}-{gametype}-{role}"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!("hit: {role} -> {path}");
     Ok(())
@@ -1328,8 +1327,7 @@ pub(super) fn write_target_fixture(
     join: &JoinProbe,
     target: &TargetProbe,
     now: Instant,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
     if target.trace.iter().all(|s| s.damage_event == 0) {
@@ -1400,8 +1398,7 @@ and carries nothing about what a shot does to a player."
         &taken,
         &notes,
         &body,
-        tag,
-        overwrite,
+        save,
     )
 }
 
@@ -1412,8 +1409,7 @@ pub(super) fn write_shooter_fixture(
     join: &JoinProbe,
     hit: &HitProbe,
     now: Instant,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
     if !hit.los_ever {
@@ -1469,8 +1465,7 @@ traced={} obituaries={} corpse_edges={}\n",
         &taken,
         &notes,
         &body,
-        tag,
-        overwrite,
+        save,
     )
 }
 

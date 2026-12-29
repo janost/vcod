@@ -528,6 +528,10 @@ fixture's file name. Retaking a fixture is `--overwrite-fixture`;
 `--capture-tag` names a second run. A probe that ends on an error still
 sends `disconnect`, so the server does not hold a ghost player.
 
+A run the server drops exits 1 and keeps what it has, under a `# BROKEN` line
+in a text fixture. It replaces no file, even with `--overwrite-fixture`: the
+capture is then in `tmp/`. An interrupted run writes nothing.
+
 A mode leaves the probe once a gate replays its captures. A recipe that names
 such a flag runs at the commit that
 `crates/gsc/tests/fixtures/semantics/client-probes/README.md` gives, "Modes
