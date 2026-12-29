@@ -150,12 +150,6 @@ impl Cod4Hud {
         (gametype, name, objective)
     }
 
-    /// `ui_hud_hardcore`, which the prematch sets (cod4-hud.md 13).
-    pub(super) fn hardcore(&self, s: &Cod4Session) -> bool {
-        self.server_dvar(s, "ui_hud_hardcore")
-            .is_some_and(|v| vcod_cod4::menuexp::atoi(&v) != 0)
-    }
-
     /// By lowercased name, for the script menus.
     pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> HashMap<String, String> {
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)
@@ -296,7 +290,7 @@ mod tests {
         if vcod_cod4::testing::cod4_install().is_none() {
             return;
         }
-        let mut seen: Vec<OwnerDraw> = Vec::new();
+        let (mut pics, mut texts) = (Vec::new(), Vec::new());
         let mut scoped = 0;
         let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
@@ -309,7 +303,14 @@ mod tests {
             if shown(DPAD_MENU, &env) {
                 let d = hud.dpad(l, s, snap, &env);
                 if !d.is_empty() {
-                    seen = d;
+                    (pics, texts) = Default::default();
+                }
+                for d in d {
+                    match d {
+                        OwnerDraw::Pic { material, .. } => pics.push(material),
+                        OwnerDraw::Text { text, .. } => texts.push(text),
+                        _ => {}
+                    }
                 }
                 if !shown(h::COMPASS_MENU, &env) {
                     return;
@@ -329,30 +330,14 @@ mod tests {
                 }
             }
         });
-        let pics: Vec<&str> = seen
-            .iter()
-            .filter_map(|d| match d {
-                OwnerDraw::Pic { material, .. } => Some(material.as_str()),
-                _ => None,
-            })
-            .collect();
-        let texts: Vec<&str> = seen
-            .iter()
-            .filter_map(|d| match d {
-                OwnerDraw::Text { text, .. } => Some(text.as_str()),
-                _ => None,
-            })
-            .collect();
         println!("{pics:?} {texts:?}");
         assert!(scoped > 0, "no frame with both the dpad and the compass");
         assert_eq!(pics.len(), 2, "{pics:?}");
         assert_eq!(pics[0], NVG_ICON);
         // `BG_WeaponAmmo`: the launcher's clip and its reserve, one each.
-        assert!(texts.contains(&"  2"), "{texts:?}");
-        assert!(
-            texts.contains(&"[N]") && texts.contains(&"[5]"),
-            "{texts:?}"
-        );
+        for t in ["  2", "[N]", "[5]"] {
+            assert!(texts.iter().any(|x| x == t), "no {t:?} in {texts:?}");
+        }
     }
 
     /// vcod's default bind, F (cod4-hud.md 8).

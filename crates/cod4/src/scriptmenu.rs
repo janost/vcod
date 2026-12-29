@@ -88,6 +88,9 @@ pub struct LayoutItem {
     pub text_offset: [f32; 2],
     pub text_scale: f32,
     pub text_style: i32,
+    /// A message window's `gameMsgWindowIndex` (+216: 0 game messages, 1 bold, 2 subtitles) and
+    /// `gameMsgWindowMode` (+220: 0 lines run down from the rect, 1 up from it).
+    pub msg_window: [i32; 2],
     pub action: Vec<Cmd>,
     pub on_focus: Vec<Cmd>,
     pub leave_focus: Vec<Cmd>,
@@ -116,6 +119,7 @@ pub const ITEM_TYPE_YESNO: i32 = 11;
 pub const ITEM_TYPE_MULTI: i32 = 12;
 pub const ITEM_TYPE_DVARENUM: i32 = 13;
 pub const ITEM_TYPE_BIND: i32 = 14;
+pub const ITEM_TYPE_GAME_MESSAGE_WINDOW: i32 = 19;
 /// The edit field's kin: digits only, a file name, a decimal, upper case
 /// (`Item_TextField_HandleKey`).
 pub const ITEM_TYPE_NUMERICFIELD: i32 = 9;
@@ -486,6 +490,11 @@ impl Layout {
         }
     }
 
+    /// The first item named `name`.
+    pub fn item(&self, name: &str) -> Option<&LayoutItem> {
+        self.items.iter().find(|it| it.name == name)
+    }
+
     /// The menu's `visible when`; true without one.
     pub fn shows(&self, env: &dyn Env) -> bool {
         self.visible.is_empty() || menuexp::truth(&self.visible, env)
@@ -570,6 +579,7 @@ impl Layout {
                         text_offset: [r.f(200), r.f(204)],
                         text_scale: r.f(208),
                         text_style: r.i(212),
+                        msg_window: [r.i(216), r.i(220)],
                         action: cmds(&it.action),
                         on_focus: cmds(&it.scripts.on_focus),
                         leave_focus: cmds(&it.scripts.leave_focus),

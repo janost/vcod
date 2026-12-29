@@ -2,9 +2,10 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::weapon_info::{OwnerDraw, layout_item};
+use super::weapon_info::OwnerDraw;
 use super::*;
 use vcod_cod4::ps_word;
+use vcod_cod4::scriptmenu::Layout;
 
 /// The menu and its owner draw.
 pub(super) const CURSOR_HINTS_MENU: &str = "cursorhints";
@@ -269,16 +270,14 @@ impl Cod4Hud {
     pub(super) fn draw_cursor_hint(
         &self,
         l: &Loaded,
+        menu: &Layout,
         s: &Cod4Session,
         env: &HudEnv,
         sp: &ScreenPlacement,
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(layout) = l.layout(CURSOR_HINTS_MENU) else {
-            return;
-        };
-        for it in &layout.items {
+        for it in &menu.items {
             if it.owner_draw != OD_CURSOR_HINT || !it.visible(env) {
                 continue;
             }
@@ -287,22 +286,20 @@ impl Cod4Hud {
             };
             let mut rgba = it.fore_color;
             rgba[3] = alpha;
-            let item = |rect: [f32; 4]| layout_item(it, rect, rgba);
-            for (t, x, y) in d.texts {
-                let draw = OwnerDraw::Text {
-                    text: t,
-                    x,
-                    item: item([x, y, 0.0, 0.0]),
-                    rgba,
-                };
-                self.draw_owner(l, sp, &draw, out);
-            }
-            if let Some((material, rect)) = d.icon {
-                let draw = OwnerDraw::Pic {
-                    material,
-                    item: item(rect),
-                };
-                self.draw_owner(l, sp, &draw, out);
+            let texts = d.texts.into_iter().map(|(text, x, y)| OwnerDraw::Text {
+                item: it,
+                text,
+                at: [x, y],
+                rgba,
+            });
+            let icon = d.icon.map(|(material, rect)| OwnerDraw::Pic {
+                item: it,
+                material,
+                rect,
+                rgba,
+            });
+            for d in texts.chain(icon) {
+                self.draw_owner(l, sp, &d, out);
             }
         }
     }

@@ -1,10 +1,11 @@
 //! The quads over the world view.
 
 use vcod_cod4::hud::{self as h, HudElem};
+use vcod_cod4::scriptmenu::Layout;
 
 use super::assets::Loaded;
 use super::compass::ENTITYNUM_NONE;
-use super::weapon_info::{LOW_HEALTH_MENU, OD_LOW_HEALTH};
+use super::weapon_info::OD_LOW_HEALTH;
 use super::{Cod4Hud, PM_SPECTATOR, image_of, in_killcam, quad};
 use crate::cod2_world_hud::{CONSTANT_SCALE, Signs, Size, WorldView};
 use crate::console::shell::Shell;
@@ -173,15 +174,16 @@ impl Cod4Hud {
     pub(super) fn draw_low_health(
         &self,
         l: &Loaded,
+        menu: &Layout,
         sp: &ScreenPlacement,
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
         let alpha = self.damage.overlay_alpha(now);
-        let Some(layout) = l.layout(LOW_HEALTH_MENU).filter(|_| alpha != 0.0) else {
+        if alpha == 0.0 {
             return;
-        };
-        for it in layout
+        }
+        for it in menu
             .items
             .iter()
             .filter(|it| it.owner_draw == OD_LOW_HEALTH)

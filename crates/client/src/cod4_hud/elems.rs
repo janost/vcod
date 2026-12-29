@@ -411,7 +411,7 @@ mod tests {
             // (`d 247 0`, level time 19850): no ammo counter till then.
             if let Some(l) = &hud.loaded {
                 let snap = s.client().snapshots.last().unwrap();
-                if hud.hardcore(s) {
+                if hud.server_dvar(s, "ui_hud_hardcore").as_deref() == Some("1") {
                     before = now;
                     let n = hud.weapon_info(l, s, snap, &hud.env(s, 0, &shell), 0).len();
                     assert!(now < 9300 || n > 0, "the weapon info is there to hide");

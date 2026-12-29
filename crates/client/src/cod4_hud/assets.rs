@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vcod_cod4::hud::{self as h, HudAssets, KillIcon, MessageWindow};
+use vcod_cod4::hud::{self as h, HudAssets, KillIcon};
 use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
 
@@ -16,13 +16,9 @@ pub(super) struct Loaded {
     in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
-    pub(super) windows: HashMap<i32, MessageWindow>,
-    pub(super) compass: HashMap<String, h::MenuRect>,
     pub(super) rank_icons: HashMap<(i32, i32), String>,
     pub(super) rank_levels: HashMap<i32, String>,
     pub(super) weapon_hud: HashMap<String, h::WeaponHud>,
-    pub(super) weapon_info: HashMap<String, h::MenuItem>,
-    pub(super) killcam: Vec<h::MenuItem>,
     pub(super) script_menus: HashMap<String, vcod_cod4::scriptmenu::ScriptMenu>,
     tables: HashMap<String, h::Table>,
     pub(super) gametypes: HashMap<String, String>,
@@ -155,13 +151,9 @@ impl HudParts {
             in_scene: a.in_scene,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
-            windows: a.windows,
-            compass: a.compass,
             rank_icons: a.rank_icons,
             rank_levels: a.rank_levels,
             weapon_hud: a.weapon_hud,
-            weapon_info: a.weapon_info,
-            killcam: a.killcam,
             script_menus: a.script_menus,
             tables: a.tables,
             ui_lists: UiLists {

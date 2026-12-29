@@ -5,6 +5,7 @@ use vcod_cod4::hud as h;
 use vcod_cod4::net::delta;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::ps_word;
+use vcod_cod4::scriptmenu::LayoutItem;
 
 use super::assets::Loaded;
 use super::{
@@ -17,13 +18,18 @@ use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::play::cod4::{Cod4Session, Fired, ent_u32};
 
 /// `r` placed as `item` is, in window pixels.
-pub(super) fn to_screen(sp: &ScreenPlacement, item: &h::MenuRect, r: [f32; 4]) -> [f32; 4] {
-    placed(sp, (r, [item.horz_align, item.vert_align]))
+pub(super) fn to_screen(sp: &ScreenPlacement, item: &LayoutItem, r: [f32; 4]) -> [f32; 4] {
+    placed(sp, (r, item.align))
 }
 
-/// `compass_old`'s item `name` and its background's image.
-pub(super) fn backed<'a>(l: &'a Loaded, name: &str) -> Option<(&'a h::MenuRect, String)> {
-    let item = l.compass.get(name)?;
+/// `compass_old`'s item `name`.
+fn item<'a>(l: &'a Loaded, name: &str) -> Option<&'a LayoutItem> {
+    l.layout(h::COMPASS_MENU)?.item(name)
+}
+
+/// [`item`] and its background's image.
+pub(super) fn backed<'a>(l: &'a Loaded, name: &str) -> Option<(&'a LayoutItem, String)> {
+    let item = item(l, name)?;
     let tex = item.background.as_deref().and_then(|m| image_of(l, m))?;
     Some((item, tex))
 }
@@ -232,7 +238,7 @@ impl Cod4Hud {
             out.push(quad(x, y, w, h, [1.0; 4], tex, false));
         }
         self.draw_ticker(l, s, sp, (eye, yaw), out);
-        let Some(map_item) = l.compass.get("mini_map") else {
+        let Some(map_item) = item(l, "mini_map") else {
             return;
         };
         let [mx, my, mw, mh] = to_screen(sp, map_item, map_item.rect);
@@ -258,7 +264,7 @@ impl Cod4Hud {
             let progress = self.radar.progress_at(now);
             out.push(over_map(sweep_uvs(map, progress, [eye.x, eye.y], yaw), tex));
         }
-        if let Some(icons_item) = l.compass.get("compassfriendlies") {
+        if let Some(icons_item) = item(l, "compassfriendlies") {
             let crosshair = backed(l, "compasspointers").map(|(_, tex)| tex);
             for icon in self.compass_icons(l, s, eye, yaw) {
                 let Some(tex) = image_of(l, &icon.material) else {
@@ -302,10 +308,8 @@ impl Cod4Hud {
         yaw: f32,
     ) -> Vec<CompassIcon> {
         let mut out = Vec::new();
-        let (Some(r), Some(snap)) = (
-            l.compass.get("compassfriendlies"),
-            s.client().snapshots.last(),
-        ) else {
+        let (Some(r), Some(snap)) = (item(l, "compassfriendlies"), s.client().snapshots.last())
+        else {
             return out;
         };
         let rect = r.rect;

@@ -27,7 +27,7 @@ mod world;
 use assets::Loaded;
 pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
-use messages::draw_say;
+use messages::{draw_killcam, draw_say};
 use text::draw_interrupted;
 pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
@@ -41,6 +41,7 @@ use std::collections::HashMap;
 use vcod_cod4::hud::{self as h, Command, HudElem, Scores};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
 
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
@@ -437,32 +438,29 @@ impl Cod4Hud {
             }
             return out;
         }
+        let shown = |m: &str| l.layout(m).filter(|m| m.shows(&env));
         // Under everything else (cod4-hud.md 11).
-        if in_killcam(snap) {
-            self.draw_killcam(l, &sp, &mut out);
+        if let Some(m) = shown(h::KILLCAM_MENU) {
+            draw_killcam(l, m, &env, &sp, &mut out);
         }
         self.draw_elems(l, s, &elems, false, &sp, now, shell, &mut out);
-        // cod4-hud.md 15: the compass draws also in hardcore while our team's UAV is up;
-        // `ui_hud_hardcore` alone when a menu's expression does not evaluate.
-        let hardcore = self.hardcore(s);
-        let shown = |m: &str| l.layout(m).map_or(!hardcore, |m| m.shows(&env));
-        if shown(LOW_HEALTH_MENU) {
-            self.draw_low_health(l, &sp, now, &mut out);
+        if let Some(m) = shown(LOW_HEALTH_MENU) {
+            self.draw_low_health(l, m, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
+        if let (Some(v), Some(_)) = (view, shown(h::COMPASS_MENU)) {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
-        if shown(h::WEAPON_INFO_MENU) {
+        if shown(h::WEAPON_INFO_MENU).is_some() {
             for d in self.weapon_info(l, s, snap, &env, now) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        if shown(DPAD_MENU) {
+        if shown(DPAD_MENU).is_some() {
             for d in self.dpad(l, s, snap, &env) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        if shown(TALKERS_MENU) {
+        if shown(TALKERS_MENU).is_some() {
             for d in self.talkers(l, s, snap, shell) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
@@ -471,15 +469,18 @@ impl Cod4Hud {
         for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
-        if shown(hints::CURSOR_HINTS_MENU) {
-            self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
+        if let Some(m) = shown(hints::CURSOR_HINTS_MENU) {
+            self.draw_cursor_hint(l, m, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).
         self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
-        for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
-            let layout = l.layout(m);
-            if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
-                self.draw_window(l, i, &sp, now, &mut out);
+        for it in MESSAGE_MENUS
+            .into_iter()
+            .filter_map(shown)
+            .flat_map(|m| &m.items)
+        {
+            if it.kind == ITEM_TYPE_GAME_MESSAGE_WINDOW && it.visible(&env) {
+                self.draw_window(l, it, &sp, now, &mut out);
             }
         }
         if board.is_none() {

@@ -1,12 +1,14 @@
 //! The game messages: kill lines, chat, message windows, centre print, say line, vote and the
 //! killcam's text.
 
-use vcod_cod4::hud::MessageWindow;
+use vcod_cod4::menuexp;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::scriptmenu::{Layout, LayoutItem};
 use vcod_common::fguard;
 
 use super::assets::Loaded;
+use super::env::HudEnv;
 use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
@@ -198,6 +200,42 @@ pub(super) fn draw_say(
     text(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
 }
 
+/// The `killcam` menu: its letterbox bars and its title (cod4-hud.md 11).
+pub(super) fn draw_killcam(
+    l: &Loaded,
+    menu: &Layout,
+    env: &HudEnv,
+    sp: &ScreenPlacement,
+    out: &mut Vec<HudQuad>,
+) {
+    for it in &menu.items {
+        let [x, y, w, h] = it.rect;
+        let exp = || menuexp::string(&it.exps.text, env);
+        let t = it.text.clone().unwrap_or_else(exp);
+        if !t.is_empty() {
+            let t = l.localized.get(&t).unwrap_or(&t);
+            let f = l.fonts.pick(it.font, it.text_scale, sp);
+            let px = it.text_scale / f.unit_scale();
+            let tw = text_width(f, t, it.text_scale);
+            let fh = f.ascent(px);
+            let tx = match it.text_align {
+                1 => x + 0.5 * w - 0.5 * tw,
+                2 => x + w - tw,
+                _ => x,
+            };
+            let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
+            let (ry, _) = sp.axis(1, y + h - fh, fh, it.align[1]);
+            let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
+            let px = px * sp.virtual_to_real[1];
+            font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
+        } else if let Some(tex) = it.background.as_deref().and_then(|m| image_of(l, m)) {
+            let (rx, rw) = sp.axis(0, x, w, it.align[0]);
+            let (ry, rh) = sp.axis(1, y, h, it.align[1]);
+            out.push(quad(rx, ry, rw, rh, it.fore_color, tex, false));
+        }
+    }
+}
+
 impl Cod4Hud {
     /// `CG_DrawVote` (`iw3mp.exe` 0x42ed50, cod4-hud.md 14): the running vote's two lines, with the
     /// bound keys until the player voted (`eFlags` 0x100000).
@@ -358,54 +396,27 @@ impl Cod4Hud {
         }
     }
 
-    /// Its letterbox bars and its title (cod4-hud.md 11).
-    pub(super) fn draw_killcam(&self, l: &Loaded, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
-        for it in &l.killcam {
-            let [x, y, w, h] = it.rect.rect;
-            if let Some(t) = &it.text {
-                let t = l.localized.get(t).unwrap_or(t);
-                let f = l.fonts.pick(it.font, it.text_scale, sp);
-                let px = it.text_scale / f.unit_scale();
-                let tw = text_width(f, t, it.text_scale);
-                let fh = f.ascent(px);
-                let tx = match it.text_align {
-                    1 => x + 0.5 * w - 0.5 * tw,
-                    2 => x + w - tw,
-                    _ => x,
-                };
-                let (rx, _) = sp.axis(0, tx, tw, it.rect.horz_align);
-                let (ry, _) = sp.axis(1, y + h - fh, fh, it.rect.vert_align);
-                let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
-                let px = px * sp.virtual_to_real[1];
-                font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
-            } else if let Some(tex) = it.rect.background.as_deref().and_then(|m| image_of(l, m)) {
-                let (rx, rw) = sp.axis(0, x, w, it.rect.horz_align);
-                let (ry, rh) = sp.axis(1, y, h, it.rect.vert_align);
-                out.push(quad(rx, ry, rw, rh, it.fore_color, tex, false));
-            }
-        }
-    }
-
-    /// Window `i` at its item's rect: the lines grow up from it in mode 1, a new one pushing the
-    /// rest up as it comes, and down in mode 0 (`iw3mp.exe` 0x460f30, cod4-hud.md 4).
+    /// The window item `it` names, at its rect (`iw3mp.exe` 0x553b00): the lines grow up from it in
+    /// mode 1, a new one pushing the rest up as it comes, and down in mode 0 (0x460f30, cod4-hud.md
+    /// 4).
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
-        i: usize,
+        it: &LayoutItem,
         sp: &ScreenPlacement,
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(w) = l.windows.get(&(i as i32)) else {
+        let [i, mode] = it.msg_window;
+        let Some((i, lines)) =
+            (usize::try_from(i).ok()).and_then(|i| Some((i, self.windows.get(i)?)))
+        else {
             return;
         };
         let life = MSG_MS[i];
-        let lines: Vec<&Line> = self.windows[i]
-            .iter()
-            .filter(|x| now - x.at < life)
-            .collect();
-        let f = l.fonts.pick(w.font, w.text_scale, sp);
-        let h = (48.0 * w.text_scale).round();
+        let lines: Vec<&Line> = lines.iter().filter(|x| now - x.at < life).collect();
+        let f = l.fonts.pick(it.font, it.text_scale, sp);
+        let h = (48.0 * it.text_scale).round();
         let n = lines.len();
         let slid: f32 = lines
             .iter()
@@ -419,11 +430,11 @@ impl Cod4Hud {
                 0.0,
                 1.0,
             );
-            let y = match w.mode {
-                1 => w.y + slid - (n - row) as f32 * h,
-                _ => w.y + row as f32 * h,
+            let y = match mode {
+                1 => it.rect[1] + slid - (n - row) as f32 * h,
+                _ => it.rect[1] + row as f32 * h,
             };
-            self.draw_line(f, w, [y, h], line, a, sp, out);
+            self.draw_line(l, f, it, [y, h], line, a, sp, out);
         }
     }
 
@@ -431,15 +442,15 @@ impl Cod4Hud {
     /// tall, centred on the text.
     fn draw_line(
         &self,
+        l: &Loaded,
         f: &Font,
-        w: &MessageWindow,
+        it: &LayoutItem,
         [y, h]: [f32; 2],
         line: &Line,
         alpha: f32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(l) = &self.loaded else { return };
         let px = h / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
@@ -449,13 +460,13 @@ impl Cod4Hud {
                 Piece::Icon { w, .. } => w * h,
             })
             .sum();
-        let x = match w.alignment {
-            1 => w.x - (0.5 * width).trunc(),
-            2 => w.x - width.trunc(),
-            _ => w.x,
+        let x = match it.text_align {
+            1 => it.rect[0] - (0.5 * width).trunc(),
+            2 => it.rect[0] - width.trunc(),
+            _ => it.rect[0],
         };
-        let (mut rx, _) = sp.axis(0, x, width, w.horz_align);
-        let (ry, rh) = sp.axis(1, y - h, h, w.vert_align);
+        let (mut rx, _) = sp.axis(0, x, width, it.align[0]);
+        let (ry, rh) = sp.axis(1, y - h, h, it.align[1]);
         let k = sp.virtual_to_real[1];
         let top = ry + rh - f.ascent(px * k);
         for p in &line.pieces {
@@ -619,7 +630,8 @@ mod tests {
             let mut q = Vec::new();
             if in_killcam(snap) {
                 frames += 1;
-                hud.draw_killcam(l, &sp, &mut q);
+                let menu = l.layout(vcod_cod4::hud::KILLCAM_MENU).unwrap();
+                draw_killcam(l, menu, &hud.env(s, now, &shell), &sp, &mut q);
                 for e in vcod_cod4::hud::hud_elems(&snap.ps)
                     .iter()
                     .filter(|e| e.kind == 9)
@@ -859,7 +871,8 @@ mod tests {
             .expect("the message");
         assert_eq!(built[at - 1].rgba, [0.0, 0.0, 0.0, 1.0], "its shadow");
         let foot = built[at].verts[2][1];
-        let y = hud.loaded.as_ref().unwrap().windows[&0].y;
+        let l = hud.loaded.as_ref().unwrap();
+        let y = l.layout("gamemessages").unwrap().items[0].rect[1];
         let base = 2.0 * (480.0 + y - 14.0);
         assert!(
             (base - 14.0..=base).contains(&foot),
