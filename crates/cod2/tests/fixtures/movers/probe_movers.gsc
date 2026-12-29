@@ -66,6 +66,16 @@ playerConnect()
 	logPrint("PROBE gun " + gun getEntityNumber() + "\n");
 	wait 1;
 
+	// Up into the slab, which is moved away: he stops it where the move starts. Ahead of the turn,
+	// whose rest of yaw leaves no move at zero.
+	self stand("held", (0, 0, 0));
+	phase("hold");
+	slab moveTo(level.spot - (2832, 1634, 131.125) + (0, -60, 60), 0.05);
+	wait 0.5;
+	self stand("let", (0, 80, 0));
+	slab moveTo(level.spot - (2832, 1634, 131.125) + (0, 0, 60), 0.05);
+	wait 0.2;
+
 	self stand("on", (0, 0, 60));
 	phase("up");
 	slab moveZ(24, 1);

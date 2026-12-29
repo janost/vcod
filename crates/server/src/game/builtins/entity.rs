@@ -628,15 +628,12 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         return;
     }
     match host.profile.delete_frees {
-        DeleteFrees::InCall => return host.free_entity(id),
-        DeleteFrees::NumberInCall => {
-            host.ents.queue_number(id);
-            host.free_turret(id);
+        DeleteFrees::InCall => host.free_entity(id),
+        DeleteFrees::Later => {
+            let at = host.level_time_ms + DELETE_DEFER_MS;
+            host.ents.schedule(id, ThinkFn::Free, at);
         }
-        DeleteFrees::Later => {}
     }
-    host.ents
-        .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
 fn set_hidden(host: &mut GameHost, recv: Recv, mask: impl FnOnce(u64) -> u64) -> Ret {

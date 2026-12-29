@@ -394,9 +394,6 @@ pub struct ObjectTable {
     /// FIFO of freed slots that `G_Spawn` drains before it bumps the counter.
     /// Each slot carries the clock it was freed on.
     free_list: std::collections::VecDeque<(u32, i32)>,
-    /// Numbers [`Self::queue_number`] put on the free list ahead of the
-    /// entity's own free, which then leaves the list alone.
-    queued: std::collections::HashSet<u32>,
     /// The entities, clients and HUD elements freed since the frame's last thread pass, with the
     /// script objects they left ([`Self::take_removed`]); `None` where those go with the free.
     removed: Option<Vec<(EntId, StructId)>>,
@@ -430,7 +427,6 @@ impl ObjectTable {
             hud_gens: vec![0; MAX_HUDELEMS as usize],
             num_entities: FIRST_MAP_ENTITY,
             free_list: std::collections::VecDeque::new(),
-            queued: std::collections::HashSet::new(),
             removed: None,
             reuse_after_ms: None,
             clock_ms: 0,
@@ -451,8 +447,8 @@ impl ObjectTable {
         self.reuse_after_ms = Some(ms);
     }
 
-    /// CoD4 1.7's `Scr_FreeEntityNum` (0x8156fbe): from here on a free leaves the script
-    /// object behind until [`Self::take_removed`].
+    /// CoD2's and CoD4's `Scr_FreeEntityNum` (1.7's 0x8156fbe): from here on a free leaves the
+    /// script object behind until [`Self::take_removed`].
     pub fn keep_removed_objects(&mut self) {
         self.removed = Some(Vec::new());
     }
@@ -682,7 +678,7 @@ impl ObjectTable {
         let e = self.ents[n].take();
         self.leave_object(EntId(num, self.ent_gens[n]), e);
         self.ent_gens[n] = self.ent_gens[n].wrapping_add(1);
-        if num >= FIRST_MAP_ENTITY && !self.queued.remove(&num) {
+        if num >= FIRST_MAP_ENTITY {
             self.free_list.push_back((num, self.clock_ms));
         }
     }
@@ -698,17 +694,6 @@ impl ObjectTable {
         self.ent_gens[n] = self.ent_gens[n].wrapping_add(1);
         self.ents[n].as_mut()?.script = cx.new_struct();
         Some(EntId(id.0, self.ent_gens[n]))
-    }
-
-    /// CoD2's `delete()`: `G_FreeEntity` runs inside the call, so the number joins the free list's
-    /// tail now, stamped now; the entity itself goes with the deferred free.
-    pub fn queue_number(&mut self, id: EntId) {
-        if self.get(id).is_some()
-            && (FIRST_MAP_ENTITY..ENTITYNUM_WORLD).contains(&id.0)
-            && self.queued.insert(id.0)
-        {
-            self.free_list.push_back((id.0, self.clock_ms));
-        }
     }
 
     /// `HudElem_ClientDisconnect` (0x4c0ec): free every element drawn for
@@ -975,33 +960,6 @@ mod tests {
             assert_eq!(t.spawn(cx).unwrap().0, b.0);
             assert_eq!(t.spawn(cx).unwrap().0, a.0);
             assert_eq!(t.spawn(cx).unwrap(), EntId(c.0 + 1, 0));
-        });
-    }
-
-    /// cod4-combat.md 14.
-    #[test]
-    fn a_queued_number_keeps_the_delete_order() {
-        let mut vm = vcod_gsc::Vm::new();
-        vm.with_cx(|cx| {
-            let mut t = ObjectTable::new();
-            t.set_reuse_after(500);
-            t.set_clock(1000);
-            let a = t.spawn(cx).unwrap();
-            let b = t.spawn(cx).unwrap();
-            t.queue_number(b);
-            t.queue_number(a);
-            t.set_clock(1600);
-            assert_eq!(t.spawn(cx).unwrap().0, b.0 + 1);
-            t.free(a);
-            t.free(b);
-            assert_eq!(t.spawn(cx).unwrap().0, b.0);
-            assert_eq!(t.spawn(cx).unwrap().0, a.0);
-            let c = t.spawn(cx).unwrap();
-            assert_eq!(c.0, b.0 + 2);
-            t.force_num_entities_for_test(ENTITYNUM_WORLD);
-            t.queue_number(c);
-            t.free(EntId(b.0, 1));
-            assert_eq!(t.spawn(cx).unwrap().0, b.0, "a full table");
         });
     }
 
