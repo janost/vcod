@@ -85,7 +85,7 @@ fn cod1_screenshot_writes_a_bottom_up_tga_before_the_windowed_ramp() {
         return;
     };
     let data = fs.read("maps/mp/mp_carentan.bsp").expect("mp_carentan");
-    let bsp = vcod_common::mapworld::load(&data).unwrap();
+    let bsp = vcod_common::bsp::parse(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
     let (o, yaw) = vcod_common::bsp::find_spawn(&bsp.entities).expect("a spawn");
     let eye = Vec3::from(o) + Vec3::Z * 60.0;
