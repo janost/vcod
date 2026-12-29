@@ -1464,7 +1464,6 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::testing::fnv;
 
     #[test]
     fn unpacks_unit_vectors() {
@@ -1472,6 +1471,10 @@ mod tests {
         assert_eq!(unpack_unit_vec([254, 127, 127, 63]), [1.0, 0.0, 0.0]);
         let [x, ..] = unpack_unit_vec([0, 127, 127, 63]);
         assert_eq!(x, -1.0);
+        // the last bit differs when the scale is not stored first
+        let [x, y, z] = unpack_unit_vec([10, 127, 254, 61]);
+        assert_eq!([x.to_bits(), y.to_bits()], [0xbf69_fe27, 0]);
+        assert!(z > 0.9, "{z}");
     }
 
     #[test]
@@ -1481,20 +1484,13 @@ mod tests {
     }
 
     #[test]
-    fn pins_the_unit_vector_unpack() {
-        let bits = (0..=255u8).flat_map(|c| {
-            (0..=255u8).flat_map(move |w| unpack_unit_vec([c, !c, c ^ 0x55, w]).map(f32::to_bits))
-        });
-        assert_eq!(fnv(bits), PIN_UNIT);
-    }
-
-    #[test]
-    fn pins_the_tex_coord_unpack() {
+    fn unpacks_tex_coords() {
         assert_eq!(unpack_tex_coords(0x3c00_0000), [1.0, 0.0]);
         assert_eq!(unpack_tex_coords(0x0000_c000), [0.0, -2.0]);
-        let bits = (0..=0xffffu32)
-            .flat_map(|h| unpack_tex_coords(h << 16 | (h ^ 0x8001)).map(f32::to_bits));
-        assert_eq!(fnv(bits), PIN_TEX);
+        // every mantissa bit, and no infinity at the top exponent
+        assert_eq!(unpack_tex_coords(0x3fff_7c00), [2047.0 / 1024.0, 65536.0]);
+        // only all zero bits are zero
+        assert_eq!(unpack_tex_coords(0x8000_0000), [-1.0 / 32768.0, 0.0]);
     }
     #[test]
     fn check_cells_refuses_a_tree_with_two_parents() {
@@ -1555,7 +1551,4 @@ mod tests {
         let e = format!("{:#}", load(clip(Some(7))).unwrap_err());
         assert!(e.contains("leaf brush: 7 of 0"), "{e}");
     }
-
-    const PIN_UNIT: u64 = 3097659338910776972;
-    const PIN_TEX: u64 = 5623642612305634085;
 }

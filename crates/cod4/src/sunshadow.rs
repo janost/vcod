@@ -733,14 +733,6 @@ mod tests {
         View::of(proj * look, origin, Vec3::X, 4.0)
     }
 
-    #[test]
-    fn the_near_corners_lie_on_the_near_plane() {
-        let v = view();
-        for c in v.near_corners {
-            assert!(((c - v.origin).dot(Vec3::X) - 4.0).abs() < 1e-3, "{c}");
-        }
-    }
-
     fn bounds() -> (Vec3, Vec3) {
         (Vec3::splat(-4096.0), Vec3::splat(4096.0))
     }
@@ -764,6 +756,9 @@ mod tests {
 
     #[test]
     fn the_lookup_finds_the_view_where_the_partitions_drew_it() {
+        for c in view().near_corners {
+            assert!(((c - view().origin).dot(Vec3::X) - 4.0).abs() < 1e-3, "{c}");
+        }
         let sh = setup(&view(), to_sun(), bounds(), &Settings::default());
         let p = view().origin + Vec3::new(30.0, 3.0, -5.0);
         let near = sh.partitions[0].view_proj * p.extend(1.0);

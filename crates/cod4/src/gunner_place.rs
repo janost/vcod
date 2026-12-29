@@ -760,40 +760,19 @@ mod tests {
 
     #[test]
     fn a_gun_tag_is_built_to_the_bit_as_iw3mp_builds_it() {
-        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = Vec::new();
-        let (mut skel, mut built, mut lerped) = (None, std::collections::HashMap::new(), 0);
+        let lines: Vec<Vec<&str>> = GUN_TAG
+            .lines()
+            .map(|l| l.split_whitespace().collect())
+            .collect();
+        let g = fixture_bones(&lines);
+        let (mut built, mut lerped) = (std::collections::HashMap::new(), 0);
         let mut lerps = std::collections::HashMap::new();
         let mut cases = 0;
-        for line in GUN_TAG.lines() {
-            let p: Vec<&str> = line.split_whitespace().collect();
+        for p in &lines {
             match p.first().copied() {
-                Some("roots") => {
-                    let n = p[1].parse().unwrap();
-                    bones = (0..n)
-                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
-                        .collect();
-                }
-                Some("bone") => {
-                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
-                    let local = AnimMat {
-                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
-                        trans: [0.0; 3],
-                        trans_weight: 0.0,
-                    };
-                    bones.push((
-                        p[2].into(),
-                        p[3].parse().unwrap(),
-                        v3(&p[8..11]).to_array(),
-                        local,
-                    ));
-                }
                 Some("case") => {
-                    let g = skel.get_or_insert_with(|| {
-                        GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m)))
-                            .unwrap()
-                    });
                     let at = tag_weapon_world(
-                        g,
+                        &g,
                         v3(&p[3..6]),
                         v3(&p[7..10]).to_array(),
                         v3(&p[11..14]).to_array(),
@@ -814,17 +793,7 @@ mod tests {
                 }
                 Some("out") if built.contains_key(p[1]) => {
                     let (o, axis) = built[p[1]];
-                    let words: Vec<String> = o
-                        .to_array()
-                        .iter()
-                        .chain(axis.as_flattened())
-                        .map(|x| format!("{:08x}", x.to_bits()))
-                        .collect();
-                    let ours = format!(
-                        "origin {} axis {}",
-                        words[..3].join(" "),
-                        words[3..].join(" ")
-                    );
+                    let ours = tag_words(o, axis);
                     assert_eq!(ours, p[2..].join(" "), "case {}", p[1]);
                     cases += 1;
                 }
@@ -832,6 +801,44 @@ mod tests {
             }
         }
         assert_eq!((cases, lerped), (12, 5));
+    }
+
+    /// The skeleton of a gun tag fixture's `roots` and `bone` lines.
+    fn fixture_bones(lines: &[Vec<&str>]) -> GunSkel {
+        let mut bones: Vec<(&str, i32, [f32; 3], AnimMat)> = Vec::new();
+        for p in lines {
+            match p.first().copied() {
+                Some("roots") => {
+                    let root = ("root", -1, [0.0; 3], AnimMat::IDENTITY);
+                    bones = vec![root; p[1].parse().unwrap()];
+                }
+                Some("bone") => {
+                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
+                    let local = AnimMat {
+                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
+                        trans: [0.0; 3],
+                        trans_weight: 0.0,
+                    };
+                    bones.push((p[2], p[3].parse().unwrap(), v3(&p[8..11]).to_array(), local));
+                }
+                _ => {}
+            }
+        }
+        GunSkel::new(bones.into_iter()).unwrap()
+    }
+
+    fn tag_words(o: Vec3, axis: [[f32; 3]; 3]) -> String {
+        let words: Vec<String> = o
+            .to_array()
+            .iter()
+            .chain(axis.as_flattened())
+            .map(|x| format!("{:08x}", x.to_bits()))
+            .collect();
+        format!(
+            "origin {} axis {}",
+            words[..3].join(" "),
+            words[3..].join(" ")
+        )
     }
 
     /// A `clip` line's `XAnimParts` with its `clipbones` and `clipdata`
@@ -894,33 +901,7 @@ mod tests {
         let idle = fixture_clip(&lines, "idle");
         let fire = fixture_clip(&lines, "fire");
         let clocks = [Clock::of(&idle), Clock::of(&fire)];
-        let mut bones: Vec<(String, i32, [f32; 3], AnimMat)> = vec![];
-        for p in &lines {
-            match p[0] {
-                "roots" => {
-                    let n = p[1].parse().unwrap();
-                    bones = (0..n)
-                        .map(|_| ("root".into(), -1, [0.0; 3], AnimMat::IDENTITY))
-                        .collect();
-                }
-                "bone" => {
-                    let q: [i16; 4] = std::array::from_fn(|c| p[4 + c].parse().unwrap());
-                    let local = AnimMat {
-                        quat: q.map(|c| (f64::from(c) * f64::from(crate::skel::QUAT_SCALE)) as f32),
-                        trans: [0.0; 3],
-                        trans_weight: 0.0,
-                    };
-                    bones.push((
-                        p[2].into(),
-                        p[3].parse().unwrap(),
-                        v3(&p[8..11]).to_array(),
-                        local,
-                    ));
-                }
-                _ => {}
-            }
-        }
-        let g = GunSkel::new(bones.iter().map(|(n, p, t, m)| (n.as_str(), *p, *t, *m))).unwrap();
+        let g = fixture_bones(&lines);
         let mut runs: std::collections::BTreeMap<&str, Vec<GunTree>> = Default::default();
         let mut want: std::collections::HashMap<String, String> = Default::default();
         for p in &lines {
@@ -984,17 +965,7 @@ mod tests {
                 v3(&p[18..21]),
                 &sampled,
             );
-            let words: Vec<String> = o
-                .to_array()
-                .iter()
-                .chain(axis.as_flattened())
-                .map(|x| bits(*x))
-                .collect();
-            let ours = format!(
-                "origin {} axis {}",
-                words[..3].join(" "),
-                words[3..].join(" ")
-            );
+            let ours = tag_words(o, axis);
             assert_eq!(ours, want[p[1]], "case {}", p[1]);
             cases += 1;
         }

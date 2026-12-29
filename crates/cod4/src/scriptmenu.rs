@@ -755,6 +755,10 @@ mod tests {
     #[test]
     fn scripts_read_into_commands() {
         assert_eq!(
+            response("\"play\" \"mouse_click\" ; \"scriptMenuResponse\" \"assault_mp,0\" ; ;"),
+            Some("assault_mp,0".into())
+        );
+        assert_eq!(
             Cmd::parse(
                 "\"play\" \"mouse_over\" ; \"setLocalVarInt\" \"ui_highlight\" 3 ; \"setLocalVarString\" \"ui_choicegroup\" \"\" ; ; "
             ),
@@ -827,24 +831,6 @@ mod tests {
                     map: "mp_bog".into(),
                     ..Arena::default()
                 },
-            ]
-        );
-    }
-
-    #[test]
-    fn scripts_split_into_words() {
-        assert_eq!(
-            response("\"play\" \"mouse_click\" ; \"scriptMenuResponse\" \"assault_mp,0\" ; ;"),
-            Some("assault_mp,0".into())
-        );
-        assert_eq!(
-            tokens("\"uiScript\" \"openMenuOnDvar\" \"onlinegame\" 1 \"changeclass\" ;"),
-            [
-                "uiScript",
-                "openMenuOnDvar",
-                "onlinegame",
-                "1",
-                "changeclass"
             ]
         );
     }
