@@ -1111,6 +1111,17 @@ impl Cod2Session {
         Some(f)
     }
 
+    /// `cg.predictedPlayerState`: the predicted one, else [`Self::frame`]'s two lerped.
+    pub fn drawn_ps(&self, f: &Frame) -> vcod_cod2::pmove::PlayerState {
+        match &self.predicted {
+            Some((p, _)) => vcod_cod2::pmove::PlayerState {
+                origin: p.origin,
+                ..p.drawn.clone()
+            },
+            None => crate::play::cod2_predict::interpolated(f),
+        }
+    }
+
     /// Whether this frame's own playerstate is predicted.
     pub fn predicting(&self) -> bool {
         self.predicted.is_some()
@@ -1131,10 +1142,7 @@ impl Cod2Session {
         if next.ps.pm_type.min(f.snap.ps.pm_type) < vcod_cod2::pmove::pm_type::DEAD {
             return None;
         }
-        let (ps, origin) = match &self.predicted {
-            Some((p, _)) => (p.drawn.clone(), Some(p.origin)),
-            None => (crate::play::cod2_predict::interpolated(&f), None),
-        };
+        let ps = self.drawn_ps(&f);
         // `CG_OffsetThirdPersonView`'s mask (Mac 0x1d3722).
         const MASK: u32 = 0x811;
         let (mins, maxs) = third_person::BOX;
@@ -1143,7 +1151,7 @@ impl Cod2Session {
                 .as_ref()
                 .map_or(1.0, |(_, w)| w.move_trace(a, b, mins, maxs, MASK).fraction)
         };
-        let eye = origin.unwrap_or(ps.origin) + Vec3::Z * ps.view_height_current;
+        let eye = ps.origin + Vec3::Z * ps.view_height_current;
         let yaw = f.snap.ps.raw.stats[1] as f32;
         let view = Vec3::from(ps.view_angles);
         let (at, angles) =
