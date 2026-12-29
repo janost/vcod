@@ -2,11 +2,10 @@
 //! [`Cod1Wire`] re-exported from [`crate::net::cod1`].
 
 pub use super::cod1::{
-    CS_ALLIES_SCORE, CS_AXIS_SCORE, CS_CVAR_NAMES_V1, CS_CVAR_VALUES_V1, CS_EFFECTS_V1, CS_FOG_V1,
-    CS_FX_TAGS_V1, CS_HINT_STRINGS_V1, CS_LAYOUT_V1, CS_LAYOUT_V22, CS_LEVEL_START_TIME_V1,
-    CS_LOCALIZED_V1, CS_MATCH_TIMEOUT_TEXT_V6, CS_MATCH_TIMEOUT_V6, CS_MODELS_V1, CS_NORTHYAW,
-    CS_SHADERS_V1, CS_SOUNDS_V1, CS_TAGS_V1, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22,
-    install_protocol, install_protocol_of, patch_warning_of,
+    CS_ALLIES_SCORE, CS_AXIS_SCORE, CS_CVAR_NAMES_V1, CS_CVAR_VALUES_V1, CS_HINT_STRINGS_V1,
+    CS_LAYOUT_V1, CS_LAYOUT_V22, CS_MATCH_TIMEOUT_TEXT_V6, CS_MATCH_TIMEOUT_V6, CS_NORTHYAW,
+    PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22, install_protocol, install_protocol_of,
+    patch_warning_of,
 };
 pub use super::cod1::{Cod1Wire, CursorHints};
 pub use super::codec::{ANGLE_BITS, FieldCodec, NetField};
@@ -162,30 +161,38 @@ impl CsLayout {
         self.bounds(r).0 - 1
     }
 
+    /// Model paths, by `G_ModelIndex`'s index (1.1 game.mp.i386.so 0x66ed8).
     pub const fn models(&self) -> usize {
         self.base(CsRange::Model)
     }
 
+    /// Tag names, by `G_TagIndex`'s index (1.1 game.mp.i386.so 0x66fda).
     pub const fn tags(&self) -> usize {
         self.base(CsRange::Tag)
     }
 
+    /// A sound-alias index counts from here; 0 means no alias (docs/protocol-1.1.md, `s <idx>`).
     pub const fn sounds(&self) -> usize {
         self.base(CsRange::SoundAlias)
     }
 
+    /// An effect id counts from here (`CG_PlayFx`, 1.1 cgame 0x3001db20; cod11-events-and-fx.md 5c).
     pub const fn effects(&self) -> usize {
         self.base(CsRange::Effect)
     }
 
+    /// `EV_PLAY_FX_ON_TAG`'s parm counts from here: the slot holds `"%02d%s"` of the effect id and
+    /// the tag (1.1 cgame 0x3001db80).
     pub const fn fx_tags(&self) -> usize {
         self.base(CsRange::FxTag)
     }
 
+    /// A hudelem's `text` and `label` index count from here.
     pub const fn localized(&self) -> usize {
         self.base(CsRange::Localized)
     }
 
+    /// A hudelem's `shaderIndex` and the objective icons count from here.
     pub const fn shaders(&self) -> usize {
         self.base(CsRange::Shader)
     }

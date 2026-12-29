@@ -1534,6 +1534,7 @@ fn leg(w: ShotWorld, bp: &Params, last: usize) -> Leg {
                     s.origin + maxs,
                     contents,
                     s.number,
+                    vcod_common::patch::Arith::Stored,
                 );
                 if c.fraction < fraction {
                     let body = contents & vcod_cod4::pmove::CONTENTS_BODY != 0;

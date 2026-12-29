@@ -20,7 +20,8 @@ impl CvarGate {
 }
 
 /// `//` and `/* */` comments dropped, `#`-lines skipped, quoted strings kept
-/// as one token, `{`, `}` and `;` as their own tokens.
+/// as one token, `{`, `}` and `;` as their own tokens. In a quoted string `\n`, `\r`,
+/// `\t`, `\"` and `\\` are the characters (`PS_ReadEscapeCharacter`, CoDMP.exe 0x4425c0).
 pub(crate) fn tokenize(text: &str) -> Vec<String> {
     let mut tokens = Vec::new();
     let bytes = text.as_bytes();
@@ -44,9 +45,10 @@ pub(crate) fn tokenize(text: &str) -> Vec<String> {
             let start = i + 1;
             i += 1;
             while i < bytes.len() && bytes[i] != b'"' {
-                i += 1;
+                i += 1 + usize::from(bytes[i] == b'\\');
             }
-            tokens.push(text[start..i].to_string());
+            let end = i.min(bytes.len());
+            tokens.push(unescape(&text[start..end]));
             i += 1;
         } else if c == b'{' || c == b'}' || c == b';' {
             tokens.push((c as char).to_string());
@@ -64,6 +66,26 @@ pub(crate) fn tokenize(text: &str) -> Vec<String> {
         }
     }
     tokens
+}
+
+fn unescape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut chars = s.chars();
+    while let Some(c) = chars.next() {
+        let known = match (c, chars.clone().next()) {
+            ('\\', Some('n')) => '\n',
+            ('\\', Some('r')) => '\r',
+            ('\\', Some('t')) => '\t',
+            ('\\', Some(c @ ('"' | '\\'))) => c,
+            _ => {
+                out.push(c);
+                continue;
+            }
+        };
+        chars.next();
+        out.push(known);
+    }
+    out
 }
 
 /// The tokens strictly between the `{` at `tokens[*i]` and its matching `}`,

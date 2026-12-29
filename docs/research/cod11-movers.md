@@ -595,6 +595,16 @@ so `cod_lnxded` decides what it names:
 - VERIFIED, `SV_Trace` (0x80916f4): the world clip runs first; a fraction 0
   result jumps to the copy-out (0x8091a64) and walks no entity. Its entity
   number is `0x3fe` (`ENTITYNUM_WORLD`) for any fraction below 1.
+  The static models' arm in between has the same test after it (0x809179d).
+  1.5b (0x8099fd1), UO (0x809afc9) and CoD2 (0x809d884) read alike.
+- VERIFIED, the Windows cgames have no such test: the capsule trace of 1.1
+  (0x300290b0), 1.5 (0x3002a420) and UO (0x30035390) calls the entity loop
+  (0x30028df0, 0x3002a160, 0x300350d0) whatever the world left. CoD2's does
+  test it (`CG_TraceCapsule`, Mac 0x1de958).
+- VERIFIED, 1.1's loop: each entity is clipped from a clear trace. An all solid
+  result or a strictly smaller fraction is copied whole, the solid flags with
+  it; else a `startsolid` is noted (0x30028fd7..0x30029010). An all solid trace
+  ends the loop.
 - VERIFIED, the walk (0x80599c8): a node whose contents word misses the mask,
   or whose start fraction is not below the trace's, returns at once. Otherwise
   it recurses into the side above (`+0x20`) or below (`+0x24`) the split when
@@ -609,7 +619,8 @@ so `cod_lnxded` decides what it names:
   result replaces the trace only on a strictly smaller fraction (`fcomps`,
   `and ah,0x45`, `dec ah`, `cmp ah,0x40`, `jae`, 0x809100a..0x809101a) and
   takes the entity's `s.number` (`movzwl (%esi)` at 0x809103c into trace
-  `+0x28`); a tie only ORs in `startsolid` and `allsolid`.
+  `+0x28`), ORing the solid flags of both; a tie only ORs in `startsolid` and
+  `allsolid`. A node's own list has no fraction test between two entries.
 - VERIFIED, the pass tests (0x8090f52..0x8090f75), all skipped when the
   pass entity (moveclip `+0x6c`) is 0x3ff: the entity is the pass entity,
   or its `r.ownerNum` (`+0x14c`) is the pass entity or the moveclip's pass
@@ -3014,6 +3025,11 @@ model through `CM_InlineModel` (0x804bac8, on `s.index` at `+0x8c`) and passes
 submodel goes through the same turn as a world copy (section 21): the box's
 centre into the model's frame, the box axial there, the capsule's sphere offset
 turned, the brushes clipped as built.
+
+VERIFIED: every sweep reaches the brush clip that way, a submodel that only
+moved too, with nothing to turn, and a temp box model by its six axial sides.
+`CM_TraceThroughBrush` (0x8054e90) is the one brush function: its leave
+fraction takes no 0.125. vcod: `CollisionWorld::clip_model`, `clip_entity_box`.
 
 INFERRED: against a turned submodel a box trace is a box turned with the
 model. A 30-wide box beside a face turned 45 degrees reaches 15 from it in

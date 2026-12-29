@@ -28,7 +28,7 @@ pub mod netsim;
 pub mod protocol;
 pub mod ps_arrays;
 pub mod server_cache;
-pub use protocol::{CS_FOG_V1, FogParams};
+pub use protocol::FogParams;
 pub mod snapshot;
 pub mod thread_clock;
 pub mod trajectory;
@@ -44,8 +44,8 @@ use gamestate::Gamestate;
 use huffman::Huffman;
 use msg::{
     CLC_BITS, CLC_CLIENT_COMMAND, CLC_EOF, CLC_MOVE, CLC_MOVE_NO_DELTA, MsgReader, MsgWriter,
-    NULL_USERCMD, SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT,
-    UserCmd, write_delta_usercmd_in,
+    SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT, UserCmd,
+    write_usercmd,
 };
 use netchan::Netchan;
 use protocol::{Cod1Wire, PROTOCOL_V1};
@@ -314,11 +314,7 @@ impl Userinfo {
     /// Every value without `\`, `;`, `"` and the control characters, which
     /// would break the info string or the command that carries it.
     pub fn cleaned(&self) -> Self {
-        let clean = |v: &str| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"') && !c.is_ascii_control())
-                .collect()
-        };
+        let clean = connectionless::info_value;
         Userinfo {
             name: clean(&self.name),
             rate: clean(&self.rate),
@@ -393,15 +389,13 @@ pub struct NetClient<T: Transport> {
     netchan: Netchan,
     pub meter: meter::NetMeter,
 
+    /// The level's, its configstrings kept up to date by the server's commands.
     gamestate: Option<Gamestate>,
     snapshots: SnapshotRing,
-    configstrings: Vec<String>,
     /// `bigConfigString`: the index and value of an `x`..`z` update being
     /// put together.
     configstring_join: ConfigstringJoin,
     server_id: i32,
-    checksum_feed: i32,
-    client_num: i32,
     /// Highest serverCommand sequence executed; the `reliableAcknowledge` we send.
     command_sequence: i32,
     /// Cursor for [`NetClient::take_server_commands`]; `None` until its first
@@ -411,9 +405,6 @@ pub struct NetClient<T: Transport> {
     /// Server clock estimate and the pump time it was taken.
     server_time: Msec,
     server_time_at: Instant,
-
-    /// The last usercmd put on the wire, cleared at every gamestate.
-    last_sent_cmd: UserCmd,
 
     // Timers, all measured against the `now` handed to `pump_at`.
     now: Instant,
@@ -498,22 +489,6 @@ struct WwwDownload {
     want: Option<i32>,
 }
 
-/// The fields after block -1: the URL (`sv_wwwBaseURL/<pak>`), the size, the flags
-/// (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
-#[derive(Debug, PartialEq, Eq)]
-struct WwwRedirect {
-    url: String,
-    size: i32,
-    flags: i32,
-}
-
-fn read_www_redirect(r: &mut MsgReader) -> WwwRedirect {
-    let url = r.read_string();
-    let size = r.read_long();
-    let flags = r.read_long();
-    WwwRedirect { url, size, flags }
-}
-
 impl NetClient<UdpTransport> {
     pub fn connect(addr: &str) -> anyhow::Result<Self> {
         let transport = UdpTransport::connect(addr)?;
@@ -553,10 +528,7 @@ impl<T: Transport> NetClient<T> {
         proto: &'static Cod1Wire,
     ) -> Self {
         let mut c = Self::idle(transport, now, qport, proto);
-        c.send_getchallenge();
-        c.state = NetState::Challenging;
-        c.tries = 1;
-        c.last_send = now;
+        c.begin_handshake();
         c
     }
 
@@ -586,16 +558,12 @@ impl<T: Transport> NetClient<T> {
             meter: Default::default(),
             gamestate: None,
             snapshots: SnapshotRing::new(),
-            configstrings: vec![String::new(); proto.transport.max_configstrings],
             configstring_join: ConfigstringJoin::default(),
             server_id: 0,
-            checksum_feed: 0,
-            client_num: 0,
             command_sequence: 0,
             commands_taken: None,
             server_time: Msec::ZERO,
             server_time_at: now,
-            last_sent_cmd: NULL_USERCMD,
             now,
             tries: 0,
             last_send: now,
@@ -705,11 +673,10 @@ impl<T: Transport> NetClient<T> {
             anyhow::bail!("You must be in a level to record.");
         };
         let now = Gamestate {
-            configstrings: self.configstrings.clone(),
+            configstrings: gs.configstrings.clone(),
             baselines: gs.baselines.clone(),
-            client_num: self.client_num,
-            checksum_feed: self.checksum_feed,
             server_command_sequence: self.command_sequence,
+            ..*gs
         };
         let msg = demo::gamestate_message(
             self.proto,
@@ -779,11 +746,12 @@ impl<T: Transport> NetClient<T> {
         self.last_snapshot.elapsed()
     }
     pub fn configstring(&self, i: usize) -> &str {
-        self.configstrings.get(i).map(String::as_str).unwrap_or("")
+        self.configstrings().get(i).map_or("", String::as_str)
     }
 
+    /// Empty before the first gamestate.
     pub fn configstrings(&self) -> &[String] {
-        &self.configstrings
+        self.gamestate.as_ref().map_or(&[], |g| &g.configstrings)
     }
 
     pub fn server_id(&self) -> i32 {
@@ -1040,6 +1008,13 @@ impl<T: Transport> NetClient<T> {
         c.set_userinfo(info);
         c.listen = listen;
         c
+    }
+
+    fn begin_handshake(&mut self) {
+        self.send_getchallenge();
+        self.state = NetState::Challenging;
+        self.tries = 1;
+        self.last_send = self.now;
     }
 
     /// `CL_CheckForResend`'s challenge (CoDMP.exe 0x4105b5): the key goes to the authorize server
@@ -1324,11 +1299,7 @@ impl<T: Transport> NetClient<T> {
                 );
                 self.proto = proto;
                 self.proto_switched = true;
-                self.configstrings = vec![String::new(); proto.transport.max_configstrings];
-                self.send_getchallenge();
-                self.state = NetState::Challenging;
-                self.tries = 1;
-                self.last_send = self.now;
+                self.begin_handshake();
             }
             // A refused connect; CoDMP.exe 0x410e41 localizes the reason
             // (`EXE_SERVER_IS_DIFFERENT_VER\x151.1`).
@@ -1579,7 +1550,8 @@ impl<T: Transport> NetClient<T> {
     /// 1.5 CoDMP.exe 0x417d80 and 0x417b10). The server repeats it every frame until `wwwdl ack`
     /// lands.
     fn parse_www_redirect(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
-        let WwwRedirect { url, size, flags } = read_www_redirect(r);
+        // The URL is `sv_wwwBaseURL/<pak>` (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
+        let (url, size, flags) = (r.read_string(), r.read_long(), r.read_long());
         if r.is_overflowed() {
             self.drop(JoinError::BadData("truncated download redirect".into()));
             return Err(());
@@ -1753,36 +1725,26 @@ impl<T: Transport> NetClient<T> {
         self.netchan = Netchan::with_params(self.qport, 0, self.proto.transport.netchan);
         self.gamestate = None;
         self.snapshots.clear();
-        self.configstrings = vec![String::new(); self.proto.transport.max_configstrings];
         self.configstring_join = ConfigstringJoin::default();
         self.server_id = 0;
         self.command_sequence = 0;
         self.commands_taken = None;
-        self.last_sent_cmd = NULL_USERCMD;
         self.last_packet = None;
         self.handshake_print = None;
         self.stopdl_sent = false;
-        self.send_getchallenge();
-        self.state = NetState::Challenging;
-        self.tries = 1;
-        self.last_send = self.now;
+        self.begin_handshake();
     }
 
     fn on_gamestate(&mut self, gs: Gamestate) {
-        self.configstrings = gs.configstrings.clone();
         self.configstring_join = ConfigstringJoin::default();
         self.snapshots.clear();
         self.snapshots.set_baselines(gs.baselines.clone());
         self.server_id = server_id_from_gamestate(&gs);
-        self.checksum_feed = gs.checksum_feed;
-        self.client_num = gs.client_num;
         self.command_sequence = gs.server_command_sequence;
         // The sequence jumps to the server's, past ring slots this client never
         // wrote; replanting the cursor keeps those out of the drain.
         self.commands_taken = None;
         self.gamestate = Some(gs);
-        // A map change re-sends the gamestate on the live netchan.
-        self.last_sent_cmd = NULL_USERCMD;
         self.state = NetState::Active;
         self.last_snapshot = self.now;
         // A gamestate resent after a failed www transfer only re-asks for
@@ -1855,14 +1817,15 @@ impl<T: Transport> NetClient<T> {
     /// A configstring update; a trailing newline is the line terminator,
     /// not part of the value.
     fn apply_configstring(&mut self, i: usize, text: &str) {
-        let Some(slot) = self.configstrings.get_mut(i) else {
+        let live = self.gamestate.as_mut().map(|g| &mut g.configstrings);
+        let Some(slot) = live.and_then(|cs| cs.get_mut(i)) else {
             return;
         };
         *slot = text.trim_end_matches('\n').to_string();
         if i == 1 {
             // The server drops messages that carry the old sv_serverid (docs/protocol-1.1.md,
             // "map_restart and sv_serverid").
-            self.server_id = server_id_from_systeminfo(&self.configstrings[1]);
+            self.server_id = server_id_from_systeminfo(self.configstring(1));
         }
         self.events.push(NetEvent::ConfigstringChanged(i));
     }
@@ -1891,9 +1854,6 @@ impl<T: Transport> NetClient<T> {
         }
         self.meter
             .sent(cmds.last().map(|c| c.server_time), self.now);
-        if let Some(to) = cmds.last() {
-            self.last_sent_cmd = *to;
-        }
         Ok(())
     }
 
@@ -1929,10 +1889,8 @@ impl<T: Transport> NetClient<T> {
             };
             w.write_bits(clc, CLC_BITS);
             w.write_byte(cmds.len() as u8);
-            let mut from = self.last_sent_cmd;
             for to in cmds {
-                write_delta_usercmd_in(&mut w, self.proto, key, &from, to);
-                from = *to;
+                write_usercmd(&mut w, self.proto, key, to);
             }
         }
         w.write_bits(CLC_EOF, CLC_BITS);
@@ -1943,7 +1901,8 @@ impl<T: Transport> NetClient<T> {
     fn usercmd_key(&self, message_ack: i32, reliable_ack: i32) -> i32 {
         let slot = reliable_ack as usize & (self.netchan.server_commands.len() - 1);
         let cmd = &self.netchan.server_commands[slot];
-        self.checksum_feed ^ message_ack ^ com_hash_key(cmd, 32)
+        let feed = self.gamestate.as_ref().map_or(0, |g| g.checksum_feed);
+        feed ^ message_ack ^ com_hash_key(cmd, 32)
     }
 
     /// The server's clock, extrapolated from the last snapshot's `server_time`
@@ -2811,6 +2770,16 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
+    /// In a level whose gamestate held no configstring.
+    fn empty_level_client() -> NetClient<FakeTransport> {
+        let mut c = NetClient::start(FakeTransport::default(), Instant::now());
+        c.gamestate = Some(Gamestate {
+            configstrings: vec![String::new(); c.proto.transport.max_configstrings],
+            ..Default::default()
+        });
+        c
+    }
+
     /// Unscramble and decompress packet `i` the way the server would:
     /// returns the usercmd key and a reader at the first op.
     fn sent_ops(c: &NetClient<FakeTransport>, h: &Huffman, i: usize) -> (i32, MsgReader) {
@@ -2889,7 +2858,6 @@ mod tests {
             c.send_reliable(q);
         }
         let first_seq = c.netchan.reliable_acknowledge + 1;
-        let base = c.last_sent_cmd;
         let cmd = UserCmd {
             server_time: 1000,
             forward: 127,
@@ -2908,7 +2876,7 @@ mod tests {
         c.transport.sent.push(whole);
         let want: Vec<(u32, String)> = (first_seq..).zip(queued).collect();
         assert_eq!(sent_reliables(&c, &h, at), want);
-        assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd]));
+        assert_eq!(decoded_move_cmds(&c, &h, at), Some(vec![cmd]));
 
         // Past what the server joins, `ERR_DROP`.
         for _ in 0..50 {
@@ -2918,53 +2886,16 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
-    /// Decode packet `i`'s clc_move's first cmd against `base`.
-    fn decoded_move_cmd(
-        c: &NetClient<FakeTransport>,
-        h: &Huffman,
-        i: usize,
-        base: &UserCmd,
-    ) -> Option<UserCmd> {
-        let (key, mut r, _count) = sent_move(c, h, i)?;
-        msg::read_delta_usercmd(&mut r, key, base).ok()
-    }
-
-    /// Decode every cmd of packet `i`'s clc_move, chained from `base`.
+    /// Decode every cmd of packet `i`'s clc_move.
     fn decoded_move_cmds(
         c: &NetClient<FakeTransport>,
         h: &Huffman,
         i: usize,
-        base: &UserCmd,
     ) -> Option<Vec<UserCmd>> {
         let (key, mut r, count) = sent_move(c, h, i)?;
-        let mut prev = *base;
-        let mut out = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            prev = msg::read_delta_usercmd(&mut r, key, &prev).ok()?;
-            out.push(prev);
-        }
-        Some(out)
-    }
-
-    #[test]
-    fn sent_moves_chain_from_the_last_sent_cmd() {
-        let mut c = active_client();
-        let base_pkt = c.transport.sent.len();
-        c.send_frame(&UserCmd {
-            up: 127,
-            ..Default::default()
-        });
-        c.send_frame(&UserCmd {
-            up: 0,
-            ..Default::default()
-        });
-        assert_eq!(c.transport.sent.len(), base_pkt + 2);
-
-        let h = Huffman::new();
-        let press = decoded_move_cmd(&c, &h, base_pkt, &NULL_USERCMD).expect("first move decodes");
-        assert_eq!(press.up, 127);
-        let release = decoded_move_cmd(&c, &h, base_pkt + 1, &press).expect("second move decodes");
-        assert_eq!(release.up, 0, "release must decode as 0, not replay 127");
+        (0..count)
+            .map(|_| msg::read_delta_usercmd(&mut r, c.proto, key, &msg::NULL_USERCMD).ok())
+            .collect()
     }
 
     #[test]
@@ -2985,7 +2916,7 @@ mod tests {
         c.send_cmds(&cmds);
         assert_eq!(c.transport.sent.len(), base_pkt + 1, "one message per call");
 
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded, cmds, "unrebased, unstamped, field for field");
 
@@ -3001,7 +2932,7 @@ mod tests {
             })
             .collect();
         c.send_cmds(&many);
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 32);
         assert_eq!(decoded, many[8..], "the last 32, not the first");
     }
@@ -3366,8 +3297,7 @@ mod tests {
 
     #[test]
     fn server_commands_map_to_events() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
 
         c.handle_server_command(1, "h \"^1hi ^7there\"".to_string());
         assert_eq!(
@@ -3422,8 +3352,7 @@ mod tests {
 
     #[test]
     fn systeminfo_update_refreshes_server_id() {
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
         c.server_id = 220;
         c.handle_server_command(1, "d 1 \\sv_pure\\0\\sv_serverid\\221\\timescale\\1".into());
         assert_eq!(c.server_id, 221);
@@ -3446,12 +3375,11 @@ mod tests {
         assert_eq!(configstring_commands(1, &"a".repeat(999), PIECE).len(), 1);
         assert_eq!(configstring_commands(1, &"a".repeat(1000), PIECE).len(), 2);
 
-        let t0 = Instant::now();
-        let mut c = NetClient::start(FakeTransport::default(), t0);
+        let mut c = empty_level_client();
         for (seq, cmd) in cmds.into_iter().enumerate() {
             c.handle_server_command(seq as i32 + 1, cmd);
         }
-        assert_eq!(c.configstrings[1], info);
+        assert_eq!(c.gamestate().unwrap().configstrings[1], info);
         assert_eq!(c.server_id, 7);
         assert_eq!(c.events, vec![NetEvent::ConfigstringChanged(1)]);
     }
@@ -3509,28 +3437,21 @@ mod tests {
     /// (docs/research/cod15-protocol-diff.md, "HTTP downloads").
     #[test]
     fn retail_www_redirects_decode() {
-        let url = "http://127.0.0.1:31072/main/nsf_mp_j5outpost.pk3";
-        let h = Huffman::new();
-        for (file, flags) in [
-            ("net/www-redirect-uo.bin", 0),
-            ("net/www-redirect-uo-discon.bin", WWW_FLAG_DISCON),
-            ("net/www-redirect-1.5.bin", 0),
+        let dest = tempfile::tempdir().unwrap();
+        for (file, disconnected) in [
+            ("net/www-redirect-uo.bin", false),
+            ("net/www-redirect-uo-discon.bin", true),
+            ("net/www-redirect-1.5.bin", false),
         ] {
-            let msg = crate::testing::fixture(file);
-            let mut r = MsgReader::new(&msg[4..], &h);
-            assert_eq!(r.read_byte(), SVC_DOWNLOAD, "{file}");
-            assert_eq!(r.read_short(), -1, "{file}");
-            assert_eq!(
-                read_www_redirect(&mut r),
-                WwwRedirect {
-                    url: url.into(),
-                    size: 953499,
-                    flags
-                },
-                "{file}"
-            );
-            assert_eq!(r.read_byte(), SVC_EOF, "{file}");
-            assert!(!r.is_overflowed(), "{file}");
+            let mut c = active_client();
+            c.proto = &protocol::PROTOCOL_V22;
+            let pak = "main/nsf_mp_j5outpost.pk3";
+            c.begin_download(pak, &dest.path().join(pak)).unwrap();
+            c.handle_message(&crate::testing::fixture(file));
+            assert_eq!(c.download_progress(), Some((0, 953499)), "{file}");
+            let www = c.www.as_ref().expect(file);
+            assert_eq!(www.url, format!("http://127.0.0.1:31072/{pak}"), "{file}");
+            assert_eq!(www.disconnected, disconnected, "{file}");
         }
     }
 
@@ -3689,7 +3610,8 @@ mod tests {
         let port = http_once(zip.clone());
         let mut c = active_client();
         c.proto = &protocol::PROTOCOL_V22;
-        c.configstrings[1] = "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
+        c.gamestate.as_mut().unwrap().configstrings[1] =
+            "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
         c.begin_download("main/foo.pk3", dest).unwrap();
         c.handle_message(&redirect(
             &format!("http://127.0.0.1:{port}/main/foo.pk3"),
@@ -3750,7 +3672,8 @@ mod tests {
         let port = http_once(zip.clone());
         let mut c = active_client();
         c.proto = &protocol::PROTOCOL_V22;
-        c.configstrings[1] = "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
+        c.gamestate.as_mut().unwrap().configstrings[1] =
+            "\\sv_referencedPakNames\\main/foo\\sv_referencedPaks\\1234 ".into();
         c.begin_download("main/foo.pk3", &dest).unwrap();
         c.handle_message(&redirect(
             &format!("http://127.0.0.1:{port}/main/foo.pk3"),
@@ -4037,11 +3960,10 @@ mod tests {
                         let ours = demo::gamestate_message(p, &h, reliable, &{
                             let g = c.gamestate().unwrap();
                             Gamestate {
-                                configstrings: c.configstrings.clone(),
+                                configstrings: g.configstrings.clone(),
                                 baselines: g.baselines.clone(),
-                                client_num: c.client_num,
-                                checksum_feed: c.checksum_feed,
                                 server_command_sequence: command_sequence,
+                                ..*g
                             }
                         });
                         // `CL_Record_f`'s ops are the server's gamestate's past its leading
@@ -4110,7 +4032,11 @@ mod tests {
             for (i, (g, f)) in got.iter().zip(&frames).enumerate() {
                 assert_eq!(g, f, "{tag}: frame {i}");
             }
-            assert_eq!(d.configstrings, c.configstrings, "{tag}: the closing table");
+            assert_eq!(
+                d.configstrings(),
+                c.configstrings(),
+                "{tag}: the closing table"
+            );
             assert!(d.transport.sent.is_empty(), "{tag}: a demo sent a packet");
         }
     }

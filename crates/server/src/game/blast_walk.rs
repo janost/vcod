@@ -71,7 +71,7 @@ pub fn step(host: &mut GameHost, cx: &mut Cx) {
                 let args = match blast {
                     Blast::Cod1(b) => b.client(host, cx, slot, id),
                     Blast::Cod2(b) => b.client(host, cx, slot, id),
-                    Blast::Cod4(b) => b.client(host, cx, slot, id),
+                    Blast::Cod4(b) => b.client(host, cx, slot),
                 };
                 let Some(args) = args else { continue };
                 host.blasts.push(walk);

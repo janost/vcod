@@ -1,7 +1,7 @@
 //! What every game's wire shares: the version, master, codec, netchan framing and stock pak rules
 //! ([`Transport`]), and the [`WireGame`] trait each game's descriptor implements.
 
-use super::codec::{FieldCodec, MsgWriter};
+use super::codec::MsgWriter;
 use super::netchan::NetchanParams;
 use super::protocol::CsLayout;
 use crate::game::Game;
@@ -68,8 +68,6 @@ pub struct Transport {
     /// takes the game's ([`Self::master`]).
     pub own_master: Option<crate::net::master::Master>,
     pub max_configstrings: usize,
-    /// How the field tables' negative widths read.
-    pub field_codec: FieldCodec,
     /// Fragment framing, message cap and command ring size.
     pub netchan: NetchanParams,
     pub paks: PakRules,

@@ -30,7 +30,6 @@ use crate::play::cod4::{
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
 use crate::play::quake::Quakes;
-use crate::play::seat::axis_to_angles;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
 use vcod_cod4::anim::BodySource;
@@ -1154,22 +1153,20 @@ impl Cod4Client {
     /// 0x4509ad: the view model's `tag_camera` is the view (cod4-client-view.md 17.1). Returns its
     /// forward, left and up.
     fn turn_to_camera(&mut self, ps: &ViewPs, camera: Mat4, cam: &mut FlyCamera) -> Mat3 {
-        let [f, l, u] = angles_to_axis_msvc(ps.drawn_angles.to_array()).map(Vec3::from);
-        let view = Mat3::from_cols(f, l, u);
-        if camera == Mat4::IDENTITY {
-            return view;
+        let mut angles = ps.drawn_angles.to_array();
+        if camera != Mat4::IDENTITY {
+            crate::play::view::ride_camera(&mut cam.pos, &mut angles, camera);
+            let [pitch, yaw, roll] = angles;
+            cam.pitch = clamp(-pitch.to_radians(), PITCH_MIN, PITCH_MAX);
+            cam.yaw = yaw.to_radians();
+            self.view_roll = roll;
+            // The compass turns by the refdef's yaw (0x4283c2).
+            if let Some((_, y)) = &mut self.view {
+                *y = yaw;
+            }
         }
-        cam.pos += view * camera.w_axis.truncate();
-        let axes = view * Mat3::from_mat4(camera);
-        let [pitch, yaw, roll] = axis_to_angles([axes.x_axis, axes.y_axis, axes.z_axis]);
-        cam.pitch = clamp(-pitch.to_radians(), PITCH_MIN, PITCH_MAX);
-        cam.yaw = yaw.to_radians();
-        self.view_roll = roll;
-        // The compass turns by the refdef's yaw (0x4283c2).
-        if let Some((_, y)) = &mut self.view {
-            *y = yaw;
-        }
-        axes
+        let [f, l, u] = angles_to_axis_msvc(angles).map(Vec3::from);
+        Mat3::from_cols(f, l, u)
     }
 
     /// `CG_UpdateSceneDepthOfField` (cod4-client-view.md 12): the scripted `dof*` fields, else the

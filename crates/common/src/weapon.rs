@@ -156,16 +156,11 @@ impl WeaponAnim {
         }
     }
 
-    /// The readings `view_anim` gives wire index 0: none of them has a
-    /// weapon-file length of its own, so `resolve` never times one out.
+    /// The readings `view_anim` gives wire index 0.
     fn is_idle_kind(self) -> bool {
         matches!(
             self,
-            WeaponAnim::Idle
-                | WeaponAnim::EmptyIdle
-                | WeaponAnim::AdsUp
-                | WeaponAnim::AdsDown
-                | WeaponAnim::LmgDeployed
+            WeaponAnim::Idle | WeaponAnim::EmptyIdle | WeaponAnim::LmgDeployed
         )
     }
 }
@@ -854,61 +849,51 @@ pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
     }
 }
 
-/// How long the current `weapAnim` clip has played and the direction `ads_frac` moves. Every
-/// `set_anim` inverts bit `0x200`, so a repeat of the same clip restarts too
-/// (docs/research/cod11-combat.md, 1.2).
+/// The viewmodel's main clip and the direction `ads_frac` moves. Every `set_anim` inverts bit
+/// `0x200`, so a repeat of the same clip restarts too (docs/research/cod11-combat.md, 1.2).
 #[derive(Default)]
 pub struct ViewAnimClock {
-    last_weap_anim: Option<i32>,
+    /// The `weapAnim` the clip plays for, `None` while an idle one waits for it to end.
+    weap_anim: Option<i32>,
+    clip: Option<WeaponAnim>,
     started_ms: f64,
     last_frac: f32,
 }
 
 impl ViewAnimClock {
-    /// Whether this frame restarted the clip, the ms into the clip, and the `ads_frac` trend
-    /// since last frame (-1 falling, 0 unchanged, 1 rising). A new clip's first frame is `lead_ms`
-    /// into it.
-    pub fn update(
+    /// The clip to draw and the ms it has played, `wanted` being [`view_anim`]'s for `weap_anim`.
+    /// An idle one starts when the clip before it has played its `len_ms`; any other cuts in at
+    /// once (cgame 0x30034420, UO 0x30042d30). A new clip's first frame is `lead_ms` into it.
+    pub fn clip(
         &mut self,
         weap_anim: i32,
-        ads_frac: f32,
+        wanted: WeaponAnim,
         now_ms: f64,
         lead_ms: f64,
-    ) -> (bool, f64, i32) {
-        let restarted = self.last_weap_anim != Some(weap_anim);
-        if restarted {
-            self.started_ms = now_ms - lead_ms;
+        len_ms: impl Fn(WeaponAnim) -> f64,
+    ) -> (WeaponAnim, f64) {
+        let played = now_ms - self.started_ms;
+        if let Some(clip) = self.clip {
+            if self.weap_anim == Some(weap_anim) {
+                return (clip, played);
+            }
+            if wanted.is_idle_kind() && (clip == wanted || played < len_ms(clip)) {
+                self.weap_anim = None;
+                return (clip, played);
+            }
         }
-        self.last_weap_anim = Some(weap_anim);
-        let trend = if ads_frac > self.last_frac {
-            1
-        } else if ads_frac < self.last_frac {
-            -1
-        } else {
-            0
-        };
-        self.last_frac = ads_frac;
-        (restarted, now_ms - self.started_ms, trend)
+        self.weap_anim = Some(weap_anim);
+        self.clip = Some(wanted);
+        self.started_ms = now_ms - lead_ms;
+        (wanted, lead_ms)
     }
-}
 
-/// A clip past its weapon-file length falls to the idle reading (player-model-anim-system.md, "What
-/// `weapAnim` is not written by"); `HoldFire`, the grenade at the pin, holds its last frame. Not
-/// measured on retail's cgame.
-pub fn resolve(
-    def: &WeaponDef,
-    anim: WeaponAnim,
-    ms_in: f64,
-    clip_len_ms: f64,
-    idle_for_state: WeaponAnim,
-) -> (WeaponAnim, f64) {
-    if !anim.is_idle_kind() && anim != WeaponAnim::HoldFire && ms_in >= clip_len_ms {
-        return (idle_for_state, ms_in - clip_len_ms);
+    /// The `ads_frac` trend since last frame: -1 falling, 0 unchanged, 1 rising.
+    pub fn trend(&mut self, ads_frac: f32) -> i32 {
+        let trend = i32::from(ads_frac > self.last_frac) - i32::from(ads_frac < self.last_frac);
+        self.last_frac = ads_frac;
+        trend
     }
-    if !def.anim_keys.contains(&anim) {
-        return (idle_for_state, ms_in);
-    }
-    (anim, ms_in)
 }
 
 /// The `weaponSlot` name table (`game.mp.i386.so` `.data` 0x7c940): index 0 is `"none"`. UO appends
@@ -1509,7 +1494,7 @@ mod tests {
         assert_eq!(thompson.last_shot_eject_effect, None);
     }
 
-    /// A def with every `WeaponAnim` key filled in, for `view_anim`/`resolve`
+    /// A def with every `WeaponAnim` key filled in, for `view_anim`
     /// tests that don't care about a specific weapon file.
     fn full_def() -> WeaponDef {
         let mut map = WeaponKeys::default();
@@ -1522,37 +1507,63 @@ mod tests {
     #[test]
     fn toggle_edge_restarts() {
         let mut clock = ViewAnimClock::default();
-        let (restarted, ms, _) = clock.update(514, 0.0, 0.0, 0.0);
-        assert!(restarted, "the first frame always starts a clip");
-        assert_eq!(ms, 0.0);
+        let mut ms = |weap_anim, now, lead| {
+            let (_, ms) = clock.clip(weap_anim, WeaponAnim::Fire, now, lead, |_| 400.0);
+            ms
+        };
+        assert_eq!(
+            ms(514, 0.0, 0.0),
+            0.0,
+            "the first frame always starts a clip"
+        );
+        assert_eq!(ms(2, 100.0, 0.0), 0.0, "514 -> 2 is a different index");
+        assert_eq!(
+            ms(514, 150.0, 0.0),
+            0.0,
+            "2 -> 514 restarts even back at the same index"
+        );
+        assert_eq!(
+            ms(514, 175.0, 0.0),
+            25.0,
+            "514 -> 514 holds the clip running"
+        );
+        ms(2, 200.0, 50.0);
+        assert_eq!(ms(2, 225.0, 25.0), 75.0, "a clip led by its first frame");
+    }
 
-        let (restarted, ms, _) = clock.update(2, 0.0, 100.0, 0.0);
-        assert!(restarted, "514 -> 2 is a different index");
-        assert_eq!(ms, 0.0);
-
-        let (restarted, ms, _) = clock.update(514, 0.0, 150.0, 0.0);
-        assert!(restarted, "2 -> 514 restarts even back at the same index");
-        assert_eq!(ms, 0.0);
-
-        let (restarted, ms, _) = clock.update(514, 0.0, 175.0, 0.0);
-        assert!(!restarted, "514 -> 514 holds the clip running");
-        assert_eq!(ms, 25.0);
-
-        clock.update(2, 0.0, 200.0, 50.0);
-        let (_, ms, _) = clock.update(2, 0.0, 225.0, 25.0);
-        assert_eq!(ms, 75.0, "a clip led by its first frame");
+    /// cgame 0x30034420, `CoDMP.exe` 0x487d10.
+    #[test]
+    fn idle_waits_for_the_clip_before_it() {
+        use WeaponAnim::{Fire, Idle, Raise};
+        let mut clock = ViewAnimClock::default();
+        for (weap_anim, wanted, now, want, what) in [
+            (0, Idle, 0.0, (Idle, 0.0), "nothing ran before"),
+            (2 | 512, Fire, 100.0, (Fire, 0.0), "a shot cuts in"),
+            (0, Idle, 300.0, (Fire, 200.0), "the shot is not over"),
+            (
+                2 | 512,
+                Fire,
+                350.0,
+                (Fire, 0.0),
+                "the next one restarts it",
+            ),
+            (2 | 512, Fire, 1350.0, (Fire, 1000.0), "past its end, held"),
+            (0, Idle, 1400.0, (Idle, 0.0), "the shot is over"),
+            (512, Idle, 1500.0, (Idle, 100.0), "idle runs on"),
+            (10, Raise, 1600.0, (Raise, 0.0), "a raise cuts in"),
+        ] {
+            let got = clock.clip(weap_anim, wanted, now, 0.0, |_| 400.0);
+            assert_eq!(got, want, "{what}");
+        }
     }
 
     #[test]
     fn frac_trend() {
         let mut clock = ViewAnimClock::default();
-        clock.update(0, 0.2, 0.0, 0.0);
-        let (_, _, trend) = clock.update(0, 0.5, 16.0, 0.0);
-        assert_eq!(trend, 1, "0.2 -> 0.5 is rising");
-        let (_, _, trend) = clock.update(0, 0.3, 32.0, 0.0);
-        assert_eq!(trend, -1, "0.5 -> 0.3 is falling");
-        let (_, _, trend) = clock.update(0, 0.3, 48.0, 0.0);
-        assert_eq!(trend, 0, "0.3 -> 0.3 is unchanged");
+        clock.trend(0.2);
+        assert_eq!(clock.trend(0.5), 1, "0.2 -> 0.5 is rising");
+        assert_eq!(clock.trend(0.3), -1, "0.5 -> 0.3 is falling");
+        assert_eq!(clock.trend(0.3), 0, "0.3 -> 0.3 is unchanged");
     }
 
     #[test]
@@ -1622,62 +1633,6 @@ mod tests {
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgDeploy, 1799.0), 1.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgBreakdown, 900.0), 0.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::AdsFire, 900.0), 1.0);
-        let (anim, _) = resolve(&lmg, WeaponAnim::LmgDeployed, 1e9, 400.0, WeaponAnim::Idle);
-        assert_eq!(
-            anim,
-            WeaponAnim::LmgDeployed,
-            "the deployed rest never times out"
-        );
-    }
-
-    #[test]
-    fn finished_clip_falls_to_idle() {
-        let def = full_def();
-        let (anim, ms) = resolve(&def, WeaponAnim::Fire, 500.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-        assert_eq!(ms, 100.0, "the overrun carries into the idle clip");
-
-        // Still running: unchanged.
-        let (anim, ms) = resolve(&def, WeaponAnim::Fire, 300.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Fire);
-        assert_eq!(ms, 300.0);
-
-        // Idle kinds never time out, however long ms_in runs.
-        let (anim, _) = resolve(&def, WeaponAnim::Idle, 1e9, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-    }
-
-    #[test]
-    fn hold_fire_holds_past_its_clip() {
-        let def = full_def();
-        assert_eq!(
-            resolve(
-                &def,
-                WeaponAnim::HoldFire,
-                10_000.0,
-                600.0,
-                WeaponAnim::Idle
-            ),
-            (WeaponAnim::HoldFire, 10_000.0)
-        );
-    }
-
-    #[test]
-    fn blank_key_falls_back() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let kar = load(&fs, "kar98k_mp").unwrap();
-        assert!(
-            !kar.anim_keys.contains(&WeaponAnim::ReloadStart),
-            "kar98k_mp's reloadStartAnim is blank"
-        );
-        let (anim, ms) = resolve(&kar, WeaponAnim::ReloadStart, 10.0, 400.0, WeaponAnim::Idle);
-        assert_eq!(anim, WeaponAnim::Idle);
-        assert_eq!(
-            ms, 10.0,
-            "no clip length applies to a clip that never loaded"
-        );
     }
 
     /// Retail's zoom: none until the fraction enters the tail, then linear

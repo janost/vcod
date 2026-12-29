@@ -636,7 +636,7 @@ impl Cod1Module {
                 .map(|slot| rt.client_session(slot).map(|s| s.state))
                 .collect();
             let teams: Vec<i32> = (0..clients.len())
-                .map(|slot| rt.client_team(slot))
+                .map(|slot| rt.client_team(slot).wire())
                 .collect();
             let fog = fog_cull_of(proto, rt.configstrings());
             let broadcast: Vec<bool> = (0..clients.len())

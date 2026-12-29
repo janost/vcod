@@ -5,11 +5,13 @@
 
 use std::net::SocketAddr;
 
+use vcod_common::net::flags::Team;
 use vcod_common::net::voice as wire;
 
 use crate::engine::Engine;
 use crate::engine::conn::ConnGame;
 use crate::engine::slot::State;
+use crate::follow::SessionState;
 use crate::game::builtins::cvar::atof;
 
 /// One client's voice state (`client_t.voicePackets`, `muteList`,
@@ -129,10 +131,9 @@ impl<G: ConnGame> Engine<G> {
                 let c = self.core.clients[i].as_ref()?;
                 let (muted, wants) = (c.voice.muted[talker], c.voice.send);
                 let rt = G::script(self)?;
-                let mut field = |n: &str| rt.client_field(i, n).unwrap_or_default();
                 Some(Voicer {
-                    session: session_of(&field("sessionstate")),
-                    team: team_of(&field("sessionteam")),
+                    session: rt.client_session(i)?.state,
+                    team: rt.client_team(i),
                     muted,
                     wants,
                     ..seat
@@ -170,11 +171,8 @@ pub fn wants(userinfo: &str, rate: i32) -> bool {
 /// What `G_BroadcastVoice` reads of one client.
 #[derive(Clone, Copy, Debug, Default)]
 pub struct Voicer {
-    /// `sess.sessionState`: 0 playing, 1 dead, 2 spectator, 3
-    /// intermission.
-    pub session: i32,
-    /// `sess.cs.team`: 0 free, 1 axis, 2 allies, 3 spectator.
-    pub team: i32,
+    pub session: SessionState,
+    pub team: Team,
     /// CoD4's `ps.perks`; 0 on CoD2.
     pub perks: u32,
     pub origin: [f32; 3],
@@ -200,10 +198,6 @@ pub struct Rules {
 /// 0x5fd bit 1 at `cod4_lnxded` 0x80a72aa).
 pub const PERK_PARABOLIC: u32 = 1 << 9;
 
-/// `sessionState` 1 and 3.
-const SESSION_DEAD: i32 = 1;
-const SESSION_INTERMISSION: i32 = 3;
-
 /// `G_BroadcastVoice` for one listener: whether `talker`'s frame is queued
 /// for `listener` (cod4-voice.md 3, cod2-voice.md 3, steps 1 to 4). `same`
 /// is the talker himself.
@@ -216,10 +210,10 @@ pub fn hears(r: &Rules, talker: &Voicer, listener: &Voicer, same: bool) -> bool 
 /// free talker, one on the listener's team (`OnSameTeam`), or, on CoD4,
 /// one the listener eavesdrops on.
 fn in_reach(r: &Rules, talker: &Voicer, listener: &Voicer) -> bool {
-    if listener.session == SESSION_INTERMISSION || r.global {
+    if listener.session == SessionState::Intermission || r.global {
         return true;
     }
-    if talker.team == 0 || talker.team == listener.team {
+    if talker.team == Team::None || talker.team == listener.team {
         return true;
     }
     listener.perks & PERK_PARABOLIC != 0 && eavesdrops(r, talker, listener)
@@ -227,8 +221,8 @@ fn in_reach(r: &Rules, talker: &Voicer, listener: &Voicer) -> bool {
 
 /// Step 2: one session state, or a dead one on either side under
 /// `voice_deadChat`.
-fn sessions_mix(r: &Rules, a: i32, b: i32) -> bool {
-    a == b || (r.dead_chat && (a == SESSION_DEAD || b == SESSION_DEAD))
+fn sessions_mix(r: &Rules, a: SessionState, b: SessionState) -> bool {
+    a == b || (r.dead_chat && [a, b].contains(&SessionState::Dead))
 }
 
 /// CoD4's Eavesdrop (0x80a72b7..0x80a7379): the talker within `perk_parabolicRadius` and
@@ -253,29 +247,10 @@ fn eavesdrops(r: &Rules, talker: &Voicer, listener: &Voicer) -> bool {
     along >= f64::from(r.parabolic_angle).to_radians().cos()
 }
 
-/// A script `sessionstate` as the number `G_BroadcastVoice` compares.
-pub fn session_of(s: &str) -> i32 {
-    match s {
-        "dead" => 1,
-        "spectator" => 2,
-        "intermission" => 3,
-        _ => 0,
-    }
-}
-
-/// A script `sessionteam` as the number `OnSameTeam` compares.
-pub fn team_of(s: &str) -> i32 {
-    match s {
-        "axis" => 1,
-        "allies" => 2,
-        "spectator" => 3,
-        _ => 0,
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
+    use SessionState::{Dead, Intermission, Playing, Spectator};
 
     fn rules() -> Rules {
         Rules {
@@ -287,7 +262,7 @@ mod tests {
         }
     }
 
-    fn v(team: i32, session: i32) -> Voicer {
+    fn v(team: Team, session: SessionState) -> Voicer {
         Voicer {
             session,
             team,
@@ -299,7 +274,7 @@ mod tests {
     #[test]
     fn voice_reaches_the_team_alive_unmuted() {
         let r = rules();
-        let (allies, axis) = (v(2, 0), v(1, 0));
+        let (allies, axis) = (v(Team::Allies, Playing), v(Team::Axis, Playing));
         assert!(hears(&r, &allies, &allies, false));
         assert!(!hears(&r, &allies, &axis, false));
         // Not himself unless `voice_localEcho`, not muted, not without
@@ -321,20 +296,35 @@ mod tests {
         };
         assert!(!hears(&r, &allies, &deaf, false));
         // The dead hear only the dead, unless `voice_deadChat`.
-        assert!(!hears(&r, &allies, &v(2, 1), false));
+        assert!(!hears(&r, &allies, &v(Team::Allies, Dead), false));
         let dc = Rules {
             dead_chat: true,
             ..r
         };
-        assert!(hears(&dc, &allies, &v(2, 1), false));
+        assert!(hears(&dc, &allies, &v(Team::Allies, Dead), false));
         // A free talker (dm) reaches all; `voice_global` crosses teams.
-        assert!(hears(&r, &v(0, 0), &axis, false));
+        assert!(hears(&r, &v(Team::None, Playing), &axis, false));
         assert!(hears(&Rules { global: true, ..r }, &allies, &axis, false));
         // The intermission passes the team rule; spectators hear each
         // other (team 3 both).
-        assert!(hears(&r, &v(2, 3), &v(1, 3), false));
-        assert!(hears(&r, &v(3, 2), &v(3, 2), false));
-        assert!(!hears(&r, &v(3, 2), &v(2, 0), false));
+        assert!(hears(
+            &r,
+            &v(Team::Allies, Intermission),
+            &v(Team::Axis, Intermission),
+            false
+        ));
+        assert!(hears(
+            &r,
+            &v(Team::Spectator, Spectator),
+            &v(Team::Spectator, Spectator),
+            false
+        ));
+        assert!(!hears(
+            &r,
+            &v(Team::Spectator, Spectator),
+            &v(Team::Allies, Playing),
+            false
+        ));
     }
 
     #[test]
@@ -342,15 +332,15 @@ mod tests {
         let r = rules();
         let talker = Voicer {
             origin: [300.0, 0.0, 0.0],
-            ..v(2, 0)
+            ..v(Team::Allies, Playing)
         };
         let ear = Voicer {
             perks: PERK_PARABOLIC,
-            ..v(1, 0)
+            ..v(Team::Axis, Playing)
         };
         assert!(hears(&r, &talker, &ear, false));
         // A CoD2 listener carries no perks: the enemy stays unheard.
-        assert!(!hears(&r, &talker, &v(1, 0), false));
+        assert!(!hears(&r, &talker, &v(Team::Axis, Playing), false));
         let far = Voicer {
             origin: [401.0, 0.0, 0.0],
             ..talker

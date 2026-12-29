@@ -4,7 +4,7 @@
 //! The query entry points: traces, position tests and contents.
 
 use super::build::Volume;
-use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_capsule, clip_segment};
+use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule};
 use super::masks::{
     CONTENTS_NODROP, CONTENTS_WATER, MASK_MISSILE_MOVE, TRACE_MASK_MOVE, TRACE_MASK_SHOT,
 };
@@ -49,18 +49,20 @@ impl CollisionWorld {
             if !(start.min(end).cmple(v.hi).all() && start.max(end).cmpge(v.lo).all()) {
                 continue;
             }
-            clip_segment(
+            clip_brush_box(
                 &mut trace,
                 start,
                 end,
+                Vec3::ZERO,
+                Vec3::ZERO,
                 &v.planes,
                 &v.side_flags,
-                Vec3::ZERO,
                 Prim::Brush(0),
+                self.arith(),
+                false,
             );
-            if trace.allsolid {
-                trace.endpos = start;
-                return Some(trace);
+            if trace.fraction <= 0.0 {
+                break;
             }
         }
         trace.endpos = start + (end - start) * trace.fraction;
@@ -222,26 +224,15 @@ impl CollisionWorld {
         if trace.startsolid {
             return true;
         }
+        let shape = Shape::Box(mins, maxs);
         if self.poses.any() {
             let poses = self.poses.read();
-            let (mut moved, mut scratch) = (Vec::new(), Vec::new());
-            for (model, pose) in poses.iter() {
-                if !self.model_linked(*model) {
-                    continue;
-                }
-                self.clip_model(
-                    *model,
-                    Some(pose),
-                    p,
-                    p,
-                    Shape::Box(mins, maxs),
-                    mask,
-                    &mut trace,
-                    &mut moved,
-                    &mut scratch,
-                );
-            }
-            if trace.startsolid {
+            if poses.iter().any(|(m, pose)| {
+                self.model_linked(*m)
+                    && self
+                        .clip_model(*m, Some(pose), p, p, shape, mask)
+                        .startsolid
+            }) {
                 return true;
             }
         }
@@ -254,7 +245,7 @@ impl CollisionWorld {
                 return true;
             }
         }
-        self.trace_instances(p, p, Shape::Box(mins, maxs), mask, None, &mut trace);
+        self.trace_instances(p, p, shape, mask, None, &mut trace);
         trace.startsolid
     }
 
@@ -574,8 +565,12 @@ impl CollisionWorld {
     }
 
     /// The half of a trace the tree does not hold: the posed submodels, the
-    /// world copies and the model instances.
+    /// world copies and the model instances, if the walk goes on to them
+    /// ([`Self::walks_entities`]).
     fn trace_moved(&self, sw: &TraceInput, skip_copy: Option<u32>, trace: &mut Trace) {
+        if !self.walks_entities(trace) {
+            return;
+        }
         let TraceInput {
             start,
             end,
@@ -587,10 +582,7 @@ impl CollisionWorld {
             boxed,
             ..
         } = *sw;
-        let scratch = &mut Vec::new();
-        self.trace_posed(
-            start, end, mins, maxs, capsule, mask, skip, boxed, trace, scratch,
-        );
+        self.trace_posed(start, end, mins, maxs, capsule, mask, skip, boxed, trace);
         self.trace_copies(start, end, mins, maxs, mask, skip_copy, boxed, trace);
         let shape = if boxed {
             Shape::Box(mins, maxs)
@@ -598,6 +590,13 @@ impl CollisionWorld {
             Shape::Capsule(capsule, mins, maxs)
         };
         self.trace_instances(start, end, shape, mask, skip_copy, trace);
+    }
+
+    /// Whether a trace the world left at `world` goes on to the entities. `SV_Trace` walks none at
+    /// fraction 0 (1.1d 0x80916f4, 1.5b 0x8099fd1, UO 0x809afc9, CoD2 0x809d884), nor does CoD2's
+    /// cgame; 1.1's (0x300290b0), 1.5's (0x3002a420) and UO's (0x30035390) always go on.
+    pub(crate) fn walks_entities(&self, world: &Trace) -> bool {
+        self.arith() == Arith::Msvc || world.fraction > 0.0
     }
 }
 

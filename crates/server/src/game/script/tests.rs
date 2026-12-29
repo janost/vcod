@@ -875,7 +875,9 @@ fn a_menu_response_notifies_the_menu_name_and_the_response() {
          c() { self waittill(\"menuresponse\", menu, response); \
                self.probe_out = menu + \":\" + response; }\n",
     );
-    let (lo, _) = crate::configstrings::CsRange::Menu.bounds();
+    let (lo, _) = vcod_common::net::protocol::PROTOCOL_V1
+        .cs
+        .bounds(crate::configstrings::CsRange::Menu);
     rt.host.configstrings.set(lo + 1, "weapon_russian");
     rt.push_client_event(ClientEvent::Connect {
         slot: 0,

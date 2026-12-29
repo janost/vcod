@@ -6,7 +6,7 @@
 
 use glam::Vec3;
 use vcod_cod4::pmove::PlayerState;
-use vcod_gsc::{Cx, EntId, ErrorKind, Host, Target, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
 use super::clip::{Brush4, Cod4Clip};
 use super::entity_damage::{self, BlastBox};
@@ -413,14 +413,8 @@ pub(crate) fn radius_damage(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: 
 
 impl ScriptBlast4 {
     /// The damage callback's arguments for client `slot`, `None` when the blast misses him.
-    pub fn client(
-        &self,
-        host: &mut GameHost,
-        cx: &mut Cx,
-        slot: usize,
-        id: EntId,
-    ) -> Option<Vec<Value>> {
-        if !playing(host, cx, id) {
+    pub fn client(&self, host: &mut GameHost, cx: &mut Cx, slot: usize) -> Option<Vec<Value>> {
+        if !host.playing(cx, slot) {
             return None;
         }
         let ps = script_state(host, slot)?;
@@ -521,16 +515,6 @@ fn weapon_def(host: &GameHost, w: usize) -> Option<vcod_cod4::pmove::weapon::Wea
     let c4 = host.cod4();
     let d = c4.table.defs.get(w).filter(|_| w != 0)?;
     c4.weapon_files.get(&d.name)?.pm.clone()
-}
-
-/// A client `G_DamageClient` would take: in the game (`sessionstate`
-/// "playing").
-fn playing(host: &mut GameHost, cx: &mut Cx, id: EntId) -> bool {
-    let field = cx.intern_folded("sessionstate");
-    match host.get_field(cx, id, field) {
-        Value::String(s) => cx.resolve(s) == "playing",
-        _ => false,
-    }
 }
 
 /// A client's playerstate as the script sees it: the level's after his

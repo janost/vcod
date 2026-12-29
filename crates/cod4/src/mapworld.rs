@@ -12,7 +12,8 @@ use vcod_common::assets::{Image, ImageData};
 use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
-    MapWorld, Material, Model, Node, Plane, Portal, StaticLod, SunCaster, TriangleSoup,
+    MapWorld, Material, Model, Node, Plane, Portal, SpotCasters, StaticLod, SunCaster,
+    TriangleSoup,
 };
 use vcod_common::treecheck::{NESTED_RUN_FOLD, RUN_FOLD, check_runs};
 
@@ -338,7 +339,10 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         reached[start..start + g.surface_count as usize].fill(true);
     }
     let mut seen = vec![false; map.surfaces.len()];
+    // a soup of each surface, for the spots' casters
+    let mut soup_at = vec![None; map.surfaces.len()];
     for (k, &si) in map.sorted_surfaces.iter().enumerate() {
+        soup_at[si as usize] = Some(soups.len() as u32);
         soups.push(soup_of(si as usize));
         soup_probes.push(map.surfaces[si as usize].reflection_probe);
         soup_order.push(surface_order(List::World, si as usize));
@@ -434,6 +438,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     // keeps one LOD's (`StaticLod`).
     let mut smodel_group: Vec<Option<u32>> = vec![None; map.static_models.len()];
     let mut static_lods = Vec::new();
+    let mut lod_at = vec![None; map.static_models.len()];
     for (i, sm) in map.static_models.iter().enumerate() {
         let Some(mesh) = sm.mesh.map(|m| &map.models[m]) else {
             continue;
@@ -514,6 +519,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 soups.len() as u32 - lod_first,
             ));
         }
+        lod_at[i] = Some(static_lods.len() as u32);
         static_lods.push(StaticLod {
             origin: sm.origin,
             scale: sm.scale,
@@ -630,6 +636,20 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                             _ => String::new(),
                         },
                     })
+                })
+                .collect(),
+            spot_casters: map
+                .shadow_geom
+                .iter()
+                .map(|[surfaces, models]| SpotCasters {
+                    soups: surfaces
+                        .iter()
+                        .filter_map(|&s| soup_at[usize::from(s)])
+                        .collect(),
+                    static_lods: models
+                        .iter()
+                        .filter_map(|&m| lod_at[usize::from(m)])
+                        .collect(),
                 })
                 .collect(),
             // square power-of-two spectra only, as `water_t`'s FFT takes
