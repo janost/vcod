@@ -32,11 +32,97 @@ pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
     pub delta_num: i32,
     pub snap_flags: u32,
     pub ps: PlayerState,
-    pub entities: BTreeMap<u32, E>,
+    pub entities: EntityMap<E>,
     pub clients: C,
     /// False when the delta base was missing; such a frame is not kept as a
     /// base.
     pub valid: bool,
+}
+
+/// A frame's entities by number, ascending in one block: a server builds, walks and drops one for
+/// each client's snapshot.
+#[derive(Clone, Debug, PartialEq)]
+pub struct EntityMap<E>(Vec<(u32, E)>);
+
+impl<E> EntityMap<E> {
+    pub const fn new() -> Self {
+        EntityMap(Vec::new())
+    }
+
+    fn find(&self, num: u32) -> Result<usize, usize> {
+        self.0.binary_search_by_key(&num, |e| e.0)
+    }
+
+    pub fn insert(&mut self, num: u32, e: E) {
+        if self.0.last().is_none_or(|l| l.0 < num) {
+            return self.0.push((num, e));
+        }
+        match self.find(num) {
+            Ok(i) => self.0[i].1 = e,
+            Err(i) => self.0.insert(i, (num, e)),
+        }
+    }
+
+    pub fn get(&self, num: &u32) -> Option<&E> {
+        self.find(*num).ok().map(|i| &self.0[i].1)
+    }
+
+    pub fn contains_key(&self, num: &u32) -> bool {
+        self.find(*num).is_ok()
+    }
+
+    pub fn iter(&self) -> <&Self as IntoIterator>::IntoIter {
+        self.into_iter()
+    }
+
+    pub fn keys(&self) -> impl Iterator<Item = &u32> {
+        self.0.iter().map(|e| &e.0)
+    }
+
+    pub fn values(&self) -> impl Iterator<Item = &E> {
+        self.0.iter().map(|e| &e.1)
+    }
+
+    pub fn len(&self) -> usize {
+        self.0.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.0.is_empty()
+    }
+}
+
+impl<E> Default for EntityMap<E> {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+impl<'a, E> IntoIterator for &'a EntityMap<E> {
+    type Item = (&'a u32, &'a E);
+    type IntoIter = std::iter::Map<std::slice::Iter<'a, (u32, E)>, fn(&'a (u32, E)) -> Self::Item>;
+
+    fn into_iter(self) -> Self::IntoIter {
+        self.0.iter().map(|(n, e)| (n, e))
+    }
+}
+
+impl<E> FromIterator<(u32, E)> for EntityMap<E> {
+    fn from_iter<I: IntoIterator<Item = (u32, E)>>(entities: I) -> Self {
+        let mut map = Self::new();
+        for (n, e) in entities {
+            map.insert(n, e);
+        }
+        map
+    }
+}
+
+impl<E> std::ops::Index<&u32> for EntityMap<E> {
+    type Output = E;
+
+    fn index(&self, num: &u32) -> &E {
+        self.get(num).expect("an entity of the frame")
+    }
 }
 
 /// A frame as a server sends it: its entity states and roster are the
@@ -51,7 +137,7 @@ impl<E, C: Default> Default for Snapshot<E, C> {
             delta_num: 0,
             snap_flags: 0,
             ps: PlayerState::default(),
-            entities: BTreeMap::new(),
+            entities: EntityMap::default(),
             clients: C::default(),
             valid: false,
         }
@@ -242,11 +328,11 @@ impl SnapshotRing {
 fn parse_packet_entities(
     r: &mut MsgReader,
     p: &Cod1Wire,
-    oldframe: Option<&BTreeMap<u32, EntityState>>,
+    oldframe: Option<&EntityMap<EntityState>>,
     baselines: &HashMap<u32, EntityState>,
-) -> BTreeMap<u32, EntityState> {
-    let mut new = BTreeMap::new();
-    let empty = BTreeMap::new();
+) -> EntityMap<EntityState> {
+    let mut new = EntityMap::default();
+    let empty = EntityMap::default();
     let mut old = oldframe.unwrap_or(&empty).iter().peekable();
     let null = EntityState::null(p);
 
@@ -377,11 +463,11 @@ pub fn write<E: Borrow<EntityState>, C: Borrow<BTreeMap<u32, ClientState>>>(
 }
 
 /// Every number of two maps, ascending, with what each holds there.
-fn merge<'a, T>(
-    old: &'a BTreeMap<u32, T>,
-    new: &'a BTreeMap<u32, T>,
+fn merge<'a, T: 'a>(
+    old: impl IntoIterator<Item = (&'a u32, &'a T)>,
+    new: impl IntoIterator<Item = (&'a u32, &'a T)>,
 ) -> impl Iterator<Item = (u32, Option<&'a T>, Option<&'a T>)> {
-    let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+    let (mut old, mut new) = (old.into_iter().peekable(), new.into_iter().peekable());
     std::iter::from_fn(move || {
         let num = match (old.peek(), new.peek()) {
             (Some((a, _)), Some((b, _))) => **a.min(b),
@@ -400,11 +486,11 @@ fn merge<'a, T>(
 fn write_packet_entities<E: Borrow<EntityState>>(
     w: &mut MsgWriter,
     p: &Cod1Wire,
-    from: Option<&BTreeMap<u32, E>>,
-    to: &BTreeMap<u32, E>,
+    from: Option<&EntityMap<E>>,
+    to: &EntityMap<E>,
     baselines: &HashMap<u32, EntityState>,
 ) {
-    let empty = BTreeMap::new();
+    let empty = EntityMap::default();
     let base = from.unwrap_or(&empty);
     let null = EntityState::null(p);
 
@@ -1253,7 +1339,7 @@ pub(crate) mod tests {
             e.fields[o0] = x;
             e
         };
-        let mut to = BTreeMap::new();
+        let mut to = EntityMap::new();
         for &num in &[
             32u32,
             ENTITYNUM_WORLD - 1,

@@ -278,7 +278,7 @@ fn replay_own_as(
                     delta_num: -1,
                     snap_flags: 0,
                     ps: s.ps,
-                    entities: BTreeMap::new(),
+                    entities: Default::default(),
                     clients: BTreeMap::new(),
                     valid: true,
                 });
@@ -683,7 +683,7 @@ fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
             delta_num: -1,
             snap_flags: 0,
             ps: s.ps,
-            entities: BTreeMap::new(),
+            entities: Default::default(),
             clients: BTreeMap::new(),
             valid: true,
         };

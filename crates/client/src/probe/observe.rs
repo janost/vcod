@@ -647,7 +647,7 @@ mod tests {
                 delta_num: -1,
                 snap_flags: 0,
                 ps,
-                entities: BTreeMap::new(),
+                entities: Default::default(),
                 clients: BTreeMap::new(),
                 valid: true,
             }

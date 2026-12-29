@@ -5,7 +5,7 @@
 
 use super::cmds::{CMD_MS, CmdRing};
 use glam::Vec3;
-use std::collections::{BTreeMap, HashMap, VecDeque};
+use std::collections::{HashMap, VecDeque};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::fguard;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld};
@@ -13,6 +13,7 @@ use vcod_common::net::flags::EF_TELEPORT_BIT;
 use vcod_common::net::msg;
 use vcod_common::net::msg::{EsField, PsField};
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict::{self, Predicted};
 use vcod_common::weapon::WeaponDef;
@@ -593,7 +594,7 @@ fn normalize_cg(v: Vec3) -> (Vec3, f32) {
 /// is where each entity was drawn, else its `trBase` stands in.
 pub fn solid_bodies(
     p: &Cod1Wire,
-    entities: &BTreeMap<u32, msg::EntityState>,
+    entities: &EntityMap<msg::EntityState>,
     own: u32,
     lerped: &HashMap<u32, Vec3>,
 ) -> Vec<Body> {
@@ -732,7 +733,7 @@ mod tests {
     fn solid_bodies_keeps_capsule_players_only() {
         let standing = 6684943;
         let at = Vec3::new(40.0, 0.0, 0.0);
-        let ents: BTreeMap<u32, msg::EntityState> = [
+        let ents: EntityMap<msg::EntityState> = [
             entity(1, &[("eType", 1), ("solid", standing), ("eFlags", 16)], at),
             entity(2, &[("eType", 3), ("solid", standing), ("eFlags", 16)], at),
             entity(3, &[("eType", 1), ("solid", 0), ("eFlags", 16)], at),
@@ -1245,7 +1246,7 @@ mod tests {
         ] {
             jeep.fields[msg::EntityState::field_index(p, name).unwrap()] = v;
         }
-        let ents: BTreeMap<u32, msg::EntityState> = [(70, jeep)].into_iter().collect();
+        let ents: EntityMap<msg::EntityState> = [(70, jeep)].into_iter().collect();
         let movers = (SnapshotMovers::from_entities(p, &ents), 5000);
         let mut w = msg::PlayerState::null(p);
         let mut put = |name: &str, v: i32| {

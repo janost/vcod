@@ -937,7 +937,7 @@ mod tests {
                 delta_num: -1,
                 snap_flags: 0,
                 ps: commandtime(n as i32),
-                entities: [(100, Rc::new(e))].into(),
+                entities: FromIterator::from_iter([(100, Rc::new(e))]),
                 clients: Rc::new([(0, msg::ClientState::null(p))].into()),
                 valid: true,
             });

@@ -933,7 +933,7 @@ mod tests {
         let s = rig.step(0);
         assert_eq!(ps_i32(&s, "deltaTime"), 500);
         assert_eq!(rig.script().client_archive_ms(0), 500);
-        assert!(s.entities.contains_key(&2), "{:?}", s.entities.keys());
+        assert!(s.entities.contains_key(&2), "{:?}", s.entities);
         assert_eq!(s.clients.len(), 3);
     }
 

@@ -13,6 +13,7 @@ use vcod_common::net::flags::{
 };
 use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, CsRange, ENTITYNUM_NONE};
+use vcod_common::net::snapshot::EntityMap;
 
 use crate::fx::sim::FxQuad;
 use crate::hud::level_images::announced;
@@ -139,7 +140,7 @@ fn sized_sprite(centre: Vec3, radius: f32, right: Vec3, up: Vec3, shader: &str) 
 /// Everything a frame needs to place head icons.
 pub struct Scene<'a> {
     pub protocol: &'a Cod1Wire,
-    pub entities: &'a BTreeMap<u32, EntityState>,
+    pub entities: &'a EntityMap<EntityState>,
     pub clients: &'a BTreeMap<u32, ClientState>,
     pub configstrings: &'a [String],
     /// `ps.clientNum`: whose team filters the icons.
@@ -370,7 +371,7 @@ mod tests {
             set("eFlags", eflags);
             e
         };
-        let entities = BTreeMap::from([
+        let entities = EntityMap::from_iter([
             (1, player(1, 1, 0, 0)),
             (2, player(2, 1, 1, 0)),         // axis only; viewer is allies
             (3, player(3, 1, 0, EF_NODRAW)), // not drawn
@@ -472,7 +473,8 @@ mod tests {
             set("eFlags", eflags);
             e
         };
-        let entities = BTreeMap::from([(1, player(1, 1, EF_TALK)), (2, player(2, 0, EF_TALK))]);
+        let entities =
+            EntityMap::from_iter([(1, player(1, 1, EF_TALK)), (2, player(2, 0, EF_TALK))]);
         let clients: BTreeMap<u32, ClientState> = [0, 1, 2]
             .into_iter()
             .map(|n| (n, ClientState::named(p, n, 2, "x")))
@@ -519,7 +521,7 @@ mod tests {
             set("iHeadIconTeam", team);
             e
         };
-        let entities = BTreeMap::from([
+        let entities = EntityMap::from_iter([
             (5, ent(ET_PLAYER, ENTITYNUM_NONE as i32, 0, 0)),
             (100, ent(ET_VEHICLE_V22, 5, 1, 1)),
             (101, ent(ET_VEHICLE_V22, 0, 1, 1)), // the viewer drives it
@@ -592,7 +594,7 @@ mod tests {
         assert!((q[0].rgba[3] - 0.25f32.powf(1.5)).abs() < 1e-6);
         assert!(at(20_000).is_empty());
         // The pass draws it with no roster at all past the viewer.
-        let entities = BTreeMap::from([(200, e.clone())]);
+        let entities = EntityMap::from_iter([(200, e.clone())]);
         let clients = BTreeMap::from([(0, ClientState::named(p, 0, 1, "x"))]);
         let none = HashMap::new();
         let scene = Scene {
