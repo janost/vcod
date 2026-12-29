@@ -7,6 +7,7 @@
 /// (docs/research/cod11-gsc-object-model.md, 23.2).
 pub const PM_NORMAL: i32 = 0;
 pub const PM_NORMAL_LINKED: i32 = 1;
+pub const PM_NOCLIP: i32 = 2;
 /// What `SpectatorThink` writes.
 pub const PM_SPECTATOR: i32 = 4;
 /// What `ClientEndFrame`'s third arm writes (map-cycle doc, 6.2); the dm
