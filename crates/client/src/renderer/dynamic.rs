@@ -2083,7 +2083,7 @@ pub(super) fn instance_reached(d: &DynamicPass, k: usize, points: &[Dlight]) -> 
     let (m, _) = d.instances[k];
     match d.placed_boxes.boxes[d.instance_placed[k]].view {
         Some((lo, hi)) if d.models[m].rigid => {
-            (points.iter()).any(|l| dlight::reaches(l, l.origin, lo, hi))
+            (points.iter()).any(|l| dlight::reaches_box(l, l.origin, lo, hi))
         }
         _ => true,
     }

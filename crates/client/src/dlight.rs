@@ -61,6 +61,12 @@ pub fn reaches(light: &Dlight, origin: Vec3, min: Vec3, max: Vec3) -> bool {
     (0..3).all(|i| origin[i] - max[i] <= r && min[i] - origin[i] <= r)
 }
 
+/// Whether `light` at `origin` takes a box on CoD2 and CoD4: its nearest point is within the radius
+/// (cod2-materials.md 9.15, cod4-world.md 3.7).
+pub fn reaches_box(light: &Dlight, origin: Vec3, min: Vec3, max: Vec3) -> bool {
+    origin.distance_squared(origin.max(min).min(max)) <= light.radius * light.radius
+}
+
 /// Whether `light` takes a poly (a mark) with these vertices: one lies
 /// closer to it than its intensity (0x5106d0..0x510748; shader doc 3.1.5).
 pub fn touches(light: &Dlight, verts: &[[f32; 3]]) -> bool {

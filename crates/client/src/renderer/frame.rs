@@ -1593,9 +1593,14 @@ impl Renderer {
             self.level.frame_dlights.clone_from(&lights);
             // CoD1 draws each light over what it reaches, CoD2 and CoD4 all of them at once
             let points = dlight::of_points(&points);
-            let groups: Vec<&[Dlight]> = match world.cod2.is_some() {
-                true => Vec::from_iter((!points.is_empty()).then_some(&points[..])),
-                false => lights.chunks(1).collect(),
+            let cod1 = world.cod2.is_none();
+            let groups: Vec<&[Dlight]> = match cod1 {
+                true => lights.chunks(1).collect(),
+                false => Vec::from_iter((!points.is_empty()).then_some(&points[..])),
+            };
+            let reaches = match cod1 {
+                true => dlight::reaches,
+                false => dlight::reaches_box,
             };
             if !groups.is_empty() {
                 let takes =
@@ -1618,9 +1623,9 @@ impl Renderer {
                     for (li, group) in groups.iter().enumerate() {
                         let ranges = soups.iter().filter_map(|&si| {
                             let (lo, hi) = world.soup_bounds[si];
-                            let reached = group.iter().any(|l| {
-                                dlight::reaches(l, to_model.transform_point3(l.origin), lo, hi)
-                            });
+                            let reached = group
+                                .iter()
+                                .any(|l| reaches(l, to_model.transform_point3(l.origin), lo, hi));
                             reached.then_some(world.soup_ranges[si]).flatten()
                         });
                         let draws = gather(

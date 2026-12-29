@@ -830,7 +830,7 @@ impl Renderer {
             && ent_draws.iter().any(|e| e.gun)
             && lights
                 .iter()
-                .any(|l| dlight::reaches(l, l.origin, eye - GUN_REACH, eye + GUN_REACH));
+                .any(|l| dlight::reaches_box(l, l.origin, eye - GUN_REACH, eye + GUN_REACH));
         let any = gun || ents.contains(&true) || !world.dlight_runs.is_empty();
         any.then(|| PointPass {
             world_list,
