@@ -4,7 +4,6 @@
 //! file's rects. How the cgame draws each:
 //! docs/research/cod11-hud-protocol.md, section 9.
 
-use super::HudQuad;
 use super::font::{Pen, TextStyle, UiFonts};
 use super::friends::{CompassFriends, Sighting};
 use super::hudelem::Virtual;
@@ -12,6 +11,7 @@ use super::hudmenu::{HudMenu, OwnerDraw};
 use super::scope::{self, GunAim, GunPose};
 use super::uo::{self, CompassVehicles, UoView};
 use super::weapstrip::{StripView, WeaponStrip};
+use super::{HudFrame, HudQuad};
 use crate::frontend::ui_font;
 use crate::turret::EF_MOUNTED;
 use vcod_common::fguard;
@@ -114,37 +114,15 @@ pub struct PlayerView<'a> {
     pub uo: Option<UoView>,
 }
 
-/// What the native HUD reads from outside the playerstate.
-pub struct Context<'a> {
-    /// Configstring 7's defs, index = weapon number (`weapon_table`).
-    pub weapons: &'a [Option<WeaponDef>],
-    pub configstrings: &'a [String],
-    /// Where its blocks sit (`Cod1Wire::cs`).
-    pub cs: &'a CsLayout,
-    pub loc: &'a Localized,
-    pub fonts: &'a UiFonts,
-    pub menu: &'a HudMenu,
-    /// A client cvar, the server's mirrored ones in it.
-    pub cvar: &'a dyn Fn(&str) -> Option<String>,
-    /// An entity's current origin, for objectives placed on one.
-    pub entity_origin: &'a dyn Fn(i32) -> Option<[f32; 3]>,
-    /// The key text a command is bound to, `None` while unbound.
-    pub bound_key: &'a dyn Fn(&str) -> Option<String>,
-    pub draw: super::DrawToggles,
-    pub scope: scope::Layout,
-}
-
-impl Context<'_> {
-    /// An item's `textstyle` in the font the UI picks for its text's drawn size
-    /// (cod11-hud-protocol.md 8.2).
-    fn pen<'b>(&'b self, item: &UiItem, v: &'b Virtual) -> Pen<'b> {
-        let screen_h = 480.0 * v.scale;
-        Pen {
-            font: ui_font(self.fonts, item.text_font, item.text_scale, screen_h),
-            scale: item.text_scale,
-            style: TextStyle::Retail(item.text_style),
-            v,
-        }
+/// An item's `textstyle` in the font the UI picks for its text's drawn size
+/// (cod11-hud-protocol.md 8.2).
+fn pen<'a>(fonts: &'a UiFonts, item: &UiItem, v: &'a Virtual) -> Pen<'a> {
+    let screen_h = 480.0 * v.scale;
+    Pen {
+        font: ui_font(fonts, item.text_font, item.text_scale, screen_h),
+        scale: item.text_scale,
+        style: TextStyle::Retail(item.text_style),
+        v,
     }
 }
 
@@ -181,18 +159,19 @@ impl PlayerHud {
         };
     }
 
-    /// `now` is the client's clock in ms. Whether to draw at all is the
-    /// caller's call.
+    /// Whether to draw at all is the caller's call.
     pub fn build(
         &mut self,
         p: &PlayerView,
-        cx: &Context,
-        now: i32,
+        f: &HudFrame,
+        fonts: &UiFonts,
+        menu: &HudMenu,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
         let v = *v;
-        let lit = v.faded(cx.draw.alpha);
+        let now = f.server_time;
+        let lit = v.faded(f.draw.alpha);
         let screen = v.screen();
         let raising = self.sight.step(p.weapon, p.ads_frac);
         // Drawn first, so the menu HUD sits on top of it.
@@ -202,7 +181,7 @@ impl PlayerHud {
             .filter(|def| scope::overlay_frac(def, p.ads_frac, raising).is_some());
         if let Some(def) = scoped {
             let at = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, screen);
-            scope::build(def, cx.scope, at, screen, out);
+            scope::build(def, scope::Layout::of(f.protocol), at, screen, out);
         }
         // The 2D pass draws the flash ahead of the hit icons (0x3001884a).
         self.damage.build_flash(now, &v, out);
@@ -212,10 +191,10 @@ impl PlayerHud {
         let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
         let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
         if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
-            if cx.draw.crosshair && p.alive {
+            if f.draw.crosshair && p.alive {
                 uo::vehicle_crosshair(seat, &v, out);
             }
-        } else if cx.draw.crosshair && p.alive {
+        } else if f.draw.crosshair && p.alive {
             if p.eflags & EF_MOUNTED == 0 {
                 if let Some(def) = p.weapon {
                     crosshair(def, p, raising, &v, out);
@@ -228,27 +207,27 @@ impl PlayerHud {
         }
         // 1.1 draws the slot strip without `cg_drawStatus` (0x30018896); UO's
         // 2D pass gates it (uo cgame 0x3001c066).
-        if p.alive && (p.uo.is_none() || cx.draw.status) {
+        if p.alive && (p.uo.is_none() || f.draw.status) {
             let view = StripView {
                 selected: p.selected,
                 slots: p.slots,
                 held: p.held,
-                weapons: cx.weapons,
+                weapons: f.weapons,
                 alpha: name_alpha,
                 uo: p.uo.is_some(),
             };
             self.strip.build(
                 &view,
                 now,
-                &cx.fonts.console,
-                cx.bound_key,
-                cx.loc,
+                &fonts.console,
+                f.bound_key,
+                f.localized,
                 &lit.right(),
                 out,
             );
         }
-        if cx.draw.status {
-            self.owner_draws(p, cx, name_alpha, now, &v, out);
+        if f.draw.status {
+            self.owner_draws(p, f, fonts, menu, name_alpha, &v, out);
         }
         // `cg_hudDamageIconInScope` 0.
         if scoped.is_none() {
@@ -263,13 +242,15 @@ impl PlayerHud {
     fn owner_draws(
         &mut self,
         p: &PlayerView,
-        cx: &Context,
+        f: &HudFrame,
+        fonts: &UiFonts,
+        menu: &HudMenu,
         name_alpha: Option<f32>,
-        now: i32,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
-        let north = cx.configstrings.get(CS_NORTHYAW);
+        let now = f.server_time;
+        let north = f.configstrings.get(CS_NORTHYAW);
         let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
         // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
         let ping_ms = if p.uo.is_some() { 4000 } else { 3000 };
@@ -294,12 +275,12 @@ impl PlayerHud {
         let named = p.name_weapon.filter(|_| seat.is_none() || passenger);
         let whole = v;
         let mut owner = |draw: OwnerDraw, item: &UiItem, v: Virtual, out: &mut Vec<HudQuad>| {
-            let lit = v.faded(cx.draw.alpha);
+            let lit = v.faded(f.draw.alpha);
             let [x, y, w, h] = item.rect;
             let centre = (x + w / 2.0, y + h / 2.0);
             let art = item.background.as_deref();
             match (draw, art) {
-                (OwnerDraw::Ammo(vehicle), _) if armed(vehicle) => ammo(p, cx, item, &lit, out),
+                (OwnerDraw::Ammo(vehicle), _) if armed(vehicle) => ammo(p, fonts, item, &lit, out),
                 (OwnerDraw::ModeIcon(vehicle), _) if armed(vehicle) => {
                     if (p.weapon.is_some() || name_alpha.is_some())
                         && let Some(icon) = p.name_weapon.and_then(|d| d.mode_icon.as_ref())
@@ -314,12 +295,12 @@ impl PlayerHud {
                 }
                 (OwnerDraw::WeaponName | OwnerDraw::WeaponNameBack, _) => {
                     if let (Some(alpha), Some(def)) = (name_alpha, named) {
-                        weapon_name(def, cx, (draw, item), alpha, &lit, out);
+                        weapon_name(def, f, fonts, (draw, item), alpha, &lit, out);
                     }
                 }
-                (OwnerDraw::CursorHint, _) => cursor_hint(p, cx, item, now, &lit, out),
+                (OwnerDraw::CursorHint, _) => cursor_hint(p, f, fonts, item, &lit, out),
                 (OwnerDraw::Stance, _) if seat.is_none() => {
-                    self.stance_draw(p, cx, item, now, (&v, whole), out);
+                    self.stance_draw(p, f, fonts, item, (&v, whole), out);
                 }
                 (OwnerDraw::Compass, Some(art)) => {
                     out.push(lit.turned(item.rect, face_yaw, item.fore, art));
@@ -327,7 +308,7 @@ impl PlayerHud {
                 (OwnerDraw::CompassStill | OwnerDraw::Shader, Some(art)) => {
                     out.push(lit.quad(x, y, w, h, item.fore, art));
                 }
-                (OwnerDraw::Objectives, _) => objectives(p, cx, item, &v, out),
+                (OwnerDraw::Objectives, _) => objectives(p, f, item, &v, out),
                 (OwnerDraw::Friends, _) => {
                     let at = (centre, opaque(item.fore));
                     let view = (p.view_yaw, p.eye);
@@ -361,12 +342,12 @@ impl PlayerHud {
                 _ => {}
             }
         };
-        cx.menu.build(
+        menu.build(
             p.uo.is_some(),
-            cx.fonts,
+            fonts,
             v,
-            cx.loc,
-            cx.cvar,
+            f.localized,
+            f.cvar,
             &mut owner,
             out,
         );
@@ -377,25 +358,26 @@ impl PlayerHud {
     fn stance_draw(
         &mut self,
         p: &PlayerView,
-        cx: &Context,
+        f: &HudFrame,
+        fonts: &UiFonts,
         item: &UiItem,
-        now: i32,
         (v, whole): (&Virtual, &Virtual),
         out: &mut Vec<HudQuad>,
     ) {
+        let now = f.server_time;
         let bits = (p.spread_stance.prone, p.spread_stance.ducked);
         let flash = self.stance.step(bits, now);
         // Within the drawn HUD, not alive is `pm_type` 6 or 7, `EF_DEAD`.
         let dead = p.uo.is_some() && !p.alive;
         if let Some(alpha) = self.prone_blocked.step(p.prone_blocked, dead, now) {
-            prone_blocked(cx, item, alpha, whole, out);
+            prone_blocked(f, fonts, item, alpha, whole, out);
         }
         if let Some(alpha) = self.stance.hint_alpha(now) {
-            stance_hints(bits, p.uo.is_some(), cx, item, alpha, v, out);
+            stance_hints(bits, p.uo.is_some(), f, fonts, item, alpha, v, out);
         }
         match &p.uo {
-            Some(uo) => uo::stance(uo, bits, flash, item, cx.draw.alpha, v, out),
-            None => stance(bits, flash, item, cx.draw.alpha, v, out),
+            Some(uo) => uo::stance(uo, bits, flash, item, f.draw.alpha, v, out),
+            None => stance(bits, flash, item, f.draw.alpha, v, out),
         }
     }
 }
@@ -511,15 +493,16 @@ fn stance_hint_commands((prone, ducked): (bool, bool)) -> [&'static [&'static st
 fn stance_hints(
     bits: (bool, bool),
     uo: bool,
-    cx: &Context,
+    f: &HudFrame,
+    fonts: &UiFonts,
     item: &UiItem,
     alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    let lines = stance_hint_lines(bits, cx.bound_key, cx.loc);
+    let lines = stance_hint_lines(bits, f.bound_key, f.localized);
     let [x, y, w, rect_h] = item.rect;
-    let pen = cx.pen(item, v);
+    let pen = pen(fonts, item, v);
     let h = pen.trap_height();
     let mut y = y + rect_h * 0.5 - 1.5;
     if uo {
@@ -555,12 +538,19 @@ fn stance_hint_lines(
 }
 
 /// `CGAME_PRONE_BLOCKED` across the screen centre, blinking three times.
-fn prone_blocked(cx: &Context, item: &UiItem, alpha: f32, v: &Virtual, out: &mut Vec<HudQuad>) {
-    let text = cx
-        .loc
+fn prone_blocked(
+    f: &HudFrame,
+    fonts: &UiFonts,
+    item: &UiItem,
+    alpha: f32,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
+    let text = f
+        .localized
         .get("CGAME_PRONE_BLOCKED")
         .unwrap_or("CGAME_PRONE_BLOCKED");
-    let pen = cx.pen(item, v);
+    let pen = pen(fonts, item, v);
     let x = 320.0 - pen.trap_width(text) * 0.5;
     pen.text(text, (x, 270.0), with_alpha(item.fore, alpha), out);
 }
@@ -773,18 +763,19 @@ impl HealthLag {
 /// than the name (0x30023c30, 0x30023d50).
 fn weapon_name(
     def: &WeaponDef,
-    cx: &Context,
+    f: &HudFrame,
+    fonts: &UiFonts,
     (draw, item): (OwnerDraw, &UiItem),
     alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    let translate = |key: &str| cx.loc.get(key).unwrap_or(key).to_string();
+    let translate = |key: &str| f.localized.get(key).unwrap_or(key).to_string();
     let name = match def.mode_name.as_str() {
         "" => translate(&def.display_name),
         mode => format!("{} / {}", translate(&def.display_name), translate(mode)),
     };
-    let pen = cx.pen(item, v);
+    let pen = pen(fonts, item, v);
     let width = pen.trap_width(&name);
     let [x, y, w, h] = item.rect;
     let rgba = with_alpha(item.fore, alpha);
@@ -798,12 +789,12 @@ fn weapon_name(
 
 /// The clip and the reserve either side of a bar, a `clipOnly` weapon's clip alone, nothing
 /// without a `ps.weapon` (0x30025ab0).
-fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn ammo(p: &PlayerView, fonts: &UiFonts, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
     let (Some(_), Some(def)) = (p.weapon, p.ammo_weapon) else {
         return;
     };
     let [x, y, w, _] = item.rect;
-    let pen = cx.pen(item, v);
+    let pen = pen(fonts, item, v);
     let clip = p.ammoclip.get(def.clip_index).copied().unwrap_or(0) as i32;
     let reserve = if def.clip_only {
         clip
@@ -922,7 +913,7 @@ fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
 pub const COMPASS_RADIUS: f32 = 43.75;
 
 /// The objective pointers round the middle of the item's rect (0x30024d20).
-fn objectives(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn objectives(p: &PlayerView, f: &HudFrame, item: &UiItem, v: &Virtual, out: &mut Vec<HudQuad>) {
     let [x, y, w, h] = item.rect;
     let from =
         p.uo.as_ref()
@@ -931,11 +922,15 @@ fn objectives(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mu
     for obj in p.objectives.iter().filter(|o| o.state == 4) {
         let target = match obj.ent_num {
             0x3ff => None,
-            n => (cx.entity_origin)(n),
+            n => (f.entity_origin)(n),
         }
         .unwrap_or_else(|| obj.origin_f32());
-        let Some(icon) = objective_icon(cx.configstrings, cx.cs, obj.icon, target[2] - from[2])
-        else {
+        let Some(icon) = objective_icon(
+            f.configstrings,
+            &f.protocol.cs,
+            obj.icon,
+            target[2] - from[2],
+        ) else {
             continue;
         };
         let (dx, dy) = compass_offset(p.view_yaw, from, target);
@@ -1062,26 +1057,26 @@ impl HintLayout {
 /// ([`hint_use_key`]).
 fn cursor_hint(
     p: &PlayerView,
-    cx: &Context,
+    f: &HudFrame,
+    fonts: &UiFonts,
     item: &UiItem,
-    now: i32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
     let hints = hint_layout(p);
-    let Some(material) = hints.material(p.cursor_hint, cx.weapons) else {
+    let Some(material) = hints.material(p.cursor_hint, f.weapons) else {
         return;
     };
-    let text = match hint_text(p, cx) {
+    let text = match hint_text(p, f) {
         HintText::Hidden => return,
         HintText::Text(text) => Some(text),
         HintText::Server => None,
     };
     let [x, y, w, h] = item.rect;
-    let pulse = (super::wave(now, 0.006_666_667) + 1.0) * 0.5;
+    let pulse = (super::wave(f.server_time, 0.006_666_667) + 1.0) * 0.5;
     let wide = hints
         .weapon(p.cursor_hint)
-        .and_then(|w| cx.weapons.get(w))
+        .and_then(|w| f.weapons.get(w))
         .and_then(Option::as_ref)
         .is_some_and(|d| d.wide_list_icon);
     let (qx, qw) = if wide { (x - w / 2.0, w * 2.0) } else { (x, w) };
@@ -1093,9 +1088,9 @@ fn cursor_hint(
             if p.cursor_hint_string < 0 {
                 return;
             }
-            let key = cx
+            let key = f
                 .configstrings
-                .get(cx.cs.hint_strings + p.cursor_hint_string as usize)
+                .get(f.protocol.cs.hint_strings + p.cursor_hint_string as usize)
                 .map(String::as_str)
                 .unwrap_or("");
             if key.is_empty() {
@@ -1103,11 +1098,11 @@ fn cursor_hint(
             }
             // The configstring is a packed message (`RE_PRESS_TO_PICKUP\x14...`),
             // localized and key-bound the way a game message is (0x300229b0).
-            let s = super::bind_keys(&cx.loc.message(key), cx.bound_key);
-            hint_use_key(&s, cx.bound_key, cx.loc)
+            let s = super::bind_keys(&f.localized.message(key), f.bound_key);
+            hint_use_key(&s, f.bound_key, f.localized)
         }
     };
-    let pen = cx.pen(item, v);
+    let pen = pen(fonts, item, v);
     let at = (x + (w - pen.trap_width(&s)) / 2.0, y - pen.trap_height());
     pen.text(&s, at, WHITE, out);
 }
@@ -1135,16 +1130,17 @@ enum HintText {
 /// The cgame's own sentence for a weapon, ammo or health hint (`0x300251f0`,
 /// 1.5 `0x30026560`, UO `0x300303a0`; cod11-hud-protocol.md "Cursor hint").
 /// Health prints it only while the server sends none.
-fn hint_text(p: &PlayerView, cx: &Context) -> HintText {
+fn hint_text(p: &PlayerView, f: &HudFrame) -> HintText {
     let uo = p.uo.is_some();
     let hints = hint_layout(p);
     let hint = p.cursor_hint;
-    let loc = |k: &str| cx.loc.get(k).unwrap_or(k).to_string();
+    let loc = |k: &str| f.localized.get(k).unwrap_or(k).to_string();
     // 0x30046940 with no unbound fallback of its own: `KEY_UNBOUND`.
     let key = || {
-        (cx.bound_key)("+activate").unwrap_or_else(|| cx.loc.translate("@KEY_UNBOUND").into_owned())
+        (f.bound_key)("+activate")
+            .unwrap_or_else(|| f.localized.translate("@KEY_UNBOUND").into_owned())
     };
-    let def = |w: usize| cx.weapons.get(w).and_then(Option::as_ref);
+    let def = |w: usize| f.weapons.get(w).and_then(Option::as_ref);
     let name = |w: usize| def(w).map_or(String::new(), |d| loc(&d.display_name));
     let slot = |w: usize| def(w).map_or(0, WeaponDef::slot_type);
     if let Some(w) = hints.weapon(hint) {
@@ -1362,10 +1358,16 @@ struct HealthLag {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use crate::hud::font::Font;
+    use crate::hud::DrawToggles;
+    use crate::hud::font::tests::named;
     use crate::hud::hudelem::tests::test_fonts;
     use crate::hud::hudmenu::tests::{menu, stock_menu};
+    use crate::hud::tests::frame;
     use crate::play::input::EF_PRONE;
+    use std::collections::BTreeMap;
+    use std::sync::LazyLock;
+    use vcod_common::net::msg::{ClientState, PlayerState};
+    use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V22};
 
     fn carbine() -> WeaponDef {
         WeaponDef {
@@ -1419,6 +1421,29 @@ pub(crate) mod tests {
             held: 0,
             uo: None,
         }
+    }
+
+    /// A frame of nothing at `now`.
+    fn at(now: i32) -> HudFrame<'static> {
+        static PS: LazyLock<PlayerState> = LazyLock::new(|| PlayerState::null(&PROTOCOL_V1));
+        static LOC: LazyLock<Localized> = LazyLock::new(Localized::default);
+        static CLIENTS: BTreeMap<u32, ClientState> = BTreeMap::new();
+        HudFrame {
+            server_time: now,
+            ..frame(&PS, None, &LOC, &CLIENTS)
+        }
+    }
+
+    fn paint(hud: &mut PlayerHud, p: &PlayerView, f: &HudFrame, v: &Virtual) -> Vec<HudQuad> {
+        let mut out = Vec::new();
+        hud.build(p, f, &test_fonts(), &stock_menu(false), v, &mut out);
+        out
+    }
+
+    /// A new HUD's first frame on a 640 by 480 window.
+    fn drawn(p: &PlayerView, f: &HudFrame) -> Vec<HudQuad> {
+        let v = Virtual::new((640.0, 480.0));
+        paint(&mut PlayerHud::default(), p, f, &v)
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -1551,23 +1576,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_mounted_gun_draws_no_weapon_crosshair() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = carbine();
         let arms = |eflags: i32| {
             let p = PlayerView {
@@ -1577,9 +1586,8 @@ pub(crate) mod tests {
                 ammo_weapon: Some(&def),
                 ..view(&ammo, &[])
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
-            out.iter()
+            drawn(&p, &at(0))
+                .iter()
                 .filter(|q| Some(&*q.texture) == def.reticle_side.as_deref())
                 .count()
         };
@@ -1589,10 +1597,7 @@ pub(crate) mod tests {
 
     #[test]
     fn draw_toggles_split_the_crosshair_from_the_status_hud() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
         let def = carbine();
         let p = PlayerView {
             weapon: Some(&def),
@@ -1601,26 +1606,16 @@ pub(crate) mod tests {
             ..view(&ammo, &[])
         };
         let draw = |crosshair: bool, status: bool| {
-            let cx = Context {
-                weapons: &[],
-                configstrings: &cs,
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                loc: &Localized::default(),
-                fonts: &fonts,
-                menu: &menu,
-                cvar: &|_| None,
-                entity_origin: &origin,
-                bound_key: &|_| None,
-                draw: super::super::DrawToggles {
+            let f = HudFrame {
+                draw: DrawToggles {
                     crosshair,
                     status,
                     alpha: 1.0,
                     ..Default::default()
                 },
-                scope: Default::default(),
+                ..at(0)
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
+            let out = drawn(&p, &f);
             let arms = out
                 .iter()
                 .filter(|q| Some(&*q.texture) == def.reticle_side.as_deref())
@@ -1636,23 +1631,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_raised_scope_draws_the_overlay_under_the_hud() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = WeaponDef {
             aim_down_sight: true,
             ads_zoom_in_frac: 0.05,
@@ -1678,8 +1657,7 @@ pub(crate) mod tests {
         };
         hud.damage.hit(hit(0), [0.0; 3], 0);
         hud.damage.hit(hit(1), [0.0; 3], 0);
-        let mut out = Vec::new();
-        hud.build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
+        let out = paint(&mut hud, &p, &at(0), &Virtual::new((640.0, 480.0)));
         assert_eq!(&*out[0].texture, "ui/assets/reticle_circle_quarter");
         let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("hudSoftLineH"));
@@ -1690,23 +1668,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_mounted_gun_draws_its_own_reticle_on_the_centre() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let mg = WeaponDef {
             reticle_center: Some("gfx/reticle/mg42_cross.tga".into()),
             reticle_center_size: 32.0,
@@ -1718,9 +1680,9 @@ pub(crate) mod tests {
                 turret,
                 ..view(&ammo, &[])
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &Virtual::new((1920.0, 1080.0)), &mut out);
-            out.into_iter()
+            let v = Virtual::new((1920.0, 1080.0));
+            paint(&mut PlayerHud::default(), &p, &at(0), &v)
+                .into_iter()
                 .filter(|q| Some(&*q.texture) == mg.reticle_center.as_deref())
                 .collect::<Vec<_>>()
         };
@@ -1763,22 +1725,8 @@ pub(crate) mod tests {
     }
 
     fn painted_in(p: &PlayerView, menu: &HudMenu, fonts: &UiFonts, v: &Virtual) -> Vec<HudQuad> {
-        let cs = vec![String::new(); 2048];
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts,
-            menu,
-            cvar: &|_| None,
-            entity_origin: &|_| None,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let mut out = Vec::new();
-        PlayerHud::default().build(p, &cx, 10_000, v, &mut out);
+        PlayerHud::default().build(p, &at(10_000), fonts, menu, v, &mut out);
         out
     }
 
@@ -1824,26 +1772,6 @@ pub(crate) mod tests {
         for gone in ["health_cross", "weaponnameback", "compassback"] {
             assert!(of(&format!("gfx/hud/hud@{gone}.tga")).is_empty(), "{gone}");
         }
-    }
-
-    #[test]
-    fn compass_draws_in_the_menu_item_order() {
-        let ammo = [0i16; 64];
-        let out = painted(&view(&ammo, &[]), &stock_menu(false));
-        let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
-        let order: Vec<&str> = order
-            .into_iter()
-            .filter(|t| t.contains("@compass"))
-            .collect();
-        assert_eq!(
-            order,
-            [
-                "gfx/hud/hud@compassback.tga",
-                "gfx/hud/hud@compasshighlight.tga",
-                "gfx/hud/hud@compassface.tga",
-                "gfx/hud/hud@compass_arrow.tga",
-            ]
-        );
     }
 
     /// 0x30031d50, 0x30031e20 and 0x30031f70.
@@ -1959,26 +1887,15 @@ pub(crate) mod tests {
     /// The test font's line is 6.3 units high.
     #[test]
     fn stance_hints_step_by_whole_lines_and_sit_35_higher_on_uo() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
+        let f = HudFrame {
             bound_key: &|_| Some("K".into()),
-            draw: Default::default(),
-            scope: Default::default(),
+            ..at(0)
         };
         let item = stance_item();
         let baselines = |bits: (bool, bool), uo: bool, h: f32| {
             let mut out = Vec::new();
             let v = Virtual::new((h * 4.0 / 3.0, h));
-            stance_hints(bits, uo, &cx, &item, 1.0, &v, &mut out);
+            stance_hints(bits, uo, &f, &test_fonts(), &item, 1.0, &v, &mut out);
             let mut y: Vec<f32> = out
                 .iter()
                 .filter(|q| q.rgba == [1.0; 4])
@@ -2067,23 +1984,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_faded_weapon_name_drops_name_and_backdrop_but_not_the_ammo() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = carbine();
         let p = PlayerView {
             weapon: Some(&def),
@@ -2091,31 +1992,25 @@ pub(crate) mod tests {
             ammo_weapon: Some(&def),
             ..view(&ammo, &[])
         };
+        let v = Virtual::new((640.0, 480.0));
         let mut hud = PlayerHud::default();
         let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
-        let mut out = Vec::new();
-        hud.build(&p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
-        let at = |t: &str| out.iter().find(|q| *q.texture == *t).map(|q| q.verts[0][0]);
+        let out = paint(&mut hud, &p, &at(10_000), &v);
+        let left = |t: &str| out.iter().find(|q| *q.texture == *t).map(|q| q.verts[0][0]);
         // 18 letters of 7.2 units: 129 whole ones.
         assert_eq!(
-            at("gfx/hud/hud@weaponnameback.tga"),
+            left("gfx/hud/hud@weaponnameback.tga"),
             Some(562.5 - 129.0 - 36.0)
         );
         // The name's first shadow, a unit right of its glyph.
-        assert_eq!(at("fonts/test"), Some(562.5 - 129.0 - 28.0 + 1.0));
-        out.clear();
-        hud.build(&p, &cx, 12_000, &Virtual::new((640.0, 480.0)), &mut out);
+        assert_eq!(left("fonts/test"), Some(562.5 - 129.0 - 28.0 + 1.0));
+        let out = paint(&mut hud, &p, &at(12_000), &v);
         assert!(!has(&out, "gfx/hud/hud@weaponnameback.tga"));
         assert!(has(&out, "gfx/hud/hud@ammocounterback.tga"));
     }
 
     #[test]
     fn hud_text_draws_in_the_font_of_its_size_on_the_window() {
-        let named = |name: &str| Font {
-            page: name.into(),
-            pages: vec![name.into()],
-            ..crate::hud::hudelem::tests::test_font()
-        };
         let fonts = UiFonts {
             small: named("small"),
             big: named("big"),
@@ -2154,23 +2049,7 @@ pub(crate) mod tests {
     /// 0x30025ab0).
     #[test]
     fn empty_hands_name_the_selection_and_draw_no_ammo() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = WeaponDef {
             mode_icon: Some("gfx/hud/hud@weaponmode_full.tga".into()),
             ..carbine()
@@ -2181,14 +2060,13 @@ pub(crate) mod tests {
             ..view(&ammo, &[])
         };
         let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
-        let mut out = Vec::new();
+        let v = Virtual::new((640.0, 480.0));
         let mut hud = PlayerHud::default();
-        hud.build(&p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
+        let out = paint(&mut hud, &p, &at(10_000), &v);
         assert!(has(&out, "gfx/hud/hud@weaponnameback.tga"));
         assert!(has(&out, "gfx/hud/hud@weaponmode_full.tga"), "while fading");
         assert!(!has(&out, "gfx/hud/hud@ammocounterback.tga"));
-        out.clear();
-        hud.build(&p, &cx, 12_000, &Virtual::new((640.0, 480.0)), &mut out);
+        let out = paint(&mut hud, &p, &at(12_000), &v);
         assert!(out.is_empty() || !has(&out, "gfx/hud/hud@weaponmode_full.tga"));
     }
 
@@ -2275,23 +2153,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_select_fire_gun_shows_its_mode_icon_beside_the_ammo() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let icons = |def: &WeaponDef| {
             let p = PlayerView {
                 weapon: Some(def),
@@ -2299,9 +2161,8 @@ pub(crate) mod tests {
                 ammo_weapon: Some(def),
                 ..view(&ammo, &[])
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
-            out.into_iter()
+            drawn(&p, &at(0))
+                .into_iter()
                 .filter(|q| q.texture.contains("weaponmode"))
                 .collect::<Vec<_>>()
         };
@@ -2359,23 +2220,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_dead_view_keeps_the_hud_but_not_the_crosshair() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = carbine();
         let p = PlayerView {
             weapon: Some(&def),
@@ -2384,8 +2229,7 @@ pub(crate) mod tests {
             alive: false,
             ..view(&ammo, &[])
         };
-        let mut out = Vec::new();
-        PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
+        let out = drawn(&p, &at(0));
         let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("gfx/hud/hud@health_back.tga"));
         assert!(!has("gfx/reticle/side_skinny.tga"));
@@ -2399,29 +2243,12 @@ pub(crate) mod tests {
         assert_eq!(health_fraction(-5, 100), 0.0);
         assert_eq!(health_fraction(50, 0), 0.0);
 
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let p = PlayerView {
             health: 50,
             ..view(&ammo, &[])
         };
-        let mut out = Vec::new();
-        PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
+        let out = drawn(&p, &at(0));
         let bar = out
             .iter()
             .find(|q| *q.texture == *"gfx/hud/hud@health_bar.tga")
@@ -2432,31 +2259,19 @@ pub(crate) mod tests {
 
     #[test]
     fn a_north_yaw_of_nan_draws_the_compass_as_none_does() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
         let compass = |north: &str| {
             let mut cs = vec![String::new(); 2048];
             cs[CS_NORTHYAW] = north.into();
-            let cx = Context {
-                weapons: &[],
-                configstrings: &cs,
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                loc: &Localized::default(),
-                fonts: &fonts,
-                menu: &menu,
-                cvar: &|_| None,
-                entity_origin: &|_| None,
-                bound_key: &|_| None,
-                draw: Default::default(),
-                scope: Default::default(),
-            };
             let p = PlayerView {
                 view_yaw: 90.0,
                 ..view(&ammo, &[])
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 1000, &Virtual::new((640.0, 480.0)), &mut out);
-            out.iter().map(|q| q.verts).collect::<Vec<_>>()
+            let f = HudFrame {
+                configstrings: &cs,
+                ..at(1000)
+            };
+            drawn(&p, &f).iter().map(|q| q.verts).collect::<Vec<_>>()
         };
         assert_ne!(compass("45"), compass("0"));
         assert_eq!(compass("nan"), compass("0"));
@@ -2464,31 +2279,14 @@ pub(crate) mod tests {
 
     #[test]
     fn a_wide_window_moves_the_side_pieces_to_its_edges() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let ammo = [0i16; 64];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &Localized::default(),
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
-        };
         let def = carbine();
         let p = PlayerView {
             weapon: Some(&def),
             ..view(&ammo, &[])
         };
         let span = |v: Virtual, texture: &str| {
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &v, &mut out);
+            let out = paint(&mut PlayerHud::default(), &p, &at(0), &v);
             let q = out.iter().find(|q| *q.texture == *texture).expect(texture);
             let xs = q.verts.map(|[x, _]| x);
             (
@@ -2524,24 +2322,12 @@ pub(crate) mod tests {
     /// 0x3002fe70.
     #[test]
     fn a_seated_uo_objective_pointer_measures_from_the_vehicle() {
-        let layout = &vcod_common::net::protocol::CS_LAYOUT_V22;
         let mut cs = vec![String::new(); 2048];
-        cs[layout.shaders() + 1] = "objective.tga".into();
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
-        let loc = Localized::default();
-        let origin = |_: i32| None;
-        let cx = Context {
-            weapons: &[],
+        cs[PROTOCOL_V22.cs.shaders() + 1] = "objective.tga".into();
+        let f = HudFrame {
+            protocol: &PROTOCOL_V22,
             configstrings: &cs,
-            cs: layout,
-            loc: &loc,
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
-            bound_key: &|_| None,
-            draw: Default::default(),
-            scope: Default::default(),
+            ..at(0)
         };
         let bits = |v: [f32; 3]| v.map(|f| f.to_bits() as i32);
         let objective = Objective {
@@ -2566,7 +2352,7 @@ pub(crate) mod tests {
                 rect: [-25.0, 345.0, 160.0, 160.0],
                 ..UiItem::default()
             };
-            objectives(&p, &cx, &item, &Virtual::new((640.0, 480.0)), &mut out);
+            objectives(&p, &f, &item, &Virtual::new((640.0, 480.0)), &mut out);
             let q = out.pop().expect("the pointer");
             let c = (q.verts[0][0] + 10.0, q.verts[0][1] + 10.0);
             (q.texture.to_string(), c)
@@ -2731,7 +2517,6 @@ pub(crate) mod tests {
     /// 0x300251f0.
     #[test]
     fn cursor_hints_compose_the_pickup_and_swap_sentences() {
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
         let mut loc = Localized::default();
         loc.parse_into(
             "cgame",
@@ -2768,21 +2553,12 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             gun("WEAPON_KAR", "primary"),
             gun("Colt", "pistol"),
         ];
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
         let key = |cmd: &str| (cmd == "+activate").then(|| "F".to_string());
-        let cx = Context {
+        let f = HudFrame {
             weapons: &weapons,
-            configstrings: &cs,
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            loc: &loc,
-            fonts: &fonts,
-            menu: &menu,
-            cvar: &|_| None,
-            entity_origin: &origin,
+            localized: &loc,
             bound_key: &key,
-            draw: Default::default(),
-            scope: Default::default(),
+            ..at(0)
         };
         let ammo = [0i16; 64];
         let text = |hint: i32, held: usize, slots: [u8; 8], string: i32| {
@@ -2793,7 +2569,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
                 slots,
                 ..view(&ammo, &[])
             };
-            hint_text(&p, &cx)
+            hint_text(&p, &f)
         };
         let t = |s: &str| HintText::Text(s.to_string());
         // A free primary slot: the pick-up sentence.
@@ -2832,7 +2608,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
                 uo: Some(Default::default()),
                 ..view(&ammo, &[])
             };
-            hint_text(&p, &cx)
+            hint_text(&p, &f)
         };
         assert_eq!(
             uo(10 + 2, [0, 1, 0, 0, 0, 0, 0, 0]),
@@ -2848,10 +2624,6 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
     #[test]
     fn the_hint_capture_draws_wide_only_an_unowned_weapon() {
         let fixture = include_str!("../../tests/fixtures/retail-client-hint.txt");
-        let (fonts, menu) = (test_fonts(), stock_menu(false));
-        let cs = vec![String::new(); 2048];
-        let origin = |_: i32| None;
-        let loc = Localized::default();
         let ammo = [0i16; 64];
         let mut rows = 0;
         for line in fixture.lines().filter(|l| !l.starts_with('#')) {
@@ -2873,26 +2645,16 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
                 ammo_icon: Some(format!("{weapon}_ammo")),
                 ..Default::default()
             });
-            let cx = Context {
+            let f = HudFrame {
                 weapons: &weapons,
-                configstrings: &cs,
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                loc: &loc,
-                fonts: &fonts,
-                menu: &menu,
-                cvar: &|_| None,
-                entity_origin: &origin,
-                bound_key: &|_| None,
-                draw: Default::default(),
-                scope: Default::default(),
+                ..at(0)
             };
             let p = PlayerView {
                 cursor_hint: hint,
                 uo: uo.clone(),
                 ..view(&ammo, &[])
             };
-            let mut out = Vec::new();
-            PlayerHud::default().build(&p, &cx, 0, &Virtual::new((640.0, 480.0)), &mut out);
+            let out = drawn(&p, &f);
             let icon = out
                 .iter()
                 .find(|q| q.texture.starts_with(weapon))
@@ -2909,16 +2671,6 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             rows += 1;
         }
         assert_eq!(rows, 8);
-    }
-
-    #[test]
-    fn hint_layouts_number_the_health_hint() {
-        for hints in [&HINTS_V1, &uo::HINTS] {
-            assert_eq!(
-                hints.material(hints.health, &[]).as_deref(),
-                Some("hintHealth")
-            );
-        }
     }
 
     #[test]

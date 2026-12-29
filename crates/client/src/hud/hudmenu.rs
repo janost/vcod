@@ -176,6 +176,8 @@ fn menu_files(text: &str) -> Vec<String> {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::hud::font::tests::named;
+    use crate::hud::hudelem::tests::test_fonts;
     use vcod_common::pk3::Pk3Fs;
 
     /// The owner draws at the rects of 1.1's stock file, or of UO's.
@@ -313,10 +315,10 @@ pub(crate) mod tests {
 
     #[test]
     fn draws_a_cvar_banner_once_the_server_sets_it() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
+        let fonts = UiFonts {
+            console: named("console"),
+            ..test_fonts()
         };
-        let fonts = UiFonts::load(&fs).unwrap();
         let mut over = Pk3Fs::empty();
         over.overlay("ui_mp/hud.menu", HUD.as_bytes().to_vec());
         let h = HudMenu::load(&over);
