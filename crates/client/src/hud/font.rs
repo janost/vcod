@@ -258,19 +258,27 @@ impl UiFonts {
     /// The font the UI module picks for `slot` drawn at retail text `scale`
     /// on a screen `screen_h` pixels tall, read against its height over 480.
     pub fn pick(&self, slot: Slot, scale: f32, screen_h: f32) -> &Font {
-        let scale = match self.whole_hundredths {
-            true => (scale * 100.0) as i32 as f32 * 0.01,
-            false => scale,
+        let s = match self.whole_hundredths {
+            // Floats multiplied as the x87 does: 20 hundredths at 600 lines land a hair over
+            // `ui_smallFont` (ui_mp_x86.dll 0x40007782, 0x4000d355, 0x40007a04).
+            true => {
+                let hundredths = (f64::from(scale) * 100.0).trunc();
+                let scale = (hundredths * f64::from(0.01_f32)) as f32;
+                let yscale = (f64::from(screen_h) * f64::from(1.0_f32 / 480.0)) as f32;
+                f64::from(scale) * f64::from(yscale)
+            }
+            false => f64::from(scale * (screen_h / 480.0)),
         };
-        let s = scale * (screen_h / 480.0);
+        let [small, big, extra_big] =
+            [UI_SMALL_FONT, UI_BIG_FONT, UI_EXTRA_BIG_FONT].map(f64::from);
         match slot {
             Slot::SmallFixed => &self.console,
-            Slot::BigFixed if s <= UI_SMALL_FONT => &self.small,
-            Slot::BigFixed if s < UI_BIG_FONT => &self.normal,
+            Slot::BigFixed if s <= small => &self.small,
+            Slot::BigFixed if s < big => &self.normal,
             Slot::BigFixed => &self.bold,
-            Slot::Default if s <= UI_SMALL_FONT => &self.small,
-            Slot::Default if s >= UI_EXTRA_BIG_FONT => &self.extra_big,
-            Slot::Default if s >= UI_BIG_FONT => &self.big,
+            Slot::Default if s <= small => &self.small,
+            Slot::Default if s >= extra_big => &self.extra_big,
+            Slot::Default if s >= big => &self.big,
             Slot::Default => &self.normal,
         }
     }

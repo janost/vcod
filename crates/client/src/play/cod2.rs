@@ -35,7 +35,7 @@ use crate::play::clock::ServerClock;
 use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
-use crate::play::cod2_input::{self, Binds, Cod2Input};
+use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
@@ -1346,6 +1346,17 @@ impl Cod2Session {
         while self.sent.len() > KEPT_CMDS {
             self.sent.pop_front();
         }
+    }
+
+    /// Whether one of the newest two cmds has a stance button (`CG_CheckTimedMenus`,
+    /// `CoD2MP_s.exe` 0x4ca400).
+    pub fn stance_button(&self) -> bool {
+        const STANCE: i32 = bit::PRONE | bit::CROUCH | bit::STANCE_HELD;
+        self.sent
+            .iter()
+            .rev()
+            .take(2)
+            .any(|c| c.buttons & STANCE != 0)
     }
 
     /// Queues a cmd looking along `view` (pitch down-positive, yaw, degrees; `None` holds the
@@ -3117,6 +3128,25 @@ pub(crate) mod tests {
         assert_eq!(packet_cmds(3, &dup, 4), 4, "only what is kept");
         dup[0] = 40;
         assert_eq!(packet_cmds(3, &dup, 128), 32);
+    }
+
+    /// `CG_CheckTimedMenus` compares the newest two cmds.
+    #[test]
+    fn a_stance_button_counts_in_the_newest_two_cmds() {
+        use crate::play::input::Stance;
+        let mut s = session(None);
+        s.view.snap = Some(snapshot(0, 0));
+        let cmd = |s: &mut Cod2Session, stance: Stance| {
+            s.input.keys.stance = stance;
+            let c = s.play_cmd(1000, [0.0; 2]);
+            s.keep(c);
+            s.stance_button()
+        };
+        assert!(!cmd(&mut s, Stance::Stand));
+        assert!(cmd(&mut s, Stance::Crouch));
+        assert!(cmd(&mut s, Stance::Stand), "the change back");
+        assert!(!cmd(&mut s, Stance::Stand));
+        assert!(cmd(&mut s, Stance::Prone));
     }
 
     #[test]

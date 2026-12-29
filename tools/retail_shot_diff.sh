@@ -1,33 +1,36 @@
 #!/usr/bin/env bash
-# Shoots one frame of a CoD1, UO or CoD2 demo in the retail client of its build (under
+# Shoots one frame of a CoD1, UO, CoD2 or CoD4 demo in the retail client of its build (under
 # Wine, through tools/cod4_wine/run.sh) and in vcod, windowed at the same size,
 # and diffs the two TGAs with tools/shot_diff.py, for each spot named.
 # docs/dev/retail.md, "Retail screenshot diffs".
 #
 #   COD_DIR        the build's paks (absolute): the 1.1 install, 1.5's main/, or
-#                  UO's uo/ beside it. cod2: COD2_DIR, the 1.3 install
+#                  UO's uo/ beside it. cod2: COD2_DIR, the 1.3 install;
+#                  cod4: COD4_DIR, the 1.7 install
 #   COD_EXE_DIR    the install with the client's exe and DLLs (default COD_DIR)
 #   COD1_WINE_DIR  run.sh's state (1.5: COD15_WINE_DIR, uo: CODUO_WINE_DIR,
-#                  cod2: COD2_WINE_DIR; default
-#                  <repo>/tmp/{cod1,cod15,coduo,cod2}_wine). Its root/ is
+#                  cod2: COD2_WINE_DIR, cod4: COD4_WINE_DIR; default
+#                  <repo>/tmp/{cod1,cod15,coduo,cod2,cod4}_wine). Its root/ is
 #                  also vcod's install for the run, so both read the same paks
 #                  and demo and write their shots to the same screenshots/
 #   MODE           r_mode and the matching vcod window (default "4 800x600",
-#                  cod2 "800x600 800x600")
+#                  cod2 and cod4 "800x600 800x600")
 #   CVARS          more `+set name value` pairs for both clients, e.g.
 #                  "r_intensity 1.5" (default none)
 #   OUT            where each spot's folder lands (default
 #                  <repo>/tmp/shot_diff/<build>)
 #   VCOD           the vcod binary (default <repo>/target/debug/vcod)
 #
-#   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2] [fp] [spot | demo file]... [shot_diff.py options...]
+#   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot | demo file]... [shot_diff.py options...]
 #     e.g. COD_DIR=/abs/CoD11 tools/retail_shot_diff.sh harbor_water
 # A spot is a demo of the build (.dm_1, .dm_2, .dm_3) in
 # crates/common/tests/fixtures/shots/, for cod2 (.dm_1) in
-# crates/cod2/tests/fixtures/shots/, or on 1.1 carentan_trees, the net fixture
+# crates/cod2/tests/fixtures/shots/, for cod4 (.dm_1) in
+# crates/cod4/tests/fixtures/shots/, or on 1.1 carentan_trees, the net fixture
 # demo.dm_1; none named runs them all. With fp the spots are a playing client's, in
-# shots/fp/, and the HUD is compared too. Both clients hold the demo's first frame
-# under cl_freezeDemo 1.
+# shots/fp/, and the HUD is compared too (not on cod4 yet). Both clients hold the
+# demo's first frame under cl_freezeDemo 1. On CoD4 neither draws its effects, which
+# start at random, nor its HUD.
 #
 # Prints a line a spot: the verdict, the share of blocks off, each shot's mean
 # colour (A is retail, B vcod). OUT/<spot>/ gets retail.tga, vcod.tga, side.png
@@ -38,7 +41,7 @@ HERE=$(cd "$(dirname "$0")" && pwd)
 REPO=$(cd "$HERE/.." && pwd)
 . "$REPO/tools/lib.sh"
 BUILD=1.1
-[[ ${1:-} == 1.[15] || ${1:-} == uo || ${1:-} == cod2 ]] && { BUILD=$1; shift; }
+[[ ${1:-} == 1.[15] || ${1:-} == uo || ${1:-} == cod[24] ]] && { BUILD=$1; shift; }
 SRC=${COD_DIR:-} FIX=$REPO/crates/common/tests/fixtures
 # the spectator HUD, which differs from retail's
 MASKS=(--mask "270,0,530,70" --mask "280,505,560,600")
@@ -51,11 +54,17 @@ cod2)
 	SRC=${COD2_DIR:-} FIX=$REPO/crates/cod2/tests/fixtures MODE=${MODE:-800x600 800x600}
 	MASKS=(--mask "0,0,110,40" --mask "280,500,560,600")
 	;;
+cod4)
+	WG=cod4 N=1 STATE=COD4_WINE_DIR G=main GARGS=(--game cod4)
+	SRC=${COD4_DIR:-} FIX=$REPO/crates/cod4/tests/fixtures MODE=${MODE:-800x600 800x600}
+	MASKS=()
+	export VCOD_SCENE_ONLY=1
+	;;
 esac
 # first person: a playing client's demos, with the whole HUD
 SHOTDIR=$FIX/shots
 [[ ${1:-} == fp ]] && { shift; SHOTDIR=$FIX/shots/fp MASKS=(); }
-[[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR) must name the build's paks, absolute" >&2; exit 2; }
+[[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR, cod4: COD4_DIR) must name the build's paks, absolute" >&2; exit 2; }
 W=${!STATE:-$REPO/tmp/$([[ $BUILD == uo ]] && echo coduo || echo $WG)_wine}
 export "$STATE=$W"
 SHOTS=$W/root/$G/screenshots
@@ -82,10 +91,10 @@ if [[ ${1:-} == --vcod-inner ]]; then
 fi
 
 need unshare dbus-run-session kwin_wayland python3
-[[ $BUILD == cod2 ]] && need magick import xprop
+[[ $BUILD == cod[24] ]] && need magick import xprop
 need_built "$VCOD" "cargo build -p vcod --bin vcod"
 SPOTS=() DEMO_OF=() STOCK=("$SHOTDIR"/*.dm_"$N")
-mkdir -p "$OUT"
+mkdir -p "$OUT" "$SHOTS"
 if [[ $BUILD == 1.1 && $SHOTDIR == "$FIX/shots" ]]; then
 	TREES=$OUT/carentan_trees.dm_1
 	cp "$FIX/net/demo.dm_1" "$TREES" || exit 2
@@ -113,18 +122,29 @@ for ((i = 0; i + 1 < ${#CV[@]}; i += 2)); do SETS+=(+set "${CV[i]}" "${CV[i + 1]
 retail_shot() {
 	local run=("$HERE/cod4_wine/run.sh" +set r_mode "$RMODE" +set r_gamma 1)
 	export WINE_GAME=$WG SECS=${SECS:-150} DEMOS=$2
-	if [[ $BUILD != cod2 ]]; then
+	case $BUILD in
+	cod2)
+		# wined3d gives the client's own screenshot a black front buffer, so its log line only
+		# says when to grab the window. The sets are what configure_mp.csv gives a current card;
+		# Wine's GTX 470 matches its GeForce 4 row.
+		UNTIL='Wrote screenshots/shotdiff_retail' SHOTS=1 "${run[@]}" +set r_aaSamples 1 +set r_glow 1 \
+			+set r_zFeather 1 +set r_distortion 1 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
+			+wait 250 +screenshot shotdiff_retail
+		;;
+	cod4)
+		# 1.7's waits run out during the load, so its first frame's log line is the mark. The
+		# pointers are fx_draw's and cg_draw2D's.
+		UNTIL='dvar set cl_ingame 1' SETTLE=${SETTLE:-40} SHOTS=1 DVARS_OFF='110ceac 74a8bc' SECS=300 \
+			"${run[@]}" +set r_aaSamples 1 "${SETS[@]}" +set cl_timeout 1800 \
+			+set cl_connectTimeout 1800 +set cl_freezeDemo 1 +demo "$1"
+		;;
+	*)
 		# UO's first start under Wine picks r_picmip 1, half the texture size
 		"${run[@]}" +set r_picmip 0 +set r_picmip2 0 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
 			+wait 250 +wait 250 +wait 250 +wait 250 +screenshot shotdiff_retail +wait 50 +quit
 		return
-	fi
-	# wined3d gives the client's own screenshot a black front buffer, so its log line only
-	# says when to grab the window. The sets are what configure_mp.csv gives a current card;
-	# Wine's GTX 470 matches its GeForce 4 row.
-	UNTIL='Wrote screenshots/shotdiff_retail' SHOTS=1 "${run[@]}" +set r_aaSamples 1 +set r_glow 1 \
-		+set r_zFeather 1 +set r_distortion 1 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
-		+wait 250 +screenshot shotdiff_retail
+		;;
+	esac
 	rm -f "$SHOTS/shotdiff_retail.tga"
 	magick "$W/run/shots/window-0.png" -crop "$SIZE+0+0" +repage -type TrueColor -compress none \
 		"$SHOTS/shotdiff_retail.tga"
@@ -135,7 +155,9 @@ for i in "${!SPOTS[@]}"; do
 	mkdir -p "$OUT/$s"
 	# the configs too: both clients archive CVARS there, for the next run to read
 	rm -f "$SHOTS/shotdiff_retail.tga" "$SHOTS/shotdiff_vcod.tga" "$W/root/$G"/{config,uoconfig,vcod}_mp.cfg \
-		"$W/root/$G/players/vcod/config_mp.cfg"
+		"$W/root/$G/players/vcod/config_mp.cfg" "$W/root/players/profiles/vcod"/{config,vcod}_mp.cfg
+	# retail reads a CoD4 demo off its mod folder, vcod off main/
+	[[ $BUILD == cod4 ]] && mkdir -p "$W/root/$G/demos" && cp "${DEMO_OF[i]}" "$W/root/$G/demos/"
 	retail_shot "$s" "${DEMO_OF[i]}" > "$OUT/$s/retail.log" 2>&1
 	cp "$W/run/console_mp.log" "$OUT/$s/retail_console.log" 2> /dev/null
 	mv -f "$SHOTS/shotdiff_retail.tga" "$OUT/$s/retail.tga" 2> /dev/null

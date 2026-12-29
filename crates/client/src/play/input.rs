@@ -808,6 +808,8 @@ pub struct PlayInput {
     /// Retail's `cg_weaponSelect` (`0x301cbb0c`). The playerstate never moves it, so the ladder's
     /// empty hands and a mounted gun keep it (docs/research/cod11-combat.md, 9.8).
     selected: u8,
+    /// The selection [`PlayInput::update_select`] last read, which the frame draws.
+    drawn_select: u8,
     /// The `Held::spawn` the selection was last reset for; `None` until the
     /// first snapshot of a gamestate.
     spawn: Option<(i32, i32)>,
@@ -953,9 +955,20 @@ impl PlayInput {
         self.mouse_rest[0] = 0.0;
     }
 
-    /// `cg_weaponSelect`, also the weapon the HUD names and counts the ammo of.
+    /// `cg_weaponSelect`.
     pub fn selected(&self) -> u8 {
         self.selected
+    }
+
+    /// `CG_UpdateCvars` at the head of a frame (0x30033980): a bind's select is in, one the frame's
+    /// own snapshot makes (`CG_Respawn`, the `a` command, a pickup) draws from the next frame on.
+    pub fn update_select(&mut self) {
+        self.drawn_select = self.selected;
+    }
+
+    /// The selection the HUD names, counts the ammo of and grows the strip's icon for.
+    pub fn drawn_select(&self) -> u8 {
+        self.drawn_select
     }
 
     /// A new `(clientNum, stats[5])` is the cgame's respawn reset (0x30028a70): the playerstate's
@@ -1565,6 +1578,21 @@ mod tests {
         assert_eq!(i.selected(), 0);
         i.server_select("junk");
         assert_eq!(i.selected(), 0);
+    }
+
+    /// The vmCvar of `cg_weaponSelect` is read ahead of the snapshots.
+    #[test]
+    fn a_snapshots_select_draws_a_frame_after_a_binds() {
+        let mut i = PlayInput::default();
+        i.update_select();
+        i.sync(&held(10));
+        assert_eq!((i.selected(), i.drawn_select()), (10, 0), "a spawn");
+        i.update_select();
+        i.server_select("11");
+        assert_eq!(i.drawn_select(), 10, "the a command");
+        press(&mut i, Action::Slot(3));
+        i.update_select();
+        assert_eq!(i.drawn_select(), 3, "a bind runs before the frame");
     }
 
     /// 0x30037f20.
