@@ -19,7 +19,8 @@ Front end:
   most once a second; a server whose `getinfo` names another protocol is
   dropped. Favorites and the last Internet list live in `servercache.dat`
   beside `CoDMP.exe`, retail's file, so Internet opens on the last list
-  until a refresh.
+  until a refresh. A file vcod cannot read, or that is damaged or another
+  game's, stays as it is, and you are told that favourites are not saved.
 - The browser pings, filters (game type too), shows each source's last
   refresh, sorts by column as retail does, joins on double-click, and runs
   the stock password, server info, filter and favourite popups.
