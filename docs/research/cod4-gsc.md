@@ -3799,6 +3799,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - `G_EntLinkTo` on a client sets `pm_type` 1 (8 dead), `G_EntUnlink` 0
   (7); `ClientEndFrame` writes 1 or 0 by `tagInfo`, 8 or 7 for the dead.
   INFERRED. Trap: an end frame writing 0 every frame hides the link.
+- `setOrigin`, `linkTo` and `unlink` leave `ps.velocity` to the next cmd's
+  pmove, whose linked arm zeroes it. VERIFIED, live on `cod4_lnxded` (mp_crash,
+  a test client pushed to (-229.9, 0, -11.0) by `finishPlayerDamage`):
+  `getVelocity` reads the same after each call and in the frames after it.
 - `PmoveSingle`'s linked arm ends in `PM_Weapon`, so the briefcase comes
   up under the link. INFERRED. `vcod_cod4::pmove`'s `LINKED_STEPS` end in
   `Weapon`; without it the planter's weapon never changes.

@@ -1529,6 +1529,14 @@ VERIFIED (the calls), who links a client:
 | the gunner's placement | 0x810aa50 | links |
 | `G_AntiLagRewindClientPos`, `G_AntiLag_RestoreClientPos` | 0x811fc76, 0x811fdec | unlink and link each rewound client, in slot order |
 
+**His velocity.** `setOrigin` writes `ps.origin`, the teleport bit and the
+entity state, `linkTo` and `unlink` (0x811181a, 0x8111a30) the link record and,
+let go, the view. None writes `ps.velocity`: the linked arm of the next cmd's
+pmove zeroes it. VERIFIED (the decompile). Live (`bodies/toujane-bodies.txt`), a
+blow along (-1, 0, 0.3) and then, in the same thread, a `setOrigin` 60 up or a
+`linkTo` with an `unlink` behind it: he flies on at (-229.9, 0, 69.0) either
+way. VERIFIED, the capture. vcod: `Cod2Level::apply_sim_ops`, `apply_link_ops`.
+
 **The box.** `ClientThink_real` copies `pm.mins` and `pm.maxs` into `r.mins`
 and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
 crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a

@@ -24,6 +24,9 @@
 // move, so nobody is pushed: 1 over the floor, 30 over it, and half a unit into
 // his head with `setOrigin` holding him 60 up. Then that sinks him 5, 20, 40
 // and 90 into the floor.
+//
+// Last a blow throws him and the same thread moves him: `setOrigin` 60 up, and
+// `linkTo` with an `unlink` behind it.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -113,6 +116,8 @@ playerConnect()
 	self inside(undefined, 20);
 	self inside(undefined, 40);
 	self inside(undefined, 90);
+	self moved(0);
+	self moved(1);
 	logPrint("PROBE done " + getTime() + "\n");
 }
 
@@ -170,6 +175,23 @@ inside(under, sunk)
 	// Away before he is back, or he holds it up.
 	slab(-200, 1);
 	wait 0.4;
+	self life();
+}
+
+moved(linked)
+{
+	slab(-200, 1);
+	wait 1;
+	self.health = 10000;
+	self finishPlayerDamage(self, self, 5000, 0, "MOD_RIFLE_BULLET", "kar98k_mp", self.origin, (-1, 0, 0.3), "none", 0);
+	if(linked)
+	{
+		self linkTo(level.hurt);
+		self unlink();
+	}
+	else
+		self setOrigin(self.origin + (0, 0, 60));
+	wait 1;
 	self life();
 }
 

@@ -2,7 +2,7 @@
 //! replayed through `Cod2Level`: a man under a turned `trigger_radius` and under a turned brush
 //! trigger, then four deaths, each thrown under a brush model that stops some boxes and not
 //! others, then six by a single blow, then two whose callback waits before it clones, then seven
-//! that start in solid.
+//! that start in solid, and last a man thrown and moved by `setOrigin` and by `linkTo`.
 
 use vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
 
