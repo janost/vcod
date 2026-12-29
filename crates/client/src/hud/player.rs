@@ -22,6 +22,7 @@ use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
 use vcod_common::rng::MsvcRand;
 use vcod_common::ui_menu::UiItem;
 use vcod_common::weapon::{SightDirection, WeaponDef};
+use vcod_common::x87::{angle_normalize360_short, angle_subtract};
 
 pub use vcod_common::net::protocol::CS_NORTHYAW;
 use vcod_common::net::protocol::CsLayout;
@@ -639,25 +640,6 @@ fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
     (now - start < total).then_some(if left < 100 { left as f32 * 0.01 } else { 1.0 })
 }
 
-/// `ANGLE2SHORT` then `SHORT2ANGLE`: the angle wrapped into 0..360 on a
-/// 1/65536 turn grid, truncated as the cgame's `_ftol` does.
-fn angle_mod(a: f32) -> f32 {
-    let short = (f64::from(a) * f64::from(65536.0f32 / 360.0)) as i32 & 0xffff;
-    short as f32 * (360.0 / 65536.0)
-}
-
-/// `a - b` in -180..180.
-fn angle_sub(a: f32, b: f32) -> f32 {
-    let mut d = vcod_common::fguard::turns(a - b);
-    while d > 180.0 {
-        d -= 360.0;
-    }
-    while d < -180.0 {
-        d += 360.0;
-    }
-    d
-}
-
 /// The compass face's spring (0x30019bd0): the drawn yaw chases the view's
 /// in 5 ms steps, pulled at 1000 deg/s/s, damped at 2/s and at a further
 /// 3.5/s while it swings away. More than 500 ms since the last step snaps it.
@@ -672,7 +654,7 @@ pub struct CompassSpring {
 impl CompassSpring {
     /// The face's yaw for a view yaw less `northyaw` of `target`.
     pub fn step(&mut self, target: f32, now: i32) -> f32 {
-        let target = angle_mod(target);
+        let target = angle_normalize360_short(target);
         let elapsed = now - self.last;
         if self.last > now || elapsed > 500 {
             self.last = now;
@@ -681,7 +663,7 @@ impl CompassSpring {
             return self.yaw;
         }
         self.last = now;
-        let mut delta = angle_sub(self.yaw, target);
+        let mut delta = angle_subtract(self.yaw, target);
         let mut left = elapsed;
         while left > 0 {
             let ms = left.min(5);
@@ -692,7 +674,7 @@ impl CompassSpring {
                 self.yaw = target;
                 return target;
             }
-            delta = angle_mod(self.speed * dt + delta);
+            delta = angle_normalize360_short(self.speed * dt + delta);
             if delta > 180.0 {
                 delta -= 360.0;
             }
@@ -724,7 +706,7 @@ impl CompassSpring {
             }
             self.speed = fguard::clamp(self.speed, -30000.0, 30000.0);
         }
-        self.yaw = angle_mod(delta + target);
+        self.yaw = angle_normalize360_short(delta + target);
         self.yaw
     }
 }
@@ -1283,7 +1265,7 @@ impl DamageIndicators {
             .expect("eight slots");
         let yaw = fb.yaw as f32 / 255.0 * 360.0;
         let jitter = (self.seed.unit() - 0.5) * 20.0;
-        self.slots[slot] = Some((now, angle_mod(jitter + yaw)));
+        self.slots[slot] = Some((now, angle_normalize360_short(jitter + yaw)));
         true
     }
 
@@ -2218,18 +2200,18 @@ pub(crate) mod tests {
         // A 90-degree turn: the face lags, then overshoots, then settles.
         let mut yaws = Vec::new();
         for t in (10_016..=14_000).step_by(16) {
-            yaws.push(angle_sub(s.step(90.0, t), 0.0));
+            yaws.push(angle_subtract(s.step(90.0, t), 0.0));
         }
         assert!(yaws[0] < 1.0, "lags the view: {}", yaws[0]);
         let peak = yaws.iter().copied().fold(f32::MIN, f32::max);
         assert!(peak > 90.5, "overshoots: {peak}");
         assert_eq!(
             *yaws.last().unwrap(),
-            angle_mod(90.0),
+            angle_normalize360_short(90.0),
             "settles on the view"
         );
         // A gap over 500 ms snaps it.
-        assert_eq!(s.step(200.0, 14_600), angle_mod(200.0));
+        assert_eq!(s.step(200.0, 14_600), angle_normalize360_short(200.0));
         // Within the window, a split frame steps as one: 5 ms at a time.
         let mut a = CompassSpring::default();
         let mut b = CompassSpring::default();
