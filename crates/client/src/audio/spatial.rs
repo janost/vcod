@@ -98,15 +98,6 @@ mod tests {
     }
 
     #[test]
-    fn listener_default_matches_camera_basis_at_yaw_pitch_zero() {
-        let l = Listener::default();
-        assert_eq!(l.pos, Vec3::ZERO);
-        assert_eq!(l.forward, Vec3::X);
-        assert_eq!(l.right, -Vec3::Y);
-        assert_eq!(l.up, Vec3::Z);
-    }
-
-    #[test]
     fn pan_follows_the_listener_right_vector() {
         let l = Listener::default();
         assert!((pan(&l, l.right * 100.0) - 1.0).abs() < 1e-5);

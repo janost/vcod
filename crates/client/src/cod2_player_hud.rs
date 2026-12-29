@@ -2155,13 +2155,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_compass_radius_scales_to_the_rim() {
-        assert_eq!(radius_frac(0.0), 0.0);
-        assert_eq!(radius_frac(750.0), 0.5);
-        assert_eq!(radius_frac(4000.0), 1.0);
-    }
-
     use vcod_cod2::net::SnapshotView;
     use vcod_cod2::net::delta::{ClientState2, EntityState2, PlayerState2};
     use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};

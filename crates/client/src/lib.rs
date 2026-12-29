@@ -27,6 +27,8 @@ mod cod4_fly;
 mod cod4_front;
 mod cod4_fx;
 mod cod4_hud;
+#[cfg(test)]
+mod cod4_light_tests;
 mod cod4_loading;
 mod cod4_look;
 mod cod4_menu;
