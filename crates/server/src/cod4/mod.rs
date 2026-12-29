@@ -24,7 +24,7 @@ use vcod_cod4::net::clmsg::{self, ClOp, UserCmd};
 use vcod_cod4::net::delta::{ClientState, ENTITYNUM_NONE, EntityState, PlayerState};
 use vcod_cod4::net::fields::{CLIENT_STATE, PLAYER_STATE};
 use vcod_cod4::net::huffman::Huffman;
-use vcod_cod4::net::parse::{Gamestate, SVC_SERVERCOMMAND, UNUSED_HUFF};
+use vcod_cod4::net::parse::{Gamestate, SVC_SERVERCOMMAND};
 use vcod_cod4::net::stats::{STAT_PACKETS, Stats};
 use vcod_cod4::net::wire::{Cod4Wire, EOF, Frame4, PROTOCOL_17};
 use vcod_cod4::walk::Keep;
@@ -1486,7 +1486,7 @@ impl Cod4Server {
     fn send_gamestate(&mut self, slot: usize) {
         let feed = self.core.checksum_feed;
         let c = self.core.clients[slot].as_mut().unwrap();
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         conn::write_pending_commands::<Cod4Game>(&mut w, c);
         let gs = Gamestate::from_table(
             c.link.netchan.reliable_sequence as i32,
@@ -1644,7 +1644,7 @@ impl Cod4Server {
         let Some(c) = self.core.clients[slot].as_mut() else {
             return;
         };
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         if matches!(c.state, State::Active | State::Zombie) {
             conn::write_pending_commands::<Cod4Game>(&mut w, c);
             let mut ps = level_ps.unwrap_or_else(|| {

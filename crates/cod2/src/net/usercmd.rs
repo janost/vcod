@@ -255,11 +255,9 @@ impl CmdSource {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::net::huffman::Huffman;
 
     fn roundtrip(key: u32, from: UserCmd2, to: UserCmd2) -> UserCmd2 {
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         write_delta_usercmd(&mut w, key, &from, &to);
         w.write_bits(3, 3);
         let mut r = MsgReader::from_plain(w.into_ops());

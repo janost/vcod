@@ -477,7 +477,6 @@ impl Downloads {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::net::huffman::Huffman;
 
     #[test]
     fn fs_iw_iwd_takes_the_stock_names_only() {
@@ -812,7 +811,6 @@ mod tests {
     /// The wire's block number is 16 bits; the ack carries the full number.
     #[test]
     fn blocks_count_on_past_16_bits() {
-        let huff = Huffman::new();
         let si = "\\sv_referencedIwds\\1 \\sv_referencedIwdNames\\main/z";
         for due in [32767, 65534, 65535] {
             let dir = tempfile::tempdir().unwrap();
@@ -821,7 +819,7 @@ mod tests {
             let udp = &mut dls.current.as_mut().unwrap().udp;
             (udp.block, udp.size) = (due, 100);
             for n in [due, due + 1] {
-                let mut w = MsgWriter::new(&huff);
+                let mut w = MsgWriter::new();
                 block(n, None, b"abc").write(&mut w);
                 let mut r = MsgReader::from_plain(w.into_ops()[1..].to_vec());
                 let m = DownloadMsg::read(&mut r, dls.block_due());
@@ -832,7 +830,6 @@ mod tests {
 
     #[test]
     fn download_messages_read_back_as_written() {
-        let huff = Huffman::new();
         for m in [
             DownloadMsg::Redirect {
                 url: "http://x/main/a.iwd".into(),
@@ -851,7 +848,7 @@ mod tests {
                 data: Vec::new(),
             },
         ] {
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             m.write(&mut w);
             let mut r = MsgReader::from_plain(w.into_ops());
             assert_eq!(r.read_byte(), Svc::Download as u8);

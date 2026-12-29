@@ -220,7 +220,7 @@ impl Client {
     /// The next message's packets, in send order: unacknowledged commands, `cmds` as `clc_move` or
     /// `clc_moveNoDelta` (none: no move op), then `clc_EOF`.
     pub fn build_packets(&mut self, cmds: &[UserCmd2]) -> anyhow::Result<Vec<Vec<u8>>> {
-        let mut w = MsgWriter::new(&self.huff);
+        let mut w = MsgWriter::new();
         // The ack is the server's word: no more than the ring is resent.
         let first = self
             .reliable_acknowledge

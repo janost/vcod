@@ -432,7 +432,7 @@ fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
 #[test]
 fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     use std::collections::BTreeMap;
-    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS, UNUSED_HUFF};
+    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS};
     use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
     use vcod_common::net::Msec;
     use vcod_common::net::codec::MsgWriter;
@@ -442,7 +442,7 @@ fn a_gamestate_inside_a_demo_primes_its_clock_again() {
     let gs = Gamestate::from_table(0, &table, &BTreeMap::new(), 0, 0);
     let opening = vcod_cod4::net::demo::gamestate_message(&huff, 0, 0, &gs);
     let snapshot = |time: i32| {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         let frame = Frame4 {
             server_time: Msec::from_raw(time),
             map_center: gs.map_center,
@@ -482,7 +482,7 @@ fn a_gamestate_inside_a_demo_primes_its_clock_again() {
 #[test]
 fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
     use std::collections::BTreeMap;
-    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS, UNUSED_HUFF};
+    use vcod_cod4::net::parse::{Gamestate, MAX_CONFIGSTRINGS};
     use vcod_cod4::net::wire::{EOF, Frame4, write_snapshot};
     use vcod_common::net::Msec;
     use vcod_common::net::codec::MsgWriter;
@@ -497,7 +497,7 @@ fn cod4_timedemo_writes_a_row_a_frame_after_the_first() {
         &vcod_cod4::net::demo::gamestate_message(&huff, 0, 0, &gs),
     );
     for (seq, time) in (2..).zip((1000..1400).step_by(50)) {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         let frame = Frame4 {
             server_time: Msec::from_raw(time),
             map_center: gs.map_center,

@@ -240,11 +240,11 @@ mod tests {
         let huff = Huffman::new();
         let file: Vec<u8> = (0..5000).map(|i| i as u8).collect();
         let mut dl = ServerDownload::new("main/foo.pk3");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         assert!(udp(&mut dl, &mut w, 0, 8, |_| Ok(
             DownloadFile::from_bytes(file.clone())
         )));
-        let got = blocks(&w.finish(), &huff);
+        let got = blocks(&w.finish(&huff), &huff);
         assert_eq!(got.len(), 4);
         assert_eq!((got[0].0, got[0].1, got[0].2.len()), (0, 5000, BLOCK));
         assert_eq!(got[2].2.len(), 5000 - 2 * BLOCK);
@@ -290,14 +290,14 @@ mod tests {
         };
         for n in 0..100 {
             let mut dl = ServerDownload::new("main/big.pk3");
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             assert!(udp(&mut dl, &mut w, n * 50, 1, open));
-            assert_eq!(blocks(&w.finish(), &huff).len(), 1);
+            assert_eq!(blocks(&w.finish(&huff), &huff).len(), 1);
         }
         assert_eq!(read.swap(0, Ordering::Relaxed), 100 * BLOCK);
         let mut dl = ServerDownload::new("main/big.pk3");
         for now in [0, 50, 100] {
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             assert!(udp(&mut dl, &mut w, now, 20, open));
         }
         assert_eq!(read.load(Ordering::Relaxed), 8 * BLOCK, "one window");
@@ -307,9 +307,9 @@ mod tests {
     fn a_refusal_names_the_file() {
         let huff = Huffman::new();
         let mut dl = ServerDownload::new("main/zzz_map.pk3");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         assert!(!udp(&mut dl, &mut w, 0, 1, |_| Err(Refusal::NotFound)));
-        let got = blocks(&w.finish(), &huff);
+        let got = blocks(&w.finish(&huff), &huff);
         assert_eq!(got[0].1, -1);
         assert_eq!(got[0].2, b"EXE_AUTODL_FILENOTONSERVER\x15main/zzz_map.pk3");
     }
@@ -342,7 +342,7 @@ mod tests {
             let retail = vcod_common::testing::fixture(file);
             let mut dl = ServerDownload::new("main/nsf_mp_j5outpost.pk3");
             let mut state = WwwState::default();
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             let open = |_: &str| Ok(DownloadFile::from_bytes(vec![0; 953499]));
             assert!(dl.write(
                 &mut w,
@@ -354,7 +354,7 @@ mod tests {
                 &mut state
             ));
             w.write_byte(vcod_common::net::msg::SVC_EOF);
-            assert_eq!(w.finish(), retail[4..], "{file}");
+            assert_eq!(w.finish(&huff), retail[4..], "{file}");
             assert!(state.redirected && !state.acked);
         }
     }
@@ -366,7 +366,7 @@ mod tests {
         let mut dl = ServerDownload::new("main/foo.pk3");
         let mut state = WwwState::default();
         for _ in 0..2 {
-            let mut w = MsgWriter::new(&huff);
+            let mut w = MsgWriter::new();
             dl.write(
                 &mut w,
                 0,
@@ -376,7 +376,7 @@ mod tests {
                 true,
                 &mut state,
             );
-            let mut r = MsgReader::new(&w.finish(), &huff);
+            let mut r = MsgReader::new(&w.finish(&huff), &huff);
             assert_eq!((r.read_byte(), r.read_short()), (SVC_DOWNLOAD, -1));
             assert_eq!(r.read_string(), "http://127.0.0.1:31072/main/foo.pk3");
             assert_eq!((r.read_long(), r.read_long()), (10, 0));
@@ -385,7 +385,7 @@ mod tests {
             wwwdl(&mut state, "ACK", "vcod", "main/foo.pk3"),
             WwwReply::None
         );
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         assert!(dl.write(
             &mut w,
             0,
@@ -409,7 +409,7 @@ mod tests {
         let cfg = www(false);
         let mut dl = ServerDownload::new("main/foo.pk3");
         let mut state = WwwState::default();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         dl.write(
             &mut w,
             0,
@@ -419,7 +419,11 @@ mod tests {
             false,
             &mut state,
         );
-        assert_eq!(blocks(&w.finish(), &huff)[0].1, 10, "block 0 with the size");
+        assert_eq!(
+            blocks(&w.finish(&huff), &huff)[0].1,
+            10,
+            "block 0 with the size"
+        );
 
         // `fail` after the ack: the gamestate again, and the next request
         // streams.
@@ -434,7 +438,7 @@ mod tests {
         );
         assert!(state.fallback);
         let mut dl = ServerDownload::new("main/foo.pk3");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         dl.write(
             &mut w,
             0,
@@ -444,7 +448,7 @@ mod tests {
             true,
             &mut state,
         );
-        assert_eq!(blocks(&w.finish(), &huff)[0].1, 10);
+        assert_eq!(blocks(&w.finish(&huff), &huff)[0].1, 10);
         assert_eq!(state, WwwState::default());
     }
 
@@ -468,15 +472,15 @@ mod tests {
         );
         let mut dl = ServerDownload::new("main/foo.pk3");
         let first_op = |w: MsgWriter| {
-            let ops = w.finish();
+            let ops = w.finish(&huff);
             let mut r = MsgReader::new(&ops, &huff);
             (r.read_byte(), r.read_short())
         };
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         let open = |_: &str| Ok(DownloadFile::from_bytes(vec![1; 10]));
         assert!(dl.write(&mut w, 0, 4, open, Some(&cfg), true, &mut state));
         assert_ne!(first_op(w).0, SVC_DOWNLOAD, "the first message is empty");
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         assert!(dl.write(&mut w, 50, 4, open, Some(&cfg), true, &mut state));
         assert_eq!(first_op(w), (SVC_DOWNLOAD, -1), "the redirect again");
         assert!(state.redirected && !state.fallback && !state.acked);

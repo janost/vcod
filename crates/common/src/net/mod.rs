@@ -1904,7 +1904,7 @@ impl<T: Transport> NetClient<T> {
 
     /// The op block of [`Self::transmit`].
     fn message_ops(&self, cmds: &[UserCmd], message_ack: i32, reliable_ack: i32) -> Vec<u8> {
-        let mut w = MsgWriter::new(&self.huff);
+        let mut w = MsgWriter::new();
         // `reliable_acknowledge` comes off the wire; an all-ones ack must not
         // overflow the add.
         let from = self.netchan.reliable_acknowledge.wrapping_add(1);
@@ -2299,11 +2299,11 @@ mod tests {
     /// `[u32 reliableAck=0][compressed ops]`, the ops written by `f` plus `svc_EOF`.
     fn ops_message(f: impl Fn(&mut MsgWriter)) -> Vec<u8> {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         f(&mut w);
         w.write_byte(SVC_EOF);
         let mut msg = 0u32.to_le_bytes().to_vec();
-        msg.extend(w.finish());
+        msg.extend(w.finish(&h));
         msg
     }
 
