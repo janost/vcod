@@ -854,7 +854,7 @@ impl Cod4Bots {
     fn shot_stop(&self, w: &vcod_common::collision::CollisionWorld, from: Vec3, to: Vec3) -> f32 {
         let world = w.shot_trace(from, to).fraction;
         (self.own.pass.blockers.iter())
-            .filter_map(|b| b.trace_surfs(from, to, world, crate::game::cod4::combat::MASK_SHOT))
+            .filter_map(|b| b.trace_surfs(from, to, world, vcod_common::contents::cod4::MASK_SHOT))
             .map(|h| h.fraction)
             .fold(world, f32::min)
     }
@@ -880,7 +880,7 @@ impl Cod4Bots {
     ) -> bool {
         w.sight_clear(from, to)
             && !blockers.iter().any(|b| {
-                b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
+                b.trace_surfs(from, to, 1.0, vcod_common::contents::cod4::MASK_SHOT)
                     .is_some()
             })
     }
@@ -1593,7 +1593,7 @@ impl Cod4Bots {
 pub(crate) fn frag_trace(
     world: &World,
 ) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + '_ {
-    use crate::game::cod4::missile::MASK_GRENADE;
+    use vcod_common::contents::cod4::MASK_GRENADE;
     let mask = MASK_GRENADE & !vcod_cod4::pmove::CONTENTS_BODY;
     move |a, b| world.collision.point_trace(a, b, mask, true)
 }

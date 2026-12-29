@@ -829,7 +829,9 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         sv.set_protocol(&PROTOCOL_V6);
-        sv.load_world(World::bare(test_world(&[])));
+        sv.load_world(World::bare(
+            test_world(&[]).under(vcod_common::patch::Arith::Stored),
+        ));
         install_script(
             &mut sv,
             ScriptRuntime::for_test_at(

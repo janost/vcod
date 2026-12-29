@@ -781,7 +781,15 @@ impl Cod4Level {
                     brushes: &self.brushes,
                 };
                 let r = Vec3::splat(8.0);
-                let tr = pmove::PmWorld::trace(&world, eye, end, -r, r, ENTITYNUM_NONE, 0x81_0011);
+                let tr = pmove::PmWorld::trace(
+                    &world,
+                    eye,
+                    end,
+                    -r,
+                    r,
+                    ENTITYNUM_NONE,
+                    pmove::MASK_DEADSOLID,
+                );
                 vcod_common::x87::lerp_stored(eye, end, tr.fraction)
             }
             None => end,

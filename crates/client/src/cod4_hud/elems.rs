@@ -1,20 +1,18 @@
-//! The playerstate's hudelems: their text, tweens, colours, pulse and
-//! material sizes.
+//! The playerstate's hudelems: their text, fonts and pulse.
 
 use vcod_cod4::hud::{self as h, HudElem};
 
 use super::assets::Loaded;
 use super::text::{glow_text, push_glow};
-use super::text_height;
-use super::{Cod4Hud, image_of, quad};
+use super::{Cod4Hud, image_of};
 use crate::console::shell::Shell;
 use crate::hud::cod2elem::{self, ScreenPlacement};
-use crate::hud::hudelem::format_g;
+use crate::hud::hudelem::{format_g, timer_text};
 use crate::hud::{HudQuad, font};
 use crate::play::cod4::{Cod4Session, client_name};
 
 impl Cod4Hud {
-    /// One pass of `CG_Draw2dHudElems`, by `sort`. Waypoints (in the world) are left out.
+    /// One pass of `CG_Draw2dHudElems`.
     pub(super) fn draw_elems(
         &self,
         l: &Loaded,
@@ -26,64 +24,46 @@ impl Cod4Hud {
         shell: &Shell,
         out: &mut Vec<HudQuad>,
     ) {
-        let mut order: Vec<&HudElem> = elems
-            .iter()
-            .filter(|e| (e.flags & h::HE_FLAG_FOREGROUND != 0) == foreground)
-            .filter(|e| e.kind != h::kind::WAYPOINT)
-            .collect();
-        order.sort_by(|a, b| a.sort.total_cmp(&b.sort));
-        let k = sp.virtual_to_real[1];
-        for e in order {
-            let rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
-            if rgba[3] <= 0.0 {
-                continue;
-            }
-            let at = as_cod2(e);
-            if e.kind == h::kind::MATERIAL {
-                let name = self.configstring(s, h::CS_MATERIALS + e.material as u16);
-                let Some(tex) = image_of(l, &name) else {
-                    continue;
+        let shared: Vec<_> = elems.iter().map(as_cod2).collect();
+        let pass = cod2elem::Pass {
+            font: &|e| {
+                let (font_enum, base) = match e.font {
+                    1 => (4, 0.5),
+                    2 => (5, 1.0 / 3.0),
+                    3 => (6, 0.25),
+                    4 => (2, 0.25),
+                    5 => (3, 0.25),
+                    _ => (0, 0.25),
                 };
-                let (w, h) = material_size(e, now);
-                let [x, y] = cod2elem::position(sp, &at, (w, h), now);
-                let rw = sp.axis(0, 0.0, w, e.align_screen >> 3 & 7).1;
-                let rh = sp.axis(1, 0.0, h, e.align_screen & 7).1;
-                out.push(quad(x, y, rw, rh, rgba, tex, false));
-                continue;
-            }
-            let Some(t) = self.elem_text(s, e, now, shell) else {
-                continue;
-            };
-            let (font_enum, base) = match e.font {
-                1 => (4, 0.5),
-                2 => (5, 1.0 / 3.0),
-                3 => (6, 0.25),
-                4 => (2, 0.25),
-                5 => (3, 0.25),
-                _ => (0, 0.25),
-            };
-            let scale = base * e.font_scale;
-            // `GetHudElemInfo` hands `UI_GetFontHandle` the real scale,
-            // which scales it again.
-            let f = l.fonts.pick(font_enum, scale * k, sp);
-            let px = scale / f.unit_scale();
-            let w = font::measure(f, &t, px);
-            let h = text_height(scale);
-            let [x, y] = cod2elem::position(sp, &at, (w, h), now);
+                let scale = base * e.font_scale;
+                // `GetHudElemInfo` hands `UI_GetFontHandle` the real scale,
+                // which scales it again.
+                let real = scale * sp.virtual_to_real[1];
+                (l.fonts.pick(font_enum, real, sp), scale)
+            },
+            text: &|n| self.elem_text(s, &elems[n], now, shell).unwrap_or_default(),
+            image: &|i, suffix| {
+                let name = self.configstring(s, h::CS_MATERIALS + i as u16);
+                image_of(l, &(name + suffix))
+            },
             // `CG_DrawHudElemText`: the element's `glowColor`, unfaded.
-            let glow = e.glow_color.map(|c| f32::from(c) / 255.0);
-            if e.fx_birth_time == 0 {
-                glow_text(f, &t, x, y, px * k, rgba, glow, out);
-                continue;
-            }
-            let from = out.len();
-            let cells = image_of(l, "decode_characters");
-            pulse_text(f, e, &t, now, [x, y], px * k, rgba, cells.as_deref(), out);
-            push_glow(f, from, px * k, glow, out);
-        }
+            draw: &|n, f, t, at, scale, rgba, out| {
+                let e = &elems[n];
+                let glow = e.glow_color.map(|c| f32::from(c) / 255.0);
+                if e.fx_birth_time == 0 {
+                    glow_text(f, t, at[0], at[1], scale, rgba, glow, out);
+                    return;
+                }
+                let from = out.len();
+                let cells = image_of(l, "decode_characters");
+                pulse_text(f, e, t, now, at, scale, rgba, cells.as_deref(), out);
+                push_glow(f, from, scale, glow, out);
+            },
+        };
+        cod2elem::build(&pass, &shared, foreground, sp, now, out);
     }
 
-    /// `None` for a kind drawn otherwise.
+    /// `None` for a waypoint and for a picture without a label.
     pub(crate) fn elem_text(
         &self,
         s: &Cod4Session,
@@ -116,23 +96,9 @@ impl Cod4Hud {
             }
             h::kind::MAPNAME => self.configstring(s, h::CS_MAP_NAME),
             h::kind::GAMETYPE => self.configstring(s, h::CS_GAME_TYPE),
-            h::kind::TIMER_DOWN | h::kind::TIMER_UP => {
-                let ms = elem_time(e, now) / 1000;
-                let (hh, mm, ss) = (ms / 3600, ms % 3600 / 60, ms % 60);
-                if hh != 0 {
-                    format!("{hh}:{mm:02}:{ss:02}")
-                } else {
-                    format!("{mm}:{ss:02}")
-                }
-            }
-            h::kind::TENTHS_TIMER_DOWN | h::kind::TENTHS_TIMER_UP => {
-                let t = elem_time(e, now) / 100;
-                let (hh, mm, ss, tt) = (t / 36000, t % 36000 / 600, t % 600 / 10, t % 10);
-                if hh != 0 {
-                    format!("{hh}:{mm:02}:{ss:02}.{tt}")
-                } else {
-                    format!("{mm}:{ss:02}.{tt}")
-                }
+            h::kind::TIMER_DOWN..=h::kind::TENTHS_TIMER_UP => timer_text(e.kind - 3, e.time, now),
+            h::kind::MATERIAL | h::kind::CLOCK_DOWN | h::kind::CLOCK_UP if e.label != 0 => {
+                String::new()
             }
             _ => return None,
         };
@@ -140,48 +106,42 @@ impl Cod4Hud {
     }
 }
 
-/// How far into a tween `now` is, 0..=1; `None` when there is none or it is over, and the element
-/// shows its end value. `start` and `length` are ms (cod4-hud.md 5).
-fn tween(start: i32, length: i32, now: i32) -> Option<f32> {
-    let into = now - start;
-    (length > 0 && into < length).then(|| (into.max(0) as f32 / length as f32).min(1.0))
-}
-
-/// `from` toward `to` by `frac`, `to` once the tween is over.
-fn tweened<const N: usize>(from: [f32; N], to: [f32; N], frac: Option<f32>) -> [f32; N] {
-    match frac {
-        Some(f) => std::array::from_fn(|i| from[i] + (to[i] - from[i]) * f),
-        None => to,
+/// The fields [`cod2elem::build`] reads, which CoD4 packs as CoD2 does.
+fn as_cod2(e: &HudElem) -> vcod_cod2::hudelem::HudElem {
+    vcod_cod2::hudelem::HudElem {
+        kind: e.kind,
+        x: e.x,
+        y: e.y,
+        z: e.z,
+        font_scale: e.font_scale,
+        font: e.font,
+        align_org: e.align_org,
+        align_screen: e.align_screen,
+        color: e.color,
+        from_color: e.from_color,
+        fade_start_time: e.fade_start_time,
+        fade_time: e.fade_time,
+        label: e.label,
+        width: e.width,
+        height: e.height,
+        material: e.material,
+        from_width: e.from_width,
+        from_height: e.from_height,
+        scale_start_time: e.scale_start_time,
+        scale_time: e.scale_time,
+        from_x: e.from_x,
+        from_y: e.from_y,
+        from_align_org: e.from_align_org,
+        from_align_screen: e.from_align_screen,
+        move_start_time: e.move_start_time,
+        move_time: e.move_time,
+        time: e.time,
+        duration: e.duration,
+        value: e.value,
+        text: e.text,
+        sort: e.sort,
+        foreground: e.flags & h::HE_FLAG_FOREGROUND != 0,
     }
-}
-
-/// `fromColor` to `color` over `fadeTime` (cod4-hud.md 5), each byte over 255.
-pub(super) fn colour(to: [u8; 4], from: [u8; 4], start: i32, time: i32, now: i32) -> [f32; 4] {
-    let unit = |c: [u8; 4]| c.map(|b| f32::from(b) / 255.0);
-    tweened(unit(from), unit(to), tween(start, time, now))
-}
-
-/// `fromWidth`, `fromHeight` to `width`, `height` over `scaleTime` (cod4-hud.md 5), in virtual
-/// units.
-pub(super) fn material_size(e: &HudElem, now: i32) -> (f32, f32) {
-    let size = |w: i32, h: i32| [w as f32, h as f32];
-    let [w, h] = tweened(
-        size(e.from_width, e.from_height),
-        size(e.width, e.height),
-        tween(e.scale_start_time, e.scale_time, now),
-    );
-    (w, h)
-}
-
-/// An up timer's ms since `time`, a down timer's left until it, rounded up to the unit it shows (a
-/// second, a tenth); never below 0.
-fn elem_time(e: &HudElem, now: i32) -> i32 {
-    let unit = match e.kind {
-        h::kind::TIMER_DOWN => 1000,
-        h::kind::TENTHS_TIMER_DOWN => 100,
-        _ => return now.wrapping_sub(e.time).max(0),
-    };
-    e.time.wrapping_sub(now).wrapping_add(unit - 1).max(0)
 }
 
 /// A letter of a text under `setPulseFX`: what it draws and how strongly.
@@ -318,24 +278,6 @@ fn pulse_text(
     }
 }
 
-/// The fields `cod2elem::position` places by, which CoD4 packs as CoD2.
-fn as_cod2(e: &HudElem) -> vcod_cod2::hudelem::HudElem {
-    vcod_cod2::hudelem::HudElem {
-        kind: e.kind,
-        x: e.x,
-        y: e.y,
-        align_org: e.align_org,
-        align_screen: e.align_screen,
-        from_x: e.from_x,
-        from_y: e.from_y,
-        from_align_org: e.from_align_org,
-        from_align_screen: e.from_align_screen,
-        move_start_time: e.move_start_time,
-        move_time: e.move_time,
-        ..Default::default()
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -398,51 +340,38 @@ mod tests {
         }
     }
 
-    /// `fadeOverTime`, `scaleOverTime` and the timers.
+    /// `setClock`, which no stock script calls: the needle halfway round its `duration`.
     #[test]
-    fn hudelem_tweens_over_time() {
+    fn a_clock_draws_its_face_and_its_needle() {
+        let (mut hud, s) = replay("play-1.7-walk.txt", |_, _, _| {});
+        let Some(Some(l)) = &mut hud.loaded else {
+            return;
+        };
+        for name in ["dial", "dialneedle"] {
+            l.images.insert(name.into(), name.into());
+        }
+        hud.cs.insert(h::CS_MATERIALS + 200, "dial".into());
         let e = HudElem {
-            width: 100,
+            kind: h::kind::CLOCK_DOWN,
+            material: 200,
+            width: 40,
             height: 20,
-            from_width: 10,
-            from_height: 4,
-            scale_start_time: 1000,
-            scale_time: 400,
-            time: 5000,
+            color: [255; 4],
+            time: 9000,
+            duration: 10_000,
             ..Default::default()
         };
-        let sizes: Vec<_> = [900, 1000, 1100, 1300, 1400, 2000]
-            .map(|t| (material_size(&e, t), material_size(&e, t).1))
-            .into();
-        assert_eq!(
-            sizes,
-            [
-                ((10.0, 4.0), 4.0),
-                ((10.0, 4.0), 4.0),
-                ((32.5, 8.0), 8.0),
-                ((77.5, 16.0), 16.0),
-                ((100.0, 20.0), 20.0),
-                ((100.0, 20.0), 20.0),
-            ]
-        );
-        let still = HudElem { scale_time: 0, ..e };
-        assert_eq!(material_size(&still, 1100), (100.0, 20.0));
-        assert_eq!(material_size(&still, 1100).1, 20.0);
-        let (to, from) = ([255, 0, 102, 255], [0, 255, 0, 0]);
-        assert_eq!(colour(to, from, 1000, 500, 900), [0.0, 1.0, 0.0, 0.0]);
-        assert_eq!(colour(to, from, 1000, 500, 1250), [0.5, 0.5, 0.2, 0.5]);
-        assert_eq!(colour(to, from, 1000, 500, 1500), [1.0, 0.0, 0.4, 1.0]);
-        assert_eq!(colour(to, from, 1000, 0, 900), [1.0, 0.0, 0.4, 1.0]);
-        let timer = |kind| HudElem { kind, ..e };
-        let ms = |kind, now| elem_time(&timer(kind), now);
-        assert_eq!(ms(h::kind::TIMER_DOWN, 3000), 2999);
-        assert_eq!(ms(h::kind::TIMER_DOWN, 4001), 1998);
-        assert_eq!(ms(h::kind::TIMER_DOWN, 6000), 0);
-        assert_eq!(ms(h::kind::TENTHS_TIMER_DOWN, 4950), 149);
-        assert_eq!(ms(h::kind::TENTHS_TIMER_DOWN, 5200), 0);
-        assert_eq!(ms(h::kind::TIMER_UP, 5300), 300);
-        assert_eq!(ms(h::kind::TENTHS_TIMER_UP, 4000), 0);
-        assert_eq!(ms(h::kind::CLOCK_DOWN, 5300), 300);
+        let sp = ScreenPlacement::cod4(640.0, 480.0);
+        let mut out = Vec::new();
+        let (Some(Some(l)), shell) = (&hud.loaded, Shell::cod4()) else {
+            unreachable!()
+        };
+        hud.draw_elems(l, &s, &[e], false, &sp, 4000, &shell, &mut out);
+        let drawn: Vec<_> = out.iter().map(|q| (&*q.texture, q.verts[0])).collect();
+        assert_eq!(drawn.len(), 2, "{drawn:?}");
+        assert_eq!(drawn[0], ("images/dial.iwi", [0.0, 0.0]));
+        assert_eq!(drawn[1].0, "images/dialneedle.iwi");
+        super::super::tests::close(drawn[1].1, [40.0, 20.0]);
     }
 
     /// cod4-hud.md 13: 15 s of "Waiting for teams to be ready...", then 5 s of "Match begins in:",

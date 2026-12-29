@@ -12,7 +12,7 @@ pub enum Screen {
     Off,
     /// `RB_BlendSavedScreenBlurredCmd`: the last capture over this frame
     /// at `0.01 ^ (age / decay)`, then this frame captured.
-    Blur { decay_ms: i32 },
+    Blur(crate::screen_blend::Trail),
     /// The first frame of a flash: captured, nothing drawn.
     Save,
     /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus `white`, added to the frame;
@@ -238,9 +238,10 @@ impl Cod4Shock {
             // has a capture from the next frame on.
             self.still = true;
             let share = ramp(left, p.blur_fade_ms);
-            return Screen::Blur {
+            return Screen::Blur(crate::screen_blend::Trail {
                 decay_ms: (share * p.blur_effect_ms as f32).round_ties_even() as i32,
-            };
+                now: span.now,
+            });
         }
         if !std::mem::replace(&mut self.still, true) {
             return Screen::Save;

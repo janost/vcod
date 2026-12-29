@@ -73,7 +73,7 @@ impl Client {
     /// (`CL_PacketEvent`, Mac 0x14ced6).
     pub fn server_message(&mut self, sequence: i32, msg: &[u8]) -> anyhow::Result<Parsed> {
         let parsed = self.message(sequence, msg)?;
-        if let Some(rec) = self.recording.as_mut().filter(|r| !r.waiting)
+        if let Some(rec) = self.recording.as_mut().filter(|r| !r.wait.waiting())
             && let Err(e) = rec.write(sequence, msg)
         {
             log::warn!("demo {}: {e}, recording stopped", rec.name);
@@ -111,13 +111,12 @@ impl Client {
             let si = gs.configstring(1).to_string();
             self.set_systeminfo(&si);
         }
-        // `CL_ParseSnapshot` (Mac 0x1d5cb2) ends the wait on a frame
-        // that deltas from nothing: a base of 0 or less.
-        if let Some(n) = parsed.snapshot
-            && self.parser.frame(n).is_some_and(|f| f.delta_num <= 0)
+        // `CL_ParseSnapshot` (Mac 0x1d5cb2).
+        if let Some(f) = parsed.snapshot.and_then(|n| self.parser.frame(n))
             && let Some(rec) = self.recording.as_mut()
         {
-            rec.waiting = false;
+            let base = (f.delta_num > 0).then_some(f.delta_num);
+            rec.wait.snapshot(f.message_num, base);
         }
         Ok(parsed)
     }
@@ -214,7 +213,7 @@ impl Client {
     /// (`CL_WritePacket`, Mac 0x188154, `clc` +0x40190).
     pub fn can_delta(&self) -> bool {
         self.parser.last_snapshot == Some(self.netchan.incoming_sequence as i32)
-            && !self.recording.as_ref().is_some_and(|r| r.waiting)
+            && !self.recording.as_ref().is_some_and(|r| r.wait.waiting())
     }
 
     /// The next message's packets, in send order: unacknowledged commands, `cmds` as `clc_move` or

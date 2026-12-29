@@ -1203,7 +1203,14 @@ The 2D elements of the stock gametypes (`newHudElem`, `newTeamHudElem`,
   `t * 0.006` (0x326644, a turn a minute) with no `duration`; `t` is the
   ms left (11) or gone (12), at least 0.
 
-vcod draws the clocks and the scale (`hud::cod2elem`).
+- A material or a clock with a label draws the label, then its picture to the
+  label's right. The placement takes both widths. The step to the right adds
+  the label's width in grid units to the placed x, which is window pixels
+  (`CoD2MP_s.exe` 0x4dde46..0x4dde54, the width from `UI_TextWidth`), so the
+  picture overlaps the label on a window above 640x480.
+
+vcod draws the clocks, the scale and the label (`hud::cod2elem`), the label's
+width scaled as its glyphs are, so the two do not overlap.
 
 ### 19.6 Crosshair names (`CG_DrawCrosshairNames`, 0x1cddb4)
 

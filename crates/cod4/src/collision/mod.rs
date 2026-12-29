@@ -34,9 +34,6 @@ pub use vcod_common::clipmap::{
     SURF_LADDER,
 };
 
-/// `Bullet_Trace`'s mask, 0x2806831: CoD2's with 0x4000 (cod4-combat.md 5.3).
-pub const MASK_SHOT: u32 = 0x280_6831;
-
 /// `CM_Trace`'s closing rule: a contact no kernel called walkable is
 /// walkable when its normal climbs at least this steeply.
 pub const WALKABLE_NORMAL_Z: f32 = 0.7;
@@ -384,7 +381,7 @@ impl WorldClip for ClipMap {
     }
 
     fn shot_mask(&self) -> u32 {
-        MASK_SHOT
+        vcod_common::contents::cod4::MASK_SHOT
     }
 
     fn ladder_boxes(&self) -> Vec<(Vec3, Vec3)> {

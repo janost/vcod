@@ -557,9 +557,9 @@ otherwise.
   - The locational bone trace (`BoneTraceCtx::arith`, 3.1). Its hit point on
     a body keeps the stack (`combat::trace_point`).
 
-  A 1.5 or UO server sets
-  `CollisionWorld::set_arith(Arith::for_protocol(..))`; a replay world in a
-  test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
+  A world's terrain and patch records are built for one arithmetic, which its
+  traces then run: a server's and a replay test's for
+  `TraceBuild::server(Arith::for_protocol(..))`. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
@@ -570,12 +570,12 @@ otherwise.
   14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
   its records under the clients' one sampler (`Arith::Msvc`,
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
-  client's world runs `Arith::for_client()` on every protocol: the Windows
+  client's world is `TraceBuild::client(..)` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It
   sums each dot product in an order of its own per site and builds its own
   terrain records, edge list and edge frames (8.4, 8.5); a UO install's
-  client sets `CollisionWorld::set_uo_client`, whose patch build and
+  client has `TraceBuild::uo_client`, whose patch build and
   terrain capsule clip can part from 1.5's. Its terrain position test reads
   a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in

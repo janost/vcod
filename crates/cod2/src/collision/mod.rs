@@ -9,6 +9,7 @@ use anyhow::Result;
 use glam::Vec3;
 use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::{LeafLists, MapWorld};
+use vcod_common::patch::{Arith, TraceBuild};
 
 pub use vcod_common::clipmap::*;
 
@@ -246,7 +247,8 @@ fn leaf_of(
 }
 
 /// `world` and `clip` come off one load (`crate::map::LoadedMap`). Model 0 is left out of the
-/// shared clip, and the submodels' brushes take the loader's contents mask.
+/// shared clip, and the submodels' brushes take the loader's contents mask. The arithmetic is the
+/// Linux server's stored floats, for a client too (`play::cod2_predict`).
 pub fn collision_world(
     world: &MapWorld,
     clip: Arc<ClipMap>,
@@ -280,7 +282,7 @@ pub fn collision_world(
     for m in &mut rest.materials {
         m.content_flags &= BRUSH_CONTENTS_MASK;
     }
-    let mut cw = CollisionWorld::with_statics(&rest, statics);
+    let mut cw = CollisionWorld::with_statics(&rest, statics, TraceBuild::server(Arith::Stored));
     cw.set_world_clip(clip);
     cw
 }

@@ -118,6 +118,29 @@ impl<W: Write> DemoWriter<W> {
     }
 }
 
+/// `clc.demowaiting`: until a full frame comes nothing is written and the cmds ask for one. Retail's
+/// ends for good with any full frame. One the server sent before it read the request can be
+/// followed by a delta from a frame ahead of it, which no playback holds: here that waits again.
+#[derive(Debug, Default)]
+pub struct DemoWait {
+    /// The full frame the wait ended on.
+    first: Option<i32>,
+}
+
+impl DemoWait {
+    pub fn waiting(&self) -> bool {
+        self.first.is_none()
+    }
+
+    /// A live snapshot was read: its message and the one it deltas from, `None` for a full frame.
+    pub fn snapshot(&mut self, message: i32, base: Option<i32>) {
+        self.first = match base {
+            None => self.first.or(Some(message)),
+            Some(base) => self.first.filter(|&first| first <= base),
+        };
+    }
+}
+
 /// Why a demo stopped.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum DemoEnd {

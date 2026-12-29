@@ -10,6 +10,7 @@ use crate::hud::font::{self, Font};
 use crate::play::cod4::{ET_PLAYER, client_team, ent_u32};
 use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_common::contents::cod4::MASK_CROSSHAIR;
 
 /// The names' dvars (`iw3mp.exe` 0x43b1d8, 0x43d4e5..
 /// 0x43d959; cod4-hud.md 17.1).
@@ -273,7 +274,7 @@ pub(crate) fn session_frame(
                 solids: &s.shot_solids,
             };
             world
-                .trace(a, b, Vec3::ZERO, Vec3::ZERO, pass, 0x280_3001)
+                .trace(a, b, Vec3::ZERO, Vec3::ZERO, pass, MASK_CROSSHAIR)
                 .entity_num
         }
     });

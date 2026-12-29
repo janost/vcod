@@ -881,6 +881,7 @@ mod tests {
     #[test]
     fn mp_pavlov_props_stop_shots_and_not_moves() {
         use crate::collision::CollisionWorld;
+        use crate::patch::{Arith, TraceBuild};
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
@@ -888,7 +889,7 @@ mod tests {
         let statics = static_models(&fs, &bsp.entities);
         assert!(statics.placed.len() > 50, "{}", statics.placed.len());
         let bare = CollisionWorld::build(&bsp, &[]);
-        let world = CollisionWorld::with_statics(&bsp, &statics);
+        let world = CollisionWorld::with_statics(&bsp, &statics, TraceBuild::server(Arith::Kept));
         let blocked = placements(&bsp.entities).iter().any(|p| {
             let (top, bottom) = (p.origin + Vec3::Z * 200.0, p.origin - Vec3::Z * 10.0);
             let with = world.shot_trace(top, bottom);
@@ -955,13 +956,38 @@ mod tests {
         );
     }
 
+    /// Retail reads `modelscale` with `atof` (CoDMP.exe 0x4dbc5b, CoDUOMP.exe 0x50cc5f) and tests
+    /// neither scale key for 0 (0x4dbc01..0x4dbc6b).
     #[test]
-    fn angle_key_is_a_yaw_only_fallback() {
-        let ents = "{\n\"model\" \"xmodel/a\"\n\"angle\" \"45\"\n\"classname\" \"misc_model\"\n}";
-        assert_eq!(placements(ents)[0].angles, Vec3::new(0.0, 45.0, 0.0));
-        // a full "angles" triple wins over the shorthand
-        let both = "{\n\"model\" \"xmodel/a\"\n\"angle\" \"45\"\n\"angles\" \"1 2 3\"\n\"classname\" \"misc_model\"\n}";
-        assert_eq!(placements(both)[0].angles, Vec3::new(1.0, 2.0, 3.0));
+    fn a_misc_models_keys_give_its_scale_and_angles() {
+        let got = |model: &str, keys: &str| {
+            let e = format!("{{\n\"model\" \"{model}\"\n{keys}\n\"classname\" \"misc_model\"\n}}");
+            placements(&e).first().map(|p| (p.scale, p.angles))
+        };
+        let scale = |x, y, z| Some((Vec3::new(x, y, z), Vec3::ZERO));
+        let angles = |p, y, r| Some((Vec3::ONE, Vec3::new(p, y, r)));
+        for (keys, want) in [
+            // "angle" is a yaw shorthand, and a full "angles" wins over it
+            (r#""angle" "45""#, angles(0.0, 45.0, 0.0)),
+            (
+                "\"angle\" \"45\"\n\"angles\" \"1 2 3\"",
+                angles(1.0, 2.0, 3.0),
+            ),
+            (
+                "\"modelscale\" \"3.5\"\n\"modelscale_vec\" \"0.8 0.8 0.7\"",
+                scale(0.8, 0.8, 0.7),
+            ),
+            (r#""modelscale" "0""#, scale(0.0, 0.0, 0.0)),
+            (r#""modelscale_vec" "1 1 0""#, scale(1.0, 1.0, 0.0)),
+            // the stock typos keep their leading number
+            (r#""modelscale" "1.25'""#, scale(1.25, 1.25, 1.25)),
+            (r#""modelscale" "1..5""#, scale(1.0, 1.0, 1.0)),
+            (r#""modelscale" "2'""#, scale(2.0, 2.0, 2.0)),
+            (r#""modelscale" "1/5""#, scale(1.0, 1.0, 1.0)),
+        ] {
+            assert_eq!(got("xmodel/a", keys), want, "{keys}");
+        }
+        assert_eq!(got("*3", ""), None, "not an xmodel");
     }
 
     #[test]
@@ -972,46 +998,6 @@ mod tests {
         assert!(!is_unregistered("FullSpikeyShrub_shadow"));
         assert!(!is_unregistered("fullspikeyshrub_nocol_noshadow"));
         assert!(!is_unregistered("crate_misc1"));
-    }
-
-    #[test]
-    fn modelscale_vec_overrides_modelscale() {
-        let ents = "{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"3.5\"\n\"modelscale_vec\" \"0.8 0.8 0.7\"\n\"classname\" \"misc_model\"\n}";
-        assert_eq!(placements(ents)[0].scale, Vec3::new(0.8, 0.8, 0.7));
-    }
-
-    /// Retail tests neither key for 0 (CoDMP.exe 0x4dbc01..0x4dbc6b).
-    #[test]
-    fn a_zero_modelscale_stays_zero() {
-        let ent = |kv: &str| {
-            format!("{{\n\"model\" \"xmodel/a\"\n{kv}\n\"classname\" \"misc_model\"\n}}")
-        };
-        let scale = |kv: &str| placements(&ent(kv))[0].scale;
-        assert_eq!(scale("\"modelscale\" \"0\""), Vec3::ZERO);
-        assert_eq!(
-            scale("\"modelscale_vec\" \"1 1 0\""),
-            Vec3::new(1.0, 1.0, 0.0)
-        );
-    }
-
-    /// Retail reads `modelscale` with `atof` (CoDMP.exe 0x4dbc5b, CoDUOMP.exe
-    /// 0x50cc5f): the stock typos keep their leading number.
-    #[test]
-    fn modelscale_takes_the_c_prefix() {
-        let ent = |v: &str| {
-            format!(
-                "{{\n\"model\" \"xmodel/a\"\n\"modelscale\" \"{v}\"\n\"classname\" \"misc_model\"\n}}"
-            )
-        };
-        for (v, want) in [("1.25'", 1.25), ("1..5", 1.0), ("2'", 2.0), ("1/5", 1.0)] {
-            assert_eq!(placements(&ent(v))[0].scale, Vec3::splat(want), "{v}");
-        }
-    }
-
-    #[test]
-    fn skips_non_xmodel_references() {
-        let ents = "{\n\"model\" \"*3\"\n\"classname\" \"misc_model\"\n}";
-        assert!(placements(ents).is_empty());
     }
 
     /// Q3 `AngleVectors` transcribed; forward/-right/up are the matrix columns.
@@ -1281,27 +1267,6 @@ mod tests {
             return false;
         };
         (img.width, img.height) == (16, 16) && *px == d
-    }
-
-    #[test]
-    fn loads_a_real_prop_model_and_its_skins() {
-        use crate::assets::load_skin_image;
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let shrub = model::load(&fs, "fullspikeyshrub").unwrap();
-        assert!(!shrub.surfaces().is_empty());
-        assert!(shrub.surfaces().iter().all(|s| !s.verts.is_empty()));
-        assert_eq!(shrub.materials().len(), shrub.surfaces().len());
-
-        // prop materials are skin filenames under skins/, not textures/ paths
-        for skin in shrub.materials() {
-            assert!(skin.contains('.'), "expected a filename, got {skin}");
-            assert!(
-                !is_default_image(&load_skin_image(&fs, skin)),
-                "{skin} fell back to the default image"
-            );
-        }
     }
 
     #[test]

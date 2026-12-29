@@ -5,6 +5,7 @@ use super::assets::Loaded;
 use super::text::glow_text;
 use super::*;
 use crate::cod4_loading::{Stage, Status};
+use crate::hud::cod2elem::placed;
 
 /// The menu `UI_DrawMapLevelshot` paints.
 const CONNECT_MENU: &str = "connect";
@@ -217,24 +218,19 @@ impl Cod4Hud {
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        let place = |r: [f32; 4], align: [i32; 2]| {
-            let (x, w) = sp.axis(0, r[0], r[2], align[0]);
-            let (y, h) = sp.axis(1, r[1], r[3], align[1]);
-            [x, y, w, h]
-        };
         let tex = |m: &str| match m.eq_ignore_ascii_case(LEVELBRIEFING) {
             true => levelshot.map(|s| format!("images/{s}.iwi")),
             false => image_of(l, m),
         };
         if let Some(t) = layout.background.as_deref().and_then(tex) {
-            let [x, y, w, h] = place(layout.rect, layout.align);
+            let [x, y, w, h] = placed(sp, (layout.rect, layout.align));
             out.push(quad(x, y, w, h, [1.0; 4], t, false));
         }
         for it in &layout.items {
             if it.dynamic_flags & INTEL_GROUP != 0 {
                 continue;
             }
-            let [x, y, w, h] = place(it.rect, it.align);
+            let [x, y, w, h] = placed(sp, (it.rect, it.align));
             match it.style {
                 STYLE_FILLED => out.push(quad(x, y, w, h, it.back_color, "white".into(), false)),
                 STYLE_SHADER => {

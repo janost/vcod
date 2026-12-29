@@ -853,46 +853,27 @@ pub fn bind_keys(text: &str, bound: &dyn Fn(&str) -> Option<String>) -> String {
     out
 }
 
-/// The cgame's bind table (1.1 0x3006f150, 1.5 0x30071150, UO
-/// 0x3008adb8, 24-byte rows): the only commands its key lookup
-/// (0x30046860) names. Anything else reads unbound.
-pub fn bind_commands(p: &Cod1Wire) -> &'static [&'static str] {
-    match (p.is_v1(), p.is_uo()) {
-        (true, _) => BIND_COMMANDS_11,
-        (_, true) => BIND_COMMANDS_UO,
-        _ => BIND_COMMANDS_15,
-    }
+/// The cgame's bind table (1.1 0x3006f150, 1.5 0x30071150, UO 0x3008adb8, 24-byte rows): the only
+/// commands its key lookup (0x30046860) names. 1.5 has `messagesquad` for `messagemode4`.
+pub fn bind_commands(p: &Cod1Wire) -> impl Iterator<Item = &'static str> {
+    const UO_ONLY: [&str; 5] = [
+        "mp_quickmap",
+        "mp_purchase",
+        "weaponslot satchel",
+        "weaponslot binocular",
+        "+sprint",
+    ];
+    let (v1, uo) = (p.is_v1(), p.is_uo());
+    (BIND_COMMANDS_UO.iter().copied())
+        .filter(move |c| uo || !UO_ONLY.contains(c))
+        .map(move |c| match c {
+            "messagemode4" if !v1 && !uo => "messagesquad",
+            c => c,
+        })
 }
 
 #[rustfmt::skip]
-const BIND_COMMANDS_11: &[&str] = &[
-    "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
-    "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
-    "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
-    "messagemode", "messagemode2", "messagemode3", "messagemode4", "+activate", "+reload",
-    "help", "+leanleft", "+leanright", "vote yes", "vote no", "mp_QuickMessage",
-    "weaponslot primary", "weaponslot primaryb", "weaponslot pistol", "weaponslot grenade",
-    "weaponslot smokegrenade", "+melee", "+prone", "lowerstance", "raisestance",
-    "togglecrouch", "toggleprone", "goprone", "gocrouch", "+gostand", "toggle cl_run",
-    "screenshot", "screenshotJPEG",
-];
-
-/// 1.5's: `messagesquad` where 1.1 has `messagemode4`.
-#[rustfmt::skip]
-const BIND_COMMANDS_15: &[&str] = &[
-    "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
-    "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
-    "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
-    "messagemode", "messagemode2", "messagemode3", "messagesquad", "+activate", "+reload",
-    "help", "+leanleft", "+leanright", "vote yes", "vote no", "mp_QuickMessage",
-    "weaponslot primary", "weaponslot primaryb", "weaponslot pistol", "weaponslot grenade",
-    "weaponslot smokegrenade", "+melee", "+prone", "lowerstance", "raisestance",
-    "togglecrouch", "toggleprone", "goprone", "gocrouch", "+gostand", "toggle cl_run",
-    "screenshot", "screenshotJPEG",
-];
-
-#[rustfmt::skip]
-const BIND_COMMANDS_UO: &[&str] = &[
+pub const BIND_COMMANDS_UO: &[&str] = &[
     "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
     "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
     "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
@@ -1301,7 +1282,8 @@ pub(crate) mod tests {
     #[test]
     fn each_game_names_the_keys_of_its_own_commands() {
         let names = |p| {
-            ["messagemode4", "messagesquad", "+sprint"].map(|cmd| bind_commands(p).contains(&cmd))
+            ["messagemode4", "messagesquad", "+sprint"]
+                .map(|cmd| bind_commands(p).any(|c| c == cmd))
         };
         assert_eq!(names(&PROTOCOL_V1), [true, false, false]);
         assert_eq!(names(&PROTOCOL_V6), [false, true, false]);

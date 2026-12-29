@@ -153,9 +153,6 @@ pub fn load_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     parse_font_dat(&bytes, size)
 }
 
-/// CoD2's font for `size`: glyph pixels scaled by `48 / pixel_height`
-/// (`R_NormalizedTextScale`), `max_height` the tallest ascent, so a caller's
-/// top-of-text gives retail's baseline (docs/research/cod2-fonts-menus.md).
 fn load_cod2_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     let name =
         vcod_cod2::font::name_for_size(size).ok_or(format!("no CoD2 font of size {size}"))?;
@@ -184,20 +181,27 @@ fn cod2_font(f: &vcod_cod2::font::Font, size: u32) -> Font {
             }
         })
         .collect();
+    iw_font(glyphs, f.pixel_height, f.material.as_str().into(), size)
+}
+
+/// A CoD2 or CoD4 font: glyph pixels scaled by `48 / pixel_height` (`R_NormalizedTextScale`),
+/// `max_height` the tallest ascent, so a caller's top-of-text gives retail's baseline
+/// (docs/research/cod2-fonts-menus.md).
+pub(crate) fn iw_font(glyphs: Vec<Glyph>, pixel_height: i32, page: Arc<str>, size: u32) -> Font {
     let max_height = (0x20u8..=0x7e)
         .map(|b| glyphs[b as usize].top as i32)
         .max()
         .unwrap_or(0)
         .max(1);
-    let glyph_scale = 48.0 / f.pixel_height.max(1) as f32;
+    let glyph_scale = 48.0 / pixel_height.max(1) as f32;
     Font {
         size,
         glyphs,
         glyph_scale,
-        line_advance: f.pixel_height as f32 * glyph_scale,
+        line_advance: pixel_height as f32 * glyph_scale,
         max_height,
-        page: f.material.as_str().into(),
-        pages: vec![f.material.as_str().into()],
+        page: page.clone(),
+        pages: vec![page],
     }
 }
 

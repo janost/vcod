@@ -13,7 +13,6 @@ use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::flags::{PMF_JUMP_HELD, PMF_LADDER};
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::ENTITYNUM_NONE;
-use vcod_common::patch::Arith;
 use vcod_common::pmove::cmd::{self, EventRing};
 use vcod_common::pmove::{MoveRules, PlayerState};
 use vcod_common::weapon::WeaponDef;
@@ -177,21 +176,17 @@ fn replay(
     rows
 }
 
-fn load() -> Option<(CollisionWorld, vcod_server::weapons::WeaponTable)> {
+fn load() -> Option<([CollisionWorld; 2], vcod_server::weapons::WeaponTable)> {
     let fs = vcod_common::testing::game_fs()?;
-    let bsp_path = fs.resolve_map("mp_ship").expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs)).collision;
-    world.unlink_script_brushes(&bsp.entities, "dm");
     Some((
-        world,
+        common::both_builds(&fs, "mp_ship", "dm"),
         vcod_server::weapons::WeaponTable::load(&fs, &vcod_server::defs::V1),
     ))
 }
 
 #[test]
 fn a_climber_looking_away_is_capped_where_retail_caps_him() {
-    let Some((world, weapons)) = load() else {
+    let Some((worlds, weapons)) = load() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
@@ -213,11 +208,7 @@ fn a_climber_looking_away_is_capped_where_retail_caps_him() {
             _ => &weapons,
         };
         println!("{name}");
-        world.set_arith(if rules.v15() {
-            Arith::Stored
-        } else {
-            Arith::Kept
-        });
+        let world = &worlds[usize::from(rules.v15())];
         let path = format!(
             "{}/tests/fixtures/playerstate/{name}",
             vcod_common::manifest_dir!()
@@ -226,7 +217,7 @@ fn a_climber_looking_away_is_capped_where_retail_caps_him() {
         check(&replay(
             &parse_fixture(&text),
             *rules,
-            &world,
+            world,
             weapons.defs(),
         ));
     }
