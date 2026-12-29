@@ -3,6 +3,7 @@
 //! driver taps use 2 s after its spawn and the gunner 4 s after, so they take
 //! seats 1 and 2. `--probe-uo-weapon` runs the same step machine on foot.
 
+use crate::probe::deg_to_short;
 use std::time::Instant;
 use vcod_common::net::flags::ET_MISSILE;
 use vcod_common::net::msg::{
@@ -682,11 +683,6 @@ pub fn direct_input(cmd: &str) -> Option<DirectInput> {
         d.right = t.next()?.parse().ok()?;
     }
     Some(d)
-}
-
-/// ANGLE2SHORT: the wire's 16 bits over a full turn.
-fn deg_to_short(deg: f32) -> i32 {
-    (deg * 65536.0 / 360.0).round() as i32
 }
 
 #[cfg(test)]

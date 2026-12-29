@@ -40,7 +40,6 @@ static FIXTURE_PATH: vcod_common::manifest::ManifestPath =
 const SCRATCH_PATH: &str = "tmp/gamestate.bin";
 static SNAP_FIXTURE_PATH: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../common/tests/fixtures/net/snapshots.bin");
-const SNAP_SCRATCH_PATH: &str = "tmp/snapshots.bin";
 /// How many snapshot-bearing messages to capture before a fixture run stops.
 const SNAP_CAPTURE_TARGET: usize = 24;
 
@@ -155,11 +154,11 @@ fn nearest_v1(event: i32) -> i32 {
 #[command(next_help_heading = "Probe flags (all need --net-probe)")]
 #[group(id = "probe_args", requires = "net_probe")]
 pub struct ProbeArgs {
-    /// Overwrite the committed gamestate.bin fixture, which the parser tests
-    /// pin, with the capture. Without it the probe writes to tmp/.
+    /// Write the capture as the gamestate.bin and snapshots.bin fixtures, which
+    /// the parser tests pin.
     #[arg(long)]
     save_fixture: bool,
-    /// Overwrite the committed snapshots.bin fixture only; gamestate.bin stays pinned.
+    /// Write the snapshots.bin fixture alone; the gamestate goes to tmp/.
     #[arg(long)]
     save_snapshots: bool,
     /// Run `record` from the first snapshot into tmp/probe-<tag>.dm_<n> and
@@ -411,10 +410,8 @@ pub fn probe(
         (_, Some(_)) => SlopeWalk::Vehicle,
         _ => SlopeWalk::OnFoot,
     };
-    let mut slope_capture = SlopeCapture {
-        every_state: slope_every_state,
-        ..SlopeCapture::default()
-    };
+    let mut slope_capture = SlopeCapture::default();
+    slope_capture.every_state = slope_every_state;
     // Every mode that needs a spawned player drives the same stock-menu join;
     // `--probe-team` alone joins and then just watches the roster.
     let joining = save_playerstate
@@ -490,7 +487,6 @@ pub fn probe(
     // and the end of the quiet after one.
     let mut last_sent: Option<net::msg::UserCmd> = None;
     let mut quiet_until: Option<Instant> = None;
-    let mut wrote_hit = false;
     // The hit capture waits for the first spawn before its script starts.
     let mut spawned = false;
     let mut follow = FollowProbe::default();
@@ -509,7 +505,8 @@ pub fn probe(
     // The full table; the map's loadspec filters it at gamestate.
     let aliases_all = fs.map(crate::audio::alias::AliasTable::load);
 
-    loop {
+    // Whether the script ended, and when.
+    let (script_done, now) = loop {
         // A signal writes nothing: who sent it does not want the run. A drop is
         // the server's, and what the run saw until then stands.
         if crate::quit::requested() {
@@ -969,10 +966,7 @@ pub fn probe(
             if let Some(s) = client.snapshots().newest() {
                 let o = s.ps.origin(client.protocol());
                 let base = *baseline_origin.get_or_insert(o);
-                let moved = ((o[0] - base[0]).powi(2)
-                    + (o[1] - base[1]).powi(2)
-                    + (o[2] - base[2]).powi(2))
-                .sqrt();
+                let moved = dist(o, base);
                 // `cmdLag` is how far behind the server's execution of our
                 // usercmds runs; a healthy connection stays under ~100 ms.
                 println!(
@@ -1013,7 +1007,7 @@ pub fn probe(
 
         // The hit capture runs across a death, so it is not gated on `pm_type`
         // as the settled captures below are.
-        if (save_hit || save_target) && join.settled(now) && !wrote_hit {
+        if (save_hit || save_target) && join.settled(now) {
             let done = match client.snapshots().newest() {
                 Some(s) => {
                     spawned |= s.ps.get(client.protocol(), PsField::PmType) == PM_NORMAL;
@@ -1045,13 +1039,7 @@ pub fn probe(
                 quiet_until = Some(now + KILL_CMDS_QUIET);
             }
             if done {
-                if save_target {
-                    write_target_fixture(client.configstrings(), &join, &target_probe, now, &save)?;
-                } else if !sweep {
-                    write_shooter_fixture(client.configstrings(), &join, &hit, now, &save)?;
-                }
-                wrote_hit = true;
-                break;
+                break (true, now);
             }
         }
 
@@ -1063,24 +1051,12 @@ pub fn probe(
         {
             if probe_moves {
                 if moves.step(now, s) {
-                    if save_slope {
-                        write_slope_fixture(
-                            client.configstrings(),
-                            &join,
-                            &slope_capture,
-                            cmd_ms,
-                            slope_walk,
-                            client.protocol(),
-                            &save,
-                        )?;
-                        wrote_playerstate = true;
-                    }
-                    break;
+                    break (true, now);
                 }
             } else if save_playerstate {
                 write_playerstate_fixture(s, client.configstrings(), &join, &save)?;
                 wrote_playerstate = true;
-                break;
+                break (true, now);
             }
             // `--probe-team` on its own stays on and reports the roster.
         }
@@ -1108,16 +1084,18 @@ pub fn probe(
             && count >= SNAP_CAPTURE_TARGET
             && tag.is_none()
         {
-            break;
+            break (false, now);
         }
         // A drop ends the run as its clock does, behind what came with it.
         if save.dropped.is_some() || now.duration_since(start) >= Duration::from_secs(secs) {
-            break;
+            break (false, now);
         }
         std::thread::sleep(Duration::from_millis(cmd_ms));
+    };
+    if !script_done && (save_hit || save_target || probe_moves) {
+        println!("the run ended before the script did, writing what it has");
     }
-    if save_slope && !wrote_playerstate && slope_capture.recording() {
-        println!("slope: the run ended before the script did, writing what it has");
+    if save_slope && slope_capture.recording() {
         write_slope_fixture(
             client.configstrings(),
             &join,
@@ -1128,17 +1106,10 @@ pub fn probe(
             &save,
         )?;
     }
-
-    // The run's clock or the server can end before the script does; what it has
-    // by then is still the capture, and the header says how long it ran.
-    if (save_hit || save_target) && !wrote_hit && !sweep && spawned {
-        let now = Instant::now();
-        println!("hit: the run ended before the script did, writing what it has");
-        if save_target {
-            write_target_fixture(client.configstrings(), &join, &target_probe, now, &save)?;
-        } else {
-            write_shooter_fixture(client.configstrings(), &join, &hit, now, &save)?;
-        }
+    if save_target && spawned {
+        write_target_fixture(client.configstrings(), &join, &target_probe, now, &save)?;
+    } else if save_hit && !sweep && spawned {
+        write_shooter_fixture(client.configstrings(), &join, &hit, now, &save)?;
     }
     if probe_fall || probe_ride || probe_items || vehicle.is_some() {
         fall.flush();
@@ -1153,7 +1124,7 @@ pub fn probe(
             &save,
         )?;
     }
-    finish_probe(&mut client, save_fixture, save_snapshots, &save)?;
+    finish_probe(&mut client, save_fixture, &save)?;
     if let Some(why) = save.dropped {
         anyhow::bail!(why);
     }
@@ -1210,7 +1181,7 @@ const BUTTON_USE: u8 = 0x40;
 const EYE_HEIGHT: f32 = 60.0;
 
 /// ANGLE2SHORT: the wire's 16 bits over a full turn.
-fn deg_to_short(deg: f32) -> i32 {
+pub(crate) fn deg_to_short(deg: f32) -> i32 {
     (deg * 65536.0 / 360.0).round() as i32
 }
 
