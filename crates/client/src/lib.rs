@@ -598,11 +598,16 @@ impl ViewTail<'_> {
         audio.set_listener(cam.pos, cam_forward, cam_right, cam_up, u32::MAX);
         let fx_t0 = Instant::now();
         let mut prof = frame_prof::span(frame_prof::Stage::FxStep);
-        // CoD4's clip map: CoD2's elements and the fly mode's collide with nothing.
-        let world = session
-            .cod4_mut()
-            .and_then(|c| c.session.world())
-            .map(|w| &*w.clip as &dyn fx::sim::FxWorld);
+        // The fly mode's elements collide with nothing.
+        let world = match &*session {
+            session::Session::Cod2(c) => {
+                (c.session.as_deref().and_then(|s| s.world())).map(|w| w as &dyn fx::sim::FxWorld)
+            }
+            session::Session::Cod4(c) => {
+                (c.session.world()).map(|w| &*w.clip as &dyn fx::sim::FxWorld)
+            }
+            session::Session::Cod1 | session::Session::Cod4Menu(_) => None,
+        };
         fx.step(dt, time, world);
         if session.live() {
             // Delayed `playfx` and the hits the step raised.
@@ -622,6 +627,9 @@ impl ViewTail<'_> {
         };
         let shader_time = session.demo_time().unwrap_or(time);
         r.set_fx_quads(fs, quads, shader_time);
+        if draw_fx && let Some(c) = session.cod2_mut() {
+            c.draw.draw_effects(&fx.models(time), fs, r);
+        }
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = match draw_fx {
             true => fx.clouds(cam.pos, cam_right, cam_up, time),
