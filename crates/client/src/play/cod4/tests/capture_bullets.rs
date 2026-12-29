@@ -457,10 +457,23 @@ fn own_shots_strike_mark_and_trace() {
     );
     assert_eq!(marks.len(), impacts, "{marks:?}");
     assert_eq!(placed, impacts);
-    assert!(
-        marks.iter().all(|m| map.materials.get(m).is_some()),
-        "{marks:?}"
-    );
+    // cod4-effects.md 21: the world's of a mark's two materials
+    let on_the_world = |m: &String| {
+        let lit = map.materials.get(m).and_then(|m| m.phong?.cod4);
+        lit.is_some_and(|c| c.light == vcod_common::material::Cod4Light::Lightmap)
+    };
+    assert!(marks.iter().all(on_the_world), "{marks:?}");
+    // cod4-effects.md 21
+    let takes = |name: &str| {
+        let on = |m: u16| map.bsp.materials[usize::from(m)].name == name;
+        assert!((map.bsp.soups.iter()).any(|s| on(s.material)), "{name}");
+        !crate::marks::MarkWorld::build(&map.bsp, on)
+            .lights()
+            .is_empty()
+    };
+    assert!(takes("wc/me_brickwall_01"), "no mark on a wall");
+    assert!(!takes("wc/me_fence_chainlink"), "a mark on a fence");
+    assert!(!takes("wc/ch_godray01"), "a mark on a light shaft");
     // `cg_firstPersonTracerChance` 0.5.
     assert!(
         effects.tracers * 4 > shots && effects.tracers * 4 < shots * 3,

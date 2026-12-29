@@ -272,7 +272,9 @@ The weapon byte is the client's own pick
   (17.1). Signs over them: a script's head icon, YOU over our own body in
   the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
-  offscreen ones with a pointer.
+  offscreen ones with a pointer. The signs and the world waypoints are part
+  of the scene: a wall hides those whose material tests the depth, and the
+  vision set and the sight's blur take them (17.3).
 - The killcam's letterbox and title; the prematch's countdown text. The
   compass and ammo counter hide under `ui_hud_hardcore`.
 - The scoreboard on Tab and at intermission: header, team scores, game

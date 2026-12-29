@@ -777,6 +777,8 @@ impl Cod4Client {
         if let Some(e) = &mut self.effects {
             take_level_effects(e, cx);
         }
+        let scene = self.hud.scene_materials(&self.session);
+        cx.r.prewarm_fx(cx.fs, scene.iter().map(String::as_str));
         laps.lap("fx");
         let mut names: Vec<&String> = self
             .models
@@ -2261,8 +2263,31 @@ impl Cod4Client {
         }
     }
 
-    /// The waypoints in the world, the crosshair and a sight's overlay, put under `quads` (the 2D
-    /// HUD).
+    /// The signs over heads and the waypoints in the world, a part of the scene (`iw3mp.exe`
+    /// 0x5fb091, 0x5fb099).
+    pub(crate) fn scene_sprites(
+        &self,
+        view_proj: glam::Mat4,
+        (yaw, pitch, roll): (f32, f32, f32),
+        size: (f32, f32),
+    ) -> Vec<crate::fx::sim::FxQuad> {
+        if self.map_load.is_some() {
+            return Vec::new();
+        }
+        let (_, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
+        let view = crate::cod2_world_hud::WorldView {
+            view_proj,
+            right,
+            up,
+            size,
+        };
+        let mut q = self.hud.draw_signs(&self.session, &self.signs, &view);
+        q.extend(self.hud.waypoints(&self.session, &view, self.render_time));
+        q
+    }
+
+    /// The crosshair, a sight's overlay and the waypoints on the 2D layer, put under `quads` (the
+    /// 2D HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<crate::hud::HudQuad>,
@@ -2275,14 +2300,7 @@ impl Cod4Client {
             return;
         }
         let (fwd, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
-        let view = crate::cod2_world_hud::WorldView {
-            view_proj,
-            right,
-            up,
-            size,
-        };
-        let mut q = self.hud.draw_signs(&self.session, &self.signs, &view);
-        q.extend(self.hud.world_quads(&self.session, &view, self.render_time));
+        let mut q = Vec::new();
         // The goggles, `CG_Draw2D`'s first draw, under the names over heads.
         if let (Some(ps), false) = (&self.view_ps, self.free) {
             let off = self.session.night_vision_off;
@@ -2314,9 +2332,9 @@ impl Cod4Client {
             let eye = crate::cod4_waypoints::Eye {
                 origin,
                 forward: fwd,
-                left: -view.right,
-                up: view.up,
-                tan: [1.0 / ndc(view.right).x, 1.0 / ndc(view.up).y],
+                left: -right,
+                up,
+                tan: [1.0 / ndc(right).x, 1.0 / ndc(up).y],
                 size: [size.0, size.1],
             };
             // The names over heads draw before the hudelems

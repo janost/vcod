@@ -88,6 +88,10 @@ pub struct MapMaterial {
     pub techset: Option<String>,
     pub class: Option<TechClass>,
     pub sort_key: u8,
+    /// `surfaceTypeBits`.
+    pub surface_types: u32,
+    /// The decal state flag or `nomarks`: no impact mark falls on it (cod4-effects.md 21).
+    pub nomarks: bool,
     pub textures: Vec<MapTexture>,
     /// `GfxStateBits.loadBits` per entry.
     pub state_bits: Vec<[u32; 2]>,
@@ -432,6 +436,8 @@ pub struct Map {
     pub surfaces: Vec<Surface>,
     /// The world's list, then any a surface adds, then the static models'.
     pub materials: Vec<MapMaterial>,
+    /// The places in [`Map::materials`] of those impact marks draw with on the world.
+    pub mark_materials: Vec<u32>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<String>; 2]>,
     pub reflection_probes: Vec<Option<String>>,
@@ -736,6 +742,8 @@ pub fn map_material(
         class: techset.as_deref().map(classify),
         techset,
         sort_key: m.sort_key,
+        surface_types: m.surface_type_bits,
+        nomarks: m.state_flags & 4 != 0 || m.game_flags & 4 != 0,
         textures: m
             .textures
             .iter()
@@ -973,6 +981,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         indices,
         surfaces,
         materials,
+        mark_materials: Vec::new(),
         lightmaps: g.lightmaps.iter().map(|l| l.map(image_name)).collect(),
         reflection_probes: g.reflection_probes.iter().map(|&p| image_name(p)).collect(),
         reflection_probe_origins: g.reflection_probe_origins.clone(),
