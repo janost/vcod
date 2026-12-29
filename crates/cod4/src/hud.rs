@@ -15,12 +15,13 @@ use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
 use crate::sound::SoundSet;
-use crate::state::{Factor, GfxState};
+use crate::state::GfxState;
 use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
+use vcod_common::material::BlendFactor;
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
@@ -783,7 +784,9 @@ impl HudAssets {
                     .first()
                     .and_then(|&b| GfxState::decode(b).blend);
                 match blend {
-                    Some((Factor::SrcAlpha, Factor::One, _)) => self.additive.insert(name.clone()),
+                    Some((BlendFactor::SrcAlpha, BlendFactor::One)) => {
+                        self.additive.insert(name.clone())
+                    }
                     _ => self.additive.remove(&name),
                 };
                 self.images.insert(name, img);
