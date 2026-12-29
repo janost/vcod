@@ -148,23 +148,17 @@ impl Renderer {
         ssao_on: bool,
         shadow_on: bool,
     ) -> FramePlan {
-        // Linear fog clears to its colour (docs/protocol-1.1.md, configstring
-        // 12); else a fixed blue until the sky draws.
-        let clear = if self.level.fog.set && self.level.fog.live.linear {
-            wgpu::Color {
-                r: self.level.fog.live.color[0] as f64,
-                g: self.level.fog.live.color[1] as f64,
-                b: self.level.fog.live.color[2] as f64,
-                a: 1.0,
-            }
+        // Linear fog clears to its colour; under `r_fastsky` any fog does, and no fog is
+        // grey (cod11-shader-scripts.md 8.4.2). Else a fixed blue until the sky draws.
+        let fog = &self.level.fog;
+        let [r, g, b] = if fog.set && (fog.live.linear || self.fast_sky) {
+            [0, 1, 2].map(|i| f64::from(fog.live.color[i]))
+        } else if self.fast_sky {
+            [f64::from(self.identity_light) * 0.5; 3]
         } else {
-            wgpu::Color {
-                r: 0.35,
-                g: 0.42,
-                b: 0.50,
-                a: 1.0,
-            }
+            [0.35, 0.42, 0.50]
         };
+        let clear = wgpu::Color { r, g, b, a: 1.0 };
         let bloom = self.bloom_intensity > 0.0;
         let hdr = self.hdr();
         // With vc_hdr or a grade the world resolves into the post
@@ -427,7 +421,7 @@ impl Renderer {
             forced: self.lod_force,
             ..model::LodView::new(
                 frame.fov_x,
-                crate::camera::fov_y(frame.fov_x, self.aspect()),
+                crate::camera::fov_y(frame.fov_x, frame.aspect),
                 self.lod_cvars.0,
                 self.lod_cvars.1,
             )
@@ -1411,7 +1405,7 @@ impl Renderer {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
-            crate::camera::fov_y(frame.fov_x, self.aspect()),
+            crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
@@ -1921,7 +1915,7 @@ impl Renderer {
                     }
                     (None, None) => GpuLightSet::default(),
                 };
-                let uniform = vm_uniform(draw.transform, draw.fov_x, self.aspect());
+                let uniform = vm_uniform(draw.transform, draw.fov_x, frame.aspect);
                 self.queue.write_buffer(
                     &self.vm_pass.uniform_buf,
                     0,
@@ -2132,7 +2126,7 @@ impl Renderer {
         // The sky draws first, ignores depth and writes none. CoD keeps it
         // under linear fog, unlike RTCW's drawsky=false.
         if let (Some(world), Some(sky)) = (&self.world, &self.level.sky) {
-            if let Some(farbox) = &sky.farbox {
+            if let Some(farbox) = sky.farbox.as_ref().filter(|_| !self.fast_sky) {
                 pass.set_pipeline(&farbox.pipeline);
                 pass.set_vertex_buffer(0, farbox.vertex_buf.slice(..));
                 pass.set_index_buffer(farbox.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -2180,7 +2174,7 @@ impl Renderer {
                     c.bind_groups += 1;
                 });
             }
-            if let Some(dome) = &sky.dome {
+            if let Some(dome) = sky.dome.as_ref().filter(|_| !self.fast_sky) {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {

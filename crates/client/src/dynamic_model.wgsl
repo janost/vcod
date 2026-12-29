@@ -349,7 +349,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     frag_light_set = in.light_set;
-    let tex = sample_handle(in.ent.y, in.uv, flags);
+    let tex = sample_img(in.ent.y, in.uv, flags);
     var lit: vec4<f32>;
     if ((flags & F_OBJECTIVE) != 0u) {
         let c = objective_colour(tex, in.normal, camera.view_fwd.xyz, in.game_time);
@@ -379,7 +379,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if ((flags & F_FOG_BLACK) != 0u) {
         return vec4<f32>(rgb * (1.0 - pixel_fog(in.fog)), a);
     }
-    return vec4<f32>(mix(rgb, camera.fog_color_density.rgb, pixel_fog(in.fog)), a);
+    // a CoD4 glass stage's colour is premultiplied (cod4_model)
+    let fog = camera.fog_color_density.rgb * select(1.0, a, stage.skip[1].w > 0.5);
+    return vec4<f32>(mix(rgb, fog, pixel_fog(in.fog)), a);
 }
 
 // The prepass's `floatZ` write on a CoD4 frame a feather reads: an opaque first
@@ -393,7 +395,7 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     if ((flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
-        let tex = sample_handle(in.ent.y, in.uv, flags);
+        let tex = sample_img(in.ent.y, in.uv, flags);
         // fs_main's alpha: a probe stage's (cod2_probe_sided, cod4_model)
         // or a plain one's
         var a = stage_colour(tex, in.light, in.vcol, flags, stage.tint, 1.0).a;

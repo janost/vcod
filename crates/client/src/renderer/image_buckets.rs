@@ -10,6 +10,8 @@ use std::collections::HashMap;
 
 use super::gpu_caps::MAX_BUCKETS;
 use super::write_level;
+use crate::texture_settings::TexSamplers;
+use vcod_common::material::TexFilter;
 
 /// Layers a new bucket starts with, fewer when they pass [`START_BYTES`];
 /// it grows as [`grown`] says, and [`ImageBuckets::fit_plan`] shrinks it to
@@ -37,16 +39,30 @@ pub struct Shape {
     pub mips: u32,
 }
 
-/// An image's place: the bucket in the high 16 bits, the layer in the low 16.
+/// An image's place, the layer in the low 16 bits and the bucket in the 12 above, and in
+/// the top 4 the `TexSamplers` row it samples through.
 #[derive(Clone, Copy, PartialEq, Eq, Hash, Debug)]
 pub struct Handle(pub u32);
 
 impl Handle {
-    fn new(bucket: u32, layer: u32) -> Self {
-        Handle(bucket << 16 | layer)
+    fn new(bucket: u32, layer: u32, mips: u32) -> Self {
+        let row = match mips {
+            1 => TexSamplers::UNMIPPED,
+            _ => TexSamplers::row(TexFilter::Common),
+        };
+        Handle((row as u32) << 28 | bucket << 16 | layer)
     }
+
+    /// The image sampled as `filter` says, an unmipped one linear but for `Point`.
+    pub fn filtered(self, filter: TexFilter) -> Self {
+        if (self.0 >> 28) as usize == TexSamplers::UNMIPPED && filter != TexFilter::Point {
+            return self;
+        }
+        Handle((TexSamplers::row(filter) as u32) << 28 | self.0 & 0x0fff_ffff)
+    }
+
     pub fn bucket(self) -> u32 {
-        self.0 >> 16
+        self.0 >> 16 & 0xfff
     }
     pub fn layer(self) -> u32 {
         self.0 & 0xffff
@@ -198,7 +214,7 @@ impl BucketIndex {
             }
         };
         let b = &mut self.buckets[bucket];
-        let handle = Handle::new(bucket as u32, b.used);
+        let handle = Handle::new(bucket as u32, b.used, shape.mips);
         b.used += 1;
         if let Some(k) = key {
             self.keys.insert(k, handle);
@@ -572,7 +588,7 @@ mod tests {
         assert_eq!(
             p,
             Placed::New {
-                handle: Handle::new(0, 4),
+                handle: Handle::new(0, 4, 1),
                 grow: Some(8)
             }
         );

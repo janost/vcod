@@ -408,7 +408,7 @@ pub fn say_team(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
 
 fn script_say(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value], mode: SayMode) -> Ret {
     let slot = client_receiver(host, recv)?.index();
-    let mut text = format!("\u{14}{}", super::message::construct(host, cx, args));
+    let mut text = format!("\u{14}{}", super::message::construct(host, cx, args)?);
     // The 0x3ff-byte buffer behind the leading byte.
     vcod_common::text::truncate_bytes(&mut text, 0x3ff);
     host.say(cx, slot, None, mode, &text);
@@ -481,7 +481,7 @@ pub fn set_client_cvar(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Val
     let name = super::args::string(cx, args.first(), usage)?;
     let &value = args.get(1).ok_or(ErrorKind::BadType(usage))?;
     let value = match value {
-        Value::Localized(_) => super::message::construct(host, cx, &args[1..]),
+        Value::Localized(_) => super::message::construct(host, cx, &args[1..])?,
         _ => cx
             .format_number(value)
             .ok_or(ErrorKind::BadType("setClientCvar takes a renderable value"))?,

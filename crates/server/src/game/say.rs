@@ -489,6 +489,29 @@ mod tests {
         assert_eq!(host.client_commands.len(), 1);
     }
 
+    /// `ClientConnect` stores team 3 on CoD2 (0x80f8f5c) and 0 on CoD4 (0x80a84d3).
+    #[test]
+    fn a_client_who_never_spawned_speaks_as_his_connect_left_him() {
+        use crate::game::profile::{COD2, COD4};
+        for (profile, status) in [(&COD2, "GAME_SPECTATOR"), (&COD4, "GAME_DEAD")] {
+            let mut vm = vcod_gsc::Vm::new();
+            let mut host = GameHost::new(profile, vec![String::new(); 2048]);
+            vm.with_cx(|cx| host.connect_client(cx, 0, "p0")).unwrap();
+            host.clients[0].roster = Some(RosterSlot {
+                active: true,
+                ..Default::default()
+            });
+            say(&mut vm, &mut host, 0, SayMode::All, "x");
+            assert_eq!(
+                std::mem::take(&mut host.client_commands),
+                [(
+                    one(0),
+                    format!("h \"\u{15}\u{15}(\u{14}{status}\u{15})p0^7: ^7x\"")
+                )]
+            );
+        }
+    }
+
     /// cod11-chat.md 1.
     #[test]
     fn say_text_loses_comments_as_retail_did() {
