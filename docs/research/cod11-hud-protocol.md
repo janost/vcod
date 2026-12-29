@@ -1385,6 +1385,12 @@ on the x87 stack and compares that product with `ui_smallFont`. At 600 lines
 VERIFIED (screenshots at 800x600): the chat's letters are `font`'s on all
 three. vcod: `hud::font::UiFonts::pick`.
 
+The HUD's own texts go through the same pick at their items' scales. VERIFIED
+(screenshots at 640x480 and 960x720, 1.1 and UO): at 480 lines the ammo and
+the key hints (0.21) are `smallFont`'s and the weapon name (0.3) `font`'s, at
+720 lines the name is `bigFont`'s and the rest `font`'s. The whole-number width
+and height come off the font picked.
+
 ### 8.3 What each type prints
 
 VERIFIED, strings and constants: a non-zero `label` (`+0x2c`) is looked up

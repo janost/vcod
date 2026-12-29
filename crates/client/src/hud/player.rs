@@ -12,6 +12,7 @@ use super::hudmenu::{HudMenu, OwnerDraw};
 use super::scope::{self, GunAim, GunPose};
 use super::uo::{self, CompassVehicles, UoView};
 use super::weapstrip::{StripView, WeaponStrip};
+use crate::frontend::ui_font;
 use crate::turret::EF_MOUNTED;
 use vcod_common::fguard;
 use vcod_common::localize::Localized;
@@ -133,9 +134,10 @@ pub struct Context<'a> {
 }
 
 impl Context<'_> {
-    /// The font an item's text draws in.
-    fn font(&self, _: &UiItem) -> &Font {
-        &self.fonts.normal
+    /// The font the UI picks for an item's text at its drawn size (cod11-hud-protocol.md 8.2).
+    fn font(&self, item: &UiItem, v: &Virtual) -> &Font {
+        let screen_h = 480.0 * v.scale;
+        ui_font(self.fonts, item.text_font, item.text_scale, screen_h)
     }
 }
 
@@ -542,7 +544,7 @@ fn stance_hints(
 ) {
     let lines = stance_hint_lines(bits, cx.bound_key, cx.loc);
     let [x, y, w, rect_h] = item.rect;
-    let font = cx.font(item);
+    let font = cx.font(item, v);
     let h = trap_height(font, item.text_scale);
     let mut y = y + rect_h * 0.5 - 1.5;
     if uo {
@@ -583,7 +585,7 @@ fn prone_blocked(cx: &Context, item: &UiItem, alpha: f32, v: &Virtual, out: &mut
         .loc
         .get("CGAME_PRONE_BLOCKED")
         .unwrap_or("CGAME_PRONE_BLOCKED");
-    let font = cx.font(item);
+    let font = cx.font(item, v);
     let x = 320.0 - trap_width(font, text, item.text_scale) * 0.5;
     item_text(font, text, (x, 270.0), item, alpha, v, out);
 }
@@ -826,7 +828,7 @@ fn weapon_name(
         "" => translate(&def.display_name),
         mode => format!("{} / {}", translate(&def.display_name), translate(mode)),
     };
-    let font = cx.font(item);
+    let font = cx.font(item, v);
     let width = trap_width(font, &name, item.text_scale);
     let [x, y, w, h] = item.rect;
     if draw == OwnerDraw::WeaponName {
@@ -845,7 +847,7 @@ fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<
         return;
     };
     let [x, y, w, _] = item.rect;
-    let font = cx.font(item);
+    let font = cx.font(item, v);
     let clip = p.ammoclip.get(def.clip_index).copied().unwrap_or(0) as i32;
     let reserve = if def.clip_only {
         clip
@@ -1155,7 +1157,7 @@ fn cursor_hint(
             hint_use_key(&s, cx.bound_key, cx.loc)
         }
     };
-    let (font, scale) = (cx.font(item), item.text_scale);
+    let (font, scale) = (cx.font(item, v), item.text_scale);
     let at = (
         x + (w - trap_width(font, &s, scale)) / 2.0,
         y - trap_height(font, scale),
@@ -1810,13 +1812,17 @@ pub(crate) mod tests {
 
     /// What `menu` paints for `p` on a 640 by 480 window.
     fn painted(p: &PlayerView, menu: &HudMenu) -> Vec<HudQuad> {
+        painted_in(p, menu, &test_fonts(), &Virtual::new((640.0, 480.0)))
+    }
+
+    fn painted_in(p: &PlayerView, menu: &HudMenu, fonts: &UiFonts, v: &Virtual) -> Vec<HudQuad> {
         let cs = vec![String::new(); 2048];
         let cx = Context {
             weapons: &[],
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
             loc: &Localized::default(),
-            fonts: &test_fonts(),
+            fonts,
             menu,
             cvar: &|_| None,
             entity_origin: &|_| None,
@@ -1825,7 +1831,7 @@ pub(crate) mod tests {
             scope: Default::default(),
         };
         let mut out = Vec::new();
-        PlayerHud::default().build(p, &cx, 10_000, &Virtual::new((640.0, 480.0)), &mut out);
+        PlayerHud::default().build(p, &cx, 10_000, v, &mut out);
         out
     }
 
@@ -2154,6 +2160,47 @@ pub(crate) mod tests {
         hud.build(&p, &cx, 12_000, &Virtual::new((640.0, 480.0)), &mut out);
         assert!(!has(&out, "gfx/hud/hud@weaponnameback.tga"));
         assert!(has(&out, "gfx/hud/hud@ammocounterback.tga"));
+    }
+
+    #[test]
+    fn hud_text_draws_in_the_font_of_its_size_on_the_window() {
+        let named = |name: &str| Font {
+            page: name.into(),
+            pages: vec![name.into()],
+            ..crate::hud::hudelem::tests::test_font()
+        };
+        let fonts = UiFonts {
+            small: named("small"),
+            big: named("big"),
+            ..test_fonts()
+        };
+        let def = carbine();
+        let ammo = [0i16; 64];
+        let p = PlayerView {
+            weapon: Some(&def),
+            name_weapon: Some(&def),
+            ammo_weapon: Some(&def),
+            ..view(&ammo, &[])
+        };
+        // The name at 0.3 and the ammo at 0.21 of the lines over 480.
+        for (h, name, count) in [
+            (480.0, "fonts/test", "small"),
+            (600.0, "fonts/test", "fonts/test"),
+            (720.0, "big", "fonts/test"),
+        ] {
+            let v = Virtual::new((h * 4.0 / 3.0, h));
+            let quads = painted_in(&p, &stock_menu(false), &fonts, &v);
+            let at = |x: f32| {
+                let texts = quads.iter().filter(|q| q.rgba == WHITE);
+                let mut on = texts.filter(|q| {
+                    let [qx, qy] = q.verts[3].map(|c| c * 480.0 / h);
+                    (qx - x).abs() < 1.0 && (440.0..450.0).contains(&qy)
+                });
+                on.next().expect("a glyph").texture.to_string()
+            };
+            assert_eq!(at(562.5 - 129.0 - 28.0), name, "the name at {h}");
+            assert_eq!(at(570.0), count, "the ammo at {h}");
+        }
     }
 
     /// A climber, or a respawn with nothing raised yet (0x30023be0,
