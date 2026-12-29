@@ -105,6 +105,29 @@ impl ImpactKind {
     }
 }
 
+impl ImpactKind {
+    /// Where the cgame's table loop has the row (1.1 cgame 0x3001a7e0, UO's
+    /// 0x3001dfe8; 1.1's bounce row, blank in stock, comes earlier).
+    fn load_order(self) -> (u8, u8) {
+        match self {
+            ImpactKind::BulletSmallNormal => (0, 0),
+            ImpactKind::BulletSmallReflect => (0, 1),
+            ImpactKind::BulletLargeNormal => (0, 2),
+            ImpactKind::BulletLargeReflect => (0, 3),
+            // pistol, rifle, smg, then as numbered
+            ImpactKind::Bullet(row, reflect) => {
+                let row = [2, 0, 1].get(usize::from(row)).copied().unwrap_or(row);
+                (1, row * 2 + u8::from(reflect))
+            }
+            ImpactKind::GrenadeExplode => (2, 0),
+            ImpactKind::RocketExplode => (2, 2),
+            ImpactKind::MolotovExplodeNormal => (2, 3),
+            ImpactKind::Explode(kind) => (2, kind),
+            ImpactKind::GrenadeBounce => (3, 0),
+        }
+    }
+}
+
 /// An impact table line's columns without their quotes (cgame 0x3003d9b0).
 pub(crate) fn csv_cells(line: &str) -> impl Iterator<Item = &str> {
     line.split(',').map(|c| c.trim().trim_matches('"'))
@@ -309,37 +332,44 @@ pub struct ResolveCtx<'a> {
     pub cs: &'a CsLayout,
 }
 
-/// Every `.efx` a CoD1 level can play off its events, for the gamestate's
-/// preload (`FxSystem::preload`).
+/// Every `.efx` a CoD1 level can play off its events, for `FxSystem::preload_cod1`, in the
+/// order the cgame registers them (cod11-events-and-fx.md 10). What only vcod loads comes last.
 pub fn level_effects(
     configstrings: &[String],
     cs: &CsLayout,
     weapons: &[Option<WeaponDef>],
     uo: bool,
 ) -> Vec<String> {
-    let mut out: Vec<String> = with_table(|t| t.map.values().cloned().collect());
-    out.push(FLESH_NOBLOOD.into());
-    out.push(flash_effect_path(EV_FIRE_WEAPON_MG42).into());
-    out.push(flash_effect_path(0).into());
+    let of_weapon = |w: &WeaponDef| {
+        [
+            &w.view_flash_effect,
+            &w.world_flash_effect,
+            &w.shell_eject_effect,
+            &w.last_shot_eject_effect,
+            &w.proj_explosion_effect,
+        ]
+        .map(Option::clone)
+        .into_iter()
+        .flatten()
+    };
+    let items = configstrings.get(8).map_or("", String::as_str);
+    let mut out: Vec<String> = crate::play::view::registered_items(items)
+        .filter_map(|i| weapons.get(i)?.as_ref())
+        .flat_map(of_weapon)
+        .collect();
     out.extend(
         (1..128)
             .filter_map(|id| effect_path(configstrings, cs, id))
             .map(str::to_string),
     );
-    for w in weapons.iter().flatten() {
-        out.extend(
-            [
-                &w.world_flash_effect,
-                &w.view_flash_effect,
-                &w.shell_eject_effect,
-                &w.last_shot_eject_effect,
-                &w.proj_explosion_effect,
-            ]
-            .into_iter()
-            .flatten()
-            .cloned(),
-        );
-    }
+    out.extend(with_table(|t| {
+        let mut rows: Vec<_> = t.map.iter().collect();
+        rows.sort_by_key(|((kind, surf), _)| (kind.load_order(), *surf));
+        rows.into_iter()
+            .map(|(_, path)| path.clone())
+            .collect::<Vec<_>>()
+    }));
+    out.push(FLESH_NOBLOOD.into());
     if uo {
         out.extend(
             crate::fx::vehicle_trails::EFFECTS
@@ -347,8 +377,11 @@ pub fn level_effects(
                 .map(|p| p.to_string()),
         );
     }
-    out.sort();
-    out.dedup();
+    out.push(flash_effect_path(EV_FIRE_WEAPON_MG42).into());
+    out.push(flash_effect_path(0).into());
+    out.extend(weapons.iter().flatten().flat_map(of_weapon));
+    let mut seen = std::collections::HashSet::new();
+    out.retain(|p| seen.insert(p.clone()));
     out
 }
 

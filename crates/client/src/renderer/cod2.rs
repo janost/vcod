@@ -4583,10 +4583,10 @@ pub(super) mod tests {
             store: Default::default(),
             prefetched: None,
         };
-        // stock words after `nofog` (cod2-materials.md 3, 6)
-        let base = compiled("lmap", [0x0812_8812, 0x0000_0005], 3);
+        // stock words (cod2-materials.md 3, 6); the bit 0x20000000 fogs the first and the last
+        let base = compiled("lmap", [0x2812_8812, 0x0000_0005], 3);
         let layer = compiled("lmap_a", [0x0812_9965, 0x0000_0014], 8);
-        let decal = compiled("vertcol_mul", [0x0812_8931, 0x0000_0014], 11);
+        let decal = compiled("vertcol_mul", [0x2812_8931, 0x0000_0014], 11);
         let facts = |sh: &Material| super::super::stage_draw_facts(sh, 0).unwrap();
         assert_eq!(facts(&base).0, StageVariant::Opaque);
         assert_eq!(facts(&layer).0, StageVariant::Blend);
@@ -4625,53 +4625,56 @@ pub(super) mod tests {
             bind_group_layouts: &[Some(&camera), Some(&material_layout), Some(&stage_layout)],
             immediate_size: 0,
         });
-        let (dv, dtwo, dbias) = facts(&decal);
-        let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
-        let decal_pipeline = super::super::scene_pipeline(
-            &device,
-            &shader,
-            TARGET,
-            "test multiply",
-            &layout,
-            ("vs_stage", fs_entry),
-            if dbias {
-                depth_bias(decal.depth_bias.unwrap())
-            } else {
-                Default::default()
-            },
-            false,
-            blend,
-            depth_write,
-            wgpu::CompareFunction::LessEqual,
-            (!dtwo).then_some(wgpu::Face::Back),
-        );
-        let params = super::super::stage_params(&decal, 0, 0.0).unwrap();
-        let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
-            label: None,
-            contents: bytemuck::bytes_of(&params),
-            usage: wgpu::BufferUsages::UNIFORM,
-        });
         let white = super::super::upload_rgba(&device, &queue, "white", 1, 1, &[255; 4]);
         let page = crate::lightmap_blocks::LightmapPage {
             view: white.clone(),
             edges: crate::lightmap_blocks::upload_edges(&device, &queue, "edges", 1, &[[0; 4]]),
         };
         let lm_sampler = device.create_sampler(&Default::default());
-        let (mat_bg, stage_bg) = super::super::stage_bind_groups(
-            &device,
-            &queue,
-            &fs,
-            &material_layout,
-            &stage_layout,
-            &params_buf,
-            super::super::STAGE_PARAMS_SIZE,
-            &white,
-            &page,
-            &lm_sampler,
-            &mut views,
-            ImageRule::FULL,
-            &decal.stages[0],
-        );
+        let decal_stages = [0, 1].map(|si| {
+            let (dv, dtwo, dbias) = super::super::stage_draw_facts(&decal, si).unwrap();
+            let (fs_entry, blend, depth_write) = super::super::stage_variant_state(dv);
+            let decal_pipeline = super::super::scene_pipeline(
+                &device,
+                &shader,
+                TARGET,
+                "test multiply",
+                &layout,
+                ("vs_stage", fs_entry),
+                if dbias {
+                    depth_bias(decal.depth_bias.unwrap())
+                } else {
+                    Default::default()
+                },
+                false,
+                blend,
+                depth_write,
+                wgpu::CompareFunction::LessEqual,
+                (!dtwo).then_some(wgpu::Face::Back),
+            );
+            let params = super::super::stage_params(&decal, si, 0.0).unwrap();
+            let params_buf = device.create_buffer_init(&wgpu::util::BufferInitDescriptor {
+                label: None,
+                contents: bytemuck::bytes_of(&params),
+                usage: wgpu::BufferUsages::UNIFORM,
+            });
+            let (mat_bg, stage_bg) = super::super::stage_bind_groups(
+                &device,
+                &queue,
+                &fs,
+                &material_layout,
+                &stage_layout,
+                &params_buf,
+                super::super::STAGE_PARAMS_SIZE,
+                &white,
+                &page,
+                &lm_sampler,
+                &mut views,
+                ImageRule::FULL,
+                &decal.stages[si],
+            );
+            (decal_pipeline, mat_bg, stage_bg)
+        });
 
         let tri = |rgba: [u8; 4]| {
             let verts: Vec<vcod_common::mapworld::DrawVert> =
@@ -4691,18 +4694,20 @@ pub(super) mod tests {
                 usage: wgpu::BufferUsages::VERTEX,
             })
         };
-        let cam = camera_group(
-            &device,
-            &queue,
-            &camera,
-            &camera_bytes(glam::Mat4::IDENTITY, glam::Vec3::new(0.0, 0.0, 10.0), None),
-        );
+        let eye = glam::Vec3::new(0.0, 0.0, 10.0);
+        // 9.5 units to the middle: 35% fog
+        let fog = [0.4, 0.6, 0.2];
+        let [cam, fogged] = [None, Some((fog, 0.04535))].map(|f| {
+            let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
+            camera_group(&device, &queue, &camera, &bytes)
+        });
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
+                        cam: &wgpu::BindGroup,
                         key: (StageVariant, bool, bool),
                         bind: LitBind,
                         vbuf: &wgpu::Buffer| {
             pass.set_pipeline(world.pipeline(key.0, key.1, &bind));
-            pass.set_bind_group(0, &cam, &[]);
+            pass.set_bind_group(0, cam, &[]);
             pass.set_bind_group(1, &tables.group, &[]);
             pass.set_vertex_buffer(0, vbuf.slice(..));
             pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
@@ -4726,8 +4731,8 @@ pub(super) mod tests {
         ] {
             let green = tri([0, 255, 0, a]);
             let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &red);
-                lit_draw(pass, lit_layer_key, layer_bind, &green);
+                lit_draw(pass, &cam, base_key, base_bind, &red);
+                lit_draw(pass, &cam, lit_layer_key, layer_bind, &green);
             });
             close(px, want);
         }
@@ -4739,16 +4744,22 @@ pub(super) mod tests {
             (128, [150.0, 125.1, 200.0]),
         ] {
             let stain = tri([128, 64, 255, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, base_key, base_bind, &grey);
-                pass.set_pipeline(&decal_pipeline);
-                pass.set_bind_group(0, &cam, &[]);
-                pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
-                pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
-                pass.set_vertex_buffer(0, stain.slice(..));
-                pass.draw(0..3, 0..1);
-            });
-            close(px, want);
+            // in fog the wall is multiplied first and fogged after
+            let hazy = std::array::from_fn(|k| want[k] * 0.65 + fog[k] * 255.0 * 0.35);
+            for (cam, want) in [(&cam, want), (&fogged, hazy)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_key, base_bind, &grey);
+                    for (pipeline, mat_bg, stage_bg) in &decal_stages {
+                        pass.set_pipeline(pipeline);
+                        pass.set_bind_group(0, cam, &[]);
+                        pass.set_bind_group(1, mat_bg.bind_group(0.0), &[]);
+                        pass.set_bind_group(2, stage_bg.bind_group(0.0), &[0]);
+                        pass.set_vertex_buffer(0, stain.slice(..));
+                        pass.draw(0..3, 0..1);
+                    }
+                });
+                close(px, want);
+            }
         }
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");

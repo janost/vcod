@@ -51,20 +51,55 @@ pub struct R3 {
     pub b: [f32; 3],
 }
 
-/// `linear` is the one curve flag that animates; the rest (`random`,
-/// `clamp`, `wave`, `nonlinear`) hold `start` (grammar doc R3).
+/// Which part of a channel's life its `parm` marks (grammar doc R3).
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum RampMode {
+    #[default]
+    None,
+    /// `start` until `parm` percent of the life, then towards `end`.
+    NonLinear,
+    /// `end` reached at `parm` percent of the life.
+    Clamp,
+    /// A cosine between the two.
+    Wave,
+}
+
+/// How a channel runs from `start` to `end`: its `flags` and `parm`.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Ramp {
+    pub linear: bool,
+    /// Scaled by a new random share every frame.
+    pub random: bool,
+    pub mode: RampMode,
+    pub parm: R1,
+}
+
+impl Ramp {
+    /// No flags: `start` for the whole life.
+    pub const HOLD: Ramp = Ramp {
+        linear: false,
+        random: false,
+        mode: RampMode::None,
+        parm: R1 { a: 0.0, b: 0.0 },
+    };
+    pub const LINEAR: Ramp = Ramp {
+        linear: true,
+        ..Ramp::HOLD
+    };
+}
+
 #[derive(Clone, Debug, PartialEq)]
 pub struct Curve {
     pub start: R1,
     pub end: R1,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct CurveV3 {
     pub start: R3,
     pub end: R3,
-    pub linear: bool,
+    pub ramp: Ramp,
 }
 
 /// A block's keyword, as CoD1 spells it (CoD2's [`vcod_cod2::efx::Kind`]
@@ -197,6 +232,8 @@ pub struct Emitter {
     pub radius: R1,
     pub height: R1,
     pub origin: R3, // offset from the trigger point
+    /// `Line` only: its other end, offset from the trigger point.
+    pub origin2: R3,
     pub velocity: R3,
     pub accel: R3,
     pub gravity: R1,        // units/sec^2, on z
@@ -261,6 +298,9 @@ pub struct Emitter {
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
+    /// CoD4's sprites have the image's bottom row up and at a tail's head
+    /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
+    pub cod4: bool,
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -307,6 +347,7 @@ impl Default for Emitter {
             radius: R1 { a: 1.0, b: 1.0 },
             height: R1 { a: 1.0, b: 1.0 },
             origin: zero3,
+            origin2: zero3,
             velocity: zero3,
             accel: zero3,
             gravity: zero1,
@@ -328,23 +369,23 @@ impl Default for Emitter {
             size: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             size2: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             non_uniform_scale: false,
             length: Curve {
                 start: zero1,
                 end: zero1,
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             alpha: Curve {
                 start: R1 { a: 1.0, b: 1.0 },
                 end: R1 { a: 1.0, b: 1.0 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             rgb: CurveV3 {
                 start: R3 {
@@ -355,7 +396,7 @@ impl Default for Emitter {
                     a: [1.0; 3],
                     b: [1.0; 3],
                 },
-                linear: false,
+                ramp: Ramp::HOLD,
             },
             shaders: Vec::new(),
             sounds: Vec::new(),
@@ -365,6 +406,7 @@ impl Default for Emitter {
             cod4_trail: None,
             cod4_model: None,
             cod4_phys: false,
+            cod4: false,
         }
     }
 }
@@ -548,7 +590,8 @@ fn scalar_from_tokens(vals: &[&str], line: usize) -> Result<f32, String> {
 struct CurveRaw {
     start: Option<Vec<f32>>,
     end: Option<Vec<f32>>,
-    linear: bool,
+    parm: Option<Vec<f32>>,
+    ramp: Option<Ramp>,
 }
 
 /// Parse a curve sub-block body after its `{`, through its `}`.
@@ -582,14 +625,41 @@ fn parse_curve_body(p: &mut Cursor, em: &mut Emitter) -> Result<CurveRaw, String
                 match key.to_ascii_lowercase().as_str() {
                     "start" => raw.start = Some(parse_f32_list(&vals, line)?),
                     "end" => raw.end = Some(parse_f32_list(&vals, line)?),
-                    "flags" | "flag" => {
-                        raw.linear = vals.iter().any(|v| v.eq_ignore_ascii_case("linear"))
-                    }
-                    "parm" | "parms" => {} // wave-mode parameters, not modeled
+                    "flags" | "flag" => raw.ramp = Some(ramp_from_flags(&vals)),
+                    "parm" | "parms" => raw.parm = Some(parse_f32_list(&vals, line)?),
                     _ => em.unknown_keys.push(key.to_string()),
                 }
             }
         }
+    }
+}
+
+/// A curve's flag words (CoDMP.exe 0x49b3e0): each ORs its bits in, and `clamp`'s are
+/// `nonlinear`'s and `wave`'s together.
+fn ramp_from_flags(vals: &[&str]) -> Ramp {
+    let has = |w: &str| vals.iter().any(|v| v.eq_ignore_ascii_case(w));
+    let mode = match (has("nonlinear"), has("wave")) {
+        _ if has("clamp") => RampMode::Clamp,
+        (true, true) => RampMode::Clamp,
+        (true, false) => RampMode::NonLinear,
+        (false, true) => RampMode::Wave,
+        (false, false) => RampMode::None,
+    };
+    Ramp {
+        linear: has("linear"),
+        random: has("random"),
+        mode,
+        ..Ramp::HOLD
+    }
+}
+
+impl CurveRaw {
+    fn ramp(&self, line: usize) -> Result<Ramp, String> {
+        let mut ramp = self.ramp.unwrap_or(Ramp::HOLD);
+        if let Some(v) = &self.parm {
+            ramp.parm = r1_from_values(v, line)?;
+        }
+        Ok(ramp)
     }
 }
 
@@ -601,6 +671,7 @@ fn curve_from_raw(raw: CurveRaw, missing_default: f32, line: usize) -> Result<Cu
         a: missing_default,
         b: missing_default,
     };
+    let ramp = raw.ramp(line)?;
     let start = match raw.start {
         Some(v) => r1_from_values(&v, line)?,
         None => fallback,
@@ -609,11 +680,7 @@ fn curve_from_raw(raw: CurveRaw, missing_default: f32, line: usize) -> Result<Cu
         Some(v) => r1_from_values(&v, line)?,
         None => fallback,
     };
-    Ok(Curve {
-        start,
-        end,
-        linear: raw.linear,
-    })
+    Ok(Curve { start, end, ramp })
 }
 
 /// `curve_from_raw` for the 3-wide `rgb` curve.
@@ -626,6 +693,7 @@ fn curve_v3_from_raw(
         a: missing_default,
         b: missing_default,
     };
+    let ramp = raw.ramp(line)?;
     let start = match raw.start {
         Some(v) => r3_from_values(&v, line)?,
         None => fallback,
@@ -634,11 +702,7 @@ fn curve_v3_from_raw(
         Some(v) => r3_from_values(&v, line)?,
         None => fallback,
     };
-    Ok(CurveV3 {
-        start,
-        end,
-        linear: raw.linear,
-    })
+    Ok(CurveV3 { start, end, ramp })
 }
 
 fn dispatch_curve(p: &mut Cursor, em: &mut Emitter, key: &str, line: usize) -> Result<(), String> {
@@ -707,6 +771,7 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "rotationdelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
         "cullrange" => em.cullrange = scalar_from_tokens(vals, line)?,
         "origin" => em.origin = r3_from_tokens(vals, line)?,
+        "origin2" => em.origin2 = r3_from_tokens(vals, line)?,
         "angle" | "angles" => em.angle = r3_from_tokens(vals, line)?,
         "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
         "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
@@ -720,8 +785,8 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "nonuniformscale" => {
             em.non_uniform_scale = atoi_msvc(vals.first().copied().unwrap_or("")) != 0
         }
-        // Census keys without a field, kept out of unknown_keys.
-        "origin2" | "wind" => {}
+        // A census key without a field, kept out of unknown_keys.
+        "wind" => {}
         // A list key also takes one value on its own line, spaces and all.
         _ => {
             let value = (!vals.is_empty()).then(|| vals.join(" "));
@@ -976,7 +1041,7 @@ Tail
         assert!(em.non_uniform_scale);
         assert_eq!(em.size2.start, R1 { a: 122.0, b: 122.0 });
         assert_eq!(em.size2.end, R1 { a: 2.0, b: 2.0 });
-        assert!(em.size2.linear);
+        assert!(em.size2.ramp.linear);
         assert!(
             !parse("Particle\n{\n\tnonUniformScale 0\n}\n")
                 .unwrap()

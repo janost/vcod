@@ -60,8 +60,12 @@ number. VERIFIED.
 `CG_LoadHudMenu` (Mac 0x1440da) loads every file `ui_mp/hud.txt` names, and
 `Item_Paint` (0x16fe0e) leaves out an item whose `dvarTest` its `showDvar` or
 `hideDvar` refuses (`Item_EnableShowViaDvar` with 4). VERIFIED (decompile).
-Mods do both. vcod draws the owner draws of every listed file by their dvars,
-and not an item without one, such as a text off a `dvar`.
+Mods do both. An item without an owner draw paints its window and its text:
+`text`, else the value of its `dvar`, translated from an `@`
+(`Item_Text_Paint`, 0x169784), in its own font, scale, style and `forecolor`.
+An owner draw with a `text` paints that first and draws from 8 past its end
+(`Item_OwnerDraw_Paint`, 0x16a712). VERIFIED (decompile). vcod draws every
+item of every listed file so.
 
 | menu | owner draws |
 |---|---|
