@@ -109,7 +109,8 @@ pub const FIRETYPE_BURSTFIRE4: i32 = 4;
 
 /// `weapType_t` 1, the grenade.
 pub const WEAPTYPE_GRENADE: i32 = 1;
-/// `weapClass_t` 4 and 9.
+/// `weapClass_t` 0, 4 and 9.
+pub const WEAPCLASS_RIFLE: i32 = 0;
 pub const WEAPCLASS_PISTOL: i32 = 4;
 pub const WEAPCLASS_ITEM: i32 = 9;
 

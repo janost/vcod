@@ -664,7 +664,7 @@ impl BotWorld for Cod4Server {
         (index.and_then(|i| stats?.get(i))).map_or(0, |v| v as i32)
     }
 
-    /// None: not measured here.
+    /// None: CoD4's menus have no "Enemy down" row.
     fn killer(&self, _: usize) -> Option<usize> {
         None
     }
