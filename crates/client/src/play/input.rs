@@ -717,25 +717,28 @@ impl Held {
         alt_chain(w, |a| self.alt_of(a)).any(|at| at == of)
     }
 
-    /// 0x30038570, CoD2's `CG_CycleWeap` (Mac 0x1dbac4): the selection a cycle from `selected`
-    /// leaves, 0 for one no longer carried. `need_ammo` skips the empty weapons.
-    pub fn cycled(&self, selected: u8, forward: bool, need_ammo: bool) -> u8 {
+    /// 0x30038570, CoD2's `CG_CycleWeap` (Mac 0x1dbac4): what a cycle from `selected` selects, 0
+    /// for one no longer carried and `None` where it stays. `need_ammo` skips the empty weapons.
+    pub fn cycled(&self, selected: u8, forward: bool, need_ammo: bool) -> Option<u8> {
         if !self.own_view {
-            return selected;
+            return None;
         }
-        let w = cycle_pick(self, selected, forward, need_ammo).unwrap_or(selected);
-        if self.owns(w) { w } else { 0 }
+        let pick = cycle_pick(self, selected, forward, need_ammo);
+        match pick.unwrap_or(selected) {
+            w if self.owns(w) => pick,
+            _ => Some(0),
+        }
     }
 
     /// 0x300381b0, CoD2's `CG_OutOfAmmoChange` (Mac 0x1dc0c2): with the held weapon in a slot, the
     /// first slot from 1 whose weapon has a round left, else the cycle forward over loaded weapons.
-    pub fn out_of_ammo(&self, selected: u8) -> u8 {
+    pub fn out_of_ammo(&self, selected: u8) -> Option<u8> {
         let slotted = self
             .slot_range()
             .map(|n| self.slots[n])
             .find(|&w| w != 0 && self.usable(w, true))
             .filter(|_| self.slot_of(self.weapon) != 0);
-        slotted.unwrap_or_else(|| self.cycled(selected, true, true))
+        slotted.or_else(|| self.cycled(selected, true, true))
     }
 }
 
@@ -1090,9 +1093,13 @@ impl PlayInput {
         self.held.predicted(ps, weapons);
     }
 
-    /// [`Held::out_of_ammo`]'s pick becomes the selection.
-    pub fn out_of_ammo(&mut self) {
-        self.select(self.held.out_of_ammo(self.selected));
+    /// [`Held::out_of_ammo`]'s pick becomes the selection. Whether there was one.
+    pub fn out_of_ammo(&mut self) -> bool {
+        let pick = self.held.out_of_ammo(self.selected);
+        if let Some(w) = pick {
+            self.select(w);
+        }
+        pick.is_some()
     }
 
     /// `weaponslot` (0x300382f0). Slot 0 and one past the protocol's last do nothing.
@@ -1109,7 +1116,9 @@ impl PlayInput {
 
     /// `weapnext` (`forward`) and `weapprev` (0x30038040, 0x300380b0).
     fn cycle(&mut self, forward: bool) {
-        self.select(self.held.cycled(self.selected, forward, false));
+        if let Some(w) = self.held.cycled(self.selected, forward, false) {
+            self.select(w);
+        }
     }
 
     /// The cgame's `trap_SetViewAngles` (uo cgame trap 0xf7): the view put
@@ -1544,7 +1553,7 @@ mod tests {
             ..held(6)
         };
         i.sync(&dry);
-        i.out_of_ammo();
+        assert!(i.out_of_ammo());
         assert_eq!(i.selected(), 3, "slot 1 is dry too");
         // Nothing loaded anywhere: the selection stays.
         let mut i = synced(10);
@@ -1552,7 +1561,7 @@ mod tests {
             loaded: 0,
             ..held(10)
         });
-        i.out_of_ammo();
+        assert!(!i.out_of_ammo());
         assert_eq!(i.selected(), 10);
     }
 

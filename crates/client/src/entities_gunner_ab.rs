@@ -228,7 +228,6 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
             clock_ms: t,
             snapshot_ms: t,
         };
-        let frametime_ms = t - a.server_time.raw();
         for (&num, ent) in &b.entities {
             if ent.field_i32(p, "eType") != ET_PLAYER {
                 continue;
@@ -236,15 +235,15 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
             // Off the snapped `pos.trBase` the body stands up to a unit higher and the row blend
             // moves with it.
             let pos = own.get(&t).copied().unwrap_or(Vec3::NAN);
-            let before = clocks.get(&num).copied();
-            let seconds = || gunner_legs_seconds(before, &anims, rules, ent, p, at, frametime_ms);
+            let before: BodyClocks = clocks.get(&num).copied().unwrap_or_default();
+            let seconds = || gunner_legs_seconds(before, &anims, rules, ent, p, at);
             let placed = place_body(&anims, ent, p, &guns, pos, seconds, &mut clips, &*fs);
             let at_frame_0 = place_body(&anims, ent, p, &guns, pos, || 0.0, &mut clips, &*fs);
             // The pose's own step, as the draw takes it after the placement.
-            let mut c = before.unwrap_or((ChannelClock::default(), ChannelClock::default(), 0, t));
+            let mut c = before;
             let wires = (ent.field_i32(p, "legsAnim"), ent.field_i32(p, "torsoAnim"));
-            let refs = (&mut c.0, &mut c.1, &mut c.2, &mut c.3);
-            step_clocks(refs, &anims, rules, wires, &seen(ent, p), at, frametime_ms);
+            let refs = (&mut c.0, &mut c.1, &mut c.2);
+            update_channels(refs, &anims, rules, wires, &seen(ent, p), at);
             clocks.insert(num, c);
             let (Some((g, gun_z)), Some((g0, _)), true) = (placed, at_frame_0, pos.is_finite())
             else {

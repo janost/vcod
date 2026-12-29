@@ -264,12 +264,10 @@ impl Cod4Hud {
         let Some(snap) = s.client().snapshots.last() else {
             return out;
         };
-        let mut elems: Vec<HudElem> = h::hud_elems(&snap.ps)
-            .into_iter()
-            .filter(|e| e.kind == h::kind::WAYPOINT && e.offscreen_material == 0)
-            .collect();
-        elems.sort_by(|a, b| a.sort.total_cmp(&b.sort));
-        for e in &elems {
+        for e in &h::hud_elems(&snap.ps) {
+            if e.kind != h::kind::WAYPOINT || e.offscreen_material != 0 {
+                continue;
+            }
             let t = tween(e.fade_start_time, e.fade_time, now);
             let rgba = fade(e.from_color, e.color, t);
             if rgba[3] <= 0.0 || e.material == 0 {
@@ -375,12 +373,10 @@ impl Cod4Hud {
         let spectator = snap.ps.word(vcod_cod4::ps_word!("pm_type")) == PM_SPECTATOR;
         let shown = !self.hidden(s);
         let drawn = |e: &HudElem| shown || (e.flags & h::HE_FLAG_FOREGROUND != 0 && !spectator);
-        let mut elems: Vec<HudElem> = h::hud_elems(&snap.ps)
-            .into_iter()
-            .filter(|e| e.kind == h::kind::WAYPOINT && e.offscreen_material != 0 && drawn(e))
-            .collect();
-        elems.sort_by(|a, b| a.sort.total_cmp(&b.sort));
-        for e in &elems {
+        for e in &h::hud_elems(&snap.ps) {
+            if e.kind != h::kind::WAYPOINT || e.offscreen_material == 0 || !drawn(e) {
+                continue;
+            }
             let t = tween(e.fade_start_time, e.fade_time, now);
             let rgba = fade(e.from_color, e.color, t);
             if rgba[3] <= 0.0 {

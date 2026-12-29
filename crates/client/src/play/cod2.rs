@@ -611,8 +611,14 @@ impl Cod2Session {
         {
             self.queue_cp(fs);
         }
-        if let Some(fs) = fs
-            && let Some(model) = self.ridden_gun().map(|(m, _)| m)
+        if let Some(fs) = fs {
+            self.ensure_gun_tags(fs);
+        }
+    }
+
+    /// The ridden gun's `tag_aim` and `tag_player`, for [`Self::gunner_eye`].
+    fn ensure_gun_tags(&mut self, fs: &Pk3Fs) {
+        if let Some(model) = self.ridden_gun().map(|(m, _)| m)
             && !self.gun_tags.of(fs).contains_key(&model)
         {
             let path = format!("xmodel/{model}");
@@ -1745,8 +1751,9 @@ impl Cod2Session {
                 .any(|e| e.event == EV_NOAMMO && e.entity as i32 == f.snap.ps.client_num)
         {
             let held = cod2_input::held(&f.snap.ps.raw, self.weapons.params());
-            let w = held.out_of_ammo(self.input.weapons().0);
-            self.input.select(w);
+            if let Some(w) = held.out_of_ammo(self.input.weapons().0) {
+                self.input.select(w);
+            }
         }
         out
     }

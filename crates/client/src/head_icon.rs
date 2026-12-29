@@ -19,7 +19,7 @@ use crate::fx::sim::FxQuad;
 use crate::hud::level_images::announced;
 use crate::quick_chat::VOICE_SHADER;
 
-/// Above the `Bip01 Head` bone.
+/// Above the `bip01 head` bone.
 const ABOVE_HEAD: f32 = 18.0;
 /// Above the origin, for a body with no head bone.
 const ABOVE_ORIGIN: f32 = 72.0;

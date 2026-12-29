@@ -7,12 +7,13 @@ use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
+use std::collections::HashMap;
 use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
 use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
-use vcod_common::net::snapshot::Snapshot;
+use vcod_common::net::snapshot::{Snapshot, ViewOwner};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
 use vcod_common::pmove::predict::Predicted;
@@ -29,6 +30,8 @@ pub struct ViewPs {
     /// `leanf`, -1 (left) to 1 (right).
     pub lean: f32,
     pub ammoclip: [i16; NUM_AMMO],
+    pub weaponstate: u8,
+    pub weapon_time_ms: i32,
     /// On a mounted gun: `eFlags & 0xc000` on the wire.
     pub mounted: bool,
     /// 0x40000 the client's own view, 0x10000 a follow (`play::recoil`), and the sight, 0x20, which
@@ -41,9 +44,7 @@ pub struct ViewPs {
 }
 
 /// `pm_type` at intermission.
-use vcod_common::net::flags::{
-    EF_TELEPORT_BIT, PM_INTERMISSION, PM_NOCLIP, PMF_OWN_VIEW, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT,
-};
+use vcod_common::net::flags::{PM_INTERMISSION, PM_NOCLIP, PMF_OWN_VIEW, PMF_VIEW_BODY};
 
 /// Over the drawn origin. An intermission's view (`CG_CalcViewValues`, cgame 0x300333f2) is
 /// `ps.origin` itself, although retail sends a standing `viewHeightCurrent`.
@@ -81,6 +82,8 @@ impl ViewPs {
             ads_frac: pred.ps.weapon_pos_frac,
             lean: pred.ps.lean,
             ammoclip: pred.ps.ammoclip,
+            weaponstate: pred.ps.weaponstate,
+            weapon_time_ms: pred.ps.weapon_time_ms,
             mounted: pred.ps.mounted.is_some(),
             pm_flags: PMF_OWN_VIEW | if pred.ps.ads_active { PMF_ADS } else { 0 },
             eye: pred.ps.origin + Vec3::Z * pred.ps.view_height(),
@@ -99,6 +102,8 @@ impl ViewPs {
             ads_frac: f(PsField::FWeaponPosFrac),
             lean: f(PsField::Leanf),
             ammoclip,
+            weaponstate: ps.get(p, PsField::Weaponstate) as u8,
+            weapon_time_ms: ps.get(p, PsField::WeaponTime),
             mounted: ps.get(p, PsField::EFlags) & vcod_common::net::flags::EF_MOUNTED != 0,
             pm_flags: ps.get(p, PsField::PmFlags),
             eye: Vec3::new(
@@ -111,18 +116,6 @@ impl ViewPs {
     }
 }
 
-/// `cg.snap`'s playerstate once `CG_SetNextSnap` took `next` in: `next`'s own after a restart, a
-/// respawn, a change of player and, in a body's view, a teleport (cod11-spectator-follow.md 11.3).
-fn cg_snap_ps<'a>(p: &Cod1Wire, snap: &'a Snapshot, next: &'a Snapshot) -> &'a msg::PlayerState {
-    let (old, new) = (&snap.ps, &next.ps);
-    let eflags = old.get(p, PsField::EFlags) ^ new.get(p, PsField::EFlags);
-    let cut = (snap.snap_flags ^ next.snap_flags) & SNAPFLAG_SERVERCOUNT != 0
-        || old.arrays.stats[5] != new.arrays.stats[5]
-        || old.get(p, PsField::ClientNum) != new.get(p, PsField::ClientNum)
-        || new.get(p, PsField::PmFlags) & PMF_VIEW_BODY != 0 && eflags & EF_TELEPORT_BIT != 0;
-    if cut { new } else { old }
-}
-
 /// `CG_InterpolatePlayerState(0)` (cgame 1.1 0x300291d0, 1.5 0x3002a540, UO 0x300354b0), the
 /// playerstate a follower or a demo draws. A pair whose times do not rise is `next`'s as it is
 /// (cod11-spectator-follow.md 11.3).
@@ -132,7 +125,10 @@ pub fn interpolated_ps(
     next_snap: &Snapshot,
     time: i32,
 ) -> msg::PlayerState {
-    let (prev, next) = (cg_snap_ps(p, snap, next_snap), &next_snap.ps);
+    // `cg.snap`'s playerstate once `CG_SetNextSnap` took `next_snap` in.
+    let cut = ViewOwner::of(p, next_snap).starts_over(ViewOwner::of(p, snap));
+    let next = &next_snap.ps;
+    let prev = if cut { next } else { &snap.ps };
     let (prev_time, next_time) = (snap.server_time.raw(), next_snap.server_time.raw());
     let mut out = next.clone();
     if next_time <= prev_time {
@@ -243,17 +239,6 @@ impl RigKey {
     }
 }
 
-/// The frac trend `view_anim` reads, held while a mid-ramp frac stands still between two cmds or
-/// snapshots: read as idle it would pop the sight down for a frame.
-fn held_trend(last: &mut i32, trend: i32, frac: f32) -> i32 {
-    if trend != 0 {
-        *last = trend;
-    } else if frac <= 0.0 || frac >= 1.0 {
-        *last = 0;
-    }
-    *last
-}
-
 /// cgame `0x30036990` (combat doc 15.5): along the right vector of `(0, 0, f * -2)`, `f` being
 /// `GetLeanFraction(leanf)`. View space, X right and Y up.
 fn lean_offset(leanf: f32, frac: f32) -> Vec3 {
@@ -324,9 +309,6 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
-    /// How far into its clip the frame that starts one is: the frame's length, as retail moves
-    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61).
-    pub clip_lead_ms: f64,
     /// `pm_type` is `PM_INTERMISSION`, set by the caller each frame.
     pub intermission: bool,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
@@ -338,9 +320,9 @@ pub struct OnlineView {
     built_for: Option<Option<RigKey>>,
     rig: Option<Box<ViewWeapon>>,
     rigs: viewmodel::RigCache,
-    clock: ViewAnimClock,
-    trend: i32,
-    sight: SightDirection,
+    /// By weapon index; a respawn and a new followed client leave them.
+    trees: HashMap<u8, ViewTree>,
+    life: ViewLife,
     /// `tag_flash` as last drawn, view space: position and the tag's forward, left and up.
     flash: Option<(Vec3, [Vec3; 3])>,
     /// `tag_brass` as last posed; kept under a scope, as `CG_EjectBrass` reads the tag whether the
@@ -349,14 +331,29 @@ pub struct OnlineView {
     /// A scope overlay is up, which hides the gun and its flash.
     scoped: bool,
     recoil: Recoil,
-    /// The newest snapshot's `(clientNum, stats[5])`.
-    spawn: Option<(i32, i32)>,
     /// The cgame time of the last [`Self::step_recoil`].
     last_cg_time: Option<i32>,
     quakes: Quakes,
     land: Land,
     /// The connection's `CS_MODELS` (`Cod1Wire::cs`), 1.1's until set.
     cs_models: Option<usize>,
+}
+
+/// `cg_weapons`' own anim tree and last `weapAnim` (cgame 0x301a69d8).
+#[derive(Default)]
+struct ViewTree {
+    clip: ViewAnimClock,
+    sight: viewmodel::SightWeights,
+}
+
+/// What the respawn reset starts anew (`0x30028a70`), but for the kicks and quakes, which keep
+/// their `rand` state.
+#[derive(Default)]
+struct ViewLife {
+    /// The newest snapshot's `(clientNum, stats[5])`.
+    spawn: Option<(i32, i32)>,
+    /// 0x30209454.
+    sight: SightDirection,
 }
 
 /// cgame `0x302094e8` (the time) and `0x302094e4` (the change; combat doc 17.5).
@@ -423,7 +420,6 @@ impl OnlineView {
             hands: hands.map(str::to_string),
         }));
         self.rig = None;
-        self.clock = ViewAnimClock::default();
         let (weapon, hands) = names?;
         let (models, rig) = self.rigs.load(fs, weapon, hands)?;
         if rig.is_none() {
@@ -456,7 +452,11 @@ impl OnlineView {
     /// gamestate or a restart, clears both kicks and the quakes (`0x30028a70`, called at
     /// `0x300300cd`).
     pub fn track_spawn(&mut self, spawn: (i32, i32)) {
-        if self.spawn.replace(spawn) != Some(spawn) {
+        if self.life.spawn != Some(spawn) {
+            self.life = ViewLife {
+                spawn: Some(spawn),
+                ..ViewLife::default()
+            };
             self.recoil.reset();
             self.quakes.reset();
         }
@@ -465,7 +465,7 @@ impl OnlineView {
     /// `CG_MapRestart` sets `cg.mapRestart` (0x30207154): the next snapshot
     /// runs the respawn reset whatever its spawn count.
     pub fn map_restart(&mut self) {
-        self.spawn = None;
+        self.life.spawn = None;
     }
 
     /// A map load or `vid_restart` starts the cgame again (docs/research/cod11-front-end.md section
@@ -562,15 +562,15 @@ impl OnlineView {
         }
     }
 
-    /// The viewmodel, `None` under a scope overlay or for a view that is not the client's own and
-    /// alive, and the horizontal fov it and the world are drawn with. `world_up` is world +Z in the
-    /// drawn view's (forward, left, up) frame, for the landing's term, `kick` its shellshock's.
+    /// The viewmodel, `None` under a scope overlay or off the client's own living view, and the
+    /// horizontal fov for it and the world. `world_up` is world +Z in the drawn view's (forward,
+    /// left, up) frame, for the landing's term, `kick` its shellshock's.
     pub fn frame(
         &mut self,
         cg_fov: f32,
         weapons: &[Option<WeaponDef>],
         ps: Option<&ViewPs>,
-        now_ms: f64,
+        frame_ms: f64,
         gun: Option<scope::GunPose>,
         kick: [f32; 2],
         world_up: Vec3,
@@ -589,7 +589,7 @@ impl OnlineView {
         }
         let mut zooming_in = false;
         if let Some(ps) = ps {
-            zooming_in = self.sight.step(held, ps.ads_frac);
+            zooming_in = self.life.sight.step(held, ps.ads_frac);
         }
         let fov = weapon::view_fov_x(
             cg_fov,
@@ -608,15 +608,10 @@ impl OnlineView {
             return (None, fov);
         }
         let (Some(ps), Some(w)) = (ps, self.rig.as_deref_mut()) else {
-            // A respawn whose `weapAnim` matches the pre-death one bit for bit
-            // still restarts the raise.
-            self.clock = ViewAnimClock::default();
-            self.trend = 0;
             return (None, fov);
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let trend = held_trend(&mut self.trend, self.clock.trend(frac), frac);
 
         let def = &w.def;
         let sighted = ps.pm_flags & PMF_ADS != 0;
@@ -632,14 +627,13 @@ impl OnlineView {
         }
         let clip_ms = |a| f64::from(w.anims[&a].0.duration()) * 1000.0;
         let rate = |a| weapon::clip_rate(def, a, clip_ms(a));
-        let (anim, ms) = self
-            .clock
-            .clip(ps.weap_anim, wanted, now_ms, self.clip_lead_ms, |a| {
-                clip_ms(a) / rate(a)
-            });
+        let tree = self.trees.entry(ps.weapon).or_default();
+        let (anim, ms) = (tree.clip).clip(ps.weap_anim, wanted, frame_ms, |a| clip_ms(a) / rate(a));
         let clip = &w.anims[&anim].0;
         let pos = clip.frame_pos((ms * rate(anim) / 1000.0) as f32, clip.looping);
-        w.pose(frac, frac >= 1.0 || trend > 0, anim, pos);
+        let up = weapon::sight_up(def, sighted, ps.weaponstate, ps.weapon_time_ms);
+        let sight = tree.sight.step(up, (frame_ms / 1000.0) as f32);
+        w.pose(frac, sight, anim, pos);
         // two models, hands then gun, in set_viewmodel order
         let bone_sets = (0..2)
             .map(|m| w.pose.skin_matrices(&w.skeleton, m))
@@ -723,7 +717,7 @@ fn view_to_world(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_common::net::flags::PMF_FOLLOW;
+    use vcod_common::net::flags::{EF_TELEPORT_BIT, PMF_FOLLOW, SNAPFLAG_SERVERCOUNT};
     use vcod_common::weapon::CG_FOV;
     use vcod_common::x87::SHORT_PER_DEG;
 
@@ -814,6 +808,8 @@ mod tests {
             ads_frac: 0.0,
             lean: 0.0,
             ammoclip: [0; NUM_AMMO],
+            weaponstate: 0,
+            weapon_time_ms: 0,
             mounted: false,
             pm_flags: PMF_OWN_VIEW,
             eye: Vec3::ZERO,
@@ -929,20 +925,6 @@ mod tests {
     }
 
     #[test]
-    fn not_drawing_restarts_the_clip_clock() {
-        let mut view = OnlineView::default();
-        let raise = |view: &mut OnlineView, now: f64| {
-            let raise = WeaponAnim::Raise;
-            view.clock.clip(10 | 512, raise, now, 0.0, |_| 400.0).1
-        };
-        raise(&mut view, 0.0);
-        view.trend = 1;
-        view.frame(CG_FOV, &[], None, 100.0, None, [0.0; 2], Vec3::Z);
-        assert_eq!(raise(&mut view, 200.0), 0.0, "raise restarts");
-        assert_eq!(view.trend, 0);
-    }
-
-    #[test]
     fn a_failed_rig_is_not_retried_until_the_key_changes() {
         let cs = configstrings();
         let fs = Pk3Fs::empty();
@@ -957,7 +939,7 @@ mod tests {
     }
 
     #[test]
-    fn a_respawn_clears_the_kick() {
+    fn a_new_life_starts_with_the_sight_and_the_kick_at_rest() {
         let mut view = OnlineView::default();
         let mut def = WeaponDef::default();
         def.aim.view_kick_pitch = [[40.0; 2]; 2];
@@ -980,6 +962,37 @@ mod tests {
         kicked(&mut view);
         view.restart_cgame();
         assert_eq!(view.view_kick(), [0.0; 3], "map load");
+
+        // Raised, this sight zooms in the last tenth of its way, lowered on all of it.
+        let sighted = WeaponDef {
+            aim_down_sight: true,
+            ads_zoom_fov: 40.0,
+            ads_zoom_in_frac: 0.1,
+            ads_zoom_out_frac: 1.0,
+            ..WeaponDef::default()
+        };
+        let weapons = [None, Some(sighted)];
+        let mut fov = |spawn, ads_frac| {
+            view.track_spawn(spawn);
+            let state = ViewPs {
+                ads_frac,
+                ..ps(1, 82)
+            };
+            let drawn = view.frame(
+                CG_FOV,
+                &weapons,
+                Some(&state),
+                16.0,
+                None,
+                [0.0; 2],
+                Vec3::Z,
+            );
+            drawn.1
+        };
+        assert_eq!(fov((0, 1), 1.0), 40.0);
+        assert!(fov((0, 1), 0.5) < CG_FOV, "he lowers it");
+        fov((0, 1), 1.0);
+        assert_eq!(fov((3, 1), 0.5), CG_FOV, "the next one raises his");
     }
 
     /// 1.6 units right and a little up at the hip, rolled 2 degrees; the sight takes the offset
@@ -1044,17 +1057,6 @@ mod tests {
         assert_eq!(view.land_dip(1450), 0.0);
     }
 
-    #[test]
-    fn trend_holds_between_cmds_mid_ramp() {
-        let mut last = 0;
-        assert_eq!(held_trend(&mut last, 1, 0.2), 1);
-        assert_eq!(held_trend(&mut last, 0, 0.2), 1, "unchanged mid-ramp");
-        assert_eq!(held_trend(&mut last, 0, 1.0), 0, "settled up");
-        assert_eq!(held_trend(&mut last, -1, 0.7), -1);
-        assert_eq!(held_trend(&mut last, 0, 0.7), -1);
-        assert_eq!(held_trend(&mut last, 0, 0.0), 0, "settled down");
-    }
-
     /// The viewmodel's projection differs from the world's only in a nearer near plane.
     #[test]
     fn muzzle_lands_where_the_viewmodel_draws_it() {
@@ -1113,9 +1115,9 @@ mod tests {
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_none(), "no rebuild");
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
 
-        let pose = |view: &mut OnlineView, state: &ViewPs, now: f64| {
+        let pose = |view: &mut OnlineView, state: &ViewPs, ms: f64| {
             let (draw, fov) =
-                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
+                view.frame(CG_FOV, &weapons, Some(state), ms, None, [0.0; 2], Vec3::Z);
             let draw = draw.expect("drawn");
             assert_eq!(draw.bone_sets.len(), 2);
             assert!(draw.bone_sets.iter().flatten().all(|m| m.is_finite()));
@@ -1129,16 +1131,15 @@ mod tests {
         let hip = ps(1, 82);
         let mut shot = ps(1, 82);
         shot.weap_anim = 2 | 512;
-        pose(&mut view, &hip, 0.0);
-        pose(&mut idle, &hip, 0.0);
+        pose(&mut view, &hip, 600.0);
+        pose(&mut idle, &hip, 600.0);
         let mut fired = Vec::new();
         for i in 1..=10 {
-            let now = f64::from(i) * 16.0;
-            let (fire, _) = pose(&mut view, &shot, now);
+            let (fire, _) = pose(&mut view, &shot, 16.0);
             assert_ne!(
                 fire,
-                pose(&mut idle, &hip, now).0,
-                "fire, not idle, at {now} ms"
+                pose(&mut idle, &hip, 16.0).0,
+                "fire, not idle, in frame {i}"
             );
             fired.push(fire);
         }
@@ -1146,29 +1147,65 @@ mod tests {
         // Back at `weapAnim` 0 the shot plays out before idle (cgame 0x30034420).
         let mut held = OnlineView::default();
         held.sync_rig(&fs, &cs, &ps(1, 82));
-        pose(&mut held, &hip, 0.0);
-        pose(&mut held, &shot, 16.0);
-        for now in [176.0, 200.0, 232.0] {
-            let (rest, _) = pose(&mut view, &hip, now);
-            assert_eq!(rest, pose(&mut held, &shot, now).0, "{now} ms");
-            assert_ne!(rest, pose(&mut idle, &hip, now).0, "{now} ms");
+        pose(&mut held, &hip, 600.0);
+        pose(&mut held, &shot, 160.0);
+        for ms in [16.0, 24.0, 32.0] {
+            let (rest, _) = pose(&mut view, &hip, ms);
+            assert_eq!(rest, pose(&mut held, &shot, ms).0, "{ms} ms on");
+            assert_ne!(rest, pose(&mut idle, &hip, ms).0, "{ms} ms on");
         }
-        assert_eq!(
-            pose(&mut view, &hip, 900.0).0,
-            pose(&mut idle, &hip, 900.0).0
-        );
+        // The gun keeps what it last played (cgame 0x301a69d8) over free flight and a new followed
+        // client with the same `weapAnim`.
+        let flash = |view: &mut OnlineView, state: &ViewPs, ms: f64| {
+            pose(view, state, ms);
+            view.flash.expect("the gun has a tag_flash").0
+        };
+        let end = flash(&mut held, &shot, 700.0);
+        held.frame(CG_FOV, &weapons, None, 5000.0, None, [0.0; 2], Vec3::Z);
+        assert!(held.sync_rig(&fs, &cs, &ps(0, 82)).is_none());
+        held.track_spawn((4, 1));
+        held.sync_rig(&fs, &cs, &ps(1, 82))
+            .expect("the carbine again");
+        let again = flash(&mut held, &shot, 16.0).distance(end);
+        shot.weap_anim = 2;
+        let next = flash(&mut held, &shot, 16.0).distance(end);
+        assert!(again < 0.001 && next > 0.1, "{again}, his next {next}");
+        pose(&mut view, &hip, 700.0);
+        pose(&mut idle, &hip, 700.0);
+        let (over, _) = pose(&mut view, &hip, 16.0);
+        assert_eq!(over, pose(&mut idle, &hip, 16.0).0, "the shot is over");
 
         assert!(view.flash.is_some(), "the gun has a tag_flash");
         assert!(view.brass.is_some(), "and a tag_brass");
 
         let mut sighted = ps(1, 82);
         sighted.ads_frac = 1.0;
-        let (up, fov) = pose(&mut view, &sighted, 1000.0);
+        let (up, fov) = pose(&mut view, &sighted, 100.0);
         assert_eq!(fov, 65.0, "the sight zooms to the carbine's adsZoomFov");
         for i in 1..=30 {
-            let now = 1000.0 + f64::from(i) * 16.0;
-            assert_eq!(pose(&mut view, &sighted, now).0, up, "a raised sight holds");
+            assert_eq!(
+                pose(&mut view, &sighted, 16.0).0,
+                up,
+                "a raised sight holds, frame {i}"
+            );
         }
+
+        // Half way up, the gun leaves the down clip's pose for the up clip's over 0.5 s, and a
+        // reload holds it down (cgame 0x30034240, 0x30034452).
+        let mut half = ps(1, 82);
+        half.ads_frac = 0.5;
+        let down = flash(&mut view, &half, 600.0);
+        half.pm_flags |= PMF_ADS;
+        half.weaponstate = vcod_common::pmove::weapon::WEAPON_RELOADING;
+        half.weapon_time_ms = 60_000;
+        let reload = flash(&mut view, &half, 600.0).distance(down);
+        half.weapon_time_ms = 0;
+        let way = [16.0, 234.0, 250.0, 16.0].map(|ms| flash(&mut view, &half, ms).distance(down));
+        assert_eq!(reload, 0.0, "a reload");
+        assert!(
+            way[0] < 0.1 * way[2] && way[1] < 0.9 * way[2] && way[2] > 0.5 && way[3] == way[2],
+            "the way up: {way:?}"
+        );
 
         // The scoped kar98k hides the gun once its overlay is up, and the
         // clips keep running under it.
@@ -1177,27 +1214,20 @@ mod tests {
         let mut scoped = OnlineView::default();
         assert!(scoped.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
         let mut up = ps(1, 82);
-        for (i, frac) in [0.0, 0.3, 0.9, 1.0].into_iter().enumerate() {
+        for frac in [0.0, 0.3, 0.9, 1.0] {
             up.ads_frac = frac;
-            let (draw, _) = scoped.frame(
-                CG_FOV,
-                &weapons,
-                Some(&up),
-                i as f64 * 16.0,
-                None,
-                [0.0; 2],
-                Vec3::Z,
-            );
+            let (draw, _) =
+                scoped.frame(CG_FOV, &weapons, Some(&up), 16.0, None, [0.0; 2], Vec3::Z);
             assert_eq!(draw.is_none(), frac >= 0.9, "at {frac}");
             assert_eq!(scoped.scoped(), frac >= 0.9);
         }
         // `cg_drawGun 2` keeps it under the overlay, 0 hides it always.
         scoped.draw_gun = DrawGun::from_cvar(2);
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 64.0, None, [0.0; 2], Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 16.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_some() && scoped.scoped());
         scoped.draw_gun = DrawGun::from_cvar(0);
         up.ads_frac = 0.0;
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 80.0, None, [0.0; 2], Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 16.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none() && !scoped.scoped());
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
 
@@ -1386,8 +1416,8 @@ mod tests {
             let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
             let mut view = OnlineView::default();
             view.sync_rig(&fs, &cs, &ps(1, 82)).expect("mg30cal rig");
-            let mut flash = |state: &ViewPs, now: f64| {
-                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
+            let mut flash = |state: &ViewPs, ms: f64| {
+                view.frame(CG_FOV, &weapons, Some(state), ms, None, [0.0; 2], Vec3::Z);
                 view.flash.expect("the mg30cal has a tag_flash").0
             };
             let at = |weap_anim: i32, deployed: bool, frac: f32| {
@@ -1403,33 +1433,33 @@ mod tests {
             let near = |a: Vec3, b: Vec3, what: &str| {
                 assert!(a.distance(b) < 0.5, "{what}: {a} against {b}");
             };
-            let hip = flash(&at(0, false, 0.0), 0.0);
+            let hip = flash(&at(0, false, 0.0), 16.0);
             // The deploy (ct 48091 on): `weapAnim` 19, 1800 ms of `adsTransInTime`.
             let deploy = at(19 | 512, true, 0.0);
-            near(flash(&deploy, 100.0), hip, "the deploy starts at the hip");
-            let mid = flash(&deploy, 1000.0);
-            let end = flash(&deploy, 1890.0);
+            near(flash(&deploy, 16.0), hip, "the deploy starts at the hip");
+            let mid = flash(&deploy, 900.0);
+            let end = flash(&deploy, 890.0);
             assert!(mid.distance(end) > 1.0, "mid-deploy {mid}, its end {end}");
             // Deployed and still (ct 49890): `weapAnim` 0 with 0x20.
-            let rest = flash(&at(0, true, 1.0), 2000.0);
+            let rest = flash(&at(0, true, 1.0), 110.0);
             near(rest, end, "the deploy ends where the deployed rest holds");
             assert!(rest.distance(hip) > 3.0, "rest {rest}, hip {hip}");
-            near(flash(&at(0, true, 1.0), 9000.0), rest, "the rest holds");
+            near(flash(&at(0, true, 1.0), 7000.0), rest, "the rest holds");
             // A shot (ct 57584, `weapAnim` 5) and its end (ct 57941).
-            let shot = flash(&at(5 | 512, true, 1.0), 9000.0 + 16.0);
+            let shot = flash(&at(5 | 512, true, 1.0), 16.0);
             assert!(
                 shot.distance(rest) < 2.0,
                 "the shot {shot} kicks from {rest}"
             );
-            near(flash(&at(0, true, 1.0), 9400.0), rest, "after the shot");
+            near(flash(&at(0, true, 1.0), 400.0), rest, "after the shot");
             // The breakdown (ct 58582): `weapAnim` 20, back at the hip.
             let breakdown = at(20 | 512, false, 1.0);
             near(
-                flash(&breakdown, 10_000.0),
+                flash(&breakdown, 16.0),
                 rest,
                 "the breakdown starts sighted",
             );
-            let off = flash(&at(0, false, 0.0), 12_000.0);
+            let off = flash(&at(0, false, 0.0), 2000.0);
             near(off, hip, "broken down");
         }
     }
