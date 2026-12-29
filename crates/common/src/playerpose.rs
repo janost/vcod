@@ -2324,7 +2324,7 @@ main
         assert_eq!(time(&r, 1250, 2), Some(0.0));
         let mut t = 0.0f32;
         for _ in 0..5 {
-            t = (f64::from(t) + f64::from(0.05f32)) as f32;
+            t += 0.05f32;
         }
         assert_eq!(time(&r, 1250, 1), Some(t));
     }

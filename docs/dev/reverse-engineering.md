@@ -74,6 +74,8 @@ found through a symlink.
   cycle and every `delta_angles` push are such stores.
 - A float times a float constant feeding a `fistp` stays unrounded on the x87
   stack, so an `f32` product in Rust can land a step off. Widen it to `f64`.
+- One operation on two floats, then a store: write it in `f32`. Go wide only
+  for two or more operations between stores.
 - Find CoD1 dispatch code by string: `CG_EntityEvent:%s`,
   `CG_EntityPreEvent:%s` (bullet impacts live in the pre-event),
   `fx/impacts/`. Sound-system entry points are catalogued in

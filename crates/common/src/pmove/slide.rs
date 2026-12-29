@@ -318,9 +318,7 @@ fn step_slide(
         let z = f64::from(ps.origin.z) - f64::from(step);
         let z = match world.world.arith() {
             crate::patch::Arith::Kept if ground_plane => (z - f64::from(snap)) as f32,
-            crate::patch::Arith::Stored if ground_plane => {
-                (f64::from(z as f32) - f64::from(snap)) as f32
-            }
+            crate::patch::Arith::Stored if ground_plane => z as f32 - snap,
             crate::patch::Arith::Msvc => {
                 ps.origin.z - (step + if ground_plane { snap } else { 0.0 })
             }

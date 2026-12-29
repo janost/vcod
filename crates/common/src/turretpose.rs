@@ -221,7 +221,7 @@ fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
     } else {
         n.time = left;
         if n.weight == 0.0 {
-            n.weight = (f64::from(MIN_WEIGHT) * f64::from(goal)) as f32;
+            n.weight = MIN_WEIGHT * goal;
         }
     }
     if !n.live() {
@@ -242,7 +242,7 @@ fn step_goal(n: &mut GoalWeight, dt: f32) {
     if n.weight < 1e-6 {
         n.weight = (f64::from(MIN_WEIGHT) * g) as f32;
     }
-    n.time = (f64::from(n.time) - f64::from(dt)) as f32;
+    n.time -= dt;
 }
 
 /// One turret group's rows and leaves as the server's anim info holds them.
@@ -590,14 +590,10 @@ pub fn sync_mean(children: &[(f32, f32)]) -> f32 {
         if w == 0.0 || f == 0.0 {
             continue;
         }
-        den = (f64::from(den) + f64::from(w)) as f32;
+        den += w;
         num = (f64::from(num) + f64::from(f) * f64::from(w)) as f32;
     }
-    if den == 0.0 {
-        0.0
-    } else {
-        (f64::from(num) / f64::from(den)) as f32
-    }
+    if den == 0.0 { 0.0 } else { num / den }
 }
 
 #[cfg(test)]
@@ -644,7 +640,7 @@ mod tests {
             vec![1, 2],
         );
         tree.place(&first, 50);
-        let raised = |x: f32| (f64::from(0.001f32) * f64::from(x)) as f32;
+        let raised = |x: f32| 0.001f32 * x;
         assert_eq!(
             tree.rows(0),
             vec![

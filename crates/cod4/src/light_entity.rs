@@ -117,7 +117,7 @@ pub fn client_slot(
     let colour = |s: &LightState| {
         s.colour.map(|c| {
             let c = (f64::from(c) * ONE_255) as f32;
-            (f64::from(c) * f64::from(s.intensity)) as f32
+            c * s.intensity
         })
     };
     let lerp = |a: f32, b: f32| (f64::from(a) + (f64::from(b) - f64::from(a)) * f) as f32;
@@ -153,11 +153,7 @@ fn back_of(angles: [f32; 3]) -> [f32; 3] {
     let (sy, cy) = f64::from(rad(angles[1])).sin_cos();
     let (sp, cp) = f64::from(rad(angles[0])).sin_cos();
     let (sy, cy, sp, cp) = (sy as f32, cy as f32, sp as f32, cp as f32);
-    let fwd = [
-        (f64::from(cp) * f64::from(cy)) as f32,
-        (f64::from(cp) * f64::from(sy)) as f32,
-        -sp,
-    ];
+    let fwd = [cp * cy, cp * sy, -sp];
     fwd.map(|v| -v)
 }
 
@@ -183,7 +179,7 @@ fn hold_dir(dir: [f32; 3], base: [f32; 3], limit: f32) -> [f32; 3] {
 /// 0x434530: an origin `limit` or more from `base` moves back onto the
 /// sphere of that radius about it.
 fn hold_origin(origin: [f32; 3], base: [f32; 3], limit: f32) -> [f32; 3] {
-    let d = [0, 1, 2].map(|k| (f64::from(origin[k]) - f64::from(base[k])) as f32);
+    let d = [0, 1, 2].map(|k| origin[k] - base[k]);
     let sq = |v: f32| f64::from(v) * f64::from(v);
     let dist2 = ((sq(d[1]) + sq(d[0])) + sq(d[2])) as f32;
     let l = f64::from(limit);
