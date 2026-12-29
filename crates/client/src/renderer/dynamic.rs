@@ -254,7 +254,7 @@ pub(super) struct EntJoin {
 }
 
 /// The draw entity item `items[k]` opens in the scene pass: the surfaces
-/// [`ent_run`] joins and, with `joins`, the instances [`ent_instances`] repeats
+/// [`ent_run`] joins and the instances [`ent_instances`] repeats
 /// them on.
 pub(super) fn ent_join(
     items: &[SortedItem],
@@ -263,7 +263,6 @@ pub(super) fn ent_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     stops: &[Option<usize>],
-    joins: bool,
 ) -> EntJoin {
     let SortedItem::Model(mi) = items[k] else {
         unreachable!("an entity run holds entity items")
@@ -272,17 +271,14 @@ pub(super) fn ent_join(
     let n = ent_run(items, k, draws, (surfaces, skins), stops);
     let surf = &surfaces[d.surf as usize];
     let last = &surfaces[d.surf as usize + n - 1];
-    let r = match joins {
-        true => ent_instances(
-            items,
-            (k, n),
-            draws,
-            model_of,
-            skins[d.surf as usize].stages.len() == 1,
-            stops,
-        ),
-        false => 1,
-    };
+    let r = ent_instances(
+        items,
+        (k, n),
+        draws,
+        model_of,
+        skins[d.surf as usize].stages.len() == 1,
+        stops,
+    );
     EntJoin {
         items: n * r,
         indices: surf.first_index..last.first_index + last.index_count,
@@ -312,7 +308,7 @@ pub(super) fn prepass_reads(
     (cull_of(st.pipeline), cut)
 }
 
-/// The prepass's draw at `surfs[k]`: with `joins` (then `surfs` is sorted), the
+/// The prepass's draw at `surfs[k]` (`surfs` is sorted): the
 /// instance's next rigid surfaces with matching `reads`, whose indices follow
 /// on, repeated over the next instances of the model.
 pub(super) fn prepass_join(
@@ -321,14 +317,13 @@ pub(super) fn prepass_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     reads: impl Fn(u32) -> PrepassReads,
-    joins: bool,
 ) -> EntJoin {
     let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
     let (i, s) = surfs[k];
     let surf = &surfaces[s as usize];
     let mut end = surf.first_index + surf.index_count;
     let mut n = 1;
-    if joins && rigid(&skins[s as usize]) {
+    if rigid(&skins[s as usize]) {
         let first = reads(s);
         while let Some(&(i2, s2)) = surfs.get(k + n)
             && i2 == i
@@ -342,10 +337,7 @@ pub(super) fn prepass_join(
             n += 1;
         }
     }
-    let r = match joins {
-        true => prepass_instances(surfs, (k, n), model_of),
-        false => 1,
-    };
+    let r = prepass_instances(surfs, (k, n), model_of);
     EntJoin {
         items: n * r,
         indices: surf.first_index..end,

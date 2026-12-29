@@ -207,8 +207,7 @@ impl Renderer {
         }
         // No gamma pass at an identity ramp (cod4-client-perf.md 30). The
         // swapchain must be opaque, as the 2D blends write alpha.
-        let swap_direct = self.swap_direct
-            && self.gamma.identity()
+        let swap_direct = self.gamma.identity()
             && self.config.format == SCENE_FORMAT
             && (matches!(self.target, Target::Offscreen(_))
                 || self.config.alpha_mode == wgpu::CompositeAlphaMode::Opaque)
@@ -220,6 +219,8 @@ impl Renderer {
                         | crate::play::cod4_shock::Screen::Blur { .. }
                 )
             );
+        #[cfg(test)]
+        let swap_direct = swap_direct && self.swap_direct;
         let gamma_direct = post && swap_direct;
         // Shafts need a sun flare's direction (shader doc 8.7).
         let shafts = self
@@ -1959,7 +1960,7 @@ impl Renderer {
         let frustum = vcod_common::vis::Frustum::from_view_proj(frame.view_proj);
         let d = &mut self.dynamic;
         let seen: Vec<bool> = (0..d.instances.len())
-            .map(|k| !self.draw_joins || instance_seen(d, k, &frustum))
+            .map(|k| instance_seen(d, k, &frustum))
             .collect();
         // a model shader registered since reorders the kept sort
         if d.ent_sorted_epoch != d.materials.order_epoch() {
@@ -2194,7 +2195,6 @@ impl Renderer {
                     floatz: plan.floatz,
                     load: false,
                 },
-                ShaderClock(frame.time),
             );
             if receivers_split {
                 if let Some(g) = gpu_groups {
@@ -2228,7 +2228,6 @@ impl Renderer {
                             floatz: plan.floatz,
                             load: true,
                         },
-                        ShaderClock(frame.time),
                     );
                 }
             }

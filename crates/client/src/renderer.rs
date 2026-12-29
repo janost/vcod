@@ -459,7 +459,8 @@ pub struct Renderer {
     /// The frame read back (`None` inside when it could not be), until
     /// [`Renderer::take_capture`].
     captured: Option<Option<Capture>>,
-    /// Off keeps the gamma pass on an identity ramp, for an A/B.
+    /// Off keeps the gamma pass on an identity ramp.
+    #[cfg(test)]
     swap_direct: bool,
     /// `SCENE_FORMAT`, or `HDR_FORMAT` with `vc_hdr`: what every world,
     /// entity, fx and sky pipeline draws into. Fixed for the renderer's life.
@@ -539,14 +540,8 @@ pub struct Renderer {
     /// `r_vc_depthprepass`: opaque lit world and entity surfaces draw their
     /// depth first, their colour under EQUAL (cod4-client-perf.md 12).
     pub(crate) depth_prepass: bool,
-    /// Off in tests only: CoD2's cookie receivers draw on their own depth, not
-    /// the prepass's.
-    cookies_on_prepass: bool,
     prepass_drawn: std::cell::Cell<usize>,
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// Off in tests only: the prepass draws one by one and the view culls no
-    /// entity.
-    draw_joins: bool,
     /// The prepass writes `floatZ` for a feathered CoD4 frame, so the scene
     /// pass needs no split (cod4-client-perf.md 35). `VCOD_C4_FLOATZ=0` turns
     /// it off.
@@ -1122,6 +1117,7 @@ impl Renderer {
             gamma_skipped: false,
             capture_wanted: None,
             captured: None,
+            #[cfg(test)]
             swap_direct: true,
             world_format,
             samples,
@@ -1157,10 +1153,8 @@ impl Renderer {
             lod_force: model::LodForce::default(),
             cod4_options: Cod4Options::default(),
             depth_prepass: false,
-            cookies_on_prepass: true,
             prepass_drawn: Default::default(),
             floatz_drawn: Default::default(),
-            draw_joins: true,
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
             frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),

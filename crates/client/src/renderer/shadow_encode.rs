@@ -335,7 +335,6 @@ impl Renderer {
             && self.world.is_some()
             && self.dynamic.cod2_light.is_some()
             && self.samples == 1
-            && self.cookies_on_prepass
     }
 
     /// With no cookie the dynamic shadow takes no sun. With `prepass` the
