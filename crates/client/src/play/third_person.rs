@@ -1,0 +1,161 @@
+//! `CG_OffsetThirdPersonView`, one function in every game: CoD 1.1 0x30032540, 1.5 0x30033cb0, UO
+//! 0x3003f610 (cod11-combat.md 17.7), CoD2 Mac 0x1d3722 (cod2-movement.md 24), CoD4 0x44fb20
+//! (cod4-client-view.md 16), whose addresses the comments here cite. The traces' mask differs.
+
+use glam::Vec3;
+
+/// `cg_thirdPersonRange`'s default.
+pub const RANGE: f32 = 120.0;
+
+/// The box the camera's traces sweep (0x6cdda4, 0x6cddb0).
+pub const BOX: (Vec3, Vec3) = (Vec3::splat(-4.0), Vec3::splat(4.0));
+
+/// The camera's origin and angles from `vieworg`, already raised by `viewHeightCurrent`. `trace`
+/// sweeps [`BOX`] and gives its fraction.
+pub fn camera(
+    vieworg: Vec3,
+    view: Vec3,
+    dead_yaw: Option<f32>,
+    range: f32,
+    angle: f32,
+    trace: &dyn Fn(Vec3, Vec3) -> f32,
+) -> (Vec3, Vec3) {
+    let mut angles = view;
+    let mut focus_angles = [view.x, view.y];
+    if let Some(yaw) = dead_yaw {
+        angles.y = yaw;
+        focus_angles[1] = yaw;
+    }
+    focus_angles[0] = focus_angles[0].min(45.0);
+    // The inline `AngleVectors` (0x44fbab..0x44fc4c): each angle times the
+    // double at 0x70b2d0 stored as a float, its `fsincos` stored as floats.
+    let sin_cos = |deg: f32| {
+        let r = (f64::from(deg) * 0.01745329238474369) as f32;
+        let (s, c) = f64::from(r).sin_cos();
+        (s as f32, c as f32)
+    };
+    let (sy, cy) = sin_cos(focus_angles[1]);
+    let (sp, cp) = sin_cos(focus_angles[0]);
+    let forward = Vec3::new(cp * cy, cp * sy, -sp);
+    // 512, the double at 0x70ba78.
+    let along = |o: f32, d: f32, s: f64| (f64::from(d) * s + f64::from(o)) as f32;
+    let focus = Vec3::new(
+        along(vieworg.x, forward.x, 512.0),
+        along(vieworg.y, forward.y, 512.0),
+        along(vieworg.z, forward.z, 512.0),
+    );
+    // 8 up (0x70ae88), half the pitch (0x70ace8).
+    let start = Vec3::new(vieworg.x, vieworg.y, (f64::from(vieworg.z) + 8.0) as f32);
+    angles.x = (f64::from(angles.x) * 0.5) as f32;
+    angles.y -= angle;
+    let [back, _, _] = vcod_common::x87::angle_vectors_msvc(angles);
+    let range = -f64::from(range);
+    let end = Vec3::new(
+        along(start.x, back.x, range),
+        along(start.y, back.y, range),
+        along(start.z, back.z, range),
+    );
+    let origin = trace_camera(vieworg, end, trace);
+    let to = focus - origin;
+    let dist = (to.x * to.x + to.y * to.y).sqrt().max(1.0);
+    // -180 / pi, the double at 0x70bb30.
+    angles.x = (f64::from(to.z).atan2(f64::from(dist)) * -57.2957763671875) as f32;
+    (origin, angles)
+}
+
+/// 0x44fa00: a first trace that stops short is lifted by 32 (0x70b120) times what it missed and
+/// traced again, so a low ceiling does not hold the camera in it.
+fn trace_camera(start: Vec3, end: Vec3, trace: &dyn Fn(Vec3, Vec3) -> f32) -> Vec3 {
+    let lerp = |a: Vec3, b: Vec3, f: f32| {
+        let k =
+            |s: f32, e: f32| ((f64::from(e) - f64::from(s)) * f64::from(f) + f64::from(s)) as f32;
+        Vec3::new(k(a.x, b.x), k(a.y, b.y), k(a.z, b.z))
+    };
+    let f = trace(start, end);
+    if f == 1.0 {
+        return end;
+    }
+    let mut mid = lerp(start, end, f);
+    mid.z = (f64::from(mid.z) + (1.0 - f64::from(f)) * 32.0) as f32;
+    lerp(start, mid, trace(start, mid))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn open(_: Vec3, _: Vec3) -> f32 {
+        1.0
+    }
+
+    fn near(a: Vec3, b: Vec3) -> bool {
+        (a - b).abs().max_element() < 1e-3
+    }
+
+    /// 8 up and `cg_thirdPersonRange` back, looking down at the focus 512 ahead of the eye.
+    #[test]
+    fn the_camera_backs_off_the_range_and_looks_at_the_focus() {
+        let eye = Vec3::new(100.0, 200.0, 60.0);
+        let (o, a) = camera(eye, Vec3::ZERO, None, RANGE, 0.0, &open);
+        assert!(near(o, Vec3::new(-20.0, 200.0, 68.0)), "{o}");
+        // atan2(-8, 632) down.
+        let pitch = (8.0f64 / 632.0).atan().to_degrees() as f32;
+        assert!((a.x - pitch).abs() < 1e-4, "{a}");
+        assert_eq!(a.y, 0.0);
+    }
+
+    /// The yaw drawn is the view's less the angle.
+    #[test]
+    fn the_angle_turns_the_camera_about_the_eye() {
+        let (o, a) = camera(Vec3::ZERO, Vec3::ZERO, None, RANGE, 90.0, &open);
+        // Backing off along yaw -90 puts it 120 to the left (+y).
+        assert!(near(o, Vec3::new(0.0, 120.0, 8.0)), "{o}");
+        assert_eq!(a.y, -90.0);
+    }
+
+    #[test]
+    fn the_offset_halves_the_pitch_and_the_focus_holds_it_at_45() {
+        let view = Vec3::new(80.0, 0.0, 0.0);
+        let (o, a) = camera(Vec3::ZERO, view, None, RANGE, 0.0, &open);
+        let (s, c) = 40f32.to_radians().sin_cos();
+        // Back along pitch 40 (down): behind and up.
+        assert!(near(o, Vec3::new(-120.0 * c, 0.0, 8.0 + 120.0 * s)), "{o}");
+        let (fs, fc) = 45f32.to_radians().sin_cos();
+        let to = Vec3::new(512.0 * fc, 0.0, -512.0 * fs) - o;
+        let want = (-to.z).atan2(to.x).to_degrees();
+        assert!((a.x - want).abs() < 1e-3, "{a} {want}");
+    }
+
+    /// `stats[1]`.
+    #[test]
+    fn the_dead_view_faces_the_dead_yaw() {
+        let (o, a) = camera(
+            Vec3::ZERO,
+            Vec3::new(0.0, 30.0, 0.0),
+            Some(90.0),
+            RANGE,
+            0.0,
+            &open,
+        );
+        assert!(near(o, Vec3::new(0.0, -120.0, 8.0)), "{o}");
+        assert_eq!(a.y, 90.0);
+    }
+
+    /// 32 times what the trace missed.
+    #[test]
+    fn a_wall_pulls_the_camera_in_and_lifts_it() {
+        let calls = std::cell::RefCell::new(Vec::new());
+        let half = |s: Vec3, e: Vec3| {
+            calls.borrow_mut().push((s, e));
+            if calls.borrow().len() == 1 { 0.5 } else { 1.0 }
+        };
+        let (o, _) = camera(Vec3::ZERO, Vec3::ZERO, None, RANGE, 0.0, &half);
+        let calls = calls.into_inner();
+        assert_eq!(calls.len(), 2);
+        // The first from the eye, not 8 over it.
+        assert_eq!(calls[0].0, Vec3::ZERO);
+        assert!(near(calls[0].1, Vec3::new(-120.0, 0.0, 8.0)));
+        assert!(near(calls[1].1, Vec3::new(-60.0, 0.0, 4.0 + 16.0)));
+        assert!(near(o, calls[1].1));
+    }
+}

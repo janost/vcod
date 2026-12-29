@@ -48,4 +48,5 @@ pub mod recoil;
 mod replay;
 pub mod seat;
 pub mod shock;
+pub mod third_person;
 pub mod view;

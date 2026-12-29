@@ -25,6 +25,7 @@ use super::{
 };
 use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
+use crate::play::third_person;
 use crate::play::{cod4_kick, cod4_physics, cod4_shock};
 
 impl Cod4Session {
@@ -758,14 +759,15 @@ impl Cod4Session {
             clip: &w.clip,
             solids: &self.shot_solids,
         });
-        let (mins, maxs) = cod4_third_person::BOX;
+        let (mins, maxs) = third_person::BOX;
         let trace = |a: Vec3, b: Vec3| {
             world.as_ref().map_or(1.0, |w| {
                 w.trace(a, b, mins, maxs, pass, cod4_third_person::MASK)
                     .fraction
             })
         };
-        cod4_third_person::camera(vieworg, angles, dead_yaw, self.third_person, &trace)
+        let dvars = self.third_person;
+        third_person::camera(vieworg, angles, dead_yaw, dvars.range, dvars.angle, &trace)
     }
 }
 
