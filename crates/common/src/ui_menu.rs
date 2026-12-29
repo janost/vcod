@@ -2,7 +2,7 @@
 //! grammar the UI module reads, as far as the stock menus use it
 //! (docs/research/cod11-front-end.md). [`crate::menu`] holds the tokenizer and the item cvar test.
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource};
 use crate::game::Game;
 use crate::menu::{CvarGate, block, tokenize};
 
@@ -257,12 +257,9 @@ pub struct MenuFile {
     pub errors: Vec<String>,
 }
 
-/// Uncached: the UI and the HUD keep the menus they take out of it. The
-/// file and each `#include` read through [`AssetSource::read`], so a
+/// The file and each `#include` read through [`AssetSource::read`], so a
 /// [`crate::pk3::Pk3Fs`] marks their paks.
 impl Asset for MenuFile {
-    const KIND: AssetKind = AssetKind::Menu;
-
     fn find(src: &dyn AssetSource, path: &str) -> anyhow::Result<Self> {
         let read = |p: &str| src.read(p).map(|b| crate::text::latin1(&b));
         let Some(text) = read(path) else {

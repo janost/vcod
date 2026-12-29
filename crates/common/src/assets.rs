@@ -1,7 +1,7 @@
 //! Image decoding, `.dds`, `.tga` and `.jpg`, the lookup of a material's or skin's image and
 //! the decoded-image cache.
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource};
 use crate::material::MaterialLib;
 use crate::pk3::Pk3Fs;
 use anyhow::{Result, bail, ensure};
@@ -443,12 +443,8 @@ impl std::fmt::Display for ImageMissing {
 
 impl std::error::Error for ImageMissing {}
 
-/// Fails with [`ImageMissing`] without a file, else with the decoder's error. Not cached here: the
-/// client's texture caches own an image's lifetime, and the source's cache would keep every texture
-/// of a level resident.
+/// Fails with [`ImageMissing`] without a file, else with the decoder's error.
 impl Asset for Image {
-    const KIND: AssetKind = AssetKind::Image;
-
     fn find(src: &dyn AssetSource, path: &str) -> Result<Self> {
         let raw = src
             .read(path)

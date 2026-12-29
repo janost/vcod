@@ -3,7 +3,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource, Cached};
 pub use crate::material::{
     AlphaFunc, AlphaGen, AnimSpec, BlendFactor, Bulge, Bundle, Clamp, ClassedStage, DEFAULT_IMAGE,
     DLIGHT_IMAGE, Deform, DeformNormal, DepthFunc, DlightDraw, DrawClass, Flap, ImageRef,
@@ -1802,12 +1802,12 @@ pub struct ShaderLib {
     warns: usize,
 }
 
+impl Cached for ShaderLib {}
+
 /// The library by [`crate::asset_source::load`]: every script parsed once
 /// per source, until [`crate::pk3::Pk3Fs::clear_references`] or an overlay drops the
 /// cache. A `.shader` read marks no pak. The name is unused (`""`).
 impl Asset for ShaderLib {
-    const KIND: AssetKind = AssetKind::ShaderScripts;
-
     fn find(src: &dyn AssetSource, _name: &str) -> anyhow::Result<Self> {
         // one set for the whole scan: repeated damage across many files
         // warns once per (shader, message)

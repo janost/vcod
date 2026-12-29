@@ -11,7 +11,7 @@ use crate::material::{
 };
 use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, PhongLit, PolygonOffset, ProbeLit, RgbGen, SORT_DECAL, SORT_OPAQUE,
@@ -33,8 +33,6 @@ pub struct Compiled {
 }
 
 impl Asset for Compiled {
-    const KIND: AssetKind = AssetKind::Cod2Materials;
-
     fn find(src: &dyn AssetSource, _name: &str) -> Result<Self> {
         let (lib, report) = compile_all(src)?;
         Ok(Compiled { lib, report })
