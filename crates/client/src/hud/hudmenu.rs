@@ -95,6 +95,9 @@ pub fn load_files(fs: &dyn AssetSource) -> Vec<MenuFile> {
         .collect()
 }
 
+/// Draws an owner draw's item on the grid of its window edge.
+type DrawOwner<'a> = dyn FnMut(OwnerDraw, &UiItem, Virtual, &mut Vec<HudQuad>) + 'a;
+
 impl HudMenu {
     pub fn load(fs: &dyn AssetSource) -> HudMenu {
         let items = load_files(fs)
@@ -120,7 +123,7 @@ impl HudMenu {
         v: &Virtual,
         loc: &Localized,
         cvar: &dyn Fn(&str) -> Option<String>,
-        owner: &mut dyn FnMut(OwnerDraw, &UiItem, Virtual, &mut Vec<HudQuad>),
+        owner: &mut DrawOwner,
         out: &mut Vec<HudQuad>,
     ) {
         for item in &self.items {
@@ -287,19 +290,24 @@ pub(crate) mod tests {
     }
 
     /// An owner draw vcod lacks leaves a hole in the stock HUD.
+    fn draws_every_item(fs: Option<Pk3Fs>, uo: bool) {
+        let Some(fs) = fs else { return };
+        let items = HudMenu::load(&fs).items;
+        assert!(!items.is_empty());
+        for i in items {
+            assert!(OwnerDraw::of(i.ownerdraw, uo).is_some(), "{i:?}");
+        }
+    }
+
     #[test]
-    fn vcod_draws_every_item_of_the_stock_files() {
-        let (stock, uo) = (
-            vcod_common::testing::stock_fs(),
-            vcod_common::testing::uo_fs(),
-        );
-        for (fs, uo) in [(stock, false), (uo, true)] {
-            let Some(fs) = fs else { continue };
-            let items = HudMenu::load(&fs).items;
-            assert!(!items.is_empty());
-            for i in items {
-                assert!(OwnerDraw::of(i.ownerdraw, uo).is_some(), "{i:?}");
-            }
+    fn vcod_draws_every_item_of_the_stock_file() {
+        draws_every_item(vcod_common::testing::stock_fs(), false);
+    }
+
+    mod uo {
+        #[test]
+        fn vcod_draws_every_item_of_uos_file() {
+            super::draws_every_item(vcod_common::testing::uo_fs(), true);
         }
     }
 
