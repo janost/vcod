@@ -912,6 +912,23 @@ mod tests {
         }
     }
 
+    /// `iw3mp.exe` 0x43a090.
+    #[test]
+    fn elements_of_one_sort_draw_as_retails_qsort_leaves_them() {
+        let elem = |sort: f32, material: u32| {
+            let mut w = delta::HudElem::default();
+            w.0[const { delta::word_named(&HUDELEM, "type") }] = kind::MATERIAL as u32;
+            w.0[const { delta::word_named(&HUDELEM, "sort") }] = sort.to_bits();
+            w.0[const { delta::word_named(&HUDELEM, "materialIndex") }] = material;
+            w
+        };
+        let mut ps = delta::PlayerState::default();
+        ps.hud_archival[..2].copy_from_slice(&[elem(1.0, 1), elem(-1.0, 2)]);
+        ps.hud_current[..2].copy_from_slice(&[elem(1.0, 3), elem(1.0, 4)]);
+        let drawn: Vec<i32> = hud_elems(&ps).iter().map(|e| e.material).collect();
+        assert_eq!(drawn, [2, 1, 4, 3]);
+    }
+
     #[test]
     fn a_huge_string_table_reads_without_an_overflow() {
         let a = Assets {
