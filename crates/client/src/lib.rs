@@ -1139,7 +1139,6 @@ fn run() -> Result<()> {
             Some(play::cod4::Cod4Session::open_capture(&text)?)
         }
         (None, Some(addr)) => {
-            let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
@@ -1147,7 +1146,6 @@ fn run() -> Result<()> {
             let www = shell.cvar_bool("cl_wwwDownload");
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
-                server,
                 info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
@@ -1875,7 +1873,9 @@ fn prewarm_level(
     let t0 = Instant::now();
     let mut laps = vcod_common::laps::Laps::new("cod1 level prewarm");
     let p = net.protocol();
-    let models = live.scene.prewarm(r, fs, net.configstrings(), p);
+    let models = live
+        .scene
+        .prewarm(r, fs, net.configstrings(), &live.weapons, p);
     laps.lap("models");
     let paths = fx::registry::level_effects(net.configstrings(), &p.cs, &live.weapons, p.is_uo());
     let fx::sim::LevelAssets {
@@ -3419,8 +3419,7 @@ impl App {
                     if let Mode::Online { input, net, .. } = &mut self.mode {
                         let names = net.configstrings().get(7).map_or("", String::as_str);
                         let index = |name: &str| {
-                            names
-                                .split(' ')
+                            vcod_common::weapon_table::names(names)
                                 .position(|n| n.eq_ignore_ascii_case(name))
                                 .and_then(|i| u8::try_from(i + 1).ok())
                         };
@@ -6253,7 +6252,6 @@ mod tests {
             blood: true,
             muzzles: &HashMap::new(),
             shot_fallbacks: &HashMap::new(),
-            weapon_flash: &HashMap::new(),
             view_flash: None,
             view_body: None,
         };

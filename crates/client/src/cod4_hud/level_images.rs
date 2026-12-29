@@ -55,17 +55,17 @@ const MATERIALS: [&str; 25] = [
 impl Cod4Hud {
     /// The materials the level's sprites in the scene may take. Empty before the zones load.
     pub(crate) fn scene_materials(&self, s: &Cod4Session) -> BTreeSet<String> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return BTreeSet::new();
         };
-        let named = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15).map(|i| self.configstring(s, i));
+        let named = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15).map(|i| s.configstring(i));
         let signs = crate::cod2_world_hud::SIGNS.into_iter().map(str::to_string);
         named.chain(signs).filter(|m| l.in_scene(m)).collect()
     }
 
     /// Empty before the zones load. A menu item's material expression reads as it stands now.
     pub(crate) fn level_images(&self, s: &Cod4Session, shell: &Shell) -> BTreeSet<String> {
-        let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
+        let (Some(l), Some(gs)) = (&self.loaded, s.gamestate()) else {
             return BTreeSet::new();
         };
         let mut materials: BTreeSet<&str> = MATERIALS
@@ -80,7 +80,7 @@ impl Cod4Hud {
             .into_iter()
             .chain(menus::BAR_MENUS)
             .chain(menus::HINT_MENUS)
-            .filter_map(|m| l.script_menus.get(m)?.layout.as_ref())
+            .filter_map(|m| l.layout(m))
             .flat_map(|layout| &layout.items)
             .collect();
         materials.extend(menus.iter().filter_map(|i| i.background.as_deref()));
@@ -106,7 +106,7 @@ impl Cod4Hud {
         let env = self.env(s, 0, shell);
         let named: Vec<String> = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15)
             .chain(fullmap::CS_LOC_SEL_MTLS..fullmap::CS_LOC_SEL_MTLS + 3)
-            .map(|i| self.configstring(s, i))
+            .map(|i| s.configstring(i))
             .chain(self.minimap(s).map(|(material, _)| material))
             .chain(
                 (0..4)

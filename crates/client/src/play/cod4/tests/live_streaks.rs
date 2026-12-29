@@ -176,7 +176,7 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         }
         let up = f.level - *seen.up_at.get_or_insert(f.level);
         let tex = |m: &str| f.hud.texture_of(m);
-        let cs = |i: u16| f.hud.configstring(f.s, i);
+        let cs = |i: u16| f.s.configstring(i);
         let map = vcod_common::text::cmd_tokenize(
             vcod_common::game::Game::Cod4,
             &cs(vcod_cod4::hud::CS_MINIMAP),
@@ -545,7 +545,7 @@ fn airstrike_twice() -> Option<(Vec<Earn>, std::collections::BTreeSet<String>, V
             }
         }
         let loops: Vec<String> = f.s.client().snapshots.last().map_or_else(Vec::new, |x| {
-            let cs = |i: u16| f.hud.configstring(f.s, i);
+            let cs = |i: u16| f.s.configstring(i);
             crate::cod4_audio::loop_sounds(&x.entities, &cs, &[], &origin_of)
                 .into_values()
                 .filter_map(|(_, a, _)| a)

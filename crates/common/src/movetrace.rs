@@ -236,9 +236,13 @@ impl<'a> MoveWorld<'a> {
 
     fn live_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
         let mut t = self.world.move_trace(start, end, mins, maxs, mask);
-        // Water stays out of the world's brushes; a mask that meets it adds it.
-        if mask & CONTENTS_WATER != 0 {
-            self.world.clip_water(start, end, mins, maxs, &mut t);
+        // A sweep that starts in water reads water, whatever it stops on (coduo-movement.md 17.1).
+        let in_water = || {
+            let still = (self.world).move_trace(start, start, mins, maxs, CONTENTS_WATER);
+            still.startsolid
+        };
+        if mask & CONTENTS_WATER != 0 && t.startsolid && in_water() {
+            t.hit = Some(Prim::Clip(CONTENTS_WATER));
         }
         if !self.world.walks_entities(&t) {
             return t;

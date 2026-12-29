@@ -135,13 +135,9 @@ pub struct Item {
     pub window: Window,
     pub kind: i32,
     pub text: Option<String>,
-    /// The string operands of `textExp` (`exp text(...)`), in order.
-    pub text_exp: Vec<String>,
     pub action: Option<String>,
     pub dvar: Option<String>,
-    /// The scripts at +236..+264: `mouseEnterText`, `mouseExitText`,
-    /// `mouseEnter`, `mouseExit`, `action`'s neighbours `onAccept`,
-    /// `onFocus` and `leaveFocus`.
+    /// The scripts at +244..+264 beside `action`.
     pub scripts: ItemScripts,
     /// `dvarTest` (+272), `enableDvar` (+280), `dvarFlags` (+284).
     pub dvar_test: Option<String>,
@@ -353,105 +349,82 @@ fn statement<R: BufRead>(w: &mut W<R>, s: &S, o: usize) -> Result<Statement> {
     Ok(out.into())
 }
 
-/// `itemDef_s.textExp`'s offset; the statements run `visibleExp` (308)
-/// to `forecolorAExp` (364).
-const TEXT_EXP: usize = 316;
-
+/// The fields load in the struct's order.
 fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
     let s = w.load(0x174)?;
     let window = window(w, &s)?;
     let text = w.xstring(s.ptr(224))?;
-    let mut v = Vec::with_capacity(10);
-    for o in (236..=272).step_by(4) {
-        v.push(w.xstring(s.ptr(o))?);
-    }
-    let mut v = v.into_iter();
-    let mut next = || v.next().flatten();
-    // `mouseEnterText` and `mouseExitText`, unread
-    next();
-    next();
+    w.xstring(s.ptr(236))?; // mouseEnterText
+    w.xstring(s.ptr(240))?; // mouseExitText
+    let mouse_enter = w.xstring(s.ptr(244))?;
+    let mouse_exit = w.xstring(s.ptr(248))?;
+    let action = w.xstring(s.ptr(252))?;
     let scripts = ItemScripts {
-        mouse_enter: next(),
-        mouse_exit: next(),
-        ..ItemScripts::default()
+        mouse_enter,
+        mouse_exit,
+        on_accept: w.xstring(s.ptr(256))?,
+        on_focus: w.xstring(s.ptr(260))?,
+        leave_focus: w.xstring(s.ptr(264))?,
     };
-    let action = next();
-    let scripts = ItemScripts {
-        on_accept: next(),
-        on_focus: next(),
-        leave_focus: next(),
-        ..scripts
-    };
-    let dvar = next();
-    let dvar_test = next();
+    let dvar = w.xstring(s.ptr(268))?;
+    let dvar_test = w.xstring(s.ptr(272))?;
     let on_key = key_handlers(w, s.ptr(276))?;
     let enable_dvar = w.xstring(s.ptr(280))?;
     sound(w, s.ptr(288), s.slot(288))?;
     let kind = s.i32(180);
     let colour = |l: &S, o: usize| std::array::from_fn(|k| l.f32(o + 4 * k));
+    let data = matches!(kind, 0 | 4 | 6 | 9..=12 | 14 | 16..=18) && w.inline_only(s.ptr(300), 4)?;
     let type_data = match kind {
         // ITEM_TYPE_LISTBOX
-        6 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let l = w.load(0x154)?;
-                let double_click = w.xstring(l.ptr(288))?;
-                material(w, l.ptr(336), l.slot(336))?;
-                let n = l.i32(28).clamp(0, 16) as usize;
-                TypeData::ListBox(ListBox {
-                    element_width: l.f32(16),
-                    element_height: l.f32(20),
-                    columns: (0..n)
-                        .map(|c| std::array::from_fn(|k| l.i32(32 + 16 * c + 4 * k)))
-                        .collect(),
-                    double_click,
-                    not_selectable: l.i32(292) != 0,
-                    no_scroll_bars: l.i32(296) != 0,
-                    disable_color: colour(&l, 320),
-                })
-            } else {
-                TypeData::None
-            }
+        6 if data => {
+            let l = w.load(0x154)?;
+            let double_click = w.xstring(l.ptr(288))?;
+            material(w, l.ptr(336), l.slot(336))?;
+            let n = l.i32(28).clamp(0, 16) as usize;
+            TypeData::ListBox(ListBox {
+                element_width: l.f32(16),
+                element_height: l.f32(20),
+                columns: (0..n)
+                    .map(|c| std::array::from_fn(|k| l.i32(32 + 16 * c + 4 * k)))
+                    .collect(),
+                double_click,
+                not_selectable: l.i32(292) != 0,
+                no_scroll_bars: l.i32(296) != 0,
+                disable_color: colour(&l, 320),
+            })
         }
         // The edit field kinds: text, edit, numeric, slider, yes/no, bind,
         // valid file, decimal, upper-case edit.
-        0 | 4 | 9 | 10 | 11 | 14 | 16 | 17 | 18 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let e = w.load(0x20)?;
-                TypeData::Edit(EditField {
-                    min: e.f32(0),
-                    max: e.f32(4),
-                    default: e.f32(8),
-                    range: e.f32(12),
-                    max_chars: e.i32(16),
-                    max_chars_goto_next: e.i32(20),
-                    max_paint_chars: e.i32(24),
-                })
-            } else {
-                TypeData::None
-            }
+        0 | 4 | 9 | 10 | 11 | 14 | 16 | 17 | 18 if data => {
+            let e = w.load(0x20)?;
+            TypeData::Edit(EditField {
+                min: e.f32(0),
+                max: e.f32(4),
+                default: e.f32(8),
+                range: e.f32(12),
+                max_chars: e.i32(16),
+                max_chars_goto_next: e.i32(20),
+                max_paint_chars: e.i32(24),
+            })
         }
         // ITEM_TYPE_MULTI: 32 labels, 32 strings, 32 values, the count.
-        12 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let m = w.load(0x188)?;
-                let labels = w.xstrings_in(&m, 0, 32)?;
-                let strings = w.xstrings_in(&m, 128, 32)?;
-                let n = m.i32(384).clamp(0, 32) as usize;
-                TypeData::Multi(MultiDef {
-                    labels: labels[..n]
-                        .iter()
-                        .map(|l| l.clone().unwrap_or_default())
-                        .collect(),
-                    strings: strings[..n]
-                        .iter()
-                        .map(|l| l.clone().unwrap_or_default())
-                        .collect(),
-                    values: (0..n).map(|i| m.f32(256 + 4 * i)).collect(),
-                    str_def: m.i32(388) != 0,
-                })
-            } else {
-                TypeData::None
-            }
+        12 if data => {
+            let m = w.load(0x188)?;
+            let labels = w.xstrings_in(&m, 0, 32)?;
+            let strings = w.xstrings_in(&m, 128, 32)?;
+            let n = m.i32(384).clamp(0, 32) as usize;
+            TypeData::Multi(MultiDef {
+                labels: labels[..n]
+                    .iter()
+                    .map(|l| l.clone().unwrap_or_default())
+                    .collect(),
+                strings: strings[..n]
+                    .iter()
+                    .map(|l| l.clone().unwrap_or_default())
+                    .collect(),
+                values: (0..n).map(|i| m.f32(256 + 4 * i)).collect(),
+                str_def: m.i32(388) != 0,
+            })
         }
         // ITEM_TYPE_DVARENUM
         13 => w
@@ -459,34 +432,20 @@ fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
             .map_or(TypeData::None, TypeData::Enum),
         _ => TypeData::None,
     };
-    let mut exps = Vec::with_capacity(8);
-    for o in (308..=364).step_by(8) {
-        exps.push(statement(w, &s, o)?);
-    }
-    let text_exp = exps[(TEXT_EXP - 308) / 8]
-        .iter()
-        .filter_map(|e| match e {
-            ExpEntry::Str(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
-    let mut exps = exps.into_iter();
-    let mut next = || exps.next().unwrap_or_default();
     let exps = ItemExps {
-        visible: next(),
-        text: next(),
-        material: next(),
-        rect_x: next(),
-        rect_y: next(),
-        rect_w: next(),
-        rect_h: next(),
-        forecolor_a: next(),
+        visible: statement(w, &s, 308)?,
+        text: statement(w, &s, 316)?,
+        material: statement(w, &s, 324)?,
+        rect_x: statement(w, &s, 332)?,
+        rect_y: statement(w, &s, 340)?,
+        rect_w: statement(w, &s, 348)?,
+        rect_h: statement(w, &s, 356)?,
+        forecolor_a: statement(w, &s, 364)?,
     };
     Ok(Item {
         window,
         kind,
         text,
-        text_exp,
         action,
         dvar,
         scripts,

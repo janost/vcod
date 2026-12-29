@@ -952,6 +952,54 @@ const COD4_OPTION_DVARS: &[(&str, &str, u32)] = &[
     ("cl_hudDrawsBehindUI", "1", 0),
 ];
 
+/// The cvars a game registers and none of its code reads, and why: `cvarlist` says so.
+const NOT_READ: &[(&[Game], &str, &str)] = {
+    use Game::{Cod1, Cod2, Cod4};
+    const ALL: &[Game] = &[Cod1, Cod2, Cod4];
+    const LATER: &[Game] = &[Cod2, Cod4];
+    &[
+        (ALL, "mss_3d_provider", "vcod has no Miles provider to pick"),
+        (ALL, "r_nv_fog_dist", "an NVIDIA GL extension's fog mode"),
+        (ALL, "cg_drawCompass", "the compass draws with no switch"),
+        (ALL, "cg_drawTeamOverlay", "vcod draws no team overlay"),
+        (&[Cod1], "cl_voice", "CoD1 has no voice chat"),
+        (LATER, "bg_swingSpeed", "only CoD1's body swing takes it"),
+        (LATER, "cg_noVoiceChats", "only CoD1's quick chat reads it"),
+        (
+            LATER,
+            "cg_voiceSpriteTime",
+            "only CoD1's quick chat icon reads it",
+        ),
+        (LATER, "cg_shadows", "only CoD1 draws the blob shadow"),
+        (LATER, "cl_stanceTemp", "only CoD1's input reads it"),
+        (LATER, "cl_timeNudge", "only CoD1's clock takes a nudge"),
+        (LATER, "cg_autodemo", "only CoD1 records a demo by itself"),
+        (
+            LATER,
+            "cg_autoscreenshot",
+            "only CoD1 takes the match end shot",
+        ),
+        (LATER, "cg_hudAlpha", "only CoD1's HUD fades by it"),
+        (LATER, "cg_descriptiveText", "only CoD1's HUD reads it"),
+        (
+            LATER,
+            "winvoice_mic_mute",
+            "nothing mutes the capture by it",
+        ),
+        (&[Cod2], "sc_count", "the cookies have no such cap"),
+        (
+            &[Cod2],
+            "sc_offscreenCasterLodBias",
+            "casters off screen take no LOD of their own",
+        ),
+        (
+            &[Cod2],
+            "sc_offscreenCasterLodScale",
+            "casters off screen take no LOD of their own",
+        ),
+    ]
+};
+
 /// `r_aspectRatio`'s names (iw3mp.exe 0x71c5f0), its enum's order.
 pub const COD4_ASPECT_RATIOS: [&str; 4] = ["auto", "standard", "wide 16:10", "wide 16:9"];
 
@@ -2007,7 +2055,13 @@ impl Shell {
                         continue;
                     }
                     let flags = if c.is(ARCHIVE) { 'A' } else { ' ' };
-                    print(out, format!("{flags} {} \"{}\"", c.name, c.value));
+                    let unread = NOT_READ
+                        .iter()
+                        .find(|(of, n, _)| of.contains(&self.game) && c.name == *n)
+                        .map_or(String::new(), |(.., why)| {
+                            format!(" (no effect in vcod: {why})")
+                        });
+                    print(out, format!("{flags} {} \"{}\"{unread}", c.name, c.value));
                     n += 1;
                 }
                 print(out, format!("{n} total cvars"));
@@ -3616,59 +3670,6 @@ mod tests {
         );
     }
 
-    /// A cvar registered for a game that no code of that game names.
-    const NOT_READ: &[(&[Game], &str, &str)] = {
-        use Game::{Cod1, Cod2, Cod4};
-        const ALL: &[Game] = &[Cod1, Cod2, Cod4];
-        const LATER: &[Game] = &[Cod2, Cod4];
-        &[
-            (ALL, "mss_3d_provider", "vcod has no Miles provider to pick"),
-            (ALL, "r_nv_fog_dist", "an NVIDIA GL extension's fog mode"),
-            (ALL, "cg_drawCompass", "the compass draws with no switch"),
-            (ALL, "cg_drawTeamOverlay", "vcod draws no team overlay"),
-            (&[Cod1], "cl_voice", "CoD1 has no voice chat"),
-            (LATER, "bg_swingSpeed", "only CoD1's body swing takes it"),
-            (LATER, "cg_noVoiceChats", "only CoD1's quick chat reads it"),
-            (
-                LATER,
-                "cg_voiceSpriteTime",
-                "only CoD1's quick chat icon reads it",
-            ),
-            (LATER, "cg_shadows", "only CoD1 draws the blob shadow"),
-            (LATER, "cl_stanceTemp", "only CoD1's input reads it"),
-            (LATER, "cl_timeNudge", "only CoD1's clock takes a nudge"),
-            (LATER, "cg_autodemo", "only CoD1 records a demo by itself"),
-            (
-                LATER,
-                "cg_autoscreenshot",
-                "only CoD1 takes the match end shot",
-            ),
-            (LATER, "cg_hudAlpha", "only CoD1's HUD fades by it"),
-            (LATER, "cg_descriptiveText", "only CoD1's HUD reads it"),
-            (
-                LATER,
-                "winvoice_mic_mute",
-                "nothing mutes the capture by it",
-            ),
-            (
-                &[Cod2],
-                "ui_playerProfileAlreadyChosen",
-                "only the stock menus read it",
-            ),
-            (&[Cod2], "sc_count", "the cookies have no such cap"),
-            (
-                &[Cod2],
-                "sc_offscreenCasterLodBias",
-                "casters off screen take no LOD of their own",
-            ),
-            (
-                &[Cod2],
-                "sc_offscreenCasterLodScale",
-                "casters off screen take no LOD of their own",
-            ),
-        ]
-    };
-
     /// Files with no game in their name that only CoD1's client runs.
     const COD1_ONLY: [&str; 5] = [
         "hud/mod.rs",
@@ -3702,6 +3703,7 @@ mod tests {
                     "COD2_DVARS",
                     "COD4_HUD_DVARS",
                     "COD4_OPTION_DVARS",
+                    "NOT_READ",
                 ] {
                     let start = text.find(&format!("\nconst {table}:")).unwrap();
                     let len = ["\n];\n", "\n};\n"]
@@ -3751,7 +3753,8 @@ mod tests {
                     wrong.push(format!(
                         "{game:?}: {name} is read, so drop it from NOT_READ"
                     ));
-                } else if !read && !listed {
+                } else if !read && !listed && *name != "ui_playerProfileAlreadyChosen" {
+                    // that one is for the stock menus
                     wrong.push(format!(
                         "{game:?}: {name} is read by nothing: wire it or list it"
                     ));
@@ -3767,6 +3770,13 @@ mod tests {
         }
         wrong.dedup();
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+
+        for (game, noted) in [(Game::Cod1, false), (Game::Cod4, true)] {
+            let list = format!("{:?}", Shell::of(game).execute("cvarlist cg_shadows"));
+            assert!(list.contains("cg_shadows"), "{game:?}: {list}");
+            let note = "(no effect in vcod: only CoD1 draws the blob shadow)";
+            assert_eq!(list.contains(note), noted, "{game:?}: {list}");
+        }
     }
 
     mod uo {

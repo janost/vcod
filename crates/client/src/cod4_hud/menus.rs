@@ -5,11 +5,11 @@
 use vcod_cod4::menuexp;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::ps_word;
-use vcod_cod4::scriptmenu::{ITEM_TYPE_OWNERDRAW, LayoutItem, WINDOW_VISIBLE};
+use vcod_cod4::scriptmenu::{ITEM_TYPE_OWNERDRAW, LayoutItem};
 
 use super::assets::{Loaded, MenuAssets};
 use super::env::HudEnv;
-use super::text::text;
+use super::text::line;
 use super::{Cod4Hud, image_of, quad, text_height, text_width};
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -116,22 +116,17 @@ impl Cod4Hud {
         out: &mut Vec<HudQuad>,
     ) -> Vec<String> {
         let mut texts = Vec::new();
-        let Some(layout) = l.script_menus.get(name).and_then(|m| m.layout.as_ref()) else {
+        let Some(layout) = l.layout(name).filter(|m| m.shows(env)) else {
             return texts;
         };
-        if !(layout.visible.is_empty() || menuexp::truth(&layout.visible, env)) {
-            return texts;
-        }
         let a = MenuAssets { fonts: &l.fonts, l };
         let f = |st: &vcod_cod4::assets::ui::Statement| menuexp::float(st, env);
         let strip = strip_align(&layout.items, sp);
         for it in &layout.items {
-            let e = &it.exps;
-            if it.dynamic_flags & WINDOW_VISIBLE == 0
-                || !(e.visible.is_empty() || menuexp::truth(&e.visible, env))
-            {
+            if !it.visible(env) {
                 continue;
             }
+            let e = &it.exps;
             let mut r = layout.item_rect(it, env);
             // `vc_windowAspect 1`: the strip and what lies along it widen
             // to the window.
@@ -205,7 +200,7 @@ impl Cod4Hud {
         shell: &Shell,
         now: i32,
     ) -> (Vec<String>, usize) {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return Default::default();
         };
         let env = self.env(s, now, shell);
@@ -224,16 +219,10 @@ impl Cod4Hud {
         shell: &Shell,
         now: i32,
     ) -> Option<Hint> {
-        let l = self.loaded.as_ref()?.as_ref()?;
+        let l = self.loaded.as_ref()?;
         let snap = s.client().snapshots.last()?;
-        let it = l
-            .script_menus
-            .get(menu)?
-            .layout
-            .as_ref()?
-            .items
-            .iter()
-            .find(|it| it.kind == ITEM_TYPE_OWNERDRAW)?;
+        let mut items = l.layout(menu)?.items.iter();
+        let it = items.find(|it| it.kind == ITEM_TYPE_OWNERDRAW)?;
         self.hint(l, it, it.rect, s, snap, shell, now)
     }
 
@@ -266,8 +255,8 @@ impl Cod4Hud {
                     u(ps_word!("offHandIndex"))
                 } else {
                     u(ps_word!("weapon"))
-                } as usize;
-                let def = l.weapon_hud.get(self.weapons.get(held.checked_sub(1)?)?)?;
+                };
+                let def = l.weapon(&self.weapons, held)?;
                 let scoped = snap.ps.word_f32(ps_word!("fWeaponPosFrac")) == 1.0;
                 let pm_type = u(ps_word!("pm_type")) as i32;
                 let holding = s.input.buttons(pm_type, s.talking) & BUTTON_HOLD_BREATH != 0;
@@ -352,12 +341,8 @@ pub(super) fn material_name(l: &Loaded, m: &str) -> String {
 
 /// A hint's line, then its picture, at the item's alignment.
 fn draw_hint(l: &Loaded, it: &LayoutItem, h: &Hint, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
-    let f = l.fonts.pick(it.font, it.text_scale, sp);
-    let px = it.text_scale / f.unit_scale();
-    let th = f.ascent(px);
-    let (rx, _) = sp.axis(0, h.at[0], 0.0, it.align[0]);
-    let (ry, _) = sp.axis(1, h.at[1] - th, th, it.align[1]);
-    text(f, &h.text, rx, ry, px * sp.virtual_to_real[1], h.rgba, out);
+    let font = (it.font, it.text_scale);
+    line(l, sp, font, &h.text, h.at, it.align, h.rgba, out);
     if let Some((m, [x, y, w, hh])) = h.pic
         && let Some(tex) = image_of(l, m)
     {

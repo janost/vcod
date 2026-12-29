@@ -101,18 +101,19 @@ fn toujane_crate_labels_keep_the_model_colours() {
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
     let mut lighting = vcod_common::static_light::StaticLighting::new(&bsp);
     let mut props = props::build(&fs, &bsp, &mut lighting, &|skin| props::SkinDraw {
-        model_colour: lib.get(skin).is_some_and(cod2_model_colour),
+        light: match lib.get(skin).is_some_and(cod2_model_colour) {
+            true => props::SkinLight::ModelColour,
+            false => props::SkinLight::Baked,
+        },
         ..Default::default()
     });
     let light = crate::cod2_light::Cod2Lighting::new(&bsp).unwrap();
     // the same props, every model white
     let mut white = props::Props {
         verts: props.verts.clone(),
-        vert_placement: props.vert_placement.clone(),
-        vert_lit: props.vert_lit.clone(),
+        surfs: props.surfs.clone(),
         vert_lit_normal: props.vert_lit_normal.clone(),
         vert_colour: vec![[255; 4]; props.verts.len()],
-        vert_smodel: props.vert_smodel.clone(),
         vert_tangent: props.vert_tangent.clone(),
         indices: Vec::new(),
         batches: Vec::new(),

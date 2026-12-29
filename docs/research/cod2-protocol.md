@@ -4731,7 +4731,8 @@ redirect takes the size from the file's metadata. A stock client
 asks only for the referenced iwds, so none of these names reach a server from
 one. INFERRED (`FS_CompareIwds` above). The client side is
 `vcod_cod2::net::download` (`missing_iwds`, `held_checksums`,
-`local_iwd_name`, `safe_iwd_path`, `Downloads`) and `play::cod2::Cod2Session`:
+`local_iwd_name`, `safe_iwd_path`, `Downloads` over
+`vcod_common::net::download::queue`) and `play::cod2::Cod2Session`:
 the connect (`ConnectOpts`: `cl_allowDownload`, `cl_wwwDownload`, the install
 as homepath) returns once the gamestate's downloads are done and the gamestate
 after `donedl` is in (`Cod2Session::settled`); a www redirect is fetched over
@@ -4742,14 +4743,17 @@ frame after the load. vcod refuses only names that would leave the homepath
 (`.`/`..`, no directory, a backslash, a colon, a control character)
 and passes them over as `Could not create` does; a refusal ends the join with
 the server's text, localized in the popup. A file whose checksum is not the
-listed one is deleted and the join goes on without it, where retail keeps it.
+listed one is deleted, where retail keeps it: over UDP or disconnected the join
+ends, over HTTP the client says `wwwdl chkfail` and takes it again over UDP.
+The Mac client holds no `chkfail` string (VERIFIED, strings).
 A UDP transfer past its block-0 size, or announcing more than 1 GiB
 (`net::download::MAX_DOWNLOAD_SIZE`, every game's cap), says `stopdl` and ends the
 join, vcod's own bound; a redirect announcing more than that answers
 `wwwdl fail` and the HTTP body stops there too. So does a 65th file, or a byte
 past 4 GiB, before the player is in the world (`DownloadBudget`, every game's). A transfer the session leaves
-unfinished deletes its `<name>.tmp` spool. Flag 1 (`sv_wwwDlDisconnected`) is fetched connected, with no
-`bbl8r`; flag 2 ends the join. A gamestate for a new map mid-game downloads
+unfinished deletes its `<name>.tmp` spool. Flag 1 (`sv_wwwDlDisconnected`) sends
+`bbl8r`, fetches with nothing read or sent, and joins again (`Cod2Session::take_rejoin`); flag 2
+ends the join. A gamestate for a new map mid-game downloads
 the same way while the old map stays drawn; its progress shows on the same
 line.
 

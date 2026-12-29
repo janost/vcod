@@ -791,9 +791,9 @@ pub fn load(
     Ok(WeaponDef::from_map(&map))
 }
 
-impl crate::asset_source::Asset for WeaponDef {
-    const KIND: crate::asset_source::AssetKind = crate::asset_source::AssetKind::Weapon;
+impl crate::asset_source::Cached for WeaponDef {}
 
+impl crate::asset_source::Asset for WeaponDef {
     fn find(src: &dyn crate::asset_source::AssetSource, name: &str) -> Result<Self> {
         load(src, name)
     }

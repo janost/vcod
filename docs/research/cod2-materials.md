@@ -1022,7 +1022,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   (VERIFIED, `objective.techset`). So an `objective` material on a static
   model draws nothing: the static model types 12 and 15 find no
   technique and retail skips the draw (INFERRED, 4.1). vcod leaves those
-  surfaces out of the props (`props::SkinDraw::skip`) rather than draw
+  surfaces out of the props (`props::SkinLight::Skip`) rather than draw
   the compiled stage, the colour map added.
 - Not drawn: `CG_General`'s locked lighting origin (`eFlags` 0x400). The
   dynamic shadow on the sun is 9.8's.

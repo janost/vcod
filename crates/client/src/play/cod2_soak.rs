@@ -339,62 +339,128 @@ fn held<T: Send + 'static>(
     )
 }
 
-/// A surface's first bullet mark, an effect's first play and an entity's first showing build
-/// nothing in the frame they land. Needs an adapter.
-#[test]
-#[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
-fn cod2_live_level_effects_and_models_build_nothing_in_play() {
+/// [`held`] with a rig joined to it: `client` gets it, the clock's start and the console. Needs
+/// an adapter; without one there is nothing to measure.
+#[cfg(test)]
+fn play(
+    map: &'static str,
+    rotation: &str,
+    script: Option<&str>,
+    client: impl FnOnce(&mut Rig, Instant, std::sync::mpsc::Sender<String>) + Send + 'static,
+) {
     if vcod_common::testing::cod2_fs().is_none() {
         return;
     }
-    held("mp_toujane", "", None, |addr, _| {
-        let mut rig = match rig("mp_toujane", addr) {
+    held(map, rotation, script, move |addr, console| {
+        let mut rig = match rig(map, addr) {
             Ok(r) => r,
             Err(e) => {
-                // No adapter: nothing to measure.
                 assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
                 return;
             }
         };
-        let start = clk_now();
-        let mut last = start;
-        let mut fx_ms = 0.0;
-        // (mark materials, fx images) and HUD images at the first spawn, marks seen
-        let mut warm: Option<((usize, usize), usize)> = None;
-        let mut marks = 0;
-        while since(start) < Duration::from_secs(120) && marks == 0 {
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let time = since(start).as_secs_f64();
-            let spawned = rig.pilot(start).spawned();
-            if spawned {
-                if warm.is_none() {
-                    let c = rig.sess.cod2().unwrap();
-                    let s = c.session.as_deref().unwrap();
-                    let f = s.frame().unwrap();
-                    let named: Vec<&str> =
-                        (1..256).map_while(|i| f.configstrings.model(i)).collect();
-                    let missing: Vec<&&str> =
-                        named.iter().filter(|n| !c.draw.model_loaded(n)).collect();
-                    assert!(named.len() > 10, "{} configstring models", named.len());
-                    assert!(missing.is_empty(), "not loaded by the spawn: {missing:?}");
-                }
-                warm.get_or_insert_with(|| (warm_counts(&rig.r), rig.r.hud_images()));
-                rig.sess.cod2_mut().unwrap().hud.scoreboard.press(time);
-                // Down at the ground ahead, in bursts.
-                rig.cam.pitch = -1.2;
-                let want = (time * 1000.0) as u32 % 800 < 200;
-                rig.pilot(start).key(Action::Attack, want);
-            }
-            step(&mut rig, time, dt, false, &mut fx_ms).unwrap();
-            if warm.is_some() {
-                marks = rig.r.mark_count();
-            }
-            clk_sleep(Duration::from_millis(16));
-        }
+        client(&mut rig, clk_now(), console);
         rig.sess.shutdown();
-        let (warm, hud) = warm.expect("the client never spawned");
+    });
+}
+
+/// A frame every 16 ms of the test clock, `frame(rig, now, time, dt)`, until it returns false or
+/// `limit` has passed since `start`.
+#[cfg(test)]
+fn frames(
+    rig: &mut Rig,
+    start: Instant,
+    limit: Duration,
+    mut frame: impl FnMut(&mut Rig, Instant, f64, f32) -> bool,
+) {
+    let mut last = start;
+    while since(start) < limit {
+        let now = clk_now();
+        let dt = now.duration_since(last).as_secs_f32();
+        last = now;
+        if !frame(rig, now, since(start).as_secs_f64(), dt) {
+            break;
+        }
+        clk_sleep(Duration::from_millis(16));
+    }
+}
+
+/// A first bullet mark, effect, entity and view weapon build nothing in their frame
+/// (cod2-client-perf.md, "The view weapon's first draw"). Needs an adapter.
+#[test]
+#[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
+fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
+    play("mp_toujane", "", None, |rig, start, _| {
+        let mut fx_ms = 0.0;
+        // (mark materials, fx images), HUD images and view rigs at the first spawn, and its time
+        let mut warm: Option<((usize, usize), usize, usize, f64)> = None;
+        let mut marks = 0;
+        let mut drawn: Vec<String> = Vec::new();
+        // the worst `view weapon` and `hud` parts past the first spawn
+        let (mut worst_vw, mut worst_hud) = (0.0f32, 0.0f32);
+        frames(
+            rig,
+            start,
+            Duration::from_secs(120),
+            |rig, now, time, dt| {
+                if rig.pilot(start).spawned() {
+                    if warm.is_none() {
+                        let c = rig.sess.cod2().unwrap();
+                        let s = c.session.as_deref().unwrap();
+                        let f = s.frame().unwrap();
+                        let named: Vec<&str> =
+                            (1..256).map_while(|i| f.configstrings.model(i)).collect();
+                        let missing: Vec<&&str> =
+                            named.iter().filter(|n| !c.draw.model_loaded(n)).collect();
+                        assert!(named.len() > 10, "{} configstring models", named.len());
+                        assert!(missing.is_empty(), "not loaded by the spawn: {missing:?}");
+                        let rigs = c.view.rigs_loaded();
+                        warm = Some((warm_counts(&rig.r), rig.r.hud_images(), rigs, time));
+                    }
+                    // the other slot at 1 s and 6 s, a frag at 3 s
+                    let t = time - warm.unwrap().3;
+                    // Once the switches are done: the wheel scrolls a scoreboard that is up.
+                    if t >= 7.0 {
+                        rig.sess.cod2_mut().unwrap().hud.scoreboard.press(time);
+                    }
+                    let mut pilot = rig.pilot(start);
+                    for edge in [1.0, 6.0] {
+                        if t >= edge && t - f64::from(dt) < edge {
+                            pilot
+                                .c
+                                .apply(&Effect::Impulse(Action::NextWeapon), pilot.shell, now);
+                        }
+                    }
+                    pilot.key(Action::Frag, (3.0..3.3).contains(&t));
+                    // Down at the ground ahead, in bursts, until a mark lands.
+                    let fire = marks == 0 && (time * 1000.0) as u32 % 800 < 200;
+                    pilot.key(Action::Attack, fire);
+                    if marks == 0 {
+                        rig.cam.pitch = -1.2;
+                    }
+                }
+                let (parts, _) = step(rig, time, dt, false, &mut fx_ms).unwrap();
+                if let Some(w) = rig.sess.cod2().unwrap().view.drawn()
+                    && drawn.last().is_none_or(|l| l != w)
+                {
+                    drawn.push(w.to_string());
+                }
+                let Some((.., spawned_at)) = warm else {
+                    return true;
+                };
+                marks = rig.r.mark_count();
+                worst_vw = worst_vw.max(parts[3].1);
+                worst_hud = worst_hud.max(parts[1].1);
+                marks == 0 || since(start).as_secs_f64() - spawned_at < 9.0
+            },
+        );
+        let (warm, hud, rigs_at_spawn, _) = warm.expect("the client never spawned");
+        let rigs = rig.sess.cod2().unwrap().view.rigs_loaded();
+        let first_uses = rig.r.viewmodel_first_uses();
+        eprintln!(
+            "view weapons drawn {drawn:?}: worst view weapon {worst_vw:.1} ms, hud {worst_hud:.1} ms; \
+             rigs {rigs_at_spawn} at the spawn, {rigs} at the end; {first_uses} first uses in the draw"
+        );
         assert!(marks > 0, "no impact mark landed");
         assert_eq!(rig.r.hud_images(), hud, "a HUD image loaded in play");
         assert_eq!(
@@ -404,6 +470,11 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
         );
         assert_eq!(rig.r.fx_images(), warm.1, "an fx image loaded in play");
         assert!(warm.0 > 0 && warm.1 > 0, "nothing built with the level");
+        let mut kinds = drawn.clone();
+        kinds.sort();
+        kinds.dedup();
+        assert!(kinds.len() >= 3, "three view weapons not drawn: {drawn:?}");
+        assert_eq!(first_uses, 0, "a view model uploaded in the draw");
     });
 }
 
@@ -412,35 +483,18 @@ fn cod2_live_level_effects_and_models_build_nothing_in_play() {
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
-    if vcod_common::testing::cod2_fs().is_none() {
-        return;
-    }
-    held(
-        "mp_toujane",
-        "gametype sd map mp_toujane",
-        None,
-        |addr, console| {
-            let mut rig = match rig("mp_toujane", addr) {
-                Ok(r) => r,
-                Err(e) => {
-                    assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
-                    return;
-                }
-            };
-            let start = clk_now();
-            let mut last = start;
-            let mut fx_ms = 0.0;
-            // pipelines at the first spawn; the sd gamestate's arrival
-            let mut warm: Option<usize> = None;
-            let mut sd_at: Option<Instant> = None;
-            let mut worst = 0.0f32;
-            while since(start) < Duration::from_secs(150)
-                && sd_at.is_none_or(|t| since(t) < Duration::from_secs(3))
-            {
-                let now = clk_now();
-                let dt = now.duration_since(last).as_secs_f32();
-                last = now;
-                let time = since(start).as_secs_f64();
+    let rotation = "gametype sd map mp_toujane";
+    play("mp_toujane", rotation, None, |rig, start, console| {
+        let mut fx_ms = 0.0;
+        // pipelines at the first spawn; the sd gamestate's arrival
+        let mut warm: Option<usize> = None;
+        let mut sd_at: Option<Instant> = None;
+        let mut worst = 0.0f32;
+        frames(
+            rig,
+            start,
+            Duration::from_secs(150),
+            |rig, now, time, dt| {
                 if warm.is_none() && rig.pilot(start).spawned() {
                     warm = Some(rig.r.entity_pipelines());
                     console.send("map_rotate".into()).unwrap();
@@ -450,99 +504,22 @@ fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
                     .cod2()
                     .and_then(|c| c.session.as_deref())
                     .map_or(0, |s| s.gamestates());
-                let (parts, _) = step(&mut rig, time, dt, false, &mut fx_ms).unwrap();
+                let (parts, _) = step(rig, time, dt, false, &mut fx_ms).unwrap();
                 if gamestates >= 2 {
                     sd_at.get_or_insert(now);
                     worst = worst.max(parts.iter().map(|p| p.1).sum());
                 }
-                clk_sleep(Duration::from_millis(16));
-            }
-            let c = rig.sess.cod2().unwrap();
-            let bomb = c.draw.model_loaded("xmodel/mp_tntbomb_obj");
-            let built = rig.r.entity_pipelines();
-            rig.sess.shutdown();
-            let warm = warm.expect("the client never spawned");
-            assert!(sd_at.is_some(), "no sd gamestate");
-            assert!(bomb, "the sd level's mp_tntbomb_obj never loaded");
-            eprintln!("sd gamestate: worst frame {worst:.1} ms");
-            assert_eq!(built, warm, "a model pipeline built after the spawn");
-        },
-    );
-}
-
-/// cod2-client-perf.md, "The view weapon's first draw". Needs an adapter.
-#[test]
-#[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
-fn cod2_live_view_weapons_build_nothing_in_play() {
-    if vcod_common::testing::cod2_fs().is_none() {
-        return;
-    }
-    held("mp_toujane", "", None, |addr, _| {
-        let mut rig = match rig("mp_toujane", addr) {
-            Ok(r) => r,
-            Err(e) => {
-                assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
-                return;
-            }
-        };
-        let start = clk_now();
-        let mut last = start;
-        let mut fx_ms = 0.0;
-        let mut spawned_at: Option<f64> = None;
-        let mut drawn: Vec<String> = Vec::new();
-        // the worst `view weapon` and `hud` parts past the first spawn
-        let (mut worst_vw, mut worst_hud) = (0.0f32, 0.0f32);
-        let mut rigs_at_spawn = 0;
-        while since(start) < Duration::from_secs(120)
-            && spawned_at.is_none_or(|t| since(start).as_secs_f64() - t < 9.0)
-        {
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let time = since(start).as_secs_f64();
-            if spawned_at.is_none() && rig.pilot(start).spawned() {
-                spawned_at = Some(time);
-                rigs_at_spawn = rig.sess.cod2().unwrap().view.rigs_loaded();
-            }
-            if let Some(at) = spawned_at {
-                // the other slot at 1 s and 6 s, a frag at 3 s
-                let t = time - at;
-                let mut pilot = rig.pilot(start);
-                for edge in [1.0, 6.0] {
-                    if t >= edge && t - f64::from(dt) < edge {
-                        pilot
-                            .c
-                            .apply(&Effect::Impulse(Action::NextWeapon), pilot.shell, start);
-                    }
-                }
-                pilot.key(Action::Frag, (3.0..3.3).contains(&t));
-            }
-            let (parts, _) = step(&mut rig, time, dt, false, &mut fx_ms).unwrap();
-            if let Some(w) = rig.sess.cod2().unwrap().view.drawn()
-                && drawn.last().is_none_or(|l| l != w)
-            {
-                drawn.push(w.to_string());
-            }
-            if spawned_at.is_some() {
-                worst_vw = worst_vw.max(parts[3].1);
-                worst_hud = worst_hud.max(parts[1].1);
-            }
-            clk_sleep(Duration::from_millis(16));
-        }
-        let c = rig.sess.cod2().unwrap();
-        let rigs = c.view.rigs_loaded();
-        let first_uses = rig.r.viewmodel_first_uses();
-        rig.sess.shutdown();
-        assert!(spawned_at.is_some(), "the client never spawned");
-        eprintln!(
-            "view weapons drawn {drawn:?}: worst view weapon {worst_vw:.1} ms, hud {worst_hud:.1} ms; \
-         rigs {rigs_at_spawn} at the spawn, {rigs} at the end; {first_uses} first uses in the draw"
+                sd_at.is_none_or(|t| since(t) < Duration::from_secs(3))
+            },
         );
-        let mut kinds = drawn.clone();
-        kinds.sort();
-        kinds.dedup();
-        assert!(kinds.len() >= 3, "three view weapons not drawn: {drawn:?}");
-        assert_eq!(first_uses, 0, "a view model uploaded in the draw");
+        let c = rig.sess.cod2().unwrap();
+        let bomb = c.draw.model_loaded("xmodel/mp_tntbomb_obj");
+        let built = rig.r.entity_pipelines();
+        let warm = warm.expect("the client never spawned");
+        assert!(sd_at.is_some(), "no sd gamestate");
+        assert!(bomb, "the sd level's mp_tntbomb_obj never loaded");
+        eprintln!("sd gamestate: worst frame {worst:.1} ms");
+        assert_eq!(built, warm, "a model pipeline built after the spawn");
     });
 }
 
@@ -552,19 +529,7 @@ fn cod2_live_view_weapons_build_nothing_in_play() {
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_shots_flash_and_eject_on_their_guns() {
     use crate::play::cod2_fx::ViewTag;
-    if vcod_common::testing::cod2_fs().is_none() {
-        return;
-    }
-    held("mp_toujane", "", None, |addr, console| {
-        let mut rig = match rig("mp_toujane", addr) {
-            Ok(r) => r,
-            Err(e) => {
-                assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
-                return;
-            }
-        };
-        let start = clk_now();
-        let mut last = start;
+    play("mp_toujane", "", None, |rig, start, console| {
         let mut fx_ms = 0.0;
         let (mut own_flash, mut own_brass, mut bot_flash) = (0, 0, 0);
         // cases drawn, and the lowest near him off his eye
@@ -572,17 +537,11 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
         // under `cg_drawGun 0`: the view flashes, the brass, frames the gun drew
         let mut hidden: Option<(u32, u32, u32)> = None;
         let mut bots = false;
-        while since(start) < Duration::from_secs(180)
-            && hidden.is_none_or(|(_, brass, _)| brass < 3)
-        {
+        frames(rig, start, Duration::from_secs(180), |rig, _, time, dt| {
             if hidden.is_none() && own_flash > 0 && own_brass > 0 && bot_flash > 0 {
                 rig.shell.force("cg_drawGun", "0");
                 hidden = Some((0, 0, 0));
             }
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let time = since(start).as_secs_f64();
             if rig.pilot(start).spawned() {
                 if !bots {
                     console.send("addbot 3".into()).unwrap();
@@ -591,7 +550,7 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
                 let want = (time * 1000.0) as u32 % 1200 < 300;
                 rig.pilot(start).key(Action::Attack, want);
             }
-            step(&mut rig, time, dt, false, &mut fx_ms).unwrap();
+            step(rig, time, dt, false, &mut fx_ms).unwrap();
             let eye = rig.cam.pos;
             let forward = crate::camera::basis(rig.cam.yaw, rig.cam.pitch).0;
             for m in rig.fx.models(time) {
@@ -646,9 +605,8 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
                 );
                 bot_flash += 1;
             }
-            clk_sleep(Duration::from_millis(16));
-        }
-        rig.sess.shutdown();
+            hidden.is_none_or(|(_, brass, _)| brass < 3)
+        });
         eprintln!(
             "own flashes {own_flash}, own brass {own_brass}, bot flashes {bot_flash}; \
          under cg_drawGun 0 (flashes, brass, frames drawn) {hidden:?}"
@@ -728,38 +686,22 @@ gun(at)
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_an_effect_rides_a_tag() {
-    if vcod_common::testing::cod2_fs().is_none() {
-        return;
-    }
-    held("mp_toujane", "", Some(FLARES), |addr, console| {
-        let mut rig = match rig("mp_toujane", addr) {
-            Ok(r) => r,
-            Err(e) => {
-                assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
-                return;
-            }
-        };
-        let start = clk_now();
-        let mut last = start;
+    play("mp_toujane", "", Some(FLARES), |rig, start, console| {
         let mut fx_ms = 0.0;
         let mut bots = false;
         // The gun's number, its flare off its origin and the heights that was drawn at.
         let (mut gun, mut heights) = (None, Vec::new());
         let (mut left, mut bot, mut own) = (0, 0, 0);
-        while since(start) < Duration::from_secs(60) && (left < 30 || bot < 30 || own < 30) {
-            clk_sleep(Duration::from_millis(16));
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
+        frames(rig, start, Duration::from_secs(60), |rig, _, time, dt| {
             if !bots && rig.pilot(start).spawned() {
                 console.send("addbot 1".into()).unwrap();
                 bots = true;
             }
-            step(&mut rig, since(start).as_secs_f64(), dt, false, &mut fx_ms).unwrap();
+            step(rig, time, dt, false, &mut fx_ms).unwrap();
             let c = rig.sess.cod2_mut().unwrap();
             let s = c.session.as_deref().unwrap();
             let Some(f) = s.frame() else {
-                continue;
+                return true;
             };
             for (b, at) in rig.fx.ridden() {
                 // A weapon's flash and brass.
@@ -788,8 +730,8 @@ fn cod2_live_an_effect_rides_a_tag() {
                     left += 1;
                 }
             }
-        }
-        rig.sess.shutdown();
+            left < 30 || bot < 30 || own < 30
+        });
         let low = heights.iter().copied().fold(f32::MAX, f32::min);
         let high = heights.iter().copied().fold(f32::MIN, f32::max);
         assert!(high - low > 30.0, "the flare rode the gun {low}..{high}");

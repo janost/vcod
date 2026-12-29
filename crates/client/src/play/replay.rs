@@ -12,7 +12,7 @@ use vcod_common::net::Msec;
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::{EventTracker, GameEvent};
-use vcod_common::net::msg::EsField;
+use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::patch::{Arith, TraceBuild};
@@ -20,7 +20,7 @@ use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
 use vcod_common::testing::{SlopeLine, parse_slope};
-use vcod_common::weapon::{WeaponDef, WeaponSounds};
+use vcod_common::weapon::WeaponDef;
 
 use super::cmds::CmdRing;
 use super::events::{self, PredictedEvents, SnapshotEvents};
@@ -28,6 +28,7 @@ use super::predict::{Predictor, solid_bodies};
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
 use crate::hud::player::{DamageFeedback, DamageIndicators};
+use crate::turret::{self, MsvcRand, TurretEye, UoArcs};
 
 static SLOPE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/playerstate");
@@ -60,7 +61,6 @@ struct Client<'a> {
     p: &'static Cod1Wire,
     client_num: i32,
     weapons: &'a [Option<WeaponDef>],
-    sounds: HashMap<i32, Option<WeaponSounds>>,
     configstrings: &'a [String],
     tracked: PredictedEvents,
     snaps: SnapshotEvents,
@@ -76,16 +76,10 @@ impl<'a> Client<'a> {
         weapons: &'a [Option<WeaponDef>],
         configstrings: &'a [String],
     ) -> Self {
-        let sounds = weapons
-            .iter()
-            .enumerate()
-            .map(|(i, w)| (i as i32, w.as_ref().map(|d| d.sounds.clone())))
-            .collect();
         Client {
             p,
             client_num,
             weapons,
-            sounds,
             configstrings,
             tracked: PredictedEvents::default(),
             snaps: SnapshotEvents::default(),
@@ -158,11 +152,9 @@ impl<'a> Client<'a> {
             .map(|&n| (n, (Vec3::ZERO, Vec3::X)))
             .collect();
         muzzles.insert(u32::MAX, (Vec3::ZERO, Vec3::X));
-        let no_flash = HashMap::new();
         let ctx = ResolveCtx {
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            weapon_flash: &no_flash,
             view_flash: Some(self.weapons),
             view_body: registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
             blood: true,
@@ -175,7 +167,7 @@ impl<'a> Client<'a> {
         let cue_ctx = CueCtx {
             configstrings: self.configstrings,
             sounds: p.cs.sounds(),
-            weapon_sounds: &self.sounds,
+            weapons: self.weapons,
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
             listener_pos: Vec3::ZERO,
@@ -213,7 +205,7 @@ fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
         .count();
     let calls = super::recoil::fire_calls(ev.event).max(1);
     t.fires += 1;
-    t.fire_loops += usize::from(cues::fire_loop(ev, cue_ctx.uo, cue_ctx.weapon_sounds).is_some());
+    t.fire_loops += usize::from(cues::fire_loop(ev, cue_ctx.uo, cue_ctx.weapons).is_some());
     t.flashes += flashes;
     t.fire_sounds += sounds;
     t.doubled += usize::from(flashes > 1 || sounds > calls);
@@ -233,17 +225,17 @@ fn replay_own(
     fs: &Pk3Fs,
     map: &str,
 ) -> (Tally, BTreeMap<i32, usize>) {
-    let (t, brought, _) = replay_own_as(p, file, fs, map, TraceBuild::client(p));
+    let world = load_world(fs, map, TraceBuild::client(p));
+    let (t, brought, _) = replay_own_as(p, file, fs, &world);
     (t, brought)
 }
 
-/// With the predictor's world as `build`; also returns the predictor's corrections.
+/// With the predictor's `world`; also returns the predictor's corrections.
 fn replay_own_as(
     p: &'static Cod1Wire,
     file: &str,
     fs: &Pk3Fs,
-    map: &str,
-    build: TraceBuild,
+    world: &CollisionWorld,
 ) -> (Tally, BTreeMap<i32, usize>, (usize, usize)) {
     let text = std::fs::read_to_string(format!("{SLOPE_DIR}/{file}")).unwrap();
     // The 1.1 captures name none: retail's mp_carentan dm list.
@@ -257,7 +249,6 @@ fn replay_own_as(
         })
         .expect("a weapon list");
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7);
-    let world = load_world(fs, map, build);
     let mut client = Client::new(p, 0, &weapons, &[]);
     let mut ring = CmdRing::default();
     let mut newest: Option<Snapshot> = None;
@@ -284,7 +275,7 @@ fn replay_own_as(
             SlopeLine::Cmd(c) => {
                 ring.push(c);
                 if let Some(s) = &newest {
-                    client.frame(s, Some((&ring, &world)), f64::from(c.server_time));
+                    client.frame(s, Some((&ring, world)), f64::from(c.server_time));
                 }
             }
         }
@@ -373,33 +364,47 @@ fn the_windows_build_draws_no_new_correction() {
         return;
     };
     let v1 = vcod_common::testing::game_fs_11();
-    let mut runs: Vec<(&'static Cod1Wire, &str, &Pk3Fs)> = vec![
-        (&PROTOCOL_V6, "mp_carentan-dm-slope-8ms-moves-1.5.txt", &fs),
-        (&PROTOCOL_V6, "mp_carentan-dm-slope-8ms-turns-1.5.txt", &fs),
+    let mut runs: Vec<(&'static Cod1Wire, &Pk3Fs, &[&str])> = vec![
+        (
+            &PROTOCOL_V6,
+            &fs,
+            &[
+                "mp_carentan-dm-slope-8ms-moves-1.5.txt",
+                "mp_carentan-dm-slope-8ms-turns-1.5.txt",
+            ],
+        ),
         (
             &PROTOCOL_V22,
-            "mp_carentan-dm-slope-8ms-autofire-uo.txt",
             &fs,
+            &[
+                "mp_carentan-dm-slope-8ms-autofire-uo.txt",
+                "mp_carentan-dm-slope-8ms-sprint-uo.txt",
+            ],
         ),
-        (&PROTOCOL_V22, "mp_carentan-dm-slope-8ms-sprint-uo.txt", &fs),
     ];
     if let Some(v1) = &v1 {
-        for file in [
-            "mp_carentan-dm-slope-8ms-moves-1.1.txt",
-            "mp_carentan-dm-slope-8ms-turns-1.1.txt",
-            "mp_carentan-dm-slope-8ms-springfield-1.1.txt",
-        ] {
-            runs.push((&PROTOCOL_V1, file, v1));
-        }
+        runs.push((
+            &PROTOCOL_V1,
+            v1,
+            &[
+                "mp_carentan-dm-slope-8ms-moves-1.1.txt",
+                "mp_carentan-dm-slope-8ms-turns-1.1.txt",
+                "mp_carentan-dm-slope-8ms-springfield-1.1.txt",
+            ],
+        ));
     }
     let mut worse = Vec::new();
-    for (p, file, fs) in runs {
+    for (p, fs, files) in runs {
         let server = TraceBuild::server(Arith::for_protocol(p));
-        let (_, _, linux) = replay_own_as(p, file, fs, "mp_carentan", server);
-        let (_, _, msvc) = replay_own_as(p, file, fs, "mp_carentan", TraceBuild::client(p));
-        println!("{file}: corrections, any and past 0.1: linux {linux:?}, msvc {msvc:?}");
-        if msvc.1 > linux.1 {
-            worse.push((file, linux, msvc));
+        let [linux_world, msvc_world] =
+            [server, TraceBuild::client(p)].map(|build| load_world(fs, "mp_carentan", build));
+        for &file in files {
+            let (_, _, linux) = replay_own_as(p, file, fs, &linux_world);
+            let (_, _, msvc) = replay_own_as(p, file, fs, &msvc_world);
+            println!("{file}: corrections, any and past 0.1: linux {linux:?}, msvc {msvc:?}");
+            if msvc.1 > linux.1 {
+                worse.push((file, linux, msvc));
+            }
         }
     }
     assert!(worse.is_empty(), "{worse:?}");
@@ -477,8 +482,8 @@ fn uo_weapons(tag: &str) -> Vec<Option<WeaponDef>> {
 }
 
 /// Each fire event flashes and sounds at most once, and no event is one the client cannot place.
-fn check_uo_captures(tags: &[&str]) {
-    for tag in tags {
+fn check_uo_captures(tags: &[&str]) -> Vec<Tally> {
+    let check = |tag: &&str| {
         let weapons = uo_weapons(tag);
         let t = replay_capture(&PROTOCOL_V22, tag, &weapons);
         assert!(
@@ -487,7 +492,9 @@ fn check_uo_captures(tags: &[&str]) {
             t.unknown
         );
         assert_eq!(t.doubled, 0, "{tag}: fire events flashed or sounded twice");
-    }
+        t
+    };
+    tags.iter().map(check).collect()
 }
 
 // The committed UO captures, split so the harness decodes them in parallel.
@@ -499,15 +506,10 @@ fn the_uo_tank_captures_play_each_shot_once() {
 
 #[test]
 fn the_uo_jeep_and_turret_captures_play_each_shot_once() {
-    check_uo_captures(&["-uo-jeep", "-uo-turret"]);
-}
-
-/// The rounds ride the turret's ring, and `CG_FireWeapon` kicks only for the body the view rides
-/// (uo cgame 0x30047d20, 1.1's 0x30038bca).
-#[test]
-fn a_followed_mounted_gunner_is_not_kicked() {
-    let t = replay_capture(&PROTOCOL_V22, "-uo-turret", &uo_weapons("-uo-turret"));
-    assert_eq!((t.fires, t.kicks), (148, 0));
+    let t = check_uo_captures(&["-uo-jeep", "-uo-turret"]);
+    // The followed gunner's rounds ride the turret's ring, and `CG_FireWeapon` kicks only for
+    // the body the view rides (uo cgame 0x30047d20, 1.1's 0x30038bca).
+    assert_eq!((t[1].fires, t[1].kicks), (148, 0), "followed gunner");
 }
 
 #[test]
@@ -520,63 +522,96 @@ fn the_uo_foot_captures_play_each_shot_once() {
     check_uo_captures(&["-uo", "-uo-flame", "-uo-satchel", "-uo-smoke"]);
 }
 
-/// uo cgame 0x30041550. `viewlocked` is 0 here, so only UO's gate finds the gun; the playerstate's
-/// own pitch runs 20 degrees past the top arc.
-#[test]
-fn a_followed_uo_gunner_sees_down_the_gun() {
-    use crate::turret::{self, MsvcRand, UoArcs};
-    let p = &PROTOCOL_V22;
+/// What one mounted snapshot gives a gunner's eye.
+struct Gunner<'a> {
+    s: &'a Snapshot,
+    gun: &'a EntityState,
+    view: [f32; 3],
+    base: [f32; 2],
+    arcs: [f32; 4],
+}
+
+/// Every mounted frame of `tag`'s capture: `eye`, which also says whether the gun is firing,
+/// holds the view where the server holds the gun. Returns the frames mounted, held and firing.
+fn gunner_sees_down_the_gun(
+    p: &'static Cod1Wire,
+    tag: &str,
+    any_lock: bool,
+    mut eye: impl FnMut(&Gunner) -> (TurretEye, bool),
+) -> (usize, usize, usize) {
     let (mut mounted, mut held, mut firing) = (0, 0, 0);
-    let mut rng = MsvcRand::default();
-    let tag = (Vec3::ZERO, [Vec3::X, Vec3::Y, Vec3::Z]);
     for f in vcod_common::testing::fixture_frames(
         p,
-        "net/gamestate-uo-turret.bin",
-        "net/snapshots-uo-turret.bin",
+        &format!("net/gamestate{tag}.bin"),
+        &format!("net/snapshots{tag}.bin"),
     ) {
         let s = &f.snapshot;
         let int = |n: &str| s.ps.field_i32(p, n);
         let (ef, vl, ent) = (int("eFlags"), int("viewlocked"), int("viewlocked_entNum"));
-        assert_eq!(turret::ridden(ef, vl, ent, false), None);
-        let Some(num) = turret::ridden(ef, vl, ent, true) else {
+        let Some(num) = turret::ridden(ef, vl, ent, any_lock) else {
             continue;
         };
         mounted += 1;
         let gun = &s.entities[&num];
         let g = |f| gun.get_f32(p, f);
-        let arcs_at = UoArcs::FIELDS.map(g);
-        let arcs = UoArcs::lerp(arcs_at, arcs_at, 0.0);
-        let base = [g(EsField::AposTrBase0), g(EsField::AposTrBase1)];
-        let view = s.ps.viewangles(p);
-        let shakes = super::seat::gunner_shakes(ef, gun.field_i32(p, "animMovetype"));
-        let eye = turret::uo_eye(
-            tag,
-            view,
-            base,
-            &arcs,
-            shakes.then(|| super::seat::shake_phase(s.server_time.raw())),
-            [0.0; 2],
-            &mut rng,
-        );
+        let at = Gunner {
+            s,
+            gun,
+            view: s.ps.viewangles(p),
+            base: [g(EsField::AposTrBase0), g(EsField::AposTrBase1)],
+            arcs: UoArcs::FIELDS.map(g),
+        };
+        let (eye, fires) = eye(&at);
         held += usize::from(eye.snap.is_some());
-        firing += usize::from(shakes);
+        firing += usize::from(fires);
         for (i, f) in [EsField::Angles2_0, EsField::Angles2_1]
             .into_iter()
             .enumerate()
         {
-            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(f));
+            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - at.base[i] - g(f));
             assert!(
                 d.abs() < 0.02,
-                "t {}: view {view:?} held at {:?}, gun {base:?} + {}",
+                "t {}: view {:?} held at {:?}, gun {:?} + {}",
                 s.server_time,
+                at.view,
                 eye.angles,
+                at.base,
                 g(f)
             );
         }
     }
-    println!("uo-turret: {mounted} mounted, {held} held, {firing} firing");
+    println!("{tag}: {mounted} mounted, {held} held, {firing} firing");
+    assert!(held > 0, "{tag}: the view never ran past an arc");
+    (mounted, held, firing)
+}
+
+/// uo cgame 0x30041550. `viewlocked` is 0 here, so only UO's gate finds the gun; the playerstate's
+/// own pitch runs 20 degrees past the top arc.
+#[test]
+fn a_followed_uo_gunner_sees_down_the_gun() {
+    let p = &PROTOCOL_V22;
+    let mut rng = MsvcRand::default();
+    let tag = (Vec3::ZERO, [Vec3::X, Vec3::Y, Vec3::Z]);
+    let (mounted, _, firing) = gunner_sees_down_the_gun(p, "-uo-turret", true, |at| {
+        let int = |n: &str| at.s.ps.field_i32(p, n);
+        let ef = int("eFlags");
+        assert_eq!(
+            turret::ridden(ef, int("viewlocked"), int("viewlocked_entNum"), false),
+            None
+        );
+        let shakes = super::seat::gunner_shakes(ef, at.gun.field_i32(p, "animMovetype"));
+        let eye = turret::uo_eye(
+            tag,
+            at.view,
+            at.base,
+            &UoArcs::lerp(at.arcs, at.arcs, 0.0),
+            shakes.then(|| super::seat::shake_phase(at.s.server_time.raw())),
+            [0.0; 2],
+            &mut rng,
+        );
+        (eye, shakes)
+    });
     assert!(mounted > 50, "{mounted}");
-    assert!(held > 0, "the view never ran past an arc");
     assert!(firing > 20, "{firing}");
 }
 
@@ -710,7 +745,6 @@ fn explodes(p: &'static Cod1Wire, tag: &str, fs: Option<&Pk3Fs>) -> (usize, usiz
     let ctx = ResolveCtx {
         muzzles: &HashMap::new(),
         shot_fallbacks: &HashMap::new(),
-        weapon_flash: &HashMap::new(),
         view_flash: None,
         view_body: None,
         blood: true,
@@ -766,50 +800,21 @@ fn each_retail_explode_plays_one_effect() {
 /// pitch is 20 degrees past the top arc on the mount.
 #[test]
 fn a_followed_1_5_gunner_sees_down_the_gun() {
-    use crate::turret::{self, MsvcRand, UoArcs};
     use vcod_common::net::protocol::PROTOCOL_V6;
     let p = &PROTOCOL_V6;
-    let (mut mounted, mut held, mut firing) = (0, 0, 0);
     let mut rng = MsvcRand::default();
-    for f in vcod_common::testing::fixture_frames(
-        p,
-        "net/gamestate-15-turret.bin",
-        "net/snapshots-15-turret.bin",
-    ) {
-        let s = &f.snapshot;
-        let int = |n: &str| s.ps.field_i32(p, n);
-        let (ef, vl, ent) = (int("eFlags"), int("viewlocked"), int("viewlocked_entNum"));
-        let Some(num) = turret::ridden(ef, vl, ent, false) else {
-            continue;
-        };
-        mounted += 1;
-        let gun = &s.entities[&num];
-        let g = |f| gun.get_f32(p, f);
-        let arcs_at = UoArcs::FIELDS.map(g);
-        assert_eq!(arcs_at, [45.0, -40.0, -45.0, 40.0], "t {}", s.server_time);
-        let arcs = UoArcs::lerp(arcs_at, arcs_at, 0.0);
-        let base = [g(EsField::AposTrBase0), g(EsField::AposTrBase1)];
-        let view = s.ps.viewangles(p);
-        let eye = turret::v15_eye(Vec3::ZERO, view, base, &arcs, None, &mut rng);
-        held += usize::from(eye.snap.is_some());
-        firing += usize::from(vl == 2);
-        for (i, f) in [EsField::Angles2_0, EsField::Angles2_1]
-            .into_iter()
-            .enumerate()
-        {
-            let d = vcod_common::pmove::angle_normalize180(eye.angles[i] - base[i] - g(f));
-            assert!(
-                d.abs() < 0.02,
-                "t {}: view {view:?} held at {:?}, gun {base:?} + {}",
-                s.server_time,
-                eye.angles,
-                g(f)
-            );
-        }
-    }
-    println!("15-turret: {mounted} mounted, {held} held, {firing} firing");
+    let (mounted, _, firing) = gunner_sees_down_the_gun(p, "-15-turret", false, |at| {
+        assert_eq!(
+            at.arcs,
+            [45.0, -40.0, -45.0, 40.0],
+            "t {}",
+            at.s.server_time
+        );
+        let arcs = UoArcs::lerp(at.arcs, at.arcs, 0.0);
+        let eye = turret::v15_eye(Vec3::ZERO, at.view, at.base, &arcs, None, &mut rng);
+        (eye, at.s.ps.field_i32(p, "viewlocked") == 2)
+    });
     assert!(mounted > 100, "{mounted}");
-    assert!(held > 0, "the view never ran past an arc");
     assert!(firing > 50, "{firing}");
 }
 

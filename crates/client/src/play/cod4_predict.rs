@@ -994,15 +994,7 @@ mod tests {
             ("stopspeed", "inf"),
             ("jump_height", "45"),
         ];
-        let (r, _) = from_mirror(|i| {
-            let k = usize::from(i.wrapping_sub(CS_CODINFO));
-            let v = usize::from(i.wrapping_sub(CS_CODINFO_VALUE));
-            match (pairs.get(k), pairs.get(v)) {
-                (Some((name, _)), _) if i < CS_CODINFO_VALUE => name.as_bytes(),
-                (_, Some((_, value))) if i >= CS_CODINFO_VALUE => value.as_bytes(),
-                _ => &[],
-            }
-        });
+        let (r, _) = from_mirror(mirror(&pairs));
         let d = Rules::default();
         assert_eq!(r.mantle_view_yawcap, 0.0);
         assert_eq!(r.prone_yawcap, 360.0);
@@ -1281,7 +1273,7 @@ mod tests {
 
     /// A packed `solid`'s box is a unit inside the player's.
     #[test]
-    fn a_body_blocks_the_replay() {
+    fn a_packed_solid_is_a_unit_inside_its_box() {
         // `SV_LinkEntity`'s packing of (-15,-15,0)..(15,15,70).
         let solid = 15 | (1 << 8) | ((70 + 32) << 16);
         let s = Solid::of(3, true, solid, 0, 0, Vec3::new(64.0, 0.0, 0.0), Vec3::ZERO).unwrap();

@@ -1594,11 +1594,6 @@ mod tests {
             v.sort();
             v
         }
-        let keys = |m: &HashMap<String, _>| {
-            let mut k: Vec<String> = m.keys().cloned().collect();
-            k.sort();
-            k
-        };
         assert!(!own.images.is_empty() && !own.localize.is_empty());
         assert_eq!(shared.images, own.images);
         assert_eq!(shared.localize, own.localize);
@@ -1606,19 +1601,12 @@ mod tests {
         assert_eq!(shared.gametypes, own.gametypes);
         assert_eq!(shared.gametype_order, own.gametype_order);
         assert_eq!(sorted(&shared.kill_icons), sorted(&own.kill_icons));
-        assert_eq!(sorted(&shared.windows), sorted(&own.windows));
-        assert_eq!(sorted(&shared.compass), sorted(&own.compass));
         assert_eq!(sorted(&shared.rank_icons), sorted(&own.rank_icons));
         assert_eq!(sorted(&shared.rank_levels), sorted(&own.rank_levels));
         assert_eq!(sorted(&shared.weapon_hud), sorted(&own.weapon_hud));
-        assert_eq!(sorted(&shared.weapon_info), sorted(&own.weapon_info));
-        assert_eq!(keys(&shared.script_menus), keys(&own.script_menus));
+        assert!(shared.script_menus == own.script_menus, "the menus");
         for (a, b) in [
             (format!("{:?}", shared.fonts), format!("{:?}", own.fonts)),
-            (
-                format!("{:?}", shared.killcam),
-                format!("{:?}", own.killcam),
-            ),
             (format!("{:?}", shared.arenas), format!("{:?}", own.arenas)),
         ] {
             assert_eq!(a, b);

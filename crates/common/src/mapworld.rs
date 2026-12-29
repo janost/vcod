@@ -2,7 +2,7 @@
 //! geometry, the cells and portals, the BSP tree and PVS, collision and the
 //! entity text. Nothing past a loader takes a format's own parse.
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource};
 use crate::clipmap::ClipMap;
 use crate::game::Game;
 use anyhow::{Context, Result, anyhow, bail};
@@ -595,11 +595,8 @@ impl MapWorld {
     }
 }
 
-/// A CoD1 map by its name, `maps/mp/<name>.bsp` before `maps/<name>.bsp`. Not cached: a level owns
-/// its map, and the source's cache would keep the last one resident beside it.
+/// A CoD1 map by its name, `maps/mp/<name>.bsp` before `maps/<name>.bsp`.
 impl Asset for MapWorld {
-    const KIND: AssetKind = AssetKind::Map;
-
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self> {
         if src.game() != Game::Cod1 {
             bail!("map {name}: {:?} maps are not IBSP 59", src.game());

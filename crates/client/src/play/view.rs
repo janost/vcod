@@ -18,6 +18,7 @@ use vcod_common::pmove::aim;
 use vcod_common::pmove::predict::Predicted;
 use vcod_common::pmove::weapon::{NUM_AMMO, PMF_ADS};
 use vcod_common::weapon::{self, SightDirection, ViewAnimClock, WeaponAnim, WeaponDef};
+use vcod_common::weapon_table;
 
 /// From the prediction when there is one, else from the newest snapshot.
 pub struct ViewPs {
@@ -197,10 +198,7 @@ fn rig_names(
     viewmodel_index: i32,
 ) -> Option<(&str, Option<&str>)> {
     let cs = |i: usize| configstrings.get(i).map(String::as_str).unwrap_or("");
-    let name = cs(7)
-        .split(' ')
-        .filter(|s| !s.is_empty())
-        .nth(usize::from(weapon).checked_sub(1)?)?;
+    let name = weapon_table::names(cs(7)).nth(usize::from(weapon).checked_sub(1)?)?;
     let hands = usize::try_from(viewmodel_index)
         .ok()
         .filter(|&i| i > 0)
@@ -224,7 +222,7 @@ pub fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
 /// `CG_RegisterWeapon` 0x30034cf0).
 fn prewarm_names(configstrings: &[String], models: usize) -> Vec<(&str, Option<&str>)> {
     let cs = |i: usize| configstrings.get(i).map(String::as_str).unwrap_or("");
-    let weapons: Vec<&str> = cs(7).split(' ').filter(|s| !s.is_empty()).collect();
+    let weapons: Vec<&str> = weapon_table::names(cs(7)).collect();
     let mut hands: Vec<Option<&str>> = configstrings
         .iter()
         .skip(models)

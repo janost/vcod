@@ -11,18 +11,13 @@ use crate::hud::font::{self, Font};
 /// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930, cod4-hud.md 14): the line's baseline at y 100
 /// (0x6f9e58), the `net_disconnect` icon at (296, 320), 48 square (0x6c7f44, 0x6c7f48, 0x70bdcc).
 pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: &mut Vec<HudQuad>) {
-    let line = l
+    let said = l
         .localized
         .get("CGAME_CONNECTIONINTERUPTED")
         .unwrap_or("Connection Interrupted");
-    let scale = 0.5;
-    let f = l.fonts.pick(0, scale, sp);
-    let px = scale / f.unit_scale();
-    let w = super::text_width(f, line, scale);
-    let h = f.ascent(px);
-    let (x, _) = sp.axis(0, ((640.0 - w) / 2.0).trunc(), w, 0);
-    let (y, _) = sp.axis(1, 100.0 - h, h, 0);
-    text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
+    let w = super::text_width(l.fonts.pick(0, 0.5, sp), said, 0.5);
+    let at = [((640.0 - w) / 2.0).trunc(), 100.0];
+    line(l, sp, (0, 0.5), said, at, [0, 0], [1.0; 4], out);
     if now & 0x200 == 0
         && let Some(tex) = image_of(l, "net_disconnect")
     {
@@ -30,6 +25,25 @@ pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: 
         let (y, h) = sp.axis(1, 320.0, 48.0, 0);
         out.push(quad(x, y, w, h, [1.0; 4], tex, false));
     }
+}
+
+/// [`text`] in font `font` at `scale`, its baseline at the grid point `at` placed by `align`.
+pub(super) fn line(
+    l: &Loaded,
+    sp: &ScreenPlacement,
+    (font, scale): (i32, f32),
+    s: &str,
+    at: [f32; 2],
+    align: [i32; 2],
+    rgba: [f32; 4],
+    out: &mut Vec<HudQuad>,
+) {
+    let f = l.fonts.pick(font, scale, sp);
+    let px = scale / f.unit_scale();
+    let h = f.ascent(px);
+    let (x, _) = sp.axis(0, at[0], 0.0, align[0]);
+    let (y, _) = sp.axis(1, at[1] - h, h, align[1]);
+    text(f, s, x, y, px * sp.virtual_to_real[1], rgba, out);
 }
 
 /// `UI_DrawText`: a string with a shadow that fades with it, `y` its top ([`Font::ascent`]).

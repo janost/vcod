@@ -205,6 +205,13 @@ pub struct Snapshot {
     pub wire: SnapshotWire,
 }
 
+impl Snapshot {
+    /// Client `n`'s state, when the server sent one.
+    pub fn client(&self, n: u32) -> Option<&ClientState> {
+        self.clients.iter().find(|c| c.0[0] == n)
+    }
+}
+
 #[derive(Clone, Debug)]
 pub enum Op {
     ServerCommand {

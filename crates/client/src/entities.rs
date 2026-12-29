@@ -6,6 +6,7 @@ use crate::fx::sim::TagPose;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{self, ET_TURRET, GunAnim, MsvcRand, TurretEye};
 use glam::{Mat4, Quat, Vec3};
+use std::borrow::Cow;
 use std::collections::{BTreeMap, HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::Arc;
@@ -34,13 +35,11 @@ use vcod_common::turretpose::{
     GunnerPlacement, GunnerRule, Mount, angles_quat, place_gunner, tag_weapon_local,
 };
 use vcod_common::vehiclepose::{self, VehicleFields};
+use vcod_common::weapon::WeaponDef;
 use vcod_common::xanim::{self, XAnim};
 
-/// How long a turret's anim state and a pending assembly survive unseen.
+/// How long a turret's anim state survives unseen.
 const STATE_TTL_MS: i32 = 5000;
-
-/// One new xmodel costs 0.2-7ms, so several new loadouts in one frame would stall it by their sum.
-const ASSEMBLY_LOAD_BUDGET_PER_FRAME: u32 = 1;
 
 /// `eFlags` bit that hides an entity's model.
 use vcod_common::net::flags::EF_NODRAW;
@@ -56,16 +55,46 @@ fn seat_unarmed(eflags: i32, surf_type: i32) -> bool {
     eflags & EF_IN_VEHICLE_V22 != 0 && !(surf_type >> 3 & 7 == 1 && surf_type & 7 == 3)
 }
 
+/// The xmodels a body is assembled from, by name.
+#[derive(Debug, Clone, PartialEq, Eq, Hash)]
+pub struct BodyModels<'a> {
+    pub body: Cow<'a, str>,
+    /// Up to 6, each with the tag it grafts onto.
+    pub attachments: Vec<(Cow<'a, str>, Option<Cow<'a, str>>)>,
+    /// The held weapon's, on `tag_weapon_right`. [`resolve_visual`] leaves it out.
+    weapon: Option<Cow<'a, str>>,
+}
+
+impl BodyModels<'_> {
+    fn into_owned(self) -> BodyModels<'static> {
+        let own = |s: Cow<str>| Cow::Owned(s.into_owned());
+        BodyModels {
+            body: own(self.body),
+            attachments: (self.attachments.into_iter())
+                .map(|(model, tag)| (own(model), tag.map(own)))
+                .collect(),
+            weapon: self.weapon.map(own),
+        }
+    }
+
+    /// The attachments and the weapon, with their tags.
+    fn attached(&self) -> impl Iterator<Item = (&str, Option<&str>)> {
+        let weapon = self
+            .weapon
+            .as_deref()
+            .map(|w| (w, Some("tag_weapon_right")));
+        (self.attachments.iter())
+            .map(|(model, tag)| (&**model, tag.as_deref()))
+            .chain(weapon)
+    }
+}
+
 /// What one snapshot entity draws as.
 #[derive(Debug, Clone, PartialEq)]
-pub enum EntityVisual {
-    /// Body xmodel name plus up to 6 (model name, tag name) attachments.
-    Player {
-        body: String,
-        attachments: Vec<(String, Option<String>)>,
-    },
+pub enum EntityVisual<'a> {
+    Player(BodyModels<'a>),
     /// A single unskinned xmodel.
-    Model(String),
+    Model(Cow<'a, str>),
     /// Dropped weapon: the raw `index`, 1-based into configstring 7.
     Item(usize),
     /// Flying missile: its `weapon`, 1-based into configstring 7. The wire's `index` is 0 on a
@@ -75,28 +104,25 @@ pub enum EntityVisual {
     Submodel(usize),
     /// A mounted gun: its xmodel, and its `weapon` (1-based into configstring 7).
     Turret {
-        model: String,
+        model: Cow<'a, str>,
         weapon: usize,
     },
     /// A United Offensive vehicle or its wreck: its xmodel.
-    Vehicle(String),
+    Vehicle(Cow<'a, str>),
     None,
 }
 
 /// Strip the `xmodel/` (or backslashed) prefix off a configstring model path.
-fn model_name(cs: &str) -> Option<String> {
-    let cs = cs.replace('\\', "/");
-    let name = cs.strip_prefix("xmodel/").unwrap_or(&cs);
-    (!name.is_empty()).then(|| name.to_string())
-}
-
-/// Configstring 7's weapon file names, 1-based: `index` names `list[index - 1]`. Empty tokens are
-/// dropped so they never shift the numbering.
-pub(crate) fn split_weapon_list(list: &str) -> Vec<String> {
-    list.split(' ')
-        .filter(|s| !s.is_empty())
-        .map(String::from)
-        .collect()
+fn model_name(cs: &str) -> Option<Cow<'_, str>> {
+    fn bare(path: &str) -> &str {
+        path.strip_prefix("xmodel/").unwrap_or(path)
+    }
+    let name = if cs.contains('\\') {
+        Cow::Owned(bare(&cs.replace('\\', "/")).to_string())
+    } else {
+        Cow::Borrowed(bare(cs))
+    };
+    (!name.is_empty()).then_some(name)
 }
 
 /// `index` on 1.1, `xmodel` on United Offensive, whose `G_DObjUpdate` writes that field instead
@@ -109,12 +135,12 @@ fn dobj_model(ent: &EntityState, p: &Cod1Wire) -> i32 {
     }
 }
 
-pub fn resolve_visual(
+pub fn resolve_visual<'a>(
     ent: &EntityState,
     clients: &BTreeMap<u32, ClientState>,
-    configstrings: &[String],
+    configstrings: &'a [String],
     p: &Cod1Wire,
-) -> EntityVisual {
+) -> EntityVisual<'a> {
     let cs = |i: usize| configstrings.get(i).map(String::as_str).unwrap_or("");
     let (models, tags) = (p.cs.models(), p.cs.tags());
     let etype = ent.get(p, EsField::EType);
@@ -147,10 +173,14 @@ pub fn resolve_visual(
                 let tag = (at > 0)
                     .then(|| cs(tags + at as usize))
                     .filter(|t| !t.is_empty())
-                    .map(String::from);
+                    .map(Cow::Borrowed);
                 attachments.push((m, tag));
             }
-            EntityVisual::Player { body, attachments }
+            EntityVisual::Player(BodyModels {
+                body,
+                attachments,
+                weapon: None,
+            })
         }
         ET_MISSILE => {
             let weapon = ent.get(p, EsField::Weapon);
@@ -231,164 +261,52 @@ pub struct Assembly {
 /// re-reads bone data for every combination. `None` is a failed part, never retried.
 type PartCache = HashMap<String, Option<(Rc<Model>, ModelHandle)>>;
 
-/// One attachment's model, graft tag and GPU handle, together so that a dropped attachment never
-/// desyncs `Assembly::handles` from the model list.
-type AttachmentPart = (Rc<Model>, Option<String>, ModelHandle);
+/// By a body's models, so entities sharing a loadout share a skeleton. `None` is a body that failed
+/// to load.
+type AssemblyCache = HashMap<BodyModels<'static>, Option<Rc<Assembly>>>;
 
-/// A slot is `None` until attempted, `Some(None)` once it failed.
-struct PendingAssembly {
-    body: String,
-    attachments: Vec<(String, Option<String>)>,
-    body_part: Option<Option<(Rc<Model>, ModelHandle)>>,
-    attachment_parts: Vec<Option<Option<AttachmentPart>>>,
-    /// Render-clock time `resolve` last touched this; `prune_stale` sweeps on it.
-    last_touched_ms: i32,
+fn resolve_assembly(
+    assemblies: &mut AssemblyCache,
+    models: &BodyModels<'static>,
+    fs: &Pk3Fs,
+    renderer: &mut Renderer,
+    parts: &mut PartCache,
+) -> Option<Rc<Assembly>> {
+    if let Some(cached) = assemblies.get(models) {
+        return cached.clone();
+    }
+    for name in std::iter::once(&*models.body).chain(models.attached().map(|a| a.0)) {
+        if !parts.contains_key(name) {
+            load_part(parts, fs, renderer, name);
+        }
+    }
+    let assembly = assemble(models, parts);
+    assemblies.insert(models.clone(), assembly.clone());
+    assembly
 }
 
-/// A failed body dooms the assembly, so `Done` follows it without spending budget on the
-/// attachments.
-enum NextPart {
-    Body,
-    Attachment(usize),
-    Done,
-}
-
-impl PendingAssembly {
-    fn new(body: String, attachments: Vec<(String, Option<String>)>, now_ms: i32) -> Self {
-        let attachment_parts = attachments.iter().map(|_| None).collect();
-        PendingAssembly {
-            body,
-            attachments,
-            body_part: None,
-            attachment_parts,
-            last_touched_ms: now_ms,
+/// A failed body fails the assembly; a failed attachment is absent.
+/// `handles` stays parallel to the models given to `build_grafted`.
+fn assemble(models: &BodyModels, parts: &PartCache) -> Option<Rc<Assembly>> {
+    let part = |name: &str| parts.get(name).and_then(Option::as_ref);
+    let (body, body_handle) = part(&models.body)?;
+    let mut refs: Vec<(&Model, Option<&str>)> = vec![(body, None)];
+    let mut handles = vec![*body_handle];
+    for (name, tag) in models.attached() {
+        if let Some((model, handle)) = part(name) {
+            refs.push((model, tag));
+            handles.push(*handle);
         }
     }
-
-    fn next_part(&self) -> NextPart {
-        match &self.body_part {
-            None => return NextPart::Body,
-            Some(None) => return NextPart::Done, // body failed: dead assembly
-            Some(Some(_)) => {}
-        }
-        match self.attachment_parts.iter().position(Option::is_none) {
-            Some(i) => NextPart::Attachment(i),
-            None => NextPart::Done,
-        }
-    }
-
-    fn is_complete(&self) -> bool {
-        match &self.body_part {
-            None => false,
-            Some(None) => true,
-            Some(Some(_)) => self.attachment_parts.iter().all(Option::is_some),
-        }
-    }
-}
-
-/// By (body, attachments) key, so entities sharing a loadout share GPU uploads and a skeleton.
-/// `None` is a body that failed to load.
-pub struct AssemblyCache {
-    complete: HashMap<Vec<String>, Option<Rc<Assembly>>>,
-    pending: HashMap<Vec<String>, PendingAssembly>,
-}
-
-impl AssemblyCache {
-    pub fn new() -> Self {
-        AssemblyCache {
-            complete: HashMap::new(),
-            pending: HashMap::new(),
-        }
-    }
-
-    /// Body name, then "name@tag" (or the bare name) per attachment, in slot order.
-    pub fn key(body: &str, attachments: &[(String, Option<String>)]) -> Vec<String> {
-        let mut key = Vec::with_capacity(1 + attachments.len());
-        key.push(body.to_string());
-        key.extend(attachments.iter().map(|(name, tag)| match tag {
-            Some(t) => format!("{name}@{t}"),
-            None => name.clone(),
-        }));
-        key
-    }
-
-    /// `None` while parts are outstanding. A part already in `parts` is free; a new one costs one
-    /// unit of `budget`, and a spent budget ends the call.
-    pub fn resolve(
-        &mut self,
-        key: &[String],
-        body: &str,
-        attachments: &[(String, Option<String>)],
-        fs: &Pk3Fs,
-        renderer: &mut Renderer,
-        parts: &mut PartCache,
-        budget: &mut u32,
-        now_ms: i32,
-    ) -> Option<Rc<Assembly>> {
-        if let Some(cached) = self.complete.get(key) {
-            return cached.clone();
-        }
-
-        let pending = self.pending.entry(key.to_vec()).or_insert_with(|| {
-            PendingAssembly::new(body.to_string(), attachments.to_vec(), now_ms)
-        });
-        pending.last_touched_ms = now_ms;
-
-        loop {
-            let (name, is_body, attach_idx) = match pending.next_part() {
-                NextPart::Body => (pending.body.clone(), true, 0),
-                NextPart::Attachment(i) => (pending.attachments[i].0.clone(), false, i),
-                NextPart::Done => break,
-            };
-            let outcome = if let Some(cached) = parts.get(&name) {
-                cached.clone()
-            } else {
-                if *budget == 0 {
-                    break; // out of budget
-                }
-                let outcome = load_part(parts, fs, renderer, &name);
-                *budget -= 1;
-                outcome
-            };
-            if is_body {
-                pending.body_part = Some(outcome);
-            } else {
-                let tag = pending.attachments[attach_idx].1.clone();
-                pending.attachment_parts[attach_idx] = Some(outcome.map(|(m, h)| (m, tag, h)));
-            }
-        }
-
-        if !pending.is_complete() {
-            return None; // still loading
-        }
-
-        let pending = self.pending.remove(key).expect("just checked complete");
-        let assembly = finalize_assembly(pending);
-        self.complete.insert(key.to_vec(), assembly.clone());
-        assembly
-    }
-
-    /// Pending assemblies untouched for [`STATE_TTL_MS`]: the key changed under them (weapon switch
-    /// mid-load) or the entity left. Once per frame.
-    pub fn prune_stale(&mut self, now_ms: i32) {
-        self.pending
-            .retain(|_, p| (now_ms - p.last_touched_ms).abs() < STATE_TTL_MS);
-    }
-}
-
-impl Default for AssemblyCache {
-    fn default() -> Self {
-        Self::new()
-    }
+    Some(Rc::new(Assembly {
+        handles,
+        skeleton: Rc::new(Skeleton::build_grafted(&refs)),
+        binds: Default::default(),
+    }))
 }
 
 /// `None` on failure, warned once here.
-fn load_part(
-    parts: &mut PartCache,
-    fs: &Pk3Fs,
-    renderer: &mut Renderer,
-    name: &str,
-) -> Option<(Rc<Model>, ModelHandle)> {
+fn load_part(parts: &mut PartCache, fs: &Pk3Fs, renderer: &mut Renderer, name: &str) {
     let outcome = match model::load(fs, name) {
         Ok(m) => match renderer.upload_dynamic_model(fs, &m) {
             Some(handle) => Some((Rc::new(m), handle)),
@@ -402,35 +320,7 @@ fn load_part(
             None
         }
     };
-    parts.insert(name.to_string(), outcome.clone());
-    outcome
-}
-
-/// A failed body fails the assembly; a failed attachment is absent.
-/// `handles` stays parallel to the models given to `build_grafted`.
-fn finalize_assembly(pending: PendingAssembly) -> Option<Rc<Assembly>> {
-    let (body_model, body_handle) = pending.body_part.expect("is_complete checked body_part")?;
-
-    let parts: Vec<AttachmentPart> = pending
-        .attachment_parts
-        .into_iter()
-        .filter_map(|slot| slot.expect("is_complete checked every attachment slot"))
-        .collect();
-
-    let mut refs: Vec<(&Model, Option<&str>)> = Vec::with_capacity(1 + parts.len());
-    refs.push((body_model.as_ref(), None));
-    refs.extend(parts.iter().map(|(m, t, _)| (m.as_ref(), t.as_deref())));
-    let skeleton = Rc::new(Skeleton::build_grafted(&refs));
-
-    let mut handles = Vec::with_capacity(1 + parts.len());
-    handles.push(body_handle);
-    handles.extend(parts.iter().map(|(_, _, h)| *h));
-
-    Some(Rc::new(Assembly {
-        handles,
-        skeleton,
-        binds: Default::default(),
-    }))
+    parts.insert(name.to_string(), outcome);
 }
 
 pub struct EntityScene {
@@ -438,10 +328,8 @@ pub struct EntityScene {
     parts: PartCache,
     /// World-entity models by xmodel name. `None` is a failed load, warned once.
     model_cache: HashMap<String, Option<ModelHandle>>,
-    /// Weapon defs by CS 7 name. `None` is a failed load, warned once.
-    weapon_cache: HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    /// Failure reasons already logged, keyed by kind and index or name.
-    warned_items: HashSet<String>,
+    /// The configstring 7 indices [`world_model`] has warned of.
+    warned_weapons: HashSet<usize>,
     /// `None` until the first frame with entities; `Some(None)` once the load
     /// failed, so it warns once and every player draws in bind pose.
     anims: Option<Option<PlayerAnims>>,
@@ -659,8 +547,8 @@ impl EntityScene {
                     let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
                     st.pose = held.pose(anims, &mut self.clips, fs);
                 }
-                st.pose
-                    .bone_world(&st.skeleton, bone_named(&st.skeleton, name)?)
+                let skel = &st.assembly.skeleton;
+                st.pose.bone_world(skel, bone_named(skel, name)?)
             }
             Rig::Turret(model) => {
                 let rig = self.turret_rigs.get(model)?.as_ref()?;
@@ -707,13 +595,14 @@ impl EntityScene {
     }
 
     /// At the map load, not in the frame that first draws a model (cod11-client-soak.md): the
-    /// player animtree and every xmodel the level's configstrings register. Returns the models
-    /// uploaded.
+    /// player animtree and every xmodel the level's configstrings and `weapons` register. Returns
+    /// the models uploaded.
     pub fn prewarm(
         &mut self,
         renderer: &mut Renderer,
         fs: &Pk3Fs,
         configstrings: &[String],
+        weapons: &[Option<WeaponDef>],
         p: &Cod1Wire,
     ) -> usize {
         use vcod_common::net::protocol::CsRange;
@@ -725,16 +614,14 @@ impl EntityScene {
             .iter()
             .take(last + 1)
             .skip(first)
-            .filter_map(|s| model_name(s))
+            .filter_map(|s| model_name(s).map(Cow::into_owned))
             .collect();
-        let cs7 = configstrings.get(7).map(String::as_str).unwrap_or("");
-        for w in split_weapon_list(cs7) {
-            if let Some(m) = resolve_weapon_def(&mut self.weapon_cache, fs, &w)
-                .and_then(|d| d.world_model.clone())
-            {
-                names.push(m);
-            }
-        }
+        names.extend(
+            weapons
+                .iter()
+                .flatten()
+                .filter_map(|d| d.world_model.clone()),
+        );
         names.extend(
             (0..p.max_weapons + 8).filter_map(|i| static_item_model(p, i).map(str::to_string)),
         );
@@ -742,10 +629,17 @@ impl EntityScene {
         names.retain(|n| {
             !n.starts_with('*') && !self.parts.contains_key(n) && seen.insert(n.clone())
         });
-        let loaded: Vec<(String, Model)> = names
-            .into_iter()
-            .filter_map(|name| Some((name.clone(), model::load(fs, &name).ok()?)))
-            .collect();
+        let mut loaded: Vec<(String, Model)> = Vec::new();
+        for name in names {
+            match model::load(fs, &name) {
+                Ok(m) => loaded.push((name, m)),
+                Err(e) => {
+                    log::warn!("xmodel '{name}': {e:#}, drawing nothing for it");
+                    self.model_cache.insert(name.clone(), None);
+                    self.parts.insert(name, None);
+                }
+            }
+        }
         let refs: Vec<&Model> = loaded.iter().map(|(_, m)| m).collect();
         let handles = renderer.upload_dynamic_models(fs, &refs);
         let mut n = 0;
@@ -761,11 +655,10 @@ impl EntityScene {
 
     pub fn new() -> EntityScene {
         EntityScene {
-            assemblies: AssemblyCache::new(),
+            assemblies: HashMap::new(),
             parts: HashMap::new(),
             model_cache: HashMap::new(),
-            weapon_cache: HashMap::new(),
-            warned_items: HashSet::new(),
+            warned_weapons: HashSet::new(),
             anims: None,
             clips: HashMap::new(),
             states: HashMap::new(),
@@ -793,18 +686,16 @@ impl Default for EntityScene {
 /// One player's or corpse's playback state, kept for the cgame's life as retail's `clientInfo` lerp
 /// frames are, a player's until his client leaves the snapshot ([`drop_departed`]).
 struct EntityAnim {
-    /// A change rebuilds against the new skeleton.
-    key: Vec<String>,
-    /// The assembly's skeleton `pose` is shaped for.
-    skeleton: Rc<Skeleton>,
+    /// The models of the last frame this entity resolved, which `assembly` is built from. A corpse
+    /// resolves through the dead client's roster entry, which clears when they drop to limbo; it
+    /// then draws these.
+    models: BodyModels<'static>,
+    assembly: Rc<Assembly>,
+    /// Shaped for `assembly`'s skeleton.
     pose: PoseBuffer,
     /// The cgame's two lerp frames (`ci+0x37c`, `ci+0x3ac`; cod11-movers.md 15.8).
     legs: ChannelClock,
     torso: ChannelClock,
-    /// The visual (no held weapon) of the last frame this entity resolved. A corpse resolves
-    /// through the dead client's roster entry, which clears when they drop to limbo; it then draws
-    /// this.
-    visual: EntityVisual,
     /// The record's legs and torso swings (combat doc 16.3, 16.4).
     body: BodyAngles,
     /// The `eFlags` teleport bit when `body` was last stepped.
@@ -1052,14 +943,13 @@ impl EntityAnim {
         }
     }
 
-    fn new(key: Vec<String>, skel: &Rc<Skeleton>, now_ms: i32) -> EntityAnim {
+    fn new(models: BodyModels<'static>, assembly: Rc<Assembly>, now_ms: i32) -> EntityAnim {
         EntityAnim {
-            key,
-            skeleton: skel.clone(),
-            pose: PoseBuffer::drawn(skel),
+            models,
+            pose: PoseBuffer::drawn(&assembly.skeleton),
+            assembly,
             legs: ChannelClock::default(),
             torso: ChannelClock::default(),
-            visual: EntityVisual::None,
             body: BodyAngles::default(),
             teleport: None,
             controls: None,
@@ -1212,72 +1102,27 @@ fn load_anims(fs: &Pk3Fs) -> Option<PlayerAnims> {
         .ok()
 }
 
-/// Loads the weapon file for a CS 7 name, caching failures as `None`.
-fn resolve_weapon_def<'a>(
-    cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    fs: &dyn AssetSource,
-    name: &str,
-) -> Option<&'a vcod_common::weapon::WeaponDef> {
-    if !cache.contains_key(name) {
-        let def = match vcod_common::weapon::load(fs, name) {
-            Ok(d) => Some(d),
-            Err(e) => {
-                log::warn!("weapon '{name}': {e:#}, drawing nothing for its dropped world model");
-                None
-            }
-        };
-        cache.insert(name.to_string(), def);
-    }
-    cache.get(name).unwrap().as_ref()
-}
-
-/// `weapon_index` is 1-based; `None` for 0 or out of range.
-pub(crate) fn weapon_name_for_index(weapons: &[String], weapon_index: i32) -> Option<&str> {
-    if weapon_index <= 0 {
-        return None;
-    }
-    weapons.get(weapon_index as usize - 1).map(String::as_str)
-}
-
-/// World xmodel for a player's `weapon` field (1-based CS7 index, 0 = none), grafted onto
-/// `tag_weapon_right`. `None` never blocks the rest of the assembly.
-fn resolve_held_weapon(
-    weapon_cache: &mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    warned_items: &mut HashSet<String>,
-    fs: &dyn AssetSource,
-    weapons: &[String],
-    weapon_index: i32,
-) -> Option<String> {
-    let Some(name) = weapon_name_for_index(weapons, weapon_index) else {
-        if weapon_index > 0 && warned_items.insert(format!("held-oob:{weapon_index}")) {
-            log::warn!(
-                "held weapon index {weapon_index} out of range of the {}-entry CS7 weapon list",
-                weapons.len()
-            );
-        }
-        return None;
-    };
-    let def = resolve_weapon_def(weapon_cache, fs, name)?;
-    let Some(world_model) = def.world_model.clone() else {
-        if warned_items.insert(format!("held-no-world-model:{name}")) {
-            log::warn!("weapon '{name}' has no worldModel, drawing it without a held weapon");
-        }
-        return None;
-    };
-    Some(world_model)
-}
-
-/// `worldFlashEffect` for a 1-based CS7 index (docs/research/cod11-events-and-fx.md, section 5b).
-/// Silent on `None`: `fx::registry::resolve` falls back to a class-based flash.
-fn resolve_weapon_flash<'a>(
-    weapon_cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    fs: &dyn AssetSource,
-    weapons: &[String],
-    weapon_index: i32,
+/// The world xmodel of configstring 7's weapon `index`, held or lying; 0 is none.
+fn world_model<'a>(
+    weapons: &'a [Option<WeaponDef>],
+    warned_weapons: &mut HashSet<usize>,
+    index: usize,
 ) -> Option<&'a str> {
-    let name = weapon_name_for_index(weapons, weapon_index)?;
-    let def = resolve_weapon_def(weapon_cache, fs, name)?;
-    def.world_flash_effect.as_deref()
+    let missing = match weapons.get(index) {
+        Some(None) => return None,
+        Some(Some(def)) => match &def.world_model {
+            Some(model) => return Some(model),
+            None => "has no worldModel".to_string(),
+        },
+        None => format!(
+            "is past configstring 7's {} names",
+            weapons.len().saturating_sub(1)
+        ),
+    };
+    if warned_weapons.insert(index) {
+        log::warn!("weapon {index} {missing}, drawing nothing for it");
+    }
+    None
 }
 
 /// A player anim clip, cached by name.
@@ -1302,9 +1147,6 @@ pub struct BuiltScene {
     pub shot_fallbacks: HashMap<u32, Vec3>,
     /// Per player entity: the held weapon's `tag_brass` and its forward, world space.
     pub brass: HashMap<u32, (Vec3, Vec3)>,
-    /// `worldFlashEffect` path by 1-based CS7 index, of the weapons held by a drawn entity this
-    /// frame.
-    pub weapon_flash: HashMap<i32, String>,
     /// Interpolated world position of every drawn entity, for entity-attached sound voices.
     pub entity_pos: HashMap<u32, Vec3>,
     /// Per entry of `entity_pos`: the centity's `lerpAngles` (+0x204). A player's are its view's,
@@ -1615,6 +1457,7 @@ pub fn build_instances(
     latest_snapshot_ms: i32,
     skip_num: i32,
     configstrings: &[String],
+    weapons: &[Option<WeaponDef>],
     fs: &Pk3Fs,
     trace: Option<MoveWorld>,
     renderer: &mut Renderer,
@@ -1625,8 +1468,7 @@ pub fn build_instances(
         assemblies,
         parts,
         model_cache,
-        weapon_cache,
-        warned_items,
+        warned_weapons,
         anims,
         clips,
         states,
@@ -1648,9 +1490,6 @@ pub fn build_instances(
     let frametime_ms = last_render_ms.map_or(0, |t| (render_time - t).max(0));
     *last_render_ms = Some(render_time);
     let anims = anims.get_or_insert_with(|| load_anims(fs)).as_ref();
-
-    // split once per frame, shared by the ET_ITEM and held-weapon lookups
-    let weapon_names = split_weapon_list(configstrings.get(7).map(String::as_str).unwrap_or(""));
 
     let ps_int = |name: PsField| b.snap.ps.get(p, name);
     let uo = p.is_uo();
@@ -1678,7 +1517,7 @@ pub fn build_instances(
         frametime_ms,
         skip_num,
         configstrings,
-        weapon_names: &weapon_names,
+        weapons,
         fs,
         trace,
         p,
@@ -1693,8 +1532,7 @@ pub fn build_instances(
         assemblies,
         parts,
         model_cache,
-        weapon_cache,
-        warned_items,
+        warned_weapons,
         clips,
         states,
         turret_rigs,
@@ -1704,7 +1542,6 @@ pub fn build_instances(
         vehicle_rigs,
         vehicle_worlds,
         renderer,
-        load_budget: ASSEMBLY_LOAD_BUDGET_PER_FRAME,
     };
     let mut out = BuiltScene::default();
     let guns = gun_frames(&fr, &mut c);
@@ -1714,8 +1551,6 @@ pub fn build_instances(
         draw_entity(&fr, &mut c, &mut out, &mounts, num, ent);
     }
     let Caches {
-        assemblies,
-        weapon_cache,
         states,
         turret_anims,
         ..
@@ -1732,17 +1567,8 @@ pub fn build_instances(
         &out.muzzles,
         &mut out.shot_fallbacks,
     );
-    // That player's body is the skipped entity, and his playerstate-ring fire events need the
-    // flash.
-    let ps_weapon = b.snap.ps.get(p, PsField::Weapon);
-    if let Some(path) = resolve_weapon_flash(weapon_cache, fs, &weapon_names, ps_weapon) {
-        out.weapon_flash
-            .entry(ps_weapon)
-            .or_insert_with(|| path.to_string());
-    }
     // `abs` so a render clock that jumps backwards prunes instead of keeping everything.
     turret_anims.retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
-    assemblies.prune_stale(render_time);
     out
 }
 
@@ -1758,7 +1584,7 @@ struct Frame<'a> {
     frametime_ms: i32,
     skip_num: i32,
     configstrings: &'a [String],
-    weapon_names: &'a [String],
+    weapons: &'a [Option<WeaponDef>],
     fs: &'a Pk3Fs,
     trace: Option<MoveWorld<'a>>,
     p: &'a Cod1Wire,
@@ -1775,8 +1601,7 @@ struct Caches<'a> {
     assemblies: &'a mut AssemblyCache,
     parts: &'a mut PartCache,
     model_cache: &'a mut HashMap<String, Option<ModelHandle>>,
-    weapon_cache: &'a mut HashMap<String, Option<vcod_common::weapon::WeaponDef>>,
-    warned_items: &'a mut HashSet<String>,
+    warned_weapons: &'a mut HashSet<usize>,
     clips: &'a mut HashMap<String, Option<Arc<XAnim>>>,
     states: &'a mut HashMap<u32, EntityAnim>,
     turret_rigs: &'a mut HashMap<String, Option<TurretRig>>,
@@ -1786,8 +1611,6 @@ struct Caches<'a> {
     vehicle_rigs: &'a mut HashMap<String, Option<VehicleRig>>,
     vehicle_worlds: &'a mut HashMap<u32, Vec<(Vec3, Quat)>>,
     renderer: &'a mut Renderer,
-    /// Shared across the whole pass, see ASSEMBLY_LOAD_BUDGET_PER_FRAME.
-    load_budget: u32,
 }
 
 /// The guns and vehicles posed before the bodies placed on them.
@@ -1830,7 +1653,7 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
         from,
         render_time,
         configstrings,
-        weapon_names,
+        weapons,
         fs,
         p,
         ridden,
@@ -1839,13 +1662,15 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
     } = *fr;
     let Caches {
         parts,
-        weapon_cache,
         turret_rigs,
         renderer,
         ..
     } = c;
     let mut guns: HashMap<u32, GunFrame> = HashMap::new();
     for (num, ent) in b.entities() {
+        if ent.get(p, EsField::EType) != ET_TURRET {
+            continue;
+        }
         let EntityVisual::Turret { model, weapon } =
             resolve_visual(ent, &b.snap.clients, configstrings, p)
         else {
@@ -1868,9 +1693,7 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
         if let (Some((base, arcs)), Some(v)) = (&uo_gun, view) {
             [barrel[0], barrel[1]] = arcs.barrel(v, *base);
         }
-        let rotate_inc = weapon_name_for_index(weapon_names, weapon as i32)
-            .and_then(|name| resolve_weapon_def(weapon_cache, fs, name))
-            .map_or(0.0, |d| d.anim_hor_rotate_inc);
+        let def = weapons.get(weapon).and_then(Option::as_ref);
         guns.insert(
             num,
             GunFrame {
@@ -1881,7 +1704,7 @@ fn gun_frames(fr: &Frame, c: &mut Caches) -> HashMap<u32, GunFrame> {
                 tag_weapon: rig
                     .aim_tags
                     .map(|(aim, weapon)| tag_weapon_local(aim, weapon, barrel)),
-                rotate_inc,
+                rotate_inc: def.map_or(0.0, |d| d.anim_hor_rotate_inc),
             },
         );
     }
@@ -1899,6 +1722,7 @@ fn vehicle_frames(fr: &Frame, c: &mut Caches, out: &mut BuiltScene) -> HashMap<u
         configstrings,
         fs,
         p,
+        uo,
         view,
         ..
     } = *fr;
@@ -1909,7 +1733,16 @@ fn vehicle_frames(fr: &Frame, c: &mut Caches, out: &mut BuiltScene) -> HashMap<u
         ..
     } = c;
     let mut vehicles: HashMap<u32, VehicleFrame> = HashMap::new();
+    if !uo {
+        return vehicles;
+    }
     for (num, ent) in b.entities() {
+        if !matches!(
+            ent.get(p, EsField::EType),
+            ET_VEHICLE_V22 | ET_VEHICLE_CORPSE_V22
+        ) {
+            continue;
+        }
         let EntityVisual::Vehicle(model) = resolve_visual(ent, &b.snap.clients, configstrings, p)
         else {
             continue;
@@ -1926,7 +1759,7 @@ fn vehicle_frames(fr: &Frame, c: &mut Caches, out: &mut BuiltScene) -> HashMap<u
         let cur = VehicleFields::read(from.current(num, ent, p), p);
         let v = VehicleFrame::posed(
             &rig.skeleton,
-            model,
+            model.into_owned(),
             (pos, angles),
             (&cur, &next, f),
             |pose| {
@@ -1983,11 +1816,11 @@ fn draw_entity(
     }
     let mut visual = resolve_visual(ent, &b.snap.clients, configstrings, p);
     // A corpse resolves through the dead client's roster entry, which clears when they enter limbo:
-    // fall back to the visual cached while it was still resolvable.
+    // fall back to the models kept while it was still resolvable.
     if matches!(visual, EntityVisual::None) && etype == ET_CORPSE {
         let cn = ent.get(p, EsField::ClientNum) as u32;
         if let Some(st) = states.get(&num).or_else(|| states.get(&cn)) {
-            visual = st.visual.clone();
+            visual = EntityVisual::Player(st.models.clone());
         }
     }
     // every entity's constantLight, drawn or not (0x3001d5f0)
@@ -2034,7 +1867,7 @@ fn draw_entity(
     if etype == ET_PLAYER && ent.get(p, EsField::EFlags) & (EF_DEAD | EF_NODRAW) != 0 {
         return;
     }
-    if !hidden && etype == ET_PLAYER && matches!(visual, EntityVisual::Player { .. }) {
+    if !hidden && etype == ET_PLAYER && matches!(visual, EntityVisual::Player(_)) {
         out.shadow_casters.push(pos);
     }
     let transform = Mat4::from_rotation_translation(rot, pos);
@@ -2052,25 +1885,20 @@ fn draw_entity(
         light_origin,
     };
     match visual {
-        EntityVisual::Player { body, attachments } => {
-            draw_player(fr, c, out, &e, (body, attachments), placed, &rider);
-        }
+        EntityVisual::Player(models) => draw_player(fr, c, out, &e, models, placed, &rider),
         EntityVisual::Model(m) => {
             if let Some(handle) = resolve_model(c.model_cache, c.renderer, fs, &m) {
-                draw_plain(c.drawn, out, &e, m, handle);
+                draw_plain(c.drawn, out, &e, m.into_owned(), handle);
             }
         }
         EntityVisual::Missile(index) => {
             let Caches {
                 model_cache,
-                weapon_cache,
                 renderer,
                 drawn,
                 ..
             } = c;
-            let Some(def) = weapon_name_for_index(fr.weapon_names, index as i32)
-                .and_then(|name| resolve_weapon_def(weapon_cache, fs, name))
-            else {
+            let Some(def) = fr.weapons.get(index).and_then(Option::as_ref) else {
                 return;
             };
             let Some(model) = def.projectile_model.clone() else {
@@ -2100,7 +1928,7 @@ fn draw_entity(
             } = c;
             let (Some(v), Some(rig)) = (
                 mounts.vehicles.get(&num),
-                vehicle_rigs.get(&model).and_then(Option::as_ref),
+                vehicle_rigs.get(&*model).and_then(Option::as_ref),
             ) else {
                 return;
             };
@@ -2119,7 +1947,7 @@ fn draw_entity(
                 Drawn {
                     pos,
                     rot,
-                    rig: Rig::Vehicle(model),
+                    rig: Rig::Vehicle(model.into_owned()),
                 },
             );
         }
@@ -2131,7 +1959,7 @@ fn draw_entity(
                 .push((n, if at_rest { Mat4::IDENTITY } else { transform }));
         }
         EntityVisual::Turret { model, weapon } => {
-            draw_turret(fr, c, out, mounts, &e, model, weapon)
+            draw_turret(fr, c, out, mounts, &e, model.into_owned(), weapon)
         }
         EntityVisual::None => unreachable!("skipped above"),
     }
@@ -2194,7 +2022,7 @@ fn place_entity(
     } = c;
     // A gunner stands and turns where its gun puts it, traced down.
     let placed = match (&visual, anims) {
-        (EntityVisual::Player { .. }, Some(anims)) if etype == ET_PLAYER => {
+        (EntityVisual::Player(_), Some(anims)) if etype == ET_PLAYER => {
             let at = Times {
                 clock_ms: render_time,
                 snapshot_ms: latest_snapshot_ms,
@@ -2262,18 +2090,18 @@ fn place_entity(
 
 /// A player or corpse: its assembly, its anim clocks and pose, its tags
 /// and its models.
-fn draw_player(
-    fr: &Frame,
+fn draw_player<'a>(
+    fr: &Frame<'a>,
     c: &mut Caches,
     out: &mut BuiltScene,
     e: &EntDraw,
-    (body, mut attachments): (String, Vec<(String, Option<String>)>),
+    mut models: BodyModels<'a>,
     placed: Option<GunnerPlacement>,
     rider: &Option<BodySeat>,
 ) {
     let Frame {
         render_time,
-        weapon_names,
+        weapons,
         fs,
         p,
         anims,
@@ -2293,22 +2121,14 @@ fn draw_player(
     let Caches {
         assemblies,
         parts,
-        weapon_cache,
-        warned_items,
+        warned_weapons,
         clips,
         states,
         drawn,
         renderer,
-        load_budget,
         ..
     } = c;
     let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
-    // Kept before the held weapon joins: the corpse fallback
-    // re-resolves the weapon from its own entityState.
-    let roster_visual = EntityVisual::Player {
-        body: body.clone(),
-        attachments: attachments.clone(),
-    };
     // A gunner's weapon is not drawn (0x30004eb0 zeroes it on `eFlags & 0xc000`), nor a UO rider's
     // but in the seat that holds a weapon (0x300058f0).
     let weapon_index = if ent.get(p, EsField::EFlags) & turret::EF_MOUNTED != 0
@@ -2318,57 +2138,31 @@ fn draw_player(
     } else {
         ent.get(p, EsField::Weapon)
     };
-    let held_weapon =
-        resolve_held_weapon(weapon_cache, warned_items, fs, weapon_names, weapon_index);
-    if let Some(world_model) = &held_weapon {
-        attachments.push((world_model.clone(), Some("tag_weapon_right".to_string())));
-    }
-    if let Some(path) = resolve_weapon_flash(weapon_cache, fs, weapon_names, weapon_index) {
-        out.weapon_flash
-            .entry(weapon_index)
-            .or_insert_with(|| path.to_string());
-    }
-    let key = AssemblyCache::key(&body, &attachments);
-    let Some(assembly) = assemblies.resolve(
-        &key,
-        &body,
-        &attachments,
-        fs,
-        renderer,
-        parts,
-        load_budget,
-        render_time,
-    ) else {
-        return;
-    };
-    // A corpse has lerp frames of its own (cgame 0x30028400), so its death clip plays from the
-    // start while `eFlags` 0x800 marks it fresh. Neither kind expires while unseen (movers doc 15).
-    states
-        .entry(num)
-        .or_insert_with(|| EntityAnim::new(key.clone(), &assembly.skeleton, render_time));
-    let st = states.get_mut(&num).expect("inserted above");
-    if st.key != key {
-        // The clocks hold only anim indices and times, so they carry across a loadout change; only
-        // the pose buffer is skeleton-shaped.
-        *st = EntityAnim {
-            key: key.clone(),
-            skeleton: assembly.skeleton.clone(),
-            pose: PoseBuffer::drawn(&assembly.skeleton),
-            legs: st.legs,
-            torso: st.torso,
-            visual: EntityVisual::None,
-            body: st.body,
-            teleport: st.teleport,
-            controls: st.controls,
-            stance_window_ms: st.stance_window_ms,
-            seat: st.seat.clone(),
-            turret: st.turret.clone(),
-            present_ms: st.present_ms,
-            held: None,
-            shot: st.shot,
+    models.weapon = usize::try_from(weapon_index)
+        .ok()
+        .and_then(|i| world_model(weapons, warned_weapons, i))
+        .map(Cow::Borrowed);
+    if states.get(&num).is_none_or(|st| st.models != models) {
+        let models = models.into_owned();
+        let Some(assembly) = resolve_assembly(assemblies, &models, fs, renderer, parts) else {
+            return;
         };
+        match states.get_mut(&num) {
+            // The clocks hold only anim indices and times, so they carry across a loadout change;
+            // only the pose buffer is skeleton-shaped.
+            Some(st) => {
+                st.pose = PoseBuffer::drawn(&assembly.skeleton);
+                st.models = models;
+                st.assembly = assembly;
+            }
+            // A corpse's lerp frames are its own (cgame 0x30028400): `eFlags` 0x800 marks it fresh
+            // and its death clip starts. None expires while unseen (movers doc 15).
+            None => drop(states.insert(num, EntityAnim::new(models, assembly, render_time))),
+        }
     }
-    st.visual = roster_visual;
+    let st = states.get_mut(&num).expect("inserted above");
+    let assembly = st.assembly.clone();
+    let armed = st.models.weapon.is_some();
     let (legs_wire, torso_wire) = (
         ent.get(p, EsField::LegsAnim),
         ent.get(p, EsField::TorsoAnim),
@@ -2411,9 +2205,9 @@ fn draw_player(
 
     // A body without a `tag_flash` (a gunner, whose weapon is not drawn) flashes nothing and starts
     // its tracers at the stance point (`CG_CalcMuzzlePoint`).
-    let flash_tag = held_weapon
-        .as_ref()
-        .and_then(|_| assembly.skeleton.bone_index("tag_flash"));
+    let flash_tag = armed
+        .then(|| assembly.skeleton.bone_index("tag_flash"))
+        .flatten();
     match flash_tag {
         Some(bi) => {
             let (local_pos, local_rot) = worlds[bi];
@@ -2448,9 +2242,7 @@ fn draw_player(
         }
         None => {}
     }
-    if held_weapon.is_some()
-        && let Some(bi) = assembly.skeleton.bone_index("tag_brass")
-    {
+    if armed && let Some(bi) = assembly.skeleton.bone_index("tag_brass") {
         let (local_pos, local_rot) = worlds[bi];
         out.brass.insert(
             num,
@@ -2608,49 +2400,21 @@ fn step_player_pose(
 }
 
 fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, index: usize) {
-    let Frame {
-        weapon_names,
-        fs,
-        p,
-        ..
-    } = *fr;
+    let Frame { weapons, fs, p, .. } = *fr;
     let Caches {
         model_cache,
-        weapon_cache,
-        warned_items,
+        warned_weapons,
         drawn,
         renderer,
         ..
     } = c;
     // Ammo and health rows (1.1 65-69, UO 129-133) carry their own world model.
-    if let Some(model) = static_item_model(p, index) {
-        if let Some(handle) = resolve_model(model_cache, renderer, fs, model) {
-            draw_plain(drawn, out, e, model.to_string(), handle);
-        }
-        return;
+    let model = static_item_model(p, index).or_else(|| world_model(weapons, warned_weapons, index));
+    if let Some(model) = model
+        && let Some(handle) = resolve_model(model_cache, renderer, fs, model)
+    {
+        draw_plain(drawn, out, e, model.to_string(), handle);
     }
-    let Some(name) = weapon_name_for_index(weapon_names, index as i32) else {
-        if warned_items.insert(format!("oob:{index}")) {
-            log::warn!(
-                "ET_ITEM index {index} out of range of the {}-entry CS7 weapon list",
-                weapon_names.len()
-            );
-        }
-        return;
-    };
-    let Some(def) = resolve_weapon_def(weapon_cache, fs, name) else {
-        return; // warned by resolve_weapon_def
-    };
-    let Some(world_model) = def.world_model.clone() else {
-        if warned_items.insert(format!("no-world-model:{name}")) {
-            log::warn!("weapon '{name}' has no worldModel, drawing nothing for its dropped item");
-        }
-        return;
-    };
-    let Some(handle) = resolve_model(model_cache, renderer, fs, &world_model) else {
-        return;
-    };
-    draw_plain(drawn, out, e, world_model, handle);
 }
 
 /// Its anim blend, its barrel, its flash and the eye of the player riding it.
@@ -2667,7 +2431,7 @@ fn draw_turret(
         a,
         b,
         render_time,
-        weapon_names,
+        weapons,
         fs,
         p,
         uo,
@@ -2687,7 +2451,6 @@ fn draw_turret(
     } = *e;
     let Caches {
         parts,
-        weapon_cache,
         clips,
         turret_rigs,
         turret_anims,
@@ -2703,15 +2466,7 @@ fn draw_turret(
     ) else {
         return;
     };
-    let def = weapon_name_for_index(weapon_names, weapon as i32)
-        .and_then(|name| resolve_weapon_def(weapon_cache, fs, name));
-    let (idle, fire, flash) = def.map_or((None, None, None), |d| {
-        (
-            d.idle_anim.clone(),
-            d.fire_anim.clone(),
-            d.world_flash_effect.clone(),
-        )
-    });
+    let def = weapons.get(weapon).and_then(Option::as_ref);
     let rides = ridden == Some(num);
     let movetype = if uo {
         ent.get(p, EsField::AnimMovetype)
@@ -2727,8 +2482,8 @@ fn draw_turret(
     st.last_seen_ms = render_time;
     st.clock.set(slot, render_time);
     let clip_of = |a: GunAnim| match a {
-        GunAnim::Fire => fire.as_deref(),
-        GunAnim::Idle => idle.as_deref(),
+        GunAnim::Fire => def?.fire_anim.as_deref(),
+        GunAnim::Idle => def?.idle_anim.as_deref(),
     };
 
     let mut pose = PoseBuffer::drawn(&rig.skeleton);
@@ -2763,9 +2518,6 @@ fn draw_turret(
                 axis: [Vec3::X, Vec3::Y, Vec3::Z].map(|v| r * v),
             },
         );
-    }
-    if let Some(path) = flash {
-        out.weapon_flash.entry(weapon as i32).or_insert(path);
     }
     if rides
         && !uo
@@ -2844,6 +2596,20 @@ mod tests {
     use super::*;
     use std::collections::BTreeMap;
     use vcod_common::net::Msec;
+
+    fn body_anim(skeleton: Skeleton, now_ms: i32) -> EntityAnim {
+        let assembly = Assembly {
+            handles: Vec::new(),
+            skeleton: Rc::new(skeleton),
+            binds: Default::default(),
+        };
+        let models = BodyModels {
+            body: "".into(),
+            attachments: Vec::new(),
+            weapon: None,
+        };
+        EntityAnim::new(models, Rc::new(assembly), now_ms)
+    }
 
     /// A client still listed keeps them while his entity is out of view, and a corpse's own are
     /// left alone.
@@ -2955,8 +2721,7 @@ mod tests {
 
     #[test]
     fn a_player_new_to_the_view_stands_along_his_own() {
-        let skel = Rc::new(Skeleton::build(&[]));
-        let mut st = EntityAnim::new(Vec::new(), &skel, 0);
+        let mut st = body_anim(Skeleton::build(&[]), 0);
         for (yaw, away, eflags, settled, case) in [
             (200.0, false, 0, true, "first drawn"),
             (90.0, false, 0, false, "turning in the view"),
@@ -3091,9 +2856,8 @@ mod tests {
     #[test]
     fn an_undrawn_shooter_starts_his_rounds_where_his_body_last_did() {
         use vcod_common::net::protocol::PROTOCOL_V22;
-        let skel = Rc::new(Skeleton::build(&[]));
         let anim = |shot| {
-            let mut st = EntityAnim::new(Vec::new(), &skel, 0);
+            let mut st = body_anim(Skeleton::build(&[]), 0);
             st.shot = shot;
             st
         };
@@ -3212,12 +2976,9 @@ mod tests {
         let p = &PROTOCOL_V1;
         let anims = PlayerAnims::load(&fs).unwrap();
         let body = model::load(&fs, "playerbody_american_airborne").unwrap();
-        let skel = Rc::new(Skeleton::build(&[&body]));
-        let assembly = Rc::new(Assembly {
-            handles: Vec::new(),
-            skeleton: skel.clone(),
-            binds: Default::default(),
-        });
+        let mut st = body_anim(Skeleton::build(&[&body]), 1000);
+        let assembly = st.assembly.clone();
+        let skel = &assembly.skeleton;
         let wire = anims.wire_of("pb_stand_alert").unwrap();
         let mut e = EntityState::null(p);
         e.fields[EntityState::field_index(p, "eType").unwrap()] = ET_PLAYER;
@@ -3254,13 +3015,12 @@ mod tests {
         let bi = skel.bone_index("tag_weapon_right").unwrap();
         let want = held()
             .pose(&anims, &mut HashMap::new(), &fs)
-            .bone_world(&skel, bi);
-        let bind = PoseBuffer::drawn(&skel).bone_world(&skel, bi);
+            .bone_world(skel, bi);
+        let bind = PoseBuffer::drawn(skel).bone_world(skel, bi);
         assert!(want.0.distance(bind.0) > 1.0, "{want:?} {bind:?}");
 
         let mut scene = EntityScene::new();
         scene.anims = Some(Some(anims));
-        let mut st = EntityAnim::new(Vec::new(), &skel, 1000);
         st.held = Some(held());
         scene.states.insert(0, st);
         scene.drawn.insert(
@@ -3395,16 +3155,6 @@ mod tests {
         assert!((q * Vec3::Z).abs_diff_eq(Vec3::Z, 1e-5));
     }
 
-    #[test]
-    fn weapon_list_splits_from_captured_gamestate() {
-        let data = vcod_common::testing::fixture("net/gamestate.bin");
-        let h = vcod_common::net::huffman::Huffman::new();
-        let mut r = vcod_common::net::msg::MsgReader::new(&data[4..], &h);
-        let gs = vcod_common::net::gamestate::parse(&mut r, &PROTOCOL_V1).unwrap();
-        let list = split_weapon_list(&gs.configstrings[7]);
-        assert!(list.iter().any(|w| w.contains("kar98k")), "{list:?}");
-    }
-
     fn cs_table() -> Vec<String> {
         let mut cs = vec![String::new(); 2048];
         cs[CS_LAYOUT_V1.models() + 5] = "xmodel/playerbody_american_airborne".into();
@@ -3451,18 +3201,19 @@ mod tests {
         let v = resolve_visual(&ent(ET_PLAYER, 4, 0), &clients, &cs, p);
         assert_eq!(
             v,
-            EntityVisual::Player {
+            EntityVisual::Player(BodyModels {
                 body: "playerbody_american_airborne".into(),
                 attachments: vec![
                     ("basehead2".into(), None),
                     ("USAirborneHelmet".into(), Some("tag_helmet".into())),
                 ],
-            }
+                weapon: None,
+            })
         );
         // Corpses resolve through the same clientState.
         assert!(matches!(
             resolve_visual(&ent(ET_CORPSE, 4, 0), &clients, &cs, p),
-            EntityVisual::Player { .. }
+            EntityVisual::Player(_)
         ));
         // Unknown client -> nothing (never a fallback body).
         assert_eq!(
@@ -3571,82 +3322,32 @@ mod tests {
         assert_eq!(resolve_visual(&hidden, &none, &cs, p), EntityVisual::None);
     }
 
+    /// `handles` stays parallel to the skeleton's models.
     #[test]
-    fn assembly_key_is_stable_and_tag_sensitive() {
-        let a = AssemblyCache::key("body", &[("head".into(), None)]);
-        let b = AssemblyCache::key("body", &[("head".into(), None)]);
-        let c = AssemblyCache::key("body", &[("head".into(), Some("tag_x".into()))]);
-        assert_eq!(a, b);
-        assert_ne!(a, c);
-    }
-
-    #[test]
-    fn weapon_name_for_index_resolves_1_based_cs7() {
-        let weapons = split_weapon_list("knife_mp kar98k_mp mp40_mp");
-        assert_eq!(weapon_name_for_index(&weapons, 0), None); // 0 = no weapon
-        assert_eq!(weapon_name_for_index(&weapons, -1), None);
-        assert_eq!(weapon_name_for_index(&weapons, 2), Some("kar98k_mp"));
-        assert_eq!(weapon_name_for_index(&weapons, 99), None); // out of range
-    }
-
-    #[test]
-    fn assembly_key_differs_by_weapon() {
-        let gear = [("helmet".into(), Some("tag_helmet".into()))];
-        let key_of = |weapon: Option<&str>| {
-            let mut attachments = gear.to_vec();
-            if let Some(w) = weapon {
-                attachments.push((w.into(), Some("tag_weapon_right".into())));
-            }
-            AssemblyCache::key("body", &attachments)
+    fn an_assembly_leaves_out_a_failed_attachment_and_needs_its_body() {
+        let models = BodyModels {
+            body: "body".into(),
+            attachments: vec![("head".into(), None), ("helmet".into(), None)],
+            weapon: Some("gun".into()),
         };
-        let none = key_of(None);
-        let kar98 = key_of(Some("weapon_kar98"));
-        let mp40 = key_of(Some("weapon_mp40"));
-        assert_ne!(none, kar98);
-        assert_ne!(kar98, mp40);
-    }
-
-    /// No real GPU upload; `ModelHandle`'s index is `pub(crate)` so tests can build one.
-    fn fake_part() -> (Rc<Model>, ModelHandle) {
-        let m = Model::rig("x", vec![]);
-        (Rc::new(m), ModelHandle::first_map(0))
-    }
-
-    #[test]
-    fn pending_assembly_loads_one_part_at_a_time() {
-        let mut pending = PendingAssembly::new(
-            "body".into(),
-            vec![("head".into(), None), ("helmet".into(), None)],
-            0,
-        );
-        assert!(!pending.is_complete());
-        assert!(matches!(pending.next_part(), NextPart::Body));
-
-        pending.body_part = Some(Some(fake_part())); // tick: body attempted (succeeded)
-        assert!(!pending.is_complete());
-        assert!(matches!(pending.next_part(), NextPart::Attachment(0)));
-
-        pending.attachment_parts[0] = Some(None); // tick: attachment 0 attempted (failed)
-        assert!(!pending.is_complete());
-        assert!(matches!(pending.next_part(), NextPart::Attachment(1)));
-
-        let (model, handle) = fake_part();
-        pending.attachment_parts[1] = Some(Some((model, None, handle))); // tick: attachment 1 attempted
-        assert!(pending.is_complete());
-        assert!(matches!(pending.next_part(), NextPart::Done));
-    }
-
-    #[test]
-    fn pending_assembly_stops_at_a_failed_body() {
-        let mut pending = PendingAssembly::new(
-            "body".into(),
-            vec![("head".into(), None), ("helmet".into(), None)],
-            0,
-        );
-        pending.body_part = Some(None); // body attempted and failed
-        assert!(pending.is_complete());
-        assert!(matches!(pending.next_part(), NextPart::Done));
-        assert!(pending.attachment_parts.iter().all(Option::is_none));
+        let part = |slot| {
+            Some((
+                Rc::new(Model::rig("x", vec![])),
+                ModelHandle::first_map(slot),
+            ))
+        };
+        let mut parts: PartCache = [
+            ("body", part(0)),
+            ("head", None),
+            ("helmet", part(2)),
+            ("gun", part(3)),
+        ]
+        .map(|(name, part)| (name.to_string(), part))
+        .into();
+        let assembly = assemble(&models, &parts).expect("a failed head");
+        assert_eq!(assembly.handles, [0, 2, 3].map(ModelHandle::first_map));
+        parts.insert("body".into(), None);
+        assert!(assemble(&models, &parts).is_none(), "a failed body");
     }
 
     /// 0x300058f0.
@@ -3725,7 +3426,7 @@ mod tests {
                         else {
                             continue;
                         };
-                        let skel = skels.entry(model.clone()).or_insert_with(|| {
+                        let skel = skels.entry(model.to_string()).or_insert_with(|| {
                             Skeleton::build(&[&model::load(&fs, &model).expect("the vehicle")])
                         });
                         let v3 = |k: &str| {
@@ -3745,7 +3446,7 @@ mod tests {
                         let fields = VehicleFields::read(ve, p);
                         let v = VehicleFrame::posed(
                             skel,
-                            model,
+                            model.into_owned(),
                             (vv3("pos.trBase"), vv3("apos.trBase")),
                             (&fields, &fields, 0.0),
                             |_| {},

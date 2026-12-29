@@ -11,7 +11,7 @@ use vcod_common::{bsp, mesh};
 
 use crate::camera::FlyCamera;
 use crate::cod2_client::PendingLevel;
-use crate::play::cod2::{Cod2Session, ConnectOpts, Join};
+use crate::play::cod2::{Cod2Session, ConnectOpts, Fetched, Join};
 use crate::renderer::OutdoorSource;
 use crate::{App, Mode, World, version_tag};
 
@@ -27,6 +27,11 @@ impl App {
     /// Any game up ends first; the handshake runs off the main thread until
     /// [`Self::poll_cod2_connect`] sees it through.
     pub(crate) fn connect_cod2(&mut self, addr: String) {
+        self.connect_cod2_with(addr, Default::default());
+    }
+
+    /// [`Self::connect_cod2`] with what a rejoin takes over.
+    fn connect_cod2_with(&mut self, addr: String, got: Fetched) {
         if self.in_game() || self.session.busy() {
             self.leave_cod2();
             self.shell.connection_ended();
@@ -34,17 +39,22 @@ impl App {
             self.mode = Mode::Idle;
         }
         vcod_common::laps::begin_load(format!("cod2 connect {addr}"));
-        self.start_cod2_connect(addr);
+        self.start_cod2_connect_with(addr, got);
     }
 
     /// With no game up; a start-up `--connect` keeps the load profile the process start began.
     pub(crate) fn start_cod2_connect(&mut self, addr: String) {
+        self.start_cod2_connect_with(addr, Default::default());
+    }
+
+    fn start_cod2_connect_with(&mut self, addr: String, got: Fetched) {
         log::info!("connecting to {addr}");
         if let Some(c) = self.session.cod2_mut() {
             c.connecting = Some(Cod2Session::connect_in_background(
                 &addr,
                 connect_opts(&self.shell, &self.home),
                 CONNECT_TIMEOUT,
+                got,
             ));
         }
         self.ui.close_all();
@@ -150,6 +160,13 @@ impl App {
     /// Before the frame: a server drop ends the game with its reason, and a gamestate for another
     /// map queues it. A queued map loads once a frame has said so.
     pub(crate) fn cod2_level(&mut self) -> Result<()> {
+        let rejoin = self
+            .session
+            .cod2_mut()
+            .and_then(|c| c.session.as_deref_mut()?.take_rejoin());
+        if let (Some(got), Some(addr)) = (rejoin, self.connect_addr.clone()) {
+            self.connect_cod2_with(addr, got);
+        }
         if let Some(map) = self.session.take_level_change()? {
             vcod_common::laps::begin_load(format!("cod2 map change {map}"));
             self.queue_cod2_level(map, None);
@@ -333,15 +350,15 @@ fn download_line(p: &vcod_cod2::net::download::Progress, loc: impl Fn(&str) -> S
             loc("EXE_MEGABYTE")
         ),
     };
-    let mut name = p.remote.clone();
-    if let Some(pct) = (p.got * 100).checked_div(p.size) {
+    let mut name = p.file.clone();
+    if let Some(pct) = (p.bytes * 100).checked_div(p.total) {
         name = format!("{name} ({pct}%)");
     }
-    let copied = match p.size {
-        0 => format!("({} {})", size(p.got), loc("EXE_COPIED")),
+    let copied = match p.total {
+        0 => format!("({} {})", size(p.bytes), loc("EXE_COPIED")),
         n => format!(
             "({} {} {} {})",
-            size(p.got),
+            size(p.bytes),
             loc("EXE_OF"),
             size(n),
             loc("EXE_COPIED")
@@ -390,9 +407,9 @@ mod tests {
     #[test]
     fn the_download_line_reads_as_retails() {
         let p = vcod_cod2::net::download::Progress {
-            remote: "main/z_dltest.iwd".into(),
-            got: 3 << 20,
-            size: 12 << 20,
+            file: "main/z_dltest.iwd".into(),
+            bytes: 3 << 20,
+            total: 12 << 20,
         };
         let en = |k: &str| {
             match k {
@@ -410,9 +427,9 @@ mod tests {
             "Downloading: main/z_dltest.iwd (25%)  (3.00 MB of 12.00 MB copied)"
         );
         let early = vcod_cod2::net::download::Progress {
-            remote: "main/z.iwd".into(),
-            got: 512,
-            size: 0,
+            file: "main/z.iwd".into(),
+            bytes: 512,
+            total: 0,
         };
         assert_eq!(
             download_line(&early, en),

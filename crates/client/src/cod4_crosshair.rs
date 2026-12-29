@@ -404,17 +404,8 @@ impl Canvas<'_> {
         let (left, w) = self.sp.axis(0, x, size, 2);
         let (top, h) = self.sp.axis(1, y, size, 2);
         let mid = [left + 0.5 * w, top + 0.5 * h];
-        let (sin, cos) = turn.to_radians().sin_cos();
-        let at = |sx: f32, sy: f32| {
-            let (dx, dy) = (sx * 0.5 * w, sy * 0.5 * h);
-            [mid[0] + dx * cos - dy * sin, mid[1] + dx * sin + dy * cos]
-        };
-        self.quads.push(HudQuad {
-            verts: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
-            uvs: HudQuad::UNIT_UVS,
-            rgba,
-            texture: img.into(),
-        });
+        let quad = HudQuad::turned(mid, [w, h], turn.to_radians(), rgba, img);
+        self.quads.push(quad);
     }
 
     /// cod4-hud.md 17, "ADS overlay": mirrored into four quarters when it fits a quarter of the

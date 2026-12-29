@@ -9,7 +9,7 @@ use glam::Vec3;
 
 use crate::fx::registry::*;
 use vcod_common::net::events::GameEvent;
-use vcod_common::weapon::WeaponSounds;
+use vcod_common::weapon::{WeaponDef, WeaponSounds};
 
 /// The map ambient's entity number, so no cue can end it (retail has reserved
 /// stream slots, section 2). Outside 0..1024 and not the `u32::MAX`
@@ -99,8 +99,8 @@ pub struct CueCtx<'a> {
     pub configstrings: &'a [String],
     /// The connection's `CS_SOUNDS` (`Cod1Wire::cs`).
     pub sounds: usize,
-    /// Keyed by 1-based CS7 weapon index; `None` = weapon file failed to load.
-    pub weapon_sounds: &'a HashMap<i32, Option<WeaponSounds>>,
+    /// Configstring 7's weapons, by the events' 1-based index.
+    pub weapons: &'a [Option<WeaponDef>],
     /// `(position, forward)` per entity this frame; the whizby start point.
     pub muzzles: &'a HashMap<u32, (Vec3, Vec3)>,
     /// Bodies with no muzzle tag: `CG_CalcMuzzlePoint`'s stance point
@@ -153,7 +153,7 @@ fn fire_source(ev: &GameEvent, ctx: &CueCtx) -> Source {
 }
 
 fn weapon<'a>(ctx: &'a CueCtx, index: i32) -> Option<&'a WeaponSounds> {
-    ctx.weapon_sounds.get(&index).and_then(Option::as_ref)
+    weapon_at(ctx.weapons, index).map(|d| &d.sounds)
 }
 
 /// `CG_BulletWhizby` (cgame 0x30038dc0, section 6).
@@ -209,7 +209,7 @@ pub fn fires_weapon(event: i32) -> bool {
 pub fn fire_loop<'a>(
     ev: &GameEvent,
     uo: bool,
-    weapon_sounds: &'a HashMap<i32, Option<WeaponSounds>>,
+    weapons: &'a [Option<WeaponDef>],
 ) -> Option<(i32, &'a WeaponSounds)> {
     let mounted = crate::turret::EF_MOUNTED | vcod_common::net::flags::EF_IN_VEHICLE_V22;
     if !uo
@@ -220,7 +220,7 @@ pub fn fire_loop<'a>(
         return None;
     }
     let weapon = fire_weapon(ev);
-    let w = weapon_sounds.get(&weapon)?.as_ref()?;
+    let w = &weapon_at(weapons, weapon)?.sounds;
     w.loop_fire.is_some().then_some((weapon, w))
 }
 
@@ -518,7 +518,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
     use vcod_common::net::protocol::CS_LAYOUT_V1;
 
@@ -542,15 +542,22 @@ mod tests {
 
     static EMPTY_FALLBACKS: std::sync::OnceLock<HashMap<u32, Vec3>> = std::sync::OnceLock::new();
 
+    pub fn armed(sounds: WeaponSounds) -> Option<WeaponDef> {
+        Some(WeaponDef {
+            sounds,
+            ..Default::default()
+        })
+    }
+
     fn ctx<'a>(
         cs: &'a [String],
-        ws: &'a HashMap<i32, Option<WeaponSounds>>,
+        ws: &'a [Option<WeaponDef>],
         mz: &'a HashMap<u32, (Vec3, Vec3)>,
     ) -> CueCtx<'a> {
         CueCtx {
             configstrings: cs,
             sounds: CS_LAYOUT_V1.sounds(),
-            weapon_sounds: ws,
+            weapons: ws,
             muzzles: mz,
             shot_fallbacks: EMPTY_FALLBACKS.get_or_init(HashMap::new),
             listener_pos: Vec3::ZERO,
@@ -568,7 +575,7 @@ mod tests {
     /// Surface 6 is dirt, 2 brick, 22 the csv's `asphault`.
     #[test]
     fn movement_events_play_their_step_land_and_rattle_aliases() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         #[rustfmt::skip]
         let cases: [(i32, bool, &[&str]); 8] = [
             (EV_FOOTSTEP_RUN_BASE + 2, false, &["step_run_brick", "gear_rattle_run"]),
@@ -598,16 +605,13 @@ mod tests {
     }
 
     #[test]
-    fn fire_uses_the_weapon_cache_on_the_shooter() {
+    fn fire_plays_the_weapons_sound_on_the_shooter() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                fire: Some("weap_kar98k_fire".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            fire: Some("weap_kar98k_fire".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let mut e = ev(EV_FIRE_WEAPON);
         e.weapon = 3;
@@ -621,14 +625,11 @@ mod tests {
     #[test]
     fn fire_starts_at_the_shooters_flash_tag() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                fire: Some("weap_mg42_fire".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            fire: Some("weap_mg42_fire".into()),
+            ..Default::default()
+        });
         let flash = Vec3::new(40.0, 20.0, 80.0);
         let mz = HashMap::from([(5, (flash, Vec3::X)), (2, (Vec3::ONE, Vec3::X))]);
         let mut e = ev(EV_FIRE_WEAPON_MG42);
@@ -654,14 +655,11 @@ mod tests {
     #[test]
     fn ps_ring_events_resolve_to_the_ridden_entity_at_the_listener() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                fire: Some("weap_kar98k_fire".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            fire: Some("weap_kar98k_fire".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let mut e = ev(EV_FIRE_WEAPON);
         e.weapon = 3;
@@ -676,8 +674,8 @@ mod tests {
     }
 
     #[test]
-    fn fire_without_a_cached_weapon_yields_nothing() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+    fn fire_of_an_unloaded_weapon_yields_nothing() {
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         let mut e = ev(EV_FIRE_WEAPON);
         e.weapon = 9;
         assert!(resolve(&e, &ctx(&cs, &ws, &mz)).is_empty());
@@ -686,14 +684,11 @@ mod tests {
     #[test]
     fn last_shot_falls_back_to_fire() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                fire: Some("weap_kar98k_fire".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            fire: Some("weap_kar98k_fire".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let mut e = ev(EV_FIRE_WEAPON_LASTSHOT);
         e.weapon = 3;
@@ -701,14 +696,11 @@ mod tests {
             names(&resolve(&e, &ctx(&cs, &ws, &mz))),
             vec!["weap_kar98k_fire"]
         );
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                fire: Some("weap_kar98k_fire".into()),
-                last_shot: Some("weap_kar98k_lastshot".into()),
-                ..Default::default()
-            }),
-        );
+        ws[3] = armed(WeaponSounds {
+            fire: Some("weap_kar98k_fire".into()),
+            last_shot: Some("weap_kar98k_lastshot".into()),
+            ..Default::default()
+        });
         assert_eq!(
             names(&resolve(&e, &ctx(&cs, &ws, &mz))),
             vec!["weap_kar98k_lastshot"]
@@ -718,14 +710,11 @@ mod tests {
     #[test]
     fn quadbarrel_fires_the_same_alias_twice() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            4,
-            Some(WeaponSounds {
-                fire: Some("weap_flak_fire".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[4] = armed(WeaponSounds {
+            fire: Some("weap_flak_fire".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let mut e = ev(EV_FIRE_QUADBARREL_1);
         e.weapon = 4;
@@ -737,7 +726,7 @@ mod tests {
 
     #[test]
     fn raise_falls_back_to_weap_raise_without_a_weapon() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         let mut e = ev(EV_RAISE_WEAPON);
         e.weapon = 3;
         assert_eq!(names(&resolve(&e, &ctx(&cs, &ws, &mz))), vec!["weap_raise"]);
@@ -755,8 +744,8 @@ mod tests {
     #[test]
     fn pickups_map_the_item_index() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(3, Some(WeaponSounds::default()));
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds::default());
         let mz = HashMap::new();
         let mut e = ev(EV_ITEM_PICKUP);
         e.parm = 66;
@@ -796,7 +785,7 @@ mod tests {
     fn sound_alias_reads_cs_524_plus_parm_on_the_entity() {
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 7] = "mp_bomb_plant".to_string();
-        let (ws, mz) = (HashMap::new(), HashMap::new());
+        let (ws, mz) = (vec![], HashMap::new());
         let mut e = ev(EV_SOUND_ALIAS);
         e.parm = 7;
         let cues = resolve(&e, &ctx(&cs, &ws, &mz));
@@ -810,7 +799,7 @@ mod tests {
 
     #[test]
     fn bullet_hits_play_the_surface_alias_at_the_impact() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         let mut e = ev(EV_BULLET_HIT_SMALL);
         e.surf_type = 22;
         let cues = resolve(&e, &ctx(&cs, &ws, &mz));
@@ -827,14 +816,11 @@ mod tests {
     #[test]
     fn grenade_explode_plays_surface_alias_and_weapon_explosion() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            4,
-            Some(WeaponSounds {
-                proj_explosion: Some("grenade_explode".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[4] = armed(WeaponSounds {
+            proj_explosion: Some("grenade_explode".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let mut e = ev(EV_GRENADE_EXPLODE);
         e.weapon = 4;
@@ -864,7 +850,7 @@ mod tests {
 
     #[test]
     fn melee_hit_emits_from_the_victim() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         let mut e = ev(EV_MELEE_HIT);
         e.other_entity_num = 9;
         let cues = resolve(&e, &ctx(&cs, &ws, &mz));
@@ -875,15 +861,12 @@ mod tests {
     #[test]
     fn melee_swipe_picks_its_size_from_rifle_bullet() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                rifle_bullet: true,
-                ..Default::default()
-            }),
-        );
-        ws.insert(4, Some(WeaponSounds::default()));
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            rifle_bullet: true,
+            ..Default::default()
+        });
+        ws[4] = armed(WeaponSounds::default());
         let mz = HashMap::new();
         let mut e = ev(EV_MELEE_SWIPE);
         e.weapon = 3;
@@ -896,7 +879,7 @@ mod tests {
             names(&resolve(&e, &ctx(&cs, &ws, &mz))),
             vec!["melee_swing_small"]
         );
-        e.weapon = 9; // no cache entry
+        e.weapon = 9; // past the list
         assert_eq!(
             names(&resolve(&e, &ctx(&cs, &ws, &mz))),
             vec!["melee_swing_small"]
@@ -906,15 +889,12 @@ mod tests {
     #[test]
     fn no_ammo_respects_clip_only() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                clip_only: true,
-                ..Default::default()
-            }),
-        );
-        ws.insert(4, Some(WeaponSounds::default()));
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            clip_only: true,
+            ..Default::default()
+        });
+        ws[4] = armed(WeaponSounds::default());
         let mz = HashMap::new();
         let mut e = ev(EV_NOAMMO);
         e.weapon = 3;
@@ -928,7 +908,7 @@ mod tests {
 
     #[test]
     fn body_events_play_on_the_entity() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
+        let (cs, ws, mz) = (vec![], vec![], HashMap::new());
         for (id, alias) in [
             (EV_FOLIAGE_SOUND, "movement_foliage"),
             (EV_WATER_TOUCH, "player_water_in"),
@@ -977,7 +957,7 @@ mod tests {
             ("large client hit", EV_BULLET_HIT_CLIENT_LARGE, 7, beside, Flash, &["bullet_large_flesh", "whizby"]),
             ("no muzzle", SMALL, 0, beside, Unknown, &[DIRT]),
         ];
-        let (cs, ws) = (vec![], HashMap::new());
+        let (cs, ws) = (vec![], vec![]);
         for (case, event, surf_type, listener, muzzle, aliases) in cases {
             let mut mz = HashMap::new();
             let mut fallbacks = HashMap::new();
@@ -1009,26 +989,20 @@ mod tests {
     #[test]
     fn uo_events_play_their_aliases() {
         let cs = vec![];
-        let mut ws = HashMap::new();
-        ws.insert(
-            3,
-            Some(WeaponSounds {
-                deploy: Some("weap_mg34_deploy".into()),
-                breakdown: Some("weap_mg34_undeploy".into()),
-                fire: Some("weap_mg34_fire".into()),
-                ammo_type: "lmg".into(),
-                ..Default::default()
-            }),
-        );
-        ws.insert(
-            4,
-            Some(WeaponSounds {
-                ammo_type: "pistol".into(),
-                cloth: true,
-                proj_explosion: Some("shell_boom".into()),
-                ..Default::default()
-            }),
-        );
+        let mut ws = vec![None; 5];
+        ws[3] = armed(WeaponSounds {
+            deploy: Some("weap_mg34_deploy".into()),
+            breakdown: Some("weap_mg34_undeploy".into()),
+            fire: Some("weap_mg34_fire".into()),
+            ammo_type: "lmg".into(),
+            ..Default::default()
+        });
+        ws[4] = armed(WeaponSounds {
+            ammo_type: "pistol".into(),
+            cloth: true,
+            proj_explosion: Some("shell_boom".into()),
+            ..Default::default()
+        });
         let mz = HashMap::new();
         let play = |event: i32, f: &dyn Fn(&mut GameEvent)| {
             let mut e = ev(event);
@@ -1100,16 +1074,11 @@ mod uo_capture_gates {
 
     /// Every cue alias of a capture's events, with how often it played.
     fn aliases(tag: &str, keep: impl Fn(&GameEvent) -> bool) -> HashMap<String, usize> {
-        let sounds: HashMap<i32, Option<WeaponSounds>> = weapons(tag)
-            .into_iter()
-            .enumerate()
-            .map(|(i, d)| (i as i32, d.map(|d| d.sounds)))
-            .collect();
         let none = HashMap::new();
         let ctx = CueCtx {
             configstrings: &[],
             sounds: 0,
-            weapon_sounds: &sounds,
+            weapons: &weapons(tag),
             muzzles: &none,
             shot_fallbacks: &HashMap::new(),
             listener_pos: Vec3::ZERO,

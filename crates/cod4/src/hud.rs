@@ -9,7 +9,7 @@ use crate::assets::Assets;
 use crate::assets::material::Material;
 use crate::assets::ui::Font;
 use crate::assets::weapon::Weapon;
-use crate::install::{Install, STARTUP_ZONES, startup_zones};
+use crate::install::{Install, STARTUP_ZONES, zone_flags};
 use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
@@ -51,11 +51,13 @@ pub const CS_NORTH_YAW: u16 = 822;
 pub const CS_MAP_NAME: u16 = 17;
 pub const CS_GAME_TYPE: u16 = 18;
 
-/// The zones the HUD's assets come from, in load order (the server's
-/// `com_startup` order, cod4-handshake.md 1; iw3mp.exe 0x46cd60 names the
-/// same four for the client's game load); the map's goes last.
+/// The zones the HUD's assets come from (iw3mp.exe 0x46cd60 names the same four for the client's
+/// game load), each over the one before it: by their flags, not in load order (cod4-fastfile.md
+/// 13). The map's goes last.
 pub fn hud_zones() -> impl Iterator<Item = &'static str> {
-    startup_zones(&["ui_mp"])
+    let mut zones = STARTUP_ZONES;
+    zones.sort_by_key(|z| z.1);
+    zones.into_iter().map(|z| z.0).filter(|n| *n != "ui_mp")
 }
 
 /// One row of `b`.
@@ -118,8 +120,8 @@ pub enum Command {
     BoldMessage(String),
     /// `b`: the score list.
     Scores(Scores),
-    /// `d <slot> <text>`: a configstring changed.
-    ConfigString(u16, String),
+    /// `d <slot> ..`, or the last piece `z <slot> ..` of a long one: the slot changed.
+    ConfigString(u16),
     /// `v <name> <value> ...`: server dvars mirrored on the client.
     Dvars(Vec<(String, String)>),
     /// `G`, `H`: team 1's or 2's score.
@@ -150,17 +152,7 @@ impl Command {
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
-            'd' => {
-                let slot = u16::try_from(atoi(&arg(1))).ok()?;
-                // `CL_ConfigstringModified` takes the rest of the line.
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map(|(_, r)| r.trim_start())
-                    .and_then(|r| r.split_once(char::is_whitespace))
-                    .map_or("", |(_, r)| r);
-                Command::ConfigString(slot, rest.to_string())
-            }
+            'd' | 'z' => Command::ConfigString(u16::try_from(atoi(&arg(1))).ok()?),
             'v' => Command::Dvars(
                 args[1..]
                     .chunks(2)
@@ -401,47 +393,6 @@ pub struct KillIcon {
     pub flip: bool,
 }
 
-/// A game message window's `itemDef_s` (`ITEM_TYPE_GAME_MESSAGE_WINDOW`,
-/// 19): its rect in the 640x480 grid and its text.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct MessageWindow {
-    pub x: f32,
-    pub y: f32,
-    pub horz_align: i32,
-    pub vert_align: i32,
-    /// `textAlignMode`: 0 left, 1 centre, 2 right.
-    pub alignment: i32,
-    pub font: i32,
-    pub text_scale: f32,
-    pub text_style: i32,
-    /// `gameMsgWindowIndex`: 0 game messages, 1 bold, 2 subtitles.
-    pub index: i32,
-    /// `gameMsgWindowMode`: 0 lines run down from the rect, 1 up from it.
-    pub mode: i32,
-}
-
-/// `ITEM_TYPE_GAME_MESSAGE_WINDOW`.
-const ITEM_GAME_MESSAGE_WINDOW: i32 = 19;
-
-impl MessageWindow {
-    fn of(raw: &[u8]) -> MessageWindow {
-        let f = |o: usize| f32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
-        let i = |o: usize| i32::from_le_bytes(raw[o..o + 4].try_into().unwrap());
-        MessageWindow {
-            x: f(4),
-            y: f(8),
-            horz_align: i(20),
-            vert_align: i(24),
-            alignment: i(196),
-            font: i(192),
-            text_scale: f(208),
-            text_style: i(212),
-            index: i(216),
-            mode: i(220),
-        }
-    }
-}
-
 /// What the HUD draws with, out of [`HUD_ZONES`] and the map's zone.
 #[derive(Clone, Debug, Default)]
 pub struct HudAssets {
@@ -457,12 +408,6 @@ pub struct HudAssets {
     /// The localized strings by key (`MP_CONNECTED`).
     pub localize: HashMap<String, String>,
     pub kill_icons: HashMap<String, KillIcon>,
-    /// The `gamemessages`, `boldgamemessages` and `subtitles` menus'
-    /// windows, by index.
-    pub windows: HashMap<i32, MessageWindow>,
-    /// The `compass_old` menu's items by name (`minimapBG`, `mini_map`,
-    /// `compassplayer`).
-    pub compass: HashMap<String, MenuRect>,
     /// `mp/rankIconTable.csv`: the icon of rank `r` at prestige `p` is
     /// row `r`'s column `p + 1` (`CL_GetRankIcon`).
     pub rank_icons: HashMap<(i32, i32), String>,
@@ -470,12 +415,7 @@ pub struct HudAssets {
     pub rank_levels: HashMap<i32, String>,
     /// Weapon HUD fields by weapon name (`weaponinfo`'s owner draws).
     pub weapon_hud: HashMap<String, WeaponHud>,
-    /// The `weaponinfo` menu's items by name (`ammoStock`, `weapname`, ..).
-    pub weapon_info: HashMap<String, MenuItem>,
-    /// The `killcam` menu's items in draw order: the letterbox's two bars
-    /// and the `KILLCAM` title (cod4-hud.md 11).
-    pub killcam: Vec<MenuItem>,
-    /// Every menu's script responses by its name, lowercased.
+    /// Every menu by its name, lowercased.
     pub script_menus: HashMap<String, crate::scriptmenu::ScriptMenu>,
     /// The string tables by name, lowercased (`mp/classTable.csv`), for
     /// the menus' `tableLookup`.
@@ -679,29 +619,6 @@ pub fn ammo_slots(list: &[String], defs: &HashMap<String, WeaponHud>) -> Vec<(us
         .collect()
 }
 
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuItem {
-    pub rect: MenuRect,
-    pub owner_draw: i32,
-    pub font: i32,
-    pub text_scale: f32,
-    pub text_style: i32,
-    pub fore_color: [f32; 4],
-    /// `itemDef_s.textAlignMode` (+196): 0 left, 1 centre, 2 right.
-    pub text_align: i32,
-    /// The item's text, else its `textExp`'s first string.
-    pub text: Option<String>,
-}
-
-/// A menu item's rect in the 640x480 grid and its background material.
-#[derive(Clone, Debug, PartialEq)]
-pub struct MenuRect {
-    pub rect: [f32; 4],
-    pub horz_align: i32,
-    pub vert_align: i32,
-    pub background: Option<String>,
-}
-
 pub const COMPASS_MENU: &str = "compass_old";
 /// The ammo counter, weapon name and offhand menu.
 pub const WEAPON_INFO_MENU: &str = "weaponinfo";
@@ -728,18 +645,24 @@ impl HudAssets {
     /// the names 0x46ccb0 sets (cod4-front-end.md 1), then under an `fs_game` its `mod.ff`: the
     /// assets, and the sounds the menus' `play` and `soundName` read.
     pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
-        let mod_zone = install.mod_zone().map(|_| "mod");
-        let zones: Vec<&str> = startup_zones(&[]).chain(mod_zone).collect();
+        let mut zones = STARTUP_ZONES.to_vec();
+        zones.extend(install.mod_zone().map(|_| ("mod", zone_flags::MOD)));
+        let names: Vec<&str> = zones.iter().map(|z| z.0).collect();
         // The code zones, whose aliases hold `mouse_click`, `mouse_over` and `music_mainmenu_mp`,
         // and `ui_mp` (cod4-front-end.md 8).
         let sounds = |name: &str| name == "mod" || STARTUP_ZONES[..3].iter().any(|z| z.0 == name);
-        let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
         let keep = |name: &str| if sounds(name) { Keep::All } else { Keep::None };
-        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, keep)?) {
-            out.add(&assets);
-            if sounds(name) {
-                set.add(&assets);
-            }
+        let walked = walk_zones(install, &names, keep)?;
+        let mut walked: Vec<_> = zones.into_iter().zip(walked).collect();
+        let mut set = SoundSet::default();
+        for (_, a) in walked.iter().filter(|((name, _), _)| sounds(name)) {
+            set.add(a);
+        }
+        // An asset wins by its zone's flags, not by the load order (cod4-fastfile.md 13).
+        walked.sort_by_key(|((_, flags), _)| *flags);
+        let mut out = HudAssets::default();
+        for (_, a) in &walked {
+            out.add(a);
         }
         Ok((out, set))
     }
@@ -870,56 +793,9 @@ impl HudAssets {
             }
         }
         for menu in &a.menus {
+            // A later zone's menu replaces an earlier's whole (cod4-fastfile.md 13).
             let sm = crate::scriptmenu::ScriptMenu::of(menu, a);
             self.script_menus.insert(sm.name.to_ascii_lowercase(), sm);
-            let menu_name = menu.window.name.as_deref();
-            let compass = menu_name == Some(COMPASS_MENU);
-            // A later zone's menu replaces an earlier's whole.
-            match menu_name {
-                Some(KILLCAM_MENU) => self.killcam.clear(),
-                Some(COMPASS_MENU) => self.compass.clear(),
-                Some(WEAPON_INFO_MENU) => self.weapon_info.clear(),
-                _ => {}
-            }
-            for item in menu.items.iter().flatten() {
-                let r = &item.raw;
-                let f = |o: usize| f32::from_le_bytes(r[o..o + 4].try_into().unwrap());
-                let i = |o: usize| i32::from_le_bytes(r[o..o + 4].try_into().unwrap());
-                let rect = MenuRect {
-                    rect: [f(4), f(8), f(12), f(16)],
-                    horz_align: i(20),
-                    vert_align: i(24),
-                    background: item
-                        .window
-                        .background
-                        .map(|m| stub_name(&a.materials[m.index()].name).to_string()),
-                };
-                if compass && let Some(name) = &item.window.name {
-                    self.compass.insert(name.clone(), rect.clone());
-                }
-                let hud_item = || MenuItem {
-                    rect: rect.clone(),
-                    owner_draw: i(64),
-                    font: i(192),
-                    text_scale: f(208),
-                    text_style: i(212),
-                    fore_color: [f(88), f(92), f(96), f(100)],
-                    text_align: i(196),
-                    text: item.text.clone().or_else(|| item.text_exp.first().cloned()),
-                };
-                if menu_name == Some(WEAPON_INFO_MENU)
-                    && let Some(name) = &item.window.name
-                {
-                    self.weapon_info.insert(name.clone(), hud_item());
-                }
-                if menu_name == Some(KILLCAM_MENU) {
-                    self.killcam.push(hud_item());
-                }
-                if item.kind == ITEM_GAME_MESSAGE_WINDOW && item.raw.len() >= 224 {
-                    let w = MessageWindow::of(&item.raw);
-                    self.windows.insert(w.index, w);
-                }
-            }
         }
     }
 
@@ -1019,7 +895,6 @@ mod tests {
                         window: window(n),
                         kind: 0,
                         text: None,
-                        text_exp: Vec::new(),
                         action: None,
                         dvar: None,
                         scripts: ItemScripts::default(),
@@ -1068,10 +943,14 @@ mod tests {
             ..Assets::default()
         };
         hud.add(&modded);
-        assert!(hud.weapon_info.contains_key("weapname"));
-        assert!(!hud.weapon_info.contains_key("ammoStock"));
-        assert!(hud.compass.contains_key("mini_map"));
-        assert!(!hud.compass.contains_key("minimapBG"));
+        let has = |hud: &HudAssets, menu, item| {
+            let layout = hud.script_menus[menu].layout.as_ref();
+            layout.unwrap().item(item).is_some()
+        };
+        assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
+        assert!(!has(&hud, WEAPON_INFO_MENU, "ammoStock"));
+        assert!(has(&hud, COMPASS_MENU, "mini_map"));
+        assert!(!has(&hud, COMPASS_MENU, "minimapBG"));
         // A zone without the menu keeps what the earlier one gave.
         let gametype = crate::assets::misc::RawFile {
             name: "maps/mp/gametypes/tuer.txt".into(),
@@ -1082,7 +961,7 @@ mod tests {
             ..Assets::default()
         });
         assert_eq!(hud.gametypes["tuer"], "T\u{fc}r", "a Latin-1 name");
-        assert!(hud.weapon_info.contains_key("weapname"));
+        assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
     }
 
     #[test]
@@ -1111,10 +990,6 @@ mod tests {
                 team: false,
                 text: "hi".into()
             })
-        );
-        assert_eq!(
-            Command::parse(b"d 1343 mp_spawn_usa"),
-            Some(Command::ConfigString(1343, "mp_spawn_usa".into()))
         );
         assert_eq!(
             Command::parse(b"G 10"),
