@@ -253,7 +253,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: None,
     };
     l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
     let marked = shot(&mut l, at, 1.0, None, "crash_shade_mark");

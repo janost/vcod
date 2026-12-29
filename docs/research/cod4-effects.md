@@ -1786,9 +1786,21 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
 - **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
   polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
-- **No end.** 0x49c750 is handed no life. A mark goes when a new one needs its
-  place among 512, the one drawn longest ago first (0x49b910). VERIFIED (the
-  instructions). vcod fades it out over the element's life, as CoD1 does.
+- **No end.** 0x49c750 is handed no life, and nothing changes a mark's colour
+  after 0x49bdb0. An impact's pieces on the world are one mark. The pools
+  (0x49b5d0) hold 512 marks, 2048 groups of two triangles in one light (0x49b960)
+  and 3072 groups of two points (0x49b9d0). A new mark that finds one of them
+  empty frees whole marks until it fits: the one drawn longest ago (+4), of those
+  the one placed first (+8, 0x49b910). The frame count (0x1114430) goes up before
+  a frame's effects (0x452794); 0x49cf30 writes it to the marks the frame draws,
+  not to one whose sphere the camera culls (0x49d945), and a new mark starts with
+  the frame before (0x49bf09). So the marks out of view go first. A map load and a
+  restart empty the pools. VERIFIED (the instructions).
+- **Too large is none.** 0x625bb0 allows a mark 255 triangles and 765 points after
+  the cut; 0x623f52 and 0x623f69 stop at a polygon of `n` points when fewer than
+  `3n - 6` triangles or `n` points are left, and the mark is not placed
+  (`R_MarkFragments: Too many triangles to mark`). VERIFIED (the instructions,
+  the string).
 - vcod: `MarkPass::bind_lit` binds the world's material on every light of the
   surfaces, for the pipelines the world draws with. It marks no static model and
   no entity.
