@@ -7,7 +7,7 @@
 
 use crate::assets::Assets;
 use crate::assets::material::Material;
-use crate::assets::ui::Font;
+use crate::assets::ui::{ExpEntry, Font};
 use crate::assets::weapon::Weapon;
 use crate::install::Install;
 use crate::map::stub_name;
@@ -896,7 +896,12 @@ impl HudAssets {
                     text_style: i(212),
                     fore_color: [f(88), f(92), f(96), f(100)],
                     text_align: i(196),
-                    text: item.text.clone().or_else(|| item.text_exp.first().cloned()),
+                    text: item.text.clone().or_else(|| {
+                        item.exps.text.iter().find_map(|e| match e {
+                            ExpEntry::Str(t) => Some(t.clone()),
+                            _ => None,
+                        })
+                    }),
                 };
                 if menu_name == Some(WEAPON_INFO_MENU)
                     && let Some(name) = &item.window.name
@@ -1013,7 +1018,6 @@ mod tests {
                         window: window(n),
                         kind: 0,
                         text: None,
-                        text_exp: Vec::new(),
                         action: None,
                         dvar: None,
                         scripts: ItemScripts::default(),
