@@ -9,6 +9,7 @@ use vcod_common::localize::Localized;
 use vcod_common::net::flags::{
     PMF_FOLLOW, PMF_FORCED_FOLLOW, PMF_MAY_CYCLE, PMF_MAY_FREE, PMF_OWN_VIEW,
 };
+use vcod_common::net::protocol::Cod1Wire;
 
 /// Font 0.
 const KEY_SCALE: f32 = 0.208_333_33;
@@ -16,31 +17,19 @@ const NAME_SCALE: f32 = 1.0 / 3.0;
 const KEY_X: f32 = 240.0;
 const KEY_LINE: f32 = 10.0;
 
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub enum Rules {
-    V1,
-    V15,
-    Uo,
-}
-
 /// The cycle pair, the stop line and the first line's baseline. 1.1 goes by the
 /// follow and the view, 1.5 and UO by the permission bits (`pm_flags` in vcod's
 /// layout, `Cod1Wire::pm_flags_to_v1`).
-fn key_lines(rules: Rules, pm_flags: i32) -> Option<(bool, bool, f32)> {
-    match rules {
-        Rules::V1 => (pm_flags & (PMF_FORCED_FOLLOW | PMF_OWN_VIEW) == 0).then_some((
-            true,
-            pm_flags & PMF_FOLLOW != 0,
-            426.0,
-        )),
-        Rules::V15 | Rules::Uo => {
-            let cycle = pm_flags & PMF_MAY_CYCLE != 0
-                || pm_flags & (PMF_FOLLOW | PMF_FORCED_FOLLOW) == PMF_FOLLOW;
-            let stop = pm_flags & PMF_MAY_FREE != 0;
-            let y = if rules == Rules::Uo { 416.0 } else { 426.0 };
-            (cycle || stop).then_some((cycle, stop, y))
-        }
+fn key_lines(p: &Cod1Wire, pm_flags: i32) -> Option<(bool, bool, f32)> {
+    if p.is_v1() {
+        let looks = pm_flags & (PMF_FORCED_FOLLOW | PMF_OWN_VIEW) == 0;
+        return looks.then_some((true, pm_flags & PMF_FOLLOW != 0, 426.0));
     }
+    let cycle =
+        pm_flags & PMF_MAY_CYCLE != 0 || pm_flags & (PMF_FOLLOW | PMF_FORCED_FOLLOW) == PMF_FOLLOW;
+    let stop = pm_flags & PMF_MAY_FREE != 0;
+    let y = if p.is_uo() { 416.0 } else { 426.0 };
+    (cycle || stop).then_some((cycle, stop, y))
 }
 
 /// Text and baseline.
@@ -54,7 +43,7 @@ pub struct Lines {
 /// `?`. An unbound cycle key reads as its command; the stop line, on `toggle
 /// cl_run` else `+speed`, goes when neither is bound.
 pub fn lines(
-    rules: Rules,
+    p: &Cod1Wire,
     pm_flags: i32,
     descriptive: bool,
     name: Option<&str>,
@@ -66,7 +55,7 @@ pub fn lines(
         fmt.replacen("%s", cmd, 1)
     };
     let mut keys = Vec::new();
-    if let Some((cycle, stop, mut y)) = key_lines(rules, pm_flags).filter(|_| descriptive) {
+    if let Some((cycle, stop, mut y)) = key_lines(p, pm_flags).filter(|_| descriptive) {
         if cycle {
             for (key, cmd) in [
                 ("CGAME_FOLLOWNEXTPLAYER", "+attack"),
@@ -83,7 +72,7 @@ pub fn lines(
     }
     let following = (pm_flags & PMF_FOLLOW != 0).then(|| {
         let text = loc.message(&format!("CGAME_FOLLOWING\u{15}: {}", name.unwrap_or("?")));
-        (text, if rules == Rules::Uo { 404.0 } else { 414.0 })
+        (text, if p.is_uo() { 404.0 } else { 414.0 })
     });
     Lines { keys, following }
 }
@@ -109,6 +98,7 @@ pub fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 
     fn loc() -> Localized {
         let mut l = Localized::default();
@@ -129,8 +119,8 @@ mod tests {
         l
     }
 
-    fn texts(rules: Rules, pm_flags: i32, bound: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
-        let Lines { keys, following } = lines(rules, pm_flags, true, Some("Bob"), &loc(), bound);
+    fn texts(p: &Cod1Wire, pm_flags: i32, bound: &dyn Fn(&str) -> Option<String>) -> Vec<String> {
+        let Lines { keys, following } = lines(p, pm_flags, true, Some("Bob"), &loc(), bound);
         keys.into_iter()
             .chain(following)
             .map(|(t, y)| format!("{y} {t}"))
@@ -143,14 +133,14 @@ mod tests {
         let run = |c: &str| (c == "toggle cl_run").then(|| "SHIFT".to_string());
         let mouse = |c: &str| (c == "+attack").then(|| "MOUSE1".to_string());
         assert_eq!(
-            texts(Rules::V1, 0, &mouse),
+            texts(&PROTOCOL_V1, 0, &mouse),
             [
                 "426 - Press [MOUSE1] to follow next player",
                 "436 - Press [+melee] to follow previous player",
             ]
         );
         assert_eq!(
-            texts(Rules::V1, PMF_FOLLOW, &run),
+            texts(&PROTOCOL_V1, PMF_FOLLOW, &run),
             [
                 "426 - Press [+attack] to follow next player",
                 "436 - Press [+melee] to follow previous player",
@@ -159,12 +149,12 @@ mod tests {
             ]
         );
         assert_eq!(
-            texts(Rules::V1, PMF_FOLLOW | PMF_FORCED_FOLLOW, &run),
+            texts(&PROTOCOL_V1, PMF_FOLLOW | PMF_FORCED_FOLLOW, &run),
             ["414 following: Bob"]
         );
-        assert!(texts(Rules::V1, PMF_OWN_VIEW, &run).is_empty());
+        assert!(texts(&PROTOCOL_V1, PMF_OWN_VIEW, &run).is_empty());
         // Neither stop key bound: no stop line.
-        assert_eq!(texts(Rules::V1, PMF_FOLLOW, &|_| None).len(), 3);
+        assert_eq!(texts(&PROTOCOL_V1, PMF_FOLLOW, &|_| None).len(), 3);
     }
 
     /// 1.5 0x30019740, UO 0x3001bd50, 0x3001bda4 and 0x3001bf7d.
@@ -172,13 +162,13 @@ mod tests {
     fn the_1_5_and_uo_key_lines_follow_the_permissions() {
         let run = |c: &str| (c == "+speed").then(|| "SHIFT".to_string());
         let stop = "- Press [SHIFT] to stop following";
-        assert!(texts(Rules::V15, 0, &run).is_empty());
+        assert!(texts(&PROTOCOL_V6, 0, &run).is_empty());
         assert_eq!(
-            texts(Rules::V15, PMF_MAY_FREE, &run),
+            texts(&PROTOCOL_V6, PMF_MAY_FREE, &run),
             [format!("426 {stop}")]
         );
         assert_eq!(
-            texts(Rules::Uo, PMF_FOLLOW | PMF_MAY_FREE, &run),
+            texts(&PROTOCOL_V22, PMF_FOLLOW | PMF_MAY_FREE, &run),
             [
                 "416 - Press [+attack] to follow next player".to_string(),
                 "426 - Press [+melee] to follow previous player".into(),
@@ -186,9 +176,9 @@ mod tests {
                 "404 following: Bob".into(),
             ]
         );
-        assert_eq!(texts(Rules::V15, PMF_MAY_CYCLE, &run).len(), 2);
+        assert_eq!(texts(&PROTOCOL_V6, PMF_MAY_CYCLE, &run).len(), 2);
         assert_eq!(
-            texts(Rules::V15, PMF_FOLLOW | PMF_FORCED_FOLLOW, &run),
+            texts(&PROTOCOL_V6, PMF_FOLLOW | PMF_FORCED_FOLLOW, &run),
             ["414 following: Bob"]
         );
     }

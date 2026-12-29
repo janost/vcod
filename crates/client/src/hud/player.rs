@@ -862,13 +862,7 @@ fn arm_offset(
 /// The images are sized in window pixels; only the arms' travel scales with the
 /// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
 /// Under a scope overlay it fades with the zoom tail.
-fn crosshair(
-    def: &WeaponDef,
-    p: &PlayerView,
-    raising: bool,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
+fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &mut Vec<HudQuad>) {
     let fade = 1.0 - scope::overlay_frac(def, p.ads_frac, raising).unwrap_or(0.0);
     if fade * CROSSHAIR_ALPHA < 0.01 || p.ads_frac >= 1.0 {
         return;
