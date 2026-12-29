@@ -6,12 +6,12 @@
 use super::entities::ModelSpan;
 use super::live::{Live, LiveList, Stamp};
 use super::masks::{
-    CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_TERRAIN, CONTENTS_WATER,
-    NO_ENTITY_CONTENTS, SURF_LADDER,
+    CLIP_BRUSH, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_WATER, NO_ENTITY_CONTENTS, SURF_LADDER,
 };
 use super::walk::TraceInput;
 use super::{BrushPlanes, CollisionWorld, ModelTri, Prim, StaticModels, WorldClip, WorldPatch};
 use crate::bounds::Bounds;
+use crate::contents::CONTENTS_TERRAIN;
 use crate::leafwalk::{Item, LeafWalk};
 use crate::mapworld::{Brush, MapWorld, Partition};
 use crate::net::protocol::ENTITYNUM_WORLD;

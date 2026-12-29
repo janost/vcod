@@ -5,12 +5,11 @@
 
 use super::build::Volume;
 use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule};
-use super::masks::{
-    CONTENTS_NODROP, CONTENTS_WATER, MASK_MISSILE_MOVE, TRACE_MASK_MOVE, TRACE_MASK_SHOT,
-};
+use super::masks::{CONTENTS_NODROP, CONTENTS_WATER, MASK_MISSILE_MOVE, MASK_PLAYERSOLID};
 use super::reach::sweep;
 use super::walk::TraceInput;
 use super::{CollisionWorld, Prim, Pusher, Trace, cm_endpos, sv_trace_endpos};
+use crate::contents::cod1::MASK_SHOT;
 use crate::patch::Arith;
 use glam::Vec3;
 
@@ -252,7 +251,7 @@ impl CollisionWorld {
     /// `trap_Trace` / `trap_TraceCapsule` (`mins == maxs == ZERO` is a ray): never a static model,
     /// which `cod_lnxded` 0x80916f4 traces only on the locational syscall's flag.
     pub fn box_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3) -> Trace {
-        self.trace_with_mask(start, end, mins, maxs, TRACE_MASK_MOVE, false, None)
+        self.trace_with_mask(start, end, mins, maxs, MASK_PLAYERSOLID, false, None)
     }
 
     /// [`Self::box_trace`] under pmove's `tracemask`.
@@ -275,20 +274,20 @@ impl CollisionWorld {
         self.trace_with_mask(start, end, mins, maxs, mask, false, Some(pusher))
     }
 
-    /// Bullet segment, retail's `trap_LocationalTrace`: [`MASK_SHOT`](super::MASK_SHOT) (on a
+    /// Bullet segment, retail's `trap_LocationalTrace`: [`MASK_SHOT`] (on a
     /// world with a clip, its [`WorldClip::shot_mask`](super::WorldClip::shot_mask)) and the static
     /// models.
     pub fn shot_trace(&self, start: Vec3, end: Vec3) -> Trace {
         let mask = self
             .world_clip
             .as_ref()
-            .map_or(TRACE_MASK_SHOT, |c| c.shot_mask());
+            .map_or(MASK_SHOT, |c| c.shot_mask());
         self.trace_with_mask(start, end, Vec3::ZERO, Vec3::ZERO, mask, true, None)
     }
 
     /// Whether [`Self::shot_trace`] reaches `end`: any contact answers, not the nearest.
     pub fn line_clear(&self, start: Vec3, end: Vec3) -> bool {
-        let mask = (self.world_clip.as_ref()).map_or(TRACE_MASK_SHOT, |c| c.shot_mask());
+        let mask = (self.world_clip.as_ref()).map_or(MASK_SHOT, |c| c.shot_mask());
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
         let sw = TraceInput {
             stop: 1.0f32.next_down(),
@@ -320,7 +319,7 @@ impl CollisionWorld {
     pub fn sight_trace(&self, start: Vec3, end: Vec3) -> Trace {
         let shot = self.shot_trace(start, end);
         (self.unclipped.as_ref())
-            .and_then(|p| p.static_trace(start, end, TRACE_MASK_SHOT, shot.fraction))
+            .and_then(|p| p.static_trace(start, end, MASK_SHOT, shot.fraction))
             .unwrap_or(shot)
     }
 
@@ -330,7 +329,7 @@ impl CollisionWorld {
             && self
                 .unclipped
                 .as_ref()
-                .is_none_or(|p| (p.static_trace(start, end, TRACE_MASK_SHOT, 1.0)).is_none())
+                .is_none_or(|p| (p.static_trace(start, end, MASK_SHOT, 1.0)).is_none())
     }
 
     /// A point segment with any mask, with or without the static models:

@@ -3,8 +3,9 @@
 
 use crate::stock::{MAPS, load, spawns};
 use glam::Vec3;
-use vcod_cod2::collision::{MASK_PLAYERSOLID, MASK_SHOT};
+use vcod_cod2::collision::MASK_PLAYERSOLID;
 use vcod_cod2::d3dbsp::D3dBsp;
+use vcod_common::contents::cod2::MASK_SHOT;
 use vcod_common::testing;
 
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);

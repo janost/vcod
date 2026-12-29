@@ -1487,7 +1487,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 fx::client_bullet::RoundTrace {
                     fraction: t.fraction,
@@ -1901,7 +1901,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, w.entity_num(&t))
             };

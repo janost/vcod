@@ -807,8 +807,8 @@ mod tests {
     #[test]
     fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_cod4_bots_sight() {
         use glam::Vec3;
-        use vcod_cod4::collision::MASK_SHOT;
         use vcod_common::clipmap::ClipTrace;
+        use vcod_common::contents::cod4::MASK_SHOT;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };

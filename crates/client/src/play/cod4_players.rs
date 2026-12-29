@@ -720,8 +720,15 @@ fn bone_worlds(
     if let Some(place) = place {
         let fraction = world.map_or(1.0, |(w, n)| {
             let (start, end) = place.trace;
-            w.trace_client(start, end, Vec3::ZERO, Vec3::ZERO, n, PLACE_MASK)
-                .fraction
+            w.trace_client(
+                start,
+                end,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                n,
+                vcod_cod4::pmove::MASK_PLAYERSOLID,
+            )
+            .fraction
         });
         frame.origin = place.traced(fraction);
         frame.angles = place.angles;
@@ -844,9 +851,6 @@ fn cone_planes(rays: &[Vec3]) -> Vec<Vec3> {
     }
     planes
 }
-
-/// The point trace's mask under a placed gunner (`iw3mp.exe` 0x4452a9).
-const PLACE_MASK: u32 = 0x281_0011;
 
 /// `CG_PlayerTurretPositionAndBlend` in the client's arithmetic
 /// ([`vcod_cod4::gunner_place::place_client`]). `tag_weapon` comes off the gun's skeleton built

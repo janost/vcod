@@ -1,5 +1,6 @@
 use super::*;
 use super::{build::*, clip::*, entities::*, masks::*, walk::*};
+use crate::contents::cod1::{MASK_BLAST, MASK_SHOT};
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
 
 const KEPT: TraceBuild = TraceBuild::server(Arith::Kept);
@@ -22,7 +23,7 @@ impl WorldClip for SkySlab {
         0
     }
     fn shot_mask(&self) -> u32 {
-        crate::clipmap::MASK_SHOT
+        crate::contents::cod2::MASK_SHOT
     }
     fn has_ladder(&self) -> bool {
         false
@@ -1531,7 +1532,7 @@ fn model_instances_clip_where_their_entities_stand() {
             Vec3::new(450.0, 0.0, 32.0),
             Vec3::ZERO,
             Vec3::ZERO,
-            TRACE_MASK_MOVE,
+            MASK_PLAYERSOLID,
             false,
             skip,
         );
@@ -1659,7 +1660,7 @@ fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
         start - Vec3::Z * 0.5,
         mins,
         maxs,
-        TRACE_MASK_MOVE,
+        MASK_PLAYERSOLID,
         false,
         None,
     );
@@ -1678,7 +1679,7 @@ fn an_unlinked_model_instance_clips_again_once_relinked() {
             Vec3::new(450.0, 0.0, 32.0),
             Vec3::ZERO,
             Vec3::ZERO,
-            TRACE_MASK_MOVE,
+            MASK_PLAYERSOLID,
             false,
             None,
         );

@@ -2104,8 +2104,8 @@ mod tests {
     /// (cod2-combat.md 9.3).
     #[test]
     fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_bots_sight() {
-        use vcod_common::clipmap::MASK_SHOT;
         use vcod_common::collision::CollisionWorld;
+        use vcod_common::contents::cod2::MASK_SHOT;
         use vcod_common::patch::{Arith, TraceBuild};
         let Some(mut rig) = Cod2Rig::start("mp_toujane", "dm", 2, true) else {
             return;

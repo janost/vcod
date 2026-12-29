@@ -147,7 +147,7 @@ impl FlameProbe {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    crate::fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, mw.entity_num(&t))
             }

@@ -565,7 +565,7 @@ impl vcod_common::collision::WorldClip for Bush {
     }
 
     fn shot_mask(&self) -> u32 {
-        vcod_common::clipmap::MASK_SHOT
+        vcod_common::contents::cod2::MASK_SHOT
     }
 
     fn has_ladder(&self) -> bool {

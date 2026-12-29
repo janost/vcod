@@ -491,7 +491,7 @@ pub(crate) fn bullet_trace_passed(
     args: &[Value],
 ) -> Ret {
     let (start, end, characters, ignore) = trace_args(cx, args)?;
-    let mask = clipmap::MASK_SHOT & !clipmap::CONTENTS_BODY;
+    let mask = vcod_common::contents::cod2::MASK_SHOT & !clipmap::CONTENTS_BODY;
     let passed = crate::game::cod2_blast::trace_passed(host, cx, start, end, mask, ignore)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(passed)))
@@ -510,7 +510,7 @@ pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, mask: u32) ->
 /// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
 /// `G_SightTrace`. vcod's server holds no smoke for its `SV_FX_GetVisibility`.
 fn sight_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
+    const MASK: u32 = vcod_common::contents::MASK_SIGHT & !clipmap::CONTENTS_BODY;
     let (start, end, characters, ignore) = trace_args(cx, args)?;
     let sees = sight_clear(host, start, end, MASK)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
