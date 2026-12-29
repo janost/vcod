@@ -1078,8 +1078,13 @@ mod tests {
 
     #[test]
     fn rejects_a_truncated_cells_lump() {
-        let cells =
-            |len: usize| build_bsp(&[(LUMP_MODELS, &[0u8; 48]), (LUMP_CELLS, &vec![0u8; len])]);
+        let cells = |len: usize| {
+            build_bsp(&[
+                (LUMP_MODELS, &[0u8; 48]),
+                (LUMP_AABB_NODES, &[0u8; 12]),
+                (LUMP_CELLS, &vec![0u8; len]),
+            ])
+        };
         assert!(parse(&cells(52)).is_ok());
         let err = parse(&cells(51)).unwrap_err().to_string();
         assert!(err.contains("cells"), "{err}");
@@ -1095,6 +1100,7 @@ mod tests {
             build_bsp(&[
                 (LUMP_MODELS, &[0u8; 48]),
                 (LUMP_PLANES, &[0u8; 16]),
+                (LUMP_AABB_NODES, &[0u8; 12]),
                 (LUMP_CELLS, &[0u8; 52]),
                 (LUMP_PORTAL_VERTS, &[0u8; 4 * 12]),
                 (LUMP_PORTALS, &words),
