@@ -600,7 +600,6 @@ pub fn sync_mean(children: &[(f32, f32)]) -> f32 {
 mod tests {
     use super::*;
 
-    /// cod11-turrets.md 13.9.
     fn mount(
         legs_anim: i32,
         tag_weapon: (Vec3, Quat),
@@ -619,6 +618,7 @@ mod tests {
         }
     }
 
+    /// cod11-turrets.md 13.9.
     #[test]
     fn the_gunner_tree_carries_the_weights_one_frame() {
         let placed =
