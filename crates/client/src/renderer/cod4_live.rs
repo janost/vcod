@@ -238,6 +238,34 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
     );
     eprintln!("the gun in the shade, sm_enable 1 and 0: {gun:?}, at a wall {seen:?}");
     assert!(gun[0] * 10 < gun[1] * 9, "sm_enable 1 and 0: {gun:?}");
+
+    // cod4-effects.md 21: a hole in metal, silver in its image, on a wall in the shade
+    let at = (SHADE, 57.0, 0.0);
+    let (fwd, _, _) = crate::camera::basis(57f32.to_radians(), 0.0);
+    let to = SHADE + fwd * 4000.0;
+    let hit = world.clip.trace(SHADE, to, Vec3::ZERO, Vec3::ZERO, 1);
+    let bare = shot(&mut l, at, 1.0, None, "crash_shade");
+    let hole = crate::marks::MarkRequest {
+        shader: "wc/gfx_impact_metal02".into(),
+        origin: SHADE + (to - SHADE) * hit.fraction,
+        dir: hit.normal,
+        orientation: 0.0,
+        rgba: [1.0; 4],
+        alpha_fade: true,
+        radius: 8.0,
+        life_ms: 8000,
+    };
+    l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
+    let marked = shot(&mut l, at, 1.0, None, "crash_shade_mark");
+    let (n, _) = diff(&bare, &marked);
+    let of = |f: &[u8]| -> u64 {
+        let under = f.chunks(4).zip(bare.chunks(4).zip(marked.chunks(4)));
+        let under = under.filter(|(_, (a, b))| a != b);
+        brightness(&under.flat_map(|(p, _)| p.to_vec()).collect::<Vec<_>>())
+    };
+    let (wall, mark) = (of(&bare), of(&marked));
+    eprintln!("a hole in the shade: {n} pixels, {wall} before and {mark} after");
+    assert!(n > 50 && mark < wall * 2, "{n} pixels, {wall} to {mark}");
 }
 
 /// Summed absolute differences between neighbouring pixels' brightness,

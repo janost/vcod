@@ -3,12 +3,12 @@
 //! piece as a pooled mark that `CG_AddMarks` (0x300238f0) fades.
 //! docs/research/cod11-events-and-fx.md section 9.
 
-use std::collections::VecDeque;
+use std::collections::{BTreeSet, VecDeque};
 use std::ops::Range;
 
 use glam::Vec3;
 use vcod_common::contents::SURF_NOMARKS;
-use vcod_common::mapworld::MapWorld;
+use vcod_common::mapworld::{MapWorld, NO_LIGHTMAP};
 
 /// The cgame's mark pool (0x30023440 links 0x400 entries of 0x174 bytes).
 pub const MAX_MARKS: usize = 1024;
@@ -47,21 +47,39 @@ pub struct MarkRequest {
     pub life_ms: i32,
 }
 
+/// What lights a surface and the marks on it.
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub struct SurfaceLight {
+    pub lightmap: u16,
+    /// CoD4's, `MapWorld::soup_probes` and `soup_lights`; 0 elsewhere.
+    pub probe: u8,
+    pub primary: u8,
+}
+
+impl SurfaceLight {
+    pub const NONE: SurfaceLight = SurfaceLight {
+        lightmap: NO_LIGHTMAP,
+        probe: 0,
+        primary: 0,
+    };
+}
+
 /// A clipped point: position, the mark's own texture coordinates and the
-/// surface's lightmap coordinates.
+/// surface's lightmap coordinates and normal.
 #[derive(Copy, Clone, Debug, PartialEq)]
 pub struct MarkVert {
     pub pos: [f32; 3],
     pub st: [f32; 2],
     pub lm: [f32; 2],
+    pub normal: [f32; 3],
 }
 
 /// One clipped triangle, `R_MarkFragments`' `markFragment_t` with the
-/// lightmap of the surface it came from (the renderer picks the shader's
+/// light of the surface it came from (the renderer picks the shader's
 /// lightmapped copy per fragment, 0x4e9369).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Fragment {
-    pub lightmap: u16,
+    pub light: SurfaceLight,
     pub verts: Vec<MarkVert>,
 }
 
@@ -69,10 +87,11 @@ pub struct Fragment {
 struct ClipVert {
     pos: Vec3,
     lm: [f32; 2],
+    normal: Vec3,
 }
 
 struct MarkSurface {
-    lightmap: u16,
+    light: SurfaceLight,
     mins: Vec3,
     maxs: Vec3,
     tris: Range<usize>,
@@ -124,7 +143,8 @@ impl MarkWorld {
         let world_soups = bsp.models.first().map_or(0..bsp.soups.len(), |m| {
             m.first_soup as usize..(m.first_soup + m.num_soups) as usize
         });
-        for soup in bsp.soups.get(world_soups).unwrap_or_default() {
+        let soups = bsp.soups.get(world_soups.clone()).unwrap_or_default();
+        for (si, soup) in world_soups.zip(soups) {
             let flags = bsp
                 .materials
                 .get(soup.material as usize)
@@ -150,6 +170,7 @@ impl MarkWorld {
                 let cv = [0, 1, 2].map(|k| ClipVert {
                     pos: Vec3::from_array(v[k].pos),
                     lm: v[k].lm_uv,
+                    normal: Vec3::from_array(v[k].normal),
                 });
                 for c in &cv {
                     mins = mins.min(c.pos);
@@ -159,7 +180,11 @@ impl MarkWorld {
             }
             if out.tris.len() > first {
                 out.surfaces.push(MarkSurface {
-                    lightmap: soup.lightmap,
+                    light: SurfaceLight {
+                        lightmap: soup.lightmap,
+                        probe: bsp.soup_probes.get(si).copied().unwrap_or(0),
+                        primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
+                    },
                     mins,
                     maxs,
                     tris: first..out.tris.len(),
@@ -168,6 +193,11 @@ impl MarkWorld {
             }
         }
         MarkWorld::new(out.surfaces, out.tris)
+    }
+
+    /// The lights of its surfaces, each once.
+    pub fn lights(&self) -> BTreeSet<SurfaceLight> {
+        self.surfaces.iter().map(|s| s.light).collect()
     }
 }
 
@@ -271,6 +301,7 @@ fn chop(input: &[ClipVert], normal: Vec3, dist: f32, out: &mut Vec<ClipVert>) {
                 p1.lm[0] + (p2.lm[0] - p1.lm[0]) * d,
                 p1.lm[1] + (p2.lm[1] - p1.lm[1]) * d,
             ],
+            normal: p1.normal + (p2.normal - p1.normal) * d,
         });
     }
 }
@@ -351,7 +382,7 @@ pub fn mark_fragments(
             }
             used_points += a.len();
             out.push(Fragment {
-                lightmap: surf.lightmap,
+                light: surf.light,
                 verts: a
                     .iter()
                     .map(|c| {
@@ -363,6 +394,7 @@ pub fn mark_fragments(
                                 d.dot(axis[2]) * st_scale + 0.5,
                             ],
                             lm: c.lm,
+                            normal: c.normal.to_array(),
                         }
                     })
                     .collect(),
@@ -381,9 +413,11 @@ pub struct Mark {
     pub time_ms: i32,
     pub life_ms: i32,
     pub shader: String,
-    pub lightmap: u16,
+    pub light: SurfaceLight,
     pub alpha_fade: bool,
     pub color: [f32; 4],
+    /// The way the image's s and t run on the surface.
+    pub axes: [[f32; 3]; 2],
     pub verts: Vec<MarkVert>,
 }
 
@@ -437,9 +471,10 @@ pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
                 time_ms: now_ms,
                 life_ms,
                 shader: req.shader.clone(),
-                lightmap: frag.lightmap,
+                light: frag.light,
                 alpha_fade: req.alpha_fade,
                 color: req.rgba,
+                axes: [axis[1], axis[2]].map(|a| a.to_array()),
                 verts: frag.verts,
             }
         })
@@ -514,6 +549,7 @@ pub(crate) mod tests {
         let c = |x: f32, y: f32| ClipVert {
             pos: Vec3::new(x, y, 0.0),
             lm: [(x + 64.0) / 128.0, (y + 64.0) / 128.0],
+            normal: Vec3::Z,
         };
         let (a, b, cc, d) = (
             c(-64.0, -64.0),
@@ -525,7 +561,10 @@ pub(crate) mod tests {
         let tris = vec![[a, d, cc], [a, cc, b]];
         MarkWorld::new(
             vec![MarkSurface {
-                lightmap: 3,
+                light: SurfaceLight {
+                    lightmap: 3,
+                    ..SurfaceLight::NONE
+                },
                 mins: Vec3::new(-64.0, -64.0, 0.0),
                 maxs: Vec3::new(64.0, 64.0, 0.0),
                 tris: 0..2,
@@ -578,7 +617,7 @@ pub(crate) mod tests {
         let total: f32 = frags.iter().map(|f| area(&f.verts)).sum();
         assert!((total - 64.0).abs() < 1e-3, "area {total}");
         for f in &frags {
-            assert_eq!(f.lightmap, 3);
+            assert_eq!(f.light.lightmap, 3);
             for v in &f.verts {
                 assert!(v.st.iter().all(|&s| (-1e-4..=1.0 + 1e-4).contains(&s)));
                 assert!(v.pos[2].abs() < 1e-6);
@@ -618,14 +657,17 @@ pub(crate) mod tests {
             ClipVert {
                 pos: Vec3::new(0.0, 0.0, 0.0),
                 lm: [0.0, 0.0],
+                normal: Vec3::Z,
             },
             ClipVert {
                 pos: Vec3::new(10.0, 0.0, 0.0),
                 lm: [1.0, 0.0],
+                normal: Vec3::Z,
             },
             ClipVert {
                 pos: Vec3::new(0.0, 10.0, 0.0),
                 lm: [0.0, 1.0],
+                normal: Vec3::Z,
             },
         ];
         let mut out = Vec::new();
@@ -736,7 +778,7 @@ pub(crate) mod tests {
                 let got = place(&all, &req, 0);
                 assert_eq!(got.len(), place(&wide, &req, 0).len());
                 for (a, b) in got.iter().zip(place(&wide, &req, 0)) {
-                    assert!(a.verts == b.verts && a.lightmap == b.lightmap);
+                    assert!(a.verts == b.verts && a.light == b.light);
                 }
                 frags += got.len();
             }

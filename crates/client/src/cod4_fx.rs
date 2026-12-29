@@ -344,7 +344,8 @@ pub fn primitive(
     let grid = (1u32 << at.row_bits.min(8), 1u32 << at.col_bits.min(8));
     for v in &e.visuals {
         match v {
-            FxVisual::Material(Some(id)) | FxVisual::Mark([Some(id), _]) => p
+            // a mark on the world takes the second (cod4-effects.md 21)
+            FxVisual::Material(Some(id)) | FxVisual::Mark([_, Some(id)]) => p
                 .materials
                 .push(stub_name(&a.materials[id.index()].name).to_string()),
             FxVisual::Model(Some(id)) => {

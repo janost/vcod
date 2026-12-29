@@ -936,8 +936,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
 - An impact effect's decal element marks the wall. The kill shooter's
-  30 own shots each place a mark (`mc/gfx_impact_concrete01..03`,
-  `mc/gfx_impact_plaster01`) that lands on the map's mark world, its
+  30 own shots each place a mark (`wc/gfx_impact_concrete01..03`,
+  `wc/gfx_impact_plaster01`, section 21) that lands on the map's mark world, its
   material in the map's material list, and 14 draw a tracer. VERIFIED
   (the gate `play::cod4::tests::capture_bullets::own_shots_strike_mark_and_trace`).
 - The impact table's surface-0 (`default`) column is empty for every
@@ -1709,3 +1709,30 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   where retail draws it was not read. CoD1 and CoD2 order in their own ways.
 - What it changed: a grenade's and a car's fireball stay white-hot over the smoke
   they start, as in retail's pictures of crash_blasts.
+
+## 21. The impact marks
+
+- **Two materials.** A decal element's visual is a pair, `mc/<name>` (a model
+  set, gameFlags 0x10) then `wc/<name>` (a world set, 0x12): all 38 pairs of
+  `common_mp`. VERIFIED (the zone). 0x49c880 (element type 9, 0x4a267f) picks a
+  pair, and 0x49c750 marks the world with the second (0x49c82b), then static
+  models and entities with the first (0x49c868). `fx_marks`, `fx_marks_smodels`
+  and `fx_marks_ents` (0x499545, 0x499587, 0x4995c9) register 1. VERIFIED (the
+  instructions).
+- **The light is the surface's.** 0x623e10 copies the surface's lightmap, probe
+  and primary light (`GfxSurface` +0x14, +0x15, +0x16) into the mark's context,
+  and 0x61a670 puts them into the draw-surf key, as a world surface's
+  (cod4-world.md 12.1), under technique 7. VERIFIED (the instructions). So a hole
+  is lit as the wall around it: by its lightmap, its probe, its sun, spot or omni
+  light and their shadows, and by the hole's own normal and specular maps.
+- **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
+  normal, cut by the mark's square; the mark's one axis as the tangent, a
+  binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
+- **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
+  polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
+- **No end.** 0x49c750 is handed no life. A mark goes when a new one needs its
+  place among 512, the one drawn longest ago first (0x49b910). VERIFIED (the
+  instructions). vcod fades it out over the element's life, as CoD1 does.
+- vcod: `MarkPass::bind_lit` binds the world's material on every light of the
+  surfaces, for the pipelines the world draws with. It marks no static model and
+  no entity.

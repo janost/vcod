@@ -638,6 +638,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                     })
                 })
                 .collect(),
+            mark_materials: map.mark_materials.clone(),
             spot_casters: map
                 .shadow_geom
                 .iter()

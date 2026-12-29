@@ -432,6 +432,8 @@ pub struct Map {
     pub surfaces: Vec<Surface>,
     /// The world's list, then any a surface adds, then the static models'.
     pub materials: Vec<MapMaterial>,
+    /// The places in [`Map::materials`] of those impact marks draw with on the world.
+    pub mark_materials: Vec<u32>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<String>; 2]>,
     pub reflection_probes: Vec<Option<String>>,
@@ -973,6 +975,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         indices,
         surfaces,
         materials,
+        mark_materials: Vec::new(),
         lightmaps: g.lightmaps.iter().map(|l| l.map(image_name)).collect(),
         reflection_probes: g.reflection_probes.iter().map(|&p| image_name(p)).collect(),
         reflection_probe_origins: g.reflection_probe_origins.clone(),
