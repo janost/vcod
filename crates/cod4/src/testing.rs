@@ -2,13 +2,14 @@
 //! variable, so CI (no game data) passes, and panics when the variable is set
 //! but names no install ([`vcod_common::testing::install_root`]).
 
+use crate::assets::Assets;
 use crate::install::Install;
-use crate::walk::{Keep, WalkedFile};
+use crate::walk::{Keep, WalkedFile, walk_file};
 use crate::zone_cache::ZoneCache;
 use anyhow::Result;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 /// Off, [`shared_walk`] walks a zone each time: a tool that measures loads
 /// wants them cold.
@@ -42,6 +43,13 @@ pub(crate) fn shared_walk(
     }
     let zones = ZONES.lock().unwrap_or_else(PoisonError::into_inner);
     zones.walked(path, keep, walk)
+}
+
+/// Zone `name` of [`cod4_install`] with its bulk data, shared as [`shared_walk`] does.
+pub fn zone(name: &str) -> Option<Arc<Assets>> {
+    let path = cod4_install()?.zone("english", name);
+    let walked = walk_file(&path, Keep::All);
+    Some(walked.unwrap_or_else(|e| panic!("{name}: {e:#}")).assets)
 }
 
 /// The client install `$COD4_DIR` names (`zone/english/`, `main/`).

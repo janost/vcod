@@ -48,6 +48,8 @@ const F_NOFOG: u32 = 4194304u;
 const ATEST128: f32 = 0.5019607843137255;
 // renderer::DEFORM_COD4_REFLEX in `deform_kinds.w`
 const COD4_REFLEX: u32 = 2u;
+// renderer::DEFORM_ENTITY_RGB there: the view weapon's entity is white (cgame 0x30036cf0)
+const ENTITY_RGB: u32 = 4u;
 
 struct VsOut {
     @builtin(position) @invariant pos: vec4<f32>,
@@ -225,6 +227,9 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         c = stage.tint.rgb;
         if ((stage.flags & F_TINT_LIGHT) != 0u) {
             c = min(c * u.misc.x, vec3(1.0));
+        }
+        if (stage.deform_kinds.w == ENTITY_RGB) {
+            c = vec3(1.0) - c;
         }
     }
     let a = tex.a * stage.tint.a;

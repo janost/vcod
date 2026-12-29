@@ -350,6 +350,22 @@ pub fn atof(s: &str) -> f64 {
 /// `%f` on one word: the longest leading float, `None` without one. Like
 /// retail's it knows no `inf` or `nan`; one past an `f32` is `None` too.
 pub fn float_prefix(s: &str) -> Option<f32> {
+    leading_float(s).map(|(v, _)| v)
+}
+
+/// `sscanf("%f %f ...")`: the numbers up to the first text that is none.
+pub fn scan_floats(s: &str) -> Vec<f32> {
+    let mut rest = s.trim_ascii_start();
+    let mut out = Vec::new();
+    while let Some((v, len)) = leading_float(rest) {
+        out.push(v);
+        rest = rest[len..].trim_ascii_start();
+    }
+    out
+}
+
+/// [`float_prefix`] and its length.
+fn leading_float(s: &str) -> Option<(f32, usize)> {
     let b = s.as_bytes();
     let digits = |mut i: usize| {
         while b.get(i).is_some_and(u8::is_ascii_digit) {
@@ -375,7 +391,8 @@ pub fn float_prefix(s: &str) -> Option<f32> {
             end = exp_end;
         }
     }
-    s[..end].parse().ok().filter(|v: &f32| v.is_finite())
+    let v: f32 = s[..end].parse().ok()?;
+    v.is_finite().then_some((v, end))
 }
 
 /// A cvar's text as a float, as `Cvar_Set2` fills `value`: [`atof`], and 0

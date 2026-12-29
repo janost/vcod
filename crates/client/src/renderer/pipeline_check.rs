@@ -212,6 +212,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         },
         DynamicModelInstance {
             model: handle,
@@ -220,6 +221,7 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             light_origin: eye,
             shader_time: Some(2.0),
             lod_scale: 0.0,
+            white: false,
         },
     ]);
     let (models, _) = crate::viewmodel::load_view_weapon(&fs, "kar98k_mp", None).unwrap();
@@ -306,6 +308,7 @@ fn cod1_identity_ramp_frame_matches_the_gamma_pass_and_the_prepass() {
             light_origin: at.0,
             shader_time: None,
             lod_scale: 0.0,
+            white: false,
         }]);
         let mut shot = |direct: bool, prepass: bool| {
             r.swap_direct = direct;
@@ -422,6 +425,7 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         light_origin: at,
         shader_time: None,
         lod_scale,
+        white: false,
     };
     r.set_dynamic_models(&[debris(0.0), debris(2.0)]);
     draw_view(&mut r, eye, yaw);
@@ -855,6 +859,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     let view_proj =
         crate::camera::view_proj_from(eye, yaw.to_radians(), 0.0, 0.0, 80.0, r.aspect());
@@ -953,6 +958,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
         light_origin: Vec3::from(o) + fwd * 60.0 + Vec3::Z * 40.0,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let above = (Vec3::new(600.0, 400.0, 900.0), 225.0);
     let shots = std::env::var_os("VCOD_C4_SHOTS").map(std::path::PathBuf::from);
@@ -1533,6 +1539,7 @@ fn cod1_lazy_model_after_first_frame_draws_its_skin() {
         light_origin: eye,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }]);
     let skinned = shot(&mut r);
     assert_clean(&errors, "CoD1 lazy model frame");
@@ -1845,6 +1852,7 @@ fn cod1_vc_shadows_entity_casters_shot() {
         light_origin: floor,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     }];
     // both shots darken with the sun keep, which lands a busy machine's
     // frames after the first shadowed one

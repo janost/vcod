@@ -4,7 +4,6 @@
 //! as far as `phys_csl`'s unit lets a resting geom sink (3.6.9). Vacuous without `COD4_DIR`.
 
 use glam::{Mat3, Quat, Vec3};
-use vcod_cod4::assets::Assets;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
 use vcod_cod4::ode::collide::{self, JitterRegion};
@@ -13,15 +12,7 @@ use vcod_cod4::ode::obj::{PhysModel, Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId, msec_step};
 use vcod_cod4::ode::world::{BodyId, PhysDvars};
 use vcod_cod4::ragdoll::CLIP_MASK;
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
-
-fn zone(name: &str) -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
+use vcod_cod4::testing::{cod4_install, zone};
 
 /// The floor under `(x, y)` from `top` down 160 units: its height and
 /// normal, `None` from inside the world or over nothing.
@@ -324,6 +315,19 @@ fn drop_on_steps(
     problems
 }
 
+/// [`drop_on_steps`] in world 0 for each model, side by side.
+fn drop_each(
+    clip: &ClipMap,
+    edges: &[(Vec3, Vec3)],
+    models: &std::collections::BTreeMap<String, std::sync::Arc<PhysModel>>,
+) -> Vec<String> {
+    let models: Vec<_> = models.iter().collect();
+    let drop = |&(name, m): &(&String, &std::sync::Arc<PhysModel>)| {
+        drop_on_steps(clip, edges, name, m, WorldId::Dynent)
+    };
+    vcod_common::laps::par_map(&models, drop).concat()
+}
+
 /// mp_backlot's parts and the presets they launch with.
 fn backlot() -> Option<(
     Map,
@@ -333,7 +337,7 @@ fn backlot() -> Option<(
     let (install, common) = (cod4_install()?, zone("common_mp")?);
     let (m, walked) = Map::load(&install, "english", "mp_backlot").unwrap();
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
-    let zones = [&walked.assets, &common];
+    let zones = [&*walked.assets, &*common];
     let parts = part_models(&zones, &Presets::of(&zones));
     Some((m, clip, parts))
 }
@@ -486,10 +490,7 @@ fn dynents_dropped_edge_first_on_crashs_steps_come_to_rest() {
     assert!(edges.len() >= 6, "{edges:?}");
     let seen = models_of(&defs, |m| !cylinder(m));
     println!("{} models", seen.len());
-    let mut problems = Vec::new();
-    for (name, m) in &seen {
-        problems.extend(drop_on_steps(&clip, &edges, name, m, WorldId::Dynent));
-    }
+    let problems = drop_each(&clip, &edges, &seen);
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
@@ -511,10 +512,7 @@ fn cylinder_props_dropped_edge_first_come_to_rest() {
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
     let edges = steps(&m, &clip);
     assert!(edges.len() >= 6, "{edges:?}");
-    let mut problems = Vec::new();
-    for (name, m) in &seen {
-        problems.extend(drop_on_steps(&clip, &edges, name, m, WorldId::Dynent));
-    }
+    let problems = drop_each(&clip, &edges, &seen);
     println!("{} models, {} problems", seen.len(), problems.len());
     assert!(problems.is_empty(), "{problems:#?}");
 }
