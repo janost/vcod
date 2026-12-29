@@ -1193,7 +1193,9 @@ impl LiveCx<'_> {
             .turn_cap
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
-        r.set_screen_blend(shock.blend_ms);
+        let now = tick.local_ms as i32;
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        r.set_screen_blend(shock.blend_ms.map(trail));
         (view_roll, in_water, shock)
     }
 

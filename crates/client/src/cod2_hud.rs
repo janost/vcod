@@ -19,7 +19,7 @@ use crate::cod2_player_hud::{HudInput, PlayerHud};
 use crate::console::shell::Shell;
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
-use crate::hud::cod2elem::{self, ScreenPlacement, clock_needle};
+use crate::hud::cod2elem::{self, ScreenPlacement};
 use crate::hud::font::{self, Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::Virtual;
 use crate::hud::level_images::announced;
@@ -550,7 +550,7 @@ impl Cod2Hud {
         out.extend(fonts.iter().flat_map(|f| f.pages()).map(|p| p.to_string()));
         let blocks = [CsRange::Shader, CsRange::StatusIcon, CsRange::HeadIcon];
         for name in announced(all, &CS_LAYOUT_118, &blocks) {
-            out.insert(clock_needle(name));
+            out.insert(format!("{name}{}", cod2elem::NEEDLE));
             out.insert(name.clone());
         }
         out
@@ -622,25 +622,35 @@ impl Cod2Hud {
             .map(HudElem::from_wire)
             .collect();
         let sp = ScreenPlacement::new(w, h);
-        let text_of = |e: &HudElem| {
-            let label = localized(frame, loc, keys, e.label).unwrap_or_default();
-            let body = elem_body(e, frame, loc, keys, now);
-            match label.find("&&1") {
-                Some(i) => format!("{}{body}{}", &label[..i], &label[i + 3..]),
-                None => format!("{label}{body}"),
-            }
+        let pass = cod2elem::Pass {
+            font: &|e| {
+                let (slot, scale) = match e.font {
+                    1 => (Slot::BigFixed, 0.5 * e.font_scale),
+                    2 => (Slot::SmallFixed, e.font_scale / 3.0),
+                    _ => (Slot::Default, 0.25 * e.font_scale),
+                };
+                (fonts.pick(slot, scale, h), scale)
+            },
+            text: &|n| {
+                let label = localized(frame, loc, keys, elems[n].label).unwrap_or_default();
+                let body = elem_body(&elems[n], frame, loc, keys, now);
+                match label.find("&&1") {
+                    Some(i) => format!("{}{body}{}", &label[..i], &label[i + 3..]),
+                    None => format!("{label}{body}"),
+                }
+            },
+            image: &|i, suffix| {
+                let name = frame.configstrings.material(i)?;
+                Some(format!("{name}{suffix}"))
+            },
+            // Style 3 through `R_AddCmdDrawText`, unsnapped (CoD2MP_s.exe 0x4dd9b8).
+            draw: &|_, f, s, at, scale, rgba, out| {
+                let k = sp.virtual_to_real[1];
+                font::layout(f, s, at, scale, None, rgba, MESSAGE_STYLE, k, out);
+            },
         };
-        let material_of = |i: i32| frame.configstrings.material(i).map(str::to_string);
         for foreground in [false, true] {
-            out.extend(cod2elem::build(
-                &elems,
-                foreground,
-                fonts,
-                &sp,
-                now,
-                &text_of,
-                &material_of,
-            ));
+            cod2elem::build(&pass, &elems, foreground, &sp, now, &mut out);
         }
         self.player
             .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);

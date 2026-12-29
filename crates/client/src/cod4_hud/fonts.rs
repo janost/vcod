@@ -5,19 +5,13 @@ use vcod_common::game_dir::Home;
 
 use vcod_cod4::hud::HudAssets;
 
-use super::{UI_BIG, UI_EXTRA_BIG, UI_SMALL};
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::font::{Font, Glyph};
+use crate::hud::font::{Font, Glyph, Slot, UiFonts, iw_font};
 
 /// The UI fonts `UI_GetFontHandle` picks from.
 pub(crate) struct Fonts {
-    pub(super) small: Font,
-    normal: Font,
-    pub(super) console: Font,
-    big: Font,
-    bold: Font,
-    extra_big: Font,
-    pub(super) objective: Font,
+    ui: UiFonts,
+    objective: Font,
 }
 
 impl Fonts {
@@ -27,52 +21,39 @@ impl Fonts {
             Some(to_font(f, page.as_deref()?))
         };
         Some(Fonts {
-            small: f("fonts/smallFont")?,
-            normal: f("fonts/normalFont")?,
-            console: f("fonts/consoleFont")?,
-            big: f("fonts/bigFont")?,
-            bold: f("fonts/boldFont")?,
-            extra_big: f("fonts/extraBigFont")?,
+            ui: UiFonts {
+                small: f("fonts/smallFont")?,
+                normal: f("fonts/normalFont")?,
+                console: f("fonts/consoleFont")?,
+                big: f("fonts/bigFont")?,
+                bold: f("fonts/boldFont")?,
+                extra_big: f("fonts/extraBigFont")?,
+                whole_hundredths: false,
+            },
             objective: f("fonts/objectiveFont")?,
         })
     }
 
     /// The atlas images of every font.
     pub(super) fn pages(&self) -> impl Iterator<Item = &Arc<str>> {
-        [
-            &self.small,
-            &self.normal,
-            &self.console,
-            &self.big,
-            &self.bold,
-            &self.extra_big,
-            &self.objective,
-        ]
-        .into_iter()
-        .flat_map(|f| &f.pages)
+        self.ui.pages().chain(&self.objective.pages)
     }
 
-    /// `UI_GetFontHandle`: enums 2, 3, 5 and 6 name a font, 4 picks small, normal or bold and
-    /// anything else small, normal, big or extra big by the scale on a 480-line screen.
+    /// `UI_GetFontHandle`: enums 2, 3, 5 and 6 name a font, 4 is `bigfixed` and anything else
+    /// `default`, each by the scale on a 480-line screen.
     pub(crate) fn pick(&self, font_enum: i32, scale: f32, sp: &ScreenPlacement) -> &Font {
-        let s = sp.virtual_to_real[1] * scale;
-        match font_enum {
-            2 => &self.big,
-            3 => &self.small,
-            5 => &self.console,
-            6 => &self.objective,
-            4 if s <= UI_SMALL => &self.small,
-            4 if s < UI_BIG => &self.normal,
-            4 => &self.bold,
-            _ if s <= UI_SMALL => &self.small,
-            _ if s >= UI_EXTRA_BIG => &self.extra_big,
-            _ if s >= UI_BIG => &self.big,
-            _ => &self.normal,
-        }
+        let slot = match font_enum {
+            2 => return &self.ui.big,
+            3 => return &self.ui.small,
+            5 => return &self.ui.console,
+            6 => return &self.objective,
+            4 => Slot::BigFixed,
+            _ => Slot::Default,
+        };
+        self.ui.pick(slot, scale, sp.real_size[1])
     }
 }
 
-/// Glyph pixels scaled by `48 / pixelHeight` as CoD2's (`R_NormalizedTextScale`).
 fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
     let none = Glyph {
         height: 0,
@@ -114,22 +95,8 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
             *g = q;
         }
     }
-    let max_height = (0x20u8..=0x7e)
-        .map(|b| glyphs[b as usize].top as i32)
-        .max()
-        .unwrap_or(0)
-        .max(1);
-    let glyph_scale = 48.0 / f.pixel_height.max(1) as f32;
-    let page: Arc<str> = format!("images/{page}.iwi").into();
-    Font {
-        size: f.pixel_height.max(1) as u32,
-        glyphs,
-        glyph_scale,
-        line_advance: f.pixel_height as f32 * glyph_scale,
-        max_height,
-        page: page.clone(),
-        pages: vec![page],
-    }
+    let page = format!("images/{page}.iwi").into();
+    iw_font(glyphs, f.pixel_height, page, f.pixel_height.max(1) as u32)
 }
 
 /// `fonts/consoleFont` out of `localized_code_post_gfx_mp` of the install (cod4-hud.md 1);

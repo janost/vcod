@@ -14,7 +14,7 @@ use vcod_cod4::scriptmenu::{
 use vcod_common::fguard;
 use vcod_common::game::Game;
 
-use super::{ScriptMenus, placed};
+use super::ScriptMenus;
 use crate::console::keys;
 use crate::console::shell::{bare, quotable};
 use crate::frontend::edit_field::{EditKey, EditPos, EditRule, Field, Takes, Typed};
@@ -22,7 +22,7 @@ use crate::frontend::item_rules::{
     SLIDER_H, SLIDER_W, THUMB_INSET, THUMB_TRAVEL, enum_index, slider_value, step, thumb_x,
 };
 use crate::frontend::listbox::{self, ListGeom, ListKey, ListRule, Part, Repeat};
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::hud::hudelem::format_g;
 use std::sync::Arc;
 use winit::keyboard::KeyCode;

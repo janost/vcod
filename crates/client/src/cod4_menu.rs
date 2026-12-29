@@ -9,14 +9,14 @@ use vcod_cod4::scriptmenu::{
     WINDOW_FORECOLORSET, is_text_field,
 };
 
-use crate::cod4_hud::{MenuAssets, line_break, quad, text};
+use crate::cod4_hud::{MenuAssets, line_break, quad};
 use crate::frontend::item_rules::{SLIDER_H, SLIDER_W, THUMB_H, THUMB_W};
 use crate::frontend::paint::cursor_blink_on;
 use crate::hud::HudQuad;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::hud::font::{self, Font};
 use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, edit_field, list_rows};
-use crate::play::cod4_menus::{OpenMenu, ScriptMenus, placed};
+use crate::play::cod4_menus::{OpenMenu, ScriptMenus};
 use crate::voice_meter::UI_RECORDLEVEL;
 
 /// The cursor's size on the 640x480 grid, drawn full screen
@@ -261,7 +261,8 @@ impl Paint<'_> {
     /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
     /// Styles 3 and 6 shadow the text; the rest draw it plain.
     fn text_at(&self, s: &str, at: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
-        self.styled_at(s, at, matches!(self.it.text_style, 3 | 6), out)
+        let shadow = matches!(self.it.text_style, 3 | 6);
+        self.styled_at(s, at, shadow, out)
     }
 
     fn styled_at(
@@ -276,13 +277,12 @@ impl Paint<'_> {
         let tw = font::measure(f, s, px);
         let (rx, _) = sp.axis(0, x, tw, self.align[0]);
         let (ry, _) = sp.axis(1, y - th, th, self.align[1]);
-        let from = out.len();
-        text(f, s, rx, ry, px * sp.virtual_to_real[1], self.colour, out);
-        // The layout pushes a shadow, then its glyph, per character.
-        if !shadow {
-            let glyphs: Vec<HudQuad> = out.drain(from..).skip(1).step_by(2).collect();
-            out.extend(glyphs);
-        }
+        let scale = px * sp.virtual_to_real[1];
+        let style = match shadow {
+            true => font::TextStyle::Shadow(0.8 * self.colour[3]),
+            false => font::TextStyle::NORMAL,
+        };
+        font::layout(f, s, [rx, ry], scale, None, self.colour, style, 1.0, out);
         (s.to_string(), [rx, ry + th * sp.virtual_to_real[1]])
     }
 
@@ -544,9 +544,14 @@ fn list_box(
     } else {
         lb.columns.clone()
     };
-    let f = a.fonts.pick(it.font, it.text_scale, sp);
-    let px = it.text_scale / f.unit_scale();
-    let th = (48.0 * it.text_scale) as i32 as f32;
+    let paint = Paint {
+        a,
+        it,
+        rect,
+        align,
+        colour: it.fore_color,
+        sp,
+    };
     for row in (start..count).take(list_rows(lb, rect[3])) {
         if row == picked {
             let [hx, hy, hw, hh] = placed(sp, ([x + 2.0, y + 2.0, rect[2] - 20.0, eh], align));
@@ -579,7 +584,7 @@ fn list_box(
             if t.is_empty() {
                 continue;
             }
-            let tw = font::measure(f, &t, px);
+            let tw = paint.width(&t);
             let w = col[1] as f32;
             let adj = match col[3] {
                 1 => (0.5 * (w - tw)).max(0.0),
@@ -588,23 +593,7 @@ fn list_box(
             };
             let tx = x + col[0] as f32 + adj + it.text_offset[0];
             let base = y + eh + it.text_offset[1];
-            let (rx, _) = sp.axis(0, tx, tw, align[0]);
-            let (ry, _) = sp.axis(1, base - th, th, align[1]);
-            let from = out.len();
-            text(
-                f,
-                &t,
-                rx,
-                ry,
-                px * sp.virtual_to_real[1],
-                it.fore_color,
-                out,
-            );
-            if !matches!(it.text_style, 3 | 6) {
-                let glyphs: Vec<HudQuad> = out.drain(from..).skip(1).step_by(2).collect();
-                out.extend(glyphs);
-            }
-            texts.push((t, [rx, ry + th * sp.virtual_to_real[1]]));
+            texts.push(paint.text_at(&t, [tx, base], out));
         }
         y += eh;
     }
@@ -1371,7 +1360,6 @@ mod tests {
     /// `Item_ListBox_HandleKey` (cod4-hud.md 12.6): a double click runs `uiScript mutePlayer`.
     #[test]
     fn cod4_list_box_scrolls_drags_and_double_clicks() {
-        use crate::play::cod4_menus::placed;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
