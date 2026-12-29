@@ -15,10 +15,8 @@ use super::bodies::{Body, BodyMove};
 
 /// The clone's `clipmask`: CoD2's `ent+0x184`, 1.7's +0x190 (0x80ad1ce).
 pub const CLIPMASK: u32 = 0x1_0001;
-/// The clone's box: CoD2's dying player's, its top lowered to 30 by
-/// `player_die`. A 1.7 clone keeps the live box's top (`launch`'s `maxs`).
+/// The clone's `r.mins`, the player's. Its `r.maxs` is the box he died in (`launch`'s `maxs`).
 pub const MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
-pub const MAXS: Vec3 = Vec3::new(15.0, 15.0, 30.0);
 /// `g_clonePlayerMaxVelocity`'s default in both games.
 pub const MAX_VELOCITY: f32 = 80.0;
 /// `CONTENTS_NODROP`: a clone that stops with its origin in it is freed.
