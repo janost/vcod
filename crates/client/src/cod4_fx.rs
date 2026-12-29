@@ -13,7 +13,7 @@ use vcod_common::net::events::byte_to_dir;
 
 use crate::cod4_audio::WeaponAv;
 use crate::fx::efx::{self, Effect};
-use crate::fx::sim::{FxSound, FxSystem, FxWorld, SpawnAt, TagBolt, TagPose};
+use crate::fx::sim::{FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose};
 use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
@@ -369,6 +369,21 @@ pub struct LoopSpec {
     pub reach_ms: i32,
 }
 
+impl LoopSpec {
+    /// Seconds from the effect's start to spawn `n`.
+    fn spawn_s(&self, n: i32) -> f64 {
+        f64::from(n) * (f64::from(self.interval_ms) / 1000.0)
+    }
+
+    /// Seconds from the effect's start to the last spawn.
+    fn last_s(&self) -> f64 {
+        match self.count {
+            i32::MAX => f64::INFINITY,
+            n => self.spawn_s(n - 1),
+        }
+    }
+}
+
 /// Its one-shot elements, and each looping element alone with its schedule.
 pub struct Parts {
     pub one_shot: Effect,
@@ -562,8 +577,7 @@ struct Looper {
     /// The effect's start, on the fx clock (seconds).
     begin: f64,
     next: i32,
-    /// [`ChainedLoops::runner`].
-    runner: Option<(u64, u8)>,
+    parent: Parent,
     /// The `ET_FX` / `ET_LOOP_FX` entity that started it.
     owner: Option<u32>,
 }
@@ -811,22 +825,19 @@ impl Cod4Effects {
         begin: f64,
         owner: Option<u32>,
     ) -> Vec<FxSound> {
-        if !self.loops.contains_key(&play.key) {
-            return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, None, begin);
-        }
+        let mut parent = Parent::default();
+        let Some(specs) = self.loops.get(&play.key) else {
+            return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, parent, begin);
+        };
+        // `msecLoopingLife` (cod4-effects.md 5)
+        parent.stop = begin + specs.iter().map(LoopSpec::last_s).fold(0.0, f64::max);
         let key = one_shot_key(&play.key);
-        let sounds = self.spawn_one(fx, fs, &key, play.at, play.bolt, None, begin);
-        self.start_loops(play, None, begin, owner);
+        let sounds = self.spawn_one(fx, fs, &key, play.at, play.bolt, parent, begin);
+        self.start_loops(play, parent, begin, owner);
         sounds
     }
 
-    fn start_loops(
-        &mut self,
-        play: &Play,
-        runner: Option<(u64, u8)>,
-        begin: f64,
-        owner: Option<u32>,
-    ) {
+    fn start_loops(&mut self, play: &Play, parent: Parent, begin: f64, owner: Option<u32>) {
         let specs = self.loops.get(&play.key).cloned().unwrap_or_default();
         for (i, spec) in specs.into_iter().enumerate() {
             if spec.count <= 0 {
@@ -842,7 +853,7 @@ impl Cod4Effects {
                 bolt: play.bolt,
                 begin,
                 next: 0,
-                runner,
+                parent,
                 owner,
             });
         }
@@ -856,17 +867,18 @@ impl Cod4Effects {
         key: &str,
         at: SpawnAt,
         bolt: Option<TagBolt>,
-        runner: Option<(u64, u8)>,
+        parent: Parent,
         t: f64,
     ) -> Vec<FxSound> {
         match bolt.and_then(|b| Some((b, *self.running.tags.get(&b)?))) {
-            Some((b, pose)) => fx.spawn_on_tag_from(fs, key, b, pose, t, None, runner),
-            None => fx.spawn_marked_from(fs, key, at, None, t, true, None, runner),
+            Some((b, pose)) => fx.spawn_on_tag_from(fs, key, b, pose, t, None, parent),
+            None => fx.spawn_marked_from(fs, key, at, None, t, true, None, parent),
         }
     }
 
     /// `now` is on the fx clock, seconds. A looper ends past its count, or once its tag stops
-    /// posing. The loops that chains started since the last call run from here on.
+    /// posing, or with the loops of the effect that started it ([`Parent::stop`]). The loops that
+    /// chains started since the last call run from here on.
     pub(crate) fn run_loops(
         &mut self,
         fx: &mut FxSystem,
@@ -874,7 +886,7 @@ impl Cod4Effects {
         now: f64,
     ) -> Vec<FxSound> {
         for c in fx.take_chained_loops() {
-            self.start_loops(&c.play, c.runner, c.begin, None);
+            self.start_loops(&c.play, c.parent, c.begin, None);
         }
         let mut sounds = Vec::new();
         let mut left = MAX_LOOP_SPAWNS;
@@ -892,8 +904,8 @@ impl Cod4Effects {
                 l.next = l.next.max(skip.min(l.spec.count));
             }
             while l.next < l.spec.count {
-                let t = l.begin + f64::from(l.next) * interval;
-                if t > now {
+                let t = l.begin + l.spec.spawn_s(l.next);
+                if t > now.min(l.parent.stop) {
                     break;
                 }
                 if left == 0 {
@@ -901,12 +913,12 @@ impl Cod4Effects {
                     l.next = due.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.runner, t));
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
             }
-            l.next < l.spec.count
+            l.next < l.spec.count && l.begin + l.spec.spawn_s(l.next) <= l.parent.stop
         });
         // Loopers started while these ran go after them.
         loopers.append(&mut self.running.loopers);
@@ -2770,6 +2782,34 @@ mod tests {
                 let up = p.dot(dir);
                 assert!(up > 40.0 && (p - dir * up).length() > 35.0, "{dir}: {p}");
             }
+        }
+    }
+
+    /// `explosions/grenadeexp_blacktop` loops 90 ms itself and then ends the 11.2 s of smoke it
+    /// started, `grenadeexp_concrete_1` does not loop (0x4a4edf, cod4-effects.md 5).
+    #[test]
+    fn an_effect_ends_the_loops_it_started_with_its_own() {
+        let Some((mut sim, mut e, _)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        for (name, want) in [
+            ("explosions/grenadeexp_concrete_1", [1, 1, 0]),
+            ("explosions/grenadeexp_blacktop", [0, 0, 0]),
+        ] {
+            sim.clear();
+            let play = Play {
+                key: key(name),
+                at: SpawnAt::Point { pos: Vec3::ZERO },
+                bolt: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            let loopers = [0.5, 11.1, 11.3].map(|now| {
+                sim.spawn_chained(&fs, now);
+                e.run_loops(&mut sim, &fs, now);
+                e.loopers()
+            });
+            assert_eq!(loopers, want, "{name}");
         }
     }
 

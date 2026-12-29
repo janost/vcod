@@ -1401,9 +1401,15 @@ impl LiveCx<'_> {
             for (entity, path, pose) in trails {
                 let bolt = fx::sim::TagBolt { entity, slot };
                 let from = scene.drawn_origin(entity);
-                let sounds = self
-                    .fx
-                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, from, None);
+                let sounds = self.fx.spawn_on_tag_from(
+                    self.fs,
+                    &path,
+                    bolt,
+                    pose,
+                    time,
+                    from,
+                    fx::sim::Parent::default(),
+                );
                 self.audio.play_fx(self.fs, sounds);
             }
         }
@@ -1630,7 +1636,14 @@ impl LiveCx<'_> {
                                 _ => last_time,
                             };
                             let sounds = self.fx.spawn_marked_from(
-                                self.fs, &path, at, bolt, start, !nomarks, cull_from, None,
+                                self.fs,
+                                &path,
+                                at,
+                                bolt,
+                                start,
+                                !nomarks,
+                                cull_from,
+                                fx::sim::Parent::default(),
                             );
                             self.audio.play_fx(self.fs, sounds);
                         }
@@ -1651,7 +1664,13 @@ impl LiveCx<'_> {
                             if let Some(pose) = scene.tag_pose(self.fs, entity, &tag) {
                                 let bolt = fx::sim::TagBolt { entity, slot };
                                 let sounds = self.fx.spawn_on_tag_from(
-                                    self.fs, &path, bolt, pose, last_time, origin, None,
+                                    self.fs,
+                                    &path,
+                                    bolt,
+                                    pose,
+                                    last_time,
+                                    origin,
+                                    fx::sim::Parent::default(),
                                 );
                                 self.audio.play_fx(self.fs, sounds);
                             }

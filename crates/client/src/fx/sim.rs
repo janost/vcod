@@ -163,11 +163,30 @@ pub struct PhysPlay {
     pub at: SpawnAt,
 }
 
+/// What a CoD4 effect takes from the one that started it.
+#[derive(Clone, Copy, Debug)]
+pub struct Parent {
+    /// The runner's owner and sort order, which stands for the effect's own mean (0x4a1f13).
+    pub runner: Option<(u64, u8)>,
+    /// When the first effect of the chain ends its loops, on the fx clock: that ends every loop
+    /// it started by then (0x4a19a0).
+    pub stop: f64,
+}
+
+impl Default for Parent {
+    fn default() -> Parent {
+        Parent {
+            runner: None,
+            stop: f64::INFINITY,
+        }
+    }
+}
+
 /// A looping CoD4 effect that a chain started: its loops are [`crate::cod4_fx::Cod4Effects`]' to
-/// run from `begin` on, under the runner's owner and sort order ([`Chain::runner`]).
+/// run from `begin` on.
 pub(crate) struct ChainedLoops {
     pub(crate) play: crate::cod4_fx::Play,
-    pub(crate) runner: Option<(u64, u8)>,
+    pub(crate) parent: Parent,
     pub(crate) begin: f64,
 }
 
@@ -289,6 +308,8 @@ struct Particle {
     emit4: Option<Emit4>,
     /// How many effects up the chain this particle's effect sits.
     depth: u8,
+    /// [`Parent::stop`], for the effects it starts.
+    stop: f64,
     /// A `relative` element of an effect played on a tag rides that tag
     /// (R10).
     bolt: Option<Bolt>,
@@ -496,8 +517,7 @@ struct Chain {
     /// `at` is in the bolt's frame, posed on it when the chain falls due
     /// (0x493f40).
     repose: bool,
-    /// The CoD4 runner's owner and sort order, which stands for its effect's own mean (0x4a1f13).
-    runner: Option<(u64, u8)>,
+    parent: Parent,
 }
 
 /// A tag an effect was played on, this frame: its origin and its own
@@ -956,8 +976,10 @@ struct SpawnCx {
     /// This play of the effect, and the one whose runner started it, or itself.
     instance: u64,
     owner: u64,
-    /// [`Chain::runner`]'s.
+    /// [`Parent::runner`]'s.
     sort: Option<u8>,
+    /// [`Parent::stop`].
+    stop: f64,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1113,7 +1135,10 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     depth: cx.depth + 1,
                     bolt: cx.bolt.map(|(id, _)| id),
                     repose: tag.is_some(),
-                    runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+                    parent: Parent {
+                        runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
+                        stop: cx.stop,
+                    },
                 });
             }
             continue;
@@ -1399,6 +1424,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             emit,
             emit4,
             depth: cx.depth,
+            stop: cx.stop,
             bolt: bolt.or(repose).map(|(id, _)| id),
             last_frame: bolt.map(|(_, f)| f),
             repose: repose.map(|_| gravity),
@@ -1624,7 +1650,10 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: p.bolt,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
             p.emit = Some(e);
@@ -1642,7 +1671,10 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
         }
@@ -1707,7 +1739,10 @@ fn death_chain(
         depth: p.depth + 1,
         bolt: None,
         repose: false,
-        runner: None,
+        parent: Parent {
+            stop: p.stop,
+            ..Parent::default()
+        },
     });
 }
 
@@ -1851,7 +1886,10 @@ fn update_origin(
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
-                    runner: None,
+                    parent: Parent {
+                        stop: p.stop,
+                        ..Parent::default()
+                    },
                 });
             }
             if p.impact_kills {
@@ -2229,6 +2267,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         emit: None,
         emit4: None,
         depth: 0,
+        stop: f64::INFINITY,
         bolt: None,
         last_frame: None,
         repose: None,
@@ -2631,12 +2670,12 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
     ) -> Vec<FxSound> {
-        self.spawn_on_tag_from(fs, path, tag, pose, now, None, None)
+        self.spawn_on_tag_from(fs, path, tag, pose, now, None, Parent::default())
     }
 
     /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
     /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10), and
-    /// under `runner` for the loop of a chained effect ([`ChainedLoops`]).
+    /// under `parent` for the loop of a chained effect ([`ChainedLoops`]).
     pub fn spawn_on_tag_from(
         &mut self,
         fs: &dyn AssetSource,
@@ -2645,7 +2684,7 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
         cull_from: Option<Vec3>,
-        runner: Option<(u64, u8)>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, pose.origin);
         self.bolts.insert(Bolt::Tag(tag), BoltFrame::tag(pose));
@@ -2656,7 +2695,7 @@ impl FxSystem {
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, runner);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2686,7 +2725,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
     ) -> Vec<FxSound> {
-        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, None)
+        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, Parent::default())
     }
 
     /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
@@ -2701,7 +2740,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
         cull_from: Option<Vec3>,
-        runner: Option<(u64, u8)>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, spawn_pos(at));
         let first_mark = self.marks.len();
@@ -2716,7 +2755,7 @@ impl FxSystem {
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, runner);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, parent);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
         if !marks {
@@ -2745,7 +2784,7 @@ impl FxSystem {
         depth: u8,
         bolt: Option<Bolt>,
         cull_from: Option<Vec3>,
-        runner: Option<(u64, u8)>,
+        parent: Parent,
     ) -> Vec<FxSound> {
         if depth > MAX_CHAIN_DEPTH {
             return Vec::new();
@@ -2762,8 +2801,9 @@ impl FxSystem {
             peaks: self.uo_rules.peaks,
             light: effect.and_then(|e| self.light_on(e, at)),
             instance,
-            owner: runner.map_or(instance, |(owner, _)| owner),
-            sort: runner.map(|(_, sort)| sort),
+            owner: parent.runner.map_or(instance, |(owner, _)| owner),
+            sort: parent.runner.map(|(_, sort)| sort),
+            stop: parent.stop,
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2827,6 +2867,9 @@ impl FxSystem {
                 continue;
             }
             let mut c = self.chains.remove(i);
+            if c.due > c.parent.stop {
+                c.parent.stop = f64::INFINITY;
+            }
             if c.repose {
                 let frame = c.bolt.and_then(|id| self.bolts.get(&id).copied());
                 let Some(f) = frame else {
@@ -2843,12 +2886,12 @@ impl FxSystem {
                 let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
                 self.chained_loops.push(ChainedLoops {
                     play: crate::cod4_fx::Play { key, at, bolt },
-                    runner: c.runner,
+                    parent: c.parent,
                     begin: c.due,
                 });
             }
             sounds
-                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.runner));
+                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.parent));
         }
         sounds
     }
@@ -2952,6 +2995,7 @@ impl FxSystem {
             instance: 0,
             owner: 0,
             sort: None,
+            stop: f64::INFINITY,
             depth: 0,
             bolt: None,
         };
@@ -5367,7 +5411,15 @@ mod tests {
         let mut s = sys_with_files(&[("fx/tag.efx", vec![e])]);
         // The tag is 90 from the view, the entity's origin 150.
         s.set_view(Vec3::new(0.0, 0.0, 150.0));
-        s.spawn_on_tag_from(&fs, "fx/tag.efx", tag, pose, 0.0, Some(Vec3::ZERO), None);
+        s.spawn_on_tag_from(
+            &fs,
+            "fx/tag.efx",
+            tag,
+            pose,
+            0.0,
+            Some(Vec3::ZERO),
+            Parent::default(),
+        );
         assert_eq!(s.counts().0, 0);
         s.spawn_on_tag(&fs, "fx/tag.efx", tag, pose, 0.0);
         assert_eq!(s.counts().0, 1);

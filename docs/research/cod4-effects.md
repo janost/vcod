@@ -162,10 +162,12 @@ axis of `cod2::Live`. Test:
 
 A visual sample is a base and an amplitude `FxElemVisualState`: colour
 bytes, rotation delta, rotation total, two sizes, scale (0x18).
-INFERRED, as is how the runtime samples it: the sample pair by the
-life fraction times the interval count, lerped; one random draw for all
-four colour bytes, its own for each size; rotation integrated like the
-velocity, in radians per ms over `intervalCount * 1000`.
+The runtime takes the sample pair by the life fraction times the interval
+count, lerped (0x496a50), with one random draw for all four colour bytes
+(entry 23 past the element's seed, 0x496c30) and its own for each size: 26
+for `size[0]`, 27 for `size[1]`, which only flag 0x10000000 reads
+(0x496ad0). VERIFIED (the instructions). That rotation is integrated like
+the velocity, in radians per ms over `intervalCount * 1000`, is INFERRED.
 
 - The colour bytes are a `D3DCOLOR`, B, G, R, A in memory: the converter
   packs both ends with `Byte4PackVertexColor` (red to byte 2, blue to
@@ -259,8 +261,22 @@ negative or past the amplitude, only when the amplitude is set
   (the zones). The fx system's chains hand such loops to the looper
   (`FxSystem::take_chained_loops`, `Cod4Effects::run_loops`). vcod used to spawn
   eight of each, with the element's own delay dropped: a grenade's orange grains
-  came and went 100 ms early. Not read: whether a chained loop ends with the
-  entity that started its parent; vcod's runs on.
+  came and went 100 ms early.
+- An effect that stops looping stops what it started. The effect a chain begins
+  with owns every effect after it (+0x14; a runner 0x4a1f89, an impact
+  0x4a3f0f). 0x4a19a0 clears an effect's loop bit (0x4a1950) and then calls
+  itself on each effect in the ring that it owns. It runs when a bolted effect's
+  tag or entity is gone (0x4a5097) and when an effect's own `msecLoopingLife`
+  is over (0x4a4edf); a killed effect takes the ones it owns along (0x4a1ba0).
+  VERIFIED (the instructions). So `explosions/grenadeexp_blacktop`, which loops
+  for 90 ms, leaves one puff of its smoke's 15, and `grenadeexp_concrete_1`,
+  which does not loop, leaves all of them. An effect started after its owner's
+  loops ended runs on: a stun grenade's smoke starts as its can lands, 354 ms
+  in, past the 90. VERIFIED (retail's memory over a demo of the four grenades:
+  loop bits, elements, owners). vcod: `fx::sim::Parent::stop`; a chained loop
+  on a tag keeps the tag. Not ported: an `ET_FX` or `ET_LOOP_FX` entity that
+  goes ends its own loops, not those it started; whether a stock script
+  removes one that starts any was not checked.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's
@@ -652,8 +668,8 @@ one-shot one does: nothing in 0x4a25b0 reads the element's place
   (0x4a4e86) calls 0x4a32a0 into 0x4a30e0 for each looping element over
   `(from, to]` with the effect's start as the grid's anchor (+0x20,
   0x4a4ea4), then, when `to` less the start is past `msecLoopingLife`,
-  calls 0x4a19a0 (0x4a4ece..0x4a4edf). VERIFIED (the instructions). That
-  0x4a19a0 clears the bit is INFERRED.
+  calls 0x4a19a0, which clears the bit (0x4a4ece..0x4a4edf, 0x4a196e).
+  VERIFIED (the instructions).
 - 0x4a30e0 spawns sequence `k` at `start + k intervalMsec` (element +4)
   from `k = (from - start) / interval + 1` while that time is not past
   `to` and `k` is under the count (element +8), each through
