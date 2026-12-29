@@ -30,11 +30,14 @@ confirmed on 1.7.
   `ui_mp` on in a second batch). The in-game load at 0x46cd60 stores the
   same names with no `ui_mp`. VERIFIED. Under a mod, `mod.ff` joins the
   first batch after the code zones, ahead of `ui_mp` and `common_mp`
-  (0x5f3c37..0x5f3c62). VERIFIED. Whether its assets win over the later
-  zones' rests on the asset table's rule for a name loaded twice, not
-  read here. INFERRED. vcod walks the five in that order and a mod's
-  `mod.ff` last, a later zone's asset over an earlier's
-  (`vcod_cod4::hud::FRONT_ZONES`, `HudAssets::load_front`).
+  (0x5f3c37..0x5f3c62). VERIFIED. An asset in two of them comes from the
+  zone with the higher flags (cod4-fastfile.md 13): a mod's over `ui_mp`'s
+  over `common_mp`'s. VERIFIED (the instructions). vcod:
+  `HudAssets::load_front`.
+- 218 menus are in both `ui_mp` and `common_mp`, and only `menu_challenges`
+  differs: `ui_mp`'s is full screen with its own picture and music,
+  `common_mp`'s lies over a game (`style` 0, its `onOpen` hides the menu
+  under it). VERIFIED (the walk).
 - `ui_mp` holds the main menu (`main`, `main_text`), its screens
   (`createserver`, `mods_menu`, `pc_join_unranked`, `player_profile`,
   `main_options`, `main_controls`, `menu_challenges`, the `options_*`

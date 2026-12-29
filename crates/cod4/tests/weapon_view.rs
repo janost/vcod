@@ -9,10 +9,9 @@ use vcod_cod4::assets::material::Material;
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::map::map_material;
 use vcod_cod4::materials::compile;
-use vcod_cod4::state::{AlphaTest, Cull, DepthTest, Factor};
 use vcod_cod4::techset::Family;
 use vcod_cod4::testing::zone;
-use vcod_common::material::{AlphaFunc, BlendFactor, Cull as MatCull};
+use vcod_common::material::{BlendFactor, Cull as MatCull};
 
 fn gun<'a>(a: &'a Assets, weapon: &str) -> (&'a XModel, Vec<String>) {
     let w = a.weapons.iter().find(|w| w.name == weapon).unwrap();
@@ -120,31 +119,22 @@ fn weapon_model_materials_draw_their_state_bits() {
         };
         let stage = &c.stages[0];
         let want_blend = match st.blend {
-            None | Some((Factor::One, Factor::Zero, _)) => None,
+            None | Some((BlendFactor::One, BlendFactor::Zero)) => None,
             // a premultiplying set's One draws as SrcAlpha (cod4-world.md 8.1)
-            Some((s, d, _)) => Some((
-                match s {
-                    Factor::One if m.class.is_some_and(|c| c.premultiplied) => {
-                        BlendFactor::SrcAlpha
-                    }
-                    s => factor(s),
-                },
-                factor(d),
-            )),
+            Some((BlendFactor::One, d)) if m.class.is_some_and(|c| c.premultiplied) => {
+                Some((BlendFactor::SrcAlpha, d))
+            }
+            pair => pair,
         };
         assert_eq!(stage.blend, want_blend, "{}: {set} blend", m.name);
-        let want_alpha = st.alpha_test.map(|a| match a {
-            AlphaTest::Gt0 => AlphaFunc::Gt0,
-            AlphaTest::Lt128 => AlphaFunc::Lt128,
-            AlphaTest::Ge128 => AlphaFunc::Ge128,
-        });
-        assert_eq!(stage.alpha_func, want_alpha, "{}: alpha test", m.name);
-        let want_cull = match st.cull {
-            Cull::Back => MatCull::Back,
-            _ => MatCull::None,
+        assert_eq!(stage.alpha_func, st.alpha_func, "{}: alpha test", m.name);
+        let want_cull = if st.two_sided {
+            MatCull::None
+        } else {
+            MatCull::Back
         };
         assert_eq!(c.cull, want_cull, "{}: cull", m.name);
-        let depth_write = st.depth_write && st.depth_test != DepthTest::Disabled;
+        let depth_write = st.depth_write && st.depth_func.is_some();
         assert_eq!(stage.depth_write, Some(depth_write), "{}", m.name);
         assert_eq!(
             c.reflex.is_some(),
@@ -161,21 +151,6 @@ fn weapon_model_materials_draw_their_state_bits() {
     let red_dot = compile(&seen["mc/mtl_weapon_reflex_red_dot"]);
     assert_eq!(red_dot.reflex, Some([25.0, 25.0]));
     assert!(models.len() > 300, "{}", models.len());
-}
-
-fn factor(f: Factor) -> BlendFactor {
-    match f {
-        Factor::Zero => BlendFactor::Zero,
-        Factor::One => BlendFactor::One,
-        Factor::SrcColor => BlendFactor::SrcColor,
-        Factor::InvSrcColor => BlendFactor::OneMinusSrcColor,
-        Factor::SrcAlpha => BlendFactor::SrcAlpha,
-        Factor::InvSrcAlpha => BlendFactor::OneMinusSrcAlpha,
-        Factor::DestAlpha => BlendFactor::DstAlpha,
-        Factor::InvDestAlpha => BlendFactor::OneMinusDstAlpha,
-        Factor::DestColor => BlendFactor::DstColor,
-        Factor::InvDestColor => BlendFactor::OneMinusDstColor,
-    }
 }
 
 /// Whether each draw technique's pixel shader writes its colour times its alpha, read off its
@@ -282,8 +257,8 @@ fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     let reticle = map_material(&a, material_id(&a, "mc/mtl_weapon_acog_reticle"));
     assert!(!reticle.class.unwrap().premultiplied);
     assert_eq!(
-        reticle.draw_state.unwrap().blend.map(|b| (b.0, b.1)),
-        Some((Factor::One, Factor::InvSrcAlpha))
+        reticle.draw_state.unwrap().blend,
+        Some((BlendFactor::One, BlendFactor::OneMinusSrcAlpha))
     );
     assert!(rows.len() > 20, "{rows:?}");
 }

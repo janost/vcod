@@ -17,6 +17,7 @@ use std::net::SocketAddr;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Instant;
+use vcod_cod4::install::{STARTUP_ZONES, startup_zones};
 use vcod_common::net::Msec;
 
 use vcod_cod4::install::Install;
@@ -57,16 +58,6 @@ const SNAPFLAG_SERVERCOUNT: u8 = 4;
 const TIMEOUT_CALLS: u32 = 5;
 /// A map's zone, parsed and walked.
 type LoadedMap = (vcod_cod4::map::ServerMap, vcod_cod4::walk::WalkedFile);
-/// The zones `com_startup` loads ahead of the map's (`HUD_ZONES` plus
-/// `ui_mp`), in load order.
-pub const COMMON_ZONES: [&str; 5] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "ui_mp",
-    "common_mp",
-    "localized_common_mp",
-];
-
 /// What `vcod-server <map> --game cod4` starts with.
 #[derive(Clone, Debug)]
 pub struct Cod4Config {
@@ -705,7 +696,7 @@ impl Cod4Server {
         let lang = "english";
         if self.game.common.is_empty() {
             let mod_zone = install.mod_zone().map(|_| "mod");
-            let zones: Vec<&str> = COMMON_ZONES.into_iter().chain(mod_zone).collect();
+            let zones: Vec<&str> = startup_zones(&[]).chain(mod_zone).collect();
             self.game.common = vcod_cod4::walk::walk_zones(install, &zones, |_| Keep::None)?;
         }
         let mut zones = self.game.common.clone();
@@ -732,14 +723,13 @@ impl Cod4Server {
         }
         // The scripts read `code_post_gfx_mp`, `common_mp` and the map's
         // zone (cod4-gsc.md 4), and a mod's `mod.ff` over all three.
-        let script_zones: Vec<Arc<vcod_cod4::assets::Assets>> = COMMON_ZONES
-            .iter()
+        let script_zones: Vec<Arc<vcod_cod4::assets::Assets>> = startup_zones(&[])
             .zip(&self.game.zones)
             .filter(|(n, _)| crate::game::cod4::BASE_ZONES.contains(n))
             .map(|(_, z)| z.clone())
             .chain(self.game.zones.last().cloned())
             .collect();
-        let mod_zone = self.game.common.get(COMMON_ZONES.len()).cloned();
+        let mod_zone = self.game.common.get(STARTUP_ZONES.len()).cloned();
         let mut zones4 =
             crate::game::cod4::Cod4Zones::from_zones(install, script_zones, mod_zone, map)?;
         let sounds = self.game.zones.iter().flat_map(|z| &z.sounds);
@@ -1541,9 +1531,7 @@ impl Cod4Server {
     /// dedicated server loads, holds `key` (`SEH_StringEd_GetString`,
     /// 0x817f4b0).
     fn code_string(&self, key: &str) -> bool {
-        let at = COMMON_ZONES
-            .iter()
-            .position(|&z| z == "localized_code_post_gfx_mp");
+        let at = startup_zones(&[]).position(|z| z == "localized_code_post_gfx_mp");
         at.and_then(|i| self.game.common.get(i))
             .is_some_and(|z| z.localize.iter().any(|l| l.name.eq_ignore_ascii_case(key)))
     }

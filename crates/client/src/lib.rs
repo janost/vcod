@@ -1139,7 +1139,6 @@ fn run() -> Result<()> {
             Some(play::cod4::Cod4Session::open_capture(&text)?)
         }
         (None, Some(addr)) => {
-            let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
@@ -1147,7 +1146,6 @@ fn run() -> Result<()> {
             let www = shell.cvar_bool("cl_wwwDownload");
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
-                server,
                 info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
@@ -5254,6 +5252,10 @@ mod tests {
         assert_eq!(ok.probe.probe_secs, 5);
         // Flags inside the group keep their own `requires`.
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
+        let modes = |a: &[&str]| parse(&[&["--net-probe", "x", "--save-hit"], a].concat());
+        assert!(modes(&["--probe-sweep", "--save-snapshots"]).is_ok());
+        let e = modes(&["--save-scripted", "a"]).err().expect("two modes");
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]

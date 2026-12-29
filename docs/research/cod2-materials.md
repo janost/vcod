@@ -278,6 +278,28 @@ tables (VERIFIED, tables read):
   bits (INFERRED, the `& 0x30` test on the material's byte 0x30 in
   `RB_RenderDrawSurfList` 0x000d5630).
 
+### 3.1 The polygon offset
+
+- With `n` the field (1 or 2), `gfx_d3d_mp_x86_s.dll` sets
+  `D3DRS_SLOPESCALEDEPTHBIAS` (0xaf) to `n * r_polygonOffsetScale` and
+  `D3DRS_DEPTHBIAS` (0xc3) to `n * r_polygonOffsetBias / 65536` (the float at
+  0x1019be38; 0x1003d261..0x1003d347). Both dvars default to -1, in -4 to 4 and
+  -16 to 16 (0x1000ad6a, 0x1000ad8e). On a card without the slope state the
+  depth bias counts twice and nothing scales (0x1003d2e8). VERIFIED (the
+  disassembly).
+- 1.7 does the same (0x632db0, called at 0x632374 and 0x632f41;
+  `r_polygonOffsetScale` at 0x62a58e and `r_polygonOffsetBias` at 0x62a5d7,
+  both -1 (0x70ad40); 1/65536 at 0x70b408). Its field 3 is the shadow maps'
+  (cod4-world.md 3.6.2). VERIFIED (the disassembly).
+- So the bias is a share of the whole depth range: at a near plane of 4 it
+  pulls a decal 3.8 units nearer at 1000 units and 15 at 2000. CoD1's
+  `glPolygonOffset(-1, -2)` counts units of the depth buffer, 1/128 of it.
+  vcod drew CoD2's and CoD4's with that pair until it had
+  `PolygonOffset::Range`; on mp_carentan the edge under a roof's ridge showed
+  through the decal, and shadows on shutters were missing. Against retail's
+  shots the mean difference fell at ten spots of the 18 and rose at none.
+  VERIFIED (retail's shots).
+
 ## 4. Technique sets
 
 Grammar, read off the parser in 0x0010413a (INFERRED); all 77 stock dx9
@@ -1000,7 +1022,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   (VERIFIED, `objective.techset`). So an `objective` material on a static
   model draws nothing: the static model types 12 and 15 find no
   technique and retail skips the draw (INFERRED, 4.1). vcod leaves those
-  surfaces out of the props (`props::SkinDraw::skip`) rather than draw
+  surfaces out of the props (`props::SkinLight::Skip`) rather than draw
   the compiled stage, the colour map added.
 - Not drawn: `CG_General`'s locked lighting origin (`eFlags` 0x400). The
   dynamic shadow on the sun is 9.8's.

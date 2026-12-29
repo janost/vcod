@@ -55,7 +55,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
+        if layout.shows(&env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -909,7 +909,7 @@ mod tests {
     }
 
     /// cod4-hud.md 23: the three aliases are in a zone a game loads its sounds from
-    /// (`cod4_fly::SOUND_ZONES`).
+    /// (`cod4_fly::sound_zones`).
     #[test]
     fn cod4_in_game_menus_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

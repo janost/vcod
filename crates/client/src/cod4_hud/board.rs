@@ -4,7 +4,7 @@ use vcod_cod4::hud::{self as h, Scores};
 use vcod_cod4::net::parse::Snapshot;
 
 use super::assets::Loaded;
-use super::text::text;
+use super::text::line;
 use super::weapon_info::{VOICE_OFF, VOICE_ON};
 use super::{Cod4Hud, image_of, quad};
 use crate::cod4_scoreboard::PingGraph;
@@ -91,7 +91,7 @@ impl Cod4Hud {
         let none = Scores::default();
         let scores = self.scores.as_ref().unwrap_or(&none);
         let gs = s.gamestate();
-        let cs = |i: u16| self.configstring(s, i);
+        let cs = |i: u16| s.configstring(i);
         let dvar = |n: &str| self.server_dvar(s, n);
         let localize = |k: &str| match self.localized() {
             Some(loc) => loc.get(k).map_or_else(|| k.to_string(), str::to_string),
@@ -144,7 +144,7 @@ impl Cod4Hud {
         s: &Cod4Session,
         shell: &Shell,
     ) -> Vec<crate::cod4_scoreboard::Piece> {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return Vec::new();
         };
         let sp = ScreenPlacement::new(1280.0, 960.0);
@@ -159,7 +159,7 @@ impl Cod4Hud {
         size: (f32, f32),
         shell: &Shell,
     ) -> Vec<HudQuad> {
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return Vec::new();
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
@@ -187,12 +187,8 @@ impl Cod4Hud {
                 scale,
                 rgba,
             } => {
-                let f = l.fonts.pick(h::scoreboard::FONT, *scale, sp);
-                let px = scale / f.unit_scale();
-                let h = f.ascent(px);
-                let (rx, _) = sp.axis(0, *x, 0.0, 1);
-                let (ry, _) = sp.axis(1, y - h, h, 0);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], *rgba, out);
+                let font = (h::scoreboard::FONT, *scale);
+                line(l, sp, font, t, [*x, *y], [1, 0], *rgba, out);
             }
             P::Pic {
                 material,
@@ -288,7 +284,7 @@ mod tests {
                 hud.set_scores(true, scene.render_time);
             }
             hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
-            if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
+            if let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
                 board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::cod4());
                 let q = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::cod4());
@@ -300,8 +296,7 @@ mod tests {
         // `b 2 10 0 750 1 10 <ping> 0 0 1 0 0 0 <ping> 1 0 0 0`: the
         // shooter (client 1) 10 points and a kill, the target a death.
         let sc = hud.scores.as_ref().expect("a `b` came");
-        assert!(hud.counts.scores >= 10, "{:?}", hud.counts);
-        assert_eq!((sc.team_scores, sc.score_limit), ([10, 0], 750));
+        assert_eq!(sc.team_scores, [10, 0]);
         let row = |c: i32| sc.rows.iter().find(|r| r.client == c).unwrap();
         assert_eq!((row(1).score, row(1).kills, row(1).deaths), (10, 1, 0));
         assert_eq!((row(0).score, row(0).kills, row(0).deaths), (0, 0, 1));

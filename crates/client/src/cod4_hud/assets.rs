@@ -2,7 +2,7 @@
 
 use std::collections::{HashMap, HashSet};
 
-use vcod_cod4::hud::{self as h, HudAssets, KillIcon, MessageWindow};
+use vcod_cod4::hud::{self as h, HudAssets, KillIcon};
 use vcod_common::game_dir::Home;
 use vcod_common::localize::Localized;
 
@@ -17,13 +17,9 @@ pub(super) struct Loaded {
     in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
-    pub(super) windows: HashMap<i32, MessageWindow>,
-    pub(super) compass: HashMap<String, h::MenuRect>,
     pub(super) rank_icons: HashMap<(i32, i32), String>,
     pub(super) rank_levels: HashMap<i32, String>,
     pub(super) weapon_hud: HashMap<String, h::WeaponHud>,
-    pub(super) weapon_info: HashMap<String, h::MenuItem>,
-    pub(super) killcam: Vec<h::MenuItem>,
     pub(super) script_menus: HashMap<String, vcod_cod4::scriptmenu::ScriptMenu>,
     tables: HashMap<String, h::Table>,
     pub(super) gametypes: HashMap<String, String>,
@@ -38,6 +34,25 @@ pub(super) struct Loaded {
 type AmmoSlots = (std::sync::Arc<[String]>, std::sync::Arc<[(usize, usize)]>);
 
 impl Loaded {
+    /// Weapon `n` of the level's list, which starts at 1.
+    pub(super) fn weapon(&self, list: &[String], n: u32) -> Option<&h::WeaponHud> {
+        self.weapon_hud.get(list.get((n as usize).checked_sub(1)?)?)
+    }
+
+    /// [`Self::weapon`] with its `ammo` and `ammoclip` slots.
+    pub(super) fn weapon_slots(
+        &self,
+        list: &std::sync::Arc<[String]>,
+        n: u32,
+    ) -> Option<(&h::WeaponHud, (usize, usize))> {
+        let d = self.weapon(list, n)?;
+        Some((d, self.ammo_slots(list)[n as usize - 1]))
+    }
+
+    pub(super) fn layout(&self, menu: &str) -> Option<&vcod_cod4::scriptmenu::Layout> {
+        self.script_menus.get(menu)?.layout.as_deref()
+    }
+
     /// Whether 1.7 draws `material` as a sprite in the scene (cod4-hud.md 17.3).
     pub(super) fn in_scene(&self, material: &str) -> bool {
         self.in_scene.contains(&material.to_ascii_lowercase())
@@ -138,13 +153,9 @@ impl HudParts {
             in_scene: a.in_scene,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
-            windows: a.windows,
-            compass: a.compass,
             rank_icons: a.rank_icons,
             rank_levels: a.rank_levels,
             weapon_hud: a.weapon_hud,
-            weapon_info: a.weapon_info,
-            killcam: a.killcam,
             script_menus: a.script_menus,
             tables: a.tables,
             ui_lists: UiLists {
@@ -223,14 +234,12 @@ impl Cod4Hud {
     /// Loads again when `map` or the `fs_game` changes: a level's minimap image and the strings of
     /// its gametype scripts ride its own zone. True when it loaded.
     pub(crate) fn load_under(&mut self, home: &Home, map: &str, at: &ServerPath) -> bool {
-        if self.loaded.is_some()
-            && self.at.fs_game == at.fs_game
-            && self.zones_map.as_deref() == Some(map)
-        {
+        if self.at.fs_game == at.fs_game && self.zones_map.as_deref() == Some(map) {
             return false;
         }
         self.zones_map = Some(map.to_string());
-        self.load_with(home, at, |i| HudAssets::load(i, map))
+        self.load_with(home, at, |i| HudAssets::load(i, map));
+        true
     }
 
     /// `HudAssets::load_front` for the main menu, and its sounds.
@@ -250,11 +259,11 @@ impl Cod4Hud {
     }
 
     /// What the connect screen draws with before the gamestate names a map.
-    pub(crate) fn load_connect(&mut self, home: &Home) -> bool {
+    pub(crate) fn load_connect(&mut self, home: &Home) {
         self.zones_map = None;
         self.load_with(home, &ServerPath::default(), |i| {
-            HudAssets::load_zones(i, h::HUD_ZONES)
-        })
+            HudAssets::load_zones(i, h::hud_zones())
+        });
     }
 
     /// On any thread, for [`Self::install_level`]; `assets` when the map's load built them off its
@@ -278,15 +287,12 @@ impl Cod4Hud {
 
     /// False, keeping the held zones, when they are that map's already.
     pub(crate) fn install_level(&mut self, z: LevelZones) -> bool {
-        if self.loaded.is_some()
-            && self.at.fs_game == z.at.fs_game
-            && self.zones_map.as_deref() == Some(&z.map)
-        {
+        if self.at.fs_game == z.at.fs_game && self.zones_map.as_deref() == Some(&z.map) {
             return false;
         }
         self.zones_map = Some(z.map);
         self.at = z.at;
-        self.loaded = Some(z.loaded);
+        self.loaded = z.loaded;
         true
     }
 
@@ -295,43 +301,42 @@ impl Cod4Hud {
         home: &Home,
         at: &ServerPath,
         assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
-    ) -> bool {
+    ) {
         self.at = at.clone();
-        self.loaded = Some(HudParts::read(home, at, assets).and_then(HudParts::loaded));
-        true
+        self.loaded = HudParts::read(home, at, assets).and_then(HudParts::loaded);
     }
 
     pub(crate) fn script_menus(&self) -> Option<(&ScriptMenuDefs, &HashMap<String, h::Table>)> {
-        let l = self.loaded.as_ref()?.as_ref()?;
+        let l = self.loaded.as_ref()?;
         Some((&l.script_menus, &l.tables))
     }
 
     /// What the menus read under the server's dvars.
     pub(crate) fn startup_dvars(&self) -> Option<&HashMap<String, String>> {
-        Some(&self.loaded.as_ref()?.as_ref()?.startup_dvars)
+        Some(&self.loaded.as_ref()?.startup_dvars)
     }
 
     pub(crate) fn menu_cfgs(&self) -> Option<&HashMap<String, String>> {
-        Some(&self.loaded.as_ref()?.as_ref()?.menu_cfgs)
+        Some(&self.loaded.as_ref()?.menu_cfgs)
     }
 
     pub(crate) fn ui_lists(&self) -> Option<&UiLists> {
-        Some(&self.loaded.as_ref()?.as_ref()?.ui_lists)
+        Some(&self.loaded.as_ref()?.ui_lists)
     }
 
     /// The fonts, images and strings the script menus draw with.
     pub(crate) fn menu_assets(&self) -> Option<MenuAssets<'_>> {
-        let l = self.loaded.as_ref()?.as_ref()?;
+        let l = self.loaded.as_ref()?;
         Some(MenuAssets { fonts: &l.fonts, l })
     }
 
     pub(super) fn localized(&self) -> Option<&Localized> {
-        Some(&self.loaded.as_ref()?.as_ref()?.localized)
+        Some(&self.loaded.as_ref()?.localized)
     }
 
     /// Shared with the script menus' `locString()` and `keyBinding()`.
     pub(crate) fn strings(&self) -> Option<std::sync::Arc<Localized>> {
-        Some(self.loaded.as_ref()?.as_ref()?.localized.clone())
+        Some(self.loaded.as_ref()?.localized.clone())
     }
 }
 

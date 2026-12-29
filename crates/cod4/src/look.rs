@@ -404,6 +404,7 @@ impl Film {
 
 impl FilmConsts {
     /// `postfx_color.hlsl` on one framebuffer colour, unclamped.
+    #[cfg(any(test, feature = "testing"))]
     pub fn apply(&self, c: [f32; 3]) -> [f32; 3] {
         let lum = c[0] * 0.299 + c[1] * 0.587 + c[2] * 0.114;
         [0, 1, 2].map(|i| {

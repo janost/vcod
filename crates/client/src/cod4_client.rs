@@ -945,10 +945,8 @@ impl Cod4Client {
     /// Configstring 9's fog faded to when it changes, 824's vision set blended, 825's while `night`
     /// (cod4-world.md 11).
     fn look_frame(&mut self, cx: &mut ClientFrame, night: bool) {
-        // the HUD keeps the `d` updates since the gamestate
         if self.session.gamestate().is_some() {
-            let (hud, session) = (&self.hud, &self.session);
-            let cs = |n: u16| hud.configstring(session, n);
+            let cs = |n: u16| self.session.configstring(n);
             if let Some(fog) = self.look.configstrings(cs, self.render_time) {
                 cx.r.set_fog_now(fog);
             }

@@ -81,7 +81,7 @@ impl HudPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let made = self.pipelines_of(device, blend.clone(), state);
+        let made = self.pipelines_of(device, *blend, state);
         self.pipelines.push(made);
         self.pipelines.len() - 1
     }

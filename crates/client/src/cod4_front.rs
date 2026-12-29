@@ -350,9 +350,8 @@ impl App {
         let allow_download = self.shell.cvar_bool("cl_allowDownload");
         let www_download = self.shell.cvar_bool("cl_wwwDownload");
         let max_packets = self.shell.cvar_i32("cl_maxpackets");
-        let l = Loader::start_named(addr.clone(), move |at| JoinArgs {
+        let l = Loader::start_named(addr, move |at| JoinArgs {
             addr: at,
-            server: addr,
             info,
             join,
             home,
@@ -423,7 +422,7 @@ impl App {
         // `timedemo`'s csv goes where `record` writes.
         let csv = (self.cod4_demo_dirs()[0].clone(), self.shell.int("r_mode"));
         let home = self.home.clone();
-        let l = Loader::start_demo(name.to_string(), data, timedemo, home, csv);
+        let l = Loader::start_demo(data, timedemo, home, csv);
         self.start_cod4_loading(l);
     }
 
@@ -1278,7 +1277,12 @@ pub(crate) mod tests {
             if let Some(menu) = menu {
                 assert_eq!(open.name, menu, "{path:?}");
             }
-            assert!(open.layout.is_some(), "{path:?} evaluates");
+            let layout = open.layout.as_ref();
+            assert!(layout.is_some(), "{path:?} evaluates");
+            // `ui_mp`'s page covers the main menu; `common_mp`'s is the one a game opens
+            if menu == Some("menu_challenges") {
+                assert!(layout.unwrap().fullscreen, "{path:?} is ui_mp's");
+            }
             assert!(!names(&f).is_empty(), "{path:?} draws");
             let n = values_in_their_rects(&f);
             assert!(n >= at_least, "{path:?}: {n}");
@@ -1705,7 +1709,6 @@ pub(crate) mod tests {
 
         let mut loader = Loader::start(JoinArgs {
             addr: std::net::SocketAddr::V4(join.addr),
-            server: join.addr.to_string(),
             info: vcod_common::net::Userinfo {
                 name: "frontjoin".into(),
                 password: join.password,

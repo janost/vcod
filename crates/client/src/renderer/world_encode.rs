@@ -16,30 +16,23 @@ pub(super) struct PrepassParts {
 }
 
 /// Whether world draw `kind` takes the depth prepass
-/// ([`cod2::Cod2World::takes_prepass`]): only the lit family's opaque ones.
+/// ([`cod2::LitBind::prepass`]): only the lit family's opaque ones.
 pub(super) fn takes_prepass(world: &WorldGpu, kind: DrawRef) -> bool {
     let DrawRef::Stage(i) = kind else {
         return false;
     };
     let sb = &world.stage_batches[i as usize];
-    match (sb.cod2, &world.cod2) {
-        (Some(lit), Some(c2)) => c2.takes_prepass(sb.variant, sb.two_sided, sb.bias, &lit),
-        _ => false,
-    }
+    sb.cod2.is_some_and(|lit| lit.prepass)
 }
 
 /// Whether world draw `kind` writes `floatZ` in the depth prepass of a
 /// CoD4 frame a feather reads, and whether it alpha tests there
-/// ([`cod2::Cod2World::takes_floatz`]).
+/// ([`cod2::LitBind::floatz`]).
 pub(super) fn takes_floatz(world: &WorldGpu, kind: DrawRef) -> Option<bool> {
     let DrawRef::Stage(i) = kind else {
         return None;
     };
-    let sb = &world.stage_batches[i as usize];
-    match (sb.cod2, &world.cod2) {
-        (Some(lit), Some(c2)) => c2.takes_floatz(sb.variant, &lit),
-        _ => None,
-    }
+    world.stage_batches[i as usize].cod2?.floatz
 }
 
 /// Whether world draw `kind` reads its record through the tables group
@@ -198,7 +191,7 @@ impl Renderer {
                 .world_fx
                 .as_ref()
                 .filter(|_| ready && (sb.fx == WorldFx::Feather || tangents.is_some()))
-                .and_then(|p| p.pipeline(sb.fx, sb.variant, sb.two_sided, sb.bias));
+                .and_then(|p| p.pipeline(sb.fx, sb.state));
             match pipe {
                 Some(p) => {
                     enc.break_run(pass, draws);
@@ -247,16 +240,12 @@ impl Renderer {
                 let sb = &world.stage_batches[sb_idx as usize];
                 if let Some(w) = c2.water.as_ref().filter(|_| bind.water) {
                     enc.break_run(pass, draws);
-                    pass.set_pipeline(w.pipeline(sb.variant, sb.two_sided, bind.offset));
+                    pass.set_pipeline(w.pipeline(sb.state));
                     pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
                     pass.set_bind_group(1, &w.material_bgs[bind.material as usize], &[]);
                     pass.set_bind_group(2, &w.sims[bind.lightmap as usize].bg, &[]);
                     2
                 } else {
-                    let pipeline = match equal {
-                        true => c2.prepass_pipeline(sb.two_sided, Some(&bind)),
-                        false => c2.pipeline(sb.variant, sb.two_sided, &bind),
-                    };
                     // only a lit draw leaves a run open, so none is here
                     if !*lit {
                         pass.set_bind_group(1, &self.tables.group, &[]);
@@ -265,7 +254,7 @@ impl Renderer {
                         *lit = true;
                     }
                     let key = RunKey {
-                        pipeline: pipeline.clone(),
+                        pipeline: c2.pipeline(&bind, equal).clone(),
                         geometry: Geometry::World,
                     };
                     let args = Args {
@@ -445,8 +434,8 @@ impl Renderer {
             ranges.push((
                 (
                     set,
-                    sb.two_sided,
-                    c2.waves(lit.material),
+                    sb.state.two_sided,
+                    lit.waves,
                     atest.then_some(lit.material),
                 ),
                 d.first,
@@ -482,7 +471,7 @@ impl Renderer {
             }
             let pipeline = match floatz {
                 true => c2.floatz_pipeline(two_sided, atest.is_some()),
-                false => c2.prepass_pipeline(two_sided, None),
+                false => c2.prepass_pipeline(two_sided),
             };
             let key = RunKey {
                 pipeline: pipeline.clone(),
@@ -797,7 +786,7 @@ impl Renderer {
             }
             let range = &ranges[fd.src as usize];
             let key = RunKey {
-                pipeline: c2.points_pipeline(sb.two_sided).clone(),
+                pipeline: c2.points_pipeline(sb.state.two_sided).clone(),
                 geometry: Geometry::World,
             };
             let a = Args {

@@ -1,9 +1,11 @@
 //! `--save-slope`: every cmd and snapshot of a scripted walk, for `moves_ab.rs` and `predict_ab.rs`.
 
 use super::fixture::{
-    PLAYERSTATE_FIXTURE_DIR, cmd_fields, serverinfo_key, tagged_name, write_fixture_file,
+    PLAYERSTATE_FIXTURE_DIR, Save, cmd_fields, csv, nonzero_pairs, serverinfo_key, tagged_name,
+    write_fixture_file,
 };
 use super::*;
+use vcod_common::net::codec::NetField;
 use vcod_common::net::msg::{EsField, PsField};
 
 /// What `--save-slope` records, from the first spawned snapshot on.
@@ -11,19 +13,19 @@ use vcod_common::net::msg::{EsField, PsField};
 pub(super) struct SlopeCapture {
     /// Every `pm_type`'s snapshots, not only a playing or linked body's.
     pub(super) every_state: bool,
-    pub(super) seen: Option<u32>,
-    pub(super) prev_seq: Option<i32>,
-    pub(super) cmds: Vec<net::msg::UserCmd>,
+    seen: Option<u32>,
+    prev_seq: Option<i32>,
+    cmds: Vec<net::msg::UserCmd>,
     /// `(index into cmds at which the snapshot arrived, the line)`.
-    pub(super) snaps: Vec<(usize, String)>,
+    snaps: Vec<(usize, String)>,
     /// The last cmds sent before the first snapshot was logged: the one its
     /// `commandTime` names is the replay's base for the first pair, as a
     /// teleport hides its angles.
-    pub(super) before: std::collections::VecDeque<net::msg::UserCmd>,
+    before: std::collections::VecDeque<net::msg::UserCmd>,
 }
 
 impl SlopeCapture {
-    fn recording(&self) -> bool {
+    pub(super) fn recording(&self) -> bool {
         !self.snaps.is_empty()
     }
 
@@ -69,35 +71,67 @@ impl SlopeCapture {
                     i(PsField::EVENT_PARMS[slot]),
                 );
                 if ev == net::event_ids::EV_STEP_VIEW {
-                    steps.push((parm - 128).to_string());
+                    steps.push(parm - 128);
                 }
                 events.push(format!("{ev}:{parm}"));
             }
         }
         self.prev_seq = Some(seq);
+        // Every non-zero field by name, so a replay can rebuild each one the
+        // predictor or the drive reads.
+        let fields = |names: &[NetField], values: &[i32]| {
+            let set = names.iter().zip(values).filter(|(_, v)| **v != 0);
+            csv(set.map(|(f, v)| format!("{}:{v}", f.name)))
+        };
+        let slots = |a: &[i16]| csv(nonzero_pairs(a).iter().map(|(k, v)| format!("{k}:{v}")));
+        // The seat's vehicle: its angles, which the seated view clamps read,
+        // and its whole entity state, for the server's drive replay.
+        let vehicle = snap
+            .entities
+            .get(&(i(PsField::ViewlockedEntNum) as u32))
+            .filter(|_| i(PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
+            .map(|e| {
+                let state = fields(p.entity_fields, &e.fields);
+                format!(" vang={} veh={state}", csv(e.angles(p)))
+            })
+            .unwrap_or_default();
+        // Where the probe's own rounds struck, `num:x,y,z` `;`-separated. One
+        // impact rides several snapshots.
+        let struck = |e: &net::msg::EntityState| {
+            p.event_of(e.get(p, EsField::EType))
+                .map(nearest_v1)
+                .is_some_and(|ev| {
+                    ev == net::event_ids::EV_BULLET_HIT_SMALL
+                        || ev == net::event_ids::EV_BULLET_HIT_LARGE
+                })
+        };
+        let impacts: Vec<String> = snap
+            .entities
+            .iter()
+            .filter(|(_, e)| struck(e))
+            .map(|(num, e)| format!("{num}:{}", csv(e.origin(p))))
+            .collect();
+        let impacts = if impacts.is_empty() {
+            String::new()
+        } else {
+            format!(" imp={}", impacts.join(";"))
+        };
         let line = format!(
-            "!snap msg={} t={} ct={} origin={},{},{} vel={},{},{} ground={} view={},{},{} \
-             frac={} da={},{},{} pm_flags={} step={} leanf={} weapon={} weaponstate={} \
-             eflags={} vh={} pdir={} pdirpitch={} ptorso={} torso={},{},{} mdir={} ev={}",
+            "!snap msg={} t={} ct={} origin={} vel={} ground={} view={} \
+             frac={} da={} pm_flags={} step={} leanf={} weapon={} weaponstate={} \
+             eflags={} vh={} pdir={} pdirpitch={} ptorso={} torso={} mdir={} ev={}\
+             {vehicle}{impacts} wire={} ammo={} clip={}",
             snap.message_num,
             snap.server_time,
             i(PsField::CommandTime),
-            f(PsField::Origin0),
-            f(PsField::Origin1),
-            f(PsField::Origin2),
-            f(PsField::Velocity0),
-            f(PsField::Velocity1),
-            f(PsField::Velocity2),
+            csv(snap.ps.origin(p)),
+            csv(PsField::VELOCITY.map(f)),
             i(PsField::GroundEntityNum),
-            f(PsField::Viewangles0),
-            f(PsField::Viewangles1),
-            f(PsField::Viewangles2),
+            csv(snap.ps.viewangles(p)),
             f(PsField::FWeaponPosFrac),
-            i(PsField::DeltaAngles0),
-            i(PsField::DeltaAngles1),
-            i(PsField::DeltaAngles2),
+            csv(PsField::DELTA_ANGLES.map(i)),
             i(PsField::PmFlags),
-            steps.join(","),
+            csv(steps),
             f(PsField::Leanf),
             i(PsField::Weapon),
             i(PsField::Weaponstate),
@@ -106,82 +140,15 @@ impl SlopeCapture {
             f(PsField::ProneDirection),
             f(PsField::ProneDirectionPitch),
             f(PsField::ProneTorsoPitch),
-            f(PsField::FTorsoHeight),
-            f(PsField::FTorsoPitch),
-            f(PsField::FWaistPitch),
+            csv([
+                PsField::FTorsoHeight,
+                PsField::FTorsoPitch,
+                PsField::FWaistPitch
+            ]
+            .map(f)),
             i(PsField::MovementDir),
-            events.join(","),
-        );
-        // The whole playerstate, so a replay can rebuild every field the
-        // predictor reads.
-        let wire: Vec<String> = p
-            .player_fields
-            .iter()
-            .zip(&snap.ps.fields)
-            .filter(|(_, v)| **v != 0)
-            .map(|(f, v)| format!("{}:{v}", f.name))
-            .collect();
-        let slots = |a: &[i16; 64]| {
-            a.iter()
-                .enumerate()
-                .filter(|(_, v)| **v != 0)
-                .map(|(k, v)| format!("{k}:{v}"))
-                .collect::<Vec<_>>()
-                .join(",")
-        };
-        // The seat's vehicle angles, which the seated view clamps read.
-        let vang = snap
-            .entities
-            .get(&(i(PsField::ViewlockedEntNum) as u32))
-            .filter(|_| i(PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
-            .map(|e| {
-                let a = e.angles(p);
-                format!(" vang={},{},{}", a[0], a[1], a[2])
-            })
-            .unwrap_or_default();
-        // The seat's vehicle's whole entity state, every non-zero field by
-        // name, for the server's drive replay.
-        let veh = snap
-            .entities
-            .get(&(i(PsField::ViewlockedEntNum) as u32))
-            .filter(|_| i(PsField::EFlags) & net::flags::EF_IN_VEHICLE_V22 != 0)
-            .map(|e| {
-                let fields: Vec<String> = p
-                    .entity_fields
-                    .iter()
-                    .zip(&e.fields)
-                    .filter(|(_, v)| **v != 0)
-                    .map(|(f, v)| format!("{}:{v}", f.name))
-                    .collect();
-                format!(" veh={}", fields.join(","))
-            })
-            .unwrap_or_default();
-        // Where the probe's own rounds struck, `num:x,y,z` `;`-separated. One
-        // impact rides several snapshots.
-        let impacts: Vec<String> = snap
-            .entities
-            .iter()
-            .filter(|(_, e)| {
-                p.event_of(e.get(p, EsField::EType))
-                    .map(nearest_v1)
-                    .is_some_and(|ev| {
-                        ev == net::event_ids::EV_BULLET_HIT_SMALL
-                            || ev == net::event_ids::EV_BULLET_HIT_LARGE
-                    })
-            })
-            .map(|(num, e)| {
-                let at = vcod_common::net::trajectory::Trajectory::read(e, p, Trajectory::POS).base;
-                format!("{num}:{},{},{}", at.x, at.y, at.z)
-            })
-            .collect();
-        let imp = if impacts.is_empty() {
-            String::new()
-        } else {
-            format!(" imp={}", impacts.join(";"))
-        };
-        let line = format!(
-            "{line}{vang}{veh}{imp} wire={} ammo={} clip={}",
-            wire.join(","),
+            csv(events),
+            fields(p.player_fields, &snap.ps.fields),
             slots(&snap.ps.arrays.ammo),
             slots(&snap.ps.arrays.ammoclip)
         );
@@ -211,8 +178,7 @@ pub(super) fn write_slope_fixture(
     cmd_ms: u64,
     walk: SlopeWalk,
     protocol: &net::protocol::Cod1Wire,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let key = |k: &str| serverinfo_key(configstrings, k);
     let map = key("mapname");
@@ -224,29 +190,19 @@ pub(super) fn write_slope_fixture(
         g if g.starts_with("probe_") => "dm",
         g => g,
     };
-    let mut out = String::new();
-    let server = retail_build();
-    out.push_str(&format!(
-        "# Retail CoD {server} dedicated server playerstate along a walked route, per usercmd.\n"
-    ));
-    out.push_str(&format!(
-        "# map {map}, g_gametype {gametype}, joined {}, weapon {}, dedicated 1,\n",
-        join.team, join.weapon
-    ));
-    out.push_str("# sv_maxclients 8, sv_pure 0, stock scr_* defaults, one client on the server.\n");
     let env = match protocol.transport.version {
         6 => "COD_VERSION=1.5 ",
         22 => "COD_VERSION=uo ",
         _ => "",
     };
-    out.push_str(&match walk {
+    let recipe = match walk {
         SlopeWalk::Moves => format!(
-            "# Captured with {env}tools/run_probe.sh client-probes/probe_prone {map} +set probe_teleport 1\n\
+            "client-probes/probe_prone {map} +set probe_teleport 1\n\
              # +set probe_spot street and --net-probe --save-slope --probe-moves --probe-cmd-ms {cmd_ms}:\n\
              # moves_script() from the placement, facing world yaw 0. !cmd is a\n"
         ),
         SlopeWalk::Vehicle => format!(
-            "# Captured with {env}tools/run_probe.sh client-probes/probe_vehicle {map}\n\
+            "client-probes/probe_vehicle {map}\n\
              # +set probe_vehicletype <type> and --net-probe --probe-team axis --probe-vehicle\n\
              # seats|drive|gun --save-slope --probe-cmd-ms {cmd_ms}: vehicle_probe.rs SEATS (one\n\
              # player through every seat), DRIVE (one driver) or GUN (one gunner, the gun swept\n\
@@ -254,21 +210,28 @@ pub(super) fn write_slope_fixture(
              # snapshot sent them, veh its every non-zero entity field. !cmd is a\n"
         ),
         SlopeWalk::OnFoot => format!(
-            "# Captured with {env}tools/run_probe.sh client-probes/<probe> {map} and --net-probe\n\
+            "client-probes/<probe> {map} and --net-probe\n\
              # --save-slope --probe-uo-weapon <script> --probe-cmd-ms {cmd_ms}. !cmd is a\n"
         ),
-    });
-    out.push_str("# usercmd as it went on the wire (angles already rebased on delta_angles),\n");
-    out.push_str("# !snap the playerstate the next snapshot carried, with ct its commandTime.\n");
-    out.push_str("# Floats are printed exactly; step lists the EV_STEP_VIEW parms the snapshot\n");
-    out.push_str("# brought, minus the 128 bias, and ev every event:parm it brought; wire is\n");
-    out.push_str(
-        "# every non-zero netfield as decoded (pm_flags in 1.1's layout), ammo and clip\n",
+    };
+    let mut out = format!(
+        "# Retail CoD {} dedicated server playerstate along a walked route, per usercmd.\n\
+         # map {map}, g_gametype {gametype}, joined {}, weapon {}, dedicated 1,\n\
+         # sv_maxclients 8, sv_pure 0, stock scr_* defaults, one client on the server.\n\
+         # Captured with {env}tools/run_probe.sh {recipe}\
+         # usercmd as it went on the wire (angles already rebased on delta_angles),\n\
+         # !snap the playerstate the next snapshot carried, with ct its commandTime.\n\
+         # Floats are printed exactly; step lists the EV_STEP_VIEW parms the snapshot\n\
+         # brought, minus the 128 bias, and ev every event:parm it brought; wire is\n\
+         # every non-zero netfield as decoded (pm_flags in 1.1's layout), ammo and clip\n\
+         # the non-zero slots. The cmds ahead of the first !snap went out before it.\n\
+         # imp, where present, is every bullet-impact temp entity the snapshot carried\n\
+         # as entnum:x,y,z, ;-separated; one impact rides several snapshots.\n\
+         # cmd_ms {cmd_ms}\n",
+        retail_build(),
+        join.team,
+        join.weapon
     );
-    out.push_str("# the non-zero slots. The cmds ahead of the first !snap went out before it.\n");
-    out.push_str("# imp, where present, is every bullet-impact temp entity the snapshot carried\n");
-    out.push_str("# as entnum:x,y,z, ;-separated; one impact rides several snapshots.\n");
-    out.push_str(&format!("# cmd_ms {cmd_ms}\n"));
     // The weapon list a replay loads its defs by, where it is not 1.1's.
     if protocol.is_uo() {
         let cs7 = configstrings.get(7).map(String::as_str).unwrap_or("");
@@ -292,9 +255,9 @@ pub(super) fn write_slope_fixture(
     }
     let path = write_fixture_file(
         &PLAYERSTATE_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}-slope-{cmd_ms}ms"), tag),
+        &tagged_name(&format!("{map}-{gametype}-slope-{cmd_ms}ms"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!(
         "slope: {} cmds, {} snapshots -> {path}",

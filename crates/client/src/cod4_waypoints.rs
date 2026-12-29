@@ -173,25 +173,13 @@ pub(crate) fn quads(
             colour[3] *= (dist / fade_in).min(1.0);
             let turn = way_out.x.atan2(-way_out.y);
             let centre = spot + way_out * pointer_gap;
-            out.push(turned(centre, pointer_size, turn, colour, tex));
+            let (centre, size) = (centre.to_array(), pointer_size.to_array());
+            out.push(HudQuad::turned(centre, size, turn, colour, tex));
         }
     }
     let icon_size = Vec2::from(ICON_SIZE) * unit * icon_scale;
-    out.push(turned(spot, icon_size, 0.0, rgba, icon));
-}
-
-/// `angle` in radians clockwise, the corners in [`HudQuad`]'s ring order.
-fn turned(centre: Vec2, size: Vec2, angle: f32, rgba: [f32; 4], tex: &str) -> HudQuad {
-    let (sin, cos) = angle.sin_cos();
-    let across = Vec2::new(cos, sin) * (size.x * 0.5);
-    let down = Vec2::new(-sin, cos) * (size.y * 0.5);
-    let at = |a: f32, d: f32| (centre + across * a + down * d).to_array();
-    HudQuad {
-        verts: [at(-1.0, -1.0), at(1.0, -1.0), at(1.0, 1.0), at(-1.0, 1.0)],
-        uvs: HudQuad::UNIT_UVS,
-        rgba,
-        texture: tex.into(),
-    }
+    let (spot, size) = (spot.to_array(), icon_size.to_array());
+    out.push(HudQuad::turned(spot, size, 0.0, rgba, icon));
 }
 
 #[cfg(test)]

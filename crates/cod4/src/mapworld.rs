@@ -441,9 +441,10 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     let mut static_lods = Vec::new();
     let mut lod_at = vec![None; map.static_models.len()];
     for (i, sm) in map.static_models.iter().enumerate() {
-        let Some(mesh) = sm.mesh.map(|m| &map.models[m]) else {
+        let Some(mesh_at) = sm.mesh else {
             continue;
         };
+        let mesh = &map.models[mesh_at];
         let first_soup = soups.len() as u32;
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let mut lods = Vec::with_capacity(mesh.lod_dists.len());
@@ -523,7 +524,9 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         lod_at[i] = Some(static_lods.len() as u32);
         static_lods.push(StaticLod {
             origin: sm.origin,
+            axis: sm.axis,
             scale: sm.scale,
+            mesh: mesh_at as u32,
             cull_dist: sm.cull_dist,
             casts: sm.flags & 1 == 0,
             lods,
@@ -631,7 +634,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .map(|m| {
                     let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
-                        alpha_test: st.alpha_test.is_some(),
+                        alpha_test: st.alpha_func.is_some(),
                         image: match crate::materials::color_image(m) {
                             vcod_common::material::ImageRef::Path(p) => p,
                             _ => String::new(),

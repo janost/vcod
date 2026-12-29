@@ -11,7 +11,7 @@ use vcod_cod2::collision::ClipMap;
 use vcod_cod2::lightgrid::{self, GridSample, StaticModelKeys};
 use vcod_cod2::world::SunLight;
 use vcod_common::mapworld::{LightGrid, MapWorld};
-use vcod_common::props::Props;
+use vcod_common::props::{PropSurf, Props, SkinLight};
 use vcod_common::static_light::SceneLight;
 
 use crate::entity_light::{GpuLight, GpuLightSet};
@@ -113,9 +113,8 @@ impl Cod2Lighting {
         set
     }
 
-    /// Lights every `vert_lit` prop vertex off its placement's sample, taken at the centre of its
-    /// box; `vert_placement` indexes `props::placements`. Returns the per-pixel static models'
-    /// (`vert_smodel`) cache, `None` when no vertex is one.
+    /// Lights every `lit` prop surface off its placement's sample, taken at the centre of its
+    /// box. Returns the per-pixel static models' cache, `None` when no surface is one.
     pub fn light_props(
         &self,
         fs: &dyn AssetSource,
@@ -125,11 +124,10 @@ impl Cod2Lighting {
         let blocks: Vec<_> = vcod_common::bsp::entity_blocks(entities)
             .filter(|b| vcod_common::props::placement(b).is_some())
             .collect();
-        let needs =
-            |i: usize| props.vert_lit[i] || props.vert_smodel.get(i).copied().unwrap_or(false);
+        let needs = |s: &&PropSurf| s.lit || s.light == SkinLight::PerPixel;
         let mut wanted = vec![false; props.bounds.len()];
-        for i in (0..props.verts.len()).filter(|&i| needs(i)) {
-            wanted[props.vert_placement[i] as usize] = true;
+        for s in props.surfs.iter().filter(needs) {
+            wanted[s.placement as usize] = true;
         }
         let todo: Vec<usize> = (0..wanted.len()).filter(|&pi| wanted[pi]).collect();
         // The xmodel flag matters only under `gndLt`: read once per model
@@ -165,20 +163,20 @@ impl Cod2Lighting {
         }
         let grid = SmodelCache::grid(props.bounds.len());
         let mut any_smodel = false;
-        for (i, v) in props.verts.iter_mut().enumerate() {
-            let smodel = props.vert_smodel.get(i).copied().unwrap_or(false);
-            if !props.vert_lit[i] && !smodel {
-                continue;
-            }
-            let pi = props.vert_placement[i] as usize;
+        for surf in props.surfs.iter().filter(needs) {
+            let pi = surf.placement as usize;
             let s = cache[pi].expect("every needed placement sampled");
-            if smodel {
-                any_smodel = true;
-                v.lm_uv = grid.centre(pi);
-                continue;
+            let smodel = surf.light == SkinLight::PerPixel;
+            any_smodel |= smodel;
+            for i in surf.verts.clone() {
+                let v = &mut props.verts[i];
+                if smodel {
+                    v.lm_uv = grid.centre(pi);
+                } else {
+                    let n = Vec3::from_array(v.normal);
+                    v.color = prop_colour(&s, &self.sun, n, props.vert_colour[i]);
+                }
             }
-            let n = Vec3::from_array(v.normal);
-            v.color = prop_colour(&s, &self.sun, n, props.vert_colour[i]);
         }
         any_smodel.then(|| SmodelCache::of(&cache))
     }
@@ -553,12 +551,12 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             props.verts.len(),
             t.elapsed().as_secs_f64() * 1000.0
         );
-        assert_eq!(props.vert_placement.len(), props.verts.len());
+        assert_eq!(props.surfs.last().unwrap().verts.end, props.verts.len());
         let lit: Vec<_> = props
-            .verts
+            .surfs
             .iter()
-            .zip(&props.vert_lit)
-            .filter_map(|(v, &l)| l.then_some(v))
+            .filter(|s| s.lit)
+            .flat_map(|s| &props.verts[s.verts.clone()])
             .collect();
         assert!(
             lit.len() * 2 > props.verts.len(),

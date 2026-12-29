@@ -503,12 +503,7 @@ fn melee_charge(
     {
         return (0, 0);
     }
-    let team = |n: u32| {
-        s.clients
-            .iter()
-            .find(|c| c.0[0] == n)
-            .map_or(0, client_team)
-    };
+    let team = |n: u32| s.client(n).map_or(0, client_team);
     let own = team(ps.client_num);
     let t = 32.5f32.to_radians().tan();
     let eye = AimEye {
