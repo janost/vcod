@@ -1742,8 +1742,9 @@ impl Cod2Session {
                 .any(|e| e.event == EV_NOAMMO && e.entity as i32 == f.snap.ps.client_num)
         {
             let held = cod2_input::held(&f.snap.ps.raw, self.weapons.params());
-            let w = held.out_of_ammo(self.input.weapons().0);
-            self.input.select(w);
+            if let Some(w) = held.out_of_ammo(self.input.weapons().0) {
+                self.input.select(w);
+            }
         }
         out
     }

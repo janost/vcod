@@ -1591,7 +1591,11 @@ impl LiveCx<'_> {
                     if let Some(v) = predicted.as_ref().filter(|_| local_player) {
                         input.predict_held(&v.pred.ps, weapons);
                     }
-                    input.out_of_ammo();
+                    if input.out_of_ammo()
+                        && let Some(hud) = &mut self.hud
+                    {
+                        hud.weapon_selected();
+                    }
                 }
                 self.audio.on_game_event(
                     self.fs,
