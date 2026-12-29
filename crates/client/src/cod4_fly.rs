@@ -302,7 +302,7 @@ fn load_from_in(
     let (install, mut m, zones) = walk_level(cache, home, at, map, stock, &mut laps)?;
     let ambient = map_ambient(&zones.map, map);
     let mut src = Cod4Source::open(&install)?;
-    let (level, hud, sound_files) = level_assets(
+    let (mut level, hud, sound_files) = level_assets(
         &mut m,
         &zones,
         map,
@@ -314,7 +314,9 @@ fn load_from_in(
     // A model's stub set left unresolved reads prepass key 3, no `floatZ`, which keeps the entity
     // out of the depth prepass (cod4-client-perf.md 37).
     m.resolve_material_orders(&zones.by_priority());
-    let (bsp, spawn) = build_level(&install, map, &m, zones, &mut src, &level, load, &mut laps)?;
+    let (bsp, spawn) = build_level(
+        &install, map, &m, zones, &mut src, &mut level, load, &mut laps,
+    )?;
     laps.finish();
     Ok(Cod4Map {
         bsp,
@@ -488,7 +490,7 @@ fn build_level(
     m: &Map,
     zones: LevelZones,
     src: &mut Cod4Source,
-    level: &LevelParts,
+    level: &mut LevelParts,
     load: Option<LoadZone>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<(MapWorld, ([f32; 3], f32))> {
@@ -502,6 +504,14 @@ fn build_level(
             .ok()
             .map(Arc::new),
     };
+    // Whether the clip map blocks sight between two points.
+    let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {
+        clip.as_ref()
+            .is_some_and(|c| vcod_cod4::lightgrid::blocked(c, a, b))
+    });
+    if let Some((_, fx)) = &mut level.av {
+        fx.light = vcod_cod4::mapworld::effect_light(m, blocked.clone());
+    }
     // each light def's attenuation image, by def name
     let assets = &zones.map;
     let light_def_images: HashMap<String, String> = assets
@@ -520,7 +530,7 @@ fn build_level(
     // off the walk (`walk_load_zone`).
     load_zone(install, map, src, load);
     laps.lap("load zone");
-    let bsp = build_world(map, m, src, clip, &light_def_images, laps)?;
+    let bsp = build_world(map, m, src, blocked, &light_def_images, laps)?;
     let spawn = m
         .entities
         .iter()
@@ -546,7 +556,9 @@ fn build_world(
     map: &str,
     m: &Map,
     src: &Cod4Source,
-    clip: Option<Arc<vcod_cod4::collision::ClipMap>>,
+    blocked: Arc<
+        impl Fn([f32; 3], [f32; 3]) -> bool + Send + Sync + std::panic::RefUnwindSafe + 'static,
+    >,
     light_def_images: &HashMap<String, String>,
     laps: &mut vcod_common::laps::Laps,
 ) -> Result<MapWorld> {
@@ -570,11 +582,6 @@ fn build_world(
     laps.lap("lightmap images");
     let (mut bsp, _) = to_mapworld(m, &lightmaps).with_context(|| map.to_string())?;
     laps.lap("mapworld");
-    // Whether the clip map blocks sight between two points.
-    let blocked = Arc::new(move |a: [f32; 3], b: [f32; 3]| {
-        clip.as_ref()
-            .is_some_and(|c| vcod_cod4::lightgrid::blocked(c, a, b))
-    });
     bsp.model_lighting = vcod_cod4::mapworld::model_lighting(m, &*blocked);
     bsp.entity_lighting = vcod_cod4::mapworld::entity_lighter(m, blocked);
     laps.lap("lighting");

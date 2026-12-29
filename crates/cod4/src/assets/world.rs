@@ -571,6 +571,9 @@ pub struct GfxWorld {
     /// `lightRegion`: each primary light's hulls (`GfxLightRegion`, 8), without their axes when the
     /// walk keeps no bulk data.
     pub light_regions: Vec<Vec<LightRegionHull>>,
+    /// `GfxShadowGeometry` by primary light: the surfaces and the static models a spot's shadow map
+    /// draws (u16 indices, cod4-world.md 3.6.1).
+    pub shadow_geom: Vec<[Bulk; 2]>,
     /// `materialMemory`: each material the world uses.
     pub materials: Vec<Option<Id<Material>>>,
     /// `GfxSurface`, 0x30 each, and its material.
@@ -754,8 +757,10 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
         let a = w.load(0xC * lights)?;
         for i in 0..lights {
             let e = a.elem(i, 0xC);
-            array(w, Keep::All, &e, 4, 2, 2 * e.u16(0) as usize)?;
-            array(w, Keep::All, &e, 8, 2, 2 * e.u16(2) as usize)?;
+            g.shadow_geom.push([
+                array(w, Keep::All, &e, 4, 2, 2 * e.u16(0) as usize)?,
+                array(w, Keep::All, &e, 8, 2, 2 * e.u16(2) as usize)?,
+            ]);
         }
     }
     if w.inline_only(s.ptr(576), 4)? {

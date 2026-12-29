@@ -1023,7 +1023,7 @@ pub struct Shell {
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
     /// The names in `cvars` a server made, keyed like it
-    /// ([`Shell::forget_server_cvars`]).
+    /// ([`Shell::connection_ended`]).
     server_made: BTreeSet<String>,
     /// The commands and cvars refused so far, each logged once.
     refused: std::collections::HashSet<String>,
