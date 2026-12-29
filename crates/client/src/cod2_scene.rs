@@ -823,6 +823,7 @@ pub(crate) mod tests {
     use vcod_cod2::net::NetView;
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::events::ET_FX;
+    use vcod_cod2::net::fields::ENTITY_STATE_FIELDS;
     use vcod_cod2::net::protocol::CS_WEAPONS;
 
     const WEAPON_TAG_FOR_TEST: &str = "tag_weapon_right";
@@ -890,6 +891,31 @@ pub(crate) mod tests {
         let e = snap.entity(0).unwrap();
         assert_eq!(body.frame.origin, f.entity_origin(e));
         assert!(body.frame.origin.is_finite());
+
+        // A floor tilts a corpse; the wall that stopped one does not (cod2-protocol.md 12.5), nor a
+        // steep view a living body.
+        let floor = [-20.0f32, 30.0, 10.0];
+        let up = |etype: i32, angles: [f32; 3]| {
+            let mut snap = snap.clone();
+            let e = snap.entities.iter_mut().find(|e| e.number == 0).unwrap();
+            let mut set = |name: &str, v: u32| e.raw.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
+            set("eType", etype as u32);
+            for (k, a) in angles.iter().enumerate() {
+                set(&format!("apos.trBase[{k}]"), a.to_bits());
+            }
+            *e = EntityView::new(&e.raw);
+            let f = Frame {
+                snap: &snap,
+                prev: None,
+                ..f
+            };
+            players(&f)[0].frame.transform().transform_vector3(Vec3::Z)
+        };
+        let normal = Vec3::from(vcod_common::pmove::aim::angles_to_axis(floor)[2]);
+        let lies = up(ET_CORPSE, floor);
+        assert!(lies.abs_diff_eq(normal, 1e-5), "{lies}");
+        assert_eq!(up(ET_CORPSE, [0.33, 48.38, 89.71]), Vec3::Z);
+        assert_eq!(up(ET_PLAYER, floor), Vec3::Z);
 
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
@@ -994,9 +1020,7 @@ pub(crate) mod tests {
         let view = replay();
         let item = |index: u32| {
             let mut es = vcod_cod2::net::EntityState2::null(200);
-            let mut set = |name: &str, v: u32| {
-                es.f[field_index(&vcod_cod2::net::fields::ENTITY_STATE_FIELDS, name)] = v
-            };
+            let mut set = |name: &str, v: u32| es.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
             set("eType", ET_ITEM as u32);
             set("index", index);
             resolve(&EntityView::new(&es), &view.configstrings, 0)
