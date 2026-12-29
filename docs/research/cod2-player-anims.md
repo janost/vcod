@@ -104,7 +104,7 @@ second client running on `cod2_lnxded`).
 (cod2-movement.md 10). 0x20000 dead (set off `pm_type` >= 6) and 0x40000
 sighted (off `pm_flags` 0x40) by `BG_PlayerStateToEntityState` (0x80dfcc2).
 VERIFIED. 0x80000 is read by `BG_RunLerpFrameRate`; clear, a death anim
-jumps to its end. INFERRED (the branch). `angles2[1]` is `movementDir`.
+jumps to its end. VERIFIED (the branch; cod2-combat.md 6.2, a late clone). `angles2[1]` is `movementDir`.
 VERIFIED (0x80dfcc2). vcod maps these onto 1.1's bits for the shared code
 (`vcod_cod2::player::body_flags`).
 

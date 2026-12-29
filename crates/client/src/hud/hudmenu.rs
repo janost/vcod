@@ -345,6 +345,6 @@ pub(crate) mod tests {
         let (plain, boxed) = (&boxed[..label], &boxed[label..]);
         assert!(boxed[..4].iter().all(|q| q.rgba == [1.0, 0.0, 0.0, 1.0]));
         assert_ne!(plain[0].texture, boxed[4].texture, "`textfont` 5");
-        assert_eq!(boxed[0].verts[0], [5.0, 80.0]);
+        assert_eq!(boxed[0].verts[0], [6.0, 81.0], "its size in from the rect");
     }
 }

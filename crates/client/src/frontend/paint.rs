@@ -39,11 +39,7 @@ impl Ui {
         value_w: f32,
         empty: bool,
     ) -> (f32, f32) {
-        let b = if item.border != 0 {
-            item.border_size
-        } else {
-            0.0
-        };
+        let b = item.border_inset();
         let x = item.rect[0] + item.text_align_x + b;
         let y = item.rect[1] + item.text_align_y + b;
         // An owner draw with no label draws at `textalignx` whatever its
@@ -630,11 +626,7 @@ fn text_extents(item: &UiItem, kept: Option<[f32; 4]>, widths: TextWidths) -> [f
         ITEM_ALIGN_CENTER | ITEM_ALIGN_CENTER2 => total / 2,
         _ => 0,
     };
-    let b = if item.border != 0 {
-        item.border_size
-    } else {
-        0.0
-    };
+    let b = item.border_inset();
     [
         item.rect[0] + item.text_align_x - shift as f32 + b,
         item.rect[1] + item.text_align_y + b,

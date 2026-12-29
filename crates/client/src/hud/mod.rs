@@ -36,6 +36,7 @@ use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
 use vcod_common::net::protocol::{Cod1Wire, CsRange};
+use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::Stance;
 use vcod_common::pmove::predict::Predicted;
@@ -184,7 +185,7 @@ pub struct HudFrame<'a> {
     /// The native HUD and the hudelems are drawn whoever it belongs to.
     pub ps: Option<&'a PlayerState>,
     /// The newest snapshot's entities, for teammates on the compass.
-    pub entities: &'a BTreeMap<u32, EntityState>,
+    pub entities: &'a EntityMap<EntityState>,
     /// Our replay while predicting; its weapon, ammo, spread and stance stand
     /// in for the snapshot's.
     pub predicted: Option<&'a Predicted>,
@@ -1319,7 +1320,7 @@ pub(crate) mod tests {
     use vcod_common::net::msg::hud_field as msg_field;
     use vcod_common::net::protocol::PROTOCOL_V1;
 
-    static NO_ENTITIES: BTreeMap<u32, EntityState> = BTreeMap::new();
+    static NO_ENTITIES: EntityMap<EntityState> = EntityMap::new();
 
     #[test]
     fn the_gun_holds_still_dead_spectating_or_mounted() {
@@ -2038,7 +2039,7 @@ pub(crate) mod tests {
             e.fields[EntityState::field_index(p, "eFlags").expect("eFlags")] = eflags;
             e
         };
-        let mut entities = BTreeMap::new();
+        let mut entities = EntityMap::new();
         entities.insert(1, player(1, friends::EF_PING)); // teammate, pinging
         entities.insert(2, player(1, 0)); // enemy
         entities.insert(3, player(1, 1)); // dead teammate

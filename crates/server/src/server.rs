@@ -59,8 +59,9 @@ use cod1_game::{Cod1Module, FrameOut, Lend};
 use follow_frame::{follow_end_frame, pass_followers_on};
 use sim_ops::{
     GunCtx, apply_callback_ops, apply_sim_ops, apply_weapon_ops, deliver_in_end_frame, fall_damage,
-    fly_gun_round, followable, link_client, mirror_for_callback, mirror_roster, mirror_vitals,
-    mirror_weapons, push_mover, push_team, relink, run_client_link, scoreboard, session_of,
+    fly_gun_round, followable, link_client, mirror_for_callback, mirror_roster, mirror_roster_slot,
+    mirror_vitals, mirror_weapons, push_mover, push_team, relink, run_client_link, scoreboard,
+    session_of,
 };
 use slots::{write_download, write_pending_commands};
 use snapshots::{compass_friend, fog_cull_of};
@@ -813,7 +814,7 @@ mod tests {
                 while !r.is_overflowed() {
                     match r.read_byte() {
                         SVC_SNAPSHOT => {
-                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().clone());
+                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().clone());
                             break;
                         }
                         // Unacked commands ride every message until acked.

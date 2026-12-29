@@ -3,150 +3,140 @@
 //! stock map (docs/research/cod4-world.md 3.6); `--nocapture` prints the techsets by how they cast.
 
 use std::collections::BTreeMap;
+use std::sync::Mutex;
+use vcod_cod4::assets::Assets;
 use vcod_cod4::map::Map;
+use vcod_cod4::source::Cod4Source;
 use vcod_cod4::state::{AlphaTest, Cull};
 use vcod_cod4::techset::{Blend, Family};
 use vcod_cod4::testing::cod4_install;
 use vcod_common::fguard;
 
-#[test]
-fn casters_by_techset() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let maps = vcod_cod4::testing::stock_maps(&install);
-    let mut by_set: BTreeMap<String, BTreeMap<String, usize>> = BTreeMap::new();
-    for name in &maps {
-        let (map, _) = Map::load(&install, "english", name).unwrap();
-        let mut used = vec![false; map.materials.len()];
-        for s in &map.surfaces {
-            used[s.material as usize] = true;
-        }
-        for m in map.models.iter().flat_map(|m| &m.surfaces) {
-            used[m.material as usize] = true;
-        }
-        for (m, _) in map.materials.iter().zip(&used).filter(|(_, u)| **u) {
-            let set = m.techset.as_deref().unwrap_or_default();
-            let Some(class) = m.class else {
-                assert!(m.caster_state.is_none(), "{name}: {}", m.name);
-                continue;
-            };
-            let lit_solid = class.family == Family::Lit
-                && matches!(class.blend, Blend::Replace | Blend::AlphaTest)
-                && !class.flag;
-            let casts =
-                lit_solid || set.ends_with("_shadowcaster") || set.ends_with("ambient_t0c0");
-            assert_eq!(
-                m.caster_state.is_some(),
-                casts,
-                "{name}: {} ({set})",
-                m.name
-            );
-            if let Some(st) = m.caster_state {
-                assert_eq!(st.cull, Cull::None, "{name}: {}", m.name);
-                assert!(st.polygon_offset <= 1, "{name}: {}", m.name);
-                let tested = class.blend == Blend::AlphaTest
-                    || set == "mc_shadowcaster"
-                    || set.ends_with("ambient_t0c0");
-                let want = tested.then_some(AlphaTest::Ge128);
-                assert_eq!(st.alpha_test, want, "{name}: {} ({set})", m.name);
-            }
-            let how = match m.caster_state {
-                None => "none".to_owned(),
-                Some(st) => format!(
-                    "{:?} {:?} offset {}",
-                    st.alpha_test, st.cull, st.polygon_offset
-                ),
-            };
-            *by_set
-                .entry(m.techset.clone().unwrap_or_default())
-                .or_default()
-                .entry(how)
-                .or_default() += 1;
-        }
+/// How many materials of each techset cast each way.
+pub(crate) type Casters = BTreeMap<String, BTreeMap<String, usize>>;
+
+pub(crate) fn check_casters(name: &str, map: &Map, by_set: &Mutex<Casters>) {
+    let mut used = vec![false; map.materials.len()];
+    for s in &map.surfaces {
+        used[s.material as usize] = true;
     }
+    for m in map.models.iter().flat_map(|m| &m.surfaces) {
+        used[m.material as usize] = true;
+    }
+    for (m, _) in map.materials.iter().zip(&used).filter(|(_, u)| **u) {
+        let set = m.techset.as_deref().unwrap_or_default();
+        let Some(class) = m.class else {
+            assert!(m.caster_state.is_none(), "{name}: {}", m.name);
+            continue;
+        };
+        let lit_solid = class.family == Family::Lit
+            && matches!(class.blend, Blend::Replace | Blend::AlphaTest)
+            && !class.flag;
+        let casts = lit_solid || set.ends_with("_shadowcaster") || set.ends_with("ambient_t0c0");
+        assert_eq!(
+            m.caster_state.is_some(),
+            casts,
+            "{name}: {} ({set})",
+            m.name
+        );
+        if let Some(st) = m.caster_state {
+            assert_eq!(st.cull, Cull::None, "{name}: {}", m.name);
+            assert!(st.polygon_offset <= 1, "{name}: {}", m.name);
+            let tested = class.blend == Blend::AlphaTest
+                || set == "mc_shadowcaster"
+                || set.ends_with("ambient_t0c0");
+            let want = tested.then_some(AlphaTest::Ge128);
+            assert_eq!(st.alpha_test, want, "{name}: {} ({set})", m.name);
+        }
+        let how = match m.caster_state {
+            None => "none".to_owned(),
+            Some(st) => format!(
+                "{:?} {:?} offset {}",
+                st.alpha_test, st.cull, st.polygon_offset
+            ),
+        };
+        *by_set
+            .lock()
+            .unwrap()
+            .entry(m.techset.clone().unwrap_or_default())
+            .or_default()
+            .entry(how)
+            .or_default() += 1;
+    }
+}
+
+pub(crate) fn finish_casters(by_set: Casters) {
     for (set, hows) in &by_set {
         println!("{set}: {hows:?}");
     }
 }
 
 /// docs/research/cod4-world.md 3.5; `--nocapture` prints the counts.
-#[test]
-fn world_surfaces_by_primary_light() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let maps = vcod_cod4::testing::stock_maps(&install);
-    let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
-    for name in &maps {
-        let (map, walked) = Map::load(&install, "english", name).unwrap();
-        src.add_zone(walked.assets);
-        // each lightmap's primary: L8 as RGBA, its red the sun's visibility
-        let primaries: Vec<(usize, Vec<u8>)> = map
-            .lightmaps
-            .iter()
-            .map(|[p, _]| {
-                let img = src.image(p.as_deref().unwrap()).unwrap();
-                let vcod_common::assets::ImageData::Rgba8(px) = img.data else {
-                    panic!("{name}: a compressed primary");
-                };
-                (img.width as usize, px)
-            })
-            .collect();
-        src.pop_zone();
-        let mut counts: BTreeMap<String, usize> = BTreeMap::new();
-        // surfaces with no primary light whose vertices' primary texels
-        // average past half
-        let mut none_lit = 0usize;
-        for s in &map.surfaces {
-            let lit = map.materials[s.material as usize]
-                .class
-                .is_some_and(|c| c.family == Family::Lit && c.world);
-            if !lit {
-                continue;
-            }
-            let i = usize::from(s.primary_light);
-            if i == 0 && s.lightmap != vcod_cod4::map::NO_LIGHTMAP {
-                let (w, px) = &primaries[usize::from(s.lightmap)];
-                let h = px.len() / 4 / w;
-                let tris = s.base_index as usize..s.base_index as usize + 3 * s.tri_count as usize;
-                let (mut sum, mut n) = (0u32, 0u32);
-                for &k in &map.indices[tris] {
-                    let v = &map.vertices[s.first_vertex as usize + usize::from(k)];
-                    let x = ((v.lm_uv[0] * *w as f32) as usize).min(w - 1);
-                    let y = ((v.lm_uv[1] * h as f32) as usize).min(h - 1);
-                    sum += u32::from(px[4 * (y * w + x)]);
-                    n += 1;
-                }
-                if n > 0 && sum / n > 128 {
-                    none_lit += 1;
-                }
-            }
-            let kind = if i == 0 {
-                "none".to_owned()
-            } else if i as u32 == map.sun_light_index {
-                "sun".to_owned()
-            } else {
-                let l = &map.primary_lights[i];
-                assert!((i as u32) > map.sun_light_index, "{name}: {i}");
-                format!("kind {}", l.kind)
+pub(crate) fn check_primary_lights(name: &str, map: &Map, src: &mut Cod4Source) {
+    // each lightmap's primary: L8 as RGBA, its red the sun's visibility
+    let primaries: Vec<(usize, Vec<u8>)> = map
+        .lightmaps
+        .iter()
+        .map(|[p, _]| {
+            let img = src.image(p.as_deref().unwrap()).unwrap();
+            let vcod_common::assets::ImageData::Rgba8(px) = img.data else {
+                panic!("{name}: a compressed primary");
             };
-            *counts.entry(kind).or_default() += 1;
+            (img.width as usize, px)
+        })
+        .collect();
+    let mut counts: BTreeMap<String, usize> = BTreeMap::new();
+    // surfaces with no primary light whose vertices' primary texels
+    // average past half
+    let mut none_lit = 0usize;
+    for s in &map.surfaces {
+        let lit = map.materials[s.material as usize]
+            .class
+            .is_some_and(|c| c.family == Family::Lit && c.world);
+        if !lit {
+            continue;
         }
-        let mut models: BTreeMap<String, usize> = BTreeMap::new();
-        for m in &map.static_models {
-            let i = u32::from(m.primary_light);
-            let kind = match i {
-                0 => "none",
-                _ if i == map.sun_light_index => "sun",
-                _ => "light",
-            };
-            *models.entry(kind.into()).or_default() += 1;
+        let i = usize::from(s.primary_light);
+        if i == 0 && s.lightmap != vcod_cod4::map::NO_LIGHTMAP {
+            let (w, px) = &primaries[usize::from(s.lightmap)];
+            let h = px.len() / 4 / w;
+            let tris = s.base_index as usize..s.base_index as usize + 3 * s.tri_count as usize;
+            let (mut sum, mut n) = (0u32, 0u32);
+            for &k in &map.indices[tris] {
+                let v = &map.vertices[s.first_vertex as usize + usize::from(k)];
+                let x = ((v.lm_uv[0] * *w as f32) as usize).min(w - 1);
+                let y = ((v.lm_uv[1] * h as f32) as usize).min(h - 1);
+                sum += u32::from(px[4 * (y * w + x)]);
+                n += 1;
+            }
+            if n > 0 && sum / n > 128 {
+                none_lit += 1;
+            }
         }
-        println!(
-            "{name}: {counts:?}, no light yet primary past half {none_lit}; static models {models:?}"
-        );
+        let kind = if i == 0 {
+            "none".to_owned()
+        } else if i as u32 == map.sun_light_index {
+            "sun".to_owned()
+        } else {
+            let l = &map.primary_lights[i];
+            assert!((i as u32) > map.sun_light_index, "{name}: {i}");
+            format!("kind {}", l.kind)
+        };
+        *counts.entry(kind).or_default() += 1;
     }
+    let mut models: BTreeMap<String, usize> = BTreeMap::new();
+    for m in &map.static_models {
+        let i = u32::from(m.primary_light);
+        let kind = match i {
+            0 => "none",
+            _ if i == map.sun_light_index => "sun",
+            _ => "light",
+        };
+        *models.entry(kind.into()).or_default() += 1;
+    }
+    println!(
+        "{name}: {counts:?}, no light yet primary past half {none_lit}; static models {models:?}"
+    );
 }
 
 /// The partition's square against its planes (`R_SetupShadowSurfacesDpvs`), at 512 and at
@@ -324,76 +314,83 @@ fn copied_row(row: &[[u8; 4]], z: usize) -> Vec<[u8; 4]> {
     out
 }
 
+/// The rows checked and the worst gap between the two lookups.
+#[derive(Default)]
+pub(crate) struct Falloff {
+    checked: usize,
+    worst: f32,
+}
+
 /// cod4-world.md 3.5: `R_CopyLightDefAttenuationImage` lays a row out for the page's width. The
 /// zoomed copy's lerps round, hence 1.5 / 255.
-#[test]
-fn secondary_lightmaps_hold_the_falloff_rows() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let maps = vcod_cod4::testing::stock_maps(&install);
+pub(crate) fn check_falloff(
+    name: &str,
+    map: &Map,
+    assets: &Assets,
+    src: &mut Cod4Source,
+    totals: &Mutex<Falloff>,
+) {
     let rgba = |img: &vcod_common::assets::Image| match &img.data {
         vcod_common::assets::ImageData::Rgba8(px) => px.as_chunks::<4>().0.to_vec(),
         _ => panic!("a compressed lightmap or falloff"),
     };
-    let mut src = vcod_cod4::source::Cod4Source::open(&install).unwrap();
     let (mut checked, mut worst) = (0, 0f32);
-    for name in &maps {
-        let (map, walked) = Map::load(&install, "english", name).unwrap();
-        let defs: Vec<(String, i32)> = walked
-            .assets
-            .light_defs
-            .iter()
-            .filter_map(|d| {
-                let img = &walked.assets.images[d.image?.index()];
-                Some((
-                    img.name.trim_start_matches(',').to_string(),
-                    d.lmap_lookup_start,
-                ))
-            })
-            .collect();
-        src.add_zone(walked.assets);
-        let rows: Vec<(Vec<[u8; 4]>, usize)> = defs
-            .iter()
-            .map(|(img, start)| {
-                let a = src.image(img).unwrap();
-                (rgba(&a)[..a.width as usize].to_vec(), *start as usize)
-            })
-            .collect();
-        for [_, s] in &map.lightmaps {
-            let page = src.image(s.as_deref().unwrap()).unwrap();
-            let z = page.width as usize / 512;
-            let texels = rgba(&page);
-            for (row, start) in &rows {
-                let copy = copied_row(row, z);
-                let at = z * (start - 1);
-                assert_eq!(
-                    &texels[at..at + copy.len()],
-                    &copy[..],
-                    "{name}: {s:?} at {start}"
-                );
-                checked += 1;
-                // retail's lookup against the def's row, both linear and
-                // clamped, over the falloff's range
-                let w = row.len() as f32;
-                let lerp = |px: &[[u8; 4]], x: f32, c: usize| {
-                    let x = fguard::clamp(x - 0.5, 0.0, px.len() as f32 - 1.0);
-                    let (i, f) = (x.floor() as usize, x.fract());
-                    let j = (i + 1).min(px.len() - 1);
-                    (px[i][c] as f32 * (1.0 - f) + px[j][c] as f32 * f) / 255.0
-                };
-                for step in 0..=256 {
-                    let t = step as f32 / 256.0;
-                    let u = t * w / 512.0 + *start as f32 / 512.0;
-                    for c in 0..3 {
-                        let retail = lerp(&texels[..page.width as usize], u * page.width as f32, c);
-                        worst = worst.max((retail - lerp(row, t * w, c)).abs());
-                    }
+    let defs: Vec<(String, i32)> = assets
+        .light_defs
+        .iter()
+        .filter_map(|d| {
+            let img = &assets.images[d.image?.index()];
+            Some((
+                img.name.trim_start_matches(',').to_string(),
+                d.lmap_lookup_start,
+            ))
+        })
+        .collect();
+    let rows: Vec<(Vec<[u8; 4]>, usize)> = defs
+        .iter()
+        .map(|(img, start)| {
+            let a = src.image(img).unwrap();
+            (rgba(&a)[..a.width as usize].to_vec(), *start as usize)
+        })
+        .collect();
+    for [_, s] in &map.lightmaps {
+        let page = src.image(s.as_deref().unwrap()).unwrap();
+        let z = page.width as usize / 512;
+        let texels = rgba(&page);
+        for (row, start) in &rows {
+            let copy = copied_row(row, z);
+            let at = z * (start - 1);
+            assert_eq!(
+                &texels[at..at + copy.len()],
+                &copy[..],
+                "{name}: {s:?} at {start}"
+            );
+            checked += 1;
+            // retail's lookup against the def's row, both linear and
+            // clamped, over the falloff's range
+            let w = row.len() as f32;
+            let lerp = |px: &[[u8; 4]], x: f32, c: usize| {
+                let x = fguard::clamp(x - 0.5, 0.0, px.len() as f32 - 1.0);
+                let (i, f) = (x.floor() as usize, x.fract());
+                let j = (i + 1).min(px.len() - 1);
+                (px[i][c] as f32 * (1.0 - f) + px[j][c] as f32 * f) / 255.0
+            };
+            for step in 0..=256 {
+                let t = step as f32 / 256.0;
+                let u = t * w / 512.0 + *start as f32 / 512.0;
+                for c in 0..3 {
+                    let retail = lerp(&texels[..page.width as usize], u * page.width as f32, c);
+                    worst = worst.max((retail - lerp(row, t * w, c)).abs());
                 }
             }
         }
-        src.pop_zone();
     }
+    let mut totals = totals.lock().unwrap();
+    totals.checked += checked;
+    totals.worst = totals.worst.max(worst);
+}
+
+pub(crate) fn finish_falloff(Falloff { checked, worst }: Falloff) {
     println!("{checked} falloff rows checked; the lookups differ by {worst} at most");
     assert!(checked > 0);
     assert!(worst <= 1.5 / 255.0 + 1e-6, "{worst}");

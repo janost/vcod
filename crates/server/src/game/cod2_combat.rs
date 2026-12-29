@@ -15,6 +15,7 @@ use glam::Vec3;
 use vcod_cod2::collision::{
     CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_BLAST, MASK_SHOT, SURF_NOIMPACT,
 };
+use vcod_cod2::net::flags::EF_DEAD;
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
 use vcod_cod2::pmove::weapon::WeaponParams;
@@ -434,6 +435,12 @@ impl Combat {
     /// The end frame's `G_DObjUpdate`: `slot`'s body has its DObj.
     pub fn mark_dobj(&mut self, slot: usize) {
         self.bodies[slot].dobj = true;
+    }
+
+    /// Whether `slot`'s own tree plays the death anim `legs` since his last end frame.
+    pub fn plays_death(&self, slot: usize, legs: i32) -> bool {
+        let dead = |f: &BodyFrame| f.legs_anim == legs && f.eflags & EF_DEAD != 0;
+        (self.bodies.get(slot)).is_some_and(|b| b.frame.as_ref().is_some_and(dead))
     }
 
     /// `ClientConnect`'s memset of the client's body.
