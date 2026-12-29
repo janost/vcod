@@ -17,8 +17,7 @@ use crate::texture_settings::{Mips, TextureSettings};
 use vcod_common::assets;
 use vcod_common::material::{
     AlphaGen, BlendFactor, Bundle, Clamp, Cull, DEFAULT_IMAGE, DepthFunc, ImageRef, Material,
-    MaterialLib, ModelLight, RgbGen, SORT_DECAL, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv,
-    TexSemantic,
+    MaterialLib, ModelLight, RgbGen, SORT_OPAQUE, Sprite, Stage, TcGen, TexEnv, TexSemantic,
 };
 use vcod_common::model::Vertex;
 use vcod_common::pk3::Pk3Fs;
@@ -360,25 +359,16 @@ pub(crate) fn stage_key(sh: &Material, i: usize) -> EntPipelineKey {
     (st.blend, depth_write, st.depth_func, entity_cull(sh), false)
 }
 
-/// The key that adds the point lights over a CoD4 lit material's stage (cod4-world.md 3.7), one
-/// past the decals without the layers' shares (`renderer::cod2::PointsKey`).
+/// The key that adds the point lights over a CoD4 lit material's stage
+/// (`renderer::cod2::COD4_POINTS_BLEND`).
 fn points_key(sh: &Material) -> Option<EntPipelineKey> {
     let st = sh.stages.first().filter(|_| lights_cod4_grid(sh))?;
-    let src = match sh.sort > SORT_DECAL {
-        true => BlendFactor::One,
-        false => BlendFactor::OneMinusDstAlpha,
-    };
+    let under = (BlendFactor::OneMinusDstAlpha, BlendFactor::One);
     let depth = match st.blend {
         Some(_) => DepthFunc::LessEqual,
         None => DepthFunc::Equal,
     };
-    Some((
-        Some((src, BlendFactor::One)),
-        false,
-        depth,
-        entity_cull(sh),
-        true,
-    ))
+    Some((Some(under), false, depth, entity_cull(sh), true))
 }
 
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's

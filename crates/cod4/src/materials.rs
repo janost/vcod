@@ -26,13 +26,14 @@ fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFac
     }
 }
 
-/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the CoD2 port's:
-/// the unblended base (keys 3 and 4) opaque, keys up to 16 under the decals' sort.
-fn sort_of(sort_key: u8, blended: bool) -> f32 {
+/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the CoD2 port's: the unblended
+/// base (keys 3 and 4) opaque, then what 1.7 draws in its lit pass (a material with technique 7,
+/// `lit`) up to the decals' sort, then its emissive pass (cod4-world.md 12.2).
+fn sort_of(sort_key: u8, blended: bool, lit: bool) -> f32 {
     let k = f32::from(sort_key);
     match (blended, sort_key) {
         (false, 0..=4) => SORT_OPAQUE,
-        (_, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
+        _ if lit || sort_key <= 16 => SORT_DECAL - (63.0 - k) * 0.01,
         _ => 15.0 + (k - 17.0) * 0.1,
     }
 }
@@ -155,7 +156,8 @@ pub fn compile(m: &MapMaterial) -> Material {
         alpha_gen: AlphaGen::Vertex,
     };
     out.technique = Technique::Stages;
-    out.sort = sort_of(m.sort_key, blend.is_some());
+    let lit = (m.state_bits_entry.get(7)).is_some_and(|&e| usize::from(e) < m.state_bits.len());
+    out.sort = sort_of(m.sort_key, blend.is_some(), lit);
     out.cull = if st.two_sided { Cull::None } else { Cull::Back };
     out.entity_cull = !st.two_sided;
     out.depth_bias = match st.polygon_offset {
@@ -369,6 +371,11 @@ mod tests {
         };
         let (paper, dirt) = (keyed(14, 0x1812_B012), keyed(12, 0x1812_8965));
         assert!(keyed(4, 0x1812_8812) < dirt && dirt < paper);
+        // glass (key 43) is still of the lit pass, before a splash's key 24 of the emissive one
+        let mut splash = material("effect_nofog", [0x1812_8965, 0xC]);
+        (splash.sort_key, splash.state_bits_entry[7]) = (24, 255);
+        let glass = keyed(43, 0x1812_8965);
+        assert!(paper < glass && glass <= SORT_DECAL && SORT_DECAL < compile(&splash).sort);
         let t = compile(&material("wc_tools", [0x1812_8812, 0xD]));
         assert!(t.surface.nodraw && t.stages.is_empty());
         let s = compile(&material("wc_sky", [0x1812_8812, 0xC]));

@@ -25,7 +25,6 @@ use vcod_common::material::{
     AlphaFunc, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset, TexSemantic,
 };
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::shader::SORT_DECAL;
 
 /// cod2_world.wgsl with CoD4's flag waves and the image samplers.
 const COD2_WORLD_PARTS: &str = concat!(
@@ -261,7 +260,7 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(Option<wgpu::BlendState>
     })
 }
 
-/// The colour alone, CoD2's `additive_fogged.sm` (cod2-materials.md 9.15).
+/// CoD2's `additive_fogged.sm`: the colour alone (cod2-materials.md 9.15).
 const ADD_COLOUR: wgpu::BlendState = wgpu::BlendState {
     color: wgpu::BlendComponent {
         src_factor: wgpu::BlendFactor::One,
@@ -442,8 +441,6 @@ enum PointsKey {
         two_sided: bool,
         offset: Option<PolygonOffset>,
         blended: bool,
-        /// It sorts past the decals, so its lights go on right after it, not in the pass.
-        late: bool,
     },
 }
 
@@ -1261,7 +1258,6 @@ impl<'a> Cod2Builder<'a> {
                     two_sided,
                     offset: state.offset,
                     blended: blend.is_some(),
-                    late: sh.sort > SORT_DECAL,
                 })
             }
             _ => None,
@@ -1876,7 +1872,6 @@ fn make_points_pipeline(
             two_sided,
             offset,
             blended,
-            ..
         } => (two_sided, offset, blended),
     };
     let depth = match blended {
@@ -1886,13 +1881,7 @@ fn make_points_pipeline(
     let constants = [("POINTS_BLENDED", f64::from(u8::from(blended)))];
     let (entry, blend, extra) = match key {
         PointsKey::Cod2 { .. } => ("fs_points", ADD_COLOUR, &[][..]),
-        PointsKey::Cod4 { late, .. } => {
-            let blend = match late {
-                true => ADD_COLOUR,
-                false => COD4_POINTS_BLEND,
-            };
-            ("fs_cod4_points", blend, &constants[..])
-        }
+        PointsKey::Cod4 { .. } => ("fs_cod4_points", COD4_POINTS_BLEND, &constants[..]),
     };
     lit_pipeline(
         device,
@@ -4669,8 +4658,8 @@ pub(super) mod tests {
         let base_bind = b.bind(&fs, &mut views, ImageRule::FULL, &base, 0, facts(&base));
         assert!(draws_lit(&layer, 0, b.page_count(), facts(&layer).variant));
         let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, facts(&layer));
-        // the same two as CoD4's `wc_l_sm_r0c0` and `_b0c0`, the layer once past the decals too
-        let mut bind4 = |sh: &Material, sort: f32| {
+        // the same two as CoD4's `wc_l_sm_r0c0` and `_b0c0`
+        let mut bind4 = |sh: &Material| {
             let cod4 = Some(vcod_common::material::Cod4Lit {
                 normal_map: false,
                 env: [0.0; 4],
@@ -4681,15 +4670,13 @@ pub(super) mod tests {
                 glass: false,
             });
             let sh = Material {
-                name: format!("{} cod4 {sort}", sh.name),
-                sort,
+                name: format!("{} cod4", sh.name),
                 phong: sh.phong.map(|p| PhongLit { cod4, ..p }),
                 ..sh.clone()
             };
             b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, facts(&sh))
         };
-        let base4 = bind4(&base, base.sort);
-        let layers4 = [layer.sort, SORT_DECAL + 1.0].map(|sort| bind4(&layer, sort));
+        let (base4, layer4) = (bind4(&base), bind4(&layer));
         let world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
 
@@ -4833,38 +4820,25 @@ pub(super) mod tests {
             // on CoD4 the layer takes its weight of the light too, and the base what that leaves:
             // half its radius is 0.555 of a light there
             let (red, green) = (tri(0.5, [64, 0, 0, 255]), tri(behind, [0, 64, 0, a]));
+            let [dark, lit] = [&cam, &bright].map(|cam| {
+                centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base4, &red);
+                    lit_draw(pass, cam, layer4, &green);
+                    pass.set_pipeline(world.clear_alpha.as_ref().unwrap());
+                    pass.draw(0..3, 0..1);
+                    for (bind, vbuf) in [(layer4, &green), (base4, &red)] {
+                        pass.set_pipeline(world.points_pipeline(&bind).unwrap());
+                        pass.set_vertex_buffer(0, vbuf.slice(..));
+                        pass.draw(0..3, rec(&bind));
+                    }
+                })
+            });
             let (share, light) = (f32::from(a) / 255.0, 0.555 * 64.0);
-            let points = |pass: &mut wgpu::RenderPass<'_>, bind: LitBind, vbuf: &wgpu::Buffer| {
-                pass.set_pipeline(world.points_pipeline(&bind).unwrap());
-                pass.set_vertex_buffer(0, vbuf.slice(..));
-                pass.draw(0..3, rec(&bind));
-            };
-            let [early, late] = layers4;
-            for past_decals in [false, true] {
-                let [dark, lit] = [&cam, &bright].map(|cam| {
-                    centre_texel(&device, &queue, |pass| {
-                        lit_draw(pass, cam, base4, &red);
-                        if !past_decals {
-                            lit_draw(pass, cam, early, &green);
-                        }
-                        pass.set_pipeline(world.clear_alpha.as_ref().unwrap());
-                        pass.draw(0..3, 0..1);
-                        if !past_decals {
-                            points(pass, early, &green);
-                        }
-                        points(pass, base4, &red);
-                        if past_decals {
-                            lit_draw(pass, cam, late, &green);
-                            points(pass, late, &green);
-                        }
-                    })
-                });
-                let gain = [0, 1, 2].map(|k| lit[k].saturating_sub(dark[k]));
-                close(
-                    [gain[0], gain[1], gain[2], 0],
-                    [light * (1.0 - share), light * share, 0.0],
-                );
-            }
+            let gain = [0, 1, 2].map(|k| lit[k].saturating_sub(dark[k]));
+            close(
+                [gain[0], gain[1], gain[2], 0],
+                [light * (1.0 - share), light * share, 0.0],
+            );
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
         let grey = tri(0.5, [255; 4]);

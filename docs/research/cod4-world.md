@@ -1255,13 +1255,16 @@ What an effect's light element does to the picture. Addresses are
   unlit, water, sky, effect and distortion sets have none. VERIFIED
   (`common_mp`, mp_crash, mp_backlot, mp_carentan).
 - The pass: `RB_DrawPointLights` (0x649fe0, from 0x64ad80) runs after the lit
-  list, the decals (which hold the marks) and the sun, before the copy a
-  heat haze reads and the effects (0x64b1f9..0x64b372). VERIFIED (the calls);
-  the lists' names are INFERRED. For each light it sets the scissor to the
-  light's sphere on the screen, clears the target's alpha there with the
-  material `clear_alpha_stencil` (alpha write alone, no depth test), and draws
-  the light's list, sorted with the highest sort key first (0x61aa20, called
-  at 0x6368f8). VERIFIED (the instructions, the material's state).
+  stage, the decal stage and the sun, before the copy a heat haze reads and the
+  emissive stage (0x64b1f9..0x64b372). VERIFIED (the calls); the stages' names
+  are INFERRED. The decal stage merges lists 3 to 8 (0x5fa45b..0x5fa496), the
+  marks' own (cod4-effects.md 21) among them, so a scorch lies under the light
+  and not over it. VERIFIED (the instructions, a capture). For each light it
+  sets the scissor to the light's sphere on the screen, clears the target's
+  alpha there with the material `clear_alpha_stencil` (alpha write alone, no
+  depth test), and draws the light's list, sorted with the highest sort key
+  first (0x61aa20, called at 0x6368f8). VERIFIED (the instructions, the
+  material's state).
 - The state of technique 22 is one blend for every set, `InvDestAlpha, One`
   with alpha written, no depth write; the depth test is equal for an opaque or
   alpha tested material, less or equal for a blended one, and the cull, the
@@ -1295,11 +1298,9 @@ vcod: `cod4_fx::drawn_lights` makes the choice, `Renderer::encode_points` draws
 the pass, all the lights at once: the alpha a layer leaves does not depend on
 the light. World surfaces and static models are its world batches, culled by
 their boxes, entities are culled by theirs, and the gun by a box round the eye.
-What differs from 1.7: no end at 1024 surfaces a light, on purpose
-(a wall past it stays dark in an explosion that lights its neighbours), and a
-material that sorts past the decals (glass, ivy) takes its light right after
-its own draw, because vcod draws it past the pass. The falloff is a straight
-line within 4 / 255 of the image's texels.
+What differs from 1.7: no end at 1024 surfaces a light, on purpose (a wall past
+it stays dark in an explosion that lights its neighbours). The falloff is a
+straight line within 4 / 255 of the image's texels.
 
 ## 4. Technique sets by name
 
@@ -2441,7 +2442,9 @@ wins. INFERRED (control flow):
 - Blending has no say in it. mp_vacant's floor paper `wc/me_decal_papers`
   (key 14, alpha tested) covers `wc/me_trash01` (key 12, blended) on the
   same plane. VERIFIED (retail's shot, `vacant_hall`). vcod:
-  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort.
+  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort. In its
+  one list whatever has a technique 7 ends at the decals' sort, whatever its key,
+  and the emissive stage comes after it.
 
 ### 12.3 The world's surfaces and the lit list
 

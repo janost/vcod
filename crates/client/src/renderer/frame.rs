@@ -641,8 +641,6 @@ impl Renderer {
                 || ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts);
             let split_at = plan.split.then(past_decals);
             let points = self.point_pass(frame.eye, &world_list, &ent_draws, past_decals);
-            // item `k` draws after the pass, so its lights go on after it
-            let late_points = |k: usize| points.as_ref().filter(|p| k >= p.at);
             let copy_at = split_at
                 .filter(|_| !plan.floatz)
                 .map(|at| match plan.feathered {
@@ -732,7 +730,7 @@ impl Renderer {
                     if let Some(points) = &points {
                         group(&mut encoder, Group::Dlight);
                         let mut pass = targets.begin(&mut encoder, false, false);
-                        self.encode_points(&mut pass, points, &items[..k], false);
+                        self.encode_points(&mut pass, points, &items[..k]);
                     }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
@@ -784,7 +782,7 @@ impl Renderer {
                     if let Some(g) = &mut gpu_groups {
                         g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
                     }
-                    self.encode_points(&mut pass, points, &items[..k], false);
+                    self.encode_points(&mut pass, points, &items[..k]);
                     emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
@@ -852,11 +850,6 @@ impl Renderer {
                             world_equal,
                             dlights_from.is_none_or(|at| k >= at),
                         ));
-                        if let Some(points) = late_points(k) {
-                            enc.break_run(&mut pass, &self.frame_draws.borrow());
-                            self.encode_points(&mut pass, points, &items[k..=k], true);
-                            emit = Emit::None;
-                        }
                     }
                     SortedItem::Model(mi) if !ent_draws[mi].gun => {
                         let bound = match emit {
@@ -879,11 +872,6 @@ impl Renderer {
                             ent_equal,
                         );
                         emit = Emit::Ent;
-                        if let Some(points) = late_points(k) {
-                            enc.break_run(&mut pass, &self.frame_draws.borrow());
-                            self.encode_points(&mut pass, points, &items[k..skip_to], true);
-                            emit = Emit::None;
-                        }
                     }
                     SortedItem::Model(mi) => {
                         let d = &ent_draws[mi];
@@ -892,9 +880,6 @@ impl Renderer {
                             _ => None,
                         };
                         self.encode_gun_item(&mut pass, d, bound, Depth::Plain);
-                        if late_points(k).is_some_and(|p| p.gun) {
-                            self.encode_gun_item(&mut pass, d, Some(d.inst), Depth::Points);
-                        }
                         emit = Emit::Gun(d.inst);
                     }
                     SortedItem::Mark(ri) => {

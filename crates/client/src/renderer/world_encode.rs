@@ -21,7 +21,7 @@ pub(super) struct PointPass<'a> {
     ent_draws: &'a [EntDraw],
     /// Per instance, whether a light reaches it.
     ents: Vec<bool>,
-    pub(super) gun: bool,
+    gun: bool,
     /// The item the pass draws before, past the last that sorts up to decal.
     pub(super) at: usize,
 }
@@ -841,13 +841,12 @@ impl Renderer {
 
     /// The frame's point lights over `items`, all that is drawn up to the decals: on CoD2 every
     /// layer adds its own (cod2-materials.md 9.15), on CoD4 what the target's alpha says the layers
-    /// over it left (cod4-world.md 3.7). `late`: over one draw past them instead, right after it.
+    /// over it left (cod4-world.md 3.7).
     pub(super) fn encode_points(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         points: &PointPass,
         items: &[SortedItem],
-        late: bool,
     ) {
         let world = self.world.as_ref().expect("a light reaches its draws");
         let c2 = world.cod2.as_ref().expect("a CoD2 or CoD4 map");
@@ -859,7 +858,7 @@ impl Renderer {
         let d = &self.dynamic;
         pass.set_bind_group(0, &self.camera_bg, &[]);
         pass.set_bind_group(1, &self.tables.group, &[]);
-        if let Some(clear) = c2.clear_alpha.as_ref().filter(|_| !late) {
+        if let Some(clear) = &c2.clear_alpha {
             pass.set_pipeline(clear);
             pass.draw(0..3, 0..1);
         }
