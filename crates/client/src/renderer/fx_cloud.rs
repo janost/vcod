@@ -446,7 +446,7 @@ impl Renderer {
                     let images = if draw.stage.is_some() {
                         &no_map
                     } else {
-                        self.shaders.image_map()
+                        self.shader_lib.image_map()
                     };
                     let bg = resolve_fx_texture(
                         &self.device,

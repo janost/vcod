@@ -1,71 +1,17 @@
 //! Assets by kind and name over any game's storage. CoD1 and CoD2 keep
 //! their assets as files in zip archives ([`Pk3Fs`]); CoD4 keeps them in
 //! fastfile pools keyed by type and name, with no paths. Code that asks for
-//! an [`Asset`] through [`load`] works over either; each asset
-//! type says where it lives on a path-based source ([`Asset::find`]).
+//! an [`Asset`] works over either; each asset type says where it lives on a
+//! path-based source ([`Asset::find`]), and a [`Cached`] one loads through
+//! [`load`].
 
 use crate::game::Game;
 use crate::pk3::Pk3Fs;
 use anyhow::{Result, bail};
-use std::any::Any;
+use std::any::{Any, TypeId};
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
-
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AssetKind {
-    /// A weapon file, by its configstring 7 name (`kar98k_mp`).
-    Weapon,
-    /// Every localized string table of a language (`english`).
-    LocalizedStrings,
-    /// Every sound alias table, merged; the name is unused (`""`).
-    SoundAliases,
-    /// A file read whole, by its path (`maps/mp/gametypes/dm.gsc`,
-    /// `default_mp.cfg`): scripts and text tables. CoD4's rawfile pool.
-    RawFile,
-    /// A texture decoded, by its file's path with the extension
-    /// (`gfx/hud/hud@health.dds`, `images/brick.iwi`): CoD1's `.dds`,
-    /// `.tga` and `.jpg`, CoD2's `.iwi`. CoD4's image pool.
-    Image,
-    /// CoD1's `.shader` scripts, every one parsed into a
-    /// [`crate::shader::ShaderLib`]; the name is unused (`""`).
-    ShaderScripts,
-    /// CoD2's binary materials, each compiled with its technique set into
-    /// one library (`vcod_cod2::materials::Compiled`); the name is unused.
-    Cod2Materials,
-    /// An xmodel with its parts and every LOD's surfaces, by its `xmodel/`
-    /// entry's name (`viewmodel_kar98k`): CoD1's v14, CoD2's v20, both in
-    /// [`crate::model::Model`]. CoD4's xmodel pool.
-    Model,
-    /// An xanim clip, by its `xanim/` entry's name (`pb_stand_alert`):
-    /// CoD1's and CoD2's, both in [`crate::xanim::XAnim`]. CoD4's xanim
-    /// pool.
-    Anim,
-    /// A particle effect, by its `fx/` path (`fx/impacts/dirthit_mortar.efx`):
-    /// CoD1's text grammar and CoD2's primitives, both as the client's
-    /// `fx::efx::Effect`. CoD4's fx pool.
-    Effect,
-    /// CoD2's parsed `.efx` (`vcod_cod2::efx::Effect`), by the name
-    /// `FX_RegisterEffect` takes (`fx/a/b`, `/fx/a/b`, `fx/a/b.efx`).
-    Cod2Effect,
-    /// CoD1's impact effect table, every `fx/*.csv` merged; the name is
-    /// unused (`""`). CoD4's impactfx pool.
-    ImpactEffects,
-    /// CoD2's impact effect table, `fx/` then `fx/maps/<map>/`, by the
-    /// map's name (`""` for `fx/` alone).
-    Cod2ImpactEffects,
-    /// A UI menu file parsed in its game's grammar, `#include`s read, by
-    /// its path (`ui_mp/main.menu`): CoD1's and CoD2's, both in
-    /// [`crate::ui_menu::MenuFile`]. CoD4's menufile pool.
-    Menu,
-    /// A CoD1 map loaded into a [`crate::mapworld::MapWorld`], by its name
-    /// (`mp_carentan`): `maps/` or `maps/mp/<name>.bsp`, IBSP 59. CoD4's
-    /// clipmap and gfxworld pools.
-    Map,
-    /// CoD2's `.d3dbsp` parsed (`vcod_cod2::map::MapFile`), by the map's
-    /// name: `maps/mp/<name>.d3dbsp`.
-    Cod2Map,
-}
 
 /// A game's asset storage. [`Pk3Fs`] is the path-based one: CoD1's pk3s,
 /// CoD2's and CoD4's iwds. Shared across threads: the parallel loaders
@@ -117,25 +63,27 @@ pub trait AssetSource: Send + Sync {
 
 impl dyn AssetSource + '_ {
     /// [`load`] through a trait object.
-    pub fn load<T: Asset>(&self, name: &str) -> Result<Arc<T>> {
+    pub fn load<T: Cached>(&self, name: &str) -> Result<Arc<T>> {
         load(self, name)
     }
 }
 
 impl Pk3Fs {
     /// [`load`] from this search path.
-    pub fn load<T: Asset>(&self, name: &str) -> Result<Arc<T>> {
+    pub fn load<T: Cached>(&self, name: &str) -> Result<Arc<T>> {
         load(self, name)
     }
 }
 
 /// A type an [`AssetSource`] loads by name.
 pub trait Asset: Any + Send + Sync + Sized {
-    const KIND: AssetKind;
-
     /// Builds the asset `name` from `src`, uncached.
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self>;
 }
+
+/// An [`Asset`] the source keeps once found. One whose owner drops it (an image, a model, a map)
+/// is not: the cache would hold it beside the owner.
+pub trait Cached: Asset {}
 
 /// A file's bytes as stored, by path. [`Pk3Fs::clear_references`] drops the cache with the flags,
 /// so the first load after it marks the pak again.
@@ -158,9 +106,9 @@ impl RawFile {
     }
 }
 
-impl Asset for RawFile {
-    const KIND: AssetKind = AssetKind::RawFile;
+impl Cached for RawFile {}
 
+impl Asset for RawFile {
     fn find(src: &dyn AssetSource, path: &str) -> Result<Self> {
         match src.read(path) {
             Some(bytes) => Ok(RawFile { bytes }),
@@ -169,9 +117,9 @@ impl Asset for RawFile {
     }
 }
 
-/// Loaded assets keyed by (kind, lowercased name). Only successes stay.
+/// Loaded assets keyed by (type, lowercased name). Only successes stay.
 pub struct AssetCache {
-    loaded: Mutex<HashMap<(AssetKind, String), Arc<dyn Any + Send + Sync>>>,
+    loaded: Mutex<HashMap<(TypeId, String), Arc<dyn Any + Send + Sync>>>,
     /// The source's own number, from 1.
     generation: u64,
 }
@@ -194,7 +142,7 @@ impl AssetCache {
 
     fn lock(
         &self,
-    ) -> std::sync::MutexGuard<'_, HashMap<(AssetKind, String), Arc<dyn Any + Send + Sync>>> {
+    ) -> std::sync::MutexGuard<'_, HashMap<(TypeId, String), Arc<dyn Any + Send + Sync>>> {
         // A poisoned map still holds whole entries.
         self.loaded.lock().unwrap_or_else(|e| e.into_inner())
     }
@@ -232,8 +180,8 @@ impl<T> std::ops::Deref for PakCache<T> {
 
 /// `T`'s asset `name` from `src`, found on the first ask and shared after
 /// through `src`'s [`AssetCache`].
-pub fn load<T: Asset>(src: &dyn AssetSource, name: &str) -> Result<Arc<T>> {
-    let key = (T::KIND, name.to_ascii_lowercase());
+pub fn load<T: Cached>(src: &dyn AssetSource, name: &str) -> Result<Arc<T>> {
+    let key = (TypeId::of::<T>(), name.to_ascii_lowercase());
     let hit = src.cache().lock().get(&key).cloned();
     let any = match hit {
         Some(any) => any,
@@ -243,8 +191,7 @@ pub fn load<T: Asset>(src: &dyn AssetSource, name: &str) -> Result<Arc<T>> {
             src.cache().lock().entry(key).or_insert(fresh).clone()
         }
     };
-    any.downcast::<T>()
-        .map_err(|_| anyhow::anyhow!("{:?} {name}: cached under another type", T::KIND))
+    Ok(any.downcast::<T>().expect("keyed by its type"))
 }
 
 /// `r`'s value; a failure warns where `src` has `path`, so a file a stock install lacks stays
@@ -378,7 +325,7 @@ mod tests {
     }
 
     #[test]
-    fn load_caches_by_kind_and_name() {
+    fn load_caches_by_type_and_name() {
         let src = MemSource::new(Game::Cod1, &[("weapons/mp/kar98k_mp", KAR)]);
         let a = load::<crate::weapon::WeaponDef>(&src, "kar98k_mp").unwrap();
         let b = load::<crate::weapon::WeaponDef>(&src, "KAR98K_MP").unwrap();

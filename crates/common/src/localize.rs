@@ -6,7 +6,7 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource, Cached};
 use crate::game::Game;
 
 #[derive(Default)]
@@ -15,9 +15,9 @@ pub struct Localized {
     strings: HashMap<String, String>,
 }
 
-impl Asset for Localized {
-    const KIND: AssetKind = AssetKind::LocalizedStrings;
+impl Cached for Localized {}
 
+impl Asset for Localized {
     fn find(src: &dyn AssetSource, language: &str) -> anyhow::Result<Self> {
         Ok(Localized::load(src, language))
     }
