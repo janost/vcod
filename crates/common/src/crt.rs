@@ -23,7 +23,7 @@ pub fn qsort<T>(items: &mut [T], key: impl Fn(&T) -> f32) {
             }
             continue;
         }
-        let mut mid = lo + (hi - lo + 1) / 2;
+        let mut mid = lo + (hi - lo).div_ceil(2);
         for (a, b) in [(lo, mid), (lo, hi), (mid, hi)] {
             if after(items, a, b) {
                 items.swap(a, b);
