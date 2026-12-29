@@ -171,6 +171,22 @@ fn read(
     buf.get_mapped_range(..).unwrap().to_vec()
 }
 
+/// `n` `T`s of `from`, from the one at `first` on.
+#[cfg(test)]
+pub(crate) fn read_buffer<T: bytemuck::Pod>(
+    gpu: Gpu,
+    from: &wgpu::Buffer,
+    first: u64,
+    n: usize,
+) -> Vec<T> {
+    let (stride, bytes) = (size_of::<T>() as u64, n * size_of::<T>());
+    let size = (bytes as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+    let got = read(gpu, size, |enc, to| {
+        enc.copy_buffer_to_buffer(from, first * stride, to, 0, size);
+    });
+    bytemuck::pod_collect_to_vec(&got[..bytes])
+}
+
 /// `texture`'s `layer` at `mip`, tight rows of its texels or of whole BC blocks; of a depth
 /// format its depth.
 #[cfg(any(test, feature = "testing"))]
