@@ -209,6 +209,7 @@ fn bind(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::headless::{read_texture, test_device};
 
     /// One 60 Hz frame under the 400 ms decay keeps 83%; one in the same
     /// millisecond keeps 0.99's byte.
@@ -230,7 +231,7 @@ mod tests {
     /// InvSrcAlpha.
     #[test]
     fn cod2_blend_desaturates_the_capture_as_the_hlsl_does() {
-        let Some((device, queue)) = crate::renderer::headless::test_device() else {
+        let Some((device, queue)) = test_device() else {
             return;
         };
         const N: u32 = 64;
@@ -265,28 +266,8 @@ mod tests {
             let mut pass = gpu_util::color_pass(&mut enc, None, &view, wgpu::LoadOp::Load);
             blend.blend(&queue, &mut pass, alpha, COD2_DESATURATE);
         }
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(N * N * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            scene.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(N * 4),
-                    rows_per_image: None,
-                },
-            },
-            scene.size(),
-        );
         queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let got = readback.slice(..).get_mapped_range().unwrap().to_vec();
+        let got = read_texture((&device, &queue), &scene, 0, 0);
         let mut max_err = 0.0f32;
         for p in 0..(N * N) as usize {
             let c = |img: &[u8], k: usize| f32::from(img[p * 4 + k]) / 255.0;
