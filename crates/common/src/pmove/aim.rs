@@ -247,17 +247,8 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
     a + (b - a) * t
 }
 
-/// The stance `eFlags` 0x20 and 0x40 and `viewHeightTarget` give: under 1.5's rules the one the
-/// eye has stepped to (cod15-movement.md 3), not the one the player asked for.
-fn body_stance(ps: &PlayerState) -> Stance {
-    match ps.rules {
-        super::MoveRules::V1_1 => ps.stance,
-        super::MoveRules::V1_5 | super::MoveRules::Uo => ps.effective_stance(),
-    }
-}
-
 fn stance_pick(ps: &PlayerState, stand: f32, ducked: f32, prone: f32) -> f32 {
-    match body_stance(ps) {
+    match ps.eflags_stance() {
         Stance::Prone => prone,
         Stance::Crouch => ducked,
         Stance::Stand => stand,
@@ -278,7 +269,7 @@ fn speed(ps: &PlayerState) -> f32 {
     }
 }
 
-/// 1.5 cgame 0x30013520, game 0x40a54.
+/// 1.5 cgame 0x30013520, game 0x30a54.
 fn bob_stance_mult(ps: &PlayerState) -> f32 {
     let b = &ps.bob;
     stance_pick(ps, b.standing, b.ducked, b.prone)
@@ -400,7 +391,7 @@ fn movement_rot(
     let mut target = [0.0f32; 3];
     if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
         let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
-        let rot = match body_stance(ps) {
+        let rot = match ps.eflags_stance() {
             _ if ps.sprinting => aim.sprint_rot,
             Stance::Prone => aim.prone_rot,
             Stance::Crouch => aim.ducked_rot,
@@ -473,7 +464,7 @@ impl GunMove {
         let mut target = [0.0f32; 3];
         if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
             let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
-            let mv = match body_stance(ps) {
+            let mv = match ps.eflags_stance() {
                 _ if ps.sprinting => aim.sprint_move,
                 Stance::Prone => aim.prone_move,
                 Stance::Crouch => aim.ducked_move,
@@ -481,7 +472,7 @@ impl GunMove {
             };
             target = mv.map(|m| m * f);
         }
-        let ofs = match body_stance(ps) {
+        let ofs = match ps.eflags_stance() {
             Stance::Prone => aim.prone_ofs,
             Stance::Crouch => aim.ducked_ofs,
             Stance::Stand => [0.0; 3],
@@ -872,6 +863,14 @@ mod tests {
             aim[1],
             want_yaw
         );
+        // Up from prone on 1.5 and UO: he asked to stand, his eye is at the crouch height.
+        let mut ps = still(1.0);
+        ps.rules = MoveRules::Uo;
+        ps.view_target = VIEW_CROUCH;
+        for _ in 0..100 {
+            aim_angles(&ps, &mut st, &input(&def, [0.0; 3], 100_000));
+        }
+        assert_eq!(st.idle_factor, 0.2, "getting up: the crouched idle");
     }
 
     #[test]
