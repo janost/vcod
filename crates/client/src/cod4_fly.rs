@@ -876,6 +876,18 @@ fn sound_and_fx(
             }
         }
     }
+    // the signs over heads and the waypoints, which a script names (cod4-hud.md 17.3)
+    for a in zones
+        .iter()
+        .copied()
+        .chain(sound_zones.iter().map(|z| &**z))
+    {
+        for (i, mt) in a.materials.iter().enumerate() {
+            if mt.in_scene() && !mt.name.starts_with(',') {
+                m.add_material(a, vcod_cod4::assets::Id::new(i));
+            }
+        }
+    }
     Ok(((sounds, effects), files))
 }
 

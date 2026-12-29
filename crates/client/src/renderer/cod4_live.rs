@@ -268,6 +268,52 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
     assert!(n > 50 && mark < wall * 2, "{n} pixels, {wall} to {mark}");
 }
 
+/// cod4-hud.md 17.3.
+#[test]
+fn cod4_live_signs_draw_in_the_scene() {
+    use crate::cod2_world_hud::{Size, WorldView};
+    let Some(mut l) = live("mp_crash", &[], &[]) else {
+        return;
+    };
+    let yaw = 57f32.to_radians();
+    let (fwd, right, up) = crate::camera::rolled_basis(yaw, 0.0, 0.0);
+    let view = WorldView {
+        view_proj: crate::camera::view_proj_from(SHADE, yaw, 0.0, 0.0, 80.0, l.r.aspect()),
+        right,
+        up,
+        size: (SIZE.0 as f32, SIZE.1 as f32),
+    };
+    let install = vcod_cod4::testing::cod4_install().unwrap();
+    let world = crate::cod4_fly::load_world(install.home(), "mp_crash").unwrap();
+    let to = SHADE + fwd * 4000.0;
+    let hit = world.clip.trace(SHADE, to, Vec3::ZERO, Vec3::ZERO, 1);
+    // the pixels a sign changes and their mean green, `off` units past the wall
+    let mut sign = |material: &str, off: f32, film: bool| {
+        l.r.cod4_options = Cod4Options {
+            film,
+            ..Cod4Options::default()
+        };
+        let at = SHADE + fwd * (4000.0 * hit.fraction + off);
+        let quad = view.scene_sprite(at, Size::Constant(0.05), [1.0; 4], material);
+        let [bare, drawn] = [None, quad].map(|quad| {
+            let quads = quad.into_iter().collect();
+            l.r.set_fx_quads(&l.fs, quads, 1.0);
+            shot(&mut l, (SHADE, 57.0, 0.0), 1.0, None, "crash_sign")
+        });
+        let changed = drawn.chunks(4).zip(bare.chunks(4)).filter(|(a, b)| a != b);
+        let green: Vec<u64> = changed.map(|(a, _)| u64::from(a[1])).collect();
+        let n = green.len() as u64;
+        (n, green.iter().sum::<u64>() / n.max(1))
+    };
+    let (you, balloon) = ("headiconyouinkillcam", "headicontalkballoon");
+    let seen = [(you, 8.0), (balloon, -8.0), (balloon, 8.0)].map(|(m, off)| sign(m, off, true));
+    let plain = sign(you, 8.0, false);
+    eprintln!("YOU behind the wall, a balloon before and behind it: {seen:?}, no film {plain:?}");
+    assert!(seen[0].0 > 500 && seen[1].0 > 100, "{seen:?}");
+    assert_eq!(seen[2].0, 0, "a talk balloon shows through the wall");
+    assert!(seen[0].1 > plain.1 + 10, "the vision set leaves YOU alone");
+}
+
 /// Summed absolute differences between neighbouring pixels' brightness,
 /// across and down: how much fine detail a frame shows.
 fn detail(f: &[u8]) -> u64 {

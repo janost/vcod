@@ -1089,6 +1089,12 @@ spring's angles handed in.
   "Disable"). VERIFIED (the material files). They show through walls, so
   vcod draws them as projected 2D quads under the HUD
   (`crates/client/src/cod2_world_hud.rs`).
+- They are no part of the scene: `CG_DrawActiveFrame` (0x1d4a50) calls
+  `CG_DrawPlayerSprites`, `CG_Draw3dHudElems` and `CG_Draw2D` between
+  `CL_BeginDelayedDrawing` and `CL_EndDelayedDrawing` and issues that list after
+  `CG_DrawActive`, whose `R_RenderScene` (0xc5e5c) ends with the glow
+  (`R_AddCmdApplyLatePostEffects`). VERIFIED (the calls). So the glow leaves them
+  alone, unlike CoD4's (cod4-hud.md 17.3).
 
 ### 19.2 Head icons (`CG_DrawPlayerSprites`, 0x1cef3e)
 
