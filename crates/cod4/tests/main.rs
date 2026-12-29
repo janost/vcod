@@ -29,6 +29,7 @@ mod ragdoll_ab;
 mod render_pins;
 mod skel_ab;
 mod sound_census;
+mod stock_maps;
 mod sunshadow_census;
 mod view_census;
 mod vis_rays;
