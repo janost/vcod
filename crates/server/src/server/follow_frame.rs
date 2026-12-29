@@ -245,7 +245,6 @@ mod tests {
         sv: Server,
         nc: Netchan,
         ring: SnapshotRing,
-        chain: MoveChain,
         now: Instant,
         st: i32,
         /// What the rig's client decodes its frames with.
@@ -298,12 +297,10 @@ mod tests {
             });
             install_script(&mut sv, rt);
             let nc = begun(&mut sv, now);
-            let chain = MoveChain::new(sv.core.checksum_feed);
             let mut rig = FollowRig {
                 sv,
                 nc,
                 ring: SnapshotRing::new(),
-                chain,
                 now,
                 st: 0,
                 decode,
@@ -370,7 +367,7 @@ mod tests {
                 buttons,
                 ..Default::default()
             };
-            let ops = self.chain.ops(ack, &[cmd]);
+            let ops = move_ops(self.sv.core.checksum_feed, ack, cmd);
             let pkt = self
                 .nc
                 .build_out(

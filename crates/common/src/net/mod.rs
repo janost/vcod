@@ -44,8 +44,8 @@ use gamestate::Gamestate;
 use huffman::Huffman;
 use msg::{
     CLC_BITS, CLC_CLIENT_COMMAND, CLC_EOF, CLC_MOVE, CLC_MOVE_NO_DELTA, MsgReader, MsgWriter,
-    NULL_USERCMD, SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT,
-    UserCmd, write_delta_usercmd_in,
+    SVC_DOWNLOAD, SVC_EOF, SVC_GAMESTATE, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT, UserCmd,
+    write_usercmd,
 };
 use netchan::Netchan;
 use protocol::{Cod1Wire, PROTOCOL_V1};
@@ -412,9 +412,6 @@ pub struct NetClient<T: Transport> {
     server_time: Msec,
     server_time_at: Instant,
 
-    /// The last usercmd put on the wire, cleared at every gamestate.
-    last_sent_cmd: UserCmd,
-
     // Timers, all measured against the `now` handed to `pump_at`.
     now: Instant,
     tries: u32,
@@ -595,7 +592,6 @@ impl<T: Transport> NetClient<T> {
             commands_taken: None,
             server_time: Msec::ZERO,
             server_time_at: now,
-            last_sent_cmd: NULL_USERCMD,
             now,
             tries: 0,
             last_send: now,
@@ -1758,7 +1754,6 @@ impl<T: Transport> NetClient<T> {
         self.server_id = 0;
         self.command_sequence = 0;
         self.commands_taken = None;
-        self.last_sent_cmd = NULL_USERCMD;
         self.last_packet = None;
         self.handshake_print = None;
         self.stopdl_sent = false;
@@ -1781,8 +1776,6 @@ impl<T: Transport> NetClient<T> {
         // wrote; replanting the cursor keeps those out of the drain.
         self.commands_taken = None;
         self.gamestate = Some(gs);
-        // A map change re-sends the gamestate on the live netchan.
-        self.last_sent_cmd = NULL_USERCMD;
         self.state = NetState::Active;
         self.last_snapshot = self.now;
         // A gamestate resent after a failed www transfer only re-asks for
@@ -1891,9 +1884,6 @@ impl<T: Transport> NetClient<T> {
         }
         self.meter
             .sent(cmds.last().map(|c| c.server_time), self.now);
-        if let Some(to) = cmds.last() {
-            self.last_sent_cmd = *to;
-        }
         Ok(())
     }
 
@@ -1929,10 +1919,8 @@ impl<T: Transport> NetClient<T> {
             };
             w.write_bits(clc, CLC_BITS);
             w.write_byte(cmds.len() as u8);
-            let mut from = self.last_sent_cmd;
             for to in cmds {
-                write_delta_usercmd_in(&mut w, self.proto, key, &from, to);
-                from = *to;
+                write_usercmd(&mut w, self.proto, key, to);
             }
         }
         w.write_bits(CLC_EOF, CLC_BITS);
@@ -2889,7 +2877,6 @@ mod tests {
             c.send_reliable(q);
         }
         let first_seq = c.netchan.reliable_acknowledge + 1;
-        let base = c.last_sent_cmd;
         let cmd = UserCmd {
             server_time: 1000,
             forward: 127,
@@ -2908,7 +2895,7 @@ mod tests {
         c.transport.sent.push(whole);
         let want: Vec<(u32, String)> = (first_seq..).zip(queued).collect();
         assert_eq!(sent_reliables(&c, &h, at), want);
-        assert_eq!(decoded_move_cmds(&c, &h, at, &base), Some(vec![cmd]));
+        assert_eq!(decoded_move_cmds(&c, &h, at), Some(vec![cmd]));
 
         // Past what the server joins, `ERR_DROP`.
         for _ in 0..50 {
@@ -2918,53 +2905,16 @@ mod tests {
         assert_eq!(c.state(), NetState::Disconnected);
     }
 
-    /// Decode packet `i`'s clc_move's first cmd against `base`.
-    fn decoded_move_cmd(
-        c: &NetClient<FakeTransport>,
-        h: &Huffman,
-        i: usize,
-        base: &UserCmd,
-    ) -> Option<UserCmd> {
-        let (key, mut r, _count) = sent_move(c, h, i)?;
-        msg::read_delta_usercmd(&mut r, key, base).ok()
-    }
-
-    /// Decode every cmd of packet `i`'s clc_move, chained from `base`.
+    /// Decode every cmd of packet `i`'s clc_move.
     fn decoded_move_cmds(
         c: &NetClient<FakeTransport>,
         h: &Huffman,
         i: usize,
-        base: &UserCmd,
     ) -> Option<Vec<UserCmd>> {
         let (key, mut r, count) = sent_move(c, h, i)?;
-        let mut prev = *base;
-        let mut out = Vec::with_capacity(count as usize);
-        for _ in 0..count {
-            prev = msg::read_delta_usercmd(&mut r, key, &prev).ok()?;
-            out.push(prev);
-        }
-        Some(out)
-    }
-
-    #[test]
-    fn sent_moves_chain_from_the_last_sent_cmd() {
-        let mut c = active_client();
-        let base_pkt = c.transport.sent.len();
-        c.send_frame(&UserCmd {
-            up: 127,
-            ..Default::default()
-        });
-        c.send_frame(&UserCmd {
-            up: 0,
-            ..Default::default()
-        });
-        assert_eq!(c.transport.sent.len(), base_pkt + 2);
-
-        let h = Huffman::new();
-        let press = decoded_move_cmd(&c, &h, base_pkt, &NULL_USERCMD).expect("first move decodes");
-        assert_eq!(press.up, 127);
-        let release = decoded_move_cmd(&c, &h, base_pkt + 1, &press).expect("second move decodes");
-        assert_eq!(release.up, 0, "release must decode as 0, not replay 127");
+        (0..count)
+            .map(|_| msg::read_delta_usercmd(&mut r, c.proto, key, &msg::NULL_USERCMD).ok())
+            .collect()
     }
 
     #[test]
@@ -2985,7 +2935,7 @@ mod tests {
         c.send_cmds(&cmds);
         assert_eq!(c.transport.sent.len(), base_pkt + 1, "one message per call");
 
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 3);
         assert_eq!(decoded, cmds, "unrebased, unstamped, field for field");
 
@@ -3001,7 +2951,7 @@ mod tests {
             })
             .collect();
         c.send_cmds(&many);
-        let decoded = decoded_move_cmds(&c, &h, base_pkt, &NULL_USERCMD).expect("move decodes");
+        let decoded = decoded_move_cmds(&c, &h, base_pkt).expect("move decodes");
         assert_eq!(decoded.len(), 32);
         assert_eq!(decoded, many[8..], "the last 32, not the first");
     }
