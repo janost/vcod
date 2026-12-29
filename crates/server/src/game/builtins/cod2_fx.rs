@@ -7,12 +7,13 @@ use super::args::{float, vector};
 use crate::game::host::GameHost;
 use crate::game::temp_entity::{Scope, TempEntity};
 use glam::Vec3;
+use vcod_cod2::pmove::aim::vectoangles;
 use vcod_common::net::event_ids::EV_PLAY_FX;
 use vcod_common::net::events::dir_to_byte;
+use vcod_common::x87::sqrt_stored;
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::fx::{LoopedFx, spawn_looped_fx};
-use super::math::vectoangles;
 use super::{Builtin, Recv, Ret};
 
 pub const NAMES: &[(&str, Builtin)] = &[("playfx", play_fx), ("playloopedfx", play_looped_fx)];
@@ -82,8 +83,8 @@ pub fn play_fx(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) ->
     Ok(Value::Undefined)
 }
 
-/// `AxisToAngles` (0x80a9558): sines in double stored as floats, and the roll pushed past 180 when
-/// the turned left's y is negative.
+/// `AxisToAngles` (0x80a9558): sines in double stored as floats, each turned component one x87
+/// store, and the roll pushed past 180 when the turned left's y is negative.
 fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
     let [pitch, yaw, _] = vectoangles(axis[0].to_array());
     let sin_cos = |deg: f32| {
@@ -92,16 +93,19 @@ fn axis_to_angles(axis: [Vec3; 3]) -> [f32; 3] {
         (a.sin() as f32, a.cos() as f32)
     };
     let l = axis[1];
+    let turn = |c: f32, a: f32, s: f32, b: f32| {
+        (f64::from(c) * f64::from(a) + f64::from(s) * f64::from(b)) as f32
+    };
     let (s, c) = sin_cos(yaw);
-    let x = c * l.x - s * l.y;
-    let y = c * l.y + s * l.x;
+    let x = turn(c, l.x, -s, l.y);
+    let y = turn(c, l.y, s, l.x);
     let (s, c) = sin_cos(pitch);
-    let x2 = c * x + s * l.z;
-    let z = c * l.z - s * x;
+    let x2 = turn(c, x, s, l.z);
+    let z = turn(c, l.z, -s, x);
     let r = if x2 == 0.0 && y == 0.0 {
         if z > 0.0 { -90.0 } else { 90.0 }
     } else {
-        let h = (y * y + x2 * x2).sqrt();
+        let h = sqrt_stored(f64::from(y) * f64::from(y) + f64::from(x2) * f64::from(x2));
         (f64::from(z).atan2(f64::from(h)) * -180.0 / std::f64::consts::PI) as f32
     };
     let roll = if y < 0.0 {
@@ -173,6 +177,24 @@ mod tests {
             assert!((got[0] - want[0]).abs() < 1e-3, "{angles:?} {got:?}");
             assert!((got[1] - want[1]).abs() < 1e-3, "{angles:?} {got:?}");
             assert!((got[2] - angles[2]).abs() < 1e-2, "{angles:?} {got:?}");
+        }
+        // Each differs in the last bit when an intermediate rounds as retail's does not.
+        for (case, angles, i, bits) in [
+            (
+                "flat length stored",
+                [10.0, 95.5, -21.899998],
+                0,
+                0x41200001,
+            ),
+            (
+                "turned left, one store",
+                [31.5, 15.5, -14.5],
+                2,
+                0xc167ffff_u32,
+            ),
+        ] {
+            let got = axis_to_angles(vcod_common::x87::angles_to_axis(Vec3::from(angles)));
+            assert_eq!(got[i].to_bits(), bits, "{case}");
         }
     }
 

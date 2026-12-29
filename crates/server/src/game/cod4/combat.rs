@@ -2105,7 +2105,7 @@ fn flinch_yaw(dir: Option<[f32; 3]>, view_yaw: f32) -> u32 {
     let Some(dir) = dir else {
         return 0;
     };
-    let yaw = crate::game::builtins::math::vectoyaw(dir) as f32;
+    let yaw = vcod_common::pmove::vectoyaw(dir.into()) as f32;
     let view = if view_yaw < 0.0 {
         (f64::from(view_yaw) + 360.0) as f32
     } else {
@@ -2215,7 +2215,7 @@ fn damage_direction(from: Option<[f32; 3]>) -> [u32; 2] {
     let Some(d) = from else {
         return [255; 2];
     };
-    let angles = crate::game::builtins::math::vectoangles_1_7(d);
+    let angles = vcod_common::x87::vectoangles_1_7(d);
     [angles[0], angles[1]].map(|a| (f64::from(a) / 360.0 * 256.0) as i32 as u32)
 }
 

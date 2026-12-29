@@ -91,15 +91,15 @@ pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
-/// `shadowmapSamplerSun`'s point filter and clamp (cod4-client-perf.md 28): a tap is 1 where the
-/// stored depth is at or past the lookup's.
+/// `shadowmapSamplerSun`'s and `shadowmapSamplerSpot`'s linear filter and clamp (cod4-world.md
+/// 3.6.2): a tap mixes four texels' tests, 1 where the stored depth is at or past the lookup's.
 pub(crate) fn receive_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("cod4 sun shadow compare"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Nearest,
-        min_filter: wgpu::FilterMode::Nearest,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     })
@@ -615,19 +615,7 @@ impl SunShadowPass {
         });
         let part_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
             label: Some("cod4 sun shadow partition"),
-            entries: &[
-                gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT),
-                gpu_util::filtering_sampler(1),
-            ],
-        });
-        let sampler = device.create_sampler(&wgpu::SamplerDescriptor {
-            label: Some("cod4 sun shadow cut"),
-            address_mode_u: wgpu::AddressMode::Repeat,
-            address_mode_v: wgpu::AddressMode::Repeat,
-            mag_filter: wgpu::FilterMode::Linear,
-            min_filter: wgpu::FilterMode::Linear,
-            mipmap_filter: wgpu::MipmapFilterMode::Linear,
-            ..Default::default()
+            entries: &[gpu_util::uniform(0, wgpu::ShaderStages::VERTEX_FRAGMENT)],
         });
         // a partition's or spot tile's uniform and its group
         let part_uniform = |label, group_label| {
@@ -640,10 +628,7 @@ impl SunShadowPass {
             let bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
                 label: Some(group_label),
                 layout: &part_layout,
-                entries: &gpu_util::entries([
-                    buf.as_entire_binding(),
-                    wgpu::BindingResource::Sampler(&sampler),
-                ]),
+                entries: &gpu_util::entries([buf.as_entire_binding()]),
             });
             (buf, bg)
         };
@@ -1158,6 +1143,12 @@ impl SunShadowPass {
         self.tris = (drawn, c.tris);
     }
 
+    /// Redraws every static caster at the next frame: the alpha test's samplers changed.
+    pub fn drop_statics(&mut self) {
+        self.sun_static_key = Default::default();
+        self.spot_static_key = Default::default();
+    }
+
     /// `ramp` is the rigid `(scale, bias)` (iw3mp.exe 0x63b0b0, cod4-world.md 9.10, 3.6). Call
     /// before [`Self::encode`] each frame.
     pub fn pick_smodel_lods(&mut self, casters: Option<&Casters>, eye: Vec3, ramp: (f32, f32)) {
@@ -1609,24 +1600,49 @@ pub(crate) mod tests {
         };
         let mut tables = crate::renderer::tables::Tables::new(&device, &queue);
         let [left_clear, right_clear] = half_masks(&device, &queue, &mut tables);
+        // clear at its top level alone
+        let fine = {
+            use crate::texture_settings::{Filters, TexSamplers};
+            use vcod_common::assets::{Image, ImageData};
+            tables.set_samplers(&TexSamplers::new(&device, &Filters::cod4(None, 1, 16)));
+            let level =
+                |side: u32, alpha: u8| [255, 255, 255, alpha].repeat((side * side) as usize);
+            let img = Image {
+                width: CUT_SIDE,
+                height: CUT_SIDE,
+                data: ImageData::Rgba8(level(CUT_SIDE, 0)),
+            };
+            let smaller = [8, 4, 2, 1].map(|side| level(side, 255));
+            let gpu = (&device, &queue);
+            crate::renderer::bucket_image(&mut tables.images, gpu, None, &img, &smaller)
+                .filtered(vcod_common::material::TexFilter::Aniso4)
+                .0
+        };
         tables.prepare(&device);
         let pass = SunShadowPass::new(&device, &queue, &tables.layout);
         // clip space is the world's
-        let vert = |x: f32, y: f32, z: f32, alpha| vcod_common::mapworld::DrawVert {
+        let vert = |x: f32, y: f32, z: f32, alpha, repeats| vcod_common::mapworld::DrawVert {
             pos: [x, y, z],
-            uv: [(x + 1.0) * 0.5, 0.0],
+            uv: [(x + 1.0) * 0.5 * repeats, 0.0],
             lm_uv: [0.0; 2],
             normal: [0.0; 3],
             color: [255, 255, 255, alpha],
         };
-        // the third's vertex alpha takes its opaque half under the test too
-        let verts: Vec<_> = [(CUT_TRI_Z[0], 255), (CUT_TRI_Z[1], 255), (0.125, 127)]
+        // the third's vertex alpha takes its opaque half under the test too, and the fourth, seen
+        // edge-on, stays clear through its image's own anisotropic sampler
+        let tris = [
+            (CUT_TRI_Z[0], 255, 1.0),
+            (CUT_TRI_Z[1], 255, 1.0),
+            (0.125, 127, 1.0),
+            (0.0625, 255, 4.0),
+        ];
+        let verts: Vec<_> = tris
             .iter()
-            .flat_map(|&(z, a)| {
+            .flat_map(|&(z, a, n)| {
                 [
-                    vert(-1.0, -1.0, z, a),
-                    vert(3.0, -1.0, z, a),
-                    vert(-1.0, 3.0, z, a),
+                    vert(-1.0, -1.0, z, a, n),
+                    vert(3.0, -1.0, z, a, n),
+                    vert(-1.0, 3.0, z, a, n),
                 ]
             })
             .collect();
@@ -1645,7 +1661,7 @@ pub(crate) mod tests {
         };
         let casters = Casters {
             index_buf: init(
-                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5, 6, 7, 8]),
+                bytemuck::cast_slice(&[0u32, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11]),
                 wgpu::BufferUsages::INDEX,
             ),
             solid: Vec::new(),
@@ -1653,13 +1669,14 @@ pub(crate) mod tests {
                 (run(0..3), left_clear),
                 (run(3..6), right_clear),
                 (run(6..9), left_clear),
+                (run(9..12), fine),
             ],
             bounds: (Vec3::splat(-1.0), Vec3::splat(3.0)),
-            tris: 3,
+            tris: 4,
             id: 0,
             smodels: Vec::new(),
             spots: Vec::new(),
-            max_draws: 3,
+            max_draws: 4,
         };
         let u = PartitionUniform {
             view_proj: Mat4::IDENTITY.to_cols_array_2d(),
@@ -1687,7 +1704,7 @@ pub(crate) mod tests {
                 world_runs(&casters, |_| true),
                 &[],
             );
-            assert_eq!(tris, 3);
+            assert_eq!(tris, 4);
         }
         draws.borrow().flush(&queue);
         let depth = read_cut_depth(&device, &queue, enc, &target);

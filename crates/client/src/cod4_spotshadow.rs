@@ -181,17 +181,22 @@ pub struct SpotView {
     pub planes: [Vec4; 6],
 }
 
-/// `R_SetViewParmsForLight` (near plane 1, far the light's radius, the outer cone's tangent both
-/// ways) and `R_GetSpotShadowLookupMatrix` for `tile` of four.
+/// `R_SetViewParmsForLight` (0x639cb0: near plane 1, far the light's radius, the outer cone's
+/// tangent both ways) and `R_GetSpotShadowLookupMatrix` (0x639df0) for `tile` of four.
 pub fn light_view(l: &ModelLightSource, tile: u32) -> SpotView {
     let (radius, cos_outer) = cone(l);
     let origin = Vec3::from(l.origin);
     let beam = -Vec3::from(l.dir).normalize_or(Vec3::NEG_Z);
-    let up = if beam.z.abs() > 0.9 { Vec3::X } else { Vec3::Z };
+    // the axis the beam runs least along, the first of equals (0x55fed0)
+    let along = beam * beam;
+    let mut k = usize::from(along.x > along.y);
+    if along[k] > along.z {
+        k = 2;
+    }
     let tan = (1.0 - cos_outer * cos_outer).sqrt() / cos_outer;
     let far = radius.max(2.0);
-    let proj = glam::camera::lh::proj::directx::perspective(2.0 * tan.atan(), 1.0, 1.0, far);
-    let view_proj = proj * glam::camera::lh::view::look_to_mat4(origin, beam, up);
+    let proj = glam::camera::rh::proj::directx::perspective(2.0 * tan.atan(), 1.0, 1.0, far);
+    let view_proj = proj * glam::camera::rh::view::look_to_mat4(origin, beam, Vec3::AXES[k]);
     // clip x onto 0..1, y onto the tile's quarter (top down)
     let y1 = tile as f32 / TILES as f32;
     let y0 = y1 + 1.0 / TILES as f32;
@@ -273,6 +278,22 @@ mod tests {
             !(0.0..=1.0).contains(&u) || !(0.0..=0.25).contains(&t),
             "{u} {t}"
         );
+        // its axes as 1.7 builds them: up from the axis the beam runs least along, right along x
+        let level = spot([0.0; 3], [0.67, 0.37, -0.64], 480.0);
+        for (l, at, right, down) in [
+            (&l, [50.0, 0.0, 100.0], false, false),
+            (&l, [0.0, -50.0, 100.0], true, false),
+            (&level, [67.0, 57.0, -64.0], false, false),
+            (&level, [76.6, 37.0, -53.9], true, false),
+        ] {
+            let s = light_view(l, 0).lookup * Vec3::from(at).extend(1.0);
+            let off = [s.x / s.w - 0.5, 4.0 * s.y / s.w - 0.5];
+            assert_eq!(
+                [off[0] > 1e-4, off[1] > 1e-4],
+                [right, down],
+                "{at:?} {off:?}"
+            );
+        }
         // the light's frustum keeps the lit floor and drops what is behind
         assert!(!culls(
             &v.planes,

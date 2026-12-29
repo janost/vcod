@@ -1289,7 +1289,7 @@ line, `sin(36000)` and `sin(1e24)` included. `len_tinier` and
 root to 1e-23 (INFERRED from 1.5b's instructions, not run).
 
 vcod: `MathRounding::Cod2` on the CoD2 profile (`builtins::math`):
-`root` takes the float sum, `vectoangles_cod2`, `cod2_radians` and
+`root` takes the float sum, `vcod_cod2::pmove::aim::vectoangles`, `cod2_radians` and
 `cod2_degrees`, `x87::normalize_stored` and `x87::angle_vectors`;
 `builtins::cod2::cast_int` stores the integer indefinite. `semantics_ents`'s
 `probe_math_matches_retail_cod2` replays the capture.

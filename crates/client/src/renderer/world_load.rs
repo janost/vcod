@@ -1770,7 +1770,8 @@ impl Renderer {
                     .get(usize::from(m))
                     .and_then(|m| self.shader_lib.get(&m.name));
                 let rule = ImageRule::world_or_bare(&self.textures, sh);
-                bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
+                let h = bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0;
+                h.filtered(sh.map_or_else(Default::default, |s| s.filter(TexSemantic::Color)))
             });
         bundle_views.fill_from_layers(&self.tables.images, (device, queue));
         let cookie_bounds = soup_ranges
