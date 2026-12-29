@@ -1030,6 +1030,7 @@ impl Cod4Client {
         let mut sounds = e.start_ambience(cx.fx, cx.fs, (scene.render_time, now));
         if let Some(snap) = self.session.client().snapshots.last() {
             let cs = |n: u16| gs.text(n);
+            sounds.extend(e.smoke_grenades(cx.fx, cx.fs, snap, (scene.render_time, now)));
             sounds.extend(e.entity_fx(
                 cx.fx,
                 cx.fs,
@@ -2270,22 +2271,13 @@ impl Cod4Client {
     /// 0x5fb091, 0x5fb099).
     pub(crate) fn scene_sprites(
         &self,
-        view_proj: glam::Mat4,
-        (yaw, pitch, roll): (f32, f32, f32),
-        size: (f32, f32),
+        view: &crate::cod2_world_hud::WorldView,
     ) -> Vec<crate::fx::sim::FxQuad> {
         if self.map_load.is_some() {
             return Vec::new();
         }
-        let (_, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
-        let view = crate::cod2_world_hud::WorldView {
-            view_proj,
-            right,
-            up,
-            size,
-        };
-        let mut q = self.hud.draw_signs(&self.session, &self.signs, &view);
-        q.extend(self.hud.waypoints(&self.session, &view, self.render_time));
+        let mut q = self.hud.draw_signs(&self.session, &self.signs, view);
+        q.extend(self.hud.waypoints(&self.session, view, self.render_time));
         q
     }
 

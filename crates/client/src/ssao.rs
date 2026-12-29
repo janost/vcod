@@ -51,6 +51,8 @@ pub struct SsaoPass {
     targets: Targets,
     strength: f32,
     timer: Option<GpuTimer>,
+    /// The F3 overlay shows [`Self::timer`]'s times.
+    pub timed: bool,
 }
 
 /// Everything sized to the window.
@@ -168,6 +170,7 @@ impl SsaoPass {
             targets,
             strength: 0.0,
             timer: timestamps.then(|| GpuTimer::new(device, queue)),
+            timed: false,
         }
     }
 
@@ -221,7 +224,7 @@ impl SsaoPass {
         depth: &wgpu::TextureView,
     ) {
         let t = &self.targets;
-        let timer = self.timer.as_ref();
+        let timer = self.timer();
         let half_pass =
             |encoder: &mut wgpu::CommandEncoder,
              target: &wgpu::TextureView,
@@ -281,12 +284,13 @@ impl SsaoPass {
         pass.draw(0..3, 0..1);
     }
 
+    /// While `timed`.
     pub fn timer(&self) -> Option<&GpuTimer> {
-        self.timer.as_ref()
+        self.timer.as_ref().filter(|_| self.timed)
     }
 
     pub fn timer_mut(&mut self) -> Option<&mut GpuTimer> {
-        self.timer.as_mut()
+        self.timer.as_mut().filter(|_| self.timed)
     }
 }
 

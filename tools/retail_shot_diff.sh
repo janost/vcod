@@ -22,6 +22,7 @@
 #   VCOD           the vcod binary (default <repo>/target/debug/vcod)
 #
 #   tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot | demo file]... [shot_diff.py options...]
+#   tools/retail_shot_diff.sh cod2 film [spot | demo file]...
 #     e.g. COD_DIR=/abs/CoD11 tools/retail_shot_diff.sh harbor_water
 # A spot is a demo of the build (.dm_1, .dm_2, .dm_3) in
 # crates/common/tests/fixtures/shots/, for cod2 (.dm_1) in
@@ -31,6 +32,9 @@
 # shots/fp/, and the HUD is compared too. Both clients hold the demo's first frame
 # under cl_freezeDemo 1; CoD4's fp is the 25th picture of a cl_avidemo 20 run. On
 # CoD4 neither draws its effects, which start at random, nor the spectator's HUD.
+#
+# film plays the demos whole, a picture every 50 ms, into OUT/<spot>/{retail,vcod}/NNNN.png,
+# and diffs nothing. vcod's film starts a picture early or late now and then.
 #
 # Prints a line a spot: the verdict, the share of blocks off, each shot's mean
 # colour (A is retail, B vcod). OUT/<spot>/ gets retail.tga, vcod.tga, side.png
@@ -65,6 +69,7 @@ esac
 # first person: a playing client's demos, with the whole HUD
 SHOTDIR=$FIX/shots
 [[ ${1:-} == fp ]] && { shift; SHOTDIR=$FIX/shots/fp MASKS=(); [[ $BUILD == cod4 ]] && VCOD_SCENE_ONLY=hud; }
+[[ $BUILD == cod2 && ${1:-} == film ]] && { shift; export FILM=1 SECS=${SECS:-600}; }
 [[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR, cod4: COD4_DIR) must name the build's paks, absolute" >&2; exit 2; }
 W=${!STATE:-$REPO/tmp/$([[ $BUILD == uo ]] && echo coduo || echo $WG)_wine}
 export "$STATE=$W"
@@ -73,6 +78,15 @@ OUT=${OUT:-$REPO/tmp/shot_diff/$BUILD}
 VCOD=${VCOD:-$REPO/target/debug/vcod}
 read -r RMODE SIZE <<< "${MODE:-4 800x600}"
 read -ra CV <<< "${CVARS:-}"
+
+# film <side> <picture>...: a film run's pictures of spot $s, moved to its folder
+film() {
+	local side=$1 f n
+	shift
+	mkdir -p "$OUT/$s/$side"
+	for f; do n=${f##*/} n=${n#shot} && magick "$f" -crop "$SIZE+0+0" +repage "$OUT/$s/$side/${n%.*}.png"; done
+	rm -f "$@"
+}
 
 if [[ ${1:-} == --vcod-inner ]]; then
 	# inside in_ns: every spot in vcod on the retail run's root, windowed, so the
@@ -90,9 +104,14 @@ if [[ ${1:-} == --vcod-inner ]]; then
 			hold=(--exec "set cl_avidemo 20" --exec "set nextdemo quit" --exec "demo $s") shot=$(printf shot%04d $((FPSHOT - 2)))
 			rm -f "$SHOTS"/shot[0-9]*.tga
 		}
-		timeout 120 "$VCOD" "${GARGS[@]}" --window "$SIZE" --no-audio --exec "set r_gamma 1" "${EXECS[@]}" \
+		[[ ${FILM:-} ]] && {
+			hold=(--exec "set cl_avidemo 20" --exec "set nextdemo quit" --exec "demo $s")
+			rm -f "$SHOTS"/shot[0-9]*.tga
+		}
+		timeout "$([[ ${FILM:-} ]] && echo "$SECS" || echo 120)" "$VCOD" "${GARGS[@]}" --window "$SIZE" --no-audio --exec "set r_gamma 1" "${EXECS[@]}" \
 			"${hold[@]}" > "$OUT/$s/vcod.log" 2>&1
 		mv -f "$SHOTS/$shot.tga" "$OUT/$s/vcod.tga" 2> /dev/null
+		[[ ${FILM:-} ]] && film vcod "$SHOTS"/shot[0-9]*.tga
 	done
 	exit 0
 fi
@@ -134,8 +153,14 @@ retail_shot() {
 		# wined3d gives the client's own screenshot a black front buffer, so its log line only
 		# says when to grab the window. The sets are what configure_mp.csv gives a current card;
 		# Wine's GTX 470 matches its GeForce 4 row.
-		UNTIL='Wrote screenshots/shotdiff_retail' SHOTS=1 "${run[@]}" +set r_aaSamples 1 +set r_glow 1 \
-			+set r_zFeather 1 +set r_distortion 1 "${SETS[@]}" +set cl_freezeDemo 1 +demo "$1" \
+		run+=(+set r_aaSamples 1 +set r_glow 1 +set r_zFeather 1 +set r_distortion 1 +set sc_enable 1 "${SETS[@]}")
+		if [[ ${FILM:-} ]]; then
+			rm -f "$SHOTS"/shot[0-9]*.tga
+			"${run[@]}" +set com_maxfps 30 +set nextdemo quit +set cl_avidemo 20 +demo "$1"
+			film retail "$W"/run/film/*.ppm
+			return
+		fi
+		UNTIL='Wrote screenshots/shotdiff_retail' SHOTS=1 "${run[@]}" +set cl_freezeDemo 1 +demo "$1" \
 			+wait 250 +screenshot shotdiff_retail
 		;;
 	cod4)
@@ -186,6 +211,7 @@ export OUT VCOD
 rc=0
 for s in "${SPOTS[@]}"; do
 	O=$OUT/$s
+	[[ ${FILM:-} ]] && { echo "$O: $(ls "$O/retail" | wc -l) pictures of retail, $(ls "$O/vcod" | wc -l) of vcod"; continue; }
 	for side in retail vcod; do
 		[[ -f $O/$side.tga ]] && continue
 		echo "$s: no shot from $side ($O/$side.log)"

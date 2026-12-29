@@ -27,6 +27,7 @@ use super::events::{self, PredictedEvents, SnapshotEvents};
 use super::predict::{Predictor, solid_bodies};
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
+use crate::fx::sim::TagPose;
 use crate::hud::player::{DamageFeedback, DamageIndicators};
 use crate::turret::{self, MsvcRand, TurretEye, UoArcs};
 
@@ -146,16 +147,14 @@ impl<'a> Client<'a> {
             self.tally.kicks += events::view_kicks(&evs, ps_client);
         }
         // Every body has a muzzle: the model pass poses them all.
-        let mut muzzles: HashMap<u32, (Vec3, Vec3)> = newest
-            .entities
-            .keys()
-            .map(|&n| (n, (Vec3::ZERO, Vec3::X)))
-            .collect();
-        muzzles.insert(u32::MAX, (Vec3::ZERO, Vec3::X));
+        let muzzle = TagPose::along(Vec3::ZERO, Vec3::X);
+        let mut muzzles: HashMap<u32, TagPose> =
+            newest.entities.keys().map(|&n| (n, muzzle)).collect();
+        muzzles.insert(u32::MAX, muzzle);
         let ctx = ResolveCtx {
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            view_flash: Some(self.weapons),
+            view_flash: Some(u32::MAX),
             view_body: registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
             blood: true,
             brass: &HashMap::new(),

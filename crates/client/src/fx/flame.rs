@@ -18,7 +18,7 @@ use vcod_common::collision::{
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld, body_trace};
 
 use super::registry::weapon_at;
-use super::sim::FxQuad;
+use super::sim::{FxQuad, TagPose};
 use vcod_common::net::flags::{EF_FIRING, ET_PLAYER};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_WORLD};
 use vcod_common::net::snapshot::Snapshot;
@@ -58,8 +58,10 @@ const MAX_DUE: f64 = 180.0;
 /// only this long after its base (20 ticks, 0x3007c128).
 const LOOK_AHEAD_MS: f64 = 175.0;
 const REBASE_MS: f64 = 10.0;
+/// A stream leaves this far ahead of `tag_flash` and above it (0x3007be40).
+const NOZZLE_OFFSET: f32 = 4.0;
 
-/// A body streaming flame this frame: its nozzle (`tag_flash`), and
+/// A body streaming flame this frame: where its chunks leave and which way, and
 /// whether it is the view's own (first person spaces its chunks wider).
 #[derive(Clone, Copy, Debug)]
 pub struct Nozzle {
@@ -299,7 +301,7 @@ impl ChunkWorld<'_> {
     /// The trace and the entity it stopped on.
     fn trace(&self, start: Vec3, end: Vec3, pass: u32) -> (Trace, u32) {
         let w = MoveWorld::new(self.world, self.bodies, pass);
-        let t = w.box_trace(start, end, -CHUNK_BOX, CHUNK_BOX, MASK_PLAYERSOLID);
+        let t = w.cg_trace(start, end, -CHUNK_BOX, CHUNK_BOX, MASK_PLAYERSOLID);
         let hit = (t, w.entity_num(&t));
         let Some(v) = self.local.filter(|v| v.client != pass) else {
             return hit;
@@ -1405,23 +1407,26 @@ pub fn burning<'a>(
 }
 
 /// This frame's nozzles on a United Offensive connection: each of the
-/// [`burning`] bodies at its muzzle, the view's for the ridden body.
+/// [`burning`] bodies at its muzzle, the view's for the ridden body. A stream leaves along
+/// its owner's aim, not along the gun (0x3002422d): `view`'s forward and up, or its `angles`.
 pub fn nozzles(
     p: &Cod1Wire,
     snap: &Snapshot,
     ps_client: i32,
     weapons: &[Option<WeaponDef>],
-    muzzles: &HashMap<u32, (Vec3, Vec3)>,
+    muzzles: &HashMap<u32, TagPose>,
+    angles: &HashMap<u32, Vec3>,
+    view: [Vec3; 2],
 ) -> Vec<Nozzle> {
     if !p.is_uo() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let mut add = |owner: u32, key: u32, own_view: bool| {
-        if let Some(&(pos, dir)) = muzzles.get(&key) {
+    let mut add = |owner: u32, aim: Option<[Vec3; 2]>, own_view: bool| {
+        if let (Some(tag), Some([dir, up])) = (muzzles.get(&owner), aim) {
             out.push(Nozzle {
                 owner,
-                pos,
+                pos: tag.origin + (dir + up) * NOZZLE_OFFSET,
                 dir,
                 own_view,
                 ps_velocity: match own_view {
@@ -1436,10 +1441,14 @@ pub fn nozzles(
         && snap.ps.get(p, PsField::EFlags) & EF_FIRING != 0
         && gas(weapons, snap.ps.get(p, PsField::Weapon))
     {
-        add(own, own, true);
+        add(own, Some(view), true);
     }
     for num in burning(p, snap, weapons).filter(|&n| Some(n) != ridden) {
-        add(num, num, false);
+        let aim = angles.get(&num).map(|&a| {
+            let [forward, _, up] = angle_vectors_msvc(a);
+            [forward, up]
+        });
+        add(num, aim, false);
     }
     out
 }
@@ -2162,6 +2171,7 @@ mod tests {
     /// configstring 7's 16.
     #[test]
     fn the_uo_capture_streams_while_its_shooter_fires() {
+        use vcod_common::net::msg::EntityState;
         use vcod_common::net::protocol::PROTOCOL_V22;
         let p = &PROTOCOL_V22;
         let mut weapons = vec![None; 17];
@@ -2174,15 +2184,34 @@ mod tests {
             "net/gamestate-uo-flame.bin",
             "net/snapshots-uo-flame.bin",
         );
-        let mut streaming = 0;
+        let (mut streaming, mut others) = (0, 0);
         for f in &frames {
-            let s = &f.snapshot;
+            let s = &mut f.snapshot.clone();
             let own = s.ps.field_i32(p, "clientNum");
-            let muzzles = HashMap::from([(own as u32, (Vec3::ZERO, Vec3::X))]);
-            let n = nozzles(p, s, own, &weapons, &muzzles);
-            assert!(n.iter().all(|n| n.owner == own as u32 && n.own_view));
-            streaming += n.len();
+            // Another body burns beside him; both guns point off their owners' aim.
+            let mut other = EntityState::null(p);
+            for (name, v) in [("eType", ET_PLAYER), ("eFlags", EF_FIRING), ("weapon", 16)] {
+                other.fields[EntityState::field_index(p, name).unwrap()] = v;
+            }
+            s.entities.insert(60, other);
+            let gun = TagPose::along(Vec3::ZERO, -Vec3::X);
+            let muzzles = HashMap::from([(own as u32, gun), (60, gun)]);
+            let angles = HashMap::from([(60, Vec3::new(0.0, 90.0, 0.0))]);
+            let n = nozzles(p, s, own, &weapons, &muzzles, &angles, [Vec3::X, Vec3::Z]);
+            for n in &n {
+                let (view, aim) = match n.owner == own as u32 {
+                    true => (true, Vec3::X),
+                    false => (false, Vec3::Y),
+                };
+                assert_eq!(n.own_view, view);
+                assert!((n.dir - aim).length() < 1e-6, "along the aim: {}", n.dir);
+                let at = (aim + Vec3::Z) * 4.0;
+                assert!((n.pos - at).length() < 1e-5, "ahead and above: {}", n.pos);
+            }
+            streaming += n.iter().filter(|n| n.own_view).count();
+            others += n.iter().filter(|n| n.owner == 60).count();
         }
+        assert_eq!(others, frames.len(), "the other body's stream");
         assert!(
             streaming >= 5,
             "{streaming} frames streaming of {}",
@@ -2190,9 +2219,9 @@ mod tests {
         );
     }
 
-    /// A stream's farthest fire chunk along +x after 300 ms from `from`,
-    /// on a bare floor with `bodies` and `local` to clip.
-    fn stream_reach(bodies: &[Body], local: Option<Victim>, owner: u32, from: Vec3) -> f32 {
+    /// A stream's fire chunks after 300 ms along +x from `from`, on a bare
+    /// floor with `bodies` and `local` to clip.
+    fn stream(bodies: &[Body], local: Option<Victim>, owner: u32, from: Vec3) -> Vec<Chunk> {
         let world = vcod_common::collision::test_world(&[]);
         let w = ChunkWorld {
             world: &world,
@@ -2213,11 +2242,14 @@ mod tests {
             f.step(now, 16.0, &[n], Vec3::ZERO, Some(&w));
             now += 16.0;
         }
+        f.chunks.retain(|c| c.kind == Kind::Stream);
         f.chunks
-            .iter()
-            .filter(|c| c.kind == Kind::Stream)
-            .map(|c| c.pos.x)
-            .fold(f32::MIN, f32::max)
+    }
+
+    /// The farthest chunk of a [`stream`].
+    fn stream_reach(bodies: &[Body], local: Option<Victim>, owner: u32, from: Vec3) -> f32 {
+        let chunks = stream(bodies, local, owner, from);
+        chunks.iter().map(|c| c.pos.x).fold(f32::MIN, f32::max)
     }
 
     fn standing(entity: u32, x: f32) -> Body {
@@ -2235,10 +2267,16 @@ mod tests {
     fn chunks_strike_bodies_and_the_local_player_but_not_their_owner() {
         let nozzle = Vec3::new(0.0, 0.0, 30.0);
         assert!(stream_reach(&[], None, 7, nozzle) > 300.0);
-        // A body 200 on turns the stream at its capsule.
+        // A body 200 on turns the stream at its box.
         let body = standing(5, 200.0);
         assert!(stream_reach(&[body], None, 7, nozzle) < 200.0 - 14.0);
         assert!(stream_reach(&[body], None, 5, nozzle) > 300.0);
+        let beside = stream(&[body], None, 7, nozzle + Vec3::Y * 12.0);
+        assert!(
+            beside.iter().all(|c| c.pos.y == 12.0),
+            "off his middle: his box's face turns it straight back"
+        );
+        assert!(beside.iter().any(|c| c.normal == -Vec3::X), "it struck him");
         // The local player is no snapshot entity: it clips as its own
         // capsule, and its own stream, started inside it, passes.
         let local = Victim {

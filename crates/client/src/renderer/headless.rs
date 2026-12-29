@@ -630,6 +630,39 @@ mod tests {
         assert!(own > 0 && own * 4 < common * 3, "{own} of {common}");
     }
 
+    /// cod4-world.md 9.11: a CoD4 name's `$mip:` reads the one level nearest the quad's size, its
+    /// `$nearest:` one texel.
+    #[test]
+    fn a_cod4_hud_image_filters_as_its_material_says() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let tga = |w: u8, h: u8, px: Vec<u8>| {
+            let mut d = vec![0u8; 18];
+            (d[2], d[12], d[14], d[16]) = (3, w, h, 8);
+            d.extend(px);
+            d
+        };
+        fs.overlay("page#1.tga", tga(128, 128, vec![0x20; 128 * 128]));
+        fs.overlay("page#2.tga", tga(64, 64, vec![0xe0; 64 * 64]));
+        fs.overlay("pair.tga", tga(2, 1, vec![0x20, 0xe0]));
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_gamma(1.0, 0);
+        r.set_texture_filter(texture_settings::Filters::cod4(None, 1, 16));
+        let mut drawn = |name: &str, side: f32| {
+            let quad = crate::hud::HudQuad::rect([0.0, 0.0, side, side], [1.0; 4], name);
+            r.set_hud_quads(&fs, vec![quad], 0.0);
+            middle(&mut r)[0]
+        };
+        let (dark, light) = (drawn("page#1.tga", 64.0), drawn("page#2.tga", 64.0));
+        assert!(dark < 0x60 && light > 0xa0, "{dark:#x} {light:#x}");
+        assert_eq!(drawn("$mip:page#1.tga", 64.0), light, "at half its size");
+        assert_eq!(drawn("$mip:page#1.tga", 96.0), dark, "at three quarters");
+        let between = drawn("pair.tga", 64.0);
+        assert!(between > dark && between < light, "{between:#x}");
+        assert_eq!(drawn("$nearest:pair.tga", 64.0), light);
+    }
+
     /// A 2 by 2 image of one gray and one alpha.
     fn rgba_tga(level: u8, alpha: u8) -> Vec<u8> {
         let mut d = vec![0u8; 18];

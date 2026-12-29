@@ -170,6 +170,7 @@ impl App {
             unreachable!()
         };
         self.hud_stats.frame(dt);
+        r.set_debug_overlay(self.debug_overlay);
         if self.debug_overlay {
             frame.hud_lines = hud_lines(
                 &self.mode,

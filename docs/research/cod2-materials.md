@@ -1983,6 +1983,66 @@ differs: a decal on a static model takes the light in place of the model, a
 script model of an `ambient_*` set takes none, and of more than four effect
 lights the nearest four count.
 
+### 9.16 The sun: `sun/<map>.sun`
+
+CoD1's sun (cod11-shader-scripts.md 8) with the same cvars and other rules.
+Addresses are the Mac binary's.
+
+- The file: `R_LoadSun` (0xfaf04) zeroes the sun, takes the map's name without
+  folder and extension and reads `sun/<name>.sun`, whatever the sky's material
+  says. `Com_LoadDvarsFromBuffer` (0x54806) fails a file that leaves one of the
+  21 dvars out, and then no sun draws. They are CoD1's twenty and
+  `r_sun_fx_position`, the angles of a view into the sun: `R_SetSunFromDvars`
+  (0xf62ac) takes the forward vector of `AngleVectors`, and the disc, the
+  query, the flare and the washes all use it. VERIFIED (the decompilation).
+- Eleven stock MP maps have a file: mp_brecourt, mp_burgundy, mp_carentan,
+  mp_dawnville, mp_decoy (a moon), mp_harbor, mp_leningrad, mp_matmata,
+  mp_railyard, mp_rhine and mp_toujane. VERIFIED (iw_07, iw_15).
+- Order of a frame (`R_RenderScene`, 0xc5e5c): the opaque surfaces, the sky,
+  `RB_DrawSun`, the emissive surfaces, the glow (9.9), then
+  `RB_DrawSunPostEffects`, all before the 2D. VERIFIED (the decompilation).
+- The query (`RB_DrawSun`, 0xdf038): a quad of 16 by 16 pixels at any
+  resolution on the sun, at depth 0.999, which is 4000 units at a near plane of
+  4, so a wall further off covers nothing. The visible share is the count over
+  the whole quad's, read some frames late. A sun off the screen or behind the
+  eye passes no pixel and reads 0; CoD1 reads 1 there. VERIFIED (the
+  disassembly of `RB_TessSunBillboard`, 0xde4ea).
+- The disc: in front of the eye it always draws, half-width `0.0013110929 *
+  r_sunsprite_size` at unit distance, at the far plane, through the material's
+  `sky` technique. The image's rows run up the screen and its columns to the
+  left, which mp_decoy's moon shows. `sun_toujane` blends One One, `sun_moon`
+  SrcAlpha InvSrcAlpha. VERIFIED (the decompilation, the files, retail's
+  pictures).
+- The disc goes through `gi_nofog.sm`, which writes alpha (InvDestAlpha, One)
+  unless the material has a polygon offset. So `sun_toujane`'s square and the
+  moon are no sky for the glow and bloom; `sun_trainyard` (word 1 is 0x14)
+  stays sky. VERIFIED (the statemap, the files; retail's pictures of the first
+  two).
+- The flare draws while the view is within `r_sunflare_min_angle` of the sun.
+  Its half-width is `min_size / 2 + band * max_size / 2` over 640 of half the
+  screen's width, over 480 of half its height: half of CoD1's at 4:3, an
+  ellipse on a wider screen. The visible share, faded, times `band *
+  max_alpha` is its colour; the blend is One One. Outside the angle the fade
+  stands still, where CoD1's runs out. VERIFIED (the decompilation, the files).
+- The image lies on its side: columns run down the screen, rows to the left.
+  VERIFIED (`RB_SetTessQuad`, 0xde232).
+- Blind and glare: `band * visible` each, faded, then one full screen quad,
+  `dst * (1 - blind * max_darken) + glare * max_lighten`, over the flare. In
+  CoD1 the flare lies on the washes. Both shares are cut to a byte, the
+  flare's colour is rounded to one. `r_drawSun` 0 stops all of it at once.
+  VERIFIED (the decompilation).
+- mp_toujane's and mp_rhine's glare has its angles the wrong way round (10.6
+  and 48.3), which makes a step: full within 10.6 degrees, nothing past them.
+  VERIFIED (the files, the decompilation, retail's pictures).
+
+vcod (`crate::sun_flare`, `FlareParams::cod2`): a wide window gets a round flare
+sized by its height, since vcod widens the view (`vc_widescreen`). Three filmed
+demos (mp_carentan, mp_toujane, mp_decoy) turn into the sun, off the screen's
+edge, behind a wall and out again. Once a fade is over, the mean difference to
+retail's pictures is under 3 of 255; without the sun it was up to 101. Without
+the glow in either client the moon is retail's to 3 levels. With it vcod's is up
+to 20 brighter, which is the glow's open half texel (9.9).
+
 ## 10. Images
 
 - `Image_LoadFromFile` reads `images/<name>.iwi` (VERIFIED, the

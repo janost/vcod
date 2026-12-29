@@ -254,7 +254,7 @@ impl LightFlareGpu {
         image: &wgpu::TextureView,
         samplers: &TexSamplers,
     ) -> Self {
-        let pipes = Pipelines::new(device, (format, scene_samples));
+        let pipes = Pipelines::new(device, (format, scene_samples), false);
         let image_view = image.clone();
         let image = image_group(device, &pipes.image_layout, &image_view, samplers);
         let verts = device.create_buffer(&wgpu::BufferDescriptor {
