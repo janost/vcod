@@ -1400,7 +1400,7 @@ INFERRED (their arguments and use).
 
 ### 16.5 vcod
 
-`cod4_third_person::camera` is 16.3. The vehicle-seat and entity-killcam arms
+`third_person::camera` is 16.3. The vehicle-seat and entity-killcam arms
 of 16.2 are left out.
 
 ## 17. The first-person view's offset

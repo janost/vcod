@@ -80,6 +80,8 @@ rects placed by their screen alignment
   `net_disconnect` icon show when the server stops running cmds;
   `cg_drawLagometer` draws the lagometer. A changed `name`, `rate` or
   `snaps` goes out as `userinfo` (cod2-protocol.md 18).
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Our own body is predicted through the server's own pmove and weapon
   code: the sight's rise, zoom and clips, shots and reloads at the frame
   rate, retail's error decay, first-person bob and lean, mantles, and
