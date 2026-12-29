@@ -487,6 +487,10 @@ impl Cod2Hud {
         now_ms: i32,
     ) {
         self.player.on_events(events, frame, now_ms);
+        // The replay of a kill prints nothing (event 198, Mac 0x1e4650).
+        if frame.snap.ps.in_killcam() {
+            return;
+        }
         for ev in events
             .iter()
             .filter(|e| e.event == vcod_cod2::net::events::EV_OBITUARY)
@@ -741,18 +745,8 @@ impl Cod2Hud {
         self.player
             .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);
         if !board {
-            // `cg + 0x2cd14`, the killcam, is `ps.deltaTime` set
-            // (`CG_SetNextSnap`, Mac 0x1dee08).
-            let killcam = ps.raw.i32_at(ps!("deltaTime")) != 0;
-            self.player.follow(
-                frame,
-                fonts,
-                (w, h),
-                loc,
-                &self.follow_keys,
-                killcam,
-                &mut out,
-            );
+            self.player
+                .follow(frame, fonts, (w, h), loc, &self.follow_keys, &mut out);
         }
         let voted = ps.eflags as u32 & EF_VOTED != 0;
         self.vote
@@ -847,9 +841,11 @@ mod tests {
             checksum_feed: 0,
         };
         let cs = ConfigStrings::from_gamestate(&gs);
-        let paint = |pm_type: u32, held: bool| -> Vec<String> {
+        let paint = |pm_type: u32, held: bool, words: &[(&str, u32)]| -> Vec<String> {
             let mut ps = vcod_cod2::net::PlayerState2::default();
-            ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = pm_type;
+            for &(name, v) in [("pm_type", pm_type)].iter().chain(words) {
+                ps.f[field_index(&PLAYER_STATE_FIELDS, name)] = v;
+            }
             for (n, foreground) in [(0, 1), (1, 0)] {
                 for (name, v) in [
                     ("type", 6),
@@ -897,28 +893,34 @@ mod tests {
             quads.iter().map(|q| q.texture.to_string()).collect()
         };
         // Its text and its black rules aside.
-        let order = |pm_type, held| {
-            let mut art = paint(pm_type, held);
+        let order = |pm_type, held, words: &[_]| {
+            let mut art = paint(pm_type, held, words);
             art.retain(|t| t != "fonts/test" && t != "black");
             art.dedup();
             art.join(" ")
         };
         let kill = "killiconmelee";
         assert_eq!(
-            order(0, false),
+            order(0, false, &[]),
             format!("hudColorBar bars menu title lagometer {kill}")
         );
         assert_eq!(
-            order(0, true),
+            order(0, true, &[]),
             "hudColorBar bars menu title white lagometer",
             "a held board hides the messages"
         );
         assert_eq!(
-            order(4, false),
+            order(4, false, &[]),
             format!("hudColorBar bars title lagometer {kill}"),
             "a free spectator"
         );
-        assert_eq!(order(5, false), "white", "the intermission");
+        assert_eq!(order(5, false, &[]), "white", "the intermission");
+        let replay = [("deltaTime", 3000)];
+        assert_eq!(
+            order(0, false, &replay),
+            "hudColorBar bars menu title lagometer",
+            "the killcam announces no kill"
+        );
     }
 
     /// The new path's paks hold the fonts the old one lacks.

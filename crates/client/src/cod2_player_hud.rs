@@ -865,7 +865,6 @@ impl PlayerHud {
         (w, h): (f32, f32),
         loc: &Localized,
         keys: &[String; 3],
-        killcam: bool,
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
@@ -893,7 +892,7 @@ impl PlayerHud {
                 y += line;
             }
         }
-        if ps.pm_flags & PMF_FOLLOW != 0 && !killcam {
+        if ps.pm_flags & PMF_FOLLOW != 0 && !ps.in_killcam() {
             const SCALE: f32 = 1.0 / 3.0;
             let name = frame
                 .snap

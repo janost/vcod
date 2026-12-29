@@ -625,6 +625,10 @@ The kill line (`CL_DeathMessagePrint`, 0x16058c). VERIFIED.
   VERIFIED (`CG_Obituary`).
 - Every stock MP weapon sets `flipKillIcon 1`. VERIFIED (`weapons/mp/*` in
   `iw_13.iwd`).
+- In the killcam (`cg + 0x2cd14`, `ps.deltaTime` set) the replayed obituary
+  prints neither the line nor the centre print (`CG_EntityEvent`'s arm for
+  198, 0x1e5eb3 and 0x1e5ddc). VERIFIED (decompile). vcod:
+  `Cod2Hud::on_events`.
 
 `CG_TranslateHudElemMessage` (0x144052) and
 `CG_SafeTranslateHudElemString` (0x1449ca), the hudelems' texts and labels,
