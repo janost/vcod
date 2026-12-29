@@ -34,6 +34,8 @@
 #                  in the client's memory once UNTIL's line is in, for a cheat
 #                  dvar in a demo (which turns no cheats on)
 #   SHOTS          1: screenshot each window just before teardown into run/
+#   FILM           1: the client's window, a picture a frame of a `+set cl_avidemo` run,
+#                  into run/film/NNNN.ppm (film_window.py)
 #   PROFILE        the player profile (default vcod)
 #   PROBE_GSC      a probe gsc run as the listen server's war.gsc, packed into
 #                  root/mods/vcodprobe as tools/run_probe_cod4_gsc.sh packs it,
@@ -75,7 +77,7 @@ SECS=${SECS:-120}
 if [[ -z ${COD4_WINE_INNER:-} ]]; then
 	need wine wineserver wineboot kwin_wayland dbus-launch unshare
 	[[ -n ${GDB_PY:-} ]] && need gdb
-	[[ ${SHOTS:-0} == 1 ]] && need import xprop
+	[[ ${SHOTS:-0} == 1 || ${FILM:-0} == 1 ]] && need import xprop
 	if [[ $WINE_GAME == cod4 ]]; then
 		[[ -n $SRC && -f $SRC/iw3mp.exe && -d $SRC/zone ]] ||
 			{ echo "${0##*/}: COD4_DIR must name a CoD4 1.7 install (iw3mp.exe, zone/)" >&2; exit 2; }
@@ -238,6 +240,10 @@ if [[ -n ${GDB_PY:-} && -n $GAME ]]; then
 	# the exe is mapped once its console log opens
 	for _ in $(seq 300); do [[ -s $LOGDIR/console_mp.log ]] && break; sleep 0.1; done
 	gdb -batch -nx -iex 'set debuginfod enabled off' -p "$GAME" -x "$GDB_PY" > "$RUN/gdb.log" 2>&1 &
+	GPID=$!
+elif [[ ${FILM:-0} == 1 && -n $GAME ]]; then
+	mkdir -p "$RUN/film"
+	python3 -I "$HERE/film_window.py" "$GAME" "$R/$GAMEDIR/screenshots" "$RUN/film" &
 	GPID=$!
 fi
 while ((SECONDS - T0 < SECS)); do

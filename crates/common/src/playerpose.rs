@@ -1350,23 +1350,29 @@ fn controls(skel: &Skeleton, c: &Controllers) -> impl Iterator<Item = (usize, [f
     })
 }
 
-/// Poses [`Controllers`] onto `pose`; call after the clips. A control turns its bone in model
-/// space: its world rotation is the control's times its parent's
-/// (`docs/research/cod11-combat.md` 16.3).
+/// Poses [`Controllers`] onto `pose`; call after the clips.
 fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
     for (bi, angles, record) in controls(skel, c) {
-        let own = control_quat(angles);
-        if !record.control {
-            pose.set_control(bi, c.origin_trans, own, record);
-            continue;
+        if record.control {
+            turn_control(pose, skel, bi, angles);
+        } else {
+            pose.set_control(bi, c.origin_trans, control_quat(angles), record);
         }
-        let parent = match usize::try_from(skel.bones()[bi].parent) {
-            Ok(p) => pose.bone_world(skel, p).1,
-            Err(_) => Quat::IDENTITY,
-        };
-        let rot = parent.inverse() * own * parent;
-        pose.set_control(bi, pose.local(bi).0, rot, record);
     }
+}
+
+/// `G_DObjSetControlTagAngles`: the control stands in for what the clips keyed. The bone lies at
+/// its bind place and its world rotation is the control's times its parent's
+/// (`docs/research/cod11-combat.md` 16.3).
+pub fn turn_control(pose: &mut PoseBuffer, skel: &Skeleton, bone: usize, angles: [f32; 3]) {
+    let bind = &skel.bones()[bone];
+    let parent = match usize::try_from(bind.parent) {
+        Ok(p) => pose.bone_world(skel, p).1,
+        Err(_) => Quat::IDENTITY,
+    };
+    let rot = parent.inverse() * control_quat(angles) * parent;
+    let record = Record::tag(angles, Vec3::ZERO, true);
+    pose.set_control(bone, bind.local_pos, rot, record);
 }
 
 /// True when every child carries an aim annotation (an MG42 aim group, not a
@@ -1929,7 +1935,7 @@ main
         let v = world_rot_of(&pose, &skel, up) * Vec3::Z;
         assert!(near(v.angle_between(Vec3::Z).to_degrees(), 30.0), "{v}");
         assert!(v.x > 0.0, "{v}");
-        // Again: `set_local_rot` overwrites, so nothing accumulates.
+        // Again: a control overwrites, so nothing accumulates.
         let first = world_rot_of(&pose, &skel, up);
         apply_controllers(&mut pose, &skel, &c);
         assert!(first.abs_diff_eq(world_rot_of(&pose, &skel, up), 1e-5));

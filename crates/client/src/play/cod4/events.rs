@@ -7,6 +7,7 @@ use std::collections::{HashMap, HashSet};
 use glam::Vec3;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::events::event_name;
+use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::{Client, Snapshot};
 
 use super::scene::{predicts, trajectory, weapon_name};
@@ -270,12 +271,13 @@ fn walk_snapshot(
         }
         let seq = ent_u32(e, "eventSequence") & 0xff;
         new_rings.insert(n, seq);
-        // These replay their ring from 0, unless a missile was launched over 200 ms ago (`eFlags`
-        // 0x10000); the frag's explode rides such an entity (cod4-effects.md 8, not measured).
+        // These replay their ring from 0, unless a smoke grenade went off over 200 ms ago; the
+        // frag's explode rides such an entity (cod4-effects.md 8, not measured).
         let entering = match e.etype() {
             ET_GENERAL | ET_MISSILE => {
                 let launched = ent_u32(e, "lerp.u.anonymous.data[0]") as i32;
-                let old = ent_u32(e, "lerp.eFlags") & 0x10000 != 0 && t - launched > 200;
+                let runs = ent_u32(e, "lerp.eFlags") & EF_EXPLOSION_RUNS != 0;
+                let old = runs && t - launched > 200;
                 (!old).then_some(0)
             }
             _ => None,

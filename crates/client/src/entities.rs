@@ -2605,8 +2605,7 @@ fn draw_turret(
         let (lp, lr) = worlds[rig.skeleton.bone_index(name)?];
         Some((pos + rot * lp, rot * lr))
     };
-    // The flash plays on the gun's own `tag_flash`, world effect
-    // even for the gunner (`CG_FireWeapon` 0x30038bdd).
+    // The flash plays on the gun's own `tag_flash` (`CG_FireWeapon` 0x30038bdd).
     if let Some((at, r)) = tag("tag_flash") {
         out.muzzles.insert(
             num,
