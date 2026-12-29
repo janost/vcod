@@ -1525,10 +1525,7 @@ fn top_token(
                 match t.to_ascii_lowercase().as_str() {
                     "sky" => sh.surface.sky = true,
                     "nodraw" => sh.surface.nodraw = true,
-                    "trans" => sh.surface.trans = true,
                     "water" => sh.surface.water = true,
-                    "nonsolid" => sh.surface.nonsolid = true,
-                    "nolightmap" => sh.surface.nolightmap = true,
                     "nodlight" => sh.surface.nodlight = true,
                     _ => {} // physics/material data already carried by the BSP lump
                 }
@@ -2108,7 +2105,7 @@ textures/sfx/test_water
         assert_eq!(st.rgb_gen, RgbGen::ExactVertex);
         // the sort name maps at parse time, CoD numbering
         assert_eq!(sh.sort, Some(SORT_WATER));
-        assert!(sh.surface.trans && sh.surface.water);
+        assert!(sh.surface.water);
     }
 
     #[test]
