@@ -10316,8 +10316,8 @@ predicted playerstate's `pm_type` (`ps+4`) is 4 or 5 (`0x30037213`-
 
 VERIFIED, `[0x30207158]`: its only stores are at `0x30033d3d` and
 `0x30033d49` in `CG_DrawActiveFrame`, after `0x3002f7d0` and before
-`CG_KickAngles`: 1 when `[0x301d884c]` is non-zero, else 1 when the
-snapshot's `pm_type` (`[0x301e2164] + 0x10`) is 6 or more, else 0.
+`CG_KickAngles`: 1 when `[0x301d884c]` is non-zero, else 1 when
+`cg.nextSnap`'s `pm_type` (`[0x301e2164] + 0x10`) is 6 or more, else 0.
 VERIFIED, `0x301d884c` is the `integer` of the vmCvar at `0x301d8840`,
 which the cvar table row at `0x30074eb0` names `cg_thirdPerson`, default
 `"0"`. VERIFIED, `PM_DEAD` is 6 (`net::flags`). INFERRED: this is Q3's
@@ -10463,3 +10463,33 @@ along world up.
 VERIFIED (the instructions), `cgame_mp_x86.dll` 1.1: after the shake (`0x30033da9`), `0x30033db8` calls `AnglesToAxis` (`0x3003c770`) with `refdefViewAngles` (`0x302095cc`) into `refdef.viewaxis` (`0x302095a0`). `AnglesToAxis` calls `AngleVectors` (`0x3003a790`) for forward into `axis[0]` and up into `axis[2]` (`+0x18`), and stores `vec3_origin - right` (`0x300608e8`) as `axis[1]`. VERIFIED: that `AngleVectors` is instruction for instruction `CoDMP.exe`'s (`0x42e660`, operands aside), and `CoDMP.exe`'s `AnglesToAxis` (`0x430640`) has the same body. Its up is Q3's `(cr sp cy + sr sy, cr sp sy - sr cy, cr cp)` off the sines and cosines of all three angles, so it turns smoothly through pitch +-90 (`cp` crosses 0 and up tips past horizontal) and never flips. INFERRED (Q3 shape): the renderer builds the view matrix straight off `viewaxis`.
 
 vcod: `camera::up_hint` hands `look_to` world Z turned by roll while `cos(pitch)` is above 0, which builds the same view as that up, and past the pole that up (the unrolled `basis` up turned by roll about forward). World Z alone flipped the view 180 degrees as pitch crossed +-90, at exactly +-90 included, since `cos(pi/2)` is a small negative `f32`.
+
+### 17.7 A dead player's view
+
+VERIFIED (the instructions; 1.1, 1.5 and UO differ in stack slots alone): with
+`cg.renderingThirdPerson` (17.4) `CG_CalcViewValues` calls 1.1 `0x30032540`
+(1.5 `0x30033cb0`, UO `0x3003f610`) in place of the first-person offsets. It is
+Q3's `CG_OffsetThirdPersonView`:
+
+- The eye is the predicted origin raised by `viewHeightCurrent`, which sinks to
+  8. From `pm_type` 6 on, `stats[1]`, the yaw to the killer (5.1), replaces the
+  view's.
+- The focus is 512 ahead of the eye, the pitch held to 45 down.
+- The view starts 8 above the eye and goes back `cg_thirdPersonRange` (120)
+  along half the pitch and the yaw less `cg_thirdPersonAngle` (0).
+- A box of -4..4 is traced from the eye to it, mask 0x11, the player passed.
+  Cut short, the view goes up 32 times the part cut off, and a second trace
+  from the eye says how far that is free.
+- The pitch then looks at the focus: `-atan2(dz, max(dxy, 1))`. The roll stays.
+
+So no damage kick, bob, landing dip or lean moves a dead player's view; the
+quake and the shellshock still do.
+
+VERIFIED (live: the retail server of each build, a victim's own demo in the
+retail client, `cl_avidemo` 10, on 1.5 at 50 too): every death by a bullet
+goes outside on the first frame that draws the corpse, for the victim and for
+who follows him, and stays there until the killcam or the respawn. The gun is
+gone, the HUD stays. In a room the view stops at the wall behind.
+
+vcod: `play::view::death_view`, frame by frame retail's picture. The two
+cvars reach CoD4 alone: this view has their defaults built in.
