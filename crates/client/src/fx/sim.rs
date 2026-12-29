@@ -1706,7 +1706,7 @@ fn emit_held(e: &mut Emit, now_ms: i64) -> Vec<Vec3> {
     vec![e.pos; steps as usize]
 }
 
-/// CoD2's `Emitter::UpdateEmitFx` (Mac 0xa3f76): it plays on the 12 ms step that passed the
+/// CoD2's `UpdateEmitFx` (Mac 0xa3f76): it plays on the 12 ms step that passed the
 /// spacing, along the velocity there, and only then steps back to the spacing. Returns each play's
 /// point and direction.
 fn emit_cod2(
