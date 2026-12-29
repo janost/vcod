@@ -1337,9 +1337,9 @@ impl Cod4Client {
         dynents: &mut Option<vcod_cod4::dynent::DynEnts>,
         physics: &mut crate::play::cod4_physics::Cod4Physics,
     ) {
-        let mut impacts = std::mem::take(&mut physics.impacts);
+        let mut impacts = std::mem::take(&mut physics.pw.impacts);
         if let Some(d) = dynents {
-            impacts.append(&mut d.impacts);
+            impacts.append(&mut d.pw.impacts);
         }
         if impacts.is_empty() || self.sounds.is_none() {
             return;

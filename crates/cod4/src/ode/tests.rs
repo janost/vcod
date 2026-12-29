@@ -604,7 +604,6 @@ fn a_flat_model_launches_as_a_cube_and_lies_as_its_bounds() {
     use super::geom::Geom;
     use super::obj::ObjPreset;
     use super::phys::{PhysWorld, WorldId};
-    use super::world::PhysDvars;
     use crate::assets::model::XModel;
     let flat = XModel {
         mins: [-4.0, -2.0, 1.0],
@@ -618,11 +617,10 @@ fn a_flat_model_launches_as_a_cube_and_lies_as_its_bounds() {
         friction: 0.5,
         cylinder: false,
     };
-    let dv = PhysDvars::default();
     let at = [10.0, 20.0, 30.0];
     let build = |world, f: &dyn Fn(&mut PhysWorld, BodyId)| {
         let mut pw = PhysWorld::new(world);
-        let id = pw.obj_create(at, &IDENTITY, [0.0; 3], &p, &dv).unwrap();
+        let id = pw.obj_create(at, &IDENTITY, [0.0; 3], &p).unwrap();
         f(&mut pw, id);
         let (b, o) = (pw.world.body(id).clone(), pw.obj(id).unwrap().clone());
         (b, o)
@@ -668,9 +666,7 @@ fn a_tyre_dropped_on_a_floor_rests_on_its_cap() {
     use super::collide::tests::{Brushes, cuboid};
     use super::obj::{ObjPreset, Part, PartKind};
     use super::phys::{PhysWorld, WorldId};
-    use super::world::PhysDvars;
     let floor = Brushes(vec![cuboid([-256.0, -256.0, -32.0], [256.0, 256.0, 0.0])]);
-    let dv = PhysDvars::default();
     let p = ObjPreset {
         sound: 0,
         mass: 18.0,
@@ -680,7 +676,7 @@ fn a_tyre_dropped_on_a_floor_rests_on_its_cap() {
     };
     let mut pw = PhysWorld::new(WorldId::Dynent);
     let id = pw
-        .obj_create([0.0, 0.0, 10.0], &IDENTITY, [0.0; 3], &p, &dv)
+        .obj_create([0.0, 0.0, 10.0], &IDENTITY, [0.0; 3], &p)
         .unwrap();
     let part = Part {
         kind: PartKind::Cylinder {
@@ -691,10 +687,10 @@ fn a_tyre_dropped_on_a_floor_rests_on_its_cap() {
         transform: Some([[0.0, 0.0, 1.0], [0.0, 1.0, 0.0], [-1.0, 0.0, 0.0]]),
     };
     pw.add_part(id, 18.0, &part, [0.0; 3]);
-    let contact = super::collide::Dvars::default();
+    let mut rand = vcod_common::rng::MsvcRand::default();
     let mut asleep = None;
     for frame in 1..=300 {
-        pw.run_to_time(frame * 17, &dv, &contact, &floor, &mut |_| {});
+        pw.run_to_time(frame * 17, &floor, &mut rand, &mut |_| {});
         if pw.world.body(id).flags & super::body::DISABLED != 0 {
             asleep = Some(frame);
             break;

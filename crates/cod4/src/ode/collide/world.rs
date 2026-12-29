@@ -8,12 +8,7 @@ use glam::Vec3;
 use super::ContactGeom;
 use super::capsule::{self, Local, Seg, Tri};
 use crate::collision::{BrushFaces, ClipMap, Piece};
-use crate::ode::math::{V3, dot, neg};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use crate::ode::math::{V3, dot, neg, w};
 
 /// A capsule geom as the world collider's context holds it: position (+0x38), its axis's rotation
 /// column (named at +4, from +0x44), radius (+0x8c) and half length (+0x94).
@@ -125,17 +120,6 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, s: &Seg, f: &BrushFaces) {
     capsule::process(&locals, out, max);
 }
 
-/// 0x4076d0: divides by the stored length, 1 when it is not over 0.
-pub(super) fn normalize(v: V3) -> V3 {
-    let l2 = ((w(v[0]) * w(v[0]) + w(v[1]) * w(v[1])) + w(v[2]) * w(v[2])) as f32;
-    let mut l = w(l2).sqrt() as f32;
-    if -l >= 0.0 {
-        l = 1.0;
-    }
-    let inv = (1.0 / w(l)) as f32;
-    v.map(|x| (w(x) * w(inv)) as f32)
-}
-
 /// 0x59ed10: each triangle that 0x596c70 passes against a sphere of `cull` round the centre and
 /// whose plane the capsule touches (0x59e790) goes to 0x59dd90 as `(t0, t2, t1)`, their contacts
 /// through one 0x59c710. Nothing when `out` is full.
@@ -181,26 +165,47 @@ impl Pieces for ClipMap {
     }
 }
 
-/// `dCollide(o1 = the capsule's geom, o2 = the world)` (0x5a95a0) for the near callback (0x5a5f20):
-/// 0x5a8110 walks the world pieces round [`Capsule::bounds`] under `mask` (0x5a882c), a brush only
-/// while there is room (0x5a79b0). Each normal points out of the world (0x5a9651).
-pub fn collide_world(world: &dyn Pieces, cap: &Capsule, mask: u32, max: usize) -> Vec<ContactGeom> {
-    let s = cap.seg();
-    let (lo, hi) = cap.bounds();
-    let cull = super::cull::radius(lo, hi, cap.centre);
+/// 0x5a8110 for a geom at `centre`: the world pieces round `bounds` under `mask` (0x5a882c), a
+/// brush only while there is room (0x5a79b0). Each normal is turned round (0x5a9651), so it points
+/// out of the world.
+pub(crate) fn walk(
+    world: &dyn Pieces,
+    centre: V3,
+    (lo, hi): (Vec3, Vec3),
+    mask: u32,
+    max: usize,
+    mut brush: impl FnMut(&mut Vec<ContactGeom>, &BrushFaces),
+    mut tris: impl FnMut(&mut Vec<ContactGeom>, &[[Vec3; 3]], u32),
+) -> Vec<ContactGeom> {
     let mut out = Vec::new();
-    for piece in world.pieces(Vec3::from(cap.centre), lo, hi, mask) {
+    for piece in world.pieces(Vec3::from(centre), lo, hi, mask) {
         match piece {
             Piece::Brush(b) => {
                 if out.len() < max {
-                    brush(&mut out, max, &s, &world.brush(b));
+                    brush(&mut out, &world.brush(b));
                 }
             }
-            Piece::Tris { tris: t, surface } => tris(&mut out, max, &s, cull, &t, surface),
+            Piece::Tris { tris: t, surface } => tris(&mut out, &t, surface),
         }
     }
     for c in &mut out {
         c.normal = neg(c.normal);
     }
     out
+}
+
+/// `dCollide(o1 = the capsule's geom, o2 = the world)` (0x5a95a0) for the near callback (0x5a5f20).
+pub fn collide_world(world: &dyn Pieces, cap: &Capsule, mask: u32, max: usize) -> Vec<ContactGeom> {
+    let s = cap.seg();
+    let (lo, hi) = cap.bounds();
+    let cull = super::cull::radius(lo, hi, cap.centre);
+    walk(
+        world,
+        cap.centre,
+        (lo, hi),
+        mask,
+        max,
+        |out, f| brush(out, max, &s, f),
+        |out, t, surface| tris(out, max, &s, cull, t, surface),
+    )
 }

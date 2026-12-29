@@ -9,7 +9,7 @@
 
 use super::body::{Body, DISABLED};
 use super::joint::{Info2, Joint};
-use super::math::{M3, V3, dot, mul0_331, mul0_333, mul2_333};
+use super::math::{M3, V3, dot, mul0_331, mul0_333, mul2_333, w};
 use super::world::{BodyId, JointId, Params};
 
 /// ODE's `dInfinity` in this build: `FLT_MAX` (the floats at 0x70af58,
@@ -118,7 +118,6 @@ pub(crate) fn step(
         inv_i.push(world_inertia(&b.inv_i, &b.r));
         let t = mul0_331(&ig, b.avel);
         let a = b.avel;
-        let w = |x: f32| x as f64;
         b.tacc[0] = (w(b.tacc[0]) - (w(a[1]) * w(t[2]) - w(a[2]) * w(t[1]))) as f32;
         b.tacc[1] = (w(b.tacc[1]) - (w(a[2]) * w(t[0]) - w(a[0]) * w(t[2]))) as f32;
         b.tacc[2] = (w(b.tacc[2]) - (w(a[0]) * w(t[1]) - w(a[1]) * w(t[0]))) as f32;

@@ -7,31 +7,17 @@ use std::ops::Range;
 
 use glam::Vec3;
 
-use super::ContactGeom;
-use super::cull;
-use super::poly::clip;
-use super::world::{Pieces, normalize};
+use super::poly::{clip, contacts, facing};
+use super::world::{Pieces, walk};
+use super::{ContactGeom, Out, cull};
 use crate::assets::model::PhysBrush;
-use crate::collision::{BrushFaces, Piece};
-use crate::ode::math::{M3, V3, add, cross, dot, mul0_331, mul1_331, neg, sub};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use crate::collision::BrushFaces;
+use crate::ode::math::{M3, V3, add, cross, dot, mul0_331, mul1_331, neg, normalize, sub, w};
 
 type Plane = ([f32; 3], f32);
 
-/// `phys_narrowObjMaxLength`'s default (0xcc54428, registered at 0x5a4408).
-pub const NARROW_MAX_LENGTH: f32 = 4.0;
 /// `sqrt(3)` as a float widened (the double at 0x70ba90).
 const SQRT3: f64 = 1.732_050_776_481_628_4;
-/// A ref winding's edge, and its edge plane's normal, shorter than this
-/// squared is skipped (the double at 0x70b040, 0.1f).
-const MIN_EDGE: f64 = 0.100_000_001_490_116_12;
-/// An incident face of the world must face the reference this much (the
-/// double at 0x70b490, -0.1f).
-const FACING: f64 = -0.100_000_001_490_116_12;
 /// The most winding corners 0x59b370's buffers take (0x100) and 0x59bd00's
 /// (0x400).
 const ROOM_BRUSH: usize = 0x100;
@@ -144,100 +130,6 @@ fn least_height(pts: &[V3], (n, d): Plane) -> f32 {
     least
 }
 
-/// 0x5974b0: 1 when the first edge crossed with the first later edge longer than 0.1 squared
-/// (0x6df494) points against `n` (under the float 0 at 0x6ffa44), 0 when not, 2 when no edge pair
-/// is that long.
-fn orientation(p: &[V3], n: V3) -> u8 {
-    if p.len() <= 2 {
-        return 2;
-    }
-    let e0 = sub(p[1], p[0]);
-    for k in 1..p.len() - 1 {
-        let c = cross(e0, sub(p[k + 1], p[k]));
-        if dot(c, c) > 0.01 {
-            return u8::from(dot(c, n) < 0.0);
-        }
-    }
-    2
-}
-
-/// 0x5975e0: the plane through `prev` holding the edge to `cur` and `n`,
-/// unnormalized: `n x e` when the winding turns against `n`, else `e x n`;
-/// none when the edge or the normal is under 0.1 squared.
-fn edge_plane(cur: V3, prev: V3, n: V3, flip: bool) -> Option<Plane> {
-    let e = sub(cur, prev);
-    if w(dot(e, e)) < MIN_EDGE {
-        return None;
-    }
-    let x = |a: f32, b: f32, c: f32, d: f32| (w(a) * w(b) - w(c) * w(d)) as f32;
-    let o = if flip {
-        [
-            x(n[1], e[2], n[2], e[1]),
-            x(n[2], e[0], n[0], e[2]),
-            x(n[0], e[1], n[1], e[0]),
-        ]
-    } else {
-        [
-            x(n[2], e[1], n[1], e[2]),
-            x(n[0], e[2], n[2], e[0]),
-            x(e[0], n[1], e[1], n[0]),
-        ]
-    };
-    if w(dot(o, o)) < MIN_EDGE {
-        return None;
-    }
-    Some((o, dot(prev, o)))
-}
-
-/// 0x597e70: the incident polygon cut by the reference winding's edge planes (0x5975e0), from its
-/// last corner round; none when the winding's sense (0x5974b0) cannot be read or a cut leaves fewer
-/// than three.
-fn clip_to(inc: &[V3], r: &[V3], n: V3) -> Vec<V3> {
-    let mut out = inc.to_vec();
-    let o = orientation(r, n);
-    if o == 2 || r.is_empty() {
-        return Vec::new();
-    }
-    let mut prev = r.len() - 1;
-    for i in 0..r.len() {
-        if let Some(ep) = edge_plane(r[i], r[prev], n, o == 1)
-            && clip(&mut out, ep) < 3
-        {
-            return Vec::new();
-        }
-        prev = i;
-    }
-    out
-}
-
-/// 0x5989f0: each point of the incident face clipped to the reference
-/// (0x597e70) strictly behind the reference plane is a contact of that
-/// depth (`d - n . p`), along `normal`, while `out` has room.
-fn contacts(
-    out: &mut Vec<ContactGeom>,
-    max: usize,
-    inc: &[V3],
-    r: &[V3],
-    normal: V3,
-    (n, d): Plane,
-    surface: u32,
-) {
-    for p in clip_to(inc, r, n) {
-        let depth = (w(d) - w(dot(n, p))) as f32;
-        if depth > 0.0 {
-            if out.len() >= max {
-                return;
-            }
-            out.push(ContactGeom {
-                pos: p,
-                normal,
-                depth,
-                surface,
-            });
-        }
-    }
-}
-
 /// 0x5992a0: of the faces with a winding, the one whose normal is most
 /// against `n` (from the float 2.0 at 0x700c0c, a later one when strictly
 /// less).
@@ -246,18 +138,6 @@ fn most_against(n: V3, f: &BrushFaces, runs: &[Range<usize>]) -> Option<usize> {
     for (k, (p, run)) in f.planes.iter().zip(runs).enumerate() {
         let s = dot(n, p.0);
         if !run.is_empty() && best > s {
-            (best, at) = (s, Some(k));
-        }
-    }
-    at
-}
-
-/// 0x598d60: [`most_against`], only a face whose dot is under -0.1.
-fn facing(n: V3, f: &BrushFaces, runs: &[Range<usize>]) -> Option<usize> {
-    let (mut best, mut at) = (2.0f32, None);
-    for (k, (p, run)) in f.planes.iter().zip(runs).enumerate() {
-        let s = dot(n, p.0);
-        if !run.is_empty() && s < best && w(s) < FACING {
             (best, at) = (s, Some(k));
         }
     }
@@ -297,25 +177,17 @@ fn reference(f: &BrushFaces, other: &[V3]) -> Option<(Option<usize>, f32)> {
 /// 0x59b1a0: world face `k` (plane `plane`) as the reference: the geom's
 /// face most against it (0x5992a0) clipped to its winding, each contact
 /// along its normal negated with its material's surface flags.
-fn world_ref(
-    out: &mut Vec<ContactGeom>,
-    max: usize,
-    wd: &Wound,
-    gd: &Wound,
-    k: usize,
-    plane: Plane,
-) {
+fn world_ref(out: &mut Out, wd: &Wound, gd: &Wound, k: usize, plane: Plane) {
     let n = neg(plane.0);
     let Some(i) = most_against(plane.0, gd.faces, &gd.runs) else {
         return;
     };
     contacts(
         out,
-        max,
-        gd.face(i),
+        gd.face(i).to_vec(),
         wd.face(k),
-        n,
         plane,
+        n,
         wd.faces.surface[k],
     );
 }
@@ -323,22 +195,15 @@ fn world_ref(
 /// 0x59b240: geom face `k` as the reference: the world's face facing it
 /// most (0x598d60) clipped to its winding, each contact along the geom
 /// face's normal with the world face's surface flags; that world face.
-fn geom_ref(
-    out: &mut Vec<ContactGeom>,
-    max: usize,
-    wd: &Wound,
-    gd: &Wound,
-    k: usize,
-) -> Option<usize> {
+fn geom_ref(out: &mut Out, wd: &Wound, gd: &Wound, k: usize) -> Option<usize> {
     let plane = gd.faces.planes[k];
-    let i = facing(plane.0, wd.faces, &wd.runs)?;
+    let i = facing(plane.0, wd.faces, wd.runs.iter().map(|r| !r.is_empty()))?;
     contacts(
         out,
-        max,
-        wd.face(i),
+        wd.face(i).to_vec(),
         gd.face(k),
-        plane.0,
         plane,
+        plane.0,
         wd.faces.surface[i],
     );
     Some(i)
@@ -354,6 +219,7 @@ fn survives(pts: &[V3], planes: &[Plane]) -> bool {
 /// world's face is the reference when the geom's is deeper or has none. A narrow geom takes further
 /// ones (0x59b2f0).
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, g: &BrushGeom, wf: &BrushFaces) {
+    let out = &mut Out { v: out, max };
     let (gpts, gruns) = windings(&g.placed, ROOM_BRUSH);
     if gpts.is_empty() {
         return;
@@ -383,9 +249,9 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, g: &BrushGeom, wf: &BrushFa
     let mut taken = wbest_at;
     match (wr, gr) {
         (Some(k), gr) if gbest < wbest || gr.is_none() => {
-            world_ref(out, max, &wd, &gd, k, wf.planes[k]);
+            world_ref(out, &wd, &gd, k, wf.planes[k]);
         }
-        (_, Some(k)) => taken = geom_ref(out, max, &wd, &gd, k),
+        (_, Some(k)) => taken = geom_ref(out, &wd, &gd, k),
         _ => return,
     }
     if !g.narrow {
@@ -398,18 +264,18 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, g: &BrushGeom, wf: &BrushFa
         let p = g.pos[axis];
         if !wd.runs[lo].is_empty() && -wf.planes[lo].1 > p {
             if taken != Some(lo) && clipped(lo) {
-                world_ref(out, max, &wd, &gd, lo, wf.planes[lo]);
+                world_ref(out, &wd, &gd, lo, wf.planes[lo]);
             }
             continue;
         }
         if !wd.runs[hi].is_empty() && wf.planes[hi].1 < p && taken != Some(hi) && clipped(hi) {
-            world_ref(out, max, &wd, &gd, hi, wf.planes[hi]);
+            world_ref(out, &wd, &gd, hi, wf.planes[hi]);
         }
     }
     for k in 6..wf.planes.len() {
         let (n, d) = wf.planes[k];
         if taken != Some(k) && !wd.runs[k].is_empty() && d < dot(g.pos, n) && clipped(k) {
-            world_ref(out, max, &wd, &gd, k, wf.planes[k]);
+            world_ref(out, &wd, &gd, k, wf.planes[k]);
         }
     }
 }
@@ -417,7 +283,7 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, g: &BrushGeom, wf: &BrushFa
 /// 0x596bc0: a triangle's plane, `(t0 - t1) x (t2 - t0)` normalized
 /// (0x4076d0), its distance at `t0`.
 fn tri_plane(t: &[V3; 3]) -> Plane {
-    let n = normalize(cross(sub(t[0], t[1]), sub(t[2], t[0])));
+    let n = normalize(cross(sub(t[0], t[1]), sub(t[2], t[0]))).0;
     (n, dot(t[0], n))
 }
 
@@ -437,7 +303,7 @@ fn tri_face_depth(p: Plane, t: &[V3; 3]) -> f32 {
 /// 0x59bd00, in the model's frame (0x59ae80, 0x59acb0, 0x599d30): the least deep brush face with
 /// edges is the reference when strictly less deep than the triangle; else the triangle is, against
 /// the brush face facing it most (0x598d60), each contact along its normal negated.
-fn local_tri(out: &mut Vec<ContactGeom>, max: usize, f: &BrushFaces, t: &[V3; 3], surface: u32) {
+fn local_tri(out: &mut Out, f: &BrushFaces, t: &[V3; 3], surface: u32) {
     let (mut best, mut at) = (-f32::MAX, None);
     for (k, &p) in f.planes.iter().enumerate() {
         let d = tri_face_depth(p, t);
@@ -462,13 +328,27 @@ fn local_tri(out: &mut Vec<ContactGeom>, max: usize, f: &BrushFaces, t: &[V3; 3]
         && !runs[k].is_empty()
     {
         let plane = f.planes[k];
-        contacts(out, max, t, &pts[runs[k].clone()], plane.0, plane, surface);
+        contacts(
+            out,
+            t.to_vec(),
+            &pts[runs[k].clone()],
+            plane,
+            plane.0,
+            surface,
+        );
         return;
     }
-    let Some(k) = facing(tp.0, f, &runs) else {
+    let Some(k) = facing(tp.0, f, runs.iter().map(|r| !r.is_empty())) else {
         return;
     };
-    contacts(out, max, &pts[runs[k].clone()], t, neg(tp.0), tp, surface);
+    contacts(
+        out,
+        pts[runs[k].clone()].to_vec(),
+        t,
+        tp,
+        neg(tp.0),
+        surface,
+    );
 }
 
 /// 0x59c300: each triangle of a partition that 0x596c70 passes against the sphere round the geom
@@ -492,7 +372,7 @@ pub fn tris(
         }
         let local = t.map(|v| g.to_local(v.to_array()));
         let start = out.len();
-        local_tri(out, max, &g.local, &local, surface);
+        local_tri(&mut Out { v: out, max }, &g.local, &local, surface);
         for c in &mut out[start..] {
             c.normal = mul0_331(&g.r, c.normal);
             c.pos = add(g.pos, mul0_331(&g.r, c.pos));
@@ -500,24 +380,16 @@ pub fn tris(
     }
 }
 
-/// `dCollide(o1 = the brush geom, o2 = the world)` (0x5a95a0): 0x5a8110 walks the world pieces
-/// round [`BrushGeom::bounds`] under `mask`, a brush only while there is room (0x5a79b0). Every
-/// normal is turned round (0x5a9651), so it points out of the world.
+/// `dCollide(o1 = the brush geom, o2 = the world)` (0x5a95a0): the [`walk`] round
+/// [`BrushGeom::bounds`].
 pub fn collide_world(world: &dyn Pieces, g: &BrushGeom, mask: u32, max: usize) -> Vec<ContactGeom> {
-    let (lo, hi) = g.bounds();
-    let mut out = Vec::new();
-    for piece in world.pieces(Vec3::from(g.pos), lo, hi, mask) {
-        match piece {
-            Piece::Brush(b) => {
-                if out.len() < max {
-                    brush(&mut out, max, g, &world.brush(b));
-                }
-            }
-            Piece::Tris { tris: t, surface } => tris(&mut out, max, g, &t, surface),
-        }
-    }
-    for c in &mut out {
-        c.normal = neg(c.normal);
-    }
-    out
+    walk(
+        world,
+        g.pos,
+        g.bounds(),
+        mask,
+        max,
+        |out, f| brush(out, max, g, f),
+        |out, t, surface| tris(out, max, g, t, surface),
+    )
 }

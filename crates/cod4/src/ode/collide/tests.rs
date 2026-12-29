@@ -179,7 +179,7 @@ fn a_capsule_on_a_slopes_triangles() {
 /// friction.
 #[test]
 fn two_bones_self_collide_at_the_threshold() {
-    let dv = Dvars::default();
+    let dv = PhysDvars::default();
     // 3.6 + 2.4 reads 6.0000002 in the double sum, so 6 is just inside.
     for (dy, contacts) in [(6.0, 1), (6.01, 0)] {
         let mut world = World::new();
@@ -251,10 +251,10 @@ fn a_capsule_dropped_on_a_floor_rests_and_sleeps() {
             geoms: vec![Geom::Capsule { radius, half_len }],
         },
     );
-    let (dv, contact) = (PhysDvars::default(), Dvars::default());
+    let mut rand = vcod_common::rng::MsvcRand::default();
     let mut asleep = false;
     for frame in 1..=400 {
-        pw.run_to_time(frame * 17, &dv, &contact, &floor, &mut |_| {});
+        pw.run_to_time(frame * 17, &floor, &mut rand, &mut |_| {});
         if pw.world.body(id).flags & DISABLED != 0 {
             asleep = true;
             break;
@@ -306,7 +306,7 @@ fn five_or_more_contacts_keep_each_clusters_extremes_and_deepest() {
 /// line's two ends (0x5a02b0). Each 0.5 deep along +z.
 #[test]
 fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
-    use super::brushgeom::NARROW_MAX_LENGTH;
+    use super::NARROW_MAX_LENGTH;
     use super::cylinder::{Cylinder, collide_world};
     let floor = Brushes(vec![cuboid([-256.0, -256.0, -32.0], [256.0, 256.0, 0.0])]);
     let on = |direction: usize, z: f32| {
@@ -346,7 +346,7 @@ fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
 /// nothing parts them (0x59bd00); collided, it gave four contacts 25 deep.
 #[test]
 fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
-    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, tris};
+    use super::brushgeom::{BrushGeom, tris};
     let faces = cuboid([-4.0; 3], [4.0; 3]);
     let brush = crate::assets::model::PhysBrush {
         mins: [-4.0; 3],
@@ -410,7 +410,7 @@ fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
 /// Edge bytes that name faces it lacks, or a side without a plane.
 #[test]
 fn a_zones_brush_with_bad_edge_bytes_still_collides() {
-    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, collide_world};
+    use super::brushgeom::{BrushGeom, collide_world};
     let faces = cuboid([-4.0; 3], [4.0; 3]);
     let good = faces.adjacent.concat();
     let floor = Brushes(vec![cuboid([-50.0, -50.0, -10.0], [50.0, 50.0, 0.0])]);
@@ -503,7 +503,7 @@ fn a_jitter_lifts_a_body_at_its_floor_contacts() {
         contact([5.0, 0.0, 1.0], [1.0, 0.0, 0.0], 0),
     ];
     let mut obj = Obj::default();
-    let surface = world_surface(&obj, &Dvars::default(), 0);
+    let surface = world_surface(&obj, &PhysDvars::default(), WorldId::Dynent);
     contact_pass(
         &mut world,
         c,
