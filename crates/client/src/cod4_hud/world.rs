@@ -37,6 +37,7 @@ impl Cod4Hud {
         ps: &crate::cod4_viewmodel::ViewPs,
         tan: [f32; 2],
         size: (f32, f32),
+        now: i32,
         shell: &Shell,
     ) -> Vec<HudQuad> {
         let Some(Some(l)) = &self.loaded else {
@@ -87,8 +88,8 @@ impl Cod4Hud {
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let mut dv = crate::cod4_crosshair::Dvars::read(shell);
-        // A sight's overlay stays (cod4-hud.md 2.1).
-        let shown = !self.hidden(s);
+        // A sight's overlay stays (cod4-hud.md 2.1 and 17).
+        let shown = !self.hidden(s) && !self.flashed_and_scoped(s, now).0;
         dv.draw &= shown;
         dv.draw_turret &= shown;
         crate::cod4_crosshair::quads(&view, &dv, &sp, &|m| image_of(l, m))
@@ -244,7 +245,7 @@ impl Cod4Hud {
         (flashed, scoped)
     }
 
-    /// None under a sight's overlay or a shellshock's screen blend.
+    /// None under a sight's overlay or a flashbang's shock.
     pub(crate) fn damage_icons(
         &self,
         s: &Cod4Session,

@@ -2314,7 +2314,8 @@ impl Cod4Client {
             let fov_x = crate::camera::view_fov_x(fov, aspect, true);
             let tan_x = (fov_x * 0.5).to_radians().tan();
             let tan = [tan_x, tan_x / aspect];
-            q.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
+            let now = self.render_time;
+            q.extend(self.hud.crosshair(&self.session, ps, tan, size, now, shell));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.

@@ -126,10 +126,11 @@ pub(crate) fn left_ms(parms: Option<&ShockParms>, start: i32, duration: i32, now
     parms.map_or(0, |_| start.wrapping_sub(now).wrapping_add(duration))
 }
 
-/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record blends the
-/// screen (cod4-hud.md 19).
+/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record is not a
+/// `blurred` one (cod4-hud.md 19).
 pub(crate) fn flashbanged(parms: Option<&ShockParms>, start: i32, duration: i32, now: i32) -> bool {
-    left_ms(parms, start, duration, now) > 0 && parms.is_some_and(|p| p.screen != ScreenType::None)
+    left_ms(parms, start, duration, now) > 0
+        && parms.is_some_and(|p| p.screen != ScreenType::Blurred)
 }
 
 /// What `cg.shellshock` carries from frame to frame.

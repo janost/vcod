@@ -695,9 +695,9 @@ pub(crate) mod tests {
                 let names = crate::cod4_names::Dvars::read(&shell);
                 let drawn = [
                     foreground.len(),
-                    hud.crosshair(s, &scoped, tan, size, &shell).len(),
+                    hud.crosshair(s, &scoped, tan, size, now, &shell).len(),
                     hud.build(s, size, now, None, &shell).len() - foreground.len(),
-                    hud.crosshair(s, &ps, tan, size, &shell).len(),
+                    hud.crosshair(s, &ps, tan, size, now, &shell).len(),
                     hud.overhead_names(s, &[name], &eye, &names).len(),
                     hud.damage_icons(s, size, now, 0.0).len(),
                     hud.grenade_indicators(s, &ps, &|| f32::MAX, size, now)
