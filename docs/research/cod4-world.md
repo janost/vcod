@@ -1082,8 +1082,10 @@ vcod:
   where retail's does.
 - `cod2_world.wgsl`'s `cod4_lit` and `fs_cod4_model` and
   `cod2_model.wgsl`'s `cod4_model` read it through
-  `cod4_sunshadow_recv.wgsl` (camera group bindings 18, 19); the view
-  model reads none.
+  `cod4_sunshadow_recv.wgsl` (camera group bindings 18 to 20, the view
+  model's group 0 at the same numbers). The gun takes the map as any model:
+  on an M4 in the shade on mp_crash the sleeve is as dark as
+  retail's. VERIFIED (pictures of one demo in both clients).
 - Each partition's static casters draw into a depth cache of their own,
   redrawn only when the partition's matrix, viewport, offset, cull planes
   or casters change; each frame copies it into the atlas and draws the
@@ -2062,8 +2064,7 @@ disassembly).
 ## 10. Open
 
 - The vertex layer data.
-- Entities marking their primary light used for the spot history (3.5);
-  the view model's sun shadow map (3.6).
+- Entities marking their primary light used for the spot history (3.5).
 - The census's allow list (9.5): material stubs.
   `wc_l_sm_a0c0` (12 surfaces) draws (One, One) without its vertex alpha
   (8.1).

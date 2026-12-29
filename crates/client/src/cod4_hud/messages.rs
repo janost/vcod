@@ -11,7 +11,7 @@ use super::text::{MESSAGE_SCALE, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
-    image_of, in_killcam, quad,
+    SCROLL_MS, image_of, in_killcam, quad,
 };
 use super::{text_height, text_width};
 use crate::console::shell::Shell;
@@ -20,6 +20,19 @@ use crate::hud::chat::StripStyle;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, client_name, ent_u32};
+
+/// The hints' letters and their step, grid units.
+const HINT_HEIGHT: f32 = 10.0;
+
+/// One white line at a baseline, grid units.
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct FollowLine {
+    pub(super) text: String,
+    font: i32,
+    height: f32,
+    at: [f32; 2],
+    align: [i32; 2],
+}
 
 impl Cod4Hud {
     /// `CG_Obituary`: a kill line, `^8` for the team of `own`, our client, and `^9` for the other,
@@ -267,6 +280,80 @@ impl Cod4Hud {
         text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
     }
 
+    /// What a follower reads over the player's view: the keys his `otherFlags` allow and whom he
+    /// watches (`iw3mp.exe` 0x42f180, 0x42f3e0, cod4-hud.md 26).
+    pub(super) fn follow_lines(
+        &self,
+        snap: &Snapshot,
+        menu: bool,
+        shell: &Shell,
+    ) -> Vec<FollowLine> {
+        let flags = snap.ps.word(vcod_cod4::ps_word!("otherFlags"));
+        let mut out = Vec::new();
+        let hint = |key: &str, cmds: &[&str], row: usize| FollowLine {
+            text: self
+                .message(key)
+                .replace("&&1", &self.first_key(shell, cmds)),
+            font: 0,
+            height: HINT_HEIGHT,
+            at: [240.0, 416.0 + row as f32 * HINT_HEIGHT],
+            align: [0, 0],
+        };
+        if flags & 8 != 0 && !menu {
+            let previous = ["+toggleads_throw", "+speed_throw", "+speed", "toggleads"];
+            out.push(hint("PLATFORM_FOLLOWNEXTPLAYER", &["+attack"], 0));
+            out.push(hint("PLATFORM_FOLLOWPREVIOUSPLAYER", &previous, 1));
+        }
+        if flags & 0x10 != 0 && !menu {
+            let stop = ["+melee", "+melee_breath"];
+            out.push(hint("PLATFORM_FOLLOWSTOP", &stop, out.len()));
+        }
+        let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
+        if flags & 2 != 0
+            && !in_killcam(snap)
+            && let Some(c) = snap.clients.iter().find(|c| c.0[0] == viewed)
+        {
+            let head = |text: String, y: f32| FollowLine {
+                text,
+                font: 6,
+                height: 16.0,
+                at: [0.0, y],
+                align: [7, 1],
+            };
+            out.push(head(self.message("CGAME_FOLLOWING"), 20.0));
+            out.push(head(client_name(c), 36.0));
+        }
+        out
+    }
+
+    /// What the live gate reads.
+    #[cfg(test)]
+    pub(crate) fn follow_texts(&self, s: &Cod4Session, shell: &Shell) -> Vec<String> {
+        let snap = s.client().snapshots.last().unwrap();
+        let lines = self.follow_lines(snap, false, shell);
+        lines.into_iter().map(|p| p.text).collect()
+    }
+
+    pub(super) fn draw_follow(
+        &self,
+        l: &Loaded,
+        lines: &[FollowLine],
+        sp: &ScreenPlacement,
+        out: &mut Vec<HudQuad>,
+    ) {
+        for p in lines {
+            let scale = p.height / 48.0;
+            let f = l.fonts.pick(p.font, scale, sp);
+            let px = scale / f.unit_scale();
+            let w = text_width(f, &p.text, scale);
+            let x = p.at[0] - if p.align[0] == 7 { 0.5 * w } else { 0.0 };
+            let (rx, _) = sp.axis(0, x, w, p.align[0]);
+            let (ry, _) = sp.axis(1, p.at[1], 0.0, p.align[1]);
+            let px = px * sp.virtual_to_real[1];
+            text(f, &p.text, rx, ry - f.ascent(px), px, [1.0; 4], out);
+        }
+    }
+
     /// Its letterbox bars and its title (cod4-hud.md 11).
     pub(super) fn draw_killcam(&self, l: &Loaded, sp: &ScreenPlacement, out: &mut Vec<HudQuad>) {
         for it in &l.killcam {
@@ -293,8 +380,8 @@ impl Cod4Hud {
         }
     }
 
-    /// `gamemessages` 0, `boldgamemessages` 1, at the menu item's rect: the lines grow up from it
-    /// in mode 1, the last a line above it, and down in mode 0 (cod4-hud.md 4.1).
+    /// Window `i` at its item's rect: the lines grow up from it in mode 1, a new one pushing the
+    /// rest up as it comes, and down in mode 0 (`iw3mp.exe` 0x460f30, cod4-hud.md 4).
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
@@ -312,7 +399,12 @@ impl Cod4Hud {
             .filter(|x| now - x.at < life)
             .collect();
         let f = l.fonts.pick(w.font, w.text_scale, sp);
+        let h = (48.0 * w.text_scale).round();
         let n = lines.len();
+        let slid: f32 = lines
+            .iter()
+            .map(|x| (h * fguard::clamp(1.0 - (now - x.at) as f32 / SCROLL_MS, 0.0, 1.0)).round())
+            .sum();
         for (row, line) in lines.iter().enumerate() {
             let age = now - line.at;
             let a = fguard::clamp(
@@ -321,36 +413,34 @@ impl Cod4Hud {
                 0.0,
                 1.0,
             );
-            let step = match w.mode {
-                1 => -((n - row) as f32),
-                _ => row as f32,
+            let y = match w.mode {
+                1 => w.y + slid - (n - row) as f32 * h,
+                _ => w.y + row as f32 * h,
             };
-            // 0x46145f: a whole height, which the text is then as tall as.
-            let height = (48.0 * w.text_scale).round_ties_even();
-            self.draw_line(f, w, w.y + step * height, height, line, a, sp, out);
+            self.draw_line(f, w, [y, h], line, a, sp, out);
         }
     }
 
-    /// `y` is the text's baseline on the grid; an icon is font heights wide and tall, centred on the text.
+    /// `y` is the baseline and `h` the font height, grid units; an icon is font heights wide and
+    /// tall, centred on the text.
     fn draw_line(
         &self,
         f: &Font,
         w: &MessageWindow,
-        y: f32,
-        height: f32,
+        [y, h]: [f32; 2],
         line: &Line,
         alpha: f32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
         let Some(Some(l)) = &self.loaded else { return };
-        let px = height / 48.0 / f.unit_scale();
+        let px = h / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
             .iter()
             .map(|p| match p {
                 Piece::Text(t) => font::measure(f, t, px),
-                Piece::Icon { w, .. } => w * height,
+                Piece::Icon { w, .. } => w * h,
             })
             .sum();
         let x = match w.alignment {
@@ -359,7 +449,7 @@ impl Cod4Hud {
             _ => w.x,
         };
         let (mut rx, _) = sp.axis(0, x, width, w.horz_align);
-        let (ry, rh) = sp.axis(1, y - height, height, w.vert_align);
+        let (ry, rh) = sp.axis(1, y - h, h, w.vert_align);
         let k = sp.virtual_to_real[1];
         let top = ry + rh - f.ascent(px * k);
         for p in &line.pieces {
@@ -506,10 +596,11 @@ mod tests {
         }
     }
 
-    /// cod4-hud.md 11: over the killer's view, on every frame of the killcam and never outside.
+    /// cod4-hud.md 11 and 17.2: over the killer's view, on every frame of the killcam and never
+    /// outside, with the victim's own body marked.
     #[test]
     fn kill_capture_draws_the_killcam_letterbox_title_and_timer() {
-        let (mut frames, mut drawn, mut outside) = (0, 0, 0);
+        let (mut frames, mut drawn, mut outside, mut marked) = (0, 0, 0, 0);
         let mut timers = std::collections::BTreeSet::new();
         let mut images = None;
         let shell = Shell::cod4();
@@ -530,7 +621,27 @@ mod tests {
                     timers.extend(hud.elem_text(s, e, now, &shell));
                 }
             }
-            let all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let mut all = hud.build(s, (1280.0, 960.0), now, None, &shell);
+            let view = crate::cod2_world_hud::WorldView {
+                view_proj: glam::Mat4::from_scale(glam::Vec3::splat(1e-3)),
+                right: glam::Vec3::X,
+                up: glam::Vec3::Y,
+                size: (1280.0, 960.0),
+            };
+            let mut signs = Cod4Hud::signs(s, false, &|_| None, &|_| glam::Vec3::ZERO);
+            let own = hud.draw_signs(s, &signs, &view);
+            let you = |q: &HudQuad| q.texture.contains("killcamindicator");
+            let me = |e: &&EntityState| in_killcam(snap) && Some(e.number()) == s.own_client();
+            let alive = snap.entities.iter().filter(me).count();
+            assert_eq!(own.iter().filter(|q| you(q)).count(), alive);
+            marked += alive;
+            for p in &mut signs {
+                (p.you, p.eflags, p.icon) = (false, 0x20_0000, 0);
+            }
+            let talking = hud.draw_signs(s, &signs, &view).len();
+            let mates = signs.iter().filter(|p| p.team == p.viewer).count();
+            assert_eq!(talking, mates, "a talk balloon over an enemy");
+            all.extend(own);
             assert_eq!(not_prewarmed(images, &all), [""; 0], "read in play");
             let bars = |q: &[HudQuad]| {
                 q.iter()
@@ -555,7 +666,7 @@ mod tests {
             return;
         }
         println!("{frames} killcam frames, timers {timers:?}");
-        assert!(frames > 200, "{frames}");
+        assert!(frames > 200 && marked > 50, "{frames} {marked}");
         assert_eq!(drawn, frames);
         assert_eq!(outside, 0);
         assert!(
@@ -564,15 +675,18 @@ mod tests {
         );
     }
 
-    /// cod4-hud.md 3: from the death on, into the killcam, which starts 2 s on.
+    /// cod4-hud.md 3 and 4: from the death on, the line up to the killcam, which starts 2 s on, or
+    /// to a menu.
     #[test]
     fn kill_capture_draws_the_obituary_line_and_centre_print() {
         let (mut icon, mut centre) = (Vec::new(), Vec::new());
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::cod4());
             // `hud_icon_m16a4_grenade`'s image.
-            if q.iter().any(|q| *q.texture == *"images/hud_m16a4_m203.iwi") {
-                icon.push(now);
+            let killed = |q: &&HudQuad| *q.texture == *"images/hud_m16a4_m203.iwi";
+            if let Some(i) = q.iter().find(killed) {
+                assert!(!in_killcam(s.client().snapshots.last().unwrap()));
+                icon.push((now, i.verts[0][1], i.verts[2][1] - i.verts[0][1]));
             }
             let Some(Some(l)) = &hud.loaded else { return };
             let mut c = Vec::new();
@@ -598,9 +712,14 @@ mod tests {
             centre.first(),
             centre.last()
         );
-        assert!((4900..=5100).contains(&span(&icon)), "{}", span(&icon));
+        // Up a line of 14 over 0.25 s; the icon is 0.7 lines tall, its middle on the text's.
+        let (first, last) = (icon[0], *icon.last().unwrap());
+        assert!((1500..=2500).contains(&(last.0 - first.0)), "{icon:?}");
+        let near = |y: f32, h: f32| (last.1 - y).abs() < 0.1 && (last.2 - h).abs() < 0.1;
+        assert!(near(778.2, 19.6), "{last:?}");
+        assert!(first.1 > last.1 + 20.0, "{first:?}");
         assert!((4900..=5100).contains(&span(&centre)), "{}", span(&centre));
-        assert!(icon[0] < 50_000 && centre[0] < 50_000);
+        assert!(first.0 < 50_000 && centre[0] < 50_000);
     }
 
     /// `iw3mp.exe` 0x435819..0x4358bc.

@@ -363,14 +363,14 @@ impl DofPass {
         c: &DofConsts,
     ) {
         use crate::camera::{Z_FAR, Z_NEAR};
-        use crate::renderer::{VM_DEPTH_RANGE, VM_FAR, VM_NEAR};
+        use crate::renderer::{COD4_VM_DEPTH_RANGE, VM_FAR, VM_NEAR};
         let p: [[f32; 4]; 6] = [
             c.scene,
             c.viewmodel,
             c.lerp_scale,
             c.lerp_bias,
             [c.sigma, Z_NEAR, Z_FAR, VM_FAR],
-            [VM_NEAR, VM_DEPTH_RANGE, 0.0, 0.0],
+            [VM_NEAR, COD4_VM_DEPTH_RANGE, 0.0, 0.0],
         ];
         queue.write_buffer(&self.params, 0, bytemuck::cast_slice(&p));
         let t = &self.targets;

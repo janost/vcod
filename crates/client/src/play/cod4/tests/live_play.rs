@@ -203,7 +203,8 @@ fn cod4_live_saw_mounts_fires_clamps_and_lets_go() {
                 hud.load(install.home(), "mp_backlot");
                 let v = s.scene()?.view;
                 let shell = crate::console::shell::Shell::cod4();
-                let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), &shell);
+                let now = s.scene()?.render_time;
+                let q = hud.crosshair(s, &v, [0.75, 0.5], (1280.0, 960.0), now, &shell);
                 let name = weapon_list(s.gamestate().unwrap())
                     .get(weapon? as usize - 1)?
                     .clone();

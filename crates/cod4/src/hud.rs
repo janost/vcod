@@ -35,6 +35,9 @@ pub const CS_MATERIALS: u16 = 2002;
 /// (`[ebp*4 + 0xc64c34]` in `CG_ParseScores`, cod4-hud.md 7): slot 0 is
 /// the weapon list, 2259 `hud_status_dead`, 2260 `hud_status_connecting`.
 pub const CS_STATUS_ICONS: u16 = 2258;
+/// A player's `iHeadIcon` `n` is `CS_HEAD_ICONS + n` (`[eax*4 + 0xc64c54]` at 0x444b0b, off the
+/// gamestate's offsets at 0xc628ec).
+pub const CS_HEAD_ICONS: u16 = 2266;
 /// `pm_type` 5, the intermission.
 pub const PM_INTERMISSION: u32 = 5;
 /// `"compass_map_<map>" x0 y0 x1 y1`: the minimap material and the world

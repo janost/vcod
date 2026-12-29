@@ -1,11 +1,9 @@
 //! Demos: playing a recorded `.dm_1`, recording the live session to one, and the timedemo report.
 
 use anyhow::{Result, bail};
-use glam::Vec3;
 use vcod_cod4::net::parse::{Client, Op};
 use vcod_cod4::pmove as pm;
 
-use super::scene::lerp_angles;
 use super::{Cod4Session, Source, info_value};
 
 /// `demo` / `timedemo`: `CL_PlayDemo_f`'s `clc` fields (`iw3mp.exe`
@@ -14,9 +12,6 @@ pub(super) struct DemoPlay {
     reader: vcod_cod4::net::demo::DemoReader,
     /// Its `archive` holds the rows the demo carries (`cl.clientArchive`).
     pub(super) client: Client,
-    /// Every archive row in the file, by time: the recorder's view, read ahead of the messages
-    /// (cod4-demos.md 5).
-    pub(super) views: Vec<vcod_cod4::net::demo::Archive>,
     /// The clock: `clc.firstDemoFrameSkipped` (+0x401a0), `timedemo`
     /// (+0x40198), `clc.timeDemoBaseTime` (0x934e98).
     pub(super) clock: crate::play::demos::DemoTime,
@@ -89,22 +84,6 @@ impl DemoPlay {
                 false
             }
         }
-    }
-
-    /// The recorder's view, lerped between his rows either side of `time`; his snapshots leave it
-    /// out (cod4-demos.md 5).
-    pub(super) fn archived_view(&self, time: i32) -> Option<Vec3> {
-        let after = self.views.partition_point(|r| r.server_time <= time);
-        let before = self.views.get(after.checked_sub(1)?)?;
-        let Some(next) = self.views.get(after) else {
-            return Some(Vec3::from(before.view_angles));
-        };
-        let f = (time - before.server_time) as f32 / (next.server_time - before.server_time) as f32;
-        Some(lerp_angles(
-            Vec3::from(before.view_angles),
-            Vec3::from(next.view_angles),
-            f,
-        ))
     }
 
     /// One frame of `CL_SetCGameTime`'s demo arm at local ms `realtime` (cod4-demos.md 5). A
@@ -183,18 +162,7 @@ impl Cod4Session {
     /// `CL_PlayDemo_f` (`iw3mp.exe` 0x469120): the file's records read up to its gamestate, then
     /// steps on the demo's clock with nothing predicted or sent (cod4-demos.md 5).
     pub fn play_demo(data: Vec<u8>, timedemo: bool) -> Result<Cod4Session> {
-        let mut views = Vec::new();
-        let mut scan = vcod_cod4::net::demo::DemoReader::new(data.clone());
-        while let Ok(r) = scan.next_record() {
-            if let vcod_cod4::net::demo::Record::Archive(_, a) = r {
-                views.push(a);
-            }
-        }
-        views.retain(|a| a.server_time != 0);
-        views.sort_by_key(|a| a.server_time);
-        views.dedup_by_key(|a| a.server_time);
         let mut d = DemoPlay {
-            views,
             reader: vcod_cod4::net::demo::DemoReader::new(data),
             client: Client::new(),
             clock: crate::play::demos::DemoTime::new(timedemo),
