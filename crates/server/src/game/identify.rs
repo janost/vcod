@@ -5,6 +5,7 @@
 
 use glam::Vec3;
 use vcod_common::collision::CollisionWorld;
+use vcod_common::contents::CONTENTS_SOLID;
 use vcod_common::movetrace::{Body, CONTENTS_BODY, body_trace};
 
 use super::script::{ScriptRuntime, TEAM_NONE, TEAM_SPECTATOR};
@@ -13,10 +14,6 @@ use crate::follow::SessionState;
 
 /// The scan's reach (0x46000000 at 0x811c1c4; 1.1d rodata 0x79920).
 pub(super) const RANGE: f32 = 8192.0;
-/// `CONTENTS_SOLID`: the world half of the trace's mask 0x2000001, whose `CONTENTS_BODY` half the
-/// bodies take.
-const CONTENTS_SOLID: u32 = 1;
-
 pub(super) struct Target {
     pub(super) body: Body,
     pub(super) team: i32,

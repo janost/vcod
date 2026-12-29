@@ -7,6 +7,7 @@ use std::collections::VecDeque;
 use std::ops::Range;
 
 use glam::Vec3;
+use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::mapworld::MapWorld;
 
 /// The cgame's mark pool (0x30023440 links 0x400 entries of 0x174 bytes).
@@ -26,9 +27,6 @@ const FACING_MIN: f32 = 0.5;
 const MAX_CLIP_IN: usize = 0x3d;
 /// `lifetime < 0` reads as this (0x30023597).
 const DEFAULT_LIFE_MS: i32 = 20000;
-/// `surfaceparm nomarks`, surface flag 0x20 (CoDMP.exe infoparm table
-/// 0x571a60); the gather skips a surface whose shader carries it.
-pub const SURF_NOMARKS: u32 = 0x20;
 
 /// One `Decal` element's call into `CG_ImpactMark`, with the values the
 /// effect spawner sampled (CoDMP.exe 0x496896..0x4969b1).

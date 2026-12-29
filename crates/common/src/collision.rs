@@ -40,8 +40,7 @@ use entities::{ModelInstance, ModelPose, ModelSpan, WorldCopy};
 use live::{Live, LiveList, Stamp};
 pub use masks::{
     CONTENTS_GLASS, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_VEHICLE_CLIP, CONTENTS_WATER,
-    MASK_BLAST, MASK_MISSILE, MASK_MISSILE_MOVE, MASK_PLAYERSOLID, MASK_SHOT, SURF_LADDER,
-    SURF_SLICK,
+    MASK_MISSILE, MASK_MISSILE_MOVE, MASK_PLAYERSOLID, SURF_LADDER, SURF_SLICK,
 };
 pub use reach::{ClipState, Reach, reach, recorded};
 pub use statics::{StaticModel, StaticModels};

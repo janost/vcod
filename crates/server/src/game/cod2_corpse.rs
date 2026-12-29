@@ -10,7 +10,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
-use super::corpse::{CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
+use super::corpse::{CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
 pub use super::corpse::{MAX_VELOCITY, Moved};
 
 /// CoD2's clone falls with `TR_GRAVITY` and rests with `TR_INTERPOLATE`
@@ -62,7 +62,7 @@ impl CorpseWorld for CollisionWorld {
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
-        self.point_contents(at) & CONTENTS_NODROP != 0
+        self.point_contents(at) & vcod_common::contents::CONTENTS_NODROP != 0
     }
 }
 

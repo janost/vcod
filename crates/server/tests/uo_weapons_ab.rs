@@ -390,7 +390,7 @@ fn the_artillery_strike_lands_as_on_uo() {
         let t = world.point_trace(
             p + glam::Vec3::Z * 40.0,
             p - glam::Vec3::Z * 40.0,
-            vcod_common::collision::MASK_BLAST,
+            vcod_common::contents::cod1::MASK_BLAST,
             true,
         );
         assert_eq!(
@@ -858,7 +858,7 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
     let t = world.point_trace(
         base,
         base + delta * 2.0,
-        vcod_common::collision::MASK_BLAST,
+        vcod_common::contents::cod1::MASK_BLAST,
         true,
     );
     let x = retail.first(EV_EXPLODE);

@@ -209,7 +209,7 @@ impl vcod_common::collision::WorldClip for BrushedClip {
     }
 
     fn shot_mask(&self) -> u32 {
-        vcod_cod4::collision::MASK_SHOT
+        vcod_common::contents::cod4::MASK_SHOT
     }
 
     fn trace_static_models(

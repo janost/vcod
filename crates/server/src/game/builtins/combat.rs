@@ -701,7 +701,7 @@ fn bullet_entities(
     let arith = vcod_common::patch::Arith::for_protocol(host.defs.proto);
     let mut _p = crate::tick_profile::phase("bullet/models");
     let limit = hit.map_or(1.0, |h| h.0);
-    let mask = vcod_common::collision::MASK_SHOT;
+    let mask = vcod_common::contents::cod1::MASK_SHOT;
     if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore, limit) {
         point = crate::game::combat::trace_point(start, end, e.0, arith);
         hit = Some(e);
