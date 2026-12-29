@@ -1,9 +1,9 @@
 #!/usr/bin/env bash
 # gate.sh [area...]: what a branch passes before it merges, assembled from
 # docs/dev/testing.md. fmt, the feature check (tools/feature_drift.sh), the
-# scripts' own checks (tools/lint_tools.sh) and both clippys, then the
-# workspace suite once per install the environment names, then the ignored
-# gates of each area.
+# copied code count (tools/clones.py), the scripts' own checks
+# (tools/lint_tools.sh) and both clippys, then the workspace suite once per
+# install the environment names, then the ignored gates of each area.
 #
 # Installs (each optional; absolute paths, docs/dev/testing.md):
 #   COD_DIR       CoD1 1.1: the workspace suite runs here, with COD2_DIR
@@ -139,9 +139,11 @@ base=(VCOD_REQUIRE_INSTALL="$require")
 run fmt -- fmt --all --check || fail fmt
 if [[ ${DRY:-} == 1 ]]; then
 	echo "feature-drift: tools/feature_drift.sh"
+	echo "clones: tools/clones.py"
 	echo "tools: tools/lint_tools.sh"
 else
 	tools/feature_drift.sh >> "$log" 2>&1 || fail feature-drift
+	tools/clones.py >> "$log" 2>&1 || fail clones
 	tools/lint_tools.sh >> "$log" 2>&1 || fail tools
 fi
 run clippy -- clippy --workspace --all-targets --features vcod/testing -- -D warnings || fail clippy

@@ -378,7 +378,7 @@ fn validation_errors() {
     let cell = le(&[0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0]);
     let tree = le(&[0, 0, 2]);
     let e = err(&m.with(lump::CELLS, cell).with(lump::AABB_TREES, tree));
-    assert!(e.contains("leaves lump 22"), "{e}");
+    assert!(e.contains("leave the tree"), "{e}");
 }
 
 #[test]
@@ -501,10 +501,10 @@ fn refuses_records_that_share_one_run() {
     let surface = m.lumps[lump::SURFACES].clone();
     assert!(four(&m, lump::SURFACES, &surface, 4).parse().is_ok());
     let e = err(&four(&m, lump::SURFACES, &surface, 5));
-    assert!(e.contains("surface indices overlap"), "{e}");
+    assert!(e.contains("soup indices overlap"), "{e}");
     let model = m.lumps[lump::MODELS].clone();
     let e = err(&four(&m, lump::MODELS, &model, 5));
-    assert!(e.contains("model surfaces overlap"), "{e}");
+    assert!(e.contains("model soups overlap"), "{e}");
     let leaf = m.lumps[lump::LEAFS][36..].to_vec();
     let e = err(&four(&m, lump::LEAFS, &leaf, 5));
     assert!(e.contains("leaf brushes overlap"), "{e}");

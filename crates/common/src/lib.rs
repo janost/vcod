@@ -30,6 +30,7 @@ pub mod libm;
 pub mod localize;
 pub mod manifest;
 pub mod mantle;
+mod mapcheck;
 pub mod mapworld;
 pub mod material;
 pub mod menu;
