@@ -1461,7 +1461,43 @@ vcod: one port, `vcod_cod4::pmove::aim` (`AimState::view_offsets`,
 factor are the predictor's, stepped by the cmd as the server's are, past
 the frame's own cmd (`Predicted::aim`); a view with no prediction steps
 them by the frame (`Cod4Kick::sway`), as the gun's always are. So the view a frame draws is
-the one the next cmd's round leaves along.
+the one the next cmd's round leaves along, but for `tag_camera`'s turn (17.1).
 `cod4_live_a_scoped_round_leaves_along_the_drawn_view` holds an M40A3's
 rounds, strafing and with the breath held, to the frame's drawn view and
 eye. VERIFIED (the test). The look is pending a hand check.
+
+### 17.1 The view rides `tag_camera`
+
+0x450890, called at 0x451c92 once the refdef has the kicks and the
+earthquake and before the third-person offset and the fov. VERIFIED (the
+instructions):
+
+1. It does nothing for `pm_type` 4 and 5, on a gun (`eFlags` 0x300), in
+   third person (0x794470), without a view weapon (the offhand 0x794554
+   under `weapFlags` 2, else 0x79455c), or without its DObj.
+2. It copies the refdef's axis and origin to 0x79e798..0x79e7c4. The gun's
+   place hangs off this copy, so the turn does not carry the gun along.
+3. It poses the view weapon's DObj there and writes the bone `tag_camera`
+   (the string id at 0x1406f3a, read by 0x434070) into the refdef's axis
+   (0x797624) and origin (0x797618). The pose is the one the last frame's
+   `CG_AddViewWeapon` left: the anims step later in the frame.
+
+It has no weight or limit of its own: the anim tree's blend gives both. The
+playerstate's angles stay as they were, so the player's own bullets
+(cod4-effects.md 12) and his cmds do not turn. The compass and the crosshair
+read the refdef's angles.
+
+The stock hands' clips (every weapon of `common_mp`, each node sampled at 41
+times): the bone is at the view through the idles and the hip shots, and at the
+first and last frame of nearly every clip that moves it (the exceptions start
+2.2 degrees off, the M4 with a launcher, or 0.1). VERIFIED. The knife's two
+clips (nodes 7 and 8) turn the view by at most 17.5 and 26.7 degrees and move
+it 2.5 and 1.6 units; a reload (9, 10) turns it 3 to 14 degrees, the SAW's
+most, and moves it at most 1.2 units, but not at all for the shotguns, the bolt
+actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
+AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
+shots down the sights (28 to 30) and the grenades' clips never move it.
+
+vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`.
+CoD2 1.3 has the same function at `CoD2MP_s.exe` 0x4cf730, which vcod does not
+have yet.
