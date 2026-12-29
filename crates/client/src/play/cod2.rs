@@ -1201,17 +1201,20 @@ impl Cod2Session {
         Some(Vec3::from(f.eye()) - Vec3::Z * f.snap.ps.view_height)
     }
 
-    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names), which ride
-    /// the hands' `camera`.
+    /// The drawn eye and view, which ride the hands' `camera`: the refdef the HUD reads
+    /// (cod2-hud.md 17.5).
+    pub fn hud_view(&self, f: &Frame, camera: glam::Mat4) -> (Vec3, [f32; 3]) {
+        let (mut eye, mut angles) = self
+            .view()
+            .unwrap_or_else(|| (self.snapshot_eye(f), crate::cod2_viewmodel::view_angles(f)));
+        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
+        (eye, angles)
+    }
+
+    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
     pub fn crosshair_entity(&self, camera: glam::Mat4) -> Option<u32> {
         let f = self.frame()?;
-        let (mut eye, mut angles) = self.view().unwrap_or_else(|| {
-            (
-                self.snapshot_eye(&f),
-                crate::cod2_viewmodel::view_angles(&f),
-            )
-        });
-        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
+        let (eye, angles) = self.hud_view(&f, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
         crate::cod2_names::scan(&f, eye, forward, self.world()?)
     }
@@ -2151,6 +2154,42 @@ pub(crate) mod tests {
         near(show(0, 0, 90.0, 9000, 35.0), 90.0);
         near(show(0, 0, 90.0, 9000 + 0x2000, 1.0), 136.0);
         near(show(0, 5, 70.0, 9000 + 0x2000, 20.0), 70.0);
+    }
+
+    /// Between two snapshots, turned 90 degrees since the older.
+    #[test]
+    fn the_hud_turns_with_the_predicted_view() {
+        use crate::play::cod2_predict::Predicted2;
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        let snap = |time: i32| vcod_cod2::net::SnapshotView {
+            message_num: time / 50,
+            server_time: vcod_common::net::Msec::from_raw(time),
+            snap_flags: 0,
+            ps: PlayerView::new(&Default::default(), 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        };
+        s.view.push(snap(1000), (0, 0));
+        s.view.push(snap(1050), (0, 0));
+        s.snap_at = clock_now();
+        let turned = vcod_cod2::pmove::PlayerState {
+            view_angles: [0.0, 90.0, 0.0],
+            ..Default::default()
+        };
+        let mut shown = snap(1050);
+        shown.ps = PlayerView::new(&turned.to_wire(&Default::default()), 0);
+        let predicted = Predicted2 {
+            ps: turned.clone(),
+            ws: Default::default(),
+            drawn: turned,
+            drawn_ws: Default::default(),
+            origin: Vec3::ZERO,
+            events: Vec::new(),
+        };
+        s.predicted = Some((predicted, shown));
+        let f = s.frame().unwrap();
+        assert!(f.prev.is_some() && f.frac < 1.0, "{f:?}");
+        assert_eq!(s.hud_view(&f, glam::Mat4::IDENTITY).1[1], 90.0);
     }
 
     #[test]

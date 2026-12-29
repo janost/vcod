@@ -316,10 +316,7 @@ impl Cod2Client {
             or(key("+melee"), "+melee_breath"),
         ];
         let camera = self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera);
-        let mut eye = Vec3::from(f.eye());
-        let mut angles = cod2_viewmodel::view_angles(&f);
-        play::view::ride_camera(&mut eye, &mut angles, camera);
-        self.hud.view = (eye, angles);
+        self.hud.view = s.hud_view(&f, camera);
         self.hud.stand = s.drawn_ps(&f).into();
         self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
         self.hud.shock_kick = self.shock.kick;
