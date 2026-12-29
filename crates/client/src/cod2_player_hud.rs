@@ -437,6 +437,8 @@ pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 pub struct HudInput<'a> {
     /// `cg.refdef`'s eye and angles.
     pub view: (glam::Vec3, [f32; 3]),
+    /// The shellshock's, on the refdef's axis alone.
+    pub shock_kick: [f32; 2],
     pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for.
     pub selected: u8,
@@ -989,7 +991,14 @@ impl PlayerHud {
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
     /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
     /// screen round it with the texture's edge.
-    fn scope_overlay(&self, weap: &LevelWeapon, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn scope_overlay(
+        &self,
+        weap: &LevelWeapon,
+        ps: &PlayerView,
+        kick: [f32; 2],
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
         let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
@@ -1003,22 +1012,34 @@ impl PlayerHud {
             weap.def.float("adsOverlayWidth"),
             weap.def.float("adsOverlayHeight"),
         );
-        // `CG_CalcCrosshairPosition`: a scope's gun points down the view.
+        // `CG_CalcCrosshairPosition`: a scope's gun points down the view before the kick.
+        let gun = crate::play::shock::unkicked(kick).x_axis;
+        let fov = crate::play::cod2_view::view_fov(
+            crate::camera::DEFAULT_FOV_DEG,
+            ps.pm_type,
+            ps.eflags,
+            Some(&weap.sight.0),
+            pos,
+            self.latch,
+        );
+        let fov = (fov, crate::camera::fov_y(fov, 4.0 / 3.0));
+        let [x, y] = crate::hud::scope::gun_point(gun.to_array(), fov, (640.0, 480.0));
+        let (x, y) = (x - 320.0, y - 240.0);
         let al = [2, 2];
         let rect = if w > 320.0 || h > 240.0 {
-            let r = [w * -0.5, h * -0.5, w, h];
+            let r = [x + w * -0.5, y + h * -0.5, w, h];
             cx.stretch(r, al, [0.0, 0.0, 1.0, 1.0], c, m, out);
             r
         } else {
             for (r, uv) in [
-                ([-w, -h, w, h], [0.0, 0.0, 1.0, 1.0]),
-                ([0.0, -h, w, h], [1.0, 0.0, 0.0, 1.0]),
-                ([-w, 0.0, w, h], [0.0, 1.0, 1.0, 0.0]),
-                ([0.0, 0.0, w, h], [1.0, 1.0, 0.0, 0.0]),
+                ([x - w, y - h, w, h], [0.0, 0.0, 1.0, 1.0]),
+                ([x, y - h, w, h], [1.0, 0.0, 0.0, 1.0]),
+                ([x - w, y, w, h], [0.0, 1.0, 1.0, 0.0]),
+                ([x, y, w, h], [1.0, 1.0, 0.0, 0.0]),
             ] {
                 cx.stretch(r, al, uv, c, m, out);
             }
-            [-w, -h, w + w, h + h]
+            [x - w, y - h, w + w, h + h]
         };
         let (x0, pw) = cx.sp.axis(0, rect[0], rect[2], 2);
         let (y0, ph) = cx.sp.axis(1, rect[1], rect[3], 2);
@@ -1156,6 +1177,7 @@ impl PlayerHud {
         let ps = &frame.snap.ps;
         let input = HudInput {
             view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected,
             use_key: "",
@@ -1852,7 +1874,7 @@ impl PlayerHud {
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
-        self.scope_overlay(weap, ps, cx, out);
+        self.scope_overlay(weap, ps, input.shock_kick, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
@@ -2236,6 +2258,7 @@ mod tests {
     ) -> HudInput<'a> {
         HudInput {
             view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected: 0,
             use_key: "F",
@@ -2391,16 +2414,20 @@ mod tests {
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+        let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
             set_ps(ps, "fWeaponPosFrac", sight.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
+                shock_kick,
                 ..input(&weapons, None, &voice)
             };
-            let quads = draw(1000, |cx, out| {
+            draw(1000, |cx, out| {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
-            });
+            })
+        };
+        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+            let quads = quads(ps, sight, on, [0.0; 2]);
             quads.into_iter().map(|q| q.texture.to_string()).collect()
         };
         assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
@@ -2410,6 +2437,10 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("scope"))
         );
+        // A shellshock's kick down and to the left leaves the scope up and to the right.
+        let mut corner = |kick| quads(&mut ps, 1.0, false, kick)[0].verts[0];
+        let (still, kicked) = (corner([0.0; 2]), corner([0.01, -0.01]));
+        assert!(kicked[0] > still[0] + 5.0 && kicked[1] < still[1] - 5.0);
         set_ps(
             &mut ps,
             "pm_flags",

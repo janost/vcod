@@ -1514,5 +1514,9 @@ actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
 AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
 shots down the sights (28 to 30) and the grenades' clips never move it.
 
+The shellshock's kick comes after it (0x44c730, called at 0x451cb2) and turns
+only the refdef's axis, so the gun and the sight's overlay (0x4308c0, centred by
+0x42ff80) move on the screen against it. VERIFIED (the calls and the stores).
+
 vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`. CoD2 1.3 has
 the same function (cod2-hud.md 17.5).

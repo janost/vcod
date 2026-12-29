@@ -46,6 +46,8 @@ pub(crate) struct Cod2Client {
     pub(crate) view_fx: play::cod2_view::ViewFx,
     /// The shellshock's turn caps on a CoD2 session's mouse.
     pub(crate) turn: play::shock::TurnCap,
+    /// This frame's, from the HUD to the view.
+    shock: play::shock::ShockFrame,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
@@ -86,6 +88,7 @@ impl Cod2Client {
             draw: cod2_scene::Cod2Draw::new(),
             view: cod2_viewmodel::Cod2View::default(),
             view_fx: play::cod2_view::ViewFx::default(),
+            shock: play::shock::ShockFrame::rest(),
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
             connecting: None,
@@ -320,6 +323,8 @@ impl Cod2Client {
         let mut angles = cod2_viewmodel::view_angles(&f);
         play::view::ride_camera(&mut eye, &mut angles, camera);
         self.hud.view = (eye, angles);
+        self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
+        self.hud.shock_kick = self.shock.kick;
         self.hud.crosshair_hit = s.crosshair_entity(camera);
         let int =
             |name: &str, default: i32| shell.cvar(name).map_or(default, |v| cvar_float(v) as i32);
@@ -503,6 +508,7 @@ impl Cod2Client {
             &kick,
             view,
             self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera),
+            std::mem::replace(&mut self.shock, play::shock::ShockFrame::rest()),
             first,
             camera::DEFAULT_FOV_DEG,
             (f.time_ms, (dt * 1000.0) as i32),
