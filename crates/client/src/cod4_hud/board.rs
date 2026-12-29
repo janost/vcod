@@ -8,34 +8,11 @@ use super::text::text;
 use super::text_height;
 use super::weapon_info::{VOICE_OFF, VOICE_ON};
 use super::{Cod4Hud, image_of, quad};
+use crate::cod4_scoreboard::PingGraph;
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::play::cod4::Cod4Session;
-
-/// 1.7's defaults where unset.
-fn ping_graph(shell: &Shell) -> crate::cod4_scoreboard::PingGraph {
-    let d = crate::cod4_scoreboard::PingGraph::default();
-    let int = |n: &str, def: i32| shell.cvar(n).map_or(def, vcod_cod4::menuexp::atoi);
-    let colour = |n: &str, def: [f32; 4]| {
-        shell.cvar(n).map_or(def, |v| {
-            let mut c = def;
-            for (k, x) in v.split_whitespace().take(4).enumerate() {
-                c[k] = x.parse().unwrap_or(def[k]);
-            }
-            c
-        })
-    };
-    crate::cod4_scoreboard::PingGraph {
-        enabled: int("cg_scoreboardPingGraph", 0) != 0,
-        max_bars: int("cg_ScoresPing_MaxBars", d.max_bars).clamp(1, 10),
-        interval: int("cg_ScoresPing_Interval", d.interval).clamp(1, 500),
-        high: colour("cg_ScoresPing_HighColor", d.high),
-        med: colour("cg_ScoresPing_MedColor", d.med),
-        low: colour("cg_ScoresPing_LowColor", d.low),
-        bg: colour("cg_ScoresPing_BgColor", d.bg),
-    }
-}
 
 impl Cod4Hud {
     /// `CG_ScoresDown`, `CG_ScoresUp` at drawn time `now`; true when a `score` request is due.
@@ -150,7 +127,7 @@ impl Cod4Hud {
             rank_level: &rank_level,
             talk_icon: &talk_icon,
             top: self.scores_top.get(),
-            ping_graph: ping_graph(shell),
+            ping_graph: PingGraph::read(shell),
         };
         let entries = crate::cod4_scoreboard::entries(&inputs);
         inputs.top = crate::cod4_scoreboard::first_line(&inputs, &entries);
@@ -273,7 +250,7 @@ mod tests {
         let mut last = 0;
         let (mut hud, s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
         assert!(hud.scores.is_none(), "the capture carries no `b`");
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let size = (1280.0, 960.0);
         let bars = hud.bar_quads(&s, &shell, last);
         let without = hud.build(&s, size, last, None, &shell).len() - bars;
@@ -314,9 +291,9 @@ mod tests {
             hud.update(&mut s, &fired, scene.server_time, (1280.0, 960.0));
             if let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) {
                 let sp = ScreenPlacement::new(1280.0, 960.0);
-                board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::new());
-                let q = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::new());
-                let images = images.get_or_insert_with(|| hud.level_images(&s, &Shell::new()));
+                board = hud.scoreboard(l, &s, snap, &sp, 1.0, &Shell::cod4());
+                let q = hud.build(&s, (1280.0, 960.0), scene.render_time, None, &Shell::cod4());
+                let images = images.get_or_insert_with(|| hud.level_images(&s, &Shell::cod4()));
                 assert_eq!(not_prewarmed(images, &q), [""; 0], "read in play");
                 quads = q.len();
             }

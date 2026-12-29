@@ -295,36 +295,11 @@ impl<'a> TextFont<'a> {
 
     /// `0x3001f490`'s text, style 3 (`0x3001f4d6`).
     fn draw(&self, s: &str, at: (f32, f32), color: [f32; 4], v: &Virtual, out: &mut Vec<HudQuad>) {
+        let (at, cell) = (v.point(at.0, at.1), self.cell.map(|c| c * v.scale));
+        let (scale, color) = (self.px_scale(v), v.tint(color));
         let style = TextStyle::SHADOWED;
-        match self.cell {
-            Some(cell) => {
-                let [px, py] = v.point(at.0, at.1);
-                let (scale, cell) = (self.px_scale(v), cell * v.scale);
-                let color = v.tint(color);
-                font::layout_fixed_styled(
-                    self.font, s, px, py, scale, cell, color, style, v.scale, out,
-                );
-            }
-            None => text(self.font, s, at, self.px_scale(v), color, style, v, out),
-        }
+        font::layout(self.font, s, at, scale, cell, color, style, v.scale, out);
     }
-}
-
-/// [`font::layout_styled`] at a virtual top-left; a `^N` keeps `color`'s
-/// alpha, as retail's does.
-pub fn text(
-    fnt: &Font,
-    s: &str,
-    (x, y): (f32, f32),
-    px_scale: f32,
-    color: [f32; 4],
-    style: TextStyle,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    let [px, py] = v.point(x, y);
-    let color = v.tint(color);
-    font::layout_styled(fnt, s, px, py, px_scale, color, style, v.scale, out);
 }
 
 /// Draws `elems` in retail's order: sorted by `sort`, stably, so pass the

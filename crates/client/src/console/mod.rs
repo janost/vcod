@@ -13,7 +13,7 @@ use winit::keyboard::KeyCode;
 
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::font::{self, Font};
+use crate::hud::font::{self, Font, TextStyle};
 use vcod_common::game::Game;
 use vcod_common::pk3::Pk3Fs;
 
@@ -361,7 +361,9 @@ impl Console {
         let Some(font) = &self.font else { return };
         let scale = k / (3.0 * font.unit_scale());
         let glyph_top = k * font.max_height as f32 * font.glyph_scale / 3.0;
-        font::layout_cells(font, s, x, baseline - glyph_top, scale, cell, WHITE, out);
+        let at = [x, baseline - glyph_top];
+        let plain = TextStyle::NORMAL;
+        font::layout(font, s, at, scale, Some(cell), WHITE, plain, 1.0, out);
     }
 
     /// `SCR_DrawDemoRecording`. 1.1 (CoDMP.exe 0x416b10) places it at window px
@@ -391,10 +393,10 @@ impl Console {
         let mut out = Vec::new();
         let top = baseline - font.max_height as f32 * s;
         let k = s / (font.glyph_scale * font.unit_scale());
-        font::layout(font, text, x, top, k, WHITE, &mut out);
-        // Style 0 sets no shadow flag (R_AddCmdDrawText 0x5f6bab): drop
-        // the shadow `layout` puts ahead of each glyph.
-        out.into_iter().skip(1).step_by(2).collect()
+        // Style 0 sets no shadow flag (R_AddCmdDrawText 0x5f6bab).
+        let plain = TextStyle::NORMAL;
+        font::layout(font, text, [x, top], k, None, WHITE, plain, 1.0, &mut out);
+        out
     }
 
     /// `text` with its baseline at (`x`, `y`) on the 640x480 virtual

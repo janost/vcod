@@ -287,7 +287,7 @@ pub fn build(
                     style: 3,
                     snap: false,
                 };
-                font::layout_styled(f, &s, x, y, px * k, rgba, style, k, &mut out);
+                font::layout(f, &s, [x, y], px * k, None, rgba, style, k, &mut out);
             }
             6 | 11 | 12 => {
                 let Some(name) = material_of(e.material) else {

@@ -434,7 +434,7 @@ fn cod4_live_rcon_status_from_a_joined_client() {
             class: None,
         };
         let mut s = Cod4Session::connect(addr, Connect::new("admin", join)).unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut rcon = Cod4Rcon::default();
         let t0 = clk_now();
         let mut answers = Vec::new();
