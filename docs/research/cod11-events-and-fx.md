@@ -725,7 +725,8 @@ vcod differs from retail here:
     lerp (0x3002f840), so the entity `vmMain` 12 frames the bolt with is
     the playerstate's.
   - vcod builds that body from the playerstate (`play::seat::own_body`,
-    under `play::seat::adds_view_body`), poses it in `build_instances`
+    under `play::seat::adds_view_body`), steps it in `build_instances`,
+    poses it when a tag is read (`cod11-client-perf.md` 7)
     and keeps it out of the draw list, the muzzles, the shadows and the
     entity positions. A free spectator's frame carries neither bit, so an
     effect on it plays nothing.
@@ -1028,7 +1029,18 @@ Trigger: `CG_FireWeapon` sets `cent->[0x1e4] = 1`; `CG_AddPlayerWeapon`
 tag name from the array at `0x3007486c`: `tag_flash`, `tag_flash_2`,
 `tag_flash_11`, `tag_flash_22` (indexed by barrel, for the quadbarrel events).
 For `ET_TURRET` (`es.eType == 11`) `CG_FireWeapon` calls `CG_MuzzleFlash`
-directly.
+directly, on 1.1 with 0 for first person (`xor edx,edx`, 0x30038bfe), so a
+mounted gun flashes its world effect for its gunner too. VERIFIED (the
+instructions).
+
+UO's `CG_FireWeapon` compares the gun's number with `cg.snap`'s
+`viewlocked_entNum` (0x30047e1d..0x30047e28) and hands `CG_MuzzleFlash`
+(0x30045c10) the result: the gun the view rides flashes its
+`viewFlashEffect`, or the world one when the file names none (0x30045c2d).
+VERIFIED (the instructions; and pictures, a gunner's own MG42). A vehicle
+takes the view effect on its secondary gun when the view sits in seat 2
+(0x30047e8e..0x30047eb2). VERIFIED (the instructions). vcod:
+`ResolveCtx::view_flash`; a vehicle's gun flashes the world effect always.
 
 ### 5c. Script effects: configstrings
 

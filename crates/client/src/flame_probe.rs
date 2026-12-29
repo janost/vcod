@@ -16,6 +16,7 @@ use vcod_common::weapon::WeaponDef;
 
 use crate::entities::{EntityScene, SnapView, build_instances};
 use crate::fx::flame::{ChunkWorld, FlameSystem, Victim, nozzles};
+use crate::fx::sim::TagPose;
 use crate::renderer::Renderer;
 
 /// A standing body's view height: the victim's eye, and with no renderer the
@@ -95,7 +96,7 @@ impl FlameProbe {
             (Some((r, scene)), Some(fs)) => {
                 let view = || SnapView { snap, own: None };
                 let t = snap.server_time.raw();
-                let built = build_instances(
+                let mut built = build_instances(
                     scene,
                     (view(), view(), 1.0),
                     t,
@@ -108,6 +109,8 @@ impl FlameProbe {
                     r,
                     p,
                 );
+                let needed = std::collections::HashSet::new();
+                scene.finish_bodies(fs, p, (snap, own), None, &needed, &mut built);
                 built.muzzles
             }
             _ => eye_muzzles(p, snap),
@@ -195,7 +198,7 @@ impl FlameProbe {
 
 /// Every entity's nozzle at its eye along its view, for a run with no
 /// adapter to pose `tag_flash` on.
-fn eye_muzzles(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (Vec3, Vec3)> {
+fn eye_muzzles(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, TagPose> {
     let mut muzzles = HashMap::new();
     for (&num, ent) in &snap.entities {
         let [pitch, yaw, _] = ent.angles(p).map(f32::to_radians);
@@ -205,7 +208,7 @@ fn eye_muzzles(p: &Cod1Wire, snap: &Snapshot) -> HashMap<u32, (Vec3, Vec3)> {
             -pitch.sin(),
         );
         let eye = Vec3::from(ent.origin(p)) + Vec3::Z * EYE;
-        muzzles.insert(num, (eye + dir * NOZZLE, dir));
+        muzzles.insert(num, TagPose::along(eye + dir * NOZZLE, dir));
     }
     muzzles
 }

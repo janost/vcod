@@ -101,10 +101,11 @@ pub(super) struct WorldGpu {
     /// The dlight pass's stages and, per parent batch, its entries there.
     pub(super) dlight_batches: Vec<DlightBatch>,
     pub(super) dlights_of_batch: Vec<Vec<u32>>,
-    /// The soups whose batch takes dlights, ascending: the frame's lit
-    /// soups come from these, not from every soup (cod4-client-perf.md 49).
+    /// The soups whose batch takes dynamic lights ([`Self::takes_lights`]), ascending: the frame's
+    /// lit soups come from these, not from every soup (cod4-client-perf.md 49).
     pub(super) dlight_soups: Vec<u32>,
-    /// This frame's per-light ranges, indices into `dlight_index_buf`.
+    /// This frame's ranges per light, on CoD2 and CoD4 of all its lights together, indices into
+    /// `dlight_index_buf`.
     pub(super) dlight_runs: Vec<DlightRun>,
     pub(super) dlight_indices: Vec<u32>,
     pub(super) dlight_index_buf: wgpu::Buffer,
@@ -140,6 +141,19 @@ pub(super) struct MovedRecords {
 }
 
 impl WorldGpu {
+    /// Whether a light draws over `batch`: in CoD1's dlight pass, or in the point lights' pass of
+    /// CoD2 and CoD4 ([`Renderer::encode_points`]).
+    pub(super) fn takes_lights(&self, batch: u32) -> bool {
+        let takes = |c2: &cod2::Cod2World, sb: u32| {
+            let lit = self.stage_batches[sb as usize].cod2;
+            lit.is_some_and(|l| c2.points_pipeline(&l).is_some())
+        };
+        !self.dlights_of_batch[batch as usize].is_empty()
+            || (self.cod2.as_ref()).is_some_and(|c2| {
+                (self.stages_of_batch[batch as usize].iter()).any(|&sb| takes(c2, sb))
+            })
+    }
+
     /// The `world_records` row of lit stage batch `sb` drawn in world set
     /// `set` ([`Renderer::world_sets`]): its own row in the world's set, its
     /// moved model's copy in a moved one's.
@@ -968,23 +982,23 @@ impl Renderer {
                 (!sh.stages.is_empty()).then_some((sh, first))
             })
             .collect();
-        // The dlight pass's stages (shader doc 3): each scripted material's own, the
+        // The dlight pass's stages (shader doc 3): each scripted or typed material's own, the
         // implicit surfaces' copy, that alpha-tested, and `dlightshader`.
         let blob = self.shader_lib.get("dlightshader");
         let mut dl_shaders: Vec<Material> = Vec::new();
         let mut dl_of_material: HashMap<u16, Vec<u32>> = HashMap::new();
         for (mi, mat) in bsp.materials.iter().enumerate() {
-            let Some(sh) = self.shader_lib.get(&mat.name) else {
-                continue;
+            let shaders = match self.shader_lib.get(&mat.name) {
+                Some(sh) if sh.stages.is_empty() => continue,
+                Some(sh) => dlight::stage_shaders(sh, blob),
+                None => match world_type(fs, &mat.name) {
+                    Some(sh) => dlight::stage_shaders(&Material::from_shader(&sh), blob),
+                    None => continue,
+                },
             };
-            if sh.stages.is_empty() {
-                continue;
-            }
-            for syn in dlight::stage_shaders(sh, blob) {
-                dl_shaders.push(syn);
-                let i = dl_shaders.len() as u32 - 1;
-                dl_of_material.entry(mi as u16).or_default().push(i);
-            }
+            let first = dl_shaders.len() as u32;
+            dl_shaders.extend(shaders);
+            dl_of_material.insert(mi as u16, (first..dl_shaders.len() as u32).collect());
         }
         let implicit_copy = |alpha_func| Stage {
             bundles: [ImageRef::White, ImageRef::Path(DLIGHT_IMAGE.into())]
@@ -1366,18 +1380,28 @@ impl Renderer {
                 (Pass::Overlay, _) => 1,
                 _ => continue,
             };
-            let Some((blend, di)) = dl_implicit[which] else {
-                continue;
+            // a `<type>@<image>` surface lights by its template (0x4fc748)
+            let typed = dl_of_material.get(&batch.material).filter(|_| sh.is_none());
+            let list: Vec<_> = match typed {
+                Some(list) => (list.iter())
+                    .filter_map(|&di| {
+                        let st = &dl_shaders[di as usize].stages[0];
+                        Some((DlightBlend::of(st)?, di))
+                    })
+                    .collect(),
+                None => dl_implicit[which].into_iter().collect(),
             };
-            dlights_of_batch[bi].push(dlight_batches.len() as u32);
-            dlight_batches.push(DlightBatch {
-                blend,
-                two_sided: false,
-                bias: call.pass == Pass::Overlay,
-                slot: dl_first_slot + di,
-                mat: AnimFrames::static_(bind_groups[call.bind_group].clone()),
-                stage: AnimFrames::static_(implicit_stage_bg.groups[0].clone()),
-            });
+            for (blend, di) in list {
+                dlights_of_batch[bi].push(dlight_batches.len() as u32);
+                dlight_batches.push(DlightBatch {
+                    blend,
+                    two_sided: false,
+                    bias: call.pass == Pass::Overlay,
+                    slot: dl_first_slot + di,
+                    mat: AnimFrames::static_(bind_groups[call.bind_group].clone()),
+                    stage: AnimFrames::static_(implicit_stage_bg.groups[0].clone()),
+                });
+            }
         }
         self.shader_dropped = dropped_stages;
 
@@ -1793,12 +1817,6 @@ impl Renderer {
         animated.reverse();
         animated.retain(|(_, _, slot)| written.insert(*slot));
         animated.reverse();
-        let dlight_soups = (0..soup_ranges.len() as u32)
-            .filter(|&si| {
-                soup_ranges[si as usize]
-                    .is_some_and(|r| !dlights_of_batch[r.batch as usize].is_empty())
-            })
-            .collect();
         let model_soups: Vec<std::ops::Range<usize>> = bsp
             .models
             .iter()
@@ -1820,7 +1838,7 @@ impl Renderer {
             &mut self.tables.world_records,
         );
         self.tables.reserve_world(device);
-        self.world = Some(WorldGpu {
+        let mut world = WorldGpu {
             sun_casters,
             vertex_buf,
             cod2: cod2_world,
@@ -1892,7 +1910,7 @@ impl Renderer {
             moved_draws: Vec::new(),
             s_axis_buf,
             soup_bounds: dlight::soup_bounds(bsp),
-            dlight_soups,
+            dlight_soups: Vec::new(),
             dlight_batches,
             dlights_of_batch,
             dlight_runs: Vec::new(),
@@ -1904,7 +1922,13 @@ impl Renderer {
                 mapped_at_creation: false,
             }),
             shadow_casters: None,
-        });
+        };
+        world.dlight_soups = (0..world.soup_ranges.len() as u32)
+            .filter(|&si| {
+                world.soup_ranges[si as usize].is_some_and(|r| world.takes_lights(r.batch))
+            })
+            .collect();
+        self.world = Some(world);
         self.fit_dynamic_shadows();
         self.dynamic.materials.set_shader_list(shader_list);
         // the materials were dropped with the old map
@@ -2085,9 +2109,24 @@ pub(super) fn world_type_draws_opaque(fs: &dyn AssetSource, name: &str) -> bool 
         .is_some_and(|file| stype_draws_opaque(&file.text()))
 }
 
-/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their `.stype`,
-/// `$texturename` bound to the image, as retail builds it (0x4fc748): those that blend, alpha-test or
-/// are overlays. With more samples than one the last two keep the world pass's cut and coverage.
+/// A `<type>@<image>` world material's `.stype`, `$texturename` bound to the image, as retail
+/// builds it (0x4fc748).
+fn world_type(fs: &dyn AssetSource, name: &str) -> Option<Shader> {
+    let kind = crate::entity_material::skin_type(name)?;
+    let file = fs
+        .load::<RawFile>(&format!("shadertypes/world/{kind}.stype"))
+        .ok()?;
+    let sh = crate::entity_material::from_stype(
+        name,
+        &file.text(),
+        &mut vcod_common::shader::WarnSet::new(),
+    )?;
+    Some(crate::entity_material::bind_texture_name(sh, name))
+}
+
+/// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
+/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the last
+/// two keep the world pass's cut and coverage.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2100,23 +2139,13 @@ pub(super) fn templated_world_types(
         .filter(|m| seen.insert(m.name.to_ascii_lowercase()))
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
-            let kind = crate::entity_material::skin_type(&m.name)?;
-            let file = fs
-                .load::<RawFile>(&format!("shadertypes/world/{kind}.stype"))
-                .ok()?;
-            let sh = crate::entity_material::from_stype(
-                &m.name,
-                &file.text(),
-                &mut vcod_common::shader::WarnSet::new(),
-            )?;
+            let sh = world_type(fs, &m.name)?;
             let (overlay, st) = (mesh::is_overlay(m), &sh.stages[0]);
             let own = match samples {
                 1 => overlay || st.blend.is_some() || st.alpha_func.is_some(),
                 _ => !overlay && st.blend.is_some(),
             };
-            own.then(|| {
-                Material::from_shader(&crate::entity_material::bind_texture_name(sh, &m.name))
-            })
+            own.then(|| Material::from_shader(&sh))
         })
         .collect()
 }

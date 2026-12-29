@@ -33,7 +33,7 @@ use crate::audio::handle::{Handle, start_sound};
 use crate::audio::spatial::{Listener, amplitude_db};
 use crate::audio::voices::{Admitted, ENDLESS_MS, NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
-use crate::fx::sim::{FxSound, Rng};
+use crate::fx::sim::{FxSound, Rng, TagPose};
 use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{EF_NODRAW, ET_MISSILE};
@@ -922,7 +922,7 @@ impl AudioSystem {
         fs: &dyn AssetSource,
         ev: &GameEvent,
         (configstrings, weapons): (&[String], &[Option<WeaponDef>]),
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
         shot_fallbacks: &HashMap<u32, Vec3>,
     ) {
         self.start_fire_loop(ev, weapons);
@@ -971,16 +971,24 @@ impl AudioSystem {
         &self,
         ent: u32,
         entity_pos: &HashMap<u32, Vec3>,
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
     ) -> Source {
-        if let Some(&(pos, _)) = muzzles.get(&ent) {
-            return Source::Tag { num: ent, pos };
+        if let Some(tag) = muzzles.get(&ent) {
+            return Source::Tag {
+                num: ent,
+                pos: tag.origin,
+            };
         }
         let pos = match ent {
             e if e == self.ps_entity => self.listener.pos,
             e => entity_pos.get(&e).copied().unwrap_or(self.listener.pos),
         };
         Source::Entity { num: ent, pos }
+    }
+
+    /// The bodies with a fire loop, whose `muzzles` [`Self::step_fire_loops`] reads.
+    pub fn fire_loop_bodies(&self) -> impl Iterator<Item = u32> {
+        self.fire_loops.keys().copied()
     }
 
     /// Runs the fire loops `ms` on (`cg.frametime`): each keeps its loop
@@ -992,7 +1000,7 @@ impl AudioSystem {
         weapons: &[Option<WeaponDef>],
         ms: f32,
         entity_pos: &HashMap<u32, Vec3>,
-        muzzles: &HashMap<u32, (Vec3, Vec3)>,
+        muzzles: &HashMap<u32, TagPose>,
     ) {
         let ents: Vec<u32> = self.fire_loops.keys().copied().collect();
         for ent in ents {
@@ -1495,9 +1503,12 @@ impl AudioSystem {
             // The bank already counted and warned about the failure.
             return None;
         }
+        // At its pitch: the samples over the rate just set (1.1 0x44cb90, CoD2 Mac 0x57806).
         let duration_ms = static_data
             .as_ref()
-            .map(|d| u32::try_from(d.duration().as_millis()).unwrap_or(ENDLESS_MS))
+            .map(|d| d.duration().as_secs_f64() / handle::playback_rate(pitch))
+            .and_then(|s| Duration::try_from_secs_f64(s).ok())
+            .and_then(|d| u32::try_from(d.as_millis()).ok())
             .unwrap_or(ENDLESS_MS);
         let (id, replaced, stolen) = match self.table.add(
             NewVoice {
@@ -3517,7 +3528,7 @@ mod tests {
         assert!(a.fire_loops.is_empty());
         // The loop starts at the body's `tag_flash`, else where it stands.
         let flash = Vec3::new(40.0, 10.0, 50.0);
-        let muzzles = HashMap::from([(3, (flash, Vec3::X))]);
+        let muzzles = HashMap::from([(3, TagPose::along(flash, Vec3::X))]);
         let at = HashMap::from([(3, Vec3::new(0.0, 0.0, 0.0)), (6, Vec3::ONE)]);
         assert_eq!(
             a.fire_loop_source(3, &at, &muzzles),
@@ -3929,9 +3940,11 @@ mod tests {
     fn cod2_rows_queue_their_subtitles() {
         let mut fs = Pk3Fs::empty();
         fs.overlay("sound/vo/a.wav", silent_wav(64));
-        let csv = "name,file,subtitle,channel\n\
-                   vo_a,vo/a.wav,SUBTITLE_VO_A,local\n\
-                   vo_b,vo/a.wav,,local\n";
+        fs.overlay("sound/vo/c.wav", silent_wav(22050));
+        let csv = "name,file,subtitle,channel,pitch_min,pitch_max\n\
+                   vo_a,vo/a.wav,SUBTITLE_VO_A,local,,\n\
+                   vo_b,vo/a.wav,,local,,\n\
+                   vo_c,vo/c.wav,SUBTITLE_VO_C,local,0.25,0.25\n";
         let mut a = cod2_silent(csv);
         let cue = |alias: &str| Cue::new(alias, Source::Point(Vec3::ZERO));
         assert!(a.play(&fs, cue("vo_a")).is_some());
@@ -3941,5 +3954,9 @@ mod tests {
             [("SUBTITLE_VO_A".to_string(), SUBTITLE_MIN_MS)]
         );
         assert!(a.take_subtitles().is_empty());
+        // A second of sound, four at its pitch.
+        a.play(&fs, cue("vo_c"));
+        let ms = a.take_subtitles()[0].1;
+        assert!((3900..=4000).contains(&ms), "{ms}");
     }
 }

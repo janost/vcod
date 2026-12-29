@@ -260,6 +260,8 @@ pub(crate) enum StageImage {
 pub(crate) struct EntStageDraw {
     /// Into `EntityMaterials::pipelines`.
     pub(crate) pipeline: usize,
+    /// There too, what adds the frame's point lights over it.
+    pub(crate) points: Option<usize>,
     pub(crate) image: StageImage,
     /// Its row in `Tables::stages`.
     pub(crate) slot: u32,
@@ -339,33 +341,54 @@ impl EntSkin {
 /// texels serve as detail too: detail.rgb - 0.5 adds nothing.
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// Blend pair, depth write, depth test and whether the draw culls back faces.
-pub(crate) type EntPipelineKey = (Option<(BlendFactor, BlendFactor)>, bool, DepthFunc, bool);
+/// Blend pair, depth write, depth test, whether the draw culls back faces, and whether it adds the
+/// frame's point lights (`fs_points`).
+pub(crate) type EntPipelineKey = (
+    Option<(BlendFactor, BlendFactor)>,
+    bool,
+    DepthFunc,
+    bool,
+    bool,
+);
 
 /// Stage `i` of `sh`'s pipeline key, as [`EntityMaterials::skin`] builds
 /// its pipeline and [`EntityMaterials::skin_pipeline_keys`] prewarms it.
 pub(crate) fn stage_key(sh: &Material, i: usize) -> EntPipelineKey {
     let st = &sh.stages[i];
     let depth_write = sh.classify_stage(i).is_some_and(|c| c.depth_write);
-    (st.blend, depth_write, st.depth_func, entity_cull(sh))
+    (st.blend, depth_write, st.depth_func, entity_cull(sh), false)
+}
+
+/// The key that adds the point lights over a CoD4 lit material's stage
+/// (`renderer::cod2::COD4_POINTS_BLEND`).
+fn points_key(sh: &Material) -> Option<EntPipelineKey> {
+    let st = sh.stages.first().filter(|_| lights_cod4_grid(sh))?;
+    let under = (BlendFactor::OneMinusDstAlpha, BlendFactor::One);
+    let depth = match st.blend {
+        Some(_) => DepthFunc::LessEqual,
+        None => DepthFunc::Equal,
+    };
+    Some((Some(under), false, depth, entity_cull(sh), true))
 }
 
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
 /// first models, so a later level's new model builds none in play
 /// (cod2-client-perf.md, "The sd level's first frame").
 pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
-    (None, true, DepthFunc::LessEqual, true),
-    (None, true, DepthFunc::LessEqual, false),
+    (None, true, DepthFunc::LessEqual, true, false),
+    (None, true, DepthFunc::LessEqual, false, false),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
         false,
         DepthFunc::LessEqual,
         true,
+        false,
     ),
     (
         Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha)),
         false,
         DepthFunc::LessEqual,
+        false,
         false,
     ),
     (
@@ -373,18 +396,21 @@ pub(crate) const COD2_MODEL_PIPELINES: [EntPipelineKey; 7] = [
         false,
         DepthFunc::LessEqual,
         true,
+        false,
     ),
     (
         Some((BlendFactor::Zero, BlendFactor::SrcColor)),
         false,
         DepthFunc::LessEqual,
         true,
+        false,
     ),
     (
         Some((BlendFactor::One, BlendFactor::One)),
         false,
         DepthFunc::LessEqual,
         true,
+        false,
     ),
 ];
 
@@ -520,7 +546,7 @@ impl EntityMaterials {
                     &passes,
                     target,
                     EntPass::World,
-                    &(b, w, d, cull),
+                    &(b, w, d, cull, false),
                     color,
                 )
             })
@@ -547,7 +573,7 @@ impl EntityMaterials {
             textures,
         };
         // pipeline 0 is opaque, the implicit skin's
-        materials.pipeline(device, (None, true, DepthFunc::LessEqual, false));
+        materials.pipeline(device, (None, true, DepthFunc::LessEqual, false, false));
         materials
     }
 
@@ -638,6 +664,7 @@ impl EntityMaterials {
         {
             let sh = load(fs, lib, skin, &mut self.warns);
             keys.extend((0..sh.stages.len()).map(|i| stage_key(&sh, i)));
+            keys.extend(points_key(&sh));
             self.loaded.insert(skin.clone(), sh);
         }
         keys
@@ -674,14 +701,11 @@ fn ent_pipeline(
     key: &EntPipelineKey,
     color: bool,
 ) -> wgpu::RenderPipeline {
-    ent_pipeline_to(
-        device,
-        passes,
-        (format, samples, "fs_main"),
-        pass,
-        key,
-        color,
-    )
+    let entry = match key.4 {
+        true => "fs_points",
+        false => "fs_main",
+    };
+    ent_pipeline_to(device, passes, (format, samples, entry), pass, key, color)
 }
 
 /// The prepass's `floatZ` pipeline (`fs_floatz`, cod4-client-perf.md 35), into
@@ -692,7 +716,7 @@ fn ent_floatz_pipeline(
     samples: u32,
     cull: bool,
 ) -> wgpu::RenderPipeline {
-    let key = (None, true, DepthFunc::LessEqual, cull);
+    let key = (None, true, DepthFunc::LessEqual, cull, false);
     let target = (crate::soft_particles::LINZ_FORMAT, samples, "fs_floatz");
     ent_pipeline_to(device, passes, target, EntPass::World, &key, true)
 }
@@ -708,11 +732,18 @@ fn ent_pipeline_to(
     color: bool,
 ) -> wgpu::RenderPipeline {
     let floatz = entry == "fs_floatz";
-    let constants = [
+    let (blend, depth_write, depth_func, cull, points) = key;
+    let planes = [
         ("FLOATZ_NEAR", f64::from(crate::camera::Z_NEAR)),
         ("FLOATZ_FAR", f64::from(crate::camera::Z_FAR)),
     ];
-    let (blend, depth_write, depth_func, cull) = key;
+    let blended = f64::from(u8::from(*depth_func == DepthFunc::LessEqual));
+    let layer = [("POINTS_BLENDED", blended)];
+    let constants: &[(&str, f64)] = match (floatz, points) {
+        (true, _) => &planes,
+        (_, true) => &layer,
+        _ => &[],
+    };
     let blend_state = blend.as_ref().map(|(src, dst)| {
         let c = wgpu::BlendComponent {
             src_factor: wgpu_blend_factor(src),
@@ -748,7 +779,7 @@ fn ent_pipeline_to(
             module: &ps.shader,
             entry_point: Some(entry),
             compilation_options: wgpu::PipelineCompilationOptions {
-                constants: if floatz { &constants } else { &[] },
+                constants,
                 ..Default::default()
             },
             targets: &targets,
@@ -907,6 +938,8 @@ impl EntityMaterials {
             let key = stage_key(&sh, i);
             let depth_write = key.1;
             let pipeline = self.pipeline(device, key);
+            let points = points_key(&sh).filter(|_| i == 0);
+            let points = points.map(|key| self.pipeline(device, key));
             let prepass = i == 0
                 && st.blend.is_none()
                 && depth_write
@@ -917,6 +950,7 @@ impl EntityMaterials {
                 && stage_params(&sh, i, 0.0).is_none_or(|p| p.deform_kinds == [0; 4]);
             stages.push(EntStageDraw {
                 pipeline,
+                points,
                 image,
                 slot,
                 prepass,
@@ -929,6 +963,7 @@ impl EntityMaterials {
         if fallback {
             stages.push(EntStageDraw {
                 pipeline: 0,
+                points: None,
                 image: StageImage::Skin,
                 slot: 0,
                 prepass: true,

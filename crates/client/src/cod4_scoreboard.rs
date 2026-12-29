@@ -38,6 +38,8 @@ pub(crate) struct Inputs<'a> {
     pub(crate) grid_width: f32,
     pub(crate) fade: f32,
     pub(crate) host_name: String,
+    /// The server's `ip:port`, else `CGAME_LISTENSERVER`'s text.
+    pub(crate) address: String,
     /// Configstring `i`.
     pub(crate) configstring: &'a dyn Fn(u16) -> String,
     pub(crate) dvar: &'a dyn Fn(&str) -> Option<String>,
@@ -338,14 +340,14 @@ impl Canvas<'_, '_> {
 }
 
 /// `CG_DrawScoreboard_ScoresList` (`iw3mp.exe` 0x4496d0, cod4-hud.md 7 and 7.1) from line `i.top`,
-/// at least 1. An empty `b` draws the host name alone.
+/// at least 1. An empty `b` draws the server's line alone.
 pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     let frame = Frame::new(i.grid_width);
     let mut c = Canvas {
         i,
         pieces: Vec::new(),
     };
-    host_name(&mut c, &frame);
+    server_line(&mut c, &frame);
     if i.scores.rows.is_empty() {
         return Board {
             pieces: c.pieces,
@@ -376,10 +378,13 @@ pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     }
 }
 
-/// Its scale steps down by 0.01 (to no less than 0.075) until it fits the backdrop less 14.
-fn host_name(c: &mut Canvas, frame: &Frame) {
-    let name = c.i.host_name.as_str();
-    let fits = |c: &Canvas, s: f32| c.measure(name, s) + 4.0 <= sb::WIDTH - 14.0;
+/// The server's name at the left and its address at the right (`iw3mp.exe` 0x447ca0). Their scale
+/// steps down by 0.01 (to no less than 0.075) until both fit the backdrop less 14.
+fn server_line(c: &mut Canvas, frame: &Frame) {
+    let (name, address) = (c.i.host_name.as_str(), c.i.address.as_str());
+    let width = |c: &Canvas, t: &str, s: f32| c.measure(t, s).trunc();
+    let fits =
+        |c: &Canvas, s: f32| width(c, name, s) + width(c, address, s) + 4.0 <= sb::WIDTH - 14.0;
     let mut scale = sb::LIST_SCALE;
     while scale > 0.075 && !fits(c, scale) {
         scale -= 0.01;
@@ -387,6 +392,8 @@ fn host_name(c: &mut Canvas, frame: &Frame) {
     let y = frame.top + sb::HEIGHT - 5.0 - (14.0 - height(scale)) * 0.5;
     let white = c.white();
     c.text(name, [frame.list_x(), y], scale, white);
+    let right = frame.left + sb::WIDTH - 9.0 - 4.0;
+    c.text(address, [right - width(c, address, scale), y], scale, white);
 }
 
 /// Each centred in its column at 0.85 of `cg_scoreboardHeaderFontScale`.
@@ -785,6 +792,7 @@ pub(crate) mod tests {
             grid_width: 853.333,
             fade: 0.75,
             host_name: "^1vcod ^7test server with a rather long host name here".into(),
+            address: "192.168.100.100:28960".into(),
             configstring: &configstring,
             dvar: &dvar,
             localize: &localize,
@@ -886,7 +894,36 @@ pub(crate) mod tests {
         assert!(has("hud_status_dead") && has("rank_5_2") && has("voice_on"));
         assert!(!has("black"), "no scroll bar");
         let (_, _, empty) = board(&Scores::default(), Vec::new(), 0, 1, false);
-        assert_eq!(empty.pieces.len(), 1, "the host name alone");
+        assert_eq!(empty.pieces.len(), 2, "the server's name and address");
+        let [
+            Piece::Text {
+                text, x, y, scale, ..
+            },
+            Piece::Text {
+                text: address,
+                x: right,
+                y: line,
+                scale: same,
+                ..
+            },
+        ] = &empty.pieces[..]
+        else {
+            panic!("{:?}", empty.pieces);
+        };
+        let width = |t: &str| width(&font(), t, *scale).trunc();
+        assert_eq!(
+            (address.as_str(), line, same),
+            ("192.168.100.100:28960", y, scale)
+        );
+        assert!(
+            *scale < sb::LIST_SCALE && x + width(text) + 4.0 <= *right,
+            "{x} {right}"
+        );
+        let list = (853.333 - sb::WIDTH) / 2.0 + 9.0;
+        assert_eq!(
+            (*x, right + width(address)),
+            (list, list + sb::WIDTH - 22.0)
+        );
     }
 
     /// cod4-hud.md 7.1.

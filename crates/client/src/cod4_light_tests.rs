@@ -275,6 +275,7 @@ pub(crate) fn harness_wgsl(fs: &str) -> String {
             include_str!("cod2_model.wgsl"),
             include_str!("cod2_point.wgsl"),
             // no shadow map bound: the baked visibility
+            "fn frame_point(i: i32) -> PointLight { return PointLight(vec4(0.0), vec4(0.0)); }\n",
             "fn cod4_sun_visibility(p: vec3<f32>, baked: f32) -> f32 { return baked; }\n",
             "fn cod4_spot_visibility(p: vec3<f32>, l: vec3<f32>, baked: f32) -> f32 { return baked; }\n"
         ),
@@ -522,7 +523,7 @@ let b = cross(n, t);
 let flags = select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
 let eye = vec3<f32>(0.0, -200.0, 0.0);
 frag_light_set = half;
-let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, 1.0, eye, eye);
+let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, eye, eye);
 if (r >= 0.9) {
     return vec4<f32>(0.0, 0.0, 0.0, 1.0);
 }

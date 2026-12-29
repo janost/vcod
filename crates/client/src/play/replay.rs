@@ -14,7 +14,7 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::net::events::{EventTracker, GameEvent};
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
-use vcod_common::net::snapshot::Snapshot;
+use vcod_common::net::snapshot::{Snapshot, ViewOwner};
 use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
@@ -27,6 +27,7 @@ use super::events::{self, PredictedEvents, SnapshotEvents};
 use super::predict::{Predictor, solid_bodies};
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
+use crate::fx::sim::TagPose;
 use crate::hud::player::{DamageFeedback, DamageIndicators};
 use crate::turret::{self, MsvcRand, TurretEye, UoArcs};
 
@@ -146,16 +147,14 @@ impl<'a> Client<'a> {
             self.tally.kicks += events::view_kicks(&evs, ps_client);
         }
         // Every body has a muzzle: the model pass poses them all.
-        let mut muzzles: HashMap<u32, (Vec3, Vec3)> = newest
-            .entities
-            .keys()
-            .map(|&n| (n, (Vec3::ZERO, Vec3::X)))
-            .collect();
-        muzzles.insert(u32::MAX, (Vec3::ZERO, Vec3::X));
+        let muzzle = TagPose::along(Vec3::ZERO, Vec3::X);
+        let mut muzzles: HashMap<u32, TagPose> =
+            newest.entities.keys().map(|&n| (n, muzzle)).collect();
+        muzzles.insert(u32::MAX, muzzle);
         let ctx = ResolveCtx {
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            view_flash: Some(self.weapons),
+            view_flash: Some(u32::MAX),
             view_body: registry::view_body(newest.ps.field_i32(p, "pm_flags"), ps_client),
             blood: true,
             brass: &HashMap::new(),
@@ -419,12 +418,12 @@ fn new_slots(p: &Cod1Wire, prev: i32, cur: i32, slot: impl Fn(String) -> i32) ->
 
 /// A committed snapshot capture played frame by frame with no prediction: a follower's view, or a
 /// seated body's own ring as a prediction miss plays it. Checks the fire events played against the
-/// rings' own count.
+/// rings' own count, less what a new followed player's ring comes with.
 fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]) -> Tally {
     let gs = vcod_common::testing::fixture_gamestate(p, &format!("net/gamestate{tag}.bin"));
     let mut client = Client::new(p, gs.client_num, weapons, &gs.configstrings);
     let (mut fires, mut kicks) = (0, 0);
-    let mut ps_seq = None;
+    let mut ps_prev = None;
     let (mut hits, mut last_event) = (0, None);
     let mut seqs: HashMap<u32, i32> = HashMap::new();
     for f in vcod_common::testing::fixture_frames(
@@ -437,8 +436,10 @@ fn replay_capture(p: &'static Cod1Wire, tag: &str, weapons: &[Option<WeaponDef>]
         if last_event.replace(event).is_some_and(|e| e != event) {
             hits += usize::from(s.ps.field_i32(p, "damageCount") != 0);
         }
-        let cur = s.ps.field_i32(p, "eventSequence");
-        if let Some(prev) = ps_seq.replace(cur) {
+        let (owner, cur) = (ViewOwner::of(p, s), s.ps.field_i32(p, "eventSequence"));
+        if let Some((was, prev)) = ps_prev.replace((owner, cur))
+            && !owner.starts_over(was)
+        {
             for e in new_slots(p, prev, cur, |n| s.ps.field_i32(p, &n)) {
                 kicks += super::recoil::fire_calls(e);
                 fires += usize::from(cues::fires_weapon(e));

@@ -100,8 +100,6 @@ pub struct PlayerView<'a> {
     pub cursor_hint: i32,
     /// Signed; below 0 is none.
     pub cursor_hint_string: i32,
-    /// `stats[5]`, the server's spawn counter; a new value is a respawn.
-    pub spawn_count: i32,
     /// `pm_flags` 0x8000, the server refusing a dive to prone.
     pub prone_blocked: bool,
     /// `cg_weaponSelect`, and the predicted playerstate's `weaponslots` and
@@ -188,7 +186,7 @@ impl PlayerHud {
 
         // `cg_drawStatus` gates the `hud.menu` pass and every owner draw (0x30026bb0),
         // `cg_drawCrosshair` only the reticles. The name's stamp is set outside the draw.
-        let name_alpha = self.weapon_name.step((p.client_num, p.spawn_count), now);
+        let name_alpha = self.weapon_name.step(now);
         let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
         if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
             if f.draw.crosshair && p.alive {
@@ -579,11 +577,10 @@ impl ProneBlocked {
 }
 
 /// The weapon name's stamp (0x3020c920): set by a respawn, a new followed
-/// client and every weapon-select bind; the name shows for 1.8 s from it.
+/// client and every weapon select; the name shows for 1.8 s from it.
 #[derive(Default)]
 pub struct WeaponNameFade {
     stamp: Option<i32>,
-    spawn: Option<(i32, i32)>,
     selected: bool,
     /// The clock of the last [`WeaponNameFade::step`], the HUD's (snapshot
     /// server time), which the stamp is on.
@@ -591,8 +588,7 @@ pub struct WeaponNameFade {
 }
 
 impl WeaponNameFade {
-    /// A weapon-select bind or the server's `a` command; stamps at the next
-    /// [`WeaponNameFade::step`].
+    /// Stamps at the next [`WeaponNameFade::step`].
     pub fn select(&mut self) {
         self.selected = true;
     }
@@ -606,17 +602,10 @@ impl WeaponNameFade {
         stamp.is_none_or(|s| now - s >= delay_ms)
     }
 
-    /// `CG_MapRestart` sets `cg.mapRestart` (0x30207154), so the next
-    /// snapshot runs the respawn reset and its stamp whatever its spawn
-    /// count.
-    pub fn map_restart(&mut self) {
-        self.spawn = None;
-    }
-
-    /// The name's alpha this frame for the drawn `(clientNum, stats[5])`.
-    pub fn step(&mut self, spawn: (i32, i32), now: i32) -> Option<f32> {
+    /// The name's alpha this frame.
+    pub fn step(&mut self, now: i32) -> Option<f32> {
         self.now = now;
-        if self.spawn.replace(spawn) != Some(spawn) || std::mem::take(&mut self.selected) {
+        if std::mem::take(&mut self.selected) {
             self.stamp = Some(now);
         }
         fade_color_alpha(self.stamp, 1800, now)
@@ -984,8 +973,6 @@ pub fn compass_offset(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f
 pub struct HintLayout {
     pub(super) named: &'static [&'static str],
     pub(super) weapons: i32,
-    /// `hintHealth`'s number.
-    pub(super) health: i32,
 }
 
 /// 1.1's and 1.5's cursor hints: 64 weapons' icons from 10, their ammo's
@@ -1002,7 +989,6 @@ pub const HINTS_V1: HintLayout = HintLayout {
         "hintFriendly",
     ],
     weapons: 64,
-    health: 7,
 };
 
 impl HintLayout {
@@ -1052,9 +1038,8 @@ impl HintLayout {
     }
 }
 
-/// The hint icon, pulsing, and the hint string above it, key-bound
-/// (0x300229b0) and with its `[%s]` filled with the use key
-/// ([`hint_use_key`]).
+/// The hint icon and the hint string above it, key-bound (0x300229b0) and with its `[%s]` filled
+/// with the use key ([`hint_use_key`]), both steady: `configure_mp.cfg` sets `cg_cursorHints` 4.
 fn cursor_hint(
     p: &PlayerView,
     f: &HudFrame,
@@ -1073,14 +1058,13 @@ fn cursor_hint(
         HintText::Server => None,
     };
     let [x, y, w, h] = item.rect;
-    let pulse = (super::wave(f.server_time, 0.006_666_667) + 1.0) * 0.5;
     let wide = hints
         .weapon(p.cursor_hint)
         .and_then(|w| f.weapons.get(w))
         .and_then(Option::as_ref)
         .is_some_and(|d| d.wide_list_icon);
     let (qx, qw) = if wide { (x - w / 2.0, w * 2.0) } else { (x, w) };
-    out.push(v.quad(qx, y, qw, h, [1.0, 1.0, 1.0, pulse], &material));
+    out.push(v.quad(qx, y, qw, h, WHITE, &material));
 
     let s = match text {
         Some(text) => text,
@@ -1127,9 +1111,8 @@ enum HintText {
     Server,
 }
 
-/// The cgame's own sentence for a weapon, ammo or health hint (`0x300251f0`,
-/// 1.5 `0x30026560`, UO `0x300303a0`; cod11-hud-protocol.md "Cursor hint").
-/// Health prints it only while the server sends none.
+/// The cgame's own sentence for a weapon or ammo hint (`0x300251f0`, 1.5 `0x30026560`, UO
+/// `0x300303a0`; cod11-hud-protocol.md "Cursor hint"). It has one for health that never prints.
 fn hint_text(p: &PlayerView, f: &HudFrame) -> HintText {
     let uo = p.uo.is_some();
     let hints = hint_layout(p);
@@ -1169,9 +1152,6 @@ fn hint_text(p: &PlayerView, f: &HudFrame) -> HintText {
     if let Some(w) = hints.ammo(hint) {
         let text = fill_use_key(&loc("CGAME_PICKUPAMMO"), &key());
         return HintText::Text(text.replacen("%s", &name(w), 1));
-    }
-    if hint == hints.health && p.cursor_hint_string < 0 {
-        return HintText::Text(loc("CGAME_PICKUPHEALTH").replacen("%s", &key(), 1));
     }
     HintText::Server
 }
@@ -1414,7 +1394,6 @@ pub(crate) mod tests {
             alive: true,
             cursor_hint: 0,
             cursor_hint_string: -1,
-            spawn_count: 0,
             prone_blocked: false,
             selected: 0,
             slots: [0; 8],
@@ -1440,10 +1419,17 @@ pub(crate) mod tests {
         out
     }
 
+    /// The HUD of a new life, whose first frame shows the weapon's name.
+    fn spawned() -> PlayerHud {
+        let mut hud = PlayerHud::default();
+        hud.weapon_name.select();
+        hud
+    }
+
     /// A new HUD's first frame on a 640 by 480 window.
     fn drawn(p: &PlayerView, f: &HudFrame) -> Vec<HudQuad> {
         let v = Virtual::new((640.0, 480.0));
-        paint(&mut PlayerHud::default(), p, f, &v)
+        paint(&mut spawned(), p, f, &v)
     }
 
     fn close(a: f32, b: f32) -> bool {
@@ -1726,7 +1712,7 @@ pub(crate) mod tests {
 
     fn painted_in(p: &PlayerView, menu: &HudMenu, fonts: &UiFonts, v: &Virtual) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        PlayerHud::default().build(p, &at(10_000), fonts, menu, v, &mut out);
+        spawned().build(p, &at(10_000), fonts, menu, v, &mut out);
         out
     }
 
@@ -1953,15 +1939,10 @@ pub(crate) mod tests {
         assert_eq!(fade_color_alpha(Some(1_000), 1800, 2_800), None);
 
         let mut w = WeaponNameFade::default();
-        // The first playerstate is a spawn.
-        assert_eq!(w.step((0, 1), 10_000), Some(1.0));
-        assert_eq!(w.step((0, 1), 12_000), None);
+        assert_eq!(w.step(12_000), None);
         w.select();
-        assert_eq!(w.step((0, 1), 13_000), Some(1.0));
-        assert_eq!(w.step((0, 1), 15_000), None);
-        // A respawn, and a new followed client.
-        assert_eq!(w.step((0, 2), 16_000), Some(1.0));
-        assert_eq!(w.step((3, 2), 20_000), Some(1.0));
+        assert_eq!(w.step(13_000), Some(1.0));
+        assert_eq!(w.step(15_000), None);
     }
 
     /// On the HUD's own clock: gated on another one than the stamp's, the binds
@@ -1970,12 +1951,13 @@ pub(crate) mod tests {
     fn the_cycle_delay_counts_from_the_name_stamp() {
         let mut w = WeaponNameFade::default();
         assert!(w.cycle_allowed(500), "never stamped");
-        w.step((0, 1), 100_000);
+        w.select();
+        w.step(100_000);
         assert!(w.cycle_allowed(0), "a stamp on a server clock past ours");
         assert!(!w.cycle_allowed(500));
-        w.step((0, 1), 100_499);
+        w.step(100_499);
         assert!(!w.cycle_allowed(500));
-        w.step((0, 1), 100_500);
+        w.step(100_500);
         assert!(w.cycle_allowed(500));
         w.select();
         assert!(!w.cycle_allowed(500), "stamped by the pending select");
@@ -1993,7 +1975,7 @@ pub(crate) mod tests {
             ..view(&ammo, &[])
         };
         let v = Virtual::new((640.0, 480.0));
-        let mut hud = PlayerHud::default();
+        let mut hud = spawned();
         let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
         let out = paint(&mut hud, &p, &at(10_000), &v);
         let left = |t: &str| out.iter().find(|q| *q.texture == *t).map(|q| q.verts[0][0]);
@@ -2061,7 +2043,7 @@ pub(crate) mod tests {
         };
         let has = |out: &[HudQuad], t: &str| out.iter().any(|q| *q.texture == *t);
         let v = Virtual::new((640.0, 480.0));
-        let mut hud = PlayerHud::default();
+        let mut hud = spawned();
         let out = paint(&mut hud, &p, &at(10_000), &v);
         assert!(has(&out, "gfx/hud/hud@weaponnameback.tga"));
         assert!(has(&out, "gfx/hud/hud@weaponmode_full.tga"), "while fading");
@@ -2529,8 +2511,6 @@ REFERENCE FOR
 LANG_ENGLISH "for"
 REFERENCE PICKUPAMMO
 LANG_ENGLISH "Press USE [%s] to pickup the %s ammo"
-REFERENCE PICKUPHEALTH
-LANG_ENGLISH "Press USE [%s] to pickup health"
 "#,
             "english",
         );
@@ -2595,8 +2575,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             text(73 + 2, 1, full, 3),
             t("Press USE [F] to pickup the Kar98k ammo")
         );
-        assert_eq!(text(7, 1, full, -1), t("Press USE [F] to pickup health"));
-        assert_eq!(text(7, 1, full, 0), HintText::Server);
+        assert_eq!(text(7, 1, full, -1), HintText::Server, "health");
         assert_eq!(text(2, 1, full, -1), HintText::Server);
         // UO numbers its weapons from 11 and health 8, and has room in the
         // satchel slot.
@@ -2614,7 +2593,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             uo(10 + 2, [0, 1, 0, 0, 0, 0, 0, 0]),
             t("Hold USE [F] to pick up the Kar98k")
         );
-        assert_eq!(uo(8, full), t("Press USE [F] to pickup health"));
+        assert_eq!(uo(8, full), HintText::Server, "health");
         assert_eq!(uo(7, full), HintText::Server);
         assert!(free_slot(6, &full, true) && !free_slot(6, &full, false));
     }
@@ -2664,6 +2643,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             // 292 splits the edges analyze.py reads: wide from 280, narrow from 300.
             let want = if edge < 292.0 { 80.0 } else { 40.0 };
             assert_eq!((width, top), (want, 325.0), "{game} {phase}");
+            assert_eq!(icon.rgba, WHITE, "{game} {phase}");
             assert!(
                 (0.0..4.0).contains(&(edge - left)),
                 "{game} {phase}: {left} for {edge}"

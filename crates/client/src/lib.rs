@@ -652,10 +652,10 @@ impl ViewTail<'_> {
             shell.cvar_bool("cg_marks"),
         );
         let mut lights = fx.lights(cam.pos, time);
-        // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe
-        // 0x62b34d); vcod keeps the nearest, retail the most important.
+        // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe 0x62b34d)
         if let Some(limit) = shell.cvar("r_dlightLimit") {
-            lights.truncate(limit.trim().parse::<usize>().unwrap_or(4).min(4));
+            let limit = limit.trim().parse::<usize>().unwrap_or(4).min(4);
+            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit);
         }
         r.set_fx_lights(&lights);
         drop(prof);
@@ -1957,8 +1957,8 @@ fn prewarm_viewmodels(
 
 /// The muzzle of playerstate-ring fire events (`entity_num == u32::MAX`): the ridden body is never
 /// drawn, so it has no real one. 20 forward, 4 right, 3 down of the camera.
-fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> (Vec3, Vec3) {
-    (cam_pos + forward * 20.0 + right * 4.0 - up * 3.0, forward)
+fn view_muzzle(cam_pos: Vec3, forward: Vec3, right: Vec3, up: Vec3) -> fx::sim::TagPose {
+    fx::sim::TagPose::along(cam_pos + forward * 20.0 + right * 4.0 - up * 3.0, forward)
 }
 
 /// The paks `map`'s gamestate references and the client lacks, and what the player reads when no
@@ -3419,9 +3419,8 @@ impl App {
                     if let Mode::Online { input, net, .. } = &mut self.mode {
                         let names = net.configstrings().get(7).map_or("", String::as_str);
                         let index = |name: &str| {
-                            vcod_common::weapon_table::names(names)
-                                .position(|n| n.eq_ignore_ascii_case(name))
-                                .and_then(|i| u8::try_from(i + 1).ok())
+                            vcod_common::weapon_table::index_of(names, name)
+                                .and_then(|i| u8::try_from(i).ok())
                         };
                         if input.weapon_command(&arg, index)
                             && let Some(hud) = &mut self.hud
@@ -6477,9 +6476,9 @@ mod tests {
         let forward = Vec3::X;
         let right = Vec3::Y;
         let up = Vec3::Z;
-        let (pos, dir) = view_muzzle(cam_pos, forward, right, up);
-        assert_eq!(pos, Vec3::new(120.0, 204.0, 297.0));
-        assert_eq!(dir, forward);
+        let muzzle = view_muzzle(cam_pos, forward, right, up);
+        assert_eq!(muzzle.origin, Vec3::new(120.0, 204.0, 297.0));
+        assert_eq!(muzzle.axis[0], forward);
     }
 
     /// A retail config's Latin-1 `ö` survives vcod's write and read back.

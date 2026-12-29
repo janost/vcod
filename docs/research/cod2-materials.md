@@ -1024,8 +1024,8 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   technique and retail skips the draw (INFERRED, 4.1). vcod leaves those
   surfaces out of the props (`props::SkinLight::Skip`) rather than draw
   the compiled stage, the colour map added.
-- Not drawn: `CG_General`'s locked lighting origin (`eFlags` 0x400). The
-  dynamic shadow on the sun is 9.8's.
+- Not drawn: `CG_General`'s locked lighting origin (`eFlags` 0x400). A model
+  reads no dynamic shadow (9.8).
 
 ### 9.3 No overbright: framebuffer bytes are display values
 
@@ -1432,16 +1432,20 @@ The receivers and the dynamic shadow.
 - `lib/lightmap.hlsl`, `lib/lightprobe.hlsl` and `lib/lightprobe_flag.hlsl`
   multiply the sun's visibility by `tex2Dproj( dynamicShadowSampler,
   screenCoords )`; `lib/lightprobe_sm.hlsl` (static models) does not
-  (VERIFIED, the HLSL). `RB_GetTextureFromCode` (Mac 0x000f66d6) hands
-  code sampler 0x13 (`dynamicShadowSampler`, 19 in 5's default table)
-  render target 3's image under `sc_enable`, else `rgp + 0x1008`, and
-  sampler 0xc (`shadowCookieSampler`) render target 4's, the cookie
-  (VERIFIED, the decompile; that `rgp + 0x1008` is white INFERRED). So
-  a cookie takes only the sun's diffuse and specular, never the
-  lightmap's own light, and a model reads the world surface behind it on
-  screen: its own shadow on the wall behind darkens a body, a body in
-  front of a shadowed floor too (INFERRED, the depth the receivers test
-  against is the world's prepass, `r_depthPrepassModels` 0).
+  (VERIFIED, the HLSL). `RB_GetTextureFromCode` (Mac 0x000f66d6, DLL
+  0x10038df0) picks the image of code sampler 0x13 (`dynamicShadowSampler`,
+  19 in 5's default table) by the entity drawn (DLL 0x10038f03): under
+  `sc_enable`, and with a `reType` above 2 (a brush model, the world) or
+  renderFx 0x100, render target 3's image, else `rgp + 0x1008` (DLL
+  0x101d1b08). VERIFIED (both). That one is white (INFERRED). Sampler 0xc
+  (`shadowCookieSampler`) is render target 4's, the cookie (VERIFIED, the
+  decompile). So a cookie takes only the sun's diffuse and specular, never
+  the lightmap's own light, and a model (`reType` 0 to 2) reads no dynamic
+  shadow at all: neither its own nor another's darkens it.
+- VERIFIED (live, mp_toujane's armoured car at site B from above, a script
+  model with renderFx 0x40 read out of the renderer's entities at
+  0x10981bc4): `sc_enable` 0 and 1 give the same bytes at every pixel of the
+  car, while the ground beside it takes its shadow.
 
 vcod's port.
 
@@ -1456,16 +1460,15 @@ vcod's port.
   a soup no cookie reaches is not drawn, as retail's per-cookie lists
   leave it out (cod2-client-perf.md 12). It holds retail's (a fresh target
   is made white, a cleared one cleared white). `cod2_world.wgsl`'s
-  lightmapped surfaces and `dynamic_model.wgsl`'s probe-lit models take
-  the sun times it, read through the screen coordinates their vertex
-  writes, as `tex2Dproj` (cod2-client-perf.md 10).
+  lightmapped surfaces take the sun times it, read through the screen
+  coordinates their vertex writes, as `tex2Dproj` (cod2-client-perf.md 10).
+  A model takes the sun alone.
 - Measured on lavapipe against a CPU evaluation (`cod2_cookie` tests): a
   caster's texels hold its depth to a byte, each blur pass matches the
   CPU's to a byte, the dynamic shadow over two overlapping cookies to two
   bytes.
-- Not ported: the view weapon reads no dynamic shadow; non-receiving world
-  surfaces (the alpha-tested sets) do not hide a receiver behind them in
-  the dynamic shadow; the receiver surface cull and the "has receivers"
+- Not ported: non-receiving world surfaces (the alpha-tested sets) do not
+  hide a receiver behind them in the dynamic shadow; the receiver surface cull and the "has receivers"
   check (per pixel nothing outside a cookie changes anyway); the casters'
   offscreen LOD dvars (a caster draws at its drawn LOD and casts nothing
   past its last); `sc_showOverlay` and `sc_showDebug`; retail's 8-bit
@@ -1942,6 +1945,11 @@ fallback; only the visible ones log a warning (9.13). The rest:
   `CG_Missile` (0x1646da) adds a rocket's `projectileDLight` with the
   entities, an effect's `Light` element adds itself as the effects draw
   (0xab07e). VERIFIED (the decompilation).
+- `R_GetPointLightPartitions` drops the lights out of the view and would keep
+  those of the smallest distance over radius past `r_dlightLimit`, but the queue
+  never holds more than that: the first ones queued win, those out of the view
+  among them. VERIFIED (the decompilation; its other bound, 0x100, comes from
+  0xc5e5c). vcod queues the effects' nearest to the eye first.
 - The pass: `R_GetPointLightPartitions` (0xedd24) lists, for each light, every
   draw surface whose bounds lie within its radius: world, static models,
   entities and the view weapon (the table at 0x34a420 has no bounds for

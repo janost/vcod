@@ -16,7 +16,7 @@ use vcod_common::asset_source::AssetSource;
 use vcod_common::collision::MASK_PLAYERSOLID;
 use vcod_common::model::{self, Model};
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::net::flags::{EF_CROUCH, EF_DEAD, EF_PRONE, EF_TELEPORT_BIT};
+use vcod_common::net::flags::{EF_CORPSE_FRESH, EF_CROUCH, EF_DEAD, EF_PRONE, EF_TELEPORT_BIT};
 use vcod_common::net::msg::{ClientState, CsField, EntityState, EsField, PlayerState, PsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::snapshot::Snapshot;
@@ -24,7 +24,7 @@ use vcod_common::net::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::playerpose::{
     BG_SWING_SPEED, BodyAngles, BodyInput, BodySeat, BodySlope, Controllers, PoseInputs,
-    SeatWeapon, pose_player, seat_inputs,
+    SeatWeapon, pose_player_engine, seat_inputs,
 };
 use vcod_common::pmove::MoveRules;
 use vcod_common::pmove::movers::SnapshotMovers;
@@ -35,6 +35,7 @@ use vcod_common::turretpose::{
     GunnerPlacement, GunnerRule, Mount, angles_quat, place_gunner, tag_weapon_local,
 };
 use vcod_common::vehiclepose::{self, VehicleFields};
+use vcod_common::vis::Frustum;
 use vcod_common::weapon::WeaponDef;
 use vcod_common::xanim::{self, XAnim};
 
@@ -336,6 +337,7 @@ pub struct EntityScene {
     /// By tree-node name. `None` is a failed load (mods can name anims their pk3s lack).
     clips: HashMap<String, Option<Arc<XAnim>>>,
     states: HashMap<u32, EntityAnim>,
+    bodies_seen: BodiesSeen,
     /// The last `cg.snap` the pass drew from: its message number and the clients it listed.
     cg_snap: Option<(u32, Vec<u32>)>,
     /// Turret models by xmodel name. `None` is a failed load, warned once.
@@ -541,12 +543,8 @@ impl EntityScene {
         let (lp, lr) = match &d.rig {
             Rig::Player => {
                 let st = self.states.get_mut(&num)?;
-                if let Some(held) = st.held.take()
-                    && let Some(Some(anims)) = &self.anims
-                {
-                    let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
-                    st.pose = held.pose(anims, &mut self.clips, fs);
-                }
+                let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+                st.settle(&self.anims, &mut self.clips, fs);
                 let skel = &st.assembly.skeleton;
                 st.pose.bone_world(skel, bone_named(skel, name)?)
             }
@@ -592,6 +590,43 @@ impl EntityScene {
             origin: d.pos + d.rot * lp,
             axis: [rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z],
         })
+    }
+
+    /// Poses the bodies of `out` that `frustum` meets and those `needed` names, which the frame's
+    /// events and effects read, and puts their tags and models into it. The others stay held for
+    /// [`Self::tag_pose`]. Without a `frustum` it poses all.
+    pub fn finish_bodies(
+        &mut self,
+        fs: &dyn AssetSource,
+        p: &Cod1Wire,
+        (snap, skip_num): (&Snapshot, i32),
+        frustum: Option<&Frustum>,
+        needed: &HashSet<u32>,
+        out: &mut BuiltScene,
+    ) {
+        let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+        let (anims, clips) = (&self.anims, &mut self.clips);
+        let mut others = std::mem::take(&mut out.instances).into_iter();
+        let mut placed = 0;
+        for body in std::mem::take(&mut out.bodies) {
+            let before = body.after - std::mem::replace(&mut placed, body.after);
+            out.instances.extend(others.by_ref().take(before));
+            let at = body.transform.w_axis.truncate();
+            let shows = |f: &Frustum| f.intersects_aabb(at + BODY_BOX.0, at + BODY_BOX.1);
+            if body.always || needed.contains(&body.num) || frustum.is_none_or(shows) {
+                let st = self.states.get_mut(&body.num).expect("drawn this frame");
+                st.settle(anims, clips, fs);
+                draw_body(st, &body, out);
+            }
+        }
+        out.instances.extend(others);
+        // One not drawn any more gives the shot point of the frame he last was.
+        for num in needed {
+            if let Some(st) = self.states.get_mut(num).filter(|st| st.stand.is_some()) {
+                st.settle(anims, clips, fs);
+            }
+        }
+        stale_shot_points(&self.states, needed, StaleShots { snap, p, skip_num }, out);
     }
 
     /// At the map load, not in the frame that first draws a model (cod11-client-soak.md): the
@@ -662,6 +697,7 @@ impl EntityScene {
             anims: None,
             clips: HashMap::new(),
             states: HashMap::new(),
+            bodies_seen: BodiesSeen::default(),
             cg_snap: None,
             turret_rigs: HashMap::new(),
             turret_anims: HashMap::new(),
@@ -686,34 +722,46 @@ impl Default for EntityScene {
 /// One player's or corpse's playback state, kept for the cgame's life as retail's `clientInfo` lerp
 /// frames are, a player's until his client leaves the snapshot ([`drop_departed`]).
 struct EntityAnim {
-    /// The models of the last frame this entity resolved, which `assembly` is built from. A corpse
-    /// resolves through the dead client's roster entry, which clears when they drop to limbo; it
-    /// then draws these.
+    /// The models of the last frame this entity resolved, which `assembly` is built from.
     models: BodyModels<'static>,
     assembly: Rc<Assembly>,
     /// Shaped for `assembly`'s skeleton.
     pose: PoseBuffer,
-    /// The cgame's two lerp frames (`ci+0x37c`, `ci+0x3ac`; cod11-movers.md 15.8).
-    legs: ChannelClock,
-    torso: ChannelClock,
+    tree: BodyTree,
+    /// `ci+0x8`: a corpse's is the client it was.
+    client: i32,
+    /// The render time `tree` was last stepped to.
+    stepped_ms: i32,
     /// The record's legs and torso swings (combat doc 16.3, 16.4).
     body: BodyAngles,
-    /// The `eFlags` teleport bit when `body` was last stepped.
-    teleport: Option<i32>,
     /// 1.5's and UO's controls as eased so far (cgame uo 0x30005730).
     controls: Option<Controllers>,
     /// 1.5's and UO's stance window (`ci+0x4a4` 1.5b, `ci+0x4c0` UO).
     stance_window_ms: i32,
-    seat: SeatLeaves,
-    turret: TurretLeaves,
-    /// The render time the entity was last in the snapshot; its clips hold still while it is not
-    /// (cgame 0x3001bd00).
-    present_ms: i32,
-    /// This frame's inputs while `pose` is not yet taken from them.
+    /// The last frame's inputs while `pose` is not yet taken from them.
     held: Option<HeldPose>,
     /// Where a round of this player's starts on frames his body is not drawn
     /// ([`stale_shot_points`]).
     shot: Option<ShotPoint>,
+    /// Where he last drew, while `shot` is not yet taken from it.
+    stand: Option<Stand>,
+}
+
+/// A drawn player's frame and his stance point.
+#[derive(Clone, Copy)]
+struct Stand {
+    transform: Mat4,
+    stance: Vec3,
+}
+
+/// What plays on a body's anim tree, which a reset ends whole (cod11-movers.md 15.8.4).
+#[derive(Clone, Default)]
+struct BodyTree {
+    /// The cgame's two lerp frames (`ci+0x37c`, `ci+0x3ac`; cod11-movers.md 15.8).
+    legs: ChannelClock,
+    torso: ChannelClock,
+    seat: SeatLeaves,
+    turret: TurretLeaves,
 }
 
 /// A drawn body's round start: its `tag_flash` in the body's frame, or none (the stance point), and
@@ -724,8 +772,8 @@ struct ShotPoint {
     world: Vec3,
 }
 
-/// One frame's pose inputs, owned: the body the camera is inside is not drawn and posed only for a
-/// tag (`EntityScene::tag_pose`).
+/// One frame's pose inputs, owned: a body is posed when it shows ([`EntityScene::finish_bodies`])
+/// or for a tag ([`EntityScene::tag_pose`]).
 struct HeldPose {
     assembly: Rc<Assembly>,
     legs: i32,
@@ -773,9 +821,7 @@ impl HeldPose {
             binds: Some(&self.assembly.binds),
         };
         let skel = &self.assembly.skeleton;
-        let mut pose = pose_player(skel, &inputs, |n| load_clip(clips, fs, n));
-        pose.locals_from_kept(skel);
-        pose
+        pose_player_engine(skel, &inputs, |n| load_clip(clips, fs, n))
     }
 }
 
@@ -810,68 +856,26 @@ fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
     }
 }
 
-/// Steps a body's clips (0x30004e40, called at 0x300282b4); frames it was out of the snapshot
-/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen. Whether
-/// there were such frames.
-fn step_clocks(
-    (legs, torso, window, present): (&mut ChannelClock, &mut ChannelClock, &mut i32, &mut i32),
-    anims: &PlayerAnims,
-    rules: MoveRules,
-    wires: (i32, i32),
-    seen: &Seen,
-    at: Times,
-    frametime_ms: i32,
-) -> bool {
-    let unseen = at
-        .clock_ms
-        .wrapping_sub(frametime_ms)
-        .wrapping_sub(*present);
-    if unseen > 0 {
-        legs.pause(unseen);
-        torso.pause(unseen);
-    }
-    *present = at.clock_ms;
-    update_channels((legs, torso, window), anims, rules, wires, seen, at);
-    unseen > 0
-}
-
-/// Legs, torso, the stance window, the render time last seen.
-type BodyClocks = (ChannelClock, ChannelClock, i32, i32);
-
-impl EntityAnim {
-    fn clocks(&self) -> BodyClocks {
-        (
-            self.legs,
-            self.torso,
-            self.stance_window_ms,
-            self.present_ms,
-        )
-    }
-}
+/// Legs, torso, the stance window.
+type BodyClocks = (ChannelClock, ChannelClock, i32);
 
 /// The legs clip's time after this frame's step, which the gunner's placement reads first
 /// (0x300282b4 runs before 0x300282c5): stepped on a copy of `clocks`.
 fn gunner_legs_seconds(
-    clocks: Option<BodyClocks>,
+    clocks: BodyClocks,
     anims: &PlayerAnims,
     rules: MoveRules,
     ent: &EntityState,
     p: &Cod1Wire,
     at: Times,
-    frametime_ms: i32,
 ) -> f32 {
-    let (mut legs, mut torso, mut window, mut present) = clocks.unwrap_or((
-        ChannelClock::default(),
-        ChannelClock::default(),
-        0,
-        at.clock_ms,
-    ));
+    let (mut legs, mut torso, mut window) = clocks;
     let wires = (
         ent.get(p, EsField::LegsAnim),
         ent.get(p, EsField::TorsoAnim),
     );
-    let clocks = (&mut legs, &mut torso, &mut window, &mut present);
-    step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
+    let clocks = (&mut legs, &mut torso, &mut window);
+    update_channels(clocks, anims, rules, wires, &seen(ent, p), at);
     legs.seconds_of(wires.0, at.clock_ms)
 }
 
@@ -903,9 +907,9 @@ impl SeatLeaves {
     }
 }
 
-/// A gunner's turret group and the one the last node change or the release left, which fades out on
-/// the rows it carried: nothing places it again once `eFlags & 0xc000` clears (cgame 0x300282bf;
-/// turrets doc 13.9.5.2).
+/// A gunner's turret group and the one the last node change left, which fades out on the rows it
+/// carried (cgame 0x300282bf; turrets doc 13.9.5.2). His own keeps its rows while his gun is out of
+/// the snapshot; the release's teleport resets both.
 #[derive(Clone, Default)]
 struct TurretLeaves {
     goal: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
@@ -934,32 +938,161 @@ impl TurretLeaves {
 }
 
 impl EntityAnim {
-    /// `CG_ResetEntity`'s player arm (cgame 0x3002f840): a living body back in the view, or whose
-    /// teleport bit flipped.
-    fn enter(&mut self, away: bool, eflags: i32, view: Vec3) {
-        let bit = eflags & EF_TELEPORT_BIT;
-        if (self.teleport.replace(bit) != Some(bit) || away) && eflags & EF_DEAD == 0 {
-            self.body.face(view.to_array());
-        }
-    }
-
-    fn new(models: BodyModels<'static>, assembly: Rc<Assembly>, now_ms: i32) -> EntityAnim {
-        EntityAnim {
+    /// Client `client`'s body along `view`, with nothing playing yet.
+    fn new(
+        models: BodyModels<'static>,
+        assembly: Rc<Assembly>,
+        client: i32,
+        view: Vec3,
+    ) -> EntityAnim {
+        let mut st = EntityAnim {
             models,
             pose: PoseBuffer::drawn(&assembly.skeleton),
             assembly,
-            legs: ChannelClock::default(),
-            torso: ChannelClock::default(),
+            tree: BodyTree::default(),
+            client,
+            stepped_ms: 0,
             body: BodyAngles::default(),
-            teleport: None,
             controls: None,
             stance_window_ms: 0,
-            seat: SeatLeaves::default(),
-            turret: TurretLeaves::default(),
-            present_ms: now_ms,
             held: None,
             shot: None,
+            stand: None,
+        };
+        st.reset(view);
+        st
+    }
+
+    /// `CG_ResetPlayerEntity` (1.1 cgame 0x300285c0; cod11-movers.md 15.8.4).
+    fn reset(&mut self, view: Vec3) {
+        self.tree = BodyTree::default();
+        self.body.face(view.to_array());
+    }
+
+    fn clocks(&self) -> BodyClocks {
+        (self.tree.legs, self.tree.torso, self.stance_window_ms)
+    }
+
+    /// The held weapon's `tag_flash`. A gunner, whose weapon is not drawn, has none.
+    fn flash_bone(&self) -> Option<usize> {
+        self.models.weapon.as_ref()?;
+        self.assembly.skeleton.bone_index("tag_flash")
+    }
+
+    /// Takes the pose from the held inputs, and the shot point it gives where he stands.
+    fn settle(
+        &mut self,
+        anims: &Option<Option<PlayerAnims>>,
+        clips: &mut HashMap<String, Option<Arc<XAnim>>>,
+        fs: &dyn AssetSource,
+    ) {
+        if let Some(held) = self.held.take()
+            && let Some(Some(anims)) = anims
+        {
+            self.pose = held.pose(anims, clips, fs);
         }
+        let Some(Stand { transform, stance }) = self.stand.take() else {
+            return;
+        };
+        let tag =
+            (self.flash_bone()).map(|bone| self.pose.bone_world(&self.assembly.skeleton, bone).0);
+        self.shot = Some(ShotPoint {
+            tag,
+            world: tag.map_or(stance, |tag| transform.transform_point3(tag)),
+        });
+    }
+}
+
+/// The players and corpses of the last snapshot the pass drew towards, which `CG_SetNextSnap`
+/// compares the next one's with.
+#[derive(Default)]
+struct BodiesSeen {
+    message_num: Option<u32>,
+    /// The client whose view it was.
+    view: i32,
+    /// Each body's `eFlags` teleport bit by its entity number.
+    bits: HashMap<u32, i32>,
+}
+
+/// `CG_ResetEntity` (1.1 cgame 0x3002f840) on the bodies of a new `b` that were not in the last
+/// one, whose teleport bit flipped or whom the view went onto or left (0x3002fc80), ahead of all
+/// that reads their clips. `last_ms` is the last pass's render time, `view` a body's view angles.
+fn reset_bodies(
+    states: &mut HashMap<u32, EntityAnim>,
+    seen: &mut BodiesSeen,
+    b: SnapView,
+    p: &Cod1Wire,
+    last_ms: i32,
+    view: impl Fn(u32, &EntityState) -> Vec3,
+) {
+    if seen.message_num == Some(b.snap.message_num) {
+        return;
+    }
+    let bodies = || {
+        b.entities()
+            .filter(|(_, e)| matches!(e.get(p, EsField::EType), ET_PLAYER | ET_CORPSE))
+    };
+    let was = std::mem::replace(
+        seen,
+        BodiesSeen {
+            message_num: Some(b.snap.message_num),
+            view: b.snap.ps.get(p, PsField::ClientNum),
+            bits: bodies()
+                .map(|(n, e)| (n, e.get(p, EsField::EFlags) & EF_TELEPORT_BIT))
+                .collect(),
+        },
+    );
+    for (num, ent) in bodies() {
+        let viewed = was.view != seen.view && [was.view, seen.view].contains(&(num as i32));
+        if !viewed && was.bits.get(&num) == seen.bits.get(&num) {
+            continue;
+        }
+        let eflags = ent.get(p, EsField::EFlags);
+        if ent.get(p, EsField::EType) == ET_CORPSE {
+            let client = ent.get(p, EsField::ClientNum);
+            reset_corpse(
+                states,
+                (num, client, eflags & EF_CORPSE_FRESH != 0),
+                p,
+                last_ms,
+            );
+        } else if eflags & EF_DEAD == 0
+            && let Some(st) = states.get_mut(&num)
+        {
+            st.reset(view(num, ent));
+        }
+    }
+}
+
+/// `CG_ResetEntity`'s corpse arm: the dead client's record as it is now, and for a fresh body his
+/// tree. 1.5 and UO keep a stale one's (0x30031097, 0x3003c927), which held still out of the
+/// snapshot (0x3001cf80), if it is of the same client.
+fn reset_corpse(
+    states: &mut HashMap<u32, EntityAnim>,
+    (num, client, fresh): (u32, i32, bool),
+    p: &Cod1Wire,
+    last_ms: i32,
+) {
+    if !fresh
+        && !p.is_v1()
+        && let Some(st) = states.get_mut(&num).filter(|st| st.client == client)
+    {
+        let unseen = last_ms.wrapping_sub(st.stepped_ms).max(0);
+        st.tree.legs.pause(unseen);
+        st.tree.torso.pause(unseen);
+        return;
+    }
+    let corpse = states.get(&(client as u32)).map(|st| EntityAnim {
+        tree: match fresh {
+            true => st.tree.clone(),
+            false => BodyTree::default(),
+        },
+        stance_window_ms: st.stance_window_ms,
+        ..EntityAnim::new(st.models.clone(), st.assembly.clone(), client, Vec3::ZERO)
+    });
+    match corpse {
+        Some(st) => drop(states.insert(num, st)),
+        None => drop(states.remove(&num)),
     }
 }
 
@@ -1134,14 +1267,35 @@ fn load_clip(
     xanim::load_cached(cache, fs, name, "player anim")
 }
 
-/// [`build_instances`]'s result.
+/// A player or corpse to draw, for [`EntityScene::finish_bodies`].
+struct Body {
+    num: u32,
+    /// The instances that draw before it.
+    after: usize,
+    transform: Mat4,
+    light_origin: Vec3,
+    /// A player, who has a head and a shot point.
+    live: bool,
+    /// A corpse, whose death clip can carry it away from its origin, and a gunner, whom the
+    /// placement moves, are posed out of view too.
+    always: bool,
+}
+
+/// A live body's box, seen from its origin: over a prone one with its weapon, a lean, a pain anim.
+const BODY_BOX: (Vec3, Vec3) = (
+    Vec3::new(-112.0, -112.0, -76.0),
+    Vec3::new(112.0, 112.0, 148.0),
+);
+
+/// [`build_instances`]'s result. A player's and a corpse's tags and instances join it in
+/// [`EntityScene::finish_bodies`].
 #[derive(Default)]
 pub struct BuiltScene {
     pub instances: Vec<DynamicModelInstance>,
-    /// Per player entity: the held weapon's `tag_flash` and its forward, world space.
-    pub muzzles: HashMap<u32, (Vec3, Vec3)>,
-    /// The tags of `muzzles` with their whole axis, which a flash spawns on (CoDMP.exe 0x49e8d0).
-    pub muzzle_poses: HashMap<u32, TagPose>,
+    bodies: Vec<Body>,
+    /// Per player entity and gun: the weapon's `tag_flash` in the world, with the whole axis a flash
+    /// spawns on (CoDMP.exe 0x49e8d0).
+    pub muzzles: HashMap<u32, TagPose>,
     /// Per drawn player body with no `tag_flash`: where `CG_CalcMuzzlePoint` starts its tracers
     /// instead. It plays no flash there.
     pub shot_fallbacks: HashMap<u32, Vec3>,
@@ -1152,7 +1306,7 @@ pub struct BuiltScene {
     /// Per entry of `entity_pos`: the centity's `lerpAngles` (+0x204). A player's are its view's,
     /// pitch included, not the yaw it draws with.
     pub entity_angles: HashMap<u32, Vec3>,
-    /// Per drawn `ET_PLAYER`: its `Bip01 Head` bone in the world, where the head icon hangs.
+    /// Per drawn `ET_PLAYER`: its `bip01 head` bone in the world, where the head icon hangs.
     pub heads: HashMap<u32, Vec3>,
     /// The gun `b.ps` rides, when it was drawn: the first-person eye.
     pub turret_eye: Option<TurretEye>,
@@ -1195,12 +1349,10 @@ fn stance_point(ent: &EntityState, p: &Cod1Wire) -> Vec3 {
 }
 
 /// What [`stale_shot_points`] reads of the frame.
-struct StaleShots<'a, 'b> {
-    snap: SnapView<'a>,
-    p: &'b Cod1Wire,
+struct StaleShots<'a> {
+    snap: &'a Snapshot,
+    p: &'a Cod1Wire,
     skip_num: i32,
-    entity_pos: &'b HashMap<u32, Vec3>,
-    entity_angles: &'b HashMap<u32, Vec3>,
 }
 
 /// Shooters not drawn this frame start their rounds at their last `tag_flash` or the stance point
@@ -1208,34 +1360,34 @@ struct StaleShots<'a, 'b> {
 /// (0x30048b60). The view's own body takes the playerstate's point instead.
 fn stale_shot_points(
     states: &HashMap<u32, EntityAnim>,
+    shooters: &HashSet<u32>,
     f: StaleShots,
-    muzzles: &HashMap<u32, (Vec3, Vec3)>,
-    fallbacks: &mut HashMap<u32, Vec3>,
+    out: &mut BuiltScene,
 ) {
-    for (&num, st) in states {
-        let Some(shot) = st.shot else {
+    for &num in shooters {
+        let Some(shot) = states.get(&num).and_then(|st| st.shot) else {
             continue;
         };
         if num >= MAX_CLIENTS
             || num as i32 == f.skip_num
-            || muzzles.contains_key(&num)
-            || fallbacks.contains_key(&num)
+            || out.muzzles.contains_key(&num)
+            || out.shot_fallbacks.contains_key(&num)
         {
             continue;
         }
-        let at = match f.snap.entity(num) {
+        let at = match f.snap.entities.get(&num) {
             None if f.p.is_uo() => continue,
             None => shot.world,
-            Some(ent) => match (shot.tag, f.entity_pos.get(&num)) {
+            Some(ent) => match (shot.tag, out.entity_pos.get(&num)) {
                 (Some(local), Some(&pos)) => {
-                    let yaw = f.entity_angles.get(&num).map_or(0.0, |a| a.y);
+                    let yaw = out.entity_angles.get(&num).map_or(0.0, |a| a.y);
                     pos + Quat::from_rotation_z(yaw.to_radians()) * local
                 }
                 (Some(_), None) => shot.world,
                 (None, _) => stance_point(ent, f.p),
             },
         };
-        fallbacks.insert(num, at);
+        out.shot_fallbacks.insert(num, at);
     }
 }
 
@@ -1472,6 +1624,7 @@ pub fn build_instances(
         anims,
         clips,
         states,
+        bodies_seen,
         cg_snap,
         turret_rigs,
         turret_anims,
@@ -1487,8 +1640,8 @@ pub fn build_instances(
     drawn.clear();
     vehicle_worlds.clear();
     drop_departed(states, cg_snap, a.snap);
-    let frametime_ms = last_render_ms.map_or(0, |t| (render_time - t).max(0));
-    *last_render_ms = Some(render_time);
+    let last_ms = last_render_ms.replace(render_time).unwrap_or(render_time);
+    let frametime_ms = (render_time - last_ms).max(0);
     let anims = anims.get_or_insert_with(|| load_anims(fs)).as_ref();
 
     let ps_int = |name: PsField| b.snap.ps.get(p, name);
@@ -1507,6 +1660,9 @@ pub fn build_instances(
         movers: SnapshotMovers::from_entities(p, &a.snap.entities),
         to_ms: b.snap.server_time.raw(),
     };
+    reset_bodies(states, bodies_seen, b, p, last_ms, |num, ent| {
+        lerp_pos_angles(num, ent, &from, f, render_time, p).1
+    });
     let fr = Frame {
         a,
         b,
@@ -1550,25 +1706,9 @@ pub fn build_instances(
     for (num, ent) in b.entities() {
         draw_entity(&fr, &mut c, &mut out, &mounts, num, ent);
     }
-    let Caches {
-        states,
-        turret_anims,
-        ..
-    } = c;
-    stale_shot_points(
-        states,
-        StaleShots {
-            snap: b,
-            p,
-            skip_num,
-            entity_pos: &out.entity_pos,
-            entity_angles: &out.entity_angles,
-        },
-        &out.muzzles,
-        &mut out.shot_fallbacks,
-    );
     // `abs` so a render clock that jumps backwards prunes instead of keeping everything.
-    turret_anims.retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
+    c.turret_anims
+        .retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
     out
 }
 
@@ -1814,15 +1954,11 @@ fn draw_entity(
     if hidden && etype != ET_PLAYER {
         return;
     }
-    let mut visual = resolve_visual(ent, &b.snap.clients, configstrings, p);
-    // A corpse resolves through the dead client's roster entry, which clears when they enter limbo:
-    // fall back to the models kept while it was still resolvable.
-    if matches!(visual, EntityVisual::None) && etype == ET_CORPSE {
-        let cn = ent.get(p, EsField::ClientNum) as u32;
-        if let Some(st) = states.get(&num).or_else(|| states.get(&cn)) {
-            visual = EntityVisual::Player(st.models.clone());
-        }
-    }
+    // A corpse keeps the models it was copied with, whatever becomes of its client.
+    let visual = match states.get(&num).filter(|_| etype == ET_CORPSE) {
+        Some(st) => EntityVisual::Player(st.models.clone()),
+        None => resolve_visual(ent, &b.snap.clients, configstrings, p),
+    };
     // every entity's constantLight, drawn or not (0x3001d5f0)
     let cl = ent.get(p, EsField::ConstantLight) as u32;
     if cl == 0 && matches!(visual, EntityVisual::None) {
@@ -2006,7 +2142,6 @@ fn place_entity(
     let Frame {
         render_time,
         latest_snapshot_ms,
-        frametime_ms,
         fs,
         trace,
         p,
@@ -2029,7 +2164,7 @@ fn place_entity(
             };
             let seconds = || {
                 let clocks = states.get(&num).map(EntityAnim::clocks);
-                gunner_legs_seconds(clocks, anims, rules, ent, p, at, frametime_ms)
+                gunner_legs_seconds(clocks.unwrap_or_default(), anims, rules, ent, p, at)
             };
             place_body(anims, ent, p, &mounts.guns, pos, seconds, clips, fs)
         }
@@ -2088,8 +2223,8 @@ fn place_entity(
     }
 }
 
-/// A player or corpse: its assembly, its anim clocks and pose, its tags
-/// and its models.
+/// A player or corpse: its assembly, its anim clocks and the inputs of its pose, for
+/// [`EntityScene::finish_bodies`] or, `hidden`, for its tags alone.
 fn draw_player<'a>(
     fr: &Frame<'a>,
     c: &mut Caches,
@@ -2100,7 +2235,6 @@ fn draw_player<'a>(
     rider: &Option<BodySeat>,
 ) {
     let Frame {
-        render_time,
         weapons,
         fs,
         p,
@@ -2114,6 +2248,7 @@ fn draw_player<'a>(
         hidden,
         pos,
         rot,
+        angles,
         transform,
         light_origin,
         ..
@@ -2122,7 +2257,6 @@ fn draw_player<'a>(
         assemblies,
         parts,
         warned_weapons,
-        clips,
         states,
         drawn,
         renderer,
@@ -2155,33 +2289,27 @@ fn draw_player<'a>(
                 st.models = models;
                 st.assembly = assembly;
             }
-            // A corpse's lerp frames are its own (cgame 0x30028400): `eFlags` 0x800 marks it fresh
-            // and its death clip starts. None expires while unseen (movers doc 15).
-            None => drop(states.insert(num, EntityAnim::new(models, assembly, render_time))),
+            None => {
+                let client = ent.get(p, EsField::ClientNum);
+                states.insert(num, EntityAnim::new(models, assembly, client, angles));
+            }
         }
     }
     let st = states.get_mut(&num).expect("inserted above");
-    let assembly = st.assembly.clone();
-    let armed = st.models.weapon.is_some();
     let (legs_wire, torso_wire) = (
         ent.get(p, EsField::LegsAnim),
         ent.get(p, EsField::TorsoAnim),
     );
 
-    st.held = None;
+    let always = etype == ET_CORPSE || placed.is_some();
     if let Some(anims) = anims {
-        step_player_pose(
-            fr,
-            anims,
-            e,
-            st,
-            clips,
-            &assembly,
-            (legs_wire, torso_wire),
-            placed,
-            rider,
-        );
+        step_player_pose(fr, anims, e, st, (legs_wire, torso_wire), placed, rider);
     }
+    let live = etype == ET_PLAYER;
+    st.stand = (live && !hidden).then(|| Stand {
+        transform,
+        stance: stance_point(ent, p),
+    });
 
     drawn.insert(
         num,
@@ -2191,73 +2319,59 @@ fn draw_player<'a>(
             rig: Rig::Player,
         },
     );
-    if hidden {
-        return;
+    if !hidden {
+        out.bodies.push(Body {
+            num,
+            after: out.instances.len(),
+            transform,
+            light_origin,
+            live,
+            always,
+        });
     }
+}
+
+/// A posed body's tags and models.
+fn draw_body(st: &EntityAnim, body: &Body, out: &mut BuiltScene) {
+    let Body {
+        num,
+        transform,
+        light_origin,
+        live,
+        ..
+    } = *body;
+    let skel = &st.assembly.skeleton;
     // Composed once for the tags and every model's skin.
-    let worlds = st.pose.bone_worlds(&assembly.skeleton);
-    if etype == ET_PLAYER
-        && let Some(bi) = assembly.skeleton.bone_index("Bip01 Head")
-    {
-        let (local, _) = worlds[bi];
+    let worlds = st.pose.bone_worlds(skel);
+    if live && let Some(bone) = skel.bone_index("bip01 head") {
+        let (local, _) = worlds[bone];
         out.heads.insert(num, transform.transform_point3(local));
     }
-
-    // A body without a `tag_flash` (a gunner, whose weapon is not drawn) flashes nothing and starts
-    // its tracers at the stance point (`CG_CalcMuzzlePoint`).
-    let flash_tag = armed
-        .then(|| assembly.skeleton.bone_index("tag_flash"))
-        .flatten();
-    match flash_tag {
-        Some(bi) => {
-            let (local_pos, local_rot) = worlds[bi];
-            // Tags point +X forward (docs/research/xmodel-v14-format.md,
-            // "Model space and the view basis").
-            let world_pos = transform.transform_point3(local_pos);
-            let world_dir = transform.transform_vector3(local_rot * Vec3::X);
-            out.muzzles.insert(num, (world_pos, world_dir));
-            let axis =
-                [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.transform_vector3(local_rot * v));
-            out.muzzle_poses.insert(
-                num,
-                TagPose {
-                    origin: world_pos,
-                    axis,
-                },
-            );
-            if etype == ET_PLAYER && num < MAX_CLIENTS {
-                st.shot = Some(ShotPoint {
-                    tag: Some(local_pos),
-                    world: world_pos,
-                });
-            }
+    // Tags point +X forward (docs/research/xmodel-v14-format.md,
+    // "Model space and the view basis").
+    let tag = |bone: usize| {
+        let (local, turn) = worlds[bone];
+        TagPose {
+            origin: transform.transform_point3(local),
+            axis: [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.transform_vector3(turn * v)),
         }
-        None if etype == ET_PLAYER && num < MAX_CLIENTS => {
-            let at = stance_point(ent, p);
-            out.shot_fallbacks.insert(num, at);
-            st.shot = Some(ShotPoint {
-                tag: None,
-                world: at,
-            });
-        }
-        None => {}
+    };
+    if let Some(flash) = st.flash_bone().map(tag) {
+        out.muzzles.insert(num, flash);
+    } else if live && let Some(shot) = st.shot {
+        // It flashes nothing and starts its tracers at the stance point (`CG_CalcMuzzlePoint`).
+        out.shot_fallbacks.insert(num, shot.world);
     }
-    if armed && let Some(bi) = assembly.skeleton.bone_index("tag_brass") {
-        let (local_pos, local_rot) = worlds[bi];
-        out.brass.insert(
-            num,
-            (
-                transform.transform_point3(local_pos),
-                transform.transform_vector3(local_rot * Vec3::X),
-            ),
-        );
+    if st.models.weapon.is_some()
+        && let Some(brass) = skel.bone_index("tag_brass").map(tag)
+    {
+        out.brass.insert(num, (brass.origin, brass.axis[0]));
     }
-
-    for (m, &handle) in assembly.handles.iter().enumerate() {
+    for (m, &handle) in st.assembly.handles.iter().enumerate() {
         out.instances.push(DynamicModelInstance {
             model: handle,
             transform,
-            bones: Some(assembly.skeleton.skin_matrices(&worlds, m)),
+            bones: Some(skel.skin_matrices(&worlds, m)),
             light_origin,
             shader_time: None,
             lod_scale: 0.0,
@@ -2266,14 +2380,12 @@ fn draw_player<'a>(
     }
 }
 
-/// The player's anim clocks, controllers and the pose they blend.
+/// The player's anim clocks and controllers, held with what else the pose blends.
 fn step_player_pose(
     fr: &Frame,
     anims: &PlayerAnims,
     e: &EntDraw,
     st: &mut EntityAnim,
-    clips: &mut HashMap<String, Option<Arc<XAnim>>>,
-    assembly: &Rc<Assembly>,
     (legs_wire, torso_wire): (i32, i32),
     placed: Option<GunnerPlacement>,
     rider: &Option<BodySeat>,
@@ -2283,7 +2395,6 @@ fn step_player_pose(
         render_time,
         latest_snapshot_ms,
         frametime_ms,
-        fs,
         p,
         rules,
         swing_speed,
@@ -2293,7 +2404,6 @@ fn step_player_pose(
         ent,
         cur,
         etype,
-        hidden,
         angles,
         ..
     } = *e;
@@ -2310,19 +2420,15 @@ fn step_player_pose(
         clock_ms: render_time,
         snapshot_ms: latest_snapshot_ms,
     };
-    let clocks = (
-        &mut st.legs,
-        &mut st.torso,
-        &mut st.stance_window_ms,
-        &mut st.present_ms,
-    );
+    let tree = &mut st.tree;
+    let clocks = (&mut tree.legs, &mut tree.torso, &mut st.stance_window_ms);
     let wires = (legs_wire, torso_wire);
-    let away = step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
+    update_channels(clocks, anims, rules, wires, &seen(ent, p), at);
+    st.stepped_ms = render_time;
 
     // A corpse's aim fields are stale and would twist the body forever. A gunner runs no
     // controllers (cgame 0x30004710).
     let controllers = if etype == ET_PLAYER {
-        st.enter(away, eflags, angles);
         // `CG_PlayerAnimation` (0x30004e40) swings the legs, torso and torso pitch after the lerped
         // view every frame, then reads the legs anim's record.
         let surf_type = ent.get(p, EsField::SurfType);
@@ -2374,29 +2480,21 @@ fn step_player_pose(
         .as_ref()
         .and_then(|seat| seat_inputs(anims, legs_wire, seat));
     let (legs_layers, torso_layers) =
-        vcod_common::animclock::body_layers(&st.legs, &st.torso, anims, render_time);
-    st.turret.next(placed.map(|g| (g.node, g.rows)));
-    let held = HeldPose {
-        assembly: assembly.clone(),
+        vcod_common::animclock::body_layers(&tree.legs, &tree.torso, anims, render_time);
+    tree.turret.next(placed.map(|g| (g.node, g.rows)));
+    st.held = Some(HeldPose {
+        assembly: st.assembly.clone(),
         legs: legs_wire,
         torso: torso_wire,
         legs_layers,
         torso_layers,
-        nodes: st.torso.node_weights(render_time),
+        nodes: tree.torso.node_weights(render_time),
         group_pitch: pitch,
-        turret_leaves: st.turret.goal.clone(),
-        turret_left: st.turret.left.clone(),
-        seat_leaves: st.seat.next(goal),
+        turret_leaves: tree.turret.goal.clone(),
+        turret_left: tree.turret.left.clone(),
+        seat_leaves: tree.seat.next(goal),
         controllers,
-    };
-    // The body the camera is inside is posed only when a
-    // tag on it is read (`EntityScene::tag_pose`).
-    if hidden {
-        st.held = Some(held);
-    } else {
-        st.held = None;
-        st.pose = held.pose(anims, clips, fs);
-    }
+    });
 }
 
 fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, index: usize) {
@@ -2507,11 +2605,9 @@ fn draw_turret(
         let (lp, lr) = worlds[rig.skeleton.bone_index(name)?];
         Some((pos + rot * lp, rot * lr))
     };
-    // The flash plays on the gun's own `tag_flash`, world effect
-    // even for the gunner (`CG_FireWeapon` 0x30038bdd).
+    // The flash plays on the gun's own `tag_flash` (`CG_FireWeapon` 0x30038bdd).
     if let Some((at, r)) = tag("tag_flash") {
-        out.muzzles.insert(num, (at, r * Vec3::X));
-        out.muzzle_poses.insert(
+        out.muzzles.insert(
             num,
             TagPose {
                 origin: at,
@@ -2597,7 +2693,7 @@ mod tests {
     use std::collections::BTreeMap;
     use vcod_common::net::Msec;
 
-    fn body_anim(skeleton: Skeleton, now_ms: i32) -> EntityAnim {
+    fn body_anim(skeleton: Skeleton) -> EntityAnim {
         let assembly = Assembly {
             handles: Vec::new(),
             skeleton: Rc::new(skeleton),
@@ -2608,7 +2704,7 @@ mod tests {
             attachments: Vec::new(),
             weapon: None,
         };
-        EntityAnim::new(models, Rc::new(assembly), now_ms)
+        EntityAnim::new(models, Rc::new(assembly), 3, Vec3::ZERO)
     }
 
     /// A client still listed keeps them while his entity is out of view, and a corpse's own are
@@ -2718,21 +2814,110 @@ mod tests {
         assert_eq!(t.left, None, "remounted on the group it left");
     }
 
+    /// 0x3002fc80, 0x3002f840: a snapshot a row, player 3, then his corpse 70.
     #[test]
-    fn a_player_new_to_the_view_stands_along_his_own() {
-        let mut st = body_anim(Skeleton::build(&[]), 0);
-        for (yaw, away, eflags, settled, case) in [
-            (200.0, false, 0, true, "first drawn"),
-            (90.0, false, 0, false, "turning in the view"),
-            (0.0, true, 0, true, "back in the view"),
-            (120.0, false, EF_TELEPORT_BIT, true, "respawned"),
-            (240.0, false, EF_DEAD, false, "dead"),
-        ] {
-            st.enter(away, eflags, Vec3::new(10.0, yaw, 0.0));
-            let turn = |a: f32| vcod_common::pmove::aim::angle_subtract(a, yaw).abs();
-            let b = &st.body;
-            let at_rest = turn(b.legs_yaw) < 0.01 && turn(b.torso_yaw) < 0.01;
-            assert_eq!(at_rest, settled, "{case}: {b:?}");
+    fn a_body_new_to_the_view_plays_from_its_start() {
+        let clip = |anim: i32| BodyTree {
+            legs: ChannelClock::started(anim, 0),
+            ..BodyTree::default()
+        };
+        let bit = EF_TELEPORT_BIT;
+        for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
+            let mut seen = BodiesSeen::default();
+            let mut states = HashMap::new();
+            let mut reset = |states: &mut _, msg: u32, view, bodies: &[(u32, i32)]| {
+                let mut snap = Snapshot {
+                    message_num: msg,
+                    ps: PlayerState::null(p),
+                    ..Snapshot::default()
+                };
+                snap.ps.set(p, PsField::ClientNum, view);
+                for &(num, eflags) in bodies {
+                    let mut e = EntityState::null(p);
+                    e.number = num;
+                    let live = num < MAX_CLIENTS;
+                    e.set(p, EsField::EType, if live { ET_PLAYER } else { ET_CORPSE });
+                    e.set(p, EsField::ClientNum, 3);
+                    e.set(p, EsField::EFlags, eflags);
+                    snap.entities.insert(num, e);
+                }
+                let (snap, own) = (&snap, None);
+                let last_ms = msg as i32 * 50;
+                reset_bodies(
+                    states,
+                    &mut seen,
+                    SnapView { snap, own },
+                    p,
+                    last_ms,
+                    |_, _| Vec3::new(10.0, 90.0, 0.0),
+                );
+            };
+            for (msg, view, bodies, starts, case) in [
+                (1, 9, &[(3, 0)][..], true, "new"),
+                (2, 9, &[(3, 0)], false, "still there"),
+                (3, 9, &[], false, "out of the view"),
+                (4, 9, &[(3, 0)], true, "back in it"),
+                (5, 9, &[(3, bit)], true, "respawned"),
+                (6, 9, &[(3, bit | EF_DEAD)], false, "dead"),
+                (7, 9, &[(3, EF_DEAD)], false, "a dead one's teleport"),
+                (8, 3, &[(3, 0)], true, "followed"),
+                (9, 3, &[(3, 0)], false, "followed on"),
+                (10, 9, &[(3, 0)], true, "left for another"),
+            ] {
+                let mut st = body_anim(Skeleton::build(&[]));
+                st.tree = clip(77);
+                states.insert(3, st);
+                reset(&mut states, msg, view, bodies);
+                let st = &states[&3];
+                let started = (st.tree.legs.anim() == 0, st.body.legs_yaw == 90.0);
+                assert_eq!(started, (starts, starts), "{case}: {:?}", st.body);
+            }
+
+            // His corpse takes his models, and his clips when it is fresh. A stale one's went on
+            // from where it was seen last, which 1.1 forgets.
+            let mut dead = body_anim(Skeleton::build(&[]));
+            dead.models.body = "german".into();
+            dead.tree = clip(77);
+            states.insert(3, dead);
+            let back = if p.is_v1() { (0, 0.0) } else { (153, 0.8) };
+            for (msg, bodies, (anim, seconds), case) in [
+                (11, &[(70, EF_CORPSE_FRESH)][..], (77, 0.6), "his death"),
+                (12, &[(70, EF_CORPSE_FRESH)], (153, 0.65), "it falls on"),
+                (13, &[(70, 0)], (153, 0.7), "it lies there"),
+                (14, &[], (153, 0.75), "a killcam goes back before the death"),
+                (
+                    15,
+                    &[(70, EF_CORPSE_FRESH)],
+                    (77, 0.8),
+                    "and plays it again",
+                ),
+                (16, &[], (153, 0.85), "out of the view"),
+                (17, &[], (153, 0.9), "still out of it"),
+                (18, &[(70, 0)], back, "back in it"),
+                (
+                    19,
+                    &[(70, EF_CORPSE_FRESH | bit)],
+                    (77, 1.0),
+                    "his next corpse",
+                ),
+            ] {
+                reset(&mut states, msg, 9, bodies);
+                let st = states.get_mut(&70).unwrap();
+                let legs = st.tree.legs;
+                let at = (legs.anim(), legs.seconds(msg as i32 * 50 + 50));
+                assert_eq!(at.0, anim, "{case}");
+                assert!((at.1 - seconds).abs() < 1e-5, "{case}: {}", at.1);
+                assert_eq!(st.models.body, "german", "{case}");
+                // The death clip, as the draw steps it.
+                st.tree = clip(153);
+                if !bodies.is_empty() {
+                    st.stepped_ms = msg as i32 * 50;
+                }
+            }
+            states.remove(&3);
+            states.remove(&70);
+            reset(&mut states, 20, 9, &[(70, 0)]);
+            assert!(states.is_empty(), "nobody drew his client");
         }
     }
 
@@ -2783,13 +2968,12 @@ mod tests {
         assert_eq!(l.origin, Vec3::X);
     }
     use vcod_common::net::msg::{ClientState, EntityState};
-    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V1};
+    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 
     /// The live mp_cassino Sherman: `xmodel` 36, configstring 441. On 1.1 `eType` 12 is an event
     /// entity.
     #[test]
     fn a_uo_vehicle_draws_its_xmodel_lit_from_32_up() {
-        use vcod_common::net::protocol::PROTOCOL_V22;
         let p = &PROTOCOL_V22;
         let mut cs = vec![String::new(); 2048];
         cs[441] = "xmodel/mp_vehicle_sherman".into();
@@ -2854,9 +3038,8 @@ mod tests {
     /// out of the snapshot, where his body last put them.
     #[test]
     fn an_undrawn_shooter_starts_his_rounds_where_his_body_last_did() {
-        use vcod_common::net::protocol::PROTOCOL_V22;
         let anim = |shot| {
-            let mut st = body_anim(Skeleton::build(&[]), 0);
+            let mut st = body_anim(Skeleton::build(&[]));
             st.shot = shot;
             st
         };
@@ -2891,25 +3074,18 @@ mod tests {
                 entities: [3, 4, 7].map(|n| (n, ent(n))).into_iter().collect(),
                 ..Snapshot::default()
             };
-            let pos = HashMap::from([(3, Vec3::new(100.0, 0.0, 0.0))]);
-            let angles = HashMap::from([(3, Vec3::new(0.0, 90.0, 0.0))]);
-            let mut fallbacks = HashMap::new();
-            stale_shot_points(
-                &states,
-                StaleShots {
-                    snap: SnapView {
-                        snap: &snap,
-                        own: None,
-                    },
-                    p,
-                    skip_num: 7,
-                    entity_pos: &pos,
-                    entity_angles: &angles,
-                },
-                &HashMap::new(),
-                &mut fallbacks,
-            );
-            fallbacks
+            let mut out = BuiltScene {
+                entity_pos: HashMap::from([(3, Vec3::new(100.0, 0.0, 0.0))]),
+                entity_angles: HashMap::from([(3, Vec3::new(0.0, 90.0, 0.0))]),
+                ..BuiltScene::default()
+            };
+            let f = StaleShots {
+                snap: &snap,
+                p,
+                skip_num: 7,
+            };
+            stale_shot_points(&states, &states.keys().copied().collect(), f, &mut out);
+            out.shot_fallbacks
         };
         let f = run(&PROTOCOL_V1);
         assert!(
@@ -2968,36 +3144,39 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_body_is_posed_when_a_tag_is_read() {
+    fn a_held_body_is_posed_for_what_reads_it() {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
         let p = &PROTOCOL_V1;
         let anims = PlayerAnims::load(&fs).unwrap();
         let body = model::load(&fs, "playerbody_american_airborne").unwrap();
-        let mut st = body_anim(Skeleton::build(&[&body]), 1000);
+        let weapons = vcod_common::weapon_table::from_configstring(&fs, "kar98k_mp");
+        let gun = weapons[1].as_ref().unwrap().world_model.as_deref().unwrap();
+        let gun = model::load(&fs, gun).unwrap();
+        let parts = [(&body, None), (&gun, Some("tag_weapon_right"))];
+        let mut st = body_anim(Skeleton::build_grafted(&parts));
+        st.models.weapon = Some("gun".into());
         let assembly = st.assembly.clone();
         let skel = &assembly.skeleton;
         let wire = anims.wire_of("pb_stand_alert").unwrap();
         let mut e = EntityState::null(p);
         e.fields[EntityState::field_index(p, "eType").unwrap()] = ET_PLAYER;
-        let (mut legs, mut torso, mut window, mut present) = Default::default();
+        let (mut legs, mut torso, mut window) = Default::default();
         for t in (1000..1500).step_by(16) {
             let at = Times {
                 clock_ms: t,
                 snapshot_ms: 1000,
             };
-            let clocks = (&mut legs, &mut torso, &mut window, &mut present);
-            step_clocks(
-                clocks,
-                &anims,
-                MoveRules::V1_1,
-                (wire, wire),
-                &seen(&e, p),
-                at,
-                16,
-            );
+            let clocks = (&mut legs, &mut torso, &mut window);
+            let wires = (wire, wire);
+            update_channels(clocks, &anims, MoveRules::V1_1, wires, &seen(&e, p), at);
         }
+        let bent = Controllers {
+            origin_trans: Vec3::new(1.0, 2.0, 3.0),
+            back_up: [20.0, -30.0, 5.0],
+            ..Controllers::default()
+        };
         let held = || HeldPose {
             assembly: assembly.clone(),
             legs: wire,
@@ -3009,12 +3188,31 @@ mod tests {
             turret_leaves: None,
             turret_left: None,
             seat_leaves: Vec::new(),
-            controllers: Some(Controllers::default()),
+            controllers: Some(bent),
         };
         let bi = skel.bone_index("tag_weapon_right").unwrap();
-        let want = held()
-            .pose(&anims, &mut HashMap::new(), &fs)
-            .bone_world(skel, bi);
+        let mut clips = HashMap::new();
+        let pose = held().pose(&anims, &mut clips, &fs);
+        let inputs = PoseInputs {
+            anims: &anims,
+            legs: wire,
+            torso: wire,
+            legs_layers: legs.layers(1500),
+            torso_layers: torso.layers(1500),
+            nodes: torso.node_weights(1500),
+            group_pitch: 0.0,
+            turret_leaves: None,
+            turret_left: None,
+            seat_leaves: Vec::new(),
+            controllers: Some(bent),
+            leaf_times: Vec::new(),
+            node_time: false,
+            arith: vcod_common::patch::Arith::for_client(),
+            binds: None,
+        };
+        let served = vcod_common::playerpose::pose_player(skel, &inputs, |n| clips[n].clone());
+        assert_eq!(pose.records(), served.records(), "the server's sums");
+        let want = pose.bone_world(skel, bi);
         let bind = PoseBuffer::drawn(skel).bone_world(skel, bi);
         assert!(want.0.distance(bind.0) > 1.0, "{want:?} {bind:?}");
 
@@ -3033,6 +3231,51 @@ mod tests {
         let tag = scene.tag_pose(&fs, 0, "tag_weapon_right").unwrap();
         assert!(tag.origin.abs_diff_eq(want.0, 1e-4), "{tag:?} {want:?}");
         assert!(scene.states[&0].held.is_none());
+
+        let stands = |y: f32| Mat4::from_translation(Vec3::new(300.0, y, 8.0));
+        let (flash, _) = pose.bone_world(skel, skel.bone_index("tag_flash").unwrap());
+        let flash = |y: f32| Some(stands(y).transform_point3(flash));
+        let (head, _) = pose.bone_world(skel, skel.bone_index("bip01 head").unwrap());
+        let nobody = Snapshot::default();
+        let mut finish = |yaw: f32, needed: &[u32], drawn: Option<f32>| {
+            let mut out = BuiltScene::default();
+            if let Some(transform) = drawn.map(stands) {
+                let st = scene.states.get_mut(&0).unwrap();
+                st.held = Some(held());
+                st.stand = Some(Stand {
+                    transform,
+                    stance: Vec3::ZERO,
+                });
+                out.bodies.push(Body {
+                    num: 0,
+                    after: 0,
+                    transform,
+                    light_origin: Vec3::ZERO,
+                    live: true,
+                    always: false,
+                });
+            }
+            let view = camera::view_proj_from(Vec3::ZERO, yaw, 0.0, 0.0, 80.0, 1.6);
+            let frustum = Frustum::from_view_proj(view);
+            let needed = needed.iter().copied().collect();
+            scene.finish_bodies(&fs, p, (&nobody, -1), Some(&frustum), &needed, &mut out);
+            (
+                out.muzzles.get(&0).map(|tag| tag.origin),
+                out.shot_fallbacks.get(&0).copied(),
+                out.heads.get(&0).copied(),
+            )
+        };
+        let behind = std::f32::consts::PI;
+        let seen = finish(0.0, &[], Some(10.0));
+        assert_eq!(seen.0, flash(10.0), "in view");
+        let head = stands(10.0).transform_point3(head);
+        assert_eq!(seen.2, Some(head), "the head its icon hangs over");
+        let named = finish(behind, &[0], Some(20.0));
+        assert_eq!(named.0, flash(20.0), "named, out of view");
+        let unseen = finish(behind, &[], Some(30.0));
+        assert_eq!(unseen, (None, None, None), "out of view");
+        let left = finish(behind, &[0], None);
+        assert_eq!(left.1, flash(30.0), "named the frame after he left");
     }
 
     #[test]
@@ -3360,7 +3603,6 @@ mod tests {
     /// cgame 0x30020b8b.
     #[test]
     fn the_own_driver_turns_his_wheel_four_times_the_steer() {
-        use vcod_common::net::protocol::PROTOCOL_V22;
         let p = &PROTOCOL_V22;
         let mut ps = PlayerState::null(p);
         let mut set = |name: &str, v: i32| {

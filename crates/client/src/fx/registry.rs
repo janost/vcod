@@ -1,7 +1,7 @@
 //! Event to visual-effect resolution: the MP `EV_*` ids joined with
 //! `fx/iw_impacts.csv`. docs/research/cod11-events-and-fx.md sections 1 and 5a.
 
-use crate::fx::sim::SpawnAt;
+use crate::fx::sim::{SpawnAt, TagPose};
 use glam::Vec3;
 use std::collections::HashMap;
 use std::sync::LazyLock;
@@ -299,16 +299,16 @@ impl Resolved {
 }
 
 pub struct ResolveCtx<'a> {
-    /// Entity number to (world muzzle position, forward) this frame. Missing
+    /// Entity number to its muzzle tag in the world this frame. Missing
     /// means the shooter's model has not loaded yet.
-    pub muzzles: &'a HashMap<u32, (Vec3, Vec3)>,
+    pub muzzles: &'a HashMap<u32, TagPose>,
     /// Per player body with no `tag_flash` this frame:
     /// [`muzzle_fallback`], where its tracers start ([`shot_origin`]).
     pub shot_fallbacks: &'a HashMap<u32, Vec3>,
-    /// Configstring 7's weapons while a viewmodel is drawn, for the
-    /// `viewFlashEffect` of playerState-ring fire events
-    /// (`entity_num == u32::MAX`); `None` while none is drawn.
-    pub view_flash: Option<&'a [Option<WeaponDef>]>,
+    /// Whose fire events flash the `viewFlashEffect`: `u32::MAX`, the playerState ring's, while a
+    /// viewmodel is drawn; on UO the mounted gun the view rides (uo cgame 0x30047e1d), which on
+    /// 1.1 and 1.5 flashes for its gunner as for the others (0x30038bfe).
+    pub view_flash: Option<u32>,
     /// The shooter whose bullet hits draw no tracer; see [`view_body`].
     pub view_body: Option<u32>,
     /// `cg_blood`: off swaps a flesh hit's effect for
@@ -465,13 +465,13 @@ pub fn muzzle_fallback(tr_base: Vec3, eflags: i32) -> Vec3 {
 /// Where `CG_Tracer` and `CG_BulletWhizby` start a round of `shooter`'s:
 /// its muzzle tag, else [`muzzle_fallback`]; `None` while it has no body.
 pub fn shot_origin(
-    muzzles: &HashMap<u32, (Vec3, Vec3)>,
+    muzzles: &HashMap<u32, TagPose>,
     fallbacks: &HashMap<u32, Vec3>,
     shooter: u32,
 ) -> Option<Vec3> {
     muzzles
         .get(&shooter)
-        .map(|&(pos, _)| pos)
+        .map(|tag| tag.origin)
         .or_else(|| fallbacks.get(&shooter).copied())
 }
 
@@ -643,24 +643,26 @@ pub fn bolt_tag<'a>(configstrings: &'a [String], layout: &CsLayout, slot: i32) -
 /// misplacing it.
 fn fire_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Vec<Resolved> {
     match ctx.muzzles.get(&ev.entity_num) {
-        Some(&(pos, dir)) => {
-            let path = match ctx.view_flash.filter(|_| ev.entity_num == u32::MAX) {
+        Some(tag) => {
+            let def = weapon_at(ctx.weapons, ev.weapon);
+            let path = match def {
                 // First person draws the view flash or nothing
                 // (`CG_MuzzleFlash`, doc section 5b).
-                Some(weapons) => {
-                    weapon_at(weapons, ev.weapon).and_then(|d| d.view_flash_effect.clone())
+                _ if ctx.view_flash == Some(ev.entity_num) => {
+                    def.and_then(|d| d.view_flash_effect.clone())
                 }
                 // The class guess stands in only for a weapon not loaded: a file without
                 // a `worldFlashEffect` (a grenade, binoculars) flashes nothing.
-                None => match weapon_at(ctx.weapons, ev.weapon) {
-                    Some(def) => def.world_flash_effect.clone(),
-                    None => Some(flash_effect_path(ev.event).to_string()),
-                },
+                Some(def) => def.world_flash_effect.clone(),
+                None => Some(flash_effect_path(ev.event).to_string()),
             };
             match path {
                 Some(path) => vec![Resolved::Spawn {
                     path,
-                    at: SpawnAt::Directed { pos, dir },
+                    at: SpawnAt::Directed {
+                        pos: tag.origin,
+                        dir: tag.axis[0],
+                    },
                     nomarks: false,
                     bolt: Some(ev.entity_num),
                     brass: false,
@@ -1002,7 +1004,7 @@ mod tests {
     }
 
     fn empty_ctx() -> ResolveCtx<'static> {
-        static EMPTY_MUZZLES: OnceLock<HashMap<u32, (Vec3, Vec3)>> = OnceLock::new();
+        static EMPTY_MUZZLES: OnceLock<HashMap<u32, TagPose>> = OnceLock::new();
         static EMPTY_FALLBACKS: OnceLock<HashMap<u32, Vec3>> = OnceLock::new();
         ResolveCtx {
             brass: &EMPTY_BRASS,
@@ -1202,7 +1204,7 @@ mod tests {
     #[test]
     fn bullet_hit_spawns_a_tracer_from_the_shooters_muzzle() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::new(0.0, 0.0, 0.0), Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 0.0), Vec3::X));
         let ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &[],
@@ -1264,7 +1266,7 @@ mod tests {
             [Resolved::Known]
         ));
         // A drawn tag wins over the stance point.
-        let muzzles = HashMap::from([(7u32, (Vec3::ONE, Vec3::X))]);
+        let muzzles = HashMap::from([(7u32, TagPose::along(Vec3::ONE, Vec3::X))]);
         assert_eq!(shot_origin(&muzzles, &fallbacks, 7), Some(Vec3::ONE));
         assert_eq!(shot_origin(&muzzles, &fallbacks, 8), None);
     }
@@ -1272,7 +1274,7 @@ mod tests {
     #[test]
     fn flesh_hits_get_a_tracer() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::ZERO, Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::ZERO, Vec3::X));
         let ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &[],
@@ -1298,8 +1300,8 @@ mod tests {
     #[test]
     fn the_viewed_bodys_hits_draw_no_tracer() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(3u32, (Vec3::ZERO, Vec3::X));
-        muzzles.insert(7u32, (Vec3::ZERO, Vec3::X));
+        muzzles.insert(3u32, TagPose::along(Vec3::ZERO, Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::ZERO, Vec3::X));
         let mut table = ImpactTable::default();
         table.map.insert(
             (ImpactKind::BulletSmallNormal, 5),
@@ -1339,7 +1341,7 @@ mod tests {
     #[test]
     fn client_hit_draws_the_flesh_tracer_and_no_effect() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::new(0.0, 0.0, 60.0), Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 60.0), Vec3::X));
         let ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &[],
@@ -1484,7 +1486,7 @@ mod tests {
     #[test]
     fn fire_event_spawns_a_flash_at_the_muzzle() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::new(1.0, 2.0, 3.0), Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::new(1.0, 2.0, 3.0), Vec3::X));
         let ev = GameEvent {
             event: EV_FIRE_WEAPON,
             parm: 0,
@@ -1535,7 +1537,7 @@ mod tests {
     #[test]
     fn view_marker_fire_event_resolves_to_a_directed_flash_at_the_synthetic_muzzle() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(u32::MAX, (Vec3::new(5.0, 6.0, 7.0), Vec3::Y));
+        muzzles.insert(u32::MAX, TagPose::along(Vec3::new(5.0, 6.0, 7.0), Vec3::Y));
         let ev = GameEvent {
             event: EV_FIRE_WEAPON,
             parm: 0,
@@ -1582,7 +1584,7 @@ mod tests {
     #[test]
     fn fire_event_prefers_the_weapons_own_flash_over_the_class_fallback() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::ZERO, Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::ZERO, Vec3::X));
         let mut weapons = vec![None; 6];
         weapons[5] = Some(WeaponDef {
             world_flash_effect: Some("fx/muzzleflashes/thompson.efx".to_string()),
@@ -1624,8 +1626,8 @@ mod tests {
     #[test]
     fn view_fire_takes_the_view_flash() {
         let mut muzzles = HashMap::new();
-        muzzles.insert(u32::MAX, (Vec3::ZERO, Vec3::X));
-        muzzles.insert(7u32, (Vec3::ZERO, Vec3::X));
+        muzzles.insert(u32::MAX, TagPose::along(Vec3::ZERO, Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::ZERO, Vec3::X));
         let mut weapons = vec![None; 6];
         weapons[5] = Some(WeaponDef {
             world_flash_effect: Some("fx/muzzleflashes/thompson.efx".to_string()),
@@ -1633,7 +1635,7 @@ mod tests {
             ..WeaponDef::default()
         });
         weapons[2] = Some(WeaponDef::default());
-        let ctx = ResolveCtx {
+        let mut ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &weapons,
             eject_brass: true,
@@ -1642,26 +1644,27 @@ mod tests {
             blood: true,
             muzzles: &muzzles,
             shot_fallbacks: &HashMap::new(),
-            view_flash: Some(&weapons),
+            view_flash: Some(u32::MAX),
             view_body: None,
         };
-        let path = |entity_num, weapon| {
+        let path = |ctx: &ResolveCtx, entity_num, weapon| {
             let mut e = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
             e.entity_num = entity_num;
             e.weapon = weapon;
-            match resolve_with(&e, &ImpactTable::default(), &ctx).remove(0) {
+            match resolve_with(&e, &ImpactTable::default(), ctx).remove(0) {
                 Resolved::Spawn { path, .. } => Some(path),
                 Resolved::Known => None,
                 other => panic!("{other:?}"),
             }
         };
-        assert_eq!(
-            path(u32::MAX, 5).as_deref(),
-            Some("fx/muzzleflashes/thompsonview.efx")
-        );
-        assert_eq!(path(u32::MAX, 2), None, "no viewFlashEffect, no flash");
-        assert_eq!(path(u32::MAX, 9), None, "not in configstring 7");
-        assert_eq!(path(7, 5).as_deref(), Some("fx/muzzleflashes/thompson.efx"));
+        let view = Some("fx/muzzleflashes/thompsonview.efx");
+        assert_eq!(path(&ctx, u32::MAX, 5).as_deref(), view);
+        assert_eq!(path(&ctx, u32::MAX, 2), None, "no view flash, no flash");
+        assert_eq!(path(&ctx, u32::MAX, 9), None, "not in configstring 7");
+        let world = Some("fx/muzzleflashes/thompson.efx");
+        assert_eq!(path(&ctx, 7, 5).as_deref(), world);
+        ctx.view_flash = Some(7);
+        assert_eq!(path(&ctx, 7, 5).as_deref(), view, "UO's own mounted gun");
     }
 
     /// `CG_BulletHitWall`'s order.
@@ -1673,7 +1676,7 @@ mod tests {
             "fx/impacts/test.efx".to_string(),
         );
         let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, (Vec3::new(0.0, 0.0, 0.0), Vec3::X));
+        muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 0.0), Vec3::X));
         let ctx = ResolveCtx {
             brass: &EMPTY_BRASS,
             weapons: &[],
@@ -2283,15 +2286,16 @@ mod uo_capture_gates {
     use vcod_common::pk3::Pk3Fs;
 
     fn ctx(weapons: &[Option<WeaponDef>]) -> ResolveCtx<'_> {
-        static NONE: LazyLock<HashMap<u32, (Vec3, Vec3)>> = LazyLock::new(HashMap::new);
+        static NO_MUZZLES: LazyLock<HashMap<u32, TagPose>> = LazyLock::new(HashMap::new);
+        static NO_BRASS: LazyLock<HashMap<u32, (Vec3, Vec3)>> = LazyLock::new(HashMap::new);
         static NO_FALLBACKS: LazyLock<HashMap<u32, Vec3>> = LazyLock::new(HashMap::new);
         ResolveCtx {
-            muzzles: &NONE,
+            muzzles: &NO_MUZZLES,
             shot_fallbacks: &NO_FALLBACKS,
             view_flash: None,
             view_body: None,
             blood: true,
-            brass: &NONE,
+            brass: &NO_BRASS,
             weapons,
             eject_brass: true,
             configstrings: &[],
@@ -2656,7 +2660,7 @@ mod uo_capture_gates {
     fn the_uo_captures_flash_no_grenade_or_binoculars() {
         for (tag, weapon) in [("uo-smoke", 52), ("uo-arty", 6)] {
             let weapons = weapons(tag);
-            let muzzles = HashMap::from([(1, (Vec3::ZERO, Vec3::X))]);
+            let muzzles = HashMap::from([(1, TagPose::along(Vec3::ZERO, Vec3::X))]);
             let ctx = ResolveCtx {
                 muzzles: &muzzles,
                 shot_fallbacks: &HashMap::new(),

@@ -5,6 +5,7 @@ use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
 use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
+use vcod_common::asset_source::PakCache;
 use vcod_common::game::Game;
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::pk3::Pk3Fs;
@@ -15,7 +16,7 @@ use crate::console::{
     shell::{Effect, Shell},
 };
 use crate::frontend::Ui;
-use crate::fx::sim::{Parent, TagBolt, TagPose};
+use crate::fx::sim::{FxQuad, Parent, TagBolt, TagPose};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_fx::{FxPlay, Play, ViewTag};
 use crate::renderer::{self, Renderer};
@@ -49,6 +50,8 @@ pub(crate) struct Cod2Client {
     shock: play::shock::ShockFrame,
     /// A CoD2 session's hudelems and reticle.
     pub(crate) hud: cod2_hud::Cod2Hud,
+    /// The head icons' materials ([`cod2_world_hud::read_depth_tests`]).
+    icon_depth: PakCache<HashMap<String, bool>>,
     /// A front-end `connect` to a CoD2 server still running (`cod2_front`).
     pub(crate) connecting: Option<play::cod2::Connecting>,
     /// The map the next frames load (`App::cod2_level`).
@@ -90,6 +93,7 @@ impl Cod2Client {
             shock: play::shock::ShockFrame::rest(),
             turn: Default::default(),
             hud: cod2_hud::Cod2Hud::default(),
+            icon_depth: PakCache::default(),
             connecting: None,
             pending_level: None,
             menus: play::join::Join::new(None, None),
@@ -287,6 +291,7 @@ impl Cod2Client {
             laps.finish();
         }
         self.draw.draw(&f, weapons, cx.fs, cx.r);
+        cod2_world_hud::read_depth_tests(self.icon_depth.of(cx.fs), f.configstrings, cx.fs);
         let vm_prof = crate::frame_prof::span(crate::frame_prof::Stage::Vm);
         let vm = self.view.frame(&f, weapons, cx.fs, s.predicting());
         drop(vm_prof);
@@ -295,7 +300,8 @@ impl Cod2Client {
             cx.audio.play_local(cx.fs, &alias);
         }
         let shell = cx.shell;
-        self.hud.selected = s.input.weapons().0;
+        self.hud.selected = if s.is_demo() { 0 } else { s.input.weapons().0 };
+        self.hud.selected_at = s.input.keys.selected_at;
         self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
@@ -315,12 +321,11 @@ impl Cod2Client {
             or(key("+melee"), "+melee_breath"),
         ];
         let camera = self.view.tags().map_or(Mat4::IDENTITY, |t| t.camera);
-        let mut eye = Vec3::from(f.eye());
-        let mut angles = cod2_viewmodel::view_angles(&f);
-        play::view::ride_camera(&mut eye, &mut angles, camera);
-        self.hud.view = (eye, angles);
+        self.hud.view = s.hud_view(&f, camera);
+        self.hud.stand = s.drawn_ps(&f).into();
         self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
         self.hud.shock_kick = self.shock.kick;
+        self.hud.sight = cod2_viewmodel::pos_frac(&f, s.predicting());
         self.hud.crosshair_hit = s.crosshair_entity(camera);
         self.hud.crosshair_names = (
             shell.cvar_bool("cg_drawCrosshairNames"),
@@ -329,6 +334,7 @@ impl Cod2Client {
         );
         self.hud.dvars = cod2_hud::HudDvars::read(shell, |c| shell.key_text(c, cx.localized));
         self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
+        self.hud.address = s.server().map(|a| a.to_string());
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()
@@ -375,10 +381,14 @@ impl Cod2Client {
         let audio = &mut *cx.audio;
         let (cues, (cs3, ambient, fade)) =
             s.sound_cues(events, cx.fs, cam_pos, self.draw.muzzles());
-        for c in cues {
-            audio.play(cx.fs, c);
-        }
         let hud_now = s.frame().map_or(0, |f| f.time_ms);
+        for (shooter, c) in cues {
+            let started = audio.play(cx.fs, c);
+            if let Some(n) = shooter {
+                let ms = started.and_then(|id| audio.voice_ms(id)).unwrap_or(0);
+                self.hud.player.hold_shot(n, hud_now.wrapping_add(ms));
+            }
+        }
         for (key, ms) in audio.take_subtitles() {
             // `CL_SubtitlePrint`: the key itself when
             // `subtitle.str` lacks it.
@@ -735,25 +745,25 @@ impl Cod2Client {
         self.draw_gun && fx.is_none_or(|o| o.overlay.is_none())
     }
 
+    /// The head icons walls hide.
+    pub(crate) fn scene_sprites(&self, view: &cod2_world_hud::WorldView) -> Vec<FxQuad> {
+        let Some(f) = self.session.as_deref().and_then(|s| s.frame()) else {
+            return Vec::new();
+        };
+        cod2_world_hud::scene(&f, self.draw.heads(), view, &self.icon_depth)
+    }
+
     /// Under `quads` (the 2D HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<hud::HudQuad>,
-        view_proj: glam::Mat4,
-        (yaw, pitch, roll): (f32, f32, f32),
-        size: (f32, f32),
+        view: &cod2_world_hud::WorldView,
     ) {
         let Some(f) = self.session.as_deref().and_then(|s| s.frame()) else {
             return;
         };
-        let (_, right, up) = camera::rolled_basis(yaw, pitch, roll);
-        let view = cod2_world_hud::WorldView {
-            view_proj,
-            right,
-            up,
-            size,
-        };
-        let mut q = cod2_world_hud::build(&f, self.draw.heads(), &view, f.time_ms);
+        let (heads, depth) = (self.draw.heads(), &*self.icon_depth);
+        let mut q = cod2_world_hud::build(&f, heads, view, f.time_ms, depth);
         q.append(quads);
         *quads = q;
     }

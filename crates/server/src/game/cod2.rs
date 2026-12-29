@@ -236,6 +236,9 @@ pub struct Cod2Player {
     /// after a `StuckInClient` push. Other players' moves clip a 0x2000000 body.
     pub contents: u32,
     pub link_to: Option<super::link::ClientLink>,
+    /// `ps.iCompassFriendInfo`, and the client it last named (`gclient+0x2838`).
+    pub compass_friend: i32,
+    pub last_friend: u32,
 }
 
 /// The events a player's body never carries (0x815486c; cod2-protocol.md 16):
@@ -303,6 +306,8 @@ impl Cod2Player {
             latched_buttons: 0,
             contents: 0,
             link_to: None,
+            compass_friend: 0,
+            last_friend: 0,
         }
     }
 
@@ -1133,6 +1138,8 @@ impl Cod2Level {
         self.rt.take_blast_noises();
         _p = crate::tick_profile::phase("frame/end frames");
         self.end_frame();
+        crate::tick_trace::step!("ClientEndFrame compass");
+        self.pack_compass_friends();
         crate::tick_trace::step!("identify_clients");
         _p = crate::tick_profile::phase("frame/identify");
         self.identify_clients();
@@ -1872,7 +1879,7 @@ fn spawn_e_flags(old: u32) -> u32 {
     (old & (super::cod2_cmds::EF_VOTED | EF_TELEPORT_BIT)) ^ EF_TELEPORT_BIT
 }
 
-fn set_bit(flags: &mut u32, bit: u32, on: bool) {
+pub(super) fn set_bit(flags: &mut u32, bit: u32, on: bool) {
     *flags = if on { *flags | bit } else { *flags & !bit };
 }
 

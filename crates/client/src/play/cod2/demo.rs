@@ -151,6 +151,7 @@ impl Cod2Session {
             csv.frame(map, td, real);
         }
         let until = d.clock.tick(real).expect("seeded");
+        self.input.keys.time = until;
         while self
             .client
             .parser
@@ -174,6 +175,7 @@ impl Cod2Session {
     pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         self.demo_frame();
         self.ensure_world(fs);
+        self.ensure_gun_tags(fs);
         self.place_brush_models();
         if let Some(f) = self.frame() {
             cam.pos = match self.view() {
@@ -308,6 +310,14 @@ mod tests {
         s.view.snap.as_mut().unwrap().ps.pm_type = vcod_cod2::pmove::pm_type::NORMAL;
         assert!(s.lerped_body(&s.frame().unwrap()), "the recorder on foot");
         let snap = s.view.snap.as_mut().unwrap();
+        snap.ps.pm_type = vcod_cod2::pmove::pm_type::INTERMISSION;
+        snap.ps.view_height = 60.0;
+        snap.ps.raw.f[vcod_cod2::ps!("viewHeightCurrent")] = 60f32.to_bits();
+        let f = s.frame().unwrap();
+        let ps = crate::play::cod2_predict::interpolated(&f);
+        assert!(ps.view_height_current > 0.0);
+        assert_eq!(s.snapshot_eye(&f), ps.origin, "the match is over");
+        let snap = s.view.snap.as_mut().unwrap();
         snap.ps.pm_type = vcod_cod2::pmove::pm_type::DEAD;
         snap.ps.raw.stats[1] = 90;
         let feet = crate::play::cod2_predict::interpolated(&s.frame().unwrap()).origin;
@@ -315,5 +325,19 @@ mod tests {
         assert_eq!(yaw, 90.0, "to the killer");
         let back = eye - feet;
         assert!(back.x.abs() < 0.01 && back.y < -80.0, "{back}");
+
+        // On a gun the eye is its `tag_player`, off the model a demo reads too.
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let snap = s.view.snap.as_mut().unwrap();
+        let mut guns = snap.entities.iter();
+        let gun = guns.find(|e| e.etype == vcod_cod2::net::events::ET_TURRET);
+        let (number, at) = gun.map(|e| (e.number, e.pos.base)).expect("a gun in view");
+        snap.ps.pm_type = vcod_cod2::pmove::pm_type::NORMAL;
+        snap.ps.eflags = vcod_cod2::net::flags::EF_TURRET_STANCE;
+        snap.ps.raw.f[vcod_cod2::ps!("viewlocked_entNum")] = number;
+        s.fly(&mut cam, &fs);
+        assert!(cam.pos.distance(at) < 64.0, "{} off {at}", cam.pos);
     }
 }

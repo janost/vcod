@@ -207,11 +207,12 @@ impl Cod4Damage {
             return;
         }
         let (yaw, pitch) = (word("damageYaw"), word("damagePitch"));
-        let time = snap.server_time.raw();
+        // `cg.snap`, still the snapshot before (cod4-client-view.md 14.2).
+        let time = last.server_time;
         self.kick = crate::play::cod4_kick::damage_kick(count, yaw, pitch, self.view, time);
         self.flash_end = now + FLASH_MS;
         if (yaw, pitch) != NO_DIRECTION {
-            self.mark(snap.server_time.raw(), yaw);
+            self.mark(time, yaw);
         }
     }
 
@@ -421,8 +422,8 @@ mod tests {
         assert_eq!(marked, 8);
         let starts = ninth.icons().map(|i| i.start);
         assert!(
-            !starts.contains(&1100) && starts.contains(&1300),
-            "{starts:?}"
+            !starts.contains(&1000) && starts.contains(&1206),
+            "from the snapshot before the hit's: {starts:?}"
         );
         let respawned = hit(1400, 12, 30, 0, 0, 2);
         assert_eq!(respawned.0, 0, "a respawn");
@@ -442,7 +443,7 @@ mod tests {
         let sp = ScreenPlacement::scr_place(1280.0, 720.0, 1.0);
         // The icon's middle off the screen's, in grid units, and its alpha.
         let drawn = |age, turn: f32, hidden| {
-            let q = first.icon_quads(&sp, 1100 + age, icon.yaw + turn, hidden, "hit");
+            let q = first.icon_quads(&sp, 1000 + age, icon.yaw + turn, hidden, "hit");
             let [x, y] = crate::cod4_hud::tests::middle(q.first()?, &sp);
             Some([x.round(), y.round(), q[0].rgba[3]])
         };

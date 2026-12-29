@@ -15,6 +15,8 @@ pub const EF_PRONE: u32 = 0x8;
 pub const EF_TURRET: u32 = 0x300;
 /// Every model handler of the client skips the entity (cod4-client-view.md 15.1).
 pub const EF_NODRAW: u32 = 0x20;
+/// An exploded smoke grenade, whose cloud runs from `customExplode.startTime` to `time2`.
+pub const EF_EXPLOSION_RUNS: u32 = 0x1_0000;
 
 /// `team_t`'s spectator.
 pub const TEAM_SPECTATOR: u32 = 3;

@@ -173,6 +173,13 @@ pub struct Parent {
     pub stop: f64,
 }
 
+impl Parent {
+    /// One of the plays `ids` started it.
+    pub(crate) fn is_of(&self, ids: &[u64]) -> bool {
+        self.runner.is_some_and(|(owner, _)| ids.contains(&owner))
+    }
+}
+
 impl Default for Parent {
     fn default() -> Parent {
         Parent {
@@ -459,6 +466,20 @@ impl Particle {
         (now - self.spawn) as f32
     }
 
+    /// The age its life goes by: CoD4 counts whole milliseconds (cod4-effects.md 9.1.1.1).
+    fn life_age(&self, now: f64) -> f32 {
+        match self.cod4 {
+            true => (((now - self.spawn) * 1000.0 + 1e-3).floor() / 1000.0) as f32,
+            false => self.age(now),
+        }
+    }
+
+    /// Whether its life ran out, which on CoD4 it has in its last millisecond.
+    fn spent(&self, now: f64) -> bool {
+        let age = self.life_age(now);
+        age > self.life || (self.cod4 && age == self.life)
+    }
+
     /// How far `channel` is from its start to its end, `t` through the life.
     fn ramp(&self, channel: Ramped, t: f32) -> f32 {
         self.ramps[channel as usize].at(t, self.life * 1000.0)
@@ -466,7 +487,7 @@ impl Particle {
 
     /// How far through its life the particle is, 0 to 1.
     fn frac(&self, now: f64) -> f32 {
-        fguard::clamp(self.age(now) / self.life, 0.0, 1.0)
+        fguard::clamp(self.life_age(now) / self.life, 0.0, 1.0)
     }
 }
 
@@ -655,7 +676,7 @@ fn perpendicular(v: Vec3) -> Vec3 {
 /// The frame of 0x4a5d30's run bits 0xc0 on `dir` (forward, left, up), `(1, 0,
 /// 0)` for no direction. A sphere offset's up is [`perpendicular`] to it; any
 /// other's left is z x forward, or y x forward within 0.999 of z.
-fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
+pub(crate) fn offset_frame(dir: Vec3, sphere: bool) -> [Vec3; 3] {
     let f = dir.try_normalize().unwrap_or(Vec3::X);
     if sphere {
         let up = perpendicular(f);
@@ -1593,7 +1614,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
         if frame.is_some() {
             p.last_frame = frame;
         }
-        if p.life <= 0.0 || p.age(now) > p.life {
+        if p.life <= 0.0 || p.spent(now) {
             death_chain(p, frame, now, rng, chains);
             return false;
         }
@@ -1898,13 +1919,12 @@ fn update_origin(
             if p.impact_kills {
                 return false;
             }
-            // A bounced CoD2 element falls on as a CoD1 one does from here:
-            // `gravity * s^2` is an acceleration of twice `gravity`.
+            // A bounced CoD2 element falls on as a CoD1 one does from here.
             if let Some(l) = &mut p.cod2
                 && l.moving
             {
                 l.moving = false;
-                p.accel = l.up * (2.0 * l.gravity);
+                p.accel = l.up * l.gravity;
             }
             p.vel += p.accel * (tr.fraction * dt);
             let n = frame.map_or(tr.normal, |f| f.unrotate(tr.normal));
@@ -2002,7 +2022,7 @@ fn world_state(p: &Particle, bolts: &HashMap<Bolt, BoltFrame>) -> Option<(Vec3, 
 }
 
 fn live(p: &Particle, now: f64) -> bool {
-    now >= p.spawn && p.life > 0.0 && p.age(now) <= p.life
+    now >= p.spawn && p.life > 0.0 && !p.spent(now)
 }
 
 /// A particle's extents at life fraction `t`: half-width, half-height,
@@ -2306,8 +2326,8 @@ pub struct FxSystem {
     view_brass: Vec3,
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
-    /// Counts [`SpawnCx::instance`].
-    plays: u64,
+    /// The last [`SpawnCx::instance`] counted out.
+    pub(crate) plays: u64,
     /// The CoD4 level's; `None` elsewhere.
     pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
@@ -2573,6 +2593,13 @@ impl FxSystem {
         self.chained_loops.clear();
     }
 
+    /// Ends the CoD4 plays `ids` with what their runners started (iw3mp.exe 0x4a1ba0).
+    pub(crate) fn end_plays(&mut self, ids: &[u64]) {
+        self.particles.retain(|p| !ids.contains(&p.order.owner));
+        self.chains.retain(|c| !c.parent.is_of(ids));
+        self.chained_loops.retain(|c| !c.parent.is_of(ids));
+    }
+
     /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
     /// place they are one play.
     fn instance_of(&mut self, path: &str, at: SpawnAt) -> u64 {
@@ -2637,6 +2664,23 @@ impl FxSystem {
     /// The `playFxOnTag` tags something still rides, which the caller poses for
     /// [`Self::set_tag_bolts`] each frame.
     pub fn tag_bolts(&self) -> HashSet<TagBolt> {
+        (self.bolts_ridden())
+            .filter_map(|b| match b {
+                Bolt::Tag(t) => Some(t),
+                Bolt::Muzzle(_) => None,
+            })
+            .collect()
+    }
+
+    /// The muzzles something still rides, for [`Self::set_bolts`].
+    pub fn muzzle_bolts(&self) -> impl Iterator<Item = u32> {
+        self.bolts_ridden().filter_map(|b| match b {
+            Bolt::Muzzle(num) => Some(num),
+            Bolt::Tag(_) => None,
+        })
+    }
+
+    fn bolts_ridden(&self) -> impl Iterator<Item = Bolt> {
         let particles = (self.particles.iter().chain(&self.waiting)).filter_map(|p| p.bolt);
         let chains = self.chains.iter().filter_map(|c| c.bolt);
         let marks = self.marks.iter().filter_map(|m| m.repose);
@@ -2645,15 +2689,7 @@ impl FxSystem {
             .iter()
             .filter(|(_, t)| !t.ended)
             .map(|(b, _)| *b);
-        particles
-            .chain(chains)
-            .chain(marks)
-            .chain(trails)
-            .filter_map(|b| match b {
-                Bolt::Tag(t) => Some(t),
-                Bolt::Muzzle(_) => None,
-            })
-            .collect()
+        particles.chain(chains).chain(marks).chain(trails)
     }
 
     /// The tags something rides and where each was last posed.
@@ -2893,8 +2929,15 @@ impl FxSystem {
                     begin: c.due,
                 });
             }
-            sounds
-                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.parent));
+            // A CoD4 runner hands its effect its own time (iw3mp.exe 0x4a2670).
+            let start = if c.parent.runner.is_some() {
+                c.due
+            } else {
+                now
+            };
+            sounds.extend(
+                self.spawn_effect(fs, &c.path, c.at, start, c.depth, c.bolt, None, c.parent),
+            );
         }
         sounds
     }
@@ -3051,6 +3094,18 @@ impl FxSystem {
         }
         self.trails.retain(|(_, t)| !t.done(now));
         self.cod2_tracers.retain(|t| now < t.end);
+    }
+
+    /// `FX_WarpTime` (CoD2's Mac 0xaaee8): the effects run on from `from` to `to`, 200 ms a step
+    /// at most.
+    pub fn warp(&mut self, fs: &dyn AssetSource, from: f64, to: f64) {
+        let mut now = from;
+        while now < to {
+            let dt = (to - now).min(0.2);
+            now += dt;
+            self.step(dt as f32, now, None);
+            self.spawn_chained(fs, now);
+        }
     }
 
     /// This frame's `Emitter` debris models.
@@ -3733,6 +3788,15 @@ mod tests {
         assert_eq!(lights[0].pos, [1.0, 2.0, 3.0]);
         assert!((lights[0].radius - 2.0).abs() < 1e-3); // size.start at t=0
         assert_eq!(lights[0].rgb, [1.0, 1.0, 1.0]); // rgb absent -> white
+        // cod4-effects.md 9.1.1.1: a CoD4 element of 1 ms is as it starts, then gone
+        for (cod4, at_end) in [(false, 1), (true, 0)] {
+            let mut e = simple_emitter();
+            (e.kind, e.cod4, e.life) = (Kind::Light, cod4, R1 { a: 1.0, b: 1.0 });
+            let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+            let [half, end] = [0.0005, 0.001].map(|t| s.lights(Vec3::ZERO, t));
+            assert_eq!((half.len(), end.len()), (1, at_end), "cod4 {cod4}");
+            assert_eq!(half[0].radius == lights[0].radius, cod4, "cod4 {cod4}");
+        }
         // CoD2's scale goes past 1
         let efx = b"Light\n{\n\trgb\n\t{\n\t\tcurve\n\t\t[\n\t\t\t0 1 0.5 0.25\n\
             \t\t\t1 1 0.5 0.25\n\t\t]\n\t\tscale 1.5\n\t}\n}\n";
@@ -4495,6 +4559,23 @@ mod tests {
         let c = quad_center(&q[0]);
         // stopped just above the floor, not fallen through it
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
+
+        let efx = b"Particle\n{\n\tlife 5000\n\tgravity -800\n\tbounce 0.5\n\tshaders\n\t[\n\t\tm\n\t]\n}\n";
+        let prim = vcod_cod2::efx::parse(efx).unwrap().primitives.remove(0);
+        let e = crate::fx::cod2::to_emitter(prim, &|_| (1, 1));
+        let pos = Vec3::new(0.0, 0.0, 100.0);
+        let mut s = sys_with(e, SpawnAt::Point { pos });
+        let zs = (1..=250).map(|i| {
+            let now = f64::from(i) / 250.0;
+            s.step(1.0 / 250.0, now, Some(&world));
+            s.particles[0].pos.z
+        });
+        let zs: Vec<f32> = zs.collect();
+        // 100 units take 0.5 s at 800 a second squared; half the speed gives a quarter back.
+        let hit = zs.iter().position(|z| *z < 2.0).unwrap();
+        assert!((120..=127).contains(&hit), "CoD2 lands in frame {hit}");
+        let top = zs[hit..].iter().copied().fold(0.0, f32::max);
+        assert!((23.0..27.0).contains(&top), "CoD2 rises to {top}");
     }
 
     /// 0x48e0e2. The box of a mod's file that is inside out or huge traces a point.
@@ -5100,6 +5181,7 @@ mod tests {
         };
         s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
         assert_eq!(s.counts().0, 2);
+        assert!(s.muzzle_bolts().any(|m| m == 7) && s.tag_bolts().is_empty());
         bolts.insert(7, TagPose::along(Vec3::new(100.0, 0.0, 0.0), Vec3::Y));
         s.set_bolts(&bolts);
         s.step(0.01, 0.01, None);

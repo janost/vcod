@@ -14,6 +14,7 @@ use vcod_common::pk3::Pk3Fs;
 use crate::audio::AudioSystem;
 use crate::camera::FlyCamera;
 use crate::cod2_client::Cod2Client;
+use crate::cod2_world_hud::WorldView;
 use crate::cod4_client::Cod4Client;
 use crate::cod4_front::Cod4Front;
 use crate::console::shell::{Effect, Shell};
@@ -267,16 +268,18 @@ impl Session {
         }
     }
 
-    /// CoD4's sprites in the scene, under its effects. CoD2's are on the 2D layer.
+    /// The sprites in the scene: CoD4's under its effects, CoD2's that test depth over its.
     pub(crate) fn scene_sprites(
         &self,
         view_proj: glam::Mat4,
         angles: (f32, f32, f32),
         size: (f32, f32),
     ) -> Vec<crate::fx::sim::FxQuad> {
+        let view = WorldView::of(view_proj, angles, size);
         match self {
-            Session::Cod4(c) => c.scene_sprites(view_proj, angles, size),
-            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => Vec::new(),
+            Session::Cod4(c) => c.scene_sprites(&view),
+            Session::Cod2(c) => c.scene_sprites(&view),
+            Session::Cod1 | Session::Cod4Menu(_) => Vec::new(),
         }
     }
 
@@ -290,7 +293,7 @@ impl Session {
     ) {
         match self {
             Session::Cod4(c) => c.world_hud(quads, view_proj, angles, size, shell),
-            Session::Cod2(c) => c.world_hud(quads, view_proj, angles, size),
+            Session::Cod2(c) => c.world_hud(quads, &WorldView::of(view_proj, angles, size)),
             Session::Cod1 | Session::Cod4Menu(_) => {}
         }
     }

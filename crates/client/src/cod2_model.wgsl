@@ -48,22 +48,22 @@ fn probe_colours(ls: LightSet, w0: vec4<f32>, w1: vec4<f32>) -> vec3<f32> {
 // The probe plus the sun's diffuse: `ambient` is the sun's colour times its visibility (lightColor0
 // * .a), light 1's `diffuse` the unit vector toward it (lightPosition0).
 fn probe_lighting(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
-    return probe_lighting_sided(ls, n, false, 1.0);
+    return probe_lighting_sided(ls, n, false);
 }
 
-// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl). `dyn` is the screen's
-// dynamic shadow at the pixel.
-fn probe_lighting_sided(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32> {
-    return probe_grid(ls, n) + probe_sun(ls, n, two_sided, dyn);
+// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl).
+fn probe_lighting_sided(ls: LightSet, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
+    return probe_grid(ls, n) + probe_sun(ls, n, two_sided);
 }
 
-// The sun's diffuse by its visibility and the dynamic shadow `dyn`.
-fn probe_sun(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32> {
+// The sun's diffuse by its visibility. A model reads no dynamic shadow (0x10038f03 of retail's
+// renderer, cod2-materials.md 9.8).
+fn probe_sun(ls: LightSet, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
     var n_dot_l = dot(n, ls.lights[1].diffuse.xyz);
     if (two_sided) {
         n_dot_l = abs(n_dot_l);
     }
-    return ls.ambient.rgb * dyn * max(n_dot_l, 0.0);
+    return ls.ambient.rgb * max(n_dot_l, 0.0);
 }
 
 // `Flap` (lib/flag.hlsl, cod2-materials.md 9.7) at `game_time` seconds (gameTime.w), in model
@@ -126,15 +126,15 @@ fn probe_grid_cubes(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
 }
 
 // `lprobe*.hlsl`'s ps_main. `half_angle` is the vertex's eye plus sun half vector; the light set's
-// colours carry identityLight. The view weapon reads no dynamic shadow.
+// colours carry identityLight.
 fn cod2_probe(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32) -> vec4<f32> {
-    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, 1.0, vec3<f32>(0.0), vec3<f32>(0.0));
+    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, vec3<f32>(0.0), vec3<f32>(0.0));
 }
 
-// [`cod2_probe`] with the flag techniques' two-sided sun and the screen's dynamic shadow `dyn`. A
-// CoD4 set takes [`cod4_model`], `eye` the eye in the world; `world` is the surface's place, for the
-// set's point lights (`cod2_light::Cod2Lighting::entity_set`, lights 2 to 5).
-fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, dyn: f32, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+// [`cod2_probe`] with the flag techniques' two-sided sun. A CoD4 set takes [`cod4_model`], `eye` the
+// eye in the world; `world` is the surface's place, for the set's point lights
+// (`cod2_light::Cod2Lighting::entity_set`, lights 2 to 5).
+fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     if (ls.ambient.w < -1.5) {
         return cod4_model(ls, tex, vcol, uv, fr, half_angle, flags, eye);
     }
@@ -151,12 +151,12 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     let ns = map_normal(uv, cl).wy;
     let n = normalize(fr.n0 + ns.x * fr.t2 + ns.y * fr.b2);
     let l1 = ls.lights[1];
-    var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
+    var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided);
     if (ls.lights[2].pos.w != 0.0) {
-        light += cod2_point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[4].pos, ls.lights[4].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[5].pos, ls.lights[5].diffuse.rgb, world, n);
+        light += point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[4].pos, ls.lights[4].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[5].pos, ls.lights[5].diffuse.rgb, world, n, COD2_RAMP, false);
     }
     var sun_spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
@@ -164,7 +164,7 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
         let n_dot_h = dot(normalize(half_angle), n);
         let strength = specularity(vec2<f32>(spec.a, n_dot_h));
         // light 1's ambient: lightSpecular0, w the sun's visibility
-        sun_spec = mix(0.3, 1.0, l1.ambient.w * dyn) * l1.ambient.rgb * spec.rgb * strength;
+        sun_spec = mix(0.3, 1.0, l1.ambient.w) * l1.ambient.rgb * spec.rgb * strength;
     }
     var a = 1.0;
     if ((flags & F_COD2_ALPHA) != 0u) {
@@ -234,19 +234,18 @@ fn cod4_rgb(f: f32) -> vec3<f32> {
     return vec3<f32>(vec3<u32>(rgb & 255u, (rgb >> 8u) & 255u, rgb >> 16u)) / 255.0;
 }
 
-// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
-// from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
-// vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
-fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
-    let cl = flags & F_CLAMP;
-    let v = normalize(to_surface);
+// The colour map (plus the detail map) times the vertex colour. The detail and normal maps are read
+// only where their switch uses them.
+fn cod4_diffuse(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, flags: u32) -> vec4<f32> {
     var diffuse = tex;
-    // the detail and normal maps read only where their switch uses them
     if ((flags & F_COD2_DETAIL) != 0u) {
         let detail = map_detail(uv * stage_skip(4u).xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
-    diffuse = diffuse * vcol;
+    return diffuse * vcol;
+}
+
+fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32) -> vec3<f32> {
     var nt = vec2<f32>(0.0);
     if (stage_skip(1u).x > 0.5) {
         let ns = map_normal(uv, cl).wy;
@@ -254,7 +253,24 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     }
     let t = 0.5 * fr.t2;
     let b = 0.5 * fr.b2;
-    let n = normalize(fr.n0 + t + b + nt.x * t + nt.y * b);
+    return normalize(fr.n0 + t + b + nt.x * t + nt.y * b);
+}
+
+// `l_omni_*` over a `lp_*` stage (cod4-world.md 3.7).
+fn cod4_model_points(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, flags: u32, world: vec3<f32>, keep: f32) -> vec4<f32> {
+    let diffuse = cod4_diffuse(tex, vcol, uv, flags);
+    let flag = deform_kind(3u) == COD4_FLAG;
+    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags & F_CLAMP), flag, keep);
+}
+
+// CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
+// from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
+// vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
+fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
+    let cl = flags & F_CLAMP;
+    let v = normalize(to_surface);
+    let diffuse = cod4_diffuse(tex, vcol, uv, flags);
+    let n = cod4_normal(uv, fr, cl);
     let ambient = stage_skip(1u).y > 0.5;
     let an = abs(n);
     let q = select(n / max(max(an.x, an.y), max(an.z, 1e-6)), vec3<f32>(0.0), ambient);

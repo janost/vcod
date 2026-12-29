@@ -477,10 +477,11 @@ the picked row's subtitle (+4) through `CL_SubtitlePrint` (0x17ab76) for
 `cg_subtitleWidthStandard` (`cg_subtitleWidthWidescreen` past an aspect), both 80.
 VERIFIED for the calls, the dvars (`cg_subtitles` 1, `cg_subtitleMinTime` 3.0,
 `cg_subtitlePosX` 120, `cg_subtitlePosY` 400, `cg_subtitleCharHeight` 12) and
-`FLOAT_00326180` (1000.0); INFERRED that the play returns the sound's length
-in ms. `CL_SubtitlePrint` looks the key up in `soundaliases/subtitle.st`
-(StringEd), printing the key itself when absent, onto console window 3
-(`CL_ConsolePrint`). VERIFIED. `CG_Draw2D` draws window 3 under `cg_subtitles`
+`FLOAT_00326180` (1000.0). The play returns the sound's length in ms at its
+playback rate, so at the row's pitch, 0 for a loop (`SND_StartAlias3DSample`,
+0x57806). VERIFIED (decompile). `CL_SubtitlePrint` looks the key up in
+`soundaliases/subtitle.st` (StringEd), printing the key itself when absent,
+onto console window 3 (`CL_ConsolePrint`). VERIFIED. `CG_Draw2D` draws window 3 under `cg_subtitles`
 through `Con_DrawSubtitles` (0x15dbd4) at (`cg_subtitlePosX`,
 `cg_subtitlePosY`) in lines `cg_subtitleCharHeight` high, newest at the
 bottom, when no scoreboard was drawn (cod2-hud.md 1). VERIFIED (the call after

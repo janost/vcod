@@ -49,11 +49,16 @@ pub const EF_FIRING: i32 = 0x40;
 /// A turret gunner's stance (both bits a mask).
 pub const EF_TURRET_STANCE: i32 = 0x300;
 pub const EF_MANTLE: i32 = 0x4000;
+/// An exploded missile whose `projExplosionEffect` runs from `time` to
+/// `time2` (`G_ExplodeMissile`, `cod2_lnxded` 0x810d970).
+pub const EF_EXPLOSION_RUNS: i32 = 0x1_0000;
 /// A dead player and a corpse (`PlayerCmd_ClonePlayer`).
 pub const EF_DEAD: i32 = 0x2_0000;
 pub const EF_TALK: i32 = 0x200000;
 /// `pingPlayer`'s compass flash (cod2-hud.md 6).
 pub const EF_PING: i32 = 0x400000;
+/// The playerstate's copy of it for the `iCompassFriendInfo` teammate.
+pub const EF_FRIEND_PING: i32 = 0x800000;
 
 /// `entityState_t.solid` of a brush model: its packed box (`SV_LinkEntity`,
 /// `cod2_lnxded` 0x809c63a).

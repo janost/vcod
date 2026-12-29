@@ -15,7 +15,7 @@ use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
 
 pub use crate::cod2_player_hud::VoiceShown;
-use crate::cod2_player_hud::{HudInput, PlayerHud};
+use crate::cod2_player_hud::{HudInput, PlayerHud, Stand};
 use crate::console::shell::Shell;
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
@@ -109,7 +109,7 @@ fn map_display_name(arenas: &[crate::frontend::create::Arena], map: &str) -> Str
 }
 
 /// What the HUD draws under names of its own (`CG_RegisterGraphics`, Mac 0x14374a).
-const GRAPHICS: [&str; 24] = [
+const GRAPHICS: [&str; 26] = [
     "white",
     "black",
     "hudColorBar",
@@ -122,6 +122,8 @@ const GRAPHICS: [&str; 24] = [
     "stance_stand",
     "stance_flash",
     "hit_direction",
+    crate::hud::grenades::ICON,
+    crate::hud::grenades::POINTER,
     "hint_mantle",
     "hint_health",
     "hint_friendly",
@@ -141,8 +143,9 @@ pub struct Cod2Hud {
     fonts: PakCache<Option<Option<UiFonts>>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
     pub(crate) player: PlayerHud,
-    /// `cg_weaponSelect`, set by the session each frame.
+    /// [`HudInput::selected`] and [`HudInput::selected_at`], set by the session each frame.
     pub selected: u8,
+    pub selected_at: i32,
     /// `+activate`'s key, for the hints.
     pub use_key: String,
     /// [`HudInput::stance_button`], set by the session each frame.
@@ -175,13 +178,19 @@ pub struct Cod2Hud {
     /// `cg_objectiveText`, which `CG_SetClientDvarFromServer` keeps for the
     /// board (Mac 0x1e2676).
     pub objective: String,
+    /// The server's address, `None` for a demo.
+    pub address: Option<String>,
     /// The keys bound to `+attack`, `toggleads` (else `+speed`) and
     /// `+melee` (else `+melee_breath`), for a spectator's follow lines.
     pub follow_keys: [String; 3],
     /// The drawn view's eye and angles, what the compass and the damage icons turn by.
     pub view: (glam::Vec3, [f32; 3]),
+    /// Where the drawn body stands, set by the session each frame.
+    pub stand: Stand,
     /// The shellshock's view kick this frame, which leaves the scope's overlay behind.
     pub shock_kick: [f32; 2],
+    /// The sight's fraction this frame draws (`cod2_viewmodel::pos_frac`).
+    pub sight: f32,
     /// The entity the crosshair trace met this frame (`cod2_names::scan`).
     pub crosshair_hit: Option<u32>,
     /// `cg_drawCrosshairNames`, `cg_drawCrosshairNamesPosX` and `PosY`.
@@ -274,6 +283,7 @@ impl Default for Cod2Hud {
             fonts: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
+            selected_at: 0,
             stance_button: false,
             use_key: String::new(),
             mantle_hint: true,
@@ -290,9 +300,12 @@ impl Default for Cod2Hud {
             center,
             vote,
             objective: String::new(),
+            address: None,
             follow_keys: Default::default(),
             view: (glam::Vec3::ZERO, [0.0; 3]),
+            stand: Stand::default(),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             crosshair_hit: None,
             crosshair_names: (true, 300, 180),
             names: Default::default(),
@@ -598,9 +611,12 @@ impl Cod2Hud {
         };
         let input = HudInput {
             view: self.view,
+            stand: self.stand,
             shock_kick: self.shock_kick,
+            sight: self.sight,
             weapons,
             selected: self.selected,
+            selected_at: self.selected_at,
             use_key: &self.use_key,
             jump_key: self.dvars.jump_key.as_deref(),
             mantle_hint: self.mantle_hint,
@@ -625,13 +641,14 @@ impl Cod2Hud {
                     .crosshair_name(&name, rgba, (x, y), fonts, (w, h), loc, &mut out);
             }
         }
-        let elems: Vec<HudElem> = ps
+        let mut elems: Vec<HudElem> = ps
             .raw
             .hud_archival
             .iter()
             .chain(ps.raw.hud_current.iter())
             .map(HudElem::from_wire)
             .collect();
+        vcod_common::crt::qsort(&mut elems, |e| e.sort);
         let sp = ScreenPlacement::new(w, h);
         let k = sp.virtual_to_real[1];
         if !intermission {
@@ -733,7 +750,7 @@ impl Cod2Hud {
             gametype,
             map: &map,
             hostname: info("sv_hostname"),
-            address: None,
+            address: self.address.as_deref(),
             status_icon: &status_icon,
             voice: &|n| self.voice.board_icon(n),
         };
@@ -830,7 +847,7 @@ mod tests {
     #[test]
     fn the_2d_layer_paints_in_retails_order() {
         use vcod_cod2::net::delta::EntityState2;
-        use vcod_cod2::net::events::EV_OBITUARY;
+        use vcod_cod2::net::events::{ET_MISSILE, EV_OBITUARY};
         use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
         let mut fs = Pk3Fs::empty();
         let item = |draw: i32| {
@@ -850,6 +867,7 @@ mod tests {
             checksum_feed: 0,
         };
         let cs = ConfigStrings::from_gamestate(&gs);
+        let weapons = crate::play::cod2_weapons::tests::level(&[("frag", "")]);
         let paint = |pm_type: u32, held: bool, words: &[(&str, u32)]| -> Vec<String> {
             let mut ps = vcod_cod2::net::PlayerState2::default();
             for &(name, v) in [("pm_type", pm_type)].iter().chain(words) {
@@ -869,8 +887,11 @@ mod tests {
             }
             let mut kill = EntityState2::null(70);
             kill.f[field_index(&ENTITY_STATE_FIELDS, "attackerEntityNum")] = 0;
+            let mut frag = EntityState2::null(71);
+            frag.f[field_index(&ENTITY_STATE_FIELDS, "eType")] = ET_MISSILE as u32;
+            frag.f[field_index(&ENTITY_STATE_FIELDS, "weapon")] = 1;
             let clients = vec![client(0, "me", 1), client(1, "bob", 2)];
-            let snap = snap(ps, vec![kill], clients);
+            let snap = snap(ps, vec![kill, frag], clients);
             let f = frame(&snap, &cs);
             let mut hud = Cod2Hud::default();
             *hud.fonts.of(&fs) = Some(Some(crate::hud::hudelem::tests::test_fonts()));
@@ -900,7 +921,7 @@ mod tests {
             hud.on_events(&[kill], &f, &Default::default(), &loc, 1000);
             let size = (640.0, 480.0);
             let keys = |d: &str| d.to_string();
-            let quads = hud.build(&f, &Default::default(), &fs, &loc, size, 1000, 0.0, &keys);
+            let quads = hud.build(&f, &weapons, &fs, &loc, size, 1000, 0.0, &keys);
             quads.iter().map(|q| q.texture.to_string()).collect()
         };
         // Its text and its black rules aside.
@@ -911,13 +932,14 @@ mod tests {
             art.join(" ")
         };
         let kill = "killiconmelee";
+        let frag = "hud_grenadepointer hud_grenadeicon";
         assert_eq!(
             order(0, false, &[]),
-            format!("hudColorBar bars menu title lagometer {kill}")
+            format!("hudColorBar bars menu title {frag} lagometer {kill}")
         );
         assert_eq!(
             order(0, true, &[]),
-            "hudColorBar bars menu title white lagometer",
+            format!("hudColorBar bars menu title white {frag} lagometer"),
             "a held board hides the messages"
         );
         assert_eq!(
@@ -926,11 +948,11 @@ mod tests {
             "a free spectator"
         );
         assert_eq!(order(5, false, &[]), "white", "the intermission");
-        let replay = [("deltaTime", 3000)];
+        let replay = [("deltaTime", 3000), ("pm_flags", 0x40_0000)];
         assert_eq!(
             order(0, false, &replay),
             "hudColorBar bars menu title lagometer",
-            "the killcam announces no kill"
+            "the killcam shows no frag and announces no kill"
         );
         let text = |words: &[_]| {
             let quads = paint(0, false, words);

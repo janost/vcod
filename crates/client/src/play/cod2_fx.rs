@@ -11,7 +11,7 @@ use crate::play::cod2_weapons::LevelWeapons;
 use glam::Vec3;
 use std::collections::{HashMap, HashSet};
 use vcod_cod2::net::events::{self as ev, ET_EVENTS, ET_FX, ET_PLAYER, ET_TURRET};
-use vcod_cod2::net::flags::EF_TURRET_STANCE;
+use vcod_cod2::net::flags::{EF_EXPLOSION_RUNS, EF_TURRET_STANCE};
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
@@ -63,7 +63,15 @@ pub enum Play {
     /// The predicted player entity's flash (`cent + 0x1e2` of `cg + 0x2826c`), held until the
     /// client next places the view weapon.
     ViewFlash,
+    /// `CG_PlaySmokeGrenadesAtTime` (Mac 0x1445de): every effect ends, then the smoke grenades
+    /// that burn play up to now: each one's place and its age in ms, the oldest first.
+    Smokes(Vec<(Vec3, i32)>),
 }
+
+/// The effect of every smoke grenade that [`Play::Smokes`] plays (`cgs + 0x22a40`).
+const SMOKE_GRENADE: &str = "fx/props/american_smoke_grenade.efx";
+/// Its `FX_GetEffectLength` plus one, in ms: one lit longer ago plays no more.
+const SMOKE_GRENADE_MS: i32 = 60_001;
 
 /// The weapon tag an effect plays on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -128,7 +136,7 @@ impl FxPlay {
             | Play::OnTag { path, .. }
             | Play::OnEntity { path, .. }
             | Play::View { path, .. } => Some(path),
-            Play::Tracer { .. } | Play::ViewFlash => None,
+            Play::Tracer { .. } | Play::ViewFlash | Play::Smokes(_) => None,
         }
     }
 
@@ -156,6 +164,22 @@ impl FxPlay {
             Play::OnTag { path, bolt, pose } => {
                 log::debug!("cod2 fx {path} on {bolt:?} ({})", self.why);
                 fx.spawn_on_tag(fs, path, *bolt, *pose, start);
+            }
+            Play::Smokes(burning) => {
+                fx.clear();
+                let mut at = now;
+                for &(pos, age) in burning {
+                    let lit = now - f64::from(age) / 1000.0;
+                    fx.warp(fs, at, lit);
+                    fx.spawn(
+                        fs,
+                        SMOKE_GRENADE,
+                        SpawnAt::Directed { pos, dir: Vec3::Z },
+                        lit,
+                    );
+                    at = lit;
+                }
+                fx.warp(fs, at, now);
             }
             // The client's to place (`Cod2Client::effects`, `Cod2Client::view`).
             Play::OnEntity { .. } | Play::View { .. } | Play::ViewFlash => {}
@@ -314,6 +338,8 @@ pub struct Cod2Fx {
     /// Entities whose shot flagged a flash no draw has played yet (`cent + 0x1e2`, set by
     /// `CG_FireWeapon`, Mac 0x1d823c).
     flashes: HashSet<u32>,
+    /// `cg + 0x2cd14`, as the last frame had it; `None` before the first.
+    killcam: Option<bool>,
 }
 
 impl Cod2Fx {
@@ -339,13 +365,33 @@ impl Cod2Fx {
             .map_or(0, |l| frame.time_ms.wrapping_sub(l).max(0));
         self.last_ms = Some(frame.time_ms);
         let mut out = Vec::new();
+        // `CG_SetNextSnap` (Mac 0x1dee08), `CG_SetInitialSnapshot` (0x1df69e).
+        let killcam = frame.snap.ps.in_killcam();
+        let smokes = (self.killcam.replace(killcam) != Some(killcam)).then(|| burning(frame));
         for e in events {
+            // The replay below has this one's cloud.
+            if e.event == ev::EV_CUSTOM_EXPLODE
+                && smokes.iter().flatten().any(|(n, ..)| *n == e.entity)
+            {
+                continue;
+            }
             self.event(e, cs, weapons, &mut out);
             self.weapon_fx(e, frame.snap, weapons, scene, &mut out);
             self.tracer(e, frame.snap, scene.muzzles, frametime, &mut out);
         }
         for p in &mut out {
             p.raised = true;
+        }
+        if let Some(smokes) = smokes {
+            let burning = smokes.iter().map(|&(_, pos, age)| (pos, age)).collect();
+            out.insert(
+                0,
+                FxPlay {
+                    play: Play::Smokes(burning),
+                    why: "the killcam".into(),
+                    raised: false,
+                },
+            );
         }
         // The events run before the frame adds its bodies, so a drawn
         // shooter flashes in his event's frame.
@@ -390,7 +436,7 @@ impl Cod2Fx {
             );
         }
         out.extend((1..64).map_while(|id| cs.effect(id)).map(str::to_string));
-        out.push("fx/props/american_smoke_grenade.efx".into());
+        out.push(SMOKE_GRENADE.into());
         let impacts = self
             .impacts
             .get_or_insert_with(|| ImpactTable::load(fs, cs.map_name()));
@@ -760,6 +806,22 @@ impl Cod2Fx {
     }
 }
 
+/// The entities whose [`EF_EXPLOSION_RUNS`] cloud stands: the number, place and age in ms, the
+/// oldest first.
+fn burning(frame: &Frame) -> Vec<(u32, Vec3, i32)> {
+    let now = frame.time_ms;
+    let mut out: Vec<_> = (frame.snap.entities.iter())
+        .filter(|e| e.eflags & EF_EXPLOSION_RUNS != 0)
+        .map(|e| {
+            let age = now.wrapping_sub(e.raw.i32_at(es!("time")));
+            (e.number, e.pos.base, age)
+        })
+        .filter(|(_, _, age)| (0..=SMOKE_GRENADE_MS).contains(age))
+        .collect();
+    out.sort_by_key(|&(_, _, age)| std::cmp::Reverse(age));
+    out
+}
+
 /// `FxScheduler::PlayEffect` with a forward and an up (Mac 0x6178e, `CoD2MP_s.exe` 0x4995c0): the
 /// second axis points right.
 fn facing(pos: Vec3, fwd: Vec3, up: Vec3) -> SpawnAt {
@@ -887,7 +949,7 @@ mod tests {
         let names: Vec<_> = events.iter().map(|e| (e.entity, e.event)).collect();
         assert_eq!(names, [(0, ev::EV_FOOTSTEP_RUN + 6)]);
         let mut by: BTreeMap<&str, Vec<&str>> = BTreeMap::new();
-        for p in &plays {
+        for p in plays.iter().filter(|p| p.path().is_some()) {
             by.entry(p.why.as_str())
                 .or_default()
                 .push(p.path().unwrap());
@@ -900,7 +962,89 @@ mod tests {
         assert_eq!(loops.len(), 19, "{loops:?}");
         // And again on their periods across the 23 snapshots.
         assert!(loops.iter().all(|w| by[*w].len() >= 2));
-        assert!(plays.iter().all(|p| p.path().unwrap().starts_with("fx/")));
+        let mut paths = plays.iter().filter_map(FxPlay::path);
+        assert!(paths.all(|p| p.starts_with("fx/")));
+    }
+
+    /// `CG_SetNextSnap` (Mac 0x1dee08): the first snapshot, the killcam's start and its end leave
+    /// of all effects a burning smoke grenade's, as far along as it is.
+    #[test]
+    fn the_killcam_ends_every_effect_but_a_burning_smoke_grenades() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let smoke_at = Vec3::new(300.0, 0.0, 0.0);
+        let snap = |t: i32, back: i32, smoke: bool| {
+            let mut ps = vcod_cod2::net::PlayerState2::default();
+            ps.f[ps!("deltaTime")] = back as u32;
+            let mut e = vcod_cod2::net::EntityState2::null(70);
+            e.f[es!("eFlags")] = EF_EXPLOSION_RUNS as u32;
+            e.f[es!("time")] = 2000;
+            e.f[es!("time2")] = 62_001;
+            e.f[es!("eventSequence")] = 1;
+            e.f[es!(4 "events")[0]] = ev::EV_CUSTOM_EXPLODE as u32;
+            e.f[es!(3 "pos.trBase")[0]] = smoke_at.x.to_bits();
+            SnapshotView {
+                server_time: Msec::from_raw(t),
+                message_num: t,
+                snap_flags: 0,
+                ps: vcod_cod2::net::PlayerView::new(&ps, 0),
+                entities: smoke.then(|| EntityView::new(&e)).into_iter().collect(),
+                clients: Vec::new(),
+            }
+        };
+        let cs = ConfigStrings::default();
+        let (mut tracker, mut cod2_fx) = (EventTracker::default(), Cod2Fx::default());
+        let mut fx = FxSystem::new();
+        let none = HashMap::new();
+        let scene = FxScene {
+            muzzles: &none,
+            tags: &HashMap::new(),
+            brass: true,
+        };
+        let mut frame = |fx: &mut FxSystem, t: i32, back: i32, smoke: bool| {
+            let snap = snap(t, back, smoke);
+            let f = Frame {
+                snap: &snap,
+                prev: None,
+                time_ms: t,
+                frac: 0.0,
+                configstrings: &cs,
+            };
+            let events = tracker.transition(&snap);
+            let weapons = LevelWeapons::default();
+            let plays = cod2_fx.frame(&f, &events, Vec3::ZERO, Some(&fs), &weapons, scene);
+            for p in &plays {
+                p.spawn(fx, &fs, f64::from(t) / 1000.0, 0.05);
+            }
+            plays.len()
+        };
+        let plume = "fx/smoke/smoke_plumeBG_toujane.efx";
+        assert_eq!(frame(&mut fx, 11_000, 0, false), 1, "the first snapshot");
+        for t in 0..20 {
+            let now = 11.0 + f64::from(t) * 0.05;
+            fx.spawn(&fs, plume, SpawnAt::Point { pos: Vec3::ZERO }, now);
+            fx.step(0.05, now, None);
+        }
+        assert_eq!(frame(&mut fx, 12_000, 0, false), 0, "no killcam");
+        assert_eq!(fx.counts().0, 20, "the plume stands");
+        // 40 of the mist, 45 of the fill, 7 to 12 of the core and the grenade itself
+        for (what, t, back) in [("start", 13_000, 9000), ("end", 20_000, 0)] {
+            assert_eq!(frame(&mut fx, t, back, true), 1, "{what}: one play");
+            let left = fx.counts().0;
+            assert!((93..=98).contains(&left), "{what}: {left} elements");
+            let at: Vec<Vec3> = fx
+                .models(f64::from(t) / 1000.0)
+                .iter()
+                .map(|m| m.origin)
+                .collect();
+            assert_eq!(at, [smoke_at], "{what}");
+        }
+        assert_eq!(frame(&mut fx, 63_000, 9000, true), 1);
+        assert_eq!(fx.counts().0, 0, "burnt out");
+        // a server's `es.time` ages the cloud no further
+        assert_eq!(frame(&mut fx, i32::MAX, 0, true), 1);
+        assert_eq!(fx.counts().0, 0, "lit 24 days ago");
     }
 
     #[test]
@@ -1240,7 +1384,7 @@ mod tests {
         let out = fx.frame(&frame, &shot, Vec3::ZERO, None, &weapons, scene);
         let starts: Vec<_> = out
             .iter()
-            .map(|p| (p.path().unwrap(), p.start(1.0, 0.25)))
+            .filter_map(|p| Some((p.path()?, p.start(1.0, 0.25))))
             .collect();
         assert_eq!(starts, [("fx/shell.efx", 0.75), ("fx/world.efx", 1.0)]);
     }

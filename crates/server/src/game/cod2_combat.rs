@@ -4,7 +4,7 @@
 
 use crate::game::combat::Parties;
 use std::collections::{HashMap, VecDeque};
-use vcod_common::asset_source::{AssetSource, RawFile};
+use vcod_common::asset_source::{Asset, AssetSource, RawFile};
 use vcod_common::net::msg::EsField;
 
 use super::cod2_archive::Rewind;
@@ -13,7 +13,7 @@ use std::sync::Arc;
 
 use glam::Vec3;
 use vcod_cod2::collision::{CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_DEADSOLID, SURF_NOIMPACT};
-use vcod_cod2::net::flags::EF_DEAD;
+use vcod_cod2::net::flags::{EF_DEAD, EF_EXPLOSION_RUNS};
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
 use vcod_cod2::pmove::weapon::WeaponParams;
@@ -121,8 +121,10 @@ pub struct Missile {
     pub events: [i32; 4],
     pub event_parms: [i32; 4],
     pub surf_type: i32,
-    /// When the explode went out; the entity goes 300 ms later.
+    /// When the explode went out; the entity goes 300 ms later, or at `effect_end`.
     pub exploded_at: Option<i32>,
+    /// `s.time2`: the end of its `projExplosionEffect`, up to which the entity stays.
+    pub effect_end: Option<i32>,
     /// A rocket's ms from `trTime` to its next wobble (`ent+0x1a8`).
     pub destab: f32,
     /// Whether it wobbled yet (`flags` 0x10000).
@@ -183,6 +185,8 @@ pub struct RigCache {
 pub struct Combat {
     /// `bg_weaponDefs` by the level's weapon index, 0 empty.
     pub weapons: Vec<Option<WeaponParams>>,
+    /// Beside them, the ms each one's `projExplosionEffect` runs; `None` without one.
+    explosion_ms: Vec<Option<i32>>,
     /// The world's clip, read for its contents and surface flags.
     clip: Option<Arc<ClipMap>>,
     /// `g_fHitLocDamageMult`, `info/mp_lochit_dmgtable` (1 by default).
@@ -295,6 +299,7 @@ impl Combat {
     ) -> Combat {
         Combat {
             weapons: vec![None],
+            explosion_ms: vec![None],
             clip,
             hitloc_mult,
             anims,
@@ -419,6 +424,16 @@ impl Combat {
                     None
                 }
             };
+            let effect = (params.as_ref())
+                .map(|w: &WeaponParams| w.proj_explosion_effect.as_str())
+                .filter(|e| !e.is_empty());
+            self.explosion_ms.push(effect.and_then(|e| {
+                vcod_cod2::efx::Effect::find(fs, e)
+                    .inspect_err(|why| log::warn!("cod2: effect {e}: {why:#}"))
+                    .ok()
+                    // `(int)(length + 1)` (`G_ExplodeMissile`)
+                    .map(|e| (e.length_ms() + 1.0) as i32)
+            }));
             self.weapons.push(params);
         }
     }
@@ -1873,6 +1888,7 @@ impl Cod2Level {
             event_parms: [0; 4],
             surf_type: 0,
             exploded_at: None,
+            effect_end: None,
             destab: 0.0,
             wobbled: false,
             stable: false,
@@ -1943,6 +1959,7 @@ impl Cod2Level {
             event_parms: [0; 4],
             surf_type: 0,
             exploded_at: None,
+            effect_end: None,
             destab,
             wobbled: false,
             stable,
@@ -2054,7 +2071,7 @@ impl Cod2Level {
                 continue;
             }
             if let Some(at) = m.exploded_at {
-                if now - at > EVENT_VALID_MS {
+                if now > m.effect_end.unwrap_or(at).max(at + EVENT_VALID_MS) {
                     let id = m.id;
                     self.combat.missiles.remove(i);
                     self.rt.with_host(|h, _| h.free_entity(id));
@@ -2330,6 +2347,11 @@ impl Cod2Level {
                 entity: Some(id),
             },
         );
+        let m = &mut self.combat.missiles[i];
+        if let Some(&Some(ms)) = self.combat.explosion_ms.get(usize::from(m.weapon)) {
+            m.time = now;
+            m.effect_end = Some(now + ms);
+        }
     }
 
     /// The explode's tail: the entity turns into its explode event, hidden, and `G_RadiusDamage`
@@ -2483,8 +2505,10 @@ impl Cod2Level {
                     (true, false) => 0x400,
                     (true, true) => 0x422,
                 };
-                seti(EsField::EFlags, flags);
+                let runs = m.effect_end.map_or(0, |_| EF_EXPLOSION_RUNS);
+                seti(EsField::EFlags, flags | runs);
                 seti(EsField::Time, m.time);
+                seti(EsField::Time2, m.effect_end.unwrap_or(0));
                 seti(EsField::Weapon, i32::from(m.weapon));
                 seti(EsField::PosTrType, m.tr_type);
                 seti(EsField::PosTrTime, m.tr_time);

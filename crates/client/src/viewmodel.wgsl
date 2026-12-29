@@ -27,8 +27,14 @@ struct VmUniform {
     eye_fog_mode: vec4<f32>,
     fog_color_density: vec4<f32>,
     fog_range: vec4<f32>,
+    // its point lights, in the world
+    points: array<PointLight, 4>,
 };
 @group(0) @binding(0) var<uniform> u: VmUniform;
+
+fn frame_point(i: i32) -> PointLight {
+    return u.points[i];
+}
 // View-space skin matrices; identity reproduces the baked bind pose.
 @group(2) @binding(0) var<uniform> bones: array<mat4x4<f32>, 128>;
 
@@ -248,6 +254,22 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(mix(rgb, u.fog_color_density.rgb, fog), a);
 }
 
+// dynamic_model.wgsl's `fs_points`.
+@fragment
+fn fs_points(in: VsOut) -> @location(0) vec4<f32> {
+    cur_stage = ent_records[in.rec].stage;
+    let flags = stages[cur_stage].params.flags;
+    if (!points_reach(in.world_pos, COD4_RAMP)) {
+        discard;
+    }
+    let tex = sample_img(ent_records[in.rec].image, in.uv, flags);
+    if (!alphafunc_pass(tex.a * in.vcol.a)) {
+        discard;
+    }
+    let fr = Cod2Frame(in.n0, in.t2, in.b2);
+    return cod4_model_points(tex, in.vcol, in.uv, fr, flags, in.world_pos, u.misc.x);
+}
+
 // A CoD2 stage, as dynamic_model.wgsl draws an entity's. The view looks down
 // view space's -z, so the facing reads the world normal against that.
 fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
@@ -263,7 +285,7 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
         let no_spec = u.lights.ambient.w < -1.5 && u.misc.w != 0.0;
         let flags = select(stage.flags, stage.flags & ~F_COD2_SPEC, no_spec);
         // the eye: view space's origin in the world
-        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz, in.world_pos);
+        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, u.view_to_world[3].xyz, in.world_pos);
     } else {
         var c = stage.tint.rgb;
         if ((stage.flags & F_LIT) != 0u) {

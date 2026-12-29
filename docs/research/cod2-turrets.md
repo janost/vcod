@@ -573,6 +573,13 @@ traces agree. `cod2_players`' `a_remote_gunner_stands_where_retail_placed_him`
 puts each mounted snapshot of the section 10 capture within 0.05 of
 retail's origin in the plane.
 
+VERIFIED (a demo of the release seen from beside, in the Windows client): the
+snapshot of the release has the new origin, the flipped teleport bit, `eFlags`
+0x302, `otherEntityNum` 0 and the turret's legs anim still set; the next has
+0x2 and the standing anim. He stands with his own gun in the second picture of
+50 ms, with no blend off the gun: the bit resets his clips (cod11-movers.md
+15.8.4).
+
 A spectator following a gunner sees from the gun's `tag_player` too:
 `CG_CalcViewValues`' arm reads the playerstate the client draws, the
 followed one included. INFERRED, from the arm's test of

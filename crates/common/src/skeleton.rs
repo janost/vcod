@@ -348,11 +348,7 @@ pub struct PoseBuffer {
     /// The same pose as the 1.5b and United Offensive engines hold it for
     /// their skeleton build ([`Record`]), kept by [`PoseBuffer::blend_nodes`]
     /// and the controllers; `None` once anything else has set a local.
-    records: Option<Vec<Record>>,
-    /// Whose arithmetic the records' walk follows: 1.1d's kept stack
-    /// (`Arith::Kept`), 1.5b's and UO's stores, or the Windows clients'
-    /// (`Arith::Msvc`).
-    arith: Arith,
+    records: Option<Records>,
 }
 
 impl PoseBuffer {
@@ -365,8 +361,7 @@ impl PoseBuffer {
     /// Windows clients' (`Arith::Msvc`).
     pub fn new_in(skel: &Skeleton, arith: Arith) -> PoseBuffer {
         PoseBuffer {
-            records: Some(skel.bones.iter().map(Record::bind).collect()),
-            arith,
+            records: Some(Records::bind(skel, arith)),
             ..PoseBuffer::drawn(skel)
         }
     }
@@ -382,25 +377,12 @@ impl PoseBuffer {
                 .collect(),
             bind_pos: skel.bones.iter().map(|b| b.local_pos).collect(),
             records: None,
-            arith: Arith::Stored,
         }
-    }
-
-    /// The bone's current local rotation.
-    pub fn local_rot(&self, bone: usize) -> Quat {
-        self.locals[bone].1
     }
 
     /// The bone's current local translation and rotation.
     pub fn local(&self, bone: usize) -> (Vec3, Quat) {
         self.locals[bone]
-    }
-
-    /// Replaces the rotation outright. The aim layer's control bones are
-    /// keyed by no clip, so composing onto the previous frame would accumulate.
-    pub fn set_local_rot(&mut self, bone: usize, rot: Quat) {
-        self.locals[bone].1 = rot;
-        self.records = None;
     }
 
     /// Replaces the local translation and rotation outright, as a local tag
@@ -414,7 +396,7 @@ impl PoseBuffer {
     pub fn set_control(&mut self, bone: usize, pos: Vec3, rot: Quat, record: Record) {
         self.locals[bone] = (pos, rot);
         if let Some(r) = self.records.as_mut() {
-            r[bone] = record;
+            r.bones[bone] = record;
         }
     }
 
@@ -422,7 +404,7 @@ impl PoseBuffer {
     pub fn copy_bone(&mut self, other: &PoseBuffer, bone: usize) {
         self.locals[bone] = other.locals[bone];
         match (self.records.as_mut(), other.records.as_ref()) {
-            (Some(r), Some(o)) => r[bone] = o[bone],
+            (Some(r), Some(o)) => r.bones[bone] = o.bones[bone],
             _ => self.records = None,
         }
     }
@@ -430,7 +412,7 @@ impl PoseBuffer {
     /// The engine-side records, when every local came through a path that
     /// keeps them.
     pub fn records(&self) -> Option<&[Record]> {
-        self.records.as_deref()
+        self.records.as_ref().map(|r| &*r.bones)
     }
 
     /// Rotation keys replace the local rotation; translation keys are offsets from the bind local.
@@ -462,7 +444,7 @@ impl PoseBuffer {
     /// a node may hold nodes of its own ([`Blend`]).
     pub fn blend_tree(&mut self, nodes: &[Blend]) {
         if let Some(r) = self.records.as_mut() {
-            walk_records(r, nodes, self.arith);
+            r.blend_tree(nodes);
         }
         let n = self.locals.len();
         let (rot, pos, weight) = node_sums(n, nodes);
@@ -816,39 +798,6 @@ fn walk(node: &Blend, weight: f32, dest: &mut [Record], first: bool, nested: boo
     }
 }
 
-/// [`PoseBuffer::blend_tree`]'s nodes through UO's anim calc (0x80bf2a8, 1.1d's `cod_lnxded`
-/// 0x80bcef8): the root's walk at weight 1, then every bone no clip keys back at its bind record.
-fn walk_records(records: &mut [Record], nodes: &[Blend], arith: Arith) {
-    let bind: Vec<Record> = records.to_vec();
-    let tree = Blend::Node(1.0, nodes.to_vec());
-    // The bones a walked clip carries a track for (UO 0x80bab1c's mask).
-    fn mark(node: &Blend, keyed: &mut [bool]) {
-        match node {
-            Blend::Clip((_, binding, _, _)) => {
-                for bi in binding.0.iter().flatten() {
-                    keyed[*bi] = true;
-                }
-            }
-            Blend::Node(_, kids) => {
-                for k in kids.iter().filter(|k| k.weight() > 0.0) {
-                    mark(k, keyed);
-                }
-            }
-        }
-    }
-    let mut keyed = vec![false; records.len()];
-    mark(&tree, &mut keyed);
-    walk(&tree, 1.0, records, true, false, arith);
-    for (i, r) in records.iter_mut().enumerate() {
-        if !keyed[i] {
-            *r = Record {
-                control: false,
-                ..bind[i]
-            };
-        }
-    }
-}
-
 /// `p`'s quaternion times the child's `l` as UO's build composes a bone
 /// (0x80c8056), each component stored.
 fn compose(l: [f32; 4], p: [f32; 4]) -> [f32; 4] {
@@ -912,35 +861,88 @@ impl PoseBuffer {
     /// Every bone's world as the 1.5b and UO skeleton build (UO 0x80c5c96, 0x80c7f9a) composes the
     /// [`Record`]s, a control bone's in model space. `None` when the records are not kept.
     pub fn stored_worlds(&self, skel: &Skeleton) -> Option<Vec<StoredBone>> {
-        Some(build_stored(skel, self.records.as_ref()?))
+        Some(build_stored(skel, self.records()?))
     }
 
     /// [`build_kept`] over the kept records. `None` when they are not kept.
     pub fn kept_worlds(&self, skel: &Skeleton) -> Option<Vec<StoredBone>> {
-        Some(build_kept(skel, self.records.as_ref()?))
+        Some(build_kept(skel, self.records()?))
+    }
+}
+
+/// A pose as the engines hold it, one [`Record`] a bone.
+pub(crate) struct Records {
+    pub(crate) bones: Vec<Record>,
+    /// Whose arithmetic the walk follows: 1.1d's kept stack
+    /// (`Arith::Kept`), 1.5b's and UO's stores, or the Windows clients'
+    /// (`Arith::Msvc`).
+    arith: Arith,
+}
+
+impl Records {
+    pub(crate) fn bind(skel: &Skeleton, arith: Arith) -> Records {
+        Records {
+            bones: skel.bones.iter().map(Record::bind).collect(),
+            arith,
+        }
     }
 
-    /// Every local rebuilt off [`PoseBuffer::kept_worlds`], so the pose's worlds are the engine's
-    /// sum and not each clip slerped (cod11-movers.md 15.8.3). A no-op when the records are not
-    /// kept.
-    pub fn locals_from_kept(&mut self, skel: &Skeleton) {
-        let Some(worlds) = self.kept_worlds(skel) else {
-            return;
-        };
+    /// [`PoseBuffer::blend_tree`]'s nodes through UO's anim calc (0x80bf2a8, 1.1d's `cod_lnxded`
+    /// 0x80bcef8): the root's walk at weight 1, then every bone no clip keys back at its bind record.
+    pub(crate) fn blend_tree(&mut self, nodes: &[Blend]) {
+        let bind = self.bones.clone();
+        let tree = Blend::Node(1.0, nodes.to_vec());
+        // The bones a walked clip carries a track for (UO 0x80bab1c's mask).
+        fn mark(node: &Blend, keyed: &mut [bool]) {
+            match node {
+                Blend::Clip((_, binding, _, _)) => {
+                    for bi in binding.0.iter().flatten() {
+                        keyed[*bi] = true;
+                    }
+                }
+                Blend::Node(_, kids) => {
+                    for k in kids.iter().filter(|k| k.weight() > 0.0) {
+                        mark(k, keyed);
+                    }
+                }
+            }
+        }
+        let mut keyed = vec![false; bind.len()];
+        mark(&tree, &mut keyed);
+        walk(&tree, 1.0, &mut self.bones, true, false, self.arith);
+        for (i, r) in self.bones.iter_mut().enumerate() {
+            if !keyed[i] {
+                *r = Record {
+                    control: false,
+                    ..bind[i]
+                };
+            }
+        }
+    }
+
+    /// The pose whose worlds are [`build_kept`]'s: the engine's sum and not each clip slerped
+    /// (cod11-movers.md 15.8.3).
+    pub(crate) fn into_pose(self, skel: &Skeleton) -> PoseBuffer {
+        let worlds = build_kept(skel, &self.bones);
         // each world's rotation once: a parent's was taken again for each child
         let rots: Vec<Quat> = worlds
             .iter()
             .map(|b| Quat::from_mat3(&Mat3::from_cols(b.axes[0], b.axes[1], b.axes[2])).normalize())
             .collect();
-        for (i, b) in skel.bones.iter().enumerate() {
+        let local = |(i, b): (usize, &SkelBone)| {
             let (o, r) = (worlds[i].origin, rots[i]);
-            self.locals[i] = match usize::try_from(b.parent) {
+            match usize::try_from(b.parent) {
                 Ok(p) => {
                     let inv = rots[p].inverse();
                     (inv * (o - worlds[p].origin), inv * r)
                 }
                 Err(_) => (o, r),
-            };
+            }
+        };
+        PoseBuffer {
+            locals: skel.bones.iter().enumerate().map(local).collect(),
+            bind_pos: skel.bones.iter().map(|b| b.local_pos).collect(),
+            records: Some(self),
         }
     }
 }
@@ -1116,10 +1118,13 @@ mod tests {
         b.tracks[0].trans_keys.clear();
         let (ba, bbind) = (skel.bind(&a), skel.bind(&b));
         let (wa, wb) = (0.58f32, 0.42f32);
-        let mut pose = PoseBuffer::new_in(&skel, Arith::Kept);
-        pose.blend(&[(&a, &ba, 1.0, wa), (&b, &bbind, 0.0, wb)]);
-        let unit = pose.local(1).1;
-        pose.locals_from_kept(&skel);
+        let clips = [(&a, &ba, 1.0, wa), (&b, &bbind, 0.0, wb)];
+        let mut slerped = PoseBuffer::drawn(&skel);
+        slerped.blend(&clips);
+        let unit = slerped.local(1).1;
+        let mut records = Records::bind(&skel, Arith::Kept);
+        records.blend_tree(&clips.map(Blend::Clip));
+        let pose = records.into_pose(&skel);
         let ([k0, k1], kb) = ([turn(a0), turn(a1)], turn(b0));
         let sum: [f32; 4] = std::array::from_fn(|c| {
             let lerp = f32::from(k0[c]) + (f32::from(k1[c]) - f32::from(k0[c])) * 0.5;

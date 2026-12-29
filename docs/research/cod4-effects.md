@@ -145,7 +145,8 @@ So a velocity sample times `intervalCount * 1000` is units per second
 over the element's life, and its piecewise-linear curve integrates to
 the same path CoD2's `Particle::IntegrateVelocity` gives (cod2-efx.md
 2.3). Gravity pulls `0.5 * gravity * 800 * t^2` down
-(FX_NextElementPosition; INFERRED).
+(FX_NextElementPosition; INFERRED; a hit's velocity takes `gravity * 0.8` a ms,
+0x4a407e, VERIFIED).
 
 The local graph runs in the frame of the element's run bits (9.1): 0x4a5f30
 sums the velocity times the frame's three axes (0x4a6048..0x4a60eb) under flag
@@ -239,7 +240,7 @@ negative or past the amplitude, only when the amplitude is set
   `cloud_snowflake01` at size (1.5, 150) and scale 1000, falling 1.54 to 3
   units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
   to 14 degrees.
-- Gravity becomes CoD2's `gravity` range at -400 times CoD4's.
+- Gravity becomes CoD2's `gravity` range at -800 times CoD4's.
 - An element running relative to the effect (flags 0xc0 at 0x80 or
   above) rides the effect's tag (`relative`).
 - A looping element's `(intervalMsec, count)` is `count` spawns in all,
@@ -262,6 +263,9 @@ negative or past the amplitude, only when the amplitude is set
   (`FxSystem::take_chained_loops`, `Cod4Effects::run_loops`). vcod used to spawn
   eight of each, with the element's own delay dropped: a grenade's orange grains
   came and went 100 ms early.
+- A runner's effect starts at the runner's own time, the play's plus its delay
+  (0x4a25fb..0x4a2638, handed on at 0x4a266c and 0x4a1f64), at once and also when
+  that time is past. VERIFIED (the instructions).
 - An effect that stops looping stops what it started. The effect a chain begins
   with owns every effect after it (+0x14; a runner 0x4a1f89, an impact
   0x4a3f0f). 0x4a19a0 clears an effect's loop bit (0x4a1950) and then calls
@@ -683,6 +687,11 @@ one-shot one does: nothing in 0x4a25b0 reads the element's place
   life 0x4a2fa0's sum of `spawnDelayMsec`'s and `lifeSpanMsec`'s bases
   and amplitudes (0x4a310f..0x4a3147, 0x4a2fbe..0x4a2fc7). VERIFIED (the
   instructions).
+- An element's end is its start plus its life (0x4a4750), and an update up to
+  that very millisecond is its last (0x4a4a56, `end <= to`): a fire's light,
+  one every ms for 1 ms, is one light a frame and not two, and since all of
+  these times are whole ms it always has the colour and the radius it starts
+  with. VERIFIED (the instructions).
 
 The wood take (9.1.1.4) shows the schedule: sequence 0 made in the
 explosion's frame (effect +0x20, 20613, that frame's time), then each
@@ -1832,3 +1841,31 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   surfaces and the models' on every light of the static models, for the pipelines
   each draws with. It takes every static model in reach, not 32, and counts one in
   view as drawn when a wall hides it. It marks no entity.
+
+## 22. The smoke grenades round the killcam
+
+- `CG_PlaySmokeGrenadesAtTime` (0x43f570) runs on the first snapshot (0x44d5f6) and
+  when a next snapshot enters or leaves the killcam (0x44d654, 0x44d67d): its
+  `deltaTime` (+0x8a8) against the flag at 0x79e864. No other caller. VERIFIED (the
+  instructions).
+- It ends every play of `props/american_smoke_grenade_mp` (0x74b52c, registered at
+  0x43ef02) with what their runners started (0x4a1cb0, 0x4a1ba0). CoD2 ends every
+  effect there (cod2-efx.md 6.10), 1.7 this one. VERIFIED (the instructions).
+- Then it plays the effect for each entity of the next snapshot with `eFlags`
+  0x10000 whose `customExplode.startTime` is not ahead of `cg.time` and whose
+  `time2` is not past, at its `trBase`, as of its `startTime`. Forward is
+  `ByteToDir` of the last event's parm, up 0x55fed0's perpendicular, with no turn
+  by chance. VERIFIED (the instructions).
+- The stock smoke grenade's effect is a runner of `smoke/smoke_grenade_11sec_mp`,
+  whose last sprite ends 12.5 s in, and the grenade's model for 60 s. VERIFIED
+  (`common_mp`).
+- A dedicated Linux server sends no such entity (cod4-combat.md 10.3.2). In a demo
+  off it retail's client drops the cloud as the killcam starts, shows none in the
+  replay nor of a grenade thrown meanwhile once it is over, and a demo that starts
+  4 s into a cloud shows none. VERIFIED (the retail client's pictures).
+- With the entity on the wire (a demo off vcod's server) the retail client has the
+  cloud a second old as the killcam starts and growing through it, the one thrown
+  meanwhile as it ends, and one as the demo starts. VERIFIED (the pictures).
+
+vcod: `Cod4Effects::smoke_grenades`, against the snapshot's time, as its events are
+raised with the snapshot.

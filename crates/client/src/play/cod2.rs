@@ -28,7 +28,6 @@ use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
-use crate::audio::cues::Cue;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
 use crate::play::clock::ServerClock;
@@ -39,7 +38,7 @@ use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
-use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
+use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use crate::play::third_person;
@@ -612,8 +611,14 @@ impl Cod2Session {
         {
             self.queue_cp(fs);
         }
-        if let Some(fs) = fs
-            && let Some(model) = self.ridden_gun().map(|(m, _)| m)
+        if let Some(fs) = fs {
+            self.ensure_gun_tags(fs);
+        }
+    }
+
+    /// The ridden gun's `tag_aim` and `tag_player`, for [`Self::gunner_eye`].
+    fn ensure_gun_tags(&mut self, fs: &Pk3Fs) {
+        if let Some(model) = self.ridden_gun().map(|(m, _)| m)
             && !self.gun_tags.of(fs).contains_key(&model)
         {
             let path = format!("xmodel/{model}");
@@ -1112,6 +1117,17 @@ impl Cod2Session {
         Some(f)
     }
 
+    /// `cg.predictedPlayerState`: the predicted one, else [`Self::frame`]'s two lerped.
+    pub fn drawn_ps(&self, f: &Frame) -> vcod_cod2::pmove::PlayerState {
+        match &self.predicted {
+            Some((p, _)) => vcod_cod2::pmove::PlayerState {
+                origin: p.origin,
+                ..p.drawn.clone()
+            },
+            None => crate::play::cod2_predict::interpolated(f),
+        }
+    }
+
     /// Whether this frame's own playerstate is predicted.
     pub fn predicting(&self) -> bool {
         self.predicted.is_some()
@@ -1132,10 +1148,7 @@ impl Cod2Session {
         if next.ps.pm_type.min(f.snap.ps.pm_type) < vcod_cod2::pmove::pm_type::DEAD {
             return None;
         }
-        let (ps, origin) = match &self.predicted {
-            Some((p, _)) => (p.drawn.clone(), Some(p.origin)),
-            None => (crate::play::cod2_predict::interpolated(&f), None),
-        };
+        let ps = self.drawn_ps(&f);
         // `CG_OffsetThirdPersonView`'s mask (Mac 0x1d3722).
         const MASK: u32 = 0x811;
         let (mins, maxs) = third_person::BOX;
@@ -1144,7 +1157,7 @@ impl Cod2Session {
                 .as_ref()
                 .map_or(1.0, |(_, w)| w.move_trace(a, b, mins, maxs, MASK).fraction)
         };
-        let eye = origin.unwrap_or(ps.origin) + Vec3::Z * ps.view_height_current;
+        let eye = ps.origin + Vec3::Z * ps.view_height_current;
         let yaw = f.snap.ps.raw.stats[1] as f32;
         let view = Vec3::from(ps.view_angles);
         let (at, angles) =
@@ -1194,33 +1207,35 @@ impl Cod2Session {
         Some(Vec3::from(f.eye()) - Vec3::Z * f.snap.ps.view_height)
     }
 
-    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names), which ride
-    /// the hands' `camera`.
+    /// The drawn eye and view, which ride the hands' `camera`: the refdef the HUD reads
+    /// (cod2-hud.md 17.5).
+    pub fn hud_view(&self, f: &Frame, camera: glam::Mat4) -> (Vec3, [f32; 3]) {
+        let (mut eye, mut angles) = self
+            .view()
+            .unwrap_or_else(|| (self.snapshot_eye(f), crate::cod2_viewmodel::view_angles(f)));
+        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
+        (eye, angles)
+    }
+
+    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
     pub fn crosshair_entity(&self, camera: glam::Mat4) -> Option<u32> {
         let f = self.frame()?;
-        let (mut eye, mut angles) = self.view().unwrap_or_else(|| {
-            (
-                self.snapshot_eye(&f),
-                crate::cod2_viewmodel::view_angles(&f),
-            )
-        });
-        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
+        let (eye, angles) = self.hud_view(&f, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
-        crate::cod2_names::scan(&f, eye, forward, self.world())
+        crate::cod2_names::scan(&f, eye, forward, self.world()?)
     }
 
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
-    /// ([`cod2_predict::interpolated`]). A gunner's eye is his gun's; an intermission's (`pm_type`
-    /// 5) the lerped eye.
+    /// ([`cod2_predict::interpolated`]). An intermission's (`pm_type` 5) is the origin alone; a
+    /// gunner's eye is his gun's.
     fn snapshot_eye(&self, f: &Frame) -> Vec3 {
-        let view = crate::cod2_viewmodel::view_angles(f);
-        if let Some(at) = self.gunner_eye(view) {
+        let ps = crate::play::cod2_predict::interpolated(f);
+        if f.snap.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION {
+            return ps.origin;
+        }
+        if let Some(at) = self.gunner_eye(ps.view_angles) {
             return at;
         }
-        if f.snap.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION {
-            return Vec3::from(f.eye());
-        }
-        let ps = crate::play::cod2_predict::interpolated(f);
         let dips = (self.land_dips.0, self.step_dip);
         crate::play::cod2_predict::first_person_eye(&ps, ps.origin, &self.rules().bob, dips)
     }
@@ -1587,9 +1602,9 @@ impl Cod2Session {
         }
     }
 
-    /// To the server's view on a level's first own playerstate and on the first after a followed
-    /// one's, whose view turned the camera past the last cmd the server read; else by the change of
-    /// `delta_angles` (a spawn, the pitch cap).
+    /// To the server's view on a level's first own playerstate, on the first after a followed one's,
+    /// whose view turned the camera past the last cmd the server read, and all through an
+    /// intermission; else by the change of `delta_angles` (a spawn, the pitch cap).
     fn turn_to_snapshot(&mut self, cam: &mut FlyCamera) {
         self.input.keys.time = self.render_time().unwrap_or(0);
         let Some(s) = &self.view.snap else {
@@ -1598,7 +1613,8 @@ impl Cod2Session {
         let (num, delta) = (s.ps.client_num, s.ps.delta_angles);
         let own = s.ps.followed().is_none();
         let back = own && self.last_delta.is_some_and(|(n, _)| n != num);
-        if self.aimed_for != self.view.gamestates || back {
+        let over = own && s.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION;
+        if self.aimed_for != self.view.gamestates || back || over {
             self.aimed_for = self.view.gamestates;
             let [pitch, yaw, _] = s.ps.viewangles;
             cam.pitch = -pitch.to_radians();
@@ -1735,8 +1751,9 @@ impl Cod2Session {
                 .any(|e| e.event == EV_NOAMMO && e.entity as i32 == f.snap.ps.client_num)
         {
             let held = cod2_input::held(&f.snap.ps.raw, self.weapons.params());
-            let w = held.out_of_ammo(self.input.weapons().0);
-            self.input.select(w);
+            if let Some(w) = held.out_of_ammo(self.input.weapons().0) {
+                self.input.select(w);
+            }
         }
         out
     }
@@ -1805,7 +1822,7 @@ impl Cod2Session {
         fs: &Pk3Fs,
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
-    ) -> (Vec<Cue>, (String, Option<String>, i32)) {
+    ) -> (ShotCues, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
         self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let cur = self
@@ -1822,8 +1839,10 @@ impl Cod2Session {
         let cues = events
             .iter()
             .flat_map(|e| {
-                self.sounds
-                    .cues(e, cur, &self.view.configstrings, &self.weapons, view)
+                let shooter = e.is_player_shot().then_some(e.entity);
+                let cs = &self.view.configstrings;
+                let cues = self.sounds.cues(e, cur, cs, &self.weapons, view);
+                cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();
         (cues, ambient)
@@ -2114,10 +2133,11 @@ pub(crate) mod tests {
         use vcod_cod2::net::view::PlayerView;
         let mut s = Cod2Session::new(None, Client::new(0, 0));
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        let mut show = |num: i32, yaw: f32, delta: i32, turned: f32| {
+        let mut show = |num: i32, pm_type: i32, yaw: f32, delta: i32, turned: f32| {
             let ps = PlayerView {
                 client_num: num,
                 own_client_num: 0,
+                pm_type,
                 viewangles: [0.0, yaw, 0.0],
                 delta_angles: [0, delta, 0],
                 ..PlayerView::new(&Default::default(), 0)
@@ -2135,11 +2155,48 @@ pub(crate) mod tests {
             s.turn_to_snapshot(&mut cam);
             cam.yaw.to_degrees()
         };
-        show(0, 10.0, 0, 0.0);
-        show(3, 200.0, 4000, 0.0);
+        show(0, 0, 10.0, 0, 0.0);
+        show(3, 0, 200.0, 4000, 0.0);
         let near = |a: f32, b: f32| assert!((a - b).abs() < 0.01, "{a} against {b}");
-        near(show(0, 90.0, 9000, 35.0), 90.0);
-        near(show(0, 90.0, 9000 + 0x2000, 1.0), 136.0);
+        near(show(0, 0, 90.0, 9000, 35.0), 90.0);
+        near(show(0, 0, 90.0, 9000 + 0x2000, 1.0), 136.0);
+        near(show(0, 5, 70.0, 9000 + 0x2000, 20.0), 70.0);
+    }
+
+    /// Between two snapshots, turned 90 degrees since the older.
+    #[test]
+    fn the_hud_turns_with_the_predicted_view() {
+        use crate::play::cod2_predict::Predicted2;
+        let mut s = Cod2Session::new(None, Client::new(0, 0));
+        let snap = |time: i32| vcod_cod2::net::SnapshotView {
+            message_num: time / 50,
+            server_time: vcod_common::net::Msec::from_raw(time),
+            snap_flags: 0,
+            ps: PlayerView::new(&Default::default(), 0),
+            entities: Vec::new(),
+            clients: Vec::new(),
+        };
+        s.view.push(snap(1000), (0, 0));
+        s.view.push(snap(1050), (0, 0));
+        s.snap_at = clock_now();
+        let turned = vcod_cod2::pmove::PlayerState {
+            view_angles: [0.0, 90.0, 0.0],
+            ..Default::default()
+        };
+        let mut shown = snap(1050);
+        shown.ps = PlayerView::new(&turned.to_wire(&Default::default()), 0);
+        let predicted = Predicted2 {
+            ps: turned.clone(),
+            ws: Default::default(),
+            drawn: turned,
+            drawn_ws: Default::default(),
+            origin: Vec3::ZERO,
+            events: Vec::new(),
+        };
+        s.predicted = Some((predicted, shown));
+        let f = s.frame().unwrap();
+        assert!(f.prev.is_some() && f.frac < 1.0, "{f:?}");
+        assert_eq!(s.hud_view(&f, glam::Mat4::IDENTITY).1[1], 90.0);
     }
 
     #[test]

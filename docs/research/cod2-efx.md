@@ -329,6 +329,14 @@ VERIFIED (0x32624c 20, 0x326250 0.00065, 0x326254 19).
 - Without `evenDistribution` each spawn draws its delay; under 1 ms it
   spawns at once, else it is scheduled. With it, spawn `i` is delayed
   `(int)(i * |delayMax - delayMin| / count)` ms, the near end not added.
+- Seeds: `FX_AdjustTime` sets `theFxHelper +0xf4` to `cg.time`, and each
+  `FxHelper::GetSeed` (0xab0b6) multiplies it by 0x369d035. A play seeds
+  `flrand` with one, and each scheduled element keeps one more (plus 0x369d035
+  times its primitive's index) and seeds with it when it falls due. So a demo
+  played twice draws the same cloud. VERIFIED (the instructions; the seeds of a
+  smoke grenade played at 18050 give the weights read out of the client). vcod
+  draws from a stream of its own: its clouds match retail's in spread, not puff
+  for puff.
 
 ### 4.2 A particle's spawn
 
@@ -341,13 +349,23 @@ VERIFIED.
 
 ### 4.3 Motion
 
-`Particle::IntegrateTotalVelocity` (0xa25fc) places a particle at its
-spawn origin plus `(I1(t) + I2(t)) * life_s` plus `gravity * s^2` on world
-z. `I1` and `I2` are the velocity and velocity2 channels' integrals to the
-life fraction `t`, blended and scaled as in 2.3, turned onto the effect
-axis unless `absoluteVel` / `absoluteVel2` keeps them in world space; `s`
-is the age in seconds. VERIFIED (`IntegrateVelocity` 0xa20b4 multiplies by
-`life_ms * 0.001`; the gravity term has no half).
+`Particle::UpdateOrigin` (0xa47f0; `CoD2MP_s.exe` 0x495b50 has the sum) moves
+a particle by `frame_ms * 0.001` times `GetTotalVelocity` (0xa3e5e) at its age:
+velocity and velocity2 at the life fraction, blended and scaled as in 2.3 and
+turned onto the effect axis unless `absoluteVel` / `absoluteVel2` keeps them in
+world space, plus `gravity * s` on world z (`s` the age in seconds), plus what
+an impact left (+0xc4). VERIFIED. So gravity is an acceleration, and a particle
+has fallen `gravity / 2 * s^2`.
+
+VERIFIED (live, the elements read out of the retail client's memory at 0x5d767c
+and 0x5d7680 in two demos on mp_carentan, 474 of a smoke grenade's followed 8 s
+and longer): with each element's own draws this path ends within 1.2 units of
+retail's on z. With `gravity * s^2` it is up to 503 low.
+
+`Particle::IntegrateTotalVelocity` (0xa25fc) does add `gravity * s^2`, on top of
+`(I1(t) + I2(t)) * life_s` (the channels' integrals). The spawn calls it alone,
+for an element that starts late (4.1), and scales its result once more by the
+lateness in seconds, so next to nothing is left of it. VERIFIED (0x5b08e).
 
 Under `axisFromSphere` the axis is the spread's: on a sphere
 `MakeNormalVectors` of the offset's direction, on a cylinder the direction
@@ -924,6 +942,51 @@ as drawn, the first-person body by `Cod2Players::place_still` at the bind.
 `fx::tags::Placed` holds a model's or body's bones for CoD2 and CoD4. Gate:
 `play::cod2_soak::cod2_live_an_effect_rides_a_tag`.
 
+### 6.10 The killcam's two ends, and the first snapshot
+
+- `CG_SetNextSnap` (0x1dee08) keeps `cg +0x2cd14`, in the killcam. A next
+  snapshot with a `deltaTime` other than 0 sets it, one with 0 clears it, and
+  each change calls `CG_PlaySmokeGrenadesAtTime` (0x1445de) with `cg.time`,
+  after the snapshot's entities are in and before their events.
+  `CG_SetInitialSnapshot` (0x1df69e) calls it too. VERIFIED (the decompile, no
+  other caller).
+- It ends every effect: `FX_Rewind` drops what is scheduled (`Clean`), then
+  `FX_WarpTime` (0xaaee8) runs the rest 120 s ahead, 200 ms a step, and back.
+  An `ET_FX` loop's clock is not touched, so the map's smoke starts from
+  nothing at its next period. VERIFIED (the decompile). Live, `cv_kc` on
+  mp_carentan, the elements read out of the client: 68 before the killcam's
+  start and 8 after it, none older than 100 ms; 75 before its end, then none.
+- Then it plays `fx/props/american_smoke_grenade` (`cgs +0x22a40`) straight up
+  for each entity with `eFlags` 0x10000 whose `es.time` is not ahead of
+  `cg.time` nor further back than the effect is long, in the order of
+  `es.time`, warped to each start and at last to `cg.time`: a cloud stands as
+  far along as its grenade is. VERIFIED (the decompile). Live, a smoke grenade
+  of 15000 and a killcam from 27250 to 36200 that looks 9 s back: the oldest
+  smoke was 11.4 s old before it, 2.95 s 300 ms in and 20.8 s after it.
+- That entity is `G_ExplodeMissile`'s (`cod2_lnxded` 0x810d970): a missile with
+  a `projExplosionEffect`, in stock the smoke grenades, gets the flag, `time`
+  now and `time2` the effect's end, `(int)(length + 1)` ms on, and is not freed
+  with its event. `GetEffectLength` (0x60e88) is the longest `delay` plus
+  `life` of the file's own blocks, 60 s here. VERIFIED (both builds). On the
+  wire `eType` 0, `eFlags` 0x10020, `time` 15000, `time2` 75001, all three
+  times shifted in the killcam. VERIFIED (a demo off `cod2_lnxded`).
+  `G_RunFrameForEntity` (0x1af0ba) frees it past `time2` only while `eFlags`
+  is the flag alone, which 0x20 beside it prevents. INFERRED: retail's stays
+  until the level ends. No client can tell, as the cloud is gone.
+- Marks stay (`CG_InitMarkPolys` runs in `CG_Init` and `CG_MapRestart` alone).
+  The end also puts every corpse of the snapshot at the end
+  of its death anim, and the start clears the equipped off hand. VERIFIED (the
+  decompile).
+- The entity's own event 191 comes after that and plays the cloud once more on
+  a client that has not seen it yet. VERIFIED (the order of the calls). vcod
+  plays one.
+- CoD4 has the function (`iw3mp.exe` 0x43f570) but ends the smoke grenade's
+  effect alone there. CoD1's cgame ends its effects in `CG_MapRestart` only.
+  VERIFIED (the calls).
+
+vcod: `Play::Smokes`, off `Cod2Fx::frame`; `Cod2Level::explode_missile` on the
+server.
+
 ## 7. What vcod draws
 
 `fx::cod2::to_emitter` fills the CoD1 emitter fields from the primitive and
@@ -933,8 +996,7 @@ position as 2.3 and 4.3 give them, and the atlas cell as 4.4.
 
 vcod's own approximations:
 
-- A bounced physics particle leaves the integral and falls under twice its
-  gravity.
+- A bounced physics particle leaves its velocity curves and keeps its gravity.
 - `wind`, the `org2*` flags, `frustumCull` and the far-plane flags are not read.
 - `useRandomLength` draws a weight though retail draws none.
 - `CameraShake` is a debug log, as retail's empty `FxHelper::CameraShake`

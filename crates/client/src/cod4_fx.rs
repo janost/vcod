@@ -9,14 +9,20 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::fx::{Fx, FxVisual};
 use vcod_cod4::fx::{ElemDef, ElemType, Range, Role, flags, roles};
 use vcod_cod4::map::stub_name;
+use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
+use vcod_cod4::net::parse::Snapshot;
 use vcod_common::net::events::byte_to_dir;
 
 use crate::cod4_audio::WeaponAv;
+use crate::cod4_hud::in_killcam;
 use crate::fx::efx::{self, Effect};
-use crate::fx::sim::{FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose};
+use crate::fx::sim::{
+    FxLight, FxSound, FxSystem, FxWorld, Parent, SpawnAt, TagBolt, TagPose, offset_frame,
+};
 use crate::play::cod4::{ET_FX, ET_LOOP_FX, Fired, ent_f32, ent_u32, origin_of};
 use crate::play::cod4_players::WeaponTags;
 use vcod_common::asset_source::AssetSource;
+use vcod_common::vis::Frustum;
 
 /// Configstring `CS_EFFECT_NAMES` (cod4-handshake.md 5): effect `n` of
 /// `EV_PLAY_FX` is slot `1598 + n`.
@@ -33,6 +39,8 @@ pub fn effect_on_tag(cs: &str) -> Option<(u16, &str)> {
     let id: u16 = digits.parse().ok()?;
     (!tag.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some((id, tag))
 }
+/// The key of the effect 0x43ef02 registers for [`Cod4Effects::smoke_grenades`].
+const SMOKE_GRENADE: &str = "props/american_smoke_grenade_mp.efx";
 /// Most looping elements running at once; a new one past it ends the
 /// oldest.
 const MAX_LOOPERS: usize = 1024;
@@ -41,6 +49,8 @@ const MAX_LOOPERS: usize = 1024;
 const MAX_LOOP_SPAWNS: usize = 16 * crate::fx::sim::MAX_PARTICLES;
 /// Seconds: a longer update of `FX_SpawnLoopingElems` starts its spawns late.
 const CATCH_UP_S: f64 = 0.128;
+/// Two times on the fx clock this near are the same millisecond: its seconds round.
+const SAME_MS_S: f64 = 1e-6;
 
 /// As the fx system's chains name effect `name` (`efx::chained_path`); asset names are case-blind
 /// (`FX_Register`).
@@ -182,7 +192,7 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
     p.rotation = degrees(d.initial_rotation);
     // `0.5 * gravity * 800 * t^2` down (FX_NextElementPosition).
     let (g0, g1) = ends(d.gravity);
-    p.gravity = (-400.0 * g0, -400.0 * g1);
+    p.gravity = (-800.0 * g0, -800.0 * g1);
     if d.flags & flags::USE_COLLISION != 0 {
         p.bounce = Some(ends(d.reflection_factor));
         if d.flags & flags::DIE_ON_TOUCH != 0 {
@@ -596,6 +606,8 @@ struct Running {
     /// This frame's bolted tags.
     tags: HashMap<TagBolt, TagPose>,
     ents: HashMap<u32, EntFx>,
+    /// The plays of [`SMOKE_GRENADE`], as the fx system numbers them.
+    smokes: Vec<u64>,
     /// The map's createfx effects started.
     ambience: bool,
 }
@@ -623,6 +635,8 @@ pub(crate) struct Cod4Effects {
     pub(crate) loop_spawns: usize,
     /// `CG_StartClientSideEffects`, started on a round's first frame, and the map's client sounds.
     ambience: Vec<(Play, f32)>,
+    /// The last snapshot is the killcam's (0x79e864); `None` before the first.
+    killcam: Option<bool>,
     pub(crate) client_sounds: Vec<(Vec3, String)>,
     /// The tracer rolls' `rand()` state, and tracers spawned.
     rand: vcod_common::rng::MsvcRand,
@@ -700,6 +714,7 @@ impl Cod4Effects {
             running: Running::default(),
             loop_spawns: 0,
             ambience,
+            killcam: None,
             client_sounds,
             rand: Default::default(),
             tracers: 0,
@@ -826,6 +841,9 @@ impl Cod4Effects {
         begin: f64,
         owner: Option<u32>,
     ) -> Vec<FxSound> {
+        if play.key == SMOKE_GRENADE {
+            self.running.smokes.push(fx.plays + 1);
+        }
         let mut parent = Parent::default();
         let Some(specs) = self.loops.get(&play.key) else {
             return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, parent, begin);
@@ -906,7 +924,7 @@ impl Cod4Effects {
             }
             while l.next < l.spec.count {
                 let t = l.begin + l.spec.spawn_s(l.next);
-                if t > now.min(l.parent.stop) {
+                if t > now.min(l.parent.stop) + SAME_MS_S {
                     break;
                 }
                 if left == 0 {
@@ -914,7 +932,7 @@ impl Cod4Effects {
                     l.next = due.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t));
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.parent, t.min(now)));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
@@ -1006,6 +1024,47 @@ impl Cod4Effects {
                 sounds.extend(self.start(fx, fs, &play, at_ms(t), Some(num)));
             }
         }
+        sounds
+    }
+
+    /// `CG_PlaySmokeGrenadesAtTime` (0x43f570, cod4-effects.md 22): on the first snapshot and at both
+    /// ends of the killcam the smoke grenades' clouds end, and each that burns starts at its own time.
+    pub(crate) fn smoke_grenades(
+        &mut self,
+        fx: &mut FxSystem,
+        fs: &dyn AssetSource,
+        snap: &Snapshot,
+        (render_ms, now): (i32, f64),
+    ) -> Vec<FxSound> {
+        let killcam = in_killcam(snap);
+        if self.killcam.replace(killcam) == Some(killcam) || !self.names.contains(SMOKE_GRENADE) {
+            return Vec::new();
+        }
+        let ended = std::mem::take(&mut self.running.smokes);
+        fx.end_plays(&ended);
+        self.running.loopers.retain(|l| !l.parent.is_of(&ended));
+        let mut sounds = Vec::new();
+        let at = snap.server_time.raw();
+        for e in &snap.entities {
+            let lit = ent_u32(e, "lerp.u.anonymous.data[0]") as i32;
+            let burns = lit <= at && at <= ent_u32(e, "time2") as i32;
+            if ent_u32(e, "lerp.eFlags") & EF_EXPLOSION_RUNS == 0 || !burns {
+                continue;
+            }
+            let last = ent_u32(e, "eventSequence").wrapping_sub(1) & 3;
+            let normal = byte_to_dir(ent_u32(e, &format!("eventParms[{last}]")) as i32);
+            let play = Play {
+                key: SMOKE_GRENADE.into(),
+                at: SpawnAt::Oriented {
+                    pos: origin_of(e),
+                    axis: offset_frame(normal.into(), true),
+                },
+                bolt: None,
+            };
+            let begin = now + f64::from(lit.wrapping_sub(render_ms)) / 1000.0;
+            sounds.extend(self.start(fx, fs, &play, begin, None));
+        }
+        sounds.extend(fx.spawn_chained(fs, now));
         sounds
     }
 
@@ -2223,6 +2282,25 @@ impl Cod4Effects {
     }
 }
 
+/// The lights 1.7 draws of a frame's (0x60b620, 0x634db0; cod4-world.md 3.7): those with a part of
+/// their sphere in the view, past `limit` the ones nearest to `eye` by their own radius.
+pub fn drawn_lights(
+    mut lights: Vec<FxLight>,
+    eye: Vec3,
+    view_proj: glam::Mat4,
+    limit: usize,
+) -> Vec<FxLight> {
+    let view = Frustum::from_view_proj(view_proj);
+    lights.retain(|l| {
+        let p = Vec3::from(l.pos);
+        l.radius > 0.0 && view.planes.iter().all(|(n, d)| n.dot(p) + d >= -l.radius)
+    });
+    let radii = |l: &FxLight| Vec3::from(l.pos).distance(eye) / l.radius;
+    lights.sort_by(|a, b| radii(a).total_cmp(&radii(b)));
+    lights.truncate(limit);
+    lights
+}
+
 /// `CG_StartShakeCamera`: `lerp.u.earthquake` is float scale, float radius, int duration ms
 /// (cod4-effects.md 7).
 pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
@@ -2243,6 +2321,35 @@ pub fn earthquake(f: &Fired) -> Option<crate::play::quake::Quake> {
 mod tests {
     use super::*;
     use vcod_common::fguard;
+
+    #[test]
+    fn a_far_explosion_keeps_its_light_beside_near_sparks() {
+        let view = crate::camera::view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, 80.0, 4.0 / 3.0);
+        let light = |x: f32, radius: f32| FxLight {
+            pos: [x, 0.0, 0.0],
+            radius,
+            rgb: [1.0; 3],
+        };
+        let kept = |lights: Vec<FxLight>, limit: usize| -> Vec<(f32, f32)> {
+            let l = drawn_lights(lights, Vec3::ZERO, view, limit);
+            l.iter().map(|l| (l.pos[0], l.radius)).collect()
+        };
+        let frame = || {
+            vec![
+                light(-300.0, 200.0),
+                light(100.0, 35.0),
+                light(150.0, 35.0),
+                light(-50.0, 200.0),
+                light(200.0, 0.0),
+                light(1500.0, 1750.0),
+            ]
+        };
+        let (behind, helicopter) = ((-50.0, 200.0), (1500.0, 1750.0));
+        assert_eq!(kept(frame(), 2), [behind, helicopter]);
+        let sparks = [(100.0, 35.0), (150.0, 35.0)];
+        assert_eq!(kept(frame(), 4), [behind, helicopter, sparks[0], sparks[1]]);
+        assert_eq!(kept(frame(), 0), []);
+    }
 
     /// Through mp_crash's walls and two boxes (a player's and a solid's), with and without Deep
     /// Impact (cod4-effects.md 12.1).
@@ -2834,6 +2941,103 @@ mod tests {
         }
     }
 
+    /// 0x43f570: a burning smoke grenade's cloud stands as far along as its entity says on the first
+    /// snapshot and at both ends of the killcam. Other effects run on.
+    #[test]
+    fn the_killcam_sets_a_smoke_grenades_cloud_to_its_time() {
+        let Some((_, _, a)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let fresh = || {
+            let (mut fx, mut e) = (
+                FxSystem::new(),
+                Cod4Effects::new(&[&*a], Default::default(), ""),
+            );
+            e.take_effects()
+                .unwrap()
+                .into_iter()
+                .for_each(|(k, v)| fx.insert(&k, v));
+            (fx, e)
+        };
+        let play = |x: f32| Play {
+            key: SMOKE_GRENADE.into(),
+            at: SpawnAt::Point { pos: Vec3::X * x },
+            bolt: None,
+        };
+        let run = |fx: &mut FxSystem, e: &mut Cod4Effects, ms: i32| {
+            let now = f64::from(ms) / 1000.0;
+            e.run_loops(fx, &fs, now);
+            fx.step(0.05, now, None);
+            fx.spawn_chained(&fs, now);
+        };
+        // sprites near `x`, and the grenades lying there
+        let seen = |fx: &FxSystem, ms: i32, x: f32| {
+            let now = f64::from(ms) / 1000.0;
+            let near = |at: f32| (at - x).abs() < 2000.0;
+            let quads = fx.build_quads(Vec3::Y * -900.0, Vec3::X, Vec3::Z, now);
+            let models = fx.models(now);
+            (
+                quads.iter().filter(|q| near(q.verts[0][0])).count(),
+                models.iter().filter(|m| near(m.origin.x)).count(),
+            )
+        };
+        let burnt = |age: i32| {
+            let (mut fx, mut e) = fresh();
+            e.start(&mut fx, &fs, &play(0.0), 0.0, None);
+            (0..=age / 50).for_each(|i| run(&mut fx, &mut e, i * 50));
+            seen(&fx, age, 0.0)
+        };
+        let (mut fx, mut e) = fresh();
+        for (what, ms, back, lit) in [
+            ("the first snapshot", 20_000, 0, Some(16_000)),
+            ("no end of the killcam", 20_050, 0, Some(16_000)),
+            ("its start", 26_000, 8000, Some(25_000)),
+            ("its end, a new grenade", 34_000, 0, Some(31_000)),
+            ("another's start, before the throw", 36_000, 8000, None),
+            ("its end, burnt out", 95_100, 0, Some(34_000)),
+        ] {
+            let mut ps = vcod_cod4::net::delta::PlayerState::default();
+            ps.words[vcod_cod4::ps_word!("deltaTime")] = back;
+            let smoke = |lit: i32| {
+                let fields = [
+                    ("lerp.eFlags", EF_EXPLOSION_RUNS),
+                    ("lerp.u.anonymous.data[0]", lit as u32),
+                    ("time2", lit as u32 + 61_000),
+                    ("eventSequence", 1),
+                ];
+                ent(0, 70, &fields)
+            };
+            let snap = Snapshot {
+                server_time: vcod_common::net::Msec::from_raw(ms),
+                ps,
+                entities: lit.map(smoke).into_iter().collect(),
+                ..crate::cod4_scoreboard::tests::snapshot(Vec::new())
+            };
+            if what == "its start" {
+                let far = Play {
+                    key: key("smoke/smoke_grenade"),
+                    ..play(9000.0)
+                };
+                e.start(&mut fx, &fs, &far, 25.0, None);
+            }
+            e.smoke_grenades(&mut fx, &fs, &snap, (ms, f64::from(ms) / 1000.0));
+            run(&mut fx, &mut e, ms);
+            let want = lit.map_or((0, 0), |lit| burnt(ms - lit));
+            let got = seen(&fx, ms, 0.0);
+            assert!(
+                got.0.abs_diff(want.0) <= 12 && got.1 == want.1,
+                "{what}: {got:?} of {want:?}"
+            );
+            let other = (26_000..60_000).contains(&ms);
+            assert_eq!(
+                seen(&fx, ms, 9000.0).0 > 20,
+                other,
+                "{what}: the other effect"
+            );
+        }
+    }
+
     /// The runner of 1 puts its smoke (1, 2) and debris (10) under the explosion, mean order 7, at
     /// the same point (cod4-effects.md 20).
     #[test]
@@ -3148,6 +3352,18 @@ mod tests {
         assert_eq!(e.loopers(), 1);
         e.run_loops(&mut fx, &fs, 10.95);
         assert_eq!(e.loop_spawns, 6 + 7);
+        // A fire's light, one every ms: each has begun in the ms it is due.
+        let (mut e, mut fx) = looping(&[LoopSpec {
+            interval_ms: 1,
+            count: 400,
+            reach_ms: 1,
+        }]);
+        let clock = |ms: i32| f64::from(12_345 + ms) / 1000.0;
+        e.start(&mut fx, &fs, &play_t(), clock(0), None);
+        for ms in 0..400 {
+            e.run_loops(&mut fx, &fs, clock(ms));
+            assert_eq!(e.loop_spawns as i32, ms + 1, "{ms} ms in");
+        }
         // Settled 15 s ago: the spawns of the last 628 ms only.
         let (mut e, mut fx) = looping(&[forever]);
         e.start(&mut fx, &fs, &play_t(), 85.0, None);
