@@ -207,6 +207,8 @@ pub struct HudDvars {
     pub stance_keys: Option<Vec<(&'static str, String)>>,
     /// `cg_hintFadeTime` (100).
     pub hint_fade_ms: i32,
+    /// `+gostand`'s keys, else `+moveup`'s (`CG_DrawMantleHint`, Mac 0x18ae44).
+    pub jump_key: Option<String>,
 }
 
 impl Default for HudDvars {
@@ -217,6 +219,7 @@ impl Default for HudDvars {
             say_pos: [5.0, 126.0],
             stance_keys: None,
             hint_fade_ms: 100,
+            jump_key: None,
         }
     }
 }
@@ -238,6 +241,7 @@ impl HudDvars {
                     .collect()
             }),
             hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
+            jump_key: keys("+gostand").or_else(|| keys("+moveup")),
         }
     }
 }
@@ -598,6 +602,7 @@ impl Cod2Hud {
             weapons,
             selected: self.selected,
             use_key: &self.use_key,
+            jump_key: self.dvars.jump_key.as_deref(),
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
             draw_crosshair: self.draw_crosshair,
@@ -828,10 +833,14 @@ mod tests {
         use vcod_cod2::net::events::EV_OBITUARY;
         use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
         let mut fs = Pk3Fs::empty();
-        let item = "itemDef { rect 0 0 9 9 visible 1 ownerdraw 85 background menu }";
-        let menu = format!("{{ menuDef {{ visible 1 {item} }} }}");
+        let item = |draw: i32| {
+            format!("itemDef {{ rect 0 0 9 9 visible 1 ownerdraw {draw} background menu }}")
+        };
+        let menu = format!("{{ menuDef {{ visible 1 {} {} }} }}", item(85), item(80));
         fs.overlay("ui_mp/hud.menu", menu.into_bytes());
-        let loc = Localized::default();
+        let mut loc = Localized::default();
+        let text = "REFERENCE MANTLE\nLANG_ENGLISH \"&&1\"\n";
+        loc.parse_into("platform", text, "english");
         let shader = |n| CS_LAYOUT_118.slot(CsRange::Shader, n).unwrap() as u16;
         let gs = vcod_cod2::net::Gamestate2 {
             server_command_sequence: 0,
@@ -865,6 +874,8 @@ mod tests {
             let f = frame(&snap, &cs);
             let mut hud = Cod2Hud::default();
             *hud.fonts.of(&fs) = Some(Some(crate::hud::hudelem::tests::test_fonts()));
+            hud.dvars.jump_key = Some("Space".into());
+            hud.use_key = "F".into();
             hud.chat.push("hello", 1000);
             hud.lagometer = Some(Default::default());
             if held {
@@ -920,6 +931,15 @@ mod tests {
             order(0, false, &replay),
             "hudColorBar bars menu title lagometer",
             "the killcam announces no kill"
+        );
+        let text = |words: &[_]| {
+            let quads = paint(0, false, words);
+            quads.iter().filter(|t| *t == "fonts/test").count()
+        };
+        assert_eq!(
+            text(&[("mantleState.flags", 8)]) - text(&[]),
+            "Space".len(),
+            "the mantle hint names the jump key"
         );
     }
 
@@ -1005,17 +1025,26 @@ mod tests {
     fn hud_dvars_read_the_positions_and_the_hint_keys() {
         let mut shell = Shell::of(vcod_common::game::Game::Cod2);
         shell.use_cod2_cvars();
-        let off = HudDvars::read(&shell, |_| Some("X".into()));
+        let off = HudDvars::read(&shell, |_| None);
         assert_eq!(off, HudDvars::default());
+        let up = HudDvars::read(&shell, |c| (c == "+moveup").then(|| "X".into()));
+        assert_eq!(up.jump_key.as_deref(), Some("X"), "no key on +gostand");
         shell.execute("cg_hudChatPosition 20 300; cg_hudStanceHintPrints 1");
         shell.execute("cg_hintFadeTime 250; cg_chatHeight 4");
-        let keys = |c: &str| (c == "+gostand").then(|| "SPACE".to_string());
+        let keys = |c: &str| match c {
+            "+gostand" => Some("SPACE".to_string()),
+            "+moveup" | "+activate" => Some("X".into()),
+            _ => None,
+        };
         let d = HudDvars::read(&shell, keys);
+        assert_eq!(d.jump_key.as_deref(), Some("SPACE"));
         assert_eq!(d.chat_pos, [20.0, 300.0]);
         assert_eq!(d.say_pos, [5.0, 126.0]);
         assert_eq!(d.hint_fade_ms, 250);
         assert_eq!(d.chat.height, 4);
-        assert_eq!(d.stance_keys, Some(vec![("+gostand", "SPACE".to_string())]));
+        let hints = [("+gostand", "SPACE"), ("+moveup", "X")];
+        let hints = hints.map(|(c, k)| (c, k.to_string()));
+        assert_eq!(d.stance_keys, Some(hints.to_vec()));
         assert_eq!(crate::cod2_player_hud::stance_hint_commands().count(), 10);
     }
 

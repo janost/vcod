@@ -444,6 +444,8 @@ pub struct HudInput<'a> {
     pub selected: u8,
     /// `+activate`'s key, for the hints' `&&1`.
     pub use_key: &'a str,
+    /// The mantle hint's.
+    pub jump_key: Option<&'a str>,
     /// `cg_drawMantleHint`.
     pub mantle_hint: bool,
     /// `cg_drawGun`: off, the crosshair stays up through the sight
@@ -1190,6 +1192,7 @@ impl PlayerHud {
             weapons,
             selected,
             use_key: "",
+            jump_key: None,
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
@@ -1302,7 +1305,8 @@ impl PlayerHud {
                     return;
                 }
                 let s = cx.loc.get("PLATFORM_MANTLE").unwrap_or("PLATFORM_MANTLE");
-                let s = s.replace("&&1", input.use_key);
+                let unbound = cx.loc.get("KEY_UNBOUND").unwrap_or("KEY_UNBOUND");
+                let s = s.replace("&&1", input.jump_key.unwrap_or(unbound));
                 let tw = cx.width(&s, item.text_scale);
                 let th = cx.height(item.text_scale);
                 let tx = (tw + w) * -0.5 + x;
@@ -2264,6 +2268,7 @@ mod tests {
             weapons,
             selected: 0,
             use_key: "F",
+            jump_key: None,
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,

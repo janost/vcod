@@ -328,9 +328,9 @@ string, `cg.time` and `cg_hintFadeTime` (100, flags 0x1001) at
 the fade time, fading over its last 100 ms. VERIFIED. vcod latches and
 fades it the same way.
 
-80: `PLATFORM_MANTLE` with `+gostand`'s key and `hint_mantle`, laid out as
-the use hint, while `mantleState.flags & 8`. VERIFIED (`CG_DrawMantleHint`,
-0x18ae44).
+80: `PLATFORM_MANTLE` with `+gostand`'s key (`+moveup`'s when it has none) and
+`hint_mantle`, laid out as the use hint, while `mantleState.flags & 8`.
+VERIFIED (`CG_DrawMantleHint`, 0x18ae44).
 
 20, the prone-blocked line: `CG_DrawPlayerStance` (0x18bbbc), once past
 its stance fade, sets `cg + 0x2be30` to `cg.time + 1500` when
