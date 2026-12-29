@@ -3,6 +3,7 @@
 //!
 //! `PM_CheckDuck` and `PM_ViewHeightAdjust`: the stance and the eye curves.
 
+use super::frame::msec;
 use super::jump::JUMP_PENALTY_MS;
 use super::prone::{ProneQuery, check_prone, enter_prone};
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
@@ -88,11 +89,11 @@ pub(super) fn update_stance(
     // whether held or not.
     if keys && ps.on_ladder && (crouch || prone) {
         (crouch, prone) = (false, false);
-        push_event(events, EV_STANCE_FORCE_STAND);
+        events.push(PmEvent::plain(EV_STANCE_FORCE_STAND));
     }
     let force = |events: &mut Vec<PmEvent>, event: i32| {
         if !input.stance_held {
-            push_event(events, event);
+            events.push(PmEvent::plain(event));
         }
     };
     let v15 = ps.rules.v15();
@@ -185,7 +186,7 @@ pub(super) fn update_stance(
             Stance::Prone => {}
         }
     }
-    let msec = (dt * 1000.0).round() as i32;
+    let msec = msec(dt) as i32;
     if v15 {
         step_view_target(ps);
         view_height_adjust_v15(ps, msec);
@@ -270,10 +271,6 @@ pub(super) fn view_height_adjust_v15(ps: &mut PlayerState, msec: i32) {
     ps.view_lerp_ms = Some(0);
     ps.view_lerp_down = ps.view_target < ps.view_height_cur;
     ps.view_lerp_target = ps.view_target;
-}
-
-pub(super) fn push_event(events: &mut Vec<PmEvent>, event: i32) {
-    events.push(PmEvent { event, parm: 0 });
 }
 
 /// `PM_ViewHeightAdjust` (0x309d8), at the end of `PM_CheckDuck`: a leg spans neighbouring stances,

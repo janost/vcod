@@ -403,8 +403,8 @@ pub struct Map {
     pub surfaces: Vec<Surface>,
     /// The world's list, then any a surface adds, then the static models'.
     pub materials: Vec<MapMaterial>,
-    /// The places in [`Map::materials`] of those impact marks draw with on the world.
-    pub mark_materials: Vec<u32>,
+    /// `MapWorld::mark_materials`.
+    pub mark_materials: Vec<(u32, Option<u32>)>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<String>; 2]>,
     pub reflection_probes: Vec<Option<String>>,

@@ -248,7 +248,7 @@ impl MarkPass {
         self.lightmaps = lightmaps;
     }
 
-    /// The map's mark materials on each light of the surfaces marks fall on.
+    /// The map's mark materials on each light of the surfaces and models marks fall on.
     pub(super) fn bind_lit(
         &self,
         b: &mut Cod2Builder,
@@ -260,9 +260,11 @@ impl MarkPass {
         lib: &MaterialLib,
         map: &MapWorld,
     ) -> Vec<(String, SurfaceLight, LitBind)> {
-        let lights = self.world.lights();
+        let (on_world, on_models) = (self.world.lights(), self.world.model_lights());
+        let on_world = map.mark_materials.iter().map(|&(m, _)| (m, &on_world));
+        let on_models = (map.mark_materials.iter()).filter_map(|&(_, m)| Some((m?, &on_models)));
         let mut out = Vec::new();
-        for &m in &map.mark_materials {
+        for (m, lights) in on_world.chain(on_models) {
             let Some(sh) = lib.get(&map.materials[m as usize].name) else {
                 continue;
             };
@@ -270,12 +272,16 @@ impl MarkPass {
                 continue;
             };
             let rule = ImageRule::world(textures, sh);
-            for &l in &lights {
-                if !cod2::draws_lit(sh, l.lightmap, b.page_count(), state.variant) {
+            for &l in lights {
+                let bind = if cod2::draws_lit(sh, l.lightmap, b.page_count(), state.variant) {
+                    let on = (l.lightmap, l.probe, l.primary);
+                    b.bind_in(fs, views, rule, sh, on, state)
+                } else if cod2::draws_cod4_model(sh, state.variant) && b.has_model_volume() {
+                    let on = (l.probe, l.primary);
+                    b.bind_cod4_model(fs, views, rule, sh, on, state)
+                } else {
                     continue;
-                }
-                let on = (l.lightmap, l.probe, l.primary);
-                let bind = b.bind_in(fs, views, rule, sh, on, state);
+                };
                 out.push((sh.name.clone(), l, bind));
             }
         }
@@ -365,7 +371,7 @@ impl MarkPass {
         let mut room = MAX_DRAWN - MAX_MARKS;
         let temps: Vec<Mark> = temporary
             .iter()
-            .filter_map(|req| marks::place(&self.world, req, now_ms))
+            .flat_map(|req| marks::place(&self.world, req, now_ms))
             .map(|mut m| {
                 m.pieces.truncate(room);
                 room -= m.pieces.len();
@@ -684,6 +690,9 @@ impl MarkPass {
         let mut names: Vec<&str> = names.into_iter().collect();
         for name in &names {
             self.ensure_shader(ctx, name);
+            if let Some(on_models) = self.world.on_models(name).map(str::to_string) {
+                self.ensure_shader(ctx, &on_models);
+            }
         }
         // a lit one was built with the map
         names.retain(|name| !self.lit.contains_key(*name));

@@ -6,9 +6,9 @@
 use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
 
-use glam::Vec3;
+use glam::{Affine3A, Vec3};
 use vcod_common::contents::SURF_NOMARKS;
-use vcod_common::mapworld::{MapWorld, NO_LIGHTMAP};
+use vcod_common::mapworld::{MapWorld, NO_LIGHTMAP, TriangleSoup};
 use vcod_common::vis::Frustum;
 
 /// The cgame's mark pool, a fragment an entry (0x30023440 links 0x400 of 0x174 bytes).
@@ -104,125 +104,234 @@ struct MarkSurface {
     mins: Vec3,
     maxs: Vec3,
     tris: Range<usize>,
-    /// Into `MarkWorld::chunks`.
+    /// Into `Surfaces::chunks`.
     chunks: Range<usize>,
 }
 
-/// The world's triangles that take marks: model 0's drawn soups whose
-/// material lacks `nomarks`, in soup order. Brush models and props take
-/// none: the gather walks only the world's cells.
+/// Triangles that take marks, by surface.
 #[derive(Default)]
-pub struct MarkWorld {
-    surfaces: Vec<MarkSurface>,
+struct Surfaces {
+    list: Vec<MarkSurface>,
     tris: Vec<[ClipVert; 3]>,
     /// Per run of [`CHUNK`] triangles of a surface, their box.
     chunks: Vec<(Vec3, Vec3)>,
-    /// By mark shader, the surface types a surface must be of to take it.
-    needs: HashMap<String, u32>,
 }
 
 /// Triangles a chunk box covers.
 const CHUNK: usize = 16;
 
-impl MarkWorld {
-    /// `surfaces`' triangles in `tris`, each surface's chunks boxed.
-    fn new(mut surfaces: Vec<MarkSurface>, tris: Vec<[ClipVert; 3]>) -> MarkWorld {
-        let mut chunks = Vec::new();
-        for s in &mut surfaces {
-            let first = chunks.len();
-            for run in tris[s.tris.clone()].chunks(CHUNK) {
-                let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-                for c in run.iter().flatten() {
-                    lo = lo.min(c.pos);
-                    hi = hi.max(c.pos);
-                }
-                chunks.push((lo, hi));
-            }
-            s.chunks = first..chunks.len();
+impl Surfaces {
+    fn push(
+        &mut self,
+        light: SurfaceLight,
+        types: u32,
+        tris: impl IntoIterator<Item = [ClipVert; 3]>,
+    ) {
+        let (first, first_chunk) = (self.tris.len(), self.chunks.len());
+        self.tris.extend(tris);
+        let new = &self.tris[first..];
+        if new.is_empty() {
+            return;
         }
-        MarkWorld {
-            surfaces,
-            tris,
-            chunks,
-            needs: HashMap::new(),
+        let none = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
+        self.chunks.extend(new.chunks(CHUNK).map(|run| {
+            let all = run.iter().flatten();
+            all.fold(none, |(lo, hi), c| (lo.min(c.pos), hi.max(c.pos)))
+        }));
+        let boxes = self.chunks[first_chunk..].iter();
+        let (mins, maxs) = boxes.fold(none, |(lo, hi), c| (lo.min(c.0), hi.max(c.1)));
+        self.list.push(MarkSurface {
+            light,
+            types,
+            mins,
+            maxs,
+            tris: first..self.tris.len(),
+            chunks: first_chunk..self.chunks.len(),
+        });
+    }
+}
+
+/// A placement of a static model that takes marks.
+struct Placed {
+    /// Its place in `MapWorld::static_lods`.
+    at: u32,
+    /// Into `MarkWorld::meshes`.
+    mesh: usize,
+    to_world: Affine3A,
+    light: SurfaceLight,
+    /// The lightmap coordinates of all its vertices, which find its lighting.
+    lm: [f32; 2],
+    mins: Vec3,
+    maxs: Vec3,
+}
+
+impl Placed {
+    fn vert(&self, v: &ClipVert) -> ClipVert {
+        ClipVert {
+            pos: self.to_world.transform_point3(v.pos),
+            lm: self.lm,
+            normal: self
+                .to_world
+                .transform_vector3(v.normal)
+                .normalize_or_zero(),
         }
     }
+}
 
+/// The box around the box `lo` to `hi` moved by `by`.
+fn moved_box(by: &Affine3A, lo: Vec3, hi: Vec3) -> (Vec3, Vec3) {
+    let half = (hi - lo) * 0.5;
+    let at = by.transform_point3((lo + hi) * 0.5);
+    let m = by.matrix3;
+    let reach = m.x_axis.abs() * half.x + m.y_axis.abs() * half.y + m.z_axis.abs() * half.z;
+    let reach = Vec3::from(reach);
+    (at - reach, at + reach)
+}
+
+/// What a mark shader asks for.
+struct MarkShader {
+    /// The surface types a surface must be of to take it.
+    needs: u32,
+    /// Its shader on static models, and what that one needs.
+    on_models: Option<(String, u32)>,
+}
+
+/// The triangles that take marks: model 0's drawn soups whose material lacks
+/// `nomarks`, in soup order, and CoD4's static models at LOD 0
+/// (cod4-effects.md 21). No brush model does, and no prop of another game.
+#[derive(Default)]
+pub struct MarkWorld {
+    world: Surfaces,
+    /// The static models' surfaces, each in its model's space.
+    meshes: Vec<Surfaces>,
+    placed: Vec<Placed>,
+    /// CoD4's, by name. Any other shader falls on every surface of the world alone.
+    shaders: HashMap<String, MarkShader>,
+}
+
+impl MarkWorld {
     /// `drawn(material)` says whether the renderer draws the soup at all
     /// (sky and nodraw soups never reach the cells' surface lists).
     pub fn build(bsp: &MapWorld, drawn: impl Fn(u16) -> bool) -> MarkWorld {
-        let mut out = MarkWorld::default();
-        let world_soups = bsp.models.first().map_or(0..bsp.soups.len(), |m| {
-            m.first_soup as usize..(m.first_soup + m.num_soups) as usize
-        });
         let types = |m: usize| bsp.surface_types.get(m).copied().unwrap_or(0);
-        let soups = bsp.soups.get(world_soups.clone()).unwrap_or_default();
-        for (si, soup) in world_soups.zip(soups) {
+        let takes = |soup: &TriangleSoup| {
             let flags = bsp
                 .materials
                 .get(soup.material as usize)
                 .map_or(0, |m| m.surface_flags);
-            if flags & SURF_NOMARKS != 0 || !drawn(soup.material) {
-                continue;
-            }
-            let probe = bsp.soup_probes.get(si).copied();
-            // a CoD4 mark's set reads both (cod4-effects.md 21)
-            if probe == Some(0) || (probe.is_some() && soup.lightmap == NO_LIGHTMAP) {
-                continue;
-            }
+            flags & SURF_NOMARKS == 0 && drawn(soup.material)
+        };
+        let tris = |soup: &TriangleSoup| {
             let fv = soup.first_vertex as usize;
             let fi = soup.first_index as usize;
-            let Some(idx) = bsp.indices.get(fi..fi + soup.index_count as usize) else {
+            let idx = bsp.indices.get(fi..fi + soup.index_count as usize);
+            let idx = idx.unwrap_or_default().as_chunks::<3>().0;
+            idx.iter().filter_map(move |tri| {
+                let vert = |i: u16| {
+                    bsp.verts.get(fv + i as usize).map(|v| ClipVert {
+                        pos: Vec3::from_array(v.pos),
+                        lm: v.lm_uv,
+                        normal: Vec3::from_array(v.normal),
+                    })
+                };
+                Some([vert(tri[0])?, vert(tri[1])?, vert(tri[2])?])
+            })
+        };
+        let light = |si: usize| SurfaceLight {
+            lightmap: bsp.soups[si].lightmap,
+            probe: bsp.soup_probes.get(si).copied().unwrap_or(0),
+            primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
+        };
+
+        let mut out = MarkWorld::default();
+        let world_soups = bsp.models.first().map_or(0..bsp.soups.len(), |m| {
+            m.first_soup as usize..(m.first_soup + m.num_soups) as usize
+        });
+        let soups = bsp.soups.get(world_soups.clone()).unwrap_or_default();
+        for (si, soup) in world_soups.zip(soups) {
+            let probe = bsp.soup_probes.get(si).copied();
+            // a CoD4 mark's set reads both (cod4-effects.md 21)
+            let unlit = probe == Some(0) || (probe.is_some() && soup.lightmap == NO_LIGHTMAP);
+            if takes(soup) && !unlit {
+                let types = types(soup.material.into());
+                out.world.push(light(si), types, tris(soup));
+            }
+        }
+
+        let mut mesh_of: HashMap<u32, usize> = HashMap::new();
+        for (at, l) in bsp.static_lods.iter().enumerate() {
+            let Some(&(_, first, count)) = l.lods.first().filter(|l| l.2 > 0) else {
                 continue;
             };
-            let first = out.tris.len();
-            let (mut mins, mut maxs) = (Vec3::splat(f32::MAX), Vec3::splat(f32::MIN));
-            for tri in idx.as_chunks::<3>().0 {
-                let Some(v) = tri
-                    .iter()
-                    .map(|&i| bsp.verts.get(fv + i as usize))
-                    .collect::<Option<Vec<_>>>()
-                else {
-                    continue;
-                };
-                let cv = [0, 1, 2].map(|k| ClipVert {
-                    pos: Vec3::from_array(v[k].pos),
-                    lm: v[k].lm_uv,
-                    normal: Vec3::from_array(v[k].normal),
-                });
-                for c in &cv {
-                    mins = mins.min(c.pos);
-                    maxs = maxs.max(c.pos);
+            let axes = l.axis.map(|a| Vec3::from_array(a) * l.scale);
+            let to_world = Affine3A::from_cols(
+                axes[0].into(),
+                axes[1].into(),
+                axes[2].into(),
+                Vec3::from_array(l.origin).into(),
+            );
+            let first = first as usize;
+            let soups = &bsp.soups[first..first + count as usize];
+            // the model's space, off its first placement
+            let mesh = *mesh_of.entry(l.mesh).or_insert_with(|| {
+                let to_model = to_world.inverse();
+                let mut mesh = Surfaces::default();
+                for soup in soups.iter().filter(|s| takes(s)) {
+                    let local = tris(soup).map(|t| {
+                        t.map(|v| ClipVert {
+                            pos: to_model.transform_point3(v.pos),
+                            normal: to_model.transform_vector3(v.normal),
+                            ..v
+                        })
+                    });
+                    mesh.push(SurfaceLight::NONE, types(soup.material.into()), local);
                 }
-                out.tris.push(cv);
-            }
-            if out.tris.len() > first {
-                out.surfaces.push(MarkSurface {
-                    light: SurfaceLight {
-                        lightmap: soup.lightmap,
-                        probe: probe.unwrap_or(0),
-                        primary: bsp.soup_lights.get(si).copied().unwrap_or(0),
-                    },
-                    types: types(soup.material.into()),
-                    mins,
-                    maxs,
-                    tris: first..out.tris.len(),
-                    chunks: 0..0,
-                });
-            }
+                out.meshes.push(mesh);
+                out.meshes.len() - 1
+            });
+            let boxes = out.meshes[mesh].list.iter().map(|s| (s.mins, s.maxs));
+            let around = boxes.reduce(|a, b| (a.0.min(b.0), a.1.max(b.1)));
+            let vert = soups.iter().find_map(|s| tris(s).next()).map(|t| t[0]);
+            let Some(((lo, hi), vert)) = around.zip(vert) else {
+                continue;
+            };
+            let (mins, maxs) = moved_box(&to_world, lo, hi);
+            out.placed.push(Placed {
+                at: at as u32,
+                mesh,
+                to_world,
+                light: light(first),
+                lm: vert.lm,
+                mins,
+                maxs,
+            });
         }
-        let marks = bsp.mark_materials.iter().map(|&m| m as usize);
-        MarkWorld {
-            needs: marks
-                .map(|m| (bsp.materials[m].name.clone(), types(m)))
-                .collect(),
-            ..MarkWorld::new(out.surfaces, out.tris)
-        }
+
+        let shader = |m: u32| (bsp.materials[m as usize].name.clone(), types(m as usize));
+        out.shaders = (bsp.mark_materials.iter())
+            .map(|&(on_world, on_models)| {
+                let (name, needs) = shader(on_world);
+                let on_models = on_models.map(shader);
+                (name, MarkShader { needs, on_models })
+            })
+            .collect();
+        out
     }
 
-    /// The lights of its surfaces, each once.
+    /// The lights of the world's surfaces, each once.
     pub fn lights(&self) -> BTreeSet<SurfaceLight> {
-        self.surfaces.iter().map(|s| s.light).collect()
+        self.world.list.iter().map(|s| s.light).collect()
+    }
+
+    /// The lights of the static models, each once.
+    pub fn model_lights(&self) -> BTreeSet<SurfaceLight> {
+        self.placed.iter().map(|p| p.light).collect()
+    }
+
+    /// `shader`'s own on static models.
+    pub fn on_models(&self, shader: &str) -> Option<&str> {
+        let (name, _) = self.shaders.get(shader)?.on_models.as_ref()?;
+        Some(name)
     }
 }
 
@@ -268,6 +377,12 @@ fn mark_square(origin: Vec3, axis: &[Vec3; 3], r: f32) -> [Vec3; 4] {
         origin + u + v,
         origin - u + v,
     ]
+}
+
+/// The box around a mark's cube.
+fn mark_box(origin: Vec3, axis: &[Vec3; 3], radius: f32) -> (Vec3, Vec3) {
+    let reach = axis.iter().map(|a| a.abs()).sum::<Vec3>() * radius;
+    (origin - reach, origin + reach)
 }
 
 /// `R_ChopPolyBehindPlane` as 0x4e86a0 runs it: keep the side the normal
@@ -331,11 +446,12 @@ fn chop(input: &[ClipVert], normal: Vec3, dist: f32, out: &mut Vec<ClipVert>) {
     }
 }
 
-/// `R_MarkFragments` for a square of half-side `radius` on `axis` (normal
-/// first): triangles within 60 degrees of the normal, clipped to the square and
-/// to `radius` either side of its plane. A surface lacking one of the `needs` types takes none.
-pub fn mark_fragments(
-    world: &MarkWorld,
+/// `R_MarkFragments` over `set`, `placed`'s mesh or the world: the triangles within 60 degrees of
+/// the normal (`axis[0]`) and of the `needs` types, clipped to the square of half-side `radius`
+/// and to `radius` either side of its plane.
+fn mark_fragments(
+    set: &Surfaces,
+    placed: Option<&Placed>,
     needs: u32,
     origin: Vec3,
     axis: &[Vec3; 3],
@@ -350,6 +466,10 @@ pub fn mark_fragments(
             mins = mins.min(q);
             maxs = maxs.max(q);
         }
+    }
+    if let Some(p) = placed {
+        let (lo, hi) = mark_box(origin, axis, radius);
+        (mins, maxs) = moved_box(&p.to_world.inverse(), lo, hi);
     }
     let edge = |i: usize| {
         let n = (points[(i + 1) % 4] - points[i])
@@ -370,8 +490,8 @@ pub fn mark_fragments(
     let mut out: Vec<Fragment> = Vec::new();
     let mut used_points = 0usize;
     let (mut a, mut b) = (Vec::with_capacity(64), Vec::with_capacity(64));
-    let surfaces = world
-        .surfaces
+    let surfaces = set
+        .list
         .iter()
         .filter(|s| s.types & needs == needs)
         .filter(|s| s.mins.cmple(maxs).all() && s.maxs.cmpge(mins).all())
@@ -381,8 +501,8 @@ pub fn mark_fragments(
     let (lo, hi) = (mins - Vec3::splat(1.0), maxs + Vec3::splat(1.0));
     for surf in surfaces {
         // a chunk wholly past one side holds only triangles that are
-        let tris = &world.tris[surf.tris.clone()];
-        let runs = tris.chunks(CHUNK).zip(&world.chunks[surf.chunks.clone()]);
+        let tris = &set.tris[surf.tris.clone()];
+        let runs = tris.chunks(CHUNK).zip(&set.chunks[surf.chunks.clone()]);
         let near = runs.filter(|(_, (clo, chi))| !(chi.cmplt(lo).any() || clo.cmpgt(hi).any()));
         for tri in near.flat_map(|(run, _)| run) {
             let [v0, v1, v2] = tri.map(|c| c.pos);
@@ -391,12 +511,14 @@ pub fn mark_fragments(
             {
                 continue;
             }
+            let tri = placed.map_or(*tri, |p| tri.each_ref().map(|v| p.vert(v)));
+            let [v0, v1, v2] = tri.map(|c| c.pos);
             let n = (v0 - v1).cross(v2 - v1).normalize_or_zero();
             if n.dot(a0) <= FACING_MIN {
                 continue;
             }
             a.clear();
-            a.extend_from_slice(tri);
+            a.extend_from_slice(&tri);
             for &(pn, pd) in &planes {
                 chop(&a, pn, pd, &mut b);
                 std::mem::swap(&mut a, &mut b);
@@ -409,7 +531,7 @@ pub fn mark_fragments(
             }
             used_points += a.len();
             out.push(Fragment {
-                light: surf.light,
+                light: placed.map_or(surf.light, |p| p.light),
                 verts: a
                     .iter()
                     .map(|c| {
@@ -434,9 +556,13 @@ pub fn mark_fragments(
     out
 }
 
-/// One impact in the pool.
+/// One impact in the pool, on the world or on one static model.
 #[derive(Clone, Debug)]
 pub struct Mark {
+    /// The static model's place in `MapWorld::static_lods`.
+    model: Option<u32>,
+    /// Its model is not drawn.
+    hidden: bool,
     time_ms: i32,
     life_ms: Option<i32>,
     pub shader: String,
@@ -485,16 +611,44 @@ impl Mark {
     }
 }
 
-/// The mark of one impact, its fragments' points capped at [`MAX_MARK_VERTS`]. A
-/// temporary mark (`markShadow`, 0x300237f8) is drawn this frame only, never
-/// pooled.
-pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Option<Mark> {
-    if req.radius <= 0.0 {
-        return None;
+/// The marks of one impact: the world's, then one of each static model it reaches. Their
+/// fragments' points are capped at [`MAX_MARK_VERTS`]. A temporary mark (`markShadow`,
+/// 0x300237f8) is drawn this frame only, never pooled.
+pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
+    let axis = match mark_axes(req.dir, req.orientation) {
+        Some(axis) if req.radius > 0.0 => axis,
+        _ => return Vec::new(),
+    };
+    let shader = world.shaders.get(&req.shader);
+    let cut =
+        |set, placed, needs| mark_fragments(set, placed, needs, req.origin, &axis, req.radius);
+    let pieces = cut(&world.world, None, shader.map_or(0, |s| s.needs));
+    let mut out = Vec::new();
+    if !pieces.is_empty() {
+        out.extend(mark_of(req, &axis, now_ms, &req.shader, None, pieces));
     }
-    let axis = mark_axes(req.dir, req.orientation)?;
-    let needs = world.needs.get(&req.shader).copied().unwrap_or(0);
-    let mut pieces = mark_fragments(world, needs, req.origin, &axis, req.radius);
+    if let Some((name, needs)) = shader.and_then(|s| s.on_models.as_ref()) {
+        let (lo, hi) = mark_box(req.origin, &axis, req.radius);
+        let near = |p: &&Placed| p.mins.cmple(hi).all() && p.maxs.cmpge(lo).all();
+        for p in world.placed.iter().filter(near) {
+            let pieces = cut(&world.meshes[p.mesh], Some(p), *needs);
+            if !pieces.is_empty() {
+                out.extend(mark_of(req, &axis, now_ms, name, Some(p.at), pieces));
+            }
+        }
+    }
+    out
+}
+
+/// `pieces` as a mark of `shader`, or none for a CoD4 mark of too many triangles.
+fn mark_of(
+    req: &MarkRequest,
+    axis: &[Vec3; 3],
+    now_ms: i32,
+    shader: &str,
+    model: Option<u32>,
+    mut pieces: Vec<Fragment>,
+) -> Option<Mark> {
     let mut tris = BTreeMap::<SurfaceLight, usize>::new();
     let (mut points, mut too_many) = (0, false);
     for p in &mut pieces {
@@ -506,13 +660,15 @@ pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Option<Mark> 
         points += p.verts.len();
     }
     too_many |= points > COD4_MAX_POINTS;
-    if pieces.is_empty() || req.life_ms.is_none() && too_many {
+    if req.life_ms.is_none() && too_many {
         return None;
     }
     Some(Mark {
+        model,
+        hidden: false,
         time_ms: now_ms,
         life_ms: (req.life_ms).map(|l| if l < 0 { DEFAULT_LIFE_MS } else { l }),
-        shader: req.shader.clone(),
+        shader: shader.to_string(),
         alpha_fade: req.alpha_fade,
         color: req.rgba,
         axes: [axis[1], axis[2]].map(|a| a.to_array()),
@@ -541,16 +697,15 @@ pub struct MarkPool {
 impl MarkPool {
     /// `CG_ImpactMark` for a permanent mark.
     pub fn impact(&mut self, world: &MarkWorld, req: &MarkRequest, now_ms: i32) {
-        let Some(mut mark) = place(world, req, now_ms) else {
-            return;
-        };
-        mark.drawn = self.frame;
-        match mark.life_ms {
-            Some(_) => self.free_oldest(mark.pieces.len()),
-            None => self.free_unseen(mark.cost),
+        for mut mark in place(world, req, now_ms) {
+            mark.drawn = self.frame;
+            match mark.life_ms {
+                Some(_) => self.free_oldest(mark.pieces.len()),
+                None => self.free_unseen(mark.cost),
+            }
+            self.marks.push_back(mark);
+            self.generation += 1;
         }
-        self.marks.push_back(mark);
-        self.generation += 1;
     }
 
     /// CoD1's full pool frees the oldest marks, every one placed at the same time as the oldest
@@ -582,12 +737,18 @@ impl MarkPool {
         }
     }
 
-    /// A frame draws the marks in `view` (`FX_CullSphere`, 0x4a6290).
-    pub fn draw(&mut self, view: &Frustum) {
+    /// A frame draws the marks in `view` (`FX_CullSphere`, 0x4a6290), those on a static model
+    /// with it. `culled` says that one is too far off to draw.
+    pub fn draw(&mut self, view: &Frustum, culled: impl Fn(u32) -> bool) {
         self.frame += 1;
         for m in &mut self.marks {
+            let hidden = m.model.is_some_and(&culled);
+            if hidden != m.hidden {
+                m.hidden = hidden;
+                self.generation += 1;
+            }
             let culls = |(n, d): &(Vec3, f32)| n.dot(m.origin) + d <= -m.radius;
-            if !view.planes.iter().any(culls) {
+            if !hidden && !view.planes.iter().any(culls) {
                 m.drawn = self.frame;
             }
         }
@@ -602,14 +763,14 @@ impl MarkPool {
         }
     }
 
-    /// Changes whenever the set of marks does (not their fade).
+    /// Changes whenever the set of marks to draw does (not their fade).
     pub fn generation(&self) -> u64 {
         self.generation
     }
 
-    /// Live marks, newest first: `CG_AddMarks` walks the list backwards.
+    /// The marks to draw, newest first: `CG_AddMarks` walks the list backwards.
     pub fn newest_first(&self) -> impl Iterator<Item = &Mark> {
-        self.marks.iter().rev()
+        self.marks.iter().rev().filter(|m| !m.hidden)
     }
 
     /// The fragments of its marks.
@@ -648,20 +809,17 @@ pub(crate) mod tests {
             [[a, d, cc], [a, cc, b]]
         };
         let tris: Vec<_> = (0..n * n).flat_map(|i| quad(i % n, i / n)).collect();
-        MarkWorld::new(
-            vec![MarkSurface {
-                light: SurfaceLight {
-                    lightmap: 3,
-                    ..SurfaceLight::NONE
-                },
-                types: 0x10,
-                mins: Vec3::new(-64.0, -64.0, 0.0),
-                maxs: Vec3::new(64.0, 64.0, 0.0),
-                tris: 0..tris.len(),
-                chunks: 0..0,
-            }],
-            tris,
-        )
+        let light = SurfaceLight {
+            lightmap: 3,
+            ..SurfaceLight::NONE
+        };
+        let mut world = MarkWorld::default();
+        world.world.push(light, 0x10, tris);
+        world
+    }
+
+    fn on_floor(needs: u32, origin: Vec3, axis: &[Vec3; 3], radius: f32) -> Vec<Fragment> {
+        mark_fragments(&floor().world, None, needs, origin, axis, radius)
     }
 
     fn request(origin: Vec3, radius: f32) -> MarkRequest {
@@ -699,9 +857,8 @@ pub(crate) mod tests {
 
     #[test]
     fn a_mark_inside_one_face_clips_to_its_square() {
-        let world = floor();
         let axis = mark_axes(Vec3::Z, 30.0).unwrap();
-        let frags = mark_fragments(&world, 0, Vec3::new(10.0, 5.0, 0.0), &axis, 4.0);
+        let frags = on_floor(0, Vec3::new(10.0, 5.0, 0.0), &axis, 4.0);
         // the square straddles the quad's diagonal on this placement or
         // not; either way the pieces add up to the 8x8 square
         let total: f32 = frags.iter().map(|f| area(&f.verts)).sum();
@@ -719,27 +876,25 @@ pub(crate) mod tests {
 
     #[test]
     fn a_mark_over_the_edge_keeps_only_the_part_on_the_face() {
-        let world = floor();
         let axis = mark_axes(Vec3::Z, 0.0).unwrap();
-        let frags = mark_fragments(&world, 0, Vec3::new(62.0, 0.0, 0.0), &axis, 4.0);
+        let frags = on_floor(0, Vec3::new(62.0, 0.0, 0.0), &axis, 4.0);
         let total: f32 = frags.iter().map(|f| area(&f.verts)).sum();
         assert!((total - 6.0 * 8.0).abs() < 1e-3, "area {total}");
     }
 
     #[test]
     fn faces_turned_away_or_out_of_depth_take_nothing() {
-        let world = floor();
         let down = mark_axes(-Vec3::Z, 0.0).unwrap();
-        assert!(mark_fragments(&world, 0, Vec3::ZERO, &down, 4.0).is_empty());
+        assert!(on_floor(0, Vec3::ZERO, &down, 4.0).is_empty());
         // 61 degrees off the face normal fails the 0.5 facing test
         let tilt = Vec3::new(61f32.to_radians().sin(), 0.0, 61f32.to_radians().cos());
         let tilted = mark_axes(tilt, 0.0).unwrap();
-        assert!(mark_fragments(&world, 0, Vec3::ZERO, &tilted, 4.0).is_empty());
+        assert!(on_floor(0, Vec3::ZERO, &tilted, 4.0).is_empty());
         // a mark more than its radius above the face misses it
         let up = mark_axes(Vec3::Z, 0.0).unwrap();
-        assert!(mark_fragments(&world, 0, Vec3::new(0.0, 0.0, 5.0), &up, 4.0).is_empty());
-        assert!(!mark_fragments(&world, 0, Vec3::new(0.0, 0.0, 3.0), &up, 4.0).is_empty());
-        let on = |needs| !mark_fragments(&world, needs, Vec3::ZERO, &up, 4.0).is_empty();
+        assert!(on_floor(0, Vec3::new(0.0, 0.0, 5.0), &up, 4.0).is_empty());
+        assert!(!on_floor(0, Vec3::new(0.0, 0.0, 3.0), &up, 4.0).is_empty());
+        let on = |needs| !on_floor(needs, Vec3::ZERO, &up, 4.0).is_empty();
         assert!(on(0x10), "concrete's mark on concrete");
         assert!(!on(0x100), "glass's mark on concrete");
     }
@@ -809,7 +964,7 @@ pub(crate) mod tests {
                     ..request(at(t), radius)
                 };
                 pool.impact(world, &req, t);
-                pool.draw(&Frustum::from_view_proj(view));
+                pool.draw(&Frustum::from_view_proj(view), |_| false);
             }
             let mut left: Vec<i32> = pool.marks.iter().map(|m| m.time_ms).collect();
             left.truncate(n);
@@ -835,9 +990,149 @@ pub(crate) mod tests {
         // 288 triangles
         let finer = floor_of(12);
         let mut whole = request(Vec3::ZERO, 64.0);
-        assert!(place(&finer, &whole, 0).is_some());
+        assert_eq!(place(&finer, &whole, 0).len(), 1);
         whole.life_ms = None;
-        assert!(place(&finer, &whole, 0).is_none(), "too many triangles");
+        assert!(place(&finer, &whole, 0).is_empty(), "too many triangles");
+    }
+
+    /// cod4-effects.md 21, over a map of a floor and two placements of one model.
+    #[test]
+    fn a_static_model_takes_a_mark_of_its_own() {
+        let quad = |z: f32| {
+            [
+                [-32.0, -32.0, z],
+                [32.0, -32.0, z],
+                [32.0, 32.0, z],
+                [-32.0, 32.0, z],
+            ]
+        };
+        let names = ["wc/floor", "mc/box", "mc/grass", "wc/hole", "mc/hole"];
+        let mut bsp = MapWorld {
+            materials: names
+                .map(|name| vcod_common::mapworld::Material {
+                    name: name.into(),
+                    surface_flags: if name == "mc/grass" { SURF_NOMARKS } else { 0 },
+                    content_flags: 0,
+                })
+                .to_vec(),
+            surface_types: vec![0x10, 0x30, 0x30, 0x10, 0x20],
+            mark_materials: vec![(3, Some(4))],
+            indices: vec![0, 3, 2, 0, 2, 1],
+            models: vec![vcod_common::mapworld::Model {
+                mins: [0.0; 3],
+                maxs: [0.0; 3],
+                first_soup: 0,
+                num_soups: 1,
+                first_brush: 0,
+                num_brushes: 0,
+                partitions: (0, 0),
+            }],
+            ..Default::default()
+        };
+        let axes = |rows: [Vec3; 3]| rows.map(|r| r.to_array());
+        let flat = axes([Vec3::X, Vec3::Y, Vec3::Z]);
+        let turned = axes([Vec3::Y, Vec3::Z, Vec3::X]);
+        let mut soup =
+            |material: u16, z: f32, axis: [[f32; 3]; 3], scale: f32, origin: Vec3, light: u8| {
+                let row = |v: [f32; 3]| (0..3).map(|k| Vec3::from(axis[k]) * v[k]).sum::<Vec3>();
+                let first_vertex = bsp.verts.len() as u32;
+                bsp.verts
+                    .extend(quad(z).map(|p| vcod_common::bsp::DrawVert {
+                        pos: (origin + row(p) * scale).to_array(),
+                        uv: [0.0; 2],
+                        lm_uv: [f32::from(light); 2],
+                        normal: row([0.0, 0.0, 1.0]).to_array(),
+                        color: [255; 4],
+                    }));
+                bsp.soup_probes.push(1);
+                bsp.soup_lights.push(light);
+                bsp.soups.push(TriangleSoup {
+                    material,
+                    lightmap: if material == 0 { 3 } else { NO_LIGHTMAP },
+                    first_vertex,
+                    vertex_count: 4,
+                    index_count: 6,
+                    first_index: 0,
+                });
+            };
+        soup(0, 0.0, flat, 2.0, Vec3::ZERO, 1);
+        let placed = [(flat, 2.0, Vec3::X * 128.0), (turned, 0.5, Vec3::Z * 100.0)];
+        for (light, (axis, scale, origin)) in (7..).zip(placed) {
+            soup(1, 0.0, axis, scale, origin, light);
+            soup(2, 0.5, axis, scale, origin, light);
+        }
+        bsp.static_lods = (0..)
+            .zip(placed)
+            .map(
+                |(i, (axis, scale, origin))| vcod_common::mapworld::StaticLod {
+                    origin: origin.to_array(),
+                    axis,
+                    scale,
+                    mesh: 5,
+                    cull_dist: 1e6,
+                    casts: true,
+                    lods: vec![(1e6, 1 + 2 * i, 2)],
+                },
+            )
+            .collect();
+        let world = MarkWorld::build(&bsp, |_| true);
+
+        let hole = |shader: &str, origin, dir| {
+            let req = MarkRequest {
+                shader: shader.into(),
+                dir,
+                life_ms: None,
+                ..request(origin, 4.0)
+            };
+            let marks = place(&world, &req, 0);
+            let of = |m: &Mark| {
+                let total = m.pieces.iter().map(|f| area(&f.verts)).sum::<f32>();
+                let first = &m.pieces[0];
+                (
+                    m.shader.clone(),
+                    total.round() as i32,
+                    first.light.primary,
+                    first.verts[0].lm[0],
+                )
+            };
+            (marks.iter().map(of).collect::<Vec<_>>(), marks)
+        };
+        let on_model = |light: u8, area| ("mc/hole".to_string(), area, light, f32::from(light));
+        let (got, marks) = hole("wc/hole", Vec3::X * 128.0, Vec3::Z);
+        assert_eq!(got, [on_model(7, 64)]);
+        assert!(
+            marks[0].pieces[0]
+                .verts
+                .iter()
+                .all(|v| v.pos[2].abs() < 1e-3)
+        );
+        let (got, marks) = hole("wc/hole", Vec3::Z * 100.0, Vec3::X);
+        assert_eq!(got, [on_model(8, 64)], "turned and half its size");
+        let v = marks[0].pieces[0].verts[0];
+        assert!(v.pos[0].abs() < 1e-3 && v.normal[0] > 0.999, "{v:?}");
+        // the edge the floor and the first box share
+        let (got, _) = hole("wc/hole", Vec3::X * 64.0, Vec3::Z);
+        assert_eq!(got.len(), 2, "one each: {got:?}");
+        assert_eq!((&*got[0].0, got[0].1, got[0].2), ("wc/hole", 32, 1));
+        assert_eq!(got[1], on_model(7, 32));
+        let (got, _) = hole("gfx/hole", Vec3::X * 64.0, Vec3::Z);
+        assert_eq!(got.len(), 1, "a shader without one for models: {got:?}");
+
+        // the model past its cull distance, and back
+        let mut pool = MarkPool::default();
+        let req = MarkRequest {
+            shader: "wc/hole".into(),
+            life_ms: None,
+            ..request(Vec3::X * 64.0, 4.0)
+        };
+        pool.impact(&world, &req, 0);
+        let all = Frustum { planes: Vec::new() };
+        for (gone, left) in [(true, 1), (true, 1), (false, 2), (false, 2)] {
+            let before = (pool.generation(), pool.newest_first().count());
+            pool.draw(&all, |model| gone && model == 0);
+            assert_eq!(pool.newest_first().count(), left);
+            assert_eq!(pool.generation() == before.0, before.1 == left);
+        }
     }
 
     #[test]
@@ -906,7 +1201,8 @@ pub(crate) mod tests {
         // the chunk boxes skip only triangles the box test skips: the same
         // fragments as with boxes that never skip
         let mut wide = MarkWorld::build(&bsp, |_| true);
-        wide.chunks
+        wide.world
+            .chunks
             .fill((Vec3::splat(f32::MIN), Vec3::splat(f32::MAX)));
         let mut frags = 0;
         for soup in bsp.soups[..bsp.models[0].num_soups as usize]
@@ -917,16 +1213,19 @@ pub(crate) mod tests {
             for radius in [4.0, 32.0] {
                 let mut req = request(Vec3::from_array(v.pos), radius);
                 req.dir = Vec3::from_array(v.normal);
-                let [got, wide] = [&all, &wide].map(|w| place(w, &req, 0).map(|m| m.pieces));
+                let [got, wide] = [&all, &wide].map(|w| {
+                    let marks = place(w, &req, 0).into_iter();
+                    marks.flat_map(|m| m.pieces).collect::<Vec<_>>()
+                });
                 assert_eq!(got, wide);
-                frags += got.map_or(0, |p| p.len());
+                frags += got.len();
             }
         }
         assert!(frags > 1000, "{frags}");
-        assert!(!all.tris.is_empty());
-        assert!(none.tris.is_empty());
+        assert!(!all.world.tris.is_empty());
+        assert!(none.world.tris.is_empty());
         let world_soups = bsp.models[0].num_soups as usize;
-        assert!(all.surfaces.len() < world_soups, "nomarks soups dropped");
+        assert!(all.world.list.len() < world_soups, "nomarks soups dropped");
         // the retail facing normal agrees with the stored vertex normals,
         // so a floor's triangles face up
         let mut agree = 0;

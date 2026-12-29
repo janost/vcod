@@ -143,6 +143,8 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         /// Our server time when the selector came up.
         up_at: Option<i32>,
         drawn: Option<(bool, bool, bool)>,
+        /// The map's quads, each by its middle in shares of the window.
+        maps: Vec<[f32; 2]>,
         moved: Option<[f32; 2]>,
         fired: bool,
         ended: bool,
@@ -188,6 +190,10 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
                 .is_some_and(|t| f.quads.iter().any(|q| *q.texture == **t))
         };
         seen.drawn = Some((has(&map), has(&selector), has(&border)));
+        seen.maps = (f.quads.iter())
+            .filter(|q| map.as_ref().is_some_and(|t| *q.texture == **t))
+            .map(|q| [0, 1].map(|k| (q.verts[0][k] + q.verts[2][k]) / [2560.0, 1920.0][k]))
+            .collect();
         seen.texts = f.hud.fullscreen_texts(f.shell);
         if seen.moved.is_none() && up >= 50 {
             f.s.move_selector([10.0, -20.0]);
@@ -207,6 +213,8 @@ fn cod4_live_airstrike_picks_its_spot_on_the_full_map() {
         Some((true, true, true)),
         "map, selector, border drawn"
     );
+    // in the middle (0x4267e4), and the compass gone
+    assert_eq!(out.maps, [[0.5, 0.5]]);
     let at = out.moved.unwrap();
     assert!(
         (at[0] - 0.62).abs() < 1e-4 && (at[1] - 0.56).abs() < 1e-4,
