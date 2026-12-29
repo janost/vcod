@@ -63,6 +63,23 @@ VERIFIED (the instructions): the view weapon's frame (0x300371f0) first picks th
 
 VERIFIED (the instructions): no clip blends into another. 0x300341b0 gives the new clip a goal weight of 1 and the other 17 a weight of 0, both in 0 s, and the array at the weapon's +0x8 is each clip's rate. But `weapAnim` 0 waits: 0x300344b9 asks trap 0xb4 (`CoDMP.exe` 0x487d10) of nodes 1 to 0x12 whether the clip is finished, and while one still runs it stores -1 as the last `weapAnim` and leaves the tree alone. So a shot, a raise or a reload plays to its end before idle starts, though the state it belongs to is over. Every other `weapAnim` cuts in at once, and a clip that ended holds its last frame until the value changes (a looping one runs on, by the clip's own flag). 1.5 (cgame 0x30035d80) and United Offensive (0x30042dfb, nodes 1 to 0x15) do the same. VERIFIED (pictures, five m1garand shots in a demo at 20 frames a second, 1.1 and UO): the gun moves for seven frames after a shot in retail and in vcod, by like amounts in each. vcod: `weapon::ViewAnimClock::clip`.
 
+VERIFIED (the instructions): `CG_RegisterWeapon` fills those rates with 1.0 and stretches ten clips over the weapon file's times, `length / time` in ms, 0 where the time is 0 (1.1 0x30034e8b..0x30035091, 1.5 from 0x30036853, UO from 0x300437d5 with the def's fields 0x58 higher):
+
+| Node | Clip | Time | Field, 1.1 |
+|---|---|---|---|
+| 4 | hold fire | `holdFireTime` | `+0x1e0` |
+| 7 | melee | `meleeTime` | `+0x1e4` |
+| 8 | reload | `reloadTime` | `+0x1e8` |
+| 9 | reload empty | `reloadEmptyTime` | `+0x1ec` |
+| 10 | reload start | `reloadStartTime` | `+0x1f4` |
+| 11 | reload end | `reloadTime`, not `reloadEndTime` | `+0x1e8` |
+| 12 | raise | `raiseTime` | `+0x204` |
+| 13 | drop | `dropTime` | `+0x200` |
+| 14 | alt raise | `altRaiseTime` | `+0x20c` |
+| 15 | alt drop | `altDropTime` | `+0x208` |
+
+So the stock rifles' melee, 833 ms long, runs in 650, and a kar98k's 367 ms raise takes 500. VERIFIED (pictures, a springfield's melee in a demo at 20 frames a second, 1.1). CoD2 does the same (`vcod_cod2::weapon::NODE_TIMES`). vcod: `weapon::clip_rate`.
+
 VERIFIED (the instructions): the last `weapAnim` is the weapon's, not the view's. 0x30034498 compares `ps+0x3d4` with `+0x98` of the weapon's entry in the 0x198 byte records at 0x301a6940 (indexed by `ps+0xb0` at 0x3003728e); `CG_RegisterWeapon` starts it at -1 once a level (0x30034d80) and the respawn reset 0x30028a70 leaves it. 1.5 (`+0x98`, 0x30035d80), UO (`+0xa4`, 0x30042dda) and CoD2 (`+0xa0`, Mac 0x1dc3cc) do the same; CoD4 also starts the clip when the weapon differs from the one last run (`cod4-player-anims.md`). INFERRED: a spectator who follows a man again, with a `weapAnim` the gun has already played, sees it rest. VERIFIED (pictures, retail 1.1): no bolt pull 7 s after the shot. The clip moves on drawn frames alone, so one cut off by free flight or a death goes on where it was. vcod: `OnlineView::clips`, `Cod2View::anims`.
 
 ### 4.1 The hip pose against retail

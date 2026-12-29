@@ -834,16 +834,25 @@ pub fn view_anim(def: &WeaponDef, weap_anim: i32, clip_empty: bool, sighted: boo
     }
 }
 
-/// The bipod's deploy and breakdown are stretched over `adsTransInTime` and `adsTransOutTime`, a
-/// time of 0 holding the first frame; every other clip runs at its own rate (UO cgame 0x300435d0,
-/// coduo-movement.md 7.1).
+/// `CG_RegisterWeapon`'s rates (1.1 0x30034e8b, 1.5 0x30036853, UO 0x300437d5): these
+/// clips stretch over the weapon file's times, a time of 0 holding the first frame, and the end of
+/// a reload reads `reloadTime` too. Every other clip runs at its own rate.
 pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
-    let trans = match anim {
+    let time = match anim {
+        WeaponAnim::HoldFire => def.hold_fire_time,
+        WeaponAnim::Melee => def.melee_time,
+        WeaponAnim::Reload | WeaponAnim::ReloadEnd => def.reload_time,
+        WeaponAnim::ReloadEmpty => def.reload_empty_time,
+        WeaponAnim::ReloadStart => def.reload_start_time,
+        WeaponAnim::Raise => def.raise_time,
+        WeaponAnim::Drop => def.drop_time,
+        WeaponAnim::AltRaise => def.alt_raise_time,
+        WeaponAnim::AltDrop => def.alt_drop_time,
         WeaponAnim::LmgDeploy => def.ads_trans_in,
         WeaponAnim::LmgBreakdown => def.ads_trans_out,
         _ => return 1.0,
     };
-    match stored_ms(trans) {
+    match stored_ms(time) {
         ms if ms > 0 => clip_ms / f64::from(ms),
         _ => 0.0,
     }
@@ -1339,7 +1348,7 @@ mod tests {
 
     /// Ahead of the empty idle (cgame 0x30042d30, 0x300435d0).
     #[test]
-    fn a_sighted_bipod_rests_deployed_and_stretches_its_deploy() {
+    fn a_sighted_bipod_rests_deployed_and_clips_fit_the_files_times() {
         let mut lmg = full_def();
         lmg.weapon_class = "lmg".into();
         lmg.ads_trans_in = 1.8;
@@ -1359,6 +1368,10 @@ mod tests {
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgDeploy, 1799.0), 1.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::LmgBreakdown, 900.0), 0.0);
         assert_eq!(clip_rate(&lmg, WeaponAnim::AdsFire, 900.0), 1.0);
+        lmg.melee_time = 0.65;
+        lmg.reload_time = 2.0;
+        assert_eq!(clip_rate(&lmg, WeaponAnim::Melee, 1298.0), 2.0);
+        assert_eq!(clip_rate(&lmg, WeaponAnim::ReloadEnd, 1000.0), 0.5);
     }
 
     /// Retail's zoom: none until the fraction enters the tail, then linear
