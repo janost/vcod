@@ -37,6 +37,72 @@ fn shot_trace_takes_the_world_clips_mask() {
     assert!(world.shot_trace(start, end).fraction < 1.0);
 }
 
+/// 1.1d `SV_Trace` 0x80916f4 against 1.1's cgame, 0x300290b0. Each entity holds the capsule the
+/// floor stops at once.
+#[test]
+fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
+    let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+    let at = Vec3::Z;
+    let body = crate::movetrace::Body {
+        entity: 7,
+        origin: at,
+        mins,
+        maxs,
+        contents: crate::movetrace::CONTENTS_BODY,
+    };
+    for (what, entity) in [
+        ("pose", 1022),
+        ("instance", 300),
+        ("copy", 299),
+        ("body", 7),
+    ] {
+        let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+        world.set_model_linked(1, what == "pose");
+        match what {
+            "pose" => world.set_model_pose(1, at, Vec3::ZERO),
+            "instance" => world.set_model_instance(300, 1, Some((at, Vec3::ZERO, 1))),
+            "copy" => world.set_world_copy(299, Some((at, Vec3::ZERO, 1))),
+            _ => {}
+        }
+        let bodies = if what == "body" { &[body][..] } else { &[] };
+        for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
+            world.set_arith(arith);
+            let mover = crate::movetrace::MoveWorld::new(&world, bodies, 0);
+            let t = mover.box_trace(Vec3::Z * 0.1, -Vec3::Z, mins, maxs, MASK_PLAYERSOLID);
+            let got = (t.fraction, t.normal, t.allsolid, world.entity_num(&t));
+            if arith == Arith::Msvc {
+                assert!(t.fraction == 0.0 && t.allsolid, "{what}: {t:?}");
+                assert_eq!(world.entity_num(&t), entity, "{what}");
+            } else {
+                assert_eq!(got, (0.0, Vec3::Z, false, ENTITYNUM_WORLD), "{what}");
+            }
+        }
+    }
+}
+
+/// A tank's hull is an instance, and its trace named it over a nearer man.
+#[test]
+fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
+    let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+    world.set_model_linked(1, false);
+    world.set_model_instance(300, 1, Some((Vec3::X * 300.0, Vec3::ZERO, 1)));
+    let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
+    let body = crate::movetrace::Body {
+        entity: 7,
+        origin: Vec3::new(200.0, 0.0, 8.0),
+        mins,
+        maxs,
+        contents: crate::movetrace::CONTENTS_BODY,
+    };
+    for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
+        world.set_arith(arith);
+        let mover = crate::movetrace::MoveWorld::new(&world, std::slice::from_ref(&body), 0);
+        let (start, end) = (Vec3::Z * 8.0, Vec3::new(400.0, 0.0, 8.0));
+        let t = mover.box_trace(start, end, mins, maxs, MASK_PLAYERSOLID);
+        assert_eq!(mover.entity_num(&t), 7, "{arith:?}: {t:?}");
+    }
+}
+
 /// `*1` is an exploder and a `bombzone`: `sd` keeps the gameobject and `_load.gsc` takes it out.
 /// `*2` has `script_exploder` and no targetname, and stays solid.
 #[test]

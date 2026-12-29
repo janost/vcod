@@ -166,6 +166,26 @@ impl Trace {
         }
     }
 
+    /// An entity's own trace, clipped from a clear one: a nearer contact replaces this one and a
+    /// tie does not. The servers keep the solid flags of both (`cod_lnxded` 0x809100a..0x809104f),
+    /// the Windows cgames those of the winner, a start in a farther one noted (1.1 0x30028fd7).
+    pub(crate) fn take_entity(&mut self, t: Trace, arith: Arith) {
+        let (startsolid, allsolid) = match arith {
+            Arith::Msvc => (t.startsolid, t.allsolid),
+            _ => (self.startsolid || t.startsolid, self.allsolid || t.allsolid),
+        };
+        if t.fraction < self.fraction || arith == Arith::Msvc && t.allsolid {
+            *self = Trace {
+                startsolid,
+                allsolid,
+                ..t
+            };
+        } else {
+            self.startsolid |= t.startsolid;
+            self.allsolid |= t.allsolid;
+        }
+    }
+
     /// A [`WorldClip`]'s contact.
     fn take_clip(&mut self, h: &ClipTrace) {
         self.fraction = h.fraction;
