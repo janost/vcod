@@ -4724,6 +4724,11 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   (1.1 0x30032f52 and 0x30032fa5, 1.5 0x300345f2 and 0x30034645); neither
   moves the eye.
 
+- VERIFIED (retail server, `enfield_mp` on mp_italy's shore, feet at z -466
+  under water at -412): the player dies on the spot, `MOD_WATER`, damage 200,
+  though his eye is 6 above the water. So the lift is mostly a spectator's
+  and a dead player's.
+
 vcod: `play::view::above_water`.
 
 ## Tools
