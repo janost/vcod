@@ -5,7 +5,7 @@
 
 use super::HudQuad;
 use super::hudelem::Virtual;
-use super::player::{COMPASS_CENTRE, COMPASS_RADIUS, compass_offset};
+use super::player::{COMPASS_RADIUS, compass_offset};
 
 pub use vcod_common::net::flags::EF_FRIEND_PING as PS_EF_FRIEND_PING;
 pub use vcod_common::net::flags::EF_PING;
@@ -113,12 +113,13 @@ impl CompassFriends {
         live
     }
 
-    /// The icons, turned by the viewer's yaw against each teammate's.
+    /// The icons in `rgba`, turned by the viewer's yaw against each teammate's.
     pub fn build(
         &mut self,
         now: i32,
         own: i32,
         (view_yaw, eye): (f32, [f32; 3]),
+        (centre, rgba): ((f32, f32), [f32; 4]),
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
@@ -132,7 +133,7 @@ impl CompassFriends {
                     (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
                 }
             };
-            let (cx, cy) = (COMPASS_CENTRE.0 + dx, COMPASS_CENTRE.1 + dy);
+            let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = ICON / 2.0;
             if chat {
                 out.push(v.quad(
@@ -140,7 +141,7 @@ impl CompassFriends {
                     cy - half,
                     ICON,
                     ICON,
-                    [1.0; 4],
+                    rgba,
                     "gfx/hud/hud@objective_friendly_chat.tga",
                 ));
             } else {
@@ -149,7 +150,7 @@ impl CompassFriends {
                     (cx, cy),
                     corners,
                     view_yaw - slot.yaw,
-                    [1.0; 4],
+                    rgba,
                     "gfx/hud/hud@objective_friendly.tga",
                 ));
             }
@@ -249,6 +250,7 @@ mod tests {
             0,
             -1,
             (0.0, [0.0; 3]),
+            ((55.0, 425.0), [1.0; 4]),
             &Virtual::new((640.0, 480.0)),
             &mut out,
         );

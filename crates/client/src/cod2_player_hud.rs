@@ -9,9 +9,9 @@ use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::Localized;
-use vcod_common::menu::CvarGate;
 use vcod_common::ui_menu::UiItem;
 
+use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
@@ -135,24 +135,18 @@ const PULSE_END_MS: i32 = 700;
 /// `pulseMags`, one per pulse of the overlay.
 const PULSE_MAGS: [f32; 4] = [1.0, 0.8, 0.6, 0.3];
 
-/// One owner draw item, its rect already offset by its menu's and its alignment the menu's when it
-/// gives none.
-#[derive(Clone, Debug, PartialEq)]
+/// One item, its rect already offset by its menu's.
+#[derive(Clone, Debug)]
 struct Item {
-    ownerdraw: i32,
-    rect: [f32; 4],
-    align: [i32; 2],
-    fore: [f32; 4],
-    background: Option<String>,
-    text_scale: f32,
-    text_style: i32,
-    /// `dvarTest` with `showDvar` or `hideDvar`.
-    gate: Option<CvarGate>,
-    /// What `gate` said this frame ([`PlayerHud::read_gates`]).
+    /// Its `align` is the menu's where it has none.
+    ui: UiItem,
+    /// What its `dvarTest` said this frame ([`PlayerHud::read_gates`]).
     shown: bool,
+    /// Its text as the file has it, else its dvar's this frame.
+    text: String,
 }
 
-/// The owner draw items of the visible menus `ui_mp/hud.txt` lists.
+/// The visible items of the visible menus `ui_mp/hud.txt` lists.
 fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
     let files = crate::hud::hudmenu::load_files(fs);
     if files.is_empty() {
@@ -166,21 +160,16 @@ fn load_items(fs: &dyn AssetSource) -> Vec<Item> {
             let align = m.align;
             m.items.into_iter().map(move |i| (align, i))
         })
-        .filter(|(_, i)| i.visible && i.ownerdraw != 0)
-        .map(|(menu_align, i): ([i32; 2], UiItem)| Item {
-            ownerdraw: i.ownerdraw,
-            rect: i.rect,
-            align: if i.align == [0, 0] {
-                menu_align
-            } else {
-                i.align
-            },
-            fore: i.fore,
-            background: i.background,
-            text_scale: i.text_scale,
-            text_style: i.text_style,
-            gate: i.gate,
-            shown: true,
+        .filter(|(_, i)| i.visible)
+        .map(|(menu_align, mut ui)| {
+            if ui.align == [0, 0] {
+                ui.align = menu_align;
+            }
+            Item {
+                text: ui.text.clone(),
+                ui,
+                shown: true,
+            }
         })
         .collect()
 }
@@ -473,7 +462,7 @@ pub struct HudInput<'a> {
 
 /// `UI_OwnerDraw` 267..270 (Mac 0x1536b2, cod2-voice.md 5): `voice_on` in the item's rect, the
 /// talker's name 2 past it. A talker the player list lacks gets the icon alone.
-fn talker(item: &Item, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQuad>) {
+fn talker(item: &UiItem, frame: &Frame, client: u32, cx: &Ctx, out: &mut Vec<HudQuad>) {
     let [x, y, w, h] = item.rect;
     cx.pic(item.rect, item.align, item.fore, "voice_on", out);
     let Some(c) = frame.snap.clients.iter().find(|c| c.number == client) else {
@@ -605,6 +594,27 @@ impl<'a> Ctx<'a> {
             loc,
             now,
         }
+    }
+
+    /// `Window_Paint` and `Item_Text_Paint` (Mac 0x169784) of an item; returns where its text
+    /// ends on its rect's grid.
+    fn plain(&self, item: &Item, out: &mut Vec<HudQuad>) -> f32 {
+        let v = crate::frontend::cod2::grid(self.screen_w, self.screen_h);
+        let p = Painter {
+            v,
+            fonts: Some(self.fonts),
+            exact: true,
+        };
+        let placed = UiItem {
+            rect: crate::frontend::cod2::on_grid(&self.sp, &v, item.ui.rect, item.ui.align),
+            ..item.ui.clone()
+        };
+        p.window(&placed, (placed.back, placed.border_color), None, out);
+        let text = self.loc.translate(&item.text);
+        let w = p.width(&text, &placed);
+        let (x, y) = Ui::text_origin(&placed, w, 0.0, false);
+        p.text(&text, x, y, &placed, placed.fore, placed.text_style, out);
+        Ui::text_origin(&item.ui, w, 0.0, false).0 + w
     }
 
     /// `UI_DrawHandlePic`: `rect` placed by `align`, `uv` its corners.
@@ -741,7 +751,11 @@ impl PlayerHud {
     /// Which items their `dvarTest` shows, off `dvar`'s values (`Item_EnableShowViaDvar`).
     pub fn read_gates<'a>(&mut self, fs: &dyn AssetSource, dvar: impl Fn(&str) -> Option<&'a str>) {
         for item in self.items.of(fs).get_or_insert_with(|| load_items(fs)) {
-            item.shown = item.gate.as_ref().is_none_or(|g| g.passes(dvar(&g.cvar)));
+            let gate = item.ui.gate.as_ref();
+            item.shown = gate.is_none_or(|g| g.passes(dvar(&g.cvar)));
+            if let Some(name) = item.ui.cvar.as_ref().filter(|_| item.ui.text.is_empty()) {
+                dvar(name).unwrap_or_default().clone_into(&mut item.text);
+            }
         }
     }
 
@@ -770,7 +784,16 @@ impl PlayerHud {
         let items = self.items.of(fs).take();
         let items = items.unwrap_or_else(|| load_items(fs));
         for item in items.iter().filter(|i| i.shown) {
-            self.owner_draw(item, frame, &cx, input, out);
+            if item.ui.ownerdraw == 0 {
+                cx.plain(item, out);
+            } else if item.ui.text.is_empty() {
+                self.owner_draw(&item.ui, frame, &cx, input, out);
+            } else {
+                // `Item_OwnerDraw_Paint` (Mac 0x16a712): 8 past the item's text.
+                let mut after = item.ui.clone();
+                after.rect[0] = cx.plain(item, out) + 8.0;
+                self.owner_draw(&after, frame, &cx, input, out);
+            }
         }
         *self.items.of(fs) = Some(items);
     }
@@ -1161,7 +1184,7 @@ impl PlayerHud {
 
     fn owner_draw(
         &mut self,
-        item: &Item,
+        item: &UiItem,
         frame: &Frame,
         cx: &Ctx,
         input: &HudInput,
@@ -1371,7 +1394,7 @@ impl PlayerHud {
     /// centred.
     fn ammo_value(
         &self,
-        item: &Item,
+        item: &UiItem,
         ps: &PlayerView,
         cx: &Ctx,
         input: &HudInput,
@@ -1444,7 +1467,7 @@ impl PlayerHud {
     /// frag, 2 smoke.
     fn offhand(
         &self,
-        item: &Item,
+        item: &UiItem,
         ps: &PlayerView,
         weapons: &LevelWeapons,
         cx: &Ctx,
@@ -1502,7 +1525,7 @@ impl PlayerHud {
     /// line for each other stance with a bound command. They never draw above the icon's `fade`.
     fn stance_hints(
         &self,
-        item: &Item,
+        item: &UiItem,
         fade: f32,
         cx: &Ctx,
         input: &HudInput,
@@ -1565,7 +1588,7 @@ impl PlayerHud {
     /// key), the health and pickup hints, or a weapon on the ground's icon.
     fn cursor_hint(
         &self,
-        item: &Item,
+        item: &UiItem,
         frame: &Frame,
         cx: &Ctx,
         input: &HudInput,
@@ -1654,7 +1677,10 @@ impl PlayerHud {
     /// Every image of the menu's items and of configstring 7's weapons.
     pub fn level_images(&mut self, weapons: &LevelWeapons, fs: &dyn AssetSource) -> Vec<String> {
         let items = self.items.of(fs).get_or_insert_with(|| load_items(fs));
-        let mut out: Vec<String> = items.iter().filter_map(|i| i.background.clone()).collect();
+        let mut out: Vec<String> = items
+            .iter()
+            .filter_map(|i| i.ui.background.clone())
+            .collect();
         for (_, w) in weapons.iter() {
             let images = WEAPON_IMAGES.into_iter().map(|k| w.def.str(k));
             out.extend(images.filter(|m| !m.is_empty()).map(str::to_string));
@@ -1663,7 +1689,7 @@ impl PlayerHud {
     }
 
     /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.
-    fn compass_pointers(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_pointers(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         let [x, y, w, h] = item.rect;
         let centre = (
@@ -1726,7 +1752,7 @@ impl PlayerHud {
 
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
-    fn compass_friends(&self, item: &Item, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_friends(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let ps = &frame.snap.ps;
         let Some(team) = team_of(frame, ps.client_num) else {
             return;
@@ -2214,17 +2240,12 @@ mod tests {
         }
     }
 
-    fn item(ownerdraw: i32) -> Item {
-        Item {
+    fn item(ownerdraw: i32) -> UiItem {
+        UiItem {
             ownerdraw,
             rect: [0.0, 0.0, 64.0, 32.0],
-            align: [0, 0],
-            fore: [1.0; 4],
-            background: None,
             text_scale: 0.5,
-            text_style: 0,
-            gate: None,
-            shown: true,
+            ..UiItem::default()
         }
     }
 
@@ -2606,8 +2627,53 @@ mod tests {
         let mut hud = PlayerHud::default();
         hud.read_gates(&fs, |c| (c == "ui_class").then_some("sniper"));
         let items = hud.items.of(&fs).take().unwrap();
-        let shown = items.iter().filter(|i| i.shown).map(|i| i.ownerdraw);
+        let shown = items.iter().filter(|i| i.shown).map(|i| i.ui.ownerdraw);
         assert_eq!(shown.collect::<Vec<_>>(), [82, 83]);
+    }
+
+    /// The labels of Demon's `dpadhud.menu`.
+    #[test]
+    fn a_mods_hud_text_reads_its_dvar_each_frame() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let keys = "visible 1 rect 0 50 70 70 textalignx 14 textscale .25 forecolor 1 1 1 .5";
+        let menu = format!(
+            "{{ menuDef {{ visible 1 rect 300 100 640 40
+                itemDef {{ {keys} dvar ui_hint }}
+                itemDef {{ {keys} text \"ab\" ownerdraw 85 background dot }} }} }}"
+        );
+        fs.overlay("ui_mp/hud.menu", menu.into_bytes());
+        let mut hud = PlayerHud::default();
+        let mut paint = |hint: Option<&str>| {
+            hud.read_gates(&fs, |c| hint.filter(|_| c == "ui_hint"));
+            let items = hud.items.of(&fs).clone().unwrap();
+            draw(0, |cx, out| {
+                cx.plain(&items[0], out);
+            })
+        };
+        assert!(paint(None).is_empty());
+        let quads = paint(Some("[ M ]"));
+        assert_eq!(quads.len(), 5);
+        assert_eq!(quads[0].rgba, [1.0, 1.0, 1.0, 0.5]);
+        // The scale's glyph is 6 wide and 7.5 high, half a texel up and left.
+        assert_eq!(quads[0].verts[3], [313.625, 149.625]);
+        assert_eq!(paint(Some("a")).len(), 1);
+
+        let cs = configstrings(&[]);
+        let s = snap(&PlayerState2::default(), 1000, &[2]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut out = Vec::new();
+        hud.build(
+            &frame(&s, &cs),
+            &fs,
+            &Localized::default(),
+            &crate::hud::hudelem::tests::test_fonts(),
+            (640.0, 480.0),
+            1000,
+            &input(&none, None, &voice),
+            &mut out,
+        );
+        let art = out.iter().find(|q| *q.texture == *"dot").expect("the art");
+        assert_eq!(art.verts[0], [300.0 + 14.0 + 12.0 + 8.0, 150.0]);
     }
 
     #[test]
@@ -2616,7 +2682,7 @@ mod tests {
             return;
         };
         let items = load_items(&fs);
-        let find = |od: i32| items.iter().find(|i| i.ownerdraw == od).cloned();
+        let find = |od: i32| items.iter().map(|i| &i.ui).find(|i| i.ownerdraw == od);
         let ammo = find(od::AMMO_VALUE).expect("the ammo counter");
         // `weaponinfo` sits at the window's bottom right.
         assert_eq!(ammo.rect, [-85.0, -15.0, 70.0, 40.0]);

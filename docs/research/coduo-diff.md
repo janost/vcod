@@ -1008,7 +1008,8 @@ replays the probe.
   three (VERIFIED). Every stock UO shader script parses without a warning
   (VERIFIED, `cod11-shader-scripts.md` 3).
 - **Effects.** 768 `fx/` and 970 `lofx/` files, the latter a new low-detail
-  tree; vcod's efx parser reads all 1738 (VERIFIED). No string `lofx` is
+  tree; vcod's efx parser reads all 1738 (VERIFIED), seven of `lofx/`
+  cut short as retail would (`efx-grammar.md` R12). No string `lofx` is
   in `CoDUOMP.exe`, `CoDUOSP.exe` or any of the install's cgame, game and
   ui modules, whose one effect path format is `fx/%s` (cgame 0x30076e04)
   (VERIFIED, a strings search). So nothing loads the tree (INFERRED). New: a `CameraShake`
@@ -1081,6 +1082,7 @@ The shader keyword's flag and its one reader, in `CoDUOMP.exe`:
   and pushes `CG_PLAYER_BAR_HEALTH`, `_TITLE` and `CG_DRAW_SHADER` one up;
   the tank, jeep and vehicle ammo owner draws take 93..106 (VERIFIED).
   Anything keyed on 1.1's owner draw numbers misdraws UO's `hud.menu`.
+  vcod: `hud::hudmenu::OwnerDraw::of`.
 - The stock binds add `+sprint` (ALT), `+melee` (SHIFT), `weaponslot
   satchel|binocular|smokegrenade` and `mp_quickmap` (`default_mp.cfg`,
   VERIFIED).
@@ -1695,7 +1697,7 @@ The cgame side, `uo_cgame_mp_x86.dll`:
   Otherwise it is 1.1's `CG_SpawnTracer` (efx-grammar.md R8) with the local
   entity's 0x20 flag. 1.5's spawn (0x3003a680) discards the length (`fstp
   st(0)` at 0x3003a6dc) and 1.1's reads none (VERIFIED (the instructions)). vcod:
-  `fx::sim::TracerRules`, set per frame on a UO connection.
+  `fx::sim::UoRules`, set per frame on a UO connection.
 - **A player's round.** `CG_CalcMuzzlePoint` (0x30048b60) is 1.1's
   (`cod11-events-and-fx.md` 6): the shooter's `tag_flash`, else `trBase`
   plus the stance's `bg_viewheight`; for the ridden body `ps.origin` plus

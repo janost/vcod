@@ -107,7 +107,7 @@ of its line (below). RTCW line anchors from `tr_shader.c` unless noted.
 | nextbundle | no RTCW keyword (CoD-only) | opens bundle 1 of the same stage (`shader.rs` nextbundle arm) |
 | blendFunc | ParseStage :529 | full factor pair plus shorthands add/filter/blend; after `nextbundle` the bundle's texture environment instead (below) |
 | alphaFunc GE128 | ParseStage :529 | cutout band; GE128 is the only form the corpus uses |
-| rgbGen / alphaGen forms | ParseStage :529 | exactVertex, vertex, identity, identityLighting, const(Lighting), wave; alphaGen vertex/const/entity |
+| rgbGen / alphaGen forms | ParseStage :529 | exactVertex, vertex, identity, identityLighting, const(Lighting), wave, entity, oneMinusEntity; alphaGen vertex/const/entity |
 | tcMod scroll/scale/turb/transform/rotate/stretch | ParseTexMod :321 | runtime math in §4 |
 | tcGen (or `texGen`) vector / lightmap / environment | ParseStage :529 | vector basis dots world position in the VS; environment reflects the view (below); other forms drop the stage with a warning |
 | depthFunc lequal / equal / always | no RTCW keyword (CoD-only) | entity and viewmodel stages honour it; a world stage draws `equal` where no stage of its block wrote depth before it, else `LessEqual` (below) |
@@ -223,6 +223,21 @@ and CoDUOMP.exe (0x4fea30) parse stages with the same keyword strings:
   `alphaGen entity` (0x4f9014) is a form it knows. INFERRED from Q3's
   `AGEN_ENTITY`: the entity's `shaderRGBA` alpha; vcod draws it opaque,
   the world entity's.
+- VERIFIED, `rgbGen entity` (0x4f8d11, gen 3) and `oneMinusEntity`
+  (0x4f8d30, gen 4): 0x514ac0 copies the current refEntity's `shaderRGBA`
+  (`+0x6c`) to every vertex, 0x514b00 writes 255 less each byte. The light
+  plays no part. No stock script of 1.1, 1.5 or UO uses either.
+- VERIFIED, who writes that colour on a model: the cgame zeroes a refEntity
+  (0x27 dwords) before it fills it, and only three places write white over
+  the zero: the player (0x30028210), the corpse (0x30028400) and the view
+  weapon (0x30036cf0). 1.5 has the same three (0x300295f8, 0x300297f3,
+  0x300386fa), and so has UO (0x3003443b, 0x30034746, 0x30045daf). An item,
+  a missile, a mover, a script model and a turret keep zero, so `entity`
+  draws them black and `oneMinusEntity` at the texture's full colour.
+- INFERRED: the world's entity (0x16c508c) and the 2D one (0x16d8e7c) are
+  zero too, as nothing in CoDMP.exe writes their colour. vcod draws a world
+  stage so; a HUD quad's `entity` stage takes the quad's own colour. An
+  effect's debris model is zero as well: no stock emitter has an `rgb` key.
 - VERIFIED, 0x4f8f94..0x4f8fcc: `alphaGen const` hands its token to
   0x526353, multiplies by 255 (0x5690c0) and stores the byte at `+0x683`;
   nothing looks at the text past the number. INFERRED: 0x526353 is the
@@ -1012,22 +1027,22 @@ a world draw first on a tie unless the skin's anchor puts it ahead
 range 0..0.2 under its own camera, the rest in 0..1. A batch's dlights
 draw right after its stages (3.1.2).
 
-Effects. INFERRED: an efx particle reaches the renderer as a polygon
-with its material, so it takes the same key and sorts by material sort
-among the world's surfaces; between equal sorts, R_SortNewShader's tie on
-image numbers puts the effect's material after the world's, which load
-first at map load. The stock `gfx/...` blocks (effects and HUD art) sort blend 15
-(70 blocks), additive 19 (87), nearest 22 (8) or opaque 5 (15). vcod
-(`merge_by_place`, `set_fx_quads` in `renderer/draw_list.rs` and `renderer/fx_pass.rs`): the fx quads order by
-material sort, keeping the sim's back-to-front order within one, and
-merge into the frame's one list with the world's draws and the entity
+Effects. VERIFIED: an efx sprite, tail or line is a refEntity (`reType`
+4..15 but 11) that 0x4d5170 adds through its `customShader` with the entity's
+index, so it takes the same key as a model: material sort, then the
+shader's sorted index, then the scene's order. No distance is read. The
+places the effects' materials get, and the order within one:
+`cod11-events-and-fx.md` 10. The stock `gfx/...` blocks (effects and HUD art) sort
+blend 15 (70 blocks), additive 19 (87), nearest 22 (8) or opaque 5 (15). vcod
+(`merge_by_place`, `FxOrder`, `set_fx_quads` in `renderer/draw_list.rs` and
+`renderer/fx_pass.rs`): the fx quads order by material sort, place, then pool
+slot, and merge into the frame's one list with the world's draws and the entity
 and viewmodel surfaces by sort; on a tie the world first, then the
-models, then the fx (the fx-after-models tie is vcod's guess: the
-cgame's registration order of effect and model materials is not
-traced). A script-less effect material sorts additive when the fx pass
-draws it additive, blend otherwise. Still vcod's own: within one sort an
-effect's materials keep the sim's order instead of a sorted index; the
-fx test against the gun's depth.
+models, then the fx (the fx-after-models tie is vcod's guess). A
+script-less effect material sorts additive when the fx pass
+draws it additive, blend otherwise. Still vcod's own: the effects' places are
+counted apart from the world's and the models'; the fx test against the
+gun's depth.
 
 ## 6. Sky
 

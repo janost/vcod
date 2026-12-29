@@ -236,7 +236,7 @@ fn rig_names(
 
 /// `CG_RegisterItems`' walk of configstring 8 (cgame 0x30036150): item `i` is bit `i & 3` of the
 /// hex digit at `i >> 2`, items 1..0x46.
-fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
+pub fn registered_items(cs8: &str) -> impl Iterator<Item = usize> + '_ {
     let digits = cs8.as_bytes();
     (1..0x46).filter(move |&i| {
         let d = digits.get(i >> 2).and_then(|&c| (c as char).to_digit(16));

@@ -295,6 +295,10 @@ fn fx_stage_rgba_follows_the_stage_gens() {
         rgba("{ map a.tga blendfunc blend rgbGen exactVertex }"),
         [0.8, 0.6, 0.4, 0.5]
     );
+    assert_eq!(
+        rgba("{ map a.tga blendfunc blend rgbGen oneMinusEntity }"),
+        [1.0 - v[0], 1.0 - v[1], 1.0 - v[2], 1.0]
+    );
     // UO's impact/bullet_sand_a: the sprite's fade never reaches it
     assert_eq!(
         rgba("{ map a.dds blendfunc blend rgbgen identity }"),
@@ -3426,5 +3430,44 @@ mod uo {
             fx_stage_rgba(Some(&sand.stages[0]), [0.5, 0.5, 0.5, 0.2], 0.5, 0.0),
             [1.0; 4]
         );
+    }
+
+    /// The order `shaderlist 1` prints in the retail UO client on this demo
+    /// (cod11-events-and-fx.md 10).
+    #[test]
+    fn effect_shaders_take_retails_places() {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let p = vcod_common::net::protocol::PROTOCOL_V22;
+        let demo = vcod_common::testing::fixture("shots/fp/street_scene.dm_3");
+        // past the record's sequence, length and acknowledge
+        let huff = vcod_common::net::huffman::Huffman::new();
+        let mut msg = vcod_common::net::msg::MsgReader::new(&demo[12..], &huff);
+        let gs = vcod_common::net::gamestate::parse(&mut msg, &p).unwrap();
+        let cs = &gs.configstrings;
+        crate::fx::registry::init(&fs);
+        let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
+        let paths = crate::fx::registry::level_effects(cs, &p.cs, &weapons, true);
+        let mut fx = crate::fx::sim::FxSystem::new();
+        let built = fx.preload_cod1(&fs, paths.iter().map(String::as_str));
+        let lib = material_lib(&fs);
+        let mut order = FxOrder::new(&lib, &built.order);
+        let retail = [
+            "smoke/smk_p_none_wht_a",
+            "weapon_v/smk_p_none_wht_a",
+            "smoke/smk_p_top_wht_a",
+            "debree/debree_gib_wood_a",
+            "smoke/smk_p_out_wht_a",
+            "smoke/smk_p_top_blk_a",
+            "fire/muzzleflash_f_a",
+            "smoke_grenade/smk_p_none_wht_a",
+            "misc/lens_flare_r_a",
+            "smoke_grenade/smk_p_top_wht_a",
+            "fire/exp_gen_a",
+            "misc/glow_yellow_a",
+        ];
+        let places = retail.map(|n| order.place(&lib, n));
+        assert!(places.is_sorted(), "{places:?}");
     }
 }
