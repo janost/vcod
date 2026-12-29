@@ -56,7 +56,6 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("getweaponmodel", get_weapon_model),
     ("mapexists", map_exists),
     ("ambientstop", super::env::ambient_stop),
-    ("reset", super::hud::reset),
     ("getplayerangles", get_player_angles),
     ("int", cast_int),
     ("playsound", play_sound),

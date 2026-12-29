@@ -406,6 +406,26 @@ PROBE hidewhendead undefined
 PROBE hidewheninmenu undefined
 PROBE archived [1]
 PROBE label [0]
+PROBE after reset
+PROBE x [0]
+PROBE y [0]
+PROBE z undefined
+PROBE fontscale [1]
+PROBE font [default]
+PROBE alignx [left]
+PROBE aligny [top]
+PROBE horzalign undefined
+PROBE vertalign undefined
+PROBE color [(1.00, 1.00, 1.00)]
+PROBE alpha [1]
+PROBE glowcolor undefined
+PROBE glowalpha undefined
+PROBE sort [0]
+PROBE foreground undefined
+PROBE hidewhendead undefined
+PROBE hidewheninmenu undefined
+PROBE archived [1]
+PROBE label [0]
 PROBE hud_defaults done
 
 # probe_late_attach
