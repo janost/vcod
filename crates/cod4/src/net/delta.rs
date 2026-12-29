@@ -1469,7 +1469,7 @@ mod tests {
             map_center: [0.0; 3],
             ..Ctx::default()
         };
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         write_delta_entity(
             &mut w,
             &ctx,
@@ -1519,7 +1519,7 @@ mod tests {
                 map_center: [0.0; 3],
                 ..Ctx::default()
             };
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             write_field(&mut w, &ctx, 0, to, &field, Change::Sent);
             let plain = w.into_ops();
             let mut r = MsgReader::from_plain(plain.clone());
@@ -1611,7 +1611,7 @@ mod tests {
         let mut got = Vec::new();
         for &(bits, from, to, change) in cases {
             let field = Field::new("pin", 0, bits, 0);
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             write_field(&mut w, &ctx, from, to, &field, change);
             let plain = w.into_ops();
             let mut r = MsgReader::from_plain(plain.clone());
@@ -1777,7 +1777,7 @@ mod tests {
     #[test]
     fn an_origin_off_a_centre_at_i32_min_wraps() {
         let o = Origin { centre: i32::MIN };
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         put_bit(&mut w, true);
         // 0x8000 XOR the base's biased 0x8000: 0, less 0x8000, plus i32::MIN.
         put_bits(&mut w, 0x8000, 16);

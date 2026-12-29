@@ -316,7 +316,7 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
             cb.send_frame(&crate::common::echo_weapon(&cb, &walking));
             common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
         }
-        let Some(e) = newest(&ca).entities.remove(&(nb as u32)) else {
+        let Some(e) = newest(&ca).entities.get(&(nb as u32)).cloned() else {
             continue;
         };
         let speed = (0..2)
@@ -346,7 +346,7 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
         ));
         cb.send_frame(&crate::common::echo_weapon(&cb, &cmd));
         common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        if let Some(e) = newest(&ca).entities.remove(&(nb as u32))
+        if let Some(e) = newest(&ca).entities.get(&(nb as u32)).cloned()
             && has_parm(&e)
         {
             samples.push(e);

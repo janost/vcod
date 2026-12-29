@@ -13,7 +13,7 @@ use super::delta::{self, Ctx, EntityState, GENTITYNUM_BITS};
 use super::huffman::Huffman;
 use super::parse::{
     CS_MAPCENTER, Gamestate, MAX_CONFIGSTRINGS, SVC_BASELINE, SVC_CONFIGSTRING, SVC_EOF,
-    SVC_GAMESTATE, UNUSED_HUFF,
+    SVC_GAMESTATE,
 };
 use super::wire::{Dialect, entity_wire, map_center};
 
@@ -171,7 +171,7 @@ pub fn gamestate_message(
     server_command_sequence: i32,
     gs: &Gamestate,
 ) -> Vec<u8> {
-    let mut w = MsgWriter::new(&UNUSED_HUFF);
+    let mut w = MsgWriter::new();
     w.write_byte(SVC_GAMESTATE);
     w.write_long(server_command_sequence);
     let held: Vec<(u16, &[u8])> = (0..MAX_CONFIGSTRINGS as u16)

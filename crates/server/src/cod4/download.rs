@@ -103,7 +103,6 @@ pub fn servable(home: &Home, fs_game: Option<&str>, name: &str) -> Option<PathBu
 #[cfg(test)]
 mod tests {
     use super::*;
-    use vcod_cod4::net::parse::UNUSED_HUFF;
     use vcod_common::net::codec::MsgReader;
 
     fn msgs(w: MsgWriter) -> Vec<DownloadMsg> {
@@ -135,7 +134,7 @@ mod tests {
         ] {
             let mut d = Download::default();
             d.begin(name);
-            let mut w = MsgWriter::new(&UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             d.write(&mut w, 0, 1, &cvars(allow), false, &open);
             assert_eq!(msgs(w), [DownloadMsg::Refused(format!("{key}\x15{name}"))]);
             assert!(!d.active());
@@ -152,7 +151,7 @@ mod tests {
         let mut got = Vec::new();
         let mut t = 0;
         while d.active() {
-            let mut w = MsgWriter::new(&UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             d.write(&mut w, t, 1, &cvars(true), false, &open);
             for m in msgs(w) {
                 let DownloadMsg::Block { block, data, size } = m else {
@@ -178,7 +177,7 @@ mod tests {
         };
         let mut d = Download::default();
         d.begin("mods/m/a.iwd");
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         d.write(&mut w, 0, 1, &cv, true, &open);
         assert_eq!(
             msgs(w),
@@ -191,10 +190,10 @@ mod tests {
         assert_eq!(d.wwwdl("ack", "c"), Www::None);
         assert_eq!(d.wwwdl("fail", "c"), Www::Gamestate);
         d.begin("mods/m/a.iwd");
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         d.write(&mut w, 0, 1, &cv, true, &open);
         assert!(msgs(w).is_empty());
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         d.write(&mut w, 50, 1, &cv, true, &open);
         assert!(matches!(msgs(w)[..], [DownloadMsg::Block { block: 0, .. }]));
     }
@@ -219,7 +218,7 @@ mod tests {
             d.begin(name);
             let mut t = 0;
             while d.active() {
-                let mut w = MsgWriter::new(&UNUSED_HUFF);
+                let mut w = MsgWriter::new();
                 d.write(&mut w, t, budget, &cvars(true), false, &open);
                 for m in msgs(w) {
                     let DownloadMsg::Block { block, size, data } = m else {

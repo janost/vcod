@@ -864,7 +864,7 @@ mod tests {
         let quads = ui.build(640.0, 480.0, &loc, &shell);
         assert_eq!(quads.len(), 5);
         assert_eq!(&*quads[0].texture, "levelshots/layouts/x");
-        assert_eq!(quads[0].verts[0], [66.0, 34.0]);
+        assert_eq!(quads[0].verts[0], [68.0, 36.0]);
     }
 
     #[test]

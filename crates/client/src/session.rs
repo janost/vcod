@@ -273,9 +273,10 @@ impl Session {
         view_proj: glam::Mat4,
         angles: (f32, f32, f32),
         size: (f32, f32),
+        shell: &Shell,
     ) {
         match self {
-            Session::Cod4(c) => c.world_hud(quads, view_proj, angles, size),
+            Session::Cod4(c) => c.world_hud(quads, view_proj, angles, size, shell),
             Session::Cod2(c) => c.world_hud(quads, view_proj, angles, size),
             Session::Cod1 | Session::Cod4Menu(_) => {}
         }

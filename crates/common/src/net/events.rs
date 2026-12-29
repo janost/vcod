@@ -319,7 +319,6 @@ mod tests {
             ps: PlayerState::null(p),
             entities: ents.into_iter().map(|e| (e.number, e)).collect(),
             clients: BTreeMap::new(),
-            valid: true,
         }
     }
 

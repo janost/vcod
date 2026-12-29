@@ -373,8 +373,7 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
 
 - Pool: `FX_AddPrimitive` (0x5a62a) refuses a primitive once
   `_effectActiveCount + 1` passes 0x708 (1800 live elements, bolted and
-  unbolted together). VERIFIED. vcod's pool is `fx::sim::MAX_PARTICLES`,
-  2048.
+  unbolted together). VERIFIED. vcod: `fx::sim::Slots`.
 - Cull: `FX_DrawAll` (0x5a154) keeps an element only when `fx_cull` (bool,
   default 1, registered in `CL_InitOnceForAllClients` 0x1485e2) is off or
   its `Cull` returns 0, then sorts the kept ones by camera distance under

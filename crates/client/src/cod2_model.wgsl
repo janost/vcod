@@ -128,12 +128,13 @@ fn probe_grid_cubes(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
 // `lprobe*.hlsl`'s ps_main. `half_angle` is the vertex's eye plus sun half vector; the light set's
 // colours carry identityLight. The view weapon reads no dynamic shadow.
 fn cod2_probe(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32) -> vec4<f32> {
-    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, 1.0, vec3<f32>(0.0));
+    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, 1.0, vec3<f32>(0.0), vec3<f32>(0.0));
 }
 
 // [`cod2_probe`] with the flag techniques' two-sided sun and the screen's dynamic shadow `dyn`. A
-// CoD4 set takes [`cod4_model`], `eye` the eye in the world.
-fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, dyn: f32, eye: vec3<f32>) -> vec4<f32> {
+// CoD4 set takes [`cod4_model`], `eye` the eye in the world; `world` is the surface's place, for the
+// set's point lights (`cod2_light::Cod2Lighting::entity_set`, lights 2 to 5).
+fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, dyn: f32, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     if (ls.ambient.w < -1.5) {
         return cod4_model(ls, tex, vcol, uv, fr, half_angle, flags, eye);
     }
@@ -150,7 +151,13 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     let ns = map_normal(uv, cl).wy;
     let n = normalize(fr.n0 + ns.x * fr.t2 + ns.y * fr.b2);
     let l1 = ls.lights[1];
-    let light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
+    var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
+    if (ls.lights[2].pos.w != 0.0) {
+        light += cod2_point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n)
+            + cod2_point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n)
+            + cod2_point_light(ls.lights[4].pos, ls.lights[4].diffuse.rgb, world, n)
+            + cod2_point_light(ls.lights[5].pos, ls.lights[5].diffuse.rgb, world, n);
+    }
     var sun_spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
         let spec = map_spec(uv, cl);

@@ -679,11 +679,14 @@ impl Server {
 
     /// Configstrings off the game's table, sent at once, as a
     /// `trap_SetConfigstring` outside the frame's diff sends them.
-    pub(super) fn copy_game_configstrings(&mut self, slots: impl IntoIterator<Item = usize>) {
+    pub(super) fn copy_game_configstrings(
+        &mut self,
+        slots: impl IntoIterator<Item = usize> + Clone,
+    ) {
         let Some(rt) = self.game.module.script.as_ref() else {
             return;
         };
-        for i in slots {
+        for i in slots.clone() {
             if let (Some(to), Some(from)) = (
                 self.core.configstrings.get_mut(i),
                 rt.configstrings().get(i),
@@ -691,7 +694,14 @@ impl Server {
                 to.clone_from(from);
             }
         }
-        self.broadcast_configstring_changes();
+        // The frame's diff leaves nothing unsent but the engine's own slots 0 and 1.
+        let core = &self.core;
+        if (0..2)
+            .chain(slots)
+            .any(|i| core.sent_configstrings.get(i) != core.configstrings.get(i))
+        {
+            self.broadcast_configstring_changes();
+        }
     }
 
     /// `SV_SendServerCommand(NULL, ..)`: every client that has its gamestate.
@@ -803,7 +813,7 @@ mod tests {
         let mut nc = connected(&mut sv, addr(5), now);
         let huff = Huffman::new();
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_CLIENT_COMMAND, 2);
         w.write_long(2); // skips sequence 1, which we never sent
         w.write_string("say hi");
@@ -921,7 +931,8 @@ mod tests {
                             cmds.push(r.read_big_string());
                         }
                         SVC_SNAPSHOT => {
-                            flags = Some(ring.parse_into(&mut r, p, num).unwrap().snap_flags);
+                            flags =
+                                Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().snap_flags);
                             break;
                         }
                         _ => break,
@@ -944,7 +955,7 @@ mod tests {
     /// One client command per sequence, all in one message.
     fn pipelined(sv: &mut Server, nc: &mut Netchan, cmds: &[&str], now: Instant) {
         let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         for (i, cmd) in cmds.iter().enumerate() {
             w.write_bits(CLC_CLIENT_COMMAND, 2);
             w.write_long(i as i32 + 1);
@@ -1108,9 +1119,8 @@ mod tests {
     /// (change bit 0). `accelerate` blends toward the wishdir, so only a burst
     /// shows which stored base the angles decode against.
     fn move_ops_omit_angles(checksum_feed: i32, message_ack: i32, st: i32, n: i32) -> Vec<u8> {
-        let huff = Huffman::new();
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(n as u8);
         for i in 0..n {
@@ -1134,8 +1144,7 @@ mod tests {
     /// clc_move whose count byte is past the usercmd cap: the header decodes,
     /// the move block cannot.
     fn garbled_move_ops() -> Vec<u8> {
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(u8::MAX);
         w.write_bits(CLC_EOF, 2);
@@ -1852,7 +1861,6 @@ mod tests {
             &mut ring,
             t1 + std::time::Duration::from_millis(50),
         );
-        assert!(s2.valid, "snapshots must continue");
         // Anti-vacuous: the burst must actually have been applied.
         let dx = s2.ps.origin(&PROTOCOL_V1)[0] - o1[0];
         assert!(dx > 1.0, "the omitted-angle burst was not applied, dx {dx}");

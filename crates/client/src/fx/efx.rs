@@ -290,9 +290,9 @@ pub struct Emitter {
     pub cod4_emit: Option<Cod4Emit>,
     /// A CoD4 trail element (type 3; cod4-effects.md 16).
     pub cod4_trail: Option<crate::fx::cod4_trail::TrailDef>,
-    /// A CoD4 model element (type 5): the frame its angles turn in
-    /// (cod4-effects.md 9.1).
-    pub cod4_model: Option<Cod4ModelFrame>,
+    /// The frame a CoD4 model's angles turn in and an oriented sprite lies in
+    /// (cod4-effects.md 9, 9.1).
+    pub cod4_frame: Option<Cod4Frame>,
     /// A CoD4 physics model element (flag 0x8000000): played as a body through
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
@@ -305,7 +305,7 @@ pub struct Emitter {
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
 /// element's run bits (`FxElemDef` flags 0xc0, cod4-effects.md 9.1).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Cod4ModelFrame {
+pub enum Cod4Frame {
     /// Run bits 0: the world's axes.
     World,
     /// 0x40 and 0x80: the effect's, as it spawned or as it stands.
@@ -403,7 +403,7 @@ impl Default for Emitter {
             cod2: None,
             cod4_emit: None,
             cod4_trail: None,
-            cod4_model: None,
+            cod4_frame: None,
             cod4_phys: false,
             cod4: false,
         }
