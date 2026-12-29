@@ -91,6 +91,12 @@ rows 0x10..0x34, scale 0x34), xmodel 0x38, `smodelCacheIndex[4]` 0x3C,
 0x46, `flags` 0x48. INFERRED. Every stock static model names an xmodel.
 VERIFIED.
 
+Eight maps place models their zone holds only as a stub (`,name`): 827 in
+all, mp_bloc's 273 the most, nearly all `fx_me_brick_01`. `common_mp` holds
+each of them. VERIFIED (a census over the 21 maps).
+`Map::resolve_static_models` takes the geometry from there, as
+`ClipMap::from_zones` does the collision (cod4-collision.md).
+
 `GfxStaticModelInst` 0x1C (`dpvs.smodelInsts`): bounds (0, 0xC) and
 `groundLighting` (0x18, four bytes). INFERRED. 1804 of mp_crash's 4038
 static models carry a non-zero `groundLighting`, 14962 of mp_creek's 22311
