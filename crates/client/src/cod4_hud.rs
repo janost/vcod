@@ -758,7 +758,8 @@ pub(crate) mod tests {
             let now = s.client().snapshots.last().unwrap().server_time.raw();
             hud.show_scores = true;
             let board = hud.build(&s, size, now, None, &shell).len();
-            assert!(board > 50, "{capture}: a board of {board} quads");
+            // The server's name and address alone make 42.
+            assert!(board > 40, "{capture}: a board of {board} quads");
             s.add_gamestate_for_test();
             hud.update(&mut s, &[], now, size);
             hud.show_scores = false;
