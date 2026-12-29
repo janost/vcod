@@ -337,7 +337,7 @@ mod tests {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let mut hud = Cod4Hud::default();
         assert!(hud.load_under(install.home(), "mp_crash", &ServerPath::default()));
         assert!(hud.texture_of("compass_map_mp_crash").is_some());

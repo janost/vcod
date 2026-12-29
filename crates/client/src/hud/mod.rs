@@ -238,12 +238,12 @@ pub struct DrawToggles {
 
 impl DrawToggles {
     pub fn read(shell: &crate::console::shell::Shell) -> DrawToggles {
-        let int = |name: &str| shell.cvar_f32(name) as i32;
         DrawToggles {
-            crosshair: int("cg_drawCrosshair") != 0,
-            status: int("cg_drawStatus") != 0,
+            crosshair: shell.cvar_bool("cg_drawCrosshair"),
+            status: shell.cvar_bool("cg_drawStatus"),
             // 0x30016f70 returns on a negative `cg_drawCrosshair` alone.
-            names: int("cg_drawCrosshair") >= 0 && int("cg_drawCrosshairNames") != 0,
+            names: shell.cvar_i32("cg_drawCrosshair") >= 0
+                && shell.cvar_bool("cg_drawCrosshairNames"),
             alpha: shell.cvar_f32("cg_hudAlpha"),
         }
     }

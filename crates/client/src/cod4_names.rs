@@ -4,15 +4,14 @@
 
 use crate::cod4_crosshair::{CrosshairTarget, NameFades};
 use crate::cod4_waypoints::Eye;
+use crate::console::shell::{Shell, dvar_colour};
 use crate::hud::HudQuad;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{ET_PLAYER, client_team, ent_u32};
 use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
-use vcod_common::fguard;
-use vcod_common::text::cvar_float;
 
-/// The names' dvars at 1.7's defaults (`iw3mp.exe` 0x43b1d8, 0x43d4e5..
+/// The names' dvars (`iw3mp.exe` 0x43b1d8, 0x43d4e5..
 /// 0x43d959; cod4-hud.md 17.1).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) struct Dvars {
@@ -38,53 +37,31 @@ pub(crate) struct Dvars {
     pub fades: NameFades,
 }
 
-impl Default for Dvars {
-    fn default() -> Self {
+impl Dvars {
+    pub fn read(shell: &Shell) -> Dvars {
+        let num = |n: &str| shell.cvar_f32(n).max(0.0);
         Dvars {
-            crosshair: true,
-            friendly: true,
-            through_walls: false,
-            max_dist: 10000.0,
-            near_dist: 256.0,
-            far_dist: 1024.0,
-            far_scale: 0.6,
-            size: 0.5,
-            font: 2,
-            icon_size: 0.7,
-            rank_size: 0.5,
-            glow: [0.0, 0.0, 0.0, 1.0],
-            fades: NameFades::default(),
+            crosshair: shell.cvar_bool("cg_drawCrosshairNames"),
+            friendly: shell.cvar_bool("cg_drawFriendlyNames"),
+            through_walls: shell.cvar_bool("cg_drawThroughWalls"),
+            max_dist: num("cg_overheadNamesMaxDist"),
+            near_dist: num("cg_overheadNamesNearDist"),
+            far_dist: num("cg_overheadNamesFarDist"),
+            far_scale: num("cg_overheadNamesFarScale"),
+            size: num("cg_overheadNamesSize").min(100.0),
+            font: shell.cvar_i32("cg_overheadNamesFont").clamp(0, 6),
+            icon_size: num("cg_overheadIconSize").min(100.0),
+            rank_size: num("cg_overheadRankSize"),
+            glow: dvar_colour(shell.cvar("cg_overheadNamesGlow").unwrap_or_default()),
+            fades: NameFades::read(shell),
         }
     }
 }
 
-impl Dvars {
-    /// The shell's values over the defaults.
-    pub fn read(shell: &crate::console::shell::Shell) -> Dvars {
-        let d = Dvars::default();
-        let flag = |n: &str, def: bool| shell.cvar(n).map_or(def, |v| v.trim() != "0");
-        let num = |n: &str, def: f32| shell.cvar(n).map_or(def, |v| cvar_float(v).max(0.0));
-        let glow = shell.cvar("cg_overheadNamesGlow").map_or(d.glow, |v| {
-            let mut c = v.split_whitespace().map(cvar_float);
-            [0; 4].map(|_| fguard::clamp(c.next().unwrap_or(0.0), 0.0, 1.0))
-        });
-        Dvars {
-            crosshair: flag("cg_drawCrosshairNames", d.crosshair),
-            friendly: flag("cg_drawFriendlyNames", d.friendly),
-            through_walls: flag("cg_drawThroughWalls", d.through_walls),
-            max_dist: num("cg_overheadNamesMaxDist", d.max_dist),
-            near_dist: num("cg_overheadNamesNearDist", d.near_dist),
-            far_dist: num("cg_overheadNamesFarDist", d.far_dist),
-            far_scale: num("cg_overheadNamesFarScale", d.far_scale),
-            size: num("cg_overheadNamesSize", d.size).min(100.0),
-            font: shell
-                .cvar("cg_overheadNamesFont")
-                .map_or(d.font, |v| vcod_common::text::atoi(v).clamp(0, 6)),
-            icon_size: num("cg_overheadIconSize", d.icon_size).min(100.0),
-            rank_size: num("cg_overheadRankSize", d.rank_size),
-            glow,
-            fades: NameFades::read(shell),
-        }
+#[cfg(test)]
+impl Default for Dvars {
+    fn default() -> Self {
+        Dvars::read(&Shell::cod4())
     }
 }
 
