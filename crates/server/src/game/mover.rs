@@ -1464,12 +1464,8 @@ fn clip_step(
                 return None;
             }
         }
-        Some(Pusher::Copy(_)) => {
-            if link.is_none_or(|l| l.contents == 0) {
-                return None;
-            }
-        }
-        None => {}
+        Some(Pusher::Copy(_)) if link.is_none_or(|l| l.contents == 0) => return None,
+        Some(Pusher::Copy(_)) | None => {}
     }
     Some(Step {
         ent: id,
