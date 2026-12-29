@@ -8,7 +8,6 @@ use super::angles::{
     angle_shorts, angle_subtract, delta_stored, normalize180_accurate, normalize360_accurate,
     vectopitch, view_deg, view_rad,
 };
-use super::stance::push_event;
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::{DIVE_HEIGHT_LOW, DIVE_HEIGHT_STAND, HALF_WIDTH, HEIGHT_PRONE, MIN_WALK_NORMAL};
 use crate::collision::{CONTENTS_WATER, MASK_PLAYERSOLID, Prim, Trace};
@@ -610,7 +609,7 @@ pub(super) fn update_prone_pitch(
         match check_prone(world, ProneQuery::of(ps, ps.prone_direction)) {
             Some(body) => ps.prone_body = body,
             None => {
-                push_event(events, EV_STANCE_FORCE_CROUCH);
+                events.push(PmEvent::plain(EV_STANCE_FORCE_CROUCH));
                 ps.prone_blocked = true;
             }
         }

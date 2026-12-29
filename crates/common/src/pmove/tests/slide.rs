@@ -160,8 +160,7 @@ fn a_shallow_ramp_met_from_the_floor_is_a_new_plane() {
     tick(&mut ps, &PmInput::default(), &w, 40);
     assert!(ps.on_ground && ps.ground_plane.is_some(), "{}", ps.origin);
     ps.velocity = Vec3::new(320.0, 0.0, 0.0);
-    let slide = slide_move(&mut ps, &w, 0.25, false, MASK_PLAYERSOLID);
-    assert!(slide.blocked);
+    assert!(slide_move(&mut ps, &w, 0.25, false, MASK_PLAYERSOLID));
     assert!(ps.velocity.z > 20.0, "velocity {}", ps.velocity);
 }
 

@@ -128,10 +128,6 @@ fn hold_anim(ps: &mut PlayerState, index: i32) {
     }
 }
 
-fn push(events: &mut Vec<PmEvent>, event: i32) {
-    events.push(PmEvent { event, parm: 0 });
-}
-
 fn rechamber_pending(ps: &PlayerState) -> bool {
     bit_set(ps.weapon_rechamber, ps.weapon)
 }
@@ -163,17 +159,22 @@ fn trans_ms(seconds: f32, fallback: f32) -> f32 {
     if ms > 0.0 { ms } else { fallback }
 }
 
-/// `PM_UpdateAimDownSightFlag` (`game.mp.i386.so` 0x37230), combat doc 1.13: every clause is a way
-/// to lose the sight. A dead player's is cleared in `pmove::dead_move`.
-pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&WeaponDef>) {
-    let keep = input.ads
+/// The clauses of `PM_UpdateAimDownSightFlag` that UO's arm repeats.
+pub(super) fn sight_allowed(ps: &PlayerState, input: &PmInput, def: Option<&WeaponDef>) -> bool {
+    input.ads
         && def.is_some_and(|d| d.aim_down_sight)
         && !matches!(
             ps.weaponstate,
             WEAPON_RAISING | WEAPON_DROPPING | WEAPON_MELEE_WINDUP | WEAPON_MELEE_RELAX
         )
         // A link passes for ground here (0x3727e), though its arm clears it.
-        && (ps.sight_ground() || ps.linked);
+        && (ps.sight_ground() || ps.linked)
+}
+
+/// `PM_UpdateAimDownSightFlag` (`game.mp.i386.so` 0x37230), combat doc 1.13: every clause is a way
+/// to lose the sight. A dead player's is cleared in `pmove::dead_move`.
+pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&WeaponDef>) {
+    let keep = sight_allowed(ps, input, def);
     if !keep {
         ps.ads_active = false;
     } else if ps.stance != Stance::Prone {
@@ -532,7 +533,7 @@ fn cook(
     let fuse = ms(def.fuse_time);
     if input.ads != ps.last_cmd_ads && fuse <= ps.grenade_time_left_ms {
         ps.grenade_time_left_ms -= 10;
-        push(events, EV_UO_GRENADE_SPOON);
+        events.push(PmEvent::plain(EV_UO_GRENADE_SPOON));
     }
     if ps.grenade_time_left_ms <= 0 {
         return false;
@@ -550,14 +551,14 @@ fn cook(
     });
     ps.grenade_time_left_ms = 0;
     if def.explosion_inner_damage != 0 {
-        push(events, EV_UO_GRENADE_SUICIDE);
+        events.push(PmEvent::plain(EV_UO_GRENADE_SUICIDE));
     }
     let (ci, ai) = (def.clip_index, def.ammo_index);
     ps.ammoclip[ci] = ps.ammoclip[ci].saturating_sub(1);
     ps.weapon_delay_ms = 0;
     ps.weapon_time_ms = 1600;
     if def.clip_only && ps.ammoclip[ci] == 0 && ps.ammo[ai] == 0 {
-        push(events, EV_NOAMMO);
+        events.push(PmEvent::plain(EV_NOAMMO));
     }
     true
 }
@@ -611,12 +612,12 @@ fn deploy_driver(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent
         ps.weaponstate = WEAPON_DEPLOY;
         ps.weapon_time_ms = ms(def.ads_trans_in);
         set_anim(ps, WEAP_DEPLOY);
-        push(events, EV_UO_DEPLOY_WEAPON);
+        events.push(PmEvent::plain(EV_UO_DEPLOY_WEAPON));
     } else if !ps.ads_active && ps.weapon_pos_frac != 0.0 && ps.weaponstate != WEAPON_BREAKDOWN {
         ps.weaponstate = WEAPON_BREAKDOWN;
         ps.weapon_time_ms = ms(def.ads_trans_out);
         set_anim(ps, WEAP_BREAKDOWN);
-        push(events, EV_UO_BREAKDOWN_WEAPON);
+        events.push(PmEvent::plain(EV_UO_BREAKDOWN_WEAPON));
     }
 }
 
@@ -774,7 +775,7 @@ fn melee_check(
         return false;
     }
     set_anim(ps, WEAP_MELEE_ATTACK);
-    push(events, EV_MELEE_SWIPE);
+    events.push(PmEvent::plain(EV_MELEE_SWIPE));
     // The timers and the state are the `meleeDelay` arm's; a weapon that
     // spells none swings its anim and nothing else. No stock weapon does.
     if ms(def.melee_delay) != 0 {
@@ -799,7 +800,7 @@ fn melee_finish(
     ps.weapon_time_ms = ps
         .weapon_time_ms
         .max(ms(def.melee_time) - ms(def.melee_delay));
-    push(events, EV_FIRE_MELEE);
+    events.push(PmEvent::plain(EV_FIRE_MELEE));
     ps.weaponstate = WEAPON_MELEE_RELAX;
 }
 
@@ -896,11 +897,11 @@ fn putaway(
     if alt {
         // `WEAP_ALTSWITCHFROM` and `EV_WEAPON_ALT` on a select-fire switch.
         set_anim(ps, WEAP_ALTSWITCHFROM);
-        push(events, EV_WEAPON_ALT);
+        events.push(PmEvent::plain(EV_WEAPON_ALT));
     } else if !def.is_some_and(|d| d.clip_only && ps.ammoclip[d.clip_index] == 0) {
         // A spent `clipOnly` weapon goes down with neither the anim nor the event.
         set_anim(ps, WEAP_DROP);
-        push(events, EV_PUTAWAY_WEAPON);
+        events.push(PmEvent::plain(EV_PUTAWAY_WEAPON));
     }
     ps.weapon_time_ms = ms(def.map_or(0.0, |d| if alt { d.alt_drop_time } else { d.drop_time }));
     if alt {
@@ -979,7 +980,7 @@ fn pickup(
     ps.aim_spread_scale = 255.0;
     set_anim(ps, WEAP_RAISE);
     if old != 0 {
-        push(events, EV_RAISE_WEAPON);
+        events.push(PmEvent::plain(EV_RAISE_WEAPON));
     }
 }
 
@@ -1049,7 +1050,7 @@ fn begin_reload(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>
         ps.weapon_time_ms = ms(def.reload_start_time);
         ps.weapon_delay_ms = reload_delay(ps, def, ms(def.reload_start_add_time));
         set_anim(ps, WEAP_RELOAD_START);
-        push(events, EV_RELOAD_START);
+        events.push(PmEvent::plain(EV_RELOAD_START));
         return true;
     }
     begin_reload_proper(ps, def, events)
@@ -1077,7 +1078,7 @@ fn begin_reload_proper(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<P
     ps.weapon_time_ms = ms(time);
     ps.weapon_delay_ms = reload_delay(ps, def, ms(def.reload_add_time));
     set_anim(ps, anim);
-    push(events, event);
+    events.push(PmEvent::plain(event));
     true
 }
 
@@ -1161,7 +1162,7 @@ fn end_reload(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) 
         ps.weaponstate = WEAPON_RELOAD_END;
         ps.weapon_time_ms = ms(def.reload_end_time);
         set_anim(ps, WEAP_RELOAD_END);
-        push(events, EV_RELOAD_END);
+        events.push(PmEvent::plain(EV_RELOAD_END));
     } else {
         ps.weaponstate = WEAPON_READY;
         set_anim(ps, WEAP_IDLE);
@@ -1173,7 +1174,7 @@ fn end_reload(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) 
 fn reload_delay_edge(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     if def.bolt_action && rechamber_pending(ps) {
         clear_rechamber(ps);
-        push(events, EV_EJECT_BRASS);
+        events.push(PmEvent::plain(EV_EJECT_BRASS));
         ps.weapon_delay_ms = reload_delay(ps, def, ms(def.reload_add_time));
         return;
     }
@@ -1210,7 +1211,7 @@ fn rechamber_check(
     if ps.weaponstate == WEAPON_RECHAMBERING {
         if delay_expired {
             clear_rechamber(ps);
-            push(events, EV_EJECT_BRASS);
+            events.push(PmEvent::plain(EV_EJECT_BRASS));
             return ps.weapon_time_ms != 0;
         }
         return false;
@@ -1240,7 +1241,7 @@ fn rechamber_check(
             WEAP_RECHAMBER
         },
     );
-    push(events, EV_RECHAMBER_WEAPON);
+    events.push(PmEvent::plain(EV_RECHAMBER_WEAPON));
     false
 }
 
@@ -1255,7 +1256,7 @@ const WEAPON_TYPE_GAS: &str = "gas";
 fn pullback(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     ps.grenade_time_left_ms = ms(def.fuse_time);
     set_anim(ps, WEAP_GRENADE_PULLBACK);
-    push(events, EV_PULLBACK_WEAPON);
+    events.push(PmEvent::plain(EV_PULLBACK_WEAPON));
     ps.weapon_delay_ms = ms(def.hold_fire_time);
     ps.weapon_time_ms = 0;
     ps.weaponstate = WEAPON_FIRING;
@@ -1328,7 +1329,7 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
             // A grenade raises nothing here (section 1.5 step 2). The idle
             // write is the index-preserving one (`.so` 0x38c46).
             if !grenade {
-                push(events, EV_NOAMMO);
+                events.push(PmEvent::plain(EV_NOAMMO));
             }
             hold_anim(ps, WEAP_IDLE);
             ps.weapon_time_ms += 500;
@@ -1374,7 +1375,7 @@ fn fire(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent>) {
     // Step 9: retail also takes the weapon away here; the host does that. UO keeps a spent spotter
     // (game.mp.uo 0x35ce8 skips `weaponClass` 8; coduo-diff.md 21).
     if def.clip_only && last && ps.ammo[ai] == 0 && def.weapon_class != "spotter" {
-        push(events, EV_NOAMMO);
+        events.push(PmEvent::plain(EV_NOAMMO));
     }
 }
 

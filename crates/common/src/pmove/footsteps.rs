@@ -180,7 +180,7 @@ pub(super) fn ground_step_event(
                 _ if walking => EV_FOOTSTEP_WALK_WATER,
                 _ => EV_FOOTSTEP_RUN_WATER,
             };
-            events.push(PmEvent { event: id, parm: 0 });
+            events.push(PmEvent::plain(id));
             return;
         }
         3 => return,
@@ -223,10 +223,7 @@ fn push_surface_step(
         _ if walking => walk_base,
         _ => run_base,
     };
-    events.push(PmEvent {
-        event: base + mat,
-        parm: 0,
-    });
+    events.push(PmEvent::plain(base + mat));
 }
 
 /// `PM_FootstepEvent`'s airborne branch: probe into the ladder face and use
@@ -258,10 +255,7 @@ fn ladder_step_event(
     if t.fraction >= 1.0 || mat == 0 {
         mat = DEFAULT_MATERIAL;
     }
-    events.push(PmEvent {
-        event: EV_FOOTSTEP_RUN_BASE + mat,
-        parm: 0,
-    });
+    events.push(PmEvent::plain(EV_FOOTSTEP_RUN_BASE + mat));
 }
 
 /// `PM_ShouldMakeFootsteps` (0x3221c): upright by the eye's stance and not

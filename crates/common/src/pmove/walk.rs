@@ -18,6 +18,7 @@ use super::{
     SCALE_WALK, WADE_SCALE, aim, weapon,
 };
 use crate::movetrace::MoveWorld;
+use crate::patch::Arith;
 use crate::weapon::WeaponDef;
 use crate::x87;
 use glam::Vec3;
@@ -30,7 +31,7 @@ pub(super) const LADDER_MOVEMENT_DIR_CAP: i32 = 75;
 /// `PM_Friction` (game.mp.i386.so 0x2e460, cgame 0x30007430): ground friction only at water level
 /// <= 1, plus a water term that already applies while wading. No ladder term, unlike RTCW's.
 pub(super) fn friction(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
-    if world.world.arith() == crate::patch::Arith::Msvc {
+    if world.world.arith() == Arith::Msvc {
         return friction_msvc(ps, dt);
     }
     // The speed is stored as a float, the drop and the scale stay on the x87 stack, and each
@@ -158,20 +159,6 @@ pub(super) fn friction_stored(ps: &mut PlayerState, speed: f32, dt: f32, spectat
     ps.velocity = x87::scale(ps.velocity, scale);
 }
 
-/// How a build's walk cmd scale rounds its steps (cod15-movement.md 8.2,
-/// "The walk's cmd scale").
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
-pub(super) enum WishArith {
-    /// 1.1d: the whole product on the x87 stack.
-    Kept,
-    /// 1.5b's and UO's Linux builds (0x1f08b): the max, the length, the
-    /// base scale and each factor's product stored.
-    Stored,
-    /// The Windows cgames (1.1 0x300076e0, 1.5 0x30007e40, UO 0x30008770): the strafe product and
-    /// the gait's product stored, the rest at 53 bits.
-    Msvc,
-}
-
 /// The walk's wish: `PM_CmdScale` (game.mp.i386.so 0x2e690) with the direction of `PM_WalkMove`
 /// (0x2f2c7-0x2f433; docs/research/cod11-mantle.md, "The wish speed"), the shellshock's
 /// [`SCALE_SHELLSHOCK`] (0x2e959) inside the same product. The speed is left unrounded.
@@ -179,15 +166,15 @@ pub(super) fn wish(
     ps: &PlayerState,
     input: &PmInput,
     weapon: Option<&WeaponDef>,
-    arith: WishArith,
+    arith: Arith,
 ) -> (Vec3, f64) {
     let (f, r) = (
         (input.forward * 127.0).round(),
         (input.right * 127.0).round(),
     );
     let (fd, rd) = (f64::from(f), f64::from(r));
-    let stored = arith == WishArith::Stored;
-    let msvc = arith == WishArith::Msvc;
+    let stored = arith == Arith::Stored;
+    let msvc = arith == Arith::Msvc;
     let st = |x: f64| if stored { f64::from(x as f32) } else { x };
     // The two steps the Windows cgames store as well.
     let st_win = |x: f64| {
@@ -253,11 +240,7 @@ pub(super) fn wish(
     }
     let scale = scale as f32;
 
-    let turn = if msvc {
-        crate::patch::Arith::Msvc
-    } else {
-        crate::patch::Arith::Kept
-    };
+    let turn = if msvc { Arith::Msvc } else { Arith::Kept };
     let (forward, right) = view_vectors(ps, turn);
     let v15 = ps.rules.v15();
     // 1.5b's walk (0x2008c-0x203f5) and the Windows cgames store `VectorNormalize` (1.1
@@ -291,9 +274,9 @@ pub(super) fn wish(
 /// `PmoveSingle`'s `AngleVectors` of `ps.viewangles` (game.mp 0x34120, 1.5 0x284ec, UO 0x2dbdd, the
 /// 1.1 cgame 0x3000c718), forward and right. A Windows cgame turns the degrees by its own float
 /// constant ([`x87::radians_msvc`]).
-pub(super) fn view_vectors(ps: &PlayerState, arith: crate::patch::Arith) -> (Vec3, Vec3) {
+pub(super) fn view_vectors(ps: &PlayerState, arith: Arith) -> (Vec3, Vec3) {
     // The sim's pitch is positive up; the view's is positive down.
-    let [f, r, _] = if arith == crate::patch::Arith::Msvc {
+    let [f, r, _] = if arith == Arith::Msvc {
         x87::angle_vectors_msvc_of_radians(Vec3::new(
             x87::radians_msvc(view_deg(-ps.pitch)),
             x87::radians_msvc(view_deg(ps.yaw)),
@@ -307,8 +290,8 @@ pub(super) fn view_vectors(ps: &PlayerState, arith: crate::patch::Arith) -> (Vec
 
 /// `AngleVectors` of `(0, viewangles[YAW], 0)`'s forward, as `arith`'s
 /// build turns it (see [`view_vectors`]).
-pub(super) fn yaw_forward(ps: &PlayerState, arith: crate::patch::Arith) -> Vec3 {
-    if arith == crate::patch::Arith::Msvc {
+pub(super) fn yaw_forward(ps: &PlayerState, arith: Arith) -> Vec3 {
+    if arith == Arith::Msvc {
         let rad = x87::radians_msvc(view_deg(ps.yaw));
         x87::angle_vectors_msvc_of_radians(Vec3::new(0.0, rad, 0.0))[0]
     } else {
@@ -336,7 +319,7 @@ fn wish_air(ps: &PlayerState, input: &PmInput, stored: bool) -> (Vec3, f32, f32)
 fn wish_air_x87(ps: &PlayerState, input: &PmInput) -> (Vec3, f32, f32) {
     let (fm, sm) = (input.forward * 127.0, input.right * 127.0);
     let scale = cmd_scale_x87(ps, input) as f32;
-    let (forward, right) = view_vectors(ps, crate::patch::Arith::Kept);
+    let (forward, right) = view_vectors(ps, Arith::Kept);
     let f = x87::normalize_in_place(forward.with_z(0.0));
     let r = x87::normalize_in_place(right.with_z(0.0));
     let c = |f: f32, r: f32| (f64::from(f) * f64::from(fm) + f64::from(r) * f64::from(sm)) as f32;
@@ -427,16 +410,6 @@ fn air_accelerate(ps: &mut PlayerState, wishdir: Vec3, wishspeed: f64, dt: f32) 
     ps.velocity = (wishdir.as_dvec3() * speed + ps.velocity.as_dvec3()).as_vec3();
 }
 
-pub(super) fn clamp_movement_dir(deg: i32, cap: i32) -> i32 {
-    if deg > cap {
-        cap
-    } else if deg < -cap {
-        -cap
-    } else {
-        deg
-    }
-}
-
 /// `PM_SetMovementDir` (0x2e970), at the tail of the walk and the air move: off the frame's
 /// displacement, not the velocity, so the legs turn with a slide along a wall. Every step truncates
 /// to a whole degree.
@@ -445,10 +418,9 @@ fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
     // entity (eFlags 0xc000).
     if ps.stance == Stance::Prone && ps.mounted.is_none() {
         // `AngleDelta` folds through the shorts, so the cap's 85 reads 84.
-        ps.movement_dir = clamp_movement_dir(
-            aim::angle_normalize_180(ps.prone_direction - ps.yaw.to_degrees()) as i32,
-            MOVEMENT_DIR_CAP,
-        );
+        ps.movement_dir = (aim::angle_normalize_180(ps.prone_direction - ps.yaw.to_degrees())
+            as i32)
+            .clamp(-MOVEMENT_DIR_CAP, MOVEMENT_DIR_CAP);
         return;
     }
     // Retail's ladder branch here (0x2e9f6) is unreachable: the test that sets `on_ladder` picks
@@ -470,7 +442,7 @@ fn set_movement_dir(ps: &mut PlayerState, input: &PmInput, dt: f32) {
     if input.forward < 0.0 {
         deg = aim::angle_normalize_180(deg as f32 + 180.0) as i32;
     }
-    ps.movement_dir = clamp_movement_dir(deg, MOVEMENT_DIR_CAP);
+    ps.movement_dir = deg.clamp(-MOVEMENT_DIR_CAP, MOVEMENT_DIR_CAP);
 }
 
 /// `PM_ClipVelocity` (game.mp 0x3460c): on the x87 stack, each component rounded once into its
@@ -542,13 +514,15 @@ pub(super) fn walk_move(
     mask: u32,
     events: Option<&mut Vec<PmEvent>>,
 ) {
-    let msvc = world.world.arith() == crate::patch::Arith::Msvc;
+    let msvc = world.world.arith() == Arith::Msvc;
+    // 1.1d's walk scale keeps its product, 1.5b's and UO's Linux builds store each factor's
+    // (0x1f08b); the Windows cgames store two of the steps (1.1 0x300076e0, cod15-movement.md 8.2).
     let arith = if msvc {
-        WishArith::Msvc
+        Arith::Msvc
     } else if ps.rules.v15() {
-        WishArith::Stored
+        Arith::Stored
     } else {
-        WishArith::Kept
+        Arith::Kept
     };
     let (dir, wishspeed) = wish(ps, input, weapon, arith);
     // Slick ground or a hit's knockback (0x2f492, 0x2f58c).
@@ -625,13 +599,9 @@ pub(super) fn air_move(
     // `PM_AirMove` opens with `PM_Friction` (0x2f045): off the ground only
     // its sub-unit stop and the water term can bite.
     friction(ps, world, dt);
-    let msvc = world.world.arith() == crate::patch::Arith::Msvc;
+    let msvc = world.world.arith() == Arith::Msvc;
     let (dir, len, scale) = if msvc || ps.rules.v15() {
-        wish_air(
-            ps,
-            input,
-            world.world.arith() == crate::patch::Arith::Stored,
-        )
+        wish_air(ps, input, world.world.arith() == Arith::Stored)
     } else {
         wish_air_x87(ps, input)
     };

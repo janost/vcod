@@ -26,6 +26,12 @@ pub struct PmEvent {
     pub parm: i32,
 }
 
+impl PmEvent {
+    pub(super) fn plain(event: i32) -> Self {
+        PmEvent { event, parm: 0 }
+    }
+}
+
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum Stance {
     Stand,

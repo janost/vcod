@@ -12,8 +12,8 @@ use super::jump::check_jump;
 use super::slide::step_slide_move;
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::walk::{
-    LADDER_MOVEMENT_DIR_CAP, accelerate_msvc, accelerate_stored, air_move, clamp_movement_dir,
-    cmd_scale, cmd_scale_x87, project_point_on_plane_x87, view_vectors,
+    LADDER_MOVEMENT_DIR_CAP, accelerate_msvc, accelerate_stored, air_move, cmd_scale,
+    cmd_scale_x87, project_point_on_plane_x87, view_vectors,
 };
 use super::{PM_STOPSPEED, PMF_TIME_DAMAGE, PMF_TIME_KNOCKBACK};
 use crate::collision::MASK_PLAYERSOLID;
@@ -347,12 +347,10 @@ pub(super) fn ladder_move(
     step_slide_move(ps, world, dt, false, MASK_PLAYERSOLID, Some(events));
     // 0x33d71: the legs face into the wall, capped at 75 degrees where the ground takes 90.
     // `AngleDelta` (0x33daa) truncates to a short before the `(int)`.
-    ps.movement_dir = clamp_movement_dir(
-        angle_delta(
-            ladder_facing(normal, ps.rules),
-            view_deg(ps.yaw),
-            delta_stored(ps.rules, world),
-        ) as i32,
-        LADDER_MOVEMENT_DIR_CAP,
-    );
+    ps.movement_dir = (angle_delta(
+        ladder_facing(normal, ps.rules),
+        view_deg(ps.yaw),
+        delta_stored(ps.rules, world),
+    ) as i32)
+        .clamp(-LADDER_MOVEMENT_DIR_CAP, LADDER_MOVEMENT_DIR_CAP);
 }

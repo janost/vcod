@@ -5,7 +5,6 @@
 
 use super::frame::msec;
 use super::prone::{ProneQuery, check_prone};
-use super::stance::push_event;
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::walk::yaw_forward;
 use super::weapon;
@@ -57,17 +56,8 @@ pub(super) fn ads_flag(
         weapon::update_ads_flag(ps, input, def);
         return;
     }
-    let keep = input.ads
-        && def.is_some_and(|d| d.aim_down_sight)
-        && !matches!(
-            ps.weaponstate,
-            weapon::WEAPON_RAISING
-                | weapon::WEAPON_DROPPING
-                | weapon::WEAPON_MELEE_WINDUP
-                | weapon::WEAPON_MELEE_RELAX
-        )
-        && (ps.weaponstate != weapon::WEAPON_BREAKDOWN || input.weapon == ps.weapon)
-        && (ps.sight_ground() || ps.linked);
+    let keep = weapon::sight_allowed(ps, input, def)
+        && (ps.weaponstate != weapon::WEAPON_BREAKDOWN || input.weapon == ps.weapon);
     if !keep {
         ps.ads_active = false;
         return;
@@ -125,14 +115,11 @@ pub(super) fn ads_flag(
         let Some(body) = fit else {
             ps.prone_blocked = true;
             if !input.stance_held {
-                push_event(
-                    events,
-                    if ps.ducked {
-                        EV_STANCE_FORCE_CROUCH
-                    } else {
-                        EV_STANCE_FORCE_STAND
-                    },
-                );
+                events.push(PmEvent::plain(if ps.ducked {
+                    EV_STANCE_FORCE_CROUCH
+                } else {
+                    EV_STANCE_FORCE_STAND
+                }));
             }
             return;
         };
@@ -193,7 +180,7 @@ pub(super) fn update_fatigue(
         ps.last_sprint_time = input.server_time;
         ps.fatigue = (f64::from(ps.fatigue) - step(SPRINT_FATIGUE)) as f32;
         if ps.fatigue < WINDED_FATIGUE {
-            push_event(events, EV_UO_FATIGUE_LAST_SOUND);
+            events.push(PmEvent::plain(EV_UO_FATIGUE_LAST_SOUND));
             ps.winded = true;
         }
         if ps.fatigue < 0.0 {
@@ -220,7 +207,7 @@ fn fatigue_sound(ps: &mut PlayerState, server_time: i32, events: &mut Vec<PmEven
             ps.fatigue_sound_time = 0;
         }
     } else if stale {
-        push_event(events, EV_UO_FATIGUE_LAST_SOUND);
+        events.push(PmEvent::plain(EV_UO_FATIGUE_LAST_SOUND));
         ps.fatigue_sound_time = server_time;
     }
 }
