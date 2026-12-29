@@ -1407,9 +1407,13 @@ calls and constants:
   (`cg_nopredict`, `cg_synchronousClients`) the view comes off the newest
   cmd through `PM_UpdateViewAngles` instead. VERIFIED. vcod:
   `cod2_predict::interpolated`, drawn by `Cod2Session::snapshot_eye`.
-  Across a follow switch or a teleport vcod draws the newer playerstate as
-  is, as `Frame::eye` does. Retail's function tests neither (VERIFIED), so
-  a teleport's frames may lerp across the jump there. INFERRED.
+  The function tests no jump: by then `CG_SetNextSnap` (Mac 0x1dee08) has
+  copied the newer playerstate over `cg.snap`'s, so nothing lerps, on
+  another `clientNum` or `stats[5]` (ps+0x140), and under `pm_flags &
+  0xc00000` also on a flipped `eFlags` 2 or a `clientNum` the last snapshot
+  had no entity for. VERIFIED (the tests 0x1def36, 0x1def5d, 0x1df626,
+  0x1df477..0x1df646, the copies 0x1def80, 0x1df49b). vcod:
+  `Frame::older_ps`, without the last of them.
 
 vcod (`crates/client/src/play/cod2_predict.rs`):
 
