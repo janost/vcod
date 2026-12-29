@@ -5,7 +5,9 @@ use super::fixture::{
     write_fixture_file,
 };
 use super::*;
+use vcod_common::collision::CollisionWorld;
 use vcod_common::net::msg::{EsField, PsField};
+use vcod_common::patch::{Arith, TraceBuild};
 
 /// Two frames down, six up at the probe's 60 Hz: what fires cleanly on retail.
 /// The gap is raised to clear a longer `fireTime`, so a tap edge never races
@@ -943,7 +945,9 @@ impl HitProbe {
         match vcod_common::bsp::parse(&data) {
             Ok(bsp) => {
                 let statics = vcod_common::props::static_models(fs, &bsp.entities);
-                let world = vcod_common::collision::CollisionWorld::with_statics(&bsp, &statics);
+                let p = vcod_common::net::protocol::install_protocol(fs);
+                let build = TraceBuild::server(Arith::for_protocol(p));
+                let world = CollisionWorld::with_statics(&bsp, &statics, build);
                 println!(
                     "HIT: {path} loaded, {} brushes and {} tris for the line-of-sight trace",
                     world.brushes.len(),

@@ -11,6 +11,7 @@ use crate::fguard;
 use crate::collision::{CollisionWorld, StaticModels};
 use crate::mapworld;
 use crate::mapworld::MapWorld;
+use crate::patch::{Arith, TraceBuild};
 use glam::Vec3;
 use std::sync::Arc;
 
@@ -680,6 +681,9 @@ pub struct StaticLighting {
     collision: Option<Arc<CollisionWorld>>,
 }
 
+/// 1.1d's arithmetic at every install.
+const LIGHT_BUILD: TraceBuild = TraceBuild::server(Arith::Kept);
+
 impl StaticLighting {
     pub fn new(bsp: &MapWorld) -> Self {
         let world = Self::collision_for(bsp).expect("a map within its collision budget");
@@ -693,7 +697,7 @@ impl StaticLighting {
         if bsp.light_indices.is_empty() {
             return Ok(None);
         }
-        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]))?;
+        let world = CollisionWorld::try_with_statics(bsp, &StaticModels::loose(&[]), LIGHT_BUILD)?;
         Ok(Some(Arc::new(world)))
     }
 
@@ -1368,6 +1372,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let k = sun_keep(
@@ -1428,6 +1433,7 @@ mod tests {
             let world = CollisionWorld::with_statics(
                 &bsp,
                 &crate::props::static_models(&fs, &bsp.entities),
+                LIGHT_BUILD,
             );
             let reach = world_reach(&bsp);
             let (lit, shadowed) = split_by_sun(

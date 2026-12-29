@@ -792,7 +792,7 @@ mod tests {
         sv.set_protocol(&PROTOCOL_V22);
         let path = fs.resolve_map("mp_carentan").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(World::try_from_bsp(&bsp, Some(&*fs), &PROTOCOL_V22).unwrap());
         sv.load_scripts(fs).expect("load the scripts");
         assert_eq!(sv.core.argv1, "mp_carentan_tdm.cfg");
         assert_eq!(sv.level_cvar("vc_cfg"), None, "the level's init ran first");
@@ -852,7 +852,7 @@ mod tests {
         sv.set_protocol(&PROTOCOL_V22);
         let path = fs.resolve_map("mp_carentan").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(World::try_from_bsp(&bsp, Some(&*fs), &PROTOCOL_V22).unwrap());
         sv.game.rotation.uo = words;
         sv.load_scripts(fs).expect("load the scripts");
         sv.tick(now);

@@ -10,6 +10,7 @@ use vcod_common::mapworld;
 use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
+use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::{
     bsp::{self, EntityBlock},
     collision::CollisionWorld,
@@ -226,21 +227,22 @@ fn link_bounds(
 }
 
 impl World {
-    /// [`Self::try_from_bsp`] for a map known to be in its budget: panics
-    /// past it.
+    /// [`Self::try_from_bsp`] as 1.1d's server, for a map known to be in its
+    /// budget: panics past it.
     pub fn from_bsp(
         b: &mapworld::MapWorld,
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
     ) -> Self {
-        Self::try_from_bsp(b, fs).expect("a map within its collision budget")
+        Self::try_from_bsp(b, fs, crate::defs::V1.proto).expect("a map within its collision budget")
     }
 
-    /// `b` as the level clips it, refused when its collision takes too much work to build
+    /// `b` as `p`'s level clips it, refused when its collision takes too much work to build
     /// ([`CollisionWorld::try_with_statics`]). `fs` is the mounted paks for the static
     /// props, which retail collides against; `None` is the bare world.
     pub fn try_from_bsp(
         b: &mapworld::MapWorld,
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
+        p: &Cod1Wire,
     ) -> anyhow::Result<Self> {
         let placed = fs.map(|fs| vcod_common::props::Placed::load(fs, &b.entities));
         let (props, unclipped) = (placed.as_ref()).map_or_else(Default::default, |p| {
@@ -250,7 +252,11 @@ impl World {
             let area = AreaTree::for_map_with(b, &p.area_bounds());
             (Arc::new(LevelMap::of(b)), area)
         });
-        let mut collision = CollisionWorld::try_with_statics(b, &props)?;
+        let mut collision = CollisionWorld::try_with_statics(
+            b,
+            &props,
+            TraceBuild::server(Arith::for_protocol(p)),
+        )?;
         collision.set_unclipped(&unclipped);
         let spawn = bsp::find_spawn(&b.entities)
             // No spawn class in the ents: hover above the origin.

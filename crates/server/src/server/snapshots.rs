@@ -830,7 +830,7 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         sv.set_protocol(&PROTOCOL_V6);
         sv.load_world(World {
-            collision: test_world(&[]),
+            collision: test_world(&[]).under(vcod_common::patch::Arith::Stored),
             vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 64.0], 0.0),
             spawn_points: Vec::new(),

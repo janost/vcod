@@ -293,13 +293,13 @@ fn a_frame_that_moved_under_half_its_velocity_takes_the_move_as_velocity() {
 /// cod15-movement.md 7 and 8): 3.0888 from these heights, 4.0068 from the rest.
 #[test]
 fn a_fall_from_rest_ties_the_tail_by_the_start_height() {
-    let world = crate::collision::synthetic_world(
-        &[("textures/test/solid", crate::collision::CONTENTS_SOLID, 0)],
-        &[(0, [-64.0, -64.0, -1100.0], [64.0, 64.0, -1000.0])],
-    );
-    let w = MoveWorld::bare(&world);
     let end_as = |z: f32, rules: MoveRules, arith: crate::patch::Arith| {
-        world.set_arith(arith);
+        let world = crate::collision::synthetic_world(
+            &[("textures/test/solid", crate::collision::CONTENTS_SOLID, 0)],
+            &[(0, [-64.0, -64.0, -1100.0], [64.0, 64.0, -1000.0])],
+        )
+        .under(arith);
+        let w = MoveWorld::bare(&world);
         let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, z), 0.0);
         ps.rules = rules;
         pmove(&mut ps, &PmInput::default(), &w, 0.066, &[]);

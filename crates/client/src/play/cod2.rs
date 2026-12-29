@@ -1997,14 +1997,11 @@ impl Cod2Session {
     }
 }
 
-/// With the server's stored floats (play::cod2_predict).
 pub fn prediction_world(
     w: &vcod_common::mapworld::MapWorld,
     clip: Arc<vcod_cod2::collision::ClipMap>,
 ) -> CollisionWorld {
-    let cw = vcod_cod2::collision::collision_world(w, clip, &StaticModels::default());
-    cw.set_arith(vcod_common::patch::Arith::Stored);
-    cw
+    vcod_cod2::collision::collision_world(w, clip, &StaticModels::default())
 }
 
 /// What Enter on the `messagemode` / `messagemode2` field sends (`Con_ChatModePublic_f`,

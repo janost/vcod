@@ -1585,7 +1585,8 @@ mod tests {
             collision: test_world(&[(
                 glam::Vec3::new(-4000.0, -4000.0, -64.0),
                 glam::Vec3::new(4000.0, 4000.0, 0.0),
-            )]),
+            )])
+            .under(vcod_common::patch::Arith::Stored),
             vis: vcod_common::bsp::Visibility::none(),
             spawn: ([0.0, 0.0, 0.125], 0.0),
             spawn_points: Vec::new(),
@@ -1644,7 +1645,8 @@ mod tests {
                 collision: test_world(&[(
                     glam::Vec3::new(-2000.0, -2000.0, -64.0),
                     glam::Vec3::new(2000.0, 2000.0, 0.0),
-                )]),
+                )])
+                .under(vcod_common::patch::Arith::for_protocol(p)),
                 vis: vcod_common::bsp::Visibility::none(),
                 spawn: ([0.0, 0.0, 0.125], 0.0),
                 spawn_points: Vec::new(),

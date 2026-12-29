@@ -457,11 +457,10 @@ fn client_world(
     bsp: &MapWorld,
     placed: &props::Placed,
 ) -> Result<collision::CollisionWorld> {
-    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models())?;
     // Predict as the retail Windows client does, not as the server, and as
     // the install's own exe (UO's builds some patches otherwise).
-    world.set_arith(vcod_common::patch::Arith::for_client());
-    world.set_uo_client(net::protocol::install_protocol(fs).is_uo());
+    let build = vcod_common::patch::TraceBuild::client(net::protocol::install_protocol(fs));
+    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models(), build)?;
     // A brush model clips only through its snapshot entity
     // (`pmove::movers::SnapshotMovers::place`), as retail's cgame meets it.
     for model in 1..world.model_count() {

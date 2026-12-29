@@ -881,6 +881,7 @@ mod tests {
     #[test]
     fn mp_pavlov_props_stop_shots_and_not_moves() {
         use crate::collision::CollisionWorld;
+        use crate::patch::{Arith, TraceBuild};
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
@@ -888,7 +889,7 @@ mod tests {
         let statics = static_models(&fs, &bsp.entities);
         assert!(statics.placed.len() > 50, "{}", statics.placed.len());
         let bare = CollisionWorld::build(&bsp, &[]);
-        let world = CollisionWorld::with_statics(&bsp, &statics);
+        let world = CollisionWorld::with_statics(&bsp, &statics, TraceBuild::server(Arith::Kept));
         let blocked = placements(&bsp.entities).iter().any(|p| {
             let (top, bottom) = (p.origin + Vec3::Z * 200.0, p.origin - Vec3::Z * 10.0);
             let with = world.shot_trace(top, bottom);
