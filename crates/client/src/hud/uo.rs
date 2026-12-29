@@ -170,7 +170,6 @@ pub const HINTS: HintLayout = HintLayout {
         "hintFriendly",
     ],
     weapons: 128,
-    health: 8,
 };
 
 /// A friendly vehicle seen this frame (`CG_PLAYER_COMPASS_TANKS`,

@@ -146,7 +146,9 @@ impl Cod2Input {
                     && self.keys.may_cycle(b.cycle_delay_ms)
                 {
                     let forward = action == Action::NextWeapon;
-                    self.select(b.held.cycled(self.keys.selected, forward, false));
+                    if let Some(w) = b.held.cycled(self.keys.selected, forward, false) {
+                        self.select(w);
+                    }
                 }
             }
             Action::Slot(n) => {

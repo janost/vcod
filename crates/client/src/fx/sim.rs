@@ -3075,6 +3075,18 @@ impl FxSystem {
         self.cod2_tracers.retain(|t| now < t.end);
     }
 
+    /// `FX_WarpTime` (CoD2's Mac 0xaaee8): the effects run on from `from` to `to`, 200 ms a step
+    /// at most.
+    pub fn warp(&mut self, fs: &dyn AssetSource, from: f64, to: f64) {
+        let mut now = from;
+        while now < to {
+            let dt = (to - now).min(0.2);
+            now += dt;
+            self.step(dt as f32, now, None);
+            self.spawn_chained(fs, now);
+        }
+    }
+
     /// This frame's `Emitter` debris models.
     pub fn models(&self, now: f64) -> Vec<FxModel> {
         self.particles
