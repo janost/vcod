@@ -413,10 +413,15 @@ event path.
   later, `eventSequence` at 0x88). INFERRED, from that compare and
   `cod11-hud-protocol.md`'s note that the follow arm (`0x3002fc6c`) tests no
   `clientNum` first: at the 58000 switch (19 to 0) retail plays nothing.
+- That compare never sees two players' rings. INFERRED, from 11.3's copy
+  (`0x300300c0`): `CG_SetNextSnap` has put the new playerstate over
+  `cg.snap`'s by then, so the function is handed the same ring twice and a new
+  followed player, a respawn, a restart or a teleport of the view's body plays
+  nothing of the ring it comes with. VERIFIED (pictures, retail 1.1 and UO): a
+  spectator who changes to a man who fired 8 s before sees no flash.
 - VERIFIED, `crates/common/src/net/events.rs` (`EventTracker`, the
-  playerstate arm, `ps_slot_plays`): vcod takes that compare, so the replay
-  plays no `EV_NONE` at the switch and a switch onto a lower sequence
-  replays none of the new player's old events.
+  playerstate arm, `ps_slot_plays`): vcod takes that compare while
+  `ViewOwner::starts_over` says the view is the same man's in the same life.
 - VERIFIED, the capture: the playerstate `eventSequence` wraps on the wire.
   `mp_carentan-dm-slope-8ms-sprint-uo.txt` (UO 1.51b, six events a
   snapshot) reads 246, 252, then 2 and 8 at msg 334 and again at msg 596;
@@ -538,7 +543,7 @@ one step per snapshot.
   playerstate, also when that client's entity was not valid or its `eFlags`
   bit 0x8, the teleport bit, differs from its last state's.
 
-No distance is compared. vcod: `play::view::cg_snap_ps`. It takes the
+No distance is compared. vcod: `net::snapshot::ViewOwner`. It takes the
 restart off a flip of `SNAPFLAG_SERVERCOUNT` between the two snapshots, as
 the `n` command and the flip come from the same `SV_MapRestart_f`
 (`cod11-map-cycle.md` 4).

@@ -415,9 +415,6 @@ mod tests {
                 stance.contains(&EV_STANCE_FORCE_CROUCH),
                 "{tag}: {stance:?}"
             );
-            if tag == "follow-stance" {
-                assert!(stance.contains(&EV_STANCE_FORCE_STAND), "{tag}: {stance:?}");
-            }
         }
     }
 

@@ -6,7 +6,7 @@ use std::collections::HashMap;
 use crate::net::flags::{EF_CORPSE_FRESH, EF_TELEPORT_BIT, ET_CORPSE, ET_GENERAL, ET_MISSILE};
 use crate::net::msg::{EntityState, EsField, PsField};
 use crate::net::protocol::Cod1Wire;
-use crate::net::snapshot::Snapshot;
+use crate::net::snapshot::{Snapshot, ViewOwner};
 
 /// `ET_EVENTS`: an event entity's `eType` minus this is its event. 12 on CoD 1.1 MP, not Q3's 13;
 /// 16 on United Offensive ([`Cod1Wire::et_events`]).
@@ -136,8 +136,8 @@ pub struct EventTracker {
     /// Fired event entities: number to (eType, eventParm), so a reused slot
     /// with new content refires and a lingering entity does not.
     fired: HashMap<u32, (i32, i32)>,
-    /// The playerstate's `eventSequence` and `events[]` at the last drain.
-    ps_prev: Option<(i32, [i32; 4])>,
+    /// The playerstate's owner, `eventSequence` and `events[]` at the last drain.
+    ps_prev: Option<(ViewOwner, i32, [i32; 4])>,
     last_message: Option<u32>,
 }
 
@@ -160,8 +160,7 @@ fn replays_on_reset(etype: i32, eflags: i32) -> bool {
 }
 
 /// The ring half of `CG_TransitionPlayerState` (cgame 1.1 0x30028be0, 1.5 0x30029f50, UO
-/// 0x30034ec0), on the raw 8-bit values, so a follow switch onto a lower sequence plays nothing old
-/// (cod11-spectator-follow.md 11.1).
+/// 0x30034ec0), on the raw 8-bit values (cod11-spectator-follow.md 11.1).
 fn ps_slot_plays(i: i32, prev: i32, event: i32, old_event: i32) -> bool {
     i >= prev || (i > prev - EVENT_RING && event != old_event)
 }
@@ -187,7 +186,7 @@ impl EventTracker {
 
     /// The playerstate ring's `eventSequence` at the last drain.
     pub fn ps_sequence(&self) -> Option<i32> {
-        self.ps_prev.map(|(seq, _)| seq)
+        self.ps_prev.map(|(_, seq, _)| seq)
     }
 
     /// [`Self::drain`], each playerstate-ring event with the 8-bit sequence
@@ -230,10 +229,14 @@ impl EventTracker {
         self.seq.retain(|n, _| snap.entities.contains_key(n));
         self.fired.retain(|n, _| snap.entities.contains_key(n));
 
-        // playerState ring; entity_num u32::MAX marks the view.
+        // playerState ring; entity_num u32::MAX marks the view. One that starts over plays nothing
+        // of the ring it comes with (cod11-spectator-follow.md 11.1).
+        let owner = ViewOwner::of(p, snap);
         let cur = snap.ps.get(p, PsField::EventSequence);
         let events = PsField::EVENTS.map(|f| snap.ps.get(p, f));
-        if let Some((prev, old)) = self.ps_prev.replace((cur, events)) {
+        if let Some((was, prev, old)) = self.ps_prev.replace((owner, cur, events))
+            && !owner.starts_over(was)
+        {
             for i in (cur - EVENT_RING)..cur {
                 let slot = (i & 3) as usize;
                 if !ps_slot_plays(i, prev, events[slot], old[slot]) {
@@ -632,7 +635,7 @@ mod tests {
     /// The retail 1.1d follow capture's switch from sequence 19 to a lower one
     /// (cod11-spectator-follow.md 11.1), with shots left in the new ring.
     #[test]
-    fn a_switch_onto_a_lower_sequence_plays_nothing_old() {
+    fn a_new_life_or_player_brings_a_ring_that_plays_nothing() {
         let p = &PROTOCOL_V1;
         let mut t = EventTracker::new();
         let fi = |n| PlayerState::field_index(p, n).unwrap();
@@ -661,6 +664,20 @@ mod tests {
             evs.iter().map(|(s, e)| (*s, e.event)).collect::<Vec<_>>(),
             [(Some(255), 152)]
         );
+
+        // A ring that is ahead, off another player or another life.
+        for (msg, seq, client, spawns, plays, case) in [
+            (5, 40, 3, 0, 0, "a new followed player"),
+            (6, 41, 3, 0, 1, "his next shot"),
+            (7, 44, 3, 1, 0, "his respawn"),
+            (8, 45, 3, 1, 1, "a shot of the new life"),
+        ] {
+            let mut s = snap(p, msg, 1150 + msg as i32 * 50, vec![]);
+            ring(&mut s, seq, [159; 4]);
+            s.ps.fields[fi("clientNum")] = client;
+            s.ps.arrays.stats[5] = spawns;
+            assert_eq!(t.drain(&s, p).len(), plays, "{case}");
+        }
     }
 
     #[test]

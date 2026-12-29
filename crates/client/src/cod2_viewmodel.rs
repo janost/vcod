@@ -337,12 +337,15 @@ struct Rigs {
     built: HashMap<RigKey, Option<Arc<Rig>>>,
 }
 
-/// The loaded rigs and the drawn one's pose and clock.
+/// The loaded rigs, the drawn one's pose and every weapon's clock.
 #[derive(Default)]
 pub struct Cod2View {
     rigs: PakCache<Rigs>,
-    /// The drawn rig's key, its pose and its clock.
-    current: Option<(RigKey, skeleton::PoseBuffer, ViewAnim, AdsBlend)>,
+    /// The drawn rig's key and its pose.
+    current: Option<(RigKey, skeleton::PoseBuffer)>,
+    /// By CS 7 index, for the level: `cg_weapons`' own tree and last `weapAnim` (`weaponInfo_s`
+    /// +0xa0), which a respawn and a new followed client leave.
+    anims: HashMap<i32, (ViewAnim, AdsBlend)>,
     last_ms: Option<i32>,
     /// The drawn rig's tags as the last frame posed them.
     tags: Option<ViewTags>,
@@ -371,7 +374,7 @@ impl Cod2View {
     /// The drawn view weapon's name.
     #[cfg(test)]
     pub(crate) fn drawn(&self) -> Option<&str> {
-        self.current.as_ref().map(|((w, _), ..)| w.as_str())
+        self.current.as_ref().map(|((w, _), _)| w.as_str())
     }
 
     /// Rigs loaded so far, misses included.
@@ -399,6 +402,7 @@ impl Cod2View {
         weapons: &LevelWeapons,
         fs: &dyn AssetSource,
     ) -> Vec<Arc<model::Model>> {
+        self.anims.clear();
         let parts = &mut self.rigs.of(fs).parts;
         for (_, w) in weapons
             .iter()
@@ -472,15 +476,16 @@ impl Cod2View {
         let held = weapons.get(weapon)?;
         let rig = self.rig(fs, &key, &held.def)?;
         let mut models = None;
-        if self.current.as_ref().is_none_or(|(k, ..)| *k != key) {
+        if self.current.as_ref().is_none_or(|(k, _)| *k != key) {
             let mut p = skeleton::PoseBuffer::new(&rig.skeleton);
             // Seeded with idle, so a first clip keying few bones holds arms.
             let (c, b) = rig.clip(node::IDLE).expect("a rig holds idle");
             p.apply(c, b, 0.0);
-            self.current = Some((key, p, ViewAnim::default(), AdsBlend::default()));
+            self.current = Some((key, p));
             models = Some(rig.models.clone());
         }
-        let (_, pose_buf, anim, ads) = self.current.as_mut().expect("set above");
+        let (_, pose_buf) = self.current.as_mut().expect("set above");
+        let (anim, ads) = self.anims.entry(weapon).or_default();
         let clip_empty = ps.raw.ammoclip.get(held.params.clip_index) == Some(&0);
         let from = anim.step(
             &rig,
@@ -821,11 +826,25 @@ mod tests {
         let peak = turns.iter().copied().fold(0.0, f32::max);
         assert!(peak > 10.0, "the melee turned the view {peak} degrees");
         assert!(turns[0] < 2.0 && turns[99] == 0.0, "{turns:?}");
-        // No weapon, no tags.
-        ps_frame(&cs, 0, 0, 2300, |f| {
-            assert!(view.frame(f, &weapons, &fs, true).is_none());
-        });
-        assert_eq!(view.tags(), None);
+        // The gun keeps the last shot it played over a stretch without one, as free flight between
+        // two followed players is.
+        let mut sounds = |weapon: i32, weap_anim: i32, from: i32| {
+            let mut heard = 0;
+            for t in (from..from + 200).step_by(10) {
+                ps_frame(&cs, weapon, weap_anim, t, |f| {
+                    let drawn = view.frame(f, &weapons, &fs, true);
+                    assert_eq!(drawn.is_some(), weapon != 0);
+                });
+                assert_eq!(view.tags().is_some(), weapon != 0);
+                heard += view.take_sounds().len();
+            }
+            heard
+        };
+        let shot = 2 | weapon::ANIM_TOGGLEBIT;
+        assert_eq!(sounds(2, shot, 2300), 1, "his shot");
+        assert_eq!(sounds(0, 0, 2500), 0, "no weapon, no tags");
+        assert_eq!(sounds(2, shot, 2700), 0, "the same shot, followed again");
+        assert_eq!(sounds(2, 2, 2900), 1, "his next shot");
     }
 
     /// A reload's clip is stretched over `reloadTime`.
