@@ -254,11 +254,16 @@ impl Cod2Session {
     /// first [`Self::fly`], over the search path the map loads from. Blocks for at most `timeout`
     /// until the gamestate.
     pub fn connect(addr: &str, opts: &ConnectOpts, timeout: Duration) -> anyhow::Result<Self> {
-        Self::connect_with(addr, opts, timeout, None, None)
+        Self::connect_with(addr, opts, timeout, Fetched::default(), None, None)
     }
 
-    /// [`Self::connect`] on a thread of its own.
-    pub fn connect_in_background(addr: &str, opts: ConnectOpts, timeout: Duration) -> Connecting {
+    /// [`Self::connect`] on a thread of its own; `got` is [`Self::take_rejoin`]'s.
+    pub fn connect_in_background(
+        addr: &str,
+        opts: ConnectOpts,
+        timeout: Duration,
+        got: Fetched,
+    ) -> Connecting {
         let handoff = Arc::new(std::sync::Mutex::new(Handoff::Running));
         let cancel = Arc::new(AtomicBool::new(false));
         let a = addr.to_string();
@@ -272,7 +277,7 @@ impl Cod2Session {
             if clock.is_some() {
                 crate::harness::sim::install(clock);
             }
-            let r = Self::connect_with(&a, &opts, timeout, Some(shown), Some(&flag));
+            let r = Self::connect_with(&a, &opts, timeout, got, Some(shown), Some(&flag));
             let Ok(mut slot) = slot.lock() else {
                 return;
             };
@@ -296,6 +301,25 @@ impl Cod2Session {
         addr: &str,
         opts: &ConnectOpts,
         timeout: Duration,
+        mut got: Fetched,
+        progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
+        cancel: Option<&AtomicBool>,
+    ) -> anyhow::Result<Self> {
+        loop {
+            let mut s = Self::connect_once(addr, opts, timeout, got, progress.clone(), cancel)?;
+            match s.take_rejoin() {
+                Some(again) => got = again,
+                None => return Ok(s),
+            }
+        }
+    }
+
+    /// One handshake, to a session settled or due a rejoin.
+    fn connect_once(
+        addr: &str,
+        opts: &ConnectOpts,
+        timeout: Duration,
+        got: Fetched,
         progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
         cancel: Option<&AtomicBool>,
     ) -> anyhow::Result<Self> {
@@ -333,6 +357,7 @@ impl Cod2Session {
         let mut s = Cod2Session::new(Some(sock), Client::new(qport, challenge));
         s.opts = opts.clone();
         s.progress = progress;
+        s.got = got;
         // `timeout` counts from the last packet. Past the first gamestate only
         // `cl_timeout` gives up: a download takes as long as it takes.
         while !s.settled() {
@@ -360,6 +385,17 @@ impl Cod2Session {
         s.loaded_map = s.map_name().unwrap_or_default().to_string();
         Ok(s)
     }
+}
+
+/// What one join downloaded, over its rejoins.
+#[derive(Debug, Default)]
+pub struct Fetched {
+    /// What the join may still download.
+    pub(super) budget: DownloadBudget,
+    /// The files that landed, for the search path.
+    pub(super) paths: Vec<PathBuf>,
+    /// Their checksums, which count as held from then on.
+    pub(super) sums: Vec<i32>,
 }
 
 /// The CD key a `getchallenge` goes out beside, and the server it asks.
@@ -525,7 +561,7 @@ mod tests {
     }
 
     fn join(addr: &str) -> Connecting {
-        Cod2Session::connect_in_background(addr, ConnectOpts::default(), LONG)
+        Cod2Session::connect_in_background(addr, ConnectOpts::default(), LONG, Fetched::default())
     }
 
     /// Whether the connect's thread ends within `wait`.
@@ -607,7 +643,12 @@ mod tests {
     fn a_connect_waits_while_the_server_still_sends() {
         let (server, addr) = silent();
         let wait = Duration::from_secs(1);
-        let c = Cod2Session::connect_in_background(&addr, ConnectOpts::default(), wait);
+        let c = Cod2Session::connect_in_background(
+            &addr,
+            ConnectOpts::default(),
+            wait,
+            Fetched::default(),
+        );
         let from = packet(&server, "getchallenge");
         let answer = |p: &[u8]| server.send_to(p, from).unwrap();
         answer(&oob::packet("challengeResponse 9"));
