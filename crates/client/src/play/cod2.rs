@@ -2760,6 +2760,20 @@ pub(crate) mod tests {
         assert_eq!(gamestates, 1, "a new join's own, none after a `donedl`");
     }
 
+    /// The same mid-game: the front end joins the server again.
+    #[test]
+    fn a_disconnected_download_in_a_game_reconnects() {
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);
+        let mut s = session(None);
+        s.left = true;
+        let client = crate::cod2_client::Cod2Client::new(None);
+        app.session = crate::session::Session::Cod2(Box::new(client));
+        app.session.cod2_mut().unwrap().session = Some(Box::new(s));
+        app.connect_addr = Some("127.0.0.1:1".into());
+        app.cod2_level().unwrap();
+        assert!(app.session.busy(), "no new connect");
+    }
+
     #[test]
     fn a_poll_reads_a_bounded_number_of_datagrams() {
         let sock = UdpSocket::bind("127.0.0.1:0").unwrap();
