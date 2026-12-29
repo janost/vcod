@@ -1061,10 +1061,9 @@ mod tests {
     /// cod4-combat.md 6.1; none plays, so every item ties.
     #[test]
     fn a_full_dropped_weapons_list_frees_one_for_the_new_item() {
-        let Some(mut rt) = crate::game::cod4::boot::booted_for_test() else {
-            return;
-        };
-        rt.with_host(|host, cx| {
+        let mut vm = vcod_gsc::Vm::new();
+        vm.with_cx(|cx| {
+            let host = &mut crate::game::builtins::cod4::tests::cod4_host(cx).0;
             host.cvars.set("g_maxDroppedWeapons", "2");
             let a = item(host, cx, 0.0);
             hold_dropped(host, cx, a, None);

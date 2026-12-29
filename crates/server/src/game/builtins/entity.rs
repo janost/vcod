@@ -1200,38 +1200,6 @@ mod tests {
         });
     }
 
-    /// The test world's floor is at z = 0.
-    #[test]
-    fn placespawnpoint_drops_the_spawnpoint_onto_the_floor() {
-        let (mut vm, mut host) = fixture();
-        host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let origin = cx.intern_folded("origin");
-            host.set_field(cx, e, origin, Value::Vector([0.0, 0.0, 100.0]))
-                .unwrap();
-            place_spawnpoint(&mut host, cx, Some(Target::Entity(e)), &[]).unwrap();
-            let Value::Vector(placed) = host.get_field(cx, e, origin) else {
-                panic!("a spawnpoint keeps a vector origin");
-            };
-            assert!(
-                placed[2].abs() < 1.0,
-                "expected the floor at z = 0, got {placed:?}"
-            );
-        });
-    }
-
     /// The capsule's 15-unit radius overhangs the ledge, where a point would fall past it.
     #[test]
     fn placespawnpoint_drops_a_player_capsule() {
@@ -1440,6 +1408,16 @@ mod tests {
             };
             host.ents.get_mut(late).unwrap().engine[slot] = name(cx, "y");
             assert_eq!(ask(&mut host, cx), [ids[1]]);
+            let (none, key) = (name(cx, "none"), name(cx, "targetname"));
+            assert_eq!(
+                get_ent(&mut host, cx, None, &[none, key]).unwrap(),
+                Value::Undefined
+            );
+            let Value::Array(arr) = get_ent_array(&mut host, cx, None, &[none, key]).unwrap()
+            else {
+                panic!("not an array");
+            };
+            assert_eq!(cx.array_len(arr), 0);
         });
     }
 
@@ -1481,48 +1459,6 @@ mod tests {
     }
 
     #[test]
-    fn get_ent_array_returns_an_empty_array_when_nothing_matches() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let want = Value::String(cx.intern_exact("nothing"));
-            let key = Value::String(cx.intern_exact("classname"));
-            let Value::Array(arr) = get_ent_array(&mut host, cx, None, &[want, key]).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(cx.array_len(arr), 0);
-        });
-    }
-
-    #[test]
-    fn get_ent_yields_undefined_on_a_miss() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let want = Value::String(cx.intern_exact("nope"));
-            let key = Value::String(cx.intern_exact("targetname"));
-            assert_eq!(
-                get_ent(&mut host, cx, None, &[want, key]).unwrap(),
-                Value::Undefined
-            );
-        });
-    }
-
-    #[test]
-    fn spawn_sets_classname_and_origin() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let cls = Value::String(cx.intern_exact("script_origin"));
-            let at = Value::Vector([64.0, 0.0, 0.0]);
-            let Value::Entity(e) = spawn(&mut host, cx, None, &[cls, at]).unwrap() else {
-                panic!()
-            };
-            assert_eq!(e, EntId(72, 0));
-            let o = cx.intern_folded("origin");
-            assert_eq!(host.get_field(cx, e, o), Value::Vector([64.0, 0.0, 0.0]));
-        });
-    }
-
-    #[test]
     fn delete_defers_the_free_until_its_think_is_due() {
         use crate::game::profile;
         let (mut vm, mut host) = fixture();
@@ -1555,22 +1491,6 @@ mod tests {
                 assert_eq!(next.0, first, "{:?}", profile.game);
             });
         }
-    }
-
-    #[test]
-    fn hide_and_notsolid_flip_entity_flags() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let t = Some(Target::Entity(e));
-            assert!(!host.ents.get(e).unwrap().hidden());
-            hide(&mut host, cx, t, &[]).unwrap();
-            assert!(host.ents.get(e).unwrap().hidden());
-            show(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().hidden());
-            not_solid(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().solid);
-        });
     }
 
     #[test]

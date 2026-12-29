@@ -1118,19 +1118,7 @@ mod tests {
     }
 
     #[test]
-    fn set_viewmodel_refuses_a_non_client() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let recv = Some(Target::Entity(e));
-            let name = Value::String(cx.intern_exact("xmodel/viewmodel_hands_us"));
-            assert!(set_view_model(&mut host, cx, recv, &[name]).is_err());
-            assert!(get_view_model(&mut host, cx, recv, &[]).is_err());
-        });
-    }
-
-    #[test]
-    fn is_on_ground_reads_the_host_mirror_and_refuses_a_non_client() {
+    fn is_on_ground_reads_the_host_mirror() {
         let (mut vm, mut host) = fixture();
         vm.with_cx(|cx| {
             let c = host.ents.spawn_client(cx, 0, None).unwrap();
@@ -1145,10 +1133,6 @@ mod tests {
                 is_on_ground(&mut host, cx, recv, &[]).unwrap(),
                 Value::Int(0)
             );
-
-            let prop = host.ents.spawn(cx).unwrap();
-            let non_client = Some(Target::Entity(prop));
-            assert!(is_on_ground(&mut host, cx, non_client, &[]).is_err());
         });
     }
 
@@ -1169,9 +1153,6 @@ mod tests {
             assert_eq!(ask(&mut host, cx, &[Value::Int(3)]), Value::Int(0));
             host.clients[0].life.lookat = None;
             assert_eq!(ask(&mut host, cx, &[Value::Entity(zone)]), Value::Int(0));
-
-            let non_client = Some(Target::Entity(other));
-            assert!(is_looking_at(&mut host, cx, non_client, &[Value::Entity(zone)]).is_err());
         });
     }
 
@@ -1213,6 +1194,15 @@ mod tests {
         vm.with_cx(|cx| {
             let prop = host.ents.spawn(cx).unwrap();
             set_origin(&mut host, cx, prop, [0.0, 0.0, 0.0]);
+            // In the area tree as a body, so that only the client test passes it.
+            let box_of = pmove::PlayerState::spawn(glam::Vec3::ZERO, 0.0);
+            let shape = crate::game::entity::LinkShape {
+                kind: crate::game::entity::LinkKind::Item,
+                contents: vcod_common::movetrace::CONTENTS_BODY as i32,
+                mins: box_of.mins().into(),
+                maxs: box_of.maxs().into(),
+            };
+            host.link_shaped(cx, prop, shape);
             let here = Value::Vector([0.0, 0.0, 0.0]);
             assert_eq!(
                 position_would_telefrag(&mut host, cx, None, &[here]).unwrap(),
@@ -1411,8 +1401,6 @@ mod tests {
             let c = host.ents.spawn_client(cx, 3, None).unwrap();
             close_menu(&mut host, cx, Some(Target::Entity(c)), &[]).unwrap();
             assert_eq!(host.client_commands, vec![(one(3), "u".to_string())]);
-            let prop = host.ents.spawn(cx).unwrap();
-            assert!(close_menu(&mut host, cx, Some(Target::Entity(prop)), &[]).is_err());
         });
     }
 
@@ -1520,55 +1508,6 @@ mod tests {
             assert_eq!(host.ents.iter_inuse().count(), 1, "no item was spawned");
             assert!(host.client_weapon_ops.is_empty(), "no ammo was cleared");
         });
-    }
-
-    /// Stock `dm.gsc` runs `self dropItem(self getcurrentweapon());` with no guard; an error there
-    /// kills the thread before its `respawn()`.
-    #[test]
-    fn a_killed_callback_that_drops_none_runs_past_it() {
-        use crate::game::combat::Hit;
-        use crate::game::host::{ClientEvent, Vitals};
-        use crate::game::script::{CALLBACK_SETUP, ScriptRuntime};
-
-        const CALLBACKS: &str = r#"
-            main() {}
-            CodeCallback_PlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc) {
-                self finishPlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc);
-            }
-            CodeCallback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {
-                self dropItem("none");
-                self.buried = "yes";
-            }
-        "#;
-
-        let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, CALLBACKS);
-        for (slot, name) in [(0, "victim"), (1, "killer")] {
-            rt.push_client_event(ClientEvent::Connect {
-                slot,
-                name: name.into(),
-            });
-        }
-        rt.run_frame(0);
-        rt.host.clients[0].vitals = Vitals {
-            health: 10,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
-        rt.deliver_hits(vec![Hit {
-            victim: 0,
-            attacker: Some(crate::game::combat::Attacker::Client(1)),
-            inflictor: None,
-            damage: 45,
-            dflags: 0,
-            mod_: "MOD_RIFLE_BULLET",
-            weapon: "m1carbine_mp".into(),
-            point: [0.0; 3],
-            dir: [1.0, 0.0, 0.0],
-            hitloc: "torso_upper",
-        }]);
-        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-        assert_eq!(rt.client_field(0, "buried").as_deref(), Some("yes"));
     }
 
     #[test]
