@@ -1108,7 +1108,9 @@ VERIFIED (the decompilation), 1.1 and UO (uo cgame `0x3001edb0`): a drawn
 missile whose weapon has a `projTrailEffect` plays it once, on its
 `tag_origin` (syscalls `0xdf` and `0xe5`; UO `0xe3` and `0xe9`), and sets a
 flag in its centity (1.1 `+0x1f0`). The flag clears as an entity enters the
-snapshot. 1.1's and 1.5's multiplayer files name no trail. United
+snapshot.
+
+VERIFIED (the weapon files): 1.1's and 1.5's multiplayer files name no trail. United
 Offensive's bazooka, panzerfaust and panzerschreck do, and its flamethrower,
 whose shot is no missile. No grenade and no vehicle's gun has one.
 
