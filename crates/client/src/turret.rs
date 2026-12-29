@@ -7,10 +7,10 @@ use glam::Vec3;
 use vcod_common::fguard;
 pub use vcod_common::net::flags::EF_MOUNTED;
 use vcod_common::net::msg::EsField;
+use vcod_common::playerpose::turn_control;
 use vcod_common::pmove::aim::angle_subtract;
 pub use vcod_common::rng::MsvcRand;
 use vcod_common::skeleton::{PoseBuffer, Skeleton};
-use vcod_common::turretpose::angles_quat;
 
 use vcod_common::net::flags::EF_FIRING;
 pub use vcod_common::net::flags::ET_TURRET;
@@ -95,19 +95,17 @@ pub fn barrel(a: [f32; 3], b: [f32; 3], f: f32) -> [f32; 3] {
     std::array::from_fn(|i| crate::camera::lerp_angle(a[i], b[i], f))
 }
 
-/// `tag_aim` and `tag_aim_animated` turned by the barrel's pitch and yaw,
-/// `tag_flash` pitched by `angles2[2]`, each in the bone's own frame on top of
-/// the anim.
+/// `tag_aim` and `tag_aim_animated` turned by the barrel's pitch and yaw, `tag_flash` pitched by
+/// `angles2[2]` in place of what the gun's clip keys (cod11-turrets.md 14.2).
 pub fn apply_controller(pose: &mut PoseBuffer, skel: &Skeleton, barrel: [f32; 3]) {
-    let aim = angles_quat([barrel[0], barrel[1], 0.0]);
-    let flash = angles_quat([barrel[2], 0.0, 0.0]);
-    for (tag, q) in [
+    let aim = [barrel[0], barrel[1], 0.0];
+    for (tag, angles) in [
         ("tag_aim", aim),
         ("tag_aim_animated", aim),
-        ("tag_flash", flash),
+        ("tag_flash", [barrel[2], 0.0, 0.0]),
     ] {
         if let Some(bi) = skel.bone_index(tag) {
-            pose.set_local_rot(bi, pose.local_rot(bi) * q);
+            turn_control(pose, skel, bi, angles);
         }
     }
 }
@@ -492,8 +490,11 @@ mod tests {
         let (flash, _) = at(&bind, "tag_flash");
         let a2 = [20.0, -30.0, 0.0];
         let mut pose = PoseBuffer::new(&skel);
+        // its first frame keys `tag_flash` 3 units off, where no control leaves it
+        let fire = vcod_common::xanim::load(&fs, "standMG42gun_fire_foward").unwrap();
+        pose.apply(&fire, &skel.bind(&fire), 0.0);
         apply_controller(&mut pose, &skel, a2);
-        let turn = angles_quat(a2);
+        let turn = vcod_common::turretpose::angles_quat(a2);
         let (p, _) = at(&pose, "tag_player");
         assert!(p.abs_diff_eq(aim + turn * (player - aim), 1e-3), "{p:?}");
         // The gun's mesh rides tag_aim_animated, whose origin sits on tag_aim's
