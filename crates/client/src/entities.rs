@@ -1,4 +1,4 @@
-//! Snapshot entities to drawables, plus the per-entity legs/torso anim driver.
+//! CoD1's snapshot entities to drawables, plus the per-entity legs/torso anim driver.
 //! docs/research/clientstate-wire-format.md, docs/research/player-model-anim-system.md.
 
 use crate::camera;

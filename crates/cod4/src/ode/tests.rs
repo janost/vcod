@@ -1,3 +1,5 @@
+//! The ODE port's solver, joints and mass against retail's draws and closed forms.
+
 use super::body::{AUTO_DISABLE, AutoDisable};
 use super::joint::{Joint, Kind, ball::Ball};
 use super::math::IDENTITY;

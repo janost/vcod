@@ -1,3 +1,5 @@
+//! The pmove tests' shared rig; the tests sit in `tests/`, one file per seam.
+
 use super::*;
 use super::{
     angles::*, footsteps::*, frame::*, ground::*, jump::*, ladder::*, land::*, prone::*, slide::*,

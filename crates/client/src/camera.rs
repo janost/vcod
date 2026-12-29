@@ -1,3 +1,5 @@
+//! View and projection maths, the fields of view and the fly camera.
+
 use glam::{Mat4, Quat, Vec3};
 use vcod_common::fguard;
 

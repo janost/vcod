@@ -1,3 +1,5 @@
+//! The ragdoll's defs and its corpse slots on world 2.
+
 use super::*;
 
 const CFG: &str = "

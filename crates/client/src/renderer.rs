@@ -1,3 +1,6 @@
+//! [`Renderer`], its construction, the frame types and the shared formats; the passes and the
+//! rest of the renderer are in `renderer/`.
+
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
