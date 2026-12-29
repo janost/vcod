@@ -1497,18 +1497,7 @@ fn flags_reference(path: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::io::Write;
-
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &str)]) {
-        let f = std::fs::File::create(dir.join(file)).unwrap();
-        let mut z = zip::ZipWriter::new(f);
-        let opts = zip::write::SimpleFileOptions::default();
-        for (name, content) in entries {
-            z.start_file(*name, opts).unwrap();
-            z.write_all(content.as_bytes()).unwrap();
-        }
-        z.finish().unwrap();
-    }
+    use crate::testing::make_pk3;
 
     /// An install and a mod copied with other cases: found, searched, and a
     /// download for the server's spelling lands in the folder that is there.

@@ -892,6 +892,8 @@ pub struct Vm {
     /// them.
     max_vars: u64,
     max_string_bytes: usize,
+    /// Scratch a string is built in before it is interned.
+    text: String,
     /// The level's one warning at half of either ceiling is out.
     leak_warned: bool,
 }
@@ -957,6 +959,7 @@ impl Vm {
             deferred: Default::default(),
             max_vars: interp::MAX_VARIABLES,
             max_string_bytes: interp::MAX_STRING_BYTES,
+            text: String::new(),
             leak_warned: false,
         }
     }

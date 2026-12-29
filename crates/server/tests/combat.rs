@@ -4,7 +4,7 @@
 
 use crate::common;
 
-use common::Queues;
+use common::{Lobby, Queues};
 use std::cell::RefCell;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
@@ -21,6 +21,22 @@ fn cfg() -> vcod_server::ServerConfig {
     common::cfg(MAP, "dm")
 }
 
+const CARBINE: (&str, &str) = ("allies", "m1carbine_mp");
+
+/// The obituary's victim, attacker and parm in `snap`.
+fn obituary(snap: &vcod_common::net::snapshot::Snapshot) -> Option<(i32, i32, i32)> {
+    snap.entities
+        .values()
+        .find(|e| e.field_i32(&PROTOCOL_V1, "eType") == 12 + 201)
+        .map(|e| {
+            (
+                e.field_i32(&PROTOCOL_V1, "otherEntityNum"),
+                e.field_i32(&PROTOCOL_V1, "attackerEntityNum"),
+                e.field_i32(&PROTOCOL_V1, "eventParm"),
+            )
+        })
+}
+
 /// The retail hit capture's numbers (combat doc 8.4), then what dm's
 /// `Callback_PlayerKilled` leaves behind.
 #[test]
@@ -32,58 +48,33 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         return;
     };
     let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
-    let (mut sv, mut now) = common::Boot {
-        prep: Some(&common::pin_carentan_pair),
-        ..common::Boot::on(cfg())
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
+    let mut l = Lobby::pair(
+        common::Boot {
+            prep: Some(&common::pin_carentan_pair),
+            ..common::Boot::on(cfg())
+        }
+        .start(fs),
+        CARBINE,
+        CARBINE,
     );
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
+    let na = l.peers[0].num();
+    let nb = l.peers[1].num();
+    let spot = l.together(180.0);
     // A spawn point that moved into a wall would fail below as "B was not
     // damaged".
     assert!(
-        sv.test_clear_line(spot, 0.0, 40.0),
+        l.sv.test_clear_line(spot, 0.0, 40.0),
         "no clear 40 units along +x from the spawn"
     );
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
     // The placement's yaw lasts until B's first cmd, and the way he faces
     // decides where the bullet enters.
     let facing_a = UserCmd {
         angles: [0, 32768, 0], // ANGLE2SHORT(180)
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, ca: &mut _, cb: &mut _| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, ca), (&qb, cb), now)
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let sb = cb.snapshots().newest().unwrap();
+    l.hold(40, &[NULL_USERCMD, facing_a]);
+    let sb = l.snap(1);
     assert_eq!(sb.ps.health(), 100, "B spawned with full health");
     assert_eq!(sb.ps.max_health(), 100);
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 0);
@@ -107,12 +98,10 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         ..NULL_USERCMD
     };
     // A seed whose spread carries the round on past B into a wall A sees.
-    sv.test_seed_rng(1);
-    ca.send_frame(&crate::common::echo_weapon(&ca, &fire));
-    cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-    step(&mut sv, &mut ca, &mut cb);
-    let sa = ca.snapshots().newest().unwrap();
-    let sb = cb.snapshots().newest().unwrap();
+    l.sv.test_seed_rng(1);
+    l.echo(&[fire, facing_a]);
+    let sa = l.snap(0);
+    let sb = l.snap(1);
     assert_eq!(sb.ps.health(), 33, "a head hit takes 67 of 100");
     assert_eq!(sb.ps.field_i32(p, "damageEvent"), 1);
     assert_eq!(sb.ps.field_i32(p, "damageCount"), 67);
@@ -195,12 +184,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(sa.ps.health(), 100, "A is untouched");
 
     // Release, wait out fireTime and the knockback, then tap again.
-    for _ in 0..30 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &ads));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let sb = cb.snapshots().newest().unwrap();
+    l.hold(30, &[ads, facing_a]);
+    let sb = l.snap(1);
     assert_eq!(sb.ps.health(), 33);
     assert_eq!(
         sb.ps.field_i32(p, "eventSequence"),
@@ -214,11 +199,9 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     );
     let ct_before = sb.ps.field_i32(p, "commandTime");
 
-    ca.send_frame(&crate::common::echo_weapon(&ca, &fire));
-    cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-    step(&mut sv, &mut ca, &mut cb);
-    let sa = ca.snapshots().newest().unwrap();
-    let sb = cb.snapshots().newest().unwrap();
+    l.echo(&[fire, facing_a]);
+    let sa = l.snap(0);
+    let sb = l.snap(1);
     assert_eq!(sb.ps.health(), 0);
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 6);
     assert_eq!(sb.ps.arrays.stats[1], 180, "A stands at bearing 180 from B");
@@ -255,36 +238,21 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         (hold - ran, hold - ran),
         "the death's timers"
     );
-    let obituary = |snap: &vcod_common::net::snapshot::Snapshot| {
-        snap.entities
-            .values()
-            .find(|e| e.field_i32(p, "eType") == 12 + 201)
-            .map(|e| {
-                (
-                    e.field_i32(p, "otherEntityNum"),
-                    e.field_i32(p, "attackerEntityNum"),
-                    e.field_i32(p, "eventParm"),
-                )
-            })
-    };
     let expect = Some((nb as i32, na as i32, 0x88));
     assert_eq!(obituary(sa), expect, "A's obituary");
     assert_eq!(obituary(sb), expect, "B's obituary");
-    assert_eq!(sv.client_field(nb, "sessionstate").as_deref(), Some("dead"));
+    assert_eq!(
+        l.sv.client_field(nb, "sessionstate").as_deref(),
+        Some("dead")
+    );
 
     // Dead: the eye drops to 8, and a third round finds nobody.
-    for _ in 0..10 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &ads));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let sb = cb.snapshots().newest().unwrap();
+    l.hold(10, &[ads, facing_a]);
+    let sb = l.snap(1);
     assert_eq!(sb.ps.field_f32(p, "viewHeightCurrent"), 8.0);
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 6);
-    ca.send_frame(&crate::common::echo_weapon(&ca, &fire));
-    cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-    step(&mut sv, &mut ca, &mut cb);
-    let sb = cb.snapshots().newest().unwrap();
+    l.echo(&[fire, facing_a]);
+    let sb = l.snap(1);
     assert_eq!(
         sb.ps.field_i32(p, "eventSequence"),
         3,
@@ -293,8 +261,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
 
     // The dead client's number rides on the corpse: a client picks the body model by it
     // (clientstate-wire-format.md). The dead player's own entity is not sent (combat doc 5.4).
-    let sa = ca.snapshots().newest().unwrap();
-    let sb = cb.snapshots().newest().unwrap();
+    let sa = l.snap(0);
+    let sb = l.snap(1);
     assert!(
         !sa.entities.contains_key(&(nb as u32)),
         "A is still sent an entity for dead player {nb}"
@@ -321,10 +289,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
 
     // The drop flies about 90 units before it lands (cod11-items.md 14). The map's own
     // weapons are `ET_ITEM` too, and `index` is the 1-based entry of configstring 7.
-    let death_spot = cb.snapshots().newest().unwrap().ps.origin(p);
-    ca.snapshots()
-        .newest()
-        .unwrap()
+    let death_spot = l.snap(1).ps.origin(p);
+    l.snap(0)
         .entities
         .values()
         .find(|e| {
@@ -335,7 +301,7 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         .expect("B dropped its carbine near its death spot");
     // Retail's death frame has lost index 10 from both arrays and kept the
     // pistol's and the frag's (combat doc 9.1).
-    let dead = cb.snapshots().newest().unwrap();
+    let dead = l.snap(1);
     assert_eq!(dead.ps.clip(10), 0, "the dropped carbine's clip");
     assert_eq!(dead.ps.ammo(10), 0, "the dropped carbine's reserve");
     assert_eq!(dead.ps.clip(3), 7, "the pistol's clip stands");
@@ -343,17 +309,14 @@ fn a_shot_takes_health_and_a_second_one_kills() {
 
     // The killed callback ran all the way to `respawn()`: no thread died on a
     // builtin we do not have.
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 
     // The dead status icon is the first slot dm's `precacheStatusIcon` took
     // (cod11-hud-protocol.md 3).
-    ca.send_reliable("score");
+    l.peers[0].cl.send_reliable("score");
     let mut row = None;
     for _ in 0..10 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        let (ea, _) = step(&mut sv, &mut ca, &mut cb);
-        for e in ea {
+        for e in l.echo(&[NULL_USERCMD, facing_a]).remove(0) {
             if let NetEvent::ServerCommand(t) = e
                 && t.first().map(String::as_str) == Some("b")
             {
@@ -385,21 +348,13 @@ fn a_shot_takes_health_and_a_second_one_kills() {
     assert_eq!(of(na)[4], 0, "a live player carries none");
 
     // B respawns on the use button, after dm's two-second wait.
-    for _ in 0..50 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
+    l.hold(50, &[NULL_USERCMD, facing_a]);
     let use_ = UserCmd {
         buttons: vcod_common::net::msg::BUTTON_USE,
         ..NULL_USERCMD
     };
-    for _ in 0..20 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &use_));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let sb = cb.snapshots().newest().unwrap();
+    l.hold(20, &[NULL_USERCMD, use_]);
+    let sb = l.snap(1).clone();
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 0, "B is playing again");
     assert_eq!(sb.ps.health(), 100);
     assert_eq!(
@@ -425,15 +380,11 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         "the respawn moved B off the corpse"
     );
     assert!(
-        ca.snapshots()
-            .newest()
-            .unwrap()
-            .entities
-            .contains_key(&(nb as u32)),
+        l.snap(0).entities.contains_key(&(nb as u32)),
         "A is not sent the respawned player {nb}"
     );
     assert_eq!(
-        sv.client_field(nb, "sessionstate").as_deref(),
+        l.sv.client_field(nb, "sessionstate").as_deref(),
         Some("playing")
     );
 
@@ -444,12 +395,8 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         buttons: BUTTON_ATTACK,
         ..NULL_USERCMD
     };
-    for _ in 0..2 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &attack));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let sb = cb.snapshots().newest().unwrap();
+    l.hold(2, &[NULL_USERCMD, attack]);
+    let sb = l.snap(1);
     assert!(
         sb.ps.field_i32(p, "eventSequence") > seq,
         "the respawned player raised no event"
@@ -463,7 +410,7 @@ fn a_shot_takes_health_and_a_second_one_kills() {
         "the respawned player did not fire"
     );
     assert_eq!(sb.ps.clip(10), 14, "one round out of the fresh clip");
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// `Cmd_Kill_f` (combat doc 8.3, 5.1): the obituary has victim == attacker and
@@ -477,71 +424,30 @@ fn the_kill_command_suicides_a_player() {
         return;
     };
     let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let mut step = |sv: &mut vcod_server::Server, ca: &mut _, cb: &mut _| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, ca), (&qb, cb), now)
-    };
+    let na = l.peers[0].num();
+    let nb = l.peers[1].num();
     // The two spawn wherever dm put them; nothing here needs a sightline.
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    assert_eq!(cb.snapshots().newest().unwrap().ps.health(), 100);
+    l.hold(40, &[NULL_USERCMD; 2]);
+    assert_eq!(l.snap(1).ps.health(), 100);
 
-    let obituary = |snap: &vcod_common::net::snapshot::Snapshot| {
-        snap.entities
-            .values()
-            .find(|e| e.field_i32(p, "eType") == 12 + 201)
-            .map(|e| {
-                (
-                    e.field_i32(p, "otherEntityNum"),
-                    e.field_i32(p, "attackerEntityNum"),
-                    e.field_i32(p, "eventParm"),
-                )
-            })
-    };
     // The obituary is a temp entity: it rides one frame and is gone, so it is
     // caught as it passes rather than read off the last snapshot.
     let (mut seen_a, mut seen_b) = (None, None);
     // Where B stood when it asked to die, and the `eFlags` its body carried
     // on the frame it was born: the 0x800 marker rides for 250 ms.
-    let death_spot = cb.snapshots().newest().unwrap().ps.origin(p);
+    let death_spot = l.snap(1).ps.origin(p);
     let mut newborn_flags = None;
     // `serverTime` of the first snapshot carrying the body and of the first
     // that reads it unmarked.
     let (mut born_at, mut cleared_at) = (None, None);
-    cb.send_reliable("kill");
+    l.peers[1].cl.send_reliable("kill");
     for _ in 0..10 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        step(&mut sv, &mut ca, &mut cb);
-        seen_a = seen_a.or_else(|| obituary(ca.snapshots().newest().unwrap()));
-        seen_b = seen_b.or_else(|| obituary(cb.snapshots().newest().unwrap()));
-        let snap = ca.snapshots().newest().unwrap();
+        l.echo(&[NULL_USERCMD; 2]);
+        seen_a = seen_a.or_else(|| obituary(l.snap(0)));
+        seen_b = seen_b.or_else(|| obituary(l.snap(1)));
+        let snap = l.snap(0);
         if let Some(flags) = snap
             .entities
             .get(&FIRST_BODY)
@@ -556,10 +462,13 @@ fn the_kill_command_suicides_a_player() {
             }
         }
     }
-    let sb = cb.snapshots().newest().unwrap();
+    let sb = l.snap(1).clone();
     assert_eq!(sb.ps.health(), 0, "the kill command took B's health");
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 6, "B is dead");
-    assert_eq!(sv.client_field(nb, "sessionstate").as_deref(), Some("dead"));
+    assert_eq!(
+        l.sv.client_field(nb, "sessionstate").as_deref(),
+        Some("dead")
+    );
     // `EV_DEATH` with the literal 0 parm (combat doc, 5.1 item 7).
     assert!(
         (0..4).any(|i| sb.ps.field_i32(p, &format!("events[{i}]")) == 189),
@@ -569,12 +478,12 @@ fn the_kill_command_suicides_a_player() {
     let expect = Some((nb as i32, nb as i32, 0x96));
     assert_eq!(seen_a, expect, "A's obituary");
     assert_eq!(seen_b, expect, "B's obituary");
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    let kills: Vec<&String> = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.starts_with("K;"))
-        .collect();
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
+    let kills: Vec<&String> =
+        l.sv.script_log()
+            .iter()
+            .filter(|l| l.starts_with("K;"))
+            .collect();
     assert_eq!(kills.len(), 1, "{kills:?}");
     assert!(
         kills[0]
@@ -633,13 +542,10 @@ fn the_kill_command_suicides_a_player() {
     );
 
     // A scored nothing: a suicide is not a frag.
-    ca.send_reliable("score");
+    l.peers[0].cl.send_reliable("score");
     let mut row = None;
     for _ in 0..10 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        let (ea, _) = step(&mut sv, &mut ca, &mut cb);
-        for e in ea {
+        for e in l.echo(&[NULL_USERCMD; 2]).remove(0) {
             if let NetEvent::ServerCommand(t) = e
                 && t.first().map(String::as_str) == Some("b")
             {
@@ -658,17 +564,10 @@ fn the_kill_command_suicides_a_player() {
     assert_eq!(score(na), 0, "A scored nothing off B's suicide");
 
     // A second `kill` while dead does nothing.
-    cb.send_reliable("kill");
-    for _ in 0..5 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    assert_eq!(
-        cb.snapshots().newest().unwrap().ps.field_i32(p, "pm_type"),
-        6
-    );
+    l.peers[1].cl.send_reliable("kill");
+    l.hold(5, &[NULL_USERCMD; 2]);
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.snap(1).ps.field_i32(p, "pm_type"), 6);
 }
 
 /// Client commands run ahead of their packet's cmds, which still read `pm_type`
@@ -681,16 +580,7 @@ fn the_kill_commands_death_frame_is_retails() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
     let p = &PROTOCOL_V1;
     let carbine = vcod_server::defs::V1.weapon_index("m1carbine_mp").unwrap() as u8;
     // The byte a retail client sends: the weapon it holds.
@@ -698,24 +588,14 @@ fn the_kill_commands_death_frame_is_retails() {
         weapon: carbine,
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, ca: &mut _, cb: &mut _| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, ca), (&qb, cb), now)
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &holding));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let alive = cb.snapshots().newest().unwrap().clone();
+    l.hold(40, &[NULL_USERCMD, holding]);
+    let alive = l.snap(1).clone();
     assert_eq!(alive.ps.field_i32(p, "weapon"), i32::from(carbine));
     let seq = alive.ps.field_i32(p, "eventSequence");
 
-    cb.send_reliable("kill");
-    ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-    cb.send_frame(&crate::common::echo_weapon(&cb, &holding));
-    step(&mut sv, &mut ca, &mut cb);
-    let death = cb.snapshots().newest().unwrap().clone();
+    l.peers[1].cl.send_reliable("kill");
+    l.echo(&[NULL_USERCMD, holding]);
+    let death = l.snap(1).clone();
     assert_eq!(death.ps.field_i32(p, "pm_type"), 6, "the kill's own frame");
     assert_eq!(death.ps.health(), 0);
     let event = |s: &vcod_common::net::snapshot::Snapshot, at: i32| {
@@ -731,31 +611,23 @@ fn the_kill_commands_death_frame_is_retails() {
     assert_eq!(death.ps.field_i32(p, "viewHeightTarget"), 60);
     assert_eq!(death.ps.field_f32(p, "viewHeightCurrent"), 60.0);
 
-    ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-    cb.send_frame(&crate::common::echo_weapon(&cb, &holding));
-    step(&mut sv, &mut ca, &mut cb);
-    let after = cb.snapshots().newest().unwrap();
+    l.echo(&[NULL_USERCMD, holding]);
+    let after = l.snap(1);
     assert_eq!(after.ps.field_i32(p, "viewHeightTarget"), 8);
     assert!(after.ps.field_f32(p, "viewHeightCurrent") < 60.0);
     assert_eq!(after.ps.field_i32(p, "eventSequence"), seq + 2);
 
     // The respawn frame already carries the standing idle: every respawn in
     // the capture reads `legsAnim` 634 on its first frame (combat doc, 9.2).
-    for _ in 0..50 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &holding));
-        step(&mut sv, &mut ca, &mut cb);
-    }
+    l.hold(50, &[NULL_USERCMD, holding]);
     let use_ = vcod_common::net::msg::UserCmd {
         buttons: vcod_common::net::msg::BUTTON_USE,
         ..holding
     };
     let mut respawn = None;
     for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &use_));
-        step(&mut sv, &mut ca, &mut cb);
-        let s = cb.snapshots().newest().unwrap();
+        l.echo(&[NULL_USERCMD, use_]);
+        let s = l.snap(1);
         if s.ps.field_i32(p, "pm_type") == 0 {
             respawn = Some(s.clone());
             break;
@@ -765,7 +637,7 @@ fn the_kill_commands_death_frame_is_retails() {
     assert_eq!(respawn.ps.health(), 100);
     assert_eq!(respawn.ps.field_i32(p, "eventSequence"), 0);
     assert_eq!(respawn.ps.field_i32(p, "legsAnim"), 634);
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// The retail capture's bullet death frame, as `key=value` pairs: the first
@@ -794,33 +666,22 @@ fn a_bullet_deaths_frame_is_retails() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot {
-        prep: Some(&common::pin_carentan_pair),
-        ..common::Boot::on(cfg())
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
+    let mut l = Lobby::pair(
+        common::Boot {
+            prep: Some(&common::pin_carentan_pair),
+            ..common::Boot::on(cfg())
+        }
+        .start(fs),
+        CARBINE,
+        CARBINE,
     );
     let p = &PROTOCOL_V1;
     let carbine = vcod_server::defs::V1.weapon_index("m1carbine_mp").unwrap() as u8;
-    let num = |c: &vcod_common::net::NetClient<common::ClientEnd>| {
-        c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize
-    };
-    let (na, nb) = (num(&ca), num(&cb));
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
+    let spot = l.together(180.0);
     assert!(
-        sv.test_clear_line(spot, 0.0, 40.0),
+        l.sv.test_clear_line(spot, 0.0, 40.0),
         "no clear 40 units along +x from the spawn"
     );
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
     // Both hold the carbine, as a retail client's cmd says (docs/dev/traps.md,
     // "Wire and netcode", "The cmd's weapon byte").
     let sight = UserCmd {
@@ -837,29 +698,17 @@ fn a_bullet_deaths_frame_is_retails() {
         weapon: carbine,
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &UserCmd, b: &UserCmd| {
-        ca.send_frame(&crate::common::echo_weapon(&ca, a));
-        cb.send_frame(&crate::common::echo_weapon(&cb, b));
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        (
-            ca.snapshots().newest().unwrap().clone(),
-            cb.snapshots().newest().unwrap().clone(),
-        )
-    };
-    for _ in 0..40 {
-        step(&mut sv, &sight, &facing_a);
-    }
+    l.hold(40, &[sight, facing_a]);
     // The seed `a_shot_takes_health_and_a_second_one_kills` puts both rounds
     // into B's head with: 67 and 67, the capture's own two hits.
-    sv.test_seed_rng(1);
-    let (_, hit) = step(&mut sv, &fire, &facing_a);
+    l.sv.test_seed_rng(1);
+    l.echo(&[fire, facing_a]);
+    let hit = l.snap(1);
     assert_eq!(hit.ps.health(), 33, "the first round, the capture's 67");
     assert_eq!(hit.ps.field_i32(p, "eventSequence"), 1);
-    for _ in 0..30 {
-        step(&mut sv, &sight, &facing_a);
-    }
-    let (_, death) = step(&mut sv, &fire, &facing_a);
+    l.hold(30, &[sight, facing_a]);
+    l.echo(&[fire, facing_a]);
+    let death = l.snap(1);
     let retail = retail_bullet_death();
     let ours = |name: &str| death.ps.field_i32(p, name).to_string();
     let list = |name: &str| {
@@ -881,7 +730,7 @@ fn a_bullet_deaths_frame_is_retails() {
         assert_eq!(value, retail[field], "the death frame's {field}");
     }
     assert_eq!(death.ps.field_i32(p, "weapon"), 0, "the disarm ran");
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// `player_die` leaves the body `CONTENTS_CORPSE`, which the shot mask leaves
@@ -894,34 +743,25 @@ fn a_player_killed_earlier_in_the_frame_stops_no_later_round() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let q: [Rc<RefCell<Queues>>; 3] = Default::default();
+    let (sv, now) = common::Boot::on(cfg()).start(fs);
+    let mut l = Lobby::new(sv, now);
     // The thompson is no `rifleBullet`, so its round stops on the first
     // player it meets (combat doc 2.4, step 5).
-    let [mut ca, mut cb, mut cc] = common::join_trio(
-        &mut sv,
-        [&q[0], &q[1], &q[2]],
-        &mut now,
-        [
-            ("allies", "thompson_mp"),
-            ("allies", "m1carbine_mp"),
-            ("allies", "thompson_mp"),
-        ],
-    );
+    for weapon in ["thompson_mp", "m1carbine_mp", "thompson_mp"] {
+        l.add("allies", weapon);
+    }
+    l.join_all();
     let p = &PROTOCOL_V1;
-    let num = |c: &vcod_common::net::NetClient<common::ClientEnd>| {
-        c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize
-    };
-    let (na, nb, nc) = (num(&ca), num(&cb), num(&cc));
+    let [na, nb, nc] = [0, 1, 2].map(|i| l.peers[i].num());
     // `probe_passthru`'s flat brush floor, clear 300 units along +x.
     let spot = [1032.0, -376.0, -151.875];
     assert!(
-        sv.test_clear_line(spot, 0.0, 80.0),
+        l.sv.test_clear_line(spot, 0.0, 80.0),
         "no clear 80 units along +x from the spawn"
     );
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
-    sv.place_client(nc, [spot[0] + 80.0, spot[1], spot[2]], 180.0);
+    l.sv.place_client(na, spot, 0.0);
+    l.sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
+    l.sv.place_client(nc, [spot[0] + 80.0, spot[1], spot[2]], 180.0);
     let thompson = vcod_server::defs::V1.weapon_index("thompson_mp").unwrap() as u8;
     let carbine = vcod_server::defs::V1.weapon_index("m1carbine_mp").unwrap() as u8;
     let a_sight = UserCmd {
@@ -942,38 +782,28 @@ fn a_player_killed_earlier_in_the_frame_stops_no_later_round() {
         weapon: carbine,
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: UserCmd, c: UserCmd| {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &a));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &b_idle));
-        cc.send_frame(&crate::common::echo_weapon(&cc, &c));
-        now += Duration::from_millis(50);
-        common::step_trio(
-            sv,
-            (common::ADDR, &q[0], &mut ca),
-            (common::ADDR_B, &q[1], &mut cb),
-            (common::ADDR_C, &q[2], &mut cc),
-            now,
-        );
-        [&ca, &cb, &cc].map(|c| c.snapshots().newest().unwrap().clone())
+    let step = |l: &mut Lobby, a: UserCmd, c: UserCmd| {
+        l.echo(&[a, b_idle, c]);
+        [0, 1, 2].map(|i| l.snap(i).clone())
     };
     for _ in 0..40 {
-        step(&mut sv, a_sight, c_sight);
+        step(&mut l, a_sight, c_sight);
     }
-    sv.test_seed_rng(1);
-    let [_, b, _] = step(&mut sv, fire(a_sight), c_sight);
+    l.sv.test_seed_rng(1);
+    let [_, b, _] = step(&mut l, fire(a_sight), c_sight);
     let hurt = b.ps.health();
     assert!((1..100).contains(&hurt), "A's first round left B at {hurt}");
     for _ in 0..30 {
-        step(&mut sv, a_sight, c_sight);
+        step(&mut l, a_sight, c_sight);
     }
     // One frame: A's packet kills B, then C fires down the same line.
-    let [a, b, _] = step(&mut sv, fire(a_sight), fire(c_sight));
+    let [a, b, _] = step(&mut l, fire(a_sight), fire(c_sight));
     assert_eq!(b.ps.field_i32(p, "pm_type"), 6, "A's second round killed B");
     assert!(
         a.ps.health() < 100,
         "C's round stopped on B's body instead of reaching A"
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// `Weapon_Melee` (combat doc 2.5): a trace of 64 units, an `EV_MELEE_HIT` naming the victim,
@@ -986,55 +816,30 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot {
-        prep: Some(&common::pin_carentan_pair),
-        ..common::Boot::on(cfg())
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
+    let mut l = Lobby::pair(
+        common::Boot {
+            prep: Some(&common::pin_carentan_pair),
+            ..common::Boot::on(cfg())
+        }
+        .start(fs),
+        CARBINE,
+        CARBINE,
     );
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
+    let na = l.peers[0].num();
+    let nb = l.peers[1].num();
+    // 30 is StuckInClient's exact touch threshold (2 * HALF_WIDTH); 40 stays clear of it and inside the 64-unit melee reach.
+    let spot = l.together(180.0);
     assert!(
-        sv.test_clear_line(spot, 0.0, 40.0),
+        l.sv.test_clear_line(spot, 0.0, 40.0),
         "no clear 40 units along +x from the spawn"
     );
-    sv.place_client(na, spot, 0.0);
-    // 30 is StuckInClient's exact touch threshold (2 * HALF_WIDTH); 40 stays clear of it and inside the 64-unit melee reach.
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
     let facing_a = UserCmd {
         angles: [0, 32768, 0], // ANGLE2SHORT(180)
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, ca: &mut _, cb: &mut _| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, ca), (&qb, cb), now)
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    assert_eq!(cb.snapshots().newest().unwrap().ps.health(), 100);
+    l.hold(40, &[NULL_USERCMD, facing_a]);
+    assert_eq!(l.snap(1).ps.health(), 100);
 
     // One frame of the melee bit every second: the bit is edge-latched, so it
     // has to go back up between swings, and `meleeTime` is 0.65 s.
@@ -1048,13 +853,8 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
     // snapshot its entity first appears on.
     let mut shown: Vec<u32> = Vec::new();
     for i in 0..80 {
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            if i % 20 == 0 { &swing } else { &NULL_USERCMD },
-        ));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-        let sa = ca.snapshots().newest().unwrap();
+        l.echo(&[if i % 20 == 0 { swing } else { NULL_USERCMD }, facing_a]);
+        let sa = l.snap(0);
         let now: Vec<u32> = sa
             .entities
             .iter()
@@ -1070,7 +870,7 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
         }
         hits += 1;
         if hits == 1 {
-            let sb = cb.snapshots().newest().unwrap();
+            let sb = l.snap(1);
             after_first = Some(sb.ps.health());
             // The carbine is a `weaponType` bullet, so `finishPlayerDamage`
             // raises the flesh pair beside the melee hit (combat doc 4.5).
@@ -1090,27 +890,15 @@ fn a_melee_swing_hits_and_the_kill_shows_the_melee_icon() {
     let h = after_first.expect("the first swing's health");
     assert!((19..=25).contains(&h), "health after one swing: {h}");
 
-    let sb = cb.snapshots().newest().unwrap();
+    let sb = l.snap(1);
     assert_eq!(sb.ps.health(), 0);
     assert_eq!(sb.ps.field_i32(p, "pm_type"), 6, "B is dead");
-    let obituary = |snap: &vcod_common::net::snapshot::Snapshot| {
-        snap.entities
-            .values()
-            .find(|e| e.field_i32(p, "eType") == 12 + 201)
-            .map(|e| {
-                (
-                    e.field_i32(p, "otherEntityNum"),
-                    e.field_i32(p, "attackerEntityNum"),
-                    e.field_i32(p, "eventParm"),
-                )
-            })
-    };
     assert_eq!(
-        obituary(ca.snapshots().newest().unwrap()),
+        obituary(l.snap(0)),
         Some((nb as i32, na as i32, 135)),
         "the melee obituary the capture measured"
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// `ANGLE2SHORT`: the wire's 16-bit angle, positive pitch looking down.
@@ -1138,24 +926,19 @@ type Client = vcod_common::net::NetClient<common::ClientEnd>;
 /// the playerstate carries it (combat doc, 1.8), then the raise ridden out,
 /// since a trigger held through it is swallowed and then latched (1.4).
 fn raise_frag(
-    sv: &mut vcod_server::Server,
-    step: &mut impl FnMut(&mut vcod_server::Server, &mut Client, &mut Client),
-    a: &mut Client,
-    b: &mut Client,
-    b_cmd: &vcod_common::net::msg::UserCmd,
+    l: &mut Lobby,
+    t: usize,
+    other: &vcod_common::net::msg::UserCmd,
     aimed: &vcod_common::net::msg::UserCmd,
     frag: u8,
 ) {
     let p = &PROTOCOL_V1;
+    let mut cmds = [*other; 2];
+    cmds[t] = *aimed;
     let mut switched = false;
     for _ in 0..80 {
-        a.send_frame(&crate::common::echo_weapon(a, aimed));
-        b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-        step(sv, a, b);
-        if a.snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "weapon") == frag as i32)
-        {
+        l.echo(&cmds);
+        if l.snap(t).ps.field_i32(p, "weapon") == frag as i32 {
             switched = true;
             break;
         }
@@ -1163,13 +946,8 @@ fn raise_frag(
     assert!(switched, "the frag never reached the thrower's hands");
     let mut ready = false;
     for _ in 0..60 {
-        a.send_frame(&crate::common::echo_weapon(a, aimed));
-        b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-        step(sv, a, b);
-        if a.snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "weaponstate") == 0)
-        {
+        l.echo(&cmds);
+        if l.snap(t).ps.field_i32(p, "weaponstate") == 0 {
             ready = true;
             break;
         }
@@ -1181,11 +959,9 @@ fn raise_frag(
 /// `aim` (yaw and downward pitch, degrees). Steps until the fuse goes off and
 /// returns where.
 fn cook_and_throw_down(
-    sv: &mut vcod_server::Server,
-    step: &mut impl FnMut(&mut vcod_server::Server, &mut Client, &mut Client),
-    a: &mut Client,
-    b: &mut Client,
-    b_cmd: &vcod_common::net::msg::UserCmd,
+    l: &mut Lobby,
+    t: usize,
+    other: &vcod_common::net::msg::UserCmd,
     frag: u8,
     aim: (f32, f32),
 ) -> [f32; 3] {
@@ -1195,27 +971,22 @@ fn cook_and_throw_down(
         weapon: frag,
         ..NULL_USERCMD
     };
-    raise_frag(sv, step, a, b, b_cmd, &aimed, frag);
+    raise_frag(l, t, other, &aimed, frag);
     let cook = UserCmd {
         buttons: BUTTON_ATTACK,
         ..aimed
     };
-    for _ in 0..20 {
-        a.send_frame(&crate::common::echo_weapon(a, &cook));
-        b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-        step(sv, a, b);
-    }
+    let mut cmds = [*other; 2];
+    cmds[t] = cook;
+    l.hold(20, &cmds);
+    cmds[t] = aimed;
     for _ in 0..200 {
-        a.send_frame(&crate::common::echo_weapon(a, &aimed));
-        b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-        step(sv, a, b);
-        if let Some(x) = sv.pending_explosions().first() {
+        l.echo(&cmds);
+        if let Some(x) = l.sv.pending_explosions().first() {
             let at = x.at.into();
             // One more frame so both clients have been sent the damage the
             // blast did on the frame it went off.
-            a.send_frame(&crate::common::echo_weapon(a, &aimed));
-            b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-            step(sv, a, b);
+            l.echo(&cmds);
             return at;
         }
     }
@@ -1224,16 +995,7 @@ fn cook_and_throw_down(
 
 /// Two clients joined on the map: A left where it spawned, B placed wherever
 /// the caller's `b_at` puts it. `None` without the paks.
-struct Pair {
-    sv: vcod_server::Server,
-    ca: Client,
-    cb: Client,
-    qa: Rc<RefCell<Queues>>,
-    qb: Rc<RefCell<Queues>>,
-    now: Instant,
-}
-
-fn two_placed(b_at: impl Fn(&vcod_server::Server, [f32; 3]) -> [f32; 3]) -> Option<Pair> {
+fn two_placed(b_at: impl Fn(&vcod_server::Server, [f32; 3]) -> [f32; 3]) -> Option<Lobby> {
     two_placed_under(None, b_at)
 }
 
@@ -1242,37 +1004,28 @@ fn two_placed(b_at: impl Fn(&vcod_server::Server, [f32; 3]) -> [f32; 3]) -> Opti
 fn two_placed_under(
     gametype: Option<(&str, &str)>,
     b_at: impl Fn(&vcod_server::Server, [f32; 3]) -> [f32; 3],
-) -> Option<Pair> {
+) -> Option<Lobby> {
     let fs = vcod_common::testing::game_fs_11()?;
-    let (mut sv, mut now) = common::Boot {
+    let boot = common::Boot {
         script: gametype.map(|(_, src)| src),
         prep: Some(&common::pin_carentan_pair),
         ..common::Boot::new(MAP, gametype.map_or("dm", |(name, _)| name))
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (ca, cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
+    };
+    let mut l = Lobby::pair(boot.start(fs), CARBINE, CARBINE);
+    let [na, nb] = [0, 1].map(|i| l.peers[i].num());
+    let a_spot = l.snap(0).ps.origin(&PROTOCOL_V1);
+    l.sv.place_client(na, a_spot, 0.0);
+    l.sv.place_client(nb, b_at(&l.sv, a_spot), 180.0);
+    Some(l)
+}
+
+/// 150 units from A, down the line a grenade or a rocket flies.
+fn downrange(sv: &vcod_server::Server, spot: [f32; 3]) -> [f32; 3] {
+    assert!(
+        sv.test_clear_line(spot, 0.0, 150.0),
+        "no clear 150 units along +x from the spawn"
     );
-    let p = &PROTOCOL_V1;
-    let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
-    let (na, nb) = (num(&ca), num(&cb));
-    let a_spot = ca.snapshots().newest().unwrap().ps.origin(p);
-    sv.place_client(na, a_spot, 0.0);
-    sv.place_client(nb, b_at(&sv, a_spot), 180.0);
-    Some(Pair {
-        sv,
-        ca,
-        cb,
-        qa,
-        qb,
-        now,
-    })
+    [spot[0] + 150.0, spot[1], spot[2]]
 }
 
 fn frag_index() -> u8 {
@@ -1287,55 +1040,25 @@ fn frag_index() -> u8 {
 fn a_thrown_grenade_damages_a_player_in_its_blast() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 
-    let Some(pair) = two_placed(|sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
-        );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed(downrange) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
     let facing_a = UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    assert_eq!(ca.snapshots().newest().unwrap().ps.health(), 100);
-    assert_eq!(cb.snapshots().newest().unwrap().ps.health(), 100);
-    let a_feet = ca.snapshots().newest().unwrap().ps.origin(p);
-    let b_feet = cb.snapshots().newest().unwrap().ps.origin(p);
+    l.hold(40, &[NULL_USERCMD, facing_a]);
+    assert_eq!(l.snap(0).ps.health(), 100);
+    assert_eq!(l.snap(1).ps.health(), 100);
+    let a_feet = l.snap(0).ps.origin(p);
+    let b_feet = l.snap(1).ps.origin(p);
 
-    let at = cook_and_throw_down(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &facing_a,
-        frag_index(),
-        (180.0, 80.0),
-    );
-    let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
-    for (who, feet, cl) in [("thrower", a_feet, &ca), ("target", b_feet, &cb)] {
-        let fraction = sv.test_can_damage_among_players(at, feet, num(cl));
+    let at = cook_and_throw_down(&mut l, 0, &facing_a, frag_index(), (180.0, 80.0));
+    for (who, feet, i) in [("thrower", a_feet, 0), ("target", b_feet, 1)] {
+        let fraction =
+            l.sv.test_can_damage_among_players(at, feet, l.peers[i].num());
         assert!(
             fraction > 0.0,
             "{who} is walled off from the blast, {:.0} units away",
@@ -1344,17 +1067,18 @@ fn a_thrown_grenade_damages_a_player_in_its_blast() {
         let expected = frag_damage(at, feet, fraction);
         assert!(expected > 0, "{who} is out of the blast entirely");
         assert_eq!(
-            cl.snapshots().newest().unwrap().ps.health(),
+            l.snap(i).ps.health(),
             100 - expected,
             "{who} at {:.0} units took the falloff",
             dist(at, feet)
         );
     }
     assert!(
-        sv.test_can_damage_among_players(at, b_feet, num(&cb)) < sv.test_can_damage(at, b_feet),
+        l.sv.test_can_damage_among_players(at, b_feet, l.peers[1].num())
+            < l.sv.test_can_damage(at, b_feet),
         "the thrower's body stood in the target's line"
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// `G_FreeEntity`'s sweep (combat doc 13.7) clears the frag's `parent` and
@@ -1363,112 +1087,64 @@ fn a_thrown_grenade_damages_a_player_in_its_blast() {
 fn a_frag_whose_thrower_left_charges_no_one() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
-    let Some(pair) = two_placed(|sv, spot| {
-        assert!(sv.test_clear_line(spot, 0.0, 150.0));
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed(downrange) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
-    let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
-    let thrower = num(&ca);
+    let thrower = l.peers[0].num();
     let facing_a = UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
+    l.hold(40, &[NULL_USERCMD, facing_a]);
     let frag = frag_index();
     let aimed = UserCmd {
         angles: [angle_short(80.0), angle_short(180.0), 0],
         weapon: frag,
         ..NULL_USERCMD
     };
-    raise_frag(
-        &mut sv, &mut step, &mut ca, &mut cb, &facing_a, &aimed, frag,
-    );
+    raise_frag(&mut l, 0, &facing_a, &aimed, frag);
     let cook = UserCmd {
         buttons: BUTTON_ATTACK,
         ..aimed
     };
-    for cmd in [cook; 20].into_iter().chain([aimed; 10]) {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &cmd));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
+    l.hold(20, &[cook, facing_a]);
+    l.hold(10, &[aimed, facing_a]);
     assert!(
-        cb.snapshots()
-            .newest()
-            .unwrap()
+        l.snap(1)
             .entities
             .values()
             .any(|e| e.field_i32(p, "eType") == 4),
         "the frag is not in the air"
     );
-    ca.disconnect();
+    l.peers[0].cl.disconnect();
     // The slot is a zombie for 2 s (`ZOMBIE_TIME`) before it is free.
-    for _ in 0..44 {
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    drop(step);
-    assert!(sv.pending_explosions().is_empty(), "it went off too soon");
+    l.hold(44, &[NULL_USERCMD, facing_a]);
+    assert!(l.sv.pending_explosions().is_empty(), "it went off too soon");
     // The next client into the server takes the thrower's slot.
-    let qc = Rc::new(RefCell::new(Queues::default()));
-    let mut cc =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(qc.clone()), now, 0x2003);
+    l.add_spectator();
     let mut went_off = None;
     for _ in 0..200 {
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        if cc.state() == vcod_common::net::NetState::Active {
-            cc.send_frame(&common::holding(&cc));
-        }
-        now += Duration::from_millis(50);
-        common::step_trio(
-            &mut sv,
-            (common::ADDR, &qa, &mut ca),
-            (common::ADDR_B, &qb, &mut cb),
-            (common::ADDR_C, &qc, &mut cc),
-            now,
-        );
+        l.echo(&[NULL_USERCMD, facing_a, NULL_USERCMD]);
         if went_off.is_none() {
-            went_off = sv.pending_explosions().first().map(|x| x.owner);
+            went_off = l.sv.pending_explosions().first().map(|x| x.owner);
         } else {
             break;
         }
     }
     assert_eq!(
-        cc.snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(p, "clientNum") as usize,
+        l.peers[2].num(),
         thrower,
         "the newcomer did not take the thrower's slot"
     );
     assert_eq!(
-        cb.snapshots().newest().unwrap().ps.health(),
+        l.snap(1).ps.health(),
         100,
         "the blast hurt the player beside it"
     );
     assert_eq!(went_off, Some(None), "the blast kept an owner");
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// Combat doc 14.5, `client-probes/probe_blastmove`: the first victim's damage
@@ -1509,37 +1185,15 @@ park(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vD
 "#;
     for who in ["!=", "=="] {
         let park = PARK.replace("WHO", who);
-        let Some(pair) = two_placed_under(Some(("probe_park", &park)), |sv, spot| {
-            assert!(
-                sv.test_clear_line(spot, 0.0, 150.0),
-                "no clear 150 units along +x from the spawn"
-            );
-            [spot[0] + 150.0, spot[1], spot[2]]
-        }) else {
+        let Some(mut l) = two_placed_under(Some(("probe_park", &park)), downrange) else {
             return;
         };
-        let Pair {
-            mut sv,
-            mut ca,
-            mut cb,
-            qa,
-            qb,
-            mut now,
-        } = pair;
         let facing_a = UserCmd {
             angles: [0, angle_short(180.0), 0],
             ..NULL_USERCMD
         };
-        let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-            now += Duration::from_millis(50);
-            common::step_pair(sv, (&qa, a), (&qb, b), now);
-        };
-        for _ in 0..40 {
-            ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-            cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-            step(&mut sv, &mut ca, &mut cb);
-        }
-        let ps = &ca.snapshots().newest().unwrap().ps;
+        l.hold(40, &[NULL_USERCMD, facing_a]);
+        let ps = &l.snap(0).ps;
         let (a_feet, a_num) = (
             ps.origin(&PROTOCOL_V1),
             ps.field_i32(&PROTOCOL_V1, "clientNum"),
@@ -1547,36 +1201,20 @@ park(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vD
         let frag = frag_index();
         // The walk meets B first: to stand in A's line he throws.
         let at = match who {
-            "==" => cook_and_throw_down(
-                &mut sv,
-                &mut |sv: &mut vcod_server::Server, b: &mut Client, a: &mut Client| step(sv, a, b),
-                &mut cb,
-                &mut ca,
-                &NULL_USERCMD,
-                frag,
-                (0.0, 80.0),
-            ),
-            _ => cook_and_throw_down(
-                &mut sv,
-                &mut step,
-                &mut ca,
-                &mut cb,
-                &facing_a,
-                frag,
-                (180.0, 80.0),
-            ),
+            "==" => cook_and_throw_down(&mut l, 1, &NULL_USERCMD, frag, (0.0, 80.0)),
+            _ => cook_and_throw_down(&mut l, 0, &facing_a, frag, (180.0, 80.0)),
         };
-        assert_eq!(sv.script_aborts(), Vec::<String>::new());
-        let hits: Vec<&str> = sv
-            .script_log()
-            .iter()
-            .filter_map(|l| Some(l.split_once("PROBE gcb ")?.1.trim_end()))
-            .collect();
+        assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
+        let hits: Vec<&str> =
+            l.sv.script_log()
+                .iter()
+                .filter_map(|l| Some(l.split_once("PROBE gcb ")?.1.trim_end()))
+                .collect();
         if who == "!=" {
             assert_eq!(hits.len(), 1, "one victim, the other parked: {hits:?}");
             continue;
         }
-        let open = frag_damage(at, a_feet, sv.test_can_damage(at, a_feet));
+        let open = frag_damage(at, a_feet, l.sv.test_can_damage(at, a_feet));
         assert_eq!(hits.len(), 2, "{hits:?}");
         assert_eq!(
             hits[1],
@@ -1626,54 +1264,24 @@ hit(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDi
 	logPrint("PROBE hit " + gettime() + " " + self getEntityNumber() + "\n");
 }
 "#;
-    let Some(pair) = two_placed_under(Some(("probe_glue", GLUE)), |sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
-        );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed_under(Some(("probe_glue", GLUE)), downrange) else {
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let facing_a = UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    cook_and_throw_down(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &facing_a,
-        frag_index(),
-        (180.0, 80.0),
-    );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    let hits: Vec<(i32, usize)> = sv
-        .script_log()
-        .iter()
-        .filter_map(|l| {
-            let mut f = l.strip_prefix("PROBE hit ")?.split_whitespace();
-            Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
-        })
-        .collect();
+    l.hold(40, &[NULL_USERCMD, facing_a]);
+    cook_and_throw_down(&mut l, 0, &facing_a, frag_index(), (180.0, 80.0));
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
+    let hits: Vec<(i32, usize)> =
+        l.sv.script_log()
+            .iter()
+            .filter_map(|l| {
+                let mut f = l.strip_prefix("PROBE hit ")?.split_whitespace();
+                Some((f.next()?.parse().ok()?, f.next()?.parse().ok()?))
+            })
+            .collect();
     assert_eq!(hits.len(), 2, "both glued players in the walk: {hits:?}");
     let (time, first) = hits[0];
     assert_eq!(hits[1].0, time, "one walk: {hits:?}");
@@ -1752,55 +1360,25 @@ hit(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDi
 		logPrint("PROBE link " + gettime() + " " + level.g + " " + level.kids[i] getEntityNumber() + " " + (level.p.origin[2] - level.kids[i].origin[2] - level.kids[i].gap) + "\n");
 }
 "#;
-    let Some(pair) = two_placed_under(Some(("probe_glue", GLUE)), |sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
-        );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed_under(Some(("probe_glue", GLUE)), downrange) else {
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let facing_a = vcod_common::net::msg::UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &facing_a));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    cook_and_throw_down(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &facing_a,
-        frag_index(),
-        (180.0, 80.0),
-    );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
-    let rows: Vec<[i32; 4]> = sv
-        .script_log()
-        .iter()
-        .filter_map(|l| {
-            let mut f = l.strip_prefix("PROBE link ")?.split_whitespace();
-            let mut n = || f.next()?.parse::<f32>().ok().map(|x| x.round() as i32);
-            Some([n()?, n()?, n()?, n()?])
-        })
-        .collect();
+    l.hold(40, &[NULL_USERCMD, facing_a]);
+    cook_and_throw_down(&mut l, 0, &facing_a, frag_index(), (180.0, 80.0));
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
+    let rows: Vec<[i32; 4]> =
+        l.sv.script_log()
+            .iter()
+            .filter_map(|l| {
+                let mut f = l.strip_prefix("PROBE link ")?.split_whitespace();
+                let mut n = || f.next()?.parse::<f32>().ok().map(|x| x.round() as i32);
+                Some([n()?, n()?, n()?, n()?])
+            })
+            .collect();
     let first = rows.first().expect("a blast callback ran")[0];
     let walk: Vec<_> = rows.iter().filter(|r| r[0] == first).collect();
     assert!(
@@ -1836,65 +1414,34 @@ fn a_throw_s_first_frame_matches_retail_s_capture() {
         ),
     ];
     for (feet, (pitch, yaw), want_base, want_delta) in throws {
-        let Some(pair) = two_placed(|_, _| [1192.0, 3296.0, -23.0]) else {
+        let Some(mut l) = two_placed(|_, _| [1192.0, 3296.0, -23.0]) else {
             eprintln!("COD_DIR unset or has no main/: skipping");
             return;
         };
-        let Pair {
-            mut sv,
-            mut ca,
-            mut cb,
-            qa,
-            qb,
-            mut now,
-        } = pair;
         let p = &PROTOCOL_V1;
-        let na = ca
-            .snapshots()
-            .newest()
-            .unwrap()
-            .ps
-            .field_i32(p, "clientNum") as usize;
-        sv.place_client(na, feet, yaw);
-        let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-            now += Duration::from_millis(50);
-            common::step_pair(sv, (&qa, a), (&qb, b), now);
-        };
+        let na = l.peers[0].num();
+        l.sv.place_client(na, feet, yaw);
         let frag = frag_index();
         let aimed = UserCmd {
             angles: [angle_short(pitch), angle_short(yaw), 0],
             weapon: frag,
             ..NULL_USERCMD
         };
-        raise_frag(
-            &mut sv,
-            &mut step,
-            &mut ca,
-            &mut cb,
-            &NULL_USERCMD,
-            &aimed,
-            frag,
-        );
+        raise_frag(&mut l, 0, &NULL_USERCMD, &aimed, frag);
         let cook = UserCmd {
             buttons: BUTTON_ATTACK,
             ..aimed
         };
-        for _ in 0..20 {
-            ca.send_frame(&crate::common::echo_weapon(&ca, &cook));
-            cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-            step(&mut sv, &mut ca, &mut cb);
-        }
-        let stood = ca.snapshots().newest().unwrap().ps.origin(p);
+        l.hold(20, &[cook, NULL_USERCMD]);
+        let stood = l.snap(0).ps.origin(p);
         assert!(
             dist(stood, feet) < 0.2,
             "the thrower settled at {stood:?}, not retail's {feet:?}"
         );
         let mut first = None;
         for _ in 0..40 {
-            ca.send_frame(&crate::common::echo_weapon(&ca, &aimed));
-            cb.send_frame(&crate::common::echo_weapon(&cb, &NULL_USERCMD));
-            step(&mut sv, &mut ca, &mut cb);
-            let snap = ca.snapshots().newest().unwrap();
+            l.echo(&[aimed, NULL_USERCMD]);
+            let snap = l.snap(0);
             if let Some(e) = snap
                 .entities
                 .values()
@@ -1927,7 +1474,7 @@ fn a_throw_s_first_frame_matches_retail_s_capture() {
             dist(delta, want_delta) < 2.0,
             "trDelta {delta:?} against retail's {want_delta:?}"
         );
-        assert_eq!(sv.script_aborts(), Vec::<String>::new());
+        assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
     }
 }
 
@@ -1937,30 +1484,16 @@ fn a_throw_s_first_frame_matches_retail_s_capture() {
 fn a_player_killed_mid_cook_drops_a_live_grenade() {
     use vcod_common::net::msg::{BUTTON_ATTACK, NULL_USERCMD, UserCmd};
 
-    let Some(pair) = two_placed(|sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
-        );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed(downrange) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
     // Off the unit grid on both horizontal axes, so the drop's origin tells
     // the unsnapped `ps.origin` from the snapped one (combat doc 5.5).
-    let a_now = &ca.snapshots().newest().unwrap().ps;
+    let a_now = &l.snap(0).ps;
     let a_spot = a_now.origin(p);
-    sv.place_client(
+    l.sv.place_client(
         a_now.field_i32(p, "clientNum") as usize,
         [a_spot[0].trunc() + 0.6, a_spot[1].trunc() + 0.3, a_spot[2]],
         0.0,
@@ -1969,35 +1502,21 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &watching));
-        step(&mut sv, &mut ca, &mut cb);
-    }
+    l.hold(40, &[NULL_USERCMD, watching]);
     let frag = frag_index();
     let armed = UserCmd {
         weapon: frag,
         ..NULL_USERCMD
     };
-    raise_frag(
-        &mut sv, &mut step, &mut ca, &mut cb, &watching, &armed, frag,
-    );
+    raise_frag(&mut l, 0, &watching, &armed, frag);
     // The pin, and then the trigger stays down for the rest of the run: a
     // release would throw the grenade instead of leaving it in A's hand.
     let cook = UserCmd {
         buttons: BUTTON_ATTACK,
         ..armed
     };
-    for _ in 0..10 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &cook));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &watching));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let cooking = ca.snapshots().newest().unwrap();
+    l.hold(10, &[cook, watching]);
+    let cooking = l.snap(0);
     assert_eq!(
         cooking.ps.field_i32(p, "grenadeTimeLeft"),
         4000,
@@ -2005,23 +1524,19 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
     );
     let death_spot = cooking.ps.origin(p);
 
-    ca.send_reliable("kill");
+    l.peers[0].cl.send_reliable("kill");
     let (mut death_frame, mut drop, mut explode_frame) = (None, None, None);
     for frame in 0..120i32 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &cook));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &watching));
-        step(&mut sv, &mut ca, &mut cb);
-        let sa = ca.snapshots().newest().unwrap();
+        l.echo(&[cook, watching]);
+        let sa = l.snap(0);
         if death_frame.is_none() && sa.ps.field_i32(p, "pm_type") == 6 {
             death_frame = Some(frame);
         }
         if drop.is_none() {
             // The watching client's own snapshot: a missile is broadcast, so
             // the drop reaches everyone and not just the man who died.
-            drop = cb
-                .snapshots()
-                .newest()
-                .unwrap()
+            drop = l
+                .snap(1)
                 .entities
                 .values()
                 .find(|e| e.field_i32(p, "eType") == ET_MISSILE)
@@ -2030,7 +1545,7 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
                     (frame, e.origin(p), [d(0), d(1), d(2)])
                 });
         }
-        if explode_frame.is_none() && !sv.pending_explosions().is_empty() {
+        if explode_frame.is_none() && !l.sv.pending_explosions().is_empty() {
             explode_frame = Some(frame);
         }
     }
@@ -2069,7 +1584,7 @@ fn a_player_killed_mid_cook_drops_a_live_grenade() {
         "the full 4000 ms fuse is ~80 frames, not {}",
         explode_frame - drop_frame
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// A spot that holds a standing player, `100..330` units from `from`, with no
@@ -2104,48 +1619,24 @@ fn shielded_spot(sv: &vcod_server::Server, from: [f32; 3]) -> Option<[f32; 3]> {
 fn a_wall_shields_a_player_from_a_blast() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
 
-    let Some(pair) = two_placed(|sv, spot| {
+    let Some(mut l) = two_placed(|sv, spot| {
         shielded_spot(sv, spot).expect("no shielded spot within 330 units of the spawn")
     }) else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
     let still = UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    for _ in 0..40 {
-        ca.send_frame(&crate::common::echo_weapon(&ca, &NULL_USERCMD));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &still));
-        step(&mut sv, &mut ca, &mut cb);
-    }
-    let a_feet = ca.snapshots().newest().unwrap().ps.origin(p);
-    let b_feet = cb.snapshots().newest().unwrap().ps.origin(p);
-    assert_eq!(cb.snapshots().newest().unwrap().ps.health(), 100);
+    l.hold(40, &[NULL_USERCMD, still]);
+    let a_feet = l.snap(0).ps.origin(p);
+    let b_feet = l.snap(1).ps.origin(p);
+    assert_eq!(l.snap(1).ps.health(), 100);
 
     // Straight down, so the grenade stays where the thrower stands.
-    let at = cook_and_throw_down(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &still,
-        frag_index(),
-        (0.0, 90.0),
-    );
+    let at = cook_and_throw_down(&mut l, 0, &still, frag_index(), (0.0, 90.0));
     let range = dist(at, b_feet);
     assert!(
         range < 350.0,
@@ -2156,21 +1647,21 @@ fn a_wall_shields_a_player_from_a_blast() {
         "and outside the second chance's reach, not {range:.0} units in"
     );
     assert_eq!(
-        sv.test_can_damage(at, b_feet),
+        l.sv.test_can_damage(at, b_feet),
         0.0,
         "the wall has to block every probe"
     );
     assert_eq!(
-        cb.snapshots().newest().unwrap().ps.health(),
+        l.snap(1).ps.health(),
         100,
         "the shielded player took nothing"
     );
     assert!(
-        ca.snapshots().newest().unwrap().ps.health() < 100,
+        l.snap(0).ps.health() < 100,
         "the thrower stood on it, {:.0} units away",
         dist(at, a_feet)
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// A spectator in slot 0, connected first and never joined, following B, and
@@ -2466,10 +1957,7 @@ struct Flight {
 /// Raises the panzerfaust on A, fires it along `aim` (yaw, pitch down) and
 /// steps until the rocket has gone off and left the wire.
 fn fire_panzerfaust(
-    sv: &mut vcod_server::Server,
-    step: &mut impl FnMut(&mut vcod_server::Server, &mut Client, &mut Client),
-    a: &mut Client,
-    b: &mut Client,
+    l: &mut Lobby,
     b_cmd: &vcod_common::net::msg::UserCmd,
     aim: (f32, f32),
 ) -> RocketSeen {
@@ -2483,20 +1971,15 @@ fn fire_panzerfaust(
         weapon: pf,
         ..NULL_USERCMD
     };
-    raise_frag(sv, step, a, b, b_cmd, &aimed, pf);
+    raise_frag(l, 0, b_cmd, &aimed, pf);
     let fire = UserCmd {
         buttons: BUTTON_ATTACK,
         ..aimed
     };
     let mut seen: Option<RocketSeen> = None;
     for i in 0..60 {
-        a.send_frame(&crate::common::echo_weapon(
-            a,
-            if i == 0 { &fire } else { &aimed },
-        ));
-        b.send_frame(&crate::common::echo_weapon(b, b_cmd));
-        step(sv, a, b);
-        let snap = a.snapshots().newest().unwrap();
+        l.echo(&[if i == 0 { fire } else { aimed }, *b_cmd]);
+        let snap = l.snap(0);
         let rocket = snap.entities.values().find(|e| {
             e.number >= 64 && e.field_i32(p, "weapon") == pf as i32 && e.field_i32(p, "eType") != 3
         });
@@ -2545,33 +2028,14 @@ fn fire_panzerfaust(
 #[test]
 fn a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes() {
     use vcod_common::net::msg::NULL_USERCMD;
-    let Some(pair) = two_placed_under(Some(("probe_panzer", PANZER)), |_, spot| {
+    let Some(mut l) = two_placed_under(Some(("probe_panzer", PANZER)), |_, spot| {
         [spot[0] - 600.0, spot[1], spot[2]]
     }) else {
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    let feet = ca.snapshots().newest().unwrap().ps.origin(p);
-    let r = fire_panzerfaust(
-        &mut sv,
-        &mut step,
-        &mut ca,
-        &mut cb,
-        &NULL_USERCMD,
-        (0.0, 7.0),
-    );
+    let feet = l.snap(0).ps.origin(p);
+    let r = fire_panzerfaust(&mut l, &NULL_USERCMD, (0.0, 7.0));
     let f = r
         .flight
         .as_ref()
@@ -2611,7 +2075,7 @@ fn a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes() {
         300,
         "rides the wire 300 ms past the explode"
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// Combat doc 13.1: the weapon's `damage` whole as `MOD_PROJECTILE`, no splash
@@ -2619,52 +2083,29 @@ fn a_panzerfaust_launches_a_rocket_that_explodes_where_it_strikes() {
 #[test]
 fn a_rocket_that_strikes_a_player_hits_him_directly() {
     use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
-    let Some(pair) = two_placed_under(Some(("probe_panzer", PANZER)), |sv, spot| {
-        assert!(
-            sv.test_clear_line(spot, 0.0, 150.0),
-            "no clear 150 units along +x from the spawn"
-        );
-        [spot[0] + 150.0, spot[1], spot[2]]
-    }) else {
+    let Some(mut l) = two_placed_under(Some(("probe_panzer", PANZER)), downrange) else {
         return;
     };
-    let Pair {
-        mut sv,
-        mut ca,
-        mut cb,
-        qa,
-        qb,
-        mut now,
-    } = pair;
     let p = &PROTOCOL_V1;
-    let mut step = |sv: &mut vcod_server::Server, a: &mut Client, b: &mut Client| {
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, a), (&qb, b), now);
-    };
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum");
-    let feet = ca.snapshots().newest().unwrap().ps.origin(p);
+    let nb = l.peers[1].num();
+    let feet = l.snap(0).ps.origin(p);
     let facing_a = UserCmd {
         angles: [0, angle_short(180.0), 0],
         ..NULL_USERCMD
     };
-    let r = fire_panzerfaust(&mut sv, &mut step, &mut ca, &mut cb, &facing_a, (0.0, 0.0));
+    let r = fire_panzerfaust(&mut l, &facing_a, (0.0, 0.0));
     let (_, event, _, _, _) = r.explode.expect("the rocket never went off");
     assert_eq!(event, 180, "EV_ROCKET_EXPLODE_NOMARKS off a body");
-    let stood = ca.snapshots().newest().unwrap().ps.origin(p);
+    let stood = l.snap(0).ps.origin(p);
     assert!(
         stood[0] < feet[0] - 5.0,
         "the launch pushed the shooter back: {feet:?} to {stood:?}"
     );
-    let hits: Vec<&String> = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.contains(&format!("PROBE hit {nb} ")))
-        .collect();
+    let hits: Vec<&String> =
+        l.sv.script_log()
+            .iter()
+            .filter(|l| l.contains(&format!("PROBE hit {nb} ")))
+            .collect();
     assert_eq!(
         hits.first().map(|l| l.ends_with("1000 MOD_PROJECTILE")),
         Some(true),
@@ -2674,7 +2115,7 @@ fn a_rocket_that_strikes_a_player_hits_him_directly() {
         !hits.iter().any(|l| l.ends_with("MOD_PROJECTILE_SPLASH")),
         "the splash skips the struck body: {hits:?}"
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }
 
 /// Combat doc 16.4.1: a surviving hit leaves both timers at 0, a bullet death
@@ -2783,22 +2224,17 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
         return;
     };
     let map = "mp_depot";
-    let (mut sv, mut now) = common::Boot {
-        cvars: &[("probe_teleport", "1")],
-        script: Some(include_str!(
-            "../../gsc/tests/fixtures/semantics/client-probes/probe_glass.gsc"
-        )),
-        ..common::Boot::new(map, "probe_glass")
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "enfield_mp"), ("axis", "kar98k_mp")),
+    let mut l = Lobby::pair(
+        common::Boot {
+            cvars: &[("probe_teleport", "1")],
+            script: Some(include_str!(
+                "../../gsc/tests/fixtures/semantics/client-probes/probe_glass.gsc"
+            )),
+            ..common::Boot::new(map, "probe_glass")
+        }
+        .start(fs),
+        ("allies", "enfield_mp"),
+        ("axis", "kar98k_mp"),
     );
     let p = &PROTOCOL_V1;
     let sight = UserCmd {
@@ -2812,11 +2248,8 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
     };
     // A dead target respawns on the use button, after dm's two-second
     // wait, and the probe stands it back behind the pane.
-    let mut step = |sv: &mut vcod_server::Server, a: UserCmd| {
-        let dead = cb
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "pm_type") != 0);
+    let step = |l: &mut Lobby, a: UserCmd| {
+        let dead = l.snap(1).ps.field_i32(p, "pm_type") != 0;
         let b = UserCmd {
             buttons: if dead {
                 vcod_common::net::msg::BUTTON_USE
@@ -2825,28 +2258,25 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
             },
             ..NULL_USERCMD
         };
-        ca.send_frame(&crate::common::echo_weapon(&ca, &a));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &b));
-        now += Duration::from_millis(50);
-        common::step_pair(sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        ca.snapshots().newest().unwrap().clone()
+        l.echo(&[a, b]);
+        l.snap(0).clone()
     };
     for _ in 0..40 {
-        step(&mut sv, sight);
+        step(&mut l, sight);
     }
     assert_eq!(
-        sv.script_log()
+        l.sv.script_log()
             .iter()
             .filter(|l| l.starts_with("PROBE place "))
             .count(),
         2,
         "both players stand at the pane: {:?}",
-        sv.script_log()
+        l.sv.script_log()
     );
     let mut taps = 0;
     for seed in 1..=8 {
-        sv.test_seed_rng(seed);
-        let s = step(&mut sv, fire);
+        l.sv.test_seed_rng(seed);
+        let s = step(&mut l, fire);
         let impacts: Vec<(u32, [f32; 3], i32)> = s
             .entities
             .iter()
@@ -2866,15 +2296,15 @@ fn a_round_through_the_depot_pane_hits_like_retail() {
             taps += 1;
         }
         for _ in 0..80 {
-            step(&mut sv, sight);
+            step(&mut l, sight);
         }
     }
-    let damage: Vec<String> = sv
-        .script_log()
-        .iter()
-        .filter(|l| l.starts_with("PROBE damage "))
-        .map(|l| l.trim_end().to_string())
-        .collect();
+    let damage: Vec<String> =
+        l.sv.script_log()
+            .iter()
+            .filter(|l| l.starts_with("PROBE damage "))
+            .map(|l| l.trim_end().to_string())
+            .collect();
     assert_eq!(damage.len(), taps, "{damage:?}");
     assert!(taps > 1, "{taps} rounds reached the target");
     for l in &damage {
@@ -2911,30 +2341,23 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot {
-        prep: Some(&common::pin_carentan_pair),
-        script: Some(SCRIPT),
-        ..common::Boot::new(MAP, "ownround")
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
     let garand = ("allies", "m1garand_mp");
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(garand, garand),
+    let mut l = Lobby::pair(
+        common::Boot {
+            prep: Some(&common::pin_carentan_pair),
+            script: Some(SCRIPT),
+            ..common::Boot::new(MAP, "ownround")
+        }
+        .start(fs),
+        garand,
+        garand,
     );
-    let p = &PROTOCOL_V1;
-    let num = |c: &Client| c.snapshots().newest().unwrap().ps.field_i32(p, "clientNum") as usize;
-    let (na, nb) = (num(&ca), num(&cb));
+    let [na, nb] = [0, 1].map(|i| l.peers[i].num());
     // `probe_ownround`'s floor: both crouched and in reach of a touch, B
     // bent down over A's sights.
     let spot = [1132.0, -376.0, -151.875];
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 31.0, spot[1], spot[2]], 180.0);
+    l.sv.place_client(na, spot, 0.0);
+    l.sv.place_client(nb, [spot[0] + 31.0, spot[1], spot[2]], 180.0);
     let short = |deg: i32| deg * 65536 / 360;
     let crouched = |pitch: i32, yaw: i32| UserCmd {
         wbuttons: WBUTTON_CROUCH,
@@ -2942,18 +2365,15 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
         angles: [short(pitch), short(yaw), 0],
         ..NULL_USERCMD
     };
-    sv.test_seed_rng(1);
+    l.sv.test_seed_rng(1);
     for i in 0..20 {
         let a = UserCmd {
             buttons: BUTTON_ADS | if i == 16 { BUTTON_ATTACK } else { 0 },
             ..crouched(30, 0)
         };
-        ca.send_frame(&common::echo_weapon(&ca, &a));
-        cb.send_frame(&common::echo_weapon(&cb, &crouched(80, 180)));
-        now += Duration::from_millis(50);
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
+        l.echo(&[a, crouched(80, 180)]);
     }
-    let hits: Vec<&str> = (sv.script_log().iter())
+    let hits: Vec<&str> = (l.sv.script_log().iter())
         .filter_map(|l| Some(l.trim().split_once("HIT ")?.1))
         .collect();
     assert_eq!(
@@ -2963,5 +2383,5 @@ damage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, 
             format!("{na} by {na} 17 left_arm_lower, 83 left"),
         ]
     );
-    assert_eq!(sv.script_aborts(), Vec::<String>::new());
+    assert_eq!(l.sv.script_aborts(), Vec::<String>::new());
 }

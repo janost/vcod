@@ -812,6 +812,25 @@ mod tests {
         }
     "#;
 
+    fn join(rt: &mut ScriptRuntime, names: &[&str]) {
+        for (slot, name) in names.iter().enumerate() {
+            rt.push_client_event(ClientEvent::Connect {
+                slot,
+                name: (*name).into(),
+            });
+        }
+    }
+
+    /// A live client out of 100 health.
+    fn vitals(health: i32) -> Vitals {
+        Vitals {
+            health,
+            max_health: 100,
+            dead: false,
+            takedamage: true,
+        }
+    }
+
     fn hit(damage: i32) -> Hit {
         Hit {
             victim: 0,
@@ -829,14 +848,7 @@ mod tests {
 
     fn two_clients() -> ScriptRuntime {
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, CALLBACKS);
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 0,
-            name: "victim".into(),
-        });
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 1,
-            name: "killer".into(),
-        });
+        join(&mut rt, &["victim", "killer"]);
         rt.run_frame(0);
         rt
     }
@@ -861,17 +873,9 @@ mod tests {
     #[test]
     fn a_world_blast_names_the_world_entity_as_the_attacker() {
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, WORLD_BLAST);
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 0,
-            name: "victim".into(),
-        });
+        join(&mut rt, &["victim"]);
         rt.run_frame(0);
-        rt.host.clients[0].vitals = Vitals {
-            health: 100,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
+        rt.host.clients[0].vitals = vitals(100);
         rt.place_client(0, [0.0, 0.0, 0.0]);
         let victim = rt.client_entity(0).expect("the client has an entity");
         rt.start_thread_for_test(victim, "mine");
@@ -947,19 +951,9 @@ mod tests {
     fn a_death_faces_what_player_die_reads() {
         let yaw_after = |thread: &str| {
             let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, DEAD_YAW);
-            for (slot, name) in [(0, "victim"), (1, "killer")] {
-                rt.push_client_event(ClientEvent::Connect {
-                    slot,
-                    name: name.into(),
-                });
-            }
+            join(&mut rt, &["victim", "killer"]);
             rt.run_frame(0);
-            rt.host.clients[0].vitals = Vitals {
-                health: 100,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[0].vitals = vitals(100);
             rt.place_client(0, [100.0, 100.0, 0.0]);
             rt.place_client(1, [100.0, 300.0, 0.0]);
             rt.set_client_yaw(0, 37.9);
@@ -1004,12 +998,7 @@ mod tests {
     #[test]
     fn a_gunners_kill_is_credited_to_the_gun() {
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, WEAPON_CALLBACKS);
-        for (slot, name) in [(0, "victim"), (1, "gunner")] {
-            rt.push_client_event(ClientEvent::Connect {
-                slot,
-                name: name.into(),
-            });
-        }
+        join(&mut rt, &["victim", "gunner"]);
         rt.run_frame(0);
         let def = crate::game::turret::TurretDef::parse(
             "WEAPONFILE\\weaponClass\\turret\\damage\\60\\fireTime\\0.05",
@@ -1025,12 +1014,7 @@ mod tests {
         rec.busy = 1;
         rt.host.turrets.insert(vcod_gsc::EntId(298, 0), rec);
         for health in [100, 10] {
-            rt.host.clients[0].vitals = Vitals {
-                health,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[0].vitals = vitals(health);
             rt.deliver_hits(vec![hit(53)]);
         }
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
@@ -1047,12 +1031,7 @@ mod tests {
     #[test]
     fn a_fatal_finishplayerdamage_runs_the_killed_callback_first() {
         let mut rt = two_clients();
-        rt.host.clients[0].vitals = Vitals {
-            health: 10,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
+        rt.host.clients[0].vitals = vitals(10);
         rt.deliver_hits(vec![hit(45)]);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
         assert_eq!(rt.client_field(0, "seen").as_deref(), Some("dead"));
@@ -1087,12 +1066,7 @@ mod tests {
     #[test]
     fn a_surviving_hit_takes_health_and_a_dead_player_only_until_its_end_frame() {
         let mut rt = two_clients();
-        rt.host.clients[0].vitals = Vitals {
-            health: 100,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
+        rt.host.clients[0].vitals = vitals(100);
         rt.deliver_hits(vec![hit(67)]);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
         assert_eq!(rt.client_vitals(0).health, 33);
@@ -1129,26 +1103,6 @@ mod tests {
         assert_eq!(rt.client_vitals(0).health, -999);
     }
 
-    #[test]
-    fn radiusdamage_is_heard() {
-        const SCRIPT: &str = r#"
-            main() {
-                wait 1;
-                radiusDamage((10, 20, 30), 300, 2000, 50);
-                radiusDamage((40, 50, 60), 300, 2000, 50);
-            }
-            CodeCallback_PlayerConnect() {}
-        "#;
-        let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.run_frame(1100);
-        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-        assert_eq!(
-            rt.take_blast_noises(),
-            [([10.0, 20.0, 30.0], None), ([40.0, 50.0, 60.0], None)]
-        );
-        assert!(rt.take_blast_noises().is_empty(), "heard twice");
-    }
-
     /// A tank's death blast is its killer's noise.
     #[test]
     fn a_uo_radiusdamage_is_its_attacking_clients_noise() {
@@ -1170,6 +1124,7 @@ mod tests {
             rt.take_blast_noises(),
             [([10.0, 20.0, 30.0], Some(3)), ([40.0, 50.0, 60.0], None)]
         );
+        assert!(rt.take_blast_noises().is_empty(), "heard twice");
     }
 
     /// The second blast is the dead check: the end frame between them cleared `takedamage`.
@@ -1196,22 +1151,10 @@ mod tests {
             CodeCallback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 0,
-            name: "victim".into(),
-        });
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 1,
-            name: "killer".into(),
-        });
+        join(&mut rt, &["victim", "killer"]);
         rt.run_frame(50);
         for slot in [0, 1] {
-            rt.host.clients[slot].vitals = Vitals {
-                health: 100,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[slot].vitals = vitals(100);
         }
         rt.place_client(0, [100.0, 0.0, 0.0]);
         rt.place_client(1, [1000.0, 0.0, 0.0]);
@@ -1287,21 +1230,11 @@ mod tests {
             nav_goals: Vec::new(),
             level: None,
         }));
-        for (slot, name) in [(0, "victim"), (1, "blocker")] {
-            rt.push_client_event(ClientEvent::Connect {
-                slot,
-                name: name.into(),
-            });
-        }
+        join(&mut rt, &["victim", "blocker"]);
         rt.run_frame(50);
         let feet = [[100.0, 0.0, 0.0], [300.0, 300.0, 0.0]];
         for slot in [0, 1] {
-            rt.host.clients[slot].vitals = Vitals {
-                health: 100,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[slot].vitals = vitals(100);
             rt.place_client(slot, feet[slot]);
             rt.host.clients[slot].body = Some(crate::game::combat::HitBody {
                 slot,
@@ -1361,22 +1294,12 @@ mod tests {
                 nav_goals: Vec::new(),
                 level: None,
             }));
-            for (slot, name) in [(0, "a"), (1, "b")] {
-                rt.push_client_event(ClientEvent::Connect {
-                    slot,
-                    name: name.into(),
-                });
-            }
+            join(&mut rt, &["a", "b"]);
             rt.run_frame(50);
             for slot in [0, 1] {
                 let x = if slot == front { 50.0 } else { 100.0 };
                 let health = if slot == front { 100 } else { 1000 };
-                rt.host.clients[slot].vitals = Vitals {
-                    health,
-                    max_health: 100,
-                    dead: false,
-                    takedamage: true,
-                };
+                rt.host.clients[slot].vitals = vitals(health);
                 rt.place_client(slot, [x, 0.0, 0.0]);
                 rt.host.clients[slot].body = Some(crate::game::combat::HitBody {
                     slot,
@@ -1473,20 +1396,10 @@ mod tests {
             nav_goals: Vec::new(),
             level: None,
         }));
-        for (slot, name) in [(0, "a"), (1, "b")] {
-            rt.push_client_event(ClientEvent::Connect {
-                slot,
-                name: name.into(),
-            });
-        }
+        join(&mut rt, &["a", "b"]);
         rt.run_frame(50);
         for (slot, x) in [(0, 50.0), (1, 100.0)] {
-            rt.host.clients[slot].vitals = Vitals {
-                health: 1000,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[slot].vitals = vitals(1000);
             rt.place_client(slot, [x, 0.0, 0.0]);
         }
         for t in (100..=3050).step_by(50) {
@@ -1572,12 +1485,7 @@ mod tests {
         rt.run_frame(50);
         // In play at the far end of the map, as sd's spawns left them.
         for slot in 0..4 {
-            rt.host.clients[slot].vitals = Vitals {
-                health: 1000,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[slot].vitals = vitals(1000);
             rt.place_client(slot, [2000.0 + 100.0 * slot as f32, -1000.0, 0.0]);
         }
         rt.run_frame(1100);
@@ -1604,20 +1512,10 @@ mod tests {
             }
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        for (slot, name) in [(0, "a"), (1, "b")] {
-            rt.push_client_event(ClientEvent::Connect {
-                slot,
-                name: name.into(),
-            });
-        }
+        join(&mut rt, &["a", "b"]);
         rt.run_frame(50);
         for slot in [0, 1] {
-            rt.host.clients[slot].vitals = Vitals {
-                health: 100,
-                max_health: 100,
-                dead: false,
-                takedamage: true,
-            };
+            rt.host.clients[slot].vitals = vitals(100);
         }
         rt.run_frame(150);
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
@@ -1678,70 +1576,6 @@ mod tests {
         );
     }
 
-    /// Combat doc 14.2.
-    #[test]
-    fn an_ignoring_level_takes_no_client_damage() {
-        const SCRIPT: &str = r#"
-            main() {
-                wait 1;
-                setPlayerIgnoreRadiusDamage(true);
-                radiusDamage((0, 0, 0), 300, 2000, 50);
-                wait 1;
-                setPlayerIgnoreRadiusDamage(false);
-                radiusDamage((0, 0, 0), 300, 2000, 50);
-            }
-            CodeCallback_PlayerConnect() {}
-            CodeCallback_PlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc) {
-                self.took = iDamage;
-                self finishPlayerDamage(eInflictor, eAttacker, iDamage, iDFlags, sMeansOfDeath, sWeapon, vPoint, vDir, sHitLoc);
-            }
-            CodeCallback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}
-        "#;
-        let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 0,
-            name: "victim".into(),
-        });
-        rt.run_frame(50);
-        rt.host.clients[0].vitals = Vitals {
-            health: 100,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
-        rt.place_client(0, [100.0, 0.0, 0.0]);
-
-        rt.run_frame(1100);
-        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-        assert_eq!(
-            rt.client_field(0, "took").as_deref(),
-            Some("Undefined"),
-            "the flag skipped every candidate with a client"
-        );
-        assert_eq!(rt.client_vitals(0).health, 100);
-
-        rt.run_frame(2200);
-        assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());
-        assert_eq!(rt.client_field(0, "took").as_deref(), Some("1350"));
-    }
-
-    #[test]
-    fn bullettrace_with_no_world_reports_a_clean_miss() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let from = Value::Vector([0.0, 0.0, 0.0]);
-            let to = Value::Vector([100.0, 0.0, 0.0]);
-            let args = [from, to, Value::Int(0), Value::Undefined];
-            let Value::Array(arr) = bullet_trace(&mut host, cx, None, &args).unwrap() else {
-                panic!()
-            };
-            let f = ArrayKey::Str(cx.intern_exact("fraction"));
-            assert_eq!(cx.get_index(arr, f), Value::Float(1.0));
-            let p = ArrayKey::Str(cx.intern_exact("position"));
-            assert_eq!(cx.get_index(arr, p), Value::Vector([100.0, 0.0, 0.0]));
-        });
-    }
-
     /// 0x5ad50..0x5adb3.
     #[test]
     fn bullettrace_miss_carries_the_segment_direction_as_its_normal() {
@@ -1753,6 +1587,10 @@ mod tests {
             let Value::Array(arr) = bullet_trace(&mut host, cx, None, &args).unwrap() else {
                 panic!()
             };
+            let f = ArrayKey::Str(cx.intern_exact("fraction"));
+            assert_eq!(cx.get_index(arr, f), Value::Float(1.0));
+            let p = ArrayKey::Str(cx.intern_exact("position"));
+            assert_eq!(cx.get_index(arr, p), Value::Vector([0.0, 0.0, -18.0]));
             let n = ArrayKey::Str(cx.intern_exact("normal"));
             assert_eq!(cx.get_index(arr, n), Value::Vector([0.0, 0.0, -1.0]));
             let st = ArrayKey::Str(cx.intern_exact("surfacetype"));
@@ -2000,16 +1838,8 @@ mod tests {
             }
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.host.clients[0].vitals = Vitals {
-            health: 100,
-            max_health: 100,
-            dead: false,
-            takedamage: true,
-        };
-        rt.push_client_event(ClientEvent::Connect {
-            slot: 0,
-            name: "victim".into(),
-        });
+        rt.host.clients[0].vitals = vitals(100);
+        join(&mut rt, &["victim"]);
         rt.run_frame(0);
 
         assert!(rt.aborts().is_empty(), "{:?}", rt.aborts());

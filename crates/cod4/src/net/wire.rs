@@ -5,10 +5,9 @@
 
 use super::constant_cs;
 use super::delta::{
-    self, CLIENTNUM_BITS, Change, ClientState, Ctx, ENTITYNUM_NONE, EntityState, GENTITYNUM_BITS,
-    PlayerState, PsWire, Sent, Wire,
+    self, CLIENTNUM_BITS, ClientState, Ctx, ENTITYNUM_NONE, EntityState, GENTITYNUM_BITS,
+    PlayerState, PsWire, Slot, Wire,
 };
-use super::fields;
 use super::parse::{
     CS_MAPCENTER, Gamestate, GamestateOp, MAX_CONFIGSTRINGS, SVC_EOF, SVC_SNAPSHOT,
 };
@@ -263,7 +262,7 @@ impl Gamestate {
         gs.map_center = map_center(gs.configstring(CS_MAPCENTER));
         gs.ops.push(GamestateOp::Configstrings(sent));
         for (&n, e) in baselines {
-            let wire = entity_wire(&EntityState::default(), e, true).unwrap_or(Wire::Unchanged);
+            let wire = Wire::natural(&EntityState::default(), e);
             gs.ops.push(GamestateOp::Baseline(n, wire));
         }
         gs
@@ -281,32 +280,6 @@ pub fn map_center(s: &[u8]) -> [f32; 3] {
         }
     }
     out
-}
-
-/// `MSG_WriteEntityDelta`'s choice for one entity: the general table's
-/// eType row first, then the eType's own rows, up to the last that
-/// differs; `None` for an unforced unchanged one.
-pub(crate) fn entity_wire(from: &EntityState, to: &EntityState, force: bool) -> Option<Wire> {
-    let table = EntityState::table(to.etype());
-    let rows = (0..table.len()).map(|i| {
-        let f = if i == 0 {
-            &fields::ENTITY_GENERAL[0]
-        } else {
-            &table[i]
-        };
-        Change::natural(f, from.0[f.word()], to.0[f.word()])
-    });
-    let mut v: Vec<Change> = rows.collect();
-    let lc = v
-        .iter()
-        .rposition(|&c| c != Change::Kept)
-        .map_or(0, |i| i + 1);
-    v.truncate(lc);
-    if lc > 0 {
-        Some(Wire::Changed(Sent(v)))
-    } else {
-        force.then_some(Wire::Unchanged)
-    }
 }
 
 /// `SV_WriteSnapshotToClient` from `svc_snapshot` on, 1.7's wire: origin and velocity are left out
@@ -344,73 +317,58 @@ fn snapshot_in(
     let ps_wire = PsWire::natural(from_ps, &frame.ps);
     delta::write_delta_playerstate(w, &ctx, base.map(|b| &b.ps), &frame.ps, &ps_wire);
 
-    let old: &[EntityState] = base.map_or(&[], |b| &b.entities);
     let mut last = -1;
-    let (mut oi, mut ni) = (0, 0);
-    loop {
-        let o = old.get(oi);
-        let n = frame.entities.get(ni);
-        let (num, wire, from, to) = match (o, n) {
-            (None, None) => break,
-            (Some(o), Some(n)) if o.number() == n.number() => {
-                oi += 1;
-                ni += 1;
-                match entity_wire(o, n, false) {
-                    Some(wire) => (n.number(), wire, *o, *n),
-                    None => continue,
-                }
-            }
-            (Some(o), n) if n.is_none_or(|n| o.number() < n.number()) => {
-                oi += 1;
-                (o.number(), Wire::Removed, *o, *o)
-            }
-            (_, Some(n)) => {
-                ni += 1;
-                let b = baselines.get(&n.number()).copied().unwrap_or_default();
-                let wire = entity_wire(&b, n, true).unwrap_or(Wire::Unchanged);
-                (n.number(), wire, b, *n)
-            }
-            (Some(_), None) => unreachable!(),
-        };
+    let old = base.map_or(&[][..], |b| &b.entities);
+    let baseline = |n| baselines.get(&n).copied().unwrap_or_default();
+    write_list(old, &frame.entities, baseline, |num, from, to, wire| {
         delta::write_entity_index(w, &mut last, num, GENTITYNUM_BITS);
-        delta::write_delta_entity(w, &ctx, &from, &to, &wire);
-    }
+        delta::write_delta(w, &ctx, from, to, wire);
+    });
     delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
 
-    let old: &[ClientState] = base.map_or(&[], |b| &b.clients);
-    let table = &fields::CLIENT_STATE;
     let mut last = -1;
-    let (mut oi, mut ni) = (0, 0);
-    loop {
-        let o = old.get(oi);
-        let n = frame.clients.get(ni);
-        let (num, wire, from, to) = match (o, n) {
-            (None, None) => break,
-            (Some(o), Some(n)) if o.0[0] == n.0[0] => {
-                oi += 1;
-                ni += 1;
-                match Wire::natural(table, &o.0, Some(&n.0), false) {
-                    Some(wire) => (n.0[0], wire, *o, *n),
-                    None => continue,
-                }
-            }
-            (Some(o), n) if n.is_none_or(|n| o.0[0] < n.0[0]) => {
-                oi += 1;
-                (o.0[0], Wire::Removed, *o, *o)
-            }
-            (_, Some(n)) => {
-                ni += 1;
-                let z = ClientState::default();
-                let wire = Wire::natural(table, &z.0, Some(&n.0), true).unwrap();
-                (n.0[0], wire, z, *n)
-            }
-            (Some(_), None) => unreachable!(),
-        };
+    let old = base.map_or(&[][..], |b| &b.clients);
+    let baseline = |_| ClientState::default();
+    write_list(old, &frame.clients, baseline, |num, from, to, wire| {
         w.write_bits(1, 1);
         delta::write_entity_index(w, &mut last, num, CLIENTNUM_BITS);
-        delta::write_delta_client(w, &ctx, &from, &to, &wire);
-    }
+        delta::write_delta(w, &ctx, from, to, wire);
+    });
     w.write_bits(0, 1);
+}
+
+/// Walks two frames' lists by number: `send` gets the number, base, state and delta of each slot
+/// that is gone, new (off its `baseline`) or changed.
+fn write_list<T: Slot>(
+    old: &[T],
+    new: &[T],
+    baseline: impl Fn(u32) -> T,
+    mut send: impl FnMut(u32, &T, &T, &Wire),
+) {
+    let number = |s: &T| s.words()[0];
+    let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+    loop {
+        let heads = [old.peek(), new.peek()];
+        let Some(num) = heads.into_iter().flatten().map(|s| number(s)).min() else {
+            return;
+        };
+        let from = old.next_if(|s| number(s) == num);
+        let to = new.next_if(|s| number(s) == num);
+        match (from, to) {
+            // Equal words are equal in every row.
+            (Some(from), Some(to)) if from == to => {}
+            (Some(from), Some(to)) => match Wire::natural(from, to) {
+                Wire::Unchanged => {}
+                wire => send(num, from, to, &wire),
+            },
+            (Some(from), None) => send(num, from, from, &Wire::Removed),
+            (None, Some(to)) => {
+                let from = baseline(num);
+                send(num, &from, to, &Wire::natural(&from, to));
+            }
+            (None, None) => unreachable!(),
+        }
+    }
 }
 
 /// `svc_EOF`, the byte every server message ends on.
@@ -419,6 +377,7 @@ pub const EOF: u8 = SVC_EOF;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::fields;
     use crate::net::huffman::Huffman;
     use crate::net::parse::Client;
 
@@ -451,11 +410,14 @@ mod tests {
         let mut c = ClientState::default();
         c.0[0] = 1;
         c.0[1] = 3;
+        let mut e = EntityState::default();
+        e.0[0] = 5;
+        e.0[6] = 100.0f32.to_bits(); // lerp.pos.trBase[0]
         let f1 = Frame4 {
             server_time: Msec::from_raw(1000),
             map_center: gs.map_center,
             ps: ps.clone(),
-            entities: Vec::new(),
+            entities: vec![e],
             clients: vec![c],
         };
         let head = SnapshotHead {
@@ -487,11 +449,13 @@ mod tests {
             huff.decompress(&block)[..parsed.eof_at]
         );
 
-        // A delta one message on: the playerstate moves, the client leaves.
+        // A delta one message on: the playerstate moves, the client leaves, the entity moves by
+        // less than the wire's whole unit.
         let mut f2 = f1.clone();
         f2.server_time = Msec::from_raw(1050);
         set(&mut f2.ps, "origin[0]", 340.0f32.to_bits());
         f2.clients.clear();
+        f2.entities[0].0[6] = 100.25f32.to_bits();
         let mut w = MsgWriter::new();
         let head = SnapshotHead {
             delta_num: 1,
@@ -505,6 +469,8 @@ mod tests {
         let s = &client.snapshots[1];
         assert_eq!(s.ps.get_f32("origin[0]"), Some(340.0));
         assert!(s.clients.is_empty());
+        assert_eq!(s.entities, vec![e]);
+        assert!(s.wire.entities.is_empty(), "an unchanged entity went out");
     }
 
     /// CoD4 1.7 and CoD1 1.5 both speak protocol 6.

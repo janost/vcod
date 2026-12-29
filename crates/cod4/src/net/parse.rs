@@ -676,7 +676,7 @@ impl Client {
                 .find(|e| e.number() == *num)
                 .copied()
                 .unwrap_or(from);
-            delta::write_delta_entity(w, &ctx, &from, &to, wire);
+            delta::write_delta(w, &ctx, &from, &to, wire);
         }
         delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
 
@@ -696,7 +696,7 @@ impl Client {
                 .find(|c| c.0[0] == *num)
                 .copied()
                 .unwrap_or(from);
-            delta::write_delta_client(w, &ctx, &from, &to, wire);
+            delta::write_delta(w, &ctx, &from, &to, wire);
         }
         w.write_bits(0, 1);
         Ok(())
@@ -830,7 +830,7 @@ pub fn write_gamestate(w: &mut MsgWriter, gs: &Gamestate) {
                 w.write_byte(SVC_BASELINE);
                 delta::write_entity_index(w, &mut last_entity, *num, GENTITYNUM_BITS);
                 let to = gs.baselines.get(num).copied().unwrap_or_default();
-                delta::write_delta_entity(w, &ctx, &EntityState::default(), &to, wire);
+                delta::write_delta(w, &ctx, &EntityState::default(), &to, wire);
             }
             GamestateOp::ClientConfig(c) => {
                 w.write_byte(SVC_CLIENT_CONFIG);
@@ -1004,7 +1004,7 @@ mod tests {
         for &n in entities {
             delta::write_entity_index(w, &mut last, n, GENTITYNUM_BITS);
             let e = EntityState::default();
-            delta::write_delta_entity(w, &ctx, &e, &e, &Wire::Unchanged);
+            delta::write_delta(w, &ctx, &e, &e, &Wire::Unchanged);
         }
         delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
         let mut last = -1;
@@ -1012,7 +1012,7 @@ mod tests {
             w.write_bits(1, 1);
             delta::write_entity_index(w, &mut last, n, CLIENTNUM_BITS);
             let c = ClientState::default();
-            delta::write_delta_client(w, &ctx, &c, &c, &Wire::Unchanged);
+            delta::write_delta(w, &ctx, &c, &c, &Wire::Unchanged);
         }
         w.write_bits(0, 1);
     }

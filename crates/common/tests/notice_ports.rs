@@ -3,28 +3,13 @@
 //! NOTICE must be listed there, and every listed file must carry such a header.
 
 use std::collections::BTreeSet;
-use std::path::{Path, PathBuf};
-
-fn rs_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap_or_else(|e| panic!("read {}: {e}", dir.display())) {
-        let path = entry.expect("dir entry").path();
-        let name = path.file_name().unwrap().to_string_lossy();
-        if path.is_dir() {
-            // Fixtures hold probe sources and captures, not vcod code.
-            if name != "target" && name != "fixtures" {
-                rs_files(&path, out);
-            }
-        } else if name.ends_with(".rs") {
-            out.push(path);
-        }
-    }
-}
+use std::path::PathBuf;
+use vcod_common::testing::rust_files;
 
 #[test]
 fn notice_lists_every_ported_file() {
     let root = PathBuf::from(vcod_common::manifest_dir!()).join("../..");
-    let mut files = Vec::new();
-    rs_files(&root.join("crates"), &mut files);
+    let files = rust_files(&root.join("crates"));
     let headed: BTreeSet<String> = files
         .iter()
         .filter(|p| {
