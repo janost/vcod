@@ -244,9 +244,12 @@ standing one fading after he stands up or respawns out of a crouch, then none.
     one is over (`cg + 0x2c5e8 + n * 0x1c`). While it runs and the time
     left modulo 500 is 250 or more he is drawn unturned as
     `objective_friendly_chat` in place of his icon and ping.
+  - One teammate out of the snapshot comes in `ps.iCompassFriendInfo` (6.1)
+    and goes into the same records.
+  - The records are the client numbers', whatever side they were on: the
+    first 800 ms of a killcam still show the mates of the dead man.
   - Compass pings (fire, grenades) add their own icons.
-  - vcod draws the current snapshot's teammates only, the chat flash
-    included.
+  - vcod keeps the records in CoD1's `hud::friends::CompassFriends`.
 - Fire pings: `CG_FireWeapon` (0x1d823c) hands a player entity's
   (`eType` 1) fire to `CG_CompassAddWeaponPingInfo` (0x18f060) with the
   fire sound's play length, for `EV_FIRE_WEAPON`..`_LASTSHOT` (158..160).
@@ -274,6 +277,34 @@ standing one fading after he stands up or respawns out of a crouch, then none.
   event's origin for 50 ms
   (`CG_CompassAddWeaponPingInfo(..., 0x32)`). VERIFIED. vcod pings the
   gunner when the parm names a player in the snapshot.
+
+### 6.1 The teammate out of sight (`iCompassFriendInfo`)
+
+- The word (`ps + 0x5a4`) is 1.1's (cod11-hud-protocol.md 9, "Compass
+  friendlies"): the client in bits 0..5, `x / 4 + 255` and `y / 4 + 255` off
+  the eye in nine bits each at 6 and 15, the yaw's signed byte at 24. 0 is
+  nobody. VERIFIED (`G_GetNonPVSFriendlyInfo`, 0x192a7e, the constants -1022
+  and 1024 at 0x32652c and 0x32651c).
+- The client (0x18f13e) adds both offsets to `cg.refdef.vieworg`. With 1024
+  or -1020 in either it keeps the direction alone and draws him at
+  `cg_hudCompassMaxRange`. `ps.eFlags & 0x800000` starts his chat flash.
+  VERIFIED.
+- The server's `ClientEndFrame` (0x1a47a8) writes it last, for a client
+  neither spectator nor at the intermission, dead ones included: from the
+  slot after the last answer (`gclient + 0x2838`, 0x3ff for none), the first
+  one linked, playing, on his side (`gclient + 0x274c`, 1 or 2) and not in
+  sight of `G_GetPlayerViewOrigin` by `SV_inSnapshot` (0x14e8cc). So with
+  several out of sight each has his turn, and the 800 ms carry him over it.
+  The friend's `eFlags` 0x400000 becomes the viewer's 0x800000. VERIFIED.
+- Two words of the retail server on mp_carentan. VERIFIED (a demo).
+
+| eye x, y | client 1 at, yaw 0 | word |
+|---|---|---|
+| 764.992, 3487.076 | 1000, 1216 | `0x00004641` |
+| -632, 1712 | 1004, 1200 | `0x00587fc1` |
+
+vcod-server packs with 1.1's code (`crate::compass`, tested against both
+words) in `Cod2Level::pack_compass_friends`.
 
 ## 7. Offhand grenades (100..105)
 

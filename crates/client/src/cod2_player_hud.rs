@@ -4,7 +4,7 @@
 
 use vcod_common::fguard;
 
-use vcod_cod2::net::{Frame, PlayerView};
+use vcod_cod2::net::{EntityView, Frame, PlayerView};
 use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
@@ -14,13 +14,14 @@ use vcod_common::ui_menu::UiItem;
 use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
+use crate::hud::friends::{CompassFriends, Mark, Sighting, decode_friend_info};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightLatch};
 use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
 use vcod_cod2::net::flags::{
-    EF_CROUCHING, EF_DEAD, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH,
-    PMF_PRONE, PMF_SIGHT,
+    EF_CROUCHING, EF_DEAD, EF_FRIEND_PING, EF_PING, EF_PRONE, EF_TURRET_STANCE as EF_TURRET,
+    PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -87,8 +88,6 @@ const PMF_FOLLOW_NEXT: i32 = 0x1000000;
 const PMF_FOLLOW_STOP: i32 = 0x2000000;
 /// `pm_flags` 0x100000: the crosshair is on a teammate (it draws green).
 const PMF_FRIENDLY_CROSSHAIR: i32 = 0x10_0000;
-/// `eFlags` 0x400000 on a player entity: talking (the compass flash).
-const EF_TALKING: i32 = 0x40_0000;
 /// `objective_t.state` 4, `"current"`: the compass points at it.
 const OBJST_CURRENT: u32 = 4;
 /// `objective_t.entNum` for none.
@@ -112,6 +111,8 @@ const WEAPON_NAME_MS: i32 = 1800;
 const FADE_MS: i32 = 700;
 /// Low ammo and an empty offhand draw in this (`CG_OwnerDraw`).
 const LOW_AMMO_RGB: [f32; 3] = [0.89, 0.18, 0.01];
+/// A teammate's chat flash on the compass.
+const CHAT_FLASH_MS: i32 = 3000;
 /// `cg_hudCompassSoundPingFadeTime`: a ping fades over 2 s past its end.
 const PING_FADE_MS: f32 = 2000.0;
 /// An MG42's fire ping lasts 50 ms past the event (`CG_EntityEvent` 175).
@@ -562,9 +563,8 @@ pub struct PlayerHud {
     /// `cg + 0x2bde8..0x2bdf4`: the cursor hint and its string last seen,
     /// when, and `cg_hintFadeTime` then.
     cursor_hint: (i32, i32, i32, i32),
-    /// `cg + 0x2c5e8 + n * 0x1c`: when each teammate's compass chat flash
-    /// ends.
-    chat_until: Vec<i32>,
+    /// The teammates' half of the same records.
+    friends: CompassFriends,
 }
 
 /// One HUD frame's drawing context.
@@ -1119,23 +1119,8 @@ impl PlayerHud {
             self.stance_hint_at = now;
         }
         self.hint_stance = held;
-        // `CG_DrawCompassFriendlies` (Mac 0x18f13e): a teammate's `eFlags` 0x400000 (talking)
-        // starts a 3 s flash once the last one is over.
-        if let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) {
-            self.chat_until.resize(64, 0);
-            for e in &frame.snap.entities {
-                let n = e.number as usize;
-                if e.etype == 1
-                    && e.eflags & EF_DEAD == 0
-                    && n < 64
-                    && team_of(frame, n as i32) == Some(team)
-                    && e.eflags & EF_TALKING != 0
-                    && self.chat_until[n] <= now
-                {
-                    self.chat_until[n] = now + 3000;
-                }
-            }
-        }
+        self.friends
+            .feed(now, sightings(frame, input.view.0), CHAT_FLASH_MS);
         // `CG_DrawCursorhint` (Mac 0x18a7a6): a hint outlives the playerstate's by
         // `cg_hintFadeTime`, its last 100 ms fading.
         let hint = ps.raw.i32_at(ps!("cursorHint"));
@@ -1798,7 +1783,7 @@ impl PlayerHud {
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
     fn compass_friends(
-        &self,
+        &mut self,
         item: &UiItem,
         frame: &Frame,
         (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
@@ -1835,28 +1820,25 @@ impl PlayerHud {
                 Some(1.0)
             }
         };
-        for e in &frame.snap.entities {
-            if team == 0 {
-                break;
-            }
-            if e.etype != 1 || e.eflags & EF_DEAD != 0 || e.number as i32 == ps.client_num {
-                continue;
-            }
-            if team_of(frame, e.number as i32) != Some(team) {
-                continue;
-            }
-            let (p, ang) = frame.entity_place(e);
-            let (dx, dy) = (p.x - eye[0], p.y - eye[1]);
-            let rect = place(dx, dy, (dx * dx + dy * dy).sqrt());
-            let turn = angle_normalize_360(yaw - ang.y);
-            // The chat flash blinks: `objective_friendly_chat` unturned while the time left mod 500
-            // is 250 or more, in place of his icon and ping.
-            let chat = self.chat_until.get(e.number as usize).copied().unwrap_or(0);
-            if now < chat && (chat - now) % 500 >= 250 {
+        let friends = match team {
+            0 => Vec::new(),
+            _ => self.friends.live(now, ps.client_num),
+        };
+        for s in friends {
+            let rect = match s.at {
+                Mark::At([x, y]) => {
+                    let (dx, dy) = (x - eye[0], y - eye[1]);
+                    place(dx, dy, (dx * dx + dy * dy).sqrt())
+                }
+                Mark::Toward([x, y]) => place(x, y, COMPASS_MAX_RANGE),
+            };
+            let turn = angle_normalize_360(yaw - s.yaw);
+            // In place of his icon and ping, unturned.
+            if s.pinged {
                 cx.pic(rect, item.align, item.fore, "objective_friendly_chat", out);
                 continue;
             }
-            let ping = self.pings.get(e.number as usize).and_then(ping_alpha);
+            let ping = self.pings.get(s.client as usize).and_then(ping_alpha);
             if ping != Some(1.0) {
                 cx.rotated(rect, item.align, turn, item.fore, "objective_friendly", out);
             }
@@ -2054,6 +2036,35 @@ fn radius_frac(dist: f32) -> f32 {
     COMPASS_MIN_RADIUS
         + (1.0 - COMPASS_MIN_RADIUS) * (d - COMPASS_MIN_RANGE)
             / (COMPASS_MAX_RANGE - COMPASS_MIN_RANGE)
+}
+
+/// The drawn player's live teammates in the snapshot, and the one out of it that
+/// `iCompassFriendInfo` names. None for a player on no side.
+fn sightings(frame: &Frame, eye: glam::Vec3) -> Vec<Sighting> {
+    let ps = &frame.snap.ps;
+    let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) else {
+        return Vec::new();
+    };
+    let mate = |e: &&EntityView| {
+        e.etype == 1
+            && e.eflags & EF_DEAD == 0
+            && e.number < 64
+            && team_of(frame, e.number as i32) == Some(team)
+    };
+    let mates = frame.snap.entities.iter().filter(mate).map(|e| {
+        let (at, angles) = frame.entity_place(e);
+        Sighting {
+            client: e.number,
+            at: Mark::At([at.x, at.y]),
+            yaw: angles.y,
+            pinged: e.eflags & EF_PING != 0,
+        }
+    });
+    let info = ps.raw.i32_at(ps!("iCompassFriendInfo"));
+    let pinged = ps.eflags & EF_FRIEND_PING != 0;
+    mates
+        .chain(decode_friend_info(info, eye.to_array(), pinged))
+        .collect()
 }
 
 /// A client's `team` (0 free, 1 axis, 2 allies, 3 spectator).
@@ -2675,7 +2686,7 @@ mod tests {
         assert_eq!((hud.pings[1].until, hud.pings[1].enemy), (1800, true));
         hud.pings[1] = Ping::default();
         hud.pings[2].until = 1000;
-        let enemy = |now| {
+        let mut enemy = |now| {
             let q = draw(now, |cx, out| {
                 let view = (glam::Vec3::ZERO, [0.0; 3]);
                 hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
@@ -2687,6 +2698,52 @@ mod tests {
         assert_eq!(enemy(1000), Some(1.0));
         assert_eq!(enemy(2000), Some(0.5));
         assert_eq!(enemy(3001), None);
+    }
+
+    /// Packed as the server packs it (`G_GetNonPVSFriendlyInfo`, Mac 0x192a7e).
+    #[test]
+    fn a_teammate_out_of_sight_stays_on_the_compass() {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut hud = PlayerHud::default();
+        // His icon and its place off the item's centre, client 1 out of the snapshot.
+        let mut shown = |now, team, x: i32, pinged: bool| {
+            let info = 1 | ((x / 4 + 255) as u32) << 6 | 255 << 15;
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "iCompassFriendInfo", if x == 0 { 0 } else { info });
+            set_ps(
+                &mut ps,
+                "eFlags",
+                (EF_FRIEND_PING as u32) * u32::from(pinged),
+            );
+            let mut s = snap(&ps, now, &[team, 2]);
+            s.entities.clear();
+            let f = frame(&s, &cs);
+            hud.track(&f, now, &input(&none, None, &voice));
+            let view = (glam::Vec3::ZERO, [0.0; 3]);
+            let q = draw(now, |cx, out| {
+                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
+            });
+            q.first().map(|q| {
+                let mid = [0, 1].map(|i| q.verts.iter().map(|v| v[i]).sum::<f32>() / 4.0);
+                (
+                    q.texture.to_string(),
+                    [mid[0] - 32.0, mid[1] - 16.0].map(f32::round),
+                )
+            })
+        };
+        let at = |icon: &str, up: f32| Some((icon.to_string(), [0.0, -up]));
+        assert_eq!(shown(1000, 2, 600, false), at("objective_friendly", 18.0));
+        assert_eq!(shown(1800, 2, 0, false), at("objective_friendly", 18.0));
+        assert_eq!(shown(1801, 2, 0, false), None, "800 ms after his last word");
+        let rim = at("objective_friendly", 44.0);
+        assert_eq!(shown(2000, 2, 1024, false), rim, "past the packed range");
+        assert_eq!(shown(2100, 0, 1024, false), None, "on no side");
+        shown(3000, 2, 600, true);
+        assert_eq!(
+            shown(3100, 2, 600, true),
+            at("objective_friendly_chat", 18.0)
+        );
     }
 
     /// `CG_DamageFeedback`, timed from the snapshot.
