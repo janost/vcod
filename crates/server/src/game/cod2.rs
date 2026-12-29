@@ -373,8 +373,9 @@ pub struct MapParts {
     pub paks: Rc<PakParts>,
     pub world: Rc<vcod_common::mapworld::MapWorld>,
     pub clip: std::sync::Arc<vcod_cod2::collision::ClipMap>,
-    /// `CM_LoadStaticModels` off the `misc_model` blocks.
-    statics: Rc<vcod_common::collision::StaticModels>,
+    /// `CM_LoadStaticModels` off the `misc_model` blocks, and the props that only hide a man
+    /// (`Placed::unclipped_models`).
+    statics: Rc<[vcod_common::collision::StaticModels; 2]>,
     spots: Rc<MapSpots>,
     /// The paths whose reads marked a pak referenced while these were built.
     reads: Vec<String>,
@@ -593,13 +594,17 @@ impl Cod2Level {
         let p = crate::tick_profile::phase("load/static models");
         let statics = match &parts {
             PartsSource::Carried(p) => p.statics.clone(),
-            PartsSource::Fresh { reads, .. } => reads
-                .record(|| Rc::new(vcod_common::props::static_models(&*fs, &map_world.entities))),
+            PartsSource::Fresh { reads, .. } => reads.record(|| {
+                let placed = vcod_common::props::Placed::load(&*fs, &map_world.entities);
+                let cut = |skin: &str| vcod_cod2::materials::cut(&*fs, skin);
+                Rc::new([placed.static_models(), placed.unclipped_models(&cut)])
+            }),
         };
         drop(p);
         laps.lap("static models");
         let p = crate::tick_profile::phase("load/collision world");
-        let mut world = level_world(&map_world, clip.clone(), &statics, parts.spots());
+        let mut world = level_world(&map_world, clip.clone(), &statics[0], parts.spots());
+        world.collision.set_unclipped(&statics[1]);
         world
             .collision
             .set_source(fs.map_checksum(map).unwrap_or(0));
@@ -2018,6 +2023,23 @@ mod tests {
             };
             assert_eq!(cx.resolve(n), "b");
         });
+    }
+
+    /// The bots' sight lines on mp_farmhouse, across a hedge wall and past it.
+    #[test]
+    fn a_hedge_wall_stops_a_look_and_no_round() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let level = Cod2Level::load(Rc::new(fs), "mp_farmhouse", "tdm", Default::default(), 0);
+        let level = level.unwrap();
+        let world = &level.world.collision;
+        let across = [[-1725.1, 88.5, 35.5], [-2023.7, 20.3, 21.3]].map(Vec3::from_array);
+        let past = [[-1694.6, 69.8, 36.7], [-1928.5, -83.5, 49.4]].map(Vec3::from_array);
+        for ([eye, chest], seen) in [(across, false), (past, true)] {
+            assert!(world.line_clear(eye, chest), "a round, {eye} to {chest}");
+            assert_eq!(world.sight_clear(eye, chest), seen, "{eye} to {chest}");
+        }
     }
 
     /// cod2-movement.md 9.

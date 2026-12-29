@@ -313,6 +313,23 @@ vcod:
 - The offline viewer logs the text as a warning and loads the map: it has no server or session to drop, and it is the tool for looking at a broken map.
 - A model that fails to load clips nothing and draws nothing.
 
+##### 5.3.2.4 Props without collision that hide a man
+
+The census: every `misc_model` of the stock MP maps whose model has no collision surface, the triangles of its first LOD and the alpha of their skins, seen level from 8 sides in cells of 4 units. The number is the longest stretch over which the drawn texels cover 95% of a standing man (32 x 72 units), his feet at most 40 units over the model's foot, from the model's broadest side at its own size. The rows, each VERIFIED (the census):
+
+| Game | Hedge walls | Units | Placed | The widest bush | Units |
+|---|---|---|---|---|---|
+| CoD1 1.1 | `brush_hedgrowwall1` | 148 | 236 | `fullspikeyshrub` | 68 |
+| UO 1.51 | the same, `MP_brush_hedgrowwall1`, `trenches_hedgrowwall1` | 148 to 156 | 1542 | the `fullspikeyshrub` family | 68 |
+| CoD2 1.3 | `caen_hedge_wall_1`, `_2`, `_3`, `caen_hedge_wall_group_1` | 128 to 760 | 454 | `brush_egypt_desert_1` | 52 |
+| CoD4 1.7 | `foliage_hedge_wall_1`, `_2`, `_3`, `foliage_hedge_wall_group_1` | 130 to 758 | 273 | `jeepride_shrubgroup_01` | 58 |
+
+- VERIFIED (the census): no grass model covers 95% of him anywhere.
+- VERIFIED (the census): past 100 units stand, beside the hedge walls, the ship flags of mp_ship and mp_powcamp (232), a plane wreck on UO's mp_kharkov (104), the cargo ship and the destroyer off CoD2's mp_harbor, and on CoD4 building fronts and two banners.
+- VERIFIED (the census): the maps with the most hedge walls are UO's mp_bocage (454) and mp_ponyri (338), mp_brecourt (161 on CoD1 and UO, 158 on CoD2), CoD4's mp_overgrown (108) and CoD2's mp_farmhouse (103).
+
+vcod's bots do not look through one that hides a man over 100 units or more (`props::hide`), on every game but CoD4. The cut lies between the bushes' 68 and the hedge walls' 128. A bot's line stops at the whole leaf card, its clear texels too, or it would glimpse a man through a hedge every second.
+
 ### 5.4 vcod
 
 - `model::LodView` (`distance`) and `model::select_lod` are the two functions above. The renderer picks each entity part's LOD at the start of `Renderer::render` (`pick_dynamic_lods`) from the instance's origin, at scale 0, and draws nothing for one past its last LOD; `vc_shadows`' entity casters are the drawn instances, so they agree. Props bake every LOD into the map buffers (`props::Props::ranges` carries the LOD); the gather keeps the one picked at the prop's origin and scale, with `modelscale` read by `atof` (5.3.2). An effect's debris model divides by its size, as retail's does (5.3.2). A prop at scale 0 bakes and clips nothing in the offline viewer, and the server and the client refuse its map (5.3.2.1, 5.3.2.3). The static `vc_shadows` layer casts LOD 0, since it is cached across views.

@@ -11,6 +11,7 @@ use vcod_common::net::msg::{EntityState, EsField};
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
 use vcod_common::patch::{Arith, TraceBuild};
+use vcod_common::props::Cut;
 use vcod_common::{
     bsp::{self, EntityBlock},
     collision::CollisionWorld,
@@ -262,9 +263,13 @@ impl World {
         p: &Cod1Wire,
     ) -> anyhow::Result<Self> {
         let placed = fs.map(|fs| vcod_common::props::Placed::load(fs, &b.entities));
-        let (props, unclipped) = (placed.as_ref()).map_or_else(Default::default, |p| {
-            (p.static_models(), p.unclipped_models())
-        });
+        let (props, unclipped) = match (fs, &placed) {
+            (Some(fs), Some(p)) => {
+                let cut = |skin: &str| Cut::of_skin(fs, skin);
+                (p.static_models(), p.unclipped_models(&cut))
+            }
+            _ => Default::default(),
+        };
         let level = placed.map(|p| {
             let area = AreaTree::for_map_with(b, &p.area_bounds());
             (Arc::new(LevelMap::of(b)), area)

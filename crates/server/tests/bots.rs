@@ -1229,44 +1229,61 @@ const BAS_ROUND_TICKS: usize = 29 * 60 * 20;
 const BAS_BREACH_TICKS: usize = 5 * 60 * 20;
 
 /// The haystack's block comes after the empty value that ends the clip map's pass
-/// (xmodel-v14-format.md 5.3.2.3).
+/// (xmodel-v14-format.md 5.3.2.3), the hedge wall has no collision (5.3.2.4).
 #[test]
-fn a_bot_does_not_see_through_a_haystack_that_a_round_flies_through() {
-    let Some(fs) = vcod_common::testing::uo_fs() else {
-        return;
-    };
-    let mut cfg = cfg(2, true, "tdm");
-    cfg.map = "mp_foy".into();
-    let (mut sv, mut now) = common::Boot {
-        proto: Some(&vcod_common::net::protocol::PROTOCOL_V22),
-        ..common::Boot::on(cfg)
+fn a_bot_does_not_see_through_a_prop_that_a_round_flies_through() {
+    // Two spots across the prop, two past it.
+    let scenes = [
+        (
+            "mp_foy",
+            [[-935.0, -7683.5, 340.0], [-935.0, -7163.5, 340.0]],
+            [[-750.0, -7683.5, 340.0], [-750.0, -7163.5, 340.0]],
+        ),
+        (
+            "mp_brecourt",
+            [[1118.9, -1768.2, 102.6], [775.5, -1322.0, 112.4]],
+            [[1131.9, -1851.9, 82.3], [848.0, -1478.2, 136.0]],
+        ),
+    ];
+    for (map, across, past) in scenes {
+        let Some(fs) = vcod_common::testing::uo_fs() else {
+            return;
+        };
+        let mut cfg = cfg(2, true, "tdm");
+        cfg.map = map.into();
+        let (mut sv, mut now) = common::Boot {
+            proto: Some(&vcod_common::net::protocol::PROTOCOL_V22),
+            ..common::Boot::on(cfg)
+        }
+        .start(fs);
+        let bots = (0..2000)
+            .find_map(|_| {
+                run(&mut sv, &mut now, 1);
+                let playing = |s: &usize| sv.bot_body(*s).is_some_and(|b| b.playing);
+                Some(sv.bot_slots()).filter(|b| b.len() == 2 && b.iter().all(playing))
+            })
+            .expect("both bots play");
+        for &s in &bots {
+            sv.test_bot(s).eyes = false;
+        }
+        let mut meets = |spots: [[f32; 3]; 2]| {
+            let [a, b] = spots.map(|p| sv.test_ground_under(p).expect("a floor by the prop"));
+            let (x, y) = (b[0] - a[0], b[1] - a[1]);
+            let yaw = y.atan2(x).to_degrees();
+            assert!(
+                sv.test_clear_line(a, yaw, x.hypot(y)),
+                "{map}: a round stops between {a:?} and {b:?}"
+            );
+            sv.place_client(bots[0], a, yaw);
+            sv.place_client(bots[1], b, yaw + 180.0);
+            (0..6).any(|_| {
+                run(&mut sv, &mut now, 1);
+                sv.test_bot(bots[0]).engaged()
+            })
+        };
+        assert!(!meets(across), "{map}: it sees him through the prop");
+        assert!(meets(past), "{map}: it misses him beside the prop");
     }
-    .start(fs);
-    let bots = (0..2000)
-        .find_map(|_| {
-            run(&mut sv, &mut now, 1);
-            let playing = |s: &usize| sv.bot_body(*s).is_some_and(|b| b.playing);
-            Some(sv.bot_slots()).filter(|b| b.len() == 2 && b.iter().all(playing))
-        })
-        .expect("both bots play");
-    for &s in &bots {
-        sv.test_bot(s).eyes = false;
-    }
-    let mut meets = |x: f32| {
-        let [a, b] = [-260.0, 260.0].map(|d| {
-            let floor = sv.test_ground_under([x, -7423.5 + d, 340.0]);
-            floor.expect("a floor by the haystack")
-        });
-        assert!(sv.test_clear_line(a, 90.0, 520.0), "a round stops at x {x}");
-        sv.place_client(bots[0], a, 90.0);
-        sv.place_client(bots[1], b, 270.0);
-        (0..6).any(|_| {
-            run(&mut sv, &mut now, 1);
-            sv.test_bot(bots[0]).engaged()
-        })
-    };
-    assert!(!meets(-935.0), "it sees him through the haystack");
-    assert!(meets(-750.0), "it misses him beside the haystack");
 }
 
 /// The graph drops in here and has no way out: the bot types `kill`.
