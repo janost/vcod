@@ -263,51 +263,49 @@ pub fn real_bsp() -> Option<Vec<u8>> {
     Some(stock_file(&game_fs()?, "maps/mp/mp_pavlov.bsp"))
 }
 
-/// An IBSP59 map with `"<key>" "<value>"` added to its worldspawn, as `tools/bsp_worldspawn_key.py`
-/// builds it: the grown entity lump (29) goes at the end of the file.
-pub fn bsp_with_worldspawn_key(bsp: &[u8], key: &str, value: &str) -> Vec<u8> {
-    let dir = 8 + 29 * 8;
+/// Where an IBSP59 map's directory entry of the entity lump (29) is.
+const ENTITY_LUMP: usize = 8 + 29 * 8;
+
+/// An IBSP59 map's entity string, without its trailing NULs.
+fn entity_lump(bsp: &[u8]) -> &[u8] {
     let word = |o: usize| u32::from_le_bytes(bsp[o..o + 4].try_into().unwrap()) as usize;
-    let (len, off) = (word(dir), word(dir + 4));
+    let (len, off) = (word(ENTITY_LUMP), word(ENTITY_LUMP + 4));
     let ents = &bsp[off..off + len];
-    let ents = &ents[..ents.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1)];
+    &ents[..ents.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1)]
+}
+
+/// `bsp` with `text` as its entity string: the lump goes at the end of the file and the
+/// directory points there, as the `tools/bsp_*.py` scripts write it.
+fn with_entity_lump(bsp: &[u8], text: &[u8]) -> Vec<u8> {
+    let mut out = bsp.to_vec();
+    out.resize(out.len().next_multiple_of(4), 0);
+    let start = out.len();
+    out.extend(text);
+    out.push(0);
+    let dir = &mut out[ENTITY_LUMP..ENTITY_LUMP + 8];
+    dir[..4].copy_from_slice(&(text.len() as u32 + 1).to_le_bytes());
+    dir[4..].copy_from_slice(&(start as u32).to_le_bytes());
+    out
+}
+
+/// `bsp` with `"<key>" "<value>"` added to its worldspawn, as `tools/bsp_worldspawn_key.py`
+/// builds it.
+pub fn bsp_with_worldspawn_key(bsp: &[u8], key: &str, value: &str) -> Vec<u8> {
+    let mut ents = entity_lump(bsp).to_vec();
     let tag = b"\"classname\" \"worldspawn\"";
     let at = ents
         .windows(tag.len())
         .position(|w| w == tag)
         .expect("a worldspawn")
         + tag.len();
-    let mut lump = ents[..at].to_vec();
-    lump.extend(format!("\n\"{key}\" \"{value}\"").bytes());
-    lump.extend(&ents[at..]);
-    lump.push(0);
-    let mut out = bsp.to_vec();
-    out.resize(out.len().next_multiple_of(4), 0);
-    let start = out.len();
-    out.extend(&lump);
-    out[dir..dir + 4].copy_from_slice(&(lump.len() as u32).to_le_bytes());
-    out[dir + 4..dir + 8].copy_from_slice(&(start as u32).to_le_bytes());
-    out
+    ents.splice(at..at, format!("\n\"{key}\" \"{value}\"").bytes());
+    with_entity_lump(bsp, &ents)
 }
 
-/// An IBSP59 map with `blocks` appended to its entity lump, as
-/// `tools/bsp_append_entities.py` builds it for a retail run: the grown
-/// lump (29) goes at the end of the file and the directory points there.
+/// `bsp` with `blocks` appended to its entity lump, as `tools/bsp_append_entities.py` builds it
+/// for a retail run.
 pub fn bsp_with_entities(bsp: &[u8], blocks: &str) -> Vec<u8> {
-    let dir = 8 + 29 * 8;
-    let word = |o: usize| u32::from_le_bytes(bsp[o..o + 4].try_into().unwrap()) as usize;
-    let (len, off) = (word(dir), word(dir + 4));
-    let ents = &bsp[off..off + len];
-    let mut lump = ents[..ents.iter().rposition(|&b| b != 0).map_or(0, |i| i + 1)].to_vec();
-    lump.extend(blocks.bytes());
-    lump.push(0);
-    let mut out = bsp.to_vec();
-    out.resize(out.len().next_multiple_of(4), 0);
-    let start = out.len();
-    out.extend(&lump);
-    out[dir..dir + 4].copy_from_slice(&(lump.len() as u32).to_le_bytes());
-    out[dir + 4..dir + 8].copy_from_slice(&(start as u32).to_le_bytes());
-    out
+    with_entity_lump(bsp, &[entity_lump(bsp), blocks.as_bytes()].concat())
 }
 
 /// [`bsp_with_entities`] after dropping every stock block whose `"model" "*N"` one of `blocks` also
@@ -321,14 +319,10 @@ pub fn bsp_replacing_models(bsp: &[u8], blocks: &str) -> Vec<u8> {
             .collect()
     };
     let taken = models(blocks);
-    let dir = 8 + 29 * 8;
-    let word = |o: usize| u32::from_le_bytes(bsp[o..o + 4].try_into().unwrap()) as usize;
-    let (len, off) = (word(dir), word(dir + 4));
-    let ents = crate::text::latin1(&bsp[off..off + len]);
-    let ents = ents.trim_end_matches('\0');
+    let ents = crate::text::latin1(entity_lump(bsp));
     // The tool's `\{[^{}]*\}\s*`: a block and the whitespace after it.
     let mut kept = String::new();
-    let mut rest = ents;
+    let mut rest = &ents[..];
     while let Some(open) = rest.find('{') {
         let Some(close) = rest[open..].find('}').map(|c| open + c + 1) else {
             break;
@@ -341,10 +335,7 @@ pub fn bsp_replacing_models(bsp: &[u8], blocks: &str) -> Vec<u8> {
         rest = &rest[end..];
     }
     kept.push_str(rest);
-    // An empty stock lump, so `bsp_with_entities` writes exactly `kept`.
-    let mut out = bsp.to_vec();
-    out[dir..dir + 4].copy_from_slice(&0u32.to_le_bytes());
-    bsp_with_entities(&out, &(kept + blocks))
+    with_entity_lump(bsp, (kept + blocks).as_bytes())
 }
 
 /// An IBSP59 map with every open leaf under `node`'s front child in area 1,
