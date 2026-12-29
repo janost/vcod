@@ -3,8 +3,8 @@
 //! (docs/research/cod11-player-clip.md).
 
 use crate::collision::{CONTENTS_WATER, Capsule, CollisionWorld, Prim, Trace};
-use crate::net::protocol::ENTITYNUM_WORLD;
 use crate::patch::Arith;
+use crate::pmshared::TouchList;
 use glam::Vec3;
 use std::cell::{Cell, RefCell};
 
@@ -73,24 +73,18 @@ impl ContentsBox {
 #[derive(Debug, Default)]
 pub struct Pm {
     bodies_off: Cell<bool>,
-    touched: RefCell<Vec<u32>>,
+    touched: RefCell<TouchList>,
 }
 
-/// `MAXTOUCH`: `PM_AddTouchEnt` keeps no more (1.1d 0x3466c, 1.5b 0x1e857).
-const MAX_TOUCH: usize = 32;
-
 impl Pm {
-    /// `PM_AddTouchEnt`: once per entity, never the world, at most 32.
+    /// [`TouchList::add`].
     pub fn add_touch(&self, entity: u32) {
-        let mut t = self.touched.borrow_mut();
-        if entity != ENTITYNUM_WORLD && t.len() < MAX_TOUCH && !t.contains(&entity) {
-            t.push(entity);
-        }
+        self.touched.borrow_mut().add(entity);
     }
 
     /// The touch list in the order the move first met each entity.
     pub fn touched(&self) -> Vec<u32> {
-        self.touched.borrow().clone()
+        self.touched.borrow().clone().into_vec()
     }
 }
 
