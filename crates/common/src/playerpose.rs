@@ -8,7 +8,7 @@ use crate::pmove::MoveRules;
 use crate::pmove::aim::{
     angle_normalize_180, angle_normalize_360 as angle_mod, angle_subtract, lean_fraction,
 };
-use crate::skeleton::{AnimBinding, Blend, PoseBuffer, Record, Skeleton};
+use crate::skeleton::{AnimBinding, Blend, PoseBuffer, Record, Records, Skeleton};
 use crate::turretpose::TurretRow;
 use crate::x87::F80;
 use crate::xanim::XAnim;
@@ -1331,31 +1331,40 @@ fn control_quat([p, y, r]: [f32; 3]) -> Quat {
         * Quat::from_rotation_x(r.to_radians())
 }
 
+/// The bones [`Controllers`] pose, parent first, each with its angles and its engine record.
+/// Missing bones are skipped.
+fn controls(skel: &Skeleton, c: &Controllers) -> impl Iterator<Item = (usize, [f32; 3], Record)> {
+    [
+        ("tag_origin", c.origin, c.origin_trans, false),
+        ("pelvis", c.pelvis, Vec3::ZERO, true),
+        ("back_low", c.back_low, Vec3::ZERO, true),
+        ("back_mid", c.back_mid, Vec3::ZERO, true),
+        ("back_up", c.back_up, Vec3::ZERO, true),
+        ("neck", c.neck, Vec3::ZERO, true),
+        ("head", c.head, Vec3::ZERO, true),
+    ]
+    .into_iter()
+    .filter_map(|(name, angles, t, control)| {
+        let record = Record::tag(angles, t, control);
+        Some((skel.bone_index(name)?, angles, record))
+    })
+}
+
 /// Poses [`Controllers`] onto `pose`; call after the clips. A control turns its bone in model
 /// space: its world rotation is the control's times its parent's
-/// (`docs/research/cod11-combat.md` 16.3), so the bones go parent first. Missing bones are skipped.
+/// (`docs/research/cod11-combat.md` 16.3).
 fn apply_controllers(pose: &mut PoseBuffer, skel: &Skeleton, c: &Controllers) {
-    if let Some(bi) = skel.bone_index("tag_origin") {
-        let record = Record::tag(c.origin, c.origin_trans, false);
-        pose.set_control(bi, c.origin_trans, control_quat(c.origin), record);
-    }
-    for (name, angles) in [
-        ("pelvis", c.pelvis),
-        ("back_low", c.back_low),
-        ("back_mid", c.back_mid),
-        ("back_up", c.back_up),
-        ("neck", c.neck),
-        ("head", c.head),
-    ] {
-        let Some(bi) = skel.bone_index(name) else {
+    for (bi, angles, record) in controls(skel, c) {
+        let own = control_quat(angles);
+        if !record.control {
+            pose.set_control(bi, c.origin_trans, own, record);
             continue;
-        };
+        }
         let parent = match usize::try_from(skel.bones()[bi].parent) {
             Ok(p) => pose.bone_world(skel, p).1,
             Err(_) => Quat::IDENTITY,
         };
-        let rot = parent.inverse() * control_quat(angles) * parent;
-        let record = Record::tag(angles, Vec3::ZERO, true);
+        let rot = parent.inverse() * own * parent;
         pose.set_control(bi, pose.local(bi).0, rot, record);
     }
 }
@@ -1476,8 +1485,39 @@ fn pose_player_onto(
     mut pose: PoseBuffer,
     skel: &Skeleton,
     inputs: &PoseInputs,
-    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
 ) -> PoseBuffer {
+    with_player_tree(skel, inputs, clip, |nodes| pose.blend_tree(nodes));
+    if let Some(c) = &inputs.controllers {
+        apply_controllers(&mut pose, skel, c);
+    }
+    pose
+}
+
+/// [`pose_player`] as CoD1's clients draw it: every bone where the engine's own sum puts it
+/// (cod11-movers.md 15.8.3).
+pub fn pose_player_engine(
+    skel: &Skeleton,
+    inputs: &PoseInputs,
+    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
+) -> PoseBuffer {
+    let mut records = Records::bind(skel, inputs.arith);
+    with_player_tree(skel, inputs, clip, |nodes| records.blend_tree(nodes));
+    if let Some(c) = &inputs.controllers {
+        for (bi, _, record) in controls(skel, c) {
+            records.bones[bi] = record;
+        }
+    }
+    records.into_pose(skel)
+}
+
+/// Hands `blend` the nodes under the tree's root: the legs' and the torso's.
+fn with_player_tree(
+    skel: &Skeleton,
+    inputs: &PoseInputs,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
+    blend: impl FnOnce(&[Blend]),
+) {
     let tree = &inputs.anims.tree;
     // The legs clips, or a gunner's placement rows as nodes of their own
     // under the turret group.
@@ -1552,14 +1592,10 @@ fn pose_player_onto(
         })
         .collect();
     let torso_node = torso.iter().map(|&c| Blend::Clip(c)).collect();
-    pose.blend_tree(&[
+    blend(&[
         Blend::Node(inputs.nodes.legs, legs_node),
         Blend::Node(inputs.nodes.torso, torso_node),
     ]);
-    if let Some(c) = &inputs.controllers {
-        apply_controllers(&mut pose, skel, c);
-    }
-    pose
 }
 
 /// Whether `l` is the turret group a drawn body left for a clip off the gun. The release's teleport

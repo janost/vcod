@@ -48,7 +48,7 @@ const MATERIALS: [&str; 25] = [
     crate::cod4_damage::HIT_DIRECTION,
     crate::cod4_waypoints::POINTER,
     world::NIGHT_VISION_OVERLAY,
-    grenades::FRAG_ICON,
+    crate::hud::grenades::ICON,
     grenades::THROWBACK_ICON,
 ];
 
@@ -70,7 +70,7 @@ impl Cod4Hud {
         };
         let mut materials: BTreeSet<&str> = MATERIALS
             .into_iter()
-            .chain([grenades::POINTER])
+            .chain([crate::hud::grenades::POINTER])
             .chain(hints::HINT_MATERIALS)
             .chain(CLIP_MATERIALS)
             .chain(killfeed::iw_mod_icons(true))

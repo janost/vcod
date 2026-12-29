@@ -48,22 +48,22 @@ fn probe_colours(ls: LightSet, w0: vec4<f32>, w1: vec4<f32>) -> vec3<f32> {
 // The probe plus the sun's diffuse: `ambient` is the sun's colour times its visibility (lightColor0
 // * .a), light 1's `diffuse` the unit vector toward it (lightPosition0).
 fn probe_lighting(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
-    return probe_lighting_sided(ls, n, false, 1.0);
+    return probe_lighting_sided(ls, n, false);
 }
 
-// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl). `dyn` is the screen's
-// dynamic shadow at the pixel.
-fn probe_lighting_sided(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32> {
-    return probe_grid(ls, n) + probe_sun(ls, n, two_sided, dyn);
+// `two_sided`: `Phong_DoubleSidedDiffuseLighting` (lib/lightprobe_flag.hlsl).
+fn probe_lighting_sided(ls: LightSet, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
+    return probe_grid(ls, n) + probe_sun(ls, n, two_sided);
 }
 
-// The sun's diffuse by its visibility and the dynamic shadow `dyn`.
-fn probe_sun(ls: LightSet, n: vec3<f32>, two_sided: bool, dyn: f32) -> vec3<f32> {
+// The sun's diffuse by its visibility. A model reads no dynamic shadow (0x10038f03 of retail's
+// renderer, cod2-materials.md 9.8).
+fn probe_sun(ls: LightSet, n: vec3<f32>, two_sided: bool) -> vec3<f32> {
     var n_dot_l = dot(n, ls.lights[1].diffuse.xyz);
     if (two_sided) {
         n_dot_l = abs(n_dot_l);
     }
-    return ls.ambient.rgb * dyn * max(n_dot_l, 0.0);
+    return ls.ambient.rgb * max(n_dot_l, 0.0);
 }
 
 // `Flap` (lib/flag.hlsl, cod2-materials.md 9.7) at `game_time` seconds (gameTime.w), in model
@@ -126,15 +126,15 @@ fn probe_grid_cubes(ls: LightSet, n: vec3<f32>) -> vec3<f32> {
 }
 
 // `lprobe*.hlsl`'s ps_main. `half_angle` is the vertex's eye plus sun half vector; the light set's
-// colours carry identityLight. The view weapon reads no dynamic shadow.
+// colours carry identityLight.
 fn cod2_probe(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32) -> vec4<f32> {
-    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, 1.0, vec3<f32>(0.0), vec3<f32>(0.0));
+    return cod2_probe_sided(ls, tex, vcol, uv, fr, half_angle, flags, false, vec3<f32>(0.0), vec3<f32>(0.0));
 }
 
-// [`cod2_probe`] with the flag techniques' two-sided sun and the screen's dynamic shadow `dyn`. A
-// CoD4 set takes [`cod4_model`], `eye` the eye in the world; `world` is the surface's place, for the
-// set's point lights (`cod2_light::Cod2Lighting::entity_set`, lights 2 to 5).
-fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, dyn: f32, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
+// [`cod2_probe`] with the flag techniques' two-sided sun. A CoD4 set takes [`cod4_model`], `eye` the
+// eye in the world; `world` is the surface's place, for the set's point lights
+// (`cod2_light::Cod2Lighting::entity_set`, lights 2 to 5).
+fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, half_angle: vec3<f32>, flags: u32, two_sided: bool, eye: vec3<f32>, world: vec3<f32>) -> vec4<f32> {
     if (ls.ambient.w < -1.5) {
         return cod4_model(ls, tex, vcol, uv, fr, half_angle, flags, eye);
     }
@@ -151,7 +151,7 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     let ns = map_normal(uv, cl).wy;
     let n = normalize(fr.n0 + ns.x * fr.t2 + ns.y * fr.b2);
     let l1 = ls.lights[1];
-    var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
+    var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided);
     if (ls.lights[2].pos.w != 0.0) {
         light += point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n, COD2_RAMP, false)
             + point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n, COD2_RAMP, false)
@@ -164,7 +164,7 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
         let n_dot_h = dot(normalize(half_angle), n);
         let strength = specularity(vec2<f32>(spec.a, n_dot_h));
         // light 1's ambient: lightSpecular0, w the sun's visibility
-        sun_spec = mix(0.3, 1.0, l1.ambient.w * dyn) * l1.ambient.rgb * spec.rgb * strength;
+        sun_spec = mix(0.3, 1.0, l1.ambient.w) * l1.ambient.rgb * spec.rgb * strength;
     }
     var a = 1.0;
     if ((flags & F_COD2_ALPHA) != 0u) {

@@ -24,7 +24,7 @@ use vcod_common::net::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::playerpose::{
     BG_SWING_SPEED, BodyAngles, BodyInput, BodySeat, BodySlope, Controllers, PoseInputs,
-    SeatWeapon, pose_player, seat_inputs,
+    SeatWeapon, pose_player_engine, seat_inputs,
 };
 use vcod_common::pmove::MoveRules;
 use vcod_common::pmove::movers::SnapshotMovers;
@@ -816,9 +816,7 @@ impl HeldPose {
             binds: Some(&self.assembly.binds),
         };
         let skel = &self.assembly.skeleton;
-        let mut pose = pose_player(skel, &inputs, |n| load_clip(clips, fs, n));
-        pose.locals_from_kept(skel);
-        pose
+        pose_player_engine(skel, &inputs, |n| load_clip(clips, fs, n))
     }
 }
 
@@ -3049,6 +3047,11 @@ mod tests {
                 16,
             );
         }
+        let bent = Controllers {
+            origin_trans: Vec3::new(1.0, 2.0, 3.0),
+            back_up: [20.0, -30.0, 5.0],
+            ..Controllers::default()
+        };
         let held = || HeldPose {
             assembly: assembly.clone(),
             legs: wire,
@@ -3060,10 +3063,30 @@ mod tests {
             turret_leaves: None,
             turret_left: None,
             seat_leaves: Vec::new(),
-            controllers: Some(Controllers::default()),
+            controllers: Some(bent),
         };
         let bi = skel.bone_index("tag_weapon_right").unwrap();
-        let pose = held().pose(&anims, &mut HashMap::new(), &fs);
+        let mut clips = HashMap::new();
+        let pose = held().pose(&anims, &mut clips, &fs);
+        let inputs = PoseInputs {
+            anims: &anims,
+            legs: wire,
+            torso: wire,
+            legs_layers: legs.layers(1500),
+            torso_layers: torso.layers(1500),
+            nodes: torso.node_weights(1500),
+            group_pitch: 0.0,
+            turret_leaves: None,
+            turret_left: None,
+            seat_leaves: Vec::new(),
+            controllers: Some(bent),
+            leaf_times: Vec::new(),
+            node_time: false,
+            arith: vcod_common::patch::Arith::for_client(),
+            binds: None,
+        };
+        let served = vcod_common::playerpose::pose_player(skel, &inputs, |n| clips[n].clone());
+        assert_eq!(pose.records(), served.records(), "the server's sums");
         let want = pose.bone_world(skel, bi);
         let bind = PoseBuffer::drawn(skel).bone_world(skel, bi);
         assert!(want.0.distance(bind.0) > 1.0, "{want:?} {bind:?}");

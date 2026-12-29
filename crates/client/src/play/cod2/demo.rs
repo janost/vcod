@@ -310,6 +310,14 @@ mod tests {
         s.view.snap.as_mut().unwrap().ps.pm_type = vcod_cod2::pmove::pm_type::NORMAL;
         assert!(s.lerped_body(&s.frame().unwrap()), "the recorder on foot");
         let snap = s.view.snap.as_mut().unwrap();
+        snap.ps.pm_type = vcod_cod2::pmove::pm_type::INTERMISSION;
+        snap.ps.view_height = 60.0;
+        snap.ps.raw.f[vcod_cod2::ps!("viewHeightCurrent")] = 60f32.to_bits();
+        let f = s.frame().unwrap();
+        let ps = crate::play::cod2_predict::interpolated(&f);
+        assert!(ps.view_height_current > 0.0);
+        assert_eq!(s.snapshot_eye(&f), ps.origin, "the match is over");
+        let snap = s.view.snap.as_mut().unwrap();
         snap.ps.pm_type = vcod_cod2::pmove::pm_type::DEAD;
         snap.ps.raw.stats[1] = 90;
         let feet = crate::play::cod2_predict::interpolated(&s.frame().unwrap()).origin;

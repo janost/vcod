@@ -929,7 +929,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     // binds what the harness binds, and the two-sided sun from below
     var ls = light_sets[0];
     ls.lights[1].diffuse = vec4<f32>(0.0, 0.0, -1.0, 0.0);
-    let below = probe_lighting_sided(ls, n, true, 1.0) - probe_lighting(ls, n);
+    let below = probe_lighting_sided(ls, n, true) - probe_lighting(ls, n);
     let unused = cod2_probe(light_sets[0], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, n, n), n, 0u);
     if (at.x < 1.0 && at.y < 1.0) {
         return vec4<f32>(f.vcol.rgb, f.vcol.a * 0.5) + vec4<f32>(below, 0.0) + unused * 0.0;

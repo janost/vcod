@@ -285,7 +285,7 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
         let no_spec = u.lights.ambient.w < -1.5 && u.misc.w != 0.0;
         let flags = select(stage.flags, stage.flags & ~F_COD2_SPEC, no_spec);
         // the eye: view space's origin in the world
-        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz, in.world_pos);
+        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, u.view_to_world[3].xyz, in.world_pos);
     } else {
         var c = stage.tint.rgb;
         if ((stage.flags & F_LIT) != 0u) {
