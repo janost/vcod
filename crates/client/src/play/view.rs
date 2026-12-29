@@ -281,7 +281,7 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
 
 /// The model's axes are `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`), at
 /// `pos`, in view space.
-pub(crate) fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
+fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
     axis_transform(pos, aim::angles_to_axis_msvc(angles).map(Vec3::from))
 }
 
@@ -290,6 +290,19 @@ pub(crate) fn axis_transform(pos: Vec3, axis: [Vec3; 3]) -> Mat4 {
     let [f, l, u] = axis.map(view_from_ful);
     Mat4::from_translation(pos)
         * Mat4::from_cols(f.extend(0.0), l.extend(0.0), u.extend(0.0), glam::Vec4::W)
+}
+
+/// The hands' `tag_camera` is the view (cod4-client-view.md 17.1): the eye and its angles (wire
+/// degrees) moved by `camera`, the bone's pose in their own frame.
+pub(crate) fn ride_camera(eye: &mut Vec3, angles: &mut [f32; 3], camera: Mat4) {
+    if camera == Mat4::IDENTITY {
+        return;
+    }
+    let [f, l, u] = aim::angles_to_axis_msvc(*angles).map(Vec3::from);
+    let view = glam::Mat3::from_cols(f, l, u);
+    *eye += view * camera.w_axis.truncate();
+    let axes = view * glam::Mat3::from_mat4(camera);
+    *angles = crate::play::seat::axis_to_angles([axes.x_axis, axes.y_axis, axes.z_axis]);
 }
 
 /// `cg_drawGun` as `0x300371f0` reads it (combat doc 17.4): 0 never draws the view weapon, 2

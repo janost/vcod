@@ -158,7 +158,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 - No health bar, as retail's default.
 
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
-kick roll, a landing dip, earthquakes and MG42 shake. A demo's or a
+kick roll, a landing dip, earthquakes and MG42 shake. A melee and a reload
+turn the view with the hands, not the aim (cod2-hud.md 17.5). A demo's or a
 followed player's eye bobs, dips on a landing and leans as a played one
 does; a followed one eases its steps too, which a demo skips as
 retail's does ([cod2-demos.md](../research/cod2-demos.md) 5). Shellshock from
