@@ -767,10 +767,15 @@ mod tests {
             })
         };
         let mut names = Vec::new();
+        let mut spawns = std::collections::BTreeMap::new();
         let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
+            for x in &s.client().snapshots {
+                let spawn = (x.ps.stats[4], x.ps.word(ps_word!("clientNum")));
+                spawns.entry(spawn).or_insert(x.server_time.raw());
+            }
             if snap.ps.word(ps_word!("weapon")) == 27 && snap.ps.word(ps_word!("pm_type")) == 0 {
                 names.push((now, name_alpha(hud, s, now)));
                 let sp = ScreenPlacement::new(1280.0, 960.0);
@@ -800,19 +805,21 @@ mod tests {
         assert!(texts[1].starts_with("M16"), "{texts:?}");
         assert_eq!(&texts[2..], ["1", "1"], "{texts:?}");
         assert_eq!(of("pic").count(), 2, "{seen:?}");
-        // From each of his two spawns on the name stands 1.1 s and fades over 0.7 s (0x441770).
-        // The server's `a` and a select show it again.
-        let (first, end) = (names[0].0, names.last().unwrap().0);
-        let second = names.iter().find(|n| n.0 > first + 2000 && n.1.is_some());
-        for spawn in [first, second.unwrap().0] {
+        // From the first snapshot of his life, of the killcam and of his respawn on the name stands
+        // 1.1 s and fades over 0.7 s (0x441770). The server's `a` and a select show it again.
+        assert_eq!(spawns.len(), 4, "the spectator's and these three");
+        for spawn in spawns.into_values().skip(1) {
             let last = |least: f32| {
-                let life = names.iter().filter(|n| (0..2000).contains(&(n.0 - spawn)));
+                let life = names
+                    .iter()
+                    .filter(|n| (-100..2000).contains(&(n.0 - spawn)));
                 let shown = life.filter(|n| n.1.is_some_and(|a| a >= least));
                 shown.map(|n| n.0 - spawn).max().unwrap()
             };
             assert!((1080..=1120).contains(&last(1.0)), "{spawn} {names:?}");
             assert!((1780..=1820).contains(&last(0.0)), "{spawn} {names:?}");
         }
+        let end = names.last().unwrap().0;
         s.add_command_for_test("a 27");
         hud.update(&mut s, &[], end + 1, (1280.0, 960.0));
         assert_eq!(name_alpha(&hud, &s, end + 1), Some(1.0), "a");

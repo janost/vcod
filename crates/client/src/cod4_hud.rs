@@ -283,10 +283,16 @@ impl Cod4Hud {
         for text in std::mem::take(&mut self.notices) {
             self.push_message(0, &text, now, size);
         }
-        if let Some(ps) = s.client().snapshots.last().map(|x| &x.ps) {
-            let spawn = (ps.word(vcod_cod4::ps_word!("clientNum")), ps.stats[4]);
-            let was = self.selected.filter(|x| x.0 == spawn).map_or(now, |x| x.1);
-            self.selected = Some((spawn, was.max(s.input.keys.selected_at)));
+        let spawn = |x: &Snapshot| (x.ps.word(vcod_cod4::ps_word!("clientNum")), x.ps.stats[4]);
+        let snaps = &s.client().snapshots;
+        if let Some(key) = snaps.last().map(spawn) {
+            let spawned = || {
+                let before = snaps.iter().rposition(|x| spawn(x) != key);
+                snaps[before.map_or(0, |i| i + 1)].server_time.raw()
+            };
+            let known = self.selected.filter(|x| x.0 == key);
+            let at = known.map_or_else(spawned, |x| x.1);
+            self.selected = Some((key, at.max(s.input.keys.selected_at)));
         }
         for text in s.take_commands() {
             // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
@@ -298,7 +304,7 @@ impl Cod4Hud {
             }
             // `switchToWeapon` (0x44be88)
             if let (true, Some(x)) = (text.starts_with(b"a "), &mut self.selected) {
-                x.1 = now;
+                x.1 = x.1.max(now);
             }
             let Some(cmd) = Command::parse(&text) else {
                 continue;
