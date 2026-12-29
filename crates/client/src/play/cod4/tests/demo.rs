@@ -700,8 +700,16 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
     serve(&mut sv, &sock, &clock, &client, |_, _, _| true);
     client.join().unwrap();
     let data = std::fs::read(dir.path().join("run.dm_1")).unwrap();
+    // The recorder's view by his cmds' times.
+    let mut reader = vcod_cod4::net::demo::DemoReader::new(data.clone());
+    let mut rows = std::collections::BTreeMap::new();
+    while let Ok(r) = reader.next_record() {
+        if let vcod_cod4::net::demo::Record::Archive(_, a) = r {
+            rows.insert(a.server_time, a.view_angles[1]);
+        }
+    }
     let mut d = Cod4Session::play_demo(data, false).unwrap();
-    let mut eyes = Vec::new();
+    let (mut eyes, mut behind) = (Vec::new(), Vec::new());
     let mut now = 0.0;
     while !d.demo_over() && now < 60_000.0 {
         d.step(now).unwrap();
@@ -709,6 +717,16 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
         d.take_fired();
         if let Some(sc) = d.scene() {
             eyes.push((sc.eye, sc.angles[1]));
+            let ps = &d.client().snapshots.last().unwrap();
+            let cmd = ps.ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
+            let at = sc.render_time - (ps.server_time.raw() - cmd);
+            if let (Some((_, now)), Some((_, then))) = (
+                rows.range(..=sc.render_time).next_back(),
+                rows.range(..=at).next_back(),
+            ) {
+                let off = |a: f32| ((a - sc.angles[1] + 540.0).rem_euclid(360.0) - 180.0).abs();
+                behind.push((off(*now), off(*then)));
+            }
         }
         now += 1000.0 / 144.0;
     }
@@ -740,4 +758,11 @@ fn cod4_live_recorded_run_plays_back_smoothly() {
     // A frame or two a second stand still at a wall or where the run turns back.
     assert!(turn_still * 20 < steps.len(), "{turn_still} still turns");
     assert!(run_still * 5 < steps.len(), "{run_still} still eyes");
+    // cod4-demos.md 5: the view of the snapshots' `commandTime`, not of the drawn time.
+    let mean = |k: fn(&(f32, f32)) -> f32| behind.iter().map(k).sum::<f32>() / behind.len() as f32;
+    let (now, then) = (mean(|b| b.0), mean(|b| b.1));
+    assert!(
+        then * 2.0 < now,
+        "off the view now by {now} and at the cmd's time by {then}"
+    );
 }

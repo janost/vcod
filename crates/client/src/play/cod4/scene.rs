@@ -201,14 +201,6 @@ impl Cod4Session {
                 lerp_angles(view(old_ps), view(&new.ps), frac)
             }
         };
-        // A demo's own view: the recorder's rows lerped at the drawn time, read ahead, because rows
-        // read with their messages lag the snapshots.
-        if own
-            && let Source::Demo(d) = &self.source
-            && let Some(view) = d.archived_view(time)
-        {
-            angles = view;
-        }
         let weapons = weapon_list(gs);
         let render_time = time;
         // World 1 steps to the drawn time before the parts are placed.
