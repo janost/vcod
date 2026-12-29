@@ -329,11 +329,11 @@ impl App {
         if let Some(hud) = &mut self.hud {
             let hud_t0 = Instant::now();
             hud.set_message_widths(
-                self.shell.cvar_f32("cg_gameMessageWidth") as i32,
-                self.shell.cvar_f32("cg_gameBoldMessageWidth") as i32,
+                self.shell.cvar_i32("cg_gameMessageWidth"),
+                self.shell.cvar_i32("cg_gameBoldMessageWidth"),
                 screen_w as u32,
             );
-            hud.set_chat_rules(hud::chat::Rules::read(|c| self.shell.cvar(c), p.is_uo()));
+            hud.set_chat_rules(hud::chat::Rules::read(&self.shell, p.is_uo()));
             *hud_quads = hud.build(&hud_frame);
             self.hud_ms = hud_t0.elapsed().as_secs_f32() * 1000.0;
             // The vote draw's `player_talk` on a
@@ -627,7 +627,7 @@ impl LiveCx<'_> {
             r.set_entity_lights(built.scene_lights);
             // `cg_shadows` 2 is the renderer's
             // stencil path; only 1 places blobs.
-            if self.shell.cvar_f32("cg_shadows") as i32 == 1 {
+            if self.shell.cvar_i32("cg_shadows") == 1 {
                 let snap_origin = Vec3::from(a.ps.origin(p));
                 shadow_marks = built
                     .shadow_casters
@@ -1236,7 +1236,6 @@ impl LiveCx<'_> {
             p,
             client_num,
             ps_client,
-            demo,
             pm_type,
             skip_num,
             ..
@@ -1270,8 +1269,8 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
-        view.clip_lead_ms = if demo { f64::from(dt) * 1000.0 } else { 0.0 };
-        view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_f32("cg_drawGun") as i32);
+        view.clip_lead_ms = f64::from(dt) * 1000.0;
+        view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
         let (mut vm_draw, fov) =
             view.frame(cg_fov, weapons, view_ps.as_ref(), local_ms, gun, world_up);
         // `0x30033e97`: the shellshock's sensitivity
@@ -1361,7 +1360,7 @@ impl LiveCx<'_> {
         // vehicle's collmap where drawn.
         fx::vehicle_trails::place_collmaps(world, vehicle_wheels);
         let trails = vehicle_trails.frame(
-            self.shell.cvar_f32("cg_vehicletrails") as i32 != 0,
+            self.shell.cvar_bool("cg_vehicletrails"),
             vehicle_wheels,
             |n, a, b| {
                 let t = fx::vehicle_trails::wheel_trace(world, n, a, b);
@@ -1573,7 +1572,7 @@ impl LiveCx<'_> {
                     client_num,
                     // Retail's `+prone` / `+movedown`
                     // set it 1 while held (0x40aa60).
-                    self.shell.cvar_f32("cl_stanceTemp") as i32 != 0 || input.stance_held(),
+                    self.shell.cvar_bool("cl_stanceTemp") || input.stance_held(),
                 ) {
                     input.force_stance(s);
                 }
@@ -1926,7 +1925,7 @@ impl LiveCx<'_> {
             eye: cam.pos,
             forward: cam_forward,
         };
-        let halve = self.shell.cvar_f32("r_fullscreen") as i32 != 0;
+        let halve = self.shell.cvar_bool("r_fullscreen");
         let mut fx_quads = self.flame.quads(time * 1000.0, &view, halve);
         if let Some(newest) = newest {
             fx_quads.extend(head_icon::quads(
@@ -1967,7 +1966,7 @@ impl LiveCx<'_> {
             &self.fx.take_marks(time),
             shadow_marks,
             time,
-            self.shell.cvar_f32("cg_marks") != 0.0,
+            self.shell.cvar_bool("cg_marks"),
         );
         r.set_fx_lights(&self.fx.lights(cam.pos, time));
         r.set_fog(

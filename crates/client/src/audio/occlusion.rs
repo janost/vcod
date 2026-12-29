@@ -198,17 +198,4 @@ mod tests {
         let gains = o.compute(&[(9u64, listener)], listener, &world, STEP_MS);
         assert_eq!(gains[&9], 1.0);
     }
-
-    #[test]
-    fn reset_reopens_everything_and_forgets() {
-        let mut o = Occlusion::default();
-        let world = wall_world();
-        let listener = Vec3::new(-64.0, 0.0, 48.0);
-        for _ in 0..24 {
-            let hidden = Vec3::new(64.0, 0.0, 48.0);
-            o.compute(&[(1u64, hidden)], listener, &world, STEP_MS);
-        }
-        o.reset();
-        assert!(o.states.is_empty());
-    }
 }

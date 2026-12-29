@@ -295,6 +295,9 @@ struct Particle {
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
     cod4: bool,
+    /// What the light at its effect's start scales the colour by (cod4-effects.md 19).
+    lit: Vec3,
+    order: Order,
     /// Its place in the pool, once it holds one ([`Slots`]), or [`NO_ELEMENT`].
     slot: Option<usize>,
     /// The origin its effect was played at, and the id of its [`Clusters`] entry.
@@ -485,6 +488,8 @@ struct Chain {
     /// `at` is in the bolt's frame, posed on it when the chain falls due
     /// (0x493f40).
     repose: bool,
+    /// The CoD4 runner's owner and sort order, which stands for its effect's own mean (0x4a1f13).
+    runner: Option<(u64, u8)>,
 }
 
 /// A tag an effect was played on, this frame: its origin and its own
@@ -938,6 +943,13 @@ struct SpawnCx {
     frustum: Option<Frustum>,
     /// [`UoRules::peaks`].
     peaks: bool,
+    /// The light at `at`, for a CoD4 effect with an element that takes some.
+    light: Option<[u8; 3]>,
+    /// This play of the effect, and the one whose runner started it, or itself.
+    instance: u64,
+    owner: u64,
+    /// [`Chain::runner`]'s.
+    sort: Option<u8>,
     depth: u8,
     /// The tag the effect was played on, and its frame when it is posed.
     bolt: Option<(Bolt, Option<BoltFrame>)>,
@@ -1093,6 +1105,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                     depth: cx.depth + 1,
                     bolt: cx.bolt.map(|(id, _)| id),
                     repose: tag.is_some(),
+                    runner: em.cod4.then_some((cx.owner, em.sort_order[0])),
                 });
             }
             continue;
@@ -1282,11 +1295,15 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 owed: 0,
             })
         });
-        // A CoD2 element moves on its velocity curves from here, on the
-        // effect's axis or, under axisFromSphere, the spread's.
+        // A CoD2 element moves on its curves from here, on the effect's axis or, under
+        // axisFromSphere, the spread's; CoD4's on its run frame (iw3mp.exe 0x4a5f30).
         let mut live = em.cod2.as_ref().map(|el| {
             let (fx, fy, fz) = frame.unwrap_or(UP_AXIS);
-            let mut axis = [fx, fy, fz];
+            let mut axis = match em.cod4_frame {
+                Some(efx::Cod4Frame::World) => [Vec3::X, Vec3::Y, Vec3::Z],
+                Some(efx::Cod4Frame::Offset { sphere }) => offset_frame(base - center, sphere),
+                _ => [fx, fy, fz],
+            };
             if el.prim.has_spawn(vcod_cod2::efx::spawn::AXIS_FROM_SPHERE)
                 && let Some(radial) = (base - center).try_normalize()
             {
@@ -1379,6 +1396,13 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             repose: repose.map(|_| gravity),
             cod2: live,
             cod4: em.cod4,
+            lit: cx.light.map_or(Vec3::ONE, |l| lit_scale(l, em.light_frac)),
+            order: Order {
+                instance: cx.instance,
+                owner: cx.owner,
+                effect: cx.sort.unwrap_or(em.sort_order[1]),
+                elem: em.sort_order[0],
+            },
             slot: None,
             played_at: spawn_pos(at),
             cluster: 0,
@@ -1592,6 +1616,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: p.bolt,
                     repose: false,
+                    runner: None,
                 });
             }
             p.emit = Some(e);
@@ -1606,6 +1631,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
+                    runner: None,
                 });
             }
         }
@@ -1670,6 +1696,7 @@ fn death_chain(
         depth: p.depth + 1,
         bolt: None,
         repose: false,
+        runner: None,
     });
 }
 
@@ -1770,6 +1797,7 @@ fn update_origin(
                     depth: p.depth + 1,
                     bolt: None,
                     repose: false,
+                    runner: None,
                 });
             }
             if p.impact_kills {
@@ -1799,6 +1827,29 @@ fn update_origin(
     }
     p.pos = new_pos;
     true
+}
+
+/// What a CoD4 sprite is ordered by (cod4-effects.md 20) beside `played_at`: its effect's play,
+/// owner and sort order, and its own.
+#[derive(Clone, Copy, Default)]
+struct Order {
+    instance: u64,
+    owner: u64,
+    effect: u8,
+    elem: u8,
+}
+
+/// What a CoD4 frame draws in one go: `dist2` is the squared distance of the effect's origin.
+struct Group<'a> {
+    dist2: f32,
+    owner: u64,
+    sort: u8,
+    draws: Draws<'a>,
+}
+
+enum Draws<'a> {
+    Sprites(Vec<&'a Particle>),
+    Tracer(FxQuad),
 }
 
 /// Farthest from `cam_pos` first, the order `Renderer::set_fx_quads` draws in.
@@ -1883,7 +1934,13 @@ impl Shape {
                 } else {
                     l.size(t)
                 },
-                len: l.stretches().then(|| l.length(t)),
+                // A CoD4 tail with one size is as long as it is wide (0x496b1d).
+                len: l
+                    .stretches()
+                    .then(|| match p.cod4 && !l.prim().non_uniform_scale {
+                        true => 2.0 * l.size(t),
+                        false => l.length(t),
+                    }),
             },
             None => Shape {
                 half: lerp(p.size0, p.size1, p.ramp(Ramped::Size, t)),
@@ -1893,6 +1950,15 @@ impl Shape {
             },
         }
     }
+}
+
+/// 0x496b60: an element's colour scales by `1 + frac * (2 light - 1)`. The effect keeps five bits
+/// a channel, their top three repeated below (0x4a1249, 0x496b68).
+fn lit_scale(light: [u8; 3], frac: f32) -> Vec3 {
+    Vec3::from(light.map(|c| {
+        let c = c & 0xf8 | c >> 5;
+        1.0 + frac * (2.0 * f32::from(c) / 255.0 - 1.0)
+    }))
 }
 
 /// [`vertex_colour`] at `pos`, a CoD4 element's alpha scaled by its
@@ -1915,7 +1981,7 @@ fn faded_colour(p: &Particle, t: f32, pos: Vec3, cam_pos: Vec3) -> (Vec3, f32) {
 /// rgb with an opaque alpha (0x48e640 then 0x48e7d0).
 fn vertex_colour(p: &Particle, t: f32) -> (Vec3, f32) {
     let (rgb, alpha) = match &p.cod2 {
-        Some(l) => (l.rgb(t), l.alpha(t)),
+        Some(l) => ((l.rgb(t) * p.lit).min(Vec3::ONE), l.alpha(t)),
         None => (
             p.rgb0.lerp(p.rgb1, p.ramp(Ramped::Rgb, t)),
             fguard::clamp(lerp(p.alpha0, p.alpha1, p.ramp(Ramped::Alpha, t)), 0.0, 1.0),
@@ -1987,8 +2053,8 @@ fn push_quads<'a>(
         if p.is_light || p.debris.is_some() || !live(p, now) || is_cloud(p) {
             continue;
         }
-        // An element with no `shaders` list draws retail's `<default>`; every stock one
-        // is zero-sized (grammar doc R4). CoD2's without a material draws nothing.
+        // An element with no `shaders` list draws retail's `<default>` (grammar doc R4). CoD2's
+        // without a material draws nothing.
         let default;
         let shader = match (&*p.shader, &p.cod2) {
             ("", Some(_)) => continue,
@@ -2016,8 +2082,7 @@ fn push_quads<'a>(
         };
 
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
-        // 0x511010; CoD2's Mac 0xfe330, 0xfee96), on CoD4 the other end (iw3mp.exe 0x496ef0).
-        let rows = if p.cod4 { 1.0 } else { -1.0 };
+        // 0x511010; CoD2's Mac 0xfe330, 0xfee96; CoD4's iw3mp.exe 0x496ef0).
         let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
             Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
             None => p.lay,
@@ -2048,7 +2113,7 @@ fn push_quads<'a>(
             let axis = (head - tail) * 0.5;
             let view_dir = (cam_pos - mid).normalize_or_zero();
             let side = stretch_side_dir(axis, view_dir, cam_up, cam_right) * half;
-            push(make_quad(mid, side, axis * rows, rgb, alpha, shader));
+            push(make_quad(mid, side, -axis, rgb, alpha, shader));
         } else {
             // `size` across the view, `size2` up it, both turned by the
             // rotation (0x5101d0, 0x5103c0).
@@ -2065,14 +2130,7 @@ fn push_quads<'a>(
                 _ => (cam_right, cam_up),
             };
             let (rx, ry) = rotate2(right, up, rad);
-            push(make_quad(
-                pos,
-                rx * half,
-                ry * height * rows,
-                rgb,
-                alpha,
-                shader,
-            ));
+            push(make_quad(pos, rx * half, -ry * height, rgb, alpha, shader));
         }
     }
 }
@@ -2127,6 +2185,8 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         repose: None,
         cod2: None,
         cod4: false,
+        lit: Vec3::ONE,
+        order: Order::default(),
         slot: Some(NO_ELEMENT),
         played_at: head,
         cluster: 0,
@@ -2155,6 +2215,10 @@ pub struct FxSystem {
     view_brass: Vec3,
     /// The camera's frustum, for `frustumCull`; see [`Self::set_frustum`].
     frustum: Option<Frustum>,
+    /// Counts [`SpawnCx::instance`].
+    plays: u64,
+    /// The CoD4 level's; `None` elsewhere.
+    pub(crate) light: Option<vcod_cod4::mapworld::PointLight>,
     /// This frame's tags effects are played on, see [`Self::set_bolts`]
     /// and [`Self::set_tag_bolts`].
     bolts: HashMap<Bolt, BoltFrame>,
@@ -2234,6 +2298,8 @@ impl FxSystem {
             view: None,
             view_brass: Vec3::ZERO,
             frustum: None,
+            plays: 0,
+            light: None,
             bolts: HashMap::new(),
             rng: Rng::new(0x9E3779B97F4A7C15),
             shakes: Vec::new(),
@@ -2409,6 +2475,26 @@ impl FxSystem {
         self.phys_plays.clear();
     }
 
+    /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
+    /// place they are one play.
+    fn instance_of(&mut self, path: &str, at: SpawnAt) -> u64 {
+        use std::hash::{DefaultHasher, Hash, Hasher};
+        let Some((effect, _)) = path.rsplit_once('#') else {
+            self.plays += 1;
+            return self.plays;
+        };
+        let mut h = DefaultHasher::new();
+        (effect, spawn_pos(at).to_array().map(f32::to_bits)).hash(&mut h);
+        h.finish() | 1 << 63
+    }
+
+    /// The light at `at`, when an element of `effect` takes some.
+    fn light_on(&self, effect: &Effect, at: SpawnAt) -> Option<[u8; 3]> {
+        let light = self.light.as_ref()?;
+        let takes = effect.emitters.iter().any(|em| em.light_frac > 0.0);
+        takes.then(|| light(spawn_pos(at).to_array()))
+    }
+
     /// The camera this frame's spawns are culled against. Drops the last
     /// frustum: set that after this.
     pub fn set_view(&mut self, pos: Vec3) {
@@ -2512,7 +2598,7 @@ impl FxSystem {
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2571,7 +2657,7 @@ impl FxSystem {
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
         if !marks {
@@ -2600,11 +2686,14 @@ impl FxSystem {
         depth: u8,
         bolt: Option<Bolt>,
         cull_from: Option<Vec3>,
+        runner: Option<(u64, u8)>,
     ) -> Vec<FxSound> {
         if depth > MAX_CHAIN_DEPTH {
             return Vec::new();
         }
         self.ensure_cached(fs, path);
+        let instance = self.instance_of(path, at);
+        let effect = self.cache.get(path).and_then(Option::as_ref);
         let cx = SpawnCx {
             at,
             now,
@@ -2612,6 +2701,10 @@ impl FxSystem {
             cull_from,
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
+            light: effect.and_then(|e| self.light_on(e, at)),
+            instance,
+            owner: runner.map_or(instance, |(owner, _)| owner),
+            sort: runner.map(|(_, sort)| sort),
             depth,
             bolt: bolt.map(|id| (id, self.bolts.get(&id).copied())),
         };
@@ -2682,7 +2775,8 @@ impl FxSystem {
                 };
                 c.at = f.carry(c.at, true);
             }
-            sounds.extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None));
+            sounds
+                .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.runner));
         }
         sounds
     }
@@ -2782,6 +2876,10 @@ impl FxSystem {
             cull_from: None,
             frustum: self.frustum,
             peaks: self.uo_rules.peaks,
+            light: self.light_on(&effect, at),
+            instance: 0,
+            owner: 0,
+            sort: None,
             depth: 0,
             bolt: None,
         };
@@ -2887,6 +2985,26 @@ impl FxSystem {
         now: f64,
     ) -> Vec<FxQuad> {
         let mut out = Vec::new();
+        let cam_fwd = cam_up.cross(cam_right);
+        if self.particles.iter().any(|p| p.cod4) {
+            let mut tracers = Vec::new();
+            for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
+                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut tracers);
+            }
+            for g in self.cod4_groups(cam_pos, now, tracers) {
+                match g.draws {
+                    Draws::Sprites(ps) => {
+                        push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
+                    }
+                    Draws::Tracer(q) => out.push(q),
+                }
+            }
+            // The trails of every effect come after all sprites (0x498f96).
+            for (_, t) in &self.trails {
+                t.quads(now, cam_pos, &mut out);
+            }
+            return out;
+        }
         push_quads(
             self.particles.iter().filter(|p| !is_cod2(p)),
             &self.bolts,
@@ -2896,7 +3014,6 @@ impl FxSystem {
             now,
             &mut out,
         );
-        let cam_fwd = cam_up.cross(cam_right);
         for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
             t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut out);
         }
@@ -2917,6 +3034,57 @@ impl FxSystem {
             let from = out.len();
             push_quads([p], &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
             out[from..].iter_mut().for_each(|q| q.blast = blast);
+        }
+        out
+    }
+
+    /// A CoD4 frame's effects in draw order, each one's sprites by sort order, then far to near
+    /// (cod4-effects.md 20). A tracer stands among them by its distance.
+    fn cod4_groups(&self, eye: Vec3, now: f64, tracers: Vec<FxQuad>) -> Vec<Group<'_>> {
+        let mut at: HashMap<u64, usize> = HashMap::new();
+        let mut found: Vec<Group> = Vec::new();
+        for p in self.particles.iter().filter(|p| live(p, now)) {
+            let o = p.order;
+            let i = *at.entry(o.instance).or_insert_with(|| {
+                let bolt = p.bolt.and_then(|b| self.bolts.get(&b));
+                found.push(Group {
+                    dist2: bolt.map_or(p.played_at, |f| f.origin).distance_squared(eye),
+                    owner: o.owner,
+                    sort: o.effect,
+                    draws: Draws::Sprites(Vec::new()),
+                });
+                found.len() - 1
+            });
+            if let Draws::Sprites(ps) = &mut found[i].draws {
+                ps.push(p);
+            }
+        }
+        for g in &mut found {
+            if let Draws::Sprites(ps) = &mut g.draws {
+                ps.sort_by_cached_key(|p| {
+                    let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
+                    // non-negative floats order as their bits
+                    (
+                        p.order.elem,
+                        std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
+                    )
+                });
+            }
+        }
+        found.extend(tracers.into_iter().map(|q| Group {
+            dist2: quad_center(&q).distance_squared(eye),
+            owner: 0,
+            sort: 0,
+            draws: Draws::Tracer(q),
+        }));
+        // 0x49fa00's insertion, far to near; within a ten thousandth one owner's by sort order.
+        let mut out: Vec<Group> = Vec::with_capacity(found.len());
+        for g in found {
+            let i = out.iter().rposition(|h| {
+                let level = h.dist2 < g.dist2 * 1.0001;
+                h.dist2 >= g.dist2 * 0.9999 && !(level && h.owner == g.owner && g.sort < h.sort)
+            });
+            out.insert(i.map_or(0, |i| i + 1), g);
         }
         out
     }
@@ -2971,9 +3139,11 @@ impl FxSystem {
                 width
             };
             let (rgb, alpha) = faded_colour(p, t, pos, cam_pos);
+            // CoD4's flakes point back along the motion (cod4-effects.md 5).
+            let along = if p.cod4 { -vel } else { vel };
             let mut cloud = cod2_cloud::FxCloud::new(
                 pos,
-                vel,
+                along,
                 (size, width, length),
                 p.rot,
                 axis,
@@ -3620,16 +3790,18 @@ mod tests {
             end: R1 { a: 12.0, b: 12.0 },
             ramp: Ramp::LINEAR,
         };
-        for (cod4, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
+        for cod4 in [false, true] {
             e.cod4 = cod4;
             let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
             // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
             let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
             assert_eq!(q.len(), 1);
-            // The image's rows run exactly length(t) back from the head (grammar doc R5),
-            // CoD4's toward it.
+            // The image's rows run exactly length(t) back from the head (grammar doc R5).
             let edge = up_the_image(&q[0]);
-            assert!((edge - dir * 9.0).length() < 1e-3, "{edge:?}");
+            assert!(
+                (edge - Vec3::Y * 9.0).length() < 1e-3,
+                "cod4 {cod4}: {edge:?}"
+            );
         }
     }
 
@@ -5192,16 +5364,16 @@ mod tests {
         assert!((w - 3.0).abs() < 1e-4 && (h - 62.0).abs() < 1e-3, "{w} {h}");
     }
 
-    /// `RB_AddQuadStamp` (CoDMP.exe 0x50fe20): st (0, 0) is the corner up and left, on CoD4
-    /// (iw3mp.exe 0x496ef0) the one down and left.
+    /// `RB_AddQuadStamp` (CoDMP.exe 0x50fe20), CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0):
+    /// st (0, 0) is the corner up and left.
     #[test]
     fn a_sprite_stands_the_image_upright() {
-        for (cod4, up) in [(false, 1.0), (true, -1.0)] {
+        for cod4 in [false, true] {
             let mut e = still_particle();
             e.cod4 = cod4;
             let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
             let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-            assert_eq!(up_the_image(q).z.signum(), up, "cod4 {cod4}");
+            assert!(up_the_image(q).z > 0.0, "cod4 {cod4}");
             assert!(
                 q.verts[0][0] < q.verts[1][0],
                 "the first column is on the left"
@@ -5221,9 +5393,10 @@ mod tests {
         e.cod4_frame = Some(efx::Cod4Frame::World);
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
-        let [a, b, _, d] = q.verts.map(Vec3::from);
+        let [a, b, ..] = q.verts.map(Vec3::from);
         assert!((b - a).normalize().abs_diff_eq(Vec3::Y, 1e-4), "{a} {b}");
-        assert!((d - a).normalize().abs_diff_eq(Vec3::Z, 1e-4), "{a} {d}");
+        let up = up_the_image(q).normalize();
+        assert!(up.abs_diff_eq(Vec3::Z, 1e-4), "{up}");
     }
 
     /// CoDMP.exe 0x511350: `size2` round the origin, `size` round the end of `length`.

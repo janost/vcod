@@ -1,7 +1,6 @@
 //! What a CoD4 frame draws and binds (cod4-client-perf.md 21), at
 //! mp_crossfire's heavy views. Prints per view the [`PassCensus`] and the
-//! encode-to-readback time, draws one by one and joined (`draw_joins`), and
-//! holds the two frames byte for byte.
+//! encode-to-readback time.
 
 use super::cod4_worldfx_live::session_sized;
 use super::*;
@@ -50,55 +49,43 @@ fn cod4_live_crossfire_draw_census() {
         l.yaw = yaw.to_radians();
         l.pitch = pitch.to_radians();
         l.r.depth_prepass = true;
-        let frame = |l: &mut super::cod4_worldfx_live::Live, joins: bool| {
-            l.r.draw_joins = joins;
-            let name = format!("crossfire_census_{at}_{}", u8::from(joins));
-            // the caches settle on the first frame
-            let first = {
-                let quads = l.quads();
-                l.shot_with(Cod4Options::default(), quads, &name)
-            };
-            let t = std::time::Instant::now();
-            let quads = l.quads();
-            let again = l.shot_with(Cod4Options::default(), quads, &name);
-            let ms = t.elapsed().as_secs_f32() * 1000.0;
-            assert!(again == first, "view {at}: the frame holds still");
-            (first, l.r.census(), ms)
-        };
-        let (one, c1, ms1) = frame(l, false);
-        let (joined, c2, ms2) = frame(l, true);
+        let name = format!("crossfire_census_{at}");
+        // the caches settle on the first frame
+        let quads = l.quads();
+        let first = l.shot_with(Cod4Options::default(), quads, &name);
+        let t = std::time::Instant::now();
+        let quads = l.quads();
+        let again = l.shot_with(Cod4Options::default(), quads, &name);
+        let ms = t.elapsed().as_secs_f32() * 1000.0;
+        assert!(again == first, "view {at}: the frame holds still");
         let tris = l.r.vis_counts().tris.0;
-        l.r.draw_joins = true;
-        out.lock()
-            .unwrap()
-            .push((at, tris, c1, ms1, c2, ms2, one == joined));
+        // gamma 1 and no overbright: no gamma pass (cod4-client-perf.md 30)
+        assert!(l.r.gamma_skipped, "view {at}");
+        out.lock().unwrap().push((at, tris, l.r.census(), ms));
         false
     });
     if ran.is_none() {
         return;
     }
     let rows = rows.lock().unwrap();
-    for (at, tris, c1, ms1, c2, ms2, same) in rows.iter() {
-        for (label, c, ms) in [("one by one", c1, ms1), ("joined", c2, ms2)] {
-            println!(
-                "view {at} ({tris} tris) {label}: {} draws (sky {} world {} ents {} gun {} marks {} fx {} dlights {} prepass world {} ents {}), {} multidraws, {} pipelines, {} bind groups, {ms:.0} ms",
-                c.draws(),
-                c.sky,
-                c.world,
-                c.ents,
-                c.gun,
-                c.marks,
-                c.fx,
-                c.dlights,
-                c.prepass_world,
-                c.prepass_ents,
-                c.multidraws,
-                c.pipelines,
-                c.bind_groups,
-            );
-        }
-        assert!(same, "view {at}: the joined prepass changed the frame");
-        assert!(c2.prepass_world <= c1.prepass_world);
+    for (at, tris, c, ms) in rows.iter() {
+        println!(
+            "view {at} ({tris} tris): {} draws (sky {} world {} ents {} gun {} marks {} fx {} dlights {} prepass world {} ents {}), {} multidraws, {} pipelines, {} bind groups, {ms:.0} ms",
+            c.draws(),
+            c.sky,
+            c.world,
+            c.ents,
+            c.gun,
+            c.marks,
+            c.fx,
+            c.dlights,
+            c.prepass_world,
+            c.prepass_ents,
+            c.multidraws,
+            c.pipelines,
+            c.bind_groups,
+        );
+        assert!(c.bind_groups * 3 < c.draws() * 2, "view {at}");
     }
     assert_eq!(rows.len(), want, "every view drew");
 }

@@ -1363,7 +1363,6 @@ fn cod2_cookie_receivers_over_the_prepass() {
         return;
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.depth_prepass = true;
     vcod_cod2::model::register();
     let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
@@ -1379,7 +1378,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
     for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
         let mut frames = Vec::new();
         for (tag, on) in [("own", false), ("prepass", true)] {
-            r.cookies_on_prepass = on;
+            r.depth_prepass = on;
             draw_frames(&mut r, &fs, at, &[], || None);
             assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name}, {tag})"));
             let (w, h, bgra) = r.read_offscreen().expect("offscreen target");

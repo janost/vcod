@@ -689,7 +689,7 @@ mod tests {
             assert_eq!(i.buttons(0, false), 0, "{k} let go");
             b
         }
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         let sh = &mut shell;
         let mut i = Cod4Input::default();

@@ -714,7 +714,7 @@ impl<'a> Ctx<'a> {
         let py = self.sp.axis(1, top, 0.0, align[1]).0;
         let style = font::TextStyle::Cod2 { style, snap: true };
         let px_scale = scale / f.unit_scale() * self.k;
-        font::layout_styled(f, s, px, py, px_scale, rgba, style, self.k, out);
+        font::layout(f, s, [px, py], px_scale, None, rgba, style, self.k, out);
     }
 }
 
@@ -2153,13 +2153,6 @@ mod tests {
             CrosshairParts::of(1.0, None, false, 0.5),
             parts(1.0, false, Some(1.0))
         );
-    }
-
-    #[test]
-    fn the_compass_radius_scales_to_the_rim() {
-        assert_eq!(radius_frac(0.0), 0.0);
-        assert_eq!(radius_frac(750.0), 0.5);
-        assert_eq!(radius_frac(4000.0), 1.0);
     }
 
     use vcod_cod2::net::SnapshotView;

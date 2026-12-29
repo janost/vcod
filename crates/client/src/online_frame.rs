@@ -29,9 +29,9 @@ impl App {
         let mut demo_clock = play::clock::DemoClock::default();
         let events = if net.is_demo() {
             let knobs = play::demos::DemoKnobs {
-                freeze: self.shell.cvar_f32("cl_freezeDemo") != 0.0,
-                timedemo: self.shell.cvar_f32("timedemo") != 0.0,
-                nudge: self.shell.cvar_f32("cl_timeNudge") as i32,
+                freeze: self.shell.cvar_bool("cl_freezeDemo"),
+                timedemo: self.shell.cvar_bool("timedemo"),
+                nudge: self.shell.cvar_i32("cl_timeNudge"),
             };
             match &mut *phase {
                 Phase::Live(live) => {
@@ -380,7 +380,7 @@ impl App {
         let mut gamestate_ready = false;
         for ev in events {
             if let net::NetEvent::Chat { team, .. } = ev
-                && !hud::chat::takes(*team, self.shell.cvar("cg_teamChatsOnly"))
+                && !hud::chat::takes(*team, self.shell.cvar_bool("cg_teamChatsOnly"))
             {
                 continue;
             }
@@ -617,7 +617,7 @@ impl App {
         if let Some(line) = self.quick_chat.drain(time) {
             // `cg_noVoiceChats` drops the sound and the icon, not the
             // text (cgame 0x3002d473).
-            let voice = self.shell.cvar_f32("cg_noVoiceChats") == 0.0;
+            let voice = !self.shell.cvar_bool("cg_noVoiceChats");
             if voice && let Some(s) = net.snapshots().newest() {
                 let viewer = s.ps.get(net.protocol(), PsField::ClientNum);
                 let ms = f64::from(self.shell.cvar_f32("cg_voiceSpriteTime"));
@@ -699,7 +699,7 @@ impl App {
             && !gamestate_ready
             && let (Phase::Live(live), Some(s)) = (&mut *phase, net.snapshots().newest())
         {
-            let nudge = self.shell.cvar_f32("cl_timeNudge") as i32;
+            let nudge = self.shell.cvar_i32("cl_timeNudge");
             live.clock
                 .update_demo(local_ms as i32, s.server_time.raw(), nudge, demo_clock);
         }
@@ -713,7 +713,7 @@ impl App {
             // the entering cmd goes out on the gamestate's.
             let server_now = match (&mut *phase, net.snapshots().newest()) {
                 (Phase::Live(live), Some(s)) => {
-                    let nudge = self.shell.cvar_f32("cl_timeNudge") as i32;
+                    let nudge = self.shell.cvar_i32("cl_timeNudge");
                     live.clock
                         .update(realtime, s.server_time.raw(), s.message_num, nudge);
                     live.clock.cmd_time(s.server_time.raw())
@@ -737,23 +737,23 @@ impl App {
                 if input.take_run_reset() {
                     self.shell.execute("set cl_run 1");
                 }
-                input.cl_run = play::input::ClRun(self.shell.cvar_f32("cl_run") as i32);
-                input.go_stand.jump_time = self.shell.cvar_f32("cl_goStandJumpTime") as i32;
+                input.cl_run = play::input::ClRun(self.shell.cvar_i32("cl_run"));
+                input.go_stand.jump_time = self.shell.cvar_i32("cl_goStandJumpTime");
                 input.go_stand.now = realtime;
                 input.talking = play::input::talking(
                     self.console.open,
                     self.ui.active(),
                     self.hud.as_ref().is_some_and(|h| h.chat_field.is_some()),
-                    self.shell.cvar_f32("cl_bypassMouseInput") as i32,
+                    self.shell.int("cl_bypassMouseInput"),
                 );
                 for &t in &times {
                     ring.push(input.build(t, &held));
                 }
             }
             let lan = net.transport().is_lan();
-            let max_packets = self.shell.cvar_f32("cl_maxpackets") as i32;
+            let max_packets = self.shell.cvar_i32("cl_maxpackets");
             if ring.packet_due(realtime, lan, max_packets) {
-                let dup = self.shell.cvar_f32("cl_packetdup") as i32;
+                let dup = self.shell.cvar_i32("cl_packetdup");
                 net.send_cmds(&ring.packet(realtime, dup));
             }
         }

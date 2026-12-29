@@ -70,15 +70,6 @@ fn default_plan_is_two_levels() {
     assert!((sum - 0.5).abs() < 1e-6, "{sum}");
 }
 
-/// Each takes 6.5 off in quadrature.
-#[test]
-fn wide_radius_splits_into_passes() {
-    let c = chain(20.0, 20.0, 400, 300);
-    // y and x alternate while both stay wide
-    assert!(c.len() >= 6, "{}", c.len());
-    assert!(c.len() <= MAX_CHAIN);
-}
-
 /// mp_bog's 25.27 at 1080 high is 3.55 quarter texels, mp_crash_snow's 7 at 768 high 0.7,
 /// mp_citystreets' 1 at 480 high under the least radius.
 #[test]

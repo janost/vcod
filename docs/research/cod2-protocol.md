@@ -2341,12 +2341,11 @@ client holds the gun, `turret_think` (Mac 0x1bbce2) steers `angles2[0]` toward
 
 So an unmanned gun tips back on its stand until its butt meets the world,
 barrel pitched up by `dropPitch`. The pitch is absolute in the entity's frame;
-negative is nose up, as `AnglesToAxis` reads it. VERIFIED. vcod's clip map
+negative is nose up, as `AnglesToAxis` reads it. VERIFIED. vcod's server sweep
 reproduces the search: mp_toujane's three `misc_mg42` spots give -81, -57 and -57,
 the wire's values; mp_carentan's MG42s give -63 (ground floor) and -69
 (upstairs window, the butt on the floor below the sill). VERIFIED
-(`cod2_scene` tests `retail_toujane_guns_rest_on_their_butts`,
-`carentan_mg42s_rest_on_their_butts`). `weapon_mg42`'s bipod mesh skins to
+(`vcod-server` test `cod2_turrets_rest_where_retails_do`). `weapon_mg42`'s bipod mesh skins to
 `tag_pivot`, which the controllers leave alone; the gun's body skins to
 `tag_aim_animated` (the xmodel's vertex bone ids). VERIFIED. So the bipod
 stays level within the idle clip's 1 degree and only the gun's body turns.

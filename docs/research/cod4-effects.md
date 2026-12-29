@@ -147,6 +147,17 @@ the same path CoD2's `Particle::IntegrateVelocity` gives (cod2-efx.md
 2.3). Gravity pulls `0.5 * gravity * 800 * t^2` down
 (FX_NextElementPosition; INFERRED).
 
+The local graph runs in the frame of the element's run bits (9.1): 0x4a5f30
+sums the velocity times the frame's three axes (0x4a6048..0x4a60eb) under flag
+0x1000000, and adds the world graph's as it stands under 0x2000000. VERIFIED
+(the instructions). So under run bits 0xc0 an element flies along its own spawn
+offset, outward: 145 moving elements in 61 effects of the multiplayer zones,
+the sparks of every grenade among them, and under run bits 0 along the world's
+axes (23 elements). VERIFIED (the zones). vcod sent both along the effect's
+axis, so a blast's sparks rose as one column. Now: `Emitter::cod4_frame`, the
+axis of `cod2::Live`. Test:
+`cod4_fx::tests::a_grenades_sparks_fly_outward_from_the_floor_and_from_a_wall`.
+
 ## 4. The visual graph and atlas
 
 A visual sample is a base and an amplitude `FxElemVisualState`: colour
@@ -195,21 +206,28 @@ negative or past the amplitude, only when the amplitude is set
   times `intervalCount * 1000`. With the random weight drawn per
   channel, this is CoD4's `base + amplitude * random` per channel.
 - A cloud (type 4) is not CoD2's: its cube is the visual state's
-  `scale` and each flake `size[0]` wide and `size[1]` long, streaked
-  along the element's velocity (`FX_DrawElem_Cloud` puts the scale in the
-  placement and the two sizes in `GfxParticleCloud.radius`, its end point
-  the position less the velocity's direction; `R_SetParticleCloudConstants`
-  turns the long side onto the view's image of that direction).
-  INFERRED. So a CoD4 cloud
-  converts with `size` from the scale, `size2` and `length` from the two
-  sizes, `nonUniformScale` and `useLength` on. mp_cargoship's
-  `weather/rain_mp_cargoship` element 0 is a cloud of
-  `cloud_snowflake01` at size (1.5, 150) and scale 1000 (VERIFIED, the
-  zone); read as CoD2's sizes it draws as a 1.5-unit cube of 150-unit
-  flakes, giant white discs. The gate
-  `cod4_fx::tests::cargoship_rain_clouds_are_thin_streaks_in_a_wide_cube`
-  holds the conversion; how the rain looks beside retail's is pending a
-  human's look.
+  `scale` and each flake `size[0]` wide and `size[1]` long. `FX_DrawElem_Cloud`
+  (0x498200) puts the scale in the placement, the two drawn sizes in
+  `GfxParticleCloud.radius` (+0x30, +0x34) and in `endpos` (+0x20) the
+  position less the velocity's direction (0x49831a..0x498331). The backend
+  (0x6464e0) takes the direction from the placement to `endpos`, so against
+  the motion, times the length, onto the view's right and up (0x646340), and
+  0x646400 lays the flake along it when either part is 0.001 or more, else
+  upright. The test is signed, as CoD2's (cod2-materials.md 9.14), but CoD2
+  takes the direction along the motion: there falling flakes stand upright,
+  here they slant. `particle_cloud*.hlsl` offsets a corner by the matrix times
+  `uv - 0.5`, as CoD2's. VERIFIED (the instructions, the bytecode). vcod
+  negates the velocity for CoD4 (`FxSystem::clouds`).
+- **One size or two.** Without flag 0x10000000 the drawn `size[1]` is the
+  drawn `size[0]` (0x496b1d), whatever the samples hold. So the sparks of
+  `explosions/small_vehicle_explosion` (a cloud, samples 5 and 25) are
+  squares, and a one-sized tail (`impacts/small_grass`, `small_gravel`,
+  `explosions/grenadeexp_mud` and more) is as long as it is wide. VERIFIED
+  (the instructions, the zones). vcod took `size[1]` for both before.
+- mp_cargoship's `weather/rain_mp_cargoship` element 0 is a cloud of
+  `cloud_snowflake01` at size (1.5, 150) and scale 1000, falling 1.54 to 3
+  units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
+  to 14 degrees.
 - Gravity becomes CoD2's `gravity` range at -400 times CoD4's.
 - An element running relative to the effect (flags 0xc0 at 0x80 or
   above) rides the effect's tag (`relative`).
@@ -341,6 +359,18 @@ does the same, so the explode plays.
   the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
   draw state at +0x10 (0x4992a8). The element's angles are not read, its
   rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
+- **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
+  two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
+  cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
+  - B`, `A - B`, `A + B` at (s0, t1), (s0, t0), (s1, t0), (s1, t1)
+  (0x497318..0x497670), s in the high half. The billboard hands it the view's
+  right and up (0x497b80), the tail the side and its direction (0x497e60). So the
+  image's top row is a sprite's upper edge and a tail's head, as on CoD1 and CoD2
+  (`efx-grammar.md` R5). vcod had missed the `fchs` and drew every CoD4 sprite and
+  tail upside down: the splash of `explosions/grenadeexp_dirt_1` (element 11,
+  `gfx_dirt_splash_inside`, no rotation, yellow in its first 100 ms) stood as a
+  yellow net over the fireball. In retail its root is on the ground behind the
+  fire. VERIFIED (four retail plays of one demo).
 - **Sizes are radii.** VERIFIED (the instructions). The draw state's
   visual (0x496ad0) is the lerp of the samples' `size[0]` (+0xc, +0x24,
   +0x3c, +0x54) at the draw's +0x78, with no factor; `size[1]` takes its
@@ -357,7 +387,7 @@ does the same, so the explode plays.
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
-  list compiles them; the lighting fraction and the sort order are not
+  list compiles them; the lighting fraction (19) and the sort order (20) are
   applied. The distance fades (section 18) and collision against the
   world (2.1) are.
 
@@ -1615,3 +1645,67 @@ off the view against a half fov of 40.4 and the radius's 3.9), outside
 at the live harness's 5:3. The setviewpos drops the player to the
 ground there, the eye at z 234, not 293. VERIFIED (ours).
 
+## 19. The light an effect takes
+
+- **Per effect.** An effect whose def has flag 1 (+4) takes the light at its
+  origin once, as it spawns (0x4a1243..0x4a128c): `R_GetAverageLightingAtPoint`
+  (0x628c20), five bits a channel, red lowest, into the effect's word at +0x16.
+  Without the flag the word is 0xff. A runner's effect takes its own, at its own origin. VERIFIED (the
+  instructions, retail's memory).
+- **The light** (0x628c20). `R_LightGridLookup` (0x627e90, cod4-world.md 3.1) at
+  the point. Unless its vote is primary light 1, the sun, the mean is 0 and the
+  share 128. Else the corners on light 0, 1 or 255 count, by their weights: the
+  mean of the 56 directions of the blended set, truncated (0x626d70), and the
+  share of light 1 in 255ths; no corner gives 0 and 255. The result is the mean
+  plus the sun's colour (`GfxWorld` +0xc8, +4) times half the share, held to
+  0..255 and truncated. VERIFIED (the instructions).
+- **Per element** (0x496b60, from the visual state's 0x496d18 while the elem def's
+  byte 249 is above 0): each channel's five bits take their top three again below,
+  `c`; the element's channel scales by `255 + (2 c - 255) * fraction / 255` in
+  255ths, held to 0..255. VERIFIED. So a light over the middle brightens, one
+  under it darkens. Of `common_mp`, mp_crash and mp_cargoship 338 elements carry a
+  fraction, 192 of them 89.
+- vcod: `LightGrid::average_at`, `mapworld::effect_light` on the level's
+  effects, `FxSystem::light`, `fx::sim`'s `lit_scale` (in `f32`, not in bytes).
+  `render_pins::an_effects_light_is_retails` holds ten points of mp_crash to what a
+  retail client had packed for the effects it played there. The smoke grenade's
+  cloud in crash_smoke lay in the shade (88, 80, 64): its picture's brightest mean
+  went from 195 to 168, and to 160 with the order of 20; retail's is 147.
+
+## 20. The order effects draw in
+
+- **Within an effect** (0x49fe80, 0x49fdd0, as its new elements spawn). Each is
+  put into the effect's list by its elem def's sort order (byte 248), the lower
+  first; among equals before the first one that is no farther from the camera
+  than itself at that time (0x49fbe0, 0x49fd00). Elements above type 3 are
+  passed over, one without a visual ends the search. VERIFIED (the
+  instructions). So the list is in order of sort, then far to near at the spawn.
+- **Between effects** (0x49fa00, once a frame before the draw, 0x5fb0f9): an
+  insertion sort of the ring of active effects (0x115d100 +0x1bc) by the squared
+  distance of the effect's origin (+0x54) to the camera, far first. Within a
+  ten thousandth (0.9999 and 1.0001 at 0x70b780, 0x70b778) two effects of one
+  owner (the word at +0x14) go by the byte at +0x1b, the lower first; two of
+  different owners stay as they were, the older first. VERIFIED (the
+  instructions).
+- **The effect's byte.** A runner's child (0x4a2670, element type 10 alone) takes
+  the runner's sort order (0x4a1f13) and its owner. Any other effect is its own
+  owner and has 0xff, which the first comparison turns into the mean of its
+  elements' sort orders without the runners', at most 254 (0x49f9a0). VERIFIED
+  (the instructions; retail's memory showed `small_vehicle_explosion` at 7 and
+  the `grenadeexp_concrete_1` it starts at 1, one owner, one origin).
+- **The draw** (0x498ec0). Effect by effect in that order: its sprites (the list
+  at +8), then the list at +0xc; after all effects, their trails. VERIFIED.
+- **Materials.** A code mesh (0x61a570) goes to list 13 with sort key 48, to 14
+  with 24, else to 12, and a cloud (0x61a7b3) by the same rule. Only list 12 is
+  sorted by the draw-surf key (0x5fa4d8); the lists are merged by sort key
+  (0x5fa5a3). VERIFIED. So key 48, which nearly all stock sprites have, keeps the
+  order above whatever the material, the clouds and flares of key 43 lie under
+  it, and the `_sort` sparks of key 58 over it.
+- vcod: `FxSystem::build_quads`, `cod4_groups`; the renderer's stable sort by
+  material sort does the rest. It differs in three ways: equal sprites of one
+  effect go far to near by the frame's distances, not the spawn's; a looping
+  element's spawns count as one effect by name and place (`instance_of`), as they
+  are one in retail; and a tracer stands among the effects by its distance, as
+  where retail draws it was not read. CoD1 and CoD2 order in their own ways.
+- What it changed: a grenade's and a car's fireball stay white-hot over the smoke
+  they start, as in retail's pictures of crash_blasts.

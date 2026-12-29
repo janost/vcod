@@ -763,6 +763,21 @@ row gives. vcod registers them on a CoD4 install
   setup. VERIFIED (the disassembly). vcod renders on one adapter and
   keeps the row greyed.
 
+### 9.4 A dvar a config made before its registration
+
+- `Dvar_RegisterNew` (0x56c350) hands a name that exists to 0x56bff0. That
+  one clears the config's mark (0x4000, at 0x56bfaf), then ORs the new
+  flags into the old ones (0x56c07f). So the 1 of a `seta` stays, whatever
+  the registration's flags are, and the dvar's line is in the next config.
+  VERIFIED (the instructions).
+- With 0x80 in the flags and `sv_cheats` (0xcba7404) off, the dvar goes to
+  its default (0x56c092..0x56c0ed). VERIFIED (the instructions).
+- CoD2 does both: 0x80b3bc0 and 0x80b3bcb..0x80b3c17 in `cod2_lnxded`
+  (cod2-protocol.md 15.4.1.1). VERIFIED (the instructions).
+- vcod: `Shell::register_kept`, for both games. It keeps the 1 alone, as the
+  other flags a dvar can hold there come from the table every game's client
+  starts on, `r_picmip`'s latch among them.
+
 ## 10. The view's aspect and the HUD's scale
 
 How 1.7 turns `r_aspectRatio` and the window into the view's fov and the
