@@ -200,6 +200,11 @@ pub const CMD_MS: i64 = 25;
 /// older than the step's first cmd.
 pub const WAIT_FLOOR_MS: i64 = 500;
 
+/// An angle in degrees as a usercmd carries it, to the nearest of 65536 a turn.
+pub fn angle_to_short(deg: f32) -> i32 {
+    (deg * 65536.0 / 360.0).round() as i32 & 0xffff
+}
+
 /// A usercmd holding the weapon the playerstate says the client holds. A
 /// `cmd.weapon` of 0 is not neutral: it asks for a putaway on every frame
 /// (cod11-combat.md 1.8).
