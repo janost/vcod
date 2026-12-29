@@ -104,16 +104,18 @@ impl ScriptRuntime {
                 // At the group's own time: a firing gunner's `fire_30left` leaves key a second spot
                 // (turrets doc 7.2).
                 let seconds = sim.legs_seconds(self.host.level_time_ms);
-                vcod_common::turretpose::place_gunner_at(
-                    vcod_common::turretpose::GunnerRule::Cod1,
+                vcod_common::turretpose::place_gunner(
                     anims,
                     |name| rigs.clip(fs, name),
-                    sim.legs_anim(),
-                    tag_weapon,
-                    turret,
-                    sim.ps.origin,
-                    rec.def.anim_hor_rotate_inc,
-                    seconds,
+                    &vcod_common::turretpose::Mount {
+                        rule: vcod_common::turretpose::GunnerRule::Cod1,
+                        legs_anim: sim.legs_anim(),
+                        tag_weapon,
+                        turret,
+                        player_origin: sim.ps.origin,
+                        rotate_inc: rec.def.anim_hor_rotate_inc,
+                        seconds,
+                    },
                 )
             }
             _ => None,

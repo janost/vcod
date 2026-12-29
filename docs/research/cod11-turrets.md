@@ -727,7 +727,7 @@ which key a second translation at frame 5, (-15.99, 5.62) against (-15.33,
   lands halfway between `forward` and `15left`, not on `forward`: the 0.5
   multiplies `n`, not `n - 1`. Every stock turret file sets
   `animHorRotateInc`; vcod places no gunner on a gun whose value is 0 or
-  less (`turretpose::place_gunner_at`), where the division gives NaN. What
+  less (`turretpose::place_gunner`), where the division gives NaN. What
   retail does with 0 is unread.
 - INFERRED, 7.1's control flow: the barrel's pitch is not read. The row is
   found by height: the target is the player's height above the gun minus
@@ -773,7 +773,7 @@ Not determined:
   float step; with it held, read at frame 0, 97 frames sat up to 0.57 off,
   in each row's sweep from 12 to 40 right of the gun (the columns that blend
   `fire_30left`) and the two frames after the swing back. Read at the legs
-  clip's time (`place_gunner_at`, `ClientSim::legs_seconds`), all 362 match
+  clip's time (`place_gunner`, `ClientSim::legs_seconds`), all 362 match
   (VERIFIED, `ownline_ab`). INFERRED, the match: the delta reads each leaf's
   root at the group's own time. The other leaves carry one key, so the
   time moves nothing there. The client's placement reads the same time off

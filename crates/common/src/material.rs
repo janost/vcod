@@ -200,10 +200,7 @@ pub struct SkyParms {
 pub struct SurfaceBits {
     pub sky: bool,
     pub nodraw: bool,
-    pub trans: bool,
     pub water: bool,
-    pub nonsolid: bool,
-    pub nolightmap: bool,
     /// `surfaceParm nodlight`: surface flag 0x20000, which keeps the
     /// dlight pass off (0x500d3a).
     pub nodlight: bool,

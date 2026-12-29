@@ -4,6 +4,7 @@
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::bytes::Reader;
 use crate::text::latin1;
+use crate::x87::F80;
 use anyhow::{Result, anyhow, ensure};
 use glam::{Quat, Vec3};
 use std::collections::HashMap;
@@ -122,32 +123,8 @@ fn x87_length_ms(frames: u32, fps: u32) -> u32 {
     if frames == 0 || fps == 0 {
         return 0;
     }
-    // Rounds `m * 2^-e` (m > 0) to a 64-bit mantissa.
-    fn round64(m: u128, e: i32) -> (u128, i32) {
-        let bits = 128 - m.leading_zeros() as i32;
-        if bits <= 64 {
-            return (m, e);
-        }
-        let sh = bits - 64;
-        let (mut q, rem, half) = (m >> sh, m & ((1 << sh) - 1), 1u128 << (sh - 1));
-        if rem > half || (rem == half && q & 1 == 1) {
-            q += 1;
-        }
-        (q, e - sh)
-    }
-    // The quotient, with enough bits below the mantissa to round it.
-    let shift = 100;
-    let num = u128::from(frames) << shift;
-    let (mut q, rem) = (num / u128::from(fps), num % u128::from(fps));
-    // A sticky bit, so an inexact tie rounds up.
-    if rem != 0 {
-        q = (q << 1) | 1;
-    } else {
-        q <<= 1;
-    }
-    let (q, e) = round64(q, shift + 1);
-    let (p, e) = round64(q * 1000, e);
-    (if e >= 0 { p >> e } else { p << -e }) as u32
+    let ms = F80::from_f64(frames.into()) / F80::from_f64(fps.into()) * F80::from_f32(1000.0);
+    ms.floor().to_f64() as u32
 }
 
 /// A track's key frame list: an explicit index list only when

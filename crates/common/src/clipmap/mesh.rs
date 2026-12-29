@@ -241,7 +241,7 @@ impl Cx<'_> {
         let (radius, delta) = (self.sw.radius, self.sw.sweep);
         let mut endp = self.sw.end;
         endp.z -= oz;
-        let reach = (f64::from(CLIP_EPS) + f64::from(radius)) as f32;
+        let reach = CLIP_EPS + radius;
         let d_end = (dot(endp, n) - f64::from(t.plane[3])) as f32;
         if !(d_end < reach) {
             return;
@@ -410,7 +410,7 @@ impl Cx<'_> {
         if !(approach < 0.0) {
             return;
         }
-        let reach = (f64::from(CLIP_EPS) + f64::from(sw.radius)) as f32;
+        let reach = CLIP_EPS + sw.radius;
         let d = (dot2([sw.start.x, sw.start.y], ab) - f64::from(b.dist_eq[2])) as f32;
         let mut f = ((f64::from(reach) - f64::from(d)) / f64::from(approach)) as f32;
         if !(f < tr.fraction && -f64::from(reach) <= f64::from(f) * f64::from(sw.sweep_len)) {

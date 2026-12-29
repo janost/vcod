@@ -20,7 +20,7 @@ use crate::collision::{CONTENTS_MANTLE, SURF_MANTLE_ON, SURF_MANTLE_OVER};
 pub use vcod_common::mantle::{ANIM_NAMES, MantleState, TRANSITIONS, flag};
 use vcod_common::mantle::{
     CROUCH_TOP, LEDGE_FLOOR, LEDGE_HEIGHTS, LEDGE_REACH, MIN_NORMAL_LEN, OVER_LOW, OVER_REACH,
-    RAD_TO_DEG, add, row, sub,
+    RAD_TO_DEG, row,
 };
 // `LEDGE_FLOOR` rodata 0x81535a4, `MIN_NORMAL_LEN` 0x8153814, `RAD_TO_DEG` 0x8153818, `DEG_TO_RAD`
 // 0x814d140, `OVER_REACH` immediate 0x41f80000.
@@ -364,7 +364,7 @@ fn start_mantle(pm: &mut Pmove, anims: &MantleAnims, res: &Results) {
     };
     let (up, over) = anims.lengths(&ps.mantle);
     let delta = anims.delta(&ps.mantle, up + over);
-    ps.origin = sub(res.end, delta);
+    ps.origin = res.end - delta;
     ps.pm_flags |= pmf::MANTLE;
     ps.e_flags |= ef::MANTLE;
 }
@@ -392,8 +392,8 @@ pub(crate) fn mantle_move(pm: &mut Pmove, pml: &Pml) {
     let slot = if up < now { over_slot } else { up_slot };
     super::anim::mantle(pm, slot);
     let ps = &mut *pm.ps;
-    let step = sub(d1, d0);
-    ps.origin = add(step, ps.origin);
+    let step = d1 - d0;
+    ps.origin += step;
     let per_sec = (1.0 / (d(MSEC_TO_SEC) * f64::from(now.wrapping_sub(old) as f32))) as f32;
     ps.velocity = fpu::scale(step, per_sec);
     if now == total {

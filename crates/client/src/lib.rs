@@ -378,7 +378,7 @@ impl MapSource {
                 let data = file(path)?;
                 let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
-                    false => mapworld::load(&data),
+                    false => bsp::parse(&data),
                 }
                 .with_context(|| format!("cannot parse {path}"))?;
                 bsp.name = path.clone();
@@ -1228,7 +1228,7 @@ fn run() -> Result<()> {
         let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
-            mapworld::load(&data)
+            bsp::parse(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
         bsp.name = path.clone();
