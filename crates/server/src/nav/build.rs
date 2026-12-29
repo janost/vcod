@@ -380,12 +380,13 @@ impl NavGraph {
         let found = par_map(&self.nodes[from..], |&p| {
             (0..8)
                 .filter_map(|k| probe.land(world, p, k as f32 * 45.0))
-                .collect::<Vec<Vec3>>()
+                .collect::<Vec<Landing>>()
         });
         let mut new = Vec::new();
         for (a, lands) in found.into_iter().enumerate() {
             let a = (from + a) as u32;
-            for q in lands {
+            for l in lands {
+                let q = l.at;
                 let c = self.column(q);
                 let b = match self.find(c, q.z) {
                     Some(b) => b,
@@ -402,7 +403,7 @@ impl NavGraph {
                 if a != b && !self.linked(a, b) {
                     self.edges[a as usize].push(Edge {
                         mantle: true,
-                        land: Some(q),
+                        land: Some(l),
                         ..Edge::to(b)
                     });
                 }

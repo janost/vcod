@@ -2189,9 +2189,22 @@ mod tests {
             .land(&world.collision, kept, 0.0)
             .expect("the climb over the sill");
         assert!(
-            (land - Vec3::new(-486.0, 1952.0, 252.6)).length() < 1.0,
-            "{land}"
+            (land.at - Vec3::new(-486.0, 1952.0, 252.6)).length() < 1.0,
+            "{land:?}"
         );
+        // Off the sill's top, near 20 over both floors.
+        assert!((15.0..25.0).contains(&land.fall), "{land:?}");
+        // Off a ledge to z 64 first, then up the wall.
+        let ledge = Vec3::new(355.82837, -1216.0001, 196.125);
+        let land = probe
+            .land(&world.collision, ledge, 270.0)
+            .expect("the climb below the ledge");
+        assert!((130.0..135.0).contains(&land.fall), "{land:?}");
+        let bank = Vec3::new(864.8092, -710.97375, 128.125);
+        let land = probe
+            .land(&world.collision, bank, 90.0)
+            .expect("the climb over the bank");
+        assert!(land.fall > 30.0, "the slide down it counts: {land:?}");
     }
 
     /// Two floods never meet: the yard the spawns stand in and, larger, the out-of-bounds grounds
@@ -2269,7 +2282,7 @@ mod tests {
             node(Vec3::new(800.0, 964.0, 139.0)),
         );
         assert!(g.has(a, b, |k| k.mantle));
-        let land = g.edge(a, b).and_then(|e| e.land).expect("a landing");
+        let land = g.edge(a, b).and_then(|e| e.land).expect("a landing").at;
         assert!(
             (land - Vec3::new(787.6, 953.1, 140.3)).length() < 1.0,
             "{land}"

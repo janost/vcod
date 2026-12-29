@@ -11,7 +11,7 @@ use vcod_cod4::pmove::{PlayerState, Rules, button};
 use vcod_common::pmove::{FallHeights, MoveRules};
 use vcod_common::text::float_prefix;
 
-use super::{MantleProbe, Sources};
+use super::{Landing, MantleProbe, Sources};
 use crate::bots::bridge;
 use crate::game::cod4::clip::{Brush4, Cod4Clip};
 use crate::world::World;
@@ -243,7 +243,7 @@ const MANTLE_AGREE_Z: f32 = 18.0;
 pub fn mantle_probe(clip: Arc<ClipMap>, rules: Rules) -> MantleProbe {
     MantleProbe::new(Sources::Cod4, &rules, move |_, from, yaw| {
         let q = mantle_walk(&clip, rules, from, yaw)?;
-        climbs_facing(&clip, rules, from, q).then_some(q)
+        climbs_facing(&clip, rules, from, q.at).then_some(q)
     })
 }
 
@@ -253,14 +253,15 @@ fn climbs_facing(clip: &ClipMap, rules: Rules, from: Vec3, land: Vec3) -> bool {
     let d = land - from;
     let facing = d.y.atan2(d.x).to_degrees();
     mantle_walk(clip, rules, from, facing).is_some_and(|r| {
-        (r - land).truncate().length() <= MANTLE_AGREE_XY && (r.z - land.z).abs() <= MANTLE_AGREE_Z
+        (r.at - land).truncate().length() <= MANTLE_AGREE_XY
+            && (r.at.z - land.z).abs() <= MANTLE_AGREE_Z
     })
 }
 
 /// Where a CoD4 body standing at `from` and run at the wall along `yaw`
 /// stands once it mantles over `clip` ([`bridge::mantle_walk`],
 /// cod4-pmove.md 17).
-pub fn mantle_walk(clip: &ClipMap, rules: Rules, from: Vec3, yaw: f32) -> Option<Vec3> {
+pub fn mantle_walk(clip: &ClipMap, rules: Rules, from: Vec3, yaw: f32) -> Option<Landing> {
     use vcod_cod4::pmove::{Cmd, WeaponMove};
     if !rules.mantle_enable || rules.mantle_anims.is_none() {
         return None;
