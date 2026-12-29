@@ -641,13 +641,14 @@ impl Cod2Hud {
                     .crosshair_name(&name, rgba, (x, y), fonts, (w, h), loc, &mut out);
             }
         }
-        let elems: Vec<HudElem> = ps
+        let mut elems: Vec<HudElem> = ps
             .raw
             .hud_archival
             .iter()
             .chain(ps.raw.hud_current.iter())
             .map(HudElem::from_wire)
             .collect();
+        vcod_common::crt::qsort(&mut elems, |e| e.sort);
         let sp = ScreenPlacement::new(w, h);
         let k = sp.virtual_to_real[1];
         if !intermission {

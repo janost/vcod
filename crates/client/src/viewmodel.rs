@@ -5,6 +5,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
+use vcod_common::turretpose::{GoalWeight, set_goal, step_goal};
 use vcod_common::{model, skeleton, weapon, xanim, xmodel};
 
 /// A weapon's clips, each bound to the rig's skeleton.
@@ -219,37 +220,54 @@ impl ViewWeapon {
         ViewWeapon::new(self.skeleton.clone(), self.anims.clone(), self.def.clone())
     }
 
-    /// The sight layer and the main clip, each at weight 1 (xanim-v14-format.md, "The
-    /// sight layer"): `AdsUp` at `frac` while `raising`, else `AdsDown` at `1 - frac`. A
-    /// UO bipod weapon has no sight layer (UO cgame 0x30042d30).
-    pub fn pose(&mut self, frac: f32, raising: bool, main: weapon::WeaponAnim, main_pos: f32) {
+    /// The sight layer (xanim-v14-format.md, "The sight layer"), `AdsUp` at `frac` and `AdsDown` at
+    /// `1 - frac` by their weights `sight`, and the main clip at weight 1. A weapon without a sight
+    /// and a UO bipod weapon have no such layer (UO cgame 0x30042da7).
+    pub fn pose(&mut self, frac: f32, sight: [f32; 2], main: weapon::WeaponAnim, main_pos: f32) {
         use weapon::WeaponAnim;
-        let (which, t) = if raising {
-            (WeaponAnim::AdsUp, frac)
-        } else {
-            (WeaponAnim::AdsDown, 1.0 - frac)
-        };
         let anims = self.anims.clone();
-        let layered = !self.def.deploys();
-        let sight = layered
-            .then(|| anims.get(&which))
-            .flatten()
-            .map(|(clip, binding)| {
-                let t = fguard::clamp(t, 0.0, 1.0) * clip.duration();
-                (&**clip, binding, f64::from(clip.frame_pos(t, false)), 1.0)
-            });
+        let layered = self.def.aim_down_sight && !self.def.deploys();
+        let times = [(WeaponAnim::AdsUp, frac), (WeaponAnim::AdsDown, 1.0 - frac)];
+        let sight: Vec<_> = times
+            .iter()
+            .zip(sight)
+            .filter(|&(_, weight)| layered && weight > 0.0)
+            .filter_map(|((which, t), weight)| {
+                let (clip, binding) = anims.get(which)?;
+                let t = fguard::clamp(*t, 0.0, 1.0) * clip.duration();
+                let at = (&**clip, binding, f64::from(clip.frame_pos(t, false)), 1.0);
+                Some((at, weight))
+            })
+            .collect();
         let (main, main_pos) = match main {
             WeaponAnim::AdsUp | WeaponAnim::AdsDown => (WeaponAnim::Idle, 0.0),
             m => (m, main_pos),
         };
         let (clip, binding) = anims.get(&main).unwrap_or(&anims[&WeaponAnim::Idle]);
         let main = [(&**clip, binding, f64::from(main_pos), 1.0)];
-        match &sight {
-            Some(s) => self
-                .pose
-                .blend_nodes(&[(std::slice::from_ref(s), 1.0), (&main, 1.0)]),
-            None => self.pose.blend_nodes(&[(&main, 1.0)]),
+        let mut nodes: Vec<_> = (sight.iter())
+            .map(|(at, weight)| (std::slice::from_ref(at), *weight))
+            .collect();
+        nodes.push((&main, 1.0));
+        self.pose.blend_nodes(&nodes);
+    }
+}
+
+/// The weights of a weapon's `adsUpAnim` and `adsDownAnim` nodes.
+#[derive(Default)]
+pub struct SightWeights([Option<GoalWeight>; 2]);
+
+impl SightWeights {
+    /// A frame of `dt` seconds with the clip `up` names on its way to 1 and the other to 0, each
+    /// over 0.5 s (cgame 0x30034240, 1.5 0x30035b00, UO 0x30042b50; the tree's step 0x30036e61).
+    pub fn step(&mut self, up: bool, dt: f32) -> [f32; 2] {
+        for (node, on) in self.0.iter_mut().zip([up, !up]) {
+            set_goal(node, f32::from(u8::from(on)), 0.5);
+            if let Some(n) = node {
+                step_goal(n, dt);
+            }
         }
+        self.0.map(|n| n.map_or(0.0, |n| n.weight))
     }
 }
 
@@ -277,7 +295,7 @@ mod tests {
             let mut poses = Vec::new();
             for step in 0..=20 {
                 let frame = clip.frame_pos(clip.duration() * step as f32 / 20.0, false);
-                w.pose(frac, frac > 0.0, which, frame);
+                w.pose(frac, [frac, 1.0 - frac], which, frame);
                 for (i, model) in models.iter().enumerate() {
                     let mats = w.pose.skin_matrices(&w.skeleton, i);
                     assert_eq!(mats.len(), model.bones.len(), "model {i} bone count");
@@ -296,7 +314,7 @@ mod tests {
     /// Model-space `tag_flash` (X forward, Y left, Z up) after the sight layer
     /// at `frac` and the idle clip on top, as a frame at rest draws it.
     fn rest_flash(w: &mut ViewWeapon, frac: f32) -> glam::Vec3 {
-        w.pose(frac, frac > 0.0, weapon::WeaponAnim::Idle, 0.0);
+        w.pose(frac, [frac, 1.0 - frac], weapon::WeaponAnim::Idle, 0.0);
         let bi = w.skeleton.bone_index("tag_flash").expect("tag_flash");
         w.pose.bone_world(&w.skeleton, bi).0
     }
@@ -334,7 +352,7 @@ mod tests {
             let Some((_, Some(mut w))) = load_view_weapon(&fs, name, None) else {
                 continue;
             };
-            w.pose(0.0, false, weapon::WeaponAnim::Idle, 0.0);
+            w.pose(0.0, [0.0, 1.0], weapon::WeaponAnim::Idle, 0.0);
             let bi = w.skeleton.bone_index("tag_weapon").expect("tag_weapon");
             let p = w.pose.bone_world(&w.skeleton, bi).0;
             assert!(
@@ -425,7 +443,7 @@ mod tests {
         };
         let (_, rig) = load_view_weapon(&fs, "m1carbine_mp", None).expect("carbine viewmodel");
         let mut w = rig.expect("anim rig");
-        w.pose(0.5, true, weapon::WeaponAnim::AdsUp, 0.0);
+        w.pose(0.5, [1.0, 0.0], weapon::WeaponAnim::AdsUp, 0.0);
         let at = |w: &ViewWeapon, bone: &str| {
             let bi = w.skeleton.bone_index(bone).expect(bone);
             w.pose.bone_world(&w.skeleton, bi).0

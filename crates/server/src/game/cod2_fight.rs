@@ -371,6 +371,22 @@ fn a_grenade_at_the_feet_kills_by_its_blast() {
         (0..4).any(|k| c.i32(&format!("events[{k}]")) == vcod_cod2::net::events::EV_GRENADE_EXPLODE)
     });
     assert!(explode, "an explode event rides a missile");
+
+    // A smoke grenade's entity stays for its effect, by whose `time` and `time2` a client who
+    // leaves a killcam or joins late draws the cloud (cod2-efx.md 6.10).
+    let smokes = f.level.rt.host.cod2().weapons.iter();
+    let smoke = smokes.clone().position(|w| w.starts_with("smoke_grenade_"));
+    f.level
+        .fire_grenade(Some(0), smoke.unwrap() as u8 + 1, at, Vec3::ZERO, 100);
+    let mut wire = |frames: usize| {
+        f.frames(frames);
+        let all = f.level.missile_entities();
+        let e = crate::game::cod2_wire::to_cod2_entity(&all.last()?.1).unwrap();
+        Some([e.i32("eFlags"), e.i32("time2") - e.i32("time")])
+    };
+    assert_eq!(wire(20), Some([0x1_0020, 60_001]), "a second in");
+    assert_eq!(wire(1170), Some([0x1_0020, 60_001]), "59.5 s in");
+    assert_eq!(wire(20), None, "60.5 s in");
     assert_no_script_errors(&mut f);
 }
 
