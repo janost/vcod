@@ -371,6 +371,10 @@ impl Cod4Client {
             self.set_scores(*down);
             return true;
         }
+        if let Effect::Rebound(key) = effect {
+            self.session.menus.server_keys.players_own(key.as_deref());
+            return true;
+        }
         if !self.session.is_live() {
             return false;
         }
