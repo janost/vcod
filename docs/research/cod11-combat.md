@@ -9301,7 +9301,7 @@ calls its kick (`0x30016120`) under the same test, `snap->ps.pm_flags &
 all 148 of the followed gunner's rounds ride the turret's ring, none the
 playerstate's. INFERRED: on both, neither the gunner's own view nor a
 follower's kicks for a mounted MG; only the shake moves it.
-(`play::replay::a_followed_mounted_gunner_is_not_kicked`.)
+(`play::replay::the_uo_jeep_and_turret_captures_play_each_shot_once`.)
 
 **`CG_KickAngles` (vcod's name, cgame `0x300328b0`).** VERIFIED, the
 constants: `kickAngles` is `0x3020cb38`, `kickAVel` `0x3020cb2c`, both three
