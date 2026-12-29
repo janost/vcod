@@ -638,6 +638,7 @@ pub struct SmodelCaster {
 pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
     w.static_lods
         .iter()
+        .filter(|sl| sl.casts)
         .filter_map(|sl| {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(-f32::MAX));
             let lods: Vec<Vec<(Option<u16>, Vec<u32>)>> = sl

@@ -380,6 +380,16 @@ impl Session {
         }
     }
 
+    /// The seconds a played demo's drawn frame stands at, which a freeze holds; `None` for any
+    /// other session.
+    pub(crate) fn demo_time(&self) -> Option<f64> {
+        let ms = match self {
+            Session::Cod4(c) => c.render_time,
+            _ => self.frame_time()?,
+        };
+        self.playing_demo().then(|| f64::from(ms) / 1000.0)
+    }
+
     pub(crate) fn playing_demo(&self) -> bool {
         match self {
             Session::Cod4(c) => c.session.is_demo(),
