@@ -335,6 +335,8 @@ pub(super) struct FxRun {
     pub(super) distort: bool,
     /// A run of CoD2 clouds has instances and no quads.
     pub(super) cloud: Option<std::ops::Range<u32>>,
+    /// Its image's; read for a cloud alone, as the stock sprites are all of the common filter.
+    pub(super) filter: TexFilter,
     /// Drawn through `FxPass::always_pipelines`.
     pub(super) depth_always: bool,
 }
@@ -533,6 +535,7 @@ impl Renderer {
                     view_depth: sh.is_some_and(|sh| sh.feather_view_depth),
                     distort: distortion.is_some(),
                     cloud: None,
+                    filter: TexFilter::Common,
                     depth_always: draw.depth_always,
                 });
             }

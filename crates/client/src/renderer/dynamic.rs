@@ -1966,7 +1966,7 @@ pub(super) fn vm_uniform_group(
     tex: &TexSamplers,
     sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
 ) -> wgpu::BindGroup {
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(vcod_common::material::TexFilter::Common);
     let [m0, m1, m2] = sun_shadow.entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("viewmodel uniform bind group"),
