@@ -795,7 +795,6 @@ pub struct PmInput {
     /// `wbuttons` 0x4, which a shellshocked client holds: the walk's wish
     /// speed takes [`SCALE_SHELLSHOCK`](super::SCALE_SHELLSHOCK).
     pub shellshock: bool,
-    pub walk_slow: bool,
     pub lean_left: bool,
     pub lean_right: bool,
     pub attack: bool,
@@ -803,7 +802,6 @@ pub struct PmInput {
     pub melee: bool,
     pub reload: bool,
     pub ads: bool,
-    pub use_button: bool,
     /// The usercmd's weapon byte; 0 means the cmd asks for no change.
     pub weapon: u8,
     /// ANGLE2SHORT units, pitch and yaw, for the spread's turn term, which reads the raw cmd and

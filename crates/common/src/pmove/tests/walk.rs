@@ -213,7 +213,6 @@ fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
     for rules in [MoveRules::V1_1, MoveRules::V1_5, MoveRules::Uo] {
         let input = PmInput {
             forward: 1.0,
-            walk_slow: rules == MoveRules::V1_1,
             lean_left: rules.v15(),
             ..Default::default()
         };
@@ -221,6 +220,9 @@ fn a_wish_under_100_in_the_air_accelerates_at_100s_rate() {
         ps.rules = rules;
         // A lean carried off the ground, easing back in the air.
         ps.lean = 0.25;
+        if rules == MoveRules::V1_1 {
+            ps.speed = 76.0;
+        }
         pmove(&mut ps, &input, &w, 0.05, &[]);
         assert!(!ps.on_ground, "{rules:?}");
         assert_eq!(

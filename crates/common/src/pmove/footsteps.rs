@@ -108,7 +108,7 @@ pub(super) fn footsteps(
 ) {
     let msec = msec(dt);
     let v15 = ps.rules.v15();
-    let walking = ps.walking || input.walk_slow || v15 && ps.lean != 0.0;
+    let walking = ps.walking || v15 && ps.lean != 0.0;
     let stance = ps.effective_stance();
     let speed = (ps.velocity.x * ps.velocity.x + ps.velocity.y * ps.velocity.y).sqrt();
     ps.footsteps_xyspeed = speed;
@@ -142,7 +142,7 @@ pub(super) fn footsteps(
     // UO's ground cadence takes a lean at the run's rate (`game.mp.uo` 0x297e4), though its ladder
     // cadence and `PM_FootstepEvent` (0x2937c) walk on one (coduo-movement.md 16).
     let gait = if ps.rules == MoveRules::Uo {
-        ps.walking || input.walk_slow
+        ps.walking
     } else {
         walking
     };
@@ -154,7 +154,7 @@ pub(super) fn footsteps(
     if input.forward != 0.0 || input.right != 0.0 {
         // Audible only upright without the ADS walk; a lean does not quiet
         // it (`PM_ShouldMakeFootsteps` 0x3221c, 1.5 0x24a5a).
-        let enable = stance == Stance::Stand && !(ps.walking || input.walk_slow);
+        let enable = stance == Stance::Stand && !ps.walking;
         ground_step_event(ps, old, ps.bob_cycle, walking, enable, events);
     }
 }

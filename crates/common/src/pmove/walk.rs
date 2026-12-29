@@ -210,7 +210,7 @@ pub(super) fn wish(
     let mut scale = st((f64::from(ps.speed) * max) / (total * 127.0));
     // UO walks an LMG's breakdown (0x23af5).
     let breakdown = ps.lmg && ps.weaponstate == weapon::WEAPON_BREAKDOWN;
-    if ps.walking || input.walk_slow || breakdown && ps.rules == MoveRules::Uo {
+    if ps.walking || breakdown && ps.rules == MoveRules::Uo {
         scale = st_win(scale * f64::from(SCALE_WALK));
     } else if ps.lean != 0.0 {
         // 1.1's Windows cgame stores the run scale's product before the
@@ -370,7 +370,7 @@ pub(super) fn cmd_scale(ps: &PlayerState, input: &PmInput, stored: bool) -> f32 
     };
     // 1.5 takes a lean as the walk here too (0x1eec9).
     let lean = ps.rules.v15() && ps.lean != 0.0;
-    if ps.walking || input.walk_slow || lean {
+    if ps.walking || lean {
         scale *= SCALE_WALK;
     } else if ps.sprinting {
         scale *= SCALE_SPRINT;
@@ -388,7 +388,7 @@ pub(super) fn cmd_scale_x87(ps: &PlayerState, input: &PmInput) -> f64 {
     }
     let total = (f * f + r * r + u * u).sqrt();
     let scale = f64::from(ps.speed) * f64::from(max) / (f64::from(total) * 127.0);
-    if ps.walking || input.walk_slow {
+    if ps.walking {
         scale * f64::from(SCALE_WALK)
     } else {
         scale
