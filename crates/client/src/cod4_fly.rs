@@ -860,17 +860,20 @@ fn sound_and_fx(
             for e in &fx.elems {
                 for v in &e.visuals {
                     use vcod_cod4::assets::fx::FxVisual;
-                    let (id, mark) = match v {
-                        FxVisual::Material(Some(id)) => (*id, false),
-                        FxVisual::Mark([_, Some(id)]) => (*id, true),
-                        _ => continue,
+                    let mut add = |id: vcod_cod4::assets::Id<_>| {
+                        let whole = !a.materials[id.index()].name.starts_with(',');
+                        whole.then(|| m.add_material(a, id))
                     };
-                    if a.materials[id.index()].name.starts_with(',') {
-                        continue;
-                    }
-                    let i = m.add_material(a, id);
-                    if mark && !m.mark_materials.contains(&i) {
-                        m.mark_materials.push(i);
+                    match v {
+                        FxVisual::Material(Some(id)) => drop(add(*id)),
+                        FxVisual::Mark([on_model, Some(id)]) => {
+                            let on_model = on_model.and_then(&mut add);
+                            let pair = add(*id).map(|i| (i, on_model));
+                            if let Some(p) = pair.filter(|p| !m.mark_materials.contains(p)) {
+                                m.mark_materials.push(p);
+                            }
+                        }
+                        _ => {}
                     }
                 }
             }
