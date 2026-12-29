@@ -164,17 +164,26 @@ pub(crate) struct Casters {
     id: u64,
     /// Each drawn at the LOD the camera picks (`sunshadow::smodel_casters`, cod4-world.md 3.6).
     smodels: Vec<SmodelRuns>,
+    /// By primary light, what 1.7 lists for its shadow map (cod4-world.md 3.6.1).
+    spots: Vec<SpotRuns>,
     /// Every world run and each static model's longest LOD.
     max_draws: u32,
 }
 
 /// A run in [`Casters`]' index buffer, and its colour map's image handle when alpha-tested.
-type SmodelRun = (std::ops::Range<u32>, Option<u32>);
+type CastRun = (std::ops::Range<u32>, Option<u32>);
+
+/// A spot light's world runs, and places in [`Casters::smodels`].
+#[derive(Default)]
+struct SpotRuns {
+    world: Vec<CastRun>,
+    smodels: Vec<usize>,
+}
 
 /// Casting runs per LOD, the placement's LOD pick and its bounds.
 struct SmodelRuns {
     lod: vcod_common::mapworld::StaticLod,
-    lods: Vec<Vec<SmodelRun>>,
+    lods: Vec<Vec<CastRun>>,
     lo: Vec3,
     hi: Vec3,
 }
@@ -264,36 +273,47 @@ impl Picked {
     }
 }
 
-/// The runs of `c` to draw at `picks` (`None` past a placement's last LOD or its `cullDist`) where
-/// `keep` holds for the bounds, and which models those are at which LODs.
+/// The runs of the static models `which` to draw at `picks` (`None` past a placement's last LOD or
+/// its `cullDist`), and which models those are at which LODs.
 fn picked_smodels<'a>(
     c: &'a Casters,
     picks: &[Option<u8>],
-    keep: impl Fn(Vec3, Vec3) -> bool,
-) -> (Vec<&'a SmodelRun>, Picked) {
+    which: impl Iterator<Item = usize>,
+) -> (Vec<&'a CastRun>, Picked) {
     let mut kept = Vec::new();
     let mut runs = Vec::new();
-    for (i, (m, &pick)) in c.smodels.iter().zip(picks).enumerate() {
-        if !keep(m.lo, m.hi) {
-            continue;
-        }
+    for i in which {
+        let pick = picks[i];
         kept.push((i as u32, pick));
         if let Some(l) = pick {
-            runs.extend(m.lods[usize::from(l)].iter());
+            runs.extend(c.smodels[i].lods[usize::from(l)].iter());
         }
     }
     (runs, Picked(kept))
 }
 
-/// Multi-draws through `cf` into `pass` (its group 0 bound): the solid runs, then the alpha-tested
-/// ones, whose first instance is their colour map's handle. Returns the triangles.
-fn draw_casters(
+/// The world's runs `keep` holds for, the solid ones first.
+fn world_runs(
+    c: &Casters,
+    keep: impl Fn(&Run) -> bool,
+) -> impl Iterator<Item = (&std::ops::Range<u32>, Option<u32>)> {
+    let solid = c.solid.iter().map(|r| (r, None));
+    let cuts = c.cuts.iter().map(|(r, h)| (r, Some(*h)));
+    solid
+        .chain(cuts)
+        .filter(move |(r, _)| keep(r))
+        .map(|(r, h)| (&r.range, h))
+}
+
+/// Multi-draws `world` and the static models' runs through `cf` into `pass` (its group 0 bound),
+/// an alpha-tested one's first instance its colour map's handle. Returns the triangles.
+fn draw_casters<'a>(
     pass: &mut wgpu::RenderPass<'_>,
     (c, vertex_buf): (&Casters, &wgpu::Buffer),
     (solid, cut): (&wgpu::RenderPipeline, &wgpu::RenderPipeline),
     cf: &CastFrame<'_>,
-    keep: impl Fn(&Run) -> bool,
-    smodel_runs: &[&SmodelRun],
+    world: impl Iterator<Item = (&'a std::ops::Range<u32>, Option<u32>)>,
+    smodel_runs: &[&CastRun],
 ) -> u32 {
     pass.set_bind_group(1, cf.tables, &[]);
     let geo = GeometryBufs {
@@ -327,11 +347,8 @@ fn draw_casters(
             );
             drawn += r.len() as u32 / 3;
         };
-    for r in c.solid.iter().filter(|r| keep(r)) {
-        draw(pass, &r.range, None);
-    }
-    for (r, h) in c.cuts.iter().filter(|(r, _)| keep(r)) {
-        draw(pass, &r.range, Some(*h));
+    for (r, image) in world {
+        draw(pass, r, image);
     }
     for (r, _) in smodel_runs.iter().filter(|r| r.1.is_none()) {
         draw(pass, r, None);
@@ -902,6 +919,7 @@ impl SunShadowPass {
         }
         // the static models' runs
         let mut smodels = Vec::new();
+        let mut smodel_at = vec![None; bsp.static_lods.len()];
         for sm in sunshadow::smodel_casters(bsp) {
             let mut lods = Vec::with_capacity(sm.lods.len());
             for runs in sm.lods {
@@ -920,6 +938,7 @@ impl SunShadowPass {
                 }
                 lods.push(out);
             }
+            smodel_at[sm.place as usize] = Some(smodels.len());
             smodels.push(SmodelRuns {
                 lod: sm.lod,
                 lods,
@@ -930,6 +949,21 @@ impl SunShadowPass {
         if indices.is_empty() {
             return None;
         }
+        let tris = indices.len() as u32 / 3;
+        let mut spots = Vec::with_capacity(bsp.spot_casters.len());
+        for listed in &bsp.spot_casters {
+            let mut world = Vec::new();
+            for g in sunshadow::spot_groups(bsp, listed) {
+                let first = indices.len() as u32;
+                indices.extend(g.indices);
+                world.push((first..indices.len() as u32, g.cut.and_then(&mut cut_group)));
+            }
+            let smodels = listed.static_lods.iter();
+            spots.push(SpotRuns {
+                world,
+                smodels: smodels.filter_map(|&i| smodel_at[i as usize]).collect(),
+            });
+        }
         // the groups nearest the sun first too, by their box's corner
         // nearest it
         let top = |r: &Run| {
@@ -938,12 +972,12 @@ impl SunShadowPass {
         };
         solid.sort_by(|a, b| top(b).total_cmp(&top(a)));
         let m0 = bsp.models.first()?;
-        let tris = indices.len() as u32 / 3;
         let longest = |m: &SmodelRuns| m.lods.iter().map(Vec::len).max().unwrap_or(0);
         let max_draws = solid.len() + cuts.len() + smodels.iter().map(longest).sum::<usize>();
         Some(Casters {
             id: CASTERS_ID.fetch_add(1, Ordering::Relaxed),
             smodels,
+            spots,
             index_buf: gpu_util::buffer_init(
                 device,
                 queue,
@@ -1023,8 +1057,10 @@ impl SunShadowPass {
             {
                 continue;
             }
-            let (smodel_runs, picked) =
-                picked_smodels(c, &self.picks, |lo, hi| !part.cull.culls(lo, hi));
+            let in_part = (c.smodels.iter().enumerate())
+                .filter(|(_, m)| !part.cull.culls(m.lo, m.hi))
+                .map(|(i, _)| i);
+            let (smodel_runs, picked) = picked_smodels(c, &self.picks, in_part);
             self.sun_static_key[p] = Some((key, picked));
             self.sun_redraws += 1;
             let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1061,7 +1097,7 @@ impl SunShadowPass {
                 (c, vertex_buf),
                 pipes,
                 cf,
-                |r| !cull.culls(r.lo, r.hi),
+                world_runs(c, |r| !cull.culls(r.lo, r.hi)),
                 &smodel_runs,
             );
         }
@@ -1219,9 +1255,11 @@ impl SunShadowPass {
             let held = matches!(&self.spot_static_key[t],
                 Some((k, picked)) if *k == key && picked.holds(&self.picks));
             if !held {
-                let (smodel_runs, picked) = picked_smodels(c, &self.picks, |lo, hi| {
-                    settings.smodels && !spot::culls(&v.planes, lo, hi)
-                });
+                let none = SpotRuns::default();
+                let listed = c.spots.get(e.light).unwrap_or(&none);
+                let placed = listed.smodels.iter().copied();
+                let (smodel_runs, picked) =
+                    picked_smodels(c, &self.picks, placed.filter(|_| settings.smodels));
                 self.spot_static_key[t] = Some((key, picked));
                 self.spot_redraws += 1;
                 let mut pass = encoder.begin_render_pass(&wgpu::RenderPassDescriptor {
@@ -1245,7 +1283,7 @@ impl SunShadowPass {
                     (c, vertex_buf),
                     (&self.solid, &self.cut),
                     cf,
-                    |r| !spot::culls(&v.planes, r.lo, r.hi),
+                    listed.world.iter().map(|(r, h)| (r, *h)),
                     &smodel_runs,
                 );
             }
@@ -1627,6 +1665,7 @@ pub(crate) mod tests {
             tris: 3,
             id: 0,
             smodels: Vec::new(),
+            spots: Vec::new(),
             max_draws: 3,
         };
         let u = PartitionUniform {
@@ -1647,7 +1686,14 @@ pub(crate) mod tests {
             let mut rp = cut_pass(&mut enc, &target.create_view(&Default::default()));
             rp.set_bind_group(0, &pass.parts[0].1, &[]);
             let pipes = (&pass.solid, &pass.cut);
-            let tris = draw_casters(&mut rp, (&casters, &vbuf), pipes, &cf, |_| true, &[]);
+            let tris = draw_casters(
+                &mut rp,
+                (&casters, &vbuf),
+                pipes,
+                &cf,
+                world_runs(&casters, |_| true),
+                &[],
+            );
             assert_eq!(tris, 3);
         }
         draws.borrow().flush(&queue);

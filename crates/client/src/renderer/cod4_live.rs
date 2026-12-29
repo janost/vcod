@@ -450,3 +450,19 @@ fn cod4_live_sweep_switches_change_the_frame() {
     assert!(base == again, "the defaults draw the first frame again");
     eprintln!("film in the vision set: {film}");
 }
+
+/// cod4-world.md 3.6.1: the map leaves the shaft's own walls out of its lamp's casters.
+#[test]
+fn cod4_live_spot_draws_the_casters_its_map_lists() {
+    let Some(mut l) = live("mp_bloc", &[], &[]) else {
+        return;
+    };
+    let view = (Vec3::new(1021.0, -7004.0, 511.0), 270.0, -36.0);
+    let px = shot(&mut l, view, 1.0, None, "bloc_shaft");
+    // the wall on the right, white under the lamp in retail's shot
+    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+    let wall = (0..h).flat_map(|y| (w * 3 / 4..w).map(move |x| 4 * (y * w + x)));
+    let sum: usize = wall.map(|i| usize::from(px[i + 1])).sum();
+    let mean = sum / (h * w / 4);
+    assert!(mean > 180, "{mean}");
+}

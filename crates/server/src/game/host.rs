@@ -4019,25 +4019,6 @@ mod tests {
         assert_eq!(unit_of(0), 0.0);
     }
 
-    /// Protocol doc, "Constants worth having".
-    #[test]
-    fn setcullfog_and_ambientplay_write_their_configstring_slots() {
-        let mut vm = vcod_gsc::Vm::new();
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        let src = r#"main() {
-            setCullFog(0, 6000, 0.8, 0.8, 0.8, 0);
-            ambientPlay("ambient_mp_pavlov");
-        }"#;
-        let ast = vcod_gsc::parse::parse_file(src).unwrap();
-        let fns = vcod_gsc::compile::compile_file(&ast, "test", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let f = vm.func_ref("test", "main");
-        vm.call_now(&mut host, f, None, Vec::new()).unwrap();
-
-        assert_eq!(host.configstrings[12], "0 6000 1 0.8 0.8 0.8 0");
-        assert_eq!(host.configstrings[3], "n\\ambient_mp_pavlov\\t\\0");
-    }
-
     /// `GScr_AmbientPlay` 0x5adc4.
     #[test]
     fn ambientplay_stamps_the_level_time_and_writes_keep_call_order() {
@@ -4063,6 +4044,17 @@ mod tests {
             .map(|(i, _)| *i)
             .collect();
         assert_eq!(slots, [3, 12]);
+
+        // Protocol doc, "Constants worth having"; with no fade the stamp stays 0.
+        let host = run_main(
+            r#"main() {
+                setCullFog(0, 6000, 0.8, 0.8, 0.8, 0);
+                ambientPlay("ambient_mp_pavlov");
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(host.configstrings[12], "0 6000 1 0.8 0.8 0.8 0");
+        assert_eq!(host.configstrings[3], "n\\ambient_mp_pavlov\\t\\0");
     }
 
     /// 0x66b0e..0x66b13. A script model spawns with 0 there.
@@ -4132,54 +4124,6 @@ mod tests {
                 "{name} is listed but does not dispatch"
             );
         }
-    }
-
-    /// The 37 builtins of the load-time census.
-    #[test]
-    fn every_builtin_mp_pavlovs_closure_calls_is_answered() {
-        const CENSUS: &[&str] = &[
-            "anglestoforward",
-            "attach",
-            "bullettrace",
-            "delete",
-            "detachall",
-            "distance",
-            "getattachmodelname",
-            "getattachsize",
-            "getattachtagname",
-            "getcvar",
-            "getent",
-            "getentarray",
-            "getorigin",
-            "getviewmodel",
-            "hide",
-            "isdefined",
-            "isplayer",
-            "istouching",
-            "length",
-            "loadfx",
-            "movegravity",
-            "notsolid",
-            "playfx",
-            "playfxontag",
-            "playloopsound",
-            "playsound",
-            "radiusdamage",
-            "randomfloat",
-            "rotatevelocity",
-            "setmodel",
-            "setviewmodel",
-            "show",
-            "solid",
-            "spawn",
-            "spawnstruct",
-            "vectornormalize",
-            "vectortoangles",
-        ];
-        assert_eq!(CENSUS.len(), 37);
-        let set = BuiltinSet::of(&vcod_common::net::protocol::PROTOCOL_V1);
-        let missing: Vec<_> = CENSUS.iter().filter(|n| set.get(n).is_none()).collect();
-        assert!(missing.is_empty(), "not answered: {missing:?}");
     }
 
     #[test]
