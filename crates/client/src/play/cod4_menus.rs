@@ -202,7 +202,7 @@ pub struct ScriptMenus {
     /// The profile's stats `stat()` reads: the block the join sent.
     stats: Option<Stats>,
     /// The configstrings' dvar mirror (cod4-hud.md 2), by lowercased name.
-    pub mirror: HashMap<String, String>,
+    pub mirror: Arc<HashMap<String, String>>,
     /// The startup configs' `set`s (`h::startup_dvars`), by lowercased name: under the mirror and
     /// the server's `v`, as later writes to 1.7's one dvar table (`scr_game_spectatetype` 1, which
     /// the team menu's Spectator item reads).

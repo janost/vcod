@@ -1,14 +1,12 @@
 //! The game messages: kill lines, chat, message windows, centre print, say line, vote and the
 //! killcam's text.
 
-use vcod_cod4::menuexp;
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
-use vcod_cod4::scriptmenu::{Layout, LayoutItem};
+use vcod_cod4::scriptmenu::LayoutItem;
 use vcod_common::fguard;
 
 use super::assets::Loaded;
-use super::env::HudEnv;
 use super::text::{MESSAGE_SCALE, line, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
@@ -198,42 +196,6 @@ pub(super) fn draw_say(
     let w = text(f, &label, x, y, px * k, [1.0; 4], out);
     let shown = field.shown(|t| font::measure(f, t, px));
     text(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
-}
-
-/// The `killcam` menu: its letterbox bars and its title (cod4-hud.md 11).
-pub(super) fn draw_killcam(
-    l: &Loaded,
-    menu: &Layout,
-    env: &HudEnv,
-    sp: &ScreenPlacement,
-    out: &mut Vec<HudQuad>,
-) {
-    for it in &menu.items {
-        let [x, y, w, h] = it.rect;
-        let exp = || menuexp::string(&it.exps.text, env);
-        let t = it.text.clone().unwrap_or_else(exp);
-        if !t.is_empty() {
-            let t = l.localized.get(&t).unwrap_or(&t);
-            let f = l.fonts.pick(it.font, it.text_scale, sp);
-            let px = it.text_scale / f.unit_scale();
-            let tw = text_width(f, t, it.text_scale);
-            let fh = f.ascent(px);
-            let tx = match it.text_align {
-                1 => x + 0.5 * w - 0.5 * tw,
-                2 => x + w - tw,
-                _ => x,
-            };
-            let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
-            let (ry, _) = sp.axis(1, y + h - fh, fh, it.align[1]);
-            let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
-            let px = px * sp.virtual_to_real[1];
-            font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
-        } else if let Some(tex) = it.background.as_deref().and_then(|m| image_of(l, m)) {
-            let (rx, rw) = sp.axis(0, x, w, it.align[0]);
-            let (ry, rh) = sp.axis(1, y, h, it.align[1]);
-            out.push(quad(rx, ry, rw, rh, it.fore_color, tex, false));
-        }
-    }
 }
 
 impl Cod4Hud {
@@ -631,8 +593,8 @@ mod tests {
             let mut q = Vec::new();
             if in_killcam(snap) {
                 frames += 1;
-                let menu = l.layout(vcod_cod4::hud::KILLCAM_MENU).unwrap();
-                draw_killcam(l, menu, &hud.env(s, now, &shell), &sp, &mut q);
+                let (menu, env) = (vcod_cod4::hud::KILLCAM_MENU, hud.env(s, now, &shell));
+                hud.draw_zone_menu(l, menu, &env, s, snap, &shell, &sp, now, &mut q);
                 for e in vcod_cod4::hud::hud_elems(&snap.ps)
                     .iter()
                     .filter(|e| e.kind == 9)
@@ -675,6 +637,16 @@ mod tests {
                         q[0].verts,
                         [[0.0, 0.0], [1280.0, 0.0], [1280.0, 224.0], [0.0, 224.0]]
                     );
+                    // The title's baseline is its rect's y, 45.
+                    let f = l.fonts.pick(6, 0.9, &sp);
+                    let scale = 0.9 / f.unit_scale() * 2.0;
+                    let at = [0.0, 90.0 - f.ascent(scale)];
+                    let style = font::TextStyle::cod4(6, 1.0, true);
+                    let mut k = Vec::new();
+                    font::layout(f, "K", at, scale, None, [1.0; 4], style, 1.0, &mut k);
+                    let ys = |q: &HudQuad| q.verts.map(|v| v[1]);
+                    let title = |q: &&HudQuad| q.rgba == [1.0; 4] && ys(q) == ys(&k[1]);
+                    assert!(all.iter().any(|q| title(&q)), "its K on the baseline");
                 }
             } else if bars(&all) != 0 {
                 outside += 1;

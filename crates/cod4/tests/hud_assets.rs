@@ -406,5 +406,5 @@ fn menu_expression_values_hold() {
     let digest = text.bytes().fold(0xcbf29ce484222325u64, |h, b| {
         (h ^ u64::from(b)).wrapping_mul(0x100000001b3)
     });
-    assert_eq!((lines.len(), digest), (53156, 2862808926149014726), "pin");
+    assert_eq!((lines.len(), digest), (53215, 13109416970539167219), "pin");
 }

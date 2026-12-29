@@ -395,10 +395,11 @@ blended per sample.
   mp_crossfire's bullet-hole decals on the plaster wall. There retail's
   order decides. VERIFIED (the frames, ours). No retail capture of those
   views was made. `VCOD_C4_DRAW_ORDER=0` at load keeps the shader list.
-- The HUD's menus ask 30 to 54 dvars a frame. `Cod4Hud::server_dvar`
-  compares the configstring names where they lie; copying all 128 name
-  slots a call was half of the HUD's time. It keeps no cache, since
-  configstrings change under `d`.
+- The HUD's menus ask about 94 dvars a frame. A walk over the 128 name
+  slots took 19 k instructions a call, 1.8 M of the 2.35 M a frame of the
+  `hud` stage. `Cod4Hud::mirrored_dvars` is a table by lowercased name, read
+  again when `Gamestate::mirror_version` moves, as it does with every `d`
+  into those slots.
 
 ## 34. Loading
 
