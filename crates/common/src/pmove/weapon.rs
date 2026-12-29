@@ -185,16 +185,12 @@ pub fn update_ads_flag(ps: &mut PlayerState, input: &PmInput, def: Option<&Weapo
     }
 }
 
-/// The `pm_flags` bits of the sight. 0x80 (`PM_UpdatePlayerWalkingFlag`, `0x33694`) rides on 0x20
-/// but drops for a prone player and for a reload. 0x400, which the prone arm sets beside 0x20, is
-/// not modelled (combat doc, section 10).
+/// The `pm_flags` bits of the sight. 0x80 is `ps.walking`, set ahead of `PM_Weapon` (0x342d8), so it
+/// outlasts the cmd that starts a reload. 0x400, which the prone arm sets beside 0x20, is not
+/// modelled (combat doc, section 10).
 pub fn ads_pm_flags(ps: &PlayerState) -> i32 {
-    if !ps.ads_active {
-        return 0;
-    }
-    let walking = ps.stance != Stance::Prone
-        && !matches!(ps.weaponstate, WEAPON_RELOADING..=WEAPON_RELOAD_END);
-    PMF_ADS | if walking { PMF_ADS_WALK } else { 0 }
+    let sight = if ps.ads_active { PMF_ADS } else { 0 };
+    sight | if ps.walking { PMF_ADS_WALK } else { 0 }
 }
 
 /// `PM_UpdateAimDownSightLerp` (`game.mp.i386.so` 0x372fc, `cgame_mp_x86.dll` 0x3000fc80; combat
@@ -2255,18 +2251,31 @@ mod tests {
         assert!(ps.ads_active);
     }
 
+    /// `playerstate/mp_carentan-dm-ads.txt`, step `ads_reload`: 0x400a0 on the cmd that starts
+    /// the reload, 0x40020 after it.
     #[test]
     fn the_ads_walk_bit_drops_where_retails_does() {
         let (mut ps, w) = armed(&carbine_ads());
-        step(&mut ps, &w, &held(true), 6);
-        assert_eq!(ads_pm_flags(&ps), PMF_ADS | PMF_ADS_WALK);
-        ps.weaponstate = WEAPON_RELOADING;
-        assert_eq!(ads_pm_flags(&ps), PMF_ADS);
-        ps.weaponstate = WEAPON_READY;
-        ps.stance = Stance::Prone;
-        assert_eq!(ads_pm_flags(&ps), PMF_ADS);
-        ps.ads_active = false;
-        assert_eq!(ads_pm_flags(&ps), 0);
+        ps.ammoclip[1] -= 1;
+        let world = crate::collision::test_world(&[]);
+        let world = crate::movetrace::MoveWorld::bare(&world);
+        let mut cmd = |reload| {
+            let input = PmInput {
+                reload,
+                ..held(true)
+            };
+            super::super::pmove(&mut ps, &input, &world, 0.05, &w);
+            (ps.weaponstate, ads_pm_flags(&ps))
+        };
+        for _ in 0..6 {
+            cmd(false);
+        }
+        assert_eq!(
+            cmd(true),
+            (WEAPON_RELOADING, PMF_ADS | PMF_ADS_WALK),
+            "the cmd that starts the reload"
+        );
+        assert_eq!(cmd(false), (WEAPON_RELOADING, PMF_ADS), "the next cmd");
     }
 
     /// 8 a second against the carbine's 4; standing still, 51 of 255 a frame.
