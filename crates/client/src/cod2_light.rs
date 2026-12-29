@@ -273,6 +273,7 @@ mod tests {
     use super::*;
     use crate::cod4_light_tests::*;
     use crate::renderer::gpu_util;
+    use crate::renderer::headless::{read_texture, test_device};
 
     fn sample() -> GridSample {
         let mut s = GridSample {
@@ -359,8 +360,7 @@ mod tests {
     /// No `COD2_DIR`: the sets are made up. `VCOD_LIGHTGRID_TGA` names a TGA to write.
     #[test]
     fn probe_shader_lights_a_model_as_the_cpu_does() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let (samples, sun) = match vcod_common::testing::cod2_fs() {
@@ -436,12 +436,6 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             format,
             wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC,
         );
-        let readback = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(W * 4 * H),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
         let view = target.create_view(&Default::default());
         let mut enc = device.create_command_encoder(&Default::default());
         {
@@ -455,28 +449,10 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             pass.set_bind_group(0, &bg, &[]);
             pass.draw(0..3, 0..1);
         }
-        enc.copy_texture_to_buffer(
-            target.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &readback,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(W * 4),
-                    rows_per_image: Some(H),
-                },
-            },
-            wgpu::Extent3d {
-                width: W,
-                height: H,
-                depth_or_array_layers: 1,
-            },
-        );
         queue.submit([enc.finish()]);
-        readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
+        let px = read_texture((&device, &queue), &target, 0, 0);
         let err = pollster::block_on(scope.pop());
         assert!(err.is_none(), "{err:?}");
-        let px = readback.slice(..).get_mapped_range().unwrap().to_vec();
 
         let sun_dir = Vec3::from_array(sun.dir);
         let mut checked = 0;
@@ -683,8 +659,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     /// eye along -y: the left with `_s`, the right without. Without `COD2_DIR` the set is made up.
     #[test]
     fn probe_stage_lights_a_normal_mapped_sphere_as_the_hlsl_does() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let (sample, sun) = match vcod_common::testing::cod2_fs() {
@@ -811,8 +786,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
     /// world normal against the view forward +y.
     #[test]
     fn objective_pulse_matches_the_hlsl() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let fs = r#"
@@ -913,8 +887,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     /// cod2-materials.md 9.7, the two-sided sun included.
     #[test]
     fn flag_flap_matches_the_hlsl() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let fs = r#"
