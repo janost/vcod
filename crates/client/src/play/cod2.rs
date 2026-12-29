@@ -2601,18 +2601,10 @@ pub(crate) mod tests {
         let install = vcod_common::testing::home_of(&stock);
         let home = tempfile::tempdir().unwrap();
         // A folder of its own: the list of downloads lands in it.
-        let main = home.path().join("main");
-        std::fs::create_dir(&main).unwrap();
-        let stock = install.install().join("main");
-        for iwd in std::fs::read_dir(&stock).unwrap().flatten() {
-            let name = iwd.file_name().to_string_lossy().into_owned();
-            if name.ends_with(".iwd") {
-                crate::harness::link_dirs(&stock, &main, &[&name]);
-            }
-        }
+        crate::harness::link_stock_iwds(install.install(), home.path());
         for (version, pure) in [("0", "0"), ("1", "0"), ("1", "1")] {
             let base = tempfile::tempdir().unwrap();
-            crate::harness::link_dirs(install.install(), base.path(), &["main"]);
+            crate::harness::link_stock_iwds(install.install(), base.path());
             let game = base.path().join("mods/test");
             write_iwd(
                 &game.join("z_test.iwd"),
@@ -2684,7 +2676,7 @@ pub(crate) mod tests {
         };
         let install = vcod_common::testing::home_of(&stock);
         let base = tempfile::tempdir().unwrap();
-        crate::harness::link_dirs(install.install(), base.path(), &["main"]);
+        crate::harness::link_stock_iwds(install.install(), base.path());
         let game = base.path().join("mods/test");
         write_iwd(&game.join("z_test.iwd"), &[("vcod/f.txt", b"1")]);
         let body = std::fs::read(game.join("z_test.iwd")).unwrap();
