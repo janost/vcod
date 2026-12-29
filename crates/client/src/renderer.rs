@@ -459,6 +459,8 @@ pub struct Renderer {
     /// `r_drawSun`: off, the sky stage neither draws the disc nor adds the
     /// sun's flare (0x4e84d0); the washes still fade.
     pub(crate) draw_sun: bool,
+    /// CoD1's `r_fastsky`: the sky stage draws the sun alone (0x4e84d0).
+    pub(crate) fast_sky: bool,
     /// The sky drew this frame (`sun::sky_drawn`), so the sun did too.
     sky_drawn: bool,
     hud: HudTextPass,
@@ -1131,6 +1133,7 @@ impl Renderer {
             flare_queries,
             zfar: 0.0,
             draw_sun: true,
+            fast_sky: false,
             sky_drawn: false,
             hud,
             hud_pass,

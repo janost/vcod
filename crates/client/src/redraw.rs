@@ -338,6 +338,10 @@ impl App {
             self.shell.cvar_f32("r_flareFadeOut"),
         );
         r.draw_sun = self.shell.cvar_f32("r_drawSun") as i32 != 0;
+        // Not registered: a server's value goes with the connection
+        // (cod11-shader-scripts.md 8.4.2).
+        r.fast_sky = self.fs.game() == vcod_common::game::Game::Cod1
+            && self.shell.cvar_f32("r_fastsky") as i32 != 0;
         r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.

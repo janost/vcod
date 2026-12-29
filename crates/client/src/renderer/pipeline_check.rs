@@ -256,6 +256,11 @@ fn cod1_renderer_builds_and_draws_without_validation_errors() {
             .is_some_and(Option::is_some),
         "the <default> quad binds *default"
     );
+    assert!(r.census().sky > 0, "the sky draws");
+    r.fast_sky = true;
+    draw_frames(&mut r, &fs, (eye, yaw), &[], || None);
+    assert_clean(&errors, "CoD1 mp_carentan frame, r_fastsky");
+    assert_eq!(r.census().sky, 0, "r_fastsky draws neither box nor dome");
 }
 
 /// With `VCOD_C1_SHOTS=<dir>`, a frame the app drew writes there as
