@@ -618,7 +618,8 @@ impl ViewTail<'_> {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
         };
-        r.set_fx_quads(fs, quads, time);
+        let shader_time = session.demo_time().unwrap_or(time);
+        r.set_fx_quads(fs, quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = match draw_fx {
             true => fx.clouds(cam.pos, cam_right, cam_up, time),
@@ -660,7 +661,7 @@ impl ViewTail<'_> {
                 eye: cam.pos,
                 fwd: cam_forward,
                 up: Vec3::Z,
-                time,
+                time: shader_time,
                 fov_x: world_fov,
                 cull,
                 hud_lines: Vec::new(),

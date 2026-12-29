@@ -94,7 +94,7 @@ pub(crate) struct Cod4Client {
     free: bool,
     /// The 2D layer, drawn on [`Self::render_time`].
     pub(crate) hud: Cod4Hud,
-    render_time: i32,
+    pub(crate) render_time: i32,
     /// The drawn eye and yaw, for the compass.
     view: Option<(Vec3, f32)>,
     /// The drawn eye and angles, which the own shots' client-side bullets leave from.
@@ -3170,5 +3170,49 @@ mod new_map_tests {
         };
         assert!(landed.is_err());
         assert!(c.in_game());
+    }
+
+    /// Water, clouds and scrolling textures run on the drawn frame's time.
+    #[test]
+    fn a_frozen_demo_holds_the_drawn_frames_time() {
+        let data = std::fs::read(format!("{FIXTURES}/../shots/creek_water.dm_1")).unwrap();
+        let mut app = crate::tests::bare_app(Game::Cod4);
+        let Some((r, _)) = Renderer::headless_sized(&app.fs, false, 1, (64, 64)) else {
+            return;
+        };
+        app.renderer = Some(r);
+        app.mode = crate::Mode::Cod2(FlyCamera::new(Vec3::ZERO, 0.0));
+        let s = Cod4Session::play_demo(data, false).unwrap();
+        let c = Cod4Client::new(s, Default::default());
+        app.session = crate::session::Session::Cod4(Box::new(c));
+        let step = std::time::Duration::from_millis(50);
+        let mut wall = std::time::Duration::ZERO;
+        let mut drawn = |freeze: &str| {
+            app.shell.execute(&format!("set cl_freezeDemo {freeze}"));
+            wall += step;
+            let tick = crate::redraw::Tick {
+                now: crate::frame_clock::tick(Instant::now(), Some(step)),
+                dt: step.as_secs_f32(),
+                elapsed: wall,
+                time: wall.as_secs_f64(),
+                local_ms: wall.as_secs_f64() * 1000.0,
+                cull: crate::renderer::CullMode::On,
+                blood: true,
+                eject_brass: true,
+                aspect: 1.0,
+                widescreen: false,
+            };
+            app.cod2_frame(&tick, &mut Vec::new()).0.time
+        };
+        // one record a frame up to the first snapshot, the 256 archive rows among them
+        let mut first = 0.0;
+        for _ in 0..300 {
+            first = drawn("1");
+        }
+        let held = [drawn("1"), drawn("1")];
+        let on = drawn("0");
+        crate::frame_clock::tick(Instant::now(), None);
+        assert_eq!(held, [first; 2], "frozen");
+        assert!(on > first && first > 1.0, "playing: {on} after {first}");
     }
 }
