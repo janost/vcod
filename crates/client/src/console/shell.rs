@@ -3795,6 +3795,159 @@ mod tests {
         );
     }
 
+    /// A cvar registered for a game that no code of that game names.
+    const NOT_READ: &[(&[Game], &str, &str)] = {
+        use Game::{Cod1, Cod2, Cod4};
+        const ALL: &[Game] = &[Cod1, Cod2, Cod4];
+        const LATER: &[Game] = &[Cod2, Cod4];
+        &[
+            (ALL, "mss_3d_provider", "vcod has no Miles provider to pick"),
+            (ALL, "r_nv_fog_dist", "an NVIDIA GL extension's fog mode"),
+            (ALL, "cg_drawCompass", "the compass draws with no switch"),
+            (ALL, "cg_drawTeamOverlay", "vcod draws no team overlay"),
+            (&[Cod1], "cl_voice", "CoD1 has no voice chat"),
+            (LATER, "bg_swingSpeed", "only CoD1's body swing takes it"),
+            (LATER, "cg_noVoiceChats", "only CoD1's quick chat reads it"),
+            (
+                LATER,
+                "cg_voiceSpriteTime",
+                "only CoD1's quick chat icon reads it",
+            ),
+            (LATER, "cg_shadows", "only CoD1 draws the blob shadow"),
+            (LATER, "cl_stanceTemp", "only CoD1's input reads it"),
+            (LATER, "cl_timeNudge", "only CoD1's clock takes a nudge"),
+            (LATER, "cg_autodemo", "only CoD1 records a demo by itself"),
+            (
+                LATER,
+                "cg_autoscreenshot",
+                "only CoD1 takes the match end shot",
+            ),
+            (LATER, "cg_hudAlpha", "only CoD1's HUD fades by it"),
+            (LATER, "cg_descriptiveText", "only CoD1's HUD reads it"),
+            (
+                LATER,
+                "winvoice_mic_mute",
+                "nothing mutes the capture by it",
+            ),
+            (
+                &[Cod2],
+                "ui_playerProfileAlreadyChosen",
+                "only the stock menus read it",
+            ),
+            (&[Cod2], "sc_count", "the cookies have no such cap"),
+            (
+                &[Cod2],
+                "sc_offscreenCasterLodBias",
+                "casters off screen take no LOD of their own",
+            ),
+            (
+                &[Cod2],
+                "sc_offscreenCasterLodScale",
+                "casters off screen take no LOD of their own",
+            ),
+        ]
+    };
+
+    /// Files with no game in their name that only CoD1's client runs.
+    const COD1_ONLY: [&str; 5] = [
+        "hud/mod.rs",
+        "hud/player.rs",
+        "hud/uo.rs",
+        "live_frame.rs",
+        "online_frame.rs",
+    ];
+
+    /// The client's sources but its tests, probes and tools, lower case, each with the game
+    /// whose alone it is; `shell.rs` without the tables themselves.
+    fn client_sources() -> Vec<(Option<Game>, String)> {
+        let src = std::path::Path::new(vcod_common::manifest_dir!()).join("src");
+        let mut out = Vec::new();
+        for path in vcod_common::testing::rust_files(&src) {
+            let rel = path.strip_prefix(&src).unwrap().to_string_lossy();
+            let rel = rel.replace('\\', "/");
+            let test = ["tests.rs", "_live.rs"].iter().any(|e| rel.ends_with(e));
+            if test || rel.contains("tests/") || rel.contains("tools/") || rel.contains("probe") {
+                continue;
+            }
+            let mut text = std::fs::read_to_string(&path).unwrap();
+            if let Some(at) = text.find("\n#[cfg(test)]\nmod tests {") {
+                text.truncate(at);
+            }
+            if rel == "console/shell.rs" {
+                for table in [
+                    "WINVOICE_DVARS",
+                    "COMMON_CVARS",
+                    "MENU_CVARS",
+                    "COD2_DVARS",
+                    "COD4_HUD_DVARS",
+                    "COD4_OPTION_DVARS",
+                ] {
+                    let start = text.find(&format!("\nconst {table}:")).unwrap();
+                    let len = ["\n];\n", "\n};\n"]
+                        .iter()
+                        .filter_map(|end| text[start..].find(end))
+                        .min()
+                        .unwrap();
+                    text.replace_range(start..start + len, "");
+                }
+            }
+            let game = if rel.contains("cod2") {
+                Some(Game::Cod2)
+            } else if rel.contains("cod4") {
+                Some(Game::Cod4)
+            } else {
+                COD1_ONLY.contains(&rel.as_str()).then_some(Game::Cod1)
+            };
+            out.push((game, text.to_ascii_lowercase()));
+        }
+        out
+    }
+
+    #[test]
+    fn a_games_code_reads_each_cvar_its_tables_register() {
+        fn names(table: &[(&'static str, &str, u32)]) -> Vec<&'static str> {
+            table.iter().map(|row| row.0).collect()
+        }
+        let shared = [names(COMMON_CVARS), names(MENU_CVARS)].concat();
+        let hud: Vec<&str> = COD4_HUD_DVARS.iter().map(|row| row.0).collect();
+        let games = [
+            (Game::Cod1, shared.clone()),
+            (Game::Cod2, [shared.clone(), names(COD2_DVARS)].concat()),
+            (Game::Cod4, [shared, hud, names(COD4_OPTION_DVARS)].concat()),
+        ];
+        let sources = client_sources();
+        let mut wrong = Vec::new();
+        for (game, registered) in &games {
+            for name in registered {
+                let quoted = format!("\"{}\"", name.to_ascii_lowercase());
+                let read = sources
+                    .iter()
+                    .any(|(of, text)| of.is_none_or(|g| g == *game) && text.contains(&quoted));
+                let listed = NOT_READ
+                    .iter()
+                    .any(|(of, n, _)| n == name && of.contains(game));
+                if read && listed {
+                    wrong.push(format!(
+                        "{game:?}: {name} is read, so drop it from NOT_READ"
+                    ));
+                } else if !read && !listed {
+                    wrong.push(format!(
+                        "{game:?}: {name} is read by nothing: wire it or list it"
+                    ));
+                }
+            }
+        }
+        for (of, name, _) in NOT_READ {
+            for game in *of {
+                if !games.iter().any(|(g, r)| g == game && r.contains(name)) {
+                    wrong.push(format!("{game:?}: {name} is in NOT_READ and in no table"));
+                }
+            }
+        }
+        wrong.dedup();
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     mod uo {
         use super::*;
 
