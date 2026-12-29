@@ -1796,8 +1796,8 @@ impl Renderer {
 
     /// Picks each instance's lights (one pick per distinct origin, so a
     /// player's parts share one), points its `light_set` at them and writes
-    /// the sets that changed; returns the bytes written.
-    pub(super) fn write_entity_lights(&mut self) -> usize {
+    /// the sets that changed.
+    pub(super) fn write_entity_lights(&mut self) {
         let d = &mut self.dynamic;
         if let Some(c4) = &mut d.cod4_light {
             // one block per distinct lighting origin, as `R_AllocModelLighting`'s cache
@@ -1828,7 +1828,7 @@ impl Renderer {
             d.materials
                 .cod4_volume
                 .write_blocks(&self.queue, c4.blocks(), changed.clone());
-            return match c4.sets() {
+            match c4.sets() {
                 [] => d
                     .light_written
                     .write(&self.queue, &d.light_buf, &[GpuLightSet::default()]),
@@ -1836,6 +1836,7 @@ impl Renderer {
                     .light_written
                     .write_within(&self.queue, &d.light_buf, sets, changed),
             };
+            return;
         }
         let mut sets = Vec::new();
         let mut seen: BitsMap<[u32; 3], u32> =
@@ -1879,7 +1880,7 @@ impl Renderer {
         if sets.is_empty() {
             sets.push(GpuLightSet::default());
         }
-        d.light_written.write(&self.queue, &d.light_buf, &sets)
+        d.light_written.write(&self.queue, &d.light_buf, &sets);
     }
 }
 

@@ -69,6 +69,8 @@ fn cod4_live_crossfire_draw_census() {
         let (joined, c2, ms2) = frame(l, true);
         let tris = l.r.vis_counts().tris.0;
         l.r.draw_joins = true;
+        // gamma 1 and no overbright: no gamma pass (cod4-client-perf.md 30)
+        assert!(l.r.gamma_skipped, "view {at}");
         out.lock()
             .unwrap()
             .push((at, tris, c1, ms1, c2, ms2, one == joined));

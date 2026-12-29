@@ -40,17 +40,6 @@ use vcod_common::shader::{Shader, ShaderLib};
 use vcod_common::static_light::{SceneLight, StaticLighting};
 use vcod_common::vis::{Frustum, Visible, WorldVis};
 
-/// Logs a frame write on `$r` in tests; nothing in the shipped client.
-macro_rules! frame_write {
-    ($r:expr, $what:expr, $bytes:expr) => {
-        #[cfg(test)]
-        $r.frame_writes.borrow_mut().push(FrameWrite {
-            what: ($what).to_string(),
-            bytes: ($bytes) as u64,
-        });
-    };
-}
-
 mod capture;
 #[cfg(test)]
 mod cheat_cvars_live;
@@ -68,8 +57,6 @@ mod cod4_dof_live;
 mod cod4_draws_live;
 #[cfg(test)]
 mod cod4_live;
-#[cfg(test)]
-mod cod4_passes_live;
 #[cfg(test)]
 mod cod4_scope_live;
 #[cfg(test)]
@@ -208,16 +195,6 @@ impl std::fmt::Display for CullMode {
             CullMode::Off => "off",
         })
     }
-}
-
-/// One GPU write of a frame (cod4-client-perf.md 24): a pass with the
-/// bytes its attachments store (each attachment once, whatever the
-/// overdraw), a copy or a buffer upload.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct FrameWrite {
-    pub what: String,
-    pub bytes: u64,
 }
 
 /// The shaders' seconds: `time` wrapped at 3840 s, a whole number of every
@@ -579,9 +556,6 @@ pub struct Renderer {
     frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
-    /// The last frame's GPU writes in order (`frame_write!`).
-    #[cfg(test)]
-    frame_writes: std::cell::RefCell<Vec<FrameWrite>>,
     /// The time the CoD4 waters' height maps were last built at; it holds
     /// while `r_drawWater` is 0.
     water_time: f32,
@@ -1190,8 +1164,6 @@ impl Renderer {
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
             frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),
-            #[cfg(test)]
-            frame_writes: Default::default(),
             water_time: 0.0,
             dlight_quality: true,
             hud_quad_cap_warned: false,
