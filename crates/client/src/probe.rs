@@ -244,8 +244,8 @@ pub struct ProbeArgs {
     #[arg(long, group = "mode", value_enum, value_name = "SCRIPT")]
     probe_uo_weapon: Option<crate::vehicle_probe::WeaponScript>,
     /// Stay a spectator and print a CLOCK line a second: the client clock's
-    /// lag, overruns and unevenness, and the fixed 100 ms clock's as OLD.
-    /// VCOD_NETSIM adds a bad link. Writes no fixture.
+    /// lag, overruns and unevenness. VCOD_NETSIM adds a bad link. Writes no
+    /// fixture.
     #[arg(long, group = "mode")]
     pub probe_clock: bool,
     /// A spectator that keeps decoding where a client would stop, for the
@@ -427,7 +427,6 @@ pub fn probe(
         || probe_vehicle.is_some()
         || uo_weapon.is_some()
         || team.is_some();
-    // The modes that write a capture into a committed fixture directory.
     let writes_fixture = save_fixture
         || save_snapshots
         || save_demo
@@ -487,7 +486,6 @@ pub fn probe(
     // and the end of the quiet after one.
     let mut last_sent: Option<net::msg::UserCmd> = None;
     let mut quiet_until: Option<Instant> = None;
-    // The hit capture waits for the first spawn before its script starts.
     let mut spawned = false;
     let mut follow = FollowProbe::default();
     let mut fall = FallProbe::default();
@@ -505,7 +503,6 @@ pub fn probe(
     // The full table; the map's loadspec filters it at gamestate.
     let aliases_all = fs.map(crate::audio::alias::AliasTable::load);
 
-    // Whether the script ended, and when.
     let (script_done, now) = loop {
         // A signal writes nothing: who sent it does not want the run. A drop is
         // the server's, and what the run saw until then stands.
@@ -538,8 +535,6 @@ pub fn probe(
                         client.disconnect();
                         return Err(e);
                     }
-                    // Retail reruns `ClientConnect` on the new map and offers
-                    // the team menu again.
                     if gamestates > 1 {
                         println!("JOIN: gamestate {gamestates}, re-arming the menu answers");
                         join.rearm();
@@ -640,8 +635,6 @@ pub fn probe(
                         flame.load(fs, &gs.configstrings[0], cs7);
                     }
                     if save_hit {
-                        // The shooter's line-of-sight test needs the map's collision, and
-                        // the gamestate is where the map is named.
                         let map = net::info_value_for_key(&gs.configstrings[0], "mapname")
                             .unwrap_or_default()
                             .to_string();
@@ -724,8 +717,7 @@ pub fn probe(
                     }
                     println!("serverCommand: {tokens:?}");
                     if joining {
-                        // `n` is retail's map restart (`B` on 1.5). It reruns
-                        // `ClientConnect` too.
+                        // Retail's map restart, `B` on 1.5.
                         if matches!(tokens.first().map(String::as_str), Some("n" | "B")) {
                             join.reopen_menus();
                         }
@@ -796,8 +788,6 @@ pub fn probe(
             .snapshots()
             .newest()
             .map_or(0, |s| s.ps.get(client.protocol(), PsField::Weapon) as u8);
-        // An index that differs from `ps.weapon` is what retail reads as a
-        // switch. It overrides the follow below until the switch lands.
         let mut weapon_switch: Option<u8> = None;
         if let Some(s) = client.snapshots().newest()
             && !say.is_empty()
@@ -849,8 +839,6 @@ pub fn probe(
                 client.snapshots().newest(),
             );
         } else if save_hit && hit.running() {
-            // The aim is absolute: the server takes the usercmd word as the
-            // view.
             cmd = hit.cmd(now);
         } else if save_target && target_probe.running() {
             cmd = target_probe.cmd();
@@ -876,7 +864,6 @@ pub fn probe(
             cmd.up = -127;
             cmd.angles[1] = deg_to_short(yaw);
         } else if let Some(yaw) = fall_walk.filter(|_| client.state() == NetState::Active) {
-            // Absolute: `send_frame` takes `delta_angles` off.
             cmd.forward = 127;
             cmd.angles[1] = deg_to_short(yaw);
         } else if let Some(yaw) = probe_yaw.filter(|_| client.state() == NetState::Active) {
@@ -1005,8 +992,7 @@ pub fn probe(
             }
         }
 
-        // The hit capture runs across a death, so it is not gated on `pm_type`
-        // as the settled captures below are.
+        // Across a death too, so not gated on `pm_type`.
         if (save_hit || save_target) && join.settled(now) {
             let done = match client.snapshots().newest() {
                 Some(s) => {
@@ -1058,7 +1044,6 @@ pub fn probe(
                 wrote_playerstate = true;
                 break (true, now);
             }
-            // `--probe-team` on its own stays on and reports the roster.
         }
         // `record` is refused until `CA_ACTIVE`, the first snapshot in
         // (CoDMP.exe 0x40e540); the earliest it can start is right after.
@@ -1078,8 +1063,6 @@ pub fn probe(
             client.start_recording(Box::new(file), "probe")?;
             println!("RECORD: {path} from message {}", client.incoming_sequence());
         }
-        // A tagged capture runs for `--probe-secs`: the 1.5 pair
-        // (`--capture-tag 1.5`) wants a spawned player's deltas.
         if let Some(count) = client.capture_count()
             && count >= SNAP_CAPTURE_TARGET
             && tag.is_none()
@@ -1168,13 +1151,6 @@ impl Drop for Connected {
         self.0.disconnect();
     }
 }
-
-/// `buttons` bit 0, fire (docs/protocol-1.1.md, "Usercmd input bits").
-const BUTTON_ATTACK: u8 = 0x01;
-
-/// `buttons` bit 6, use (docs/protocol-1.1.md, "Usercmd input bits"): the
-/// press the stock gametypes take as "respawn me".
-const BUTTON_USE: u8 = 0x40;
 
 /// The eye a shot is aimed at, and traced from, when the playerstate carries
 /// no view height: retail's standing value.

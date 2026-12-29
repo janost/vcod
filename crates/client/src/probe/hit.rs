@@ -6,7 +6,7 @@ use super::fixture::{
 };
 use super::*;
 use vcod_common::collision::CollisionWorld;
-use vcod_common::net::msg::{EsField, PsField};
+use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE, EsField, PsField};
 use vcod_common::patch::{Arith, TraceBuild};
 
 /// Two frames down, six up at the probe's 60 Hz: what fires cleanly on retail.
@@ -22,13 +22,10 @@ fn data_secs(s: f32) -> Option<Duration> {
     Duration::try_from_secs_f32(s).ok()
 }
 
-/// The target kills itself, so the death half stands whether or not the shooter
-/// ever finds a line of sight.
 const TARGET_KILL_AT: Duration = Duration::from_secs(10);
 
-/// Each death is another roll of where the two stand, as retail respawns a
-/// player farthest from the other. Long enough for the shooter's walk across
-/// the map.
+/// Long enough for the shooter's walk across the map: each respawn rolls
+/// where the two stand.
 const TARGET_KILL_PERIOD: Duration = Duration::from_secs(45);
 
 const TARGET_USE_AFTER_DEATH: Duration = Duration::from_secs(3);
@@ -120,7 +117,6 @@ events={} eventParms={} legsAnim={} torsoAnim={} weaponstate={} stats1={stats1} 
         f(PsField::PmType),
         f(PsField::EFlags),
         f(PsField::DeadViewHeight),
-        // A float on the wire, unlike `deadViewHeight` next to it.
         snap.ps.get_f32(p, PsField::ViewHeightCurrent),
         f(PsField::EventSequence),
         csv(events),
@@ -249,8 +245,7 @@ impl TargetProbe {
             .map_or(0, |t| now.duration_since(t).as_millis())
     }
 
-    /// Feeds the newest snapshot in. Returns true once the run is over and the
-    /// fixture is ready to write.
+    /// Feeds the newest snapshot in. Returns true once the run is over.
     pub(super) fn step(&mut self, now: Instant, snap: &net::snapshot::Snapshot) -> bool {
         use crate::fx::registry::{EV_CROUCH_PAIN, EV_DEATH, EV_OBITUARY, EV_PAIN};
         let p = wire();
@@ -283,8 +278,6 @@ impl TargetProbe {
             corpse_edges(snap, &mut self.live_corpses, ms, &mut self.corpses);
         }
 
-        // The suicide: it is what makes the death half of the capture
-        // independent of whether the shooter ever finds a line of sight.
         let kill_due = match self.killed_at {
             None => elapsed >= TARGET_KILL_AT,
             Some(t) if !self.bursts.is_empty() => {
@@ -324,8 +317,6 @@ impl TargetProbe {
             self.used_at = None;
         }
 
-        // The press, retried once a second: a press the script does not take
-        // leaves the target dead, and a dead target measures nothing.
         self.press_use = false;
         if let Some(dead) = self.died_at {
             let due = now.duration_since(dead) >= TARGET_USE_AFTER_DEATH;
@@ -355,7 +346,6 @@ impl TargetProbe {
     }
 }
 
-/// Then the shooter shoots from where it stands.
 const APPROACH_LIMIT: Duration = Duration::from_secs(150);
 
 const SINGLE_SHOT_HOLD: Duration = Duration::from_millis(2000);
@@ -453,7 +443,6 @@ impl Steer {
         (self.rng >> 16) as f32 * 360.0 / 65536.0
     }
 
-    /// The heading to walk this frame.
     fn heading(
         &mut self,
         now: Instant,
@@ -604,7 +593,6 @@ struct PhaseCtx {
     /// not a reason to stop shooting.
     target_etype: Option<i32>,
     taps: u32,
-    /// A `--probe-sweep` run.
     sweep: bool,
 }
 
@@ -655,7 +643,6 @@ pub(super) struct HitProbe {
     sweep_fired: bool,
     /// The offset the last cmd was aimed with at a live target.
     sweep_aimed: Option<usize>,
-    /// `--probe-sweep`: one tap per pitch offset instead of the shots.
     sweep: bool,
     /// Held for the one frame a respawn press falls on.
     press_use: bool,
@@ -734,32 +721,26 @@ impl HitProbe {
             println!("HIT: no game data, the approach cannot test line of sight");
             return;
         };
-        let Some(path) = fs.resolve_map(map) else {
-            println!("HIT: map {map:?} did not resolve, the approach runs blind");
-            return;
-        };
-        let Some(data) = fs.read(&path) else {
-            println!("HIT: cannot read {path}, the approach runs blind");
-            return;
-        };
-        match vcod_common::bsp::parse(&data) {
-            Ok(bsp) => {
-                let statics = vcod_common::props::static_models(fs, &bsp.entities);
-                let p = vcod_common::net::protocol::install_protocol(fs);
-                let build = TraceBuild::server(Arith::for_protocol(p));
-                let world = CollisionWorld::with_statics(&bsp, &statics, build);
-                println!(
-                    "HIT: {path} loaded, {} brushes and {} tris for the line-of-sight trace",
-                    world.brushes.len(),
-                    world.tris.len(),
-                );
-                self.world = Some(Box::new(world));
+        let bsp = match vcod_common::mapworld::find(fs, map) {
+            Ok(bsp) => bsp,
+            Err(e) => {
+                println!("HIT: no map {map:?} ({e:#}), the approach runs blind");
+                return;
             }
-            Err(e) => println!("HIT: cannot parse {path} ({e:#}), the approach runs blind"),
-        }
+        };
+        let statics = vcod_common::props::static_models(fs, &bsp.entities);
+        let p = vcod_common::net::protocol::install_protocol(fs);
+        let build = TraceBuild::server(Arith::for_protocol(p));
+        let world = CollisionWorld::with_statics(&bsp, &statics, build);
+        println!(
+            "HIT: {map} loaded, {} brushes and {} tris for the line-of-sight trace",
+            world.brushes.len(),
+            world.tris.len(),
+        );
+        self.world = Some(Box::new(world));
     }
 
-    /// Taps at the weapon file's `fireTime`, the way the combat capture does.
+    /// Taps at the weapon file's `fireTime`.
     pub(super) fn use_weapon(&mut self, fs: Option<&vcod_common::pk3::Pk3Fs>, name: &str) {
         if self.weapon_read || name.is_empty() {
             return;
@@ -789,8 +770,6 @@ impl HitProbe {
             .unwrap_or(0.0)
     }
 
-    /// The target is in the PVS, the trace to it is clear and it is close
-    /// enough that the spread does not decide where the bullet lands.
     fn shootable(&self) -> bool {
         self.los && self.in_range && self.target_seen
     }
@@ -1122,8 +1101,6 @@ fn death_lines(obituaries: &[(u128, u32, i32, i32)], corpses: &[(u128, u32, i32,
     out
 }
 
-/// The target's half: the trace, the events, the corpse edges and the
-/// scoreboards.
 pub(super) fn write_target_fixture(
     configstrings: &[String],
     join: &JoinProbe,
@@ -1192,8 +1169,6 @@ and carries nothing about what a shot does to a player."
     )
 }
 
-/// The shooter's half: the trace with what it could see of the target, the
-/// obituaries and the corpse edges.
 pub(super) fn write_shooter_fixture(
     configstrings: &[String],
     join: &JoinProbe,

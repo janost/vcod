@@ -468,8 +468,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 
 ## The probe client
 
-`vcod --net-probe <ip:port>` is a headless client that joins, prints a
-per-second snapshot summary, and dumps captures to `tmp/`. Each scripted mode
+`vcod --net-probe <ip:port>` is a headless client that joins and prints a
+per-second snapshot summary. Each scripted mode
 (`--save-*`, `--probe-*`) is documented on its flag in
 `crates/client/src/probe.rs`, `ProbeArgs` (`vcod --help`, under "Probe flags"): what it does, which fixture it
 writes, which gsc probe it pairs with. The fixture paths are fixed at build

@@ -145,8 +145,6 @@ const DRIVER: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// From the spawn: the gunner climbs in beside the waiting driver, sweeps its gun
-/// left and right and fires two bursts.
 const GUNNER: &[Step] = &[
     step("settle", 1500, 0, 0, 0, [0.0, 0.0]),
     step(WAIT_DRIVER, 20_000, 0, 0, 0, [0.0, 0.0]),
@@ -161,7 +159,6 @@ const GUNNER: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// The gunner's script with one long burst.
 const OVERHEAT: &[Step] = &[
     step("settle", 1500, 0, 0, 0, [0.0, 0.0]),
     step(WAIT_DRIVER, 20_000, 0, 0, 0, [0.0, 0.0]),
@@ -175,9 +172,7 @@ const OVERHEAT: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// One player through every seat of the vehicle beside it
-/// (docs/research/coduo-vehicles.md, the capture). Seat cycles sit 2.5 s apart,
-/// past retail's 1750 ms.
+/// Seat cycles sit 2.5 s apart, past retail's 1750 ms.
 const SEATS: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -206,8 +201,7 @@ const SEATS: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// One driver alone: the drive replay's inputs (docs/research/coduo-vehicles.md,
-/// the server). Each motion settles before the next starts.
+/// Each motion settles before the next starts.
 const DRIVE: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -263,7 +257,6 @@ const SIT: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// Into the vehicle, straight ahead for 6 s, a stop, out.
 const RAM: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -275,7 +268,6 @@ const RAM: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// [`RAM`] to 1 s of the drive, then out with the throttle held.
 const BAIL: &[Step] = &[
     step("settle", 2000, 0, 0, 0, [0.0, 0.0]),
     step("use", 150, 0, 0, BUTTON_USE, [0.0, 0.0]),
@@ -285,7 +277,6 @@ const BAIL: &[Step] = &[
     step("hold", 60_000, 0, 0, 0, [0.0, 0.0]),
 ];
 
-/// Two pullbacks of a second, each let go, 7 s apart.
 const THROW: &[Step] = &[
     foot("settle", 3000, 0, [0.0, 0.0]),
     foot("pullback", 1000, BUTTON_ATTACK, [0.0, 0.0]),
@@ -294,7 +285,6 @@ const THROW: &[Step] = &[
     foot("hold", 60_000, 0, [0.0, 0.0]),
 ];
 
-/// A 100 ms melee tap every 1.5 s.
 const MELEE: &[Step] = &[
     foot("settle", 3000, 0, [0.0, 0.0]),
     foot("swing", 100, BUTTON_MELEE, [0.0, 0.0]),
@@ -305,7 +295,6 @@ const MELEE: &[Step] = &[
     foot("hold", 60_000, 0, [0.0, 0.0]),
 ];
 
-/// Sighted, the trigger held for the whole run.
 const HOLD: &[Step] = &[
     foot("settle", 1000, 0, [0.0, 0.0]),
     foot("fire", 120_000, BUTTON_ADS | BUTTON_ATTACK, [0.0, 0.0]),
@@ -505,14 +494,13 @@ impl VehicleProbe {
         self.last_snap = Some(s.message_num);
         let ps = |n: PsField| s.ps.get(p, n);
         let (o, v) = (s.ps.origin(p), s.ps.viewangles(p));
+        let vel = PsField::VELOCITY.map(|n| s.ps.get_f32(p, n));
         println!(
-            "VEH {} ps pos {:.1} {:.1} {:.1} view {:.2} {:.2} vehPos {} vehType {} vehMotion {} \
+            "VEH {} ps pos {} view {:.2} {:.2} vehPos {} vehType {} vehMotion {} \
              locked {} pm_flags {:#x} eflags {:#x} weapon {} pm_type {} da {} {} frac {:.3} \
              hint {} {} hp {} wstate {} ct {} z {} bob {} vel {} {} {} bits {:#x} {:#x} {:#x}",
             s.server_time,
-            o[0],
-            o[1],
-            o[2],
+            fixed(o, 1),
             v[0],
             v[1],
             ps(PsField::VehPos),
@@ -533,9 +521,9 @@ impl VehicleProbe {
             ps(PsField::CommandTime),
             o[2],
             ps(PsField::BobCycle),
-            s.ps.get_f32(p, PsField::Velocity0),
-            s.ps.get_f32(p, PsField::Velocity1),
-            s.ps.get_f32(p, PsField::Velocity2),
+            vel[0],
+            vel[1],
+            vel[2],
             ps(PsField::Origin0),
             ps(PsField::Origin1),
             ps(PsField::Origin2),
@@ -548,27 +536,21 @@ impl VehicleProbe {
         for (num, e) in &s.entities {
             let i = |n: EsField| e.get(p, n);
             let f = |n: EsField| e.get_f32(p, n);
-            let o = e.origin(p);
+            let (o, ang) = (e.origin(p), e.angles(p));
             if i(EsField::EType) == vehicle {
                 println!(
-                    "VEH {} ent {num} pos {:.1} {:.1} {:.1} ang {:.2} {:.2} {:.2} time {} time2 {} \
-                     origin2 {} {:.2} {} angles2 {:.2} {:.2} {:.2} leanf {:.2} seats {} driver {} \
+                    "VEH {} ent {num} pos {} ang {} time {} time2 {} \
+                     origin2 {} {:.2} {} angles2 {} leanf {:.2} seats {} driver {} \
                      weapon {} surf {} eflags {:#x} ev {}",
                     s.server_time,
-                    o[0],
-                    o[1],
-                    o[2],
-                    f(EsField::AposTrBase0),
-                    f(EsField::AposTrBase1),
-                    f(EsField::AposTrBase2),
+                    fixed(o, 1),
+                    fixed(ang, 2),
                     i(EsField::Time),
                     i(EsField::Time2),
                     i(EsField::Origin2_0),
                     f(EsField::Origin2_1),
                     i(EsField::Origin2_2),
-                    f(EsField::Angles2_0),
-                    f(EsField::Angles2_1),
-                    f(EsField::Angles2_2),
+                    fixed(EsField::ANGLES2.map(f), 2),
                     f(EsField::Leanf),
                     i(EsField::AnimMovetype),
                     i(EsField::OtherEntityNum),
@@ -579,14 +561,12 @@ impl VehicleProbe {
                 );
             } else if let Some(ev) = p.event_of(i(EsField::EType)) {
                 println!(
-                    "VEH {} temp {num} ev {ev} parm {} other {} pos {:.1} {:.1} {:.1} \
+                    "VEH {} temp {num} ev {ev} parm {} other {} pos {} \
                      surf {} scale {} weapon {}",
                     s.server_time,
                     i(EsField::EventParm),
                     i(EsField::OtherEntityNum),
-                    o[0],
-                    o[1],
-                    o[2],
+                    fixed(o, 1),
                     i(EsField::SurfType),
                     i(EsField::Scale),
                     i(EsField::Weapon),
@@ -602,14 +582,12 @@ impl VehicleProbe {
                 // The base's bits, for a rest height to the last bit; the
                 // angles and the delta print round-trip exact.
                 println!(
-                    "VEH {} missile {num} type {} base {:.3} {:.3} {:.3} bits {:#x} {:#x} {:#x} \
+                    "VEH {} missile {num} type {} base {} bits {:#x} {:#x} {:#x} \
                      ground {} weapon {} etype {} evseq {} ev {} parm {} \
                      apos {} {} {} atraj {} {} {} {} {} traj {} {} {} {}",
                     s.server_time,
                     i(EsField::PosTrType),
-                    f(EsField::PosTrBase0),
-                    f(EsField::PosTrBase1),
-                    f(EsField::PosTrBase2),
+                    fixed(o, 3),
                     i(EsField::PosTrBase0),
                     i(EsField::PosTrBase1),
                     i(EsField::PosTrBase2),
@@ -619,9 +597,9 @@ impl VehicleProbe {
                     i(EsField::EventSequence),
                     i(EsField::EVENTS[slot as usize]),
                     i(EsField::EVENT_PARMS[slot as usize]),
-                    f(EsField::AposTrBase0),
-                    f(EsField::AposTrBase1),
-                    f(EsField::AposTrBase2),
+                    ang[0],
+                    ang[1],
+                    ang[2],
                     i(EsField::AposTrType),
                     i(EsField::AposTrTime),
                     f(EsField::AposTrDelta0),
@@ -636,15 +614,11 @@ impl VehicleProbe {
                 || i(EsField::EType) == vcod_common::net::flags::ET_PLAYER
             {
                 println!(
-                    "VEH {} rider {num} pos {:.1} {:.1} {:.1} ang {:.2} {:.2} {:.2} veh {} surf {:#x} \
+                    "VEH {} rider {num} pos {} ang {} veh {} surf {:#x} \
                      legs {} torso {} eflags {:#x} type {}",
                     s.server_time,
-                    o[0],
-                    o[1],
-                    o[2],
-                    f(EsField::AposTrBase0),
-                    f(EsField::AposTrBase1),
-                    f(EsField::AposTrBase2),
+                    fixed(o, 1),
+                    fixed(ang, 2),
                     i(EsField::OtherEntityNum),
                     i(EsField::SurfType),
                     i(EsField::LegsAnim),
@@ -655,6 +629,11 @@ impl VehicleProbe {
             }
         }
     }
+}
+
+/// The three numbers with `digits` decimals, space separated.
+fn fixed(v: [f32; 3], digits: usize) -> String {
+    v.map(|c| format!("{c:.digits$}")).join(" ")
 }
 
 /// What a gsc `PROBE_IN` line asks [`WeaponScript::Direct`] to hold.

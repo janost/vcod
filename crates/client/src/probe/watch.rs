@@ -137,19 +137,19 @@ impl ProbeWatch {
                 }
                 EntityVisual::Model(m) if etype == ET_GENERAL => {
                     let o = ent.origin(p);
-                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.clone(), o)) {
-                        if old_m != m || dist(o, old_o) > 8.0 {
-                            println!(
-                                "entity {num} ET_GENERAL index {}: {old_m} @[{:.0},{:.0},{:.0}] -> {m} @[{:.0},{:.0},{:.0}]",
-                                ent.get(p, EsField::Index),
-                                old_o[0],
-                                old_o[1],
-                                old_o[2],
-                                o[0],
-                                o[1],
-                                o[2]
-                            );
-                        }
+                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.clone(), o))
+                        && (old_m != m || dist(o, old_o) > 8.0)
+                    {
+                        println!(
+                            "entity {num} ET_GENERAL index {}: {old_m} @[{:.0},{:.0},{:.0}] -> {m} @[{:.0},{:.0},{:.0}]",
+                            ent.get(p, EsField::Index),
+                            old_o[0],
+                            old_o[1],
+                            old_o[2],
+                            o[0],
+                            o[1],
+                            o[2]
+                        );
                     }
                 }
                 _ => {}
