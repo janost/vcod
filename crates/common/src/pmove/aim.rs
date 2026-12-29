@@ -248,7 +248,7 @@ fn lerp(a: f32, b: f32, t: f32) -> f32 {
 }
 
 fn stance_pick(ps: &PlayerState, stand: f32, ducked: f32, prone: f32) -> f32 {
-    match ps.stance {
+    match ps.eflags_stance() {
         Stance::Prone => prone,
         Stance::Crouch => ducked,
         Stance::Stand => stand,
@@ -269,19 +269,10 @@ fn speed(ps: &PlayerState) -> f32 {
     }
 }
 
-/// Reads `viewHeightTarget`: under 1.5's rules the stepped eye target (1.5 cgame 0x30013520, game
-/// 0x40a54), not the stance the flags ask for.
+/// 1.5 cgame 0x30013520, game 0x30a54.
 fn bob_stance_mult(ps: &PlayerState) -> f32 {
     let b = &ps.bob;
-    let stance = match ps.rules {
-        super::MoveRules::V1_1 => ps.stance,
-        super::MoveRules::V1_5 | super::MoveRules::Uo => ps.effective_stance(),
-    };
-    match stance {
-        Stance::Prone => b.prone,
-        Stance::Crouch => b.ducked,
-        Stance::Stand => b.standing,
-    }
+    stance_pick(ps, b.standing, b.ducked, b.prone)
 }
 
 /// The walk bob on the eye (`CG_OffsetFirstPersonView`, cgame 1.1 0x30032ae0, 1.5 0x30034180):
@@ -400,7 +391,7 @@ fn movement_rot(
     let mut target = [0.0f32; 3];
     if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
         let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
-        let rot = match ps.stance {
+        let rot = match ps.eflags_stance() {
             _ if ps.sprinting => aim.sprint_rot,
             Stance::Prone => aim.prone_rot,
             Stance::Crouch => aim.ducked_rot,
@@ -473,7 +464,7 @@ impl GunMove {
         let mut target = [0.0f32; 3];
         if spd > min_speed && ps.weaponstate != super::weapon::WEAPON_RELOADING {
             let f = clamp((spd - min_speed) / (ps.speed - min_speed), 0.0, 1.0);
-            let mv = match ps.stance {
+            let mv = match ps.eflags_stance() {
                 _ if ps.sprinting => aim.sprint_move,
                 Stance::Prone => aim.prone_move,
                 Stance::Crouch => aim.ducked_move,
@@ -481,7 +472,7 @@ impl GunMove {
             };
             target = mv.map(|m| m * f);
         }
-        let ofs = match ps.stance {
+        let ofs = match ps.eflags_stance() {
             Stance::Prone => aim.prone_ofs,
             Stance::Crouch => aim.ducked_ofs,
             Stance::Stand => [0.0; 3],
@@ -775,7 +766,7 @@ pub fn aim_angles(ps: &PlayerState, st: &mut AimState, input: &AimInput) -> [f32
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::pmove::SPEED_RUN;
+    use crate::pmove::{MoveRules, SPEED_RUN, VIEW_CROUCH, VIEW_STAND};
     use crate::xmodel::WeaponKeys;
     use glam::Vec3;
 
@@ -872,6 +863,14 @@ mod tests {
             aim[1],
             want_yaw
         );
+        // Up from prone on 1.5 and UO: he asked to stand, his eye is at the crouch height.
+        let mut ps = still(1.0);
+        ps.rules = MoveRules::Uo;
+        ps.view_target = VIEW_CROUCH;
+        for _ in 0..100 {
+            aim_angles(&ps, &mut st, &input(&def, [0.0; 3], 100_000));
+        }
+        assert_eq!(st.idle_factor, 0.2, "getting up: the crouched idle");
     }
 
     #[test]
@@ -915,6 +914,12 @@ mod tests {
             g.step(&ps, &aim, 50);
         }
         assert_eq!(g.step(&ps, &aim, 50), [-2.0, 1.0, -0.2], "crouched still");
+        // Up from prone under 1.5's rules: he asked to stand, his eye is at the crouch height.
+        (ps.rules, ps.stance) = (MoveRules::Uo, Stance::Stand);
+        ps.view_target = VIEW_CROUCH;
+        assert_eq!(g.step(&ps, &aim, 5000), [-2.0, 1.0, -0.2], "getting up");
+        ps.view_target = VIEW_STAND;
+        assert_eq!(g.step(&ps, &aim, 5000), [0.0; 3], "up");
     }
 
     #[test]
