@@ -171,6 +171,8 @@ pub enum UiEffect {
         cvar: String,
         value: f32,
         int: bool,
+        /// What `cvar` reads as while the console has none.
+        unset: String,
         command: String,
         origin: Origin,
     },
@@ -193,11 +195,12 @@ impl UiEffect {
                 cvar,
                 value,
                 int,
+                unset,
                 command,
                 origin,
             } => {
                 if is_local(cvar) && *origin == Origin::Server
-                    || !UiEffect::cvar_matches(shell.cvar(cvar).unwrap_or(""), *value, *int)
+                    || !UiEffect::cvar_matches(shell.cvar(cvar).unwrap_or(unset), *value, *int)
                 {
                     return Some(Vec::new());
                 }
@@ -348,6 +351,9 @@ pub struct Ui {
     /// The client cvars the server set (`v`, and the 140/204 mirror),
     /// lower-case names; the script menus' cvar tests read them.
     server_cvars: HashMap<String, String>,
+    /// What a server started without a word sets ([`create::server_defaults`]):
+    /// what a menu reads for a cvar neither the console nor a server has.
+    server_defaults: HashMap<String, String>,
     /// CoD2's menus' parsed rects, placed by their alignment for the
     /// window ([`Self::set_screen`]); `None` for CoD1.
     cod2: Option<cod2::Cod2Rects>,

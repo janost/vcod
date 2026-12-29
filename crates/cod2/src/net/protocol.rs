@@ -6,8 +6,8 @@ use vcod_common::game::Game;
 use vcod_common::net::cod1::{CsField, EsField, PsField};
 use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::protocol::{
-    Cod1Wire, CsLayout, CsRange, CursorHints, FieldCodec, HudWire, NetField, NetchanParams,
-    PakRules, SnapshotHead, Transport, WireGame,
+    Cod1Wire, CsLayout, CsRange, CursorHints, HudWire, NetField, NetchanParams, PakRules,
+    SnapshotHead, Transport, WireGame,
 };
 
 use super::delta::{HUD_FIELDS, MAX_HUDELEMS};
@@ -61,7 +61,6 @@ const TRANSPORT_118: Transport = Transport {
     short_version: "1.3",
     own_master: None,
     max_configstrings: MAX_CONFIGSTRINGS,
-    field_codec: FieldCodec::COD2,
     netchan: NetchanParams::COD2,
     paks: PakRules {
         // FS_iwIwd 0x8065324: `%s/iw_%02d` for 0..24, and `localized_*`.

@@ -1157,15 +1157,17 @@ impl Cod2Session {
         Some(Vec3::from(f.eye()) - Vec3::Z * f.snap.ps.view_height)
     }
 
-    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names).
-    pub fn crosshair_entity(&self) -> Option<u32> {
+    /// `CG_DrawCrosshairNames`' scan from the drawn eye and view (crate::cod2_names), which ride
+    /// the hands' `camera`.
+    pub fn crosshair_entity(&self, camera: glam::Mat4) -> Option<u32> {
         let f = self.frame()?;
-        let (eye, angles) = self.view().unwrap_or_else(|| {
+        let (mut eye, mut angles) = self.view().unwrap_or_else(|| {
             (
                 self.snapshot_eye(&f),
                 crate::cod2_viewmodel::view_angles(&f),
             )
         });
+        crate::play::view::ride_camera(&mut eye, &mut angles, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
         let world = self.world.as_ref().map(|(_, w)| w);
         crate::cod2_names::scan(&f, eye, forward, world)

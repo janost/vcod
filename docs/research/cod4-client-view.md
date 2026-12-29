@@ -1514,6 +1514,5 @@ actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
 AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
 shots down the sights (28 to 30) and the grenades' clips never move it.
 
-vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`.
-CoD2 1.3 has the same function at `CoD2MP_s.exe` 0x4cf730, which vcod does not
-have yet.
+vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`. CoD2 1.3 has
+the same function (cod2-hud.md 17.5).

@@ -11,8 +11,6 @@ use crate::fx::registry::*;
 use vcod_common::net::events::GameEvent;
 use vcod_common::weapon::WeaponSounds;
 
-pub use vcod_common::net::protocol::CS_SOUNDS_V1;
-
 /// The map ambient's entity number, so no cue can end it (retail has reserved
 /// stream slots, section 2). Outside 0..1024 and not the `u32::MAX`
 /// [`ps_entity`] returns.
@@ -522,6 +520,7 @@ pub fn resolve(ev: &GameEvent, ctx: &CueCtx) -> Vec<Cue> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::net::protocol::CS_LAYOUT_V1;
 
     fn ev(event: i32) -> GameEvent {
         GameEvent {
@@ -550,7 +549,7 @@ mod tests {
     ) -> CueCtx<'a> {
         CueCtx {
             configstrings: cs,
-            sounds: CS_SOUNDS_V1,
+            sounds: CS_LAYOUT_V1.sounds(),
             weapon_sounds: ws,
             muzzles: mz,
             shot_fallbacks: EMPTY_FALLBACKS.get_or_init(HashMap::new),
@@ -814,7 +813,7 @@ mod tests {
     #[test]
     fn sound_alias_reads_cs_524_plus_parm_on_the_entity() {
         let mut cs = vec![String::new(); 800];
-        cs[CS_SOUNDS_V1 + 7] = "mp_bomb_plant".to_string();
+        cs[CS_LAYOUT_V1.sounds() + 7] = "mp_bomb_plant".to_string();
         let (ws, mz) = (HashMap::new(), HashMap::new());
         let mut e = ev(EV_SOUND_ALIAS);
         e.parm = 7;

@@ -1,15 +1,10 @@
-//! The builtin census: every builtin the stock 1.7 zones' scripts call has a handler on vcod-server
-//! or a row in [`LEFT_OUT`].
+//! The builtin census: every builtin the stock 1.7 zones' scripts call has a handler on vcod-server.
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
 
 use super::*;
 use crate::game::builtins::set::BuiltinSet;
-
-/// Names the stock scripts call that have no handler, each with why. A reached one fails its thread
-/// with `MissingBuiltin`.
-const LEFT_OUT: &[(&str, &str)] = &[];
 
 fn walk_zone(install: &vcod_cod4::install::Install, name: &str) -> Arc<vcod_cod4::assets::Assets> {
     let path = install.zone("english", name);
@@ -60,41 +55,28 @@ fn cod4_builtin_census() {
     for z in BASE_ZONES {
         source.add_zone(walk_zone(&install, z));
     }
-    let mut missing: BTreeSet<String> = BTreeSet::new();
-    let mut unknown: BTreeSet<String> = BTreeSet::new();
-    let mut files = 0;
+    // Maps that share a script's name share its text.
     for map in &maps {
         source.add_zone(walk_zone(&install, map));
-        let src = Rc::new(source);
-        let (vm, scripts) = compile(&src);
-        files = files.max(scripts);
-        unknown.extend(set.unknown_calls(&vm).into_iter().map(|c| c.name));
-        missing.extend(set.unimplemented_calls(&vm).into_iter().map(|c| c.name));
-        source = Rc::try_unwrap(src).ok().expect("one owner left");
-        source.pop_zone();
     }
+    let (vm, scripts) = compile(&Rc::new(source));
+    let unknown: BTreeSet<String> = set.unknown_calls(&vm).into_iter().map(|c| c.name).collect();
     assert!(unknown.is_empty(), "outside 1.7's tables: {unknown:?}");
-    let allowed: BTreeSet<String> = LEFT_OUT.iter().map(|(n, _)| n.to_string()).collect();
-    let unexplained: Vec<&String> = missing.difference(&allowed).collect();
-    let stale: Vec<&String> = allowed.difference(&missing).collect();
-    eprintln!(
-        "census: {} maps, up to {files} scripts each, {} unanswered, {} left out",
-        maps.len(),
-        missing.len(),
-        allowed.len()
-    );
+    // A reached one fails its thread with `MissingBuiltin`.
+    let missing: BTreeSet<String> = set
+        .unimplemented_calls(&vm)
+        .into_iter()
+        .map(|c| c.name)
+        .collect();
+    eprintln!("census: {} maps, {scripts} scripts", maps.len());
     assert!(
-        unexplained.is_empty(),
-        "{} builtins without a handler or a reason:\n{}",
-        unexplained.len(),
-        unexplained
-            .iter()
-            .map(|s| s.as_str())
-            .collect::<Vec<_>>()
-            .join("\n")
+        missing.is_empty(),
+        "builtins without a handler: {missing:?}"
     );
+    // 1.1's table is not 1.7's.
+    let v11 = BuiltinSet::v11().unknown_calls(&vm);
     assert!(
-        stale.is_empty(),
-        "left out but answered or no longer called: {stale:?}"
+        v11.iter().any(|c| c.name == "function 'tablelookup'"),
+        "{v11:?}"
     );
 }

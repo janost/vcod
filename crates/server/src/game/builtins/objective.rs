@@ -7,7 +7,7 @@
 //! moves.
 
 use crate::game::host::{ENTITYNUM_NONE, GameHost, empty_objective};
-use crate::game::script::{TEAM_ALLIES, TEAM_AXIS};
+use vcod_common::net::flags::Team;
 use vcod_common::net::msg::MAX_OBJECTIVES;
 use vcod_gsc::{Cx, ErrorKind, Value};
 
@@ -161,13 +161,11 @@ pub fn objective_current(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[
 /// reaches only that team's clients ([`GameHost::objectives_for`]).
 pub fn objective_team(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
     let i = index_arg(cx, args.first())?;
-    let team = match &*super::args::string(cx, args.get(1), "objective_team takes a team name")? {
-        "allies" => TEAM_ALLIES,
-        "axis" => TEAM_AXIS,
-        "none" => 0,
-        _ => return Err(ErrorKind::BadType("not a team name")),
-    };
-    host.objectives[i].team_num = team;
+    let team = super::args::string(cx, args.get(1), "objective_team takes a team name")?;
+    let team = Team::from_script(&team)
+        .filter(|t| *t != Team::Spectator)
+        .ok_or(ErrorKind::BadType("not a team name"))?;
+    host.objectives[i].team_num = team.wire();
     Ok(Value::Undefined)
 }
 

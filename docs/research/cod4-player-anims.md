@@ -449,7 +449,7 @@ The server's step (`pmove::player_step_animated`, `pmove::anim`) picks
   (0x5800c3..0x58014c). `AnglesToQuat` takes `fsincos` of the stored half
   angle and stores each sine and cosine and the four products, the sums
   kept (0x580a40..0x580b5e). VERIFIED (the instructions). The drawn
-  bodies compose so (`vcod_cod4::skel::player_mats` with
+  bodies compose so (`vcod_cod4::skel::player_mats_sampled` with
   `Cod4Arith::Client`); the
   server's hit poses take the same composition with `Cod4Arith::Server`
   over the locals 1.7's own sampler leaves (`player_mats_sampled`, 11).

@@ -12,8 +12,6 @@ use vcod_common::localize::Localized;
 use vcod_common::net::msg::{HudElem, hud_field as f};
 
 use vcod_common::net::protocol::CsLayout;
-#[cfg(test)]
-pub use vcod_common::net::protocol::{CS_LOCALIZED_V1, CS_SHADERS_V1};
 
 /// Retail's 640x480 virtual screen, scaled to fit the window and centred. `spread` is how
 /// far an edge-anchored element may move past the box: the pillarbox's width, 0 with
@@ -634,6 +632,7 @@ pub fn merge_label(label: &str, text: &str) -> String {
 pub(crate) mod tests {
     use super::*;
     use crate::hud::font::Glyph;
+    use vcod_common::net::protocol::CS_LAYOUT_V1;
 
     /// Every glyph 8 wide and 10 tall at `glyph_scale` 3, so at the default
     /// slot's 0.25 a glyph advances 6 virtual units and stands 7.5 tall.
@@ -749,7 +748,7 @@ pub(crate) mod tests {
 
     #[test]
     fn text_centres_on_its_point_both_ways() {
-        let cs = cs_with(&[(CS_LOCALIZED_V1 + 1, "HELLO")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.localized() + 1, "HELLO")]);
         let e = elem(&[
             (f::TYPE, 1),
             (f::TEXT, 1),
@@ -771,7 +770,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_fixed_slot_centres_each_glyph_in_its_cell() {
-        let cs = cs_with(&[(CS_LOCALIZED_V1 + 1, "^1AB")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.localized() + 1, "^1AB")]);
         let fixed = |font: i32| {
             elem(&[
                 (f::TYPE, 1),
@@ -836,7 +835,7 @@ pub(crate) mod tests {
 
     #[test]
     fn shader_element_fills_its_rect() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 5, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -861,7 +860,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_shader_shorter_than_its_font_aligns_by_its_own_height() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 5, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -877,7 +876,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_shader_label_leads_it_inside_the_aligned_box() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white"), (CS_LOCALIZED_V1 + 2, "AB")]);
+        let cs = cs_with(&[
+            (CS_LAYOUT_V1.shaders() + 5, "white"),
+            (CS_LAYOUT_V1.localized() + 2, "AB"),
+        ]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -925,7 +927,7 @@ pub(crate) mod tests {
 
     #[test]
     fn progress_bar_scale_tween_is_halfway_at_half_time() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 2, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 2, "white")]);
         let bar = |from_w: i32| {
             elem(&[
                 (f::TYPE, 3),
@@ -956,7 +958,7 @@ pub(crate) mod tests {
 
     #[test]
     fn fade_tween_is_halfway_at_half_time() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 2, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 2, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 2),
@@ -984,9 +986,9 @@ pub(crate) mod tests {
     #[test]
     fn sorted_by_sort_stably_across_both_arrays() {
         let cs = cs_with(&[
-            (CS_SHADERS_V1 + 1, "a"),
-            (CS_SHADERS_V1 + 2, "b"),
-            (CS_SHADERS_V1 + 3, "c"),
+            (CS_LAYOUT_V1.shaders() + 1, "a"),
+            (CS_LAYOUT_V1.shaders() + 2, "b"),
+            (CS_LAYOUT_V1.shaders() + 3, "c"),
         ]);
         let sh = |shader: i32, sort: f32| {
             let mut e = elem(&[
@@ -1075,7 +1077,10 @@ pub(crate) mod tests {
 
     #[test]
     fn hud_elems_stretch_full_width_and_keep_to_their_edge() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 1, "black"), (CS_LOCALIZED_V1 + 1, "9")]);
+        let cs = cs_with(&[
+            (CS_LAYOUT_V1.shaders() + 1, "black"),
+            (CS_LAYOUT_V1.localized() + 1, "9"),
+        ]);
         let bar = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 1),

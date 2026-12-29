@@ -822,7 +822,7 @@ pub struct Shell {
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
     /// The names in `cvars` a server made, keyed like it
-    /// ([`Shell::forget_server_cvars`]).
+    /// ([`Shell::connection_ended`]).
     server_made: BTreeSet<String>,
     /// The commands and cvars refused so far, each logged once.
     refused: std::collections::HashSet<String>,
@@ -1022,8 +1022,13 @@ impl Shell {
         s.register("ui_dedicated", "0", ARCHIVE);
         s.register("ui_netGametype", "0", ARCHIVE);
         s.register("ui_netGametypeName", "", ARCHIVE);
-        s.register("g_gametype", "dm", 0);
-        s.register("sv_hostname", "CoDHost", ARCHIVE);
+        // CoD2's name is `SV_Init`'s (Mac 0x141d62), its game type `default_mp.cfg`'s
+        let (gametype, hostname) = match game {
+            Game::Cod2 => ("random", "CoD2Host"),
+            _ => ("dm", "CoDHost"),
+        };
+        s.register("g_gametype", gametype, 0);
+        s.register("sv_hostname", hostname, ARCHIVE);
         s.register("sv_maxclients", "20", 0);
         s.register("sv_maxRate", "0", ARCHIVE);
         s.register("sv_minPing", "0", ARCHIVE);

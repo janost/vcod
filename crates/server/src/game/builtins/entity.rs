@@ -4,6 +4,7 @@
 //! `builtins::set::implementations`.
 
 use crate::configstrings::CsRange;
+use crate::follow::SessionState;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
 use crate::game::profile::{DeleteFrees, WeaponNumbering};
@@ -12,6 +13,7 @@ use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
 use glam::Vec3;
 use std::rc::Rc;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 
 /// The `delete` method (0x5da14) sets `think = G_FreeEntity` at `level.time + 100` rather than
@@ -93,17 +95,16 @@ fn is_player_number(_: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> R
 
 /// `getTeamPlayersAlive(team)` (0x5f258): the clients of `allies` or `axis` with health.
 fn get_team_players_alive(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let team = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
-    if !matches!(&*team, "allies" | "axis") {
+    let name = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
+    let team = Team::from_script(&name).filter(|t| matches!(t, Team::Allies | Team::Axis));
+    if team.is_none() {
         return Err(ErrorKind::Custom(format!(
-            "Illegal team string '{team}'. Must be allies, or axis."
+            "Illegal team string '{name}'. Must be allies, or axis."
         )));
     }
-    let team = team.into_owned();
     let mut slots = host.client_slots();
     slots.retain(|s| {
-        host.clients[s.index()].vitals.health > 0
-            && host.client_field(cx, s.index(), "sessionteam").as_deref() == Some(&team)
+        host.clients[s.index()].vitals.health > 0 && host.client_team(cx, s.index()) == team
     });
     Ok(Value::Int(slots.len() as i32))
 }
@@ -310,15 +311,11 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     };
     let (mut origin, mut angles) = (*origin, *angles);
 
-    let state = cx.intern_folded("sessionstate");
-    let mode = match host.get_field(cx, id, state) {
-        Value::String(s) => match cx.resolve(s) {
-            "playing" => SpawnMode::Player,
-            "intermission" => SpawnMode::Intermission,
-            // A dead client is not simulated either, and no death goes
-            // through this builtin.
-            _ => SpawnMode::Spectator,
-        },
+    let mode = match host.client_state(cx, slot) {
+        Some(SessionState::Playing) => SpawnMode::Player,
+        Some(SessionState::Intermission) => SpawnMode::Intermission,
+        // A dead client is not simulated either, and no death goes
+        // through this builtin.
         _ => SpawnMode::Spectator,
     };
     if mode == SpawnMode::Player

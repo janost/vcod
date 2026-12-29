@@ -3,8 +3,10 @@
 //! `tell` and the script's `sayAll` and `sayTeam` all end here
 //! (docs/research/cod11-chat.md).
 
+use crate::follow::SessionState;
 use crate::game::host::GameHost;
 use vcod_common::game::Game;
+use vcod_common::net::flags::Team;
 use vcod_common::text::cmd_tokenize;
 use vcod_gsc::Cx;
 
@@ -62,11 +64,11 @@ impl GameHost {
         mode: SayMode,
         text: &str,
     ) {
-        let team = self.client_field(cx, speaker, "sessionteam");
-        let team = team.as_deref().unwrap_or("");
+        let team = self.client_team(cx, speaker).unwrap_or(Team::None);
+        let on_side = matches!(team, Team::Axis | Team::Allies);
         let squad = self.clients.get(speaker).map(|c| c.squad).unwrap_or(0);
         let mode = match mode {
-            SayMode::Team if !matches!(team, "axis" | "allies") => SayMode::All,
+            SayMode::Team if !on_side => SayMode::All,
             // 1.5's `G_Say` (0x42dc9) sends a squad say from a speaker in
             // no squad to the team, without the plain-say fallback above.
             SayMode::Squad if squad == 0 => SayMode::Team,
@@ -102,15 +104,15 @@ impl GameHost {
         // CoD4 colours the name by the recipient's side: `^8` on the speaker's team, `^9` off it,
         // recoloured per recipient below.
         let cod4 = self.profile.game == vcod_common::game::Game::Cod4;
-        let status = if team == "spectator" {
+        let status = if team == Team::Spectator {
             "\u{15}(\u{14}GAME_SPECTATOR\u{15})".to_string()
         } else if self.profile.say.side_status {
             // 1.5 colours the name by side and reads death off the session
             // state, not the health.
             let side = match team {
-                "axis" | "allies" if cod4 => "^8",
-                "axis" => "^9",
-                "allies" => "^8",
+                Team::Axis | Team::Allies if cod4 => "^8",
+                Team::Axis => "^9",
+                Team::Allies => "^8",
                 _ => "",
             };
             let dead = if speaker_playing {
@@ -134,7 +136,7 @@ impl GameHost {
         // the `(location)` forms are left out.
         let (head, colour) = match mode {
             SayMode::Team | SayMode::Squad => {
-                let side = if team == "axis" {
+                let side = if team == Team::Axis {
                     "GAME_AXIS"
                 } else {
                     "GAME_ALLIES"
@@ -191,10 +193,7 @@ impl GameHost {
             if !speaker_playing && !dead_chat && self.playing(cx, slot) {
                 continue;
             }
-            let line = if cod4
-                && matches!(team, "axis" | "allies")
-                && !self.same_team(cx, speaker, slot)
-            {
+            let line = if cod4 && on_side && !self.same_team(cx, speaker, slot) {
                 cmd.replacen("\u{15}\u{15}^8", "\u{15}\u{15}^9", 1)
             } else {
                 cmd.clone()
@@ -205,24 +204,15 @@ impl GameHost {
 
     /// `sessionState == SESS_PLAYING`, read off `.sessionstate` the way the
     /// follow pass reads it.
-    pub(crate) fn playing(&mut self, cx: &mut Cx, slot: usize) -> bool {
-        !matches!(
-            self.client_field(cx, slot, "sessionstate").as_deref(),
-            Some("spectator" | "dead" | "intermission")
-        )
+    pub(crate) fn playing(&self, cx: &Cx, slot: usize) -> bool {
+        self.client_state(cx, slot) == Some(SessionState::Playing)
     }
 
-    /// `OnSameTeam` (1.1 0x64aec, CoD4 0x80c8c88): both on one team, and
+    /// `OnSameTeam` (1.1 0x64aec, UO 0x75bc0, CoD2 0x811c0d0, CoD4 0x80c8c88): both on one team, and
     /// that team not 0.
-    pub(crate) fn same_team(&mut self, cx: &mut Cx, a: usize, b: usize) -> bool {
-        let ta = self.client_field(cx, a, "sessionteam");
-        let tb = self.client_field(cx, b, "sessionteam");
-        match (ta, tb) {
-            (Some(ta), Some(tb)) => {
-                ta == tb && matches!(ta.as_str(), "axis" | "allies" | "spectator")
-            }
-            _ => false,
-        }
+    pub(crate) fn same_team(&self, cx: &Cx, a: usize, b: usize) -> bool {
+        let team = self.client_team(cx, a);
+        team.is_some_and(|t| t != Team::None) && team == self.client_team(cx, b)
     }
 }
 
@@ -268,22 +258,7 @@ mod tests {
     /// Clients in slots 0..teams.len(), in the world, on those teams and
     /// playing, each named `p<slot>`.
     fn host(vm: &mut vcod_gsc::Vm, teams: &[&str]) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        for (slot, team) in teams.iter().enumerate() {
-            vm.with_cx(|cx| {
-                let id = host.ents.spawn_client(cx, slot, None).expect("a client");
-                set(&mut host, cx, slot, "sessionteam", team);
-                set(&mut host, cx, slot, "sessionstate", "playing");
-                id
-            });
-            host.clients[slot].roster = Some(RosterSlot {
-                active: true,
-                ..Default::default()
-            });
-            host.clients[slot].name = format!("^1p{slot}");
-            host.clients[slot].vitals.health = 100;
-        }
-        host
+        crate::game::testing::clients(vm, teams, |slot| format!("^1p{slot}"))
     }
 
     fn set(host: &mut GameHost, cx: &mut Cx, slot: usize, field: &str, value: &str) {

@@ -1366,10 +1366,10 @@ otherwise.
 ### CoD4 assets, rendering, sound
 
 - A CoD4 player's control bones turn in `tag_origin`'s frame, not the
-  model's as CoD1's do (`vcod_cod4::skel::player_mats`, both the server's
-  hit poses and the client's drawn bodies). `PoseBuffer::bone_worlds` of a
-  CoD4 body still holds CoD1's turn: a body strafing 45 degrees has its
-  head 5 units off (cod4-player-anims.md 8).
+  model's as CoD1's do (`vcod_cod4::skel::player_mats_sampled`, both the
+  server's hit poses and the client's drawn bodies).
+  `PoseBuffer::bone_worlds` of a CoD4 body still holds CoD1's turn: a body
+  strafing 45 degrees has its head 5 units off (cod4-player-anims.md 8).
 - `iw3mp.exe`'s x87 runs at double precision, not Direct3D's single: it
   creates its device with `D3DCREATE_FPU_PRESERVE` over the CRT's `_PC_53`
   (cod4-player-anims.md 11). A port of the client's arithmetic keeps

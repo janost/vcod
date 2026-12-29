@@ -148,6 +148,7 @@ impl Tracer {
         let wt = rules_width(&self.rules, tail.distance(eye));
         let wh = rules_width(&self.rules, head.distance(eye));
         FxQuad {
+            blast: 0,
             verts: [
                 (head + perp * wh).to_array(),
                 (head - perp * wh).to_array(),
@@ -223,6 +224,7 @@ fn beam(
         (base - perp * r, base + perp * r)
     };
     let quad = |verts: [Vec3; 4], uvs: [[f32; 2]; 4]| FxQuad {
+        blast: 0,
         verts: verts.map(|v| v.to_array()),
         uvs,
         rgba: [1.0; 4],

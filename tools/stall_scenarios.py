@@ -22,7 +22,7 @@ lines carry no waypoints and are counted on stderr, not converted.
 (`seed=`, `bots=`) run to the window's start (`at=`, the tick count before
 it), then the stalled bot (`bot=`) watched from `start=` for the ticks. Only
 a set run with bot_match's default knobs, `REDRAW=1` aside (`redraw=1`),
-replays (no SET=, CONSOLE= or arm); the others are counted on stderr. A set run with `TRIAL=` replays
+replays (no SET= or arm); the others are counted on stderr. A set run with `TRIAL=` replays
 with its candidate rules on from the start (`trial=NAME@0`); `--trial NAME`
 turns one on at the window's start (`trial=NAME`, bots::trial). `--control`
 adds `control=1`: every bot's random draws turned over from the window's

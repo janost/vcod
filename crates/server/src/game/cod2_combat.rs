@@ -1625,12 +1625,7 @@ impl Cod2Level {
     /// `OnSameTeam`: both on one team under a team gametype (a free-for-all
     /// reads every client's `sessionteam` as `none`).
     fn same_team(&mut self, a: usize, b: usize) -> bool {
-        let (ta, tb) = (self.rt.client_team(a), self.rt.client_team(b));
-        ta == tb
-            && matches!(
-                ta,
-                crate::game::script::TEAM_AXIS | crate::game::script::TEAM_ALLIES
-            )
+        self.rt.with_host(|h, cx| h.same_team(cx, a, b))
     }
 
     /// `G_Damage` on a client (Mac 0x1c4272): the weapon's `loc*` multiplier for a bullet weapon,

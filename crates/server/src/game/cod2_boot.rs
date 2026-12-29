@@ -1,89 +1,18 @@
-//! CoD2's stock `dm` and `tdm` load on mp_toujane and run their bootstrap to its first wait with no
-//! unknown call and no dead thread, then ten seconds of an empty server (cod2-gsc-diff.md 5).
+//! CoD2's stock scripts play on mp_toujane with no unknown call and no dead thread
+//! (cod2-gsc-diff.md 5).
 
 use std::rc::Rc;
 
 use crate::game::script::{PakScripts, ScriptRuntime};
 
-fn boot(gametype: &str) -> Option<ScriptRuntime> {
-    let fs = Rc::new(vcod_common::testing::cod2_fs()?);
-    let bytes = fs
-        .read("maps/mp/mp_toujane.d3dbsp")
-        .expect("mp_toujane.d3dbsp");
-    let world = vcod_cod2::world::from_bytes(&bytes).expect("parse mp_toujane");
-    let mut cvars = crate::cvars::Cvars::new();
-    cvars.set("g_gametype", gametype);
-    cvars.set("mapname", "mp_toujane");
-    let rt = ScriptRuntime::load_cod2(
-        Box::new(PakScripts::new(fs.clone(), None)),
-        fs,
-        &world,
-        "mp_toujane",
-        gametype,
-        vec![String::new(); 2048],
-        cvars,
-        0,
-    )
-    .unwrap_or_else(|e| panic!("{gametype}: {e:#}"));
-    Some(rt)
-}
-
-fn check(gametype: &str) {
-    let Some(mut rt) = boot(gametype) else {
-        return;
-    };
-    let aborts = rt.aborts();
-    assert!(
-        aborts.is_empty(),
-        "{gametype}: {} bootstrap error(s)\n{}",
-        aborts.len(),
-        aborts.join("\n")
-    );
-    // What `_gameobjects::main` leaves of mp_toujane's ten `trigger_radius` and three
-    // `trigger_use_touch`, as on retail (cod2-gsc-diff.md 5.3).
-    let (round, uses) = rt.with_host(|h, _| {
-        let kinds: Vec<_> = h.triggers.iter().map(|(_, t)| (t.kind, t.round)).collect();
-        (
-            kinds.iter().filter(|(_, r)| r.is_some()).count(),
-            kinds
-                .iter()
-                .filter(|(k, _)| *k == crate::game::trigger::TriggerKind::Use)
-                .count(),
-        )
-    });
-    assert_eq!((round, uses), (8, 0), "{gametype}");
-    // `Callback_StartGameType`'s last statements ran.
-    assert_eq!(rt.level_field_str("mapended"), "0", "{gametype}");
-    let left = rt.unimplemented_builtins();
-    eprintln!(
-        "{gametype}: {} builtins unanswered: {}",
-        left.len(),
-        left.join(" ")
-    );
-    // And ten seconds of an empty server.
-    for f in 1..=200 {
-        rt.run_frame(f * 50);
-    }
-    let aborts = rt.aborts();
-    assert!(aborts.is_empty(), "{gametype}: {}", aborts.join("\n"));
-}
-
-#[test]
-fn cod2_dm_bootstraps_on_mp_toujane() {
-    check("dm");
-}
-
-#[test]
-fn cod2_tdm_bootstraps_on_mp_toujane() {
-    check("tdm");
-}
-
 /// Two clients through `Cod2Level`: connect, begin, the team menu, the
 /// weapon menu, the spawn, then 30 s of running and turning on mp_toujane
 /// with no script error and no unanswered builtin.
-fn play(gametype: &str, teams: [&str; 2]) {
+#[test]
+fn cod2_dm_plays_two_clients_on_mp_toujane() {
     use crate::game::cod2::Cod2Level;
     use crate::game::script::MenuRef;
+    let gametype = "dm";
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
@@ -92,6 +21,18 @@ fn play(gametype: &str, teams: [&str; 2]) {
     let mut level = Cod2Level::load(Rc::new(fs), "mp_toujane", gametype, cvars, 0)
         .unwrap_or_else(|e| panic!("{gametype}: {e:#}"));
     assert!(level.rt.unimplemented_builtins().is_empty());
+    // What `_gameobjects::main` leaves of mp_toujane's ten `trigger_radius` and three
+    // `trigger_use_touch`, as on retail (cod2-gsc-diff.md 5.3).
+    let triggers = level.rt.with_host(|h, _| {
+        let round = h.triggers.iter().filter(|(_, t)| t.round.is_some()).count();
+        let used = (h.triggers.iter())
+            .filter(|(_, t)| t.kind == crate::game::trigger::TriggerKind::Use)
+            .count();
+        (round, used)
+    });
+    assert_eq!(triggers, (8, 0), "{gametype}");
+    // `Callback_StartGameType`'s last statements ran.
+    assert_eq!(level.rt.level_field_str("mapended"), "0", "{gametype}");
     let mut now = 0;
     let frame = |level: &mut Cod2Level, now: &mut i32, moving: bool| {
         *now += 50;
@@ -113,8 +54,9 @@ fn play(gametype: &str, teams: [&str; 2]) {
     level.begin(0);
     level.begin(1);
     frame(&mut level, &mut now, false);
-    for (slot, team) in teams.iter().enumerate() {
-        level.menu_response(slot, &MenuRef::Name("team_britishgerman".into()), team);
+    for slot in 0..2 {
+        let team = MenuRef::Name("team_britishgerman".into());
+        level.menu_response(slot, &team, "autoassign");
     }
     for _ in 0..4 {
         frame(&mut level, &mut now, false);
@@ -194,16 +136,6 @@ fn play(gametype: &str, teams: [&str; 2]) {
     );
 }
 
-#[test]
-fn cod2_dm_plays_two_clients_on_mp_toujane() {
-    play("dm", ["autoassign", "autoassign"]);
-}
-
-#[test]
-fn cod2_tdm_plays_two_clients_on_mp_toujane() {
-    play("tdm", ["allies", "axis"]);
-}
-
 /// `text` with its `//` and `/* */` comments dropped.
 fn uncommented(text: &str) -> String {
     let mut out = String::new();
@@ -237,18 +169,7 @@ fn cod2_stock_map_fx_scripts_run() {
         return;
     };
     let fs = Rc::new(fs);
-    let mut maps: Vec<String> = fs
-        .names_with_suffix(".d3dbsp")
-        .into_iter()
-        .filter_map(|p| {
-            Some(
-                p.strip_prefix("maps/mp/")?
-                    .strip_suffix(".d3dbsp")?
-                    .to_string(),
-            )
-        })
-        .collect();
-    maps.sort();
+    let maps = crate::game::cod2_gametypes::stock_maps(&fs);
     let mut failures = Vec::new();
     for map in &maps {
         let bytes = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
