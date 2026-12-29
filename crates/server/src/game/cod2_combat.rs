@@ -12,9 +12,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 
 use glam::Vec3;
-use vcod_cod2::collision::{
-    CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_BLAST, MASK_SHOT, SURF_NOIMPACT,
-};
+use vcod_cod2::collision::{CONTENTS_BODY, CONTENTS_GLASS, ClipMap, MASK_DEADSOLID, SURF_NOIMPACT};
 use vcod_cod2::net::flags::EF_DEAD;
 use vcod_cod2::player::dobj::Mat;
 use vcod_cod2::player::{BodyFrame, Character, PlayerAnimSet, PlayerBody, PlayerRig};
@@ -22,6 +20,7 @@ use vcod_cod2::pmove::weapon::WeaponParams;
 use vcod_cod2::pmove::{Bob, PlayerState, Stance, pm_type};
 use vcod_common::animclock::Times;
 use vcod_common::bonetrace::PriorityMap;
+use vcod_common::contents::cod2::{MASK_BLAST, MASK_SHOT};
 use vcod_common::net::events::dir_to_byte;
 use vcod_common::x87::{F80, angle_vectors};
 use vcod_gsc::{EntId, Value};
@@ -347,7 +346,7 @@ impl Combat {
     pub fn floor_under(&self, p: Vec3) -> Option<Vec3> {
         let clip = self.clip.as_ref()?;
         let end = p - Vec3::Z * 2000.0;
-        let t = clip.trace(p, end, Vec3::ZERO, Vec3::ZERO, 0x81_0011);
+        let t = clip.trace(p, end, Vec3::ZERO, Vec3::ZERO, MASK_DEADSOLID);
         (t.fraction < 1.0 && !t.startsolid).then(|| p + (end - p) * t.fraction)
     }
 
@@ -2057,8 +2056,8 @@ impl Cod2Level {
         let mut i = 0;
         while i < self.combat.missiles.len() {
             let m = &self.combat.missiles[i];
-            // A script `delete()` frees inside the call (0x8111f0a), not at the deferred free.
-            if (self.rt.host.ents.get(m.id)).is_none_or(|e| e.unlinked) {
+            // Gone by a script's `delete()`.
+            if self.rt.host.ents.get(m.id).is_none() {
                 self.combat.missiles.remove(i);
                 continue;
             }

@@ -442,8 +442,6 @@ impl Cod4Level {
         use super::turret_place as tp;
         /// `end[2] -= 60` under the placed spot.
         const PLACE_DROP: f32 = 60.0;
-        /// `G_TraceCapsule`'s mask there (`MASK_PLAYERSOLID`).
-        const PLACE_MASK: u32 = 0x81_0011;
         let Some(rec) = self.rt.host.turrets.get(&id) else {
             return;
         };
@@ -490,7 +488,13 @@ impl Cod4Level {
         if let Some(clip) = self.clip.as_deref() {
             let start = Vec3::new(at.x, at.y, at.z + eye);
             let end = Vec3::new(at.x, at.y, at.z - PLACE_DROP);
-            let tr = clip.trace(start, end, Vec3::ZERO, Vec3::ZERO, PLACE_MASK);
+            let tr = clip.trace(
+                start,
+                end,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                vcod_cod4::pmove::MASK_DEADSOLID,
+            );
             if tr.fraction < 1.0 {
                 // Rounded once (0x80b881d..0x80b8835).
                 at.z = vcod_common::x87::lerp_stored(start, end, tr.fraction).z;

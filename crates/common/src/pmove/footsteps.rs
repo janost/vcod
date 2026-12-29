@@ -9,6 +9,7 @@ use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
 use super::uo::SCALE_SPRINT;
 use super::{HALF_WIDTH, SCALE_BACK, SCALE_STRAFE, SCALE_WALK};
 use crate::collision::MASK_PLAYERSOLID;
+use crate::contents::SURF_NOSTEPS;
 use crate::movetrace::MoveWorld;
 use crate::net::event_ids::{
     EV_FOOTSTEP_PRONE_BASE, EV_FOOTSTEP_RUN_BASE, EV_FOOTSTEP_WALK_BASE, EV_JUMP_BASE,
@@ -24,9 +25,6 @@ const LADDER_STEP_QUIET_MS: f32 = 299.0;
 const EV_FOOTSTEP_PRONE_WATER: i32 = 67;
 const EV_FOOTSTEP_WALK_WATER: i32 = 44;
 pub(super) const EV_FOOTSTEP_RUN_WATER: i32 = 21;
-/// Material surfaceparm that silences footsteps and landings
-/// (`sf & 0x2000`, PM_FootstepEvent @0x32167, PM_CrashLand @0x30108).
-pub(super) const SURF_NO_SOUND: u32 = 0x2000;
 /// Ladder-step interval divisor and rate keys (rodata 0x70c10-18).
 const LADDER_STEP_DIVISOR: f32 = 95.25;
 const LADDER_STEP_K_WALK: f32 = 0.35;
@@ -210,7 +208,7 @@ fn push_surface_step(
     events: &mut Vec<PmEvent>,
 ) {
     let sf = ps.ground_surface_flags;
-    if sf & SURF_NO_SOUND != 0 {
+    if sf & SURF_NOSTEPS != 0 {
         return;
     }
     let mat = crate::collision::sound_material(sf);

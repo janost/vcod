@@ -1,3 +1,6 @@
+//! [`Renderer`], its construction, the frame types and the shared formats; the passes and the
+//! rest of the renderer are in `renderer/`.
+
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::rc::Rc;
@@ -40,17 +43,6 @@ use vcod_common::shader::{Shader, ShaderLib};
 use vcod_common::static_light::{SceneLight, StaticLighting};
 use vcod_common::vis::{Frustum, Visible, WorldVis};
 
-/// Logs a frame write on `$r` in tests; nothing in the shipped client.
-macro_rules! frame_write {
-    ($r:expr, $what:expr, $bytes:expr) => {
-        #[cfg(test)]
-        $r.frame_writes.borrow_mut().push(FrameWrite {
-            what: ($what).to_string(),
-            bytes: ($bytes) as u64,
-        });
-    };
-}
-
 mod capture;
 #[cfg(test)]
 mod cheat_cvars_live;
@@ -68,8 +60,6 @@ mod cod4_dof_live;
 mod cod4_draws_live;
 #[cfg(test)]
 mod cod4_live;
-#[cfg(test)]
-mod cod4_passes_live;
 #[cfg(test)]
 mod cod4_scope_live;
 #[cfg(test)]
@@ -209,16 +199,6 @@ impl std::fmt::Display for CullMode {
             CullMode::Off => "off",
         })
     }
-}
-
-/// One GPU write of a frame (cod4-client-perf.md 24): a pass with the
-/// bytes its attachments store (each attachment once, whatever the
-/// overdraw), a copy or a buffer upload.
-#[cfg(test)]
-#[derive(Clone, Debug)]
-pub(crate) struct FrameWrite {
-    pub what: String,
-    pub bytes: u64,
 }
 
 /// The shaders' seconds: `time` wrapped at 3840 s, a whole number of every
@@ -482,7 +462,8 @@ pub struct Renderer {
     /// The frame read back (`None` inside when it could not be), until
     /// [`Renderer::take_capture`].
     captured: Option<Option<Capture>>,
-    /// Off keeps the gamma pass on an identity ramp, for an A/B.
+    /// Off keeps the gamma pass on an identity ramp.
+    #[cfg(test)]
     swap_direct: bool,
     /// `SCENE_FORMAT`, or `HDR_FORMAT` with `vc_hdr`: what every world,
     /// entity, fx and sky pipeline draws into. Fixed for the renderer's life.
@@ -511,17 +492,17 @@ pub struct Renderer {
     ssao: crate::ssao::SsaoPass,
     /// `vc_sunShafts`, added into the resolved scene before bloom.
     shafts: crate::sun_shafts::SunShafts,
-    /// The shellshock's screen blend, and this frame's decay for it
+    /// The shellshock's screen blend, and this frame's
     /// (`set_screen_blend`).
     screen_blend: crate::screen_blend::ScreenBlend,
-    shock_blend: Option<i32>,
+    shock_blend: Option<crate::screen_blend::Trail>,
     /// A CoD4 shellshock's screen for the next frame, over
     /// [`Self::shock_blend`] (`set_cod4_shock`).
     cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// The CoD2 view's blur radius (`set_world_blur`).
     world_blur: f32,
-    /// When the blend last captured, for render command 10's wall clock.
-    shock_captured_at: Option<std::time::Instant>,
+    /// When the blend last captured, on [`crate::screen_blend::Trail::now`]'s clock.
+    shock_captured_at: Option<i32>,
     /// Decoded model skins and their stage images. Emptied at each upload
     /// batch's end and with the map, as the GPU holds what was taken.
     model_images: assets::DecodedImages,
@@ -562,14 +543,8 @@ pub struct Renderer {
     /// `r_vc_depthprepass`: opaque lit world and entity surfaces draw their
     /// depth first, their colour under EQUAL (cod4-client-perf.md 12).
     pub(crate) depth_prepass: bool,
-    /// Off in tests only: CoD2's cookie receivers draw on their own depth, not
-    /// the prepass's.
-    cookies_on_prepass: bool,
     prepass_drawn: std::cell::Cell<usize>,
     pub(crate) floatz_drawn: std::cell::Cell<bool>,
-    /// Off in tests only: the prepass draws one by one and the view culls no
-    /// entity.
-    draw_joins: bool,
     /// The prepass writes `floatZ` for a feathered CoD4 frame, so the scene
     /// pass needs no split (cod4-client-perf.md 35). `VCOD_C4_FLOATZ=0` turns
     /// it off.
@@ -579,9 +554,6 @@ pub struct Renderer {
     frame_draws: std::cell::RefCell<FrameDraws>,
     /// The last frame's draws and state sets ([`PassCensus`]).
     census: std::cell::Cell<PassCensus>,
-    /// The last frame's GPU writes in order (`frame_write!`).
-    #[cfg(test)]
-    frame_writes: std::cell::RefCell<Vec<FrameWrite>>,
     /// The time the CoD4 waters' height maps were last built at; it holds
     /// while `r_drawWater` is 0.
     water_time: f32,
@@ -1148,6 +1120,7 @@ impl Renderer {
             gamma_skipped: false,
             capture_wanted: None,
             captured: None,
+            #[cfg(test)]
             swap_direct: true,
             world_format,
             samples,
@@ -1183,15 +1156,11 @@ impl Renderer {
             lod_force: model::LodForce::default(),
             cod4_options: Cod4Options::default(),
             depth_prepass: false,
-            cookies_on_prepass: true,
             prepass_drawn: Default::default(),
             floatz_drawn: Default::default(),
-            draw_joins: true,
             floatz_prepass: std::env::var_os("VCOD_C4_FLOATZ").is_none_or(|v| v != "0"),
             frame_draws: std::cell::RefCell::new(frame_draws),
             census: Default::default(),
-            #[cfg(test)]
-            frame_writes: Default::default(),
             water_time: 0.0,
             dlight_quality: true,
             hud_quad_cap_warned: false,

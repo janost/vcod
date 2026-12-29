@@ -336,6 +336,10 @@ pub(super) fn lit_offset(bias: bool, sh: &Material) -> Option<PolygonOffset> {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LitEntry {
     Main,
+    /// An opaque CoD2 surface, its point lights left to [`Self::Points`].
+    Opaque,
+    /// The additive point lights of an [`Self::Opaque`] draw (cod2-materials.md 9.15).
+    Points,
     Smodel,
     Cod4Model,
     Cod4Water,
@@ -345,6 +349,8 @@ impl LitEntry {
     fn name(self) -> &'static str {
         match self {
             LitEntry::Main => "fs_main",
+            LitEntry::Opaque => "fs_opaque",
+            LitEntry::Points => "fs_points",
             LitEntry::Smodel => "fs_smodel",
             LitEntry::Cod4Model => "fs_cod4_model",
             LitEntry::Cod4Water => "fs_cod4_water",
@@ -633,6 +639,11 @@ impl Cod2World {
     /// accepted.
     pub fn floatz_pipeline(&self, two_sided: bool, atest: bool) -> &wgpu::RenderPipeline {
         &self.floatz[&(two_sided, atest)]
+    }
+
+    /// The [`LitEntry::Points`] pipeline, under EQUAL on the depth the draw left.
+    pub fn points_pipeline(&self, two_sided: bool) -> &wgpu::RenderPipeline {
+        &self.prepass[&(two_sided, Some((LitEntry::Points, None)))]
     }
 
     /// Whether material record `material`'s vertices wave as a flag.
@@ -1004,7 +1015,11 @@ impl<'a> Cod2Builder<'a> {
                 i
             }
         };
-        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, LitEntry::Main)
+        let entry = match v == StageVariant::Opaque && !bias && lit.cod4.is_none() {
+            true => LitEntry::Opaque,
+            false => LitEntry::Main,
+        };
+        self.finish_bind(sh, (v, two_sided, bias), material, lightmap, entry)
     }
 
     /// Binds a water batch of `sh`, which
@@ -1426,7 +1441,8 @@ impl<'a> Cod2Builder<'a> {
     }
 
     /// The prepass pair of every opaque key the map's draws made (water's
-    /// aside): a depth-only pipeline per sidedness, an EQUAL one per entry.
+    /// aside): a depth-only pipeline per sidedness, an EQUAL one per entry,
+    /// and the point lights' of an [`LitEntry::Opaque`] one.
     fn prepass_pipelines(&mut self) -> HashMap<PrepassKey, wgpu::RenderPipeline> {
         let opaque = variant_state(StageVariant::Opaque).expect("lit").0;
         let mut keys: Vec<PrepassKey> = self
@@ -1435,7 +1451,13 @@ impl<'a> Cod2Builder<'a> {
             .filter(|&&(slot, _, offset, (entry, _))| {
                 slot == opaque && offset.is_none() && entry != LitEntry::Cod4Water
             })
-            .flat_map(|&(_, two_sided, _, fs)| [(two_sided, None), (two_sided, Some(fs))])
+            .flat_map(|&(_, two_sided, _, fs)| {
+                let points = (fs.0 == LitEntry::Opaque).then_some((LitEntry::Points, None));
+                let colour = [Some(fs), points].into_iter().flatten().map(Some);
+                std::iter::once(None)
+                    .chain(colour)
+                    .map(move |fs| (two_sided, fs))
+            })
             .collect();
         keys.sort_by_key(|&(two_sided, fs)| {
             let fs = fs.map(|(e, p)| (e.name(), p.map(|p| (p.flags, p.test, p.light))));
@@ -1900,12 +1922,25 @@ fn make_prepass_pipeline(
         None => (true, wgpu::CompareFunction::LessEqual),
         Some(_) => (false, wgpu::CompareFunction::Equal),
     };
+    let adds = wgpu::BlendState {
+        color: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::One,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+        alpha: wgpu::BlendComponent {
+            src_factor: wgpu::BlendFactor::Zero,
+            dst_factor: wgpu::BlendFactor::One,
+            operation: wgpu::BlendOperation::Add,
+        },
+    };
     lit_pipeline(
         device,
         module,
         layout,
         target,
-        None,
+        fs.is_some_and(|(e, _)| e == LitEntry::Points)
+            .then_some(adds),
         depth,
         two_sided,
         fs_entry,
@@ -2486,7 +2521,10 @@ pub(super) mod tests {
                         LitBind {
                             material: 0,
                             lightmap: 0,
-                            entry: LitEntry::Main,
+                            entry: match (v, bias) {
+                                (StageVariant::Opaque, false) => LitEntry::Opaque,
+                                _ => LitEntry::Main,
+                            },
                             water: false,
                             offset: bias.then_some(PolygonOffset::Single),
                         }
@@ -2822,6 +2860,8 @@ pub(super) mod tests {
                 pass.set_bind_group(1, &tables.group, &[]);
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                pass.draw(0..3, rec(&bind));
+                pass.set_pipeline(world.points_pipeline(true));
                 pass.draw(0..3, rec(&bind));
             })
         };
@@ -4853,6 +4893,18 @@ pub(super) mod tests {
             let bytes = camera_bytes(glam::Mat4::IDENTITY, eye, f);
             camera_group(&device, &queue, &camera, &bytes)
         });
+        // at half its radius over the middle: falloff 0.5
+        let lamp = {
+            let light = SceneLight {
+                origin: glam::Vec3::new(0.0, 0.0, 50.5),
+                color: glam::Vec3::splat(0.2),
+                intensity: 100.0,
+            };
+            let points = crate::cod2_light::point_lights(&[], &[light]);
+            let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, None);
+            bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+            camera_group(&device, &queue, &camera, &bytes)
+        };
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
                         cam: &wgpu::BindGroup,
                         key: (StageVariant, bool, bool),
@@ -4882,11 +4934,18 @@ pub(super) mod tests {
             (102, [120.0, 80.0, 0.0]),
         ] {
             let green = tri([0, 255, 0, a]);
-            let px = centre_texel(&device, &queue, |pass| {
-                lit_draw(pass, &cam, base_key, base_bind, &red);
-                lit_draw(pass, &cam, lit_layer_key, layer_bind, &green);
-            });
-            close(px, want);
+            // a light adds 25.5 to the base whatever the layer hides of it
+            let under_lamp = [want[0] + 25.5, want[1] + f32::from(a) * 0.1, 0.0];
+            for (cam, want) in [(&cam, want), (&lamp, under_lamp)] {
+                let px = centre_texel(&device, &queue, |pass| {
+                    lit_draw(pass, cam, base_key, base_bind, &red);
+                    lit_draw(pass, cam, lit_layer_key, layer_bind, &green);
+                    pass.set_pipeline(world.points_pipeline(base_key.1));
+                    pass.set_vertex_buffer(0, red.slice(..));
+                    pass.draw(0..3, rec(&base_bind));
+                });
+                close(px, want);
+            }
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
         let grey = tri([255; 4]);

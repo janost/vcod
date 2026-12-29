@@ -225,8 +225,7 @@ sedans start with ten later-state tags hidden.
   One back buffer, `PresentationInterval` 1 or immediate by `r_vsync`
   (`R_SetD3DPresentParameters`, INFERRED); vcod asks for frame latency 2.
 
-`renderer::cod4_passes_live` counts what vcod's frame writes. A
-single-sampled renderer keeps its multisampled target at one texel instead
+A single-sampled renderer keeps its multisampled target at one texel instead
 of a second full-screen colour target.
 
 ## 25. The sweep: a setting a pass at one view

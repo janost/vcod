@@ -628,15 +628,12 @@ pub(crate) fn unlink_and_free(host: &mut GameHost, id: EntId) {
         return;
     }
     match host.profile.delete_frees {
-        DeleteFrees::InCall => return host.free_entity(id),
-        DeleteFrees::NumberInCall => {
-            host.ents.queue_number(id);
-            host.free_turret(id);
+        DeleteFrees::InCall => host.free_entity(id),
+        DeleteFrees::Later => {
+            let at = host.level_time_ms + DELETE_DEFER_MS;
+            host.ents.schedule(id, ThinkFn::Free, at);
         }
-        DeleteFrees::Later => {}
     }
-    host.ents
-        .schedule(id, ThinkFn::Free, host.level_time_ms + DELETE_DEFER_MS);
 }
 
 fn set_hidden(host: &mut GameHost, recv: Recv, mask: impl FnOnce(u64) -> u64) -> Ret {
@@ -1138,18 +1135,9 @@ mod tests {
     #[test]
     fn a_script_spawned_item_health_lands_on_the_slope_facing_the_scripts_yaw() {
         let (mut vm, mut host) = fixture();
-        host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::ramp_test_world(10.0, 0.0, 512.0),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::ramp_test_world(10.0, 0.0, 512.0),
+        )));
         host.level_time_ms = 1_000;
         vm.with_cx(|cx| {
             let cls = Value::String(cx.intern_exact("item_health"));
@@ -1201,21 +1189,9 @@ mod tests {
     #[test]
     fn placespawnpoint_drops_a_player_capsule() {
         let (mut vm, mut host) = fixture();
-        host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[(
-                Vec3::new(20.0, -64.0, 0.0),
-                Vec3::new(100.0, 64.0, 40.0),
-            )]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(Rc::new(World::bare(vcod_common::collision::test_world(&[
+            (Vec3::new(20.0, -64.0, 0.0), Vec3::new(100.0, 64.0, 40.0)),
+        ]))));
         vm.with_cx(|cx| {
             let e = host.ents.spawn(cx).unwrap();
             let origin = cx.intern_folded("origin");
@@ -1236,21 +1212,10 @@ mod tests {
     /// (-8..8)^2 x 0..64 placed by a `script_brushmodel` at (200, 0, 0), so
     /// its solid face is at x = 192.
     fn brushmodel_world() -> World {
-        World {
-            collision: vcod_common::collision::submodel_test_world(
-                "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n\"origin\" \"200 0 0\"\n}",
-                &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])],
-            ),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }
+        World::bare(vcod_common::collision::submodel_test_world(
+            "{\n\"classname\" \"script_brushmodel\"\n\"model\" \"*1\"\n\"origin\" \"200 0 0\"\n}",
+            &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])],
+        ))
     }
 
     /// A point sweep at door height that only the submodel can stop.

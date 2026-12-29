@@ -3,6 +3,7 @@
 //! quad top sits `top` (+8) above the baseline, so descenders hang below it.
 
 use super::HudQuad;
+use super::hudelem::Virtual;
 use std::sync::Arc;
 use vcod_common::asset_source::AssetSource;
 use vcod_common::fguard;
@@ -152,9 +153,6 @@ pub fn load_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     parse_font_dat(&bytes, size)
 }
 
-/// CoD2's font for `size`: glyph pixels scaled by `48 / pixel_height`
-/// (`R_NormalizedTextScale`), `max_height` the tallest ascent, so a caller's
-/// top-of-text gives retail's baseline (docs/research/cod2-fonts-menus.md).
 fn load_cod2_font(fs: &dyn AssetSource, size: u32) -> Result<Font, String> {
     let name =
         vcod_cod2::font::name_for_size(size).ok_or(format!("no CoD2 font of size {size}"))?;
@@ -183,20 +181,27 @@ fn cod2_font(f: &vcod_cod2::font::Font, size: u32) -> Font {
             }
         })
         .collect();
+    iw_font(glyphs, f.pixel_height, f.material.as_str().into(), size)
+}
+
+/// A CoD2 or CoD4 font: glyph pixels scaled by `48 / pixel_height` (`R_NormalizedTextScale`),
+/// `max_height` the tallest ascent, so a caller's top-of-text gives retail's baseline
+/// (docs/research/cod2-fonts-menus.md).
+pub(crate) fn iw_font(glyphs: Vec<Glyph>, pixel_height: i32, page: Arc<str>, size: u32) -> Font {
     let max_height = (0x20u8..=0x7e)
         .map(|b| glyphs[b as usize].top as i32)
         .max()
         .unwrap_or(0)
         .max(1);
-    let glyph_scale = 48.0 / f.pixel_height.max(1) as f32;
+    let glyph_scale = 48.0 / pixel_height.max(1) as f32;
     Font {
         size,
         glyphs,
         glyph_scale,
-        line_advance: f.pixel_height as f32 * glyph_scale,
+        line_advance: pixel_height as f32 * glyph_scale,
         max_height,
-        page: f.material.as_str().into(),
-        pages: vec![f.material.as_str().into()],
+        page: page.clone(),
+        pages: vec![page],
     }
 }
 
@@ -518,9 +523,11 @@ fn push_quad(
 /// `R_DrawText`'s `style` (`ITEM_TEXTSTYLE_*`): 3 and 6 draw a black shadow 1
 /// and 2 virtual units right and down, every other style none (CoDMP.exe 1.1
 /// 0x4d803d, cod11-hud-protocol.md 6.2).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextStyle {
     Retail(i32),
+    /// CoD4's and vcod's own text: a black shadow at this alpha, 1 window px right and down.
+    Shadow(f32),
     /// CoD2 1.3's renderer (`gfx_d3d_mp_x86_s.dll` 0x100329c0, cod2-fonts-menus.md 1.1):
     /// every glyph half a texel up and left. `snap`: `UI_DrawText` (0x5322c0) rounds the
     /// x and the baseline; hudelems and message windows do not.
@@ -551,7 +558,7 @@ impl TextStyle {
     /// The same draw in style 0, no shadow.
     pub fn plain(self) -> TextStyle {
         match self {
-            TextStyle::Retail(_) => TextStyle::NORMAL,
+            TextStyle::Retail(_) | TextStyle::Shadow(_) => TextStyle::NORMAL,
             TextStyle::Cod2 { snap, .. } => TextStyle::Cod2 { style: 0, snap },
         }
     }
@@ -563,6 +570,7 @@ impl TextStyle {
             TextStyle::Retail(3) => Some((unit, alpha)),
             TextStyle::Retail(6) => Some((2.0 * unit, alpha)),
             TextStyle::Retail(_) => None,
+            TextStyle::Shadow(alpha) => Some((1.0, alpha)),
             TextStyle::Cod2 { style: 3, .. } => Some((1.0, alpha)),
             TextStyle::Cod2 { style: 6, .. } => Some((2.0, alpha)),
             TextStyle::Cod2 { .. } => None,
@@ -592,116 +600,22 @@ fn snap_px(v: f32) -> f32 {
     (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32
 }
 
-/// Lays out `text` with its top-left at (x, y), `unit` window px to a virtual
-/// unit. Returns the advance in window px. Every CoD1 HUD and menu string goes
-/// through here or [`layout_fixed_styled`].
-pub fn layout_styled(
-    font: &Font,
-    text: &str,
-    x: f32,
-    y: f32,
-    scale: f32,
-    color: [f32; 4],
-    style: TextStyle,
-    unit: f32,
-    out: &mut Vec<HudQuad>,
-) -> f32 {
-    let shadow = style.shadow(unit, color[3]);
-    let (x, y) = style.origin(font, x, y, scale);
-    lay(font, text, x, y, scale, None, color, shadow, out)
-}
-
-/// [`layout_styled`] on a fixed pitch, as [`layout_cells`].
-pub fn layout_fixed_styled(
-    font: &Font,
-    text: &str,
-    x: f32,
-    y: f32,
-    scale: f32,
-    cell: f32,
-    color: [f32; 4],
-    style: TextStyle,
-    unit: f32,
-    out: &mut Vec<HudQuad>,
-) -> f32 {
-    let shadow = style.shadow(unit, color[3]);
-    let (x, y) = style.origin(font, x, y, scale);
-    lay(font, text, x, y, scale, Some(cell), color, shadow, out)
-}
-
-/// Lays out `text` with its top-left at (x, y): a 1px black shadow quad, then
-/// the glyph quad, per char. Returns the advance in window px.
+/// Lays out `text` with its top-left at (x, y) window px, `unit` of them to a virtual unit: per
+/// char, `style`'s shadow if any, then the glyph. On a fixed pitch every glyph is centred in a
+/// `cell` px wide cell, however wide its own advance. Returns the advance.
 pub fn layout(
     font: &Font,
     text: &str,
-    x: f32,
-    y: f32,
-    scale: f32,
-    color: [f32; 4],
-    out: &mut Vec<HudQuad>,
-) -> f32 {
-    layout_shadowed(font, text, x, y, scale, color, 0.8, out)
-}
-
-/// [`layout`] with the shadow at `shadow_alpha`.
-pub fn layout_shadowed(
-    font: &Font,
-    text: &str,
-    x: f32,
-    y: f32,
-    scale: f32,
-    color: [f32; 4],
-    shadow_alpha: f32,
-    out: &mut Vec<HudQuad>,
-) -> f32 {
-    lay(
-        font,
-        text,
-        x,
-        y,
-        scale,
-        None,
-        color,
-        Some((1.0, shadow_alpha)),
-        out,
-    )
-}
-
-/// The printable characters in `text`, which a fixed-width slot lays out one
-/// per cell.
-pub fn char_count(text: &str) -> usize {
-    visible(text).count()
-}
-
-/// [`layout`] on a fixed pitch without the shadow, as the console draws
-/// its text: every glyph centred in a `cell`-wide cell, window px, however
-/// wide its own advance.
-pub fn layout_cells(
-    font: &Font,
-    text: &str,
-    x: f32,
-    y: f32,
-    scale: f32,
-    cell: f32,
-    color: [f32; 4],
-    out: &mut Vec<HudQuad>,
-) {
-    lay(font, text, x, y, scale, Some(cell), color, None, out);
-}
-
-/// The layouts' one loop: per char, the shadow `(offset px, alpha)` if any,
-/// then the glyph; on `cell`'s fixed pitch when given.
-fn lay(
-    font: &Font,
-    text: &str,
-    x: f32,
-    y: f32,
+    [x, y]: [f32; 2],
     scale: f32,
     cell: Option<f32>,
     color: [f32; 4],
-    shadow: Option<(f32, f32)>,
+    style: TextStyle,
+    unit: f32,
     out: &mut Vec<HudQuad>,
 ) -> f32 {
+    let shadow = style.shadow(unit, color[3]);
+    let (x, y) = style.origin(font, x, y, scale);
     let s = font.glyph_scale * font.unit_scale() * scale;
     let mut pen = [x, y];
     for (c, rgba) in coloured(text, color) {
@@ -727,9 +641,95 @@ fn lay(
     pen[0] - x
 }
 
+/// The printable characters in `text`, which a fixed-width slot lays out one
+/// per cell.
+pub fn char_count(text: &str) -> usize {
+    visible(text).count()
+}
+
+pub(crate) fn text_width(font: &Font, s: &str, textscale: f32) -> f32 {
+    measure(font, s, textscale / font.unit_scale())
+}
+
+/// Menu text: a virtual baseline and a menu `textscale`.
+#[derive(Clone, Copy)]
+pub(crate) struct Pen<'a> {
+    pub font: &'a Font,
+    pub scale: f32,
+    pub style: TextStyle,
+    pub v: &'a Virtual,
+}
+
+impl<'a> Pen<'a> {
+    pub fn pick(
+        fonts: &'a UiFonts,
+        slot: Slot,
+        scale: f32,
+        style: TextStyle,
+        v: &'a Virtual,
+    ) -> Pen<'a> {
+        Pen {
+            font: fonts.pick(slot, scale, 480.0 * v.scale),
+            scale,
+            style,
+            v,
+        }
+    }
+
+    /// A `^N` code overrides `rgba`, but for its alpha, and `^7` restores it.
+    pub fn text(&self, s: &str, (x, baseline): (f32, f32), rgba: [f32; 4], out: &mut Vec<HudQuad>) {
+        let Pen { font, style, v, .. } = *self;
+        let at = v.point(x, baseline - self.height());
+        let px_scale = self.scale * v.scale / font.unit_scale();
+        layout(
+            font,
+            s,
+            at,
+            px_scale,
+            None,
+            v.tint(rgba),
+            style,
+            v.scale,
+            out,
+        );
+    }
+
+    pub fn width(&self, s: &str) -> f32 {
+        text_width(self.font, s, self.scale)
+    }
+
+    pub fn height(&self) -> f32 {
+        self.font.max_height as f32 * self.font.glyph_scale * self.scale
+    }
+
+    /// [`trap_width`] at the pen's scale.
+    pub fn trap_width(&self, s: &str) -> f32 {
+        trap_width(self.font, s, self.scale)
+    }
+
+    /// [`trap_height`] at the pen's scale.
+    pub fn trap_height(&self) -> f32 {
+        trap_height(self.font, self.scale)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    const SHADOW: TextStyle = TextStyle::Shadow(0.8);
+
+    /// [`layout`] in white, a window px to a unit.
+    fn layout_at(
+        font: &Font,
+        text: &str,
+        at: [f32; 2],
+        scale: f32,
+        style: TextStyle,
+        out: &mut Vec<HudQuad>,
+    ) -> f32 {
+        layout(font, text, at, scale, None, COLORS[7], style, 1.0, out)
+    }
 
     /// cod2-fonts-menus.md 1.1.
     #[test]
@@ -739,17 +739,8 @@ mod tests {
         let draw = |snap| {
             let mut out = Vec::new();
             let style = TextStyle::Cod2 { style: 3, snap };
-            layout_styled(
-                &f,
-                "a",
-                10.3,
-                5.6,
-                1.25,
-                [1.0, 1.0, 1.0, 0.5],
-                style,
-                2.0,
-                &mut out,
-            );
+            let rgba = [1.0, 1.0, 1.0, 0.5];
+            layout(&f, "a", [10.3, 5.6], 1.25, None, rgba, style, 2.0, &mut out);
             out
         };
         let near =
@@ -774,15 +765,12 @@ mod tests {
     fn a_newline_starts_a_row_and_a_return_goes_back_to_its_start() {
         let f = crate::hud::hudelem::tests::test_font();
         let mut out = Vec::new();
-        layout_styled(
+        layout_at(
             &f,
             "aa\na\ra",
-            10.0,
-            5.0,
+            [10.0, 5.0],
             1.0,
-            COLORS[7],
             TextStyle::NORMAL,
-            1.0,
             &mut out,
         );
         let at: Vec<[f32; 2]> = out.iter().map(|q| q.verts[0]).collect();
@@ -928,7 +916,7 @@ mod tests {
         // Top-of-text at 0: the baseline sits `max_height` scaled below it.
         let mut out = Vec::new();
         let s = scale / f.unit_scale();
-        layout(f, "W", 0.0, 0.0, s, [1.0; 4], &mut out);
+        layout_at(f, "W", [0.0; 2], s, SHADOW, &mut out);
         let baseline = f.max_height as f32 * f.glyph_scale * scale;
         let top = baseline + f32::from(w.y0) * 48.0 * scale / raw.pixel_height as f32;
         assert!((out[1].verts[0][1] - top).abs() < 1e-4);
@@ -992,7 +980,7 @@ mod tests {
         let f = load_font(&fs, 16).unwrap();
         let bottom = |text: &str| {
             let mut out = Vec::new();
-            layout(&f, text, 0.0, 0.0, 1.0, COLORS[7], &mut out);
+            layout_at(&f, text, [0.0; 2], 1.0, SHADOW, &mut out);
             out[1].verts[2][1]
         };
         let s = f.glyph_scale * f.unit_scale();
@@ -1023,7 +1011,7 @@ mod tests {
             "test assumes '(' is this baked font's tallest printable glyph"
         );
         let mut out = Vec::new();
-        layout(&f, "(", 0.0, 0.0, 1.0, COLORS[7], &mut out);
+        layout_at(&f, "(", [0.0; 2], 1.0, SHADOW, &mut out);
         let cap_height = out[1].verts[2][1] - out[1].verts[0][1]; // glyph quad (index 1) BR.y - TL.y
         assert!((cap_height - 16.0).abs() < 0.01, "{cap_height}");
 
@@ -1046,7 +1034,17 @@ mod tests {
         let rgba = [1.0, 1.0, 1.0, 0.5];
         let quads = |style| {
             let mut out = Vec::new();
-            layout_styled(&f, "a^1b", 10.0, 20.0, 1.0, rgba, style, 2.0, &mut out);
+            layout(
+                &f,
+                "a^1b",
+                [10.0, 20.0],
+                1.0,
+                None,
+                rgba,
+                style,
+                2.0,
+                &mut out,
+            );
             out
         };
         for (style, off) in [(TextStyle::SHADOWED, 2.0), (TextStyle::SHADOWED_MORE, 4.0)] {
@@ -1073,7 +1071,7 @@ mod tests {
         };
         let f = load_font(&fs, 16).unwrap();
         let mut out = Vec::new();
-        let adv = layout(&f, "Hi", 10.0, 20.0, 1.0, COLORS[7], &mut out);
+        let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, SHADOW, &mut out);
         assert_eq!(out.len(), 4);
         assert_eq!(out[0].rgba, [0.0, 0.0, 0.0, 0.8]);
         assert_eq!(out[1].rgba, COLORS[7]);
@@ -1083,9 +1081,9 @@ mod tests {
 
         // '.' and 'W' at the same y must share a bottom edge, not a top edge.
         let mut dot = Vec::new();
-        layout(&f, ".", 0.0, 0.0, 1.0, COLORS[7], &mut dot);
+        layout_at(&f, ".", [0.0; 2], 1.0, SHADOW, &mut dot);
         let mut w = Vec::new();
-        layout(&f, "W", 0.0, 0.0, 1.0, COLORS[7], &mut w);
+        layout_at(&f, "W", [0.0; 2], 1.0, SHADOW, &mut w);
         let dot_bottom = dot[1].verts[2][1]; // glyph quad (index 1), BR corner
         let w_bottom = w[1].verts[2][1];
         assert!(

@@ -1273,16 +1273,8 @@ mod tests {
         let (mut vm, mut host) = crate::game::testing::fixture();
         let world = |extra: &[(Vec3, Vec3)]| {
             Some(std::rc::Rc::new(crate::world::World {
-                collision: vcod_common::collision::test_world(extra),
-                vis: vcod_common::mapworld::Visibility::none(),
                 spawn: ([0.0; 3], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                ..crate::world::World::bare(vcod_common::collision::test_world(extra))
             }))
         };
         vm.with_cx(|cx| {

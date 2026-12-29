@@ -3757,7 +3757,8 @@ fn run(o: &Opts, map: &str, seed: u64) -> Option<Match> {
     for name in crate::knob("TRIAL").iter().flat_map(|v| v.split(',')) {
         sv.test_bot_trial(Trials::named(name).expect("checked"), true);
     }
-    let mut world = vcod_server::world::World::from_bsp(&bsp, Some(&*fs));
+    let mut world =
+        vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), sv.protocol()).unwrap();
     // A kept graph is keyed on it (`NAVCACHE=`), as the server's are.
     world
         .collision

@@ -1,6 +1,9 @@
 use super::*;
 use super::{build::*, clip::*, entities::*, masks::*, walk::*};
+use crate::contents::cod1::{MASK_BLAST, MASK_SHOT};
 use crate::net::protocol::{ENTITYNUM_NONE, ENTITYNUM_WORLD};
+
+const KEPT: TraceBuild = TraceBuild::server(Arith::Kept);
 
 /// A world clip that is one sky-only slab: only a mask carrying
 /// `CONTENTS_SKY` (0x800) stops on it.
@@ -20,7 +23,7 @@ impl WorldClip for SkySlab {
         0
     }
     fn shot_mask(&self) -> u32 {
-        crate::clipmap::MASK_SHOT
+        crate::contents::cod2::MASK_SHOT
     }
     fn has_ladder(&self) -> bool {
         false
@@ -56,7 +59,7 @@ fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
         ("copy", 299),
         ("body", 7),
     ] {
-        let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+        let mut world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
         world.set_model_linked(1, what == "pose");
         match what {
             "pose" => world.set_model_pose(1, at, Vec3::ZERO),
@@ -66,7 +69,7 @@ fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
         }
         let bodies = if what == "body" { &[body][..] } else { &[] };
         for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
-            world.set_arith(arith);
+            world = world.under(arith);
             let mover = crate::movetrace::MoveWorld::new(&world, bodies, 0);
             let t = mover.box_trace(Vec3::Z * 0.1, -Vec3::Z, mins, maxs, MASK_PLAYERSOLID);
             let got = (t.fraction, t.normal, t.allsolid, world.entity_num(&t));
@@ -83,7 +86,7 @@ fn a_sweep_the_world_stops_at_once_meets_no_entity_but_on_a_cod1_client() {
 /// A tank's hull is an instance, and its trace named it over a nearer man.
 #[test]
 fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
-    let world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
+    let mut world = submodel_test_world("", &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])]);
     world.set_model_linked(1, false);
     world.set_model_instance(300, 1, Some((Vec3::X * 300.0, Vec3::ZERO, 1)));
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
@@ -95,7 +98,7 @@ fn a_body_before_a_model_instance_is_what_the_sweep_hit() {
         contents: crate::movetrace::CONTENTS_BODY,
     };
     for arith in [Arith::Kept, Arith::Stored, Arith::Msvc] {
-        world.set_arith(arith);
+        world = world.under(arith);
         let mover = crate::movetrace::MoveWorld::new(&world, std::slice::from_ref(&body), 0);
         let (start, end) = (Vec3::Z * 8.0, Vec3::new(400.0, 0.0, 8.0));
         let t = mover.box_trace(start, end, mins, maxs, MASK_PLAYERSOLID);
@@ -414,7 +417,7 @@ fn the_static_walk_skips_a_later_surface_entered_past_the_hit() {
     let floor = (1.0 - SURFACE_CLIP_EPSILON) / 2.0;
     for (wall_first, fraction, normal) in [(true, wall, -Vec3::X), (false, floor, Vec3::Z)] {
         let statics = wall_and_floor(wall_first, at, glam::Mat3::IDENTITY);
-        let t = CollisionWorld::with_statics(&tiny_world(), &statics).shot_trace(start, end);
+        let t = CollisionWorld::with_statics(&tiny_world(), &statics, KEPT).shot_trace(start, end);
         assert!((t.fraction - fraction).abs() < 1e-6, "{wall_first}: {t:?}");
         assert!(t.normal.abs_diff_eq(normal, 1e-6), "{wall_first}: {t:?}");
         let tris: Vec<ModelTri> = statics
@@ -438,7 +441,7 @@ fn a_static_model_clips_in_its_scaled_frame() {
         * glam::Mat3::from_diagonal(Vec3::splat(2.0));
     let origin = Vec3::new(5000.0, 0.0, 50.0);
     let statics = wall_and_floor(true, origin, axis);
-    let world = CollisionWorld::with_statics(&tiny_world(), &statics);
+    let world = CollisionWorld::with_statics(&tiny_world(), &statics, KEPT);
     // The wall, model x 10, stands at world y 20 facing -y.
     let t = world.shot_trace(
         origin + Vec3::new(0.0, 0.0, 6.0),
@@ -486,7 +489,7 @@ fn a_big_surface_of_a_static_model_answers_as_its_flat_walk() {
         }],
         tris,
     };
-    let world = CollisionWorld::with_statics(&tiny_world(), &statics);
+    let world = CollisionWorld::with_statics(&tiny_world(), &statics, KEPT);
     let mut hits = 0;
     for i in 0..4000 {
         // Every other line just past a triangle's corner, inside the clip's slack.
@@ -872,7 +875,6 @@ fn brute_trace(world: &CollisionWorld, start: Vec3, end: Vec3, mins: Vec3, maxs:
                         capsule,
                         &world.patches[i as usize],
                         Arith::Kept,
-                        false,
                         *prim,
                     );
                 }
@@ -958,7 +960,7 @@ fn the_leaf_replay_matches_a_second_walk_on_mp_pavlov() {
     let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_pavlov.bsp").unwrap()).unwrap();
     // With the props, so a shot walks the static models' subtree.
     let world =
-        CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities));
+        CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities), KEPT);
     assert_ne!(world.models_root, u32::MAX);
     let (lo, hi) = crate::mesh::map_bounds(&bsp);
     let mut s = 0x9E3779B97F4A7C15u64;
@@ -1024,7 +1026,7 @@ fn a_trace_reports_the_side_it_stops_on() {
         panic!("{:?}", t.hit);
     };
     assert_eq!(
-        world.brushes[b as usize].material,
+        &*world.brushes[b as usize].material,
         "textures/normandy/floors/rock@cobbl_patrn1a"
     );
     assert_eq!(sound_material(t.surface_flags), 21);
@@ -1039,11 +1041,11 @@ fn a_capsule_on_two_floor_brushes_reads_the_first_in_leaf_order() {
         return;
     };
     let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
     let at = Vec3::new(817.44934, 694.5726, 8.125);
     let (mins, maxs) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
     for arith in [Arith::Kept, Arith::Stored] {
-        world.set_arith(arith);
+        let none = StaticModels::default();
+        let world = CollisionWorld::with_statics(&bsp, &none, TraceBuild::server(arith));
         let t = world.move_trace(
             at + Vec3::Z * 0.25,
             at - Vec3::Z * 0.25,
@@ -1054,7 +1056,6 @@ fn a_capsule_on_two_floor_brushes_reads_the_first_in_leaf_order() {
         assert_eq!(t.fraction, 0.5, "{arith:?}");
         assert_eq!(sound_material(t.surface_flags), 4, "{arith:?} {:?}", t.hit);
     }
-    world.set_arith(Arith::Kept);
 }
 
 /// Model 0 in retail's leaf order alone, then the rest as `walk_tree`
@@ -1443,10 +1444,14 @@ fn a_recording_covers_each_query_and_a_change_names_its_boxes() {
 
     let off = Vec3::splat(35.0);
     let level = |x: f32| Vec3::new(x, 500.0, 100.0);
-    let clear = || world.box_trace(level(-54.61), level(221.54), off, off);
-    assert_eq!(clear().endpos.x, 221.54);
-    world.set_arith(Arith::Stored);
-    assert_eq!(clear().endpos.x, 221.53996, "the end as 1.5b stores it");
+    let clear = |w: &CollisionWorld| w.box_trace(level(-54.61), level(221.54), off, off);
+    assert_eq!(clear(&world).endpos.x, 221.54);
+    let world = world.under(Arith::Stored);
+    assert_eq!(
+        clear(&world).endpos.x,
+        221.53996,
+        "the end as 1.5b stores it"
+    );
 }
 
 #[test]
@@ -1527,7 +1532,7 @@ fn model_instances_clip_where_their_entities_stand() {
             Vec3::new(450.0, 0.0, 32.0),
             Vec3::ZERO,
             Vec3::ZERO,
-            TRACE_MASK_MOVE,
+            MASK_PLAYERSOLID,
             false,
             skip,
         );
@@ -1552,12 +1557,14 @@ fn model_instances_clip_where_their_entities_stand() {
 #[test]
 fn a_moved_brush_clips_as_at_its_spawn_place() {
     let (lo, hi) = ([-24.0, -40.0, 200.0], [24.0, 40.0, 264.0]);
-    let still = submodel_test_world("", &[(lo, hi)]);
-    let floor = test_world(&[]);
-    let posed = submodel_test_world("", &[(lo, hi)]);
-    let hull = submodel_test_world("", &[(lo, hi)]);
-    hull.set_model_linked(1, false);
-    let copy = test_world(&[(lo.into(), hi.into())]);
+    let worlds = [Arith::Kept, Arith::Stored].map(|arith| {
+        let mover = || submodel_test_world("", &[(lo, hi)]).under(arith);
+        let hull = mover();
+        hull.set_model_linked(1, false);
+        let floor = test_world(&[]).under(arith);
+        let copy = test_world(&[(lo.into(), hi.into())]).under(arith);
+        (mover(), floor, mover(), hull, copy)
+    });
     let mut seed = 0x4492u64;
     let mut draw = |span: i64| (crate::rng::xorshift(&mut seed) >> 16) as i64 % (2 * span) - span;
     for on_floor in [false, true] {
@@ -1600,21 +1607,21 @@ fn a_moved_brush_clips_as_at_its_spawn_place() {
                 );
                 (start.x, end.x) = (start.x + 300.0, end.x + 300.0);
             }
-            posed.set_model_pose(1, by, Vec3::ZERO);
-            hull.set_model_instance(300, 1, Some((by, Vec3::ZERO, 1)));
-            copy.set_world_copy(299, Some((by, Vec3::ZERO, 1)));
             let shift = if on_floor { Vec3::ZERO } else { by };
-            let plain = if on_floor { &floor } else { &still };
-            for arith in [Arith::Kept, Arith::Stored] {
+            for (still, floor, posed, hull, copy) in &worlds {
+                posed.set_model_pose(1, by, Vec3::ZERO);
+                hull.set_model_instance(300, 1, Some((by, Vec3::ZERO, 1)));
+                copy.set_world_copy(299, Some((by, Vec3::ZERO, 1)));
+                let plain = if on_floor { floor } else { still };
                 let clip = |w: &CollisionWorld, by: Vec3| {
-                    w.set_arith(arith);
                     let t = w.box_trace(start + by, end + by, mins, maxs);
                     let bits = (t.fraction.to_bits(), t.normal.to_array().map(f32::to_bits));
                     (bits, t.startsolid, t.allsolid)
                 };
                 let want = clip(plain, Vec3::ZERO);
                 assert!(!on_floor || want.0.0 == 0, "{i}: the floor stops him");
-                for (what, w) in [("pose", &posed), ("instance", &hull), ("copy", &copy)] {
+                for (what, w) in [("pose", posed), ("instance", hull), ("copy", copy)] {
+                    let arith = w.arith();
                     assert_eq!(clip(w, shift), want, "{what} {arith:?} {i} {on_floor}");
                 }
             }
@@ -1653,7 +1660,7 @@ fn a_contact_at_zero_ends_a_turned_instance_s_brushes() {
         start - Vec3::Z * 0.5,
         mins,
         maxs,
-        TRACE_MASK_MOVE,
+        MASK_PLAYERSOLID,
         false,
         None,
     );
@@ -1672,7 +1679,7 @@ fn an_unlinked_model_instance_clips_again_once_relinked() {
             Vec3::new(450.0, 0.0, 32.0),
             Vec3::ZERO,
             Vec3::ZERO,
-            TRACE_MASK_MOVE,
+            MASK_PLAYERSOLID,
             false,
             None,
         );
@@ -2204,16 +2211,18 @@ fn the_15_turret_round_slips_a_seam_1_1_closes() {
     };
     let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
     let bsp = crate::bsp::parse(&data).unwrap();
-    let world = CollisionWorld::build(&bsp, &[]);
+    let [world, stored] = [Arith::Kept, Arith::Stored].map(|a| {
+        CollisionWorld::with_statics(&bsp, &StaticModels::default(), TraceBuild::server(a))
+    });
     let muzzle = Vec3::new(1706.721, 1822.8395, 28.679152);
     let end = Vec3::new(-3318.5461, -4644.5234, -140.95471);
     let up = Vec3::new(0.0, 0.0, 0.1);
     let shot = |s, e| world.shot_trace(s, e).fraction;
+    let shot_15 = |s, e| stored.shot_trace(s, e).fraction;
     assert!((shot(muzzle, end) - 0.0633128).abs() < 1e-6);
     assert!((shot(muzzle + up, end + up) - 0.111953).abs() < 1e-6);
-    world.set_arith(Arith::Stored);
-    assert!((shot(muzzle, end) - 0.111953).abs() < 1e-6);
-    assert!((shot(muzzle + up, end + up) - 0.0633132).abs() < 1e-6);
+    assert!((shot_15(muzzle, end) - 0.111953).abs() < 1e-6);
+    assert!((shot_15(muzzle + up, end + up) - 0.0633132).abs() < 1e-6);
 }
 
 /// Retail's `bulletTrace` along 790 segments (`tests/fixtures/patch/mp_carentan-seams.txt`). The
@@ -2226,9 +2235,12 @@ fn patch_seams_clip_as_each_retail_build() {
     let data = crate::testing::stock_file(&fs, "maps/mp/mp_carentan.bsp");
     let bsp = crate::bsp::parse(&data).unwrap();
     // The probe ran as a dm gametype, and a round meets the props too.
-    let world =
-        CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities));
-    world.unlink_script_brushes(&bsp.entities, "dm");
+    let props = crate::props::static_models(&fs, &bsp.entities);
+    let worlds = [Arith::Kept, Arith::Stored].map(|arith| {
+        let world = CollisionWorld::with_statics(&bsp, &props, TraceBuild::server(arith));
+        world.unlink_script_brushes(&bsp.entities, "dm");
+        world
+    });
     let text = std::fs::read_to_string(crate::manifest_path!(
         "/tests/fixtures/patch/mp_carentan-seams.txt"
     ))
@@ -2242,14 +2254,14 @@ fn patch_seams_clip_as_each_retail_build() {
     for line in text.lines().filter(|l| !l.starts_with('#')) {
         let v: Vec<f32> = line.split(' ').map(|w| w.parse().unwrap()).collect();
         let (start, end) = (Vec3::new(v[1], v[2], v[3]), Vec3::new(v[4], v[5], v[6]));
-        for (arith, f, d) in [(Arith::Kept, v[8], v[9]), (Arith::Stored, v[10], v[11])] {
-            world.set_arith(arith);
+        for (world, f, d) in [(&worlds[0], v[8], v[9]), (&worlds[1], v[10], v[11])] {
             let ours = world.shot_trace(start, end).fraction;
             let delta = (ours - v[7]) * 1_000_000.0;
             if !close(ours, f) || !close(delta, d) {
                 bad.push(format!(
-                    "{} {arith:?}: ours {ours} ({delta}), retail {f} ({d})",
-                    v[0]
+                    "{} {:?}: ours {ours} ({delta}), retail {f} ({d})",
+                    v[0],
+                    world.arith()
                 ));
             }
         }
@@ -2346,8 +2358,8 @@ fn check_leaf_fixture(fs: &crate::pk3::Pk3Fs, gametype: Option<&str>, file: &str
         let data = fs.read(&format!("maps/mp/{}.bsp", w[0])).unwrap();
         let world = worlds.entry(w[0]).or_insert_with(|| {
             let bsp = crate::bsp::parse(&data).unwrap();
-            let world =
-                CollisionWorld::with_statics(&bsp, &crate::props::static_models(fs, &bsp.entities));
+            let props = crate::props::static_models(fs, &bsp.entities);
+            let world = CollisionWorld::with_statics(&bsp, &props, KEPT);
             if let Some(g) = gametype {
                 world.unlink_script_brushes(&bsp.entities, g);
             }
@@ -2510,7 +2522,7 @@ fn patches_past_the_maps_work_are_refused() {
         w
     };
     let work = 1 << 26;
-    let build = |n| CollisionWorld::within(&map(n), &StaticModels::loose(&[]), work);
+    let build = |n| CollisionWorld::within(&map(n), &StaticModels::loose(&[]), KEPT, work);
     assert!(
         build(1).is_ok(),
         "one refused patch leaves the map its budget"
@@ -2571,9 +2583,8 @@ mod uo {
         ))
         .unwrap();
         let bsp = crate::bsp::parse(&fs.read("maps/mp/mp_streets.bsp").unwrap()).unwrap();
-        let world =
-            CollisionWorld::with_statics(&bsp, &crate::props::static_models(&fs, &bsp.entities));
-        world.set_arith(Arith::Stored);
+        let props = crate::props::static_models(&fs, &bsp.entities);
+        let world = CollisionWorld::with_statics(&bsp, &props, TraceBuild::server(Arith::Stored));
         let mut checked = 0;
         for line in text.lines().filter(|l| !l.starts_with('#')) {
             let w: Vec<&str> = line.split(' ').collect();

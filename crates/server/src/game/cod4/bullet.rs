@@ -12,7 +12,7 @@ use std::rc::Rc;
 use glam::Vec3;
 use vcod_cod4::pmove::weapon::WeaponDef;
 
-use super::combat::{BULLET_PRIORITY, MASK_SHOT, RIFLE_PRIORITY, bullet_damage, segment_meets_box};
+use super::combat::{BULLET_PRIORITY, RIFLE_PRIORITY, bullet_damage, segment_meets_box};
 use super::entity_damage::Targets;
 use super::level::Cod4Level;
 
@@ -24,14 +24,10 @@ pub type PenTable = [[f32; 29]; 4];
 pub const PERK_BULLET_PENETRATION: u32 = 0x20;
 /// `iDFlags` 8, `level.iDFLAGS_PENETRATION`: a hit past a first surface.
 pub const DFLAG_PENETRATION: i32 = 8;
-use vcod_common::clipmap::CONTENTS_BODY;
-const SURF_FLESH: u32 = 0x70_0000;
-/// `SURF_NOPENETRATE`: such a surface stops a round.
-const SURF_NOPENETRATE: u32 = 0x100;
-use vcod_common::clipmap::SURF_SKY;
-/// Glass's contents bit: an extended round shoots on through it
-/// (`cod4_lnxded` 0x808a8f4, cod4-combat.md 13.2).
-const CONTENTS_GLASS: u32 = 0x10;
+use vcod_common::contents::cod4::MASK_SHOT;
+use vcod_common::contents::{
+    CONTENTS_BODY, CONTENTS_GLASS, SURF_FLESH, SURF_NOPENETRATE, SURF_SKY,
+};
 /// How far past a world surface the next leg starts, along the round
 /// (0x3e0a3d71, read at 0x808a901), and how far short of its far side
 /// the trace back for a surface's exit begins.
@@ -559,6 +555,8 @@ impl Cod4Level {
                 break;
             };
             let stale = self.bullet_process(d, bp, &hit, 0, game_time, true);
+            // An extended round shoots on through glass (`cod4_lnxded`
+            // 0x808a8f4, cod4-combat.md 13.2).
             let goes_on = if hit.contents & CONTENTS_GLASS != 0 {
                 advance(bp, &hit, PAST_SURFACE)
             } else {

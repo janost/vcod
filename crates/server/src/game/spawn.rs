@@ -1110,6 +1110,48 @@ mod tests {
         );
     }
 
+    /// Retail's `angles2[0]` for CoD2's mounted MGs (cod2-protocol.md 12.4).
+    #[test]
+    fn cod2_turrets_rest_where_retails_do() {
+        use vcod_common::asset_source::Asset;
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        vcod_cod2::model::register();
+        let bones = vcod_common::model::load_bones(&fs, "weapon_mg42").unwrap();
+        let tag = |n: &str| bones.iter().find(|b| b.name == n).unwrap().pos;
+        for (map, class, want) in [
+            ("mp_toujane", "misc_mg42", [-81.0, -57.0]),
+            ("mp_carentan", "misc_turret", [-69.0, -63.0]),
+        ] {
+            let file = vcod_cod2::map::MapFile::find(&fs, map).unwrap();
+            let loaded = file.load().unwrap();
+            let statics = vcod_common::props::static_models(&fs, &loaded.world.entities);
+            let world = vcod_cod2::collision::collision_world(&loaded.world, loaded.clip, &statics);
+            let mut pitches: Vec<f32> = vcod_common::bsp::entity_blocks(&loaded.world.entities)
+                .filter(|e| e.get("classname") == Some(class))
+                .filter(|e| {
+                    e.get("weaponinfo")
+                        .is_none_or(|w| w == "mg42_bipod_stand_mp")
+                })
+                .map(|e| {
+                    let v = |k: &str| vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap();
+                    super::sweep_rest_pitch(
+                        &world,
+                        v("origin"),
+                        v("angles"),
+                        tag("tag_aim"),
+                        tag("tag_butt"),
+                    )
+                })
+                .collect();
+            pitches.sort_by(f32::total_cmp);
+            // A spot is entered once per game type, and two guns of mp_toujane rest alike.
+            pitches.dedup();
+            assert_eq!(pitches, want, "{map}");
+        }
+    }
+
     /// `G_CallSpawn`'s fourth case (object model doc 7): `_spawnlogic.gsc` looks for
     /// `mp_deathmatch_spawn`.
     #[test]
@@ -1241,18 +1283,7 @@ mod tests {
             &[([-8.0, -8.0, 0.0], [8.0, 8.0, 64.0])],
         );
         let (mut vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(collision)));
         vm.with_cx(|cx| super::spawn_entities_from_string(&mut host, cx, lump))
             .unwrap();
         let collision = &host.world.as_ref().unwrap().collision;

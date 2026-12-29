@@ -125,7 +125,7 @@ impl CollisionWorld {
             eat(out, p.origin);
             p.axis.iter().for_each(|&a| eat(out, a));
         }
-        let mut out = vec![u32::from(self.arith.get())];
+        let mut out = vec![self.arith() as u32];
         for (m, p) in self.poses.read().iter() {
             out.push(*m as u32);
             pose(&mut out, p);

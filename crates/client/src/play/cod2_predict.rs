@@ -542,8 +542,7 @@ mod tests {
     /// On the default dvars the jump is corrected.
     #[test]
     fn a_jump_is_predicted_with_the_servers_dvars() {
-        let world = vcod_common::collision::test_world(&[]);
-        world.set_arith(vcod_common::patch::Arith::Stored);
+        let world = vcod_common::collision::test_world(&[]).under(Arith::Stored);
         let play = |mut p: Cod2Predictor| {
             let mut rules = Rules::default();
             assert!(rules.set("jump_height", 100.0) && rules.set("jump_slowdownEnable", 0.0));
@@ -595,8 +594,7 @@ mod tests {
 
     #[test]
     fn a_history_gap_is_replayed_by_the_oldest_cmd() {
-        let world = vcod_common::collision::test_world(&[]);
-        world.set_arith(vcod_common::patch::Arith::Stored);
+        let world = vcod_common::collision::test_world(&[]).under(Arith::Stored);
         let ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0, 1000);
         let snap = ps.to_wire(&PlayerState2::default());
         let run = |oldest: i32, step: usize| {
@@ -763,14 +761,8 @@ mod tests {
         let data = fs.read(&format!("maps/mp/{map}.d3dbsp")).unwrap();
         let b = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
         let w = vcod_cod2::world::game_world(&b);
-        let cw = vcod_cod2::map::collision_world(
-            &b,
-            &w,
-            &vcod_common::collision::StaticModels::default(),
-        )
-        .unwrap();
-        cw.set_arith(Arith::Stored);
-        cw
+        vcod_cod2::map::collision_world(&b, &w, &vcod_common::collision::StaticModels::default())
+            .unwrap()
     }
 
     fn fixtures(sub: &str) -> String {
@@ -1140,8 +1132,8 @@ mod tests {
         let world = vcod_common::collision::submodel_test_world(
             "",
             &[([-64.0, -64.0, 0.0], [64.0, 64.0, 16.0])],
-        );
-        world.set_arith(Arith::Stored);
+        )
+        .under(Arith::Stored);
         for (speed, spin) in [
             (Vec3::X * 100.0, 90.0),
             (Vec3::Z * 24.0, 0.0),

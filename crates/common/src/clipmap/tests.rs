@@ -1,6 +1,7 @@
 //! A one-leaf clip map: a box brush and a floor triangle beside it.
 
 use super::*;
+use crate::contents::cod2::MASK_SHOT;
 
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 const PLAYER_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);

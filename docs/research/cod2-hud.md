@@ -880,7 +880,11 @@ VERIFIED (0x1dd3fe).
 What reads which view. VERIFIED (the operands):
 
 - The copy: the gun's place (`CG_AddViewWeapon`, 0x1da2f8). So the turn leaves
-  the gun where it was in the world, and it moves on the screen against it.
+  the gun where it was in the world, and it moves on the screen against it. It
+  moves so against a shellshock's kick too, which turns the refdef's axis after
+  the copy (`CoD2MP_s.exe` 0x4cf680 copies, 0x4d2320 kicks 0x1516614).
+- The angles before the kick on the kicked axis: `CG_CalcCrosshairPosition`,
+  the middle of a scope's overlay. The overlay goes with the gun.
 - The turned refdef: the scene, `SND_SetListener`, the compass and its marks
   (0x1a1bbc, 0x1a1ee0, 0x18f13e), the damage icons (0x1d114a) and kick
   (0x1e3e10), the crosshair names' trace (19.6). The crosshair stays at the
@@ -1199,7 +1203,14 @@ The 2D elements of the stock gametypes (`newHudElem`, `newTeamHudElem`,
   `t * 0.006` (0x326644, a turn a minute) with no `duration`; `t` is the
   ms left (11) or gone (12), at least 0.
 
-vcod draws the clocks and the scale (`hud::cod2elem`).
+- A material or a clock with a label draws the label, then its picture to the
+  label's right. The placement takes both widths. The step to the right adds
+  the label's width in grid units to the placed x, which is window pixels
+  (`CoD2MP_s.exe` 0x4dde46..0x4dde54, the width from `UI_TextWidth`), so the
+  picture overlaps the label on a window above 640x480.
+
+vcod draws the clocks, the scale and the label (`hud::cod2elem`), the label's
+width scaled as its glyphs are, so the two do not overlap.
 
 ### 19.6 Crosshair names (`CG_DrawCrosshairNames`, 0x1cddb4)
 

@@ -95,7 +95,8 @@ fn game(
     if let Ok(level) = std::env::var("SKILL") {
         sv.set_cvar("vc_bot_skill", &level);
     }
-    let mut world = vcod_server::world::World::from_bsp(bsp, Some(&**fs));
+    let mut world =
+        vcod_server::world::World::try_from_bsp(bsp, Some(&**fs), sv.protocol()).unwrap();
     world
         .collision
         .set_source(fs.map_checksum(&map).unwrap_or(0));

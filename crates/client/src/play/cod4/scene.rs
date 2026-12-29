@@ -798,7 +798,7 @@ pub fn crosshair_scan(
         Vec3::ZERO,
         Vec3::ZERO,
         own,
-        0x280_3001,
+        vcod_common::contents::cod4::MASK_CROSSHAIR,
     );
     if t.entity_num >= 64 {
         return None;

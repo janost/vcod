@@ -1,8 +1,8 @@
 //! CoD4 1.7's client ragdoll: the defs `ragdoll.cfg` builds (`iw_00.iwd`,
 //! exec'd at start up), the `ragdoll_*` dvars' 1.7 defaults, and the
 //! corpses' bodies, ODE capsules and joints in world 2 stepped against
-//! the clip map as iw3mp.exe steps them ([`pool`]; docs/research/
-//! cod4-player-anims.md 10, 10.7).
+//! the clip map as iw3mp.exe steps them ([`pool`];
+//! docs/research/cod4-player-anims.md 10, 10.7).
 
 use glam::Vec3;
 use vcod_common::fguard;

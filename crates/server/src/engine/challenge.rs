@@ -301,7 +301,7 @@ mod tests {
         let (i, _) = t.connect(addr(1, 5), 7, 10).unwrap();
         assert_eq!(t.guid(i), "ab".repeat(16));
         // A flood of distinct senders holds no more than the table's slots.
-        for n in 0..100_000u32 {
+        for n in 0..2 * MAX_CHALLENGES as u32 {
             let from = SocketAddr::from((n.to_be_bytes(), 1));
             t.issue(from, n as i32, || 1);
             t.keep_guid(from, &hex_guid(&"a".repeat(1000)));

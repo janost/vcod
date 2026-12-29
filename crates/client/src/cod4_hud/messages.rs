@@ -176,9 +176,9 @@ pub(super) fn draw_say(
     let (x, _) = sp.axis(0, pos[0], 0.0, 1);
     let (y, _) = sp.axis(1, pos[1] + 24.0, th, 1);
     let k = sp.virtual_to_real[1];
-    let w = font::layout(f, &label, x, y, px * k, [1.0; 4], out);
+    let w = text(f, &label, x, y, px * k, [1.0; 4], out);
     let shown = field.shown(|t| font::measure(f, t, px));
-    font::layout(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
+    text(f, &format!("{shown}_"), x + w, y, px * k, [1.0; 4], out);
 }
 
 impl Cod4Hud {
@@ -421,7 +421,7 @@ mod tests {
         }
         let mut last = 0;
         let (mut hud, s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let size = (1280.0, 960.0);
         let without = hud.build(&s, size, last, None, &shell).len();
         let id = crate::play::cod4::info_value(hud.configstring(&s, 1).as_bytes(), "sv_serverid")
@@ -443,15 +443,23 @@ mod tests {
     fn kill_capture_prints_one_kill_line_and_the_victims_centre_print() {
         let mut most = 0;
         let mut textures = std::collections::BTreeSet::new();
+        let mut dead_maps = Vec::new();
         let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, now| {
+            let dead = (s.client().snapshots.last()).is_some_and(|x| {
+                x.ps.word(vcod_cod4::ps_word!("pm_type")) >= vcod_cod4::net::flags::PM_DEAD
+            });
             let q = hud.build(
                 s,
                 (1280.0, 960.0),
                 now,
                 Some((glam::Vec3::ZERO, 90.0)),
-                &Shell::new(),
+                &Shell::cod4(),
             );
             most = most.max(q.len());
+            if dead {
+                let map = |q: &HudQuad| *q.texture == *"images/compass_map_mp_crash.iwi";
+                dead_maps.push(q.iter().any(map));
+            }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
         // `^8` and `^9`'s colours off the configstring mirror (cod4-hud.md 3).
@@ -486,6 +494,8 @@ mod tests {
             assert!(textures.contains("images/gamefonts_pc.iwi"), "{textures:?}");
             assert!(textures.iter().any(|t| t.contains("m16a4")), "{textures:?}");
             assert!(most > 100, "{most} quads");
+            // cod4-hud.md 6: dead on the ground, before the killcam follows the killer.
+            assert!(dead_maps.contains(&true), "{} dead frames", dead_maps.len());
             assert!(
                 textures.contains("images/compass_map_mp_crash.iwi"),
                 "{textures:?}"
@@ -499,7 +509,7 @@ mod tests {
         let (mut frames, mut drawn, mut outside) = (0, 0, 0);
         let mut timers = std::collections::BTreeSet::new();
         let mut images = None;
-        let shell = Shell::new();
+        let shell = Shell::cod4();
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
@@ -556,7 +566,7 @@ mod tests {
     fn kill_capture_draws_the_obituary_line_and_centre_print() {
         let (mut icon, mut centre) = (Vec::new(), Vec::new());
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
-            let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::new());
+            let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::cod4());
             // `hud_icon_m16a4_grenade`'s image.
             if q.iter().any(|q| *q.texture == *"images/hud_m16a4_m203.iwi") {
                 icon.push(now);
@@ -630,7 +640,7 @@ mod tests {
     fn spectator_capture_carries_the_walkers_chat_line() {
         // The line on the frame it came, under `cvars`.
         let shown = |cvars: &str| {
-            let mut shell = Shell::new();
+            let mut shell = Shell::cod4();
             shell.execute(cvars);
             let mut hud = Cod4Hud::default();
             hud.read_cvars(&shell);
@@ -668,8 +678,7 @@ mod tests {
         });
         let size = (1280.0, 960.0);
         let mut run = |systeminfo: &str, scores: bool| {
-            let mut shell = Shell::of(vcod_common::game::Game::Cod4);
-            shell.register_cod4_options();
+            let mut shell = Shell::cod4();
             shell.apply_systeminfo(systeminfo);
             hud.read_cvars(&shell);
             hud.show_scores = scores;

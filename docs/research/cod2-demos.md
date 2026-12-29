@@ -125,8 +125,13 @@ snapshot (VERIFIED, the compare on +0x40190 before
 `CL_ParseSnapshot` (Mac 0x1d5cb2) clears it on a frame whose delta byte
 is 0 (VERIFIED, the store of 0 in the `deltaNum < 1` arm). The write
 follows the parse, so the first message after the gamestate record is
-that full frame's. vcod: `Recording::waiting`, read by
+that full frame's. vcod: `Recording::wait`, read by
 `Client::can_delta`.
+
+A full frame the server built before it read the request ends the wait
+too, and the next one can delta from a frame ahead of the file's first
+(cod4-demos.md 4 has the case). vcod waits again there (`DemoWait`);
+retail does not (INFERRED from the store above).
 
 ## 5. Playback
 
@@ -194,6 +199,13 @@ retail's committed demo's spectator, standing with `viewHeightCurrent`
 0, 8 over the plain lerped eye (`a_demo_eye_is_the_first_person_arms`).
 VERIFIED (the test). `Cod2Session::recoil_frame` takes no step in a
 demo.
+
+So the recorder's view and gun also get `BG_CalculateViewAngles`, the bob, the
+sway, the idle drift and the kicks, all off the lerped playerstate: nothing on
+the way asks for `cg` +8, and the demo needs no more than the server's
+messages. VERIFIED: the retail client, held in a demo vcod recorded of a run
+with a hit, draws them. vcod: `Cod2Session::lerped_body`, the same path as a
+followed player's.
 
 `CL_SystemInfoChanged` (Mac 0x1d535a) reads `sv_serverid` and returns
 while a demo plays: no cheat state, no `sv_iwds`, no `fs_game` (VERIFIED,
