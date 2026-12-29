@@ -2079,8 +2079,8 @@ vcod: every CoD1 body the client draws, on 1.1, 1.5 and UO, is posed with
 its records under `Arith::Msvc` (`PoseInputs::arith`,
 `Arith::for_client()`): `skeleton::sample_records` stores the frame and the
 scale and keeps the fraction, and the walk takes the clients' nested sum and
-kept root. Its locals are rebuilt off 1.1d's build
-(`PoseBuffer::locals_from_kept`), so the drawn bones are the clients' sum,
+kept root. Its locals are built off 1.1d's build
+(`playerpose::pose_player_engine`), so the drawn bones are the clients' sum,
 not the slerped clips' blend. VERIFIED, vcod measurement,
 `skeleton::tests::the_clients_sampler_sums_as_the_msvc_records`: all 200
 cases to the bit; 1.1d's kept rule parts on 87 in the last bit, 1.5b's
