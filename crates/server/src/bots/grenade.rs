@@ -913,6 +913,10 @@ mod tests {
         for (what, ticks) in [
             ("no frag", wait(false, Stage::Wander, true)),
             ("a switch to it", wait(false, Stage::ToGrenade, true)),
+            (
+                "the switch back",
+                wait(false, Stage::BackToRifle { weapon: 10 }, true),
+            ),
         ] {
             assert_eq!(ticks, RESPAWN_DELAY, "{what}");
         }
