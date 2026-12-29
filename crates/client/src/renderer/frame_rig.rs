@@ -1,4 +1,4 @@
-//! What the headless render checks and the CoD2 profiles share: a headless
+//! What the headless render checks share: a headless
 //! `Renderer` at the checks' size and the frames drawn through it.
 
 use vcod_common::asset_source::AssetSource;

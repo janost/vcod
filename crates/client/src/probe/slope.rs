@@ -1,7 +1,7 @@
 //! `--save-slope`: every cmd and snapshot of a scripted walk, for `moves_ab.rs` and `predict_ab.rs`.
 
 use super::fixture::{
-    PLAYERSTATE_FIXTURE_DIR, cmd_fields, serverinfo_key, tagged_name, write_fixture_file,
+    PLAYERSTATE_FIXTURE_DIR, Save, cmd_fields, serverinfo_key, tagged_name, write_fixture_file,
 };
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
@@ -23,7 +23,7 @@ pub(super) struct SlopeCapture {
 }
 
 impl SlopeCapture {
-    fn recording(&self) -> bool {
+    pub(super) fn recording(&self) -> bool {
         !self.snaps.is_empty()
     }
 
@@ -211,8 +211,7 @@ pub(super) fn write_slope_fixture(
     cmd_ms: u64,
     walk: SlopeWalk,
     protocol: &net::protocol::Cod1Wire,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let key = |k: &str| serverinfo_key(configstrings, k);
     let map = key("mapname");
@@ -292,9 +291,9 @@ pub(super) fn write_slope_fixture(
     }
     let path = write_fixture_file(
         &PLAYERSTATE_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}-slope-{cmd_ms}ms"), tag),
+        &tagged_name(&format!("{map}-{gametype}-slope-{cmd_ms}ms"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!(
         "slope: {} cmds, {} snapshots -> {path}",

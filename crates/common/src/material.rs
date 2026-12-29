@@ -303,6 +303,10 @@ pub enum PolygonOffset {
     Single,
     Double,
     Const,
+    /// CoD2's and CoD4's 1 and 2: `r_polygonOffsetBias` is a share of the whole depth range, not
+    /// the depth buffer's units (cod2-materials.md 3.1).
+    Range,
+    RangeDouble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

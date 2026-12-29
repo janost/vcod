@@ -7,6 +7,4 @@ pub mod cod2_soak;
 pub mod cod4_load;
 pub mod cod4_sweep;
 
-pub use crate::renderer::cod2_profile::{
-    cod2_cell_walks_draw_alike, cod2_cull_profile, cod2_load_profile,
-};
+pub use crate::renderer::cod2_profile::cod2_load_profile;
