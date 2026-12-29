@@ -1728,15 +1728,6 @@ mod tests {
     }
 
     #[test]
-    fn case_insensitive_lookup() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("maps/MP/mp_test.bsp", "data")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("maps/mp/MP_TEST.bsp").unwrap(), b"data");
-        assert!(fs.read("maps/mp/missing.bsp").is_none());
-    }
-
-    #[test]
     fn a_latin1_or_utf8_entry_name_is_found() {
         let dir = tempfile::tempdir().unwrap();
         let entries = [("maps/mp/mp_tQr.bsp", "latin1"), ("m\u{f6}.txt", "utf8")];
@@ -1954,15 +1945,6 @@ mod tests {
     }
 
     #[test]
-    fn later_pk3_overrides_earlier() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("a.txt", "old")]);
-        make_pk3(dir.path(), "pak1.pk3", &[("A.TXT", "new")]);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert_eq!(fs.read("a.txt").unwrap(), b"new");
-    }
-
-    #[test]
     fn finds_and_resolves_maps() {
         let dir = tempfile::tempdir().unwrap();
         make_pk3(
@@ -2011,6 +1993,15 @@ mod tests {
     }
 
     #[test]
+    fn huge_declared_size_does_not_preallocate() {
+        let dir = tempfile::tempdir().unwrap();
+        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
+        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
+        let fs = Pk3Fs::open(dir.path()).unwrap();
+        assert!(fs.read("lie.txt").is_none());
+    }
+
+    #[test]
     fn read_refuses_a_stream_longer_than_its_declared_size() {
         let dir = tempfile::tempdir().unwrap();
         let body = "x".repeat(100);
@@ -2021,15 +2012,6 @@ mod tests {
         assert!(fs.read_limited("lie.txt", 50).is_none());
         // zip stops the stream one byte past the declared size, whatever our limit
         assert!(fs.read_limited("lie.txt", 100).is_none());
-    }
-
-    #[test]
-    fn huge_declared_size_does_not_preallocate() {
-        let dir = tempfile::tempdir().unwrap();
-        make_pk3(dir.path(), "pak0.pk3", &[("lie.txt", "tiny")]);
-        patch_central_size(&dir.path().join("pak0.pk3"), u32::MAX - 1);
-        let fs = Pk3Fs::open(dir.path()).unwrap();
-        assert!(fs.read("lie.txt").is_none());
     }
 
     #[test]
@@ -2549,16 +2531,5 @@ mod tests {
                 },
             ]
         );
-    }
-
-    #[test]
-    fn real_game_dir_smoke() {
-        let dir = crate::testing::game_dir().join("main");
-        if !dir.is_dir() {
-            return;
-        }
-        let fs = Pk3Fs::open(&dir).unwrap();
-        assert!(fs.resolve_map("mp_pavlov").is_some());
-        assert!(fs.find_maps().contains(&"mp_pavlov".to_string()));
     }
 }

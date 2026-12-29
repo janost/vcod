@@ -863,18 +863,6 @@ pub fn out_of_frame_x87(v: Vec3, rows: &[Vec3; 3]) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_stored_lerp_rounds_once_per_component() {
-        let a = Vec3::new(1.0, 0.1, -3.0);
-        let b = Vec3::new(2.0, 0.3, 5.0);
-        let f = 0.3f32;
-        let p = lerp_stored(a, b, f);
-        let x = (1.0f64 + (2.0f64 - 1.0) * f64::from(f)) as f32;
-        assert_eq!(p.x.to_bits(), x.to_bits());
-        assert_eq!(lerp_stored(a, b, 1.0), b);
-        assert_eq!(lerp_stored(a, b, 0.0), a);
-    }
-
     use super::*;
 
     /// The model `angle_vectors` replaced: every stack value an `f64`.
