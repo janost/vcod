@@ -329,8 +329,7 @@ impl EntSkin {
 /// texels serve as detail too: detail.rgb - 0.5 adds nothing.
 const DEFAULT_MAPS: [Handle; 3] = [FLAT_NORMAL, BLACK, FLAT_NORMAL];
 
-/// Blend pair, depth write, depth test and whether a world entity's draw culls
-/// back faces.
+/// Blend pair, depth write, depth test and whether the draw culls back faces.
 pub(crate) type EntPipelineKey = (Option<(BlendFactor, BlendFactor)>, bool, DepthFunc, bool);
 
 /// Stage `i` of `sh`'s pipeline key, as [`EntityMaterials::skin`] builds
@@ -344,11 +343,6 @@ pub(crate) fn stage_key(sh: &Material, i: usize) -> EntPipelineKey {
         st.depth_func,
         entity_cull(sh),
     )
-}
-
-/// Keys that differ only in the cull bit, which only the world pass reads.
-fn cull_twins(a: &EntPipelineKey, b: &EntPipelineKey) -> bool {
-    a.0 == b.0 && a.1 == b.1 && a.2 == b.2 && a.3 != b.3
 }
 
 /// Every pipeline key a stock CoD2 xmodel draws with, built with the level's
@@ -507,7 +501,7 @@ impl EntityMaterials {
                     Some(layouts.tables),
                     Some(layouts.view_bones),
                 ],
-                None,
+                Some(back),
             ),
         ];
         let prepass = [
@@ -570,20 +564,9 @@ impl EntityMaterials {
             return i;
         }
         let world = self.build_pipeline(device, EntPass::World, &key);
-        let view = self
-            .twin_view(&key)
-            .unwrap_or_else(|| self.build_pipeline(device, EntPass::View, &key));
+        let view = self.build_pipeline(device, EntPass::View, &key);
         self.pipelines.push((key, [world, view]));
         self.pipelines.len() - 1
-    }
-
-    /// The view pipeline of `key`'s twin under the other cull bit, built
-    /// already: a view model draws unculled, so the two are one pipeline.
-    fn twin_view(&self, key: &EntPipelineKey) -> Option<wgpu::RenderPipeline> {
-        self.pipelines
-            .iter()
-            .find(|(k, _)| cull_twins(k, key))
-            .map(|(_, [_, view])| view.clone())
     }
 
     /// Each pass builds on its own thread, as a driver that compiles on the
@@ -598,26 +581,14 @@ impl EntityMaterials {
         if fresh.is_empty() {
             return;
         }
-        // A key whose cull twin is built, or comes earlier, takes its view pipeline.
-        let mut jobs = Vec::with_capacity(fresh.len() * 2);
-        for (i, key) in fresh.iter().enumerate() {
-            jobs.push((i, EntPass::World));
-            let twin = |k: &EntPipelineKey| cull_twins(k, key);
-            if !self.pipelines.iter().any(|(k, _)| twin(k)) && !fresh[..i].iter().any(twin) {
-                jobs.push((i, EntPass::View));
-            }
-        }
         let (shaders, target) = (&self.passes, self.target);
-        let built = crate::renderer::par_build(jobs.len(), |j| {
-            let (i, pass) = jobs[j];
-            ent_pipeline(device, shaders, target, pass, &fresh[i], true)
-        });
-        let mut pairs: Vec<[Option<wgpu::RenderPipeline>; 2]> = vec![[None, None]; fresh.len()];
-        for (&(i, pass), pipeline) in jobs.iter().zip(built) {
-            pairs[i][pass as usize] = Some(pipeline);
-        }
-        for (key, [world, view]) in fresh.into_iter().zip(pairs) {
-            let (Some(world), Some(view)) = (world, view.or_else(|| self.twin_view(&key))) else {
+        let mut built = crate::renderer::par_build(fresh.len() * 2, |j| {
+            let pass = [EntPass::World, EntPass::View][j % 2];
+            ent_pipeline(device, shaders, target, pass, &fresh[j / 2], true)
+        })
+        .into_iter();
+        for key in fresh {
+            let (Some(world), Some(view)) = (built.next(), built.next()) else {
                 unreachable!("par_build returns one pipeline a job");
             };
             self.pipelines.push((key, [world, view]));

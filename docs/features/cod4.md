@@ -98,6 +98,9 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   The mouse stays on the view and the movement keys keep working.
 - `openscriptmenu <menu> <response>` answers a script menu off a key, the
   way mods open their own menus (`bind p openscriptmenu -1 <response>`).
+  A server may put such a key there itself, but only one you have nothing
+  bound to, only until you leave, and never in your config. No other `bind`
+  of a server's runs.
 - Controls rebinds a row on a click and the next key, saved to
   `vcod_mp.cfg`. Options sets sensitivity, invert, free look, smoothing,
   `r_gamma`, `sm_enable`, `cg_marks`, volume, downloads, name, video mode,

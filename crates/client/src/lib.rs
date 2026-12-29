@@ -618,7 +618,8 @@ impl ViewTail<'_> {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
         };
-        r.set_fx_quads(fs, quads, time);
+        let shader_time = session.demo_time().unwrap_or(time);
+        r.set_fx_quads(fs, quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = match draw_fx {
             true => fx.clouds(cam.pos, cam_right, cam_up, time),
@@ -660,7 +661,7 @@ impl ViewTail<'_> {
                 eye: cam.pos,
                 fwd: cam_forward,
                 up: Vec3::Z,
-                time,
+                time: shader_time,
                 fov_x: world_fov,
                 cull,
                 hud_lines: Vec::new(),
@@ -3152,8 +3153,18 @@ impl App {
         if pressed {
             self.keys_down.push(key.to_string());
         }
-        let effects = self.shell.key_event(key, pressed);
+        let servers = self.server_key(key).filter(|_| pressed);
+        let mut effects = self.shell.key_event(key, pressed);
+        effects.extend(servers);
         self.apply(event_loop, effects);
+    }
+
+    /// What a CoD4 server put on `key`, while the player has nothing on it and types nowhere.
+    fn server_key(&self, key: &str) -> Option<console::shell::Effect> {
+        if self.shell.is_bound(key) || self.typing() {
+            return None;
+        }
+        self.session.server_key(key)
     }
 
     /// `IN_CenterView` (CoDMP.exe 0x40ab60, Mac 0x1875f0, iw3mp.exe
@@ -3434,6 +3445,8 @@ impl App {
                     self.session.set_userinfo(&self.shell.userinfo());
                 }
                 Effect::SaveConfig => self.config.mark(),
+                // Only a CoD4 session keeps keys of a server's.
+                Effect::Rebound(_) => {}
                 Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
                 Effect::Then(rest) => {

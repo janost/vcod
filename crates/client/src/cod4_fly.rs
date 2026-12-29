@@ -397,6 +397,7 @@ fn walk_level(
         sound,
         mod_zone,
     };
+    m.resolve_static_models(&zones.by_priority())?;
     // stub technique sets' keys for 1.7's material order (cod4-world.md 12)
     m.resolve_material_orders(&zones.by_priority());
     Ok((install, m, zones))
@@ -496,7 +497,7 @@ fn build_level(
     // the static models' light grid samples trace through the clip map
     let clip = match &level.world {
         Some(w) => Some(w.clip.clone()),
-        None => vcod_cod4::collision::ClipMap::from_assets(&zones.map)
+        None => vcod_cod4::collision::ClipMap::from_zones(&zones.map, &zones.by_priority())
             .inspect_err(|e| log::warn!("cod4: clip map: {e:#}, grid corners untraced"))
             .ok()
             .map(Arc::new),
@@ -1125,7 +1126,7 @@ fn entity_models(
             if models.contains_key(&g.key) {
                 continue;
             }
-            let Some((a, x)) = whole_xmodel(zones, &g.model) else {
+            let Some((a, x)) = vcod_cod4::map::whole_xmodel(zones, &g.model) else {
                 log::debug!("cod4: no zone holds xmodel {}", g.model);
                 continue;
             };
@@ -1219,14 +1220,6 @@ fn decode_clip(zones: &[&Assets], clips: &mut Clips, n: &str) -> Option<Clip> {
         .clone()
 }
 
-/// The first of `zones` holding xmodel `name` whole, not as a stub.
-fn whole_xmodel<'a>(zones: &[&'a Assets], name: &str) -> Option<(&'a Assets, &'a XModel)> {
-    zones.iter().find_map(|a| {
-        let x = a.xmodels.iter().find(|x| x.name == name)?;
-        Some((*a, x))
-    })
-}
-
 /// Each differing material's map name, slot 0's then the camo's. `None` unless both models are
 /// whole and the same but for materials, or when one of `base`'s would take two names.
 fn camo_swap(
@@ -1235,8 +1228,8 @@ fn camo_swap(
     base: &str,
     camo: &str,
 ) -> Option<Vec<(String, String)>> {
-    let (ab, xb) = whole_xmodel(zones, base)?;
-    let (ac, xc) = whole_xmodel(zones, camo)?;
+    let (ab, xb) = vcod_cod4::map::whole_xmodel(zones, base)?;
+    let (ac, xc) = vcod_cod4::map::whole_xmodel(zones, camo)?;
     let bones = |a: &Assets, x: &XModel| -> Vec<String> {
         let s = |n: &u16| vcod_cod4::anim::script_string(a, *n).to_string();
         x.bone_names.iter().map(s).collect()
@@ -1534,6 +1527,19 @@ mod tests {
             assert!(
                 m.hud.is_some() && m.level.world.is_some() && m.level.bodies.is_some(),
                 "{map}"
+            );
+            // backlot's, bloc's and overgrown's bricks are common_mp's
+            let at = |o: [f32; 3]| o.map(f32::to_bits);
+            let drawn: std::collections::HashSet<_> =
+                m.bsp.static_lods.iter().map(|l| at(l.origin)).collect();
+            let clip = &m.level.world.as_ref().unwrap().clip;
+            let unseen = |c: &&vcod_cod4::collision::StaticModel| {
+                c.contents != 0 && !drawn.contains(&at(c.origin.into()))
+            };
+            let unseen = clip.static_models.iter().filter(unseen).count();
+            assert_eq!(
+                unseen, 0,
+                "{map}: models that stop rounds and are not drawn"
             );
         }
     }

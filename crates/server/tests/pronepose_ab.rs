@@ -124,16 +124,6 @@ fn ours(
     (sv.script_log().to_vec(), body, dir)
 }
 
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim()
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(", ")
-        .map(|x| x.parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
-}
-
 /// The settled origin, and each frame's bones as (tag, offset off that
 /// frame's origin), in order.
 #[allow(clippy::type_complexity)]
@@ -143,13 +133,13 @@ fn pose(lines: &[String]) -> ([f32; 3], Vec<Vec<(String, [f32; 3])>>) {
     for l in lines.iter().map(|l| l.trim()) {
         if let Some(rest) = l.strip_prefix("PROBE body ") {
             let (_, v) = rest.split_once(" (").unwrap();
-            origin = Some(vec3(v));
+            origin = Some(common::vec3(v));
             frames.push(Vec::new());
         } else if let Some(rest) = l.strip_prefix("PROBE bone ") {
             // `<time> <client> <tag with spaces> <origin>`
             let (head, v) = rest.split_once(" (").unwrap();
             let tag = head.splitn(3, ' ').nth(2).unwrap().to_string();
-            let (o, b) = (origin.unwrap(), vec3(v));
+            let (o, b) = (origin.unwrap(), common::vec3(v));
             frames
                 .last_mut()
                 .unwrap()
