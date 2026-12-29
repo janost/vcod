@@ -147,6 +147,17 @@ the same path CoD2's `Particle::IntegrateVelocity` gives (cod2-efx.md
 2.3). Gravity pulls `0.5 * gravity * 800 * t^2` down
 (FX_NextElementPosition; INFERRED).
 
+The local graph runs in the frame of the element's run bits (9.1): 0x4a5f30
+sums the velocity times the frame's three axes (0x4a6048..0x4a60eb) under flag
+0x1000000, and adds the world graph's as it stands under 0x2000000. VERIFIED
+(the instructions). So under run bits 0xc0 an element flies along its own spawn
+offset, outward: 145 moving elements in 61 effects of the multiplayer zones,
+the sparks of every grenade among them, and under run bits 0 along the world's
+axes (23 elements). VERIFIED (the zones). vcod sent both along the effect's
+axis, so a blast's sparks rose as one column. Now: `Emitter::cod4_frame`, the
+axis of `cod2::Live`. Test:
+`cod4_fx::tests::a_grenades_sparks_fly_outward_from_the_floor_and_from_a_wall`.
+
 ## 4. The visual graph and atlas
 
 A visual sample is a base and an amplitude `FxElemVisualState`: colour
@@ -348,6 +359,18 @@ does the same, so the explode plays.
   the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
   draw state at +0x10 (0x4992a8). The element's angles are not read, its
   rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
+- **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
+  two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
+  cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
+  - B`, `A - B`, `A + B` at (s0, t1), (s0, t0), (s1, t0), (s1, t1)
+  (0x497318..0x497670), s in the high half. The billboard hands it the view's
+  right and up (0x497b80), the tail the side and its direction (0x497e60). So the
+  image's top row is a sprite's upper edge and a tail's head, as on CoD1 and CoD2
+  (`efx-grammar.md` R5). vcod had missed the `fchs` and drew every CoD4 sprite and
+  tail upside down: the splash of `explosions/grenadeexp_dirt_1` (element 11,
+  `gfx_dirt_splash_inside`, no rotation, yellow in its first 100 ms) stood as a
+  yellow net over the fireball. In retail its root is on the ground behind the
+  fire. VERIFIED (four retail plays of one demo).
 - **Sizes are radii.** VERIFIED (the instructions). The draw state's
   visual (0x496ad0) is the lerp of the samples' `size[0]` (+0xc, +0x24,
   +0x3c, +0x54) at the draw's +0x78, with no factor; `size[1]` takes its

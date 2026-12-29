@@ -408,7 +408,7 @@ with `w = ent[0x7c]` (the current `size`). So:
 - its width is `2 * size`, as for a sprite.
 - A is the refEntity's origin, the head, and B its oldorigin (0x511332, 0x51132e). So the image's top row (t 0) lies at the head and its columns run across: `gfx/impact/sparktrail.tga` holds a spark that points up.
 
-A sprite's corners: VERIFIED (the decompilation), 0x50fe20 puts st (0, 0) at `origin + left + up`, (1, 0) at `-left + up`, (1, 1) at `-left - up` and (0, 1) at `left - up`, so the image stands upright on the view's axes, then turned by `rotation`. CoD2 is the same: VERIFIED (the decompilation, Mac), `RB_AddQuadStamp` 0xfe330 and `RB_AddLine` 0xfee96. CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0) gives the lower v to the corner down the up axis and to a tail's far end, so its images stand on their heads (VERIFIED (the instructions), 0x497318..0x497520 with the axes 0x497b80 hands it).
+A sprite's corners: VERIFIED (the decompilation), 0x50fe20 puts st (0, 0) at `origin + left + up`, (1, 0) at `-left + up`, (1, 1) at `-left - up` and (0, 1) at `left - up`, so the image stands upright on the view's axes, then turned by `rotation`. CoD2 is the same: VERIFIED (the decompilation, Mac), `RB_AddQuadStamp` 0xfe330 and `RB_AddLine` 0xfee96. So is CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0; cod4-effects.md 9).
 
 A `Line` spans its two ends through the same pair: VERIFIED (the decompilation), the spawner (0x494050, type 2) puts `origin` into the instance's origin and `origin2` into its other end (+0x13c), and 0x511250 draws it, so the image's top row lies at `origin`. `origin2` is measured from the play's point on the element's axes, not from `origin`; it takes no `velocity`. Under `axisFromSphere` those axes are the spread's: `MakeNormalVectors` of the direction on a sphere, on a cylinder the direction `d`, `z x d` and `d x (z x d)`, so the third stays near the world's z. No stock 1.1, UO or CoD2 file sets `org2fromTrace`, `org2isOffset` or `cheapOrg2Calc`.
 
@@ -416,7 +416,7 @@ An `OrientedParticle` lies flat across the element's axis[0], the play's directi
 
 CoD2 does both alike: VERIFIED (the decompilation, Mac), `FX_AddLine` 0x5ae00, `FX_AddOrientedParticle` 0x5b6fc, `RB_TessEntity` 0xff3cc cases 8 and 7.
 
-vcod: `fx::sim::push_quads` and `Lay`, `Emitter::cod4` for CoD4.
+vcod: `fx::sim::push_quads` and `Lay`.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 
