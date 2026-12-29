@@ -27,11 +27,11 @@ struct Cod4SpotTile {
 };
 @group(0) @binding(18) var t_cod4_sun: texture_depth_2d;
 @group(0) @binding(19) var<uniform> cod4_sun: Cod4SunShadow;
-// shadowmapSamplerSun's point filter and clamp, the compare in the sampler
+// both maps' linear filter and clamp, the compare in the sampler
 @group(0) @binding(20) var s_cod4_sun: sampler_comparison;
 
-// Retail's four point taps, averaged, each lit when its stored depth is at or past `z`. The
-// partitions are the left 1024 of the 1536 wide atlas, so x scales by 2/3.
+// Retail's four taps, averaged, each lit where the stored depth is at or past `z`. The partitions
+// are the left 1024 of the 1536 wide atlas, so x scales by 2/3.
 fn cod4_sun_pcf(at: vec2<f32>, z: f32) -> f32 {
     let uv = at * vec2<f32>(2.0 / 3.0, 1.0);
     let d = vec4<f32>(
@@ -73,7 +73,7 @@ fn cod4_sun_visibility(world_pos: vec3<f32>, baked: f32) -> f32 {
     return cod4_sun_shadow(world_pos, baked);
 }
 
-// lm_sm_spot_*_sm3.hlsl and lp_sm_spot_*_sm3.hlsl (cod4-world.md 3.5): four taps moved by
+// lm_hsm_spot_*_sm3.hlsl and lp_hsm_spot_*_sm3.hlsl (cod4-world.md 3.5, 3.6.2): four taps moved by
 // spotShadowmapPixelAdjust, lerped from `baked` by the fade.
 fn cod4_spot_shadow(world_pos: vec3<f32>, light_pos: vec3<f32>, baked: f32) -> f32 {
     for (var k = 0; k < 4; k++) {
@@ -87,16 +87,15 @@ fn cod4_spot_shadow(world_pos: vec3<f32>, light_pos: vec3<f32>, baked: f32) -> f
         }
         let at = s.xy / s.w;
         let z = s.z * sp.origin.w;
-        // the lookup and the taps in retail's 512 x 2048 spot map, the
-        // atlas's column from x 1024; each tap kept to the light's tile
-        let size = vec2<f32>(512.0, 2048.0);
-        let top = i32(sp.on.z) * 512;
+        // retail's 512 x 2048 spot map is the atlas's column from x 1024; each tap's four texels
+        // stay in the light's tile
+        let top = sp.on.z * 512.0;
         let a = cod4_sun.spot_adjust;
         var taps = array<vec2<f32>, 4>(a.xy, -a.xy, a.zw, -a.zw);
         var lit = 0.0;
         for (var i = 0; i < 4; i++) {
-            let t = clamp(vec2<i32>(floor((at + taps[i]) * size)), vec2<i32>(0, top), vec2<i32>(511, top + 511));
-            lit += select(0.0, 1.0, textureLoad(t_cod4_sun, t + vec2<i32>(1024, 0), 0) >= z);
+            let t = clamp((at + taps[i]) * vec2<f32>(512.0, 2048.0), vec2<f32>(0.5, top + 0.5), vec2<f32>(511.5, top + 511.5));
+            lit += textureSampleCompareLevel(t_cod4_sun, s_cod4_sun, (t + vec2<f32>(1024.0, 0.0)) / vec2<f32>(1536.0, 2048.0), z);
         }
         return mix(baked, lit * 0.25, sp.on.y);
     }

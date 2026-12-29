@@ -91,15 +91,15 @@ pub(crate) fn layout_entries() -> [wgpu::BindGroupLayoutEntry; 3] {
     ]
 }
 
-/// `shadowmapSamplerSun`'s point filter and clamp (cod4-client-perf.md 28): a tap is 1 where the
-/// stored depth is at or past the lookup's.
+/// `shadowmapSamplerSun`'s and `shadowmapSamplerSpot`'s linear filter and clamp (cod4-world.md
+/// 3.6.2): a tap mixes four texels' tests, 1 where the stored depth is at or past the lookup's.
 pub(crate) fn receive_sampler(device: &wgpu::Device) -> wgpu::Sampler {
     device.create_sampler(&wgpu::SamplerDescriptor {
         label: Some("cod4 sun shadow compare"),
         address_mode_u: wgpu::AddressMode::ClampToEdge,
         address_mode_v: wgpu::AddressMode::ClampToEdge,
-        mag_filter: wgpu::FilterMode::Nearest,
-        min_filter: wgpu::FilterMode::Nearest,
+        mag_filter: wgpu::FilterMode::Linear,
+        min_filter: wgpu::FilterMode::Linear,
         compare: Some(wgpu::CompareFunction::LessEqual),
         ..Default::default()
     })
