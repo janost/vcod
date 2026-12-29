@@ -931,7 +931,8 @@ mod tests {
                             cmds.push(r.read_big_string());
                         }
                         SVC_SNAPSHOT => {
-                            flags = Some(ring.parse_into(&mut r, p, num).unwrap().snap_flags);
+                            flags =
+                                Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().snap_flags);
                             break;
                         }
                         _ => break,
@@ -1862,7 +1863,6 @@ mod tests {
             &mut ring,
             t1 + std::time::Duration::from_millis(50),
         );
-        assert!(s2.valid, "snapshots must continue");
         // Anti-vacuous: the burst must actually have been applied.
         let dx = s2.ps.origin(&PROTOCOL_V1)[0] - o1[0];
         assert!(dx > 1.0, "the omitted-angle burst was not applied, dx {dx}");

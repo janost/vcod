@@ -814,7 +814,7 @@ mod tests {
                 while !r.is_overflowed() {
                     match r.read_byte() {
                         SVC_SNAPSHOT => {
-                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().clone());
+                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().clone());
                             break;
                         }
                         // Unacked commands ride every message until acked.

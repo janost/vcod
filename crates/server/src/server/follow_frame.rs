@@ -404,9 +404,16 @@ mod tests {
             for (_, pkt) in self.sv.take_outgoing() {
                 if let Ok(Some(m)) = self.nc.process_in(&pkt, &huff) {
                     let mut r = MsgReader::new(&m[4..], &huff);
-                    while !r.is_overflowed() && r.read_byte() == msg::SVC_SERVER_COMMAND {
+                    let mut op = r.read_byte();
+                    while !r.is_overflowed() && op == msg::SVC_SERVER_COMMAND {
                         let seq = r.read_long();
                         out.push(format!("{seq}:{}", r.read_big_string()));
+                        op = r.read_byte();
+                    }
+                    // The next step acks this message, so its frame is a base.
+                    if op == SVC_SNAPSHOT {
+                        let num = self.nc.incoming_sequence;
+                        self.ring.parse_into(&mut r, self.decode, num).unwrap();
                     }
                 }
             }

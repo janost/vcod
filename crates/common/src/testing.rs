@@ -403,7 +403,11 @@ pub fn fixture_frames(
                     commands.push(r.read_big_string());
                 }
                 SVC_SNAPSHOT => {
-                    let snap = ring.parse_into(&mut r, p, message_num).unwrap().clone();
+                    let snap = ring
+                        .parse_into(&mut r, p, message_num)
+                        .unwrap()
+                        .unwrap()
+                        .clone();
                     out.push(Frame {
                         commands: std::mem::take(&mut commands),
                         snapshot: snap,

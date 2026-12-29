@@ -649,7 +649,6 @@ mod tests {
                 ps,
                 entities: Default::default(),
                 clients: BTreeMap::new(),
-                valid: true,
             }
         };
         let mut fall = FallProbe::default();

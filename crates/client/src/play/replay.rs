@@ -280,7 +280,6 @@ fn replay_own_as(
                     ps: s.ps,
                     entities: Default::default(),
                     clients: BTreeMap::new(),
-                    valid: true,
                 });
             }
             SlopeLine::Cmd(c) => {
@@ -685,7 +684,6 @@ fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
             ps: s.ps,
             entities: Default::default(),
             clients: BTreeMap::new(),
-            valid: true,
         };
         let played = tracker.drain_seq(&snap, p).len();
         match prev {
