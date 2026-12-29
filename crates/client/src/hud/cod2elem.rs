@@ -5,9 +5,9 @@
 
 use super::HudQuad;
 use super::font::{self, Slot, UiFonts};
+use super::hudelem::{fade, lerp, tween};
 use std::sync::Arc;
 use vcod_cod2::hudelem::HudElem;
-use vcod_common::fguard;
 
 /// `ScreenPlacement` as `SetScreenScaling` (Mac 0x18eb38) fills it for the
 /// whole window as the safe area and square pixels: the 4:3 column of the
@@ -167,17 +167,6 @@ fn placed(
 /// to its own, both placed whole first (`CG_GetHudElemInfo`, Mac 0x1e047c).
 pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -> [f32; 2] {
     let to = placed(sp, (e.x, e.y), size, e.align_org, e.align_screen);
-    if e.move_time <= 0 {
-        return to;
-    }
-    let t = now.wrapping_sub(e.move_start_time);
-    let frac = if t < 1 {
-        0.0
-    } else if t < e.move_time {
-        t as f32 / e.move_time as f32
-    } else {
-        return to;
-    };
     let from = placed(
         sp,
         (e.from_x, e.from_y),
@@ -185,21 +174,7 @@ pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -
         e.from_align_org,
         e.from_align_screen,
     );
-    [
-        from[0] + (to[0] - from[0]) * frac,
-        from[1] + (to[1] - from[1]) * frac,
-    ]
-}
-
-fn colour(e: &HudElem, now: i32) -> [f32; 4] {
-    let to = e.color.map(|c| f32::from(c) / 255.0);
-    let t = now.wrapping_sub(e.fade_start_time);
-    if e.fade_time <= 0 || t >= e.fade_time {
-        return to;
-    }
-    let frac = fguard::clamp(t.max(0) as f32 / e.fade_time as f32, 0.0, 1.0);
-    let from = e.from_color.map(|c| f32::from(c) / 255.0);
-    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * frac)
+    lerp(from, to, tween(e.move_start_time, e.move_time, now))
 }
 
 /// The UI font and text scale an element's `font` picks: `default` at
@@ -233,14 +208,12 @@ const CLOCK_DEG_PER_MS: f32 = 0.006;
 fn scaled_size(e: &HudElem, now: i32) -> (f32, f32) {
     let scale = font_slot(e).1;
     let text_h = (48.0 * scale) as i32 as f32;
-    let or = |v: i32| if v != 0 { v as f32 } else { text_h };
-    let (mut w, mut h) = (or(e.width), or(e.height));
-    let dt = now.wrapping_sub(e.scale_start_time);
-    if e.scale_time > 0 && dt < e.scale_time {
-        let t = fguard::clamp(dt as f32 * (1.0 / e.scale_time as f32), 0.0, 1.0);
-        w = (w - or(e.from_width)) * t + or(e.from_width);
-        h = (h - or(e.from_height)) * t + or(e.from_height);
-    }
+    let size = |w: i32, h: i32| [w, h].map(|v| if v != 0 { v as f32 } else { text_h });
+    let [w, h] = lerp(
+        size(e.from_width, e.from_height),
+        size(e.width, e.height),
+        tween(e.scale_start_time, e.scale_time, now),
+    );
     (w, h)
 }
 
@@ -263,7 +236,8 @@ pub fn build(
     order.sort_by(|a, b| a.sort.total_cmp(&b.sort));
     let mut out = Vec::new();
     for e in order {
-        let rgba = colour(e, now);
+        let t = tween(e.fade_start_time, e.fade_time, now);
+        let rgba = fade(e.from_color, e.color, t);
         if rgba[3] == 0.0 {
             continue;
         }

@@ -9,7 +9,7 @@ use super::text_height;
 use super::{Cod4Hud, image_of, quad};
 use crate::console::shell::Shell;
 use crate::hud::cod2elem::{self, ScreenPlacement};
-use crate::hud::hudelem::format_g;
+use crate::hud::hudelem::{fade, format_g, lerp, tween};
 use crate::hud::{HudQuad, font};
 use crate::play::cod4::{Cod4Session, client_name};
 
@@ -34,7 +34,8 @@ impl Cod4Hud {
         order.sort_by(|a, b| a.sort.total_cmp(&b.sort));
         let k = sp.virtual_to_real[1];
         for e in order {
-            let rgba = colour(e.color, e.from_color, e.fade_start_time, e.fade_time, now);
+            let t = tween(e.fade_start_time, e.fade_time, now);
+            let rgba = fade(e.from_color, e.color, t);
             if rgba[3] <= 0.0 {
                 continue;
             }
@@ -140,32 +141,11 @@ impl Cod4Hud {
     }
 }
 
-/// How far into a tween `now` is, 0..=1; `None` when there is none or it is over, and the element
-/// shows its end value. `start` and `length` are ms (cod4-hud.md 5).
-fn tween(start: i32, length: i32, now: i32) -> Option<f32> {
-    let into = now - start;
-    (length > 0 && into < length).then(|| (into.max(0) as f32 / length as f32).min(1.0))
-}
-
-/// `from` toward `to` by `frac`, `to` once the tween is over.
-fn tweened<const N: usize>(from: [f32; N], to: [f32; N], frac: Option<f32>) -> [f32; N] {
-    match frac {
-        Some(f) => std::array::from_fn(|i| from[i] + (to[i] - from[i]) * f),
-        None => to,
-    }
-}
-
-/// `fromColor` to `color` over `fadeTime` (cod4-hud.md 5), each byte over 255.
-pub(super) fn colour(to: [u8; 4], from: [u8; 4], start: i32, time: i32, now: i32) -> [f32; 4] {
-    let unit = |c: [u8; 4]| c.map(|b| f32::from(b) / 255.0);
-    tweened(unit(from), unit(to), tween(start, time, now))
-}
-
 /// `fromWidth`, `fromHeight` to `width`, `height` over `scaleTime` (cod4-hud.md 5), in virtual
 /// units.
 pub(super) fn material_size(e: &HudElem, now: i32) -> (f32, f32) {
     let size = |w: i32, h: i32| [w as f32, h as f32];
-    let [w, h] = tweened(
+    let [w, h] = lerp(
         size(e.from_width, e.from_height),
         size(e.width, e.height),
         tween(e.scale_start_time, e.scale_time, now),
@@ -429,10 +409,11 @@ mod tests {
         assert_eq!(material_size(&still, 1100), (100.0, 20.0));
         assert_eq!(material_size(&still, 1100).1, 20.0);
         let (to, from) = ([255, 0, 102, 255], [0, 255, 0, 0]);
-        assert_eq!(colour(to, from, 1000, 500, 900), [0.0, 1.0, 0.0, 0.0]);
-        assert_eq!(colour(to, from, 1000, 500, 1250), [0.5, 0.5, 0.2, 0.5]);
-        assert_eq!(colour(to, from, 1000, 500, 1500), [1.0, 0.0, 0.4, 1.0]);
-        assert_eq!(colour(to, from, 1000, 0, 900), [1.0, 0.0, 0.4, 1.0]);
+        let colour = |length, now| fade(from, to, tween(1000, length, now));
+        assert_eq!(colour(500, 900), [0.0, 1.0, 0.0, 0.0]);
+        assert_eq!(colour(500, 1250), [0.5, 0.5, 0.2, 0.5]);
+        assert_eq!(colour(500, 1500), [1.0, 0.0, 0.4, 1.0]);
+        assert_eq!(colour(0, 900), [1.0, 0.0, 0.4, 1.0]);
         let timer = |kind| HudElem { kind, ..e };
         let ms = |kind, now| elem_time(&timer(kind), now);
         assert_eq!(ms(h::kind::TIMER_DOWN, 3000), 2999);
