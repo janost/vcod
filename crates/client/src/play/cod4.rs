@@ -648,8 +648,13 @@ impl Cod4Session {
         self.voice.talkers(self.own_client(), self.now_ms)
     }
 
-    /// Our client number off the level's newest snapshot.
+    /// `cg.clientNum`, ours also while we follow another.
     pub fn own_client(&self) -> Option<u32> {
+        Some(self.gamestate()?.client_num as u32)
+    }
+
+    /// The client whose view the level's newest snapshot holds.
+    pub fn viewed_client(&self) -> Option<u32> {
         Some(
             self.level_snapshot()?
                 .ps
@@ -657,13 +662,12 @@ impl Cod4Session {
         )
     }
 
-    /// `clientinfo[clientNum].team`, a `team_t`, off the level's newest snapshot; 0 (free) without
+    /// [`Self::own_client`]'s team, a `team_t`, off the level's newest snapshot; 0 (free) without
     /// one.
     pub fn own_team(&self) -> i32 {
-        let Some(snap) = self.level_snapshot() else {
+        let (Some(snap), Some(me)) = (self.level_snapshot(), self.own_client()) else {
             return 0;
         };
-        let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         snap.clients
             .iter()
             .find(|c| c.0[0] == me)

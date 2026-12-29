@@ -978,7 +978,7 @@ impl Cod4Client {
         let mut ridden = cx.fx.tag_bolts();
         ridden.extend(self.effects.iter().flat_map(|e| e.looper_bolts()));
         self.finish_bodies(ridden.iter().map(|b| b.entity));
-        let own = self.session.own_client();
+        let own = self.session.viewed_client();
         if ridden.iter().any(|b| Some(b.entity) == own) {
             self.place_own_body();
         }
@@ -1403,7 +1403,7 @@ impl Cod4Client {
                 Some(n) => tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
             };
             let at = cod4_audio::Placement {
-                own: self.session.own_client(),
+                own: self.session.viewed_client(),
                 flash: &flash,
             };
             play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, &weapons, &cs, &at);
@@ -1620,7 +1620,7 @@ impl Cod4Client {
                     continue;
                 };
                 let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let on = f.entity.or(self.session.own_client()).and_then(|n| {
+                let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
                     let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
                     self.vehicles.bolt(n, tag).or_else(body)
                 });

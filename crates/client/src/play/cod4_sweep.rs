@@ -764,7 +764,7 @@ fn ridden_heads(root: &Path, addr: SocketAddr) -> Option<[Option<f32>; 3]> {
         c.pump(&mut cx, &mut cam);
         fx.step(dt, time, None);
         for (b, at) in fx.ridden() {
-            let own = c.session.own_client() == Some(b.entity);
+            let own = c.session.viewed_client() == Some(b.entity);
             let k = usize::from(own) + usize::from(own && third);
             let off = c.head_of(b.entity).unwrap().distance(at.unwrap());
             seen[k] = Some(seen[k].map_or(off, |o: f32| o.max(off)));
