@@ -2903,10 +2903,6 @@ textures/sfx/test_water
         ] {
             let sh = parse_one(&format!("t {{ {kw} {{ map a.tga blendFunc blend }} }}"));
             assert_eq!(sh.sort_value(), SORT_DECAL, "{kw}");
-            assert!(
-                Material::from_shader(&sh).classify_stage(0).unwrap().bias,
-                "{kw}"
-            );
             assert_eq!(sh.depth_bias(), Some(form), "{kw}");
         }
         // the last keyword wins, as each clears the other two bits

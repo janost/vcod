@@ -7,8 +7,7 @@ use crate::renderer::gpu_util;
 /// One cloud-dome draw: a stage of the active sky block over the whole dome
 /// mesh, through the shared stage pipelines and params slots.
 pub(super) struct DomeStage {
-    pub(super) variant: StageVariant,
-    pub(super) two_sided: bool,
+    pub(super) state: DrawState,
     pub(super) slot: u32,
     pub(super) mat: AnimFrames,
     pub(super) stage: AnimFrames,

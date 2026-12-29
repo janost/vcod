@@ -73,7 +73,7 @@ pub(super) fn prop_material<'a>(
 pub(super) fn cod2_smodel(m: &Material) -> bool {
     !m.stages.is_empty()
         && (0..m.stages.len())
-            .all(|si| stage_draw_facts(m, si).is_some_and(|(v, ..)| cod2::draws_smodel(m, v)))
+            .all(|si| stage_draw_facts(m, si).is_some_and(|s| cod2::draws_smodel(m, s.variant)))
 }
 
 /// Whether a CoD2 model material draws its model's vertex colours unlit:
