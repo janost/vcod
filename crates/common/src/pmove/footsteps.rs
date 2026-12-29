@@ -108,7 +108,7 @@ pub(super) fn footsteps(
 ) {
     let msec = msec(dt);
     let v15 = ps.rules.v15();
-    let walking = ps.walking || input.walk_slow || v15 && ps.lean != 0.0;
+    let walking = ps.walking || v15 && ps.lean != 0.0;
     let stance = ps.effective_stance();
     let speed = (ps.velocity.x * ps.velocity.x + ps.velocity.y * ps.velocity.y).sqrt();
     ps.footsteps_xyspeed = speed;
@@ -142,7 +142,7 @@ pub(super) fn footsteps(
     // UO's ground cadence takes a lean at the run's rate (`game.mp.uo` 0x297e4), though its ladder
     // cadence and `PM_FootstepEvent` (0x2937c) walk on one (coduo-movement.md 16).
     let gait = if ps.rules == MoveRules::Uo {
-        ps.walking || input.walk_slow
+        ps.walking
     } else {
         walking
     };
@@ -154,7 +154,7 @@ pub(super) fn footsteps(
     if input.forward != 0.0 || input.right != 0.0 {
         // Audible only upright without the ADS walk; a lean does not quiet
         // it (`PM_ShouldMakeFootsteps` 0x3221c, 1.5 0x24a5a).
-        let enable = stance == Stance::Stand && !(ps.walking || input.walk_slow);
+        let enable = stance == Stance::Stand && !ps.walking;
         ground_step_event(ps, old, ps.bob_cycle, walking, enable, events);
     }
 }
@@ -180,7 +180,7 @@ pub(super) fn ground_step_event(
                 _ if walking => EV_FOOTSTEP_WALK_WATER,
                 _ => EV_FOOTSTEP_RUN_WATER,
             };
-            events.push(PmEvent { event: id, parm: 0 });
+            events.push(PmEvent::plain(id));
             return;
         }
         3 => return,
@@ -223,10 +223,7 @@ fn push_surface_step(
         _ if walking => walk_base,
         _ => run_base,
     };
-    events.push(PmEvent {
-        event: base + mat,
-        parm: 0,
-    });
+    events.push(PmEvent::plain(base + mat));
 }
 
 /// `PM_FootstepEvent`'s airborne branch: probe into the ladder face and use
@@ -258,10 +255,7 @@ fn ladder_step_event(
     if t.fraction >= 1.0 || mat == 0 {
         mat = DEFAULT_MATERIAL;
     }
-    events.push(PmEvent {
-        event: EV_FOOTSTEP_RUN_BASE + mat,
-        parm: 0,
-    });
+    events.push(PmEvent::plain(EV_FOOTSTEP_RUN_BASE + mat));
 }
 
 /// `PM_ShouldMakeFootsteps` (0x3221c): upright by the eye's stance and not

@@ -1,12 +1,12 @@
 //! `--save-hit` and `--probe-target`: the shooter, the target and their fixtures.
 
 use super::fixture::{
-    PLAYERSTATE_FIXTURE_DIR, Save, nonzero_pairs, pairs_str, serverinfo_key, tagged_name, vec_str,
-    write_fixture_file,
+    PLAYERSTATE_FIXTURE_DIR, Save, csv, nonzero_pairs, pairs_str, serverinfo_key, tagged_name,
+    vec_str, write_fixture_file,
 };
 use super::*;
 use vcod_common::collision::CollisionWorld;
-use vcod_common::net::msg::{EsField, PsField};
+use vcod_common::net::msg::{BUTTON_ATTACK, BUTTON_USE, EsField, PsField};
 use vcod_common::patch::{Arith, TraceBuild};
 
 /// Two frames down, six up at the probe's 60 Hz: what fires cleanly on retail.
@@ -22,13 +22,10 @@ fn data_secs(s: f32) -> Option<Duration> {
     Duration::try_from_secs_f32(s).ok()
 }
 
-/// The target kills itself, so the death half stands whether or not the shooter
-/// ever finds a line of sight.
 const TARGET_KILL_AT: Duration = Duration::from_secs(10);
 
-/// Each death is another roll of where the two stand, as retail respawns a
-/// player farthest from the other. Long enough for the shooter's walk across
-/// the map.
+/// Long enough for the shooter's walk across the map: each respawn rolls
+/// where the two stand.
 const TARGET_KILL_PERIOD: Duration = Duration::from_secs(45);
 
 const TARGET_USE_AFTER_DEATH: Duration = Duration::from_secs(3);
@@ -51,163 +48,89 @@ pub(super) const KILL_CMDS_QUIET: Duration = Duration::from_millis(150);
 /// straight past the 64 client slots (docs/research/cod11-combat.md, 5.2).
 const BODY_QUEUE: std::ops::Range<u32> = 64..72;
 
-/// One snapshot of everything a hit or a death moves on the victim's side.
-struct HitSample {
-    elapsed_ms: u128,
-    server_time: i32,
-    health: i32,
-    damage_event: i32,
-    damage_count: i32,
-    damage_yaw: i32,
-    damage_pitch: i32,
-    pm_type: i32,
-    e_flags: i32,
-    dead_view_height: i32,
-    /// A float on the wire, unlike `deadViewHeight` next to it.
-    view_height_current: f32,
-    event_sequence: i32,
-    events: [i32; 4],
-    event_parms: [i32; 4],
-    legs_anim: i32,
-    torso_anim: i32,
-    weaponstate: i32,
-    /// `ps.stats[1]`, the yaw `player_die` writes toward the killer.
-    stats1: i32,
-    /// Non-zero entries only; both arrays are 64 wide and nearly all zero.
-    ammo: Vec<(usize, i16)>,
-    clip: Vec<(usize, i16)>,
-    velocity: [f32; 3],
-    origin: [f32; 3],
-    /// `commandTime` and the two anim timers, which run down by each cmd's
-    /// msec from the event that set them.
-    command_time: i32,
-    legs_timer: i32,
-    torso_timer: i32,
+/// One snapshot's `!trace` line and the fields whose change keeps it.
+struct Sample {
+    watched: Vec<i32>,
+    line: String,
 }
 
-impl HitSample {
-    fn take(elapsed_ms: u128, snap: &net::snapshot::Snapshot) -> HitSample {
-        let p = wire();
-        let f = |n: PsField| snap.ps.get(p, n);
-        HitSample {
-            elapsed_ms,
-            server_time: snap.server_time.raw(),
-            health: snap.ps.health(),
-            damage_event: f(PsField::DamageEvent),
-            damage_count: f(PsField::DamageCount),
-            damage_yaw: f(PsField::DamageYaw),
-            damage_pitch: f(PsField::DamagePitch),
-            pm_type: f(PsField::PmType),
-            e_flags: f(PsField::EFlags),
-            dead_view_height: f(PsField::DeadViewHeight),
-            view_height_current: snap.ps.get_f32(p, PsField::ViewHeightCurrent),
-            event_sequence: f(PsField::EventSequence),
-            events: [
-                ev_v1(f(PsField::Events0)),
-                ev_v1(f(PsField::Events1)),
-                ev_v1(f(PsField::Events2)),
-                ev_v1(f(PsField::Events3)),
-            ],
-            event_parms: [
-                f(PsField::EventParms0),
-                f(PsField::EventParms1),
-                f(PsField::EventParms2),
-                f(PsField::EventParms3),
-            ],
-            legs_anim: f(PsField::LegsAnim),
-            torso_anim: f(PsField::TorsoAnim),
-            weaponstate: f(PsField::Weaponstate),
-            stats1: snap.ps.arrays.stats[1],
-            ammo: nonzero_pairs(&snap.ps.arrays.ammo),
-            clip: nonzero_pairs(&snap.ps.arrays.ammoclip),
-            velocity: [
-                snap.ps.get_f32(p, PsField::Velocity0),
-                snap.ps.get_f32(p, PsField::Velocity1),
-                snap.ps.get_f32(p, PsField::Velocity2),
-            ],
-            origin: snap.ps.origin(p),
-            command_time: f(PsField::CommandTime),
-            legs_timer: f(PsField::LegsTimer),
-            torso_timer: f(PsField::TorsoTimer),
-        }
-    }
+/// A playerstate's two ammo arrays as the trace line has them, clip first, and
+/// as [`Sample::watched`] entries.
+fn rounds(ps: &net::msg::PlayerState) -> (String, Vec<i32>) {
+    let [clip, ammo] = [&ps.arrays.ammoclip, &ps.arrays.ammo].map(|a| nonzero_pairs(a));
+    let flat = ammo
+        .iter()
+        .chain(&clip)
+        .flat_map(|&(i, x)| [i as i32, i32::from(x)])
+        .collect();
+    let text = format!("clip={} ammo={}", pairs_str(&clip), pairs_str(&ammo));
+    (text, flat)
+}
 
-    /// Everything but the two clocks and the origin: the trace keeps a sample
-    /// when this changes and one a second otherwise.
-    fn watched(&self) -> Vec<i32> {
-        let mut v = vec![
-            self.health,
-            self.damage_event,
-            self.damage_count,
-            self.damage_yaw,
-            self.damage_pitch,
-            self.pm_type,
-            self.e_flags,
-            self.dead_view_height,
-            self.view_height_current.to_bits() as i32,
-            self.event_sequence,
-            self.legs_anim,
-            self.torso_anim,
-            self.weaponstate,
-            self.stats1,
-            self.legs_timer,
-            self.torso_timer,
-        ];
-        v.extend(self.events);
-        v.extend(self.event_parms);
-        v.extend(self.velocity.iter().map(|f| f.to_bits() as i32));
-        v.extend(
-            self.ammo
-                .iter()
-                .flat_map(|&(i, x)| [i as i32, i32::from(x)]),
-        );
-        v.extend(
-            self.clip
-                .iter()
-                .flat_map(|&(i, x)| [i as i32, i32::from(x)]),
-        );
-        v
-    }
-
-    fn line(&self) -> String {
-        format!(
-            "!trace ms={} serverTime={} health={} damageEvent={} damageCount={} damageYaw={} \
+/// Everything a hit or a death moves on the victim's side. All but the clocks
+/// and the origin are watched.
+fn target_sample(ms: u128, snap: &net::snapshot::Snapshot) -> Sample {
+    let p = wire();
+    let f = |n: PsField| snap.ps.get(p, n);
+    let (events, parms) = (
+        PsField::EVENTS.map(|n| ev_v1(f(n))),
+        PsField::EVENT_PARMS.map(f),
+    );
+    let velocity = PsField::VELOCITY;
+    // `ps.stats[1]`, the yaw `player_die` writes toward the killer.
+    let stats1 = snap.ps.arrays.stats[1];
+    let (rounds, mut watched) = rounds(&snap.ps);
+    watched.extend(events);
+    watched.extend(parms);
+    watched.extend(velocity.map(f));
+    watched.extend([snap.ps.health(), stats1]);
+    watched.extend(
+        [
+            PsField::DamageEvent,
+            PsField::DamageCount,
+            PsField::DamageYaw,
+            PsField::DamagePitch,
+            PsField::PmType,
+            PsField::EFlags,
+            PsField::DeadViewHeight,
+            PsField::ViewHeightCurrent,
+            PsField::EventSequence,
+            PsField::LegsAnim,
+            PsField::TorsoAnim,
+            PsField::Weaponstate,
+            PsField::LegsTimer,
+            PsField::TorsoTimer,
+        ]
+        .map(f),
+    );
+    let line = format!(
+        "!trace ms={ms} serverTime={} health={} damageEvent={} damageCount={} damageYaw={} \
 damagePitch={} pm_type={} eFlags={} deadViewHeight={} viewHeightCurrent={:.1} eventSequence={} \
-events={},{},{},{} eventParms={},{},{},{} legsAnim={} torsoAnim={} weaponstate={} stats1={} \
-clip={} ammo={} velocity={} origin={} ct={} legsTimer={} torsoTimer={}\n",
-            self.elapsed_ms,
-            self.server_time,
-            self.health,
-            self.damage_event,
-            self.damage_count,
-            self.damage_yaw,
-            self.damage_pitch,
-            self.pm_type,
-            self.e_flags,
-            self.dead_view_height,
-            self.view_height_current,
-            self.event_sequence,
-            self.events[0],
-            self.events[1],
-            self.events[2],
-            self.events[3],
-            self.event_parms[0],
-            self.event_parms[1],
-            self.event_parms[2],
-            self.event_parms[3],
-            self.legs_anim,
-            self.torso_anim,
-            self.weaponstate,
-            self.stats1,
-            pairs_str(&self.clip),
-            pairs_str(&self.ammo),
-            vec_str(self.velocity),
-            vec_str(self.origin),
-            self.command_time,
-            self.legs_timer,
-            self.torso_timer,
-        )
-    }
+events={} eventParms={} legsAnim={} torsoAnim={} weaponstate={} stats1={stats1} \
+{rounds} velocity={} origin={} ct={} legsTimer={} torsoTimer={}\n",
+        snap.server_time,
+        snap.ps.health(),
+        f(PsField::DamageEvent),
+        f(PsField::DamageCount),
+        f(PsField::DamageYaw),
+        f(PsField::DamagePitch),
+        f(PsField::PmType),
+        f(PsField::EFlags),
+        f(PsField::DeadViewHeight),
+        snap.ps.get_f32(p, PsField::ViewHeightCurrent),
+        f(PsField::EventSequence),
+        csv(events),
+        csv(parms),
+        f(PsField::LegsAnim),
+        f(PsField::TorsoAnim),
+        f(PsField::Weaponstate),
+        vec_str(velocity.map(|n| snap.ps.get_f32(p, n))),
+        vec_str(snap.ps.origin(p)),
+        f(PsField::CommandTime),
+        f(PsField::LegsTimer),
+        f(PsField::TorsoTimer),
+    );
+    Sample { watched, line }
 }
 
 /// How long a settled stretch goes without a trace line.
@@ -270,7 +193,9 @@ fn corpse_edges(
 /// `kill` at 10 s, the respawn press 3 s after each death, `score` every 2 s.
 #[derive(Default)]
 pub(super) struct TargetProbe {
-    trace: Vec<HitSample>,
+    trace: Vec<String>,
+    /// `damageEvent` moved in a kept sample.
+    hurt: bool,
     last_kept: Option<(Vec<i32>, u128)>,
     /// `(ms, event, parm, entity)` for every death, pain and obituary drained.
     events: Vec<(u128, i32, i32, u32)>,
@@ -320,8 +245,7 @@ impl TargetProbe {
             .map_or(0, |t| now.duration_since(t).as_millis())
     }
 
-    /// Feeds the newest snapshot in. Returns true once the run is over and the
-    /// fixture is ready to write.
+    /// Feeds the newest snapshot in. Returns true once the run is over.
     pub(super) fn step(&mut self, now: Instant, snap: &net::snapshot::Snapshot) -> bool {
         use crate::fx::registry::{EV_CROUCH_PAIN, EV_DEATH, EV_OBITUARY, EV_PAIN};
         let p = wire();
@@ -332,24 +256,16 @@ impl TargetProbe {
 
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
-            let s = HitSample::take(ms, snap);
-            if keep_sample(&mut self.last_kept, s.watched(), ms) {
-                println!("  {}", s.line().trim_end());
-                self.trace.push(s);
+            let s = target_sample(ms, snap);
+            if keep_sample(&mut self.last_kept, s.watched, ms) {
+                print!("  {}", s.line);
+                self.trace.push(s.line);
+                self.hurt |= snap.ps.get(p, PsField::DamageEvent) != 0;
             }
             for ev in drain_v1(&mut self.tracker, snap, p) {
                 print_bullet_hit(ms, &ev);
                 if ev.event == EV_OBITUARY {
-                    println!(
-                        "  obituary +{ms}ms victim {} attacker {} parm {}",
-                        ev.other_entity_num, ev.attacker_entity_num, ev.parm
-                    );
-                    self.obituaries.push((
-                        ms,
-                        ev.other_entity_num,
-                        ev.attacker_entity_num,
-                        ev.parm,
-                    ));
+                    self.obituaries.push(obituary(ms, &ev));
                 }
                 if matches!(ev.event, EV_DEATH | EV_PAIN | EV_CROUCH_PAIN | EV_OBITUARY) {
                     println!(
@@ -362,8 +278,6 @@ impl TargetProbe {
             corpse_edges(snap, &mut self.live_corpses, ms, &mut self.corpses);
         }
 
-        // The suicide: it is what makes the death half of the capture
-        // independent of whether the shooter ever finds a line of sight.
         let kill_due = match self.killed_at {
             None => elapsed >= TARGET_KILL_AT,
             Some(t) if !self.bursts.is_empty() => {
@@ -403,8 +317,6 @@ impl TargetProbe {
             self.used_at = None;
         }
 
-        // The press, retried once a second: a press the script does not take
-        // leaves the target dead, and a dead target measures nothing.
         self.press_use = false;
         if let Some(dead) = self.died_at {
             let due = now.duration_since(dead) >= TARGET_USE_AFTER_DEATH;
@@ -434,7 +346,6 @@ impl TargetProbe {
     }
 }
 
-/// Then the shooter shoots from where it stands.
 const APPROACH_LIMIT: Duration = Duration::from_secs(150);
 
 const SINGLE_SHOT_HOLD: Duration = Duration::from_millis(2000);
@@ -467,6 +378,13 @@ fn print_bullet_hit(ms: u128, ev: &vcod_common::net::events::GameEvent) {
             ev.pos
         );
     }
+}
+
+/// An obituary as `(ms, victim, attacker, parm)`, printed.
+fn obituary(ms: u128, ev: &vcod_common::net::events::GameEvent) -> (u128, u32, i32, i32) {
+    let (victim, attacker, parm) = (ev.other_entity_num, ev.attacker_entity_num, ev.parm);
+    println!("  obituary +{ms}ms victim {victim} attacker {attacker} parm {parm}");
+    (ms, victim, attacker, parm)
 }
 
 /// Past this the spread misses a player-sized target.
@@ -507,42 +425,17 @@ struct Steer {
 }
 
 impl Steer {
-    /// Whether a player-sized box can sweep from `a` to `b`, both given as
-    /// floor positions. The sweep starts a step up, so a curb is not a wall.
-    fn sweep(w: &vcod_common::collision::CollisionWorld, a: [f32; 3], b: [f32; 3]) -> bool {
-        Self::sweep_box(w, a, b, vcod_common::pmove::HEIGHT_STAND)
-    }
-
-    /// The same with the box height given, so a climb can be tested with the
-    /// clearance a stairwell has rather than a standing player's.
-    fn sweep_box(
-        w: &vcod_common::collision::CollisionWorld,
-        a: [f32; 3],
-        b: [f32; 3],
-        height: f32,
-    ) -> bool {
-        use vcod_common::pmove::{HALF_WIDTH, STEPSIZE};
+    /// Whether a player-sized box can sweep [`STEER_AHEAD`] units along `deg`
+    /// from the floor position `origin`. It starts a step up, so a curb is not
+    /// a wall.
+    fn walkable(w: &CollisionWorld, origin: [f32; 3], deg: f32) -> bool {
+        use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND, STEPSIZE};
         let mins = glam::Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
-        let maxs = glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, height);
-        let from = glam::Vec3::new(a[0], a[1], a[2] + STEPSIZE);
-        let to = glam::Vec3::new(b[0], b[1], b[2] + STEPSIZE);
+        let maxs = glam::Vec3::new(HALF_WIDTH, HALF_WIDTH, HEIGHT_STAND);
+        let from = glam::Vec3::from(origin) + glam::Vec3::Z * STEPSIZE;
+        let (sin, cos) = deg.to_radians().sin_cos();
+        let to = from + glam::Vec3::new(cos * STEER_AHEAD, sin * STEER_AHEAD, 0.0);
         w.box_trace(from, to, mins, maxs).fraction >= 1.0
-    }
-
-    /// Whether that sweep is clear for `reach` units along `deg`.
-    fn walkable(
-        w: &vcod_common::collision::CollisionWorld,
-        origin: [f32; 3],
-        deg: f32,
-        reach: f32,
-    ) -> bool {
-        let a = deg.to_radians();
-        let to = [
-            origin[0] + a.cos() * reach,
-            origin[1] + a.sin() * reach,
-            origin[2],
-        ];
-        Self::sweep(w, origin, to)
     }
 
     fn next_random(&mut self) -> f32 {
@@ -550,14 +443,12 @@ impl Steer {
         (self.rng >> 16) as f32 * 360.0 / 65536.0
     }
 
-    /// The heading to walk this frame.
     fn heading(
         &mut self,
         now: Instant,
-        world: Option<&vcod_common::collision::CollisionWorld>,
+        world: Option<&CollisionWorld>,
         origin: [f32; 3],
         bearing_deg: f32,
-        reach: f32,
     ) -> f32 {
         let Some(w) = world else {
             return bearing_deg;
@@ -575,7 +466,7 @@ impl Steer {
             {
                 return h;
             }
-            if moved >= STEER_PROGRESS && Self::walkable(w, origin, h, reach) {
+            if moved >= STEER_PROGRESS && Self::walkable(w, origin, h) {
                 self.chosen_at = Some(now);
                 self.from = origin;
                 return h;
@@ -591,7 +482,7 @@ impl Steer {
             STEER_OFFSETS
                 .iter()
                 .map(|off| bearing_deg + off)
-                .find(|&deg| Self::walkable(w, origin, deg, reach))
+                .find(|&deg| Self::walkable(w, origin, deg))
                 .unwrap_or_else(|| self.next_random())
         };
         self.heading = Some(pick);
@@ -645,11 +536,10 @@ impl HitPhase {
         }
     }
 
-    /// Taps the phase spends.
+    /// Taps the phase spends; a sweep counts its own.
     fn taps(self) -> u32 {
         match self {
             HitPhase::SingleShot => 1,
-            HitPhase::Sweep => SWEEP_PITCH_OFFSETS.len() as u32,
             HitPhase::Burst => 5,
             HitPhase::Finish => FINISH_TAPS,
             _ => 0,
@@ -703,115 +593,7 @@ struct PhaseCtx {
     /// not a reason to stop shooting.
     target_etype: Option<i32>,
     taps: u32,
-    /// A `--probe-sweep` run.
     sweep: bool,
-}
-
-/// One snapshot's worth of the shooter's side, with what it could see of the
-/// target at the time.
-struct ShooterSample {
-    phase: &'static str,
-    elapsed_ms: u128,
-    server_time: i32,
-    buttons: u8,
-    wbuttons: u8,
-    weaponstate: i32,
-    weap_anim: i32,
-    legs_anim: i32,
-    torso_anim: i32,
-    event_sequence: i32,
-    events: [i32; 4],
-    event_parms: [i32; 4],
-    clip: Vec<(usize, i16)>,
-    ammo: Vec<(usize, i16)>,
-    los: bool,
-    range: f32,
-    /// The target was in this snapshot; when it was not, the three target
-    /// columns are the last place it was seen.
-    target_seen: bool,
-    /// The server's own view angles, degrees: what the shot was aimed along.
-    viewangles: [f32; 3],
-    /// The sweep's pitch offset on this cmd, degrees, positive down; 0 outside
-    /// a `--probe-sweep` run.
-    pitch_offset: f32,
-    target_num: i32,
-    target_etype: i32,
-    target_origin: [f32; 3],
-    origin: [f32; 3],
-    /// What is left of the cook, ms, and the weapon machine's own delay.
-    grenade_time_left: i32,
-    weapon_delay: i32,
-}
-
-impl ShooterSample {
-    fn watched(&self) -> Vec<i32> {
-        let mut v = vec![
-            i32::from(self.buttons),
-            i32::from(self.wbuttons),
-            self.weaponstate,
-            self.weap_anim,
-            self.legs_anim,
-            self.torso_anim,
-            self.event_sequence,
-            self.los as i32,
-            self.target_seen as i32,
-            self.target_num,
-            self.target_etype,
-        ];
-        v.extend(self.events);
-        v.extend(self.event_parms);
-        v.extend(
-            self.clip
-                .iter()
-                .flat_map(|&(i, x)| [i as i32, i32::from(x)]),
-        );
-        v.extend(
-            self.ammo
-                .iter()
-                .flat_map(|&(i, x)| [i as i32, i32::from(x)]),
-        );
-        v
-    }
-
-    fn line(&self) -> String {
-        format!(
-            "!trace phase={} ms={} serverTime={} buttons={} wbuttons={} weaponstate={} weapAnim={} \
-legsAnim={} torsoAnim={} eventSequence={} events={},{},{},{} eventParms={},{},{},{} clip={} \
-ammo={} los={} range={:.0} seen={} viewangles={} pitchOffset={:.1} target={} \
-target_etype={} target_origin={} origin={} grenadeTimeLeft={} weaponDelay={}\n",
-            self.phase,
-            self.elapsed_ms,
-            self.server_time,
-            self.buttons,
-            self.wbuttons,
-            self.weaponstate,
-            self.weap_anim,
-            self.legs_anim,
-            self.torso_anim,
-            self.event_sequence,
-            self.events[0],
-            self.events[1],
-            self.events[2],
-            self.events[3],
-            self.event_parms[0],
-            self.event_parms[1],
-            self.event_parms[2],
-            self.event_parms[3],
-            pairs_str(&self.clip),
-            pairs_str(&self.ammo),
-            self.los as i32,
-            self.range,
-            self.target_seen as i32,
-            vec_str(self.viewangles),
-            self.pitch_offset,
-            self.target_num,
-            self.target_etype,
-            vec_str(self.target_origin),
-            vec_str(self.origin),
-            self.grenade_time_left,
-            self.weapon_delay,
-        )
-    }
 }
 
 /// Walks up to the other player, shoots it and watches what comes back.
@@ -820,7 +602,7 @@ pub(super) struct HitProbe {
     started: Option<Instant>,
     /// When the current phase started, so its taps and its clock are its own.
     phase_started: Option<Instant>,
-    trace: Vec<ShooterSample>,
+    trace: Vec<String>,
     last_kept: Option<(Vec<i32>, u128)>,
     obituaries: Vec<(u128, u32, i32, i32)>,
     corpses: Vec<(u128, u32, i32, bool)>,
@@ -830,7 +612,7 @@ pub(super) struct HitProbe {
     steer: Steer,
     /// The map's collision, for the eye-to-eye trace. `None` without game data
     /// or when the map did not resolve; the approach then runs to its limit.
-    pub(super) world: Option<Box<vcod_common::collision::CollisionWorld>>,
+    pub(super) world: Option<Box<CollisionWorld>>,
     /// The two wire words `cmd` puts in the usercmd, absolute, not relative to
     /// the spawn heading.
     aim: Option<(i32, i32)>,
@@ -861,7 +643,6 @@ pub(super) struct HitProbe {
     sweep_fired: bool,
     /// The offset the last cmd was aimed with at a live target.
     sweep_aimed: Option<usize>,
-    /// `--probe-sweep`: one tap per pitch offset instead of the shots.
     sweep: bool,
     /// Held for the one frame a respawn press falls on.
     press_use: bool,
@@ -940,32 +721,26 @@ impl HitProbe {
             println!("HIT: no game data, the approach cannot test line of sight");
             return;
         };
-        let Some(path) = fs.resolve_map(map) else {
-            println!("HIT: map {map:?} did not resolve, the approach runs blind");
-            return;
-        };
-        let Some(data) = fs.read(&path) else {
-            println!("HIT: cannot read {path}, the approach runs blind");
-            return;
-        };
-        match vcod_common::bsp::parse(&data) {
-            Ok(bsp) => {
-                let statics = vcod_common::props::static_models(fs, &bsp.entities);
-                let p = vcod_common::net::protocol::install_protocol(fs);
-                let build = TraceBuild::server(Arith::for_protocol(p));
-                let world = CollisionWorld::with_statics(&bsp, &statics, build);
-                println!(
-                    "HIT: {path} loaded, {} brushes and {} tris for the line-of-sight trace",
-                    world.brushes.len(),
-                    world.tris.len(),
-                );
-                self.world = Some(Box::new(world));
+        let bsp = match vcod_common::mapworld::find(fs, map) {
+            Ok(bsp) => bsp,
+            Err(e) => {
+                println!("HIT: no map {map:?} ({e:#}), the approach runs blind");
+                return;
             }
-            Err(e) => println!("HIT: cannot parse {path} ({e:#}), the approach runs blind"),
-        }
+        };
+        let statics = vcod_common::props::static_models(fs, &bsp.entities);
+        let p = vcod_common::net::protocol::install_protocol(fs);
+        let build = TraceBuild::server(Arith::for_protocol(p));
+        let world = CollisionWorld::with_statics(&bsp, &statics, build);
+        println!(
+            "HIT: {map} loaded, {} brushes and {} tris for the line-of-sight trace",
+            world.brushes.len(),
+            world.tris.len(),
+        );
+        self.world = Some(Box::new(world));
     }
 
-    /// Taps at the weapon file's `fireTime`, the way the combat capture does.
+    /// Taps at the weapon file's `fireTime`.
     pub(super) fn use_weapon(&mut self, fs: Option<&vcod_common::pk3::Pk3Fs>, name: &str) {
         if self.weapon_read || name.is_empty() {
             return;
@@ -995,8 +770,6 @@ impl HitProbe {
             .unwrap_or(0.0)
     }
 
-    /// The target is in the PVS, the trace to it is clear and it is close
-    /// enough that the spread does not decide where the bullet lands.
     fn shootable(&self) -> bool {
         self.los && self.in_range && self.target_seen
     }
@@ -1039,6 +812,69 @@ impl HitProbe {
         }
         self.sent = cmd;
         cmd
+    }
+
+    /// The shooter's side of one snapshot, with what it could see of the target
+    /// at the time. The ranges, the origins and the two weapon timers are not
+    /// watched.
+    fn sample(&self, ms: u128, snap: &net::snapshot::Snapshot) -> Sample {
+        let p = wire();
+        let f = |n: PsField| snap.ps.get(p, n);
+        // Out of the snapshot, the last place the target was seen.
+        let (target, etype, at) = match self.target {
+            Some((n, t, o)) => (n as i32, t, o),
+            None => (-1, -1, [0.0; 3]),
+        };
+        let (events, parms) = (
+            PsField::EVENTS.map(|n| ev_v1(f(n))),
+            PsField::EVENT_PARMS.map(f),
+        );
+        let (buttons, wbuttons) = (self.sent.buttons, self.sent.wbuttons);
+        let (los, seen) = (self.los as i32, self.target_seen as i32);
+        let (rounds, mut watched) = rounds(&snap.ps);
+        watched.extend(events);
+        watched.extend(parms);
+        watched.extend([
+            i32::from(buttons),
+            i32::from(wbuttons),
+            los,
+            seen,
+            target,
+            etype,
+        ]);
+        watched.extend(
+            [
+                PsField::Weaponstate,
+                PsField::WeapAnim,
+                PsField::LegsAnim,
+                PsField::TorsoAnim,
+                PsField::EventSequence,
+            ]
+            .map(f),
+        );
+        let line = format!(
+            "!trace phase={} ms={ms} serverTime={} buttons={buttons} wbuttons={wbuttons} \
+weaponstate={} weapAnim={} legsAnim={} torsoAnim={} eventSequence={} events={} eventParms={} \
+{rounds} los={los} range={:.0} seen={seen} viewangles={} pitchOffset={:.1} target={target} \
+target_etype={etype} target_origin={} origin={} grenadeTimeLeft={} weaponDelay={}\n",
+            self.phase.label(),
+            snap.server_time,
+            f(PsField::Weaponstate),
+            f(PsField::WeapAnim),
+            f(PsField::LegsAnim),
+            f(PsField::TorsoAnim),
+            f(PsField::EventSequence),
+            csv(events),
+            csv(parms),
+            self.range,
+            vec_str(snap.ps.viewangles(p)),
+            self.pitch_offset(),
+            vec_str(at),
+            vec_str(snap.ps.origin(p)),
+            f(PsField::GrenadeTimeLeft),
+            f(PsField::WeaponDelay),
+        );
+        Sample { watched, line }
     }
 
     /// Feeds the newest snapshot in. Returns true once the last phase is done.
@@ -1094,13 +930,9 @@ impl HitProbe {
             // The approach walks where it looks, so its heading is the steered
             // one; the firing phases look straight at the target.
             let yaw = if self.phase == HitPhase::Approach {
-                let me_origin = snap.ps.origin(p);
                 let bearing = yaw as f32 * 360.0 / 65536.0;
                 let world = self.world.as_deref();
-                deg_to_short(
-                    self.steer
-                        .heading(now, world, me_origin, bearing, STEER_AHEAD),
-                )
+                deg_to_short(self.steer.heading(now, world, snap.ps.origin(p), bearing))
             } else {
                 yaw
             };
@@ -1138,79 +970,25 @@ impl HitProbe {
 
         if self.traced != Some(snap.message_num) {
             self.traced = Some(snap.message_num);
-            let f = |n: PsField| snap.ps.get(p, n);
-            let (target_num, target_etype, target_origin) = match self.target {
-                Some((n, t, o)) => (n as i32, t, o),
-                None => (-1, -1, [0.0; 3]),
-            };
-            let s = ShooterSample {
-                phase: self.phase.label(),
-                elapsed_ms: ms,
-                server_time: snap.server_time.raw(),
-                buttons: self.sent.buttons,
-                wbuttons: self.sent.wbuttons,
-                weaponstate: f(PsField::Weaponstate),
-                weap_anim: f(PsField::WeapAnim),
-                legs_anim: f(PsField::LegsAnim),
-                torso_anim: f(PsField::TorsoAnim),
-                event_sequence: f(PsField::EventSequence),
-                events: [
-                    ev_v1(f(PsField::Events0)),
-                    ev_v1(f(PsField::Events1)),
-                    ev_v1(f(PsField::Events2)),
-                    ev_v1(f(PsField::Events3)),
-                ],
-                event_parms: [
-                    f(PsField::EventParms0),
-                    f(PsField::EventParms1),
-                    f(PsField::EventParms2),
-                    f(PsField::EventParms3),
-                ],
-                clip: nonzero_pairs(&snap.ps.arrays.ammoclip),
-                ammo: nonzero_pairs(&snap.ps.arrays.ammo),
-                los: self.los,
-                range: self.range,
-                target_seen: self.target_seen,
-                viewangles: [
-                    snap.ps.get_f32(p, PsField::Viewangles0),
-                    snap.ps.get_f32(p, PsField::Viewangles1),
-                    snap.ps.get_f32(p, PsField::Viewangles2),
-                ],
-                pitch_offset: self.pitch_offset(),
-                target_num,
-                target_etype,
-                target_origin,
-                origin: snap.ps.origin(p),
-                grenade_time_left: f(PsField::GrenadeTimeLeft),
-                weapon_delay: f(PsField::WeaponDelay),
-            };
+            let s = self.sample(ms, snap);
             // Every snapshot while shooting; the walk and the watch collapse
             // to their transitions and a heartbeat.
             let firing = matches!(
                 self.phase,
                 HitPhase::SingleShot | HitPhase::Burst | HitPhase::Finish | HitPhase::Sweep
             );
-            if firing || keep_sample(&mut self.last_kept, s.watched(), ms) {
-                println!("  {}", s.line().trim_end());
-                self.trace.push(s);
+            if firing || keep_sample(&mut self.last_kept, s.watched, ms) {
+                print!("  {}", s.line);
+                self.trace.push(s.line);
             }
             for ev in drain_v1(&mut self.tracker, snap, p) {
                 print_bullet_hit(ms, &ev);
                 if ev.event == EV_OBITUARY {
-                    println!(
-                        "  obituary +{ms}ms victim {} attacker {} parm {}",
-                        ev.other_entity_num, ev.attacker_entity_num, ev.parm
-                    );
                     // A kill of the other player is what says the shots
                     // landed: the shooter cannot see the target's health.
                     self.killed |=
                         ev.attacker_entity_num == self.me && ev.other_entity_num != self.me as u32;
-                    self.obituaries.push((
-                        ms,
-                        ev.other_entity_num,
-                        ev.attacker_entity_num,
-                        ev.parm,
-                    ));
+                    self.obituaries.push(obituary(ms, &ev));
                 }
             }
             corpse_edges(snap, &mut self.live_corpses, ms, &mut self.corpses);
@@ -1267,43 +1045,29 @@ fn write_hit_fixture(
     let map = key("mapname");
     let gametype = key("g_gametype");
 
-    let mut out = String::new();
-    out.push_str(&format!(
-        "# Retail CoD {} dedicated server: what a shot and a death do to a player.\n",
-        retail_build()
-    ));
-    out.push_str(&format!(
-        "# map {map}, gametype {gametype}, joined {}, weapon {}, role {role}, taken {taken}\n",
-        join.team, join.weapon
-    ));
-    out.push_str(
-        "# dedicated 1, sv_maxclients 8, sv_pure 0, stock scr_* defaults. Two probes on\n",
-    );
-    out.push_str("# the server: a target that stands still and a shooter that walks up to it.\n");
-    out.push_str(&format!(
-        "# The target kills itself with the `kill` client command {} s in and every {} s\n",
+    let mut out = format!(
+        "# Retail CoD {} dedicated server: what a shot and a death do to a player.\n\
+         # map {map}, gametype {gametype}, joined {}, weapon {}, role {role}, taken {taken}\n\
+         # dedicated 1, sv_maxclients 8, sv_pure 0, stock scr_* defaults. Two probes on\n\
+         # the server: a target that stands still and a shooter that walks up to it.\n\
+         # The target kills itself with the `kill` client command {} s in and every {} s\n\
+         # after, so the death, the corpse, the obituary and the respawn are captured\n\
+         # whether or not the shooter ever finds a line of sight. It presses use 3 s\n\
+         # after each death, and again once a second until the script takes one.\n\
+         # Captured with tools/run_server.sh and --net-probe --probe-target / --save-hit.\n\
+         # One !trace line per snapshot whose watched fields moved, plus one a second so\n\
+         # a settled stretch still carries a timeline: a run is 20 snapshots a second\n\
+         # for minutes and a standing player moves none of them. The shooter keeps every\n\
+         # snapshot of its three firing phases whether or not anything moved.\n\
+         # ms is since the role's script started; serverTime is the server's own clock.\n\
+         # clip and ammo are the non-zero entries of the two arrays, as index:value.\n\
+         # ct is commandTime; legsTimer and torsoTimer are the anim timers, run down by each cmd.\n",
+        retail_build(),
+        join.team,
+        join.weapon,
         TARGET_KILL_AT.as_secs(),
         TARGET_KILL_PERIOD.as_secs()
-    ));
-    out.push_str("# after, so the death, the corpse, the obituary and the respawn are captured\n");
-    out.push_str("# whether or not the shooter ever finds a line of sight. It presses use 3 s\n");
-    out.push_str("# after each death, and again once a second until the script takes one.\n");
-    out.push_str(
-        "# Captured with tools/run_server.sh and --net-probe --probe-target / --save-hit.\n",
     );
-    out.push_str(
-        "# One !trace line per snapshot whose watched fields moved, plus one a second so\n",
-    );
-    out.push_str("# a settled stretch still carries a timeline: a run is 20 snapshots a second\n");
-    out.push_str(
-        "# for minutes and a standing player moves none of them. The shooter keeps every\n",
-    );
-    out.push_str("# snapshot of its three firing phases whether or not anything moved.\n");
-    out.push_str(
-        "# ms is since the role's script started; serverTime is the server's own clock.\n",
-    );
-    out.push_str("# clip and ammo are the non-zero entries of the two arrays, as index:value.\n");
-    out.push_str("# ct is commandTime; legsTimer and torsoTimer are the anim timers, run down by each cmd.\n");
     for n in notes {
         out.push_str(n);
         out.push('\n');
@@ -1320,8 +1084,23 @@ fn write_hit_fixture(
     Ok(())
 }
 
-/// The target's half: the trace, the events, the corpse edges and the
-/// scoreboards.
+/// The `!obituary` and `!corpse` lines of either half.
+fn death_lines(obituaries: &[(u128, u32, i32, i32)], corpses: &[(u128, u32, i32, bool)]) -> String {
+    let mut out = String::new();
+    for (ms, victim, attacker, parm) in obituaries {
+        out.push_str(&format!(
+            "!obituary ms={ms} victim={victim} attacker={attacker} parm={parm}\n"
+        ));
+    }
+    for (ms, ent, cn, appeared) in corpses {
+        out.push_str(&format!(
+            "!corpse ms={ms} entity={ent} clientNum={cn} appeared={}\n",
+            *appeared as i32
+        ));
+    }
+    out
+}
+
 pub(super) fn write_target_fixture(
     configstrings: &[String],
     join: &JoinProbe,
@@ -1330,7 +1109,7 @@ pub(super) fn write_target_fixture(
     save: &Save,
 ) -> anyhow::Result<()> {
     let mut notes = Vec::new();
-    if target.trace.iter().all(|s| s.damage_event == 0) {
+    if !target.hurt {
         notes.push(
             "# BROKEN no hit landed: damageEvent never moved, so this file measures deaths only \
 and carries nothing about what a shot does to a player."
@@ -1364,25 +1143,13 @@ and carries nothing about what a shot does to a player."
     for (ms, cmds) in &target.kills {
         body.push_str(&format!("!kill ms={ms} cmds={cmds}\n"));
     }
-    for s in &target.trace {
-        body.push_str(&s.line());
-    }
+    body.extend(target.trace.iter().map(String::as_str));
     for (ms, ev, parm, ent) in &target.events {
         body.push_str(&format!(
             "!event ms={ms} event={ev} parm={parm} entity={ent}\n"
         ));
     }
-    for (ms, victim, attacker, parm) in &target.obituaries {
-        body.push_str(&format!(
-            "!obituary ms={ms} victim={victim} attacker={attacker} parm={parm}\n"
-        ));
-    }
-    for (ms, ent, cn, appeared) in &target.corpses {
-        body.push_str(&format!(
-            "!corpse ms={ms} entity={ent} clientNum={cn} appeared={}\n",
-            *appeared as i32
-        ));
-    }
+    body.push_str(&death_lines(&target.obituaries, &target.corpses));
     for (ms, line) in &target.scoreboards {
         body.push_str(&format!("!scoreboard ms={ms} {line}\n"));
     }
@@ -1402,8 +1169,6 @@ and carries nothing about what a shot does to a player."
     )
 }
 
-/// The shooter's half: the trace with what it could see of the target, the
-/// obituaries and the corpse edges.
 pub(super) fn write_shooter_fixture(
     configstrings: &[String],
     join: &JoinProbe,
@@ -1439,20 +1204,8 @@ traced={} obituaries={} corpse_edges={}\n",
         hit.obituaries.len(),
         hit.corpses.len(),
     ));
-    for s in &hit.trace {
-        body.push_str(&s.line());
-    }
-    for (ms, victim, attacker, parm) in &hit.obituaries {
-        body.push_str(&format!(
-            "!obituary ms={ms} victim={victim} attacker={attacker} parm={parm}\n"
-        ));
-    }
-    for (ms, ent, cn, appeared) in &hit.corpses {
-        body.push_str(&format!(
-            "!corpse ms={ms} entity={ent} clientNum={cn} appeared={}\n",
-            *appeared as i32
-        ));
-    }
+    body.extend(hit.trace.iter().map(String::as_str));
+    body.push_str(&death_lines(&hit.obituaries, &hit.corpses));
     let taken = format!(
         "{} traced snapshots over {} s",
         hit.trace.len(),
@@ -1566,7 +1319,8 @@ mod tests {
             let rows = hit.trace.len();
             hit.step(now, &snap);
             if unlogged && hit.trace.len() > rows {
-                logged.push(hit.trace[rows].pitch_offset);
+                let (_, tail) = hit.trace[rows].split_once("pitchOffset=").unwrap();
+                logged.push(tail.split(' ').next().unwrap().parse::<f32>().unwrap());
                 unlogged = false;
             }
         }

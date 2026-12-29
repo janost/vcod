@@ -127,8 +127,5 @@ pub(super) fn landing_event(height: f32, ps: &PlayerState) -> Option<PmEvent> {
     } else {
         return None;
     };
-    (mat != 0).then_some(PmEvent {
-        event: base + mat,
-        parm: 0,
-    })
+    (mat != 0).then_some(PmEvent::plain(base + mat))
 }

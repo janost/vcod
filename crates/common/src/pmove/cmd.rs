@@ -21,8 +21,7 @@ fn short_deg(v: i32) -> f32 {
 }
 
 /// The stance bits are levels, and a crouched or prone client holds `up` at -127, so only a
-/// positive `up` is a jump. Nothing sets `walk_slow`: CoD 1 has no walk key (docs/protocol-1.1.md,
-/// "Usercmd input bits").
+/// positive `up` is a jump.
 pub fn pm_input(cmd: &UserCmd) -> PmInput {
     PmInput {
         forward: f32::from(cmd.forward) / 127.0,
@@ -33,14 +32,12 @@ pub fn pm_input(cmd: &UserCmd) -> PmInput {
         prone: cmd.wbuttons & msg::WBUTTON_PRONE != 0,
         stance_held: cmd.wbuttons & msg::WBUTTON_STANCE_HELD != 0,
         shellshock: cmd.wbuttons & msg::WBUTTON_SHELLSHOCK != 0,
-        walk_slow: false,
         lean_left: cmd.wbuttons & msg::WBUTTON_LEAN_LEFT != 0,
         lean_right: cmd.wbuttons & msg::WBUTTON_LEAN_RIGHT != 0,
         attack: cmd.buttons & msg::BUTTON_ATTACK != 0,
         melee: cmd.buttons & msg::BUTTON_MELEE != 0,
         reload: cmd.wbuttons & msg::WBUTTON_RELOAD != 0,
         ads: cmd.buttons & msg::BUTTON_ADS != 0,
-        use_button: cmd.buttons & msg::BUTTON_USE != 0,
         weapon: cmd.weapon,
         // Raw, the way `PM_AdjustAimSpreadScale` reads them: the turn term is
         // a delta between two cmds, so the view offset both carry cancels.
@@ -264,7 +261,7 @@ pub fn spectator_step(
     view
 }
 
-/// One `PmoveSingle` of a dead body: [`super::dead_linked_move`] when `ps.linked`, else
+/// One `PmoveSingle` of a dead body: [`super::frame::dead_linked_move`] when `ps.linked`, else
 /// [`super::dead_move`], after `frame::head` (UO 0x3d530; cod11-player-clip.md 1.1). `PM_Weapon`
 /// drops the weapon behind its `PMF_RESPAWNED` return (0x390ee..0x390fe).
 pub fn dead_step(
@@ -282,7 +279,7 @@ pub fn dead_step(
     super::frame::head(ps, &input, weapons, dt);
     ps.linked = linked;
     if ps.linked {
-        super::dead_linked_move(ps, world, dt);
+        super::frame::dead_linked_move(ps, world, dt);
     } else {
         for e in super::dead_move(ps, world, dt) {
             ring.add(e.event, e.parm);
@@ -409,16 +406,14 @@ mod tests {
             weapon: 7,
             ..Default::default()
         });
-        assert!(all.attack && all.melee && all.reload && all.ads && all.use_button && all.sprint);
+        assert!(all.attack && all.melee && all.reload && all.ads && all.sprint);
         assert_eq!(all.weapon, 7);
-        assert!(!all.walk_slow);
         assert_eq!(
             PmInput {
                 attack: false,
                 melee: false,
                 reload: false,
                 ads: false,
-                use_button: false,
                 sprint: false,
                 weapon: 0,
                 ..all
