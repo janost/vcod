@@ -54,7 +54,7 @@ impl Cod4Hud {
                         rgba[3] = 1.0;
                     }
                     rgba[3] *= fade;
-                    let r = it.rect;
+                    let r = layout.item_rect(it, env);
                     if slot.night_vision {
                         out.push(OwnerDraw::Pic {
                             material: NVG_ICON.into(),
@@ -121,7 +121,8 @@ impl Cod4Hud {
                     let f = l.fonts.pick(it.font, it.text_scale, &grid);
                     let tw = font::measure(f, &t, it.text_scale / f.unit_scale());
                     let th = text_height(it.text_scale);
-                    let [x, y] = crate::cod4_menu::text_origin(it, it.rect, tw, th);
+                    let [x, y] =
+                        crate::cod4_menu::text_origin(it, layout.item_rect(it, env), tw, th);
                     out.push(OwnerDraw::Text {
                         text: t,
                         x,
@@ -447,6 +448,7 @@ impl Cod4Hud {
         l: &Loaded,
         s: &Cod4Session,
         snap: &Snapshot,
+        env: &HudEnv,
         now: i32,
     ) -> Vec<OwnerDraw> {
         let mut out = Vec::new();
@@ -471,7 +473,17 @@ impl Cod4Hud {
             .collect();
         let clip = |slot: usize| ps.ammoclip.get(slot).copied().unwrap_or(0);
         let stock = |slot: usize| ps.ammo.get(slot).copied().unwrap_or(0);
-        let item = |name: &str| l.weapon_info.get(name);
+        let layout = l
+            .script_menus
+            .get(h::WEAPON_INFO_MENU)
+            .and_then(|m| m.layout.as_ref());
+        let moved = layout.map_or([0.0; 2], |l| l.moved(env));
+        let item = |name: &str| {
+            let mut it = l.weapon_info.get(name)?.clone();
+            it.rect.rect[0] += moved[0];
+            it.rect.rect[1] += moved[1];
+            Some(it)
+        };
         let text = |out: &mut Vec<OwnerDraw>, it: &h::MenuItem, t: String, x: f32, rgba| {
             out.push(OwnerDraw::Text {
                 text: t,
@@ -491,7 +503,7 @@ impl Cod4Hud {
                 }
                 text(
                     &mut out,
-                    it,
+                    &it,
                     format!("{:3}", stock(ammo)),
                     it.rect.rect[0],
                     rgba,
@@ -574,7 +586,7 @@ impl Cod4Hud {
                 } else {
                     [0.89, 0.18, 0.01, it.fore_color[3]]
                 };
-                text(&mut out, it, n.to_string(), it.rect.rect[0], rgba);
+                text(&mut out, &it, n.to_string(), it.rect.rect[0], rgba);
             }
         }
         out
@@ -619,8 +631,9 @@ impl Cod4Hud {
                 let r = &item.rect;
                 let (bx, _) = sp.axis(0, r.rect[0], 0.0, r.horz_align);
                 let (by, _) = sp.axis(1, r.rect[1], 0.0, r.vert_align);
-                for (i, [x, y, w, h]) in clip_rounds(*kind, *size, [bx, by]).into_iter().enumerate()
-                {
+                // On whole pixels: half a pixel off, a round 4 wide blends with its neighbours.
+                let base = [bx.floor(), by.floor()];
+                for (i, [x, y, w, h]) in clip_rounds(*kind, *size, base).into_iter().enumerate() {
                     let mut rgba = *live;
                     if i as i32 >= *rounds {
                         rgba[..3].copy_from_slice(&[0.3; 3]);
@@ -723,7 +736,7 @@ mod tests {
             let held = held_ammo(l, s, snap);
             let is_low = held.is_some_and(|w| w.low_clip());
             let reserve_low = held.is_some_and(|w| w.low_reserve());
-            for d in hud.weapon_info(l, s, snap, now) {
+            for d in hud.weapon_info(l, s, snap, &hud.env(s, now, &Shell::new()), now) {
                 match d {
                     OwnerDraw::Clip { rgba, item, .. } => {
                         let red = rgba[1] < item.fore_color[1] - 0.01;
@@ -765,7 +778,9 @@ mod tests {
             if snap.ps.word(vcod_cod4::ps_word!("weapon")) == 27
                 && snap.ps.word(vcod_cod4::ps_word!("pm_type")) == 0
             {
-                seen = hud.weapon_info(l, s, snap, 0);
+                let shell = Shell::new();
+                let env = hud.env(s, 0, &shell);
+                seen = hud.weapon_info(l, s, snap, &env, 0);
             }
         });
         if hud.loaded.is_none() {
@@ -808,6 +823,8 @@ mod tests {
             .partition(|d| matches!(d, OwnerDraw::Clip { .. }));
         let bullets = boxes(clip[0]);
         assert_eq!(bullets.len(), 30);
+        // An online game lifts the menu by its `rectYExp`, 10 units.
+        assert_eq!(bullets[0].map(|v| v[1]), [916.0, 924.0]);
         for d in rest {
             for [a0, a1] in boxes(d) {
                 for [b0, b1] in &bullets {
