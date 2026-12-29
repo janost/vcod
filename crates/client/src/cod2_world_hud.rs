@@ -8,7 +8,7 @@ use std::collections::HashMap;
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
 use vcod_cod2::net::Frame;
-use vcod_cod2::{cs, es, ps};
+use vcod_cod2::{cs, es};
 
 use crate::fx::sim::FxQuad;
 use crate::hud::HudQuad;
@@ -245,7 +245,6 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
     let Some(viewer) = team_of(ps.client_num) else {
         return;
     };
-    let killcam = ps.raw.i32_at(ps!("deltaTime")) != 0;
     let icon = |n: i32| {
         let m = frame.configstrings.get(CS_HEAD_ICONS + n as usize);
         m.to_string()
@@ -269,7 +268,7 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
             team,
             viewer,
             // cod2-hud.md 19.3.
-            you: killcam && e.number as i32 == ps.own_client_num,
+            you: ps.in_killcam() && e.number as i32 == ps.own_client_num,
         };
         signs.draw(&icon, &mut put);
     }

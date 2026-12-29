@@ -444,6 +444,8 @@ pub struct HudInput<'a> {
     pub selected: u8,
     /// `+activate`'s key, for the hints' `&&1`.
     pub use_key: &'a str,
+    /// The mantle hint's.
+    pub jump_key: Option<&'a str>,
     /// `cg_drawMantleHint`.
     pub mantle_hint: bool,
     /// `cg_drawGun`: off, the crosshair stays up through the sight
@@ -763,8 +765,26 @@ impl PlayerHud {
         }
     }
 
-    /// On a `w` x `h` window at cgame time `now`.
-    pub fn build(
+    /// Steps the clocks and draws the crosshair, on a `w` x `h` window at cgame time `now`.
+    pub fn build_first(
+        &mut self,
+        frame: &Frame,
+        loc: &Localized,
+        fonts: &UiFonts,
+        (w, h): (f32, f32),
+        now: i32,
+        input: &HudInput,
+        out: &mut Vec<HudQuad>,
+    ) {
+        self.track(frame, now, input);
+        if frame.snap.ps.pm_type < PM_SPECTATOR {
+            let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
+            self.crosshair(frame, &cx, input, out);
+        }
+    }
+
+    /// `Menu_PaintAll` of the HUD menus, over the background hudelems.
+    pub fn build_menus(
         &mut self,
         frame: &Frame,
         fs: &dyn AssetSource,
@@ -775,16 +795,8 @@ impl PlayerHud {
         input: &HudInput,
         out: &mut Vec<HudQuad>,
     ) {
-        let ps = &frame.snap.ps;
-        self.track(frame, now, input);
-        if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
-            return;
-        }
-        self.time_stance(ps.eflags, input.stance_button, now);
+        self.time_stance(frame.snap.ps.eflags, input.stance_button, now);
         let cx = Ctx::new(fonts, Slot::Default, (w, h), loc, now);
-        if ps.pm_type < PM_DEAD {
-            self.crosshair(frame, &cx, input, out);
-        }
         let items = self.items.of(fs).take();
         let items = items.unwrap_or_else(|| load_items(fs));
         for item in items.iter().filter(|i| i.shown) {
@@ -855,7 +867,6 @@ impl PlayerHud {
         (w, h): (f32, f32),
         loc: &Localized,
         keys: &[String; 3],
-        killcam: bool,
         out: &mut Vec<HudQuad>,
     ) {
         let ps = &frame.snap.ps;
@@ -883,7 +894,7 @@ impl PlayerHud {
                 y += line;
             }
         }
-        if ps.pm_flags & PMF_FOLLOW != 0 && !killcam {
+        if ps.pm_flags & PMF_FOLLOW != 0 && !ps.in_killcam() {
             const SCALE: f32 = 1.0 / 3.0;
             let name = frame
                 .snap
@@ -899,7 +910,7 @@ impl PlayerHud {
         }
     }
 
-    /// What `CG_Draw2D` paints after the HUD menus and the hudelems.
+    /// What `CG_Draw2D` paints after the scoreboard.
     pub fn build_late(
         &mut self,
         frame: &Frame,
@@ -1181,6 +1192,7 @@ impl PlayerHud {
             weapons,
             selected,
             use_key: "",
+            jump_key: None,
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
@@ -1293,7 +1305,8 @@ impl PlayerHud {
                     return;
                 }
                 let s = cx.loc.get("PLATFORM_MANTLE").unwrap_or("PLATFORM_MANTLE");
-                let s = s.replace("&&1", input.use_key);
+                let unbound = cx.loc.get("KEY_UNBOUND").unwrap_or("KEY_UNBOUND");
+                let s = s.replace("&&1", input.jump_key.unwrap_or(unbound));
                 let tw = cx.width(&s, item.text_scale);
                 let th = cx.height(item.text_scale);
                 let tx = (tw + w) * -0.5 + x;
@@ -2255,6 +2268,7 @@ mod tests {
             weapons,
             selected: 0,
             use_key: "F",
+            jump_key: None,
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
@@ -2696,7 +2710,7 @@ mod tests {
         let s = snap(&PlayerState2::default(), 1000, &[2]);
         let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
         let mut out = Vec::new();
-        hud.build(
+        hud.build_menus(
             &frame(&s, &cs),
             &fs,
             &Localized::default(),

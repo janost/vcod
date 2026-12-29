@@ -107,6 +107,11 @@ impl PlayerView {
         (self.client_num != self.own_client_num).then_some(self.client_num)
     }
 
+    /// `cg + 0x2cd14`: an archived frame of the killcam (`CG_SetNextSnap`, Mac 0x1dee08).
+    pub fn in_killcam(&self) -> bool {
+        self.raw.i32_at(ps!("deltaTime")) != 0
+    }
+
     /// The eye: origin plus the view height.
     pub fn eye(&self) -> [f32; 3] {
         let [x, y, z] = self.origin;

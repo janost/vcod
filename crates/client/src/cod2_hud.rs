@@ -30,7 +30,9 @@ use crate::play::cod2_events::Event2;
 use crate::play::cod2_weapons::LevelWeapons;
 
 /// `pm_type` 5 keeps the board up (cod2-movement.md).
-use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, INTERMISSION as PM_INTERMISSION};
+use vcod_cod2::pmove::pm_type::{
+    DEAD as PM_DEAD, INTERMISSION as PM_INTERMISSION, SPECTATOR as PM_SPECTATOR,
+};
 
 /// `b`'s status icon `n` is configstring `0x16 + n` (cod2-protocol.md 5).
 const CS_STATUS_ICONS: usize = 0x16;
@@ -205,6 +207,8 @@ pub struct HudDvars {
     pub stance_keys: Option<Vec<(&'static str, String)>>,
     /// `cg_hintFadeTime` (100).
     pub hint_fade_ms: i32,
+    /// `+gostand`'s keys, else `+moveup`'s (`CG_DrawMantleHint`, Mac 0x18ae44).
+    pub jump_key: Option<String>,
 }
 
 impl Default for HudDvars {
@@ -215,6 +219,7 @@ impl Default for HudDvars {
             say_pos: [5.0, 126.0],
             stance_keys: None,
             hint_fade_ms: 100,
+            jump_key: None,
         }
     }
 }
@@ -236,6 +241,7 @@ impl HudDvars {
                     .collect()
             }),
             hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
+            jump_key: keys("+gostand").or_else(|| keys("+moveup")),
         }
     }
 }
@@ -485,6 +491,10 @@ impl Cod2Hud {
         now_ms: i32,
     ) {
         self.player.on_events(events, frame, now_ms);
+        // The replay of a kill prints nothing (event 198, Mac 0x1e4650).
+        if frame.snap.ps.in_killcam() {
+            return;
+        }
         for ev in events
             .iter()
             .filter(|e| e.event == vcod_cod2::net::events::EV_OBITUARY)
@@ -592,6 +602,7 @@ impl Cod2Hud {
             weapons,
             selected: self.selected,
             use_key: &self.use_key,
+            jump_key: self.dvars.jump_key.as_deref(),
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
             draw_crosshair: self.draw_crosshair,
@@ -601,13 +612,13 @@ impl Cod2Hud {
             voice: &self.voice,
         };
         self.chat.set_rules(self.dvars.chat);
+        let intermission = ps.pm_type == PM_INTERMISSION;
+        // From here on in `CG_Draw2D`'s order (cod2-hud.md 1).
         self.player
-            .build(frame, fs, loc, fonts, (w, h), now, &input, &mut out);
+            .build_first(frame, loc, fonts, (w, h), now, &input, &mut out);
         self.player.spectator(frame, fonts, (w, h), loc, &mut out);
-        // `CG_Draw2D` (Mac 0x1d114a): the names after the crosshair, or
-        // after a free spectator's line; none for the dead.
         let (names_on, x, y) = self.crosshair_names;
-        if names_on && ps.pm_type < PM_DEAD && ps.pm_type != PM_INTERMISSION {
+        if names_on && ps.pm_type < PM_DEAD && !intermission {
             self.names.update(self.crosshair_hit, now);
             if let Some((name, rgba)) = crate::cod2_names::shown(&self.names, frame, now) {
                 self.player
@@ -622,6 +633,23 @@ impl Cod2Hud {
             .map(HudElem::from_wire)
             .collect();
         let sp = ScreenPlacement::new(w, h);
+        let k = sp.virtual_to_real[1];
+        if !intermission {
+            let font = fonts.pick(Slot::Default, chat::SCALE, h);
+            let strips = chat::StripStyle {
+                font,
+                size: 10.0,
+                pad: 24.0,
+                bar: Some("hudColorBar"),
+                // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
+                text: &|s, at, px, rgba, out| {
+                    font::layout(font, s, at, px, None, rgba, TextStyle::COD2, k, out);
+                },
+            };
+            self.chat.expire(now);
+            self.chat
+                .build_strips(&strips, now, &sp, self.dvars.chat_pos, &mut out);
+        }
         let pass = cod2elem::Pass {
             // Its x87 runs in single precision (cod2-fonts-menus.md 3).
             round: f32::round_ties_even,
@@ -648,16 +676,18 @@ impl Cod2Hud {
             },
             // Style 3 through `R_AddCmdDrawText`, unsnapped (CoD2MP_s.exe 0x4dd9b8).
             draw: &|_, f, s, at, scale, rgba, out| {
-                let k = sp.virtual_to_real[1];
                 font::layout(f, s, at, scale, None, rgba, MESSAGE_STYLE, k, out);
             },
         };
-        for foreground in [false, true] {
-            cod2elem::build(&pass, &elems, foreground, &sp, now, &mut out);
+        if !intermission {
+            cod2elem::build(&pass, &elems, false, &sp, now, &mut out);
+            if ps.pm_type != PM_SPECTATOR {
+                self.player
+                    .build_menus(frame, fs, loc, fonts, (w, h), now, &input, &mut out);
+            }
+            cod2elem::build(&pass, &elems, true, &sp, now, &mut out);
         }
-        self.player
-            .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);
-        self.scoreboard.intermission = ps.pm_type == PM_INTERMISSION;
+        self.scoreboard.intermission = intermission;
         let info = |key: &str| {
             vcod_common::net::info_value_for_key(frame.configstrings.get(0), key).unwrap_or("")
         };
@@ -708,51 +738,21 @@ impl Cod2Hud {
             voice: &|n| self.voice.board_icon(n),
         };
         let v = Virtual::new((w, h));
-        let (font, k) = (
-            fonts.pick(Slot::Default, chat::SCALE, h),
-            sp.virtual_to_real[1],
-        );
-        let strips = chat::StripStyle {
-            font,
-            size: 10.0,
-            pad: 24.0,
-            bar: Some("hudColorBar"),
-            // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
-            text: &|s, at, px, rgba, out| {
-                font::layout(font, s, at, px, None, rgba, TextStyle::COD2, k, out);
-            },
-        };
-        self.chat.expire(now);
-        self.chat
-            .build_strips(&strips, now, &sp, self.dvars.chat_pos, &mut out);
-        // `CG_Draw2D` (Mac 0x1d114a): the board, then the centre print,
-        // then the game messages, which a held board hides.
         let board = self.scoreboard.build(&view, fonts, &v, &mut out);
-        self.center.build(fonts, now, &v, &mut out);
-        if !board {
-            self.bold.build(fonts, now, &v, &mut out);
-            self.kills.build(fonts, now, &v.left(), &mut out);
-            // `cg + 0x2cd14`, the killcam, is `ps.deltaTime` set
-            // (`CG_SetNextSnap`, Mac 0x1dee08).
-            let killcam = ps.raw.i32_at(ps!("deltaTime")) != 0;
-            self.player.follow(
-                frame,
-                fonts,
-                (w, h),
-                loc,
-                &self.follow_keys,
-                killcam,
-                &mut out,
-            );
-        }
-        // `CG_Draw2D` draws the subtitles under `cg_subtitles` (default
-        // on) whether or not the board is up (Mac 0x1d1884).
-        self.subtitles.build(fonts, now, &v.left(), &mut out);
         // 1.1's two vote lines (Mac 0x1d114a, cod2-protocol.md 3.4.2); no sound marks a change.
         let cs: Vec<String> = (0..4)
             .map(|i| frame.configstrings.get(CS_VOTE + i).to_string())
             .collect();
         self.vote.update(&cs, 0, false, now);
+        if intermission {
+            return out;
+        }
+        self.player
+            .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);
+        if !board {
+            self.player
+                .follow(frame, fonts, (w, h), loc, &self.follow_keys, &mut out);
+        }
         let voted = ps.eflags as u32 & EF_VOTED != 0;
         self.vote
             .build(fonts, loc, now, voted, &|_| None, &v.left(), &mut out);
@@ -762,8 +762,15 @@ impl Cod2Hud {
         if self.interrupted {
             connection_interrupted(fonts, loc, now, &v, &mut out);
         }
-        if let Some(field) = &self.chat_field {
-            chat::field_cod2(field, fonts, loc, &sp, self.dvars.say_pos, &mut out);
+        // A board, held or fading, hides the rest.
+        if !board {
+            self.center.build(fonts, now, &v, &mut out);
+            self.kills.build(fonts, now, &v.left(), &mut out);
+            self.bold.build(fonts, now, &v, &mut out);
+            self.subtitles.build(fonts, now, &v.left(), &mut out);
+            if let Some(field) = &self.chat_field {
+                chat::field_cod2(field, fonts, loc, &sp, self.dvars.say_pos, &mut out);
+            }
         }
         out
     }
@@ -787,6 +794,153 @@ mod tests {
             c.f[i] = u32::from_le_bytes(bytes[k * 4..k * 4 + 4].try_into().unwrap());
         }
         c
+    }
+
+    /// A snapshot at 1000 ms.
+    fn snap(
+        ps: vcod_cod2::net::PlayerState2,
+        entities: Vec<vcod_cod2::net::EntityState2>,
+        clients: Vec<ClientState2>,
+    ) -> vcod_cod2::net::SnapshotView {
+        let snap = vcod_cod2::net::Snapshot2 {
+            message_num: 1,
+            server_time: Msec::from_raw(1000),
+            delta_num: -1,
+            snap_flags: 0,
+            valid: true,
+            ps_lc: 0,
+            ps,
+            entities,
+            clients,
+        };
+        vcod_cod2::net::SnapshotView::new(&snap, 0)
+    }
+
+    fn frame<'a>(snap: &'a vcod_cod2::net::SnapshotView, cs: &'a ConfigStrings) -> Frame<'a> {
+        Frame {
+            snap,
+            prev: None,
+            time_ms: 1000,
+            frac: 1.0,
+            configstrings: cs,
+        }
+    }
+
+    /// `CG_Draw2D` (CoD2MP_s.exe 0x4cbd0b, Mac 0x1d114a), by the art each part draws.
+    #[test]
+    fn the_2d_layer_paints_in_retails_order() {
+        use vcod_cod2::net::delta::EntityState2;
+        use vcod_cod2::net::events::EV_OBITUARY;
+        use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
+        let mut fs = Pk3Fs::empty();
+        let item = |draw: i32| {
+            format!("itemDef {{ rect 0 0 9 9 visible 1 ownerdraw {draw} background menu }}")
+        };
+        let menu = format!("{{ menuDef {{ visible 1 {} {} }} }}", item(85), item(80));
+        fs.overlay("ui_mp/hud.menu", menu.into_bytes());
+        let mut loc = Localized::default();
+        let text = "REFERENCE MANTLE\nLANG_ENGLISH \"&&1\"\n";
+        loc.parse_into("platform", text, "english");
+        let shader = |n| CS_LAYOUT_118.slot(CsRange::Shader, n).unwrap() as u16;
+        let gs = vcod_cod2::net::Gamestate2 {
+            server_command_sequence: 0,
+            configstrings: [(shader(1), "bars".into()), (shader(2), "title".into())].into(),
+            baselines: Default::default(),
+            client_num: 0,
+            checksum_feed: 0,
+        };
+        let cs = ConfigStrings::from_gamestate(&gs);
+        let paint = |pm_type: u32, held: bool, words: &[(&str, u32)]| -> Vec<String> {
+            let mut ps = vcod_cod2::net::PlayerState2::default();
+            for &(name, v) in [("pm_type", pm_type)].iter().chain(words) {
+                ps.f[field_index(&PLAYER_STATE_FIELDS, name)] = v;
+            }
+            for (n, foreground) in [(0, 1), (1, 0)] {
+                for (name, v) in [
+                    ("type", 6),
+                    ("materialIndex", 2 - n as u32),
+                    ("width", 9),
+                    ("height", 9),
+                    ("color.rgba", u32::MAX),
+                    ("foreground", foreground),
+                ] {
+                    ps.hud_current[n][field_index(&HUDELEM_FIELDS, name)] = v;
+                }
+            }
+            let mut kill = EntityState2::null(70);
+            kill.f[field_index(&ENTITY_STATE_FIELDS, "attackerEntityNum")] = 0;
+            let clients = vec![client(0, "me", 1), client(1, "bob", 2)];
+            let snap = snap(ps, vec![kill], clients);
+            let f = frame(&snap, &cs);
+            let mut hud = Cod2Hud::default();
+            *hud.fonts.of(&fs) = Some(Some(crate::hud::hudelem::tests::test_fonts()));
+            hud.dvars.jump_key = Some("Space".into());
+            hud.use_key = "F".into();
+            hud.chat.push("hello", 1000);
+            hud.lagometer = Some(Default::default());
+            if held {
+                hud.scoreboard.press(0.0);
+            }
+            let kill = Event2 {
+                entity: 70,
+                event: EV_OBITUARY,
+                parm: 0x80 | 7,
+                etype: 0,
+                eflags: 0,
+                weapon: 0,
+                surf: 0,
+                other_entity: 1,
+                time: 0,
+                scale: 0,
+                angles2: [0.0; 2],
+                pos: glam::Vec3::ZERO,
+                angles: glam::Vec3::ZERO,
+                from_ps: false,
+            };
+            hud.on_events(&[kill], &f, &Default::default(), &loc, 1000);
+            let size = (640.0, 480.0);
+            let keys = |d: &str| d.to_string();
+            let quads = hud.build(&f, &Default::default(), &fs, &loc, size, 1000, 0.0, &keys);
+            quads.iter().map(|q| q.texture.to_string()).collect()
+        };
+        // Its text and its black rules aside.
+        let order = |pm_type, held, words: &[_]| {
+            let mut art = paint(pm_type, held, words);
+            art.retain(|t| t != "fonts/test" && t != "black");
+            art.dedup();
+            art.join(" ")
+        };
+        let kill = "killiconmelee";
+        assert_eq!(
+            order(0, false, &[]),
+            format!("hudColorBar bars menu title lagometer {kill}")
+        );
+        assert_eq!(
+            order(0, true, &[]),
+            "hudColorBar bars menu title white lagometer",
+            "a held board hides the messages"
+        );
+        assert_eq!(
+            order(4, false, &[]),
+            format!("hudColorBar bars title lagometer {kill}"),
+            "a free spectator"
+        );
+        assert_eq!(order(5, false, &[]), "white", "the intermission");
+        let replay = [("deltaTime", 3000)];
+        assert_eq!(
+            order(0, false, &replay),
+            "hudColorBar bars menu title lagometer",
+            "the killcam announces no kill"
+        );
+        let text = |words: &[_]| {
+            let quads = paint(0, false, words);
+            quads.iter().filter(|t| *t == "fonts/test").count()
+        };
+        assert_eq!(
+            text(&[("mantleState.flags", 8)]) - text(&[]),
+            "Space".len(),
+            "the mantle hint names the jump key"
+        );
     }
 
     /// The new path's paks hold the fonts the old one lacks.
@@ -871,17 +1025,26 @@ mod tests {
     fn hud_dvars_read_the_positions_and_the_hint_keys() {
         let mut shell = Shell::of(vcod_common::game::Game::Cod2);
         shell.use_cod2_cvars();
-        let off = HudDvars::read(&shell, |_| Some("X".into()));
+        let off = HudDvars::read(&shell, |_| None);
         assert_eq!(off, HudDvars::default());
+        let up = HudDvars::read(&shell, |c| (c == "+moveup").then(|| "X".into()));
+        assert_eq!(up.jump_key.as_deref(), Some("X"), "no key on +gostand");
         shell.execute("cg_hudChatPosition 20 300; cg_hudStanceHintPrints 1");
         shell.execute("cg_hintFadeTime 250; cg_chatHeight 4");
-        let keys = |c: &str| (c == "+gostand").then(|| "SPACE".to_string());
+        let keys = |c: &str| match c {
+            "+gostand" => Some("SPACE".to_string()),
+            "+moveup" | "+activate" => Some("X".into()),
+            _ => None,
+        };
         let d = HudDvars::read(&shell, keys);
+        assert_eq!(d.jump_key.as_deref(), Some("SPACE"));
         assert_eq!(d.chat_pos, [20.0, 300.0]);
         assert_eq!(d.say_pos, [5.0, 126.0]);
         assert_eq!(d.hint_fade_ms, 250);
         assert_eq!(d.chat.height, 4);
-        assert_eq!(d.stance_keys, Some(vec![("+gostand", "SPACE".to_string())]));
+        let hints = [("+gostand", "SPACE"), ("+moveup", "X")];
+        let hints = hints.map(|(c, k)| (c, k.to_string()));
+        assert_eq!(d.stance_keys, Some(hints.to_vec()));
         assert_eq!(crate::cod2_player_hud::stance_hint_commands().count(), 10);
     }
 
@@ -1047,28 +1210,9 @@ mod tests {
             use vcod_cod2::net::fields::PLAYER_STATE_FIELDS;
             let mut ps = vcod_cod2::net::PlayerState2::default();
             ps.f[field_index(&PLAYER_STATE_FIELDS, "pm_type")] = pm_type;
-            let snap = vcod_cod2::net::SnapshotView::new(
-                &vcod_cod2::net::Snapshot2 {
-                    message_num: 1,
-                    server_time: Msec::from_raw(1000),
-                    delta_num: -1,
-                    snap_flags: 0,
-                    valid: true,
-                    ps_lc: 0,
-                    ps,
-                    entities: Vec::new(),
-                    clients: clients.clone(),
-                },
-                0,
-            );
-            let cs = vcod_cod2::net::ConfigStrings::default();
-            let f = Frame {
-                snap: &snap,
-                prev: None,
-                time_ms: 1000,
-                frac: 1.0,
-                configstrings: &cs,
-            };
+            let snap = snap(ps, Vec::new(), clients.clone());
+            let cs = ConfigStrings::default();
+            let f = frame(&snap, &cs);
             let mut hud = Cod2Hud {
                 voice,
                 ..Cod2Hud::default()
