@@ -93,7 +93,7 @@ pub enum WeaponAnim {
     HoldFire,
     /// Shown in place of `Idle` when the clip is dry and the file names one.
     EmptyIdle,
-    /// United Offensive's bipod (`lmgDeployedAnim`, `lmgDeployAnim`,
+    /// United Offensive's bipod and binoculars (`lmgDeployedAnim`, `lmgDeployAnim`,
     /// `lmgBreakdownAnim`): the sighted rest of an `lmg` or `spotter` and
     /// wire indices 19 and 20 (coduo-movement.md 7.1).
     LmgDeployed,
@@ -153,6 +153,16 @@ impl WeaponAnim {
             WeaponAnim::LmgDeployed => "lmgDeployedAnim",
             WeaponAnim::LmgDeploy => "lmgDeployAnim",
             WeaponAnim::LmgBreakdown => "lmgBreakdownAnim",
+        }
+    }
+
+    /// The key's second name, which UO's binoculars use (its cgame's field table, 0x300844e0).
+    pub fn alias(self) -> Option<&'static str> {
+        match self {
+            WeaponAnim::LmgDeployed => Some("adsDeployedAnim"),
+            WeaponAnim::LmgDeploy => Some("adsDeployAnim"),
+            WeaponAnim::LmgBreakdown => Some("adsBreakdownAnim"),
+            _ => None,
         }
     }
 
