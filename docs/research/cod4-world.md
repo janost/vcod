@@ -2229,6 +2229,11 @@ wins. INFERRED (control flow):
   vcod reads the set's own, which the census bears out for the stock
   zones. INFERRED.
 
+- Blending has no say in it. mp_vacant's floor paper `wc/me_decal_papers`
+  (key 14, alpha tested) covers `wc/me_trash01` (key 12, blended) on the
+  same plane. VERIFIED (retail's shot, `vacant_hall`). vcod:
+  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort.
+
 ### 12.3 The world's surfaces and the lit list
 
 - `R_CompareSurfaces` (0x5ff060), the comparator `R_SortSurfaces`

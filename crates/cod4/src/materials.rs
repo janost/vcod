@@ -46,14 +46,14 @@ fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFac
     }
 }
 
-/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the
-/// CoD2 port's: unblended opaque, blended keys under the decals' sort.
+/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the CoD2 port's:
+/// the unblended base (keys 3 and 4) opaque, keys up to 16 under the decals' sort.
 fn sort_of(sort_key: u8, blended: bool) -> f32 {
     let k = f32::from(sort_key);
     match (blended, sort_key) {
-        (false, _) => SORT_OPAQUE,
-        (true, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
-        (true, _) => 15.0 + (k - 17.0) * 0.1,
+        (false, 0..=4) => SORT_OPAQUE,
+        (_, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
+        _ => 15.0 + (k - 17.0) * 0.1,
     }
 }
 
@@ -420,6 +420,14 @@ mod tests {
         );
         assert!(m.vertex_multiply && m.phong.is_none());
         assert_eq!(m.stages[0].depth_write, Some(false));
+        // alpha tested paper (key 14) lies over blended dirt (key 12), both over the base
+        let keyed = |key, bits| {
+            let mut m = material("wc_l_sm_t0c0", [bits, 0xD]);
+            m.sort_key = key;
+            compile(&m).sort
+        };
+        let (paper, dirt) = (keyed(14, 0x1812_B012), keyed(12, 0x1812_8965));
+        assert!(keyed(4, 0x1812_8812) < dirt && dirt < paper);
         let t = compile(&material("wc_tools", [0x1812_8812, 0xD]));
         assert!(t.surface.nodraw && t.stages.is_empty());
         let s = compile(&material("wc_sky", [0x1812_8812, 0xC]));

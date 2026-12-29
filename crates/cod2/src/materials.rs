@@ -769,14 +769,14 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
 }
 
 /// CoD1 sort values in the order `R_RenderScene` draws (cod2-materials.md 4.1): the sky list, the
-/// lit one, then the emissive one, each by `sortKey`. Unblended draws are opaque; emissive decals
-/// (keys up to 16) end at `SORT_DECAL`, emissive effects start at 15.
+/// lit one, then the emissive one, each by `sortKey`. The unblended base (key 3) is opaque; emissive
+/// decals (keys up to 16) end at `SORT_DECAL`, emissive effects start at 15.
 pub fn sort_of(sort_key: u8, blended: bool, ty: TechniqueType) -> f32 {
     use TechniqueType as T;
     let k = f32::from(sort_key);
     let step = k.min(40.0) * 0.005;
     match ty {
-        _ if !blended => SORT_OPAQUE,
+        _ if !blended && (sort_key <= 4 || ty == T::Sky) => SORT_OPAQUE,
         T::Sky => SORT_OPAQUE + 0.1 + step,
         T::LightmapNoFog | T::LightprobeNoFog => SORT_OPAQUE + 0.4 + step,
         _ if sort_key <= 16 => SORT_DECAL - (16.0 - k) * 0.01,
@@ -1195,6 +1195,8 @@ mod tests {
         assert!(SORT_OPAQUE < sort_of(5, true, T::Sky));
         assert!(sort_of(7, true, T::Sky) < sort_of(8, true, lit));
         assert!(sort_of(8, true, lit) < sort_of(27, true, lit));
+        // alpha tested debris goes over the blended dirt of a lower key
+        assert!(sort_of(8, true, lit) < sort_of(10, false, lit));
         // a stain goes over the lit decals of a higher key
         assert!(sort_of(27, true, lit) < sort_of(8, true, emissive));
         assert!(sort_of(8, true, emissive) < sort_of(16, true, emissive));
