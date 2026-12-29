@@ -321,6 +321,7 @@ impl Cod2Client {
         self.hud.view = (eye, angles);
         self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
         self.hud.shock_kick = self.shock.kick;
+        self.hud.sight = cod2_viewmodel::pos_frac(&f, s.predicting());
         self.hud.crosshair_hit = s.crosshair_entity(camera);
         self.hud.crosshair_names = (
             shell.cvar_bool("cg_drawCrosshairNames"),

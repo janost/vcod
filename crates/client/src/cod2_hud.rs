@@ -182,6 +182,8 @@ pub struct Cod2Hud {
     pub view: (glam::Vec3, [f32; 3]),
     /// The shellshock's view kick this frame, which leaves the scope's overlay behind.
     pub shock_kick: [f32; 2],
+    /// The sight's fraction this frame draws (`cod2_viewmodel::pos_frac`).
+    pub sight: f32,
     /// The entity the crosshair trace met this frame (`cod2_names::scan`).
     pub crosshair_hit: Option<u32>,
     /// `cg_drawCrosshairNames`, `cg_drawCrosshairNamesPosX` and `PosY`.
@@ -293,6 +295,7 @@ impl Default for Cod2Hud {
             follow_keys: Default::default(),
             view: (glam::Vec3::ZERO, [0.0; 3]),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             crosshair_hit: None,
             crosshair_names: (true, 300, 180),
             names: Default::default(),
@@ -599,6 +602,7 @@ impl Cod2Hud {
         let input = HudInput {
             view: self.view,
             shock_kick: self.shock_kick,
+            sight: self.sight,
             weapons,
             selected: self.selected,
             use_key: &self.use_key,
