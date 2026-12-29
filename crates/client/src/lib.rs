@@ -5210,6 +5210,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 #[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
+    use vcod_common::testing::make_pk3;
 
     /// The release ends what the key held before the board came up.
     #[test]
@@ -6053,17 +6054,6 @@ mod tests {
         assert_eq!(join(&mut app).as_deref(), Some("a bug"), "the fourth");
     }
 
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &[u8])]) {
-        use std::io::Write;
-        let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join(file)).unwrap());
-        for (name, content) in entries {
-            z.start_file(*name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            z.write_all(content).unwrap();
-        }
-        z.finish().unwrap();
-    }
-
     /// As it stands when a download lands: loaded off the old paks, the aliases filtered for the
     /// current map.
     struct Reopened {
@@ -6151,7 +6141,8 @@ mod tests {
                     "ui_mp/scriptmenus/team_mod.menu",
                     br#"{ menuDef { name "team_mod"
       itemDef { name "a" visible 1 text "@MODMENU_ALLIES" action { scriptMenuResponse "allies"; } }
-    } }"#,
+    } }"#
+                        .as_slice(),
                 ),
                 (
                     "localizedstrings/english/modmenu.str",
@@ -6188,7 +6179,7 @@ mod tests {
             dir.path(),
             "zzz_mod.pk3",
             &[
-                ("fonts/fontImage_12.dat", &font),
+                ("fonts/fontImage_12.dat", font.as_slice()),
                 ("fonts/fontImage_16.dat", &font),
                 ("fonts/fontImage_18.dat", &font),
                 ("fonts/fontImage_24.dat", &font),

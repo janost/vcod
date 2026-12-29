@@ -559,6 +559,12 @@ pub fn pk3_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
+/// [`pk3_with`] written to `dir/file`.
+pub fn make_pk3(dir: &Path, file: &str, entries: &[(&str, impl AsRef<[u8]>)]) {
+    let entries: Vec<(&str, &[u8])> = entries.iter().map(|(n, b)| (*n, b.as_ref())).collect();
+    std::fs::write(dir.join(file), pk3_with(&entries)).unwrap();
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
