@@ -65,6 +65,12 @@ fn repo_files(dir: &Path, out: &mut Vec<PathBuf>) {
     }
 }
 
+/// `path` from the repo's root, with `/` on Windows too.
+fn from_root(path: &Path) -> String {
+    let rel = path.strip_prefix(root()).unwrap().to_string_lossy();
+    rel.replace('\\', "/")
+}
+
 fn is_word(c: char) -> bool {
     c.is_alphanumeric() || c == '_'
 }
@@ -230,14 +236,14 @@ fn every_name_in_the_docs_is_in_the_code() {
     repo_files(&root, &mut files);
     let code = Code::read(&files);
     let names: Vec<String> = (files.iter())
-        .map(|f| format!("/{}", f.strip_prefix(&root).unwrap().to_string_lossy()))
+        .map(|f| format!("/{}", from_root(f)))
         .collect();
     let closed = read(&root.join(CLOSED_PROBES));
     let closed: BTreeSet<&str> = flags(&closed).collect();
 
     let (mut seen, mut bad) = ([0; 4], BTreeMap::<String, Vec<String>>::new());
     for path in &files {
-        let rel = path.strip_prefix(&root).unwrap().to_string_lossy();
+        let rel = from_root(path);
         let folder = rel.rsplit_once('/').map_or("", |(d, _)| d);
         let read_here = ["AGENTS.md", "README.md"].contains(&&*rel)
             || rel.ends_with(".md") && ["docs", "docs/dev", "docs/features"].contains(&folder);
@@ -285,7 +291,7 @@ fn every_path_in_a_comment_is_in_the_code() {
             for p in item_paths(comment).filter(|p| is_ours(p)) {
                 seen += 1;
                 if !code.has_item(p.rsplit("::").next().unwrap()) {
-                    let rel = path.strip_prefix(&root).unwrap().display();
+                    let rel = from_root(&path);
                     let at = bad.entry(p.to_string()).or_default();
                     at.push(format!("{rel}:{}", i + 1));
                 }
