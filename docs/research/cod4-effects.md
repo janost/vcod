@@ -241,8 +241,17 @@ negative or past the amplitude, only when the amplitude is set
   is INFERRED (`FX_SpawnLoopingElems`), as is that an update
   longer than 128 ms starts its spawns late (its
   `FX_LimitStabilizeTimeForElemDef_Recurse` arm).
-- vcod differs for an effect another effect's runner starts: a looping element
-  of it spawns its first eight intervals at once.
+- An effect that another one starts loops alike: 0x4a1e90 plays a runner's
+  through `FX_SpawnEffect` (0x4a1150) as a game event does. VERIFIED (the
+  instructions). 36 effects of the multiplayer zones loop and are started by
+  another: `explosions/grenade_flash` (15 grains, 30 sparks), `smoke/grenade_smoke`
+  (15 puffs, one every 800 ms), the fires of a burning car part and, for ever, what
+  the `ambient_runners` of mp_overgrown, mp_cargoship and mp_farm start. VERIFIED
+  (the zones). The fx system's chains hand such loops to the looper
+  (`FxSystem::take_chained_loops`, `Cod4Effects::run_loops`). vcod used to spawn
+  eight of each, with the element's own delay dropped: a grenade's orange grains
+  came and went 100 ms early. Not read: whether a chained loop ends with the
+  entity that started its parent; vcod's runs on.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's

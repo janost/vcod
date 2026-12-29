@@ -163,6 +163,14 @@ pub struct PhysPlay {
     pub at: SpawnAt,
 }
 
+/// A looping CoD4 effect that a chain started: its loops are [`crate::cod4_fx::Cod4Effects`]' to
+/// run from `begin` on, under the runner's owner and sort order ([`Chain::runner`]).
+pub(crate) struct ChainedLoops {
+    pub(crate) play: crate::cod4_fx::Play,
+    pub(crate) runner: Option<(u64, u8)>,
+    pub(crate) begin: f64,
+}
+
 /// A `Sound` block cue for the audio system.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxSound {
@@ -2236,6 +2244,7 @@ pub struct FxSystem {
     /// Effects with CoD4 physics model elements played since
     /// [`Self::take_phys_plays`].
     phys_plays: Vec<PhysPlay>,
+    chained_loops: Vec<ChainedLoops>,
 }
 
 /// What a CoD1 or CoD2 level's effects draw.
@@ -2308,6 +2317,7 @@ impl FxSystem {
             cod2_tracers: Vec::new(),
             trails: Vec::new(),
             phys_plays: Vec::new(),
+            chained_loops: Vec::new(),
         }
     }
 
@@ -2315,6 +2325,10 @@ impl FxSystem {
     /// spawns as bodies (`Emitter::cod4_phys`).
     pub fn take_phys_plays(&mut self) -> Vec<PhysPlay> {
         std::mem::take(&mut self.phys_plays)
+    }
+
+    pub(crate) fn take_chained_loops(&mut self) -> Vec<ChainedLoops> {
+        std::mem::take(&mut self.chained_loops)
     }
 
     /// A CoD2 or CoD4 tracer (`CG_SpawnTracer` under `rules`), spawned at `now`
@@ -2473,6 +2487,7 @@ impl FxSystem {
         self.cod2_tracers.clear();
         self.trails.clear();
         self.phys_plays.clear();
+        self.chained_loops.clear();
     }
 
     /// A looping CoD4 effect's elements and spawns come one by one (`cod4_fx::loop_key`); at one
@@ -2575,11 +2590,12 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
     ) -> Vec<FxSound> {
-        self.spawn_on_tag_from(fs, path, tag, pose, now, None)
+        self.spawn_on_tag_from(fs, path, tag, pose, now, None, None)
     }
 
     /// [`Self::spawn_on_tag`] with `cullrange` measured from `cull_from`, the
-    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10).
+    /// entity's `lerpOrigin` in CoD1's cgame, not from the tag (R10), and
+    /// under `runner` for the loop of a chained effect ([`ChainedLoops`]).
     pub fn spawn_on_tag_from(
         &mut self,
         fs: &dyn AssetSource,
@@ -2588,6 +2604,7 @@ impl FxSystem {
         pose: TagPose,
         now: f64,
         cull_from: Option<Vec3>,
+        runner: Option<(u64, u8)>,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, pose.origin);
         self.bolts.insert(Bolt::Tag(tag), BoltFrame::tag(pose));
@@ -2598,7 +2615,7 @@ impl FxSystem {
         let first_chain = self.chains.len();
         let bolt = Some(Bolt::Tag(tag));
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, runner);
         sounds.extend(self.drain_chains(fs, now, first_chain));
         self.drop_oldest_pending();
         sounds
@@ -2628,7 +2645,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
     ) -> Vec<FxSound> {
-        self.spawn_marked_from(fs, path, at, bolt, now, marks, None)
+        self.spawn_marked_from(fs, path, at, bolt, now, marks, None, None)
     }
 
     /// [`Self::spawn_marked`] with `cullrange` measured from `cull_from`: the
@@ -2643,6 +2660,7 @@ impl FxSystem {
         now: f64,
         marks: bool,
         cull_from: Option<Vec3>,
+        runner: Option<(u64, u8)>,
     ) -> Vec<FxSound> {
         crate::frame_digest::effect(path, spawn_pos(at));
         let first_mark = self.marks.len();
@@ -2657,7 +2675,7 @@ impl FxSystem {
             None => at,
         };
         self.budget = MAX_SPAWN_BUDGET;
-        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, None);
+        let mut sounds = self.spawn_effect(fs, path, at, now, 0, bolt, cull_from, runner);
         // An `FxRunner` without a delay plays inside PlayEffect (0x493870).
         sounds.extend(self.drain_chains(fs, now, first_chain));
         if !marks {
@@ -2774,6 +2792,19 @@ impl FxSystem {
                     continue;
                 };
                 c.at = f.carry(c.at, true);
+            }
+            let one_shot = crate::cod4_fx::one_shot_key(&c.path);
+            if self.cache.contains_key(&one_shot) {
+                let bolt = match c.bolt {
+                    Some(Bolt::Tag(b)) => Some(b),
+                    _ => None,
+                };
+                let (key, at) = (std::mem::replace(&mut c.path, one_shot), c.at);
+                self.chained_loops.push(ChainedLoops {
+                    play: crate::cod4_fx::Play { key, at, bolt },
+                    runner: c.runner,
+                    begin: c.due,
+                });
             }
             sounds
                 .extend(self.spawn_effect(fs, &c.path, c.at, now, c.depth, c.bolt, None, c.runner));
@@ -5293,7 +5324,7 @@ mod tests {
         let mut s = sys_with_files(&[("fx/tag.efx", vec![e])]);
         // The tag is 90 from the view, the entity's origin 150.
         s.set_view(Vec3::new(0.0, 0.0, 150.0));
-        s.spawn_on_tag_from(&fs, "fx/tag.efx", tag, pose, 0.0, Some(Vec3::ZERO));
+        s.spawn_on_tag_from(&fs, "fx/tag.efx", tag, pose, 0.0, Some(Vec3::ZERO), None);
         assert_eq!(s.counts().0, 0);
         s.spawn_on_tag(&fs, "fx/tag.efx", tag, pose, 0.0);
         assert_eq!(s.counts().0, 1);

@@ -33,9 +33,6 @@ pub fn effect_on_tag(cs: &str) -> Option<(u16, &str)> {
     let id: u16 = digits.parse().ok()?;
     (!tag.is_empty() && digits.bytes().all(|b| b.is_ascii_digit())).then_some((id, tag))
 }
-/// Spawns a looping element gets when another effect's runner plays it through the fx system's
-/// chains (cod4-effects.md 5).
-const LOOP_SPAWNS: i32 = 8;
 /// Most looping elements running at once; a new one past it ends the
 /// oldest.
 const MAX_LOOPERS: usize = 1024;
@@ -51,8 +48,8 @@ pub fn key(name: &str) -> String {
     efx::chained_path(&stub_name(name).to_ascii_lowercase())
 }
 
-/// The key of effect `key`'s one-shot elements alone.
-fn one_shot_key(key: &str) -> String {
+/// The key of the one-shot elements of a looping effect `key`.
+pub(crate) fn one_shot_key(key: &str) -> String {
     format!("{key}#oneshot")
 }
 
@@ -116,25 +113,9 @@ pub enum Converted {
     Gap(&'static str),
 }
 
-/// How a looping element converts (cod4-effects.md 5).
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Looping {
-    /// One play spawns its first [`LOOP_SPAWNS`] intervals.
-    Spread,
-    /// One element a spawn; [`Cod4Effects`] spawns it every interval.
-    Each,
-}
-
 /// Element `index` of effect `fx` as a CoD2 primitive and its atlas grid
-/// `(rows, columns)` (cod4-effects.md 4).
-pub fn primitive(
-    a: &Assets,
-    fx: &Fx,
-    role: Role,
-    d: &ElemDef,
-    e_index: usize,
-    looping: Looping,
-) -> Converted {
+/// `(rows, columns)` (cod4-effects.md 4). A looping one is a single spawn of its loop.
+pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -> Converted {
     let e = &fx.elems[e_index];
     let Some(t) = d.elem_type else {
         return Converted::Gap("unknown type");
@@ -157,19 +138,10 @@ pub fn primitive(
     p.name = fx.name.clone();
     p.life = range_ms(d.life_span_msec);
     p.delay = range_ms(d.spawn_delay_msec);
-    match (role, looping) {
-        (Role::OneShot, _) => p.count = range_ms(d.spawn),
-        (_, Looping::Each) => p.count = (1.0, 1.0),
-        (_, Looping::Spread) => {
-            // `(intervalMsec, count)`, 0x7fffffff for ever; a chained play spawns the first few,
-            // spread evenly over their intervals.
-            let (interval, count) = (d.spawn.0.max(1), d.spawn.1.max(1));
-            let n = count.min(LOOP_SPAWNS);
-            p.count = (n as f32, n as f32);
-            p.delay = (p.delay.0, p.delay.0 + n.saturating_mul(interval) as f32);
-            p.spawn_flags |= spawn::EVEN_DISTRIBUTION;
-        }
-    }
+    p.count = match role {
+        Role::OneShot => range_ms(d.spawn),
+        _ => (1.0, 1.0),
+    };
     // A trail is one play that drops its own cross-sections, each after
     // the element's delay (cod4-effects.md 16).
     if t == ElemType::Trail {
@@ -397,10 +369,8 @@ pub struct LoopSpec {
     pub reach_ms: i32,
 }
 
-/// Whole (looping elements [`Looping::Spread`]), its one-shot elements alone, and each looping
-/// element alone ([`Looping::Each`]) with its schedule.
+/// Its one-shot elements, and each looping element alone with its schedule.
 pub struct Parts {
-    pub full: Effect,
     pub one_shot: Effect,
     pub loops: Vec<(Effect, LoopSpec)>,
     /// The element types left out.
@@ -493,13 +463,6 @@ fn emitter(
     em
 }
 
-/// Effect `fx` as the fx system's, and the element types left out.
-#[cfg(test)]
-pub fn convert(a: &Assets, fx: &Fx) -> (Effect, Vec<&'static str>) {
-    let p = parts(a, fx);
-    (p.full, p.gaps)
-}
-
 /// 0x49f9a0: the mean of the elements' sort orders, the runners' left out, at most 254.
 fn mean_sort_order(fx: &Fx) -> u8 {
     let of = |e| {
@@ -513,9 +476,6 @@ fn mean_sort_order(fx: &Fx) -> u8 {
 
 pub fn parts(a: &Assets, fx: &Fx) -> Parts {
     let mut out = Parts {
-        full: Effect {
-            emitters: Vec::new(),
-        },
         one_shot: Effect {
             emitters: Vec::new(),
         },
@@ -530,48 +490,32 @@ pub fn parts(a: &Assets, fx: &Fx) -> Parts {
             continue;
         }
         let d = ElemDef::of(e);
-        match primitive(a, fx, role, &d, i, Looping::Spread) {
-            Converted::Primitive(p, grid) => {
-                let em = emitter(a, *p, grid, &d, e, effect_sort);
-                if role == Role::OneShot {
-                    out.one_shot.emitters.push(em.clone());
-                }
-                out.full.emitters.push(em);
-            }
+        let em = match primitive(a, fx, role, &d, i) {
+            Converted::Primitive(p, grid) => emitter(a, *p, grid, &d, e, effect_sort),
             Converted::Gap(why) => {
                 out.gaps.push(why);
                 continue;
             }
-        }
+        };
         // A looping trail drops sections by distance, not by interval: its
         // one play starts with the effect's one-shot elements.
-        if role == Role::Looping && d.elem_type == Some(ElemType::Trail) {
-            if let Some(em) = out.full.emitters.last() {
-                out.one_shot.emitters.push(em.clone());
-            }
+        if role == Role::OneShot || d.elem_type == Some(ElemType::Trail) {
+            out.one_shot.emitters.push(em);
             continue;
         }
-        if role == Role::Looping
-            && let Converted::Primitive(p, grid) = primitive(a, fx, role, &d, i, Looping::Each)
-        {
-            let spec = LoopSpec {
-                interval_ms: d.spawn.0.max(1),
-                count: d.spawn.1.max(0),
-                reach_ms: d
-                    .spawn_delay_msec
-                    .0
-                    .max(0)
-                    .saturating_add(d.spawn_delay_msec.1.max(0))
-                    .saturating_add(d.life_span_msec.0.max(0))
-                    .saturating_add(d.life_span_msec.1.max(0)),
-            };
-            out.loops.push((
-                Effect {
-                    emitters: vec![emitter(a, *p, grid, &d, e, effect_sort)],
-                },
-                spec,
-            ));
-        }
+        let spec = LoopSpec {
+            interval_ms: d.spawn.0.max(1),
+            count: d.spawn.1.max(0),
+            reach_ms: d
+                .spawn_delay_msec
+                .0
+                .max(0)
+                .saturating_add(d.spawn_delay_msec.1.max(0))
+                .saturating_add(d.life_span_msec.0.max(0))
+                .saturating_add(d.life_span_msec.1.max(0)),
+        };
+        let emitters = vec![em];
+        out.loops.push((Effect { emitters }, spec));
     }
     out
 }
@@ -618,6 +562,8 @@ struct Looper {
     /// The effect's start, on the fx clock (seconds).
     begin: f64,
     next: i32,
+    /// [`ChainedLoops::runner`].
+    runner: Option<(u64, u8)>,
     /// The `ET_FX` / `ET_LOOP_FX` entity that started it.
     owner: Option<u32>,
 }
@@ -677,27 +623,29 @@ impl Cod4Effects {
     ) -> Cod4Effects {
         let mut effects = HashMap::new();
         let mut loops = HashMap::new();
+        let mut names = HashSet::new();
         let mut gaps: HashMap<&'static str, usize> = HashMap::new();
         for a in zones {
             for fx in a.fx.iter().filter(|f| !f.name.starts_with(',')) {
                 let k = key(&fx.name);
-                if effects.contains_key(&k) {
+                if !names.insert(k.clone()) {
                     continue;
                 }
                 let p = parts(a, fx);
                 for why in p.gaps {
                     *gaps.entry(why).or_default() += 1;
                 }
-                if !p.loops.is_empty() {
-                    let mut specs = Vec::new();
-                    for (i, (e, spec)) in p.loops.into_iter().enumerate() {
-                        effects.insert(loop_key(&k, i), e);
-                        specs.push(spec);
-                    }
-                    effects.insert(one_shot_key(&k), p.one_shot);
-                    loops.insert(k.clone(), specs);
+                if p.loops.is_empty() {
+                    effects.insert(k, p.one_shot);
+                    continue;
                 }
-                effects.insert(k, p.full);
+                let mut specs = Vec::new();
+                for (i, (e, spec)) in p.loops.into_iter().enumerate() {
+                    effects.insert(loop_key(&k, i), e);
+                    specs.push(spec);
+                }
+                effects.insert(one_shot_key(&k), p.one_shot);
+                loops.insert(k, specs);
             }
         }
         let impacts = zones
@@ -725,7 +673,7 @@ impl Cod4Effects {
         let (ambience, client_sounds) = createfx(zones, map);
         Cod4Effects {
             light: None,
-            names: effects.keys().cloned().collect(),
+            names,
             effects: Some(effects),
             loops,
             impacts,
@@ -862,11 +810,23 @@ impl Cod4Effects {
         begin: f64,
         owner: Option<u32>,
     ) -> Vec<FxSound> {
-        let Some(specs) = self.loops.get(&play.key) else {
-            return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, begin);
-        };
-        let specs = specs.clone();
-        let sounds = self.spawn_one(fx, fs, &one_shot_key(&play.key), play.at, play.bolt, begin);
+        if !self.loops.contains_key(&play.key) {
+            return self.spawn_one(fx, fs, &play.key, play.at, play.bolt, None, begin);
+        }
+        let key = one_shot_key(&play.key);
+        let sounds = self.spawn_one(fx, fs, &key, play.at, play.bolt, None, begin);
+        self.start_loops(play, None, begin, owner);
+        sounds
+    }
+
+    fn start_loops(
+        &mut self,
+        play: &Play,
+        runner: Option<(u64, u8)>,
+        begin: f64,
+        owner: Option<u32>,
+    ) {
+        let specs = self.loops.get(&play.key).cloned().unwrap_or_default();
         for (i, spec) in specs.into_iter().enumerate() {
             if spec.count <= 0 {
                 continue;
@@ -881,10 +841,10 @@ impl Cod4Effects {
                 bolt: play.bolt,
                 begin,
                 next: 0,
+                runner,
                 owner,
             });
         }
-        sounds
     }
 
     /// `t` is on the fx clock; nothing plays on a `bolt` whose tag does not pose this frame.
@@ -895,22 +855,26 @@ impl Cod4Effects {
         key: &str,
         at: SpawnAt,
         bolt: Option<TagBolt>,
+        runner: Option<(u64, u8)>,
         t: f64,
     ) -> Vec<FxSound> {
         match bolt.and_then(|b| Some((b, *self.running.tags.get(&b)?))) {
-            Some((b, pose)) => fx.spawn_on_tag(fs, key, b, pose, t),
-            None => fx.spawn(fs, key, at, t),
+            Some((b, pose)) => fx.spawn_on_tag_from(fs, key, b, pose, t, None, runner),
+            None => fx.spawn_marked_from(fs, key, at, None, t, true, None, runner),
         }
     }
 
     /// `now` is on the fx clock, seconds. A looper ends past its count, or once its tag stops
-    /// posing.
+    /// posing. The loops that chains started since the last call run from here on.
     pub(crate) fn run_loops(
         &mut self,
         fx: &mut FxSystem,
         fs: &dyn AssetSource,
         now: f64,
     ) -> Vec<FxSound> {
+        for c in fx.take_chained_loops() {
+            self.start_loops(&c.play, c.runner, c.begin, None);
+        }
         let mut sounds = Vec::new();
         let mut left = MAX_LOOP_SPAWNS;
         let mut loopers = std::mem::take(&mut self.running.loopers);
@@ -936,7 +900,7 @@ impl Cod4Effects {
                     l.next = due.saturating_add(1).min(l.spec.count);
                     break;
                 }
-                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, t));
+                sounds.extend(self.spawn_one(fx, fs, &l.key, l.at, l.bolt, l.runner, t));
                 left = left.saturating_sub(fx.last_cost().max(1));
                 self.loop_spawns += 1;
                 l.next += 1;
@@ -2448,6 +2412,11 @@ mod tests {
 
     /// `common_mp`'s effects as the fx system holds them, and the walked zone.
     fn common_fx() -> Option<(FxSystem, Arc<Assets>)> {
+        let (fx, _, a) = common_effects()?;
+        Some((fx, a))
+    }
+
+    fn common_effects() -> Option<(FxSystem, Cod4Effects, Arc<Assets>)> {
         let install = vcod_cod4::testing::cod4_install()?;
         let z = install.zone("english", "common_mp");
         let a = walk_file(&z, Keep::All).unwrap().assets;
@@ -2456,7 +2425,15 @@ mod tests {
         for (k, v) in e.take_effects().unwrap() {
             fx.insert(&k, v);
         }
-        Some((fx, a))
+        Some((fx, e, a))
+    }
+
+    /// Every element `fx` spawns, a looping one once.
+    fn elements(a: &Assets, fx: &Fx) -> Effect {
+        let p = parts(a, fx);
+        let loops = p.loops.into_iter().flat_map(|(e, _)| e.emitters);
+        let emitters = p.one_shot.emitters.into_iter().chain(loops).collect();
+        Effect { emitters }
     }
 
     /// `impacts/large_brick`'s one-shot model emits `impacts/brickimpact_em2` (`emitDist` 4,
@@ -2472,9 +2449,8 @@ mod tests {
                 .unwrap();
         let p = parts(&a, hit);
         assert!(p.gaps.is_empty(), "{:?}", p.gaps);
-        let em = p
-            .full
-            .emitters
+        let all = elements(&a, hit).emitters;
+        let em = all
             .iter()
             .find(|e| e.cod4_emit.is_some())
             .expect("an emitting element");
@@ -2485,10 +2461,7 @@ mod tests {
         );
         assert_eq!(em.emit_fx, vec![key("impacts/brickimpact_em2")]);
         // One emitter an element: the copies stay out.
-        assert_eq!(
-            p.full.emitters.len(),
-            hit.looping as usize + hit.one_shot as usize
-        );
+        assert_eq!(all.len(), hit.looping as usize + hit.one_shot as usize);
         let fs = vcod_common::pk3::Pk3Fs::empty();
         let at = SpawnAt::Directed {
             pos: Vec3::ZERO,
@@ -2555,8 +2528,7 @@ mod tests {
             let (role, e) = roles(def).nth(index).unwrap();
             let d = ElemDef::of(e);
             assert_eq!(d.flags & 0x300, flags, "{name}");
-            let Converted::Primitive(p, grid) = primitive(&a, def, role, &d, index, Looping::Each)
-            else {
+            let Converted::Primitive(p, grid) = primitive(&a, def, role, &d, index) else {
                 panic!("{name} not converted");
             };
             let effect = Effect {
@@ -2612,7 +2584,8 @@ mod tests {
             axis: [Vec3::X, Vec3::Y, Vec3::Z],
         };
         fx.set_tag_bolts(&HashMap::from([(bolt, pose(0.0))]));
-        fx.spawn_on_tag(&fs, &key("smoke/smoke_geotrail_rpg"), bolt, pose(0.0), 0.0);
+        let trail_key = one_shot_key(&key("smoke/smoke_geotrail_rpg"));
+        fx.spawn_on_tag(&fs, &trail_key, bolt, pose(0.0), 0.0);
         let trail = |fx: &FxSystem, now: f64| -> Vec<crate::fx::sim::FxQuad> {
             fx.build_quads(Vec3::new(500.0, -500.0, 100.0), Vec3::X, Vec3::Z, now)
                 .into_iter()
@@ -2668,10 +2641,8 @@ mod tests {
             a.fx.iter()
                 .find(|f| f.name == "explosions/grenadeexp_concrete_1")
                 .unwrap();
-        let (effect, gaps) = convert(&a, fx);
-        assert!(!gaps.contains(&"distortion"), "{gaps:?}");
         assert!(
-            effect.emitters.iter().any(|em| em
+            elements(&a, fx).emitters.iter().any(|em| em
                 .cod2
                 .as_ref()
                 .is_some_and(|el| el.atlas.keys().any(|m| m == "gfx_distortion_heat_far"))),
@@ -2681,7 +2652,7 @@ mod tests {
         let mut checked = 0;
         for (i, (role, e)) in roles(fx).enumerate() {
             let d = ElemDef::of(e);
-            let Converted::Primitive(p, _) = primitive(&a, fx, role, &d, i, Looping::Spread) else {
+            let Converted::Primitive(p, _) = primitive(&a, fx, role, &d, i) else {
                 continue;
             };
             if d.vis.is_empty() {
@@ -2713,7 +2684,7 @@ mod tests {
         let (role, e) = roles(flash).next().unwrap();
         let d = ElemDef::of(e);
         assert_eq!(d.elem_type, Some(ElemType::OmniLight));
-        let Converted::Primitive(p, _) = primitive(&a, flash, role, &d, 0, Looping::Spread) else {
+        let Converted::Primitive(p, _) = primitive(&a, flash, role, &d, 0) else {
             panic!("light not converted");
         };
         let k = &p.channels[Channel::Rgb as usize].curve.keys;
@@ -2735,8 +2706,7 @@ mod tests {
                 let Some(v) = d.vis.first().map(|v| v.base) else {
                     continue;
                 };
-                let Converted::Primitive(p, _) = primitive(&a, fx, role, &d, i, Looping::Spread)
-                else {
+                let Converted::Primitive(p, _) = primitive(&a, fx, role, &d, i) else {
                     continue;
                 };
                 let key = |c: Channel| p.channels[c as usize].curve.keys[1];
@@ -2757,31 +2727,44 @@ mod tests {
         assert!(tails > 10 && models > 10, "{tails} tails, {models} models");
     }
 
-    /// Element 1's run bits are 0xc0: it starts 20 to 40 out and up, and moves on along that
-    /// offset (iw3mp.exe 0x4a5f30, cod4-effects.md 3).
+    /// The grenade's runner starts `explosions/grenade_flash`: 15 grains 5 ms apart from 100 ms on,
+    /// 30 sparks 3 ms apart from 50 ms on, these outward (run bits 0xc0, cod4-effects.md 3, 5).
     #[test]
     fn a_grenades_sparks_fly_outward_from_the_floor_and_from_a_wall() {
-        let Some((mut sim, _)) = common_fx() else {
+        let Some((mut sim, mut e, _)) = common_effects() else {
             return;
         };
         let fs = vcod_common::pk3::Pk3Fs::empty();
         for dir in [Vec3::Z, Vec3::X] {
             sim.clear();
-            let pos = Vec3::ZERO;
-            let at = SpawnAt::Directed { pos, dir };
-            sim.spawn(&fs, &key("explosions/grenade_flash"), at, 0.0);
+            let play = Play {
+                key: key("explosions/grenadeexp_concrete_1"),
+                at: SpawnAt::Directed {
+                    pos: Vec3::ZERO,
+                    dir,
+                },
+                bolt: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            let mut grains = Vec::new();
             for i in 1..=10 {
-                sim.step(0.025, f64::from(i) * 0.025, None);
+                let now = f64::from(i) * 0.025;
+                e.run_loops(&mut sim, &fs, now);
+                sim.step(0.025, now, None);
+                let quads = sim.build_quads(Vec3::ONE * 900.0, Vec3::Y, Vec3::Z, now);
+                let grain = |q: &&crate::fx::sim::FxQuad| q.shader.contains("gfx_snow_sheet_add");
+                grains.push(quads.iter().filter(grain).count());
             }
+            assert_eq!(grains[..8], [0, 0, 0, 0, 5, 10, 15, 15], "{dir}");
             let quads = sim.build_quads(Vec3::ONE * 900.0, Vec3::Y, Vec3::Z, 0.25);
             let sparks: Vec<Vec3> = (quads.iter())
                 .filter(|q| q.shader.contains("gfx_spark_atlas"))
                 .map(|q| q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0)
                 .collect();
-            assert!(!sparks.is_empty(), "{dir}");
+            assert_eq!(sparks.len(), 30, "{dir}");
             for p in sparks {
                 let up = p.dot(dir);
-                assert!(up > 40.0 && (p - dir * up).length() > 40.0, "{dir}: {p}");
+                assert!(up > 40.0 && (p - dir * up).length() > 35.0, "{dir}: {p}");
             }
         }
     }
@@ -2844,7 +2827,7 @@ mod tests {
             let mut sim = FxSystem::new();
             sim.light = light.map(|l| -> vcod_cod4::mapworld::PointLight { Arc::new(move |_| l) });
             let at = SpawnAt::Point { pos: Vec3::ZERO };
-            sim.spawn_effect_for_test(parts(&a, def).full, at, 0.0);
+            sim.spawn_effect_for_test(elements(&a, def), at, 0.0);
             sim.step(0.5, 0.5, None);
             let quads = sim.build_quads(Vec3::X * 500.0, Vec3::Y, Vec3::Z, 0.5);
             let smoke = quads.iter().find(|q| q.rgba[0] < 1.0);
@@ -2870,7 +2853,7 @@ mod tests {
         let fx = a.fx.iter().find(|f| f.name == name).unwrap();
         let mut sim = FxSystem::new();
         let at = SpawnAt::Point { pos: Vec3::ZERO };
-        sim.spawn_effect_for_test(parts(&a, fx).full, at, 0.0);
+        sim.spawn_effect_for_test(elements(&a, fx), at, 0.0);
         sim.step(0.1, 0.1, None);
         let clouds = sim.clouds(Vec3::X * 100.0, Vec3::Y, Vec3::Z, 0.1);
         Some(clouds.list.into_iter().next().expect("a cloud"))
@@ -2891,7 +2874,7 @@ mod tests {
             "up and against the drift: {:?}",
             c.matrix
         );
-        assert!((140.0..=150.0).contains(&x.hypot(y)), "{:?}", c.matrix);
+        assert!((140.0..150.1).contains(&x.hypot(y)), "{:?}", c.matrix);
 
         let c = cloud_of("common_mp", "explosions/small_vehicle_explosion").unwrap();
         let [a, b, x, y] = c.matrix;

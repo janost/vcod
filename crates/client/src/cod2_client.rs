@@ -465,7 +465,7 @@ impl Cod2Client {
                         continue;
                     };
                     cx.fx
-                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, start, Some(from));
+                        .spawn_on_tag_from(cx.fs, &path, bolt, pose, start, Some(from), None);
                 }
                 _ => play.spawn(cx.fx, cx.fs, cx.time, cx.dt),
             }

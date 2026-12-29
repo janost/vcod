@@ -1394,7 +1394,7 @@ impl LiveCx<'_> {
                 let from = scene.drawn_origin(entity);
                 let sounds = self
                     .fx
-                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, from);
+                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, from, None);
                 self.audio.play_fx(self.fs, sounds);
             }
         }
@@ -1621,7 +1621,7 @@ impl LiveCx<'_> {
                                 _ => last_time,
                             };
                             let sounds = self.fx.spawn_marked_from(
-                                self.fs, &path, at, bolt, start, !nomarks, cull_from,
+                                self.fs, &path, at, bolt, start, !nomarks, cull_from, None,
                             );
                             self.audio.play_fx(self.fs, sounds);
                         }
@@ -1642,7 +1642,7 @@ impl LiveCx<'_> {
                             if let Some(pose) = scene.tag_pose(self.fs, entity, &tag) {
                                 let bolt = fx::sim::TagBolt { entity, slot };
                                 let sounds = self.fx.spawn_on_tag_from(
-                                    self.fs, &path, bolt, pose, last_time, origin,
+                                    self.fs, &path, bolt, pose, last_time, origin, None,
                                 );
                                 self.audio.play_fx(self.fs, sounds);
                             }
