@@ -62,7 +62,7 @@ impl Default for Params {
 
 /// The registered defaults of the `phys_` dvars the frame glue reads
 /// (`ode::phys`): what `Phys_RunFrame` (0x5a6440) writes into a world
-/// before each step, the drag (0x5a62f0) and the bullet push (0x5a5990).
+/// before each step, the drag (0x5a62f0), the bullet push (0x5a5990) and the contacts (3.6).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct PhysDvars {
     pub erp: f32,
@@ -85,6 +85,12 @@ pub struct PhysDvars {
     pub min_impact_momentum: f32,
     /// `phys_jitterMaxMass` (0xcc7815c): the jitter's mass cap.
     pub jitter_max_mass: f32,
+    pub friction_scale: f32,
+    pub contact_cfm: f32,
+    pub contact_erp: f32,
+    pub contact_cfm_ragdoll: f32,
+    pub contact_erp_ragdoll: f32,
+    pub self_collision_scale: f32,
 }
 
 impl Default for PhysDvars {
@@ -106,6 +112,12 @@ impl Default for PhysDvars {
             bullet_spin_scale: 3.0,
             min_impact_momentum: 250.0,
             jitter_max_mass: 200.0,
+            friction_scale: 1.0,
+            contact_cfm: 1e-5,
+            contact_erp: 0.8,
+            contact_cfm_ragdoll: 0.001,
+            contact_erp_ragdoll: 0.3,
+            self_collision_scale: 1.2,
         }
     }
 }

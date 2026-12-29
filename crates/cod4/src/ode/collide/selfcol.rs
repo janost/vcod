@@ -4,11 +4,11 @@
 //! `ragdoll_self_collision_scale` make one contact (0x5bd890, 0x5a2b50);
 //! cod4-player-anims.md 10.6.
 
-use super::{BOUNCE_VEL, ContactGeom, Dvars, Obj, contact_pass};
+use super::{BOUNCE_VEL, ContactGeom, Obj, contact_pass};
 use crate::ode::Body;
 use crate::ode::joint::contact::Surface;
 use crate::ode::math::{V3, add, dot, mul0_331, normalize, sub, w};
-use crate::ode::world::{BodyId, World};
+use crate::ode::world::{BodyId, PhysDvars, World};
 
 /// One bone of a self pair: its body, segment, `ragdoll_bone` radius
 /// (def bone +0x30) and friction (+0x40).
@@ -97,7 +97,14 @@ pub fn closest(a: [V3; 2], b: [V3; 2]) -> (f32, f32) {
 /// `sqrt(0.002)` (0x70b070). `b1` is bone `b`'s body, `mu` bone `a`'s friction.
 // A NaN distance makes no contact, as the compare's flags do.
 #[allow(clippy::neg_cmp_op_on_partial_ord)]
-pub fn self_pair(world: &mut World, a: &Bone, oa: &mut Obj, b: &Bone, ob: &mut Obj, dv: &Dvars) {
+pub fn self_pair(
+    world: &mut World,
+    a: &Bone,
+    oa: &mut Obj,
+    b: &Bone,
+    ob: &mut Obj,
+    dv: &PhysDvars,
+) {
     let (s, t) = closest(a.seg, b.seg);
     let at = |g: [V3; 2], s: f32| -> V3 {
         std::array::from_fn(|k| ((w(g[1][k]) - w(g[0][k])) * w(s) + w(g[0][k])) as f32)

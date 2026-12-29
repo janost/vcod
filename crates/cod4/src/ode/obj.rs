@@ -13,7 +13,7 @@ use super::geom::{Geom, Transform};
 use super::mass::Mass;
 use super::math::{M3, V3, transpose, w};
 use super::phys::{PhysObj, PhysWorld, WorldId};
-use super::world::{BodyId, PhysDvars};
+use super::world::BodyId;
 use crate::assets::Assets;
 use crate::assets::model::{PhysBrush, PhysGeomList, XModel};
 use crate::ragdoll::iw;
@@ -194,13 +194,7 @@ impl PhysWorld {
         axes: &M3,
         vel: V3,
         preset: &ObjPreset,
-        dv: &PhysDvars,
     ) -> Option<BodyId> {
-        let sq = |x: f32| (w(x) * w(x)) as f32;
-        let adis = &mut self.world.params.adis;
-        adis.linear_threshold = sq(dv.auto_disable_linear);
-        adis.angular_threshold = sq(dv.auto_disable_angular);
-        adis.idle_time = dv.auto_disable_time;
         let id = self.create_body()?;
         let b = self.world.body_mut(id);
         if self.id == WorldId::Ragdoll {
@@ -245,9 +239,8 @@ impl PhysWorld {
         pos: V3,
         axes: &M3,
         dynent: bool,
-        dv: &PhysDvars,
     ) -> Option<BodyId> {
-        let id = self.obj_create(pos, axes, [0.0; 3], &m.preset.obj, dv)?;
+        let id = self.obj_create(pos, axes, [0.0; 3], &m.preset.obj)?;
         if dynent {
             self.dynent_collision(id, &m.model, m.preset.obj.cylinder);
         } else {

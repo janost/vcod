@@ -8,7 +8,7 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::ode::geom::Geom;
 use vcod_cod4::ode::obj::{Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
-use vcod_cod4::ode::world::{BodyId, PhysDvars};
+use vcod_cod4::ode::world::BodyId;
 use vcod_cod4::testing::{cod4_install, zone};
 use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
@@ -241,9 +241,7 @@ fn fixture_bodies_build_word_for_word() {
             };
             let mut pw = PhysWorld::new(if dynent { WorldId::Dynent } else { WorldId::Fx });
             let (pos, axes) = n.pose();
-            let id = pw
-                .create_from(m, pos, &axes, dynent, &PhysDvars::default())
-                .unwrap();
+            let id = pw.create_from(m, pos, &axes, dynent).unwrap();
             let d = diffs(n, &pw, id);
             assert!(d.is_empty(), "{} body {}: {d:#?}", case.file, n.id);
         }

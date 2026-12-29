@@ -13,12 +13,12 @@ use vcod_cod4::collision::ClipMap;
 use vcod_cod4::dynent::DynDef;
 use vcod_cod4::fx_phys::{self, EffectFrame, PhysEffect};
 use vcod_cod4::ode::Body;
-use vcod_cod4::ode::collide;
 use vcod_cod4::ode::math::M3;
 use vcod_cod4::ode::obj::{ObjPreset, impact_aliases, impact_sound_rows};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
-use vcod_cod4::ode::world::{BodyId, PhysDvars};
+use vcod_cod4::ode::world::BodyId;
 use vcod_cod4::testing::{cod4_install, zone};
+use vcod_common::rng::MsvcRand;
 
 static FIXTURES: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/tests/fixtures/phys");
@@ -278,7 +278,6 @@ fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, 
     } else {
         WorldId::Fx
     };
-    let dv = PhysDvars::default();
     let mut pw = PhysWorld::new(world);
     let mut ids = Vec::new();
     for (n, m) in t.news.iter().zip(models) {
@@ -291,9 +290,7 @@ fn build(t: &Take, models: &[&vcod_cod4::assets::model::XModel]) -> (PhysWorld, 
             cylinder: false,
         };
         let (pos, axes) = n.pose();
-        let id = pw
-            .obj_create(pos, &axes, [0.0; 3], &preset, &dv)
-            .expect("room");
+        let id = pw.obj_create(pos, &axes, [0.0; 3], &preset).expect("room");
         if n.creator == "dynent" {
             pw.dynent_collision(id, m, false);
         } else {
@@ -387,8 +384,6 @@ fn run_spawning(
     aliases: &[Option<String>],
     spawn: &mut dyn FnMut(usize, &mut PhysWorld) -> Vec<BodyId>,
 ) -> Run {
-    let dv = PhysDvars::default();
-    let contact = collide::Dvars::default();
     let mut out = Run::default();
     for n in &t.news {
         out.asleep.insert(n.id, (None, None));
@@ -397,7 +392,9 @@ fn run_spawning(
         let made = spawn(k, pw);
         ids.extend(made);
         let mut seen = Vec::new();
-        pw.run_to_time_with(step.to, &dv, &contact, clip, &mut |_| {}, &mut |pw| {
+        // worlds 0 and 1 of a take have no jitter region
+        let mut rand = MsvcRand::default();
+        pw.run_to_time_with(step.to, clip, &mut rand, &mut |_| {}, &mut |pw| {
             seen.push((snap(pw, ids), pw.world.seed, pw.clock.msec_step));
         });
         assert_eq!(seen.len(), 1, "step {}: one step a frame", k + 1);
@@ -433,12 +430,13 @@ fn run_spawning(
             }
         }
         out.diffs.push(d);
-        if pw.impacts.len() != step.sounds.len() {
+        let impacts = std::mem::take(&mut pw.impacts);
+        if impacts.len() != step.sounds.len() {
             out.sounds_part
-                .push((k + 1, pw.impacts.len(), step.sounds.len()));
+                .push((k + 1, impacts.len(), step.sounds.len()));
             continue;
         }
-        for (i, (h, at)) in pw.impacts.iter().zip(&step.sounds) {
+        for (i, (h, at)) in impacts.iter().zip(&step.sounds) {
             let alias = aliases.get(i.slot).cloned().flatten();
             out.handles.entry(*h).or_default().insert(alias);
             out.sounds += 1;
@@ -771,7 +769,6 @@ fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) 
     eprintln!("{file}: effect seed plus start time {found:?}");
     assert_eq!(found.len(), 1, "one seed spawns the take's positions");
     let mut pw = PhysWorld::new(WorldId::Fx);
-    let dv = PhysDvars::default();
     let mut ids = Vec::new();
     let mut mismatched = 0;
     for (i, (e, seed, s)) in spawns(found[0]).iter().enumerate() {
@@ -786,7 +783,7 @@ fn fx_take(map_name: &str, effect: &str, at: Vec3, file: &str, pins: &[String]) 
         let name = &effect.elems[*e].models[s.visual];
         assert_eq!(name, &pins[i], "body {}'s visual", i + 1);
         let (m, preset) = model(name).expect("a preset");
-        let id = pw.fx_body(s, m, &preset, &dv).expect("room");
+        let id = pw.fx_body(s, m, &preset).expect("room");
         let words = start_words(pw.world.body(id));
         if words != captured[i] {
             let fl = |v: &[u32]| v.iter().map(|&x| f32::from_bits(x)).collect::<Vec<_>>();
@@ -916,7 +913,6 @@ fn fx_loop_take(map_name: &str, effect: &str, file: &str) {
         .map(|(_, s)| e.models[s.visual].as_str())
         .collect();
     eprintln!("{file}: models {names:?}");
-    let dv = PhysDvars::default();
     let mut pw = PhysWorld::new(WorldId::Fx);
     pw.world.seed = t.seed;
     let first = &t.steps[0];
@@ -936,7 +932,7 @@ fn fx_loop_take(map_name: &str, effect: &str, file: &str) {
             while made < spawns.len() && spawns[made].0 == k {
                 let s = &spawns[made].1;
                 let (m, preset) = fz.model(&e.models[s.visual]).expect("a preset");
-                let id = pw.fx_body(s, m, &preset, &dv).expect("room");
+                let id = pw.fx_body(s, m, &preset).expect("room");
                 let (ours, theirs) = (start_words(pw.world.body(id)), new_words(&t.news[made]));
                 if ours != theirs {
                     let fl = |v: &[u32]| v.iter().map(|&x| f32::from_bits(x)).collect::<Vec<_>>();

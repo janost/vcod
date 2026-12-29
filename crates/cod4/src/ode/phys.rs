@@ -12,7 +12,6 @@ pub use super::geom::Geom;
 
 use super::Body;
 use super::body::DISABLED;
-use super::collide::brushgeom::NARROW_MAX_LENGTH;
 use super::collide::{self, Impact, Jitter, JitterRegion, Obj, Pieces};
 use super::math::{M3, V3, fmax, normalize, transpose, w};
 use super::world::{BodyId, Params, PhysDvars, World};
@@ -123,14 +122,12 @@ pub struct PhysWorld {
     /// The space's geoms (0xcc546e8 by world), newest first (0x5a9f00): a body and the geom's place
     /// among its own. Nothing reorders them under the default dvars (cod4-gsc.md 3.6.7).
     space: Vec<(BodyId, usize)>,
-    /// The impact sounds of the last [`Self::run_to_time`], in order.
+    pub dvars: PhysDvars,
+    /// The impact sounds the steps played since the owner last took them, in order.
     pub impacts: Vec<Impact>,
     /// The `physicsJitter` regions the next step's contacts take
     /// ([`Self::add_jitter`]); `Phys_PostStep` drops them (0x5a66ff).
     pub jitter: Vec<JitterRegion>,
-    /// The CRT `rand()` state the jitter draws on; retail's is the
-    /// process's one stream, which other client code draws on too.
-    pub rand: MsvcRand,
     /// The bodies the other worlds hold, which count against the shared
     /// [`MAX_BODIES`] (0x5b6aa0's one pool).
     pub others: usize,
@@ -153,9 +150,9 @@ impl PhysWorld {
             },
             objs: Vec::new(),
             space: Vec::new(),
+            dvars: PhysDvars::default(),
             impacts: Vec::new(),
             jitter: Vec::new(),
-            rand: MsvcRand::default(),
             others: 0,
         }
     }
@@ -273,17 +270,16 @@ impl PhysWorld {
     }
 
     /// `Phys_RunToTime` (0x5a6d50): at most two steps to `target`; one behind the frame's start
-    /// rewinds the lerp (0x5a6cd0). `hook` is the world's own collision (`+0x90` of its block), run
-    /// each step before the space's. The call's impact sounds are left in [`Self::impacts`].
+    /// rewinds the lerp (0x5a6cd0). `hook` is the world's own collision (`+0x90`), before the
+    /// space's each step. `rand` is the CRT's `rand()` state, one stream for retail's process.
     pub fn run_to_time(
         &mut self,
         target: i32,
-        dv: &PhysDvars,
-        contact: &collide::Dvars,
         clip: &dyn Clip,
+        rand: &mut MsvcRand,
         hook: &mut dyn FnMut(&mut PhysWorld),
     ) {
-        self.run_to_time_with(target, dv, contact, clip, hook, &mut |_| {});
+        self.run_to_time_with(target, clip, rand, hook, &mut |_| {});
     }
 
     /// [`Self::run_to_time`] with `on_step` after each step's
@@ -291,13 +287,12 @@ impl PhysWorld {
     pub fn run_to_time_with(
         &mut self,
         target: i32,
-        dv: &PhysDvars,
-        contact: &collide::Dvars,
         clip: &dyn Clip,
+        rand: &mut MsvcRand,
         hook: &mut dyn FnMut(&mut PhysWorld),
         on_step: &mut dyn FnMut(&PhysWorld),
     ) {
-        self.impacts.clear();
+        let dv = self.dvars;
         let c = &mut self.clock;
         if target < c.last {
             let f = if c.now > c.last {
@@ -331,9 +326,9 @@ impl PhysWorld {
                 let msec = self.clock.msec_step.max(owed);
                 left -= 1;
                 let dt = (msec as u32 as f64 * MS_TO_S) as f32;
-                self.run_frame(dt, dv, contact, clip, hook);
+                self.run_frame(dt, clip, rand, hook);
                 self.clock.now = self.clock.now.wrapping_add(msec);
-                self.post_step(dt, dv);
+                self.post_step(dt);
                 on_step(self);
                 // `left` can't run out first: the last step takes all owed
                 if self.clock.now >= target || left == 0 {
@@ -356,12 +351,12 @@ impl PhysWorld {
     fn run_frame(
         &mut self,
         dt: f32,
-        dv: &PhysDvars,
-        contact: &collide::Dvars,
         clip: &dyn Clip,
+        rand: &mut MsvcRand,
         hook: &mut dyn FnMut(&mut PhysWorld),
     ) {
-        self.world.params.apply_phys_frame(dv, self.id);
+        let dv = self.dvars;
+        self.world.params.apply_phys_frame(&dv, self.id);
         hook(self);
         for e in 0..self.space.len() {
             let (id, k) = self.space[e];
@@ -371,30 +366,21 @@ impl PhysWorld {
             }
             let Some(o) = self.obj(id) else { continue };
             let g = &o.geoms[o.geoms.len() - 1 - k];
-            let contacts = collide::collide_geom(
-                clip,
-                g,
-                body.pos,
-                &body.r,
-                body.pos,
-                NARROW_MAX_LENGTH,
-                CLIP_MASK,
-                collide::MAX_CONTACTS,
-            );
+            let contacts = collide::collide_geom(clip, g, body.pos, &body.r, body.pos);
             let (mut obj, sound) = (o.obj, o.sound);
             let mut jitter = Jitter {
                 regions: &self.jitter,
                 msec_step: self.clock.msec_step,
                 max_mass: dv.jitter_max_mass,
-                rand: &mut self.rand,
+                rand: &mut *rand,
             };
             let list = collide::near_contacts(
                 &mut self.world,
                 id,
                 &mut obj,
                 contacts,
-                contact,
-                self.id.index(),
+                &dv,
+                self.id,
                 Some(&mut jitter),
             );
             if let Some(o) = self.obj_mut(id) {
@@ -411,14 +397,14 @@ impl PhysWorld {
     /// `Phys_PostStep` (0x5a6640): forces and contacts cleared, the jitter regions dropped
     /// (0x5a66ff), [`drag`], and the next step's length off the bodies it found awake
     /// ([`msec_step`]).
-    fn post_step(&mut self, dt: f32, dv: &PhysDvars) {
+    fn post_step(&mut self, dt: f32) {
         self.world.zero_forces();
         self.world.empty_contacts();
         self.jitter.clear();
         let mut awake = 0;
         for k in 0..self.world.bodies().len() {
             let id = self.world.bodies()[k];
-            if drag(self.id, self.world.body_mut(id), dt, dv) {
+            if drag(self.id, self.world.body_mut(id), dt, &self.dvars) {
                 awake += 1;
             }
         }

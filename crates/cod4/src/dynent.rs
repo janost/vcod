@@ -15,11 +15,11 @@ use vcod_common::rng::MsvcRand;
 
 use crate::assets::Assets;
 use crate::assets::model::{XModel, XModelCollSurf};
-use crate::ode::collide::{self, Impact, JitterRegion};
+use crate::ode::collide::JitterRegion;
 use crate::ode::math::{self, M3};
 use crate::ode::obj::{PhysModel, Presets};
 use crate::ode::phys::{self, Clip, PhysWorld, WorldId};
-use crate::ode::world::{BodyId, PhysDvars};
+use crate::ode::world::BodyId;
 use crate::ragdoll::Explosion;
 
 /// `DynEntityType`s (the table at 0x6bdb70): `clutter` and `destruct`.
@@ -261,17 +261,12 @@ pub struct DynEnts {
     pub defs: Arc<Vec<DynDef>>,
     pub ents: Vec<DynEnt>,
     pub dvars: Dvars,
-    pub phys: PhysDvars,
-    pub contact: collide::Dvars,
     /// The blast walk's random state (0x7209a8), which retail shares with
     /// other callers.
     pub rand: u32,
     pub pw: PhysWorld,
     /// Whether world 0's clock runs ([`PhysWorld::set_time`]).
     started: bool,
-    /// The impact sounds world 0's steps played since the owner last took
-    /// them.
-    pub impacts: Vec<Impact>,
 }
 
 /// A pose quaternion's axes (0x561100), the phys object's frame.
@@ -298,12 +293,9 @@ impl DynEnts {
             defs,
             ents,
             dvars: Dvars::default(),
-            phys: PhysDvars::default(),
-            contact: collide::Dvars::default(),
             rand: 0,
             pw: PhysWorld::new(WorldId::Dynent),
             started: false,
-            impacts: Vec::new(),
         }
     }
 
@@ -326,7 +318,7 @@ impl DynEnts {
         self.start(now);
         let e = &self.ents[i];
         let (pos, axes) = (e.origin.to_array(), quat_axes(e.rot));
-        let id = self.pw.create_from(&m, pos, &axes, true, &self.phys);
+        let id = self.pw.create_from(&m, pos, &axes, true);
         if id.is_none() {
             log::debug!("DynEntCl_CreatePhysObj: Unable to create physic object.");
         }
@@ -498,7 +490,7 @@ impl DynEnts {
             let msec = self.pw.clock.msec_step;
             let b = self.pw.world.body_mut(self.ents[i].body.unwrap());
             // World 0 (the `push 0` into 0x5a5a20 at 0x48e34f).
-            phys::obj_bullet_impact(b, msec, s.at.into(), dir, force, scale, &self.phys);
+            phys::obj_bullet_impact(b, msec, s.at.into(), dir, force, scale, &self.pw.dvars);
         }
         let mut broken = Vec::new();
         if breaks && damage != 0 {
@@ -597,12 +589,7 @@ impl DynEnts {
             }
         }
         self.start(time);
-        std::mem::swap(&mut self.pw.rand, rand);
-        let (phys, contact) = (self.phys, self.contact);
-        self.pw
-            .run_to_time(time, &phys, &contact, clip, &mut |_| {});
-        std::mem::swap(&mut self.pw.rand, rand);
-        self.impacts.append(&mut self.pw.impacts);
+        self.pw.run_to_time(time, clip, rand, &mut |_| {});
     }
 
     /// World 0's `msecStep`, which a push naming world 0 spreads over.

@@ -16,8 +16,6 @@ use crate::ode::math::{M3, V3, add, cross, dot, mul0_331, mul1_331, neg, normali
 
 type Plane = ([f32; 3], f32);
 
-/// `phys_narrowObjMaxLength`'s default (0xcc54428, registered at 0x5a4408).
-pub const NARROW_MAX_LENGTH: f32 = 4.0;
 /// `sqrt(3)` as a float widened (the double at 0x70ba90).
 const SQRT3: f64 = 1.732_050_776_481_628_4;
 /// The most winding corners 0x59b370's buffers take (0x100) and 0x59bd00's

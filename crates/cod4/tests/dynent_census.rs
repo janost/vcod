@@ -98,11 +98,14 @@ fn a_blast_flings_mp_crashs_clutter_and_it_settles() {
     println!(
         "{awake} woken at {origin}, {moved} moved, {} broken, asleep by {t} ms, {took:?}, {} impact sounds",
         broken.len(),
-        d.impacts.len()
+        d.pw.impacts.len()
     );
     assert_eq!(d.awake(), 0, "still awake at {t} ms");
     assert!(moved > 0);
-    assert!(!d.impacts.is_empty(), "nothing landed loud enough to sound");
+    assert!(
+        !d.pw.impacts.is_empty(),
+        "nothing landed loud enough to sound"
+    );
     for (i, e) in d.ents.iter().enumerate() {
         if e.origin.distance(start[i]) <= 1.0 {
             continue;
