@@ -1181,6 +1181,8 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let Some((mut r, errors)) = Renderer::headless(&fs, false, samples) else {
             return;
         };
+        // without the client's ramp the frame reads black
+        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.load_world(&bsp, &fs).unwrap();
         let what = format!("CoD2 mp_toujane {samples}x");
         draw_shapes(&mut r, (&fs, &errors), spawn_eye(&bsp), false, &what);
@@ -1192,7 +1194,36 @@ fn cod2_frame_shapes_draw_without_validation_errors() {
         let body = crate::cod2_scene::players(&f)[0].frame.origin;
         let behind = (body - Vec3::X * 100.0 + Vec3::Z * 60.0, 0.0);
         assert_runs_hold(&mut r, (&fs, &errors), behind, &what, true);
+        r.post_settings = Default::default();
+        for (shape, ssao) in [("one scene pass", 0.0), ("split", 1.0)] {
+            r.set_ssao(ssao);
+            assert_light_reaches_ground(&mut r, spawn_eye(&bsp), &format!("{what}, {shape}"));
+            assert_clean(&errors, &format!("{what}, {shape}, an effect light"));
+        }
     }
+}
+
+/// The ground ahead of `eye` takes a light under its blended layer (cod2-materials.md 9.15).
+fn assert_light_reaches_ground(r: &mut Renderer, (eye, yaw): (Vec3, f32), what: &str) {
+    let down = -45f32.to_radians();
+    let (ahead, ..) = crate::camera::basis(yaw.to_radians(), down);
+    let light = crate::fx::sim::FxLight {
+        pos: (eye + ahead * 50.0).to_array(),
+        radius: 200.0,
+        rgb: [0.5; 3],
+    };
+    let mut middle = |lights: &[crate::fx::sim::FxLight]| {
+        r.set_fx_lights(lights);
+        let view = (yaw.to_radians(), down);
+        r.render(Frame::new(eye, view, 80.0, r.aspect(), 1.0), None);
+        let (w, h, px) = r.read_offscreen().expect("offscreen target");
+        let row = |y: u32| (w / 2 - 4..w / 2 + 4).map(move |x| ((y * w + x) * 4) as usize);
+        let texels = (h / 2 - 4..h / 2 + 4).flat_map(row);
+        texels.map(|i| u32::from(px[i + 1])).sum::<u32>() / 64
+    };
+    let (dark, lit) = (middle(&[]), middle(&[light]));
+    // the blended layer on the ground adds 16 of its own
+    assert!(lit > dark + 25, "{what}: green {dark} to {lit}");
 }
 
 #[test]
