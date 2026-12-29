@@ -101,7 +101,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
-    let shell = crate::console::shell::Shell::new();
+    let shell = crate::console::shell::Shell::cod4();
     let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut audio = AudioSystem::with_aliases(

@@ -521,7 +521,7 @@ pub(crate) fn live_war_pair_with<T: Send + 'static>(
         hud.load(install.home(), "mp_crash");
         // 1.7's `default_mp_controls.cfg` binds, as a client with no
         // config of its own starts.
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         let t0 = clk_now();
         let mut out = None;

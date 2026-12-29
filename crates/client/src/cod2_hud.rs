@@ -13,10 +13,10 @@ use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::cvar_float;
 
 pub use crate::cod2_player_hud::VoiceShown;
 use crate::cod2_player_hud::{HudInput, PlayerHud};
+use crate::console::shell::Shell;
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement, clock_needle};
@@ -220,29 +220,22 @@ impl Default for HudDvars {
 }
 
 impl HudDvars {
-    /// `keys` gives a command's bound keys as the hints print them. A missing dvar keeps its
-    /// default.
-    pub fn read<'a>(
-        cvar: impl Fn(&str) -> Option<&'a str>,
-        keys: impl Fn(&str) -> Option<String>,
-    ) -> HudDvars {
-        let d = HudDvars::default();
-        let vec2 = |name: &str, def: [f32; 2]| {
-            cvar(name).map_or(def, |v| {
-                crate::console::shell::dvar_vec2(v).map(vcod_common::fguard::finite)
-            })
+    /// `keys` gives a command's bound keys as the hints print them.
+    pub fn read(shell: &Shell, keys: impl Fn(&str) -> Option<String>) -> HudDvars {
+        let vec2 = |name: &str| {
+            crate::console::shell::dvar_vec2(shell.cvar(name).unwrap_or_default())
+                .map(vcod_common::fguard::finite)
         };
-        let on = |name: &str| cvar(name).is_some_and(|v| cvar_float(v) != 0.0);
         HudDvars {
-            chat: chat::Rules::read(&cvar, false),
-            chat_pos: vec2("cg_hudChatPosition", d.chat_pos),
-            say_pos: vec2("cg_hudSayPosition", d.say_pos),
-            stance_keys: on("cg_hudStanceHintPrints").then(|| {
+            chat: chat::Rules::read(shell, false),
+            chat_pos: vec2("cg_hudChatPosition"),
+            say_pos: vec2("cg_hudSayPosition"),
+            stance_keys: shell.cvar_bool("cg_hudStanceHintPrints").then(|| {
                 crate::cod2_player_hud::stance_hint_commands()
                     .filter_map(|c| Some((c, keys(c)?)))
                     .collect()
             }),
-            hint_fade_ms: cvar("cg_hintFadeTime").map_or(d.hint_fade_ms, |v| cvar_float(v) as i32),
+            hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
         }
     }
 }
@@ -320,22 +313,11 @@ fn connection_interrupted(
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    use crate::hud::font::Slot;
-    use crate::hud::player::{menu_text_rgba, text_width};
+    use crate::hud::font::{Pen, Slot};
     let text = loc.message("CGAME_CONNECTIONINTERUPTED");
-    let font = fonts.pick(Slot::Default, 0.5, 480.0 * v.scale);
-    let w = text_width(font, &text, 0.5) as i32;
-    let x = ((640 - w) / 2) as f32;
-    menu_text_rgba(
-        font,
-        &text,
-        (x, 100.0),
-        0.5,
-        [1.0; 4],
-        TextStyle::COD2,
-        v,
-        out,
-    );
+    let pen = Pen::pick(fonts, Slot::Default, 0.5, TextStyle::COD2, v);
+    let w = pen.width(&text) as i32;
+    pen.text(&text, (((640 - w) / 2) as f32, 100.0), [1.0; 4], out);
     if now & 0x200 == 0 {
         out.push(v.quad(296.0, 416.0, 48.0, 48.0, [1.0; 4], "net_disconnect"));
     }
@@ -723,8 +705,8 @@ impl Cod2Hud {
             pad: 24.0,
             bar: Some("hudColorBar"),
             // `UI_DrawText` style 3 (CoD2MP_s.exe 0x4c79ae).
-            text: &|s, [x, y], px, rgba, out| {
-                font::layout_styled(font, s, x, y, px, rgba, TextStyle::COD2, k, out);
+            text: &|s, at, px, rgba, out| {
+                font::layout(font, s, at, px, None, rgba, TextStyle::COD2, k, out);
             },
         };
         self.chat.expire(now);
@@ -874,17 +856,14 @@ mod tests {
     /// The stance prints' keys only while they are on.
     #[test]
     fn hud_dvars_read_the_positions_and_the_hint_keys() {
-        let off = HudDvars::read(|_| None, |_| Some("X".into()));
+        let mut shell = Shell::of(vcod_common::game::Game::Cod2);
+        shell.use_cod2_cvars();
+        let off = HudDvars::read(&shell, |_| Some("X".into()));
         assert_eq!(off, HudDvars::default());
-        let cvar = |n: &str| match n {
-            "cg_hudChatPosition" => Some("20 300"),
-            "cg_hudStanceHintPrints" => Some("1"),
-            "cg_hintFadeTime" => Some("250"),
-            "cg_chatHeight" => Some("4"),
-            _ => None,
-        };
+        shell.execute("cg_hudChatPosition 20 300; cg_hudStanceHintPrints 1");
+        shell.execute("cg_hintFadeTime 250; cg_chatHeight 4");
         let keys = |c: &str| (c == "+gostand").then(|| "SPACE".to_string());
-        let d = HudDvars::read(cvar, keys);
+        let d = HudDvars::read(&shell, keys);
         assert_eq!(d.chat_pos, [20.0, 300.0]);
         assert_eq!(d.say_pos, [5.0, 126.0]);
         assert_eq!(d.hint_fade_ms, 250);

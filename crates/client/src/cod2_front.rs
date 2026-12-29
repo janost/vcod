@@ -314,8 +314,8 @@ pub(crate) fn connect_opts(
     home: &vcod_common::game_dir::Home,
 ) -> ConnectOpts {
     ConnectOpts {
-        allow_download: shell.cvar_f32("cl_allowDownload") != 0.0,
-        voice: shell.cvar_f32("cl_voice") != 0.0,
+        allow_download: shell.cvar_bool("cl_allowDownload"),
+        voice: shell.cvar_bool("cl_voice"),
         ..ConnectOpts::new("", home)
     }
     .with_userinfo(&shell.userinfo())

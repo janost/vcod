@@ -8,7 +8,6 @@ use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::game::Game;
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::cvar_float;
 
 use crate::camera::{self, FlyCamera};
 use crate::console::{
@@ -138,10 +137,10 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Net);
         s.talking = cx.console_open || cx.ui.active() || self.hud.chat_field.is_some();
-        s.set_freeze_demo(cx.shell.cvar_f32("cl_freezeDemo") != 0.0);
+        s.set_freeze_demo(cx.shell.cvar_bool("cl_freezeDemo"));
         s.set_packet_rates(
-            cx.shell.cvar_f32("cl_packetdup") as i32,
-            cx.shell.cvar_f32("cl_maxpackets") as i32,
+            cx.shell.cvar_i32("cl_packetdup"),
+            cx.shell.cvar_i32("cl_maxpackets"),
         );
         s.fly(cam, cx.fs);
         self.voice_frame(cx);
@@ -159,7 +158,7 @@ impl Cod2Client {
             self.hud.scoreboard.on_server_command(&b);
         }
         let chat_ms = s.frame().map_or(0, |f| f.time_ms);
-        let team_only = cx.shell.cvar("cg_teamChatsOnly");
+        let team_only = cx.shell.cvar_bool("cg_teamChatsOnly");
         for (team, line) in s.take_chat() {
             if !hud::chat::takes(team, team_only) {
                 continue;
@@ -199,9 +198,9 @@ impl Cod2Client {
             return;
         }
         let (sv_voice, quality) = s.voice_settings();
-        let cl_voice = cx.shell.cvar_f32("cl_voice") != 0.0;
+        let cl_voice = cx.shell.cvar_bool("cl_voice");
         // `Voice_SendVoiceData` reads `rate` with `Dvar_GetInt`.
-        let rate = vcod_common::text::atoi(cx.shell.cvar("rate").unwrap_or("0"));
+        let rate = cx.shell.cvar_i32("rate");
         let active = s.frame().is_some();
         let held = s.input.held(play::input::Action::Talk);
         s.set_cl_voice(cl_voice);
@@ -300,14 +299,11 @@ impl Cod2Client {
         self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
-            .cvar("cg_drawLagometer")
-            .is_some_and(|v| cvar_float(v) != 0.0)
+            .cvar_bool("cg_drawLagometer")
             .then(|| s.lagometer.clone());
-        self.hud.mantle_hint = shell
-            .cvar("cg_drawMantleHint")
-            .is_none_or(|v| cvar_float(v) != 0.0);
-        self.hud.draw_gun = shell.cvar_f32("cg_drawGun") != 0.0;
-        self.hud.draw_crosshair = shell.cvar_f32("cg_drawCrosshair") != 0.0;
+        self.hud.mantle_hint = shell.cvar_bool("cg_drawMantleHint");
+        self.hud.draw_gun = shell.cvar_bool("cg_drawGun");
+        self.hud.draw_crosshair = shell.cvar_bool("cg_drawCrosshair");
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
             .unwrap_or_default();
@@ -326,15 +322,12 @@ impl Cod2Client {
         self.shock = self.view_fx.shellshock(&f, cx.fs, f.time_ms);
         self.hud.shock_kick = self.shock.kick;
         self.hud.crosshair_hit = s.crosshair_entity(camera);
-        let int =
-            |name: &str, default: i32| shell.cvar(name).map_or(default, |v| cvar_float(v) as i32);
         self.hud.crosshair_names = (
-            int("cg_drawCrosshairNames", 1) != 0,
-            int("cg_drawCrosshairNamesPosX", 300),
-            int("cg_drawCrosshairNamesPosY", 180),
+            shell.cvar_bool("cg_drawCrosshairNames"),
+            shell.cvar_i32("cg_drawCrosshairNamesPosX"),
+            shell.cvar_i32("cg_drawCrosshairNamesPosY"),
         );
-        self.hud.dvars =
-            cod2_hud::HudDvars::read(|c| shell.cvar(c), |c| shell.key_text(c, cx.localized));
+        self.hud.dvars = cod2_hud::HudDvars::read(shell, |c| shell.key_text(c, cx.localized));
         self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
         self.hud.objective = shell
             .cvar("cg_objectiveText")
@@ -438,10 +431,7 @@ impl Cod2Client {
             cx.r.set_fx_order(crate::renderer::FxNames::Cod2(built.order));
             vcod_common::laps::span(t0, || "cod2 level effects".into());
         }
-        let brass = cx
-            .shell
-            .cvar("cg_brass")
-            .is_none_or(|v| cvar_float(v) != 0.0);
+        let brass = cx.shell.cvar_bool("cg_brass");
         self.view_plays.clear();
         let plays = s.effects(events, cx.fs, cam_pos, self.draw.fx_scene(brass));
         let on = plays.iter().filter_map(|p| match p.play {
@@ -545,7 +535,7 @@ impl Cod2Client {
             audio.release(crate::audio::BREATH_ENTITY);
         }
         cx.r.set_screen_blend(out.shock.blend_ms);
-        self.draw_gun = cx.shell.cvar_f32("cg_drawGun") != 0.0;
+        self.draw_gun = cx.shell.cvar_bool("cg_drawGun");
         // The weapon the gun is placed with this frame, the flash a held
         // flag plays on it.
         let flash = match self.view.tags() {
@@ -874,13 +864,13 @@ impl Cod2Client {
             a @ (play::input::Action::NextWeapon | play::input::Action::PrevWeapon),
         ) = effect
         {
-            let step = shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+            let step = shell.cvar_i32("cg_scoreboardScrollStep");
             let next = *a == play::input::Action::NextWeapon;
             if self.hud.scoreboard.take_cycle(next, step) {
                 return true;
             }
         }
-        let binds = s.binds(shell.cvar_f32("cg_weaponCycleDelay") as i32);
+        let binds = s.binds(shell.cvar_i32("cg_weaponCycleDelay"));
         if s.input.effect(effect, binds.as_ref()) {
             return true;
         }
