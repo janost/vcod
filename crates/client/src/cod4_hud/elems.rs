@@ -26,6 +26,9 @@ impl Cod4Hud {
     ) {
         let shared: Vec<_> = elems.iter().map(as_cod2).collect();
         let pass = cod2elem::Pass {
+            // 0x4388e5, with 2^-30 added: a half goes up
+            round: |v| (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32,
+            text_unit: sp.virtual_to_real[1],
             font: &|e| {
                 let (font_enum, base) = match e.font {
                     1 => (4, 0.5),

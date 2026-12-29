@@ -170,18 +170,26 @@ fn elem_origin(
     [px, py]
 }
 
-/// Where `e` is drawn at `now`: mid-move it lerps from its `from*` placement
-/// to its own, both placed whole first (`CG_GetHudElemInfo`, Mac 0x1e047c).
-pub fn position(sp: &ScreenPlacement, e: &HudElem, size: (f32, f32), now: i32) -> [f32; 2] {
-    let to = elem_origin(sp, (e.x, e.y), size, e.align_org, e.align_screen);
-    let from = elem_origin(
-        sp,
-        (e.from_x, e.from_y),
-        size,
-        e.from_align_org,
-        e.from_align_screen,
-    );
-    lerp(from, to, tween(e.move_start_time, e.move_time, now))
+/// Where a `w` by `h` piece of `e` is drawn at `now`, in a box at least `box_h` high. A still
+/// element's box stands on a whole pixel (`round`); mid-move it lerps between its two places,
+/// unrounded (`CG_GetHudElemInfo`, Mac 0x1e047c; cod2-fonts-menus.md 3).
+fn position(
+    sp: &ScreenPlacement,
+    e: &HudElem,
+    (w, h): (f32, f32),
+    box_h: f32,
+    now: i32,
+    round: fn(f32) -> f32,
+) -> [f32; 2] {
+    let to = |h| elem_origin(sp, (e.x, e.y), (w, h), e.align_org, e.align_screen);
+    let t = tween(e.move_start_time, e.move_time, now);
+    if t < 1.0 {
+        let (org, screen) = (e.from_align_org, e.from_align_screen);
+        let from = elem_origin(sp, (e.from_x, e.from_y), (w, h), org, screen);
+        return lerp(from, to(h), t);
+    }
+    let [x, y] = to(h.max(box_h));
+    [round(x), round(y) + to(h)[1] - y]
 }
 
 /// What a clock element's needle has behind its material's name.
@@ -206,6 +214,10 @@ fn scaled_size(e: &HudElem, text_h: f32, now: i32) -> (f32, f32) {
 
 /// What CoD2 and CoD4 each draw their elements with; `usize` is an element's index.
 pub struct Pass<'a> {
+    /// A still element's place to a whole pixel.
+    pub round: fn(f32) -> f32,
+    /// A text's width and height are cut to whole ones of these, so many to a grid unit.
+    pub text_unit: f32,
     /// The font and the text scale.
     pub font: &'a dyn Fn(&HudElem) -> (&'a font::Font, f32),
     /// A text kind's label and text.
@@ -240,8 +252,9 @@ pub fn build(
             continue;
         }
         let (f, scale) = (pass.font)(e);
-        // `UI_TextHeight`: the font's em at `scale`, whole units.
-        let text_h = (48.0 * scale) as i32 as f32;
+        let whole = |v: f32| (v * pass.text_unit).trunc() / pass.text_unit;
+        // `UI_TextHeight`: the font's em at `scale`.
+        let text_h = whole(48.0 * scale);
         // Text, value, player and map names, game type and timers (0x7be), else a material (6) or
         // a clock.
         let picture = match e.kind {
@@ -256,16 +269,20 @@ pub fn build(
         if !s.is_empty() {
             let px = scale / f.unit_scale();
             let k = sp.virtual_to_real[1];
-            let w = font::measure(f, &s, px);
-            let whole = w + picture.map_or(0.0, |(w, _)| w);
-            let [x, y] = position(sp, e, (whole, text_h), now);
+            let w = whole(font::measure(f, &s, px));
+            let both = w + picture.map_or(0.0, |(w, _)| w);
+            let box_h = picture.map_or(text_h, |(_, h)| h.max(text_h));
+            let [x, y] = position(sp, e, (both, text_h), box_h, now, pass.round);
+            // The baseline lies `text_h` below the top, `layout`'s the tallest ascent.
+            let ascent = f.max_height as f32 * f.glyph_scale * scale;
+            let y = y + (text_h - ascent) * k;
             (pass.draw)(n, f, &s, [x, y], px * k, rgba, out);
             lead = w;
         }
         let Some((w, h)) = picture else {
             continue;
         };
-        let [x, y] = position(sp, e, (lead + w, h), now);
+        let [x, y] = position(sp, e, (lead + w, h), text_h, now, pass.round);
         let x = x + lead * sp.virtual_to_real[1];
         let align = [e.align_screen >> 3 & 7, e.align_screen & 7];
         let [_, _, rw, rh] = placed(sp, ([0.0, 0.0, w, h], align));
@@ -405,17 +422,37 @@ mod tests {
         };
         // Centre and right of x, bottom of y.
         assert_eq!(
-            position(&sp, &e(1 << 2 | 2, 0), (40.0, 10.0), 0),
+            position(
+                &sp,
+                &e(1 << 2 | 2, 0),
+                (40.0, 10.0),
+                0.0,
+                0,
+                f32::round_ties_even
+            ),
             [80.0, 40.0]
         );
-        assert_eq!(position(&sp, &e(2 << 2, 0), (40.0, 10.0), 0), [60.0, 50.0]);
+        assert_eq!(
+            position(
+                &sp,
+                &e(2 << 2, 0),
+                (40.0, 10.0),
+                0.0,
+                0,
+                f32::round_ties_even
+            ),
+            [60.0, 50.0]
+        );
         // RIGHT / BOTTOM screen alignment with negative offsets.
         let br = HudElem {
             x: -10.0,
             y: -10.0,
             ..e(2 << 2 | 2, 3 << 3 | 3)
         };
-        assert_eq!(position(&sp, &br, (40.0, 10.0), 0), [590.0, 460.0]);
+        assert_eq!(
+            position(&sp, &br, (40.0, 10.0), 0.0, 0, f32::round_ties_even),
+            [590.0, 460.0]
+        );
     }
 
     #[test]
@@ -428,9 +465,31 @@ mod tests {
             move_time: 200,
             ..HudElem::default()
         };
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1000)[0], 0.0);
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1100)[0], 50.0);
-        assert_eq!(position(&sp, &e, (0.0, 0.0), 1200)[0], 100.0);
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1000, f32::round_ties_even)[0],
+            0.0
+        );
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1100, f32::round_ties_even)[0],
+            50.0
+        );
+        assert_eq!(
+            position(&sp, &e, (0.0, 0.0), 0.0, 1200, f32::round_ties_even)[0],
+            100.0
+        );
+        // 1.6 pixels to a grid unit: whole ones only while it stands still.
+        let sp = ScreenPlacement::new(1024.0, 768.0);
+        let e = HudElem {
+            y: 101.0,
+            from_y: 101.0,
+            align_org: 1,
+            from_align_org: 1,
+            ..e
+        };
+        let at = |now| position(&sp, &e, (0.0, 10.0), 20.0, now, f32::round_ties_even);
+        assert!((at(1100)[1] - (101.0 - 5.0) * 1.6).abs() < 1e-3, "moving");
+        // The box of 20 starts at 145.6, the piece 5 units into it.
+        assert_eq!(at(1200), [160.0, 146.0 + 8.0], "its last frame stands");
     }
 
     #[test]
@@ -456,6 +515,8 @@ mod tests {
         let elems = [mat(2.0, false), mat(1.0, false), labelled, mat(3.0, true)];
         let font = fonts.pick(font::Slot::Default, 0.25, 480.0);
         let pass = Pass {
+            round: f32::round_ties_even,
+            text_unit: 1.0,
             font: &|_| (font, 0.25),
             text: &|n| ["", "ab"][elems[n].label as usize].into(),
             image: &|i, suffix| Some(format!("m{i}{suffix}")),
@@ -479,7 +540,9 @@ mod tests {
         let wide = font::measure(font, "ab", 0.25 / font.unit_scale());
         let left = 200.0 - (wide + 10.0);
         assert!(wide > 0.0);
-        assert_eq!(front[1].verts[0], [left, 176.0], "the label");
+        let ascent = 0.25 * font.max_height as f32 * font.glyph_scale;
+        let [x, y] = front[1].verts[0];
+        assert_eq!([x, y + 2.0 * ascent], [left, 200.0], "the label's baseline");
         assert_eq!(front[2].verts[0], [left + 2.0 * wide, 180.0], "its picture");
     }
 }
