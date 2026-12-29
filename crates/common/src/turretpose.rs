@@ -410,30 +410,6 @@ impl GunnerTree {
     }
 }
 
-/// Where 0x515a8 puts a gunner before its trace down, and the leaf blend that puts it there; `None`
-/// when the legs anim is no `turretanim` one or a clip will not load. `tag_weapon` is in the
-/// turret's model space, `angles2` already applied; `player_origin`'s height picks the pitch row.
-pub fn place_gunner(
-    anims: &PlayerAnims,
-    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
-    legs_anim: i32,
-    tag_weapon: (Vec3, Quat),
-    turret: (Vec3, Quat),
-    player_origin: Vec3,
-    rotate_inc: f32,
-) -> Option<GunnerPlacement> {
-    place_gunner_by(
-        GunnerRule::Cod1,
-        anims,
-        clip,
-        legs_anim,
-        tag_weapon,
-        turret,
-        player_origin,
-        rotate_inc,
-    )
-}
-
 /// Which way a game walks the turret group's rows and columns.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum GunnerRule {
@@ -447,44 +423,37 @@ pub enum GunnerRule {
     Iw3,
 }
 
-/// [`place_gunner`] under `rule`.
-pub fn place_gunner_by(
-    rule: GunnerRule,
+/// A gunner to place. `tag_weapon` is in the turret's model space, `angles2` already applied;
+/// `player_origin`'s height picks the pitch row.
+#[derive(Clone, Copy, Debug)]
+pub struct Mount {
+    pub rule: GunnerRule,
+    pub legs_anim: i32,
+    pub tag_weapon: (Vec3, Quat),
+    pub turret: (Vec3, Quat),
+    pub player_origin: Vec3,
+    pub rotate_inc: f32,
+    /// The turret group's clip time, at which every leaf's root delta is read
+    /// (`XAnimCalcAbsDelta`, cod11-turrets.md 7.2).
+    pub seconds: f32,
+}
+
+/// Where 0x515a8 puts a gunner before its trace down, and the leaf blend that puts it there; `None`
+/// when the legs anim is no `turretanim` one or a clip will not load.
+pub fn place_gunner(
     anims: &PlayerAnims,
-    clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
-    legs_anim: i32,
-    tag_weapon: (Vec3, Quat),
-    turret: (Vec3, Quat),
-    player_origin: Vec3,
-    rotate_inc: f32,
+    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
+    mount: &Mount,
 ) -> Option<GunnerPlacement> {
-    place_gunner_at(
+    let Mount {
         rule,
-        anims,
-        clip,
         legs_anim,
         tag_weapon,
         turret,
         player_origin,
         rotate_inc,
-        0.0,
-    )
-}
-
-/// [`place_gunner_by`] with every leaf's root delta sampled at the turret
-/// group's clip time `seconds` (`XAnimCalcAbsDelta` reads the leaves at
-/// their time, cod11-turrets.md 7.2), not at frame 0.
-pub fn place_gunner_at(
-    rule: GunnerRule,
-    anims: &PlayerAnims,
-    mut clip: impl FnMut(&str) -> Option<Arc<XAnim>>,
-    legs_anim: i32,
-    tag_weapon: (Vec3, Quat),
-    turret: (Vec3, Quat),
-    player_origin: Vec3,
-    rotate_inc: f32,
-    seconds: f32,
-) -> Option<GunnerPlacement> {
+        seconds,
+    } = *mount;
     // A turret file without `animHorRotateInc` reads 0; the column split
     // below divides by it.
     if rotate_inc.is_nan() || rotate_inc <= 0.0 {
@@ -636,6 +605,24 @@ mod tests {
     use super::*;
 
     /// cod11-turrets.md 13.9.
+    fn mount(
+        legs_anim: i32,
+        tag_weapon: (Vec3, Quat),
+        turret: (Vec3, Quat),
+        player_origin: Vec3,
+        rotate_inc: f32,
+    ) -> Mount {
+        Mount {
+            rule: GunnerRule::Cod1,
+            legs_anim,
+            tag_weapon,
+            turret,
+            player_origin,
+            rotate_inc,
+            seconds: 0.0,
+        }
+    }
+
     #[test]
     fn the_gunner_tree_carries_the_weights_one_frame() {
         let placed =
@@ -744,11 +731,7 @@ mod tests {
             let at = place_gunner(
                 &anims,
                 |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
-                legs,
-                tag_weapon,
-                turret,
-                Vec3::from(want),
-                15.0,
+                &mount(legs, tag_weapon, turret, Vec3::from(want), 15.0),
             )
             .unwrap_or_else(|| panic!("line {line}: no placement"))
             .origin;
@@ -774,11 +757,13 @@ mod tests {
             let placed = place_gunner(
                 &anims,
                 |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
-                legs,
-                tag_weapon,
-                turret,
-                Vec3::new(1742.2, 1857.1, -23.9),
-                inc,
+                &mount(
+                    legs,
+                    tag_weapon,
+                    turret,
+                    Vec3::new(1742.2, 1857.1, -23.9),
+                    inc,
+                ),
             );
             assert!(placed.is_none(), "rotate_inc {inc}");
         }
@@ -810,11 +795,7 @@ mod tests {
             let g = place_gunner(
                 &anims,
                 |n| crate::xanim::load(&fs, n).ok().map(Arc::new),
-                legs,
-                tag_weapon,
-                turret,
-                player,
-                15.0,
+                &mount(legs, tag_weapon, turret, player, 15.0),
             )
             .unwrap();
             let sum: f32 = g.leaves().map(|l| l.1).sum();
@@ -847,7 +828,7 @@ mod tests {
         let anims = PlayerAnims::load(&fs).unwrap();
         let legs = anims.wire_of("pb_crouch_alert").unwrap();
         let id = (Vec3::ZERO, Quat::IDENTITY);
-        let placed = place_gunner(&anims, |_| None, legs, id, id, Vec3::ZERO, 15.0);
+        let placed = place_gunner(&anims, |_| None, &mount(legs, id, id, Vec3::ZERO, 15.0));
         assert!(placed.is_none());
     }
 }
