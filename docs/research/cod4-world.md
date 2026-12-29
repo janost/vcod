@@ -1321,7 +1321,7 @@ The bit layout is INFERRED:
 | 1 | 0x00000001 | depth write |
 | 1 | 0x00000002 | depth test off |
 | 1 | 0x0000000C | depth test: 0 always, 4 less, 8 equal, 0xC less-equal |
-| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets, 3 the shadow map's |
+| 1 | 0x00000030 | polygon offset: 1 and 2 the decal offsets (cod2-materials.md 3.1), 3 the shadow map's |
 | 1 | 0xFFFFFFC0 | stencil |
 
 The tables that turn the fields into D3D9 render states sit in
