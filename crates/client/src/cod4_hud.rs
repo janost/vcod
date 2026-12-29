@@ -29,7 +29,7 @@ pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
 use messages::draw_say;
 use text::draw_interrupted;
-pub(crate) use text::{glow_text, line_break, text};
+pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
 use weapon_info::{DPAD_MENU, LOW_HEALTH_MENU, TALKERS_MENU};
 
@@ -86,6 +86,11 @@ const EF_COMPASS_PING: u32 = 0x80_0000;
 /// truncated as the layouts read it.
 fn text_height(scale: f32) -> f32 {
     (48.0 * scale) as i32 as f32
+}
+
+/// `UI_TextWidth` (`iw3mp.exe` 0x542ee0): whole grid units.
+pub(crate) fn text_width(f: &Font, t: &str, scale: f32) -> f32 {
+    font::measure(f, t, scale / f.unit_scale()).trunc()
 }
 
 /// `CG_Obituary`'s icon: 1.4 font heights square, twice as wide for a
@@ -409,11 +414,14 @@ impl Cod4Hud {
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let dvar = |n: &str| self.server_dvar(s, n);
-        // `^8` the drawn player's team, `^9` the other (cod4-hud.md 3).
-        font::set_team_colours(true, &|n: &str| match n {
-            "g_TeamColor_Allies" => dvar("g_TeamColor_MyTeam"),
-            "g_TeamColor_Axis" => dvar("g_TeamColor_EnemyTeam"),
-            _ => None,
+        // `^8` our own team's colour, `^9` the other's (0x45c740, cod4-hud.md 3).
+        let axis = s.own_team() == 1;
+        font::set_team_colours(true, &|n: &str| {
+            dvar(match n {
+                "g_TeamColor_Allies" if axis => "g_TeamColor_Axis",
+                "g_TeamColor_Axis" if axis => "g_TeamColor_Allies",
+                n => n,
+            })
         });
         let pm_type = snap.ps.word(vcod_cod4::ps_word!("pm_type"));
         // `CG_Draw2D`'s intermission arm (`DrawIntermission`):

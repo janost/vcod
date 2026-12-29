@@ -380,12 +380,21 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
   the same by `vertalign`, SUBTOP with no offset. VERIFIED.
 - `SetScreenScaling` (0x18eb38) sets the column `h * 4/3 / pixelAspect`
   (0x3263cc 4/3), the scales `column / 640` and `h / 480`, and
-  `subScreenLeft = 0.5 * (w - column)`. VERIFIED. That `cls + 0x2b46f8` is
-  the pixel aspect is INFERRED. vcod's CoD2 placement takes square pixels
-  and the whole window as the safe area. Retail's shot at 1366x768 has a text
-  of x 101 at pixel 332, where square pixels give 332.6. VERIFIED (the shot).
-  An aspect of 16:9 gives 332.4, and fits the shot's other still elements
-  too. INFERRED (the arithmetic).
+  `subScreenLeft = 0.5 * (w - column)`. VERIFIED. `CoD2MP_s.exe` 0x44bb70
+  does the same, its divisor at 0x966d70 (0x44bb7b). VERIFIED (asm).
+- **Pixel aspect.** `gfx_d3d_mp_x86_s.dll` 0x10011610 stores
+  `aspect * h / w`, windowed too (0x100116b0..0x100116c4). `r_aspectRatio`
+  1, 2 and 3 give the aspect 4:3, 16:10 and 16:9 (0x10011645, the table at
+  0x100116d0); 0, automatic, takes `h * 16 / w` rounded to nearest: 10 is
+  16:10, less 16:9, more 4:3 (0x1001165b..0x100116a6). VERIFIED (asm). That
+  0x966d70 is this value is INFERRED (the order of the fields).
+- So the column is 1024.5 wide at 1366x768, and a text of x 101 stands at
+  pixel 332 where square pixels give 333; under `r_aspectRatio 1` HUD and
+  view stretch over the whole window. VERIFIED (the shots). At 1280x960 and
+  1920x1080 the pixel aspect is 1. At 3440x1440 it is 0.74, the column 2580
+  wide. INFERRED (the arithmetic). vcod's CoD2 placement takes square pixels
+  on every window, as its view keeps the window's own aspect, and the whole
+  window as the safe area.
 - A move (`moveTime > 0`) places the `from*` position with its own
   `fromAlignOrg` / `fromAlignScreen`, places the current one, and lerps the
   placed points by `(time - moveStartTime) / moveTime`; at or before the

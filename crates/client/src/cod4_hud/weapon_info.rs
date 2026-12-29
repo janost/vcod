@@ -4,11 +4,11 @@ use vcod_cod4::net::parse::Snapshot;
 use super::assets::Loaded;
 use super::env::{HudEnv, action_slot};
 use super::text::text;
-use super::text_height;
 use super::{Cod4Hud, PM_SPECTATOR, image_of, quad};
+use super::{text_height, text_width};
 use crate::console::shell::Shell;
+use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
-use crate::hud::{HudQuad, font};
 use crate::play::cod4::Cod4Session;
 
 impl Cod4Hud {
@@ -119,7 +119,7 @@ impl Cod4Hud {
                     // Measured on the 640x480 grid.
                     let grid = ScreenPlacement::new(640.0, 480.0);
                     let f = l.fonts.pick(it.font, it.text_scale, &grid);
-                    let tw = font::measure(f, &t, it.text_scale / f.unit_scale());
+                    let tw = text_width(f, &t, it.text_scale);
                     let th = text_height(it.text_scale);
                     let [x, y] =
                         crate::cod4_menu::text_origin(it, layout.item_rect(it, env), tw, th);
@@ -605,14 +605,14 @@ impl Cod4Hud {
                 let scale = it.text_scale;
                 let f = l.fonts.pick(it.font, scale, sp);
                 let px = scale / f.unit_scale();
-                let h = text_height(scale);
+                let h = f.ascent(px);
                 let (rx, _) = sp.axis(0, x, 0.0, it.rect.horz_align);
                 let (ry, _) = sp.axis(1, it.rect.rect[1] - h, h, it.rect.vert_align);
                 text(f, t, rx, ry, px * sp.virtual_to_real[1], rgba, out);
             };
         let width = |it: &h::MenuItem, t: &str| {
             let f = l.fonts.pick(it.font, it.text_scale, sp);
-            font::measure(f, t, it.text_scale / f.unit_scale())
+            text_width(f, t, it.text_scale)
         };
         match d {
             OwnerDraw::Text {
