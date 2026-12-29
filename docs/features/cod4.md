@@ -587,15 +587,16 @@ Ranked by how much a player notices.
    writes the registry ([usage.md](../usage.md), "CD keys").
 6. **List boxes.** A held scroll bar thumb moves from row to row, where
    1.7's stays under the cursor. The last page has no empty row at its end,
-   as 1.7's has.
+   as 1.7's has ([cod4-hud.md](../research/cod4-hud.md) 12.6.1).
 7. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
-   dedicated server runs none either).
+   dedicated server runs none either; [cod4-server-gaps.md](../research/cod4-server-gaps.md) 2).
 
 - The moving texture of the single-player `scroll` sets (tank treads, a
-  ship's wake) on a custom map: vcod lights them and the texture stands still.
+  ship's wake) on a custom map: vcod lights them and the texture stands still
+  ([cod4-world.md](../research/cod4-world.md) 4).
 - Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
   `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
@@ -607,7 +608,8 @@ Ranked by how much a player notices.
   `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
   `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
   `setvotetime`, `setvoteyescount`, `setwinningplayer`, `setwinningteam`,
-  `startparty`, `startprivatematch`, `stopallrumbles`.
+  `startparty`, `startprivatematch`, `stopallrumbles`
+  ([cod4-gsc.md](../research/cod4-gsc.md) 2).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

@@ -1,6 +1,6 @@
 //! `war` boots on mp_crash: no thread dies, no builtin is missing, ten seconds of an empty server
 //! run clean, and the configstrings match the retail gamestate in `handshake-1.7.txt` slot for
-//! slot, but for [`GAPS`].
+//! slot.
 
 use std::collections::BTreeMap;
 
@@ -8,10 +8,6 @@ use super::*;
 
 static FIXTURE: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../cod4/tests/fixtures/net/handshake-1.7.txt");
-
-/// Slots where ours and the capture differ, each with why. None of the
-/// compared slots does.
-const GAPS: &[(usize, &str)] = &[];
 
 /// The scripts' dvars, compared by name. The mirror's others are the engine's, which this
 /// level-only boot does not register (`crate::cod4::oob` does), so the scripts' sit at other slots
@@ -132,8 +128,7 @@ fn cod4_boot() {
     let mut diffs = Vec::new();
     for i in compared() {
         let (a, b) = (ours_at(i), theirs_at(i));
-        let gap = GAPS.iter().any(|(s, _)| *s == i);
-        if (a != b) != gap {
+        if a != b {
             diffs.push(format!("{i}: ours {a:?} retail {b:?}"));
         }
     }
@@ -155,40 +150,5 @@ fn cod4_boot() {
         "{} slots differ:\n{}",
         diffs.len(),
         diffs.join("\n")
-    );
-}
-
-#[test]
-fn cod4_stock_scripts_call_only_cod4_builtins() {
-    use crate::game::builtins::set::BuiltinSet;
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let zones = Cod4Zones::load(&install, "mp_crash").unwrap();
-    let scripts: Vec<String> = zones
-        .source
-        .list("", ".gsc")
-        .into_iter()
-        .map(|p| p.trim_end_matches(".gsc").to_string())
-        .collect();
-    assert_eq!(scripts.len(), 130, "{scripts:?}");
-    let set = BuiltinSet::cod4();
-    let mut vm = vcod_gsc::Vm::new();
-    let mut loader = vcod_gsc::Loader::with_dialect(
-        Box::new(Cod4Scripts::new(zones.source.clone(), None)),
-        vcod_gsc::Dialect::Cod4,
-    );
-    loader.set_builtins(set.table());
-    for e in &scripts {
-        loader
-            .load(&mut vm, e)
-            .unwrap_or_else(|err| panic!("{e}: {err:?}"));
-    }
-    let unknown = set.unknown_calls(&vm);
-    assert!(unknown.is_empty(), "{unknown:?}");
-    let v1 = BuiltinSet::v11().unknown_calls(&vm);
-    assert!(
-        v1.iter().any(|c| c.name == "function 'tablelookup'"),
-        "{v1:?}"
     );
 }

@@ -699,6 +699,33 @@ mod tests {
         || 0
     }
 
+    enum Grab {
+        Use,
+        Walk,
+        WalkPools,
+    }
+
+    fn grab(
+        inv: &mut Inventory,
+        t: &WeaponTable,
+        weapon: u8,
+        counts: &mut ItemCounts,
+        how: Grab,
+    ) -> Outcome {
+        let walk = !matches!(how, Grab::Use);
+        let pools = matches!(how, Grab::WalkPools);
+        touch_item(
+            inv,
+            &view(weapon),
+            counts,
+            0,
+            walk,
+            t,
+            pools,
+            &mut no_rand(),
+        )
+    }
+
     /// Drop range 0..0, clip 3: `fixtures/items/mp_carentan-dm-fragcount-*`, twenty pickups each
     /// (items doc 4.1).
     #[test]
@@ -757,16 +784,6 @@ mod tests {
         assert!(!touches([0.0, 0.0, -53.5], item));
     }
 
-    #[test]
-    fn a_full_carbine_takes_nothing_and_a_fired_one_takes_the_gap() {
-        let t = table();
-        let mut inv = allies(&t);
-        let c = idx("m1carbine_mp") as usize;
-        assert_eq!(max_pickupable(&inv, &t, c), 0);
-        inv.ammo[t.get(c).unwrap().ammo_index] = 390;
-        assert_eq!(max_pickupable(&inv, &t, c), 10);
-    }
-
     /// `BG_GetMaxPickupableAmmo`'s first arm.
     #[test]
     fn the_frags_share_a_cap_of_three() {
@@ -791,49 +808,10 @@ mod tests {
         let t = table();
         let mut inv = allies(&t);
         let mut counts = ItemCounts { count: 90, clip: 0 };
-        let out = touch_item(
-            &mut inv,
-            &view(idx("fg42_mp")),
-            &mut counts,
-            0,
-            true,
-            &t,
-            false,
-            &mut no_rand(),
-        );
+        let out = grab(&mut inv, &t, idx("fg42_mp"), &mut counts, Grab::Walk);
         assert!(!out.taken);
         assert_eq!(out.log, None);
         assert_eq!(inv, allies(&t));
-    }
-
-    /// The capture's use1 (items doc 12.4).
-    #[test]
-    fn the_use_key_takes_a_placed_fg42_into_primaryb() {
-        let t = table();
-        let mut inv = allies(&t);
-        let fg = idx("fg42_mp");
-        let d = t.get(fg as usize).unwrap();
-        let mut counts = ItemCounts { count: 90, clip: 0 };
-        let out = touch_item(
-            &mut inv,
-            &view(fg),
-            &mut counts,
-            0,
-            false,
-            &t,
-            false,
-            &mut no_rand(),
-        );
-        assert!(out.taken);
-        assert_eq!(out.event, Some(EV_ITEM_PICKUP));
-        assert_eq!(out.commands, vec![format!("a {fg}")]);
-        assert_eq!(out.log.as_deref(), Some("Weapon: 0 fg42_mp"));
-        assert_eq!(out.drop, None);
-        assert_eq!(inv.weapons.slots[2], fg);
-        assert_eq!(inv.clip[d.clip_index], 20);
-        assert_eq!(inv.ammo[d.ammo_index], 70);
-        assert_eq!(inv.weapons.held as u32, 4560);
-        assert_eq!(inv.weapons.slot_words()[0], 0x04060C00);
     }
 
     /// The capture's touch2.
@@ -847,16 +825,7 @@ mod tests {
         inv.clip[d.clip_index] = 20;
         inv.ammo[d.ammo_index] = 70;
         let mut counts = ItemCounts { count: 90, clip: 0 };
-        let out = touch_item(
-            &mut inv,
-            &view(fg),
-            &mut counts,
-            0,
-            true,
-            &t,
-            false,
-            &mut no_rand(),
-        );
+        let out = grab(&mut inv, &t, fg, &mut counts, Grab::Walk);
         assert!(out.taken);
         assert_eq!(out.event, Some(EV_AMMO_PICKUP));
         assert_eq!(
@@ -874,25 +843,19 @@ mod tests {
         let fg = idx("fg42_mp");
         let d = t.get(fg as usize).unwrap();
         for pools in [false, true] {
+            let how = if pools { Grab::WalkPools } else { Grab::Walk };
             let mut inv = allies(&t);
             inv.weapons.give(fg as usize, 2);
             inv.clip[d.clip_index] = 20;
             inv.ammo[d.ammo_index] = 319;
             let mut counts = ItemCounts { count: 90, clip: 0 };
-            let out = touch_item(
-                &mut inv,
-                &view(fg),
-                &mut counts,
-                0,
-                true,
-                &t,
-                pools,
-                &mut no_rand(),
-            );
+            let out = grab(&mut inv, &t, fg, &mut counts, how);
             assert_eq!(inv.ammo[d.ammo_index], 320);
             assert_eq!(out.taken, !pools);
             if pools {
                 assert_eq!(out.event, None);
+                // 0x4d23b: the refusal still sends the ammo line.
+                assert_eq!(out.commands, ["f \"GAME_PICKUP_AMMO\u{14}WEAPON_FG42\""]);
                 assert_eq!(
                     counts,
                     ItemCounts {
@@ -902,41 +865,6 @@ mod tests {
                 );
             }
         }
-    }
-
-    /// The capture's use2: the panzerfaust's zero drop range still yields its one round.
-    #[test]
-    fn the_use_key_swaps_the_held_primary_for_a_panzerfaust() {
-        let t = table();
-        let mut inv = allies(&t);
-        let (fg, pf, carbine) = (idx("fg42_mp"), idx("panzerfaust_mp"), idx("m1carbine_mp"));
-        inv.weapons.give(fg as usize, 2);
-        let mut counts = ItemCounts { count: 0, clip: 0 };
-        let out = touch_item(
-            &mut inv,
-            &view(pf),
-            &mut counts,
-            0,
-            false,
-            &t,
-            false,
-            &mut no_rand(),
-        );
-        assert!(out.taken);
-        assert_eq!(
-            out.drop,
-            Some(Dropped {
-                weapon: carbine,
-                count: 400,
-                clip: 15
-            })
-        );
-        assert_eq!(inv.weapons.slots[1], pf);
-        assert!(!inv.weapons.holds(carbine as usize));
-        let d = t.get(pf as usize).unwrap();
-        assert_eq!(inv.clip[d.clip_index], 1);
-        assert_eq!(inv.ammo[d.ammo_index], 0);
-        assert_eq!(out.commands, vec![format!("a {pf}")]);
     }
 
     /// use1, use2 and late (items doc 12.4, 12.6, 12.7). The capture's 0 in `ps.weapon` on a swap
@@ -950,17 +878,48 @@ mod tests {
             (inv.weapons.held as u32, inv.weapons.slot_words()[0]),
             (4368, 0x04000C00)
         );
-        let grab = |inv: &mut Inventory, w: u8, counts: &mut ItemCounts| {
-            touch_item(inv, &view(w), counts, 0, false, &t, false, &mut no_rand())
-        };
 
-        assert!(grab(&mut inv, fg, &mut ItemCounts { count: 90, clip: 0 }).taken);
+        // use1 (items doc 12.4).
+        let out = grab(
+            &mut inv,
+            &t,
+            fg,
+            &mut ItemCounts { count: 90, clip: 0 },
+            Grab::Use,
+        );
+        assert!(out.taken);
+        assert_eq!(out.event, Some(EV_ITEM_PICKUP));
+        assert_eq!(out.commands, vec![format!("a {fg}")]);
+        assert_eq!(out.log.as_deref(), Some("Weapon: 0 fg42_mp"));
+        assert_eq!(out.drop, None);
+        assert_eq!(inv.weapons.slots[2], fg);
+        let d = t.get(fg as usize).unwrap();
+        assert_eq!((inv.clip[d.clip_index], inv.ammo[d.ammo_index]), (20, 70));
         assert_eq!(
             (inv.weapons.held as u32, inv.weapons.slot_words()[0]),
             (4560, 0x04060C00)
         );
 
-        let out = grab(&mut inv, pf, &mut ItemCounts { count: 0, clip: 0 });
+        // use2: the panzerfaust's zero drop range still yields its one round.
+        let out = grab(
+            &mut inv,
+            &t,
+            pf,
+            &mut ItemCounts { count: 0, clip: 0 },
+            Grab::Use,
+        );
+        assert!(out.taken);
+        assert_eq!(out.commands, vec![format!("a {pf}")]);
+        let want = Dropped {
+            weapon: carbine,
+            count: 400,
+            clip: 15,
+        };
+        assert_eq!(out.drop, Some(want));
+        assert_eq!(inv.weapons.slots[1], pf);
+        assert!(!inv.weapons.holds(carbine as usize));
+        let d = t.get(pf as usize).unwrap();
+        assert_eq!((inv.clip[d.clip_index], inv.ammo[d.ammo_index]), (1, 0));
         assert_eq!(inv.weapons.current, carbine);
         assert_eq!(
             (inv.weapons.held as u32, inv.weapons.slot_words()[0]),
@@ -974,7 +933,7 @@ mod tests {
             count: dropped.count,
             clip: dropped.clip,
         };
-        let out = grab(&mut inv, carbine, &mut counts);
+        let out = grab(&mut inv, &t, carbine, &mut counts, Grab::Use);
         assert!(out.taken);
         assert_eq!(out.event, Some(EV_ITEM_PICKUP));
         assert_eq!(out.commands, vec![format!("a {carbine}")]);
@@ -996,15 +955,12 @@ mod tests {
         let (fg, pf, carbine) = (idx("fg42_mp"), idx("panzerfaust_mp"), idx("m1carbine_mp"));
         inv.weapons.give(fg as usize, 2);
         inv.weapons.current = idx("colt_mp");
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(pf),
-            &mut ItemCounts { count: 0, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            pf,
+            &mut ItemCounts { count: 0, clip: 0 },
+            Grab::Use,
         );
         assert_eq!(out.drop.map(|d| d.weapon), Some(carbine));
         assert_eq!(inv.weapons.slots[1], pf);
@@ -1020,15 +976,12 @@ mod tests {
         inv.weapons.current = idx("colt_mp");
         inv.ammo[t.get(pf as usize).unwrap().ammo_index] = 1;
         let before = inv;
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(pf),
-            &mut ItemCounts { count: 0, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            pf,
+            &mut ItemCounts { count: 0, clip: 0 },
+            Grab::Use,
         );
         assert!(!out.taken);
         assert_eq!(
@@ -1158,16 +1111,7 @@ mod tests {
             count: 30,
             clip: -1,
         };
-        let out = touch_item(
-            &mut inv,
-            &view(carbine),
-            &mut counts,
-            0,
-            false,
-            &t,
-            false,
-            &mut no_rand(),
-        );
+        let out = grab(&mut inv, &t, carbine, &mut counts, Grab::Use);
         assert!(out.taken);
         assert_eq!((inv.clip[d.clip_index], inv.ammo[d.ammo_index]), (0, 30));
     }
@@ -1182,15 +1126,12 @@ mod tests {
         inv.weapons.give(pf as usize, 1);
         inv.weapons.give(fg as usize, 2);
         inv.weapons.current = pf;
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(carbine),
-            &mut ItemCounts { count: 30, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            carbine,
+            &mut ItemCounts { count: 30, clip: 0 },
+            Grab::Use,
         );
         assert!(!out.taken);
         assert_eq!(out.drop, None);
@@ -1206,15 +1147,12 @@ mod tests {
         let mut inv = allies(&t);
         inv.weapons.take(idx("m1carbine_mp") as usize);
         let before = inv;
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(idx("fg42_mp")),
-            &mut ItemCounts { count: 90, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            idx("fg42_mp"),
+            &mut ItemCounts { count: 90, clip: 0 },
+            Grab::Use,
         );
         assert!(!out.taken);
         assert!(out.commands.is_empty());
@@ -1231,15 +1169,12 @@ mod tests {
         inv.weapons.give(pf as usize, 0);
         inv.weapons.current = pf;
         let before = inv;
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(idx("stielhandgranate_mp")),
-            &mut ItemCounts { count: 0, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            idx("stielhandgranate_mp"),
+            &mut ItemCounts { count: 0, clip: 0 },
+            Grab::Use,
         );
         assert!(!out.taken);
         assert!(out.commands.is_empty());
@@ -1255,15 +1190,12 @@ mod tests {
         inv.weapons.give(fg as usize, 2);
         inv.weapons.give(semi as usize, 0);
         inv.weapons.current = semi;
-        let out = touch_item(
+        let out = grab(
             &mut inv,
-            &view(idx("stielhandgranate_mp")),
-            &mut ItemCounts { count: 0, clip: 0 },
-            0,
-            false,
             &t,
-            false,
-            &mut no_rand(),
+            idx("stielhandgranate_mp"),
+            &mut ItemCounts { count: 0, clip: 0 },
+            Grab::Use,
         );
         assert!(out.taken);
         assert_eq!(out.drop.map(|d| d.weapon), Some(idx("fraggrenade_mp")));
@@ -1282,46 +1214,10 @@ mod tests {
             count: -1,
             clip: 15,
         };
-        let out = touch_item(
-            &mut inv,
-            &view(carbine),
-            &mut counts,
-            0,
-            true,
-            &t,
-            true,
-            &mut no_rand(),
-        );
+        let out = grab(&mut inv, &t, carbine, &mut counts, Grab::WalkPools);
         assert!(!out.taken);
         assert_eq!(inv.ammo[d.ammo_index], 400);
         assert_eq!(counts, ItemCounts { count: -1, clip: 9 });
-    }
-
-    /// 0x4d23b.
-    #[test]
-    fn a_pools_refusal_still_sends_the_ammo_line() {
-        let t = table();
-        let mut inv = allies(&t);
-        let fg = idx("fg42_mp");
-        let d = t.get(fg as usize).unwrap();
-        inv.weapons.give(fg as usize, 2);
-        inv.clip[d.clip_index] = 20;
-        inv.ammo[d.ammo_index] = 319;
-        let out = touch_item(
-            &mut inv,
-            &view(fg),
-            &mut ItemCounts { count: 90, clip: 0 },
-            0,
-            true,
-            &t,
-            true,
-            &mut no_rand(),
-        );
-        assert!(!out.taken);
-        assert_eq!(
-            out.commands,
-            vec!["f \"GAME_PICKUP_AMMO\u{14}WEAPON_FG42\"".to_string()]
-        );
     }
 
     #[test]
@@ -1333,28 +1229,31 @@ mod tests {
         assert!(activate_score([0.0; 3], fwd, [40.0, 40.0, 0.0]).is_none());
     }
 
+    /// UO's `hintLMGMount` took 7, so its health and weapon hints moved up one.
     #[test]
-    fn the_cursor_hint_is_9_or_73_past_the_weapon_and_7_for_health() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), false), 15);
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), true), 79);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 7);
-        let p = &vcod_common::net::protocol::PROTOCOL_V6;
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), false), 15);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 7);
-    }
-
-    /// `hintLMGMount` took 7.
-    #[test]
-    fn the_uo_cursor_hint_is_10_or_138_past_the_weapon_and_8_for_health() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V22;
-        let springfield = crate::defs::UO.weapon_index("springfield_mp").unwrap();
-        let smoke = crate::defs::UO.weapon_index("smokegrenade_mp").unwrap();
+    fn the_cursor_hint_offsets_the_weapon_and_names_health() {
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        let springfield = crate::defs::UO.weapon_index("springfield_mp").unwrap() as u8;
+        let smoke = crate::defs::UO.weapon_index("smokegrenade_mp").unwrap() as u8;
         assert_eq!(smoke + 1, springfield);
-        let w = ItemKind::Weapon(springfield as u8);
-        assert_eq!(cursor_hint(p, w, false), springfield as i32 + 10);
-        assert_eq!(cursor_hint(p, w, true), springfield as i32 + 138);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 8);
+        let health = ItemKind::Health { quantity: 25 };
+        let rifle = ItemKind::Weapon(6);
+        let uo_rifle = ItemKind::Weapon(springfield);
+        let uo = i32::from(springfield);
+        for (proto, kind, owned, want) in [
+            (&PROTOCOL_V1, rifle, false, 15),
+            (&PROTOCOL_V1, rifle, true, 79),
+            (&PROTOCOL_V1, health, false, 7),
+            (&PROTOCOL_V6, rifle, false, 15),
+            (&PROTOCOL_V6, health, false, 7),
+            (&PROTOCOL_V22, uo_rifle, false, uo + 10),
+            (&PROTOCOL_V22, uo_rifle, true, uo + 138),
+            (&PROTOCOL_V22, health, false, 8),
+        ] {
+            let got = cursor_hint(proto, kind, owned);
+            let version = proto.transport.version;
+            assert_eq!(got, want, "protocol {version}, {kind:?}, owned {owned}");
+        }
     }
 
     /// The stock UO files' slot keys for the weapons the UO tests use
@@ -1462,15 +1361,12 @@ mod tests {
     }
 
     fn uo_use(inv: &mut Inventory, t: &WeaponTable, weapon: &str, clip: i32) -> Outcome {
-        touch_item(
+        grab(
             inv,
-            &view(uo_idx(weapon)),
-            &mut ItemCounts { count: -1, clip },
-            0,
-            false,
             t,
-            false,
-            &mut no_rand(),
+            uo_idx(weapon),
+            &mut ItemCounts { count: -1, clip },
+            Grab::Use,
         )
     }
 

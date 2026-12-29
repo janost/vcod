@@ -6,8 +6,10 @@
 
 use crate::game::entity::ThinkFn;
 use crate::game::host::GameHost;
+use crate::game::slot::ClientSlot;
 use crate::game::trigger::{DamageSpec, TriggerKind};
 use glam::Vec3;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, EntId, Host, Value};
 
 /// The `health` `SP_trigger_damage` stores and every activation restores
@@ -32,9 +34,9 @@ pub fn spec_of(block: &[(String, String)], uo: bool) -> DamageSpec {
         log::info!("trigger_damage has random >= wait");
     }
     let team = match field_value(block, "teamname").map(|t| t.to_ascii_lowercase()) {
-        Some(t) if uo && t == "axis" => 1,
-        Some(t) if uo && t == "allies" => 2,
-        _ => 0,
+        Some(t) if uo && t == "axis" => Team::Axis,
+        Some(t) if uo && t == "allies" => Team::Allies,
+        _ => Team::None,
     };
     DamageSpec {
         wait,
@@ -191,21 +193,11 @@ fn restore(host: &mut GameHost, cx: &mut Cx, id: EntId) {
 
 /// UO's team gate: the trigger's own team stands in for an attacker with no
 /// client, so only a client of the other team is refused.
-fn teams_agree(host: &mut GameHost, cx: &mut Cx, team: i32, attacker: EntId) -> bool {
-    if team == 0 || host.ents.get(attacker).is_none_or(|e| e.client.is_none()) {
-        return true;
-    }
-    let field = cx.intern_folded("sessionteam");
-    let theirs = match host.get_field(cx, attacker, field) {
-        Value::String(s) => match cx.resolve(s) {
-            "axis" => 1,
-            "allies" => 2,
-            "spectator" => 3,
-            _ => 0,
-        },
-        _ => 0,
-    };
-    theirs == 0 || theirs == team
+fn teams_agree(host: &mut GameHost, cx: &mut Cx, team: Team, attacker: EntId) -> bool {
+    let theirs = ClientSlot::of_entity(&host.ents, attacker)
+        .and_then(|s| host.client_team(cx, s.index()))
+        .unwrap_or(Team::None);
+    team == Team::None || theirs == Team::None || theirs == team
 }
 
 /// What an activation did.

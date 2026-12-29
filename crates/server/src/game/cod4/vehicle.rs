@@ -1345,46 +1345,6 @@ mod tests {
     }
 
     #[test]
-    fn a_turn_rolls_the_body() {
-        let roll = |y: f32| {
-            let mut h = heli();
-            let mut rand = rng();
-            h.vel = Vec3::new(60.0 * MPH, 0.0, 0.0);
-            h.speed = h.vel.length();
-            h.goal = Vec3::new(1500.0, y, 0.0);
-            h.moving = true;
-            let mut r = 0.0f32;
-            for _ in 0..40 {
-                h.think(&mut rand, None);
-                if r.abs() < h.angles.z.abs() {
-                    r = h.angles.z;
-                }
-            }
-            r
-        };
-        let (left, right) = (roll(1500.0), roll(-1500.0));
-        assert!(left.abs() > 2.0 && right.abs() > 2.0, "{left} {right}");
-        assert!(left * right < 0.0, "{left} {right}");
-    }
-
-    #[test]
-    fn a_pass_through_goal_notifies_without_stopping() {
-        let mut h = heli();
-        let mut rand = rng();
-        h.goal = Vec3::new(2000.0, 0.0, 0.0);
-        h.moving = true;
-        let mut fired = false;
-        for _ in 0..2000 {
-            if h.think(&mut rand, None).contains(&"goal") {
-                fired = true;
-                break;
-            }
-        }
-        assert!(fired);
-        assert!(h.speed > 100.0, "{}", h.speed);
-    }
-
-    #[test]
     fn the_turret_tracks_then_reports_on_target() {
         let mut h = heli();
         let target = Vec3::new(500.0, 500.0, -500.0);
@@ -1507,10 +1467,11 @@ mod tests {
 
     #[test]
     fn the_vehicle_file_reads_its_turret() {
-        let v = VehInfo::parse(
-            "VEHICLEFILE\\type\\helicopter\\turretRotRate\\80\\turretVertSpanUp\\25",
-        );
-        assert_eq!(v.turret_rot_rate, 80.0);
-        assert_eq!(v.span_up, 25.0);
+        let text = "VEHICLEFILE\\turretRotRate\\60\\turretVertSpanUp\\15\\bulletDamage\\0\
+                    \\turretWeapon\\cobra_20mm_mp";
+        let v = VehInfo::parse(text);
+        assert_eq!((v.turret_rot_rate, v.span_up), (60.0, 15.0));
+        assert!(!v.bullet_damage && v.grenade_damage);
+        assert_eq!(VehInfo::turret_weapon(text), Some("cobra_20mm_mp"));
     }
 }

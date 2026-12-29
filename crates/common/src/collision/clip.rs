@@ -50,7 +50,7 @@ impl Capsule {
 
 /// The temp box model an entity links with (`CM_TempBoxModel`), absolute. A contact names `entity`
 /// ([`CollisionWorld::entity_num`](super::CollisionWorld::entity_num)) and its `hit` is
-/// `Prim::Clip(contents)`.
+/// `Prim::Clip(contents)`. A trace at fraction 0 has stopped.
 pub fn clip_entity_box(
     trace: &mut Trace,
     start: Vec3,
@@ -61,24 +61,32 @@ pub fn clip_entity_box(
     box_max: Vec3,
     contents: u32,
     entity: u32,
+    arith: Arith,
 ) {
+    if trace.fraction <= 0.0 {
+        return;
+    }
     let planes = [
-        (Vec3::NEG_X, maxs.x - box_min.x),
-        (Vec3::X, box_max.x - mins.x),
-        (Vec3::NEG_Y, maxs.y - box_min.y),
-        (Vec3::Y, box_max.y - mins.y),
-        (Vec3::NEG_Z, maxs.z - box_min.z),
-        (Vec3::Z, box_max.z - mins.z),
+        (Vec3::NEG_X, -box_min.x),
+        (Vec3::X, box_max.x),
+        (Vec3::NEG_Y, -box_min.y),
+        (Vec3::Y, box_max.y),
+        (Vec3::NEG_Z, -box_min.z),
+        (Vec3::Z, box_max.z),
     ];
     let before = (trace.fraction, trace.startsolid, trace.hit);
-    clip_segment(
+    let prim = Prim::Clip(contents);
+    clip_brush_box(
         trace,
         start,
         end,
+        mins,
+        maxs,
         &planes,
         &[],
-        Vec3::ZERO,
-        Prim::Clip(contents),
+        prim,
+        arith,
+        false,
     );
     if (trace.fraction, trace.startsolid, trace.hit) != before {
         trace.copy = Some(entity);
@@ -103,86 +111,6 @@ pub fn sight_meets_brush(start: Vec3, end: Vec3, planes: &[(Vec3, f32)]) -> Opti
         }
     }
     (!planes.is_empty() && (!startout || enter < leave)).then_some(enter)
-}
-
-/// `CM_TraceThroughBrush` (`cod_lnxded` 0x8054e90, the `sphere.use` branch) on planes already
-/// expanded by the shape: each plane against the sphere nearest it, `sphere` the capsule's offset,
-/// `start` and `end` at its centre.
-pub(super) fn clip_segment(
-    trace: &mut Trace,
-    start: Vec3,
-    end: Vec3,
-    planes: &[(Vec3, f32)],
-    side_flags: &[u32],
-    sphere: Vec3,
-    prim: Prim,
-) {
-    let mut enter = -1.0f32;
-    let mut leave = 1.0f32;
-    let mut clip_normal = Vec3::ZERO;
-    let mut clip_side = 0;
-    let mut getout = false;
-    let mut startout = false;
-
-    for (k, &(n, d)) in planes.iter().enumerate() {
-        // The sphere nearest the plane is the one the plane's normal points
-        // away from.
-        let shift = if n.dot(sphere) > 0.0 { -sphere } else { sphere };
-        let d1 = n.dot(start + shift) - d;
-        let d2 = n.dot(end + shift) - d;
-        if d2 > 0.0 {
-            getout = true;
-        }
-        if d1 > 0.0 {
-            startout = true;
-        }
-        // entirely in front of this face
-        if d1 > 0.0 && (d2 >= SURFACE_CLIP_EPSILON || d2 >= d1) {
-            return;
-        }
-        if d1 <= 0.0 && d2 <= 0.0 {
-            continue;
-        }
-        if d1 > d2 {
-            let f = (d1 - SURFACE_CLIP_EPSILON) / (d1 - d2);
-            if f > enter {
-                enter = f;
-                clip_normal = n;
-                clip_side = k;
-            }
-        } else {
-            let f = (d1 + SURFACE_CLIP_EPSILON) / (d1 - d2);
-            if f < leave {
-                leave = f;
-            }
-        }
-    }
-
-    if !startout {
-        trace.startsolid = true;
-        if !getout {
-            trace.allsolid = true;
-            trace.fraction = 0.0;
-            trace.surface_flags = 0;
-            trace.hit = Some(prim);
-        }
-        return;
-    }
-    // `<=` where Q3 has `<`; it only differs for a zero-thickness slab, which
-    // no brush has.
-    if enter <= leave && enter > -1.0 {
-        let fraction = enter.max(0.0);
-        if trace.hit.is_some() {
-            note_contact(f64::from(fraction), f64::from(trace.fraction));
-        }
-        if fraction < trace.fraction || (fraction == trace.fraction && enter > trace.enter) {
-            trace.fraction = fraction;
-            trace.enter = enter;
-            trace.normal = clip_normal;
-            trace.surface_flags = side_flags.get(clip_side).copied().unwrap_or(0);
-            trace.hit = Some(prim);
-        }
-    }
 }
 
 thread_local! {
@@ -418,7 +346,6 @@ impl BrushSides<'_> {
                     note_contact(f64::from(enter), frac0);
                 }
                 trace.fraction = enter;
-                trace.enter = enter;
                 trace.normal = normal;
                 trace.surface_flags = side_flags.get(k).copied().unwrap_or(0);
                 trace.hit = Some(prim);
@@ -464,7 +391,6 @@ pub(super) fn clip_segment_model(
         return false;
     }
     trace.fraction = f.max(0.0);
-    trace.enter = f;
     trace.normal = n;
     trace.surface_flags = mt.surface_flags;
     trace.hit = Some(prim);
@@ -627,15 +553,6 @@ pub(super) enum Shape {
     Box(Vec3, Vec3),
 }
 
-/// A brush's planes pushed out by the capsule's radius, Q3's
-/// `dist = plane->dist + tw->sphere.radius`.
-pub(super) fn expand_brush(planes: &[(Vec3, f32)], radius: f32, out: &mut Vec<(Vec3, f32)>) {
-    out.clear();
-    for &(n, d) in planes {
-        out.push((n, d + radius));
-    }
-}
-
 /// Whether a sweep reaches `patch`'s clip at all: a position test always
 /// does, a moving sweep when its bounds meet the patch's box.
 pub(super) fn patch_meets(
@@ -702,7 +619,6 @@ pub(super) fn clip_patch(
         return;
     };
     trace.fraction = hit.fraction;
-    trace.enter = hit.raw;
     trace.normal = Vec3::from_array(hit.normal);
     trace.surface_flags = patch.surface_flags;
     trace.hit = Some(prim);

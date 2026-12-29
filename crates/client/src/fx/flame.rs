@@ -1294,6 +1294,7 @@ impl FlameSystem {
                 let [_, right, up] = angle_vectors_msvc(aim.with_z(c.roll.trunc()));
                 let (right, up) = (right * r, up * r);
                 Some(FxQuad {
+                    blast: 0,
                     verts: [
                         (p - up - right).to_array(),
                         (p + up - right).to_array(),

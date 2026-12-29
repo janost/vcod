@@ -446,20 +446,9 @@ impl ServerNetchan {
         let mut msg = reliable_ack.to_le_bytes().to_vec();
         msg.extend_from_slice(block);
         let string = latin1_bytes(&self.last_client_command_string);
-        let mut key = (self.challenge as u32 ^ self.outgoing_sequence) as u8;
-        let mut index = 0;
-        // The 4-byte sequence keeps message and packet parity equal, so `i` from
-        // SV_ENCODE_START matches the client's decode.
-        for (i, byte) in msg.iter_mut().enumerate().skip(SV_ENCODE_START) {
-            advance_key(
-                &mut key,
-                &string,
-                &mut index,
-                i,
-                self.params.clean_server_key,
-            );
-            *byte ^= key;
-        }
+        let key = (self.challenge as u32 ^ self.outgoing_sequence) as u8;
+        let clean = self.params.clean_server_key;
+        scramble_server_block(key, &string, clean, &mut msg[SV_ENCODE_START..]);
 
         let seq = self.outgoing_sequence;
         self.outgoing_sequence += 1;

@@ -354,17 +354,6 @@ fn free_seat(host: &GameHost, id: EntId, start: usize, back: bool) -> Option<usi
     next_free_seat(v, info.has_gunner, info.num_passengers, start, back)
 }
 
-fn team(host: &mut GameHost, cx: &mut Cx, slot: usize) -> String {
-    let Some(ent) = host.ents.handle(slot as u32) else {
-        return String::new();
-    };
-    let atom = cx.intern_folded("sessionteam");
-    match host.get_field(cx, ent, atom) {
-        Value::String(s) => cx.resolve(s).to_string(),
-        _ => String::new(),
-    }
-}
-
 /// `G_IsVehicleUsable` (0x8b673): not seated, a seat free, the vehicle slow
 /// and alive and usable, no grenade in hand, and every rider a teammate.
 pub fn usable(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize) -> bool {
@@ -384,11 +373,7 @@ pub fn usable(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize) -> bool 
     if host.clients.get(slot).map(|c| c.grenade_ms).unwrap_or(0) != 0 {
         return false;
     }
-    let mine = team(host, cx, slot);
-    riders.into_iter().all(|r| {
-        let theirs = team(host, cx, r);
-        theirs == mine && (theirs == "axis" || theirs == "allies")
-    })
+    riders.into_iter().all(|r| host.same_team(cx, r, slot))
 }
 
 /// The use key's vehicle (`G_GetActivateEnt`'s vehicle arm): the usable

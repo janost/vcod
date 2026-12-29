@@ -3,6 +3,7 @@
 //! launches where retail runs `map` in process. Dedicated No runs the same
 //! child and joins it once it answers.
 
+use std::collections::HashMap;
 use std::fs::File;
 use std::io::Write;
 use std::net::UdpSocket;
@@ -246,6 +247,24 @@ pub(super) fn add_bot_rows(menus: &mut [UiMenu]) {
     menu.items.iter_mut().for_each(|i| i.rect[1] -= over);
 }
 
+/// What the started server has for the cvars nobody set, by lower-case name: `default_mp.cfg`'s,
+/// which `vcod-server` runs too, over the votes the game registers on (1.5 and UO the kinds'
+/// too). A row shows these; [`server_args`] passes none of them (cod11-front-end.md 18.5).
+pub(super) fn server_defaults(fs: &Pk3Fs) -> HashMap<String, String> {
+    let on = [
+        "g_allowvote",
+        "g_allowvotegametype",
+        "g_allowvotemap",
+        "g_allowvotemaprestart",
+        "g_allowvotemaprotate",
+        "g_allowvotetypemap",
+    ];
+    let cfg = vcod_common::text::startup_cvars(fs.game(), |n| fs.read(n));
+    (on.into_iter().map(|n| (n.to_string(), "1".to_string())))
+        .chain(cfg.into_iter().map(|(n, v)| (n.to_ascii_lowercase(), v)))
+        .collect()
+}
+
 /// `value` reads a cvar; an empty one stays at the server's default. Dedicated
 /// 0 (No) runs as 1, as the child is a dedicated server either way and only 2
 /// heartbeats. A `vanilla` client's server runs no mod.
@@ -345,10 +364,8 @@ impl Ui {
             .position(|g| g.script.eq_ignore_ascii_case(&current))
         {
             Some(i) => self.select_gametype(i, out),
-            None => {
-                self.map_row = 0;
-                self.tops[List::Maps] = 0;
-            }
+            // CoD2's first `g_gametype` is "random"; its name picks the settings page.
+            None => self.select_gametype(self.net_gametype(), out),
         }
     }
 
@@ -934,5 +951,43 @@ mod tests {
         assert!(carentan.allows("bel"));
         let chateau = arenas.iter().find(|a| a.map == "mp_chateau").unwrap();
         assert!(!chateau.allows("sd"));
+    }
+
+    mod uo {
+        use super::*;
+
+        /// 1.5's and UO's page copies the vote kinds into `ui_` rows as it opens and back as it
+        /// closes, unset ones as 0.
+        #[test]
+        fn a_page_opened_and_closed_turns_no_vote_off() {
+            use crate::console::shell::Shell;
+            use vcod_common::testing::{game_fs_15, uo_fs};
+            for fs in [game_fs_15(), uo_fs()].into_iter().flatten() {
+                let (mut ui, mut shell, mut out) = (Ui::new(&fs, "0"), Shell::new(), Vec::new());
+                ui.browser.lan_targets.clear();
+                ui.open_menu("createserver", &shell, &mut out);
+                super::super::super::tests::apply(&mut shell, &out);
+                let rows = [
+                    "g_allowvote",
+                    "g_allowvotemap",
+                    "ui_allow_vote_gametype",
+                    "scr_killcam",
+                ];
+                for row in rows {
+                    assert_eq!(ui.cvar(row, &shell).as_deref(), Some("1"), "{row}");
+                }
+                out.clear();
+                ui.close_menu("createserver", &shell, &mut out);
+                super::super::super::tests::apply(&mut shell, &out);
+                let cvars = ui.server_cvars();
+                let passed = |n: &str| {
+                    assert!(cvars.iter().any(|c| c.eq_ignore_ascii_case(n)), "{n}");
+                    shell.cvar(n).map(str::to_string)
+                };
+                assert_eq!(passed("g_allowvotegametype").as_deref(), Some("1"));
+                assert_eq!(passed("g_allowvotetypemap").as_deref(), Some("1"));
+                assert_eq!(passed("scr_killcam"), None, "left to the server");
+            }
+        }
     }
 }

@@ -1262,7 +1262,7 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
-    use vcod_common::net::protocol::PROTOCOL_V22;
+    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V22};
 
     /// 0x300229b0.
     #[test]
@@ -1546,9 +1546,9 @@ pub(crate) mod tests {
         bar.set(msg_field::HEIGHT, 10);
         bar.set(msg_field::COLOR, -1);
         ps.arrays.hud_current.push(bar);
-        let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 2];
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.shaders() + 2];
         // A name nothing else draws: the scoreboard and header draw `white`.
-        cs[hudelem::CS_SHADERS_V1 + 1] = "hudelem_bar".into();
+        cs[CS_LAYOUT_V1.shaders() + 1] = "hudelem_bar".into();
         let loc = Localized::default();
         let field = |n: &str| PlayerState::field_index(&PROTOCOL_V1, n).expect(n);
         let mut drawn = |pm: i32, pm_flags: i32, team: i32| -> Vec<String> {
@@ -1649,8 +1649,8 @@ pub(crate) mod tests {
         assert_eq!(shots.len(), 2);
 
         let mut hud = bare_hud();
-        let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 2];
-        cs[hudelem::CS_SHADERS_V1 + 1] = "white".into();
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.shaders() + 2];
+        cs[CS_LAYOUT_V1.shaders() + 1] = "white".into();
         let (loc, clients) = (Localized::default(), BTreeMap::new());
         let pm_index = PlayerState::field_index(&PROTOCOL_V1, "pm_type").expect("pm_type");
         for (phase, pm_type, (archived, current), level, client) in shots {
@@ -1894,9 +1894,9 @@ pub(crate) mod tests {
             bar.set(f, v);
         }
         ps.arrays.hud_current.push(bar);
-        let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 3];
-        cs[hudelem::CS_SHADERS_V1 + 1] = "objective".into();
-        cs[hudelem::CS_SHADERS_V1 + 2] = "elem".into();
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.shaders() + 3];
+        cs[CS_LAYOUT_V1.shaders() + 1] = "objective".into();
+        cs[CS_LAYOUT_V1.shaders() + 2] = "elem".into();
         let gun = WeaponDef {
             display_name: "rifle".into(),
             hud_icon: Some("icon".into()),
@@ -1988,8 +1988,8 @@ pub(crate) mod tests {
         bar.set(msg_field::HEIGHT, 10);
         bar.set(msg_field::COLOR, -1);
         ps.arrays.hud_current.push(bar);
-        let mut cs = vec![String::new(); hudelem::CS_SHADERS_V1 + 2];
-        cs[hudelem::CS_SHADERS_V1 + 1] = "white".into();
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.shaders() + 2];
+        cs[CS_LAYOUT_V1.shaders() + 1] = "white".into();
         let (loc, clients) = (Localized::default(), BTreeMap::new());
         let mut drawn = |status: bool| -> Vec<String> {
             let f = HudFrame {

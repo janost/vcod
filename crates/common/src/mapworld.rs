@@ -314,6 +314,13 @@ pub struct SunCaster {
     pub image: String,
 }
 
+/// What a CoD4 spot light's shadow map draws ([`MapWorld::spot_casters`]).
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct SpotCasters {
+    pub soups: Vec<u32>,
+    pub static_lods: Vec<u32>,
+}
+
 /// A sun a format stores itself (CoD4's comworld primary light, coloured by
 /// `GfxWorld::sunLight`), which the CoD2 lit path takes over worldspawn's
 /// keys.
@@ -471,6 +478,9 @@ pub struct MapWorld {
     /// CoD4 only, index-aligned with `materials`: how each casts into the
     /// sun's shadow map; `None` casts nothing. Empty elsewhere.
     pub sun_casters: Vec<Option<SunCaster>>,
+    /// CoD4 only, by primary light: the soups and the places in `static_lods` its shadow map
+    /// draws. Empty elsewhere.
+    pub spot_casters: Vec<SpotCasters>,
     /// CoD4 only: the reflection probes' cubes.
     pub reflection_probes: Vec<ProbeCube>,
     /// CoD4 only: each water material's spectrum, by material name.

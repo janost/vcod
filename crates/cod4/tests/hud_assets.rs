@@ -261,7 +261,7 @@ fn startup_configs_set_the_spectate_type() {
         return;
     };
     let iwds = install.open_iwds().unwrap();
-    let d = vcod_cod4::hud::startup_dvars(|n| iwds.read(n));
+    let d = vcod_common::text::startup_cvars(vcod_common::game::Game::Cod4, |n| iwds.read(n));
     let get = |name: &str| {
         d.iter()
             .rev()

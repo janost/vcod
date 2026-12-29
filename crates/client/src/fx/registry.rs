@@ -332,7 +332,7 @@ pub struct ResolveCtx<'a> {
     pub cs: &'a CsLayout,
 }
 
-/// Every `.efx` a CoD1 level can play off its events, for `FxSystem::preload_cod1`, in the
+/// Every `.efx` a CoD1 level can play off its events, for `FxSystem::preload`, in the
 /// order the cgame registers them (cod11-events-and-fx.md 10). What only vcod loads comes last.
 pub fn level_effects(
     configstrings: &[String],
@@ -991,7 +991,7 @@ mod tests {
     use super::*;
     use std::sync::OnceLock;
     use vcod_common::net::events::BYTE_DIRS;
-    use vcod_common::net::protocol::{CS_EFFECTS_V1, CS_FX_TAGS_V1};
+    use vcod_common::net::protocol::CS_LAYOUT_V1;
 
     static EMPTY_BRASS: LazyLock<HashMap<u32, (Vec3, Vec3)>> = LazyLock::new(HashMap::new);
 
@@ -1069,7 +1069,7 @@ mod tests {
     #[test]
     fn play_fx_resolves_the_effect_configstring() {
         let mut cs = vec![String::new(); 2048];
-        cs[CS_EFFECTS_V1 + 3] = "fx/explosions/mp_bomb.efx".to_string();
+        cs[CS_LAYOUT_V1.effects() + 3] = "fx/explosions/mp_bomb.efx".to_string();
         let ctx = ResolveCtx {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
@@ -1116,10 +1116,10 @@ mod tests {
     #[test]
     fn play_fx_on_tag_reads_the_tag_pair() {
         let mut cs = vec![String::new(); 2048];
-        cs[CS_EFFECTS_V1 + 3] = "fx/explosions/mp_bomb.efx".to_string();
-        cs[CS_FX_TAGS_V1 + 1] = "03tag_helmet".to_string();
-        cs[CS_FX_TAGS_V1 + 2] = "07tag_helmet".to_string();
-        cs[CS_FX_TAGS_V1 + 3] = "x".to_string();
+        cs[CS_LAYOUT_V1.effects() + 3] = "fx/explosions/mp_bomb.efx".to_string();
+        cs[CS_LAYOUT_V1.fx_tags() + 1] = "03tag_helmet".to_string();
+        cs[CS_LAYOUT_V1.fx_tags() + 2] = "07tag_helmet".to_string();
+        cs[CS_LAYOUT_V1.fx_tags() + 3] = "x".to_string();
         let ctx = ResolveCtx {
             configstrings: &cs,
             cs: &vcod_common::net::protocol::CS_LAYOUT_V1,

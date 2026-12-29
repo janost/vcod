@@ -13,12 +13,25 @@ use vcod_common::net::msg;
 use vcod_common::net::protocol::Cod1Wire;
 
 /// A client's `sessionstate`, the word `ClientEndFrame` branches on.
-#[derive(Clone, Copy, PartialEq, Eq, Debug)]
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub enum SessionState {
+    #[default]
     Playing,
     Dead,
     Spectator,
     Intermission,
+}
+
+impl SessionState {
+    pub fn from_script(s: &str) -> Option<SessionState> {
+        Some(match s {
+            "playing" => SessionState::Playing,
+            "dead" => SessionState::Dead,
+            "spectator" => SessionState::Spectator,
+            "intermission" => SessionState::Intermission,
+            _ => return None,
+        })
+    }
 }
 
 /// What script left on a client that the follow reads.
