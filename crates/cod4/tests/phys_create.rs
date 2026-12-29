@@ -3,17 +3,17 @@
 //! zones hand that build. `COD4_DIR` unset passes vacuously.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use vcod_cod4::assets::Assets;
 use vcod_cod4::ode::geom::Geom;
 use vcod_cod4::ode::obj::{Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
 use vcod_cod4::ode::world::{BodyId, PhysDvars};
-use vcod_cod4::testing::cod4_install;
+use vcod_cod4::testing::{cod4_install, zone};
 use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
-use crate::phys_ab::{New, STARTUP, cases, dynents_of, take, walked};
+use crate::phys_ab::{New, STARTUP, cases, dynents_of, take};
 
 /// By what 0x5a5710 makes of each: nothing takes 0x5a55f0's cylinder on a type but 1 and 4.
 #[test]
@@ -192,20 +192,20 @@ fn diffs(c: &New, pw: &PhysWorld, id: BodyId) -> Vec<String> {
 /// cod4-gsc.md 3.6.3.
 #[test]
 fn fixture_bodies_build_word_for_word() {
-    let Some(install) = cod4_install() else {
+    if cod4_install().is_none() {
         return;
-    };
+    }
     // the last zone loaded has the highest priority
-    let startup: Vec<Assets> = STARTUP.iter().rev().map(|n| walked(&install, n)).collect();
-    let refs: Vec<&Assets> = startup.iter().collect();
+    let startup: Vec<Arc<Assets>> = STARTUP.iter().rev().map(|n| zone(n).unwrap()).collect();
+    let refs: Vec<&Assets> = startup.iter().map(|a| &**a).collect();
     // the takes left out put the frag's bodies off their dynamic entities
     let placed = ["shards", "edges", "threshold"];
     for case in cases() {
         if placed.iter().any(|p| case.file.starts_with(p)) {
             continue;
         }
-        let map = walked(&install, case.map);
-        let zones: Vec<&Assets> = std::iter::once(&map).chain(refs.iter().copied()).collect();
+        let map = zone(case.map).unwrap();
+        let zones: Vec<&Assets> = std::iter::once(&*map).chain(refs.iter().copied()).collect();
         let parts = part_models(&zones, &Presets::of(&zones));
         let defs = vcod_cod4::dynent::defs(&map, &refs);
         let t = take(case.file);

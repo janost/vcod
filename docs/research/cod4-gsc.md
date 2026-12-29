@@ -3294,6 +3294,8 @@ Kept out, with no take and no stock data reaching them:
   | `iPrintLn(&"K", self, 5)` | ` "K\x15<name>^7\x155"`, the word empty as CoD2's |
   | `self setClientDvar(d, &"K", 1, 2)` | `v d "K\x151\x152"` |
   | `self setClientDvar(d, "one", 1, 2)` | `v d "one"` |
+  | `self setClientDvars(d, &"K", e, 2)` | nothing: each value is read as a string (0x80a9df4), and a localized one is an error |
+  | `iPrintLn(&"K", undefined, 2)` | nothing, a script error (cod11-gsc-language.md 9.7.1) |
   | `self sayAll(&"K", 1, 2)` | `h` with the text `\x14K\x151\x152` |
   | `announcement(&"K", 1, 2)`, `clientAnnouncement` | `c "K\x151\x152" 2` |
 
@@ -3353,6 +3355,13 @@ gate's `GAPS`.
   ui_deathicontext "1"`), the rest after `ClientBegin` in the first
   snapshot. VERIFIED live. The callback runs inside `ClientConnect`.
   INFERRED.
+- `ClientConnect` takes `sessionTeam` (client +0x3010) from 0x81753be, which
+  returns 0 on the Linux server, where 1.1 and CoD2 (0x80f8f5c) store 3.
+  VERIFIED (the instructions, 0x80a84ce..0x80a84d3). So `sessionteam` reads
+  `none` in the connect callback and after `begin` until a script writes it,
+  `sessionstate` `spectator`, and a `sayAll` then has `GAME_DEAD` ahead of the
+  name. VERIFIED live (`crates/cod4/tests/fixtures/gsc/messages`). vcod:
+  `HostProfile::connect_team`.
 - `iPrintLn(&"MP_CONNECTED", self)` reaches the clients as `
   "MP_CONNECTED\x15walker^7"`: the command letter is a space. VERIFIED
   live. vcod's shared message packer writes that form, and `f` for two or
@@ -3820,6 +3829,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
 - `G_EntLinkTo` on a client sets `pm_type` 1 (8 dead), `G_EntUnlink` 0
   (7); `ClientEndFrame` writes 1 or 0 by `tagInfo`, 8 or 7 for the dead.
   INFERRED. Trap: an end frame writing 0 every frame hides the link.
+- `setOrigin`, `linkTo` and `unlink` leave `ps.velocity` to the next cmd's
+  pmove, whose linked arm zeroes it. VERIFIED, live on `cod4_lnxded` (mp_crash,
+  a test client pushed to (-229.9, 0, -11.0) by `finishPlayerDamage`):
+  `getVelocity` reads the same after each call and in the frames after it.
 - `PmoveSingle`'s linked arm ends in `PM_Weapon`, so the briefcase comes
   up under the link. INFERRED. `vcod_cod4::pmove`'s `LINKED_STEPS` end in
   `Weapon`; without it the planter's weapon never changes.

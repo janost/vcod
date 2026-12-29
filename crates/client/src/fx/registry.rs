@@ -2855,8 +2855,8 @@ mod uo_capture_gates {
                 let bytes = fs
                     .read(&crate::fx::efx::chained_path(path))
                     .unwrap_or_else(|| panic!("{kind:?}: {path} not in the paks"));
-                crate::fx::efx::parse(&vcod_common::text::latin1(&bytes))
-                    .unwrap_or_else(|e| panic!("{path}: {e}"));
+                let effect = crate::fx::efx::parse(&bytes);
+                assert!(!effect.emitters.is_empty(), "{path}");
             }
             assert!(explodes > 100, "{explodes} explode rows");
             // What the wreck capture's death plays spawns.

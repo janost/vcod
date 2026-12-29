@@ -275,7 +275,15 @@ impl PlayerHud {
         // From a seat the weapon HUD is the jeep passenger's alone, the ammo and the mode by
         // items of their own (0x30030c60).
         let passenger = seat.is_some_and(uo::Seat::jeep_passenger);
-        let armed = |vehicle: bool| if vehicle { passenger } else { seat.is_none() };
+        // UO's ammo and mode go behind a mounted gun too, its name stays (0x3002ec10).
+        let gunner = p.uo.is_some() && p.eflags & EF_MOUNTED != 0;
+        let armed = |vehicle: bool| {
+            if vehicle {
+                passenger
+            } else {
+                seat.is_none() && !gunner
+            }
+        };
         let named = p.name_weapon.filter(|_| seat.is_none() || passenger);
         let whole = v;
         let mut owner = |draw: OwnerDraw, item: &UiItem, v: Virtual, out: &mut Vec<HudQuad>| {
@@ -2369,6 +2377,45 @@ pub(crate) mod tests {
         assert_eq!(q.verts[0], [537.5, 430.375]);
         assert_eq!(q.verts[2], [557.5, 450.375]);
         assert!(icons(&carbine()).is_empty());
+    }
+
+    /// UO's ammo 0x30030c60, its back 0x3002eb90 and the name 0x3002ec10.
+    #[test]
+    fn a_uo_gunner_loses_the_ammo_and_keeps_the_weapon_name() {
+        let def = carbine();
+        let ammo = [0i16; 64];
+        let shown = |uo: Option<UoView>, eflags: i32| {
+            let p = PlayerView {
+                weapon: Some(&def),
+                name_weapon: Some(&def),
+                ammo_weapon: Some(&def),
+                eflags,
+                uo,
+                ..view(&ammo, &[])
+            };
+            let out = painted(&p, &stock_menu(p.uo.is_some()));
+            let has = |n: &str| {
+                let art = format!("gfx/hud/hud@{n}.tga");
+                out.iter().any(|q| *q.texture == *art)
+            };
+            (has("ammocounterback"), has("weaponnameback"))
+        };
+        let tank = UoView {
+            seat: Some(uo::Seat {
+                pos: 1,
+                kind: 2,
+                vehicle_kind: 2,
+                body_yaw: 0.0,
+                turret_yaw: None,
+                seats_taken: 0,
+            }),
+            ..UoView::default()
+        };
+        let uo = || Some(UoView::default());
+        assert_eq!(shown(uo(), 0), (true, true), "on foot");
+        assert_eq!(shown(uo(), EF_MOUNTED), (false, true), "on a mounted gun");
+        assert_eq!(shown(Some(tank), 0), (false, false), "in a tank");
+        assert_eq!(shown(None, EF_MOUNTED), (true, true), "1.1 has no test");
     }
 
     #[test]

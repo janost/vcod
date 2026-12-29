@@ -679,11 +679,14 @@ impl Server {
 
     /// Configstrings off the game's table, sent at once, as a
     /// `trap_SetConfigstring` outside the frame's diff sends them.
-    pub(super) fn copy_game_configstrings(&mut self, slots: impl IntoIterator<Item = usize>) {
+    pub(super) fn copy_game_configstrings(
+        &mut self,
+        slots: impl IntoIterator<Item = usize> + Clone,
+    ) {
         let Some(rt) = self.game.module.script.as_ref() else {
             return;
         };
-        for i in slots {
+        for i in slots.clone() {
             if let (Some(to), Some(from)) = (
                 self.core.configstrings.get_mut(i),
                 rt.configstrings().get(i),
@@ -691,7 +694,14 @@ impl Server {
                 to.clone_from(from);
             }
         }
-        self.broadcast_configstring_changes();
+        // The frame's diff leaves nothing unsent but the engine's own slots 0 and 1.
+        let core = &self.core;
+        if (0..2)
+            .chain(slots)
+            .any(|i| core.sent_configstrings.get(i) != core.configstrings.get(i))
+        {
+            self.broadcast_configstring_changes();
+        }
     }
 
     /// `SV_SendServerCommand(NULL, ..)`: every client that has its gamestate.
@@ -921,7 +931,8 @@ mod tests {
                             cmds.push(r.read_big_string());
                         }
                         SVC_SNAPSHOT => {
-                            flags = Some(ring.parse_into(&mut r, p, num).unwrap().snap_flags);
+                            flags =
+                                Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().snap_flags);
                             break;
                         }
                         _ => break,
@@ -1852,7 +1863,6 @@ mod tests {
             &mut ring,
             t1 + std::time::Duration::from_millis(50),
         );
-        assert!(s2.valid, "snapshots must continue");
         // Anti-vacuous: the burst must actually have been applied.
         let dx = s2.ps.origin(&PROTOCOL_V1)[0] - o1[0];
         assert!(dx > 1.0, "the omitted-angle burst was not applied, dx {dx}");

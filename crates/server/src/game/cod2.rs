@@ -1296,7 +1296,6 @@ impl Cod2Level {
             match (op, p.ps.pm_type) {
                 (LinkOp::Link(link), pm_type::NORMAL | pm_type::NORMAL_LINKED) => {
                     p.ps.pm_type = pm_type::NORMAL_LINKED;
-                    p.ps.velocity = Vec3::ZERO;
                     p.link_to = Some(link);
                 }
                 (LinkOp::Link(_), _) => {}
@@ -1319,7 +1318,6 @@ impl Cod2Level {
             match op {
                 SimOp::SetOrigin { origin } => {
                     p.ps.origin = Vec3::from(origin);
-                    p.ps.velocity = Vec3::ZERO;
                     p.ps.e_flags ^= EF_TELEPORT_BIT;
                 }
                 SimOp::SetViewAngles { angles } => set_view_angles(&mut p.ps, &p.oldcmd, angles),

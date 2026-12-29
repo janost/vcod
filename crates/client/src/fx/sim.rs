@@ -3680,7 +3680,7 @@ mod tests {
             let text = format!(
                 "Particle\n{{\nlife 1000\nsize\n{{\nstart 10\nend 0\nflags {flags}\n}}\nshaders a\n}}\n"
             );
-            let effect = efx::parse(&text).unwrap();
+            let effect = efx::parse(text.as_bytes());
             let mut s = FxSystem::new();
             s.set_uo_rules(UoRules {
                 peaks: uo,
@@ -4133,7 +4133,7 @@ mod tests {
     fn a_boxed_particle_stops_where_its_box_does() {
         let world = vcod_common::collision::test_world(&[]);
         let rests_at = |keys: &str| {
-            let file = efx::parse(&format!("Particle\n{{\n{keys}\n}}\n")).unwrap();
+            let file = efx::parse(format!("Particle\n{{\n{keys}\n}}\n").as_bytes());
             let mut e = simple_emitter();
             e.life = R1 {
                 a: 5000.0,
@@ -4328,7 +4328,7 @@ mod tests {
         let mut s = FxSystem::new();
         s.set_view(pos);
         s.spawn_effect_for_test(
-            efx::parse(PISTOL_BRASS).unwrap(),
+            efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed { pos, dir },
             0.0,
         );
@@ -4420,7 +4420,7 @@ mod tests {
         let mut s = FxSystem::new();
         s.set_view(Vec3::new(500.0, 0.0, 0.0));
         s.spawn_effect_for_test(
-            efx::parse(PISTOL_BRASS).unwrap(),
+            efx::parse(PISTOL_BRASS.as_bytes()),
             SpawnAt::Directed {
                 pos: Vec3::ZERO,
                 dir: Vec3::X,
@@ -5064,10 +5064,7 @@ mod tests {
         let mut alone = FxSystem::new();
         alone.set_view(Vec3::ZERO);
         alone.spawn_effect_for_test(
-            efx::parse(&vcod_common::text::latin1(
-                &fs.read("fx/explosions/grenade2.efx").unwrap(),
-            ))
-            .unwrap(),
+            efx::parse(&fs.read("fx/explosions/grenade2.efx").unwrap()),
             at,
             0.0,
         );

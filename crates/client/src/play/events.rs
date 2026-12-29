@@ -447,7 +447,6 @@ mod tests {
                 ps: ps_now,
                 entities: entities.into_iter().filter(|_| num == 1).collect(),
                 clients: Default::default(),
-                valid: true,
             }
         };
         let events = |own: i32, ps: i32| {

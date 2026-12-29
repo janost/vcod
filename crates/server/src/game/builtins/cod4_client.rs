@@ -782,7 +782,7 @@ fn set_team_score(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -> Ret
 }
 
 /// `self setClientDvars(name, value, ...)`: one reliable `v` with every pair as ` <name>
-/// "<value>"`, a `"` in a value turned `'`. An odd count is an error.
+/// "<value>"`, a `"` in a value turned `'`. An odd count or a localized value is an error.
 fn set_client_dvars(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -> Ret {
     let slot = client_receiver(host, recv)?;
     if !a.len().is_multiple_of(2) {
@@ -793,10 +793,9 @@ fn set_client_dvars(host: &mut GameHost, cx: &mut Cx, recv: Recv, a: &[Value]) -
     let mut out = String::from("v");
     for pair in a.chunks(2) {
         let name = super::args::string(cx, pair.first(), "setClientDvars takes dvar names")?;
-        let value = cx
-            .format_number(pair[1])
-            .ok_or(ErrorKind::BadType("setClientDvars takes renderable values"))?
-            .replace('"', "'");
+        let value =
+            super::args::string(cx, pair.get(1), "setClientDvars takes no localized value")?
+                .replace('"', "'");
         out.push_str(&format!(" {name} \"{value}\""));
     }
     host.client_commands.push(slot, out);
@@ -901,6 +900,11 @@ mod tests {
             ];
             set_client_dvars(&mut host, cx, me, &a).unwrap();
             assert!(set_client_dvars(&mut host, cx, me, &a[..3]).is_err());
+            let key = [a[0], Value::Localized(cx.intern_exact("MP_KEY"))];
+            assert!(
+                set_client_dvars(&mut host, cx, me, &key).is_err(),
+                "a localized value"
+            );
             let sent: Vec<&str> = host.client_commands.iter().map(|c| c.1.as_str()).collect();
             assert_eq!(sent, ["v cg_hudGrenadeIconHeight \"25\" ui_x \"say 'hi'\""]);
         });
