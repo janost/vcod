@@ -78,13 +78,8 @@ pub fn parse_sd_fixture(text: &str) -> SdFixture {
         let Some(phase) = fx.phases.last_mut() else {
             continue;
         };
-        fn kv(rest: &str) -> BTreeMap<&str, &str> {
-            rest.split_whitespace()
-                .filter_map(|t| t.split_once('='))
-                .collect()
-        }
         if let Some(rest) = line.strip_prefix("!cmd ") {
-            let m = kv(rest);
+            let m = super::kv(rest);
             let i = |k: &str| m[k].parse::<i64>().unwrap();
             let angles = parse_vec3(m["angles"]);
             phase.cmds.push((
@@ -104,7 +99,7 @@ pub fn parse_sd_fixture(text: &str) -> SdFixture {
             // `hud=` runs to `objectives=`, spaces inside.
             let (head, objectives) = rest.split_once(" objectives=").unwrap_or((rest, ""));
             let (head, hud) = head.split_once(" hud=").unwrap_or((head, ""));
-            let m = kv(head);
+            let m = super::kv(head);
             let i = |k: &str| m[k].parse::<i64>().unwrap();
             let f = |k: &str| m[k].parse::<f32>().unwrap();
             // An empty block reads `-`.

@@ -77,8 +77,10 @@ impl ScriptRuntime {
         // The notifies the last entity pass and the cmds raised. Their waiters run in the first
         // round below (language doc, "Engine notifies and the trigger queue").
         for (id, event, args) in std::mem::take(&mut self.host.engine_notifies) {
-            if self.host.ents.get(id).is_some() {
-                let event = self.vm.with_cx(|cx| cx.intern_folded(event));
+            // Raised while `id` was in use: on CoD4 its free since then stops no waiter.
+            let ents = &self.host.ents;
+            if ents.get(id).is_some() || ents.removed_object(id).is_some() {
+                let event = self.vm.with_cx(|cx| cx.intern_exact(event));
                 self.vm.notify(Target::Entity(id), event, &args);
             }
         }
@@ -102,11 +104,20 @@ impl ScriptRuntime {
         self.vm.run_woken(&mut self.host);
     }
 
+    /// `Scr_FreeEntityList` (`cod4_lnxded` 0x815c6cc), which closes the frame's last thread pass
+    /// (0x81653a8): the entities freed since lose their script fields and whatever waits on them.
+    /// One that a queued notify names keeps both until it went out.
+    pub fn clear_removed(&mut self) {
+        let queued = &self.host.engine_notifies;
+        let gone = (self.host.ents).take_removed(|id| queued.iter().any(|n| n.0 == id));
+        self.vm.cancel_waits_on(&gone);
+    }
+
     /// `G_RunFrame`'s trigger queue (0x50540; object model doc 23.1): each round notifies an entity
     /// once and keeps a repeat for the next. The rounds end when one keeps nothing, and what is
     /// queued by then is dropped (0x50665).
     fn trigger_rounds(&mut self) {
-        let event = self.vm.with_cx(|cx| cx.intern_folded("trigger"));
+        let event = self.vm.with_cx(|cx| cx.intern_exact("trigger"));
         loop {
             let mut sent = HashSet::new();
             let mut kept = false;

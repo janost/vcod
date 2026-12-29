@@ -9,6 +9,7 @@ use vcod_gsc::{EntId, Host, Value};
 use super::combat::{EV_ITEM_PICKUP, Item4};
 use super::level::{Cod4Level, PsExt, ps};
 use super::missile::TR_STATIONARY;
+use crate::game::builtins::cod4_trace::sight_clear;
 use crate::game::combat::Attacker;
 use crate::game::trigger::TriggerKind;
 
@@ -230,14 +231,10 @@ impl Cod4Level {
                 sight: Some(at),
             });
         }
-        let clip = self.clip.as_deref();
+        let host = &self.rt.host;
         crate::game::use_list::sort_and_cut(&mut list, cut, |e| {
-            let (Some(clip), Some(to)) = (clip, e.sight) else {
-                return false;
-            };
-            clip.trace(eye, to, Vec3::ZERO, Vec3::ZERO, SIGHT_MASK)
-                .fraction
-                < 1.0
+            e.sight
+                .is_some_and(|to| !sight_clear(host, eye, to, slot as u32, SIGHT_MASK))
         });
         list
     }
@@ -289,10 +286,9 @@ impl Cod4Level {
             return;
         };
         p.ps.set(ps!("cursorHint"), 0);
-        // `G_FreeEntity` cleared it inside a script's `delete()`.
         let ents = &self.rt.host.ents;
         let named = ents.handle(p.ps.word(ps!("cursorHintEntIndex")));
-        if named.and_then(|id| ents.get(id)).is_none_or(|e| e.unlinked) {
+        if named.is_none() {
             p.ps.set(ps!("cursorHintEntIndex"), ENTITYNUM_NONE);
         }
         if p.ps.word(ps!("throwBackGrenadeOwner")) == ENTITYNUM_NONE {
@@ -643,8 +639,7 @@ impl Cod4Level {
             }
         }
         c4.table = table;
-        c4.items.retain(|i| i.id != id);
-        c4.taken.push(id);
+        self.rt.host.free_entity(id);
         self.drop_from_hints(id);
         if let Some(p) = self.players[slot].as_mut() {
             let mut pm = vcod_cod4::pmove::PlayerState::from_wire(&p.ps);

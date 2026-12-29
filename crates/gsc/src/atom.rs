@@ -1,10 +1,9 @@
 //! Interned script strings (docs/research/cod11-gsc-language.md, "Atom identity and case folding").
-//! Identifiers fold case (`intern_folded`), string values and array keys do not (`intern_exact`);
-//! `resolve` returns the spelling interned first.
+//! Identifiers fold case (`intern_folded`); string values, array keys and event names do not
+//! (`intern_exact`). `resolve` returns the spelling interned first.
 //!
-//! Whichever entry point sees a folded key first owns it, and `fold_atom` maps any atom onto that
-//! owner. Event names arrive as case-preserved values, so `Op::WaitTill`, `Op::EndOn` and
-//! `Vm::notify` fold before matching, or a waiting thread hangs with nothing logged.
+//! Whichever entry point sees a folded key first owns it, so `intern_folded("trigger")` may be
+//! the atom of `"Trigger"`: an engine notify interns its event exactly, or its waiter hangs.
 //!
 //! A string built at run time is temporary until the host sees it (`Interner::pin`); a sweep
 //! between frames frees it once no script value names it (cod2-gsc-diff.md 3.7).
@@ -33,15 +32,15 @@ pub struct Interner {
     id: u64,
     /// Exact-text lookup, for string values and array keys.
     by_exact: FxHashMap<String, Atom>,
-    /// Case-folded lookup, for identifiers, field names, file paths,
-    /// function names and event names.
+    /// Case-folded lookup, for identifiers, field names, file paths and
+    /// function names.
     by_folded: FxHashMap<String, Atom>,
     /// The spelling first interned for each atom; what `resolve` returns.
     text: Vec<String>,
     /// The case-folded form of the same atom; what `resolve_folded` returns.
     folded: Vec<String>,
-    /// The atom that owns this atom's folded key; what `fold_atom` returns.
-    /// A permanent atom's is permanent ([`Interner::pin`]).
+    /// The atom that owns this atom's folded key. It lives as long as this one does, or the next
+    /// `intern_folded` would make a second atom of one text.
     canon: Vec<Atom>,
     /// A `Cell` so a read through `&Cx` can pin what it hands out.
     kind: Vec<Cell<Kind>>,
@@ -231,12 +230,6 @@ impl Interner {
         &self.folded[a.0 as usize]
     }
 
-    /// The atom that owns this atom's folded key. This lets a `notify` reach a `waittill` that
-    /// spelled the event differently.
-    pub fn fold_atom(&self, a: Atom) -> Atom {
-        self.canon[a.0 as usize]
-    }
-
     /// Makes `a`, and the atom owning its folded key, permanent.
     fn pin_atom(&self, a: Atom) {
         let i = a.0 as usize;
@@ -370,19 +363,6 @@ mod tests {
     }
 
     #[test]
-    fn fold_atom_maps_every_spelling_onto_one_atom() {
-        let mut i = Interner::default();
-        let explode = i.intern_exact("Explode");
-        let lower = i.intern_exact("explode");
-        assert_ne!(explode, lower);
-        assert_eq!(i.fold_atom(explode), i.fold_atom(lower));
-        assert_eq!(i.fold_atom(lower), i.intern_folded("EXPLODE"));
-        // Folding is idempotent, so a doubly-folded atom is still the same.
-        let once = i.fold_atom(explode);
-        assert_eq!(i.fold_atom(once), once);
-    }
-
-    #[test]
     fn an_exact_intern_claims_the_folded_key_it_is_the_first_spelling_of() {
         let mut i = Interner::default();
         let literal = i.intern_exact("Panzerfaust");
@@ -406,7 +386,7 @@ mod tests {
         let garbage = i.intern_temp("garbage");
         let owner = i.intern_temp("Ev");
         let spelling = i.intern_temp("ev");
-        assert_eq!(i.fold_atom(spelling), owner);
+        assert_eq!(i.lookup_folded("ev"), Some(owner));
         // The host interning any spelling pins the atom owning the key.
         assert_eq!(i.intern_folded("EXPLODE"), event);
         let mut marks = i.marks();
@@ -414,7 +394,7 @@ mod tests {
         i.sweep(marks);
         assert_eq!(i.resolve(event), "Explode");
         assert_eq!(i.resolve(spelling), "ev");
-        assert_eq!(i.fold_atom(spelling), owner);
+        assert_eq!(i.lookup_folded("ev"), Some(owner));
         assert_eq!(i.resolve(owner), "Ev");
         assert_eq!(i.lookup_exact("garbage"), None);
         assert_eq!(i.texts().count(), 3);

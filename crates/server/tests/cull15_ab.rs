@@ -5,79 +5,16 @@
 //! the viewer was sent, timed from the step's line.
 
 use crate::common;
-use vcod_common::net::Msec;
 
-use std::cell::RefCell;
-use std::collections::{BTreeMap, BTreeSet};
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::msg::NULL_USERCMD;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V6};
 
 const MAP: &str = "mp_carentan";
 const PROBE: &str = "probe_cull15";
 const FIXTURE: &str = "tests/fixtures/entities/cull15-carentan.txt";
 
-/// An entity list as `number:eType`, the wire's type.
-type Ents = BTreeSet<String>;
-/// A side's run: its `PROBE step` lines and every change of its list.
-type Run = (Vec<(String, i32)>, Vec<(i32, Ents)>);
-
-/// Each step's changes of list, timed from the step's line: the list in
-/// force when the line was logged (at 0), then every different one
-/// before the next step.
-fn by_step(steps: &[(String, i32)], snaps: &[(i32, Ents)]) -> BTreeMap<String, Vec<(i32, Ents)>> {
-    let mut out = BTreeMap::new();
-    for (i, (name, t)) in steps.iter().enumerate() {
-        let end = steps.get(i + 1).map_or(i32::MAX, |s| s.1);
-        let mut run: Vec<(i32, Ents)> = Vec::new();
-        let at = snaps
-            .iter()
-            .rev()
-            .find(|(st, _)| st <= t)
-            .map(|(_, e)| (*t, e));
-        let later = snaps
-            .iter()
-            .filter(|(st, _)| st > t && *st < end)
-            .map(|(st, e)| (*st, e));
-        for (st, e) in at.into_iter().chain(later) {
-            if run.last().map(|(_, l)| l) != Some(e) {
-                run.push((st - t, e.clone()));
-            }
-        }
-        out.insert(name.clone(), run);
-    }
-    out
-}
-
-fn step_line(l: &str) -> Option<(String, i32)> {
-    let rest = l.trim().strip_prefix("PROBE step ")?;
-    let (name, t) = rest.split_once(' ')?;
-    Some((name.to_string(), t.trim().parse().ok()?))
-}
-
-fn retail() -> Run {
-    let text = std::fs::read_to_string(FIXTURE).expect("read the fixture");
-    let steps = text.lines().filter_map(step_line).collect();
-    let snaps = text
-        .lines()
-        .filter_map(|l| {
-            let rest = l.strip_prefix("EDGE ents serverTime=")?;
-            let (t, list) = rest.split_once(" [")?;
-            let ents = list
-                .trim_end_matches(']')
-                .split_whitespace()
-                .map(str::to_string)
-                .collect();
-            Some((t.parse().ok()?, ents))
-        })
-        .collect();
-    (steps, snaps)
-}
-
-fn ours(fs: vcod_common::pk3::Pk3Fs) -> Run {
+fn ours(fs: vcod_common::pk3::Pk3Fs) -> common::snapcull::Run {
     let p: &'static Cod1Wire = &PROTOCOL_V6;
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(p),
         script: Some(include_str!(
             "../../gsc/tests/fixtures/semantics/client-probes/probe_cull15.gsc"
@@ -85,44 +22,7 @@ fn ours(fs: vcod_common::pk3::Pk3Fs) -> Run {
         ..common::Boot::new(MAP, PROBE)
     }
     .start(fs);
-    common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let mut cl = common::connect(&mut sv, &q, &mut now);
-    let mut snaps: Vec<(i32, Ents)> = Vec::new();
-    let mut seen = i32::MIN;
-    for _ in 0..(70_000 / common::FRAME_MS) {
-        now += Duration::from_millis(common::FRAME_MS as u64);
-        cl.send_frame(&NULL_USERCMD);
-        common::step(&mut sv, &q, &mut cl, now);
-        if let Some(s) = cl.snapshots().newest()
-            && s.server_time != Msec::from_raw(seen)
-        {
-            seen = s.server_time.raw();
-            let ents: Ents = s
-                .entities
-                .iter()
-                .map(|(n, e)| (n, e.field_i32(p, "eType")))
-                .filter(|&(_, t)| p.event_of(t).is_none())
-                .map(|(n, t)| format!("{n}:{t}"))
-                .collect();
-            if snaps.last().is_none_or(|(_, e)| *e != ents) {
-                snaps.push((s.server_time.raw(), ents));
-            }
-        }
-        if sv
-            .script_log()
-            .iter()
-            .any(|l| l.contains("PROBE step done"))
-        {
-            break;
-        }
-    }
-    let steps = sv
-        .script_log()
-        .iter()
-        .filter_map(|l| step_line(l))
-        .collect();
-    (steps, snaps)
+    common::snapcull::our_run(sv, now, p, 70_000)
 }
 
 #[test]
@@ -130,7 +30,7 @@ fn the_15_cull_matches_retail_step_for_step() {
     let Some(fs) = vcod_common::testing::game_fs_15() else {
         return;
     };
-    let (rs, rsn) = retail();
+    let (rs, rsn) = common::snapcull::retail_run(FIXTURE, &PROTOCOL_V6);
     let (os, osn) = ours(fs);
     let names: Vec<&String> = rs.iter().map(|(n, _)| n).collect();
     assert_eq!(
@@ -138,7 +38,10 @@ fn the_15_cull_matches_retail_step_for_step() {
         os.iter().map(|(n, _)| n).collect::<Vec<_>>(),
         "steps"
     );
-    let (r, o) = (by_step(&rs, &rsn), by_step(&os, &osn));
+    let (r, o) = (
+        common::snapcull::by_step(&rs, &rsn),
+        common::snapcull::by_step(&os, &osn),
+    );
     for name in names {
         let (r, o) = (&r[name], &o[name]);
         assert_eq!(

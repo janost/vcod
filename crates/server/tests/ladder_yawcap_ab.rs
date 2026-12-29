@@ -5,6 +5,7 @@
 //! `delta_angles` as retail's cap does; `delta_angles[1]`, view yaw and origin
 //! are compared at every snapshot, rebased and free-running.
 
+use crate::common;
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::collision::CollisionWorld;
@@ -43,11 +44,6 @@ enum Line {
     Snap(Snap),
 }
 
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 fn parse_fixture(text: &str) -> Vec<Line> {
     let mut lines = Vec::new();
     for line in text.lines() {
@@ -84,14 +80,14 @@ fn parse_fixture(text: &str) -> Vec<Line> {
             })),
             "!snap" => lines.push(Line::Snap(Snap {
                 ct: int("ct"),
-                origin: parse_vec3(kv["origin"]),
-                velocity: parse_vec3(kv["vel"]),
+                origin: Vec3::from(common::vec3(kv["origin"])),
+                velocity: Vec3::from(common::vec3(kv["vel"])),
                 ground: int("ground") as u32,
                 pm_flags: int("pm_flags"),
                 da: ints("da"),
                 weapon: int("weapon") as u8,
-                view: parse_vec3(kv["view"]).to_array(),
-                ladder_vec: parse_vec3(kv["lv"]),
+                view: Vec3::from(common::vec3(kv["view"])).to_array(),
+                ladder_vec: Vec3::from(common::vec3(kv["lv"])),
             })),
             _ => {}
         }

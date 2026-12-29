@@ -718,12 +718,6 @@ impl Cod4Level {
     /// `G_RunFrame`'s missiles, by entity number: each runs its move and
     /// its think; the event entities past their 300 ms are freed.
     pub(super) fn run_missiles(&mut self) {
-        // A script `delete()` frees on retail inside the call: its row goes
-        // with the unlink, not at the deferred free (cod4-combat.md 14).
-        let host = &mut self.rt.host;
-        let mut missiles = std::mem::take(&mut host.cod4_mut().missiles);
-        missiles.retain(|m| host.ents.get(m.id).is_some_and(|e| !e.unlinked));
-        host.cod4_mut().missiles = missiles;
         // `detonate`: `G_ExplodeMissile` with the new parent, if any.
         for (id, parent) in std::mem::take(&mut self.rt.host.cod4_mut().detonations) {
             if let (Some(i), Some(owner)) = (self.missile_index(id), parent) {
@@ -1121,11 +1115,8 @@ impl Cod4Level {
 
     /// The missile gone at once (`G_FreeEntity`), its `death` notified.
     pub(super) fn free_missile(&mut self, id: EntId) {
-        if let Some(i) = self.missile_index(id) {
-            self.rt.host.cod4_mut().missiles.remove(i);
-        }
         self.rt.host.engine_notifies.push((id, "death", Vec::new()));
-        self.rt.host.cod4_mut().free_next.push(id);
+        self.rt.host.free_entity(id);
     }
 
     /// `MissileImpact` (0x8094e2e; cod4-combat.md 10.2). A grenade hurts what it hits only above
@@ -1622,8 +1613,7 @@ impl Cod4Level {
     pub(super) fn missile_entities(&self) -> Vec<EntityState> {
         let c4 = self.rt.host.cod4();
         let mut out = Vec::new();
-        let live = |id: EntId| self.rt.host.ents.get(id).is_some_and(|e| !e.unlinked);
-        for m in c4.missiles.iter().filter(|m| live(m.id)) {
+        for m in &c4.missiles {
             let mut e = EntityState::default();
             e.0[0] = m.id.0;
             e.0[1] = ET_MISSILE;

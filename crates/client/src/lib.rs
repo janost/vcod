@@ -211,8 +211,8 @@ struct Args {
     /// reads 1.
     #[arg(long)]
     vanilla: bool,
-    /// CoD4: the mod a map loads under, `mods/<name>`: its `mod.ff` and
-    /// iwds over the stock ones. A joined server's own `fs_game` wins.
+    /// CoD4: start under a mod, `mods/<name>`, as a pick in the Mods menu
+    /// does. A joined server's own `fs_game` wins.
     #[arg(long)]
     fs_game: Option<String>,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
@@ -618,7 +618,8 @@ impl ViewTail<'_> {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
         };
-        r.set_fx_quads(fs, quads, time);
+        let shader_time = session.demo_time().unwrap_or(time);
+        r.set_fx_quads(fs, quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = match draw_fx {
             true => fx.clouds(cam.pos, cam_right, cam_up, time),
@@ -660,7 +661,7 @@ impl ViewTail<'_> {
                 eye: cam.pos,
                 fwd: cam_forward,
                 up: Vec3::Z,
-                time,
+                time: shader_time,
                 fov_x: world_fov,
                 cull,
                 hud_lines: Vec::new(),
@@ -880,7 +881,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4 {
         home.adopt("players/profiles");
     }
-    play::cod4_profile::set_context(home.root(), "");
+    play::cod4_profile::set_context(home.root(), args.fs_game.as_deref().unwrap_or(""));
     // `vcod <map>` on CoD2 flies over it: no server, probe or list.
     let cod2_fly = game == Game::Cod2
         && args.map.is_some()
@@ -2474,10 +2475,13 @@ impl App {
     fn new(
         args: &Args,
         fs: Pk3Fs,
-        shell: console::shell::Shell,
+        mut shell: console::shell::Shell,
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
+        if let Some(game) = &args.fs_game {
+            shell.force("fs_game", game);
+        }
         let home = Home::new(&args.game_dir, args.home.as_deref());
         let console = if fs.game() == vcod_common::game::Game::Cod4 {
             let font = cod4_hud::console_font(&home);
@@ -5445,9 +5449,14 @@ mod tests {
 
     /// [`bare_app`] over `fs`.
     pub(crate) fn bare_app_on(fs: Pk3Fs) -> App {
+        bare_app_with(fs, &[])
+    }
+
+    /// [`bare_app_on`] started with `flags`.
+    pub(crate) fn bare_app_with(fs: Pk3Fs, flags: &[&str]) -> App {
         // A folder that is not there: nothing of it is read or written.
-        let dir = std::path::Path::new("/nonexistent/vcod-test");
-        let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
+        let dir = "/nonexistent/vcod-test";
+        let args = Args::parse_from(["vcod", "--game-dir", dir].iter().chain(flags));
         let opts = audio::AudioOpts {
             enabled: false,
             volume: 1.0,
@@ -5455,7 +5464,7 @@ mod tests {
         };
         let audio = audio::AudioSystem::new(&fs, opts);
         let shell = console::shell::Shell::new();
-        let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
+        let config = config_file::ConfigFile::new(std::path::Path::new(dir).join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
     }
 

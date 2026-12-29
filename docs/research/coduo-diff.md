@@ -1082,6 +1082,7 @@ The shader keyword's flag and its one reader, in `CoDUOMP.exe`:
   and pushes `CG_PLAYER_BAR_HEALTH`, `_TITLE` and `CG_DRAW_SHADER` one up;
   the tank, jeep and vehicle ammo owner draws take 93..106 (VERIFIED).
   Anything keyed on 1.1's owner draw numbers misdraws UO's `hud.menu`.
+  vcod: `hud::hudmenu::OwnerDraw::of`.
 - The stock binds add `+sprint` (ALT), `+melee` (SHIFT), `weaponslot
   satchel|binocular|smokegrenade` and `mp_quickmap` (`default_mp.cfg`,
   VERIFIED).
