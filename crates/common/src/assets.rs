@@ -2,8 +2,8 @@
 //! the decoded-image cache.
 
 use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::material::MaterialLib;
 use crate::pk3::Pk3Fs;
-use crate::shader::ShaderLib;
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 
@@ -478,11 +478,11 @@ fn try_load_image(fs: &dyn AssetSource, name: &str) -> Option<Image> {
 
 /// File probe first, then the shader script image. Never fails: missing or
 /// broken assets warn and return retail's default image.
-pub fn load_material_image(fs: &dyn AssetSource, shaders: &ShaderLib, name: &str) -> Image {
+pub fn load_material_image(fs: &dyn AssetSource, lib: &MaterialLib, name: &str) -> Image {
     if let Some(img) = try_load_image(fs, name) {
         return img;
     }
-    if let Some(mapped) = shaders.image(name) {
+    if let Some(mapped) = lib.image(name) {
         if let Some(img) = try_load_image(fs, mapped) {
             return img;
         }
@@ -494,9 +494,9 @@ pub fn load_material_image(fs: &dyn AssetSource, shaders: &ShaderLib, name: &str
 
 /// Marks the pak [`load_material_image`] of `name` would read, without the read: the first image
 /// its probe finds, by name, then by the script's image.
-pub fn mark_material_image(fs: &Pk3Fs, shaders: &ShaderLib, name: &str) {
+pub fn mark_material_image(fs: &Pk3Fs, lib: &MaterialLib, name: &str) {
     let found = probe_image_path(fs, name)
-        .or_else(|| shaders.image(name).and_then(|m| probe_image_path(fs, m)));
+        .or_else(|| lib.image(name).and_then(|m| probe_image_path(fs, m)));
     if let Some(path) = found {
         fs.mark_read(&path);
     }
@@ -616,8 +616,8 @@ fn cutout_alpha_in(img: &Image, levels: usize) -> bool {
 
 /// The most [`load_material_image`] of `name` decodes at once: the largest
 /// ([`decoded_size`]) of the files it may try.
-pub fn material_image_size(fs: &Pk3Fs, shaders: &ShaderLib, name: &str) -> u64 {
-    let bases = std::iter::once(name).chain(shaders.image(name));
+pub fn material_image_size(fs: &Pk3Fs, lib: &MaterialLib, name: &str) -> u64 {
+    let bases = std::iter::once(name).chain(lib.image(name));
     bases
         .flat_map(|base| IMAGE_EXTS.map(|ext| decoded_size(fs, &format!("{base}{ext}"))))
         .max()
@@ -805,6 +805,7 @@ fn extension(path: &str) -> String {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::shader::ShaderLib;
     use crate::testing::make_pk3;
 
     fn err_of<T>(r: Result<T>) -> String {
@@ -1019,7 +1020,7 @@ mod tests {
         std::fs::write(dir.path().join("pak0.pk3"), pak0).unwrap();
         std::fs::write(dir.path().join("pak1.pk3"), pak1).unwrap();
         let fs = Pk3Fs::open(dir.path()).unwrap();
-        let shaders = ShaderLib::load(&fs);
+        let shaders = ShaderLib::load(&fs).materials();
         let marked = |f: &dyn Fn()| {
             fs.clear_references();
             f();
@@ -1104,7 +1105,7 @@ mod tests {
             ],
         );
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let shaders = ShaderLib::load(&fs);
+        let shaders = ShaderLib::load(&fs).materials();
         let img = load_material_image(&fs, &shaders, "textures/x/fancy");
         assert_eq!((img.width, img.height), (1, 1));
         assert!(matches!(img.data, ImageData::Rgba8(_)));
@@ -1156,7 +1157,7 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let shaders = ShaderLib::load(&fs);
+        let shaders = ShaderLib::load(&fs).materials();
         let exists = |n: &str| IMAGE_EXTS.iter().any(|e| fs.contains(&format!("{n}{e}")));
         let resolves = |name: &str| {
             let n = name.to_lowercase();
@@ -1228,9 +1229,10 @@ mod tests {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let all = ShaderLib::load(&fs);
+        let all = ShaderLib::load(&fs).materials();
         // mp_neuville terrain blend layer
-        assert!(all.uses_polygon_offset("textures/normandy/ground/dirt_oldpacked"));
+        let dirt = all.get("textures/normandy/ground/dirt_oldpacked");
+        assert!(dirt.unwrap().polygon_offset_keyword);
         let img = load_material_image(&fs, &all, "textures/normandy/walls/brick@damagedwall1_p4");
         assert!(
             matches!(img.data, ImageData::Bc { .. }),

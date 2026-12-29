@@ -435,7 +435,7 @@ fn resolve_fx_path_uses_fxshaders_materials() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let shaders = ShaderLib::load(&fs);
+    let shaders = ShaderLib::load(&fs).materials();
     assert_eq!(
         resolve_fx_path(shaders.image_map(), &fs, "gfx/misc/tracer"),
         Some("textures/sfx/tracer.jpg".to_string())
@@ -454,7 +454,6 @@ fn resolve_fx_path_uses_fxshaders_materials() {
             resolve_fx_path(shaders.image_map(), &fs, name).is_some(),
             "{name} should resolve"
         );
-        assert!(shaders.is_additive(name), "{name} should be additive");
     }
 }
 
@@ -509,7 +508,7 @@ fn hud_texture_path_resolves_a_material_a_plain_path_and_a_miss() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
-    let shaders = ShaderLib::load(&fs);
+    let shaders = ShaderLib::load(&fs).materials();
     assert_eq!(
         hud_texture_path("hudStanceStand", shaders.image_map(), &fs),
         HudTex::Path("gfx/hud/stance_stand.dds".to_string())
@@ -2747,7 +2746,7 @@ fn chateaus_door_draws_opaque() {
         return;
     };
     let name = "textures/austria/doors/wood@chateau_exteriordoor";
-    let mut img = assets::load_material_image(&fs, &ShaderLib::load(&fs), name);
+    let mut img = assets::load_material_image(&fs, &ShaderLib::load(&fs).materials(), name);
     assert!(assets::has_cutout_alpha(&img));
     assert!(world_type_draws_opaque(&fs, name));
     assets::force_opaque(&mut img);

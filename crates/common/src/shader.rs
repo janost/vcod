@@ -47,10 +47,6 @@ pub struct Shader {
     /// (0x514080 / 0x514330; shader doc 8.1).
     pub sprite: Option<Sprite>,
     pub surface: SurfaceBits,
-    /// Set by the renderer on a static prop's batch: the model's left and
-    /// up axes in the world, so `tcGen environment` reflects in the model's
-    /// frame on world-baked vertices (shader doc 8.2, "Static props").
-    pub model_axes: Option<[[f32; 3]; 2]>,
 }
 
 /// Retail's deform record cap (`MAX_SHADER_DEFORMS`, CoDMP.exe 0x4f9d20).
@@ -304,6 +300,7 @@ impl Material {
             surface: sh.surface.clone(),
             cull: if sh.two_sided { Cull::None } else { Cull::Back },
             depth_bias: sh.depth_bias(),
+            polygon_offset_keyword: sh.polygon_offset.is_some(),
             nofog: sh.nofog,
             nopicmip: sh.nopicmip,
             nomipmaps: sh.nomipmaps,
@@ -318,7 +315,6 @@ impl Material {
                 SortTie::Images(st.bundles.iter().take(2).map(|b| b.image.clone()).collect())
             }),
             dropped_stages: sh.dropped_stages,
-            model_axes: sh.model_axes,
             ..Material::base(sh.name.clone())
         }
     }
@@ -1872,64 +1868,13 @@ impl ShaderLib {
                 .map(|(k, sh)| (k.clone(), Material::from_shader(sh)))
                 .collect(),
             images: self.images.clone(),
+            scripted: true,
             warns: self.warns,
         }
     }
 
     pub fn get(&self, name: &str) -> Option<&Shader> {
         self.by_name.get(&norm_key(name))
-    }
-
-    /// First `map`/`clampmap` image path of the shader (see [`body_image`]);
-    /// `None` when the block references no real texture.
-    pub fn image(&self, name: &str) -> Option<&str> {
-        self.images.get(&norm_key(name)).map(String::as_str)
-    }
-
-    /// The whole material->image table, for helpers that take the map form.
-    pub fn image_map(&self) -> &HashMap<String, String> {
-        &self.images
-    }
-
-    /// Whether the stage carrying the material's first image blends onto GL_ONE. That stage only: a
-    /// two-stage decal's perlight overlay must not count.
-    pub fn is_additive(&self, name: &str) -> bool {
-        self.get(name).is_some_and(|s| {
-            s.stages
-                .iter()
-                .find(|st| {
-                    st.bundles
-                        .iter()
-                        .any(|b| matches!(b.image, ImageRef::Path(_)))
-                })
-                .is_some_and(|st| matches!(st.blend, Some((_, BlendFactor::One))))
-        })
-    }
-
-    pub fn uses_polygon_offset(&self, name: &str) -> bool {
-        self.get(name).is_some_and(|s| s.polygon_offset.is_some())
-    }
-
-    /// Unique parse warnings fired while building the library.
-    pub fn warn_count(&self) -> usize {
-        self.warns
-    }
-
-    pub fn sky_blocks(&self) -> impl Iterator<Item = &Shader> {
-        self.by_name.values().filter(|s| s.sky.is_some())
-    }
-
-    /// Every block's (normalized) name, in no particular order.
-    pub fn names(&self) -> impl Iterator<Item = &str> {
-        self.by_name.keys().map(String::as_str)
-    }
-
-    pub fn len(&self) -> usize {
-        self.by_name.len()
-    }
-
-    pub fn is_empty(&self) -> bool {
-        self.by_name.is_empty()
     }
 }
 
@@ -2994,7 +2939,7 @@ textures/sfx/test_water
             )],
         );
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let lib = ShaderLib::load(&fs);
+        let lib = ShaderLib::load(&fs).materials();
         assert_eq!(lib.len(), 1);
         let sh = lib.get("textures/x/dupe").unwrap();
         assert_eq!(
@@ -3080,7 +3025,7 @@ textures/x/dds_ref
         let dir = tempfile::tempdir().unwrap();
         make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let s = ShaderLib::load(&fs);
+        let s = ShaderLib::load(&fs).materials();
         let img = |n: &str| s.image(n).unwrap();
         assert_eq!(img("textures/x/fancy"), "textures/x/real@img");
         // $lightmap first: the lookup falls through to the real image
@@ -3112,13 +3057,14 @@ textures/x/dds_ref
         let dir = tempfile::tempdir().unwrap();
         make_pk3(dir.path(), "pak0.pk3", &[("scripts/test.shader", script)]);
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let shaders = ShaderLib::load(&fs);
-        assert!(shaders.uses_polygon_offset("textures/x/blendlayer"));
-        assert!(!shaders.uses_polygon_offset("textures/x/plain"));
+        let shaders = ShaderLib::load(&fs).materials();
+        let offset = |n| shaders.get(n).unwrap().polygon_offset_keyword;
+        assert!(offset("textures/x/blendlayer"));
+        assert!(!offset("textures/x/plain"));
     }
 
     #[test]
-    fn fxshaders_scripts_parse_with_blend_mode_and_slashed_paths() {
+    fn fxshaders_scripts_resolve_slashed_paths() {
         let script = br#"gfx/effects/flash
 {
 	entityMergable
@@ -3138,13 +3084,6 @@ gfx/effects/smoke
 		rgbGen vertex
 	}
 }
-gfx/effects/premult
-{
-	{
-		map gfx/effects/glow
-		blendFunc GL_SRC_ALPHA GL_ONE
-	}
-}
 gfx/effects/second_stage_only
 {
 	{
@@ -3160,35 +3099,27 @@ gfx/effects/second_stage_only
         let dir = tempfile::tempdir().unwrap();
         make_pk3(dir.path(), "pak0.pk3", &[("fxshaders/pj.shader", script)]);
         let fs = crate::pk3::Pk3Fs::open(dir.path()).unwrap();
-        let s = ShaderLib::load(&fs);
+        let s = ShaderLib::load(&fs).materials();
 
         assert_eq!(s.image("gfx/effects/flash"), Some("gfx/effects/flash"));
         assert_eq!(s.image("gfx/effects/smoke"), Some("gfx/effects/smoke"));
-
-        assert!(s.is_additive("gfx/effects/flash"));
-        assert!(!s.is_additive("gfx/effects/smoke"));
-        assert!(s.is_additive("gfx/effects/premult"));
-        // only the image's stage decides; a later additive stage does not retag
         assert_eq!(
             s.image("gfx/effects/second_stage_only"),
             Some("gfx/effects/base")
         );
-        assert!(!s.is_additive("gfx/effects/second_stage_only"));
     }
 
     #[test]
-    fn real_fx_materials_carry_their_blend_modes() {
+    fn real_fx_materials_resolve_their_images() {
         let Some(fs) = crate::testing::game_fs() else {
             return;
         };
-        let s = ShaderLib::load(&fs);
+        let s = ShaderLib::load(&fs).materials();
 
         assert_eq!(
             s.image("gfx/effects/muzflash2"),
             Some("gfx/effects/muzflash2")
         );
-        assert!(s.is_additive("gfx/effects/muzflash2"));
-        assert!(s.is_additive("gfx/effects/muzflash2a"));
 
         // pj_fx.shader writes `map /gfx/effects/whitesmoke`
         assert_eq!(
@@ -3196,14 +3127,9 @@ gfx/effects/second_stage_only
             Some("gfx/effects/whitesmoke")
         );
         assert!(fs.contains("gfx/effects/whitesmoke.tga"));
-        assert!(!s.is_additive("gfx/effects/whitesmoke")); // blendfunc blend
 
         // image path differs from the material name
         assert_eq!(s.image("gfx/misc/tracer"), Some("textures/sfx/tracer"));
-        assert!(s.is_additive("gfx/misc/tracer"));
-
-        assert!(!s.is_additive("gfx/impact/bullethole1"));
-        assert!(!s.is_additive("gfx/impact/dustlayer1"));
     }
 
     #[test]
@@ -3218,7 +3144,7 @@ gfx/effects/second_stage_only
         fs.clear_references();
         let b = ShaderLib::load(&fs);
         assert!(!Arc::ptr_eq(&a, &b));
-        assert_eq!(b.len(), 1);
+        assert_eq!(b.materials().len(), 1);
     }
 
     #[test]
