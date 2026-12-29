@@ -411,7 +411,7 @@ struct LivePhase {
     /// Configstring 7's weapons, for prediction.
     weapons: Vec<Option<weapon::WeaponDef>>,
     scene: entities::EntityScene,
-    events: net::events::EventTracker,
+    events: play::events::SnapshotEvents,
     /// Our own ring's events already played off the prediction.
     predicted_events: play::events::PredictedEvents,
     /// `cl.serverTime`: entities, the HUD and the cmds run on it.
@@ -481,7 +481,7 @@ impl LivePhase {
             world,
             weapons,
             scene: entities::EntityScene::new(),
-            events: net::events::EventTracker::new(),
+            events: play::events::SnapshotEvents::default(),
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
@@ -1870,7 +1870,12 @@ fn prewarm_level(
     let models = live.scene.prewarm(r, fs, net.configstrings(), p);
     laps.lap("models");
     let paths = fx::registry::level_effects(net.configstrings(), &p.cs, &live.weapons, p.is_uo());
-    let (mut marks, mut sprites, fx_models) = fx.preload_cod1(fs, paths.iter().map(String::as_str));
+    let fx::sim::Cod1Assets {
+        mut marks,
+        mut sprites,
+        models: fx_models,
+        order,
+    } = fx.preload_cod1(fs, paths.iter().map(String::as_str));
     laps.lap("effects");
     for m in &fx_models {
         live.scene.fx_model(r, fs, m);
@@ -1884,6 +1889,9 @@ fn prewarm_level(
     r.prewarm_marks(fs, marks.iter().map(String::as_str));
     laps.lap("marks");
     r.prewarm_fx(fs, sprites.iter().map(String::as_str));
+    // `CG_RegisterGraphics` has the tracer and the fixed icons ahead of the weapons.
+    let first = [fx::sim::TRACER_SHADER].into_iter().chain(head_icon::FIXED);
+    r.set_fx_order(first.map(str::to_string).chain(order).collect());
     laps.lap("sprites");
     laps.finish();
     log::info!(
