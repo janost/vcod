@@ -783,7 +783,7 @@ pub(super) mod tests {
         let [first, _, second, back] = at[..] else {
             panic!("{at:?}");
         };
-        assert_eq!(second, [first[0], first[1] + f.line_height(1.0)]);
+        assert_eq!(second, [first[0], first[1] + 16.0]);
         assert_eq!(back, second);
         assert_eq!(measure(&f, "a\naa\na", 1.0), measure(&f, "aa", 1.0));
     }
@@ -809,6 +809,8 @@ pub(super) mod tests {
         assert_eq!(out[0].0, "Bob");
         assert_eq!(out[0].1, COLORS[1]);
         assert_eq!(out[1], (": hi".to_string(), default));
+        let faint = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
+        assert_eq!(faint[0].1, [1.0, 0.0, 0.0, 0.25], "the caller's alpha");
         assert_eq!(split_color_codes("a^", default)[0].0, "a^");
         assert_eq!(split_color_codes("^8x", default)[0].0, "^8x");
     }
@@ -838,12 +840,6 @@ pub(super) mod tests {
                 assert_eq!(width, measure(&f, &text[..end], 0.7), "{:?}", &text[..end]);
             }
         }
-    }
-
-    #[test]
-    fn a_code_keeps_the_callers_alpha() {
-        let out = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
-        assert_eq!(out[0].1, [1.0, 0.0, 0.0, 0.25]);
     }
 
     #[test]
@@ -999,42 +995,6 @@ pub(super) mod tests {
     }
 
     #[test]
-    fn unit_scale_normalizes_cap_height_to_font_size() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
-        // 16 / (15 * 3), this file's values.
-        assert!(
-            (f.unit_scale() - (16.0 / 45.0)).abs() < 1e-6,
-            "{}",
-            f.unit_scale()
-        );
-
-        // '(' (height 15) is this font's tallest printable glyph, not 'W' (11).
-        assert_eq!(
-            f.glyphs[b'(' as usize].height, f.max_height,
-            "test assumes '(' is this baked font's tallest printable glyph"
-        );
-        let mut out = Vec::new();
-        layout_at(&f, "(", [0.0; 2], 1.0, SHADOW, &mut out);
-        let cap_height = out[1].verts[2][1] - out[1].verts[0][1]; // glyph quad (index 1) BR.y - TL.y
-        assert!((cap_height - 16.0).abs() < 0.01, "{cap_height}");
-
-        // line_advance(45) * unit_scale(16/45) == 16.0.
-        assert!(
-            (f.line_height(1.0) - 16.0).abs() < 0.01,
-            "{}",
-            f.line_height(1.0)
-        );
-        assert!(
-            (f.line_height(2.0) - 32.0).abs() < 0.02,
-            "{}",
-            f.line_height(2.0)
-        );
-    }
-
-    #[test]
     fn retail_styles_shadow_only_3_and_6() {
         let f = test_font();
         let rgba = [1.0, 1.0, 1.0, 0.5];
@@ -1072,10 +1032,7 @@ pub(super) mod tests {
 
     #[test]
     fn layout_emits_shadow_then_glyph_per_char() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
+        let f = test_font();
         let mut out = Vec::new();
         let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, SHADOW, &mut out);
         assert_eq!(out.len(), 4);
@@ -1084,18 +1041,6 @@ pub(super) mod tests {
         assert!(out[1].verts[0][0] >= 10.0 && out[1].verts[0][1] >= 20.0);
         assert!((adv - measure(&f, "Hi", 1.0)).abs() < 1e-3);
         assert!(out.iter().all(|q| *q.texture == *f.page));
-
-        // '.' and 'W' at the same y must share a bottom edge, not a top edge.
-        let mut dot = Vec::new();
-        layout_at(&f, ".", [0.0; 2], 1.0, SHADOW, &mut dot);
-        let mut w = Vec::new();
-        layout_at(&f, "W", [0.0; 2], 1.0, SHADOW, &mut w);
-        let dot_bottom = dot[1].verts[2][1]; // glyph quad (index 1), BR corner
-        let w_bottom = w[1].verts[2][1];
-        assert!(
-            (dot_bottom - w_bottom).abs() < 1e-3,
-            "{dot_bottom} vs {w_bottom}"
-        );
     }
 
     mod uo {

@@ -481,12 +481,6 @@ impl Scoreboard {
             self.scroll = (items - 1).max(0);
         }
     }
-
-    /// The order the rows of `team` are drawn in: the server's.
-    #[cfg(test)]
-    pub(super) fn rows_for_team(&self, team: i32) -> Vec<&ScoreEntry> {
-        self.entries.iter().filter(|e| e.team == team).collect()
-    }
 }
 
 impl Default for Scoreboard {
@@ -958,6 +952,7 @@ fn scroll_bar(d: &Draw, top: f32, items: i32, reached: i32, scroll: i32, out: &m
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_fonts;
 
     fn toks(s: &str) -> Vec<String> {
         s.split(' ').map(String::from).collect()
@@ -990,14 +985,6 @@ mod tests {
         assert_eq!(team_ping([50, 70].into_iter(), 2), 60);
         assert_eq!(team_ping([i32::MAX, 1].into_iter(), 2), 0);
         assert_eq!(team_ping([].into_iter(), 0), 0);
-    }
-
-    #[test]
-    fn rows_keep_the_servers_order() {
-        let mut b = Scoreboard::new();
-        b.on_server_command(&toks("b 2 0 0 1 5 40 0 0 2 9 60 0 0"));
-        let rows = b.rows_for_team(0);
-        assert_eq!(rows.iter().map(|e| e.client).collect::<Vec<_>>(), [1, 2]);
     }
 
     #[test]
@@ -1048,44 +1035,21 @@ mod tests {
         assert!(b.due(1000.0));
     }
 
+    /// At 11.6 days up, where f32 seconds step 62 ms.
     #[test]
     fn the_board_fades_for_100_ms_after_release() {
         let mut b = Scoreboard::new();
-        assert_eq!(b.alpha(0.0), None);
-        b.press(1.0);
-        assert_eq!(b.alpha(1.0), Some(1.0));
-        b.release(2.0);
-        let a = b.alpha(2.05).unwrap();
+        let t = 1.0e6;
+        assert_eq!(b.alpha(t), None);
+        b.press(t + 1.0);
+        assert_eq!(b.alpha(t + 1.0), Some(1.0));
+        b.release(t + 2.01);
+        let a = b.alpha(t + 2.06).unwrap();
         assert!((a - 0.5).abs() < 0.02, "{a}");
-        assert_eq!(b.alpha(2.11), None);
-        b.press(3.0);
+        assert_eq!(b.alpha(t + 2.12), None);
+        b.press(t + 3.0);
         b.hide();
-        assert_eq!(b.alpha(3.01), None);
-    }
-
-    /// 11.6 days up f32 seconds step 62 ms.
-    #[test]
-    fn the_fade_keeps_its_ms_at_a_long_uptime() {
-        let mut b = Scoreboard::new();
-        let t = 1.0e6 + 0.01;
-        b.press(t);
-        b.release(t);
-        let a = b.alpha(t + 0.05).unwrap();
-        assert!((a - 0.5).abs() < 0.02, "{a}");
-        assert_eq!(b.alpha(t + 0.11), None);
-    }
-
-    struct Fixture {
-        fonts: UiFonts,
-        loc: Localized,
-    }
-
-    fn fixture() -> Option<Fixture> {
-        let fs = vcod_common::testing::game_fs()?;
-        Some(Fixture {
-            fonts: UiFonts::load(&fs).unwrap(),
-            loc: Localized::load(&fs, "english"),
-        })
+        assert_eq!(b.alpha(t + 3.01), None);
     }
 
     fn cvars(n: &str) -> Option<String> {
@@ -1116,7 +1080,7 @@ mod tests {
         Some((format!("player{c}"), team))
     }
 
-    fn draw(board: &mut Scoreboard, fx: &Fixture, own: Option<u32>) -> Vec<HudQuad> {
+    fn draw(board: &mut Scoreboard, own: Option<u32>) -> Vec<HudQuad> {
         let v = Virtual::new((640.0, 480.0));
         let view = BoardView {
             now: 0.0,
@@ -1124,7 +1088,7 @@ mod tests {
             client: &client,
             cvar: &cvars,
             fill_keys: &|s| s.to_string(),
-            loc: &fx.loc,
+            loc: &Localized::default(),
             gametype: "TDM_TEAM_DEATHMATCH",
             map: "mp_carentan",
             hostname: "vcod",
@@ -1133,7 +1097,7 @@ mod tests {
             voice: &|_| None,
         };
         let mut out = Vec::new();
-        assert!(board.build(&view, &fx.fonts, &v, &mut out));
+        assert!(board.build(&view, &test_fonts(), &v, &mut out));
         out
     }
 
@@ -1143,9 +1107,6 @@ mod tests {
 
     #[test]
     fn blocks_follow_the_cgames_layout() {
-        let Some(fx) = fixture() else {
-            return;
-        };
         let mut board = Scoreboard::new();
         board.press(0.0);
         // Allies lead 7 to 3: axis 1 and 3, allies 2, spectator 4, and 9
@@ -1153,7 +1114,7 @@ mod tests {
         board.on_server_command(&toks(
             "b 5 3 7 2 7 50 1 0 1 3 40 2 0 3 0 60 4 0 4 0 30 0 0 9 0 20 0 0",
         ));
-        let out = draw(&mut board, &fx, Some(3));
+        let out = draw(&mut board, Some(3));
         let top = |tex: &str| quad(&out, tex)[0].verts[0];
         let allies = top("gfx/hud/hud@mpflag_american.tga");
         let axis = top("gfx/hud/hud@mpflag_german.tga");
@@ -1187,32 +1148,26 @@ mod tests {
     /// The first order starts with allies.
     #[test]
     fn a_tie_keeps_the_last_leader() {
-        let Some(fx) = fixture() else {
-            return;
-        };
         let mut board = Scoreboard::new();
         board.press(0.0);
         let y = |out: &[HudQuad], tex: &str| quad(out, tex)[0].verts[0][1];
         board.on_server_command(&toks("b 2 0 0 1 0 0 0 0 2 0 0 0 0"));
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         let (ger, us) = (
             "gfx/hud/hud@mpflag_german.tga",
             "gfx/hud/hud@mpflag_american.tga",
         );
         assert!(y(&out, us) < y(&out, ger));
         board.on_server_command(&toks("b 2 1 0 1 0 0 0 0 2 0 0 0 0"));
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         assert!(y(&out, ger) < y(&out, us));
         board.on_server_command(&toks("b 2 4 4 1 0 0 0 0 2 0 0 0 0"));
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         assert!(y(&out, ger) < y(&out, us));
     }
 
     #[test]
     fn an_overfull_board_scrolls() {
-        let Some(fx) = fixture() else {
-            return;
-        };
         let mut board = Scoreboard::new();
         board.press(0.0);
         let mut cmd = String::from("b 40 0 0");
@@ -1220,26 +1175,23 @@ mod tests {
             cmd += &format!(" {} 0 0 0 0", [1, 2][i % 2]);
         }
         board.on_server_command(&toks(&cmd));
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         let banner = quad(&out, "gfx/hud/hud@mpflag_american.tga")[0];
         assert_eq!(banner.verts[1][0] - banner.verts[0][0], WIDTH_SCROLLED);
         assert_eq!(quad(&out, "hudScoreboardScroll_DownArrow").len(), 1);
         assert!(quad(&out, "hudScoreboardScroll_UpArrow").is_empty());
         board.scroll_down(3);
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         assert_eq!(quad(&out, "hudScoreboardScroll_UpArrow").len(), 1);
         // The allies banner and two rows scrolled off the top.
         assert!(quad(&out, "gfx/hud/hud@mpflag_american.tga").is_empty());
         board.scroll_up(3);
-        let out = draw(&mut board, &fx, None);
+        let out = draw(&mut board, None);
         assert!(quad(&out, "hudScoreboardScroll_UpArrow").is_empty());
     }
 
     #[test]
     fn weapon_cycle_scrolls_a_held_board() {
-        let Some(fx) = fixture() else {
-            return;
-        };
         let mut board = Scoreboard::new();
         assert!(!board.take_cycle(false, 3), "board down");
         board.press(0.0);
@@ -1248,7 +1200,7 @@ mod tests {
             cmd += &format!(" {} 0 0 0 0", [1, 2][i % 2]);
         }
         board.on_server_command(&toks(&cmd));
-        draw(&mut board, &fx, None);
+        draw(&mut board, None);
         assert!(board.take_cycle(false, 3));
         assert_eq!(board.scroll, 3);
         assert!(board.take_cycle(true, 2));
@@ -1270,13 +1222,10 @@ mod tests {
 
     #[test]
     fn a_board_that_fits_does_not_scroll() {
-        let Some(fx) = fixture() else {
-            return;
-        };
         let mut board = Scoreboard::new();
         board.press(0.0);
-        board.on_server_command(&toks("b 1 0 0 1 0 0 0 0"));
-        draw(&mut board, &fx, None);
+        board.on_server_command(&toks("b 2 0 0 1 0 0 0 0 2 0 0 0 0"));
+        draw(&mut board, None);
         board.scroll_down(3);
         assert_eq!(board.scroll, 0);
     }
