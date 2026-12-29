@@ -414,7 +414,8 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
 - **Baseline.** A text's baseline lies its truncated height below its top
   (0x4dd9a5..0x4dd9ad), not the font's ascent. VERIFIED (asm). At `fontScale`
   1.4 that is 16 units for 16.8. VERIFIED (the shots at 1280x960).
-- The draw sorts archived then current elements by `sort` with `qsort` and
+- The draw sorts archived then current elements by `sort` with `qsort`
+  (equals as in `cod11-hud-protocol.md` 8.1) and
   draws those whose `foreground` equals the pass's argument; type 13 is
   skipped there. Text kinds are types 1-5 and 7-10 (mask 0x7be), material
   6 (0x40). VERIFIED.

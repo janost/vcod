@@ -1299,9 +1299,14 @@ comparator `0x3001f8e0`. VERIFIED: the comparator loads the float at `+0x6c`
 `0x3001f920`'s two loops: the list is the archived array, then the current
 one, each stopping at its first `type` 0, and `qsort` sorts it ascending by
 `sort`. INFERRED, off `0x3001f980`'s loop: the elements draw in that order.
-INFERRED: the CRT `qsort` is not stable, so equal `sort`s come in
-unspecified order; vcod sorts stably, archived first, one of the orders
-retail can produce.
+The CRT `qsort` is not stable, but it is always the same: up to eight
+elements by selection, the first of equals going to the end, more by a
+quicksort off the middle of three. VERIFIED (run under `tools/re/x87emu.py`
+on 13 lists of 2 to 62 keys): 1.1's, 1.5's (0x3004d690), UO's (0x3005ba40),
+`CoD2MP_s.exe`'s (0x57ac90) and `iw3mp.exe`'s (0x671320) leave the same order.
+So in a killcam, whose elements all have `sort` 0, the archived round clock is
+the first of the list and draws last, over the black bar. VERIFIED (pictures,
+retail 1.1, 1.5 and UO). vcod: `vcod_common::crt::qsort`.
 
 ### 8.2 Font slots
 

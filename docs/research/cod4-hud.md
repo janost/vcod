@@ -787,7 +787,7 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
   | less or equal (0xc) | `headicontalkballoon`, `headicon_american`, `_british`, `_opfor`, `_russian`, `waypoint_bomb_headicon` |
 
 - **No technique 5, no sprite.** 0x61a576 drops a mesh whose set lacks `TECHNIQUE_EMISSIVE`. VERIFIED (the instructions). The `2d` materials have none: `waypoint_capture_*`, `waypoint_defend_*` and their kin, which the scripts give as offscreen materials, and `faction_128_*`, `_friendicons.gsc`'s head icons, which so never show over a head. VERIFIED (the zone; a `faction_128_usmc` waypoint draws nothing in retail).
-- vcod: `Cod4Client::scene_sprites`, quads of the effects' pass put before the effects'. Sprites of one key and one `sort` keep their slots' order; retail's `qsort` (0x43a0e6) leaves them in another.
+- vcod: `Cod4Client::scene_sprites`, quads of the effects' pass put before the effects'. The elements come sorted by `sort` as 0x43a090 leaves them, the current ones ahead of the archived, equals where the runtime's `qsort` puts them (`cod11-hud-protocol.md` 8.1; `vcod_cod4::hud::hud_elems`).
 
 ## 18. The connect screen
 

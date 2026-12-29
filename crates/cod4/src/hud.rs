@@ -326,15 +326,16 @@ impl HudElem {
     }
 }
 
-/// A playerstate's elements in draw order's input: archived first, then
-/// current, free slots dropped.
+/// A playerstate's elements in drawing order, free slots dropped: `iw3mp.exe` 0x43a090 lists the
+/// current ones, then the archived, and sorts them by `sort`.
 pub fn hud_elems(ps: &delta::PlayerState) -> Vec<HudElem> {
-    ps.hud_archival
-        .iter()
-        .chain(ps.hud_current.iter())
+    let mut elems: Vec<HudElem> = (ps.hud_current.iter())
+        .chain(ps.hud_archival.iter())
         .filter(|e| e.0[const { delta::word_named(&HUDELEM, "type") }] != kind::FREE as u32)
         .map(HudElem::from_wire)
-        .collect()
+        .collect();
+    vcod_common::crt::qsort(&mut elems, |e| e.sort);
+    elems
 }
 
 /// The scoreboard's dvars at their 1.7 registrations (`iw3mp.exe`
