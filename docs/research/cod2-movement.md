@@ -302,7 +302,7 @@ step says otherwise:
 - `PM_Accelerate` (0x80e188e), off a ladder: `add = wishspeed - v .
   wishdir`; the step is `min(accel * frametime * max(wishspeed,
   stopspeed), add)`. So 1.1's walk accel floor of 100
-  (`WALK_ACCEL_FLOOR`) is the `stopspeed` dvar. INFERRED. The step then
+  (`PM_STOPSPEED`) is the `stopspeed` dvar. INFERRED. The step then
   goes through the inertia clamp.
 - The inertia clamp (0x80e17fe, 0x80e170c), new. Unless `pm_type` is 2, a
   step over `inertiaMax` (50) with `|oldVelocity|^2` at least 0.0001

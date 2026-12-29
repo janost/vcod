@@ -1406,12 +1406,16 @@ impl Renderer {
         if cull_far > 0.0 {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
-        self.marks.pool.draw(&frustum);
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
             crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
+        let models = self.world.as_ref().map(|w| &w.static_lods);
+        self.marks.pool.draw(&frustum, |at| {
+            let lod = models.and_then(|l| l.get(at as usize));
+            lod.is_none_or(|l| l.pick(frame.eye.into(), cod4_lod.0, cod4_lod.1).is_none())
+        });
         self.cod4_lod = cod4_lod;
         self.sky_drawn = false;
         if let Some(world) = &mut self.world {

@@ -2547,8 +2547,7 @@ sections they name, under those sections' labels.)
 | `PM_AIRACCELERATE` | 1 | retail rodata 0x70848, same as Q3 |
 | `PM_FRICTION` | 5.5 | retail rodata 0x70854; Q3/RTCW-MP have 6 |
 | `PM_SPECTATOR_FRICTION` | 5 | retail rodata 0x70860; spectators use Q3's `PM_Friction` with this constant instead of the walk one |
-| `PM_STOPSPEED` | 100 | retail rodata 0x70824, flat |
-| `WALK_ACCEL_FLOOR` | 100 | retail rodata 0x70908: `PM_WalkMove` accelerates at `max(wishspeed, 100)` (`cod11-mantle.md`, "The walk's accel floor") |
+| `PM_STOPSPEED` | 100 | retail rodata 0x70824 (friction, flat) and 0x70908 (`PM_WalkMove` accelerates at `max(wishspeed, 100)`; `cod11-mantle.md`, "The walk's accel floor") |
 | `STEPSIZE` | 18 | `bg_local.h`; retail drops to 10 while PRONE (chooser @0x35045) |
 | `OVERCLIP` | 1.001 | `bg_local.h` |
 | `MIN_WALK_NORMAL` | 0.7 | `bg_local.h` (steeper than about 45.6 degrees is not ground) |
