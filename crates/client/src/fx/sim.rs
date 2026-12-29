@@ -2637,6 +2637,23 @@ impl FxSystem {
     /// The `playFxOnTag` tags something still rides, which the caller poses for
     /// [`Self::set_tag_bolts`] each frame.
     pub fn tag_bolts(&self) -> HashSet<TagBolt> {
+        (self.bolts_ridden())
+            .filter_map(|b| match b {
+                Bolt::Tag(t) => Some(t),
+                Bolt::Muzzle(_) => None,
+            })
+            .collect()
+    }
+
+    /// The muzzles something still rides, for [`Self::set_bolts`].
+    pub fn muzzle_bolts(&self) -> impl Iterator<Item = u32> {
+        self.bolts_ridden().filter_map(|b| match b {
+            Bolt::Muzzle(num) => Some(num),
+            Bolt::Tag(_) => None,
+        })
+    }
+
+    fn bolts_ridden(&self) -> impl Iterator<Item = Bolt> {
         let particles = (self.particles.iter().chain(&self.waiting)).filter_map(|p| p.bolt);
         let chains = self.chains.iter().filter_map(|c| c.bolt);
         let marks = self.marks.iter().filter_map(|m| m.repose);
@@ -2645,15 +2662,7 @@ impl FxSystem {
             .iter()
             .filter(|(_, t)| !t.ended)
             .map(|(b, _)| *b);
-        particles
-            .chain(chains)
-            .chain(marks)
-            .chain(trails)
-            .filter_map(|b| match b {
-                Bolt::Tag(t) => Some(t),
-                Bolt::Muzzle(_) => None,
-            })
-            .collect()
+        particles.chain(chains).chain(marks).chain(trails)
     }
 
     /// The tags something rides and where each was last posed.
@@ -5100,6 +5109,7 @@ mod tests {
         };
         s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
         assert_eq!(s.counts().0, 2);
+        assert!(s.muzzle_bolts().any(|m| m == 7) && s.tag_bolts().is_empty());
         bolts.insert(7, TagPose::along(Vec3::new(100.0, 0.0, 0.0), Vec3::Y));
         s.set_bolts(&bolts);
         s.step(0.01, 0.01, None);

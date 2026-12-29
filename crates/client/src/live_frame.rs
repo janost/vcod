@@ -143,11 +143,49 @@ impl App {
             &view_ps,
         );
 
-        let (local_player, fov, cam_forward, cam_right, cam_up, fx_t0) = cx.gun(
+        let (local_player, fov) = cx.gun(
+            tick,
+            viewer,
+            vm,
+            net,
+            cam,
+            view,
+            weapons,
+            render_time,
+            &predicted,
+            &view_ps,
+            view_roll,
+            shock,
+        );
+        let (fov_x, aspect) = match render_time.filter(|_| in_water) {
+            Some(now) => camera::water_sway(fov, aspect, now),
+            None => (fov, aspect),
+        };
+        if let Some(d) = vm {
+            d.fov_x = fov_x;
+        }
+        let view_proj =
+            camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov_x, aspect);
+        let drawn = render_time.and_then(|t| net.snapshots().two_for_time(t));
+        if let (Some(newest), Some((_, snap))) = (net.snapshots().newest(), drawn) {
+            let needed = cx.tagged_bodies(p, newest, weapons, &evs);
+            // `vc_shadows` casts what stands out of view, too.
+            let frustum = (!self.shell.cvar_bool("vc_shadows"))
+                .then(|| vcod_common::vis::Frustum::from_view_proj(view_proj));
+            scene.finish_bodies(
+                &self.fs,
+                p,
+                (snap, viewer.skip_num),
+                frustum.as_ref(),
+                &needed,
+                &mut built,
+            );
+        }
+
+        let (cam_forward, cam_right, cam_up, fx_t0) = cx.tagged_fx(
             tick,
             viewer,
             prof,
-            vm,
             net,
             cam,
             view,
@@ -159,10 +197,7 @@ impl App {
             vehicle_trails,
             &mut built,
             render_time,
-            &predicted,
-            &view_ps,
             view_roll,
-            shock,
         );
 
         prof.next(frame_prof::Stage::Events);
@@ -327,20 +362,13 @@ impl App {
             net.send_reliable(&format!("fdc {n}"));
         }
 
-        let (fov, aspect) = match render_time.filter(|_| in_water) {
-            Some(now) => camera::water_sway(fov, aspect, now),
-            None => (fov, aspect),
-        };
-        if let Some(d) = vm {
-            d.fov_x = fov;
-        }
         renderer::Frame {
-            view_proj: camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov, aspect),
+            view_proj,
             eye: cam.pos,
             fwd: cam_forward,
             up: Vec3::Z,
             time: shader_clock(net, render_time, time),
-            fov_x: fov,
+            fov_x,
             aspect,
             cull,
             hud_lines: Vec::new(),
@@ -1122,33 +1150,25 @@ impl LiveCx<'_> {
         (view_roll, in_water, shock)
     }
 
-    /// The view weapon, the listener and the muzzles, then the effects' step.
+    /// The view weapon and the frame's fov.
     #[expect(clippy::too_many_arguments)]
     fn gun(
         &mut self,
         tick: &Tick,
         viewer: Viewer,
-        prof: &mut frame_prof::Span,
         vm: &mut Option<renderer::VmDraw>,
         net: &mut Box<net::NetClient<net::UdpTransport>>,
         cam: &mut FlyCamera,
         view: &mut Box<play::view::OnlineView>,
-        world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
-        scene: &mut entities::EntityScene,
-        looped_fx: &mut fx::looped::LoopedFx,
-        missile_trails: &mut fx::missile_trails::MissileTrails,
-        vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
-        built: &mut entities::BuiltScene,
         render_time: Option<i32>,
         predicted: &Option<play::predict::PredictedView>,
         view_ps: &Option<play::view::ViewPs>,
         view_roll: f32,
         shock: play::shock::ShockFrame,
-    ) -> (bool, f32, Vec3, Vec3, Vec3, Instant) {
+    ) -> (bool, f32) {
         let Tick {
             dt,
-            time,
             local_ms,
             aspect,
             widescreen,
@@ -1159,7 +1179,6 @@ impl LiveCx<'_> {
             client_num,
             ps_client,
             pm_type,
-            skip_num,
             ..
         } = viewer;
         // `0x300371f0` poses the view weapon off the finished view; the gun's aim steps once for it
@@ -1213,7 +1232,53 @@ impl LiveCx<'_> {
             d.fov_x = fov;
         }
         *vm = vm_draw;
+        (local_player, fov)
+    }
 
+    /// The bodies whose tags this frame reads in view or not: those its events start on, a live
+    /// flash rides, a fire loop sounds from or a flame leaves.
+    fn tagged_bodies(
+        &self,
+        p: &net::protocol::Cod1Wire,
+        newest: &net::snapshot::Snapshot,
+        weapons: &[Option<weapon::WeaponDef>],
+        evs: &[net::events::GameEvent],
+    ) -> HashSet<u32> {
+        (evs.iter())
+            .flat_map(|ev| [ev.entity_num, ev.other_entity_num])
+            .chain(self.fx.muzzle_bolts())
+            .chain(self.audio.fire_loop_bodies())
+            .chain(fx::flame::burning(p, newest, weapons))
+            .collect()
+    }
+
+    /// The listener and the muzzles, then the effects that ride a tag or an entity.
+    #[expect(clippy::too_many_arguments)]
+    fn tagged_fx(
+        &mut self,
+        tick: &Tick,
+        viewer: Viewer,
+        prof: &mut frame_prof::Span,
+        net: &mut Box<net::NetClient<net::UdpTransport>>,
+        cam: &mut FlyCamera,
+        view: &mut Box<play::view::OnlineView>,
+        world: &mut collision::CollisionWorld,
+        weapons: &[Option<weapon::WeaponDef>],
+        scene: &mut entities::EntityScene,
+        looped_fx: &mut fx::looped::LoopedFx,
+        missile_trails: &mut fx::missile_trails::MissileTrails,
+        vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
+        built: &mut entities::BuiltScene,
+        render_time: Option<i32>,
+        view_roll: f32,
+    ) -> (Vec3, Vec3, Vec3, Instant) {
+        let time = tick.time;
+        let Viewer {
+            p,
+            ps_client,
+            skip_num,
+            ..
+        } = viewer;
         let (cam_forward, cam_right, cam_up) = camera::basis(cam.yaw, cam.pitch);
         // The ridden body is `skip_num`, never in `entity_pos`,
         // so the listener is told which entity rides the camera.
@@ -1334,7 +1399,7 @@ impl LiveCx<'_> {
                 self.audio.play_fx(self.fs, sounds);
             }
         }
-        (local_player, fov, cam_forward, cam_right, cam_up, fx_t0)
+        (cam_forward, cam_right, cam_up, fx_t0)
     }
 
     #[expect(clippy::too_many_arguments)]
