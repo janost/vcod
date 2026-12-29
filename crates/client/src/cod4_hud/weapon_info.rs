@@ -494,7 +494,8 @@ impl Cod4Hud {
         let weapon = ps.word(ps_word!("weapon")) as usize;
         let low = held_ammo(l, s, snap);
         if let Some((d, (ammo, cl))) = def(weapon) {
-            if let Some(it) = item("ammoStock") {
+            // the briefcases have no clip graphic, and no reserve (0x422bb4)
+            if let Some(it) = item("ammoStock").filter(|_| d.ammo_counter_clip != 0) {
                 // `CG_CheckPlayerForLowAmmoSpecific`: the reserve in red.
                 let mut rgba = it.fore_color;
                 if low.is_some_and(|w| w.low_reserve()) {
@@ -773,7 +774,7 @@ mod tests {
     #[test]
     fn kill_capture_draws_the_targets_weapon_info() {
         let mut seen: Vec<OwnerDraw> = Vec::new();
-        let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, _| {
+        let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, _| {
             let (Some(Some(l)), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
@@ -810,6 +811,15 @@ mod tests {
         assert_eq!(pics, 2, "{seen:?}");
         // Drawn at 1280x960 the bullets touch no other piece.
         let Some(Some(l)) = &hud.loaded else { return };
+        // the bomb in hand shows no reserve
+        let mut snap = s.client().snapshots.last().unwrap().clone();
+        let bomb = (hud.weapons.iter()).position(|w| w == "briefcase_bomb_mp");
+        snap.ps.words[vcod_cod4::ps_word!("weapon")] = bomb.unwrap() as u32 + 1;
+        snap.ps.words[vcod_cod4::ps_word!("pm_type")] = 0;
+        let shell = Shell::cod4();
+        let drawn = hud.weapon_info(l, &s, &snap, &hud.env(&s, 0, &shell), 0);
+        let zero = |d: &OwnerDraw| matches!(d, OwnerDraw::Text { text, .. } if text == "  0");
+        assert!(!drawn.iter().any(zero), "{drawn:?}");
         let sp = ScreenPlacement::new(1280.0, 960.0);
         let boxes = |d: &OwnerDraw| {
             let mut q = Vec::new();

@@ -15,11 +15,13 @@ use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
 use crate::sound::SoundSet;
+use crate::state::GfxState;
 use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
+use vcod_common::material::BlendFactor;
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
@@ -448,6 +450,8 @@ pub struct HudAssets {
     pub fonts: Vec<(Font, Option<String>)>,
     /// A material's name, lowercased, to its colour map's image name.
     pub images: HashMap<String, String>,
+    /// The materials, lowercased, that blend (SrcAlpha, One).
+    pub additive: HashSet<String>,
     /// The materials a sprite in the scene draws with, lowercased.
     pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
@@ -774,7 +778,18 @@ impl HudAssets {
     pub fn add(&mut self, a: &Assets) {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
-                self.images.insert(m.name.to_ascii_lowercase(), img);
+                let name = m.name.to_ascii_lowercase();
+                let blend = m
+                    .state_bits
+                    .first()
+                    .and_then(|&b| GfxState::decode(b).blend);
+                match blend {
+                    Some((BlendFactor::SrcAlpha, BlendFactor::One)) => {
+                        self.additive.insert(name.clone())
+                    }
+                    _ => self.additive.remove(&name),
+                };
+                self.images.insert(name, img);
             }
             if m.in_scene() {
                 self.in_scene.insert(m.name.to_ascii_lowercase());
