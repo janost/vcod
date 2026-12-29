@@ -754,7 +754,7 @@ fn door_mid_swing(
 
 /// shader doc 3.1.5.
 #[test]
-fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
+fn cod1_floor_and_bullet_hole_take_the_light_that_reaches_them() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
@@ -803,7 +803,27 @@ fn cod1_bullet_hole_takes_the_light_that_reaches_it() {
         far,
         "a light out of reach"
     );
-    assert_clean(&errors, "CoD1 mp_carentan bullet hole frames");
+    // a `<type>@<image>` floor in view: its template's `exactVertex` takes the light's colour
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    r.set_marks(&fs, &[], &[], 1.0, true);
+    let ahead = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
+    let floor = floor_under(&bsp, eye + ahead * 160.0);
+    let mut bgr = |rgb: [f32; 3]| {
+        r.set_fx_lights(&[crate::fx::sim::FxLight {
+            pos: (floor + Vec3::Z * 16.0).to_array(),
+            radius: 64.0,
+            rgb,
+        }]);
+        draw_view(&mut r, eye, yaw);
+        let (_, _, px) = r.read_offscreen().expect("offscreen target");
+        [0, 1, 2].map(|k| px.iter().skip(k).step_by(4).map(|&c| u64::from(c)).sum())
+    };
+    let [dark, red]: [[u64; 3]; 2] = [bgr([0.0; 3]), bgr([1.0, 0.0, 0.0])];
+    assert!(
+        red[2] > dark[2] && red[..2] == dark[..2],
+        "a red light: {dark:?} -> {red:?}"
+    );
+    assert_clean(&errors, "CoD1 mp_carentan lit floor and bullet hole frames");
 }
 
 /// A vcod extra: the shadow leaves the light the mark adds alone (shader doc
@@ -1439,6 +1459,34 @@ fn cod2_cookie_receivers_over_the_prepass() {
         eprintln!("{name}: {moved} pixels differ of {}", frames[0].len() / 4);
         assert_eq!(moved, 0, "{name}: the folded receivers moved pixels");
     }
+
+    // Down the sun's rays the body stands before its own shadow, and reads none of it
+    // (cod2-materials.md 9.8).
+    let sun = Vec3::from(r.dynamic.cod2_light.as_ref().unwrap().sun().dir);
+    let ang = crate::fx::vectoangles(-sun);
+    let eye = body + Vec3::Z * 40.0 + sun * 150.0;
+    let frame = |r: &mut Renderer, enable: bool| {
+        r.set_cookie_settings(CookieSettings {
+            enable,
+            ..Default::default()
+        });
+        let view = (ang.y.to_radians(), -ang.x.to_radians());
+        r.render(Frame::new(eye, view, 80.0, r.aspect(), 1.0), None);
+        r.read_offscreen().expect("offscreen target").2
+    };
+    let (shadowed, plain) = (frame(&mut r, true), frame(&mut r, false));
+    r.set_dynamic_models(&[]);
+    let street = frame(&mut r, false);
+    let mut darker = [0; 2];
+    for ((a, b), bare) in shadowed
+        .chunks(4)
+        .zip(plain.chunks(4))
+        .zip(street.chunks(4))
+    {
+        darker[usize::from(b != bare)] += usize::from(a != b);
+    }
+    eprintln!("the shadow changes {darker:?} pixels, street and body");
+    assert!(darker[0] > 0 && darker[1] == 0, "{darker:?}");
 }
 
 /// cod2-materials.md 9.12.

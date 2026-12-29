@@ -4,7 +4,7 @@
 
 use vcod_common::fguard;
 
-use vcod_cod2::net::{Frame, PlayerView};
+use vcod_cod2::net::{EntityView, Frame, PlayerView};
 use vcod_cod2::pmove::weapon::spread_for_weapon;
 use vcod_cod2::{cs, ps};
 use vcod_common::asset_source::{AssetSource, PakCache};
@@ -14,13 +14,16 @@ use vcod_common::ui_menu::UiItem;
 use crate::frontend::{Painter, Ui};
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Slot, UiFonts};
+use crate::hud::friends::{CompassFriends, Mark, Sighting, decode_friend_info};
+use crate::hud::grenades::{ICON, POINTER, RING_RADIUS, draw_indicator, in_range, pulse_alpha};
 use crate::hud::{HudQuad, angle_normalize_180, angle_normalize_360};
 use crate::play::cod2_events::Event2;
 use crate::play::cod2_view::{DamageKick, SightLatch};
 use crate::play::cod2_weapons::{LevelWeapon, LevelWeapons};
+use vcod_cod2::net::events::ET_MISSILE;
 use vcod_cod2::net::flags::{
-    EF_CROUCHING, EF_DEAD, EF_PRONE, EF_TURRET_STANCE as EF_TURRET, PMF_DUCKED as PMF_CROUCH,
-    PMF_PRONE, PMF_SIGHT,
+    EF_CROUCHING, EF_DEAD, EF_FRIEND_PING, EF_PING, EF_PRONE, EF_TURRET_STANCE as EF_TURRET,
+    PMF_DUCKED as PMF_CROUCH, PMF_PRONE, PMF_SIGHT,
 };
 use vcod_cod2::pmove::pm_type::{DEAD as PM_DEAD, SPECTATOR as PM_SPECTATOR};
 use vcod_common::pmove::aim::angle_subtract;
@@ -87,8 +90,6 @@ const PMF_FOLLOW_NEXT: i32 = 0x1000000;
 const PMF_FOLLOW_STOP: i32 = 0x2000000;
 /// `pm_flags` 0x100000: the crosshair is on a teammate (it draws green).
 const PMF_FRIENDLY_CROSSHAIR: i32 = 0x10_0000;
-/// `eFlags` 0x400000 on a player entity: talking (the compass flash).
-const EF_TALKING: i32 = 0x40_0000;
 /// `objective_t.state` 4, `"current"`: the compass points at it.
 const OBJST_CURRENT: u32 = 4;
 /// `objective_t.entNum` for none.
@@ -106,12 +107,14 @@ const OBJECTIVE_MIN_ALPHA: f32 = 1.0;
 const COMPASS_RADIUS: f32 = 43.75;
 /// `hud_fade_stance`: the stance icon goes 1.7 s after the last cmd with a stance button.
 const STANCE_SHOW_MS: i32 = 1700;
-/// The weapon name stays 1.8 s after a switch (`CG_OwnerDraw` 0x51).
+/// The weapon name stays 1.8 s after a spawn or a select (`CG_OwnerDraw` 0x51).
 const WEAPON_NAME_MS: i32 = 1800;
 /// `CG_FadeColor`'s fade for every timed HUD piece.
 const FADE_MS: i32 = 700;
 /// Low ammo and an empty offhand draw in this (`CG_OwnerDraw`).
 const LOW_AMMO_RGB: [f32; 3] = [0.89, 0.18, 0.01];
+/// A teammate's chat flash on the compass.
+const CHAT_FLASH_MS: i32 = 3000;
 /// `cg_hudCompassSoundPingFadeTime`: a ping fades over 2 s past its end.
 const PING_FADE_MS: f32 = 2000.0;
 /// An MG42's fire ping lasts 50 ms past the event (`CG_EntityEvent` 175).
@@ -433,15 +436,38 @@ struct Ping {
 /// A command's bound keys as a hint prints them.
 pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 
+/// The drawn body's feet, view yaw and `viewHeightCurrent`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Stand {
+    pub feet: glam::Vec3,
+    pub yaw: f32,
+    pub view_height: f32,
+}
+
+impl From<vcod_cod2::pmove::PlayerState> for Stand {
+    fn from(ps: vcod_cod2::pmove::PlayerState) -> Self {
+        Stand {
+            feet: ps.origin,
+            yaw: ps.view_angles[1],
+            view_height: ps.view_height_current,
+        }
+    }
+}
+
 /// What the caller knows that the playerstate does not.
 pub struct HudInput<'a> {
     /// `cg.refdef`'s eye and angles.
     pub view: (glam::Vec3, [f32; 3]),
+    pub stand: Stand,
     /// The shellshock's, on the refdef's axis alone.
     pub shock_kick: [f32; 2],
+    /// `cg.predictedPlayerState`'s `fWeaponPosFrac`.
+    pub sight: f32,
     pub weapons: &'a LevelWeapons,
-    /// `cg_weaponSelect`, the weapon the keys asked for.
+    /// `cg_weaponSelect`, the weapon the keys asked for; 0 in a demo.
     pub selected: u8,
+    /// `cg + 0x2be54`: `cg.time` at the last select or weapon key.
+    pub selected_at: i32,
     /// `+activate`'s key, for the hints' `&&1`.
     pub use_key: &'a str,
     /// The mantle hint's.
@@ -537,14 +563,13 @@ pub struct PlayerHud {
     items: PakCache<Option<Vec<Item>>>,
     /// `cg + 0x2c5cc` (`CoD2MP_s.exe` 0x151a64c): the stance icon's clock, 0 while hidden.
     stance_shown_at: i32,
-    /// When the weapon was selected is the name's clock.
-    weapon_shown: Option<(i32, i32)>,
     pulse: Pulse,
     last_damage_event: Option<i32>,
     damage: [DamageIcon; 8],
     rng: u32,
-    /// The `cod2_input::spawn_key` the clocks were set for.
+    /// The `cod2_input::spawn_key` the clocks were set for, and when.
     spawn: Option<(i32, i32)>,
+    spawned_at: i32,
     /// `CG_DamageFeedback`'s kick and red flash.
     kick: DamageKick,
     /// The zoom's in-or-out latch, for the scope overlay.
@@ -561,9 +586,8 @@ pub struct PlayerHud {
     /// `cg + 0x2bde8..0x2bdf4`: the cursor hint and its string last seen,
     /// when, and `cg_hintFadeTime` then.
     cursor_hint: (i32, i32, i32, i32),
-    /// `cg + 0x2c5e8 + n * 0x1c`: when each teammate's compass chat flash
-    /// ends.
-    chat_until: Vec<i32>,
+    /// The teammates' half of the same records.
+    friends: CompassFriends,
 }
 
 /// One HUD frame's drawing context.
@@ -936,10 +960,13 @@ impl PlayerHud {
                 out,
             );
         }
-        self.damage_icons(frame, input, &cx, out);
+        if !self.under_overlay(ps, input) {
+            self.damage_icons(input, &cx, out);
+            grenades(frame, input, &cx, out);
+        }
         if let Some(weap) = weapons.get(weapons.in_view(ps)) {
             let ads = weap.sight.0.ads;
-            self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
+            self.latch.step(ads, input.sight);
         }
     }
 
@@ -950,12 +977,12 @@ impl PlayerHud {
 
     /// Fire pings on the compass (`CG_FireWeapon`, Mac 0x1d823c, `CG_CompassAddWeaponPingInfo`,
     /// 0x18f060): an enemy's keeps his spot; an MG42 pings its gunner, the event's parm, for 50 ms
-    /// at the turret (0x1e4650).
+    /// at the turret (0x1e4650), but for the gun the view rides.
     pub fn on_events(&mut self, events: &[Event2], frame: &Frame, now: i32) {
-        use vcod_cod2::net::events::{
-            EV_FIRE_WEAPON, EV_FIRE_WEAPON_LASTSHOT, EV_FIRE_WEAPON_MG42,
-        };
-        let own = frame.snap.ps.client_num;
+        use vcod_cod2::net::events::EV_FIRE_WEAPON_MG42;
+        let ps = &frame.snap.ps;
+        // `cg.clientNum`, not the followed client's: his shots ping.
+        let own = ps.own_client_num;
         for ev in events {
             let (n, until) = if ev.event == EV_FIRE_WEAPON_MG42 {
                 let gunner = frame
@@ -963,16 +990,12 @@ impl PlayerHud {
                     .entities
                     .iter()
                     .find(|e| e.number as i32 == ev.parm);
-                if gunner.is_none_or(|g| g.etype != 1) || ev.entity as i32 == own {
+                let ridden = ps.raw.i32_at(ps!("viewlocked_entNum"));
+                if gunner.is_none_or(|g| g.etype != 1) || ev.entity as i32 == ridden {
                     continue;
                 }
                 (ev.parm, now + MG42_PING_MS)
-            } else if (EV_FIRE_WEAPON..=EV_FIRE_WEAPON_LASTSHOT).contains(&ev.event)
-                && ev.etype == 1
-                && !ev.from_ps
-            {
-                // Not measured: the ping lasts as long as the fire sound `CG_PlaySoundAlias`
-                // returns; vcod starts the fade at once.
+            } else if ev.is_player_shot() {
                 (ev.entity as i32, now)
             } else {
                 continue;
@@ -999,6 +1022,15 @@ impl PlayerHud {
         }
     }
 
+    /// Keeps the ping of a shot `client` fired this frame whole until its sound ends
+    /// (`CG_PlaySoundAlias` returns the length).
+    pub fn hold_shot(&mut self, client: u32, until: i32) {
+        let ping = self.pings.get_mut(client as usize);
+        if let Some(p) = ping.filter(|p| p.until != 0) {
+            p.until = until;
+        }
+    }
+
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
     /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
     /// screen round it with the texture's edge.
@@ -1006,11 +1038,11 @@ impl PlayerHud {
         &self,
         weap: &LevelWeapon,
         ps: &PlayerView,
-        kick: [f32; 2],
+        input: &HudInput,
         cx: &Ctx,
         out: &mut Vec<HudQuad>,
     ) {
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        let pos = input.sight;
         let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
         };
@@ -1024,7 +1056,7 @@ impl PlayerHud {
             weap.def.float("adsOverlayHeight"),
         );
         // `CG_CalcCrosshairPosition`: a scope's gun points down the view before the kick.
-        let gun = crate::play::shock::unkicked(kick).x_axis;
+        let gun = crate::play::shock::unkicked(input.shock_kick).x_axis;
         let fov = crate::play::cod2_view::view_fov(
             crate::camera::DEFAULT_FOV_DEG,
             ps.pm_type,
@@ -1071,11 +1103,11 @@ impl PlayerHud {
     }
 
     /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
-    fn reset_for_spawn(&mut self, spawn: (i32, i32)) {
+    fn reset_for_spawn(&mut self, spawn: (i32, i32), now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
-        self.weapon_shown = None;
+        self.spawned_at = now;
         self.damage = Default::default();
         self.kick = DamageKick {
             flash_until: self.kick.flash_until,
@@ -1101,7 +1133,7 @@ impl PlayerHud {
     /// The clocks the HUD fades on.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
-        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw));
+        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw), now);
         if ps.pm_flags & PMF_REFUSED != 0 && self.prone_blocked_until < now {
             self.prone_blocked_until = now + 1500;
         }
@@ -1113,33 +1145,14 @@ impl PlayerHud {
             self.stance_hint_at = now;
         }
         self.hint_stance = held;
-        // `CG_DrawCompassFriendlies` (Mac 0x18f13e): a teammate's `eFlags` 0x400000 (talking)
-        // starts a 3 s flash once the last one is over.
-        if let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) {
-            self.chat_until.resize(64, 0);
-            for e in &frame.snap.entities {
-                let n = e.number as usize;
-                if e.etype == 1
-                    && e.eflags & EF_DEAD == 0
-                    && n < 64
-                    && team_of(frame, n as i32) == Some(team)
-                    && e.eflags & EF_TALKING != 0
-                    && self.chat_until[n] <= now
-                {
-                    self.chat_until[n] = now + 3000;
-                }
-            }
-        }
+        self.friends
+            .feed(now, sightings(frame, input.view.0), CHAT_FLASH_MS);
         // `CG_DrawCursorhint` (Mac 0x18a7a6): a hint outlives the playerstate's by
         // `cg_hintFadeTime`, its last 100 ms fading.
         let hint = ps.raw.i32_at(ps!("cursorHint"));
         if hint != 0 {
             let string = ps.raw.i32_at(ps!("cursorHintString"));
             self.cursor_hint = (hint, string, now, input.hint_fade_ms);
-        }
-        let weapon = self.shown_weapon(ps, input);
-        if self.weapon_shown.is_none_or(|(w, _)| w != weapon) {
-            self.weapon_shown = Some((weapon, now));
         }
         let frac = health_frac(ps);
         if ps.raw.stats[0] != 0 && ps.raw.stats[2] != 0 && ps.pm_type != PM_DEAD && frac > 0.0 {
@@ -1160,7 +1173,7 @@ impl PlayerHud {
                 pitch,
                 ps.raw.i32_at(ps!("damageCount")),
                 axis,
-                frame.snap.server_time.raw(),
+                frame.older_ms().raw(),
                 now,
             );
             if (yaw, pitch) != (255, 255) {
@@ -1170,7 +1183,7 @@ impl PlayerHud {
                 self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);
                 let r = (self.rng >> 16 & 0x7fff) as f32 / 32768.0;
                 self.damage[slot] = DamageIcon {
-                    start: frame.snap.server_time.raw(),
+                    start: frame.older_ms().raw(),
                     ms: DAMAGE_ICON_MS,
                     yaw: angle_normalize_360(yaw as f32 / 255.0 * 360.0 + (r - 0.5) * 20.0),
                 };
@@ -1188,9 +1201,12 @@ impl PlayerHud {
         let ps = &frame.snap.ps;
         let input = HudInput {
             view: (glam::Vec3::ZERO, [0.0; 3]),
+            stand: Stand::default(),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             weapons,
             selected,
+            selected_at: 0,
             use_key: "",
             jump_key: None,
             mantle_hint: true,
@@ -1210,10 +1226,10 @@ impl PlayerHud {
         Some((clip, reserve(ps, weap)))
     }
 
-    /// The selection while the playerstate holds it, else the playerstate's weapon.
+    /// The selection while our own playerstate holds it, else the playerstate's weapon.
     fn shown_weapon(&self, ps: &PlayerView, input: &HudInput) -> i32 {
         let sel = i32::from(input.selected);
-        if sel != 0 && holds(ps, sel) {
+        if ps.followed().is_none() && holds(ps, sel) {
             sel
         } else {
             ps.weapon
@@ -1324,13 +1340,11 @@ impl PlayerHud {
                 cx.pic([tx + tw, h * -0.5 + y, w, h], al, c, "hint_mantle", out);
             }
             od::WEAPON_NAME => {
-                let Some((weapon, at)) = self.weapon_shown else {
-                    return;
-                };
+                let at = self.spawned_at.max(input.selected_at);
                 let Some(a) = fade(at, now, WEAPON_NAME_MS, FADE_MS) else {
                     return;
                 };
-                let Some(weap) = input.weapons.get(weapon) else {
+                let Some(weap) = input.weapons.get(self.shown_weapon(ps, input)) else {
                     return;
                 };
                 let name = |k: &str| {
@@ -1797,7 +1811,7 @@ impl PlayerHud {
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
     fn compass_friends(
-        &self,
+        &mut self,
         item: &UiItem,
         frame: &Frame,
         (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
@@ -1834,28 +1848,25 @@ impl PlayerHud {
                 Some(1.0)
             }
         };
-        for e in &frame.snap.entities {
-            if team == 0 {
-                break;
-            }
-            if e.etype != 1 || e.eflags & EF_DEAD != 0 || e.number as i32 == ps.client_num {
-                continue;
-            }
-            if team_of(frame, e.number as i32) != Some(team) {
-                continue;
-            }
-            let (p, ang) = frame.entity_place(e);
-            let (dx, dy) = (p.x - eye[0], p.y - eye[1]);
-            let rect = place(dx, dy, (dx * dx + dy * dy).sqrt());
-            let turn = angle_normalize_360(yaw - ang.y);
-            // The chat flash blinks: `objective_friendly_chat` unturned while the time left mod 500
-            // is 250 or more, in place of his icon and ping.
-            let chat = self.chat_until.get(e.number as usize).copied().unwrap_or(0);
-            if now < chat && (chat - now) % 500 >= 250 {
+        let friends = match team {
+            0 => Vec::new(),
+            _ => self.friends.live(now, ps.client_num),
+        };
+        for s in friends {
+            let rect = match s.at {
+                Mark::At([x, y]) => {
+                    let (dx, dy) = (x - eye[0], y - eye[1]);
+                    place(dx, dy, (dx * dx + dy * dy).sqrt())
+                }
+                Mark::Toward([x, y]) => place(x, y, COMPASS_MAX_RANGE),
+            };
+            let turn = angle_normalize_360(yaw - s.yaw);
+            // In place of his icon and ping, unturned.
+            if s.pinged {
                 cx.pic(rect, item.align, item.fore, "objective_friendly_chat", out);
                 continue;
             }
-            let ping = self.pings.get(e.number as usize).and_then(ping_alpha);
+            let ping = self.pings.get(s.client as usize).and_then(ping_alpha);
             if ping != Some(1.0) {
                 cx.rotated(rect, item.align, turn, item.fore, "objective_friendly", out);
             }
@@ -1887,12 +1898,12 @@ impl PlayerHud {
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
-        self.scope_overlay(weap, ps, input.shock_kick, cx, out);
+        self.scope_overlay(weap, ps, input, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
         }
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        let pos = input.sight;
         // `CG_DrawWeapReticle` hands back `1 - ` its overlay's alpha, which
         // `cg_crosshairAlpha` (1) scales.
         let overlay = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in);
@@ -2001,16 +2012,16 @@ impl PlayerHud {
         );
     }
 
+    /// Whether a scope's overlay shows (`CoD2MP_s.exe` 0x4c8780), which hides the damage and the
+    /// grenade icons: `cg_hudDamageIconInScope` and `cg_hudGrenadeIconInScope` are 0.
+    fn under_overlay(&self, ps: &PlayerView, input: &HudInput) -> bool {
+        let weap = input.weapons.get(input.weapons.in_view(ps));
+        let zooming_in = self.latch.zooming_in;
+        weap.is_some_and(|w| w.sight.0.overlay_alpha(input.sight, zooming_in).is_some())
+    }
+
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
-    fn damage_icons(&self, frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
-        // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
-        let ps = &frame.snap.ps;
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
-        if let Some(weap) = input.weapons.get(input.weapons.in_view(ps))
-            && (weap.sight.0.overlay_alpha(pos, self.latch.zooming_in)).is_some()
-        {
-            return;
-        }
+    fn damage_icons(&self, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
         let (cx0, cy0) = (
             cx.sp.axis(0, 320.0, 0.0, 0).0,
             cx.sp.axis(1, 240.0, 0.0, 0).0,
@@ -2037,6 +2048,30 @@ impl PlayerHud {
     }
 }
 
+/// The icon and the pointer of each frag at rest near our own body (`CoD2MP_s.exe` 0x4ca030, its
+/// test 0x4c9f30, cod2-hud.md 20), whoever threw it.
+fn grenades(frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    /// `projExplosionType` `grenade`; a smoke grenade's is `none`.
+    const FRAG: i32 = 0;
+    if frame.snap.ps.pm_flags & PMF_FOLLOW != 0 {
+        return;
+    }
+    let stand = input.stand;
+    // The height's scale on both axes (0x4c9ca0).
+    let ring = [cx.sp.virtual_to_real[1] * RING_RADIUS; 2];
+    let rgba = [1.0, 1.0, 1.0, pulse_alpha(cx.now)];
+    for e in &frame.snap.entities {
+        let frag = e.etype == ET_MISSILE
+            && e.pos.delta.length_squared() <= 1.0
+            && (input.weapons.get(e.weapon)).is_some_and(|w| w.params.proj_explosion_type == FRAG);
+        let toward = e.pos.base - stand.feet;
+        if frag && in_range(toward, 0, stand.view_height, f32::MAX) {
+            let images = [POINTER, ICON].map(|m| Some(m.to_string()));
+            draw_indicator(&cx.sp, ring, toward, stand.yaw, rgba, images, out);
+        }
+    }
+}
+
 /// `CG_CalcPlayerHealth` (Mac 0x18a5e4): `stats[0] / stats[2]` in 0..1, 0
 /// for a dead body or an unset stat.
 fn health_frac(ps: &PlayerView) -> f32 {
@@ -2053,6 +2088,35 @@ fn radius_frac(dist: f32) -> f32 {
     COMPASS_MIN_RADIUS
         + (1.0 - COMPASS_MIN_RADIUS) * (d - COMPASS_MIN_RANGE)
             / (COMPASS_MAX_RANGE - COMPASS_MIN_RANGE)
+}
+
+/// The drawn player's live teammates in the snapshot, and the one out of it that
+/// `iCompassFriendInfo` names. None for a player on no side.
+fn sightings(frame: &Frame, eye: glam::Vec3) -> Vec<Sighting> {
+    let ps = &frame.snap.ps;
+    let Some(team) = team_of(frame, ps.client_num).filter(|&t| t != 0 && t != 3) else {
+        return Vec::new();
+    };
+    let mate = |e: &&EntityView| {
+        e.etype == 1
+            && e.eflags & EF_DEAD == 0
+            && e.number < 64
+            && team_of(frame, e.number as i32) == Some(team)
+    };
+    let mates = frame.snap.entities.iter().filter(mate).map(|e| {
+        let (at, angles) = frame.entity_place(e);
+        Sighting {
+            client: e.number,
+            at: Mark::At([at.x, at.y]),
+            yaw: angles.y,
+            pinged: e.eflags & EF_PING != 0,
+        }
+    });
+    let info = ps.raw.i32_at(ps!("iCompassFriendInfo"));
+    let pinged = ps.eflags & EF_FRIEND_PING != 0;
+    mates
+        .chain(decode_friend_info(info, eye.to_array(), pinged))
+        .collect()
 }
 
 /// A client's `team` (0 free, 1 axis, 2 allies, 3 spectator).
@@ -2144,7 +2208,7 @@ mod tests {
         };
         hud.spawn = Some((0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
-        hud.reset_for_spawn((0, 3));
+        hud.reset_for_spawn((0, 3), 1500);
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
         hud.pulse.step(1.0, 1510);
@@ -2264,9 +2328,12 @@ mod tests {
     ) -> HudInput<'a> {
         HudInput {
             view: (glam::Vec3::ZERO, [0.0; 3]),
+            stand: Stand::default(),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             weapons,
             selected: 0,
+            selected_at: 0,
             use_key: "F",
             jump_key: None,
             mantle_hint: true,
@@ -2410,6 +2477,80 @@ mod tests {
         assert_eq!(shown(&pistol, 25, 90, 200).len(), 3, "the reserve alone");
     }
 
+    /// `CoD2MP_s.exe` 0x4ca030 and its test 0x4c9f30.
+    #[test]
+    fn a_frag_at_rest_near_the_feet_draws_its_icon_on_its_bearing() {
+        let weapons = rifles(&[
+            "\\aimDownSight\\1\\adsZoomInFrac\\1\\adsZoomOutFrac\\1\\adsOverlayShader\\scope",
+            "\\projExplosionType\\none",
+        ]);
+        let cs = configstrings(&[]);
+        let voice = VoiceShown::default();
+        let stand = Stand {
+            feet: glam::Vec3::new(100.0, 100.0, 0.0),
+            yaw: 90.0,
+            view_height: 60.0,
+        };
+        type Change<'a> = &'a dyn Fn(&mut PlayerState2, &mut EntityState2);
+        let quads = |change: Change| {
+            let mut ps = holding(30, 90);
+            let mut e = EntityState2::null(70);
+            let ent = |name: &str| field_index(&ENTITY_STATE_FIELDS, name);
+            e.f[ent("eType")] = ET_MISSILE as u32;
+            e.f[ent("weapon")] = 1;
+            e.f[ent("pos.trBase[0]")] = 300f32.to_bits();
+            e.f[ent("pos.trBase[1]")] = 100f32.to_bits();
+            change(&mut ps, &mut e);
+            let mut snap = snap(&ps, 0, &[0]);
+            snap.entities.push(EntityView::new(&e));
+            let input = HudInput {
+                stand,
+                sight: ps.f32_at(ps!("fWeaponPosFrac")),
+                ..input(&weapons, None, &voice)
+            };
+            let (loc, fonts) = (
+                Localized::default(),
+                crate::hud::hudelem::tests::test_fonts(),
+            );
+            let mut out = Vec::new();
+            // A 5:4 window: the grid is 2 wide and 2.133 high.
+            let size = (1280.0, 1024.0);
+            let f = frame(&snap, &cs);
+            PlayerHud::default().build_late(&f, &input, &fonts, size, 0, &loc, &mut out);
+            out
+        };
+        let ent = |name: &'static str, v: u32| {
+            move |_: &mut PlayerState2, e: &mut EntityState2| {
+                e.f[field_index(&ENTITY_STATE_FIELDS, name)] = v
+            }
+        };
+        let ps = |name: &'static str, v: u32| {
+            move |ps: &mut PlayerState2, _: &mut EntityState2| set_ps(ps, name, v)
+        };
+        let shown = quads(&|_, _| ());
+        let art: Vec<&str> = shown.iter().map(|q| &*q.texture).collect();
+        assert_eq!(art, [POINTER, ICON]);
+        // On the right, 50 of the height's units out.
+        let mid = |k: usize| shown[1].verts.iter().map(|v| v[k]).sum::<f32>() / 4.0;
+        crate::cod4_hud::tests::close([mid(0), mid(1)], [746.6667, 512.0]);
+        let z = |v: f32| ent("pos.trBase[2]", v.to_bits());
+        let cases: [(&str, bool, Change); 10] = [
+            ("a slow roll", true, &ent("pos.trDelta[0]", 1f32.to_bits())),
+            ("in flight", false, &ent("pos.trDelta[0]", 1.1f32.to_bits())),
+            ("a smoke grenade", false, &ent("weapon", 2)),
+            ("an item", false, &ent("eType", 3)),
+            ("250 away", false, &ent("pos.trBase[0]", 351f32.to_bits())),
+            ("on the floor above", true, &z(120.0)),
+            ("a dead man", true, &ps("pm_type", PM_DEAD as u32)),
+            ("a spectator", false, &ps("pm_type", PM_SPECTATOR as u32)),
+            ("following", false, &ps("pm_flags", PMF_FOLLOW as u32)),
+            ("a scope up", false, &ps("fWeaponPosFrac", 1f32.to_bits())),
+        ];
+        for (case, seen, change) in cases {
+            assert_eq!(!quads(change).is_empty(), seen, "{case}");
+        }
+    }
+
     /// `CoD2MP_s.exe` 0x4c9617.
     #[test]
     fn the_crosshair_cvar_drops_the_reticle_alone() {
@@ -2422,11 +2563,13 @@ mod tests {
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
         let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
-            set_ps(ps, "fWeaponPosFrac", sight.to_bits());
+            // Up in the newer snapshot; the frame draws `sight`.
+            set_ps(ps, "fWeaponPosFrac", 1f32.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
                 shock_kick,
+                sight,
                 ..input(&weapons, None, &voice)
             };
             draw(1000, |cx, out| {
@@ -2561,6 +2704,45 @@ mod tests {
         assert_eq!(alpha(3000, 1.0, None), None);
     }
 
+    /// `CG_OwnerDraw` 0x51: `CG_Respawn` and `CG_SelectWeaponIndex` stamp its clock alone.
+    #[test]
+    fn the_weapon_name_shows_after_a_spawn_or_a_select() {
+        let cs = configstrings(&[]);
+        let voice = VoiceShown::default();
+        let weapons = rifles(&["\\displayName\\one", "\\displayName\\second"]);
+        let mut hud = PlayerHud::default();
+        // The name's letters at `now`, `num`'s `weapon` up in his `life`, our keys on `selected`.
+        let mut name = |now, (num, life), weapon, selected: (u8, i32)| {
+            let mut ps = holding(30, 90);
+            set_ps(&mut ps, "clientNum", num);
+            set_ps(&mut ps, "weapon", weapon);
+            set_ps(&mut ps, "weapons[0]", 0b110);
+            ps.stats[5] = life;
+            let s = snap(&ps, now, &[2, 2]);
+            let input = HudInput {
+                selected: selected.0,
+                selected_at: selected.1,
+                ..input(&weapons, None, &voice)
+            };
+            hud.track(&frame(&s, &cs), now, &input);
+            draw(now, |cx, out| {
+                hud.owner_draw(&item(od::WEAPON_NAME), &frame(&s, &cs), cx, &input, out)
+            })
+            .len()
+        };
+        let (one, second, none) = (3, 6, 0);
+        assert_eq!(name(1000, (0, 1), 1, (1, 1000)), one, "a spawn");
+        assert_eq!(name(2799, (0, 1), 1, (1, 1000)), one);
+        assert_eq!(name(2800, (0, 1), 1, (1, 1000)), none);
+        assert_eq!(name(4000, (0, 1), 0, (1, 1000)), none, "on a ladder");
+        assert_eq!(name(5000, (0, 1), 1, (1, 1000)), none, "off it");
+        assert_eq!(name(6000, (0, 1), 1, (2, 6000)), second, "a select");
+        assert_eq!(name(9000, (0, 1), 2, (0, 0)), none, "a demo's select");
+        assert_eq!(name(10_000, (0, 2), 1, (0, 0)), one, "his next life");
+        assert_eq!(name(20_000, (1, 2), 2, (1, 0)), second, "following");
+        assert_eq!(name(24_000, (1, 2), 1, (1, 0)), none, "he changes guns");
+    }
+
     fn fire(entity: u32, event: i32, parm: i32, pos: glam::Vec3) -> Event2 {
         Event2 {
             entity,
@@ -2590,8 +2772,7 @@ mod tests {
         let f = frame(&s, &cs);
         let mut hud = PlayerHud::default();
         let at = glam::Vec3::new(300.0, 0.0, 0.0);
-        let mut own = fire(0, EV_FIRE_WEAPON, 0, at);
-        own.from_ps = true;
+        let own = fire(0, EV_FIRE_WEAPON, 0, at);
         hud.on_events(
             &[
                 fire(1, EV_FIRE_WEAPON, 0, at),
@@ -2614,8 +2795,28 @@ mod tests {
         assert_eq!(hud.pings[0].until, 0, "the viewer");
         hud.on_events(&[fire(9, EV_FIRE_WEAPON_MG42, 2, at)], &f, 1500);
         assert_eq!(hud.pings[2].until, 1500 + MG42_PING_MS, "the gunner");
+        let mut riding = PlayerState2::default();
+        set_ps(&mut riding, "viewlocked_entNum", 9);
+        let s = snap(&riding, 1600, &[2, 2, 1, 3]);
+        let ridden = [fire(9, EV_FIRE_WEAPON_MG42, 2, at)];
+        hud.on_events(&ridden, &frame(&s, &cs), 1600);
+        assert_eq!(hud.pings[2].until, 1550, "the gun the view rides");
+        hud.on_events(&[fire(2, EV_FIRE_WEAPON, 0, at)], &f, 1700);
+        hud.hold_shot(2, 1700 + 900);
+        hud.hold_shot(0, 1700 + 900);
+        assert_eq!(hud.pings[2].until, 2600, "as long as the shot sounds");
+        assert_eq!(hud.pings[0].until, 0, "ours still pings nothing");
+        // We are on no side and follow an ally: his shots are an enemy's at his own spot.
+        let mut following = PlayerState2::default();
+        set_ps(&mut following, "clientNum", 1);
+        let s = snap(&following, 1800, &[3, 2, 1, 3]);
+        let mut shot = fire(1, EV_FIRE_WEAPON, 0, at);
+        shot.from_ps = true;
+        hud.on_events(&[shot], &frame(&s, &cs), 1800);
+        assert_eq!((hud.pings[1].until, hud.pings[1].enemy), (1800, true));
+        hud.pings[1] = Ping::default();
         hud.pings[2].until = 1000;
-        let enemy = |now| {
+        let mut enemy = |now| {
             let q = draw(now, |cx, out| {
                 let view = (glam::Vec3::ZERO, [0.0; 3]);
                 hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
@@ -2629,7 +2830,53 @@ mod tests {
         assert_eq!(enemy(3001), None);
     }
 
-    /// `CG_DamageFeedback`, timed from the snapshot.
+    /// Packed as the server packs it (`G_GetNonPVSFriendlyInfo`, Mac 0x192a7e).
+    #[test]
+    fn a_teammate_out_of_sight_stays_on_the_compass() {
+        let cs = configstrings(&[]);
+        let (voice, none) = (VoiceShown::default(), LevelWeapons::default());
+        let mut hud = PlayerHud::default();
+        // His icon and its place off the item's centre, client 1 out of the snapshot.
+        let mut shown = |now, team, x: i32, pinged: bool| {
+            let info = 1 | ((x / 4 + 255) as u32) << 6 | 255 << 15;
+            let mut ps = PlayerState2::default();
+            set_ps(&mut ps, "iCompassFriendInfo", if x == 0 { 0 } else { info });
+            set_ps(
+                &mut ps,
+                "eFlags",
+                (EF_FRIEND_PING as u32) * u32::from(pinged),
+            );
+            let mut s = snap(&ps, now, &[team, 2]);
+            s.entities.clear();
+            let f = frame(&s, &cs);
+            hud.track(&f, now, &input(&none, None, &voice));
+            let view = (glam::Vec3::ZERO, [0.0; 3]);
+            let q = draw(now, |cx, out| {
+                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
+            });
+            q.first().map(|q| {
+                let mid = [0, 1].map(|i| q.verts.iter().map(|v| v[i]).sum::<f32>() / 4.0);
+                (
+                    q.texture.to_string(),
+                    [mid[0] - 32.0, mid[1] - 16.0].map(f32::round),
+                )
+            })
+        };
+        let at = |icon: &str, up: f32| Some((icon.to_string(), [0.0, -up]));
+        assert_eq!(shown(1000, 2, 600, false), at("objective_friendly", 18.0));
+        assert_eq!(shown(1800, 2, 0, false), at("objective_friendly", 18.0));
+        assert_eq!(shown(1801, 2, 0, false), None, "800 ms after his last word");
+        let rim = at("objective_friendly", 44.0);
+        assert_eq!(shown(2000, 2, 1024, false), rim, "past the packed range");
+        assert_eq!(shown(2100, 0, 1024, false), None, "on no side");
+        shown(3000, 2, 600, true);
+        assert_eq!(
+            shown(3100, 2, 600, true),
+            at("objective_friendly_chat", 18.0)
+        );
+    }
+
+    /// `CG_DamageFeedback`, timed from `cg.snap`, the older of the two drawn between.
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
         let cs = configstrings(&[]);
@@ -2650,10 +2897,15 @@ mod tests {
             d.start = start;
         }
         set_ps(&mut ps, "damageEvent", 1);
-        let s = snap(&ps, 1050, &[2]);
-        hud.track(&frame(&s, &cs), 1060, &input(&none, None, &voice));
+        let new = snap(&ps, 1050, &[2]);
+        let f = Frame {
+            prev: Some(&s),
+            ..frame(&new, &cs)
+        };
+        hud.track(&f, 1010, &input(&none, None, &voice));
         let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
-        assert_eq!(starts, [500, 300, 800, 1050, 900, 700, 600, 400]);
+        assert_eq!(starts, [500, 300, 800, 1000, 900, 700, 600, 400]);
+        assert_eq!(hud.damage_kick().time, 1000, "the kick is under way");
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
     }
 

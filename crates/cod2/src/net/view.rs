@@ -10,7 +10,7 @@ use super::delta::{ClientState2, EntityState2, PlayerState2};
 use crate::{es, ps};
 
 use super::events::{ET_SCRIPTMOVER, event_of};
-use super::flags::EF_TELEPORT_BIT;
+use super::flags::{EF_TELEPORT_BIT, PMF_FIRST_PERSON};
 use super::parse::{Gamestate2, Parsed, Parser, Snapshot2};
 use super::protocol::{CS_LAYOUT_118, CS_WEAPONS};
 use crate::trajectory::{TR_INTERPOLATE, TR_LINEAR_STOP, Trajectory2};
@@ -518,7 +518,7 @@ fn lerp3(a: [f32; 3], b: [f32; 3], f: f32) -> [f32; 3] {
 
 /// Whether two states of one entity straddle a teleport: their
 /// [`EF_TELEPORT_BIT`]s differ, and the client snaps to the newer.
-pub fn teleported(older_eflags: i32, newer_eflags: i32) -> bool {
+fn teleported(older_eflags: i32, newer_eflags: i32) -> bool {
     (older_eflags ^ newer_eflags) & EF_TELEPORT_BIT != 0
 }
 
@@ -542,7 +542,7 @@ impl Frame<'_> {
     }
 
     /// The older snapshot's time, `cg.snap->serverTime`.
-    fn older_ms(&self) -> Msec {
+    pub fn older_ms(&self) -> Msec {
         self.prev.map_or(self.snap.server_time, |p| p.server_time)
     }
 
@@ -595,17 +595,20 @@ impl Frame<'_> {
         self.entity_place(e).0
     }
 
+    /// `cg.snap`'s playerstate once `CG_SetNextSnap` (Mac 0x1dee08) took [`Self::snap`] in: the
+    /// newer's own after a respawn, a change of player and, in a body's view, a teleport.
+    pub fn older_ps(&self) -> &PlayerView {
+        let new = &self.snap.ps;
+        let old = self.prev.map_or(new, |p| &p.ps);
+        let cut = old.client_num != new.client_num
+            || old.raw.stats[5] != new.raw.stats[5]
+            || new.pm_flags & PMF_FIRST_PERSON != 0 && teleported(old.eflags, new.eflags);
+        if cut { new } else { old }
+    }
+
     /// The local eye, lerped between the two playerstates.
     pub fn eye(&self) -> [f32; 3] {
-        match self.prev {
-            Some(p)
-                if p.ps.client_num == self.snap.ps.client_num
-                    && !teleported(p.ps.eflags, self.snap.ps.eflags) =>
-            {
-                lerp3(p.ps.eye(), self.snap.ps.eye(), self.frac)
-            }
-            _ => self.snap.ps.eye(),
-        }
+        lerp3(self.older_ps().eye(), self.snap.ps.eye(), self.frac)
     }
 }
 

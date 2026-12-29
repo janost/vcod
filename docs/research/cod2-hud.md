@@ -22,7 +22,7 @@ vcod draws it in `crates/client/src/cod2_player_hud.rs`, called from
 - Otherwise: the crosshair (for `pm_type` under 6), crosshair names and
   chat, `CG_CheckTimedMenus`, the background hudelems, `Menu_PaintAll`
   (the HUD menus), the foreground hudelems, the scoreboard, a red damage
-  flash and the damage direction icons.
+  flash, the damage direction icons and the grenade indicators (20).
 - After that, for all but `pm_type` 5: the spectator's lines when no board
   was drawn, the vote, the lagometer and the disconnect icon. A drawn board,
   held or fading (`CG_DrawScoreboard` returns 1), ends the function there
@@ -114,8 +114,10 @@ off the cmd's stance buttons (5.1). VERIFIED.
 
 - Nothing without `ps.weapon`. The weapon is `cg_weaponSelect`
   (`cg + 0x2be50`) when `pm_flags & 0x800000` and the weapon is held, else
-  the client's entity's weapon. vcod takes the selection when the
-  playerstate holds it, else `ps.weapon`.
+  the client's entity's weapon. In a demo nothing moves the selection but
+  the events below (4), so retail's counter keeps the first gun's ammo when
+  the recorder changes guns. INFERRED. vcod reads `ps.weapon` there and while
+  following.
 - The reserve is `BG_GetTotalAmmoReserve` (0x7a9d0): `ammo[ammo index]`, or
   `ammoclip[clip index]` for a `clipOnly` weapon (shared ammo caps aside;
   no stock weapon has one). A `clipOnly` weapon has no clip part. Both
@@ -141,6 +143,22 @@ built-in default def's `""`.
 the item's colour; the weapon as in 3. The text is the translated
 `displayName`, or `"%s / %s"` with the translated `modeName` when that is
 set, at `x + w - width - 28` (0x3264a8), baseline `y`. VERIFIED.
+
+What stamps `cg + 0x2be54` with `cg.time`. VERIFIED (every store in the
+decompile).
+
+- `CG_Respawn` (0x1e3c56), which also takes `ps.weapon` as the selection:
+  the first snapshot, another `ps.clientNum` or another `ps.stats[5]`
+  (`CG_SetNextSnap`, 0x1dee08). So a follow switch and the killcam show the
+  name.
+- `CG_SelectWeaponIndex` (0x1d7ef6), the same weapon included: the server's
+  `a`, and a weapon picked up while nothing is selected.
+- `weapon`, `weapnext`, `weapprev`, their cycle, and the change off an empty
+  gun (`CG_OutOfAmmoChange`, 0x1dc0c2).
+
+`ps.weapon` stamps nothing, so no name comes after a ladder, a mantle or a
+plant, nor when a followed man changes guns. VERIFIED (two demos off the
+retail server, a follower's and a climber's, in the retail client).
 
 83: the weapon's `modeIcon` material (`cg_weapons[w] + 0x13c`) over the
 item's rect, always (its fade is `hud_fade_ammodisplay`'s 0). VERIFIED
@@ -226,30 +244,67 @@ standing one fading after he stands up or respawns out of a crouch, then none.
     one is over (`cg + 0x2c5e8 + n * 0x1c`). While it runs and the time
     left modulo 500 is 250 or more he is drawn unturned as
     `objective_friendly_chat` in place of his icon and ping.
+  - One teammate out of the snapshot comes in `ps.iCompassFriendInfo` (6.1)
+    and goes into the same records.
+  - The records are the client numbers', whatever side they were on: the
+    first 800 ms of a killcam still show the mates of the dead man.
   - Compass pings (fire, grenades) add their own icons.
-  - vcod draws the current snapshot's teammates only, the chat flash
-    included.
+  - vcod keeps the records in CoD1's `hud::friends::CompassFriends`.
 - Fire pings: `CG_FireWeapon` (0x1d823c) hands a player entity's
   (`eType` 1) fire to `CG_CompassAddWeaponPingInfo` (0x18f060) with the
   fire sound's play length, for `EV_FIRE_WEAPON`..`_LASTSHOT` (158..160).
   VERIFIED. The ping is kept per client (`cg + 0x2c5d0 + n * 0x1c`); none
-  for the local client or a shooter on team 3. The end time is `cg.time`
-  plus that length; an enemy (local team 0, or another team) also keeps
-  the fire's x and y. VERIFIED. `CG_DrawCompassFriendlies` draws a
+  for the local client or a shooter on team 3. Both the local client and his
+  team are `cg.clientNum`'s (`cg + 4`), not the followed one's: a spectator
+  hears every shot as an enemy's, the followed man's in the middle of the
+  compass, and the victim's own shots ping nothing in his killcam. The end
+  time is `cg.time` plus that length; an enemy (local team 0, or another
+  team) also keeps the fire's x and y. VERIFIED. `CG_DrawCompassFriendlies` draws a
   teammate pinging as `compassping_friendlyfiring` turned with him (his
   own icon dropped at full alpha), and every live enemy ping as an
   unturned 10 x 10 `compassping_enemyfiring` at the fire's spot, its
   distance capped at `cg_hudCompassMaxRange`. Alpha is 1 to the end, then
   falls over `cg_hudCompassSoundPingFadeTime` (2 s), at most the HUD's
   fade. VERIFIED (the materials at cgs +0x28360 and +0x28368,
-  `CG_RegisterGraphics`). vcod ends a ping at the fire's own time: the HUD
-  does not know the sound's length.
+  `CG_RegisterGraphics`). The length is the sound's over its playback rate,
+  0 for one out of its range or without a channel (`SND_StartAlias3DSample`,
+  0x57806). VERIFIED. vcod hands the voice's length over once the shot's
+  sound started (`PlayerHud::hold_shot`).
 - The MG42's ping: `CG_EntityEvent`'s `EV_FIRE_WEAPON_MG42` arm (175,
   0x1e4650) shakes the camera, runs `CG_FireWeapon`, then, when the entity
   the event's parm names is a valid `eType` 1 and the event's entity is
-  not the local client, pings that gunner at the event's origin for 50 ms
+  not the drawn playerstate's `viewlocked_entNum`, pings that gunner at the
+  event's origin for 50 ms
   (`CG_CompassAddWeaponPingInfo(..., 0x32)`). VERIFIED. vcod pings the
   gunner when the parm names a player in the snapshot.
+
+### 6.1 The teammate out of sight (`iCompassFriendInfo`)
+
+- The word (`ps + 0x5a4`) is 1.1's (cod11-hud-protocol.md 9, "Compass
+  friendlies"): the client in bits 0..5, `x / 4 + 255` and `y / 4 + 255` off
+  the eye in nine bits each at 6 and 15, the yaw's signed byte at 24. 0 is
+  nobody. VERIFIED (`G_GetNonPVSFriendlyInfo`, 0x192a7e, the constants -1022
+  and 1024 at 0x32652c and 0x32651c).
+- The client (0x18f13e) adds both offsets to `cg.refdef.vieworg`. With 1024
+  or -1020 in either it keeps the direction alone and draws him at
+  `cg_hudCompassMaxRange`. `ps.eFlags & 0x800000` starts his chat flash.
+  VERIFIED.
+- The server's `ClientEndFrame` (0x1a47a8) writes it last, for a client
+  neither spectator nor at the intermission, dead ones included: from the
+  slot after the last answer (`gclient + 0x2838`, 0x3ff for none), the first
+  one linked, playing, on his side (`gclient + 0x274c`, 1 or 2) and not in
+  sight of `G_GetPlayerViewOrigin` by `SV_inSnapshot` (0x14e8cc). So with
+  several out of sight each has his turn, and the 800 ms carry him over it.
+  The friend's `eFlags` 0x400000 becomes the viewer's 0x800000. VERIFIED.
+- Two words of the retail server on mp_carentan. VERIFIED (a demo).
+
+| eye x, y | client 1 at, yaw 0 | word |
+|---|---|---|
+| 764.992, 3487.076 | 1000, 1216 | `0x00004641` |
+| -632, 1712 | 1004, 1200 | `0x00587fc1` |
+
+vcod-server packs with 1.1's code (`crate::compass`, tested against both
+words) in `Cod2Level::pack_compass_friends`.
 
 ## 7. Offhand grenades (100..105)
 
@@ -469,7 +524,9 @@ cited function and the `__const` floats:
   (0x3265ac), at most 14 steps; the map ends at 511 less 4.
 - The footer: `sv_hostname` and the server's address
   (`CGAME_LISTENSERVER` for `0.0.0.0:0`), from 0.2 less 0.01 a step, 13
-  steps.
+  steps. `CL_GetServerIPAddress` (0x14938a) prints the connection's address
+  and port, so a game on a server shows them and a demo, which has none,
+  reads `Listen Server`. VERIFIED (the code; a demo in the retail client).
 - The objective: `cg_objectiveText`, as `CG_SetClientDvarFromServer`
   (0x1e2676) keeps it at `cg + 0x2a9fc`, through
   `CG_TranslateHudElemMessage`; font 0 at 0.24 from x 129, baselines 10.08
@@ -779,6 +836,10 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 `CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
 `CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
+Under `pm_type` 5 the view is the predicted `origin` and `viewangles` as they
+are, with no view height, and the function returns past `CG_CalcFov`. VERIFIED
+(0x1d3c9c, 0x1d4281..0x1d42e0).
+
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
 `0x284d4`, `AddLeanToPosition` (16, 20), and the floor 8 over the origin.
@@ -809,7 +870,8 @@ With `damageYaw` and `damagePitch` both 255 the pitch kick is `-k` and the
 roll 0; else the direction
 `AngleVectors(pitch / 255 * 360, yaw / 255 * 360, 0)` gives pitch
 `dot(dir, viewaxis[0]) * k` and roll `dot(dir, viewaxis[1]) * -k`. The
-damage time is `cg.snap->serverTime`. VERIFIED. `BG_CalculateViewAngles`
+damage time is `cg.snap->serverTime`, the older of the two snapshots drawn
+between, so no frame's `t` is below 0. VERIFIED. `BG_CalculateViewAngles`
 adds `g * f * kick` to pitch and roll: `f = 1 - pos / 2`, times
 `1 + pos / 2` on an `adsOverlayReticle` weapon; `g` a `GetLeanFraction`
 rise over 100 ms and an eased fall over 400. VERIFIED (0x326350 100,
@@ -1246,6 +1308,10 @@ width scaled as its glyphs are, so the two do not overlap.
   `x`, `zd`, `zu` its three bytes from the low one: the server's box a
   unit smaller each side. VERIFIED (the arithmetic). Its contents are
   0x2000000 for `eType` 1, else 1. VERIFIED.
+- `CM_TempBoxModel` (0x63f14) hands out model 0x3ff, which `CM_Trace`
+  (0x64426) clips as a capsule: the lesser of the half width and the half
+  height for its radius. VERIFIED (decompile). So a line past the box's
+  corner, 14 to 19.8 units off a man's middle, names nobody.
 - `CG_FadeColor(time, 150, 100)` (0x1a1b0e): nothing 150 ms past the last
   store, else alpha 1, falling linearly over the last 100. VERIFIED.
   Nothing either unless the viewer and the found client have client info,
@@ -1282,6 +1348,46 @@ width scaled as its glyphs are, so the two do not overlap.
   it. It names whom the cgame draws: anyone to a viewer on the spectators'
   team, else his own team's. So a dead player on a team is not sent an
   enemy's health, which retail sends him and the cgame never draws.
-  vcod's client traces the prediction's collision world and the
-  snapshot's packed boxes (`cod2_names`), leaving brush models out, and
+  vcod's client traces the prediction's world and bodies (`cod2_names`), and
   draws in style 3 (cod2-fonts-menus.md 1.1).
+
+## 20. The grenade indicators
+
+`CG_Draw2D` (Mac 0x1d114a) has them inline from 0x1d15fd on, after the damage
+icons and so over a held board. `CoD2MP_s.exe` calls 0x4ca030 for them at
+0x4cbdc0. The addresses below are its own. VERIFIED (the instructions).
+
+- **Not drawn** with no next snapshot, for `pm_type` 4 and with `pm_flags`
+  0x400000 (0x4ca03a..0x4ca059), the bit of a follower and of the killcam's
+  viewer. The dead see them. Under a scope's overlay (0x4c8780: its alpha over
+  0.01) only with `cg_hudGrenadeIconInScope`. VERIFIED.
+- **Which entities** (0x4c9f30, over the next snapshot's list): `eType` 4;
+  `pos.trDelta` squared at most 1; the weapon's `projExplosionType` (+0x390) 0,
+  `grenade`. So a frag at rest. A stock smoke grenade's type is `none` and a
+  Panzerschreck's `rocket`. VERIFIED (the code, the weapon files). No test of
+  the thrower or his team: a man's own frag and a friend's show as a foe's.
+  VERIFIED.
+- **How near.** From the predicted playerstate's origin to `pos.trBase`: at
+  most `cg_hudGrenadeIconMaxRange`; the height at least `-MaxHeight` below the
+  feet, and above them at most `MaxHeight` plus `viewHeightCurrent` (+0xf8).
+  VERIFIED (0x4c9f82..0x4ca01a).
+- **Alpha.** `sin(cg.time * PulseFreq * 0.0062831854) * (Max - Min) / 2 + Min +
+  (Max - Min) / 2`, clamped to 0..1, on both pictures, which are white.
+  VERIFIED (0x4ca160..0x4ca1c8). Nothing fades by distance or time.
+- **Geometry** (the pointer 0x4c9c60, the icon 0x4c9dd0): the yaw from the
+  origin to the grenade less the playerstate's `viewangles[1]`, in 0..360. Both
+  stand `cg_hudGrenadeIconOffset` from the middle on that bearing, straight up
+  for one ahead; the pointer turns by it about its pivot, the icon stays
+  upright. VERIFIED. The offset takes the grid's height scale (0xc94c0c) on
+  both axes, where CoD4's takes each axis' own; the two differ in a window
+  narrower than 4:3. VERIFIED.
+- **Dvars** (`CG_Init`, Mac 0x145214): `cg_hudGrenadeIconMaxRange`
+  250, `-IconMaxHeight` 104, `-IconInScope` 0, `-IconOffset` 50, `-IconHeight`
+  and `-IconWidth` 25, `-PointerHeight` 12, `-PointerWidth` 25, `-PointerPivot`
+  (12, 27), `-PointerPulseFreq` 1.7, `-PulseMax` 1.85, `-PulseMin` 0.3.
+  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21).
+- In retail's client a demo of frags of a foe, a friend and the recorder at
+  rest beside him shows all three, turning with the view; the smoke grenade,
+  the scope, the killcam and a followed man show none. VERIFIED (the pictures).
+- vcod: `hud::grenades`, which CoD4's HUD shares, and
+  `cod2_player_hud::grenades` at the defaults.
