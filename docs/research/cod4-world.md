@@ -511,7 +511,7 @@ pixels do not move. VERIFIED (our runs, RADV Renoir, Mesa 26.3.1).
   index 0 (no light) technique 7, the sun 8 (9 with its shadow map), a
   spot 10, an omni 12. INFERRED (`R_UpdateDrawMethod`, `litTechType`).
   Lit world surfaces by stored index, VERIFIED
-  (`sunshadow_census`'s `world_surfaces_by_primary_light`):
+  (`sunshadow_census`'s `check_primary_lights`):
 
   | Map | Index 0 | Sun | Spot | Omni |
   |---|---|---|---|---|
@@ -551,7 +551,7 @@ vcod:
   1024-wide page, mp_carentan's first, takes each pair lerped at a quarter
   and three quarters); the lookup through the page's sampler reads within
   1.5 / 255 of the def's row through a linear clamped filter. VERIFIED
-  (`sunshadow_census`'s `secondary_lightmaps_hold_the_falloff_rows`, 22
+  (`sunshadow_census`'s `check_falloff`, 22
   rows). That the lightmap samplers are state 0x62, linear and clamped, is
   INFERRED (`R_DrawBspDrawSurfsLit`).
 - Not ported: `lp_flag_spot_*`'s face (taken as the sun's `|N.L|`). Spot

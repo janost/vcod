@@ -9,9 +9,10 @@
 use glam::Vec3;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
+use vcod_cod4::assets::Assets;
 use vcod_cod4::collision::{ClipMap, MASK_PLAYERSOLID, MASK_SHOT};
+use vcod_cod4::install::Install;
 use vcod_cod4::map::{Map, ServerMap};
-use vcod_cod4::testing::cod4_install;
 use vcod_common::clipmap::ClipTrace;
 
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
@@ -33,7 +34,7 @@ const STUCK_SPAWNS: [(&str, &str, [f32; 3]); 2] = [
 ];
 
 #[derive(Default, Debug)]
-struct Counts {
+pub(crate) struct Counts {
     spawns: usize,
     /// Origins whose capsule starts solid before the placement.
     origin_solid: usize,
@@ -198,40 +199,30 @@ fn census(map: &Map, clip: &ClipMap) -> Counts {
     c
 }
 
-#[test]
-fn cod4_clip_census() {
-    let Some(install) = cod4_install() else {
-        return;
-    };
-    let maps = vcod_cod4::testing::stock_maps(&install);
-    // Four maps at a time: each runs on one thread, and run in turn they
-    // held the test binary's floor.
-    let next = Mutex::new(maps.iter());
-    let done = Mutex::new(BTreeMap::new());
-    std::thread::scope(|s| {
-        for _ in 0..4 {
-            s.spawn(|| {
-                loop {
-                    // The queue's lock drops at the end of the statement.
-                    let Some(name) = next.lock().unwrap().next() else {
-                        break;
-                    };
-                    let (map, walked) = Map::load(&install, "english", name).unwrap();
-                    let clip = ClipMap::from_assets(&walked.assets).unwrap();
-                    let c = census(&map, &clip);
-                    drop(walked);
-                    let (_, walked) = ServerMap::load(&install, "english", name).unwrap();
-                    let checksum = ClipMap::from_assets(&walked.assets).unwrap().checksum;
-                    assert_eq!(checksum, clip.checksum, "{name}: the server's clip map");
-                    done.lock()
-                        .unwrap()
-                        .insert(name.clone(), (c, clip.static_models.len()));
-                }
-            });
-        }
-    });
+/// Each map's census and its static model count.
+pub(crate) type Totals = BTreeMap<String, (Counts, usize)>;
+
+pub(crate) fn check(
+    install: &Install,
+    name: &str,
+    map: &Map,
+    assets: &Assets,
+    totals: &Mutex<Totals>,
+) {
+    let clip = ClipMap::from_assets(assets).unwrap();
+    let c = census(map, &clip);
+    let (_, walked) = ServerMap::load(install, "english", name).unwrap();
+    let checksum = ClipMap::from_assets(&walked.assets).unwrap().checksum;
+    assert_eq!(checksum, clip.checksum, "{name}: the server's clip map");
+    totals
+        .lock()
+        .unwrap()
+        .insert(name.to_owned(), (c, clip.static_models.len()));
+}
+
+pub(crate) fn finish(totals: Totals) {
     let mut bad = Vec::new();
-    for (name, (c, static_models)) in done.into_inner().unwrap() {
+    for (name, (c, static_models)) in totals {
         println!(
             "{name}: spawns {} (origin solid {}, placed solid {}, falling {}, drop {:.1}), brushes {} tested {} wrong {} unlisted {}, \
              pair traces {} hit {}, static models {} hit {}, plane rule misses {}, leafs past the tree {}",
