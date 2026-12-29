@@ -851,7 +851,7 @@ Code: `crates/client/src/cod4_hud/hints.rs`, drawn by `cod4_hud`. Gate: `play::c
 
 ## 21. The grenade indicators
 
-Code: `crates/client/src/cod4_hud/grenades.rs`, drawn by `cod4_client` over the HUD.
+Code: `crates/client/src/cod4_hud/grenades.rs` over `hud::grenades`, which CoD2's HUD shares, drawn by `cod4_client` over the HUD.
 
 - **`CG_DrawGrenadeIndicators`** (`iw3mp.exe` 0x42ce90) draws nothing without a next snapshot, for a spectator (`pm_type` 4) or a follower (`otherFlags` 2), or with no grenade taken this frame (0x42ce99..0x42cecd); under a sight's overlay only with `cg_hudGrenadeIconInScope` (0x8c62e0, default 0). VERIFIED. Each grenade draws the pointer (0x42c8f0) then the icon (0x42ca90) in white at the pulse's alpha `sin(cg.time * 2 pi / 1000 * PulseFreq) * (Max - Min) / 2 + Min + (Max - Min) / 2`, clamped to 0..1 (0x42cf90..0x42d03e). VERIFIED.
 - **`CG_AddHudGrenade`** (0x42cd50) takes a missile when: the weapon is a grenade (`weapType` 1, +0x12c), its `projExplosionType` (+0x588) is 0, 2 or 6, `timedDetonation` (+0x5ac) is set, the position check (0x42cbf0) passes, its speed (`trDelta`) is at most `bg_maxGrenadeIndicatorSpeed` (20, 0x40a315) for a frag or heavy one, and fewer than 32 are taken. A flashbang only with `cg_hudGrenadeIconEnabledFlash` (0x746f44, default 0). A frag under the cursor hint (`cursorHint` 5 or more and `cursorHintEntIndex` its number) takes `hud_grenadethrowback`, else `hud_grenadeicon`. VERIFIED (0x42cd60..0x42ce77).
