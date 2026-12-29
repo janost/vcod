@@ -893,7 +893,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
   `--probe-say` asks.
   `--probe-secs` sets how long it stays (default 65). On CoD2
   `--probe-team` / `--probe-weapon` make it join and play a scripted
-  loop; `VCOD_COD2_RECORD` records the run (below). On CoD4 `--team` and
+  loop; `VCOD_PROBE_RECORD` records the run (below). On CoD4 `--team` and
   `--class` make it join.
 - `vcod --game cod2 --probe-demo <file.dm_1> [--probe-timedemo]` plays a
   CoD2 demo headless and prints what it parsed and drew.
@@ -922,7 +922,7 @@ Server (`vcod-server <map> --game cod4`, or a CoD4 install):
 | `VCOD_VOICE_INPUT=tone` | `vcod` | CoD2 and CoD4 voice: a 440 Hz tone in place of the microphone. |
 | `VCOD_NETSIM="ping=100,jitter=20,loss=2"` | `vcod` | A simulated bad link. |
 | `VCOD_FRAME_PROFILE=<path>` | `vcod` | Each frame's CPU and GPU time by stage. |
-| `VCOD_COD2_RECORD=<dir>/<name>` | `vcod --net-probe` on CoD2 | Records the probe's run as `<name>.dm_1`. |
+| `VCOD_PROBE_RECORD=<dir>/<name>` | `vcod --net-probe` on CoD2 and CoD4 | Records the probe's run as `<name>.dm_1`. |
 | `VCOD_TICK_TRACE=<path>` | `vcod-server` | The tick's step log. |
 | `VCOD_TICK_PROFILE_MS=<ms>` | `vcod-server` | Logs every tick slower than that. |
 | `VCOD_BOT_THREADS=<n>` | `vcod-server` | The threads the bots think on: the cores up to 4 by default, `1` on the tick's own thread. |

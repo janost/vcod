@@ -61,10 +61,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   script entity's number is past the client arrays, and a command queued
   for it panicked the engine's drain (CoD2 `updateScores`). A queued server
   command takes a `Recipient`, so it can only name a real slot or every one.
-- gsc folds case for identifiers, fields and paths, not for string values or
-  array keys. vcod folds event names too, retail does not
-  (cod11-gsc-language.md 8). A misrouted event name hangs its `waittill`
-  silently.
+- gsc folds case for identifiers, fields and paths, not for string values,
+  array keys or event names (cod11-gsc-language.md 8). An engine notify takes
+  its event from `intern_exact`: `intern_folded` gives the first spelling a
+  script used, and the `waittill` on the right one hangs silently.
 - Unary `!` and a condition read a string as the number it spells on CoD1 and
   UO (`!"0"` is 1, `if ("1")` passes; `""` or `"a"` is fatal). On CoD2 and
   CoD4 every string is an error there, and below `developer 1` the branch
@@ -503,7 +503,7 @@ otherwise.
 - No render soup collides. Model 0 clips through its brushes and lump 24
   (terrain partitions, patch facet grids). A patch's box is its subdivided
   grid grown by a unit, not its control points.
-- Static props and 0x2080 kerb brushes clip bullets, blasts, missiles
+- Static props and 0x2080 brushes, patches and terrain clip bullets, blasts, missiles
   (clipmask 0x2802091 on all three) and items, never a moving player.
   `shot_trace`, `missile_trace` and `item_trace` see props, `box_trace` does
   not.

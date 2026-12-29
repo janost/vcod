@@ -1,0 +1,80 @@
+# Retail UO 1.51b, 2026-12-28: what lump-24 terrain partitions stop, by their
+# material's contents word (0x2080, 0x2082, 0x10, 0x20032080, 0x20032090 and
+# 0x20000020 against 0x2, 0x20001000 and 0x20030000). Lines, after the map:
+#   <from> to <to> <fraction> <position>   bulletTrace, hitCharacters false
+#   <spot> item <z 3 s later>              a script-spawned mpweapon_kar98k
+#   <from> round <to> stops|through|clear  a client's kar98k at a player
+#       behind the face: on the face, through its glass, or nothing there
+#   <victim> blast <blast> shielded|hits   radiusDamage, from the middle of a
+#       standing player to the blast
+#   <feet> walk <toward> <feet>            a client in a jump at a window with
+#       nothing solid behind it, and where it stops
+# mp_arnhem's water partition is left out: a water brush lies over it.
+# Recipe, per map, and with +set probe_part round, blast or walk:
+#   COD_VERSION=uo COD_DIR=<UO install> SECS=150 tools/run_probe.sh client-probes/probe_partcontents <map>
+# 9 s and 11 s in, two clients:
+#   vcod --game-dir <UO install> --mod-dir uo --net-probe 127.0.0.1:28970 --probe-secs 130 --probe-weapon kar98k_mp --probe-team axis --probe-uo-weapon direct
+#   vcod --game-dir <UO install> --mod-dir uo --net-probe 127.0.0.1:28970 --probe-secs 130 --probe-team allies
+mp_arnhem 2648 -1002.67 234.67 to 2712 -1002.67 234.67 0.623047 2687.88 -1002.67 234.67
+mp_arnhem 2712 -1002.67 234.67 to 2648 -1002.67 234.67 1 2648 -1002.67 234.67
+mp_arnhem -1022.78 2599.71 518 to -1086.13 2590.62 518 0.340842 -1044.37 2596.61 518
+mp_arnhem -1086.13 2590.62 518 to -1022.78 2599.71 518 0.372852 -1062.51 2594.01 518
+mp_arnhem -1414.51 2271.9 343.33 to -1359.51 2304.62 343.33 0.623049 -1380.24 2292.29 343.33
+mp_arnhem -1359.51 2304.62 343.33 to -1414.51 2271.9 343.33 1 -1414.51 2271.9 343.33
+mp_arnhem 2652 2665.33 376 to 2716 2665.33 376 1 2716 2665.33 376
+mp_arnhem 2716 2665.33 376 to 2652 2665.33 376 1 2652 2665.33 376
+mp_arnhem 2837.33 5125.33 408 to 2837.33 5125.33 344 0.623047 2837.33 5125.33 368.12
+mp_arnhem 2837.33 5125.33 344 to 2837.33 5125.33 408 1 2837.33 5125.33 408
+mp_arnhem 2837.33 5125.33 408 item 369.74
+mp_foy -6426.41 2807.77 617.33 to -6474.84 2765.94 617.33 0.623042 -6456.59 2781.71 617.33
+mp_foy -6474.84 2765.94 617.33 to -6426.41 2807.77 617.33 1 -6426.41 2807.77 617.33
+mp_foy -3238.04 10895.9 736 to -3296.65 10921.6 736 1 -3296.65 10921.6 736
+mp_foy -3296.65 10921.6 736 to -3238.04 10895.9 736 1 -3238.04 10895.9 736
+mp_kharkov -3761.49 -4574.73 352 to -3824.17 -4561.83 352 0.623043 -3800.54 -4566.69 352
+mp_kharkov -3824.17 -4561.83 352 to -3761.49 -4574.73 352 1 -3761.49 -4574.73 352
+mp_kharkov -145.33 4304.67 265.33 to -145.33 4368.67 265.33 0.623028 -145.33 4344.54 265.33
+mp_kharkov -145.33 4368.67 265.33 to -145.33 4304.67 265.33 0.390854 -145.33 4343.65 265.33
+mp_sicily -2494.01 623.74 1304 to -2440.03 658.12 1304 0.623046 -2460.38 645.16 1304
+mp_sicily -2440.03 658.12 1304 to -2494.01 623.74 1304 1 -2494.01 623.74 1304
+mp_sicily -11275 -8400.67 592 to -11275 -8400.67 528 0.623047 -11275 -8400.67 552.12
+mp_sicily -11275 -8400.67 528 to -11275 -8400.67 592 1 -11275 -8400.67 592
+mp_sicily -11275 -8400.67 592 item 449.95
+mp_italy 207.62 -62.08 94.43 to 207.62 -62.08 30.43 1 207.62 -62.08 30.43
+mp_italy 207.62 -62.08 30.43 to 207.62 -62.08 94.43 1 207.62 -62.08 94.43
+mp_italy 207.62 -62.08 94.43 item -53.93
+mp_rhinevalley -8096 1034.67 776 to -8096 1034.67 712 0.623047 -8096 1034.67 736.12
+mp_rhinevalley -8096 1034.67 712 to -8096 1034.67 776 1 -8096 1034.67 776
+mp_rhinevalley -8096 1034.67 776 item 609.95
+mp_arnhem 2628 -1002.67 235.67 round 2728 -1002.67 235.67 stops
+mp_arnhem 2728 -1002.67 235.67 round 2628 -1002.67 235.67 clear
+mp_arnhem -1002.98 2602.55 519 round -1101.96 2588.34 519 stops
+mp_arnhem -1101.96 2588.34 519 round -1002.98 2602.55 519 stops
+mp_arnhem -1431.7 2261.68 344.33 round -1345.76 2312.81 344.33 through
+mp_arnhem -1345.76 2312.81 344.33 round -1431.7 2261.68 344.33 clear
+mp_arnhem 2632 2665.33 377 round 2732 2665.33 377 clear
+mp_arnhem 2732 2665.33 377 round 2632 2665.33 377 clear
+mp_arnhem 2643 -1002.67 235.67 blast 2708 -1002.67 234.67 shielded
+mp_arnhem 2643 -1002.67 235.67 blast 2578 -1002.67 234.67 hits
+mp_arnhem -1017.83 2600.42 519 blast -1082.17 2591.18 518 shielded
+mp_arnhem -1017.83 2600.42 519 blast -953.49 2609.66 518 hits
+mp_arnhem -1418.81 2269.35 344.33 blast -1362.95 2302.58 343.33 shielded
+mp_arnhem -1418.81 2269.35 344.33 blast -1474.67 2236.11 343.33 hits
+mp_arnhem 2647 2665.33 377 blast 2712 2665.33 376 hits
+mp_arnhem 2647 2665.33 377 blast 2582 2665.33 376 hits
+mp_foy -6411.27 2820.84 618.33 round -6486.95 2755.48 618.33 stops
+mp_foy -6486.95 2755.48 618.33 round -6411.27 2820.84 618.33 clear
+mp_foy -3219.72 10887.9 737 round -3311.3 10928.1 737 clear
+mp_foy -3311.3 10928.1 737 round -3219.72 10887.9 737 clear
+mp_foy -6422.62 2811.04 618.33 blast -6471.82 2768.55 617.33 shielded
+mp_foy -6422.62 2811.04 618.33 blast -6373.43 2853.52 617.33 hits
+mp_foy -3233.46 10893.9 737 blast -3292.98 10920 736 hits
+mp_foy -3233.46 10893.9 737 blast -3173.93 10867.8 736 hits
+mp_kharkov -3741.9 -4578.77 353 round -3839.84 -4558.6 353 through
+mp_kharkov -3839.84 -4558.6 353 round -3741.9 -4578.77 353 clear
+mp_kharkov -145.33 4284.67 266.33 round -145.33 4384.67 266.33 stops
+mp_kharkov -145.33 4384.67 266.33 round -145.33 4284.67 266.33 stops
+mp_kharkov -3756.59 -4575.74 353 blast -3820.26 -4562.63 352 shielded
+mp_kharkov -3756.59 -4575.74 353 blast -3692.93 -4588.85 352 hits
+mp_kharkov -145.33 4299.67 266.33 blast -145.33 4364.67 265.33 shielded
+mp_kharkov -145.33 4299.67 266.33 blast -145.33 4234.67 265.33 hits
+mp_kharkov -3780.91 -4595.4 -91.82 walk -3844.51 -4581.27 -91.82 -3790.7 -4593.26 -91.82

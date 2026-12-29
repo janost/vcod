@@ -248,7 +248,7 @@ impl App {
             cvar: &client_cvar,
             bound_key: &|cmd| bound_key(&self.shell, &self.localized, p, cmd),
             draw,
-            weapon_select: input.selected(),
+            weapon_select: input.drawn_select(),
             own_client: net
                 .gamestate()
                 .and_then(|g| u32::try_from(g.client_num).ok()),

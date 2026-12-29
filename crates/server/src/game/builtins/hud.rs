@@ -25,6 +25,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("settext", set_text),
     ("setvalue", set_value),
     ("setshader", set_shader),
+    ("reset", reset),
     ("destroy", destroy),
     ("scaleovertime", scale_over_time),
     ("fadeovertime", fade_over_time),
@@ -251,9 +252,9 @@ pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -
     Ok(Value::Undefined)
 }
 
-/// CoD2's `<hudelem> reset()` (0x81047ba): a new element's defaults over all but the client and the
-/// team it is drawn for.
-pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+/// `<hudelem> reset()` (0x4c8c0): a new element's defaults over all but the client and the team it
+/// is drawn for.
+pub fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     with_hud(host, id, |h| {
         *h = HudState {

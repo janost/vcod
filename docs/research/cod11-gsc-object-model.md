@@ -292,9 +292,13 @@ fourteen hudelem methods write it.
 A new element has a value in every field of its game's table, so
 `h.x = h.x + 10` works on one no script placed. VERIFIED
 (`probe_hud_defaults` on 1.1d, 1.5b, UO, CoD2 1.3 and CoD4 1.7, the table
-below). The same reads gave the same lines on a `newTeamHudElem` (all five),
-and after eleven fields were written and `reset()` ran (1.1d, UO, CoD2,
-CoD4). VERIFIED (live).
+below). The same reads gave the same lines on a `newTeamHudElem` (all five).
+VERIFIED (live).
+
+`<hudelem> reset()` (1.1d 0x4c8c0, UO 0x530a8, CoD2 0x81047ba, CoD4 0x808ebfa)
+writes these values back, the type `TEXT` and no timer. The owner and the team
+it leaves: 1.1d writes neither +0x70 nor +0x74, CoD4 neither +0xa0 nor +0xa4.
+VERIFIED (disasm; the fields live, in the same probe, on all five).
 
 | fields | value |
 |---|---|

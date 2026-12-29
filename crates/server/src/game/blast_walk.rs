@@ -87,7 +87,7 @@ pub fn step(host: &mut GameHost, cx: &mut Cx) {
             (Victim::Entity(id), Blast::Cod4(b)) => (id, b.entity(host, cx, id)),
         };
         for (event, args) in notifies {
-            let event = cx.intern_folded(event);
+            let event = cx.intern_exact(event);
             cx.notify(Target::Entity(id), event, args);
         }
     }

@@ -894,6 +894,15 @@ Mac 0x1c2e32 (lnxded 0x80fb170). Each bullet carries its own label:
   attacker. At 0 or below (clamped at -999) the die handler runs with
   `psOffsetTime`. `stats[0]` takes the health. INFERRED, the decompile's flow, no address
   range.
+- The order: the velocity and `pm_time` (0x80fb518), the two events, the
+  blood and flinch, the health, `damage`, then the die handler. The means
+  of death only reaches the callbacks, so a bullet, a melee blow and a
+  grenade push alike. VERIFIED, the instructions.
+- So the killed callback finds the push in `ps.velocity`, uncapped. No
+  CoD2 script method reads it but `clonePlayer`, whose cap lands on the
+  clone alone (6.2). vcod keeps a copy of the velocity for the scripts
+  (`BlastBody::velocity`): the call pushes it at once, the playerstate
+  takes its push when the thread returns.
 
 ## 5. `player_die`
 
@@ -914,6 +923,11 @@ Mac 0x1c4a7c (lnxded 0x810175a). VERIFIED, the stores and calls:
 - `takedamage` stays on, contents 0x4000000, `stats[1]` the yaw toward
   the attacker (or the inflictor; the client's own when neither), the
   box's top 30, `health` 0, die handler 11.
+- So he stops nobody from the next cmd on, the same frame's included: a
+  player's tracemask is 0x2810011 (`ClientThink_real`, lnxded 0x80f5d2e).
+  Live (`combat/hit-through`), a shooter pressed against his target kills
+  him on cmd 9611, and cmds 9623 and 9635, still ahead of the frame at
+  9650, carry him forward at 15 a second. VERIFIED, the capture.
 
 `ClientEndFrame` (Mac 0x1a47a8) gives a client the script made `dead`
 (`sessionState` 1) `pm_type` 6 or 7, and a playing one 0 or 1, every
@@ -980,6 +994,23 @@ it (cod2-hud.md 14, 15).
   `g_clonePlayerMaxVelocity` (default 80, `Dvar_RegisterFloat`).
   `clipmask` 0x10001, contents 0x4002000, a think at `level.time +
   deathAnimDuration` (its one argument), handler 12. VERIFIED, the stores.
+- Its box is the player's `r.mins` and `r.maxs`, copied in the killed
+  callback, which `player_die` runs before it lowers the top to 30: 70, 50
+  or 30 by the stance he died in. VERIFIED, the stores. Live
+  (`bodies/toujane-bodies.txt`), thrown under a slab 56 off the floor a
+  standing man's corpse stops at its edge and a crouched one's passes;
+  under one at 40 the crouched one's stops and a prone one's passes.
+  VERIFIED, the capture.
+- Its velocity holds the push of the blow that killed him (4). Live (the
+  same capture), one blow of 5000 on a standing man: along (-1, 0, 0.2) the
+  clone is 11.767 off and 1.353 up a frame after its first and lands 26.676
+  off; a brush model 41 ahead stops it at 18.875; along (1, 0, 0.2) the cap
+  leaves 4 a frame and it lands 9.068 off; along (0, -1, 0.2) it goes
+  uncapped again; with `dflags` 4 it stays. A bullet, a melee blow and a
+  grenade's splash do not differ. A level push, (-1, 0, 0), moves the clone
+  of a man on the floor nowhere: its first fall frame meets the floor at
+  once and zeroes the velocity. So only a rising blow, or one on a man in
+  the air, throws a corpse. VERIFIED, the capture.
 - `PlayerCmd_ClonePlayer` (lnxded 0x80fcc76) gives the corpse a `0x4c8`
   byte slot at 0x884e7b8: the anim tree cloned from the player's
   (`XAnimCloneAnimTree` 0x80c2c18), the player's `clientInfo_t` copied
@@ -1472,7 +1503,9 @@ and `r.maxs` ahead of its link, so a man is linked 70 tall standing, 50
 crouched and 30 prone (`PM_CheckDuck`, 0x80e4644, cod2-movement.md 10), and a
 dead man 30 until his next cmd, then `ps.maxs` again, 70. VERIFIED (the
 decompile). `ps.maxs` never changes, dying included. VERIFIED (the captures
-of a dying client). Everything that reads `r.maxs` or
+of a dying client). So the dead slide in a box 70 tall whatever stance they
+died in: under a slab 56 off the floor one stops at its edge, and a trigger
+45 up still reads `isTouching`. VERIFIED (`bodies/toujane-bodies.txt`). Everything that reads `r.maxs` or
 `r.absmax` meets that box: the area tree, `G_TouchTriggers` (0x80f4c1a),
 `isTouching` (0x8111be8), `StuckInClient` (0x80f6e9e), the tenth's centre in
 `G_RadiusDamage`, a drop's launch height (6.3) and the wire's `solid`.
@@ -1490,6 +1523,15 @@ VERIFIED, the capture:
 
 Each changes in the frame of the cmd that changes the stance.
 
+**A turned trigger.** `SV_LinkEntity` (0x809c63a) grows a turned entity's
+box to its radius only for `r.bmodel`. A `trigger_radius` has none
+(`SP_trigger_radius`, 0x811c6e0), so it keeps its own box at any angles.
+VERIFIED (the decompile). Live (`bodies/toujane-bodies.txt`), `axis_flag`,
+turned about (1.5, 359.5, -1), hangs 60 over a standing man's origin:
+`isTouching` is 1, but `trigger` is never notified, since
+`G_TouchTriggers` asks the tree for 52 over the origin. 45 over him it is.
+VERIFIED, the capture. vcod: `trigger::link`.
+
 INFERRED, off the prepending lists: a shot that rewinds puts every client it
 moved at the head of his node's list, twice, so the highest slot of a node is
 met first by the next blast.
@@ -1498,10 +1540,9 @@ vcod: `Cod2Level::link_body`, and `GameHost::link_client`, `die` and
 `set_player_origin`, which the games share, a push's own links and
 `Cod2Level::run_client_link` (cod2-movement.md 23). The box is
 `PlayerState::stance_box`, in `HostClient::height` for the shared readers and in
-`BlastBody` for the blasts and drops. A dead man's stays 30 with his
-`ps.maxs`, vcod's own (open). Tests `a_spot_a_player_moved_to_would_telefrag`
-and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gate
-`game::cod2_stance_ab`.
+`BlastBody` for the blasts and drops. Tests `a_spot_a_player_moved_to_would_telefrag`
+and `a_blasts_callback_reaches_the_rest_of_its_walk` (`game::cod2_gaps`), gates
+`game::cod2_stance_ab` and `game::cod2_bodies_ab`.
 
 ## 8. What vcod does and does not
 

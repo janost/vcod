@@ -266,11 +266,8 @@ Read with gdb off the retail clients under Wine
 - VERIFIED, read after 0x4b5190 (0x4b561c; 1.5 0x4c059c, UO 0x4c5eee): every sample a
   map load traces. vcod's state, sky count and mask are retail's on all 844
   of mp_carentan, all 1312 read on mp_brecourt and all 53 of 1.5's
-  mp_tigertown. On UO's mp_foy 137 of 264 differ: retail's rays
-  stop on the tree terrain partitions with contents 0x2082 (`copse1`,
-  `copse2`, `singletree1`), which vcod's collision world does not hold
-  (bsp-ibsp59-format.md, "Soup-side content words"), so those props are too
-  bright.
+  mp_tigertown, and on all 264 of UO's mp_foy, whose tree cards (`copse1`,
+  `copse2`, `singletree1`, terrain with contents 0x2082) stop the rays.
 
 ## 9. Which stage gets which colour
 
@@ -756,9 +753,16 @@ the refEntity stores before each `0x3d` (add refEntity) trap:
 |---|---|---|
 | Player (`ET_PLAYER`, 0x30028210) and corpse (`ET_CORPSE`, 0x30028400) | `0x80`, plus 2 for one's own body | lerped origin, z plus the next state's `fTorsoHeight` (centity `+0x1d4`) plus 12 when `eFlags` has 0x40 (prone, float at 0x300693fc), 20 with 0x20 (crouch, 0x30069448), 32 otherwise (0x30069408) |
 | Turret (`ET_TURRET`, 0x3001b2e0) | `0x80` | origin, z plus 32 (0x30069408) |
+| UO: vehicle and wreck (types 12 and 13, UO's `cgame` 0x30021660) | `0x2080` | lerped origin (`+0x208`), z plus 32 (0x3007bdd0) in the world's z however the hull tilts |
 | View weapon (0x30036cf0) | `0x8c` | playerstate origin (`+0x14`), z plus `viewHeightCurrent` (`+0xd0`) |
 | Item (0x3001adb0) | 0 | the origin |
 | General and script mover (0x3001ab50, 0x3001b710) | 0x80 only with `eFlags` 0x10000 (0x3001aaa0) | then the centity's `+0x210`, else the origin |
+
+VERIFIED (UO's `CoDUOMP.exe` read at 0x4c7959, section 8.1): the Sherman at
+(-274, -288, -7.875) on mp_cassino takes its lights at z 24.125, sky weight
+0.510; at its origin the same pick gives 0.444. All four vehicles of the
+mp_kursk shot are sampled 32 up too. The turret and guns are the hull's own
+model, one refEntity.
 
 The `eFlags` 0x10000 lighting origin:
 

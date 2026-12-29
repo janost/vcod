@@ -15,6 +15,7 @@ reads. The whole takes, and those a later take replaced, are in git at
 | Subdirectory | Recorded by | Read by |
 |---|---|---|
 | `antilag` | `tools/run_probe_cod2.sh` with `probe_antilag.gsc`, some runs under gdb | `crates/server/src/game/cod2_antilag_ab.rs` |
+| `bodies` | `tools/run_probe_cod2.sh bodies` with `probe_bodies.gsc`; the one man's cmds and playerstates | `crates/server/src/game/cod2_bodies_ab.rs` |
 | `combat` | `tools/run_probe_cod2.sh`, `GT=combat`, one file per weapon or case | `crates/server/src/game/cod2_combat_ab.rs`, `cod2_hitpose_ab.rs`, `tests/moves_ab.rs` |
 | `demos` | `mp_toujane-retail.dm_1`: retail `CoD2MP_s.exe` 1.3 under Wine, `record` then `devmap mp_toujane`; binary, recipe on `a_retail_demo_parses_every_record` in `tests/demo.rs` (`cod2-demos.md` 6) | `tests/demo.rs`, `crates/client/src/play/cod2.rs` |
 | `dropring` | `tools/run_probe_cod2.sh dropring` with `probe_dropring.gsc`, one file per `g_maxDroppedWeapons` case | `crates/server/src/game/cod2_dropring_ab.rs` |
@@ -42,7 +43,7 @@ retail server, the frame `tools/retail_shot_diff.sh cod2` compares
 
 ```
 SRV="+set probe_x <x> +set probe_y <y> +set probe_z <z> +set probe_pitch <pitch> +set probe_yaw <yaw>" \
-PROBE_UNTIL='PROBE start done' SECS=60 CLIENT='VCOD_PROBE_STILL=1 VCOD_COD2_RECORD=<dir>/<spot> \
+PROBE_UNTIL='PROBE start done' SECS=60 CLIENT='VCOD_PROBE_STILL=1 VCOD_PROBE_RECORD=<dir>/<spot> \
     vcod --game cod2 --net-probe 127.0.0.1:$PORT --probe-secs 6' \
     tools/run_probe_cod2_gsc.sh crates/gsc/tests/fixtures/semantics/client-probes/probe_shotspot.gsc <map>
 ```
@@ -63,3 +64,26 @@ back.
 | `leningrad_snow` | mp_leningrad | 330 818 200 | 8 248 | snow; allies at 290 680 200 yaw 40 with mosin_nagant_mp, axis at 215 620 200 yaw 90 |
 | `matmata_truck` | mp_matmata | 2616 5096 96 | 0 60 | desert, palms; allies at 2700 5330 60 yaw 200, axis at 2830 5260 60 yaw 200 |
 | `toujane_roofs` | mp_toujane | -170 1008 456 | 5 34 | sunlit walls, awnings far off |
+
+### `shots/fp`
+
+What a living player sees, for `tools/retail_shot_diff.sh cod2 fp`: vcod's
+client plays under the CoD1 probe `client-probes/probe_shotfirst.gsc` and
+records himself. The keys and times are those of "shots/fp" in
+`crates/common/tests/fixtures/README.md`, the server that of `shots` above, all on
+mp_carentan:
+
+| Spot | Feet | Pitch, yaw | Gun, health, keys |
+|---|---|---|---|
+| `street_sun` | 384 -248 222 | 5 90 | m1garand_mp |
+| `salon_crouch` | 426 2158 178 | 0 270 | thompson_mp; `gocrouch` |
+| `salon_sights` | 426 2158 178 | 0 270 | thompson_mp; `gocrouch`, `toggleads` |
+| `street_scope` | 384 -248 176 | 0 90 | springfield_mp; `gocrouch`, `toggleads` |
+| `street_prone_hurt` | 384 -248 176 | -5 90 | bar_mp, 25; `goprone` |
+| `street_scene` | 384 -248 176 | 0 90 | m1garand_mp; the scene, not cut |
+
+`street_scene` has `probe_fx_wait 5.5`, `probe_fx_a`
+`fx/explosions/grenadeExp_concrete.efx` and `probe_fx_b`
+`fx/props/american_smoke_grenade.efx` at 384 60 180, and the second player at
+330 -20 176. The recorder's keys are `1 record street_scene`, `2.5 +attack`,
+`0.35 -attack`, `1 say hello there`, `6 stoprecord`.
