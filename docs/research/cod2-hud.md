@@ -1301,6 +1301,10 @@ width scaled as its glyphs are, so the two do not overlap.
   `x`, `zd`, `zu` its three bytes from the low one: the server's box a
   unit smaller each side. VERIFIED (the arithmetic). Its contents are
   0x2000000 for `eType` 1, else 1. VERIFIED.
+- `CM_TempBoxModel` (0x63f14) hands out model 0x3ff, which `CM_Trace`
+  (0x64426) clips as a capsule: the lesser of the half width and the half
+  height for its radius. VERIFIED (decompile). So a line past the box's
+  corner, 14 to 19.8 units off a man's middle, names nobody.
 - `CG_FadeColor(time, 150, 100)` (0x1a1b0e): nothing 150 ms past the last
   store, else alpha 1, falling linearly over the last 100. VERIFIED.
   Nothing either unless the viewer and the found client have client info,
@@ -1337,6 +1341,5 @@ width scaled as its glyphs are, so the two do not overlap.
   it. It names whom the cgame draws: anyone to a viewer on the spectators'
   team, else his own team's. So a dead player on a team is not sent an
   enemy's health, which retail sends him and the cgame never draws.
-  vcod's client traces the prediction's collision world and the
-  snapshot's packed boxes (`cod2_names`), leaving brush models out, and
+  vcod's client traces the prediction's world and bodies (`cod2_names`), and
   draws in style 3 (cod2-fonts-menus.md 1.1).

@@ -1206,7 +1206,7 @@ impl Cod2Session {
         });
         crate::play::view::ride_camera(&mut eye, &mut angles, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
-        crate::cod2_names::scan(&f, eye, forward, self.world())
+        crate::cod2_names::scan(&f, eye, forward, self.world()?)
     }
 
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
