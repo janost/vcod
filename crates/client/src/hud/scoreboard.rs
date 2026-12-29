@@ -1151,7 +1151,6 @@ mod tests {
         );
     }
 
-    /// The first order starts with allies.
     /// 1.1 0x30029ac0, CoD2 Mac 0x1c6e30.
     #[test]
     fn a_demos_footer_reads_listen_server() {
@@ -1163,6 +1162,7 @@ mod tests {
         assert_eq!(quads(None) - bare, "CGAME_LISTENSERVER".len() * letter);
     }
 
+    /// The first order starts with allies.
     #[test]
     fn a_tie_keeps_the_last_leader() {
         let mut board = Scoreboard::new();
