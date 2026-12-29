@@ -266,10 +266,7 @@ fn pulse_text(
             let at = cursor + wider as f32 * 0.5 * px;
             colour[3] *= d.alpha;
             let from = out.len();
-            let style = font::TextStyle::Cod4 {
-                shadow: Some(0.8 * rgba[3]),
-                snap: false,
-            };
+            let style = font::TextStyle::cod4(3, rgba[3], false);
             let glyph = d.glyph.to_string();
             font::layout(f, &glyph, [at, y], scale, None, colour, style, 1.0, out);
             if let (Some(cell), Some(cells)) = (d.cell, cells) {

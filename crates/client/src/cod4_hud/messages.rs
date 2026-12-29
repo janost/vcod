@@ -371,7 +371,9 @@ impl Cod4Hud {
                 };
                 let (rx, _) = sp.axis(0, tx, tw, it.rect.horz_align);
                 let (ry, _) = sp.axis(1, y + h - fh, fh, it.rect.vert_align);
-                text(f, t, rx, ry, px * sp.virtual_to_real[1], it.fore_color, out);
+                let style = font::TextStyle::cod4(it.text_style, it.fore_color[3], true);
+                let px = px * sp.virtual_to_real[1];
+                font::layout(f, t, [rx, ry], px, None, it.fore_color, style, 1.0, out);
             } else if let Some(tex) = it.rect.background.as_deref().and_then(|m| image_of(l, m)) {
                 let (rx, rw) = sp.axis(0, x, w, it.rect.horz_align);
                 let (ry, rh) = sp.axis(1, y, h, it.rect.vert_align);
@@ -849,11 +851,12 @@ mod tests {
         // The last line's baseline is one line, 14 high, over the window's y (0x460f30).
         hud.push_message(0, "H", last - 1000, size);
         let built = hud.build(&s, size, last, None, &Shell::cod4());
-        let letter = built
+        let at = built
             .iter()
-            .find(|q| q.rgba[0] > 0.0 && !verts(&stock).contains(&q.verts))
+            .position(|q| q.rgba[0] > 0.0 && !verts(&stock).contains(&q.verts))
             .expect("the message");
-        let foot = letter.verts[2][1];
+        assert_eq!(built[at - 1].rgba, [0.0, 0.0, 0.0, 1.0], "its shadow");
+        let foot = built[at].verts[2][1];
         let y = hud.loaded.as_ref().unwrap().as_ref().unwrap().windows[&0].y;
         let base = 2.0 * (480.0 + y - 14.0);
         assert!(

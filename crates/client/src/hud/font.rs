@@ -531,10 +531,11 @@ pub enum TextStyle {
     Retail(i32),
     /// vcod's own text: a black shadow at this alpha, 1 window px right and down.
     Shadow(f32),
-    /// CoD4 1.7's renderer (`iw3mp.exe` 0x613ea0, cod4-hud.md 4.1): `shadow` as above, every glyph
-    /// half a texel up and left. `snap`: `UI_DrawText` (0x542f50) rounds the x and the baseline.
+    /// CoD4 1.7's renderer (`iw3mp.exe` 0x613ea0, cod4-hud.md 4.1): a black shadow so many window px
+    /// right and down, at this alpha, and every glyph half a texel up and left. `snap`:
+    /// `UI_DrawText` (0x542f50) rounds the x and the baseline.
     Cod4 {
-        shadow: Option<f32>,
+        shadow: Option<(f32, f32)>,
         snap: bool,
     },
     /// CoD2 1.3's renderer (`gfx_d3d_mp_x86_s.dll` 0x100329c0, cod2-fonts-menus.md 1.1):
@@ -564,6 +565,19 @@ impl TextStyle {
         snap: true,
     };
 
+    /// CoD4's `style` for text at `alpha`: 3 and 6 shadow it 1 and 2 px off (0x5f6bab, 0x614596).
+    pub fn cod4(style: i32, alpha: f32, snap: bool) -> TextStyle {
+        let off = match style {
+            3 => Some(1.0),
+            6 => Some(2.0),
+            _ => None,
+        };
+        TextStyle::Cod4 {
+            shadow: off.map(|px| (px, alpha)),
+            snap,
+        }
+    }
+
     /// The same draw in style 0, no shadow.
     pub fn plain(self) -> TextStyle {
         match self {
@@ -581,7 +595,7 @@ impl TextStyle {
             TextStyle::Retail(6) => Some((2.0 * unit, alpha)),
             TextStyle::Retail(_) => None,
             TextStyle::Shadow(alpha) => Some((1.0, alpha)),
-            TextStyle::Cod4 { shadow, .. } => shadow.map(|alpha| (1.0, alpha)),
+            TextStyle::Cod4 { shadow, .. } => shadow,
             TextStyle::Cod2 { style: 3, .. } => Some((1.0, alpha)),
             TextStyle::Cod2 { style: 6, .. } => Some((2.0, alpha)),
             TextStyle::Cod2 { .. } => None,
@@ -773,15 +787,16 @@ pub(super) mod tests {
             (true, [9.0, 3.0], [10.0, 4.0]),
             (false, [9.5, 3.5], [9.5, 3.5]),
         ] {
-            let shadow = Some(0.5);
             for (style, want) in [
                 (TextStyle::Cod2 { style: 3, snap }, cod2),
-                (TextStyle::Cod4 { shadow, snap }, cod4),
+                (TextStyle::cod4(3, 0.5, snap), cod4),
             ] {
                 let at = draw_at([10.5, 4.5], style)[1].verts[0];
                 assert!(near(at, want), "{style:?}: {at:?}");
             }
         }
+        let q = draw_at([10.5, 4.5], TextStyle::cod4(6, 0.5, true));
+        assert!(near(q[0].verts[0], [12.0, 6.0]), "{:?}", q[0].verts[0]);
         assert_eq!(
             TextStyle::COD2.plain(),
             TextStyle::Cod2 {

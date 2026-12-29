@@ -259,17 +259,15 @@ impl Paint<'_> {
     }
 
     /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
-    /// Styles 3 and 6 shadow the text; the rest draw it plain.
     fn text_at(&self, s: &str, at: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
-        let shadow = matches!(self.it.text_style, 3 | 6);
-        self.styled_at(s, at, shadow, out)
+        self.styled_at(s, at, self.it.text_style, out)
     }
 
     fn styled_at(
         &self,
         s: &str,
         [x, y]: [f32; 2],
-        shadow: bool,
+        style: i32,
         out: &mut Vec<HudQuad>,
     ) -> (String, [f32; 2]) {
         let (f, px, _) = self.font();
@@ -277,10 +275,7 @@ impl Paint<'_> {
         let (rx, _) = sp.axis(0, x, 0.0, self.align[0]);
         let (ry, _) = sp.axis(1, y, 0.0, self.align[1]);
         let scale = px * sp.virtual_to_real[1];
-        let style = font::TextStyle::Cod4 {
-            shadow: shadow.then_some(0.8 * self.colour[3]),
-            snap: true,
-        };
+        let style = font::TextStyle::cod4(style, self.colour[3], true);
         let at = [rx, ry - f.ascent(scale)];
         font::layout(f, s, at, scale, None, self.colour, style, 1.0, out);
         (s.to_string(), [rx, ry])
@@ -405,7 +400,7 @@ fn text_field(
         let head: String = value.chars().take(at).collect();
         // Unshadowed whatever the style (0x613980).
         let x = right + gap + p.width(&head);
-        p.styled_at(&glyph.to_string(), [x, y], false, out);
+        p.styled_at(&glyph.to_string(), [x, y], 0, out);
     }
     drawn
 }

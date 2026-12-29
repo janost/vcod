@@ -122,6 +122,7 @@ Shots: one demo each of script text, a message window and the team menu, retail 
 - **Baseline.** The y is the baseline: `Item_SetTextExtents` (0x5514c0..0x5516f2) puts it the text height, cut to a whole grid unit (0x551557), under the top of a text aligned to its top. VERIFIED (the instructions).
 - **Width.** `UI_TextWidth` (0x542ee0) cuts to a whole grid unit too, and so does the item's own (0x5515a6). A right-aligned text ends up to a unit right of its real width. VERIFIED (the instructions and the shots).
 - **Message windows.** The place is section 4's. The text is as tall as the rounded line (0x460b3e..0x460b6f), and `textAlignMode & 0xc` 0 leaves the baseline at the line's y (0x460bda..0x460c09). VERIFIED (the instructions and the shots).
+- **Shadow.** Styles 3 and 6 draw a black one at the text's whole alpha (0x613eba..0x613ec1), for 3 by 1 pixel right and down, for 6 by 2 (0x5f6bab..0x5f6bc8, 0x614596..0x6145a2). The menus' titles and rows and the killcam's title are style 6. VERIFIED (the instructions and the shots).
 - vcod: `TextStyle::Cod4`, whose `snap` is `UI_DrawText`'s rounding, `cod4_hud::text_width`, `Cod4Hud::draw_window`.
 
 ## 5. Hudelems

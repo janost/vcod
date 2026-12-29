@@ -55,8 +55,7 @@ pub(crate) fn styled(
     snap: bool,
     out: &mut Vec<HudQuad>,
 ) -> f32 {
-    let shadow = Some(0.8 * rgba[3]);
-    let style = font::TextStyle::Cod4 { shadow, snap };
+    let style = font::TextStyle::cod4(3, rgba[3], snap);
     font::layout(f, s, at, scale, None, rgba, style, 1.0, out)
 }
 
