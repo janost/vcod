@@ -135,7 +135,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 - Use and pickup hints, fading as retail's. The cursor hint names the
   item, gun or use trigger in front, from retail's one use list
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.4).
-- Low-health overlay, red damage flash, damage direction icons.
+- Low-health overlay, red damage flash, damage direction icons, the icon and
+  pointer of a frag at rest nearby (20).
 - Crosshair spread with the weapon, gone once the sight is all the way
   up. A scope's overlay with its zoom (`adsZoomFov`, the gun hidden under
   it); an iron sight zooms the gun with the world. `cg_drawGun 0` (a
