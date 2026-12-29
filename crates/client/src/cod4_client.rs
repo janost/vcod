@@ -143,6 +143,7 @@ pub(crate) struct Cod4Client {
     crosshair: crate::cod4_crosshair::CrosshairTarget,
     names: crate::cod4_names::OverheadNames,
     overhead: Vec<crate::cod4_names::Name>,
+    signs: Vec<crate::cod2_world_hud::Signs>,
     turn: crate::play::shock::TurnCap,
     perf_drive: crate::cod4_perf_drive::PerfDrive,
     /// The depth of field the sight eases from frame to frame, and this frame's gun's `adsDofStart`
@@ -288,6 +289,7 @@ impl Cod4Client {
             crosshair: Default::default(),
             names: Default::default(),
             overhead: Default::default(),
+            signs: Default::default(),
             turn: Default::default(),
             perf_drive: crate::cod4_perf_drive::PerfDrive::from_env(),
             dof: Default::default(),
@@ -978,7 +980,7 @@ impl Cod4Client {
         let mut ridden = cx.fx.tag_bolts();
         ridden.extend(self.effects.iter().flat_map(|e| e.looper_bolts()));
         self.finish_bodies(ridden.iter().map(|b| b.entity));
-        let own = self.session.own_client();
+        let own = self.session.viewed_client();
         if ridden.iter().any(|b| Some(b.entity) == own) {
             self.place_own_body();
         }
@@ -1403,7 +1405,7 @@ impl Cod4Client {
                 Some(n) => tags.get(&n).and_then(|t| t.flash).map(|f| f.0),
             };
             let at = cod4_audio::Placement {
-                own: self.session.own_client(),
+                own: self.session.viewed_client(),
                 flash: &flash,
             };
             play_event_cues(cx.audio, cx.fs, s, &mut self.hud, fired, &weapons, &cs, &at);
@@ -1620,7 +1622,7 @@ impl Cod4Client {
                     continue;
                 };
                 let name = cs(cod4_fx::CS_EFFECT_NAMES + id);
-                let on = f.entity.or(self.session.own_client()).and_then(|n| {
+                let on = f.entity.or(self.session.viewed_client()).and_then(|n| {
                     let body = || self.players.bolt(self.bodies.as_ref()?, n, tag);
                     self.vehicles.bolt(n, tag).or_else(body)
                 });
@@ -1693,10 +1695,12 @@ impl Cod4Client {
         }
     }
 
-    /// Each over its posed `j_head` or its drawn origin; none while the camera flies free.
+    /// The names and signs, each over its posed `j_head` or its drawn origin; none while the camera
+    /// flies free.
     fn names_frame(&mut self, cx: &ClientFrame, scene: &Scene, cam: &FlyCamera) {
         if self.free {
             self.overhead.clear();
+            self.signs.clear();
             return;
         }
         let view = crate::cod4_names::View {
@@ -1734,6 +1738,7 @@ impl Cod4Client {
             &origin,
             &dv,
         );
+        self.signs = Cod4Hud::signs(&self.session, self.third_person, &head, &origin);
     }
 
     /// `eFlags` 0x300 and `viewlocked_entNum`, as `CG_mg42_PreControllers` tests them.
@@ -2295,7 +2300,8 @@ impl Cod4Client {
             up,
             size,
         };
-        let mut q = self.hud.world_quads(&self.session, &view, self.render_time);
+        let mut q = self.hud.draw_signs(&self.session, &self.signs, &view);
+        q.extend(self.hud.world_quads(&self.session, &view, self.render_time));
         // The goggles, `CG_Draw2D`'s first draw, under the names over heads.
         if let (Some(ps), false) = (&self.view_ps, self.free) {
             let off = self.session.night_vision_off;
@@ -2314,7 +2320,8 @@ impl Cod4Client {
             let fov_x = crate::camera::view_fov_x(fov, aspect, true);
             let tan_x = (fov_x * 0.5).to_radians().tan();
             let tan = [tan_x, tan_x / aspect];
-            q.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
+            let now = self.render_time;
+            q.extend(self.hud.crosshair(&self.session, ps, tan, size, now, shell));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
