@@ -6,7 +6,7 @@ use crate::asset_source::AssetSource;
 use crate::model::{Bone, CollSurf, Lod, Model, ModelFormat, Surface, Vertex};
 use anyhow::{Result, anyhow, ensure};
 use glam::{DMat3, DVec3, Quat, Vec3};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 
 /// Little-endian cursor; bounds-checked, never panics on a truncated file.
 pub(crate) struct Reader<'a> {
@@ -222,6 +222,8 @@ fn parse_parts(data: &[u8], model_type: u8) -> Result<Vec<Bone>> {
     let total = num_root + num_bones;
     // Every stock and third-party part file holds a bone; a pose needs one.
     ensure!(total > 0, "xmodelparts with no bones");
+    // A vertex names its bones in a byte.
+    ensure!(total <= 256, "xmodelparts with {total} bones, at most 256");
 
     let mut locals: Vec<(i32, Vec3, Quat)> = Vec::with_capacity(total);
     locals.resize(num_root, (-1, Vec3::ZERO, Quat::IDENTITY));
@@ -385,7 +387,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
 /// placeholders, up to 12 units off. A connected group keeps its first bone's position.
 fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
     // (a, b) -> summed `pos_b - pos_a` and its sample count.
-    let mut offsets: HashMap<(usize, usize), (Vec3, u32)> = HashMap::new();
+    let mut offsets: BTreeMap<(usize, usize), (Vec3, u32)> = BTreeMap::new();
     for v in surfaces.iter().flat_map(|s| &s.verts) {
         let (p, p_pos, _) = v.weights[0];
         let Some(primary) = bones.get(p as usize) else {
@@ -405,16 +407,17 @@ fn recover_viewhands_bind(bones: &mut [Bone], surfaces: &[RawSurface]) {
             }
         }
     }
+    let from = |a: usize| (a, 0)..(a + 1, 0);
     let mut placed = vec![false; bones.len()];
     for start in 0..bones.len() {
-        if placed[start] || !offsets.keys().any(|&(a, _)| a == start) {
+        if placed[start] || offsets.range(from(start)).next().is_none() {
             continue;
         }
         placed[start] = true;
         let mut queue = vec![start];
         while let Some(a) = queue.pop() {
-            for (&(from, to), &(sum, n)) in &offsets {
-                if from == a && !placed[to] {
+            for (&(_, to), &(sum, n)) in offsets.range(from(a)) {
+                if !placed[to] {
                     bones[to].pos = bones[a].pos + sum / n as f32;
                     placed[to] = true;
                     queue.push(to);
@@ -439,6 +442,11 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let normal = bone.rot * Vec3::from_array(rv.normal);
 
             let mut weights: Vec<(u16, f32)> = rv.weights.iter().map(|&(b, _, w)| (b, w)).collect();
+            if let Some(&(b, _)) = weights.iter().find(|w| w.0 as usize >= bones.len()) {
+                return Err(anyhow!(
+                    "surface {si} vertex references bone {b} out of range"
+                ));
+            }
             weights.sort_by(|a, b| b.1.total_cmp(&a.1));
             weights.truncate(4);
             let total: f32 = weights.iter().map(|(_, w)| w).sum();
@@ -447,10 +455,6 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             let mut bone_indices = [0u8; 4];
             let mut bone_weights = [0f32; 4];
             for (i, (b, w)) in weights.iter().enumerate() {
-                ensure!(
-                    *b <= u8::MAX as u16,
-                    "surface {si} bone id {b} does not fit u8"
-                );
                 bone_indices[i] = *b as u8;
                 bone_weights[i] = w * norm;
             }
@@ -684,6 +688,12 @@ mod tests {
     fn a_part_file_with_no_bones_is_refused() {
         let parts = [14u8, 0, 0, 0, 0, 0];
         assert!(parse_parts(&parts, b'0').is_err());
+        // 257 roots, one more than a vertex's byte names.
+        let mut parts = vec![14u8, 0, 0, 0, 1, 1];
+        parts.extend(b"r\0".iter().chain(&[0; 24]).cycle().take(257 * 26));
+        parts.extend([0; 257]);
+        let err = err_of(parse_parts(&parts, b'0'));
+        assert!(err.contains("at most 256"), "{err}");
     }
 
     #[test]
@@ -946,6 +956,21 @@ mod tests {
         let v = &bake_surfs(skinned, &m.bones).unwrap()[0].verts[0];
         assert_eq!(v.bone_indices, [1, 0, 0, 0]);
         assert_eq!(v.bone_weights, [0.75, 0.25, 0.0, 0.0]);
+        // The fifth and lightest weight is dropped by the bake and still checked.
+        let weights = [(0, 0.5), (1, 0.2), (0, 0.1), (1, 0.1), (2, 0.05)];
+        let stray = vec![RawSurface {
+            verts: vec![RawVert {
+                normal: [0.0, 0.0, 1.0],
+                uv: [0.0; 2],
+                weights: weights.map(|(b, w)| (b, Vec3::ZERO, w)).to_vec(),
+            }],
+            indices: Vec::new(),
+        }];
+        let err = err_of(bake_surfs(stray, &m.bones));
+        assert!(
+            err.contains("bone 2 out of range"),
+            "a weight on a missing bone: {err}"
+        );
     }
 
     /// The 24 bytes after each bone name are a bone-space hit box, the trailing byte per bone the
@@ -1043,6 +1068,15 @@ mod tests {
         assert!(spread(&bones) > 10.0, "{}", spread(&bones));
         recover_viewhands_bind(&mut bones, &raw);
         assert!(spread(&bones) < 0.02, "{}", spread(&bones));
+        let bits = |bones: &[Bone]| -> Vec<[u32; 3]> {
+            let bits = |b: &Bone| b.pos.to_array().map(f32::to_bits);
+            bones.iter().map(bits).collect()
+        };
+        for _ in 0..16 {
+            let mut again = parse_parts(&parts, b'4').unwrap();
+            recover_viewhands_bind(&mut again, &raw);
+            assert_eq!(bits(&again), bits(&bones), "every run places the same bind");
+        }
     }
 
     #[test]
