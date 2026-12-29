@@ -710,8 +710,18 @@ impl<'a> Pen<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_font;
+
+    /// The test font on an atlas page of its own.
+    pub(in crate::hud) fn named(page: &str) -> Font {
+        Font {
+            page: page.into(),
+            pages: vec![page.into()],
+            ..test_font()
+        }
+    }
 
     const SHADOW: TextStyle = TextStyle::Shadow(0.8);
 
@@ -730,7 +740,7 @@ mod tests {
     /// cod2-fonts-menus.md 1.1.
     #[test]
     fn cod2_text_snaps_and_shifts_half_a_texel() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         // A texel is 2 px at this scale; the ascent 20.
         let draw = |snap| {
             let mut out = Vec::new();
@@ -759,7 +769,7 @@ mod tests {
 
     #[test]
     fn a_newline_starts_a_row_and_a_return_goes_back_to_its_start() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let mut out = Vec::new();
         layout_at(
             &f,
@@ -820,7 +830,7 @@ mod tests {
 
     #[test]
     fn each_prefix_measures_as_it_does_alone() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         for text in ["", "ab c", "a^1b^^c^", "^^1^x^", "^1^2^3", "^^^4d^8é"] {
             let ends: Vec<_> = prefix_widths(&f, text, 0.7).collect();
             assert_eq!(ends.len(), text.chars().count());
@@ -1026,7 +1036,7 @@ mod tests {
 
     #[test]
     fn retail_styles_shadow_only_3_and_6() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let rgba = [1.0, 1.0, 1.0, 0.5];
         let quads = |style| {
             let mut out = Vec::new();

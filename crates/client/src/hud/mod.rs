@@ -525,20 +525,8 @@ impl Hud {
                     let [f, ..] = vcod_common::pmove::aim::angles_to_axis_msvc(g.angles);
                     (kick * glam::Vec3::from(f)).to_array()
                 });
-                let cx = player::Context {
-                    weapons: f.weapons,
-                    configstrings: f.configstrings,
-                    cs: &f.protocol.cs,
-                    loc: f.localized,
-                    fonts: &self.fonts,
-                    menu: &self.hud_menu,
-                    cvar: f.cvar,
-                    entity_origin: f.entity_origin,
-                    bound_key: f.bound_key,
-                    draw: f.draw,
-                    scope: scope::Layout::of(f.protocol),
-                };
-                self.player.build(&player, &cx, f.server_time, &v, &mut out);
+                self.player
+                    .build(&player, f, &self.fonts, &self.hud_menu, &v, &mut out);
             }
             None => self.player.hidden(),
         }
@@ -1369,7 +1357,7 @@ pub(crate) mod tests {
         }
     }
 
-    fn frame<'a>(
+    pub(super) fn frame<'a>(
         ps: &'a PlayerState,
         predicted: Option<&'a Predicted>,
         loc: &'a Localized,

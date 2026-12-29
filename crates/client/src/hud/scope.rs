@@ -145,9 +145,8 @@ pub fn gun_point(
 /// How the cgame lays out `adsOverlayShader` (cod11-hud-protocol.md,
 /// "Scope overlay"): 1.1's and 1.5's mirror a quarter image four times
 /// about the centre, UO's draws its whole scope image once.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Layout {
-    #[default]
     Quarters,
     Whole,
 }
