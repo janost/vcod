@@ -28,7 +28,6 @@ use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
-use crate::audio::cues::Cue;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
 use crate::play::clock::ServerClock;
@@ -39,7 +38,7 @@ use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
-use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
+use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use crate::play::third_person;
@@ -1206,7 +1205,7 @@ impl Cod2Session {
         });
         crate::play::view::ride_camera(&mut eye, &mut angles, camera);
         let forward = vcod_common::x87::angle_vectors(Vec3::from_array(angles))[0];
-        crate::cod2_names::scan(&f, eye, forward, self.world())
+        crate::cod2_names::scan(&f, eye, forward, self.world()?)
     }
 
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
@@ -1805,7 +1804,7 @@ impl Cod2Session {
         fs: &Pk3Fs,
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
-    ) -> (Vec<Cue>, (String, Option<String>, i32)) {
+    ) -> (ShotCues, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
         self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let cur = self
@@ -1822,8 +1821,10 @@ impl Cod2Session {
         let cues = events
             .iter()
             .flat_map(|e| {
-                self.sounds
-                    .cues(e, cur, &self.view.configstrings, &self.weapons, view)
+                let shooter = e.is_player_shot().then_some(e.entity);
+                let cs = &self.view.configstrings;
+                let cues = self.sounds.cues(e, cur, cs, &self.weapons, view);
+                cues.into_iter().map(move |c| (shooter, c))
             })
             .collect();
         (cues, ambient)
