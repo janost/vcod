@@ -310,6 +310,7 @@ mod tests {
         assert!(s.lerped_body(&s.frame().unwrap()), "the recorder on foot");
         let snap = s.view.snap.as_mut().unwrap();
         snap.ps.pm_type = vcod_cod2::pmove::pm_type::INTERMISSION;
+        snap.ps.view_height = 60.0;
         snap.ps.raw.f[vcod_cod2::ps!("viewHeightCurrent")] = 60f32.to_bits();
         let f = s.frame().unwrap();
         let ps = crate::play::cod2_predict::interpolated(&f);
