@@ -105,6 +105,21 @@ pub(crate) fn link_dirs(install: &std::path::Path, root: &std::path::Path, dirs:
     }
 }
 
+/// `root/main` with links to `install`'s stock iwds alone: a server would offer any other one it
+/// holds as a download.
+#[cfg(test)]
+pub(crate) fn link_stock_iwds(install: &std::path::Path, root: &std::path::Path) {
+    let main = install.join("main");
+    std::fs::create_dir(root.join("main")).unwrap();
+    for file in std::fs::read_dir(&main).unwrap().flatten() {
+        let name = file.file_name().to_string_lossy().into_owned();
+        let stem = name.strip_suffix(".iwd");
+        if stem.is_some_and(|s| vcod_common::pk3::is_stock_iwd(&format!("main/{s}"))) {
+            link_dirs(&main, &root.join("main"), &[&name]);
+        }
+    }
+}
+
 /// What [`serve`] runs a game's in-process server through.
 #[cfg(test)]
 pub(crate) trait Held {

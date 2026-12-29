@@ -595,8 +595,8 @@ pub(crate) fn capsule_bounds_meet(
 }
 
 /// 0x8054c48 for a point trace (0x8054d0f-0x8054e66, 1.5b 0x8058d51, UO 0x8058b85;
-/// cod11-player-clip.md 8.12), in doubled units; an axis separates strictly. 1.1d keeps both sums
-/// (0x8054dde is not read back), 1.5b and UO store them; Windows: cod15-movement.md 8.5.
+/// cod11-player-clip.md 8.12), in doubled units; an axis separates strictly. 1.5b and UO store
+/// every sum, 1.1d some; Windows: cod15-movement.md 8.5.
 pub(crate) fn segment_bounds_meet(
     lo: [f32; 3],
     hi: [f32; 3],
@@ -607,33 +607,40 @@ pub(crate) fn segment_bounds_meet(
     if !(0..3).all(|i| hi[i] >= start[i].min(end[i]) && lo[i] <= start[i].max(end[i])) {
         return false;
     }
-    let sum = |a: f32, b: f32| r(d(a) + d(b));
-    let dif = |a: f32, b: f32| r(d(a) - d(b));
-    let c: [f64; 3] = if arith == Arith::Msvc {
-        // The Windows clients' (CoDMP15.exe 0x424de7-0x424e48) keep x's
-        // two sums, y's box sum and z's difference.
-        let (s, e) = (start.map(d), end.map(d));
-        [
-            d(r((e[0] + s[0]) - (d(lo[0]) + d(hi[0])))),
-            d(r(d(r(e[1] + s[1])) - (d(hi[1]) + d(lo[1])))),
-            d(r(e[2] + s[2])) - d(sum(hi[2], lo[2])),
-        ]
-    } else {
-        std::array::from_fn(|i| d(dif(sum(end[i], start[i]), sum(lo[i], hi[i]))))
+    let (lo, hi, s, e) = (lo.map(d), hi.map(d), start.map(d), end.map(d));
+    let st = |x: f64| d(r(x));
+    let c: [f64; 3] = std::array::from_fn(|i| (e[i] + s[i]) - (lo[i] + hi[i]));
+    let h: [f64; 3] = std::array::from_fn(|i| hi[i] - lo[i]);
+    let span: [f64; 3] = std::array::from_fn(|i| (e[i] - s[i]).abs());
+    let (c, h, span) = match arith {
+        Arith::Kept => (
+            [st(c[0]), st(c[1]), c[2]],
+            [h[0], st(h[1]), h[2]],
+            [st(span[0]), st(span[1]), span[2]],
+        ),
+        Arith::Stored => (
+            std::array::from_fn(|i| st(st(e[i] + s[i]) - st(lo[i] + hi[i]))),
+            h.map(st),
+            span.map(st),
+        ),
+        // The Windows clients' (CoDMP15.exe 0x424de7-0x424e48) keep x's two sums, y's box sum and
+        // z's difference.
+        Arith::Msvc => (
+            [
+                st(c[0]),
+                st(st(e[1] + s[1]) - (hi[1] + lo[1])),
+                st(e[2] + s[2]) - st(hi[2] + lo[2]),
+            ],
+            h.map(st),
+            span.map(st),
+        ),
     };
-    let h: [f32; 3] = std::array::from_fn(|i| dif(hi[i], lo[i]));
-    let (b0, b1) = (
-        std::array::from_fn::<f32, 3, _>(|i| start[i].min(end[i])),
-        std::array::from_fn::<f32, 3, _>(|i| start[i].max(end[i])),
-    );
-    let span: [f32; 3] = std::array::from_fn(|i| dif(b1[i], b0[i]));
-    let delta: [f32; 3] = std::array::from_fn(|i| dif(end[i], start[i]));
-    let stored = arith == Arith::Stored;
-    let var = |x: f64| if stored { d(r(x)) } else { x };
+    let delta: [f64; 3] = std::array::from_fn(|i| st(e[i] - s[i]));
+    let var = |x: f64| if arith == Arith::Stored { st(x) } else { x };
     // (i, j, k): the axis `delta x e_i` takes components j and k.
     [(1, 2), (2, 0), (0, 1)].into_iter().all(|(j, k)| {
-        let cross = var(d(delta[j]) * c[k] - d(delta[k]) * c[j]);
-        let ext = var(d(h[k]) * d(span[j]) + d(h[j]) * d(span[k]));
+        let cross = var(delta[j] * c[k] - delta[k] * c[j]);
+        let ext = var(h[k] * span[j] + h[j] * span[k]);
         cross * cross <= ext * ext
     })
 }

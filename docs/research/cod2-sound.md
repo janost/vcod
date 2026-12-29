@@ -483,8 +483,8 @@ in ms. `CL_SubtitlePrint` looks the key up in `soundaliases/subtitle.st`
 (`CL_ConsolePrint`). VERIFIED. `CG_Draw2D` draws window 3 under `cg_subtitles`
 through `Con_DrawSubtitles` (0x15dbd4) at (`cg_subtitlePosX`,
 `cg_subtitlePosY`) in lines `cg_subtitleCharHeight` high, newest at the
-bottom, whether or not the scoreboard is up. VERIFIED (the call after the bold
-messages, 0x1d1895). The stock csvs carry 1826 subtitled rows, all in
+bottom, when no scoreboard was drawn (cod2-hud.md 1). VERIFIED (the call after
+the bold messages, 0x1d1895). The stock csvs carry 1826 subtitled rows, all in
 `iw_voiceovers2.csv` and all with single-player `loadspec`s (`88ridge`,
 `libya`, `toujane`, ...), so no stock MP level loads one. VERIFIED
 (iw_07.iwd). vcod reads the key from `localizedstrings/subtitle.str`

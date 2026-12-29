@@ -102,6 +102,7 @@ impl FlameProbe {
                     t,
                     own,
                     configstrings,
+                    &self.weapons,
                     fs,
                     None,
                     r,

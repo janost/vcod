@@ -95,7 +95,7 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
 
     let anims = PlayerAnims::load(&*fs).expect("the player anims");
     let mut clips = HashMap::new();
-    let mut weapon_cache = HashMap::new();
+    let mut weapons = Vec::new();
     let mut skeletons: HashMap<String, Option<(Vec3, Vec3)>> = HashMap::new();
     let mut clocks: HashMap<u32, BodyClocks> = HashMap::new();
     let mut last: Option<Snapshot> = None;
@@ -185,8 +185,9 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
         let a = last.replace(b.clone()).unwrap_or_else(|| b.clone());
         let t = b.server_time.raw();
         let configstrings = w.configstrings();
-        let weapon_names =
-            split_weapon_list(configstrings.get(7).map(String::as_str).unwrap_or(""));
+        if weapons.is_empty() {
+            weapons = vcod_common::weapon_table::from_configstring(&*fs, &configstrings[7]);
+        }
         let from = LerpFrom {
             snap: SnapView {
                 snap: &a,
@@ -203,15 +204,13 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
             else {
                 continue;
             };
-            let tags = *skeletons.entry(model.clone()).or_insert_with(|| {
+            let tags = *skeletons.entry(model.to_string()).or_insert_with(|| {
                 let m = model::load(&*fs, &model).ok()?;
                 aim_tags(&Skeleton::build(&[&m]))
             });
             let (pos, angles) = lerp_pos_angles(num, ent, &from, 1.0, t, p);
             let barrel = ["angles2[0]", "angles2[1]", "angles2[2]"].map(|n| ent.field_f32(p, n));
-            let rotate_inc = weapon_name_for_index(&weapon_names, weapon as i32)
-                .and_then(|name| resolve_weapon_def(&mut weapon_cache, &*fs, name))
-                .map_or(0.0, |d| d.anim_hor_rotate_inc);
+            let def = weapons.get(weapon).and_then(Option::as_ref);
             guns.insert(
                 num,
                 GunFrame {
@@ -220,7 +219,7 @@ fn drawn(fs: Pk3Fs, name: &str, cvars: &[(&str, &str)]) -> Vec<Drawn> {
                     barrel,
                     uo: None,
                     tag_weapon: tags.map(|(aim, weapon)| tag_weapon_local(aim, weapon, barrel)),
-                    rotate_inc,
+                    rotate_inc: def.map_or(0.0, |d| d.anim_hor_rotate_inc),
                 },
             );
         }

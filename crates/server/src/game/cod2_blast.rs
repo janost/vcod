@@ -57,11 +57,11 @@ pub fn trace_passed(
     mask: u32,
     ignore: Option<EntId>,
 ) -> bool {
-    let Some(clip) = &host.cod2().clip else {
+    if host.cod2().clip.is_none() {
         return true;
-    };
+    }
     let mut _p = crate::tick_profile::phase("bullet/world");
-    let stopped = !clip.sees(a, b, mask)
+    let stopped = !super::builtins::cod2::sight_clear(host, a, b, mask)
         || (host.world.as_ref())
             .is_some_and(|w| w.collision.static_trace(a, b, mask, 1.0).is_some());
     _p = crate::tick_profile::phase("bullet/models");
@@ -69,7 +69,7 @@ pub fn trace_passed(
         host.touch_shot_models(cx);
         return false;
     }
-    super::cod2_combat::entity_hit(host, cx, a, b, mask, 1.0, ignore).is_none()
+    super::builtins::combat::script_model_hit(host, cx, (a, b), mask, ignore, 1.0).is_none()
 }
 
 /// `CanDamage`'s side offset (rodata 0x3264c4, 0x326534: 15 and -15).
