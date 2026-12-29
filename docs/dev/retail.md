@@ -501,6 +501,8 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
     (`VehicleProbe::weapon`);
   - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
     and pistols are semi-automatic);
+  - a new aim goes out a cmd ahead of the press, because the shot leaves along
+    the view of the cmd before it (`HitProbe::cmd`; `cod11-combat.md` 15.1);
   - joining goes through `JoinProbe`, which re-answers the team menu after
     every gamestate and `n`.
 
