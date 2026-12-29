@@ -81,8 +81,8 @@ pub use sd_probe::{RetakeProbe, SdProbe};
 pub(crate) use sight::aim_point;
 pub(crate) use sight::{
     Eyes, HEAR_BLAST, HEAR_GUNFIRE, HitFelt, Looker, Seen, WRECK_REACH, blast, chest, feel_hit,
-    foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, held_sidestep, hurt_of,
-    live_frags, loudest, notices_frag, objective_sound, read_ring, same_team, sight_enemy, step,
+    foe, frag_near, friend_in_line, friend_in_splash, gunfire, heard_step, hurt_of, live_frags,
+    loudest, notices_frag, objective_sound, past_friends, read_ring, same_team, sight_enemy, step,
     tracked_and_fov, wreck_near,
 };
 pub use sight::{HEAR_SPRINT, LiveFrag};

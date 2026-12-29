@@ -899,6 +899,36 @@ impl Cod2Bots {
         })
     }
 
+    /// [`super::past_friends`] for the body in `slot` firing at `target`.
+    pub(crate) fn friend_in_line(
+        &self,
+        level: &Cod2Level,
+        slot: usize,
+        target: [f32; 3],
+        teams: &[i32],
+        held: Option<([f32; 3], i32)>,
+    ) -> (bool, Option<[f32; 3]>) {
+        let Some(me) = level.players.get(slot).and_then(Option::as_ref) else {
+            return (false, None);
+        };
+        let mate = |i: usize| super::same_team(teams.get(slot).copied(), teams.get(i).copied());
+        let friends = bodies_beside(level, slot, mate, 0.0);
+        let now = level.level_time();
+        let w = &level.world.collision;
+        super::past_friends(
+            (
+                me.ps.origin,
+                Cod2Level::player_view_origin(&me.ps, &level.rules.bob, now),
+            ),
+            target.into(),
+            &friends,
+            self.driver.nav.as_deref(),
+            held,
+            now,
+            |eye, to| w.sight_clear(eye, to) && !self.smoked(eye, to, now),
+        )
+    }
+
     /// Whether the bot in `from` has a line to the chest or eye of the
     /// client in `to` that [`Self::enemy`] would aim along: the same points
     /// and trace, smoke included, with no cone and no range.
@@ -1541,7 +1571,7 @@ pub(crate) fn lob_probe(
     if super::mate_in_blast(mine, mates, target, radius) {
         return None;
     }
-    let bodies = bodies_beside(level, slot, super::LOB_BODY_GROW);
+    let bodies = bodies_beside(level, slot, |_| true, super::LOB_BODY_GROW);
     let throw = frag_lob(&p.ps, &p.ws, def, bodies);
     super::lob_counted(
         &|a, b| level.missile_world_trace(a, b),
@@ -1564,7 +1594,7 @@ pub(crate) fn away_probe(
 ) -> Option<[f32; 2]> {
     let p = level.players.get(slot)?.as_ref()?;
     let def = level.combat.weapons.get(usize::from(weapon))?.as_ref()?;
-    let throw = frag_lob(&p.ps, &p.ws, def, bodies_beside(level, slot, 0.0));
+    let throw = frag_lob(&p.ps, &p.ws, def, bodies_beside(level, slot, |_| true, 0.0));
     let (mine, mates) = (teams.get(slot).copied(), mates_at_risk(level, slot, teams));
     super::away(
         &|a, b| level.missile_world_trace(a, b),
@@ -1575,11 +1605,16 @@ pub(crate) fn away_probe(
     )
 }
 
-/// The boxes of the live players but `slot`, `grow` larger all round.
-fn bodies_beside(level: &Cod2Level, slot: usize, grow: f32) -> Vec<(Vec3, Vec3)> {
+/// The boxes of the live players but `slot` that `keep` passes, `grow` larger all round.
+fn bodies_beside(
+    level: &Cod2Level,
+    slot: usize,
+    keep: impl Fn(usize) -> bool,
+    grow: f32,
+) -> Vec<(Vec3, Vec3)> {
     let grow = Vec3::splat(grow);
     (level.players.iter().enumerate())
-        .filter(|&(i, _)| i != slot && playing(level, i))
+        .filter(|&(i, _)| i != slot && playing(level, i) && keep(i))
         .filter_map(|(_, o)| {
             let ps = &o.as_ref()?.ps;
             let (lo, hi) = ps.stance_box();
@@ -2167,6 +2202,71 @@ mod tests {
             Some(foe),
             "from {from} to {beside}, beside it"
         );
+    }
+
+    /// All three are pinned, the mate 150 ahead of the bot and then behind it.
+    #[test]
+    fn a_cod2_bot_holds_its_fire_for_a_teammate_in_the_line() {
+        use crate::bots::driver::BotWorld;
+        let Some(mut rig) = Cod2Rig::start("mp_toujane", "tdm", 3, true) else {
+            return;
+        };
+        rig.all_play();
+        let teams = rig.sv.teams();
+        let side = |s: usize, t: i32| {
+            rig.slots
+                .iter()
+                .filter(|&&o| teams[o] == t && o != s)
+                .count()
+        };
+        let bot = *(rig.slots.iter())
+            .find(|&&s| side(s, teams[s]) == 1)
+            .unwrap();
+        let other = |same: bool| {
+            let mut others = rig.slots.iter().filter(|&&o| o != bot);
+            *others.find(|&&o| (teams[o] == teams[bot]) == same).unwrap()
+        };
+        let (mate, foe) = (other(true), other(false));
+        for (&s, b) in rig.sv.bots_mut().unwrap().bots_mut() {
+            b.eyes = false;
+            b.set_shoot(s == bot);
+        }
+        let g = rig.sv.bots_mut().unwrap().graph().unwrap().clone();
+        let w = &rig.sv.level().unwrap().world.collision;
+        let up = Vec3::Z * 60.0;
+        let (from, to) = (g.nodes.iter())
+            .find_map(|&a| {
+                let far = |b: &&Vec3| {
+                    (500.0..700.0).contains(&a.distance(**b))
+                        && (a.z - b.z).abs() < 16.0
+                        && w.line_clear(a + up, **b + up)
+                        && w.line_clear(a + up, **b + Vec3::Z * 30.0)
+                };
+                Some((a, *g.nodes.iter().find(far)?))
+            })
+            .expect("two nodes 600 apart in sight");
+        let ahead = (to - from).normalize();
+        let chest = crate::bots::chest(to.into(), 60.0);
+        let mut fires = |at: Vec3| {
+            (0..100).any(|_| {
+                for (slot, at) in [(bot, from), (mate, at), (foe, to)] {
+                    rig.pin(slot, at);
+                }
+                let me = rig.sv.level_mut().unwrap().players[bot].as_mut().unwrap();
+                me.ps.view_angles = [0.0, ahead.y.atan2(ahead.x).to_degrees(), 0.0];
+                rig.step();
+                rig.sv.bots_mut().unwrap().bots()[&bot].fired()
+            })
+        };
+        let (line, back) = (from + ahead * 150.0, from - ahead * 100.0);
+        assert!(!fires(line), "from {from} at {to}, the mate at {line}");
+        assert!(fires(back), "from {from} at {to}, the mate at {back}");
+        rig.pin(bot, from);
+        rig.pin(mate, line);
+        let (blocked, step) = rig.sv.friend_in_line(bot, chest, &teams, None);
+        assert!(blocked && step.is_some(), "{blocked}, a step to {step:?}");
+        let no_sides = rig.sv.friend_in_line(bot, chest, &[0; 8], None);
+        assert_eq!(no_sides, (false, None), "a mode without sides");
     }
 
     /// The foe is pinned 600 off in clear sight and cannot shoot; the bot starts a retreat under

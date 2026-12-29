@@ -263,8 +263,8 @@ Each tick a bot does the first of these that applies:
 - A new target costs a reaction delay. It fires before its aim settles,
   and on CoD1 and CoD2 it aims by where the gun points, pulling sway and
   recoil back late and in part, as a hand does. With a
-  teammate in the line of fire it steps aside, from the first tick it
-  sees the target.
+  teammate in the line of fire it holds its fire and steps aside, from
+  the first tick it sees the target. CoD4's bots do neither.
 - A bolt rifle has one round a cycle, so the bot waits for a closer line
   than with a semi-automatic, and at times it steps back from an enemy
   within 300 units.

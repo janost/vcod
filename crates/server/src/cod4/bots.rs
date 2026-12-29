@@ -513,8 +513,7 @@ impl BotWorld for Cod4Server {
         self.cod4_bots().hit_on(self.game.level.as_ref()?, slot)
     }
 
-    /// None: only CoD1's bots hold their fire for a teammate; not measured
-    /// here.
+    /// None: the rule costs CoD4's bots too much CPU.
     fn friend_in_line(
         &self,
         _: usize,
