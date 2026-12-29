@@ -1944,7 +1944,7 @@ pub(super) fn vm_uniform_group(
     buf: &wgpu::Buffer,
     tex: &TexSamplers,
 ) -> wgpu::BindGroup {
-    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
+    let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries(vcod_common::material::TexFilter::Common);
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("viewmodel uniform bind group"),
         layout,

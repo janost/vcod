@@ -2002,7 +2002,8 @@ disassembly).
   without a mip filter loads without mips. wgpu takes anisotropy only with
   linear mips, so a texture of filter 3 or 4 blends its mips whatever its
   byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages,
-  effects and the HUD share the common byte's filter (3, nearest mips).
+  effects and the HUD share the common byte's filter (3, nearest mips), but for
+  the clouds of filter 4 (cod4-effects.md 5).
 - The water's height map says filter 2 without mips; vcod reads it with
   mips.
 

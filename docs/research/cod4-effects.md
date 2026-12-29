@@ -218,6 +218,15 @@ negative or past the amplitude, only when the amplitude is set
   here they slant. `particle_cloud*.hlsl` offsets a corner by the matrix times
   `uv - 0.5`, as CoD2's. VERIFIED (the instructions, the bytecode). vcod
   negates the velocity for CoD4 (`FxSystem::clouds`).
+- A flake thinner than a pixel is as bright as the mip level it samples.
+  `cloud_snowflake01`'s image is `snowflake#0`, whose stored levels grow denser as
+  they shrink: mean alpha 3.9 at 64, 12.5 at 16, 39 at 4 and 77 at 2 texels. It is
+  the one effect material with sampler state 0x14, 4x anisotropy (cod4-world.md
+  9.11); the others are 3 with nearest mips (127 materials) or 2 without mips (66).
+  VERIFIED (the zones, the iwi). With the common 2x a level too small was drawn, and
+  mp_cargoship's rain had a fifth more streaks than retail, whose count of clouds,
+  81 to 90 alive, and of flakes, 1024 in each (0x64684d), are vcod's. VERIFIED
+  (retail's memory, the instructions).
 - **One size or two.** Without flag 0x10000000 the drawn `size[1]` is the
   drawn `size[0]` (0x496b1d), whatever the samples hold. So the sparks of
   `explosions/small_vehicle_explosion` (a cloud, samples 5 and 25) are
