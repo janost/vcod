@@ -240,7 +240,8 @@ impl NavGraph {
 
     /// Marks [`Edge::risky`]: a way down that falls from [`RISK_ASIDE`] off its node, a drop onto a
     /// beam or caught only by the rungs, a walk that falls from [`GAP_ASIDE`] off its line or
-    /// crosses a ladder's shaft. Runs after [`Self::mark_perches`].
+    /// crosses a ladder's shaft, a mantle whose own fall hurts, which no walk's does ([`max_drop`]).
+    /// Runs after [`Self::mark_perches`].
     fn mark_risky(&mut self, world: &CollisionWorld) {
         let drops: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
@@ -295,10 +296,11 @@ impl NavGraph {
                 )
             })
         });
+        let hurts = falls().min;
         self.edges
             .iter_mut()
             .flatten()
-            .for_each(|e| e.risky = false);
+            .for_each(|e| e.risky = e.land.is_some_and(|l| l.fall > hurts));
         for ((a, b), r) in drops.into_iter().zip(risky) {
             if let Some(e) = self.edge_mut(a, b) {
                 e.risky = r;
@@ -335,7 +337,6 @@ impl NavGraph {
                 e.risky = true;
             }
         }
-        let hurts = falls().min;
         let across: Vec<(u32, u32)> = self
             .edges_where(|e| !e.jump && !e.mantle)
             .filter(|&(a, b)| {
@@ -1491,6 +1492,35 @@ pub(super) mod tests {
         let radio = g.nearest([-1939.0, 251.0, 212.0]).unwrap();
         assert!(g.nodes[radio as usize].z > 200.0);
         assert!(g.reaches(street, radio));
+    }
+
+    #[test]
+    fn a_mantle_whose_fall_hurts_is_risky() {
+        let world = vcod_common::collision::test_world(&[]);
+        let risky = |fall: f32| {
+            let probe = MantleProbe::new(Sources::Cod4, &(), move |_, from, yaw| {
+                (from.truncate().length() < 1.0 && yaw == 0.0).then_some(Landing {
+                    at: from + Vec3::X * 128.0,
+                    fall,
+                })
+            });
+            let g = NavGraph::build_opts(
+                &world,
+                &[[0.0, 0.0, 0.125], [256.0, 0.0, 0.125]],
+                &[],
+                &[],
+                &[],
+                MoveRules::Uo,
+                Some(&probe),
+                None,
+                true,
+            );
+            let [a, b] = [0.0, 128.0].map(|x| g.nearest([x, 0.0, 0.0]).unwrap());
+            assert!(g.has(a, b, |e| e.mantle));
+            g.has(a, b, |e| e.risky)
+        };
+        assert!(risky(falls().min + 1.0));
+        assert!(!risky(falls().min - 1.0));
     }
 
     /// A door frame whose jamb stands 4 units into the line between two nodes: a body run node to

@@ -22,8 +22,9 @@ pub struct Edge {
     /// until the body lands ([`Gait::CrouchJump`]), through a window too
     /// low for a standing body ([`NavGraph::link_pockets`]).
     pub crouched: bool,
-    /// A body a few units off the edge's line falls ([`NavGraph::mark_risky`]): a plan takes one
-    /// only where there is no other way ([`RISK_COST`]).
+    /// A body a few units off the edge's line falls, or its own fall hurts
+    /// ([`NavGraph::mark_risky`]): a plan takes one only where there is no other way
+    /// ([`RISK_COST`]).
     pub risky: bool,
     /// Only a CoD2 or CoD4 mantle climbs it ([`NavGraph::link_mantles`]): a
     /// bot on one runs at the wall and jumps once pmove offers the climb.
