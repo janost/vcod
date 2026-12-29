@@ -130,6 +130,11 @@ pub fn angle_normalize_180(a: f32) -> f32 {
 /// (CoD4's font glow materials, `fonts/*_glow`), the image the rest names.
 pub const ADDITIVE: &str = "$add:";
 
+/// The prefix, behind [`ADDITIVE`], of an image a CoD4 material reads with its mipmaps, the
+/// nearest one, and of one it reads by the nearest texel.
+pub const MIPMAPPED: &str = "$mip:";
+pub const NEAREST: &str = "$nearest:";
+
 /// Retail's default shader (`<default>`, CoDMP.exe 0x4fd780) as a HUD
 /// texture: the `*default` image drawn opaque and uncoloured.
 pub const DEFAULT_SHADER: &str = "$default";

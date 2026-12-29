@@ -570,7 +570,10 @@ mod tests {
                 matches!(&line[1], Piece::Icon { material, flip: true, .. } if material == "hud_icon_m16a4_grenade")
             );
             println!("most quads {most}, textures {textures:?}");
-            assert!(textures.contains("images/gamefonts_pc.iwi"), "{textures:?}");
+            assert!(
+                textures.contains("$mip:images/gamefonts_pc.iwi"),
+                "{textures:?}"
+            );
             assert!(textures.iter().any(|t| t.contains("m16a4")), "{textures:?}");
             assert!(most > 100, "{most} quads");
             // cod4-hud.md 6: dead on the ground, before the killcam follows the killer.
