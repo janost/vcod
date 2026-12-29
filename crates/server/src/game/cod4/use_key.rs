@@ -286,10 +286,9 @@ impl Cod4Level {
             return;
         };
         p.ps.set(ps!("cursorHint"), 0);
-        // `G_FreeEntity` cleared it inside a script's `delete()`.
         let ents = &self.rt.host.ents;
         let named = ents.handle(p.ps.word(ps!("cursorHintEntIndex")));
-        if named.and_then(|id| ents.get(id)).is_none_or(|e| e.unlinked) {
+        if named.is_none() {
             p.ps.set(ps!("cursorHintEntIndex"), ENTITYNUM_NONE);
         }
         if p.ps.word(ps!("throwBackGrenadeOwner")) == ENTITYNUM_NONE {
@@ -640,8 +639,7 @@ impl Cod4Level {
             }
         }
         c4.table = table;
-        c4.items.retain(|i| i.id != id);
-        c4.taken.push(id);
+        self.rt.host.free_entity(id);
         self.drop_from_hints(id);
         if let Some(p) = self.players[slot].as_mut() {
             let mut pm = vcod_cod4::pmove::PlayerState::from_wire(&p.ps);

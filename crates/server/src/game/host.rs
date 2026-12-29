@@ -2263,6 +2263,9 @@ impl GameHost {
         if let Some(ms) = profile.ent_reuse_after_ms {
             ents.set_reuse_after(ms);
         }
+        if profile.vm.removed_entities {
+            ents.keep_removed_objects();
+        }
         GameHost {
             configstrings: crate::configstrings::ConfigStrings::new(configstrings),
             ents,
@@ -2553,6 +2556,8 @@ impl GameHost {
         self.missiles.free_vehicle_refs(id);
         if let HostExt::Cod4(c) = &mut self.ext {
             c.missiles.retain(|m| m.id != id);
+            c.items.retain(|i| i.id != id);
+            c.placing.retain(|(_, i)| i.id != id);
             c.free_owner_refs(crate::game::combat::Attacker::Entity(id));
         }
         self.triggers.remove(id);
@@ -3027,7 +3032,9 @@ impl Host for GameHost {
         let (except, route) = self
             .memo
             .read(self.profile, cx, field, ent.0 >= FIRST_HUD_ELEM);
-        let e = self.ents.get(ent)?;
+        let Some(e) = self.ents.get(ent) else {
+            return Some(cx.get_field(self.ents.removed_object(ent)?, field));
+        };
         if except.is_none() {
             return Some(read_route(&self.ext, cx, ent, e, field, route));
         }

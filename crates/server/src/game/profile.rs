@@ -16,6 +16,18 @@ use crate::game::netname::{DropColours, NameRules};
 use crate::game::trigger::{self, TriggerKind};
 use crate::game::vote::VoteRules;
 
+/// When `delete()` frees its entity (cod4-combat.md 14).
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum DeleteFrees {
+    /// CoD1: 100 ms on.
+    Later,
+    /// CoD2: the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the call
+    /// (`Scr_Delete` 0x8111ea2), but the entity goes 100 ms on, where retail's goes too.
+    NumberInCall,
+    /// CoD4 1.7 (0x80c3cd6): inside the call.
+    InCall,
+}
+
 /// One game version's host rules.
 pub struct HostProfile {
     pub game: Game,
@@ -30,13 +42,12 @@ pub struct HostProfile {
     /// `G_Spawn` hands a freed slot out again only this long after its free
     /// (CoD2's 500 ms, cod2-protocol.md 15.1); `None` at once.
     pub ent_reuse_after_ms: Option<i32>,
-    /// `delete()` ends in `G_FreeEntity` (CoD2's `Scr_Delete` 0x8111ea2, CoD4 1.7's
-    /// 0x80c3cd6): the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the
-    /// call. The entity still goes 100 ms out, as CoD1's (cod4-combat.md 14).
-    pub delete_frees_in_call: bool,
+    pub delete_frees: DeleteFrees,
     /// `delete()` on a client is a script error (`Cannot delete a client
     /// entity`; CoD2's 0x8111ea2, CoD4 1.7's `Scr_Delete`, cod4-combat.md 14).
     pub delete_refuses_client: bool,
+    /// A hudelem's free notifies it `death` (CoD4 1.7's 0x80c77c8).
+    pub hud_free_notifies_death: bool,
     /// `solid()` and `notSolid()` write a `script_model`'s contents and link it (CoD2's 0x811a004
     /// and 0x811a106, CoD4 1.7's 0x809a186 and 0x809a053), so a `notSolid()`ed one stops nothing;
     /// CoD1's still stops a round (cod11-combat.md 2.7).
@@ -368,8 +379,9 @@ const fn cod1(
         builtins,
         compile_against_builtins: false,
         ent_reuse_after_ms: None,
-        delete_frees_in_call: false,
+        delete_frees: DeleteFrees::Later,
         delete_refuses_client: false,
+        hud_free_notifies_death: false,
         solid_writes_models: false,
         earthquake_refuses_zero: false,
         attach_slots: 6,
@@ -510,8 +522,9 @@ pub static COD2: HostProfile = HostProfile {
     builtins: BuiltinSet::cod2,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees_in_call: true,
+    delete_frees: DeleteFrees::NumberInCall,
     delete_refuses_client: true,
+    hud_free_notifies_death: false,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
     attach_slots: 7,
@@ -623,8 +636,9 @@ pub static COD4: HostProfile = HostProfile {
     builtins: BuiltinSet::cod4,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees_in_call: true,
+    delete_frees: DeleteFrees::InCall,
     delete_refuses_client: true,
+    hud_free_notifies_death: true,
     solid_writes_models: true,
     earthquake_refuses_zero: true,
     attach_slots: 19,

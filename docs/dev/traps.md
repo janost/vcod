@@ -1305,11 +1305,10 @@ otherwise.
   `playSoundToTeam` on `begin_firing` spawns a temp entity no snapshot
   carries, and the claymore it speaks for lands one number up
   (cod4-combat.md 10.2.2).
-- An item the touch pass or the use key takes goes through `taken`,
-  not `free_entity`: `engine_notifies` reach only live entities, so an item
-  freed in the pass drops its own `touch` and `trigger`. `isDefined` answers
-  0 for it at once, which `_oldschool.gsc` waits for (cod4-combat.md
-  6.2.1).
+- A freed entity's threads run on and its script fields read to the end of
+  the frame (cod4-gsc.md 11.1). A stock loop on an entity ends by
+  its `endon("death")` alone, so a free that skips retail's `death` notify
+  leaves the loop running for the rest of the level.
 - A blast walks 1.7's world sector tree, whose lists ascend by number, but
   a probe that logs each victim from its own `waittill` thread prints them
   newest notify first. Read a take's `damage` lines in reverse before
