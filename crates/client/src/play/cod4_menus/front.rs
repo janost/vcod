@@ -41,6 +41,16 @@ pub const SERVER_DVARS: [&str; 9] = [
     "sv_punkbuster",
 ];
 
+/// What 1.7 registers [`SERVER_DVARS`] at (`iw3mp.exe` 0x5300a3.., 0x54192e) where no startup
+/// config sets them. PunkBuster's 1 is left out: `vcod-server` has none.
+pub const REGISTERED: [(&str, &str); 5] = [
+    ("sv_hostname", "CoD4Host"),
+    ("sv_minping", "0"),
+    ("sv_maxping", "0"),
+    ("sv_voice", "0"),
+    ("g_allowvote", "1"),
+];
+
 /// Adds [`BOT_ROWS`] to `createserver`, each a copy of the row that picks `ui_dedicated`.
 pub fn add_bot_rows(defs: &mut HashMap<String, ScriptMenu>) {
     let layout = defs.get_mut("createserver").and_then(|d| d.layout.as_mut());

@@ -226,7 +226,7 @@ impl Session {
         &mut self,
         cx: &mut ClientFrame,
         events: &[Event2],
-        cam: &FlyCamera,
+        cam: &mut FlyCamera,
     ) -> Option<play::cod2_view::ViewOut> {
         match self {
             Session::Cod2(c) => c.view(cx, events, cam),

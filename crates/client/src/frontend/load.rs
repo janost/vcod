@@ -223,6 +223,11 @@ impl Ui {
             key_fields: Default::default(),
             refused: HashSet::new(),
             server_cvars: HashMap::new(),
+            server_defaults: if load {
+                create::server_defaults(fs)
+            } else {
+                HashMap::new()
+            },
             cod2: (fs.game() == Game::Cod2).then(cod2::Cod2Rects::default),
             key_game: match fs.game() {
                 Game::Cod2 => (cdkey::KeyGame::Cod2, false),

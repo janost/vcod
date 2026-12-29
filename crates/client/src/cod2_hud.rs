@@ -176,6 +176,8 @@ pub struct Cod2Hud {
     /// The keys bound to `+attack`, `toggleads` (else `+speed`) and
     /// `+melee` (else `+melee_breath`), for a spectator's follow lines.
     pub follow_keys: [String; 3],
+    /// The drawn view's eye and angles, what the compass and the damage icons turn by.
+    pub view: (glam::Vec3, [f32; 3]),
     /// The entity the crosshair trace met this frame (`cod2_names::scan`).
     pub crosshair_hit: Option<u32>,
     /// `cg_drawCrosshairNames`, `cg_drawCrosshairNamesPosX` and `PosY`.
@@ -288,6 +290,7 @@ impl Default for Cod2Hud {
             vote,
             objective: String::new(),
             follow_keys: Default::default(),
+            view: (glam::Vec3::ZERO, [0.0; 3]),
             crosshair_hit: None,
             crosshair_names: (true, 300, 180),
             names: Default::default(),
@@ -599,6 +602,7 @@ impl Cod2Hud {
                 .map(|(_, v)| v.clone())
         };
         let input = HudInput {
+            view: self.view,
             weapons,
             selected: self.selected,
             use_key: &self.use_key,
@@ -653,7 +657,7 @@ impl Cod2Hud {
             ));
         }
         self.player
-            .build_late(frame, weapons, fonts, (w, h), now, loc, &mut out);
+            .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);
         self.scoreboard.intermission = ps.pm_type == PM_INTERMISSION;
         let info = |key: &str| {
             vcod_common::net::info_value_for_key(frame.configstrings.get(0), key).unwrap_or("")

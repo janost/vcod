@@ -132,6 +132,7 @@ fn sized_sprite(centre: Vec3, radius: f32, right: Vec3, up: Vec3, shader: &str) 
         centre - r - u,
     ];
     FxQuad {
+        blast: 0,
         verts: corners.map(|c| c.to_array()),
         uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
         rgba: [1.0; 4],

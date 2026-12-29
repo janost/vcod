@@ -200,7 +200,7 @@ fn logged_move(mv: &[(i32, common::CmdMove)], st: i32) -> common::CmdMove {
     at.checked_sub(1).map_or((0, 0), |k| mv[k].1)
 }
 
-/// The forward move the script clock (`common::cmds_script_ms`) puts on the
+/// The forward move the script clock (`common::Cmds::script_ms`) puts on the
 /// cmd at `st`: full while its script time lies in `throttle`.
 fn script_forward(ms: &[(i32, u64)], throttle: &std::ops::Range<u64>, st: i32) -> i8 {
     let at = ms.partition_point(|(t, _)| *t <= st);

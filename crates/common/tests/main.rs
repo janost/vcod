@@ -2,6 +2,7 @@
 
 mod cod2_iwd_iwi;
 mod doc_citations;
+mod doc_names;
 mod env_vars_documented;
 mod evidence_labels;
 mod game_protocol;
