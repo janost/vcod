@@ -208,19 +208,19 @@ impl TextureFilter {
     }
 }
 
-/// The filter of each [`TexFilter`], in its order.
+/// The filter of each [`TexFilter`], in its order, then the one of a HUD image with mipmaps.
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Filters(pub [TextureFilter; TexSamplers::ROWS - 1]);
+pub struct Filters(pub [TextureFilter; TexSamplers::ROWS]);
 
 impl Filters {
     /// CoD1's and CoD2's: `r_textureMode`'s for every image.
     pub fn all(f: TextureFilter) -> Filters {
-        Filters([f; TexSamplers::ROWS - 1])
+        Filters([f; TexSamplers::ROWS])
     }
 
-    /// `R_SetTexFilter` (iw3mp.exe 0x631740; cod4-world.md 9.11). `mode` replaces every
-    /// mipmapped texture's filter and mip mode. Else a texture with anisotropy blends its
-    /// mipmaps: wgpu takes the two only together.
+    /// `R_SetTexFilter` (iw3mp.exe 0x631740; cod4-world.md 9.11). `mode` replaces every mipmapped
+    /// texture's filter and mip mode. Else one with anisotropy blends its mipmaps, as wgpu takes
+    /// the two only together; the flat HUD takes the nearest mipmap and no anisotropy.
     pub fn cod4(mode: Option<TextureFilter>, min: i32, max: i32) -> Filters {
         let max = max.clamp(1, 16);
         let min = min.clamp(1, max);
@@ -239,6 +239,12 @@ impl Filters {
             own(4, false),
             own(4, true),
             TextureFilter::by_name("GL_NEAREST").unwrap(),
+            TextureFilter {
+                aniso: 1,
+                ..mode
+                    .or(TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST"))
+                    .unwrap()
+            },
         ])
     }
 }
@@ -295,6 +301,8 @@ pub fn skin_levels(fs: &dyn AssetSource) -> impl Fn(&str) -> Option<Image> + '_ 
 /// sampler, so a filter change rebuilds only these.
 pub struct TexSamplers {
     rows: [[wgpu::Sampler; 4]; TexSamplers::ROWS],
+    /// Of a HUD image with mipmaps, by the clamped axes.
+    hud: [wgpu::Sampler; 4],
 }
 
 impl TexSamplers {
@@ -320,32 +328,45 @@ impl TexSamplers {
     pub fn new(device: &wgpu::Device, filters: &Filters) -> Self {
         use wgpu::AddressMode::{ClampToEdge, Repeat};
         let linear = TextureFilter::by_name("GL_LINEAR").unwrap();
+        let by_axes = |f: TextureFilter| {
+            std::array::from_fn(|axes| {
+                let mut d = f.sampler("image sampler", Repeat);
+                // `s` is u, `t` is v
+                if axes & 1 != 0 {
+                    d.address_mode_u = ClampToEdge;
+                }
+                if axes & 2 != 0 {
+                    d.address_mode_v = ClampToEdge;
+                }
+                if axes == 3 {
+                    d.address_mode_w = ClampToEdge;
+                }
+                device.create_sampler(&d)
+            })
+        };
+        let [.., hud] = filters.0;
         TexSamplers {
             rows: std::array::from_fn(|row| {
-                let f = match row {
+                by_axes(match row {
                     Self::UNMIPPED => linear,
                     _ => filters.0[row - 1],
-                };
-                std::array::from_fn(|axes| {
-                    let mut d = f.sampler("image sampler", Repeat);
-                    // `s` is u, `t` is v
-                    if axes & 1 != 0 {
-                        d.address_mode_u = ClampToEdge;
-                    }
-                    if axes & 2 != 0 {
-                        d.address_mode_v = ClampToEdge;
-                    }
-                    if axes == 3 {
-                        d.address_mode_w = ClampToEdge;
-                    }
-                    device.create_sampler(&d)
                 })
             }),
+            hud: by_axes(hud),
         }
     }
 
+    const fn axes(clamp: Clamp) -> usize {
+        clamp.s as usize | (clamp.t as usize) << 1
+    }
+
     pub fn get(&self, row: usize, clamp: Clamp) -> &wgpu::Sampler {
-        &self.rows[row][usize::from(clamp.s) | usize::from(clamp.t) << 1]
+        &self.rows[row][Self::axes(clamp)]
+    }
+
+    /// A HUD image's with mipmaps.
+    pub fn hud(&self, clamp: Clamp) -> &wgpu::Sampler {
+        &self.hud[Self::axes(clamp)]
     }
 
     /// Every sampler in the order `tables.wgsl`'s `samplers` holds them.
@@ -1309,6 +1330,7 @@ mod tests {
         };
         assert_eq!(mips(1)[..4], [false, true, false, true]);
         assert_eq!(mips(16)[..4], [true; 4]);
+        assert!(!mips(16)[5], "a HUD image keeps the nearest mipmap");
         let bilinear = TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST");
         let d = Filters::cod4(bilinear, 8, 16).0[0].sampler("t", wgpu::AddressMode::Repeat);
         assert_eq!(d.anisotropy_clamp, 1);

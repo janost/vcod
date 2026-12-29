@@ -340,6 +340,31 @@ does the f32 world-frame one. The 1.5b and UO fixtures carry `fJumpPeak`
 (`jump_peak=`), and the replay takes the penalty's `pm_time` with no flag
 (cod15-movement.md 2), as `predict::from_wire` does.
 
+### 2.6 A box against a player
+
+A trace whose capsule argument is 0 meets a player's box, not his capsule.
+
+- VERIFIED (the instructions), `CoDUOMP.exe`: the syscalls 0x26 and 0x27 pass
+  0 (0x402844, 0x402885), 0x28 and 0x29 pass 1 (0x4028be, 0x402902).
+  `CM_Trace` (0x427ed0) sends a move at the model 0x1fe to 0x427740, the
+  capsule through capsule, when its sphere's use flag is set, and to 0x427a50
+  when it is not (0x4284a5..0x4284c8).
+- INFERRED (decompile), 0x427a50: Q3's `CM_TraceBoundingBoxThroughCapsule`.
+  It swaps the two. The player's bounds become the moving capsule, the
+  trace's box becomes the temp model, and 0x426a80 clips the one against the
+  other's six axial faces, each moved out by the capsule's extent on its axis
+  (`tw+0x10c..+0x114`: the radius, the radius, the half height). So the trace
+  stops at the player's box grown by its own, 0.125 (0x5b9cb4, VERIFIED
+  bytes) short, and its normal is a face of the box.
+- INFERRED (decompile): 1.1's `CoDMP.exe` (0x4240a0) and 1.5's (0x425fa0) are
+  the same function.
+- VERIFIED (the instructions): `CG_Trace` (1.1 cgame 0x30029030, UO
+  0x30035310) uses 0x26 and 0x27, and pmove's slot (1.1 0x300290b0, UO
+  0x30035390) 0x28 and 0x29. INFERRED, its callers: the crosshair's name scan
+  (1.1 0x30016ed6, UO 0x3001a554), UO's client-traced rounds, its flame chunks
+  (coduo-diff.md 19.3) and their report take a player as his box.
+- vcod: `MoveWorld::cg_trace`, beside `box_trace` for the capsule.
+
 ## 3. Bounds and the link
 
 VERIFIED: `G_SetPlayerSize` (0x42fd4) reads `g_bounds_width` "30" and
