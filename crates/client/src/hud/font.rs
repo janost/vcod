@@ -587,17 +587,14 @@ impl TextStyle {
         let s = font.glyph_scale * font.unit_scale() * scale;
         let ascent = font.max_height as f32 * s;
         let (x, y) = match snap {
-            true => (snap_px(x), snap_px(y + ascent) - ascent),
+            true => (
+                f32::round_ties_even(x),
+                f32::round_ties_even(y + ascent) - ascent,
+            ),
             false => (x, y),
         };
         (x - 0.5 * s, y - 0.5 * s)
     }
-}
-
-/// `UI_DrawText`'s round: the float plus 2^-30 (CoD2MP_s.exe 0x5c3f20)
-/// through `fistp` at the default round-to-nearest.
-fn snap_px(v: f32) -> f32 {
-    (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32
 }
 
 /// Lays out `text` with its top-left at (x, y) window px, `unit` of them to a virtual unit: per

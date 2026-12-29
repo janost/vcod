@@ -625,7 +625,7 @@ fn a_dead_players_weapon_drops_and_is_swapped_up() {
     );
     assert_eq!(f.level.rt.host.clients[0].weapons.current, own);
     let eye = super::cod2::Cod2Level::view_origin(&f.level.players[0].as_ref().unwrap().ps);
-    let ang = crate::game::builtins::math::vectoangles((at - eye).to_array());
+    let ang = vcod_cod2::pmove::aim::vectoangles((at - eye).to_array());
     f.aim[0] = [ang[0], ang[1]];
     f.frames(2);
     f.buttons[0] = 0x8;

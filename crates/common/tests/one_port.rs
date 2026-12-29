@@ -66,6 +66,7 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x4ea530, 2, "by_name parses the filter name; set_texture_filter applies a parsed filter"),
     (0x4f0780, 2, "two steps: overbrightBits, then identityLight computed from it"),
     (0x4fc5c0, 2, "one cuts the skin lookup name, the other loads the skin image"),
+    (0x562980, 2, "EffectFrame::of_axis calls axis_to_quat"),
     (0x5875f0, 2, "viewmodel composes a flat DObj tree, players sample locals off channels"),
     (0x5a882c, 2, "box geom against capsule geom, each with its own contact kernels"),
     (0x80536ba, 2, "item adds TR_LINEAR_STOP and passes gravity to the missile's Traj::at"),
@@ -87,11 +88,13 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x80985c8, 2, "engine picks the delta base and flags, the CoD2 half writes the bytes"),
     (0x809c2ee, 2, "one parses the packet's frames, the other routes them to listeners"),
     (0x809c3c6, 2, "one parses the pregame packet, the other routes each frame"),
+    (0x80a3774, 2, "Cod2Combat's g_random calls GameRand's"),
     (0x80a45fc, 2, "vec3_normalize_to calls the common port and drops the length"),
     (0x80a5352, 2, "touch_items calls player_touches for the overlap test"),
     (0x80a84b8, 2, "trait method declaration and the x87 fold the CoD2 impl of it calls"),
     (0x80b4020, 2, "script point trace passes the owner; missile trace also tests other grenades"),
     (0x80cc7ba, 2, "posed_body_tag picks the pose and place, then calls world_tag"),
+    (0x80df5d4, 2, "tr_type_to_cod2 renumbers for the types it reads"),
     (0x80e4644, 2, "stance_box rebuilds the box from pm_flags after check_duck's cmd is done"),
     (0x80e6eb8, 3, "update_view_angles calls the turret arm and the ladder arm"),
     (0x80e8934, 2, "pmove_single calls update_firing_flag for its EF_FIRING part"),
@@ -101,10 +104,9 @@ const SHARED: &[(u32, usize, &str)] = &[
     (0x810bb0a, 2, "turret_end_frame calls turret_think_client for each gunner"),
     (0x81150ae, 2, "sweep_edge calls edge_kernel and writes the strike into the trace"),
     (0x817d0fe, 2, "world_clear calls Cod4Clip::sees and adds the static models"),
-    (0x818e910, 2, "turret copy rounds at 80 bit with glibc sinf; axis4 at 53 bit with std sin"),
+    (0x8190540, 2, "the pose keeps 64 bits, pmove and the missile 53"),
     (0x8190590, 2, "one is the trait declaration, the other 1.7's out of line kept form"),
-    (0x81915d8, 4, "a z keeping wrapper, the 80 bit 2D and 3D forms, and flight's 53 bit copy"),
-    (0x8191a72, 3, "pmove takes the 53-bit vectopitch and vectoyaw, the server port is 80-bit"),
+    (0x81915d8, 3, "a z keeping wrapper and the 80 bit 2D and 3D forms"),
     (0x81951fe, 2, "rest_angles builds the axis and calls axis_to_angles"),
     (0x3001da80, 2, "picked_up_weapon filters the event; picked_up then decides the selection"),
     (0x30022f90, 2, "one does CG_Init's cvars and shellshocks, the other rereads the map"),
@@ -120,17 +122,9 @@ const SHARED: &[(u32, usize, &str)] = &[
 /// Address and count of the ports that are still to become one.
 #[rustfmt::skip]
 const UNMERGED: &[(u32, usize)] = &[
-    (0x3dccc, 2),
-    (0x1de5b8, 2),
-    (0x561690, 2),
-    (0x562980, 3),
     (0x80659cc, 2),
     (0x8065a38, 2),
-    (0x80a3774, 2),
     (0x80a4424, 2),
-    (0x80a9558, 2),
-    (0x80df5d4, 3),
-    (0x8190540, 3),
 ];
 
 /// The address of the first `` `Name` (0xADDR `` in `doc`.

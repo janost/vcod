@@ -623,6 +623,9 @@ impl Cod2Hud {
             .collect();
         let sp = ScreenPlacement::new(w, h);
         let pass = cod2elem::Pass {
+            // Its x87 runs in single precision (cod2-fonts-menus.md 3).
+            round: f32::round_ties_even,
+            text_unit: 1.0,
             font: &|e| {
                 let (slot, scale) = match e.font {
                     1 => (Slot::BigFixed, 0.5 * e.font_scale),

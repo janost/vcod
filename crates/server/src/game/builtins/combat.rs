@@ -318,7 +318,7 @@ pub(crate) fn dead_yaw(
     };
     let (to, from) = (vector(toward, "origin"), vector(me, "origin"));
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    super::math::vectoyaw(d) as i32
+    vcod_common::pmove::vectoyaw(d.into()) as i32
 }
 
 /// What `suicide()` and `Cmd_Kill_f` share: the vitals and the sim's op, without knockback. Returns

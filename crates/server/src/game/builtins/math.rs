@@ -7,7 +7,7 @@ use std::f64::consts::PI;
 use super::args::{float, int, vector};
 use crate::game::host::GameHost;
 use glam::Vec3;
-use vcod_common::x87::{self, F80};
+use vcod_common::x87::{self, F80, vectoangles_1_7};
 use vcod_gsc::{Cx, ErrorKind, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -243,28 +243,9 @@ pub fn vector_to_angles(host: &mut GameHost, _cx: &mut Cx, _recv: Recv, args: &[
         return Err(ErrorKind::BadType("vectorToAngles takes a vector"));
     };
     Ok(Value::Vector(match host.profile.math {
-        MathRounding::Cod2 => vectoangles_cod2(*v),
+        MathRounding::Cod2 => vcod_cod2::pmove::aim::vectoangles(*v),
         _ => vectoangles(*v),
     }))
-}
-
-/// CoD2's `vectoangles` (0x80a4fe2, `vectorToAngles` 0x81142ce): the flat length is stored as a
-/// float (0x80a50ae).
-pub fn vectoangles_cod2(v: [f32; 3]) -> [f32; 3] {
-    if v[1] == 0.0 && v[0] == 0.0 {
-        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
-    }
-    let degrees = |atan: f64, k: f64| {
-        let a = (F80::from_f64(atan) * F80::from_f64(k) / F80::from_f64(PI)).to_f32();
-        if a < 0.0 { a + 360.0 } else { a }
-    };
-    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
-    let flat = root(MathRounding::Cod2, x * x + y * y);
-    [
-        degrees(f64::from(v[2]).atan2(f64::from(flat)), -180.0),
-        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
-        0.0,
-    ]
 }
 
 /// `vectoangles` on the x87: the atans in double, each angle stored as a
@@ -290,29 +271,6 @@ pub fn vectoangles(v: [f32; 3]) -> [f32; 3] {
     [pitch, yaw, 0.0]
 }
 
-/// 1.7's `vectoangles` (0x8191a72): the pitch's flat length stays unrounded into its `atan2`
-/// (0x8191afc), and a non-negative angle gets 0 added, so a -0 comes back +0 (cod4-gsc.md 3.2,
-/// "Missiles under 1.7").
-pub fn vectoangles_1_7(v: [f32; 3]) -> [f32; 3] {
-    use vcod_common::x87::F80;
-    if v[0] == 0.0 && v[1] == 0.0 {
-        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
-    }
-    let pi = F80::from_f64(std::f64::consts::PI);
-    let degrees = |atan: f64, k: f32| {
-        let a = (F80::from_f64(atan) * F80::from_f32(k) / pi).to_f32();
-        let add = if a < 0.0 { 360.0 } else { 0.0 };
-        (F80::from_f32(add) + F80::from_f32(a)).to_f32()
-    };
-    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
-    let flat = (x * x + y * y).sqrt().to_f64();
-    [
-        degrees(f64::from(v[2]).atan2(flat), -180.0),
-        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
-        0.0,
-    ]
-}
-
 /// CoD4's `vectorToAngles(v)`: [`vectoangles_1_7`].
 pub fn vector_to_angles_1_7(
     _host: &mut GameHost,
@@ -324,21 +282,6 @@ pub fn vector_to_angles_1_7(
         return Err(ErrorKind::BadType("vectorToAngles takes a vector"));
     };
     Ok(Value::Vector(vectoangles_1_7(*v)))
-}
-
-/// `vectoyaw` (1.1d 0x3dccc): the atan in double, stored as a float, and
-/// 360 added on the stack when it is negative, so a caller that truncates
-/// it reads the sum unrounded. 0 for a vector with no horizontal part.
-pub(crate) fn vectoyaw(v: [f32; 3]) -> f64 {
-    if v[1] == 0.0 && v[0] == 0.0 {
-        return 0.0;
-    }
-    let yaw = (f64::from(v[1]).atan2(f64::from(v[0])) * 180.0 / std::f64::consts::PI) as f32;
-    if yaw < 0.0 {
-        f64::from(yaw) + 360.0
-    } else {
-        f64::from(yaw)
-    }
 }
 
 /// `anglesToForward`, `anglesToRight` and `anglesToUp` (1.1d 0x5eb20, 0x5eae4, 0x5eaa8; object
