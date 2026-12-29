@@ -320,13 +320,20 @@ The dlight pass in detail, all CoDMP.exe 1.1:
   writes 0xffffffff, 5 (`exactVertex`) copies 0x181ff60, 6 (`vertex`)
   copies it shifted right by 0x16c55b8, and unlisted values (1,
   `identityLighting`) the identityLight byte 0x16c55b4. 0x500a82..0x500a8c
-  hands 0x4ff690 0x181ff60 for its colours. 0x4fc440 gives both stages of
-  a lightmapped surface rgbGen 2 (0x11e6f84, 0x11e760c), and 0x4fb3c0
-  copies stage 0 whole (0x1a2 words) before it swaps bundle 1 for the
-  dlight image and the low byte of the state word for 0x22 or 0x25. So the
-  copy draws texture times dlight image times 255: on a lightmapped
-  surface neither the light's colour nor the depth falloff is drawn.
-  `dlightshader`'s `rgbGen exactVertex` draws both.
+  hands 0x4ff690 0x181ff60 for its colours (0x50d884 too). 0x4fb3c0
+  copies stage 0 whole (0x1a2 words), its rgbGen with it, before it swaps
+  bundle 1 for the dlight image and the low byte of the state word for
+  0x22 or 0x25. So the copy of an `exactVertex` stage draws texture times
+  dlight image times the light's colour and depth falloff, and so does
+  `dlightshader`; the copy of an `identity` stage draws neither.
+- VERIFIED (live, the 1.1 client under gdb at 0x50d820, `cl_avidemo` 20, a
+  mounted MG42 on mp_carentan): each of the 15 materials its light reached
+  is a `<type>@<image>` whose template (8.3) says `rgbGen exactVertex`:
+  rgbGen 5 and alphaGen 4 in stage 0 and in the copy, iterator 0x50d970.
+  Retail's pictures show the walls in the light's yellow.
+- VERIFIED, 0x4fc440, which builds a surface that has neither a script nor
+  an `@` in its name: both stages get rgbGen 2 (0x11e6f84, 0x11e760c), so
+  its copy is white and does not fade off the plane.
 - VERIFIED, fog: the shader finalize ORs 0x200000 into every stage's state
   word (`+0x684`, 0x4fbc71) unless the shader has flag 0x400 (`nofog`)
   and the stage lacks flag 4. GL_State (0x4d57b0) turns GL fog on for a
@@ -498,8 +505,7 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   The bits go to the surface's `+0x08`, which 0x5122f2 ORs into the batch
   mask. Nothing tests the light's own cell, the surface's plane or which
   way it faces. INFERRED: so retail lights the visible face of any wall
-  whose box the light's cube reaches, from behind the wall too, and on a
-  lightmapped surface at full strength (the copy drops the falloff).
+  whose box the light's cube reaches, from behind the wall too.
 - VERIFIED, 0x4907f0: the efx `Light` colour lerps from `rgb start` to
   `end` only under the curve's `linear` flag (bit 0x10 of `+0x18`);
   without it the colour holds `start`. `fx/explosions/grenade2.efx` (the
@@ -570,7 +576,8 @@ The fx pass's stage loop, all CoDMP.exe 1.1:
   here fills. The default iterators give it the dlight pass instead
   (3.1.3), as vcod does.
 
-`Shader::dlight_draw` picks what the pass draws per material, and `dlight.rs`
+`Shader::dlight_draw` picks what the pass draws per material, a world type's
+template included, and `dlight.rs`
 with `vs_dlight`/`fs_dlight` draws it; a light reaches a soup by the cube test
 of 0x4b59f0. RTCW-MP's `ProjectDlightTexture` differs: it draws unfogged and
 so adds a light's full brightness in fog.
