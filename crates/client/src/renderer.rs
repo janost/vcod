@@ -758,7 +758,7 @@ impl Renderer {
                 s5,
                 s6,
                 s7,
-                // CoD2's dynamic shadow the lit world and models read
+                // CoD2's dynamic shadow the lit world reads
                 // (cod2_cookie::DynamicShadows)
                 gpu_util::texture_2d(DYNAMIC_SHADOW_BINDING),
                 // CoD4's sun shadow map (cod4_sunshadow, 18 and 19)

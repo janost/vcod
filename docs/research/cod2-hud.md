@@ -22,7 +22,7 @@ vcod draws it in `crates/client/src/cod2_player_hud.rs`, called from
 - Otherwise: the crosshair (for `pm_type` under 6), crosshair names and
   chat, `CG_CheckTimedMenus`, the background hudelems, `Menu_PaintAll`
   (the HUD menus), the foreground hudelems, the scoreboard, a red damage
-  flash and the damage direction icons.
+  flash, the damage direction icons and the grenade indicators (20).
 - After that, for all but `pm_type` 5: the spectator's lines when no board
   was drawn, the vote, the lagometer and the disconnect icon. A drawn board,
   held or fading (`CG_DrawScoreboard` returns 1), ends the function there
@@ -836,6 +836,10 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 `CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
 `CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
+Under `pm_type` 5 the view is the predicted `origin` and `viewangles` as they
+are, with no view height, and the function returns past `CG_CalcFov`. VERIFIED
+(0x1d3c9c, 0x1d4281..0x1d42e0).
+
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
 `0x284d4`, `AddLeanToPosition` (16, 20), and the floor 8 over the origin.
@@ -866,7 +870,8 @@ With `damageYaw` and `damagePitch` both 255 the pitch kick is `-k` and the
 roll 0; else the direction
 `AngleVectors(pitch / 255 * 360, yaw / 255 * 360, 0)` gives pitch
 `dot(dir, viewaxis[0]) * k` and roll `dot(dir, viewaxis[1]) * -k`. The
-damage time is `cg.snap->serverTime`. VERIFIED. `BG_CalculateViewAngles`
+damage time is `cg.snap->serverTime`, the older of the two snapshots drawn
+between, so no frame's `t` is below 0. VERIFIED. `BG_CalculateViewAngles`
 adds `g * f * kick` to pitch and roll: `f = 1 - pos / 2`, times
 `1 + pos / 2` on an `adsOverlayReticle` weapon; `g` a `GetLeanFraction`
 rise over 100 ms and an eased fall over 400. VERIFIED (0x326350 100,
@@ -1345,3 +1350,44 @@ width scaled as its glyphs are, so the two do not overlap.
   enemy's health, which retail sends him and the cgame never draws.
   vcod's client traces the prediction's world and bodies (`cod2_names`), and
   draws in style 3 (cod2-fonts-menus.md 1.1).
+
+## 20. The grenade indicators
+
+`CG_Draw2D` (Mac 0x1d114a) has them inline from 0x1d15fd on, after the damage
+icons and so over a held board. `CoD2MP_s.exe` calls 0x4ca030 for them at
+0x4cbdc0. The addresses below are its own. VERIFIED (the instructions).
+
+- **Not drawn** with no next snapshot, for `pm_type` 4 and with `pm_flags`
+  0x400000 (0x4ca03a..0x4ca059), the bit of a follower and of the killcam's
+  viewer. The dead see them. Under a scope's overlay (0x4c8780: its alpha over
+  0.01) only with `cg_hudGrenadeIconInScope`. VERIFIED.
+- **Which entities** (0x4c9f30, over the next snapshot's list): `eType` 4;
+  `pos.trDelta` squared at most 1; the weapon's `projExplosionType` (+0x390) 0,
+  `grenade`. So a frag at rest. A stock smoke grenade's type is `none` and a
+  Panzerschreck's `rocket`. VERIFIED (the code, the weapon files). No test of
+  the thrower or his team: a man's own frag and a friend's show as a foe's.
+  VERIFIED.
+- **How near.** From the predicted playerstate's origin to `pos.trBase`: at
+  most `cg_hudGrenadeIconMaxRange`; the height at least `-MaxHeight` below the
+  feet, and above them at most `MaxHeight` plus `viewHeightCurrent` (+0xf8).
+  VERIFIED (0x4c9f82..0x4ca01a).
+- **Alpha.** `sin(cg.time * PulseFreq * 0.0062831854) * (Max - Min) / 2 + Min +
+  (Max - Min) / 2`, clamped to 0..1, on both pictures, which are white.
+  VERIFIED (0x4ca160..0x4ca1c8). Nothing fades by distance or time.
+- **Geometry** (the pointer 0x4c9c60, the icon 0x4c9dd0): the yaw from the
+  origin to the grenade less the playerstate's `viewangles[1]`, in 0..360. Both
+  stand `cg_hudGrenadeIconOffset` from the middle on that bearing, straight up
+  for one ahead; the pointer turns by it about its pivot, the icon stays
+  upright. VERIFIED. The offset takes the grid's height scale (0xc94c0c) on
+  both axes, where CoD4's takes each axis' own; the two differ in a window
+  narrower than 4:3. VERIFIED.
+- **Dvars** (`CG_Init`, Mac 0x145214): `cg_hudGrenadeIconMaxRange`
+  250, `-IconMaxHeight` 104, `-IconInScope` 0, `-IconOffset` 50, `-IconHeight`
+  and `-IconWidth` 25, `-PointerHeight` 12, `-PointerWidth` 25, `-PointerPivot`
+  (12, 27), `-PointerPulseFreq` 1.7, `-PulseMax` 1.85, `-PulseMin` 0.3.
+  VERIFIED (the decompile). CoD4's defaults (cod4-hud.md 21).
+- In retail's client a demo of frags of a foe, a friend and the recorder at
+  rest beside him shows all three, turning with the view; the smoke grenade,
+  the scope, the killcam and a followed man show none. VERIFIED (the pictures).
+- vcod: `hud::grenades`, which CoD4's HUD shares, and
+  `cod2_player_hud::grenades` at the defaults.

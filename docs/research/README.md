@@ -79,7 +79,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod2-turrets.md](cod2-turrets.md) | Mounted guns: mount, view clamp, the gunner's frame, release, `spawnTurret`, the A/B |
 | [cod2-player-anims.md](cod2-player-anims.md) | Player bodies: models, `j_*` rig, anim array, controllers, legs and torso anims, flinches, death anim, corpse; the server's DObj pose (11), the trace through the hit boxes (12) |
 | [cod2-weapons.md](cod2-weapons.md) | Weapon files: field table, enums, changes from 1.1; the view weapon's anim tree |
-| [cod2-hud.md](cod2-hud.md) | Player HUD: `hud.menu` owner draws, crosshair, damage icons; the scoreboard (13), chat (14), centre print (15), shellshock (16), the view and its kicks (17), the view weapon's place (18), world sprites, head icons and crosshair names (19) |
+| [cod2-hud.md](cod2-hud.md) | Player HUD: `hud.menu` owner draws, crosshair, damage icons; the scoreboard (13), chat (14), centre print (15), shellshock (16), the view and its kicks (17), the view weapon's place (18), world sprites, head icons and crosshair names (19), the grenade indicators (20) |
 | [cod2-fonts-menus.md](cod2-fonts-menus.md) | Fonts, menu keywords and script commands, `rect` alignment, hudelem placement, the front end |
 | [cod2-sound.md](cod2-sound.md) | Alias csvs, `volumemodgroups.def`, `.vfcurve` falloff, sound events, whizby, loop sounds |
 | [cod2-efx.md](cod2-efx.md) | `.efx` grammar against CoD1, curves, spawn and motion, atlases, clouds, camera shake, the spectator's effects |
