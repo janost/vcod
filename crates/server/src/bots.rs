@@ -2401,6 +2401,21 @@ mod tests {
         }
     }
 
+    /// Vehicle 90 at `at`, slot 5 aboard, clear to shoot with a tank's round.
+    pub(super) fn armor(num: u32, at: [f32; 3]) -> ArmorView {
+        ArmorView {
+            num,
+            centre: at,
+            velocity: [0.0; 3],
+            crew: 1 << 5,
+            shot_speed: 10000.0,
+            friend_in_line: false,
+            muzzle_clear: true,
+            rest_clear: true,
+            shell_on: true,
+        }
+    }
+
     /// A still guard on its post at (-150, 0), watching the site east of it
     /// (yaw 0), its view on it and its look on; on patrol or not.
     pub(super) fn still_guard(patrol: bool) -> (Bot, BotView) {
@@ -3382,15 +3397,8 @@ mod tests {
         v.weapons_held |= 1 << 20;
         v.loaded |= 1 << 20;
         v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
             shot_speed: 2800.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
+            ..armor(90, at)
         });
         let (pitch, yaw) = aim_angles(&v, at);
         v.view = [pitch, yaw, 0.0];
@@ -3532,17 +3540,7 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         let at = [1500.0, 0.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         for tick in 0..4 {
             let cmd = bot.think(&v);
             assert_eq!(cmd.buttons & BUTTON_ATTACK, 0, "fired at {tick}");
@@ -3559,17 +3557,7 @@ mod tests {
         let mut bot = steady();
         let mut v = driving(Crowd::default());
         let at = [1500.0, 0.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         let cmd = bot.think(&v);
         assert_eq!(cmd.forward, 0, "the tank does not hold for the shot");
         assert_ne!(cmd.buttons & BUTTON_ATTACK, 0, "the laid gun did not fire");
@@ -3583,17 +3571,7 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         let at = [1500.0, 300.0, 100.0];
-        v.armor = Some(ArmorView {
-            num: 90,
-            centre: at,
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
-            shell_on: true,
-        });
+        v.armor = Some(armor(90, at));
         let want = vehicle::angles_from([-100.0, 0.0, 160.0], at);
         assert_eq!(bot.think(&v).angles, cmd_angles(&v, want));
         let (pitch, _) = aim_angles(&v, at);
@@ -3609,15 +3587,8 @@ mod tests {
         // Facing the target: a seat's view turns at `turn_deg` a tick.
         v.view = [0.0; 3];
         v.armor = Some(ArmorView {
-            num: 90,
-            centre: [1500.0, 300.0, 100.0],
-            velocity: [0.0; 3],
-            crew: 1 << 5,
-            shot_speed: 10000.0,
-            friend_in_line: false,
-            muzzle_clear: true,
-            rest_clear: true,
             shell_on: false,
+            ..armor(90, [1500.0, 300.0, 100.0])
         });
         let (_, yaw) = aim_angles(&v, [1500.0, 300.0, 100.0]);
         v.seat.as_mut().unwrap().gun_yaw = Some(yaw);
