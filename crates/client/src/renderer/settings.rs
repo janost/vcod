@@ -141,6 +141,7 @@ impl Renderer {
         self.textures.filter = filter;
         self.tex_samplers = TexSamplers::new(&self.device, &filter);
         self.tables.set_samplers(&self.tex_samplers);
+        self.sun_shadow.drop_statics();
         self.rebuild_camera_bg();
         self.vm_pass.uniform_bg = vm_uniform_group(
             &self.device,
