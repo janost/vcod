@@ -418,7 +418,7 @@ impl Cod4Hud {
 }
 
 /// `CG_TransitionKillcam`: `ps.deltaTime` is set.
-fn in_killcam(snap: &Snapshot) -> bool {
+pub(crate) fn in_killcam(snap: &Snapshot) -> bool {
     snap.ps.word(vcod_cod4::ps_word!("deltaTime")) != 0
 }
 

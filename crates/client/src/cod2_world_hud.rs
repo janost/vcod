@@ -1,14 +1,16 @@
 //! CoD2's sprites in the world (cod2-hud.md 19): the waypoint hudelems (`CG_Draw3dHudElems`, Mac
-//! 0x1e1ade) and the icons over players' heads (`CG_DrawPlayerSprites`, Mac 0x1cef3e). Their
-//! materials test no depth, so each is projected onto the screen under the 2D HUD. CoD4's, some
-//! of which do, draw in the scene ([`WorldView::scene_sprite`]).
+//! 0x1e1ade) and the icons over players' heads (`CG_DrawPlayerSprites`, Mac 0x1cef3e). One whose
+//! material tests no depth is projected onto the screen under the 2D HUD, the others and CoD4's
+//! draw in the scene ([`WorldView::scene_sprite`]).
 
 use std::collections::HashMap;
 
 use glam::{Mat4, Vec3, Vec4};
 use vcod_cod2::hudelem::HudElem;
-use vcod_cod2::net::Frame;
+use vcod_cod2::material::MaterialFile;
+use vcod_cod2::net::{ConfigStrings, Frame};
 use vcod_cod2::{cs, es};
+use vcod_common::asset_source::AssetSource;
 
 use crate::fx::sim::FxQuad;
 use crate::hud::HudQuad;
@@ -69,6 +71,16 @@ pub(crate) enum Size {
 }
 
 impl WorldView {
+    pub fn of(view_proj: Mat4, (yaw, pitch, roll): (f32, f32, f32), size: (f32, f32)) -> WorldView {
+        let (_, right, up) = crate::camera::rolled_basis(yaw, pitch, roll);
+        WorldView {
+            view_proj,
+            right,
+            up,
+            size,
+        }
+    }
+
     fn clip(&self, p: Vec3) -> Vec4 {
         self.view_proj * p.extend(1.0)
     }
@@ -131,16 +143,60 @@ impl WorldView {
     }
 }
 
-/// `heads` is the drawn bodies' `j_head` by entity.
+/// Reads whether each icon a head can carry tests depth (`mtlDepthTest` LessEqual,
+/// cod2-materials.md 3) into `known`.
+pub fn read_depth_tests(
+    known: &mut HashMap<String, bool>,
+    cs: &ConfigStrings,
+    fs: &dyn AssetSource,
+) {
+    let icons = (CS_HEAD_ICONS + 1..=CS_HEAD_ICONS + 15).map(|i| cs.get(i));
+    for m in icons.chain(SIGNS).filter(|m| !m.is_empty()) {
+        if !known.contains_key(m) {
+            let file = fs.read(&format!("materials/{m}"));
+            let file = file.and_then(|b| MaterialFile::parse(&b).ok());
+            known.insert(m.into(), file.is_some_and(|f| f.state_bits[1] & 0xe == 4));
+        }
+    }
+}
+
+/// The sprites on the 2D layer. `heads` is the drawn bodies' `j_head` by entity, `depth` what
+/// [`read_depth_tests`] read.
 pub fn build(
     frame: &Frame,
     heads: &HashMap<u32, Vec3>,
     view: &WorldView,
     now: i32,
+    depth: &HashMap<String, bool>,
 ) -> Vec<HudQuad> {
     let mut out = Vec::new();
     waypoints(frame, view, now, &mut out);
-    head_icons(frame, heads, view, &mut out);
+    head_icons(frame, heads, &mut |at, size, m| {
+        if depth.get(m) != Some(&true) {
+            out.extend(view.sprite(at, size, [1.0; 4], m));
+        }
+    });
+    out
+}
+
+/// The head icons that test depth, over every effect: retail issues its sprites after the scene
+/// (cod2-hud.md 19.1).
+pub fn scene(
+    frame: &Frame,
+    heads: &HashMap<u32, Vec3>,
+    view: &WorldView,
+    depth: &HashMap<String, bool>,
+) -> Vec<FxQuad> {
+    let mut out = Vec::new();
+    head_icons(frame, heads, &mut |at, size, m| {
+        if depth.get(m) == Some(&true) {
+            let quad = view.scene_sprite(at, size, [1.0; 4], m);
+            out.extend(quad.map(|q| FxQuad {
+                blast: u32::MAX,
+                ..q
+            }));
+        }
+    });
     out
 }
 
@@ -232,7 +288,7 @@ impl Signs {
 
 /// `CG_PlayerSprites` for every player entity. The voice chat icon is left out: nothing in the
 /// cgame sets its timer (cod2-hud.md 19.2).
-fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: &mut Vec<HudQuad>) {
+fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, put: &mut dyn FnMut(Vec3, Size, &str)) {
     let ps = &frame.snap.ps;
     let team_of = |client: i32| {
         frame
@@ -249,7 +305,6 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
         let m = frame.configstrings.get(CS_HEAD_ICONS + n as usize);
         m.to_string()
     };
-    let mut put = |at: Vec3, size: Size, m: &str| out.extend(view.sprite(at, size, [1.0; 4], m));
     for e in frame.snap.entities.iter().filter(|e| e.etype == ET_PLAYER) {
         // The viewed body, seen from inside: `CG_PlayerFloatSprite` skips
         // it in the first person (`ps.pm_flags` 0xc00000 while following).
@@ -270,7 +325,7 @@ fn head_icons(frame: &Frame, heads: &HashMap<u32, Vec3>, view: &WorldView, out: 
             // cod2-hud.md 19.3.
             you: ps.in_killcam() && e.number as i32 == ps.own_client_num,
         };
-        signs.draw(&icon, &mut put);
+        signs.draw(&icon, put);
     }
 }
 
@@ -387,7 +442,7 @@ mod tests {
                 frac: 1.0,
                 configstrings: &cs,
             };
-            build(&f, &HashMap::new(), &v, 1000)
+            build(&f, &HashMap::new(), &v, 1000, &HashMap::new())
         };
         let live = snapshot(0);
         assert!(quads(&live).is_empty());
@@ -397,5 +452,35 @@ mod tests {
         assert_eq!(&*q[0].texture, "headiconyouinkillcam");
         // (6 + 10) x 0.0043 of the height a side of the centre.
         assert!((height(&q[0]) - 2.0 * 16.0 * 0.0043 * 480.0).abs() < 0.1);
+
+        // A teammate's icon tests depth, the sign over it does not.
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let cs = ConfigStrings::from_gamestate(&vcod_cod2::net::Gamestate2 {
+            server_command_sequence: 0,
+            configstrings: [(31, "headicon_american".into())].into(),
+            baselines: Default::default(),
+            client_num: 0,
+            checksum_feed: 0,
+        });
+        let mut mate = live.clone();
+        mate.clients[1] = client(1, 1);
+        mate.entities[0].raw.f[es!("iHeadIcon")] = 1;
+        mate.entities[0].eflags = EF_DISCONNECTED;
+        let f = Frame {
+            snap: &mate,
+            prev: None,
+            time_ms: 1000,
+            frac: 1.0,
+            configstrings: &cs,
+        };
+        let mut depth = HashMap::new();
+        read_depth_tests(&mut depth, &cs, &fs);
+        let flat = build(&f, &HashMap::new(), &v, 1000, &depth);
+        let walled = scene(&f, &HashMap::new(), &v, &depth);
+        assert_eq!((flat.len(), walled.len()), (1, 1));
+        assert_eq!(&*flat[0].texture, DISCONNECTED);
+        assert_eq!(&*walled[0].shader, "headicon_american");
     }
 }

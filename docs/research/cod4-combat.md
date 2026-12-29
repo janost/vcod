@@ -2094,8 +2094,8 @@ component truncated, the blast's centre too. VERIFIED (cod4-collision.md
 3.4.1.5). Then, INFERRED: `explode` with that point; an
 event entity (`ET_GENERAL`, `eFlags` 0x20, the weapon) with
 `EV_GRENADE_EXPLODE` (45) and the normal and surface type a trace 16 down
-meets, freed 300 ms on (a smoke cloud's lives 61 s with `eFlags`
-0x90000); then `G_RadiusDamage`: every player in `explosionRadius` but the
+meets, freed 300 ms on (a smoke cloud's may live on, 10.3.2);
+then `G_RadiusDamage`: every player in `explosionRadius` but the
 ignored one, through `CanDamage`'s five traces (the body's middle half way
 to the eye, four points 15 to each side and half that height up and down)
 under 0x802011 inside the cone, inner damage falling to outer at the edge,
@@ -2191,6 +2191,17 @@ and concussion (10.8). Not run: water and glass.
   0x80b36ac). VERIFIED (the instructions).
 - vcod: `Cod4HostState::free_owner_refs`. VERIFIED (ours,
   `a_new_client_inherits_nothing_of_the_slots_last_one`).
+
+#### 10.3.2 A smoke cloud's burst entity
+
+With the def's `projExplosionType` (+0x588) 5 and its `projExplosionEffect`
+(+0x58c) not null (0x8093f13..0x8093f28) the entity gets `eFlags` 0x90000, its
+start time in +0x54 and `time2` 61000 ms on (0x8093f68..0x8093f84), which the
+client's killcam reads (cod4-effects.md 22). VERIFIED (the instructions).
+
+`cod4_lnxded` never does: `smoke_grenade_mp`'s goes out with `eFlags` 0x20 and
+`time2` 0 and is gone 350 ms on. VERIFIED (a demo off it). So the effect is null
+there, a dedicated server loading none. INFERRED. A listen server's was not seen.
 
 ### 10.4 The melee
 

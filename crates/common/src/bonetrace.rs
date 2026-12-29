@@ -555,7 +555,8 @@ mod tests {
         assert_eq!(shoot(&skel, &pose, Vec3::ZERO).unwrap().hit_location, 2);
 
         // a quarter turn on the root swings the head box onto +Y
-        pose.set_local_rot(0, Quat::from_rotation_z(std::f32::consts::FRAC_PI_2));
+        let quarter = Quat::from_rotation_z(std::f32::consts::FRAC_PI_2);
+        pose.set_local(0, Vec3::ZERO, quarter);
         assert!(shoot(&skel, &pose, Vec3::ZERO).is_none());
         let hit = bone_trace(&skel, &pose, Vec3::ZERO, Vec3::Y * 100.0, &RIFLE, 1.0).unwrap();
         assert_eq!(hit.hit_location, 2);

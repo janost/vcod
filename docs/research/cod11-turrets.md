@@ -2333,8 +2333,19 @@ state's `angles2` and `+0x158..0x160` the next state's, lerped by
 `cg.frameInterpolation`; 0x3001c0a0 builds a quaternion from half angles
 and sets it as the bone's control rotation with no translation. So the
 barrel's pitch and yaw turn `tag_aim` and `tag_aim_animated`, and
-`angles2[2]` (always 0 in stock play, section 9) pitches `tag_flash`. The
-order of the two quaternion products is not read.
+`angles2[2]` (always 0 in stock play, section 9) pitches `tag_flash`.
+
+A control stands in for what the clip keys. VERIFIED (the instructions),
+`CoDMP.exe`: syscall 0xa0 (0x4822f0) sets the bone's bit in the control mask
+(skeleton `+0x10`) and in the done mask (`+0x0`), and the anim pass 0x487f00
+leaves out every bone of the done mask; the record 0x3001c0a0 writes has
+`vec3_origin` for its translation. Both gun clips key `tag_flash` alone among
+the three, (-1.41, 0, -2.74) off its rest place, which so never shows: the
+flash starts on the barrel's line. VERIFIED (pictures of an MG42 firing,
+averaged over a burst, on 1.1 and UO, by the gunner and from outside). CoD2's
+controls do the same (`cod2-player-anims.md` 11). No player clip of the stock
+paks keys the place of a bone that `BG_Player_DoControllers` turns. VERIFIED
+(every clip of the 1.1, 1.5 and UO paks). vcod: `playerpose::turn_control`.
 
 VERIFIED, 0x3002fc80, per entity of the incoming snapshot: a copy of 0x3c
 dwords into `cent+0xf0`, then a test of `cent+0x1e0` against 0 and of
@@ -2584,7 +2595,8 @@ carried one (section 4.4).
   and the tag name from 0x3007486c (`tag_flash`); 0x30036c90 picks the
   handle at `0x301a69f8` for a zero `edx` and `0x301a69f4` otherwise.
   INFERRED: a turret's shot plays the weapon file's `worldFlashEffect` on the
-  gun's own `tag_flash`, the gunner's included.
+  gun's own `tag_flash`, the gunner's included. UO's gunner sees the
+  `viewFlashEffect` (`cod11-events-and-fx.md` 5b).
 - VERIFIED: the player draw (0x30028210) calls 0x300279b0 when
   `es.eFlags & 0xc000` (0x300282bf). INFERRED: that is the client's copy of
   section 7's placement (7.3), which blends the mounted anim by the gun and
@@ -2598,13 +2610,6 @@ carried one (section 4.4).
 reticle. UO's gate, view and drawn barrel differ (coduo-diff.md 19.5, "The
 turret view"). Where vcod differs:
 
-- The control rotation is composed onto the bone's local after the anim, in
-  the bone's own frame. The order of 0x3001c0a0's two products is not read.
-  VERIFIED (14.1): neither gun anim keys `tag_aim` or `tag_aim_animated`,
-  and both bind locals are identity. INFERRED: with `angles2[2]` 0 (section
-  9) `tag_flash`'s control is identity too, so either order poses the stock
-  gun the same. `turret.rs`'s test checks the
-  swing about `tag_aim` against the server's `tag_weapon_local` geometry.
 - The anim switch cross-fades linearly over the 0.1 s, and `fireAnim`
   restarts each time it becomes the goal. How the engine's goal weights ramp
   and where a re-entered loop resumes are not read.
