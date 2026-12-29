@@ -40,8 +40,6 @@ use vcod_common::game::GameFlag;
 use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::ui_menu;
-#[cfg(test)]
-use vcod_common::ui_menu::ITEM_TYPE_BUTTON;
 use vcod_common::ui_menu::UiMenu;
 
 use crate::console::shell::{Effect, Origin, Shell, is_local};
@@ -450,6 +448,37 @@ mod tests {
         );
         fs.overlay("ui_mp/m.menu", body.as_bytes().to_vec());
         Ui::new(&fs, "0")
+    }
+
+    /// The stock menus' shapes, for rules that need none of their content.
+    const FIXTURE: &str = r#"{
+        menuDef { name "main" fullscreen 1 rect 0 0 640 480 onEsc { open quit_popmenu }
+          itemDef { name "join" type 1 text "@MENU_JOIN_GAME" rect 40 200 300 24
+            textscale 0.25 textaligny 18 visible 1 mouseEnter { play "mouse_over" }
+            action { open joinserver } }
+          itemDef { name "start" type 1 text "@MENU_START_NEW_SERVER" rect 40 240 300 24
+            textscale 0.25 textaligny 18 visible 1 mouseEnter { play "mouse_over" }
+            action { open mods_menu } }
+          itemDef { name "quit" type 1 text "@MENU_QUIT" rect 40 280 300 24
+            textscale 0.25 textaligny 18 visible 1 mouseEnter { play "mouse_over" }
+            action { open quit_popmenu } } }
+        menuDef { name "mods_menu" rect 360 80 240 300
+          itemDef { name "accept" type 1 text "Launch" rect 20 40 200 24 visible 1 }
+          itemDef { name "back" type 1 text "Back" rect 20 80 200 24 visible 1 } }
+        menuDef { name "quit_popmenu" popup rect 220 160 200 120
+          itemDef { name "yes" type 1 text "@MENU_YES" rect 20 40 60 24 visible 1 }
+          itemDef { name "no" type 1 text "@MENU_NO" rect 120 40 60 24 visible 1 } }
+        menuDef { name "createfavorite_popmenu" popup rect 100 100 440 280
+          itemDef { name "name" type 4 cvar "ui_favoriteName" rect 20 20 200 20 visible 1 }
+          itemDef { name "addr" type 4 cvar "ui_favoriteAddress" rect 20 60 200 20 visible 1 }
+          itemDef { name "yes" type 1 text "Yes" rect 20 120 80 24 visible 1 }
+          itemDef { name "no" type 1 text "No" rect 160 120 80 24 visible 1 } }
+    }"#;
+
+    pub(super) fn ui_fixture() -> Ui {
+        let mut ui = ui_with_menu(FIXTURE);
+        ui.fonts = Some(crate::hud::hudelem::tests::test_fonts());
+        ui
     }
 
     pub(super) fn response(menu: &str, response: &str) -> UiEffect {
