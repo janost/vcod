@@ -101,9 +101,6 @@ pub const GENTITYNUM_BITS: u32 = 10;
 pub const CLIENTNUM_BITS: u32 = 6;
 /// `entityState_t` is 0xf4 bytes: number, eType, then the fields.
 pub const ENTITY_WORDS: usize = 61;
-/// `MSG_ReadDeltaEntityStruct` sizes its last-changed index for 61 fields
-/// (0x506e8e) whatever the eType's table holds.
-const ENTITY_LC_FIELDS: u32 = 61;
 pub const CLIENT_WORDS: usize = 25;
 pub const HUDELEM_WORDS: usize = 40;
 pub const OBJECTIVE_WORDS: usize = 7;
@@ -209,7 +206,7 @@ fn put_bits(w: &mut MsgWriter, v: u32, n: u32) {
 
 /// A server's -100 field for the angle `word`, as the client decodes it: 1.7 writes `(int)` of the
 /// stored float `f * 182.04445f + 0.5f` (`cod4_lnxded` 0x81311aa, 0x813e8fd). The decoded value
-/// re-encodes as itself through [`write_delta_entity`]'s plain truncation.
+/// re-encodes as itself through [`write_delta`]'s plain truncation.
 pub fn angle16_sent(word: u32) -> u32 {
     let v = (f64::from(f32::from_bits(word)) * f64::from(182.04445f32) + 0.5) as f32;
     short_angle(v as i32 as i16)
@@ -640,16 +637,10 @@ impl Sent {
     /// What the server would send between two states it holds: each row
     /// that differs (`MSG_ValuesAreEqual`), up to the last that does.
     pub fn natural(table: &[Field], from: &[u32], to: &[u32]) -> Sent {
-        let mut v: Vec<Change> = table
-            .iter()
-            .map(|f| Change::natural(f, from[f.word()], to[f.word()]))
-            .collect();
-        let lc = v
-            .iter()
-            .rposition(|&c| c != Change::Kept)
-            .map_or(0, |i| i + 1);
-        v.truncate(lc);
-        Sent(v)
+        let change = |f: &Field| Change::natural(f, from[f.word()], to[f.word()]);
+        let last = table.iter().rposition(|f| change(f) != Change::Kept);
+        let rows = &table[..last.map_or(0, |i| i + 1)];
+        Sent(rows.iter().map(change).collect())
     }
 
     pub fn lc(&self) -> usize {
@@ -667,19 +658,25 @@ pub enum Wire {
 }
 
 impl Wire {
-    /// The server's choice for one slot (`MSG_WriteEntityDelta`): `None`
-    /// when an unforced unchanged slot goes unmentioned.
-    pub fn natural(table: &[Field], from: &[u32], to: Option<&[u32]>, force: bool) -> Option<Wire> {
-        let Some(to) = to else {
-            return Some(Wire::Removed);
-        };
-        let s = Sent::natural(table, from, to);
-        if s.lc() > 0 {
-            Some(Wire::Changed(s))
+    /// The server's choice for one slot (`MSG_WriteEntityDelta`).
+    pub fn natural<T: Slot>(from: &T, to: &T) -> Wire {
+        let sent = Sent::natural(to.rows(), from.words(), to.words());
+        if sent.lc() > 0 {
+            Wire::Changed(sent)
         } else {
-            force.then_some(Wire::Unchanged)
+            Wire::Unchanged
         }
     }
+}
+
+/// A struct of a snapshot's lists: word 0 is its number.
+pub trait Slot: Copy + PartialEq {
+    /// The field count its last-changed index is sized for.
+    const LC_FIELDS: u32;
+
+    fn words(&self) -> &[u32];
+
+    fn rows(&self) -> &'static [Field];
 }
 
 /// `entityState_t` as words: 0 the number, 1 the eType.
@@ -722,6 +719,29 @@ impl EntityState {
     }
 }
 
+impl Slot for EntityState {
+    /// `MSG_ReadDeltaEntityStruct` (0x506e8e) takes 61 whatever the eType's table holds.
+    const LC_FIELDS: u32 = 61;
+
+    fn words(&self) -> &[u32] {
+        &self.0
+    }
+
+    fn rows(&self) -> &'static [Field] {
+        Self::table(self.etype())
+    }
+}
+
+/// The eType is row 0 of every table: a reader takes it before it knows the table.
+const _: () = {
+    let mut i = 0;
+    while i < fields::ENTITY_BY_TYPE.len() {
+        let f = &fields::ENTITY_BY_TYPE[i][0];
+        assert!(f.word() == 1 && f.bits == 8 && f.hint != 2);
+        i += 1;
+    }
+};
+
 /// `clientState_t` as words: 0 the client index.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct ClientState(pub [u32; CLIENT_WORDS]);
@@ -729,6 +749,18 @@ pub struct ClientState(pub [u32; CLIENT_WORDS]);
 impl Default for ClientState {
     fn default() -> Self {
         ClientState([0; CLIENT_WORDS])
+    }
+}
+
+impl Slot for ClientState {
+    const LC_FIELDS: u32 = fields::CLIENT_STATE.len() as u32;
+
+    fn words(&self) -> &[u32] {
+        &self.0
+    }
+
+    fn rows(&self) -> &'static [Field] {
+        &fields::CLIENT_STATE
     }
 }
 
@@ -932,16 +964,57 @@ pub fn write_entity_index(w: &mut MsgWriter, last: &mut i32, index: u32, index_b
     *last = index as i32;
 }
 
-/// The remove and change bits and the last-changed count of an entity or
-/// client delta; `None` when there are no fields to read.
-fn read_wire_head(r: &mut MsgReader, lc_bits: u32) -> std::result::Result<usize, Wire> {
+/// Reads `rows` off `base` into `to` and adds their change bits to `sent`.
+fn read_rows(
+    r: &mut MsgReader,
+    ctx: &Ctx,
+    rows: &[Field],
+    base: impl Fn(&Field) -> u32,
+    to: &mut [u32],
+    sent: &mut Sent,
+) {
+    for f in rows {
+        let (v, change) = read_field(r, ctx, base(f), f);
+        sent.0.push(change);
+        to[f.word()] = v;
+    }
+}
+
+/// The rows of `sent`, [`read_rows`]' mirror.
+fn write_rows(
+    w: &mut MsgWriter,
+    ctx: &Ctx,
+    rows: &[Field],
+    base: impl Fn(&Field) -> u32,
+    to: &[u32],
+    sent: &Sent,
+) {
+    for (f, &change) in rows.iter().zip(&sent.0) {
+        write_field(w, ctx, base(f), to[f.word()], f, change);
+    }
+}
+
+/// An entity's or client's delta: the remove and change bits, the last-changed count for `rows` to
+/// read by. The words are `None` once removed.
+fn read_delta<const N: usize>(
+    r: &mut MsgReader,
+    from: &[u32; N],
+    number: u32,
+    lc_fields: u32,
+    rows: impl FnOnce(&mut MsgReader, usize, &mut [u32; N], &mut Sent) -> Result<()>,
+) -> Result<(Option<[u32; N]>, Wire)> {
     if bit(r) {
-        return Err(Wire::Removed);
+        return Ok((None, Wire::Removed));
     }
+    let mut to = *from;
+    to[0] = number;
     if !bit(r) {
-        return Err(Wire::Unchanged);
+        return Ok((Some(to), Wire::Unchanged));
     }
-    Ok(bits(r, lc_bits) as usize)
+    let lc = bits(r, min_bits(lc_fields)) as usize;
+    let mut sent = Sent(Vec::with_capacity(lc));
+    rows(r, lc, &mut to, &mut sent)?;
+    Ok((Some(to), Wire::Changed(sent)))
 }
 
 /// `MSG_ReadDeltaEntity`: the state (`None` once removed) and how it was
@@ -952,77 +1025,22 @@ pub fn read_delta_entity(
     from: &EntityState,
     number: u32,
 ) -> Result<(Option<EntityState>, Wire)> {
-    let lc = match read_wire_head(r, min_bits(ENTITY_LC_FIELDS)) {
-        Err(Wire::Removed) => return Ok((None, Wire::Removed)),
-        Err(wire) => {
-            let mut to = *from;
-            to.0[0] = number;
-            return Ok((Some(to), wire));
-        }
-        Ok(lc) => lc,
+    let base = |f: &Field| from.0[f.word()];
+    let rows = |r: &mut MsgReader, lc: usize, to: &mut [u32; _], sent: &mut _| {
+        let etype_row = &fields::ENTITY_GENERAL[..lc.min(1)];
+        read_rows(r, ctx, etype_row, base, to, sent);
+        let table = EntityState(*to).rows();
+        ensure!(
+            lc <= table.len(),
+            "entity {number}: last changed field {lc} past the eType {} table's {}",
+            to[1],
+            table.len()
+        );
+        read_rows(r, ctx, &table[lc.min(1)..lc], base, to, sent);
+        Ok(())
     };
-    let mut to = *from;
-    to.0[0] = number;
-    let mut sent = Vec::with_capacity(lc);
-    // eType always reads through the general table's first row.
-    if lc > 0 {
-        let ef = &fields::ENTITY_GENERAL[0];
-        let (v, c) = read_field(r, ctx, from.0[ef.word()], ef);
-        sent.push(c);
-        to.0[ef.word()] = v;
-    }
-    let table = EntityState::table(to.etype());
-    ensure!(
-        lc <= table.len(),
-        "entity {number}: last changed field {lc} past the eType {} table's {}",
-        to.etype(),
-        table.len()
-    );
-    for f in &table[1.min(lc)..lc] {
-        let (v, c) = read_field(r, ctx, from.0[f.word()], f);
-        sent.push(c);
-        to.0[f.word()] = v;
-    }
-    Ok((Some(to), Wire::Changed(Sent(sent))))
-}
-
-/// After the entity number.
-pub fn write_delta_entity(
-    w: &mut MsgWriter,
-    ctx: &Ctx,
-    from: &EntityState,
-    to: &EntityState,
-    wire: &Wire,
-) {
-    let Wire::Changed(sent) = wire else {
-        write_wire_head(w, wire, 0, 0);
-        return;
-    };
-    write_wire_head(w, wire, sent.lc(), min_bits(ENTITY_LC_FIELDS));
-    let table = EntityState::table(to.etype());
-    for (i, &changed) in sent.0.iter().enumerate() {
-        let f = if i == 0 {
-            &fields::ENTITY_GENERAL[0]
-        } else {
-            &table[i]
-        };
-        write_field(w, ctx, from.0[f.word()], to.0[f.word()], f, changed);
-    }
-}
-
-fn write_wire_head(w: &mut MsgWriter, wire: &Wire, lc: usize, lc_bits: u32) {
-    match wire {
-        Wire::Removed => put_bit(w, true),
-        Wire::Unchanged => {
-            put_bit(w, false);
-            put_bit(w, false);
-        }
-        Wire::Changed(_) => {
-            put_bit(w, false);
-            put_bit(w, true);
-            put_bits(w, lc as u32, lc_bits);
-        }
-    }
+    let (to, wire) = read_delta(r, &from.0, number, EntityState::LC_FIELDS, rows)?;
+    Ok((to.map(EntityState), wire))
 }
 
 /// `MSG_ReadDeltaClient`: the state (`None` once removed) and how it was
@@ -1034,46 +1052,30 @@ pub fn read_delta_client(
     number: u32,
 ) -> Result<(Option<ClientState>, Wire)> {
     let table = &fields::CLIENT_STATE;
-    let lc = match read_wire_head(r, min_bits(table.len() as u32)) {
-        Err(Wire::Removed) => return Ok((None, Wire::Removed)),
-        Err(wire) => {
-            let mut to = *from;
-            to.0[0] = number;
-            return Ok((Some(to), wire));
-        }
-        Ok(lc) => lc,
+    let rows = |r: &mut MsgReader, lc: usize, to: &mut [u32; _], sent: &mut _| {
+        ensure!(
+            lc <= table.len(),
+            "client {number}: last changed field {lc}"
+        );
+        read_rows(r, ctx, &table[..lc], |f| from.0[f.word()], to, sent);
+        Ok(())
     };
-    ensure!(
-        lc <= table.len(),
-        "client {number}: last changed field {lc}"
-    );
-    let mut to = *from;
-    to.0[0] = number;
-    let mut sent = Vec::with_capacity(lc);
-    for f in &table[..lc] {
-        let (v, c) = read_field(r, ctx, from.0[f.word()], f);
-        sent.push(c);
-        to.0[f.word()] = v;
-    }
-    Ok((Some(to), Wire::Changed(Sent(sent))))
+    let (to, wire) = read_delta(r, &from.0, number, ClientState::LC_FIELDS, rows)?;
+    Ok((to.map(ClientState), wire))
 }
 
-/// After the client number.
-pub fn write_delta_client(
-    w: &mut MsgWriter,
-    ctx: &Ctx,
-    from: &ClientState,
-    to: &ClientState,
-    wire: &Wire,
-) {
-    let table = &fields::CLIENT_STATE;
-    let Wire::Changed(sent) = wire else {
-        write_wire_head(w, wire, 0, 0);
-        return;
-    };
-    write_wire_head(w, wire, sent.lc(), min_bits(table.len() as u32));
-    for (f, &changed) in table.iter().zip(&sent.0) {
-        write_field(w, ctx, from.0[f.word()], to.0[f.word()], f, changed);
+/// After the entity's or client's number.
+pub fn write_delta<T: Slot>(w: &mut MsgWriter, ctx: &Ctx, from: &T, to: &T, wire: &Wire) {
+    put_bit(w, *wire == Wire::Removed);
+    match wire {
+        Wire::Removed => {}
+        Wire::Unchanged => put_bit(w, false),
+        Wire::Changed(sent) => {
+            put_bit(w, true);
+            put_bits(w, sent.lc() as u32, min_bits(T::LC_FIELDS));
+            let base = |f: &Field| from.words()[f.word()];
+            write_rows(w, ctx, to.rows(), base, to.words(), sent);
+        }
     }
 }
 
@@ -1094,13 +1096,17 @@ fn read_hudelems(
             lc < fields::HUDELEM.len(),
             "hudelem {i}: last changed field {lc}"
         );
-        let mut sent = Vec::with_capacity(lc + 1);
-        for f in &fields::HUDELEM[..=lc] {
-            let (v, c) = read_field(r, ctx, from[i].0[f.word()], f);
-            sent.push(c);
-            to[i].0[f.word()] = v;
-        }
-        out.push(Sent(sent));
+        let mut sent = Sent::default();
+        let base = |f: &Field| from[i].0[f.word()];
+        read_rows(
+            r,
+            ctx,
+            &fields::HUDELEM[..=lc],
+            base,
+            &mut to[i].0,
+            &mut sent,
+        );
+        out.push(sent);
     }
     // `type` is word 0.
     for h in to.iter_mut().skip(inuse) {
@@ -1122,9 +1128,8 @@ fn write_hudelems(
     put_bits(w, sent.len() as u32, 5);
     for (i, s) in sent.iter().enumerate() {
         put_bits(w, s.lc().saturating_sub(1) as u32, 6);
-        for (f, &changed) in fields::HUDELEM.iter().zip(&s.0) {
-            write_field(w, ctx, from[i].0[f.word()], to[i].0[f.word()], f, changed);
-        }
+        let base = |f: &Field| from[i].0[f.word()];
+        write_rows(w, ctx, &fields::HUDELEM, base, &to[i].0, s);
     }
 }
 
@@ -1134,15 +1139,11 @@ fn natural_hudelems(from: &[HudElem; MAX_HUDELEMS], to: &[HudElem; MAX_HUDELEMS]
     let inuse = to.iter().take_while(|h| h.0[0] != 0).count();
     (0..inuse)
         .map(|i| {
-            let changed: Vec<Change> = fields::HUDELEM
-                .iter()
-                .map(|f| Change::natural(f, from[i].0[f.word()], to[i].0[f.word()]))
-                .collect();
-            let lc = changed
-                .iter()
-                .rposition(|&c| c != Change::Kept)
-                .unwrap_or(0);
-            Sent(changed[..=lc].to_vec())
+            let mut sent = Sent::natural(&fields::HUDELEM, &from[i].0, &to[i].0);
+            if sent.0.is_empty() {
+                sent.0.push(Change::Kept);
+            }
+            sent
         })
         .collect()
 }
@@ -1245,6 +1246,43 @@ fn objective_rows(from: &Objective, to: &Objective) -> Option<Sent> {
 pub static ZERO_PS: std::sync::LazyLock<PlayerState> =
     std::sync::LazyLock::new(PlayerState::default);
 
+/// A playerstate row's base: 0 for the hint 3 rows of a delta with the origin sent.
+fn row_base(from: &PlayerState, origin_sent: bool) -> impl Fn(&Field) -> u32 {
+    move |f| match f.hint {
+        3 if origin_sent => 0,
+        _ => from.words[f.word()],
+    }
+}
+
+/// Groups of 16 ammo counts, each a bit, then a mask and the counts it names.
+fn read_counts(r: &mut MsgReader, to: &mut [i32]) {
+    for group in to.as_chunks_mut::<16>().0 {
+        if bit(r) {
+            let mask = r.read_short();
+            for (i, n) in group.iter_mut().enumerate() {
+                if mask & 1 << i != 0 {
+                    *n = r.read_short() as i32;
+                }
+            }
+        }
+    }
+}
+
+/// [`read_counts`]' mirror: the counts that differ.
+fn write_counts(w: &mut MsgWriter, from: &[i32], to: &[i32]) {
+    for (from, to) in from.as_chunks::<16>().0.iter().zip(to.as_chunks::<16>().0) {
+        let differs = |i: &usize| from[*i] != to[*i];
+        let mask = (0..16).filter(differs).fold(0u16, |mask, i| mask | 1 << i);
+        put_bit(w, mask != 0);
+        if mask != 0 {
+            w.write_short(mask as i16);
+            for i in (0..16).filter(differs) {
+                w.write_short(to[i] as i16);
+            }
+        }
+    }
+}
+
 /// `MSG_ReadDeltaPlayerstate` (`predictedFieldsIgnoreXor` set, as
 /// `CL_ParseSnapshot` calls it).
 pub fn read_delta_playerstate(
@@ -1259,16 +1297,8 @@ pub fn read_delta_playerstate(
     to.origin_sent = bit(r);
     let lc = bits(r, min_bits(table.len() as u32)) as usize;
     ensure!(lc <= table.len(), "playerstate: last changed field {lc}");
-    for f in &table[..lc] {
-        let base = if to.origin_sent && f.hint == 3 {
-            0
-        } else {
-            from.words[f.word()]
-        };
-        let (v, c) = read_field(r, ctx, base, f);
-        wire.fields.0.push(c);
-        to.words[f.word()] = v;
-    }
+    let base = row_base(from, to.origin_sent);
+    read_rows(r, ctx, &table[..lc], base, &mut to.words, &mut wire.fields);
     if bit(r) {
         let mask = bits(r, 5);
         wire.stats = mask as u8;
@@ -1285,39 +1315,18 @@ pub fn read_delta_playerstate(
         }
     }
     if bit(r) {
-        for j in 0..4 {
-            if bit(r) {
-                let mask = r.read_short() as u16;
-                for i in 0..16 {
-                    if mask & 1 << i != 0 {
-                        to.ammo[j * 16 + i] = r.read_short() as i32;
-                    }
-                }
-            }
-        }
+        read_counts(r, &mut to.ammo[..64]);
     }
-    for j in 0..8 {
-        if bit(r) {
-            let mask = r.read_short() as u16;
-            for i in 0..16 {
-                if mask & 1 << i != 0 {
-                    to.ammoclip[j * 16 + i] = r.read_short() as i32;
-                }
-            }
-        }
-    }
+    read_counts(r, &mut to.ammoclip);
     if bit(r) {
         let mut objs = Vec::with_capacity(MAX_OBJECTIVES);
         for (o, f) in to.objectives.iter_mut().zip(&from.objectives) {
             o.state = bits(r, 3);
             if bit(r) {
-                let mut sent = Vec::with_capacity(fields::OBJECTIVE.len());
-                for field in &fields::OBJECTIVE {
-                    let (v, c) = read_field(r, ctx, f.words[field.word()], field);
-                    sent.push(c);
-                    o.words[field.word()] = v;
-                }
-                objs.push(Some(Sent(sent)));
+                let mut sent = Sent::default();
+                let base = |row: &Field| f.words[row.word()];
+                read_rows(r, ctx, &fields::OBJECTIVE, base, &mut o.words, &mut sent);
+                objs.push(Some(sent));
             } else {
                 objs.push(None);
             }
@@ -1353,14 +1362,8 @@ pub fn write_delta_playerstate(
     let table = &fields::PLAYER_STATE;
     put_bit(w, to.origin_sent);
     put_bits(w, wire.fields.lc() as u32, min_bits(table.len() as u32));
-    for (f, &changed) in table.iter().zip(&wire.fields.0) {
-        let base = if to.origin_sent && f.hint == 3 {
-            0
-        } else {
-            from.words[f.word()]
-        };
-        write_field(w, ctx, base, to.words[f.word()], f, changed);
-    }
+    let base = row_base(from, to.origin_sent);
+    write_rows(w, ctx, table, base, &to.words, &wire.fields);
     let mask = wire.stats as u32;
     put_bit(w, mask != 0);
     if mask != 0 {
@@ -1377,49 +1380,20 @@ pub fn write_delta_playerstate(
             w.write_byte(to.stats[4] as u8);
         }
     }
-    let masks = |a: &[i32], b: &[i32], n: usize| -> Vec<u16> {
-        (0..n)
-            .map(|j| {
-                (0..16).fold(0u16, |m, i| {
-                    m | ((a[j * 16 + i] != b[j * 16 + i]) as u16) << i
-                })
-            })
-            .collect()
-    };
-    let ammo = masks(&from.ammo, &to.ammo, 4);
-    put_bit(w, ammo.iter().any(|&m| m != 0));
-    if ammo.iter().any(|&m| m != 0) {
-        for (j, &m) in ammo.iter().enumerate() {
-            put_bit(w, m != 0);
-            if m != 0 {
-                w.write_short(m as i16);
-                for i in (0..16).filter(|i| m & 1 << i != 0) {
-                    w.write_short(to.ammo[j * 16 + i] as i16);
-                }
-            }
-        }
+    let ammo = (&from.ammo[..64], &to.ammo[..64]);
+    put_bit(w, ammo.0 != ammo.1);
+    if ammo.0 != ammo.1 {
+        write_counts(w, ammo.0, ammo.1);
     }
-    for (j, m) in masks(&from.ammoclip, &to.ammoclip, 8)
-        .into_iter()
-        .enumerate()
-    {
-        put_bit(w, m != 0);
-        if m != 0 {
-            w.write_short(m as i16);
-            for i in (0..16).filter(|i| m & 1 << i != 0) {
-                w.write_short(to.ammoclip[j * 16 + i] as i16);
-            }
-        }
-    }
+    write_counts(w, &from.ammoclip, &to.ammoclip);
     put_bit(w, wire.objectives.is_some());
     if let Some(objs) = &wire.objectives {
         for ((a, b), s) in from.objectives.iter().zip(&to.objectives).zip(objs) {
             put_bits(w, b.state, 3);
             put_bit(w, s.is_some());
             if let Some(s) = s {
-                for (f, &changed) in fields::OBJECTIVE.iter().zip(&s.0) {
-                    write_field(w, ctx, a.words[f.word()], b.words[f.word()], f, changed);
-                }
+                let base = |f: &Field| a.words[f.word()];
+                write_rows(w, ctx, &fields::OBJECTIVE, base, &b.words, s);
             }
         }
     }
@@ -1470,14 +1444,14 @@ mod tests {
             ..Ctx::default()
         };
         let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
-        write_delta_entity(
+        write_delta(
             &mut w,
             &ctx,
             &EntityState::default(),
             &EntityState::default(),
             &Wire::Unchanged,
         );
-        write_delta_client(
+        write_delta(
             &mut w,
             &ctx,
             &ClientState::default(),
