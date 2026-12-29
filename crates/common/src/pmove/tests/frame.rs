@@ -80,6 +80,7 @@ fn every_arm_takes_its_share_of_a_held_cmd() {
         assert_eq!(ps.last_cmd_angles, [0, 100], "{arm}");
         if arm.starts_with("mounted") {
             assert_eq!((ps.stance, ps.ducked), (Stance::Crouch, true), "{arm}");
+            assert!(!ps.on_ground, "{arm}");
             assert!(!ps.on_ladder, "{arm}");
             assert_eq!(ps.bob_cycle, bob, "{arm}");
             assert!(events.is_empty(), "{arm}: {events:?}");
