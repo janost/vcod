@@ -3190,9 +3190,6 @@ mod tests {
         Floor(f64),
     }
 
-    /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
-    /// to what retail's `apos` shows, and compared to the bit until the explode. Returns how many
-    /// snapshots it compared.
     fn uo_world(map: &str) -> Option<crate::world::World> {
         let fs = vcod_common::testing::uo_fs()?;
         let bsp_path = fs.resolve_map(map).expect("map in the paks");
@@ -3206,6 +3203,9 @@ mod tests {
         Some(world)
     }
 
+    /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
+    /// to what retail's `apos` shows, and compared to the bit until the explode. Returns how many
+    /// snapshots it compared.
     fn replay_uo_flight(world: &crate::world::World, fixture: &str, map: &str) -> usize {
         let rows: Vec<WireRow> = wire_rows(fixture)
             .into_iter()
