@@ -28,7 +28,6 @@ use vcod_common::net::meter::NetMeter;
 use vcod_common::net::{JoinError, SilentFrames, Transport, UdpTransport};
 use vcod_common::pk3::{Pk3Fs, ServerPaks};
 
-use crate::audio::cues::Cue;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
 use crate::play::clock::ServerClock;
@@ -39,7 +38,7 @@ use crate::play::cod2_input::{self, Binds, Cod2Input, bit};
 use crate::play::cod2_net::{Lagometer, LerpStats};
 use crate::play::cod2_predict::{Cod2Predictor, Predicted2};
 use crate::play::cod2_recoil::Cod2Recoil;
-use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
+use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, ShotCues, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
 use crate::play::third_person;
@@ -1798,15 +1797,14 @@ impl Cod2Session {
         self.land_dips.1
     }
 
-    /// What `events` play heard at `view`, a player's shot with its shooter; fire sounds and
-    /// whizbys start at `muzzles`.
+    /// What `events` play heard at `view`; fire sounds and whizbys start at `muzzles`.
     pub fn sound_cues(
         &mut self,
         events: &[Event2],
         fs: &Pk3Fs,
         view: Vec3,
         muzzles: &HashMap<u32, Vec3>,
-    ) -> (Vec<(Option<u32>, Cue)>, (String, Option<String>, i32)) {
+    ) -> (ShotCues, (String, Option<String>, i32)) {
         self.sounds.muzzles.clone_from(muzzles);
         self.weapons.of(fs).ensure(fs, &self.view.configstrings);
         let cur = self
