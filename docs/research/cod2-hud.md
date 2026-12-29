@@ -836,6 +836,10 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 `CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
 `CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
+Under `pm_type` 5 the view is the predicted `origin` and `viewangles` as they
+are, with no view height, and the function returns past `CG_CalcFov`. VERIFIED
+(0x1d3c9c, 0x1d4281..0x1d42e0).
+
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
 `0x284d4`, `AddLeanToPosition` (16, 20), and the floor 8 over the origin.
@@ -866,7 +870,8 @@ With `damageYaw` and `damagePitch` both 255 the pitch kick is `-k` and the
 roll 0; else the direction
 `AngleVectors(pitch / 255 * 360, yaw / 255 * 360, 0)` gives pitch
 `dot(dir, viewaxis[0]) * k` and roll `dot(dir, viewaxis[1]) * -k`. The
-damage time is `cg.snap->serverTime`. VERIFIED. `BG_CalculateViewAngles`
+damage time is `cg.snap->serverTime`, the older of the two snapshots drawn
+between, so no frame's `t` is below 0. VERIFIED. `BG_CalculateViewAngles`
 adds `g * f * kick` to pitch and roll: `f = 1 - pos / 2`, times
 `1 + pos / 2` on an `adsOverlayReticle` weapon; `g` a `GetLeanFraction`
 rise over 100 ms and an eased fall over 400. VERIFIED (0x326350 100,

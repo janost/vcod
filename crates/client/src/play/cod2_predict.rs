@@ -369,17 +369,10 @@ pub fn first_person_eye(
     eye
 }
 
-/// `CG_InterpolatePlayerState(0)` (Mac 0x1dd8b2, cod2-movement.md 18). Across a follow switch or a
-/// teleport the newer snapshot stands as is; retail's function tests neither.
+/// `CG_InterpolatePlayerState(0)` (Mac 0x1dd8b2, cod2-movement.md 18).
 pub fn interpolated(f: &Frame) -> PlayerState {
     let mut ps = PlayerState::from_wire(&f.snap.ps.raw);
-    let Some(prev) = f.prev.filter(|p| {
-        p.ps.client_num == f.snap.ps.client_num
-            && !vcod_cod2::net::view::teleported(p.ps.eflags, f.snap.ps.eflags)
-    }) else {
-        return ps;
-    };
-    let a = PlayerState::from_wire(&prev.ps.raw);
+    let a = PlayerState::from_wire(&f.older_ps().raw);
     let t = f.frac;
     let lerp = |x: f32, y: f32| x + (y - x) * t;
     for i in 0..3 {
@@ -489,7 +482,7 @@ mod tests {
     }
 
     /// `CG_InterpolatePlayerState`: the yaw goes the short way past 180, the bob cycle over its
-    /// wrap as an int.
+    /// wrap as an int. `CG_SetNextSnap` (Mac 0x1dee08) then says which changes lerp nothing.
     #[test]
     fn the_interpolated_playerstate_lerps_the_eye_and_the_bob() {
         let snap = |x: f32, vx: f32, yaw: f32, bob: i32| {
@@ -524,6 +517,43 @@ mod tests {
         assert!(eye.distance(Vec3::new(5.0, 0.0, 60.0)) > 0.5, "{eye}");
         let first = interpolated(&Frame { prev: None, ..f });
         assert_eq!((first.origin.x, first.bob_cycle), (10.0, 4));
+
+        use vcod_cod2::{net::flags::PMF_OWN_VIEW, ps};
+        let teleported = |view: u32| {
+            move |ps: &mut PlayerState2| {
+                ps.f[ps!("pm_flags")] = view;
+                ps.f[ps!("eFlags")] = EF_TELEPORT_BIT as u32;
+            }
+        };
+        type Change<'a> = &'a dyn Fn(&mut PlayerState2);
+        let cases: [(&str, (f32, f32), Change); 5] = [
+            (
+                "teleported, followed",
+                (10.0, -170.0),
+                &teleported(PMF_FOLLOW),
+            ),
+            (
+                "teleported, own body",
+                (10.0, -170.0),
+                &teleported(PMF_OWN_VIEW as u32),
+            ),
+            ("teleported, in no body", (5.0, 180.0), &teleported(0)),
+            ("another player", (10.0, -170.0), &|ps| {
+                ps.f[ps!("clientNum")] = 3
+            }),
+            ("a respawn", (10.0, -170.0), &|ps| ps.stats[5] = 1),
+        ];
+        for (case, drawn, change) in cases {
+            let mut raw = next.ps.raw.clone();
+            change(&mut raw);
+            let next = SnapshotView {
+                ps: PlayerView::new(&raw, 0),
+                ..next.clone()
+            };
+            let f = Frame { snap: &next, ..f };
+            let yaw = crate::cod2_viewmodel::view_angles(&f)[1];
+            assert_eq!((interpolated(&f).origin.x, yaw), drawn, "{case}");
+        }
     }
 
     fn mirror<'a>(pairs: &'a [(&'a str, &'a str)]) -> impl Fn(usize) -> &'a [u8] {
