@@ -1,50 +1,14 @@
 //! The CoD2 clip map on the 15 stock MP maps: point traces agree with a
 //! brute-force clip over every brush and triangle. Needs `COD2_DIR`.
 
+use crate::stock::{MAPS, load, spawns};
 use glam::Vec3;
 use vcod_cod2::collision::{MASK_PLAYERSOLID, MASK_SHOT};
 use vcod_cod2::d3dbsp::D3dBsp;
 use vcod_common::testing;
 
-const MAPS: [&str; 15] = [
-    "mp_breakout",
-    "mp_brecourt",
-    "mp_burgundy",
-    "mp_carentan",
-    "mp_dawnville",
-    "mp_decoy",
-    "mp_downtown",
-    "mp_farmhouse",
-    "mp_harbor",
-    "mp_leningrad",
-    "mp_matmata",
-    "mp_railyard",
-    "mp_rhine",
-    "mp_toujane",
-    "mp_trainstation",
-];
-
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 const PLAYER_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);
-
-fn load(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> D3dBsp {
-    let data = fs
-        .read(&format!("maps/mp/{map}.d3dbsp"))
-        .unwrap_or_else(|| panic!("{map} not in the iwds"));
-    D3dBsp::parse(&data).unwrap_or_else(|e| panic!("{map}: {e:#}"))
-}
-
-/// The spawn origins of the entity text.
-fn spawns(entities: &str) -> Vec<Vec3> {
-    vcod_common::bsp::entity_blocks(entities)
-        .filter(|b| {
-            b.get("classname")
-                .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
-        })
-        .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
-        .map(Vec3::from_array)
-        .collect()
-}
 
 /// A point segment against every model-0 brush and every triangle a leaf
 /// reaches, in no order: the fraction a walk in any order must find.
@@ -89,9 +53,15 @@ impl<'a> Brute<'a> {
 
     fn trace(&self, start: Vec3, end: Vec3, mask: u32) -> f32 {
         let mut best = 1.0f32;
+        // A segment 0.125 clear of a brush's box fails that box plane below.
+        let lo = start.min(end) - Vec3::splat(0.125);
+        let hi = start.max(end) + Vec3::splat(0.125);
         for &i in &self.brushes {
             let bx = self.b.brush_box(i);
-            if bx.contents & mask == 0 {
+            if bx.contents & mask == 0
+                || Vec3::from(bx.mins).cmpgt(hi).any()
+                || Vec3::from(bx.maxs).cmplt(lo).any()
+            {
                 continue;
             }
             let br = &self.b.brushes[i];
@@ -175,7 +145,7 @@ fn point_traces_match_a_brute_force_clip() {
         return;
     };
     for map in MAPS {
-        let b = load(&fs, map);
+        let b = load(&fs, map).0;
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         let brute = Brute::new(&b);
         let spots = spawns(&b.entities);
@@ -209,7 +179,7 @@ fn the_engine_world_traces_through_the_clip_map() {
         return;
     };
     for map in ["mp_toujane", "mp_brecourt"] {
-        let b = load(&fs, map);
+        let b = load(&fs, map).0;
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         let w = vcod_cod2::world::game_world(&b);
         let cw = vcod_cod2::map::collision_world(
@@ -252,7 +222,7 @@ fn foliage_brushes_answer_the_foliage_sound_test() {
     let (mins, maxs) = (PLAYER_MINS * 0.75, Vec3::new(11.25, 11.25, 63.0));
     let mut found = 0;
     for map in MAPS {
-        let b = load(&fs, map);
+        let b = load(&fs, map).0;
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         let m = &b.models[0];
         let foliage: Vec<usize> = (m.first_brush as usize
