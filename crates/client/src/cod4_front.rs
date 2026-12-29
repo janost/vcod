@@ -1277,7 +1277,12 @@ pub(crate) mod tests {
             if let Some(menu) = menu {
                 assert_eq!(open.name, menu, "{path:?}");
             }
-            assert!(open.layout.is_some(), "{path:?} evaluates");
+            let layout = open.layout.as_ref();
+            assert!(layout.is_some(), "{path:?} evaluates");
+            // `ui_mp`'s page covers the main menu; `common_mp`'s is the one a game opens
+            if menu == Some("menu_challenges") {
+                assert!(layout.unwrap().fullscreen, "{path:?} is ui_mp's");
+            }
             assert!(!names(&f).is_empty(), "{path:?} draws");
             let n = values_in_their_rects(&f);
             assert!(n >= at_least, "{path:?}: {n}");
