@@ -268,22 +268,7 @@ mod tests {
     /// Clients in slots 0..teams.len(), in the world, on those teams and
     /// playing, each named `p<slot>`.
     fn host(vm: &mut vcod_gsc::Vm, teams: &[&str]) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        for (slot, team) in teams.iter().enumerate() {
-            vm.with_cx(|cx| {
-                let id = host.ents.spawn_client(cx, slot, None).expect("a client");
-                set(&mut host, cx, slot, "sessionteam", team);
-                set(&mut host, cx, slot, "sessionstate", "playing");
-                id
-            });
-            host.clients[slot].roster = Some(RosterSlot {
-                active: true,
-                ..Default::default()
-            });
-            host.clients[slot].name = format!("^1p{slot}");
-            host.clients[slot].vitals.health = 100;
-        }
-        host
+        crate::game::testing::clients(vm, teams, |slot| format!("^1p{slot}"))
     }
 
     fn set(host: &mut GameHost, cx: &mut Cx, slot: usize, field: &str, value: &str) {

@@ -201,27 +201,14 @@ impl GameHost {
 mod tests {
     use super::*;
     use crate::game::commands::one;
-    use vcod_gsc::{Host, Value};
 
     fn host(vm: &mut vcod_gsc::Vm, teams: &[&str]) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let mut host = crate::game::testing::clients(vm, teams, |slot| format!("^2p{slot}"));
         host.cvars = crate::cvars::Cvars::for_protocol(6);
         host.cvars.set("g_timeoutsAllowed", "2");
         host.cvars.set("g_timeoutLength", "15000");
         host.cvars.set("g_timeoutRecovery", "5000");
         host.timeout = MatchTimeout::new(180_000);
-        for (slot, team) in teams.iter().enumerate() {
-            vm.with_cx(|cx| {
-                host.ents.spawn_client(cx, slot, None).expect("a client");
-                for (field, value) in [("sessionteam", *team), ("sessionstate", "playing")] {
-                    let ent = host.ents.handle(slot as u32).unwrap();
-                    let atom = cx.intern_folded(field);
-                    let v = Value::String(cx.intern_exact(value));
-                    host.set_field(cx, ent, atom, v).unwrap();
-                }
-            });
-            host.clients[slot].name = format!("^2p{slot}");
-        }
         host
     }
 

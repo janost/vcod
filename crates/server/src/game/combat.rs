@@ -2499,13 +2499,7 @@ mod tests {
         let (s, e) = (Vec3::new(-100.0, 0.0, 40.0), Vec3::new(100.0, 0.0, 40.0));
         assert!(segment_meets_box(s, e, lo, hi, 1.0));
         assert!(!segment_meets_box(s, e, lo, hi, 0.3));
-        assert!(!segment_meets_box(
-            s,
-            e + Vec3::Z * 200.0,
-            lo,
-            hi + Vec3::Z * 0.0,
-            0.2
-        ));
+        assert!(!segment_meets_box(s, e + Vec3::Z * 200.0, lo, hi, 0.2));
     }
     use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 
@@ -2991,6 +2985,30 @@ mod tests {
         }
     }
 
+    /// A square of side `2 * half` about `origin`, facing -x, taking no damage.
+    fn quad(origin: Vec3, half: f32, contents: u32, surface_flags: u32) -> PlacedModel {
+        let [p, q, r, t] = [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]]
+            .map(|[y, z]| Vec3::new(0.0, y * half, z * half));
+        let face = |tri| vcod_common::collision::ModelTri {
+            tri,
+            contents,
+            surface_flags,
+        };
+        PlacedModel {
+            id: EntId(0, 0),
+            origin,
+            axis: glam::Mat3::IDENTITY,
+            mesh: ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
+                Default::default(),
+            )),
+            owner: None,
+            takes_damage: false,
+            body: false,
+            bounds: None,
+        }
+    }
+
     fn zero_spread_carbine() -> WeaponDef {
         let mut m = vcod_common::xmodel::WeaponKeys::default();
         m.insert("damage", "45".to_string());
@@ -3368,35 +3386,15 @@ mod tests {
 
     #[test]
     fn a_hull_stops_a_round_and_takes_it() {
-        use vcod_common::collision::ModelTri;
         let world = vcod_common::collision::test_world(&[]);
         let table = HitLocTable::default();
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
         let b = new_for_test([200.0, 0.0, 0.0], 180.0);
         // A 200-unit wall at x 100 facing the gun.
-        let (p, q, r, t) = (
-            Vec3::new(0.0, -100.0, -100.0),
-            Vec3::new(0.0, 100.0, -100.0),
-            Vec3::new(0.0, 100.0, 100.0),
-            Vec3::new(0.0, -100.0, 100.0),
-        );
-        let face = |tri| ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 13 << 20,
-        };
         let hull = PlacedModel {
             id: EntId(300, 0),
-            origin: Vec3::new(100.0, 0.0, 40.0),
-            axis: glam::Mat3::IDENTITY,
-            mesh: ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-                Default::default(),
-            )),
-            owner: None,
             takes_damage: true,
-            body: false,
-            bounds: None,
+            ..quad(Vec3::new(100.0, 0.0, 40.0), 100.0, 1, 13 << 20)
         };
         let sims = [(0, &a), (1, &b)];
         let fire = |pass: Pass| {
@@ -3456,34 +3454,13 @@ mod tests {
     /// Combat doc 2.4, 2.5, 2.7.
     #[test]
     fn a_script_model_stops_a_round_and_takes_nothing() {
-        use vcod_common::collision::ModelTri;
         let world = vcod_common::collision::test_world(&[]);
         let table = HitLocTable::default();
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
         let b = new_for_test([200.0, 0.0, 0.0], 180.0);
-        let (p, q, r, t) = (
-            Vec3::new(0.0, -100.0, -100.0),
-            Vec3::new(0.0, 100.0, -100.0),
-            Vec3::new(0.0, 100.0, 100.0),
-            Vec3::new(0.0, -100.0, 100.0),
-        );
-        let face = |tri| ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 4 << 20,
-        };
         let crate_ = |x: f32| PlacedModel {
             id: EntId(70, 0),
-            origin: Vec3::new(x, 0.0, 40.0),
-            axis: glam::Mat3::IDENTITY,
-            mesh: ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-                Default::default(),
-            )),
-            owner: None,
-            takes_damage: false,
-            body: false,
-            bounds: None,
+            ..quad(Vec3::new(x, 0.0, 40.0), 100.0, 1, 4 << 20)
         };
         let sims = [(0, &a), (1, &b)];
         let model = crate_(100.0);
@@ -3914,35 +3891,15 @@ mod tests {
     /// Retail UO's `setTakeDamage` barrel in `client-probes/probe_takedamage` (combat doc 2.5).
     #[test]
     fn a_swing_damages_what_takes_damage() {
-        use vcod_common::collision::ModelTri;
         let world = vcod_common::collision::test_world(&[]);
         let table = HitLocTable::default();
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
         let def = melee_carbine();
         let muzzle = muzzle_point(&a.ps);
-        let (p, q, r, t) = (
-            Vec3::new(0.0, -50.0, -50.0),
-            Vec3::new(0.0, 50.0, -50.0),
-            Vec3::new(0.0, 50.0, 50.0),
-            Vec3::new(0.0, -50.0, 50.0),
-        );
-        let face = |tri| ModelTri {
-            tri,
-            contents: 0x2080,
-            surface_flags: 0,
-        };
         let model = |takes_damage| PlacedModel {
             id: EntId(170, 0),
-            origin: Vec3::new(30.0, 0.0, muzzle.z),
-            axis: glam::Mat3::IDENTITY,
-            mesh: ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([p, r, q]), face([p, t, r])]),
-                Default::default(),
-            )),
-            owner: None,
             takes_damage,
-            body: false,
-            bounds: None,
+            ..quad(Vec3::new(30.0, 0.0, muzzle.z), 50.0, 0x2080, 0)
         };
         let swing = |models: &[PlacedModel], targets: &[ShotTarget]| {
             melee_fire(
@@ -4202,34 +4159,14 @@ mod tests {
     /// Combat doc 14.4: a world wall there gives a tenth.
     #[test]
     fn a_script_model_shields_a_blast_and_leaves_no_second_chance() {
-        use vcod_common::collision::ModelTri;
         let at = Vec3::new(0.0, 0.0, 8.0);
         let near = blast_victim(1, 50.0);
         // Facing the victim: the clip is one-sided and `CanDamage` traces from the victim's probes
         // toward the blast.
-        let (a, b, c, d) = (
-            Vec3::new(0.0, -64.0, 0.0),
-            Vec3::new(0.0, 64.0, 0.0),
-            Vec3::new(0.0, 64.0, 128.0),
-            Vec3::new(0.0, -64.0, 128.0),
-        );
-        let face = |tri| ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 0,
-        };
         let wall = PlacedModel {
             id: EntId(200, 0),
-            origin: Vec3::new(24.0, 0.0, 0.0),
-            axis: glam::Mat3::IDENTITY,
-            mesh: ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
-                Default::default(),
-            )),
-            owner: None,
-            takes_damage: false,
-            body: false,
-            bounds: None,
+            axis: glam::Mat3::from_cols(Vec3::NEG_X, Vec3::NEG_Y, Vec3::Z),
+            ..quad(Vec3::new(24.0, 0.0, 64.0), 64.0, 1, 0)
         };
         let open = vcod_common::collision::test_world(&[]);
         assert_eq!(can_damage(at, &near, &open, &[], &[], None), 1.0);
