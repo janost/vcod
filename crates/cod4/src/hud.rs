@@ -9,7 +9,7 @@ use crate::assets::Assets;
 use crate::assets::material::Material;
 use crate::assets::ui::Font;
 use crate::assets::weapon::Weapon;
-use crate::install::{Install, STARTUP_ZONES, startup_zones};
+use crate::install::{Install, STARTUP_ZONES, zone_flags};
 use crate::map::stub_name;
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
@@ -51,11 +51,13 @@ pub const CS_NORTH_YAW: u16 = 822;
 pub const CS_MAP_NAME: u16 = 17;
 pub const CS_GAME_TYPE: u16 = 18;
 
-/// The zones the HUD's assets come from, in load order (the server's
-/// `com_startup` order, cod4-handshake.md 1; iw3mp.exe 0x46cd60 names the
-/// same four for the client's game load); the map's goes last.
+/// The zones the HUD's assets come from (iw3mp.exe 0x46cd60 names the same four for the client's
+/// game load), each over the one before it: by their flags, not in load order (cod4-fastfile.md
+/// 13). The map's goes last.
 pub fn hud_zones() -> impl Iterator<Item = &'static str> {
-    startup_zones(&["ui_mp"])
+    let mut zones = STARTUP_ZONES;
+    zones.sort_by_key(|z| z.1);
+    zones.into_iter().map(|z| z.0).filter(|n| *n != "ui_mp")
 }
 
 /// One row of `b`.
@@ -643,18 +645,24 @@ impl HudAssets {
     /// the names 0x46ccb0 sets (cod4-front-end.md 1), then under an `fs_game` its `mod.ff`: the
     /// assets, and the sounds the menus' `play` and `soundName` read.
     pub fn load_front(install: &Install) -> Result<(HudAssets, SoundSet)> {
-        let mod_zone = install.mod_zone().map(|_| "mod");
-        let zones: Vec<&str> = startup_zones(&[]).chain(mod_zone).collect();
+        let mut zones = STARTUP_ZONES.to_vec();
+        zones.extend(install.mod_zone().map(|_| ("mod", zone_flags::MOD)));
+        let names: Vec<&str> = zones.iter().map(|z| z.0).collect();
         // The code zones, whose aliases hold `mouse_click`, `mouse_over` and `music_mainmenu_mp`,
         // and `ui_mp` (cod4-front-end.md 8).
         let sounds = |name: &str| name == "mod" || STARTUP_ZONES[..3].iter().any(|z| z.0 == name);
-        let (mut out, mut set) = (HudAssets::default(), SoundSet::default());
         let keep = |name: &str| if sounds(name) { Keep::All } else { Keep::None };
-        for (name, assets) in zones.iter().zip(walk_zones(install, &zones, keep)?) {
-            out.add(&assets);
-            if sounds(name) {
-                set.add(&assets);
-            }
+        let walked = walk_zones(install, &names, keep)?;
+        let mut walked: Vec<_> = zones.into_iter().zip(walked).collect();
+        let mut set = SoundSet::default();
+        for (_, a) in walked.iter().filter(|((name, _), _)| sounds(name)) {
+            set.add(a);
+        }
+        // An asset wins by its zone's flags, not by the load order (cod4-fastfile.md 13).
+        walked.sort_by_key(|((_, flags), _)| *flags);
+        let mut out = HudAssets::default();
+        for (_, a) in &walked {
+            out.add(a);
         }
         Ok((out, set))
     }

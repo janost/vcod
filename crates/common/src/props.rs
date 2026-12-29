@@ -3,7 +3,7 @@
 //! through the map pipeline (`build`), and their collision surfaces for the
 //! collision world (`static_models`).
 
-use crate::asset_source::{AssetSource, RawFile};
+use crate::asset_source::AssetSource;
 use crate::bsp::{self, EntityBlock};
 use crate::collision::{ModelSurf, ModelTri, StaticModel, StaticModels};
 use crate::deform;
@@ -11,10 +11,11 @@ use crate::game::Game;
 use crate::mapworld::{DrawVert, MapWorld};
 use crate::mesh::IndexRange;
 use crate::model;
-use crate::shader::Sprite;
+use crate::shader::{RgbGen, Sprite};
 use crate::static_light::{self, ModelLights, StaticLighting};
 use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap};
+use std::ops::Range;
 
 #[derive(Debug, PartialEq)]
 pub struct Placement {
@@ -53,41 +54,58 @@ pub struct Batch {
     pub model_axes: Option<[[f32; 3]; 2]>,
 }
 
-/// What `build` needs from the shader a skin draws with.
+/// How a skin's surfaces get their vertex colour.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub enum SkinLight {
+    /// Baked here, by [`SkinDraw::rgb`].
+    #[default]
+    Baked,
+    /// A CoD2 material with no light probe technique (a `vertcol_mul` decal, an `effect_add` glow):
+    /// its stage reads the vertex colours the xmodelsurfs store, unlit (cod2-materials.md 9).
+    ModelColour,
+    /// A CoD2 material drawn per pixel by its static model technique
+    /// (`lprobe_smc*`, cod2-materials.md 9.6): its vertices keep the
+    /// model's colours and its light is the client's, not baked.
+    PerPixel,
+    /// Drawn by no static model technique (a CoD2 `objective` set, which
+    /// names none; cod2-materials.md 9.2): its surfaces are left out.
+    Skip,
+}
+
+/// What `build` needs from the shader a skin draws with.
+#[derive(Clone, Debug, Default, PartialEq)]
 pub struct SkinDraw {
     /// Deformed into sprites; their quads are encoded here (`deform`).
     pub sprite: Option<Sprite>,
     /// Takes `tcGen environment`: batched per placement.
     pub reflects: bool,
-    /// A CoD2 material with no light probe technique (a `vertcol_mul` decal, an `effect_add` glow):
-    /// its stage reads the vertex colours the xmodelsurfs store, unlit (cod2-materials.md 9).
-    pub model_colour: bool,
-    /// A CoD2 material drawn per pixel by its static model technique
-    /// (`lprobe_smc*`, cod2-materials.md 9.6): its vertices keep the
-    /// model's colours and its light is the client's, not baked.
-    pub smodel: bool,
-    /// Drawn by no static model technique (a CoD2 `objective` set, which
-    /// names none; cod2-materials.md 9.2): its surfaces are left out.
-    pub skip: bool,
+    pub light: SkinLight,
+    /// The first stage `rgbGen` of a `.stype` skin. `None` is the implicit model skin,
+    /// `lightingDiffuse` (0x4fc440).
+    pub rgb: Option<RgbGen>,
+}
+
+/// One placement's surface in [`Props::verts`], in placement order.
+#[derive(Clone, Debug)]
+pub struct PropSurf {
+    /// Index into `placements(entities)`.
+    pub placement: u32,
+    pub verts: Range<usize>,
+    pub light: SkinLight,
+    /// Its skin is `lightingDiffuse`, lit from the map.
+    pub lit: bool,
 }
 
 /// All props of a map, ready to append to the map's vertex/index buffers.
 pub struct Props {
     pub verts: Vec<DrawVert>,
-    /// Per vertex, index-aligned with `verts`: its placement's index into
-    /// `placements(entities)`.
-    pub vert_placement: Vec<u32>,
-    /// Per vertex: its skin is `lightingDiffuse`, lit from the map.
-    pub vert_lit: Vec<bool>,
+    pub surfs: Vec<PropSurf>,
     /// Per vertex, the normal its colour is lit with: the scaled axis
     /// renormalised, as retail lights it (0x4e57e0).
     pub vert_lit_normal: Vec<[f32; 3]>,
     /// Per vertex, the colour its model stores (white on v14), which a CoD2
     /// probe technique multiplies its light by.
     pub vert_colour: Vec<[u8; 4]>,
-    /// Per vertex: its skin is [`SkinDraw::smodel`].
-    pub vert_smodel: Vec<bool>,
     /// Per vertex, the model's tangent and binormal turned into the world
     /// as the normal is (zero on v14, which stores none).
     pub vert_tangent: Vec<[[f32; 3]; 2]>,
@@ -301,63 +319,6 @@ fn bake(p: &Placement, rot: Mat3, v: &model::Vertex) -> DrawVert {
     }
 }
 
-/// The `rgbGen` of the skin's `shadertypes/model/<type>.stype`, `<type>` being its name before `@`.
-/// A skin without one is an implicit model skin, `lightingDiffuse` (0x4fc440).
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub enum SkinGen {
-    Diffuse,
-    Precalc,
-    IdentityLighting,
-    ConstLighting(Vec3),
-    /// Anything else (`wave`): drawn with the precalc colour.
-    Other,
-    /// The model's own vertex colours ([`SkinDraw::model_colour`]).
-    Model,
-}
-
-/// The first stage `rgbGen` in a shader body.
-pub fn parse_skin_gen(text: &str) -> SkinGen {
-    let mut toks = text
-        .lines()
-        .map(|l| l.split("//").next().unwrap_or(""))
-        .flat_map(str::split_whitespace);
-    while let Some(t) = toks.next() {
-        if !t.eq_ignore_ascii_case("rgbgen") {
-            continue;
-        }
-        let Some(kind) = toks.next() else { break };
-        return match kind.to_ascii_lowercase().as_str() {
-            "lightingdiffuse" => SkinGen::Diffuse,
-            "lightingprecalc" => SkinGen::Precalc,
-            "identitylighting" => SkinGen::IdentityLighting,
-            "constlighting" => {
-                let v: Vec<f32> = toks
-                    .by_ref()
-                    .skip_while(|t| *t == "(")
-                    .take(3)
-                    .filter_map(|t| t.parse().ok())
-                    .collect();
-                match v[..] {
-                    [r, g, b] => SkinGen::ConstLighting(Vec3::new(r, g, b)),
-                    _ => SkinGen::Other,
-                }
-            }
-            _ => SkinGen::Other,
-        };
-    }
-    SkinGen::Other
-}
-
-fn skin_gen(fs: &dyn AssetSource, skin: &str) -> SkinGen {
-    let Some(kind) = skin_type(skin) else {
-        return SkinGen::Diffuse;
-    };
-    match fs.load::<RawFile>(&format!("shadertypes/model/{kind}.stype")) {
-        Ok(file) => parse_skin_gen(&file.text()),
-        Err(_) => SkinGen::Diffuse,
-    }
-}
-
 /// Each distinct model of `names`, loaded on every core. A model that
 /// fails to load is warned once, in first-named order, and its placements
 /// dropped.
@@ -388,23 +349,17 @@ pub fn build(
     lighting: &mut StaticLighting,
     skin_draw: &dyn Fn(&str) -> SkinDraw,
 ) -> Props {
-    build_placed(
-        fs,
-        &Placed::load_drawn(fs, &bsp.entities),
-        lighting,
-        skin_draw,
-    )
+    build_placed(&Placed::load_drawn(fs, &bsp.entities), lighting, skin_draw)
 }
 
 /// [`build`] off `placed`, loaded from the same map's entity string: a
 /// client load that also builds its collision decodes each prop once.
 pub fn build_placed(
-    fs: &dyn AssetSource,
     placed: &Placed,
     lighting: &mut StaticLighting,
     skin_draw: &dyn Fn(&str) -> SkinDraw,
 ) -> Props {
-    build_with(fs, placed, Some(lighting), skin_draw, MAX_PROP_VERTS)
+    build_with(placed, Some(lighting), skin_draw, MAX_PROP_VERTS)
 }
 
 /// The name `R_FindShader` (CoDMP.exe 0x4fc5c0) looks a model skin up by:
@@ -449,24 +404,20 @@ type GroupKey = (String, Option<u32>);
 /// [`build`] baking no more than `max_verts` vertices: a placement past
 /// them is skipped as an unloadable model is.
 fn build_with(
-    fs: &dyn AssetSource,
     placed: &Placed,
     mut lighting: Option<&mut StaticLighting>,
     skin_draw: &dyn Fn(&str) -> SkinDraw,
     max_verts: usize,
 ) -> Props {
     let (placements, cache) = (&placed.placements, &placed.models);
-    let mut gens: HashMap<String, SkinGen> = HashMap::new();
     let mut draws: HashMap<String, SkinDraw> = HashMap::new();
-    // (placement, vertex range, gen) per surface, and the normal each
-    // vertex is lit with: retail's, the scaled axis renormalised
-    let mut surf_runs: Vec<(usize, usize, usize, SkinGen)> = Vec::new();
+    // the `Baked` surfaces' index in `surfs` and `rgbGen`, and the normal each vertex is lit
+    // with: retail's, the scaled axis renormalised
+    let mut baked: Vec<(usize, Option<RgbGen>)> = Vec::new();
+    let mut surfs: Vec<PropSurf> = Vec::new();
     let mut lit_normals: Vec<Vec3> = Vec::new();
     let mut verts: Vec<DrawVert> = Vec::new();
-    let mut vert_placement: Vec<u32> = Vec::new();
-    let mut vert_lit: Vec<bool> = Vec::new();
     let mut vert_colour: Vec<[u8; 4]> = Vec::new();
-    let mut vert_smodel: Vec<bool> = Vec::new();
     let mut vert_tangent: Vec<[[f32; 3]; 2]> = Vec::new();
     let mut groups: BTreeMap<GroupKey, Vec<u32>> = BTreeMap::new();
 
@@ -526,17 +477,16 @@ fn build_with(
                     continue;
                 };
                 let base = verts.len() as u32;
-                let draw = *draws.entry(skin.clone()).or_insert_with(|| skin_draw(skin));
-                if draw.skip {
+                let draw = draws.entry(skin.clone()).or_insert_with(|| skin_draw(skin));
+                if draw.light == SkinLight::Skip {
                     continue;
                 }
                 for v in &surf.verts {
                     let mut dv = bake(p, rot, v);
-                    if draw.model_colour || draw.smodel {
+                    if draw.light != SkinLight::Baked {
                         dv.color = v.color;
                     }
                     vert_colour.push(v.color);
-                    vert_smodel.push(draw.smodel);
                     vert_tangent.push([
                         (rot * Vec3::from_array(v.tangent)).to_array(),
                         (rot * Vec3::from_array(v.binormal)).to_array(),
@@ -546,18 +496,20 @@ fn build_with(
                         hi = hi.max(Vec3::from(dv.pos));
                     }
                     verts.push(dv);
-                    vert_placement.push(pi as u32);
                     lit_normals
                         .push((rot * (p.scale * Vec3::from_array(v.normal))).normalize_or_zero());
                 }
-                let sg = match draw.model_colour || draw.smodel {
-                    true => SkinGen::Model,
-                    false => *gens
-                        .entry(skin.clone())
-                        .or_insert_with(|| skin_gen(fs, skin)),
-                };
-                vert_lit.resize(verts.len(), sg == SkinGen::Diffuse);
-                surf_runs.push((pi, base as usize, verts.len(), sg));
+                let lit = draw.light == SkinLight::Baked
+                    && matches!(draw.rgb, None | Some(RgbGen::LightingDiffuse));
+                if draw.light == SkinLight::Baked {
+                    baked.push((surfs.len(), draw.rgb.clone()));
+                }
+                surfs.push(PropSurf {
+                    placement: pi as u32,
+                    verts: base as usize..verts.len(),
+                    light: draw.light,
+                    lit,
+                });
                 let mut idx: Vec<u32> = surf.indices.iter().map(|&i| base + i as u32).collect();
                 match draw.sprite {
                     Some(Sprite::Auto) => {
@@ -602,21 +554,22 @@ fn build_with(
     // Vertex alpha 255 marks a `lightingDiffuse` skin, which dynamic lights relight (the client's
     // `prop_relight`). A model's own colours keep the alpha they store (cod2-materials.md 9.2).
     let identity = static_light::identity_byte();
-    for (pi, first, end, sg) in surf_runs {
+    for (surf, rgb) in baked {
+        let pi = surfs[surf].placement as usize;
+        let range = surfs[surf].verts.clone();
         let p = &placements[pi];
         let precalc = static_light::precalc_byte;
-        if sg == SkinGen::Model {
-            continue;
-        }
-        for (v, n) in verts[first..end].iter_mut().zip(&lit_normals[first..end]) {
-            v.color = match sg {
-                SkinGen::Diffuse => match (&lighting, &model_lights[pi]) {
+        for (v, n) in verts[range.clone()].iter_mut().zip(&lit_normals[range]) {
+            v.color = match &rgb {
+                None | Some(RgbGen::LightingDiffuse) => match (&lighting, &model_lights[pi]) {
                     (Some(l), Some(m)) => l.vertex_color(m, Vec3::from(v.pos), *n),
                     _ => [identity, identity, identity, 255],
                 },
-                SkinGen::IdentityLighting => [identity, identity, identity, 0],
-                SkinGen::ConstLighting(c) => [precalc(c.x), precalc(c.y), precalc(c.z), 0],
-                SkinGen::Precalc | SkinGen::Other | SkinGen::Model => [
+                Some(RgbGen::IdentityLighting) => [identity, identity, identity, 0],
+                Some(RgbGen::ConstLighting([r, g, b])) => {
+                    [precalc(*r), precalc(*g), precalc(*b), 0]
+                }
+                Some(_) => [
                     precalc(p.precalc.x),
                     precalc(p.precalc.y),
                     precalc(p.precalc.z),
@@ -660,11 +613,9 @@ fn build_with(
         .collect();
     Props {
         verts,
-        vert_placement,
-        vert_lit,
+        surfs,
         vert_lit_normal: lit_normals.iter().map(|n| n.to_array()).collect(),
         vert_colour,
-        vert_smodel,
         vert_tangent,
         indices,
         batches,
@@ -1095,7 +1046,6 @@ mod tests {
             )
         };
         let one = build_with(
-            &fs,
             &Placed::load_drawn(&fs, &ent("1")),
             None,
             &|_| SkinDraw::default(),
@@ -1103,7 +1053,6 @@ mod tests {
         );
         let both = ent("0") + &ent("1");
         let props = build_with(
-            &fs,
             &Placed::load_drawn(&fs, &both),
             None,
             &|_| SkinDraw::default(),
@@ -1276,7 +1225,6 @@ mod tests {
         };
         let one = "{\n\"model\" \"xmodel/crate_misc1a\"\n\"origin\" \"0 0 0\"\n\"classname\" \"misc_model\"\n}";
         let n = build_with(
-            &fs,
             &Placed::load_drawn(&fs, one),
             None,
             &|_| SkinDraw::default(),
@@ -1287,7 +1235,6 @@ mod tests {
         assert!(n > 0);
         let three = [one; 3].join("\n");
         let props = build_with(
-            &fs,
             &Placed::load_drawn(&fs, &three),
             None,
             &|_| SkinDraw::default(),
@@ -1309,14 +1256,8 @@ mod tests {
         let shared = Placed::load(&fs, ents);
         assert!(shared.models.contains_key("shadow_brush_gnarly"));
         let draw = &|_: &str| SkinDraw::default();
-        let own = build_with(
-            &fs,
-            &Placed::load_drawn(&fs, ents),
-            None,
-            draw,
-            MAX_PROP_VERTS,
-        );
-        let off = build_with(&fs, &shared, None, draw, MAX_PROP_VERTS);
+        let own = build_with(&Placed::load_drawn(&fs, ents), None, draw, MAX_PROP_VERTS);
+        let off = build_with(&shared, None, draw, MAX_PROP_VERTS);
         let bytes = |p: &Props| bytemuck::cast_slice::<DrawVert, u8>(&p.verts).to_vec();
         assert!(!own.verts.is_empty());
         assert_eq!(bytes(&own), bytes(&off));
@@ -1333,11 +1274,27 @@ mod tests {
         };
         let ents = "{\n\"model\" \"xmodel/crate_misc1a\"\n\"origin\" \"100 200 300\"\n\"classname\" \"misc_model\"\n}";
         let props = build_with(
-            &fs,
             &Placed::load_drawn(&fs, ents),
             None,
             &|_| SkinDraw::default(),
             MAX_PROP_VERTS,
+        );
+        assert!(props.verts.iter().all(|v| v.color[3] == 255), "rgb None");
+        let constant = |_: &str| SkinDraw {
+            rgb: Some(RgbGen::ConstLighting([0.4, 0.3, 0.1])),
+            ..SkinDraw::default()
+        };
+        let tinted = build_with(
+            &Placed::load_drawn(&fs, ents),
+            None,
+            &constant,
+            MAX_PROP_VERTS,
+        );
+        let byte = static_light::precalc_byte;
+        let want = [byte(0.4), byte(0.3), byte(0.1), 0];
+        assert!(
+            tinted.verts.iter().all(|v| v.color == want),
+            "constLighting"
         );
         assert_eq!(props.bounds.len(), 1);
         let (lo, hi) = props.bounds[0];
@@ -1386,7 +1343,6 @@ mod tests {
             ..SkinDraw::default()
         };
         let props = build_with(
-            &fs,
             &Placed::load_drawn(&fs, &ents),
             None,
             &skin_draw,
@@ -1416,25 +1372,6 @@ mod tests {
         );
         let total: u32 = props.batches.iter().map(|b| b.index_count).sum();
         assert_eq!(total as usize, props.indices.len());
-    }
-
-    #[test]
-    fn skin_gen_reads_the_first_stage() {
-        let wood =
-            "{\n\tsurfaceparm wood\n\t{\n\t\tmap $texturename\n\t\trgbGen lightingDiffuse\n\t}\n}";
-        assert_eq!(parse_skin_gen(wood), SkinGen::Diffuse);
-        let detail =
-            "{\n\tradialNormals\n\t{\n\t\t//rgbGen identity\n\t\trgbGen lightingPrecalc\n\t}\n}";
-        assert_eq!(parse_skin_gen(detail), SkinGen::Precalc);
-        let objective = "{\n\t{\n\t\trgbgen constLighting ( 0.40 0.316 0.124 )\n\t}\n}";
-        assert_eq!(
-            parse_skin_gen(objective),
-            SkinGen::ConstLighting(Vec3::new(0.4, 0.316, 0.124))
-        );
-        assert_eq!(
-            parse_skin_gen("{ { rgbGen wave sin 0 1 0 1 } }"),
-            SkinGen::Other
-        );
     }
 
     #[test]

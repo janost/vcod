@@ -571,8 +571,9 @@ vcod refuses a zone past these bounds before it allocates anything: a
   `localized_code_post_gfx_mp` 0, `ui_mp` 8 (client only),
   `common_mp` 4, `localized_common_mp` 1, then `mod` 16 when
   `DB_ModFileExists`; a map's zone loads with 8 and its `<map>_load` with
-  32 (client only, `!com_dedicated`). INFERRED (`CL_InitDedicated`,
-  `SV_SpawnServer`, the load screen load). The
+  32 (client only, `!com_dedicated`). VERIFIED for the client's startup
+  zones and `mod` (0x5f3c17..0x5f3cea); INFERRED for the rest
+  (`CL_InitDedicated`, `SV_SpawnServer`, the load screen load). The
   order without the mod is VERIFIED on the retail server's console
   (`cod4-handshake.md` 1).
 - An asset whose type and name a loaded zone already holds replaces it
