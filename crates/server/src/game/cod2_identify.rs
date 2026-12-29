@@ -66,15 +66,7 @@ mod tests {
         };
         f.face_off();
         assert_eq!(f.level.rt.host.cod2().clients[0].identify, None, "dm");
-        for slot in 0..2 {
-            let id = f.level.rt.client_entity(slot).unwrap();
-            f.level.rt.with_host(|h, cx| {
-                use vcod_gsc::Host;
-                let v = vcod_gsc::Value::String(cx.intern_exact("axis"));
-                let atom = cx.intern_folded("sessionteam");
-                h.set_field(cx, id, atom, v).unwrap();
-            });
-        }
+        f.join_side("axis");
         f.frame();
         let health = f.health(1);
         assert_eq!(

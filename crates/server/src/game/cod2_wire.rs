@@ -107,6 +107,7 @@ impl Cod2Level {
         set(ps!("viewlocked_entNum"), g.viewlocked_ent);
         set(ps!("cursorHint"), g.hint as u32);
         set(ps!("cursorHintString"), g.hint_string as u32);
+        set(ps!("iCompassFriendInfo"), p.compass_friend as u32);
         let weapons = host
             .clients
             .get(slot)
@@ -576,10 +577,10 @@ pub fn temp_entity(te: &crate::game::temp_entity::TempEntity, number: u32) -> Op
 
 /// A world entity as [`Cod2Level::prepare_cull`] leaves it for the cull.
 pub struct Culled {
-    n: u32,
+    pub(super) n: u32,
     e: EntityState2,
     /// `None` for a broadcast entity, which skips the cull.
-    link: Option<(vcod_common::mapworld::LinkClusters, [f32; 3], [f32; 3])>,
+    pub(super) link: Option<(vcod_common::mapworld::LinkClusters, [f32; 3], [f32; 3])>,
 }
 
 /// Where a CoD2 entity links, and its clusters: a script mover at its trajectories at `time`,

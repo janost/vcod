@@ -54,6 +54,8 @@ pub const EF_DEAD: i32 = 0x2_0000;
 pub const EF_TALK: i32 = 0x200000;
 /// `pingPlayer`'s compass flash (cod2-hud.md 6).
 pub const EF_PING: i32 = 0x400000;
+/// The playerstate's copy of it for the `iCompassFriendInfo` teammate.
+pub const EF_FRIEND_PING: i32 = 0x800000;
 
 /// `entityState_t.solid` of a brush model: its packed box (`SV_LinkEntity`,
 /// `cod2_lnxded` 0x809c63a).
