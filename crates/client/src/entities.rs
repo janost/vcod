@@ -854,8 +854,7 @@ fn seen(ent: &EntityState, p: &Cod1Wire) -> Seen {
 }
 
 /// Steps a body's clips (0x30004e40, called at 0x300282b4); frames it was out of the snapshot
-/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen. Whether
-/// there were such frames.
+/// advance nothing (0x3001bd00). `present` is the render time the entity was last seen.
 fn step_clocks(
     (legs, torso, window, present): (&mut ChannelClock, &mut ChannelClock, &mut i32, &mut i32),
     anims: &PlayerAnims,
@@ -864,18 +863,20 @@ fn step_clocks(
     seen: &Seen,
     at: Times,
     frametime_ms: i32,
-) -> bool {
-    let unseen = at
-        .clock_ms
-        .wrapping_sub(frametime_ms)
-        .wrapping_sub(*present);
+) {
+    let unseen = unseen_ms(*present, at, frametime_ms);
     if unseen > 0 {
         legs.pause(unseen);
         torso.pause(unseen);
     }
     *present = at.clock_ms;
     update_channels((legs, torso, window), anims, rules, wires, seen, at);
-    unseen > 0
+}
+
+/// The time between `present` and this frame's start, above 0 when frames passed without the
+/// entity.
+fn unseen_ms(present: i32, at: Times, frametime_ms: i32) -> i32 {
+    at.clock_ms.wrapping_sub(frametime_ms).wrapping_sub(present)
 }
 
 /// Legs, torso, the stance window, the render time last seen.
@@ -946,9 +947,9 @@ impl SeatLeaves {
     }
 }
 
-/// A gunner's turret group and the one the last node change or the release left, which fades out on
-/// the rows it carried: nothing places it again once `eFlags & 0xc000` clears (cgame 0x300282bf;
-/// turrets doc 13.9.5.2).
+/// A gunner's turret group and the one the last node change left, which fades out on the rows it
+/// carried (cgame 0x300282bf; turrets doc 13.9.5.2). His own keeps its rows while his gun is out of
+/// the snapshot.
 #[derive(Clone, Default)]
 struct TurretLeaves {
     goal: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
@@ -977,11 +978,13 @@ impl TurretLeaves {
 }
 
 impl EntityAnim {
-    /// `CG_ResetEntity`'s player arm (cgame 0x3002f840): a living body back in the view, or whose
-    /// teleport bit flipped.
+    /// `CG_ResetEntity`'s player arm (cgame 0x3002f840), ahead of the clips' step: a living body
+    /// back in the view, or whose teleport bit flipped, blends out of no old pose.
     fn enter(&mut self, away: bool, eflags: i32, view: Vec3) {
         let bit = eflags & EF_TELEPORT_BIT;
         if (self.teleport.replace(bit) != Some(bit) || away) && eflags & EF_DEAD == 0 {
+            (self.legs, self.torso) = Default::default();
+            (self.seat, self.turret) = Default::default();
             self.body.face(view.to_array());
         }
     }
@@ -2362,6 +2365,10 @@ fn step_player_pose(
         clock_ms: render_time,
         snapshot_ms: latest_snapshot_ms,
     };
+    if etype == ET_PLAYER {
+        let away = unseen_ms(st.present_ms, at, frametime_ms) > 0;
+        st.enter(away, eflags, angles);
+    }
     let clocks = (
         &mut st.legs,
         &mut st.torso,
@@ -2369,12 +2376,11 @@ fn step_player_pose(
         &mut st.present_ms,
     );
     let wires = (legs_wire, torso_wire);
-    let away = step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
+    step_clocks(clocks, anims, rules, wires, &seen(ent, p), at, frametime_ms);
 
     // A corpse's aim fields are stale and would twist the body forever. A gunner runs no
     // controllers (cgame 0x30004710).
     let controllers = if etype == ET_PLAYER {
-        st.enter(away, eflags, angles);
         // `CG_PlayerAnimation` (0x30004e40) swings the legs, torso and torso pitch after the lerped
         // view every frame, then reads the legs anim's record.
         let surf_type = ent.get(p, EsField::SurfType);
@@ -2773,7 +2779,9 @@ mod tests {
             (120.0, false, EF_TELEPORT_BIT, true, "respawned"),
             (240.0, false, EF_DEAD, false, "dead"),
         ] {
+            st.legs = ChannelClock::started(7, 0);
             st.enter(away, eflags, Vec3::new(10.0, yaw, 0.0));
+            assert_eq!(st.legs == ChannelClock::default(), settled, "{case}: clip");
             let turn = |a: f32| vcod_common::pmove::aim::angle_subtract(a, yaw).abs();
             let b = &st.body;
             let at_rest = turn(b.legs_yaw) < 0.01 && turn(b.torso_yaw) < 0.01;

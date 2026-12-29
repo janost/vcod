@@ -427,10 +427,11 @@ pub struct PlayerBody {
 
 impl PlayerBody {
     /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a drawn body's first frame and
-    /// where its teleport bit flips; a dead one is left alone.
+    /// where its teleport bit flips: no clip blends out of the old pose. A dead one is left alone.
     pub fn enter(&mut self, f: &BodyFrame) {
         let bit = f.eflags & crate::net::flags::EF_TELEPORT_BIT;
         if self.teleport.replace(bit) != Some(bit) && f.eflags & eflags::DEAD == 0 {
+            (self.legs, self.torso) = Default::default();
             self.angles.face(f.angles);
         }
     }

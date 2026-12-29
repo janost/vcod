@@ -2115,9 +2115,18 @@ the snapshot") writes the evaluated `apos` into the record's view
 
 So a body stands along its view on its first drawn frame, and swings only from
 there. The server has no such reset: its swings carry across a respawn
-(cod11-combat.md 16.4). vcod: `BodyAngles::face`, on a body's first drawn frame,
-on its first after frames away, and where the teleport bit flips. A CoD1 body's
-clips do not restart there: back in view, it plays on from where it was held.
+(cod11-combat.md 16.4). vcod: `EntityAnim::enter` and `PlayerBody::enter`, on a
+body's first drawn frame, on its first after frames away, and where the teleport
+bit flips. The clips set next blend out of nothing, as on a new body.
+
+A gunner's release flips the bit while his legs anim is still the turret's group
+(cod2-turrets.md 15): the reset has cleared the leaves under it, and nothing
+places them again. So the group blends nothing into the clip that follows, and
+the one snapshot between draws the bare group, the arms spread as in the bind.
+VERIFIED for CoD2 (its Windows client on a demo of a release: spread arms for one
+50 ms picture, then the standing pose). vcod keeps the gunner's pose for that
+picture and drops the group from the next (`playerpose::left_bare`), on every
+game. INFERRED for the other four, off the same function.
 
 ### 15.9 A bone asked for before the anim update
 
