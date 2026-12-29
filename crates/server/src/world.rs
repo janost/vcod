@@ -8,7 +8,7 @@ use std::collections::{BTreeMap, HashMap};
 use std::sync::Arc;
 use vcod_common::mapworld;
 use vcod_common::net::msg::{EntityState, EsField};
-use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1};
 use vcod_common::net::trajectory::{TR_LINEAR, Trajectory};
 use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::{
@@ -233,7 +233,7 @@ impl World {
         b: &mapworld::MapWorld,
         fs: Option<&dyn vcod_common::asset_source::AssetSource>,
     ) -> Self {
-        Self::try_from_bsp(b, fs, crate::defs::V1.proto).expect("a map within its collision budget")
+        Self::try_from_bsp(b, fs, &PROTOCOL_V1).expect("a map within its collision budget")
     }
 
     /// `b` as `p`'s level clips it, refused when its collision takes too much work to build
