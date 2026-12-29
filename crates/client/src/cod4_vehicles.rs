@@ -639,7 +639,7 @@ mod tests {
         r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
@@ -647,7 +647,7 @@ mod tests {
             AudioOpts {
                 enabled: false,
                 volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
             },
             Default::default(),
         );

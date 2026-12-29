@@ -2407,18 +2407,10 @@ fn an_item_in_a_hazard_is_left_lying() {
     let side = |n: glam::Vec3| (n, 64.0);
     let (x, y, z) = (glam::Vec3::X, glam::Vec3::Y, glam::Vec3::Z);
     rt.host.world = Some(Rc::new(crate::world::World {
-        collision: vcod_common::collision::test_world(&[]),
-        vis: vcod_common::mapworld::Visibility::none(),
-        spawn: ([0.0, 0.0, 64.0], 0.0),
-        spawn_points: Vec::new(),
-        spawns: Vec::new(),
         hazards: vec![crate::game::hulls::BrushHull {
             planes: [x, -x, y, -y, z, -z].map(side).to_vec(),
         }],
-        rubble: Vec::new(),
-        nav_cover: Vec::new(),
-        nav_goals: Vec::new(),
-        level: None,
+        ..crate::world::World::bare(vcod_common::collision::test_world(&[]))
     }));
     let clear = [200.0, 0.0, 0.0];
     for at in [[0.0; 3], clear] {

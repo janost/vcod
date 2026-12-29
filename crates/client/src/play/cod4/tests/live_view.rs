@@ -305,8 +305,8 @@ fn cod4_live_dynamic_crosshair_follows_the_raised_gun() {
     let root = vcod_cod4::testing::cod4_install().map(|i| i.root().to_path_buf());
     let mut view = crate::cod4_viewmodel::Cod4View::default();
     let mut bodies = None;
-    let mut dynamic = crate::console::shell::Shell::new();
-    dynamic.execute("set cg_crosshairDynamic 1");
+    let mut dynamic = crate::console::shell::Shell::cod4();
+    dynamic.force("cg_crosshairDynamic", "1");
     let mut raised = false;
     let Some(out) = live_war_pair(move |f| {
         let v = *f.view;

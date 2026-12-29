@@ -286,16 +286,8 @@ mod tests {
             let mut sv = Server::new(cfg(), now);
             sv.set_protocol(p);
             sv.load_world(World {
-                collision: test_world(&[]),
                 vis,
-                spawn: ([0.0, 0.0, 64.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                ..World::bare(test_world(&[]))
             });
             install_script(&mut sv, rt);
             let nc = begun(&mut sv, now);

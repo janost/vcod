@@ -10,7 +10,7 @@ use vcod_common::game::Game;
 use vcod_common::localize::Localized;
 use vcod_common::net::{self, Userinfo};
 use vcod_common::text::{
-    atof, atoi_msvc, cmd_tokenize, cvar_float, split_commands, with_ascii_lowercase,
+    atof, atoi, atoi_msvc, cmd_tokenize, cvar_float, split_commands, with_ascii_lowercase,
 };
 
 use crate::hud::hudelem::format_g;
@@ -253,20 +253,14 @@ enum Author {
     Server,
 }
 
-/// One cvar; the flags are retail's `CVAR_*`. `cheat`: only `sv_cheats 1` lets
-/// it move off its default. `latch`: a set waits in `latched` until the next
-/// restart. `rom`: only the client itself sets it (`Shell::set_rom`).
+/// One cvar; `flags` are retail's `CVAR_*`.
 #[derive(Debug, Clone)]
 pub struct Cvar {
     pub name: String,
     pub value: String,
     pub default: String,
-    pub archive: bool,
-    pub userinfo: bool,
-    pub cheat: bool,
-    pub latch: bool,
-    pub rom: bool,
-    pub init: bool,
+    flags: u32,
+    /// A [`LATCH`] cvar's value from the next restart on.
     pub latched: Option<String>,
     value_by: Author,
     default_by: Author,
@@ -277,18 +271,12 @@ pub struct Cvar {
 }
 
 impl Cvar {
-    /// One of no flags, as a set makes it.
-    fn new(name: &str, value: &str, by: Author) -> Cvar {
+    fn new(name: &str, value: &str, flags: u32, by: Author) -> Cvar {
         Cvar {
             name: name.to_string(),
             value: value.to_string(),
             default: value.to_string(),
-            archive: false,
-            userinfo: false,
-            cheat: false,
-            latch: false,
-            rom: false,
-            init: false,
+            flags,
             latched: None,
             value_by: by,
             default_by: by,
@@ -297,10 +285,15 @@ impl Cvar {
         }
     }
 
+    /// Whether it has one of `flags`.
+    fn is(&self, flags: u32) -> bool {
+        self.flags & flags != 0
+    }
+
     /// The rights its value has as a command that `origin` runs. The config keeps what a
     /// server wrote into an archived cvar of the client's and not who wrote it.
     fn runs_as(&self, origin: Origin) -> Origin {
-        let unknown = self.archive && self.default_by == Author::Client;
+        let unknown = self.is(ARCHIVE) && self.default_by == Author::Client;
         match self.value_by == Author::Server || unknown {
             true => Origin::Server,
             false => origin,
@@ -313,8 +306,11 @@ const ARCHIVE: u32 = 0x1;
 const USERINFO: u32 = 0x2;
 /// `CVAR_INIT`: only the command line or a forced set moves it.
 const INIT: u32 = 0x10;
+/// `CVAR_LATCH`: a set waits in [`Cvar::latched`] until the next restart.
 const LATCH: u32 = 0x20;
+/// `CVAR_ROM`: only the client itself sets it ([`Shell::set_rom`]).
 const ROM: u32 = 0x40;
+/// `CVAR_CHEAT`: only `sv_cheats 1` lets it move off its default.
 const CHEAT: u32 = 0x200;
 
 /// The client commands beside the [`BUTTONS`], for `cmdlist` and completion.
@@ -441,20 +437,7 @@ fn weapon_slot(arg: &str) -> usize {
     vcod_common::weapon::SLOT_NAMES
         .iter()
         .position(|n| n.eq_ignore_ascii_case(arg))
-        .unwrap_or_else(|| {
-            let s = arg.trim_start();
-            let digits = s.strip_prefix('+').unwrap_or(s);
-            if s.starts_with('-') {
-                return 0;
-            }
-            digits
-                .chars()
-                .take_while(char::is_ascii_digit)
-                .fold(0usize, |n, c| {
-                    n.saturating_mul(10)
-                        .saturating_add(usize::from(c as u8 - b'0'))
-                })
-        })
+        .unwrap_or_else(|| usize::try_from(atoi(arg)).unwrap_or(0))
 }
 
 /// A CoD1 start's binds without a config: 1.1's and 1.5's `default_mp.cfg`, but
@@ -554,48 +537,228 @@ const LATE_BINDS: &[(u32, &str, &str, Game, bool)] = &[
     (3, "M", "togglemenu", Game::Cod1, false),
 ];
 
-/// The archived cvars of the stock options screens (docs/research/cod11-front-end.md,
-/// section 14). `r_mode`, `r_fullscreen`, `r_picmip`, `r_picmip2` and `r_swapInterval`
-/// differ from retail's registered defaults there.
-const MENU_CVARS: &[(&str, &str)] = &[
-    ("mss_volume", "0.8"),
-    ("mss_khz", "44"),
-    ("mss_3d_provider", "Miles Fast 2D Positional Audio"),
-    ("r_mode", "-1"),
-    ("r_fullscreen", "0"),
-    ("r_picmip", "0"),
-    ("r_picmip2", "0"),
-    ("r_textureMode", "GL_LINEAR_MIPMAP_NEAREST"),
-    ("r_texturebits", "0"),
-    ("r_gamma", "1.0"),
-    ("r_ignorehwgamma", "0"),
-    ("r_lodscale", "1"),
-    ("r_lodbias", "0"),
-    ("r_dynamiclight", "1"),
-    ("r_dlightQuality", "1"),
-    ("r_swapInterval", "1"),
-    ("r_nv_fog_dist", "1"),
-    ("cl_freelook", "1"),
-    ("m_filter", "0"),
-    ("cg_drawCrosshair", "1"),
-    ("cg_drawStatus", "1"),
+/// The cvars of every game's client, at retail's defaults but for vcod's own (`vc_*` and
+/// where a line says so). The first groups are `CL_Init`'s (cod11-console.md 4 and 5).
+const COMMON_CVARS: &[(&str, &str, u32)] = &[
+    ("name", "Unknown Soldier", ARCHIVE | USERINFO),
+    // only a systeminfo moves it
+    ("sv_cheats", "0", ROM),
+    ("cl_run", "1", ARCHIVE),
+    ("scr_conspeed", "3", 0),
+    // vcod only (console::scale)
+    ("con_scale", "0", ARCHIVE),
+    ("sensitivity", "5", ARCHIVE),
+    ("m_yaw", "0.022", ARCHIVE),
+    ("m_pitch", "0.022", ARCHIVE),
+    ("m_forward", "0.25", ARCHIVE),
+    ("m_side", "0.25", ARCHIVE),
+    // the turn keys' rates (0x41201f..0x412128)
+    ("cl_yawspeed", "140", ARCHIVE),
+    ("cl_pitchspeed", "140", ARCHIVE),
+    ("cl_anglespeedkey", "1.5", 0),
+    ("cl_mouseAccel", "0", ARCHIVE),
+    // Retail's first-run rate is 5000, which starves snapshots on a busy server.
+    ("rate", "25000", ARCHIVE | USERINFO),
+    ("snaps", "20", ARCHIVE | USERINFO),
+    // only a 1.5 or UO connect sends it (cod15-protocol-diff.md 14)
+    ("cl_wwwDownload", "1", ARCHIVE | USERINFO),
+    // CoD2's and CoD4's voice chat (cod2-voice.md 4)
+    ("cl_voice", "1", ARCHIVE | USERINFO),
+    ("cg_fov", "80", ARCHIVE | CHEAT),
+    // the body's yaw swings (cod11-combat.md 16.4)
+    ("bg_swingSpeed", "0.2", CHEAT),
+    // 0 hides the view weapon, 2 keeps it under a scope overlay (cod11-combat.md 17.4)
+    ("cg_drawGun", "1", ARCHIVE | CHEAT),
+    // gates the weapon-select binds (docs/research/cod11-hud-protocol.md)
+    ("cg_weaponCycleDelay", "0", ARCHIVE),
+    // cod11-chat.md 3.2
+    ("cg_teamChatsOnly", "0", ARCHIVE),
+    ("cg_chatHeight", "8", ARCHIVE),
+    ("cg_chatTime", "12000", ARCHIVE),
+    // cod11-quick-chat.md 2
+    ("cg_noVoiceChats", "0", ARCHIVE),
+    ("cg_voiceSpriteTime", "6000", ARCHIVE),
+    // 1 drops a blob under each player (crate::blob_shadow)
+    ("cg_shadows", "0", ARCHIVE | CHEAT),
+    // non-zero keeps the forced-stance events off `cl_stance`
+    // (docs/research/cod11-mantle.md, "The forced-stance events")
+    ("cl_stanceTemp", "0", 0),
+    // docs/protocol-1.1.md, "The client's clock"
+    ("cl_maxpackets", "30", ARCHIVE),
+    ("cl_packetdup", "1", ARCHIVE),
+    ("cl_timeNudge", "0", 0),
+    // how long a browser ping waits, ms (CoDMP.exe 0x41228d)
+    ("cl_maxPing", "800", ARCHIVE),
+    // 1.5 and UO: record on the server's `C` and stop on its `D`, name the demo on the
+    // `RECORDING` line, shoot a JPEG on its `E` (cod11-demos.md 6, 8 and 10.5)
+    ("cg_autodemo", "0", ARCHIVE),
+    ("cg_showdemoname", "1", ARCHIVE),
+    ("cg_autoscreenshot", "0", ARCHIVE),
+    // cod11-demos.md, "Playback"; 10.6 for the last two
+    ("timedemo", "0", 0),
+    ("cl_freezeDemo", "0", 0),
+    ("cl_avidemo", "0", 0),
+    ("cl_forceavidemo", "0", 0),
+    // Paces every frame (cod11-demos.md 5). Retail's 85 holds high-refresh vsync near
+    // 90 fps; 0 is a 1 ms floor.
+    ("com_maxfps", "0", ARCHIVE),
+    // the browser's password popup edits it (0x4123ea)
+    ("password", "", USERINFO),
+    // `rcon` reads both (cod11-console.md 7)
+    ("rconPassword", "", 0),
+    ("rconAddress", "", 0),
+    // Retail's is 0 (0x412152). A server's systeminfo value wins either way.
+    ("cl_allowDownload", "1", ARCHIVE),
+    // vcod only (crate::bloom)
+    ("vc_bloom", "0", ARCHIVE),
+    ("vc_bloomThreshold", "0.8", ARCHIVE),
+    // the browser's (cvar table at 0x40036c8c..0x40036dfc)
+    ("ui_netSource", "0", ARCHIVE),
+    ("ui_joinGametype", "0", ARCHIVE),
+    ("ui_browserShowFull", "1", ARCHIVE),
+    ("ui_browserShowEmpty", "1", ARCHIVE),
+    ("ui_browserShowPassword", "1", ARCHIVE),
+    ("ui_browserShowNoPassword", "1", ARCHIVE),
+    // vcod only: 0 leaves CoD4x servers out, most of which authenticate clients
+    // (cod4x-protocol.md 18.4)
+    ("ui_browserShowCoD4x", "1", ARCHIVE),
+    // the menu list `ui_load` reads (0x40036c9c)
+    ("ui_menuFiles", "ui_mp/menus.txt", 0),
+    // read when the UI loads a menu file (cod11-front-end.md 1)
+    ("cl_language", "0", ARCHIVE | LATCH),
+    // set by the language check (CoDMP.exe 0x4a9b10)
+    ("cl_languagesavailable", "1", 0),
+    // Start New Server's (rows at 0x40036c28, 0x40036cc8, 0x40036cd8)
+    ("ui_dedicated", "0", ARCHIVE),
+    ("ui_netGametype", "0", ARCHIVE),
+    ("ui_netGametypeName", "", ARCHIVE),
+    // the server cvars CoDMP.exe registers in a client too (0x459130)
+    ("g_gametype", "dm", 0),
+    ("sv_hostname", "CoDHost", ARCHIVE),
+    ("sv_maxclients", "20", 0),
+    ("sv_maxRate", "0", ARCHIVE),
+    ("sv_minPing", "0", ARCHIVE),
+    ("sv_maxPing", "0", ARCHIVE),
+    ("sv_pure", "1", 0),
+    // vcod only (frontend::create::BOT_ROWS)
+    ("vc_bot_minplayers", "0", ARCHIVE),
+    ("vc_bot_skill", "1", ARCHIVE),
+    // vcod only (cod11-gamma.md 7; crate::ssao, crate::soft_particles)
+    ("vc_bicubic", "0", ARCHIVE),
+    ("vc_ssao", "0", ARCHIVE),
+    ("vc_softParticles", "0", ARCHIVE),
+    // vcod only, for the profile's sweep (cod4-client-perf.md 25)
+    ("r_vc_normalMaps", "1", 0),
+    ("r_vc_film", "1", 0),
+    // the mip chain's and the picmip halving's filter (texture_settings::MipFilter)
+    ("r_simpleMipMaps", "1", ARCHIVE | LATCH),
+    ("r_weightMipMaps", "0", LATCH),
+    // texture_settings::prepare, gamma::texture_table
+    ("r_colorMipLevels", "0", LATCH),
+    ("r_intensity", "1", LATCH),
+    // vcod only (crate::shadows)
+    ("vc_shadows", "0", ARCHIVE),
+    // CoD4 1.7's sun shadow map (cod4-world.md 3.6), on by default (0x62c08c)
+    ("sm_enable", "1", ARCHIVE),
+    ("sm_sunSampleSizeNear", "0.25", ARCHIVE | CHEAT),
+    // the far partition's share of its square and a fixed centre, 0 0 0 for none (0x62c3a3)
+    ("sm_sunShadowScale", "1", ARCHIVE | CHEAT),
+    ("sm_sunShadowCenter", "0 0 0", CHEAT),
+    // the spot light's map (crate::cod4_spotshadow, cod4-world.md 3.5)
+    ("r_spotLightShadows", "1", CHEAT),
+    ("r_spotLightSModelShadows", "1", CHEAT),
+    ("r_spotLightEntityShadows", "1", CHEAT),
+    ("sm_spotEnable", "1", 0),
+    ("sm_spotShadowFadeTime", "1", 0),
+    ("sm_maxLights", "4", 0),
+    ("sm_lightScore_eyeProjectDist", "64", 0),
+    ("sm_lightScore_spotProjectFrac", "0.125", 0),
+    ("sm_polygonOffsetBias", "0.5", 0),
+    ("sm_polygonOffsetScale", "2", 0),
+    // vcod only (crate::post, crate::sun_shafts)
+    ("vc_hdr", "0", ARCHIVE | LATCH),
+    ("vc_grade", "0", ARCHIVE),
+    ("vc_vignette", "0", ARCHIVE),
+    ("vc_grain", "0", ARCHIVE),
+    ("vc_sunShafts", "0", ARCHIVE),
+    // cod11-shader-scripts.md 8.6; the size and fades 8.6.1 (0x4b3c73..0x4b3cc4)
+    ("r_flares", "1", CHEAT),
+    ("r_flareSize", "96", CHEAT),
+    ("r_flareFadeIn", ".2", CHEAT),
+    ("r_flareFadeOut", ".2", CHEAT),
+    // a far plane above 0, where linear fog ends too (cod11-shader-scripts.md 8.4.1)
+    ("r_zfar", "0", CHEAT),
+    // forced LOD tables and distance (CoDMP.exe 0x4b4128..0x4b419a; xmodel-v14-format.md 5.3.1)
+    ("r_highLodDist", "-1", CHEAT),
+    ("r_mediumLodDist", "0", CHEAT),
+    ("r_lowLodDist", "0", CHEAT),
+    ("r_lodViewDist", "0", CHEAT),
+    // CoD4: 0 still runs the effects but draws none of their sprites (cod4-client-perf.md 15)
+    ("fx_draw", "1", CHEAT),
+    // the sun's disc and its flare (0x4e84d0)
+    ("r_drawSun", "1", ARCHIVE),
+    // vcod only: 1 widens the view on a wide window (Hor+) and keeps the HUD's side
+    // pieces at its edges; 0 is retail's fixed horizontal fov (camera::view_fov_x).
+    ("vc_widescreen", "1", ARCHIVE),
+    // vcod only, CoD4: 1 projects the view at the window's own aspect; 0 is 1.7's
+    // picked aspect stretched over the window (cod4-front-end.md 10).
+    ("vc_windowAspect", "0", ARCHIVE),
+    // The size `r_mode -1` asks for (0x4b374b, 0x4b3760); 0 keeps vcod's own window
+    // size (crate::video). The pixel aspect is not read.
+    ("r_customwidth", "0", ARCHIVE),
+    ("r_customheight", "0", ARCHIVE),
+    ("r_customaspect", "1", ARCHIVE),
+    // vcod only: the window's last size and place (video::WindowPlace)
+    ("vc_window", "", ARCHIVE),
+    // vcod only: 1 under `--vanilla` (Pk3Fs::vanilla)
+    ("vc_vanilla", "0", ROM),
+    // The player's mod and a server's systeminfo both force it; a disconnect leaves it
+    // (cod11-front-end.md 16).
+    ("fs_game", "", INIT),
+];
+
+/// The stock options screens' cvars (cod11-front-end.md 14); `r_mode`, `r_fullscreen`, `r_picmip`,
+/// `r_picmip2` and `r_swapInterval` are not at retail's registered defaults. `R_Register`
+/// (CoDMP.exe 0x4b3300; cod11-gamma.md 1) latches the image settings, 0x44fe60 `mss_khz`.
+const MENU_CVARS: &[(&str, &str, u32)] = &[
+    ("mss_volume", "0.8", ARCHIVE),
+    ("mss_khz", "44", ARCHIVE | LATCH),
+    ("mss_3d_provider", "Miles Fast 2D Positional Audio", ARCHIVE),
+    ("r_mode", "-1", ARCHIVE),
+    ("r_fullscreen", "0", ARCHIVE),
+    ("r_picmip", "0", ARCHIVE | LATCH),
+    ("r_picmip2", "0", ARCHIVE | LATCH),
+    ("r_textureMode", "GL_LINEAR_MIPMAP_NEAREST", ARCHIVE),
+    ("r_texturebits", "0", ARCHIVE | LATCH),
+    ("r_gamma", "1.0", ARCHIVE),
+    ("r_ignorehwgamma", "0", ARCHIVE | LATCH),
+    ("r_lodscale", "1", ARCHIVE),
+    ("r_lodbias", "0", ARCHIVE),
+    ("r_dynamiclight", "1", ARCHIVE),
+    ("r_dlightQuality", "1", ARCHIVE),
+    ("r_swapInterval", "1", ARCHIVE),
+    ("r_nv_fog_dist", "1", ARCHIVE),
+    ("cl_freelook", "1", ARCHIVE),
+    ("m_filter", "0", ARCHIVE),
+    ("cg_drawCrosshair", "1", ARCHIVE),
+    ("cg_drawStatus", "1", ARCHIVE),
     // cgame 0x30074ab0
-    ("cg_drawCrosshairNames", "1"),
+    ("cg_drawCrosshairNames", "1", ARCHIVE),
     // cgame 0x30074ae0
-    ("cg_hudAlpha", "1.0"),
+    ("cg_hudAlpha", "1.0", ARCHIVE),
     // Retail reads neither.
-    ("cg_drawCompass", "1"),
-    ("cg_drawTeamOverlay", "2"),
-    ("cg_marks", "1"),
+    ("cg_drawCompass", "1", ARCHIVE),
+    ("cg_drawTeamOverlay", "2", ARCHIVE),
+    ("cg_marks", "1", ARCHIVE),
     // cgame 0x30075110
-    ("cg_scoreboardScrollStep", "3"),
+    ("cg_scoreboardScrollStep", "3", ARCHIVE),
     // the spectator's follow key lines (1.1 0x30075120, 1.5 0x30077110, UO
     // 0x300859b0)
-    ("cg_descriptiveText", "1"),
-    ("cg_brass", "1"),
-    ("cg_blood", "1"),
+    ("cg_descriptiveText", "1", ARCHIVE),
+    ("cg_brass", "1", ARCHIVE),
+    ("cg_blood", "1", ARCHIVE),
     // the wheel and tread dust (uo cgame 0x30085d60)
-    ("cg_vehicletrails", "1"),
+    ("cg_vehicletrails", "1", ARCHIVE),
 ];
 
 /// The voice options' dvars (cod2-voice.md 4, cod4-voice.md 4). vcod reads the
@@ -605,6 +768,47 @@ const WINVOICE_DVARS: [(&str, &str, u32); 4] = [
     ("winvoice_mic_reclevel", "65535", ARCHIVE),
     ("winvoice_save_voice", "0", ARCHIVE),
     ("winvoice_mic_scaler", "1", ARCHIVE),
+];
+
+/// CoD2's dvars ([`Shell::use_cod2_cvars`]).
+const COD2_DVARS: &[(&str, &str, u32)] = &[
+    WINVOICE_DVARS[0],
+    WINVOICE_DVARS[1],
+    WINVOICE_DVARS[2],
+    WINVOICE_DVARS[3],
+    // `SND_Init` (Mac 0x4b496)
+    ("snd_volume", "1", ARCHIVE),
+    // `CG_Init` (Mac 0x145214; cod2-hud.md 9, 14)
+    ("cg_drawMantleHint", "1", ARCHIVE),
+    ("cg_drawCrosshairNames", "1", ARCHIVE),
+    ("cg_hudChatPosition", "5 150", ARCHIVE),
+    ("cg_hudSayPosition", "5 126", ARCHIVE),
+    ("cg_hudStanceHintPrints", "0", ARCHIVE),
+    ("cg_hintFadeTime", "100", ARCHIVE),
+    ("cg_drawLagometer", "0", ARCHIVE),
+    ("cg_drawCrosshairNamesPosX", "300", 0),
+    ("cg_drawCrosshairNamesPosY", "180", 0),
+    // the player profile dvars (`Com_InitPlayerProfiles`, Mac 0x111aa6;
+    // `UI_RegisterDvars`, Mac 0x1505b0)
+    ("com_playerProfile", "", 0),
+    ("ui_playerProfileCount", "0", 0),
+    ("ui_playerProfileSelected", "", 0),
+    ("ui_playerProfileNameNew", "", 0),
+    ("ui_playerProfileAlreadyChosen", "0", 0),
+    // `R_RegisterDvars` (Mac 0x000cb8b6; cod2-materials.md 9.8); nothing reads `sc_count`
+    ("sc_enable", "1", 0),
+    ("sc_blur", "2", 0),
+    ("sc_count", "24", 0),
+    ("sc_debugCasterCount", "24", 0),
+    ("sc_debugReceiverCount", "24", 0),
+    ("sc_wantCount", "12", 0),
+    ("sc_wantCountMargin", "1", 0),
+    ("sc_fadeRange", "0.25", 0),
+    ("sc_shadowInRate", "2", 0),
+    ("sc_shadowOutRate", "5", 0),
+    ("sc_length", "400", 0),
+    ("sc_offscreenCasterLodBias", "0", 0),
+    ("sc_offscreenCasterLodScale", "20", 0),
 ];
 
 /// What a CoD4 dvar takes (`Dvar_ValueInDomain`, `iw3mp.exe` 0x56aa20): an integer, or two
@@ -662,12 +866,20 @@ const COD4_HUD_DVARS: [(&str, &str, Domain); 6] = {
 
 /// [`Shell::register_cod4_options`]'s dvars: name, default, flags
 /// (`Dvar_RegisterNew` 0x56c350 calls, cod4-front-end.md 9).
-const COD4_OPTION_DVARS: [(&str, &str, u32); 59] = [
+const COD4_OPTION_DVARS: &[(&str, &str, u32)] = &[
     // cod4-hud.md 17
     ("cg_friendlyNameFadeIn", "0", CHEAT),
     ("cg_enemyNameFadeIn", "250", CHEAT),
     ("cg_friendlyNameFadeOut", "1500", CHEAT),
     ("cg_enemyNameFadeOut", "250", CHEAT),
+    ("cg_crosshairAlpha", "1", ARCHIVE | CHEAT),
+    ("cg_crosshairAlphaMin", "0.5", ARCHIVE | CHEAT),
+    ("cg_crosshairDynamic", "0", ARCHIVE | CHEAT),
+    ("cg_crosshairEnemyColor", "1", ARCHIVE | CHEAT),
+    ("cg_drawTurretCrosshair", "1", ARCHIVE),
+    ("ui_drawCrosshair", "1", ARCHIVE),
+    // cod4-voice.md 4
+    ("cg_drawTalk", "ALL", 0),
     // the names over heads (0x43b1d8; cod4-hud.md 17.1)
     ("cg_drawCrosshairNames", "1", ARCHIVE | CHEAT),
     ("cg_drawFriendlyNames", "1", CHEAT),
@@ -800,17 +1012,6 @@ const RECOMMENDED: &[&str] = &[
     "sc_enable",
 ];
 
-/// The menu cvars vcod applies only at a restart, registered `0x21`
-/// like retail: the image settings (`R_Register`, CoDMP.exe 0x4b3300) wait
-/// for `vid_restart`, `mss_khz` (0x44fe60) for `snd_restart`.
-fn menu_cvar_latch(name: &str) -> u32 {
-    match name {
-        // r_ignorehwgamma: flags 0x21 (cod11-gamma.md 1)
-        "r_picmip" | "r_picmip2" | "r_texturebits" | "r_ignorehwgamma" | "mss_khz" => LATCH,
-        _ => 0,
-    }
-}
-
 pub struct Shell {
     /// Whose console grammar the lines and the config file follow.
     pub(crate) game: Game,
@@ -870,27 +1071,18 @@ impl Default for Shell {
     }
 }
 
-/// CoD2's `sc_*` dvars and their defaults.
-pub const COOKIE_DVARS: [(&str, &str); 13] = [
-    ("sc_enable", "1"),
-    ("sc_blur", "2"),
-    ("sc_count", "24"),
-    ("sc_debugCasterCount", "24"),
-    ("sc_debugReceiverCount", "24"),
-    ("sc_wantCount", "12"),
-    ("sc_wantCountMargin", "1"),
-    ("sc_fadeRange", "0.25"),
-    ("sc_shadowInRate", "2"),
-    ("sc_shadowOutRate", "5"),
-    ("sc_length", "400"),
-    ("sc_offscreenCasterLodBias", "0"),
-    ("sc_offscreenCasterLodScale", "20"),
-];
-
 impl Shell {
     /// [`Self::of`] CoD1.
     pub fn new() -> Shell {
         Shell::of(Game::Cod1)
+    }
+
+    /// A CoD4 client's without a config.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn cod4() -> Shell {
+        let mut s = Shell::of(Game::Cod4);
+        s.register_cod4_options();
+        s
     }
 
     /// The client's own cvars at their retail defaults, and [`DEFAULT_BINDS`].
@@ -909,220 +1101,22 @@ impl Shell {
             enums: Counted::default(),
             commands: 0,
         };
-        // CL_Init's (docs/research/cod11-console.md 4 and 5)
-        s.register("name", "Unknown Soldier", ARCHIVE | USERINFO);
-        // only a systeminfo moves it
-        s.register("sv_cheats", "0", ROM);
-        s.register("cl_run", "1", ARCHIVE);
-        s.register("scr_conspeed", "3", 0);
-        // vcod only (console::scale)
-        s.register("con_scale", "0", ARCHIVE);
-        s.register("sensitivity", "5", ARCHIVE);
-        s.register("m_yaw", "0.022", ARCHIVE);
-        s.register("m_pitch", "0.022", ARCHIVE);
-        s.register("m_forward", "0.25", ARCHIVE);
-        s.register("m_side", "0.25", ARCHIVE);
-        // the turn keys' rates (0x41201f..0x412128)
-        s.register("cl_yawspeed", "140", ARCHIVE);
-        s.register("cl_pitchspeed", "140", ARCHIVE);
-        s.register("cl_anglespeedkey", "1.5", 0);
-        s.register("cl_mouseAccel", "0", ARCHIVE);
-        // Retail's first-run rate is 5000, which starves snapshots on a busy
-        // server.
-        s.register("rate", "25000", ARCHIVE | USERINFO);
-        s.register("snaps", "20", ARCHIVE | USERINFO);
-        // only a 1.5 or UO connect sends it (cod15-protocol-diff.md 14)
-        s.register("cl_wwwDownload", "1", ARCHIVE | USERINFO);
-        // CoD2's and CoD4's voice chat (cod2-voice.md 4)
-        s.register("cl_voice", "1", ARCHIVE | USERINFO);
-        s.register("cg_fov", "80", ARCHIVE | CHEAT);
-        // the body's yaw swings (docs/research/cod11-combat.md 16.4)
-        s.register("bg_swingSpeed", "0.2", CHEAT);
-        // 0 hides the view weapon, 2 keeps it under a scope overlay
-        // (docs/research/cod11-combat.md 17.4)
-        s.register("cg_drawGun", "1", ARCHIVE | CHEAT);
-        // gates the weapon-select binds (docs/research/cod11-hud-protocol.md)
-        s.register("cg_weaponCycleDelay", "0", ARCHIVE);
-        // docs/research/cod11-chat.md 3.3; CoD4's are in COD4_HUD_DVARS
+        s.register_table(COMMON_CVARS);
+        s.register_table(MENU_CVARS);
+        // cod11-chat.md 3.3; CoD4's are in COD4_HUD_DVARS
         if game != Game::Cod4 {
             s.register("cg_gameMessageWidth", "70", ARCHIVE);
             s.register("cg_gameBoldMessageWidth", "60", ARCHIVE);
         }
-        // docs/research/cod11-chat.md 3.2
-        s.register("cg_teamChatsOnly", "0", ARCHIVE);
-        s.register("cg_chatHeight", "8", ARCHIVE);
-        s.register("cg_chatTime", "12000", ARCHIVE);
-        // docs/research/cod11-quick-chat.md 2
-        s.register("cg_noVoiceChats", "0", ARCHIVE);
-        s.register("cg_voiceSpriteTime", "6000", ARCHIVE);
-        // 1 drops a blob under each player (crate::blob_shadow)
-        s.register("cg_shadows", "0", ARCHIVE | CHEAT);
-        // non-zero keeps the forced-stance events off `cl_stance`
-        // (docs/research/cod11-mantle.md, "The forced-stance events")
-        s.register("cl_stanceTemp", "0", 0);
-        // docs/research/cod11-console.md 9
+        // cod11-console.md 9
         if game == Game::Cod1 {
             s.register("cl_goStandJumpTime", "0", ARCHIVE);
         }
-        // docs/protocol-1.1.md, "The client's clock"
-        s.register("cl_maxpackets", "30", ARCHIVE);
-        s.register("cl_packetdup", "1", ARCHIVE);
-        // how long a browser ping waits, ms (CoDMP.exe 0x41228d)
-        s.register("cl_maxPing", "800", ARCHIVE);
-        s.register("cl_timeNudge", "0", 0);
-        // 1.5 and UO: record on the server's `C` and stop on its `D`, and name
-        // the demo on the `RECORDING` line (cod11-demos.md 6 and 8)
-        s.register("cg_autodemo", "0", ARCHIVE);
-        s.register("cg_showdemoname", "1", ARCHIVE);
-        // 1.5 and UO: shoot a JPEG on the server's `E` (cod11-demos.md 10.5)
-        s.register("cg_autoscreenshot", "0", ARCHIVE);
-        // cod11-demos.md, "Playback"
-        s.register("timedemo", "0", 0);
-        s.register("cl_freezeDemo", "0", 0);
-        // cod11-demos.md 10.6
-        s.register("cl_avidemo", "0", 0);
-        s.register("cl_forceavidemo", "0", 0);
-        // Retail's 85 holds high-refresh vsync near 90 fps; 0 is a 1 ms floor.
-        // `Com_Frame` paces every frame by it (cod11-demos.md 5).
-        s.register("com_maxfps", "0", ARCHIVE);
-        // the browser's password popup edits it (0x4123ea)
-        s.register("password", "", USERINFO);
-        // `rcon` reads both (docs/research/cod11-console.md 7)
-        s.register("rconPassword", "", 0);
-        s.register("rconAddress", "", 0);
-        // Retail's is 0 (0x412152). A server's systeminfo value wins either
-        // way.
-        s.register("cl_allowDownload", "1", ARCHIVE);
-        // vcod only (crate::bloom)
-        s.register("vc_bloom", "0", ARCHIVE);
-        s.register("vc_bloomThreshold", "0.8", ARCHIVE);
-        // the browser's (cvar table at 0x40036c8c..0x40036dfc)
-        s.register("ui_netSource", "0", ARCHIVE);
-        s.register("ui_joinGametype", "0", ARCHIVE);
-        // vcod only: 0 leaves CoD4x servers out, most of which authenticate
-        // clients (cod4x-protocol.md 18.4)
-        s.register("ui_browserShowCoD4x", "1", ARCHIVE);
-        // the menu list `ui_load` reads (0x40036c9c)
-        s.register("ui_menuFiles", "ui_mp/menus.txt", 0);
-        // read when the UI loads a menu file (docs/research/cod11-front-end.md,
-        // 1)
-        s.register("cl_language", "0", ARCHIVE | LATCH);
-        // set by the language check (CoDMP.exe 0x4a9b10)
-        s.register("cl_languagesavailable", "1", 0);
-        for name in [
-            "ui_browserShowFull",
-            "ui_browserShowEmpty",
-            "ui_browserShowPassword",
-            "ui_browserShowNoPassword",
-        ] {
-            s.register(name, "1", ARCHIVE);
+        // the game type is `default_mp.cfg`'s, the name `SV_Init`'s (Mac 0x141d62)
+        if game == Game::Cod2 {
+            s.register("g_gametype", "random", 0);
+            s.register("sv_hostname", "CoD2Host", ARCHIVE);
         }
-        // Start New Server's (rows at 0x40036c28, 0x40036cc8, 0x40036cd8), and
-        // the server cvars CoDMP.exe registers in a client too (0x459130)
-        s.register("ui_dedicated", "0", ARCHIVE);
-        s.register("ui_netGametype", "0", ARCHIVE);
-        s.register("ui_netGametypeName", "", ARCHIVE);
-        // CoD2's name is `SV_Init`'s (Mac 0x141d62), its game type `default_mp.cfg`'s
-        let (gametype, hostname) = match game {
-            Game::Cod2 => ("random", "CoD2Host"),
-            _ => ("dm", "CoDHost"),
-        };
-        s.register("g_gametype", gametype, 0);
-        s.register("sv_hostname", hostname, ARCHIVE);
-        s.register("sv_maxclients", "20", 0);
-        s.register("sv_maxRate", "0", ARCHIVE);
-        s.register("sv_minPing", "0", ARCHIVE);
-        s.register("sv_maxPing", "0", ARCHIVE);
-        s.register("sv_pure", "1", 0);
-        // vcod only (frontend::create::BOT_ROWS)
-        s.register("vc_bot_minplayers", "0", ARCHIVE);
-        s.register("vc_bot_skill", "1", ARCHIVE);
-        // vcod only (docs/research/cod11-gamma.md, section 7)
-        s.register("vc_bicubic", "0", ARCHIVE);
-        // vcod only (crate::ssao)
-        s.register("vc_ssao", "0", ARCHIVE);
-        // vcod only (crate::soft_particles)
-        s.register("vc_softParticles", "0", ARCHIVE);
-        // vcod only, for the profile's sweep (cod4-client-perf.md 25)
-        s.register("r_vc_normalMaps", "1", 0);
-        s.register("r_vc_film", "1", 0);
-        for (name, value) in MENU_CVARS {
-            s.register(name, value, ARCHIVE | menu_cvar_latch(name));
-        }
-        // the mip chain's and the picmip halving's filter
-        // (texture_settings::MipFilter)
-        s.register("r_simpleMipMaps", "1", ARCHIVE | LATCH);
-        s.register("r_weightMipMaps", "0", LATCH);
-        // texture_settings::prepare
-        s.register("r_colorMipLevels", "0", LATCH);
-        // gamma::texture_table
-        s.register("r_intensity", "1", LATCH);
-        // vcod only (crate::shadows)
-        s.register("vc_shadows", "0", ARCHIVE);
-        // CoD4 1.7's sun shadow map (docs/research/cod4-world.md 3.6), on by
-        // default (0x62c08c)
-        s.register("sm_enable", "1", ARCHIVE);
-        s.register("sm_sunSampleSizeNear", "0.25", ARCHIVE | CHEAT);
-        // the far partition's share of its square and a fixed centre, 0 0 0 for
-        // none (0x62c3a3)
-        s.register("sm_sunShadowScale", "1", ARCHIVE | CHEAT);
-        s.register("sm_sunShadowCenter", "0 0 0", CHEAT);
-        // the spot light's map (crate::cod4_spotshadow, cod4-world.md 3.5)
-        s.register("r_spotLightShadows", "1", CHEAT);
-        s.register("r_spotLightSModelShadows", "1", CHEAT);
-        s.register("r_spotLightEntityShadows", "1", CHEAT);
-        s.register("sm_spotEnable", "1", 0);
-        s.register("sm_spotShadowFadeTime", "1", 0);
-        s.register("sm_maxLights", "4", 0);
-        s.register("sm_lightScore_eyeProjectDist", "64", 0);
-        s.register("sm_lightScore_spotProjectFrac", "0.125", 0);
-        s.register("sm_polygonOffsetBias", "0.5", 0);
-        s.register("sm_polygonOffsetScale", "2", 0);
-        // vcod only (crate::post)
-        s.register("vc_hdr", "0", ARCHIVE | LATCH);
-        s.register("vc_grade", "0", ARCHIVE);
-        s.register("vc_vignette", "0", ARCHIVE);
-        s.register("vc_grain", "0", ARCHIVE);
-        // vcod only (crate::sun_shafts)
-        s.register("vc_sunShafts", "0", ARCHIVE);
-        // docs/research/cod11-shader-scripts.md section 8.6, "r_flares"
-        s.register("r_flares", "1", CHEAT);
-        // `r_flares` 2 and 3 (0x4b3c73..0x4b3cc4; 8.6.1)
-        s.register("r_flareSize", "96", CHEAT);
-        s.register("r_flareFadeIn", ".2", CHEAT);
-        s.register("r_flareFadeOut", ".2", CHEAT);
-        // a far plane above 0, where linear fog ends too
-        // (cod11-shader-scripts.md 8.4.1)
-        s.register("r_zfar", "0", CHEAT);
-        // forced LOD tables and distance (CoDMP.exe 0x4b4128..0x4b419a;
-        // xmodel-v14-format.md 5.3.1)
-        s.register("r_highLodDist", "-1", CHEAT);
-        s.register("r_mediumLodDist", "0", CHEAT);
-        s.register("r_lowLodDist", "0", CHEAT);
-        s.register("r_lodViewDist", "0", CHEAT);
-        // CoD4: 0 still runs the effects but draws none of their sprites
-        // (cod4-client-perf.md 15)
-        s.register("fx_draw", "1", CHEAT);
-        // the sun's disc and its flare (0x4e84d0)
-        s.register("r_drawSun", "1", ARCHIVE);
-        // vcod only: 1 widens the view on a wide window (Hor+) and keeps the HUD's side
-        // pieces at its edges; 0 is retail's fixed horizontal fov (camera::view_fov_x).
-        s.register("vc_widescreen", "1", ARCHIVE);
-        // vcod only, CoD4: 1 projects the view at the window's own aspect; 0 is
-        // 1.7's picked aspect stretched over the window (cod4-front-end.md 10).
-        s.register("vc_windowAspect", "0", ARCHIVE);
-        // The size `r_mode -1` asks for (0x4b374b, 0x4b3760); 0 keeps vcod's
-        // own window size (crate::video). The pixel aspect is not read.
-        s.register("r_customwidth", "0", ARCHIVE);
-        s.register("r_customheight", "0", ARCHIVE);
-        s.register("r_customaspect", "1", ARCHIVE);
-        // vcod only: the window's last size and place (video::WindowPlace)
-        s.register("vc_window", "", ARCHIVE);
-        // vcod only: 1 under `--vanilla` (Pk3Fs::vanilla)
-        s.register("vc_vanilla", "0", ROM);
-        // The player's mod and a server's systeminfo both force it; a
-        // disconnect leaves it (docs/research/cod11-front-end.md, section 16).
-        s.register("fs_game", "", INIT);
         // vcod only: the build a saved config was written by; a config without
         // it reads 0
         s.register("vc_cfgVersion", &CONFIG_VERSION.to_string(), ARCHIVE);
@@ -1135,16 +1129,14 @@ impl Shell {
     fn register(&mut self, name: &str, value: &str, flags: u32) {
         self.cvars.edit().insert(
             name.to_ascii_lowercase(),
-            Cvar {
-                archive: flags & ARCHIVE != 0,
-                userinfo: flags & USERINFO != 0,
-                cheat: flags & CHEAT != 0,
-                latch: flags & LATCH != 0,
-                rom: flags & ROM != 0,
-                init: flags & INIT != 0,
-                ..Cvar::new(name, value, Author::Client)
-            },
+            Cvar::new(name, value, flags, Author::Client),
         );
+    }
+
+    fn register_table(&mut self, table: &[(&str, &str, u32)]) {
+        for (name, value, flags) in table {
+            self.register_kept(name, value, *flags);
+        }
     }
 
     /// `CL_SystemInfoChanged` (CoDMP.exe 0x415eb0; 1.5 0x4176f0, UO 0x418b80):
@@ -1153,10 +1145,10 @@ impl Shell {
     pub fn apply_systeminfo(&mut self, info: &str) -> Vec<Effect> {
         let mut out = Vec::new();
         if atoi_msvc(net::info_value_for_key(info, "sv_cheats").unwrap_or("")) == 0 {
-            for c in self.cvars.edit().values_mut().filter(|c| c.cheat) {
+            for c in self.cvars.edit().values_mut().filter(|c| c.is(CHEAT)) {
                 if c.value != c.default {
                     c.value.clone_from(&c.default);
-                    if c.archive {
+                    if c.is(ARCHIVE) {
                         out.push(Effect::SaveConfig);
                     }
                 }
@@ -1187,17 +1179,17 @@ impl Shell {
             .cvars
             .edit()
             .entry(key)
-            .or_insert_with(|| Cvar::new(name, &value, by));
+            .or_insert_with(|| Cvar::new(name, &value, 0, by));
         c.latched = None;
         c.value_by = by;
         if c.value == value {
             return;
         }
         c.value = value;
-        if c.userinfo {
+        if c.is(USERINFO) {
             out.push(Effect::Userinfo);
         }
-        if c.archive {
+        if c.is(ARCHIVE) {
             out.push(Effect::SaveConfig);
         }
     }
@@ -1221,7 +1213,7 @@ impl Shell {
     /// a server writes over it: read back, the server's would run as his.
     fn config_keeps(&mut self, key: &str, by: Author) {
         match self.cvars.get(key) {
-            Some(c) if by == Author::Server && c.archive && c.default_by != Author::Client => {
+            Some(c) if by == Author::Server && c.is(ARCHIVE) && c.default_by != Author::Client => {
                 self.run_only
                     .entry(key.to_string())
                     .or_insert_with(|| c.value.clone());
@@ -1327,15 +1319,6 @@ impl Shell {
         }
     }
 
-    /// `Cvar_Set2` with `force`: the value now, past a latch, any pending
-    /// one dropped.
-    pub fn force_set(&mut self, name: &str, value: &str) {
-        if let Some(c) = with_ascii_lowercase(name, |n| self.cvars.edit().get_mut(n)) {
-            c.value = value.to_string();
-            c.latched = None;
-        }
-    }
-
     /// Sets a read-only cvar's value, which no console or config set moves.
     pub fn set_rom(&mut self, name: &str, value: &str) {
         if let Some(c) = with_ascii_lowercase(name, |n| self.cvars.edit().get_mut(n)) {
@@ -1343,9 +1326,12 @@ impl Shell {
         }
     }
 
-    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0.
+    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0. Of a registered cvar: one a
+    /// server or a menu makes is read by [`Self::cvar`] or [`Self::int`].
     pub fn cvar_f32(&self, name: &str) -> f32 {
-        let Some(c) = with_ascii_lowercase(name, |n| self.cvars.get(n)) else {
+        let c = with_ascii_lowercase(name, |n| self.cvars.get(n));
+        debug_assert!(c.is_some(), "{name} is not registered");
+        let Some(c) = c else {
             return 0.0;
         };
         match c.parsed.get() {
@@ -1356,6 +1342,17 @@ impl Shell {
                 v
             }
         }
+    }
+
+    /// The cvar's `integer`.
+    pub fn cvar_i32(&self, name: &str) -> i32 {
+        self.cvar_f32(name) as i32
+    }
+
+    /// A switch, on when its integer is not 0, as every game reads one: `0.5` and a word are
+    /// off (cod2-protocol.md 15.4.1.1, "Bools").
+    pub fn cvar_bool(&self, name: &str) -> bool {
+        self.cvar_i32(name) != 0
     }
 
     #[cfg(test)]
@@ -1387,59 +1384,14 @@ impl Shell {
         true
     }
 
-    /// CoD2's dvars (`SND_Init`, Mac 0x4b496; `CG_Init`, Mac 0x145214),
-    /// registered after the config ran; a value it set stays. CoD1's `timedemo`
-    /// cvar goes, as CoD2's is a command.
+    /// [`COD2_DVARS`], registered after the config ran; a value it set stays. CoD1's
+    /// `timedemo` cvar goes, as CoD2's is a command (`CL_Init`, Mac 0x14b032).
     pub fn use_cod2_cvars(&mut self) {
-        // `timedemo` is a command there (`CL_Init`, Mac 0x14b032).
         self.cvars.edit().remove("timedemo");
         // `CG_Init` (Mac 0x145214): a bool, 1, flags 0x1080, cheat and not
         // archived (cod2-efx.md 6.8).
         self.register("cg_drawGun", "1", CHEAT);
-        for (name, default, _) in WINVOICE_DVARS {
-            self.register_kept(name, default, ARCHIVE);
-        }
-        // archived by `CG_Init` (cod2-hud.md 9, 14)
-        for (name, default) in [
-            ("snd_volume", "1"),
-            ("cg_drawMantleHint", "1"),
-            ("cg_drawCrosshairNames", "1"),
-            ("cg_hudChatPosition", "5 150"),
-            ("cg_hudSayPosition", "5 126"),
-            ("cg_hudStanceHintPrints", "0"),
-            ("cg_hintFadeTime", "100"),
-            ("cg_drawLagometer", "0"),
-        ] {
-            self.register_kept(name, default, ARCHIVE);
-        }
-        // the player profile dvars (`Com_InitPlayerProfiles`, Mac 0x111aa6;
-        // `UI_RegisterDvars`, Mac 0x1505b0)
-        for (name, default) in [
-            ("com_playerProfile", ""),
-            ("ui_playerProfileCount", "0"),
-            ("ui_playerProfileSelected", ""),
-            ("ui_playerProfileNameNew", ""),
-            ("ui_playerProfileAlreadyChosen", "0"),
-        ] {
-            if self.cvar(name).is_none() {
-                self.register(name, default, 0);
-            }
-        }
-        for (name, default) in [
-            ("cg_drawCrosshairNamesPosX", "300"),
-            ("cg_drawCrosshairNamesPosY", "180"),
-        ] {
-            if self.cvar(name).is_none() {
-                self.register(name, default, 0);
-            }
-        }
-        // `R_RegisterDvars` (Mac 0x000cb8b6; cod2-materials.md 9.8); nothing
-        // reads `sc_count`
-        for (name, default) in COOKIE_DVARS {
-            if self.cvar(name).is_none() {
-                self.register(name, default, 0);
-            }
-        }
+        self.register_table(COD2_DVARS);
     }
 
     /// Makes `name` an enum dvar over `entries` (`Dvar_RegisterEnum`): a set of
@@ -1504,18 +1456,23 @@ impl Shell {
             "r_customaspect",
         ] {
             if let Some(c) = self.cvars.edit().get_mut(name) {
-                c.latch = true;
+                c.flags |= LATCH;
             }
         }
     }
 
-    /// Registers `name` at `value`, keeping the value a config already set.
+    /// Registers `name` at `value`, keeping what a config made of it (cod4-front-end.md 9.4): its
+    /// value, but a cheat dvar's only under `sv_cheats`, and the mark of its `seta`. The other
+    /// flags retail keeps would here be CoD1's.
     fn register_kept(&mut self, name: &str, value: &str, flags: u32) {
-        let kept = self.cvar(name).map(str::to_string);
-        self.register(name, value, flags);
-        if let (Some(v), Some(c)) = (kept, self.cvars.edit().get_mut(&name.to_ascii_lowercase())) {
-            c.value = v;
+        let mut c = Cvar::new(name, value, flags, Author::Client);
+        if let Some(old) = self.cvars.get(&name.to_ascii_lowercase()) {
+            c.flags |= old.flags & ARCHIVE;
+            if !c.is(CHEAT) || self.cheats() {
+                c.value.clone_from(&old.value);
+            }
         }
+        self.cvars.edit().insert(name.to_ascii_lowercase(), c);
     }
 
     /// [`COD4_OPTION_DVARS`] and [`COD4_HUD_DVARS`], registered after the config ran; a value
@@ -1524,9 +1481,7 @@ impl Shell {
         // `timedemo` is a command beside `demo` on 1.7 too (`CL_Init`,
         // `iw3mp.exe` 0x46f541).
         self.cvars.edit().remove("timedemo");
-        for (name, value, flags) in COD4_OPTION_DVARS {
-            self.register_kept(name, value, flags);
-        }
+        self.register_table(COD4_OPTION_DVARS);
         for (name, value, domain) in COD4_HUD_DVARS {
             self.register_kept(name, value, ARCHIVE);
             if let Some(c) = self.cvars.edit().get_mut(&name.to_ascii_lowercase()) {
@@ -2025,7 +1980,7 @@ impl Shell {
             // `CL_SetRecommended_f` (CoDMP.exe 0x411450, Mac 0x147b5a).
             "setrecommended" => {
                 self.reset_where(origin, out, |k, c| {
-                    !c.cheat && (k.starts_with("r_") || RECOMMENDED.contains(&k))
+                    !c.is(CHEAT) && (k.starts_with("r_") || RECOMMENDED.contains(&k))
                 });
                 if self.latch_pending() {
                     out.push(Effect::SndRestart);
@@ -2051,7 +2006,7 @@ impl Shell {
                     {
                         continue;
                     }
-                    let flags = if c.archive { 'A' } else { ' ' };
+                    let flags = if c.is(ARCHIVE) { 'A' } else { ' ' };
                     print(out, format!("{flags} {} \"{}\"", c.name, c.value));
                     n += 1;
                 }
@@ -2199,22 +2154,22 @@ impl Shell {
             .cvars
             .edit()
             .entry(key)
-            .or_insert_with(|| Cvar::new(name, value, by));
-        if c.rom {
+            .or_insert_with(|| Cvar::new(name, value, 0, by));
+        if c.is(ROM) {
             out.push(Effect::Print(format!("{} is read only.", c.name)));
             return;
         }
-        if c.init {
+        if c.is(INIT) {
             out.push(Effect::Print(format!("{} is write protected.", c.name)));
             return;
         }
-        if c.cheat && !cheats && c.value != value {
+        if c.is(CHEAT) && !cheats && c.value != value {
             out.push(Effect::Print(format!("{} is cheat protected.", c.name)));
             return;
         }
         // `Cvar_Set2` (CoDMP.exe 0x4397db): a latched cvar compares against
         // the pending value when there is one, else the live one.
-        if c.latch {
+        if c.is(LATCH) {
             if c.latched.as_deref().unwrap_or(&c.value) == value {
                 return;
             }
@@ -2226,20 +2181,22 @@ impl Shell {
             if by == Author::Server {
                 c.value_by = by;
             }
-            if c.archive {
+            if c.is(ARCHIVE) {
                 out.push(Effect::SaveConfig);
             }
             return;
         }
         let changed = c.value != value;
-        let newly_archived = archive && !c.archive;
+        let newly_archived = archive && !c.is(ARCHIVE);
         c.value = value.to_string();
         c.value_by = by;
-        c.archive |= archive;
-        if changed && c.userinfo {
+        if archive {
+            c.flags |= ARCHIVE;
+        }
+        if changed && c.is(USERINFO) {
             out.push(Effect::Userinfo);
         }
-        if (changed || newly_archived) && c.archive {
+        if (changed || newly_archived) && c.is(ARCHIVE) {
             out.push(Effect::SaveConfig);
         }
     }
@@ -2251,9 +2208,8 @@ impl Shell {
         let kept: Vec<String> = self.run_only.keys().cloned().collect();
         let mut out = Vec::new();
         self.reset_where(Origin::Config, &mut out, |k, c| {
-            (c.archive || c.userinfo || c.cheat || c.latch)
-                && !c.rom
-                && !c.init
+            c.is(ARCHIVE | USERINFO | CHEAT | LATCH)
+                && !c.is(ROM | INIT)
                 && !kept.iter().any(|n| n == k)
         });
         out
@@ -2416,7 +2372,7 @@ impl Shell {
             s.push_str(&line);
         }
         // `Cvar_WriteVariables` (CoDMP.exe 0x43a148) writes a pending latch.
-        for (k, c) in self.cvars.iter().filter(|(_, c)| c.archive) {
+        for (k, c) in self.cvars.iter().filter(|(_, c)| c.is(ARCHIVE)) {
             let value = self
                 .run_only
                 .get(k)
@@ -2432,6 +2388,12 @@ impl Shell {
 pub(crate) fn dvar_vec2(value: &str) -> [f32; 2] {
     let mut words = value.split_whitespace();
     std::array::from_fn(|_| words.next().map_or(0.0, |w| atof(w) as f32))
+}
+
+/// A colour dvar's four numbers, each held to 0..1, 0 for a missing one.
+pub(crate) fn dvar_colour(value: &str) -> [f32; 4] {
+    let mut c = value.split_whitespace().map(cvar_float);
+    [0; 4].map(|_| fguard::clamp(c.next().unwrap_or(0.0), 0.0, 1.0))
 }
 
 /// The entry an enum dvar set to `value` holds: by index, else by name in any
@@ -2503,7 +2465,7 @@ mod tests {
 
     #[test]
     fn a_server_and_a_menu_set_no_local_cvar() {
-        let mut s = Shell::new();
+        let mut s = Shell::cod4();
         s.execute("set rconPassword secret");
         for name in ["cl_avidemo", "CL_ForceAviDemo", "winvoice_save_voice"] {
             s.apply_systeminfo(&format!(r"\{name}\60\rate\5000"));
@@ -2823,13 +2785,12 @@ mod tests {
         s.force("vc_bloom", "1.5");
         assert_eq!(s.cvar_f32("vc_bloom"), 1.5);
         assert_eq!(s.cvar_f32("VC_Bloom"), 1.5);
-        s.force_set("vc_bloom", " 2 ");
+        s.force("vc_bloom", " 2 ");
         assert_eq!(s.cvar_f32("vc_bloom"), 2.0);
         s.set_rom("vc_bloom", "junk");
         assert_eq!(s.cvar_f32("vc_bloom"), 0.0);
         s.execute("set vc_bloom 3");
         assert_eq!(s.cvar_f32("vc_bloom"), 3.0);
-        assert_eq!(s.cvar_f32("no_such_cvar"), 0.0);
         for (text, want) in [
             ("nan", 0.0),
             ("inf", 0.0),
@@ -2842,6 +2803,18 @@ mod tests {
         ] {
             s.force("vc_bloom", text);
             assert_eq!(s.cvar_f32("vc_bloom"), want, "{text:?}");
+        }
+        for (text, on) in [
+            ("0", false),
+            ("0.0", false),
+            ("0.5", false),
+            ("1", true),
+            ("-3", true),
+            ("off", false),
+            ("", false),
+        ] {
+            s.force("vc_bloom", text);
+            assert_eq!(s.cvar_bool("vc_bloom"), on, "{text:?}");
         }
     }
 
@@ -3427,7 +3400,7 @@ mod tests {
                     default
                 };
                 assert_eq!(s.cvar(name), Some(want), "{name}");
-                assert!(s.cvars[name].archive, "{name}");
+                assert!(s.cvars[name].is(ARCHIVE), "{name}");
             }
         }
     }
@@ -3444,6 +3417,29 @@ mod tests {
         assert!(s.config_text().contains("snd_volume"));
         s.execute("setfromdvar ui_snd_khz snd_volume");
         assert_eq!(s.cvar("ui_snd_khz"), Some("0.3"));
+    }
+
+    #[test]
+    fn a_registration_keeps_a_config_s_value_and_seta() {
+        for (game, name, default) in [
+            (Game::Cod2, "sc_enable", "1"),
+            (Game::Cod4, "r_specular", "1"),
+        ] {
+            let mut s = Shell::of(game);
+            s.execute(&format!("seta {name} 0; seta cg_thirdPersonRange 9"));
+            match game {
+                Game::Cod2 => s.use_cod2_cvars(),
+                _ => s.register_cod4_options(),
+            }
+            let line = format!("seta {name} \"0\"\n");
+            assert!(s.config_text().contains(&line), "{game:?}");
+            s.execute(&format!("reset {name}"));
+            assert_eq!(s.cvar(name), Some(default), "{game:?}: not the config's");
+            if game == Game::Cod4 {
+                assert_eq!(s.cvar("cg_thirdPersonRange"), Some("120"), "a cheat");
+                assert!(!s.cvars["r_picmip"].is(LATCH), "CoD1's flag");
+            }
+        }
     }
 
     #[test]

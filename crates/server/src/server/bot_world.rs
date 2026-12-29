@@ -2083,35 +2083,10 @@ mod tests {
             sv.lob_probe(slot, frag, target.into(), &teams, false, None)
                 .is_some()
         );
-    }
 
-    /// Two asks' throws are kept at most; a round restart, a new level and the
-    /// bot's leaving drop them.
-    #[test]
-    fn a_kept_lob_answers_as_a_fresh_one_until_the_round_or_level_ends() {
-        let Some(mut sv) = tdm_pair() else {
-            eprintln!("COD_DIR unset or has no main/: skipping");
-            return;
-        };
-        let slot = *sv.game.module.driver.bots.keys().next().unwrap();
-        let origin = sv.core.clients[slot]
-            .as_ref()
-            .and_then(|c| c.sim.as_ref())
-            .expect("a spawned bot")
-            .ps
-            .origin;
-        let frag = crate::defs::V1.weapon_index("fraggrenade_mp").unwrap() as u8;
-        let target = (0..16)
-            .find_map(|i| {
-                let yaw = i as f32 * 22.5;
-                let dir = glam::Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
-                let at = origin + dir * 500.0;
-                let ground = sv.test_ground_under([at.x, at.y, at.z + 64.0])?;
-                ((ground[2] - origin.z).abs() < 32.0
-                    && sv.test_clear_line(origin.into(), yaw, 500.0))
-                .then_some(glam::Vec3::from(ground))
-            })
-            .expect("open ground 500 units off the spawn");
+        // A kept answer is a fresh one's; a round restart, a new level and the bot's leaving drop
+        // them. The counts are lob_memo's tests'.
+        sv.game.module.bot_lobs = Default::default();
         let teams = vec![script::TEAM_ALLIES; 8];
         let held = |sv: &Server| sv.game.module.bot_lobs.borrow().bots_held();
         let probe =
@@ -2136,16 +2111,6 @@ mod tests {
         assert_eq!(kept, first);
         sv.game.module.bot_lobs = Default::default();
         assert_eq!(room(&sv, target), kept);
-
-        // A target that moves round the still thrower: two asks' throws at
-        // most, 20 pitches and their two slack throws each.
-        for i in 0..20 {
-            let yaw = (i as f32 * 3.0).to_radians();
-            let at = target + glam::Vec3::new(yaw.cos(), yaw.sin(), 0.0) * 40.0;
-            probe(&sv, at);
-            let held = sv.game.module.bot_lobs.borrow().throws_held(slot);
-            assert!(held <= 2 * 60, "{held} throws held after {i} asks");
-        }
 
         sv.map_restart(&mut Redirect::log())
             .expect("the round restarts");
@@ -2178,18 +2143,9 @@ mod tests {
 
         fill(&sv);
         assert_eq!(held(&sv), 1);
-        sv.load_world(crate::world::World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(crate::world::World::bare(
+            vcod_common::collision::test_world(&[]),
+        ));
         assert_eq!(held(&sv), 0);
     }
 

@@ -3,6 +3,7 @@
 //! pass.
 
 use super::*;
+use crate::fx::sim::FxModel;
 use crate::renderer::geometry_pool::{GeometryPool, PoolRange, START_INDICES, START_VERTS};
 use crate::renderer::gpu_util;
 use crate::renderer::image_buckets::{Handle, WHITE};
@@ -692,6 +693,22 @@ pub struct DynamicModelInstance {
     /// The refEntity's `shaderRGBA` is white: a player and a corpse. Every other model leaves it
     /// zero (cgame 0x30028210, 0x30028400; cod11-shader-scripts.md 3).
     pub white: bool,
+}
+
+impl DynamicModelInstance {
+    /// An effect's model element, uploaded as `model`.
+    pub fn of_effect(m: &FxModel, model: ModelHandle, light_origin: glam::Vec3) -> Self {
+        let [f, l, u] = m.axis.map(|a| a.extend(0.0));
+        DynamicModelInstance {
+            model,
+            transform: glam::Mat4::from_cols(f, l, u, m.origin.extend(1.0)),
+            bones: None,
+            light_origin,
+            shader_time: None,
+            lod_scale: m.lod_scale,
+            white: false,
+        }
+    }
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.

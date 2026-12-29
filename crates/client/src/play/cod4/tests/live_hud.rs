@@ -17,7 +17,7 @@ fn cod4_live_blast_pulses_the_overlay_and_points_an_icon_at_it() {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
             hud.load(install.home(), "mp_crash");
-            let shell = crate::console::shell::Shell::new();
+            let shell = crate::console::shell::Shell::cod4();
             let size = (1280.0, 960.0);
             let frame = |hud: &mut crate::cod4_hud::Cod4Hud, s: &mut Cod4Session| {
                 s.step(since(t0).as_secs_f64() * 1000.0).unwrap();
@@ -197,7 +197,7 @@ fn cod4_live_splash_glows_and_the_ticker_turns() {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = crate::cod4_hud::Cod4Hud::default();
             hud.load(install.home(), "mp_crash");
-            let shell = crate::console::shell::Shell::new();
+            let shell = crate::console::shell::Shell::cod4();
             let size = (1280.0, 960.0);
             // The newest snapshot runs ahead of the drawn time, so the elem may be seen before its
             // typewriter (`fx_birth_time`) shows a letter.
@@ -819,7 +819,7 @@ fn cod4_live_dead_silence_steps_quiet_and_bomb_squad_shows_the_trigger() {
         let icon = hud
             .texture_of("waypoint_bombsquad")
             .expect("waypoint_bombsquad's image");
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         // Assault's two perks, the third its `specialty_null`.
         let spawn_icons: Vec<String> = ["specialty_bulletdamage", "specialty_longersprint"]
             .iter()
@@ -1009,8 +1009,7 @@ fn cod4_live_a_long_board_scrolls_by_the_wheel() {
         let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
         let mut hud = crate::cod4_hud::Cod4Hud::default();
         hud.load(install.home(), "mp_crash");
-        let mut shell = crate::console::shell::Shell::new();
-        shell.register_cod4_options();
+        let mut shell = crate::console::shell::Shell::cod4();
         let size = (1280.0, 960.0);
         let t0 = clk_now();
         let mut held = false;

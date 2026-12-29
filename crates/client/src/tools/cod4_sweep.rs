@@ -1442,7 +1442,7 @@ fn play_soak(
         }
         let t2 = Instant::now();
         let aspect = r.aspect();
-        let widescreen = shell.cvar_f32("vc_widescreen") != 0.0;
+        let widescreen = shell.cvar_bool("vc_widescreen");
         let fly_fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, aspect, widescreen);
         let view = sess.draw_view(&fs, &mut r, &cam, None, vm, (fly_fov, aspect, widescreen));
         let t2a = Instant::now();

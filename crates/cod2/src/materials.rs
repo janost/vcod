@@ -285,7 +285,6 @@ pub fn fallback_use(set: &str) -> FallbackUse {
         "clear_alpha_stencil" => Unused("the point light pass's colourless clear"),
         "stencil_plane" => Unused("R_AddCmdSetStencilPlanes, which nothing calls"),
         "grain_overlay" => Unused("overlay_grain, named by nothing in MP"),
-        "distortion" => Unused("no stock MP map, weapon or impact effect loads one"),
         "water" => Elsewhere("water_l_sun without a water def; vcod's cod2_water draws the rest"),
         _ => Visible("not ported"),
     }
@@ -365,6 +364,8 @@ enum Family {
     Sky,
     /// `water_l_sun*`: the renderer's water pipeline (9.12).
     Water,
+    /// `distortion*`: the colour map bends the scene behind it (9.11).
+    Distortion,
     /// Anything else: the colour map only.
     Fallback,
 }
@@ -389,6 +390,8 @@ fn family(technique: &str) -> Family {
         Family::Sky
     } else if technique.starts_with("water_l_sun") {
         Family::Water
+    } else if technique.starts_with("distortion") {
+        Family::Distortion
     } else if VERTEX.iter().any(|p| technique.starts_with(p)) {
         Family::Vertex
     } else {
@@ -463,6 +466,10 @@ pub fn compile(
                 let mut fog = m.stages[0].clone();
                 fog.blend = Some((BlendFactor::One, BlendFactor::One));
                 m.stages.push(fog);
+            }
+            if f == Family::Distortion {
+                let scale = file.constant("distortionScale");
+                m.distortion = Some(scale.map_or([0.0; 2], |c| [c.literal[0], c.literal[1]]));
             }
             // z_feather.hlsl scales the depth gap by featherParms.x (9.5)
             if pass.technique.starts_with("zfeather") {

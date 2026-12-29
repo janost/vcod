@@ -3446,10 +3446,21 @@ mod uo {
             (0, "tracer"),
             // snow_wind_doorway twice: the second one's clouds go between
             (3, "smoke"),
+            // a refractive one, before every blast
+            (3, "haze"),
         ];
+        let haze = Material {
+            name: "haze".into(),
+            distortion: Some([5.0; 2]),
+            ..r.shader_lib.get("cloud").unwrap().clone()
+        };
+        r.shader_lib.insert_missing(haze);
         r.set_fx_quads(&fs, quads.map(|(b, s)| quad(b, s)).into(), 0.0);
         let drawn: Vec<&str> = r.fx.runs.iter().map(|r| &*r.image).collect();
-        assert_eq!(drawn, ["tracer", "fire", "smoke", "late", "smoke", "smoke"]);
+        assert_eq!(
+            drawn,
+            ["tracer", "cloud", "fire", "smoke", "late", "smoke", "smoke"]
+        );
 
         // A CoD4 cloud keeps its material's sort, under the sprites (iw3mp.exe 0x61a7b3).
         let file = b"Cloud\n{\nlife 9000\nshaders\n[\ncloud\n]\n}\n\

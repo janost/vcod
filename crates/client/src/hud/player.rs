@@ -5,9 +5,9 @@
 //! docs/research/cod11-hud-protocol.md, section 9.
 
 use super::HudQuad;
-use super::font::{self, Font, TextStyle, UiFonts, trap_height, trap_width};
+use super::font::{Pen, TextStyle, UiFonts};
 use super::friends::{CompassFriends, Sighting};
-use super::hudelem::{self, Virtual};
+use super::hudelem::Virtual;
 use super::hudmenu::{HudMenu, OwnerDraw};
 use super::scope::{self, GunAim, GunPose};
 use super::uo::{self, CompassVehicles, UoView};
@@ -22,6 +22,7 @@ use vcod_common::pmove::weapon::{SpreadStance, hip_spread_min};
 use vcod_common::rng::MsvcRand;
 use vcod_common::ui_menu::UiItem;
 use vcod_common::weapon::{SightDirection, WeaponDef};
+use vcod_common::x87::{angle_normalize360_short, angle_subtract};
 
 pub use vcod_common::net::protocol::CS_NORTHYAW;
 use vcod_common::net::protocol::CsLayout;
@@ -134,10 +135,16 @@ pub struct Context<'a> {
 }
 
 impl Context<'_> {
-    /// The font the UI picks for an item's text at its drawn size (cod11-hud-protocol.md 8.2).
-    fn font(&self, item: &UiItem, v: &Virtual) -> &Font {
+    /// An item's `textstyle` in the font the UI picks for its text's drawn size
+    /// (cod11-hud-protocol.md 8.2).
+    fn pen<'b>(&'b self, item: &UiItem, v: &'b Virtual) -> Pen<'b> {
         let screen_h = 480.0 * v.scale;
-        ui_font(self.fonts, item.text_font, item.text_scale, screen_h)
+        Pen {
+            font: ui_font(self.fonts, item.text_font, item.text_scale, screen_h),
+            scale: item.text_scale,
+            style: TextStyle::Retail(item.text_style),
+            v,
+        }
     }
 }
 
@@ -403,46 +410,6 @@ fn opaque(rgba: [f32; 4]) -> [f32; 4] {
     with_alpha(rgba, 1.0)
 }
 
-/// Text at a virtual baseline and a menu `textscale` in `rgba`, which a `^N` code overrides and
-/// `^7` restores.
-pub(crate) fn menu_text_rgba(
-    font: &Font,
-    s: &str,
-    (x, baseline): (f32, f32),
-    textscale: f32,
-    rgba: [f32; 4],
-    style: TextStyle,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    let top = baseline - text_height(font, textscale);
-    let px_scale = textscale * v.scale / font.unit_scale();
-    hudelem::text(font, s, (x, top), px_scale, rgba, style, v, out);
-}
-
-/// [`menu_text_rgba`] in the item's `forecolor`, `textscale` and `textstyle`, at `alpha`.
-fn item_text(
-    font: &Font,
-    s: &str,
-    at: (f32, f32),
-    item: &UiItem,
-    alpha: f32,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    let style = TextStyle::Retail(item.text_style);
-    let rgba = with_alpha(item.fore, alpha);
-    menu_text_rgba(font, s, at, item.text_scale, rgba, style, v, out);
-}
-
-pub(crate) fn text_width(font: &Font, s: &str, textscale: f32) -> f32 {
-    font::measure(font, s, textscale / font.unit_scale())
-}
-
-pub(super) fn text_height(font: &Font, textscale: f32) -> f32 {
-    font.max_height as f32 * font.glyph_scale * textscale
-}
-
 /// The icon for `pm_flags`' prone and ducked bits at `cg_hudAlpha`, and the flash over it
 /// at `flash` alpha.
 fn stance(
@@ -552,8 +519,8 @@ fn stance_hints(
 ) {
     let lines = stance_hint_lines(bits, cx.bound_key, cx.loc);
     let [x, y, w, rect_h] = item.rect;
-    let font = cx.font(item, v);
-    let h = trap_height(font, item.text_scale);
+    let pen = cx.pen(item, v);
+    let h = pen.trap_height();
     let mut y = y + rect_h * 0.5 - 1.5;
     if uo {
         y -= 35.0;
@@ -564,7 +531,7 @@ fn stance_hints(
         _ => {}
     }
     for line in lines {
-        item_text(font, &line, (x + w, y), item, alpha, v, out);
+        pen.text(&line, (x + w, y), with_alpha(item.fore, alpha), out);
         y += h + 1.5;
     }
 }
@@ -593,9 +560,9 @@ fn prone_blocked(cx: &Context, item: &UiItem, alpha: f32, v: &Virtual, out: &mut
         .loc
         .get("CGAME_PRONE_BLOCKED")
         .unwrap_or("CGAME_PRONE_BLOCKED");
-    let font = cx.font(item, v);
-    let x = 320.0 - trap_width(font, text, item.text_scale) * 0.5;
-    item_text(font, text, (x, 270.0), item, alpha, v, out);
+    let pen = cx.pen(item, v);
+    let x = 320.0 - pen.trap_width(text) * 0.5;
+    pen.text(text, (x, 270.0), with_alpha(item.fore, alpha), out);
 }
 
 /// When the prone-blocked notice runs out: 1.5 s after the flag is seen
@@ -667,29 +634,10 @@ impl WeaponNameFade {
 }
 
 /// `0x30019a30`: full for `total` ms from `start`, the last 100 fading out.
-pub fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
+fn fade_color_alpha(start: Option<i32>, total: i32, now: i32) -> Option<f32> {
     let start = start.filter(|&s| s != 0)?;
     let left = total - (now - start);
     (now - start < total).then_some(if left < 100 { left as f32 * 0.01 } else { 1.0 })
-}
-
-/// `ANGLE2SHORT` then `SHORT2ANGLE`: the angle wrapped into 0..360 on a
-/// 1/65536 turn grid, truncated as the cgame's `_ftol` does.
-fn angle_mod(a: f32) -> f32 {
-    let short = (f64::from(a) * f64::from(65536.0f32 / 360.0)) as i32 & 0xffff;
-    short as f32 * (360.0 / 65536.0)
-}
-
-/// `a - b` in -180..180.
-fn angle_sub(a: f32, b: f32) -> f32 {
-    let mut d = vcod_common::fguard::turns(a - b);
-    while d > 180.0 {
-        d -= 360.0;
-    }
-    while d < -180.0 {
-        d += 360.0;
-    }
-    d
 }
 
 /// The compass face's spring (0x30019bd0): the drawn yaw chases the view's
@@ -706,7 +654,7 @@ pub struct CompassSpring {
 impl CompassSpring {
     /// The face's yaw for a view yaw less `northyaw` of `target`.
     pub fn step(&mut self, target: f32, now: i32) -> f32 {
-        let target = angle_mod(target);
+        let target = angle_normalize360_short(target);
         let elapsed = now - self.last;
         if self.last > now || elapsed > 500 {
             self.last = now;
@@ -715,7 +663,7 @@ impl CompassSpring {
             return self.yaw;
         }
         self.last = now;
-        let mut delta = angle_sub(self.yaw, target);
+        let mut delta = angle_subtract(self.yaw, target);
         let mut left = elapsed;
         while left > 0 {
             let ms = left.min(5);
@@ -726,7 +674,7 @@ impl CompassSpring {
                 self.yaw = target;
                 return target;
             }
-            delta = angle_mod(self.speed * dt + delta);
+            delta = angle_normalize360_short(self.speed * dt + delta);
             if delta > 180.0 {
                 delta -= 360.0;
             }
@@ -758,13 +706,13 @@ impl CompassSpring {
             }
             self.speed = fguard::clamp(self.speed, -30000.0, 30000.0);
         }
-        self.yaw = angle_mod(delta + target);
+        self.yaw = angle_normalize360_short(delta + target);
         self.yaw
     }
 }
 
 /// The health bar's filled share, 0..1.
-pub fn health_fraction(health: i32, max_health: i32) -> f32 {
+fn health_fraction(health: i32, max_health: i32) -> f32 {
     if health == 0 || max_health == 0 {
         return 0.0;
     }
@@ -836,14 +784,14 @@ fn weapon_name(
         "" => translate(&def.display_name),
         mode => format!("{} / {}", translate(&def.display_name), translate(mode)),
     };
-    let font = cx.font(item, v);
-    let width = trap_width(font, &name, item.text_scale);
+    let pen = cx.pen(item, v);
+    let width = pen.trap_width(&name);
     let [x, y, w, h] = item.rect;
+    let rgba = with_alpha(item.fore, alpha);
     if draw == OwnerDraw::WeaponName {
-        item_text(font, &name, (x + w - width - 28.0, y), item, alpha, v, out);
+        pen.text(&name, (x + w - width - 28.0, y), rgba, out);
     } else if let Some(art) = &item.background {
         let back = width + 36.0;
-        let rgba = with_alpha(item.fore, alpha);
         out.push(v.quad(x + w - back, y, back, h, rgba, art));
     }
 }
@@ -855,7 +803,7 @@ fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<
         return;
     };
     let [x, y, w, _] = item.rect;
-    let font = cx.font(item, v);
+    let pen = cx.pen(item, v);
     let clip = p.ammoclip.get(def.clip_index).copied().unwrap_or(0) as i32;
     let reserve = if def.clip_only {
         clip
@@ -863,8 +811,8 @@ fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<
         p.ammo.get(def.ammo_index).copied().unwrap_or(0) as i32
     };
     let reserve = reserve.min(999).to_string();
-    let spare = |s: &str| w - trap_width(font, s, item.text_scale);
-    let mut text = |s: &str, x: f32| item_text(font, s, (x, y), item, item.fore[3], v, out);
+    let spare = |s: &str| w - pen.trap_width(s);
+    let mut text = |s: &str, x: f32| pen.text(s, (x, y), item.fore, out);
     if def.clip_only {
         text(&reserve, x + spare(&reserve) / 2.0);
         return;
@@ -877,7 +825,7 @@ fn ammo(p: &PlayerView, cx: &Context, item: &UiItem, v: &Virtual, out: &mut Vec<
 /// How far each crosshair arm sits off the centre, in virtual pixels. `fov` is
 /// the drawn view's; the side arms read the fov of a 4:3 view as tall, since
 /// the grid is the window's height.
-pub fn arm_offset(
+fn arm_offset(
     def: &WeaponDef,
     stance: &SpreadStance,
     aim_spread_scale: f32,
@@ -896,13 +844,7 @@ pub fn arm_offset(
 /// The images are sized in window pixels; only the arms' travel scales with the
 /// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
 /// Under a scope overlay it fades with the zoom tail.
-pub fn crosshair(
-    def: &WeaponDef,
-    p: &PlayerView,
-    raising: bool,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
+fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &mut Vec<HudQuad>) {
     let fade = 1.0 - scope::overlay_frac(def, p.ads_frac, raising).unwrap_or(0.0);
     if fade * CROSSHAIR_ALPHA < 0.01 || p.ads_frac >= 1.0 {
         return;
@@ -961,7 +903,7 @@ pub fn crosshair(
 /// 0x30016610: the mounted gun's `reticleCenter`, `reticleCenterSize`
 /// virtual units square on the screen's centre, at `cg_crosshairAlpha`.
 /// Unlike the weapon reticle's, the size takes the screen scale.
-pub fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
     let Some(center) = &def.reticle_center else {
         return;
     };
@@ -972,7 +914,7 @@ pub fn turret_reticle(def: &WeaponDef, v: &Virtual, out: &mut Vec<HudQuad>) {
 
 /// The arms fade as the spread opens and as a scope comes up, down to
 /// `cg_crosshairAlphaMin`.
-pub fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
+fn arm_alpha(aim_spread_scale: f32, fade: f32) -> f32 {
     ((1.0 - aim_spread_scale / 255.0) * fade * CROSSHAIR_ALPHA).max(CROSSHAIR_ALPHA_MIN)
 }
 
@@ -1165,13 +1107,9 @@ fn cursor_hint(
             hint_use_key(&s, cx.bound_key, cx.loc)
         }
     };
-    let (font, scale) = (cx.font(item, v), item.text_scale);
-    let at = (
-        x + (w - trap_width(font, &s, scale)) / 2.0,
-        y - trap_height(font, scale),
-    );
-    let style = TextStyle::Retail(item.text_style);
-    menu_text_rgba(font, &s, at, scale, WHITE, style, v, out);
+    let pen = cx.pen(item, v);
+    let at = (x + (w - pen.trap_width(&s)) / 2.0, y - pen.trap_height());
+    pen.text(&s, at, WHITE, out);
 }
 
 /// The cursor hint numbering `p`'s game sends.
@@ -1327,7 +1265,7 @@ impl DamageIndicators {
             .expect("eight slots");
         let yaw = fb.yaw as f32 / 255.0 * 360.0;
         let jitter = (self.seed.unit() - 0.5) * 20.0;
-        self.slots[slot] = Some((now, angle_mod(jitter + yaw)));
+        self.slots[slot] = Some((now, angle_normalize360_short(jitter + yaw)));
         true
     }
 
@@ -1424,6 +1362,7 @@ struct HealthLag {
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::hud::font::Font;
     use crate::hud::hudelem::tests::test_fonts;
     use crate::hud::hudmenu::tests::{menu, stock_menu};
     use crate::play::input::EF_PRONE;
@@ -2261,18 +2200,18 @@ pub(crate) mod tests {
         // A 90-degree turn: the face lags, then overshoots, then settles.
         let mut yaws = Vec::new();
         for t in (10_016..=14_000).step_by(16) {
-            yaws.push(angle_sub(s.step(90.0, t), 0.0));
+            yaws.push(angle_subtract(s.step(90.0, t), 0.0));
         }
         assert!(yaws[0] < 1.0, "lags the view: {}", yaws[0]);
         let peak = yaws.iter().copied().fold(f32::MIN, f32::max);
         assert!(peak > 90.5, "overshoots: {peak}");
         assert_eq!(
             *yaws.last().unwrap(),
-            angle_mod(90.0),
+            angle_normalize360_short(90.0),
             "settles on the view"
         );
         // A gap over 500 ms snaps it.
-        assert_eq!(s.step(200.0, 14_600), angle_mod(200.0));
+        assert_eq!(s.step(200.0, 14_600), angle_normalize360_short(200.0));
         // Within the window, a split frame steps as one: 5 ms at a time.
         let mut a = CompassSpring::default();
         let mut b = CompassSpring::default();
