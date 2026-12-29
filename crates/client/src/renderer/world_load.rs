@@ -1524,22 +1524,43 @@ impl Renderer {
                     });
                 }
             }
-            // The disc and the flare's angle test follow `sundirection`, the
+            // CoD1's disc and the flare's angle test follow `sundirection`, the
             // flare sits on the lump-30 light's own direction (0x4d9250).
             let mut sun = None;
             let mut flare = None;
+            let cod2 = fs.game() == vcod_common::game::Game::Cod2;
+            let map_sun = if cod2 {
+                vcod_common::sun::load_cod2(fs, bsp)
+            } else {
+                vcod_common::sun::load(fs, sh, bsp)
+            };
             if let Some(vcod_common::sun::MapSun {
                 file: sf,
                 light_dir,
                 dir,
-            }) = &vcod_common::sun::load(fs, sh, bsp)
+            }) = &map_sun
             {
                 let (light_dir, dir) = (*light_dir, *dir);
                 if let Some(sprite) = &sf.sprite {
                     // a shader of its own (0x4e7930); stock ones say
                     // `nomipmaps` and `nopicmip`
-                    let rule =
-                        ImageRule::world_or_bare(&self.textures, self.shader_lib.get(sprite));
+                    let sprite_sh = self.shader_lib.get(sprite);
+                    let rule = ImageRule::world_or_bare(&self.textures, sprite_sh);
+                    let mut writes = wgpu::ColorWrites::ALL;
+                    let (image, blend) = if let Some(sh) = sprite_sh.filter(|_| cod2) {
+                        // gi_nofog.sm's `colorWrite`
+                        if sh.depth_bias.is_some() {
+                            writes = wgpu::ColorWrites::COLOR;
+                        }
+                        let blend = sh.stages.first().and_then(|st| st.blend);
+                        (
+                            self.shader_lib.image(sprite),
+                            blend.unwrap_or((BlendFactor::One, BlendFactor::Zero)),
+                        )
+                    } else {
+                        // `blendFunc GL_ONE GL_ONE` over an image its alpha cuts
+                        (None, (BlendFactor::SrcAlpha, BlendFactor::One))
+                    };
                     sun = build_sun_sprite(
                         device,
                         queue,
@@ -1548,7 +1569,9 @@ impl Renderer {
                         &self.camera_layout,
                         &mut bundle_views,
                         rule,
-                        sprite,
+                        image.unwrap_or(sprite),
+                        blend,
+                        writes,
                         dir,
                         sf.sprite_size,
                     );
@@ -1566,7 +1589,7 @@ impl Renderer {
                     flare = Some(SunFlareGpu::new(
                         device,
                         (self.world_format, self.samples),
-                        FlareParams::of(sf),
+                        FlareParams::of(sf, cod2),
                         light_dir,
                         dir,
                         &view,
