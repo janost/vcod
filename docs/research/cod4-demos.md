@@ -528,6 +528,9 @@ runs of `tools/retail_shot_diff.sh cod4`).
   console log). The shot tool clears them in memory: `fx_draw`'s pointer is at
   0x110ceac, `cg_draw2D`'s at 0x74a8bc (the store at 0x43aede), the value at
   +0xc. VERIFIED (both leave the picture).
+- Held by `cl_freezeDemo` in a living player's demo, retail draws `Connection
+  Interrupted` and its icon. Under `cl_avidemo` in the same demo it does not.
+  VERIFIED (its pictures).
 - `screenshot` runs during the load, because the `wait`s behind `+demo` run out
   there, and it refuses a window that is partly off the screen (`cannot take
   screenshot: game window is partially off-screen`) but still prints `Wrote`.
