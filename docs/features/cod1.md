@@ -472,8 +472,6 @@ Server:
   ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
 - `sv_fps` cannot be changed: the server always runs 20 frames a second
   ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Pings").
-- rcon is refused until `rconPassword` is set
-  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "rcon").
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
   `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
@@ -494,10 +492,6 @@ Server:
   leaves; on 1.5 it kicks an off-LAN player and does nothing to a LAN one.
   A temporary ban refuses for `sv_kickBanTime` seconds
   ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Bans").
-- `gameCompleteStatus` reaches only the masters the server resolved
-  itself, as retail's does
-  ([cod11-server-handshake.md](../research/cod11-server-handshake.md),
-  "Console commands over rcon").
 - The heartbeat to `master.cod.pm` has not been tried against the live
   master; tests heartbeat a loopback fake
   ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Master heartbeat").
