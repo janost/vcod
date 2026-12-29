@@ -83,15 +83,11 @@ impl FogState {
 
     pub(super) fn advance(&mut self, now: f32) {
         self.clock = now;
-        if self.target.is_none() {
+        let Some((p, t0, dur)) = self.target else {
             return;
-        }
-        let (_, t0, dur) = self.target.unwrap();
-        let k = fguard::clamp((now - t0) / dur.max(f32::EPSILON), 0.0, 1.0);
-        let to = match self.target {
-            Some((p, _, _)) => FogLive::of(&p),
-            None => return,
         };
+        let k = fguard::clamp((now - t0) / dur.max(f32::EPSILON), 0.0, 1.0);
+        let to = FogLive::of(&p);
         let f = &self.from;
         self.live = FogLive {
             linear: to.linear,

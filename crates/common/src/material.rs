@@ -316,7 +316,6 @@ pub enum PolygonOffset {
 pub struct ClassedStage {
     pub class: DrawClass,
     pub depth_write: bool,
-    pub bias: bool,
     pub two_sided: bool,
 }
 /// The engine's default image (`*default`, `R_CreateDefaultImage` 0x4f0380);
@@ -753,7 +752,6 @@ impl Material {
         Some(ClassedStage {
             class,
             depth_write: st.writes_depth(),
-            bias: self.depth_bias.is_some(),
             two_sided: self.cull == Cull::None,
         })
     }

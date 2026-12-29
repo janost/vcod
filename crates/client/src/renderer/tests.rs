@@ -72,14 +72,14 @@ fn past_the_quad_cap_the_farthest_go() {
 
 #[test]
 fn packs_identity_block_and_bone_bases() {
-    let id = Mat4::IDENTITY.to_cols_array();
+    let id = &Mat4::IDENTITY;
     let bones_a = vec![Mat4::from_translation(glam::Vec3::X); 3];
     let items = [
-        (0usize, id, None),                // static: identity block
-        (1, id, Some(bones_a.as_slice())), // skinned, 3 bones
-        (0, id, None),
+        (id, None),                     // static: identity block
+        (id, Some(bones_a.as_slice())), // skinned, 3 bones
+        (id, None),
     ];
-    let (raw, mats) = pack_instances(&items);
+    let (raw, mats) = pack_instances(items.into_iter());
     assert_eq!(raw.len(), 3);
     assert_eq!(raw[0].bone_base, 0);
     assert_eq!(raw[2].bone_base, 0);
@@ -547,9 +547,8 @@ fn the_default_shader_is_its_own_hud_texture() {
 
 #[test]
 fn over_cap_bone_set_truncates() {
-    let id = Mat4::IDENTITY.to_cols_array();
     let big = vec![Mat4::IDENTITY; MAX_INSTANCE_BONES + 40];
-    let (raw, mats) = pack_instances(&[(0, id, Some(big.as_slice()))]);
+    let (raw, mats) = pack_instances(std::iter::once((&Mat4::IDENTITY, Some(big.as_slice()))));
     assert_eq!(raw[0].bone_base, MAX_INSTANCE_BONES as u32);
     assert_eq!(mats.len(), 2 * MAX_INSTANCE_BONES); // identity block + truncated set
 }

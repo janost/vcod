@@ -729,16 +729,15 @@ pub struct InstanceRaw {
 const _: () = assert!(std::mem::size_of::<InstanceRaw>() == 80);
 
 /// Bone buffer slot 0 is a [`MAX_INSTANCE_BONES`]-matrix identity block and
-/// `None` bone sets point there. The `usize` per tuple is the model index, unused here.
-#[allow(clippy::type_complexity)]
-pub fn pack_instances(
-    instances: &[(usize, [f32; 16], Option<&[glam::Mat4]>)],
+/// `None` bone sets point there.
+pub fn pack_instances<'a>(
+    instances: impl Iterator<Item = (&'a glam::Mat4, Option<&'a [glam::Mat4]>)>,
 ) -> (Vec<InstanceRaw>, Vec<[f32; 16]>) {
     static BONE_CAP_WARNED: std::sync::Once = std::sync::Once::new();
 
     let mut mats: Vec<[f32; 16]> = vec![glam::Mat4::IDENTITY.to_cols_array(); MAX_INSTANCE_BONES];
-    let mut raw = Vec::with_capacity(instances.len());
-    for &(_, transform, bones) in instances {
+    let mut raw = Vec::with_capacity(instances.size_hint().0);
+    for (transform, bones) in instances {
         let bone_base = match bones {
             None => 0u32,
             Some(bones) => {
@@ -758,7 +757,7 @@ pub fn pack_instances(
             }
         };
         raw.push(InstanceRaw {
-            transform,
+            transform: transform.to_cols_array(),
             bone_base,
             light_set: 0,
             time_offset: 0.0,
@@ -1707,7 +1706,6 @@ impl Renderer {
         static SKINNED_WARNED: std::sync::Once = std::sync::Once::new();
 
         let mut handles = Vec::with_capacity(instances.len());
-        let mut items = Vec::with_capacity(instances.len());
         let mut skinned = 0;
         for (src, inst) in instances.iter().enumerate() {
             if handles.len() == MAX_DYNAMIC_INSTANCES {
@@ -1718,12 +1716,12 @@ impl Renderer {
                 });
                 break;
             }
-            let Some(idx) = inst
+            let live = inst
                 .model
-                .live(self.dynamic.epoch, self.dynamic.handles.len())
-            else {
+                .live(self.dynamic.epoch, self.dynamic.handles.len());
+            if live.is_none() {
                 continue;
-            };
+            }
             if inst.bones.is_some() {
                 if skinned == MAX_SKINNED_INSTANCES {
                     SKINNED_WARNED.call_once(|| {
@@ -1736,9 +1734,12 @@ impl Renderer {
                 skinned += 1;
             }
             handles.push((src, inst));
-            items.push((idx, inst.transform.to_cols_array(), inst.bones.as_deref()));
         }
-        let (raw, bone_mats) = pack_instances(&items);
+        let (raw, bone_mats) = pack_instances(
+            handles
+                .iter()
+                .map(|(_, i)| (&i.transform, i.bones.as_deref())),
+        );
         self.dynamic.placed = handles
             .into_iter()
             .zip(raw)

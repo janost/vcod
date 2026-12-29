@@ -3153,10 +3153,10 @@ textures/sfx/test_water
     }
 
     #[test]
-    fn bias_and_two_sided_flags() {
+    fn polygon_offset_and_two_sided_flags() {
         let mut sh = shader_of(vec![stage_of(None, None)]);
         let cs = Material::from_shader(&sh).classify_stage(0).unwrap();
-        assert!(!cs.bias);
+        assert_eq!(sh.depth_bias(), None);
         assert!(!cs.two_sided);
         sh.two_sided = true;
         assert!(
@@ -3168,30 +3168,20 @@ textures/sfx/test_water
 
         sh.two_sided = false;
         sh.polygon_offset = Some(PolygonOffset::Single);
-        assert!(Material::from_shader(&sh).classify_stage(0).unwrap().bias);
+        assert!(sh.depth_bias().is_some());
 
         let mut named = shader_of(vec![stage_of(None, None)]);
         named.sort = map_sort_token("decal");
-        assert!(
-            Material::from_shader(&named)
-                .classify_stage(0)
-                .unwrap()
-                .bias
-        );
+        assert!(named.depth_bias().is_some());
         assert_eq!(named.sort_value(), SORT_DECAL);
 
         let mut num = shader_of(vec![stage_of(None, None)]);
         num.sort = Some(6.0);
-        assert!(Material::from_shader(&num).classify_stage(0).unwrap().bias);
+        assert!(num.depth_bias().is_some());
 
         let mut other = shader_of(vec![stage_of(None, None)]);
         other.sort = Some(6.25);
-        assert!(
-            !Material::from_shader(&other)
-                .classify_stage(0)
-                .unwrap()
-                .bias
-        );
+        assert_eq!(other.depth_bias(), None);
     }
 
     #[test]
@@ -3203,10 +3193,6 @@ textures/sfx/test_water
         ] {
             let sh = parse_one(&format!("t {{ {kw} {{ map a.tga blendFunc blend }} }}"));
             assert_eq!(sh.sort_value(), SORT_DECAL, "{kw}");
-            assert!(
-                Material::from_shader(&sh).classify_stage(0).unwrap().bias,
-                "{kw}"
-            );
             assert_eq!(sh.depth_bias(), Some(form), "{kw}");
         }
         // the last keyword wins, as each clears the other two bits
@@ -3235,7 +3221,6 @@ textures/sfx/test_water
             Some(ClassedStage {
                 class: DrawClass::Blend,
                 depth_write: true,
-                bias: true,
                 two_sided: true,
             })
         );
