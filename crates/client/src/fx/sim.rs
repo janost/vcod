@@ -1856,17 +1856,12 @@ struct Order {
     elem: u8,
 }
 
-/// What a CoD4 frame draws in one go: `dist2` is the squared distance of the effect's origin.
+/// A CoD4 effect's sprites this frame: `dist2` is the squared distance of its origin.
 struct Group<'a> {
     dist2: f32,
     owner: u64,
     sort: u8,
-    draws: Draws<'a>,
-}
-
-enum Draws<'a> {
-    Sprites(Vec<&'a Particle>),
-    Tracer(FxQuad),
+    sprites: Vec<&'a Particle>,
 }
 
 /// Farthest from `cam_pos` first, the order `Renderer::set_fx_quads` draws in.
@@ -3027,17 +3022,13 @@ impl FxSystem {
         let mut out = Vec::new();
         let cam_fwd = cam_up.cross(cam_right);
         if self.particles.iter().any(|p| p.cod4) {
-            let mut tracers = Vec::new();
+            // The beams come before all effects (0x4990ad, 0x4990df).
             for t in self.cod2_tracers.iter().filter(|t| t.live(now)) {
-                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut tracers);
+                t.quads(now, cam_pos, cam_fwd, cam_right, cam_up, &mut out);
             }
-            for g in self.cod4_groups(cam_pos, now, tracers) {
-                match g.draws {
-                    Draws::Sprites(ps) => {
-                        push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
-                    }
-                    Draws::Tracer(q) => out.push(q),
-                }
+            for g in self.cod4_groups(cam_pos, now) {
+                let ps = g.sprites;
+                push_quads(ps, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
             }
             // The trails of every effect come after all sprites (0x498f96).
             for (_, t) in &self.trails {
@@ -3079,8 +3070,8 @@ impl FxSystem {
     }
 
     /// A CoD4 frame's effects in draw order, each one's sprites by sort order, then far to near
-    /// (cod4-effects.md 20). A tracer stands among them by its distance.
-    fn cod4_groups(&self, eye: Vec3, now: f64, tracers: Vec<FxQuad>) -> Vec<Group<'_>> {
+    /// (cod4-effects.md 20).
+    fn cod4_groups(&self, eye: Vec3, now: f64) -> Vec<Group<'_>> {
         let mut at: HashMap<u64, usize> = HashMap::new();
         let mut found: Vec<Group> = Vec::new();
         for p in self.particles.iter().filter(|p| live(p, now)) {
@@ -3091,32 +3082,22 @@ impl FxSystem {
                     dist2: bolt.map_or(p.played_at, |f| f.origin).distance_squared(eye),
                     owner: o.owner,
                     sort: o.effect,
-                    draws: Draws::Sprites(Vec::new()),
+                    sprites: Vec::new(),
                 });
                 found.len() - 1
             });
-            if let Draws::Sprites(ps) = &mut found[i].draws {
-                ps.push(p);
-            }
+            found[i].sprites.push(p);
         }
         for g in &mut found {
-            if let Draws::Sprites(ps) = &mut g.draws {
-                ps.sort_by_cached_key(|p| {
-                    let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
-                    // non-negative floats order as their bits
-                    (
-                        p.order.elem,
-                        std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
-                    )
-                });
-            }
+            g.sprites.sort_by_cached_key(|p| {
+                let pos = world_state(p, &self.bolts).map_or(p.pos, |(pos, _)| pos);
+                // non-negative floats order as their bits
+                (
+                    p.order.elem,
+                    std::cmp::Reverse(pos.distance_squared(eye).to_bits()),
+                )
+            });
         }
-        found.extend(tracers.into_iter().map(|q| Group {
-            dist2: quad_center(&q).distance_squared(eye),
-            owner: 0,
-            sort: 0,
-            draws: Draws::Tracer(q),
-        }));
         // 0x49fa00's insertion, far to near; within a ten thousandth one owner's by sort order.
         let mut out: Vec<Group> = Vec::with_capacity(found.len());
         for g in found {

@@ -2793,7 +2793,11 @@ mod tests {
                 sim.step(0.025, now, None);
                 sim.spawn_chained(&fs, now);
             }
+            // nearer than the blast, yet queued before it (0x4990ad)
+            let (rules, from) = (crate::fx::cod2_tracer::COD4, Vec3::new(400.0, -900.0, 0.0));
+            sim.spawn_local_tracer(rules, from, from + Vec3::Y * 2000.0, 0.05, 0);
             let quads = sim.build_quads(Vec3::X * 800.0, Vec3::Y, Vec3::Z, 0.15);
+            assert_eq!(&*quads[0].shader, "gfx_tracer");
             let is = |q: &crate::fx::sim::FxQuad| q.shader.contains(name);
             Some((quads.iter().position(is)?, quads.iter().rposition(is)?))
         };

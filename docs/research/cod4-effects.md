@@ -1722,10 +1722,14 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   order above whatever the material, the clouds and flares of key 43 lie under
   it, and the `_sort` sparks of key 58 over it.
 - vcod: `FxSystem::build_quads`, `cod4_groups`; the renderer's stable sort by
-  material sort does the rest. It differs in three ways: equal sprites of one
-  effect go far to near by the frame's distances, not the spawn's; a looping
+  material sort does the rest. It differs in two ways: equal sprites of one
+  effect go far to near by the frame's distances, not the spawn's; and a looping
   element's spawns count as one effect by name and place (`instance_of`), as they
-  are one in retail; and a tracer stands among the effects by its distance, as
-  where retail draws it was not read. CoD1 and CoD2 order in their own ways.
+  are one in retail. CoD1 and CoD2 order in their own ways.
+- **The tracers.** `CG_DrawTracer` (0x458390) writes a beam into the list at
+  0x110bb00 (0x458478), and 0x492ab0 hands the list to the code mesh (0x492d5c, to
+  0x61a570) at 0x4990ad, before the effects' draw at 0x4990df. VERIFIED (the
+  instructions). `gfx_tracer` has key 58, VERIFIED (`localized_common_mp`),
+  so a tracer lies over the sprites of key 48 and under the `_sort` sparks.
 - What it changed: a grenade's and a car's fireball stay white-hot over the smoke
   they start, as in retail's pictures of crash_blasts.
