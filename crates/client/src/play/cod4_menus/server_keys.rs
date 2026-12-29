@@ -1,7 +1,7 @@
 //! The keys a CoD4 server put on its own menus: `bind <key> openscriptmenu <menu> <response>`
-//! off its menus' `exec` lines, the one bind a server may make (cod4-hud.md 12.3). They live and
-//! end with the connection's [`super::ScriptMenus`] and are no binds of the player's: no config,
-//! `bindlist` or controls menu has them.
+//! off its menus' `exec` lines, the one bind a server may make and the one command a `vstr` of its
+//! menus runs (cod4-hud.md 12.3). They live and end with the connection's [`super::ScriptMenus`]
+//! and are no binds of the player's: no config, `bindlist` or controls menu has them.
 
 use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
@@ -35,16 +35,18 @@ pub struct ServerKeys {
 }
 
 impl ServerKeys {
-    /// Takes the `bind` line `line`; false for any but the one shape.
-    pub(super) fn bind(&mut self, line: &str) -> bool {
-        let Some((key, answer)) = menu_bind(line) else {
-            return false;
-        };
-        if CLIENTS.contains(&key.as_str()) || self.players.contains(&key) {
-            return false;
+    /// Takes the binds in a server's `text`; every other command in it is refused.
+    pub(super) fn run(&mut self, text: &str) {
+        for line in text.split([';', '\r', '\n']) {
+            match menu_bind(line) {
+                Some((key, answer))
+                    if !CLIENTS.contains(&key.as_str()) && !self.players.contains(&key) =>
+                {
+                    self.keys.insert(key, answer);
+                }
+                _ => log::debug!("cod4 menu {line:?}: no free key on the server's menu, not run"),
+            }
         }
-        self.keys.insert(key, answer);
-        true
     }
 
     /// What a press of `key` does while the player has nothing on it.
@@ -76,7 +78,7 @@ fn menu_bind(line: &str) -> Option<(String, (String, String))> {
         return None;
     }
     let words = cmd_tokenize(Game::Cod4, line);
-    let [_, key, text @ ..] = words.as_slice() else {
+    let [bind, key, text @ ..] = words.as_slice() else {
         return None;
     };
     let text = match text {
@@ -87,7 +89,11 @@ fn menu_bind(line: &str) -> Option<(String, (String, String))> {
         return None;
     };
     let plain = |w: &str| !w.is_empty() && w.bytes().all(|b| b.is_ascii_graphic() && b != b'"');
-    if !cmd.eq_ignore_ascii_case("openscriptmenu") || !plain(menu) || !plain(response) {
+    if !bind.eq_ignore_ascii_case("bind")
+        || !cmd.eq_ignore_ascii_case("openscriptmenu")
+        || !plain(menu)
+        || !plain(response)
+    {
         return None;
     }
     Some((keys::canonical(key)?, (menu.clone(), response.clone())))
@@ -183,48 +189,68 @@ mod tests {
         ] {
             assert_eq!(pressed(&ran(line), "P"), None, "{line:?}");
         }
-        for key in ["~", "ESCAPE", "escape"].iter().chain(CLIENTS) {
+        let spelled = ["~", "escape", "96", "0x60", "K96", "\u{1b}", "\u{ff40}"];
+        for key in spelled.iter().chain(CLIENTS) {
             let m = ran(&format!("bind {key} {PRESS}"));
             assert!(m.server_keys.keys.is_empty(), "{key}");
         }
     }
 
-    /// `quit`, `set` and `seta` are on the menus' list: an option's dvar goes to the console, any
-    /// other to the menus' table.
+    /// What a menu's own `exec` line may do, none of it off a dvar.
     #[test]
-    fn a_vstr_runs_no_more_than_the_menus_own_lines() {
-        for (line, console) in [
-            ("seta mod_x 1", &[][..]),
-            ("set mod_x 1", &[]),
-            ("seta sensitivity 3", &["set sensitivity \"3\""]),
-            ("quit", &["quit"]),
-            ("exec autoexec.cfg", &[]),
-            ("rcon status", &[]),
-            ("connect 10.0.0.1", &[]),
-            ("unbind P", &[]),
-            ("unbindall", &[]),
-            ("bind P quit", &[]),
-            ("writeconfig x", &[]),
-            ("name bob", &[]),
-            ("openscriptmenu y essentials_menu", &[]),
+    fn a_vstr_runs_no_command_but_the_bind() {
+        let state = |m: &mut ScriptMenus| {
+            (
+                m.take_console(),
+                m.ui.dvars.clone(),
+                m.stat(205),
+                m.take_upload_stats(),
+                m.open().cloned(),
+            )
+        };
+        for (line, a_menus_own) in [
+            ("set mod_x 1", true),
+            ("seta sensitivity 3", true),
+            ("setfromdvar mod_x clientcmd", true),
+            ("statGetInDvar 205 mod_x", true),
+            ("statset 205 190", true),
+            ("cmd callvote map_restart", true),
+            ("uploadstats", true),
+            ("vid_restart", true),
+            ("disconnect", true),
+            ("quit", true),
+            ("exec options_graphics.cfg", true),
+            ("vstr clientcmd", false),
+            ("vstr other", false),
+            ("exec autoexec.cfg", false),
+            ("rcon status", false),
+            ("connect 10.0.0.1", false),
+            ("unbind P", false),
+            ("bind P quit", false),
+            ("writeconfig x", false),
+            ("openscriptmenu y essentials_menu", false),
+            ("xbind P openscriptmenu y essentials_menu", false),
         ] {
-            let mut own = ScriptMenus::new(Join::default());
-            own.exec(line);
-            let mut m = ran(line);
-            assert_eq!(m.take_console(), console, "{line}");
-            assert_eq!(own.take_console(), console, "{line}, the menu's own");
-            assert_eq!(m.dvar("mod_x"), own.dvar("mod_x"), "{line}");
+            let mut m = ScriptMenus::new(Join::default());
+            m.cfgs
+                .insert("options_graphics.cfg".into(), "set mod_x 1".into());
+            m.ui.dvars.insert("clientcmd".into(), line.into());
+            m.ui.dvars
+                .insert("other".into(), format!("bind P {PRESS}; cmd x"));
+            let before = state(&mut m);
+            m.exec("vstr clientcmd");
+            assert_eq!(state(&mut m), before, "{line}");
             assert!(m.server_keys.keys.is_empty(), "{line}");
+            if a_menus_own {
+                m.exec(line);
+                assert_ne!(state(&mut m), before, "{line}, the menu's own");
+            }
         }
-    }
-
-    #[test]
-    fn a_dvar_that_names_itself_ends() {
-        let mut m = ran("vstr CLIENTCMD; vstr clientcmd; cmd x");
-        let runs = m.take_console().len();
-        assert!((1..=64).contains(&runs), "{runs}");
-        m.exec("vstr nosuchdvar; cmd y");
-        assert_eq!(m.take_console(), ["cmd y"], "the next line runs again");
+        let mut m = ran(&format!(
+            "cmd x; bind P {PRESS}; quit\nbind O {PRESS}\nset a 1"
+        ));
+        assert!(pressed(&m, "P").is_some() && pressed(&m, "O").is_some());
+        assert!(m.take_console().is_empty() && m.dvar("a").is_none());
     }
 
     #[test]

@@ -1043,7 +1043,7 @@ impl ScriptMenus {
         self.exec_at(line, 0);
     }
 
-    /// [`Self::exec`] inside `depth` nested menu cfgs and `vstr`s.
+    /// [`Self::exec`] inside `depth` nested menu cfgs.
     fn exec_at(&mut self, line: &str, depth: u32) {
         // A script token keeps a newline; the console would run what follows.
         let line = line.split(['\r', '\n']).next().unwrap_or("");
@@ -1111,7 +1111,10 @@ impl ScriptMenus {
                     if cmd.eq_ignore_ascii_case("exec")
                         && MENU_CFGS.iter().any(|c| c.eq_ignore_ascii_case(file)) =>
                 {
-                    if !self.nests(file, depth) {
+                    if depth >= MAX_DEPTH {
+                        self.budget.cfgs = self.budget.cfgs.min(1);
+                    }
+                    if !spend(&mut self.budget.cfgs, file) {
                         continue;
                     }
                     let text = self.cfgs.get(&file.to_ascii_lowercase()).cloned();
@@ -1120,17 +1123,12 @@ impl ScriptMenus {
                         None => log::debug!("cod4 menu exec {file}: not in the iwds"),
                     }
                 }
-                // A server's text gets no more than its menus' own lines.
                 [cmd, name] if !self.is_front && cmd.eq_ignore_ascii_case("vstr") => {
-                    if self.nests(name, depth) {
-                        let text = self.dvar(name).unwrap_or_default();
-                        self.exec_at(&text, depth + 1);
-                    }
+                    let text = self.dvar(name).unwrap_or_default();
+                    self.server_keys.run(&text);
                 }
                 [cmd, ..] if !self.is_front && cmd.eq_ignore_ascii_case("bind") => {
-                    if !self.server_keys.bind(part) {
-                        log::debug!("cod4 menu exec {part:?}: not a free key on the server's menu");
-                    }
+                    self.server_keys.run(part);
                 }
                 // The video restart popup's Yes and `apply_picmip_popmenu`'s
                 // reload: the client's own.
@@ -1149,14 +1147,6 @@ impl ScriptMenus {
                 _ => log::debug!("cod4 menu exec {part:?}: not run"),
             }
         }
-    }
-
-    /// Whether the cfg or dvar `name` may still run inside `depth` others.
-    fn nests(&mut self, name: &str, depth: u32) -> bool {
-        if depth >= MAX_DEPTH {
-            self.budget.cfgs = self.budget.cfgs.min(1);
-        }
-        spend(&mut self.budget.cfgs, name)
     }
 
     /// Of a row picked off the clock; retail's `selectStringTableEntryInDvar` picks one at random.
