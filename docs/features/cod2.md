@@ -119,8 +119,8 @@ rects placed by their screen alignment
   (9.14).
 - The `effect_zfeather*` sprites fade into the world behind them (9.5).
 
-**HUD.** The playerstate's hudelems and the stock `hud.menu`
-([cod2-hud.md](../research/cod2-hud.md)):
+**HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
+mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
