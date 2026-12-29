@@ -380,7 +380,9 @@ impl Renderer {
                 .get(i as usize + 1)
                 .is_none_or(|n| n.src != fd.src);
             let batch = ranges[fd.src as usize].batch;
-            if dlights && last_stage && !Self::dlight_runs_of(world, set, batch).is_empty() {
+            // CoD1's: the runs of CoD2 and CoD4 are `encode_points`'
+            let lit = !world.dlights_of_batch[batch as usize].is_empty();
+            if dlights && last_stage && lit && !Self::dlight_runs_of(world, set, batch).is_empty() {
                 // direct draws that put the world's indices back after
                 // them, so the world stays bound
                 enc.flush(sink, draws);
@@ -888,6 +890,8 @@ impl Renderer {
         };
         let mut enc = RunEncoder::default();
         let args = &mut *self.frame_draws.borrow_mut();
+        // the world's base hides nothing of itself, so its draws go last and by pipeline
+        let mut base: Vec<(RunKey, Vec<Args>)> = Vec::new();
         for item in items.iter().rev() {
             let wi = match *item {
                 SortedItem::World(wi) => wi,
@@ -917,7 +921,9 @@ impl Renderer {
                 }
                 _ => continue,
             };
-            let WorldItem { set, draw: i, .. } = world_list[wi];
+            let WorldItem {
+                set, draw: i, sort, ..
+            } = world_list[wi];
             let (ranges, frame_draws, _) = self
                 .world_sets(world)
                 .nth(set)
@@ -943,6 +949,18 @@ impl Renderer {
                     base_vertex: 0,
                     first_instance: world.record(set, sb_idx),
                 };
+                if sort > SORT_OPAQUE {
+                    enc.draw(pass, args, &geo, (&key, DrawKind::World), a);
+                    continue;
+                }
+                match base.iter_mut().find(|(k, _)| *k == key) {
+                    Some((_, draws)) => draws.push(a),
+                    None => base.push((key.clone(), vec![a])),
+                }
+            }
+        }
+        for (key, draws) in base {
+            for a in draws {
                 enc.draw(pass, args, &geo, (&key, DrawKind::World), a);
             }
         }
