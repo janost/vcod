@@ -6,6 +6,7 @@
 
 use crate::assets::Assets;
 use crate::assets::model::{XAnim, XModel};
+use crate::map::ModelVertex;
 use crate::walk::{f32_at, i16_at};
 use crate::xanimcalc::{Parts, Rot, Trans};
 use anyhow::{Context, Result, bail, ensure};
@@ -103,25 +104,20 @@ pub fn bones(a: &Assets, x: &XModel) -> Result<Vec<Bone>> {
     Ok(out)
 }
 
-/// One `GfxPackedVertex` (0x20): position 0, colour B G R A at 0x10,
-/// packed texture coordinates 0x14, packed normal 0x18 (map.rs reads the
-/// same fields).
+/// One `GfxPackedVertex` (0x20).
 fn packed_vertex(b: &[u8]) -> Vertex {
-    let pos = [f32_at(b, 0), f32_at(b, 4), f32_at(b, 8)];
-    let uv = crate::map::unpack_tex_coords(u32::from_le_bytes([b[20], b[21], b[22], b[23]]));
-    let normal = crate::map::unpack_unit_vec([b[24], b[25], b[26], b[27]]);
-    let tangent = crate::map::unpack_unit_vec([b[28], b[29], b[30], b[31]]);
+    let v = ModelVertex::decode(b);
     // `binormalSign` rides the position's w: the binormal is `sign * (normal x tangent)`
     // (cod4-client-view.md 4.5).
-    let binormal = (Vec3::from(normal).cross(Vec3::from(tangent)) * f32_at(b, 12)).to_array();
+    let binormal = (Vec3::from(v.normal).cross(Vec3::from(v.tangent)) * v.binormal_sign).to_array();
     Vertex {
-        pos,
-        normal,
-        uv,
+        pos: v.pos,
+        normal: v.normal,
+        uv: v.uv,
         bone_indices: [0; 4],
         bone_weights: [1.0, 0.0, 0.0, 0.0],
-        color: [b[18], b[17], b[16], b[19]],
-        tangent,
+        color: v.color,
+        tangent: v.tangent,
         binormal,
     }
 }

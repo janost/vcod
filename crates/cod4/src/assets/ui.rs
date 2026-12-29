@@ -15,7 +15,6 @@ pub struct Font {
     pub name: String,
     pub pixel_height: i32,
     pub material: Option<Id<Material>>,
-    pub glow_material: Option<Id<Material>>,
     pub glyphs: Vec<Glyph>,
 }
 
@@ -37,7 +36,7 @@ pub fn font<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
         w.push(Block::Virtual);
         let name = w.xstring(s.ptr(0))?.unwrap_or_default();
         let mat = material(w, s.ptr(12), s.slot(12))?;
-        let glow = material(w, s.ptr(16), s.slot(16))?;
+        material(w, s.ptr(16), s.slot(16))?; // the glow material
         let n = s.u32(8) as usize;
         let glyphs = match w.follow(s.ptr(20), 4)? {
             Follow::Inline => {
@@ -69,7 +68,6 @@ pub fn font<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
                 name,
                 pixel_height: s.i32(4),
                 material: mat,
-                glow_material: glow,
                 glyphs,
             },
         ))
@@ -202,21 +200,17 @@ pub struct MultiDef {
 pub struct ListBox {
     pub element_width: f32,
     pub element_height: f32,
-    pub element_style: i32,
     /// `pos`, `width`, `maxChars`, `alignment` of each column.
     pub columns: Vec<[i32; 4]>,
     pub double_click: Option<String>,
     pub not_selectable: bool,
     pub no_scroll_bars: bool,
-    pub select_border: [f32; 4],
     pub disable_color: [f32; 4],
 }
 
 /// An item's event scripts.
 #[derive(Clone, Debug, Default)]
 pub struct ItemScripts {
-    pub mouse_enter_text: Option<String>,
-    pub mouse_exit_text: Option<String>,
     pub mouse_enter: Option<String>,
     pub mouse_exit: Option<String>,
     pub on_accept: Option<String>,
@@ -373,9 +367,10 @@ fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
     }
     let mut v = v.into_iter();
     let mut next = || v.next().flatten();
+    // `mouseEnterText` and `mouseExitText`, unread
+    next();
+    next();
     let scripts = ItemScripts {
-        mouse_enter_text: next(),
-        mouse_exit_text: next(),
         mouse_enter: next(),
         mouse_exit: next(),
         ..ItemScripts::default()
@@ -405,14 +400,12 @@ fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
                 TypeData::ListBox(ListBox {
                     element_width: l.f32(16),
                     element_height: l.f32(20),
-                    element_style: l.i32(24),
                     columns: (0..n)
                         .map(|c| std::array::from_fn(|k| l.i32(32 + 16 * c + 4 * k)))
                         .collect(),
                     double_click,
                     not_selectable: l.i32(292) != 0,
                     no_scroll_bars: l.i32(296) != 0,
-                    select_border: colour(&l, 304),
                     disable_color: colour(&l, 320),
                 })
             } else {

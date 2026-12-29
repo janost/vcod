@@ -23,7 +23,7 @@ fn stock_mp_shaders_draw_sky_images_and_dlights() {
     let lib = ShaderLib::load(&fs);
     let blob = lib.get("dlightshader").expect("gfx.shader's dlightshader");
     assert_eq!(
-        blob.stages.first().and_then(|s| s.blend.clone()),
+        blob.stages.first().and_then(|s| s.blend),
         Some((BlendFactor::DstColor, BlendFactor::One))
     );
     let maps: Vec<String> = fs

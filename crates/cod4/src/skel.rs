@@ -315,12 +315,12 @@ pub struct PosedLocal {
     /// `DObjCalcAnim` leaves it; a root's whole translation.
     pub trans: [f32; 3],
     /// Set by a control angle (0x81b01e8): `DObjCalcSkel` turns it in bone
-    /// 0's frame ([`compose_controlled`]).
+    /// 0's frame ([`compose_controlled_in`]).
     pub control: bool,
 }
 
 /// `DObjCalcSkel` over a pose: `parents` (-1 a root) stand ahead of their children, `bind` is the
-/// models' own offset, added to each local's shift ([`compose_controlled`] for a control bone).
+/// models' own offset, added to each local's shift ([`compose_controlled_in`] for a control bone).
 /// `iw3mp.exe`: 0x57f550 for the roots, 0x57fbd0 for the rest.
 pub fn calc_posed(
     parents: &[i32],
@@ -494,20 +494,9 @@ fn compose_in(parent: &AnimMat, local: &AnimMat, trans: [f32; 3], a: Cod4Arith) 
     }
 }
 
-/// A control bone of `DObjCalcSkel` (its bit at skeleton +0x24, set by 0x81b01e8; the arm at
-/// 0x81ae5da..0x81ae819): the control's quat `l` turns parent `p` in bone 0's frame `r`,
-/// `r * (l * (r^-1 * p))`, each step stored; weight and translation as [`compose`]'s.
-pub fn compose_controlled(
-    root: &AnimMat,
-    parent: &AnimMat,
-    local: &AnimMat,
-    trans: [f32; 3],
-) -> AnimMat {
-    compose_controlled_in(root, parent, local, trans, Cod4Arith::Server)
-}
-
-/// [`compose_controlled`] in `a`'s arithmetic. `iw3mp.exe`'s arm (0x57fd4e..0x57ff15, the bit
-/// tested at 0x57fcb0) keeps every partial sum and stores each component of the three quats once.
+/// A control bone of `DObjCalcSkel` (0x81ae5da..0x81ae819): `r * (l * (r^-1 * p))`, `l` the
+/// control's quat, `r` bone 0's frame. The client's arm (0x57fd4e..0x57ff15) stores each component
+/// of the three quats once, the server's each step; weight and translation as [`compose`]'s.
 pub fn compose_controlled_in(
     root: &AnimMat,
     parent: &AnimMat,

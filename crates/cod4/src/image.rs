@@ -4,6 +4,7 @@
 
 use crate::assets::material::{Image as ZoneImage, ImageLoadDef};
 use anyhow::{Result, bail, ensure};
+use std::ops::Range;
 use vcod_common::assets::{Image, ImageData, MAX_IMAGE_DIM, TextureFormat};
 use vcod_common::iwi::Iwi;
 
@@ -42,22 +43,33 @@ fn level_bytes(format: u32, w: u32, h: u32) -> Option<usize> {
     })
 }
 
-/// A zone image's pixels, face `face` (0 on a 2D image; a cube's faces
-/// in `D3DCUBEMAP_FACES` order). The data holds each face's levels
-/// largest first, face after face, and must fill `resourceSize` exactly.
-pub fn decode_zone(img: &ZoneImage, face: usize) -> Result<Image> {
+/// A zone image's pixels, of a cube the first face. The data holds each face's
+/// levels largest first, face after face, and must fill `resourceSize` exactly.
+pub fn decode_zone(img: &ZoneImage) -> Result<Image> {
+    let (def, data) = zone_pixels(img)?;
+    let faces = if img.map_type == MAPTYPE_CUBE { 6 } else { 1 };
+    decode_load_def(def, data, faces, 0).map_err(|e| e.context(img.name.clone()))
+}
+
+fn zone_pixels(img: &ZoneImage) -> Result<(&ImageLoadDef, &[u8])> {
     let Some(def) = img.load_def.as_ref().filter(|d| d.resource_size > 0) else {
         bail!("{}: no pixels in the zone", img.name);
     };
     let Some(data) = def.data.as_deref() else {
         bail!("{}: pixels not kept (not a Keep::All walk)", img.name);
     };
-    let faces = if img.map_type == MAPTYPE_CUBE { 6 } else { 1 };
-    decode_load_def(def, data, faces, face).map_err(|e| e.context(img.name.clone()))
+    Ok((def, data))
 }
 
-fn decode_load_def(def: &ImageLoadDef, data: &[u8], faces: usize, face: usize) -> Result<Image> {
-    ensure!(face < faces, "face {face} of {faces}");
+/// One level of one face, `range` within the face's bytes.
+struct Level {
+    w: u32,
+    h: u32,
+    range: Range<usize>,
+}
+
+/// The levels of one face, and the check that `faces` of them fill `len`.
+fn levels(def: &ImageLoadDef, len: usize, faces: usize) -> Result<Vec<Level>> {
     let [w, h, depth] = def.dimensions.map(u32::from);
     ensure!(depth <= 1, "volume image ({depth} deep)");
     ensure!(
@@ -66,57 +78,67 @@ fn decode_load_def(def: &ImageLoadDef, data: &[u8], faces: usize, face: usize) -
     );
     // Image_CountMipmaps: one level under IMG_FLAG_NOMIPMAPS, else down to
     // 1x1; the def's own levelCount says less on a mipped cube probe.
-    let levels = if def.flags & IMG_FLAG_NOMIPMAPS != 0 {
+    let count = if def.flags & IMG_FLAG_NOMIPMAPS != 0 {
         1
     } else {
         w.max(h).ilog2() + 1
     };
-    let mut sizes = Vec::with_capacity(levels as usize);
-    for l in 0..levels {
-        let (lw, lh) = ((w >> l).max(1), (h >> l).max(1));
-        let Some(n) = level_bytes(def.format, lw, lh) else {
+    let mut out = Vec::with_capacity(count as usize);
+    let mut off = 0;
+    for l in 0..count {
+        let (w, h) = ((w >> l).max(1), (h >> l).max(1));
+        let Some(n) = level_bytes(def.format, w, h) else {
             bail!("load def format {:#x} not decoded", def.format);
         };
-        sizes.push(n);
-    }
-    let face_bytes: usize = sizes.iter().sum();
-    ensure!(
-        face_bytes * faces == data.len(),
-        "{faces} faces of {levels} levels take {} bytes, the load def holds {}",
-        face_bytes * faces,
-        data.len()
-    );
-    let mut off = face * face_bytes;
-    let mut mips = Vec::with_capacity(sizes.len());
-    for n in sizes {
-        mips.push(&data[off..off + n]);
+        out.push(Level {
+            w,
+            h,
+            range: off..off + n,
+        });
         off += n;
     }
+    ensure!(
+        off * faces == len,
+        "{faces} faces of {count} levels take {} bytes, the load def holds {len}",
+        off * faces
+    );
+    Ok(out)
+}
+
+/// An uncompressed level as RGBA.
+fn rgba(format: u32, px: &[u8]) -> Vec<u8> {
+    match format {
+        d3dfmt::A8R8G8B8 => px
+            .chunks(4)
+            .flat_map(|p| [p[2], p[1], p[0], p[3]])
+            .collect(),
+        d3dfmt::X8R8G8B8 => px.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect(),
+        d3dfmt::L8 => px.iter().flat_map(|&l| [l, l, l, 255]).collect(),
+        _ => unreachable!("sized by level_bytes"),
+    }
+}
+
+fn decode_load_def(def: &ImageLoadDef, data: &[u8], faces: usize, face: usize) -> Result<Image> {
+    ensure!(face < faces, "face {face} of {faces}");
+    let levels = levels(def, data.len(), faces)?;
+    let data = &data[face * (data.len() / faces)..];
     let bc = |format| ImageData::Bc {
         format,
-        mips: mips.iter().map(|m| m.to_vec()).collect(),
+        mips: levels
+            .iter()
+            .map(|l| data[l.range.clone()].to_vec())
+            .collect(),
     };
-    let top = mips[0];
+    let top = &levels[0];
     let data = match def.format {
         d3dfmt::DXT1 => bc(TextureFormat::Bc1RgbaUnorm),
         d3dfmt::DXT3 => bc(TextureFormat::Bc2RgbaUnorm),
         d3dfmt::DXT5 => bc(TextureFormat::Bc3RgbaUnorm),
-        d3dfmt::A8R8G8B8 => ImageData::Rgba8(
-            top.chunks(4)
-                .flat_map(|p| [p[2], p[1], p[0], p[3]])
-                .collect(),
-        ),
-        d3dfmt::X8R8G8B8 => ImageData::Rgba8(
-            top.chunks(4)
-                .flat_map(|p| [p[2], p[1], p[0], 255])
-                .collect(),
-        ),
-        d3dfmt::L8 => ImageData::Rgba8(top.iter().flat_map(|&l| [l, l, l, 255]).collect()),
-        _ => unreachable!("sized above"),
+        format => ImageData::Rgba8(rgba(format, &data[top.range.clone()])),
     };
     Ok(Image {
-        width: w,
-        height: h,
+        width: top.w,
+        height: top.h,
         data,
     })
 }
@@ -125,61 +147,29 @@ fn decode_load_def(def: &ImageLoadDef, data: &[u8], faces: usize, face: usize) -
 /// largest first: a reflection probe's (A8R8G8B8 or X8R8G8B8).
 pub fn decode_zone_cube(img: &ZoneImage) -> Result<Vec<Vec<Image>>> {
     ensure!(img.map_type == MAPTYPE_CUBE, "{}: not a cube", img.name);
-    let Some(def) = img.load_def.as_ref().filter(|d| d.resource_size > 0) else {
-        bail!("{}: no pixels in the zone", img.name);
-    };
-    let Some(data) = def.data.as_deref() else {
-        bail!("{}: pixels not kept (not a Keep::All walk)", img.name);
-    };
+    let (def, data) = zone_pixels(img)?;
     ensure!(
         matches!(def.format, d3dfmt::A8R8G8B8 | d3dfmt::X8R8G8B8),
         "{}: cube format {:#x}",
         img.name,
         def.format
     );
-    let [w, h, _] = def.dimensions.map(u32::from);
-    ensure!(
-        w > 0 && w == h && w <= MAX_IMAGE_DIM,
-        "{}: cube of {w}x{h}",
-        img.name
-    );
-    let levels = if def.flags & IMG_FLAG_NOMIPMAPS != 0 {
-        1
-    } else {
-        w.ilog2() + 1
-    };
-    let dims: Vec<(u32, u32)> = (0..levels)
-        .map(|l| ((w >> l).max(1), (h >> l).max(1)))
-        .collect();
-    let face_bytes: usize = dims.iter().map(|&(lw, lh)| 4 * (lw * lh) as usize).sum();
-    ensure!(
-        6 * face_bytes == data.len(),
-        "{}: 6 faces of {levels} levels take {} bytes, the load def holds {}",
-        img.name,
-        6 * face_bytes,
-        data.len()
-    );
-    let opaque = def.format == d3dfmt::X8R8G8B8;
-    let mut off = 0;
-    let mut faces = Vec::with_capacity(6);
-    for _ in 0..6 {
-        let mut out = Vec::with_capacity(dims.len());
-        for &(lw, lh) in &dims {
-            let n = 4 * (lw * lh) as usize;
-            let px = data[off..off + n]
-                .chunks(4)
-                .flat_map(|p| [p[2], p[1], p[0], if opaque { 255 } else { p[3] }])
-                .collect();
-            off += n;
-            out.push(Image {
-                width: lw,
-                height: lh,
-                data: ImageData::Rgba8(px),
-            });
-        }
-        faces.push(out);
-    }
-    Ok(faces)
+    let [w, h, _] = def.dimensions;
+    ensure!(w == h, "{}: cube of {w}x{h}", img.name);
+    let levels = levels(def, data.len(), 6).map_err(|e| e.context(img.name.clone()))?;
+    Ok(data
+        .chunks_exact(data.len() / 6)
+        .map(|face| {
+            levels
+                .iter()
+                .map(|l| Image {
+                    width: l.w,
+                    height: l.h,
+                    data: ImageData::Rgba8(rgba(def.format, &face[l.range.clone()])),
+                })
+                .collect()
+        })
+        .collect())
 }
 
 /// An `.iwi` v6's first face (every level of a DXT one, the largest of a

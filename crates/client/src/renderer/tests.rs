@@ -1799,7 +1799,7 @@ fn opaque_and_blend_variants_follow_class_and_depth_write() {
     assert_eq!(v, StageVariant::Opaque);
 
     let alpha = Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha));
-    let (v, _, _) = stage_draw_facts(&script(alpha.clone(), None, false), 0).unwrap();
+    let (v, _, _) = stage_draw_facts(&script(alpha, None, false), 0).unwrap();
     assert_eq!(v, StageVariant::Blend);
 
     // explicit depthWrite keeps writing
