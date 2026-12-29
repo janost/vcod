@@ -260,6 +260,11 @@ impl Renderer {
         self.ssao.set_strength(strength);
     }
 
+    /// Whether the F3 overlay is up, whose `ssao` line alone reads the frame's GPU times.
+    pub fn set_debug_overlay(&mut self, on: bool) {
+        self.ssao.timed = on;
+    }
+
     /// The F3 `ssao` line: strength and smoothed GPU ms for the scene
     /// passes and the SSAO passes alone.
     pub fn ssao_line(&self) -> String {
