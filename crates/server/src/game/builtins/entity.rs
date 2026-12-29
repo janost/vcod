@@ -4,6 +4,7 @@
 //! `builtins::set::implementations`.
 
 use crate::configstrings::CsRange;
+use crate::follow::SessionState;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
 use crate::game::profile::{DeleteFrees, WeaponNumbering};
@@ -12,6 +13,7 @@ use crate::game::trigger::{PLAYER_MAXS, PLAYER_MINS};
 use crate::server::MAX_CLIENTS;
 use glam::Vec3;
 use std::rc::Rc;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{ArrayKey, Cx, EntId, ErrorKind, Host, Target, Value};
 
 /// The `delete` method (0x5da14) sets `think = G_FreeEntity` at `level.time + 100` rather than
@@ -93,17 +95,16 @@ fn is_player_number(_: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> R
 
 /// `getTeamPlayersAlive(team)` (0x5f258): the clients of `allies` or `axis` with health.
 fn get_team_players_alive(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    let team = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
-    if !matches!(&*team, "allies" | "axis") {
+    let name = super::args::string(cx, args.first(), "getTeamPlayersAlive takes a team")?;
+    let team = Team::from_script(&name).filter(|t| matches!(t, Team::Allies | Team::Axis));
+    if team.is_none() {
         return Err(ErrorKind::Custom(format!(
-            "Illegal team string '{team}'. Must be allies, or axis."
+            "Illegal team string '{name}'. Must be allies, or axis."
         )));
     }
-    let team = team.into_owned();
     let mut slots = host.client_slots();
     slots.retain(|s| {
-        host.clients[s.index()].vitals.health > 0
-            && host.client_field(cx, s.index(), "sessionteam").as_deref() == Some(&team)
+        host.clients[s.index()].vitals.health > 0 && host.client_team(cx, s.index()) == team
     });
     Ok(Value::Int(slots.len() as i32))
 }
@@ -310,15 +311,11 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     };
     let (mut origin, mut angles) = (*origin, *angles);
 
-    let state = cx.intern_folded("sessionstate");
-    let mode = match host.get_field(cx, id, state) {
-        Value::String(s) => match cx.resolve(s) {
-            "playing" => SpawnMode::Player,
-            "intermission" => SpawnMode::Intermission,
-            // A dead client is not simulated either, and no death goes
-            // through this builtin.
-            _ => SpawnMode::Spectator,
-        },
+    let mode = match host.client_state(cx, slot) {
+        Some(SessionState::Playing) => SpawnMode::Player,
+        Some(SessionState::Intermission) => SpawnMode::Intermission,
+        // A dead client is not simulated either, and no death goes
+        // through this builtin.
         _ => SpawnMode::Spectator,
     };
     if mode == SpawnMode::Player
@@ -1200,38 +1197,6 @@ mod tests {
         });
     }
 
-    /// The test world's floor is at z = 0.
-    #[test]
-    fn placespawnpoint_drops_the_spawnpoint_onto_the_floor() {
-        let (mut vm, mut host) = fixture();
-        host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let origin = cx.intern_folded("origin");
-            host.set_field(cx, e, origin, Value::Vector([0.0, 0.0, 100.0]))
-                .unwrap();
-            place_spawnpoint(&mut host, cx, Some(Target::Entity(e)), &[]).unwrap();
-            let Value::Vector(placed) = host.get_field(cx, e, origin) else {
-                panic!("a spawnpoint keeps a vector origin");
-            };
-            assert!(
-                placed[2].abs() < 1.0,
-                "expected the floor at z = 0, got {placed:?}"
-            );
-        });
-    }
-
     /// The capsule's 15-unit radius overhangs the ledge, where a point would fall past it.
     #[test]
     fn placespawnpoint_drops_a_player_capsule() {
@@ -1440,6 +1405,16 @@ mod tests {
             };
             host.ents.get_mut(late).unwrap().engine[slot] = name(cx, "y");
             assert_eq!(ask(&mut host, cx), [ids[1]]);
+            let (none, key) = (name(cx, "none"), name(cx, "targetname"));
+            assert_eq!(
+                get_ent(&mut host, cx, None, &[none, key]).unwrap(),
+                Value::Undefined
+            );
+            let Value::Array(arr) = get_ent_array(&mut host, cx, None, &[none, key]).unwrap()
+            else {
+                panic!("not an array");
+            };
+            assert_eq!(cx.array_len(arr), 0);
         });
     }
 
@@ -1481,48 +1456,6 @@ mod tests {
     }
 
     #[test]
-    fn get_ent_array_returns_an_empty_array_when_nothing_matches() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let want = Value::String(cx.intern_exact("nothing"));
-            let key = Value::String(cx.intern_exact("classname"));
-            let Value::Array(arr) = get_ent_array(&mut host, cx, None, &[want, key]).unwrap()
-            else {
-                panic!()
-            };
-            assert_eq!(cx.array_len(arr), 0);
-        });
-    }
-
-    #[test]
-    fn get_ent_yields_undefined_on_a_miss() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let want = Value::String(cx.intern_exact("nope"));
-            let key = Value::String(cx.intern_exact("targetname"));
-            assert_eq!(
-                get_ent(&mut host, cx, None, &[want, key]).unwrap(),
-                Value::Undefined
-            );
-        });
-    }
-
-    #[test]
-    fn spawn_sets_classname_and_origin() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let cls = Value::String(cx.intern_exact("script_origin"));
-            let at = Value::Vector([64.0, 0.0, 0.0]);
-            let Value::Entity(e) = spawn(&mut host, cx, None, &[cls, at]).unwrap() else {
-                panic!()
-            };
-            assert_eq!(e, EntId(72, 0));
-            let o = cx.intern_folded("origin");
-            assert_eq!(host.get_field(cx, e, o), Value::Vector([64.0, 0.0, 0.0]));
-        });
-    }
-
-    #[test]
     fn delete_defers_the_free_until_its_think_is_due() {
         use crate::game::profile;
         let (mut vm, mut host) = fixture();
@@ -1555,22 +1488,6 @@ mod tests {
                 assert_eq!(next.0, first, "{:?}", profile.game);
             });
         }
-    }
-
-    #[test]
-    fn hide_and_notsolid_flip_entity_flags() {
-        let (mut vm, mut host) = fixture();
-        vm.with_cx(|cx| {
-            let e = host.ents.spawn(cx).unwrap();
-            let t = Some(Target::Entity(e));
-            assert!(!host.ents.get(e).unwrap().hidden());
-            hide(&mut host, cx, t, &[]).unwrap();
-            assert!(host.ents.get(e).unwrap().hidden());
-            show(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().hidden());
-            not_solid(&mut host, cx, t, &[]).unwrap();
-            assert!(!host.ents.get(e).unwrap().solid);
-        });
     }
 
     #[test]

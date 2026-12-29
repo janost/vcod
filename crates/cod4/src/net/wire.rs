@@ -14,7 +14,7 @@ use super::parse::{
 use std::collections::BTreeMap;
 use vcod_common::game::Game;
 use vcod_common::net::Msec;
-use vcod_common::net::codec::{FieldCodec, MsgWriter};
+use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::NetchanParams;
 use vcod_common::net::protocol::{CsLayout, PakRules, SnapshotHead, Transport, WireGame, WireId};
 use vcod_common::text::{latin1, latin1_bytes};
@@ -67,8 +67,7 @@ pub const CS_LAYOUT_17: CsLayout = CsLayout {
 };
 
 /// A CoD4 wire: the transport, the configstring layout and the codec's
-/// [`Dialect`]. The codec is this crate's own (`delta`, `huffman`);
-/// `field_codec` is never read for it.
+/// [`Dialect`]. The codec is this crate's own (`delta`, `huffman`).
 pub struct Cod4Wire {
     pub transport: Transport,
     pub cs: CsLayout,
@@ -136,7 +135,6 @@ pub static PROTOCOL_17: Cod4Wire = Cod4Wire {
         short_version: "1.7",
         own_master: None,
         max_configstrings: MAX_CONFIGSTRINGS as usize,
-        field_codec: FieldCodec::COD2,
         netchan: NetchanParams::COD2,
         paks: PAKS_17,
     },
@@ -158,7 +156,6 @@ pub static PROTOCOL_X21: Cod4Wire = Cod4Wire {
         short_version: "x21",
         own_master: None,
         max_configstrings: MAX_CONFIGSTRINGS_X21 as usize,
-        field_codec: FieldCodec::COD2,
         netchan: NetchanParams::COD2,
         paks: PAKS_17,
     },

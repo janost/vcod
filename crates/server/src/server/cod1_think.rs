@@ -114,7 +114,11 @@ impl Cod1Module {
             })
             .collect();
         let teams_now: Vec<i32> = (0..max_clients)
-            .map(|slot| self.script.as_mut().map_or(0, |rt| rt.client_team(slot)))
+            .map(|slot| {
+                self.script
+                    .as_mut()
+                    .map_or(0, |rt| rt.client_team(slot).wire())
+            })
             .collect();
         let use_held: Vec<bool> = (0..max_clients)
             .map(|slot| {

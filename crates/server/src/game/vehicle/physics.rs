@@ -2247,32 +2247,44 @@ mod tests {
         }
     }
 
+    /// Full throttle with the hull in the clip, until `done` or `steps` thinks.
+    fn drive_until(
+        p: &mut Physics,
+        world: &impl VehicleWorld,
+        info: &VehicleInfo,
+        steps: i32,
+        mut done: impl FnMut(&StepOutput, &Physics) -> bool,
+    ) {
+        for k in 0..steps {
+            let input = StepInput {
+                now: 1000 + 50 * k,
+                driver: Some(DriveInput {
+                    forward: 127,
+                    ..DriveInput::default()
+                }),
+                driven: true,
+                bmodel: true,
+                bounds_maxs: Vec3::new(70.0, 70.0, 120.0),
+                ..StepInput::default()
+            };
+            let out = p.think(info, world, &input);
+            if done(&out, p) {
+                break;
+            }
+        }
+    }
+
     /// 0x827ab's `script_vehicle` arm.
     #[test]
     fn a_tank_pushes_the_tank_it_drives_into() {
         let info = panzer();
         let mut p = Physics::spawn(Vec3::new(0.0, 0.0, 0.125), Vec3::ZERO, wheels());
         p.init(&info, &FloorAndTank, false);
-        let drive = DriveInput {
-            forward: 127,
-            ..DriveInput::default()
-        };
         let mut push = None;
-        for k in 0..60 {
-            let input = StepInput {
-                now: 1000 + 50 * k,
-                driver: Some(drive),
-                driven: true,
-                bmodel: true,
-                bounds_maxs: Vec3::new(70.0, 70.0, 120.0),
-                ..StepInput::default()
-            };
-            let out = p.think(&info, &FloorAndTank, &input);
-            if let Some(&first) = out.pushes.first() {
-                push = Some((first, p.s.velocity));
-                break;
-            }
-        }
+        drive_until(&mut p, &FloorAndTank, &info, 60, |out, p| {
+            push = out.pushes.first().map(|&first| (first, p.s.velocity));
+            push.is_some()
+        });
         let (push, ours) = push.expect("the probes met the parked tank");
         assert_eq!(push.entity, 300);
         let (dir, scale) = push.jolt.expect("a parked tank is kicked");
@@ -2418,27 +2430,15 @@ mod tests {
         let info = panzer();
         let mut p = Physics::spawn(Vec3::new(0.0, 0.0, 0.125), Vec3::ZERO, wheels());
         p.init(&info, &FloorAndFaster, false);
-        let drive = DriveInput {
-            forward: 127,
-            ..DriveInput::default()
-        };
-        let mut hit = None;
-        for k in 0..60 {
-            let input = StepInput {
-                now: 1000 + 50 * k,
-                driver: Some(drive),
-                driven: true,
-                bmodel: true,
-                bounds_maxs: Vec3::new(70.0, 70.0, 120.0),
-                ..StepInput::default()
-            };
-            let before = p.s.velocity;
-            let out = p.think(&info, &FloorAndFaster, &input);
-            if !out.pushes.is_empty() {
-                hit = Some((before, p.s.velocity));
-                break;
+        let (mut before, mut hit) = (p.s.velocity, None);
+        drive_until(&mut p, &FloorAndFaster, &info, 60, |out, p| {
+            if out.pushes.is_empty() {
+                before = p.s.velocity;
+                return false;
             }
-        }
+            hit = Some((before, p.s.velocity));
+            true
+        });
         let (before, after) = hit.expect("the probes met the vehicle");
         assert!(before.x > 100.0, "{before}");
         assert!(len(after) <= STEP * info.accel, "{before} -> {after}");
@@ -2490,25 +2490,13 @@ mod tests {
         let info = panzer();
         let mut p = Physics::spawn(Vec3::new(0.0, 0.0, 0.125), Vec3::ZERO, wheels());
         p.init(&info, &FloorAndTank, false);
-        let drive = DriveInput {
-            forward: 127,
-            ..DriveInput::default()
-        };
         let mut doubles = Vec::new();
-        for k in 0..80 {
-            let input = StepInput {
-                now: 1000 + 50 * k,
-                driver: Some(drive),
-                driven: true,
-                bmodel: true,
-                bounds_maxs: Vec3::new(70.0, 70.0, 120.0),
-                ..StepInput::default()
-            };
-            let out = p.think(&info, &FloorAndTank, &input);
+        drive_until(&mut p, &FloorAndTank, &info, 80, |out, _| {
             if let [first, second] = out.pushes[..] {
                 doubles.push((first, second));
             }
-        }
+            false
+        });
         assert!(!doubles.is_empty(), "no think struck the tank twice");
         for (first, second) in &doubles {
             assert!(

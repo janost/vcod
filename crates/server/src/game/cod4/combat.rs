@@ -666,17 +666,19 @@ impl Combat4 {
 
     fn rig(&mut self, c: &Character) -> Option<Arc<PlayerRig>> {
         let src = self.src.clone()?;
-        self.rigs
-            .entry(c.clone())
-            .or_insert_with(|| {
-                let mut rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
-                    .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
-                    .ok()?;
+        if let Some(r) = self.rigs.get(c) {
+            return r.clone();
+        }
+        let rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
+            .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
+            .map(|mut rig| {
                 let models = rig.models.iter().map(|(m, _)| m.as_str());
                 rig.base = src.base_quats(&rig.skeleton, models);
-                Some(Arc::new(rig))
+                Arc::new(rig)
             })
-            .clone()
+            .ok();
+        self.rigs.insert(c.clone(), rig.clone());
+        rig
     }
 }
 

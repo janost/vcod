@@ -2,6 +2,7 @@
 //! and drawn.
 
 use super::*;
+use crate::play::third_person;
 use crate::redraw::Tick;
 use vcod_common::fguard;
 use vcod_common::net::flags::PM_DEAD;
@@ -1110,8 +1111,12 @@ impl LiveCx<'_> {
             }
         }
         if let Some((angles, yaw)) = death {
-            let (at, angles) = play::view::death_view(ps_eye, angles, yaw, world);
-            let [pitch, yaw, roll] = angles.map(f32::to_radians);
+            let (mins, maxs) = third_person::BOX;
+            let mask = collision::CONTENTS_SOLID | collision::CONTENTS_GLASS;
+            let trace = |a, b| world.move_trace(a, b, mins, maxs, mask).fraction;
+            let (view, range) = (Vec3::from(angles), third_person::RANGE);
+            let (at, angles) = third_person::camera(ps_eye, view, Some(yaw), range, 0.0, &trace);
+            let [pitch, yaw, roll] = angles.to_array().map(f32::to_radians);
             cam.pos = at;
             (cam.pitch, cam.yaw, view_roll) = (-pitch, yaw, roll);
         }

@@ -8,7 +8,7 @@ use super::msg::{
     EntityState, MsgReader, MsgWriter, SVC_BASELINE, SVC_CONFIGSTRING, SVC_EOF, SVC_GAMESTATE,
     SVC_SERVER_COMMAND, read_delta_entity, write_delta_entity,
 };
-use super::protocol::{Cod1Wire, GENTITYNUM_BITS, MAX_GENTITIES};
+use super::protocol::{Cod1Wire, GENTITYNUM_BITS};
 use std::collections::HashMap;
 
 #[derive(Debug, Default)]
@@ -61,10 +61,6 @@ pub fn parse_body(r: &mut MsgReader, p: &Cod1Wire) -> anyhow::Result<Gamestate> 
             }
             SVC_BASELINE => {
                 let num = r.read_bits(GENTITYNUM_BITS as i32) as u32;
-                anyhow::ensure!(
-                    (num as usize) < MAX_GENTITIES,
-                    "baseline number {num} out of range"
-                );
                 if let Some(es) = read_delta_entity(r, p, &null, num) {
                     gs.baselines.insert(num, es);
                 }

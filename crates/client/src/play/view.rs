@@ -7,11 +7,11 @@ use crate::hud::scope;
 use crate::renderer::VmDraw;
 use crate::viewmodel::{self, ViewWeapon};
 use glam::{Mat4, Vec3};
-use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID, CONTENTS_WATER, CollisionWorld};
+use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
-use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
+use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
@@ -53,31 +53,6 @@ pub fn eye_height(pm_type: i32, view_height: f32) -> f32 {
     } else {
         view_height
     }
-}
-
-/// `CG_OffsetThirdPersonView` (cgame 1.1 0x30032540, 1.5 0x30033cb0, UO 0x3003f610), a dead
-/// player's view: 120 behind his `eye` along `yaw`, short of walls (cod11-combat.md 17.7).
-pub fn death_view(
-    eye: Vec3,
-    [pitch, _, roll]: [f32; 3],
-    yaw: f32,
-    world: &CollisionWorld,
-) -> (Vec3, [f32; 3]) {
-    let forward = |pitch: f32| Vec3::from(aim::angles_to_axis_msvc([pitch, yaw, 0.0])[0]);
-    let focus = eye + forward(pitch.min(45.0)) * 512.0;
-    let half = Vec3::splat(4.0);
-    let clip = |to: Vec3| {
-        let t = world.move_trace(eye, to, -half, half, CONTENTS_SOLID | CONTENTS_GLASS);
-        (t.endpos, t.fraction)
-    };
-    let (mut at, clear) = clip(eye + Vec3::Z * 8.0 - forward(pitch * 0.5) * 120.0);
-    if clear != 1.0 {
-        // Up along the wall, as far as that is free.
-        (at, _) = clip(at + Vec3::Z * ((1.0 - clear) * 32.0));
-    }
-    let to = focus - at;
-    let pitch = -to.z.atan2(to.truncate().length().max(1.0)).to_degrees();
-    (at, [pitch, yaw, roll])
 }
 
 /// UO's `CG_CalcViewValues` (cgame 0x30041cdc): an eye with water 8 below it draws from the water's
@@ -306,7 +281,7 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
 
 /// The model's axes are `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`), at
 /// `pos`, in view space.
-pub(crate) fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
+fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
     axis_transform(pos, aim::angles_to_axis_msvc(angles).map(Vec3::from))
 }
 
@@ -315,6 +290,19 @@ pub(crate) fn axis_transform(pos: Vec3, axis: [Vec3; 3]) -> Mat4 {
     let [f, l, u] = axis.map(view_from_ful);
     Mat4::from_translation(pos)
         * Mat4::from_cols(f.extend(0.0), l.extend(0.0), u.extend(0.0), glam::Vec4::W)
+}
+
+/// The hands' `tag_camera` is the view (cod4-client-view.md 17.1): the eye and its angles (wire
+/// degrees) moved by `camera`, the bone's pose in their own frame.
+pub(crate) fn ride_camera(eye: &mut Vec3, angles: &mut [f32; 3], camera: Mat4) {
+    if camera == Mat4::IDENTITY {
+        return;
+    }
+    let [f, l, u] = aim::angles_to_axis_msvc(*angles).map(Vec3::from);
+    let view = glam::Mat3::from_cols(f, l, u);
+    *eye += view * camera.w_axis.truncate();
+    let axes = view * glam::Mat3::from_mat4(camera);
+    *angles = crate::play::seat::axis_to_angles([axes.x_axis, axes.y_axis, axes.z_axis]);
 }
 
 /// `cg_drawGun` as `0x300371f0` reads it (combat doc 17.4): 0 never draws the view weapon, 2
@@ -409,7 +397,7 @@ impl OnlineView {
     }
 
     fn models(&self) -> usize {
-        self.cs_models.unwrap_or(CS_MODELS_V1)
+        self.cs_models.unwrap_or(CS_LAYOUT_V1.models())
     }
 
     /// A download reopened the search path: a pak can replace a model under the same name, so the
@@ -811,10 +799,10 @@ mod tests {
     }
 
     fn configstrings() -> Vec<String> {
-        let mut cs = vec![String::new(); CS_MODELS_V1 + 90];
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.models() + 90];
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
-        cs[CS_MODELS_V1 + 52] = "xmodel/viewmodel_hands_russian".to_string();
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_us".to_string();
+        cs[CS_LAYOUT_V1.models() + 52] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_us".to_string();
         cs
     }
 
@@ -851,32 +839,6 @@ mod tests {
         assert_eq!(v.draw_gun, DrawGun::Never);
     }
 
-    /// cgame 1.1 0x30032540, `viewangles` pitched 20 down and the killer along +x.
-    #[test]
-    fn a_death_view_stands_behind_the_body_and_short_of_a_wall() {
-        let eye = Vec3::new(0.0, 0.0, 60.0);
-        let seen = |walls: &[(Vec3, Vec3)]| {
-            let world = vcod_common::collision::test_world(walls);
-            death_view(eye, [20.0, 90.0, 3.0], 0.0, &world)
-        };
-        let (at, [pitch, yaw, roll]) = seen(&[]);
-        assert!(
-            at.abs_diff_eq(Vec3::new(-118.177, 0.0, 88.838), 0.01),
-            "{at}"
-        );
-        // At the point 512 ahead of the eye, 20 down.
-        assert!((pitch - 18.794).abs() < 0.01, "{pitch}");
-        assert_eq!((yaw, roll), (0.0, 3.0));
-        let wall = (
-            Vec3::new(-80.0, -200.0, 0.0),
-            Vec3::new(-60.0, 200.0, 400.0),
-        );
-        let (at, _) = seen(&[wall]);
-        assert!((-56.0..-55.0).contains(&at.x), "{at}");
-        // 13.6 up on the way to the wall, then 32 times the part cut off.
-        assert!((at.z - 90.5).abs() < 0.3, "{at}");
-    }
-
     /// cgame 0x30041cdc: the box stops with its underside on the water at z 36.
     #[test]
     fn a_uo_eye_draws_from_above_the_water() {
@@ -911,11 +873,19 @@ mod tests {
     fn rig_names_follow_weapon_and_hands() {
         let cs = configstrings();
         let carbine_us = Some(("m1carbine_mp", Some("xmodel/viewmodel_hands_us")));
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 1, 82), carbine_us);
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 2, 82), carbine_us, "weapon");
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 1, 52), carbine_us, "hands");
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 1, 82), carbine_us);
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 2, 82),
+            carbine_us,
+            "weapon"
+        );
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 52),
+            carbine_us,
+            "hands"
+        );
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 1, 0),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 0),
             Some(("m1carbine_mp", None))
         );
     }
@@ -927,7 +897,7 @@ mod tests {
         cs[8] = "b00000000000000001".to_string();
         assert_eq!(registered_items(&cs[8]).collect::<Vec<_>>(), [1, 3, 68]);
         assert_eq!(
-            prewarm_names(&cs, CS_MODELS_V1),
+            prewarm_names(&cs, CS_LAYOUT_V1.models()),
             [
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_russian")),
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_us")),
@@ -940,9 +910,9 @@ mod tests {
     #[test]
     fn weapon_zero_draws_nothing() {
         let cs = configstrings();
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 0, 82), None);
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 0, 82), None);
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 9, 82),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 9, 82),
             None,
             "past the end of CS 7"
         );
@@ -1222,7 +1192,7 @@ mod tests {
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
 
         // A team change swaps the hands and rebuilds.
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_russian".to_string();
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
     }
 
