@@ -375,7 +375,7 @@ pub struct KeyState<S> {
     /// `cg.time`, which the session sets each frame.
     pub time: i32,
     /// `cg.time` at the last select, cycle key or respawn.
-    selected_at: i32,
+    pub selected_at: i32,
     spawn: Option<S>,
     /// The mouse's `[forwardmove, rightmove]` counts the next cmd takes.
     pub mouse_axes: [i32; 2],
@@ -1432,6 +1432,8 @@ mod tests {
         assert_eq!(i.build(116, &held(3)).weapon, 3);
         // The server put 10 back on its own: the cmd still asks for 3.
         assert_eq!(i.build(124, &held(10)).weapon, 3);
+        press(&mut i, Action::Slot(2));
+        assert_eq!(i.build(132, &held(10)).weapon, 3, "an empty slot");
     }
 
     /// 0x30028a70; before the first snapshot nothing resets.
@@ -1606,12 +1608,9 @@ mod tests {
         assert!(!i.take_run_reset(), "no change");
         press(&mut i, Action::Slot(3));
         assert!(i.take_run_reset());
-    }
 
-    /// 0x30037f3e compares the new weapon against the old def's `+0x2fc`: a one-way chain resets it
-    /// going back.
-    #[test]
-    fn the_cl_run_rule_reads_the_old_selections_alt() {
+        // 0x30037f3e compares the new weapon against the old def's `+0x2fc`: a one-way chain
+        // resets it going back.
         let mut h = held(10);
         h.alt[11] = 0;
         let mut i = PlayInput::default();
@@ -1648,16 +1647,13 @@ mod tests {
         i.sync(&h);
         assert_eq!(i.alt_weapon(), AltWeapon::Refused);
         assert_eq!(i.selected(), 10);
-    }
 
-    /// 0x30047429; the jeep passenger switches.
-    #[test]
-    fn uo_weapalt_refuses_in_a_seat() {
+        // 0x30047429: a seat refuses in UO; the jeep passenger switches.
         let mut h = held(10);
         h.seat_refuses_alt = true;
         let mut i = PlayInput::default();
         i.sync(&h);
-        assert_eq!(i.alt_weapon(), AltWeapon::Refused);
+        assert_eq!(i.alt_weapon(), AltWeapon::Refused, "in a seat");
         assert_eq!(i.selected(), 10);
         h.seat_refuses_alt = false;
         i.sync(&h);
@@ -1824,6 +1820,10 @@ mod tests {
         i.key(Action::PrevWeapon, true);
         i.key(Action::PrevWeapon, false);
         assert_eq!(i.build(116, &held(10)).weapon, 10);
+        // One notch back from the first slot wraps to the last.
+        let mut i = synced(10);
+        i.key(Action::PrevWeapon, true);
+        assert_eq!(i.build(100, &held(10)).weapon, 6);
     }
 
     /// The ladder takes `ps.weapon` to 0 and retail's pickup raises whatever the cmd names.
@@ -1836,13 +1836,6 @@ mod tests {
         i.key(Action::NextWeapon, true);
         i.key(Action::NextWeapon, false);
         assert_eq!(i.build(116, &held(0)).weapon, 3);
-    }
-
-    #[test]
-    fn empty_slot_requests_nothing() {
-        let mut i = synced(10);
-        i.key(Action::Slot(2), true);
-        assert_eq!(i.build(100, &held(10)).weapon, 10);
     }
 
     #[test]
@@ -1911,39 +1904,6 @@ mod tests {
                 }
             }
         }
-    }
-
-    #[test]
-    fn c_while_crouched_stays_crouched() {
-        let mut i = synced(10);
-        for t in [100, 108] {
-            i.key(Action::Crouch, true);
-            i.key(Action::Crouch, false);
-            assert_ne!(i.build(t, &held(10)).wbuttons & msg::WBUTTON_CROUCH, 0);
-        }
-    }
-
-    #[test]
-    fn ctrl_while_prone_stays_prone() {
-        let mut i = synced(10);
-        for t in [100, 108] {
-            i.key(Action::Prone, true);
-            i.key(Action::Prone, false);
-            assert_ne!(i.build(t, &held(10)).wbuttons & msg::WBUTTON_PRONE, 0);
-        }
-    }
-
-    #[test]
-    fn c_and_ctrl_switch_between_crouch_and_prone() {
-        let mut i = synced(10);
-        i.key(Action::Prone, true);
-        i.key(Action::Prone, false);
-        i.key(Action::Crouch, true);
-        let c = i.build(100, &held(10));
-        assert_eq!(
-            c.wbuttons & (msg::WBUTTON_CROUCH | msg::WBUTTON_PRONE),
-            msg::WBUTTON_CROUCH
-        );
     }
 
     #[test]
@@ -2029,6 +1989,9 @@ mod tests {
         use Stance::{Crouch, Prone, Stand};
         use StancePress::{Jump, Nothing, Set};
         let cases = [
+            (Action::Crouch, Crouch, Set(Crouch)),
+            (Action::Crouch, Prone, Set(Crouch)),
+            (Action::Prone, Prone, Set(Prone)),
             (Action::ToggleCrouch, Prone, Set(Crouch)),
             (Action::ToggleProne, Stand, Set(Prone)),
             (Action::ToggleProne, Crouch, Set(Prone)),
@@ -2073,15 +2036,6 @@ mod tests {
             let up = i.build(108, &held(10)).up;
             assert_eq!(up, second_up, "{gap} ms on under {jump_time}");
         }
-    }
-
-    #[test]
-    fn moveup_jumps_standing() {
-        let mut i = synced(10);
-        i.key(Action::MoveUp, true);
-        assert_eq!(i.build(100, &held(10)).up, 127);
-        i.key(Action::MoveUp, false);
-        assert_eq!(i.build(108, &held(10)).up, 0);
     }
 
     /// CoDMP.exe 0x40b600, through the binds: the edges ahead of each cmd (`|` between two) and the
@@ -2220,14 +2174,6 @@ mod tests {
                 assert_ne!(i.raw_angles[0], 0, "{bad} at {frame_ms} ms");
             }
         }
-    }
-
-    #[test]
-    fn mouse_turns_raw_angles() {
-        let mut i = PlayInput::default();
-        i.mouse(MouseLook::default().degrees(100.0, 0.0, 1.0, false));
-        let yaw = i.build(100, &held(10)).angles[1];
-        assert_ne!(yaw, 0);
     }
 
     /// The mouse's own angles stay, so the view returns as the kick centres.
@@ -2396,15 +2342,6 @@ mod tests {
     }
 
     #[test]
-    fn prone_sets_the_wire_bit_directly() {
-        let mut i = synced(10);
-        i.key(Action::Prone, true);
-        let c = i.build(100, &held(10));
-        assert_ne!(c.wbuttons & msg::WBUTTON_PRONE, 0);
-        assert_eq!(c.up, -127);
-    }
-
-    #[test]
     fn cl_run_zero_aims_while_the_ads_key_is_up() {
         let mut i = PlayInput::default();
         assert_eq!(i.build(100, &held(10)).buttons & msg::BUTTON_ADS, 0);
@@ -2438,28 +2375,17 @@ mod tests {
             msg::BUTTON_ADS | msg::BUTTON_MELEE | msg::BUTTON_USE
         );
         assert_eq!(c.wbuttons, msg::WBUTTON_RELOAD | msg::WBUTTON_LEAN_RIGHT);
-    }
 
-    #[test]
-    fn opposite_axes_cancel() {
-        let mut i = PlayInput::default();
+        i.key(Action::MoveUp, true);
+        assert_eq!(i.build(116, &held(10)).up, 127, "moveup jumps standing");
+        i.key(Action::MoveUp, false);
+        assert_eq!(i.build(124, &held(10)).up, 0);
+
         i.key(Action::Forward, true);
         i.key(Action::Back, true);
         i.key(Action::Left, true);
-        let c = i.build(100, &held(10));
-        assert_eq!(c.forward, 0);
-        assert_eq!(c.right, -127);
-    }
-
-    #[test]
-    fn next_and_prev_weapon_walk_nonzero_slots_wrapping() {
-        // slot 1 holds 10 (in hand), slot 3 holds 3, slot 4 holds 6.
-        let mut i = synced(10);
-        i.key(Action::NextWeapon, true);
-        assert_eq!(i.build(100, &held(10)).weapon, 3);
-        let mut i = synced(10);
-        i.key(Action::PrevWeapon, true);
-        assert_eq!(i.build(100, &held(10)).weapon, 6);
+        let c = i.build(132, &held(10));
+        assert_eq!((c.forward, c.right), (0, -127), "opposite axes cancel");
     }
 
     /// A crouch then a stand inside one round trip: the crouch's echo arrives while the stand is

@@ -217,22 +217,6 @@ mod tests {
         assert_eq!(shell.cvar("scr_x"), Some("1"));
     }
 
-    #[test]
-    fn v_sets_the_console_cvar() {
-        let mut c = ClientCvars::default();
-        let mut shell = Shell::new();
-        assert_eq!(
-            c.on_server_command(&toks("v scr_showweapontab 1"), &mut shell),
-            Some(vec![])
-        );
-        assert_eq!(c.on_server_command(&toks("t 0"), &mut shell), None);
-        assert_eq!(shell.cvar("SCR_SHOWWEAPONTAB"), Some("1"));
-        assert_eq!(
-            c.get("SCR_SHOWWEAPONTAB", &[], &shell).as_deref(),
-            Some("1")
-        );
-    }
-
     /// An archived one asks for a save, as `cvar_modifiedFlags` does.
     #[test]
     fn v_reaches_the_cvars_the_client_reads() {
@@ -244,6 +228,9 @@ mod tests {
         assert_eq!(shell.cvar("cg_chatheight"), Some("2"));
         c.on_server_command(&toks("v cg_teamChatsOnly 1"), &mut shell);
         assert_eq!(shell.cvar("cg_teamChatsOnly"), Some("1"));
+        // Another letter is not this reader's, and a name is read in any case.
+        assert_eq!(c.on_server_command(&toks("t 0"), &mut shell), None);
+        assert_eq!(c.get("CG_TEAMCHATSONLY", &[], &shell).as_deref(), Some("1"));
         // Forced: a read-only cvar takes it too.
         c.on_server_command(&toks("v vc_vanilla 1"), &mut shell);
         assert_eq!(shell.cvar("vc_vanilla"), Some("1"));

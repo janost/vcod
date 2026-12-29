@@ -82,7 +82,6 @@ impl App {
             mut muzzle_poses,
             mut brass,
             shot_fallbacks,
-            weapon_flash,
             entity_pos,
             entity_angles,
             vehicle_angles,
@@ -96,7 +95,7 @@ impl App {
             intermission_roll,
             death,
         } = cx.pose(
-            prof, r, net, cam, input, world, scene, clock, drawn_pos, seat_frac, viewer,
+            prof, r, net, cam, input, world, weapons, scene, clock, drawn_pos, seat_frac, viewer,
         );
 
         let (seat_now, predicted, view_ps, evs) = cx.predict(
@@ -276,7 +275,6 @@ impl App {
             &muzzles,
             &brass,
             &shot_fallbacks,
-            &weapon_flash,
             &entity_pos,
             &predicted,
             evs,
@@ -455,7 +453,6 @@ struct Posed {
     muzzle_poses: HashMap<u32, fx::sim::TagPose>,
     brass: HashMap<u32, (Vec3, Vec3)>,
     shot_fallbacks: HashMap<u32, Vec3>,
-    weapon_flash: HashMap<i32, String>,
     entity_pos: HashMap<u32, Vec3>,
     entity_angles: HashMap<u32, Vec3>,
     vehicle_angles: HashMap<u32, [f32; 3]>,
@@ -492,6 +489,7 @@ struct LiveCx<'a> {
 
 impl LiveCx<'_> {
     /// Poses the drawn pair's entities and puts the camera on it.
+    #[expect(clippy::too_many_arguments)]
     fn pose(
         &mut self,
         prof: &mut frame_prof::Span,
@@ -500,6 +498,7 @@ impl LiveCx<'_> {
         cam: &mut FlyCamera,
         input: &mut Box<play::input::PlayInput>,
         world: &mut collision::CollisionWorld,
+        weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
         clock: &mut play::clock::ServerClock,
         drawn_pos: &mut HashMap<u32, Vec3>,
@@ -524,7 +523,6 @@ impl LiveCx<'_> {
         let mut brass: HashMap<u32, (Vec3, Vec3)> = HashMap::new();
         // Bodies with no muzzle tag, where their tracers start.
         let mut shot_fallbacks: HashMap<u32, Vec3> = HashMap::new();
-        let mut weapon_flash: HashMap<i32, String> = HashMap::new();
         let mut entity_pos: HashMap<u32, Vec3> = HashMap::new();
         let mut entity_angles: HashMap<u32, Vec3> = HashMap::new();
         let mut vehicle_angles: HashMap<u32, [f32; 3]> = HashMap::new();
@@ -603,6 +601,7 @@ impl LiveCx<'_> {
                     .raw(),
                 if seat_body { -1 } else { skip_num },
                 net.configstrings(),
+                weapons,
                 self.fs,
                 Some(MoveWorld::new(world, &bodies, u32::MAX)),
                 r,
@@ -615,7 +614,6 @@ impl LiveCx<'_> {
             muzzle_poses = built.muzzle_poses;
             shot_fallbacks = built.shot_fallbacks;
             brass = built.brass;
-            weapon_flash = built.weapon_flash;
             entity_pos = built.entity_pos;
             entity_angles = built.entity_angles;
             vehicle_angles = built.vehicle_angles;
@@ -657,7 +655,6 @@ impl LiveCx<'_> {
             muzzle_poses,
             brass,
             shot_fallbacks,
-            weapon_flash,
             entity_pos,
             entity_angles,
             vehicle_angles,
@@ -1431,7 +1428,6 @@ impl LiveCx<'_> {
         muzzles: &HashMap<u32, (Vec3, Vec3)>,
         brass: &HashMap<u32, (Vec3, Vec3)>,
         shot_fallbacks: &HashMap<u32, Vec3>,
-        weapon_flash: &HashMap<i32, String>,
         entity_pos: &HashMap<u32, Vec3>,
         predicted: &Option<play::predict::PredictedView>,
         evs: Vec<net::events::GameEvent>,
@@ -1473,7 +1469,6 @@ impl LiveCx<'_> {
                 blood,
                 muzzles,
                 shot_fallbacks,
-                weapon_flash,
                 view_flash: vm.is_some().then_some(weapons.as_slice()),
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
@@ -1540,9 +1535,7 @@ impl LiveCx<'_> {
                 if let Some(round) = fx::registry::client_round(&ev, &ctx)
                     && let Some(pose) = scene.tag_pose(self.fs, round.entity, round.tag)
                 {
-                    let def = usize::try_from(round.weapon)
-                        .ok()
-                        .and_then(|w| weapons.get(w)?.as_ref());
+                    let def = fx::registry::weapon_at(weapons, round.weapon);
                     match self.client_bullets.fire(
                         time.to_bits(),
                         &round,
@@ -1610,7 +1603,7 @@ impl LiveCx<'_> {
                 self.audio.on_game_event(
                     self.fs,
                     &ev,
-                    net.configstrings(),
+                    (net.configstrings(), weapons),
                     muzzles,
                     ctx.shot_fallbacks,
                 );
@@ -1767,11 +1760,8 @@ impl LiveCx<'_> {
                 .collect();
             self.audio
                 .set_loop_sounds(self.fs, net.configstrings(), &loops);
-            self.audio.set_projectile_sounds(
-                self.fs,
-                net.configstrings(),
-                &audio::missile_sounds(p, newest),
-            );
+            self.audio
+                .set_projectile_sounds(self.fs, weapons, &audio::missile_sounds(p, newest));
         }
 
         // UO's sound blend entities, every frame
@@ -1800,7 +1790,7 @@ impl LiveCx<'_> {
 
         // After the drain, so new voices get this frame's positions.
         self.audio
-            .step_fire_loops(self.fs, dt * 1000.0, entity_pos, muzzles);
+            .step_fire_loops(self.fs, weapons, dt * 1000.0, entity_pos, muzzles);
         self.audio.step(entity_pos, entity_angles, Some(&*world));
 
         prof.next(frame_prof::Stage::Pose);
