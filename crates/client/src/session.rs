@@ -380,6 +380,16 @@ impl Session {
         }
     }
 
+    /// The seconds a played demo's drawn frame stands at, which a freeze holds; `None` for any
+    /// other session.
+    pub(crate) fn demo_time(&self) -> Option<f64> {
+        let ms = match self {
+            Session::Cod4(c) => c.render_time,
+            _ => self.frame_time()?,
+        };
+        self.playing_demo().then(|| f64::from(ms) / 1000.0)
+    }
+
     pub(crate) fn playing_demo(&self) -> bool {
         match self {
             Session::Cod4(c) => c.session.is_demo(),
@@ -428,6 +438,16 @@ impl Session {
             Session::Cod4(c) => c.set_scores(false),
             Session::Cod2(c) => c.hud.scoreboard.hide(),
             Session::Cod1 | Session::Cod4Menu(_) => {}
+        }
+    }
+
+    /// What a CoD4 server put on `key`; nothing while a menu's field is typed in.
+    pub(crate) fn server_key(&self, key: &str) -> Option<Effect> {
+        match self {
+            Session::Cod4(c) if !c.session.menus.editing() => {
+                c.session.menus.server_keys.press(key)
+            }
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4(_) | Session::Cod4Menu(_) => None,
         }
     }
 

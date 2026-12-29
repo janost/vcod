@@ -106,7 +106,13 @@ models, nearly all of them foliage cards in front of the eye.
   vertices, the second wound and lit inwards (`USAirborneHelmet`: 97 of its 194 triangles). Drawn
   two-sided, the inner shell lands last on equal depth and the helmet is lit
   from behind, near black. VERIFIED (the paks; retail's shot of a US helmet
-  in mp_carentan). The view model still draws both sides.
+  in mp_carentan).
+- The view model culls the same way. Drawn two-sided, the Thompson shows the
+  open end of its left sleeve as a beige flap at the bottom of the screen,
+  standing and prone. VERIFIED (retail's first-person shots of 1.1, 1.5 and
+  UO, which show the ground there). UO's bazooka has a disc in its sight that
+  faces away from the eye: two-sided, it blacks the sight out. VERIFIED (a
+  retail demo with the sights up, 50 ms a frame).
 
 ### The alpha test where nothing is cut
 

@@ -7,11 +7,6 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::NetEvent;
 use vcod_common::net::event_ids::{
     EV_GRENADE_BOUNCE, EV_UO_PROJECTILE_EXPLODE, EV_UO_PROJECTILE_EXPLODE_NOMARKS,
 };
@@ -136,15 +131,6 @@ fn is_held(ev: &GameEvent) -> bool {
     is_explode(ev) || ev.event == EV_GRENADE_BOUNCE
 }
 
-/// The buttons of a `f "PROBE_IN ..."` command.
-fn direct_input(tokens: &[String]) -> Option<u8> {
-    if tokens.first().map(String::as_str) != Some("f") {
-        return None;
-    }
-    let mut t = tokens.get(1)?.strip_prefix("PROBE_IN ")?.split_whitespace();
-    t.next()?.parse().ok()
-}
-
 /// Ours: the log and every explode the shooter's snapshots carried.
 fn ours(c: &Case) -> Option<(Vec<String>, Explodes)> {
     let _ = env_logger::builder().is_test(true).try_init();
@@ -165,54 +151,23 @@ fn ours(c: &Case) -> Option<(Vec<String>, Explodes)> {
         sv.test_seed_rng(seed);
     }
     common::run_alone(&mut sv, &mut now, c.join_ms);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "thompson_mp");
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
+    let mut l = common::Lobby::new(sv, now);
+    let rider = l.add("allies", "thompson_mp");
+    let times = common::Cmds::parse(c.fixture, "").times();
+    l.peers[rider].hold = common::ProbeHold {
         aim: true,
+        framed: !times.is_empty(),
+        times,
+        ran: common::Cmds::parse(c.fixture, "").ran(),
         ..Default::default()
     };
-    hold.times = common::Cmds::parse(c.fixture, "").times();
-    hold.ran = common::Cmds::parse(c.fixture, "").ran();
-    hold.framed = !hold.times.is_empty();
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
     let mut tracker = EventTracker::new();
     let mut explodes = Vec::new();
     let mut seen_time = 0;
-    for _ in 0..4000 {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += frame;
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            if let Some(w) = selected {
-                for c in &mut cmds {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&vcod_common::net::msg::UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                if tokens.first().map(String::as_str) == Some("a") {
-                    selected = tokens.get(1).and_then(|w| w.parse().ok());
-                }
-                if let Some(b) = direct_input(&tokens) {
-                    buttons = b;
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
+    l.run_until_done(4000, |l| {
+        l.peers[rider].send_probe();
+        l.step(None);
+        if let Some(s) = l.peers[rider].cl.snapshots().newest()
             && s.server_time.raw() != seen_time
         {
             seen_time = s.server_time.raw();
@@ -222,8 +177,8 @@ fn ours(c: &Case) -> Option<(Vec<String>, Explodes)> {
                 }
             }
         }
-    }
-    Some((sv.script_log().to_vec(), explodes))
+    });
+    Some((l.sv.script_log().to_vec(), explodes))
 }
 
 /// The retail capture's explodes in 1.1's numbering.
@@ -244,15 +199,6 @@ fn retail_explodes(tag: &str) -> Explodes {
         }
     }
     out
-}
-
-fn vec3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().unwrap())
-        .collect();
-    [v[0], v[1], v[2]]
 }
 
 /// The `PROBE fire` times, by shot.
@@ -289,8 +235,8 @@ fn notifies(log: &[String]) -> Vec<Notify> {
                 since_fire(&fires, h[0].parse().unwrap()),
                 h[1].parse().unwrap(),
                 h[2].to_string(),
-                vec3(point),
-                vec3(dir),
+                common::vec3(point),
+                common::vec3(dir),
                 t[0].parse().unwrap(),
                 t[2].parse().unwrap(),
             )

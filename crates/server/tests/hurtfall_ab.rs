@@ -7,11 +7,10 @@
 use crate::common;
 use vcod_common::fguard;
 
-use common::{ADDR, ClientEnd, FRAME_MS, Join, Queues, holding, step_at};
-use std::cell::RefCell;
+use common::{FRAME_MS, holding};
 use std::rc::Rc;
 use std::time::Duration;
-use vcod_common::net::{NetClient, NetEvent};
+use vcod_common::net::NetEvent;
 use vcod_common::pk3::Pk3Fs;
 
 const MAP: &str = "mp_carentan";
@@ -60,7 +59,7 @@ fn run_once(
         ..common::Boot::new(MAP, name)
     }
     .start(fs);
-    let mut hold = common::ProbeHold {
+    let hold = common::ProbeHold {
         base: Some([0.0; 3]),
         framed: true,
         times: common::Cmds::parse(text, "").times(),
@@ -73,43 +72,45 @@ fn run_once(
         sv.tick(now);
         sv.take_outgoing();
     }
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl = NetClient::start_with_qport(ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("allies", "m1carbine_mp");
+    let mut l = common::Lobby::new(sv, now);
+    let c = l.add("allies", "m1carbine_mp");
+    l.peers[c].hold = hold;
     let mut joined = false;
     for _ in 0..3000 {
-        now += Duration::from_millis(FRAME_MS as u64);
+        if l.done() {
+            break;
+        }
+        l.now += Duration::from_millis(FRAME_MS as u64);
+        let peer = &mut l.peers[c];
         // Playing or dead (`pm_type` 6): the corpse falls on the cmds too.
-        let live = cl
+        let live = peer
+            .cl
             .snapshots()
             .newest()
             .is_some_and(|s| matches!(s.ps.field_i32(p, "pm_type"), 0 | 1 | 6));
         if live {
-            let cmds = hold.cmds(&cl, 0);
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&holding(&cl)) {
-            hold.last = c.server_time;
+            let cmds = peer.hold.cmds(&peer.cl, 0);
+            peer.cl.send_cmds(&cmds);
+        } else if let Some(c) = peer.cl.send_frame(&holding(&peer.cl)) {
+            peer.hold.last = c.server_time;
         }
-        for e in step_at(&mut sv, ADDR, &q, &mut cl, now) {
-            match e {
-                NetEvent::ServerCommand(tokens) => join.on_server_command(&tokens, &mut cl, now),
-                NetEvent::Dropped(r) => panic!("dropped: {r}"),
-                _ => {}
+        for e in l.step(None).remove(c) {
+            if let NetEvent::Dropped(r) = e {
+                panic!("dropped: {r}");
             }
         }
-        if let Some(s) = cl.snapshots().newest() {
-            if !joined && s.server_time.raw() != first {
+        if let Some(s) = l.peers[c].cl.snapshots().newest()
+            && !joined
+        {
+            if s.server_time.raw() != first {
                 return Err(late_ms + i64::from(s.server_time.raw() - first));
             }
             joined = true;
         }
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
     }
     Ok(Ours {
-        log: sv.script_log().to_vec(),
-        aborts: sv.script_aborts(),
+        log: l.sv.script_log().to_vec(),
+        aborts: l.sv.script_aborts(),
     })
 }
 

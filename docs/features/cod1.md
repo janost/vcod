@@ -454,7 +454,7 @@ Server:
   `animhasnotetrack`, `enablegrenadebounce`, `getangledelta`, `getanimlength`,
   `getbrushmodelcenter`, `getfractionmaxammo`, `getfractionstartammo`,
   `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
-  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`, `reset`,
+  `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
   `setwinningteam`, `unlockdoor`.
   The server's log warns about each one a map's scripts call; a script

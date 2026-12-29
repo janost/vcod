@@ -122,22 +122,6 @@ fn f_time(line: &str) -> Option<i32> {
     rest.split_whitespace().next()?.parse().ok()
 }
 
-/// Every `(x, y, z)` in a line.
-fn vectors(line: &str) -> Vec<[f32; 3]> {
-    line.split('(')
-        .skip(1)
-        .filter_map(|s| {
-            let v: Vec<f32> = s
-                .split(')')
-                .next()?
-                .split(',')
-                .filter_map(|t| t.trim().parse().ok())
-                .collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        })
-        .collect()
-}
-
 /// The `PROBE ent` lines without their vectors, and the vectors, by tag.
 fn ents(lines: &[&str]) -> BTreeMap<String, (String, Vec<[f32; 3]>)> {
     lines
@@ -146,7 +130,7 @@ fn ents(lines: &[&str]) -> BTreeMap<String, (String, Vec<[f32; 3]>)> {
             let rest = &l[l.find("PROBE ent ")? + 10..];
             let words: String = rest.split(" (").next()?.to_string();
             let tag = words.split_whitespace().next()?.to_string();
-            Some((tag, (words, vectors(rest))))
+            Some((tag, (words, common::vectors(rest))))
         })
         .collect()
 }
@@ -155,7 +139,7 @@ fn ents(lines: &[&str]) -> BTreeMap<String, (String, Vec<[f32; 3]>)> {
 fn frames(lines: &[&str]) -> BTreeMap<i32, Vec<[f32; 3]>> {
     lines
         .iter()
-        .filter_map(|l| Some((f_time(l)?, vectors(l))))
+        .filter_map(|l| Some((f_time(l)?, common::vectors(l))))
         .collect()
 }
 

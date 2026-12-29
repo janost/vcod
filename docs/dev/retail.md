@@ -240,6 +240,15 @@ host:
   and starts the client with `+set fs_game mods/vcodprobe`; the listen
   server runs it on `+devmap`. Under `fs_game` the console log and
   `games_mp.log` land in the mod's directory.
+- `DEMOS=<file>...` copies demos into the same mod folder, because 1.7 opens
+  no loose file under `main/` (`cod4-demos.md` 11).
+- A profile whose `sys_configSum` or `com_recommendedSet` is not this run's
+  brings up "Set Optimal Settings?" in a box and waits. Delete
+  `root/players/profiles/<profile>/config_mp.cfg` before a run that must not
+  stop there. A fresh profile takes `configure_mp.csv`'s settings, 1024x768
+  and four samples among them, and the command line's sets come after those.
+- `DVARS_OFF=<address>...` clears bool dvars in the client's memory, for a
+  cheat dvar in a demo, which turns no cheats on.
 
 The three gdb drivers below run the client's own player or script from the
 first frame in the game. Each one's header has the command and its variables.
@@ -356,7 +365,7 @@ first frame is up in about 10 s.
 
 ### Retail screenshot diffs
 
-`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2] [fp] [spot]...` holds one demo frame
+`tools/retail_shot_diff.sh [1.1|1.5|uo|cod2|cod4] [fp] [spot]...` holds one demo frame
 in the build's client and in vcod for each spot, and diffs the two TGAs
 with `tools/shot_diff.py`. Both clients read the paks and the demo from
 run.sh's game root, so the view is the same to the pixel. No spot named
@@ -367,13 +376,14 @@ COD_DIR=<1.1 install> tools/retail_shot_diff.sh
 COD_DIR=<1.1 install> tools/retail_shot_diff.sh carentan_square harbor_water
 COD_DIR=<UO paks> COD_EXE_DIR=<UO install> tools/retail_shot_diff.sh uo
 COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2
+COD4_DIR=<CoD4 install> tools/retail_shot_diff.sh cod4
 COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 ```
 
 - It prints a line a spot: the verdict, the share of blocks off, the mean
   colour of retail (A) and vcod (B). `tmp/shot_diff/<build>/<spot>/` gets
   both TGAs, `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
-  takes about 40 s.
+  takes about 40 s, on CoD4 about 90 s.
 - `shot_diff.py`'s verdict is over 16-pixel blocks of mean luma: more than
   5% of blocks off by more than 6 steps fails. In `diff.png` red is where
   vcod is brighter, blue where it is darker.
@@ -383,8 +393,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   clock. Its effects run on.
 - vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
 - The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
-  README has the eye and the recipe of each (CoD2's in
-  `crates/cod2/tests/fixtures/`), and `carentan_trees`, the fixture
+  README has the eye and the recipe of each (CoD2's and CoD4's in
+  `crates/cod2/tests/fixtures/` and `crates/cod4/tests/fixtures/`), and `carentan_trees`, the fixture
   `demo.dm_1`. An own demo goes in by its path. Each is
   the retail server's view of a spectator that `client-probes/probe_shotspot`
   holds. (`+devmap` with `setviewpos` stops at the team menu, which covers
@@ -392,7 +402,7 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
 - `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
-  hands, sights, scope, prone, low health. The whole HUD is compared.
+  hands, sights, scope, prone, low health. The whole HUD is compared. CoD4 has none yet.
 - UO's client picks `r_picmip 1` on its first start under Wine and draws near
   textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
@@ -401,8 +411,12 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
   run.sh links the paks named `pak*`, so `COD_DIR` can be a folder of links
   with it.
-- On CoD2 every edge differs by a thin line: vcod's picture lies about half
-  a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
+- CoD4's shots are without the effects and the HUD: the effects start at random,
+  so two runs of retail differ in them, and with them off the two are equal to
+  the pixel. The script clears `fx_draw` and `cg_draw2D` in the client's memory
+  and sets `VCOD_SCENE_ONLY`. So rain, snow, smoke and fire are not compared.
+- On CoD2 and CoD4 every edge differs by a thin line: vcod's picture lies about
+  half a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
 - What a frozen first frame cannot show: anything that fades or moves with
   the time (the sun's flare, effects, sounds). For effects play a whole

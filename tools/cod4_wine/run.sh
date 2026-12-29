@@ -28,7 +28,11 @@
 #   GDB_PY         a gdb python script attached to the client once it starts
 #                  (tools/re/cod4_*_gdb.py); its end, or the client's exit, ends
 #                  the run early
-#   UNTIL          ERE: end the run once the console log has a matching line
+#   UNTIL          ERE: end the run once the console log has a matching line,
+#                  SETTLE seconds later (default 0)
+#   DVARS_OFF      cod4: addresses that hold a bool dvar's pointer, each cleared
+#                  in the client's memory once UNTIL's line is in, for a cheat
+#                  dvar in a demo (which turns no cheats on)
 #   SHOTS          1: screenshot each window just before teardown into run/
 #   PROFILE        the player profile (default vcod)
 #   PROBE_GSC      a probe gsc run as the listen server's war.gsc, packed into
@@ -163,7 +167,7 @@ if [[ $WINE_GAME == cod4 ]]; then
 	done
 	echo -n "$PROFILE" > "$R/players/profiles/active.txt"
 	P=$R/players/profiles/$PROFILE/config_mp.cfg
-	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "800x600"\nseta ragdoll_enable "1"\nseta cl_punkbuster "0"\n' > "$P"
+	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "800x600"\nseta ragdoll_enable "1"\nseta cl_punkbuster "0"\nseta com_introPlayed "1"\n' > "$P"
 elif [[ $WINE_GAME == cod2 ]]; then
 	for f in "$SRC"/main/iw_*.iwd "$SRC"/main/localized_*.iwd; do
 		[[ -e $R/main/${f##*/} ]] || ln -s "$f" "$R/main/${f##*/}"
@@ -186,19 +190,23 @@ else
 	P=$R/$GAMEDIR/$CFG
 	[[ -f $P ]] || printf 'seta r_fullscreen "0"\nseta r_mode "4"\nseta name "vcod"\n' > "$P"
 fi
-for f in ${DEMOS:-}; do mkdir -p "$R/$GAMEDIR/demos"; cp "$f" "$R/$GAMEDIR/demos/"; done
-MOD=()
-if [[ -n ${PROBE_GSC:-} ]]; then
+MOD=() DEMODIR=$R/$GAMEDIR
+# 1.7 opens no loose file under main/: a demo plays from a mod's folder
+if [[ $WINE_GAME == cod4 && -n ${PROBE_GSC:-}${DEMOS:-} ]]; then
 	M=$R/mods/vcodprobe
 	rm -rf "$M"
+	mkdir -p "$M"
+	MOD=(+set fs_game mods/vcodprobe)
+	LOGDIR=$M DEMODIR=$M
+fi
+for f in ${DEMOS:-}; do mkdir -p "$DEMODIR/demos"; cp "$f" "$DEMODIR/demos/"; done
+if [[ -n ${PROBE_GSC:-} ]]; then
 	mkdir -p "$M/maps/mp/gametypes"
 	awk '/^main\(\)/ { m = 1 } /_callbacksetup::SetupCallbacks/ { next } m && /^\{/ { print "{ level.script = getDvar(\"mapname\");"; m = 0; next } { print }' \
 		"$PROBE_GSC" > "$M/maps/mp/gametypes/war.gsc" || exit 1
 	(cd "$M" && python3 -I -c 'import sys, zipfile; z = zipfile.ZipFile(sys.argv[1], "w"); z.write(sys.argv[2]); z.close()' \
 		z_vcodprobe.iwd maps/mp/gametypes/war.gsc) || exit 1
 	rm -r "$M/maps"
-	MOD=(+set fs_game mods/vcodprobe)
-	LOGDIR=$M
 fi
 rm -f "$R/$MARKER" "$LOGDIR/console_mp.log"
 
@@ -235,7 +243,18 @@ fi
 while ((SECONDS - T0 < SECS)); do
 	kill -0 "$WPID" 2> /dev/null || break
 	[[ -n $GPID ]] && ! kill -0 "$GPID" 2> /dev/null && break
-	[[ -n ${UNTIL:-} ]] && grep -qaE -- "$UNTIL" "$LOGDIR/console_mp.log" 2> /dev/null && break
+	if [[ -n ${UNTIL:-} ]] && grep -qaE -- "$UNTIL" "$LOGDIR/console_mp.log" 2> /dev/null; then
+		# a dvar's current value is at +0xc
+		[[ -n ${DVARS_OFF:-} ]] && python3 -I -c '
+import sys
+with open(f"/proc/{sys.argv[1]}/mem", "r+b", buffering=0) as mem:
+    for ptr in sys.argv[2:]:
+        mem.seek(int(ptr, 16))
+        mem.seek(int.from_bytes(mem.read(4), "little") + 0xC)
+        mem.write(b"\0")' "$GAME" $DVARS_OFF
+		sleep "${SETTLE:-0}"
+		break
+	fi
 	sleep 0.2
 done
 if [[ ${SHOTS:-0} == 1 ]]; then

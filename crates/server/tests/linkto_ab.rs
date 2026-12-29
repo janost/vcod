@@ -35,21 +35,6 @@ const TAG_ANGLE_TOL: f32 = 0.05;
 /// Below the logs' 0.01 step: a row's every print matches retail's.
 const PRINT_TOL: f32 = 0.005;
 
-/// `(x, y, z)` as retail's `logPrint` renders a vector.
-fn vectors(line: &str) -> Vec<[f32; 3]> {
-    line.split('(')
-        .skip(1)
-        .filter_map(|s| {
-            let inner = s.split(')').next()?;
-            let v: Vec<f32> = inner
-                .split(',')
-                .filter_map(|t| t.trim().parse().ok())
-                .collect();
-            (v.len() == 3).then(|| [v[0], v[1], v[2]])
-        })
-        .collect()
-}
-
 /// One sampled line: its kind (`f`, `g`, `h`, `m`) and its vectors, origins and
 /// angles alternating.
 type Row = (String, Vec<[f32; 3]>);
@@ -75,7 +60,7 @@ fn capture<'a>(lines: impl Iterator<Item = &'a str>) -> Capture {
                 out.rows
                     .entry(phase.to_string())
                     .or_default()
-                    .push((kind.to_string(), vectors(rest)));
+                    .push((kind.to_string(), common::vectors(rest)));
             }
             ["at", phase, t] => {
                 out.starts.insert(phase.to_string(), t.parse().unwrap());
@@ -228,7 +213,7 @@ fn linked_entities_follow_their_parents_like_retail() {
     // The link itself moves nothing: the pose after the call is the one
     // before it.
     let (r, o) = (&retail.once["linked"], &ours.once["linked"]);
-    if diff(&vectors(r), &vectors(o)) > TOL {
+    if diff(&common::vectors(r), &common::vectors(o)) > TOL {
         bad.push(format!("linked: retail {r} ours {o}"));
     }
     for (phase, rows) in &retail.rows {

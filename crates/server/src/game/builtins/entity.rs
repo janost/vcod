@@ -191,7 +191,7 @@ fn use_by(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
     let Some(&Value::Entity(user)) = args.first() else {
         return Err(ErrorKind::BadType("not an entity"));
     };
-    let trigger = cx.intern_folded("trigger");
+    let trigger = cx.intern_exact("trigger");
     cx.notify(Target::Entity(id), trigger, vec![Value::Entity(user)]);
     let now = host.level_time_ms;
     if let Some(life) = host.triggers.use_hurt(id, now) {
@@ -339,7 +339,7 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     let (moved, view_yaw, sim, touched) = spawn_think(host, slot, mode, origin, angles[1]);
     // The think's `ClientThink_real` ends in `ClientImpacts`, inside the
     // builtin.
-    let touch = cx.intern_folded("touch");
+    let touch = cx.intern_exact("touch");
     for (notified, other) in host.impacts(slot, &touched) {
         cx.notify(Target::Entity(notified), touch, vec![other]);
     }
@@ -610,7 +610,7 @@ pub fn delete(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> 
     if client && host.profile.delete_refuses_client {
         return Err(ErrorKind::Custom("Cannot delete a client entity".into()));
     }
-    let death = cx.intern_folded("death");
+    let death = cx.intern_exact("death");
     cx.notify(Target::Entity(id), death, vec![Value::Entity(id)]);
     unlink_and_free(host, id);
     Ok(Value::Undefined)
