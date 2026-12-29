@@ -87,6 +87,30 @@ impl HudQuad {
             texture: texture.into(),
         }
     }
+
+    /// The whole texture on `size` pixels about `centre`, turned `radians` clockwise.
+    pub fn turned(
+        centre: [f32; 2],
+        [w, h]: [f32; 2],
+        radians: f32,
+        rgba: [f32; 4],
+        texture: impl Into<Arc<str>>,
+    ) -> HudQuad {
+        let (sin, cos) = radians.sin_cos();
+        let corner = |[u, v]: [f32; 2]| {
+            let (dx, dy) = (u * 0.5 * w, v * 0.5 * h);
+            [
+                centre[0] + dx * cos - dy * sin,
+                centre[1] + dx * sin + dy * cos,
+            ]
+        };
+        HudQuad {
+            verts: [[-1.0, -1.0], [1.0, -1.0], [1.0, 1.0], [-1.0, 1.0]].map(corner),
+            uvs: HudQuad::UNIT_UVS,
+            rgba,
+            texture: texture.into(),
+        }
+    }
 }
 
 /// The HUD's angle in 0..360: the float remainder. pmove's

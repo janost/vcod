@@ -55,7 +55,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
+        if layout.shows(&env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };

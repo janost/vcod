@@ -1,10 +1,11 @@
 //! The quads over the world view.
 
 use vcod_cod4::hud::{self as h, HudElem};
+use vcod_cod4::scriptmenu::Layout;
 
 use super::assets::Loaded;
 use super::compass::ENTITYNUM_NONE;
-use super::weapon_info::{LOW_HEALTH_MENU, OD_LOW_HEALTH};
+use super::weapon_info::OD_LOW_HEALTH;
 use super::{Cod4Hud, PM_SPECTATOR, image_of, in_killcam, quad};
 use crate::cod2_world_hud::{CONSTANT_SCALE, Signs, Size, WorldView};
 use crate::console::shell::Shell;
@@ -20,14 +21,11 @@ pub(super) const NIGHT_VISION_OVERLAY: &str = "nightvision_overlay_goggles";
 impl Cod4Hud {
     /// 0 before the zones load or for no weapon.
     pub(crate) fn enemy_crosshair_range(&self, s: &Cod4Session, weapon: u32) -> f32 {
-        let (Some(Some(l)), Some(gs)) = (&self.loaded, s.gamestate()) else {
+        let (Some(l), Some(gs)) = (&self.loaded, s.gamestate()) else {
             return 0.0;
         };
         let list = crate::play::cod4::weapon_list(gs);
-        (weapon as usize)
-            .checked_sub(1)
-            .and_then(|i| list.get(i))
-            .and_then(|n| l.weapon_hud.get(n))
+        l.weapon(&list, weapon)
             .map_or(0.0, |d| d.reticle.enemy_range)
     }
 
@@ -42,7 +40,7 @@ impl Cod4Hud {
         now: i32,
         shell: &Shell,
     ) -> Vec<HudQuad> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return Vec::new();
         };
         if ps.pm_type >= PM_SPECTATOR {
@@ -52,12 +50,7 @@ impl Cod4Hud {
             return Vec::new();
         };
         let list = crate::play::cod4::weapon_list(gs);
-        let def_of = |w: u32| {
-            (w as usize)
-                .checked_sub(1)
-                .and_then(|i| list.get(i))
-                .and_then(|n| l.weapon_hud.get(n))
-        };
+        let def_of = |w: u32| l.weapon(&list, w);
         // `CG_PlayerTurretWeaponIdx`: the locked turret entity's weapon.
         let turret = s
             .client()
@@ -121,18 +114,17 @@ impl Cod4Hud {
         use crate::cod4_names::{Look, Relation, quads};
         use crate::play::cod4::{client_team, client_u32};
         let mut out = Vec::new();
-        let (Some(Some(l)), Some(snap), false) =
+        let (Some(l), Some(snap), false) =
             (&self.loaded, s.client().snapshots.last(), self.hidden(s))
         else {
             return out;
         };
         let sp = ScreenPlacement::cod4(eye.size[0], eye.size[1]);
         let font = l.fonts.pick(dv.font, 1.0, &sp);
-        let client = |n: u32| snap.clients.iter().find(|c| c.0[0] == n);
         let me = s.gamestate().map_or(u32::MAX, |g| g.client_num as u32);
-        let mine = client(me).map_or(0, client_team);
+        let mine = snap.client(me).map_or(0, client_team);
         for n in names {
-            let Some(c) = client(n.client) else {
+            let Some(c) = snap.client(n.client) else {
                 continue;
             };
             let text = client_name(c);
@@ -162,7 +154,7 @@ impl Cod4Hud {
         size: (f32, f32),
         disable_effects: bool,
     ) -> Option<HudQuad> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return None;
         };
         if matches!(ps.pm_type, PM_SPECTATOR | h::PM_INTERMISSION)
@@ -182,20 +174,16 @@ impl Cod4Hud {
     pub(super) fn draw_low_health(
         &self,
         l: &Loaded,
+        menu: &Layout,
         sp: &ScreenPlacement,
         now: i32,
         out: &mut Vec<HudQuad>,
     ) {
         let alpha = self.damage.overlay_alpha(now);
-        let Some(layout) = l
-            .script_menus
-            .get(LOW_HEALTH_MENU)
-            .and_then(|m| m.layout.as_ref())
-            .filter(|_| alpha != 0.0)
-        else {
+        if alpha == 0.0 {
             return;
-        };
-        for it in layout
+        }
+        for it in menu
             .items
             .iter()
             .filter(|it| it.owner_draw == OD_LOW_HEALTH)
@@ -235,12 +223,10 @@ impl Cod4Hud {
         let scoped = s.drawn_view.is_some_and(|ps| {
             let held = |l: &Loaded| {
                 let list = crate::play::cod4::weapon_list(s.gamestate()?);
-                let i = (ps.view_weapon() as usize).checked_sub(1)?;
-                let def = l.weapon_hud.get(list.get(i)?)?;
+                let def = l.weapon(&list, ps.view_weapon())?;
                 Some(crate::cod4_crosshair::overlay_up(&ps, def))
             };
-            let l = self.loaded.as_ref().and_then(|l| l.as_ref());
-            l.and_then(|l| held(l)) == Some(true)
+            self.loaded.as_deref().and_then(held) == Some(true)
         });
         let (parms, start, duration) = crate::play::cod4_shock::of_session(s);
         let flashed = crate::play::cod4_shock::flashbanged(parms.as_ref(), start, duration, now);
@@ -255,7 +241,7 @@ impl Cod4Hud {
         now: i32,
         yaw: f32,
     ) -> Vec<HudQuad> {
-        let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
+        let (Some(l), false) = (&self.loaded, self.hidden(s)) else {
             return Vec::new();
         };
         let Some(tex) = image_of(l, crate::cod4_damage::HIT_DIRECTION) else {
@@ -272,7 +258,7 @@ impl Cod4Hud {
     /// a `value` above 0 that height times 0.0043 of the screen.
     pub(crate) fn waypoints(&self, s: &Cod4Session, view: &WorldView, now: i32) -> Vec<FxQuad> {
         let mut out = Vec::new();
-        let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
+        let (Some(l), false) = (&self.loaded, self.hidden(s)) else {
             return out;
         };
         let Some(snap) = s.client().snapshots.last() else {
@@ -289,7 +275,7 @@ impl Cod4Hud {
             if rgba[3] <= 0.0 || e.material == 0 {
                 continue;
             }
-            let name = self.configstring(s, h::CS_MATERIALS + e.material as u16);
+            let name = s.configstring(h::CS_MATERIALS + e.material as u16);
             if !l.in_scene(&name) {
                 continue;
             }
@@ -322,7 +308,7 @@ impl Cod4Hud {
         let Some(snap) = s.client().snapshots.last() else {
             return Vec::new();
         };
-        let team = |n: u32| snap.clients.iter().find(|c| c.0[0] == n).map(client_team);
+        let team = |n: u32| snap.client(n).map(client_team);
         let viewed = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         let Some(viewer) = team(viewed) else {
             return Vec::new();
@@ -355,8 +341,8 @@ impl Cod4Hud {
         view: &WorldView,
     ) -> Vec<FxQuad> {
         let mut out = Vec::new();
-        if let Some(Some(l)) = &self.loaded {
-            let icon = |n: i32| self.configstring(s, h::CS_HEAD_ICONS + n as u16);
+        if let Some(l) = &self.loaded {
+            let icon = |n: i32| s.configstring(h::CS_HEAD_ICONS + n as u16);
             let mut put = |at: glam::Vec3, size: Size, m: &str| {
                 if l.in_scene(m) {
                     out.extend(view.scene_sprite(at, size, [1.0; 4], m));
@@ -380,7 +366,7 @@ impl Cod4Hud {
     ) -> Vec<HudQuad> {
         use crate::cod4_waypoints::{POINTER, dvar::PLAYER_OFFSET};
         let mut out = Vec::new();
-        let (Some(Some(l)), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
+        let (Some(l), Some(snap)) = (&self.loaded, s.client().snapshots.last()) else {
             return out;
         };
         let own = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
@@ -400,7 +386,7 @@ impl Cod4Hud {
             if rgba[3] <= 0.0 {
                 continue;
             }
-            let name = self.configstring(s, h::CS_MATERIALS + e.offscreen_material as u16);
+            let name = s.configstring(h::CS_MATERIALS + e.offscreen_material as u16);
             let Some(tex) = image_of(l, &name) else {
                 continue;
             };

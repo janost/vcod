@@ -505,13 +505,13 @@ fn cod4_live_a_kill_moves_the_team_scores_without_the_board() {
         let now = f.level;
         let scores = f.hud.menu_game(f.s, now).team_scores;
         let bars = f.hud.zone_menu_texts(f.s, "scorebars", f.shell, now);
-        let asked = f.hud.counts.scores;
+        let asked = f.hud.scores.is_some();
         (scores[1] == 10 || now > at + 3000).then_some((scores, bars, asked))
     }) else {
         return;
     };
     let (scores, bars, asked) = out.expect("the kill never happened");
-    assert_eq!(asked, 0, "a `score` reply came in: the gate needs none");
+    assert!(!asked, "a `score` reply came in: the gate needs none");
     assert_eq!(scores, [0, 10, 0, 0], "axis's kill never reached the bars");
     assert!(bars.iter().any(|t| t.trim() == "10"), "{bars:?}");
 }
@@ -540,8 +540,8 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             let snap = f.s.client().snapshots.last()?;
             let icon = vcod_cod4::hud::hud_elems(&snap.ps).into_iter().find(|e| {
                 e.kind == vcod_cod4::hud::kind::WAYPOINT
-                    && f.hud
-                        .configstring(f.s, vcod_cod4::hud::CS_MATERIALS + e.material as u16)
+                    && f.s
+                        .configstring(vcod_cod4::hud::CS_MATERIALS + e.material as u16)
                         == "headicon_dead"
             });
             if t > k + 3000 {

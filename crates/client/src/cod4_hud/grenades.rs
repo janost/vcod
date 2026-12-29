@@ -121,16 +121,12 @@ impl Cod4Hud {
         now: i32,
     ) -> Vec<HudGrenade> {
         use crate::play::cod4::{ET_MISSILE, position_at, weapon_list};
-        let (Some(Some(l)), Some(gs), Some(snap)) =
+        let (Some(l), Some(gs), Some(snap)) =
             (&self.loaded, s.gamestate(), s.client().snapshots.last())
         else {
             return Vec::new();
         };
         let names = weapon_list(gs);
-        let def_of = |weapon: u32| {
-            let name = names.get((weapon as usize).checked_sub(1)?)?;
-            l.weapon_hud.get(name)
-        };
         let hinted = (snap.ps.word(vcod_cod4::ps_word!("cursorHint")) >= FIRST_WEAPON_HINT)
             .then(|| snap.ps.word(vcod_cod4::ps_word!("cursorHintEntIndex")));
         let resting = |e: &EntityState| {
@@ -144,7 +140,7 @@ impl Cod4Hud {
             .iter()
             .filter(|e| e.etype() == ET_MISSILE)
             .filter_map(|e| {
-                let def = def_of(e.0[vcod_cod4::es_word!(ET_MISSILE, "weapon")])?;
+                let def = l.weapon(&names, e.0[vcod_cod4::es_word!(ET_MISSILE, "weapon")])?;
                 let frag = def.def.weap_type == WEAPTYPE_GRENADE
                     && FRAG_EXPLOSIONS.contains(&def.def.proj_explosion)
                     && def.def.timed_detonation;
@@ -181,17 +177,15 @@ impl Cod4Hud {
         size: (f32, f32),
         now: i32,
     ) -> Vec<HudQuad> {
-        let (Some(Some(l)), false) = (&self.loaded, self.hidden(s)) else {
+        let (Some(l), false) = (&self.loaded, self.hidden(s)) else {
             return Vec::new();
         };
         if ps.pm_type == PM_SPECTATOR || ps.other_flags & OF_FOLLOWING != 0 {
             return Vec::new();
         }
-        let held = s.gamestate().and_then(|gs| {
-            let names = crate::play::cod4::weapon_list(gs);
-            let name = names.get((ps.view_weapon() as usize).checked_sub(1)?)?;
-            l.weapon_hud.get(name)
-        });
+        let held = s
+            .gamestate()
+            .and_then(|gs| l.weapon(&crate::play::cod4::weapon_list(gs), ps.view_weapon()));
         if held.is_some_and(|def| crate::cod4_crosshair::overlay_up(ps, def)) {
             return Vec::new();
         }

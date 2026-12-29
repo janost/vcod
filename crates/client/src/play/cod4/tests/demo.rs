@@ -721,14 +721,14 @@ fn a_stall_loses_no_kill_line_and_no_hit() {
             let time = d.cg_time.unwrap_or(0);
             hud.update(&mut d, &fired, time, (1280.0, 960.0));
             end = now;
-            if hud.counts.kill_lines > 0 {
+            if hud.kill_lines() > 0 {
                 killed = killed.min(now);
             }
             if now > killed + 1700.0 {
                 break;
             }
         }
-        (end, hud.counts.kill_lines, hud.damage_kick())
+        (end, hud.kill_lines(), hud.damage_kick())
     };
     let steady = || (0..).map(|i| f64::from(i) * 16.0);
     let (end, lines, hit) = play(&mut steady());

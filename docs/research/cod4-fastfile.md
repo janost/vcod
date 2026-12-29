@@ -577,8 +577,11 @@ vcod refuses a zone past these bounds before it allocates anything: a
   (`cod4-handshake.md` 1).
 - An asset whose type and name a loaded zone already holds replaces it
   when the new zone's flags are at least the old one's
-  (`DB_OverrideAsset`: `new.flags >= old.flags`); otherwise it goes on the
-  old entry's override list and the old one stays. A type without a
+  (`DB_OverrideAsset`: `new.flags >= old.flags`, 0x489cbd); otherwise it
+  goes on the old entry's override list (0x489cc9..0x489d0a) and the old one
+  stays. The names match in any case (0x489b8f). The winner's whole struct
+  swaps places with the old one (0x489da0..0x489deb), so what points at the
+  asset reads the new one. VERIFIED (the instructions). A type without a
   default asset, rawfiles and map entities aside, fails the load with
   "Attempting to override asset". INFERRED (`DB_LinkXAssetEntry`). So the
   mod's assets win over every zone but a `_load`, the

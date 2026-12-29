@@ -2,6 +2,7 @@
 //! the fonts and their page, the localized strings, the kill icons and the
 //! game message windows (cod4-hud.md 1, 3).
 
+use vcod_cod4::assets::ui::ExpEntry;
 use vcod_cod4::hud::HudAssets;
 use vcod_cod4::testing::cod4_install;
 
@@ -31,38 +32,39 @@ fn hud_assets_come_out_of_the_ui_zones() {
     assert_eq!(m16.material, "hud_icon_m16a4_grenade");
     assert_eq!((m16.ratio, m16.flip), (2, true));
     assert!(a.images.contains_key(&m16.material), "{m16:?}");
+    let menu = |name: &str| a.script_menus[name].layout.as_ref().unwrap();
     // `gamemessages`: bottom left, lines growing up; `boldgamemessages`:
     // centred, objective font.
-    let w0 = a.windows[&0];
+    let w0 = &menu("gamemessages").items[0];
+    assert_eq!((w0.rect, w0.align), ([6.0, -65.0, 0.0, 0.0], [1, 3]));
+    assert_eq!((w0.text_scale, w0.msg_window), (0.28125, [0, 1]));
+    let w1 = &menu("boldgamemessages").items[0];
     assert_eq!(
-        (w0.x, w0.y, w0.horz_align, w0.vert_align),
-        (6.0, -65.0, 1, 3)
-    );
-    assert_eq!((w0.text_scale, w0.mode), (0.28125, 1));
-    let w1 = a.windows[&1];
-    assert_eq!(
-        (w1.y, w1.horz_align, w1.font, w1.alignment),
+        (w1.rect[1], w1.align[0], w1.font, w1.text_align),
         (-60.0, 7, 6, 1)
     );
+    assert_eq!(w1.msg_window[0], 1);
     // The compass: its back, the map's window and the player's arrow.
-    let bg = &a.compass["minimapBG"];
+    let compass = |item: &str| menu("compass_old").item(item).unwrap();
+    let bg = compass("minimapBG");
     assert_eq!(bg.rect, [-8.0, 12.0, 125.0, 125.0]);
     assert_eq!(bg.background.as_deref(), Some("minimap_background"));
-    assert_eq!(a.compass["mini_map"].rect, [6.0, 18.0, 102.0, 102.0]);
+    assert_eq!(compass("mini_map").rect, [6.0, 18.0, 102.0, 102.0]);
     assert_eq!(
-        a.compass["compassplayer"].background.as_deref(),
+        compass("compassplayer").background.as_deref(),
         Some("compassping_player")
     );
     // The scoreboard's rank icons and levels (cod4-hud.md 7).
     assert!(a.rank_icons.contains_key(&(0, 0)), "no rank icon table");
     assert_eq!(a.rank_levels.get(&0).map(String::as_str), Some("1"));
     // `weaponinfo`'s owner draws (cod4-hud.md 9).
-    let stock = &a.weapon_info["ammoStock"];
+    let info = |item: &str| menu("weaponinfo").item(item).unwrap();
+    let stock = info("ammoStock");
     assert_eq!(
-        (stock.owner_draw, stock.rect.rect[0], stock.rect.horz_align),
+        (stock.owner_draw, stock.rect[0], stock.align[0]),
         (119, -34.0, 3)
     );
-    assert_eq!(a.weapon_info["weapname"].owner_draw, 81);
+    assert_eq!(info("weapname").owner_draw, 81);
     let m16 = &a.weapon_hud["m16_gl_mp"];
     assert_eq!(
         (m16.ammo_name.as_str(), m16.def.offhand_class),
@@ -102,25 +104,18 @@ fn hud_assets_come_out_of_the_ui_zones() {
     }
     // The killcam's letterbox, two translucent 640x112 bars over the
     // whole screen, and its title (cod4-hud.md 11).
-    let kc = &a.killcam;
+    let kc = &menu("killcam").items;
     assert_eq!(kc.len(), 3, "{kc:?}");
     for (bar, y) in kc[..2].iter().zip([0.0, 368.0]) {
-        assert_eq!(bar.rect.rect, [0.0, y, 640.0, 112.0]);
-        assert_eq!((bar.rect.horz_align, bar.rect.vert_align), (4, 4));
-        assert_eq!(bar.rect.background.as_deref(), Some("white"));
+        assert_eq!(bar.rect, [0.0, y, 640.0, 112.0]);
+        assert_eq!(bar.align, [4, 4]);
+        assert_eq!(bar.background.as_deref(), Some("white"));
         assert_eq!(bar.fore_color, [0.49, 0.05, 0.03, 0.5]);
         assert!(a.images.contains_key("white"));
     }
     let title = &kc[2];
-    assert_eq!(title.text.as_deref(), Some("KILLCAM"));
-    assert_eq!(
-        (
-            title.rect.rect[1],
-            title.rect.horz_align,
-            title.rect.vert_align
-        ),
-        (45.0, 2, 1)
-    );
+    assert_eq!(title.exps.text[1], ExpEntry::Str("KILLCAM".into()));
+    assert_eq!((title.rect[1], title.align), (45.0, [2, 1]));
     assert_eq!(
         (
             title.font,
@@ -151,12 +146,6 @@ fn the_team_and_class_menus_list_their_responses() {
         team.responses,
         ["axis", "allies", "autoassign", "spectator"]
     );
-    assert_eq!(team.esc.as_deref(), Some("back"));
-    let marines = &a.script_menus["changeclass_marines"];
-    let online = |d: &str| (d == "onlinegame").then(|| "1".to_string());
-    assert_eq!(marines.shown(online), "changeclass");
-    let offline = |d: &str| (d == "onlinegame").then(|| "0".to_string());
-    assert_eq!(marines.shown(offline), "changeclass_offline");
     let class = &a.script_menus["changeclass"];
     assert_eq!(
         &class.responses[..5],

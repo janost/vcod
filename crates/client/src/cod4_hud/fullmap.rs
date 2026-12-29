@@ -3,7 +3,7 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::text::text;
+use super::text::line;
 use super::*;
 use crate::cod4_radar::map_sweep;
 use vcod_cod4::menuexp;
@@ -71,17 +71,11 @@ impl Cod4Hud {
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
-        let Some(layout) = l
-            .script_menus
-            .get(FULLSCREEN_MENU)
-            .and_then(|m| m.layout.as_ref())
-        else {
+        let Some(layout) = l.layout(FULLSCREEN_MENU) else {
             return;
         };
         for it in &layout.items {
-            if it.dynamic_flags & vcod_cod4::scriptmenu::WINDOW_VISIBLE == 0
-                || !(it.exps.visible.is_empty() || menuexp::truth(&it.exps.visible, env))
-            {
+            if !it.visible(env) {
                 continue;
             }
             if it.owner_draw != 0 {
@@ -93,22 +87,11 @@ impl Cod4Hud {
             } else if let Some(t) = &it.text {
                 let t = self.menu_text(t, shell);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
-                let px = it.text_scale / f.unit_scale();
                 let tw = text_width(f, &t, it.text_scale);
-                let ascent = f.ascent(px);
                 let th = text_height(it.text_scale);
-                let [tx, base] = crate::cod4_menu::text_origin(it, it.rect, tw, th);
-                let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
-                let (ry, _) = sp.axis(1, base - ascent, ascent, it.align[1]);
-                text(
-                    f,
-                    &t,
-                    rx,
-                    ry,
-                    px * sp.virtual_to_real[1],
-                    it.fore_color,
-                    out,
-                );
+                let at = crate::cod4_menu::text_origin(it, it.rect, tw, th);
+                let font = (it.font, it.text_scale);
+                line(l, sp, font, &t, at, it.align, it.fore_color, out);
             }
         }
     }
@@ -126,13 +109,10 @@ impl Cod4Hud {
     /// As [`Self::menu_text`] draws them.
     #[cfg(test)]
     pub(crate) fn fullscreen_texts(&self, shell: &Shell) -> Vec<String> {
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return Vec::new();
         };
-        let items = l
-            .script_menus
-            .get(FULLSCREEN_MENU)
-            .and_then(|m| m.layout.as_ref());
+        let items = l.layout(FULLSCREEN_MENU);
         items
             .into_iter()
             .flat_map(|layout| &layout.items)
@@ -149,7 +129,7 @@ impl Cod4Hud {
         view: Option<(glam::Vec3, f32)>,
     ) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        let (Some(Some(l)), Some(open)) = (&self.loaded, s.menus.open()) else {
+        let (Some(l), Some(open)) = (&self.loaded, s.menus.open()) else {
             return out;
         };
         let Some(layout) = &open.layout else {
@@ -208,10 +188,13 @@ impl Cod4Hud {
             let o = on_map(&map, r, at);
             let x = centre[0] + o[0] - size * 0.5;
             let y = centre[1] + o[1] - size * 0.5;
-            out.push(turned(
-                place(x, y, size, size),
-                angle,
-                [1.0, 1.0, 1.0, alpha],
+            let [x, y, w, h] = place(x, y, size, size);
+            let (middle, rgba) = ([x + 0.5 * w, y + 0.5 * h], [1.0, 1.0, 1.0, alpha]);
+            out.push(HudQuad::turned(
+                middle,
+                [w, h],
+                angle.to_radians(),
+                rgba,
                 tex,
             ));
         };
@@ -235,7 +218,7 @@ impl Cod4Hud {
                 let info = s.selecting_location();
                 let radius = (info >> 2) as f32 / 63.0;
                 let slot = (info & 3).checked_sub(1);
-                let material = slot.map(|k| self.configstring(s, CS_LOC_SEL_MTLS + k as u16));
+                let material = slot.map(|k| s.configstring(CS_LOC_SEL_MTLS + k as u16));
                 if let (Some(mat), true) = (material, radius > 0.0)
                     && let Some(tex) = image_of(l, &mat)
                 {
@@ -268,12 +251,7 @@ impl Cod4Hud {
                     return;
                 };
                 let me = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
-                let team = |n: u32| {
-                    snap.clients
-                        .iter()
-                        .find(|c| c.0[0] == n)
-                        .map_or(0, |c| client_u32(c, "team"))
-                };
+                let team = |n: u32| snap.client(n).map_or(0, |c| client_u32(c, "team"));
                 let mine = team(me);
                 if !matches!(mine, 1 | 2) {
                     return;
@@ -400,27 +378,6 @@ fn angle_delta(a: f32, b: f32) -> f32 {
         d + 360.0
     } else {
         d
-    }
-}
-
-/// A real-pixel rect turned `angle` degrees clockwise about its centre.
-fn turned([x, y, w, h]: [f32; 4], angle: f32, rgba: [f32; 4], texture: String) -> HudQuad {
-    let (s, c) = angle.to_radians().sin_cos();
-    let centre = [x + 0.5 * w, y + 0.5 * h];
-    let corner = |u: f32, v: f32| {
-        let (dx, dy) = (u * 0.5 * w, v * 0.5 * h);
-        [centre[0] + dx * c - dy * s, centre[1] + dx * s + dy * c]
-    };
-    HudQuad {
-        verts: [
-            corner(-1.0, -1.0),
-            corner(1.0, -1.0),
-            corner(1.0, 1.0),
-            corner(-1.0, 1.0),
-        ],
-        uvs: HudQuad::UNIT_UVS,
-        rgba,
-        texture: texture.into(),
     }
 }
 

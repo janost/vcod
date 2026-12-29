@@ -149,7 +149,7 @@ impl OverheadNames {
     /// Teammates' sightings step whether drawn or not.
     pub fn frame(&mut self, f: &Frame, dv: &Dvars) -> Vec<Name> {
         let snap = f.snap;
-        let team = |n: u32| snap.clients.iter().find(|c| c.0[0] == n).map(client_team);
+        let team = |n: u32| snap.client(n).map(client_team);
         let own = snap.ps.word(vcod_cod4::ps_word!("clientNum"));
         let players = || snap.entities.iter().filter(|e| e.etype() == ET_PLAYER);
         let name = |n: u32, client: u32, alpha: f32, crosshair: bool| Name {

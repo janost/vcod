@@ -27,7 +27,7 @@ mod world;
 use assets::Loaded;
 pub(crate) use assets::{LevelZones, MenuAssets};
 pub(crate) use fonts::console_font;
-use messages::draw_say;
+use messages::{draw_killcam, draw_say};
 use text::draw_interrupted;
 pub(crate) use text::{glow_text, line_break, styled};
 use vcod_common::net::Msec;
@@ -41,6 +41,7 @@ use std::collections::HashMap;
 use vcod_cod4::hud::{self as h, Command, HudElem, Scores};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
 
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
@@ -159,30 +160,15 @@ struct Line {
     at: i32,
 }
 
-/// What [`Cod4Hud`] took in, for the replay gate.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct HudCounts {
-    pub(crate) kill_lines: usize,
-    pub(crate) game_messages: usize,
-    pub(crate) bold_messages: usize,
-    pub(crate) chat_lines: usize,
-    pub(crate) center_prints: usize,
-    pub(crate) scores: usize,
-    pub(crate) config_strings: usize,
-    pub(crate) dvars: usize,
-}
-
 #[derive(Default)]
 pub(crate) struct Cod4Hud {
-    /// Loaded on first use; `None` inside once that failed.
-    loaded: Option<Option<Box<Loaded>>>,
+    /// Loaded on first use; `None` before it and when it failed.
+    loaded: Option<Box<Loaded>>,
     /// The search path `loaded` was loaded under.
     at: ServerPath,
     /// `None` for the front end's or the connect screen's zones.
     zones_map: Option<String>,
-    /// Configstrings `d` changed since the gamestate, and the session's gamestate count they were
-    /// read under (a capture's gamestate takes no `d`).
-    cs: HashMap<u16, String>,
+    /// The session's gamestate count at the last [`Self::new_level`].
     level_gamestates: u32,
     /// The server's `v` dvars, by lowercased name.
     dvars: HashMap<String, String>,
@@ -205,7 +191,6 @@ pub(crate) struct Cod4Hud {
     team_scores: [i32; 4],
     /// The gamestate's weapon list, which `eventParm` indexes 1-based.
     weapons: std::sync::Arc<[String]>,
-    pub(crate) counts: HudCounts,
     /// `cg.showScores`: `+scores` held.
     show_scores: bool,
     /// `cg.scoreFadeTime`: when `-scores` let the board go.
@@ -262,7 +247,6 @@ impl Cod4Hud {
 
     /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
     fn new_level(&mut self) {
-        self.cs.clear();
         self.scores = None;
         self.team_scores = [0; 4];
         self.windows = Default::default();
@@ -289,7 +273,7 @@ impl Cod4Hud {
             self.level_gamestates = s.gamestate_count();
             self.new_level();
             for i in h::CS_CODINFO..h::CS_CODINFO_VALUE {
-                let name = self.configstring(s, i).to_ascii_lowercase();
+                let name = s.configstring(i).to_ascii_lowercase();
                 self.dvars.remove(&name);
             }
         }
@@ -317,19 +301,11 @@ impl Cod4Hud {
                     if s.menus.chat_muted(&t, &s.players()) {
                         continue;
                     }
-                    self.counts.chat_lines += 1;
                     self.chat.push(&t, now);
                 }
-                Command::GameMessage(t) => {
-                    self.counts.game_messages += 1;
-                    self.push_message(0, &t, now, size);
-                }
-                Command::BoldMessage(t) => {
-                    self.counts.bold_messages += 1;
-                    self.push_message(1, &t, now, size);
-                }
+                Command::GameMessage(t) => self.push_message(0, &t, now, size),
+                Command::BoldMessage(t) => self.push_message(1, &t, now, size),
                 Command::Scores(sc) => {
-                    self.counts.scores += 1;
                     // `CG_ParseScores`: a first list centres the board again.
                     if self.scores.as_ref().is_none_or(|s| s.rows.is_empty()) {
                         self.scores_top.set(0);
@@ -338,17 +314,14 @@ impl Cod4Hud {
                     self.team_scores = [0, sc.team_scores[0], sc.team_scores[1], 0];
                     self.scores = Some(sc);
                 }
-                Command::ConfigString(i, v) => {
-                    self.counts.config_strings += 1;
+                Command::ConfigString(i) => {
                     let values = h::CS_CODINFO_VALUE..2 * h::CS_CODINFO_VALUE - h::CS_CODINFO;
                     if values.contains(&i) {
-                        let name = self.configstring(s, i + h::CS_CODINFO - h::CS_CODINFO_VALUE);
+                        let name = s.configstring(i + h::CS_CODINFO - h::CS_CODINFO_VALUE);
                         self.dvars.remove(&name.to_ascii_lowercase());
                     }
-                    self.cs.insert(i, v);
                 }
                 Command::Dvars(d) => {
-                    self.counts.dvars += d.len();
                     for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
                         self.server_hides = vcod_common::text::atoi(v) == 0;
                     }
@@ -361,7 +334,7 @@ impl Cod4Hud {
                 Command::Unmute(n) => s.menus.unmute(n),
                 Command::LocalSound(i) | Command::StopLocalSound(i) => {
                     let start = matches!(cmd, Command::LocalSound(_));
-                    let alias = self.configstring(s, crate::cod4_audio::CS_SOUND_ALIASES + i);
+                    let alias = s.configstring(crate::cod4_audio::CS_SOUND_ALIASES + i);
                     if !alias.is_empty() {
                         self.local_sounds.push((alias, start));
                     }
@@ -416,7 +389,7 @@ impl Cod4Hud {
         shell: &Shell,
     ) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        let Some(Some(l)) = &self.loaded else {
+        let Some(l) = &self.loaded else {
             return out;
         };
         let Some(snap) = s.client().snapshots.last() else {
@@ -476,40 +449,32 @@ impl Cod4Hud {
             }
             return out;
         }
+        let shown = |m: &str| l.layout(m).filter(|m| m.shows(&env));
         // Under everything else (cod4-hud.md 11).
-        if in_killcam(snap) {
-            self.draw_killcam(l, &sp, &mut out);
+        if let Some(m) = shown(h::KILLCAM_MENU) {
+            draw_killcam(l, m, &env, &sp, &mut out);
         }
         self.draw_elems(l, s, &elems, false, &sp, now, shell, &mut out);
-        // cod4-hud.md 15: the compass draws also in hardcore while our team's UAV is up;
-        // `ui_hud_hardcore` alone when a menu's expression does not evaluate.
-        let hardcore = self.hardcore(s);
-        let shown = |m: &str| self.menu_visible(l, m, &env).unwrap_or(!hardcore);
-        if shown(LOW_HEALTH_MENU) {
-            self.draw_low_health(l, &sp, now, &mut out);
+        if let Some(m) = shown(LOW_HEALTH_MENU) {
+            self.draw_low_health(l, m, &sp, now, &mut out);
         }
         // Its items hide under the location selector.
-        let compass = l
-            .script_menus
-            .get(h::COMPASS_MENU)
-            .and_then(|m| m.layout.as_ref());
-        if let Some(v) = view
-            && shown(h::COMPASS_MENU)
-            && compass.is_some_and(|x| x.items.iter().any(|it| it.visible(&env)))
+        if let (Some(v), Some(m)) = (view, shown(h::COMPASS_MENU))
+            && m.items.iter().any(|it| it.visible(&env))
         {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
-        if shown(h::WEAPON_INFO_MENU) {
+        if shown(h::WEAPON_INFO_MENU).is_some() {
             for d in self.weapon_info(l, s, snap, &env, now) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        if shown(DPAD_MENU) {
+        if shown(DPAD_MENU).is_some() {
             for d in self.dpad(l, s, snap, &env) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
         }
-        if shown(TALKERS_MENU) {
+        if shown(TALKERS_MENU).is_some() {
             for d in self.talkers(l, s, snap, shell) {
                 self.draw_owner(l, &sp, &d, &mut out);
             }
@@ -518,15 +483,18 @@ impl Cod4Hud {
         for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
-        if shown(hints::CURSOR_HINTS_MENU) {
-            self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
+        if let Some(m) = shown(hints::CURSOR_HINTS_MENU) {
+            self.draw_cursor_hint(l, m, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).
         self.draw_fullscreen_map(l, s, &env, (shell, now), view, &sp, &mut out);
-        for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
-            let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
-            if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
-                self.draw_window(l, i, &sp, now, &mut out);
+        for it in MESSAGE_MENUS
+            .into_iter()
+            .filter_map(shown)
+            .flat_map(|m| &m.items)
+        {
+            if it.kind == ITEM_TYPE_GAME_MESSAGE_WINDOW && it.visible(&env) {
+                self.draw_window(l, it, &sp, now, &mut out);
             }
         }
         if board.is_none() {
@@ -638,7 +606,7 @@ pub(crate) mod tests {
         }
         if let Some(install) = vcod_cod4::testing::cod4_install() {
             hud.load(install.home(), "mp_crash");
-            assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
+            assert!(hud.loaded.is_some(), "the HUD's zones load");
             s.menus.startup = hud.startup_dvars().unwrap().clone();
         }
         let mut ms = 0.0;
@@ -651,18 +619,6 @@ pub(crate) mod tests {
             build(&hud, &mut s, scene.render_time);
         }
         (hud, s)
-    }
-
-    #[test]
-    fn a_new_gamestate_drops_the_last_levels_d_strings() {
-        let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
-        let own = s.gamestate().unwrap().text(11);
-        hud.cs.insert(11, "last level".into());
-        hud.update(&mut s, &[], 0, (1280.0, 960.0));
-        assert_eq!(hud.configstring(&s, 11), "last level");
-        s.add_gamestate_for_test();
-        hud.update(&mut s, &[], 0, (1280.0, 960.0));
-        assert_eq!(hud.configstring(&s, 11), own);
     }
 
     /// cod4-hud.md 2.1, piece by piece over whole captures.
@@ -695,7 +651,7 @@ pub(crate) mod tests {
                     };
                     assert!(s.menus.open().is_some(), "{menu}");
                 }
-                let (Some(Some(l)), Some(ps)) = (&hud.loaded, s.drawn_view) else {
+                let (Some(l), Some(ps)) = (&hud.loaded, s.drawn_view) else {
                     return;
                 };
                 let snap = s.client().snapshots.last().unwrap();
