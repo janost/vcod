@@ -2698,10 +2698,11 @@ mod tests {
     }
 
     #[test]
-    fn a_spectator_with_nobody_playing_floats() {
+    fn a_spectator_floats_or_follows_the_first_player_it_may_watch() {
         let Some(mut level) = spectating_level() else {
             return;
         };
+        // With nobody playing he floats.
         for slot in 0..3 {
             put(&mut level, slot, "spectator", "spectator");
         }
@@ -2717,13 +2718,6 @@ mod tests {
         let ps = &level.players[0].as_ref().unwrap().ps;
         assert_eq!(ps.word(ps!("viewmodelIndex")), 0);
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
-    }
-
-    #[test]
-    fn a_spectator_follows_the_first_player_it_may_watch() {
-        let Some(mut level) = spectating_level() else {
-            return;
-        };
         put(&mut level, 0, "spectator", "spectator");
         put(&mut level, 1, "playing", "allies");
         put(&mut level, 2, "playing", "axis");
@@ -2745,12 +2739,27 @@ mod tests {
         );
         // Every team allowed, free flight refused: the allies player first.
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
+        // The follow keys step through them, past a refused team and only for a spectator.
+        let next = |level: &mut Cod4Level, slot: usize, dir: i32| {
+            level.follow_next(slot, dir);
+            level.rt.host.following(slot)
+        };
+        level.rt.host.clients[0].no_spectate = 0;
+        assert_eq!(next(&mut level, 0, 1), Some(2));
+        assert_eq!(next(&mut level, 0, 1), Some(1));
+        assert_eq!(next(&mut level, 0, -1), Some(2));
+        assert_eq!(next(&mut level, 1, 1), None, "he plays");
+        level.rt.host.clients[0].no_spectate = 0x2;
+        assert_eq!(next(&mut level, 0, 1), Some(1), "axis refused");
+        assert_eq!(next(&mut level, 0, 1), Some(1), "axis refused");
         // The script's own target, live without an `archivetime`: no follow keys.
         let force = |level: &mut Cod4Level, to: i32| {
             (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(to));
         };
         force(&mut level, 2);
         assert_eq!(watch(&mut level, 0, 0x10), (0x2, Some(2), 2, 0x10_0022));
+        level.rt.host.clients[0].no_spectate = 0;
+        assert_eq!(next(&mut level, 0, 1), Some(2), "the script's target");
         level.rt.host.cvars.set("sv_cheats", "1");
         let board_after = |level: &mut Cod4Level, dies: usize| -> Vec<usize> {
             level.rt.host.clients[dies].vitals.health = 100;
@@ -2792,41 +2801,5 @@ mod tests {
         assert_eq!(forced(&mut level).as_deref(), Some("-1"));
         let ps = &level.players[0].as_ref().unwrap().ps;
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
-    }
-
-    #[test]
-    fn follow_cycling_steps_round_the_players() {
-        let Some(mut level) = spectating_level() else {
-            return;
-        };
-        put(&mut level, 0, "spectator", "spectator");
-        put(&mut level, 1, "playing", "allies");
-        put(&mut level, 2, "playing", "axis");
-        let all = |_: i32| true;
-        let cycle = |level: &mut Cod4Level, from: i32, dir: i32, can: &dyn Fn(i32) -> bool| {
-            level.rt.host.set_following(0, usize::try_from(from).ok());
-            level.follow_cycle(0, dir, can)
-        };
-        assert_eq!(cycle(&mut level, -1, 1, &all), Some(1));
-        assert_eq!(cycle(&mut level, 1, 1, &all), Some(2));
-        assert_eq!(cycle(&mut level, 2, 1, &all), Some(1));
-        assert_eq!(cycle(&mut level, 1, -1, &all), Some(2));
-        assert_eq!(cycle(&mut level, 2, -1, &all), Some(1));
-        let no_axis = |t: i32| t != TEAM_AXIS;
-        assert_eq!(cycle(&mut level, 1, 1, &no_axis), Some(1));
-        let none = |_: i32| false;
-        assert_eq!(cycle(&mut level, 1, 1, &none), None);
-        let next = |level: &mut Cod4Level, slot: usize, dir: i32| {
-            level.follow_next(slot, dir);
-            level.rt.host.following(slot)
-        };
-        level.rt.host.set_following(0, None);
-        level.rt.host.clients[0].no_spectate = 0;
-        level.rt.host.clients[1].no_spectate = 0;
-        assert_eq!(next(&mut level, 0, 1), Some(1));
-        assert_eq!(next(&mut level, 0, -1), Some(2));
-        assert_eq!(next(&mut level, 1, 1), None, "he plays");
-        (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(2));
-        assert_eq!(next(&mut level, 0, 1), Some(2), "the script's target");
     }
 }

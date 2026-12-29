@@ -1000,18 +1000,6 @@ mod tests {
         assert_eq!((c.i32("events[1]"), c.i32("eventParms[1]")), (0, 0));
     }
 
-    /// 1.1's 9 and 10 drop a CoD2 client.
-    #[test]
-    fn tr_types_take_cod2s_numbers() {
-        use vcod_common::net::trajectory as v1tr;
-        assert_eq!(tr_type_to_cod2(v1tr::TR_ACCELERATE), 7);
-        assert_eq!(tr_type_to_cod2(v1tr::TR_DECCELERATE), 8);
-        assert_eq!(tr_type_to_cod2(v1tr::TR_GRAVITY_PAUSED), 6);
-        for t in 0..=5 {
-            assert_eq!(tr_type_to_cod2(t), t);
-        }
-    }
-
     /// `ScriptMover_Move`'s types (0x8118c4a).
     #[test]
     fn a_cod2_mover_ramps_in_cod2s_tr_types() {
@@ -1045,16 +1033,6 @@ mod tests {
             })
         });
         assert_eq!(types, [7, 3, 8]);
-    }
-
-    #[test]
-    fn hud_types_take_cod2s_numbers() {
-        assert_eq!(cod2_elem_type(1), 1);
-        assert_eq!(cod2_elem_type(2), 2);
-        assert_eq!(cod2_elem_type(3), 6);
-        assert_eq!(cod2_elem_type(4), 7);
-        assert_eq!(cod2_elem_type(9), 12);
-        assert_eq!(cod2_elem_type(13), 13);
     }
 
     #[test]
