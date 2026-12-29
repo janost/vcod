@@ -242,43 +242,50 @@ pub fn build(
         let (f, scale) = (pass.font)(e);
         // `UI_TextHeight`: the font's em at `scale`, whole units.
         let text_h = (48.0 * scale) as i32 as f32;
-        match e.kind {
-            // Text, value, player and map names, game type and timers (0x7be).
-            1..=5 | 7..=10 => {
-                let s = (pass.text)(n);
-                if s.is_empty() {
-                    continue;
-                }
-                let px = scale / f.unit_scale();
-                let w = font::measure(f, &s, px);
-                let at = position(sp, e, (w, text_h), now);
-                (pass.draw)(n, f, &s, at, px * sp.virtual_to_real[1], rgba, out);
-            }
-            6 | 11 | 12 => {
-                let (w, h) = scaled_size(e, text_h, now);
-                let [x, y] = position(sp, e, (w, h), now);
-                let align = [e.align_screen >> 3 & 7, e.align_screen & 7];
-                let [_, _, rw, rh] = placed(sp, ([0.0, 0.0, w, h], align));
-                if let Some(face) = (pass.image)(e.material, "") {
-                    out.push(HudQuad::rect([x, y, rw, rh], rgba, face));
-                }
-                if e.kind == 6 {
-                    continue;
-                }
-                // A clock's needle turns about the centre, once a minute or once a `duration`
-                // (`iw3mp.exe` 0x439000).
-                let ms = super::hudelem::timer_ms(e.kind - 3, e.time, now) as f32;
-                let angle = if e.duration == 0 {
-                    ms * CLOCK_DEG_PER_MS
-                } else {
-                    ms * 360.0 / e.duration as f32
-                }
-                .rem_euclid(360.0);
-                if let Some(needle) = (pass.image)(e.material, NEEDLE) {
-                    out.push(rotated_pic([x, y, rw, rh], angle, rgba, needle));
-                }
-            }
-            _ => {}
+        // Text, value, player and map names, game type and timers (0x7be), else a material (6) or
+        // a clock.
+        let picture = match e.kind {
+            1..=5 | 7..=10 => None,
+            6 | 11 | 12 => Some(scaled_size(e, text_h, now)),
+            _ => continue,
+        };
+        // A picture's label leads it in one box, each at its own height (Mac 0x1e11b8;
+        // `iw3mp.exe` 0x439f72). CoD2 adds the label's width unscaled and overlaps the two.
+        let s = (pass.text)(n);
+        let mut lead = 0.0;
+        if !s.is_empty() {
+            let px = scale / f.unit_scale();
+            let k = sp.virtual_to_real[1];
+            let w = font::measure(f, &s, px);
+            let whole = w + picture.map_or(0.0, |(w, _)| w);
+            let [x, y] = position(sp, e, (whole, text_h), now);
+            (pass.draw)(n, f, &s, [x, y], px * k, rgba, out);
+            lead = w;
+        }
+        let Some((w, h)) = picture else {
+            continue;
+        };
+        let [x, y] = position(sp, e, (lead + w, h), now);
+        let x = x + lead * sp.virtual_to_real[1];
+        let align = [e.align_screen >> 3 & 7, e.align_screen & 7];
+        let [_, _, rw, rh] = placed(sp, ([0.0, 0.0, w, h], align));
+        if let Some(face) = (pass.image)(e.material, "") {
+            out.push(HudQuad::rect([x, y, rw, rh], rgba, face));
+        }
+        if e.kind == 6 {
+            continue;
+        }
+        // A clock's needle turns about the centre, once a minute or once a `duration`
+        // (`iw3mp.exe` 0x439000).
+        let ms = super::hudelem::timer_ms(e.kind - 3, e.time, now) as f32;
+        let angle = if e.duration == 0 {
+            ms * CLOCK_DEG_PER_MS
+        } else {
+            ms * 360.0 / e.duration as f32
+        }
+        .rem_euclid(360.0);
+        if let Some(needle) = (pass.image)(e.material, NEEDLE) {
+            out.push(rotated_pic([x, y, rw, rh], angle, rgba, needle));
         }
     }
 }
@@ -429,13 +436,6 @@ mod tests {
     #[test]
     fn foreground_splits_the_passes_and_sort_orders_them() {
         let fonts = super::super::hudelem::tests::test_fonts();
-        let pass = Pass {
-            font: &|_| (fonts.pick(font::Slot::Default, 0.25, 480.0), 0.25),
-            text: &|_| String::new(),
-            image: &|i, suffix| Some(format!("m{i}{suffix}")),
-            draw: &|_, _, _, _, _, _, _| {},
-        };
-        let sp = ScreenPlacement::new(640.0, 480.0);
         let mat = |sort, foreground| HudElem {
             kind: 6,
             width: 10,
@@ -446,12 +446,40 @@ mod tests {
             material: sort as i32,
             ..HudElem::default()
         };
-        let elems = [mat(2.0, false), mat(1.0, false), mat(3.0, true)];
-        for (foreground, want) in [(false, &["m1", "m2"][..]), (true, &["m3"])] {
+        let labelled = HudElem {
+            label: 1,
+            x: 100.0,
+            y: 100.0,
+            align_org: 1 << 2 | 2,
+            ..mat(4.0, true)
+        };
+        let elems = [mat(2.0, false), mat(1.0, false), labelled, mat(3.0, true)];
+        let font = fonts.pick(font::Slot::Default, 0.25, 480.0);
+        let pass = Pass {
+            font: &|_| (font, 0.25),
+            text: &|n| ["", "ab"][elems[n].label as usize].into(),
+            image: &|i, suffix| Some(format!("m{i}{suffix}")),
+            draw: &|_, _, s, [x, y], _, rgba, out| {
+                out.push(HudQuad::rect([x, y, 0.0, 0.0], rgba, s));
+            },
+        };
+        let sp = ScreenPlacement::new(1280.0, 960.0);
+        let run = |foreground| {
             let mut out = Vec::new();
             build(&pass, &elems, foreground, &sp, 0, &mut out);
-            let names: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
-            assert_eq!(names, want);
-        }
+            out
+        };
+        let names = |out: &[HudQuad]| -> Vec<String> {
+            out.iter().map(|q| q.texture.to_string()).collect()
+        };
+        assert_eq!(names(&run(false)), ["m1", "m2"]);
+        let front = run(true);
+        assert_eq!(names(&front), ["m3", "ab", "m4"]);
+        // Centred as one box and each on its own bottom, two pixels to a grid unit.
+        let wide = font::measure(font, "ab", 0.25 / font.unit_scale());
+        let left = 200.0 - (wide + 10.0);
+        assert!(wide > 0.0);
+        assert_eq!(front[1].verts[0], [left, 176.0], "the label");
+        assert_eq!(front[2].verts[0], [left + 2.0 * wide, 180.0], "its picture");
     }
 }
