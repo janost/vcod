@@ -907,9 +907,9 @@ impl SeatLeaves {
     }
 }
 
-/// A gunner's turret group and the one the last node change or the release left, which fades out on
-/// the rows it carried: nothing places it again once `eFlags & 0xc000` clears (cgame 0x300282bf;
-/// turrets doc 13.9.5.2).
+/// A gunner's turret group and the one the last node change left, which fades out on the rows it
+/// carried (cgame 0x300282bf; turrets doc 13.9.5.2). His own keeps its rows while his gun is out of
+/// the snapshot; the release's teleport resets both.
 #[derive(Clone, Default)]
 struct TurretLeaves {
     goal: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
