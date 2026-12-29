@@ -141,8 +141,9 @@ pub struct Cod2Hud {
     fonts: PakCache<Option<Option<UiFonts>>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
     pub(crate) player: PlayerHud,
-    /// `cg_weaponSelect`, set by the session each frame.
+    /// [`HudInput::selected`] and [`HudInput::selected_at`], set by the session each frame.
     pub selected: u8,
+    pub selected_at: i32,
     /// `+activate`'s key, for the hints.
     pub use_key: String,
     /// [`HudInput::stance_button`], set by the session each frame.
@@ -175,6 +176,8 @@ pub struct Cod2Hud {
     /// `cg_objectiveText`, which `CG_SetClientDvarFromServer` keeps for the
     /// board (Mac 0x1e2676).
     pub objective: String,
+    /// The server's address, `None` for a demo.
+    pub address: Option<String>,
     /// The keys bound to `+attack`, `toggleads` (else `+speed`) and
     /// `+melee` (else `+melee_breath`), for a spectator's follow lines.
     pub follow_keys: [String; 3],
@@ -274,6 +277,7 @@ impl Default for Cod2Hud {
             fonts: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
+            selected_at: 0,
             stance_button: false,
             use_key: String::new(),
             mantle_hint: true,
@@ -290,6 +294,7 @@ impl Default for Cod2Hud {
             center,
             vote,
             objective: String::new(),
+            address: None,
             follow_keys: Default::default(),
             view: (glam::Vec3::ZERO, [0.0; 3]),
             shock_kick: [0.0; 2],
@@ -601,6 +606,7 @@ impl Cod2Hud {
             shock_kick: self.shock_kick,
             weapons,
             selected: self.selected,
+            selected_at: self.selected_at,
             use_key: &self.use_key,
             jump_key: self.dvars.jump_key.as_deref(),
             mantle_hint: self.mantle_hint,
@@ -734,7 +740,7 @@ impl Cod2Hud {
             gametype,
             map: &map,
             hostname: info("sv_hostname"),
-            address: None,
+            address: self.address.as_deref(),
             status_icon: &status_icon,
             voice: &|n| self.voice.board_icon(n),
         };

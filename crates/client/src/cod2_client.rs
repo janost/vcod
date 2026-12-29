@@ -295,7 +295,8 @@ impl Cod2Client {
             cx.audio.play_local(cx.fs, &alias);
         }
         let shell = cx.shell;
-        self.hud.selected = s.input.weapons().0;
+        self.hud.selected = if s.is_demo() { 0 } else { s.input.weapons().0 };
+        self.hud.selected_at = s.input.keys.selected_at;
         self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell
@@ -329,6 +330,7 @@ impl Cod2Client {
         );
         self.hud.dvars = cod2_hud::HudDvars::read(shell, |c| shell.key_text(c, cx.localized));
         self.hud.player.read_gates(cx.fs, |c| shell.cvar(c));
+        self.hud.address = s.server().map(|a| a.to_string());
         self.hud.objective = shell
             .cvar("cg_objectiveText")
             .unwrap_or_default()
@@ -375,10 +377,14 @@ impl Cod2Client {
         let audio = &mut *cx.audio;
         let (cues, (cs3, ambient, fade)) =
             s.sound_cues(events, cx.fs, cam_pos, self.draw.muzzles());
-        for c in cues {
-            audio.play(cx.fs, c);
-        }
         let hud_now = s.frame().map_or(0, |f| f.time_ms);
+        for (shooter, c) in cues {
+            let started = audio.play(cx.fs, c);
+            if let Some(n) = shooter {
+                let ms = started.and_then(|id| audio.voice_ms(id)).unwrap_or(0);
+                self.hud.player.hold_shot(n, hud_now.wrapping_add(ms));
+            }
+        }
         for (key, ms) in audio.take_subtitles() {
             // `CL_SubtitlePrint`: the key itself when
             // `subtitle.str` lacks it.

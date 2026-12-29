@@ -3,15 +3,13 @@
 
 use crate::hud::crosshair_names::{CrosshairNames, RANGE};
 use glam::Vec3;
+use vcod_cod2::cs;
 use vcod_cod2::net::Frame;
-use vcod_cod2::net::flags::SOLID_BMODEL;
-use vcod_cod2::{cs, es};
 use vcod_common::collision::CollisionWorld;
+use vcod_common::movetrace::{CONTENTS_BODY, MoveWorld};
 
 /// `CG_TraceCapsule`'s mask: the world's solid and the bodies.
-const MASK: u32 = 0x200_0001;
-/// `eType` 3, which `CG_BuildSolidList` keeps as a trigger.
-const ET_TRIGGER: i32 = vcod_cod2::net::events::ET_ITEM;
+const MASK: u32 = CONTENTS_BODY | 1;
 
 /// `CG_ClipMoveToEntities`' box for a packed `solid` (Mac 0x1de5b8): the
 /// server's box shrunk a unit on every side.
@@ -25,61 +23,15 @@ pub(crate) fn unpack_solid(s: i32) -> (Vec3, Vec3) {
     )
 }
 
-/// The entry fraction of `start..end` into the box, 0 from inside it.
-fn ray_box(start: Vec3, end: Vec3, lo: Vec3, hi: Vec3) -> Option<f32> {
-    let d = end - start;
-    let (mut t0, mut t1) = (0.0f32, 1.0f32);
-    for a in 0..3 {
-        if d[a].abs() < 1e-6 {
-            if start[a] < lo[a] || start[a] > hi[a] {
-                return None;
-            }
-            continue;
-        }
-        let (mut p, mut q) = ((lo[a] - start[a]) / d[a], (hi[a] - start[a]) / d[a]);
-        if p > q {
-            std::mem::swap(&mut p, &mut q);
-        }
-        t0 = t0.max(p);
-        t1 = t1.min(q);
-        if t0 > t1 {
-            return None;
-        }
-    }
-    Some(t0)
-}
-
 /// The entity under the crosshair when it is a client's (a number under 64), passing the viewed
 /// client's own. `world` has the snapshot's brush models placed.
-pub fn scan(
-    frame: &Frame,
-    eye: Vec3,
-    forward: Vec3,
-    world: Option<&CollisionWorld>,
-) -> Option<u32> {
-    let end = eye + forward * RANGE;
-    let fraction = world.map_or(1.0, |w| w.point_trace(eye, end, MASK, false).fraction);
-    if fraction == 0.0 {
-        return None;
-    }
+pub fn scan(frame: &Frame, eye: Vec3, forward: Vec3, world: &CollisionWorld) -> Option<u32> {
     let own = frame.snap.ps.client_num;
-    let (_, number) = frame
-        .snap
-        .entities
-        .iter()
-        .filter(|e| e.number as i32 != own && e.etype != ET_TRIGGER)
-        .filter_map(|e| {
-            let solid = e.raw.i32_at(es!("solid"));
-            if solid == 0 || solid == SOLID_BMODEL {
-                return None;
-            }
-            let (lo, hi) = unpack_solid(solid);
-            let at = frame.entity_origin(e);
-            let t = ray_box(eye, end, at + lo, at + hi)?;
-            (t < fraction).then_some((t, e.number))
-        })
-        .min_by(|a, b| a.0.total_cmp(&b.0))?;
-    (number < 64).then_some(number)
+    let bodies = crate::play::cod2_predict::solid_bodies(frame, own);
+    let w = MoveWorld::new(world, &bodies, own as u32);
+    let t = w.box_trace(eye, eye + forward * RANGE, Vec3::ZERO, Vec3::ZERO, MASK);
+    let hit = w.entity_num(&t);
+    (t.fraction < 1.0 && hit < 64).then_some(hit)
 }
 
 /// [`CrosshairNames::shown`] over `frame`'s clients and `ps.stats`.
@@ -106,15 +58,6 @@ mod tests {
         let (lo, hi) = unpack_solid(0x66010f);
         assert_eq!(lo, Vec3::new(-14.0, -14.0, 1.0));
         assert_eq!(hi, Vec3::new(14.0, 14.0, 69.0));
-    }
-
-    #[test]
-    fn the_ray_enters_the_box_at_its_near_face() {
-        let lo = Vec3::new(90.0, -10.0, -10.0);
-        let hi = Vec3::new(110.0, 10.0, 10.0);
-        let t = ray_box(Vec3::ZERO, Vec3::new(200.0, 0.0, 0.0), lo, hi).unwrap();
-        assert!((t - 0.45).abs() < 1e-6);
-        assert!(ray_box(Vec3::ZERO, Vec3::new(0.0, 200.0, 0.0), lo, hi).is_none());
     }
 
     fn snap(stats: (i32, i32), body_at: [f32; 3]) -> vcod_cod2::net::SnapshotView {
@@ -172,9 +115,24 @@ mod tests {
             frac: 1.0,
             configstrings: &cs,
         };
-        let hit = scan(&f, Vec3::new(0.0, 0.0, 40.0), Vec3::X, None);
+        let world = vcod_common::collision::submodel_test_world("", &[]);
+        let eye = Vec3::new(0.0, 0.0, 40.0);
+        let hit = scan(&f, eye, Vec3::X, &world);
         assert_eq!(hit, Some(1));
-        assert_eq!(scan(&f, Vec3::new(0.0, 0.0, 40.0), Vec3::Y, None), None);
+        assert_eq!(scan(&f, eye, Vec3::Y, &world), None);
+        // On the diagonal, `off` units beside a body whose box is 14 wide each way.
+        let skim = |off: f32| {
+            let (along, side) = (Vec3::new(1.0, 1.0, 0.0), Vec3::new(-1.0, 1.0, 0.0));
+            let at = along.normalize() * 200.0 + side.normalize() * off;
+            let snap = self::snap((63, 0), at.to_array());
+            scan(&Frame { snap: &snap, ..f }, eye, along.normalize(), &world)
+        };
+        assert_eq!(skim(13.0), Some(1));
+        assert_eq!(
+            skim(17.0),
+            None,
+            "past the capsule, through the box's corner"
+        );
         let mut names = CrosshairNames::default();
         names.update(hit, 1000);
         let (name, rgba) = shown(&names, &f, 1000).unwrap();

@@ -350,6 +350,9 @@ impl Cod2Sounds {
     }
 }
 
+/// What a frame's events sound, a player's shot with its shooter.
+pub type ShotCues = Vec<(Option<u32>, Cue)>;
+
 /// One looping voice per entity: a key whose change restarts it, the
 /// alias (`None` when it names none) and where it plays.
 pub type LoopSounds = HashMap<u32, (i32, Option<String>, Vec3)>;
