@@ -444,15 +444,13 @@ impl ScriptRuntime {
             .map_or(0, |i| (i + 1) as i32)
     }
 
-    /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). Unset reads
-    /// `TEAM_SPECTATOR`, as retail's connect leaves it.
-    pub fn client_team(&mut self, slot: usize) -> i32 {
-        match self.client_field(slot, "sessionteam").as_deref() {
-            Some("none") => TEAM_NONE,
-            Some("axis") => TEAM_AXIS,
-            Some("allies") => TEAM_ALLIES,
-            _ => TEAM_SPECTATOR,
-        }
+    /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). A slot with no client
+    /// is a spectator, as 1.1's and CoD2's connect leaves one.
+    pub fn client_team(&mut self, slot: usize) -> Team {
+        let host = &self.host;
+        (self.vm)
+            .with_cx(|cx| host.client_team(cx, slot))
+            .unwrap_or(Team::Spectator)
     }
 
     /// What the follow pass reads off a client's script fields, `None` for a

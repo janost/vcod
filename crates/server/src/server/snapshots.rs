@@ -139,7 +139,7 @@ impl Server {
                     (
                         rt.client_model_index(slot),
                         rt.client_attachments(slot),
-                        rt.client_team(slot),
+                        rt.client_team(slot).wire(),
                     )
                 })
                 .collect(),
@@ -313,7 +313,7 @@ impl Server {
                     .module
                     .script
                     .as_mut()
-                    .map_or(script::TEAM_SPECTATOR, |rt| rt.client_team(slot))
+                    .map_or(script::TEAM_SPECTATOR, |rt| rt.client_team(slot).wire())
             })
             .collect();
 
@@ -683,7 +683,7 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                     sim.to_wire(self.game.proto, slot as i32, c.last_processed_st)
                 });
                 if let Some(rt) = self.game.module.script.as_mut() {
-                    let team = rt.client_team(slot);
+                    let team = rt.client_team(slot).wire();
                     ps.arrays.hud_archived = rt.hud_elems(slot, team).0;
                     ps.arrays.objectives = rt.host.objectives_for(slot, team);
                 }

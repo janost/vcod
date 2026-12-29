@@ -28,9 +28,7 @@ use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
 use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
-use crate::game::script::{
-    MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
-};
+use crate::game::script::{MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE};
 use crate::game::temp_entity::withheld;
 use vcod_gsc::Value;
 
@@ -1378,7 +1376,7 @@ impl Cod4Level {
     fn hud_team(&mut self, slot: usize) -> Option<i32> {
         self.players[slot].as_ref()?;
         self.rt.client_entity(slot)?;
-        Some(self.rt.client_team(slot))
+        Some(self.rt.client_team(slot).wire())
     }
 
     /// `ClientSpawn` (0x80a7c5d; cod4-gsc.md 7): a fresh playerstate at the spot, then the spawn's
@@ -1500,10 +1498,7 @@ impl Cod4Level {
     fn script_ps_writes(&mut self, slot: usize) {
         let team = self.rt.client_team(slot);
         let c4 = self.rt.host.cod4_mut();
-        let radar = usize::try_from(team)
-            .ok()
-            .and_then(|t| c4.team_radar.get(t).copied())
-            .unwrap_or(false);
+        let radar = (c4.team_radar.get(team.wire() as usize)).is_some_and(|on| *on);
         let c = &mut c4.clients[slot];
         c.buttons_since = 0;
         let (dof, loc) = (c.dof.take(), c.location_selection.take());
@@ -1724,7 +1719,7 @@ impl Cod4Level {
     fn watchable(&mut self, target: usize, refused: Refused) -> Option<PlayerState> {
         let theirs = self.archive.get(target)?.clone()?;
         let is_player = theirs.words[ps!("otherFlags")] & POF_PLAYER != 0;
-        (is_player && !refused.team(self.rt.client_team(target))).then(|| theirs.to_wire())
+        (is_player && !refused.team(self.rt.client_team(target).wire())).then(|| theirs.to_wire())
     }
 
     /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
@@ -2017,7 +2012,7 @@ impl Cod4Level {
                     .rt
                     .client_session(u)
                     .is_some_and(|s| s.state == SessionState::Playing)
-                && can(self.rt.client_team(u))
+                && can(self.rt.client_team(u).wire())
         })
     }
 
@@ -2031,14 +2026,7 @@ impl Cod4Level {
     pub fn client_state(&mut self, slot: usize) -> ClientState {
         let mut cs = ClientState::default();
         cs.0[0] = slot as u32;
-        let team = match self.rt.client_entity(slot) {
-            Some(_) => match self.rt.client_team(slot) {
-                t if t < 0 => TEAM_SPECTATOR,
-                t => t,
-            },
-            None => TEAM_SPECTATOR,
-        };
-        cs.0[const { cs_word("team") }] = team as u32;
+        cs.0[const { cs_word("team") }] = self.rt.client_team(slot).wire() as u32;
         cs.0[const { cs_word("attachedVehEntNum") }] = ENTITYNUM_NONE;
         cs.set_name(self.rt.host.client_name(slot));
         let c4 = &self.rt.host.cod4().clients[slot];

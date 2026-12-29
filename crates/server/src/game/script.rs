@@ -29,8 +29,9 @@ mod turret;
 pub use frame::{EntityPass, PassStop};
 pub(crate) use load::PakScripts;
 pub use load::{Carry, CompiledScripts, GametypeScripts, LevelMap};
+pub(crate) use objectives::team_of;
 pub use objectives::{
-    BasBase, Bounds, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives,
+    BasBase, Bounds, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives, Sides,
     UoObjectives,
 };
 
@@ -91,7 +92,7 @@ pub(crate) fn wear(
 }
 
 /// `clientState.team`'s four values (`net::flags`).
-pub use vcod_common::net::flags::{TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR};
+pub use vcod_common::net::flags::{TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR, Team};
 
 /// The highest `ps.pm_type` `G_TouchTriggers` runs its pass for
 /// (docs/research/cod11-gsc-object-model.md 8.2).

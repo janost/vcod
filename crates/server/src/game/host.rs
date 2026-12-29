@@ -6,6 +6,7 @@
 //! heap.
 
 use crate::configstrings::{Allocators, CsRange, hint_string_alloc};
+use crate::follow::SessionState;
 use crate::game::builtins;
 use crate::game::builtins::args::int;
 use crate::game::builtins::set::BuiltinSet;
@@ -18,6 +19,7 @@ use anyhow::Context as _;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::collision::{ModelSurf, ModelTri};
+use vcod_common::net::flags::Team;
 use vcod_common::net::msg::{EsField, MAX_OBJECTIVES, Objective};
 use vcod_common::net::protocol::CsLayout;
 use vcod_common::pmove::weapon::NUM_AMMO;
@@ -3487,6 +3489,7 @@ impl GameHost {
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for a client field"));
                 }
+                legal_session(cx, fields::CLIENT_FIELDS[i].name, value)?;
                 // Milliseconds behind the float script sees (0x41db8, 0x41dfc); the engine trims it
                 // in place (`crate::archive`).
                 c[i] = if i == fields::client_index("archivetime") {
@@ -3595,6 +3598,25 @@ fn squad_of(cx: &mut Cx, value: Value) -> Result<u8, ErrorKind> {
         })
 }
 
+/// The setters of `.sessionteam` (1.1d 0x41838, CoD2 0x80f7db6, CoD4 0x808b764) and
+/// `.sessionstate` (0x41968, 0x80f7efc, 0x808b508) refuse any value but their four names.
+fn legal_session(cx: &Cx, field: &str, value: Value) -> Result<(), ErrorKind> {
+    let s = match value {
+        Value::String(a) => cx.resolve(a),
+        _ => "",
+    };
+    let names = match field {
+        "sessionteam" if Team::from_script(s).is_none() => "allies, axis, none, or spectator",
+        "sessionstate" if SessionState::from_script(s).is_none() => {
+            "playing, dead, spectator, or intermission"
+        }
+        _ => return Ok(()),
+    };
+    Err(ErrorKind::Custom(format!(
+        "'{s}' is an illegal {field} string. Must be {names}."
+    )))
+}
+
 /// `.headiconteam`'s setter (gametypes doc 7.3): 1.1d (0x41c84) and 1.5b (0x3bb58) store 3 for any
 /// string but the four names and refuse "spectator"; UO's (0x43e4c) stores 3 for "spectator" and
 /// refuses the rest.
@@ -3603,34 +3625,38 @@ fn head_icon_team(cx: &mut Cx, value: Value, uo: bool) -> Result<i32, ErrorKind>
         return Err(ErrorKind::BadType("headiconteam takes a string"));
     };
     let s = cx.resolve(a);
-    Ok(match s {
-        "none" => 0,
-        "axis" => 1,
-        "allies" => 2,
-        "spectator" if uo => 3,
-        _ if uo || s == "spectator" => {
-            return Err(ErrorKind::Custom(format!(
-                "'{s}' is an illegal head icon team string. Must be none, allies, axis, or \
-                 spectator."
-            )));
-        }
-        _ => 3,
-    })
+    match Team::from_script(s) {
+        Some(Team::Spectator) if !uo => {}
+        Some(t) => return Ok(t.wire()),
+        None if uo => {}
+        None => return Ok(Team::Spectator.wire()),
+    }
+    Err(ErrorKind::Custom(format!(
+        "'{s}' is an illegal head icon team string. Must be none, allies, axis, or spectator."
+    )))
 }
 
 impl GameHost {
+    /// `slot`'s `fields::CLIENT_FIELDS` as stored, `None` for a slot with no client.
+    fn client_fields(&self, slot: usize) -> Option<&[Value]> {
+        let e = self.ents.get(self.ents.handle(slot as u32)?)?;
+        e.client.as_deref()
+    }
+
     /// A client's `(iHeadIcon, iHeadIconTeam)`, the two entity-state words
     /// retail's setters write straight into `ent->s`.
     pub fn head_icon(&self, slot: usize) -> (i32, i32) {
-        let Some(c) = self
-            .ents
-            .handle(slot as u32)
-            .and_then(|e| self.ents.get(e))
-            .and_then(|e| e.client.as_ref())
-        else {
-            return (0, 0);
-        };
-        (head_icon_of(c), head_icon_team_of(c))
+        self.client_fields(slot)
+            .map_or((0, 0), |c| (head_icon_of(c), head_icon_team_of(c)))
+    }
+
+    /// `sess.sessionTeam`, `None` for a slot with no client: the connect and the setter store
+    /// nothing but the four names.
+    pub fn client_team(&self, cx: &Cx, slot: usize) -> Option<Team> {
+        match self.client_fields(slot)?[fields::client_index("sessionteam")] {
+            Value::String(a) => Team::from_script(cx.resolve(a)),
+            _ => None,
+        }
     }
 }
 
@@ -4289,6 +4315,12 @@ mod tests {
             let v = Value::String(cx.intern_exact("allies"));
             host.set_field(cx, c, f, v).unwrap();
             assert_eq!(host.get_field(cx, c, f), v);
+            // An illegal name leaves the team as it was.
+            let bad = Value::String(cx.intern_exact("Axis"));
+            for bad in [bad, Value::Undefined] {
+                assert!(host.set_field(cx, c, f, bad).is_err());
+            }
+            assert_eq!(host.client_team(cx, 0), Some(Team::Allies));
 
             let m = host.ents.spawn(cx).unwrap();
             assert_eq!(

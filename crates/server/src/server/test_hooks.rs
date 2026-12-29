@@ -528,7 +528,7 @@ plant(zone, origin)
 "#;
         let Some(stand) = self
             .bot_sd()
-            .and_then(|(_, _, sd)| sd.sites.get(site).map(|s| s.stand))
+            .and_then(|(_, sd)| sd.sites.get(site).map(|s| s.stand))
         else {
             return false;
         };
@@ -551,7 +551,7 @@ plant(zone, origin)
     pub fn test_bomb_ways(&mut self, site: usize) -> Vec<[f32; 3]> {
         let Some(stand) = self
             .bot_sd()
-            .and_then(|(_, _, sd)| sd.sites.get(site).map(|s| s.stand))
+            .and_then(|(_, sd)| sd.sites.get(site).map(|s| s.stand))
         else {
             return Vec::new();
         };
@@ -572,7 +572,7 @@ plant(zone, origin)
     /// the bomb down (`bots::driver::retake_plan`), its fuse at the stock 60 s;
     /// `None` with no bomb down.
     pub fn test_retake_plan(&mut self, feet: &[[f32; 3]]) -> Option<crate::bots::RetakeProbe> {
-        let bomb = self.bot_sd()?.2.bomb?;
+        let bomb = self.bot_sd()?.1.bomb?;
         let fuse = crate::bots::driver::BotWorld::bomb_fuse_ms(self);
         crate::bots::driver::retake_plan(self, bomb, fuse, feet)
     }
@@ -782,13 +782,13 @@ plant(zone, origin)
     /// ([`crate::bots::SdProbe`]). Fills the stand memo (`BotDriver::sites`) as
     /// the bots' own read does.
     pub fn test_sd_state(&mut self) -> Option<crate::bots::SdProbe> {
-        let (attackers, _, sd) = self.bot_sd()?;
+        let (sides, sd) = self.bot_sd()?;
         let linked = (self.core.clients.iter().enumerate()).filter_map(|(slot, c)| {
             let sim = c.as_ref()?.sim.as_ref()?;
             let playing = sim.pm_type == crate::spectate::PmType::Normal && !sim.dead;
             (playing && sim.link_to.is_some()).then(|| (slot, sim.ps.origin.into()))
         });
-        let mut p = crate::bots::SdProbe::read(attackers, &sd.sites, sd.bomb, linked);
+        let mut p = crate::bots::SdProbe::read(sides.attackers, &sd.sites, sd.bomb, linked);
         p.retake_frags = self.game.module.driver.test_retake_frags();
         p.bomb_line = self.game.module.driver.test_bomb_line();
         Some(p)
@@ -910,7 +910,7 @@ plant(zone, origin)
     /// any other level.
     pub fn re_goals(&mut self) -> Vec<[f32; 3]> {
         self.bot_re()
-            .map(|(_, _, o)| o.iter().map(|(v, _, _)| v.goal).collect())
+            .map(|(_, o)| o.iter().map(|(v, _, _)| v.goal).collect())
             .unwrap_or_default()
     }
 
@@ -918,7 +918,7 @@ plant(zone, origin)
     /// (`ReObjView::returns`); empty on any other level.
     pub fn re_returns(&mut self) -> Vec<Option<([f32; 3], f32)>> {
         self.bot_re()
-            .map(|(_, _, o)| o.iter().map(|(v, _, _)| v.returns).collect())
+            .map(|(_, o)| o.iter().map(|(v, _, _)| v.returns).collect())
             .unwrap_or_default()
     }
 
@@ -1032,6 +1032,6 @@ plant(zone, origin)
             .module
             .script
             .as_mut()
-            .map_or(0, |rt| rt.client_team(slot))
+            .map_or(0, |rt| rt.client_team(slot).wire())
     }
 }

@@ -29,7 +29,7 @@ impl Cod2Level {
                     maxs,
                     contents: CONTENTS_BODY,
                 },
-                team: self.rt.client_team(slot),
+                team: self.rt.client_team(slot).wire(),
                 health: self.rt.client_vitals(slot).health,
             });
         }
@@ -42,7 +42,7 @@ impl Cod2Level {
                 continue;
             }
             let playing = self.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
-            let team = self.rt.client_team(slot);
+            let team = self.rt.client_team(slot).wire();
             let eye = Self::player_view_origin(&p.ps, &self.rules.bob, now)
                 + raise(playing, p.ps.view_height_current);
             let end = eye + angle_vectors(Vec3::from_array(p.ps.view_angles))[0] * RANGE;

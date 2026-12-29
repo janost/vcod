@@ -1447,7 +1447,7 @@ impl Cod2Level {
         // client's copy but for its state 0.
         for slot in 0..self.players.len() {
             if self.players[slot].is_some() {
-                let team = self.rt.client_team(slot);
+                let team = self.rt.client_team(slot).wire();
                 self.rt.host.objectives_for(slot, team);
             }
         }

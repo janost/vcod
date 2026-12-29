@@ -1,6 +1,51 @@
 //! What the bots read of the level's objectives and pickups.
 
 use super::*;
+use crate::bots::ObjRole;
+
+/// The side a script value names; the maps' and UO's scripts spell the allies "allied" too.
+pub(crate) fn team_of(cx: &vcod_gsc::Cx, v: Value) -> Option<Team> {
+    let Value::String(a) = v else {
+        return None;
+    };
+    match cx.resolve(a) {
+        "allied" => Some(Team::Allies),
+        s => Team::from_script(s),
+    }
+}
+
+/// The team that attacks this round and the one that defends, `None` before the script has set
+/// `game[..]`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sides {
+    pub attackers: Option<Team>,
+    pub defenders: Option<Team>,
+}
+
+impl Sides {
+    /// Off the `game[..]` keys that name them.
+    pub(crate) fn read(cx: &mut vcod_gsc::Cx, attackers: &str, defenders: &str) -> Sides {
+        let game = cx.game();
+        let mut side = |key: &str| {
+            let k = vcod_gsc::ArrayKey::Str(cx.intern_exact(key));
+            team_of(cx, cx.get_index(game, k))
+        };
+        Sides {
+            attackers: side(attackers),
+            defenders: side(defenders),
+        }
+    }
+
+    /// What a player of `clientState.team` `team` does; `None` on neither side.
+    pub(crate) fn role(self, team: i32) -> Option<ObjRole> {
+        let is = |side: Option<Team>| side.is_some_and(|s| s.wire() == team);
+        if is(self.attackers) {
+            Some(ObjRole::Attack)
+        } else {
+            is(self.defenders).then_some(ObjRole::Defend)
+        }
+    }
+}
 
 impl ScriptRuntime {
     /// A number of seconds on `level` (`level.bombtimer`), as ms; `None`
@@ -96,16 +141,7 @@ impl ScriptRuntime {
             .collect();
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let game = cx.game();
-            let mut team = |key: &str| {
-                let k = ArrayKey::Str(cx.intern_exact(key));
-                match cx.get_index(game, k) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    _ => String::new(),
-                }
-            };
-            let attackers = team("re_attackers");
-            let defenders = team("re_defenders");
+            let sides = Sides::read(cx, "re_attackers", "re_defenders");
             let [list, trigger, goal, objnum, origin, startorigin] = [
                 "retrieval_objective",
                 "trigger",
@@ -117,8 +153,7 @@ impl ScriptRuntime {
             .map(|f| cx.intern_folded(f));
             let Value::Array(list) = cx.get_field(level, list) else {
                 return ReObjectives {
-                    attackers,
-                    defenders,
+                    sides,
                     objectives: Vec::new(),
                 };
             };
@@ -175,11 +210,7 @@ impl ScriptRuntime {
                     dropped,
                 });
             }
-            ReObjectives {
-                attackers,
-                defenders,
-                objectives,
-            }
+            ReObjectives { sides, objectives }
         })
     }
 
@@ -189,20 +220,10 @@ impl ScriptRuntime {
     pub fn sd_objectives(&mut self) -> SdObjectives {
         use crate::game::builtins::entity::get_ent;
         use crate::game::trigger::entity_abs_bounds;
-        use vcod_gsc::ArrayKey;
         let level = self.vm.level_id();
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let game = cx.game();
-            let mut team = |key: &str| {
-                let k = ArrayKey::Str(cx.intern_exact(key));
-                match cx.get_index(game, k) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    _ => String::new(),
-                }
-            };
-            let attackers = team("attackers");
-            let defenders = team("defenders");
+            let sides = Sides::read(cx, "attackers", "defenders");
             let mut find = |cx: &mut vcod_gsc::Cx, name: &str| {
                 let args = [
                     Value::String(cx.intern_exact(name)),
@@ -232,12 +253,7 @@ impl ScriptRuntime {
                 let at = host.vec_field_at(cx, id, origin).to_array();
                 (at, entity_abs_bounds(host, cx, id))
             });
-            SdObjectives {
-                attackers,
-                defenders,
-                sites,
-                bomb,
-            }
+            SdObjectives { sides, sites, bomb }
         })
     }
 }
@@ -256,14 +272,8 @@ impl ScriptRuntime {
             .collect();
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let team_of = |cx: &mut vcod_gsc::Cx, v: Value| match v {
-                Value::String(a) => match cx.resolve(a) {
-                    "axis" => TEAM_AXIS,
-                    "allies" | "allied" => TEAM_ALLIES,
-                    _ => TEAM_NONE,
-                },
-                _ => TEAM_NONE,
-            };
+            let team_of =
+                |cx: &vcod_gsc::Cx, v: Value| team_of(cx, v).map_or(TEAM_NONE, Team::wire);
             let truthy = |v: Value| match v {
                 Value::Int(i) => i != 0,
                 Value::Float(f) => f != 0.0,
@@ -501,14 +511,8 @@ impl ScriptRuntime {
                 if host.ents.get(b).is_none() {
                     continue;
                 }
-                let t = match host.get_field(cx, b, team) {
-                    Value::String(a) => match cx.resolve(a) {
-                        "axis" => TEAM_AXIS,
-                        "allies" | "allied" => TEAM_ALLIES,
-                        _ => TEAM_NONE,
-                    },
-                    _ => TEAM_NONE,
-                };
+                let t = host.get_field(cx, b, team);
+                let t = team_of(cx, t).map_or(TEAM_NONE, Team::wire);
                 // `bomb_exploded` stands half a second before `alive` drops, so a charge that ends
                 // with the base alive was defused.
                 let planted = match host.get_field(cx, b, status) {
@@ -616,8 +620,7 @@ pub struct BasBase {
 
 /// [`ScriptRuntime::re_objectives`]: the retrieval state a bot plays to.
 pub struct ReObjectives {
-    pub attackers: String,
-    pub defenders: String,
+    pub sides: Sides,
     pub objectives: Vec<ReObjective>,
 }
 
@@ -644,8 +647,7 @@ pub struct ReObjective {
 
 /// [`ScriptRuntime::sd_objectives`]: the S&D state a bot plays to.
 pub struct SdObjectives {
-    pub attackers: String,
-    pub defenders: String,
+    pub sides: Sides,
     /// `(mins, maxs)` of each bombzone still standing.
     pub sites: Vec<Bounds>,
     /// The planted bomb's defuse trigger: its origin (what `distance` reads)

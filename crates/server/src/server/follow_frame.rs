@@ -70,7 +70,9 @@ pub(super) fn follow_end_frame(
     let teams: Vec<i32> = if mask == 0 {
         Vec::new()
     } else {
-        (0..clients.len()).map(|t| rt.client_team(t)).collect()
+        (0..clients.len())
+            .map(|t| rt.client_team(t).wire())
+            .collect()
     };
     // A script's `spectatorclient` may name any number; past the slots it
     // finds nothing and is written back to -1.

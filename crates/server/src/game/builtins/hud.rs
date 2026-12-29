@@ -6,8 +6,8 @@ use super::args::{float, string_or_localized};
 use crate::game::builtins::entity::entity_receiver;
 use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
-use crate::game::script::{TEAM_ALLIES, TEAM_AXIS, TEAM_SPECTATOR};
 use crate::game::slot::ClientSlot;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
 use super::{Builtin, Recv, Ret};
@@ -89,14 +89,12 @@ pub fn new_client_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: 
 /// matches (clientstate-wire-format.md, "`team`"). A `none` client, every player under `dm`,
 /// matches no team.
 pub fn new_team_hud_elem(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -> Ret {
-    let team = match &*super::args::string(cx, args.first(), "newTeamHudElem takes a team name")? {
-        "allies" => TEAM_ALLIES,
-        "axis" => TEAM_AXIS,
-        "spectator" => TEAM_SPECTATOR,
-        _ => return Err(ErrorKind::BadType("not a team name")),
-    };
+    let team = super::args::string(cx, args.first(), "newTeamHudElem takes a team name")?;
+    let team = Team::from_script(&team)
+        .filter(|t| *t != Team::None)
+        .ok_or(ErrorKind::BadType("not a team name"))?;
     let elem = host.ents.spawn_hud_elem(cx, host.profile.game)?;
-    with_hud(host, elem, |h| h.team = team)?;
+    with_hud(host, elem, |h| h.team = team.wire())?;
     Ok(Value::Entity(elem))
 }
 
@@ -619,7 +617,7 @@ pub(crate) mod tests {
             assert_eq!(state(&host, all).team, 0);
             assert_eq!(state(&host, mine).owner, 3);
             assert_eq!(state(&host, team).owner, HUD_OWNER_ALL);
-            assert_eq!(state(&host, team).team, TEAM_AXIS);
+            assert_eq!(state(&host, team).team, Team::Axis.wire());
 
             let bad = Value::String(cx.intern_exact("none"));
             assert!(new_team_hud_elem(&mut host, cx, None, &[bad]).is_err());

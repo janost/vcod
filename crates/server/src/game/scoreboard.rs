@@ -3,6 +3,7 @@
 //! returns, so its `b` lands where retail's does in the reliable stream.
 
 use crate::game::host::GameHost;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, Host, Value};
 
 /// What `Server` mirrors of one connected client slot before any script
@@ -152,11 +153,12 @@ impl GameHost {
             .collect();
         let mut rows = Vec::with_capacity(roster.len());
         for (slot, connecting, ping) in roster {
+            let team = self.client_team(cx, slot);
             let mut field = |name: &str| self.client_field(cx, slot, name);
             let num = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
             let score = num(field("score"));
             let deaths = num(field("deaths"));
-            let spectator = field("sessionteam").is_some_and(|t| t == "spectator");
+            let spectator = team == Some(Team::Spectator);
             let icon = field("statusicon").filter(|n| !n.is_empty());
             rows.push(Row {
                 slot,
@@ -190,11 +192,12 @@ impl GameHost {
             let Some(r) = self.clients[slot].roster else {
                 continue;
             };
+            let team = self.client_team(cx, slot);
             let mut field = |name: &str| self.client_field(cx, slot, name);
             let num = |v: Option<String>| v.and_then(|s| s.parse::<i64>().ok()).unwrap_or(0);
             let [score, deaths, kills, assists] =
                 ["score", "deaths", "kills", "assists"].map(|f| num(field(f)));
-            let spectator = field("sessionteam").is_some_and(|t| t == "spectator");
+            let spectator = team == Some(Team::Spectator);
             let icon = field("statusicon").filter(|n| !n.is_empty());
             let layout = self.allocators.layout();
             let icon = status_icon_index(&self.configstrings, layout, icon.as_deref());

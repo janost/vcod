@@ -6,7 +6,7 @@
 use vcod_gsc::{ArrayKey, EntId, Host, Target, Value};
 
 use super::builtins::entity::get_ent_array;
-use super::script::{CtfFlag, ScriptRuntime, SdObjectives, TEAM_ALLIES, TEAM_AXIS, UoObjectives};
+use super::script::{CtfFlag, ScriptRuntime, SdObjectives, Sides, UoObjectives, team_of};
 use super::trigger::entity_abs_bounds;
 
 /// A trigger the script sent 10000 units down (`triggerOff`,
@@ -52,16 +52,7 @@ impl ScriptRuntime {
             let Target::Struct(level) = cx.level() else {
                 unreachable!("level is a struct");
             };
-            let game = cx.game();
-            let mut team = |key: &str| {
-                let k = ArrayKey::Str(cx.intern_exact(key));
-                match cx.get_index(game, k) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    _ => String::new(),
-                }
-            };
-            let attackers = team("attackers");
-            let defenders = team("defenders");
+            let sides = Sides::read(cx, "attackers", "defenders");
             let mode = cx.intern_folded("bombmode");
             let key = match cx.get_field(level, mode) {
                 Value::Int(1) => "script_bombmode_single",
@@ -94,12 +85,7 @@ impl ScriptRuntime {
             } else {
                 None
             };
-            SdObjectives {
-                attackers,
-                defenders,
-                sites,
-                bomb,
-            }
+            SdObjectives { sides, sites, bomb }
         })
     }
 
@@ -117,10 +103,7 @@ impl ScriptRuntime {
             for name in ["allied_flag", "axis_flag"] {
                 let id = *entities(host, cx, name).first()?;
                 let t = host.get_field(cx, id, team);
-                let side = match text(cx, t)?.as_str() {
-                    "axis" => TEAM_AXIS,
-                    _ => TEAM_ALLIES,
-                };
+                let side = team_of(cx, t)?.wire();
                 let (Value::Vector(at), Value::Vector(home_at)) =
                     (host.get_field(cx, id, origin), host.get_field(cx, id, home))
                 else {
