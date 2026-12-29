@@ -450,6 +450,7 @@ impl VisionBlend {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     /// The prematch capture's configstring 9, `setExpFog(500, 3500,
     /// 0.501961, 0.501961, 0.45098, 0)` on mp_crash (cod4-handshake.md 5).
@@ -585,13 +586,6 @@ mod tests {
         b.set(Vision::parse(MP_CRASH), i32::MAX, 100);
         let c = b.at(200).film.contrast;
         assert!((c - Vision::default().film.contrast).abs() < 1e-3, "{c}");
-    }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     #[test]

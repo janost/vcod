@@ -213,12 +213,7 @@ impl RootClip {
 mod tests {
     use super::*;
     use crate::assets::model::DeltaPart;
-
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
-    }
+    use vcod_common::testing::fnv;
 
     fn clip(looped: bool, rot: Vec<(u16, [i16; 2])>) -> RootClip {
         let x = XAnim {
