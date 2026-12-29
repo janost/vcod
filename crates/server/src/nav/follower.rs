@@ -2134,7 +2134,7 @@ impl Follower {
     /// On a mantle edge, where its probe landed ([`super::Edge::land`]).
     pub fn mantle_land(&self, g: &NavGraph) -> Option<Vec3> {
         let (a, b) = self.mantle_edge(g)?;
-        g.edge(a, b)?.land
+        Some(g.edge(a, b)?.land?.at)
     }
 
     /// Whether the bot jumps on the way to the current waypoint: a jump edge, unless its walk on

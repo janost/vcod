@@ -811,13 +811,13 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         let mut nc = connected(&mut sv, addr(5), now);
-        let huff = Huffman::new();
 
         let mut w = MsgWriter::new();
         w.write_bits(CLC_CLIENT_COMMAND, 2);
         w.write_long(2); // skips sequence 1, which we never sent
         w.write_string("say hi");
         w.write_bits(CLC_EOF, 2);
+        let huff = Huffman::new();
         let pkt = nc
             .build_out(i32::from(sv.game.server_id), 0, 0, &w.into_ops(), &huff)
             .unwrap()
@@ -860,9 +860,9 @@ mod tests {
             pipelined(&mut sv, &mut nc, &cmds, now);
         }
         if sv.client_count() == 1 {
-            let huff = Huffman::new();
             let ack = nc.incoming_sequence as i32;
             let ops = move_ops(sv.core.checksum_feed, ack, NULL_USERCMD);
+            let huff = Huffman::new();
             let pkt = nc
                 .build_out(i32::from(sv.game.server_id), ack, 0, &ops, &huff)
                 .unwrap()
@@ -916,9 +916,9 @@ mod tests {
             nc: &mut Netchan,
             ring: &mut SnapshotRing,
         ) -> Vec<(Vec<String>, Option<u32>)> {
-            let huff = Huffman::new();
             let p = sv.game.proto;
             let mut out = Vec::new();
+            let huff = Huffman::new();
             for (_, pkt) in sv.take_outgoing() {
                 let msg = nc.process_in(&pkt, &huff).unwrap().unwrap();
                 let num = nc.incoming_sequence;
@@ -954,7 +954,6 @@ mod tests {
 
     /// One client command per sequence, all in one message.
     fn pipelined(sv: &mut Server, nc: &mut Netchan, cmds: &[&str], now: Instant) {
-        let huff = Huffman::new();
         let mut w = MsgWriter::new();
         for (i, cmd) in cmds.iter().enumerate() {
             w.write_bits(CLC_CLIENT_COMMAND, 2);
@@ -964,6 +963,7 @@ mod tests {
             nc.reliable[(i + 1) & 63] = cmd.to_string();
         }
         w.write_bits(CLC_EOF, 2);
+        let huff = Huffman::new();
         let pkt = nc
             .build_out(
                 i32::from(sv.game.server_id),
@@ -1064,10 +1064,10 @@ mod tests {
         assert_eq!(sv.client_count(), 1, "a full ring is not yet fatal");
         sv.send_server_command(0, "v one_more 1");
         assert_eq!(sv.client_count(), 0);
-        let huff = Huffman::new();
         sv.tick(now);
         let out = sv.take_outgoing();
         assert_eq!(out.len(), 1, "the zombie's message alone");
+        let huff = Huffman::new();
         let cmds = server_commands(&mut nc, &out[0].1, &huff);
         assert_eq!(
             cmds.last().map(String::as_str),
@@ -1151,43 +1151,33 @@ mod tests {
         w.into_ops()
     }
 
+    fn send_cmds(sv: &mut Server, nc: &mut Netchan, cmds: &[UserCmd], now: Instant) {
+        let ack = nc.incoming_sequence as i32;
+        let ops = move_ops_cmds(sv.core.checksum_feed, ack, cmds);
+        let pkt = nc.build_out(0x10, ack, 0, &ops, &Huffman::new()).unwrap();
+        sv.handle_packet(addr(5), &pkt.concat(), now);
+    }
+
     /// The `Primed` guard: entering again would park the sim at the spawn.
     #[test]
     fn a_later_move_leaves_a_flying_client_where_it_is() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let p = &PROTOCOL_V1;
         latest_snapshot(&mut sv, &mut nc, &mut ring, now);
 
         let later = now + std::time::Duration::from_millis(50);
-        let huff = Huffman::new();
-        let ack = nc.incoming_sequence as i32;
-        let ops = move_ops_cmds(
-            sv.core.checksum_feed,
-            ack,
+        send_cmds(
+            &mut sv,
+            &mut nc,
             &[UserCmd {
                 server_time: 50,
                 forward: 127,
                 ..Default::default()
             }],
-        );
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap().concat(),
             now,
         );
         let flying = latest_snapshot(&mut sv, &mut nc, &mut ring, later);
@@ -1196,19 +1186,14 @@ mod tests {
             "the client never left the spawn"
         );
 
-        let ack = nc.incoming_sequence as i32;
-        let ops = move_ops_cmds(
-            sv.core.checksum_feed,
-            ack,
+        send_cmds(
+            &mut sv,
+            &mut nc,
             &[UserCmd {
                 server_time: 100,
                 forward: 127,
                 ..Default::default()
             }],
-        );
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(0x10, ack, 0, &ops, &huff).unwrap().concat(),
             later,
         );
         let after = latest_snapshot(
@@ -1230,18 +1215,7 @@ mod tests {
     fn turning_cmds_integrate_per_cmd() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let t0 = now;
@@ -1249,7 +1223,6 @@ mod tests {
         let s = latest_snapshot(&mut sv, &mut nc, &mut ring, t0);
 
         // Forward at yaw 0 (faces +X), then the mouse swings to yaw 90 (+Y).
-        let ack = nc.incoming_sequence as i32;
         let cmds = [
             UserCmd {
                 server_time: 50,
@@ -1264,19 +1237,7 @@ mod tests {
                 ..Default::default()
             },
         ];
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_cmds(sv.core.checksum_feed, ack, &cmds),
-                &Huffman::new(),
-            )
-            .unwrap()
-            .concat(),
-            now,
-        );
+        send_cmds(&mut sv, &mut nc, &cmds, now);
         let s2 = latest_snapshot(&mut sv, &mut nc, &mut ring, t1);
         let o1 = s.ps.origin(&PROTOCOL_V1);
         let o2 = s2.ps.origin(&PROTOCOL_V1);
@@ -1296,42 +1257,19 @@ mod tests {
     fn stale_cmds_are_skipped() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let mut tick_at = now + std::time::Duration::from_millis(50);
 
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_cmds(
-                    sv.core.checksum_feed,
-                    ack,
-                    &[UserCmd {
-                        server_time: 500,
-                        forward: 127,
-                        ..Default::default()
-                    }],
-                ),
-                &Huffman::new(),
-            )
-            .unwrap()
-            .concat(),
+        send_cmds(
+            &mut sv,
+            &mut nc,
+            &[UserCmd {
+                server_time: 500,
+                forward: 127,
+                ..Default::default()
+            }],
             now,
         );
         let s1 = latest_snapshot(&mut sv, &mut nc, &mut ring, tick_at);
@@ -1342,26 +1280,14 @@ mod tests {
         );
 
         // A reordered/duplicated cmd from before serverTime 500.
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_cmds(
-                    sv.core.checksum_feed,
-                    ack,
-                    &[UserCmd {
-                        server_time: 0,
-                        forward: 127,
-                        ..Default::default()
-                    }],
-                ),
-                &Huffman::new(),
-            )
-            .unwrap()
-            .concat(),
+        send_cmds(
+            &mut sv,
+            &mut nc,
+            &[UserCmd {
+                server_time: 0,
+                forward: 127,
+                ..Default::default()
+            }],
             now,
         );
         tick_at += std::time::Duration::from_millis(50);
@@ -1582,19 +1508,11 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         sv.set_protocol(&PROTOCOL_V22);
         sv.load_world(World {
-            collision: test_world(&[(
+            spawn: ([0.0, 0.0, 0.125], 0.0),
+            ..World::bare(test_world(&[(
                 glam::Vec3::new(-4000.0, -4000.0, -64.0),
                 glam::Vec3::new(4000.0, 4000.0, 0.0),
-            )]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 0.125], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
+            )]))
         });
         let mut nc = begun(&mut sv, now);
         let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
@@ -1604,19 +1522,13 @@ mod tests {
         let mut seen = Vec::new();
         for i in 0..40 {
             let st = 100 + i * 50;
-            let ack = nc.incoming_sequence as i32;
             let cmd = UserCmd {
                 server_time: st,
                 forward: 127,
                 buttons: BUTTON_SPRINT_V22,
                 ..Default::default()
             };
-            let ops = move_ops_cmds(sv.core.checksum_feed, ack, &[cmd]);
-            let pkt = nc
-                .build_out(0x10, ack, 0, &ops, &Huffman::new())
-                .unwrap()
-                .concat();
-            sv.handle_packet(addr(5), &pkt, t);
+            send_cmds(&mut sv, &mut nc, &[cmd], t);
             t += std::time::Duration::from_millis(50);
             sv.core.sv_time_ms = st;
             let s = latest_snapshot_as(&mut sv, &mut nc, &mut ring, t, &PROTOCOL_V22);
@@ -1641,19 +1553,11 @@ mod tests {
             let mut sv = Server::new(cfg(), now);
             sv.set_protocol(p);
             sv.load_world(World {
-                collision: test_world(&[(
+                spawn: ([0.0, 0.0, 0.125], 0.0),
+                ..World::bare(test_world(&[(
                     glam::Vec3::new(-2000.0, -2000.0, -64.0),
                     glam::Vec3::new(2000.0, 2000.0, 0.0),
-                )]),
-                vis: vcod_common::bsp::Visibility::none(),
-                spawn: ([0.0, 0.0, 0.125], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                )]))
             });
             let mut nc = begun(&mut sv, now);
             let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
@@ -1664,18 +1568,12 @@ mod tests {
             for i in 0..30 {
                 let st = 100 + i * 50;
                 let up = if i == 10 { 127 } else { 0 };
-                let ack = nc.incoming_sequence as i32;
                 let cmd = UserCmd {
                     server_time: st,
                     up,
                     ..Default::default()
                 };
-                let ops = move_ops_cmds(sv.core.checksum_feed, ack, &[cmd]);
-                let pkt = nc
-                    .build_out(0x10, ack, 0, &ops, &Huffman::new())
-                    .unwrap()
-                    .concat();
-                sv.handle_packet(addr(5), &pkt, t);
+                send_cmds(&mut sv, &mut nc, &[cmd], t);
                 t += std::time::Duration::from_millis(50);
                 sv.core.sv_time_ms = st;
                 let s = latest_snapshot_as(&mut sv, &mut nc, &mut ring, t, decode);
@@ -1698,42 +1596,19 @@ mod tests {
     fn released_upmove_stops_the_climb() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let p = &PROTOCOL_V1;
 
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_cmds(
-                    sv.core.checksum_feed,
-                    ack,
-                    &[UserCmd {
-                        server_time: 500,
-                        up: 127,
-                        ..Default::default()
-                    }],
-                ),
-                &Huffman::new(),
-            )
-            .unwrap()
-            .concat(),
+        send_cmds(
+            &mut sv,
+            &mut nc,
+            &[UserCmd {
+                server_time: 500,
+                up: 127,
+                ..Default::default()
+            }],
             now,
         );
         let t1 = now + std::time::Duration::from_millis(50);
@@ -1749,20 +1624,7 @@ mod tests {
                 ..Default::default()
             })
             .collect();
-        let ack = nc.incoming_sequence as i32;
-        sv.handle_packet(
-            addr(5),
-            &nc.build_out(
-                0x10,
-                ack,
-                0,
-                &move_ops_cmds(sv.core.checksum_feed, ack, &releases),
-                &Huffman::new(),
-            )
-            .unwrap()
-            .concat(),
-            t1,
-        );
+        send_cmds(&mut sv, &mut nc, &releases, t1);
         // A clock the burst's last cmd is within 200 ms of: the earliest
         // cmds clamp up to 1000 ms behind it, and their frames run as one.
         sv.core.sv_time_ms = 1900;
@@ -1787,18 +1649,7 @@ mod tests {
     fn a_garbled_message_does_not_poison_the_base() {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
         let _ = latest_snapshot(&mut sv, &mut nc, &mut ring, now);

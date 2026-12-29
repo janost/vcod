@@ -3,6 +3,7 @@
 //! pass.
 
 use super::*;
+use crate::fx::sim::FxModel;
 use crate::renderer::geometry_pool::{GeometryPool, PoolRange, START_INDICES, START_VERTS};
 use crate::renderer::gpu_util;
 use crate::renderer::image_buckets::{Handle, WHITE};
@@ -254,7 +255,7 @@ pub(super) struct EntJoin {
 }
 
 /// The draw entity item `items[k]` opens in the scene pass: the surfaces
-/// [`ent_run`] joins and, with `joins`, the instances [`ent_instances`] repeats
+/// [`ent_run`] joins and the instances [`ent_instances`] repeats
 /// them on.
 pub(super) fn ent_join(
     items: &[SortedItem],
@@ -263,7 +264,6 @@ pub(super) fn ent_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     stops: &[Option<usize>],
-    joins: bool,
 ) -> EntJoin {
     let SortedItem::Model(mi) = items[k] else {
         unreachable!("an entity run holds entity items")
@@ -272,17 +272,14 @@ pub(super) fn ent_join(
     let n = ent_run(items, k, draws, (surfaces, skins), stops);
     let surf = &surfaces[d.surf as usize];
     let last = &surfaces[d.surf as usize + n - 1];
-    let r = match joins {
-        true => ent_instances(
-            items,
-            (k, n),
-            draws,
-            model_of,
-            skins[d.surf as usize].stages.len() == 1,
-            stops,
-        ),
-        false => 1,
-    };
+    let r = ent_instances(
+        items,
+        (k, n),
+        draws,
+        model_of,
+        skins[d.surf as usize].stages.len() == 1,
+        stops,
+    );
     EntJoin {
         items: n * r,
         indices: surf.first_index..last.first_index + last.index_count,
@@ -312,7 +309,7 @@ pub(super) fn prepass_reads(
     (cull_of(st.pipeline), cut)
 }
 
-/// The prepass's draw at `surfs[k]`: with `joins` (then `surfs` is sorted), the
+/// The prepass's draw at `surfs[k]` (`surfs` is sorted): the
 /// instance's next rigid surfaces with matching `reads`, whose indices follow
 /// on, repeated over the next instances of the model.
 pub(super) fn prepass_join(
@@ -321,14 +318,13 @@ pub(super) fn prepass_join(
     (surfaces, skins): (&[VmSurface], &[Rc<EntSkin>]),
     model_of: impl Fn(u32) -> usize,
     reads: impl Fn(u32) -> PrepassReads,
-    joins: bool,
 ) -> EntJoin {
     let rigid = |skin: &EntSkin| skin.stages.first().is_some_and(|st| st.rigid);
     let (i, s) = surfs[k];
     let surf = &surfaces[s as usize];
     let mut end = surf.first_index + surf.index_count;
     let mut n = 1;
-    if joins && rigid(&skins[s as usize]) {
+    if rigid(&skins[s as usize]) {
         let first = reads(s);
         while let Some(&(i2, s2)) = surfs.get(k + n)
             && i2 == i
@@ -342,10 +338,7 @@ pub(super) fn prepass_join(
             n += 1;
         }
     }
-    let r = match joins {
-        true => prepass_instances(surfs, (k, n), model_of),
-        false => 1,
-    };
+    let r = prepass_instances(surfs, (k, n), model_of);
     EntJoin {
         items: n * r,
         indices: surf.first_index..end,
@@ -700,6 +693,22 @@ pub struct DynamicModelInstance {
     /// The refEntity's `shaderRGBA` is white: a player and a corpse. Every other model leaves it
     /// zero (cgame 0x30028210, 0x30028400; cod11-shader-scripts.md 3).
     pub white: bool,
+}
+
+impl DynamicModelInstance {
+    /// An effect's model element, uploaded as `model`.
+    pub fn of_effect(m: &FxModel, model: ModelHandle, light_origin: glam::Vec3) -> Self {
+        let [f, l, u] = m.axis.map(|a| a.extend(0.0));
+        DynamicModelInstance {
+            model,
+            transform: glam::Mat4::from_cols(f, l, u, m.origin.extend(1.0)),
+            bones: None,
+            light_origin,
+            shader_time: None,
+            lod_scale: m.lod_scale,
+            white: false,
+        }
+    }
 }
 
 /// Per-instance vertex data. `bone_base` 0 is the shared identity block.
@@ -1796,8 +1805,8 @@ impl Renderer {
 
     /// Picks each instance's lights (one pick per distinct origin, so a
     /// player's parts share one), points its `light_set` at them and writes
-    /// the sets that changed; returns the bytes written.
-    pub(super) fn write_entity_lights(&mut self) -> usize {
+    /// the sets that changed.
+    pub(super) fn write_entity_lights(&mut self) {
         let d = &mut self.dynamic;
         if let Some(c4) = &mut d.cod4_light {
             // one block per distinct lighting origin, as `R_AllocModelLighting`'s cache
@@ -1828,7 +1837,7 @@ impl Renderer {
             d.materials
                 .cod4_volume
                 .write_blocks(&self.queue, c4.blocks(), changed.clone());
-            return match c4.sets() {
+            match c4.sets() {
                 [] => d
                     .light_written
                     .write(&self.queue, &d.light_buf, &[GpuLightSet::default()]),
@@ -1836,6 +1845,7 @@ impl Renderer {
                     .light_written
                     .write_within(&self.queue, &d.light_buf, sets, changed),
             };
+            return;
         }
         let mut sets = Vec::new();
         let mut seen: BitsMap<[u32; 3], u32> =
@@ -1879,7 +1889,7 @@ impl Renderer {
         if sets.is_empty() {
             sets.push(GpuLightSet::default());
         }
-        d.light_written.write(&self.queue, &d.light_buf, &sets)
+        d.light_written.write(&self.queue, &d.light_buf, &sets);
     }
 }
 

@@ -21,10 +21,7 @@ use crate::game::vote::VoteRules;
 pub enum DeleteFrees {
     /// CoD1: 100 ms on.
     Later,
-    /// CoD2: the number joins `G_Spawn`'s free list and a gun's gunner lets go inside the call
-    /// (`Scr_Delete` 0x8111ea2), but the entity goes 100 ms on, where retail's goes too.
-    NumberInCall,
-    /// CoD4 1.7 (0x80c3cd6): inside the call.
+    /// CoD2 (`Scr_Delete` 0x8111ea2) and CoD4 1.7 (0x80c3cd6): inside the call.
     InCall,
 }
 
@@ -535,7 +532,7 @@ pub static COD2: HostProfile = HostProfile {
     builtins: BuiltinSet::cod2,
     compile_against_builtins: true,
     ent_reuse_after_ms: Some(500),
-    delete_frees: DeleteFrees::NumberInCall,
+    delete_frees: DeleteFrees::InCall,
     delete_refuses_client: true,
     hud_free_notifies_death: false,
     solid_writes_models: true,

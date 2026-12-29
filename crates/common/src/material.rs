@@ -564,8 +564,8 @@ pub struct Material {
     /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD2 material
     /// under `mtlCullFace == Back`, a CoD4 one whose lit state does (cod4-world.md 8).
     pub entity_cull: bool,
-    /// A CoD4 `distortion_*` effect's `distortionScale.xy`: how far its offset map bends the copy
-    /// of the scene it draws (cod4-effects.md 17).
+    /// A CoD2 or CoD4 `distortion*` effect's `distortionScale.xy`: how far its offset map bends the
+    /// copy of the scene it draws (cod2-materials.md 9.11, cod4-effects.md 17).
     pub distortion: Option<[f32; 2]>,
     /// Whether a CoD2 material's set names the `shadowcookie caster` and `shadowcookie receiver`
     /// techniques: it draws into a shadow cookie, or takes them (cod2-materials.md 9.8).

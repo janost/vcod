@@ -768,4 +768,37 @@ mod tests {
             assert_eq!(e.get(f::FROM_Y), 11);
         });
     }
+
+    /// The `eFlags` bits from 0x100 one place down, the events renumbered, an
+    /// event entity's `eType` from `ET_EVENTS` 16 (coduo-diff.md 8, 11).
+    #[test]
+    fn protocol_22_writes_uos_event_and_flag_numbers() {
+        use vcod_common::net::event_ids::{EV_FIRE_WEAPON, EV_OBITUARY};
+        use vcod_common::net::flags::EF_FIRING;
+        use vcod_common::net::msg;
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V22};
+        let p = &PROTOCOL_V22;
+        let mut es = msg::EntityState::null(p);
+        let set = |es: &mut msg::EntityState, name: &str, v: i32| {
+            let i = msg::EntityState::field_index(p, name).unwrap();
+            es.fields[i] = v;
+        };
+        set(&mut es, "eFlags", EF_FIRING | 0x20);
+        set(&mut es, "events[1]", EV_FIRE_WEAPON);
+        set(
+            &mut es,
+            "eType",
+            vcod_common::net::events::ET_EVENTS + EV_OBITUARY,
+        );
+        entity_to_protocol(p, &mut es);
+        assert_eq!(es.field_i32(p, "eFlags"), 0x200 | 0x20);
+        assert_eq!(es.field_i32(p, "events[1]"), 163);
+        assert_eq!(es.field_i32(p, "eType"), 16 + 209);
+        // 1.1 is left alone.
+        let mut es = msg::EntityState::null(&PROTOCOL_V1);
+        let i = msg::EntityState::field_index(&PROTOCOL_V1, "eFlags").unwrap();
+        es.fields[i] = EF_FIRING;
+        entity_to_protocol(&PROTOCOL_V1, &mut es);
+        assert_eq!(es.fields[i], EF_FIRING);
+    }
 }

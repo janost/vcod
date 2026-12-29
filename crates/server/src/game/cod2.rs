@@ -1107,6 +1107,7 @@ impl Cod2Level {
         crate::tick_trace::step!("Scr_RunThreads");
         _p = crate::tick_profile::phase("frame/scripts");
         self.rt.run_threads(now_ms);
+        self.rt.clear_removed();
         self.sync_rules();
         _p = crate::tick_profile::phase("frame/drops");
         self.place_drops();
@@ -1204,10 +1205,7 @@ impl Cod2Level {
         let Some(link) = p.link_to.clone() else {
             return;
         };
-        // A `delete()` lets its children go inside the call (`G_FreeEntity` 0x811ee50), ahead of the
-        // free ours waits with.
-        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(&link).filter(|_| !deleted) {
+        match self.rt.linked_spot(&link) {
             Some(at) => {
                 self.move_client(slot, at);
                 self.link_body(slot, at.to_array(), false);

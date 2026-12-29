@@ -265,9 +265,11 @@ fn slot_key(
     let px_scale = 0.25 * v.scale / font.unit_scale();
     let top = 13.6 - font.max_height as f32 * font.glyph_scale * 0.25;
     for (dx, rgba) in [(1.0, [0.0, 0.0, 0.0, a]), (0.0, white(a))] {
-        let [px, py] = v.point(x + dx, top + dx);
+        let at = v.point(x + dx, top + dx);
         let rgba = v.tint(rgba);
-        font::layout_cells(font, &text, px, py, px_scale, 6.0 * v.scale, rgba, out);
+        let cell = Some(6.0 * v.scale);
+        let plain = font::TextStyle::NORMAL;
+        font::layout(font, &text, at, px_scale, cell, rgba, plain, v.scale, out);
     }
 }
 

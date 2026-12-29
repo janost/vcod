@@ -565,37 +565,26 @@ mod tests {
     }
 
     #[test]
-    fn uo_allow_jeeps_sets_scr_allow_jeeps() {
-        let walk = uo("allow_jeeps 0 Allow_Jeeps \"\" map x", &mut String::new());
-        assert_eq!(
-            walk.uo,
-            vec![
-                UoWord::Set("scr_allow_jeeps", "0".into()),
-                UoWord::Set("scr_allow_jeeps", String::new())
-            ]
-        );
-        assert!(!walk.noautoexec());
-        let end = uo("allow_jeeps", &mut String::new()).end;
-        assert_eq!(
-            end.warning(),
-            Some(
-                "No value specified after 'allow_jeeps' keyword in sv_mapRotation - forcing map_restart."
-            )
-        );
-    }
-
-    #[test]
-    fn uo_allow_tanks_sets_scr_allow_tanks() {
-        let walk = uo("allow_tanks 0 gametype sd map x", &mut String::new());
-        assert_eq!(walk.uo, vec![UoWord::Set("scr_allow_tanks", "0".into())]);
-        assert_eq!(walk.gametype.as_deref(), Some("sd"));
-        let end = uo("allow_tanks", &mut String::new()).end;
-        assert_eq!(
-            end.warning(),
-            Some(
-                "No value specified after 'allow_tanks' keyword in sv_mapRotation - forcing map_restart."
-            )
-        );
+    fn uo_allow_words_set_their_scr_allow_cvars() {
+        for (word, cvar) in [
+            ("allow_jeeps", "scr_allow_jeeps"),
+            ("allow_tanks", "scr_allow_tanks"),
+        ] {
+            let rot = format!("{word} 0 {} \"\" gametype sd map x", word.to_uppercase());
+            let walk = uo(&rot, &mut String::new());
+            let set = [
+                UoWord::Set(cvar, "0".into()),
+                UoWord::Set(cvar, String::new()),
+            ];
+            assert_eq!(walk.uo, set, "{word}");
+            assert_eq!(walk.gametype.as_deref(), Some("sd"), "{word}");
+            assert!(!walk.noautoexec(), "{word}");
+            let end = uo(word, &mut String::new()).end;
+            let warning = format!(
+                "No value specified after '{word}' keyword in sv_mapRotation - forcing map_restart."
+            );
+            assert_eq!(end.warning(), Some(warning.as_str()));
+        }
     }
 
     /// Each word and value is an `Unknown keyword`.

@@ -2,7 +2,7 @@
 
 use super::assets::Loaded;
 use super::env::HudEnv;
-use super::weapon_info::OwnerDraw;
+use super::weapon_info::{OwnerDraw, layout_item};
 use super::*;
 use vcod_cod4::menuexp;
 
@@ -159,6 +159,10 @@ impl Cod4Hud {
     pub(super) fn step_cursor_hint(&mut self, s: &Cod4Session, now: i32) {
         if let Some(snap) = s.client().snapshots.last() {
             let u = |n: &str| snap.ps.get(n).unwrap_or(0);
+            // None in third person, so a dead player's fades out.
+            if u("pm_type") >= PM_DEAD {
+                return;
+            }
             self.hint
                 .step(u("cursorHint"), u("cursorHintString") as i32, now);
         }
@@ -180,11 +184,6 @@ impl Cod4Hud {
             return None;
         }
         let snap = s.client().snapshots.last()?;
-        // vcod-server's dead end frame leaves a dead body's last hint; the
-        // HUD draws none past `PM_DEAD` (cod4-hud.md 20).
-        if snap.ps.word(vcod_cod4::ps_word!("pm_type")) >= PM_DEAD {
-            return None;
-        }
         let subject = self.hint_subject(l, s, &snap.ps, shell)?;
         let font = l.fonts.pick(it.font, it.text_scale, sp);
         let measure = |t: &str| font::measure(font, t, it.text_scale / font.unit_scale());
@@ -301,21 +300,7 @@ impl Cod4Hud {
             };
             let mut rgba = it.fore_color;
             rgba[3] = alpha;
-            let item = |rect: [f32; 4]| h::MenuItem {
-                rect: h::MenuRect {
-                    rect,
-                    horz_align: it.align[0],
-                    vert_align: it.align[1],
-                    background: None,
-                },
-                owner_draw: it.owner_draw,
-                font: it.font,
-                text_scale: it.text_scale,
-                text_style: it.text_style,
-                fore_color: rgba,
-                text_align: it.text_align,
-                text: None,
-            };
+            let item = |rect: [f32; 4]| layout_item(it, rect, rgba);
             for (t, x, y) in d.texts {
                 let draw = OwnerDraw::Text {
                     text: t,

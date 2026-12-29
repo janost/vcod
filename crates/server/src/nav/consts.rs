@@ -15,7 +15,8 @@ pub(super) const OFF_PATH_STEPS: f32 = 4.0;
 /// body rests on 15.9998 below its top, over the slack a slope leaves.
 pub(super) const JUMP_PASS: f32 = 15.0;
 
-/// How far aside of a drop's node [`NavGraph::mark_risky`] walks it again.
+/// How far aside of a drop's node [`NavGraph::mark_risky`] walks it again, and of a jump's foot
+/// [`NavGraph::land_jumps`] climbs.
 pub(super) const RISK_ASIDE: f32 = 4.0;
 
 /// How many of the nearest nodes [`NavGraph::nearest_walkable`] walks to.

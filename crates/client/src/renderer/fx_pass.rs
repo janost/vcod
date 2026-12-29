@@ -41,9 +41,12 @@ pub(super) const FX_VERT_ALPHA_GE128: u32 = 16;
 /// `fx.wgsl`: the feather reads the view depth itself, CoD4's
 /// `zfeather.hlsl`, not CoD2's clip z (`Material::feather_view_depth`).
 pub(super) const FX_VERT_FEATHER_W: u32 = 32;
-/// `fx.wgsl`: a CoD4 distortion quad, whose `feather` and `size` carry
+/// `fx.wgsl`: a distortion quad, whose `feather` and `size` carry
 /// the material's `distortionScale` (`fs_distort`).
 pub(super) const FX_VERT_DISTORT: u32 = 64;
+/// `fx.wgsl`: CoD2's `distortion.hlsl`, whose vertex colour tints the picture and leaves the bend
+/// alone.
+pub(super) const FX_VERT_DISTORT_TINT: u32 = 128;
 /// `tex_samplers.wgsl`'s `F_CLAMP_S`, `F_CLAMP_T`: bundle 0 clamps that axis.
 pub(super) const FX_VERT_CLAMP_S: u32 = STAGE_FLAG_CLAMP_S;
 pub(super) const FX_VERT_CLAMP_T: u32 = STAGE_FLAG_CLAMP_T;
@@ -328,7 +331,7 @@ pub(super) struct FxRun {
     /// CoD4's feather: 1.7's `floatZ` holds the models, so its copy waits for
     /// the split (cod4-client-perf.md 20); CoD2's goes before the first model.
     pub(super) view_depth: bool,
-    /// A CoD4 distortion run, drawn over the scene copy after the split.
+    /// A distortion run, drawn over the scene copy after the split.
     pub(super) distort: bool,
     /// A run of CoD2 clouds has instances and no quads.
     pub(super) cloud: Option<std::ops::Range<u32>>,
@@ -442,25 +445,27 @@ impl Renderer {
 
         // By material sort first, as retail's draw list (shader doc 5), a CoD2 effect by its
         // blast, then by the shader's place. One lookup per run of a shader.
-        let mut keys: HashMap<&str, (f32, u32)> = HashMap::new();
-        let mut last: Option<(&str, (f32, u32))> = None;
+        let mut keys: HashMap<&str, ([f32; 2], u32)> = HashMap::new();
+        let mut last: Option<(&str, ([f32; 2], u32))> = None;
         let mut order: Vec<((f32, u32, u32), &FxQuad)> = Vec::with_capacity(quads.len());
         for quad in quads {
             let key = match last {
                 Some((name, key)) if name == &*quad.shader => key,
                 _ => {
                     let key = *keys.entry(&*quad.shader).or_insert_with(|| {
-                        let sort = fx_material(&self.shader_lib, &quad.shader)
-                            .map_or(SORT_BLEND, |sh| sh.sort);
+                        let sh = fx_material(&self.shader_lib, &quad.shader);
+                        // off a blast and on one
+                        let sorts = [0, 1].map(|blast| run_sort(blast, sh));
                         let fx_order = self.level.fx_order.as_mut();
                         let place = fx_order.map_or(0, |o| o.place(&self.shader_lib, &quad.shader));
-                        (sort, place)
+                        (sorts, place)
                     });
                     last = Some((&*quad.shader, key));
                     key
                 }
             };
-            order.push(((run_sort(quad.blast, key.0), quad.blast, key.1), quad));
+            let sort = key.0[usize::from(quad.blast > 0)];
+            order.push(((sort, quad.blast, key.1), quad));
         }
         order.sort_by(|(a, _), (b, _)| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         let mut verts: Vec<FxVert> = Vec::with_capacity(quads.len() * 4);
@@ -499,6 +504,9 @@ impl Renderer {
                 };
                 if distortion.is_some() {
                     flags |= FX_VERT_DISTORT;
+                    if blast > 0 {
+                        flags |= FX_VERT_DISTORT_TINT;
+                    }
                 }
                 for (_, quad) in group {
                     let rgba = fx_stage_rgba(draw.stage, quad.rgba, self.identity_light, time);

@@ -40,7 +40,7 @@ const CLOSED_PROBES: &str = "crates/gsc/tests/fixtures/semantics/client-probes/R
 
 const FILE_ENDINGS: [&str; 8] = ["rs", "sh", "py", "md", "toml", "yml", "wgsl", "java"];
 
-fn root() -> PathBuf {
+pub(crate) fn root() -> PathBuf {
     Path::new(vcod_common::manifest_dir!()).join("../..")
 }
 
@@ -66,7 +66,7 @@ fn repo_files(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 /// `path` from the repo's root, with `/` on Windows too.
-fn from_root(path: &Path) -> String {
+pub(crate) fn from_root(path: &Path) -> String {
     let rel = path.strip_prefix(root()).unwrap().to_string_lossy();
     rel.replace('\\', "/")
 }

@@ -1606,16 +1606,16 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                 Vec3::from(angles_to_axis_msvc(d.angles.to_array())[0])
             });
             let still = e.vel == Vec3::ZERO && p.accel == Vec3::ZERO;
-            let held = frame.is_some() && still && p.cod2.is_none();
-            let plays = if held {
-                emit_held(&mut e, now_ms)
-            } else {
-                emit_along(&mut e, p.accel, now_ms, rng)
+            let along = |plays: Vec<Vec3>| plays.into_iter().map(|pos| (pos, forward)).collect();
+            let plays: Vec<_> = match &p.cod2 {
+                Some(l) => emit_cod2(&mut e, l, age_ms as i64, now_ms, rng),
+                None if frame.is_some() && still => along(emit_held(&mut e, now_ms)),
+                None => along(emit_along(&mut e, p.accel, now_ms, rng)),
             };
-            for pos in plays {
+            for (pos, dir) in plays {
                 let (pos, dir) = match frame {
                     Some(f) => (f.origin + f.rotate(pos), f.rotate(forward)),
-                    None => (pos, forward),
+                    None => (pos, dir),
                 };
                 chains.push(Chain {
                     due: now,
@@ -1718,6 +1718,43 @@ fn emit_held(e: &mut Emit, now_ms: i64) -> Vec<Vec3> {
     let steps = (now_ms - e.last_ms + EMIT_STEP_MS - 1).max(0) / EMIT_STEP_MS;
     e.last_ms += steps * EMIT_STEP_MS;
     vec![e.pos; steps as usize]
+}
+
+/// CoD2's `UpdateEmitFx` (Mac 0xa3f76): it plays on the 12 ms step that passed the
+/// spacing, along the velocity there, and only then steps back to the spacing. Returns each play's
+/// point and direction.
+fn emit_cod2(
+    e: &mut Emit,
+    l: &cod2::Live,
+    age_ms: i64,
+    now_ms: i64,
+    rng: &mut Rng,
+) -> Vec<(Vec3, Vec3)> {
+    let secs = |ms: i64| ms as f32 * 0.001;
+    let mut out = Vec::new();
+    let (mut clock, mut walked, mut s) = (e.last_ms, 0, 0);
+    while clock < now_ms {
+        s += EMIT_STEP_MS;
+        let v = l.velocity(secs(age_ms + walked));
+        let gone = v * secs(s);
+        let over = gone.length_squared() - e.spacing * e.spacing;
+        if over < 0.0 {
+            clock += EMIT_STEP_MS;
+            continue;
+        }
+        out.push((e.pos + gone, v.normalize_or(l.axis[0])));
+        let slope = 2.0 * v.length_squared() * secs(s);
+        if slope != 0.0 {
+            s = (s - (over / slope * 1000.0 + 0.5).floor() as i64).max(clock - e.last_ms);
+        }
+        e.pos += l.velocity(secs(age_ms + walked + s)) * secs(s);
+        e.last_ms += s;
+        walked += s;
+        clock = e.last_ms;
+        s = 0;
+        e.spacing = emit_spacing(rng, e.density, e.variance);
+    }
+    out
 }
 
 /// `CEmitter::Update`'s `emitFx` loop (CoDMP.exe 0x48fcd4..0x4902ef; grammar
@@ -4870,27 +4907,43 @@ mod tests {
         };
         e.density = R1 { a: 10.0, b: 10.0 };
         e.emit_fx = vec!["fx/puff".into()];
-        let mut s = sys_with_files(&[("fx/emit.efx", vec![e])]);
-        let at = SpawnAt::Directed {
-            pos: Vec3::ZERO,
-            dir: Vec3::X,
+        // CoD2 plays on the step itself, along the velocity (Mac 0xa3f76).
+        let mut fs = Pk3Fs::empty();
+        let curve = |axis: &str, v: &str| {
+            format!("velocity{axis}\n{{\ncurve\n[\n0 1\n1 1\n]\nscale {v}\n}}\n")
         };
-        s.spawn(&Pk3Fs::empty(), "fx/emit.efx", at, 0.0);
-        let mut plays = Vec::new();
-        for i in 1..=10 {
-            let now = i as f64 * 0.01;
-            s.step(0.01, now, None);
-            for c in s.chains.drain(..) {
-                assert_eq!(c.path, "fx/puff.efx");
-                assert_eq!(c.depth, 1);
-                plays.push((now, spawn_pos(c.at)));
+        let file = "Emitter\n{\nlife 100\ndensity 10\nvariance 0\nemitfx\n[\nfx/puff\n]\n";
+        let file = file.to_string() + &curve("X", "160") + &curve("Y", "120") + "}\n";
+        fs.overlay("fx/a.efx", file.into_bytes());
+        let cod2 = cod2::load(&fs, "fx/a").unwrap().emitters.remove(0);
+        for (game, e, want) in [("CoD1", e, [10.2, 20.4]), ("CoD2", cod2, [12.0, 22.2])] {
+            let mut s = sys_with_files(&[("fx/emit.efx", vec![e])]);
+            let at = SpawnAt::Directed {
+                pos: Vec3::ZERO,
+                dir: Vec3::X,
+            };
+            s.spawn(&Pk3Fs::empty(), "fx/emit.efx", at, 0.0);
+            let mut plays = Vec::new();
+            for i in 1..=10 {
+                let now = i as f64 * 0.01;
+                s.step(0.01, now, None);
+                for c in s.chains.drain(..) {
+                    assert_eq!(c.path, "fx/puff.efx");
+                    assert_eq!(c.depth, 1);
+                    let SpawnAt::Directed { pos, dir } = c.at else {
+                        panic!("{game}");
+                    };
+                    assert!((dir - pos.normalize()).length() < 1e-3, "{game} {dir}");
+                    plays.push((now, pos.length()));
+                }
+            }
+            assert_eq!(plays.len(), 2, "{game} {plays:?}");
+            // The walk steps past `now` once: the 50 ms frame samples 60 ms.
+            assert!((plays[0].0 - 0.05).abs() < 1e-4, "{game} {plays:?}");
+            for (got, want) in plays.iter().zip(want) {
+                assert!((got.1 - want).abs() < 1e-3, "{game} {plays:?}");
             }
         }
-        assert_eq!(plays.len(), 2, "{plays:?}");
-        // The walk steps past `now` once: the 50 ms frame samples 60 ms.
-        assert!((plays[0].0 - 0.05).abs() < 1e-4, "{plays:?}");
-        assert!((plays[0].1 - Vec3::new(10.2, 0.0, 0.0)).length() < 1e-3);
-        assert!((plays[1].1 - Vec3::new(20.4, 0.0, 0.0)).length() < 1e-3);
     }
 
     /// cod4-effects.md 15.

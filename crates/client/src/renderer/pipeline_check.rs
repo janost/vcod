@@ -13,6 +13,11 @@ use super::*;
 
 pub(crate) use super::headless::Errors;
 
+const TRAIL: crate::screen_blend::Trail = crate::screen_blend::Trail {
+    decay_ms: 500,
+    now: 0,
+};
+
 /// One map-loading live session at a time in the test binary, as each holds up
 /// to 3.6 GB. Take it before the server loads. `None` without an adapter: the
 /// test returns before it loads a map it could not draw.
@@ -135,7 +140,7 @@ impl Renderer {
             vignette: 1.0,
             grain: 1.0,
         };
-        self.set_screen_blend(Some(500));
+        self.set_screen_blend(Some(TRAIL));
         self.dynamic_light = 1;
         self.dlight_quality = true;
     }
@@ -1054,7 +1059,7 @@ fn cod4_renderer_builds_and_draws_without_validation_errors() {
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ] {
         r.set_cod4_shock(Some(screen));
@@ -1094,7 +1099,7 @@ fn draw_shapes(
             white: 128.0,
             grab: 128.0,
         },
-        Screen::Blur { decay_ms: 500 },
+        Screen::Blur(TRAIL),
         Screen::Off,
     ];
     for (shape, settings) in [("no post pass", Default::default()), ("post only", post)] {
@@ -1109,7 +1114,7 @@ fn draw_shapes(
                 assert_clean(errors, &format!("{what}, {shape}, {screen:?}"));
             }
         } else {
-            r.set_screen_blend(Some(500));
+            r.set_screen_blend(Some(TRAIL));
             draw_frames(r, fs, at, &[], || None);
             assert_clean(errors, &format!("{what}, {shape}, the shock blend"));
         }
@@ -1363,7 +1368,6 @@ fn cod2_cookie_receivers_over_the_prepass() {
         return;
     };
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.depth_prepass = true;
     vcod_cod2::model::register();
     let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
@@ -1379,7 +1383,7 @@ fn cod2_cookie_receivers_over_the_prepass() {
     for (name, at) in [("spawn", spawn_eye(&bsp)), ("behind", behind)] {
         let mut frames = Vec::new();
         for (tag, on) in [("own", false), ("prepass", true)] {
-            r.cookies_on_prepass = on;
+            r.depth_prepass = on;
             draw_frames(&mut r, &fs, at, &[], || None);
             assert_clean(&errors, &format!("CoD2 mp_toujane frame ({name}, {tag})"));
             let (w, h, bgra) = r.read_offscreen().expect("offscreen target");

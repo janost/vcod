@@ -1,7 +1,8 @@
 //! One map out of its walked zone: the render world's vertices, surfaces,
 //! materials, cells and static models, the entity string, and the
 //! collision map's counts with every index in it range-checked. Layouts
-//! and the evidence for each: `docs/research/cod4-world.md`.
+//! and the evidence for each: `docs/research/cod4-world.md`. [`ServerMap`] is the part a server
+//! reads.
 
 use crate::assets::Assets;
 use crate::assets::model::XModel;

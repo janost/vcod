@@ -7,8 +7,9 @@
 use super::HudQuad;
 use super::friends::{Mark, decode_friend_info};
 use super::hudelem::Virtual;
-use super::player::{COMPASS_RADIUS, HintLayout, compass_offset};
+use super::player::HintLayout;
 use vcod_common::ui_menu::UiItem;
+use vcod_common::x87::angle_subtract;
 
 const WHITE: [f32; 4] = [1.0; 4];
 
@@ -60,11 +61,6 @@ impl Seat {
     }
 }
 
-/// `AngleNormalize180(a - b)` (0x3004bd70).
-fn normalize180(a: f32, b: f32) -> f32 {
-    (a - b + 180.0).rem_euclid(360.0) - 180.0
-}
-
 /// The stance owner draw (0x3002efc0): the sprint icon over the stance's
 /// while sprinting, then the fatigue fill, drained from the top as stamina
 /// goes, then the stance flash in white. Not drawn from a vehicle seat.
@@ -114,7 +110,7 @@ pub fn vehicle_body(
     out: &mut Vec<HudQuad>,
 ) {
     if let Some(art) = item.background.as_ref().filter(|_| seat.shows(item)) {
-        let body = normalize180(view_yaw, seat.body_yaw);
+        let body = angle_subtract(view_yaw, seat.body_yaw);
         out.push(v.turned(item.rect, body, item.fore, art));
     }
 }
@@ -139,7 +135,7 @@ pub fn vehicle_barrel(
         [w / 2.0, -0.75 * h],
         [w / 2.0, h / 4.0],
     ];
-    let turn = normalize180(view_yaw, turret);
+    let turn = angle_subtract(view_yaw, turret);
     let mut q = v.rotated((x, y), corners, turn, item.fore, art);
     q.uvs = [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]];
     out.push(q);
@@ -261,14 +257,7 @@ impl CompassVehicles {
             else {
                 continue;
             };
-            let (dx, dy) = match at {
-                Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
-                Mark::Toward([x, y]) => {
-                    let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
-                    let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
-                    (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
-                }
-            };
+            let (dx, dy) = at.offset(view_yaw, eye);
             let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = TANK_ICON / 2.0;
             let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
@@ -280,7 +269,7 @@ impl CompassVehicles {
             out.push(v.rotated(
                 (cx, cy),
                 corners,
-                normalize180(view_yaw, slot.yaw),
+                angle_subtract(view_yaw, slot.yaw),
                 [0.0, 1.0, 0.0, 1.0],
                 shader,
             ));

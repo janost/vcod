@@ -1,4 +1,5 @@
-//! Vector arithmetic rounded as the 1.1 binaries' x87 code rounds it: every intermediate kept on
+//! Vector arithmetic and angle folds as retail's x87 code rounds them, CoD2's and CoD4's ports'
+//! too, each rounding under its own name. 1.1's keeps every intermediate on
 //! the 80-bit stack (an `f64` here, or an [`F80`] where an `f64` would round twice) and one
 //! rounding to `f32` where the binary stores. The game module's `VectorNormalize` (game.mp 0x3d8d8)
 //! and `CrossProduct` (0x3d86c) and the engine's (`cod_lnxded` 0x8065a38, 0x80659cc) round alike.

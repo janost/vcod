@@ -1,5 +1,6 @@
 //! `--net-probe`, the headless spectate client. Lives in the client crate
-//! because cue resolution needs the audio alias tables.
+//! because cue resolution needs the audio alias tables. Here: `probe()`'s loop and the helpers
+//! the modes share; the modes are in `probe/`.
 
 use net::flags::{PM_DEAD, PM_NORMAL};
 use std::collections::BTreeMap;

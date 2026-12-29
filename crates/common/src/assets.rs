@@ -1,3 +1,6 @@
+//! Image decoding, `.dds`, `.tga` and `.jpg`, the lookup of a material's or skin's image and
+//! the decoded-image cache.
+
 use crate::asset_source::{Asset, AssetKind, AssetSource};
 use crate::pk3::Pk3Fs;
 use crate::shader::ShaderLib;

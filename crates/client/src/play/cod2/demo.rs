@@ -302,8 +302,11 @@ mod tests {
             assert_eq!(cam.pos, ps.origin + Vec3::Z * 8.0, "at {}", f.time_ms);
             assert_eq!(Vec3::from(f.eye()), ps.origin);
             assert_eq!(s.view(), None, "alive");
+            assert!(!s.lerped_body(&f), "a free spectator");
         }
         assert!(frames > 800, "{frames} frames");
+        s.view.snap.as_mut().unwrap().ps.pm_type = vcod_cod2::pmove::pm_type::NORMAL;
+        assert!(s.lerped_body(&s.frame().unwrap()), "the recorder on foot");
         let snap = s.view.snap.as_mut().unwrap();
         snap.ps.pm_type = vcod_cod2::pmove::pm_type::DEAD;
         snap.ps.raw.stats[1] = 90;
