@@ -399,6 +399,7 @@ pub fn fixture_frames(
     gamestate: &str,
     snapshots: &str,
 ) -> Vec<Frame> {
+    use crate::net::demo::DemoReader;
     use crate::net::huffman::Huffman;
     use crate::net::msg::MsgReader;
     use crate::net::snapshot::{SVC_EOF, SVC_NOP, SVC_SERVER_COMMAND, SVC_SNAPSHOT, SnapshotRing};
@@ -406,16 +407,11 @@ pub fn fixture_frames(
     let gs = fixture_gamestate(p, gamestate);
     let mut ring = SnapshotRing::new();
     ring.set_baselines(gs.baselines.clone());
-    let data = fixture(snapshots);
+    let mut capture = DemoReader::with_max(fixture(snapshots), usize::MAX);
     let mut out = Vec::new();
     let mut commands = Vec::new();
-    let mut off = 0usize;
-    while off + 8 <= data.len() {
-        let message_num = u32::from_le_bytes(data[off..off + 4].try_into().unwrap());
-        let len = u32::from_le_bytes(data[off + 4..off + 8].try_into().unwrap()) as usize;
-        off += 8;
-        let mut r = MsgReader::new(&data[off + 4..off + len], &h);
-        off += len;
+    while let Ok((message_num, msg)) = capture.next_message() {
+        let mut r = MsgReader::new(&msg[4..], &h);
         loop {
             match r.read_byte() {
                 SVC_EOF => break,
