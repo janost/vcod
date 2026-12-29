@@ -226,7 +226,7 @@ All in one `unshare -rn` namespace (loopback only):
 
 - vcod recorded retail `cod2_lnxded` 1.3 (`mp_toujane`, dm, a moving
   second client): `vcod --net-probe 127.0.0.1:28970 --game cod2
-  --probe-secs 20` with `VCOD_COD2_RECORD`, 31291 bytes. Played back
+  --probe-secs 20` with `VCOD_PROBE_RECORD`, 31291 bytes. Played back
   headless (`--probe-demo`): 395 messages, 394 snapshots (393 deltas), 0
   parse errors, server time 17300..36950, 28 entities. VERIFIED live.
 - Retail `CoD2MP_s.exe` 1.3 under Wine played that file as `timedemo

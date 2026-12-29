@@ -10,6 +10,8 @@ mod cod2_antilag_ab;
 pub mod cod2_archive;
 pub mod cod2_blast;
 #[cfg(test)]
+mod cod2_bodies_ab;
+#[cfg(test)]
 mod cod2_boot;
 pub mod cod2_cmds;
 pub mod cod2_combat;

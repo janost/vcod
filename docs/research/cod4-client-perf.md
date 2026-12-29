@@ -119,8 +119,8 @@ sedans start with ten later-state tags hidden.
   one (cod2-materials.md 9.5).
 - The client applies configstring 1 as `CL_SystemInfoChanged` (0x473ab0)
   does: `sv_cheats` 0 puts every cheat dvar back, then every key is
-  force-set. A demo sets none. INFERRED (CoD1's `CL_SystemInfoChanged`;
-  1.7's at that address not re-read). Without it `fx_draw` and `r_glow`
+  force-set. INFERRED (CoD1's `CL_SystemInfoChanged`). A demo sets none.
+  VERIFIED (cod4-demos.md 11). Without it `fx_draw` and `r_glow`
   stay locked while `setviewpos`, which the server checks, works.
 
 ## 21. Draws, binds and the lit pixel

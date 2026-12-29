@@ -87,6 +87,11 @@ pub struct BlastBody {
     pub eye: Vec3,
     /// `ps.origin`, which the rewind leaves alone: `cloneplayer`'s.
     pub ps_origin: Vec3,
+    /// `ps.velocity`, which a blow's knockback is in before its callbacks run
+    /// (`finishPlayerDamage`): `cloneplayer`'s too.
+    pub velocity: Vec3,
+    /// `ps.pm_flags` and `ps.eFlags`, which size that knockback.
+    pub flags: (u32, u32),
 }
 
 impl BlastBody {
@@ -111,6 +116,8 @@ impl BlastBody {
             maxs,
             eye: super::cod2::Cod2Level::view_origin(ps),
             ps_origin: ps.origin,
+            velocity: ps.velocity,
+            flags: (ps.pm_flags, ps.e_flags),
         }
     }
 }
@@ -448,6 +455,7 @@ mod tests {
             maxs: Vec3::new(15.0, 15.0, 70.0),
             eye: at + Vec3::Z * 60.0,
             ps_origin: at,
+            ..Default::default()
         };
         b.victim()
     }

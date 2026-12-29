@@ -3,6 +3,7 @@
 //! words.
 
 use std::net::SocketAddr;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -388,6 +389,8 @@ pub fn probe(
     let t0 = Instant::now();
     let mut next = 0;
     let (mut menus, mut spawned) = (0, false);
+    // as CoD2's probe records
+    let mut record = std::env::var_os("VCOD_PROBE_RECORD").map(PathBuf::from);
     while t0.elapsed() < Duration::from_secs(secs) {
         let ms = t0.elapsed().as_secs_f64() * 1000.0;
         // Headless, the new level has nothing to load.
@@ -395,6 +398,14 @@ pub fn probe(
             println!("{ms:.0} map change {map}");
         }
         s.step(ms)?;
+        if !s.client().snapshots.is_empty()
+            && let Some(path) = record.take()
+        {
+            let name = path.file_name().map(|n| n.to_string_lossy().into_owned());
+            let dir = path.parent().unwrap_or(Path::new("."));
+            let (Ok(line) | Err(line)) = s.start_recording(dir, name.as_deref());
+            println!("{ms:.0} {line}");
+        }
         let scene = s.scene();
         for m in &s.menus.opened[menus..] {
             println!("{ms:.0} menu {m}");
