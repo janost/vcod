@@ -3160,8 +3160,18 @@ impl App {
         if pressed {
             self.keys_down.push(key.to_string());
         }
-        let effects = self.shell.key_event(key, pressed);
+        let servers = self.server_key(key).filter(|_| pressed);
+        let mut effects = self.shell.key_event(key, pressed);
+        effects.extend(servers);
         self.apply(event_loop, effects);
+    }
+
+    /// What a CoD4 server put on `key`, while the player has nothing on it and types nowhere.
+    fn server_key(&self, key: &str) -> Option<console::shell::Effect> {
+        if self.shell.is_bound(key) || self.typing() {
+            return None;
+        }
+        self.session.server_key(key)
     }
 
     /// `IN_CenterView` (CoDMP.exe 0x40ab60, Mac 0x1875f0, iw3mp.exe
@@ -3442,6 +3452,8 @@ impl App {
                     self.session.set_userinfo(&self.shell.userinfo());
                 }
                 Effect::SaveConfig => self.config.mark(),
+                // Only a CoD4 session keeps keys of a server's.
+                Effect::Rebound(_) => {}
                 Effect::Exec { file, origin } => self.exec_file(event_loop, &file, origin),
                 // after the exec'd file, ahead of what was queued behind it
                 Effect::Then(rest) => {
