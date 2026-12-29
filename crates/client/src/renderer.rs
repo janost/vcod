@@ -241,6 +241,8 @@ pub struct Frame {
     pub time: f64,
     /// The refdef's horizontal fov in degrees; the LOD pick reads it.
     pub fov_x: f32,
+    /// `view_proj`'s, and the view weapon's.
+    pub aspect: f32,
     pub cull: CullMode,
     /// Debug-HUD lines, top line first; empty when the overlay is off.
     pub hud_lines: Vec<String>,
@@ -263,6 +265,7 @@ impl Frame {
             up: crate::camera::up_hint(yaw, pitch, 0.0),
             time,
             fov_x,
+            aspect,
             cull: CullMode::On,
             hud_lines: Vec::new(),
         }

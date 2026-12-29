@@ -10487,9 +10487,26 @@ quake and the shellshock still do.
 
 VERIFIED (live: the retail server of each build, a victim's own demo in the
 retail client, `cl_avidemo` 10, on 1.5 at 50 too): every death by a bullet
-goes outside on the first frame that draws the corpse, for the victim and for
-who follows him, and stays there until the killcam or the respawn. The gun is
+goes outside on the first frame that draws the corpse, for the victim and
+(1.1) who follows him, and stays there until the killcam or the respawn. The gun is
 gone, the HUD stays. In a room the view stops at the wall behind.
 
 vcod: `play::view::death_view`, frame by frame retail's picture. The two
 cvars reach CoD4 alone: this view has their defaults built in.
+
+### 17.8 The field of view in water
+
+VERIFIED (the instructions, the constants' bytes): `CG_CalcFov` (1.1
+`0x30032f40`, 1.5 `0x300345e0`, UO `0x300402b0`) asks `CG_PointContents` for
+water (0x20) at the refdef's origin, after the view is placed. In it
+`v = sin(cg.time * 0.0025132743)`, 0.4 Hz off milliseconds, is added to `fov_x`
+and taken from `fov_y`, in degrees: Q3's warp of amplitude 1. The view weapon
+draws in the same refdef. The refdef's 0x20 flag is set too. The zoom
+sensitivity (`0x3020b5f4`) is the swayed `fov_x` over `cg_fov`, so a turn is up
+to 1/80 faster or slower; the aim itself does not move.
+
+VERIFIED (live, `cl_avidemo` 10): spectators under mp_harbor's water on 1.1 and
+1.5 and under 228 of mp_italy's on UO, where the eye stays in it
+(`coduo-diff.md` 28), differ from vcod by the same amount in each frame.
+
+vcod: `camera::water_sway`, without the 1/80 on the mouse.

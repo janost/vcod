@@ -122,7 +122,7 @@ impl App {
             &mut view_lean,
         );
 
-        let (view_roll, shock) = cx.view(
+        let (view_roll, in_water, shock) = cx.view(
             tick,
             viewer,
             prof,
@@ -344,6 +344,13 @@ impl App {
             net.send_reliable(&format!("fdc {n}"));
         }
 
+        let (fov, aspect) = match render_time.filter(|_| in_water) {
+            Some(now) => camera::water_sway(fov, aspect, now),
+            None => (fov, aspect),
+        };
+        if let Some(d) = vm {
+            d.fov_x = fov;
+        }
         renderer::Frame {
             view_proj: camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov, aspect),
             eye: cam.pos,
@@ -351,6 +358,7 @@ impl App {
             up: Vec3::Z,
             time: shader_clock(net, render_time, time),
             fov_x: fov,
+            aspect,
             cull,
             hud_lines: Vec::new(),
         }
@@ -883,7 +891,7 @@ impl LiveCx<'_> {
         seat_now: Option<Seated>,
         predicted: &Option<play::predict::PredictedView>,
         view_ps: &Option<play::view::ViewPs>,
-    ) -> (f32, play::shock::ShockFrame) {
+    ) -> (f32, bool, play::shock::ShockFrame) {
         let Tick { dt, .. } = *tick;
         let Viewer {
             p,
@@ -1103,6 +1111,7 @@ impl LiveCx<'_> {
             (cam.pitch, cam.yaw, view_roll) = (-pitch, yaw, roll);
         }
         cam.pos = play::view::above_water(p, pm_type, cam.pos, world);
+        let in_water = world.point_contents(cam.pos) & collision::CONTENTS_WATER != 0;
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {
@@ -1175,7 +1184,7 @@ impl LiveCx<'_> {
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
         r.set_screen_blend(shock.blend_ms);
-        (view_roll, shock)
+        (view_roll, in_water, shock)
     }
 
     /// The view weapon, the listener and the muzzles, then the effects' step.

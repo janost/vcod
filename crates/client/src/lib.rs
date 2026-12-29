@@ -663,6 +663,7 @@ impl ViewTail<'_> {
                 up: Vec3::Z,
                 time: shader_time,
                 fov_x: world_fov,
+                aspect: r.aspect(),
                 cull,
                 hud_lines: Vec::new(),
             },
