@@ -15,10 +15,11 @@ use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
 use crate::sound::SoundSet;
+use crate::state::{Factor, GfxState};
 use crate::walk::{Keep, walk_zones};
 use crate::weapon_file::TextWeapon;
 use anyhow::Result;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
@@ -475,6 +476,8 @@ pub struct HudAssets {
     pub fonts: Vec<(Font, Option<String>)>,
     /// A material's name, lowercased, to its colour map's image name.
     pub images: HashMap<String, String>,
+    /// The materials, lowercased, that blend (SrcAlpha, One).
+    pub additive: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
     pub localize: HashMap<String, String>,
     pub kill_icons: HashMap<String, KillIcon>,
@@ -801,7 +804,16 @@ impl HudAssets {
     pub fn add(&mut self, a: &Assets) {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
-                self.images.insert(m.name.to_ascii_lowercase(), img);
+                let name = m.name.to_ascii_lowercase();
+                let blend = m
+                    .state_bits
+                    .first()
+                    .and_then(|&b| GfxState::decode(b).blend);
+                match blend {
+                    Some((Factor::SrcAlpha, Factor::One, _)) => self.additive.insert(name.clone()),
+                    _ => self.additive.remove(&name),
+                };
+                self.images.insert(name, img);
             }
         }
         for f in &a.fonts {

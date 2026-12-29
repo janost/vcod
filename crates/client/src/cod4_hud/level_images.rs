@@ -115,7 +115,8 @@ impl Cod4Hud {
         materials.extend(needles.iter().map(String::as_str));
         let images = materials
             .iter()
-            .filter_map(|m| image_of(l, &menus::material_name(l, m)));
+            .filter_map(|m| image_of(l, &menus::material_name(l, m)))
+            .map(|i| i.trim_start_matches(crate::hud::ADDITIVE).to_string());
         let pages = l.fonts.pages().map(|p| p.to_string());
         images.chain(pages).collect()
     }

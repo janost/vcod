@@ -470,7 +470,15 @@ impl Cod4Hud {
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
+        // Its items hide under the location selector.
+        let compass = l
+            .script_menus
+            .get(h::COMPASS_MENU)
+            .and_then(|m| m.layout.as_ref());
+        if let Some(v) = view
+            && shown(h::COMPASS_MENU)
+            && compass.is_some_and(|x| x.items.iter().any(|it| it.visible(&env)))
+        {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
@@ -496,7 +504,7 @@ impl Cod4Hud {
             self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).
-        self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
+        self.draw_fullscreen_map(l, s, &env, (shell, now), view, &sp, &mut out);
         for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
             let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
             if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
@@ -539,8 +547,13 @@ fn image_of(l: &Loaded, material: &str) -> Option<String> {
     if material.eq_ignore_ascii_case("white") {
         return Some("white".into());
     }
-    let img = l.images.get(&material.to_ascii_lowercase())?;
-    Some(format!("images/{img}.iwi"))
+    let name = material.to_ascii_lowercase();
+    let img = l.images.get(&name)?;
+    let blend = match l.additive.contains(&name) {
+        true => crate::hud::ADDITIVE,
+        false => "",
+    };
+    Some(format!("{blend}images/{img}.iwi"))
 }
 
 pub(crate) fn quad(

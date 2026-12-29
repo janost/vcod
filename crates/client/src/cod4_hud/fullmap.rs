@@ -5,6 +5,7 @@ use super::assets::Loaded;
 use super::env::HudEnv;
 use super::text::text;
 use super::*;
+use crate::cod4_radar::map_sweep;
 use vcod_cod4::menuexp;
 
 /// `cg_hudMapBorderWidth`, `cg_hudMapPlayerWidth` / `Height` and `cg_hudMapFriendlyWidth` /
@@ -65,7 +66,7 @@ impl Cod4Hud {
         l: &Loaded,
         s: &Cod4Session,
         env: &HudEnv,
-        shell: &Shell,
+        (shell, now): (&Shell, i32),
         view: Option<(glam::Vec3, f32)>,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
@@ -84,21 +85,20 @@ impl Cod4Hud {
                 continue;
             }
             if it.owner_draw != 0 {
-                self.full_map_owner_draw(l, s, it, it.rect, it.align, view, sp, out);
+                // 0x4267e4
+                let [mx, my, ..] = layout.rect;
+                let [x, y, w, h] = it.rect;
+                let rect = [x + mx, y + my, w, h];
+                self.full_map_owner_draw(l, s, it, rect, it.align, (view, now), sp, out);
             } else if let Some(t) = &it.text {
                 let t = self.menu_text(t, shell);
                 let f = l.fonts.pick(it.font, it.text_scale, sp);
                 let px = it.text_scale / f.unit_scale();
                 let tw = font::measure(f, &t, px);
                 let fh = text_height(it.text_scale);
-                let [x, y, w, hh] = it.rect;
-                let tx = match it.text_align {
-                    1 => x + 0.5 * w - 0.5 * tw,
-                    2 => x + w - tw,
-                    _ => x,
-                };
+                let [tx, base] = crate::cod4_menu::text_origin(it, it.rect, tw, fh);
                 let (rx, _) = sp.axis(0, tx, tw, it.align[0]);
-                let (ry, _) = sp.axis(1, y + hh - fh, fh, it.align[1]);
+                let (ry, _) = sp.axis(1, base, fh, it.align[1]);
                 text(
                     f,
                     &t,
@@ -158,7 +158,16 @@ impl Cod4Hud {
         for it in &layout.items {
             if (od::MAP..=od::ENEMIES).contains(&it.owner_draw) && s.menus.item_visible(it) {
                 let (rect, align) = s.menus.rect(it, layout);
-                self.full_map_owner_draw(l, s, it, rect, align, view, &sp, &mut out);
+                self.full_map_owner_draw(
+                    l,
+                    s,
+                    it,
+                    rect,
+                    align,
+                    (view, self.radar.time()),
+                    &sp,
+                    &mut out,
+                );
             }
         }
         out
@@ -172,7 +181,7 @@ impl Cod4Hud {
         it: &vcod_cod4::scriptmenu::LayoutItem,
         rect: [f32; 4],
         align: [i32; 2],
-        view: Option<(glam::Vec3, f32)>,
+        (view, now): (Option<(glam::Vec3, f32)>, i32),
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
@@ -211,6 +220,14 @@ impl Cod4Hud {
                 if let Some(tex) = image_of(l, &material) {
                     let [x, y, w, hh] = place(r[0], r[1], r[2], r[3]);
                     out.push(quad(x, y, w, hh, it.fore_color, tex, false));
+                    let ps = s.client().snapshots.last().map(|x| &x.ps);
+                    if ps.is_some_and(|ps| ps.word(vcod_cod4::ps_word!("radarEnabled")) != 0)
+                        && let Some(line) = image_of(l, "compass_radarline")
+                    {
+                        let [s0, s1] = map_sweep(&map, self.radar.progress_at(now));
+                        let st = [s0, 0.0, s1, 1.0];
+                        out.push(HudQuad::rect_uv([x, y, w, hh], st, it.fore_color, line));
+                    }
                 }
             }
             od::LOCATOR => {

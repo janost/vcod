@@ -1,6 +1,6 @@
 //! The zones the HUD reads, loaded on first use beside the map's.
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
 use vcod_cod4::hud::{self as h, HudAssets, KillIcon, MessageWindow};
 use vcod_common::game_dir::Home;
@@ -13,6 +13,7 @@ use crate::cod4_fly::ServerPath;
 pub(super) struct Loaded {
     pub(super) fonts: Fonts,
     pub(super) images: HashMap<String, String>,
+    pub(super) additive: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
     pub(super) windows: HashMap<i32, MessageWindow>,
@@ -127,6 +128,7 @@ impl HudParts {
         Some(Box::new(Loaded {
             fonts: fonts?,
             images: a.images,
+            additive: a.additive,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
             windows: a.windows,
