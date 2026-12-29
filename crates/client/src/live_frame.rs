@@ -1193,7 +1193,9 @@ impl LiveCx<'_> {
             .turn_cap
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
-        r.set_screen_blend(shock.blend_ms);
+        let now = tick.local_ms as i32;
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        r.set_screen_blend(shock.blend_ms.map(trail));
         (view_roll, in_water, shock)
     }
 
@@ -1244,7 +1246,7 @@ impl LiveCx<'_> {
         // and the scope (combat doc 17.4).
         let local_player = ps_client == client_num && pmove::predict::on_foot(pm_type);
         if let Some(hud) = &mut self.hud {
-            hud.set_shock_left(shock.left_ms);
+            hud.set_shock(&shock);
         }
         let gun = match (&mut self.hud, net.snapshots().newest()) {
             (Some(hud), Some(s)) => {
@@ -1271,8 +1273,15 @@ impl LiveCx<'_> {
         let cg_fov = cg_fov(self.shell);
         view.clip_lead_ms = f64::from(dt) * 1000.0;
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
-        let (mut vm_draw, fov) =
-            view.frame(cg_fov, weapons, view_ps.as_ref(), local_ms, gun, world_up);
+        let (mut vm_draw, fov) = view.frame(
+            cg_fov,
+            weapons,
+            view_ps.as_ref(),
+            local_ms,
+            gun,
+            shock.kick,
+            world_up,
+        );
         // `0x30033e97`: the shellshock's sensitivity
         // scale rides the zoom's, on the 4:3 fovs.
         *self.look_zoom = (
@@ -1478,7 +1487,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 fx::client_bullet::RoundTrace {
                     fraction: t.fraction,
@@ -1892,7 +1901,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, w.entity_num(&t))
             };

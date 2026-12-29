@@ -473,9 +473,10 @@ impl Hud {
     }
 
     /// The shellshock's time left at this frame's clock, which scales the
-    /// view weapon's turn sway ([`crate::play::shock::sway_scale`]).
-    pub fn set_shock_left(&mut self, ms: i32) {
-        self.player.gun.shock_left_ms = ms;
+    /// view weapon's turn sway ([`crate::play::shock::sway_scale`]), and its kick.
+    pub fn set_shock(&mut self, shock: &crate::play::shock::ShockFrame) {
+        self.player.gun.shock_left_ms = shock.left_ms;
+        self.player.gun.shock_kick = shock.kick;
     }
 
     /// Steps the gun's aim once a frame, as `0x300371f0` does before the 2D pass (combat
@@ -519,7 +520,11 @@ impl Hud {
             Some(ps) => {
                 let friends = compass_friends(ps, f);
                 let mut player = player_view(ps, &friends, f);
-                player.gun_angles = self.player.gun_pose.map(|g| g.angles);
+                let kick = crate::play::shock::unkicked(self.player.gun.shock_kick);
+                player.gun_dir = self.player.gun_pose.map(|g| {
+                    let [f, ..] = vcod_common::pmove::aim::angles_to_axis_msvc(g.angles);
+                    (kick * glam::Vec3::from(f)).to_array()
+                });
                 let cx = player::Context {
                     weapons: f.weapons,
                     configstrings: f.configstrings,
@@ -860,46 +865,27 @@ pub fn bind_keys(text: &str, bound: &dyn Fn(&str) -> Option<String>) -> String {
     out
 }
 
-/// The cgame's bind table (1.1 0x3006f150, 1.5 0x30071150, UO
-/// 0x3008adb8, 24-byte rows): the only commands its key lookup
-/// (0x30046860) names. Anything else reads unbound.
-pub fn bind_commands(p: &Cod1Wire) -> &'static [&'static str] {
-    match (p.is_v1(), p.is_uo()) {
-        (true, _) => BIND_COMMANDS_11,
-        (_, true) => BIND_COMMANDS_UO,
-        _ => BIND_COMMANDS_15,
-    }
+/// The cgame's bind table (1.1 0x3006f150, 1.5 0x30071150, UO 0x3008adb8, 24-byte rows): the only
+/// commands its key lookup (0x30046860) names. 1.5 has `messagesquad` for `messagemode4`.
+pub fn bind_commands(p: &Cod1Wire) -> impl Iterator<Item = &'static str> {
+    const UO_ONLY: [&str; 5] = [
+        "mp_quickmap",
+        "mp_purchase",
+        "weaponslot satchel",
+        "weaponslot binocular",
+        "+sprint",
+    ];
+    let (v1, uo) = (p.is_v1(), p.is_uo());
+    (BIND_COMMANDS_UO.iter().copied())
+        .filter(move |c| uo || !UO_ONLY.contains(c))
+        .map(move |c| match c {
+            "messagemode4" if !v1 && !uo => "messagesquad",
+            c => c,
+        })
 }
 
 #[rustfmt::skip]
-const BIND_COMMANDS_11: &[&str] = &[
-    "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
-    "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
-    "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
-    "messagemode", "messagemode2", "messagemode3", "messagemode4", "+activate", "+reload",
-    "help", "+leanleft", "+leanright", "vote yes", "vote no", "mp_QuickMessage",
-    "weaponslot primary", "weaponslot primaryb", "weaponslot pistol", "weaponslot grenade",
-    "weaponslot smokegrenade", "+melee", "+prone", "lowerstance", "raisestance",
-    "togglecrouch", "toggleprone", "goprone", "gocrouch", "+gostand", "toggle cl_run",
-    "screenshot", "screenshotJPEG",
-];
-
-/// 1.5's: `messagesquad` where 1.1 has `messagemode4`.
-#[rustfmt::skip]
-const BIND_COMMANDS_15: &[&str] = &[
-    "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
-    "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
-    "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
-    "messagemode", "messagemode2", "messagemode3", "messagesquad", "+activate", "+reload",
-    "help", "+leanleft", "+leanright", "vote yes", "vote no", "mp_QuickMessage",
-    "weaponslot primary", "weaponslot primaryb", "weaponslot pistol", "weaponslot grenade",
-    "weaponslot smokegrenade", "+melee", "+prone", "lowerstance", "raisestance",
-    "togglecrouch", "toggleprone", "goprone", "gocrouch", "+gostand", "toggle cl_run",
-    "screenshot", "screenshotJPEG",
-];
-
-#[rustfmt::skip]
-const BIND_COMMANDS_UO: &[&str] = &[
+pub const BIND_COMMANDS_UO: &[&str] = &[
     "+scores", "+speed", "+forward", "+back", "+moveleft", "+moveright", "+moveup",
     "+movedown", "+left", "+right", "+strafe", "+lookup", "+lookdown", "+mlook",
     "centerview", "+attack", "weapprev", "weapnext", "weapalt", "scoresUp", "scoresDown",
@@ -1157,7 +1143,7 @@ fn player_view<'a>(
             f.fov,
             crate::camera::fov_y(f.fov, f.screen_w / f.screen_h.max(1.0)),
         ),
-        gun_angles: None,
+        gun_dir: None,
         objectives: &ps.arrays.objectives,
         friends,
         alive: View::of(f.protocol, ps) == View::Alive,
@@ -1328,11 +1314,11 @@ pub(crate) mod tests {
     #[test]
     fn the_bind_tables_hold_retails_rows() {
         use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6};
-        assert_eq!(bind_commands(&PROTOCOL_V1).len(), 50);
-        assert_eq!(bind_commands(&PROTOCOL_V6).len(), 50);
-        assert_eq!(bind_commands(&PROTOCOL_V22).len(), 55);
-        assert!(bind_commands(&PROTOCOL_V22).contains(&"+sprint"));
-        assert!(!bind_commands(&PROTOCOL_V1).contains(&"+sprint"));
+        assert_eq!(bind_commands(&PROTOCOL_V1).count(), 50);
+        assert_eq!(bind_commands(&PROTOCOL_V6).count(), 50);
+        assert_eq!(bind_commands(&PROTOCOL_V22).count(), 55);
+        assert!(bind_commands(&PROTOCOL_V22).any(|c| c == "+sprint"));
+        assert!(!bind_commands(&PROTOCOL_V1).any(|c| c == "+sprint"));
     }
     use vcod_common::net::msg::hud_field as msg_field;
     use vcod_common::net::protocol::PROTOCOL_V1;

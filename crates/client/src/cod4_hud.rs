@@ -87,11 +87,6 @@ fn text_height(scale: f32) -> f32 {
 /// `CG_Obituary`'s icon: 1.4 font heights square, twice as wide for a
 /// 2:1 or 4:1 icon, half as tall for 4:1.
 const ICON_SIZE: f32 = 1.4;
-/// `ui_smallFont`, `ui_bigFont`, `ui_extraBigFont` (`iw3mp.exe` 0x541d94,
-/// 0x541def, 0x541e4a).
-const UI_SMALL: f32 = 0.25;
-const UI_BIG: f32 = 0.4;
-const UI_EXTRA_BIG: f32 = 0.55;
 
 /// The archived dvars that place the chat, the say field and the vote and wrap the messages
 /// (`iw3mp.exe` 0x43ba5f..0x43d23f), in grid units.
@@ -471,7 +466,7 @@ impl Cod4Hud {
         if shown(LOW_HEALTH_MENU) {
             self.draw_low_health(l, &sp, now, &mut out);
         }
-        if let Some(v) = view.filter(|_| !dead && shown(h::COMPASS_MENU)) {
+        if let Some(v) = view.filter(|_| shown(h::COMPASS_MENU)) {
             self.draw_compass(l, s, v, now, &sp, &mut out);
         }
         if shown(h::WEAPON_INFO_MENU) {
@@ -493,7 +488,7 @@ impl Cod4Hud {
         for m in menus::BAR_MENUS.into_iter().chain(menus::HINT_MENUS) {
             self.draw_zone_menu(l, m, &env, s, snap, shell, &sp, now, &mut out);
         }
-        if !dead && shown(hints::CURSOR_HINTS_MENU) {
+        if shown(hints::CURSOR_HINTS_MENU) {
             self.draw_cursor_hint(l, s, &env, &sp, now, &mut out);
         }
         // The location selector's full map (cod4-hud.md 15.8).

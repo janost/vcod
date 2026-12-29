@@ -719,6 +719,10 @@ at `time` ms into a shock of `duration`:
   3.5 s before the end and its still until the last second; the
   concussion's fades over 7.5 and 15 s, so its white never reaches full.
   VERIFIED (the rawfiles).
+- That blend's age is on the server clock: 0x6124e1 takes the scene's time
+  (0xd5404ac) less the capture's, and `cg.time` goes into the refdef at
+  0x4528c6. VERIFIED (the code). That the scene's time is the refdef's is
+  INFERRED (CoD2's is).
 - The camera: 1.1's kick (`cod11-shellshock.md`), the same 128 points,
   `time * 0.001 / period` along them, `radius` eased out over the last
   3 s, turning the drawn view only (`CG_PerturbCamera`).
@@ -1518,6 +1522,10 @@ most, and moves it at most 1.2 units, but not at all for the shotguns, the bolt
 actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
 AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
 shots down the sights (28 to 30) and the grenades' clips never move it.
+
+The shellshock's kick comes after it (0x44c730, called at 0x451cb2) and turns
+only the refdef's axis, so the gun and the sight's overlay (0x4308c0, centred by
+0x42ff80) move on the screen against it. VERIFIED (the calls and the stores).
 
 vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`. CoD2 1.3 has
 the same function (cod2-hud.md 17.5).

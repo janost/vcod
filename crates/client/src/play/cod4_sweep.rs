@@ -653,9 +653,13 @@ fn car_spot(c: &mut crate::cod4_client::Cod4Client) -> Option<(u32, Vec3, Vec3)>
             let y = (k as f32 * 22.5).to_radians();
             let spot = car + Vec3::new(y.cos(), y.sin(), 0.0) * 160.0;
             let (top, bottom) = (spot + Vec3::Z * 64.0, spot - Vec3::Z * 128.0);
-            let down = world
-                .clip
-                .trace(top, bottom, Vec3::ZERO, Vec3::ZERO, 0x281_0011);
+            let down = world.clip.trace(
+                top,
+                bottom,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                vcod_cod4::pmove::MASK_PLAYERSOLID,
+            );
             if down.startsolid || down.fraction >= 1.0 {
                 return None;
             }
@@ -666,16 +670,20 @@ fn car_spot(c: &mut crate::cod4_client::Cod4Client) -> Option<(u32, Vec3, Vec3)>
             let (lo, hi) = (Vec3::new(-16.0, -16.0, 0.0), Vec3::new(16.0, 16.0, 70.0));
             if world
                 .clip
-                .trace(floor, floor, lo, hi, 0x281_0011)
+                .trace(floor, floor, lo, hi, vcod_cod4::pmove::MASK_PLAYERSOLID)
                 .startsolid
             {
                 return None;
             }
             let aim = car + Vec3::Z * 22.0;
             let eye = floor + Vec3::Z * 60.0;
-            let t = world
-                .clip
-                .trace(eye, aim, Vec3::ZERO, Vec3::ZERO, 0x280_6831);
+            let t = world.clip.trace(
+                eye,
+                aim,
+                Vec3::ZERO,
+                Vec3::ZERO,
+                vcod_common::contents::cod4::MASK_SHOT,
+            );
             (t.fraction == 1.0).then_some((n, eye, aim))
         })
     })

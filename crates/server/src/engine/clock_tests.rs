@@ -334,13 +334,14 @@ fn a_cod1_server_restarts_at_the_clocks_limit() {
         },
         Instant::now(),
     );
-    sv.set_protocol(crate::server::install_protocol(&fs));
+    let p = crate::server::install_protocol(&fs);
+    sv.set_protocol(p);
     sv.set_cvar("dedicated", "2");
     sv.set_cvar("sv_master1", MASTER);
     sv.build_nav_in_background(true);
     sv.core.sv_time_ms = LIMIT_MS - 5000;
     let bsp = vcod_common::mapworld::find(&fs, map).unwrap();
-    sv.load_world(crate::world::World::try_from_bsp(&bsp, Some(&fs)).unwrap());
+    sv.load_world(crate::world::World::try_from_bsp(&bsp, Some(&fs), p).unwrap());
     sv.load_scripts(Rc::new(fs)).unwrap();
     restarts_at_the_limit::<Cod1Player>(sv);
 }

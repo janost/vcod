@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::defs::Defs;
+use vcod_common::patch::Arith;
 
 /// What a restart loads under (map-cycle doc 5.5.2): `cvar` is the `g_gametype`
 /// its table starts with, `script` the gametype whose scripts load. They differ
@@ -22,9 +23,10 @@ impl Server {
 
     /// Swap in the map built by the binary; tests run without one.
     pub fn load_world(&mut self, world: World) {
-        world
-            .collision
-            .set_arith(vcod_common::patch::Arith::for_protocol(self.game.proto));
+        debug_assert_eq!(
+            world.collision.arith(),
+            Arith::for_protocol(self.game.proto)
+        );
         self.game.world = Some(Rc::new(world));
         self.game.module.driver.new_level(false);
         self.game.module.nav_relink = None;
@@ -128,10 +130,10 @@ impl Server {
             self.core.masters.set(0, p.transport.master().host);
         }
         self.core.masters.set_port(p.transport.master().port);
-        if let Some(w) = &self.game.world {
-            w.collision
-                .set_arith(vcod_common::patch::Arith::for_protocol(p));
-        }
+        debug_assert!(
+            (self.game.world.as_ref())
+                .is_none_or(|w| w.collision.arith() == Arith::for_protocol(p))
+        );
         // The static slots move with the layout (UO's start time, winner
         // and hint strings).
         self.core.configstrings = configstrings::static_configstrings(

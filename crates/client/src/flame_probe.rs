@@ -57,7 +57,10 @@ impl FlameProbe {
         }
         if let Ok(bsp) = vcod_common::mapworld::find(fs, map) {
             let statics = vcod_common::props::static_models(fs, &bsp.entities);
-            self.world = Some(Box::new(CollisionWorld::with_statics(&bsp, &statics)));
+            let p = vcod_common::net::protocol::install_protocol(fs);
+            let build = vcod_common::patch::TraceBuild::client(p);
+            let world = CollisionWorld::with_statics(&bsp, &statics, build);
+            self.world = Some(Box::new(world));
         }
         println!(
             "FLAME: {} weapons, collision {}, nozzles {}",
@@ -144,7 +147,7 @@ impl FlameProbe {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    crate::fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, mw.entity_num(&t))
             }

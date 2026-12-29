@@ -8,10 +8,7 @@ use crate::patch::Arith;
 use glam::Vec3;
 use std::cell::{Cell, RefCell};
 
-pub const CONTENTS_BODY: u32 = 0x2000000;
-pub const CONTENTS_CORPSE: u32 = 0x4000000;
-/// `ClientThink_real`'s mask for `pm_type` > 5, and `BG_CheckProneValid`'s.
-pub const MASK_DEADSOLID: u32 = 0x810011;
+pub use crate::contents::{CONTENTS_BODY, CONTENTS_CORPSE, MASK_DEADSOLID};
 /// `SpectatorThink`'s `pm.tracemask` (0x3fbd8): no player clip, no bodies.
 pub const MASK_SPECTATOR: u32 = 0x800011;
 /// A body hit's backoff along the start normal (docs/research/cod11-player-clip.md 2.2, 9.1).

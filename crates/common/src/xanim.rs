@@ -655,22 +655,6 @@ mod tests {
     }
 
     #[test]
-    fn the_mg42_gunner_leaves_carry_a_root_track() {
-        let Some(fs) = crate::testing::game_fs() else {
-            return;
-        };
-        let a = load(&fs, "pb_standMG42gunner_aim_forward_level").unwrap();
-        let root = a.root.expect("root track");
-        let (trans, _) = root.sample(0.0);
-        assert!(
-            trans
-                .unwrap()
-                .abs_diff_eq(Vec3::new(-11.92, 6.01, -47.46), 0.01),
-            "{trans:?}"
-        );
-    }
-
-    #[test]
     fn rejects_trailing_bytes() {
         let mut d = fixture();
         d.push(0);

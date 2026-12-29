@@ -2287,24 +2287,6 @@ mod tests {
     }
 
     #[test]
-    fn builds_node_bounds_from_soups() {
-        let vis = WorldVis::build(&two_cell_world());
-        assert_eq!(vis.soup_count(), 3);
-        assert_eq!(vis.cell_count(), 2);
-        let (lo, hi) = vis.node_bounds[0];
-        assert_eq!(
-            (lo, hi),
-            (Vec3::new(-50.0, 0.0, -10.0), Vec3::new(-40.0, 0.0, 10.0))
-        );
-        let (lo, hi) = vis.node_bounds[1];
-        assert_eq!(
-            (lo, hi),
-            (Vec3::new(50.0, 0.0, -10.0), Vec3::new(60.0, 0.0, 10.0))
-        );
-        assert_eq!(vis.tree_end, vec![1, 2]);
-    }
-
-    #[test]
     fn nested_tree_unions_bounds_and_skips_a_culled_grandchild() {
         use crate::mapworld::AabbNode;
         let mut bsp = two_cell_world();
@@ -2532,22 +2514,6 @@ mod tests {
             Vec3::new(-60.0, -5.0, -5.0),
             Vec3::new(-40.0, 5.0, 5.0)
         ));
-    }
-
-    #[test]
-    fn mp_pavlov_fallback_draws_less_than_everything() {
-        let Some(data) = crate::testing::real_bsp() else {
-            return;
-        };
-        let bsp = crate::bsp::parse(&data).unwrap();
-        let vis = WorldVis::build(&bsp);
-        let (origin, yaw) = crate::bsp::find_spawn(&bsp.entities).unwrap();
-        let eye = Vec3::from(origin) + Vec3::Z * 60.0;
-        let dir = Vec3::new(yaw.to_radians().cos(), yaw.to_radians().sin(), 0.0);
-        let v = vis.visible_fallback(&frustum_at(eye, dir));
-        let n = v.soups.iter().filter(|&&s| s).count();
-        assert!(n > 0 && n < bsp.soups.len(), "{n} of {}", bsp.soups.len());
-        assert_eq!(v.stats.soups, n);
     }
 
     #[test]

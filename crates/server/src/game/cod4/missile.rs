@@ -33,13 +33,12 @@ pub const TR_GRAVITY: u32 = 5;
 /// `ENTITYNUM_NONE` and `ENTITYNUM_WORLD`.
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
-/// The grenade's clip mask (`G_InitGrenadeEntity`, MP).
-pub(crate) const MASK_GRENADE: u32 = 0x280_6891;
 /// The flashbang's `CanDamage` mask (the flashbang blast).
 const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
-use vcod_common::clipmap::SURF_SKY;
+use vcod_common::contents::cod4::MASK_GRENADE;
+use vcod_common::contents::{SURF_FLESH, SURF_SKY};
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
 /// whatever `sv_fps` (0x80940f1).
@@ -2263,8 +2262,6 @@ const GROUND_PROBE: f32 = 1.635;
 /// The floor snap's trace, over and under the step's end (10.2).
 const SNAP_UP: f32 = 0.135;
 const SNAP_DOWN: f32 = 1.5;
-/// Surface type 7, flesh, which a body's hit box leaves unset.
-const SURF_FLESH: u32 = 7 << 20;
 /// The travel a dud is left with, so it never arms.
 const SPENT: f32 = -1.0e10;
 
