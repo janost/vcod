@@ -1090,9 +1090,18 @@ alike. Addresses below are Mac's; the constants are lnxded rodata.
 - `qsort` by `compare_use` (0x1cc8e2: the score difference truncated to
   an int); the refused items, sorted last by their 10000, are cut.
 - Each entry left but a `trigger_use_touch` is traced to from the eye
-  (`G_TraceCapsuleComplete`, zero box, the player passed, mask 0x11), at
-  its bounds centre, a gun (`eType` 9) at its `tag_aim`; one the trace
-  does not reach takes 10000. Sorted again, the blocked ones are cut.
+  (lnxded 0x8121a18 into 0x810a57e, zero box, the player passed, mask
+  0x11), at its bounds centre, a gun (`eType` 9) at its `tag_aim`; one the
+  trace does not reach takes 10000. Sorted again, the blocked ones are cut.
+  0x810a57e is `SV_TracePassed` with its ninth argument 0 (0x810a584): the
+  world and the entities with no 1/8 off a brush, no static model
+  (cod2-combat.md 9.3).
+- Live, mp_toujane and mp_carentan: a client with no weapon beside 64 walls,
+  an mp40 spawned at five places on each face's normal, the call at 0x8121a18
+  and its answer read in gdb. 0.01, 0.065, 0.11 and 0.2 off the face it
+  answers 1 on all 64, 0.2 behind it 0 on 60 and 1 on four, which
+  `sight_clear` does too. VERIFIED (the runs). vcod asks
+  `builtins::cod2::sight_clear`.
 
 No kind outranks another: an item and a gun compete by score alone, and
 the use triggers win by their 256. VERIFIED (capture,
@@ -1154,8 +1163,9 @@ vcod: the item, the gun and the trigger arms above, the 0x8 reload
 request, `g_useholdtime`. Not done: `g_useholdspawndelay` (no spawn time
 is kept), the item's busy byte, the hint walk's stop on an `eType` 0
 entity that is not a use trigger (vcod leaves such entities out of the
-list), and the sight trace meets the world and brush models only.
-INFERRED, that no stock map has an entity the last two would change.
+list), and the sight line meets the world and brush models only, a brush
+model 1/8 early. INFERRED, that no stock map has an entity the last two
+would change.
 vcod's `spawn("weapon_<name>")` makes no item on CoD2, so the in-process
 replica of the check above (`an_item_and_a_gun_share_one_use_list`)
 launches the mp40 with `item::launch`. Tests in `game::cod2_use`.
