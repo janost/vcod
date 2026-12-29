@@ -309,13 +309,12 @@ impl Cod4Session {
     }
 
     /// The weapon an `altMode` action slot shows (0 for none), in `Cod4Input::action_slot`'s order,
-    /// and whether the selection is an alt mode (the slot's active state).
-    pub fn alt_toggle_weapon(&self) -> (u8, bool) {
+    /// and whether `selected` is an alt mode (the slot's active state).
+    pub fn alt_toggle_weapon(&self, selected: u8) -> (u8, bool) {
         let Some((_, defs)) = &self.level_defs else {
             return (0, false);
         };
         let def = |w: u8| defs.get(usize::from(w));
-        let selected = self.input.weapons().0;
         if def(selected).is_some_and(|d| d.inventory_type == INVENTORY_ALT_MODE) {
             return (selected, true);
         }
