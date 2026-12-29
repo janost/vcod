@@ -638,7 +638,7 @@ impl Hud {
                 .map_or(0, |c| c.get(f.protocol, CsField::Team))
         });
         if !intermission {
-            let rgb = team_rgb(team, f.cvar);
+            let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
             self.chat
                 .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
         }
