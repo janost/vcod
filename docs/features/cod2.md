@@ -109,8 +109,9 @@ rects placed by their screen alignment
   wave. An objective material on a static prop is not drawn
   ([cod2-materials.md](../research/cod2-materials.md) 9.2, 9.6, 9.7).
 - Retail's shadow cookies: players, corpses and entity models (the
-  nearest 12 by default, up to 24) take the sun off the lit world and
-  models under them, under `sc_enable` and the other `sc_*` dvars (9.8).
+  nearest 12 by default, up to 24) take the sun off the lit world under
+  them, under `sc_enable` and the other `sc_*` dvars (9.8). No model takes
+  one.
 - `r_glow` bloom and sky bleed (9.9); the shellshock trail's quarter
   desaturation (9.10); `blurWorld` menus blur the 3D view (9.13).
 - mp_harbor's water runs retail's wave simulation: a Phillips spectrum
@@ -134,7 +135,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 - Use and pickup hints, fading as retail's. The cursor hint names the
   item, gun or use trigger in front, from retail's one use list
   ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 5.4).
-- Low-health overlay, red damage flash, damage direction icons.
+- Low-health overlay, red damage flash, damage direction icons, the icon and
+  pointer of a frag at rest nearby (20).
 - Crosshair spread with the weapon, gone once the sight is all the way
   up. A scope's overlay with its zoom (`adsZoomFov`, the gun hidden under
   it); an iron sight zooms the gun with the world. `cg_drawGun 0` (a
@@ -304,7 +306,9 @@ retail captures in section 9):
   freed (cod2-combat.md 6.3.1).
 - The killcam replays the killer's view out of the engine's frame
   archive and ends on a use press
-  ([cod2-killcam.md](../research/cod2-killcam.md)).
+  ([cod2-killcam.md](../research/cod2-killcam.md)). The effects start
+  anew at both its ends, a burning smoke grenade's cloud where it stands
+  by then ([cod2-efx.md](../research/cod2-efx.md) 6.10).
 
 **Mounted guns** ([cod2-turrets.md](../research/cod2-turrets.md) 13, 14).
 Use mounts and lets go; the barrel follows the view inside its arcs; the
