@@ -8,7 +8,7 @@ use std::rc::Rc;
 
 use crate::atom::Atom;
 use crate::bytecode::Function;
-use crate::value::{FuncRef, Value};
+use crate::value::{EntId, FuncRef, Value};
 
 use super::interp::{Frame, Step, Suspend};
 use super::{ErrorKind, Host, ScriptError, Target, Vm};
@@ -205,9 +205,27 @@ impl Vm {
     /// `self` it was (`probe_stale_self`, `probe_self_free_hud`, cod11-gsc-language.md 9). One
     /// suspended in a frame on another object ends when it returns into a frame on `target`.
     pub fn kill_threads_of(&mut self, target: impl Into<Target>) {
+        if self.rules.removed_entities {
+            return;
+        }
         let target = target.into();
         self.threads
             .retain(|t| t.frames.last().and_then(|f| f.recv) != Some(target));
+    }
+
+    /// `Scr_FreeEntityList`'s cut (`cod4_lnxded` 0x815d78a) for the removed entities `gone`: a
+    /// thread in a `waittill` on one never wakes, and an `endon` on one is off.
+    pub fn cancel_waits_on(&mut self, gone: &[EntId]) {
+        if gone.is_empty() {
+            return;
+        }
+        let on = |t: &Target| matches!(t, Target::Entity(e) if gone.contains(e));
+        self.threads.retain(
+            |t| !matches!(&t.state, ThreadState::WaitingNotify { target, .. } if on(target)),
+        );
+        for t in &mut self.threads {
+            t.endons.retain(|e| !on(&e.0));
+        }
     }
 
     /// Kills every thread with that endon, then turns every waiter runnable, in start order (newest
@@ -685,7 +703,9 @@ impl Vm {
             };
             // A thread never resumes in a frame whose `self` was freed (`probe_stale_self`,
             // `probe_self_free_hud`).
-            if let Some(Target::Entity(e)) = self.threads[idx].frames.last().and_then(|f| f.recv)
+            if !self.rules.removed_entities
+                && let Some(Target::Entity(e)) =
+                    self.threads[idx].frames.last().and_then(|f| f.recv)
                 && !host.is_live(e)
             {
                 self.threads.remove(idx);

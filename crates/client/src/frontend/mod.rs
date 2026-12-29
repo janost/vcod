@@ -28,9 +28,9 @@ mod stack;
 
 use input::contains;
 use load::Assets;
-pub(crate) use paint::Painter;
 use paint::is_edit_field;
 pub use paint::{GPU_INFO, GpuInfo};
+pub(crate) use paint::{Painter, ui_font};
 
 use std::cell::RefCell;
 use std::collections::{HashMap, HashSet};

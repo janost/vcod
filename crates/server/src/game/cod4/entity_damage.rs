@@ -321,8 +321,7 @@ fn script_models(host: &GameHost, mask: u32) -> Vec<EntId> {
         .iter_inuse()
         .filter_map(|(id, e)| {
             let l = e.link.as_ref()?;
-            (l.kind == LinkKind::ScriptModel && l.contents as u32 & mask != 0 && !e.unlinked)
-                .then_some(id)
+            (l.kind == LinkKind::ScriptModel && l.contents as u32 & mask != 0).then_some(id)
         })
         .collect()
 }
@@ -593,7 +592,7 @@ fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
         .link
         .as_ref()
         .filter(|l| l.kind == LinkKind::ScriptModel)?;
-    if e.unlinked || e.client.is_some() {
+    if e.client.is_some() {
         return None;
     }
     let (mins, maxs) = (Vec3::from(link.mins), Vec3::from(link.maxs));

@@ -827,7 +827,13 @@ impl ScriptRuntime {
                 }
                 // Before the callback, as retail (cod11-hud-protocol.md, "A client's elements die
                 // with it"): the slot's next client has the owner's number.
-                self.host.ents.free_client_hud_elems(slot);
+                let elems = self.host.ents.free_client_hud_elems(slot);
+                if self.host.profile.hud_free_notifies_death {
+                    let death = self.vm.with_cx(|cx| cx.intern_exact("death"));
+                    for id in elems {
+                        self.vm.notify(Target::Entity(id), death, &[]);
+                    }
+                }
                 // The callback runs first: it reads `self`, and freeing the
                 // slot ahead of it would hand it a dead entity.
                 if let Some(id) = self.client_entity(slot) {

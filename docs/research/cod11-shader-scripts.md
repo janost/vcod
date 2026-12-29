@@ -1012,22 +1012,22 @@ a world draw first on a tie unless the skin's anchor puts it ahead
 range 0..0.2 under its own camera, the rest in 0..1. A batch's dlights
 draw right after its stages (3.1.2).
 
-Effects. INFERRED: an efx particle reaches the renderer as a polygon
-with its material, so it takes the same key and sorts by material sort
-among the world's surfaces; between equal sorts, R_SortNewShader's tie on
-image numbers puts the effect's material after the world's, which load
-first at map load. The stock `gfx/...` blocks (effects and HUD art) sort blend 15
-(70 blocks), additive 19 (87), nearest 22 (8) or opaque 5 (15). vcod
-(`merge_by_place`, `set_fx_quads` in `renderer/draw_list.rs` and `renderer/fx_pass.rs`): the fx quads order by
-material sort, keeping the sim's back-to-front order within one, and
-merge into the frame's one list with the world's draws and the entity
+Effects. VERIFIED: an efx sprite, tail or line is a refEntity (`reType`
+4..15 but 11) that 0x4d5170 adds through its `customShader` with the entity's
+index, so it takes the same key as a model: material sort, then the
+shader's sorted index, then the scene's order. No distance is read. The
+places the effects' materials get, and the order within one:
+`cod11-events-and-fx.md` 10. The stock `gfx/...` blocks (effects and HUD art) sort
+blend 15 (70 blocks), additive 19 (87), nearest 22 (8) or opaque 5 (15). vcod
+(`merge_by_place`, `FxOrder`, `set_fx_quads` in `renderer/draw_list.rs` and
+`renderer/fx_pass.rs`): the fx quads order by material sort, place, then pool
+slot, and merge into the frame's one list with the world's draws and the entity
 and viewmodel surfaces by sort; on a tie the world first, then the
-models, then the fx (the fx-after-models tie is vcod's guess: the
-cgame's registration order of effect and model materials is not
-traced). A script-less effect material sorts additive when the fx pass
-draws it additive, blend otherwise. Still vcod's own: within one sort an
-effect's materials keep the sim's order instead of a sorted index; the
-fx test against the gun's depth.
+models, then the fx (the fx-after-models tie is vcod's guess). A
+script-less effect material sorts additive when the fx pass
+draws it additive, blend otherwise. Still vcod's own: the effects' places are
+counted apart from the world's and the models'; the fx test against the
+gun's depth.
 
 ## 6. Sky
 
