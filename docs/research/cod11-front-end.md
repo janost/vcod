@@ -2694,9 +2694,14 @@ Sources: `ui_mp_x86.dll` 1.1, 1.5 and `uo_ui_mp_x86.dll`, read with
 - 1.5's and UO's `createserver` copies the game type, kick and ban votes into
   `ui_allow_vote_*` in `onOpen` and back in `onClose`, both with
   `execOnCvarIntValue`, which reads an unset cvar as 0. VERIFIED (the files).
-  A fresh 1.5 client therefore sets `g_allowvotegametype` and
-  `g_allowvotetypemap` to 0 when the page closes, against the module's 1.
-  INFERRED.
+  A fresh 1.5 client therefore shows Allow Vote Game Type as No, where UO's
+  shows Yes. VERIFIED (retail shots). When the page closes 1.5 sets
+  `g_allowvotegametype` and `g_allowvotetypemap` to 0, against the module's 1.
+  INFERRED (the script).
+- The `onOpen` line is `exec "set ui_allow_vote_gametype 1\n"`. The script
+  reader turns `\n`, `\r`, `\t`, `\"`, `\\` and the C escapes in a quoted
+  string into the character (CoDMP.exe 0x4425c0). VERIFIED (decompile). vcod
+  does it for the five named.
 - CoD2's `default_mp.cfg` sets `g_gametype random`, which no list entry
   matches, so its page starts on the first game type (`tdm`); it also sets
   killcam, forced respawn and friendly indicators to 1. `SV_Init` (Mac

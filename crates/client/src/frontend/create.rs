@@ -967,7 +967,13 @@ mod tests {
                 ui.browser.lan_targets.clear();
                 ui.open_menu("createserver", &shell, &mut out);
                 super::super::super::tests::apply(&mut shell, &out);
-                for row in ["g_allowvote", "g_allowvotemap", "scr_killcam"] {
+                let rows = [
+                    "g_allowvote",
+                    "g_allowvotemap",
+                    "ui_allow_vote_gametype",
+                    "scr_killcam",
+                ];
+                for row in rows {
                     assert_eq!(ui.cvar(row, &shell).as_deref(), Some("1"), "{row}");
                 }
                 out.clear();
