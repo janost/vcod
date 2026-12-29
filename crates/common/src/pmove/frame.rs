@@ -123,7 +123,7 @@ pub fn pmove(
             // 1.5's mounted arm runs the whole `PM_CheckDuck` (0x332c4), so the eye eases to the
             // gun's stance (docs/research/cod11-turrets.md 14.8).
             step_view_target(ps);
-            view_height_adjust_v15(ps, (dt * 1000.0).round() as i32);
+            view_height_adjust_v15(ps, msec(dt) as i32);
         }
         ps.on_ladder = false;
         drop_knockback(ps, dt);
@@ -205,7 +205,7 @@ pub fn pmove(
 
     // `PM_Footsteps` (0x322c8) runs after `PM_Weapon` on 1.1 (0x34331, 0x34336), before it on 1.5
     // (0x28889, 0x2888e) and UO (0x2e04e, 0x2e053).
-    let dt_ms = (dt * 1000.0).round() as i32;
+    let dt_ms = msec(dt) as i32;
     if ps.rules == MoveRules::V1_1 {
         weapon::pm_weapon(ps, input, weapons, dt_ms, &mut events);
         footsteps(ps, input, world, dt, &mut events);
@@ -249,7 +249,7 @@ fn linked_move(
     update_stance(ps, input, world, dt, events);
     drop_knockback(ps, dt);
     update_fatigue(ps, input, dt, events);
-    weapon::pm_weapon(ps, input, weapons, (dt * 1000.0).round() as i32, events);
+    weapon::pm_weapon(ps, input, weapons, msec(dt) as i32, events);
 }
 
 /// UO's arm for a vehicle seat, `PmoveSingle`'s `eFlags & 0x106000` branch (game 0x2de0a;
@@ -264,7 +264,7 @@ fn seat_move(
     weapons: &[Option<WeaponDef>],
     events: &mut Vec<PmEvent>,
 ) {
-    let dt_ms = (dt * 1000.0).round() as i32;
+    let dt_ms = msec(dt) as i32;
     update_lean(ps, input, true, world, dt);
     ps.on_ladder = false;
     leave_ground(ps);
@@ -442,7 +442,7 @@ fn dead_eye(ps: &mut PlayerState, dt: f32) {
 /// `pm_type` 7, the arm a linked live player takes (1.1 0x34220, 1.5 0x286f1, UO 0x2de0a): no
 /// ground trace, no move, `groundEntityNum` 1023, the velocity neither changed nor snapped.
 /// `cmd::dead_step` drops the weapon (cod11-player-clip.md 1.1).
-pub fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
+pub(super) fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     ps.move_start = ps.origin;
     ps.ads_active = false;

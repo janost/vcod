@@ -81,10 +81,7 @@ pub(super) fn check_jump(
     let sf = ps.ground_surface_flags;
     let mat = crate::collision::sound_material(sf);
     if mat != 0 && sf & SURF_NOSTEPS == 0 {
-        events.push(PmEvent {
-            event: EV_JUMP_BASE + mat,
-            parm: 0,
-        });
+        events.push(PmEvent::plain(EV_JUMP_BASE + mat));
     }
     ps.aim_spread_scale = (ps.aim_spread_scale + JUMP_SPREAD_ADD).min(JUMP_SPREAD_MAX);
     ps.jumped = true;
