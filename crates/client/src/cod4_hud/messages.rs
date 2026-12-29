@@ -75,7 +75,6 @@ impl Cod4Hud {
                 _ => None,
             };
             if let Some(p) = print {
-                self.counts.center_prints += 1;
                 self.center = Some((self.message(&p), now));
             }
             let mut pieces = Vec::new();
@@ -84,7 +83,6 @@ impl Cod4Hud {
             }
             pieces.push(icon);
             pieces.push(Piece::Text(format!(" ^{}{victim_name}", colour(team(v)))));
-            self.counts.kill_lines += 1;
             push_line(&mut self.windows[0], pieces, now, MSG_LINES[0]);
         }
     }
@@ -143,6 +141,14 @@ impl Cod4Hud {
             h,
             flip: k.flip,
         }
+    }
+
+    /// The first window's lines with an icon, for the replay gates.
+    #[cfg(test)]
+    pub(crate) fn kill_lines(&self) -> usize {
+        let icon = |p: &Piece| matches!(p, Piece::Icon { .. });
+        let lines = self.windows[0].iter();
+        lines.filter(|l| l.pieces.iter().any(icon)).count()
     }
 
     fn weapon_name(&self, n: u32) -> Option<String> {
@@ -557,14 +563,11 @@ mod tests {
             }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
-        let c = &hud.counts;
         // The killcam replays the obituary; only the live one prints
         // (`ps.deltaTime`, cod4-hud.md 3).
-        assert_eq!(c.kill_lines, 1, "{c:?}");
-        assert_eq!(c.center_prints, 1, "{c:?}");
-        assert_eq!((c.chat_lines, c.game_messages, c.bold_messages), (0, 0, 0));
-        assert_eq!(c.scores, 0, "the capture carries no `b`");
-        assert!(c.dvars > 50, "{c:?}");
+        assert_eq!(hud.kill_lines(), 1);
+        assert!(hud.windows[1].is_empty() && hud.chat.held().is_empty());
+        assert!(hud.scores.is_none(), "the capture carries no `b`");
         let line = &hud.windows[0][0].pieces;
         assert_eq!(line[0], Piece::Text("^9shooter^7 ".into()));
         assert!(matches!(&line[1], Piece::Icon { .. }), "{line:?}");
@@ -775,7 +778,7 @@ mod tests {
             let (hud, _) = replay_on(hud, "play-1.7-spec.txt", false, |hud, _, _| {
                 line = line.take().or_else(|| hud.chat.held().pop());
             });
-            assert_eq!(hud.counts.kill_lines, 0);
+            assert_eq!(hud.kill_lines(), 0);
             line.map(|(_, text, _)| text)
         };
         let text = "^9walker^7: ^7vcod probe here";

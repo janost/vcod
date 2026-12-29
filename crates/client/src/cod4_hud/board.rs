@@ -300,7 +300,6 @@ mod tests {
         // `b 2 10 0 750 1 10 <ping> 0 0 1 0 0 0 <ping> 1 0 0 0`: the
         // shooter (client 1) 10 points and a kill, the target a death.
         let sc = hud.scores.as_ref().expect("a `b` came");
-        assert!(hud.counts.scores >= 10, "{:?}", hud.counts);
         assert_eq!((sc.team_scores, sc.score_limit), ([10, 0], 750));
         let row = |c: i32| sc.rows.iter().find(|r| r.client == c).unwrap();
         assert_eq!((row(1).score, row(1).kills, row(1).deaths), (10, 1, 0));

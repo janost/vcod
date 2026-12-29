@@ -116,12 +116,10 @@ impl Default for PingGraph {
     }
 }
 
-/// The laid-out board, `scoresBottom` (the last line drawn) and `scoresOffBottom` for the scroll
-/// keys.
+/// The laid-out board, and `scoresOffBottom` for the scroll keys.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub(crate) struct Board {
     pub(crate) pieces: Vec<Piece>,
-    pub(crate) bottom: i32,
     pub(crate) off_bottom: bool,
 }
 
@@ -376,7 +374,6 @@ pub(crate) fn layout(i: &Inputs, entries: &[Entry]) -> Board {
     }
     Board {
         pieces: c.pieces,
-        bottom: scroll.last(),
         off_bottom: scroll.overflow,
     }
 }
@@ -870,7 +867,7 @@ pub(crate) mod tests {
         let (scores, clients) = short_scores();
         let (_, total, b) = board(&scores, clients.clone(), 1, 1, false);
         // The row without a client state counts and draws no line.
-        assert_eq!((total, b.bottom, b.off_bottom), (9, 8, false));
+        assert_eq!((total, b.off_bottom), (9, false));
         let (us, them) = (
             ["<MPUI_OPFOR_SHORT>", "Target with a ve"],
             ["<MPUI_MARINES_SHORT>", "^2Shooter"],
@@ -916,7 +913,7 @@ pub(crate) mod tests {
         assert_eq!(names(&second)[..6], names(&first)[1..7], "a line on");
         assert_eq!(arrows(&at(4).2), ["uparrow", "downarrow"]);
         let (_, _, end) = at(12);
-        assert_eq!((end.bottom, end.off_bottom), (total, false));
+        assert!(!end.off_bottom);
         assert_eq!(arrows(&end), ["uparrow"]);
         let bar = pics(&end);
         let track = bar.iter().position(|p| p.0 == "black").unwrap();

@@ -13,9 +13,6 @@ const OD_CURSOR_HINT: i32 = 72;
 /// `cg_hintFadeTime` (1.7 default 100, `iw3mp.exe` 0x43ad38): how long a
 /// hint stays, fading over its last 100 ms, once the playerstate drops it.
 const HINT_FADE_MS: i32 = 100;
-/// `cg_weaponHintsCoD1Style` (1.7 default 1, 0x43acfb): a weapon's name
-/// goes on the text's line and its icon under it.
-const COD1_STYLE: bool = true;
 /// The configstring of hint string 0 (the use string, 0x443140).
 const CS_HINT_STRINGS: u16 = 277;
 /// `cursorHint` 1 is the text alone; 2..4 `hint_usable`, `hint_health`,
@@ -100,8 +97,8 @@ pub(crate) struct HintSubject {
     pub name: Option<String>,
 }
 
-/// Places `subject` in `rect` (x, y, w, h), its text lines `line` high (cod4-hud.md 20); `None` for
-/// a text-only hint with no text.
+/// Places `subject` in `rect` (x, y, w, h), its text lines `line` high, as
+/// `cg_weaponHintsCoD1Style` 1 does (cod4-hud.md 20); `None` for a text-only hint with no text.
 pub(crate) fn lay_out_hint(
     subject: HintSubject,
     rect: [f32; 4],
@@ -123,8 +120,7 @@ pub(crate) fn lay_out_hint(
     let size = (w * sx, h * sy);
     let icon_top = y - h * sy * 0.5;
     let place = |left: f32, top: f32| Some((icon.material.clone(), [left, top, size.0, size.1]));
-    let name = subject.name.filter(|_| COD1_STYLE);
-    let draw = match (text, name) {
+    let draw = match (text, subject.name) {
         (Some(t), Some(name)) => {
             let prompt = measure(&t);
             let left = (prompt + measure(&name)) * -0.5;

@@ -159,18 +159,6 @@ struct Line {
     at: i32,
 }
 
-/// What [`Cod4Hud`] took in, for the replay gate.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub(crate) struct HudCounts {
-    pub(crate) kill_lines: usize,
-    pub(crate) game_messages: usize,
-    pub(crate) bold_messages: usize,
-    pub(crate) chat_lines: usize,
-    pub(crate) center_prints: usize,
-    pub(crate) scores: usize,
-    pub(crate) dvars: usize,
-}
-
 #[derive(Default)]
 pub(crate) struct Cod4Hud {
     /// Loaded on first use; `None` inside once that failed.
@@ -202,7 +190,6 @@ pub(crate) struct Cod4Hud {
     team_scores: [i32; 4],
     /// The gamestate's weapon list, which `eventParm` indexes 1-based.
     weapons: std::sync::Arc<[String]>,
-    pub(crate) counts: HudCounts,
     /// `cg.showScores`: `+scores` held.
     show_scores: bool,
     /// `cg.scoreFadeTime`: when `-scores` let the board go.
@@ -309,19 +296,11 @@ impl Cod4Hud {
                     if s.menus.chat_muted(&t, &s.players()) {
                         continue;
                     }
-                    self.counts.chat_lines += 1;
                     self.chat.push(&t, now);
                 }
-                Command::GameMessage(t) => {
-                    self.counts.game_messages += 1;
-                    self.push_message(0, &t, now, size);
-                }
-                Command::BoldMessage(t) => {
-                    self.counts.bold_messages += 1;
-                    self.push_message(1, &t, now, size);
-                }
+                Command::GameMessage(t) => self.push_message(0, &t, now, size),
+                Command::BoldMessage(t) => self.push_message(1, &t, now, size),
                 Command::Scores(sc) => {
-                    self.counts.scores += 1;
                     // `CG_ParseScores`: a first list centres the board again.
                     if self.scores.as_ref().is_none_or(|s| s.rows.is_empty()) {
                         self.scores_top.set(0);
@@ -331,7 +310,6 @@ impl Cod4Hud {
                     self.scores = Some(sc);
                 }
                 Command::Dvars(d) => {
-                    self.counts.dvars += d.len();
                     for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
                         self.server_hides = vcod_common::text::atoi(v) == 0;
                     }

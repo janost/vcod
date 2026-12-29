@@ -221,7 +221,8 @@ impl Cod4Hud {
             return false;
         }
         self.zones_map = Some(map.to_string());
-        self.load_with(home, at, |i| HudAssets::load(i, map))
+        self.load_with(home, at, |i| HudAssets::load(i, map));
+        true
     }
 
     /// `HudAssets::load_front` for the main menu, and its sounds.
@@ -241,11 +242,11 @@ impl Cod4Hud {
     }
 
     /// What the connect screen draws with before the gamestate names a map.
-    pub(crate) fn load_connect(&mut self, home: &Home) -> bool {
+    pub(crate) fn load_connect(&mut self, home: &Home) {
         self.zones_map = None;
         self.load_with(home, &ServerPath::default(), |i| {
             HudAssets::load_zones(i, h::HUD_ZONES)
-        })
+        });
     }
 
     /// On any thread, for [`Self::install_level`]; `assets` when the map's load built them off its
@@ -286,10 +287,9 @@ impl Cod4Hud {
         home: &Home,
         at: &ServerPath,
         assets: impl FnOnce(&vcod_cod4::install::Install) -> anyhow::Result<HudAssets>,
-    ) -> bool {
+    ) {
         self.at = at.clone();
         self.loaded = Some(HudParts::read(home, at, assets).and_then(HudParts::loaded));
-        true
     }
 
     pub(crate) fn script_menus(&self) -> Option<(&ScriptMenuDefs, &HashMap<String, h::Table>)> {
