@@ -7,6 +7,7 @@ use crate::game::combat::Attacker;
 use glam::Vec3;
 use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
+use vcod_cod4::pmove::angle_normalize360_kept;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
 use vcod_common::fguard;
 use vcod_common::pmove::cmd::EventRing;
@@ -32,13 +33,12 @@ pub const TR_GRAVITY: u32 = 5;
 /// `ENTITYNUM_NONE` and `ENTITYNUM_WORLD`.
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
-/// The grenade's clip mask (`G_InitGrenadeEntity`, MP).
-pub(crate) const MASK_GRENADE: u32 = 0x280_6891;
 /// The flashbang's `CanDamage` mask (the flashbang blast).
 const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
-use vcod_common::clipmap::SURF_SKY;
+use vcod_common::contents::cod4::MASK_GRENADE;
+use vcod_common::contents::{SURF_FLESH, SURF_SKY};
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
 /// whatever `sv_fps` (0x80940f1).
@@ -323,16 +323,7 @@ pub struct Burst4 {
 }
 
 fn vectoangles(v: Vec3) -> Vec3 {
-    Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
-}
-
-/// `AngleNormalize360` (0x8190540): `x = a * 0.0027777778f` on the stack,
-/// its floor stored, `(x - floor) * 360` kept, less 360 when it reaches
-/// 360, one store.
-fn normalize360(a: f32) -> f32 {
-    let x = f64::from(a) * f64::from(0.002_777_777_8_f32);
-    let v = (x - f64::from(x.floor() as f32)) * 360.0;
-    (if v < 360.0 { v } else { v - 360.0 }) as f32
+    Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
 }
 
 /// `AngleDelta`.
@@ -1900,7 +1891,11 @@ fn draw_spin(rand: &mut GlibcRand, facing: Vec3) -> Traj {
     Traj {
         tr_type: TR_LINEAR,
         time: 0,
-        base: Vec3::new(normalize360(facing.x - 120.0), facing.y, facing.z),
+        base: Vec3::new(
+            angle_normalize360_kept(facing.x - 120.0) as f32,
+            facing.y,
+            facing.z,
+        ),
         delta: Vec3::new(pitch_rate, 0.0, roll_rate),
     }
 }
@@ -2244,7 +2239,7 @@ fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
         let [forward, _, _] = angle_vectors_libm(tumble);
         let back = -dot(forward);
         let laid = [0, 1, 2].map(|i| (f(forward[i]) + f(n[i]) * back).to_f32());
-        Vec3::from(crate::game::builtins::math::vectoangles_1_7(laid))
+        Vec3::from(vcod_common::x87::vectoangles_1_7(laid))
     };
     let [_, right, up] = angle_vectors_libm(a);
     let atan = dot(right).to_f64().atan2(dot(up).to_f64());
@@ -2267,8 +2262,6 @@ const GROUND_PROBE: f32 = 1.635;
 /// The floor snap's trace, over and under the step's end (10.2).
 const SNAP_UP: f32 = 0.135;
 const SNAP_DOWN: f32 = 1.5;
-/// Surface type 7, flesh, which a body's hit box leaves unset.
-const SURF_FLESH: u32 = 7 << 20;
 /// The travel a dud is left with, so it never arms.
 const SPENT: f32 = -1.0e10;
 
@@ -2443,7 +2436,7 @@ fn tumble_on_contact(
     if normal.z <= 0.1 {
         if how == Landing::Bounce {
             let turn = (g_rand(rand) & 0x7f) - 63;
-            *rate = normalize360(turn as f32 + *rate);
+            *rate = angle_normalize360_kept(turn as f32 + *rate) as f32;
         }
         return angles;
     }
@@ -2456,7 +2449,7 @@ fn tumble_on_contact(
         *rate = if far { scaled } else { -scaled };
     }
     let pitch = normalize180(angles.x);
-    angles.x = normalize360(if how == Landing::Rest || off.abs() < 45.0 {
+    angles.x = angle_normalize360_kept(if how == Landing::Rest || off.abs() < 45.0 {
         if pitch.abs() <= 90.0 {
             flat
         } else {
@@ -2466,7 +2459,7 @@ fn tumble_on_contact(
         pitch
     } else {
         off * 0.25 + pitch
-    });
+    }) as f32;
     angles
 }
 

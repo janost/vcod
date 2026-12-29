@@ -26,6 +26,9 @@ impl Cod4Hud {
     ) {
         let shared: Vec<_> = elems.iter().map(as_cod2).collect();
         let pass = cod2elem::Pass {
+            // 0x4388e5, with 2^-30 added: a half goes up
+            round: |v| (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32,
+            text_unit: sp.virtual_to_real[1],
             font: &|e| {
                 let (font_enum, base) = match e.font {
                     1 => (4, 0.5),
@@ -63,7 +66,7 @@ impl Cod4Hud {
         cod2elem::build(&pass, &shared, foreground, sp, now, out);
     }
 
-    /// `None` for a kind drawn otherwise.
+    /// `None` for a waypoint and for a picture without a label.
     pub(crate) fn elem_text(
         &self,
         s: &Cod4Session,
@@ -97,6 +100,9 @@ impl Cod4Hud {
             h::kind::MAPNAME => self.configstring(s, h::CS_MAP_NAME),
             h::kind::GAMETYPE => self.configstring(s, h::CS_GAME_TYPE),
             h::kind::TIMER_DOWN..=h::kind::TENTHS_TIMER_UP => timer_text(e.kind - 3, e.time, now),
+            h::kind::MATERIAL | h::kind::CLOCK_DOWN | h::kind::CLOCK_UP if e.label != 0 => {
+                String::new()
+            }
             _ => return None,
         };
         Some(h::consolidate(&loc(e.label), &t))

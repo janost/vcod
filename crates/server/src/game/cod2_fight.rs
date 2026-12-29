@@ -115,7 +115,7 @@ impl Fight {
         let a = &self.level.players[from].as_ref().unwrap().ps;
         let eye = Cod2Level::view_origin(a);
         let target = self.level.players[to].as_ref().unwrap().ps.origin + Vec3::Z * up;
-        let ang = crate::game::builtins::math::vectoangles((target - eye).to_array());
+        let ang = vcod_cod2::pmove::aim::vectoangles((target - eye).to_array());
         self.aim[from] = [ang[0], ang[1]];
     }
 

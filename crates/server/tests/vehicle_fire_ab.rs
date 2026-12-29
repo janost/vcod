@@ -199,7 +199,7 @@ fn the_tank_shell_explodes_as_on_uo() {
     let at = glam::Vec3::from(first.pos);
     let bsp_path = fs.resolve_map(MAP).unwrap();
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
+    let world = vcod_server::world::World::try_from_bsp(&bsp, Some(&fs), p).unwrap();
     let tr = world
         .collision
         .missile_trace(base, base + (at - base) * 1.2);

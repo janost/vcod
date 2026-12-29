@@ -10,10 +10,11 @@ use glam::Vec3;
 use std::collections::BTreeMap;
 use std::sync::Mutex;
 use vcod_cod4::assets::Assets;
-use vcod_cod4::collision::{ClipMap, MASK_PLAYERSOLID, MASK_SHOT};
+use vcod_cod4::collision::{ClipMap, MASK_PLAYERSOLID};
 use vcod_cod4::install::Install;
 use vcod_cod4::map::{Map, ServerMap};
 use vcod_common::clipmap::ClipTrace;
+use vcod_common::contents::cod4::MASK_SHOT;
 
 const PLAYER_MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 const PLAYER_MAXS: Vec3 = Vec3::new(15.0, 15.0, 70.0);

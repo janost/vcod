@@ -9,7 +9,7 @@
 use crate::bounds::Bounds;
 use crate::clipmap::ClipTrace;
 use crate::leafwalk::LeafWalk;
-use crate::patch::{Arith, PatchCollide};
+use crate::patch::{Arith, PatchCollide, TraceBuild};
 use crate::terrain::Terrain;
 use glam::Vec3;
 use std::sync::Arc;
@@ -40,8 +40,7 @@ use entities::{ModelInstance, ModelPose, ModelSpan, WorldCopy};
 use live::{Live, LiveList, Stamp};
 pub use masks::{
     CONTENTS_GLASS, CONTENTS_NODROP, CONTENTS_SOLID, CONTENTS_VEHICLE_CLIP, CONTENTS_WATER,
-    MASK_BLAST, MASK_MISSILE, MASK_MISSILE_MOVE, MASK_PLAYERSOLID, MASK_SHOT, SURF_LADDER,
-    SURF_SLICK,
+    MASK_MISSILE, MASK_MISSILE_MOVE, MASK_PLAYERSOLID, SURF_LADDER, SURF_SLICK,
 };
 pub use reach::{ClipState, Reach, reach, recorded};
 pub use statics::{StaticModel, StaticModels};
@@ -59,7 +58,7 @@ pub struct BrushPlanes {
     pub content_flags: u32,
     /// The brush's index in lump 4 and its material's name, for `describe`.
     pub bsp_index: u32,
-    pub material: String,
+    pub material: Arc<str>,
     /// The lump-27 model the brush belongs to; 0 is the world.
     pub model: u32,
 }
@@ -320,12 +319,9 @@ pub struct CollisionWorld {
     /// stand: a UO vehicle and its collmap, one inline model serving every
     /// vehicle of a model (docs/research/coduo-vehicles.md 10.3).
     instances: LiveList<ModelInstance>,
-    /// Terrain point traces and patches take 1.5b's and United
-    /// Offensive's arithmetic ([`Self::set_arith`]).
-    arith: Live,
-    /// Under `Arith::Msvc`, patches take United Offensive's client's build
-    /// ([`Self::set_uo_client`]).
-    uo_client: Live,
+    /// Which build's rounding every trace follows, and which made the
+    /// terrain's and the patches' records.
+    build: TraceBuild,
     /// Whether a hit can read [`SURF_LADDER`] ([`Self::has_ladder`]).
     has_ladder: bool,
     /// Names what the [`Live`] fields hold.
@@ -379,8 +375,7 @@ impl Clone for CollisionWorld {
             poses: self.poses.clone(),
             copies: self.copies.clone(),
             instances: self.instances.clone(),
-            arith: self.arith.clone(),
-            uo_client: self.uo_client.clone(),
+            build: self.build,
             has_ladder: self.has_ladder,
             stamp: Stamp::new(),
             world_clip: self.world_clip.clone(),
@@ -395,15 +390,6 @@ impl Clone for CollisionWorld {
 #[derive(Clone, Debug)]
 pub struct WorldPatch {
     pub collide: PatchCollide,
-    /// The same patch in 1.5b's and United Offensive's arithmetic
-    /// ([`Arith::Stored`]), where that builds it differently.
-    pub stored: Option<PatchCollide>,
-    /// The same patch as the Windows clients build it ([`Arith::Msvc`]),
-    /// where that differs from `collide`.
-    pub msvc: Option<PatchCollide>,
-    /// United Offensive's client's build, where its bevel test's order
-    /// makes it differ from `msvc` (`PatchCollide::generate_msvc`).
-    pub msvc_uo: Option<PatchCollide>,
     pub content_flags: u32,
     pub surface_flags: u32,
     /// Its record's index among lump 24's patches, for `describe`.
@@ -412,52 +398,23 @@ pub struct WorldPatch {
     pub model: u32,
 }
 
-impl WorldPatch {
-    /// The build a trace under `arith` clips; `uo` picks United
-    /// Offensive's client's under `Msvc`.
-    pub fn clip(&self, arith: Arith, uo: bool) -> &PatchCollide {
-        let other = match arith {
-            Arith::Kept => None,
-            Arith::Stored => self.stored.as_ref(),
-            Arith::Msvc => uo
-                .then_some(self.msvc_uo.as_ref())
-                .flatten()
-                .or(self.msvc.as_ref()),
-        };
-        other.unwrap_or(&self.collide)
-    }
-}
-
 impl CollisionWorld {
-    /// Which build's rounding every trace follows. Under [`Arith::Stored`] each patch clips as
-    /// 1.5's and UO's build makes it, with cracks along other facet seams
-    /// (docs/research/bsp-ibsp59-format.md, "Patch collision on 1.5 and UO").
-    pub fn set_arith(&self, arith: Arith) {
-        self.arith.set(&self.stamp.change(), arith as u8);
-    }
-
-    /// Whether the Windows client predicting is United Offensive's, whose
-    /// patch build can part from 1.1's and 1.5's (cod15-movement.md 8.4).
-    pub fn set_uo_client(&self, uo: bool) {
-        self.uo_client.set(&self.stamp.change(), u8::from(uo));
-    }
-
-    pub fn uo_client(&self) -> bool {
-        self.uo_client.on()
-    }
-
     /// Whether some material of the map or of the game's own clip is a ladder's.
     pub fn has_ladder(&self) -> bool {
         self.has_ladder
     }
 
-    /// The build every trace runs as ([`Self::set_arith`]).
     pub fn arith(&self) -> Arith {
-        match self.arith.get() {
-            x if x == Arith::Stored as u8 => Arith::Stored,
-            x if x == Arith::Msvc as u8 => Arith::Msvc,
-            _ => Arith::Kept,
-        }
+        self.build.arith
+    }
+
+    /// The world under another build, for a test world of brushes alone.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn under(mut self, arith: Arith) -> Self {
+        assert!(self.terrain.parts.is_empty() && self.patches.is_empty());
+        self.build = TraceBuild::server(arith);
+        self.stamp = Stamp::new();
+        self
     }
 }
 

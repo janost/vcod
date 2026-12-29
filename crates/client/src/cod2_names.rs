@@ -15,7 +15,7 @@ const ET_TRIGGER: i32 = vcod_cod2::net::events::ET_ITEM;
 
 /// `CG_ClipMoveToEntities`' box for a packed `solid` (Mac 0x1de5b8): the
 /// server's box shrunk a unit on every side.
-fn unpack_solid(s: i32) -> (Vec3, Vec3) {
+pub(crate) fn unpack_solid(s: i32) -> (Vec3, Vec3) {
     let x = (s & 0xff) as f32;
     let zd = ((s >> 8) & 0xff) as f32;
     let zu = ((s >> 16) & 0xff) as f32 - 32.0;

@@ -1128,7 +1128,7 @@ disassembly) offsets:
   `cosf` and `vectoangles` keeps its flat length a double (cod4-combat.md
   15). VERIFIED (the gate). The `vectorToAngles` builtin (0x80be762)
   calls the same `vectoangles` (0x80be79d), so vcod's CoD4 builtin takes
-  that path too (`math::vectoangles_1_7`). VERIFIED (the instructions).
+  that path too (`vcod_common::x87::vectoangles_1_7`). VERIFIED (the instructions).
 
 ### 3.3 The script traces
 
@@ -4477,9 +4477,9 @@ translation, weight 0):
   (0x794a10) it sets cpose+0x4c and points cpose+0x40 at 0x79b698.
   Otherwise each of pitch, yaw and roll is `LerpAngle` of the previous
   state's `lerp.u` (cent+0xb0) and the current one's (cent+0x120): the
-  difference stored, times the double 1/360 (0x70b4b8) stored, plus 0.5
-  stored and `floorf`, the turns less that times the double 360 (0x70b4b0)
-  stored, times `cg.frameInterpolation` (0x794458) plus the previous
+  difference stored, times the float 1/360 widened to a double (0x70b4b8)
+  stored, plus 0.5 stored and `floorf`, the turns less that times the
+  double 360 (0x70b4b0) stored, times `cg.frameInterpolation` (0x794458) plus the previous
   angle, stored. VERIFIED (the instructions, the emulated run).
 
 0x4468b0 builds the roots. When any root bone's bit was clear before the

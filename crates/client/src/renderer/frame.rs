@@ -637,9 +637,11 @@ impl Renderer {
                 ent_draws.iter().map(|d| (d.sort, d.anchor)).collect();
             let items = merge_by_place(&world_keys, &mark_sorts, &model_keys, &fx_sorts);
             crate::frame_prof::count(crate::frame_prof::Count::Draws, items.len());
-            let split_at = plan
-                .split
-                .then(|| ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts));
+            let past_decals =
+                || ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts);
+            let split_at = plan.split.then(past_decals);
+            let points_world = self.world.as_ref().filter(|_| self.points_lit());
+            let points_at = points_world.map(|_| past_decals());
             let copy_at = split_at
                 .filter(|_| !plan.floatz)
                 .map(|at| match plan.feathered {
@@ -725,6 +727,12 @@ impl Renderer {
                         group(&mut encoder, Group::Ssao);
                         self.ssao.encode(&mut encoder, scene, &self.depth_view);
                     }
+                    // after the darkening, before the copy a heat haze reads
+                    if let Some(world) = points_world {
+                        group(&mut encoder, Group::Dlight);
+                        let mut pass = targets.begin(&mut encoder, false, false);
+                        self.encode_world_points(&mut pass, world, &world_list);
+                    }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
                         self.soft.encode(&mut encoder);
@@ -763,6 +771,20 @@ impl Renderer {
                             c.bind_groups += 3 * d;
                         });
                     }
+                }
+                if let Some(world) = points_world
+                    && points_at == Some(k)
+                    && split_at.is_none()
+                {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
+                    if matches!(emit, Emit::Gun(_)) {
+                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
+                    }
+                    if let Some(g) = &mut gpu_groups {
+                        g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
+                    }
+                    self.encode_world_points(&mut pass, world, &world_list);
+                    emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
                     break;
@@ -1303,12 +1325,7 @@ impl Renderer {
         }
         camera[32..36].copy_from_slice(&[frame.fwd.x, frame.fwd.y, frame.fwd.z, 0.0]);
         camera[36..52].copy_from_slice(&glam::Mat4::IDENTITY.to_cols_array());
-        if self.dynamic.cod2_light.is_some() {
-            let level = &self.level;
-            let points =
-                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights);
-            camera[52..].copy_from_slice(points.as_flattened().as_flattened());
-        }
+        camera[52..].copy_from_slice(self.point_lights().as_flattened().as_flattened());
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::cast_slice(&camera));
         let ssao_on = self.ssao.strength() > 0.0 && self.world.is_some();
@@ -1820,6 +1837,22 @@ impl Renderer {
         self.tables.stages.reserve_rows(&self.device);
     }
 
+    /// The frame's CoD2 point lights; none in another game.
+    fn point_lights(&self) -> crate::cod2_light::PointLights {
+        let level = &self.level;
+        match self.dynamic.cod2_light {
+            Some(_) => {
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights)
+            }
+            None => Default::default(),
+        }
+    }
+
+    /// Whether a CoD2 point light shines, so [`Self::encode_world_points`] draws.
+    fn points_lit(&self) -> bool {
+        self.point_lights()[0][0][3] > 0.0
+    }
+
     /// Empties the frame's draw args and grows them to this frame's bound, as
     /// [`Self::reserve_ent_records`] does.
     fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
@@ -1837,9 +1870,13 @@ impl Renderer {
                 model.skins[e.surf as usize].stages.len() + 1
             })
             .sum();
+        let points = self.points_lit();
         let draws = self.frame_draws.get_mut();
         draws.begin();
-        draws.reserve(&self.device, (2 * world + ents + casters.draws()) as u32);
+        // the prepass, the scene pass, the point lights
+        let world_passes = 2 + usize::from(points);
+        let args = world_passes * world + ents + casters.draws();
+        draws.reserve(&self.device, args as u32);
     }
 
     /// The view model's uniforms, lights and bones; returns whether it

@@ -293,10 +293,7 @@ fn retail(path: &str) -> Run {
 fn world(fs: &vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> vcod_server::world::World {
     let bsp_path = fs.resolve_map(MAP).expect("the map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("bsp");
-    let w = vcod_server::world::World::from_bsp(&bsp, Some(fs));
-    w.collision
-        .set_arith(vcod_common::patch::Arith::for_protocol(proto));
-    w
+    vcod_server::world::World::try_from_bsp(&bsp, Some(fs), proto).unwrap()
 }
 
 /// Two angles apart, wrapped.

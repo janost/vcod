@@ -1721,8 +1721,8 @@ the bit on both snapshots (VERIFIED, the gate).
   vcod clips points against terrain with `Terrain::point_clip_stored` (the
   records built the same way at load, `PointPlanes::v22`) for every point
   trace on a UO server and on a 1.5 one, whose 0x8055763 is the same code
-  (`CollisionWorld::set_arith`, `bsp-ibsp59-format.md`, "Patch collision
-  on 1.5 and UO"). With it the parked tank's z keeps moving by a last bit
+  (`Arith::Stored`, `bsp-ibsp59-format.md`, "Patch collision on 1.5 and
+  UO"). With it the parked tank's z keeps moving by a last bit
   after the first shove, its probes run between the hits, and the second
   shove lands: the tank ends 2.9504983 from its spawn as retail's does,
   every think's pose to 0.02 and speed to 0.01 through both hits

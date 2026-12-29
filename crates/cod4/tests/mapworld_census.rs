@@ -1,6 +1,6 @@
 //! Every stock MP map (`zone/english/mp_*.ff`, `_load` aside) through
-//! `vcod_cod4::mapworld::to_mapworld`: every index the renderer and the cell vis follow stays in
-//! range, no surface is reached twice, and the dpvs walk ([`Map::cell_at`]) and the converted tree
+//! `vcod_cod4::mapworld::to_mapworld`, which checks every index the renderer and the cell vis
+//! follow: the lightmap pages are whole, no surface is reached twice, and the dpvs walk ([`Map::cell_at`]) and the converted tree
 //! agree on a sample of points. Prints a line per map. `COD4_MAPS=a,b` keeps only maps whose name
 //! holds one of those words.
 
@@ -10,22 +10,9 @@ use vcod_cod4::source::Cod4Source;
 use vcod_common::mapworld::{LIGHTMAP_SIZE, MapWorld, NO_LIGHTMAP};
 use vcod_common::vis::WorldVis;
 
-/// Every index `w` holds checked against what it names.
-fn check_indices(name: &str, w: &MapWorld) {
+/// The lightmaps and tangents, which [`MapWorld::checked`] leaves to the loader.
+fn check_pages(name: &str, w: &MapWorld) {
     for (i, s) in w.soups.iter().enumerate() {
-        let (fi, n) = (s.first_index as usize, s.index_count as usize);
-        assert!(fi + n <= w.indices.len(), "{name}: soup {i} indices");
-        for &k in &w.indices[fi..fi + n] {
-            assert!(k < s.vertex_count, "{name}: soup {i} index {k}");
-        }
-        assert!(
-            s.first_vertex as usize + s.vertex_count as usize <= w.verts.len(),
-            "{name}: soup {i} vertices"
-        );
-        assert!(
-            (s.material as usize) < w.materials.len(),
-            "{name}: soup {i} material"
-        );
         assert!(
             s.lightmap == NO_LIGHTMAP || (s.lightmap as usize) < w.lightmap_basis.len(),
             "{name}: soup {i} lightmap {}",
@@ -41,76 +28,6 @@ fn check_indices(name: &str, w: &MapWorld) {
                 .all(|c| c.len() == 4 * LIGHTMAP_SIZE * LIGHTMAP_SIZE)
         );
         assert_eq!(p.sun.len(), 4 * LIGHTMAP_SIZE * LIGHTMAP_SIZE);
-    }
-    let soups = w.soups.len() as u32;
-    for (i, n) in w.aabb_nodes.iter().enumerate() {
-        assert!(
-            n.first_soup + n.soup_count <= soups,
-            "{name}: tree node {i}"
-        );
-    }
-    for (i, c) in w.cells.iter().enumerate() {
-        assert!(
-            (c.first_aabb as usize) < w.aabb_nodes.len(),
-            "{name}: cell {i} tree"
-        );
-        assert!(
-            (c.first_portal + c.portal_count) as usize <= w.portals.len(),
-            "{name}: cell {i} portals"
-        );
-        let cull = c.first_cull_index as usize..(c.first_cull_index + c.cull_count) as usize;
-        for &g in &w.cull_indices[cull] {
-            assert!(
-                (g as usize) < w.cull_groups.len(),
-                "{name}: cell {i} cull group {g}"
-            );
-        }
-    }
-    for g in &w.cull_groups {
-        assert!(
-            g.first_soup + g.soup_count <= soups,
-            "{name}: cull group soups"
-        );
-    }
-    for (i, p) in w.portals.iter().enumerate() {
-        assert!((p.cell as usize) < w.cells.len(), "{name}: portal {i} cell");
-        assert!(
-            (p.plane as usize) < w.planes.len(),
-            "{name}: portal {i} plane"
-        );
-        assert!(
-            (p.first_vert + p.vert_count) as usize <= w.portal_verts.len(),
-            "{name}: portal {i} vertices"
-        );
-    }
-    for (i, n) in w.nodes.iter().enumerate() {
-        assert!(
-            (n.plane as usize) < w.planes.len(),
-            "{name}: node {i} plane"
-        );
-        for c in n.children {
-            if c < 0 {
-                assert!(
-                    ((-c - 1) as usize) < w.leafs.len(),
-                    "{name}: node {i} leaf {c}"
-                );
-            } else {
-                assert!(
-                    c > 0 && (c as usize) < w.nodes.len(),
-                    "{name}: node {i} child {c}"
-                );
-            }
-        }
-    }
-    for l in &w.leafs {
-        assert!(
-            l.cell < w.cells.len() as i32,
-            "{name}: leaf cell {}",
-            l.cell
-        );
-    }
-    for m in &w.models {
-        assert!(m.first_soup + m.num_soups <= soups, "{name}: model soups");
     }
 }
 
@@ -134,7 +51,7 @@ pub(crate) fn check(name: &str, map: &Map, src: &mut Cod4Source) {
         );
     }
     let (w, built) = to_mapworld(map, &lightmaps).unwrap();
-    check_indices(name, &w);
+    check_pages(name, &w);
     assert_eq!(w.soup_probes.len(), w.soups.len(), "{name}: soup probes");
     // every water set's material keeps its spectrum
     let water_sets = map

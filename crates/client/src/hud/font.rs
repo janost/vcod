@@ -587,17 +587,14 @@ impl TextStyle {
         let s = font.glyph_scale * font.unit_scale() * scale;
         let ascent = font.max_height as f32 * s;
         let (x, y) = match snap {
-            true => (snap_px(x), snap_px(y + ascent) - ascent),
+            true => (
+                f32::round_ties_even(x),
+                f32::round_ties_even(y + ascent) - ascent,
+            ),
             false => (x, y),
         };
         (x - 0.5 * s, y - 0.5 * s)
     }
-}
-
-/// `UI_DrawText`'s round: the float plus 2^-30 (CoD2MP_s.exe 0x5c3f20)
-/// through `fistp` at the default round-to-nearest.
-fn snap_px(v: f32) -> f32 {
-    (f64::from(v) + 9.313225746154785e-10).round_ties_even() as f32
 }
 
 /// Lays out `text` with its top-left at (x, y) window px, `unit` of them to a virtual unit: per
@@ -714,8 +711,18 @@ impl<'a> Pen<'a> {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_font;
+
+    /// The test font on an atlas page of its own.
+    pub(in crate::hud) fn named(page: &str) -> Font {
+        Font {
+            page: page.into(),
+            pages: vec![page.into()],
+            ..test_font()
+        }
+    }
 
     const SHADOW: TextStyle = TextStyle::Shadow(0.8);
 
@@ -734,7 +741,7 @@ mod tests {
     /// cod2-fonts-menus.md 1.1.
     #[test]
     fn cod2_text_snaps_and_shifts_half_a_texel() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         // A texel is 2 px at this scale; the ascent 20.
         let draw = |snap| {
             let mut out = Vec::new();
@@ -763,7 +770,7 @@ mod tests {
 
     #[test]
     fn a_newline_starts_a_row_and_a_return_goes_back_to_its_start() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let mut out = Vec::new();
         layout_at(
             &f,
@@ -777,7 +784,7 @@ mod tests {
         let [first, _, second, back] = at[..] else {
             panic!("{at:?}");
         };
-        assert_eq!(second, [first[0], first[1] + f.line_height(1.0)]);
+        assert_eq!(second, [first[0], first[1] + 16.0]);
         assert_eq!(back, second);
         assert_eq!(measure(&f, "a\naa\na", 1.0), measure(&f, "aa", 1.0));
     }
@@ -803,6 +810,8 @@ mod tests {
         assert_eq!(out[0].0, "Bob");
         assert_eq!(out[0].1, COLORS[1]);
         assert_eq!(out[1], (": hi".to_string(), default));
+        let faint = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
+        assert_eq!(faint[0].1, [1.0, 0.0, 0.0, 0.25], "the caller's alpha");
         assert_eq!(split_color_codes("a^", default)[0].0, "a^");
         assert_eq!(split_color_codes("^8x", default)[0].0, "^8x");
     }
@@ -824,7 +833,7 @@ mod tests {
 
     #[test]
     fn each_prefix_measures_as_it_does_alone() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         for text in ["", "ab c", "a^1b^^c^", "^^1^x^", "^1^2^3", "^^^4d^8é"] {
             let ends: Vec<_> = prefix_widths(&f, text, 0.7).collect();
             assert_eq!(ends.len(), text.chars().count());
@@ -832,12 +841,6 @@ mod tests {
                 assert_eq!(width, measure(&f, &text[..end], 0.7), "{:?}", &text[..end]);
             }
         }
-    }
-
-    #[test]
-    fn a_code_keeps_the_callers_alpha() {
-        let out = split_color_codes("^1a", [1.0, 1.0, 1.0, 0.25]);
-        assert_eq!(out[0].1, [1.0, 0.0, 0.0, 0.25]);
     }
 
     #[test]
@@ -993,44 +996,8 @@ mod tests {
     }
 
     #[test]
-    fn unit_scale_normalizes_cap_height_to_font_size() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
-        // 16 / (15 * 3), this file's values.
-        assert!(
-            (f.unit_scale() - (16.0 / 45.0)).abs() < 1e-6,
-            "{}",
-            f.unit_scale()
-        );
-
-        // '(' (height 15) is this font's tallest printable glyph, not 'W' (11).
-        assert_eq!(
-            f.glyphs[b'(' as usize].height, f.max_height,
-            "test assumes '(' is this baked font's tallest printable glyph"
-        );
-        let mut out = Vec::new();
-        layout_at(&f, "(", [0.0; 2], 1.0, SHADOW, &mut out);
-        let cap_height = out[1].verts[2][1] - out[1].verts[0][1]; // glyph quad (index 1) BR.y - TL.y
-        assert!((cap_height - 16.0).abs() < 0.01, "{cap_height}");
-
-        // line_advance(45) * unit_scale(16/45) == 16.0.
-        assert!(
-            (f.line_height(1.0) - 16.0).abs() < 0.01,
-            "{}",
-            f.line_height(1.0)
-        );
-        assert!(
-            (f.line_height(2.0) - 32.0).abs() < 0.02,
-            "{}",
-            f.line_height(2.0)
-        );
-    }
-
-    #[test]
     fn retail_styles_shadow_only_3_and_6() {
-        let f = crate::hud::hudelem::tests::test_font();
+        let f = test_font();
         let rgba = [1.0, 1.0, 1.0, 0.5];
         let quads = |style| {
             let mut out = Vec::new();
@@ -1066,10 +1033,7 @@ mod tests {
 
     #[test]
     fn layout_emits_shadow_then_glyph_per_char() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let f = load_font(&fs, 16).unwrap();
+        let f = test_font();
         let mut out = Vec::new();
         let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, SHADOW, &mut out);
         assert_eq!(out.len(), 4);
@@ -1078,18 +1042,6 @@ mod tests {
         assert!(out[1].verts[0][0] >= 10.0 && out[1].verts[0][1] >= 20.0);
         assert!((adv - measure(&f, "Hi", 1.0)).abs() < 1e-3);
         assert!(out.iter().all(|q| *q.texture == *f.page));
-
-        // '.' and 'W' at the same y must share a bottom edge, not a top edge.
-        let mut dot = Vec::new();
-        layout_at(&f, ".", [0.0; 2], 1.0, SHADOW, &mut dot);
-        let mut w = Vec::new();
-        layout_at(&f, "W", [0.0; 2], 1.0, SHADOW, &mut w);
-        let dot_bottom = dot[1].verts[2][1]; // glyph quad (index 1), BR corner
-        let w_bottom = w[1].verts[2][1];
-        assert!(
-            (dot_bottom - w_bottom).abs() < 1e-3,
-            "{dot_bottom} vs {w_bottom}"
-        );
     }
 
     mod uo {

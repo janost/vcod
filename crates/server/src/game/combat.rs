@@ -1461,7 +1461,9 @@ fn trace_attack(
         if pass.skips(m.id.0, m.owner) {
             continue;
         }
-        if let Some((f, n, flags)) = m.clip(muzzle, end, vcod_common::collision::MASK_SHOT, limit) {
+        if let Some((f, n, flags)) =
+            m.clip(muzzle, end, vcod_common::contents::cod1::MASK_SHOT, limit)
+        {
             limit = f;
             model_hit = Some((m.id, f, n, flags, m.takes_damage));
         }
@@ -2144,7 +2146,7 @@ pub fn can_damage(
         mid - across + up,
         mid - across - up,
     ];
-    let mask = vcod_common::collision::MASK_BLAST;
+    let mask = vcod_common::contents::cod1::MASK_BLAST;
     let clear = probes
         .iter()
         .filter(|&&p| {
@@ -2250,7 +2252,7 @@ fn can_damage_entity(
         mid + Vec3::new(-h, h, 0.0),
         mid + Vec3::new(-h, -h, 0.0),
     ];
-    let mask = vcod_common::collision::MASK_BLAST;
+    let mask = vcod_common::contents::cod1::MASK_BLAST;
     let clear = probes.iter().any(|&p| {
         world
             .point_trace_except(p, at, mask, true, v.brush)

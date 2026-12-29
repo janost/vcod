@@ -7,7 +7,7 @@ use super::build::BvhNode;
 use super::clip::NEAR_TIE;
 use super::clip::{
     Capsule, TIE_WINDOW, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_patch,
-    patch_meets, sight_meets_brush, sight_patch,
+    note_contact, patch_meets, sight_meets_brush, sight_patch,
 };
 use super::{CollisionWorld, Prim, Trace};
 use crate::bounds::Bounds;
@@ -172,14 +172,7 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(
-                            sw.start,
-                            sw.end,
-                            sw.capsule,
-                            patch,
-                            self.arith(),
-                            self.uo_client(),
-                        )
+                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
                     {
                         return true;
                     }
@@ -293,14 +286,7 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(
-                            sw.start,
-                            sw.end,
-                            sw.capsule,
-                            patch,
-                            self.arith(),
-                            self.uo_client(),
-                        )
+                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
                     {
                         walk.patch_met = true;
                         return;
@@ -386,11 +372,10 @@ impl CollisionWorld {
                 if patch.content_flags & mask == 0 || !self.model_clips(patch.model, sw) {
                     return;
                 }
-                let uo = self.uo_client();
                 if sight {
-                    sight_patch(trace, start, end, patch, self.arith(), uo, prim);
+                    sight_patch(trace, start, end, patch, self.arith(), prim);
                 } else {
-                    clip_patch(trace, start, end, capsule, patch, self.arith(), uo, prim);
+                    clip_patch(trace, start, end, capsule, patch, self.arith(), prim);
                 }
             }
             // The static pass clips these (`clip_statics`); the walk never
@@ -484,11 +469,20 @@ impl CollisionWorld {
                 return;
             }
             let (s, e) = (s.to_array(), e.to_array());
-            let hit = match self.arith() {
-                Arith::Kept => self.terrain.point_clip(&tp, s, e, trace.fraction),
-                Arith::Stored => self.terrain.point_clip_stored(&tp, s, e, trace.fraction),
-                Arith::Msvc => self.terrain.point_clip_msvc(&tp, s, e, trace.fraction),
+            let clip = |fraction| match self.arith() {
+                Arith::Kept => self.terrain.point_clip(&tp, s, e, fraction),
+                Arith::Stored => self.terrain.point_clip_stored(&tp, s, e, fraction),
+                Arith::Msvc => self.terrain.point_clip_msvc(&tp, s, e, fraction),
             };
+            let hit = clip(trace.fraction);
+            // Surfaces that share a place meet a point at one fraction (bsp-ibsp59-format.md, "Two
+            // surfaces in one place"), so a contact the trace's own keeps out counts too.
+            if trace.fraction < 1.0 {
+                let held = f64::from(trace.fraction);
+                if let Some((f, ..)) = hit.or_else(|| clip((held + TIE_WINDOW) as f32)) {
+                    note_contact(f64::from(f), held);
+                }
+            }
             if let Some((f, normal, t)) = hit {
                 trace.fraction = f;
                 trace.normal = Vec3::from_array(normal);
@@ -525,7 +519,7 @@ impl CollisionWorld {
         let hit = match arith {
             Arith::Msvc => {
                 self.terrain
-                    .clip_capsule_msvc(&tp, &sweep, trace.fraction, self.uo_client())
+                    .clip_capsule_msvc(&tp, &sweep, trace.fraction, self.build.uo_client)
             }
             _ => self
                 .terrain

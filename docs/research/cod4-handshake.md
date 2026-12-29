@@ -477,7 +477,7 @@ names).
 - A script's `open` stacks the new menu over the open one and `close` uncovers it (`Menus_OpenByName`, INFERRED); a server's `t`, `u` and `L` replace or clear the stack. An edit field takes typed text after a click, Enter or `setfocus`; Backspace drops a character and Enter runs its `onAccept` (`Item_TextField_HandleKey`, INFERRED).
 - Departures from retail:
   - The Internet source asks `masterServerName` and `masterPort`, registered with vcod's master (`master.cod.pm` 20810, with its operator's permission; `docs/dev/retail.md`, "Public servers and the master"), where 1.7 asks `cod4master.activision.com`; at most once a second per host.
-  - vcod writes only the favourites block and its count of `servercache.dat`, leaving the Internet block as retail last wrote it.
+  - vcod writes only the favourites block and its count of `servercache.dat`, leaving the Internet block as retail last wrote it. A file that it cannot read or that 12.5's checks refuse stays as it is, where 1.7 starts with empty lists and its shutdown saver writes them (INFERRED from the two calls in 12.5).
   - No PunkBuster: `joinpb_popmenu`'s Yes joins without it.
   - The Join's password goes in the userinfo as `password` (`Cod4Session::connect`).
 - Nothing asks the master until Refresh List runs on the Internet source: Internet is `ui_netSource`'s default, `UpdateFilter` refreshes only Local, and stepping the source onto Internet refreshes nothing (12.3).

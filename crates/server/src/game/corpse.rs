@@ -20,8 +20,6 @@ pub const CLIPMASK: u32 = 0x1_0001;
 pub const MINS: Vec3 = Vec3::new(-15.0, -15.0, 0.0);
 /// `g_clonePlayerMaxVelocity`'s default in both games.
 pub const MAX_VELOCITY: f32 = 80.0;
-/// `CONTENTS_NODROP`: a clone that stops with its origin in it is freed.
-pub const CONTENTS_NODROP: u32 = 0x8000_0000;
 /// Half of `g_gravity`'s 800, the fall's `t * t` factor.
 const HALF_GRAVITY: f32 = 400.0;
 

@@ -623,12 +623,12 @@ fn swing_angles_client(
 
 /// `1 / 360` as `iw3mp.exe` multiplies by it: the float's double
 /// (0x70b4b8).
-const K360_CLIENT: f64 = 1.0 / 360.0f32 as f64;
+const K360_CLIENT: f64 = (1.0f32 / 360.0) as f64;
 
 /// `iw3mp.exe`'s `AngleSubtract` (0x561690) and `AnglesSubtract`'s
 /// components (0x561530): the difference, its turns and the turns plus a
 /// half each stored as a float, less the floor, times 360, stored.
-fn angle_subtract_client(a: f32, b: f32) -> f32 {
+pub fn angle_subtract_client(a: f32, b: f32) -> f32 {
     let x = (f64::from(a - b) * K360_CLIENT) as f32;
     let n = ((f64::from(x) + 0.5) as f32).floor();
     ((f64::from(x) - f64::from(n)) * 360.0) as f32
@@ -1733,6 +1733,11 @@ mod tests {
             "{} of {n} off:\n{}",
             off.len(),
             off.join("\n")
+        );
+        assert_eq!(
+            angle_subtract_client(241.75087, -48.40771),
+            -69.841415,
+            "the client's 1/360 is the float's"
         );
     }
 
