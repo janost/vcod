@@ -149,7 +149,8 @@ fn nearest_v1(event: i32) -> i32 {
     }
 }
 
-/// A probe flag given without `--net-probe` is an error rather than ignored.
+/// A probe flag given without `--net-probe` is an error rather than ignored,
+/// and so is a second flag of the group `mode`: one of the two would not run.
 #[derive(clap::Args, Clone, Debug)]
 #[command(next_help_heading = "Probe flags (all need --net-probe)")]
 #[group(id = "probe_args", requires = "net_probe")]
@@ -172,15 +173,15 @@ pub struct ProbeArgs {
     save_configstrings: bool,
     /// Join a team through the stock menu and write the playerstate to
     /// crates/server/tests/fixtures/playerstate/<map>-<gametype>.txt.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     save_playerstate: bool,
     /// The shooter half of the hit capture: walk to the --probe-target on the
     /// other team, shoot it, and write <map>-<gametype>-hit-shooter.txt.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     save_hit: bool,
     /// The target half of the hit capture: stand still, `kill` itself 10 s in,
     /// respawn, and write <map>-<gametype>-hit-target.txt.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_target: bool,
     /// With --probe-target: send exactly N usercmds behind each `kill`, then
     /// none for 150 ms. The list is cycled (`1,3`), a kill every 8 s
@@ -189,12 +190,12 @@ pub struct ProbeArgs {
     probe_kill_cmds: Vec<usize>,
     /// Stay a spectator, press the follow buttons and print every snapshot
     /// whose clientNum, pm_type, pm_flags or eFlags moved. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_follow: bool,
     /// With --probe-team: stand still and print FALL, CMDS and SPAWNED lines
     /// (docs/dev/retail.md, "Probe timing modes"), beside
     /// client-probes/probe_fall. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_fall: bool,
     /// With --probe-fall: hold forward on every cmd at this world yaw, so each
     /// landing's stun walks the player into what is in the way.
@@ -216,51 +217,46 @@ pub struct ProbeArgs {
     /// With --probe-team: stand still and print a RIDE line per snapshot,
     /// RIDE_NEW lines and CMDS lines, beside client-probes/probe_ride or
     /// probe_worldcopy. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_ride: bool,
     /// With --probe-team: stand still and print an ITEM line when an item
     /// entity appears, changes or leaves, and CMDS lines, beside
     /// client-probes/probe_itemdrop. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_items: bool,
     /// With --probe-team: stand still and print a COMPASS line when
     /// iCompassFriendInfo, the eye or the player list changes; on United
     /// Offensive with the vehicles. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_compass: bool,
     /// With --probe-team, on United Offensive: a flamethrower victim that
     /// reports its burns as the play client does and prints FLAME lines, beside
     /// client-probes/probe_flame. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_flame: bool,
     /// With --probe-team: a United Offensive tank crew member, beside
     /// client-probes/probe_vehicle or the script its role names. Prints VEH
     /// lines; add --save-snapshots --capture-tag for a fixture.
-    #[arg(long, value_enum, value_name = "ROLE")]
+    #[arg(long, group = "mode", value_enum, value_name = "ROLE")]
     probe_vehicle: Option<crate::vehicle_probe::VehicleRole>,
     /// With --probe-team: a weapon on foot, beside the client-probes script
     /// that aims it (docs/dev/retail.md, "Probe timing modes"). Writes no
     /// fixture; a following spectator records it.
-    #[arg(
-        long,
-        value_enum,
-        value_name = "SCRIPT",
-        conflicts_with = "probe_vehicle"
-    )]
+    #[arg(long, group = "mode", value_enum, value_name = "SCRIPT")]
     probe_uo_weapon: Option<crate::vehicle_probe::WeaponScript>,
     /// Stay a spectator and print a CLOCK line a second: the client clock's
     /// lag, overruns and unevenness, and the fixed 100 ms clock's as OLD.
     /// VCOD_NETSIM adds a bad link. Writes no fixture.
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     pub probe_clock: bool,
     /// A spectator that keeps decoding where a client would stop, for the
     /// server's edge cases. Prints EDGE lines. Writes no fixture.
-    #[arg(long, value_enum)]
+    #[arg(long, group = "mode", value_enum)]
     pub probe_edge: Option<crate::edge_probe::EdgeMode>,
     /// With --probe-team: the scripted gametype capture, beside client-probes/probe_re or
     /// probe_bel. Presses use as the script says and writes
     /// crates/server/tests/fixtures/gametypes/<map>-<gametype>-<ROLE>.txt.
-    #[arg(long, value_name = "ROLE")]
+    #[arg(long, group = "mode", value_name = "ROLE")]
     save_scripted: Option<String>,
     /// Take the download path a joining client takes into DIR/<game>/, a
     /// scratch directory, and print each pak's checksum. Under --vanilla it
@@ -283,7 +279,7 @@ pub struct ProbeArgs {
     /// The movement script on mp_carentan's street, beside client-probes/probe_prone with
     /// probe_teleport 1 and probe_spot street: jumps, stances, the dive, runs and shots.
     /// Tag it with --capture-tag (moves-1.1, moves-1.5).
-    #[arg(long)]
+    #[arg(long, group = "mode")]
     probe_moves: bool,
     /// Milliseconds between usercmds. A retail client at 125 fps sends one
     /// every 8 ms.
@@ -292,7 +288,7 @@ pub struct ProbeArgs {
     /// With --save-hit: one tap per pitch offset around the target's eye,
     /// printed as !trace lines for tools/pair_sweep.py. Writes no fixture; give
     /// both probes a long --probe-secs.
-    #[arg(long)]
+    #[arg(long, requires = "save_hit")]
     probe_sweep: bool,
     /// Suffix for a fixture's name: `players` writes <map>-<gametype>-players.txt, and
     /// with --save-snapshots gamestate-<tag>.bin and snapshots-<tag>.bin. An existing
@@ -388,7 +384,8 @@ pub fn probe(
         slope_from_spawn,
         probe_moves,
         probe_cmd_ms: cmd_ms,
-        probe_sweep,
+        // A sweep is a measurement: it writes no fixture.
+        probe_sweep: sweep,
         capture_tag: tag,
         overwrite_fixture: overwrite,
         probe_team: team,
@@ -433,8 +430,6 @@ pub fn probe(
         || probe_vehicle.is_some()
         || uo_weapon.is_some()
         || team.is_some();
-    // A sweep is a measurement: it writes no fixture.
-    let sweep = probe_sweep && save_hit;
     // The modes that write a capture into a committed fixture directory.
     let writes_fixture = save_fixture
         || save_snapshots
@@ -484,7 +479,7 @@ pub fn probe(
     let mut watch = ProbeWatch::default();
     let mut join = JoinProbe::new(team, weapon);
     let mut wrote_playerstate = false;
-    let mut hit = HitProbe::new(probe_sweep);
+    let mut hit = HitProbe::new(sweep);
     let mut target_probe = TargetProbe::default();
     target_probe.bursts = kill_cmds;
     anyhow::ensure!(

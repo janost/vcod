@@ -482,10 +482,10 @@ version, so a vcod-server gets it too), most `sv_maxclients 8, sv_pure 0`
 lines, and the slope recipes' `<probe>`, `<script>` and `<type>`. Correct
 them by hand before committing a fixture. `--net-probe --game cod2` and
 `--game cod4` probe those servers through `play::cod2` and `play::cod4`.
-Every probe flag needs `--net-probe` (clap rejects it alone), and a CoD2 or
-CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
-`--probe-weapon` and `--probe-secs`, CoD4 `--probe-team` and `--probe-secs`
-(plus `--team` and `--class`).
+Every probe flag needs `--net-probe` (clap rejects it alone), and a run takes
+one mode (clap rejects two). A CoD2 or CoD4 probe refuses a flag it does not
+read: CoD2 reads `--probe-team`, `--probe-weapon` and `--probe-secs`, CoD4
+`--probe-team` and `--probe-secs` (plus `--team` and `--class`).
 
 - Both servers treat loopback and private addresses as LAN and skip rate
   pacing for them. `tools/offlan_capture.sh retail|ours <dir>` runs a server
