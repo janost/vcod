@@ -1,5 +1,7 @@
 use std::rc::Rc;
 use std::time::Instant;
+use vcod_common::collision::CollisionWorld;
+use vcod_common::patch::{Arith, TraceBuild};
 use vcod_server::Server;
 
 pub fn cfg(map: &str, gametype: &str) -> vcod_server::ServerConfig {
@@ -77,10 +79,23 @@ impl<'a> Boot<'a> {
         if let Some(prep) = self.prep {
             prep(&mut sv);
         }
-        sv.load_world(kept_world(&fs, &map, &bsp));
+        sv.load_world(kept_world(&fs, &map, &bsp, proto));
         sv.load_scripts(fs).expect("load the scripts");
         (sv, now)
     }
+}
+
+/// `map`'s collision with its props as 1.1d clips it, then as 1.5b and UO do, without what
+/// `gametype` unlinks. `usize::from(rules.v15())` picks one.
+pub fn both_builds(fs: &vcod_common::pk3::Pk3Fs, map: &str, gametype: &str) -> [CollisionWorld; 2] {
+    let path = fs.resolve_map(map).expect("map in the mounted paks");
+    let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
+    let props = vcod_common::props::static_models(fs, &bsp.entities);
+    [Arith::Kept, Arith::Stored].map(|arith| {
+        let world = CollisionWorld::with_statics(&bsp, &props, TraceBuild::server(arith));
+        world.unlink_script_brushes(&bsp.entities, gametype);
+        world
+    })
 }
 
 /// `map`'s world for a server with bots: it names the map file, so the
@@ -89,9 +104,10 @@ pub fn kept_world(
     fs: &vcod_common::pk3::Pk3Fs,
     map: &str,
     bsp: &vcod_common::mapworld::MapWorld,
+    p: &vcod_common::net::protocol::Cod1Wire,
 ) -> vcod_server::world::World {
     vcod_server::nav::testing::keep_graphs();
-    let mut world = vcod_server::world::World::from_bsp(bsp, Some(fs));
+    let mut world = vcod_server::world::World::try_from_bsp(bsp, Some(fs), p).unwrap();
     world
         .collision
         .set_source(fs.map_checksum(map).unwrap_or(0));
@@ -193,6 +209,20 @@ pub fn pin_spawns_at(sv: &mut Server, slots: &[&[SpawnAt]]) {
 /// Slot 0 north, slot 1 south, then east on his respawn.
 pub fn pin_carentan_pair(sv: &mut Server) {
     pin_spawns_at(sv, &[&[CARENTAN_NORTH], &[CARENTAN_SOUTH, CARENTAN_EAST]]);
+}
+
+/// The origin and angles of the first `PROBE spawnat` row whose key holds `who`.
+pub fn spawn_at(text: &str, who: &str) -> Option<SpawnAt> {
+    let mut rows = text.lines().filter(|l| !l.starts_with('#'));
+    rows.find_map(|l| {
+        let (_, row) = l.split_once("PROBE spawnat ")?;
+        let words = row.split([' ', '(', ')', ',']).filter(|w| !w.is_empty());
+        let words: Vec<&str> = words.collect();
+        let (key, pose) = words.split_at(words.len().checked_sub(6)?);
+        let v = |i: usize| pose[i].parse::<f32>().expect("a spawnat number");
+        key.contains(&who)
+            .then(|| ([v(0), v(1), v(2)], [v(3), v(4), v(5)]))
+    })
 }
 
 /// A map's `mp_*spawn*` entities as `(origin, angles)`.

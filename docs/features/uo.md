@@ -97,6 +97,8 @@ Vehicles:
   (`getTurretHeat`, frame by frame) match retail captures,
   and so does a satchel shot off or set off by another's blast
   (coduo-diff.md 21).
+- Rockets leave their launcher's smoke trail
+  (cod11-events-and-fx.md 5e).
 - Pickups fill UO's slots: a satchel or binoculars go in their own slot
   and keep the primary, a held satchel takes ammo, and the binoculars are
   never dropped. A swap's dropped weapon stays on the ground; past
@@ -180,7 +182,7 @@ rcon's subset, `sv_fps` fixed at 20.
 - A deployed LMG's view stays at the eye; UO's pulls it 19 units back
   ([coduo-movement.md](../research/coduo-movement.md) 7.1).
 - Script functions UO adds that vcod lacks: `giveclipammo`, `playfxonplayer`,
-  `setwind`.
+  `setwind` ([coduo-diff.md](../research/coduo-diff.md) 13).
 
 ## Beyond retail
 

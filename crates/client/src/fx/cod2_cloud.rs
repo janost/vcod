@@ -26,6 +26,8 @@ pub struct Clouds {
 /// One cloud as `RB_TessParticleCloud` (Mac 0x000fdb0a) draws it.
 #[derive(Clone, Debug, PartialEq)]
 pub struct FxCloud {
+    /// [`crate::fx::sim::FxQuad::blast`].
+    pub blast: u32,
     /// The world matrix's rows (`RB_SetWorldMatrixForEntity`): the spin
     /// axes times the cloud's `size`.
     pub axis: [Vec3; 3],
@@ -106,6 +108,7 @@ impl FxCloud {
             Vec2::new(v.dot(right), v.dot(up))
         });
         FxCloud {
+            blast: 0,
             axis: spin(rot_deg, spin_axis).map(|a| a * size),
             origin: pos,
             matrix: cloud_matrix(width, length, motion),

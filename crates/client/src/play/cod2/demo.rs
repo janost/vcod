@@ -171,11 +171,15 @@ impl Cod2Session {
 
     /// A demo's frame on the recorder's eye. Nothing is predicted or sent (`cg.demoPlayback`, Mac
     /// 0x1ddafa).
-    pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera) {
+    pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         self.demo_frame();
+        self.ensure_world(fs);
         self.place_brush_models();
         if let Some(f) = self.frame() {
-            cam.pos = self.snapshot_eye(&f);
+            cam.pos = match self.view() {
+                Some((eye, _)) => eye,
+                None => self.snapshot_eye(&f),
+            };
             let [pitch, yaw, _] = f.snap.ps.viewangles;
             cam.pitch = -pitch.to_radians();
             cam.yaw = yaw.to_radians();
@@ -280,10 +284,10 @@ mod tests {
         assert!(rows.iter().all(|r| r.1 >= 0));
     }
 
-    /// `CG_CalcViewValues` (Mac 0x1d3b28) has no demo test: a free spectator with
-    /// `viewHeightCurrent` 0 sees from the arm's floor, 8 over its origin.
+    /// `CG_CalcViewValues` (Mac 0x1d3b28): a free spectator, `viewHeightCurrent` 0, sees from 8 over
+    /// his origin, a dead player from outside.
     #[test]
-    fn a_demo_eye_is_the_first_person_arms() {
+    fn a_demo_eye_is_the_first_person_arms_until_a_death() {
         let data = include_bytes!("../../../../cod2/tests/fixtures/demos/mp_toujane-retail.dm_1");
         let fs = Pk3Fs::empty();
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
@@ -297,7 +301,19 @@ mod tests {
             assert_eq!(ps.view_height_current, 0.0);
             assert_eq!(cam.pos, ps.origin + Vec3::Z * 8.0, "at {}", f.time_ms);
             assert_eq!(Vec3::from(f.eye()), ps.origin);
+            assert_eq!(s.view(), None, "alive");
+            assert!(!s.lerped_body(&f), "a free spectator");
         }
         assert!(frames > 800, "{frames} frames");
+        s.view.snap.as_mut().unwrap().ps.pm_type = vcod_cod2::pmove::pm_type::NORMAL;
+        assert!(s.lerped_body(&s.frame().unwrap()), "the recorder on foot");
+        let snap = s.view.snap.as_mut().unwrap();
+        snap.ps.pm_type = vcod_cod2::pmove::pm_type::DEAD;
+        snap.ps.raw.stats[1] = 90;
+        let feet = crate::play::cod2_predict::interpolated(&s.frame().unwrap()).origin;
+        let (eye, [_, yaw, _]) = s.view().expect("dead");
+        assert_eq!(yaw, 90.0, "to the killer");
+        let back = eye - feet;
+        assert!(back.x.abs() < 0.01 && back.y < -80.0, "{back}");
     }
 }

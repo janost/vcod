@@ -71,8 +71,8 @@ impl App {
         let time = elapsed.as_secs_f64();
         let local_ms = elapsed.as_secs_f64() * 1000.0;
         let cull = self.cull_mode;
-        let blood = self.shell.cvar_f32("cg_blood") as i32 != 0;
-        let eject_brass = self.shell.cvar_f32("cg_brass") as i32 != 0;
+        let blood = self.shell.cvar_bool("cg_blood");
+        let eject_brass = self.shell.cvar_bool("cg_brass");
         self.texture_mode_changed();
         self.audio
             .set_master_volume(self.shell.cvar_f32(audio::volume_cvar(&self.shell)));
@@ -122,7 +122,7 @@ impl App {
         let aspect = r.aspect();
         // vcod's Hor+: every fov below is a 4:3 view's width until
         // the frame widens it (camera::view_fov_x).
-        let widescreen = self.shell.cvar_f32("vc_widescreen") != 0.0;
+        let widescreen = self.shell.cvar_bool("vc_widescreen");
         // Set inside the online arm where `self` is borrowed out
         // field-by-field; acted on once the borrows end.
         let mut fatal: Option<anyhow::Error> = None;
@@ -280,18 +280,18 @@ impl App {
     pub(crate) fn apply_render_cvars(&mut self, gamma: f32, overbright: u32) {
         let Some(r) = &mut self.renderer else { return };
         r.set_gamma(if self.ignore_hw_gamma { 1.0 } else { gamma }, overbright);
-        r.bicubic = self.shell.cvar_f32("vc_bicubic") != 0.0;
+        r.bicubic = self.shell.cvar_bool("vc_bicubic");
         r.text_scale = console::scale(self.shell.cvar_f32("con_scale"), r.screen_size().1);
         r.bloom_intensity = self.shell.cvar_f32("vc_bloom").max(0.0);
         r.bloom_threshold = self.shell.cvar_f32("vc_bloomThreshold");
         r.set_ssao(self.shell.cvar_f32("vc_ssao"));
         r.set_soft_particles(self.shell.cvar_f32("vc_softParticles"));
-        r.set_shadows(self.shell.cvar_f32("vc_shadows") != 0.0);
+        r.set_shadows(self.shell.cvar_bool("vc_shadows"));
         // both maps' casters (0x65ad10), in the dvars' registered ranges
         let offset_bias = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetBias"), 0.0, 32.0);
         let offset_scale = fguard::clamp(self.shell.cvar_f32("sm_polygonOffsetScale"), 0.0, 8.0);
         r.sun_shadow_set = (
-            self.shell.cvar_f32("sm_enable") != 0.0,
+            self.shell.cvar_bool("sm_enable"),
             vcod_cod4::sunshadow::Settings {
                 sample_size_near: fguard::clamp(
                     self.shell.cvar_f32("sm_sunSampleSizeNear"),
@@ -312,7 +312,7 @@ impl App {
                 offset_scale,
             },
         );
-        let on = |n: &str| self.shell.cvar_f32(n) != 0.0;
+        let on = |n: &str| self.shell.cvar_bool(n);
         r.spot_shadow_set = crate::cod4_spotshadow::Settings {
             on: on("r_spotLightShadows") && on("sm_spotEnable"),
             entities: on("r_spotLightEntityShadows"),
@@ -325,20 +325,26 @@ impl App {
             offset_bias,
             offset_scale,
         };
-        r.set_cookie_settings(cookie_settings(&self.shell));
+        if self.fs.game() == vcod_common::game::Game::Cod2 {
+            r.set_cookie_settings(cookie_settings(&self.shell));
+        }
         r.post_settings = post::PostSettings {
             grade: self.shell.cvar_f32("vc_grade"),
             vignette: self.shell.cvar_f32("vc_vignette"),
             grain: self.shell.cvar_f32("vc_grain"),
         };
-        r.flares = self.shell.cvar_f32("r_flares") as i32;
+        r.flares = self.shell.cvar_i32("r_flares");
         r.light_flare_params = crate::light_flare::Params::from_cvars(
             self.shell.cvar_f32("r_flareSize"),
             self.shell.cvar_f32("r_flareFadeIn"),
             self.shell.cvar_f32("r_flareFadeOut"),
         );
-        r.draw_sun = self.shell.cvar_f32("r_drawSun") as i32 != 0;
-        r.set_swap_interval(self.shell.cvar_f32("r_swapInterval") as i32 != 0);
+        r.draw_sun = self.shell.cvar_bool("r_drawSun");
+        // Not registered: a server's value goes with the connection
+        // (cod11-shader-scripts.md 8.4.2).
+        r.fast_sky =
+            self.fs.game() == vcod_common::game::Game::Cod1 && self.shell.int("r_fastsky") != 0;
+        r.set_swap_interval(self.shell.cvar_bool("r_swapInterval"));
         // CoD4's Model Detail sets the rigid pair (iw3mp.exe
         // 0x62a29c; cod4-front-end.md 9); vcod has one LOD scale.
         let (lod_scale, lod_bias) = if self.fs.game() == vcod_common::game::Game::Cod4 {
@@ -378,16 +384,18 @@ impl App {
                 setting,
                 w,
                 h,
-                self.shell.cvar_f32("r_fullscreen") as i32 != 0,
-                cvar_on(&self.shell, "vc_windowAspect"),
+                self.shell.cvar_bool("r_fullscreen"),
+                self.shell.cvar_bool("vc_windowAspect"),
             );
             hud::cod2elem::set_cod4_screen(&screen);
             screen.aspect
         });
-        r.cod4_options = cod4_options(&self.shell);
-        r.depth_prepass = cvar_on(&self.shell, "r_vc_depthprepass");
-        r.dynamic_light = self.shell.cvar_f32("r_dynamiclight") as i32;
-        r.dlight_quality = self.shell.cvar_f32("r_dlightQuality") as i32 != 0;
+        if self.fs.game() == vcod_common::game::Game::Cod4 {
+            r.cod4_options = cod4_options(&self.shell);
+        }
+        r.depth_prepass = self.shell.cvar_bool("r_vc_depthprepass");
+        r.dynamic_light = self.shell.cvar_i32("r_dynamiclight");
+        r.dlight_quality = self.shell.cvar_bool("r_dlightQuality");
         r.set_sun_shafts(self.shell.cvar_f32("vc_sunShafts"));
     }
 
@@ -537,7 +545,7 @@ impl App {
             && let Some((name, bytes)) = net.recording_status()
         {
             let v1 = net.protocol().is_v1();
-            let show_name = v1 || self.shell.cvar_f32("cg_showdemoname") as i32 == 1;
+            let show_name = v1 || self.shell.cvar_i32("cg_showdemoname") == 1;
             let text = console::recording_text(name, bytes, show_name);
             let (w, h) = r.screen_size();
             hud_quads.extend(self.console.recording_line(&text, v1, w, h));
@@ -606,7 +614,7 @@ impl App {
             let k = console::scale(self.shell.cvar_f32("con_scale"), h);
             hud_quads.extend(self.console.build(w, h, k, elapsed.as_millis() as u64));
         }
-        if crate::scene_only() {
+        if crate::scene_only() == Some(true) {
             hud_quads.clear();
         }
         frame_digest::hud(&hud_quads);

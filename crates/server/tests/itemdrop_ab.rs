@@ -293,10 +293,7 @@ fn retail(path: &str) -> Run {
 fn world(fs: &vcod_common::pk3::Pk3Fs, proto: &'static Cod1Wire) -> vcod_server::world::World {
     let bsp_path = fs.resolve_map(MAP).expect("the map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("bsp");
-    let w = vcod_server::world::World::from_bsp(&bsp, Some(fs));
-    w.collision
-        .set_arith(vcod_common::patch::Arith::for_protocol(proto));
-    w
+    vcod_server::world::World::try_from_bsp(&bsp, Some(fs), proto).unwrap()
 }
 
 /// Two angles apart, wrapped.
@@ -686,15 +683,6 @@ fn run_ours_late(
     Ok(Run::new(probe, lines))
 }
 
-fn vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s
-        .trim_matches(|c| c == '(' || c == ')')
-        .split(',')
-        .map(|x| x.trim().parse().expect("a vector component"))
-        .collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
 /// A `PROBE` line as the two sides must agree on it: its words with the
 /// times made relative, and the vectors pulled out to compare apart.
 fn shape(line: &str, start: i32) -> (String, Vec<Vec3>) {
@@ -704,7 +692,7 @@ fn shape(line: &str, start: i32) -> (String, Vec<Vec3>) {
     while let Some(open) = rest.find('(') {
         words.extend(rest[..open].split_whitespace().map(str::to_string));
         let close = rest[open..].find(')').expect("a closed vector") + open;
-        vectors.push(vec3(&rest[open..=close]));
+        vectors.push(Vec3::from(common::vec3(&rest[open..=close])));
         rest = &rest[close + 1..];
     }
     words.extend(rest.split_whitespace().map(str::to_string));

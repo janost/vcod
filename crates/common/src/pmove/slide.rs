@@ -28,11 +28,6 @@ pub(super) const STEP_VIEW_BIAS: i32 = 128;
 const STEP_SCALE_BASE: f32 = f32::from_bits(0x3e4c_cccc);
 const STEP_SCALE_GAIN: f32 = 0.8;
 
-#[derive(Clone, Copy)]
-pub(super) struct Slide {
-    pub(super) blocked: bool,
-}
-
 /// Q3 `bg_slidemove.c` `PM_SlideMove`.
 pub(super) fn slide_move(
     ps: &mut PlayerState,
@@ -40,7 +35,7 @@ pub(super) fn slide_move(
     dt: f32,
     gravity: bool,
     mask: u32,
-) -> Slide {
+) -> bool {
     const NUM_BUMPS: usize = 4;
     let (mins, maxs) = (ps.mins(), ps.maxs());
 
@@ -89,7 +84,7 @@ pub(super) fn slide_move(
         if t.allsolid {
             // trapped in solid: keep the horizontal control, kill the fall
             ps.velocity.z = 0.0;
-            return Slide { blocked: true };
+            return true;
         }
         if t.fraction > 0.0 {
             ps.origin = t.endpos;
@@ -103,7 +98,7 @@ pub(super) fn slide_move(
 
         if planes.len() >= MAX_CLIP_PLANES {
             ps.velocity = Vec3::ZERO;
-            return Slide { blocked: true };
+            return true;
         }
         // same plane again: nudge out along it (`> 0.999`, 1.1d 0x34ad9,
         // 1.5b 0x291e4, UO 0x2ead8)
@@ -157,7 +152,7 @@ pub(super) fn slide_move(
                     .any(|(k, &p)| k != i && k != j && x87::dot(clipped, p) < 0.1)
                 {
                     ps.velocity = Vec3::ZERO;
-                    return Slide { blocked: true };
+                    return true;
                 }
             }
 
@@ -175,9 +170,7 @@ pub(super) fn slide_move(
     if ps.knockback_ms != 0.0 {
         ps.velocity = primal;
     }
-    Slide {
-        blocked: bumps != 0,
-    }
+    bumps != 0
 }
 
 /// `PM_StepSlideMove`: a step of 18, or 10 while prone (`pm_flags` 0x1, 0x35045). A prone body that
@@ -239,8 +232,7 @@ fn step_slide(
         ps.jump_penalty = false;
         ps.jump_origin_z = 0.0;
     }
-    let slide = slide_move(ps, world, dt, gravity, mask);
-    let blocked = slide.blocked;
+    let blocked = slide_move(ps, world, dt, gravity, mask);
     // And again for any airborne body, steep plane or not (0x299dd).
     if v15 && !ps.on_ground && ps.jump_penalty && ps.knockback_ms != 0.0 {
         ps.jump_penalty = false;
@@ -318,9 +310,7 @@ fn step_slide(
         let z = f64::from(ps.origin.z) - f64::from(step);
         let z = match world.world.arith() {
             crate::patch::Arith::Kept if ground_plane => (z - f64::from(snap)) as f32,
-            crate::patch::Arith::Stored if ground_plane => {
-                (f64::from(z as f32) - f64::from(snap)) as f32
-            }
+            crate::patch::Arith::Stored if ground_plane => z as f32 - snap,
             crate::patch::Arith::Msvc => {
                 ps.origin.z - (step + if ground_plane { snap } else { 0.0 })
             }

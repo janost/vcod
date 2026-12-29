@@ -349,9 +349,29 @@ axis unless `absoluteVel` / `absoluteVel2` keeps them in world space; `s`
 is the age in seconds. VERIFIED (`IntegrateVelocity` 0xa20b4 multiplies by
 `life_ms * 0.001`; the gravity term has no half).
 
+Under `axisFromSphere` the axis is the spread's: on a sphere
+`MakeNormalVectors` of the offset's direction, on a cylinder the direction
+`d`, `z x d` and `d x (z x d)`, so a velocity on the third axis goes up.
+VERIFIED (`FX_CalcOriginAndAxis` 0x59856).
+
 Rotation: each update adds `rotationDelta(t) * frame_ms * 0.01` degrees,
 so the channel is degrees per 100 ms. VERIFIED (0xa7970,
 `theFxHelper +0xc` times 0x3262f0).
+
+`Emitter::UpdateEmitFx` (Mac 0xa3f76) plays `emitfx` as CoD1's emitter does
+(efx-grammar.md R10: 12 ms steps, one Newton step, a new spacing for each
+play), with three differences. VERIFIED.
+
+- Each step goes along `GetTotalVelocity` (0xa3e5e) at the emitter's age plus
+  the time walked this frame: both velocity channels and `gravity * age`.
+- The effect plays where the 12 ms step that passed the spacing ended. Only
+  the cursor goes back to the spacing.
+- It plays on `MakeNormalVectors` of that velocity, not on the emitter's own
+  axis, but for a bolted one, which plays on its bone.
+
+VERIFIED (pictures, twelve `fx/impacts/large_dirt` on mp_carentan at 20 frames
+a second): the gravel rises as high and as dense in vcod. vcod:
+`fx::sim::emit_cod2`.
 
 ### 4.4 Atlas sequences
 
@@ -373,8 +393,7 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
 
 - Pool: `FX_AddPrimitive` (0x5a62a) refuses a primitive once
   `_effectActiveCount + 1` passes 0x708 (1800 live elements, bolted and
-  unbolted together). VERIFIED. vcod's pool is `fx::sim::MAX_PARTICLES`,
-  2048.
+  unbolted together). VERIFIED. vcod: `fx::sim::Slots`.
 - Cull: `FX_DrawAll` (0x5a154) keeps an element only when `fx_cull` (bool,
   default 1, registered in `CL_InitOnceForAllClients` 0x1485e2) is off or
   its `Cull` returns 0, then sorts the kept ones by camera distance under
@@ -390,6 +409,44 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
 - Samples: `r_aaSamples` registers 1 in 1..4 (`R_RegisterDvars` 0xc8f98),
   so a stock CoD2 client blends its smoke single-sampled. VERIFIED. vcod
   registers the same default for CoD2 (`Shell::register_aa_samples`).
+
+- Order: `CompareSortedEffects` (Mac 0x58d06, `CoD2MP_s.exe` 0x4a0280) sorts
+  the kept elements by four keys: refractive materials first (`+0xb0`), then
+  the element's cluster, far to near (`+0xac`), then its material's address,
+  lowest first (`+0x40`), then its own distance, far first. VERIFIED (both
+  binaries).
+- Cluster: `FX_AddPrimitive` puts an element into the first cluster within
+  362 units (squared distance under 131072) of the origin its effect was
+  played at, else into a new one there. A cluster goes with its last element.
+  VERIFIED.
+- The draw keeps that order whatever the materials' `sortKey`. With `fx_sort`
+  on, a sprite's draw surface gets bit 31 in its key and the scene entity
+  above the material (Mac 0xc5558, 0xc5a04; read by `R_DecomposeSort`
+  0xc50a2), so effects draw after every other surface of the emissive list,
+  in the order they were added. VERIFIED (the decompilation).
+- A material's address goes down as materials load: `Material_Load` (Mac
+  0x1057d0) reads the file into `Hunk_AllocInternal`'s memory (0x38358, `CoD2MP_s.exe`
+  0x42cb80), which it hands out from the top. VERIFIED (both). So in one
+  cluster the shader registered last draws first, and the first one ends on
+  top.
+- Registration, `CG_RegisterGraphics` (Mac 0x14374a), VERIFIED: the default
+  `fx/misc/missing_fx`; each weapon of the item bits (CS 8) in index order
+  with its view flash, world flash, shell eject, last shot eject,
+  `projExplosionEffect` and `projTrailEffect` (0x1d85cc); the script's effects
+  (CS 847 on, to the first empty one); `fx/props/american_smoke_grenade`; the
+  impact table by kind, then surface (0x1e7dde); `fx/impacts/flesh_hit_noblood`.
+  A file registers block by block, and in a block key by key, an effect it
+  names at once with all it holds (0x5d218, 0x5f778). Every stock block that
+  has more than one such key has `shaders`, `impactfx`, `deathfx`, `emitfx` in
+  this order (VERIFIED, census).
+- VERIFIED (pictures, `cl_avidemo 20`, five frames each of seven blasts, an
+  impact and a tank fire on mp_carentan): retail's smoke lies over its fire, the grain under both.
+  `gfx_smokepuff_atlas` is the ninth shader a stock level registers, through
+  the smoke grenade weapon, the fireball the twelfth.
+
+vcod: `fx::sim::Clusters`, `FxSystem::preload`'s order, `Cod2Fx::level_effects`
+and `renderer::FxNames::Cod2`, `draw_list::run_sort` for the refractive ones.
+It takes the weapons from CS 7, which names the same ones.
 
 A stock smoke grenade (`fx/props/american_smoke_grenade.efx` running
 `fx/explosions/smoke_grenade.efx`) holds 261 live elements at its first
@@ -445,6 +502,12 @@ sequence. VERIFIED. `CG_SetNextSnap` (0x1dee08) runs it on an entity not
 in the last snapshot and on one whose `eFlags` 0x2 (the teleport bit)
 flipped. VERIFIED. vcod's one tracker for sounds and effects is
 `play::cod2_events::EventTracker`.
+
+`CG_DrawActiveFrame` (0x1d4a50) runs the snapshots' events, then
+`FX_AdjustTime`, then the packet entities, `R_UpdateEffectsNonBolt`, the view
+weapon and `R_UpdateEffectsBolt`. VERIFIED (the calls). So an event's effect is
+stamped with the last frame's time and a frame old at its first draw, and a
+flash or a looped effect starts at age 0. vcod: `FxPlay::raised`.
 
 ### 6.2 The bullet hits
 
@@ -507,6 +570,11 @@ From `CG_EntityEvent` (0x1e4650). VERIFIED.
 | 197 `EV_GRENADE_SUICIDE` | row 9 of surface 0, straight up |
 | 158..160, 175..177 (fire) | `CG_FireWeapon`: a turret's flash on its barrel tag, a player's flash flagged for his gun's next draw, the brass (6.8) |
 | 162 `EV_EJECT_BRASS` | `CG_EjectWeaponBrass` (6.8) |
+
+`FxScheduler::PlayEffect` with a forward and an up plays on the axis
+(forward, forward x up, up), so the second one points right. With a forward
+alone it takes `MakeNormalVectors`', with neither world z, x and y. VERIFIED
+(Mac 0x6178e, 0x61802, 0x61862; `CoD2MP_s.exe` 0x4995c0 for the first).
 
 The weapon's explosion is the weapon file's `projExplosionEffect`:
 `CG_RegisterWeapon` (0x1d85cc) registers def +0x394 into `cg_weapons
@@ -867,7 +935,7 @@ vcod's own approximations:
 
 - A bounced physics particle leaves the integral and falls under twice its
   gravity.
-- `wind`, `org2*`, `frustumCull` and the far-plane flags are not read.
+- `wind`, the `org2*` flags, `frustumCull` and the far-plane flags are not read.
 - `useRandomLength` draws a weight though retail draws none.
 - `CameraShake` is a debug log, as retail's empty `FxHelper::CameraShake`
   leaves it.

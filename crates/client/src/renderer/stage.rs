@@ -97,6 +97,9 @@ pub const DEFORM_COD4_REFLEX: u32 = 2;
 /// vertices `dynamic_model.wgsl` waves (`cod4_flag.wgsl`) and whose sun
 /// takes `|N.L|` (cod4-world.md 3.4).
 pub const DEFORM_COD4_FLAG: u32 = 3;
+/// `StageParams::deform_kinds[3]`: `rgbGen entity` or `oneMinusEntity`. The tint is the colour
+/// with a zero `shaderRGBA`; a white one's is white less it.
+pub const DEFORM_ENTITY_RGB: u32 = 4;
 
 /// No blend, an alpha or a premultiplied one. An additive stage adds light, and
 /// a filter tints what the shadow mask has already darkened.
@@ -216,6 +219,9 @@ pub(crate) fn stage_params(
         RgbGen::LightingDiffuse => flags |= STAGE_FLAG_TINT_LIGHT | STAGE_FLAG_LIT,
         // the entity's shaderRGBA, which no stock entity material reads
         RgbGen::LightingPrecalc => {}
+        // Zero on the world's and the 2D entity too (cod11-shader-scripts.md 3).
+        RgbGen::Entity => rgb = [0.0; 3],
+        RgbGen::OneMinusEntity => {}
         RgbGen::Const(c) => rgb = *c,
         RgbGen::ConstLighting(c) => {
             flags |= STAGE_FLAG_TINT_LIGHT;
@@ -366,12 +372,17 @@ pub(crate) fn stage_params(
         p.deform[i] = rec;
         p.deform_ext[i] = ext;
     }
+    if matches!(st.rgb_gen, RgbGen::Entity | RgbGen::OneMinusEntity) {
+        p.deform_kinds[3] = DEFORM_ENTITY_RGB;
+    }
     match shader.sprite {
         Some(Sprite::Auto) => flags |= STAGE_FLAG_AUTOSPRITE,
         Some(Sprite::Auto2) => flags |= STAGE_FLAG_AUTOSPRITE2,
         None => {}
     }
-    if shader.nofog {
+    // a CoD2 multiply decal's own stage; the one after it has the fog
+    let fogs_next = shader.vertex_multiply && idx + 1 < shader.stages.len();
+    if shader.nofog || fogs_next {
         flags |= STAGE_FLAG_NOFOG;
     }
     if matches!(st.blend, Some((_, BlendFactor::One))) {
@@ -408,7 +419,7 @@ pub(crate) fn stage_params(
                 f32::from(u8::from(c.normal_map)),
                 f32::from(u8::from(ambient)),
                 f32::from(u8::from(c.sun_shadow)),
-                0.0,
+                f32::from(u8::from(c.glass)),
             ];
         }
     }
@@ -462,11 +473,7 @@ impl AnimFrames {
 pub(super) struct StageBatch {
     /// Dynamic-offset slot of this (material, stage)'s params.
     pub(super) slot: u32,
-    pub(super) variant: StageVariant,
-    pub(super) two_sided: bool,
-    pub(super) bias: bool,
-    /// The shader's offset form, which `bias` draws at.
-    pub(super) form: PolygonOffset,
+    pub(super) state: DrawState,
     /// The stage path's group(1) (bundle-0 image, lightmap page and
     /// sampler) and group(2) (params slot, bundle-1 image). `None` for a
     /// lit draw nothing reads them for ([`StageBatch::groups`]).
@@ -512,6 +519,14 @@ pub(super) fn anim_frame_index(fps: f32, len: usize, t: impl Into<ShaderClock>) 
     (t.into().at_every(fps, len as f64).max(0.0) * fps) as usize % len
 }
 
+/// What a stage's pipeline takes from its material, beside the shader.
+#[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
+pub(super) struct DrawState {
+    pub(super) variant: StageVariant,
+    pub(super) two_sided: bool,
+    pub(super) offset: Option<PolygonOffset>,
+}
+
 /// Which prebuilt stage pipeline a StageBatch draws with; selected from
 /// `ClassedStage` plus the stage's blend pair.
 #[derive(Copy, Clone, PartialEq, Eq, Hash, Debug)]
@@ -532,6 +547,8 @@ pub(super) enum StageVariant {
     /// A CoD2 multiply decal (`Material::vertex_multiply`): fs_multiply's
     /// factor times the framebuffer, no depth write.
     Multiply,
+    /// [`Self::Multiply`]'s second stage on CoD2: the fog the factor darkened, added back.
+    MultiplyFog,
     /// A CoD4 `distfalloff` stage (`Material::falloff`): (DstColor,
     /// SrcColor), twice the colour times the framebuffer, no depth write.
     Multiply2x,
@@ -545,7 +562,7 @@ pub(super) enum StageVariant {
     /// no depth write.
     BlendUnder,
 }
-pub(super) const STAGE_VARIANTS: usize = 12;
+pub(super) const STAGE_VARIANTS: usize = 13;
 /// `StageVariant`s in discriminant order, the stage pipeline table's index.
 pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Opaque,
@@ -556,6 +573,7 @@ pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::AdditiveFixedDepthWrite,
     StageVariant::AdditiveFadedDepthWrite,
     StageVariant::Multiply,
+    StageVariant::MultiplyFog,
     StageVariant::Multiply2x,
     StageVariant::AdditiveInvDst,
     StageVariant::Filter,
@@ -613,6 +631,7 @@ pub(super) fn stage_variant_state(
             }),
             false,
         ),
+        StageVariant::MultiplyFog => ("fs_multiply_fog", Some(one_one), false),
         // src * a * (1 - dst) + dst; the destination alpha stays
         StageVariant::AdditiveInvDst => (
             "fs_stage_premul",
@@ -650,14 +669,16 @@ pub(super) fn stage_variant_state(
     }
 }
 
-/// The engine's polygon offsets at `r_offsetfactor` -1 and `r_offsetunits` -2,
-/// doubled for `polygonOffset2` and with no slope for `polygonOffsetConst`
-/// (CoDMP.exe 0x4d5991..0x4d5a05, 0x4b3f0a; events doc 9.5).
+/// CoD1's at `r_offsetfactor` -1 and `r_offsetunits` -2 (CoDMP.exe 0x4d5991, 0x4b3f0a; events doc
+/// 9.5), CoD2's and CoD4's at 1/65536 of the depth range (cod2-materials.md 3.1): 256 units of a
+/// float depth past 0.5.
 pub(crate) fn depth_bias(form: PolygonOffset) -> wgpu::DepthBiasState {
     let (slope_scale, constant) = match form {
         PolygonOffset::Single => (-1.0, -2),
         PolygonOffset::Double => (-2.0, -4),
         PolygonOffset::Const => (0.0, -2),
+        PolygonOffset::Range => (-1.0, -256),
+        PolygonOffset::RangeDouble => (-2.0, -512),
     };
     wgpu::DepthBiasState {
         constant,
@@ -677,8 +698,8 @@ pub(super) struct LazyStages {
     pipes: Vec<(StageKey, wgpu::RenderPipeline)>,
 }
 
-/// A stage pipeline's variant, sidedness, offset and [`StageBatch::equal`].
-pub(super) type StageKey = (StageVariant, bool, Option<PolygonOffset>, bool);
+/// A stage pipeline's state and [`StageBatch::equal`].
+pub(super) type StageKey = (DrawState, bool);
 
 impl LazyStages {
     pub(super) fn new(
@@ -701,7 +722,14 @@ impl LazyStages {
         if self.get(key).is_some() {
             return;
         }
-        let (variant, two_sided, offset, equal) = key;
+        let (
+            DrawState {
+                variant,
+                two_sided,
+                offset,
+            },
+            equal,
+        ) = key;
         let (fs_entry, blend, depth_write) = stage_variant_state(variant);
         let pipe = scene_pipeline(
             device,
@@ -872,14 +900,16 @@ pub(crate) fn scene_pipeline(
     })
 }
 
-/// Pipeline variant plus the draw facts a StageBatch needs. `None` when
-/// `idx` is out of range.
-pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVariant, bool, bool)> {
+/// `None` when `idx` is out of range.
+pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<DrawState> {
     let cs = sh.classify_stage(idx)?;
     let st = &sh.stages[idx];
     let variant = match cs.class {
         DrawClass::Opaque => StageVariant::Opaque,
-        _ if sh.vertex_multiply => StageVariant::Multiply,
+        _ if sh.vertex_multiply => match idx {
+            0 => StageVariant::Multiply,
+            _ => StageVariant::MultiplyFog,
+        },
         _ if sh.falloff.is_some_and(|f| f.kind == FalloffKind::Distance) => {
             StageVariant::Multiply2x
         }
@@ -906,7 +936,11 @@ pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVarian
             }
         }
     };
-    Some((variant, cs.two_sided, cs.bias))
+    Some(DrawState {
+        variant,
+        two_sided: cs.two_sided,
+        offset: sh.depth_bias,
+    })
 }
 
 /// Whether the stage's params change over time and need per-frame rewrites.
@@ -1029,17 +1063,17 @@ pub(super) fn claim_stage_images(
 }
 
 /// Whether `Renderer::stage_pipelines` holds `key`.
-pub(super) fn prebuilt((_, _, offset, equal): StageKey) -> bool {
-    !equal && matches!(offset, None | Some(PolygonOffset::Single))
+pub(super) fn prebuilt((state, equal): StageKey) -> bool {
+    !equal && matches!(state.offset, None | Some(PolygonOffset::Single))
 }
 
 impl Renderer {
     pub(super) fn stage_pipeline(&self, key: StageKey) -> &wgpu::RenderPipeline {
-        let (variant, two_sided, offset, _) = key;
+        let state = key.0;
         match prebuilt(key) {
             true => {
-                &self.stage_pipelines[variant as usize][usize::from(two_sided)]
-                    [usize::from(offset.is_some())]
+                &self.stage_pipelines[state.variant as usize][usize::from(state.two_sided)]
+                    [usize::from(state.offset.is_some())]
             }
             false => self
                 .lazy_stages
@@ -1050,12 +1084,8 @@ impl Renderer {
 }
 
 impl StageBatch {
-    pub(super) fn offset(&self) -> Option<PolygonOffset> {
-        self.bias.then_some(self.form)
-    }
-
     pub(super) fn key(&self) -> StageKey {
-        (self.variant, self.two_sided, self.offset(), self.equal)
+        (self.state, self.equal)
     }
 
     /// Whether the main pass binds this batch's stage groups

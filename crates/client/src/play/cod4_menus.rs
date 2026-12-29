@@ -14,6 +14,7 @@ pub mod server_keys;
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 use vcod_common::fguard;
+use winit::keyboard::KeyCode;
 
 pub use controls::Lists;
 
@@ -23,10 +24,11 @@ use vcod_cod4::net::parse::Gamestate;
 use vcod_cod4::net::stats::Stats;
 use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATION};
 
+use crate::console::keys;
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
 use crate::frontend::listbox::ListKey;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 
 /// `CS_SCRIPT_MENUS` (cod4-netfields.md 8).
 pub const CS_SCRIPT_MENUS: u16 = 1970;
@@ -74,7 +76,6 @@ pub struct OpenMenu {
     pub name: String,
     pub slot: u16,
     pub responses: Vec<String>,
-    pub esc: Option<String>,
     /// The drawn menu; `None` for one known by its responses alone.
     pub layout: Option<Arc<Layout>>,
     /// The focused item (`WINDOW_HASFOCUS`).
@@ -104,6 +105,23 @@ pub enum MenuKey {
     Escape,
     /// A character key, for the menu's `execKey`s and the list's 1-9.
     Char(u8),
+}
+
+impl MenuKey {
+    pub fn of(code: KeyCode) -> Option<MenuKey> {
+        Some(match code {
+            KeyCode::Escape => MenuKey::Escape,
+            KeyCode::Tab => MenuKey::Next,
+            KeyCode::ArrowLeft => MenuKey::Left,
+            KeyCode::ArrowRight => MenuKey::Right,
+            KeyCode::Enter | KeyCode::NumpadEnter => MenuKey::Enter,
+            c if let Some(k) = ListKey::of(c) => MenuKey::List(k),
+            c => match keys::key_name(c).map(keys::number) {
+                Some(n @ 33..=126) => MenuKey::Char(n as u8),
+                _ => return None,
+            },
+        })
+    }
 }
 
 /// The configs the menus' `exec`s run themselves: they copy the video dvars into their `ui_r_*`
@@ -344,6 +362,31 @@ impl ScriptMenus {
         self.tables = tables;
     }
 
+    /// The menus of the zones `hud` loaded, `edit`ed first, with what they read; false without any.
+    pub(crate) fn install(
+        &mut self,
+        hud: &crate::cod4_hud::Cod4Hud,
+        edit: impl FnOnce(&mut HashMap<String, ScriptMenu>),
+    ) -> bool {
+        let Some((defs, tables)) = hud.script_menus() else {
+            return false;
+        };
+        let mut defs = defs.clone();
+        edit(&mut defs);
+        self.set_defs(defs, tables.clone());
+        self.strings = hud.strings();
+        if let Some(d) = hud.startup_dvars() {
+            self.startup = d.clone();
+        }
+        if let Some(c) = hud.menu_cfgs() {
+            self.cfgs = c.clone();
+        }
+        if let Some(l) = hud.ui_lists() {
+            self.set_lists(l.clone());
+        }
+        true
+    }
+
     pub fn open(&self) -> Option<&OpenMenu> {
         self.open.as_ref()
     }
@@ -476,7 +519,7 @@ impl ScriptMenus {
     }
 
     /// `Menus_OpenByName` at `slot`, else its own configstring slot. A menu without a layout opens
-    /// the one its `opens` name, the fallback's redirect.
+    /// its `redirect`.
     fn open_menu(
         &mut self,
         name: &str,
@@ -503,7 +546,6 @@ impl ScriptMenus {
             name: def.name.clone(),
             slot,
             responses: def.responses.clone(),
-            esc: def.esc.clone(),
             over: vec![false; layout.as_ref().map_or(0, |l| l.items.len())],
             layout: layout.clone(),
             focus: None,
@@ -514,11 +556,9 @@ impl ScriptMenus {
         match layout {
             Some(l) => self.run(&def.name, &l.on_open, gs, out, depth),
             None => {
-                let shown = def.shown(|d| self.dvar(d)).to_string();
-                if !shown.eq_ignore_ascii_case(&def.name) {
-                    // The fallback's redirect stands in for its menu.
+                if let Some(menu) = &def.redirect {
                     self.open = None;
-                    self.open_menu(&shown, None, gs, out, depth + 1);
+                    self.open_menu(menu, None, gs, out, depth + 1);
                 }
             }
         }
@@ -597,7 +637,7 @@ impl ScriptMenus {
         self.answer(&r, gs)
     }
 
-    /// A drawn menu runs its `onEsc`; one without a layout answers its `onEsc` response and closes.
+    /// A drawn menu runs its `onEsc`; one without a layout answers the stock menus' and closes.
     pub fn escape(&mut self, gs: &Gamestate) -> Vec<String> {
         let Some(open) = self.open.as_ref() else {
             return Vec::new();
@@ -608,13 +648,7 @@ impl ScriptMenus {
             self.run(&name, &cmds, gs, &mut out, 0);
             return out;
         }
-        match open.esc.clone() {
-            Some(r) => self.answer(&r, gs).into_iter().collect(),
-            None => {
-                self.close();
-                Vec::new()
-            }
-        }
+        self.answer("back", gs).into_iter().collect()
     }
 
     /// `Menu_HandleKey`; false when the menu does nothing with the key.
@@ -869,6 +903,19 @@ impl ScriptMenus {
         }
     }
 
+    /// `key` is a mouse button's or a wheel notch's key name; a bind row waiting for its key takes
+    /// it first.
+    pub fn button(&mut self, key: &str, size: (f32, f32), gs: &Gamestate) -> Vec<String> {
+        match key {
+            _ if self.waiting_for_key() => self.bind_key(key),
+            "MOUSE1" => return self.click(size, gs),
+            "MWHEELUP" => self.wheel(true),
+            "MWHEELDOWN" => self.wheel(false),
+            _ => {}
+        }
+        Vec::new()
+    }
+
     /// MOUSE1 (`Menu_HandleKey` 200): a bind waiting for its key takes it; else the focused item
     /// under the cursor takes the key, then runs its `action`.
     pub fn click(&mut self, size: (f32, f32), gs: &Gamestate) -> Vec<String> {
@@ -901,25 +948,9 @@ impl ScriptMenus {
         out
     }
 
-    /// Its `rect` with its rect expressions (`Item_Paint`; x and y off the menu's).
+    /// Its rect as drawn, and its alignment.
     pub fn rect(&self, it: &LayoutItem, layout: &Layout) -> ([f32; 4], [i32; 2]) {
-        let env = Ctx(self);
-        let e = &it.exps;
-        let f = |s: &vcod_cod4::assets::ui::Statement| menuexp::float(s, &env);
-        let mut r = it.rect;
-        if !e.rect_x.is_empty() {
-            r[0] = f(&e.rect_x) + layout.rect[0];
-        }
-        if !e.rect_y.is_empty() {
-            r[1] = f(&e.rect_y) + layout.rect[1];
-        }
-        if !e.rect_w.is_empty() {
-            r[2] = f(&e.rect_w);
-        }
-        if !e.rect_h.is_empty() {
-            r[3] = f(&e.rect_h);
-        }
-        (r, it.align)
+        (layout.item_rect(it, &Ctx(self)), it.align)
     }
 
     /// The expression context, for the drawing.
@@ -1213,7 +1244,12 @@ impl ScriptMenus {
             // The console's `developer`, which `options_game`'s language
             // row is `visible when` (cod4-hud.md 12.6).
             "developer" => self.host.cvars.get("developer").cloned(),
-            _ => browser::ui_dvar(&key).map(str::to_string),
+            _ => (front::REGISTERED
+                .iter()
+                .find(|(n, _)| *n == key)
+                .map(|r| r.1))
+            .or_else(|| browser::ui_dvar(&key))
+            .map(str::to_string),
         }
     }
 
@@ -1243,13 +1279,6 @@ impl ScriptMenus {
         let sid = gs.systeminfo("sv_serverid")?;
         Some(format!("mr {sid} {} {response}", open.slot))
     }
-}
-
-/// An item's rect placed in window pixels: x, y, w, h.
-pub fn placed(sp: &ScreenPlacement, (r, align): ([f32; 4], [i32; 2])) -> [f32; 4] {
-    let (x, w) = sp.axis(0, r[0], r[2], align[0]);
-    let (y, h) = sp.axis(1, r[1], r[3], align[1]);
-    [x, y, w, h]
 }
 
 /// `Rect_ContainsPoint`.
@@ -1346,15 +1375,11 @@ pub(crate) fn script_response(gs: &Gamestate, menu: &str, response: &str) -> Opt
 /// The stock team and class menus' responses as `common_mp`'s menus give them, for a session whose
 /// zones are not loaded (the headless probe).
 pub fn fallback() -> HashMap<String, ScriptMenu> {
-    let menu = |name: &str, responses: &[&str], opens: &[&str]| ScriptMenu {
+    let menu = |name: &str, responses: &[&str], redirect: Option<&str>| ScriptMenu {
         name: name.to_string(),
         responses: responses.iter().map(|s| s.to_string()).collect(),
-        esc: Some("back".into()),
+        redirect: redirect.map(str::to_string),
         layout: None,
-        opens: opens
-            .iter()
-            .map(|m| (Some(("onlinegame".into(), "1".into())), m.to_string()))
-            .collect(),
     };
     let classes = [
         "assault_mp,0",
@@ -1372,11 +1397,11 @@ pub fn fallback() -> HashMap<String, ScriptMenu> {
         menu(
             "team_marinesopfor",
             &["axis", "allies", "autoassign", "spectator"],
-            &[],
+            None,
         ),
-        menu("changeclass_marines", &[], &["changeclass"]),
-        menu("changeclass_opfor", &[], &["changeclass"]),
-        menu("changeclass", &classes, &[]),
+        menu("changeclass_marines", &[], Some("changeclass")),
+        menu("changeclass_opfor", &[], Some("changeclass")),
+        menu("changeclass", &classes, None),
     ]
     .into_iter()
     .map(|m| (m.name.clone(), m))
@@ -1511,7 +1536,7 @@ mod tests {
         m.host.players = vec![(3, "\";quit;".into())];
         m.player_index = Some(0);
         m.ui_script("votekick", &[]);
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert_eq!(
             effects,
@@ -1565,8 +1590,7 @@ mod tests {
     #[test]
     fn cod4_a_v_sets_the_console_as_the_server() {
         let mut m = ScriptMenus::default();
-        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
-        shell.register_cod4_options();
+        let mut shell = Shell::cod4();
         let mut v = |shell: &mut Shell, line: &str| {
             m.command(&vcod_common::text::latin1_bytes(line), &gamestate());
             (
@@ -1669,7 +1693,7 @@ mod tests {
     fn cod4_a_setdvar_newline_sets_one_cvar() {
         let mut m = ScriptMenus::front_end();
         m.set_dvar("sensitivity", "5\nquit");
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert!(
             effects
@@ -1682,7 +1706,7 @@ mod tests {
 
     #[test]
     fn host_refresh_copies_the_shell_only_after_it_moved() {
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut host = Host::from_shell(&shell, Vec::new());
         // A menu's own edit stands while the shell has not moved.
         host.cvars.insert("sensitivity".into(), "9".into());

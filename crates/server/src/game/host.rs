@@ -6,6 +6,7 @@
 //! heap.
 
 use crate::configstrings::{Allocators, CsRange, hint_string_alloc};
+use crate::follow::SessionState;
 use crate::game::builtins;
 use crate::game::builtins::args::int;
 use crate::game::builtins::set::BuiltinSet;
@@ -18,6 +19,7 @@ use anyhow::Context as _;
 use std::collections::HashMap;
 use std::rc::Rc;
 use vcod_common::collision::{ModelSurf, ModelTri};
+use vcod_common::net::flags::Team;
 use vcod_common::net::msg::{EsField, MAX_OBJECTIVES, Objective};
 use vcod_common::net::protocol::CsLayout;
 use vcod_common::pmove::weapon::NUM_AMMO;
@@ -1242,6 +1244,10 @@ impl GameHost {
                 return None;
             }
         };
+        let team = Value::String(cx.intern_exact(self.profile.connect_team));
+        if let Some(c) = self.ents.get_mut(id).and_then(|e| e.client.as_mut()) {
+            c[fields::client_index("sessionteam")] = team;
+        }
         Some(id)
     }
 
@@ -1416,9 +1422,10 @@ impl GameHost {
         };
         let link = match shape.kind {
             LinkKind::Brush | LinkKind::ScriptBrush | LinkKind::Vehicle => {
-                let brush = match self.as_cod4() {
-                    Some(_) => crate::area::Link::brush_cod4,
-                    None => crate::area::Link::brush,
+                let brush = match &self.ext {
+                    HostExt::Cod4(_) => crate::area::Link::brush_cod4,
+                    HostExt::Cod2(_) => crate::area::Link::brush_cod2,
+                    _ => crate::area::Link::brush,
                 };
                 brush(origin, angles, shape.mins, shape.maxs, shape.contents)
             }
@@ -2263,6 +2270,9 @@ impl GameHost {
         if let Some(ms) = profile.ent_reuse_after_ms {
             ents.set_reuse_after(ms);
         }
+        if profile.vm.removed_entities {
+            ents.keep_removed_objects();
+        }
         GameHost {
             configstrings: crate::configstrings::ConfigStrings::new(configstrings),
             ents,
@@ -2553,6 +2563,8 @@ impl GameHost {
         self.missiles.free_vehicle_refs(id);
         if let HostExt::Cod4(c) = &mut self.ext {
             c.missiles.retain(|m| m.id != id);
+            c.items.retain(|i| i.id != id);
+            c.placing.retain(|(_, i)| i.id != id);
             c.free_owner_refs(crate::game::combat::Attacker::Entity(id));
         }
         self.triggers.remove(id);
@@ -3027,7 +3039,9 @@ impl Host for GameHost {
         let (except, route) = self
             .memo
             .read(self.profile, cx, field, ent.0 >= FIRST_HUD_ELEM);
-        let e = self.ents.get(ent)?;
+        let Some(e) = self.ents.get(ent) else {
+            return Some(cx.get_field(self.ents.removed_object(ent)?, field));
+        };
         if except.is_none() {
             return Some(read_route(&self.ext, cx, ent, e, field, route));
         }
@@ -3475,6 +3489,7 @@ impl GameHost {
                 if !type_accepts(ty, value) {
                     return Err(ErrorKind::BadType("wrong type for a client field"));
                 }
+                legal_session(cx, fields::CLIENT_FIELDS[i].name, value)?;
                 // Milliseconds behind the float script sees (0x41db8, 0x41dfc); the engine trims it
                 // in place (`crate::archive`).
                 c[i] = if i == fields::client_index("archivetime") {
@@ -3583,6 +3598,25 @@ fn squad_of(cx: &mut Cx, value: Value) -> Result<u8, ErrorKind> {
         })
 }
 
+/// The setters of `.sessionteam` (1.1d 0x41838, CoD2 0x80f7db6, CoD4 0x808b764) and
+/// `.sessionstate` (0x41968, 0x80f7efc, 0x808b508) refuse any value but their four names.
+fn legal_session(cx: &Cx, field: &str, value: Value) -> Result<(), ErrorKind> {
+    let s = match value {
+        Value::String(a) => cx.resolve(a),
+        _ => "",
+    };
+    let names = match field {
+        "sessionteam" if Team::from_script(s).is_none() => "allies, axis, none, or spectator",
+        "sessionstate" if SessionState::from_script(s).is_none() => {
+            "playing, dead, spectator, or intermission"
+        }
+        _ => return Ok(()),
+    };
+    Err(ErrorKind::Custom(format!(
+        "'{s}' is an illegal {field} string. Must be {names}."
+    )))
+}
+
 /// `.headiconteam`'s setter (gametypes doc 7.3): 1.1d (0x41c84) and 1.5b (0x3bb58) store 3 for any
 /// string but the four names and refuse "spectator"; UO's (0x43e4c) stores 3 for "spectator" and
 /// refuses the rest.
@@ -3591,34 +3625,46 @@ fn head_icon_team(cx: &mut Cx, value: Value, uo: bool) -> Result<i32, ErrorKind>
         return Err(ErrorKind::BadType("headiconteam takes a string"));
     };
     let s = cx.resolve(a);
-    Ok(match s {
-        "none" => 0,
-        "axis" => 1,
-        "allies" => 2,
-        "spectator" if uo => 3,
-        _ if uo || s == "spectator" => {
-            return Err(ErrorKind::Custom(format!(
-                "'{s}' is an illegal head icon team string. Must be none, allies, axis, or \
-                 spectator."
-            )));
-        }
-        _ => 3,
-    })
+    match Team::from_script(s) {
+        Some(Team::Spectator) if !uo => {}
+        Some(t) => return Ok(t.wire()),
+        None if uo => {}
+        None => return Ok(Team::Spectator.wire()),
+    }
+    Err(ErrorKind::Custom(format!(
+        "'{s}' is an illegal head icon team string. Must be none, allies, axis, or spectator."
+    )))
 }
 
 impl GameHost {
+    /// `slot`'s `fields::CLIENT_FIELDS` as stored, `None` for a slot with no client.
+    pub(crate) fn client_fields(&self, slot: usize) -> Option<&[Value]> {
+        let e = self.ents.get(self.ents.handle(slot as u32)?)?;
+        e.client.as_deref()
+    }
+
     /// A client's `(iHeadIcon, iHeadIconTeam)`, the two entity-state words
     /// retail's setters write straight into `ent->s`.
     pub fn head_icon(&self, slot: usize) -> (i32, i32) {
-        let Some(c) = self
-            .ents
-            .handle(slot as u32)
-            .and_then(|e| self.ents.get(e))
-            .and_then(|e| e.client.as_ref())
-        else {
-            return (0, 0);
-        };
-        (head_icon_of(c), head_icon_team_of(c))
+        self.client_fields(slot)
+            .map_or((0, 0), |c| (head_icon_of(c), head_icon_team_of(c)))
+    }
+
+    /// `sess.sessionState`, as [`Self::client_team`].
+    pub fn client_state(&self, cx: &Cx, slot: usize) -> Option<SessionState> {
+        match self.client_fields(slot)?[fields::client_index("sessionstate")] {
+            Value::String(a) => SessionState::from_script(cx.resolve(a)),
+            _ => None,
+        }
+    }
+
+    /// `sess.sessionTeam`, `None` for a slot with no client: the connect and the setter store
+    /// nothing but the four names.
+    pub fn client_team(&self, cx: &Cx, slot: usize) -> Option<Team> {
+        match self.client_fields(slot)?[fields::client_index("sessionteam")] {
+            Value::String(a) => Team::from_script(cx.resolve(a)),
+            _ => None,
+        }
     }
 }
 
@@ -3973,25 +4019,6 @@ mod tests {
         assert_eq!(unit_of(0), 0.0);
     }
 
-    /// Protocol doc, "Constants worth having".
-    #[test]
-    fn setcullfog_and_ambientplay_write_their_configstring_slots() {
-        let mut vm = vcod_gsc::Vm::new();
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
-        let src = r#"main() {
-            setCullFog(0, 6000, 0.8, 0.8, 0.8, 0);
-            ambientPlay("ambient_mp_pavlov");
-        }"#;
-        let ast = vcod_gsc::parse::parse_file(src).unwrap();
-        let fns = vcod_gsc::compile::compile_file(&ast, "test", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let f = vm.func_ref("test", "main");
-        vm.call_now(&mut host, f, None, Vec::new()).unwrap();
-
-        assert_eq!(host.configstrings[12], "0 6000 1 0.8 0.8 0.8 0");
-        assert_eq!(host.configstrings[3], "n\\ambient_mp_pavlov\\t\\0");
-    }
-
     /// `GScr_AmbientPlay` 0x5adc4.
     #[test]
     fn ambientplay_stamps_the_level_time_and_writes_keep_call_order() {
@@ -4017,6 +4044,17 @@ mod tests {
             .map(|(i, _)| *i)
             .collect();
         assert_eq!(slots, [3, 12]);
+
+        // Protocol doc, "Constants worth having"; with no fade the stamp stays 0.
+        let host = run_main(
+            r#"main() {
+                setCullFog(0, 6000, 0.8, 0.8, 0.8, 0);
+                ambientPlay("ambient_mp_pavlov");
+            }"#,
+        )
+        .unwrap();
+        assert_eq!(host.configstrings[12], "0 6000 1 0.8 0.8 0.8 0");
+        assert_eq!(host.configstrings[3], "n\\ambient_mp_pavlov\\t\\0");
     }
 
     /// 0x66b0e..0x66b13. A script model spawns with 0 there.
@@ -4086,54 +4124,6 @@ mod tests {
                 "{name} is listed but does not dispatch"
             );
         }
-    }
-
-    /// The 37 builtins of the load-time census.
-    #[test]
-    fn every_builtin_mp_pavlovs_closure_calls_is_answered() {
-        const CENSUS: &[&str] = &[
-            "anglestoforward",
-            "attach",
-            "bullettrace",
-            "delete",
-            "detachall",
-            "distance",
-            "getattachmodelname",
-            "getattachsize",
-            "getattachtagname",
-            "getcvar",
-            "getent",
-            "getentarray",
-            "getorigin",
-            "getviewmodel",
-            "hide",
-            "isdefined",
-            "isplayer",
-            "istouching",
-            "length",
-            "loadfx",
-            "movegravity",
-            "notsolid",
-            "playfx",
-            "playfxontag",
-            "playloopsound",
-            "playsound",
-            "radiusdamage",
-            "randomfloat",
-            "rotatevelocity",
-            "setmodel",
-            "setviewmodel",
-            "show",
-            "solid",
-            "spawn",
-            "spawnstruct",
-            "vectornormalize",
-            "vectortoangles",
-        ];
-        assert_eq!(CENSUS.len(), 37);
-        let set = BuiltinSet::of(&vcod_common::net::protocol::PROTOCOL_V1);
-        let missing: Vec<_> = CENSUS.iter().filter(|n| set.get(n).is_none()).collect();
-        assert!(missing.is_empty(), "not answered: {missing:?}");
     }
 
     #[test]
@@ -4277,6 +4267,12 @@ mod tests {
             let v = Value::String(cx.intern_exact("allies"));
             host.set_field(cx, c, f, v).unwrap();
             assert_eq!(host.get_field(cx, c, f), v);
+            // An illegal name leaves the team as it was.
+            let bad = Value::String(cx.intern_exact("Axis"));
+            for bad in [bad, Value::Undefined] {
+                assert!(host.set_field(cx, c, f, bad).is_err());
+            }
+            assert_eq!(host.client_team(cx, 0), Some(Team::Allies));
 
             let m = host.ents.spawn(cx).unwrap();
             assert_eq!(

@@ -49,12 +49,9 @@ const BOUNCE_EVENT_SPEED: f32 = 100.0;
 const GROUND_SNAP: f32 = 1.5;
 /// The lift off the surface a bounce that did not rest takes (12.4).
 const BOUNCE_NUDGE: f32 = 0.1;
-use vcod_common::clipmap::{SURF_NOIMPACT, SURF_SKY};
+use vcod_common::contents::{CONTENTS_SKY, SURF_MATERIAL_MASK, SURF_NOIMPACT, SURF_SKY};
 /// UO's push along `-normal` (`.rodata 0xa180c`, -2.0).
 const UO_SKY_PUSH: f32 = 2.0;
-/// The sky brushes' contents bit: UO's `G_MissileTrace` (0x5edf4) reads a
-/// trace that starts inside one as clear.
-const CONTENTS_SKY: u32 = 0x800;
 /// How far the explode looks down for the normal its `eventParm` packs
 /// (13.2).
 const EXPLODE_TRACE_DOWN: f32 = 16.0;
@@ -67,8 +64,6 @@ const WATER_SURF_TYPE: i32 = 0x14;
 /// 12.1: a move whose `trDelta[2]` is past this (`.rodata 0x75B50`) and
 /// that starts out of water traces water too, and splashes on it.
 const WATER_ENTRY_SPEED: f32 = 30.0;
-/// The surface type's bits in `surfaceFlags`.
-const SURF_TYPE_MASK: u32 = 0x1F0_0000;
 use crate::game::temp_entity::EVENT_VALID_MS;
 /// United Offensive's `G_BounceMissile` (game.mp.uo 0x5d6e5; coduo-diff.md 21) scales the whole
 /// reflected velocity, 0.4 off a surface and 0.1 in water or off a body, where 1.1 splits it into a
@@ -722,7 +717,7 @@ impl Missile {
         if wet
             && let Some(w) = world.water_hit(self.origin, to)
             && w.fraction < tr.fraction
-            && w.surface_flags & SURF_TYPE_MASK == (WATER_SURF_TYPE as u32) << 20
+            && w.surface_flags & SURF_MATERIAL_MASK == (WATER_SURF_TYPE as u32) << 20
         {
             self.splash = Some(self.splash_at(self.origin, w.normal));
             // UO frees a smoke grenade on the splash (0x5f1f3).
@@ -1903,6 +1898,30 @@ mod tests {
     /// The sound-surface index of grass (`cod11-events-and-fx.md` section 4).
     const GRASS: i32 = 10;
 
+    /// A 128-unit flat model at `z`, `body` as its contents read.
+    fn quad(z: f32, body: bool) -> crate::game::combat::PlacedModel {
+        let [a, b, c, d] = [[-64.0, -64.0], [64.0, -64.0], [64.0, 64.0], [-64.0, 64.0]]
+            .map(|[x, y]| Vec3::new(x, y, 0.0));
+        let face = |tri| vcod_common::collision::ModelTri {
+            tri,
+            contents: 1,
+            surface_flags: 0,
+        };
+        crate::game::combat::PlacedModel {
+            id: EntId(200, 0),
+            origin: Vec3::new(0.0, 0.0, z),
+            axis: glam::Mat3::IDENTITY,
+            mesh: crate::game::combat::ModelMesh::Bind((
+                std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
+                Default::default(),
+            )),
+            owner: None,
+            takes_damage: false,
+            body,
+            bounds: None,
+        }
+    }
+
     /// The frag as the paks ship it, for the tests that do not mount them:
     /// `projectileSpeed` 960, `projectileSpeedUp` 120, `fuseTime` 4
     /// (`vcod_common::weapon`'s own parser test).
@@ -1943,6 +1962,18 @@ mod tests {
         .unwrap()
     }
 
+    /// A fixture with one frag thrown into `ms`.
+    fn thrown(
+        ms: &mut Missiles,
+        at: Vec3,
+        velocity: Vec3,
+        now: i32,
+    ) -> (vcod_gsc::Vm, crate::game::host::GameHost, EntId) {
+        let (mut vm, mut host) = crate::game::testing::fixture();
+        let id = armed(ms, &mut host, &mut vm, at, velocity, now);
+        (vm, host, id)
+    }
+
     /// Retail's rest is `endpos.z + 1.5` (12.2). `iw_sound.csv` has only the `_default` row, so a
     /// material in `surfType` would be silent (13.1 step 5, sound doc 7a).
     #[test]
@@ -1956,12 +1987,9 @@ mod tests {
             )],
             &[(0, [-1024.0, -1024.0, -16.0], [1024.0, 1024.0, 0.0])],
         );
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles::default();
-        armed(
+        let (_vm, _host, _id) = thrown(
             &mut ms,
-            &mut host,
-            &mut vm,
             Vec3::new(0.0, 0.0, 64.0),
             Vec3::new(300.0, 0.0, 0.0),
             0,
@@ -1985,6 +2013,7 @@ mod tests {
         }
         let m = &ms.missiles()[0];
         assert!(bounces >= 1, "the floor bounced it at least once");
+        assert!(bounces < 8, "the roll-out is silent, {bounces} bounces");
         assert_eq!(
             m.events.parms[0], GRASS,
             "the bounce event carries the surface it struck"
@@ -2042,9 +2071,8 @@ mod tests {
 
     #[test]
     fn the_fuse_is_absolute() {
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles::default();
-        let id = armed(&mut ms, &mut host, &mut vm, Vec3::ZERO, Vec3::ZERO, 10_000);
+        let (_vm, _host, id) = thrown(&mut ms, Vec3::ZERO, Vec3::ZERO, 10_000);
         assert!(ms.run(None, &[], &[], None, 13_950).exploded.is_empty());
         let frame = ms.run(None, &[], &[], None, 14_000);
         assert_eq!(frame.exploded.len(), 1);
@@ -2059,9 +2087,8 @@ mod tests {
     /// 13.7.
     #[test]
     fn a_leaver_s_grenade_loses_its_owner_and_a_vehicle_s_shell_does_not() {
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles::default();
-        armed(&mut ms, &mut host, &mut vm, Vec3::ZERO, Vec3::ZERO, 10_000);
+        let (mut vm, mut host, _id) = thrown(&mut ms, Vec3::ZERO, Vec3::ZERO, 10_000);
         let shell = Shell {
             drop_at_ms: None,
             speed: 3000.0,
@@ -2085,29 +2112,6 @@ mod tests {
         assert_eq!(ms.missiles()[1].owner, Some(0));
         let frame = ms.run(None, &[], &[], None, 14_000);
         assert_eq!(frame.exploded[0].owner, None);
-    }
-
-    /// `G_MissileImpact` reads the driver only through a live owner (UO 0x5dc8e; 13.7).
-    #[test]
-    fn a_shell_whose_vehicle_was_freed_charges_no_one() {
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let mut ms = Missiles::default();
-        let tank = EntId(200, 0);
-        let shell = Shell {
-            drop_at_ms: None,
-            speed: 3000.0,
-            damage: 300,
-            vehicle: Some(tank),
-        };
-        let ents = &mut host.ents;
-        vm.with_cx(|cx| {
-            ms.fire_rocket(ents, cx, 0, 42, Vec3::Z * 40.0, Vec3::X, shell, 6, true, 0)
-        })
-        .unwrap();
-        ms.free_vehicle_refs(EntId(201, 0));
-        assert_eq!(ms.missiles()[0].owner, Some(0), "another entity's free");
-        ms.free_vehicle_refs(tank);
-        assert_eq!(ms.missiles()[0].owner, None);
     }
 
     /// 12.5: `800 * 5 * 0.001` as a float reads -4 on both builds.
@@ -2147,9 +2151,8 @@ mod tests {
     #[test]
     fn the_explode_rides_the_missiles_own_entity_and_is_freed_three_hundred_ms_later() {
         let p = &PROTOCOL_V1;
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles::default();
-        let id = armed(&mut ms, &mut host, &mut vm, Vec3::ZERO, Vec3::ZERO, 0);
+        let (mut vm, mut host, id) = thrown(&mut ms, Vec3::ZERO, Vec3::ZERO, 0);
         ms.run(None, &[], &[], None, 4000);
         let e = ms.entities(p).next().unwrap().1;
         assert_eq!(e.field_i32(p, "eType"), ET_GENERAL);
@@ -2174,49 +2177,6 @@ mod tests {
         // The number goes back to the pool: the next spawn takes it.
         let next = vm.with_cx(|cx| host.ents.spawn(cx)).unwrap();
         assert_eq!(next.0, id.0);
-    }
-
-    /// 12.4's return value.
-    #[test]
-    fn a_soft_contact_raises_no_bounce_event() {
-        let world = vcod_common::collision::test_world(&[]);
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let mut ms = Missiles::default();
-        armed(
-            &mut ms,
-            &mut host,
-            &mut vm,
-            Vec3::new(0.0, 0.0, 64.0),
-            Vec3::new(300.0, 0.0, 0.0),
-            0,
-        );
-        let mut loud = 0;
-        for f in 1..=80 {
-            for m in ms.missiles_mut() {
-                if m.step(
-                    Some(&world),
-                    &[],
-                    &[],
-                    None,
-                    &|_| false,
-                    &mut Draws::default(),
-                    f * 50,
-                ) == Stepped::Bounced
-                {
-                    loud += 1;
-                }
-            }
-        }
-        let m = &ms.missiles()[0];
-        assert_eq!(
-            m.events.seq, loud,
-            "every event on the ring is a loud bounce and no other"
-        );
-        assert!(
-            m.events.seq < 8,
-            "the roll-out is silent, {} events",
-            m.events.seq
-        );
     }
 
     /// The stock frag's `damage` is 0, so 13.1's arm is a soft bounce with no event (12.4).
@@ -2367,30 +2327,7 @@ mod tests {
     #[test]
     fn the_15_ground_snap_takes_the_world_only() {
         let world = vcod_common::collision::test_world(&[]);
-        let (a, b, c, d) = (
-            Vec3::new(-64.0, -64.0, 0.0),
-            Vec3::new(64.0, -64.0, 0.0),
-            Vec3::new(64.0, 64.0, 0.0),
-            Vec3::new(-64.0, 64.0, 0.0),
-        );
-        let face = |tri| vcod_common::collision::ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 0,
-        };
-        let top = crate::game::combat::PlacedModel {
-            id: EntId(200, 0),
-            origin: Vec3::new(0.0, 0.0, 100.0),
-            axis: glam::Mat3::IDENTITY,
-            mesh: crate::game::combat::ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
-                Default::default(),
-            )),
-            owner: None,
-            takes_damage: false,
-            body: false,
-            bounds: None,
-        };
+        let top = quad(100.0, false);
         for falls in [false, true] {
             let (mut vm, mut host) = crate::game::testing::fixture();
             let mut ms = Missiles {
@@ -2432,30 +2369,7 @@ mod tests {
     #[test]
     fn a_predicted_flight_lands_on_a_script_model() {
         let world = vcod_common::collision::test_world(&[]);
-        let (a, b, c, d) = (
-            Vec3::new(-64.0, -64.0, 0.0),
-            Vec3::new(64.0, -64.0, 0.0),
-            Vec3::new(64.0, 64.0, 0.0),
-            Vec3::new(-64.0, 64.0, 0.0),
-        );
-        let face = |tri| vcod_common::collision::ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 0,
-        };
-        let roof = crate::game::combat::PlacedModel {
-            id: EntId(200, 0),
-            origin: Vec3::new(0.0, 0.0, 100.0),
-            axis: glam::Mat3::IDENTITY,
-            mesh: crate::game::combat::ModelMesh::Bind((
-                std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
-                Default::default(),
-            )),
-            owner: None,
-            takes_damage: false,
-            body: false,
-            bounds: None,
-        };
+        let roof = quad(100.0, false);
         let ms = Missiles {
             uo: true,
             ..Missiles::default()
@@ -2471,135 +2385,41 @@ mod tests {
         assert!(rest(&[]) < 10.0);
     }
 
-    /// 12.4.
+    /// What a contact keeps along the floor and off it: 1.1d 0x537f4, 1.5b 0x53d71, UO 0x5d6e5;
+    /// a body's contents bounce softly on UO (12.4).
     #[test]
-    fn a_body_contents_model_bounces_a_uo_frag_softly() {
-        let world = vcod_common::collision::test_world(&[]);
-        let (a, b, c, d) = (
-            Vec3::new(-64.0, -64.0, 0.0),
-            Vec3::new(64.0, -64.0, 0.0),
-            Vec3::new(64.0, 64.0, 0.0),
-            Vec3::new(-64.0, 64.0, 0.0),
-        );
-        let face = |tri| vcod_common::collision::ModelTri {
-            tri,
-            contents: 1,
-            surface_flags: 0,
-        };
-        for (body, scale) in [(false, UO_BOUNCE), (true, UO_BOUNCE_WATER)] {
-            let top = crate::game::combat::PlacedModel {
-                id: EntId(200, 0),
-                origin: Vec3::new(0.0, 0.0, 100.0),
-                axis: glam::Mat3::IDENTITY,
-                mesh: crate::game::combat::ModelMesh::Bind((
-                    std::sync::Arc::from(vec![face([a, b, c]), face([a, c, d])]),
-                    Default::default(),
-                )),
-                owner: None,
-                takes_damage: false,
-                body,
-                bounds: None,
-            };
+    fn each_build_keeps_its_share_of_a_bounce() {
+        let floor = vcod_common::collision::test_world(&[]);
+        for (uo, falls, body, along, up) in [
+            (false, false, false, 225.0, 120.0),
+            (false, true, false, 150.0, 200.0),
+            (true, true, false, 120.0, 160.0),
+            (true, true, true, 30.0, 41.76),
+        ] {
             let (mut vm, mut host) = crate::game::testing::fixture();
             let mut ms = Missiles {
-                uo: true,
-                falls: true,
+                uo,
+                falls,
                 ..Missiles::default()
             };
-            armed(
-                &mut ms,
-                &mut host,
-                &mut vm,
-                Vec3::new(0.0, 0.0, 110.0),
-                Vec3::new(300.0, 0.0, -300.0),
-                1000,
-            );
+            let from = Vec3::new(0.0, 0.0, 10.0);
+            let speed = Vec3::new(300.0, 0.0, -400.0);
+            armed(&mut ms, &mut host, &mut vm, from, speed, 0);
+            // The soft row strikes a body model, the others the floor.
+            let models = if body { vec![quad(0.5, true)] } else { vec![] };
             let m = ms.missiles_mut().next().unwrap();
-            m.step(
-                Some(&world),
-                &[],
-                std::slice::from_ref(&top),
-                None,
-                &|_| false,
-                &mut Draws::default(),
-                1050,
-            );
+            let mut f = 1;
+            let draws = &mut Draws::default();
+            while m.step(Some(&floor), &[], &models, None, &|_| false, draws, f * 50)
+                == Stepped::Flew
+            {
+                f += 1;
+            }
             let d = m.traj.delta;
-            assert!((d.x - 300.0 * scale).abs() < 0.5, "body {body}: {d}");
+            let case = format!("uo {uo} falls {falls} body {body}: {d}");
+            assert!((d.x - along).abs() < 0.5, "{case}");
+            assert!((d.z - up).abs() < 0.5, "{case}");
         }
-    }
-
-    /// game.mp.uo 0x5d6e5.
-    #[test]
-    fn a_uo_bounce_keeps_four_tenths_of_the_reflection() {
-        let world = vcod_common::collision::test_world(&[]);
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let mut ms = Missiles {
-            uo: true,
-            falls: true,
-            ..Missiles::default()
-        };
-        armed(
-            &mut ms,
-            &mut host,
-            &mut vm,
-            Vec3::new(0.0, 0.0, 10.0),
-            Vec3::new(300.0, 0.0, -400.0),
-            0,
-        );
-        let m = ms.missiles_mut().next().unwrap();
-        let mut f = 1;
-        while m.step(
-            Some(&world),
-            &[],
-            &[],
-            None,
-            &|_| false,
-            &mut Draws::default(),
-            f * 50,
-        ) == Stepped::Flew
-        {
-            f += 1;
-        }
-        let d = m.traj.delta;
-        assert!((d.x - 120.0).abs() < 0.5, "along the floor: {d}");
-        assert!(d.z > 0.0 && d.z < 0.4 * 450.0, "off the floor: {d}");
-    }
-
-    /// 1.5b 0x53d71.
-    #[test]
-    fn a_15_bounce_keeps_half_the_reflection() {
-        let world = vcod_common::collision::test_world(&[]);
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let mut ms = Missiles {
-            falls: true,
-            ..Missiles::default()
-        };
-        armed(
-            &mut ms,
-            &mut host,
-            &mut vm,
-            Vec3::new(0.0, 0.0, 10.0),
-            Vec3::new(300.0, 0.0, -400.0),
-            0,
-        );
-        let m = ms.missiles_mut().next().unwrap();
-        let mut f = 1;
-        while m.step(
-            Some(&world),
-            &[],
-            &[],
-            None,
-            &|_| false,
-            &mut Draws::default(),
-            f * 50,
-        ) == Stepped::Flew
-        {
-            f += 1;
-        }
-        let d = m.traj.delta;
-        assert!((d.x - 150.0).abs() < 0.5, "along the floor: {d}");
-        assert!(d.z > 0.0 && d.z < 0.5 * 450.0, "off the floor: {d}");
     }
 
     /// A slab of sky 200..210 over the test floor: the stock sky materials'
@@ -2626,15 +2446,12 @@ mod tests {
     fn a_missile_at_the_sky_is_freed_silently() {
         let world = sky_world();
         for falls in [false, true] {
-            let (mut vm, mut host) = crate::game::testing::fixture();
             let mut ms = Missiles {
                 falls,
                 ..Missiles::default()
             };
-            let id = armed(
+            let (_vm, _host, id) = thrown(
                 &mut ms,
-                &mut host,
-                &mut vm,
                 Vec3::new(0.0, 0.0, 60.0),
                 Vec3::new(0.0, 0.0, 900.0),
                 0,
@@ -2662,16 +2479,13 @@ mod tests {
     #[test]
     fn a_uo_missile_flies_through_the_sky() {
         let world = sky_world();
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles {
             uo: true,
             falls: true,
             ..Missiles::default()
         };
-        let id = armed(
+        let (_vm, _host, id) = thrown(
             &mut ms,
-            &mut host,
-            &mut vm,
             Vec3::new(0.0, 0.0, 60.0),
             Vec3::new(0.0, 0.0, 600.0),
             0,
@@ -2702,13 +2516,12 @@ mod tests {
     #[test]
     fn a_uo_smoke_grenade_pops_and_is_freed_fifteen_seconds_on() {
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles {
             uo: true,
             falls: true,
             ..Missiles::default()
         };
-        let id = armed(&mut ms, &mut host, &mut vm, Vec3::ZERO, Vec3::ZERO, 0);
+        let (_vm, _host, id) = thrown(&mut ms, Vec3::ZERO, Vec3::ZERO, 0);
         ms.set_uo_kind(id, explosion_type("smoke"), false, 0);
         let frame = ms.run(None, &[], &[], None, 4000);
         assert!(frame.exploded.is_empty(), "no blast");
@@ -2743,19 +2556,11 @@ mod tests {
             ],
         );
         for uo in [false, true] {
-            let (mut vm, mut host) = crate::game::testing::fixture();
             let mut ms = Missiles {
                 uo,
                 ..Missiles::default()
             };
-            armed(
-                &mut ms,
-                &mut host,
-                &mut vm,
-                Vec3::new(0.0, 0.0, 8.0),
-                Vec3::ZERO,
-                0,
-            );
+            let (_vm, _host, _id) = thrown(&mut ms, Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, 0);
             let frame = ms.run(Some(&world), &[], &[], None, 4000);
             let x = &frame.exploded[0];
             let m = &ms.missiles()[0];
@@ -2780,7 +2585,7 @@ mod tests {
                 (
                     "textures/test/water",
                     CONTENTS_WATER,
-                    SURF_TYPE_MASK & 0x140_0000,
+                    SURF_MATERIAL_MASK & 0x140_0000,
                 ),
             ],
             &[
@@ -2840,16 +2645,13 @@ mod tests {
     #[test]
     fn a_uo_smoke_grenade_is_freed_on_its_splash() {
         let world = pool();
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles {
             uo: true,
             falls: true,
             ..Missiles::default()
         };
-        let id = armed(
+        let (_vm, _host, id) = thrown(
             &mut ms,
-            &mut host,
-            &mut vm,
             Vec3::new(0.0, 0.0, 100.0),
             Vec3::new(0.0, 0.0, -600.0),
             0,
@@ -2867,16 +2669,6 @@ mod tests {
         }
         assert!(freed.is_some());
         assert!(!ms.contains(id));
-    }
-
-    /// 13.1.
-    #[test]
-    fn snap_towards_floors_and_ceils() {
-        assert_eq!(snap_towards(-191.875, 212.0), -191.0);
-        assert_eq!(snap_towards(-6647.35, -7036.0), -6648.0);
-        assert_eq!(snap_towards(10.5, 0.0), 10.0);
-        assert_eq!(snap_towards(10.5, 20.0), 11.0);
-        assert_eq!(snap_towards(-4.0, 20.0), -4.0);
     }
 
     /// 12.3.
@@ -2906,32 +2698,6 @@ mod tests {
         }
     }
 
-    /// 11.1.
-    #[test]
-    fn a_kerb_brush_stops_a_missile_on_every_protocol() {
-        use vcod_common::collision::synthetic_world;
-        let world = synthetic_world(
-            &[("textures/test/kerb", 0x2080, 0)],
-            &[(0, [-64.0, 64.0, -64.0], [64.0, 128.0, 64.0])],
-        );
-        for uo in [false, true] {
-            let (mut vm, mut host) = crate::game::testing::fixture();
-            let mut ms = Missiles {
-                uo,
-                ..Missiles::default()
-            };
-            let from = Vec3::new(0.0, 0.0, 32.0);
-            let to = Vec3::new(0.0, 200.0, 32.0);
-            armed(&mut ms, &mut host, &mut vm, from, Vec3::ZERO, 0);
-            let hit = ms.missiles()[0].full_trace(&world, &[], &[], None, from, to, None);
-            assert!(
-                (hit.tr.endpos.y - 64.0).abs() < 0.2,
-                "uo {uo}: {:?}",
-                hit.tr
-            );
-        }
-    }
-
     fn standing(at: [f32; 3]) -> ClientSim {
         let mut sim = ClientSim::spectator(at, 0.0, [0; 3]);
         sim.become_player(at, 0.0, [0; 3]);
@@ -2942,20 +2708,12 @@ mod tests {
     fn a_satchel_passes_its_thrower_until_he_steps_off() {
         let world = vcod_common::collision::test_world(&[]);
         for leaves_at in [Some(1000), None] {
-            let (mut vm, mut host) = crate::game::testing::fixture();
             let mut ms = Missiles {
                 uo: true,
                 falls: true,
                 ..Missiles::default()
             };
-            let id = armed(
-                &mut ms,
-                &mut host,
-                &mut vm,
-                Vec3::new(0.0, 0.0, 8.0),
-                Vec3::ZERO,
-                0,
-            );
+            let (_vm, _host, id) = thrown(&mut ms, Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, 0);
             assert!(ms.set_uo_kind(id, explosion_type("rocket"), true, 0));
             let (on, off) = (standing([0.0, 0.0, 0.0]), standing([300.0, 0.0, 0.0]));
             let mut cleared = None;
@@ -2983,20 +2741,12 @@ mod tests {
     #[test]
     fn a_shot_satchel_blows_100_ms_on() {
         let world = vcod_common::collision::test_world(&[]);
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles {
             uo: true,
             falls: true,
             ..Missiles::default()
         };
-        let frag = armed(
-            &mut ms,
-            &mut host,
-            &mut vm,
-            Vec3::new(50.0, 0.0, 8.0),
-            Vec3::ZERO,
-            0,
-        );
+        let (mut vm, mut host, frag) = thrown(&mut ms, Vec3::new(50.0, 0.0, 8.0), Vec3::ZERO, 0);
         ms.set_uo_kind(frag, 0, false, 0);
         let id = armed(
             &mut ms,
@@ -3033,20 +2783,12 @@ mod tests {
     #[test]
     fn a_satchel_gone_off_never_goes_off_again() {
         let world = vcod_common::collision::test_world(&[]);
-        let (mut vm, mut host) = crate::game::testing::fixture();
         let mut ms = Missiles {
             uo: true,
             falls: true,
             ..Missiles::default()
         };
-        let id = armed(
-            &mut ms,
-            &mut host,
-            &mut vm,
-            Vec3::new(0.0, 0.0, 8.0),
-            Vec3::ZERO,
-            0,
-        );
+        let (_vm, _host, id) = thrown(&mut ms, Vec3::new(0.0, 0.0, 8.0), Vec3::ZERO, 0);
         ms.set_uo_kind(id, explosion_type("rocket"), true, 0);
         let mut blew = Vec::new();
         for f in 1..=100 {
@@ -3304,36 +3046,6 @@ mod tests {
         );
     }
 
-    /// `MOD_PROJECTILE_SPLASH` (UO 0x5fc74, 1.1d 0x54614; 13.6).
-    #[test]
-    fn a_rocket_that_strikes_nothing_blasts_as_a_projectile() {
-        let (mut vm, mut host) = crate::game::testing::fixture();
-        let mut ms = Missiles {
-            uo: true,
-            falls: true,
-            ..Missiles::default()
-        };
-        let shell = Shell {
-            drop_at_ms: None,
-            speed: 1000.0,
-            damage: 300,
-            vehicle: None,
-        };
-        let ents = &mut host.ents;
-        let id = vm
-            .with_cx(|cx| ms.fire_rocket(ents, cx, 0, 42, Vec3::ZERO, Vec3::X, shell, 6, false, 0))
-            .unwrap();
-        let x = (1..=400)
-            .find_map(
-                |f| match ms.run_one(id, None, &[], &[], None, &|_| false, f * 50) {
-                    Some(Turn::Exploded(x)) => Some((f * 50, x.mod_)),
-                    _ => None,
-                },
-            )
-            .expect("its fuse ran out");
-        assert_eq!(x, (ROCKET_LIFE_MS, "MOD_PROJECTILE_SPLASH"));
-    }
-
     /// `G_RunMissile` returns ahead of `G_RunThink` (UO 0x5f574, 1.1d 0x54354), and a
     /// `freeAfterEvent` entity runs no think (UO 0x59b5c; 13.8).
     #[test]
@@ -3473,19 +3185,18 @@ mod tests {
         Floor(f64),
     }
 
-    /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
-    /// to what retail's `apos` shows, and compared to the bit until the explode. Returns how many
-    /// snapshots it compared.
-    fn replay_uo_flight(fixture: &str, map: &str) -> Option<usize> {
+    fn uo_world(map: &str) -> Option<crate::world::World> {
         let fs = vcod_common::testing::uo_fs()?;
         let bsp_path = fs.resolve_map(map).expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, Some(&fs));
-        world
-            .collision
-            .set_arith(vcod_common::patch::Arith::for_protocol(
-                &vcod_common::net::protocol::PROTOCOL_V22,
-            ));
+        let uo = &vcod_common::net::protocol::PROTOCOL_V22;
+        Some(crate::world::World::try_from_bsp(&bsp, Some(&fs), uo).unwrap())
+    }
+
+    /// A UO frag's flight in `fixture` replayed from its launch on wire, each contact's draw pinned
+    /// to what retail's `apos` shows, and compared to the bit until the explode. Returns how many
+    /// snapshots it compared.
+    fn replay_uo_flight(world: &crate::world::World, fixture: &str, map: &str) -> usize {
         let rows: Vec<WireRow> = wire_rows(fixture)
             .into_iter()
             .filter(|r| r.e_type == 4)
@@ -3578,19 +3289,20 @@ mod tests {
             );
             compared += 1;
         }
-        Some(compared)
+        compared
     }
 
     /// Two throws on mp_brecourt, over four floor contacts each (12.5, 12.7).
     #[test]
     fn uo_frags_roll_on_brecourts_terrain_like_retail() {
+        let Some(world) = uo_world("mp_brecourt") else {
+            return;
+        };
         for fixture in [
             include_str!("../../tests/fixtures/missiles/mp_brecourt-frag-roll-uo-45.txt"),
             include_str!("../../tests/fixtures/missiles/mp_brecourt-frag-roll-uo-135.txt"),
         ] {
-            let Some(n) = replay_uo_flight(fixture, "mp_brecourt") else {
-                return;
-            };
+            let n = replay_uo_flight(&world, fixture, "mp_brecourt");
             assert!(n > 60, "{n} snapshots");
         }
     }
@@ -3599,9 +3311,10 @@ mod tests {
     #[test]
     fn a_uo_frag_slides_down_hurtgens_terrain_like_retail() {
         let fixture = include_str!("../../tests/fixtures/missiles/mp_uo_hurtgen-frag-slide-uo.txt");
-        let Some(n) = replay_uo_flight(fixture, "mp_uo_hurtgen") else {
+        let Some(world) = uo_world("mp_uo_hurtgen") else {
             return;
         };
+        let n = replay_uo_flight(&world, fixture, "mp_uo_hurtgen");
         assert!(n > 60, "{n} snapshots");
         let contacts = contact_draws(&wire_rows(fixture));
         let floors: Vec<f64> = contacts

@@ -112,7 +112,6 @@ impl ScriptRuntime {
 
     /// A `trigger_hurt` of `shape` on `id` doing `dmg` a touch, linked as
     /// its spawn would link it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn register_hurt_for_test(
         &mut self,
         id: EntId,
@@ -129,13 +128,11 @@ impl ScriptRuntime {
     }
 
     /// A trigger the test registered, linked as its spawn would link it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn link_trigger_for_test(&mut self, id: EntId) {
         let host = &mut self.host;
         self.vm.with_cx(|cx| host.link_trigger(cx, id));
     }
 
-    #[cfg(test)]
     pub fn interned_for_test(&self, text: &str) -> bool {
         self.vm.interner().get_exact(text).is_some()
     }
@@ -161,6 +158,7 @@ impl ScriptRuntime {
         src: &str,
     ) -> ScriptRuntime {
         let mut vm = Vm::new();
+        vm.apply_profile(&profile.vm);
         let ast = vcod_gsc::parse::parse_file(src).expect("test script parses");
         let fns = vcod_gsc::compile::compile_file(&ast, path, vm.interner_mut())
             .expect("test script compiles");
@@ -184,14 +182,12 @@ impl ScriptRuntime {
     }
 
     /// The path [`Self::install_for_test`] installs under.
-    #[cfg(test)]
     pub fn entry_for_test(&self) -> &str {
         &self.entry
     }
 
     /// Compile and install another file's worth of functions into a test
     /// runtime, so a test can add a thread body after `for_test`.
-    #[cfg(any(test, feature = "testing"))]
     pub fn install_for_test(&mut self, src: &str) {
         let ast = vcod_gsc::parse::parse_file(src).expect("test script parses");
         let fns = vcod_gsc::compile::compile_file(&ast, &self.entry, self.vm.interner_mut())
@@ -199,7 +195,6 @@ impl ScriptRuntime {
         self.vm.install(fns).expect("test script installs");
     }
 
-    #[cfg(any(test, feature = "testing"))]
     pub fn spawn_map_entity_for_test(&mut self, origin: [f32; 3]) -> EntId {
         use vcod_gsc::Host;
         let host = &mut self.host;
@@ -211,7 +206,6 @@ impl ScriptRuntime {
         })
     }
 
-    #[cfg(any(test, feature = "testing"))]
     pub fn spawn_client_for_test(&mut self, slot: usize, origin: [f32; 3]) -> EntId {
         let host = &mut self.host;
         let id = self
@@ -222,7 +216,6 @@ impl ScriptRuntime {
     }
 
     /// Writes a client field through the field setter, the way script does.
-    #[cfg(any(test, feature = "testing"))]
     pub fn set_client_field_for_test(&mut self, slot: usize, name: &str, v: Value) {
         use vcod_gsc::Host;
         let Some(ent) = self.client_entity(slot) else {
@@ -237,7 +230,6 @@ impl ScriptRuntime {
 
     /// One of map-cycle doc 6.1's four strings, and the `takedamage` the client's next end frame
     /// would write for it.
-    #[cfg(any(test, feature = "testing"))]
     pub fn set_client_state_for_test(&mut self, slot: usize, state: &str) {
         use vcod_gsc::Host;
         self.host.clients[slot].vitals.takedamage = state == "playing";
@@ -252,7 +244,6 @@ impl ScriptRuntime {
         });
     }
 
-    #[cfg(any(test, feature = "testing"))]
     pub fn start_thread_for_test(&mut self, ent: EntId, name: &str) {
         let f = self.vm.func_ref(&self.entry, name);
         self.vm
@@ -261,7 +252,6 @@ impl ScriptRuntime {
 
     /// Start `path::name` as a thread on `recv` with the arguments `args`
     /// builds, the way a script's `thread` does.
-    #[cfg(test)]
     pub fn start_script_thread_for_test(
         &mut self,
         path: &str,
@@ -278,7 +268,6 @@ impl ScriptRuntime {
         self.vm.start_thread(&mut self.host, f, recv, args);
     }
 
-    #[cfg(any(test, feature = "testing"))]
     pub fn set_client_health_for_test(&mut self, slot: usize, health: i32) {
         if let Some(v) = self.host.clients.get_mut(slot).map(|c| &mut c.vitals) {
             v.health = health;
@@ -286,7 +275,6 @@ impl ScriptRuntime {
         }
     }
 
-    #[cfg(any(test, feature = "testing"))]
     pub fn set_level_field_for_test(&mut self, name: &str, v: Value) {
         let level = self.vm.level_id();
         self.vm.with_cx(|cx| {

@@ -129,7 +129,7 @@ pub(super) struct FramePlan {
     /// The scene pass splits after its last opaque or decal draw.
     pub(super) split: bool,
     /// The shellshock's decay and CoD4's shellshock screen.
-    pub(super) shock: Option<i32>,
+    pub(super) shock: Option<crate::screen_blend::Trail>,
     pub(super) cod4_shock: Option<crate::play::cod4_shock::Screen>,
     /// CoD2's glow and a `blurWorld` menu's blur.
     pub(super) glow: Option<crate::cod2_glow::Plan>,
@@ -148,23 +148,17 @@ impl Renderer {
         ssao_on: bool,
         shadow_on: bool,
     ) -> FramePlan {
-        // Linear fog clears to its colour (docs/protocol-1.1.md, configstring
-        // 12); else a fixed blue until the sky draws.
-        let clear = if self.level.fog.set && self.level.fog.live.linear {
-            wgpu::Color {
-                r: self.level.fog.live.color[0] as f64,
-                g: self.level.fog.live.color[1] as f64,
-                b: self.level.fog.live.color[2] as f64,
-                a: 1.0,
-            }
+        // Linear fog clears to its colour; under `r_fastsky` any fog does, and no fog is
+        // grey (cod11-shader-scripts.md 8.4.2). Else a fixed blue until the sky draws.
+        let fog = &self.level.fog;
+        let [r, g, b] = if fog.set && (fog.live.linear || self.fast_sky) {
+            [0, 1, 2].map(|i| f64::from(fog.live.color[i]))
+        } else if self.fast_sky {
+            [f64::from(self.identity_light) * 0.5; 3]
         } else {
-            wgpu::Color {
-                r: 0.35,
-                g: 0.42,
-                b: 0.50,
-                a: 1.0,
-            }
+            [0.35, 0.42, 0.50]
         };
+        let clear = wgpu::Color { r, g, b, a: 1.0 };
         let bloom = self.bloom_intensity > 0.0;
         let hdr = self.hdr();
         // With vc_hdr or a grade the world resolves into the post
@@ -213,8 +207,7 @@ impl Renderer {
         }
         // No gamma pass at an identity ramp (cod4-client-perf.md 30). The
         // swapchain must be opaque, as the 2D blends write alpha.
-        let swap_direct = self.swap_direct
-            && self.gamma.identity()
+        let swap_direct = self.gamma.identity()
             && self.config.format == SCENE_FORMAT
             && (matches!(self.target, Target::Offscreen(_))
                 || self.config.alpha_mode == wgpu::CompositeAlphaMode::Opaque)
@@ -223,9 +216,11 @@ impl Renderer {
                 self.cod4_shock,
                 Some(
                     crate::play::cod4_shock::Screen::Save
-                        | crate::play::cod4_shock::Screen::Blur { .. }
+                        | crate::play::cod4_shock::Screen::Blur(_)
                 )
             );
+        #[cfg(test)]
+        let swap_direct = swap_direct && self.swap_direct;
         let gamma_direct = post && swap_direct;
         // Shafts need a sun flare's direction (shader doc 8.7).
         let shafts = self
@@ -341,7 +336,7 @@ impl Renderer {
             cod4_shock,
             Some(
                 crate::play::cod4_shock::Screen::Save
-                    | crate::play::cod4_shock::Screen::Blur { .. }
+                    | crate::play::cod4_shock::Screen::Blur(_)
                     | crate::play::cod4_shock::Screen::Flash { .. }
             )
         );
@@ -421,13 +416,11 @@ impl Renderer {
     /// `vm` is `None` to draw the world only. Skips the frame if no
     /// swapchain texture can be acquired.
     pub fn render(&mut self, frame: Frame, vm: Option<VmDraw>) {
-        #[cfg(test)]
-        self.frame_writes.borrow_mut().clear();
         let lod_view = model::LodView {
             forced: self.lod_force,
             ..model::LodView::new(
                 frame.fov_x,
-                crate::camera::fov_y(frame.fov_x, self.aspect()),
+                crate::camera::fov_y(frame.fov_x, frame.aspect),
                 self.lod_cvars.0,
                 self.lod_cvars.1,
             )
@@ -593,11 +586,6 @@ impl Renderer {
                 g.enc(&mut encoder, Some(crate::frame_prof::Group::Sky));
             }
             let mut pass = targets.begin(&mut encoder, true, !plan.split);
-            frame_write!(
-                self,
-                "scene pass (colour + depth)",
-                self.scene_pass_bytes(!plan.split)
-            );
             pass.set_bind_group(0, &self.camera_bg, &[]);
             self.draw_sky(&mut pass, &frame);
             // One list by material sort (shader doc 5). The gun keeps its depth range
@@ -649,9 +637,11 @@ impl Renderer {
                 ent_draws.iter().map(|d| (d.sort, d.anchor)).collect();
             let items = merge_by_place(&world_keys, &mark_sorts, &model_keys, &fx_sorts);
             crate::frame_prof::count(crate::frame_prof::Count::Draws, items.len());
-            let split_at = plan
-                .split
-                .then(|| ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts));
+            let past_decals =
+                || ssao_split(&items, &world_sorts, &mark_sorts, &model_sorts, &fx_sorts);
+            let split_at = plan.split.then(past_decals);
+            let points_world = self.world.as_ref().filter(|_| self.points_lit());
+            let points_at = points_world.map(|_| past_decals());
             let copy_at = split_at
                 .filter(|_| !plan.floatz)
                 .map(|at| match plan.feathered {
@@ -703,13 +693,7 @@ impl Renderer {
                         g.enc(&mut encoder, Some(crate::frame_prof::Group::SoftCopy));
                     }
                     self.soft.encode(&mut encoder);
-                    frame_write!(self, "feather depth copy (R32F)", self.target_bytes(4));
                     pass = targets.begin(&mut encoder, false, false);
-                    frame_write!(
-                        self,
-                        "scene pass after the depth copy",
-                        self.scene_pass_bytes(false)
-                    );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
                 }
@@ -738,37 +722,30 @@ impl Renderer {
                     if shadow_on && let Some(sp) = &self.shadows {
                         group(&mut encoder, Group::ShadowMask);
                         sp.encode_mask(&self.device, &mut encoder, scene, &self.depth_view);
-                        frame_write!(self, "vc_shadows mask (not sized)", 0);
                     }
                     if ssao_on {
                         group(&mut encoder, Group::Ssao);
                         self.ssao.encode(&mut encoder, scene, &self.depth_view);
-                        frame_write!(self, "vc_ssao (not sized)", 0);
+                    }
+                    // after the darkening, before the copy a heat haze reads
+                    if let Some(world) = points_world {
+                        group(&mut encoder, Group::Dlight);
+                        let mut pass = targets.begin(&mut encoder, false, false);
+                        self.encode_world_points(&mut pass, world, &world_list);
                     }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
                         self.soft.encode(&mut encoder);
-                        frame_write!(self, "feather depth copy (R32F)", self.target_bytes(4));
                     }
                     if plan.distort_on {
                         group(&mut encoder, Group::SceneCopy);
                         self.scene_copy.encode(&mut encoder, scene);
-                        frame_write!(
-                            self,
-                            "distortion colour copy",
-                            self.target_bytes(self.world_bpp())
-                        );
                     }
                     if let Some(g) = &self.prof_gpu {
                         g.stamp(prof_slot, &mut encoder, 5);
                     }
                     split_stamped = true;
                     pass = targets.begin(&mut encoder, false, true);
-                    frame_write!(
-                        self,
-                        "scene pass after the split",
-                        self.scene_pass_bytes(true)
-                    );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
                     if let Some(world) = &self.world
@@ -794,6 +771,20 @@ impl Renderer {
                             c.bind_groups += 3 * d;
                         });
                     }
+                }
+                if let Some(world) = points_world
+                    && points_at == Some(k)
+                    && split_at.is_none()
+                {
+                    enc.break_run(&mut pass, &self.frame_draws.borrow());
+                    if matches!(emit, Emit::Gun(_)) {
+                        pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
+                    }
+                    if let Some(g) = &mut gpu_groups {
+                        g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
+                    }
+                    self.encode_world_points(&mut pass, world, &world_list);
+                    emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
                     break;
@@ -888,7 +879,8 @@ impl Renderer {
                         let vmp = &self.vm_pass;
                         let model = &vmp.models[d.inst as usize];
                         if !matches!(emit, Emit::Gun(_)) {
-                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, VM_DEPTH_RANGE);
+                            let range = self.dynamic.gun_depth_range();
+                            pass.set_viewport(0.0, 0.0, vw, vh, 0.0, range);
                             pass.set_bind_group(0, &vmp.uniform_bg, &[]);
                             pass.set_bind_group(1, &self.tables.group, &[]);
                             tally(&self.census, |c| c.bind_groups += 2);
@@ -922,7 +914,9 @@ impl Renderer {
                             pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                         }
                         pass.set_bind_group(0, &self.camera_bg, &[]);
-                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time));
+                        let lit = self.world.as_ref().and_then(|w| w.cod2.as_ref());
+                        let lit = lit.map(|w| (w, &self.tables.group));
+                        let n = self.marks.draw(&mut pass, ri, ShaderClock(frame.time), lit);
                         // a run's lights after its stages, as a batch's,
                         // unless they wait for the shadow mask
                         let d = match dlights_from.is_none_or(|at| k >= at) {
@@ -988,8 +982,11 @@ impl Renderer {
                                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
                             }
                             let vp = frame.view_proj;
-                            fx.clouds
-                                .draw(&mut pass, &self.camera_bg, bg, *blend, instances, vp);
+                            let camera = match fx.runs[fi].filter {
+                                TexFilter::Aniso4Trilinear => &self.cloud_bg,
+                                _ => &self.camera_bg,
+                            };
+                            fx.clouds.draw(&mut pass, camera, bg, *blend, instances, vp);
                             tally(&self.census, |c| {
                                 c.fx += 1;
                                 c.pipelines += 1;
@@ -1117,7 +1114,6 @@ impl Renderer {
                     drop(pass);
                     self.screen_blend
                         .capture(&mut encoder, self.gamma.scene_view());
-                    frame_write!(self, "screen capture", self.target_bytes(4));
                     pass = gpu_util::color_pass(
                         &mut encoder,
                         Some("hud pass"),
@@ -1130,43 +1126,39 @@ impl Renderer {
                     self.screen_blend.flash(&self.queue, &mut pass, white, grab);
                     None
                 }
-                (Some(Cod4Screen::Blur { decay_ms }), _) => {
-                    Some((decay_ms, crate::screen_blend::COD2_DESATURATE))
+                (Some(Cod4Screen::Blur(trail)), _) => {
+                    Some((trail, crate::screen_blend::COD2_DESATURATE))
                 }
                 (Some(Cod4Screen::Off), _) => {
                     self.screen_blend.drop_capture();
                     None
                 }
                 // CoD2 draws the capture through `shellshock`
-                (None, Some(decay)) => {
+                (None, Some(trail)) => {
                     let cod2 = self.world.as_ref().is_some_and(|w| w.cod2.is_some());
                     let desaturate = if cod2 {
                         crate::screen_blend::COD2_DESATURATE
                     } else {
                         0.0
                     };
-                    Some((decay, desaturate))
+                    Some((trail, desaturate))
                 }
                 (None, None) => {
                     self.screen_blend.drop_capture();
                     None
                 }
             };
-            if let Some((decay, desaturate)) = blend {
-                let since = self.shock_captured_at.map_or(i32::MAX, |t| {
-                    i32::try_from(t.elapsed().as_millis()).unwrap_or(i32::MAX)
-                });
+            if let Some((trail, desaturate)) = blend {
                 self.screen_blend.blend(
                     &self.queue,
                     &mut pass,
-                    crate::screen_blend::alpha(since, decay),
+                    crate::screen_blend::alpha(self.shock_captured_at, trail),
                     desaturate,
                 );
                 drop(pass);
                 self.screen_blend
                     .capture(&mut encoder, self.gamma.scene_view());
-                frame_write!(self, "screen capture", self.target_bytes(4));
-                self.shock_captured_at = Some(std::time::Instant::now());
+                self.shock_captured_at = Some(trail.now);
                 pass = gpu_util::color_pass(
                     &mut encoder,
                     Some("hud pass"),
@@ -1229,7 +1221,6 @@ impl Renderer {
         }
         if !self.gamma_skipped {
             self.gamma.draw(&mut encoder, &view);
-            frame_write!(self, "gamma pass into the swapchain", self.target_bytes(4));
         }
         if let Some(g) = &mut self.prof_gpu {
             g.stamp(prof_slot, &mut encoder, 8);
@@ -1337,9 +1328,9 @@ impl Renderer {
         }
         camera[32..36].copy_from_slice(&[frame.fwd.x, frame.fwd.y, frame.fwd.z, 0.0]);
         camera[36..52].copy_from_slice(&glam::Mat4::IDENTITY.to_cols_array());
+        camera[52..].copy_from_slice(self.point_lights().as_flattened().as_flattened());
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::cast_slice(&camera));
-        frame_write!(self, "upload camera", CAMERA_BYTES);
         let ssao_on = self.ssao.strength() > 0.0 && self.world.is_some();
         if ssao_on {
             self.ssao.prepare(
@@ -1365,14 +1356,13 @@ impl Renderer {
                 usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
                 mapped_at_creation: false,
             });
-            let bg = self.camera_group(&buf);
+            let bg = self.camera_group(&buf, TexFilter::Common);
             self.moved_cams.push((buf, bg));
         }
         for (pose, (buf, _)) in moved.iter().zip(&self.moved_cams) {
             camera[36..52].copy_from_slice(&pose.to_cols_array());
             self.queue
                 .write_buffer(buf, 0, bytemuck::cast_slice(&camera));
-            frame_write!(self, "upload moved model camera", CAMERA_BYTES);
         }
         // a moved model's lit draws read its pose from its transforms row;
         // only a CoD2/CoD4 world has records
@@ -1411,10 +1401,15 @@ impl Renderer {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
-            crate::camera::fov_y(frame.fov_x, self.aspect()),
+            crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
             self.lod_cvars.1,
         );
+        let models = self.world.as_ref().map(|w| &w.static_lods);
+        self.marks.pool.draw(&frustum, |at| {
+            let lod = models.and_then(|l| l.get(at as usize));
+            lod.is_none_or(|l| l.pick(frame.eye.into(), cod4_lod.0, cod4_lod.1).is_none())
+        });
         self.cod4_lod = cod4_lod;
         self.sky_drawn = false;
         if let Some(world) = &mut self.world {
@@ -1690,7 +1685,6 @@ impl Renderer {
                         0,
                         bytemuck::cast_slice(&world.dlight_indices),
                     );
-                    frame_write!(self, "upload dlight indices", bytes);
                 }
             }
             world.stage_draws_last = world
@@ -1706,11 +1700,6 @@ impl Renderer {
                     &world.index_buf,
                     from as u64 * 4,
                     bytemuck::cast_slice(&world.gathered[from..]),
-                );
-                frame_write!(
-                    self,
-                    "upload gathered world indices",
-                    (world.gathered.len() - from) * 4
                 );
             }
             world.prop_lod = prop_lod;
@@ -1820,7 +1809,7 @@ impl Renderer {
         // Instance i is row i of the instances table.
         if !self.dynamic.instances.is_empty() {
             // the spans that changed since the last write
-            let lights = self.write_entity_lights();
+            self.write_entity_lights();
             let instances = &mut self.tables.instances;
             instances.truncate(0);
             for (_, r) in &self.dynamic.instances {
@@ -1828,11 +1817,8 @@ impl Renderer {
             }
             instances.reserve_rows(&self.device);
             let d = &mut self.dynamic;
-            #[cfg_attr(not(test), expect(unused_variables))]
-            let bytes = lights
-                + instances.flush(&self.queue)
-                + d.bone_written.write(&self.queue, &d.bone_buf, &d.bone_mats);
-            frame_write!(self, "upload entity lights, instances and bones", bytes);
+            instances.flush(&self.queue);
+            d.bone_written.write(&self.queue, &d.bone_buf, &d.bone_mats);
         }
     }
 
@@ -1859,6 +1845,22 @@ impl Renderer {
         self.tables.stages.reserve_rows(&self.device);
     }
 
+    /// The frame's CoD2 point lights; none in another game.
+    fn point_lights(&self) -> crate::cod2_light::PointLights {
+        let level = &self.level;
+        match self.dynamic.cod2_light {
+            Some(_) => {
+                crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights)
+            }
+            None => Default::default(),
+        }
+    }
+
+    /// Whether a CoD2 point light shines, so [`Self::encode_world_points`] draws.
+    fn points_lit(&self) -> bool {
+        self.point_lights()[0][0][3] > 0.0
+    }
+
     /// Empties the frame's draw args and grows them to this frame's bound, as
     /// [`Self::reserve_ent_records`] does.
     fn reserve_frame_draws(&mut self, ent_draws: &[EntDraw], casters: &FrameCasters) {
@@ -1876,9 +1878,13 @@ impl Renderer {
                 model.skins[e.surf as usize].stages.len() + 1
             })
             .sum();
+        let points = self.points_lit();
         let draws = self.frame_draws.get_mut();
         draws.begin();
-        draws.reserve(&self.device, (2 * world + ents + casters.draws()) as u32);
+        // the prepass, the scene pass, the point lights
+        let world_passes = 2 + usize::from(points);
+        let args = world_passes * world + ents + casters.draws();
+        draws.reserve(&self.device, args as u32);
     }
 
     /// The view model's uniforms, lights and bones; returns whether it
@@ -1909,7 +1915,14 @@ impl Renderer {
                             .write_view_block(&self.queue, &texels);
                         set
                     }
-                    (Some(c2), _) => c2.entity_set(draw.light_origin, self.identity_light),
+                    (Some(c2), _) => c2.entity_set(
+                        draw.light_origin,
+                        self.identity_light,
+                        &crate::cod2_light::point_lights(
+                            &self.level.entity_scene_lights,
+                            &self.level.scene_lights,
+                        ),
+                    ),
                     (None, Some(l)) => {
                         let scene = model_scene_lights(
                             &self.level.scene_lights,
@@ -1921,7 +1934,7 @@ impl Renderer {
                     }
                     (None, None) => GpuLightSet::default(),
                 };
-                let uniform = vm_uniform(draw.transform, draw.fov_x, self.aspect());
+                let uniform = vm_uniform(draw.transform, draw.fov_x, frame.aspect);
                 self.queue.write_buffer(
                     &self.vm_pass.uniform_buf,
                     0,
@@ -1975,7 +1988,6 @@ impl Renderer {
                         .collect();
                     let buf = &model.bones.as_ref().expect("view model bones").buf;
                     self.queue.write_buffer(buf, 0, bytemuck::cast_slice(&cols));
-                    frame_write!(self, "upload view model bones", cols.len() * 64);
                 }
                 true
             }
@@ -1993,7 +2005,7 @@ impl Renderer {
         let frustum = vcod_common::vis::Frustum::from_view_proj(frame.view_proj);
         let d = &mut self.dynamic;
         let seen: Vec<bool> = (0..d.instances.len())
-            .map(|k| !self.draw_joins || instance_seen(d, k, &frustum))
+            .map(|k| instance_seen(d, k, &frustum))
             .collect();
         // a model shader registered since reorders the kept sort
         if d.ent_sorted_epoch != d.materials.order_epoch() {
@@ -2100,9 +2112,6 @@ impl Renderer {
         prof_slot: Option<usize>,
     ) -> (bool, bool) {
         let shadow_on = self.encode_shadow_maps(encoder, frame, (camera, moved), &casters.vc);
-        if shadow_on {
-            frame_write!(self, "vc_shadows maps (not sized)", 0);
-        }
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, encoder, 1);
         }
@@ -2132,7 +2141,7 @@ impl Renderer {
         // The sky draws first, ignores depth and writes none. CoD keeps it
         // under linear fog, unlike RTCW's drawsky=false.
         if let (Some(world), Some(sky)) = (&self.world, &self.level.sky) {
-            if let Some(farbox) = &sky.farbox {
+            if let Some(farbox) = sky.farbox.as_ref().filter(|_| !self.fast_sky) {
                 pass.set_pipeline(&farbox.pipeline);
                 pass.set_vertex_buffer(0, farbox.vertex_buf.slice(..));
                 pass.set_index_buffer(farbox.index_buf.slice(..), wgpu::IndexFormat::Uint32);
@@ -2180,11 +2189,11 @@ impl Renderer {
                     c.bind_groups += 1;
                 });
             }
-            if let Some(dome) = &sky.dome {
+            if let Some(dome) = sky.dome.as_ref().filter(|_| !self.fast_sky) {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {
-                    pass.set_pipeline(self.stage_pipeline((ds.variant, ds.two_sided, None, false)));
+                    pass.set_pipeline(self.stage_pipeline((ds.state, false)));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,
@@ -2231,7 +2240,6 @@ impl Renderer {
                     floatz: plan.floatz,
                     load: false,
                 },
-                ShaderClock(frame.time),
             );
             if receivers_split {
                 if let Some(g) = gpu_groups {
@@ -2265,19 +2273,10 @@ impl Renderer {
                             floatz: plan.floatz,
                             load: true,
                         },
-                        ShaderClock(frame.time),
                     );
                 }
             }
             crate::frame_prof::count(crate::frame_prof::Count::Prepass, n);
-            frame_write!(
-                self,
-                "depth prepass (depth)",
-                self.target_bytes(4 * self.samples)
-            );
-            if plan.floatz {
-                frame_write!(self, "depth prepass floatZ (R32F)", self.target_bytes(4));
-            }
             crate::frame_prof::count(
                 crate::frame_prof::Count::Feathered,
                 usize::from(!plan.ent_prepass),
@@ -2328,38 +2327,10 @@ impl Renderer {
                 &self.depth_view,
                 &c,
             );
-            // the copy, five quarter steps and the composite
-            frame_write!(
-                self,
-                "r_dof (copy, 5 quarter passes, composite)",
-                2 * self.target_bytes(self.world_bpp())
-                    + 5 * self.target_bytes(self.world_bpp()) / 16
-            );
         }
         if plan.shafts {
             group(encoder, Group::Shafts);
             self.shafts.encode(encoder, world);
-            frame_write!(self, "vc_sunShafts (not sized)", 0);
-        }
-        #[cfg(test)]
-        {
-            if let Some(g) = &plan.glow {
-                let steps: usize = 1 + g.chains.iter().map(Vec::len).sum::<usize>();
-                frame_write!(
-                    self,
-                    format!("glow ({steps} quarter passes, {} applies)", g.applies.len()),
-                    steps as u64 * self.target_bytes(4) / 16
-                        + g.applies.len() as u64 * self.target_bytes(self.world_bpp())
-                );
-            }
-            if let Some(b) = &plan.world_blur {
-                frame_write!(
-                    self,
-                    "blurWorld",
-                    b.chain.len() as u64 * self.target_bytes(4) / 16
-                        + self.target_bytes(self.world_bpp())
-                );
-            }
         }
         group(encoder, Group::Glow);
         self.cod2_glow.encode(
@@ -2383,7 +2354,6 @@ impl Renderer {
                 plan.hdr,
             );
             self.bloom.blur(encoder);
-            frame_write!(self, "vc_bloom (not sized)", 0);
         }
         if plan.post {
             if plan.bloom {
@@ -2422,19 +2392,6 @@ impl Renderer {
                 )
             };
             self.post.draw(&mut pass);
-            if plan.gamma_direct {
-                frame_write!(
-                    self,
-                    "post pass into the swapchain, then the 2D",
-                    self.target_bytes(4)
-                );
-            } else {
-                frame_write!(
-                    self,
-                    "post pass into the gamma scene, then the 2D",
-                    self.target_bytes(4)
-                );
-            }
         } else {
             pass = gpu_util::color_pass(
                 encoder,
@@ -2442,36 +2399,10 @@ impl Renderer {
                 self.gamma.scene_view(),
                 wgpu::LoadOp::Load,
             );
-            frame_write!(self, "2D pass (gamma scene)", self.target_bytes(4));
             if plan.bloom {
                 self.bloom.composite(&mut pass);
             }
         }
         pass
-    }
-}
-
-/// The bytes `frame_write!` logs.
-#[cfg(test)]
-impl Renderer {
-    /// A full-screen target's bytes at `bpp` a texel.
-    fn target_bytes(&self, bpp: u32) -> u64 {
-        u64::from(self.config.width) * u64::from(self.config.height) * u64::from(bpp)
-    }
-
-    /// A texel of the world's colour target.
-    fn world_bpp(&self) -> u32 {
-        self.world_format.block_copy_size(None).unwrap_or(4)
-    }
-
-    /// A scene pass's colour and depth (each sample), and its resolve.
-    fn scene_pass_bytes(&self, last: bool) -> u64 {
-        let s = self.samples;
-        self.target_bytes((self.world_bpp() + 4) * s)
-            + if last && s > 1 {
-                self.target_bytes(self.world_bpp())
-            } else {
-                0
-            }
     }
 }

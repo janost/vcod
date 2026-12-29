@@ -8,23 +8,20 @@ use crate::asset_source::AssetSource;
 use crate::pmove::weapon::NUM_AMMO;
 use crate::weapon::WeaponDef;
 
-/// The classnames `bg_itemlist` (`game.mp.i386.so` `.data` 0x7b9d8) carries compiled in, with their
-/// world models. Indices 1-64 are `emptyitem_"wNN"` placeholders: a weapon's index comes from
-/// configstring 7 and its models from the weapon file.
-pub const STATIC_ITEMS: &[(usize, &str, &str)] = &[
+/// The item classnames compiled into the game module, after the weapon rows (0x7b9d8), with
+/// their models.
+pub const STATIC_ITEMS: &[(&str, &str)] = &[
     (
-        65,
         "item_ammo_stielhandgranate_open",
         "xmodel/ammo_stielhandgranate1",
     ),
     (
-        66,
         "item_ammo_stielhandgranate_closed",
         "xmodel/ammo_stielhandgranate2",
     ),
-    (67, "item_health_small", "xmodel/health_small"),
-    (68, "item_health", "xmodel/health_medium"),
-    (69, "item_health_large", "xmodel/health_large"),
+    ("item_health_small", "xmodel/health_small"),
+    ("item_health", "xmodel/health_medium"),
+    ("item_health_large", "xmodel/health_large"),
 ];
 
 /// The compiled-in row at item `index` on protocol `p`: `STATIC_ITEMS`
@@ -35,7 +32,7 @@ pub fn static_item(
     index: usize,
 ) -> Option<(&'static str, &'static str)> {
     let row = index.checked_sub(p.max_weapons + 1)?;
-    STATIC_ITEMS.get(row).map(|&(_, name, model)| (name, model))
+    STATIC_ITEMS.get(row).copied()
 }
 
 /// Index 0 `None`, then one entry per space-separated configstring 7 name in
@@ -190,6 +187,12 @@ mod tests {
         assert_eq!(clip("colt_mp"), 3);
         assert_eq!(clip("fraggrenade_mp"), 6);
         assert_eq!(clip("m1carbine_mp"), 10);
+        // Both files name `BAR`: one name, one ammo index.
+        let ammo = |name: &str| {
+            let i = names.iter().position(|n| *n == name).unwrap() + 1;
+            defs[i].as_ref().unwrap().ammo_index
+        };
+        assert_eq!(ammo("bar_mp"), ammo("bar_slow_mp"));
         // The select-fire pairs link both ways; a weapon with none reads 0.
         let alt = |name: &str| {
             let i = names.iter().position(|n| *n == name).unwrap() + 1;

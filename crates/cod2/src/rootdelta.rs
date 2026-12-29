@@ -43,7 +43,7 @@ pub fn step_time(t: f32, dtime: f32, rate: f32, frequency: f32, looping: bool) -
 /// (0x80bd0a6, 0x80bd876/0x80bda1c): with every frame keyed the frame
 /// itself, else a search of the frame list.
 fn key_at(frames: &[u16], numframes: u32, t: f32) -> (usize, f32) {
-    let pos = (f64::from(t) * f64::from(numframes as f32)) as f32;
+    let pos = t * numframes as f32;
     let frame = pos as i32;
     if frames.len() as u32 > numframes {
         return (frame as usize, pos - frame as f32);
@@ -188,9 +188,6 @@ mod tests {
                 }
             }
         }
-        let h = out.into_iter().fold(0xcbf2_9ce4_8422_2325u64, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        });
-        assert_eq!(h, 2323033017023889879);
+        assert_eq!(vcod_common::testing::fnv(out), 2323033017023889879);
     }
 }

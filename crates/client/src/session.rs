@@ -226,7 +226,7 @@ impl Session {
         &mut self,
         cx: &mut ClientFrame,
         events: &[Event2],
-        cam: &FlyCamera,
+        cam: &mut FlyCamera,
     ) -> Option<play::cod2_view::ViewOut> {
         match self {
             Session::Cod2(c) => c.view(cx, events, cam),
@@ -267,15 +267,29 @@ impl Session {
         }
     }
 
+    /// CoD4's sprites in the scene, under its effects. CoD2's are on the 2D layer.
+    pub(crate) fn scene_sprites(
+        &self,
+        view_proj: glam::Mat4,
+        angles: (f32, f32, f32),
+        size: (f32, f32),
+    ) -> Vec<crate::fx::sim::FxQuad> {
+        match self {
+            Session::Cod4(c) => c.scene_sprites(view_proj, angles, size),
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => Vec::new(),
+        }
+    }
+
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<hud::HudQuad>,
         view_proj: glam::Mat4,
         angles: (f32, f32, f32),
         size: (f32, f32),
+        shell: &Shell,
     ) {
         match self {
-            Session::Cod4(c) => c.world_hud(quads, view_proj, angles, size),
+            Session::Cod4(c) => c.world_hud(quads, view_proj, angles, size, shell),
             Session::Cod2(c) => c.world_hud(quads, view_proj, angles, size),
             Session::Cod1 | Session::Cod4Menu(_) => {}
         }

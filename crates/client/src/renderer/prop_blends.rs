@@ -42,7 +42,7 @@ fn stock_model_blends_take_their_pipelines() {
         };
         let file = MaterialFile::parse(&fs.read(&format!("materials/{name}")).unwrap()).unwrap();
         let set = file.technique_set.clone();
-        let (variant, _, _) = stage_draw_facts(m, 0).unwrap();
+        let variant = stage_draw_facts(m, 0).unwrap().variant;
         let (_, _, depth_write) = stage_variant_state(variant);
         let own = cod2_model_colour(m);
         let st = &m.stages[0];
@@ -112,7 +112,6 @@ fn toujane_crate_labels_keep_the_model_colours() {
         vert_lit: props.vert_lit.clone(),
         vert_lit_normal: props.vert_lit_normal.clone(),
         vert_colour: vec![[255; 4]; props.verts.len()],
-        vert_ambient: props.vert_ambient.clone(),
         vert_smodel: props.vert_smodel.clone(),
         vert_tangent: props.vert_tangent.clone(),
         indices: Vec::new(),
@@ -203,6 +202,9 @@ fn stock_model_sets_take_their_light() {
                 0.0,
             ));
             assert_eq!(e.0, mat.model_light, "{name}");
+            if mat.model_light == ModelLight::Ambient {
+                assert!(cod2_smodel(mat), "{name} is lit per pixel");
+            }
             e.1.insert(name);
             e.2 += s.verts.len();
             e.3 += s.verts.iter().map(|v| f64::from(v.color[0])).sum::<f64>();

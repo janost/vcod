@@ -402,7 +402,13 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
 - `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
-  hands, sights, scope, prone, low health. The whole HUD is compared. CoD4 has none yet.
+  hands, sights, scope, prone, low health. The whole HUD is compared.
+- CoD4's `fp` compares the 25th picture of a `cl_avidemo 20` run, not a held first
+  frame: a held one has the gun on its way to rest and retail's `Connection
+  Interrupted`. vcod's picture `n - 2` has the moment of retail's `n`, for its
+  effects picture `n`. The effects are off, the HUD is on. Two runs of retail
+  differ in 0.2% of blocks, but the red of `crash_prone_hurt` pulses: 12% and 32%
+  off in two runs.
 - UO's client picks `r_picmip 1` on its first start under Wine and draws near
   textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
@@ -418,6 +424,12 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - On CoD2 and CoD4 every edge differs by a thin line: vcod's picture lies about
   half a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
+- CoD4 writes a picture a frame under `cl_avidemo` too, and they are not black, so
+  its scenes (`shots/scenes/`) play whole: `DEMOS=<demo> SECS=240
+  tools/cod4_wine/run.sh +set r_mode 800x600 +set r_gamma 1 +set r_aaSamples 1 +set
+  cl_avidemo 20 +set nextdemo quit +demo <name>` leaves them in
+  `<COD4_WINE_DIR>/root/mods/vcodprobe/screenshots/`. Two runs at once need a
+  `COD4_WINE_DIR` each.
 - What a frozen first frame cannot show: anything that fades or moves with
   the time (the sun's flare, effects, sounds). For effects play a whole
   demo, such as `shots/fp/street_scene`, with `+set cl_avidemo 20` in both
@@ -456,8 +468,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 
 ## The probe client
 
-`vcod --net-probe <ip:port>` is a headless client that joins, prints a
-per-second snapshot summary, and dumps captures to `tmp/`. Each scripted mode
+`vcod --net-probe <ip:port>` is a headless client that joins and prints a
+per-second snapshot summary. Each scripted mode
 (`--save-*`, `--probe-*`) is documented on its flag in
 `crates/client/src/probe.rs`, `ProbeArgs` (`vcod --help`, under "Probe flags"): what it does, which fixture it
 writes, which gsc probe it pairs with. The fixture paths are fixed at build
@@ -470,10 +482,10 @@ version, so a vcod-server gets it too), most `sv_maxclients 8, sv_pure 0`
 lines, and the slope recipes' `<probe>`, `<script>` and `<type>`. Correct
 them by hand before committing a fixture. `--net-probe --game cod2` and
 `--game cod4` probe those servers through `play::cod2` and `play::cod4`.
-Every probe flag needs `--net-probe` (clap rejects it alone), and a CoD2 or
-CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
-`--probe-weapon` and `--probe-secs`, CoD4 `--probe-team` and `--probe-secs`
-(plus `--team` and `--class`).
+Every probe flag needs `--net-probe` (clap rejects it alone), and a run takes
+one mode (clap rejects two). A CoD2 or CoD4 probe refuses a flag it does not
+read: CoD2 reads `--probe-team`, `--probe-weapon` and `--probe-secs`, CoD4
+`--probe-team` and `--probe-secs` (plus `--team` and `--class`).
 
 - Both servers treat loopback and private addresses as LAN and skip rate
   pacing for them. `tools/offlan_capture.sh retail|ours <dir>` runs a server
@@ -489,6 +501,8 @@ CoD4 probe refuses one it does not read: CoD2 reads `--probe-team`,
     (`VehicleProbe::weapon`);
   - fire is tapped at least `fireTime` apart (`HitProbe::cmd`; stock rifles
     and pistols are semi-automatic);
+  - a new aim goes out a cmd ahead of the press, because the shot leaves along
+    the view of the cmd before it (`HitProbe::cmd`; `cod11-combat.md` 15.1);
   - joining goes through `JoinProbe`, which re-answers the team menu after
     every gamestate and `n`.
 
@@ -513,6 +527,10 @@ evidence by accident; the refused capture is kept under `tmp/` with the
 fixture's file name. Retaking a fixture is `--overwrite-fixture`;
 `--capture-tag` names a second run. A probe that ends on an error still
 sends `disconnect`, so the server does not hold a ghost player.
+
+A run the server drops exits 1 and keeps what it has, under a `# BROKEN` line
+in a text fixture. It replaces no file, even with `--overwrite-fixture`: the
+capture is then in `tmp/`. An interrupted run writes nothing.
 
 A mode leaves the probe once a gate replays its captures. A recipe that names
 such a flag runs at the commit that

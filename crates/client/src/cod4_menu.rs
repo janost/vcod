@@ -9,14 +9,14 @@ use vcod_cod4::scriptmenu::{
     WINDOW_FORECOLORSET, is_text_field,
 };
 
-use crate::cod4_hud::{MenuAssets, line_break, quad, text};
+use crate::cod4_hud::{MenuAssets, line_break, quad};
 use crate::frontend::item_rules::{SLIDER_H, SLIDER_W, THUMB_H, THUMB_W};
 use crate::frontend::paint::cursor_blink_on;
 use crate::hud::HudQuad;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 use crate::hud::font::{self, Font};
 use crate::play::cod4_menus::controls::{SCROLL, UI_MAPPREVIEW, edit_field, list_rows};
-use crate::play::cod4_menus::{OpenMenu, ScriptMenus, placed};
+use crate::play::cod4_menus::{OpenMenu, ScriptMenus};
 use crate::voice_meter::UI_RECORDLEVEL;
 
 /// The cursor's size on the 640x480 grid, drawn full screen
@@ -55,7 +55,7 @@ pub(crate) fn paint(
             continue;
         };
         let top = std::ptr::eq(m, open);
-        if layout.visible.is_empty() || menuexp::truth(&layout.visible, &env) {
+        if layout.shows(&env) {
             for (i, it) in layout.items.iter().enumerate() {
                 if menus.item_visible(it) {
                     let at = Drawn { open: m, i, top };
@@ -251,39 +251,34 @@ impl Paint<'_> {
         if s.is_empty() {
             return None;
         }
-        let (f, px, th) = self.font();
-        let tw = font::measure(f, s, px);
+        let (_, _, th) = self.font();
+        let tw = self.width(s);
         let [x, y] = text_rect(self.it, self.rect, tw, th, extra);
         let (s, p) = self.text_at(s, [x, y], out);
         Some((s, p, x + tw))
     }
 
     /// `UI_DrawText`, the baseline at grid point `at`; returns the text with its window position.
-    /// Styles 3 and 6 shadow the text; the rest draw it plain.
     fn text_at(&self, s: &str, at: [f32; 2], out: &mut Vec<HudQuad>) -> (String, [f32; 2]) {
-        self.styled_at(s, at, matches!(self.it.text_style, 3 | 6), out)
+        self.styled_at(s, at, self.it.text_style, out)
     }
 
     fn styled_at(
         &self,
         s: &str,
         [x, y]: [f32; 2],
-        shadow: bool,
+        style: i32,
         out: &mut Vec<HudQuad>,
     ) -> (String, [f32; 2]) {
-        let (f, px, th) = self.font();
+        let (f, px, _) = self.font();
         let sp = self.sp;
-        let tw = font::measure(f, s, px);
-        let (rx, _) = sp.axis(0, x, tw, self.align[0]);
-        let (ry, _) = sp.axis(1, y - th, th, self.align[1]);
-        let from = out.len();
-        text(f, s, rx, ry, px * sp.virtual_to_real[1], self.colour, out);
-        // The layout pushes a shadow, then its glyph, per character.
-        if !shadow {
-            let glyphs: Vec<HudQuad> = out.drain(from..).skip(1).step_by(2).collect();
-            out.extend(glyphs);
-        }
-        (s.to_string(), [rx, ry + th * sp.virtual_to_real[1]])
+        let (rx, _) = sp.axis(0, x, 0.0, self.align[0]);
+        let (ry, _) = sp.axis(1, y, 0.0, self.align[1]);
+        let scale = px * sp.virtual_to_real[1];
+        let style = font::TextStyle::cod4(style, self.colour[3], true);
+        let at = [rx, ry - f.ascent(scale)];
+        font::layout(f, s, at, scale, None, self.colour, style, 1.0, out);
+        (s.to_string(), [rx, ry])
     }
 
     /// `Item_Text_AutoWrapped_Paint` (0x551da0, cod4-hud.md 12.4): each line is aligned on its own,
@@ -311,8 +306,8 @@ impl Paint<'_> {
     }
 
     fn width(&self, s: &str) -> f32 {
-        let (f, px, _) = self.font();
-        font::measure(f, s, px)
+        let (f, _, _) = self.font();
+        crate::cod4_hud::text_width(f, s, self.it.text_scale)
     }
 }
 
@@ -405,7 +400,7 @@ fn text_field(
         let head: String = value.chars().take(at).collect();
         // Unshadowed whatever the style (0x613980).
         let x = right + gap + p.width(&head);
-        p.styled_at(&glyph.to_string(), [x, y], false, out);
+        p.styled_at(&glyph.to_string(), [x, y], 0, out);
     }
     drawn
 }
@@ -544,9 +539,14 @@ fn list_box(
     } else {
         lb.columns.clone()
     };
-    let f = a.fonts.pick(it.font, it.text_scale, sp);
-    let px = it.text_scale / f.unit_scale();
-    let th = (48.0 * it.text_scale) as i32 as f32;
+    let paint = Paint {
+        a,
+        it,
+        rect,
+        align,
+        colour: it.fore_color,
+        sp,
+    };
     for row in (start..count).take(list_rows(lb, rect[3])) {
         if row == picked {
             let [hx, hy, hw, hh] = placed(sp, ([x + 2.0, y + 2.0, rect[2] - 20.0, eh], align));
@@ -579,7 +579,7 @@ fn list_box(
             if t.is_empty() {
                 continue;
             }
-            let tw = font::measure(f, &t, px);
+            let tw = paint.width(&t);
             let w = col[1] as f32;
             let adj = match col[3] {
                 1 => (0.5 * (w - tw)).max(0.0),
@@ -588,23 +588,7 @@ fn list_box(
             };
             let tx = x + col[0] as f32 + adj + it.text_offset[0];
             let base = y + eh + it.text_offset[1];
-            let (rx, _) = sp.axis(0, tx, tw, align[0]);
-            let (ry, _) = sp.axis(1, base - th, th, align[1]);
-            let from = out.len();
-            text(
-                f,
-                &t,
-                rx,
-                ry,
-                px * sp.virtual_to_real[1],
-                it.fore_color,
-                out,
-            );
-            if !matches!(it.text_style, 3 | 6) {
-                let glyphs: Vec<HudQuad> = out.drain(from..).skip(1).step_by(2).collect();
-                out.extend(glyphs);
-            }
-            texts.push((t, [rx, ry + th * sp.virtual_to_real[1]]));
+            texts.push(paint.text_at(&t, [tx, base], out));
         }
         y += eh;
     }
@@ -822,7 +806,7 @@ mod tests {
             let f = a
                 .fonts
                 .pick(1, scale, &ScreenPlacement::new(size.0, size.1));
-            font::measure(f, t, scale / f.unit_scale())
+            font::measure(f, t, scale / f.unit_scale()).trunc()
         };
         // Right-aligned 10 in from x 220 (-100 centred), baselines on
         // (22 + 19) / 2 into each row, 19 the 0.4 scale's line height.
@@ -925,7 +909,7 @@ mod tests {
     }
 
     /// cod4-hud.md 23: the three aliases are in a zone a game loads its sounds from
-    /// (`cod4_fly::SOUND_ZONES`).
+    /// (`cod4_fly::sound_zones`).
     #[test]
     fn cod4_in_game_menus_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {
@@ -1117,7 +1101,7 @@ mod tests {
         m.team = 2;
         m.gametype = "war".into();
         m.mirror.insert("ui_allowvote".into(), "1".into());
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         m.host = crate::play::cod4_menus::Host::from_shell(&shell, Vec::new());
         m.host.players = vec![(0, "^9walker".into()), (3, "probe".into())];
@@ -1199,7 +1183,7 @@ mod tests {
         assert_eq!(value_of(&m, &a, "Look Up"), "Page Up or Home");
         // A third key unbinds the two first.
         click(&mut m, &a, &gs, "Look Up");
-        m.bind_key("MOUSE3");
+        m.button("MOUSE3", SIZE, &gs);
         assert_eq!(
             m.take_console(),
             ["unbind PGUP", "unbind HOME", "bind MOUSE3 \"+lookup\""]
@@ -1212,7 +1196,7 @@ mod tests {
         assert_eq!(m.take_console(), ["unbind MOUSE3"]);
         assert_eq!(value_of(&m, &a, "Look Up"), "Unbound");
         // The console runs the lines as `lib.rs` does; the config keeps them.
-        let mut shell = crate::console::shell::Shell::new();
+        let mut shell = crate::console::shell::Shell::cod4();
         shell.execute("bind PGUP \"+lookup\"");
         assert_eq!(shell.keys_bound_to("+lookup"), ["PGUP"]);
     }
@@ -1371,7 +1355,6 @@ mod tests {
     /// `Item_ListBox_HandleKey` (cod4-hud.md 12.6): a double click runs `uiScript mutePlayer`.
     #[test]
     fn cod4_list_box_scrolls_drags_and_double_clicks() {
-        use crate::play::cod4_menus::placed;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
@@ -1435,11 +1418,11 @@ mod tests {
             assert_eq!(m.list_state(i), want, "{k:?}");
         }
         assert_eq!(m.open().unwrap().focus, Some(i));
-        m.key(MenuKey::Next, &gs, &mut Vec::new());
+        m.key(MenuKey::of(KeyCode::Tab).unwrap(), &gs, &mut Vec::new());
         assert_ne!(m.open().unwrap().focus, Some(i), "Tab leaves the list");
-        m.wheel(true);
+        m.button("MWHEELUP", SIZE, &gs);
         assert_eq!(m.list_state(i).0, bar.max - 1, "the list under the cursor");
-        m.wheel(false);
+        m.button("MWHEELDOWN", SIZE, &gs);
         assert!(texts(&m, &a).iter().any(|t| t.0 == "p39"));
         // A double click mutes the row.
         let last = "p39";

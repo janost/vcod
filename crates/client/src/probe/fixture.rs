@@ -6,28 +6,27 @@ use super::join::SPAWN_SETTLE;
 use super::*;
 use vcod_common::net::msg::PsField;
 
-/// `save_snapshots` writes snapshots.bin only and sends the gamestate to tmp/,
-/// so the pinned gamestate stays. A `--capture-tag` names a pair beside them,
-/// both written.
+/// How the run's captures are written.
+pub(super) struct Save<'a> {
+    /// `--capture-tag`.
+    pub(super) tag: Option<&'a str>,
+    /// `--overwrite-fixture`.
+    pub(super) overwrite: bool,
+    /// Why the server's drop cut the run short: such a capture says so and
+    /// replaces no fixture, whatever `overwrite` says.
+    pub(super) dropped: Option<String>,
+    /// Where a capture goes that must not replace a fixture.
+    pub(super) keep: &'a std::path::Path,
+}
+
+/// Disconnects and writes the binary pair, if the run captured one.
+/// `save_snapshots` alone replaces snapshots.bin only and sends the gamestate
+/// to tmp/; a `--capture-tag` names a pair of its own.
 pub(super) fn finish_probe(
     client: &mut NetClient<UdpTransport>,
     save_fixture: bool,
-    save_snapshots: bool,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
-    let tagged = |path: &str| match (tag, path.strip_suffix(".bin")) {
-        (Some(t), Some(stem)) if save_fixture || save_snapshots => {
-            format!("{stem}{}.bin", tag_suffix(Some(t)))
-        }
-        _ => path.to_string(),
-    };
-    let save_fixture = save_fixture || (tag.is_some() && save_snapshots);
-    // The scratch copies under `tmp/` are rewritten freely; a fixture is not.
-    let write = |path: &str, data: &[u8]| {
-        let scratch = path == SCRATCH_PATH || path == SNAP_SCRATCH_PATH;
-        write_capture(path, data, overwrite || scratch)
-    };
     client.disconnect();
     let Some(cap): Option<SnapshotCapture> = client.take_capture() else {
         return Ok(());
@@ -38,34 +37,34 @@ pub(super) fn finish_probe(
         cap.times.first(),
         cap.times.last()
     );
+    let tagged = |path: &str| match path.strip_suffix(".bin") {
+        Some(stem) => format!("{stem}{}.bin", tag_suffix(save.tag)),
+        None => path.to_string(),
+    };
+    let mut gamestate = Ok(());
     if let Some(gs_bytes) = client.captured_gamestate() {
-        let path = if save_fixture {
-            tagged(&FIXTURE_PATH)
+        // A refused gamestate must not cost the snapshots.
+        gamestate = if save_fixture || save.tag.is_some() {
+            write_capture(&tagged(&FIXTURE_PATH), gs_bytes, save)
         } else {
-            SCRATCH_PATH.to_string()
-        };
-        write(&path, gs_bytes)?;
-        println!("gamestate: {} bytes -> {path}", gs_bytes.len());
+            std::fs::create_dir_all("tmp")
+                .and_then(|()| std::fs::write(SCRATCH_PATH, gs_bytes))
+                .map(|()| SCRATCH_PATH.to_string())
+                .map_err(Into::into)
+        }
+        .map(|path| println!("gamestate: {} bytes -> {path}", gs_bytes.len()));
     }
     if cap.count == 0 {
         println!("no snapshots captured");
-        return Ok(());
+        return gamestate;
     }
-    let path = if save_fixture || save_snapshots {
-        tagged(&SNAP_FIXTURE_PATH)
-    } else {
-        SNAP_SCRATCH_PATH.to_string()
-    };
-    write(&path, &cap.triples)?;
+    let path = write_capture(&tagged(&SNAP_FIXTURE_PATH), &cap.triples, save)?;
     println!(
         "snapshots: {} message(s), {} bytes -> {path}",
         cap.count,
         cap.triples.len()
     );
-    if !save_fixture && !save_snapshots {
-        println!("(pass --save-snapshots to replace the committed snapshot fixture)");
-    }
-    Ok(())
+    gamestate
 }
 
 /// Directory `crates/server/tests/configstrings_ab.rs` reads its fixtures
@@ -77,16 +76,18 @@ static CONFIGSTRINGS_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
 /// itself.
 pub(super) fn write_configstrings_fixture(
     configstrings: &[String],
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let key = |k: &str| serverinfo_key(configstrings, k);
     let (out, written) = configstrings_text(configstrings);
     let path = write_fixture_file(
         &CONFIGSTRINGS_FIXTURE_DIR,
-        &tagged_name(&format!("{}-{}", key("mapname"), key("g_gametype")), tag),
+        &tagged_name(
+            &format!("{}-{}", key("mapname"), key("g_gametype")),
+            save.tag,
+        ),
         &out,
-        overwrite,
+        save,
     )?;
     println!("configstrings: {written} non-empty slots -> {path}");
     Ok(())
@@ -100,23 +101,16 @@ fn configstrings_text(configstrings: &[String]) -> (String, usize) {
     let max_clients = key("sv_maxclients");
     let pure = key("sv_pure");
 
-    // Values are raw: a configstring cannot contain a newline, so the
-    // `<index> <value>` line format needs no escaping.
-    let mut out = String::new();
-    out.push_str(&format!(
-        "# Retail CoD {} dedicated server configstring table at gamestate.\n",
+    let mut out = format!(
+        "# Retail CoD {} dedicated server configstring table at gamestate.\n\
+         # map {map}, g_gametype {gametype}, sv_maxclients {max_clients}, sv_pure {pure}, dedicated 1;\n\
+         # cs 0 below holds the rest of the serverinfo cvars.\n\
+         # Captured with tools/run_server.sh and --net-probe at debug level.\n\
+         # One '<index> <value>' line per non-empty slot, ascending. Values are raw;\n\
+         # a configstring cannot contain a newline, so no escaping is needed.\n\
+         # 0 (serverinfo) and 1 (systeminfo) are recorded for provenance and excluded\n\
+         # from the diff: they carry pak checksums and server config, not script output.\n",
         retail_build()
-    ));
-    out.push_str(&format!(
-        "# map {map}, g_gametype {gametype}, sv_maxclients {max_clients}, sv_pure {pure}, dedicated 1;\n\
-         # cs 0 below holds the rest of the serverinfo cvars.\n"
-    ));
-    out.push_str("# Captured with tools/run_server.sh and --net-probe at debug level.\n");
-    out.push_str("# One '<index> <value>' line per non-empty slot, ascending. Values are raw;\n");
-    out.push_str("# a configstring cannot contain a newline, so no escaping is needed.\n");
-    out.push_str("# 0 (serverinfo) and 1 (systeminfo) are recorded for provenance and excluded\n");
-    out.push_str(
-        "# from the diff: they carry pak checksums and server config, not script output.\n",
     );
     let mut written = 0;
     for (i, cs) in configstrings.iter().enumerate() {
@@ -132,17 +126,19 @@ fn configstrings_text(configstrings: &[String]) -> (String, usize) {
 pub(super) static PLAYERSTATE_FIXTURE_DIR: vcod_common::manifest::ManifestPath =
     vcod_common::manifest_const!("/../server/tests/fixtures/playerstate");
 
-/// Writes a text fixture as `dir/name`, refused when `name` leaves `dir`.
-/// Returns the path for the mode's summary line.
-pub(crate) fn write_fixture_file(
+/// Writes a text fixture as `dir/name`, refused when `name` leaves `dir`. A
+/// dropped run's opens with why. Returns the path for the mode's summary line.
+pub(super) fn write_fixture_file(
     dir: &str,
     name: &str,
     body: &str,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<String> {
     let path = fixture_path(dir, name)?;
-    write_capture(&path, body, overwrite)?;
-    Ok(path)
+    match &save.dropped {
+        Some(why) => write_capture(&path, format!("# BROKEN {why}\n{body}"), save),
+        None => write_capture(&path, body, save),
+    }
 }
 
 /// `<stem>[-<tag>].txt`, the name every text fixture takes.
@@ -156,36 +152,27 @@ pub(super) fn serverinfo_key<'a>(configstrings: &'a [String], key: &str) -> &'a 
     net::info_value_for_key(serverinfo, key).unwrap_or("?")
 }
 
-/// Refuses to land on a file that is there without `--overwrite-fixture`, as
-/// the directories hold retail's evidence and a tag can spell a fixture's name.
-/// A refused capture is kept under `tmp/`.
-pub(super) fn write_capture(
-    path: &str,
-    out: impl AsRef<[u8]>,
-    overwrite: bool,
-) -> anyhow::Result<()> {
-    write_capture_in(path, out.as_ref(), overwrite, std::path::Path::new("tmp"))
-}
-
-fn write_capture_in(
-    path: &str,
-    out: &[u8],
-    overwrite: bool,
-    keep: &std::path::Path,
-) -> anyhow::Result<()> {
+/// Refuses to land on a file that is there without `--overwrite-fixture`: the
+/// directories hold retail's evidence. A refused capture is kept, and so is a
+/// dropped run's, which is no refusal. Returns where the capture is.
+fn write_capture(path: &str, out: impl AsRef<[u8]>, save: &Save) -> anyhow::Result<String> {
     let p = std::path::Path::new(path);
-    if overwrite || !p.exists() {
+    if !p.exists() || (save.overwrite && save.dropped.is_none()) {
         if let Some(dir) = p.parent() {
             std::fs::create_dir_all(dir)?;
         }
         std::fs::write(p, out)?;
-        return Ok(());
+        return Ok(path.to_string());
     }
-    let kept = refused_copy(path, keep);
+    let kept = refused_copy(path, save.keep);
     let saved = kept
         .parent()
         .map_or(Ok(()), std::fs::create_dir_all)
         .and_then(|()| std::fs::write(&kept, out));
+    if save.dropped.is_some() {
+        saved?;
+        return Ok(kept.display().to_string());
+    }
     let kept = match saved {
         Ok(()) => format!("this capture is in {}", kept.display()),
         Err(e) => format!("keeping it in {} failed too: {e}", kept.display()),
@@ -223,11 +210,13 @@ pub(super) fn pairs_str(pairs: &[(usize, i16)]) -> String {
     if pairs.is_empty() {
         return "-".to_string();
     }
-    pairs
-        .iter()
-        .map(|(i, v)| format!("{i}:{v}"))
-        .collect::<Vec<_>>()
-        .join(",")
+    csv(pairs.iter().map(|(i, v)| format!("{i}:{v}")))
+}
+
+/// Comma separated, each as `Display` prints it: a float reads back exactly.
+pub(super) fn csv<T: ToString>(items: impl IntoIterator<Item = T>) -> String {
+    let items: Vec<String> = items.into_iter().map(|i| i.to_string()).collect();
+    items.join(",")
 }
 
 pub(super) fn vec_str(v: [f32; 3]) -> String {
@@ -238,7 +227,7 @@ pub(super) fn vec_str(v: [f32; 3]) -> String {
 /// before it and its extras after.
 pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
     format!(
-        "st={} buttons={} wbuttons={} weapon={} up={} forward={} right={} angles={},{},{}",
+        "st={} buttons={} wbuttons={} weapon={} up={} forward={} right={} angles={}",
         c.server_time,
         c.buttons,
         c.wbuttons,
@@ -246,9 +235,7 @@ pub(crate) fn cmd_fields(c: &net::msg::UserCmd) -> String {
         c.up,
         c.forward,
         c.right,
-        c.angles[0],
-        c.angles[1],
-        c.angles[2]
+        csv(c.angles)
     )
 }
 
@@ -263,13 +250,10 @@ pub(super) fn write_scripted_fixture(
     join: &JoinProbe,
     capture: &net::capture::ScriptedCapture,
     map: &str,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let probe_gt = serverinfo_key(configstrings, "g_gametype");
     let gametype = probe_gt.strip_prefix("probe_").unwrap_or(probe_gt);
-    let mut out = String::new();
-    let build = retail_build();
     // Only a probe named after a stock gametype wraps that gametype's script.
     const STOCK: [&str; 9] = ["dm", "tdm", "sd", "re", "bel", "hq", "ctf", "dom", "bas"];
     let running = if STOCK.contains(&gametype) {
@@ -277,28 +261,29 @@ pub(super) fn write_scripted_fixture(
     } else {
         "the gsc probe".to_string()
     };
-    out.push_str(&format!(
-        "# Retail CoD {build} dedicated server running {running}\n\
-         # client-probes/{probe_gt}.gsc on {map}; this probe joined {}, weapon {}, role {role}.\n",
-        join.team, join.weapon
-    ));
-    out.push_str(
-        "# Three shells, the server first, then the two probes, the order the roles join in:\n\
+    let recipe = match gametype {
+        "re" | "bel" => {
+            "docs/research/cod11-gametypes-re-bel.md sections 7 (re) and 8 (bel) have the teams, roles and times."
+        }
+        _ => "The gsc probe's header has the teams, roles and times.",
+    };
+    let mut out = format!(
+        "# Retail CoD {} dedicated server running {running}\n\
+         # client-probes/{probe_gt}.gsc on {map}; this probe joined {}, weapon {}, role {role}.\n\
+         # Three shells, the server first, then the two probes, the order the roles join in:\n\
          #   COD_LNXDED_HOME=<absolute, no '+'> PORT=<p> SECS=<s> \\\n\
          #       tools/run_probe.sh client-probes/<probe> <map>\n\
          #   cargo run -p vcod -- --net-probe 127.0.0.1:<p> --probe-team <team> \\\n\
-         #       --save-scripted <role> --probe-secs <s>\n",
-    );
-    out.push_str(match gametype {
-        "re" | "bel" => "# docs/research/cod11-gametypes-re-bel.md sections 7 (re) and 8 (bel) have the teams, roles and times.\n",
-        _ => "# The gsc probe's header has the teams, roles and times.\n",
-    });
-    out.push_str(
-        "# One !gamestate per gamestate, one !cmd per serverCommand verbatim, a !sound after\n\
+         #       --save-scripted <role> --probe-secs <s>\n\
+         # {recipe}\n\
+         # One !gamestate per gamestate, one !cmd per serverCommand verbatim, a !sound after\n\
          # each `s` (and UO's announcer `S`) with the alias it names, and one !trace per snapshot whose rendering\n\
          # moved plus one a second (vcod_common::net::capture::trace_body has the format).\n\
          # ms is since the probe started. The probe sends `score` every 2 s, so every `b`\n\
          # here was asked for.\n",
+        retail_build(),
+        join.team,
+        join.weapon
     );
     for l in &capture.lines {
         out.push_str(l);
@@ -306,9 +291,9 @@ pub(super) fn write_scripted_fixture(
     }
     let path = write_fixture_file(
         &GAMETYPES_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}-{role}"), tag),
+        &tagged_name(&format!("{map}-{gametype}-{role}"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!("scripted: {} lines -> {path}", capture.lines.len());
     Ok(())
@@ -320,37 +305,32 @@ pub(super) fn write_playerstate_fixture(
     snap: &net::snapshot::Snapshot,
     configstrings: &[String],
     join: &JoinProbe,
-    tag: Option<&str>,
-    overwrite: bool,
+    save: &Save,
 ) -> anyhow::Result<()> {
     let p = wire();
     let key = |k: &str| serverinfo_key(configstrings, k);
     let map = key("mapname");
     let gametype = key("g_gametype");
 
-    let mut out = String::new();
-    out.push_str(&format!(
-        "# Retail CoD {} dedicated server state after a stock menu join.\n",
-        retail_build()
-    ));
-    out.push_str(&format!(
-        "# map {map}, g_gametype {gametype}, joined {}, weapon {}, dedicated 1,\n",
-        join.team, join.weapon
-    ));
-    out.push_str("# sv_maxclients 8, sv_pure 0, stock scr_* defaults, one client on the server.\n");
-    out.push_str("# Captured with tools/run_server.sh and --net-probe --save-playerstate,\n");
-    out.push_str(&format!(
-        "# {} s after the weapon menu was answered; snapshot #{}, serverTime {}.\n",
+    let mut out = format!(
+        "# Retail CoD {} dedicated server state after a stock menu join.\n\
+         # map {map}, g_gametype {gametype}, joined {}, weapon {}, dedicated 1,\n\
+         # sv_maxclients 8, sv_pure 0, stock scr_* defaults, one client on the server.\n\
+         # Captured with tools/run_server.sh and --net-probe --save-playerstate,\n\
+         # {} s after the weapon menu was answered; snapshot #{}, serverTime {}.\n\
+         # Values are the raw i32 wire words, floats as their bit patterns: the gate\n\
+         # compares bits and a rendered float loses them.\n\
+         # [playerstate] is Protocol::player_fields order; [entity] is the probe's\n\
+         # own client entity in Protocol::entity_fields order, or a comment saying so\n\
+         # when retail sent none; [servercommands] is every serverCommand retail sent\n\
+         # after the gamestate, verbatim and in order.\n",
+        retail_build(),
+        join.team,
+        join.weapon,
         SPAWN_SETTLE.as_secs(),
         snap.message_num,
         snap.server_time
-    ));
-    out.push_str("# Values are the raw i32 wire words, floats as their bit patterns: the gate\n");
-    out.push_str("# compares bits and a rendered float loses them.\n");
-    out.push_str("# [playerstate] is Protocol::player_fields order; [entity] is the probe's\n");
-    out.push_str("# own client entity in Protocol::entity_fields order, or a comment saying so\n");
-    out.push_str("# when retail sent none; [servercommands] is every serverCommand retail sent\n");
-    out.push_str("# after the gamestate, verbatim and in order.\n");
+    );
 
     out.push_str("[playerstate]\n");
     for (f, v) in p.player_fields.iter().zip(&snap.ps.fields) {
@@ -377,9 +357,9 @@ pub(super) fn write_playerstate_fixture(
 
     let path = write_fixture_file(
         &PLAYERSTATE_FIXTURE_DIR,
-        &tagged_name(&format!("{map}-{gametype}"), tag),
+        &tagged_name(&format!("{map}-{gametype}"), save.tag),
         &out,
-        overwrite,
+        save,
     )?;
     println!(
         "playerstate: {} fields, {}, {} serverCommands -> {path}",
@@ -404,14 +384,31 @@ mod tests {
         let path = path.to_str().unwrap();
 
         let keep = dir.path().join("tmp");
-        let write = |out: &str, overwrite| write_capture_in(path, out.as_bytes(), overwrite, &keep);
+        let run = |overwrite, dropped: Option<&str>| Save {
+            tag: None,
+            overwrite,
+            dropped: dropped.map(str::to_string),
+            keep: &keep,
+        };
+        let write = |out: &str, overwrite| write_capture(path, out, &run(overwrite, None));
 
         write("retail", false).expect("a name nothing holds yet");
         let err = write("ours", false).expect_err("the second write lands on the first");
         assert!(err.to_string().contains("--overwrite-fixture"), "{err}");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "retail");
         let kept = keep.join("mp_carentan-tdm-ads-sniper.txt");
-        assert_eq!(std::fs::read_to_string(kept).unwrap(), "ours");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "ours");
+
+        let half = |name| {
+            let dir = dir.path().join("items");
+            write_fixture_file(dir.to_str().unwrap(), name, "half", &run(true, Some("x")))
+        };
+        let at = half("mp_carentan-tdm-ads-sniper.txt").expect("a drop is no refusal");
+        assert_eq!(std::path::Path::new(&at), kept, "a dropped retake");
+        assert_eq!(std::fs::read_to_string(path).unwrap(), "retail");
+        assert_eq!(std::fs::read_to_string(&kept).unwrap(), "# BROKEN x\nhalf");
+        let new = half("new.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(new).unwrap(), "# BROKEN x\nhalf");
 
         write("ours", true).expect("the flag says to");
         assert_eq!(std::fs::read_to_string(path).unwrap(), "ours");

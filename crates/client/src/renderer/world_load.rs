@@ -435,7 +435,6 @@ impl Renderer {
                     }
                 },
                 model_colour: iwds && script.is_some_and(cod2_model_colour),
-                ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
                 smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
                 skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
             }
@@ -1107,7 +1106,7 @@ impl Renderer {
             };
             let deformed = sh.deforms.iter().any(Deform::moves);
             for si in 0..sh.stages.len() {
-                let Some((variant, two_sided, bias)) = stage_draw_facts(sh, si) else {
+                let Some(state) = stage_draw_facts(sh, si) else {
                     continue;
                 };
                 let slot = slot_of[&(batch.material, si)];
@@ -1136,10 +1135,10 @@ impl Renderer {
                 let sbi = stage_batches.len();
                 stages_of_batch[bi].push(sbi as u32);
                 note_first_depth(&mut first_depth[bi], sh, si, sbi);
-                let fx = cod4_worldfx::world_fx(sh, variant);
+                let fx = cod4_worldfx::world_fx(sh, state.variant);
                 let way = lit
                     .as_ref()
-                    .and_then(|b| lit_way(b, sh, batch.lightmap, variant));
+                    .and_then(|b| lit_way(b, sh, batch.lightmap, state.variant));
                 let groups = match reads_tables_alone(way, fx, first_depth[bi], sbi, deformed) {
                     true => {
                         claim_stage_images(fs, &mut bundle_views, rule, &sh.stages[si]);
@@ -1162,26 +1161,17 @@ impl Renderer {
                     )),
                 };
                 let lit_bind = lit.as_mut().zip(way).map(|(b, way)| match way {
-                    LitWay::Water => b.bind_water(fs, sh, variant, two_sided, bias),
-                    LitWay::Cod4Water => b.bind_cod4_water(
-                        fs,
-                        &mut bundle_views,
-                        rule,
-                        sh,
-                        batch.probe,
-                        variant,
-                        two_sided,
-                        bias,
-                    ),
+                    LitWay::Water => b.bind_water(fs, sh, state),
+                    LitWay::Cod4Water => {
+                        b.bind_cod4_water(fs, &mut bundle_views, rule, sh, batch.probe, state)
+                    }
                     LitWay::Cod4Model => b.bind_cod4_model(
                         fs,
                         &mut bundle_views,
                         rule,
                         sh,
                         (batch.probe, batch.light),
-                        variant,
-                        two_sided,
-                        bias,
+                        state,
                     ),
                     LitWay::Lit => b.bind_in(
                         fs,
@@ -1189,17 +1179,12 @@ impl Renderer {
                         rule,
                         sh,
                         (batch.lightmap, batch.probe, batch.light),
-                        variant,
-                        two_sided,
-                        bias,
+                        state,
                     ),
                 });
                 stage_batches.push(StageBatch {
                     slot,
-                    variant,
-                    two_sided,
-                    bias,
-                    form: sh.depth_bias.unwrap_or(PolygonOffset::Single),
+                    state,
                     groups,
                     cod2: lit_bind,
                     fx,
@@ -1218,10 +1203,13 @@ impl Renderer {
             let deformed = sh.deforms.iter().any(Deform::moves);
             let bi = batches.len() + pi;
             for si in 0..sh.stages.len() {
-                let Some((variant, two_sided, bias)) = stage_draw_facts(sh, si) else {
+                let Some(state) = stage_draw_facts(sh, si) else {
                     continue;
                 };
-                let two_sided = two_sided || cod1;
+                let state = DrawState {
+                    two_sided: state.two_sided || cod1,
+                    ..state
+                };
                 let slot = first + si as u32;
                 if stage_animated(sh, si) {
                     animated.push((sh.clone(), si, slot));
@@ -1229,7 +1217,7 @@ impl Renderer {
                 let sbi = stage_batches.len();
                 stages_of_batch[bi].push(sbi as u32);
                 note_first_depth(&mut first_depth[bi], sh, si, sbi);
-                let fx = cod4_worldfx::world_fx(sh, variant);
+                let fx = cod4_worldfx::world_fx(sh, state.variant);
                 // a per pixel static model (`SkinDraw::smodel`) through its
                 // `lprobe_smc*` technique
                 let smodel = smodel_cache
@@ -1258,15 +1246,12 @@ impl Renderer {
                         &sh.stages[si],
                     )),
                 };
-                let smodel = smodel.zip(lit.as_mut()).map(|(m, b)| {
-                    b.bind_smodel(fs, &mut bundle_views, rule, m, (variant, two_sided, bias))
-                });
+                let smodel = smodel
+                    .zip(lit.as_mut())
+                    .map(|(m, b)| b.bind_smodel(fs, &mut bundle_views, rule, m, state));
                 stage_batches.push(StageBatch {
                     slot,
-                    variant,
-                    two_sided,
-                    bias,
-                    form: sh.depth_bias.unwrap_or(PolygonOffset::Single),
+                    state,
                     groups,
                     cod2: smodel,
                     fx,
@@ -1280,6 +1265,11 @@ impl Renderer {
                 batch_draws[bi].pass = Pass::Stage;
             }
         }
+        let lit_marks = lit.as_mut().map(|b| {
+            let views = &mut bundle_views;
+            self.marks
+                .bind_lit(b, (fs, views, &self.textures), &self.shader_lib, bsp)
+        });
 
         // A scripted material's dlight stages bind their own groups, an
         // implicit one its base group and a neutral bundle 1.
@@ -1318,7 +1308,7 @@ impl Renderer {
                     let syn = &dl_shaders[di as usize];
                     let rule = ImageRule::world(&self.textures, syn);
                     let st = &syn.stages[0];
-                    let (Some(blend), Some((_, two_sided, bias))) =
+                    let (Some(blend), Some(state)) =
                         (DlightBlend::of(st), stage_draw_facts(syn, 0))
                     else {
                         log::warn!("{}: dlight stage blend {:?} not drawn", syn.name, st.blend);
@@ -1346,8 +1336,8 @@ impl Renderer {
                     dlights_of_batch[bi].push(dlight_batches.len() as u32);
                     dlight_batches.push(DlightBatch {
                         blend,
-                        two_sided,
-                        bias,
+                        two_sided: state.two_sided,
+                        bias: state.offset.is_some(),
                         slot,
                         mat,
                         stage,
@@ -1451,12 +1441,12 @@ impl Renderer {
                     if sh.stages[si].bundles.is_empty() {
                         continue;
                     }
-                    let Some((variant, two_sided, _)) = stage_draw_facts(sh, si) else {
+                    let Some(state) = stage_draw_facts(sh, si) else {
                         continue;
                     };
                     // a sky stage may carry explicit depthWrite; the dome must
                     // still never write depth, it draws first at far depth
-                    let variant = match variant {
+                    let variant = match state.variant {
                         StageVariant::BlendDepthWrite => StageVariant::Blend,
                         StageVariant::AdditiveFixedDepthWrite => StageVariant::AdditiveFixed,
                         StageVariant::AdditiveFadedDepthWrite => StageVariant::AdditiveFaded,
@@ -1482,8 +1472,11 @@ impl Renderer {
                     // dome params ride the per-frame rewrite with the eye offset
                     sky_stages.push((sh.clone(), si, slot));
                     dome_stages.push(DomeStage {
-                        variant,
-                        two_sided,
+                        state: DrawState {
+                            variant,
+                            offset: None,
+                            ..state
+                        },
                         slot,
                         mat,
                         stage,
@@ -1666,10 +1659,19 @@ impl Renderer {
             .iter()
             .enumerate()
             .map(|(bi, call)| {
-                if batch_keys.get(bi).is_some_and(|k| k.0 > SORT_OPAQUE) {
+                let world = batches.get(bi).map(|b| b.material);
+                let script = match world {
+                    Some(m) => self.shader_lib.get(&bsp.materials[m as usize].name),
+                    None => prop_scripts[bi - batches.len()].map(|(sh, _)| sh),
+                };
+                // an unblended iwd material keeps its sort key past the base
+                let keyed = iwds
+                    && script
+                        .and_then(|sh| sh.stages.first())
+                        .is_some_and(|st| st.blend.is_none());
+                if !keyed && batch_keys.get(bi).is_some_and(|k| k.0 > SORT_OPAQUE) {
                     return ShadowCast::None;
                 }
-                let world = batches.get(bi).map(|b| b.material);
                 // water lets the sun through; mp_ship's ocean also waves
                 // away from the pose the static layer would hold
                 if world.is_some_and(|m| {
@@ -1682,10 +1684,6 @@ impl Renderer {
                 let image_cut = match world {
                     Some(m) => cut_materials.contains(&m),
                     None => prop_cut[bi - batches.len()],
-                };
-                let script = match world {
-                    Some(m) => self.shader_lib.get(&bsp.materials[m as usize].name),
-                    None => prop_scripts[bi - batches.len()].map(|(sh, _)| sh),
                 };
                 let deformed = script.is_some_and(|sh| sh.deforms.iter().any(Deform::moves));
                 let solid_or_cut = |cut| {
@@ -1739,7 +1737,7 @@ impl Renderer {
         let fx_keys: Vec<_> = stage_batches
             .iter()
             .filter(|sb| sb.fx != cod4_worldfx::WorldFx::None)
-            .map(|sb| (sb.fx, sb.variant, sb.two_sided, sb.bias))
+            .map(|sb| (sb.fx, sb.state))
             .collect();
         self.world_fx = (!fx_keys.is_empty()).then(|| {
             self.world_fx_keep.pass(
@@ -1751,7 +1749,6 @@ impl Renderer {
                     &self.stage_layout,
                     &self.scene_copy.world_layout,
                 ],
-                depth_bias(PolygonOffset::Single),
                 fx_keys,
             )
         });
@@ -1766,7 +1763,8 @@ impl Renderer {
                     .get(usize::from(m))
                     .and_then(|m| self.shader_lib.get(&m.name));
                 let rule = ImageRule::world_or_bare(&self.textures, sh);
-                bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0
+                let h = bundle_layer(images, (device, queue), fs, &mut bundle_views, p, rule).0;
+                h.filtered(sh.map_or_else(Default::default, |s| s.filter(TexSemantic::Color)))
             });
         bundle_views.fill_from_layers(&self.tables.images, (device, queue));
         let cookie_bounds = soup_ranges
@@ -1808,6 +1806,10 @@ impl Renderer {
             ),
             false => Vec::new(),
         };
+        self.marks.set_lit(
+            lit_marks.unwrap_or_default(),
+            &mut self.tables.world_records,
+        );
         self.tables.reserve_world(device);
         self.world = Some(WorldGpu {
             sun_casters,

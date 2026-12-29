@@ -1,4 +1,5 @@
-//! Vector arithmetic rounded as the 1.1 binaries' x87 code rounds it: every intermediate kept on
+//! Vector arithmetic and angle folds as retail's x87 code rounds them, CoD2's and CoD4's ports'
+//! too, each rounding under its own name. 1.1's keeps every intermediate on
 //! the 80-bit stack (an `f64` here, or an [`F80`] where an `f64` would round twice) and one
 //! rounding to `f32` where the binary stores. The game module's `VectorNormalize` (game.mp 0x3d8d8)
 //! and `CrossProduct` (0x3d86c) and the engine's (`cod_lnxded` 0x8065a38, 0x80659cc) round alike.
@@ -271,7 +272,7 @@ pub fn angle_normalize180_floor(a: f32) -> f32 {
 /// CoD4 1.7's `AngleDelta`: `AngleNormalize180(a - b)`, the difference
 /// stored.
 pub fn angle_delta_floor(a: f32, b: f32) -> f32 {
-    angle_normalize180_floor((f64::from(a) - f64::from(b)) as f32)
+    angle_normalize180_floor(a - b)
 }
 
 /// CoD2 1.3's `vectopitch` (`cod2_lnxded` 0x80a4e5a): `-180 / pi *
@@ -307,6 +308,28 @@ pub fn vectopitch_kept(v: Vec3) -> f32 {
     let flat = (x * x + y * y).sqrt();
     let p = (-180.0 * f64::from(v.z).atan2(flat) / std::f64::consts::PI) as f32;
     p + if p < 0.0 { 360.0 } else { 0.0 }
+}
+
+/// 1.7's `vectoangles` (0x8191a72): the pitch's flat length stays unrounded into its `atan2`
+/// (0x8191afc), and a non-negative angle gets 0 added, so a -0 comes back +0 (cod4-gsc.md 3.2,
+/// "Missiles under 1.7").
+pub fn vectoangles_1_7(v: [f32; 3]) -> [f32; 3] {
+    if v[0] == 0.0 && v[1] == 0.0 {
+        return [if v[2] > 0.0 { 270.0 } else { 90.0 }, 0.0, 0.0];
+    }
+    let pi = F80::from_f64(std::f64::consts::PI);
+    let degrees = |atan: f64, k: f32| {
+        let a = (F80::from_f64(atan) * F80::from_f32(k) / pi).to_f32();
+        let add = if a < 0.0 { 360.0 } else { 0.0 };
+        (F80::from_f32(add) + F80::from_f32(a)).to_f32()
+    };
+    let (x, y) = (F80::from_f32(v[0]), F80::from_f32(v[1]));
+    let flat = (x * x + y * y).sqrt().to_f64();
+    [
+        degrees(f64::from(v[2]).atan2(flat), -180.0),
+        degrees(f64::from(v[1]).atan2(f64::from(v[0])), 180.0),
+        0.0,
+    ]
 }
 
 /// CoD4 1.7's `vectoyaw` (0x8191c22): `180 / pi * atan2(y, x)` in 0..360,
@@ -863,18 +886,6 @@ pub fn out_of_frame_x87(v: Vec3, rows: &[Vec3; 3]) -> Vec3 {
 
 #[cfg(test)]
 mod tests {
-    #[test]
-    fn the_stored_lerp_rounds_once_per_component() {
-        let a = Vec3::new(1.0, 0.1, -3.0);
-        let b = Vec3::new(2.0, 0.3, 5.0);
-        let f = 0.3f32;
-        let p = lerp_stored(a, b, f);
-        let x = (1.0f64 + (2.0f64 - 1.0) * f64::from(f)) as f32;
-        assert_eq!(p.x.to_bits(), x.to_bits());
-        assert_eq!(lerp_stored(a, b, 1.0), b);
-        assert_eq!(lerp_stored(a, b, 0.0), a);
-    }
-
     use super::*;
 
     /// The model `angle_vectors` replaced: every stack value an `f64`.

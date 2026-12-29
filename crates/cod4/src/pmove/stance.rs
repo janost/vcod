@@ -53,7 +53,7 @@ const LEAN_FULL: f32 = 0.5;
 
 /// `BG_CheckProneValid`'s mask for a player: the selector argument at 0x8054fd0 picks 0x820011 for
 /// anything but 0, which every pmove caller passes.
-const PRONE_MASK: u32 = 0x810011;
+const PRONE_MASK: u32 = super::MASK_DEADSOLID;
 /// The fit's numbers, in the order and at the addresses of cod4-pmove.md 8.
 const PROBE: f32 = 6.0;
 const MID_OUT: f32 = 18.0;

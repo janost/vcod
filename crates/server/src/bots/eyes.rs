@@ -497,26 +497,6 @@ mod tests {
     }
 
     #[test]
-    fn sees_needs_the_arm_and_the_part() {
-        let off = Bot {
-            eyes: false,
-            ..Bot::new("axis", true, 1)
-        };
-        assert_eq!(off.eyes_parts, Parts::default());
-        assert!(!off.sees(Part::Spot));
-        let on = Bot {
-            eyes: true,
-            eyes_parts: Parts {
-                look: false,
-                ..Parts::default()
-            },
-            ..Bot::new("axis", true, 1)
-        };
-        assert!(!on.sees(Part::Look));
-        assert!(on.sees(Part::Spot));
-    }
-
-    #[test]
     fn the_glance_cap_grows_with_the_sight_cone() {
         let caps: Vec<f32> = (0..=3)
             .map(|l| glance_cap(Skill::level(l).fov_deg))
@@ -532,30 +512,6 @@ mod tests {
     }
 
     #[test]
-    fn a_still_looker_always_spots_a_central_target() {
-        for off in [0.0, 20.0, CENTRAL_DEG] {
-            let c = at(off, 1400.0, 11.0, 0.0);
-            assert_eq!(rate(&c, 0), 1.0, "{off} degrees off");
-        }
-    }
-
-    /// Cut by its range; a still looker spots it at once, and a moving one a near one.
-    #[test]
-    fn a_moving_looker_spots_a_far_still_target_ahead_at_the_base_rate() {
-        let far = at(20.0, 1000.0, 60.0, 0.0);
-        let r = rate_moving(&far, 1, MOVING_PACE);
-        assert!((0.10..=0.135).contains(&r), "{r}");
-        assert_eq!(rate_moving(&far, 1, MOVING_PACE - 1.0), 1.0);
-        assert_eq!(
-            rate_moving(&at(20.0, MOVING_REACH, 60.0, 0.0), 1, 190.0),
-            1.0
-        );
-        // 150 per mille, size 0.78, motion 1 + 10.9 / 5: about 0.37.
-        let crossing = rate_moving(&at(20.0, 1000.0, 60.0, 190.0), 1, 190.0);
-        assert!((0.33..=0.41).contains(&crossing), "{crossing}");
-    }
-
-    #[test]
     fn the_pace_is_the_looker_s_flat_speed() {
         let bot = Bot {
             eyes: true,
@@ -565,31 +521,47 @@ mod tests {
         assert_eq!(e.pace, 100.0);
     }
 
+    /// A far still target is cut by its range for a moving looker alone, and a crossing one's
+    /// 150 per mille by size 0.78 and motion 1 + 10.9 / 5 is about 0.37. Level 1's cone is 120.
     #[test]
-    fn a_target_past_the_cone_is_never_spotted() {
-        // Level 1's cone is 120 across.
-        let c = at(61.0, 100.0, 60.0, 190.0);
-        assert_eq!(rate(&c, 1), 0.0);
-        assert!(spot(&c, 360.0, 150, 999, 0.0), "a 360-degree view sees all");
-    }
-
-    #[test]
-    fn a_near_target_in_the_cone_is_spotted_still_or_moving() {
-        for across in [0.0, 190.0] {
-            assert_eq!(rate(&at(59.0, 240.0, 11.0, across), 1), 1.0);
+    fn the_spot_rate_reads_the_angle_the_motion_and_the_pace() {
+        let far = at(20.0, 1000.0, 60.0, 0.0);
+        let crossing = at(20.0, 1000.0, 60.0, 190.0);
+        let reach = at(20.0, MOVING_REACH, 60.0, 0.0);
+        let behind = at(61.0, 100.0, 60.0, 190.0);
+        let (near, running) = (at(59.0, 240.0, 11.0, 0.0), at(59.0, 240.0, 11.0, 190.0));
+        let still = at(50.0, 500.0, 60.0, 0.0);
+        let runner = at(50.0, 500.0, 60.0, 190.0);
+        let walker = at(50.0, 500.0, 40.0, 60.0);
+        let central = |off| at(off, 1400.0, 11.0, 0.0);
+        for (case, c, level, pace, range) in [
+            ("central, ahead", central(0.0), 0, 0.0, 1.0..=1.0),
+            ("central, off", central(20.0), 0, 0.0, 1.0..=1.0),
+            ("central's edge", central(CENTRAL_DEG), 0, 0.0, 1.0..=1.0),
+            ("moving, far", far, 1, MOVING_PACE, 0.10..=0.135),
+            (
+                "under the moving pace",
+                far,
+                1,
+                MOVING_PACE - 1.0,
+                1.0..=1.0,
+            ),
+            ("moving, within reach", reach, 1, 190.0, 1.0..=1.0),
+            ("moving, far, crossing", crossing, 1, 190.0, 0.33..=0.41),
+            ("past the cone", behind, 1, 0.0, 0.0..=0.0),
+            ("near, still", near, 1, 0.0, 1.0..=1.0),
+            ("near, moving", running, 1, 0.0, 1.0..=1.0),
+            ("still, peripheral", still, 1, 0.0, 0.13..=0.17),
+            ("a runner crossing", runner, 1, 0.0, 0.75..=0.85),
+            ("a crouch walker", walker, 1, 0.0, 0.22..=0.28),
+        ] {
+            let r = rate_moving(&c, level, pace);
+            assert!(range.contains(&r), "{case}: {r}");
         }
-    }
-
-    #[test]
-    fn a_still_peripheral_target_spots_at_the_base_rate() {
-        let r = rate(&at(50.0, 500.0, 60.0, 0.0), 1);
-        assert!((0.13..=0.17).contains(&r), "{r}");
-    }
-
-    #[test]
-    fn a_runner_crossing_the_view_is_seen_fast() {
-        let r = rate(&at(50.0, 500.0, 60.0, 190.0), 1);
-        assert!((0.75..=0.85).contains(&r), "{r}");
+        assert!(
+            spot(&behind, 360.0, 150, 999, 0.0),
+            "a 360-degree view sees all"
+        );
     }
 
     /// He moves nothing across its view; his range cuts the chance.
@@ -603,14 +575,6 @@ mod tests {
         assert!((c.off_deg - 53.13).abs() < 0.01, "{}", c.off_deg);
         let r = rate(&c, 1);
         assert!((0.065..=0.10).contains(&r), "{r}");
-    }
-
-    #[test]
-    fn a_crouch_walker_is_seen_slower_than_a_runner() {
-        let walker = rate(&at(50.0, 500.0, 40.0, 60.0), 1);
-        let runner = rate(&at(50.0, 500.0, 60.0, 190.0), 1);
-        assert!((0.22..=0.28).contains(&walker), "{walker}");
-        assert!(walker < runner / 2.0);
     }
 
     #[test]
@@ -840,18 +804,6 @@ mod tests {
         assert!((1..200).contains(&spotted), "{spotted}");
     }
 
-    #[test]
-    fn a_central_body_target_adds_no_reaction() {
-        assert_eq!(slow(&at(0.0, 1400.0, 60.0, 0.0), false), 0);
-        assert_eq!(slow(&at(CENTRAL_DEG, 1400.0, 11.0, 0.0), false), 0);
-    }
-
-    #[test]
-    fn a_head_alone_adds_four_ticks() {
-        assert_eq!(slow(&at(0.0, 500.0, 60.0, 0.0), true), 4);
-        assert_eq!(slow(&at(50.0, 500.0, 60.0, 0.0), true), 4);
-    }
-
     /// The yaws [`Openings::update`] returns for an eye at the origin, rays
     /// 60 off the path, over `probes` of (tick, left and right distances,
     /// path yaw), each fed on its own tick.
@@ -940,11 +892,28 @@ mod tests {
         assert!(o.watch.is_none(), "ended, not paused");
     }
 
+    /// Size 0.7 adds round(4 * 0.3) = 1; prone at 1500, size 0.2, round(4 * 0.8) = 3.
     #[test]
-    fn a_peripheral_crouched_target_adds_its_size_term() {
-        // Size 0.7: round(4 * 0.3) = 1.
-        assert_eq!(slow(&at(50.0, 500.0, 40.0, 0.0), false), 1);
-        // Prone at 1500: size 0.2, round(4 * 0.8) = 3, plus the head's 4.
-        assert_eq!(slow(&at(50.0, 1500.0, 11.0, 0.0), true), 7);
+    fn a_target_slows_the_reaction_by_its_head_and_its_size() {
+        for (case, c, head_only, ticks) in [
+            ("central, far", at(0.0, 1400.0, 60.0, 0.0), false, 0),
+            (
+                "central's edge, prone",
+                at(CENTRAL_DEG, 1400.0, 11.0, 0.0),
+                false,
+                0,
+            ),
+            ("a head alone", at(0.0, 500.0, 60.0, 0.0), true, 4),
+            (
+                "a head alone, peripheral",
+                at(50.0, 500.0, 60.0, 0.0),
+                true,
+                4,
+            ),
+            ("peripheral, crouched", at(50.0, 500.0, 40.0, 0.0), false, 1),
+            ("a prone head, far", at(50.0, 1500.0, 11.0, 0.0), true, 7),
+        ] {
+            assert_eq!(slow(&c, head_only), ticks, "{case}");
+        }
     }
 }

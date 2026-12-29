@@ -198,7 +198,7 @@ fn moves_packet(
         .to_vec();
     let key = (sv.core.checksum_feed ^ message_ack ^ com_hash_key_bytes(&server_cmd, 32)) as u32;
     let mut from = default_usercmd(&cl.parser.snapshot().unwrap().ps);
-    let mut w = MsgWriter::new(&huff);
+    let mut w = MsgWriter::new();
     w.write_bits(Clc::Move as i32, CLC_BITS);
     w.write_byte(stamps.len() as u8);
     for &t in stamps {
@@ -346,7 +346,7 @@ fn a_cod2_message_past_the_command_cap_runs_nothing() {
     let (first, sid) = (last(&sv) + 1, sv.server_id());
     let packet = |cl: &mut Client, n: i32| {
         let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         for seq in first..first + n {
             w.write_bits(Clc::ClientCommand as i32, CLC_BITS);
             w.write_long(seq);

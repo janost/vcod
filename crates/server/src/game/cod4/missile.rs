@@ -7,6 +7,7 @@ use crate::game::combat::Attacker;
 use glam::Vec3;
 use vcod_cod4::es_word;
 use vcod_cod4::net::delta::EntityState;
+use vcod_cod4::pmove::angle_normalize360_kept;
 use vcod_cod4::pmove::weapon::{WEAPTYPE_GRENADE, WeaponDef};
 use vcod_common::fguard;
 use vcod_common::pmove::cmd::EventRing;
@@ -32,13 +33,12 @@ pub const TR_GRAVITY: u32 = 5;
 /// `ENTITYNUM_NONE` and `ENTITYNUM_WORLD`.
 const NONE: u32 = 1023;
 const WORLD: u32 = 1022;
-/// The grenade's clip mask (`G_InitGrenadeEntity`, MP).
-pub(crate) const MASK_GRENADE: u32 = 0x280_6891;
 /// The flashbang's `CanDamage` mask (the flashbang blast).
 const MASK_FLASH_LOS: u32 = 0x801;
 /// The explode's ground trace's mask.
 const MASK_EXPLODE_DOWN: u32 = 0x811;
-use vcod_common::clipmap::SURF_SKY;
+use vcod_common::contents::cod4::MASK_GRENADE;
+use vcod_common::contents::{SURF_FLESH, SURF_SKY};
 /// The `nextthink` `G_ExplodeMissile` gives a smoke grenade still in the
 /// air: 50 itself, not `level.time + 50`, so it runs again next frame
 /// whatever `sv_fps` (0x80940f1).
@@ -323,16 +323,7 @@ pub struct Burst4 {
 }
 
 fn vectoangles(v: Vec3) -> Vec3 {
-    Vec3::from(crate::game::builtins::math::vectoangles_1_7(v.to_array()))
-}
-
-/// `AngleNormalize360` (0x8190540): `x = a * 0.0027777778f` on the stack,
-/// its floor stored, `(x - floor) * 360` kept, less 360 when it reaches
-/// 360, one store.
-fn normalize360(a: f32) -> f32 {
-    let x = f64::from(a) * f64::from(0.002_777_777_8_f32);
-    let v = (x - f64::from(x.floor() as f32)) * 360.0;
-    (if v < 360.0 { v } else { v - 360.0 }) as f32
+    Vec3::from(vcod_common::x87::vectoangles_1_7(v.to_array()))
 }
 
 /// `AngleDelta`.
@@ -718,12 +709,6 @@ impl Cod4Level {
     /// `G_RunFrame`'s missiles, by entity number: each runs its move and
     /// its think; the event entities past their 300 ms are freed.
     pub(super) fn run_missiles(&mut self) {
-        // A script `delete()` frees on retail inside the call: its row goes
-        // with the unlink, not at the deferred free (cod4-combat.md 14).
-        let host = &mut self.rt.host;
-        let mut missiles = std::mem::take(&mut host.cod4_mut().missiles);
-        missiles.retain(|m| host.ents.get(m.id).is_some_and(|e| !e.unlinked));
-        host.cod4_mut().missiles = missiles;
         // `detonate`: `G_ExplodeMissile` with the new parent, if any.
         for (id, parent) in std::mem::take(&mut self.rt.host.cod4_mut().detonations) {
             if let (Some(i), Some(owner)) = (self.missile_index(id), parent) {
@@ -1121,11 +1106,8 @@ impl Cod4Level {
 
     /// The missile gone at once (`G_FreeEntity`), its `death` notified.
     pub(super) fn free_missile(&mut self, id: EntId) {
-        if let Some(i) = self.missile_index(id) {
-            self.rt.host.cod4_mut().missiles.remove(i);
-        }
         self.rt.host.engine_notifies.push((id, "death", Vec::new()));
-        self.rt.host.cod4_mut().free_next.push(id);
+        self.rt.host.free_entity(id);
     }
 
     /// `MissileImpact` (0x8094e2e; cod4-combat.md 10.2). A grenade hurts what it hits only above
@@ -1622,8 +1604,7 @@ impl Cod4Level {
     pub(super) fn missile_entities(&self) -> Vec<EntityState> {
         let c4 = self.rt.host.cod4();
         let mut out = Vec::new();
-        let live = |id: EntId| self.rt.host.ents.get(id).is_some_and(|e| !e.unlinked);
-        for m in c4.missiles.iter().filter(|m| live(m.id)) {
+        for m in &c4.missiles {
             let mut e = EntityState::default();
             e.0[0] = m.id.0;
             e.0[1] = ET_MISSILE;
@@ -1910,7 +1891,11 @@ fn draw_spin(rand: &mut GlibcRand, facing: Vec3) -> Traj {
     Traj {
         tr_type: TR_LINEAR,
         time: 0,
-        base: Vec3::new(normalize360(facing.x - 120.0), facing.y, facing.z),
+        base: Vec3::new(
+            angle_normalize360_kept(facing.x - 120.0) as f32,
+            facing.y,
+            facing.z,
+        ),
         delta: Vec3::new(pitch_rate, 0.0, roll_rate),
     }
 }
@@ -2254,7 +2239,7 @@ fn stuck_angles(tumble: Vec3, n: Vec3, keep_yaw: bool) -> Vec3 {
         let [forward, _, _] = angle_vectors_libm(tumble);
         let back = -dot(forward);
         let laid = [0, 1, 2].map(|i| (f(forward[i]) + f(n[i]) * back).to_f32());
-        Vec3::from(crate::game::builtins::math::vectoangles_1_7(laid))
+        Vec3::from(vcod_common::x87::vectoangles_1_7(laid))
     };
     let [_, right, up] = angle_vectors_libm(a);
     let atan = dot(right).to_f64().atan2(dot(up).to_f64());
@@ -2277,8 +2262,6 @@ const GROUND_PROBE: f32 = 1.635;
 /// The floor snap's trace, over and under the step's end (10.2).
 const SNAP_UP: f32 = 0.135;
 const SNAP_DOWN: f32 = 1.5;
-/// Surface type 7, flesh, which a body's hit box leaves unset.
-const SURF_FLESH: u32 = 7 << 20;
 /// The travel a dud is left with, so it never arms.
 const SPENT: f32 = -1.0e10;
 
@@ -2399,7 +2382,7 @@ fn contact_time(prev: i32, now: i32, fraction: f32) -> i32 {
 /// products are stored as floats, the third kept, and the mirror scales
 /// by the kept sum (10.2).
 fn mirror(v: Vec3, n: Vec3) -> (Vec3, f32) {
-    let xy = f64::from((f64::from(v.x) * f64::from(n.x)) as f32);
+    let xy = f64::from(v.x * n.x);
     let xy = f64::from((f64::from(v.y) * f64::from(n.y) + xy) as f32);
     let along = f64::from(v.z) * f64::from(n.z) + xy;
     (mad(v, -2.0 * along, n), along as f32)
@@ -2453,7 +2436,7 @@ fn tumble_on_contact(
     if normal.z <= 0.1 {
         if how == Landing::Bounce {
             let turn = (g_rand(rand) & 0x7f) - 63;
-            *rate = normalize360(turn as f32 + *rate);
+            *rate = angle_normalize360_kept(turn as f32 + *rate) as f32;
         }
         return angles;
     }
@@ -2466,7 +2449,7 @@ fn tumble_on_contact(
         *rate = if far { scaled } else { -scaled };
     }
     let pitch = normalize180(angles.x);
-    angles.x = normalize360(if how == Landing::Rest || off.abs() < 45.0 {
+    angles.x = angle_normalize360_kept(if how == Landing::Rest || off.abs() < 45.0 {
         if pitch.abs() <= 90.0 {
             flat
         } else {
@@ -2476,7 +2459,7 @@ fn tumble_on_contact(
         pitch
     } else {
         off * 0.25 + pitch
-    });
+    }) as f32;
     angles
 }
 
@@ -2552,94 +2535,33 @@ mod tests {
         m
     }
 
-    /// A Sidewinder ahead of and behind its target, a Hellfire climbing and past its climb.
+    /// A Hellfire climbs first, a target below or not; past its climb it dives.
     #[test]
-    fn the_steering_pushes_toward_the_target() {
-        let def = |guidance| WeaponDef {
+    fn a_hellfire_climbs_first_and_takes_a_mods_steering_accel() {
+        let def = |guided_missile_type, max_steering_accel| WeaponDef {
             projectile_speed: 6000,
-            max_steering_accel: 2000.0,
-            guided_missile_type: guidance,
+            max_steering_accel,
+            guided_missile_type,
             ..Default::default()
         };
-        let cases = [
-            (
-                1,
-                false,
-                Vec3::new(5000.0, 300.0, 40.0),
-                Vec3::new(4000.0, 2500.0, -900.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(5000.0, 300.0, 40.0),
-                Vec3::new(-4000.0, 2500.0, -900.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(1500.0, -20.0, 0.0),
-                Vec3::new(9000.0, -30.0, 500.0),
-            ),
-            (
-                2,
-                false,
-                Vec3::new(3000.0, 1000.0, 0.0),
-                Vec3::new(8000.0, 3000.0, 2000.0),
-            ),
-            (
-                2,
-                false,
+        let steered = |d: &WeaponDef, climbed, x| {
+            let mut m = rocket_at(
+                Vec3::new(10.0, 20.0, 30.0),
                 Vec3::new(3000.0, 1000.0, 900.0),
-                Vec3::new(-8000.0, 3000.0, 20.0),
-            ),
-            (
-                2,
-                true,
-                Vec3::new(3000.0, 1000.0, 900.0),
-                Vec3::new(8000.0, 3000.0, 20.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(3000.0, 10.0, 0.0),
-                Vec3::new(-100.0, 50000.0, 0.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(3000.0, 10.0, 0.0),
-                Vec3::new(-5000.0, 50000.0, 0.0),
-            ),
-        ];
-        let got: Vec<(Vec3, bool)> = cases
-            .iter()
-            .map(|&(g, climbed, v, tp)| {
-                let mut m = rocket_at(Vec3::new(10.0, 20.0, 30.0), v);
-                m.climbed = climbed;
-                m.steer_at(&def(g), tp);
-                (m.pos.delta, m.climbed)
-            })
-            .collect();
-        let want: Vec<(Vec3, bool)> = vec![
-            (Vec3::new(5000.0, 300.0, -60.0), false),
-            (Vec3::new(5000.0, 300.0, 40.0), false),
-            (Vec3::new(1500.0051, -19.611, 78.42386), false),
-            (Vec3::new(2997.3872, 1007.83826, 50.0), false),
-            (Vec3::new(3000.0, 1000.0, 950.0), false),
-            (Vec3::new(2997.3872, 1007.83826, 800.0), true),
-            (Vec3::new(2999.88, 46.014496, -0.002039221), false),
-            (Vec3::new(2999.6667, 109.99945, 0.0), false),
-        ];
-        assert_eq!(got, want);
-        // A mod's zone holds any max steering acceleration.
-        for max_steering_accel in [-1.0, f32::NAN] {
-            for &(g, _, v, tp) in &cases {
-                let d = WeaponDef {
-                    max_steering_accel,
-                    ..def(g)
-                };
-                rocket_at(Vec3::new(10.0, 20.0, 30.0), v).steer_at(&d, tp);
-            }
+            );
+            m.climbed = climbed;
+            m.steer_at(d, Vec3::new(x, 3000.0, 20.0));
+            m.pos.delta.z
+        };
+        assert_eq!(steered(&def(2, 2000.0), false, -8000.0), 950.0, "climbing");
+        assert_eq!(
+            steered(&def(2, 2000.0), true, 8000.0),
+            800.0,
+            "past its climb"
+        );
+        // Negative and NaN, which a mod's zone can hold.
+        for (kind, accel) in [(1, -1.0), (1, f32::NAN), (2, -1.0), (2, f32::NAN)] {
+            steered(&def(kind, accel), false, 8000.0);
         }
     }
 

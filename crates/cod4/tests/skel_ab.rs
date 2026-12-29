@@ -5,12 +5,9 @@
 
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::skel::{
-    AnimMat, SkelModel, angles_to_quat, angles_to_quat_in, compose_controlled,
-    compose_controlled_in,
+    AnimMat, SkelModel, angles_to_quat, angles_to_quat_in, compose_controlled_in,
 };
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::zone;
 use vcod_common::playerpose::Cod4Arith;
 
 const DUMP: &str = include_str!("fixtures/skel/cobra-idle-gdb.txt");
@@ -22,14 +19,12 @@ const TURRET: usize = 41;
 const BARREL: usize = 48;
 
 fn cobra() -> Option<XModel> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    walk(z, Keep::None)
-        .unwrap()
-        .assets
+    let common = zone("common_mp")?;
+    let x = common
         .xmodels
-        .into_iter()
-        .find(|m| m.name == "vehicle_cobra_helicopter_fly")
+        .iter()
+        .find(|m| m.name == "vehicle_cobra_helicopter_fly");
+    Some(x.expect("common_mp's cobra").clone())
 }
 
 fn bits(s: &str) -> f32 {
@@ -104,11 +99,10 @@ const PLAYER_DUMP: &str = include_str!("fixtures/skel/player-mp_crash-gdb.txt");
 #[test]
 fn a_players_control_bones_match_retails_word_for_word() {
     use vcod_common::playerpose::Cod4Arith;
-    let Some(install) = cod4_install() else {
+    let Some(crash) = zone("mp_crash") else {
         return;
     };
-    let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    let models = walk(z, Keep::None).unwrap().assets.xmodels;
+    let models = &crash.xmodels;
     let mut off = Vec::new();
     let (mut calcs, mut checked) = (0, 0);
     let mut client_off = 0.0f32;
@@ -156,7 +150,13 @@ fn a_players_control_bones_match_retails_word_for_word() {
             let parent = mats
                 .get(&p)
                 .unwrap_or_else(|| panic!("bone {b}'s parent {p} not dumped"));
-            let m = compose_controlled(&mats[&0], parent, &local, skel.trans[b - skel.roots]);
+            let m = compose_controlled_in(
+                &mats[&0],
+                parent,
+                &local,
+                skel.trans[b - skel.roots],
+                Cod4Arith::Server,
+            );
             checked += 1;
             // `iw3mp.exe`'s arm at double precision with its own stores, off
             // the same inputs.
@@ -346,12 +346,7 @@ fn anim_locals_in(a: Cod4Arith, shared: bool) -> Option<Sampled> {
     use vcod_cod4::xanimcalc::{Parts, Tree, calc, player_locals};
     use vcod_common::playerpose::Leaf;
     use vcod_common::skeleton::Skeleton;
-    let install = cod4_install()?;
-    let zone = |name: &str| {
-        let z = Zone::open_path(&install.zone("english", name)).unwrap();
-        walk(z, Keep::All).unwrap().assets
-    };
-    let zones = [zone("mp_crash"), zone("common_mp")];
+    let zones = [zone("mp_crash")?, zone("common_mp")?];
     let mut parts: HashMap<String, Parts> = HashMap::new();
     let mut part = |name: &str| -> Parts {
         parts

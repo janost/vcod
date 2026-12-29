@@ -2,15 +2,17 @@
 //! xmodel's skeleton and skinned mesh ([`model`]) and an xanim's tracks
 //! ([`clip`]), so the shared pose code (`animtree`, `animclock`,
 //! `playerpose`, `skeleton`) poses CoD4 bodies as it poses CoD1's and
-//! CoD2's. docs/research/cod4-player-anims.md.
+//! CoD2's. [`BodySource`] serves the player tree. docs/research/cod4-player-anims.md.
 
 use crate::assets::Assets;
 use crate::assets::model::{XAnim, XModel};
+use crate::map::ModelVertex;
 use crate::walk::{f32_at, i16_at};
 use crate::xanimcalc::{Parts, Rot, Trans};
 use anyhow::{Context, Result, bail, ensure};
 use glam::{Quat, Vec3};
 use vcod_common::asset_source::AssetSource;
+use vcod_common::bytes::Reader;
 use vcod_common::model::{Bone, Lod, Model, Surface, Vertex};
 use vcod_common::xanim::{self as cxanim, Track};
 
@@ -102,25 +104,20 @@ pub fn bones(a: &Assets, x: &XModel) -> Result<Vec<Bone>> {
     Ok(out)
 }
 
-/// One `GfxPackedVertex` (0x20): position 0, colour B G R A at 0x10,
-/// packed texture coordinates 0x14, packed normal 0x18 (map.rs reads the
-/// same fields).
+/// One `GfxPackedVertex` (0x20).
 fn packed_vertex(b: &[u8]) -> Vertex {
-    let pos = [f32_at(b, 0), f32_at(b, 4), f32_at(b, 8)];
-    let uv = crate::map::unpack_tex_coords(u32::from_le_bytes([b[20], b[21], b[22], b[23]]));
-    let normal = crate::map::unpack_unit_vec([b[24], b[25], b[26], b[27]]);
-    let tangent = crate::map::unpack_unit_vec([b[28], b[29], b[30], b[31]]);
+    let v = ModelVertex::decode(b);
     // `binormalSign` rides the position's w: the binormal is `sign * (normal x tangent)`
     // (cod4-client-view.md 4.5).
-    let binormal = (Vec3::from(normal).cross(Vec3::from(tangent)) * f32_at(b, 12)).to_array();
+    let binormal = (Vec3::from(v.normal).cross(Vec3::from(v.tangent)) * v.binormal_sign).to_array();
     Vertex {
-        pos,
-        normal,
-        uv,
+        pos: v.pos,
+        normal: v.normal,
+        uv: v.uv,
         bone_indices: [0; 4],
         bone_weights: [1.0, 0.0, 0.0, 0.0],
-        color: [b[18], b[17], b[16], b[19]],
-        tangent,
+        color: v.color,
+        tangent: v.tangent,
         binormal,
     }
 }
@@ -332,51 +329,14 @@ pub fn model_parts(
     Ok(Some((model, parts)))
 }
 
-/// A read cursor over one of an xanim's data streams.
-pub(crate) struct Cur<'a> {
-    b: &'a [u8],
-    at: usize,
-    what: &'static str,
-}
-
-impl<'a> Cur<'a> {
-    pub(crate) fn new(b: &'a [u8], what: &'static str) -> Self {
-        Cur { b, at: 0, what }
-    }
-    pub(crate) fn take(&mut self, n: usize) -> Result<&'a [u8]> {
-        let s = self.b.get(self.at..self.at + n).with_context(|| {
-            format!("{} ends at {} of {}", self.what, self.b.len(), self.at + n)
-        })?;
-        self.at += n;
-        Ok(s)
-    }
-    pub(crate) fn u8(&mut self) -> Result<u8> {
-        Ok(self.take(1)?[0])
-    }
-    pub(crate) fn u16(&mut self) -> Result<u16> {
-        let s = self.take(2)?;
-        Ok(u16::from_le_bytes([s[0], s[1]]))
-    }
-    pub(crate) fn i16(&mut self) -> Result<i16> {
-        Ok(self.u16()? as i16)
-    }
-    pub(crate) fn f32(&mut self) -> Result<f32> {
-        let s = self.take(4)?;
-        Ok(f32::from_le_bytes([s[0], s[1], s[2], s[3]]))
-    }
-    pub(crate) fn vec3(&mut self) -> Result<Vec3> {
-        Ok(Vec3::new(self.f32()?, self.f32()?, self.f32()?))
-    }
-}
-
 /// The streams `XAnimCalcParts` reads in step, and the frame index type.
 pub(crate) struct Streams<'a> {
-    pub(crate) byte: Cur<'a>,
-    pub(crate) short: Cur<'a>,
-    pub(crate) int: Cur<'a>,
-    pub(crate) rshort: Cur<'a>,
-    pub(crate) rbyte: Cur<'a>,
-    indices: Cur<'a>,
+    pub(crate) byte: Reader<'a>,
+    pub(crate) short: Reader<'a>,
+    pub(crate) int: Reader<'a>,
+    pub(crate) rshort: Reader<'a>,
+    pub(crate) rbyte: Reader<'a>,
+    indices: Reader<'a>,
     /// u16 frame indices (256 frames or more).
     wide: bool,
 }
@@ -385,12 +345,12 @@ impl<'a> Streams<'a> {
     /// `x`'s streams, each read from its start.
     pub(crate) fn of(x: &'a XAnim) -> Streams<'a> {
         Streams {
-            byte: Cur::new(&x.data_byte, "dataByte"),
-            short: Cur::new(&x.data_short, "dataShort"),
-            int: Cur::new(&x.data_int, "dataInt"),
-            rshort: Cur::new(&x.random_data_short, "randomDataShort"),
-            rbyte: Cur::new(&x.random_data_byte, "randomDataByte"),
-            indices: Cur::new(&x.indices, "indices"),
+            byte: Reader::new(&x.data_byte),
+            short: Reader::new(&x.data_short),
+            int: Reader::new(&x.data_int),
+            rshort: Reader::new(&x.random_data_short),
+            rbyte: Reader::new(&x.random_data_byte),
+            indices: Reader::new(&x.indices),
             wide: x.num_frames >= 256,
         }
     }
@@ -403,13 +363,13 @@ impl<'a> Streams<'a> {
         if !self.wide {
             return Ok(self
                 .byte
-                .take(size + 1)?
+                .bytes(size + 1)?
                 .iter()
                 .map(|&b| u16::from(b))
                 .collect());
         }
         let src = if size >= 64 {
-            self.short.take(2 * (((size - 1) >> 8) + 2))?;
+            self.short.bytes(2 * (((size - 1) >> 8) + 2))?;
             &mut self.indices
         } else {
             &mut self.short
@@ -420,20 +380,14 @@ impl<'a> Streams<'a> {
     /// A clip's streams end where its last bone's data does: each read to
     /// its last byte.
     pub(crate) fn finished(&self) -> Result<()> {
-        for c in [
-            &self.byte,
-            &self.short,
-            &self.int,
-            &self.rshort,
-            &self.rbyte,
+        for (stream, what) in [
+            (&self.byte, "dataByte"),
+            (&self.short, "dataShort"),
+            (&self.int, "dataInt"),
+            (&self.rshort, "randomDataShort"),
+            (&self.rbyte, "randomDataByte"),
         ] {
-            ensure!(
-                c.at == c.b.len(),
-                "{} read {} of {}",
-                c.what,
-                c.at,
-                c.b.len()
-            );
+            stream.end(what)?;
         }
         Ok(())
     }
@@ -742,12 +696,12 @@ mod tests {
 
     fn streams<'a>(byte: &'a [u8], short: &'a [u8], indices: &'a [u8], wide: bool) -> Streams<'a> {
         Streams {
-            byte: Cur::new(byte, "dataByte"),
-            short: Cur::new(short, "dataShort"),
-            int: Cur::new(&[], "dataInt"),
-            rshort: Cur::new(&[], "randomDataShort"),
-            rbyte: Cur::new(&[], "randomDataByte"),
-            indices: Cur::new(indices, "indices"),
+            byte: Reader::new(byte),
+            short: Reader::new(short),
+            int: Reader::new(&[]),
+            rshort: Reader::new(&[]),
+            rbyte: Reader::new(&[]),
+            indices: Reader::new(indices),
             wide,
         }
     }
@@ -768,7 +722,7 @@ mod tests {
         let indices = le(&keys);
         let mut s = streams(&[], &short, &indices, true);
         assert_eq!(s.keys().unwrap(), keys);
-        assert!(s.short.take(1).is_err(), "the coarse table read whole");
+        assert!(s.short.bytes(1).is_err(), "the coarse table read whole");
     }
 
     fn surface(deformed: bool, blend: &[u16], counts: [u16; 4], rigid: Vec<[u16; 4]>) -> XSurface {

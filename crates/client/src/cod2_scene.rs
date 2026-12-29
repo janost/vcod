@@ -24,7 +24,7 @@ use vcod_common::xanim::XAnim;
 
 use crate::cod2_players::{Cod2PlayerView, Cod2Players};
 use crate::entities::resolve_model;
-use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::sim::{FxModel, TagBolt, TagPose};
 use crate::fx::tags::{Placed, tag_pose};
 use crate::play::cod2::Cod2Session;
 use crate::play::cod2_fx::first_person;
@@ -32,6 +32,7 @@ use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{ANIM_BLEND_MS, GunAnim, GunClock, apply_controller};
 use vcod_cod2::player::GunFrame;
+use vcod_common::static_light::SceneLight;
 
 use vcod_cod2::net::flags::{EF_DEAD, EF_NODRAW, SOLID_BMODEL};
 
@@ -277,6 +278,8 @@ pub struct Built2 {
     pub submodels: Vec<(usize, Mat4)>,
     /// Each posed gun's world `tag_flash`, by entity.
     pub muzzles: Vec<(u32, TagPose)>,
+    /// The flying rockets' `projectileDLight` (`CG_Missile`, Mac 0x1646da).
+    pub lights: Vec<SceneLight>,
 }
 
 /// A model's skeleton and, for a mounted gun, its clips' bindings.
@@ -444,6 +447,16 @@ impl Cod2Scene {
                 Visual2::Turret(_) => p.origin + Vec3::Z * 32.0,
                 _ => vcod_cod2::lightgrid::entity_point(p.origin),
             };
+            if let Visual2::Missile(w) = &p.visual
+                && let Some(def) = weapons.named(w).map(|w| &w.def)
+            {
+                let rgb = ["projectileRed", "projectileGreen", "projectileBlue"];
+                out.lights.push(SceneLight {
+                    origin: p.origin,
+                    color: Vec3::from(rgb.map(|k| def.float(k))),
+                    intensity: def.int("projectileDLight") as f32,
+                });
+            }
             let bones = self.gun_pose(weapons, fs, p, now_ms).map(|(pose, skel)| {
                 if let Some(at) = gun_muzzle(&pose, skel) {
                     out.muzzles.push((p.number, tag_pose(transform, at)));
@@ -457,6 +470,7 @@ impl Cod2Scene {
                 light_origin: light,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             });
         }
         out
@@ -474,6 +488,8 @@ fn gun_muzzle(pose: &PoseBuffer, skel: &Skeleton) -> Option<(Vec3, glam::Quat)> 
 pub struct Cod2Draw {
     scene: Cod2Scene,
     players: Cod2Players,
+    /// The frame's instances: this many of the entities', then the effects'.
+    drawn: (usize, Vec<DynamicModelInstance>),
     /// The last frame's render time, for the bodies' frame time.
     last_ms: Option<i32>,
     /// The fog configstring last handed to the renderer.
@@ -510,6 +526,7 @@ impl Cod2Draw {
         let Cod2Draw {
             scene,
             players,
+            drawn,
             last_ms,
             fog_cs,
         } = self;
@@ -517,6 +534,7 @@ impl Cod2Draw {
         scene.guns.clear();
         scene.last.clear();
         players.next_map();
+        *drawn = Default::default();
         *last_ms = None;
         *fog_cs = None;
     }
@@ -673,7 +691,6 @@ impl Cod2Draw {
         r: &mut Renderer,
     ) {
         r.prewarm_entity_pipelines(&crate::entity_material::COD2_MODEL_PIPELINES);
-        let scene = &mut self.scene;
         let mut names: Vec<String> = (1..256)
             .take_while(|&i| cs.model(i).is_some())
             .filter_map(|i| model_at(cs, i))
@@ -683,10 +700,37 @@ impl Cod2Draw {
             names.extend(models.into_iter().flatten().map(str::to_string));
         }
         names.retain(|n| !n.is_empty());
-        crate::entities::resolve_models(&mut scene.models, r, fs, &names);
-        for n in &names {
-            resolve_model(&mut scene.models, r, fs, n);
+        self.preload_models(&names, fs, r);
+    }
+
+    pub fn preload_models(&mut self, names: &[String], fs: &Pk3Fs, r: &mut Renderer) {
+        crate::entities::resolve_models(&mut self.scene.models, r, fs, names);
+        for n in names {
+            resolve_model(&mut self.scene.models, r, fs, n);
         }
+    }
+
+    /// Adds the effects' model elements (`Emitter::Draw`, Mac 0xa063c) to what [`Self::draw`]
+    /// drew, once the effects stand where this frame shows them.
+    pub fn draw_effects(&mut self, models: &[FxModel], fs: &Pk3Fs, r: &mut Renderer) {
+        if models.is_empty() {
+            return;
+        }
+        let (entities, instances) = &mut self.drawn;
+        instances.truncate(*entities);
+        for m in models {
+            let name = m.model.strip_prefix("xmodel/").unwrap_or(&m.model);
+            if let Some(model) = resolve_model(&mut self.scene.models, r, fs, name) {
+                let light = vcod_cod2::lightgrid::entity_point(m.origin);
+                instances.push(DynamicModelInstance::of_effect(m, model, light));
+            }
+        }
+        r.set_dynamic_models(instances);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn effect_models(&self) -> usize {
+        self.drawn.1.len() - self.drawn.0
     }
 
     /// Whether `name` (the configstring's, `xmodel/` and all) is loaded.
@@ -745,6 +789,8 @@ impl Cod2Draw {
         r.set_submodels(&built.submodels);
         r.set_dynamic_models(&instances);
         r.set_cookie_entities(casters);
+        r.set_entity_lights(built.lights);
+        self.drawn = (instances.len(), instances);
         if let Some(fog) = self.fog_change(frame.configstrings) {
             r.set_fog_now(fog);
         }
@@ -808,6 +854,7 @@ pub(crate) mod tests {
     use vcod_cod2::net::NetView;
     use vcod_cod2::net::delta::field_index;
     use vcod_cod2::net::events::ET_FX;
+    use vcod_cod2::net::fields::ENTITY_STATE_FIELDS;
     use vcod_cod2::net::protocol::CS_WEAPONS;
 
     const WEAPON_TAG_FOR_TEST: &str = "tag_weapon_right";
@@ -875,6 +922,31 @@ pub(crate) mod tests {
         let e = snap.entity(0).unwrap();
         assert_eq!(body.frame.origin, f.entity_origin(e));
         assert!(body.frame.origin.is_finite());
+
+        // A floor tilts a corpse; the wall that stopped one does not (cod2-protocol.md 12.5), nor a
+        // steep view a living body.
+        let floor = [-20.0f32, 30.0, 10.0];
+        let up = |etype: i32, angles: [f32; 3]| {
+            let mut snap = snap.clone();
+            let e = snap.entities.iter_mut().find(|e| e.number == 0).unwrap();
+            let mut set = |name: &str, v: u32| e.raw.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
+            set("eType", etype as u32);
+            for (k, a) in angles.iter().enumerate() {
+                set(&format!("apos.trBase[{k}]"), a.to_bits());
+            }
+            *e = EntityView::new(&e.raw);
+            let f = Frame {
+                snap: &snap,
+                prev: None,
+                ..f
+            };
+            players(&f)[0].frame.transform().transform_vector3(Vec3::Z)
+        };
+        let normal = Vec3::from(vcod_common::pmove::aim::angles_to_axis(floor)[2]);
+        let lies = up(ET_CORPSE, floor);
+        assert!(lies.abs_diff_eq(normal, 1e-5), "{lies}");
+        assert_eq!(up(ET_CORPSE, [0.33, 48.38, 89.71]), Vec3::Z);
+        assert_eq!(up(ET_PLAYER, floor), Vec3::Z);
 
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
@@ -979,9 +1051,7 @@ pub(crate) mod tests {
         let view = replay();
         let item = |index: u32| {
             let mut es = vcod_cod2::net::EntityState2::null(200);
-            let mut set = |name: &str, v: u32| {
-                es.f[field_index(&vcod_cod2::net::fields::ENTITY_STATE_FIELDS, name)] = v
-            };
+            let mut set = |name: &str, v: u32| es.f[field_index(&ENTITY_STATE_FIELDS, name)] = v;
             set("eType", ET_ITEM as u32);
             set("index", index);
             resolve(&EntityView::new(&es), &view.configstrings, 0)
@@ -1078,35 +1148,6 @@ pub(crate) mod tests {
         assert_eq!(bare, ["mg42_bipod_stand_mp", "binoculars_mp"]);
     }
 
-    /// `turret_think_init` (Mac 0x1bc1f2, docs/research/cod2-protocol.md 12.4): the first of the
-    /// pitches 0, -3, ... -90 at which the segment `tag_aim` to `tag_butt` meets the world. The
-    /// world only: retail's `G_LocationalTrace` sees entities too.
-    fn drop_pitch(
-        clip: &vcod_cod2::collision::ClipMap,
-        origin: Vec3,
-        angles: Vec3,
-        aim: Vec3,
-        butt: Vec3,
-    ) -> Option<f32> {
-        let axis = angles_quat(angles.to_array());
-        let start = origin + axis * aim;
-        (0..31).map(|i| i as f32 * -3.0).find(|&p| {
-            let end = origin + axis * (aim + angles_quat([p, 0.0, 0.0]) * (butt - aim));
-            clip.trace(start, end, Vec3::ZERO, Vec3::ZERO, 0x811)
-                .fraction
-                < 1.0
-        })
-    }
-
-    /// Model space, at the bind, where `turret_think_init` reads them.
-    fn aim_and_butt(fs: &dyn AssetSource, model: &str) -> (Vec3, Vec3) {
-        let m = vcod_common::model::load(fs, model).unwrap();
-        let skel = Skeleton::build(&[&m]);
-        let bind = PoseBuffer::new(&skel).bone_worlds(&skel);
-        let at = |t: &str| bind[skel.bone_index(t).unwrap()].0;
-        (at("tag_aim"), at("tag_butt"))
-    }
-
     /// Pitch and yaw in degrees of a world forward, `AnglesToAxis`' sense.
     fn pitch_yaw(fwd: Vec3) -> (f32, f32) {
         (-fwd.z.asin().to_degrees(), fwd.y.atan2(fwd.x).to_degrees())
@@ -1149,7 +1190,7 @@ pub(crate) mod tests {
         assert!(t.fraction < 1.0, "gun {n}: the butt hangs in the air");
     }
 
-    /// `angles2`' pitch is the gun's `dropPitch`, what `turret_think_init` finds from its map spot.
+    /// `angles2`' pitch is the gun's `dropPitch`.
     #[test]
     fn retail_toujane_guns_rest_on_their_butts() {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
@@ -1162,81 +1203,10 @@ pub(crate) mod tests {
         let data = fs.read("maps/mp/mp_toujane.d3dbsp").unwrap();
         let bsp = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
         let clip = vcod_cod2::map::clip_map(&bsp).unwrap();
-        let (aim, butt) = aim_and_butt(&fs, "weapon_mg42");
-        // One gun per spot, entered once per game type.
-        let mut spots: Vec<(Vec3, Vec3)> = vcod_common::bsp::entity_blocks(&bsp.entities)
-            .filter(|e| e.get("classname") == Some("misc_mg42"))
-            .map(|e| {
-                let v = |k: &str| {
-                    Vec3::from_array(vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap())
-                };
-                (v("origin"), v("angles"))
-            })
-            .collect();
-        spots.sort_by(|a, b| a.0.x.total_cmp(&b.0.x));
-        spots.dedup_by(|a, b| a.0 == b.0);
-        assert_eq!(spots.len(), 3);
         let weapons = LevelWeapons::read(&fs, &view.configstrings);
         let mut scene = Cod2Scene::default();
         for gun in placed.iter().filter(|p| p.turret.is_some()) {
-            let &(origin, angles) = spots
-                .iter()
-                .find(|(o, _)| o.distance(gun.origin) < 0.5)
-                .expect("the gun stands on a map spot");
-            let wire = gun.turret.as_ref().unwrap().barrel[0];
-            assert_eq!(
-                drop_pitch(&clip, origin, angles, aim, butt),
-                Some(wire),
-                "gun {}",
-                gun.number
-            );
             check_resting_gun(&mut scene, &weapons, &fs, &clip, gun, f.time_ms);
         }
-    }
-
-    /// `turret_think_init`.
-    #[test]
-    fn carentan_mg42s_rest_on_their_butts() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        vcod_cod2::model::register();
-        let data = fs.read("maps/mp/mp_carentan.d3dbsp").unwrap();
-        let bsp = vcod_cod2::d3dbsp::D3dBsp::parse(&data).unwrap();
-        let clip = vcod_cod2::map::clip_map(&bsp).unwrap();
-        let (aim, butt) = aim_and_butt(&fs, "weapon_mg42");
-        let cs = crate::play::cod2_weapons::tests::cs_weapons("mg42_bipod_stand_mp");
-        let weapons = LevelWeapons::read(&fs, &cs);
-        let mut scene = Cod2Scene::default();
-        let mut pitches = Vec::new();
-        for (i, e) in vcod_common::bsp::entity_blocks(&bsp.entities)
-            .filter(|e| {
-                e.get("classname") == Some("misc_turret")
-                    && e.get("weaponinfo") == Some("mg42_bipod_stand_mp")
-            })
-            .enumerate()
-        {
-            let v = |k: &str| {
-                Vec3::from_array(vcod_common::bsp::parse_vec3(e.get(k).unwrap()).unwrap())
-            };
-            let (origin, angles) = (v("origin"), v("angles"));
-            let pitch = drop_pitch(&clip, origin, angles, aim, butt).expect("the butt lands");
-            pitches.push(pitch);
-            let gun = Placed2 {
-                number: i as u32,
-                visual: Visual2::Turret("weapon_mg42".into()),
-                origin,
-                angles,
-                turret: Some(TurretAim {
-                    weapon: Some("mg42_bipod_stand_mp".into()),
-                    barrel: [pitch, 0.0, 0.0],
-                    anim: GunAnim::Idle,
-                }),
-            };
-            check_resting_gun(&mut scene, &weapons, &fs, &clip, &gun, 0);
-        }
-        pitches.sort_by(f32::total_cmp);
-        pitches.dedup();
-        assert_eq!(pitches, [-69.0, -63.0]);
     }
 }

@@ -2,27 +2,7 @@
 //! section 4). Both directions compress the whole block past the plain
 //! header with it, LSB-first.
 
-/// `msg_hData` as `cod4_lnxded` 1.7 holds it (0x82287a0, file offset
-/// 0x1e07a0); `iw3mp.exe` carries the same 1 KB at 0x6bbc10.
-pub const WEIGHTS: [u32; 256] = [
-    274054, 68777, 40460, 40266, 48059, 39006, 48630, 27692, 17712, 15439, 12386, 10758, 9420,
-    9979, 9346, 15256, 13184, 14319, 7750, 7221, 6095, 5666, 12606, 7263, 7322, 5807, 11628, 6199,
-    7826, 6349, 7698, 9656, 28968, 5164, 13629, 6058, 4745, 4519, 5199, 4807, 5323, 3433, 3455,
-    3563, 6979, 5229, 5002, 4423, 14108, 13631, 11908, 11801, 10261, 7635, 7215, 7218, 9353, 6161,
-    5689, 4649, 5026, 5866, 8002, 10534, 15381, 8874, 11798, 7199, 12814, 6103, 4982, 5972, 6779,
-    4929, 5333, 3503, 4345, 6098, 14117, 16440, 6446, 3062, 4695, 3085, 4198, 4013, 3878, 3414,
-    5514, 4092, 3261, 4740, 4544, 3127, 3385, 7688, 11126, 6417, 5297, 4529, 6333, 4210, 7056,
-    4658, 6190, 3512, 2843, 3479, 9369, 5203, 4980, 5881, 7509, 4292, 6097, 5492, 4648, 2996, 4988,
-    4163, 6534, 4001, 4342, 4488, 6039, 4827, 7112, 8654, 26712, 8688, 9677, 9368, 7209, 3399,
-    4473, 4677, 11087, 4094, 3404, 4176, 6733, 3702, 11420, 4867, 5968, 3475, 3722, 3560, 4571,
-    2720, 3189, 3099, 4595, 4044, 4402, 3889, 4989, 3186, 3153, 5387, 8020, 3322, 3775, 2886, 4191,
-    2879, 3110, 2576, 3693, 2436, 4935, 3017, 3538, 5688, 3444, 3410, 9170, 4708, 3425, 3273, 3684,
-    4564, 6957, 4817, 5224, 3285, 3143, 4227, 5630, 6053, 5851, 6507, 13692, 8270, 8260, 5583,
-    7568, 4082, 3984, 4574, 6440, 3533, 2992, 2708, 5190, 3889, 3799, 4582, 6020, 3464, 4431, 3495,
-    2906, 2243, 3856, 3321, 8759, 3928, 2905, 3875, 4382, 3885, 5869, 6235, 10685, 4433, 4639,
-    4305, 4683, 2849, 3379, 4683, 5477, 4127, 3853, 3515, 4913, 3601, 5237, 6617, 9019, 4857, 4112,
-    5180, 5998, 4925, 4986, 6365, 7930, 5948, 8085, 7732, 8643, 8901, 9653, 32647,
-];
+use vcod_common::net::huffman::Huffman as Tables;
 
 /// Every symbol's code as `cod4_lnxded` 1.7 builds it, root first, `0` for a node's first link
 /// (0x812af70 stores each node as a constant). Symbol 256 is the NYT leaf, which ends a decode.
@@ -67,17 +47,8 @@ pub const CODES: [&str; 257] = [
 /// The NYT symbol: a decode stops on it.
 const END: u16 = 256;
 
-/// A trie link at or past this is a leaf: the symbol is `link - LEAF`.
-const LEAF: u16 = 0x8000;
-
-/// The 1.7 code: [`CODES`] as bit strings for the writer and as a trie for
-/// the reader.
-pub struct Huffman {
-    /// Per symbol: the code, step `i` in bit `i`, and its length.
-    codes: [(u16, u8); 257],
-    /// Interior nodes, the root first; each holds its `0` and `1` links.
-    trie: Vec<[u16; 2]>,
-}
+/// The 1.7 code.
+pub struct Huffman(Tables);
 
 impl Default for Huffman {
     fn default() -> Self {
@@ -87,78 +58,29 @@ impl Default for Huffman {
 
 impl Huffman {
     pub fn new() -> Huffman {
-        let mut h = Huffman {
-            codes: [(0, 0); 257],
-            trie: vec![[0; 2]],
-        };
-        for (sym, code) in CODES.iter().enumerate() {
-            let steps: Vec<usize> = code.bytes().map(|b| (b - b'0') as usize).collect();
-            h.codes[sym] = (
-                steps.iter().rev().fold(0, |acc, &b| acc << 1 | b as u16),
-                steps.len() as u8,
-            );
-            let (last, path) = steps.split_last().expect("no empty code");
-            let mut at = 0;
-            for &b in path {
-                if h.trie[at][b] == 0 {
-                    h.trie.push([0; 2]);
-                    h.trie[at][b] = (h.trie.len() - 1) as u16;
-                }
-                at = h.trie[at][b] as usize;
-            }
-            h.trie[at][*last] = LEAF + sym as u16;
-        }
-        h
+        Huffman(Tables::of_codes(CODES.map(|code| {
+            let bits = code.bytes().rev();
+            let code_bits = bits.fold(0, |acc, b| acc << 1 | u16::from(b - b'0'));
+            (code_bits, code.len() as u8)
+        })))
     }
 
     /// Bits in a byte's code.
     pub fn code_len(&self, sym: u8) -> usize {
-        self.codes[sym as usize].1 as usize
-    }
-
-    /// A byte's code as a 0/1 string, root first.
-    pub fn code(&self, sym: u8) -> String {
-        CODES[sym as usize].to_string()
+        CODES[usize::from(sym)].len()
     }
 
     /// `MSG_ReadBitsCompress`: decode until the input's bits run out, so the
     /// pad bits of the last byte may decode to a stray byte or two.
     pub fn decompress(&self, src: &[u8]) -> Vec<u8> {
-        let bits = src
-            .iter()
-            .flat_map(|&byte| (0..8).map(move |i| (byte >> i & 1) as usize));
-        let mut out = Vec::new();
-        let mut at = 0;
-        for b in bits {
-            let link = self.trie[at][b];
-            if link < LEAF {
-                at = link as usize;
-                continue;
-            }
-            if link - LEAF == END {
-                break;
-            }
-            out.push((link - LEAF) as u8);
-            at = 0;
-        }
-        out
+        self.0.decode(src, |symbol, whole| {
+            (whole && symbol != END).then_some(symbol as u8)
+        })
     }
 
     /// `MSG_WriteBitsCompress`: each byte's code, LSB-first, zero padded.
     pub fn compress(&self, src: &[u8]) -> Vec<u8> {
-        let mut out = Vec::with_capacity(src.len());
-        let mut bit = 0usize;
-        for &c in src {
-            let (code, len) = self.codes[c as usize];
-            for i in 0..len {
-                if bit.is_multiple_of(8) {
-                    out.push(0);
-                }
-                out[bit / 8] |= ((code >> i & 1) as u8) << (bit % 8);
-                bit += 1;
-            }
-        }
-        out
+        self.0.compress_block(src)
     }
 }
 
@@ -174,36 +96,14 @@ mod tests {
         assert_eq!(&back[..data.len()], &data[..]);
     }
 
+    /// The tables take a full tree: no code starts another, and no run of bits starts none.
     #[test]
     fn codes_fill_a_full_tree() {
-        // Every interior link is used and no code prefixes another: the
-        // trie build would have overwritten a link otherwise.
-        let h = Huffman::new();
-        assert_eq!(h.trie.len(), 256);
-        assert!(h.trie.iter().flatten().all(|&l| l != 0));
-        let leaves = h.trie.iter().flatten().filter(|&&l| l >= LEAF).count();
-        assert_eq!(leaves, 257);
-    }
-
-    #[test]
-    fn codes_are_a_huffman_code_for_the_weights() {
-        // Any Huffman tree over `WEIGHTS` plus the zero-weight NYT costs the
-        // same; ties only move codes between equal weights.
-        let mut heap: std::collections::BinaryHeap<std::cmp::Reverse<u64>> = WEIGHTS
-            .iter()
-            .map(|&w| std::cmp::Reverse(w as u64))
-            .chain([std::cmp::Reverse(0)])
-            .collect();
-        let mut optimal = 0;
-        while heap.len() > 1 {
-            let a = heap.pop().unwrap().0;
-            let b = heap.pop().unwrap().0;
-            optimal += a + b;
-            heap.push(std::cmp::Reverse(a + b));
+        let filled: usize = CODES.iter().map(|c| 1 << (11 - c.len())).sum();
+        assert_eq!(filled, 1 << 11);
+        for (i, a) in CODES.iter().enumerate() {
+            let starts = |(j, b): (usize, &&str)| i != j && b.starts_with(a);
+            assert!(!CODES.iter().enumerate().any(starts), "{a}");
         }
-        let cost: u64 = (0..256)
-            .map(|s| WEIGHTS[s] as u64 * CODES[s].len() as u64)
-            .sum();
-        assert_eq!(cost, optimal);
     }
 }

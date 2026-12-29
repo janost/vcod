@@ -678,7 +678,7 @@ mod tests {
 
     use super::super::tests::{
         apply, click_at, click_item, click_named, main_at_start, map_list, response, start_as_text,
-        top_name, ui, ui_with_team_menu,
+        top_name, ui, ui_fixture, ui_with_team_menu,
     };
 
     #[test]
@@ -841,7 +841,7 @@ mod tests {
 
     #[test]
     fn tab_moves_the_focus_while_held_and_its_release_takes_it_back() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let over = UiEffect::Sound("mouse_over".into());
@@ -867,7 +867,7 @@ mod tests {
 
     #[test]
     fn with_the_cursor_on_no_item_tab_walks_the_items() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, _) = main_at_start(&mut ui, &shell);
         ui.mouse_move(0.0, 479.0, 640.0, 480.0, &shell);
@@ -888,7 +888,7 @@ mod tests {
 
     #[test]
     fn tab_in_an_edit_field_carries_the_edit_to_the_next_field() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let mut shell = Shell::new();
         ui.open_menu("createfavorite_popmenu", &Shell::new(), &mut Vec::new());
         let m = ui.find("createfavorite_popmenu").unwrap();
@@ -934,7 +934,7 @@ mod tests {
 
     #[test]
     fn an_exec_key_runs_ahead_of_the_focus_keys() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let play = |s: &str| vec!["play".to_string(), s.to_string()];
@@ -960,7 +960,7 @@ mod tests {
 
     #[test]
     fn focus_runs_on_focus_leave_focus_and_the_focus_sound() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&Shell::new(), &mut Vec::new());
         let m = ui.find("main").unwrap();
@@ -1006,9 +1006,9 @@ mod tests {
 
     #[test]
     fn an_item_with_no_focus_sound_plays_item_focus_sound() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
-        // Stock `main.menu` comments its `itemFocusSound` out.
+        // As stock `main.menu`, which comments its `itemFocusSound` out.
         assert_eq!(ui.assets.item_focus_sound, None);
         ui.assets.item_focus_sound = Some("global".into());
         let (m, start) = main_at_start(&mut ui, &shell);
@@ -1025,7 +1025,7 @@ mod tests {
 
     #[test]
     fn the_mouse_reaches_a_menu_under_the_top_one_unless_that_is_a_popup() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&Shell::new(), &mut Vec::new());
         ui.open_menu("mods_menu", &Shell::new(), &mut Vec::new());
@@ -1054,7 +1054,7 @@ mod tests {
 
     #[test]
     fn opening_a_menu_runs_a_mouse_pass_at_the_cursor() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         let quit = ui.find("quit_popmenu").unwrap();
@@ -1074,7 +1074,7 @@ mod tests {
 
     #[test]
     fn exec_key_takes_the_mouse_buttons_and_the_wheel() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let play = |s: &str| vec!["play".to_string(), s.to_string()];
@@ -1106,7 +1106,7 @@ mod tests {
 
     #[test]
     fn overlapping_items_all_take_the_mouse_and_trade_the_focus() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let join = (ui.menus[m].items.iter())
@@ -1145,7 +1145,7 @@ mod tests {
 
     #[test]
     fn a_click_acts_on_the_focused_item_of_overlapping_ones() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let join = (ui.menus[m].items.iter())
@@ -1171,7 +1171,7 @@ mod tests {
 
     #[test]
     fn a_focused_item_a_cvar_test_hides_still_takes_the_click() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let mut shell = Shell::new();
         shell.execute("set vcod_test_gate 1");
         let m = ui.find("main").unwrap();
@@ -1197,7 +1197,7 @@ mod tests {
 
     #[test]
     fn the_middle_button_and_enter_act_on_the_focused_item() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         ui.menus[m].items[start].action = vec!["play".into(), "start".into()];
@@ -1221,7 +1221,7 @@ mod tests {
 
     #[test]
     fn enter_on_an_edit_field_starts_the_edit() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_menu("createfavorite_popmenu", &shell, &mut Vec::new());
         let m = ui.find("createfavorite_popmenu").unwrap();
@@ -1241,7 +1241,7 @@ mod tests {
 
     #[test]
     fn a_text_item_takes_the_focus_and_the_click_on_its_text_only() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = start_as_text(&mut ui, &shell);
         let r = ui.menus[m].items[start].rect;
@@ -1273,7 +1273,7 @@ mod tests {
 
     #[test]
     fn a_menu_ignores_key_repeats() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         for code in [KeyCode::Escape, KeyCode::Enter, KeyCode::ArrowDown] {

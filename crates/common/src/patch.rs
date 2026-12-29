@@ -84,6 +84,32 @@ impl Arith {
     }
 }
 
+/// The one build a [`CollisionWorld`](crate::collision::CollisionWorld) holds and runs.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct TraceBuild {
+    pub arith: Arith,
+    /// Under `Msvc`, United Offensive's client: its bevel test and its capsule clip sum some terms
+    /// in another order (cod15-movement.md 8.4, 8.5).
+    pub uo_client: bool,
+}
+
+impl TraceBuild {
+    pub const fn server(arith: Arith) -> Self {
+        TraceBuild {
+            arith,
+            uo_client: false,
+        }
+    }
+
+    /// The Windows client's of the install or server that speaks `p`.
+    pub fn client(p: &crate::net::protocol::Cod1Wire) -> Self {
+        TraceBuild {
+            arith: Arith::for_client(),
+            uo_client: p.is_uo(),
+        }
+    }
+}
+
 /// The product a three-term sum adds last; the other two are summed first,
 /// which is one rounding whatever their order.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -104,19 +130,31 @@ pub(crate) fn dot_last(a: V3, b: V3, last: Last) -> f64 {
     }
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 struct Plane {
     n: V3,
     d: f32,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug)]
 struct Border {
     plane: i32,
     inward: bool,
 }
 
-#[derive(Clone, Debug, PartialEq)]
+impl Border {
+    /// The border's plane as a trace takes it: `inward` flips it.
+    fn oriented(self, planes: &[Plane]) -> (V3, f32) {
+        let p = planes[self.plane as usize];
+        if self.inward {
+            ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
+        } else {
+            (p.n, p.d)
+        }
+    }
+}
+
+#[derive(Clone, Debug)]
 struct Facet {
     surface: i32,
     borders: Vec<Border>,
@@ -145,13 +183,12 @@ pub enum Sweep {
     Capsule { radius: f32, offset: f32 },
 }
 
-/// A hit closer than the fraction handed in: retail's fraction, the plane
-/// normal it reports, and the unclamped enter fraction of that plane.
+/// A hit closer than the fraction handed in: retail's fraction and the plane
+/// normal it reports.
 #[derive(Clone, Copy, Debug)]
 pub struct PatchHit {
     pub fraction: f32,
     pub normal: V3,
-    pub raw: f32,
 }
 
 fn dot(a: V3, b: V3) -> f64 {
@@ -431,14 +468,9 @@ fn winding_bounds(w: &Winding) -> (V3, V3) {
 /// The per-patch plane pool and facet list `CM_PatchCollideFromGrid` fills.
 struct Builder<'a> {
     arith: Arith,
+    uo_client: bool,
     /// What is left of the map's work, in plane tests.
     budget: &'a mut u64,
-    /// Under `Msvc`, United Offensive's client: its bevel test sums the
-    /// points in another order (cod15-movement.md 8.4).
-    uo: bool,
-    /// Set when some bevel test the build ran reads otherwise in the other
-    /// Windows client's order.
-    uo_split: bool,
     planes: Vec<Plane>,
     facets: Vec<Facet>,
     /// A full pool or an empty budget: the patch is refused, and the rest of
@@ -695,14 +727,8 @@ impl Builder<'_> {
                     let mut behind = false;
                     let mut front = false;
                     for (i, p) in w.iter().enumerate() {
-                        let dist = |last| self.arith.var(self.arith.dot(*p, n, last) - d_ext);
-                        let own = bevel_last(i, w.len(), self.uo);
-                        let other = bevel_last(i, w.len(), !self.uo);
-                        let dd = dist(own);
-                        if self.arith == Arith::Msvc && own != other {
-                            let side = |x: f64| (x > 0.1, x < -0.1);
-                            self.uo_split |= side(dd) != side(dist(other));
-                        }
+                        let last = bevel_last(i, w.len(), self.uo_client);
+                        let dd = self.arith.var(self.arith.dot(*p, n, last) - d_ext);
                         if dd > 0.1 {
                             front = true;
                             break;
@@ -898,7 +924,6 @@ fn check_facet_plane(
     e: V3,
     arith: Arith,
     enter: &mut f32,
-    enter_raw: &mut f32,
     leave: &mut f32,
 ) -> Option<bool> {
     let d1 = arith.var(arith.dot(s, n, Last::X) - f64::from(d));
@@ -910,11 +935,11 @@ fn check_facet_plane(
         return Some(false);
     }
     if d1 > d2 {
-        let raw = arith.gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2));
-        let f = raw.max(0.0);
+        let f = arith
+            .gcc_var((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2))
+            .max(0.0);
         if f > f64::from(*enter) {
             *enter = f as f32;
-            *enter_raw = raw as f32;
             return Some(true);
         }
     } else {
@@ -941,19 +966,11 @@ fn snap_vector(v: &mut V3) {
     }
 }
 
-/// The box `facet`'s axial planes close, in the trace's sense of each
-/// border (`inward` flips the plane), when all six are there.
+/// The box `facet`'s axial planes close, each border [`Border::oriented`], when all six are there.
 fn facet_box(planes: &[Plane], facet: &Facet) -> Option<(V3, V3)> {
     let (mut lo, mut hi) = ([None; 3], [None; 3]);
     let s = planes[facet.surface as usize];
-    let borders = facet.borders.iter().map(|b| {
-        let p = planes[b.plane as usize];
-        if b.inward {
-            ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-        } else {
-            (p.n, p.d)
-        }
-    });
+    let borders = facet.borders.iter().map(|b| b.oriented(planes));
     for (n, d) in std::iter::once((s.n, s.d)).chain(borders) {
         for i in 0..3 {
             let axial = (0..3).all(|j| j == i || n[j] == 0.0);
@@ -970,65 +987,17 @@ fn facet_box(planes: &[Plane], facet: &Facet) -> Option<(V3, V3)> {
 }
 
 impl PatchCollide {
-    /// `CM_GeneratePatchCollide` (0x804dfb4): `points` are the record's control points, rows of
-    /// `width`; `tolerance` is its subdivision distance. `None` where retail would stop the map
+    /// `CM_GeneratePatchCollide` (0x804dfb4, 1.5b 0x804bf99..0x804f9b3) on a record's control
+    /// `points`, rows of `width`, and subdivision distance. `None` where retail would stop the map
     /// load, and once `budget`, the work left to the map, is empty.
     pub fn generate(
         width: usize,
         height: usize,
         tolerance: i32,
         points: &[V3],
+        TraceBuild { arith, uo_client }: TraceBuild,
         budget: &mut u64,
     ) -> Option<Self> {
-        Self::generate_as(width, height, tolerance, points, Arith::Kept, budget)
-    }
-
-    /// [`Self::generate`] in `arith`'s arithmetic: 1.5b's own build of
-    /// the same functions (0x804bf99..0x804f9b3) rounds where 1.1d's does
-    /// not.
-    pub fn generate_as(
-        width: usize,
-        height: usize,
-        tolerance: i32,
-        points: &[V3],
-        arith: Arith,
-        budget: &mut u64,
-    ) -> Option<Self> {
-        Self::generate_in(width, height, tolerance, points, arith, false, budget).map(|(p, _)| p)
-    }
-
-    /// The Windows clients' builds ([`Arith::Msvc`]): 1.1's and 1.5's, and
-    /// United Offensive's where its bevel test's order reads otherwise
-    /// ([`bevel_last`]).
-    pub fn generate_msvc(
-        width: usize,
-        height: usize,
-        tolerance: i32,
-        points: &[V3],
-        budget: &mut u64,
-    ) -> Option<(Self, Option<Self>)> {
-        let mut build =
-            |uo| Self::generate_in(width, height, tolerance, points, Arith::Msvc, uo, budget);
-        let (own, split) = build(false)?;
-        let uo = split
-            .then(|| build(true))
-            .flatten()
-            .map(|(p, _)| p)
-            .filter(|p| !p.same_clip(&own));
-        Some((own, uo))
-    }
-
-    /// The build, and whether one of its bevel tests reads otherwise in the
-    /// other Windows client's order.
-    fn generate_in(
-        width: usize,
-        height: usize,
-        tolerance: i32,
-        points: &[V3],
-        arith: Arith,
-        uo: bool,
-        budget: &mut u64,
-    ) -> Option<(Self, bool)> {
         if width < 3
             || height < 3
             || width.is_multiple_of(2)
@@ -1077,9 +1046,8 @@ impl PatchCollide {
         }
         let mut b = Builder {
             arith,
+            uo_client,
             budget,
-            uo,
-            uo_split: false,
             planes: Vec::new(),
             facets: Vec::new(),
             overflow: false,
@@ -1089,15 +1057,13 @@ impl PatchCollide {
             return None;
         }
         let facet_boxes = b.facets.iter().map(|f| facet_box(&b.planes, f)).collect();
-        let split = b.uo_split;
-        let p = PatchCollide {
+        Some(PatchCollide {
             planes: b.planes,
             facets: b.facets,
             facet_boxes,
             mins: mins.map(|v| v - 1.0),
             maxs: maxs.map(|v| v + 1.0),
-        };
-        Some((p, split))
+        })
     }
 
     pub fn facet_count(&self) -> usize {
@@ -1127,11 +1093,6 @@ impl PatchCollide {
         arith: Arith,
     ) -> Option<PatchHit> {
         self.trace_as(start, end, sweep, fraction, true, arith)
-    }
-
-    /// Whether `other` holds the same planes and facets.
-    pub fn same_clip(&self, other: &PatchCollide) -> bool {
-        self.planes == other.planes && self.facets == other.facets
     }
 
     /// [`Self::trace`], with or without the facet box reject; the tests
@@ -1166,14 +1127,11 @@ impl PatchCollide {
             }
             let mut enter = -1.0f32;
             let mut leave = fraction;
-            let mut enter_raw = -1.0f32;
             let mut hitnum: i64 = -1;
             let mut normal = [0.0f32; 3];
             let mut check = |n: V3, d: f32, hit_index: i64| -> bool {
                 let (d, s, e) = Self::capsule_plane(n, d, radius, offset, start, end);
-                let Some(hit) =
-                    check_facet_plane(n, d, s, e, arith, &mut enter, &mut enter_raw, &mut leave)
-                else {
+                let Some(hit) = check_facet_plane(n, d, s, e, arith, &mut enter, &mut leave) else {
                     return false;
                 };
                 if hit {
@@ -1189,12 +1147,7 @@ impl PatchCollide {
                 continue;
             }
             for (j, b) in facet.borders.iter().enumerate() {
-                let p = self.planes[b.plane as usize];
-                let (n, d) = if b.inward {
-                    ([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-                } else {
-                    (p.n, p.d)
-                };
+                let (n, d) = b.oriented(&self.planes);
                 if !check(n, d, j as i64) {
                     continue 'facets;
                 }
@@ -1207,7 +1160,6 @@ impl PatchCollide {
                 best = Some(PatchHit {
                     fraction: enter,
                     normal,
-                    raw: enter_raw,
                 });
             }
         }
@@ -1274,12 +1226,10 @@ impl PatchCollide {
             let p = self.planes[facet.surface as usize];
             let d1 = arith.gcc_var(arith.dot(start, p.n, Last::X) - f64::from(p.d));
             let d2 = arith.gcc_var(arith.dot(end, p.n, Last::Z) - f64::from(p.d));
-            let raw = ((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32;
-            fraction = raw.max(0.0);
+            fraction = (((d1 - SURFACE_CLIP_EPSILON) / (d1 - d2)) as f32).max(0.0);
             best = Some(PatchHit {
                 fraction,
                 normal: p.n,
-                raw,
             });
         }
         best
@@ -1324,12 +1274,8 @@ impl PatchCollide {
             let s = self.planes[facet.surface as usize];
             behind(s.n, s.d)
                 && facet.borders.iter().all(|b| {
-                    let p = self.planes[b.plane as usize];
-                    if b.inward {
-                        behind([-p.n[0], -p.n[1], -p.n[2]], -p.d)
-                    } else {
-                        behind(p.n, p.d)
-                    }
+                    let (n, d) = b.oriented(&self.planes);
+                    behind(n, d)
                 })
         })
     }
@@ -1339,9 +1285,11 @@ impl PatchCollide {
 pub(crate) mod tests {
     use super::*;
 
-    /// [`PatchCollide::generate`] without a budget.
+    const KEPT: TraceBuild = TraceBuild::server(Arith::Kept);
+
+    /// [`PatchCollide::generate`] as 1.1d, without a budget.
     fn generate(w: usize, h: usize, tolerance: i32, pts: &[V3]) -> Option<PatchCollide> {
-        PatchCollide::generate(w, h, tolerance, pts, &mut u64::MAX.clone())
+        PatchCollide::generate(w, h, tolerance, pts, KEPT, &mut u64::MAX.clone())
     }
 
     /// A flat 3x3 patch at z 0 over x, y in 0..64: CoD keeps the
@@ -1411,7 +1359,7 @@ pub(crate) mod tests {
     fn a_full_plane_pool_ends_the_build() {
         let cost = |n: usize| {
             let mut budget = u64::MAX;
-            let built = PatchCollide::generate(n, n, i32::MAX, &bumpy(n), &mut budget);
+            let built = PatchCollide::generate(n, n, i32::MAX, &bumpy(n), KEPT, &mut budget);
             assert!(built.is_none(), "{n}");
             u64::MAX - budget
         };
@@ -1426,9 +1374,9 @@ pub(crate) mod tests {
     fn an_empty_budget_refuses_a_patch_a_full_one_builds() {
         let pts = bumpy(9);
         let mut left = 1 << 30;
-        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, &mut left).is_some());
+        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, KEPT, &mut left).is_some());
         let mut half = ((1 << 30) - left) / 2;
-        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, &mut half).is_none());
+        assert!(PatchCollide::generate(9, 9, i32::MAX, &pts, KEPT, &mut half).is_none());
         assert_eq!(half, 0);
     }
 
@@ -1569,13 +1517,8 @@ pub(crate) mod tests {
             let x = patch.trace_as(a, b, sweep, f, true, Arith::Kept);
             let y = patch.trace_as(a, b, sweep, f, false, Arith::Kept);
             let key = |h: &Option<PatchHit>| {
-                h.as_ref().map(|h| {
-                    (
-                        h.fraction.to_bits(),
-                        h.normal.map(f32::to_bits),
-                        h.raw.to_bits(),
-                    )
-                })
+                h.as_ref()
+                    .map(|h| (h.fraction.to_bits(), h.normal.map(f32::to_bits)))
             };
             assert_eq!(key(&x), key(&y), "{a:?} -> {b:?} at {f}");
             hits += usize::from(x.is_some());
@@ -1704,8 +1647,7 @@ pub(crate) mod tests {
             let mut b = Builder {
                 arith: Arith::Msvc,
                 budget: &mut u64::MAX.clone(),
-                uo: false,
-                uo_split: false,
+                uo_client: false,
                 planes,
                 facets: Vec::new(),
                 overflow: false,
@@ -1750,8 +1692,7 @@ pub(crate) mod tests {
             let mut w = words(&case);
             let (n, d, s, e) = (w.v(), w.f(), w.v(), w.v());
             let (mut enter, mut leave) = (w.f(), w.f());
-            let mut raw = enter;
-            let r = check_facet_plane(n, d, s, e, Arith::Msvc, &mut enter, &mut raw, &mut leave);
+            let r = check_facet_plane(n, d, s, e, Arith::Msvc, &mut enter, &mut leave);
             let got = format!(
                 "{} {} {} {}",
                 u8::from(r.is_some()),

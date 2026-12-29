@@ -61,8 +61,8 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   | `particle_cloud*` | | the cloud pass (9.14) |
 
   Texture scroll on world surfaces and every other family stay on the
-  stage. The stock materials of 24 sets (objective, the renderer's
-  post-effect materials, distortion, the shadow cookie sets) take the
+  stage. The stock materials of 23 sets (objective, the renderer's
+  post-effect materials, the shadow cookie sets) take the
   colour-map-only fallback; `materials::fallback_use` says which of them
   default play shows (9.11), and `materials::Report` counts them.
 
@@ -278,6 +278,28 @@ tables (VERIFIED, tables read):
   bits (INFERRED, the `& 0x30` test on the material's byte 0x30 in
   `RB_RenderDrawSurfList` 0x000d5630).
 
+### 3.1 The polygon offset
+
+- With `n` the field (1 or 2), `gfx_d3d_mp_x86_s.dll` sets
+  `D3DRS_SLOPESCALEDEPTHBIAS` (0xaf) to `n * r_polygonOffsetScale` and
+  `D3DRS_DEPTHBIAS` (0xc3) to `n * r_polygonOffsetBias / 65536` (the float at
+  0x1019be38; 0x1003d261..0x1003d347). Both dvars default to -1, in -4 to 4 and
+  -16 to 16 (0x1000ad6a, 0x1000ad8e). On a card without the slope state the
+  depth bias counts twice and nothing scales (0x1003d2e8). VERIFIED (the
+  disassembly).
+- 1.7 does the same (0x632db0, called at 0x632374 and 0x632f41;
+  `r_polygonOffsetScale` at 0x62a58e and `r_polygonOffsetBias` at 0x62a5d7,
+  both -1 (0x70ad40); 1/65536 at 0x70b408). Its field 3 is the shadow maps'
+  (cod4-world.md 3.6.2). VERIFIED (the disassembly).
+- So the bias is a share of the whole depth range: at a near plane of 4 it
+  pulls a decal 3.8 units nearer at 1000 units and 15 at 2000. CoD1's
+  `glPolygonOffset(-1, -2)` counts units of the depth buffer, 1/128 of it.
+  vcod drew CoD2's and CoD4's with that pair until it had
+  `PolygonOffset::Range`; on mp_carentan the edge under a roof's ridge showed
+  through the decal, and shadows on shutters were missing. Against retail's
+  shots the mean difference fell at ten spots of the 18 and rose at none.
+  VERIFIED (retail's shots).
+
 ## 4. Technique sets
 
 Grammar, read off the parser in 0x0010413a (INFERRED); all 77 stock dx9
@@ -339,6 +361,11 @@ The 34 types, in table order, with STABS enum names (VERIFIED):
   glow) draws after every lit one whatever its `sortKey`, and the `sky` type's
   `unlit_*` backdrops before them. VERIFIED (retail's shots of a mp_matmata
   wall, its key 11 stain over key 11 `phong_blend` decals). vcod: `sort_of`.
+- An unblended material keeps its place by key too: mp_breakout's
+  `v_dec_debris` (key 10, alpha tested) lies over the blended
+  `v_woodfloor01dec` (key 8) of the same floor. VERIFIED (retail's shot at
+  5400 4759 250). Nine of the 15 stock maps have such a pair on one plane.
+  VERIFIED (a walk of their triangles).
 - `RB_RenderDrawSurfList` (0x000d5630) turns the lit base into the real
   type per draw surface (INFERRED, the branches in the decompile): a surface with a lightmap
   stays 6 (lightmap); a surface without one (lightmap index 0x1f out of
@@ -617,7 +644,7 @@ family has `_lfog` and unfogged twins) (VERIFIED, techset files):
 | dynamic probe | `lprobe*` (`_s`, `_dtl`, `_a`, `_scroll`, `_flag`) | entities: players, weapons, script models; unlit world soups |
 | multiply decal | `vertcol_mul` (2 passes) | `effect_multiply` world overlays, 16% of world triangles |
 | depth prepass | `zprepass`, `zprepass_atest` | every opaque phong surface |
-| point light | `l_point*` | dynamic lights, additive |
+| point light | `l_point*` | dynamic lights, additive (9.15) |
 | unlit / effects | `vertcol_simple`, `vertcol_shaded*`, `effect_add`, `zfeather*` | `2d`, `effect*`, fullbright |
 | sky | `sky` | the sky cube |
 | water | `water_l_sun` | the six water materials |
@@ -721,7 +748,8 @@ Per family:
   triangles, on mp_toujane 3 cover 4,404 (VERIFIED, census of the two
   maps' surfaces and `materials/*`). vcod draws them through the
   stage path's `Multiply` variant (`fs_multiply`, `Material::vertex_multiply`)
-  in one pass, fading the factor to white with the fog in place of pass 2.
+  and pass 2 as a second stage (`MultiplyFog`, `fs_multiply_fog`). A moved
+  model draws the first alone.
 - Blend layer (`phong_blend*` sets, `lmap_a*` techniques): the material's
   own SrcAlpha/InvSrcAlpha passes the `nofog` statemap (alpha test GT0
   added), and `USE_ALPHA` makes the output alpha the diffuse alpha, colour
@@ -973,7 +1001,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   draws the compiled `vertcol_shaded` stage, colour map times vertex
   colour, unlit; a static prop takes the corners' mean plus the sun's
   colour times its visibility, times the vertex colour
-  (`ambient_prop_colour`). `vertcol_shaded` also lerps toward
+  (`fs_smodel` under `M_AMBIENT`). `vertcol_shaded` also lerps toward
   `materialColor` by its alpha. Besides `RB_SetMaterialColorCmd`
   (0x000d4e6a), which copies the value `R_AddCmdSetMaterialColor` (mac
   0x000c88c2, reached only through its refexport slot) queued, the
@@ -1573,6 +1601,14 @@ vcod's port.
   (VERIFIED, the disassembly; the Mac's `RB_BlendSavedScreenCmd` 0x000d968e
   builds the same colour byte-swapped). So CoD2's screen blend is CoD1's
   capture and blend (cod2-hud.md 16) through this material.
+- The two times are the drawn server time, where 1.1 takes the wall clock: the
+  command reads 0x10981bb8 (0x100311b0), which only the begin-view command
+  writes (0x1003268e), off the refdef's time, `cg.time` (Mac 0x1cefca,
+  `cg + 0x285b8`). VERIFIED (the stores). So a demo held by `cl_freezeDemo`
+  blends at 0.99 and greys and doubles a little more each frame, and under
+  `cl_avidemo 20` each picture keeps 0.56 of the last. Retail's running
+  pictures of the stock shock have vcod's colours to 0.2 of a level. VERIFIED
+  (window grabs of the running demo).
 - `shell_shock.hlsl`: the feedback times the vertex colour, its rgb
   `lerp(c, dot(c, (0.299, 0.587, 0.114)), 0.25)`, alpha the vertex
   alpha; the `shellshock` material blends SrcAlpha, InvSrcAlpha (VERIFIED,
@@ -1634,6 +1670,10 @@ fallback; only the visible ones log a warning (9.13). The rest:
   stock MP draws none although `r_distortion` defaults to 1 (INFERRED). `distortion_floatz.hlsl` reads
   `sampler.resolvedPostSun`, the copy `RB_ApplyEarlyPostEffectsCmd`
   (0x000d68f8) takes when `r_distortion` or `r_glow` is on (VERIFIED).
+  It is CoD4's shader (cod4-effects.md 17) but for the vertex colour: here
+  all of `rgb` multiplies the bent picture and none scales the bend (VERIFIED,
+  `materials/shaders/lib/distortion.hlsl`). vcod: `Family::Distortion` and
+  `fx.wgsl`'s `fs_distort`.
 
 ### 9.12 Water: `water_l_sun`
 
@@ -1894,6 +1934,46 @@ fallback; only the visible ones log a warning (9.13). The rest:
   perspective-correct texcoords, blended on an 8-bit target): within 2 of
   255 over 90% of the pixels, the rest on an edge, a texel seam or the
   roof's line, with the roofed half's flakes dropped.
+
+### 9.15 Point lights: `l_point*`
+
+- Who queues them: `R_AddLightToScene` (Mac 0xc51ba) keeps the first
+  `r_dlightLimit` lights of a frame (default 4, 0 to 32, Mac 0xc8f98).
+  `CG_Missile` (0x1646da) adds a rocket's `projectileDLight` with the
+  entities, an effect's `Light` element adds itself as the effects draw
+  (0xab07e). VERIFIED (the decompilation).
+- The pass: `R_GetPointLightPartitions` (0xedd24) lists, for each light, every
+  draw surface whose bounds lie within its radius: world, static models,
+  entities and the view weapon (the table at 0x34a420 has no bounds for
+  effects and marks). `R_GenerateFrame`'s loop then clears the target's
+  alpha and draws each list with its set's `l_point*` technique, after the
+  scene and the sun, before the emissive surfaces. VERIFIED (the
+  decompilation).
+- `additive_fogged.sm` blends `InvDestAlpha, One` and masks alpha out
+  (`colorWrite Enable, Disable`), so the cleared alpha stays 0 and every
+  layer of a pixel adds its light: the ground keeps its own under a blended
+  layer. VERIFIED (the statemap; the ground under `v_dec_mudtrack` in a
+  capture).
+- The colour goes in as floats: `Light::Update` (Mac 0xa2bc8) takes
+  `UpdateRGB`'s, which only a particle's byte store clamps. `heavy_view`'s
+  light, (1, 0.714, 0.62) by 1.307, adds 1.33 times the red to green that a
+  light cut at 1 adds. VERIFIED (the decompilation, a capture).
+- `lib/light_point.hlsl`: the colour map (plus the detail map) times the vertex
+  colour, times `lightColor * max(0, N.L)`, times the falloff at `distance /
+  radius`. No technique sets `USE_SPECULAR`. VERIFIED.
+- The falloff is the light def's image: `lights/light_dynamic` names
+  `falloff_linear.iwi`, 16 texels, 1 up to 1/8 of the radius, then straight
+  down to 0 at 7/8. VERIFIED (the file).
+- The `phong_*` and `ambient_*` sets name an `l_point*` technique, the effect,
+  unlit, sky and water sets none. VERIFIED (the technique sets).
+
+vcod sums the lights in the lit shaders (`cod2_point.wgsl`,
+`cod2_light::point_lights`), on blended world layers, static models,
+entities and the view weapon. The opaque world takes them in one additive
+pass past the decals (`fs_points`), so a layer on it hides none. Where it
+differs: a decal on a static model takes the light in place of the model, a
+script model of an `ambient_*` set takes none, and of more than four effect
+lights the nearest four count.
 
 ## 10. Images
 

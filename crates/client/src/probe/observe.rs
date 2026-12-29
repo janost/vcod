@@ -1,6 +1,7 @@
 //! The print-only modes: `--probe-follow`, `--probe-fall`, `--probe-compass`, `--probe-items`,
 //! `--probe-ride`.
 
+use super::fixture::csv;
 use super::*;
 use vcod_common::net::msg::{EsField, PsField};
 
@@ -96,11 +97,7 @@ impl FollowProbe {
             .map_or(0, |t| now.saturating_duration_since(t).as_millis());
         let o = s.ps.origin(p);
         let players: Vec<u32> = s.entities.keys().copied().filter(|n| *n < 64).collect();
-        let v = [
-            s.ps.get_f32(p, PsField::Velocity0),
-            s.ps.get_f32(p, PsField::Velocity1),
-            s.ps.get_f32(p, PsField::Velocity2),
-        ];
+        let v = PsField::VELOCITY.map(|n| s.ps.get_f32(p, n));
         println!(
             "FOLLOW t={ms} snap {} st={} clientNum={} pm_type={} pm_flags={:#x} eFlags={:#x} \
 ct={} origin=[{:.1},{:.1},{:.1}] vel=[{:.1},{:.1},{:.1}] view=[{:.1},{:.1}] viewheight={} \
@@ -164,22 +161,13 @@ impl FallProbe {
             return;
         }
         self.spawned = true;
-        let o = s.ps.origin(p);
-        let v = s.ps.viewangles(p);
-        let vel = PsField::VELOCITY.map(|n| s.ps.get_f32(p, n));
         println!(
-            "SPAWNED t={} ct={} origin={},{},{} view={},{},{} vel={},{},{}",
+            "SPAWNED t={} ct={} origin={} view={} vel={}",
             s.server_time,
             s.ps.get(p, PsField::CommandTime),
-            o[0],
-            o[1],
-            o[2],
-            v[0],
-            v[1],
-            v[2],
-            vel[0],
-            vel[1],
-            vel[2]
+            csv(s.ps.origin(p)),
+            csv(s.ps.viewangles(p)),
+            csv(PsField::VELOCITY.map(|n| s.ps.get_f32(p, n)))
         );
     }
 
@@ -239,20 +227,10 @@ impl FallProbe {
         if self.cmds.is_empty() {
             return None;
         }
-        let steps: Vec<String> = self
-            .cmds
-            .windows(2)
-            .map(|w| (w[1].0 - w[0].0).to_string())
-            .collect();
-        let yaws: Vec<String> = self
-            .cmds
-            .iter()
-            .filter_map(|c| c.1.map(|y| y.to_string()))
-            .collect();
-        let yaws = if yaws.is_empty() {
-            String::new()
-        } else {
-            format!(" yaw={}", yaws.join(","))
+        let steps = csv(self.cmds.windows(2).map(|w| w[1].0 - w[0].0));
+        let yaws = match csv(self.cmds.iter().filter_map(|c| c.1)) {
+            y if y.is_empty() => y,
+            y => format!(" yaw={y}"),
         };
         let mut tail = String::new();
         for (key, list) in [
@@ -266,20 +244,13 @@ impl FallProbe {
                 list.clear();
             }
         }
-        let walls: Vec<String> = std::iter::once(self.walls[0])
-            .chain(self.walls.windows(2).map(|w| w[1].saturating_sub(w[0])))
-            .map(|w| w.to_string())
-            .collect();
-        let seqs: Vec<String> = std::iter::once(self.seqs[0])
-            .chain(self.seqs.windows(2).map(|w| w[1].wrapping_sub(w[0])))
-            .map(|q| q.to_string())
-            .collect();
+        let walls = self.walls.windows(2).map(|w| w[1].saturating_sub(w[0]));
+        let seqs = self.seqs.windows(2).map(|w| w[1].wrapping_sub(w[0]));
         let line = format!(
-            "CMDS st={} d={}{yaws}{tail} w={} q={}",
+            "CMDS st={} d={steps}{yaws}{tail} w={} q={}",
             self.cmds[0].0,
-            steps.join(","),
-            walls.join(","),
-            seqs.join(",")
+            csv(std::iter::once(self.walls[0]).chain(walls)),
+            csv(std::iter::once(self.seqs[0]).chain(seqs))
         );
         self.cmds.clear();
         self.walls.clear();
@@ -297,7 +268,7 @@ impl FallProbe {
     pub(super) fn observe(&mut self, snap: &net::snapshot::Snapshot) {
         let p = wire();
         let i = |n: PsField| snap.ps.get(p, n);
-        let f = |n: PsField| f32::from_bits(snap.ps.get(p, n) as u32);
+        let o = snap.ps.origin(p);
         let mut key = vec![
             i(PsField::GroundEntityNum),
             i(PsField::PmFlags),
@@ -309,11 +280,7 @@ impl FallProbe {
         key.push(i(PsField::CommandTime) * (key[0] == net::protocol::ENTITYNUM_NONE as i32) as i32);
         // and a corpse's slide, which moves nothing else either
         if i(PsField::PmType) == PM_DEAD {
-            key.extend([
-                i(PsField::Origin0),
-                i(PsField::Origin1),
-                i(PsField::Origin2),
-            ]);
+            key.extend(PsField::ORIGIN.map(i));
         }
         // and a prone body's bend, printed once it is non-zero
         let bend = [
@@ -336,38 +303,30 @@ impl FallProbe {
         self.last = Some(key);
         let dir = f32::from_bits(heading as u32);
         let bend = if bend != [0; 3] {
-            let [h, p, w] = bend.map(|b| f32::from_bits(b as u32));
-            format!(" prone={h},{p},{w} dir={dir}")
+            let bend = bend.map(|b| f32::from_bits(b as u32));
+            format!(" prone={} dir={dir}", csv(bend))
         } else if prone {
             format!(" dir={dir}")
         } else {
             String::new()
         };
         println!(
-            "FALL t={} ct={} origin={:.3},{:.3},{:.3} vel={},{},{} ground={} pm_type={} pm_flags=0x{:x} pm_time={} \
-health={} seq={} events=[{},{},{},{}] parms=[{},{},{},{}]{bend} legs={} torso={}",
+            "FALL t={} ct={} origin={:.3},{:.3},{:.3} vel={} ground={} pm_type={} pm_flags=0x{:x} pm_time={} \
+health={} seq={} events=[{}] parms=[{}]{bend} legs={} torso={}",
             snap.server_time,
             i(PsField::CommandTime),
-            f(PsField::Origin0),
-            f(PsField::Origin1),
-            f(PsField::Origin2),
-            f(PsField::Velocity0),
-            f(PsField::Velocity1),
-            f(PsField::Velocity2),
+            o[0],
+            o[1],
+            o[2],
+            csv(PsField::VELOCITY.map(|n| snap.ps.get_f32(p, n))),
             i(PsField::GroundEntityNum),
             i(PsField::PmType),
             i(PsField::PmFlags),
             i(PsField::PmTime),
             snap.ps.health(),
             i(PsField::EventSequence),
-            ev_v1(i(PsField::Events0)),
-            ev_v1(i(PsField::Events1)),
-            ev_v1(i(PsField::Events2)),
-            ev_v1(i(PsField::Events3)),
-            i(PsField::EventParms0),
-            i(PsField::EventParms1),
-            i(PsField::EventParms2),
-            i(PsField::EventParms3),
+            csv(PsField::EVENTS.map(|n| ev_v1(i(n)))),
+            csv(PsField::EVENT_PARMS.map(i)),
             anims[0],
             anims[1],
         );
@@ -483,21 +442,11 @@ impl ItemsProbe {
             let i = |n: EsField| e.get(p, n);
             let tr = |g: [EsField; 9]| {
                 let t = Trajectory::read(e, p, g);
-                // Shortest round-trip floats: a gate reads the wire's bits back.
-                format!(
-                    "{},{},{},{},{},{},{},{}",
-                    t.tr_type,
-                    t.tr_time,
-                    t.base.x,
-                    t.base.y,
-                    t.base.z,
-                    t.delta.x,
-                    t.delta.y,
-                    t.delta.z
-                )
+                let v = csv([t.base, t.delta].iter().flat_map(|v| v.to_array()));
+                format!("{},{},{v}", t.tr_type, t.tr_time)
             };
             let line = format!(
-                "index={} clientNum={} eFlags={} ground={} pos={} apos={} seq={} events={},{},{},{} parms={},{},{},{}",
+                "index={} clientNum={} eFlags={} ground={} pos={} apos={} seq={} events={} parms={}",
                 i(EsField::Index),
                 i(EsField::ClientNum),
                 i(EsField::EFlags),
@@ -505,14 +454,8 @@ impl ItemsProbe {
                 tr(Trajectory::POS),
                 tr(Trajectory::APOS),
                 i(EsField::EventSequence),
-                ev_v1(i(EsField::Events0)),
-                ev_v1(i(EsField::Events1)),
-                ev_v1(i(EsField::Events2)),
-                ev_v1(i(EsField::Events3)),
-                i(EsField::EventParms0),
-                i(EsField::EventParms1),
-                i(EsField::EventParms2),
-                i(EsField::EventParms3),
+                csv(EsField::EVENTS.map(|n| ev_v1(i(n)))),
+                csv(EsField::EVENT_PARMS.map(i)),
             );
             if self.last.get(&num) != Some(&line) {
                 println!("ITEM t={} num={num} {line}", snap.server_time);
@@ -594,22 +537,20 @@ origin={:.3},{:.3},{:.3}",
             kept
         });
         let i = |n: PsField| snap.ps.get(p, n);
-        let f = |n: PsField| f32::from_bits(snap.ps.get(p, n) as u32);
+        let o = snap.ps.origin(p);
         println!(
-            "RIDE t={} ct={} origin={:.3},{:.3},{:.3} vel={},{},{} ground={} pm_type={} pm_flags=0x{:x} \
+            "RIDE t={} ct={} origin={:.3},{:.3},{:.3} vel={} ground={} pm_type={} pm_flags=0x{:x} \
 viewyaw={:.3} delta_yaw={}",
             snap.server_time,
             i(PsField::CommandTime),
-            f(PsField::Origin0),
-            f(PsField::Origin1),
-            f(PsField::Origin2),
-            f(PsField::Velocity0),
-            f(PsField::Velocity1),
-            f(PsField::Velocity2),
+            o[0],
+            o[1],
+            o[2],
+            csv(PsField::VELOCITY.map(|n| snap.ps.get_f32(p, n))),
             i(PsField::GroundEntityNum),
             i(PsField::PmType),
             i(PsField::PmFlags),
-            f(PsField::Viewangles1),
+            snap.ps.get_f32(p, PsField::Viewangles1),
             i(PsField::DeltaAngles1),
         );
     }
@@ -647,9 +588,8 @@ mod tests {
                 delta_num: -1,
                 snap_flags: 0,
                 ps,
-                entities: BTreeMap::new(),
+                entities: Default::default(),
                 clients: BTreeMap::new(),
-                valid: true,
             }
         };
         let mut fall = FallProbe::default();

@@ -3,10 +3,10 @@
 //!
 //! `PM_CheckJump` and 1.5's jump penalty.
 
-use super::footsteps::SURF_NO_SOUND;
 use super::ground::Takeoff;
 use super::ladder::{LADDER_PUSHOFF_SPEED, forward3};
 use super::state::{MoveRules, PlayerState, PmEvent, PmInput, Stance};
+use crate::contents::SURF_NOSTEPS;
 use crate::net::event_ids::EV_JUMP_BASE;
 use glam::Vec3;
 
@@ -80,11 +80,8 @@ pub(super) fn check_jump(
     // surfaceparm emits nothing (@0x2ed90-0x2edb9).
     let sf = ps.ground_surface_flags;
     let mat = crate::collision::sound_material(sf);
-    if mat != 0 && sf & SURF_NO_SOUND == 0 {
-        events.push(PmEvent {
-            event: EV_JUMP_BASE + mat,
-            parm: 0,
-        });
+    if mat != 0 && sf & SURF_NOSTEPS == 0 {
+        events.push(PmEvent::plain(EV_JUMP_BASE + mat));
     }
     ps.aim_spread_scale = (ps.aim_spread_scale + JUMP_SPREAD_ADD).min(JUMP_SPREAD_MAX);
     ps.jumped = true;

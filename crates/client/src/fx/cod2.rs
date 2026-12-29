@@ -66,7 +66,7 @@ fn ends(p: &Primitive, c: Channel) -> Curve {
     Curve {
         start: v(0.0),
         end: v(1.0),
-        linear: true,
+        ramp: efx::Ramp::LINEAR,
     }
 }
 
@@ -95,7 +95,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         CurveV3 {
             start: v(0.0),
             end: v(1.0),
-            linear: true,
+            ramp: efx::Ramp::LINEAR,
         }
     };
     let atlas = p.materials.iter().map(|m| (m.clone(), atlas(m))).collect();
@@ -111,6 +111,7 @@ pub fn to_emitter(p: Primitive, atlas: &dyn Fn(&str) -> (u32, u32)) -> Emitter {
         radius: r1(p.radius),
         height: r1(p.height),
         origin: r3(p.origin),
+        origin2: r3(p.origin2),
         cullrange: p.spawn_range.1,
         rotation: r1(p.rotation),
         angle: r3(p.angle),
@@ -253,13 +254,18 @@ impl Live {
         (a + (b - a) * w) * self.scale[c as usize]
     }
 
-    /// Colour 0..1 (`Particle::UpdateRGB`, Mac 0xa1c6a): clamped as the
-    /// byte store clamps.
+    /// A particle's colour, 0..1 as the byte store clamps it.
     pub fn rgb(&self, t: f32) -> Vec3 {
+        self.light_rgb(t).clamp(Vec3::ZERO, Vec3::ONE)
+    }
+
+    /// `Particle::UpdateRGB` (Mac 0xa1c6a). `Light::Update` (Mac 0xa2bc8)
+    /// passes it on as floats, so a light goes past 1.
+    pub fn light_rgb(&self, t: f32) -> Vec3 {
         let p = &self.el.prim;
         let a = Vec3::from(p.channel(Channel::Rgb).curve.sample(t));
         let b = Vec3::from(p.channel(Channel::RgbRand).curve.sample(t));
-        (a.lerp(b, self.weight[0]) * self.scale[Channel::Rgb as usize]).clamp(Vec3::ZERO, Vec3::ONE)
+        a.lerp(b, self.weight[0]) * self.scale[Channel::Rgb as usize]
     }
 
     /// `Particle::UpdateAlpha` (Mac 0xa5178), clamped to 0..1.
@@ -323,6 +329,26 @@ impl Live {
         self.origin + d * life_s + self.up * (self.gravity * age_s * age_s)
     }
 
+    /// `Particle::GetTotalVelocity` (Mac 0xa3e5e).
+    pub fn velocity(&self, age_s: f32) -> Vec3 {
+        let p = &self.el.prim;
+        let life_s = self.life_ms * 0.001;
+        let t = (age_s / life_s).min(1.0);
+        let value = |first: Channel, w: [f32; 3]| {
+            Vec3::from_array(std::array::from_fn(|i| {
+                let c = first as usize + i;
+                let a = p.channels[c].curve.sample1(t);
+                let b = p.channels[c + 3].curve.sample1(t);
+                (a + (b - a) * w[i]) * self.scale[c]
+            }))
+        };
+        let v1 = value(Channel::VelocityX, self.vel_w);
+        let v2 = value(Channel::Velocity2X, self.vel2_w);
+        self.to_frame(v1, p.has(attr::ABSOLUTE_VEL))
+            + self.to_frame(v2, p.has(attr::ABSOLUTE_VEL2))
+            + self.up * (self.gravity * t * life_s)
+    }
+
     /// The atlas cell drawn `age_ms` in, as the quad's four uvs in
     /// `make_quad`'s corner order; `None` for a one-frame material
     /// (`Particle::Update`'s sequence step, Mac 0xa7970).
@@ -351,9 +377,9 @@ impl Live {
         Some([[u0, v0], [u0 + cw, v0], [u0 + cw, v0 + ch], [u0, v0 + ch]])
     }
 
-    /// Whether a sprite of this kind stretches along its travel.
+    /// Whether a sprite of this kind has a length.
     pub fn stretches(&self) -> bool {
-        matches!(self.el.prim.kind, Kind::Tail | Kind::Line)
+        matches!(self.el.prim.kind, Kind::Tail | Kind::Cylinder)
     }
 
     /// The frame `f` maps points and directions through, applied to the

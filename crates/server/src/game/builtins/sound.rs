@@ -320,7 +320,7 @@ mod tests {
     use super::*;
     use crate::game::commands::one;
     use crate::game::testing::fixture;
-    use vcod_common::net::protocol::CS_SOUNDS_V1;
+    use vcod_common::net::protocol::CS_LAYOUT_V1;
     use vcod_gsc::{Host, Target};
 
     #[test]
@@ -376,7 +376,7 @@ mod tests {
                 .unwrap();
             assert_eq!(
                 es.field_i32(p, "eventParms[0]"),
-                (alias - CS_SOUNDS_V1) as i32
+                (alias - CS_LAYOUT_V1.sounds()) as i32
             );
         });
     }

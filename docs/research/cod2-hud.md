@@ -60,8 +60,12 @@ number. VERIFIED.
 `CG_LoadHudMenu` (Mac 0x1440da) loads every file `ui_mp/hud.txt` names, and
 `Item_Paint` (0x16fe0e) leaves out an item whose `dvarTest` its `showDvar` or
 `hideDvar` refuses (`Item_EnableShowViaDvar` with 4). VERIFIED (decompile).
-Mods do both. vcod draws the owner draws of every listed file by their dvars,
-and not an item without one, such as a text off a `dvar`.
+Mods do both. An item without an owner draw paints its window and its text:
+`text`, else the value of its `dvar`, translated from an `@`
+(`Item_Text_Paint`, 0x169784), in its own font, scale, style and `forecolor`.
+An owner draw with a `text` paints that first and draws from 8 past its end
+(`Item_OwnerDraw_Paint`, 0x16a712). VERIFIED (decompile). vcod draws every
+item of every listed file so.
 
 | menu | owner draws |
 |---|---|
@@ -761,8 +765,8 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 
 `CG_CalcViewValues` (0x1d3b28) on a first-person body off a turret adds
 `BG_CalculateViewAngles` (0x8033a) to the predicted angles, then runs
-`CG_ShakeCamera`, `AnglesToAxis`, `CG_PerturbCamera` and `CG_CalcFov`.
-INFERRED (the call order).
+`CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
+`CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
@@ -853,6 +857,59 @@ hip crosshair. VERIFIED.
 
 The stock scoped Kar98k draws `scope_overlay_german` at 480 x 480 and
 zooms to 15 past 0.42 in. VERIFIED (`weapons/mp/kar98k_sniper_mp`).
+
+### 17.5 The view rides `tag_camera`
+
+After `CG_ShakeCamera` and `AnglesToAxis`, before `CG_PerturbCamera` and
+`CG_CalcFov` (0x1d3b28; `CoD2MP_s.exe` 0x4cf730, called at 0x4cfb4c).
+VERIFIED (both codes):
+
+1. The refdef's origin, axis and angles are copied to `cg + 0x2c0bc`..`0x2c0f4`.
+2. Nothing more for `pm_type` 4 and 5, in third person (`cg + 0x25bc0`), on a
+   gun (`eFlags` 0x300), without a view weapon, its DObj or the bone.
+3. The bone's rotation and origin times the refdef's axis and origin are the
+   new axis and origin, and `AxisToAngles` gives the new angles.
+
+The sight and the stance are not asked. The pose is this frame's:
+`CG_DrawActiveFrame` (0x1d4a50) runs `CG_UpdateViewWeaponAnim`, which steps and
+poses the DObj, before `CG_CalcViewValues`. CoD4 uses the last frame's
+(cod4-client-view.md 17.1). VERIFIED (the calls' order). From `pm_type` 6 on
+the weapons' trees are only put back to idle, whose bone rests at the view.
+VERIFIED (0x1dd3fe).
+
+What reads which view. VERIFIED (the operands):
+
+- The copy: the gun's place (`CG_AddViewWeapon`, 0x1da2f8). So the turn leaves
+  the gun where it was in the world, and it moves on the screen against it. It
+  moves so against a shellshock's kick too, which turns the refdef's axis after
+  the copy (`CoD2MP_s.exe` 0x4cf680 copies, 0x4d2320 kicks 0x1516614).
+- The angles before the kick on the kicked axis: `CG_CalcCrosshairPosition`,
+  the middle of a scope's overlay. The overlay goes with the gun.
+- The turned refdef: the scene, `SND_SetListener`, the compass and its marks
+  (0x1a1bbc, 0x1a1ee0, 0x18f13e), the damage icons (0x1d114a) and kick
+  (0x1e3e10), the crosshair names' trace (19.6). The crosshair stays at the
+  centre at the hip, as `CG_AddViewWeapon` stores the turned angles for it.
+- Neither: the predicted playerstate and the cmds' angles, whose aim values are
+  the recoil's (`cg + 0x2c03c`..`0x2c050`, 0x1cefca). On the retail server the
+  player's angles stayed the same through a melee and two reloads.
+
+The stock clips (every weapon of `weapons/mp` with hands, 22 nodes sampled at
+81 times). VERIFIED:
+
+- Every clip but the sight's rise and fall keys the bone, so nothing blends it.
+  `defaultweapon_mp`'s do not.
+- Melee: 7 to 12 degrees and 2.5 to 7.7 units on every gun, the pistols least.
+- Reload: 1.1 to 14.3 degrees (the Webley's most) and at most 1.5 units. The BAR's
+  empty reload does not move it.
+- The Lee-Enfield's shot down the sight 0.25 degrees. No other shot, idle,
+  bolt, raise or drop, no grenade and no binoculars.
+- A clip starts and ends at rest, and a shell-by-shell reload's parts meet
+  within 0.3 degrees. Not so in the files: the SVT-40's melee starts at its peak
+  (12 degrees, 7.7 units), the Thompson's empty reload 0.8 degrees off, the
+  Sten's melee 0.3.
+
+vcod: `cod2_viewmodel::ViewTags::camera` and `play::view::ride_camera`, which
+CoD4 shares.
 
 ## 18. The view weapon's place
 
@@ -1032,6 +1089,12 @@ spring's angles handed in.
   "Disable"). VERIFIED (the material files). They show through walls, so
   vcod draws them as projected 2D quads under the HUD
   (`crates/client/src/cod2_world_hud.rs`).
+- They are no part of the scene: `CG_DrawActiveFrame` (0x1d4a50) calls
+  `CG_DrawPlayerSprites`, `CG_Draw3dHudElems` and `CG_Draw2D` between
+  `CL_BeginDelayedDrawing` and `CL_EndDelayedDrawing` and issues that list after
+  `CG_DrawActive`, whose `R_RenderScene` (0xc5e5c) ends with the glow
+  (`R_AddCmdApplyLatePostEffects`). VERIFIED (the calls). So the glow leaves them
+  alone, unlike CoD4's (cod4-hud.md 17.3).
 
 ### 19.2 Head icons (`CG_DrawPlayerSprites`, 0x1cef3e)
 
@@ -1146,7 +1209,14 @@ The 2D elements of the stock gametypes (`newHudElem`, `newTeamHudElem`,
   `t * 0.006` (0x326644, a turn a minute) with no `duration`; `t` is the
   ms left (11) or gone (12), at least 0.
 
-vcod draws the clocks and the scale (`hud::cod2elem`).
+- A material or a clock with a label draws the label, then its picture to the
+  label's right. The placement takes both widths. The step to the right adds
+  the label's width in grid units to the placed x, which is window pixels
+  (`CoD2MP_s.exe` 0x4dde46..0x4dde54, the width from `UI_TextWidth`), so the
+  picture overlaps the label on a window above 640x480.
+
+vcod draws the clocks, the scale and the label (`hud::cod2elem`), the label's
+width scaled as its glyphs are, so the two do not overlap.
 
 ### 19.6 Crosshair names (`CG_DrawCrosshairNames`, 0x1cddb4)
 

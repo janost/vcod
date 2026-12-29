@@ -191,7 +191,6 @@ pub fn check_ladder_move<P: LadderPm>(pm: &mut P, pml: &mut Pml<P::Tr>) {
     let t = pm.ladder_trace(origin, ma(origin, reach, dir), mins, maxs, mask);
     if ladder(&t) && (!pml.walking || forward_move > 0) {
         if flags & P::Ps::PMF_LADDER != 0 {
-            *pm.ps().pm_flags() |= P::Ps::PMF_LADDER;
             return;
         }
         *pm.ps().ladder_vec() = t.normal;

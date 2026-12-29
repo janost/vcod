@@ -164,7 +164,7 @@ fn elem<R: BufRead>(w: &mut W<R>, s: S) -> Result<FxElem> {
             ..FxTrail::default()
         };
         if w.inline_only(t.ptr(16), 4)? {
-            let b = w.bulk_kept(4, 0x14 * t.i32(12).max(0) as usize)?;
+            let b = w.bytes(4, 0x14 * t.i32(12).max(0) as usize)?;
             let f = crate::walk::f32_at;
             def.verts = b
                 .as_chunks::<0x14>()
@@ -178,7 +178,7 @@ fn elem<R: BufRead>(w: &mut W<R>, s: S) -> Result<FxElem> {
                 .collect();
         }
         if w.inline_only(t.ptr(24), 2)? {
-            let b = w.bulk_kept(2, 2 * t.i32(20).max(0) as usize)?;
+            let b = w.bytes(2, 2 * t.i32(20).max(0) as usize)?;
             def.inds = b
                 .as_chunks::<2>()
                 .0

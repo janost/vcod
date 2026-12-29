@@ -638,6 +638,8 @@ mod tests {
     #[test]
     fn post_each_frame_follows_every_owed_frame_after_a_pings_bots_cs_head() {
         let mut e = engine();
+        tick(&mut e, Instant::now(), 0);
+        assert!(e.game.0.is_empty(), "no owed frame runs nothing");
         tick(&mut e, Instant::now(), 2);
         let post = ["timeouts", "messages", "archive", "heartbeat"];
         let mut want = vec!["pings", "bots", "cs"];
@@ -676,12 +678,5 @@ mod tests {
         assert!(e.fatal().is_some());
         assert_eq!(e.game.0.last(), Some(&"shutdown"));
         assert!(e.quit_requested());
-    }
-
-    #[test]
-    fn no_owed_frame_runs_nothing_under_post_each_frame() {
-        let mut e = engine();
-        tick(&mut e, Instant::now(), 0);
-        assert!(e.game.0.is_empty());
     }
 }

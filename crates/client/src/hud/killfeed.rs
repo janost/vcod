@@ -121,10 +121,10 @@ pub fn line_name(name: &str) -> String {
 }
 
 #[cfg(test)]
-mod tests {
+pub(super) mod tests {
     use super::*;
 
-    fn ev(parm: i32, victim: u32, attacker: i32) -> GameEvent {
+    pub(in crate::hud) fn ev(parm: i32, victim: u32, attacker: i32) -> GameEvent {
         GameEvent {
             event: crate::fx::registry::EV_OBITUARY,
             parm,
@@ -209,50 +209,22 @@ mod tests {
     }
 
     #[test]
-    fn real_weapon_files_carry_kill_icons() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let w = vcod_common::weapon::load(&fs, "kar98k_mp").unwrap();
-        assert_eq!(w.kill_icon.as_deref(), Some("gfx/hud/hud@death_kar98.tga"));
-    }
-
-    #[test]
-    fn decode_reads_victim_attacker_and_weapon_index() {
-        let ob = decode_obituary(&ev(5, 3, 7));
-        assert_eq!(
-            ob,
-            Obituary {
-                attacker: Some(7),
+    fn an_obituary_reads_its_players_and_a_weapon_or_a_mod() {
+        for (ev, attacker, weapon, mod_, case) in [
+            (ev(5, 3, 7), Some(7), 5, NO_MOD, "a weapon"),
+            (ev(0x80 | 21, 3, 7), Some(7), 0, 21, "bit 7: a MOD"),
+            (ev(5, 3, 1022), None, 5, NO_MOD, "the world"),
+            (ev(5, 3, 3), None, 5, NO_MOD, "a suicide"),
+            (ev(5, 3, -1), None, 5, NO_MOD, "no entity"),
+        ] {
+            let want = Obituary {
+                attacker,
                 victim: 3,
-                weapon: 5,
-                mod_: NO_MOD,
-            }
-        );
-    }
-
-    #[test]
-    fn decode_reads_mod_when_bit_seven_is_set() {
-        let parm = 0x80 | 21;
-        let ob = decode_obituary(&ev(parm, 3, 7));
-        assert_eq!(
-            ob,
-            Obituary {
-                attacker: Some(7),
-                victim: 3,
-                weapon: 0,
-                mod_: 21,
-            }
-        );
-    }
-
-    #[test]
-    fn decode_blanks_attacker_for_world_kills_and_suicides() {
-        // world (ENTITYNUM_WORLD)
-        assert_eq!(decode_obituary(&ev(5, 3, 1022)).attacker, None);
-        // suicide
-        assert_eq!(decode_obituary(&ev(5, 3, 3)).attacker, None);
-        assert_eq!(decode_obituary(&ev(5, 3, 7)).attacker, Some(7));
+                weapon,
+                mod_,
+            };
+            assert_eq!(decode_obituary(&ev), want, "{case}");
+        }
     }
 
     #[test]
@@ -261,12 +233,6 @@ mod tests {
         assert_eq!(line_name(&"x".repeat(40)).len(), 31);
         let accents = "\u{e0}".repeat(31);
         assert_eq!(line_name(&accents), accents);
-    }
-
-    #[test]
-    fn decode_guards_a_negative_attacker_entity_num_before_the_cast() {
-        // GameEvent's no-entity sentinel must not wrap through `as u32`.
-        assert_eq!(decode_obituary(&ev(5, 3, -1)).attacker, None);
     }
 
     mod uo {

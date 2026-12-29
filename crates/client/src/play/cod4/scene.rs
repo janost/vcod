@@ -25,6 +25,7 @@ use super::{
 };
 use crate::play::cod4_predict::{self, MirrorDvars, Solid};
 use crate::play::cod4_third_person::{self, ThirdPerson};
+use crate::play::third_person;
 use crate::play::{cod4_kick, cod4_physics, cod4_shock};
 
 impl Cod4Session {
@@ -200,14 +201,6 @@ impl Cod4Session {
                 lerp_angles(view(old_ps), view(&new.ps), frac)
             }
         };
-        // A demo's own view: the recorder's rows lerped at the drawn time, read ahead, because rows
-        // read with their messages lag the snapshots.
-        if own
-            && let Source::Demo(d) = &self.source
-            && let Some(view) = d.archived_view(time)
-        {
-            angles = view;
-        }
         let weapons = weapon_list(gs);
         let render_time = time;
         // World 1 steps to the drawn time before the parts are placed.
@@ -674,12 +667,7 @@ impl Cod4Session {
             }
         }
         let crosshair_hit = self.world.as_ref().and_then(|w| {
-            let team = |n: u32| {
-                new.clients
-                    .iter()
-                    .find(|c| c.0[0] == n)
-                    .map_or(0, client_team)
-            };
+            let team = |n: u32| new.client(n).map_or(0, client_team);
             let world = cod4_predict::Solids {
                 clip: &w.clip,
                 solids: &self.shot_solids,
@@ -758,14 +746,15 @@ impl Cod4Session {
             clip: &w.clip,
             solids: &self.shot_solids,
         });
-        let (mins, maxs) = cod4_third_person::BOX;
+        let (mins, maxs) = third_person::BOX;
         let trace = |a: Vec3, b: Vec3| {
             world.as_ref().map_or(1.0, |w| {
                 w.trace(a, b, mins, maxs, pass, cod4_third_person::MASK)
                     .fraction
             })
         };
-        cod4_third_person::camera(vieworg, angles, dead_yaw, self.third_person, &trace)
+        let dvars = self.third_person;
+        third_person::camera(vieworg, angles, dead_yaw, dvars.range, dvars.angle, &trace)
     }
 }
 
@@ -796,7 +785,7 @@ pub fn crosshair_scan(
         Vec3::ZERO,
         Vec3::ZERO,
         own,
-        0x280_3001,
+        vcod_common::contents::cod4::MASK_CROSSHAIR,
     );
     if t.entity_num >= 64 {
         return None;
@@ -858,7 +847,7 @@ pub(super) fn model_cs(gs: &Gamestate, index: u32) -> Option<String> {
 }
 
 fn body_model(gs: &Gamestate, snap: &Snapshot, client: u32) -> Option<String> {
-    let c = snap.clients.iter().find(|c| c.0[0] == client)?;
+    let c = snap.client(client)?;
     model_cs(gs, client_u32(c, "modelindex"))
 }
 
@@ -1000,7 +989,7 @@ fn body_view(
         return None;
     }
     let client = ent_u32(e, "clientNum");
-    let c = snap.clients.iter().find(|c| c.0[0] == client)?;
+    let c = snap.client(client)?;
     let body = model_cs(gs, client_u32(c, "modelindex"))?;
     let attachments = (0..6)
         .filter_map(|i| {

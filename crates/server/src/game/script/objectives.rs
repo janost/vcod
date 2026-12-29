@@ -1,6 +1,79 @@
 //! What the bots read of the level's objectives and pickups.
 
 use super::*;
+use crate::bots::ObjRole;
+use crate::game::builtins::entity::get_ent;
+use crate::game::trigger::entity_abs_bounds;
+use vcod_gsc::{ArrayKey, Cx, Host, StructId};
+
+/// `b` unless the script sent the trigger 10000 units down (`triggerOff`, `pickupFlag`), where
+/// nobody can touch it.
+pub(crate) fn live(b: Bounds) -> Option<Bounds> {
+    (b.1[2] > -5000.0).then_some(b)
+}
+
+pub(crate) fn truthy(v: Value) -> bool {
+    match v {
+        Value::Int(i) => i != 0,
+        Value::Float(f) => f != 0.0,
+        _ => false,
+    }
+}
+
+fn number(v: Value) -> f32 {
+    v.as_f32().unwrap_or(0.0)
+}
+
+fn entity(v: Value) -> Option<EntId> {
+    match v {
+        Value::Entity(e) => Some(e),
+        _ => None,
+    }
+}
+
+/// The side a script value names; the maps' and UO's scripts spell the allies "allied" too.
+pub(crate) fn team_of(cx: &Cx, v: Value) -> Option<Team> {
+    let Value::String(a) = v else {
+        return None;
+    };
+    match cx.resolve(a) {
+        "allied" => Some(Team::Allies),
+        s => Team::from_script(s),
+    }
+}
+
+/// The team that attacks this round and the one that defends, `None` before the script has set
+/// `game[..]`.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Sides {
+    pub attackers: Option<Team>,
+    pub defenders: Option<Team>,
+}
+
+impl Sides {
+    /// Off the `game[..]` keys that name them.
+    pub(crate) fn read(cx: &mut Cx, attackers: &str, defenders: &str) -> Sides {
+        let game = cx.game();
+        let mut side = |key: &str| {
+            let k = ArrayKey::Str(cx.intern_exact(key));
+            team_of(cx, cx.get_index(game, k))
+        };
+        Sides {
+            attackers: side(attackers),
+            defenders: side(defenders),
+        }
+    }
+
+    /// What a player of `clientState.team` `team` does; `None` on neither side.
+    pub(crate) fn role(self, team: i32) -> Option<ObjRole> {
+        let is = |side: Option<Team>| side.is_some_and(|s| s.wire() == team);
+        if is(self.attackers) {
+            Some(ObjRole::Attack)
+        } else {
+            is(self.defenders).then_some(ObjRole::Defend)
+        }
+    }
+}
 
 impl ScriptRuntime {
     /// A number of seconds on `level` (`level.bombtimer`), as ms; `None`
@@ -18,7 +91,6 @@ impl ScriptRuntime {
     /// -1 into each count it found empty (items doc 8); 0 is unset, which the pickup fills. One in
     /// a hazard is left out ([`Self::in_hazard`]).
     pub fn weapon_items(&mut self) -> Vec<(u8, [f32; 3], bool)> {
-        use vcod_gsc::Host;
         let defs = self.host.defs.clone();
         let items: Vec<(EntId, u8, i32)> = self
             .host
@@ -88,24 +160,11 @@ impl ScriptRuntime {
     /// `level.retrieval_objective` and the compass record its `objnum` names. `clients` bounds the
     /// carrier search.
     pub fn re_objectives(&mut self, clients: usize) -> ReObjectives {
-        use crate::game::trigger::entity_abs_bounds;
-        use vcod_gsc::{ArrayKey, Host};
         let level = self.vm.level_id();
-        let client_ents: Vec<(usize, EntId)> = (0..clients)
-            .filter_map(|slot| Some((slot, self.client_entity(slot)?)))
-            .collect();
+        let client_ents = self.client_entities(clients);
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let game = cx.game();
-            let mut team = |key: &str| {
-                let k = ArrayKey::Str(cx.intern_exact(key));
-                match cx.get_index(game, k) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    _ => String::new(),
-                }
-            };
-            let attackers = team("re_attackers");
-            let defenders = team("re_defenders");
+            let sides = Sides::read(cx, "re_attackers", "re_defenders");
             let [list, trigger, goal, objnum, origin, startorigin] = [
                 "retrieval_objective",
                 "trigger",
@@ -117,8 +176,7 @@ impl ScriptRuntime {
             .map(|f| cx.intern_folded(f));
             let Value::Array(list) = cx.get_field(level, list) else {
                 return ReObjectives {
-                    attackers,
-                    defenders,
+                    sides,
                     objectives: Vec::new(),
                 };
             };
@@ -136,7 +194,7 @@ impl ScriptRuntime {
                 ) else {
                     continue;
                 };
-                let pickup = Some(entity_abs_bounds(host, cx, t)).filter(|b| b.1[2] > -5000.0);
+                let pickup = live(entity_abs_bounds(host, cx, t));
                 // Lying away from where the round put it: dropped, and
                 // `objective_timeout` sends it back (`re.gsc` 2422-2432).
                 let start = match host.get_field(cx, t, startorigin) {
@@ -175,11 +233,7 @@ impl ScriptRuntime {
                     dropped,
                 });
             }
-            ReObjectives {
-                attackers,
-                defenders,
-                objectives,
-            }
+            ReObjectives { sides, objectives }
         })
     }
 
@@ -187,23 +241,11 @@ impl ScriptRuntime {
     /// bounds in that order and, once planted, the defuse trigger. Entity handles do not survive a
     /// `map_restart`, so it is read every frame.
     pub fn sd_objectives(&mut self) -> SdObjectives {
-        use crate::game::builtins::entity::get_ent;
-        use crate::game::trigger::entity_abs_bounds;
-        use vcod_gsc::ArrayKey;
         let level = self.vm.level_id();
         let host = &mut self.host;
         self.vm.with_cx(|cx| {
-            let game = cx.game();
-            let mut team = |key: &str| {
-                let k = ArrayKey::Str(cx.intern_exact(key));
-                match cx.get_index(game, k) {
-                    Value::String(a) => cx.resolve(a).to_string(),
-                    _ => String::new(),
-                }
-            };
-            let attackers = team("attackers");
-            let defenders = team("defenders");
-            let mut find = |cx: &mut vcod_gsc::Cx, name: &str| {
+            let sides = Sides::read(cx, "attackers", "defenders");
+            let mut find = |cx: &mut Cx, name: &str| {
                 let args = [
                     Value::String(cx.intern_exact(name)),
                     Value::String(cx.intern_exact("targetname")),
@@ -232,12 +274,7 @@ impl ScriptRuntime {
                 let at = host.vec_field_at(cx, id, origin).to_array();
                 (at, entity_abs_bounds(host, cx, id))
             });
-            SdObjectives {
-                attackers,
-                defenders,
-                sites,
-                bomb,
-            }
+            SdObjectives { sides, sites, bomb }
         })
     }
 }
@@ -247,305 +284,237 @@ impl ScriptRuntime {
     /// elsewhere or before the script has set its objectives up. The scripts move their triggers
     /// about, so it is read every frame.
     pub fn uo_objectives(&mut self, gametype: &str, clients: usize) -> Option<UoObjectives> {
-        use crate::game::builtins::entity::get_ent;
-        use crate::game::trigger::entity_abs_bounds;
-        use vcod_gsc::Host;
         let level = self.vm.level_id();
-        let client_ents: Vec<(usize, EntId)> = (0..clients)
-            .filter_map(|slot| Some((slot, self.client_entity(slot)?)))
-            .collect();
-        let host = &mut self.host;
-        self.vm.with_cx(|cx| {
-            let team_of = |cx: &mut vcod_gsc::Cx, v: Value| match v {
-                Value::String(a) => match cx.resolve(a) {
-                    "axis" => TEAM_AXIS,
-                    "allies" | "allied" => TEAM_ALLIES,
-                    _ => TEAM_NONE,
-                },
-                _ => TEAM_NONE,
-            };
-            let truthy = |v: Value| match v {
-                Value::Int(i) => i != 0,
-                Value::Float(f) => f != 0.0,
-                _ => false,
-            };
-            let number = |v: Value| match v {
-                Value::Int(i) => i as f32,
-                Value::Float(f) => f,
-                _ => 0.0,
-            };
-            let ent = |v: Value| match v {
-                Value::Entity(e) => Some(e),
-                _ => None,
-            };
-            // A trigger the script sent 10000 units down (`triggerOff`) is
-            // not there to touch.
-            let live = |b: Bounds| (b.1[2] > -5000.0).then_some(b);
-            let f = |cx: &mut vcod_gsc::Cx, name: &str| cx.intern_folded(name);
-            let origin = f(cx, "origin");
-            match gametype {
-                "ctf" => {
-                    let [team, trigger, goal, mobile, moved, carried, hasflag] = [
-                        "team",
-                        "trigger",
-                        "goal",
-                        "mobile_trigger",
-                        "moved",
-                        "carried_by",
-                        "hasflag",
-                    ]
-                    .map(|n| f(cx, n));
-                    let mut flags = Vec::new();
-                    for name in ["allies_flag", "axis_flag"] {
-                        let at = f(cx, name);
-                        let flag = ent(cx.get_field(level, at))?;
-                        host.ents.get(flag)?;
-                        let (Some(t), Some(g), Some(m)) = (
-                            ent(host.get_field(cx, flag, trigger)),
-                            ent(host.get_field(cx, flag, goal)),
-                            ent(host.get_field(cx, flag, mobile)),
-                        ) else {
-                            return None;
-                        };
-                        // `drop_flag` leaves `carried_by` naming the fallen
-                        // carrier until `reset_flag`; his `hasflag` it clears.
-                        let carrier = ent(host.get_field(cx, flag, carried))
-                            .filter(|&c| ent(host.get_field(cx, c, hasflag)) == Some(flag))
-                            .and_then(|c| {
-                                client_ents.iter().find(|(_, e)| *e == c).map(|(s, _)| *s)
-                            });
-                        let moved = truthy(host.get_field(cx, flag, moved));
-                        let team = host.get_field(cx, flag, team);
-                        flags.push(CtfFlag {
-                            team: team_of(cx, team),
-                            home: (!moved)
-                                .then(|| live(entity_abs_bounds(host, cx, t)))
-                                .flatten(),
-                            dropped: (moved && carrier.is_none())
-                                .then(|| live(entity_abs_bounds(host, cx, m)))
-                                .flatten(),
-                            goal: entity_abs_bounds(host, cx, g),
-                            carrier,
-                        });
-                    }
-                    Some(UoObjectives::Ctf(flags))
-                }
-                "dom" => {
-                    let [team, capped] = ["team", "beingcapped"].map(|n| f(cx, n));
-                    let mut flags = Vec::new();
-                    // `Flag_InitTriggers` looks for `flag1` .. `flag14`.
-                    for q in 1..15 {
-                        let args = [
-                            Value::String(cx.intern_exact(&format!("flag{q}"))),
-                            Value::String(cx.intern_exact("targetname")),
-                        ];
-                        let Ok(Value::Entity(id)) = get_ent(host, cx, None, &args) else {
-                            continue;
-                        };
-                        let t = host.get_field(cx, id, team);
-                        flags.push(DomFlag {
-                            team: team_of(cx, t),
-                            bounds: entity_abs_bounds(host, cx, id),
-                            taken: truthy(host.get_field(cx, id, capped)),
-                        });
-                    }
-                    (!flags.is_empty()).then_some(UoObjectives::Dom(flags))
-                }
-                "hq" => {
-                    let [list, hidden, team, radius, allies, axis] =
-                        ["radio", "hidden", "team", "radius", "allies", "axis"].map(|n| f(cx, n));
-                    let Value::Array(list) = cx.get_field(level, list) else {
-                        return None;
-                    };
-                    let mut radios = Vec::new();
-                    for i in 0..cx.array_len(list) {
-                        let Some(r) = ent(cx.get_index(list, vcod_gsc::ArrayKey::Int(i as i32)))
-                        else {
-                            continue;
-                        };
-                        if host.ents.get(r).is_none() || truthy(host.get_field(cx, r, hidden)) {
-                            continue;
-                        }
-                        let at = match host.get_field(cx, r, origin) {
-                            Value::Vector(v) => v,
-                            _ => continue,
-                        };
-                        let t = host.get_field(cx, r, team);
-                        let t = team_of(cx, t);
-                        // `hq_radio_think` counts the other side's bodies in
-                        // reach, never the holders'.
-                        let enemies = match t {
-                            TEAM_ALLIES => Some(axis),
-                            TEAM_AXIS => Some(allies),
-                            _ => None,
-                        };
-                        let entered =
-                            enemies.is_some_and(|e| number(host.get_field(cx, r, e)) > 0.0);
-                        radios.push(HqRadio {
-                            at,
-                            team: t,
-                            radius: number(host.get_field(cx, r, radius)),
-                            entered,
-                        });
-                    }
-                    // The next radio's prespawn marker (`hq_obj_think`, 1792).
-                    let next = host
-                        .objectives
-                        .first()
-                        .filter(|o| o.state != 0 && radios.is_empty())
-                        .map(|o| o.origin_f32());
-                    Some(UoObjectives::Hq { radios, next })
-                }
-                "bas" => {
-                    let [
-                        list,
-                        team,
-                        health,
-                        alive,
-                        status,
-                        objective,
-                        model,
-                        countdown,
-                    ] = [
-                        "bases",
-                        "script_team",
-                        "health",
-                        "alive",
-                        "status",
-                        "objective",
-                        "objectivemodel",
-                        "countdowntime",
-                    ]
-                    .map(|n| f(cx, n));
-                    let Value::Array(list) = cx.get_field(level, list) else {
-                        return None;
-                    };
-                    let mut bases = Vec::new();
-                    for i in 0..cx.array_len(list) {
-                        let Some(b) = ent(cx.get_index(list, vcod_gsc::ArrayKey::Int(i as i32)))
-                        else {
-                            continue;
-                        };
-                        if host.ents.get(b).is_none() || !truthy(host.get_field(cx, b, alive)) {
-                            continue;
-                        }
-                        let at = match host.get_field(cx, b, origin) {
-                            Value::Vector(v) => v,
-                            _ => continue,
-                        };
-                        let status = match host.get_field(cx, b, status) {
-                            Value::String(a) => cx.resolve(a).to_string(),
-                            _ => String::new(),
-                        };
-                        let trigger = ent(host.get_field(cx, b, objective))
-                            .filter(|t| host.ents.get(*t).is_some());
-                        let model = ent(host.get_field(cx, b, model))
-                            .filter(|m| host.ents.get(*m).is_some())
-                            .and_then(|m| match host.get_field(cx, m, origin) {
-                                Value::Vector(v) => Some(v),
-                                _ => None,
-                            });
-                        let t = host.get_field(cx, b, team);
-                        let planted = status == "bomb_planted" || status == "bomb_defusing";
-                        bases.push(BasBase {
-                            team: team_of(cx, t),
-                            at,
-                            health: number(host.get_field(cx, b, health)),
-                            breached: number(host.get_field(cx, b, health)) <= 0.0,
-                            planted,
-                            blows_in: planted.then(|| number(host.get_field(cx, b, countdown))),
-                            charge: trigger
-                                .map(|t| entity_abs_bounds(host, cx, t))
-                                .and_then(live)
-                                .zip(model),
-                        });
-                    }
-                    Some(UoObjectives::Bas(bases))
-                }
-                _ => None,
+        match gametype {
+            "ctf" => {
+                let clients = self.client_entities(clients);
+                self.with_host(|h, cx| ctf_flags(h, cx, level, &clients))
+                    .map(UoObjectives::Ctf)
             }
-        })
+            "dom" => self.with_host(dom_flags).map(UoObjectives::Dom),
+            "hq" => self.with_host(|h, cx| hq_radios(h, cx, level)),
+            "bas" => {
+                let mut bases = self.bas_bases()?;
+                bases.retain(|b| b.alive == Some(true));
+                Some(UoObjectives::Bas(bases))
+            }
+            _ => None,
+        }
     }
 
-    /// Every `level.bases` entry in order, the killed ones too, and where its charge goes: the
-    /// objective model, else the base. Empty before the script has set them up.
-    #[cfg(any(test, feature = "testing"))]
-    pub fn test_bas_bases(&mut self) -> Vec<(BasState, [f32; 3])> {
-        use vcod_gsc::Host;
+    /// Every `level.bases` entry in order, the killed ones too; `None` before the script has set
+    /// them up.
+    pub(crate) fn bas_bases(&mut self) -> Option<Vec<BasBase>> {
         let level = self.vm.level_id();
-        let host = &mut self.host;
-        self.vm.with_cx(|cx| {
-            let [list, team, health, alive, status, model, origin] = [
-                "bases",
-                "script_team",
-                "health",
-                "alive",
-                "status",
-                "objectivemodel",
-                "origin",
-            ]
-            .map(|n| cx.intern_folded(n));
-            let Value::Array(list) = cx.get_field(level, list) else {
-                return Vec::new();
-            };
-            let number = |v: Value| match v {
-                Value::Int(i) => i as f32,
-                Value::Float(f) => f,
-                _ => 0.0,
-            };
-            let mut out = Vec::new();
-            for i in 0..cx.array_len(list) {
-                let Value::Entity(b) = cx.get_index(list, vcod_gsc::ArrayKey::Int(i as i32)) else {
-                    continue;
-                };
-                if host.ents.get(b).is_none() {
-                    continue;
-                }
-                let t = match host.get_field(cx, b, team) {
-                    Value::String(a) => match cx.resolve(a) {
-                        "axis" => TEAM_AXIS,
-                        "allies" | "allied" => TEAM_ALLIES,
-                        _ => TEAM_NONE,
-                    },
-                    _ => TEAM_NONE,
-                };
-                // `bomb_exploded` stands half a second before `alive` drops, so a charge that ends
-                // with the base alive was defused.
-                let planted = match host.get_field(cx, b, status) {
-                    Value::String(a) => {
-                        matches!(
-                            cx.resolve(a),
-                            "bomb_planted" | "bomb_defusing" | "bomb_exploded"
-                        )
-                    }
-                    _ => false,
-                };
-                // `alive` is undefined until the base's think sets it.
-                let killed = match host.get_field(cx, b, alive) {
-                    Value::Int(i) => i == 0,
-                    Value::Float(f) => f == 0.0,
-                    _ => false,
-                };
-                let breached = number(host.get_field(cx, b, health)) <= 0.0;
-                let charge = match host.get_field(cx, b, model) {
-                    Value::Entity(m) if host.ents.get(m).is_some() => m,
-                    _ => b,
-                };
-                let room = match host.get_field(cx, charge, origin) {
-                    Value::Vector(v) => v,
-                    _ => [0.0; 3],
-                };
-                out.push(((t, breached, killed, planted), room));
-            }
-            out
-        })
+        self.with_host(|h, cx| bas_bases(h, cx, level))
+    }
+
+    /// Each of the first `clients` slots that holds a client, with its entity.
+    pub(crate) fn client_entities(&self, clients: usize) -> Vec<(usize, EntId)> {
+        (0..clients)
+            .filter_map(|slot| Some((slot, self.client_entity(slot)?)))
+            .collect()
     }
 }
 
-/// A `bas` base as `bot_match` reads it: its team, breached, killed, and
-/// a charge on it ([`ScriptRuntime::test_bas_bases`]).
-#[cfg(any(test, feature = "testing"))]
-pub type BasState = (i32, bool, bool, bool);
+/// `ctf.gsc`'s allied flag, then the axis one.
+fn ctf_flags(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    level: StructId,
+    clients: &[(usize, EntId)],
+) -> Option<Vec<CtfFlag>> {
+    let [team, trigger, goal, mobile, moved, carried, hasflag] = [
+        "team",
+        "trigger",
+        "goal",
+        "mobile_trigger",
+        "moved",
+        "carried_by",
+        "hasflag",
+    ]
+    .map(|n| cx.intern_folded(n));
+    let mut flags = Vec::new();
+    for name in ["allies_flag", "axis_flag"] {
+        let at = cx.intern_folded(name);
+        let flag = entity(cx.get_field(level, at))?;
+        host.ents.get(flag)?;
+        let (Some(t), Some(g), Some(m)) = (
+            entity(host.get_field(cx, flag, trigger)),
+            entity(host.get_field(cx, flag, goal)),
+            entity(host.get_field(cx, flag, mobile)),
+        ) else {
+            return None;
+        };
+        // `drop_flag` leaves `carried_by` naming the fallen
+        // carrier until `reset_flag`; his `hasflag` it clears.
+        let carrier = entity(host.get_field(cx, flag, carried))
+            .filter(|&c| entity(host.get_field(cx, c, hasflag)) == Some(flag))
+            .and_then(|c| clients.iter().find(|(_, e)| *e == c).map(|(s, _)| *s));
+        let moved = truthy(host.get_field(cx, flag, moved));
+        let team = host.get_field(cx, flag, team);
+        flags.push(CtfFlag {
+            team: team_of(cx, team).map_or(TEAM_NONE, Team::wire),
+            home: (!moved)
+                .then(|| live(entity_abs_bounds(host, cx, t)))
+                .flatten(),
+            dropped: (moved && carrier.is_none())
+                .then(|| live(entity_abs_bounds(host, cx, m)))
+                .flatten(),
+            goal: entity_abs_bounds(host, cx, g),
+            carrier,
+        });
+    }
+    Some(flags)
+}
+
+/// Each `flagN` trigger, in number order.
+fn dom_flags(host: &mut GameHost, cx: &mut Cx) -> Option<Vec<DomFlag>> {
+    let [team, capped] = ["team", "beingcapped"].map(|n| cx.intern_folded(n));
+    let mut flags = Vec::new();
+    // `Flag_InitTriggers` looks for `flag1` .. `flag14`.
+    for q in 1..15 {
+        let args = [
+            Value::String(cx.intern_exact(&format!("flag{q}"))),
+            Value::String(cx.intern_exact("targetname")),
+        ];
+        let Ok(Value::Entity(id)) = get_ent(host, cx, None, &args) else {
+            continue;
+        };
+        let t = host.get_field(cx, id, team);
+        flags.push(DomFlag {
+            team: team_of(cx, t).map_or(TEAM_NONE, Team::wire),
+            bounds: entity_abs_bounds(host, cx, id),
+            taken: truthy(host.get_field(cx, id, capped)),
+        });
+    }
+    (!flags.is_empty()).then_some(flags)
+}
+
+fn hq_radios(host: &mut GameHost, cx: &mut Cx, level: StructId) -> Option<UoObjectives> {
+    let origin = cx.intern_folded("origin");
+    let [list, hidden, team, radius, allies, axis] =
+        ["radio", "hidden", "team", "radius", "allies", "axis"].map(|n| cx.intern_folded(n));
+    let Value::Array(list) = cx.get_field(level, list) else {
+        return None;
+    };
+    let mut radios = Vec::new();
+    for i in 0..cx.array_len(list) {
+        let Some(r) = entity(cx.get_index(list, ArrayKey::Int(i as i32))) else {
+            continue;
+        };
+        if host.ents.get(r).is_none() || truthy(host.get_field(cx, r, hidden)) {
+            continue;
+        }
+        let at = match host.get_field(cx, r, origin) {
+            Value::Vector(v) => v,
+            _ => continue,
+        };
+        let t = host.get_field(cx, r, team);
+        let t = team_of(cx, t).map_or(TEAM_NONE, Team::wire);
+        // `hq_radio_think` counts the other side's bodies in
+        // reach, never the holders'.
+        let enemies = match t {
+            TEAM_ALLIES => Some(axis),
+            TEAM_AXIS => Some(allies),
+            _ => None,
+        };
+        let entered = enemies.is_some_and(|e| number(host.get_field(cx, r, e)) > 0.0);
+        radios.push(HqRadio {
+            at,
+            team: t,
+            radius: number(host.get_field(cx, r, radius)),
+            entered,
+        });
+    }
+    // The next radio's prespawn marker (`hq_obj_think`, 1792).
+    let next = host
+        .objectives
+        .first()
+        .filter(|o| o.state != 0 && radios.is_empty())
+        .map(|o| o.origin_f32());
+    Some(UoObjectives::Hq { radios, next })
+}
+
+fn bas_bases(host: &mut GameHost, cx: &mut Cx, level: StructId) -> Option<Vec<BasBase>> {
+    let [
+        list,
+        origin,
+        team,
+        health,
+        alive,
+        status,
+        objective,
+        model,
+        countdown,
+    ] = [
+        "bases",
+        "origin",
+        "script_team",
+        "health",
+        "alive",
+        "status",
+        "objective",
+        "objectivemodel",
+        "countdowntime",
+    ]
+    .map(|n| cx.intern_folded(n));
+    let Value::Array(list) = cx.get_field(level, list) else {
+        return None;
+    };
+    let mut bases = Vec::new();
+    for i in 0..cx.array_len(list) {
+        let Some(b) = entity(cx.get_index(list, ArrayKey::Int(i as i32))) else {
+            continue;
+        };
+        if host.ents.get(b).is_none() {
+            continue;
+        }
+        let Value::Vector(at) = host.get_field(cx, b, origin) else {
+            continue;
+        };
+        let (planted, exploding) = match host.get_field(cx, b, status) {
+            Value::String(a) => {
+                let s = cx.resolve(a);
+                (
+                    matches!(s, "bomb_planted" | "bomb_defusing"),
+                    s == "bomb_exploded",
+                )
+            }
+            _ => (false, false),
+        };
+        let trigger =
+            entity(host.get_field(cx, b, objective)).filter(|t| host.ents.get(*t).is_some());
+        let model = entity(host.get_field(cx, b, model))
+            .filter(|m| host.ents.get(*m).is_some())
+            .and_then(|m| match host.get_field(cx, m, origin) {
+                Value::Vector(v) => Some(v),
+                _ => None,
+            });
+        let alive = match host.get_field(cx, b, alive) {
+            Value::Undefined => None,
+            v => Some(truthy(v)),
+        };
+        let t = host.get_field(cx, b, team);
+        let health = number(host.get_field(cx, b, health));
+        bases.push(BasBase {
+            team: team_of(cx, t).map_or(TEAM_NONE, Team::wire),
+            at,
+            health,
+            breached: health <= 0.0,
+            alive,
+            planted,
+            exploding,
+            blows_in: planted.then(|| number(host.get_field(cx, b, countdown))),
+            room: model.unwrap_or(at),
+            charge: trigger
+                .map(|t| entity_abs_bounds(host, cx, t))
+                .and_then(live)
+                .zip(model),
+        });
+    }
+    Some(bases)
+}
 
 /// [`ScriptRuntime::uo_objectives`]: one United Offensive gametype's state.
 pub enum UoObjectives {
@@ -605,7 +574,14 @@ pub struct BasBase {
     pub health: f32,
     /// Its health is gone: a charge can be planted on it.
     pub breached: bool,
+    /// Undefined until the base's think sets it.
+    pub alive: Option<bool>,
     pub planted: bool,
+    /// Its charge blew: the script says so half a second before `alive` drops, so a charge that
+    /// ends with the base alive was defused.
+    pub exploding: bool,
+    /// Where its charge goes: the objective model, else the base.
+    pub room: [f32; 3],
     /// While planted, `countdowntime`: whole seconds before the charge
     /// blows (`BaseAssault_bomb_countdown` counts it down once a second).
     pub blows_in: Option<f32>,
@@ -616,8 +592,7 @@ pub struct BasBase {
 
 /// [`ScriptRuntime::re_objectives`]: the retrieval state a bot plays to.
 pub struct ReObjectives {
-    pub attackers: String,
-    pub defenders: String,
+    pub sides: Sides,
     pub objectives: Vec<ReObjective>,
 }
 
@@ -644,8 +619,7 @@ pub struct ReObjective {
 
 /// [`ScriptRuntime::sd_objectives`]: the S&D state a bot plays to.
 pub struct SdObjectives {
-    pub attackers: String,
-    pub defenders: String,
+    pub sides: Sides,
     /// `(mins, maxs)` of each bombzone still standing.
     pub sites: Vec<Bounds>,
     /// The planted bomb's defuse trigger: its origin (what `distance` reads)

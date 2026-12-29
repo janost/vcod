@@ -529,16 +529,27 @@ fn fs_water(in: VsOut, @location(6) normal: vec3<f32>) -> @location(0) vec4<f32>
     return stage_finish(stage_colour(c0, vec4<f32>(1.0), in.color), in, face_n);
 }
 
-// A CoD2 multiply decal (mul.hlsl), faded to white by the vertex alpha and the fog, in
-// place of retail's additive fix-up pass (cod2-materials.md 9, "Multiply").
+fn multiply_factor(in: VsOut) -> vec3<f32> {
+    let c0 = sample_image(t_diffuse, in.uv, stage.flags);
+    return mix(vec3<f32>(1.0), c0.rgb * in.color.rgb, in.color.a);
+}
+
+// A multiply decal (mul.hlsl), faded to white by the vertex alpha. CoD4's fades with the fog
+// too, where CoD2 has a stage of its own.
 @fragment
 fn fs_multiply(in: VsOut) -> @location(0) vec4<f32> {
-    let c0 = sample_image(t_diffuse, in.uv, stage.flags);
-    var m = mix(vec3<f32>(1.0), c0.rgb * in.color.rgb, in.color.a);
+    var m = multiply_factor(in);
     if ((stage.flags & F_NOFOG) == 0u) {
         m = mix(m, vec3<f32>(1.0), pixel_fog(in.fog));
     }
     return vec4<f32>(m, 1.0);
+}
+
+// The fog a CoD2 multiply decal darkened, added back (mul_pfog.hlsl).
+@fragment
+fn fs_multiply_fog(in: VsOut) -> @location(0) vec4<f32> {
+    let fog = camera.fog_color_density.rgb * pixel_fog(in.fog);
+    return vec4<f32>(fog * (1.0 - multiply_factor(in)), 1.0);
 }
 
 // Unit 0 modulates bundle 0 by the stage colour; unit 1 takes bundle 1 through

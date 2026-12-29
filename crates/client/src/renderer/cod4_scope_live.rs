@@ -154,7 +154,7 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
     r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
-    let shell = crate::console::shell::Shell::new();
+    let shell = crate::console::shell::Shell::cod4();
     let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut audio = AudioSystem::with_aliases(
@@ -223,8 +223,18 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
             turned_at = Some(clk_now());
             continue;
         }
-        let hud = c.hud_quads(r.screen_size(), &shell);
+        let mut hud = c.hud_quads(r.screen_size(), &shell);
+        let angles = (view.yaw, view.pitch, view.roll);
+        c.world_hud(
+            &mut hud,
+            frame(&r).view_proj,
+            angles,
+            r.screen_size(),
+            &shell,
+        );
         let quads = hud.len();
+        let last = |part: &str| hud.iter().rposition(|q| q.texture.contains(part));
+        let (scope, rounds) = (last("scope"), last("ammo_counter"));
         r.set_hud_quads(&fs, hud, 0.0);
         let gun = view.vm.is_some();
         // The waits draw nothing: no later frame reads one, and lavapipe
@@ -250,6 +260,10 @@ fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
                 seen.pos_frac = pos_frac;
                 seen.fov = view.fov;
                 seen.hud_quads = quads;
+                assert!(
+                    scope.is_some() && scope < rounds,
+                    "the scope's black under the HUD: {scope:?}, {rounds:?}"
+                );
                 let live = shot(&mut r, "scope_live");
                 // the same view bare: no gun, no HUD, no depth of field
                 r.set_hud_quads(&fs, Vec::new(), 0.0);

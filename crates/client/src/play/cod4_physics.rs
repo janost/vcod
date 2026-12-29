@@ -10,10 +10,10 @@ use glam::Vec3;
 use vcod_cod4::fx_phys::{self, EffectFrame, PhysEffect};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::flags::EF_NODRAW;
-use vcod_cod4::ode::collide::{self, Impact};
+use vcod_cod4::ode::math;
 use vcod_cod4::ode::obj::PhysModel;
 use vcod_cod4::ode::phys::{self, PhysWorld, WorldId};
-use vcod_cod4::ode::world::{BodyId, PhysDvars};
+use vcod_cod4::ode::world::BodyId;
 use vcod_common::rng::MsvcRand;
 use vcod_common::turretpose::quat_angles;
 
@@ -68,13 +68,9 @@ pub struct Cod4Physics {
     loops: Vec<FxLoop>,
     /// What is left of the frame's [`MAX_SPAWN_BUDGET`].
     budget: usize,
-    pub phys: PhysDvars,
-    pub contact: collide::Dvars,
     pub pw: PhysWorld,
     /// Whether world 1's clock runs ([`PhysWorld::set_time`]).
     started: bool,
-    /// The impact sounds world 1's steps played since the owner last took them.
-    pub impacts: Vec<Impact>,
 }
 
 impl Default for Cod4Physics {
@@ -84,11 +80,8 @@ impl Default for Cod4Physics {
             fx: Vec::new(),
             loops: Vec::new(),
             budget: MAX_SPAWN_BUDGET,
-            phys: PhysDvars::default(),
-            contact: collide::Dvars::default(),
             pw: PhysWorld::new(WorldId::Fx),
             started: false,
-            impacts: Vec::new(),
         }
     }
 }
@@ -118,12 +111,7 @@ impl Cod4Physics {
     pub fn advance(&mut self, world: &Cod4World, time: i32, rand: &mut MsvcRand) {
         self.start(time);
         self.budget = MAX_SPAWN_BUDGET;
-        std::mem::swap(&mut self.pw.rand, rand);
-        let (phys, contact) = (self.phys, self.contact);
-        self.pw
-            .run_to_time(time, &phys, &contact, &*world.clip, &mut |_| {});
-        std::mem::swap(&mut self.pw.rand, rand);
-        self.impacts.append(&mut self.pw.impacts);
+        self.pw.run_to_time(time, &*world.clip, rand, &mut |_| {});
         // An element past its life frees its body (0x4a2909..0x4a291d).
         let pw = &mut self.pw;
         self.fx.retain(|b| {
@@ -236,7 +224,7 @@ impl Cod4Physics {
         let Some(m) = models.get(&model.to_ascii_lowercase()) else {
             return;
         };
-        let Some(body) = self.pw.fx_body(&spawn, &m.model, &m.preset.obj, &self.phys) else {
+        let Some(body) = self.pw.fx_body(&spawn, &m.model, &m.preset.obj) else {
             return;
         };
         self.fx.push(FxBody {
@@ -315,8 +303,8 @@ impl Cod4Physics {
         let axes =
             vcod_common::x87::angles_to_axis_msvc(vec3(e, "lerp.apos.trBase")).map(|v| v.into());
         let pos = vec3(e, "lerp.pos.trBase").into();
-        let id = self.pw.create_from(m, pos, &axes, false, &self.phys)?;
-        let (dir, speed) = phys::normalize(vec3(e, "lerp.apos.trDelta").into());
+        let id = self.pw.create_from(m, pos, &axes, false)?;
+        let (dir, speed) = math::normalize(vec3(e, "lerp.apos.trDelta").into());
         let msec = self.pw.clock.msec_step;
         let b = self.pw.world.body_mut(id);
         let at = vec3(e, "lerp.pos.trDelta").into();
@@ -327,7 +315,7 @@ impl Cod4Physics {
             dir,
             speed,
             m.preset.bullet_force_scale,
-            &self.phys,
+            &self.pw.dvars,
         );
         Some(id)
     }
@@ -339,9 +327,9 @@ impl Cod4Physics {
         let Some((id, scale)) = self.parts.get(&n).and_then(|p| p.body) else {
             return false;
         };
-        let dir = phys::normalize(dir.into()).0;
+        let dir = math::normalize(dir.into()).0;
         let b = self.pw.world.body_mut(id);
-        phys::obj_bullet_impact(b, msec0, at.into(), dir, force, scale, &self.phys);
+        phys::obj_bullet_impact(b, msec0, at.into(), dir, force, scale, &self.pw.dvars);
         true
     }
 

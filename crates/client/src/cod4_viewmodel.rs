@@ -5,7 +5,7 @@
 //! [`ViewDef`] is what a zone gives a weapon (built at load, the zones dropped after); [`Cod4View`]
 //! holds the rigs and the state the frames step.
 
-use glam::{Mat3, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::HashMap;
 use std::sync::Arc;
 use vcod_cod4::xanimcalc::Parts;
@@ -41,10 +41,9 @@ const EMPTY_IDLE: usize = 2;
 const ADS_UP: usize = 31;
 const ADS_DOWN: usize = 32;
 
-/// `cg_fov`, `cg_fovScale` and `cg_fovMin`'s defaults (iw3mp.exe
-/// 0x43ad70, 0x43adca, 0x43ae2c); `cg_gun_x/y/z` default 0 (0x43beb7..).
+/// `cg_fov` and `cg_fovMin`'s defaults (iw3mp.exe 0x43ad70, 0x43ae2c); `cg_fovScale`'s is 1
+/// (0x43adca), `cg_gun_x/y/z` default 0 (0x43beb7..).
 pub const CG_FOV: f32 = 65.0;
-const CG_FOV_SCALE: f32 = 1.0;
 const CG_FOV_MIN: f32 = 10.0;
 
 /// The newer snapshot's fields, `fWeaponPosFrac`, the velocity and `leanf` lerped as
@@ -507,7 +506,7 @@ impl ViewTree {
         let divisor = perk_divisor(ps);
         let mut rate = self.def.rate(node);
         if divisor != 1.0 {
-            rate = (f64::from(rate) / f64::from(divisor)) as f32;
+            rate /= divisor;
         }
         for n in MAIN {
             match n == node {
@@ -746,7 +745,7 @@ pub fn view_fov(ps: &ViewPs, n: Option<&ViewNumbers>, to_ads: bool) -> f32 {
     if ps.eflags & EF_TURRET != 0 {
         fov = 55.0;
     }
-    (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
+    fov.max(CG_FOV_MIN)
 }
 
 /// At any sight fraction, either way the sight moves.
@@ -757,7 +756,7 @@ pub fn widest_view_fov(ps: &ViewPs, n: Option<&ViewNumbers>) -> f32 {
             .filter(|n| n.aim_down_sight)
             .map_or(CG_FOV, |n| n.ads_zoom_fov.max(CG_FOV)),
     };
-    (fov * CG_FOV_SCALE).max(CG_FOV_MIN)
+    fov.max(CG_FOV_MIN)
 }
 
 /// The weapon, the hands, the `gunModel[]` slot drawn, and whether the rocket and the knife are on.
@@ -779,6 +778,9 @@ pub struct Cod4ViewFrame {
     pub sounds: Vec<String>,
     /// [`ViewPs::gun_dir`] for the crosshair.
     pub gun_dir: Option<[f32; 3]>,
+    /// The hands' `tag_camera`, forward, left and up off the view of [`ViewPs::drawn_angles`]: the
+    /// view the rest of this frame is relative to (cod4-client-view.md 17.1).
+    pub camera: Mat4,
 }
 
 /// What a session's view weapon keeps across frames.
@@ -904,6 +906,7 @@ impl Cod4View {
             tags: WeaponTags::default(),
             sounds: Vec::new(),
             gun_dir: None,
+            camera: Mat4::IDENTITY,
         };
         let dead = ps.pm_type >= PM_DEAD;
         if !ps.draws_gun() || dead {
@@ -990,6 +993,11 @@ impl Cod4View {
             .trees
             .entry(weapon)
             .or_insert_with(|| ViewTree::new(rig.def.clone()));
+        // The view is made before the gun steps, off the last frame's pose (0x451c92).
+        if let Some(b) = rig.skeleton.bone_index("tag_camera") {
+            let (p, q) = rig.worlds(&tree.tree)[b];
+            out.camera = Mat4::from_rotation_translation(q, p);
+        }
         if tree.run(ps, clip_empty, weapon, self.last_weapon) {
             self.last_weapon = Some(weapon);
         }
@@ -1025,13 +1033,15 @@ impl Cod4View {
             * axes(ps.gun_angles);
         // `cg.gunPitch` and `gunYaw` leave the view only while a non-overlay sight is up or coming
         // up.
+        let from_camera = out.camera.inverse();
         if n.aim_down_sight && ps.pos_frac != 0.0 && !n.overlay_reticle {
-            out.gun_dir = Some(turned.x_axis.to_array());
+            let dir = from_camera.transform_vector3(turned.x_axis);
+            out.gun_dir = Some(dir.to_array());
         }
-        let transform = crate::play::view::axis_transform(
-            crate::play::view::view_from_ful(offset),
-            [turned.x_axis, turned.y_axis, turned.z_axis],
-        );
+        let transform = crate::play::view::axis_transform(Vec3::ZERO, [Vec3::X, Vec3::Y, Vec3::Z])
+            * from_camera
+            * Mat4::from_translation(offset)
+            * Mat4::from_mat3(turned);
         let tag = |name: &str| {
             let b = rig.skeleton.bone_index(name)?;
             let (p, q) = *worlds.get(b)?;
@@ -1158,6 +1168,7 @@ mod tests {
             tags: WeaponTags::default(),
             sounds: Vec::new(),
             gun_dir: None,
+            camera: Mat4::IDENTITY,
         };
         let mut v = Cod4View::default();
         v.undrawn(out);
@@ -1189,20 +1200,6 @@ mod tests {
             ..ps(0.0)
         };
         assert_eq!(view_fov(&turret, Some(&n), true), 55.0);
-    }
-
-    /// The toggle bit is ignored; 0 and 1 wait on the running clip.
-    #[test]
-    fn weap_anim_names_its_node() {
-        assert_eq!(anim_node(0), None);
-        assert_eq!(anim_node(1 | ANIM_TOGGLEBIT), None);
-        assert_eq!(anim_node(2), Some(3));
-        assert_eq!(anim_node(2 | ANIM_TOGGLEBIT), Some(3));
-        assert_eq!(anim_node(3), Some(5));
-        assert_eq!(anim_node(5), Some(28));
-        assert_eq!(anim_node(13), Some(9));
-        assert_eq!(anim_node(11), Some(13));
-        assert_eq!(anim_node(99), Some(IDLE));
     }
 
     #[test]
@@ -1554,6 +1551,43 @@ mod tests {
         assert_eq!(view.anim().unwrap().1.node, 7);
         assert_eq!(drawn(&mut view, &ps, 1032), None);
         assert_eq!(view.anim().unwrap().1.node, IDLE);
+    }
+
+    /// Seen from the view before its turn the gun does not move; the clip starts and ends at rest.
+    #[test]
+    fn a_melees_tag_camera_turns_the_view_and_not_the_gun() {
+        let Some((models, weapons)) = bodies() else {
+            return;
+        };
+        let list: Vec<String> = vec!["m16_mp".into()];
+        let mut view = Cod4View::default();
+        let mut ps = ViewPs {
+            pm_type: 0,
+            weapon: 1,
+            ammoclip: [30; 128],
+            ..Default::default()
+        };
+        let mut turns = Vec::new();
+        for ms in (0..2000).step_by(16) {
+            ps.weap_anim = if ms == 160 { 8 | ANIM_TOGGLEBIT } else { 0 };
+            let f = view.frame(&ps, &list, None, weapons, models, ms);
+            let axes = crate::play::view::axis_transform(Vec3::ZERO, [Vec3::X, Vec3::Y, Vec3::Z]);
+            let gun = axes * f.camera * axes.inverse() * f.frame.unwrap().draw.transform;
+            assert!(gun.abs_diff_eq(axes, 1e-3), "{ms} ms: {gun}");
+            turns.push(
+                f.camera
+                    .to_scale_rotation_translation()
+                    .1
+                    .angle_between(Quat::IDENTITY),
+            );
+        }
+        let peak = turns.iter().copied().fold(0.0, f32::max).to_degrees();
+        assert!(peak > 15.0, "the melee turned the view {peak} degrees");
+        assert!(
+            turns[10] < 1e-3 && turns[12] > 0.01,
+            "off the last pose: {turns:?}"
+        );
+        assert!(turns[0] < 1e-3 && turns.last().is_some_and(|t| *t < 1e-3));
     }
 
     #[test]

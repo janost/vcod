@@ -15,6 +15,11 @@ fn fnv1a(text: &str) -> u64 {
     })
 }
 
+/// In the digest's old shape.
+fn facts(sh: &Material, idx: usize) -> Option<(StageVariant, bool, bool)> {
+    stage_draw_facts(sh, idx).map(|s| (s.variant, s.two_sided, s.offset.is_some()))
+}
+
 fn dump_material(
     out: &mut String,
     sh: &Material,
@@ -49,7 +54,7 @@ fn dump_material(
         let _ = writeln!(
             out,
             " stage {idx} facts {:?} animated {} dlight {:?} fx {:?} rgba {:?}",
-            stage_draw_facts(sh, idx),
+            facts(sh, idx),
             stage_animated(sh, idx),
             dlight::DlightBlend::of(st),
             fx_stage_draw(sh, st),
@@ -70,7 +75,7 @@ fn dump_material(
             out,
             " dl {i} {:?} {:?} {:?}",
             dl.stages.first().and_then(dlight::DlightBlend::of),
-            stage_draw_facts(dl, 0),
+            facts(dl, 0),
             stage_params(dl, 0, T),
         );
     }
@@ -120,7 +125,7 @@ fn stock_material_pipeline_keys_hold() {
     }
     assert_eq!(
         (names.len(), stypes.len(), fnv1a(&out)),
-        (582, 129, 18404503184359958998),
+        (582, 129, 7737966815653156013),
         "a stock material draws differently"
     );
 }

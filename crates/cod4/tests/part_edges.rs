@@ -4,24 +4,16 @@
 //! as far as `phys_csl`'s unit lets a resting geom sink (3.6.9). Vacuous without `COD4_DIR`.
 
 use glam::{Mat3, Quat, Vec3};
-use vcod_cod4::assets::Assets;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::map::Map;
-use vcod_cod4::ode::collide::{self, JitterRegion};
+use vcod_cod4::ode::collide::JitterRegion;
 use vcod_cod4::ode::math::M3;
 use vcod_cod4::ode::obj::{PhysModel, Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId, msec_step};
-use vcod_cod4::ode::world::{BodyId, PhysDvars};
+use vcod_cod4::ode::world::BodyId;
 use vcod_cod4::ragdoll::CLIP_MASK;
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
-
-fn zone(name: &str) -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
+use vcod_cod4::testing::{cod4_install, zone};
+use vcod_common::rng::MsvcRand;
 
 /// The floor under `(x, y)` from `top` down 160 units: its height and
 /// normal, `None` from inside the world or over nothing.
@@ -99,9 +91,7 @@ fn steps(m: &Map, clip: &ClipMap) -> Vec<(Vec3, Vec3)> {
 fn make(pw: &mut PhysWorld, m: &PhysModel, at: Vec3, rot: Quat, dynent: bool) -> BodyId {
     let r = Mat3::from_quat(rot);
     let axes: M3 = [r.x_axis.into(), r.y_axis.into(), r.z_axis.into()];
-    let id = pw
-        .create_from(m, [0.0; 3], &axes, dynent, &PhysDvars::default())
-        .unwrap();
+    let id = pw.create_from(m, [0.0; 3], &axes, dynent).unwrap();
     // The body sits at its mass centre: that 24 over the edge.
     let pos = (at + Vec3::Z * 24.0).into();
     pw.world.body_mut(id).pos = pos;
@@ -121,7 +111,7 @@ fn turns(up: Vec3) -> [(f32, Quat); 3] {
 /// World `w` run in 16 ms frames to 60 s or until every body sleeps;
 /// each step's length and the bodies awake after it.
 fn settle(pw: &mut PhysWorld, clip: &ClipMap) -> (i32, Vec<(i32, i32)>) {
-    let (dv, contact) = (PhysDvars::default(), collide::Dvars::default());
+    let mut rand = MsvcRand::default();
     let mut steps = Vec::new();
     let mut t = 0;
     pw.set_time(0);
@@ -129,7 +119,7 @@ fn settle(pw: &mut PhysWorld, clip: &ClipMap) -> (i32, Vec<(i32, i32)>) {
     while t < 60_000 && awake(pw) > 0 {
         t += 16;
         let mut last = pw.clock.now;
-        pw.run_to_time_with(t, &dv, &contact, clip, &mut |_| {}, &mut |pw| {
+        pw.run_to_time_with(t, clip, &mut rand, &mut |_| {}, &mut |pw| {
             steps.push((pw.clock.now - last, awake(pw) as i32));
             last = pw.clock.now;
         });
@@ -324,6 +314,19 @@ fn drop_on_steps(
     problems
 }
 
+/// [`drop_on_steps`] in world 0 for each model, side by side.
+fn drop_each(
+    clip: &ClipMap,
+    edges: &[(Vec3, Vec3)],
+    models: &std::collections::BTreeMap<String, std::sync::Arc<PhysModel>>,
+) -> Vec<String> {
+    let models: Vec<_> = models.iter().collect();
+    let drop = |&(name, m): &(&String, &std::sync::Arc<PhysModel>)| {
+        drop_on_steps(clip, edges, name, m, WorldId::Dynent)
+    };
+    vcod_common::laps::par_map(&models, drop).concat()
+}
+
 /// mp_backlot's parts and the presets they launch with.
 fn backlot() -> Option<(
     Map,
@@ -333,7 +336,7 @@ fn backlot() -> Option<(
     let (install, common) = (cod4_install()?, zone("common_mp")?);
     let (m, walked) = Map::load(&install, "english", "mp_backlot").unwrap();
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
-    let zones = [&walked.assets, &common];
+    let zones = [&*walked.assets, &*common];
     let parts = part_models(&zones, &Presets::of(&zones));
     Some((m, clip, parts))
 }
@@ -420,12 +423,12 @@ fn a_round_on_a_flying_part_is_a_force_at_world_zeros_msec_step() {
     let edges = steps(&m, &clip);
     let mut pw = PhysWorld::new(WorldId::Fx);
     let bodies = dropped_together(&mut pw, &parts, &edges);
-    let (dv, contact) = (PhysDvars::default(), collide::Dvars::default());
+    let mut rand = MsvcRand::default();
     pw.set_time(0);
     let mut t = 0;
     while pw.clock.msec_step != 28 {
         t += 16;
-        pw.run_to_time(t, &dv, &contact, &clip, &mut |_| {});
+        pw.run_to_time(t, &clip, &mut rand, &mut |_| {});
     }
     let (name, _, id) = &bodies[0];
     let scale = parts[HOOD].preset.bullet_force_scale;
@@ -437,9 +440,9 @@ fn a_round_on_a_flying_part_is_a_force_at_world_zeros_msec_step() {
         let (mut shot, mut still) = (pw.clone(), pw.clone());
         let b = shot.world.body_mut(*id);
         let at = b.pos;
-        vcod_cod4::ode::phys::obj_bullet_impact(b, msec, at, dir, 1000.0, scale, &dv);
+        vcod_cod4::ode::phys::obj_bullet_impact(b, msec, at, dir, 1000.0, scale, &pw.dvars);
         for x in [&mut shot, &mut still] {
-            x.run_to_time(t + 28, &dv, &contact, &clip, &mut |_| {});
+            x.run_to_time(t + 28, &clip, &mut MsvcRand::default(), &mut |_| {});
         }
         lvel(&shot) - lvel(&still)
     };
@@ -486,10 +489,7 @@ fn dynents_dropped_edge_first_on_crashs_steps_come_to_rest() {
     assert!(edges.len() >= 6, "{edges:?}");
     let seen = models_of(&defs, |m| !cylinder(m));
     println!("{} models", seen.len());
-    let mut problems = Vec::new();
-    for (name, m) in &seen {
-        problems.extend(drop_on_steps(&clip, &edges, name, m, WorldId::Dynent));
-    }
+    let problems = drop_each(&clip, &edges, &seen);
     assert!(problems.is_empty(), "{problems:#?}");
 }
 
@@ -511,10 +511,7 @@ fn cylinder_props_dropped_edge_first_come_to_rest() {
     let clip = ClipMap::from_assets(&walked.assets).unwrap();
     let edges = steps(&m, &clip);
     assert!(edges.len() >= 6, "{edges:?}");
-    let mut problems = Vec::new();
-    for (name, m) in &seen {
-        problems.extend(drop_on_steps(&clip, &edges, name, m, WorldId::Dynent));
-    }
+    let problems = drop_each(&clip, &edges, &seen);
     println!("{} models, {} problems", seen.len(), problems.len());
     assert!(problems.is_empty(), "{problems:#?}");
 }
@@ -569,13 +566,13 @@ fn a_crate_flat_on_the_floor_takes_a_jitter_at_its_kept_contacts() {
     let mass = model.preset.obj.mass;
     let m = mass.min(200.0);
     let v1 = push * m * (1.0 - (m / 200.0).powi(3)) * 1000.0 / 17.0 / mass;
-    let (dv, contact) = (PhysDvars::default(), collide::Dvars::default());
+    let mut rand = MsvcRand::default();
     pw.world.body_mut(id).enable();
     let mut still = pw.clone();
-    still.run_to_time(t + 17, &dv, &contact, &clip, &mut |_| {});
+    still.run_to_time(t + 17, &clip, &mut rand, &mut |_| {});
     let p = pw.world.body(id).pos;
     pw.add_jitter(JitterRegion::new(p, 100.0, 200.0, push, push));
-    pw.run_to_time(t + 17, &dv, &contact, &clip, &mut |_| {});
+    pw.run_to_time(t + 17, &clip, &mut rand, &mut |_| {});
     let lift = pw.world.body(id).lvel[2] - still.world.body(id).lvel[2];
     let count = lift / v1;
     println!("lift {lift} over {v1}: {count}");

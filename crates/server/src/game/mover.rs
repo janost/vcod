@@ -109,7 +109,7 @@ impl Plan {
         }
         if matches!(tr.tr_type, TR_ACCELERATE | TR_LINEAR_STOP) && s.decel > 0.0 {
             let dir = normalize_in_place(self.stored, s.dest - s.cruise_end);
-            let v = |c: f32| (f64::from(s.speed) * f64::from(c)) as f32;
+            let v = |c: f32| s.speed * c;
             *tr = Trajectory {
                 tr_type: TR_DECCELERATE,
                 tr_time: now_ms,
@@ -587,7 +587,7 @@ pub fn run_turn(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<D
             .ents
             .get(id)
             .is_some_and(|e| !e.team.slave && e.team.chain.is_some());
-    let (done, step) = evaluate(host, cx, id);
+    let (done, step) = evaluate(host, cx, id, false);
     if team {
         return (done, Turn::Team(step));
     }
@@ -617,10 +617,15 @@ pub fn evaluate_part(
     cx: &mut vcod_gsc::Cx,
     id: EntId,
 ) -> (Vec<Done>, Option<Step>) {
-    evaluate(host, cx, id)
+    evaluate(host, cx, id, true)
 }
 
-fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>, Option<Step>) {
+fn evaluate(
+    host: &mut GameHost,
+    cx: &mut vcod_gsc::Cx,
+    id: EntId,
+    part: bool,
+) -> (Vec<Done>, Option<Step>) {
     let level_ms = host.level_time_ms;
     let link_snap = host.profile.link_snap;
     let mut done = Vec::new();
@@ -631,10 +636,11 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
         return (done, None);
     }
     // `G_RunMover` reaches `G_MoverTeam` only off a moving trajectory
-    // (0x57666..0x57670).
-    let moving = [&m.pos, &m.apos]
-        .iter()
-        .any(|p| p.started && p.current.tr_type != TR_STATIONARY);
+    // (0x57666..0x57670), which then pushes every part.
+    let moving = part
+        || [&m.pos, &m.apos]
+            .iter()
+            .any(|p| p.started && p.current.tr_type != TR_STATIONARY);
     m.reach_links = [&m.pos, &m.apos]
         .iter()
         .filter(|p| {
@@ -707,7 +713,7 @@ fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>
         let atom = cx.intern_folded(name);
         let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(v.into()));
     }
-    let mut step = clip_step(host, cx, id, &mut m, level_ms, (before, turned), moved);
+    let mut step = clip_step(host, cx, id, &mut m, (before, turned), moved, moving);
     // `G_MoverPush` unlinks and relinks the pusher (0x55315), so a moving mover heads its node's
     // list every frame.
     if moving {
@@ -1407,16 +1413,17 @@ fn pose(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec3, Vec3) {
     (field("origin"), field("angles"))
 }
 
-/// A brush model mover's clip at the level time, handed on as a [`Step`] when it moved: a frame
-/// ahead of what script reads (movers doc 8, 11).
+/// A brush model mover's clip at the level time, handed on as a [`Step`] when it moved or is
+/// `moving`: `G_MoverPush` pushes by a move of zero too (movers doc 12). A frame ahead of what
+/// script reads (8, 11).
 fn clip_step(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
     id: EntId,
     m: &mut Mover,
-    level_ms: i32,
     (before, turned): (Vec3, Vec3),
     moved: (Vec3, Vec3),
+    moving: bool,
 ) -> Option<Step> {
     let pusher = match submodel(host, id) {
         Some(model) => Pusher::Model(model),
@@ -1424,6 +1431,7 @@ fn clip_step(
         None => return None,
     };
     let world = host.world.clone()?;
+    let level_ms = host.level_time_ms;
     let field =
         |host: &mut GameHost, cx: &mut vcod_gsc::Cx, name: &str| host.vec_field(cx, id, name);
     let origin = field(host, cx, "origin");
@@ -1437,7 +1445,7 @@ fn clip_step(
         before,
     );
     m.clip = Some((to.0, angles));
-    if from == to {
+    if from == to && !moving {
         return None;
     }
     // A world copy is placed by the link `run_one` makes after the listing.

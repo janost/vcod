@@ -27,6 +27,8 @@ mod cod4_fly;
 mod cod4_front;
 mod cod4_fx;
 mod cod4_hud;
+#[cfg(test)]
+mod cod4_light_tests;
 mod cod4_loading;
 mod cod4_look;
 mod cod4_menu;
@@ -167,9 +169,9 @@ fn check_language(shell: &mut console::shell::Shell, fs: &Pk3Fs) {
             "^1ERROR: No languages available because no localized assets were found",
         );
     }
-    shell.force_set("cl_languagesavailable", &count.to_string());
+    shell.force("cl_languagesavailable", &count.to_string());
     if let Some(v) = set {
-        shell.force_set("cl_language", &v);
+        shell.force("cl_language", &v);
     }
 }
 
@@ -211,8 +213,8 @@ struct Args {
     /// reads 1.
     #[arg(long)]
     vanilla: bool,
-    /// CoD4: the mod a map loads under, `mods/<name>`: its `mod.ff` and
-    /// iwds over the stock ones. A joined server's own `fs_game` wins.
+    /// CoD4: start under a mod, `mods/<name>`, as a pick in the Mods menu
+    /// does. A joined server's own `fs_game` wins.
     #[arg(long)]
     fs_game: Option<String>,
     /// Fly mode (`vcod <map>`): start at "x y z yaw [pitch]", the order and
@@ -376,7 +378,7 @@ impl MapSource {
                 let data = file(path)?;
                 let mut bsp = match cod2 {
                     true => vcod_cod2::world::from_bytes(&data),
-                    false => mapworld::load(&data),
+                    false => bsp::parse(&data),
                 }
                 .with_context(|| format!("cannot parse {path}"))?;
                 bsp.name = path.clone();
@@ -411,7 +413,7 @@ struct LivePhase {
     /// Configstring 7's weapons, for prediction.
     weapons: Vec<Option<weapon::WeaponDef>>,
     scene: entities::EntityScene,
-    events: net::events::EventTracker,
+    events: play::events::SnapshotEvents,
     /// Our own ring's events already played off the prediction.
     predicted_events: play::events::PredictedEvents,
     /// `cl.serverTime`: entities, the HUD and the cmds run on it.
@@ -419,6 +421,7 @@ struct LivePhase {
     last_loop_snap: Option<u32>,
     /// `ET_FX` replay timers (`fx::looped`).
     looped_fx: fx::looped::LoopedFx,
+    missile_trails: fx::missile_trails::MissileTrails,
     /// UO wheel and tread dust marks (`fx::vehicle_trails`).
     vehicle_trails: fx::vehicle_trails::VehicleTrails,
     /// Last frame's `entity_pos`, what prediction clips (docs/research/cod11-player-clip.md).
@@ -456,11 +459,10 @@ fn client_world(
     bsp: &MapWorld,
     placed: &props::Placed,
 ) -> Result<collision::CollisionWorld> {
-    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models())?;
     // Predict as the retail Windows client does, not as the server, and as
     // the install's own exe (UO's builds some patches otherwise).
-    world.set_arith(vcod_common::patch::Arith::for_client());
-    world.set_uo_client(net::protocol::install_protocol(fs).is_uo());
+    let build = vcod_common::patch::TraceBuild::client(net::protocol::install_protocol(fs));
+    let world = collision::CollisionWorld::try_with_statics(bsp, &placed.static_models(), build)?;
     // A brush model clips only through its snapshot entity
     // (`pmove::movers::SnapshotMovers::place`), as retail's cgame meets it.
     for model in 1..world.model_count() {
@@ -481,11 +483,12 @@ impl LivePhase {
             world,
             weapons,
             scene: entities::EntityScene::new(),
-            events: net::events::EventTracker::new(),
+            events: play::events::SnapshotEvents::default(),
             predicted_events: play::events::PredictedEvents::default(),
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
             looped_fx: fx::looped::LoopedFx::default(),
+            missile_trails: fx::missile_trails::MissileTrails::default(),
             vehicle_trails: fx::vehicle_trails::VehicleTrails::default(),
             drawn_pos: HashMap::new(),
             drawn_vehicle_angles: HashMap::new(),
@@ -596,11 +599,16 @@ impl ViewTail<'_> {
         audio.set_listener(cam.pos, cam_forward, cam_right, cam_up, u32::MAX);
         let fx_t0 = Instant::now();
         let mut prof = frame_prof::span(frame_prof::Stage::FxStep);
-        // CoD4's clip map: CoD2's elements and the fly mode's collide with nothing.
-        let world = session
-            .cod4_mut()
-            .and_then(|c| c.session.world())
-            .map(|w| &*w.clip as &dyn fx::sim::FxWorld);
+        // The fly mode's elements collide with nothing.
+        let world = match &*session {
+            session::Session::Cod2(c) => {
+                (c.session.as_deref().and_then(|s| s.world())).map(|w| w as &dyn fx::sim::FxWorld)
+            }
+            session::Session::Cod4(c) => {
+                (c.session.world()).map(|w| &*w.clip as &dyn fx::sim::FxWorld)
+            }
+            session::Session::Cod1 | session::Session::Cod4Menu(_) => None,
+        };
         fx.step(dt, time, world);
         if session.live() {
             // Delayed `playfx` and the hits the step raised.
@@ -612,14 +620,24 @@ impl ViewTail<'_> {
         prof.next(frame_prof::Stage::Sound);
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
+        let view_proj =
+            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
+                cam.view_proj(fly_fov, aspect)
+            } else {
+                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
+            };
+        let angles = (draw_yaw, draw_pitch, draw_roll);
+        let mut quads = session.scene_sprites(view_proj, angles, r.screen_size());
         // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && !scene_only();
-        let quads = match draw_fx {
-            true => fx.build_quads(cam.pos, cam_right, cam_up, time),
-            false => Vec::new(),
-        };
+        let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
+        if draw_fx {
+            quads.extend(fx.build_quads(cam.pos, cam_right, cam_up, time));
+        }
         let shader_time = session.demo_time().unwrap_or(time);
         r.set_fx_quads(fs, quads, shader_time);
+        if draw_fx && let Some(c) = session.cod2_mut() {
+            c.draw.draw_effects(&fx.models(time), fs, r);
+        }
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
         let clouds = match draw_fx {
             true => fx.clouds(cam.pos, cam_right, cam_up, time),
@@ -631,7 +649,7 @@ impl ViewTail<'_> {
             &fx.take_marks(time),
             &[],
             time,
-            shell.cvar_f32("cg_marks") != 0.0,
+            shell.cvar_bool("cg_marks"),
         );
         let mut lights = fx.lights(cam.pos, time);
         // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe
@@ -642,19 +660,8 @@ impl ViewTail<'_> {
         r.set_fx_lights(&lights);
         drop(prof);
         *fx_ms = fx_t0.elapsed().as_secs_f32() * 1000.0;
-        let view_proj =
-            if (draw_yaw, draw_pitch, draw_roll, world_fov) == (cam.yaw, cam.pitch, 0.0, fly_fov) {
-                cam.view_proj(fly_fov, aspect)
-            } else {
-                camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
-            };
-        // CoD2's waypoints and head icons, under the 2D HUD.
-        session.world_hud(
-            hud_quads,
-            view_proj,
-            (draw_yaw, draw_pitch, draw_roll),
-            r.screen_size(),
-        );
+        // CoD2's waypoints and head icons, CoD4's crosshair, under the 2D HUD.
+        session.world_hud(hud_quads, view_proj, angles, r.screen_size(), shell);
         (
             renderer::Frame {
                 view_proj,
@@ -663,6 +670,7 @@ impl ViewTail<'_> {
                 up: Vec3::Z,
                 time: shader_time,
                 fov_x: world_fov,
+                aspect: r.aspect(),
                 cull,
                 hud_lines: Vec::new(),
             },
@@ -671,10 +679,15 @@ impl ViewTail<'_> {
     }
 }
 
-/// `VCOD_SCENE_ONLY=1`: `fx_draw 0` and no 2D, for a demo, which turns no cheats on; read once.
-fn scene_only() -> bool {
-    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("VCOD_SCENE_ONLY").is_ok_and(|v| v == "1"))
+/// `VCOD_SCENE_ONLY` for a demo, which turns no cheats on; read once. `Some` is `fx_draw 0`, and
+/// true, its value `1`, no 2D either; `hud` keeps the 2D.
+fn scene_only() -> Option<bool> {
+    static OFF: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| match std::env::var("VCOD_SCENE_ONLY").as_deref() {
+        Ok("1") => Some(true),
+        Ok("hud") => Some(false),
+        _ => None,
+    })
 }
 
 /// A free function because the caller holds the renderer borrowed out of `App`.
@@ -881,7 +894,7 @@ fn run() -> Result<()> {
     if game == Game::Cod4 {
         home.adopt("players/profiles");
     }
-    play::cod4_profile::set_context(home.root(), "");
+    play::cod4_profile::set_context(home.root(), args.fs_game.as_deref().unwrap_or(""));
     // `vcod <map>` on CoD2 flies over it: no server, probe or list.
     let cod2_fly = game == Game::Cod2
         && args.map.is_some()
@@ -1126,15 +1139,13 @@ fn run() -> Result<()> {
             Some(play::cod4::Cod4Session::open_capture(&text)?)
         }
         (None, Some(addr)) => {
-            let server = addr.clone();
             let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
-            let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
-            let www = shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
+            let allow = shell.cvar_bool("cl_allowDownload");
+            let www = shell.cvar_bool("cl_wwwDownload");
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
-                server,
                 info: shell.userinfo(),
                 join: play::cod4_menus::Join {
                     team: args.team.clone(),
@@ -1143,7 +1154,7 @@ fn run() -> Result<()> {
                 home: home.clone(),
                 allow_download: allow,
                 www_download: www,
-                max_packets: shell.cvar_f32("cl_maxpackets") as i32,
+                max_packets: shell.cvar_i32("cl_maxpackets"),
             });
             cod4_loading = Some(join.with_hud(&home));
             None
@@ -1210,7 +1221,7 @@ fn run() -> Result<()> {
         let mut bsp = if cod2 {
             vcod_cod2::world::from_bytes(&data)
         } else {
-            mapworld::load(&data)
+            bsp::parse(&data)
         }
         .with_context(|| format!("cannot parse {path}"))?;
         bsp.name = path.clone();
@@ -1240,7 +1251,7 @@ fn run() -> Result<()> {
     let audio_opts = audio::AudioOpts {
         enabled: !args.no_audio,
         volume: shell.cvar_f32("mss_volume"),
-        rate: audio::bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+        rate: audio::bank::mixer_rate(shell.cvar_i32("mss_khz")),
     };
     let mut audio = audio::AudioSystem::new(&fs, audio_opts);
     if !audio.enabled() {
@@ -1421,29 +1432,33 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
     .join("|")
 }
 
-/// Off CoD4 `filter` as it is; on it `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend
-/// over `r_textureMode`, and the anisotropy pair applies.
-fn cod4_filter(
-    shell: &console::shell::Shell,
-    filter: texture_settings::TextureFilter,
-) -> texture_settings::TextureFilter {
+/// `r_textureMode`'s filters, `None` for an unknown name. On CoD4 its default leaves each texture
+/// its own, and `r_texFilterMipMode` (iw3mp.exe 0x62a005) forces the mip blend over it.
+fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Filters> {
+    use texture_settings::{Filters, TextureFilter};
+    let name = shell.cvar("r_textureMode").unwrap_or_default();
+    let mode = TextureFilter::by_name(name)?;
     let Some(mip_mode) = shell.cvar("r_texFilterMipMode") else {
-        return filter;
+        return Some(Filters::all(mode));
     };
-    let forced = match mip_mode {
-        m if m.eq_ignore_ascii_case("Force Bilinear") => "GL_LINEAR_MIPMAP_NEAREST",
-        m if m.eq_ignore_ascii_case("Force Trilinear") => "GL_LINEAR_MIPMAP_LINEAR",
-        _ => "",
+    let mode = match mip_mode {
+        m if m.eq_ignore_ascii_case("Force Bilinear") => {
+            TextureFilter::by_name("GL_LINEAR_MIPMAP_NEAREST")
+        }
+        m if m.eq_ignore_ascii_case("Force Trilinear") => {
+            TextureFilter::by_name("GL_LINEAR_MIPMAP_LINEAR")
+        }
+        _ => (!name.eq_ignore_ascii_case("GL_LINEAR_MIPMAP_NEAREST")).then_some(mode),
     };
-    let filter = texture_settings::TextureFilter::by_name(forced).unwrap_or(filter);
     let aniso = |n| atoi_msvc(shell.cvar(n).unwrap_or("1"));
-    filter.cod4_aniso(aniso("r_texFilterAnisoMin"), aniso("r_texFilterAnisoMax"))
+    let (min, max) = (aniso("r_texFilterAnisoMin"), aniso("r_texFilterAnisoMax"));
+    Some(Filters::cod4(mode, min, max))
 }
 
-/// An unknown `r_textureMode` name keeps `prev`; CoD4 reads its picmip dvars and [`cod4_filter`].
+/// An unknown `r_textureMode` name keeps `prev`; CoD4 reads its picmip dvars.
 fn texture_cvars(
     shell: &console::shell::Shell,
-    prev: texture_settings::TextureFilter,
+    prev: texture_settings::Filters,
 ) -> texture_settings::TextureSettings {
     let mut t = texture_settings::TextureSettings::from_cvars(
         [
@@ -1454,28 +1469,26 @@ fn texture_cvars(
             "r_weightMipMaps",
         ]
         .map(|n| shell.cvar_f32(n)),
-        shell.cvar("r_textureMode").unwrap_or_default(),
-        prev,
+        texture_filters(shell).unwrap_or(prev),
     );
-    // CoD4's picmip dvars, mip mode and anisotropy (cod4-front-end.md 9)
+    // CoD4's picmip dvars (cod4-front-end.md 9)
     if shell.cvar("r_picmip_bump").is_some() {
         t.set_cod4_picmip(
             ["r_picmip", "r_picmip_bump", "r_picmip_spec"].map(|n| shell.cvar_f32(n)),
         );
-        t.filter = cod4_filter(shell, t.filter);
     }
     t
 }
 
 /// `vc_hdr` as latched: the scene format the next renderer builds with.
 fn hdr_cvar(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("vc_hdr") != 0.0
+    shell.cvar_bool("vc_hdr")
 }
 
 /// `r_ignorehwgamma`, latched: with 1 retail has no device ramp and bakes
 /// `r_gamma` into textures as they load (docs/research/cod11-gamma.md).
 fn ignore_hw_gamma(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("r_ignorehwgamma") != 0.0
+    shell.cvar_bool("r_ignorehwgamma")
 }
 
 /// The table the next world load bakes into uncompressed images: CoD1's `r_intensity` (latched),
@@ -1516,23 +1529,16 @@ fn exec_after_queue(args: &[String]) -> std::collections::VecDeque<(f32, String)
 pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Options {
     renderer::Cod4Options {
         // `R_UsingGlow` wants both (cod4-world.md 11.4)
-        glow: cvar_on(shell, "r_glow") && cvar_on(shell, "r_glow_allowed"),
-        specular: cvar_on(shell, "r_specular"),
-        water: cvar_on(shell, "r_drawWater"),
-        zfeather: cvar_on(shell, "r_zFeather"),
-        dof: cvar_on(shell, "r_dof_enable"),
-        distortion: cvar_on(shell, "r_distortion"),
-        fog: cvar_on(shell, "r_fog"),
-        normal_maps: cvar_on(shell, "r_vc_normalMaps"),
-        film: cvar_on(shell, "r_vc_film"),
+        glow: shell.cvar_bool("r_glow") && shell.cvar_bool("r_glow_allowed"),
+        specular: shell.cvar_bool("r_specular"),
+        water: shell.cvar_bool("r_drawWater"),
+        zfeather: shell.cvar_bool("r_zFeather"),
+        dof: shell.cvar_bool("r_dof_enable"),
+        distortion: shell.cvar_bool("r_distortion"),
+        fog: shell.cvar_bool("r_fog"),
+        normal_maps: shell.cvar_bool("r_vc_normalMaps"),
+        film: shell.cvar_bool("r_vc_film"),
     }
-}
-
-/// On unless set to 0, also when unregistered: the CoD4 Options dvars exist only on a CoD4 install.
-fn cvar_on(shell: &console::shell::Shell, name: &str) -> bool {
-    shell
-        .cvar(name)
-        .is_none_or(|v| vcod_common::text::cvar_float(v) != 0.0)
 }
 
 /// `--window`'s `WxH`.
@@ -1554,7 +1560,7 @@ fn video_mode_or(window: Option<(u32, u32)>, shell: &console::shell::Shell) -> v
 }
 
 fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
-    let int = |name| shell.cvar_f32(name) as i32;
+    let int = |name| shell.cvar_i32(name);
     let mut mode = video::video_mode(
         shell.cvar("r_mode").unwrap_or("-1"),
         int("r_fullscreen"),
@@ -1870,7 +1876,12 @@ fn prewarm_level(
     let models = live.scene.prewarm(r, fs, net.configstrings(), p);
     laps.lap("models");
     let paths = fx::registry::level_effects(net.configstrings(), &p.cs, &live.weapons, p.is_uo());
-    let (mut marks, mut sprites, fx_models) = fx.preload_cod1(fs, paths.iter().map(String::as_str));
+    let fx::sim::LevelAssets {
+        mut marks,
+        mut sprites,
+        models: fx_models,
+        order,
+    } = fx.preload(fs, paths.iter().map(String::as_str));
     laps.lap("effects");
     for m in &fx_models {
         live.scene.fx_model(r, fs, m);
@@ -1884,6 +1895,10 @@ fn prewarm_level(
     r.prewarm_marks(fs, marks.iter().map(String::as_str));
     laps.lap("marks");
     r.prewarm_fx(fs, sprites.iter().map(String::as_str));
+    // `CG_RegisterGraphics` has the tracer and the fixed icons ahead of the weapons.
+    let first = [fx::sim::TRACER_SHADER].into_iter().chain(head_icon::FIXED);
+    let names = first.map(str::to_string).chain(order).collect();
+    r.set_fx_order(renderer::FxNames::Cod1(names));
     laps.lap("sprites");
     laps.finish();
     log::info!(
@@ -2083,7 +2098,7 @@ fn download_dirs<'a>(mod_dir: &'a str, fs_game: &'a Option<String>) -> Vec<&'a s
 /// `cl_allowDownload`, which a server's systeminfo sets like any other key
 /// (`system_info_changed`).
 fn allow_download(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("cl_allowDownload") != 0.0
+    shell.cvar_bool("cl_allowDownload")
 }
 
 /// A new pak may carry files the old ones lacked or replace one under the same name, so everything
@@ -2467,10 +2482,13 @@ impl App {
     fn new(
         args: &Args,
         fs: Pk3Fs,
-        shell: console::shell::Shell,
+        mut shell: console::shell::Shell,
         config: config_file::ConfigFile,
         audio: audio::AudioSystem,
     ) -> App {
+        if let Some(game) = &args.fs_game {
+            shell.force("fs_game", game);
+        }
         let home = Home::new(&args.game_dir, args.home.as_deref());
         let console = if fs.game() == vcod_common::game::Game::Cod4 {
             let font = cod4_hud::console_font(&home);
@@ -2614,7 +2632,7 @@ impl App {
     /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0), then `CL_MouseMove` (0x40b240)
     /// with the motion since the last frame, or with `m_filter` its mean with the last frame's.
     fn mouse_frame(&mut self) {
-        let filter = self.shell.cvar_f32("m_filter") as i32 != 0;
+        let filter = self.shell.cvar_bool("m_filter");
         let (dx, dy) = self.mouse.take(filter);
         if !self.grabbed {
             self.mouse.clear();
@@ -2645,7 +2663,7 @@ impl App {
             m_pitch: self.shell.cvar_f32("m_pitch"),
             m_forward: self.shell.cvar_f32("m_forward"),
             m_side: self.shell.cvar_f32("m_side"),
-            freelook: self.shell.cvar_f32("cl_freelook") as i32 != 0,
+            freelook: self.shell.cvar_bool("cl_freelook"),
             accel: self.shell.cvar_f32("cl_mouseAccel"),
             frame_ms,
             rounds: self.fs.game() == vcod_common::game::Game::Cod4,
@@ -2944,7 +2962,9 @@ impl App {
                 }
                 UiEffect::RunMod(game) => self.run_mod(game),
                 UiEffect::StartGame(game, server) => self.start_game(event_loop, game, server),
-                UiEffect::StartServer(req) => self.start_server(&req),
+                UiEffect::StartServer(req) => {
+                    self.start_server(&req, |app, n| app.shell.cvar(n).map(str::to_string));
+                }
                 UiEffect::LoadProfile(name) => self.load_profile(&name),
                 UiEffect::Tell(text) => self.tell_player(text),
                 UiEffect::MutePlayer(client) => {
@@ -2957,9 +2977,13 @@ impl App {
     }
 
     /// Start New Server: runs `vcod-server` beside this executable, its output in `vcod-server.log`
-    /// ([`Self::server_log`]). A server started earlier goes first; one still starting is the one the
-    /// click meant.
-    fn start_server(&mut self, req: &frontend::create::StartServer) {
+    /// ([`Self::server_log`]), with each of `req.cvars` at its `value`. A server started earlier
+    /// goes first; one still starting is the one the click meant.
+    pub(crate) fn start_server(
+        &mut self,
+        req: &frontend::create::StartServer,
+        value: impl Fn(&App, &str) -> Option<String>,
+    ) {
         use frontend::create;
         if self.server_starting() {
             return;
@@ -2969,23 +2993,20 @@ impl App {
             self.disconnect(None);
         }
         self.stop_server();
-        let player_mod = self.fs_game_cvar();
-        let shell = &self.shell;
         let launched = (|| {
             let exe = create::server_exe()?;
             let port = create::free_port(28960).context("no free UDP port from 28960")?;
-            let value = |n: &str| shell.cvar(n).map(str::to_string);
-            let dirs = (
-                &self.home,
-                self.mod_dir.as_str(),
-                player_mod.as_deref(),
-                self.fs.vanilla(),
-            );
-            let args = create::server_args(req, port, dirs, &value);
+            let fs_game = match req.game {
+                vcod_common::game::Game::Cod4 => self.cod4_fs_game(),
+                _ => self.fs_game_cvar(),
+            };
+            let (mod_dir, vanilla) = (self.mod_dir.as_str(), self.fs.vanilla());
+            let dirs = (&self.home, mod_dir, fs_game.as_deref(), vanilla);
+            let args = create::server_args(req, port, dirs, &|n| value(self, n));
             let log = self.server_log();
             log::info!("starting {} {}", exe.display(), args.join(" "));
-            let (game, join) = (self.fs.game(), req.dedicated == 0);
-            create::ServerProcess::spawn(game, &exe, &args, &req.map, port, log, join)
+            let join = req.dedicated == 0;
+            create::ServerProcess::spawn(req.game, &exe, &args, &req.map, port, log, join)
         })();
         match launched {
             Ok(server) => {
@@ -3128,7 +3149,7 @@ impl App {
         }
         // A CoD4 board takes its keys' presses (`Scoreboard_HandleInput`).
         if pressed {
-            let step = (self.shell.cvar_f32("cg_scoreboardScrollStep") as i32).clamp(1, 8);
+            let step = self.shell.cvar_i32("cg_scoreboardScrollStep").clamp(1, 8);
             if self.session.cod4_scoreboard_key(key, step) {
                 return;
             }
@@ -3141,7 +3162,7 @@ impl App {
         if let Some(board) = board
             && let Some(down) = board_takes(key, pressed, board.held())
         {
-            let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+            let step = self.shell.cvar_i32("cg_scoreboardScrollStep");
             if down {
                 board.scroll_down(step);
             } else {
@@ -3187,7 +3208,7 @@ impl App {
     /// iw3mp.exe 0x462690).
     fn mlook_up(&mut self, effect: &console::shell::Effect) {
         let up = console::shell::Effect::Button(play::input::Action::MLook, false);
-        if *effect == up && self.shell.cvar_f32("cl_freelook") as i32 == 0 {
+        if *effect == up && !self.shell.cvar_bool("cl_freelook") {
             self.center_view();
         }
     }
@@ -3316,7 +3337,7 @@ impl App {
                             Some(hud),
                         ) = (action, &mut self.hud)
                         {
-                            let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+                            let step = self.shell.cvar_i32("cg_scoreboardScrollStep");
                             if hud
                                 .scoreboard
                                 .take_cycle(action == play::input::Action::NextWeapon, step)
@@ -3356,7 +3377,7 @@ impl App {
                         }
                         // `cg_weaponCycleDelay` (cgame 0x30038096): a select
                         // inside the delay from the name's stamp does nothing.
-                        let delay = self.shell.cvar_f32("cg_weaponCycleDelay") as i32;
+                        let delay = self.shell.cvar_i32("cg_weaponCycleDelay");
                         if select
                             && let Some(hud) = &self.hud
                             && !hud.weapon_cycle_allowed(delay)
@@ -3506,7 +3527,7 @@ impl App {
                         continue;
                     }
                     self.shell.apply_latched_sound();
-                    let rate = audio::bank::mixer_rate(self.shell.cvar_f32("mss_khz") as i32);
+                    let rate = audio::bank::mixer_rate(self.shell.cvar_i32("mss_khz"));
                     self.audio.restart(&self.fs, rate);
                     // The streams `audio.restart` brought back outlive
                     // the restart's stop (0x40fea7 restores after 0x40fbe0).
@@ -3616,7 +3637,7 @@ impl App {
         let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         t.refuse_bad_levels = cod1 && !net::protocol::install_protocol(&self.fs).is_uo();
         // 0x4ebf20 reads its integer (0x4ec256)
-        t.color_mips = cod1 && self.shell.cvar_f32("r_colorMipLevels") as i32 != 0;
+        t.color_mips = cod1 && self.shell.cvar_bool("r_colorMipLevels");
         t
     }
 
@@ -3711,11 +3732,9 @@ impl App {
             return;
         }
         self.texture_mode_seen = seen;
-        let mode = self.shell.cvar("r_textureMode").unwrap_or_default();
-        match texture_settings::TextureFilter::by_name(mode) {
+        match texture_filters(&self.shell) {
             None => console::log::print("bad filter name"),
             Some(f) => {
-                let f = cod4_filter(&self.shell, f);
                 self.textures.filter = f;
                 if let Some(r) = &mut self.renderer {
                     r.set_texture_filter(f);
@@ -3855,7 +3874,7 @@ impl App {
     /// `Com_Frame`'s wait (CoDMP.exe 0x437f40).
     fn pace_frame(&mut self) {
         let _pace = frame_prof::span(frame_prof::Stage::Pace);
-        let min = frame_min_ms(self.shell.cvar_f32("com_maxfps") as i32);
+        let min = frame_min_ms(self.shell.cvar_i32("com_maxfps"));
         loop {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
             if now_ms >= self.frame_ms + min {
@@ -3870,7 +3889,9 @@ impl App {
     /// `CL_DemoCompleted` (CoDMP.exe 0x40e920), then `CL_NextDemo` (0x40ed80), which runs
     /// `nextdemo` once and clears it.
     fn demo_completed(&mut self, event_loop: &ActiveEventLoop, now_ms: i32) {
-        let line = (self.shell.cvar_f32("timedemo") != 0.0)
+        let line = self
+            .shell
+            .cvar_bool("timedemo")
             .then(|| self.timedemo.report(now_ms))
             .flatten();
         self.demo_finished(event_loop, line);
@@ -4172,7 +4193,7 @@ impl App {
     /// `cl_avidemo`'s fixed frame step, queueing its silent shot
     /// (`screenshot::avidemo`).
     fn avidemo(&mut self) -> Option<std::time::Duration> {
-        let frames = self.shell.cvar_f32("cl_avidemo") as i32;
+        let frames = self.shell.cvar_i32("cl_avidemo");
         if frames == 0 {
             return None;
         }
@@ -4186,7 +4207,7 @@ impl App {
             frames,
             timescale,
             self.client_active(),
-            self.shell.cvar_f32("cl_forceavidemo") != 0.0,
+            self.shell.cvar_bool("cl_forceavidemo"),
         )?;
         if let Some(shot) = f.shot {
             self.shot = Some(screenshot::Command::Screen(shot));
@@ -4732,7 +4753,7 @@ impl App {
     /// The quick message menus set `cl_bypassMouseInput` 1: the mouse stays on the view and its
     /// buttons reach the binds (CoDMP.exe 0x40b0a0, 0x40dfa7).
     fn bypass_mouse(&self) -> bool {
-        self.shell.cvar_f32("cl_bypassMouseInput") == 1.0
+        self.shell.int("cl_bypassMouseInput") == 1
     }
 
     /// Every key, unless `cl_bypassMouseInput` passes on the ones the focused menu has no `execKey`
@@ -4740,7 +4761,7 @@ impl App {
     fn menu_takes_key(&self, code: KeyCode) -> bool {
         self.menu_active()
             && (code == KeyCode::Escape
-                || self.shell.cvar_f32("cl_bypassMouseInput") == 0.0
+                || self.shell.int("cl_bypassMouseInput") == 0
                 || self.ui.wants_key(code))
     }
 
@@ -4759,7 +4780,7 @@ impl App {
         }
         // The UI sets the bypass back once no menu has the focus (0x4000a170), so a menu closed
         // without its `onClose` does not leave it on.
-        if !self.ui.active() && self.shell.cvar_f32("cl_bypassMouseInput") != 0.0 {
+        if !self.ui.active() && self.shell.int("cl_bypassMouseInput") != 0 {
             self.shell.execute("set cl_bypassMouseInput 0");
         }
         let wants = self.ui.active() && !self.bypass_mouse();
@@ -5124,7 +5145,6 @@ fn bound_key(
     cmd: &str,
 ) -> Option<String> {
     hud::bind_commands(p)
-        .iter()
         .any(|c| c.eq_ignore_ascii_case(cmd))
         .then(|| shell.key_text(cmd, loc))
         .flatten()
@@ -5182,7 +5202,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
     let f = |name: &str, lo: f32, hi: f32| fguard::clamp(shell.cvar_f32(name), lo, hi);
     let n = |name: &str| f(name, 0.0, 24.0) as i32;
     renderer::CookieSettings {
-        enable: shell.cvar_f32("sc_enable") != 0.0,
+        enable: shell.cvar_bool("sc_enable"),
         blur: f("sc_blur", 0.0, 4.0) as u32,
         want: n("sc_wantCount"),
         want_margin: n("sc_wantCountMargin"),
@@ -5199,6 +5219,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
 #[expect(clippy::disallowed_methods, reason = "the test is the server")]
 mod tests {
     use super::*;
+    use vcod_common::testing::make_pk3;
 
     /// The release ends what the key held before the board came up.
     #[test]
@@ -5231,6 +5252,10 @@ mod tests {
         assert_eq!(ok.probe.probe_secs, 5);
         // Flags inside the group keep their own `requires`.
         assert!(parse(&["--net-probe", "x", "--slope-every-state"]).is_err());
+        let modes = |a: &[&str]| parse(&[&["--net-probe", "x", "--save-hit"], a].concat());
+        assert!(modes(&["--probe-sweep", "--save-snapshots"]).is_ok());
+        let e = modes(&["--save-scripted", "a"]).err().expect("two modes");
+        assert_eq!(e.kind(), clap::error::ErrorKind::ArgumentConflict);
     }
 
     #[test]
@@ -5438,17 +5463,28 @@ mod tests {
 
     /// [`bare_app`] over `fs`.
     pub(crate) fn bare_app_on(fs: Pk3Fs) -> App {
+        bare_app_with(fs, &[])
+    }
+
+    /// [`bare_app_on`] started with `flags`.
+    pub(crate) fn bare_app_with(fs: Pk3Fs, flags: &[&str]) -> App {
         // A folder that is not there: nothing of it is read or written.
-        let dir = std::path::Path::new("/nonexistent/vcod-test");
-        let args = Args::parse_from(["vcod".as_ref(), "--game-dir".as_ref(), dir.as_os_str()]);
+        let dir = "/nonexistent/vcod-test";
+        let args = Args::parse_from(["vcod", "--game-dir", dir].iter().chain(flags));
         let opts = audio::AudioOpts {
             enabled: false,
             volume: 1.0,
             rate: 0,
         };
         let audio = audio::AudioSystem::new(&fs, opts);
-        let shell = console::shell::Shell::new();
-        let config = config_file::ConfigFile::new(dir.join(CONFIG_FILE));
+        use vcod_common::game::Game;
+        let mut shell = console::shell::Shell::of(fs.game());
+        match fs.game() {
+            Game::Cod1 => {}
+            Game::Cod2 => shell.use_cod2_cvars(),
+            Game::Cod4 => shell.register_cod4_options(),
+        }
+        let config = config_file::ConfigFile::new(std::path::Path::new(dir).join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
     }
 
@@ -5721,6 +5757,7 @@ mod tests {
                 let sent = || to.peek(&mut [0; 2048]).is_ok();
                 assert!(!sent(), "sent before the answer");
                 poll_rcon_until(&mut app, |_| sent());
+                assert!(sent(), "nothing sent to {name}, told {:?}", app.told);
                 to.set_nonblocking(false).unwrap();
             }
             let mut buf = [0; 2048];
@@ -6037,17 +6074,6 @@ mod tests {
         assert_eq!(join(&mut app).as_deref(), Some("a bug"), "the fourth");
     }
 
-    fn make_pk3(dir: &std::path::Path, file: &str, entries: &[(&str, &[u8])]) {
-        use std::io::Write;
-        let mut z = zip::ZipWriter::new(std::fs::File::create(dir.join(file)).unwrap());
-        for (name, content) in entries {
-            z.start_file(*name, zip::write::SimpleFileOptions::default())
-                .unwrap();
-            z.write_all(content).unwrap();
-        }
-        z.finish().unwrap();
-    }
-
     /// As it stands when a download lands: loaded off the old paks, the aliases filtered for the
     /// current map.
     struct Reopened {
@@ -6135,7 +6161,8 @@ mod tests {
                     "ui_mp/scriptmenus/team_mod.menu",
                     br#"{ menuDef { name "team_mod"
       itemDef { name "a" visible 1 text "@MODMENU_ALLIES" action { scriptMenuResponse "allies"; } }
-    } }"#,
+    } }"#
+                        .as_slice(),
                 ),
                 (
                     "localizedstrings/english/modmenu.str",
@@ -6172,7 +6199,7 @@ mod tests {
             dir.path(),
             "zzz_mod.pk3",
             &[
-                ("fonts/fontImage_12.dat", &font),
+                ("fonts/fontImage_12.dat", font.as_slice()),
                 ("fonts/fontImage_16.dat", &font),
                 ("fonts/fontImage_18.dat", &font),
                 ("fonts/fontImage_24.dat", &font),

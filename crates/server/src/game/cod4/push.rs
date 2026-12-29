@@ -14,12 +14,13 @@ use vcod_gsc::{Cx, EntId, Value};
 use super::clip::{Body4, Cod4Clip};
 use super::item::{ITEM_MAXS, ITEM_MINS};
 use super::level::{Cod4Level, PsExt as _, ps};
-use super::missile::{MASK_GRENADE, grenade_half};
+use super::missile::grenade_half;
 use crate::game::corpse::put_vec;
 use crate::game::host::GameHost;
 use crate::game::mover::Step;
 use crate::game::script::PassStop;
 use crate::push::{ItemBody, ItemPush, Probe, PushRules, PushWorld, Rider, turned};
+use vcod_common::contents::cod4::MASK_GRENADE;
 
 /// `bodies` holds the mantles' blockages: the push brings the players'.
 impl PushWorld for Cod4Clip<'_> {
@@ -266,9 +267,7 @@ impl Cod4Level {
         let Some(link) = (self.players[slot].as_ref()).and_then(|p| p.link_to.clone()) else {
             return;
         };
-        // A `delete()` lets its children go inside the call (`G_FreeEntity`); ours frees later.
-        let deleted = (self.rt.host.ents.get(link.parent)).is_none_or(|e| e.unlinked);
-        match self.rt.linked_spot(&link).filter(|_| !deleted) {
+        match self.rt.linked_spot(&link) {
             Some(at) => {
                 if let Some(ps) = self.move_client(slot, at) {
                     self.relink(slot, &ps);

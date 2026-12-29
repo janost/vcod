@@ -4,9 +4,8 @@
 //! bold ones (`c`, `g`, `iPrintLnBold`, `announcement`) over the crosshair.
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_width};
 
 /// The ring each window keeps.
 const SLOTS: usize = 8;
@@ -57,12 +56,12 @@ impl Kind {
     }
 
     /// Font 0 at 0.25, or font 4 at a third.
-    fn font<'a>(self, fonts: &'a UiFonts, v: &Virtual) -> (&'a super::font::Font, f32) {
+    fn pen<'a>(self, fonts: &'a UiFonts, style: TextStyle, v: &'a Virtual) -> Pen<'a> {
         let (slot, scale) = match self {
             Kind::Game | Kind::Subtitle => (Slot::Default, 0.25),
             Kind::Bold => (Slot::BigFixed, 1.0 / 3.0),
         };
-        (fonts.pick(slot, scale, 480.0 * v.scale), scale)
+        Pen::pick(fonts, slot, scale, style, v)
     }
 }
 
@@ -215,7 +214,7 @@ impl Window {
                 y += ((1.0 - (now - l.start) as f32 / SLIDE_MS as f32) * h).round();
             }
         }
-        let (font, scale) = self.kind.font(fonts, v);
+        let pen = self.kind.pen(fonts, self.style, v);
         for k in 1..=SLOTS {
             let slot = &mut self.slots[(self.current + SLOTS - k) % SLOTS];
             let Some(l) = slot else { continue };
@@ -236,24 +235,15 @@ impl Window {
                 Body::Text(text) => text,
                 Body::Kill(k) => {
                     let at = (x0, y + 12.0);
-                    kill_line(k, font, scale, at, alpha, self.style, v, out);
+                    kill_line(k, &pen, at, alpha, out);
                     continue;
                 }
             };
             let x = match self.kind {
                 Kind::Game | Kind::Subtitle => x0,
-                Kind::Bold => x0 - (text_width(font, text, scale) / 2.0).trunc(),
+                Kind::Bold => x0 - (pen.width(text) / 2.0).trunc(),
             };
-            menu_text_rgba(
-                font,
-                text,
-                (x, y + 12.0),
-                scale,
-                [1.0, 1.0, 1.0, alpha],
-                self.style,
-                v,
-                out,
-            );
+            pen.text(text, (x, y + 12.0), [1.0, 1.0, 1.0, alpha], out);
         }
     }
 }
@@ -359,32 +349,20 @@ fn wrap(text: &str, limit: usize, colour: &mut char) -> Vec<String> {
 /// truncated width; the icon's box is `scale * 48` times its code over 32.
 fn kill_line(
     k: &KillLine,
-    font: &super::font::Font,
-    scale: f32,
+    pen: &Pen,
     (x0, baseline): (f32, f32),
     alpha: f32,
-    style: TextStyle,
-    v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
     let mut x = x0;
     let run = |s: &str, [r, g, b]: [f32; 3], x: &mut f32, out: &mut Vec<HudQuad>| {
-        menu_text_rgba(
-            font,
-            s,
-            (*x, baseline),
-            scale,
-            [r, g, b, alpha],
-            style,
-            v,
-            out,
-        );
-        *x += text_width(font, s, scale).trunc();
+        pen.text(s, (*x, baseline), [r, g, b, alpha], out);
+        *x += pen.width(s).trunc();
     };
     if let Some((name, rgb)) = &k.attacker {
         run(&format!("{name} "), *rgb, &mut x, out);
     }
-    let unit = scale * 48.0 / 32.0;
+    let unit = pen.scale * 48.0 / 32.0;
     let w = unit
         * if k.icon_wide {
             WIDE_ICON_CODE
@@ -392,13 +370,16 @@ fn kill_line(
             ICON_CODE
         } as f32;
     let h = unit * ICON_CODE as f32;
-    let top = baseline - (scale * 38.4 + h) * 0.5;
+    let top = baseline - (pen.scale * 38.4 + h) * 0.5;
     let uvs = if k.icon_flip {
         [[1.0, 0.0], [0.0, 0.0], [0.0, 1.0], [1.0, 1.0]]
     } else {
         HudQuad::UNIT_UVS
     };
-    out.push(v.quad_uv(x, top, w, h, uvs, [1.0, 1.0, 1.0, alpha], &k.icon));
+    out.push(
+        pen.v
+            .quad_uv(x, top, w, h, uvs, [1.0, 1.0, 1.0, alpha], &k.icon),
+    );
     x += w;
     run(&format!(" {}", k.victim.0), k.victim.1, &mut x, out);
 }
@@ -406,6 +387,8 @@ fn kill_line(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::font::tests::named;
+    use crate::hud::hudelem::tests::test_fonts;
 
     fn live(w: &Window) -> Vec<(String, i32, i32)> {
         w.slots
@@ -529,10 +512,7 @@ mod tests {
 
     #[test]
     fn a_kill_line_draws_in_the_game_window() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let red = [1.0, 0.5, 0.5];
         let blue = [0.5, 0.5, 1.0];
@@ -579,10 +559,11 @@ mod tests {
     /// 720 (cod11-chat.md 3.3.1).
     #[test]
     fn the_bold_window_draws_its_baseline_in_the_handle_4_font() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
+        let fonts = UiFonts {
+            normal: named("normal"),
+            bold: named("bold"),
+            ..test_fonts()
         };
-        let fonts = UiFonts::load(&fs).unwrap();
         for (h, atlas) in [(480.0, &fonts.normal), (720.0, &fonts.bold)] {
             let v = Virtual::new((h * 4.0 / 3.0, h));
             let mut w = Window::new(Kind::Bold);
@@ -592,20 +573,10 @@ mod tests {
             let font = fonts.pick(Slot::BigFixed, 1.0 / 3.0, h);
             assert!(std::ptr::eq(font, atlas), "{h}");
             // One steady line: 180 less one 16-unit line, plus 12.
-            let x = 320.0 - (text_width(font, "Bold line", 1.0 / 3.0) / 2.0).trunc();
+            let pen = Pen::pick(&fonts, Slot::BigFixed, 1.0 / 3.0, TextStyle::SHADOWED, &v);
+            let x = 320.0 - (pen.width("Bold line") / 2.0).trunc();
             let mut expected = Vec::new();
-            let style = TextStyle::SHADOWED;
-            let white = [1.0; 4];
-            menu_text_rgba(
-                font,
-                "Bold line",
-                (x, 176.0),
-                1.0 / 3.0,
-                white,
-                style,
-                &v,
-                &mut expected,
-            );
+            pen.text("Bold line", (x, 176.0), [1.0; 4], &mut expected);
             let key = |q: &HudQuad| (q.texture.clone(), q.verts, q.uvs, q.rgba);
             let keys = |qs: &[HudQuad]| qs.iter().map(key).collect::<Vec<_>>();
             assert!(!out.is_empty() && keys(&out) == keys(&expected), "{h}");

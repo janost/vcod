@@ -3,17 +3,17 @@
 //! zones hand that build. `COD4_DIR` unset passes vacuously.
 
 use std::collections::BTreeMap;
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use vcod_cod4::assets::Assets;
 use vcod_cod4::ode::geom::Geom;
 use vcod_cod4::ode::obj::{Presets, part_models};
 use vcod_cod4::ode::phys::{PhysWorld, WorldId};
-use vcod_cod4::ode::world::{BodyId, PhysDvars};
-use vcod_cod4::testing::cod4_install;
+use vcod_cod4::ode::world::BodyId;
+use vcod_cod4::testing::{cod4_install, zone};
 use vcod_cod4::walk::{Keep, walk};
 use vcod_cod4::zone::Zone;
 
-use crate::phys_ab::{New, STARTUP, cases, dynents_of, take, walked};
+use crate::phys_ab::{New, STARTUP, cases, dynents_of, take};
 
 /// By what 0x5a5710 makes of each: nothing takes 0x5a55f0's cylinder on a type but 1 and 4.
 #[test]
@@ -81,7 +81,15 @@ fn f(w: u32) -> f32 {
 /// leave them, by byte offset; the pointers (+0x10 the body's, the inner
 /// geom's, the brush's) are checked apart.
 fn geom_words(g: &Geom, on_body: bool) -> Vec<(usize, u32)> {
-    let mut v = vec![(4, g.class() as u32), (8, 0xf), (0x14, 0)];
+    // +4, the geom's class
+    let class = match g {
+        Geom::Box { .. } => 1,
+        Geom::Transform(_) => 6,
+        Geom::Brush { .. } => 12,
+        Geom::Cylinder { .. } => 13,
+        Geom::Capsule { .. } => 14,
+    };
+    let mut v = vec![(4, class), (8, 0xf), (0x14, 0)];
     v.extend((0x2c..0x44).step_by(4).map(|o| (o, 0)));
     v.extend([(0x44, u32::MAX), (0x48, u32::MAX)]);
     if !on_body {
@@ -133,7 +141,16 @@ fn diffs(c: &New, pw: &PhysWorld, id: BodyId) -> Vec<String> {
         }
     };
     let b = pw.world.body(id);
-    for (k, (&want, got)) in c.parts["mass"].iter().zip(b.mass.words()).enumerate() {
+    // dMass: mass, c[4], I[12], the pads 0
+    let mut mass = [0u32; 17];
+    mass[0] = b.mass.mass.to_bits();
+    for k in 0..3 {
+        mass[1 + k] = b.mass.c[k].to_bits();
+        for j in 0..3 {
+            mass[5 + 4 * k + j] = b.mass.i[k][j].to_bits();
+        }
+    }
+    for (k, (&want, got)) in c.parts["mass"].iter().zip(mass).enumerate() {
         cmp("mass", k, want, got);
     }
     let mut inv: Vec<u32> = Vec::new();
@@ -192,20 +209,20 @@ fn diffs(c: &New, pw: &PhysWorld, id: BodyId) -> Vec<String> {
 /// cod4-gsc.md 3.6.3.
 #[test]
 fn fixture_bodies_build_word_for_word() {
-    let Some(install) = cod4_install() else {
+    if cod4_install().is_none() {
         return;
-    };
+    }
     // the last zone loaded has the highest priority
-    let startup: Vec<Assets> = STARTUP.iter().rev().map(|n| walked(&install, n)).collect();
-    let refs: Vec<&Assets> = startup.iter().collect();
+    let startup: Vec<Arc<Assets>> = STARTUP.iter().rev().map(|n| zone(n).unwrap()).collect();
+    let refs: Vec<&Assets> = startup.iter().map(|a| &**a).collect();
     // the takes left out put the frag's bodies off their dynamic entities
     let placed = ["shards", "edges", "threshold"];
     for case in cases() {
         if placed.iter().any(|p| case.file.starts_with(p)) {
             continue;
         }
-        let map = walked(&install, case.map);
-        let zones: Vec<&Assets> = std::iter::once(&map).chain(refs.iter().copied()).collect();
+        let map = zone(case.map).unwrap();
+        let zones: Vec<&Assets> = std::iter::once(&*map).chain(refs.iter().copied()).collect();
         let parts = part_models(&zones, &Presets::of(&zones));
         let defs = vcod_cod4::dynent::defs(&map, &refs);
         let t = take(case.file);
@@ -224,9 +241,7 @@ fn fixture_bodies_build_word_for_word() {
             };
             let mut pw = PhysWorld::new(if dynent { WorldId::Dynent } else { WorldId::Fx });
             let (pos, axes) = n.pose();
-            let id = pw
-                .create_from(m, pos, &axes, dynent, &PhysDvars::default())
-                .unwrap();
+            let id = pw.create_from(m, pos, &axes, dynent).unwrap();
             let d = diffs(n, &pw, id);
             assert!(d.is_empty(), "{} body {}: {d:#?}", case.file, n.id);
         }

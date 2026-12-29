@@ -1,4 +1,4 @@
-//! Snapshot entities to drawables, plus the per-entity legs/torso anim driver.
+//! CoD1's snapshot entities to drawables, plus the per-entity legs/torso anim driver.
 //! docs/research/clientstate-wire-format.md, docs/research/player-model-anim-system.md.
 
 use crate::camera;
@@ -31,7 +31,7 @@ use vcod_common::skeleton::{AnimBinding, PoseBuffer, Skeleton};
 use vcod_common::static_light::SceneLight;
 use vcod_common::turretpose::quat_angles;
 use vcod_common::turretpose::{
-    GunnerPlacement, GunnerRule, angles_quat, place_gunner_at, tag_weapon_local,
+    GunnerPlacement, GunnerRule, Mount, angles_quat, place_gunner, tag_weapon_local,
 };
 use vcod_common::vehiclepose::{self, VehicleFields};
 use vcod_common::xanim::{self, XAnim};
@@ -1418,16 +1418,10 @@ impl<'a> SnapView<'a> {
 
     /// Every entity in number order, `own` in its place.
     fn entities(&self) -> impl Iterator<Item = (u32, &'a EntityState)> + use<'a> {
-        use std::ops::Bound::{Excluded, Unbounded};
         let ents = &self.snap.entities;
         let own = self.own;
-        let below = match own {
-            Some(e) => ents.range(..e.number),
-            None => ents.range(..),
-        };
-        let above = own
-            .into_iter()
-            .flat_map(move |e| ents.range((Excluded(e.number), Unbounded)));
+        let below = (ents.iter()).take_while(move |(n, _)| own.is_none_or(|e| **n < e.number));
+        let above = (ents.iter()).skip_while(move |(n, _)| own.is_none_or(|e| **n <= e.number));
         below
             .chain(own.map(|e| (&e.number, e)))
             .chain(above)
@@ -1580,16 +1574,18 @@ fn place_body(
         .ok()
         .filter(|n| (64..1023).contains(n))?;
     let gun = guns.get(&gun)?;
-    place_gunner_at(
-        GunnerRule::Cod1,
+    place_gunner(
         anims,
         |n| load_clip(clips, fs, n),
-        ent.get(p, EsField::LegsAnim),
-        gun.tag_weapon?,
-        (gun.pos, gun.rot),
-        pos,
-        gun.rotate_inc,
-        seconds(),
+        &Mount {
+            rule: GunnerRule::Cod1,
+            legs_anim: ent.get(p, EsField::LegsAnim),
+            tag_weapon: gun.tag_weapon?,
+            turret: (gun.pos, gun.rot),
+            player_origin: pos,
+            rotate_inc: gun.rotate_inc,
+            seconds: seconds(),
+        },
     )
     .map(|g| (g, gun.pos.z))
 }
@@ -2115,6 +2111,7 @@ fn draw_entity(
                 light_origin,
                 shader_time: Some(v.pose.shader_time),
                 lod_scale: 0.0,
+                white: false,
             });
             vehicle_worlds.insert(num, v.worlds.clone());
             drawn.insert(
@@ -2164,6 +2161,7 @@ fn draw_plain(
         light_origin: e.light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
 }
 
@@ -2471,6 +2469,7 @@ fn draw_player(
             light_origin,
             shader_time: None,
             lod_scale: 0.0,
+            white: true,
         });
     }
 }
@@ -2821,6 +2820,7 @@ fn draw_turret(
         light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
     if let Some(st) = turret_anims.get_mut(&num) {
         st.worlds = worlds;
@@ -3019,7 +3019,7 @@ mod tests {
         assert_eq!(l.origin, Vec3::X);
     }
     use vcod_common::net::msg::{ClientState, EntityState};
-    use vcod_common::net::protocol::{CS_MODELS_V1, CS_TAGS_V1, PROTOCOL_V1};
+    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V1};
 
     /// The live mp_cassino Sherman: `xmodel` 36, configstring 441. On 1.1 `eType` 12 is an event
     /// entity.
@@ -3407,12 +3407,12 @@ mod tests {
 
     fn cs_table() -> Vec<String> {
         let mut cs = vec![String::new(); 2048];
-        cs[CS_MODELS_V1 + 5] = "xmodel/playerbody_american_airborne".into();
-        cs[CS_MODELS_V1 + 6] = "xmodel/basehead2".into();
-        cs[CS_MODELS_V1 + 7] = "xmodel/USAirborneHelmet".into();
-        cs[CS_MODELS_V1 + 9] = "xmodel/crate_misc1".into();
-        cs[CS_MODELS_V1 + 10] = "*2".into();
-        cs[CS_TAGS_V1 + 3] = "tag_helmet".into();
+        cs[CS_LAYOUT_V1.models() + 5] = "xmodel/playerbody_american_airborne".into();
+        cs[CS_LAYOUT_V1.models() + 6] = "xmodel/basehead2".into();
+        cs[CS_LAYOUT_V1.models() + 7] = "xmodel/USAirborneHelmet".into();
+        cs[CS_LAYOUT_V1.models() + 9] = "xmodel/crate_misc1".into();
+        cs[CS_LAYOUT_V1.models() + 10] = "*2".into();
+        cs[CS_LAYOUT_V1.tags() + 3] = "tag_helmet".into();
         cs
     }
 

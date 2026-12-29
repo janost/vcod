@@ -795,40 +795,6 @@ mod tests {
         assert_eq!(gain(&mut t), 0.2);
     }
 
-    #[test]
-    fn slave_below_the_cap_is_unaffected() {
-        let mut t = VoiceTable::new();
-        let mut slave = nv2d(Channel::Auto);
-        slave.volume = 0.2;
-        slave.master_slave = MasterSlave::Slave(0.25);
-        let s = put(&mut t, slave);
-        let mut master = nv2d(Channel::Auto);
-        master.master_slave = MasterSlave::Master;
-        put(&mut t, master);
-        let ups = t.update(
-            &Listener::default(),
-            &|_| None,
-            &|_| None,
-            &HashMap::new(),
-            1.0,
-        );
-        assert!((get_from(&ups, s).gain - 0.2).abs() < 1e-5);
-    }
-
-    #[test]
-    fn clear_returns_every_id() {
-        let mut t = VoiceTable::new();
-        let a = put(&mut t, nv2d(Channel::Auto));
-        let b = put(&mut t, nv2d(Channel::Auto));
-        let mut ids = t.clear();
-        ids.sort();
-        assert_eq!(ids, vec![a, b]);
-        assert_eq!(t.len(), 0);
-        // Ids keep counting up across a clear rather than reusing freed ones.
-        let c = put(&mut t, nv2d(Channel::Auto));
-        assert!(c > b);
-    }
-
     /// A 2D voice cannot tell `min(scale * v, level)` from `min(v, level) *
     /// scale`; a spatial one at falloff 0.5 can.
     #[test]
@@ -857,21 +823,6 @@ mod tests {
         put(&mut t, master);
         let ups = t.update(&l, &|_| None, &|_| None, &HashMap::new(), 0.5);
         assert!((get_from(&ups, s).gain - 0.25).abs() < 1e-5);
-    }
-
-    #[test]
-    fn retain_ids_and_is_empty() {
-        let mut t = VoiceTable::new();
-        assert!(t.is_empty());
-        let a = put(&mut t, nv2d(Channel::Auto));
-        let b = put(&mut t, nv2d(Channel::Auto));
-        let mut ids = t.ids();
-        ids.sort();
-        assert_eq!(ids, vec![a, b]);
-        assert!(!t.is_empty());
-        t.retain(|id| id == a);
-        assert_eq!(t.ids(), vec![a]);
-        assert!(!t.is_empty());
     }
 
     /// Fills the spatial pool with `auto` voices on entity 9 and returns

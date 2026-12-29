@@ -4,48 +4,14 @@
 //! a spawn under open sky is lit brighter and sunnier than one under a
 //! roof. Needs `COD2_DIR`.
 
+use crate::stock::{MAPS, load, spawns};
 use glam::Vec3;
-use vcod_cod2::collision::{ClipMap, MASK_SHOT, SURF_SKY};
+use vcod_cod2::collision::{ClipMap, SURF_SKY};
 use vcod_cod2::d3dbsp::D3dBsp;
 use vcod_cod2::lightgrid::{self, GridSample};
+use vcod_common::contents::cod2::MASK_SHOT;
 use vcod_common::mapworld::LightGrid;
 use vcod_common::testing;
-
-const MAPS: [&str; 15] = [
-    "mp_breakout",
-    "mp_brecourt",
-    "mp_burgundy",
-    "mp_carentan",
-    "mp_dawnville",
-    "mp_decoy",
-    "mp_downtown",
-    "mp_farmhouse",
-    "mp_harbor",
-    "mp_leningrad",
-    "mp_matmata",
-    "mp_railyard",
-    "mp_rhine",
-    "mp_toujane",
-    "mp_trainstation",
-];
-
-fn load(fs: &vcod_common::pk3::Pk3Fs, map: &str) -> D3dBsp {
-    let data = fs
-        .read(&format!("maps/mp/{map}.d3dbsp"))
-        .unwrap_or_else(|| panic!("{map} not in the iwds"));
-    D3dBsp::parse(&data).unwrap_or_else(|e| panic!("{map}: {e:#}"))
-}
-
-fn spawns(entities: &str) -> Vec<Vec3> {
-    vcod_common::bsp::entity_blocks(entities)
-        .filter(|b| {
-            b.get("classname")
-                .is_some_and(|c| c.starts_with("mp_") && c.ends_with("_spawn"))
-        })
-        .filter_map(|b| vcod_common::bsp::parse_vec3(b.get("origin")?))
-        .map(Vec3::from_array)
-        .collect()
-}
 
 fn grid(b: &D3dBsp) -> LightGrid {
     LightGrid {
@@ -77,7 +43,7 @@ fn every_spawn_samples_the_grid() {
         return;
     };
     for map in MAPS {
-        let b = load(&fs, map);
+        let b = load(&fs, map).0;
         let g = grid(&b);
         assert!(!g.entries.is_empty(), "{map}");
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
@@ -147,7 +113,7 @@ fn sunlit_street_against_a_room() {
             Vec3::new(0.0, 696.0, 192.0),
         ),
     ] {
-        let b = load(&fs, map);
+        let b = load(&fs, map).0;
         let g = grid(&b);
         let clip = vcod_cod2::map::clip_map(&b).unwrap();
         assert!(open_sky(&clip, street) && !open_sky(&clip, room), "{map}");

@@ -3,7 +3,8 @@
 //!
 //! The server state machine, transport-free. `main.rs` owns the socket, the
 //! tests own a queue. Ported from RTCW-MP sv_main.c / sv_client.c; reply
-//! strings come from docs/research/cod11-server-handshake.md.
+//! strings come from docs/research/cod11-server-handshake.md. Here: the types, construction, the
+//! packet entry and the test helpers several seams share; `server/` splits `impl Server` by seam.
 
 use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
 use crate::compass;
@@ -59,8 +60,9 @@ use cod1_game::{Cod1Module, FrameOut, Lend};
 use follow_frame::{follow_end_frame, pass_followers_on};
 use sim_ops::{
     GunCtx, apply_callback_ops, apply_sim_ops, apply_weapon_ops, deliver_in_end_frame, fall_damage,
-    fly_gun_round, followable, link_client, mirror_for_callback, mirror_roster, mirror_vitals,
-    mirror_weapons, push_mover, push_team, relink, run_client_link, scoreboard, session_of,
+    fly_gun_round, followable, link_client, mirror_for_callback, mirror_roster, mirror_roster_slot,
+    mirror_vitals, mirror_weapons, push_mover, push_team, relink, run_client_link, scoreboard,
+    session_of,
 };
 use slots::{write_download, write_pending_commands};
 use snapshots::{compass_friend, fog_cull_of};
@@ -74,7 +76,7 @@ use vcod_common::net::gamestate::Gamestate;
 use vcod_common::net::huffman::Huffman;
 use vcod_common::net::msg::{
     self, CLC_BITS, CLC_CLIENT_COMMAND, CLC_EOF, CLC_MOVE, CLC_MOVE_NO_DELTA, MsgReader, MsgWriter,
-    NULL_USERCMD, UserCmd, read_delta_usercmd_in,
+    NULL_USERCMD, UserCmd, read_delta_usercmd,
 };
 use vcod_common::net::netchan::{ClientMessage, MAX_RELIABLE_COMMANDS, ServerNetchan};
 use vcod_common::net::protocol::WireGame;
@@ -567,7 +569,7 @@ mod tests {
     use super::*;
     pub(super) use vcod_common::collision::test_world;
     pub(super) use vcod_common::net::connectionless::{build_connect, build_oob, parse_oob};
-    pub(super) use vcod_common::net::msg::write_delta_usercmd;
+    pub(super) use vcod_common::net::msg::write_usercmd;
     pub(super) use vcod_common::net::netchan::Netchan;
     pub(super) use vcod_common::net::protocol::PROTOCOL_V6;
     pub(super) use vcod_common::net::protocol::PROTOCOL_V22;
@@ -678,59 +680,23 @@ mod tests {
         move_ops_cmds(checksum_feed, message_ack, &[cmd])
     }
 
-    /// clc_move ops carrying several usercmds, chained as a real client
-    /// chains them: each deltas from its predecessor.
+    /// clc_move ops carrying several usercmds.
     pub(super) fn move_ops_cmds(checksum_feed: i32, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
-        let huff = Huffman::new();
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(cmds.len() as u8);
-        let mut prev = NULL_USERCMD;
         for cmd in cmds {
-            write_delta_usercmd(&mut w, key, &prev, cmd);
-            prev = *cmd;
+            write_usercmd(&mut w, &PROTOCOL_V1, key, cmd);
         }
         w.write_bits(CLC_EOF, 2);
         w.into_ops()
     }
 
-    /// Move-message encoder that chains the delta base across messages, as the
-    /// client does: against a fresh null base a released field would encode as
-    /// unchanged.
-    pub(super) struct MoveChain {
-        checksum_feed: i32,
-        prev: UserCmd,
-    }
-
-    impl MoveChain {
-        pub(super) fn new(checksum_feed: i32) -> Self {
-            MoveChain {
-                checksum_feed,
-                prev: NULL_USERCMD,
-            }
-        }
-
-        pub(super) fn ops(&mut self, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
-            let huff = Huffman::new();
-            let key = self.checksum_feed ^ message_ack ^ com_hash_key("", 32);
-            let mut w = MsgWriter::new(&huff);
-            w.write_bits(CLC_MOVE, 2);
-            w.write_byte(cmds.len() as u8);
-            for cmd in cmds {
-                write_delta_usercmd(&mut w, key, &self.prev, cmd);
-                self.prev = *cmd;
-            }
-            w.write_bits(CLC_EOF, 2);
-            w.into_ops()
-        }
-    }
-
     /// Ack-only ops: an empty command/move run still ends in clc_EOF, which is
     /// what `parse_client_ops` demands before it commits anything.
     pub(super) fn ack_ops() -> Vec<u8> {
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_EOF, 2);
         w.into_ops()
     }
@@ -813,7 +779,7 @@ mod tests {
                 while !r.is_overflowed() {
                     match r.read_byte() {
                         SVC_SNAPSHOT => {
-                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().clone());
+                            snap = Some(ring.parse_into(&mut r, p, num).unwrap().unwrap().clone());
                             break;
                         }
                         // Unacked commands ride every message until acked.

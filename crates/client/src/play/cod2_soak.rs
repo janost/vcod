@@ -77,7 +77,7 @@ pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
         AudioOpts {
             enabled: false,
             volume: shell.cvar_f32("mss_volume"),
-            rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+            rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
         },
     );
     audio.on_gamestate(map);
@@ -252,7 +252,7 @@ pub(crate) fn step(
     }
     let t2e = Instant::now();
     let aspect = r.aspect();
-    let widescreen = shell.cvar_f32("vc_widescreen") != 0.0;
+    let widescreen = shell.cvar_bool("vc_widescreen");
     let fly_fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, aspect, widescreen);
     let view = sess.draw_view(
         fs,
@@ -567,6 +567,8 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
         let mut last = start;
         let mut fx_ms = 0.0;
         let (mut own_flash, mut own_brass, mut bot_flash) = (0, 0, 0);
+        // cases drawn, and the lowest near him off his eye
+        let (mut cases, mut lowest) = (0, 0f32);
         // under `cg_drawGun 0`: the view flashes, the brass, frames the gun drew
         let mut hidden: Option<(u32, u32, u32)> = None;
         let mut bots = false;
@@ -592,7 +594,14 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
             step(&mut rig, time, dt, false, &mut fx_ms).unwrap();
             let eye = rig.cam.pos;
             let forward = crate::camera::basis(rig.cam.yaw, rig.cam.pitch).0;
+            for m in rig.fx.models(time) {
+                let d = m.origin - eye;
+                if d.truncate().length() < 100.0 {
+                    lowest = lowest.min(d.z);
+                }
+            }
             let c = rig.sess.cod2_mut().unwrap();
+            cases += c.draw.effect_models();
             if let Some((flash, brass, drawn)) = hidden.as_mut() {
                 *drawn += u32::from(c.gun_drawn(None));
                 for (_, tag, _) in c.view_spawned.drain(..) {
@@ -646,6 +655,8 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
         );
         assert!(own_flash > 0, "no view flash");
         assert!(own_brass > 0, "no view brass");
+        assert!(cases > 0, "no case drawn");
+        assert!(lowest > -100.0, "a case fell through the ground, {lowest}");
         assert!(bot_flash > 0, "no bot's world flash");
         assert_eq!(hidden.map(|(f, b, d)| (f, b >= 3, d)), Some((0, true, 0)));
     });

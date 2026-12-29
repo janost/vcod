@@ -79,7 +79,7 @@ fn cod1(fs: Pk3Fs, proto: &'static Cod1Wire, map: &str) -> Match<Server> {
     sv.set_protocol(proto);
     let path = fs.resolve_map(map).expect("map in the paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-    let mut world = crate::world::World::from_bsp(&bsp, Some(&fs));
+    let mut world = crate::world::World::try_from_bsp(&bsp, Some(&fs), proto).unwrap();
     world
         .collision
         .set_source(fs.map_checksum(map).unwrap_or(0));

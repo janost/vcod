@@ -100,20 +100,6 @@ pub fn row(st: &MantleState) -> (usize, usize, f32) {
     TRANSITIONS[st.trans_index.clamp(0, 6) as usize]
 }
 
-/// `a + b`, each component summed in `f64` and stored.
-pub fn add(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::from_array(std::array::from_fn(|i| {
-        (f64::from(a[i]) + f64::from(b[i])) as f32
-    }))
-}
-
-/// `a - b`, each component differenced in `f64` and stored.
-pub fn sub(a: Vec3, b: Vec3) -> Vec3 {
-    Vec3::from_array(std::array::from_fn(|i| {
-        (f64::from(a[i]) - f64::from(b[i])) as f32
-    }))
-}
-
 impl<C: Clip> MantleAnims<C> {
     /// `XAnimGetLengthMsec` of slot `anim`.
     pub fn length_ms(&self, anim: usize) -> i32 {
@@ -145,7 +131,7 @@ impl<C: Clip> MantleAnims<C> {
         let v = if up_len < t {
             let a = self.abs_delta(up, 1.0);
             let f = (f64::from(t - up_len) / f64::from(over_len)) as f32;
-            add(self.abs_delta(over, f), a)
+            self.abs_delta(over, f) + a
         } else {
             self.abs_delta(up, (f64::from(t) / f64::from(up_len)) as f32)
         };
@@ -157,7 +143,7 @@ impl<C: Clip> MantleAnims<C> {
     pub fn end_and_duration(&self, st: &MantleState, origin: Vec3) -> (Vec3, i32) {
         let (up, over) = self.lengths(st);
         let total = up + over;
-        let left = sub(self.delta(st, total), self.delta(st, st.timer));
-        (add(origin, left), total)
+        let left = self.delta(st, total) - self.delta(st, st.timer);
+        (origin + left, total)
     }
 }

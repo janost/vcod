@@ -792,7 +792,7 @@ mod tests {
         sv.set_protocol(&PROTOCOL_V22);
         let path = fs.resolve_map("mp_carentan").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(World::try_from_bsp(&bsp, Some(&*fs), &PROTOCOL_V22).unwrap());
         sv.load_scripts(fs).expect("load the scripts");
         assert_eq!(sv.core.argv1, "mp_carentan_tdm.cfg");
         assert_eq!(sv.level_cvar("vc_cfg"), None, "the level's init ran first");
@@ -852,7 +852,7 @@ mod tests {
         sv.set_protocol(&PROTOCOL_V22);
         let path = fs.resolve_map("mp_carentan").expect("map in the paks");
         let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-        sv.load_world(World::from_bsp(&bsp, Some(&*fs)));
+        sv.load_world(World::try_from_bsp(&bsp, Some(&*fs), &PROTOCOL_V22).unwrap());
         sv.game.rotation.uo = words;
         sv.load_scripts(fs).expect("load the scripts");
         sv.tick(now);
@@ -940,19 +940,11 @@ mod tests {
         assert!(persist(&mut sv, None));
         let (_, queue) = rotate_once(&mut sv, "allow_jeeps");
         assert_eq!(queue, ["map_restart"]);
-    }
 
-    /// `allow_tanks <v>`, as `allow_jeeps`.
-    #[test]
-    fn uo_rotation_allow_tanks_sets_scr_allow_tanks() {
-        let now = Instant::now();
-        let Some(mut sv) = uo_carentan(&[], Vec::new(), now) else {
-            return;
-        };
         let (_, queue) = rotate_once(&mut sv, "allow_tanks 0 map mp_carentan");
         assert_eq!(queue, ["map mp_carentan"]);
         assert_eq!(sv.level_cvar("scr_allow_tanks").as_deref(), Some("0"));
-        assert_eq!(sv.level_cvar("scr_allow_jeeps").as_deref(), Some("1"));
+        assert_eq!(sv.level_cvar("scr_allow_jeeps").as_deref(), Some("0"));
         let (_, queue) = rotate_once(&mut sv, "allow_tanks");
         assert_eq!(queue, ["map_restart"]);
     }
@@ -1162,8 +1154,8 @@ mod tests {
             (n[0], n[1])
         };
         // Retail's entity line per mode (count, var usage), captured.
-        let modes: [([&str; 3], i64, i64); 19] = [
-            (["base", "x", "classname"], 62, 283),
+        assert_eq!(held(&base), (62, 283), "base: {base}");
+        let modes: [([&str; 3], i64, i64); 18] = [
             (["ref", "x", "classname"], 94, 315),
             (["field", "x", "classname"], 94, 318),
             (["w1", "x", "classname"], 94, 320),
@@ -1628,18 +1620,7 @@ mod tests {
     fn the_final_snapshots_carry_the_cmds_parsed_since_the_frame() {
         let t = Instant::now();
         let mut sv = Server::new(cfg(), t);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         sv.set_cvar("rconpassword", "pw");
         let huff = Huffman::new();
         let p = &PROTOCOL_V1;
@@ -1679,7 +1660,10 @@ mod tests {
                     op => panic!("op {op} before the snapshot"),
                 }
             }
-            let s = ring.parse_into(&mut r, p, nc.incoming_sequence).unwrap();
+            let s = ring
+                .parse_into(&mut r, p, nc.incoming_sequence)
+                .unwrap()
+                .unwrap();
             assert_eq!(s.server_time, last.server_time);
             assert_eq!(s.ps.field_i32(p, "commandTime"), 45);
         }

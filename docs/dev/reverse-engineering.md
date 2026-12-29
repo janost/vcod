@@ -51,7 +51,7 @@ it serves: `head -40`. A `*_gdb.py` or `gdb_*.py` script runs through the
 | What a CoD1 or UO server does live: anim trees, bullets, blasts, missiles, muzzles, corpses, triggers, teams, vehicles, a restart's order, a crash | `gdb_*.py` |
 | What `cod2_lnxded` does live: traces, skeletons, anim trees; each `rand()` | `cod2_*_gdb.py`, `cod2_gdb_all.py`, `cod2_trace_trim.py`; `cod2_rand_trace.c` (`RAND_TRACE=1`) |
 | What `cod4_lnxded` does live: script traces, a body's stance and tag reads | `cod4_trace_gdb.py`, `cod4_body_stance_gdb.py`, `cod4_tagread_gdb.py` |
-| What `iw3mp.exe` does live: ragdolls, dynents and FX models, its own trace | `cod4_ragdoll_gdb.py`, `cod4_phys_gdb.py` and their `_summary.py`, `cod4_trace_client_gdb.py` |
+| What `iw3mp.exe` does live: ragdolls, dynents and FX models, its own trace | `cod4_ragdoll_gdb.py`, `cod4_phys_gdb.py`, `cod4_ragdoll_summary.py`, `cod4_phys_summary.py`, `cod4_trace_client_gdb.py` |
 | Names for the stripped `cod2_lnxded`, off the Mac build | `ExportFuncGraph.java`, `symmap.py`, `merge_zk.py`, `check_zk.py`, `ApplySyms.java` |
 | Decompiled C | `ExportDecomp.java` (a whole program), `DecompAt.java <hex addr>...` |
 
@@ -74,6 +74,8 @@ found through a symlink.
   cycle and every `delta_angles` push are such stores.
 - A float times a float constant feeding a `fistp` stays unrounded on the x87
   stack, so an `f32` product in Rust can land a step off. Widen it to `f64`.
+- One operation on two floats, then a store: write it in `f32`. Go wide only
+  for two or more operations between stores.
 - Find CoD1 dispatch code by string: `CG_EntityEvent:%s`,
   `CG_EntityPreEvent:%s` (bullet impacts live in the pre-event),
   `fx/impacts/`. Sound-system entry points are catalogued in

@@ -19,7 +19,8 @@ Front end:
   most once a second; a server whose `getinfo` names another protocol is
   dropped. Favorites and the last Internet list live in `servercache.dat`
   beside `CoDMP.exe`, retail's file, so Internet opens on the last list
-  until a refresh.
+  until a refresh. A file vcod cannot read, or that is damaged or another
+  game's, stays as it is, and you are told that favourites are not saved.
 - The browser pings, filters (game type too), shows each source's last
   refresh, sorts by column as retail does, joins on double-click, and runs
   the stock password, server info, filter and favourite popups.
@@ -90,8 +91,8 @@ Joining:
   and `rconPassword`: no systeminfo, `v` or menu of any game sets those,
   where retail lets a server write screenshots to disk. A forced
   `fs_game` (`mods/x` too) layers the mod over `main/`, swaps in its menus
-  and stays after you leave, as retail's does. A mod's script menus and
-  `hud.menu` text show up.
+  and stays after you leave, as retail's does. A mod's script menus show
+  up, and its `hud.menu` lays out the HUD.
 - Takes the front end's menus and the configs of a pak that a server sent
   only on a server that uses it, where retail takes them from then on
   ([usage](../usage.md#paks-that-servers-sent)).
@@ -138,6 +139,8 @@ Playing:
   rolls the view, springs back and clears on a respawn. A hit kicks the
   view along its direction, a landing dips it, and `earthquake` or a
   mounted MG's fire shakes it, on retail's curves.
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Mounted MG42s draw their fire anim and flash. On the gun the view rides
   `tag_player`, a hit still kicks it, and the crosshair becomes the gun's
   reticle. On 1.5 the view is held inside the gun's arcs, the gun turns
@@ -149,7 +152,8 @@ Playing:
 
 HUD and menus:
 
-- The HUD the stock `hud.menu` lays out: crosshair that opens with
+- The HUD the loaded `hud.menu` lays out, the stock file or a mod's:
+  crosshair that opens with
   spread, health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
@@ -212,7 +216,9 @@ Rendering and sound:
   shader scripts, sun disc and fog included. Water moves and reflects as
   on a GeForce 3 or 4. Lamp glows face the camera
   (`autosprite`), flags flap, and a `.sun` file's flare, glare and blind
-  follow the sun's visibility; `r_drawSun 0` hides the sun. `corona`
+  follow the sun's visibility; `r_drawSun 0` hides the sun. A
+  server's `r_fastsky 1` swaps the sky for a flat colour until the
+  connection ends. `corona`
   entities glow around their lamps seen from below. `r_flares 2` (a
   cheat) adds a flare on every dynamic light.
 - Culls with retail's cells, portals and occluders, and drops the world
@@ -432,20 +438,23 @@ Front end:
 - No listen server. Start New Server always runs a separate
   `vcod-server`; Dedicated No joins it as an ordinary client (it needs
   the password too), and LAN or Internet doesn't turn the window into a
-  server console.
+  server console ([cod11-front-end.md](../research/cod11-front-end.md) 18.4).
 - A mod's UI DLL is ignored; only its menu files count
   ([cod11-front-end.md](../research/cod11-front-end.md) 16-17).
 - Options: the sound provider and NVIDIA fog are stored but ignored, and
-  the language picker stays hidden.
+  the language picker stays hidden
+  ([cod11-front-end.md](../research/cod11-front-end.md) 14.5).
 
 Client:
 
-- No PunkBuster; PunkBuster servers refuse vcod.
+- No PunkBuster; PunkBuster servers refuse vcod
+  ([cod15-protocol-diff.md](../research/cod15-protocol-diff.md) 2.1).
 - `deformVertexes text` and `syncNormal` (no stock user) parse and do
   nothing. `portal` draws no portal view. NV/ATI hardware-path stages are
   dropped and three-unit stages give way to the scripts' two-unit ones,
   as on retail cards without them. mp_ship's deckflag has no file behind
-  it, so a stand-in draws.
+  it, so a stand-in draws
+  ([cod11-shader-scripts.md](../research/cod11-shader-scripts.md) 3, 7, 8 and 8.1).
 - Audio has had little checking by ear. If something sounds wrong, it
   probably is: [report it](../../README.md#reporting-bugs).
 
@@ -457,13 +466,15 @@ Server:
   `getmovedelta`, `getnormalhealth`, `getnumparts`, `getpartname`,
   `getweaponclassname`, `getweaponmodel`, `isdoorlocked`, `lockdoor`,
   `setentertime`, `setnormalhealth`, `setreverb`, `setwinningplayer`,
-  `setwinningteam`, `unlockdoor`.
+  `setwinningteam`, `unlockdoor`
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - Script functions 1.5 adds that vcod lacks: `prof_begin`, `prof_end`,
-  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`.
-- `sv_fps` cannot be changed: the server always runs 20 frames a second.
-- rcon is refused until `rconPassword` is set.
+  `saysquad`, `setbottomarc`, `setleftarc`, `setrightarc`, `settoparc`
+  ([cod11-gsc-object-model.md](../research/cod11-gsc-object-model.md) 9).
+- `sv_fps` cannot be changed: the server always runs 20 frames a second
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Pings").
 - rcon runs `map`, `devmap`, `map_restart`, `map_rotate`, `status`,
   `clientkick`, `kick`, `banUser`, `banClient`, `dumpuser`, `serverinfo`,
   `systeminfo`, `say`, `set`, `seta`, `sets`, `setu`, `toggle`, `reset`,
@@ -482,15 +493,16 @@ Server:
   1.1 hands them to Activision's authorize server. On 1.1 a ban refuses
   an off-LAN address and leaves the banned player connected until he
   leaves; on 1.5 it kicks an off-LAN player and does nothing to a LAN one.
-  A temporary ban refuses for `sv_kickBanTime` seconds.
-- `gameCompleteStatus` reaches only the masters the server resolved
-  itself, as retail's does.
+  A temporary ban refuses for `sv_kickBanTime` seconds
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Bans").
 - The heartbeat to `master.cod.pm` has not been tried against the live
-  master; tests heartbeat a loopback fake. If you try it, tell me how it
-  went.
+  master; tests heartbeat a loopback fake
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Master heartbeat").
+  If you try it, tell me how it went.
 - The master's `getchallenge` gets a `challengeResponse` at once. Retail
   sends `getIpAuthorize` to the authorize server instead, so Activision's
-  master may not list a vcod server even with `sv_master2` naming it.
+  master may not list a vcod server even with `sv_master2` naming it
+  ([cod11-server-handshake.md](../research/cod11-server-handshake.md), "Master heartbeat").
 - No anti-cheat.
 
 ## Beyond retail

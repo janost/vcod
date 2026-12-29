@@ -1,4 +1,4 @@
-//! What the headless render checks and the CoD2 profiles share: a headless
+//! What the headless render checks share: a headless
 //! `Renderer` at the checks' size and the frames drawn through it.
 
 use vcod_common::asset_source::AssetSource;
@@ -29,6 +29,7 @@ pub(super) fn fx_quad(eye: Vec3, yaw: f32, ahead: f32, shader: &str) -> FxQuad {
     let c = eye + f * ahead;
     let s = 16.0;
     FxQuad {
+        blast: 0,
         verts: [
             c - r * s + u * s,
             c + r * s + u * s,
@@ -89,7 +90,7 @@ pub(super) fn draw_frames(
         rgba: [1.0; 4],
         alpha_fade: true,
         radius: 8.0,
-        life_ms: 8000,
+        life_ms: Some(8000),
     };
     r.set_marks(fs, &[mark], &[], 1.0, true);
     r.set_hud_quads(

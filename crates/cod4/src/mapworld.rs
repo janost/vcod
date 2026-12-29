@@ -9,10 +9,12 @@ use crate::map::{Map, NO_LIGHTMAP};
 use anyhow::{Result, bail, ensure};
 use std::collections::HashMap;
 use vcod_common::assets::{Image, ImageData};
+use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::fguard;
 use vcod_common::mapworld::{
     self, AabbNode, Cell, CullGroup, DrawVert, LIGHTMAP_SIZE, Leaf, LightmapBasis, MapSun,
-    MapWorld, Material, Model, Node, Plane, Portal, StaticLod, SunCaster, TriangleSoup,
+    MapWorld, Material, Model, Node, Plane, Portal, SpotCasters, StaticLod, SunCaster,
+    TriangleSoup,
 };
 use vcod_common::treecheck::{NESTED_RUN_FOLD, RUN_FOLD, check_runs};
 
@@ -199,7 +201,7 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         .iter()
         .map(|m| Material {
             name: m.name.clone(),
-            surface_flags: 0,
+            surface_flags: if m.nomarks { SURF_NOMARKS } else { 0 },
             content_flags: 0,
         })
         .collect();
@@ -338,7 +340,10 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
         reached[start..start + g.surface_count as usize].fill(true);
     }
     let mut seen = vec![false; map.surfaces.len()];
+    // a soup of each surface, for the spots' casters
+    let mut soup_at = vec![None; map.surfaces.len()];
     for (k, &si) in map.sorted_surfaces.iter().enumerate() {
+        soup_at[si as usize] = Some(soups.len() as u32);
         soups.push(soup_of(si as usize));
         soup_probes.push(map.surfaces[si as usize].reflection_probe);
         soup_order.push(surface_order(List::World, si as usize));
@@ -434,10 +439,12 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
     // keeps one LOD's (`StaticLod`).
     let mut smodel_group: Vec<Option<u32>> = vec![None; map.static_models.len()];
     let mut static_lods = Vec::new();
+    let mut lod_at = vec![None; map.static_models.len()];
     for (i, sm) in map.static_models.iter().enumerate() {
-        let Some(mesh) = sm.mesh.map(|m| &map.models[m]) else {
+        let Some(mesh_at) = sm.mesh else {
             continue;
         };
+        let mesh = &map.models[mesh_at];
         let first_soup = soups.len() as u32;
         let (mut lo, mut hi) = ([f32::MAX; 3], [f32::MIN; 3]);
         let mut lods = Vec::with_capacity(mesh.lod_dists.len());
@@ -514,9 +521,12 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 soups.len() as u32 - lod_first,
             ));
         }
+        lod_at[i] = Some(static_lods.len() as u32);
         static_lods.push(StaticLod {
             origin: sm.origin,
+            axis: sm.axis,
             scale: sm.scale,
+            mesh: mesh_at as u32,
             cull_dist: sm.cull_dist,
             casts: sm.flags & 1 == 0,
             lods,
@@ -624,12 +634,28 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 .map(|m| {
                     let st = m.caster_state.filter(|_| m.order.custom)?;
                     Some(SunCaster {
-                        alpha_test: st.alpha_test.is_some(),
+                        alpha_test: st.alpha_func.is_some(),
                         image: match crate::materials::color_image(m) {
                             vcod_common::material::ImageRef::Path(p) => p,
                             _ => String::new(),
                         },
                     })
+                })
+                .collect(),
+            mark_materials: map.mark_materials.clone(),
+            surface_types: map.materials.iter().map(|m| m.surface_types).collect(),
+            spot_casters: map
+                .shadow_geom
+                .iter()
+                .map(|[surfaces, models]| SpotCasters {
+                    soups: surfaces
+                        .iter()
+                        .filter_map(|&s| soup_at[usize::from(s)])
+                        .collect(),
+                    static_lods: models
+                        .iter()
+                        .filter_map(|&m| lod_at[usize::from(m)])
+                        .collect(),
                 })
                 .collect(),
             // square power-of-two spectra only, as `water_t`'s FFT takes
@@ -649,7 +675,8 @@ pub fn to_mapworld(map: &Map, lightmaps: &[LightmapImages]) -> Result<(MapWorld,
                 })
                 .collect(),
             ..MapWorld::default()
-        },
+        }
+        .checked()?,
         built,
     ))
 }
@@ -712,6 +739,23 @@ pub fn model_lighting(
         height: h,
         rgba,
     })
+}
+
+/// The light an effect that starts at a point takes ([`crate::lightgrid::LightGrid::average_at`]).
+pub type PointLight =
+    std::sync::Arc<dyn Fn([f32; 3]) -> [u8; 3] + Send + Sync + std::panic::RefUnwindSafe>;
+
+/// `None` without a grid.
+pub fn effect_light(
+    map: &Map,
+    blocked: std::sync::Arc<
+        dyn Fn([f32; 3], [f32; 3]) -> bool + Send + Sync + std::panic::RefUnwindSafe,
+    >,
+) -> Option<PointLight> {
+    let (grid, sun) = (map.light_grid.clone()?, map.sun_colour);
+    Some(std::sync::Arc::new(move |p| {
+        grid.average_at(p, sun, &*blocked)
+    }))
 }
 
 /// `R_AllocModelLighting` (cod4-world.md 3.3): the grid at the entity's lighting origin, the
@@ -976,6 +1020,16 @@ mod tests {
         m.brush_models = vec![(0, 10); 5];
         let e = refused(&m);
         assert!(e.contains("brush model surfaces overlap"), "{e}");
+
+        let mut m = map(vec![surface(1, 0)]);
+        m.indices = vec![0; 3];
+        m.vertices = vec![Default::default()];
+        // No cell lists it, so it is drawn once more as a loose one.
+        m.sorted_surfaces = vec![0; 3];
+        to_mapworld(&m, &[]).unwrap();
+        m.sorted_surfaces = vec![0; 4];
+        let e = refused(&m);
+        assert!(e.contains("soup indices overlap"), "{e}");
 
         let vertex = crate::map::ModelVertex::default();
         let mut m = map(vec![]);

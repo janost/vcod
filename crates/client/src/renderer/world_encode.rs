@@ -16,30 +16,23 @@ pub(super) struct PrepassParts {
 }
 
 /// Whether world draw `kind` takes the depth prepass
-/// ([`cod2::Cod2World::takes_prepass`]): only the lit family's opaque ones.
+/// ([`cod2::LitBind::prepass`]): only the lit family's opaque ones.
 pub(super) fn takes_prepass(world: &WorldGpu, kind: DrawRef) -> bool {
     let DrawRef::Stage(i) = kind else {
         return false;
     };
     let sb = &world.stage_batches[i as usize];
-    match (sb.cod2, &world.cod2) {
-        (Some(lit), Some(c2)) => c2.takes_prepass(sb.variant, sb.two_sided, sb.bias, &lit),
-        _ => false,
-    }
+    sb.cod2.is_some_and(|lit| lit.prepass)
 }
 
 /// Whether world draw `kind` writes `floatZ` in the depth prepass of a
 /// CoD4 frame a feather reads, and whether it alpha tests there
-/// ([`cod2::Cod2World::takes_floatz`]).
+/// ([`cod2::LitBind::floatz`]).
 pub(super) fn takes_floatz(world: &WorldGpu, kind: DrawRef) -> Option<bool> {
     let DrawRef::Stage(i) = kind else {
         return None;
     };
-    let sb = &world.stage_batches[i as usize];
-    match (sb.cod2, &world.cod2) {
-        (Some(lit), Some(c2)) => c2.takes_floatz(sb.variant, &lit),
-        _ => None,
-    }
+    world.stage_batches[i as usize].cod2?.floatz
 }
 
 /// Whether world draw `kind` reads its record through the tables group
@@ -168,9 +161,9 @@ impl Renderer {
         out
     }
 
-    /// One world draw. A lit one joins `enc`'s run; `lit`: so did the last, its tables group and
-    /// tangents are bound. Any other is direct and binds all it reads (wgpu drops a repeat). Without
-    /// its copy in `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
+    /// One world draw. A lit one joins `enc`'s run (`lit`: so did the last, its bindings stand) under
+    /// EQUAL with `equal`, the prepass's depth; any other binds all it reads. Without its copy in
+    /// `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
     pub(super) fn emit_world_draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -182,7 +175,7 @@ impl Renderer {
         lit: &mut bool,
         time: ShaderClock,
         fx_ready: (bool, bool),
-        depth: Depth,
+        equal: bool,
     ) {
         if let DrawRef::Stage(sb_idx) = kind
             && world.stage_batches[sb_idx as usize].fx != cod4_worldfx::WorldFx::None
@@ -198,7 +191,7 @@ impl Renderer {
                 .world_fx
                 .as_ref()
                 .filter(|_| ready && (sb.fx == WorldFx::Feather || tangents.is_some()))
-                .and_then(|p| p.pipeline(sb.fx, sb.variant, sb.two_sided, sb.bias));
+                .and_then(|p| p.pipeline(sb.fx, sb.state));
             match pipe {
                 Some(p) => {
                     enc.break_run(pass, draws);
@@ -247,21 +240,12 @@ impl Renderer {
                 let sb = &world.stage_batches[sb_idx as usize];
                 if let Some(w) = c2.water.as_ref().filter(|_| bind.water) {
                     enc.break_run(pass, draws);
-                    pass.set_pipeline(w.pipeline(sb.variant, sb.two_sided, bind.offset));
+                    pass.set_pipeline(w.pipeline(sb.state));
                     pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
                     pass.set_bind_group(1, &w.material_bgs[bind.material as usize], &[]);
                     pass.set_bind_group(2, &w.sims[bind.lightmap as usize].bg, &[]);
                     2
                 } else {
-                    let pipeline = match depth {
-                        Depth::Plain => c2.pipeline(sb.variant, sb.two_sided, &bind),
-                        Depth::Prepass => c2.prepass_pipeline(sb.two_sided, None),
-                        Depth::FloatZ => c2.floatz_pipeline(
-                            sb.two_sided,
-                            c2.takes_floatz(sb.variant, &bind) == Some(true),
-                        ),
-                        Depth::Equal => c2.prepass_pipeline(sb.two_sided, Some(&bind)),
-                    };
                     // only a lit draw leaves a run open, so none is here
                     if !*lit {
                         pass.set_bind_group(1, &self.tables.group, &[]);
@@ -270,7 +254,7 @@ impl Renderer {
                         *lit = true;
                     }
                     let key = RunKey {
-                        pipeline: pipeline.clone(),
+                        pipeline: c2.pipeline(&bind, equal).clone(),
                         geometry: Geometry::World,
                     };
                     let args = Args {
@@ -280,11 +264,13 @@ impl Renderer {
                         base_vertex: 0,
                         first_instance: world.record(set, sb_idx),
                     };
-                    let kind = match depth {
-                        Depth::Prepass | Depth::FloatZ => DrawKind::PrepassWorld,
-                        _ => DrawKind::World,
-                    };
-                    enc.draw(pass, draws, &world.geometry(), (&key, kind), args);
+                    enc.draw(
+                        pass,
+                        draws,
+                        &world.geometry(),
+                        (&key, DrawKind::World),
+                        args,
+                    );
                     return;
                 }
             }
@@ -363,10 +349,6 @@ impl Renderer {
             if at.set.is_none() || !reads_records(world, fd.kind) {
                 bind_cam(sink, enc, draws, &mut at);
             }
-            let depth = match equal(world, fd.kind) {
-                true => Depth::Equal,
-                false => Depth::Plain,
-            };
             self.emit_world_draw(
                 sink,
                 (&mut *enc, &mut *draws),
@@ -377,7 +359,7 @@ impl Renderer {
                 &mut at.lit,
                 time,
                 fx_ready,
-                depth,
+                equal(world, fd.kind),
             );
             // a batch's stages are back to back in its set's frame draws
             let last_stage = frame_draws
@@ -452,8 +434,8 @@ impl Renderer {
             ranges.push((
                 (
                     set,
-                    sb.two_sided,
-                    c2.waves(lit.material),
+                    sb.state.two_sided,
+                    lit.waves,
                     atest.then_some(lit.material),
                 ),
                 d.first,
@@ -489,7 +471,7 @@ impl Renderer {
             }
             let pipeline = match floatz {
                 true => c2.floatz_pipeline(two_sided, atest.is_some()),
-                false => c2.prepass_pipeline(two_sided, None),
+                false => c2.prepass_pipeline(two_sided),
             };
             let key = RunKey {
                 pipeline: pipeline.clone(),
@@ -522,7 +504,6 @@ impl Renderer {
             floatz,
             load,
         }: PrepassParts,
-        time: ShaderClock,
     ) -> usize {
         let Some(world) = &self.world else {
             return 0;
@@ -574,7 +555,7 @@ impl Renderer {
         let mut n = 0;
         let mut enc = RunEncoder::default();
         let draws = &mut *self.frame_draws.borrow_mut();
-        if world_draws && self.draw_joins {
+        if world_draws {
             n += self.encode_prepass_world_joined(
                 pass,
                 (&mut enc, draws),
@@ -582,43 +563,6 @@ impl Renderer {
                 world_list,
                 floatz,
             );
-        } else if world_draws {
-            enc.bind(pass, &world.geometry(), Geometry::World);
-            let mut lit = false;
-            let mut cam_set = None;
-            for &WorldItem { set, draw: i, .. } in world_list {
-                let (ranges, frame_draws, cam) = self
-                    .world_sets(world)
-                    .nth(set)
-                    .expect("collected from these sets");
-                let fd = &frame_draws[i as usize];
-                let takes = match floatz {
-                    true => takes_floatz(world, fd.kind).is_some(),
-                    false => takes_prepass(world, fd.kind),
-                };
-                if !takes {
-                    continue;
-                }
-                if cam_set != Some(set) {
-                    enc.flush(pass, draws);
-                    pass.set_bind_group(0, cam, &[]);
-                    cam_set = Some(set);
-                    tally(&self.census, |c| c.bind_groups += 1);
-                }
-                self.emit_world_draw(
-                    pass,
-                    (&mut enc, draws),
-                    world,
-                    set,
-                    &ranges[fd.src as usize],
-                    fd.kind,
-                    &mut lit,
-                    time,
-                    (false, false),
-                    depth,
-                );
-                n += 1;
-            }
         }
         if ents {
             n += self.encode_prepass_ents(pass, (&mut enc, draws), ent_draws, floatz, depth);
@@ -663,9 +607,7 @@ impl Renderer {
             .collect();
         // the nearest depth wins in any order, so an instance's rigid
         // surfaces go in surface order and the touching ones join
-        if self.draw_joins {
-            surfs.sort_unstable();
-        }
+        surfs.sort_unstable();
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
@@ -682,7 +624,6 @@ impl Renderer {
                     let cull_of = |p: usize| dynamic.materials.pipelines[p].0.3;
                     prepass_reads(&model.skins[s as usize], image, cull_of, depth)
                 },
-                self.draw_joins,
             );
             draw_ent_stages(
                 pass,
@@ -743,7 +684,6 @@ impl Renderer {
                 (&vm.surfaces, &model.skins),
                 |i| dynamic.instances[i as usize].0,
                 stops,
-                self.draw_joins,
             );
             let skin = &model.skins[d.surf as usize];
             // a run is one skin, so one answer for all of it
@@ -813,6 +753,56 @@ impl Renderer {
         }
         sink.set_bind_group(0, &self.camera_bg, &[]);
         mark_draws
+    }
+
+    /// The CoD2 point lights on the opaque world, over the layers and marks drawn on it: every
+    /// layer adds its own (cod2-materials.md 9.15).
+    pub(super) fn encode_world_points(
+        &self,
+        pass: &mut wgpu::RenderPass<'_>,
+        world: &WorldGpu,
+        world_list: &[WorldItem],
+    ) {
+        let Some(c2) = &world.cod2 else {
+            return;
+        };
+        pass.set_bind_group(0, &self.camera_bg, &[]);
+        pass.set_bind_group(1, &self.tables.group, &[]);
+        pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+        let mut enc = RunEncoder::default();
+        let args = &mut *self.frame_draws.borrow_mut();
+        for &WorldItem { set, draw: i, .. } in world_list {
+            let (ranges, frame_draws, _) = self
+                .world_sets(world)
+                .nth(set)
+                .expect("collected from these sets");
+            let fd = &frame_draws[i as usize];
+            let DrawRef::Stage(sb_idx) = fd.kind else {
+                continue;
+            };
+            let sb = &world.stage_batches[sb_idx as usize];
+            if sb.cod2.is_none_or(|l| l.entry != cod2::LitEntry::Opaque) {
+                continue;
+            }
+            let range = &ranges[fd.src as usize];
+            let key = RunKey {
+                pipeline: c2.points_pipeline(sb.state.two_sided).clone(),
+                geometry: Geometry::World,
+            };
+            let a = Args {
+                index_count: range.count,
+                instance_count: 1,
+                first_index: range.first,
+                base_vertex: 0,
+                first_instance: world.record(set, sb_idx),
+            };
+            enc.draw(pass, args, &world.geometry(), (&key, DrawKind::World), a);
+        }
+        enc.break_run(pass, args);
+        tally(&self.census, |c| {
+            c.bind_groups += 2;
+            *c += enc.census;
+        });
     }
 
     /// The dlight runs of `set`'s `batch`, under the set's camera, which the

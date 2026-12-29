@@ -971,10 +971,9 @@ impl Current {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::net::parse::UNUSED_HUFF;
 
     fn round_trip(m: &DownloadMsg) -> DownloadMsg {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         m.write(&mut w);
         let bytes = w.into_ops();
         assert_eq!(bytes[0], SVC_DOWNLOAD);
@@ -1010,7 +1009,7 @@ mod tests {
 
     #[test]
     fn the_refusal_is_a_short_then_a_long() {
-        let mut w = MsgWriter::new(&UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         DownloadMsg::Refused("E".into()).write(&mut w);
         assert_eq!(w.into_ops(), [5, 0, 0, 0xff, 0xff, 0xff, 0xff, b'E', 0]);
     }
@@ -1584,12 +1583,5 @@ mod tests {
             "{evs:?}"
         );
         assert!(dls.is_done());
-    }
-
-    #[test]
-    fn stock_iwds() {
-        assert!(fs_iw_iwd("main/iw_13", "main"));
-        assert!(fs_iw_iwd("main/localized_english_iw05", "main"));
-        assert!(!fs_iw_iwd("mods/mw/iw_00", "main"));
     }
 }

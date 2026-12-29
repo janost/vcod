@@ -77,7 +77,7 @@ fn server_on(
     if let Some(text) = source {
         sv.overlay_script(&format!("maps/mp/gametypes/{gametype}"), text);
     }
-    sv.load_world(crate::world::World::from_bsp(&bsp, Some(&fs)));
+    sv.load_world(crate::world::World::try_from_bsp(&bsp, Some(&fs), p).unwrap());
     sv.load_scripts(Rc::new(fs)).expect("load the scripts");
     (sv, now)
 }

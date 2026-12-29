@@ -223,8 +223,13 @@ VERIFIED, `0x3002e7a0`, called at `0x30033dbd` after the quake's
 normalize(1, kx, ky)`, `v1 = normalize((0,0,1) x v0)`, `v2 = v0 x v1`, and
 `MatrixMultiply` (`0x3003ab40`) of those rows onto the refdef's axis
 (`0x302095a0`). So the forward leans by `kx` toward the view's left and
-`ky` toward its up. INFERRED: the viewmodel, posed later off the refdef
-(`0x300371f0` at `0x30033e04`), moves with it.
+`ky` toward its up. The refdef's view angles (`0x302095cc`) keep the
+unkicked view, and the gun hangs off those: `0x300371f0` takes its axes from
+them (`0x30037399`) and `0x30036840` its place (`0x30036871`). So the gun
+stays where it was in the world and moves on the screen against the kick.
+VERIFIED. The scope's overlay sits on the gun's angles projected into the
+kicked axis (cod11-hud-protocol.md, "Scope overlay"), so it goes with the gun.
+INFERRED. vcod: `play::shock::unkicked`, for every game.
 
 ### 5.4 Weapon sway
 

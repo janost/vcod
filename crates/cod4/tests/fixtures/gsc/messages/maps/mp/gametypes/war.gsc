@@ -23,7 +23,9 @@ ready()
 
 connected()
 {
+	logPrint("PROBE connect " + self.sessionteam + " " + self.sessionstate + "\n");
 	self waittill("begin");
+	logPrint("PROBE begin " + self.sessionteam + " " + self.sessionstate + "\n");
 	wait 1;
 	for (i = 1; i <= 30; i++)
 	{

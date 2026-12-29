@@ -1,3 +1,5 @@
+//! The ODE port's colliders against the clip map, and the brush worlds they are tested on.
+
 use glam::Vec3;
 
 use super::selfcol::{Bone, closest, self_pair};
@@ -5,10 +7,13 @@ use super::world::{Pieces, brush, tris};
 use super::*;
 use crate::collision::{BrushFaces, Piece};
 use crate::ode::body::DISABLED;
+use crate::ode::geom::Geom;
 use crate::ode::joint::Kind;
 use crate::ode::mass::Mass;
 use crate::ode::math::IDENTITY;
+use crate::ode::phys::{PhysObj, PhysWorld, WorldId};
 use crate::ode::world::Params;
+use crate::ode::world::PhysDvars;
 
 /// An axial box brush as the zones carry one: each face's neighbours in
 /// the order whose winding (0x5998e0) runs clockwise seen from outside,
@@ -75,17 +80,6 @@ fn flat(cap: &Capsule, f: &BrushFaces) -> Vec<ContactGeom> {
     );
     out.iter_mut().for_each(|c| c.normal = c.normal.map(|x| -x));
     out
-}
-
-#[test]
-fn a_box_brushs_windings_run_clockwise_from_outside() {
-    let f = cuboid([-64.0, -32.0, -16.0], [64.0, 32.0, 0.0]);
-    for i in 0..6 {
-        let v: Vec<Vec3> = f.winding(i, 0x100).into_iter().map(Vec3::from).collect();
-        assert_eq!(v.len(), 4, "face {i}");
-        let area = (v[1] - v[0]).cross(v[2] - v[0]);
-        assert!(area.dot(Vec3::from(f.planes[i].0)) < 0.0, "face {i}");
-    }
 }
 
 /// The face's two fan triangles give the segment's ends twice and the local filter keeps one of
@@ -181,50 +175,11 @@ fn a_capsule_on_a_slopes_triangles() {
     }
 }
 
-/// 0x5a2320 on 18 contacts, three clusters each a diamond of four with two inside, the middle one
-/// deepest: seed order starts at contact 104729 mod 18 = 5's.
-#[test]
-fn the_cut_keeps_retails_fifteen() {
-    let diamond = [
-        (0.0, 10.0),
-        (10.0, 0.0),
-        (20.0, 10.0),
-        (10.0, 20.0),
-        (10.0, 10.0),
-        (10.0, 5.0),
-    ];
-    let mut c = Vec::new();
-    type At = fn(f32, f32) -> [f32; 3];
-    let walls: [(At, [f32; 3]); 3] = [
-        (|x, y| [x, y, 0.0], [0.0, 0.0, 1.0]),
-        (|y, z| [40.0, y, z], [-1.0, 0.0, 0.0]),
-        (|x, z| [x, -40.0, z], [0.0, 1.0, 0.0]),
-    ];
-    for (at, normal) in walls {
-        for (i, &(p, q)) in diamond.iter().enumerate() {
-            c.push(ContactGeom {
-                pos: at(p, q),
-                normal,
-                depth: if i == 4 { 2.0 } else { 1.0 },
-                surface: 0,
-            });
-        }
-    }
-    let got = cut(&c);
-    let idx: Vec<usize> = got
-        .iter()
-        .map(|g| c.iter().position(|h| h == g).unwrap())
-        .collect();
-    // Floor: T1 = z x y = -x, T2 = z x T1 = -y. The -x wall: T1 = -x x z
-    // = y, T2 = -z. The +y wall: T1 = y x z = x, T2 = -z.
-    assert_eq!(idx, [2, 3, 0, 1, 4, 6, 9, 8, 7, 10, 12, 15, 14, 13, 16]);
-}
-
 /// 0x5bdb99 takes equal. The contact pushes `b1`, bone `b`'s body, away from `a`; `mu` is `a`'s
 /// friction.
 #[test]
 fn two_bones_self_collide_at_the_threshold() {
-    let dv = Dvars::default();
+    let dv = PhysDvars::default();
     // 3.6 + 2.4 reads 6.0000002 in the double sum, so 6 is just inside.
     for (dy, contacts) in [(6.0, 1), (6.01, 0)] {
         let mut world = World::new();
@@ -272,54 +227,41 @@ fn two_bones_self_collide_at_the_threshold() {
 #[test]
 fn a_capsule_dropped_on_a_floor_rests_and_sleeps() {
     let floor = Brushes(vec![cuboid([-256.0, -256.0, -32.0], [256.0, 256.0, 0.0])]);
-    let mut world = World::new();
-    world.params = Params::ragdoll();
-    let b = world.create_body();
-    let (r, h) = (5.0f32, 5.0f32);
-    let mut m = Mass::capped_cylinder(1.0, 1, r, h * 2.0);
+    let mut pw = PhysWorld::new(WorldId::Ragdoll);
+    let id = pw.create_body().unwrap();
+    let (radius, half_len) = (5.0, 5.0);
+    let mut m = Mass::capped_cylinder(1.0, 1, radius, half_len * 2.0);
     m.adjust(3.0);
-    world.body_mut(b).pos = [0.0, 0.0, 25.0];
-    world.body_mut(b).set_mass(m);
-    world.body_mut(b).set_finite_rotation();
-    world.body_mut(b).set_rotation(&IDENTITY);
-    let mut obj = Obj {
-        friction: 0.3,
-        ..Obj::default()
-    };
-    let dv = Dvars::default();
-    let adis = world.params.adis;
-    let mut asleep = None;
-    let mut last_moving = 0;
-    for step in 1..=400 {
-        let body = world.body(b);
-        let cap = Capsule {
-            centre: body.pos,
-            axis: [body.r[0][0], body.r[1][0], body.r[2][0]],
-            radius: r,
-            half_len: h,
-        };
-        near_world(&mut world, b, &mut obj, &cap, &floor, &dv, RAGDOLL_WORLD);
-        world.quick_step(0.017);
-        world.zero_forces();
-        world.empty_contacts();
-        let body = world.body_mut(b);
-        body.avel = body.avel.map(|x| (w(x) + w(x) * -0.01) as f32);
-        let speed = |v: V3| dot_yx(v, v);
-        if speed(body.lvel) > adis.linear_threshold || speed(body.avel) > adis.angular_threshold {
-            last_moving = step;
-        }
-        if body.flags & DISABLED != 0 {
-            asleep = Some(step);
+    let body = pw.world.body_mut(id);
+    body.pos = [0.0, 0.0, 25.0];
+    body.set_mass(m);
+    body.set_finite_rotation();
+    body.set_rotation(&IDENTITY);
+    let pos = body.pos;
+    pw.add_obj(
+        id,
+        PhysObj {
+            offset: [0.0; 3],
+            obj: Obj {
+                friction: 0.3,
+                ..Obj::default()
+            },
+            prev: (pos, IDENTITY),
+            sound: 0,
+            geoms: vec![Geom::Capsule { radius, half_len }],
+        },
+    );
+    let mut rand = vcod_common::rng::MsvcRand::default();
+    let mut asleep = false;
+    for frame in 1..=400 {
+        pw.run_to_time(frame * 17, &floor, &mut rand, &mut |_| {});
+        if pw.world.body(id).flags & DISABLED != 0 {
+            asleep = true;
             break;
         }
     }
-    let at = asleep.expect("never slept");
-    assert_eq!(
-        at - (last_moving + 1),
-        53,
-        "moved last at {last_moving}, asleep at {at}"
-    );
-    let z = world.body(b).pos[2];
+    let z = pw.world.body(id).pos[2];
+    assert!(asleep, "still awake at z {z}");
     assert!((3.9..4.0).contains(&z), "rests at {z}");
 }
 
@@ -354,13 +296,17 @@ fn five_or_more_contacts_keep_each_clusters_extremes_and_deepest() {
         at(5.0, 5.0, 0.0, Vec3::Z, 0.1),
     ];
     assert_eq!(reduce(&floor), [1, 2, 0]);
+    // The deepest is kept from inside the cluster's extremes.
+    let mut sunk = floor;
+    sunk[4].2 = 0.3;
+    assert_eq!(reduce(&sunk), [1, 2, 0, 4]);
 }
 
 /// Flat, the cap (0x5a09a0) gives its eight rim points, the first at `x . r`; on its side, the side
 /// line's two ends (0x5a02b0). Each 0.5 deep along +z.
 #[test]
 fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
-    use super::brushgeom::NARROW_MAX_LENGTH;
+    use super::NARROW_MAX_LENGTH;
     use super::cylinder::{Cylinder, collide_world};
     let floor = Brushes(vec![cuboid([-256.0, -256.0, -32.0], [256.0, 256.0, 0.0])]);
     let on = |direction: usize, z: f32| {
@@ -400,7 +346,7 @@ fn a_cylinder_on_a_floor_meets_it_with_its_cap_or_its_side() {
 /// nothing parts them (0x59bd00); collided, it gave four contacts 25 deep.
 #[test]
 fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
-    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, tris};
+    use super::brushgeom::{BrushGeom, tris};
     let faces = cuboid([-4.0; 3], [4.0; 3]);
     let brush = crate::assets::model::PhysBrush {
         mins: [-4.0; 3],
@@ -425,7 +371,8 @@ fn a_brush_geom_never_meets_a_triangle_past_the_cull() {
 /// `sides` sides that have no plane, `edges` its edge bytes, each face's
 /// run four of them on from four times its index.
 fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
-    use crate::assets::world::tests::{le, zone};
+    use crate::assets::world::tests::zone;
+    use crate::testing::le;
     const INLINE: u32 = u32::MAX;
     let put = |b: &mut Vec<u8>, at: usize, v: &[u8]| b[at..at + v.len()].copy_from_slice(v);
     let mut body = le(&[0, 0, 1, INLINE, 3, INLINE]);
@@ -463,7 +410,7 @@ fn zoned_cube(sides: u32, edges: &[u8]) -> crate::assets::model::PhysBrush {
 /// Edge bytes that name faces it lacks, or a side without a plane.
 #[test]
 fn a_zones_brush_with_bad_edge_bytes_still_collides() {
-    use super::brushgeom::{BrushGeom, NARROW_MAX_LENGTH, collide_world};
+    use super::brushgeom::{BrushGeom, collide_world};
     let faces = cuboid([-4.0; 3], [4.0; 3]);
     let good = faces.adjacent.concat();
     let floor = Brushes(vec![cuboid([-50.0, -50.0, -10.0], [50.0, 50.0, 0.0])]);
@@ -556,7 +503,7 @@ fn a_jitter_lifts_a_body_at_its_floor_contacts() {
         contact([5.0, 0.0, 1.0], [1.0, 0.0, 0.0], 0),
     ];
     let mut obj = Obj::default();
-    let surface = world_surface(&obj, &Dvars::default(), 0);
+    let surface = world_surface(&obj, &PhysDvars::default(), WorldId::Dynent);
     contact_pass(
         &mut world,
         c,

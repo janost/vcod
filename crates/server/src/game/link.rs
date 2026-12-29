@@ -390,13 +390,13 @@ fn entity_assembly(
                 .map(|&(m, t)| {
                     let tag = cx.resolve(t);
                     let tag = (!tag.is_empty()).then(|| tag.to_string());
-                    (model_name(cx.resolve(m)), tag)
+                    (model_name(cx.resolve(m)).to_string(), tag)
                 })
                 .collect()
         })
         .unwrap_or_default();
     Some(Assembly {
-        body: model_name(model),
+        body: model_name(model).to_string(),
         attachments,
         ignore_collision: 0,
     })

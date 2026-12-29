@@ -2,8 +2,10 @@
 //! and drawn.
 
 use super::*;
+use crate::play::third_person;
 use crate::redraw::Tick;
 use vcod_common::fguard;
+use vcod_common::net::flags::PM_DEAD;
 use vcod_common::net::msg::{EsField, PsField};
 
 impl App {
@@ -47,6 +49,7 @@ impl App {
             clock,
             last_loop_snap,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             drawn_pos,
             drawn_vehicle_angles,
@@ -91,6 +94,7 @@ impl App {
             mut feet_z,
             render_time,
             intermission_roll,
+            death,
         } = cx.pose(
             prof, r, net, cam, input, world, scene, clock, drawn_pos, seat_frac, viewer,
         );
@@ -120,7 +124,7 @@ impl App {
             &mut view_lean,
         );
 
-        let (view_roll, shock) = cx.view(
+        let (view_roll, in_water, shock) = cx.view(
             tick,
             viewer,
             prof,
@@ -144,6 +148,7 @@ impl App {
             feet_z,
             render_time,
             intermission_roll,
+            death,
             seat_now,
             &predicted,
             &view_ps,
@@ -161,6 +166,7 @@ impl App {
             weapons,
             scene,
             looped_fx,
+            missile_trails,
             vehicle_trails,
             &mut muzzles,
             &mut muzzle_poses,
@@ -177,7 +183,7 @@ impl App {
         let (screen_w, screen_h) = r.screen_size();
 
         let no_clients = BTreeMap::new();
-        let no_entities = BTreeMap::new();
+        let no_entities = vcod_common::net::snapshot::EntityMap::new();
         let newest = net.snapshots().newest();
         let entity_origin = |num: i32| {
             let num = u32::try_from(num).ok()?;
@@ -323,11 +329,11 @@ impl App {
         if let Some(hud) = &mut self.hud {
             let hud_t0 = Instant::now();
             hud.set_message_widths(
-                self.shell.cvar_f32("cg_gameMessageWidth") as i32,
-                self.shell.cvar_f32("cg_gameBoldMessageWidth") as i32,
+                self.shell.cvar_i32("cg_gameMessageWidth"),
+                self.shell.cvar_i32("cg_gameBoldMessageWidth"),
                 screen_w as u32,
             );
-            hud.set_chat_rules(hud::chat::Rules::read(|c| self.shell.cvar(c), p.is_uo()));
+            hud.set_chat_rules(hud::chat::Rules::read(&self.shell, p.is_uo()));
             *hud_quads = hud.build(&hud_frame);
             self.hud_ms = hud_t0.elapsed().as_secs_f32() * 1000.0;
             // The vote draw's `player_talk` on a
@@ -341,6 +347,13 @@ impl App {
             net.send_reliable(&format!("fdc {n}"));
         }
 
+        let (fov, aspect) = match render_time.filter(|_| in_water) {
+            Some(now) => camera::water_sway(fov, aspect, now),
+            None => (fov, aspect),
+        };
+        if let Some(d) = vm {
+            d.fov_x = fov;
+        }
         renderer::Frame {
             view_proj: camera::view_proj_from(cam.pos, cam.yaw, cam.pitch, view_roll, fov, aspect),
             eye: cam.pos,
@@ -348,6 +361,7 @@ impl App {
             up: Vec3::Z,
             time: shader_clock(net, render_time, time),
             fov_x: fov,
+            aspect,
             cull,
             hud_lines: Vec::new(),
         }
@@ -454,6 +468,8 @@ struct Posed {
     render_time: Option<i32>,
     /// The snapshots' `viewangles[2]`, radians.
     intermission_roll: f32,
+    /// A dead player's `viewangles` and the yaw to his killer.
+    death: Option<([f32; 3], f32)>,
 }
 
 /// The App fields the live frame's steps use, borrowed apart from the mode and the renderer.
@@ -520,6 +536,7 @@ impl LiveCx<'_> {
         // takes none (cgame 0x30033413).
         let mut view_lean = 0.0;
         let mut intermission_roll = 0.0;
+        let mut death = None;
         // The drawn origin's height, under which
         // the eye never goes (cgame 0x30032de5).
         let mut feet_z = None;
@@ -534,6 +551,11 @@ impl LiveCx<'_> {
         {
             let ps = play::view::interpolated_ps(p, a, b, render_time);
             let view_angles = ps.viewangles(p).map(camera::wrap180);
+            // `cg.renderingThirdPerson` (cgame 0x30033d39) reads `cg.nextSnap`; the newest snapshot
+            // may have him alive again, and the predicted eye is that one's.
+            if ps.get(p, PsField::PmType) >= PM_DEAD && pm_type >= PM_DEAD {
+                death = Some((view_angles, ps.arrays.stats[1] as f32));
+            }
             let f = fguard::clamp(
                 (Msec::from_raw(render_time) - a.server_time) as f32
                     / (b.server_time - a.server_time).max(1) as f32,
@@ -605,7 +627,7 @@ impl LiveCx<'_> {
             r.set_entity_lights(built.scene_lights);
             // `cg_shadows` 2 is the renderer's
             // stencil path; only 1 places blobs.
-            if self.shell.cvar_f32("cg_shadows") as i32 == 1 {
+            if self.shell.cvar_i32("cg_shadows") == 1 {
                 let snap_origin = Vec3::from(a.ps.origin(p));
                 shadow_marks = built
                     .shadow_casters
@@ -647,6 +669,7 @@ impl LiveCx<'_> {
             feet_z,
             render_time,
             intermission_roll,
+            death,
         }
     }
 
@@ -667,7 +690,7 @@ impl LiveCx<'_> {
         join: &mut Box<play::join::Join>,
         world: &mut collision::CollisionWorld,
         weapons: &[Option<weapon::WeaponDef>],
-        events: &mut net::events::EventTracker,
+        events: &mut play::events::SnapshotEvents,
         predicted_events: &mut play::events::PredictedEvents,
         drawn_pos: &mut HashMap<u32, Vec3>,
         drawn_vehicle_angles: &mut HashMap<u32, [f32; 3]>,
@@ -799,12 +822,15 @@ impl LiveCx<'_> {
         let mut evs = Vec::new();
         if let Some(newest) = net.snapshots().newest() {
             let own = ps_client == client_num && !demo;
+            let cg_snap = render_time
+                .and_then(|t| net.snapshots().two_for_time(t))
+                .map(|(a, _)| a);
             evs = play::events::frame_events(
                 predicted_events,
                 events,
-                newest,
+                (newest, cg_snap),
                 p,
-                own,
+                (!demo).then_some(client_num),
                 own && pmove::predict::predictable(pm_type),
                 predicted.as_ref().map(|v| &v.pred),
                 ps_client,
@@ -867,10 +893,11 @@ impl LiveCx<'_> {
         feet_z: Option<f32>,
         render_time: Option<i32>,
         intermission_roll: f32,
+        death: Option<([f32; 3], f32)>,
         seat_now: Option<Seated>,
         predicted: &Option<play::predict::PredictedView>,
         view_ps: &Option<play::view::ViewPs>,
-    ) -> (f32, play::shock::ShockFrame) {
+    ) -> (f32, bool, play::shock::ShockFrame) {
         let Tick { dt, .. } = *tick;
         let Viewer {
             p,
@@ -879,6 +906,7 @@ impl LiveCx<'_> {
             ..
         } = viewer;
         prof.next(frame_prof::Stage::Vm);
+        let ps_eye = cam.pos;
         view.step_recoil(weapons, view_ps.as_ref(), render_time);
         // Next frame's cmds carry this kick, as
         // `CL_FinishMove` reads last frame's syscall 0x56.
@@ -1082,6 +1110,18 @@ impl LiveCx<'_> {
                 }
             }
         }
+        if let Some((angles, yaw)) = death {
+            let (mins, maxs) = third_person::BOX;
+            let mask = collision::CONTENTS_SOLID | collision::CONTENTS_GLASS;
+            let trace = |a, b| world.move_trace(a, b, mins, maxs, mask).fraction;
+            let (view, range) = (Vec3::from(angles), third_person::RANGE);
+            let (at, angles) = third_person::camera(ps_eye, view, Some(yaw), range, 0.0, &trace);
+            let [pitch, yaw, roll] = angles.to_array().map(f32::to_radians);
+            cam.pos = at;
+            (cam.pitch, cam.yaw, view_roll) = (-pitch, yaw, roll);
+        }
+        cam.pos = play::view::above_water(p, pm_type, cam.pos, world);
+        let in_water = world.point_contents(cam.pos) & collision::CONTENTS_WATER != 0;
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {
@@ -1153,8 +1193,10 @@ impl LiveCx<'_> {
             .turn_cap
             .set(dt * 1000.0, [shock.mouse.max_pitch, shock.mouse.max_yaw]);
         self.audio.set_shellshock(self.fs, &shock.sound);
-        r.set_screen_blend(shock.blend_ms);
-        (view_roll, shock)
+        let now = tick.local_ms as i32;
+        let trail = |decay_ms| crate::screen_blend::Trail { decay_ms, now };
+        r.set_screen_blend(shock.blend_ms.map(trail));
+        (view_roll, in_water, shock)
     }
 
     /// The view weapon, the listener and the muzzles, then the effects' step.
@@ -1172,6 +1214,7 @@ impl LiveCx<'_> {
         weapons: &[Option<weapon::WeaponDef>],
         scene: &mut entities::EntityScene,
         looped_fx: &mut fx::looped::LoopedFx,
+        missile_trails: &mut fx::missile_trails::MissileTrails,
         vehicle_trails: &mut fx::vehicle_trails::VehicleTrails,
         muzzles: &mut HashMap<u32, (Vec3, Vec3)>,
         muzzle_poses: &mut HashMap<u32, fx::sim::TagPose>,
@@ -1203,7 +1246,7 @@ impl LiveCx<'_> {
         // and the scope (combat doc 17.4).
         let local_player = ps_client == client_num && pmove::predict::on_foot(pm_type);
         if let Some(hud) = &mut self.hud {
-            hud.set_shock_left(shock.left_ms);
+            hud.set_shock(&shock);
         }
         let gun = match (&mut self.hud, net.snapshots().newest()) {
             (Some(hud), Some(s)) => {
@@ -1228,9 +1271,17 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
-        view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_f32("cg_drawGun") as i32);
-        let (mut vm_draw, fov) =
-            view.frame(cg_fov, weapons, view_ps.as_ref(), local_ms, gun, world_up);
+        view.clip_lead_ms = f64::from(dt) * 1000.0;
+        view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
+        let (mut vm_draw, fov) = view.frame(
+            cg_fov,
+            weapons,
+            view_ps.as_ref(),
+            local_ms,
+            gun,
+            shock.kick,
+            world_up,
+        );
         // `0x30033e97`: the shellshock's sensitivity
         // scale rides the zoom's, on the 4:3 fovs.
         *self.look_zoom = (
@@ -1292,10 +1343,8 @@ impl LiveCx<'_> {
             }
         }
 
-        // Step before this frame's events spawn, or their particles would move at once and a tracer
-        // start ahead of its muzzle.
         let fx_t0 = Instant::now();
-        prof.next(frame_prof::Stage::FxStep);
+        prof.next(frame_prof::Stage::Fx);
         self.fx.set_view(cam.pos);
         let bolts: HashMap<u32, fx::sim::TagPose> = muzzles
             .iter()
@@ -1316,16 +1365,11 @@ impl LiveCx<'_> {
             })
             .collect();
         self.fx.set_tag_bolts(&tag_poses);
-        self.fx.step(dt, time, Some(&*world));
-        prof.next(frame_prof::Stage::Fx);
-        let chained = self.fx.spawn_chained(self.fs, time);
-        // Placed by the wall-clock step (the brass).
-        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
         // UO's wheel dust (uo cgame 0x30020540): the world under each wheel, then every other
         // vehicle's collmap where drawn.
         fx::vehicle_trails::place_collmaps(world, vehicle_wheels);
         let trails = vehicle_trails.frame(
-            self.shell.cvar_f32("cg_vehicletrails") as i32 != 0,
+            self.shell.cvar_bool("cg_vehicletrails"),
             vehicle_wheels,
             |n, a, b| {
                 let t = fx::vehicle_trails::wheel_trace(world, n, a, b);
@@ -1340,15 +1384,32 @@ impl LiveCx<'_> {
             let sounds = self.fx.spawn(self.fs, play.path, at, time);
             self.audio.play_fx(self.fs, sounds);
         }
-        // `ET_FX` off the drawn snapshot (`CG_FX`, cgame
-        // 0x3001cf20), on the drawn server time.
+        // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
+        // entities are drawn, `cg.nextSnap`, on the drawn server time.
         if let Some(t) = render_time
-            && let Some((a, _)) = net.snapshots().two_for_time(t)
+            && let Some((_, b)) = net.snapshots().two_for_time(t)
         {
-            for play in looped_fx.frame(a, p, t, cam.pos, net.configstrings()) {
+            for play in looped_fx.frame(b, p, t, cam.pos, net.configstrings()) {
                 let sounds = self
                     .fx
                     .spawn_marked(self.fs, &play.path, play.at, None, time, true);
+                self.audio.play_fx(self.fs, sounds);
+            }
+            let slot = fx::registry::BOLT_MISSILE;
+            let tag = fx::registry::bolt_tag(&[], &p.cs, slot).expect("a fixed tag");
+            let trails = missile_trails.frame(b, p, weapons, |n| scene.tag_pose(self.fs, n, tag));
+            for (entity, path, pose) in trails {
+                let bolt = fx::sim::TagBolt { entity, slot };
+                let from = scene.drawn_origin(entity);
+                let sounds = self.fx.spawn_on_tag_from(
+                    self.fs,
+                    &path,
+                    bolt,
+                    pose,
+                    time,
+                    from,
+                    fx::sim::Parent::default(),
+                );
                 self.audio.play_fx(self.fs, sounds);
             }
         }
@@ -1391,17 +1452,17 @@ impl LiveCx<'_> {
             ps_client,
             ..
         } = viewer;
-        // UO's tracers: the length gate, and `sv_night`
-        // off the systeminfo (fx::sim::TracerRules).
         let uo = p.is_uo();
-        self.fx.set_tracer_rules(fx::sim::TracerRules {
+        self.fx.set_uo_rules(fx::sim::UoRules {
+            peaks: uo,
             min_length: uo,
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
         });
-        // Events use the newest snapshot, not the interpolation
-        // pair; they must not wait out the interp delay.
+        // The events run before the effects' clock takes the frame's time (trap 0xea), a flash
+        // with its gun's draw after it.
+        let last_time = time - f64::from(dt);
         if let Some(newest) = newest {
             let ctx = fx::registry::ResolveCtx {
                 brass,
@@ -1432,7 +1493,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 fx::client_bullet::RoundTrace {
                     fraction: t.fraction,
@@ -1526,7 +1587,7 @@ impl LiveCx<'_> {
                     client_num,
                     // Retail's `+prone` / `+movedown`
                     // set it 1 while held (0x40aa60).
-                    self.shell.cvar_f32("cl_stanceTemp") as i32 != 0 || input.stance_held(),
+                    self.shell.cvar_bool("cl_stanceTemp") || input.stance_held(),
                 ) {
                     input.force_stance(s);
                 }
@@ -1570,8 +1631,19 @@ impl LiveCx<'_> {
                                 bolt.filter(|&n| n != u32::MAX)
                                     .and_then(|n| scene.drawn_origin(n))
                             };
+                            let start = match bolt {
+                                Some(_) if !brass => time,
+                                _ => last_time,
+                            };
                             let sounds = self.fx.spawn_marked_from(
-                                self.fs, &path, at, bolt, time, !nomarks, cull_from,
+                                self.fs,
+                                &path,
+                                at,
+                                bolt,
+                                start,
+                                !nomarks,
+                                cull_from,
+                                fx::sim::Parent::default(),
                             );
                             self.audio.play_fx(self.fs, sounds);
                         }
@@ -1591,9 +1663,15 @@ impl LiveCx<'_> {
                             let origin = scene.drawn_origin(entity);
                             if let Some(pose) = scene.tag_pose(self.fs, entity, &tag) {
                                 let bolt = fx::sim::TagBolt { entity, slot };
-                                let sounds = self
-                                    .fx
-                                    .spawn_on_tag_from(self.fs, &path, bolt, pose, time, origin);
+                                let sounds = self.fx.spawn_on_tag_from(
+                                    self.fs,
+                                    &path,
+                                    bolt,
+                                    pose,
+                                    last_time,
+                                    origin,
+                                    fx::sim::Parent::default(),
+                                );
                                 self.audio.play_fx(self.fs, sounds);
                             }
                         }
@@ -1648,6 +1726,13 @@ impl LiveCx<'_> {
     ) {
         let Tick { dt, time, .. } = *tick;
         let Viewer { p, .. } = viewer;
+        // The effects move and draw last (trap 0xe6, cgame 0x30033980), what this frame started too.
+        prof.next(frame_prof::Stage::FxStep);
+        self.fx.step(dt, time, Some(&*world));
+        prof.next(frame_prof::Stage::Fx);
+        let chained = self.fx.spawn_chained(self.fs, time);
+        // Placed by the wall-clock step (the brass).
+        frame_digest::clocked(|| self.audio.play_fx(self.fs, chained));
         // A UO effect's `CameraShake` shakes as an earthquake does (uo cgame vmMain 16,
         // 0x3002b0e0).
         for sh in self.fx.take_shakes() {
@@ -1725,20 +1810,7 @@ impl LiveCx<'_> {
         // draws this frame.
         for m in self.fx.models(time) {
             if let Some(model) = scene.fx_model(r, self.fs, &m.model) {
-                let [f, l, u] = m.axis;
-                instances.push(DynamicModelInstance {
-                    model,
-                    transform: glam::Mat4::from_cols(
-                        f.extend(0.0),
-                        l.extend(0.0),
-                        u.extend(0.0),
-                        m.origin.extend(1.0),
-                    ),
-                    bones: None,
-                    light_origin: m.origin,
-                    shader_time: None,
-                    lod_scale: m.lod_scale,
-                });
+                instances.push(DynamicModelInstance::of_effect(&m, model, m.origin));
             }
         }
         frame_prof::count(frame_prof::Count::Models, instances.len());
@@ -1848,7 +1920,7 @@ impl LiveCx<'_> {
                     e,
                     Vec3::ZERO,
                     Vec3::ZERO,
-                    fx::client_bullet::MASK_CLIENT_SHOT,
+                    vcod_common::contents::cod1::MASK_SHOT,
                 );
                 (t.fraction, w.entity_num(&t))
             };
@@ -1861,15 +1933,14 @@ impl LiveCx<'_> {
             input.in_flame = report.in_flame;
             fdc = report.fdc;
         }
-        let mut fx_quads = self.fx.build_quads(cam.pos, cam_right, cam_up, time);
         // The cgame halves the flame's colour under `r_fullscreen` and `r_overbrightbits`, which
         // vcod's renderer takes at retail's default 1 (coduo-diff.md 19.3.5).
         let view = fx::flame::SpriteView {
             eye: cam.pos,
             forward: cam_forward,
         };
-        let halve = self.shell.cvar_f32("r_fullscreen") as i32 != 0;
-        fx_quads.extend(self.flame.quads(time * 1000.0, &view, halve));
+        let halve = self.shell.cvar_bool("r_fullscreen");
+        let mut fx_quads = self.flame.quads(time * 1000.0, &view, halve);
         if let Some(newest) = newest {
             fx_quads.extend(head_icon::quads(
                 &head_icon::Scene {
@@ -1892,8 +1963,12 @@ impl LiveCx<'_> {
                 cam_right,
                 cam_up,
             ));
-            fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
         }
+        fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
+        fx_quads.extend(
+            self.fx
+                .quads_in_slot_order(cam.pos, cam_right, cam_up, time),
+        );
         let shader_time = shader_clock(net, render_time, time);
         r.set_fx_quads(self.fs, fx_quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs
@@ -1905,7 +1980,7 @@ impl LiveCx<'_> {
             &self.fx.take_marks(time),
             shadow_marks,
             time,
-            self.shell.cvar_f32("cg_marks") != 0.0,
+            self.shell.cvar_bool("cg_marks"),
         );
         r.set_fx_lights(&self.fx.lights(cam.pos, time));
         r.set_fog(

@@ -3,20 +3,11 @@
 //! on the map's clip map in world 0. `COD4_DIR` unset passes vacuously.
 
 use glam::Vec3;
-use vcod_cod4::assets::Assets;
 use vcod_cod4::collision::ClipMap;
 use vcod_cod4::dynent::{DESTRUCT, DynDef, DynEnts, defs};
 use vcod_cod4::ragdoll::{CLIP_MASK, Explosion};
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
+use vcod_cod4::testing::zone;
 use vcod_common::rng::MsvcRand;
-
-fn zone(name: &str) -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", name)).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
 
 #[test]
 fn mp_crash_dynents_load_with_their_presets_and_models() {
@@ -107,11 +98,14 @@ fn a_blast_flings_mp_crashs_clutter_and_it_settles() {
     println!(
         "{awake} woken at {origin}, {moved} moved, {} broken, asleep by {t} ms, {took:?}, {} impact sounds",
         broken.len(),
-        d.impacts.len()
+        d.pw.impacts.len()
     );
     assert_eq!(d.awake(), 0, "still awake at {t} ms");
     assert!(moved > 0);
-    assert!(!d.impacts.is_empty(), "nothing landed loud enough to sound");
+    assert!(
+        !d.pw.impacts.is_empty(),
+        "nothing landed loud enough to sound"
+    );
     for (i, e) in d.ents.iter().enumerate() {
         if e.origin.distance(start[i]) <= 1.0 {
             continue;

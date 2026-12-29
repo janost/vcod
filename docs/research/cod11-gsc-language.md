@@ -411,7 +411,7 @@ Three of the server-crate probes measure the gametype bootstrap; each needs the 
 
 vcod uses a generation. `EntId` carries the slot's generation beside its number; `ObjectTable` bumps it on every free (entity, hudelem, client). A handle whose generation is stale reaches nothing; `Host::is_live` tells the interpreter, which raises retail's two messages on a field access or method call; `==` compares both halves, so a handle equals only its copies. A script function called on a dead handle: 9.1.2. Unmeasured: a dead handle passed to a builtin other than `isDefined` (`linkTo(dead)`), or used with `notify`, `waittill` or `endon`; vcod leaves each to the builtin or the scheduler.
 
-**Freeing an object ends every thread whose `self` it is (`probe_stale_self`, `probe_stale_self_hud`).** VERIFIED on 1.1d and UO 1.51b (`probe_stale_self` on both, the hudelem case on 1.1d): a thread on an entity asleep in `wait` over the free, and one waiting on a `level` notify sent after the free, never log again and raise no error. A thread on `level` holding the entity in a local wakes and reads `isDefined` 0. A thread on a hudelem that `destroy()` frees ends the same way. INFERRED, from the free chain: the end rides `Scr_FreeEntityNum`'s engine call. vcod drops such a thread when the scheduler picks it (`Vm::step_runnable`, through `Host::is_live`); no script can tell this from an end at the free, since the thread runs no step in between. The stock jeep self-destruct timer depends on it (`_jeepdrive_gmi::process_deactivate`, `client-probes/probe_jeepdeact`, `crates/server/tests/fixtures/vehicles/mp_foy-jeep-deactivate-uo.txt`): a jeep destroyed while it waits is deleted, and retail runs past the timer's `dodamage` line with nothing in its console.
+**Freeing an object ends every thread whose `self` it is (`probe_stale_self`, `probe_stale_self_hud`).** CoD2 and CoD4 run them on (cod4-gsc.md 11.1). VERIFIED on 1.1d and UO 1.51b (`probe_stale_self` on both, the hudelem case on 1.1d): a thread on an entity asleep in `wait` over the free, and one waiting on a `level` notify sent after the free, never log again and raise no error. A thread on `level` holding the entity in a local wakes and reads `isDefined` 0. A thread on a hudelem that `destroy()` frees ends the same way. INFERRED, from the free chain: the end rides `Scr_FreeEntityNum`'s engine call. vcod drops such a thread when the scheduler picks it (`Vm::step_runnable`, through `Host::is_live`); no script can tell this from an end at the free, since the thread runs no step in between. The stock jeep self-destruct timer depends on it (`_jeepdrive_gmi::process_deactivate`, `client-probes/probe_jeepdeact`, `crates/server/tests/fixtures/vehicles/mp_foy-jeep-deactivate-uo.txt`): a jeep destroyed while it waits is deleted, and retail runs past the timer's `dodamage` line with nothing in its console.
 
 **A thread never resumes in a frame whose `self` was freed (`probe_self_free_hud`).** VERIFIED on 1.1d, 1.5b and UO 1.51b, the same lines on all three (2026-12-02):
 
@@ -624,6 +624,18 @@ The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) 
 #### 9.7.1 A number where a string goes
 
 VERIFIED (the instructions): `Scr_GetConstString` (1.1d 0x080a846c, CoD2 0x8084a08, CoD4 0x816072c), which `Scr_GetString` wraps, runs the string cast (1.1d 0x080a4160, UO 0x080aad7c, CoD2 0x807d31e, CoD4 0x8157af0). It is one rule on all five games: an int, a float or a vector becomes the text `+` gives it, anything else raises `cannot cast %s to string`, a localized string too. An entity field of type 3 (`targetname`, `target`, `classname`, ...) reads its value with the same call (`Scr_SetGenericField`, 1.1d 0x6257c).
+
+The message packers (`Scr_ConstructMessageString`, 1.1d 0x594d0, CoD2 0x8110720, CoD4 0x80c02aa) read an argument that is neither a localized string nor a player the same way. `iPrintLn(&"K", x)` on 1.1d, CoD2 and CoD4 at `developer 1`, `announcement` alike. VERIFIED live (`client-probes/probe_print_args`):
+
+| `x` | error |
+|---|---|
+| undefined | `cannot cast undefined to string` |
+| an array, `level` | `cannot cast object to string` |
+| a function | `cannot cast function to string` |
+| an entity that is no player | `Entity is not a player` |
+| a hudelem | `not an entity` |
+
+At `developer 0` 1.1d sends nothing and the thread runs on. 1.5b and UO die on each of them at both values, without a message. VERIFIED live. vcod: `message::construct`, an error on every game.
 
 VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines; its `name_*` rows on CoD2 and CoD4, where a vector is `(1, 2.5, 3)`): `setCvar(55, "five")` sets the cvar `55` and `getCvar(55)` reads it, `ent.targetname = 2.50` stores `2.5` and `getEnt(2.5, "targetname")` finds it, `setShader(7, 10, 10)` takes the shader `7`. CoD2 and CoD4 alone: `strTok(1.5, ".")` has two tokens and `isSubStr(1.5, 5)` is 1.
 

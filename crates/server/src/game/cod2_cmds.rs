@@ -491,7 +491,7 @@ impl Cod2Level {
             .get(target)
             .and_then(Option::as_ref)
             .is_some_and(|p| p.ps.pm_flags & PMF_PLAYING != 0);
-        active && playing && crate::follow::can_spectate(mask, self.rt.client_team(target))
+        active && playing && crate::follow::can_spectate(mask, self.rt.client_team(target).wire())
     }
 
     /// `Cmd_FollowCycle_f` (0x80ff4ac, Mac 0x1a53b8): steps from the client followed (slot 0 for
@@ -643,7 +643,7 @@ impl Cod2Level {
         match self.archive.client_info(on, target, &mut age, now, reader) {
             ClientInfo::Archived(ps, team) => Some((Some(ps), team)),
             ClientInfo::Live if self.followable(0, target) => {
-                Some((None, self.rt.client_team(target)))
+                Some((None, self.rt.client_team(target).wire()))
             }
             _ => None,
         }

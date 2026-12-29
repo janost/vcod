@@ -9,18 +9,9 @@ use vcod_cod4::assets::material::Material;
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::map::map_material;
 use vcod_cod4::materials::compile;
-use vcod_cod4::state::{AlphaTest, Cull, DepthTest, Factor};
 use vcod_cod4::techset::Family;
-use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::{Keep, walk};
-use vcod_cod4::zone::Zone;
-use vcod_common::material::{AlphaFunc, BlendFactor, Cull as MatCull};
-
-fn common_mp() -> Option<Assets> {
-    let install = cod4_install()?;
-    let z = Zone::open_path(&install.zone("english", "common_mp")).unwrap();
-    Some(walk(z, Keep::All).unwrap().assets)
-}
+use vcod_cod4::testing::zone;
+use vcod_common::material::{BlendFactor, Cull as MatCull};
 
 fn gun<'a>(a: &'a Assets, weapon: &str) -> (&'a XModel, Vec<String>) {
     let w = a.weapons.iter().find(|w| w.name == weapon).unwrap();
@@ -40,7 +31,7 @@ fn kept_materials(a: &Assets, weapon: &str) -> Vec<String> {
 
 #[test]
 fn hide_tags_hide_the_attachments_a_weapon_lacks() {
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     let (x, tags) = gun(&a, "mp5_mp");
@@ -100,7 +91,7 @@ fn weapon_models(a: &Assets) -> BTreeMap<String, &XModel> {
 /// cod4-world.md 8; a reflex sight's dot draws through its own technique with its `detailScale`.
 #[test]
 fn weapon_model_materials_draw_their_state_bits() {
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     let models = weapon_models(&a);
@@ -128,31 +119,22 @@ fn weapon_model_materials_draw_their_state_bits() {
         };
         let stage = &c.stages[0];
         let want_blend = match st.blend {
-            None | Some((Factor::One, Factor::Zero, _)) => None,
+            None | Some((BlendFactor::One, BlendFactor::Zero)) => None,
             // a premultiplying set's One draws as SrcAlpha (cod4-world.md 8.1)
-            Some((s, d, _)) => Some((
-                match s {
-                    Factor::One if m.class.is_some_and(|c| c.premultiplied) => {
-                        BlendFactor::SrcAlpha
-                    }
-                    s => factor(s),
-                },
-                factor(d),
-            )),
+            Some((BlendFactor::One, d)) if m.class.is_some_and(|c| c.premultiplied) => {
+                Some((BlendFactor::SrcAlpha, d))
+            }
+            pair => pair,
         };
         assert_eq!(stage.blend, want_blend, "{}: {set} blend", m.name);
-        let want_alpha = st.alpha_test.map(|a| match a {
-            AlphaTest::Gt0 => AlphaFunc::Gt0,
-            AlphaTest::Lt128 => AlphaFunc::Lt128,
-            AlphaTest::Ge128 => AlphaFunc::Ge128,
-        });
-        assert_eq!(stage.alpha_func, want_alpha, "{}: alpha test", m.name);
-        let want_cull = match st.cull {
-            Cull::Back => MatCull::Back,
-            _ => MatCull::None,
+        assert_eq!(stage.alpha_func, st.alpha_func, "{}: alpha test", m.name);
+        let want_cull = if st.two_sided {
+            MatCull::None
+        } else {
+            MatCull::Back
         };
         assert_eq!(c.cull, want_cull, "{}: cull", m.name);
-        let depth_write = st.depth_write && st.depth_test != DepthTest::Disabled;
+        let depth_write = st.depth_write && st.depth_func.is_some();
         assert_eq!(stage.depth_write, Some(depth_write), "{}", m.name);
         assert_eq!(
             c.reflex.is_some(),
@@ -169,21 +151,6 @@ fn weapon_model_materials_draw_their_state_bits() {
     let red_dot = compile(&seen["mc/mtl_weapon_reflex_red_dot"]);
     assert_eq!(red_dot.reflex, Some([25.0, 25.0]));
     assert!(models.len() > 300, "{}", models.len());
-}
-
-fn factor(f: Factor) -> BlendFactor {
-    match f {
-        Factor::Zero => BlendFactor::Zero,
-        Factor::One => BlendFactor::One,
-        Factor::SrcColor => BlendFactor::SrcColor,
-        Factor::InvSrcColor => BlendFactor::OneMinusSrcColor,
-        Factor::SrcAlpha => BlendFactor::SrcAlpha,
-        Factor::InvSrcAlpha => BlendFactor::OneMinusSrcAlpha,
-        Factor::DestAlpha => BlendFactor::DstAlpha,
-        Factor::InvDestAlpha => BlendFactor::OneMinusDstAlpha,
-        Factor::DestColor => BlendFactor::DstColor,
-        Factor::InvDestColor => BlendFactor::OneMinusDstColor,
-    }
 }
 
 /// Whether each draw technique's pixel shader writes its colour times its alpha, read off its
@@ -241,13 +208,11 @@ fn draw_shader(a: &Assets, other: &Assets, id: vcod_cod4::assets::Id<Material>) 
 #[test]
 fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     use vcod_cod4::assets::fx::FxVisual;
-    let Some(a) = common_mp() else {
+    let Some(a) = zone("common_mp") else {
         return;
     };
     // The sets `common_mp` holds as stubs (`effect_nofog`).
-    let install = cod4_install().unwrap();
-    let z = Zone::open_path(&install.zone("english", "code_post_gfx_mp")).unwrap();
-    let post = walk(z, Keep::All).unwrap().assets;
+    let post = zone("code_post_gfx_mp").unwrap();
     let mut ids = Vec::new();
     for x in weapon_models(&a).values() {
         ids.extend(x.materials.iter().flatten().copied());
@@ -292,8 +257,8 @@ fn weapon_and_effect_materials_premultiply_as_their_shaders() {
     let reticle = map_material(&a, material_id(&a, "mc/mtl_weapon_acog_reticle"));
     assert!(!reticle.class.unwrap().premultiplied);
     assert_eq!(
-        reticle.draw_state.unwrap().blend.map(|b| (b.0, b.1)),
-        Some((Factor::One, Factor::InvSrcAlpha))
+        reticle.draw_state.unwrap().blend,
+        Some((BlendFactor::One, BlendFactor::OneMinusSrcAlpha))
     );
     assert!(rows.len() > 20, "{rows:?}");
 }
@@ -306,11 +271,9 @@ fn material_id(a: &Assets, name: &str) -> vcod_cod4::assets::Id<Material> {
 /// capture's `partBits`.
 #[test]
 fn a_destructible_sedans_parts_keep_one_glass_pair() {
-    let Some(install) = cod4_install() else {
+    let Some(a) = zone("mp_crash") else {
         return;
     };
-    let z = Zone::open_path(&install.zone("english", "mp_crash")).unwrap();
-    let a = walk(z, Keep::All).unwrap().assets;
     let x = a
         .xmodels
         .iter()

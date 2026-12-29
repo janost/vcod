@@ -5,17 +5,16 @@
 
 use super::constant_cs;
 use super::delta::{
-    self, CLIENTNUM_BITS, Change, ClientState, Ctx, ENTITYNUM_NONE, EntityState, GENTITYNUM_BITS,
-    PlayerState, PsWire, Sent, Wire,
+    self, CLIENTNUM_BITS, ClientState, Ctx, ENTITYNUM_NONE, EntityState, GENTITYNUM_BITS,
+    PlayerState, PsWire, Slot, Wire,
 };
-use super::fields;
 use super::parse::{
     CS_MAPCENTER, Gamestate, GamestateOp, MAX_CONFIGSTRINGS, SVC_EOF, SVC_SNAPSHOT,
 };
 use std::collections::BTreeMap;
 use vcod_common::game::Game;
 use vcod_common::net::Msec;
-use vcod_common::net::codec::{FieldCodec, MsgWriter};
+use vcod_common::net::codec::MsgWriter;
 use vcod_common::net::netchan::NetchanParams;
 use vcod_common::net::protocol::{CsLayout, PakRules, SnapshotHead, Transport, WireGame, WireId};
 use vcod_common::text::{latin1, latin1_bytes};
@@ -68,8 +67,7 @@ pub const CS_LAYOUT_17: CsLayout = CsLayout {
 };
 
 /// A CoD4 wire: the transport, the configstring layout and the codec's
-/// [`Dialect`]. The codec is this crate's own (`delta`, `huffman`);
-/// `field_codec` is never read for it.
+/// [`Dialect`]. The codec is this crate's own (`delta`, `huffman`).
 pub struct Cod4Wire {
     pub transport: Transport,
     pub cs: CsLayout,
@@ -96,13 +94,6 @@ impl Dialect {
 
     pub fn id(self) -> WireId {
         self.wire().id()
-    }
-
-    /// The dialect of a CoD4 wire, `None` for another game's.
-    pub fn of(id: WireId) -> Option<Dialect> {
-        [Dialect::V17, Dialect::X21]
-            .into_iter()
-            .find(|d| d.id() == id)
     }
 
     /// Slots in the configstring table.
@@ -137,7 +128,6 @@ pub static PROTOCOL_17: Cod4Wire = Cod4Wire {
         short_version: "1.7",
         own_master: None,
         max_configstrings: MAX_CONFIGSTRINGS as usize,
-        field_codec: FieldCodec::COD2,
         netchan: NetchanParams::COD2,
         paks: PAKS_17,
     },
@@ -159,7 +149,6 @@ pub static PROTOCOL_X21: Cod4Wire = Cod4Wire {
         short_version: "x21",
         own_master: None,
         max_configstrings: MAX_CONFIGSTRINGS_X21 as usize,
-        field_codec: FieldCodec::COD2,
         netchan: NetchanParams::COD2,
         paks: PAKS_17,
     },
@@ -263,7 +252,7 @@ impl Gamestate {
         gs.map_center = map_center(gs.configstring(CS_MAPCENTER));
         gs.ops.push(GamestateOp::Configstrings(sent));
         for (&n, e) in baselines {
-            let wire = entity_wire(&EntityState::default(), e, true).unwrap_or(Wire::Unchanged);
+            let wire = Wire::natural(&EntityState::default(), e);
             gs.ops.push(GamestateOp::Baseline(n, wire));
         }
         gs
@@ -281,32 +270,6 @@ pub fn map_center(s: &[u8]) -> [f32; 3] {
         }
     }
     out
-}
-
-/// `MSG_WriteEntityDelta`'s choice for one entity: the general table's
-/// eType row first, then the eType's own rows, up to the last that
-/// differs; `None` for an unforced unchanged one.
-pub(crate) fn entity_wire(from: &EntityState, to: &EntityState, force: bool) -> Option<Wire> {
-    let table = EntityState::table(to.etype());
-    let rows = (0..table.len()).map(|i| {
-        let f = if i == 0 {
-            &fields::ENTITY_GENERAL[0]
-        } else {
-            &table[i]
-        };
-        Change::natural(f, from.0[f.word()], to.0[f.word()])
-    });
-    let mut v: Vec<Change> = rows.collect();
-    let lc = v
-        .iter()
-        .rposition(|&c| c != Change::Kept)
-        .map_or(0, |i| i + 1);
-    v.truncate(lc);
-    if lc > 0 {
-        Some(Wire::Changed(Sent(v)))
-    } else {
-        force.then_some(Wire::Unchanged)
-    }
 }
 
 /// `SV_WriteSnapshotToClient` from `svc_snapshot` on, 1.7's wire: origin and velocity are left out
@@ -344,73 +307,58 @@ fn snapshot_in(
     let ps_wire = PsWire::natural(from_ps, &frame.ps);
     delta::write_delta_playerstate(w, &ctx, base.map(|b| &b.ps), &frame.ps, &ps_wire);
 
-    let old: &[EntityState] = base.map_or(&[], |b| &b.entities);
     let mut last = -1;
-    let (mut oi, mut ni) = (0, 0);
-    loop {
-        let o = old.get(oi);
-        let n = frame.entities.get(ni);
-        let (num, wire, from, to) = match (o, n) {
-            (None, None) => break,
-            (Some(o), Some(n)) if o.number() == n.number() => {
-                oi += 1;
-                ni += 1;
-                match entity_wire(o, n, false) {
-                    Some(wire) => (n.number(), wire, *o, *n),
-                    None => continue,
-                }
-            }
-            (Some(o), n) if n.is_none_or(|n| o.number() < n.number()) => {
-                oi += 1;
-                (o.number(), Wire::Removed, *o, *o)
-            }
-            (_, Some(n)) => {
-                ni += 1;
-                let b = baselines.get(&n.number()).copied().unwrap_or_default();
-                let wire = entity_wire(&b, n, true).unwrap_or(Wire::Unchanged);
-                (n.number(), wire, b, *n)
-            }
-            (Some(_), None) => unreachable!(),
-        };
+    let old = base.map_or(&[][..], |b| &b.entities);
+    let baseline = |n| baselines.get(&n).copied().unwrap_or_default();
+    write_list(old, &frame.entities, baseline, |num, from, to, wire| {
         delta::write_entity_index(w, &mut last, num, GENTITYNUM_BITS);
-        delta::write_delta_entity(w, &ctx, &from, &to, &wire);
-    }
+        delta::write_delta(w, &ctx, from, to, wire);
+    });
     delta::write_entity_index(w, &mut last, ENTITYNUM_NONE, GENTITYNUM_BITS);
 
-    let old: &[ClientState] = base.map_or(&[], |b| &b.clients);
-    let table = &fields::CLIENT_STATE;
     let mut last = -1;
-    let (mut oi, mut ni) = (0, 0);
-    loop {
-        let o = old.get(oi);
-        let n = frame.clients.get(ni);
-        let (num, wire, from, to) = match (o, n) {
-            (None, None) => break,
-            (Some(o), Some(n)) if o.0[0] == n.0[0] => {
-                oi += 1;
-                ni += 1;
-                match Wire::natural(table, &o.0, Some(&n.0), false) {
-                    Some(wire) => (n.0[0], wire, *o, *n),
-                    None => continue,
-                }
-            }
-            (Some(o), n) if n.is_none_or(|n| o.0[0] < n.0[0]) => {
-                oi += 1;
-                (o.0[0], Wire::Removed, *o, *o)
-            }
-            (_, Some(n)) => {
-                ni += 1;
-                let z = ClientState::default();
-                let wire = Wire::natural(table, &z.0, Some(&n.0), true).unwrap();
-                (n.0[0], wire, z, *n)
-            }
-            (Some(_), None) => unreachable!(),
-        };
+    let old = base.map_or(&[][..], |b| &b.clients);
+    let baseline = |_| ClientState::default();
+    write_list(old, &frame.clients, baseline, |num, from, to, wire| {
         w.write_bits(1, 1);
         delta::write_entity_index(w, &mut last, num, CLIENTNUM_BITS);
-        delta::write_delta_client(w, &ctx, &from, &to, &wire);
-    }
+        delta::write_delta(w, &ctx, from, to, wire);
+    });
     w.write_bits(0, 1);
+}
+
+/// Walks two frames' lists by number: `send` gets the number, base, state and delta of each slot
+/// that is gone, new (off its `baseline`) or changed.
+fn write_list<T: Slot>(
+    old: &[T],
+    new: &[T],
+    baseline: impl Fn(u32) -> T,
+    mut send: impl FnMut(u32, &T, &T, &Wire),
+) {
+    let number = |s: &T| s.words()[0];
+    let (mut old, mut new) = (old.iter().peekable(), new.iter().peekable());
+    loop {
+        let heads = [old.peek(), new.peek()];
+        let Some(num) = heads.into_iter().flatten().map(|s| number(s)).min() else {
+            return;
+        };
+        let from = old.next_if(|s| number(s) == num);
+        let to = new.next_if(|s| number(s) == num);
+        match (from, to) {
+            // Equal words are equal in every row.
+            (Some(from), Some(to)) if from == to => {}
+            (Some(from), Some(to)) => match Wire::natural(from, to) {
+                Wire::Unchanged => {}
+                wire => send(num, from, to, &wire),
+            },
+            (Some(from), None) => send(num, from, from, &Wire::Removed),
+            (None, Some(to)) => {
+                let from = baseline(num);
+                send(num, &from, to, &Wire::natural(&from, to));
+            }
+            (None, None) => unreachable!(),
+        }
+    }
 }
 
 /// `svc_EOF`, the byte every server message ends on.
@@ -419,8 +367,10 @@ pub const EOF: u8 = SVC_EOF;
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::fields;
     use crate::net::huffman::Huffman;
     use crate::net::parse::Client;
+    use crate::ps_word;
 
     fn table() -> Vec<String> {
         let mut t = vec![String::new(); MAX_CONFIGSTRINGS as usize];
@@ -436,7 +386,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         assert!(!gs.configstrings.contains_key(&20));
         assert_eq!(gs.configstrings.get(&350).map(Vec::len), Some(0));
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         let mut ps = PlayerState::default();
         let set = |ps: &mut PlayerState, name: &str, v: u32| {
@@ -451,11 +401,14 @@ mod tests {
         let mut c = ClientState::default();
         c.0[0] = 1;
         c.0[1] = 3;
+        let mut e = EntityState::default();
+        e.0[0] = 5;
+        e.0[6] = 100.0f32.to_bits(); // lerp.pos.trBase[0]
         let f1 = Frame4 {
             server_time: Msec::from_raw(1000),
             map_center: gs.map_center,
             ps: ps.clone(),
-            entities: Vec::new(),
+            entities: vec![e],
             clients: vec![c],
         };
         let head = SnapshotHead {
@@ -487,12 +440,14 @@ mod tests {
             huff.decompress(&block)[..parsed.eof_at]
         );
 
-        // A delta one message on: the playerstate moves, the client leaves.
+        // A delta one message on: the playerstate moves, the client leaves, the entity moves by
+        // less than the wire's whole unit.
         let mut f2 = f1.clone();
         f2.server_time = Msec::from_raw(1050);
         set(&mut f2.ps, "origin[0]", 340.0f32.to_bits());
         f2.clients.clear();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        f2.entities[0].0[6] = 100.25f32.to_bits();
+        let mut w = MsgWriter::new();
         let head = SnapshotHead {
             delta_num: 1,
             snap_flags: 4,
@@ -505,22 +460,33 @@ mod tests {
         let s = &client.snapshots[1];
         assert_eq!(s.ps.get_f32("origin[0]"), Some(340.0));
         assert!(s.clients.is_empty());
+        assert_eq!(s.entities, vec![e]);
+        assert!(s.wire.entities.is_empty(), "an unchanged entity went out");
     }
 
-    /// CoD4 1.7 and CoD1 1.5 both speak protocol 6.
-    #[test]
-    fn each_dialect_names_its_own_wire() {
-        use vcod_common::game::Game;
-        assert_eq!(Dialect::of(PROTOCOL_17.id()), Some(Dialect::V17));
-        assert_eq!(Dialect::of(PROTOCOL_X21.id()), Some(Dialect::X21));
-        assert_ne!(PROTOCOL_17.id(), PROTOCOL_X21.id());
-        let cod15 = WireId {
-            game: Game::Cod1,
-            version: 6,
-        };
-        assert_eq!(Dialect::of(cod15), None);
-        assert_eq!(Dialect::X21.max_configstrings(), 4883);
-        assert_eq!(Dialect::V17.max_configstrings(), MAX_CONFIGSTRINGS);
+    /// A client that read `gs` as message 1.
+    fn client_with(gs: &Gamestate) -> Client {
+        let mut client = Client::new();
+        let mut w = MsgWriter::new();
+        PROTOCOL_17.write_gamestate(&mut w, gs);
+        w.write_byte(EOF);
+        client
+            .parse(1, &client.huff.compress(&w.into_ops()))
+            .unwrap();
+        client
+    }
+
+    /// A frame at 1000 ms under [`table`]'s map centre, its player at `x`.
+    fn at_x(x: f32) -> Frame4 {
+        let mut ps = PlayerState::default();
+        ps.words[ps_word!("origin[0]")] = x.to_bits();
+        Frame4 {
+            server_time: Msec::from_raw(1000),
+            map_center: [10.0, -20.0, 30.0],
+            ps,
+            entities: Vec::new(),
+            clients: Vec::new(),
+        }
     }
 
     /// A demo's sequence is any word: message 2^31 deltas one back from
@@ -529,26 +495,10 @@ mod tests {
     fn a_delta_across_the_sign_bit_resolves_its_base() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
-        PROTOCOL_17.write_gamestate(&mut w, &gs);
-        w.write_byte(EOF);
-        client.parse(1, &huff.compress(&w.into_ops())).unwrap();
-        let mut ps = PlayerState::default();
-        let f = fields::PLAYER_STATE
-            .iter()
-            .find(|f| f.name == "origin[0]")
-            .unwrap();
-        ps.words[f.word()] = 336.0f32.to_bits();
-        let f1 = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps,
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
+        let mut client = client_with(&gs);
+        let f1 = at_x(336.0);
         for (n, base) in [(0x7fff_ffff, None), (0x8000_0000, Some(&f1))] {
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: base.map_or(0, |_| 1),
                 snap_flags: 4,
@@ -569,26 +519,10 @@ mod tests {
     fn a_delta_base_of_zero_or_less_reads_from_nothing() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut ps = PlayerState::default();
-        let f = fields::PLAYER_STATE
-            .iter()
-            .find(|f| f.name == "origin[0]")
-            .unwrap();
-        ps.words[f.word()] = 336.0f32.to_bits();
-        let f1 = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps,
-            entities: Vec::new(),
-            clients: Vec::new(),
-        };
+        let f1 = at_x(336.0);
         for (n, back) in [(3, 3u8), (2, 5)] {
-            let mut client = Client::new();
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
-            PROTOCOL_17.write_gamestate(&mut w, &gs);
-            w.write_byte(EOF);
-            client.parse(1, &huff.compress(&w.into_ops())).unwrap();
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut client = client_with(&gs);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: back,
                 snap_flags: 4,
@@ -610,15 +544,8 @@ mod tests {
     fn a_base_past_the_parse_rings_reach_is_illegible() {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
-        let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
-        PROTOCOL_17.write_gamestate(&mut w, &gs);
-        w.write_byte(EOF);
-        client.parse(1, &huff.compress(&w.into_ops())).unwrap();
+        let mut client = client_with(&gs);
         let f = Frame4 {
-            server_time: Msec::from_raw(1000),
-            map_center: gs.map_center,
-            ps: PlayerState::default(),
             entities: (0..960)
                 .map(|n| {
                     let mut e = EntityState::default();
@@ -626,10 +553,10 @@ mod tests {
                     e
                 })
                 .collect(),
-            clients: Vec::new(),
+            ..at_x(0.0)
         };
         let mut parse = |n: u32, back: u8| {
-            let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            let mut w = MsgWriter::new();
             let head = SnapshotHead {
                 delta_num: back,
                 snap_flags: 4,
@@ -657,7 +584,7 @@ mod tests {
         let gs = Gamestate::from_table(3, &table(), &BTreeMap::new(), 1, 77);
         let huff = Huffman::new();
         let mut client = Client::new();
-        let mut w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+        let mut w = MsgWriter::new();
         PROTOCOL_17.write_gamestate(&mut w, &gs);
         let f1 = Frame4 {
             server_time: Msec::MAX,
@@ -686,7 +613,7 @@ mod tests {
                 client.write(&parsed).unwrap(),
                 huff.decompress(&block)[..parsed.eof_at]
             );
-            w = MsgWriter::new(&crate::net::parse::UNUSED_HUFF);
+            w = MsgWriter::new();
         }
     }
 }

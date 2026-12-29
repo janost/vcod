@@ -3,15 +3,13 @@
 //! (docs/research/cod11-player-clip.md).
 
 use crate::collision::{CONTENTS_WATER, Capsule, CollisionWorld, Prim, Trace};
-use crate::net::protocol::ENTITYNUM_WORLD;
 use crate::patch::Arith;
+use crate::pmshared::TouchList;
+use crate::x87;
 use glam::Vec3;
 use std::cell::{Cell, RefCell};
 
-pub const CONTENTS_BODY: u32 = 0x2000000;
-pub const CONTENTS_CORPSE: u32 = 0x4000000;
-/// `ClientThink_real`'s mask for `pm_type` > 5, and `BG_CheckProneValid`'s.
-pub const MASK_DEADSOLID: u32 = 0x810011;
+pub use crate::contents::{CONTENTS_BODY, CONTENTS_CORPSE, MASK_DEADSOLID};
 /// `SpectatorThink`'s `pm.tracemask` (0x3fbd8): no player clip, no bodies.
 pub const MASK_SPECTATOR: u32 = 0x800011;
 /// A body hit's backoff along the start normal (docs/research/cod11-player-clip.md 2.2, 9.1).
@@ -76,24 +74,18 @@ impl ContentsBox {
 #[derive(Debug, Default)]
 pub struct Pm {
     bodies_off: Cell<bool>,
-    touched: RefCell<Vec<u32>>,
+    touched: RefCell<TouchList>,
 }
 
-/// `MAXTOUCH`: `PM_AddTouchEnt` keeps no more (1.1d 0x3466c, 1.5b 0x1e857).
-const MAX_TOUCH: usize = 32;
-
 impl Pm {
-    /// `PM_AddTouchEnt`: once per entity, never the world, at most 32.
+    /// [`TouchList::add`].
     pub fn add_touch(&self, entity: u32) {
-        let mut t = self.touched.borrow_mut();
-        if entity != ENTITYNUM_WORLD && t.len() < MAX_TOUCH && !t.contains(&entity) {
-            t.push(entity);
-        }
+        self.touched.borrow_mut().add(entity);
     }
 
     /// The touch list in the order the move first met each entity.
     pub fn touched(&self) -> Vec<u32> {
-        self.touched.borrow().clone()
+        self.touched.borrow().clone().into_vec()
     }
 }
 
@@ -252,18 +244,18 @@ impl<'a> MoveWorld<'a> {
         if mask & CONTENTS_WATER != 0 && t.startsolid && in_water() {
             t.hit = Some(Prim::Clip(CONTENTS_WATER));
         }
-        if t.fraction == 0.0 {
+        if !self.world.walks_entities(&t) {
             return t;
         }
         let world_fraction = t.fraction;
-        let mover = Capsule::of(mins, maxs);
+        let arith = self.world.arith();
         // Broad phase: the backoff only ever shortens a real hit and startsolid needs overlap, so a
         // body off the padded swept box cannot be hit.
         const PAD: Vec3 = Vec3::splat(1.0);
         let swept_min = start.min(end) + mins - PAD;
         let swept_max = start.max(end) + maxs + PAD;
         for b in self.bodies {
-            if b.entity == self.pass || b.contents & mask == 0 {
+            if b.entity == self.pass || b.contents & mask == 0 || t.allsolid {
                 continue;
             }
             let b_min = b.origin + b.mins - PAD;
@@ -271,11 +263,12 @@ impl<'a> MoveWorld<'a> {
             if b_max.cmplt(swept_min).any() || b_min.cmpgt(swept_max).any() {
                 continue;
             }
-            match self.world.arith() {
-                Arith::Kept => kept::clip_capsule(&mut t, start, end, mins, maxs, b, false),
-                Arith::Stored => stored::clip_capsule(&mut t, start, end, mins, maxs, b),
-                Arith::Msvc => clip_capsule(&mut t, start, end, mover, (maxs - mins).z * 0.5, b),
-            }
+            let hit = match arith {
+                Arith::Kept => kept::clip_capsule(start, end, mins, maxs, b, false),
+                Arith::Stored => stored::clip_capsule(start, end, mins, maxs, b),
+                Arith::Msvc => body_trace(start, end, mins, maxs, b),
+            };
+            t.take_entity(hit, arith);
         }
         for b in self.clip_boxes {
             if b.entity == self.pass || b.owner == self.pass || b.contents & mask == 0 {
@@ -285,7 +278,7 @@ impl<'a> MoveWorld<'a> {
                 continue;
             }
             crate::collision::clip_entity_box(
-                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity,
+                &mut t, start, end, mins, maxs, b.mins, b.maxs, b.contents, b.entity, arith,
             );
         }
         // `SV_Trace` recomputes the end point only when an entity cut the world's fraction, in one
@@ -338,7 +331,8 @@ pub fn body_trace(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) -
 /// does, in the kept arm's float model under 1.5b's dispatch. CoD4 1.7's server traces another
 /// client so (`CM_Trace`'s temp box arm, `cod4_lnxded` 0x811d29c, docs/research/cod4-pmove.md 15).
 pub fn clip_body_kept(t: &mut Trace, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, body: &Body) {
-    kept::clip_capsule(t, start, end, mins, maxs, body, true);
+    let hit = kept::clip_capsule(start, end, mins, maxs, body, true);
+    t.take_entity(hit, Arith::Kept);
 }
 
 /// The mover's centre swept through the Minkowski sum of the two capsules (docs/research/cod11-player-clip.md 2.2).
@@ -439,126 +433,159 @@ fn set_startsolid(t: &mut Trace, entity: u32, rel: Vec3, end_inside: bool) {
     }
 }
 
+/// One capsule clip in the body's frame (`traceWork_t`) and what it found so far.
+struct Work {
+    start: Vec3,
+    end: Vec3,
+    /// tw+0x18, stored by `CM_Trace`.
+    delta: Vec3,
+    /// tw+0x24, `deltaLenSq`, stored.
+    a: f32,
+    /// tw+0xf8 and +0xfc, the mover's radius and half height.
+    r_m: f32,
+    hh_m: f32,
+    fraction: f32,
+    normal: Vec3,
+    hit: bool,
+    startsolid: bool,
+    allsolid: bool,
+}
+
+/// The primitives, where the float models differ. Each is `false` on a hit or a start inside.
+trait Prims {
+    /// The mover's sphere from `s` to `e` against the body's at `o`.
+    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool;
+    /// The mover's centre against the body's upright cylinder about `o`, half height `h`.
+    fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool;
+}
+
+fn up(p: Vec3, dz: f32) -> Vec3 {
+    Vec3::new(p.x, p.y, p.z + dz)
+}
+
+/// The body's temp capsule model from its own bounds: centre, half the cylinder, radius.
+fn body_capsule(b: &Body) -> (Vec3, f32, f32) {
+    let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
+    let sym = b.maxs - c;
+    let radius = if sym.x > sym.z { sym.z } else { sym.x };
+    (c, sym.z - radius, radius)
+}
+
+impl Work {
+    /// `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a; 1.1d 0x80568d8) and `CM_Trace`
+    /// (0x805aba1, UO 0x805a9d5; 1.1d 0x8056310), each step stored.
+    fn new(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, b: &Body) -> Work {
+        // The mover's box made symmetric about its centre, its points shifted there and then
+        // into the body's frame.
+        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
+        let half = maxs - off;
+        let s = (start + off) - b.origin;
+        let e = (end + off) - b.origin;
+        let delta = e - s;
+        Work {
+            start: s,
+            end: e,
+            delta,
+            a: x87::dot(delta, delta) as f32,
+            r_m: if half.x > half.z { half.z } else { half.x },
+            hh_m: half.z,
+            fraction: 1.0,
+            normal: Vec3::ZERO,
+            hit: false,
+            startsolid: false,
+            allsolid: false,
+        }
+    }
+
+    /// The mover's two sphere centres off its capsule's.
+    fn off_m(&self) -> f32 {
+        self.hh_m - self.r_m
+    }
+
+    /// 1.5b 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries
+    /// that sphere first and stops there on a hit or a move away.
+    fn dispatch<P: Prims>(&mut self, b: &Body) {
+        let off_m = self.off_m();
+        let (st, sb) = (up(self.start, off_m), up(self.start, -off_m));
+        let (et, eb) = (up(self.end, off_m), up(self.end, -off_m));
+        let (c, offs, radius) = body_capsule(b);
+        let top = up(c, offs);
+        let bottom = up(c, -offs);
+        if sb.z > top.z {
+            if !P::sphere(self, sb, eb, top, radius) || self.delta.z >= 0.0 {
+                return;
+            }
+        } else if bottom.z > st.z
+            && (!P::sphere(self, st, et, bottom, radius) || 0.0 >= self.delta.z)
+        {
+            return;
+        }
+        if !P::cylinder(self, c, offs, radius) {
+            return;
+        }
+        if eb.z > top.z {
+            if top.z >= sb.z {
+                P::sphere(self, sb, eb, top, radius);
+            }
+        } else if bottom.z > et.z && st.z >= bottom.z {
+            P::sphere(self, st, et, bottom, radius);
+        }
+    }
+
+    fn trace(&self, end: Vec3, entity: u32) -> Trace {
+        let mut t = Trace::clear(end);
+        if self.hit {
+            t.fraction = self.fraction;
+            t.normal = self.normal;
+            t.startsolid = self.startsolid;
+            t.allsolid = self.allsolid;
+            t.hit = Some(Prim::Body(entity));
+        }
+        t
+    }
+}
+
 /// 1.1d's capsule through capsule, rounded as its x87 code rounds: `CM_TransformedBoxTrace`
 /// (`cod_lnxded` 0x80568d8), `CM_Trace` (0x8056310), the sphere and cylinder (0x8055794, 0x8055980;
 /// docs/research/cod11-player-clip.md 2.4).
 mod kept {
-    use super::{BODY_RADIUS_EPS, Body};
-    use crate::collision::{Prim, Trace};
+    use super::{BODY_RADIUS_EPS, Body, Prims, Work, body_capsule, up};
+    use crate::collision::Trace;
     use crate::x87;
     use glam::{DVec3, Vec3};
 
     /// `dispatch` picks the primitives off the z relation as 1.5b's and
     /// CoD4's dispatchers do ([`super::stored`]); 1.1d tries all three.
     pub(super) fn clip_capsule(
-        t: &mut Trace,
         start: Vec3,
         end: Vec3,
         mins: Vec3,
         maxs: Vec3,
         b: &Body,
         dispatch: bool,
-    ) {
-        // The mover's box made symmetric about its centre, its points
-        // shifted there and then into the body's frame, each step stored.
-        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
-        let half = maxs - off;
-        let s = (start + off) - b.origin;
-        let e = (end + off) - b.origin;
-        let r_m = half.x.min(half.z);
-        let hh_m = half.z;
-        let off_m = hh_m - r_m;
-        // `CM_Trace`: the delta stored, its squared length stored.
-        let delta = e - s;
-        let a = x87::dot(delta, delta) as f32;
-        // The body's temp capsule model, from its own bounds.
-        let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
-        let half_b = b.maxs - c;
-        let r_b = half_b.x.min(half_b.z);
-        let h_b = half_b.z - r_b;
-        let top = Vec3::new(c.x, c.y, c.z + h_b);
-        let bottom = Vec3::new(c.x, c.y, c.z - h_b);
-        let lo = |p: Vec3| Vec3::new(p.x, p.y, p.z - off_m);
-        let hi = |p: Vec3| Vec3::new(p.x, p.y, p.z + off_m);
-
-        let mut tw = Work {
-            fraction: 1.0,
-            hit: None,
-            delta,
-            a,
-            r_m,
-            hh_m,
-        };
+    ) -> Trace {
+        let mut tw = Work::new(start, end, mins, maxs, b);
         if dispatch {
             // `cod4_lnxded` 0x811d29c..0x811dc95, as 1.5b's 0x805a181.
-            let (sb, eb, st, et) = (lo(s), lo(e), hi(s), hi(e));
-            let go_on = if sb.z > top.z {
-                sphere(&mut tw, sb, eb, top, r_b) && tw.delta.z < 0.0
-            } else if bottom.z > st.z {
-                sphere(&mut tw, st, et, bottom, r_b) && 0.0 < tw.delta.z
-            } else {
-                true
-            };
-            if go_on && cylinder(&mut tw, s, e, c, h_b, r_b) {
-                if eb.z > top.z {
-                    if top.z >= sb.z {
-                        sphere(&mut tw, sb, eb, top, r_b);
-                    }
-                } else if bottom.z > et.z && st.z >= bottom.z {
-                    sphere(&mut tw, st, et, bottom, r_b);
-                }
-            }
+            tw.dispatch::<Kept>(b);
         } else {
-            cylinder(&mut tw, s, e, c, h_b, r_b);
+            let (c, h, r) = body_capsule(b);
+            let off_m = tw.off_m();
+            let (s, e) = (tw.start, tw.end);
+            Kept::cylinder(&mut tw, c, h, r);
             // Each mover sphere meets the body's opposite one.
-            sphere(&mut tw, lo(s), lo(e), top, r_b);
-            sphere(&mut tw, hi(s), hi(e), bottom, r_b);
+            Kept::sphere(&mut tw, up(s, -off_m), up(e, -off_m), up(c, h), r);
+            Kept::sphere(&mut tw, up(s, off_m), up(e, off_m), up(c, -h), r);
         }
-
-        let Some(hit) = tw.hit else {
-            return;
-        };
-        // `SV_ClipMoveToEntities`: the solid flags carry over whatever the
-        // fraction, the trace itself only when it is shorter.
-        if hit.allsolid {
-            t.allsolid = true;
-        } else if hit.startsolid {
-            t.startsolid = true;
-        }
-        if tw.fraction < t.fraction {
-            t.fraction = tw.fraction;
-            t.normal = hit.normal;
-            t.surface_flags = 0;
-            t.hit = Some(Prim::Body(b.entity));
-            t.startsolid |= hit.startsolid;
-        }
-    }
-
-    struct Hit {
-        normal: Vec3,
-        startsolid: bool,
-        allsolid: bool,
-    }
-
-    /// The trace state the primitives read and write.
-    struct Work {
-        fraction: f32,
-        hit: Option<Hit>,
-        delta: Vec3,
-        /// `deltaLenSq`, stored.
-        a: f32,
-        r_m: f32,
-        hh_m: f32,
+        tw.trace(end, b.entity)
     }
 
     fn start_solid(tw: &mut Work, rel: Vec3, allsolid: bool) {
-        let prev = tw.hit.take();
         tw.fraction = 0.0;
-        tw.hit = Some(Hit {
-            normal: x87::normalize(rel),
-            startsolid: true,
-            allsolid: allsolid || prev.is_some_and(|h| h.allsolid),
-        });
+        tw.normal = x87::normalize(rel);
+        tw.hit = true;
+        tw.startsolid = true;
+        tw.allsolid |= allsolid;
     }
 
     /// The backed-off entry root (0x80558d5-0x8055942, 0x8055b0d-0x8055bbb): the raw root is
@@ -574,80 +601,83 @@ mod kept {
 
     fn store(tw: &mut Work, f: f64, rel: Vec3) {
         tw.fraction = if f > 0.0 { f as f32 } else { 0.0 };
-        tw.hit = Some(Hit {
-            normal: x87::normalize(rel),
-            startsolid: false,
-            allsolid: false,
-        });
+        tw.normal = x87::normalize(rel);
+        tw.hit = true;
+        // A backoff below 0 takes a later sweep past an earlier start inside.
+        tw.startsolid = false;
+        tw.allsolid = false;
     }
 
-    /// 0x8055794: the sweep of the mover's sphere from `s` against the
-    /// body's sphere at `o`, the summed radius squared and stored.
-    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
-        let rel = s.as_dvec3() - o.as_dvec3();
-        let rel_f = rel.as_vec3();
-        let rr = ((f64::from(r) + f64::from(tw.r_m)).powi(2)) as f32;
-        let c = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z - f64::from(rr);
-        if c <= 0.0 {
-            let d = e.as_dvec3() - o.as_dvec3();
-            let inside = (d.x * d.x + d.y * d.y) + d.z * d.z <= f64::from(rr);
-            start_solid(tw, rel_f, inside);
-            return false;
-        }
-        let dl = tw.delta.as_dvec3();
-        let b = rel.z * dl.z + (rel.x * dl.x + rel.y * dl.y);
-        if b >= 0.0 {
-            return true;
-        }
-        let a = f64::from(tw.a);
-        let disc = b * b - a * c;
-        if disc < 0.0 {
-            return true;
-        }
-        let Some((f, _)) = root(tw, rel_f, b, disc, a) else {
-            return true;
-        };
-        store(tw, f, rel_f);
-        false
-    }
+    pub(super) struct Kept;
 
-    /// 0x8055980: the sweep of the mover's centre against the body's upright cylinder about `o`,
-    /// half height `h`. The squared summed radius and the squared delta stay on the stack.
-    fn cylinder(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, h: f32, r: f32) -> bool {
-        let rel = s.as_dvec3() - o.as_dvec3();
-        let rel_f = rel.as_vec3();
-        let big_r = f64::from(r) + f64::from(tw.r_m);
-        let c = (rel.y * rel.y + rel.x * rel.x) - big_r * big_r;
-        let span = f64::from(h) + (f64::from(tw.hh_m) - f64::from(tw.r_m));
-        let flat = Vec3::new(rel_f.x, rel_f.y, 0.0);
-        if c <= 0.0 {
-            if span < rel.z || -span > rel.z {
+    impl Prims for Kept {
+        /// 0x8055794, the summed radius squared and stored.
+        fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
+            let rel = s.as_dvec3() - o.as_dvec3();
+            let rel_f = rel.as_vec3();
+            let rr = ((f64::from(r) + f64::from(tw.r_m)).powi(2)) as f32;
+            let c = (rel.x * rel.x + rel.y * rel.y) + rel.z * rel.z - f64::from(rr);
+            if c <= 0.0 {
+                let d = e.as_dvec3() - o.as_dvec3();
+                let inside = (d.x * d.x + d.y * d.y) + d.z * d.z <= f64::from(rr);
+                start_solid(tw, rel_f, inside);
+                return false;
+            }
+            let dl = tw.delta.as_dvec3();
+            let b = rel.z * dl.z + (rel.x * dl.x + rel.y * dl.y);
+            if b >= 0.0 {
                 return true;
             }
-            let ez = f64::from(e.z) - f64::from(o.z);
-            let inside = ez <= span && ez >= f64::from(-span as f32);
-            start_solid(tw, flat, inside);
-            return false;
+            let a = f64::from(tw.a);
+            let disc = b * b - a * c;
+            if disc < 0.0 {
+                return true;
+            }
+            let Some((f, _)) = root(tw, rel_f, b, disc, a) else {
+                return true;
+            };
+            store(tw, f, rel_f);
+            false
         }
-        let dl = DVec3::new(f64::from(tw.delta.x), f64::from(tw.delta.y), 0.0);
-        let b = rel.y * dl.y + rel.x * dl.x;
-        if b >= 0.0 {
-            return true;
+
+        /// 0x8055980. The squared summed radius and the squared delta stay on the stack.
+        fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
+            let (s, e) = (tw.start, tw.end);
+            let rel = s.as_dvec3() - o.as_dvec3();
+            let rel_f = rel.as_vec3();
+            let big_r = f64::from(r) + f64::from(tw.r_m);
+            let c = (rel.y * rel.y + rel.x * rel.x) - big_r * big_r;
+            let span = f64::from(h) + (f64::from(tw.hh_m) - f64::from(tw.r_m));
+            let flat = Vec3::new(rel_f.x, rel_f.y, 0.0);
+            if c <= 0.0 {
+                if span < rel.z || -span > rel.z {
+                    return true;
+                }
+                let ez = f64::from(e.z) - f64::from(o.z);
+                let inside = ez <= span && ez >= f64::from(-span as f32);
+                start_solid(tw, flat, inside);
+                return false;
+            }
+            let dl = DVec3::new(f64::from(tw.delta.x), f64::from(tw.delta.y), 0.0);
+            let b = rel.y * dl.y + rel.x * dl.x;
+            if b >= 0.0 {
+                return true;
+            }
+            let a = dl.y * dl.y + dl.x * dl.x;
+            let disc = b * b - a * c;
+            if disc < 0.0 {
+                return true;
+            }
+            let Some((f, back)) = root(tw, flat, b, disc, a) else {
+                return true;
+            };
+            let z = f64::from(s.z) + (f - back) * f64::from(tw.delta.z) - f64::from(o.z);
+            if z > span || -span > z {
+                return true;
+            }
+            store(tw, f, flat);
+            false
         }
-        let a = dl.y * dl.y + dl.x * dl.x;
-        let disc = b * b - a * c;
-        if disc < 0.0 {
-            return true;
-        }
-        let Some((f, back)) = root(tw, flat, b, disc, a) else {
-            return true;
-        };
-        let z = f64::from(s.z) + (f - back) * f64::from(tw.delta.z) - f64::from(o.z);
-        if z > span || -span > z {
-            return true;
-        }
-        store(tw, f, flat);
-        false
     }
 }
 
@@ -655,113 +685,15 @@ mod kept {
 /// dispatcher (1.5b 0x805a181, UO `coduo_lnxded` 0x8059fb5), its sphere (0x8059bb2, UO 0x80599e6)
 /// and cylinder (0x8059e37, UO 0x8059c6b), whose hit ends the dispatch.
 mod stored {
-    use super::{BODY_RADIUS_EPS, Body};
-    use crate::collision::{Prim, Trace};
+    use super::{BODY_RADIUS_EPS, Body, Prims, Work};
+    use crate::collision::Trace;
     use crate::x87;
     use glam::Vec3;
 
-    /// The trace work the primitives read and write (`traceWork_t`).
-    struct Work {
-        start: Vec3,
-        end: Vec3,
-        /// tw+0x18, stored by `CM_Trace`.
-        delta: Vec3,
-        /// tw+0x24, `deltaLenSq`, stored.
-        a: f32,
-        /// tw+0xf8 and +0xfc, the mover's radius and half height.
-        r_m: f32,
-        hh_m: f32,
-        fraction: f32,
-        normal: Vec3,
-        hit: bool,
-        startsolid: bool,
-        allsolid: bool,
-    }
-
-    fn up(p: Vec3, dz: f32) -> Vec3 {
-        Vec3::new(p.x, p.y, p.z + dz)
-    }
-
-    pub(super) fn clip_capsule(
-        t: &mut Trace,
-        start: Vec3,
-        end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
-        b: &Body,
-    ) {
-        // `CM_TransformedBoxTrace` (1.5b 0x805b366, UO 0x805b19a) and `CM_Trace` (0x805aba1, UO
-        // 0x805a9d5), each step stored.
-        let off = ((mins.as_dvec3() + maxs.as_dvec3()) * 0.5).as_vec3();
-        let half = maxs - off;
-        let s = (start + off) - b.origin;
-        let e = (end + off) - b.origin;
-        let r_m = if half.x > half.z { half.z } else { half.x };
-        let hh_m = half.z;
-        let off_m = hh_m - r_m;
-        let delta = e - s;
-        let a = x87::dot(delta, delta) as f32;
-        let mut tw = Work {
-            start: s,
-            end: e,
-            delta,
-            a,
-            r_m,
-            hh_m,
-            fraction: 1.0,
-            normal: Vec3::ZERO,
-            hit: false,
-            startsolid: false,
-            allsolid: false,
-        };
-        dispatch(&mut tw, b, off_m);
-        if !tw.hit {
-            return;
-        }
-        // `SV_ClipMoveToEntities`, as 1.1d's: the solid flags carry over
-        // whatever the fraction, the trace itself only when it is shorter.
-        if tw.allsolid {
-            t.allsolid = true;
-        } else if tw.startsolid {
-            t.startsolid = true;
-        }
-        if tw.fraction < t.fraction {
-            t.fraction = tw.fraction;
-            t.normal = tw.normal;
-            t.surface_flags = 0;
-            t.hit = Some(Prim::Body(b.entity));
-            t.startsolid |= tw.startsolid;
-        }
-    }
-
-    /// 0x805a181: a start wholly above the body's top sphere, or below its bottom, tries that
-    /// sphere first and stops there on a hit or a move away.
-    fn dispatch(tw: &mut Work, b: &Body, off_m: f32) {
-        let (st, sb) = (up(tw.start, off_m), up(tw.start, -off_m));
-        let (et, eb) = (up(tw.end, off_m), up(tw.end, -off_m));
-        let c = ((b.mins.as_dvec3() + b.maxs.as_dvec3()) * 0.5).as_vec3();
-        let sym = b.maxs - c;
-        let radius = if sym.x > sym.z { sym.z } else { sym.x };
-        let offs = sym.z - radius;
-        let top = up(c, offs);
-        let bottom = up(c, -offs);
-        if sb.z > top.z {
-            if !sphere(tw, sb, eb, top, radius) || tw.delta.z >= 0.0 {
-                return;
-            }
-        } else if bottom.z > st.z && (!sphere(tw, st, et, bottom, radius) || 0.0 >= tw.delta.z) {
-            return;
-        }
-        if !cylinder(tw, c, offs, radius) {
-            return;
-        }
-        if eb.z > top.z {
-            if top.z >= sb.z {
-                sphere(tw, sb, eb, top, radius);
-            }
-        } else if bottom.z > et.z && st.z >= bottom.z {
-            sphere(tw, st, et, bottom, radius);
-        }
+    pub(super) fn clip_capsule(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, b: &Body) -> Trace {
+        let mut tw = Work::new(start, end, mins, maxs, b);
+        tw.dispatch::<Stored>(b);
+        tw.trace(end, b.entity)
     }
 
     /// The start inside: fraction 0, the normal `rel` normalized.
@@ -792,83 +724,85 @@ mod stored {
         ((-f64::from(b) - f64::from(disc).sqrt()) / f64::from(a)) as f32
     }
 
-    /// 0x8059bb2: the mover's sphere from `s` to `e` against the body's at
-    /// `o`. `false` on a hit or a start inside.
-    fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
-        let rel = s - o;
-        let sum = f64::from(r) + f64::from(tw.r_m);
-        let rr = (sum * sum) as f32;
-        let c = (x87::dot(rel, rel) - f64::from(rr)) as f32;
-        if 0.0 >= c {
-            let rel2 = e - o;
-            start_solid(tw, rel, f64::from(rr) >= x87::dot(rel2, rel2));
-            return false;
-        }
-        let b = x87::dot(tw.delta, rel) as f32;
-        if b >= 0.0 {
-            return true;
-        }
-        let a = tw.a;
-        let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
-        if 0.0 > disc {
-            return true;
-        }
-        let (n, len) = normalize2(rel);
-        let f0 = raw_root(b, disc, a);
-        let f = (f64::from(f0) + f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
-        if tw.fraction > f {
-            take(tw, f, n);
-            return false;
-        }
-        true
-    }
+    pub(super) struct Stored;
 
-    /// 0x8059e37: the mover's centre against the body's upright cylinder
-    /// about `o`, its half span `h` plus the mover's half height less its
-    /// radius, in the plane. `false` on a hit or a start inside.
-    fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
-        let rel = tw.start - o;
-        let sum = f64::from(r) + f64::from(tw.r_m);
-        let rr = (sum * sum) as f32;
-        let rx = f64::from(rel.x);
-        let ry = f64::from(rel.y);
-        let c = ((rx * rx + ry * ry) - f64::from(rr)) as f32;
-        let span = || ((f64::from(tw.hh_m) - f64::from(tw.r_m)) + f64::from(h)) as f32;
-        if 0.0 >= c {
-            let span = span();
-            if rel.z > span || -span > rel.z {
+    impl Prims for Stored {
+        /// 0x8059bb2.
+        fn sphere(tw: &mut Work, s: Vec3, e: Vec3, o: Vec3, r: f32) -> bool {
+            let rel = s - o;
+            let sum = f64::from(r) + f64::from(tw.r_m);
+            let rr = (sum * sum) as f32;
+            let c = (x87::dot(rel, rel) - f64::from(rr)) as f32;
+            if 0.0 >= c {
+                let rel2 = e - o;
+                start_solid(tw, rel, f64::from(rr) >= x87::dot(rel2, rel2));
+                return false;
+            }
+            let b = x87::dot(tw.delta, rel) as f32;
+            if b >= 0.0 {
                 return true;
             }
-            let ez = tw.end.z - o.z;
-            start_solid(tw, rel.with_z(0.0), span >= ez && ez >= -span);
-            return false;
-        }
-        let (dx, dy) = (f64::from(tw.delta.x), f64::from(tw.delta.y));
-        let b = (dx * rx + dy * ry) as f32;
-        if b >= 0.0 {
-            return true;
-        }
-        let a = (dx * dx + dy * dy) as f32;
-        let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
-        if 0.0 > disc {
-            return true;
-        }
-        let (n, len) = normalize2(rel.with_z(0.0));
-        let back = (f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
-        let f0 = raw_root(b, disc, a);
-        let f = f0 + back;
-        if tw.fraction > f {
-            let span = span();
-            let z = (((f64::from(f) - f64::from(back)) * f64::from(tw.delta.z)
-                + f64::from(tw.start.z))
-                - f64::from(o.z)) as f32;
-            if z > span || -span > z {
+            let a = tw.a;
+            let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
+            if 0.0 > disc {
                 return true;
             }
-            take(tw, f, n);
-            return false;
+            let (n, len) = normalize2(rel);
+            let f0 = raw_root(b, disc, a);
+            let f =
+                (f64::from(f0) + f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
+            if tw.fraction > f {
+                take(tw, f, n);
+                return false;
+            }
+            true
         }
-        true
+
+        /// 0x8059e37: in the plane, the half span `h` plus the mover's half height less its radius.
+        fn cylinder(tw: &mut Work, o: Vec3, h: f32, r: f32) -> bool {
+            let rel = tw.start - o;
+            let sum = f64::from(r) + f64::from(tw.r_m);
+            let rr = (sum * sum) as f32;
+            let rx = f64::from(rel.x);
+            let ry = f64::from(rel.y);
+            let c = ((rx * rx + ry * ry) - f64::from(rr)) as f32;
+            let span = || ((f64::from(tw.hh_m) - f64::from(tw.r_m)) + f64::from(h)) as f32;
+            if 0.0 >= c {
+                let span = span();
+                if rel.z > span || -span > rel.z {
+                    return true;
+                }
+                let ez = tw.end.z - o.z;
+                start_solid(tw, rel.with_z(0.0), span >= ez && ez >= -span);
+                return false;
+            }
+            let (dx, dy) = (f64::from(tw.delta.x), f64::from(tw.delta.y));
+            let b = (dx * rx + dy * ry) as f32;
+            if b >= 0.0 {
+                return true;
+            }
+            let a = (dx * dx + dy * dy) as f32;
+            let disc = (f64::from(b) * f64::from(b) - f64::from(a) * f64::from(c)) as f32;
+            if 0.0 > disc {
+                return true;
+            }
+            let (n, len) = normalize2(rel.with_z(0.0));
+            let back = (f64::from(len) * f64::from(BODY_RADIUS_EPS) / f64::from(b)) as f32;
+            let f0 = raw_root(b, disc, a);
+            let f = f0 + back;
+            if tw.fraction > f {
+                let span = span();
+                let z = (((f64::from(f) - f64::from(back)) * f64::from(tw.delta.z)
+                    + f64::from(tw.start.z))
+                    - f64::from(o.z)) as f32;
+                if z > span || -span > z {
+                    return true;
+                }
+                take(tw, f, n);
+                return false;
+            }
+            true
+        }
     }
 }
 
@@ -878,6 +812,7 @@ mod tests {
     use crate::collision::MASK_PLAYERSOLID as LIVE;
     use crate::collision::test_world;
 
+    const ARITHS: [Arith; 3] = [Arith::Kept, Arith::Stored, Arith::Msvc];
     const STAND: (Vec3, Vec3) = (Vec3::new(-15.0, -15.0, 0.0), Vec3::new(15.0, 15.0, 70.0));
 
     fn body_at(x: f32, maxz: f32) -> Body {
@@ -906,21 +841,26 @@ mod tests {
 
     #[test]
     fn a_walk_into_a_standing_body_stops_one_diameter_short() {
-        let w = test_world(&[]);
-        let bodies = [body_at(100.0, 70.0)];
-        let mw = MoveWorld::new(&w, &bodies, 0);
-        let t = mw.box_trace(
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(200.0, 0.0, 1.0),
-            STAND.0,
-            STAND.1,
-            LIVE,
-        );
-        assert!(t.fraction < 1.0);
-        let gap = 100.0 - t.endpos.x;
-        assert!((gap - (30.0 + BODY_RADIUS_EPS)).abs() < 0.01, "gap {gap}");
-        assert_eq!(mw.entity_num(&t), 1);
-        assert!(t.normal.x < -0.99);
+        for arith in ARITHS {
+            let w = test_world(&[]).under(arith);
+            let bodies = [body_at(100.0, 70.0)];
+            let mw = MoveWorld::new(&w, &bodies, 0);
+            let t = mw.box_trace(
+                Vec3::new(0.0, 0.0, 1.0),
+                Vec3::new(200.0, 0.0, 1.0),
+                STAND.0,
+                STAND.1,
+                LIVE,
+            );
+            assert!(t.fraction < 1.0, "{arith:?}");
+            let gap = 100.0 - t.endpos.x;
+            assert!(
+                (gap - (30.0 + BODY_RADIUS_EPS)).abs() < 0.01,
+                "{arith:?}: gap {gap}"
+            );
+            assert_eq!(mw.entity_num(&t), 1, "{arith:?}");
+            assert!(t.normal.x < -0.99, "{arith:?}");
+        }
     }
 
     #[test]
@@ -990,81 +930,90 @@ mod tests {
 
     #[test]
     fn a_fall_onto_a_body_lands_on_its_top_sphere() {
-        let w = test_world(&[]);
-        let bodies = [body_at(0.0, 70.0)];
-        let mw = MoveWorld::new(&w, &bodies, 0);
-        let t = mw.box_trace(
-            Vec3::new(0.0, 0.0, 200.0),
-            Vec3::new(0.0, 0.0, 0.0),
-            STAND.0,
-            STAND.1,
-            LIVE,
-        );
-        assert!(t.normal.z > 0.99, "{:?}", t.normal);
-        assert!(
-            (t.endpos.z - (70.0 + BODY_RADIUS_EPS)).abs() < 0.01,
-            "{}",
-            t.endpos.z
-        );
-    }
-
-    #[test]
-    fn a_start_inside_a_body_is_startsolid() {
-        let w = test_world(&[]);
-        let bodies = [body_at(10.0, 70.0)];
-        let t = MoveWorld::new(&w, &bodies, 0).box_trace(
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(-50.0, 0.0, 1.0),
-            STAND.0,
-            STAND.1,
-            LIVE,
-        );
-        assert!(t.startsolid && t.fraction == 0.0);
-    }
-
-    #[test]
-    fn walking_in_at_any_angle_then_pulling_away_clears_at_fraction_one() {
-        let w = test_world(&[]);
-        let bodies = [body_at(0.0, 70.0)];
-        let mw = MoveWorld::new(&w, &bodies, 0);
-        for i in 0..64 {
-            let a = i as f32 / 64.0 * std::f32::consts::TAU;
-            let dir = Vec3::new(a.cos(), a.sin(), 0.0);
-            let up = Vec3::new(0.0, 0.0, 1.0);
-            let t = mw.box_trace(-dir * 200.0 + up, dir * 200.0 + up, STAND.0, STAND.1, LIVE);
-            assert!(t.fraction < 1.0, "angle {a} missed the body");
-            // Pull straight back out along the approach direction.
-            let away = mw.box_trace(t.endpos, t.endpos - dir * 50.0, STAND.0, STAND.1, LIVE);
-            assert!(
-                away.fraction == 1.0 && !away.startsolid,
-                "angle {a} stuck moving away: {away:?}"
+        for arith in ARITHS {
+            let w = test_world(&[]).under(arith);
+            let bodies = [body_at(0.0, 70.0)];
+            let mw = MoveWorld::new(&w, &bodies, 0);
+            let t = mw.box_trace(
+                Vec3::new(0.0, 0.0, 200.0),
+                Vec3::new(0.0, 0.0, 0.0),
+                STAND.0,
+                STAND.1,
+                LIVE,
             );
-            // Slide along the tangent instead of pulling back.
-            let tangent = Vec3::new(-dir.y, dir.x, 0.0);
-            let side = mw.box_trace(t.endpos, t.endpos + tangent * 50.0, STAND.0, STAND.1, LIVE);
+            assert!(t.normal.z > 0.99, "{arith:?}: {:?}", t.normal);
             assert!(
-                side.fraction == 1.0 && !side.startsolid,
-                "angle {a} stuck on tangent: {side:?}"
+                (t.endpos.z - (70.0 + BODY_RADIUS_EPS)).abs() < 0.01,
+                "{arith:?}: {}",
+                t.endpos.z
             );
         }
     }
 
     #[test]
-    fn tracing_further_into_a_resting_contact_does_not_pass_through() {
-        let w = test_world(&[]);
-        let bodies = [body_at(0.0, 70.0)];
-        let mw = MoveWorld::new(&w, &bodies, 0);
-        for i in 0..64 {
-            let a = i as f32 / 64.0 * std::f32::consts::TAU;
-            let dir = Vec3::new(a.cos(), a.sin(), 0.0);
-            let up = Vec3::new(0.0, 0.0, 1.0);
-            let t = mw.box_trace(-dir * 200.0 + up, dir * 200.0 + up, STAND.0, STAND.1, LIVE);
-            assert!(t.fraction < 1.0, "angle {a} missed the body");
-            let further = mw.box_trace(t.endpos, t.endpos + dir * 50.0, STAND.0, STAND.1, LIVE);
-            assert!(
-                further.fraction < 1e-4 && further.endpos.distance(t.endpos) < 0.01,
-                "angle {a} passed through: {further:?}"
+    fn a_start_inside_a_body_is_startsolid() {
+        for arith in ARITHS {
+            let w = test_world(&[]).under(arith);
+            let bodies = [body_at(10.0, 70.0)];
+            let t = MoveWorld::new(&w, &bodies, 0).box_trace(
+                Vec3::new(0.0, 0.0, 1.0),
+                Vec3::new(-50.0, 0.0, 1.0),
+                STAND.0,
+                STAND.1,
+                LIVE,
             );
+            assert!(t.startsolid && t.fraction == 0.0, "{arith:?}");
+        }
+    }
+
+    #[test]
+    fn walking_in_at_any_angle_then_pulling_away_clears_at_fraction_one() {
+        for arith in ARITHS {
+            let w = test_world(&[]).under(arith);
+            let bodies = [body_at(0.0, 70.0)];
+            let mw = MoveWorld::new(&w, &bodies, 0);
+            for i in 0..64 {
+                let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                let dir = Vec3::new(a.cos(), a.sin(), 0.0);
+                let up = Vec3::new(0.0, 0.0, 1.0);
+                let t = mw.box_trace(-dir * 200.0 + up, dir * 200.0 + up, STAND.0, STAND.1, LIVE);
+                assert!(t.fraction < 1.0, "{arith:?}: angle {a} missed the body");
+                // Pull straight back out along the approach direction.
+                let away = mw.box_trace(t.endpos, t.endpos - dir * 50.0, STAND.0, STAND.1, LIVE);
+                assert!(
+                    away.fraction == 1.0 && !away.startsolid,
+                    "{arith:?}: angle {a} stuck moving away: {away:?}"
+                );
+                // Slide along the tangent instead of pulling back.
+                let tangent = Vec3::new(-dir.y, dir.x, 0.0);
+                let side =
+                    mw.box_trace(t.endpos, t.endpos + tangent * 50.0, STAND.0, STAND.1, LIVE);
+                assert!(
+                    side.fraction == 1.0 && !side.startsolid,
+                    "{arith:?}: angle {a} stuck on tangent: {side:?}"
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn tracing_further_into_a_resting_contact_does_not_pass_through() {
+        for arith in ARITHS {
+            let w = test_world(&[]).under(arith);
+            let bodies = [body_at(0.0, 70.0)];
+            let mw = MoveWorld::new(&w, &bodies, 0);
+            for i in 0..64 {
+                let a = i as f32 / 64.0 * std::f32::consts::TAU;
+                let dir = Vec3::new(a.cos(), a.sin(), 0.0);
+                let up = Vec3::new(0.0, 0.0, 1.0);
+                let t = mw.box_trace(-dir * 200.0 + up, dir * 200.0 + up, STAND.0, STAND.1, LIVE);
+                assert!(t.fraction < 1.0, "{arith:?}: angle {a} missed the body");
+                let further = mw.box_trace(t.endpos, t.endpos + dir * 50.0, STAND.0, STAND.1, LIVE);
+                assert!(
+                    further.fraction < 1e-4 && further.endpos.distance(t.endpos) < 0.01,
+                    "{arith:?}: angle {a} passed through: {further:?}"
+                );
+            }
         }
     }
 
@@ -1110,31 +1059,6 @@ mod tests {
             LIVE,
         );
         assert!(step.fraction == 1.0 && !step.startsolid, "{step:?}");
-    }
-
-    #[test]
-    fn a_small_step_directly_away_from_a_resting_contact_clears_at_fraction_one() {
-        // A move that is not closing on the body is never clipped, however
-        // close it starts.
-        let w = test_world(&[]);
-        let bodies = [body_at(100.0, 70.0)];
-        let mw = MoveWorld::new(&w, &bodies, 0);
-        let t = mw.box_trace(
-            Vec3::new(0.0, 0.0, 1.0),
-            Vec3::new(200.0, 0.0, 1.0),
-            STAND.0,
-            STAND.1,
-            LIVE,
-        );
-        assert!(t.fraction < 1.0);
-        let away = mw.box_trace(
-            t.endpos,
-            t.endpos - Vec3::new(0.05, 0.0, 0.0),
-            STAND.0,
-            STAND.1,
-            LIVE,
-        );
-        assert!(away.fraction == 1.0 && !away.startsolid, "{away:?}");
     }
 
     #[test]

@@ -759,7 +759,7 @@ fn auto_trigger(host: &mut GameHost, cx: &mut Cx, id: EntId) {
     }
     let angle = d.angle;
     let mut a = host.vec_field(cx, id, "angles");
-    a.y = (f64::from(a.y) + f64::from(angle)) as f32;
+    a.y += angle;
     set_field(host, cx, id, "angles", Value::Vector(a.to_array()));
     if let Some(d) = door_mut(host, id) {
         d.think = Some(Think::ReturnToPos1Rotate);

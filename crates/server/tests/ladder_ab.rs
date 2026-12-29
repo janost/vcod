@@ -4,13 +4,14 @@
 //! at every snapshot. Older captures log no `vLadderVec`: a rebased run on the
 //! rungs takes the normal the probe faced, square into them.
 
+use crate::common;
+use common::ladder::{Line, Snap, parse_fixture};
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::collision::CollisionWorld;
 use vcod_common::movetrace::MoveWorld;
-use vcod_common::net::msg::{NULL_USERCMD, UserCmd};
+use vcod_common::net::msg::UserCmd;
 use vcod_common::net::protocol::ENTITYNUM_NONE;
-use vcod_common::patch::Arith;
 use vcod_common::pmove::cmd;
 use vcod_common::pmove::{MoveRules, PlayerState, pmove};
 use vcod_common::tracetape::Tape;
@@ -32,80 +33,6 @@ const FIXTURES: &[(&str, f32, MoveRules)] = &[
     ("mp_ship-dm-ladder-1.5.txt", 90.0, MoveRules::V1_5),
     ("mp_ship-dm-ladder-uo.txt", 90.0, MoveRules::Uo),
 ];
-
-#[derive(Clone, Debug)]
-struct Snap {
-    ct: i32,
-    origin: Vec3,
-    velocity: Vec3,
-    ground: u32,
-    pm_flags: i32,
-    da: [i32; 3],
-    weapon: u8,
-    /// `vLadderVec`, in the captures that log it.
-    lv: Option<Vec3>,
-}
-
-enum Line {
-    Phase(String),
-    Cmd(UserCmd),
-    Snap(Snap),
-}
-
-fn parse_vec3(s: &str) -> Vec3 {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().expect("a float")).collect();
-    Vec3::new(v[0], v[1], v[2])
-}
-
-fn parse_fixture(text: &str) -> Vec<Line> {
-    let mut lines = Vec::new();
-    for line in text.lines() {
-        if let Some(p) = line
-            .strip_prefix("[phase ")
-            .and_then(|p| p.strip_suffix(']'))
-        {
-            lines.push(Line::Phase(p.to_string()));
-            continue;
-        }
-        let Some((kind, rest)) = line.split_once(' ') else {
-            continue;
-        };
-        let kv: BTreeMap<&str, &str> = rest
-            .split_whitespace()
-            .filter_map(|kv| kv.split_once('='))
-            .collect();
-        let int = |k: &str| -> i32 { kv[k].parse().unwrap_or_else(|_| panic!("{k} in {line}")) };
-        let ints = |k: &str| -> [i32; 3] {
-            let v: Vec<i32> = kv[k].split(',').map(|x| x.parse().unwrap()).collect();
-            [v[0], v[1], v[2]]
-        };
-        match kind {
-            "!cmd" => lines.push(Line::Cmd(UserCmd {
-                server_time: int("st"),
-                buttons: int("buttons") as u8,
-                wbuttons: int("wbuttons") as u8,
-                weapon: int("weapon") as u8,
-                angles: ints("angles"),
-                forward: int("forward") as i8,
-                right: int("right") as i8,
-                up: int("up") as i8,
-                ..NULL_USERCMD
-            })),
-            "!snap" => lines.push(Line::Snap(Snap {
-                ct: int("ct"),
-                origin: parse_vec3(kv["origin"]),
-                velocity: parse_vec3(kv["vel"]),
-                ground: int("ground") as u32,
-                pm_flags: int("pm_flags"),
-                da: ints("da"),
-                weapon: int("weapon") as u8,
-                lv: kv.get("lv").map(|v| parse_vec3(v)),
-            })),
-            _ => {}
-        }
-    }
-    lines
-}
 
 /// The server's `replay_moves` clocking for one cmd.
 fn run_cmd(
@@ -281,14 +208,10 @@ fn size(d: Delta) -> f32 {
     d.dz.abs().max(d.dxy)
 }
 
-fn load() -> Option<(CollisionWorld, vcod_server::weapons::WeaponTable)> {
+fn load() -> Option<([CollisionWorld; 2], vcod_server::weapons::WeaponTable)> {
     let fs = vcod_common::testing::game_fs()?;
-    let bsp_path = fs.resolve_map("mp_ship").expect("map in the mounted paks");
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs)).collision;
-    world.unlink_script_brushes(&bsp.entities, "dm");
     Some((
-        world,
+        common::both_builds(&fs, "mp_ship", "dm"),
         vcod_server::weapons::WeaponTable::load(&fs, &vcod_server::defs::V1),
     ))
 }
@@ -304,7 +227,7 @@ fn fixture(name: &str) -> Vec<Line> {
 
 #[test]
 fn the_ladder_mover_climbs_where_retail_does() {
-    let Some((world, weapons)) = load() else {
+    let Some((worlds, weapons)) = load() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
@@ -327,16 +250,10 @@ fn the_ladder_mover_climbs_where_retail_does() {
             _ => &weapons,
         };
         println!("{name}");
-        // 1.5b's and UO's servers store their floats (docs/dev/traps.md,
-        // "Movement and collision").
-        world.set_arith(if rules.v15() {
-            Arith::Stored
-        } else {
-            Arith::Kept
-        });
+        let world = &worlds[usize::from(rules.v15())];
         check(
             name,
-            &replay(&fixture(name), *yaw, *rules, &world, weapons.defs()),
+            &replay(&fixture(name), *yaw, *rules, world, weapons.defs()),
         );
     }
 }
@@ -406,7 +323,7 @@ fn retail_climbs_at_the_level_and_clamped_rates() {
 /// without the ladder flag for a few snapshots, where 1.1d grabs at once (cod15-movement.md 2).
 #[test]
 fn a_15_grab_waits_for_the_trace_along_the_normal() {
-    let Some((world, weapons)) = load() else {
+    let Some((worlds, weapons)) = load() else {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
@@ -430,13 +347,9 @@ fn a_15_grab_waits_for_the_trace_along_the_normal() {
             },
             _ => &weapons,
         };
-        world.set_arith(if rules.v15() {
-            Arith::Stored
-        } else {
-            Arith::Kept
-        });
+        let world = &worlds[usize::from(rules.v15())];
         let lines = fixture(name);
-        let rows = replay(&lines, 240.0, rules, &world, weapons.defs());
+        let rows = replay(&lines, 240.0, rules, world, weapons.defs());
         // The snapshots past the turn, when the walk starts.
         let walk: Vec<&Row> = rows
             .iter()
@@ -489,8 +402,7 @@ fn the_taped_ladder_climbs_without_the_paks() {
     let lines = fixture(name);
     if tapes::recording() {
         let fs = vcod_common::testing::game_fs_11().expect("RECORD_TAPES needs COD_DIR at 1.1");
-        let (world, weapons) = load().unwrap();
-        world.set_arith(Arith::Kept);
+        let ([world, _], weapons) = load().unwrap();
         let tape = Tape::record();
         let rows = replay_taped(&lines, yaw, rules, &world, Some(&tape), weapons.defs());
         let mut header = vec![
@@ -512,7 +424,6 @@ fn the_taped_ladder_climbs_without_the_paks() {
     }
     let weapons = tapes::read_weapons(TAPED_WEAPONS);
     let world = vcod_common::collision::test_world(&[]);
-    world.set_arith(Arith::Kept);
     let text = std::fs::read_to_string(tapes::tape_path(name)).unwrap();
     let tape = Tape::replay(&text);
     let rows = replay_taped(&lines, yaw, rules, &world, Some(&tape), &weapons);

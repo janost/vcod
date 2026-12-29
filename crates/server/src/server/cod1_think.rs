@@ -49,6 +49,9 @@ impl Cod1Module {
         eng: &mut Lend<'_>,
     ) -> (Vec<MoveSummary>, Vec<usize>) {
         let mut tick = self.think_tables(eng);
+        if let Some(rt) = self.script.as_mut() {
+            mirror_roster(eng.clients, rt);
+        }
         let mut stamp_packet: Option<u64> = None;
         while let Some((packet, is_cmd, slot)) = self.next_item(eng) {
             // `SV_PacketEvent` bumps the skeleton stamp ahead of each packet (`cod_lnxded`
@@ -111,7 +114,11 @@ impl Cod1Module {
             })
             .collect();
         let teams_now: Vec<i32> = (0..max_clients)
-            .map(|slot| self.script.as_mut().map_or(0, |rt| rt.client_team(slot)))
+            .map(|slot| {
+                self.script
+                    .as_mut()
+                    .map_or(0, |rt| rt.client_team(slot).wire())
+            })
             .collect();
         let use_held: Vec<bool> = (0..max_clients)
             .map(|slot| {
@@ -536,7 +543,8 @@ impl Cod1Module {
             }
             let shift = glam::Vec3::from(origin) - glam::Vec3::from(t.origin);
             let eye = (glam::Vec3::from(t.eye) + shift).to_array();
-            mirror_roster(eng.clients, rt);
+            // A cmd moves nobody's roster row but its own slot's: a spectator's follow target.
+            mirror_roster_slot(eng.clients, rt, t.slot);
             rt.touch_triggers_at(t.slot, now_ms, origin);
             // `ps.origin` back into `r.currentOrigin` past the touch (0x405c7),
             // ahead of the use key's `Cmd_Activate_f`.

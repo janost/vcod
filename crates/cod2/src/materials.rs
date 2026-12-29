@@ -208,6 +208,8 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
             m.probe = set
                 .and_then(|s| s.get(TechniqueType::LightprobeNoFog))
                 .and_then(|t| probe_of(&file, t));
+        }
+        if matches!(model_light, ModelLight::Probe | ModelLight::Ambient) {
             m.smodel = set
                 .and_then(|s| s.get(TechniqueType::LightprobeSmodelCachedNoFog))
                 .and_then(|t| smodel_of(&file, t));
@@ -283,7 +285,6 @@ pub fn fallback_use(set: &str) -> FallbackUse {
         "clear_alpha_stencil" => Unused("the point light pass's colourless clear"),
         "stencil_plane" => Unused("R_AddCmdSetStencilPlanes, which nothing calls"),
         "grain_overlay" => Unused("overlay_grain, named by nothing in MP"),
-        "distortion" => Unused("no stock MP map, weapon or impact effect loads one"),
         "water" => Elsewhere("water_l_sun without a water def; vcod's cod2_water draws the rest"),
         _ => Visible("not ported"),
     }
@@ -363,6 +364,8 @@ enum Family {
     Sky,
     /// `water_l_sun*`: the renderer's water pipeline (9.12).
     Water,
+    /// `distortion*`: the colour map bends the scene behind it (9.11).
+    Distortion,
     /// Anything else: the colour map only.
     Fallback,
 }
@@ -387,6 +390,8 @@ fn family(technique: &str) -> Family {
         Family::Sky
     } else if technique.starts_with("water_l_sun") {
         Family::Water
+    } else if technique.starts_with("distortion") {
+        Family::Distortion
     } else if VERTEX.iter().any(|p| technique.starts_with(p)) {
         Family::Vertex
     } else {
@@ -457,6 +462,15 @@ pub fn compile(
             // mul.hlsl folds the vertex alpha into the colour; the blend
             // (Zero, SrcColor) then multiplies (cod2-materials.md 9)
             m.vertex_multiply = pass.technique.starts_with("vertcol_mul") && st.blend.is_some();
+            if m.vertex_multiply && pass.fogs {
+                let mut fog = m.stages[0].clone();
+                fog.blend = Some((BlendFactor::One, BlendFactor::One));
+                m.stages.push(fog);
+            }
+            if f == Family::Distortion {
+                let scale = file.constant("distortionScale");
+                m.distortion = Some(scale.map_or([0.0; 2], |c| [c.literal[0], c.literal[1]]));
+            }
             // z_feather.hlsl scales the depth gap by featherParms.x (9.5)
             if pass.technique.starts_with("zfeather") {
                 m.feather = Some(file.constant("featherParms").map_or(0.0, |c| c.literal[0]));
@@ -502,11 +516,11 @@ pub fn probe_of(file: &MaterialFile, technique: &str) -> Option<ProbeLit> {
     switches(file, technique.strip_prefix("lprobe")?)
 }
 
-/// A static model's `lprobe_smc*` technique's switches, as [`probe_of`]
-/// reads an entity's; `None` for any other cached technique (the ambient
-/// sets' `lprobe_smc_amb*`).
+/// A static model's `lprobe_smc*` or `lprobe_smc_amb*` technique's switches,
+/// as [`probe_of`] reads an entity's.
 pub fn smodel_of(file: &MaterialFile, technique: &str) -> Option<ProbeLit> {
-    let lit = switches(file, technique.strip_prefix("lprobe_smc")?)?;
+    let rest = technique.strip_prefix("lprobe_smc")?;
+    let lit = switches(file, rest.strip_prefix("_amb").unwrap_or(rest))?;
     (!lit.flag && !lit.scroll).then_some(lit)
 }
 
@@ -596,10 +610,7 @@ fn base_material(file: &MaterialFile, bits: StateBits) -> Material {
         surface: SurfaceBits {
             sky: sf & 0x4 != 0 || file.game_flags & 0x8 != 0,
             nodraw: sf & 0x80 != 0,
-            trans: false,
             water: file.contents & 0x20 != 0,
-            nonsolid: sf & 0x4000 != 0,
-            nolightmap: sf & 0x400 != 0,
             nodlight: sf & 0x20000 != 0,
         },
         nofog: bits[0] & FOG_BIT == 0,
@@ -630,6 +641,7 @@ fn textures_of(file: &MaterialFile) -> Vec<TextureBinding> {
             Some(TextureBinding {
                 semantic: semantic_of(t)?,
                 image: ImageRef::Path(image_path(t.image_name()?)),
+                filter: Default::default(),
             })
         })
         .collect()
@@ -722,8 +734,8 @@ pub fn state_of(bits: StateBits, name: &str, warn: &mut BTreeSet<String>) -> Pas
         _ => (DepthFunc::LessEqual, true),
     };
     let depth_bias = match w1 & 0x30 {
-        0x10 => Some(PolygonOffset::Single),
-        0x20 | 0x30 => Some(PolygonOffset::Double),
+        0x10 => Some(PolygonOffset::Range),
+        0x20 | 0x30 => Some(PolygonOffset::RangeDouble),
         _ => None,
     };
     PassState {
@@ -758,9 +770,9 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
     }
     Stage {
         bundles,
-        blend: st.blend.clone(),
+        blend: st.blend,
         depth_write: Some(st.depth_write),
-        alpha_func: st.alpha_func.clone(),
+        alpha_func: st.alpha_func,
         depth_func: st.depth_func,
         rgb_gen: RgbGen::Identity,
         alpha_gen: AlphaGen::Identity,
@@ -768,14 +780,14 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
 }
 
 /// CoD1 sort values in the order `R_RenderScene` draws (cod2-materials.md 4.1): the sky list, the
-/// lit one, then the emissive one, each by `sortKey`. Unblended draws are opaque; emissive decals
-/// (keys up to 16) end at `SORT_DECAL`, emissive effects start at 15.
+/// lit one, then the emissive one, each by `sortKey`. The unblended base (key 3) is opaque; emissive
+/// decals (keys up to 16) end at `SORT_DECAL`, emissive effects start at 15.
 pub fn sort_of(sort_key: u8, blended: bool, ty: TechniqueType) -> f32 {
     use TechniqueType as T;
     let k = f32::from(sort_key);
     let step = k.min(40.0) * 0.005;
     match ty {
-        _ if !blended => SORT_OPAQUE,
+        _ if !blended && (sort_key <= 4 || ty == T::Sky) => SORT_OPAQUE,
         T::Sky => SORT_OPAQUE + 0.1 + step,
         T::LightmapNoFog | T::LightprobeNoFog => SORT_OPAQUE + 0.4 + step,
         _ if sort_key <= 16 => SORT_DECAL - (16.0 - k) * 0.01,
@@ -805,6 +817,7 @@ fn finish(
         m.textures.push(TextureBinding {
             semantic: TexSemantic::Lightmap,
             image: ImageRef::Lightmap,
+            filter: Default::default(),
         });
     }
     m.sort_tie = Some(SortTie::TechniqueSet(file.technique_set.clone()));
@@ -953,7 +966,8 @@ mod tests {
         assert_eq!(probe_of(&f, "lmap"), None);
         let p = smodel_of(&f, "lprobe_smc_a_s").unwrap();
         assert!(p.alpha && p.specular && !p.detail);
-        assert_eq!(smodel_of(&f, "lprobe_smc_amb"), None);
+        let p = smodel_of(&f, "lprobe_smc_amb_a").unwrap();
+        assert!(p.alpha && !p.specular);
         assert_eq!(smodel_of(&f, "lprobe_smc_s_scroll"), None);
     }
 
@@ -994,7 +1008,7 @@ mod tests {
         );
         assert_eq!(st.alpha_func, Some(AlphaFunc::Gt0));
         assert_eq!(st.depth_write, Some(false));
-        assert_eq!(m.depth_bias, Some(PolygonOffset::Single));
+        assert_eq!(m.depth_bias, Some(PolygonOffset::Range));
         assert!(m.sort > SORT_OPAQUE && m.sort <= SORT_DECAL);
     }
 
@@ -1039,6 +1053,10 @@ mod tests {
         assert_eq!(
             m.stages[0].blend,
             Some((BlendFactor::Zero, BlendFactor::SrcColor))
+        );
+        assert_eq!(
+            m.stages[1].blend,
+            Some((BlendFactor::One, BlendFactor::One))
         );
         let f = file([0x0812_9965, 0x14], 8, Vec::new());
         let (m, _) = compile(&f, Some(&lit("lmap_a", f.state_bits)), &mut w);
@@ -1193,6 +1211,8 @@ mod tests {
         assert!(SORT_OPAQUE < sort_of(5, true, T::Sky));
         assert!(sort_of(7, true, T::Sky) < sort_of(8, true, lit));
         assert!(sort_of(8, true, lit) < sort_of(27, true, lit));
+        // alpha tested debris goes over the blended dirt of a lower key
+        assert!(sort_of(8, true, lit) < sort_of(10, false, lit));
         // a stain goes over the lit decals of a higher key
         assert!(sort_of(27, true, lit) < sort_of(8, true, emissive));
         assert!(sort_of(8, true, emissive) < sort_of(16, true, emissive));

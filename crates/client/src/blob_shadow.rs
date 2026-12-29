@@ -4,14 +4,12 @@
 //! docs/research/cod11-events-and-fx.md, section 9.7.
 
 use glam::Vec3;
-use vcod_common::collision::CollisionWorld;
+use vcod_common::collision::{CollisionWorld, MASK_PLAYERSOLID};
 
 use crate::marks::MarkRequest;
 
 /// `CG_RegisterGraphics` (0x30020da0) registers it by this name.
 pub const SHADOW_SHADER: &str = "markShadow";
-/// The trace's mask (0x3002765f).
-const SHADOW_MASK: u32 = 0x2810011;
 /// How far below the origin the trace looks (0x300695a0).
 const SHADOW_DEPTH: f32 = 64.0;
 const SHADOW_RADIUS: f32 = 16.0;
@@ -20,7 +18,7 @@ const SHADOW_RADIUS: f32 = 16.0;
 /// 250 units from `viewer` or closer or over 1024. The trace is `CM_BoxTrace` on model 0
 /// (0x3002768f), so a blob falls through a door, a mover or a vehicle.
 pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Option<MarkRequest> {
-    let tr = world.world_point_trace(origin, origin - Vec3::Z * SHADOW_DEPTH, SHADOW_MASK);
+    let tr = world.world_point_trace(origin, origin - Vec3::Z * SHADOW_DEPTH, MASK_PLAYERSOLID);
     if tr.fraction == 1.0 || tr.fraction == 0.0 {
         return None;
     }
@@ -33,7 +31,7 @@ pub fn player_shadow(world: &CollisionWorld, viewer: Vec3, origin: Vec3) -> Opti
         rgba: [grey, grey, grey, 1.0],
         alpha_fade: false,
         radius: SHADOW_RADIUS,
-        life_ms: -1,
+        life_ms: Some(-1),
     })
 }
 
@@ -78,7 +76,7 @@ mod tests {
         );
         let viewer = Vec3::new(512.0, 0.0, 48.0);
         // the full trace meets the roof; the shadow's does not
-        let roof = world.point_trace(Vec3::Z * 56.0, Vec3::Z * -8.0, SHADOW_MASK, false);
+        let roof = world.point_trace(Vec3::Z * 56.0, Vec3::Z * -8.0, MASK_PLAYERSOLID, false);
         assert!((roof.endpos.z - 48.0).abs() < 0.2, "{:?}", roof.endpos);
         let on_roof = player_shadow(&world, viewer, Vec3::Z * 49.0);
         let blob = on_roof.expect("the floor is 48 under the roof");
@@ -102,7 +100,7 @@ mod tests {
         let world = CollisionWorld::build(&bsp, &[]);
         let (spawn, _) = vcod_common::bsp::find_spawn(&bsp.entities).unwrap();
         let spawn = Vec3::from_array(spawn);
-        let down = world.point_trace(spawn, spawn - Vec3::Z * 256.0, SHADOW_MASK, false);
+        let down = world.point_trace(spawn, spawn - Vec3::Z * 256.0, MASK_PLAYERSOLID, false);
         assert!(down.fraction < 1.0);
         let feet = down.endpos + Vec3::Z * 0.125;
         let viewer = feet + Vec3::new(512.0, 0.0, 0.0);

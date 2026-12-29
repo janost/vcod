@@ -165,6 +165,7 @@ mod tests {
     use super::gpu_fault::{GpuFault, GpuFaults};
     use super::*;
     use glam::Vec3;
+    use vcod_common::model::{Lod, Model, Surface, Vertex};
 
     /// So a decal an earlier level missed resolves on the next.
     #[test]
@@ -196,7 +197,8 @@ mod tests {
             r.load_world(bsp, fs).unwrap();
             assert_eq!(r.faults.take(), None);
             r.device.destroy();
-            r.device.poll(wgpu::PollType::Poll).unwrap();
+            // The lost callback runs in a poll that finds the queue empty.
+            r.device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
             r.set_shadows(true);
             frame(&mut r);
             r.load_world(bsp, fs).unwrap();
@@ -316,6 +318,10 @@ mod tests {
     fn middle(r: &mut Renderer) -> [u8; 3] {
         r.set_gamma(1.0, 0);
         frame(r);
+        drawn_middle(r)
+    }
+
+    fn drawn_middle(r: &Renderer) -> [u8; 3] {
         let (w, h, px) = r.read_offscreen().unwrap();
         let at = 4 * (h / 2 * w + w / 2) as usize;
         [px[at], px[at + 1], px[at + 2]]
@@ -323,6 +329,7 @@ mod tests {
 
     fn fx_quad() -> crate::fx::sim::FxQuad {
         crate::fx::sim::FxQuad {
+            blast: 0,
             verts: [
                 [50.0, 40.0, -40.0],
                 [50.0, -40.0, -40.0],
@@ -447,6 +454,66 @@ mod tests {
         assert_eq!(middle(&mut r), clear);
         assert_eq!(r.census.get().fx, 0);
         assert!(r.level.look.is_none() && r.level.scene_lights.is_empty());
+    }
+
+    /// `cloud_snowflake01`'s levels grow denser as they shrink, so its own 4x anisotropy draws
+    /// thinner rain than the common 2x (cod4-effects.md 5).
+    #[test]
+    fn a_cloud_filters_as_its_texture_says() {
+        use vcod_common::material::{
+            ImageRef, MaterialLib, TexFilter, TexSemantic, TextureBinding,
+        };
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        for level in 0..7u8 {
+            let side = 64u8 >> level;
+            let mut d = vec![0u8; 18];
+            (d[2], d[12], d[14], d[16]) = (3, side, side, 8);
+            d.resize(18 + usize::from(side) * usize::from(side), 1 << level);
+            fs.overlay(&format!("flake#{level}.tga"), d);
+        }
+        let script = b"flake\n{\n{\nmap flake#0.tga\nblendFunc add\n}\n}\n";
+        fs.overlay("scripts/a.shader", script.to_vec());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_gamma(1.0, 0);
+        r.set_texture_filter(texture_settings::Filters::cod4(None, 1, 4));
+        let (right, up) = (Vec3::NEG_Y, Vec3::Z);
+        let flakes = crate::fx::cod2_cloud::FxCloud::new(
+            Vec3::X * 200.0,
+            Vec3::NEG_Z,
+            (100.0, 10.0, 80.0),
+            0.0,
+            Vec3::Z,
+            [1.0; 4],
+            "flake",
+            (right, up),
+        );
+        let list = vec![flakes];
+        let clouds = crate::fx::cod2_cloud::Clouds { list, right, up };
+        let light = |r: &mut Renderer| {
+            frame(r);
+            let (.., px) = r.read_offscreen().unwrap();
+            px.iter().map(|&b| i64::from(b)).sum::<i64>()
+        };
+        let empty = light(&mut r);
+        let mut flakes_at = |filter| {
+            let mut m = r.shader_lib.get("flake").unwrap().clone();
+            m.textures = vec![TextureBinding {
+                semantic: TexSemantic::Color,
+                image: ImageRef::Path("flake#0.tga".into()),
+                filter,
+            }];
+            r.shader_lib = MaterialLib::from_materials([(m, None)], 0);
+            r.set_fx_quads(&fs, Vec::new(), 1.0);
+            r.set_fx_clouds(&fs, None, &clouds, 1.0);
+            light(&mut r) - empty
+        };
+        let (common, own) = (
+            flakes_at(TexFilter::Common),
+            flakes_at(TexFilter::Aniso4Trilinear),
+        );
+        assert!(own > 0 && own * 4 < common * 3, "{own} of {common}");
     }
 
     /// A 2 by 2 image of one gray and one alpha.
@@ -626,27 +693,9 @@ mod tests {
         }
     }
 
-    /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
-    /// Each model draws as an entity, then as the view weapon.
-    #[test]
-    fn a_model_draws_its_outer_shell() {
-        use vcod_common::model::{Lod, Model, Surface, Vertex};
-        let mut fs = vcod_common::pk3::Pk3Fs::empty();
-        let mut text = String::new();
-        for (n, cull, level) in [
-            ("outer", "", 200),
-            ("inner", "", 40),
-            ("sheet", "cull none\nnofog", 90),
-        ] {
-            fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
-            text +=
-                &format!("skins/{n}\n{{\n{cull}\n{{\nmap skins/{n}.tga\nrgbGen identity\n}}\n}}\n");
-        }
-        fs.overlay("scripts/t.shader", text.into_bytes());
-        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
-            return;
-        };
-        let shell = |material: usize, indices: [u16; 3]| Surface {
+    /// A triangle around the view axis; `indices` 2, 1, 0 face the eye.
+    fn shell(material: usize, indices: [u16; 3]) -> Surface {
+        Surface {
             verts: [
                 [0.0, 200.0, -100.0],
                 [0.0, 0.0, 300.0],
@@ -665,22 +714,61 @@ mod tests {
             .to_vec(),
             indices: indices.to_vec(),
             material,
+        }
+    }
+
+    fn skin(name: &str, surfaces: Vec<Surface>, materials: &[&str]) -> Model {
+        Model {
+            name: name.into(),
+            bones: vec![root_bone()],
+            lods: vec![Lod {
+                name: name.into(),
+                dist: 0.0,
+                surfaces,
+                materials: materials.iter().map(|m| m.to_string()).collect(),
+            }],
+            collision: Vec::new(),
+        }
+    }
+
+    /// The middle pixel's gray with `gun` for the view weapon, 50 units off, and nothing else.
+    fn in_hand(r: &mut Renderer, fs: &vcod_common::pk3::Pk3Fs, gun: Arc<Model>) -> u8 {
+        r.set_dynamic_models(&[]);
+        r.set_viewmodel(fs, &[gun]);
+        let vm = VmDraw {
+            transform: crate::cod2_viewmodel::view_axes()
+                * glam::Mat4::from_translation(Vec3::X * 50.0),
+            light_origin: Vec3::ZERO,
+            fov_x: 80.0,
+            bone_sets: vec![vec![glam::Mat4::IDENTITY]],
+        };
+        let f = Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0);
+        r.render(f, Some(vm));
+        drawn_middle(r)[0]
+    }
+
+    /// A helmet is two shells on the same vertices, the inner one wound and lit inwards.
+    /// Each model draws as an entity, then as the view weapon.
+    #[test]
+    fn a_model_draws_its_outer_shell() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let mut text = String::new();
+        for (n, cull, level) in [
+            ("outer", "", 200),
+            ("inner", "", 40),
+            ("sheet", "cull none\nnofog", 90),
+        ] {
+            fs.overlay(&format!("skins/{n}.tga"), rgba_tga(level, 255));
+            text +=
+                &format!("skins/{n}\n{{\n{cull}\n{{\nmap skins/{n}.tga\nrgbGen identity\n}}\n}}\n");
+        }
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
         };
         let fog = std::cell::Cell::new(false);
         let mut shot = |name: &str, surfaces: Vec<Surface>| {
-            let model = Model {
-                name: name.into(),
-                bones: vec![root_bone()],
-                lods: vec![Lod {
-                    name: name.into(),
-                    dist: 0.0,
-                    surfaces,
-                    materials: ["outer.tga", "inner.tga", "sheet.tga"]
-                        .map(Into::into)
-                        .into(),
-                }],
-                collision: Vec::new(),
-            };
+            let model = skin(name, surfaces, &["outer.tga", "inner.tga", "sheet.tga"]);
             let gun = Arc::new(model.clone());
             let model = r.upload_dynamic_model(&fs, &model).unwrap();
             r.set_dynamic_models(&[super::super::DynamicModelInstance {
@@ -690,24 +778,13 @@ mod tests {
                 light_origin: Vec3::ZERO,
                 shader_time: None,
                 lod_scale: 0.0,
+                white: false,
             }]);
             if fog.get() {
                 r.set_fog(Some(black_fog(1.0)), 0.0);
             }
             let world = middle(&mut r)[0];
-            r.set_dynamic_models(&[]);
-            r.set_viewmodel(&fs, &[gun]);
-            let vm = VmDraw {
-                transform: crate::cod2_viewmodel::view_axes()
-                    * glam::Mat4::from_translation(Vec3::X * 50.0),
-                light_origin: Vec3::ZERO,
-                fov_x: 80.0,
-                bone_sets: vec![vec![glam::Mat4::IDENTITY]],
-            };
-            let f = Frame::new(Vec3::ZERO, (0.0, 0.0), 80.0, r.aspect(), 0.0);
-            r.render(f, Some(vm));
-            let (w, h, px) = r.read_offscreen().unwrap();
-            [world, px[4 * (h / 2 * w + w / 2) as usize]]
+            [world, in_hand(&mut r, &fs, gun)]
         };
         // counterclockwise from the eye, then from behind
         let (front, back) = ([2, 1, 0], [0, 1, 2]);
@@ -722,8 +799,45 @@ mod tests {
     }
 
     #[test]
+    fn a_skin_takes_its_entitys_colour() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let gens = [("entity", [0, 200]), ("oneMinusEntity", [200, 0])];
+        let mut text = String::new();
+        for (word, _) in gens {
+            fs.overlay(&format!("skins/{word}.tga"), rgba_tga(200, 255));
+            text += &format!("skins/{word}\n{{\n{{\nmap skins/{word}.tga\nrgbGen {word}\n}}\n}}\n");
+        }
+        fs.overlay("scripts/t.shader", text.into_bytes());
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        for (word, want) in gens {
+            let model = Arc::new(skin(
+                word,
+                vec![shell(0, [2, 1, 0])],
+                &[&format!("{word}.tga")],
+            ));
+            let handle = r.upload_dynamic_model(&fs, &model).unwrap();
+            let transform = glam::Mat4::from_translation(Vec3::X * 50.0);
+            let drawn = [false, true].map(|white| {
+                r.set_dynamic_models(&[super::super::DynamicModelInstance {
+                    model: handle,
+                    transform,
+                    bones: None,
+                    light_origin: Vec3::ZERO,
+                    shader_time: None,
+                    lod_scale: 0.0,
+                    white,
+                }]);
+                middle(&mut r)[0]
+            });
+            assert_eq!(drawn, want, "{word} on a prop and on a player");
+            assert_eq!(in_hand(&mut r, &fs, model), want[1], "{word} in hand");
+        }
+    }
+
+    #[test]
     fn a_view_weapon_outlives_the_map_but_not_the_search_path() {
-        use vcod_common::model::{Lod, Model, Surface, Vertex};
         use vcod_common::pk3::Pk3Fs;
         let root = tempfile::tempdir().unwrap();
         let (main, game) = (root.path().join("main"), root.path().join("mods/m"));

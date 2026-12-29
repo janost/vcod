@@ -21,6 +21,7 @@ use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, PsField, User
 
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
+use vcod_common::patch::{Arith, TraceBuild};
 
 const MAP: &str = "mp_cassino";
 const PROBE: &str = "probe_uofx";
@@ -38,7 +39,7 @@ const fn foot(ms: i64, buttons: u8, view: [f32; 2]) -> Step {
     Step { ms, buttons, view }
 }
 
-/// `WeaponScript::Arty`.
+/// The probe's `arty` script, a mode that left it (client-probes/README.md).
 const ARTY: &[Step] = &[
     foot(3000, 0, [12.0, 0.0]),
     foot(1500, BUTTON_ADS, [12.0, 0.0]),
@@ -239,7 +240,11 @@ fn ours_with(
             let cmd = UserCmd {
                 buttons,
                 weapon: selected.unwrap_or(held),
-                angles: [deg_to_short(off[0]), deg_to_short(yaw + off[1]), 0],
+                angles: [
+                    common::angle_to_short(off[0]),
+                    common::angle_to_short(yaw + off[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             };
             now += Duration::from_millis(cmd_ms as u64);
@@ -268,7 +273,11 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
     let bsp_path = fs.resolve_map(MAP).expect("the map in the UO paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let props = vcod_common::props::static_models(&fs, &bsp.entities);
-    vcod_common::collision::CollisionWorld::with_statics(&bsp, &props)
+    vcod_common::collision::CollisionWorld::with_statics(
+        &bsp,
+        &props,
+        TraceBuild::server(Arith::Stored),
+    )
 }
 
 /// A 16-bit wire angle as the snapshot decodes it: degrees truncated to
@@ -276,10 +285,6 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
 fn wire_angle(d: f32) -> f32 {
     let short = (f64::from(d) * f64::from(65536.0f32 / 360.0)) as i64 as u16 as i16;
     f32::from(short) * (360.0 / 65536.0)
-}
-
-fn deg_to_short(d: f32) -> i32 {
-    ((d * 65536.0 / 360.0).round() as i32) & 0xffff
 }
 
 const EV_DEPLOY: i32 = EV_FOREIGN | 160;
@@ -385,7 +390,7 @@ fn the_artillery_strike_lands_as_on_uo() {
         let t = world.point_trace(
             p + glam::Vec3::Z * 40.0,
             p - glam::Vec3::Z * 40.0,
-            vcod_common::collision::MASK_BLAST,
+            vcod_common::contents::cod1::MASK_BLAST,
             true,
         );
         assert_eq!(
@@ -853,7 +858,7 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
     let t = world.point_trace(
         base,
         base + delta * 2.0,
-        vcod_common::collision::MASK_BLAST,
+        vcod_common::contents::cod1::MASK_BLAST,
         true,
     );
     let x = retail.first(EV_EXPLODE);
@@ -946,65 +951,23 @@ fn ours_direct(probe: &str, src: &str, fixture: &str, secs: i64) -> (Vec<String>
     }
     .start(fs);
     common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(common::Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = common::Join::new("allies", "thompson_mp");
-    let mut hold = common::ProbeHold {
-        aim: true,
-        ..Default::default()
-    };
-    let (mut buttons, mut selected) = (0u8, None::<u8>);
+    let mut l = common::Lobby::new(sv, now);
+    let c = l.add("allies", "thompson_mp");
+    l.peers[c].hold.aim = true;
     let mut tracker = EventTracker::new();
     let mut out = Run::default();
     let mut seen_time = 0;
-    for _ in 0..secs * 1000 / common::FRAME_MS {
-        if sv.script_log().iter().any(|l| l.contains("PROBE done")) {
-            break;
-        }
-        now += Duration::from_millis(common::FRAME_MS as u64);
-        let live = cl
-            .snapshots()
-            .newest()
-            .is_some_and(|s| s.ps.field_i32(p, "pm_type") == 0);
-        if live {
-            let mut cmds = hold.cmds(&cl, buttons);
-            if let Some(w) = selected {
-                for c in &mut cmds {
-                    c.weapon = w;
-                }
-            }
-            cl.send_cmds(&cmds);
-        } else if let Some(c) = cl.send_frame(&vcod_common::net::msg::UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in common::step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                match tokens.first().map(String::as_str) {
-                    Some("a") => selected = tokens.get(1).and_then(|w| w.parse().ok()),
-                    Some("f") => {
-                        if let Some(b) = tokens
-                            .get(1)
-                            .and_then(|l| l.strip_prefix("PROBE_IN "))
-                            .and_then(|l| l.split_whitespace().next())
-                            .and_then(|b| b.parse().ok())
-                        {
-                            buttons = b;
-                        }
-                    }
-                    _ => {}
-                }
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
+    l.run_until_done(secs as usize * 1000 / common::FRAME_MS as usize, |l| {
+        l.peers[c].send_probe();
+        l.step(None);
+        if let Some(s) = l.peers[c].cl.snapshots().newest()
             && s.server_time.raw() != seen_time
         {
             seen_time = s.server_time.raw();
             out.record(&mut tracker, s, p);
         }
-    }
-    (sv.script_log().to_vec(), out)
+    });
+    (l.sv.script_log().to_vec(), out)
 }
 
 /// The first `PROBE <what> <time> ...` line's time.
@@ -1167,7 +1130,11 @@ fn drive_the_carentan_mg(
             cl.send_frame(&UserCmd {
                 buttons,
                 weapon,
-                angles: [deg_to_short(view[0]), deg_to_short(view[1]), 0],
+                angles: [
+                    common::angle_to_short(view[0]),
+                    common::angle_to_short(view[1]),
+                    0,
+                ],
                 ..vcod_common::net::msg::NULL_USERCMD
             });
         }

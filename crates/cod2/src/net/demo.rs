@@ -8,7 +8,7 @@ use std::collections::BTreeMap;
 use std::io::{self, Write};
 
 use vcod_common::net::codec::MsgWriter;
-use vcod_common::net::demo::{DemoReader, DemoWriter};
+use vcod_common::net::demo::{DemoReader, DemoWait, DemoWriter};
 use vcod_common::net::huffman::Huffman;
 
 use super::delta::EntityState2;
@@ -66,11 +66,11 @@ pub fn gamestate_message(
             .collect::<BTreeMap<u32, EntityState2>>(),
         ..gs.clone()
     };
-    let mut w = MsgWriter::new(huff);
+    let mut w = MsgWriter::new();
     write_gamestate(&mut w, &now);
     w.write_byte(Svc::Eof as u8);
     let mut out = reliable_sequence.to_le_bytes().to_vec();
-    out.extend(w.finish());
+    out.extend(w.finish(huff));
     out
 }
 
@@ -79,9 +79,8 @@ pub fn gamestate_message(
 pub struct Recording {
     writer: DemoWriter<Box<dyn Write + Send>>,
     pub name: String,
-    /// No full snapshot since the record began: messages are not written
-    /// and the client sends `clc_moveNoDelta`.
-    pub waiting: bool,
+    /// `demowaiting`: while it lasts the client sends `clc_moveNoDelta`.
+    pub wait: DemoWait,
 }
 
 impl Recording {
@@ -98,7 +97,7 @@ impl Recording {
         Ok(Recording {
             writer,
             name: name.to_string(),
-            waiting: true,
+            wait: DemoWait::default(),
         })
     }
 

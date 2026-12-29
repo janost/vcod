@@ -4,9 +4,6 @@ use super::fixture::vec_str;
 use super::*;
 use vcod_common::net::msg::{CsField, EsField, PsField};
 
-/// One trajectory group as one line, `trDuration` included: a bounded type
-/// is only readable with it, and the missile capture's `traj_str` leaves it
-/// out because a missile's trajectory is unbounded.
 fn mover_traj_str(t: &Trajectory) -> String {
     format!(
         "trType {} trTime {} trDuration {} base [{:.1},{:.1},{:.1}] delta [{:.1},{:.1},{:.1}]",
@@ -140,23 +137,19 @@ impl ProbeWatch {
                 }
                 EntityVisual::Model(m) if etype == ET_GENERAL => {
                     let o = ent.origin(p);
-                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.clone(), o)) {
-                        let d = ((o[0] - old_o[0]).powi(2)
-                            + (o[1] - old_o[1]).powi(2)
-                            + (o[2] - old_o[2]).powi(2))
-                        .sqrt();
-                        if old_m != m || d > 8.0 {
-                            println!(
-                                "entity {num} ET_GENERAL index {}: {old_m} @[{:.0},{:.0},{:.0}] -> {m} @[{:.0},{:.0},{:.0}]",
-                                ent.get(p, EsField::Index),
-                                old_o[0],
-                                old_o[1],
-                                old_o[2],
-                                o[0],
-                                o[1],
-                                o[2]
-                            );
-                        }
+                    if let Some((old_m, old_o)) = self.prop_origins.insert(num, (m.clone(), o))
+                        && (old_m != m || dist(o, old_o) > 8.0)
+                    {
+                        println!(
+                            "entity {num} ET_GENERAL index {}: {old_m} @[{:.0},{:.0},{:.0}] -> {m} @[{:.0},{:.0},{:.0}]",
+                            ent.get(p, EsField::Index),
+                            old_o[0],
+                            old_o[1],
+                            old_o[2],
+                            o[0],
+                            o[1],
+                            o[2]
+                        );
                     }
                 }
                 _ => {}

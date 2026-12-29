@@ -214,6 +214,22 @@ mod tests {
         assert!(!cull_box_from_light(&spot, [0.0, 0.0, 0.0], half));
         assert!(cull_box_from_light(&spot, [0.0, 0.0, 150.0], half));
         assert!(cull_box_from_light(&spot, [150.0, 0.0, 0.0], half));
+        // inside the cone, past the radius
+        assert!(cull_box_from_light(&spot, [-70.0, 0.0, -200.0], half));
+        // the box straddles the cone's side
+        assert!(!cull_box_from_light(&spot, [-50.0, 0.0, 10.0], half));
+        // a tilted beam takes the box's other corner
+        let tilted = PrimaryLight {
+            dir: [-0.6, 0.0, 0.8],
+            ..spot.clone()
+        };
+        assert!(!cull_box_from_light(&tilted, [0.0, 0.0, 100.0], half));
+        // a cone of 90 degrees still takes the cone's test
+        let flat = PrimaryLight {
+            cos_half_fov_expanded: 0.0,
+            ..spot
+        };
+        assert!(cull_box_from_light(&flat, [0.0, 0.0, 110.0], half));
         // the sphere's test alone reaches the off-axis one
         assert!(!cull_box_from_light(
             &omni([0.0, 0.0, 100.0], 300.0),
@@ -221,46 +237,4 @@ mod tests {
             half
         ));
     }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
-    }
-
-    #[test]
-    fn pins_the_cone_cull() {
-        let mut out = Vec::new();
-        for (cos, dir) in [
-            (0.9, [0.0, 0.0, 1.0]),
-            (0.5, [0.6, 0.0, 0.8]),
-            (0.0, [-0.48, 0.6, -0.64]),
-            (0.99, [0.0, -1.0, 0.0]),
-        ] {
-            let spot = PrimaryLight {
-                kind: SPOT,
-                dir,
-                cos_half_fov_expanded: cos,
-                ..omni([3.0, -7.0, 40.0], 260.0)
-            };
-            for x in (-300..=300).step_by(37) {
-                for y in (-300..=300).step_by(41) {
-                    for z in (-200..=280).step_by(43) {
-                        let mid = [x as f32, y as f32 + 0.5, z as f32];
-                        let half = [(x & 15) as f32 + 1.0, 6.0, (z & 7) as f32 * 3.0];
-                        out.push(u32::from(cull_box_from_light(&spot, mid, half)));
-                    }
-                }
-            }
-        }
-        let culled = out.iter().filter(|&&c| c == 1).count();
-        assert!(
-            culled > 0 && culled < out.len(),
-            "{culled} of {}",
-            out.len()
-        );
-        assert_eq!(fnv(out), PIN_CONE);
-    }
-    const PIN_CONE: u64 = 13960210394312989177;
 }

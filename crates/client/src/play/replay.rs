@@ -15,7 +15,7 @@ use vcod_common::net::events::{EventTracker, GameEvent};
 use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
-use vcod_common::patch::Arith;
+use vcod_common::patch::{Arith, TraceBuild};
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::movers::SnapshotMovers;
 use vcod_common::pmove::predict;
@@ -23,7 +23,7 @@ use vcod_common::testing::{SlopeLine, parse_slope};
 use vcod_common::weapon::{WeaponDef, WeaponSounds};
 
 use super::cmds::CmdRing;
-use super::events::{self, PredictedEvents};
+use super::events::{self, PredictedEvents, SnapshotEvents};
 use super::predict::{Predictor, solid_bodies};
 use crate::audio::cues::{self, CueCtx};
 use crate::fx::registry::{self, ResolveCtx, Resolved};
@@ -63,7 +63,7 @@ struct Client<'a> {
     sounds: HashMap<i32, Option<WeaponSounds>>,
     configstrings: &'a [String],
     tracked: PredictedEvents,
-    tracker: EventTracker,
+    snaps: SnapshotEvents,
     predictor: Predictor,
     damage: DamageIndicators,
     tally: Tally,
@@ -88,7 +88,7 @@ impl<'a> Client<'a> {
             sounds,
             configstrings,
             tracked: PredictedEvents::default(),
-            tracker: EventTracker::new(),
+            snaps: SnapshotEvents::default(),
             predictor: Predictor::default(),
             damage: DamageIndicators::default(),
             tally: Tally::default(),
@@ -139,10 +139,10 @@ impl<'a> Client<'a> {
         }
         let evs = events::frame_events(
             &mut self.tracked,
-            &mut self.tracker,
-            newest,
+            &mut self.snaps,
+            (newest, Some(newest)),
             p,
-            own,
+            Some(self.client_num),
             own && predict::predictable(pm_type),
             predicted.as_ref().map(|v| &v.pred),
             ps_client,
@@ -219,10 +219,11 @@ fn dispatch(t: &mut Tally, ev: &GameEvent, ctx: &ResolveCtx, cue_ctx: &CueCtx) {
     t.doubled += usize::from(flashes > 1 || sounds > calls);
 }
 
-fn load_world(fs: &Pk3Fs, map: &str) -> CollisionWorld {
+fn load_world(fs: &Pk3Fs, map: &str, build: TraceBuild) -> CollisionWorld {
     let bsp_path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).expect("read the bsp")).expect("parse");
-    CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(fs, &bsp.entities))
+    let props = vcod_common::props::static_models(fs, &bsp.entities);
+    CollisionWorld::with_statics(&bsp, &props, build)
 }
 
 /// One frame per cmd: what played, and the events the snapshots brought by id.
@@ -232,17 +233,17 @@ fn replay_own(
     fs: &Pk3Fs,
     map: &str,
 ) -> (Tally, BTreeMap<i32, usize>) {
-    let (t, brought, _) = replay_own_as(p, file, fs, map, Arith::for_client());
+    let (t, brought, _) = replay_own_as(p, file, fs, map, TraceBuild::client(p));
     (t, brought)
 }
 
-/// With the predictor's world on `arith`; also returns the predictor's corrections.
+/// With the predictor's world as `build`; also returns the predictor's corrections.
 fn replay_own_as(
     p: &'static Cod1Wire,
     file: &str,
     fs: &Pk3Fs,
     map: &str,
-    arith: Arith,
+    build: TraceBuild,
 ) -> (Tally, BTreeMap<i32, usize>, (usize, usize)) {
     let text = std::fs::read_to_string(format!("{SLOPE_DIR}/{file}")).unwrap();
     // The 1.1 captures name none: retail's mp_carentan dm list.
@@ -256,9 +257,7 @@ fn replay_own_as(
         })
         .expect("a weapon list");
     let weapons = vcod_common::weapon_table::from_configstring(fs, cs7);
-    let world = load_world(fs, map);
-    world.set_arith(arith);
-    world.set_uo_client(p.is_uo());
+    let world = load_world(fs, map, build);
     let mut client = Client::new(p, 0, &weapons, &[]);
     let mut ring = CmdRing::default();
     let mut newest: Option<Snapshot> = None;
@@ -278,9 +277,8 @@ fn replay_own_as(
                     delta_num: -1,
                     snap_flags: 0,
                     ps: s.ps,
-                    entities: BTreeMap::new(),
+                    entities: Default::default(),
                     clients: BTreeMap::new(),
-                    valid: true,
                 });
             }
             SlopeLine::Cmd(c) => {
@@ -396,8 +394,9 @@ fn the_windows_build_draws_no_new_correction() {
     }
     let mut worse = Vec::new();
     for (p, file, fs) in runs {
-        let (_, _, linux) = replay_own_as(p, file, fs, "mp_carentan", Arith::for_protocol(p));
-        let (_, _, msvc) = replay_own_as(p, file, fs, "mp_carentan", Arith::for_client());
+        let server = TraceBuild::server(Arith::for_protocol(p));
+        let (_, _, linux) = replay_own_as(p, file, fs, "mp_carentan", server);
+        let (_, _, msvc) = replay_own_as(p, file, fs, "mp_carentan", TraceBuild::client(p));
         println!("{file}: corrections, any and past 0.1: linux {linux:?}, msvc {msvc:?}");
         if msvc.1 > linux.1 {
             worse.push((file, linux, msvc));
@@ -683,9 +682,8 @@ fn a_followed_ring_plays_nothing_across_retails_wire_wrap() {
             delta_num: -1,
             snap_flags: 0,
             ps: s.ps,
-            entities: BTreeMap::new(),
+            entities: Default::default(),
             clients: BTreeMap::new(),
-            valid: true,
         };
         let played = tracker.drain_seq(&snap, p).len();
         match prev {

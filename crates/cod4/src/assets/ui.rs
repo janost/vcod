@@ -15,7 +15,6 @@ pub struct Font {
     pub name: String,
     pub pixel_height: i32,
     pub material: Option<Id<Material>>,
-    pub glow_material: Option<Id<Material>>,
     pub glyphs: Vec<Glyph>,
 }
 
@@ -37,7 +36,7 @@ pub fn font<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
         w.push(Block::Virtual);
         let name = w.xstring(s.ptr(0))?.unwrap_or_default();
         let mat = material(w, s.ptr(12), s.slot(12))?;
-        let glow = material(w, s.ptr(16), s.slot(16))?;
+        material(w, s.ptr(16), s.slot(16))?; // the glow material
         let n = s.u32(8) as usize;
         let glyphs = match w.follow(s.ptr(20), 4)? {
             Follow::Inline => {
@@ -69,7 +68,6 @@ pub fn font<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
                 name,
                 pixel_height: s.i32(4),
                 material: mat,
-                glow_material: glow,
                 glyphs,
             },
         ))
@@ -116,6 +114,8 @@ pub struct Menu {
     /// `soundName` (+224): the alias `Menus_Open` plays, the main menu's
     /// music.
     pub sound_name: Option<String>,
+    /// `rectXExp` (+264) and `rectYExp` (+272).
+    pub rect_exps: [Statement; 2],
     pub items: Vec<Option<Item>>,
     /// The whole struct as loaded.
     pub raw: Vec<u8>,
@@ -135,13 +135,9 @@ pub struct Item {
     pub window: Window,
     pub kind: i32,
     pub text: Option<String>,
-    /// The string operands of `textExp` (`exp text(...)`), in order.
-    pub text_exp: Vec<String>,
     pub action: Option<String>,
     pub dvar: Option<String>,
-    /// The scripts at +236..+264: `mouseEnterText`, `mouseExitText`,
-    /// `mouseEnter`, `mouseExit`, `action`'s neighbours `onAccept`,
-    /// `onFocus` and `leaveFocus`.
+    /// The scripts at +244..+264 beside `action`.
     pub scripts: ItemScripts,
     /// `dvarTest` (+272), `enableDvar` (+280), `dvarFlags` (+284).
     pub dvar_test: Option<String>,
@@ -200,21 +196,17 @@ pub struct MultiDef {
 pub struct ListBox {
     pub element_width: f32,
     pub element_height: f32,
-    pub element_style: i32,
     /// `pos`, `width`, `maxChars`, `alignment` of each column.
     pub columns: Vec<[i32; 4]>,
     pub double_click: Option<String>,
     pub not_selectable: bool,
     pub no_scroll_bars: bool,
-    pub select_border: [f32; 4],
     pub disable_color: [f32; 4],
 }
 
 /// An item's event scripts.
 #[derive(Clone, Debug, Default)]
 pub struct ItemScripts {
-    pub mouse_enter_text: Option<String>,
-    pub mouse_exit_text: Option<String>,
     pub mouse_enter: Option<String>,
     pub mouse_exit: Option<String>,
     pub on_accept: Option<String>,
@@ -264,8 +256,7 @@ pub fn menu<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
         let visible_exp = statement(w, &s, 212)?;
         w.xstring(s.ptr(220))?; // allowedBinding
         let sound_name = w.xstring(s.ptr(224))?;
-        statement(w, &s, 264)?;
-        statement(w, &s, 272)?;
+        let rect_exps = [statement(w, &s, 264)?, statement(w, &s, 272)?];
         let mut items = Vec::new();
         if w.inline_only(s.ptr(280), 4)? {
             let n = s.i32(164).max(0) as usize;
@@ -290,6 +281,7 @@ pub fn menu<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<Id
                 on_key,
                 visible_exp,
                 sound_name,
+                rect_exps,
                 items,
                 raw: s.b,
             },
@@ -357,106 +349,82 @@ fn statement<R: BufRead>(w: &mut W<R>, s: &S, o: usize) -> Result<Statement> {
     Ok(out.into())
 }
 
-/// `itemDef_s.textExp`'s offset; the statements run `visibleExp` (308)
-/// to `forecolorAExp` (364).
-const TEXT_EXP: usize = 316;
-
+/// The fields load in the struct's order.
 fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
     let s = w.load(0x174)?;
     let window = window(w, &s)?;
     let text = w.xstring(s.ptr(224))?;
-    let mut v = Vec::with_capacity(10);
-    for o in (236..=272).step_by(4) {
-        v.push(w.xstring(s.ptr(o))?);
-    }
-    let mut v = v.into_iter();
-    let mut next = || v.next().flatten();
+    w.xstring(s.ptr(236))?; // mouseEnterText
+    w.xstring(s.ptr(240))?; // mouseExitText
+    let mouse_enter = w.xstring(s.ptr(244))?;
+    let mouse_exit = w.xstring(s.ptr(248))?;
+    let action = w.xstring(s.ptr(252))?;
     let scripts = ItemScripts {
-        mouse_enter_text: next(),
-        mouse_exit_text: next(),
-        mouse_enter: next(),
-        mouse_exit: next(),
-        ..ItemScripts::default()
+        mouse_enter,
+        mouse_exit,
+        on_accept: w.xstring(s.ptr(256))?,
+        on_focus: w.xstring(s.ptr(260))?,
+        leave_focus: w.xstring(s.ptr(264))?,
     };
-    let action = next();
-    let scripts = ItemScripts {
-        on_accept: next(),
-        on_focus: next(),
-        leave_focus: next(),
-        ..scripts
-    };
-    let dvar = next();
-    let dvar_test = next();
+    let dvar = w.xstring(s.ptr(268))?;
+    let dvar_test = w.xstring(s.ptr(272))?;
     let on_key = key_handlers(w, s.ptr(276))?;
     let enable_dvar = w.xstring(s.ptr(280))?;
     sound(w, s.ptr(288), s.slot(288))?;
     let kind = s.i32(180);
     let colour = |l: &S, o: usize| std::array::from_fn(|k| l.f32(o + 4 * k));
+    let data = matches!(kind, 0 | 4 | 6 | 9..=12 | 14 | 16..=18) && w.inline_only(s.ptr(300), 4)?;
     let type_data = match kind {
         // ITEM_TYPE_LISTBOX
-        6 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let l = w.load(0x154)?;
-                let double_click = w.xstring(l.ptr(288))?;
-                material(w, l.ptr(336), l.slot(336))?;
-                let n = l.i32(28).clamp(0, 16) as usize;
-                TypeData::ListBox(ListBox {
-                    element_width: l.f32(16),
-                    element_height: l.f32(20),
-                    element_style: l.i32(24),
-                    columns: (0..n)
-                        .map(|c| std::array::from_fn(|k| l.i32(32 + 16 * c + 4 * k)))
-                        .collect(),
-                    double_click,
-                    not_selectable: l.i32(292) != 0,
-                    no_scroll_bars: l.i32(296) != 0,
-                    select_border: colour(&l, 304),
-                    disable_color: colour(&l, 320),
-                })
-            } else {
-                TypeData::None
-            }
+        6 if data => {
+            let l = w.load(0x154)?;
+            let double_click = w.xstring(l.ptr(288))?;
+            material(w, l.ptr(336), l.slot(336))?;
+            let n = l.i32(28).clamp(0, 16) as usize;
+            TypeData::ListBox(ListBox {
+                element_width: l.f32(16),
+                element_height: l.f32(20),
+                columns: (0..n)
+                    .map(|c| std::array::from_fn(|k| l.i32(32 + 16 * c + 4 * k)))
+                    .collect(),
+                double_click,
+                not_selectable: l.i32(292) != 0,
+                no_scroll_bars: l.i32(296) != 0,
+                disable_color: colour(&l, 320),
+            })
         }
         // The edit field kinds: text, edit, numeric, slider, yes/no, bind,
         // valid file, decimal, upper-case edit.
-        0 | 4 | 9 | 10 | 11 | 14 | 16 | 17 | 18 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let e = w.load(0x20)?;
-                TypeData::Edit(EditField {
-                    min: e.f32(0),
-                    max: e.f32(4),
-                    default: e.f32(8),
-                    range: e.f32(12),
-                    max_chars: e.i32(16),
-                    max_chars_goto_next: e.i32(20),
-                    max_paint_chars: e.i32(24),
-                })
-            } else {
-                TypeData::None
-            }
+        0 | 4 | 9 | 10 | 11 | 14 | 16 | 17 | 18 if data => {
+            let e = w.load(0x20)?;
+            TypeData::Edit(EditField {
+                min: e.f32(0),
+                max: e.f32(4),
+                default: e.f32(8),
+                range: e.f32(12),
+                max_chars: e.i32(16),
+                max_chars_goto_next: e.i32(20),
+                max_paint_chars: e.i32(24),
+            })
         }
         // ITEM_TYPE_MULTI: 32 labels, 32 strings, 32 values, the count.
-        12 => {
-            if w.inline_only(s.ptr(300), 4)? {
-                let m = w.load(0x188)?;
-                let labels = w.xstrings_in(&m, 0, 32)?;
-                let strings = w.xstrings_in(&m, 128, 32)?;
-                let n = m.i32(384).clamp(0, 32) as usize;
-                TypeData::Multi(MultiDef {
-                    labels: labels[..n]
-                        .iter()
-                        .map(|l| l.clone().unwrap_or_default())
-                        .collect(),
-                    strings: strings[..n]
-                        .iter()
-                        .map(|l| l.clone().unwrap_or_default())
-                        .collect(),
-                    values: (0..n).map(|i| m.f32(256 + 4 * i)).collect(),
-                    str_def: m.i32(388) != 0,
-                })
-            } else {
-                TypeData::None
-            }
+        12 if data => {
+            let m = w.load(0x188)?;
+            let labels = w.xstrings_in(&m, 0, 32)?;
+            let strings = w.xstrings_in(&m, 128, 32)?;
+            let n = m.i32(384).clamp(0, 32) as usize;
+            TypeData::Multi(MultiDef {
+                labels: labels[..n]
+                    .iter()
+                    .map(|l| l.clone().unwrap_or_default())
+                    .collect(),
+                strings: strings[..n]
+                    .iter()
+                    .map(|l| l.clone().unwrap_or_default())
+                    .collect(),
+                values: (0..n).map(|i| m.f32(256 + 4 * i)).collect(),
+                str_def: m.i32(388) != 0,
+            })
         }
         // ITEM_TYPE_DVARENUM
         13 => w
@@ -464,34 +432,20 @@ fn item<R: BufRead>(w: &mut W<R>) -> Result<Item> {
             .map_or(TypeData::None, TypeData::Enum),
         _ => TypeData::None,
     };
-    let mut exps = Vec::with_capacity(8);
-    for o in (308..=364).step_by(8) {
-        exps.push(statement(w, &s, o)?);
-    }
-    let text_exp = exps[(TEXT_EXP - 308) / 8]
-        .iter()
-        .filter_map(|e| match e {
-            ExpEntry::Str(t) => Some(t.clone()),
-            _ => None,
-        })
-        .collect();
-    let mut exps = exps.into_iter();
-    let mut next = || exps.next().unwrap_or_default();
     let exps = ItemExps {
-        visible: next(),
-        text: next(),
-        material: next(),
-        rect_x: next(),
-        rect_y: next(),
-        rect_w: next(),
-        rect_h: next(),
-        forecolor_a: next(),
+        visible: statement(w, &s, 308)?,
+        text: statement(w, &s, 316)?,
+        material: statement(w, &s, 324)?,
+        rect_x: statement(w, &s, 332)?,
+        rect_y: statement(w, &s, 340)?,
+        rect_w: statement(w, &s, 348)?,
+        rect_h: statement(w, &s, 356)?,
+        forecolor_a: statement(w, &s, 364)?,
     };
     Ok(Item {
         window,
         kind,
         text,
-        text_exp,
         action,
         dvar,
         scripts,

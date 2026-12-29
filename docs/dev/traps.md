@@ -116,8 +116,9 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
 ### Assets
 
 - A map's records may all name one large run, and a load copies or walks the
-  run once a record. A loader that reads a new run holds its sum with
-  `treecheck::check_runs` before it loops over the entries. Not a CoD2
+  run once a record. A run or an index of a `MapWorld` has its rule in
+  `mapcheck.rs`, for every game. A loader that walks a run before that holds
+  its sum with `treecheck::check_runs`. Not a CoD2
   surface's vertex run or a CoD4 surface's `vertexCount`: stock maps give
   each surface the whole batch.
 - The CoD2 loads read ahead on every core (`assets::DecodedImages::prefetch`,
@@ -185,6 +186,25 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   number before its range check: a demo record's sequence and a server's
   `reliableAcknowledge` are any word, and the snapshot's
   `messageNum - deltaNum` is `wrapping_sub` in all four games.
+
+### Platforms
+
+- UDP errors (a closed port or a long datagram, on unconnected sockets
+  too): `net::recv_each` and `net::recv_waiting`.
+- Path names: `game_dir::resolve_ci` for case, `game_dir::confined_rel_path`
+  for a trailing dot or space and device names in a name off a server.
+- Console close: `os::on_console_close`; QuickEdit: `os::no_quick_edit`;
+  a log-off of the windowed client: open.
+- `recv_timeout` and condvar waits step 15.6 ms on Windows, `thread::sleep`
+  does not: `next_packet` in the server's `main.rs`.
+- 1 MB main stack: `crates/version.rs` links 8 MB.
+- Cmd+Q ends inside `run_app`: `App::exiting` calls `App::leave`.
+- A read-only install: `game_dir::Home::choose`, and writes go through
+  `Home::write`.
+- A vanishing audio device: `AudioSystem::watch_device`; GPU:
+  `GpuFaults::watch` and `App::rebuild_renderer`.
+- A comment that says how Windows or macOS behaves needs a test in the
+  `windows` job of `ci.yml` or in `macos.yml`, or the words not tried.
 
 ### Bots
 
@@ -557,9 +577,9 @@ otherwise.
   - The locational bone trace (`BoneTraceCtx::arith`, 3.1). Its hit point on
     a body keeps the stack (`combat::trace_point`).
 
-  A 1.5 or UO server sets
-  `CollisionWorld::set_arith(Arith::for_protocol(..))`; a replay world in a
-  test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
+  A world's terrain and patch records are built for one arithmetic, which its
+  traces then run: a server's and a replay test's for
+  `TraceBuild::server(Arith::for_protocol(..))`. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
@@ -570,12 +590,12 @@ otherwise.
   14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
   its records under the clients' one sampler (`Arith::Msvc`,
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
-  client's world runs `Arith::for_client()` on every protocol: the Windows
+  client's world is `TraceBuild::client(..)` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It
   sums each dot product in an order of its own per site and builds its own
   terrain records, edge list and edge frames (8.4, 8.5); a UO install's
-  client sets `CollisionWorld::set_uo_client`, whose patch build and
+  client has `TraceBuild::uo_client`, whose patch build and
   terrain capsule clip can part from 1.5's. Its terrain position test reads
   a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
@@ -1303,11 +1323,10 @@ otherwise.
   `playSoundToTeam` on `begin_firing` spawns a temp entity no snapshot
   carries, and the claymore it speaks for lands one number up
   (cod4-combat.md 10.2.2).
-- An item the touch pass or the use key takes goes through `taken`,
-  not `free_entity`: `engine_notifies` reach only live entities, so an item
-  freed in the pass drops its own `touch` and `trigger`. `isDefined` answers
-  0 for it at once, which `_oldschool.gsc` waits for (cod4-combat.md
-  6.2.1).
+- A freed entity's threads run on and its script fields read to the end of
+  the frame (cod4-gsc.md 11.1). A stock loop on an entity ends by
+  its `endon("death")` alone, so a free that skips retail's `death` notify
+  leaves the loop running for the rest of the level.
 - A blast walks 1.7's world sector tree, whose lists ascend by number, but
   a probe that logs each victim from its own `waittill` thread prints them
   newest notify first. Read a take's `damage` lines in reverse before
@@ -1365,10 +1384,10 @@ otherwise.
 ### CoD4 assets, rendering, sound
 
 - A CoD4 player's control bones turn in `tag_origin`'s frame, not the
-  model's as CoD1's do (`vcod_cod4::skel::player_mats`, both the server's
-  hit poses and the client's drawn bodies). `PoseBuffer::bone_worlds` of a
-  CoD4 body still holds CoD1's turn: a body strafing 45 degrees has its
-  head 5 units off (cod4-player-anims.md 8).
+  model's as CoD1's do (`vcod_cod4::skel::player_mats_sampled`, both the
+  server's hit poses and the client's drawn bodies).
+  `PoseBuffer::bone_worlds` of a CoD4 body still holds CoD1's turn: a body
+  strafing 45 degrees has its head 5 units off (cod4-player-anims.md 8).
 - `iw3mp.exe`'s x87 runs at double precision, not Direct3D's single: it
   creates its device with `D3DCREATE_FPU_PRESERVE` over the CRT's `_PC_53`
   (cod4-player-anims.md 11). A port of the client's arithmetic keeps
@@ -1409,6 +1428,9 @@ otherwise.
   test's `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
 - Jump edges stay as CoD1's walks prove them: walked again under 1.7's pmove
   and dropped where it missed, bots stalled by the dropped ones.
+- At a wall flagged for the mantle, pmove climbs where the bot meant to jump,
+  and may carry it over. Such a jump edge keeps the climb's landing and fall
+  (`NavGraph::land_jumps`).
 - 1.7's `kill` wants `sv_cheats`, so a bot held in a crease leaves through the
   team menu (`BotWorld::respawn`). The menu thread waits on one `menuresponse`
   at a time: a second `mr` in one frame is lost.

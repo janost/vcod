@@ -12,6 +12,7 @@ use vcod_common::{clipmap, x87};
 use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 use super::client::client_receiver;
+use super::entity::entity_receiver;
 use super::precache::before_any_wait;
 use super::{Builtin, Recv, Ret};
 
@@ -490,22 +491,28 @@ pub(crate) fn bullet_trace_passed(
     args: &[Value],
 ) -> Ret {
     let (start, end, characters, ignore) = trace_args(cx, args)?;
-    let mask = clipmap::MASK_SHOT & !clipmap::CONTENTS_BODY;
+    let mask = vcod_common::contents::cod2::MASK_SHOT & !clipmap::CONTENTS_BODY;
     let passed = crate::game::cod2_blast::trace_passed(host, cx, start, end, mask, ignore)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(passed)))
 }
 
-/// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
-/// `G_SightTrace`, which passes static models. vcod's server holds no smoke for its
-/// `SV_FX_GetVisibility`.
-fn sight_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
-    const MASK: u32 = 0x280_1803 & !clipmap::CONTENTS_BODY;
-    let (start, end, characters, ignore) = trace_args(cx, args)?;
+/// Whether the world and the brush entities leave the line open, as `SV_SightTrace` (0x809de38)
+/// and the use list's `SV_TracePassed` (0x810a57e) ask them. Neither asks a static model
+/// (cod2-combat.md 9.3).
+pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, mask: u32) -> bool {
     let clip = host.cod2().clip.as_ref();
-    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, MASK, 1.0);
-    let sees = clip.is_none_or(|c| c.sees(start, end, MASK))
+    let entity = |w: &crate::world::World| w.collision.entity_trace(start, end, mask, 1.0);
+    clip.is_none_or(|c| c.sees(start, end, mask))
         && host.world.as_deref().and_then(entity).is_none()
+}
+
+/// `sightTracePassed(start, end, hitCharacters, ignoreEnt)` (`Scr_SightTracePassed` 0x8113b0c):
+/// `G_SightTrace`. vcod's server holds no smoke for its `SV_FX_GetVisibility`.
+fn sight_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
+    const MASK: u32 = vcod_common::contents::MASK_SIGHT & !clipmap::CONTENTS_BODY;
+    let (start, end, characters, ignore) = trace_args(cx, args)?;
+    let sees = sight_clear(host, start, end, MASK)
         && !(characters && player_hit(host, start, end, ignore, 1.0).is_some());
     Ok(Value::Int(i32::from(sees)))
 }
@@ -1117,7 +1124,7 @@ fn dead_yaw(host: &GameHost, slot: usize, attacker: Option<usize>) -> i32 {
         return own;
     };
     let d = [to[0] - from[0], to[1] - from[1], to[2] - from[2]];
-    super::math::vectoangles(d)[1] as i32
+    vcod_cod2::pmove::aim::vectoangles(d)[1] as i32
 }
 
 /// `self cloneplayer(deathAnimDuration)` (`PlayerCmd_ClonePlayer`, Mac 0x1c3574): a corpse in the
@@ -1163,18 +1170,17 @@ fn clone_player(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     };
     let number = host.bodies.push_raw(e, now, p, Some((0x8_0000, duration)));
     // `G_SetOrigin` from `ps.origin`, not a shot's rewound `r.currentOrigin`.
-    let get_vec = |f| crate::game::corpse::field_vec(&state, p, f);
     // `player_die` lowers `r.maxs` to 30 only after the callback; `host.die` already has.
-    let (origin, maxs, velocity) = host.cod2().clients[slot].body.map_or_else(
-        || {
-            (
-                get_vec(EsField::POS_TR_BASE),
-                host.client_box(slot).1.into(),
-                get_vec(EsField::POS_TR_DELTA),
-            )
-        },
-        |b| (b.ps_origin, b.maxs, b.velocity),
-    );
+    let (origin, maxs, velocity) = match host.cod2().clients[slot].body {
+        Some(b) => (b.ps_origin, b.maxs, b.velocity),
+        // Dead before the call: stock `tdm`'s callback waits out the frame ahead of it. The entity
+        // state's origin is truncated.
+        None => (
+            host.vec_field(cx, entity_receiver(recv)?, "origin"),
+            host.client_box(slot).1.into(),
+            crate::game::corpse::field_vec(&state, p, EsField::POS_TR_DELTA),
+        ),
+    };
     let max_velocity = match host.cvars.get("g_clonePlayerMaxVelocity") {
         "" => crate::game::cod2_corpse::MAX_VELOCITY,
         v => super::cvar::atof(v),

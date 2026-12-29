@@ -55,12 +55,6 @@ fn deg_to_short(deg: f32) -> i32 {
     (deg * 65536.0 / 360.0) as i32 & 0xffff
 }
 
-/// As [`deg_to_short`], rounded: a view read back off the wire is already a
-/// short, and truncating it would walk the view down a short per frame.
-fn deg_to_short_rounded(deg: f32) -> i32 {
-    (deg * 65536.0 / 360.0).round() as i32 & 0xffff
-}
-
 struct Rig {
     sv: Server,
     /// The server's protocol, which every snapshot field is read through.
@@ -229,7 +223,7 @@ fn build_on(
     for (name, value) in cvars {
         sv.set_cvar(name, value);
     }
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), p).unwrap());
     sv.load_scripts(fs).expect("load the scripts");
     if let Some(late) = late {
         sv.pin_spawns(vec![vec![target_spawn], vec![Some(late.spawn)]]);
@@ -448,7 +442,11 @@ impl Rig {
         let mut h = holding(&self.gunner);
         if let Some(s) = self.gunner.snapshots().newest() {
             let v = s.ps.viewangles(self.p);
-            h.angles = [deg_to_short_rounded(v[0]), deg_to_short_rounded(v[1]), 0];
+            h.angles = [
+                common::angle_to_short(v[0]),
+                common::angle_to_short(v[1]),
+                0,
+            ];
         }
         h
     }
@@ -481,6 +479,31 @@ impl Rig {
         let mut h = holding(&self.gunner);
         h.angles = [deg_to_short(angles[0]), deg_to_short(angles[1]), 0];
         self.frame([h, h])
+    }
+
+    /// [`Rig::still`] with the trigger down.
+    fn fire(&self) -> UserCmd {
+        let h = self.still();
+        UserCmd {
+            buttons: h.buttons | BUTTON_ATTACK,
+            ..h
+        }
+    }
+
+    /// The gunner's view turned on `point` for four frames; a gun's pivot sits 21 over its
+    /// origin.
+    fn aim_at(&mut self, point: [f32; 3]) {
+        let gun = self.gun_origin();
+        let (dx, dy, dz) = (
+            point[0] - gun[0],
+            point[1] - gun[1],
+            point[2] - (gun[2] + 21.0),
+        );
+        let yaw = dy.atan2(dx).to_degrees();
+        let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
+        for _ in 0..4 {
+            self.look([pitch, yaw]);
+        }
     }
 
     /// A reliable client command from the gunner, then two frames.
@@ -595,11 +618,7 @@ fn a_turret_rounds_impacts_name_the_gun() {
         return;
     };
     rig.tap(BUTTON_USE);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     let mut others = Vec::new();
     for _ in 0..6 {
         others.extend(rig.frame([fire, fire]).impact_others);
@@ -621,12 +640,8 @@ fn a_turret_round_is_heard() {
         return;
     };
     rig.tap(BUTTON_USE);
-    let h = rig.still();
     assert!(rig.sv.bot_noises().is_empty(), "noise before the trigger");
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     rig.frame([fire, fire]);
     let heard = rig.sv.bot_noises();
     assert_eq!(heard.len(), 1, "{heard:?}");
@@ -642,7 +657,6 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     rig.target_wbuttons = WBUTTON_CROUCH;
     rig.hold(10);
     let p = &PROTOCOL_V1;
-    let gun = rig.gun_origin();
     let ps = |rig: &Rig| {
         rig.target
             .snapshots()
@@ -653,25 +667,12 @@ fn round_at_a_target_standing_up(gunner_second: bool, after: usize, aim_z: f32) 
     };
     let target = ps(&rig).origin(p);
     // At a standing head; the crouched bones end below it.
-    let (dx, dy, dz) = (
-        target[0] - gun[0],
-        target[1] - gun[1],
-        target[2] + aim_z - (gun[2] + 21.0),
-    );
-    let yaw = dy.atan2(dx).to_degrees();
-    let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
-    for _ in 0..4 {
-        rig.look([pitch, yaw]);
-    }
+    rig.aim_at([target[0], target[1], target[2] + aim_z]);
     let before = ps(&rig).health();
     assert_eq!(before, 100);
     rig.target_wbuttons = 0;
     rig.hold(after);
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    let fire = rig.fire();
     let s = rig.frame_at(&[(CMD_MS, fire)]);
     assert_eq!(s.viewlocked, 2);
     Some(before - ps(&rig).health())
@@ -771,11 +772,7 @@ fn our_ease_rows(gunner_second: bool) -> Option<Vec<EaseRow>> {
         rig.look(view);
     }
     let fire = |rig: &mut Rig| {
-        let h = rig.still();
-        let f = UserCmd {
-            buttons: h.buttons | BUTTON_ATTACK,
-            ..h
-        };
+        let f = rig.fire();
         let s = rig.frame([f, f]);
         pose_hit(rig, s.t).map(|h| h[0])
     };
@@ -1065,22 +1062,8 @@ fn a_gunner_killed_by_a_turret_round_lets_go_that_frame() {
         "placed at {died_at:?}, stood at {stood:?}"
     );
 
-    let gun = rig.gun_origin();
-    let (dx, dy, dz) = (
-        died_at[0] - gun[0],
-        died_at[1] - gun[1],
-        died_at[2] + 40.0 - (gun[2] + 21.0),
-    );
-    let yaw = dy.atan2(dx).to_degrees();
-    let pitch = -dz.atan2(dx.hypot(dy)).to_degrees();
-    for _ in 0..4 {
-        rig.look([pitch, yaw]);
-    }
-    let h = rig.still();
-    let fire = UserCmd {
-        buttons: h.buttons | BUTTON_ATTACK,
-        ..h
-    };
+    rig.aim_at([died_at[0], died_at[1], died_at[2] + 40.0]);
+    let fire = rig.fire();
     let other_seq = |rig: &Rig| {
         rig.gunner
             .snapshots()
@@ -1197,12 +1180,6 @@ fn who(num: i64, gun: u32) -> String {
     }
 }
 
-fn kv(rest: &str) -> BTreeMap<&str, &str> {
-    rest.split_whitespace()
-        .filter_map(|t| t.split_once('='))
-        .collect()
-}
-
 fn floats<const N: usize>(s: &str) -> [f32; N] {
     let mut out = [0.0; N];
     for (i, v) in s.split(',').take(N).enumerate() {
@@ -1250,7 +1227,7 @@ fn parse(text: &str) -> Capture {
             .find_map(|l| l.strip_prefix(key))
             .unwrap_or_else(|| panic!("no {key:?} header"))
     };
-    let weapon = kv(header("# gunner "))["weapon"].to_string();
+    let weapon = common::kv(header("# gunner "))["weapon"].to_string();
     let gun = header("# turret ")
         .split_whitespace()
         .next()
@@ -1270,7 +1247,7 @@ fn parse(text: &str) -> Capture {
         {
             phase = name.to_string();
         } else if let Some(rest) = line.strip_prefix("!cmd ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             cmds.push(RetailCmd {
                 st: i("st"),
@@ -1286,7 +1263,7 @@ fn parse(text: &str) -> Capture {
                 },
             });
         } else if let Some(rest) = line.strip_prefix("!trace ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             if traces.is_empty() {
                 start = m.get("exact").map(|v| floats(v));
             }
@@ -1319,7 +1296,7 @@ fn parse(text: &str) -> Capture {
             };
             traces.push((phase.clone(), s));
         } else if let Some(rest) = line.strip_prefix("!turret ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             turret.turret_angles2 = floats(m["angles2"]);
             turret.turret_e_flags = i("eFlags");
@@ -1337,13 +1314,13 @@ fn parse(text: &str) -> Capture {
             s.turret_ring = turret.turret_ring;
             s.turret_parms = turret.turret_parms;
         } else if let Some(rest) = line.strip_prefix("!event ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i64>().unwrap();
             let s = &mut traces.last_mut().expect("an !event after a !trace").1;
             s.events
                 .push((i("event") as i32, i("parm") as i32, who(i("entity"), gun)));
         } else if let Some(rest) = line.strip_prefix("!victim ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let i = |k: &str| m[k].parse::<i32>().unwrap();
             let s = &mut traces.last_mut().expect("a !victim after a !trace").1;
             s.victim = Some(Victim {
@@ -1356,7 +1333,7 @@ fn parse(text: &str) -> Capture {
                 solid: i("solid"),
             });
         } else if let Some(rest) = line.strip_prefix("!impact ") {
-            let m = kv(rest);
+            let m = common::kv(rest);
             let s = &mut traces.last_mut().expect("an !impact after a !trace").1;
             s.impacts
                 .push((m["event"].parse().unwrap(), floats(m["origin"])));
@@ -1767,7 +1744,7 @@ fn target_rows(cap: &Capture, log: &str, ours: &[Sample]) -> Vec<String> {
     let mut rows = Vec::new();
     let mut compared = 0;
     for rest in log.lines().filter_map(|l| l.strip_prefix("FALL ")) {
-        let k = kv(rest);
+        let k = common::kv(rest);
         let t: i32 = k["t"].parse().expect("t=");
         let Some(o) = ours.get(&t) else { continue };
         compared += 1;
@@ -1916,7 +1893,7 @@ fn spawn_gate(
     };
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
-        target_spawn: spawn_at(&read(&path("-script"))).or(Some(PRE_SPAWNAT)),
+        target_spawn: common::spawn_at(&read(&path("-script")), "0").or(Some(PRE_SPAWNAT)),
         ..parse(&read(&path("")))
     };
     let place = place_ms(read(&path("-script")).lines(), 0).expect("retail's PROBE place");
@@ -2015,7 +1992,7 @@ fn hit_replay(
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
         cvars,
-        target_spawn: spawn_at(&script).or(Some(PRE_SPAWNAT)),
+        target_spawn: common::spawn_at(&script, "0").or(Some(PRE_SPAWNAT)),
         ..parse(&read(&path("")))
     };
     let place = place_ms(script.lines(), 0).expect("retail's PROBE place");
@@ -2051,19 +2028,6 @@ fn hitbody_rows<'a>(
 /// drift off this sloped point puts ours on retail's origin to 0.001 on each of
 /// them. Not measured: that retail's target spawned here.
 const PRE_SPAWNAT: common::SpawnAt = common::CARENTAN_NORTH;
-
-/// Client 0's first `PROBE spawnat <num> <origin> <angles>` line.
-fn spawn_at(script: &str) -> Option<([f32; 3], [f32; 3])> {
-    let rest = script
-        .lines()
-        .filter(|l| !l.starts_with('#'))
-        .find_map(|l| l.split_once("PROBE spawnat 0 ").map(|(_, r)| r))?;
-    let v: Vec<f32> = rest
-        .split(['(', ')', ','])
-        .filter_map(|x| x.trim().parse().ok())
-        .collect();
-    Some(([v[0], v[1], v[2]], [v[3], v[4], v[5]]))
-}
 
 /// A `fine1` number: `<int>:<thousandths>:<millionths of one>`.
 fn fine(c: &str) -> f64 {
@@ -2313,7 +2277,7 @@ fn gungrid_gate(
     let cap = Capture {
         target_cmds: target_cmds(&read(&path("-target"))),
         cvars,
-        target_spawn: spawn_at(&script),
+        target_spawn: common::spawn_at(&script, "0"),
         ..parse(&read(&path("")))
     };
     let place = place_ms(script.lines(), 0).expect("retail's PROBE place");
@@ -2667,7 +2631,7 @@ fn the_1_5_and_uo_barrels_follow_the_clamped_view() {
         let gun_angles: [f32; 3] = text
             .lines()
             .find_map(|l| l.strip_prefix("# turret "))
-            .map(|l| floats(kv(l)["angles"]))
+            .map(|l| floats(common::kv(l)["angles"]))
             .expect("the gun's angles in the header");
         let def = TurretDef::parse(STAND_FILE).unwrap();
         let mut ours = TurretRecord::new("mg42_bipod_stand_mp", def, TurretKeys::default(), 0.0);
@@ -2767,11 +2731,7 @@ fn a_gunner_never_meets_his_own_round() {
             for _ in 0..4 {
                 rig.look([pitch, yaw + turn]);
             }
-            let h = rig.still();
-            let fire = UserCmd {
-                buttons: h.buttons | BUTTON_ATTACK,
-                ..h
-            };
+            let fire = rig.fire();
             assert_eq!(rig.frame([fire, fire]).viewlocked, 2, "{info}: fired");
             rig.hold(1);
             let health = rig.gunner.snapshots().newest().unwrap().ps.health();
@@ -2855,7 +2815,7 @@ fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture
     let traces: Vec<BTreeMap<&str, &str>> = fixture
         .lines()
         .filter_map(|l| l.strip_prefix("!trace "))
-        .map(kv)
+        .map(common::kv)
         .collect();
     let at = |m: &BTreeMap<&str, &str>, k: &str| m[k].parse::<i32>().unwrap();
     let spawn = traces
@@ -2870,7 +2830,7 @@ fn a_gunner_spawned_off_the_gun(fs: Option<Pk3Fs>, p: &'static Cod1Wire, fixture
     let cmds: Vec<UserCmd> = fixture
         .lines()
         .filter_map(|l| l.strip_prefix("!cmd "))
-        .map(kv)
+        .map(common::kv)
         .filter(|m| (spawn_t + 1..=ran).contains(&at(m, "st")))
         .flat_map(|m| {
             let cmd = UserCmd {
@@ -2920,7 +2880,7 @@ fn the_fall_off_the_sandbags_matches_retail_to_the_bit() {
         .lines()
         .filter(|l| l.starts_with("!trace "))
         .map(|l| {
-            let m = kv(l);
+            let m = common::kv(l);
             (m["serverTime"].parse().unwrap(), m["exact"].to_string())
         })
         .collect();

@@ -394,9 +394,9 @@ pub struct ObjectTable {
     /// FIFO of freed slots that `G_Spawn` drains before it bumps the counter.
     /// Each slot carries the clock it was freed on.
     free_list: std::collections::VecDeque<(u32, i32)>,
-    /// Numbers [`Self::queue_number`] put on the free list ahead of the
-    /// entity's own free, which then leaves the list alone.
-    queued: std::collections::HashSet<u32>,
+    /// The entities, clients and HUD elements freed since the frame's last thread pass, with the
+    /// script objects they left ([`Self::take_removed`]); `None` where those go with the free.
+    removed: Option<Vec<(EntId, StructId)>>,
     /// How long a freed slot waits before `G_Spawn` hands it out again:
     /// `None` on CoD1, 500 ms on CoD2 (`G_Spawn` 0x811e9d6 asks 0x811e988,
     /// cod2-protocol.md 15.1).
@@ -427,7 +427,7 @@ impl ObjectTable {
             hud_gens: vec![0; MAX_HUDELEMS as usize],
             num_entities: FIRST_MAP_ENTITY,
             free_list: std::collections::VecDeque::new(),
-            queued: std::collections::HashSet::new(),
+            removed: None,
             reuse_after_ms: None,
             clock_ms: 0,
             edits: 0,
@@ -445,6 +445,33 @@ impl ObjectTable {
     /// its free, or once the counter is at the table's end.
     pub fn set_reuse_after(&mut self, ms: i32) {
         self.reuse_after_ms = Some(ms);
+    }
+
+    /// CoD2's and CoD4's `Scr_FreeEntityNum` (1.7's 0x8156fbe): from here on a free leaves the
+    /// script object behind until [`Self::take_removed`].
+    pub fn keep_removed_objects(&mut self) {
+        self.removed = Some(Vec::new());
+    }
+
+    /// The object `id` left at its free.
+    pub fn removed_object(&self, id: EntId) -> Option<StructId> {
+        let mut left = self.removed.as_ref()?.iter();
+        left.find(|r| r.0 == id).map(|r| r.1)
+    }
+
+    /// The freed entities but those `keep` names, whose objects are gone from here on.
+    pub fn take_removed(&mut self, keep: impl Fn(EntId) -> bool) -> Vec<EntId> {
+        let Some(removed) = &mut self.removed else {
+            return Vec::new();
+        };
+        let gone = removed.extract_if(.., |r| !keep(r.0));
+        gone.map(|r| r.0).collect()
+    }
+
+    fn leave_object(&mut self, id: EntId, e: Option<GEntity>) {
+        if let (Some(removed), Some(e)) = (&mut self.removed, e) {
+            removed.push((id, e.script));
+        }
     }
 
     /// `level.time`, for [`Self::set_reuse_after`]'s rule.
@@ -607,7 +634,10 @@ impl ObjectTable {
     /// resets `HostClient`.
     pub fn free_client(&mut self, slot: usize) {
         self.edits += 1;
-        if slot < MAX_CLIENTS && self.ents[slot].take().is_some() {
+        if slot < MAX_CLIENTS
+            && let Some(e) = self.ents[slot].take()
+        {
+            self.leave_object(EntId(slot as u32, self.ent_gens[slot]), Some(e));
             self.ent_gens[slot] = self.ent_gens[slot].wrapping_add(1);
         }
     }
@@ -634,7 +664,8 @@ impl ObjectTable {
         }
         if id.0 >= FIRST_HUD_ELEM {
             let i = (id.0 - FIRST_HUD_ELEM) as usize;
-            self.huds[i] = None;
+            let e = self.huds[i].take();
+            self.leave_object(id, e);
             self.hud_gens[i] = self.hud_gens[i].wrapping_add(1);
             return;
         }
@@ -644,9 +675,10 @@ impl ObjectTable {
     fn release(&mut self, num: u32) {
         let n = num as usize;
         self.edits += 1;
-        self.ents[n] = None;
+        let e = self.ents[n].take();
+        self.leave_object(EntId(num, self.ent_gens[n]), e);
         self.ent_gens[n] = self.ent_gens[n].wrapping_add(1);
-        if num >= FIRST_MAP_ENTITY && !self.queued.remove(&num) {
+        if num >= FIRST_MAP_ENTITY {
             self.free_list.push_back((num, self.clock_ms));
         }
     }
@@ -664,30 +696,19 @@ impl ObjectTable {
         Some(EntId(id.0, self.ent_gens[n]))
     }
 
-    /// CoD2's and CoD4's `delete()`: `G_FreeEntity` runs inside the call, so the
-    /// number joins the free list's tail now, stamped now; the entity
-    /// itself goes with the deferred free (cod4-combat.md 14).
-    pub fn queue_number(&mut self, id: EntId) {
-        if self.get(id).is_some()
-            && (FIRST_MAP_ENTITY..ENTITYNUM_WORLD).contains(&id.0)
-            && self.queued.insert(id.0)
-        {
-            self.free_list.push_back((id.0, self.clock_ms));
-        }
-    }
-
     /// `HudElem_ClientDisconnect` (0x4c0ec): free every element drawn for
     /// client `slot` alone, the `newClientHudElem` records whose owner is its
     /// entity number. A team or shared element is left alone.
-    pub fn free_client_hud_elems(&mut self, slot: usize) {
+    pub fn free_client_hud_elems(&mut self, slot: usize) -> Vec<EntId> {
         let owned: Vec<EntId> = self
             .iter_hud_elems()
             .filter(|(_, e)| e.hud.is_some_and(|h| h.owner == slot as u32))
             .map(|(id, _)| id)
             .collect();
-        for id in owned {
+        for &id in &owned {
             self.free(id);
         }
+        owned
     }
 
     /// Arms `id`'s think. `at_ms` is on the same clock `run_thinks` reads
@@ -880,6 +901,8 @@ impl ObjectTable {
             let fields = e.engine.iter().chain(e.client.iter().flatten());
             out.extend(fields.filter(|v| matches!(v, Value::Struct(_) | Value::Array(_))));
         }
+        let removed = self.removed.iter().flatten();
+        out.extend(removed.map(|r| Value::Struct(r.1)));
     }
 
     #[cfg(test)]
@@ -937,33 +960,6 @@ mod tests {
             assert_eq!(t.spawn(cx).unwrap().0, b.0);
             assert_eq!(t.spawn(cx).unwrap().0, a.0);
             assert_eq!(t.spawn(cx).unwrap(), EntId(c.0 + 1, 0));
-        });
-    }
-
-    /// cod4-combat.md 14.
-    #[test]
-    fn a_queued_number_keeps_the_delete_order() {
-        let mut vm = vcod_gsc::Vm::new();
-        vm.with_cx(|cx| {
-            let mut t = ObjectTable::new();
-            t.set_reuse_after(500);
-            t.set_clock(1000);
-            let a = t.spawn(cx).unwrap();
-            let b = t.spawn(cx).unwrap();
-            t.queue_number(b);
-            t.queue_number(a);
-            t.set_clock(1600);
-            assert_eq!(t.spawn(cx).unwrap().0, b.0 + 1);
-            t.free(a);
-            t.free(b);
-            assert_eq!(t.spawn(cx).unwrap().0, b.0);
-            assert_eq!(t.spawn(cx).unwrap().0, a.0);
-            let c = t.spawn(cx).unwrap();
-            assert_eq!(c.0, b.0 + 2);
-            t.force_num_entities_for_test(ENTITYNUM_WORLD);
-            t.queue_number(c);
-            t.free(EntId(b.0, 1));
-            assert_eq!(t.spawn(cx).unwrap().0, b.0, "a full table");
         });
     }
 

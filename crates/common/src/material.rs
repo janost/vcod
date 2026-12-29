@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     Zero,
     One,
@@ -133,7 +133,7 @@ pub enum TcGen {
 
 /// `depthFunc`: the stage's depth test (CoDMP.exe 0x4f8990, GL state bits
 /// 0x20000 and 0x40000).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DepthFunc {
     #[default]
     LessEqual,
@@ -141,7 +141,7 @@ pub enum DepthFunc {
     Always,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlphaFunc {
     Gt0,
     Lt128,
@@ -163,6 +163,9 @@ pub enum RgbGen {
     LightingDiffuse,
     /// `lightingPrecalc` (gen 0xb): the entity's `shaderRGBA` on a model.
     LightingPrecalc,
+    /// The entity's `shaderRGBA`, or white less it (gens 3 and 4).
+    Entity,
+    OneMinusEntity,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -197,10 +200,7 @@ pub struct SkyParms {
 pub struct SurfaceBits {
     pub sky: bool,
     pub nodraw: bool,
-    pub trans: bool,
     pub water: bool,
-    pub nonsolid: bool,
-    pub nolightmap: bool,
     /// `surfaceParm nodlight`: surface flag 0x20000, which keeps the
     /// dlight pass off (0x500d3a).
     pub nodlight: bool,
@@ -303,13 +303,16 @@ pub enum PolygonOffset {
     Single,
     Double,
     Const,
+    /// CoD2's and CoD4's 1 and 2: `r_polygonOffsetBias` is a share of the whole depth range, not
+    /// the depth buffer's units (cod2-materials.md 3.1).
+    Range,
+    RangeDouble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct ClassedStage {
     pub class: DrawClass,
     pub depth_write: bool,
-    pub bias: bool,
     pub two_sided: bool,
 }
 /// The engine's default image (`*default`, `R_CreateDefaultImage` 0x4f0380);
@@ -392,6 +395,21 @@ pub enum TexSemantic {
 pub struct TextureBinding {
     pub semantic: TexSemantic,
     pub image: ImageRef,
+    pub filter: TexFilter,
+}
+
+/// How a CoD4 texture filters: the `samplerState` bytes stock materials name
+/// (cod4-world.md 9.11). CoD1 and CoD2 name none but `r_textureMode`'s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TexFilter {
+    /// `r_textureMode`'s; on CoD4 2x anisotropy and the nearest mipmap.
+    #[default]
+    Common,
+    Aniso2Trilinear,
+    Aniso4,
+    Aniso4Trilinear,
+    /// The nearest texel.
+    Point,
 }
 
 /// A CoD2 `lmap*` technique's switches (docs/research/cod2-materials.md 9): which of the colour,
@@ -428,6 +446,9 @@ pub struct Cod4Lit {
     /// `sm`: technique 9 reads the sun's shadow map in place of the baked
     /// visibility while one is drawn (cod4-world.md 3.6).
     pub sun_shadow: bool,
+    /// `b0` with `s0`: the shader multiplies the diffuse by the alpha and adds the
+    /// specular whole, for a (One, InvSrcAlpha) blend (cod4-world.md 8.1).
+    pub glass: bool,
 }
 
 /// A CoD4 lit set's light source.
@@ -518,14 +539,14 @@ pub struct Material {
     pub phong: Option<PhongLit>,
     /// A CoD2 `vertcol_mul*` decal (`effect_multiply`): the stage multiplies
     /// the framebuffer by `lerp(1, colour * vertex rgb, vertex alpha)`
-    /// (cod2-materials.md 9, "Multiply decal"). Always false on CoD1.
+    /// (cod2-materials.md 9), and CoD2's second adds the fog back.
     pub vertex_multiply: bool,
     /// How a CoD2 model surface takes the map's light. Always
     /// [`ModelLight::None`] on CoD1.
     pub model_light: ModelLight,
     /// A [`ModelLight::Probe`] set's entity technique. `None` on CoD1.
     pub probe: Option<ProbeLit>,
-    /// A [`ModelLight::Probe`] set's static model technique (`lightprobe
+    /// A probe or ambient set's static model technique (`lightprobe
     /// smodel cached`, `lprobe_smc*`), which a static prop draws per pixel
     /// (cod2-materials.md 9.6). `None` on CoD1.
     pub smodel: Option<ProbeLit>,
@@ -543,8 +564,8 @@ pub struct Material {
     /// Whether an entity's draw culls back faces: a CoD1 script without `cull none`, a CoD2 material
     /// under `mtlCullFace == Back`, a CoD4 one whose lit state does (cod4-world.md 8).
     pub entity_cull: bool,
-    /// A CoD4 `distortion_*` effect's `distortionScale.xy`: how far its offset map bends the copy
-    /// of the scene it draws (cod4-effects.md 17).
+    /// A CoD2 or CoD4 `distortion*` effect's `distortionScale.xy`: how far its offset map bends the
+    /// copy of the scene it draws (cod2-materials.md 9.11, cod4-effects.md 17).
     pub distortion: Option<[f32; 2]>,
     /// Whether a CoD2 material's set names the `shadowcookie caster` and `shadowcookie receiver`
     /// techniques: it draws into a shadow cookie, or takes them (cod2-materials.md 9.8).
@@ -707,6 +728,14 @@ impl Material {
             .map(|t| &t.image)
     }
 
+    /// The filter of the texture under `semantic`.
+    pub fn filter(&self, semantic: TexSemantic) -> TexFilter {
+        self.textures
+            .iter()
+            .find(|t| t.semantic == semantic)
+            .map_or(TexFilter::default(), |t| t.filter)
+    }
+
     /// Per-stage draw facts; `None` when `idx` is out of range.
     pub fn classify_stage(&self, idx: usize) -> Option<ClassedStage> {
         let st = self.stages.get(idx)?;
@@ -720,7 +749,6 @@ impl Material {
         Some(ClassedStage {
             class,
             depth_write: st.writes_depth(),
-            bias: self.depth_bias.is_some(),
             two_sided: self.cull == Cull::None,
         })
     }
@@ -1474,28 +1502,69 @@ mod tests {
     }
 
     #[test]
-    fn has_animated_tcmods_truth_table() {
-        assert!(!has_animated_tcmods(&[]));
-        assert!(!has_animated_tcmods(&[TcMod::Scale(2.0, 2.0)]));
-        assert!(!has_animated_tcmods(&[TcMod::Transform([1.0; 6])]));
-        assert!(has_animated_tcmods(&[TcMod::Scroll(0.1, 0.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Rotate(30.0)]));
-        assert!(has_animated_tcmods(&[TcMod::Stretch(Wave {
-            form: WaveForm::Sin,
-            base: 1.0,
-            amp: 0.1,
-            phase: 0.0,
-            freq: 1.0
-        })]));
-        assert!(has_animated_tcmods(&[TcMod::Turb {
-            amp: 1.0,
-            phase: 0.0,
-            freq: 1.0
-        }]));
-        // static mods alongside an animated one still animate
-        assert!(has_animated_tcmods(&[
-            TcMod::Scale(2.0, 2.0),
-            TcMod::Scroll(0.1, 0.0)
-        ]));
+    fn a_stage_classes_by_its_blend_depth_write_and_cull() {
+        use BlendFactor::*;
+        use DrawClass::{Additive, Blend, Opaque};
+        let alpha = Some((SrcAlpha, OneMinusSrcAlpha));
+        let zero = Some((One, Zero));
+        let classed = |class, depth_write, two_sided| ClassedStage {
+            class,
+            depth_write,
+            two_sided,
+        };
+        for (blend, depth_write, cull, want) in [
+            (None, None, Cull::Back, classed(Opaque, true, false)),
+            (None, Some(true), Cull::Back, classed(Opaque, true, false)),
+            (None, Some(false), Cull::Back, classed(Opaque, false, false)),
+            (alpha, None, Cull::Back, classed(Blend, false, false)),
+            (alpha, Some(true), Cull::Back, classed(Blend, true, false)),
+            (zero, None, Cull::Back, classed(Blend, true, false)),
+            (zero, Some(false), Cull::Back, classed(Blend, false, false)),
+            (
+                Some((One, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((SrcAlpha, One)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((DstColor, SrcAlphaSaturate)),
+                None,
+                Cull::Back,
+                classed(Additive, false, false),
+            ),
+            (
+                Some((One, OneMinusSrcColor)),
+                None,
+                Cull::Back,
+                classed(Blend, false, false),
+            ),
+            (None, None, Cull::None, classed(Opaque, true, true)),
+            (alpha, Some(true), Cull::None, classed(Blend, true, true)),
+        ] {
+            let material = Material {
+                cull,
+                stages: vec![Stage {
+                    bundles: Vec::new(),
+                    blend,
+                    depth_write,
+                    alpha_func: None,
+                    depth_func: DepthFunc::LessEqual,
+                    rgb_gen: RgbGen::Identity,
+                    alpha_gen: AlphaGen::Identity,
+                }],
+                ..Material::base("t")
+            };
+            assert_eq!(
+                material.classify_stage(0),
+                Some(want),
+                "{blend:?} {depth_write:?} {cull:?}"
+            );
+        }
     }
 }

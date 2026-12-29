@@ -12,7 +12,7 @@ pub enum Screen {
     Off,
     /// `RB_BlendSavedScreenBlurredCmd`: the last capture over this frame
     /// at `0.01 ^ (age / decay)`, then this frame captured.
-    Blur { decay_ms: i32 },
+    Blur(crate::screen_blend::Trail),
     /// The first frame of a flash: captured, nothing drawn.
     Save,
     /// `RB_BlendSavedScreenFlashedCmd`: the still times `grab` plus `white`, added to the frame;
@@ -126,10 +126,11 @@ pub(crate) fn left_ms(parms: Option<&ShockParms>, start: i32, duration: i32, now
     parms.map_or(0, |_| start.wrapping_sub(now).wrapping_add(duration))
 }
 
-/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record blends the
-/// screen (cod4-hud.md 19).
+/// `CG_Flashbanged` (`iw3mp.exe` 0x42c6f3): a shock still running at `now` whose record is not a
+/// `blurred` one (cod4-hud.md 19).
 pub(crate) fn flashbanged(parms: Option<&ShockParms>, start: i32, duration: i32, now: i32) -> bool {
-    left_ms(parms, start, duration, now) > 0 && parms.is_some_and(|p| p.screen != ScreenType::None)
+    left_ms(parms, start, duration, now) > 0
+        && parms.is_some_and(|p| p.screen != ScreenType::Blurred)
 }
 
 /// What `cg.shellshock` carries from frame to frame.
@@ -238,9 +239,10 @@ impl Cod4Shock {
             // has a capture from the next frame on.
             self.still = true;
             let share = ramp(left, p.blur_fade_ms);
-            return Screen::Blur {
+            return Screen::Blur(crate::screen_blend::Trail {
                 decay_ms: (share * p.blur_effect_ms as f32).round_ties_even() as i32,
-            };
+                now: span.now,
+            });
         }
         if !std::mem::replace(&mut self.still, true) {
             return Screen::Save;

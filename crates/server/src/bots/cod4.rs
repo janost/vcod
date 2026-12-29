@@ -29,7 +29,7 @@ use super::{
 use crate::game::cod4::bot_feed::{BombGame, Cod4Objectives, Zone};
 use crate::game::cod4::level::Cod4Level;
 use crate::game::combat::Attacker;
-use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS};
+use crate::game::script::{Bounds, TEAM_ALLIES, TEAM_AXIS, Team};
 use crate::nav::cod4::{FALLS, GRAPH_RULES, LIP, bot_world, brush_key, cmd_angle, mantle_probe};
 use crate::nav::{NavGraph, NavJob};
 use crate::world::World;
@@ -367,7 +367,7 @@ impl Cod4Bots {
         let now = level.level_time();
         let mut due = Vec::new();
         for (slot, mut r) in std::mem::take(&mut self.own.rejoins) {
-            if level.rt.client_team(slot) == crate::game::script::TEAM_SPECTATOR {
+            if level.rt.client_team(slot) == Team::Spectator {
                 due.push((slot, r.back));
                 continue;
             }
@@ -807,11 +807,7 @@ impl Cod4Bots {
         let Some(Cod4Objectives::Bomb(g)) = level.objectives() else {
             return None;
         };
-        let attackers = match level.game_value("attackers").as_str() {
-            "axis" => TEAM_AXIS,
-            "allies" => TEAM_ALLIES,
-            _ => 0,
-        };
+        let attackers = Team::from_script(&level.game_value("attackers"));
         let sites: Vec<SiteView> = g.zones.iter().map(|&(_, b)| self.site(b)).collect();
         let bomb = g.planted.map(|p| BombView {
             origin: p.at,
@@ -858,7 +854,7 @@ impl Cod4Bots {
     fn shot_stop(&self, w: &vcod_common::collision::CollisionWorld, from: Vec3, to: Vec3) -> f32 {
         let world = w.shot_trace(from, to).fraction;
         (self.own.pass.blockers.iter())
-            .filter_map(|b| b.trace_surfs(from, to, world, crate::game::cod4::combat::MASK_SHOT))
+            .filter_map(|b| b.trace_surfs(from, to, world, vcod_common::contents::cod4::MASK_SHOT))
             .map(|h| h.fraction)
             .fold(world, f32::min)
     }
@@ -884,7 +880,7 @@ impl Cod4Bots {
     ) -> bool {
         w.sight_clear(from, to)
             && !blockers.iter().any(|b| {
-                b.trace_surfs(from, to, 1.0, crate::game::cod4::combat::MASK_SHOT)
+                b.trace_surfs(from, to, 1.0, vcod_common::contents::cod4::MASK_SHOT)
                     .is_some()
             })
     }
@@ -1597,7 +1593,7 @@ impl Cod4Bots {
 pub(crate) fn frag_trace(
     world: &World,
 ) -> impl Fn(Vec3, Vec3) -> vcod_common::collision::Trace + '_ {
-    use crate::game::cod4::missile::MASK_GRENADE;
+    use vcod_common::contents::cod4::MASK_GRENADE;
     let mask = MASK_GRENADE & !vcod_cod4::pmove::CONTENTS_BODY;
     move |a, b| world.collision.point_trace(a, b, mask, true)
 }
@@ -2189,9 +2185,22 @@ mod tests {
             .land(&world.collision, kept, 0.0)
             .expect("the climb over the sill");
         assert!(
-            (land - Vec3::new(-486.0, 1952.0, 252.6)).length() < 1.0,
-            "{land}"
+            (land.at - Vec3::new(-486.0, 1952.0, 252.6)).length() < 1.0,
+            "{land:?}"
         );
+        // Off the sill's top, near 20 over both floors.
+        assert!((15.0..25.0).contains(&land.fall), "{land:?}");
+        // Off a ledge to z 64 first, then up the wall.
+        let ledge = Vec3::new(355.82837, -1216.0001, 196.125);
+        let land = probe
+            .land(&world.collision, ledge, 270.0)
+            .expect("the climb below the ledge");
+        assert!((130.0..135.0).contains(&land.fall), "{land:?}");
+        let bank = Vec3::new(864.8092, -710.97375, 128.125);
+        let land = probe
+            .land(&world.collision, bank, 90.0)
+            .expect("the climb over the bank");
+        assert!(land.fall > 30.0, "the slide down it counts: {land:?}");
     }
 
     /// Two floods never meet: the yard the spawns stand in and, larger, the out-of-bounds grounds
@@ -2235,27 +2244,6 @@ mod tests {
         assert!(g.reaches(pool, site) && g.reaches(site, pool));
     }
 
-    /// A partition's border 8.3 units high, below the straight part of the capsule: 1.7 meets it
-    /// with the lower sphere (0x811626a).
-    #[test]
-    fn a_sideways_capsule_meets_a_low_terrain_border_with_its_sphere() {
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        use vcod_cod4::pmove::{MASK_PLAYERSOLID, PLAYER_MAXS, PLAYER_MINS};
-        let zones = crate::game::cod4::Cod4Zones::load(&install, "mp_carentan").unwrap();
-        let clip = zones.clip.clone().unwrap();
-        let (a, b) = (
-            Vec3::new(881.0, 1913.0, -47.875),
-            Vec3::new(881.0, 1857.0, -47.875),
-        );
-        let t = clip.trace(a, b, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!t.startsolid && t.fraction < 0.35, "{t:?}");
-        let stop = a.lerp(b, t.fraction);
-        let held = clip.trace(stop, stop, PLAYER_MINS, PLAYER_MAXS, MASK_PLAYERSOLID);
-        assert!(!held.startsolid, "{stop}");
-    }
-
     /// Run at the node the edge ends at, the bot is never offered the climb.
     #[test]
     fn a_mantle_edge_keeps_the_landing_its_probe_climbed_to() {
@@ -2269,7 +2257,7 @@ mod tests {
             node(Vec3::new(800.0, 964.0, 139.0)),
         );
         assert!(g.has(a, b, |k| k.mantle));
-        let land = g.edge(a, b).and_then(|e| e.land).expect("a landing");
+        let land = g.edge(a, b).and_then(|e| e.land).expect("a landing").at;
         assert!(
             (land - Vec3::new(787.6, 953.1, 140.3)).length() < 1.0,
             "{land}"

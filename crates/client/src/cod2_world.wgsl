@@ -16,6 +16,13 @@ struct Camera {
     // a moved brush model's pose, unread here: a draw's record names its
     // transform
     model: mat4x4<f32>,
+    // the frame's point lights (cod2_light::PointLights), CoD2's alone
+    points: array<PointLight, 4>,
+};
+struct PointLight {
+    // w 1 / radius, 0 for none
+    origin: vec4<f32>,
+    colour: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -61,10 +68,7 @@ const M_FLAG: u32 = 128u;
 // a CoD4 `sm` set: technique 9 reads the sun shadow map
 // (cod4_sunshadow_recv.wgsl)
 const M_SUN_SHADOW: u32 = 256u;
-const MIP_COLOR: u32 = 1u;
-const MIP_NORMAL: u32 = 2u;
-const MIP_SPEC: u32 = 4u;
-const MIP_DETAIL: u32 = 8u;
+const M_GLASS: u32 = 512u;
 const AT_GT0: u32 = 1u;
 const AT_LT128: u32 = 2u;
 const AT_GE128: u32 = 3u;
@@ -241,16 +245,16 @@ struct Surface {
 // (cod4-client-perf.md 21).
 fn surface(in: VsOut) -> Surface {
     let cl = mat_flags.z;
-    var diffuse = sample_img(mat_img.x, in.uv, cl, (mat_flags.w & MIP_COLOR) != 0u);
+    var diffuse = sample_img(mat_img.x, in.uv, cl);
     if ((switches() & M_DETAIL) != 0u) {
-        let detail = sample_img(mat_img.w, in.uv * materials[mat_i].uniform.detail_scale.xy, 0u, (mat_flags.w & MIP_DETAIL) != 0u);
+        let detail = sample_img(mat_img.w, in.uv * materials[mat_i].uniform.detail_scale.xy, 0u);
         diffuse = vec4<f32>(diffuse.rgb + detail.rgb - 0.5, diffuse.a);
     }
     diffuse = diffuse * in.color;
     // the PC channel pick: x in alpha, y in green
     var ns = vec2<f32>(0.0);
     if ((switches() & (M_COD4 | M_NORMAL)) != M_COD4) {
-        ns = sample_img(mat_img.y, in.uv, cl, (mat_flags.w & MIP_NORMAL) != 0u).wy;
+        ns = sample_img(mat_img.y, in.uv, cl).wy;
     }
     let n = normalize(in.n0 + ns.x * in.t2 + ns.y * in.b2);
     return Surface(diffuse, n, ns);
@@ -261,7 +265,7 @@ fn surface(in: VsOut) -> Surface {
 fn sun_specular(in: VsOut, n: vec3<f32>, vis: f32) -> vec3<f32> {
     var out = vec3<f32>(0.0);
     if ((switches() & M_SPECULAR) != 0u) {
-        let spec = sample_img(mat_img.z, in.uv, mat_flags.z, (mat_flags.w & MIP_SPEC) != 0u);
+        let spec = sample_img(mat_img.z, in.uv, mat_flags.z);
         let n_dot_h = dot(normalize(in.half_angle), n);
         let strength = img(IMG_SPECULARITY, s_lin_clamp, vec2<f32>(spec.a, n_dot_h)).r;
         out = mix(0.3, 1.0, vis) * lights[sun_i].specular.rgb * spec.rgb * strength;
@@ -279,6 +283,9 @@ fn finish(in: VsOut, diffuse: vec4<f32>, light: vec3<f32>, spec: vec3<f32>) -> v
         discard;
     }
     // the camera's fog colour already carries identityLight
+    if ((switches() & M_GLASS) != 0u) {
+        return vec4<f32>((diffuse.rgb * a * light + spec) * in.fog.w + in.fog.rgb * a, a);
+    }
     return vec4<f32>((diffuse.rgb * light + spec) * in.fog.w + in.fog.rgb, a);
 }
 
@@ -349,15 +356,21 @@ fn cod4_specular_from(in: VsOut, n: vec3<f32>, l_dir: vec3<f32>, vis: f32, l_col
     var spec = vec3<f32>(0.0);
     // camera.time_pad.w 1: `r_specular` 0 (renderer::Cod4Options)
     if ((switches() & M_SPECULAR) != 0u && camera.time_pad.w == 0.0) {
-        let sm = sample_img(mat_img.z, in.uv, mat_flags.z, (mat_flags.w & MIP_SPEC) != 0u);
+        var sm = sample_img(mat_img.z, in.uv, mat_flags.z);
+        var env = materials[mat_i].uniform.env;
+        if ((switches() & M_GLASS) != 0u) {
+            // the vertex alpha, off where the map is black
+            let on = clamp(dot(sm.rgb, vec3<f32>(10.0)), 0.0, 1.0) * in.color.a;
+            sm = vec4<f32>(sm.rgb * in.color.a, sm.a * on);
+            env *= on;
+        }
         let v = normalize(in.world_pos - camera.eye_fog_mode.xyz);
         let vn = dot(v, n);
         let r = v - 2.0 * vn * n;
         let power = exp2(sm.a * 9.3775177) + 7.0;
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
-        let env = materials[mat_i].uniform.env;
         let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
-        let probe = textureSampleLevel(probes[probe_i], s_tex_clamp, r, max(6.0 - 8.0 * sm.a, 0.0));
+        let probe = textureSampleLevel(probes[probe_i], samplers[S_PROBE], r, max(6.0 - 8.0 * sm.a, 0.0));
         spec = (vis * glint * env.w * l_col + probe.rgb * probe.a) * sm.rgb * fresnel;
     }
     return spec;
@@ -427,13 +440,21 @@ fn cod4_attenuation(u: f32) -> vec3<f32> {
     return mix(lights[sun_i].atten[i0].rgb, lights[sun_i].atten[i1].rgb, x - f32(i0));
 }
 
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    load_flat(in);
-    let sf = surface(in);
-    if ((switches() & M_COD4) != 0u) {
-        return cod4_lit(in, sf);
+// The point lights retail draws over a CoD2 surface, one additive pass each (cod2_point.wgsl).
+fn point_lights(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let l = camera.points[i];
+        if (l.origin.w == 0.0) {
+            break;
+        }
+        sum += cod2_point_light(l.origin, l.colour.rgb, world, n);
     }
+    return sum;
+}
+
+// `lmap_*`: the lightmap, the sun and `points`.
+fn lightmapped(in: VsOut, sf: Surface, points: vec3<f32>) -> vec4<f32> {
     let w = img(IMG_LIGHTMAP_WEIGHTS, s_lin_clamp, sf.ns);
     let lm = vec3<f32>(
         dot(img(pages.x, s_lin_clamp, in.lm_uv), w),
@@ -442,7 +463,42 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     );
     let vis = img(pages.w, s_lin_clamp, in.lm_uv).r * dyn_shadow(in.screen);
     let sun_diffuse = vis * lights[sun_i].color.rgb * max(0.0, dot(lights[sun_i].dir.xyz, sf.n));
-    return finish(in, sf.diffuse, lm + sun_diffuse, sun_specular(in, sf.n, vis));
+    return finish(in, sf.diffuse, lm + sun_diffuse + points, sun_specular(in, sf.n, vis));
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    let sf = surface(in);
+    if ((switches() & M_COD4) != 0u) {
+        return cod4_lit(in, sf);
+    }
+    return lightmapped(in, sf, point_lights(in.world_pos, sf.n));
+}
+
+// An opaque CoD2 surface, whose point lights `fs_points` adds over the layers drawn on it.
+@fragment
+fn fs_opaque(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    return lightmapped(in, surface(in), vec3<f32>(0.0));
+}
+
+// The `l_point*` pass over an opaque surface, all four lights at once.
+@fragment
+fn fs_points(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    var reached = false;
+    for (var i = 0; i < 4; i++) {
+        let at = camera.points[i].origin;
+        reached = reached || (at.w != 0.0 && distance(at.xyz, in.world_pos) * at.w < 0.875);
+    }
+    if (!reached) {
+        discard;
+    }
+    let sf = surface(in);
+    var unlit_fog = in;
+    unlit_fog.fog = vec4<f32>(vec3<f32>(0.0), in.fog.w);
+    return finish(unlit_fog, sf.diffuse, point_lights(in.world_pos, sf.n), vec3<f32>(0.0));
 }
 
 // The depth prepass's `floatZ` on a CoD4 frame a feather reads (cod4-client-perf.md 35; 1.7's
@@ -457,7 +513,7 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
         load_flat(in);
         var a = 1.0;
         if ((switches() & M_ALPHA) != 0u) {
-            a = (sample_img(mat_img.x, in.uv, mat_flags.z, (mat_flags.w & MIP_COLOR) != 0u) * in.color).a;
+            a = (sample_img(mat_img.x, in.uv, mat_flags.z) * in.color).a;
         }
         if (!alpha_passes(a)) {
             discard;
@@ -478,7 +534,9 @@ fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
         + sf.n.y * vec3<f32>(0.0, 0.70710678, -0.70710678)
         + sf.n.z * vec3<f32>(0.57735027);
     let ar = abs(r);
-    let q = r / max(max(ar.x, ar.y), max(ar.z, 1e-6));
+    // `lprobe_smc_amb*`: the block's centre, the sun without `N.L`
+    let ambient = (switches() & M_AMBIENT) != 0u;
+    let q = select(r / max(max(ar.x, ar.y), max(ar.z, 1e-6)), vec3<f32>(0.0), ambient);
     let uv = in.lm_uv + q.xy * (0.5 / vec2<f32>(img_size(pages.x)));
     let probe = mix(
         img(pages.x, s_lin_clamp, uv),
@@ -486,8 +544,10 @@ fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
         0.5 + 0.5 * q.z,
     );
     let vis = probe.a;
-    let sun_diffuse = vis * lights[sun_i].color.rgb * max(0.0, dot(lights[sun_i].dir.xyz, sf.n));
-    return finish(in, sf.diffuse, probe.rgb + sun_diffuse, sun_specular(in, sf.n, vis));
+    let n_dot_l = select(max(0.0, dot(lights[sun_i].dir.xyz, sf.n)), 1.0, ambient);
+    let sun_diffuse = vis * lights[sun_i].color.rgb * n_dot_l;
+    let light = probe.rgb + sun_diffuse + point_lights(in.world_pos, sf.n);
+    return finish(in, sf.diffuse, light, sun_specular(in, sf.n, vis));
 }
 
 // The water's height: the normal map's red at `uv`, 3.7 and 3.7^2 times
@@ -518,7 +578,7 @@ fn fs_cod4_water(in: VsOut) -> @location(0) vec4<f32> {
     let n = normalize(vec3<f32>(hu - h0, hv - h0, 1.0));
     let vn = dot(v, n);
     let r = v - 2.0 * vn * n;
-    let probe = textureSample(probes[probe_i], s_tex_clamp, vec3<f32>(r.xy, abs(r.z)));
+    let probe = textureSample(probes[probe_i], samplers[S_PROBE], vec3<f32>(r.xy, abs(r.z)));
     let reflected = clamp(probe.rgb * probe.a * 4.0, vec3<f32>(0.0), vec3<f32>(1.0));
     let env = materials[mat_i].uniform.env;
     let fresnel = clamp(mix(env.x, env.y, pow(1.0 - abs(vn), env.z)), 0.0, 1.0);

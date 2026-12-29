@@ -66,14 +66,12 @@ fn melee_ends(
 /// A surface flag the melee's traces swing on through (tested at
 /// 0x80a247b and 0x80a25fc).
 const SURF_MELEE_PASS: u32 = 0x10;
-/// The melee's mask (0x2806891, pushed at 0x80a2417 and 0x80a25a0).
-const MASK_MELEE: u32 = 0x280_6891;
 
 /// `EV_ITEM_PICKUP` (cod4-netfields.md 9), what retail sends for the touch
 /// of a dropped weapon already held (cod4-combat.md 6).
 pub(super) const EV_ITEM_PICKUP: u32 = vcod_cod4::pmove::weapon::ev::ITEM_PICKUP;
 
-pub use vcod_cod4::collision::MASK_SHOT;
+use vcod_common::contents::cod4::MASK_GRENADE;
 /// `iDFlags` 4.
 pub const DFLAG_NO_KNOCKBACK: i32 = 4;
 /// `Bullet_Fire`'s range for everything but a spread weapon.
@@ -666,17 +664,19 @@ impl Combat4 {
 
     fn rig(&mut self, c: &Character) -> Option<Arc<PlayerRig>> {
         let src = self.src.clone()?;
-        self.rigs
-            .entry(c.clone())
-            .or_insert_with(|| {
-                let mut rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
-                    .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
-                    .ok()?;
+        if let Some(r) = self.rigs.get(c) {
+            return r.clone();
+        }
+        let rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
+            .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
+            .map(|mut rig| {
                 let models = rig.models.iter().map(|(m, _)| m.as_str());
                 rig.base = src.base_quats(&rig.skeleton, models);
-                Some(Arc::new(rig))
+                Arc::new(rig)
             })
-            .clone()
+            .ok();
+        self.rigs.insert(c.clone(), rig.clone());
+        rig
     }
 }
 
@@ -1068,7 +1068,7 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<MeleeContact> {
-        let targets = super::entity_damage::Targets::of(self, MASK_MELEE);
+        let targets = super::entity_damage::Targets::of(self, MASK_GRENADE);
         let grenades = (targets.grenades.iter())
             .filter(|(_, owner, _)| *owner != Some(slot as u32))
             .map(|(b, _, _)| b);
@@ -1086,11 +1086,12 @@ impl Cod4Level {
             (corners[3], corners[4], true),
         ];
         for (from, to, open_start) in rays.chain(edges) {
-            let mut c = self.locational_trace(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
+            let mut c =
+                self.locational_trace(from, to, slot, &BULLET_PRIORITY, bodies, MASK_GRENADE);
             let mut met = None;
             for b in &models {
                 if let Some(h) = b
-                    .trace_surfs(from, to, c.fraction, MASK_MELEE)
+                    .trace_surfs(from, to, c.fraction, MASK_GRENADE)
                     .filter(|h| h.fraction < c.fraction)
                 {
                     c = Contact {
@@ -1130,7 +1131,7 @@ impl Cod4Level {
                     met = Some((p.id.0, Default::default()));
                 }
             }
-            if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_MELEE) {
+            if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_GRENADE) {
                 c = Contact {
                     fraction: t.fraction,
                     client: None,
@@ -1806,7 +1807,6 @@ impl Cod4Level {
         let brushes = self.brushes.clone();
         let host = &mut self.rt.host;
         let mut items = std::mem::take(&mut host.cod4_mut().items);
-        items.retain(|i| host.ents.get(i.id).is_some_and(|e| !e.unlinked));
         let mut freed = Vec::new();
         for it in items.iter_mut() {
             let Some(c) = clip.as_deref() else { continue };
@@ -1830,11 +1830,9 @@ impl Cod4Level {
                 it.owner = ITEM_NO_OWNER;
             }
         }
-        items.retain(|i| !freed.contains(&i.id));
         let placing = std::mem::take(&mut host.cod4_mut().placing);
         for (at, mut it) in placing {
-            let deleted = host.ents.get(it.id).is_none_or(|e| e.unlinked);
-            let Some(clip) = clip.as_deref().filter(|_| !deleted) else {
+            let Some(clip) = clip.as_deref() else {
                 continue;
             };
             if now < at {
@@ -1955,9 +1953,9 @@ impl Cod4Level {
                 it.alt.stock = alt_stock;
             }
         }
-        // Out of the world now, freed once the frame's notifies reached it.
-        c4.items.retain(|i| !taken.contains(&i.id));
-        c4.taken.extend(taken);
+        for id in taken {
+            self.rt.host.free_entity(id);
+        }
     }
 
     /// Each live item as 1.7 sends it: `index` is its weapon plus 128 times its camo (0x80916e3),
@@ -2107,7 +2105,7 @@ fn flinch_yaw(dir: Option<[f32; 3]>, view_yaw: f32) -> u32 {
     let Some(dir) = dir else {
         return 0;
     };
-    let yaw = crate::game::builtins::math::vectoyaw(dir) as f32;
+    let yaw = vcod_common::pmove::vectoyaw(dir.into()) as f32;
     let view = if view_yaw < 0.0 {
         (f64::from(view_yaw) + 360.0) as f32
     } else {
@@ -2217,7 +2215,7 @@ fn damage_direction(from: Option<[f32; 3]>) -> [u32; 2] {
     let Some(d) = from else {
         return [255; 2];
     };
-    let angles = crate::game::builtins::math::vectoangles_1_7(d);
+    let angles = vcod_common::x87::vectoangles_1_7(d);
     [angles[0], angles[1]].map(|a| (f64::from(a) / 360.0 * 256.0) as i32 as u32)
 }
 

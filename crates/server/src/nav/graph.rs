@@ -22,8 +22,9 @@ pub struct Edge {
     /// until the body lands ([`Gait::CrouchJump`]), through a window too
     /// low for a standing body ([`NavGraph::link_pockets`]).
     pub crouched: bool,
-    /// A body a few units off the edge's line falls ([`NavGraph::mark_risky`]): a plan takes one
-    /// only where there is no other way ([`RISK_COST`]).
+    /// A body a few units off the edge's line falls, or its own fall hurts
+    /// ([`NavGraph::mark_risky`]): a plan takes one only where there is no other way
+    /// ([`RISK_COST`]).
     pub risky: bool,
     /// Only a CoD2 or CoD4 mantle climbs it ([`NavGraph::link_mantles`]): a
     /// bot on one runs at the wall and jumps once pmove offers the climb.
@@ -32,10 +33,20 @@ pub struct Edge {
     /// ([`NavGraph::link_back`]) lands only aimed at: a bot on the edge steers there
     /// ([`NavGraph::aim`]).
     pub aim: Option<glam::Vec2>,
-    /// A mantle's landing as its probe proved it, which may stand a cell
-    /// off the node the edge ends at: a body run at the node need not be
+    /// A mantle's landing as its probe proved it, or the one a jump ends at where pmove climbs
+    /// instead ([`NavGraph::land_jumps`]).
+    pub land: Option<Landing>,
+}
+
+/// Where a mantle's probe came to rest ([`MantleProbe`]).
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Landing {
+    /// It may stand a cell off the node the edge ends at: a body run at the node need not be
     /// offered the climb ([`Follower::mantle_land`]).
-    pub land: Option<Vec3>,
+    pub at: Vec3,
+    /// Its deepest fall on the way, from the highest it was since it last stood or climbed. A
+    /// slide down a bank counts: a body a few units aside flies past it.
+    pub fall: f32,
 }
 
 impl Edge {
@@ -440,8 +451,11 @@ impl NavGraph {
 
     /// How far down the edge from `a` leads to `b`, the most a body can fall
     /// on it: a run may come down on something halfway. 0 where a climb leads
-    /// back up, so the way down is a ladder's.
+    /// back up, so the way down is a ladder's. A climb's own where it lands.
     pub(super) fn fall(&self, a: u32, b: u32) -> f32 {
+        if let Some(l) = self.edge(a, b).and_then(|e| e.land) {
+            return l.fall;
+        }
         let down = self.nodes[a as usize].z - self.nodes[b as usize].z;
         let falls =
             down > vcod_common::pmove::JUMP_HEIGHT && !self.has(b, a, |k| !k.jump && !k.mantle);
@@ -1406,7 +1420,7 @@ pub(super) mod tests {
         let Some(world) = map_world("mp_ship") else {
             return;
         };
-        let g = NavGraph::build(&world, MoveRules::V1_1);
+        let g = graph_for("mp_ship", &world);
         let near = |n: Option<u32>, at: [f32; 3]| {
             n.is_some_and(|n| g.nodes[n as usize].distance(Vec3::from(at)) < 1.0)
         };

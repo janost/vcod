@@ -212,7 +212,8 @@ fn a_deleted_grenade_never_goes_off() {
     f.face_off();
     f.level.rt.install_for_test(
         "look() { level.at = getEntArray(\"grenade\", \"classname\")[0].origin; }\n\
-         remove() { getEntArray(\"grenade\", \"classname\")[0] delete(); }\n",
+         remove() { g = getEntArray(\"grenade\", \"classname\")[0]; g.mark = 1; g delete(); \
+         level.marked = isDefined(g.mark); wait 0.1; level.kept = isDefined(g.mark); }\n",
     );
     let weapon = frag(&mut f);
     let ent = f.level.rt.client_entity(0).unwrap();
@@ -237,6 +238,9 @@ fn a_deleted_grenade_never_goes_off() {
         f.frames(10);
         assert_eq!(f.level.combat.hits.is_empty(), deleted, "deleted {deleted}");
     }
+    // `Scr_FreeEntityList` once a frame (cod4-gsc.md 11.1).
+    let mark = ["marked", "kept"].map(|k| f.level.rt.level_field(k));
+    assert_eq!(mark, [Value::Int(1), Value::Int(0)]);
     assert_no_script_errors(&mut f);
 }
 
@@ -621,7 +625,7 @@ fn a_dead_players_weapon_drops_and_is_swapped_up() {
     );
     assert_eq!(f.level.rt.host.clients[0].weapons.current, own);
     let eye = super::cod2::Cod2Level::view_origin(&f.level.players[0].as_ref().unwrap().ps);
-    let ang = crate::game::builtins::math::vectoangles((at - eye).to_array());
+    let ang = vcod_cod2::pmove::aim::vectoangles((at - eye).to_array());
     f.aim[0] = [ang[0], ang[1]];
     f.frames(2);
     f.buttons[0] = 0x8;

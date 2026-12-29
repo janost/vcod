@@ -43,6 +43,7 @@ has `+set probe_allies_x`, `_y`, `_z`, `_yaw` and the same for `axis` in
 
 | Spot | Map | Eye | Pitch, yaw | Shows |
 |---|---|---|---|---|
+| `bloc_shaft` | mp_bloc | 1021 -7004 511 | 36 270 | a stairwell under a shadowed spot light |
 | `city_dusk` | mp_citystreets | 2712 752 144 | 10 280 | dusk, fog down a street, cars |
 | `crash_cars` | mp_crash | 336 60 260 | 8 65 | day, a wreck, a car; allies at 470 330 200 yaw 200, axis at 360 400 200 yaw 300 |
 | `creek_water` | mp_creek | 46 7653 12 | 10 198 | day, a creek, leaves |
@@ -51,6 +52,40 @@ has `+set probe_allies_x`, `_y`, `_z`, `_yaw` and the same for `axis` in
 | `ship_night` | mp_cargoship | 2550 428 248 | 5 170 | night, a wet deck, lamps, the sea |
 | `snow_night` | mp_crash_snow | 336 60 260 | 0 65 | night, snow, strings of lamps |
 | `vacant_hall` | mp_vacant | 720 616 32 | 0 270 | indoors, a skylight |
+
+### `shots/fp` and `shots/scenes`
+
+What a living player sees: vcod's windowed client joins the server above and
+records himself. `fp` is `tools/retail_shot_diff.sh cod4 fp`'s, `scenes` are
+played whole in both clients (docs/dev/retail.md). `PRE_MAP_ARGS` has
+`+set probe_allies_x <x>`, `_y`, `_z`, `_pitch`, `_yaw`, `+set probe_weapon
+<gun>`, `+set probe_health <health>` (0 leaves it alone) and `+set probe_kit
+<kit>`, and `CLIENT`, on a nested display (`nested_kwin` in `tools/lib.sh`):
+
+```
+vcod --game cod4 --game-dir <copy> --window 800x600 --no-audio --connect 127.0.0.1:$PORT \
+    --exec-after "4 <key>" ... --exec-after "2 record <spot>" \
+    --exec-after "1.7 stoprecord" --exec-after "0.5 quit"
+```
+
+The demo lands in `<copy>/Mods/vcodprobe/demos/`. On mp_crash at 470 330 200,
+view 0 200, but for `crash_shade` (120 200 200, 0 20) and `ship_nvg`
+(mp_cargoship, 2550 428 200, 0 170):
+
+| Demo | Gun, health, kit, keys |
+|---|---|
+| `fp/crash_sun` | m4_mp |
+| `fp/crash_sights` | m4_mp; `toggleads` |
+| `fp/crash_scope` | m40a3_mp; `toggleads` |
+| `fp/crash_acog` | g36c_acog_mp; `toggleads` |
+| `fp/crash_prone_hurt` | saw_mp, 25; `goprone` |
+| `fp/crash_shade` | ak47_mp; `gocrouch`; an M1014 lies at his feet |
+| `fp/ship_nvg` | mp5_mp, `nightvision`; `+actionslot 1` |
+| `fp/crash_war` | stock war without the probe: `--team allies --class assault_mp,0`, a second client on axis, 29 s after the first picture |
+| `scenes/crash_reload` | m4_mp; 0.3 s in `+attack` for 0.4 s, 0.6 s later `+reload` |
+| `scenes/crash_melee` | m4_mp; 0.3 s in `+melee` |
+| `scenes/crash_smoke` | m4_mp, `smoke_grenade_mp`, pitch 5; 0.3 s in `+smoke` for 0.5 s, 18 s |
+| `scenes/crash_blasts` | beretta_mp; `probe_fx` `explosions/grenadeexp_concrete_1`, `explosions/grenadeexp_dirt_1`, `explosions/small_vehicle_explosion`, `smoke/car_damage_blacksmoke_fire` at 235 245 197; 24 s |
 
 ## `ragdoll/` lines
 

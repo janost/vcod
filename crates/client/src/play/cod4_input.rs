@@ -4,8 +4,10 @@
 //!
 //! The weapon byte is `cg_weaponSelect`, never an echo of `ps.weapon`.
 
+use vcod_cod4::net::delta::PlayerState;
 use vcod_cod4::pmove::button;
 use vcod_cod4::pmove::weapon::WeaponDef;
+use vcod_cod4::ps_word;
 
 use super::cod4::INVENTORY_ALT_MODE;
 use super::input::{Action, KeyState, StanceBits};
@@ -89,6 +91,17 @@ const SLOT_ON_USE: u32 = 0x20;
 pub fn holds(weapons: [u32; 4], w: u8) -> bool {
     let (word, b) = (usize::from(w) / 32, u32::from(w) % 32);
     w != 0 && weapons.get(word).is_some_and(|bits| bits >> b & 1 != 0)
+}
+
+/// `ps.weapons`, for [`holds`].
+pub fn held_words(ps: &PlayerState) -> [u32; 4] {
+    ps_word!(4 "weapons").map(|w| ps.word(w))
+}
+
+/// The weapons `ps` holds, in index order.
+pub fn held_weapons(ps: &PlayerState) -> impl Iterator<Item = u8> {
+    let words = held_words(ps);
+    (1..128).filter(move |&w| holds(words, w))
 }
 
 /// The tests `+actionslot`, `weapnext` (0x4573f0) and `weapprev` (0x4574b0) share: a body in the
@@ -689,7 +702,7 @@ mod tests {
             assert_eq!(i.buttons(0, false), 0, "{k} let go");
             b
         }
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         let sh = &mut shell;
         let mut i = Cod4Input::default();

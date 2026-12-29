@@ -63,7 +63,6 @@ pub mod flags {
     /// The local and world velocity graphs carry motion.
     pub const HAS_VELOCITY_LOCAL: u32 = 0x100_0000;
     pub const HAS_VELOCITY_WORLD: u32 = 0x200_0000;
-    pub const HAS_GRAVITY: u32 = 0x400_0000;
     /// A model element (type 5) spawns as a body in physics world 1
     /// (iw3mp.exe 0x4a2838, cod4-effects.md 9.1).
     pub const PHYSICS: u32 = 0x800_0000;
@@ -107,7 +106,6 @@ pub struct VisState {
     pub color: [u8; 4],
     /// Radians per millisecond of life over the interval count.
     pub rotation_delta: f32,
-    pub rotation_total: f32,
     pub size: [f32; 2],
     pub scale: f32,
 }
@@ -202,7 +200,6 @@ fn vis_state(b: &[u8], o: usize) -> VisState {
     VisState {
         color: b[o..o + 4].try_into().unwrap(),
         rotation_delta: f32_at(b, o + 4),
-        rotation_total: f32_at(b, o + 8),
         size: [f32_at(b, o + 12), f32_at(b, o + 16)],
         scale: f32_at(b, o + 20),
     }

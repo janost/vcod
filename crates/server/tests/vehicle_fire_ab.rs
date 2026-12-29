@@ -5,6 +5,7 @@
 
 use crate::common;
 use vcod_common::net::Msec;
+use vcod_common::net::msg::PsField;
 
 use std::cell::RefCell;
 use std::rc::Rc;
@@ -43,10 +44,6 @@ fn retail(tag: &str) -> Vec<Seen> {
         }
     }
     out
-}
-
-fn deg_to_short(d: f32) -> i32 {
-    ((d * 65536.0 / 360.0).round() as i32) & 0xffff
 }
 
 /// [`ours`] once for every gate in this file.
@@ -101,8 +98,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
             cl.send_reliable("nextvehslot");
         }
         if let Some(s) = cl.snapshots().newest() {
-            let da = ["delta_angles[0]", "delta_angles[1]", "delta_angles[2]"]
-                .map(|n| s.ps.field_i32(p, n));
+            let da = PsField::DELTA_ANGLES.map(|f| s.ps.get(p, f));
             let v = s.ps.viewangles(p);
             let want = match seat_yaw {
                 Some(y) => [pitch, y, 0.0],
@@ -110,7 +106,7 @@ fn ours(pitch: f32, secs: i64) -> Vec<Seen> {
             };
             let cmd = UserCmd {
                 server_time: s.server_time.max(Msec::from_raw(last_sent + 1)).raw(),
-                angles: std::array::from_fn(|k| (deg_to_short(want[k]) - da[k]) & 0xffff),
+                angles: std::array::from_fn(|k| (common::angle_to_short(want[k]) - da[k]) & 0xffff),
                 buttons,
                 weapon: s.ps.field_i32(p, "weapon") as u8,
                 ..UserCmd::default()
@@ -203,7 +199,7 @@ fn the_tank_shell_explodes_as_on_uo() {
     let at = glam::Vec3::from(first.pos);
     let bsp_path = fs.resolve_map(MAP).unwrap();
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(&fs));
+    let world = vcod_server::world::World::try_from_bsp(&bsp, Some(&fs), p).unwrap();
     let tr = world
         .collision
         .missile_trace(base, base + (at - base) * 1.2);

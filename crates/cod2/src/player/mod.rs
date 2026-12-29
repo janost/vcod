@@ -24,6 +24,7 @@ use vcod_common::playerpose::{
     self, BodyAngles, BodyInput, BodySlope, Cod4Arith, Controllers, EF_ADS, LeanDvars, Mantle,
     PoseInputs, Updater,
 };
+use vcod_common::pmove::MIN_WALK_NORMAL;
 use vcod_common::skeleton::{PoseBuffer, SkelBone, Skeleton};
 use vcod_common::xanim::{self, XAnim};
 
@@ -136,11 +137,15 @@ impl BodyFrame {
 
     /// The model's frame: the origin and the view's yaw alone; the legs'
     /// turn off it rides `tag_origin`'s control (cod2-player-anims.md 6).
+    /// A corpse lies on its floor by all three angles (cod2-protocol.md 12.5).
     pub fn transform(&self) -> Mat4 {
-        Mat4::from_rotation_translation(
-            Quat::from_rotation_z(self.angles[1].to_radians()),
-            self.origin,
-        )
+        let whole = vcod_common::turretpose::angles_quat(self.angles);
+        let turn = if self.corpse && (whole * Vec3::Z).z >= MIN_WALK_NORMAL {
+            whole
+        } else {
+            Quat::from_rotation_z(self.angles[1].to_radians())
+        };
+        Mat4::from_rotation_translation(turn, self.origin)
     }
 }
 
@@ -191,15 +196,18 @@ pub fn gunner_placement(
     if f.eflags & eflags::MOUNTED == 0 {
         return None;
     }
-    vcod_common::turretpose::place_gunner_by(
-        rule,
+    vcod_common::turretpose::place_gunner(
         &set.anims,
         |n| set.clip(fs, n),
-        f.legs_anim,
-        vcod_common::turretpose::tag_weapon_local(tags.0, tags.1, gun.barrel),
-        (gun.origin, vcod_common::turretpose::angles_quat(gun.angles)),
-        f.origin,
-        rotate_inc,
+        &vcod_common::turretpose::Mount {
+            rule,
+            legs_anim: f.legs_anim,
+            tag_weapon: vcod_common::turretpose::tag_weapon_local(tags.0, tags.1, gun.barrel),
+            turret: (gun.origin, vcod_common::turretpose::angles_quat(gun.angles)),
+            player_origin: f.origin,
+            rotate_inc,
+            seconds: 0.0,
+        },
     )
 }
 

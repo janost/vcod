@@ -6,13 +6,7 @@
 
 use crate::common;
 
-use common::{Join, Queues, step};
-use std::cell::RefCell;
-use std::rc::Rc;
-use std::time::Duration;
-use vcod_common::net::NetEvent;
 use vcod_common::net::events::{EventTracker, GameEvent};
-use vcod_common::net::msg::{BUTTON_USE, UserCmd};
 use vcod_common::net::protocol::PROTOCOL_V22;
 
 const MAP: &str = "mp_kharkov";
@@ -20,7 +14,6 @@ const MAP: &str = "mp_kharkov";
 /// the driver's seat for 12 s, `nextvehslot` and the second seat, which
 /// holds client 0 past both fuses.
 const SETTLE_MS: i64 = 10_000;
-const TAP_MS: i64 = 150;
 const SEAT_MS: i64 = 12_000;
 const SEAT_B_MS: i64 = 12_000;
 
@@ -58,7 +51,7 @@ fn shell_events<'a>(
 /// Ours: the log and every snapshot the rider received.
 fn ours() -> Option<(Vec<String>, Vec<vcod_common::net::snapshot::Snapshot>)> {
     let fs = vcod_common::testing::uo_fs()?;
-    let (mut sv, mut now) = common::Boot {
+    let (sv, now) = common::Boot {
         proto: Some(&PROTOCOL_V22),
         cvars: &[("probe_vehicletype", "panzeriv_mp")],
         script: Some(include_str!(
@@ -67,57 +60,15 @@ fn ours() -> Option<(Vec<String>, Vec<vcod_common::net::snapshot::Snapshot>)> {
         ..common::Boot::new(MAP, "probe_shellfuse")
     }
     .start(fs);
-    common::run_alone(&mut sv, &mut now, common::PROBE_JOIN_MS);
-    let q = Rc::new(RefCell::new(Queues::default()));
-    let mut cl =
-        vcod_common::net::NetClient::start_with_qport(common::ClientEnd(q.clone()), now, 0x2001);
-    let mut join = Join::new("axis", "kar98k_mp");
-    let frame = Duration::from_millis(common::FRAME_MS as u64);
-    let mut hold = common::ProbeHold {
-        follow: true,
-        ..Default::default()
+    let ride = common::Ride {
+        settle_ms: SETTLE_MS,
+        end_ms: SEAT_MS + SEAT_B_MS,
+        switch_ms: Some(SEAT_MS),
+        drive_ms: 0..0,
     };
-    let mut placed_at: Option<i64> = None;
     let mut snaps = Vec::new();
-    let mut seen_time = 0;
-    let mut said = false;
-    for i in 0..4000i64 {
-        now += frame;
-        let since = placed_at.map(|at| (i - at) * common::FRAME_MS);
-        if since.is_some_and(|ms| ms >= SETTLE_MS + TAP_MS + SEAT_MS + SEAT_B_MS) {
-            break;
-        }
-        let tap = since.is_some_and(|ms| (SETTLE_MS..SETTLE_MS + TAP_MS).contains(&ms));
-        // The probe holds the view from the use tap on.
-        if tap {
-            hold.follow = false;
-        }
-        if !said && since.is_some_and(|ms| ms >= SETTLE_MS + TAP_MS + SEAT_MS) {
-            said = true;
-            cl.send_reliable("nextvehslot");
-        }
-        if placed_at.is_some() && cl.state() == vcod_common::net::NetState::Active {
-            let buttons = if tap { BUTTON_USE } else { 0 };
-            cl.send_cmds(&hold.cmds(&cl, buttons));
-        } else if let Some(c) = cl.send_frame(&UserCmd::default()) {
-            hold.last = c.server_time;
-        }
-        for e in step(&mut sv, &q, &mut cl, now) {
-            if let NetEvent::ServerCommand(tokens) = e {
-                join.on_server_command(&tokens, &mut cl, now);
-            }
-        }
-        if let Some(s) = cl.snapshots().newest()
-            && s.server_time.raw() != seen_time
-        {
-            seen_time = s.server_time.raw();
-            snaps.push(s.clone());
-        }
-        if placed_at.is_none() && sv.script_log().iter().any(|l| l.contains("PROBE place")) {
-            placed_at = Some(i);
-        }
-    }
-    Some((sv.script_log().to_vec(), snaps))
+    let log = common::ride(sv, now, &ride, 4000, |s| snaps.push(s.clone()));
+    Some((log, snaps))
 }
 
 /// A timed `PROBE` line's time and where it sits among the words:

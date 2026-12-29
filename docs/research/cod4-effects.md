@@ -147,14 +147,27 @@ the same path CoD2's `Particle::IntegrateVelocity` gives (cod2-efx.md
 2.3). Gravity pulls `0.5 * gravity * 800 * t^2` down
 (FX_NextElementPosition; INFERRED).
 
+The local graph runs in the frame of the element's run bits (9.1): 0x4a5f30
+sums the velocity times the frame's three axes (0x4a6048..0x4a60eb) under flag
+0x1000000, and adds the world graph's as it stands under 0x2000000. VERIFIED
+(the instructions). So under run bits 0xc0 an element flies along its own spawn
+offset, outward: 145 moving elements in 61 effects of the multiplayer zones,
+the sparks of every grenade among them, and under run bits 0 along the world's
+axes (23 elements). VERIFIED (the zones). vcod sent both along the effect's
+axis, so a blast's sparks rose as one column. Now: `Emitter::cod4_frame`, the
+axis of `cod2::Live`. Test:
+`cod4_fx::tests::a_grenades_sparks_fly_outward_from_the_floor_and_from_a_wall`.
+
 ## 4. The visual graph and atlas
 
 A visual sample is a base and an amplitude `FxElemVisualState`: colour
 bytes, rotation delta, rotation total, two sizes, scale (0x18).
-INFERRED, as is how the runtime samples it: the sample pair by the
-life fraction times the interval count, lerped; one random draw for all
-four colour bytes, its own for each size; rotation integrated like the
-velocity, in radians per ms over `intervalCount * 1000`.
+The runtime takes the sample pair by the life fraction times the interval
+count, lerped (0x496a50), with one random draw for all four colour bytes
+(entry 23 past the element's seed, 0x496c30) and its own for each size: 26
+for `size[0]`, 27 for `size[1]`, which only flag 0x10000000 reads
+(0x496ad0). VERIFIED (the instructions). That rotation is integrated like
+the velocity, in radians per ms over `intervalCount * 1000`, is INFERRED.
 
 - The colour bytes are a `D3DCOLOR`, B, G, R, A in memory: the converter
   packs both ends with `Byte4PackVertexColor` (red to byte 2, blue to
@@ -195,21 +208,37 @@ negative or past the amplitude, only when the amplitude is set
   times `intervalCount * 1000`. With the random weight drawn per
   channel, this is CoD4's `base + amplitude * random` per channel.
 - A cloud (type 4) is not CoD2's: its cube is the visual state's
-  `scale` and each flake `size[0]` wide and `size[1]` long, streaked
-  along the element's velocity (`FX_DrawElem_Cloud` puts the scale in the
-  placement and the two sizes in `GfxParticleCloud.radius`, its end point
-  the position less the velocity's direction; `R_SetParticleCloudConstants`
-  turns the long side onto the view's image of that direction).
-  INFERRED. So a CoD4 cloud
-  converts with `size` from the scale, `size2` and `length` from the two
-  sizes, `nonUniformScale` and `useLength` on. mp_cargoship's
-  `weather/rain_mp_cargoship` element 0 is a cloud of
-  `cloud_snowflake01` at size (1.5, 150) and scale 1000 (VERIFIED, the
-  zone); read as CoD2's sizes it draws as a 1.5-unit cube of 150-unit
-  flakes, giant white discs. The gate
-  `cod4_fx::tests::cargoship_rain_clouds_are_thin_streaks_in_a_wide_cube`
-  holds the conversion; how the rain looks beside retail's is pending a
-  human's look.
+  `scale` and each flake `size[0]` wide and `size[1]` long. `FX_DrawElem_Cloud`
+  (0x498200) puts the scale in the placement, the two drawn sizes in
+  `GfxParticleCloud.radius` (+0x30, +0x34) and in `endpos` (+0x20) the
+  position less the velocity's direction (0x49831a..0x498331). The backend
+  (0x6464e0) takes the direction from the placement to `endpos`, so against
+  the motion, times the length, onto the view's right and up (0x646340), and
+  0x646400 lays the flake along it when either part is 0.001 or more, else
+  upright. The test is signed, as CoD2's (cod2-materials.md 9.14), but CoD2
+  takes the direction along the motion: there falling flakes stand upright,
+  here they slant. `particle_cloud*.hlsl` offsets a corner by the matrix times
+  `uv - 0.5`, as CoD2's. VERIFIED (the instructions, the bytecode). vcod
+  negates the velocity for CoD4 (`FxSystem::clouds`).
+- A flake thinner than a pixel is as bright as the mip level it samples.
+  `cloud_snowflake01`'s image is `snowflake#0`, whose stored levels grow denser as
+  they shrink: mean alpha 3.9 at 64, 12.5 at 16, 39 at 4 and 77 at 2 texels. It is
+  the one effect material with sampler state 0x14, 4x anisotropy (cod4-world.md
+  9.11); the others are 3 with nearest mips (127 materials) or 2 without mips (66).
+  VERIFIED (the zones, the iwi). With the common 2x a level too small was drawn, and
+  mp_cargoship's rain had a fifth more streaks than retail, whose count of clouds,
+  81 to 90 alive, and of flakes, 1024 in each (0x64684d), are vcod's. VERIFIED
+  (retail's memory, the instructions).
+- **One size or two.** Without flag 0x10000000 the drawn `size[1]` is the
+  drawn `size[0]` (0x496b1d), whatever the samples hold. So the sparks of
+  `explosions/small_vehicle_explosion` (a cloud, samples 5 and 25) are
+  squares, and a one-sized tail (`impacts/small_grass`, `small_gravel`,
+  `explosions/grenadeexp_mud` and more) is as long as it is wide. VERIFIED
+  (the instructions, the zones). vcod took `size[1]` for both before.
+- mp_cargoship's `weather/rain_mp_cargoship` element 0 is a cloud of
+  `cloud_snowflake01` at size (1.5, 150) and scale 1000, falling 1.54 to 3
+  units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
+  to 14 degrees.
 - Gravity becomes CoD2's `gravity` range at -400 times CoD4's.
 - An element running relative to the effect (flags 0xc0 at 0x80 or
   above) rides the effect's tag (`relative`).
@@ -223,8 +252,31 @@ negative or past the amplitude, only when the amplitude is set
   is INFERRED (`FX_SpawnLoopingElems`), as is that an update
   longer than 128 ms starts its spawns late (its
   `FX_LimitStabilizeTimeForElemDef_Recurse` arm).
-- vcod differs for an effect another effect's runner starts: a looping element
-  of it spawns its first eight intervals at once.
+- An effect that another one starts loops alike: 0x4a1e90 plays a runner's
+  through `FX_SpawnEffect` (0x4a1150) as a game event does. VERIFIED (the
+  instructions). 36 effects of the multiplayer zones loop and are started by
+  another: `explosions/grenade_flash` (15 grains, 30 sparks), `smoke/grenade_smoke`
+  (15 puffs, one every 800 ms), the fires of a burning car part and, for ever, what
+  the `ambient_runners` of mp_overgrown, mp_cargoship and mp_farm start. VERIFIED
+  (the zones). The fx system's chains hand such loops to the looper
+  (`FxSystem::take_chained_loops`, `Cod4Effects::run_loops`). vcod used to spawn
+  eight of each, with the element's own delay dropped: a grenade's orange grains
+  came and went 100 ms early.
+- An effect that stops looping stops what it started. The effect a chain begins
+  with owns every effect after it (+0x14; a runner 0x4a1f89, an impact
+  0x4a3f0f). 0x4a19a0 clears an effect's loop bit (0x4a1950) and then calls
+  itself on each effect in the ring that it owns. It runs when a bolted effect's
+  tag or entity is gone (0x4a5097) and when an effect's own `msecLoopingLife`
+  is over (0x4a4edf); a killed effect takes the ones it owns along (0x4a1ba0).
+  VERIFIED (the instructions). So `explosions/grenadeexp_blacktop`, which loops
+  for 90 ms, leaves one puff of its smoke's 15, and `grenadeexp_concrete_1`,
+  which does not loop, leaves all of them. An effect started after its owner's
+  loops ended runs on: a stun grenade's smoke starts as its can lands, 354 ms
+  in, past the 90. VERIFIED (retail's memory over a demo of the four grenades:
+  loop bits, elements, owners). vcod: `fx::sim::Parent::stop`; a chained loop
+  on a tag keeps the tag. Not ported: an `ET_FX` or `ET_LOOP_FX` entity that
+  goes ends its own loops, not those it started; whether a stock script
+  removes one that starts any was not checked.
 
 - An element spawns only from a camera inside its `spawnRange`:
   `FX_CullElemForSpawn` (iw3mp.exe 0x4a0b90) culls it when the camera's
@@ -278,7 +330,18 @@ That every name the replay gate meets is a zone effect is VERIFIED.
 - `EV_GRENADE_EXPLODE` and the rocket and custom explodes: the impact
   type's row (`explosions/grenadeexp_concrete_1`) and the weapon's
   `projExplosionEffect`. VERIFIED (the replay gate).
-- `EV_PLAY_FX`: configstring 1598 + parm, along the entity's angles.
+- `EV_PLAY_FX`: configstring 1598 + parm, on all three axes of the entity's
+  angles. VERIFIED (retail's memory: `playFx` with forward (-0.342, 0.94, 0) and
+  up z gave the effect and the ones its runners start the quaternion of yaw 110).
+- An effect along a normal (every impact, bounce and explosion, 0x458b5c and
+  0x48dde1) takes its axes from 0x458810: forward the normal `n`, left the vector
+  `(-n.z, n.x, -n.y)` less its share of `n`, turned about `n` by `rand() / 32768 *
+  360` degrees, up `n x left`. So no two hits lean alike. An element's impact
+  effect has 0x55fed0's perpendicular of the normal for its up (0x4a3ee0), an
+  emitted one that of its way for its left (0x4a3651). VERIFIED (the instructions).
+  vcod took all of these from CoD1's `MakeNormalVectors`, `EV_PLAY_FX` too: the
+  smoke of a grenade on a wall (`smoke/grenade_smoke`, up to 170 units to its right
+  and 250 up in 10 s) went into the wall, not up in front of it.
 - The impact table is the map zone's one `FxImpactTable`
   (`cod4-fastfile.md` 10).
 
@@ -334,6 +397,25 @@ does the same, so the explode plays.
   the zones with the entity models (`cod4_fly::entity_models`) and draws
   the fx system's models as entity instances (`Cod4Client::draw`). Its
   axes are 0x497cc0's (9.1).
+- **Oriented sprites.** VERIFIED (the instructions). The draw table at
+  0x6bdb50 sends type 1 to 0x497c10. It calls `FX_GenSpriteVerts`
+  (0x496ef0), as the billboard's 0x497b80 does, with the axes 1 and 2 of
+  the element's frame in place of the view's right and up, and axis 0 as
+  the normal. The frame is 0x4a5d30's by the run bits (9.1), written to the
+  draw state at +0x10 (0x4992a8). The element's angles are not read, its
+  rotation turns the sprite in its plane. vcod: `fx::sim::Lay::In`.
+- **The image stands upright.** VERIFIED (the instructions). 0x496ef0 turns the
+  two axes it is given, `x` and `y`, to `A = x cos + y sin` and `B = x sin - y
+  cos` (the `fchs` at 0x49706f), so B points down. Its corners are `-A + B`, `-A
+  - B`, `A - B`, `A + B` at (s0, t1), (s0, t0), (s1, t0), (s1, t1)
+  (0x497318..0x497670), s in the high half. The billboard hands it the view's
+  right and up (0x497b80), the tail the side and its direction (0x497e60). So the
+  image's top row is a sprite's upper edge and a tail's head, as on CoD1 and CoD2
+  (`efx-grammar.md` R5). vcod had missed the `fchs` and drew every CoD4 sprite and
+  tail upside down: the splash of `explosions/grenadeexp_dirt_1` (element 11,
+  `gfx_dirt_splash_inside`, no rotation, yellow in its first 100 ms) stood as a
+  yellow net over the fireball. In retail its root is on the ground behind the
+  fire. VERIFIED (four retail plays of one demo).
 - **Sizes are radii.** VERIFIED (the instructions). The draw state's
   visual (0x496ad0) is the lerp of the samples' `size[0]` (+0xc, +0x24,
   +0x3c, +0x54) at the draw's +0x78, with no factor; `size[1]` takes its
@@ -346,11 +428,15 @@ does the same, so the explode plays.
   `size[1]` along its direction (0x497eaf..0x497ee1) before the same
   corners, so it runs `2 * size[1]` back from the element's origin,
   `size[0]` either side; its cull (0x497dd0) tests the far end at -2.0
-  times `size[1]` (0x70b3f8). vcod drew a tail `size[1]` long, half
+  times `size[1]` (0x70b3f8). Its direction is the velocity at its age
+  (0x49823c calls 0x4a5f30, normalized at 0x498244), so a tail just spawned
+  has one too: the five flames of the SAW's flash
+  (`muzzleflashes/saw_flshview_a`) live 20 ms, and most frames show them at
+  age 0. VERIFIED (the instructions). vcod drew a tail `size[1]` long, half
   1.7's; it now converts `2 * size[1]` into the length, which CoD2's tail
   spans from its head (`efx-grammar.md` R5).
 - A material draws by its zone material's stages as the map's material
-  list compiles them; the lighting fraction and the sort order are not
+  list compiles them; the lighting fraction (19) and the sort order (20) are
   applied. The distance fades (section 18) and collision against the
   world (2.1) are.
 
@@ -461,6 +547,11 @@ The seeds:
   entry 17 is not past the FX system's clock (system +0x9d0), unless the
   element names an impact, death or emitted effect (0x4a0c60, its +0xd8,
   +0xdc, +0xe0) (0x4a26e3..0x4a2710). VERIFIED (the instructions).
+- The pool holds 2048 elements of 0x28 bytes. `FX_SpawnElem` takes one
+  off the free list (0x4a0890, from 0x4a2719) before the delay is over,
+  and with none free it warns (0x21, `FX_ELEM_LIMIT(2048) exceeded - not
+  spawning fx elem`) and spawns nothing. VERIFIED (the instructions).
+  vcod: `fx::sim::Slots`.
 
 The body (0x4a1ff0, called at 0x4a2849 for type 5 with the flag):
 
@@ -581,8 +672,8 @@ one-shot one does: nothing in 0x4a25b0 reads the element's place
   (0x4a4e86) calls 0x4a32a0 into 0x4a30e0 for each looping element over
   `(from, to]` with the effect's start as the grid's anchor (+0x20,
   0x4a4ea4), then, when `to` less the start is past `msecLoopingLife`,
-  calls 0x4a19a0 (0x4a4ece..0x4a4edf). VERIFIED (the instructions). That
-  0x4a19a0 clears the bit is INFERRED.
+  calls 0x4a19a0, which clears the bit (0x4a4ece..0x4a4edf, 0x4a196e).
+  VERIFIED (the instructions).
 - 0x4a30e0 spawns sequence `k` at `start + k intervalMsec` (element +4)
   from `k = (from - start) / interval + 1` while that time is not past
   `to` and `k` is under the count (element +8), each through
@@ -894,8 +985,8 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   12 segments and a cap, and that it lights the frame against the same
   frame without it. VERIFIED (the test, ours).
 - An impact effect's decal element marks the wall. The kill shooter's
-  30 own shots each place a mark (`mc/gfx_impact_concrete01..03`,
-  `mc/gfx_impact_plaster01`) that lands on the map's mark world, its
+  30 own shots each place a mark (`wc/gfx_impact_concrete01..03`,
+  `wc/gfx_impact_plaster01`, section 21) that lands on the map's mark world, its
   material in the map's material list, and 14 draw a tracer. VERIFIED
   (the gate `play::cod4::tests::capture_bullets::own_shots_strike_mark_and_trace`).
 - The impact table's surface-0 (`default`) column is empty for every
@@ -1603,3 +1694,141 @@ off the view against a half fov of 40.4 and the radius's 3.9), outside
 at the live harness's 5:3. The setviewpos drops the player to the
 ground there, the eye at z 234, not 293. VERIFIED (ours).
 
+## 19. The light an effect takes
+
+- **Per effect.** An effect whose def has flag 1 (+4) takes the light at its
+  origin once, as it spawns (0x4a1243..0x4a128c): `R_GetAverageLightingAtPoint`
+  (0x628c20), five bits a channel, red lowest, into the effect's word at +0x16.
+  Without the flag the word is 0xff. A runner's effect takes its own, at its own origin. VERIFIED (the
+  instructions, retail's memory).
+- **The light** (0x628c20). `R_LightGridLookup` (0x627e90, cod4-world.md 3.1) at
+  the point. Unless its vote is primary light 1, the sun, the mean is 0 and the
+  share 128. Else the corners on light 0, 1 or 255 count, by their weights: the
+  mean of the 56 directions of the blended set, truncated (0x626d70), and the
+  share of light 1 in 255ths; no corner gives 0 and 255. The result is the mean
+  plus the sun's colour (`GfxWorld` +0xc8, +4) times half the share, held to
+  0..255 and truncated. VERIFIED (the instructions).
+- **Per element** (0x496b60, from the visual state's 0x496d18 while the elem def's
+  byte 249 is above 0): each channel's five bits take their top three again below,
+  `c`; the element's channel scales by `255 + (2 c - 255) * fraction / 255` in
+  255ths, held to 0..255. VERIFIED. So a light over the middle brightens, one
+  under it darkens. Of `common_mp`, mp_crash and mp_cargoship 338 elements carry a
+  fraction, 192 of them 89.
+- vcod: `LightGrid::average_at`, `mapworld::effect_light` on the level's
+  effects, `FxSystem::light`, `fx::sim`'s `lit_scale` (in `f32`, not in bytes).
+  `render_pins::an_effects_light_is_retails` holds ten points of mp_crash to what a
+  retail client had packed for the effects it played there. The smoke grenade's
+  cloud in crash_smoke lay in the shade (88, 80, 64): its picture's brightest mean
+  went from 195 to 168, and to 160 with the order of 20; retail's is 147.
+
+## 20. The order effects draw in
+
+- **Within an effect** (0x49fe80, 0x49fdd0, as its new elements spawn). Each is
+  put into the effect's list by its elem def's sort order (byte 248), the lower
+  first; among equals before the first one that is no farther from the camera
+  than itself at that time (0x49fbe0, 0x49fd00). Elements above type 3 are
+  passed over, one without a visual ends the search. VERIFIED (the
+  instructions). So the list is in order of sort, then far to near at the spawn.
+- **Between effects** (0x49fa00, once a frame before the draw, 0x5fb0f9): an
+  insertion sort of the ring of active effects (0x115d100 +0x1bc) by the squared
+  distance of the effect's origin (+0x54) to the camera, far first. Within a
+  ten thousandth (0.9999 and 1.0001 at 0x70b780, 0x70b778) two effects of one
+  owner (the word at +0x14) go by the byte at +0x1b, the lower first; two of
+  different owners stay as they were, the older first. VERIFIED (the
+  instructions).
+- **The effect's byte.** A runner's child (0x4a2670, element type 10 alone) takes
+  the runner's sort order (0x4a1f13) and its owner. Any other effect is its own
+  owner and has 0xff, which the first comparison turns into the mean of its
+  elements' sort orders without the runners', at most 254 (0x49f9a0). VERIFIED
+  (the instructions; retail's memory showed `small_vehicle_explosion` at 7 and
+  the `grenadeexp_concrete_1` it starts at 1, one owner, one origin).
+- **The draw** (0x498ec0). Effect by effect in that order: its sprites (the list
+  at +8), then the list at +0xc; after all effects, their trails. VERIFIED.
+- **Materials.** A code mesh (0x61a570) goes to list 13 with sort key 48, to 14
+  with 24, else to 12, and a cloud (0x61a7b3) by the same rule. Only list 12 is
+  sorted by the draw-surf key (0x5fa4d8); the lists are merged by sort key
+  (0x5fa5a3). VERIFIED. So key 48, which nearly all stock sprites have, keeps the
+  order above whatever the material, the clouds and flares of key 43 lie under
+  it, and the `_sort` sparks of key 58 over it.
+- vcod: `FxSystem::build_quads`, `cod4_groups`; the renderer's stable sort by
+  material sort does the rest. It differs in two ways: equal sprites of one
+  effect go far to near by the frame's distances, not the spawn's; and a looping
+  element's spawns count as one effect by name and place (`instance_of`), as they
+  are one in retail. CoD1 and CoD2 order in their own ways.
+- **The tracers.** `CG_DrawTracer` (0x458390) writes a beam into the list at
+  0x110bb00 (0x458478), and 0x492ab0 hands the list to the code mesh (0x492d5c, to
+  0x61a570) at 0x4990ad, before the effects' draw at 0x4990df. VERIFIED (the
+  instructions). `gfx_tracer` has key 58, VERIFIED (`localized_common_mp`),
+  so a tracer lies over the sprites of key 48 and under the `_sort` sparks.
+- What it changed: a grenade's and a car's fireball stay white-hot over the smoke
+  they start, as in retail's pictures of crash_blasts.
+
+## 21. The impact marks
+
+- **Two materials.** A decal element's visual is a pair, `mc/<name>` (a model
+  set, gameFlags 0x10) then `wc/<name>` (a world set, 0x12): all 38 pairs of
+  `common_mp`. VERIFIED (the zone). 0x49c880 (element type 9, 0x4a267f) picks a
+  pair, and 0x49c750 marks the world with the second (0x49c82b), then static
+  models and entities with the first (0x49c868). `fx_marks`, `fx_marks_smodels`
+  and `fx_marks_ents` (0x499545, 0x499587, 0x4995c9) register 1. VERIFIED (the
+  instructions).
+- **The light is the surface's.** 0x623e10 copies the surface's lightmap, probe
+  and primary light (`GfxSurface` +0x14, +0x15, +0x16) into the mark's context,
+  and 0x61a670 puts them into the draw-surf key, as a world surface's
+  (cod4-world.md 12.1), under technique 7. VERIFIED (the instructions). So a hole
+  is lit as the wall around it: by its lightmap, its probe, its sun, spot or omni
+  light and their shadows, and by the hole's own normal and specular maps.
+- **Which surfaces** (0x6225f0 for the world, 0x624579 for brush models). Not one
+  whose material is a decal (stateFlags 4, +0x3d) or `nomarks` (gameFlags 4, +4),
+  nor one whose `surfaceTypeBits` (+0x10) lack one of the mark's: concrete's
+  (0x10) falls on concrete alone, metal's (0) on anything. 0x623e41 and 0x623e5d
+  then leave out a surface without a lightmap (31) or a probe (0) for a `wc/`
+  mark. VERIFIED (the instructions). So concrete's mark lies on the wall and not
+  again on the stain painted over it, and no mark on a fence or a grating.
+- **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
+  normal, cut by the mark's square; the mark's one axis as the tangent, a
+  binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
+- **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
+  polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
+- **No end.** 0x49c750 is handed no life, and nothing changes a mark's colour
+  after 0x49bdb0. An impact's pieces on the world are one mark. The pools
+  (0x49b5d0) hold 512 marks, 2048 groups of two triangles in one light (0x49b960)
+  and 3072 groups of two points (0x49b9d0). A new mark that finds one of them
+  empty frees whole marks until it fits: the one drawn longest ago (+4), of those
+  the one placed first (+8, 0x49b910). The frame count (0x1114430) goes up before
+  a frame's effects (0x452794); 0x49cf30 writes it to the marks the frame draws,
+  not to one whose sphere the camera culls (0x49d945), and a new mark starts with
+  the frame before (0x49bf09). So the marks out of view go first. A map load and a
+  restart empty the pools. VERIFIED (the instructions).
+- **Too large is none.** 0x625bb0 allows a mark 255 triangles and 765 points after
+  the cut; 0x623f52 and 0x623f69 stop at a polygon of `n` points when fewer than
+  `3n - 6` triangles or `n` points are left, and the mark is not placed
+  (`R_MarkFragments: Too many triangles to mark`). VERIFIED (the instructions,
+  the string).
+- **Static models.** 0x6259e0 takes up to 32 whose box meets the box around the
+  mark's cube (0x623550); 0x625870 cuts the surfaces of each one's LOD 0
+  (0x6249a0), at most 64, by the rules above for the material and the types, with
+  no test of a lightmap or a probe. 0x625c50 turns each triangle into the world
+  and cuts it as a wall's. Each model gets a mark of its own; one too large ends
+  the walk. The mark keeps the model's number, probe and primary light (+0x44,
+  +0x45), and 0x646115 draws it with the model's light grid block (+0x46): it is
+  lit as its model. VERIFIED (the instructions). It is drawn while the model is
+  (`smodelVisData`, 0x49dac1), at whatever LOD, so it goes with the model past the
+  cull distance (0x63ae3d). VERIFIED (the instructions). `fx_marks_smodels 0`
+  hides them (0x5fa3be).
+- **Entities.** Only a bullet's effect names one, the entity it hit (0x458ba2,
+  0x4a14f0); every other effect names none (0x4a26a2).
+  `cg_marks_ents_player_only` (0x748650, 0 by default) leaves out other players'
+  bullets (0x458b69). A brush entity (`solid` 0xffffff) takes the `wc/` mark
+  (0x49bf80), a model entity within its radius and the mark's the `mc/` one
+  (0x49c570). It is cut in the pose of that moment (0x625690), a mark a bone and
+  surface, the bones a script hid left out (0x625510), and kept in the bone's
+  space: 0x49d230 and 0x49d720 draw it where the bone stands, 0x49d7c0 with the
+  brush entity. The marks go when the entity's hidden parts take the bone
+  (0x49ca60), when one of its models changes (0x49cbc0), when its DObj goes
+  (0x4351d3), and with an entity of the last snapshot that the next one lacks
+  (0x44dfeb). VERIFIED (the instructions); the snapshots' part INFERRED.
+- vcod: `MarkPass::bind_lit` binds the world's material on every light of the
+  surfaces and the models' on every light of the static models, for the pipelines
+  each draws with. It takes every static model in reach, not 32, and counts one in
+  view as drawn when a wall hides it. It marks no entity.

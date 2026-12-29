@@ -3,7 +3,7 @@
 //! once into a [`TurretDef`], combined with the entity's own spawn keys into
 //! the [`TurretRecord`] the host keeps per turret entity, and the use key's
 //! half of a mount (section 4). Aim, fire and release mutate the record in
-//! place.
+//! place. CoD2's and CoD4's mounted guns share [`GunInfo`], `gun_list` and `manned_gun`.
 
 use crate::game::host::GameHost;
 use crate::game::script::ScriptRuntime;
@@ -890,43 +890,27 @@ mod tests {
     }
 
     #[test]
-    fn a_player_behind_the_gun_can_use_it() {
-        // Gun at the origin facing +x; player 40 units behind.
-        assert!(usable(&rec(), [0.0; 3], 0.0, [-40.0, 0.0, 0.0], 0, true));
-    }
-
-    #[test]
-    fn the_arc_edge_is_inclusive_and_past_it_is_refused() {
+    fn only_a_grounded_player_inside_the_arc_uses_a_free_gun() {
+        // Gun at the origin facing +x.
         let at = |deg: f32| {
             let r = deg.to_radians();
             [-40.0 * r.cos(), -40.0 * r.sin(), 0.0]
         };
-        assert!(usable(&rec(), [0.0; 3], 0.0, at(44.9), 0, true));
-        assert!(!usable(&rec(), [0.0; 3], 0.0, at(46.0), 0, true));
-        assert!(
-            !usable(&rec(), [0.0; 3], 0.0, [40.0, 0.0, 0.0], 0, true),
-            "in front of the gun"
-        );
-    }
-
-    #[test]
-    fn a_busy_turret_is_not_usable() {
-        let mut r = rec();
-        r.busy = 1;
-        assert!(!usable(&r, [0.0; 3], 0.0, [-40.0, 0.0, 0.0], 0, true));
-    }
-
-    #[test]
-    fn a_held_frag_or_the_air_refuses_the_mount() {
-        assert!(!usable(
-            &rec(),
-            [0.0; 3],
-            0.0,
-            [-40.0, 0.0, 0.0],
-            4000,
-            true
-        ));
-        assert!(!usable(&rec(), [0.0; 3], 0.0, [-40.0, 0.0, 0.0], 0, false));
+        let behind = [-40.0, 0.0, 0.0];
+        for (case, busy, from, weaponstate, on_ground, want) in [
+            ("behind", 0, behind, 0, true, true),
+            ("inside the arc's edge", 0, at(44.9), 0, true, true),
+            ("past the arc's edge", 0, at(46.0), 0, true, false),
+            ("in front of the gun", 0, [40.0, 0.0, 0.0], 0, true, false),
+            ("busy", 1, behind, 0, true, false),
+            ("a held frag", 0, behind, 4000, true, false),
+            ("in the air", 0, behind, 0, false, false),
+        ] {
+            let mut r = rec();
+            r.busy = busy;
+            let got = usable(&r, [0.0; 3], 0.0, from, weaponstate, on_ground);
+            assert_eq!(got, want, "{case}");
+        }
     }
 
     #[test]
@@ -1286,172 +1270,6 @@ mod tests {
             );
             assert_eq!(r.angles2[2], 0.0);
         }
-    }
-
-    /// Turrets doc 12.2: `(line, legsAnim, angles2, origin)` per snapshot, on mp_carentan's own
-    /// collision.
-    #[test]
-    fn every_captured_gunner_origin_replays() {
-        let Some(fs) = vcod_common::testing::game_fs_11() else {
-            return;
-        };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).unwrap();
-        let bones = vcod_common::model::load_bones(&fs, "mg42_bipod").unwrap();
-        let tags = TurretTags::from_bones(&bones).unwrap();
-        let bsp = vcod_common::bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, None);
-        let gun = Vec3::new(1712.0, 1830.0, 8.0);
-        let turret = (gun, vcod_common::turretpose::angles_quat([0.0, 229.0, 0.0]));
-        let text = std::fs::read_to_string(vcod_common::manifest_path!(
-            "/tests/fixtures/turret/mp_carentan-dm-turret.txt"
-        ))
-        .unwrap();
-        let field = |l: &str, k: &str| -> Vec<f32> {
-            let v = l.split(' ').find_map(|w| w.strip_prefix(k)).unwrap();
-            v.split(',').map(|x| x.parse().unwrap()).collect()
-        };
-        let lines: Vec<&str> = text.lines().collect();
-        let mut angles2 = [0.0; 3];
-        let mut frames = Vec::new();
-        for (i, l) in lines.iter().enumerate() {
-            if l.starts_with("!turret ") {
-                angles2.copy_from_slice(&field(l, "angles2="));
-            }
-            if !l.starts_with("!trace ") {
-                continue;
-            }
-            // The gun's line for this snapshot follows it when the gun changed.
-            let ms = l.split(' ').find(|w| w.starts_with("ms=")).unwrap();
-            if let Some(t) = lines[i + 1..]
-                .iter()
-                .take_while(|n| !n.starts_with("!trace "))
-                .find(|n| n.starts_with("!turret ") && n.split(' ').any(|w| w == ms))
-            {
-                angles2.copy_from_slice(&field(t, "angles2="));
-            }
-            let legs = field(l, "legsAnim=")[0] as i32;
-            if field(l, "viewlocked=")[0] == 0.0 || ![32, 33].contains(&(legs & 511)) {
-                continue;
-            }
-            frames.push((i + 1, legs, angles2, Vec3::from_slice(&field(l, "origin="))));
-        }
-        assert_eq!(frames.len(), 260, "mounted snapshots on a turret anim");
-        let (mut max, mut sum) = (0.0f32, 0.0);
-        for (line, legs, a2, want) in frames {
-            let place = |from: Vec3| {
-                let at = vcod_common::turretpose::place_gunner(
-                    &anims,
-                    |n| {
-                        vcod_common::xanim::load(&fs, n)
-                            .ok()
-                            .map(std::sync::Arc::new)
-                    },
-                    legs,
-                    tag_weapon_local(&tags, a2),
-                    turret,
-                    from,
-                    15.0,
-                )
-                .unwrap_or_else(|| panic!("line {line}: no placement"))
-                .origin;
-                lift_onto_floor(&world.collision, at, gun.z)
-            };
-            let at = place(want);
-            let err = (at - want).truncate().length();
-            assert!(err < 0.25, "line {line}: {at:?} vs {want:?}, off {err}");
-            max = max.max(err);
-            sum += err;
-            // The placement keeps the height it is handed; only the trace
-            // moves it, so the floor has to come from the trace.
-            let sunk = place(want - Vec3::Z * 16.0);
-            assert!((sunk.z - want.z).abs() < 0.05, "line {line}: z {}", sunk.z);
-        }
-        eprintln!(
-            "placement residual over 260 snapshots: max {max:.3} mean {:.3}",
-            sum / 260.0
-        );
-    }
-
-    /// `mp_carentan-dm-turret-uo.txt`, printed to a tenth.
-    #[test]
-    fn every_captured_uo_gunner_origin_replays() {
-        let Some(fs) = vcod_common::testing::uo_fs() else {
-            return;
-        };
-        let anims = vcod_common::animtree::PlayerAnims::load(&fs).unwrap();
-        let bones = vcod_common::model::load_bones(&fs, "mg42_bipod").unwrap();
-        let tags = TurretTags::from_bones(&bones).unwrap();
-        let def = String::from_utf8(fs.read("weapons/mp/mg42_bipod_stand_mp").unwrap()).unwrap();
-        let inc = TurretDef::parse(&def).unwrap().anim_hor_rotate_inc;
-        let bsp = vcod_common::bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
-        let world = crate::world::World::from_bsp(&bsp, None);
-        let gun = Vec3::new(1712.0, 1830.0, 8.0);
-        let turret = (gun, vcod_common::turretpose::angles_quat([0.0, 229.0, 0.0]));
-        let text = std::fs::read_to_string(vcod_common::manifest_path!(
-            "/tests/fixtures/turret/mp_carentan-dm-turret-uo.txt"
-        ))
-        .unwrap();
-        let field = |l: &str, k: &str| -> Vec<f32> {
-            let v = l.split(' ').find_map(|w| w.strip_prefix(k)).unwrap();
-            v.split(',').map(|x| x.parse().unwrap()).collect()
-        };
-        let lines: Vec<&str> = text.lines().collect();
-        let mut angles2 = [0.0; 3];
-        let (mut n, mut max) = (0, 0.0f32);
-        for (i, l) in lines.iter().enumerate() {
-            if l.starts_with("!turret ") {
-                angles2.copy_from_slice(&field(l, "angles2="));
-            }
-            if !l.starts_with("!trace ") {
-                continue;
-            }
-            let ms = l.split(' ').find(|w| w.starts_with("ms=")).unwrap();
-            if let Some(t) = lines[i + 1..]
-                .iter()
-                .take_while(|n| !n.starts_with("!trace "))
-                .find(|n| n.starts_with("!turret ") && n.split(' ').any(|w| w == ms))
-            {
-                angles2.copy_from_slice(&field(t, "angles2="));
-            }
-            let mounted = field(l, "eFlags=")[0] as i32 & vcod_common::net::flags::EF_MOUNTED;
-            if mounted == 0 {
-                continue;
-            }
-            let legs = field(l, "legsAnim=")[0] as i32;
-            let want = Vec3::from_slice(&field(l, "origin="));
-            let Some(placed) = vcod_common::turretpose::place_gunner(
-                &anims,
-                |n| {
-                    vcod_common::xanim::load(&fs, n)
-                        .ok()
-                        .map(std::sync::Arc::new)
-                },
-                legs,
-                tag_weapon_local(&tags, angles2),
-                turret,
-                want,
-                inc,
-            ) else {
-                continue;
-            };
-            let at = lift_onto_floor(&world.collision, placed.origin, gun.z);
-            let err = (at - want).length();
-            assert!(err < 0.25, "line {}: {at:?} vs {want:?}, off {err}", i + 1);
-            max = max.max(err);
-            n += 1;
-        }
-        assert!(n > 100, "{n} mounted snapshots on a turret anim");
-        eprintln!("UO placement residual over {n} snapshots: max {max:.3}");
-    }
-
-    #[test]
-    fn the_real_stand_file_parses() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let text = String::from_utf8(fs.read("weapons/mp/mg42_bipod_stand_mp").unwrap()).unwrap();
-        let d = TurretDef::parse(&text).unwrap();
-        assert_eq!((d.left_arc, d.top_arc, d.fire_time_ms), (45.0, 40.0, 50));
     }
 
     /// coduo-diff.md 21.

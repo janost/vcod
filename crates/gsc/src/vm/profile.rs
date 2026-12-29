@@ -71,6 +71,9 @@ pub struct VmProfile {
     /// A script function runs on a freed entity and on an array (here with no `self`); else each
     /// `is not an object` (`probe_undef_ops`).
     pub loose_receivers: bool,
+    /// A freed entity is script's `removed entity`: its fields read undefined and raise nothing,
+    /// and its own threads run on; else the read raises and the threads end (cod4-gsc.md 11.1).
+    pub removed_entities: bool,
     /// How `==`, `!=` and `waittillmatch` round the difference of two numbers
     /// (live, `probe_eq_tol`).
     pub number_eq: NumberEq,
@@ -102,6 +105,7 @@ impl VmProfile {
         endons_end_with_call: false,
         errors_return: false,
         loose_receivers: false,
+        removed_entities: false,
         number_eq: NumberEq::Kept,
         eq_pairs: EqPairs::Text,
         nan_ne: false,
@@ -135,6 +139,7 @@ impl VmProfile {
         endons_end_with_call: false,
         errors_return: false,
         loose_receivers: true,
+        removed_entities: true,
         number_eq: NumberEq::Stored,
         eq_pairs: EqPairs::OneType,
         nan_ne: true,

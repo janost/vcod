@@ -5,7 +5,7 @@
 use std::net::{Ipv4Addr, SocketAddrV4};
 #[cfg(test)]
 use std::net::{SocketAddr, UdpSocket};
-use std::path::{Path, PathBuf};
+use std::path::PathBuf;
 #[cfg(test)]
 use std::sync::mpsc;
 use std::time::{Duration, Instant};
@@ -15,13 +15,13 @@ use vcod_cod4::net::browser::{
     MAX_FAVORITES, MAX_GLOBAL, MAX_LOCAL, NO_PING, PROTOCOL, Record, ServerCache, ServerInfo,
     Status, info_protocol, parse_servers_response,
 };
-use vcod_common::files;
 use vcod_common::net::master::{GETINFO, GETSTATUS, LAN_PORTS, is_host_name, parse_ip};
 use vcod_common::net::server_cache::{self, Entry, Layout};
 
 use super::controls::list_rows;
 use crate::frontend::scan::{
-    Lookup, MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan,
+    Lookup, MASTER_TIMEOUT, NOBODY_LOCAL, REFRESH_FAILED, Reply, ServerScan, read_cache,
+    write_cache,
 };
 
 /// `CL_UpdateVisiblePings` (0x4703c0) stops once nothing was sent and
@@ -98,8 +98,8 @@ pub struct Browser {
     pub lan_targets: Vec<SocketAddrV4>,
     /// `servercache.dat`; `None` keeps the lists in memory.
     cache: Option<PathBuf>,
-    /// The file found in the cache's place that cannot be used.
-    bad_cache: Option<PathBuf>,
+    /// Why the file found in the cache's place stays as it is.
+    bad_cache: Option<String>,
     /// The file's favourites with no IPv4 address, written back as found.
     foreign: Vec<Entry>,
     /// The player knows that favourites are not saved, once a run.
@@ -158,14 +158,11 @@ impl Browser {
     /// read, is never written.
     pub fn with_cache(cache: PathBuf) -> Browser {
         let mut b = Browser::default();
-        let file = match read_cache(&cache) {
+        let file = match read_cache(&cache, Layout::Cod4) {
             Ok(file) => file,
-            Err(e) => {
-                log::warn!(
-                    "cod4 browser: {}: {e}; favourites stay in memory",
-                    cache.display()
-                );
-                b.bad_cache = Some(cache);
+            Err(why) => {
+                log::warn!("cod4 browser: {why}");
+                b.bad_cache = Some(why);
                 return b;
             }
         };
@@ -428,29 +425,17 @@ impl Browser {
     }
 
     fn write_favorites(&self) -> Result<(), String> {
-        let Some(path) = self.cache.as_ref().or(self.bad_cache.as_ref()) else {
+        if let Some(why) = &self.bad_cache {
+            return Err(why.clone());
+        }
+        let Some(path) = &self.cache else {
             return Ok(());
         };
-        let refused = || format!("{} is no CoD4 server list", path.display());
-        if self.cache.is_none() {
-            return Err(refused());
-        }
-        let old =
-            files::read_if_any(path).map_err(|e| format!("cannot read {}: {e}", path.display()))?;
         let mut favorites: Vec<Entry> = self.lists[2].iter().map(|s| s.rec.entry()).collect();
         favorites.extend(self.foreign.iter().cloned());
-        let file = server_cache::write_favorites(Layout::Cod4, old.as_deref(), &favorites)
-            .ok_or_else(refused)?;
-        files::write_whole(path, &file).map_err(|e| format!("cannot write {}: {e}", path.display()))
-    }
-}
-
-/// `None` when there is none; an error for a file that cannot be read or is no 1.7 cache.
-fn read_cache(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
-    let file = files::read_if_any(path)?;
-    match file.as_deref().map(ServerCache::read) {
-        Some(None) => Err(std::io::Error::other("not a CoD4 server cache")),
-        _ => Ok(file),
+        write_cache(path, |old| {
+            server_cache::write_favorites(Layout::Cod4, old, &favorites)
+        })
     }
 }
 
@@ -1613,7 +1598,7 @@ mod tests {
         assert_ne!(line(&m), NOBODY_LOCAL);
     }
 
-    /// Also when the file only broke since.
+    /// Also when the file only broke since. A missing one is made.
     #[test]
     fn favourites_spare_what_does_not_read() {
         let dir = tempfile::tempdir().unwrap();
@@ -1622,14 +1607,26 @@ mod tests {
             |b: &mut Browser, a: &str| b.add_favorite(a.parse().ok(), "Home") == AddFavorite::Added;
         let mut good = Browser::with_cache(path.clone());
         assert!(add(&mut good, "10.0.0.1:28960"));
+        assert_eq!(good.take_failure(), None);
         assert_eq!(Browser::with_cache(path.clone()).lists[2].len(), 1);
-        std::fs::write(&path, b"torn").unwrap();
-        assert!(add(
-            &mut Browser::with_cache(path.clone()),
-            "10.0.0.2:28960"
-        ));
-        assert!(add(&mut good, "10.0.0.3:28960"));
-        assert_eq!(std::fs::read(&path).unwrap(), b"torn");
+        let whole = std::fs::read(&path).unwrap();
+        let uo = server_cache::write_favorites(Layout::Uo, None, &[]).unwrap();
+        for (n, (file, case)) in [
+            (b"torn".to_vec(), "no cache"),
+            (whole[..whole.len() - 1].to_vec(), "cut short"),
+            (uo, "another game's"),
+        ]
+        .into_iter()
+        .enumerate()
+        {
+            std::fs::write(&path, &file).unwrap();
+            let mut b = Browser::with_cache(path.clone());
+            assert!(add(&mut b, "10.0.0.2:28960"));
+            assert!(add(&mut good, &format!("10.0.1.{n}:28960")));
+            assert!(std::fs::read(&path).unwrap() == file, "{case}");
+            assert!(b.take_failure().unwrap().contains("Move it away"), "{case}");
+        }
+        assert!(good.take_failure().unwrap().contains("Move it away"));
         std::fs::remove_file(&path).unwrap();
         std::fs::create_dir(&path).unwrap();
         let mut unread = Browser::with_cache(path.clone());
@@ -1637,6 +1634,7 @@ mod tests {
         std::fs::write(&path, b"back").unwrap();
         assert!(add(&mut unread, "10.0.0.4:28960"));
         assert_eq!(std::fs::read(&path).unwrap(), b"back");
+        assert!(unread.take_failure().unwrap().contains("cannot read"));
 
         let mut loopback = vec![0xab; Layout::Cod4.entry()];
         loopback[..4].copy_from_slice(&2i32.to_le_bytes());

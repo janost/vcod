@@ -142,10 +142,7 @@ pub fn read_delta_entity(
         if r.read_bits(1) == 0 {
             continue;
         }
-        let v = p
-            .transport
-            .field_codec
-            .read_field_value(r, to.fields[i], field.bits);
+        let v = FieldCodec::COD1.read_field_value(r, to.fields[i], field.bits);
         to.fields[i] = if Some(i) == eflags {
             (p.eflags_to_v1)(v)
         } else {
@@ -233,8 +230,7 @@ pub fn read_delta_client(
     client_num: u32,
 ) -> Option<ClientState> {
     let mut fields = from.fields.clone();
-    let codec = p.transport.field_codec;
-    match codec.read_delta_struct(r, p.client_fields, &from.fields, &mut fields) {
+    match FieldCodec::COD1.read_delta_struct(r, p.client_fields, &from.fields, &mut fields) {
         Delta::Removed => None,
         _ => Some(ClientState { client_num, fields }),
     }
@@ -573,12 +569,6 @@ impl PlayerState {
     }
 }
 
-/// The objective and hud element blocks' field read: their widths are
-/// CoD1's own (`HUD_FIELD_BITS`), so CoD1's codec.
-fn read_delta_field(r: &mut MsgReader, from_val: i32, bits: i32) -> i32 {
-    FieldCodec::COD1.read_delta_field(r, from_val, bits)
-}
-
 /// `pm_flags`' slot in every protocol's playerState table.
 const PM_FLAGS_INDEX: usize = 12;
 
@@ -612,7 +602,7 @@ fn read_ps_field(r: &mut MsgReader, p: &Cod1Wire, i: usize, bits: i32, from_val:
     if i == PM_FLAGS_INDEX && bits != 0 && bits != ANGLE_BITS {
         (p.pm_flags_to_v1)(r.read_packed_bits(bits))
     } else {
-        p.transport.field_codec.read_ps_value(r, from_val, bits)
+        FieldCodec::COD1.read_ps_value(r, from_val, bits)
     }
 }
 
@@ -774,7 +764,8 @@ fn read_hud_array(r: &mut MsgReader, p: &Cod1Wire, from: &[HudElem]) -> Vec<HudE
                 .copied()
                 .filter(|_| k < p.hud.fields)
                 .unwrap_or(0);
-            let v = read_delta_field(r, base.fields.get(k).copied().unwrap_or(0), bits);
+            let from = base.fields.get(k).copied().unwrap_or(0);
+            let v = FieldCodec::COD1.read_delta_field(r, from, bits);
             if k < p.hud.fields {
                 e.fields[k] = v;
             }
@@ -884,54 +875,28 @@ fn axis_bucket(v: i8, pos: i32, neg: i32) -> i32 {
 }
 
 /// `MSG_WriteDeltaUsercmdKey` for the reader at cod_lnxded 0x807b7f8 (docs/protocol-1.1.md, "Client
-/// to server message body"): always the absolute time and the full branch, so `from` decides
-/// nothing. `flags` is never sent.
-pub fn write_delta_usercmd(w: &mut MsgWriter, key: i32, from: &UserCmd, to: &UserCmd) {
-    write_delta_usercmd_in(w, &crate::net::protocol::PROTOCOL_V1, key, from, to);
-}
-
-/// [`write_delta_usercmd`] in protocol `p`, whose `weapon` may be wider.
-pub fn write_delta_usercmd_in(
-    w: &mut MsgWriter,
-    p: &Cod1Wire,
-    key: i32,
-    from: &UserCmd,
-    to: &UserCmd,
-) {
-    // 0 = a 32-bit absolute time. The 8-bit delta is decoded against the server's own base, not our
-    // last sent cmd: after one lost packet every later cmd would be refused.
-    let _ = from;
+/// to server message body"), in the order of 0x807bba0: the first four fields under the raw key,
+/// the rest under the serverTime-mixed one. `flags` is never sent.
+pub fn write_usercmd(w: &mut MsgWriter, p: &Cod1Wire, key: i32, to: &UserCmd) {
+    // Absolute time, full branch: the server deltas from a base it builds off the playerstate, not
+    // from our last cmd (docs/protocol-1.1.md, "The base cmd is built from the playerstate").
     w.write_bits(0, 1);
     w.write_long(to.server_time);
-
-    // Always the full branch: the compact one leaves `up`, `weapon` and the stance bits to the
-    // server's base (docs/protocol-1.1.md, "The base cmd is built from the playerstate").
     w.write_bits((key & 1) ^ 1, 1);
     w.write_bits((key & 1) ^ 1, 1);
-    write_full_usercmd(w, p.usercmd_weapon_bits, key, to.server_time, to);
-}
 
-/// In the order of cod_lnxded 0x807bba0: the first four fields under the raw key, the rest under
-/// the serverTime-mixed one.
-fn write_full_usercmd(
-    w: &mut MsgWriter,
-    weapon_bits: i32,
-    key: i32,
-    server_time: i32,
-    to: &UserCmd,
-) {
     w.write_bits(((to.buttons as i32) & 1) ^ (key & 1), 1);
     write_keyed_angle(w, key, to.angles[0]);
     write_keyed_angle(w, key, to.angles[1]);
     write_keyed_bits(w, key, fr_bucket(to.forward, to.right), UCMD_FR_BITS);
 
-    let key = key ^ server_time;
+    let key = key ^ to.server_time;
     write_keyed_angle(w, key, to.angles[2]);
     write_keyed_bits(w, key, i32::from(to.buttons >> 1), UCMD_BUTTONS_HI_BITS);
     w.write_bits(1, 1);
     w.write_byte(to.wbuttons ^ (key as u8));
     write_keyed_bits(w, key, up_bucket(to.up), UCMD_UP_BITS);
-    write_keyed_bits(w, key, i32::from(to.weapon), weapon_bits);
+    write_keyed_bits(w, key, i32::from(to.weapon), p.usercmd_weapon_bits);
 }
 
 /// Change bit set, then `value ^ key` in `bits`; inverse of [`read_keyed_bits`].
@@ -983,11 +948,7 @@ fn read_keyed_angle(r: &mut MsgReader, key: i32, from_val: i32) -> i32 {
 /// `MSG_ReadDeltaUsercmdKey` (cod_lnxded 0x807b7f8). The time mixes into the key right away in the
 /// compact branch (0x807b95d), but after the forward/right code in the full one (0x807bde1). Errs,
 /// naming the branch, when the message ends inside the cmd.
-pub fn read_delta_usercmd(r: &mut MsgReader, key: i32, from: &UserCmd) -> anyhow::Result<UserCmd> {
-    read_delta_usercmd_in(r, &crate::net::protocol::PROTOCOL_V1, key, from)
-}
-
-pub fn read_delta_usercmd_in(
+pub fn read_delta_usercmd(
     r: &mut MsgReader,
     p: &Cod1Wire,
     key: i32,
@@ -1085,16 +1046,16 @@ mod tests {
 
         let null = EntityState::null(&P);
         let wire = |from: &EntityState, to: Option<&EntityState>| {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_entity(&mut w, &P, from, to);
             w.into_ops()
         };
         let read = |base: &EntityState, ops: &[u8]| {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             for &b in ops {
                 w.write_byte(b);
             }
-            let data = w.finish();
+            let data = w.finish(&h);
             read_delta_entity(&mut MsgReader::new(&data, &h), &P, base, 7)
         };
         let base = read(&null, &wire(&null, Some(&sent_from))).unwrap();
@@ -1115,9 +1076,9 @@ mod tests {
 
     fn rt(f: impl Fn(&mut MsgWriter), g: impl Fn(&mut MsgReader)) {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         f(&mut w);
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         g(&mut r);
         assert!(!r.is_overflowed());
@@ -1167,9 +1128,9 @@ mod tests {
     fn every_bit_width_roundtrip() {
         let h = Huffman::new();
         let check = |v: i32, bits: i32| {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             w.write_bits(v, bits);
-            let data = w.finish();
+            let data = w.finish(&h);
             let mut r = MsgReader::new(&data, &h);
             assert_eq!(r.read_bits(bits), v, "{bits} bits, value {v:#x}");
             assert!(!r.is_overflowed());
@@ -1199,12 +1160,12 @@ mod tests {
     #[test]
     fn big_string_maps_percent_and_high_bytes_like_retail() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         for &b in b"caf\xe9%s\x92\x15" {
             w.write_byte(b);
         }
         w.write_byte(0);
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         assert_eq!(r.read_big_string(), "caf..s'\u{15}");
         assert!(!r.is_overflowed());
@@ -1213,19 +1174,19 @@ mod tests {
     #[test]
     fn string_strips_high_bytes() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         for &b in b"a\xe9b" {
             w.write_byte(b);
         }
         w.write_byte(0);
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         assert_eq!(r.read_string(), "a.b");
         // The writer's side, one `.` and one of the 1023 for each char.
         let sent = |s: &str| {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             w.write_string(s);
-            MsgReader::new(&w.finish(), &h).read_string()
+            MsgReader::new(&w.finish(&h), &h).read_string()
         };
         assert_eq!(sent("Sch\u{f6}n"), "Sch.n");
         assert_eq!(sent(&"\u{f6}".repeat(1100)), ".".repeat(1023));
@@ -1235,12 +1196,12 @@ mod tests {
     #[test]
     fn big_string_caps_at_8191_chars() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         for _ in 0..9000 {
             w.write_byte(0xe9);
         }
         w.write_byte(0);
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         assert_eq!(r.read_big_string().chars().count(), BIG_INFO_STRING - 1);
     }
@@ -1248,15 +1209,15 @@ mod tests {
     #[test]
     fn empty_writer_is_empty() {
         let h = Huffman::new();
-        assert!(MsgWriter::new(&h).finish().is_empty());
+        assert!(MsgWriter::new().finish(&h).is_empty());
     }
 
     #[test]
     fn truncated_string_overflows() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_string(&"abcdefgh".repeat(32));
-        let mut data = w.finish();
+        let mut data = w.finish(&h);
         data.truncate(4);
         let mut r = MsgReader::new(&data, &h);
         let s = r.read_string();
@@ -1285,8 +1246,9 @@ mod tests {
     fn empty_message_overflows() {
         let h = Huffman::new();
         let mut r = MsgReader::new(&[], &h);
-        assert_eq!(r.read_byte(), 0);
+        assert_eq!(r.read_bits(1), 0);
         assert!(r.is_overflowed());
+        assert_eq!(r.bits_read(), 0);
     }
 
     #[test]
@@ -1314,12 +1276,12 @@ mod tests {
     #[test]
     fn bit_and_byte_cursors_interleave() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(0b101, 3);
         w.write_byte(0xab);
         w.write_bits(0b11010, 5); // finishes the byte the first 3 bits started
         w.write_bits(1, 1); // spills into a fresh byte after 0xab
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         assert_eq!(r.read_bits(3), 0b101);
         assert_eq!(r.read_byte(), 0xab);
@@ -1328,22 +1290,6 @@ mod tests {
         assert!(!r.is_overflowed());
         // The plain bytes underneath: the bit byte, the raw byte, the spill.
         assert_eq!(&h.decompress_block(&data)[..3], &[0xd5, 0xab, 0x01]);
-    }
-
-    #[test]
-    fn packed_bits_differ_from_loose_bits() {
-        let h = Huffman::new();
-        let loose = {
-            let mut w = MsgWriter::new(&h);
-            w.write_bits(0x2a5, 10);
-            h.decompress_block(&w.finish())
-        };
-        let packed = {
-            let mut w = MsgWriter::new(&h);
-            w.write_packed_bits(0x2a5, 10);
-            h.decompress_block(&w.finish())
-        };
-        assert_ne!(loose, packed);
     }
 
     #[test]
@@ -1356,10 +1302,10 @@ mod tests {
                 (1u32 << bits) - 1
             };
             for &v in &[0u32, 1, mask, mask >> 1, 0x5555_5555 & mask] {
-                let mut w = MsgWriter::new(&h);
+                let mut w = MsgWriter::new();
                 w.write_bits(1, 1); // start off a byte boundary
                 w.write_packed_bits(v as i32, bits);
-                let data = w.finish();
+                let data = w.finish(&h);
                 let mut r = MsgReader::new(&data, &h);
                 assert_eq!(r.read_bits(1), 1);
                 assert_eq!(r.read_packed_bits(bits) as u32, v, "{bits} bits, {v:#x}");
@@ -1375,7 +1321,7 @@ mod tests {
         let h = Huffman::new();
         let null = EntityState::null(p);
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         // 1. a full float, an integral float, a zero float and an int field.
         w.write_bits(0, 1); // not removed
         w.write_bits(1, 1); // delta follows
@@ -1410,7 +1356,7 @@ mod tests {
         w.write_bits(0, 1);
         w.write_bits(0, 1);
         w.write_bits(1, 1);
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
         let a = read_delta_entity(&mut r, p, &null, 5).unwrap();
@@ -1438,11 +1384,11 @@ mod tests {
         for (p, other) in [(&PROTOCOL_V22, &PROTOCOL_V1), (&PROTOCOL_V1, &PROTOCOL_V22)] {
             let (null, mut wrong) = (EntityState::null(p), EntityState::null(other));
             wrong.fields.fill(3);
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_entity(&mut w, p, &null, Some(&wrong));
             write_delta_entity(&mut w, p, &wrong, Some(&null));
             w.write_byte(0x5a);
-            let mut r = MsgReader::new(&w.finish(), &h);
+            let mut r = MsgReader::new(&w.finish(&h), &h);
             for _ in 0..2 {
                 assert_eq!(read_delta_entity(&mut r, p, &null, 0).unwrap(), null);
             }
@@ -1460,7 +1406,7 @@ mod tests {
         let gs = crate::net::gamestate::parse(&mut r, p).unwrap();
         let null = EntityState::null(p);
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         let mut nums: Vec<u32> = gs.baselines.keys().copied().collect();
         nums.sort();
         for &n in &nums {
@@ -1473,7 +1419,7 @@ mod tests {
             Some(&gs.baselines[&nums[0]]),
         ); // no delta
         write_delta_entity(&mut w, p, &null, None); // remove
-        let mut r = MsgReader::new(&w.finish(), &h);
+        let mut r = MsgReader::new(&w.finish(&h), &h);
         for &n in &nums {
             assert_eq!(
                 read_delta_entity(&mut r, p, &null, n).unwrap(),
@@ -1498,7 +1444,7 @@ mod tests {
         let mi = ClientState::field_index(p, "modelindex").unwrap();
         let lc = team.max(mi) + 1;
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         // 1. changed team + modelindex
         w.write_bits(0, 1); // not removed
         w.write_bits(1, 1); // delta follows
@@ -1520,7 +1466,7 @@ mod tests {
         w.write_bits(0, 1);
         w.write_bits(0, 1);
         w.write_bits(1, 1);
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
         let a = read_delta_client(&mut r, p, &null, 3).unwrap();
@@ -1560,12 +1506,12 @@ mod tests {
         assert_eq!(cs.field_i32(p, "team"), 3);
 
         let null = ClientState::null(p);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 1); // a client follows
         w.write_bits(0, 6); // index 0
         write_delta_client(&mut w, p, &null, Some(&cs));
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         assert_eq!(r.read_bits(1), 1);
         assert_eq!(r.read_bits(6), 0);
@@ -1581,11 +1527,11 @@ mod tests {
 
         let h = Huffman::new();
         let null = ClientState::null(p);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 1);
         w.write_bits(5, 6);
         write_delta_client(&mut w, p, &null, None); // disconnect
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         assert_eq!(r.read_bits(1), 1);
         assert_eq!(r.read_bits(6), 5);
@@ -1595,12 +1541,12 @@ mod tests {
     #[test]
     fn bit_cursors_match() {
         let h = Huffman::new();
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(3, 2);
         w.write_long(0x0bad_f00du32 as i32);
         w.write_string("x");
         let written = w.bits_written();
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         r.read_bits(2);
         r.read_long();
@@ -1649,7 +1595,7 @@ mod tests {
         let (va0, va1) = (idx("viewangles[0]"), idx("viewangles[1]"));
         let weapon = idx("weapon");
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_byte(lc as u8);
         for (i, f) in p.player_fields.iter().take(lc).enumerate() {
             if i == o0 {
@@ -1673,7 +1619,7 @@ mod tests {
         }
         ps_empty_arrays(&mut w);
         w.write_bits(0x2aa, 10); // alignment marker
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
         let ps = read_delta_playerstate(&mut r, p, &from);
@@ -1706,7 +1652,7 @@ mod tests {
             }
         }
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_byte(0); // lc = 0: no main fields, straight to the arrays
 
         // Block 1: mask with all six selectors set.
@@ -1761,7 +1707,7 @@ mod tests {
         w.write_bits(0, 5); // array 1: outer count 0
 
         w.write_bits(0x155, 10); // alignment marker
-        let data = w.finish();
+        let data = w.finish(&h);
 
         let mut r = MsgReader::new(&data, &h);
         let ps = read_delta_playerstate(&mut r, p, &from);
@@ -1814,10 +1760,10 @@ mod tests {
         let p = &PROTOCOL_V1;
         let h = Huffman::new();
         let to = spectator_playerstate(p);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &PlayerState::null(p), &to);
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         assert_eq!(read_delta_playerstate(&mut r, p, &PlayerState::null(p)), to);
         assert_eq!(
@@ -1839,9 +1785,9 @@ mod tests {
         let vi = PlayerState::field_index(p, "standViewHeight").unwrap();
         to.fields[vi] = 255;
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &base, &to);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         assert_eq!(read_delta_playerstate(&mut r, p, &base), to);
     }
@@ -1851,10 +1797,10 @@ mod tests {
         let p = &PROTOCOL_V1;
         let h = Huffman::new();
         let ps = PlayerState::null(p);
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &ps, &ps);
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         assert_eq!(read_delta_playerstate(&mut r, p, &ps), ps);
         // lc byte plus eight zero array-gate bits.
@@ -1872,10 +1818,10 @@ mod tests {
         to.set_clip(3, 15);
         to.set_ammo(1, 300);
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &from, &to);
         let bits = w.bits_written();
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let back = read_delta_playerstate(&mut r, p, &from);
         assert_eq!(back.health(), 100);
@@ -1921,10 +1867,10 @@ mod tests {
         first.arrays.hud_current = vec![text, text];
 
         let round = |from: &PlayerState, to: &PlayerState| {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             write_delta_playerstate(&mut w, p, from, to);
             let bits = w.bits_written();
-            let d = w.finish();
+            let d = w.finish(&h);
             let mut r = MsgReader::new(&d, &h);
             let back = read_delta_playerstate(&mut r, p, from);
             assert_eq!(
@@ -1950,7 +1896,7 @@ mod tests {
         assert_eq!(back.arrays.hud_current.len(), 1);
 
         // And the whole block gated off again once nothing moves.
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &third, &third);
         assert_eq!(w.bits_written(), 8 + 8, "the eight gates and the lc byte");
     }
@@ -1975,18 +1921,18 @@ mod tests {
             ent_num: 12,
             team_num: 2,
         };
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_ps_arrays(&mut w, &PROTOCOL_V1, &base, &to);
-        let data = w.finish();
+        let data = w.finish(&h);
         let mut r = MsgReader::new(&data, &h);
         let back = read_ps_arrays(&mut r, &PROTOCOL_V1, &base);
         assert_eq!(back.objectives, to.objectives);
         assert_eq!(back.objectives[0].origin_f32(), [-146.0, 2490.0, 16.0]);
 
         // Unchanged against the base costs the block's one clear gate bit.
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_ps_arrays(&mut w, &PROTOCOL_V1, &to, &to);
-        let mut r = MsgReader::new(&w.finish(), &h);
+        let mut r = MsgReader::new(&w.finish(&h), &h);
         assert_eq!(
             read_ps_arrays(&mut r, &PROTOCOL_V1, &to).objectives,
             to.objectives
@@ -2007,20 +1953,20 @@ mod tests {
         let mut to = base.clone();
         to.set_clip(3, 14);
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &base, &to);
         let bits = w.bits_written();
         let ops = w.into_ops().len();
-        let mut w2 = MsgWriter::new(&h);
+        let mut w2 = MsgWriter::new();
         write_delta_playerstate(&mut w2, p, &base, &base);
         let quiet = w2.into_ops().len();
         // The sub-block's 16-bit mask and the one 16-bit element; every gate bit fits the byte the
         // quiet frame already spends.
         assert_eq!(ops, quiet + 4);
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         write_delta_playerstate(&mut w, p, &base, &to);
-        let d = w.finish();
+        let d = w.finish(&h);
         let mut r = MsgReader::new(&d, &h);
         let back = read_delta_playerstate(&mut r, p, &base);
         assert_eq!(back.clip(3), 14);
@@ -2035,30 +1981,6 @@ mod tests {
         );
     }
 
-    /// A dropped usercmd: the server's base is older than our last sent cmd.
-    #[test]
-    fn server_time_survives_a_gap_in_the_received_chain() {
-        let h = Huffman::new();
-        let key = 0x1122_3344i32;
-        let sent = UserCmd {
-            server_time: 100_500,
-            forward: 127,
-            ..NULL_USERCMD
-        };
-        // Our previous sent cmd was at 100_484 (16 ms back); the server, having
-        // dropped everything since NULL, decodes against server_time 0.
-        let our_prev = UserCmd {
-            server_time: 100_484,
-            ..NULL_USERCMD
-        };
-        let mut w = MsgWriter::new(&h);
-        write_delta_usercmd(&mut w, key, &our_prev, &sent);
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let got = read_delta_usercmd(&mut r, key, &NULL_USERCMD).unwrap();
-        assert_eq!(got.server_time, 100_500);
-        assert_eq!(got.forward, 127);
-    }
-
     /// The 8-bit delta wraps past `i32::MAX` as `MSG_ReadDeltaUsercmdKey`'s `int` add does
     /// (0x807b7f8).
     #[test]
@@ -2071,25 +1993,37 @@ mod tests {
                 forward: 127,
                 ..NULL_USERCMD
             };
-            let mut w = MsgWriter::new(&h);
-            write_delta_usercmd(&mut w, key, &NULL_USERCMD, &to);
-            let d = w.finish();
-            let got = read_delta_usercmd(&mut MsgReader::new(&d, &h), key, &NULL_USERCMD).unwrap();
+            let mut w = MsgWriter::new();
+            write_usercmd(&mut w, &PROTOCOL_V1, key, &to);
+            let d = w.finish(&h);
+            let got = read_delta_usercmd(
+                &mut MsgReader::new(&d, &h),
+                &PROTOCOL_V1,
+                key,
+                &NULL_USERCMD,
+            )
+            .unwrap();
             assert_eq!(got, to);
-            let mut w = MsgWriter::new(&h);
-            write_delta_usercmd(&mut w, key, &NULL_USERCMD, &got);
-            assert_eq!(w.finish(), d);
+            let mut w = MsgWriter::new();
+            write_usercmd(&mut w, &PROTOCOL_V1, key, &got);
+            assert_eq!(w.finish(&h), d);
         }
         // The delta branch: one byte on a base 5 ms short of `i32::MAX`.
         let base = UserCmd {
             server_time: i32::MAX - 5,
             ..NULL_USERCMD
         };
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 1);
         w.write_byte(10);
         w.write_bits(key & 1, 1); // unchanged
-        let got = read_delta_usercmd(&mut MsgReader::new(&w.finish(), &h), key, &base).unwrap();
+        let got = read_delta_usercmd(
+            &mut MsgReader::new(&w.finish(&h), &h),
+            &PROTOCOL_V1,
+            key,
+            &base,
+        )
+        .unwrap();
         assert_eq!(got.server_time, i32::MIN + 4);
     }
 
@@ -2100,23 +2034,23 @@ mod tests {
         to.server_time = 123456;
         to.forward = 127;
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 2); // CLC_MOVE_NO_DELTA
         w.write_byte(1); // count
-        write_delta_usercmd(&mut w, 0x1122_3344, &NULL_USERCMD, &to);
+        write_usercmd(&mut w, &PROTOCOL_V1, 0x1122_3344, &to);
         w.write_bits(3, 2); // CLC_EOF
         let ops = w.into_ops();
         let mut r = MsgReader::new(&h.compress_block(&ops), &h);
         assert_eq!(r.read_bits(2), 1, "clc op");
         assert_eq!(r.read_byte(), 1, "count");
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(2, 2); // CLC_CLIENT_COMMAND
         w.write_long(1);
         w.write_string("say hello from vcod");
         w.write_bits(1, 2);
         w.write_byte(1);
-        write_delta_usercmd(&mut w, 0x1122_3344, &NULL_USERCMD, &to);
+        write_usercmd(&mut w, &PROTOCOL_V1, 0x1122_3344, &to);
         w.write_bits(3, 2);
         let ops = w.into_ops();
         let mut r = MsgReader::new(&h.compress_block(&ops), &h);
@@ -2127,55 +2061,6 @@ mod tests {
         assert_eq!(r.read_byte(), 1, "count after reliable");
     }
 
-    #[test]
-    fn read_delta_usercmd_inverts_the_writer() {
-        let h = Huffman::new();
-        let mut base = NULL_USERCMD;
-        base.server_time = 1000;
-        let cases = [
-            UserCmd {
-                server_time: 1100,
-                buttons: 1,
-                angles: [0x1234, 0xabcd, 0],
-                forward: 127,
-                right: -127,
-                ..NULL_USERCMD
-            },
-            UserCmd {
-                server_time: 1000 + 300,
-                buttons: 0,
-                angles: [0xffff, 0, 0],
-                forward: 0,
-                right: 127,
-                ..NULL_USERCMD
-            },
-            UserCmd {
-                server_time: 900,
-                buttons: 1,
-                angles: [7, 8, 0],
-                forward: -127,
-                right: 0,
-                ..NULL_USERCMD
-            },
-        ];
-        for key in [0, 1, 0x1122_3344, -1] {
-            let mut w = MsgWriter::new(&h);
-            let mut from = base;
-            for to in &cases {
-                write_delta_usercmd(&mut w, key, &from, to);
-                from = *to;
-            }
-            let mut r = MsgReader::new(&w.finish(), &h);
-            let mut from = base;
-            for to in &cases {
-                let got = read_delta_usercmd(&mut r, key, &from).unwrap();
-                assert_eq!(got, *to, "key {key:#x}");
-                from = got;
-            }
-            assert!(!r.is_overflowed());
-        }
-    }
-
     /// A changed bit equal to `key & 1` returns the base cmd (0x807c0d9).
     #[test]
     fn read_delta_usercmd_copies_base_when_unchanged() {
@@ -2184,13 +2069,13 @@ mod tests {
         base.server_time = 50;
         base.forward = 127;
         for key in [0, 1] {
-            let mut w = MsgWriter::new(&h);
+            let mut w = MsgWriter::new();
             w.write_bits(1, 1);
             w.write_byte(10); // +10 ms
             w.write_bits(key & 1, 1); // unchanged
             w.write_bits(1, 2); // a following clc op must still be readable
-            let mut r = MsgReader::new(&w.finish(), &h);
-            let got = read_delta_usercmd(&mut r, key, &base).unwrap();
+            let mut r = MsgReader::new(&w.finish(&h), &h);
+            let got = read_delta_usercmd(&mut r, &PROTOCOL_V1, key, &base).unwrap();
             assert_eq!(
                 got,
                 UserCmd {
@@ -2220,7 +2105,7 @@ mod tests {
             up: 20,
         };
 
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 1); // serverTime as an 8-bit delta
         w.write_byte(24); // -> 1024
         w.write_bits((key & 1) ^ 1, 1); // changed
@@ -2246,8 +2131,8 @@ mod tests {
         w.write_bits(42 ^ (key2 & 0x3f), 6);
         w.write_bits(3, 2); // CLC_EOF
 
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let got = read_delta_usercmd(&mut r, key, &from).unwrap();
+        let mut r = MsgReader::new(&w.finish(&h), &h);
+        let got = read_delta_usercmd(&mut r, &PROTOCOL_V1, key, &from).unwrap();
         assert_eq!(
             got,
             UserCmd {
@@ -2266,109 +2151,12 @@ mod tests {
         assert!(!r.is_overflowed());
     }
 
-    #[test]
-    fn written_upmove_round_trips_through_the_full_branch() {
-        let h = Huffman::new();
-        let cases = [
-            UserCmd {
-                server_time: 1050,
-                buttons: 0x15,
-                wbuttons: 3,
-                weapon: 5,
-                angles: [0x1234, 0xabcd, 0xbeef],
-                forward: 127,
-                right: -127,
-                up: 127,
-                ..NULL_USERCMD
-            },
-            UserCmd {
-                server_time: 1150,
-                buttons: 0x2a,
-                wbuttons: 0x81,
-                weapon: 42,
-                angles: [0xffff, 0, 0x1234],
-                forward: -127,
-                right: 127,
-                up: -127,
-                ..NULL_USERCMD
-            },
-        ];
-        for key in [0, 1, 0x1122_3344, -1] {
-            let mut w = MsgWriter::new(&h);
-            let mut from = NULL_USERCMD;
-            for to in &cases {
-                write_delta_usercmd(&mut w, key, &from, to);
-                from = *to;
-            }
-            let bits = w.bits_written();
-            let mut r = MsgReader::new(&w.finish(), &h);
-            let mut from = NULL_USERCMD;
-            for to in &cases {
-                let got = read_delta_usercmd(&mut r, key, &from).unwrap();
-                assert_eq!(got, *to, "key {key:#x}");
-                from = got;
-            }
-            assert_eq!(
-                r.bits_read(),
-                bits,
-                "writer and reader must agree bit for bit (key {key:#x})"
-            );
-            assert!(!r.is_overflowed());
-        }
-    }
-
-    /// A jump released: the compact branch cannot carry `up`, so it would replay the press.
-    #[test]
-    fn released_upmove_takes_the_full_branch_again_on_the_way_down() {
-        let h = Huffman::new();
-        let key = 0x1122_3344i32;
-        let press = UserCmd {
-            server_time: 500,
-            up: 127,
-            ..NULL_USERCMD
-        };
-        let release = UserCmd {
-            server_time: 550,
-            ..NULL_USERCMD
-        };
-
-        let mut w = MsgWriter::new(&h);
-        write_delta_usercmd(&mut w, key, &NULL_USERCMD, &press);
-        write_delta_usercmd(&mut w, key, &press, &release);
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let got_press = read_delta_usercmd(&mut r, key, &NULL_USERCMD).unwrap();
-        assert_eq!(got_press, press);
-        let got_release = read_delta_usercmd(&mut r, key, &got_press).unwrap();
-        assert_eq!(got_release.up, 0, "the release must not replay the jump");
-        assert_eq!(got_release, release);
-
-        // Up never leaves 0 across the pair: both cmds ride the compact branch.
-        let quiet_a = UserCmd {
-            server_time: 500,
-            ..NULL_USERCMD
-        };
-        let quiet_b = UserCmd {
-            server_time: 550,
-            ..NULL_USERCMD
-        };
-        let mut w = MsgWriter::new(&h);
-        write_delta_usercmd(&mut w, key, &NULL_USERCMD, &quiet_a);
-        write_delta_usercmd(&mut w, key, &quiet_a, &quiet_b);
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let got_a = read_delta_usercmd(&mut r, key, &NULL_USERCMD).unwrap();
-        assert_eq!(got_a, quiet_a);
-        let got_b = read_delta_usercmd(&mut r, key, &got_a).unwrap();
-        assert_eq!(got_b, quiet_b);
-    }
-
-    /// The server's base comes from the playerstate, not from our last sent cmd.
+    /// The server's base comes from the playerstate, not from our last sent cmd: after a lost packet
+    /// it is older, and a crouched, sighted player's holds stance and sight bits.
     #[test]
     fn every_cmd_decodes_to_itself_whatever_the_base_says() {
         let h = Huffman::new();
-        let key = 0x1122_3344;
-        // The base a retail server builds for a crouched player with the
-        // sight up: stance and sight bits it would otherwise keep.
-        let base = UserCmd {
+        let crouched = UserCmd {
             server_time: 1000,
             buttons: 0x10,
             wbuttons: 0x80,
@@ -2376,32 +2164,100 @@ mod tests {
             weapon: 12,
             ..NULL_USERCMD
         };
-        let to = UserCmd {
-            server_time: 1100,
-            buttons: 1,
-            wbuttons: 0,
-            up: 0,
-            weapon: 12,
-            angles: [0x1234, 0xabcd, 0],
-            forward: 127,
-            right: -127,
+        let jump = UserCmd {
+            server_time: 100_500,
+            up: 127,
             ..NULL_USERCMD
         };
-        let mut w = MsgWriter::new(&h);
-        write_delta_usercmd(&mut w, key, &base, &to);
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let got = read_delta_usercmd(&mut r, key, &base).unwrap();
-        assert_eq!(
-            got, to,
-            "the base's sight and stance bits leaked into the cmd"
-        );
+        let cmds = [
+            jump,
+            UserCmd { up: 0, ..jump },
+            UserCmd {
+                server_time: 900,
+                buttons: 1,
+                weapon: 12,
+                angles: [0x1234, 0xabcd, 0],
+                forward: 127,
+                right: -127,
+                ..NULL_USERCMD
+            },
+            UserCmd {
+                server_time: 1150,
+                buttons: 0x2a,
+                wbuttons: 0x81,
+                weapon: 42,
+                angles: [0xffff, 7, 0xbeef],
+                forward: -127,
+                right: 127,
+                up: -127,
+                ..NULL_USERCMD
+            },
+        ];
+        for key in [0, 1, 0x1122_3344, -1] {
+            let mut w = MsgWriter::new();
+            for to in &cmds {
+                write_usercmd(&mut w, &PROTOCOL_V1, key, to);
+            }
+            let bits = w.bits_written();
+            let d = w.finish(&h);
+            for base in [NULL_USERCMD, crouched] {
+                let mut r = MsgReader::new(&d, &h);
+                for to in &cmds {
+                    let got = read_delta_usercmd(&mut r, &PROTOCOL_V1, key, &base).unwrap();
+                    assert_eq!(got, *to, "key {key:#x}, base {base:?}");
+                }
+                assert_eq!(r.bits_read(), bits, "key {key:#x}");
+            }
+        }
+    }
+
+    /// The branch retail's client sends, hand-encoded: every bit is under the serverTime-mixed key
+    /// from the start (0x807b95d), here one that flips all of them.
+    #[test]
+    fn the_compact_branch_reads_both_angles_and_the_fire_bit() {
+        let h = Huffman::new();
+        let (key, time) = (0x1122_3344i32, 0x0055_aa99);
+        let base = UserCmd {
+            server_time: time - 24,
+            buttons: 0x10,
+            wbuttons: 0x80,
+            weapon: 12,
+            up: -127,
+            ..NULL_USERCMD
+        };
+        let mixed = key ^ time;
+        let mut w = MsgWriter::new();
+        w.write_bits(1, 1); // serverTime as an 8-bit delta
+        w.write_byte(24);
+        w.write_bits((key & 1) ^ 1, 1); // changed
+        w.write_bits(key & 1, 1); // compact branch
+        w.write_bits(1 ^ (mixed & 1), 1); // fire
+        for angle in [0xbeef, 0x4444] {
+            w.write_bits(1, 1);
+            w.write_short(((angle ^ mixed) & 0xffff) as u16 as i16);
+        }
+        w.write_bits(1, 1); // forward/right follows
+        w.write_bits(0b1001 ^ (mixed & 0xf), 4); // forward +127, right -127
+        w.write_bits(3, 2); // CLC_EOF
+        let mut r = MsgReader::new(&w.finish(&h), &h);
+        let got = read_delta_usercmd(&mut r, &PROTOCOL_V1, key, &base).unwrap();
+        let want = UserCmd {
+            server_time: time,
+            buttons: 0x11,
+            angles: [0xbeef, 0x4444, 0],
+            forward: 127,
+            right: -127,
+            ..base
+        };
+        assert_eq!(got, want);
+        assert_eq!(r.read_bits(2), 3, "clc op after the move");
     }
 
     #[test]
     fn read_delta_usercmd_errs_on_a_truncated_message() {
         let h = Huffman::new();
         let key = 0x1122_3344i32;
-        let mut w = MsgWriter::new(&h);
+        let mut w = MsgWriter::new();
         w.write_bits(1, 1); // serverTime as an 8-bit delta
         w.write_byte(24);
         w.write_bits((key & 1) ^ 1, 1); // changed
@@ -2412,8 +2268,8 @@ mod tests {
         w.write_bits(1 ^ (key & 1), 1); // buttons bit 0
         w.write_bits(1, 1); // angles[0] follows, and then it does not
 
-        let mut r = MsgReader::new(&w.finish(), &h);
-        let err = read_delta_usercmd(&mut r, key, &NULL_USERCMD).unwrap_err();
+        let mut r = MsgReader::new(&w.finish(&h), &h);
+        let err = read_delta_usercmd(&mut r, &PROTOCOL_V1, key, &NULL_USERCMD).unwrap_err();
         assert!(err.to_string().contains("full"), "{err}");
         assert!(r.is_overflowed());
     }

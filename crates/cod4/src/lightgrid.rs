@@ -114,50 +114,6 @@ impl LightGrid {
         }))
     }
 
-    /// A row's runs add up to its `colCount` and stay inside the entries, and each row's entries
-    /// start where the last row's ended. Returns the entries the rows cover.
-    pub fn check_rows(&self) -> Result<usize> {
-        let mut next = None;
-        let mut covered = 0usize;
-        for (r, &start) in self.row_data_start.iter().enumerate() {
-            if start == 0xFFFF {
-                continue;
-            }
-            let at = 4 * usize::from(start);
-            let raw = &self.raw_row_data;
-            ensure!(at + 12 <= raw.len(), "row {r} at {at} past {}", raw.len());
-            let h = &raw[at..at + 12];
-            let col_count = usize::from(u16::from_le_bytes([h[2], h[3]]));
-            let z_count = u16::from_le_bytes([h[6], h[7]]);
-            let first = u32::from_le_bytes([h[8], h[9], h[10], h[11]]) as usize;
-            if let Some(n) = next {
-                ensure!(first == n, "row {r} starts at entry {first}, not {n}");
-            }
-            let wide = usize::from(z_count > 255);
-            let (mut cols, mut o, mut entries) = (0usize, at + 12, 0usize);
-            while cols < col_count {
-                ensure!(o + 2 <= raw.len(), "row {r} runs past the data");
-                let (c, z) = (usize::from(raw[o]), usize::from(raw[o + 1]));
-                ensure!(c > 0, "row {r}: a run of no columns");
-                cols += c;
-                entries += c * z;
-                o += if z != 0 { 3 + wide } else { 2 };
-            }
-            ensure!(
-                cols == col_count,
-                "row {r}: runs of {cols} columns for {col_count}"
-            );
-            ensure!(
-                first + entries <= self.entries.len(),
-                "row {r}: entries {first}+{entries} of {}",
-                self.entries.len()
-            );
-            next = Some(first + entries);
-            covered += entries;
-        }
-        Ok(covered)
-    }
-
     /// The row the grid stores for `row` along the row axis, if any.
     fn row(&self, row: u32) -> Option<Row<'_>> {
         let ra = self.row_axis;
@@ -357,6 +313,44 @@ impl LightGrid {
             primary_weight: unit_byte(share),
             primary_light: primary,
         }
+    }
+
+    /// `R_GetAverageLightingAtPoint` (0x628c20), what an effect is lit by at `p`: the mean of the 56
+    /// directions plus half of `sun` by its share, 0..255. Where the vote is not the sun's there
+    /// is no mean and the share is 128.
+    pub fn average_at(
+        &self,
+        p: [f32; 3],
+        sun: [f32; 3],
+        blocked: &dyn Fn([f32; 3], [f32; 3]) -> bool,
+    ) -> [u8; 3] {
+        const SUN: u8 = 1;
+        let found = self.lookup(p, blocked);
+        let (mean, share) = if found.primary != SUN {
+            ([0; 3], 0x80)
+        } else {
+            let mut sets: Vec<(u16, f32)> = Vec::with_capacity(8);
+            let (mut total, mut lit) = (0.0f32, 0.0f32);
+            for (e, w) in found.corners.iter().flatten() {
+                match e.primary_light {
+                    SUN => lit += w,
+                    0 | 255 => {}
+                    _ => continue,
+                }
+                total += w;
+                match sets.iter_mut().find(|s| s.0 == e.colors) {
+                    Some(s) => s.1 += w,
+                    None => sets.push((e.colors, *w)),
+                }
+            }
+            let mut sum = [0u32; 3];
+            for rgb in self.blend(&fixed_weights(&sets, 1.0 / total)) {
+                (0..3).for_each(|k| sum[k] += u32::from(rgb[k]));
+            }
+            (sum.map(|s| s / 56), unit_byte(lit / total))
+        };
+        let half = f32::from(share) * 0.5;
+        std::array::from_fn(|k| (mean[k] as f32 + sun[k] * half) as u8)
     }
 
     /// No corner found: the colour set of entry 1, or of entry 0 under the floor, with the sun in

@@ -3,9 +3,9 @@
 //! and timing are in docs/research/cod11-chat.md.
 
 use super::HudQuad;
-use super::font::{Font, Slot, TextStyle, UiFonts, trap_width};
+use super::font::{Font, Pen, Slot, TextStyle, UiFonts, layout, text_width};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_width};
+use crate::console::shell::Shell;
 
 /// The ring's size; `cg_chatHeight` (default 8) only lowers it.
 pub const CHAT_LINES: usize = 8;
@@ -49,13 +49,10 @@ impl Default for Rules {
 }
 
 impl Rules {
-    /// The cvars as their vmCvars' integers; an unset one keeps its default.
-    pub fn read<'a>(cvar: impl Fn(&str) -> Option<&'a str>, uo: bool) -> Rules {
-        let int =
-            |name: &str, default: i32| cvar(name).map_or(default, vcod_common::text::atoi_msvc);
+    pub fn read(shell: &Shell, uo: bool) -> Rules {
         Rules {
-            height: int("cg_chatHeight", CHAT_LINES as i32),
-            time_ms: int("cg_chatTime", CHAT_TIME_MS),
+            height: shell.cvar_i32("cg_chatHeight"),
+            time_ms: shell.cvar_i32("cg_chatTime"),
             uo,
             width: WRAP,
         }
@@ -72,8 +69,8 @@ impl Rules {
 /// Whether `CG_ServerCommand` takes a chat line at all: a nonzero
 /// `cg_teamChatsOnly` drops every `h` before it is localized, heard, kept
 /// or printed, never an `i` (cod11-chat.md 3).
-pub fn takes(team: bool, team_chats_only: Option<&str>) -> bool {
-    team || team_chats_only.is_none_or(|v| vcod_common::text::atoi_msvc(v) == 0)
+pub fn takes(team: bool, team_chats_only: bool) -> bool {
+    team || !team_chats_only
 }
 
 /// The cgame's chat ring (0x301d51c0; cod11-chat.md 3.2). Line `n` sits in slot
@@ -173,26 +170,26 @@ impl Chat {
         (alpha > 0.0).then_some(alpha)
     }
 
-    /// Each live line from the newest up, 10 units apart from baseline 83, the
-    /// speaker's name (up to the first `^7`) in `team_rgb`, in style 3
-    /// (0x300152fb).
+    /// Each live line from the newest up, 10 units apart from baseline 83, in style 3
+    /// (0x300152fb). `team_rgb` is 1.1's: the strip and the speaker's name (up to the first
+    /// `^7`) take it. 1.5 and UO draw the line whole, on [`strip_rgb`] (1.5 0x30016190).
     pub fn build(
         &mut self,
         fonts: &UiFonts,
-        team_rgb: [f32; 3],
+        team_rgb: Option<[f32; 3]>,
         now_ms: i32,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
-        let font = fonts.pick(Slot::Default, SCALE, 480.0 * v.scale);
+        let pen = Pen::pick(fonts, Slot::Default, SCALE, TextStyle::SHADOWED, v);
         for (row, line, t) in self.walk(now_ms) {
             let Some(alpha) = self.alpha(now_ms, t) else {
                 continue;
             };
             let row = row as f32;
-            let [r, g, b] = team_rgb;
+            let [r, g, b] = team_rgb.unwrap_or_else(|| strip_rgb(&line));
             // Trap 0x34 returns an int (R_TextWidth, CoDMP.exe 0x4df310).
-            let width = trap_width(font, &line, SCALE);
+            let width = pen.trap_width(&line);
             out.push(v.quad(
                 0.0,
                 row * 10.0 + 84.0,
@@ -203,28 +200,25 @@ impl Chat {
             ));
             let baseline = row * 10.0 + 93.0;
             let (name, rest) = match line.find("^7") {
-                Some(at) if at > 0 => line.split_at(at),
+                Some(at) if at > 0 && team_rgb.is_some() => line.split_at(at),
                 _ => ("", line.as_str()),
             };
             let mut x = 8.0;
             if !name.is_empty() {
-                let rgba = [r, g, b, alpha];
-                let style = TextStyle::SHADOWED;
-                menu_text_rgba(font, name, (x, baseline), SCALE, rgba, style, v, out);
-                x += trap_width(font, name, SCALE);
+                pen.text(name, (x, baseline), [r, g, b, alpha], out);
+                x += pen.trap_width(name);
             }
-            menu_text_rgba(
-                font,
-                rest,
-                (x, baseline),
-                SCALE,
-                [1.0, 1.0, 1.0, alpha],
-                TextStyle::SHADOWED,
-                v,
-                out,
-            );
+            pen.text(rest, (x, baseline), [1.0, 1.0, 1.0, alpha], out);
         }
     }
+}
+
+/// The colour of the `^N` a line opens with, white without one.
+fn strip_rgb(line: &str) -> [f32; 3] {
+    let lead: String = line.chars().take(2).chain(['x']).collect();
+    let first = super::font::coloured(&lead, [1.0; 4]).next();
+    let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
+    [r, g, b]
 }
 
 /// Draws a string at a window px point, glyph scale and colour.
@@ -262,9 +256,7 @@ impl Chat {
             };
             let top = pos[1].trunc() + style.size * row as f32;
             if let Some(bar) = style.bar {
-                let lead: String = line.chars().take(2).chain(['x']).collect();
-                let first = super::font::coloured(&lead, [1.0; 4]).next();
-                let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
+                let [r, g, b] = strip_rgb(&line);
                 let width = text_width(style.font, &line, scale).trunc();
                 let (x, w) = sp.axis(0, 0.0, width + style.pad, 1);
                 let (y, h) = sp.axis(1, top, style.size, 1);
@@ -302,12 +294,12 @@ pub fn field_cod2(
         style: 3,
         snap: false,
     };
-    super::font::layout_styled(font, &label, x, y, px, white, style, k, out);
+    layout(font, &label, [x, y], px, None, white, style, k, out);
     let lw = text_width(font, &label, SCALE).trunc();
     let (x, _) = sp.axis(0, pos[0] + lw, 0.0, 1);
     // `Field_Draw` (0x409b00) passes style 3 too (0x409c67).
     let text = format!("{}_", field.shown(|t| text_width(font, t, SCALE)));
-    super::font::layout_styled(font, &text, x, y, px, white, style, k, out);
+    layout(font, &text, [x, y], px, None, white, style, k, out);
 }
 
 /// The chat field while `messagemode` is open (CoDMP.exe 0x409d80, from
@@ -323,34 +315,13 @@ pub fn field(
     const FIELD_SCALE: f32 = 1.0 / 3.0;
     let key = if field.team { "EXE_SAYTEAM" } else { "EXE_SAY" };
     let label = format!("{}:", loc.get(key).unwrap_or(key));
-    let font = fonts.pick(Slot::Default, FIELD_SCALE, 480.0 * v.scale);
-    let baseline = 116.0;
-    let white = [1.0; 4];
     // Both style 3 (CoDMP.exe 0x409e05, and 0x40c500 for font 0).
-    let style = TextStyle::SHADOWED;
-    menu_text_rgba(
-        font,
-        &label,
-        (8.0, baseline),
-        FIELD_SCALE,
-        white,
-        style,
-        v,
-        out,
-    );
-    let x = text_width(font, &label, FIELD_SCALE).trunc() + 8.0;
-    let shown = field.shown(|t| trap_width(font, t, FIELD_SCALE));
-    let typed = format!("{shown}_");
-    menu_text_rgba(
-        font,
-        &typed,
-        (x, baseline),
-        FIELD_SCALE,
-        white,
-        style,
-        v,
-        out,
-    );
+    let pen = Pen::pick(fonts, Slot::Default, FIELD_SCALE, TextStyle::SHADOWED, v);
+    let (baseline, white) = (116.0, [1.0; 4]);
+    pen.text(&label, (8.0, baseline), white, out);
+    let x = pen.width(&label).trunc() + 8.0;
+    let shown = field.shown(|t| pen.trap_width(t));
+    pen.text(&format!("{shown}_"), (x, baseline), white, out);
 }
 
 /// `CG_AddToTeamChat`'s line breaking (1.5 0x3002de50, UO 0x30039390). `uo`: a
@@ -413,6 +384,7 @@ fn wrap(text: &str, width: usize, uo: bool) -> Vec<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hud::hudelem::tests::test_fonts;
 
     #[test]
     fn a_long_line_breaks_on_its_last_space_and_keeps_its_colour() {
@@ -443,49 +415,43 @@ mod tests {
 
     #[test]
     fn team_chats_only_drops_the_public_lines() {
-        assert!(takes(false, None));
-        assert!(takes(false, Some("0")));
-        assert!(!takes(false, Some("1")));
-        assert!(takes(true, Some("1")));
+        assert!(takes(false, false));
+        assert!(!takes(false, true));
+        assert!(takes(true, true));
     }
 
     #[test]
     fn chat_height_and_time_cap_and_switch_off_the_ring() {
         let mut c = Chat::new();
-        let cvars = |h: &'static str, t: &'static str| {
-            move |n: &str| match n {
-                "cg_chatHeight" => Some(h),
-                "cg_chatTime" => Some(t),
-                _ => None,
-            }
+        let rules = |h: &str, t: &str| {
+            let mut s = Shell::new();
+            s.execute(&format!("cg_chatHeight {h}; cg_chatTime {t}"));
+            Rules::read(&s, false)
         };
-        assert_eq!(Rules::read(|_| None, false), Rules::default());
-        c.set_rules(Rules::read(cvars("3", "12000"), false));
+        assert_eq!(Rules::read(&Shell::new(), false), Rules::default());
+        c.set_rules(rules("3", "12000"));
         for i in 0..5 {
             c.push(&format!("m{i}"), 0);
         }
         assert_eq!(texts(&mut c), ["m4", "m3", "m2"]);
         // Above 8 the ring still holds 8.
-        c.set_rules(Rules::read(cvars("20", "12000"), false));
+        c.set_rules(rules("20", "12000"));
         for i in 0..10 {
             c.push(&format!("m{i}"), 0);
         }
         assert_eq!(texts(&mut c).len(), CHAT_LINES);
         // Off: the next line empties the ring and is not kept.
-        c.set_rules(Rules::read(cvars("8", "0"), false));
+        c.set_rules(rules("8", "0"));
         c.push("gone", 0);
         assert!(c.is_empty());
-        c.set_rules(Rules::read(cvars("0", "12000"), false));
+        c.set_rules(rules("0", "12000"));
         c.push("gone", 0);
         assert!(c.is_empty());
     }
 
     #[test]
     fn chat_time_sets_the_fade() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let mut c = Chat::new();
         c.set_rules(Rules {
@@ -494,11 +460,35 @@ mod tests {
         });
         c.push("hi", 0);
         let mut out = Vec::new();
-        c.build(&fonts, [1.0; 3], 900, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), 900, &v, &mut out);
         assert!((out[0].rgba[3] - 0.3).abs() < 1e-4);
         out.clear();
-        c.build(&fonts, [1.0; 3], 1001, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), 1001, &v, &mut out);
         assert!(out.is_empty());
+    }
+
+    /// 1.1 0x300150b0, 1.5 0x30016190, UO 0x30018770.
+    #[test]
+    fn a_line_takes_the_viewers_team_colour_on_1_1_alone() {
+        let fonts = test_fonts();
+        let v = Virtual::new((640.0, 480.0));
+        // The strip's colour, then the first letter's past its shadow.
+        let colours = |line: &str, team: Option<[f32; 3]>| {
+            let mut c = Chat::new();
+            c.push(line, 0);
+            let mut out = Vec::new();
+            c.build(&fonts, team, 0, &v, &mut out);
+            [out[0].rgba, out[2].rgba].map(|[r, g, b, _]| [r, g, b])
+        };
+        let (green, white, red) = ([0.0, 1.0, 0.0], [1.0; 3], [1.0, 0.0, 0.0]);
+        let strip = |c: [f32; 3]| c.map(|c| c * 0.25);
+        for (line, team, want, case) in [
+            ("Bob^7: hi", Some(green), green, "1.1"),
+            ("Bob^7: hi", None, white, "1.5, no code"),
+            ("^1Bob^7: hi", None, red, "1.5, a red line"),
+        ] {
+            assert_eq!(colours(line, team), [strip(want), want], "{case}");
+        }
     }
 
     #[test]
@@ -560,21 +550,18 @@ mod tests {
 
     #[test]
     fn a_line_fades_out_over_its_last_200_ms() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let fonts = UiFonts::load(&fs).unwrap();
+        let fonts = test_fonts();
         let v = Virtual::new((640.0, 480.0));
         let mut c = Chat::new();
         c.push("Bob^7: ^7hi", 0);
         let mut out = Vec::new();
-        c.build(&fonts, [1.0; 3], CHAT_TIME_MS - 100, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), CHAT_TIME_MS - 100, &v, &mut out);
         // The strip, then shadow and glyph per character.
         assert_eq!(&*out[0].texture, "hudColorBar");
         assert!((out[0].rgba[3] - 0.3).abs() < 1e-4);
         assert!((out.last().unwrap().rgba[3] - 0.5).abs() < 1e-4);
         out.clear();
-        c.build(&fonts, [1.0; 3], CHAT_TIME_MS + 1, &v, &mut out);
+        c.build(&fonts, Some([1.0; 3]), CHAT_TIME_MS + 1, &v, &mut out);
         assert!(out.is_empty());
     }
 }

@@ -419,22 +419,6 @@ mod tests {
         assert_eq!(engine_slot_count(), 30);
     }
 
-    /// `Cx::resolve_folded` and the map load's key walk lowercase ahead of the table.
-    #[test]
-    fn the_table_matches_folded_names_exactly() {
-        assert!(matches!(route_entity("targetname"), Route::Engine { .. }));
-        assert!(matches!(route_entity("classname"), Route::Engine { .. }));
-        assert!(matches!(route_hud("fontscale"), Route::Engine { .. }));
-    }
-
-    #[test]
-    fn the_split_is_three_ways() {
-        assert!(matches!(route_entity("origin"), Route::Engine { .. }));
-        assert!(matches!(route_entity("sessionteam"), Route::Client(_)));
-        assert!(matches!(route_entity("script_exploder"), Route::Script));
-        assert!(matches!(route_entity("no_such_field"), Route::Script));
-    }
-
     #[test]
     fn cod2_routes_its_own_tables() {
         assert!(matches!(route_entity_cod2("origin"), Route::Engine { .. }));

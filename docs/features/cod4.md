@@ -22,9 +22,10 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
 - Join Game: the `pc_join_unranked` browser. Local (a `getinfo`
   broadcast to 28960-28963), Internet (`getservers 6 full empty` to
   `masterServerName`, `master.cod.pm` by default) and Favorites
-  (`servercache.dat`; vcod writes only the favourites). Pings, the filter
-  popup, column sorts, Server Info's status, New and Del. Favorite, the
-  password popup. The master is asked only on Refresh List
+  (`servercache.dat`; vcod writes only the favourites, and tells you when
+  the file has to stay as it is: unreadable, damaged or another game's).
+  Pings, the filter popup, column sorts, Server Info's status, New and
+  Del. Favorite, the password popup. The master is asked only on Refresh List
   ([cod4-handshake.md](../research/cod4-handshake.md) 12).
 - Start New Server starts `vcod-server --game cod4`; Dedicated No joins
   it. Server Name and Password are typed into it. In such a game the
@@ -224,8 +225,9 @@ The weapon byte is the client's own pick
   sends each as retail does, and the client lerps its light's colour,
   radius and cone from the entity and turns and moves it within the
   light's limits (cod4-world.md 3.5.2.1, 3.5.2.2).
-- Sun shadows (`sm_enable`, default 1): world, static models and
-  entities in retail's two-partition sun shadow map (3.6).
+- Sun shadows (`sm_enable`, default 1): world, static models,
+  entities and the view weapon in retail's two-partition sun shadow map
+  (3.6).
 - Spot light shadows: up to four in view (`sm_maxLights`), fading in and
   out (`r_spotLightShadows`, `sm_spotEnable`; 3.5).
 - Exp fog (`setExpFog`) and the vision set's film tweak and glow:
@@ -257,8 +259,8 @@ The weapon byte is the client's own pick
 - Weapon HUD: the clip as bullets, weapon name, offhand icons and
   counts, a low clip's red pulse, a low reserve in red. The action slots
   (night vision, grenade launcher, earned hardpoints).
-- Low-health overlay and hit direction icons (19), the night vision
-  goggles overlay (25), cursor hints with key names (20), grenade
+- Low-health overlay, red flash and direction icon of a hit (19), the night
+  vision goggles overlay (25), cursor hints with key names (20), grenade
   indicators (21), mantle, hold breath and invalid command hints, XP and
   score bars (23).
 - The crosshair with the weapon's spread (Steady Aim's narrower), scope
@@ -267,9 +269,12 @@ The weapon byte is the client's own pick
   `cg_enemyNameFadeIn` has passed (17).
 - Names over heads: the player under the crosshair and every teammate
   in sight, sized by distance, in team colours with the rank icon
-  (17.1).
+  (17.1). Signs over them: a script's head icon, YOU over our own body in
+  the killcam, a teammate's talk balloon, a lost connection (17.2).
 - World waypoints (Bomb Squad's icon over enemy claymores and C4) and
-  offscreen ones with a pointer.
+  offscreen ones with a pointer. The signs and the world waypoints are part
+  of the scene: a wall hides those whose material tests the depth, and the
+  vision set and the sight's blur take them (17.3).
 - The killcam's letterbox and title; the prematch's countdown text. The
   compass and ammo counter hide under `ui_hud_hardcore`.
 - The scoreboard on Tab and at intermission: header, team scores, game
@@ -425,7 +430,8 @@ swapped for with the use key and come back
 ([cod4-combat.md](../research/cod4-combat.md) 6.1.1).
 Spectators follow as `scr_game_spectatetype` allows: attack to the next
 player, the sight to the one before, melee to fly free (15); the
-`follownext` and `followprev` commands step too.
+`follownext` and `followprev` commands step too. The name of the player and
+the keys stand over his view ([cod4-hud.md](../research/cod4-hud.md) 26).
 
 **Combat** ([cod4-combat.md](../research/cod4-combat.md)), matched
 against a retail kill capture, entity numbers included:
@@ -587,15 +593,16 @@ Ranked by how much a player notices.
    writes the registry ([usage.md](../usage.md), "CD keys").
 6. **List boxes.** A held scroll bar thumb moves from row to row, where
    1.7's stays under the cursor. The last page has no empty row at its end,
-   as 1.7's has.
+   as 1.7's has ([cod4-hud.md](../research/cod4-hud.md) 12.6.1).
 7. **Server-side differences.** vcod-server never asks the authorize
    server, so it answers an off-LAN challenge at once where 1.7 waits on
    the authorize server (cod4-handshake.md 15); in its place one public
    address holds at most `vc_maxClientsPerIP` slots (4). No PunkBuster (a stock
-   dedicated server runs none either).
+   dedicated server runs none either; [cod4-server-gaps.md](../research/cod4-server-gaps.md) 2).
 
 - The moving texture of the single-player `scroll` sets (tank treads, a
-  ship's wake) on a custom map: vcod lights them and the texture stands still.
+  ship's wake) on a custom map: vcod lights them and the texture stands still
+  ([cod4-world.md](../research/cod4-world.md) 4).
 - Script functions a mod may call and vcod lacks: `createprintchannel`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
   `enableaimassist`, `getangledelta`, `getbrushmodelcenter`, `getclanid`,
@@ -607,7 +614,8 @@ Ranked by how much a player notices.
   `setreverb`, `setrightarc`, `setspreadoverride`, `setvehicleteam`,
   `setviewmodeldepthoffield`, `setvotenocount`, `setvotestring`,
   `setvotetime`, `setvoteyescount`, `setwinningplayer`, `setwinningteam`,
-  `startparty`, `startprivatematch`, `stopallrumbles`.
+  `startparty`, `startprivatematch`, `stopallrumbles`
+  ([cod4-gsc.md](../research/cod4-gsc.md) 2).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 

@@ -878,13 +878,13 @@ mod tests {
         for (p, w) in files {
             fs.overlay(&p, w);
         }
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let mut a = AudioSystem::with_aliases(
             &fs,
             AudioOpts {
                 enabled: false,
                 volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
             },
             Default::default(),
         );
@@ -1466,7 +1466,7 @@ mod tests {
         };
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let opts = || AudioOpts {
@@ -1587,7 +1587,7 @@ mod tests {
         };
         r.set_material_lib(map.materials.clone());
         r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::new();
+        let shell = crate::console::shell::Shell::cod4();
         let localized = vcod_common::localize::Localized::load(&fs, "english");
         let ui = crate::frontend::Ui::without_menus(&fs);
         let mut audio = AudioSystem::with_aliases(
@@ -1595,7 +1595,7 @@ mod tests {
             AudioOpts {
                 enabled: false,
                 volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
             },
             Default::default(),
         );
@@ -1627,7 +1627,7 @@ mod tests {
                     rgba: [1.0; 4],
                     alpha_fade: true,
                     radius: 8.0,
-                    life_ms: 60_000,
+                    life_ms: None,
                 };
                 r.set_marks(&fs, &[hole], &[], clk_since(start).as_secs_f64(), true);
                 assert!(r.mark_count() > 0, "no mark at {floor}");

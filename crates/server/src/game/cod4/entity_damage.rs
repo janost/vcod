@@ -180,7 +180,7 @@ impl Cod4Level {
 /// What a round meets past the world and the bodies: [`entity_boxes`]
 /// under the shot's mask.
 fn shot_boxes(host: &mut GameHost, cx: &mut Cx) -> Vec<DamageBox> {
-    entity_boxes(host, cx, super::combat::MASK_SHOT)
+    entity_boxes(host, cx, vcod_common::contents::cod4::MASK_SHOT)
 }
 
 /// The entities open to damage but the helicopters, which `heli_trace`
@@ -321,8 +321,7 @@ fn script_models(host: &GameHost, mask: u32) -> Vec<EntId> {
         .iter_inuse()
         .filter_map(|(id, e)| {
             let l = e.link.as_ref()?;
-            (l.kind == LinkKind::ScriptModel && l.contents as u32 & mask != 0 && !e.unlinked)
-                .then_some(id)
+            (l.kind == LinkKind::ScriptModel && l.contents as u32 & mask != 0).then_some(id)
         })
         .collect()
 }
@@ -438,7 +437,7 @@ impl Cod4Level {
     /// model's number when it is one.
     #[cfg(any(test, feature = "testing"))]
     pub fn shot_model_trace_for_test(&mut self, start: Vec3, end: Vec3) -> (Vec3, Option<u32>) {
-        let mask = super::combat::MASK_SHOT;
+        let mask = vcod_common::contents::cod4::MASK_SHOT;
         let mut fraction = self.clip.as_ref().map_or(1.0, |c| {
             let mut t = c.trace(start, end, Vec3::ZERO, Vec3::ZERO, mask);
             c.trace_static_models(start, end, mask, &mut t);
@@ -593,7 +592,7 @@ fn linked_box(host: &mut GameHost, cx: &mut Cx, id: EntId) -> Option<BlastBox> {
         .link
         .as_ref()
         .filter(|l| l.kind == LinkKind::ScriptModel)?;
-    if e.unlinked || e.client.is_some() {
+    if e.client.is_some() {
         return None;
     }
     let (mins, maxs) = (Vec3::from(link.mins), Vec3::from(link.maxs));

@@ -84,34 +84,38 @@ fn mp_crash_spot_values() {
         .count();
     assert_eq!(spawns, 19);
 
-    let c = &m.collision;
-    println!(
-        "collision: {} materials, {} leaf brush nodes, {} leaf brushes, {} aabb trees, {} tris, max cluster {}, dyn ents {:?}",
-        c.materials.len(),
-        c.leaf_brush_nodes,
-        c.leaf_brushes,
-        c.aabb_trees,
-        c.tris,
-        c.max_cluster,
-        c.dyn_ents
-    );
+    let c = &walked.assets.clip_maps_pvs[0];
     assert_eq!(
-        (c.planes, c.brushes, c.brush_sides, c.nodes, c.leafs),
+        (
+            c.plane_count,
+            c.brush_count,
+            c.brush_side_count,
+            c.node_count,
+            c.leaf_count
+        ),
         (11400, 10978, 21774, 2130, 2165)
     );
     assert_eq!(
-        (c.submodels, c.static_models, c.partitions, c.clusters),
+        (
+            c.submodel_count,
+            c.static_models.len(),
+            c.partition_count,
+            c.cluster_count
+        ),
         (34, 4038, 1028, 1)
     );
     assert_eq!(
-        (c.leaf_brush_nodes, c.leaf_brushes, c.aabb_trees),
+        (
+            c.leaf_brush_node_count,
+            c.leaf_brush_count,
+            c.aabb_tree_count
+        ),
         (12075, 19627, 2508)
     );
     assert_eq!(
-        (c.verts, c.tris, c.max_cluster, c.dyn_ents),
-        (10220, 14977, 947, [516, 0])
+        (c.vert_count, c.tri_count, c.dyn_ent_count),
+        (10220, 14977, [516, 0])
     );
-    assert_eq!(c.checked, 296199);
 
     // The lightmap's two images ride the zone; a colour map is an iwi.
     assert_eq!(

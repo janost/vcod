@@ -3,7 +3,7 @@
 use std::sync::Arc;
 
 use super::assets::Loaded;
-use super::{image_of, quad, text_height};
+use super::{image_of, quad};
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
@@ -11,18 +11,13 @@ use crate::hud::font::{self, Font};
 /// `CG_DrawDisconnect` (`iw3mp.exe` 0x42f930, cod4-hud.md 14): the line's baseline at y 100
 /// (0x6f9e58), the `net_disconnect` icon at (296, 320), 48 square (0x6c7f44, 0x6c7f48, 0x70bdcc).
 pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: &mut Vec<HudQuad>) {
-    let line = l
+    let said = l
         .localized
         .get("CGAME_CONNECTIONINTERUPTED")
         .unwrap_or("Connection Interrupted");
-    let scale = 0.5;
-    let f = l.fonts.pick(0, scale, sp);
-    let px = scale / f.unit_scale();
-    let w = font::measure(f, line, px);
-    let h = text_height(scale);
-    let (x, _) = sp.axis(0, ((640.0 - w) / 2.0).trunc(), w, 0);
-    let (y, _) = sp.axis(1, 100.0 - h, h, 0);
-    text(f, line, x, y, px * sp.virtual_to_real[1], [1.0; 4], out);
+    let w = super::text_width(l.fonts.pick(0, 0.5, sp), said, 0.5);
+    let at = [((640.0 - w) / 2.0).trunc(), 100.0];
+    line(l, sp, (0, 0.5), said, at, [0, 0], [1.0; 4], out);
     if now & 0x200 == 0
         && let Some(tex) = image_of(l, "net_disconnect")
     {
@@ -32,7 +27,26 @@ pub(super) fn draw_interrupted(l: &Loaded, sp: &ScreenPlacement, now: i32, out: 
     }
 }
 
-/// [`font::layout`] with its shadow faded with the text.
+/// [`text`] in font `font` at `scale`, its baseline at the grid point `at` placed by `align`.
+pub(super) fn line(
+    l: &Loaded,
+    sp: &ScreenPlacement,
+    (font, scale): (i32, f32),
+    s: &str,
+    at: [f32; 2],
+    align: [i32; 2],
+    rgba: [f32; 4],
+    out: &mut Vec<HudQuad>,
+) {
+    let f = l.fonts.pick(font, scale, sp);
+    let px = scale / f.unit_scale();
+    let h = f.ascent(px);
+    let (x, _) = sp.axis(0, at[0], 0.0, align[0]);
+    let (y, _) = sp.axis(1, at[1] - h, h, align[1]);
+    text(f, s, x, y, px * sp.virtual_to_real[1], rgba, out);
+}
+
+/// `UI_DrawText`: a string with a shadow that fades with it, `y` its top ([`Font::ascent`]).
 pub(crate) fn text(
     f: &Font,
     s: &str,
@@ -42,7 +56,21 @@ pub(crate) fn text(
     rgba: [f32; 4],
     out: &mut Vec<HudQuad>,
 ) -> f32 {
-    font::layout_shadowed(f, s, x, y, scale, rgba, 0.8 * rgba[3], out)
+    styled(f, s, [x, y], scale, rgba, true, out)
+}
+
+/// [`text`], but only with `snap` on whole pixels.
+pub(crate) fn styled(
+    f: &Font,
+    s: &str,
+    at: [f32; 2],
+    scale: f32,
+    rgba: [f32; 4],
+    snap: bool,
+    out: &mut Vec<HudQuad>,
+) -> f32 {
+    let style = font::TextStyle::cod4(3, rgba[3], snap);
+    font::layout(f, s, at, scale, None, rgba, style, 1.0, out)
 }
 
 /// [`text`] with its glow (`R_AddCmdDrawTextWithEffects`, cod4-hud.md 22; `iw3mp.exe` 0x5f6aa0, the
@@ -56,10 +84,11 @@ pub(crate) fn glow_text(
     scale: f32,
     rgba: [f32; 4],
     glow: [f32; 4],
+    snap: bool,
     out: &mut Vec<HudQuad>,
 ) -> f32 {
     let from = out.len();
-    let w = text(f, s, x, y, scale, rgba, out);
+    let w = styled(f, s, [x, y], scale, rgba, snap, out);
     push_glow(f, from, scale, glow, out);
     w
 }

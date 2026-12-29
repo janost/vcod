@@ -80,6 +80,8 @@ rects placed by their screen alignment
   `net_disconnect` icon show when the server stops running cmds;
   `cg_drawLagometer` draws the lagometer. A changed `name`, `rate` or
   `snaps` goes out as `userinfo` (cod2-protocol.md 18).
+- A dead player, and who follows him, sees the body from behind and outside,
+  short of walls, until the killcam or the respawn.
 - Our own body is predicted through the server's own pmove and weapon
   code: the sight's rise, zoom and clips, shots and reloads at the frame
   rate, retail's error decay, first-person bob and lean, mantles, and
@@ -119,8 +121,8 @@ rects placed by their screen alignment
   (9.14).
 - The `effect_zfeather*` sprites fade into the world behind them (9.5).
 
-**HUD.** The playerstate's hudelems and the stock `hud.menu`
-([cod2-hud.md](../research/cod2-hud.md)):
+**HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
+mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
@@ -156,9 +158,10 @@ rects placed by their screen alignment
 - No health bar, as retail's default.
 
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
-kick roll, a landing dip, earthquakes and MG42 shake. A demo's or a
-followed player's eye bobs, dips on a landing and leans as a played one
-does; a followed one eases its steps too, which a demo skips as
+kick roll, a landing dip, earthquakes and MG42 shake. A melee and a reload
+turn the view with the hands, not the aim (cod2-hud.md 17.5). A demo's or a
+followed player's view and gun bob, sway, kick, dip on a landing and lean as
+a played one's do; a followed one eases its steps too, which a demo skips as
 retail's does ([cod2-demos.md](../research/cod2-demos.md) 5). Shellshock from
 `shock/*.shock`: screen blend, view kick, mouse scale and turn caps,
 sound mix and the cmd's 0x800 (`cg_shellshock <secs> [file]` on the
@@ -185,9 +188,13 @@ ambient effects, tracers from the shooter's `tag_flash`. Muzzle flashes
 and brass play on the guns' tags: the view weapon's flash and shell
 eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
-at the rechamber. A shot's flash waits for its body's next draw, as
+at the rechamber. Cases and a blast's debris are models that fall on the
+map. The heat haze a vehicle fire carries bends the picture behind it, which
+no stock MP map plays. A shot's flash waits for its body's next draw, as
 retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
-players, our own body's in first person too (6.9).
+players, our own body's in first person too (6.9). An effect's light and a
+rocket's light the walls, the props, the players and the gun
+(cod2-materials.md 9.15).
 
 **Voice chat** ([cod2-voice.md](../research/cod2-voice.md)). `+talk` (Z)
 sends the microphone through the system's libspeex (narrowband at
@@ -362,7 +369,8 @@ Ranked by how much a player notices, worst first.
 
 1. **PunkBuster and CD key checks.** vcod runs no PunkBuster. vcod-server
    never asks the authorize server: an off-LAN client gets its challenge
-   at once and its IP stands in for its ban guid. In its place one
+   at once and its IP stands in for its ban guid
+   ([cod2-protocol.md](../research/cod2-protocol.md) 1.2, 1.3). In its place one
    public address holds at most `vc_maxClientsPerIP` slots (4). The client reads no
    CD key from the registry; set `VCOD_CDKEY` or enter it in the CD key
    menu, which saves it in vcod's config directory ([usage.md](../usage.md),
@@ -377,7 +385,7 @@ Ranked by how much a player notices, worst first.
    which vcod never plays back) does nothing
    ([cod2-voice.md](../research/cod2-voice.md) 4, 7).
 4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
-   second.
+   second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
 - Script functions a mod may call and vcod lacks: `animhasnotetrack`,
   `deactivatechannelvolumes`, `deactivatereverb`, `disableaimassist`,
@@ -389,11 +397,13 @@ Ranked by how much a player notices, worst first.
   `isvalidgametype`, `setbottomarc`, `setchannelvolumes`, `setentertime`,
   `setleftarc`, `setreverb`, `setrightarc`, `settoparc`, `setvotenocount`,
   `setvotestring`, `setvotetime`, `setvoteyescount`, `setwinningplayer`,
-  `setwinningteam`, `soundexists`.
+  `setwinningteam`, `soundexists`
+  ([cod2-gsc-diff.md](../research/cod2-gsc-diff.md) 1.3).
   The server's log warns about each one a map's scripts call; a script
   thread that reaches one stops there.
 - `sightTracePassed` sees through smoke, which vcod's server does not
-  model; on retail smoke hides.
+  model; on retail smoke hides
+  ([cod2-d3dbsp-format.md](../research/cod2-d3dbsp-format.md) 8).
 
 Pending human checks: the in-game script menus have not been checked on
 a GPU, and sound and voice chat have not been compared by ear.

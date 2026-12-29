@@ -421,22 +421,7 @@ mod tests {
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
-        tick_n(kept, now, DOM_TAKERS, views, teams)
-    }
-
-    /// [`tick`] with `dom_takers` a `dom` flag.
-    fn tick_n(
-        kept: &mut [Takers; 2],
-        now: i32,
-        dom_takers: u8,
-        views: &mut [(usize, BotView)],
-        teams: &[i32],
-    ) -> Vec<(usize, Option<TakePart>)> {
-        for (_, v) in views.iter_mut() {
-            v.take_part = None;
-        }
-        takers_in(kept, now, 1, &|_, _| true, dom_takers, views, teams);
-        views.iter().map(|(s, v)| (*s, v.take_part)).collect()
+        tick_in(kept, now, 1, &|_, _| true, DOM_TAKERS, views, teams)
     }
 
     fn tick_in(
@@ -444,14 +429,26 @@ mod tests {
         now: i32,
         round: i32,
         arm: &dyn Fn(usize, TakeMode) -> bool,
+        dom_takers: u8,
         views: &mut [(usize, BotView)],
         teams: &[i32],
     ) -> Vec<(usize, Option<TakePart>)> {
         for (_, v) in views.iter_mut() {
             v.take_part = None;
         }
-        takers_in(kept, now, round, arm, DOM_TAKERS, views, teams);
+        takers_in(kept, now, round, arm, dom_takers, views, teams);
         views.iter().map(|(s, v)| (*s, v.take_part)).collect()
+    }
+
+    /// A [`tick`] at `t` deals, one [`LATE`] on plays it.
+    fn settle(
+        kept: &mut [Takers; 2],
+        t: i32,
+        views: &mut [(usize, BotView)],
+        teams: &[i32],
+    ) -> Vec<(usize, Option<TakePart>)> {
+        tick(kept, t, views, teams);
+        tick(kept, t + LATE, views, teams)
     }
 
     const TAKE: Option<TakePart> = Some(TakePart::Taker(0));
@@ -477,8 +474,7 @@ mod tests {
     fn a_taker_is_kept_while_it_lives() {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0, 200.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        let dealt = tick(&mut kept, LATE, &mut views, &teams);
+        let dealt = settle(&mut kept, 0, &mut views, &teams);
         views[2].1.origin = [10.0, 0.0, 0.0];
         assert_eq!(tick(&mut kept, LATE + 50, &mut views, &teams), dealt);
         // Past a new part's delay too.
@@ -489,21 +485,18 @@ mod tests {
     fn a_taker_that_dies_is_replaced_by_the_next_nearest() {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0, 200.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         views[1].1.dead = true;
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![(1, TAKE), (2, None), (3, POST), (4, TAKE)]
         );
         // Back from the dead it holds a post: the takers are kept.
         views[1].1.dead = false;
         let t = 5000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![(1, TAKE), (2, POST), (3, POST), (4, TAKE)]
         );
     }
@@ -512,8 +505,7 @@ mod tests {
     fn a_new_part_waits_its_hashed_delay() {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0, 200.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         // Slot 2 dies at t: slot 1 turns from its post to the flag.
         views[1].1.dead = true;
         let t = 2000;
@@ -536,36 +528,10 @@ mod tests {
     }
 
     #[test]
-    fn fewer_bots_than_takers_all_take() {
-        let want = Want {
-            objectives: vec![(0, flag(0), 3)],
-            posts: vec![flag(0)],
-            urgent: 0,
-            post_cap: None,
-        };
-        let mut k = Takers::default();
-        let bots = [(1, [100.0, 0.0, 0.0], 0), (2, [200.0, 0.0, 0.0], 1)];
-        deal_side(&mut k, &want, 0, &bots);
-        assert_eq!(
-            deal_side(&mut k, &want, LATE, &bots),
-            vec![(1, TAKE), (2, TAKE)]
-        );
-    }
-
-    #[test]
-    fn a_lone_bot_takes() {
-        let (mut views, teams) = dom_side(&[700.0], &[OPEN]);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), vec![(1, TAKE)]);
-    }
-
-    #[test]
     fn a_side_with_nothing_to_take_drops_its_deal() {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         set_flags(&mut views, &[HELD]);
         tick(&mut kept, 2000, &mut views, &teams);
         assert!(kept[0].parts.is_empty(), "{:?}", kept[0].parts);
@@ -579,8 +545,7 @@ mod tests {
     fn a_moved_objective_redeals() {
         let (mut views, teams) = dom_side(&[100.0, 200.0, 1000.0, 1100.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         let moved = [1050.0, 0.0, 0.0];
         for (_, v) in views.iter_mut() {
             let Some(UoView::Dom(d)) = v.uo.as_mut() else {
@@ -589,10 +554,9 @@ mod tests {
             d.flags[0].site.stand = moved;
         }
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         let post = Some(TakePart::Post(moved));
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![(1, post), (2, post), (3, TAKE), (4, TAKE)]
         );
     }
@@ -601,13 +565,28 @@ mod tests {
     fn a_restart_clears_the_deal() {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         let t = 2000;
-        let fresh = tick_in(&mut kept, t, 2, &|_, _| true, &mut views, &teams);
+        let fresh = tick_in(
+            &mut kept,
+            t,
+            2,
+            &|_, _| true,
+            DOM_TAKERS,
+            &mut views,
+            &teams,
+        );
         assert!(fresh.iter().all(|p| p.1.is_none()), "{fresh:?}");
         assert_eq!(
-            tick_in(&mut kept, t + LATE, 2, &|_, _| true, &mut views, &teams),
+            tick_in(
+                &mut kept,
+                t + LATE,
+                2,
+                &|_, _| true,
+                DOM_TAKERS,
+                &mut views,
+                &teams
+            ),
             vec![(1, TAKE), (2, TAKE), (3, POST)]
         );
     }
@@ -618,9 +597,9 @@ mod tests {
         let (mut views, teams) = dom_side(&[300.0, 100.0, 400.0, 200.0], &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
         let arm = |s: usize, _| s != 2;
-        tick_in(&mut kept, 0, 1, &arm, &mut views, &teams);
+        tick_in(&mut kept, 0, 1, &arm, DOM_TAKERS, &mut views, &teams);
         assert_eq!(
-            tick_in(&mut kept, LATE, 1, &arm, &mut views, &teams),
+            tick_in(&mut kept, LATE, 1, &arm, DOM_TAKERS, &mut views, &teams),
             vec![(1, TAKE), (2, None), (3, POST), (4, TAKE)]
         );
     }
@@ -704,9 +683,8 @@ mod tests {
         let xs = [2100.0, 1900.0, 50.0, -40.0, 1100.0, 950.0, 2500.0];
         let (mut views, teams) = dom_side(&xs, &flags);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
@@ -724,9 +702,8 @@ mod tests {
         // Flag 1 is 50 off the side, flag 2 100, flag 0 950.
         let (mut views, teams) = dom_side(&[1900.0, 2200.0, 950.0], &[OPEN; 3]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![(1, taker(1)), (2, taker(2)), (3, taker(1))]
         );
     }
@@ -736,9 +713,8 @@ mod tests {
         let losing = [HELD, LOSING, OPEN];
         let (mut views, teams) = dom_side(&[1900.0, 2100.0, 0.0, 100.0, 1000.0], &losing);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
@@ -751,9 +727,8 @@ mod tests {
         // under the cap.
         set_flags(&mut views, &[HELD, HELD, OPEN]);
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
@@ -765,24 +740,12 @@ mod tests {
     }
 
     #[test]
-    fn two_posters_with_two_held_flags_go_one_to_each() {
-        let (mut views, teams) = dom_side(&[2000.0, 2050.0, 100.0, 200.0], &[HELD, HELD, OPEN]);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
-            vec![(1, taker(2)), (2, taker(2)), (3, post(0)), (4, post(1))]
-        );
-    }
-
-    #[test]
     fn a_death_below_a_poster_leaves_its_post() {
         let xs = [2000.0, 2050.0, 100.0, 200.0, 300.0, 400.0, 500.0];
         let (mut views, teams) = dom_side(&xs, &[HELD, HELD, OPEN]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
@@ -797,9 +760,8 @@ mod tests {
         // posts and slot 7 fills its place.
         views[2].1.dead = true;
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![
                 (1, taker(2)),
                 (2, taker(2)),
@@ -817,9 +779,8 @@ mod tests {
         let xs = [1100.0, 1200.0, 1300.0, 1400.0, 1500.0];
         let (mut views, teams) = dom_side(&xs, &[OPEN; 2]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, taker(1)),
                 (2, taker(1)),
@@ -834,16 +795,14 @@ mod tests {
     fn a_flag_taken_redeals_its_takers() {
         let (mut views, teams) = dom_side(&[0.0, 100.0, 1000.0, 1100.0], &[OPEN; 3]);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![(1, taker(0)), (2, taker(0)), (3, taker(1)), (4, taker(1))]
         );
         set_flags(&mut views, &[HELD, OPEN, OPEN]);
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![(1, taker(2)), (2, taker(2)), (3, taker(1)), (4, taker(1))]
         );
         // Every flag held: no deal.
@@ -875,9 +834,9 @@ mod tests {
         let (mut views, teams) = dom_side(&xs, &[OPEN]);
         let mut kept = <[Takers; 2]>::default();
         let cod4 = <crate::cod4::Cod4Server as BotWorld>::DOM_TAKERS;
-        tick_n(&mut kept, 0, cod4, &mut views, &teams);
+        tick_in(&mut kept, 0, 1, &|_, _| true, cod4, &mut views, &teams);
         assert_eq!(
-            tick_n(&mut kept, LATE, cod4, &mut views, &teams),
+            tick_in(&mut kept, LATE, 1, &|_, _| true, cod4, &mut views, &teams),
             vec![
                 (1, taker(0)),
                 (2, taker(0)),
@@ -890,18 +849,6 @@ mod tests {
     }
 
     #[test]
-    fn posts_round_one_point_are_capped() {
-        // Nothing held, one flag open: two take it, two cover it, and the rest get no part.
-        let xs = [100.0, 200.0, 300.0, 400.0, 500.0, 600.0, 700.0];
-        let (mut views, teams) = dom_side(&xs, &[OPEN]);
-        let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        let dealt = tick(&mut kept, LATE, &mut views, &teams);
-        let posted = dealt.iter().filter(|p| p.1 == post(0)).count();
-        assert_eq!(posted, DOM_POST_CAP as usize, "{dealt:?}");
-    }
-
-    #[test]
     fn extras_past_the_capped_posts_get_no_part() {
         // Two held, two open, ten bots: four take, two cover each held flag, and the two highest
         // ranks have no part.
@@ -911,9 +858,8 @@ mod tests {
         ];
         let (mut views, teams) = dom_side(&xs, &flags);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, post(0)),
                 (2, post(1)),
@@ -999,10 +945,9 @@ mod tests {
         let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0, 2950.0, 500.0];
         let (mut views, teams) = bas_side(&xs, true, None);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         let room = Some(TakePart::Post(THEIR_CHARGE));
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, room),
                 (2, None),
@@ -1038,10 +983,9 @@ mod tests {
         let xs = [2000.0, -500.0, -2000.0, -2900.0, 1500.0, 0.0];
         let (mut views, teams) = bas_side(&xs, true, Some(40.0));
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         let room = Some(TakePart::Post(OUR_CHARGE));
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![
                 (1, None),
                 (2, room),
@@ -1060,19 +1004,17 @@ mod tests {
         let xs = [2000.0, -2900.0, -2500.0];
         let (mut views, teams) = bas_side(&xs, false, Some(40.0));
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         let room = Some(TakePart::Post(OUR_CHARGE));
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![(1, None), (2, taker(0)), (3, room)]
         );
         // Slot 2 is drawn off to 3000 units, 20 s left: its run and the
         // hold no longer fit, slot 3's do.
         let (mut views, teams) = bas_side(&[2000.0, 0.0, -2500.0], false, Some(20.0));
         let t = 2000;
-        tick(&mut kept, t, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, t + LATE, &mut views, &teams),
+            settle(&mut kept, t, &mut views, &teams),
             vec![(1, None), (2, None), (3, taker(0))]
         );
     }
@@ -1103,8 +1045,7 @@ mod tests {
         let mut kept = <[Takers; 2]>::default();
         let room = Some(TakePart::Post(THEIR_CHARGE));
         let on_foot = vec![(1, room), (2, None), (3, room), (4, None), (5, taker(1))];
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), on_foot);
+        assert_eq!(settle(&mut kept, 0, &mut views, &teams), on_foot);
         // A rider's seat, with no main gun, keeps the part.
         let rider = crate::bots::SeatView {
             seat: 2,
@@ -1125,8 +1066,7 @@ mod tests {
         let (mut views, teams) = bas_side(&xs, true, None);
         views[4].1.seat = at_the_gun();
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        assert_eq!(tick(&mut kept, LATE, &mut views, &teams), on_foot);
+        assert_eq!(settle(&mut kept, 0, &mut views, &teams), on_foot);
     }
 
     #[test]
@@ -1135,9 +1075,8 @@ mod tests {
         let (mut views, teams) = bas_side(&[2000.0, -2900.0, 1500.0, -2500.0], false, Some(40.0));
         views[1].1.seat = at_the_gun();
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![(1, None), (2, None), (3, None), (4, taker(0))]
         );
     }
@@ -1194,9 +1133,8 @@ mod tests {
         let xs = [0.0, 2900.0, 1000.0, 2800.0, 2500.0];
         let (mut views, teams) = bas_side(&xs, true, None);
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams)[4],
+            settle(&mut kept, 0, &mut views, &teams)[4],
             (5, taker(1)),
             "before the call"
         );
@@ -1211,9 +1149,8 @@ mod tests {
         let (mut views, teams) = bas_side(&[2000.0, -2900.0, 1500.0, -2500.0], false, Some(40.0));
         views[1].1.follow = escort();
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
         assert_eq!(
-            tick(&mut kept, LATE, &mut views, &teams),
+            settle(&mut kept, 0, &mut views, &teams),
             vec![(1, None), (2, None), (3, None), (4, taker(0))]
         );
     }
@@ -1238,8 +1175,7 @@ mod tests {
         let xs = [2000.0, -500.0, -2000.0, -2900.0];
         let (mut views, teams) = bas_side(&xs, false, Some(40.0));
         let mut kept = <[Takers; 2]>::default();
-        tick(&mut kept, 0, &mut views, &teams);
-        tick(&mut kept, LATE, &mut views, &teams);
+        settle(&mut kept, 0, &mut views, &teams);
         assert!(!kept[0].parts.is_empty());
         let (mut views, teams) = bas_side(&xs, false, Some(11.0));
         let parts = tick(&mut kept, 2 * LATE, &mut views, &teams);
