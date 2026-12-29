@@ -162,7 +162,7 @@ impl Renderer {
                 &self.hud_pass.texture_layout,
                 &self.tex_samplers,
                 &tex.view,
-                tex.clamp,
+                tex.how,
             );
         }
     }
@@ -258,6 +258,11 @@ impl Renderer {
     /// `vc_ssao`, applied from the next frame; 0 is off.
     pub fn set_ssao(&mut self, strength: f32) {
         self.ssao.set_strength(strength);
+    }
+
+    /// Whether the F3 overlay is up, whose `ssao` line alone reads the frame's GPU times.
+    pub fn set_debug_overlay(&mut self, on: bool) {
+        self.ssao.timed = on;
     }
 
     /// The F3 `ssao` line: strength and smoothed GPU ms for the scene

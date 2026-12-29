@@ -117,7 +117,7 @@ impl Cod4Source {
                 .materials
                 .iter()
                 .find(|m| !m.textures.is_empty() && m.name.eq_ignore_ascii_case(name))?;
-            crate::hud::colour_image(z, m)
+            crate::hud::colour_image(z, m).map(|c| c.image)
         })
     }
 

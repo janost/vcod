@@ -2134,6 +2134,15 @@ clock before the body's own step. CoD2's and CoD4's bodies end with their stay
 in the snapshot and the view's own is not among them, so
 `vcod_cod2::player::PlayerBody::enter` has the teleport bit left.
 
+A gunner's release flips the bit while his legs anim is still the turret's group
+(cod2-turrets.md 15): the reset has cleared the leaves under it, and nothing
+places them again. So the group blends nothing into the clip that follows, and
+the one snapshot between draws the bare group, the arms spread as in the bind.
+VERIFIED for CoD2 (its Windows client on a demo of a release: spread arms for one
+50 ms picture, then the standing pose). vcod keeps the gunner's pose for that
+picture and drops the group from the next (`playerpose::left_bare`), on every
+game. INFERRED for the other four, off the same function.
+
 #### 15.8.5 A corpse that enters the view
 
 VERIFIED (the instructions), `CG_ResetEntity`'s corpse arm. 1.1

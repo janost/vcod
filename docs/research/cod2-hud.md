@@ -1157,11 +1157,17 @@ spring's angles handed in.
   the screen's height square, sitting on its point, at any distance.
   INFERRED (the algebra over the stores above). vcod measures the same NDC
   height off its own projection (`cod2_world_hud::WorldView::sprite`).
-- `objpoint_*`, `headicon*` and the death icons are `effect` materials
-  whose state bits turn the depth test off (word 1 is 2, `mtlDepthTest`
-  "Disable"). VERIFIED (the material files). They show through walls, so
-  vcod draws them as projected 2D quads under the HUD
-  (`crates/client/src/cod2_world_hud.rs`).
+- They are `effect` materials, and state word 1 has the depth test. VERIFIED
+  (the material files):
+
+  | `mtlDepthTest` | Materials |
+  |---|---|
+  | 2, Disable | `objpoint_*`, the death icons, `headicon_dead`, `headicondisconnected`, `headiconyouinkillcam`, `headiconvoicechat` |
+  | 4, LessEqual | `headicon_american`, `_british`, `_german`, `_russian`, `_quickmessage`, `headicontalkballoon` |
+
+  The first kind shows through walls, so vcod draws it as projected 2D quads
+  under the HUD. Walls hide the second kind, a teammate's icon with it, so vcod
+  draws it in the scene, over the effects (`crates/client/src/cod2_world_hud.rs`).
 - They are no part of the scene: `CG_DrawActiveFrame` (0x1d4a50) calls
   `CG_DrawPlayerSprites`, `CG_Draw3dHudElems` and `CG_Draw2D` between
   `CL_BeginDelayedDrawing` and `CL_EndDelayedDrawing` and issues that list after

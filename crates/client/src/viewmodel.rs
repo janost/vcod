@@ -173,7 +173,8 @@ fn load_anims(
     let mut anims = ViewAnims::new();
     for which in weapon::WeaponAnim::ALL {
         let key = which.key();
-        let Some(name) = weapon.get(key).map(|n| n.trim()).filter(|n| !n.is_empty()) else {
+        let named = |key| weapon.get(key).map(|n| n.trim()).filter(|n| !n.is_empty());
+        let Some(name) = named(key).or_else(|| named(which.alias()?)) else {
             log::debug!("weapon: no {key}, that state will play idle");
             continue;
         };
@@ -503,6 +504,15 @@ mod tests {
             let Some(fs) = vcod_common::testing::uo_fs() else {
                 return;
             };
+            // the binoculars' keys are `adsDeployAnim` and the like
+            for name in ["dp28_mp", "binoculars_mp", "binoculars_artillery_mp"] {
+                let (_, rig) = load_view_weapon(&fs, name, None).expect("viewmodel");
+                let rig = rig.expect("anim rig");
+                use weapon::WeaponAnim::{LmgBreakdown, LmgDeploy, LmgDeployed};
+                for which in [LmgDeployed, LmgDeploy, LmgBreakdown] {
+                    assert!(rig.anims.contains_key(&which), "{name}: {which:?}");
+                }
+            }
             let (_, rig) = load_view_weapon(&fs, "dp28_mp", None).expect("viewmodel");
             let mut w = rig.expect("anim rig");
             assert!(w.anims.contains_key(&weapon::WeaponAnim::AdsUp));

@@ -907,9 +907,9 @@ impl SeatLeaves {
     }
 }
 
-/// A gunner's turret group and the one the last node change or the release left, which fades out on
-/// the rows it carried: nothing places it again once `eFlags & 0xc000` clears (cgame 0x300282bf;
-/// turrets doc 13.9.5.2).
+/// A gunner's turret group and the one the last node change left, which fades out on the rows it
+/// carried (cgame 0x300282bf; turrets doc 13.9.5.2). His own keeps its rows while his gun is out of
+/// the snapshot; the release's teleport resets both.
 #[derive(Clone, Default)]
 struct TurretLeaves {
     goal: Option<(usize, Vec<vcod_common::turretpose::TurretRow>)>,
@@ -1293,10 +1293,9 @@ const BODY_BOX: (Vec3, Vec3) = (
 pub struct BuiltScene {
     pub instances: Vec<DynamicModelInstance>,
     bodies: Vec<Body>,
-    /// Per player entity: the held weapon's `tag_flash` and its forward, world space.
-    pub muzzles: HashMap<u32, (Vec3, Vec3)>,
-    /// The tags of `muzzles` with their whole axis, which a flash spawns on (CoDMP.exe 0x49e8d0).
-    pub muzzle_poses: HashMap<u32, TagPose>,
+    /// Per player entity and gun: the weapon's `tag_flash` in the world, with the whole axis a flash
+    /// spawns on (CoDMP.exe 0x49e8d0).
+    pub muzzles: HashMap<u32, TagPose>,
     /// Per drawn player body with no `tag_flash`: where `CG_CalcMuzzlePoint` starts its tracers
     /// instead. It plays no flash there.
     pub shot_fallbacks: HashMap<u32, Vec3>,
@@ -1593,7 +1592,7 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
         pass: gunner,
         ..world
     };
-    let tr = world.box_trace(start, at, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID);
+    let tr = world.cg_trace(start, at, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID);
     if tr.fraction < 1.0 {
         at.z = tr.endpos.z;
     }
@@ -2358,8 +2357,7 @@ fn draw_body(st: &EntityAnim, body: &Body, out: &mut BuiltScene) {
         }
     };
     if let Some(flash) = st.flash_bone().map(tag) {
-        out.muzzles.insert(num, (flash.origin, flash.axis[0]));
-        out.muzzle_poses.insert(num, flash);
+        out.muzzles.insert(num, flash);
     } else if live && let Some(shot) = st.shot {
         // It flashes nothing and starts its tracers at the stance point (`CG_CalcMuzzlePoint`).
         out.shot_fallbacks.insert(num, shot.world);
@@ -2607,11 +2605,9 @@ fn draw_turret(
         let (lp, lr) = worlds[rig.skeleton.bone_index(name)?];
         Some((pos + rot * lp, rot * lr))
     };
-    // The flash plays on the gun's own `tag_flash`, world effect
-    // even for the gunner (`CG_FireWeapon` 0x30038bdd).
+    // The flash plays on the gun's own `tag_flash` (`CG_FireWeapon` 0x30038bdd).
     if let Some((at, r)) = tag("tag_flash") {
-        out.muzzles.insert(num, (at, r * Vec3::X));
-        out.muzzle_poses.insert(
+        out.muzzles.insert(
             num,
             TagPose {
                 origin: at,
@@ -3265,7 +3261,7 @@ mod tests {
             let needed = needed.iter().copied().collect();
             scene.finish_bodies(&fs, p, (&nobody, -1), Some(&frustum), &needed, &mut out);
             (
-                out.muzzles.get(&0).map(|m| m.0),
+                out.muzzles.get(&0).map(|tag| tag.origin),
                 out.shot_fallbacks.get(&0).copied(),
                 out.heads.get(&0).copied(),
             )

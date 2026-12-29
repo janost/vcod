@@ -489,7 +489,7 @@ impl Renderer {
                     &frame,
                     (self.config.width as f32, self.config.height as f32),
                     self.identity_light,
-                    self.sky_drawn && self.draw_sun,
+                    (self.sky_drawn || flare.after_post()) && self.draw_sun,
                 );
             }
             if let Some(lf) = self
@@ -1033,22 +1033,19 @@ impl Renderer {
                 pass.set_viewport(0.0, 0.0, vw, vh, 0.0, 1.0);
             }
             // The sun's flare and washes go over the finished scene, before
-            // the 2D (0x4d9770).
-            let on = self.flares != 0;
-            let sun_flare = self
-                .level
-                .sky
-                .as_ref()
-                .and_then(|s| s.flare.as_ref())
-                .filter(|_| on);
-            let light_flares = self.level.light_flares.as_ref().filter(|_| on);
+            // the 2D (0x4d9770), CoD2's over the glow too.
+            let sun_flare = self.sun_flare();
+            let light_flares = (self.level.light_flares.as_ref()).filter(|_| self.flares != 0);
             if (sun_flare.is_some() || light_flares.is_some())
                 && let Some(g) = &mut gpu_groups
             {
                 g.pass(&mut pass, Some(crate::frame_prof::Group::Flare));
             }
             if let Some(flare) = sun_flare {
-                flare.draw(&mut pass);
+                flare.probe(&mut pass);
+                if !flare.after_post() {
+                    flare.draw(&mut pass);
+                }
             }
             if let Some(lf) = light_flares {
                 lf.draw(&mut pass);
@@ -1069,6 +1066,12 @@ impl Renderer {
                     post_stamped = true;
                 }
                 pass = self.encode_post_chain(&mut encoder, &frame, &plan, &view, &mut gpu_groups);
+            }
+            if let Some(flare) = self.sun_flare().filter(|f| f.after_post()) {
+                if let Some(g) = &mut gpu_groups {
+                    g.pass(&mut pass, Some(crate::frame_prof::Group::Flare));
+                }
+                flare.draw(&mut pass);
             }
             // The shellshock's render commands 10 and 9 on the finished 3D
             // view, before the 2D, as the cgame queues them.
@@ -2124,6 +2127,11 @@ impl Renderer {
         (shadow_on, receivers_on_prepass)
     }
 
+    /// The level's sun flare, `None` under `r_flares 0`.
+    fn sun_flare(&self) -> Option<&SunFlareGpu> {
+        (self.level.sky.as_ref()?.flare.as_ref()).filter(|_| self.flares != 0)
+    }
+
     /// The sky into the scene pass, first: the farbox, the sun disc and
     /// the dome.
     fn draw_sky(&self, pass: &mut wgpu::RenderPass<'_>, frame: &Frame) {
@@ -2145,8 +2153,8 @@ impl Renderer {
                     c.bind_groups += n;
                 });
             }
-            // The sunfile disc: additive billboard along the sun
-            // direction at farbox distance, camera-facing via world axes.
+            // The sun's disc: a billboard along its direction at farbox
+            // distance, camera-facing via world axes.
             if let Some(sun) = sky.sun.as_ref().filter(|_| self.sky_drawn && self.draw_sun) {
                 let center = frame.eye + sun.dir * sky::box_size(Z_FAR, Z_NEAR);
                 let up = glam::Vec3::Z;
@@ -2154,9 +2162,10 @@ impl Renderer {
                 let quad_up = sun.dir.cross(right);
                 let r = right * sun.half_extent;
                 let u = quad_up * sun.half_extent;
+                let rows = if sun.rows_up { 1.0 } else { -1.0 };
                 let corner = |dr: f32, du: f32| sky::SkyBoxVert {
                     pos: (center + r * dr + u * du).to_array(),
-                    uv: [(dr + 1.0) * 0.5, 1.0 - (du + 1.0) * 0.5],
+                    uv: [(dr + 1.0) * 0.5, (du * rows + 1.0) * 0.5],
                 };
                 let verts = [
                     corner(-1.0, -1.0),
