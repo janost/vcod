@@ -247,6 +247,13 @@ and `walker_draws_its_view_weapon`; the zones' census is
 - `CG_Respawn` (0x445fa0) zeroes the sway (0x79b6b0..0x79b6d0), the move
   offset, the tilt and the stance factor (0x7975b4, 0x30 bytes), the
   spring (0x79e780..0x79e794) and the idle clock (0x79e72c). VERIFIED.
+- A level's first frame: `cg.frametime` (0x79445c) is `cg.time` less the
+  last one with no upper limit (0x4527df..0x452828), and the last one is 0.
+  So a demo that opens in the middle of a life has the stance factor at 1 and
+  the idle clock at the server time times the speed at once. VERIFIED (live:
+  a G36C with an ACOG, speed 0.8, first picture at 18550: factor 1, clock
+  14840, then 40 more per 50 ms). A spawn zeroes both, so in play nothing of
+  it is left. vcod steps the same; it cut the first frame to 200 ms before.
 - The bob: the cycle `bobCycle / 255 * 2 pi + 2 pi`, plus pi / 4, the
   speed `xyspeed * 0.16`, the vertical and horizontal factors capped at
   10, the roll's at the cycle less 0.4712 and 1.5 times the speed, then
@@ -995,8 +1002,17 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
   per 50 ms (`CG_UpdateAdsDofValue`). `CG_AddViewWeapon` sets the view
   model pair to the playerstate's lerped toward the weapon's
   `adsDofStart` and `adsDofEnd` (WeaponDef +2160 and +2164, the weapon
-  file's keys at those offsets; VERIFIED) by `fWeaponPosFrac`. INFERRED. vcod runs these with no aim assist targets and the trace
+  file's keys at those offsets) by `fWeaponPosFrac` (0x456e98..0x456ed2).
+  VERIFIED. vcod runs these with no aim assist targets and the trace
   through the clip map's world only.
+- The easing above is read off the code: the targets and the caps are at
+  0x4521b0..0x4526a4, the step (half the gap, at least 1, at most the cap
+  times the frame over 50 ms) at 0x4520d0. VERIFIED. It eases off whatever
+  `cg.refdef` held, and that is the hip's six values on a demo's first drawn
+  frame with the sight already up: retail's memory (0x797660, eight floats)
+  read near blur 6 from the first sample on, near end 178, 217, 236.5 and
+  far start 3350, 2950, 2725 at 50 ms a frame. VERIFIED (live). So the gun
+  is blurred in full at once.
 - `R_UsingDepthOfField`: a view model range over a unit, a
   near range over a unit, or a far range over a unit with a far blur.
   INFERRED. `R_SetDepthOfField` takes the tweak's dvars under
@@ -1011,9 +1027,8 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     + eqViewModel.z))` over their 16 depths: `floatZ` is negative on the
     view model, so it reads its own equation there.
   - A gaussian of that into `postEffect0`, sigma `nearBlur / 4` at
-    640x480 scaled by the scene's height (`RB_GetDepthOfFieldInputImages`,
-    `RB_VirtualToSceneRadius`, `RB_GaussianFilterPoints1D`).
-    INFERRED.
+    640x480 scaled by the scene's height (0x63bb57 and 0x6517a0, the
+    weights at 0x650e70). VERIFIED (the instructions).
   - `dof_near_coc.hlsl`: colour the unblurred quarter's, alpha
     `2 max(blurred, own) - own`; `small_blur.hlsl`: four bilinear taps
     half a pixel out.
@@ -1023,7 +1038,8 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
     `saturate(coc * dofLerpScale + dofLerpBias)`; `coc` the quarter's
     near blur, widened by `saturate(eqScene.y z + eqScene.w) *
     eqViewModel.w` where `z` is under 1500000.
-  - The constants (`RB_ApplyMergedPostEffects`, INFERRED):
+  - The constants (0x63bcf0, VERIFIED; the view model's equation and the
+    lerp scale also live, on an M4's sight at 800x600):
     the scene equation off the near and far ranges and `viewParms.zNear`,
     the view model's off its range and `r_znear_depthhack`, `w` the far
     over the near blur to the bias; the small and medium fractions
@@ -1400,7 +1416,7 @@ INFERRED (their arguments and use).
 
 ### 16.5 vcod
 
-`cod4_third_person::camera` is 16.3. The vehicle-seat and entity-killcam arms
+`third_person::camera` is 16.3. The vehicle-seat and entity-killcam arms
 of 16.2 are left out.
 
 ## 17. The first-person view's offset
@@ -1461,7 +1477,43 @@ vcod: one port, `vcod_cod4::pmove::aim` (`AimState::view_offsets`,
 factor are the predictor's, stepped by the cmd as the server's are, past
 the frame's own cmd (`Predicted::aim`); a view with no prediction steps
 them by the frame (`Cod4Kick::sway`), as the gun's always are. So the view a frame draws is
-the one the next cmd's round leaves along.
+the one the next cmd's round leaves along, but for `tag_camera`'s turn (17.1).
 `cod4_live_a_scoped_round_leaves_along_the_drawn_view` holds an M40A3's
 rounds, strafing and with the breath held, to the frame's drawn view and
 eye. VERIFIED (the test). The look is pending a hand check.
+
+### 17.1 The view rides `tag_camera`
+
+0x450890, called at 0x451c92 once the refdef has the kicks and the
+earthquake and before the third-person offset and the fov. VERIFIED (the
+instructions):
+
+1. It does nothing for `pm_type` 4 and 5, on a gun (`eFlags` 0x300), in
+   third person (0x794470), without a view weapon (the offhand 0x794554
+   under `weapFlags` 2, else 0x79455c), or without its DObj.
+2. It copies the refdef's axis and origin to 0x79e798..0x79e7c4. The gun's
+   place hangs off this copy, so the turn does not carry the gun along.
+3. It poses the view weapon's DObj there and writes the bone `tag_camera`
+   (the string id at 0x1406f3a, read by 0x434070) into the refdef's axis
+   (0x797624) and origin (0x797618). The pose is the one the last frame's
+   `CG_AddViewWeapon` left: the anims step later in the frame.
+
+It has no weight or limit of its own: the anim tree's blend gives both. The
+playerstate's angles stay as they were, so the player's own bullets
+(cod4-effects.md 12) and his cmds do not turn. The compass and the crosshair
+read the refdef's angles.
+
+The stock hands' clips (every weapon of `common_mp`, each node sampled at 41
+times): the bone is at the view through the idles and the hip shots, and at the
+first and last frame of nearly every clip that moves it (the exceptions start
+2.2 degrees off, the M4 with a launcher, or 0.1). VERIFIED. The knife's two
+clips (nodes 7 and 8) turn the view by at most 17.5 and 26.7 degrees and move
+it 2.5 and 1.6 units; a reload (9, 10) turns it 3 to 14 degrees, the SAW's
+most, and moves it at most 1.2 units, but not at all for the shotguns, the bolt
+actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
+AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
+shots down the sights (28 to 30) and the grenades' clips never move it.
+
+vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`.
+CoD2 1.3 has the same function at `CoD2MP_s.exe` 0x4cf730, which vcod does not
+have yet.

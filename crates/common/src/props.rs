@@ -63,10 +63,6 @@ pub struct SkinDraw {
     /// A CoD2 material with no light probe technique (a `vertcol_mul` decal, an `effect_add` glow):
     /// its stage reads the vertex colours the xmodelsurfs store, unlit (cod2-materials.md 9).
     pub model_colour: bool,
-    /// A CoD2 `ambient_*` set: a static model takes `lprobe_smc_amb`, its
-    /// light at the model's centre and the sun without `N.L`
-    /// (cod2-materials.md 9.2).
-    pub ambient: bool,
     /// A CoD2 material drawn per pixel by its static model technique
     /// (`lprobe_smc*`, cod2-materials.md 9.6): its vertices keep the
     /// model's colours and its light is the client's, not baked.
@@ -90,8 +86,6 @@ pub struct Props {
     /// Per vertex, the colour its model stores (white on v14), which a CoD2
     /// probe technique multiplies its light by.
     pub vert_colour: Vec<[u8; 4]>,
-    /// Per vertex: its skin is [`SkinDraw::ambient`].
-    pub vert_ambient: Vec<bool>,
     /// Per vertex: its skin is [`SkinDraw::smodel`].
     pub vert_smodel: Vec<bool>,
     /// Per vertex, the model's tangent and binormal turned into the world
@@ -472,7 +466,6 @@ fn build_with(
     let mut vert_placement: Vec<u32> = Vec::new();
     let mut vert_lit: Vec<bool> = Vec::new();
     let mut vert_colour: Vec<[u8; 4]> = Vec::new();
-    let mut vert_ambient: Vec<bool> = Vec::new();
     let mut vert_smodel: Vec<bool> = Vec::new();
     let mut vert_tangent: Vec<[[f32; 3]; 2]> = Vec::new();
     let mut groups: BTreeMap<GroupKey, Vec<u32>> = BTreeMap::new();
@@ -543,7 +536,6 @@ fn build_with(
                         dv.color = v.color;
                     }
                     vert_colour.push(v.color);
-                    vert_ambient.push(draw.ambient);
                     vert_smodel.push(draw.smodel);
                     vert_tangent.push([
                         (rot * Vec3::from_array(v.tangent)).to_array(),
@@ -672,7 +664,6 @@ fn build_with(
         vert_lit,
         vert_lit_normal: lit_normals.iter().map(|n| n.to_array()).collect(),
         vert_colour,
-        vert_ambient,
         vert_smodel,
         vert_tangent,
         indices,

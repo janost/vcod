@@ -3229,7 +3229,12 @@ Sources: `ui_mp_x86.dll` 1.1 and `CoDMP.exe` 1.1, read with `objdump`
   - w: the text's width (display context `+0x14`, UI syscall `0x43`);
   - h: the font's height at the item's scale (`+0x18`, syscall `0x44`);
   - x: `textalignx` (`+0xd8`) less the width (right aligned) or half of it
-    (centred), an owner draw's width adding its own (`+0xc8`);
+    (centred), an owner draw's width adding its own (`+0xc8`,
+    `UI_OwnerDrawWidth` `0x40008d40`): the shown text's for ids 200, 205, 220,
+    222 and 250, the refresh date cvar's for 247, and 0 for every other, the
+    game types 245 and 253 among them. 1.5 (`0x40009155`) has the same six
+    cases, UO (`0x4000a1a5`) 251 too, CoD2 (Mac 0x1534e8) no 200. VERIFIED
+    (the jump tables; CoD2's decompile);
   - y: `textaligny` (`+0xdc`).
 
   `ToWindowCoords` (`0x40013b70`) then adds the border size (`+0x44`) to

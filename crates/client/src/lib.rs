@@ -419,6 +419,7 @@ struct LivePhase {
     last_loop_snap: Option<u32>,
     /// `ET_FX` replay timers (`fx::looped`).
     looped_fx: fx::looped::LoopedFx,
+    missile_trails: fx::missile_trails::MissileTrails,
     /// UO wheel and tread dust marks (`fx::vehicle_trails`).
     vehicle_trails: fx::vehicle_trails::VehicleTrails,
     /// Last frame's `entity_pos`, what prediction clips (docs/research/cod11-player-clip.md).
@@ -486,6 +487,7 @@ impl LivePhase {
             clock: play::clock::ServerClock::default(),
             last_loop_snap: None,
             looped_fx: fx::looped::LoopedFx::default(),
+            missile_trails: fx::missile_trails::MissileTrails::default(),
             vehicle_trails: fx::vehicle_trails::VehicleTrails::default(),
             drawn_pos: HashMap::new(),
             drawn_vehicle_angles: HashMap::new(),
@@ -648,12 +650,13 @@ impl ViewTail<'_> {
             } else {
                 camera::view_proj_from(cam.pos, draw_yaw, draw_pitch, draw_roll, world_fov, aspect)
             };
-        // CoD2's waypoints and head icons, under the 2D HUD.
+        // Waypoints, head icons and CoD4's crosshair, under the 2D HUD.
         session.world_hud(
             hud_quads,
             view_proj,
             (draw_yaw, draw_pitch, draw_roll),
             r.screen_size(),
+            shell,
         );
         (
             renderer::Frame {

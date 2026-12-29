@@ -119,7 +119,8 @@ impl Cod4Kick {
         let none = AimKeys::default();
         let def = defs.and_then(|d| d.def(aim::view_weapon(ps)));
         let keys = def.map_or(&none, |d| &d.aim);
-        let msec = now.wrapping_sub(self.sway_time).clamp(0, 200);
+        // A level's first frame is as long as the server time (`cg.frametime`, 0x4527df).
+        let msec = now.wrapping_sub(self.sway_time).max(0);
         self.sway_time = now;
         let dt = msec as f32 * 0.001;
         let xyspeed = aim::get_speed(ps, now);
@@ -239,6 +240,11 @@ mod tests {
         assert!(drift(&mut k, 300) > 0.7);
         k.check_respawn(0, 2);
         assert!(drift(&mut k, 5) < 0.01);
+        // A demo opens in the middle of a life: the drift is whole on its first frame.
+        let still = PlayerState::default();
+        let s = Cod4Kick::default().sway(&still, None, None, Default::default(), 0, 18550);
+        let want = 0.8 * 18.55f32.sin();
+        assert!((s.gun[0] - want).abs() < 1e-3, "{s:?} for {want}");
     }
 
     /// The eye is back by 450 ms; a fall of 200 units would dip 28, capped to 24.

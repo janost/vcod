@@ -365,11 +365,14 @@ impl Ui {
         self.set_cvar("ui_currentNetMap", "0", out);
     }
 
-    /// `UI_STARTMAPCINEMATIC`'s image: the selected map's levelshot, which
-    /// `UI_LoadArenas` names `levelshots/<map>`.
+    /// `UI_STARTMAPCINEMATIC`'s image, which `UI_LoadArenas` names for the selected
+    /// map: `levelshots/<map>`, on CoD2 `loadscreen_<map>` (Mac 0x180bee).
     pub(super) fn start_map_preview(&self) -> String {
         let map = self.active_maps().get(self.map_row).map(|a| a.map.clone());
-        self.levelshot(&map.unwrap_or_default())
+        match map {
+            Some(map) if self.cod2.is_some() => format!("loadscreen_{}", map.to_ascii_lowercase()),
+            map => self.levelshot(&map.unwrap_or_default()),
+        }
     }
 
     /// `UI_NETGAMETYPE`'s text: the game type's localized name, `EXE_ALL`

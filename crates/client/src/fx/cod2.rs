@@ -352,9 +352,9 @@ impl Live {
         Some([[u0, v0], [u0 + cw, v0], [u0 + cw, v0 + ch], [u0, v0 + ch]])
     }
 
-    /// Whether a sprite of this kind stretches along its travel.
+    /// Whether a sprite of this kind has a length.
     pub fn stretches(&self) -> bool {
-        self.el.prim.kind == Kind::Tail
+        matches!(self.el.prim.kind, Kind::Tail | Kind::Cylinder)
     }
 
     /// The frame `f` maps points and directions through, applied to the

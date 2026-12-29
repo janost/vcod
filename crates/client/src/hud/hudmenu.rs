@@ -157,7 +157,7 @@ impl HudMenu {
             if text.is_empty() {
                 continue;
             }
-            let (x, y) = Ui::text_origin(item, p.width(&text, item), 0.0, false);
+            let (x, y) = Ui::text_origin(item, p.width(&text, item), false);
             p.text(&text, x, y, item, item.fore, item.text_style, out);
         }
     }

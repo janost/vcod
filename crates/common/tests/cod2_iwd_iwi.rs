@@ -1,10 +1,11 @@
-//! A CoD2 1.3 install's search path and every stock `.iwi`
-//! (docs/research/cod2-iwi-iwd.md). Needs `COD2_DIR`; passes vacuously
-//! without it.
+//! A CoD2 1.3 install's search path and every stock `.iwi`, the wavelet
+//! ones through the tables in the render DLL (docs/research/cod2-iwi-iwd.md).
+//! Needs `COD2_DIR`; passes vacuously without it.
 
 use std::collections::BTreeMap;
 use vcod_common::assets::ImageData;
-use vcod_common::iwi::{Iwi, IwiHeader};
+use vcod_common::iwi::{Iwi, IwiFormat, IwiHeader, WaveletTables};
+use vcod_common::laps::par_map;
 use vcod_common::testing::cod2_fs;
 
 #[test]
@@ -39,15 +40,12 @@ fn cod2_search_path_reads_and_overrides() {
 #[test]
 fn cod2_iwi_census() {
     let Some(fs) = cod2_fs() else { return };
+    let dir = std::path::PathBuf::from(std::env::var_os("COD2_DIR").unwrap());
+    assert!(WaveletTables::from_install(&dir).is_some());
     let names = fs.names_with_suffix(".iwi");
-    let mut per_format: BTreeMap<String, usize> = BTreeMap::new();
-    let mut cubes = 0;
-    for name in &names {
+    let images = par_map(&names, |name| {
         let data = fs.read(name).unwrap();
         let header = IwiHeader::parse(&data).unwrap_or_else(|e| panic!("{name}: {e}"));
-        *per_format
-            .entry(format!("{:?}", header.format))
-            .or_default() += 1;
         let iwi = Iwi::parse(&data).unwrap_or_else(|e| panic!("{name}: {e:#}"));
         assert_eq!(iwi.read_ends[0], data.len(), "{name}: trailing bytes");
         for (i, &want) in header.level_ends.iter().enumerate() {
@@ -57,8 +55,10 @@ fn cod2_iwi_census() {
             assert_eq!(want as usize, got, "{name}: level {i} end");
         }
         if header.is_cube() {
-            cubes += 1;
             assert!(iwi.levels.iter().all(|l| l.faces.len() == 6), "{name}");
+        }
+        if let IwiFormat::Wavelet(bitmap) = header.format {
+            wavelet_levels_decode(name, &header, &iwi, bitmap);
         }
         let levels = iwi.levels.len();
         let img = iwi.into_image();
@@ -72,9 +72,42 @@ fn cod2_iwi_census() {
                 assert_eq!(px.len(), img.width as usize * img.height as usize * 4)
             }
         }
+        (format!("{:?}", header.format), header.is_cube())
+    });
+    let mut per_format: BTreeMap<&str, usize> = BTreeMap::new();
+    for (format, _) in &images {
+        *per_format.entry(format).or_default() += 1;
     }
+    let cubes = images.iter().filter(|(_, cube)| *cube).count();
     eprintln!("{} iwi, {cubes} cubes; {per_format:?}", names.len());
     assert_eq!(per_format["Wavelet(1)"], 13);
     assert_eq!(per_format["Wavelet(2)"], 12);
+    let wavelets = per_format.iter().filter(|(f, _)| f.starts_with("Wavelet"));
+    assert_eq!(wavelets.map(|(_, n)| n).sum::<usize>(), 25);
     assert!(names.len() > 4000, "{} images", names.len());
+}
+
+fn wavelet_levels_decode(name: &str, header: &IwiHeader, iwi: &Iwi, bitmap: u8) {
+    assert_eq!(iwi.levels.len() as u32, header.level_count(), "{name}");
+    for (i, level) in iwi.levels.iter().enumerate() {
+        let (w, h) = (u32::from(header.width) >> i, u32::from(header.height) >> i);
+        assert_eq!((level.width, level.height), (w.max(1), h.max(1)), "{name}");
+        assert_eq!(
+            level.faces[0].len(),
+            (level.width * level.height * 4) as usize,
+            "{name}"
+        );
+    }
+    let (mut lo, mut hi) = ([255u8; 4], [0u8; 4]);
+    for p in iwi.levels[0].faces[0].as_chunks::<4>().0 {
+        for c in 0..4 {
+            lo[c] = lo[c].min(p[c]);
+            hi[c] = hi[c].max(p[c]);
+        }
+    }
+    // stored B G R A; popups_alpha is black, its picture all alpha
+    assert!((0..4).any(|c| hi[c] - lo[c] > 64), "{name}: flat");
+    if bitmap == 2 {
+        assert_eq!(lo[3], 255, "{name}: format 7 alpha");
+    }
 }
