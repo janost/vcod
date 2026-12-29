@@ -1713,3 +1713,45 @@ sets `cg_weaponSelect` to the playerstate's weapon, `cl_stance` 0 and
 vcod runs a server command when its packet arrives, up to a snapshot sooner
 than the cgame reaches it, so its re-peg can land on a snapshot one interval
 older than retail's (INFERRED, vcod's own command timing).
+
+## 10. The order effects draw in
+
+VERIFIED (`shaderlist 1`, the shaders in sorted order, in the 1.1 and UO
+clients on the demos `shots/fp/street_scene`; `imagelist` prints the image
+numbers): effect shaders of one sort stand in the order their images loaded, by
+0x4fb790's rule (`cod11-shader-scripts.md` 5). UO's smoke grenade
+is the case that shows it. Its two emitters both `sort additive`; the grey
+`smoke_grenade/smk_p_none_wht_*` take places 1392 to 1394 and the brown
+`smk_p_top_wht_*` 1400 to 1402, because the weapons' muzzle flashes loaded the
+grey images first. So every brown puff draws over every grey one.
+
+The load order. VERIFIED (the decompilation), `CG_RegisterGraphics`
+0x30020da0:
+
+1. `headiconDisconnected`, `headiconYouInKillCam`, `gfx/misc/tracer`,
+   `headiconVoiceChat`, `headiconTalkBalloon`.
+2. `CG_RegisterItems` 0x30036150: configstring 8's weapons by number, each
+   with its view flash, world flash, shell eject, last shot eject, projectile
+   explosion and projectile trail effects.
+3. The script's effects, configstring 780 up to the first empty one.
+4. The impact tables (0x3001a7e0), row by row over the 23 surfaces: 1.1's
+   small and large bullets (normal, reflect), bounce, grenade, rocket,
+   molotov. VERIFIED (the instructions), UO's (0x3001dfe8..0x3001e090): pistol,
+   rifle, smg, lmg, hmg, umg, each normal and reflect, then grenade, smoke,
+   rocket, molotov, artillery, mortar, tank, b17, bounce, molotov reflect.
+5. `flesh_hit_noblood`, and on UO the tank treads and jeep wheels.
+
+VERIFIED (the decompilation): an effect a `playfx`, `emitfx`, `impactfx` or
+`deathfx` key names registers while its parent's file is read (0x492eb0
+called from 0x49cf20 and its siblings), so before the parent's next element.
+
+Within one shader the scene order decides. VERIFIED (the decompilation): the
+pool walk 0x49f1e0 updates and draws its 1800 slots (0xc9ce60, 12 bytes each) in
+address order, and 0x49ecb0 gives a new element the slot freed last (the
+free list's head, 0xc9ce58).
+
+vcod: `registry::level_effects` and `FxSystem::preload_cod1` give the
+order, `FxOrder` the places, `fx::sim::Slots` the slots. All 247 effect shaders
+of UO's demo and 73 of 1.1's come out in retail's order. A shader no list
+names registers when it first draws. `projTrailEffect` is not read (vcod
+draws no rocket trail).

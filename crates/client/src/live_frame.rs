@@ -1861,7 +1861,6 @@ impl LiveCx<'_> {
             input.in_flame = report.in_flame;
             fdc = report.fdc;
         }
-        let mut fx_quads = self.fx.build_quads(cam.pos, cam_right, cam_up, time);
         // The cgame halves the flame's colour under `r_fullscreen` and `r_overbrightbits`, which
         // vcod's renderer takes at retail's default 1 (coduo-diff.md 19.3.5).
         let view = fx::flame::SpriteView {
@@ -1869,7 +1868,7 @@ impl LiveCx<'_> {
             forward: cam_forward,
         };
         let halve = self.shell.cvar_f32("r_fullscreen") as i32 != 0;
-        fx_quads.extend(self.flame.quads(time * 1000.0, &view, halve));
+        let mut fx_quads = self.flame.quads(time * 1000.0, &view, halve);
         if let Some(newest) = newest {
             fx_quads.extend(head_icon::quads(
                 &head_icon::Scene {
@@ -1892,8 +1891,12 @@ impl LiveCx<'_> {
                 cam_right,
                 cam_up,
             ));
-            fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
         }
+        fx::sim::sort_back_to_front(&mut fx_quads, cam.pos);
+        fx_quads.extend(
+            self.fx
+                .quads_in_slot_order(cam.pos, cam_right, cam_up, time),
+        );
         let shader_time = shader_clock(net, render_time, time);
         r.set_fx_quads(self.fs, fx_quads, shader_time);
         // CoD2's snow (fx::cod2_cloud), tested against the map's roofs

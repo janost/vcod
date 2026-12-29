@@ -262,6 +262,10 @@ impl ShaderList {
             ImageRef::Path(p) => images.number(p),
             ImageRef::Lightmap | ImageRef::White | ImageRef::Water(_) => images.number("$white"),
         });
+        self.insert(entry);
+    }
+
+    fn insert(&mut self, entry: SortEntry) {
         self.entries.push(entry);
         insert_sorted(&self.entries, &mut self.list, self.entries.len() - 1);
     }
@@ -286,6 +290,60 @@ impl ShaderList {
             models_seen += 1;
         }
         keys
+    }
+}
+
+/// The effect shaders' places in CoD1's sorted shader list, by the order the
+/// cgame registers them (cod11-events-and-fx.md 10).
+pub(super) struct FxOrder {
+    list: ShaderList,
+    /// Index into `places`.
+    ids: HashMap<String, usize>,
+    places: Vec<u32>,
+}
+
+impl FxOrder {
+    pub(super) fn new(lib: &MaterialLib, names: &[String]) -> Self {
+        let mut order = FxOrder {
+            list: ShaderList::new(Vec::new(), ImageNumbers::default()),
+            ids: HashMap::new(),
+            places: Vec::new(),
+        };
+        for name in names {
+            order.register(lib, name);
+        }
+        order.update_places();
+        order
+    }
+
+    /// The place of `name`, registered now when the level did not name it.
+    pub(super) fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
+        if !self.ids.contains_key(name) {
+            self.register(lib, name);
+            self.update_places();
+        }
+        self.places[self.ids[name]]
+    }
+
+    fn register(&mut self, lib: &MaterialLib, name: &str) {
+        if self.ids.contains_key(name) {
+            return;
+        }
+        self.ids.insert(name.to_string(), self.ids.len());
+        match fx_material(lib, name) {
+            Some(sh) => self.list.register(sh, name),
+            None => {
+                let image = self.list.images.number(name);
+                self.list.insert(SortEntry {
+                    sort: SORT_BLEND,
+                    images: Some([image, 0]),
+                });
+            }
+        }
+    }
+
+    fn update_places(&mut self) {
+        self.places = self.list.model_keys().into_iter().map(|k| k.0).collect();
     }
 }
 

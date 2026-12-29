@@ -251,6 +251,43 @@ struct Particle {
     repose: Option<f32>,
     /// A CoD2 element's channels and spawn frame (`fx::cod2`).
     cod2: Option<Box<cod2::Live>>,
+    /// [`Emitter::rows_up`].
+    rows_up: bool,
+    /// Its place in CoD1's pool, once it is live ([`Slots`]).
+    slot: Option<usize>,
+}
+
+/// CoD1's pool of elements (CoDMP.exe 0xc9ce60): a new one takes the slot freed last, and
+/// the pool draws in slot order (0x49f1e0).
+#[derive(Default)]
+struct Slots {
+    used: Vec<bool>,
+    free: Vec<usize>,
+}
+
+impl Slots {
+    /// Gives the elements that are live by `now` their slots, then frees those of the dead.
+    fn update(&mut self, pool: &mut VecDeque<Particle>, now: f64) {
+        let mut held = vec![false; self.used.len()];
+        for p in pool.iter_mut().filter(|p| now >= p.spawn) {
+            let slot = *p.slot.get_or_insert_with(|| {
+                self.free.pop().unwrap_or_else(|| {
+                    self.used.push(true);
+                    self.used.len() - 1
+                })
+            });
+            if slot >= held.len() {
+                held.resize(slot + 1, false);
+            }
+            held[slot] = true;
+        }
+        for (slot, held) in held.iter().enumerate() {
+            if self.used[slot] && !held {
+                self.free.push(slot);
+            }
+        }
+        self.used = held;
+    }
 }
 
 impl Particle {
@@ -1054,6 +1091,8 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             last_frame: bolt.map(|(_, f)| f),
             repose: repose.map(|_| gravity),
             cod2: live,
+            rows_up: em.rows_up,
+            slot: None,
         };
 
         push_capped(out.particles, p, MAX_PARTICLES);
@@ -1450,6 +1489,7 @@ fn quad_center(q: &FxQuad) -> Vec3 {
     q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0
 }
 
+/// The image's columns run along `x`, its rows along `y`.
 fn make_quad(center: Vec3, x: Vec3, y: Vec3, rgb: Vec3, alpha: f32, shader: &Arc<str>) -> FxQuad {
     let mut verts = [[0.0f32; 3]; 4];
     let mut uvs = [[0.0f32; 2]; 4];
@@ -1563,8 +1603,8 @@ fn is_cloud(p: &Particle) -> bool {
     p.cod2.as_ref().is_some_and(|l| l.cloud_axis.is_some())
 }
 
-fn push_quads(
-    pool: &VecDeque<Particle>,
+fn push_quads<'a>(
+    pool: impl IntoIterator<Item = &'a Particle>,
     bolts: &HashMap<Bolt, BoltFrame>,
     cam_pos: Vec3,
     cam_right: Vec3,
@@ -1604,6 +1644,9 @@ fn push_quads(
             out.push(q);
         };
 
+        // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
+        // 0x511010; CoD2's Mac 0xfe330, 0xfee96), on CoD4 the other end (iw3mp.exe 0x496ef0).
+        let rows = if p.rows_up { 1.0 } else { -1.0 };
         if let Some(len) = shape.len {
             // Anchored at the head, trailing `length` back along travel,
             // `2 * size` wide (grammar doc R5).
@@ -1613,13 +1656,20 @@ fn push_quads(
             let axis = (head - tail) * 0.5;
             let view_dir = (cam_pos - mid).normalize_or_zero();
             let side = stretch_side_dir(axis, view_dir, cam_up, cam_right) * half;
-            push(make_quad(mid, axis, side, rgb, alpha, shader));
+            push(make_quad(mid, side, axis * rows, rgb, alpha, shader));
         } else {
             // `size` across the view, `size2` up it, both turned by the
             // rotation (0x5101d0).
             let height = shape.height;
             let (rx, ry) = rotate2(cam_right, cam_up, rad);
-            push(make_quad(pos, rx * half, ry * height, rgb, alpha, shader));
+            push(make_quad(
+                pos,
+                rx * half,
+                ry * height * rows,
+                rgb,
+                alpha,
+                shader,
+            ));
         }
     }
 }
@@ -1670,6 +1720,8 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         last_frame: None,
         repose: None,
         cod2: None,
+        rows_up: false,
+        slot: None,
     }
 }
 
@@ -1677,6 +1729,7 @@ pub struct FxSystem {
     cache: HashMap<String, Option<Effect>>,
     warned: HashSet<String>,
     particles: VecDeque<Particle>,
+    slots: Slots,
     marks: Vec<PendingMark>,
     /// Effects other effects started, for [`Self::spawn_chained`].
     chains: Vec<Chain>,
@@ -1708,6 +1761,18 @@ pub struct FxSystem {
     /// Effects with CoD4 physics model elements played since
     /// [`Self::take_phys_plays`].
     phys_plays: Vec<PhysPlay>,
+}
+
+/// What a CoD1 level's effects draw.
+#[derive(Default)]
+pub struct Cod1Assets {
+    /// `Decal` elements' shaders.
+    pub marks: BTreeSet<String>,
+    pub sprites: BTreeSet<String>,
+    /// The xmodels their `Emitter` elements throw (brass, debris).
+    pub models: BTreeSet<String>,
+    /// Every shader once, in registration order.
+    pub order: Vec<String>,
 }
 
 /// Most CoD4 trails running at once; a new one past it ends the oldest.
@@ -1748,6 +1813,7 @@ impl FxSystem {
             cache: HashMap::new(),
             warned: HashSet::new(),
             particles: VecDeque::new(),
+            slots: Slots::default(),
             marks: Vec::new(),
             chains: Vec::new(),
             budget: MAX_SPAWN_BUDGET,
@@ -1867,45 +1933,55 @@ impl FxSystem {
         (marks, sprites)
     }
 
-    /// CoD1's [`Self::preload`], with the gamestate (cod11-client-soak.md). The
-    /// third set is the xmodels their `Model` elements throw (brass, debris).
+    /// CoD1's [`Self::preload`], with the gamestate (cod11-client-soak.md):
+    /// registers `paths` as the engine does (0x492eb0), an effect a key names
+    /// before the parent's next element.
     pub fn preload_cod1<'a>(
         &mut self,
         fs: &dyn AssetSource,
         paths: impl IntoIterator<Item = &'a str>,
-    ) -> (BTreeSet<String>, BTreeSet<String>, BTreeSet<String>) {
-        let mut todo: Vec<String> = paths.into_iter().map(str::to_string).collect();
-        let mut seen = HashSet::new();
-        let (mut marks, mut sprites, mut models) =
-            (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
-        while let Some(path) = todo.pop() {
-            if !seen.insert(path.clone()) {
-                continue;
-            }
-            self.ensure_cached(fs, &path);
-            let Some(Some(effect)) = self.cache.get(&path) else {
-                continue;
-            };
-            for em in &effect.emitters {
-                let set = if em.kind == Kind::Decal {
-                    &mut marks
-                } else {
-                    &mut sprites
+    ) -> Cod1Assets {
+        let mut out = Cod1Assets::default();
+        let mut seen: HashSet<String> = HashSet::new();
+        for path in paths {
+            // each open effect and its next element, the innermost last
+            let mut open = vec![(path.to_string(), 0)];
+            while let Some((path, at)) = open.last_mut() {
+                if *at == 0 && !seen.insert(path.clone()) {
+                    open.pop();
+                    continue;
+                }
+                self.ensure_cached(fs, path);
+                let effect = self.cache.get(path).and_then(Option::as_ref);
+                let Some(em) = effect.and_then(|e| e.emitters.get(*at)) else {
+                    open.pop();
+                    continue;
                 };
-                set.extend(em.shaders.iter().map(|s| s.to_string()));
-                models.extend(em.models.iter().cloned());
-                for fx in em
+                *at += 1;
+                let set = if em.kind == Kind::Decal {
+                    &mut out.marks
+                } else {
+                    &mut out.sprites
+                };
+                for s in &em.shaders {
+                    set.insert(s.to_string());
+                    if !out.order.iter().any(|o| **o == **s) {
+                        out.order.push(s.to_string());
+                    }
+                }
+                out.models.extend(em.models.iter().cloned());
+                let chained = em
                     .play_fx
                     .iter()
                     .chain(&em.emit_fx)
                     .chain(&em.impact_fx)
-                    .chain(&em.death_fx)
-                {
-                    todo.push(efx::chained_path(fx));
-                }
+                    .chain(&em.death_fx);
+                let mut chained: Vec<_> = chained.map(|fx| (efx::chained_path(fx), 0)).collect();
+                chained.reverse();
+                open.extend(chained);
             }
         }
-        (marks, sprites, models)
+        out
     }
 
     /// Every path the cache holds, a miss included.
@@ -1948,6 +2024,7 @@ impl FxSystem {
     /// A new map: world-space particles and marks are meaningless there.
     pub fn clear(&mut self) {
         self.particles.clear();
+        self.slots = Slots::default();
         self.marks.clear();
         self.chains.clear();
         self.bolts.clear();
@@ -2440,6 +2517,23 @@ impl FxSystem {
             t.quads(now, cam_pos, &mut out);
         }
         sort_back_to_front(&mut out, cam_pos);
+        out
+    }
+
+    /// This frame's quads of CoD1's effects as retail queues them ([`Slots`]): no distance
+    /// is read, and one shader's sprites draw in this order.
+    pub fn quads_in_slot_order(
+        &mut self,
+        cam_pos: Vec3,
+        cam_right: Vec3,
+        cam_up: Vec3,
+        now: f64,
+    ) -> Vec<FxQuad> {
+        self.slots.update(&mut self.particles, now);
+        let mut pool: Vec<&Particle> = self.particles.iter().filter(|p| p.slot.is_some()).collect();
+        pool.sort_by_key(|p| p.slot);
+        let mut out = Vec::new();
+        push_quads(pool, &self.bolts, cam_pos, cam_right, cam_up, now, &mut out);
         out
     }
 
@@ -3059,14 +3153,49 @@ mod tests {
             end: R1 { a: 12.0, b: 12.0 },
             linear: true,
         };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
-        let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
-        assert_eq!(q.len(), 1);
-        let edge = Vec3::from(q[0].verts[1]) - Vec3::from(q[0].verts[0]);
-        // Long edge parallel to velocity, exactly length(t) (grammar doc R5).
-        assert!((edge.normalize() - Vec3::Y).length() < 1e-4, "{edge:?}");
-        assert!((edge.length() - 9.0).abs() < 1e-3, "{edge:?}");
+        for (rows_up, dir) in [(false, Vec3::Y), (true, Vec3::NEG_Y)] {
+            e.rows_up = rows_up;
+            let s = sys_with(e.clone(), SpawnAt::Point { pos: Vec3::ZERO });
+            // t = 0.5 (life is 1s, spawn at 0): length(t) = 6 + (12-6)*0.5 = 9
+            let q = s.build_quads(Vec3::new(100.0, 0.0, 0.0), Vec3::X, Vec3::Z, 0.5);
+            assert_eq!(q.len(), 1);
+            // The image's rows run exactly length(t) back from the head (grammar doc R5),
+            // CoD4's toward it.
+            let edge = up_the_image(&q[0]);
+            assert!((edge - dir * 9.0).length() < 1e-3, "{edge:?}");
+        }
+    }
+
+    /// From the image's bottom row to its top one.
+    fn up_the_image(q: &FxQuad) -> Vec3 {
+        let row = |v| Vec3::from(q.verts[q.uvs.iter().position(|&uv| uv == [0.0, v]).unwrap()]);
+        row(0.0) - row(1.0)
+    }
+
+    /// The pool walk 0x49f1e0 and its free list: a new element takes the slot freed last.
+    #[test]
+    fn cod1_sprites_draw_by_pool_slot_not_by_distance() {
+        let mut s = FxSystem::new();
+        let spawn = |s: &mut FxSystem, y: f32, life: f32, now: f64| {
+            let mut e = still_particle();
+            e.life = R1 { a: life, b: life };
+            let effect = Effect { emitters: vec![e] };
+            let pos = Vec3::new(0.0, y, 0.0);
+            s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, now);
+        };
+        let drawn = |s: &mut FxSystem, now: f64| {
+            let q = s.quads_in_slot_order(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
+            q.iter().map(|q| quad_center(q).y).collect::<Vec<_>>()
+        };
+        for (y, life) in [(1.0, 9000.0), (2.0, 100.0), (3.0, 9000.0)] {
+            spawn(&mut s, y, life, 0.0);
+        }
+        assert_eq!(drawn(&mut s, 0.0), [1.0, 2.0, 3.0]);
+        s.step(0.5, 0.5, None);
+        assert_eq!(drawn(&mut s, 0.5), [1.0, 3.0]);
+        spawn(&mut s, 4.0, 9000.0, 0.5);
+        spawn(&mut s, 5.0, 9000.0, 0.5);
+        assert_eq!(drawn(&mut s, 0.5), [1.0, 4.0, 3.0, 5.0]);
     }
 
     #[test]
@@ -3149,7 +3278,7 @@ mod tests {
         let q = q.first()?;
         assert_eq!(&*q.shader, "gfx/misc/tracer");
         let xs = q.verts.map(|v| v[0]);
-        let width = (Vec3::from(q.verts[2]) - Vec3::from(q.verts[1])).length();
+        let width = (Vec3::from(q.verts[1]) - Vec3::from(q.verts[0])).length();
         Some((
             xs.iter().cloned().fold(f32::MAX, f32::min),
             xs.iter().cloned().fold(f32::MIN, f32::max),
@@ -3355,7 +3484,7 @@ mod tests {
         // Camera along the velocity axis degenerates the primary cross product.
         let q = s.build_quads(Vec3::new(0.0, 0.0, 100.0), Vec3::X, Vec3::Y, 0.0);
         assert_eq!(q.len(), 1);
-        let side_edge = Vec3::from(q[0].verts[2]) - Vec3::from(q[0].verts[1]);
+        let side_edge = Vec3::from(q[0].verts[1]) - Vec3::from(q[0].verts[0]);
         // size.start is 2; the side edge is 2 * size, not collapsed.
         assert!((side_edge.length() - 4.0).abs() < 1e-3, "{side_edge:?}");
     }
@@ -3473,8 +3602,8 @@ mod tests {
         let paths = crate::fx::registry::level_effects(&[], &p.cs, &weapons, false);
         assert!(paths.len() > 20, "{paths:?}");
         let mut s = FxSystem::new();
-        let (marks, sprites, _) = s.preload_cod1(&fs, paths.iter().map(String::as_str));
-        assert!(!marks.is_empty() && !sprites.is_empty());
+        let built = s.preload_cod1(&fs, paths.iter().map(String::as_str));
+        assert!(!built.marks.is_empty() && !built.sprites.is_empty());
         let cached: HashSet<String> = s.cache.keys().cloned().collect();
         let empty = Pk3Fs::empty();
         let at = SpawnAt::Surface {
@@ -4504,6 +4633,23 @@ mod tests {
         e.non_uniform_scale = true;
         let (w, h) = extents(&e);
         assert!((w - 3.0).abs() < 1e-4 && (h - 62.0).abs() < 1e-3, "{w} {h}");
+    }
+
+    /// `RB_AddQuadStamp` (CoDMP.exe 0x50fe20): st (0, 0) is the corner up and left, on CoD4
+    /// (iw3mp.exe 0x496ef0) the one down and left.
+    #[test]
+    fn a_sprite_stands_the_image_upright() {
+        for (rows_up, up) in [(false, 1.0), (true, -1.0)] {
+            let mut e = still_particle();
+            e.rows_up = rows_up;
+            let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+            let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
+            assert_eq!(up_the_image(q).z.signum(), up, "rows_up {rows_up}");
+            assert!(
+                q.verts[0][0] < q.verts[1][0],
+                "the first column is on the left"
+            );
+        }
     }
 
     /// `intensity` times 0.05, `life` ms, `radius`.

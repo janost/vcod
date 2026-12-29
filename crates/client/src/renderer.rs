@@ -359,6 +359,8 @@ enum Target {
 pub struct Prewarmed {
     marks: BTreeSet<String>,
     sprites: BTreeSet<String>,
+    /// [`Renderer::set_fx_order`]'s names.
+    fx_order: Option<Vec<String>>,
 }
 
 /// What the loaded map brought and its last frame set, which goes whole
@@ -385,6 +387,7 @@ struct LevelState {
     frame_dlights: Vec<dlight::Dlight>,
     vis_counts: VisCounts,
     prewarmed: Prewarmed,
+    fx_order: Option<draw_list::FxOrder>,
 }
 
 pub struct Renderer {

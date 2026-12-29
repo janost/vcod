@@ -463,6 +463,7 @@ fn emitter(
             falloff: trail_falloff(a, e),
         });
     }
+    em.rows_up = true;
     em.cod4_phys = vcod_cod4::fx_phys::is_physics(d);
     let bbox = [d.coll_mins.into(), d.coll_maxs.into()];
     em.bbox = crate::fx::efx::trace_box(attr::USE_BBOX, bbox);

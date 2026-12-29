@@ -387,6 +387,11 @@ with `w = ent[0x7c]` (the current `size`). So:
 - the segment runs from the particle (the head) back along its travel, not centred on it;
 - its extent is exactly `length`, not `2 * length`;
 - its width is `2 * size`, as for a sprite.
+- A is the refEntity's origin, the head, and B its oldorigin (0x511332, 0x51132e). So the image's top row (t 0) lies at the head and its columns run across: `gfx/impact/sparktrail.tga` holds a spark that points up.
+
+A sprite's corners: VERIFIED (the decompilation), 0x50fe20 puts st (0, 0) at `origin + left + up`, (1, 0) at `-left + up`, (1, 1) at `-left - up` and (0, 1) at `left - up`, so the image stands upright on the view's axes, then turned by `rotation`. CoD2 is the same: VERIFIED (the decompilation, Mac), `RB_AddQuadStamp` 0xfe330 and `RB_AddLine` 0xfee96. CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0) gives the lower v to the corner down the up axis and to a tail's far end, so its images stand on their heads (VERIFIED (the instructions), 0x497318..0x497520 with the axes 0x497b80 hands it).
+
+vcod: `fx::sim::push_quads`, `Emitter::rows_up` for CoD4.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 

@@ -261,6 +261,9 @@ pub struct Emitter {
     /// [`crate::fx::sim::FxSystem::take_phys_plays`], it spawns no particle
     /// (cod4-effects.md 9.1.1).
     pub cod4_phys: bool,
+    /// CoD4's sprites have the image's bottom row up and at a tail's head
+    /// (iw3mp.exe 0x496ef0); the others' have the top row there.
+    pub rows_up: bool,
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -365,6 +368,7 @@ impl Default for Emitter {
             cod4_trail: None,
             cod4_model: None,
             cod4_phys: false,
+            rows_up: false,
         }
     }
 }
