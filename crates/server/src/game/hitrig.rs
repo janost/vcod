@@ -9,36 +9,8 @@ use vcod_common::model::{self, Bone};
 use vcod_common::skeleton::Skeleton;
 use vcod_common::xanim::{self, XAnim};
 
-/// The models a client wears: the body, then each attachment with the tag it grafts at. A head and
-/// a helmet are attachments.
-#[derive(Clone, Default, PartialEq, Eq, Debug)]
-pub struct Assembly {
-    pub body: String,
-    pub attachments: Vec<(String, Option<String>)>,
-    /// 1.5's `attach(model, tag, ignoreCollision)`, a bit per attachment
-    /// (`gentity+0x17a`): such a model hangs on the skeleton but its boxes
-    /// take no hits.
-    pub ignore_collision: u32,
-}
-
-impl Assembly {
-    /// Cache key; `name@tag` per attachment, in slot order.
-    fn key(&self) -> String {
-        let mut k = self.body.clone();
-        for (name, tag) in &self.attachments {
-            k.push(';');
-            k.push_str(name);
-            if let Some(tag) = tag {
-                k.push('@');
-                k.push_str(tag);
-            }
-        }
-        if self.ignore_collision != 0 {
-            k.push_str(&format!("#{}", self.ignore_collision));
-        }
-        k
-    }
-}
+/// The models a client wears. 1.5 keeps the ignoreCollision bits at `gentity+0x17a`.
+pub use vcod_cod2::player::Character as Assembly;
 
 /// A player's DObj across `G_UpdateClientInfo`s: the models and the ignoreCollision bits it was
 /// built with hold until a rebuild (1.5b `BG_UpdatePlayerDObj` 0x1afc9, UO 0x1f556;
@@ -87,10 +59,9 @@ impl PlayerDObj {
 
 /// A client's model name as script wrote it, minus the `xmodel/` prefix
 /// `setModel` and `attach` are given.
-pub fn model_name(raw: &str) -> String {
+pub fn model_name(raw: &str) -> &str {
     raw.trim_start_matches("xmodel/")
         .trim_start_matches("xmodel\\")
-        .to_string()
 }
 
 /// Grafted skeletons and anim clips, loaded on first use and kept while the
@@ -98,7 +69,7 @@ pub fn model_name(raw: &str) -> String {
 /// next to a frame, so nothing here is warmed up front.
 #[derive(Default)]
 pub struct HitRigs {
-    rigs: HashMap<String, Option<Rc<Skeleton>>>,
+    rigs: HashMap<Assembly, Option<Rc<Skeleton>>>,
     clips: HashMap<String, Option<std::sync::Arc<XAnim>>>,
     roots: HashMap<String, Option<String>>,
     /// Models that would not load: warned once, not read again.
@@ -114,15 +85,15 @@ impl HitRigs {
         if assembly.body.is_empty() {
             return None;
         }
-        let key = assembly.key();
-        if let Some(hit) = self.rigs.get(&key) {
+        if let Some(hit) = self.rigs.get(assembly) {
             return hit.clone();
         }
         let built = build(fs, assembly, &mut self.broken);
         if built.is_none() {
-            log::warn!("hit rig '{key}': the body model would not load, hits read no location");
+            let body = &assembly.body;
+            log::warn!("hit rig '{body}': the body model would not load, hits read no location");
         }
-        self.rigs.insert(key, built.clone());
+        self.rigs.insert(assembly.clone(), built.clone());
         built
     }
 
@@ -243,27 +214,6 @@ fn build(
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_key_separates_tags_and_slot_order() {
-        let a = Assembly {
-            body: "b".into(),
-            attachments: vec![
-                ("head".into(), None),
-                ("hat".into(), Some("tag_helmet".into())),
-            ],
-            ignore_collision: 0,
-        };
-        let mut b = a.clone();
-        b.attachments.swap(0, 1);
-        assert_ne!(a.key(), b.key());
-        let mut c = a.clone();
-        c.attachments[0].1 = Some("tag_head".into());
-        assert_ne!(a.key(), c.key());
-        let mut d = a.clone();
-        d.ignore_collision = 1;
-        assert_ne!(a.key(), d.key());
-    }
 
     /// Retail 1.5b, `client-probes/probe_ignorecoll`.
     #[test]

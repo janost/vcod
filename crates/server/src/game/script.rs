@@ -7,6 +7,7 @@ use std::sync::Arc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
 use crate::game::builtins::set::BuiltinSet;
+use crate::game::hitrig::{Assembly, model_name};
 use crate::game::host::{ClientEvent, GameHost};
 use crate::game::item::Activate;
 use crate::game::profile::{HostProfile, WeaponNumbering};
@@ -29,11 +30,11 @@ mod turret;
 pub use frame::{EntityPass, PassStop};
 pub(crate) use load::PakScripts;
 pub use load::{Carry, CompiledScripts, GametypeScripts, LevelMap};
-pub(crate) use objectives::team_of;
 pub use objectives::{
     BasBase, Bounds, CtfFlag, DomFlag, HqRadio, ReObjective, ReObjectives, SdObjectives, Sides,
     UoObjectives,
 };
+pub(crate) use objectives::team_of;
 
 /// Every gametype script includes this file, and it is where the engine's
 /// entry points into script live, `CodeCallback_StartGameType` among them.
@@ -62,16 +63,11 @@ fn render(cx: &vcod_gsc::Cx, v: Value) -> String {
 
 /// What a client entity wears, by name: `.model` and the attachments with
 /// their ignoreCollision bits. `None` without a model.
-pub(crate) fn wear(
-    host: &mut GameHost,
-    cx: &mut vcod_gsc::Cx,
-    ent: EntId,
-) -> Option<crate::game::hitrig::Assembly> {
-    use crate::game::hitrig::{Assembly, model_name};
+pub(crate) fn wear(host: &mut GameHost, cx: &mut vcod_gsc::Cx, ent: EntId) -> Option<Assembly> {
     use vcod_gsc::Host;
     let atom = cx.intern_folded("model");
     let v = host.get_field(cx, ent, atom);
-    let body = model_name(&render(cx, v));
+    let body = model_name(&render(cx, v)).to_string();
     if body.is_empty() {
         return None;
     }
@@ -81,13 +77,38 @@ pub(crate) fn wear(
         .iter()
         .map(|(m, t)| {
             let tag = cx.resolve(*t).to_string();
-            (model_name(cx.resolve(*m)), (!tag.is_empty()).then_some(tag))
+            (
+                model_name(cx.resolve(*m)).to_string(),
+                (!tag.is_empty()).then_some(tag),
+            )
         })
         .collect();
     Some(Assembly {
         body,
         attachments,
         ignore_collision: e.attach_ignore_collision,
+    })
+}
+
+/// Whether `ent` wears `a` ([`wear`]), read in place.
+fn wears(host: &mut GameHost, cx: &mut vcod_gsc::Cx, ent: EntId, a: &Assembly) -> bool {
+    use vcod_gsc::Host;
+    let atom = cx.intern_folded("model");
+    let Value::String(body) = host.get_field(cx, ent, atom) else {
+        return false;
+    };
+    let same = |(m, t): &(vcod_gsc::Atom, vcod_gsc::Atom),
+                (model, tag): &(String, Option<String>)| {
+        model_name(cx.resolve(*m)) == model && cx.resolve(*t) == tag.as_deref().unwrap_or("")
+    };
+    host.ents.get(ent).is_some_and(|e| {
+        e.attach_ignore_collision == a.ignore_collision
+            && model_name(cx.resolve(body)) == a.body
+            && e.attachments.len() == a.attachments.len()
+            && e.attachments
+                .iter()
+                .zip(&a.attachments)
+                .all(|(e, a)| same(e, a))
     })
 }
 

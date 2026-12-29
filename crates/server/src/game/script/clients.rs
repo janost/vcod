@@ -474,36 +474,11 @@ impl ScriptRuntime {
         })
     }
 
-    /// The character `slot`'s entity carries: its model and attachments,
-    /// what a CoD2 or CoD4 hit rig is built from.
-    pub fn client_character(&mut self, slot: usize) -> Option<vcod_cod2::player::Character> {
-        let strip = |s: &str| s.strip_prefix("xmodel/").unwrap_or(s).to_string();
-        let body = strip(&self.client_field(slot, "model")?);
-        if body.is_empty() {
-            return None;
-        }
-        let id = self.client_entity(slot)?;
-        let (attachments, ignore_collision) = self.with_host(|h, cx| {
-            h.ents.get(id).map_or_else(
-                || (Vec::new(), 0),
-                |e| {
-                    let list = e
-                        .attachments
-                        .iter()
-                        .map(|(m, t)| {
-                            let tag = cx.resolve(*t).to_string();
-                            (strip(cx.resolve(*m)), (!tag.is_empty()).then_some(tag))
-                        })
-                        .collect();
-                    (list, e.attach_ignore_collision)
-                },
-            )
-        });
-        Some(vcod_cod2::player::Character {
-            body,
-            attachments,
-            ignore_collision,
-        })
+    /// What `slot`'s entity wears, which a CoD2 or CoD4 hit rig is built from; `None` without a
+    /// model.
+    pub fn client_character(&mut self, slot: usize) -> Option<Assembly> {
+        let ent = self.client_entity(slot)?;
+        self.with_host(|h, cx| wear(h, cx, ent))
     }
 
     /// A client's `archivetime` in the milliseconds the engine reads, 0 for
@@ -642,11 +617,14 @@ impl ScriptRuntime {
         out
     }
 
-    /// The models a client wears, by name: what the locational trace poses.
-    pub fn client_assembly(&mut self, slot: usize) -> Option<crate::game::hitrig::Assembly> {
+    /// The models a client wears, by name, what the locational trace poses: `None` without a
+    /// model and while they are still `worn`.
+    pub fn changed_assembly(&mut self, slot: usize, worn: &Assembly) -> Option<Assembly> {
         let ent = self.client_entity(slot)?;
-        let host = &mut self.host;
-        self.vm.with_cx(|cx| wear(host, cx, ent))
+        self.with_host(|h, cx| match wears(h, cx, ent, worn) {
+            true => None,
+            false => wear(h, cx, ent),
+        })
     }
 
     /// A client entity's `.origin` as the scripts read it.
