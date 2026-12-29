@@ -5,7 +5,10 @@
 //! The pipelines add group 3, `SceneCopy::world_bind_group`, to the stage
 //! layout.
 
-use super::{DEPTH_FORMAT, Material, StageVariant, scene_pipeline, stage_variant_state};
+use super::{
+    DEPTH_FORMAT, DrawState, Material, StageVariant, depth_bias, scene_pipeline,
+    stage_variant_state,
+};
 use crate::renderer::gpu_util;
 use std::collections::HashMap;
 
@@ -46,7 +49,7 @@ fn feather_entry(v: StageVariant) -> &'static str {
     }
 }
 
-type Key = (WorldFx, StageVariant, bool, bool);
+type Key = (WorldFx, DrawState);
 
 pub(super) struct WorldFxPass {
     pipelines: HashMap<Key, wgpu::RenderPipeline>,
@@ -62,15 +65,13 @@ pub(super) struct WorldFxKeep {
 }
 
 impl WorldFxKeep {
-    /// The pipelines for `keys` (fx, variant, two-sided, polygon offset)
-    /// into the scene target `target` (format, samples), those not made yet
+    /// The pipelines for `keys` into the scene target `target` (format, samples), those not made yet
     /// built on every core.
     pub(super) fn pass(
         &mut self,
         device: &wgpu::Device,
         target: (wgpu::TextureFormat, u32),
         layouts: [&wgpu::BindGroupLayout; 4],
-        bias: wgpu::DepthBiasState,
         keys: impl IntoIterator<Item = Key>,
     ) -> WorldFxPass {
         let (shader, layout) = self.base.get_or_insert_with(|| {
@@ -97,7 +98,7 @@ impl WorldFxKeep {
             .collect();
         let (shader, layout) = (&*shader, &*layout);
         let built = super::par_build(fresh.len(), |i| {
-            make(device, shader, layout, target, bias, fresh[i])
+            make(device, shader, layout, target, fresh[i])
         });
         self.pipelines.extend(fresh.into_iter().zip(built));
         WorldFxPass {
@@ -114,13 +115,13 @@ fn make(
     shader: &wgpu::ShaderModule,
     layout: &wgpu::PipelineLayout,
     target: (wgpu::TextureFormat, u32),
-    bias: wgpu::DepthBiasState,
-    (fx, variant, two_sided, want_bias): Key,
+    (fx, state): Key,
 ) -> wgpu::RenderPipeline {
+    let variant = state.variant;
     let (_, blend, depth_write) = stage_variant_state(variant);
-    let bias = if want_bias { bias } else { Default::default() };
-    let cull = (!two_sided).then_some(wgpu::Face::Back);
-    let label = format!("world fx {fx:?} {variant:?} twosided={two_sided} bias={want_bias}");
+    let bias = state.offset.map_or_else(Default::default, depth_bias);
+    let cull = (!state.two_sided).then_some(wgpu::Face::Back);
+    let label = format!("world fx {fx:?} {state:?}");
     match fx {
         WorldFx::Feather => scene_pipeline(
             device,
@@ -150,14 +151,8 @@ fn make(
 }
 
 impl WorldFxPass {
-    pub(super) fn pipeline(
-        &self,
-        fx: WorldFx,
-        variant: StageVariant,
-        two_sided: bool,
-        bias: bool,
-    ) -> Option<&wgpu::RenderPipeline> {
-        self.pipelines.get(&(fx, variant, two_sided, bias))
+    pub(super) fn pipeline(&self, fx: WorldFx, state: DrawState) -> Option<&wgpu::RenderPipeline> {
+        self.pipelines.get(&(fx, state))
     }
 }
 

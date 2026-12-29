@@ -178,7 +178,8 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
     if sh.technique == Technique::Sky {
         return Some(sky_draw());
     }
-    let (v, two_sided, bias) = stage_draw_facts(sh, 0)?;
+    let state = stage_draw_facts(sh, 0)?;
+    let (v, two_sided) = (state.variant, state.two_sided);
     let st = &sh.stages[0];
     // a CoD4 model set off the model lighting volume, every stock map
     // carrying one (`lightgrid_census`)
@@ -188,12 +189,12 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         // water_l_sun's inputs are its own; the census compares the light
         let lit = cod2::variant_state(v).expect("a lit variant");
         return Some(Draw {
-            blend: lit.1.map(|b| pair(b.color.src_factor, b.color.dst_factor)),
+            blend: lit.0.map(|b| pair(b.color.src_factor, b.color.dst_factor)),
             premul: false,
-            depth_write: lit.2,
+            depth_write: lit.1,
             alpha_test: sh.stages[0].alpha_func.map(alpha_name),
             two_sided,
-            offset: match sh.depth_bias.filter(|_| bias) {
+            offset: match state.offset {
                 None => 0,
                 Some(PolygonOffset::Range) => 1,
                 Some(_) => 2,
@@ -212,7 +213,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
     }
     let lit = model || (sh.phong.is_some() && lightmap && cod2::variant_state(v).is_some());
     let (entry, blend, depth_write) = match cod2::lit_state(sh, v).filter(|_| lit) {
-        Some((_, blend, dw)) => ("fs_main", blend, dw),
+        Some((blend, dw)) => ("fs_main", blend, dw),
         None => stage_variant_state(v),
     };
     let lightmap_bundle = st.bundles.iter().any(|b| b.image == ImageRef::Lightmap);
@@ -222,7 +223,7 @@ fn vcod(sh: &Material, lightmap: bool) -> Option<Draw> {
         depth_write,
         alpha_test: st.alpha_func.map(alpha_name),
         two_sided,
-        offset: match sh.depth_bias.filter(|_| bias) {
+        offset: match state.offset {
             None => 0,
             Some(PolygonOffset::Range) => 1,
             Some(_) => 2,
