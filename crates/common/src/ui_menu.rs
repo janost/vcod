@@ -1070,7 +1070,6 @@ fn args_done(cur: &[String]) -> bool {
         "setcvar" => 2,
         "setitemcolor" => 6,
         "execoncvarintvalue" | "execoncvarfloatvalue" => 3,
-        "uiscript" => 1,
         _ => 1,
     };
     cur.len() > want
