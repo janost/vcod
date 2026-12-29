@@ -865,13 +865,19 @@ pub struct ViewAnimClock {
 }
 
 impl ViewAnimClock {
-    /// Returns whether this frame restarted the clip, how many ms into it
-    /// the clip now is, and the `ads_frac` trend since last frame (-1
-    /// falling, 0 unchanged, 1 rising).
-    pub fn update(&mut self, weap_anim: i32, ads_frac: f32, now_ms: f64) -> (bool, f64, i32) {
+    /// Whether this frame restarted the clip, the ms into the clip, and the `ads_frac` trend
+    /// since last frame (-1 falling, 0 unchanged, 1 rising). A new clip's first frame is `lead_ms`
+    /// into it.
+    pub fn update(
+        &mut self,
+        weap_anim: i32,
+        ads_frac: f32,
+        now_ms: f64,
+        lead_ms: f64,
+    ) -> (bool, f64, i32) {
         let restarted = self.last_weap_anim != Some(weap_anim);
         if restarted {
-            self.started_ms = now_ms;
+            self.started_ms = now_ms - lead_ms;
         }
         self.last_weap_anim = Some(weap_anim);
         let trend = if ads_frac > self.last_frac {
@@ -1516,32 +1522,36 @@ mod tests {
     #[test]
     fn toggle_edge_restarts() {
         let mut clock = ViewAnimClock::default();
-        let (restarted, ms, _) = clock.update(514, 0.0, 0.0);
+        let (restarted, ms, _) = clock.update(514, 0.0, 0.0, 0.0);
         assert!(restarted, "the first frame always starts a clip");
         assert_eq!(ms, 0.0);
 
-        let (restarted, ms, _) = clock.update(2, 0.0, 100.0);
+        let (restarted, ms, _) = clock.update(2, 0.0, 100.0, 0.0);
         assert!(restarted, "514 -> 2 is a different index");
         assert_eq!(ms, 0.0);
 
-        let (restarted, ms, _) = clock.update(514, 0.0, 150.0);
+        let (restarted, ms, _) = clock.update(514, 0.0, 150.0, 0.0);
         assert!(restarted, "2 -> 514 restarts even back at the same index");
         assert_eq!(ms, 0.0);
 
-        let (restarted, ms, _) = clock.update(514, 0.0, 175.0);
+        let (restarted, ms, _) = clock.update(514, 0.0, 175.0, 0.0);
         assert!(!restarted, "514 -> 514 holds the clip running");
         assert_eq!(ms, 25.0);
+
+        clock.update(2, 0.0, 200.0, 50.0);
+        let (_, ms, _) = clock.update(2, 0.0, 225.0, 25.0);
+        assert_eq!(ms, 75.0, "a clip led by its first frame");
     }
 
     #[test]
     fn frac_trend() {
         let mut clock = ViewAnimClock::default();
-        clock.update(0, 0.2, 0.0);
-        let (_, _, trend) = clock.update(0, 0.5, 16.0);
+        clock.update(0, 0.2, 0.0, 0.0);
+        let (_, _, trend) = clock.update(0, 0.5, 16.0, 0.0);
         assert_eq!(trend, 1, "0.2 -> 0.5 is rising");
-        let (_, _, trend) = clock.update(0, 0.3, 32.0);
+        let (_, _, trend) = clock.update(0, 0.3, 32.0, 0.0);
         assert_eq!(trend, -1, "0.5 -> 0.3 is falling");
-        let (_, _, trend) = clock.update(0, 0.3, 48.0);
+        let (_, _, trend) = clock.update(0, 0.3, 48.0, 0.0);
         assert_eq!(trend, 0, "0.3 -> 0.3 is unchanged");
     }
 

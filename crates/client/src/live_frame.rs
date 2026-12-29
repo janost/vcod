@@ -1191,6 +1191,7 @@ impl LiveCx<'_> {
         shock: play::shock::ShockFrame,
     ) -> (bool, f32, Vec3, Vec3, Vec3, Instant) {
         let Tick {
+            dt,
             time,
             local_ms,
             aspect,
@@ -1201,6 +1202,7 @@ impl LiveCx<'_> {
             p,
             client_num,
             ps_client,
+            demo,
             pm_type,
             skip_num,
             ..
@@ -1234,6 +1236,7 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
+        view.clip_lead_ms = if demo { f64::from(dt) * 1000.0 } else { 0.0 };
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_f32("cg_drawGun") as i32);
         let (mut vm_draw, fov) =
             view.frame(cg_fov, weapons, view_ps.as_ref(), local_ms, gun, world_up);

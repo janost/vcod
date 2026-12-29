@@ -316,6 +316,9 @@ impl DrawGun {
 pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
+    /// How far into its clip the frame that starts one is: the frame's length, as retail moves
+    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61). 0 but in a demo.
+    pub clip_lead_ms: f64,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
     /// A `cg_shellshock` typed since the last frame, its arguments.
@@ -602,7 +605,7 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let (_, ms_in, trend) = self.clock.update(ps.weap_anim, frac, now_ms);
+        let (_, ms_in, trend) = (self.clock).update(ps.weap_anim, frac, now_ms, self.clip_lead_ms);
         let trend = held_trend(&mut self.trend, trend, frac);
 
         let def = &w.def;
@@ -903,10 +906,13 @@ mod tests {
     #[test]
     fn not_drawing_restarts_the_clip_clock() {
         let mut view = OnlineView::default();
-        view.clock.update(10 | 512, 0.5, 0.0);
+        view.clock.update(10 | 512, 0.5, 0.0, 0.0);
         view.trend = 1;
         view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
-        assert!(view.clock.update(10 | 512, 0.5, 200.0).0, "raise restarts");
+        assert!(
+            view.clock.update(10 | 512, 0.5, 200.0, 0.0).0,
+            "raise restarts"
+        );
         assert_eq!(view.trend, 0);
     }
 
