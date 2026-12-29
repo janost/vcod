@@ -321,16 +321,14 @@ up to 2 levels from the HLSL's arithmetic.
 slots. The taps are `def c8` (1/2048, -1/8192) and `def c7.z` (1/4096) both
 ways: (-0.5, 0.25), (0.25, 0.5), (-0.25, -0.5), (0.5, -0.25) texels of the
 1024 x 2048 map. The compare is ALU work; the sampler only filters (point)
-and addresses (clamp). VERIFIED (bytecode). Its point filter and clamp are
-a reading of the technique's sampler state. INFERRED.
+and addresses (clamp). VERIFIED (bytecode). That is the path of a card with no
+depth texture; a current one filters the four compares of each tap
+(cod4-world.md 3.6.2).
 
-vcod takes the same four taps through a comparison sampler. Two roundings
-differ. A tap's texel is the sampler's `floor(uv * 1536)` and not
-`floor((at + tap) * 1024)` in f32, so a lookup on a texel edge can land a
-texel over. The sampler clamps at the atlas's 1535 and not at the sun's
-1023, which only the far partition's edge fade reaches. The spot taps keep
-their own clamp to the light's 512 tile, which keeps four lights' tiles
-apart in one column.
+vcod takes the same four taps through a linear comparison sampler. The sampler
+clamps at the atlas's 1535 and not at the sun's 1023, which only the far
+partition's edge fade reaches. The spot taps clamp half a texel inside the
+light's 512 tile, which keeps four lights' tiles apart in one column.
 
 ## 29. One lit pipeline per path, as 1.7 compiles a technique
 
