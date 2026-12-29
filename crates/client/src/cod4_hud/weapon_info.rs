@@ -467,7 +467,8 @@ impl Cod4Hud {
         let weapon = ps.word(ps_word!("weapon"));
         let low = held_ammo(l, s, snap);
         if let Some((d, (ammo, cl))) = def(weapon) {
-            if let Some((it, at)) = item("ammoStock") {
+            // the briefcases have no clip graphic, and no reserve (0x422bb4)
+            if let Some((it, at)) = item("ammoStock").filter(|_| d.ammo_counter_clip != 0) {
                 // `CG_CheckPlayerForLowAmmoSpecific`: the reserve in red.
                 let mut rgba = it.fore_color;
                 if low.is_some_and(|w| w.low_reserve()) {
@@ -734,7 +735,7 @@ mod tests {
         // Each piece's kind, text or rounds, and quads at 1280x960.
         type Seen = Vec<(&'static str, String, Vec<[[f32; 2]; 2]>)>;
         let mut seen: Seen = Vec::new();
-        let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, _| {
+        let (hud, s) = replay("play-1.7-kill-target.txt", |hud, s, _| {
             let (Some(l), Some(snap)) = (&hud.loaded, s.client().snapshots.last()) else {
                 return;
             };
@@ -774,6 +775,15 @@ mod tests {
         assert_eq!(bullets.len(), 30);
         // An online game lifts the menu by its `rectYExp`, 10 units.
         assert_eq!(bullets[0].map(|v| v[1]), [916.0, 924.0]);
+        // the bomb in hand shows no reserve
+        let Some(l) = &hud.loaded else { return };
+        let mut snap = s.client().snapshots.last().unwrap().clone();
+        let bomb = (hud.weapons.iter()).position(|w| w == "briefcase_bomb_mp");
+        snap.ps.words[ps_word!("weapon")] = bomb.unwrap() as u32 + 1;
+        snap.ps.words[ps_word!("pm_type")] = 0;
+        let drawn = hud.weapon_info(l, &s, &snap, &hud.env(&s, 0, &shell), 0);
+        let zero = |d: &OwnerDraw| matches!(d, OwnerDraw::Text { text, .. } if text == "  0");
+        assert!(!drawn.iter().any(zero), "{drawn:?}");
         // The bullets touch no other piece.
         for d in seen.iter().filter(|d| d.0 != "clip") {
             for [a0, a1] in &d.2 {

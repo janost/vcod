@@ -601,6 +601,17 @@ mod tests {
         s.add_command_for_test("v cg_objectivetext hunt");
         hud.update(&mut s, &[], 0, (1280.0, 960.0));
         assert_eq!(hud.gametype_strings(&s).2, "hunt", "v cg_objectivetext");
+        // A mirrored dvar (its value at 175) has the newer of its `v` and its `d`.
+        s.set_configstring_for_test(175, "0 1 0");
+        for (command, want) in [
+            ("v g_teamcolor_myteam \"1 0 0\"", "1 0 0"),
+            ("d 175 0 1 0", "0 1 0"),
+        ] {
+            s.add_command_for_test(command);
+            hud.update(&mut s, &[], 0, (1280.0, 960.0));
+            let got = hud.server_dvar(&s, "g_TeamColor_MyTeam");
+            assert_eq!(got.as_deref(), Some(want), "{command}");
+        }
     }
 
     /// cod4-hud.md 11 and 17.2: over the killer's view, on every frame of the killcam and never

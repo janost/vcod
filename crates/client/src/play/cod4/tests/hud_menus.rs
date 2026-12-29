@@ -136,7 +136,7 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
         ("scr_game_playerwaittime", "1"),
         ("scr_game_matchstarttime", "1"),
     ];
-    let Some((level, trailing)) =
+    let Some((level, trailing, hidden, again)) =
         live_join_on("mp_crash", crash_world(), &sets, |s, _, t0, ctl| {
             let install = vcod_cod4::testing::cod4_install().unwrap();
             let mut hud = Cod4Hud::default();
@@ -154,11 +154,21 @@ fn cod4_live_trailing_score_bars_flip_the_backdrop_in_place() {
             let level = backdrop(&hud, s, now);
             ctl.send(Ctl::Command("b 0 30 10 750".into())).unwrap();
             let now = run(s, &mut hud, t0, 300);
-            (level, backdrop(&hud, s, now))
+            let trailing = backdrop(&hud, s, now);
+            // the end of a match, then the next spawn: the dvar is in the configstrings too
+            let mut say = |c: &str| {
+                ctl.send(Ctl::Command(c.into())).unwrap();
+                let now = run(s, &mut hud, t0, 300);
+                backdrop(&hud, s, now).len()
+            };
+            let hidden = say("v ui_hud_hardcore \"1\"");
+            let again = say("v ui_hud_hardcore \"0\"");
+            (level, trailing, hidden, again)
         })
     else {
         return;
     };
+    assert_eq!((hidden, again), (0, 1));
     // Level: the menu's `rectYExp`, -10 in an online game, plus -45, 64 high, from the bottom.
     assert_eq!(level.len(), 1, "{level:?}");
     let (v, uv) = level[0];

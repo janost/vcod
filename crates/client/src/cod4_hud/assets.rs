@@ -13,6 +13,7 @@ use crate::cod4_fly::ServerPath;
 pub(super) struct Loaded {
     pub(super) fonts: Fonts,
     pub(super) images: HashMap<String, String>,
+    pub(super) additive: HashSet<String>,
     in_scene: HashSet<String>,
     pub(super) localized: std::sync::Arc<Localized>,
     pub(super) kill_icons: HashMap<String, KillIcon>,
@@ -148,6 +149,7 @@ impl HudParts {
         Some(Box::new(Loaded {
             fonts: fonts?,
             images: a.images,
+            additive: a.additive,
             in_scene: a.in_scene,
             localized: std::sync::Arc::new(localized),
             kill_icons: a.kill_icons,
