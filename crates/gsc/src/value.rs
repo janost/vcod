@@ -1,5 +1,7 @@
 //! Script values. gsc is dynamically typed; every slot holds one of these.
 
+use std::fmt::Write;
+
 use crate::atom::{Atom, Interner};
 use crate::vm::ErrorKind;
 
@@ -113,6 +115,16 @@ pub fn format_number(v: Value, interner: &Interner) -> Option<String> {
         )),
         Value::Vector(v) => Some(format!("({:.2}, {:.2}, {:.2})", v[0], v[1], v[2])),
         _ => None,
+    }
+}
+
+/// [`format_number`] onto the end of `out`, with no allocation of its own for an int or a string;
+/// `false`, and nothing written, where it is `None`.
+pub(crate) fn write_text(out: &mut String, v: Value, interner: &Interner) -> bool {
+    match v {
+        Value::Int(i) => write!(out, "{i}").is_ok(),
+        Value::String(a) | Value::Localized(a) => out.write_str(interner.resolve(a)).is_ok(),
+        _ => format_number(v, interner).is_some_and(|text| out.write_str(&text).is_ok()),
     }
 }
 

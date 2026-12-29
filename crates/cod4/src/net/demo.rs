@@ -15,7 +15,7 @@ use super::parse::{
     CS_MAPCENTER, Gamestate, MAX_CONFIGSTRINGS, SVC_BASELINE, SVC_CONFIGSTRING, SVC_EOF,
     SVC_GAMESTATE,
 };
-use super::wire::{Dialect, entity_wire, map_center};
+use super::wire::{Dialect, map_center};
 
 /// The number after `.dm_`: `CL_Record_f` and `CL_PlayDemo_f` push a
 /// literal 1 (`iw3mp.exe` 0x4689f5, 0x46919d).
@@ -197,8 +197,8 @@ pub fn gamestate_message(
         w.write_byte(SVC_BASELINE);
         delta::write_entity_index(&mut w, &mut last, n, GENTITYNUM_BITS);
         let from = EntityState::default();
-        let wire = entity_wire(&from, e, true).unwrap_or(delta::Wire::Unchanged);
-        delta::write_delta_entity(&mut w, &ctx, &from, e, &wire);
+        let wire = delta::Wire::natural(&from, e);
+        delta::write_delta(&mut w, &ctx, &from, e, &wire);
     }
     w.write_byte(SVC_EOF);
     w.write_long(gs.client_num);
