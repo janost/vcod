@@ -766,9 +766,6 @@ impl Cod4Level {
                         DEAD => p.ps.set_pm_type(DEAD_LINKED),
                         _ => {}
                     }
-                    for k in 0..3 {
-                        p.ps.setf(ps!(3 "velocity")[k], 0.0);
-                    }
                 }
                 LinkOp::Unlink => {
                     p.link_to = None;

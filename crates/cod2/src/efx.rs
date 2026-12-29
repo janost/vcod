@@ -9,7 +9,7 @@ use vcod_common::fguard;
 
 use anyhow::anyhow;
 use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
-use vcod_common::text::latin1;
+use vcod_common::text::{latin1, scan_floats};
 
 /// `FX_ParseEffect` keeps at most this many primitives (Mac 0x5d218).
 pub const MAX_PRIMITIVES: usize = 24;
@@ -597,8 +597,8 @@ impl Lexer<'_> {
     }
 
     /// The rest of the line from the next non-blank byte (a value): up to a
-    /// newline, a carriage return or a comment, trailing blanks dropped,
-    /// one pair of surrounding quotes removed. Empty at the end.
+    /// newline, a carriage return or a comment, trailing bytes below a space
+    /// dropped, one pair of surrounding quotes removed. Empty at the end.
     fn rest_of_line(&mut self) -> String {
         if !self.skip() {
             return String::new();
@@ -612,7 +612,7 @@ impl Lexer<'_> {
             self.pos += 1;
         }
         let mut end = self.pos;
-        while end > start && blank(self.s[end - 1]) {
+        while end > start && blank(self.s[end - 1]) && self.s[end - 1] != b' ' {
             end -= 1;
         }
         let mut v = &self.s[start..end];
@@ -626,69 +626,59 @@ impl Lexer<'_> {
     }
 }
 
-/// `GPGroup::Parse` (Mac 0xac080): `key {` opens a subgroup, `key [` a list of one value a line up
-/// to `]`, anything else is a pair. A list left open fails the parse, and so does a group nested
-/// past [`MAX_GROUP_DEPTH`].
-fn parse_group(lx: &mut Lexer, name: String, depth: u32) -> Result<Group, ParseError> {
+/// `GPGroup::Parse` (Mac 0xac080, CoDMP.exe 1.1 0x4a2640) into `g`: `key {` opens a subgroup,
+/// `key [` a list of one value a line up to `]`, anything else is a pair. A list left open fails
+/// the parse, and so does a group nested past [`MAX_GROUP_DEPTH`]; `g` keeps what came before.
+fn parse_group(lx: &mut Lexer, g: &mut Group, depth: u32) -> Result<(), ParseError> {
     if depth > MAX_GROUP_DEPTH {
         return err(format!(
-            "group '{name}' nested past {MAX_GROUP_DEPTH} levels"
+            "group '{}' nested past {MAX_GROUP_DEPTH} levels",
+            g.name
         ));
     }
-    let mut g = Group {
-        name,
-        ..Group::default()
-    };
     loop {
         let key = lx.word();
         if key.is_empty() || key == "}" {
-            return Ok(g);
+            return Ok(());
         }
         let v = lx.rest_of_line();
         if v == "{" {
-            let sub = parse_group(lx, key, depth + 1)?;
+            let mut sub = Group {
+                name: key,
+                ..Group::default()
+            };
+            let whole = parse_group(lx, &mut sub, depth + 1);
             g.groups.push(sub);
+            whole?;
         } else if v == "[" {
             let mut items = Vec::new();
-            loop {
-                let item = lx.rest_of_line();
-                if item.is_empty() {
-                    return err(format!("list '{key}' not closed"));
-                }
-                if item == "]" {
-                    break;
-                }
+            let mut item = lx.rest_of_line();
+            while !item.is_empty() && item != "]" {
                 items.push(item);
+                item = lx.rest_of_line();
             }
-            g.pairs.push((key, Value::List(items)));
+            g.pairs.push((key.clone(), Value::List(items)));
+            if item.is_empty() {
+                return err(format!("list '{key}' not closed"));
+            }
         } else {
             g.pairs.push((key, Value::Text(v)));
         }
     }
 }
 
-/// The file as `GenericParser2` reads it, its top level a group.
-pub fn parse_tree(text: &[u8]) -> Result<Group, ParseError> {
+/// The file as `GenericParser2` reads it, its top level a group, and whether it was read whole:
+/// CoD2 refuses one that was not, CoD1 plays what it has.
+pub fn parse_tree(text: &[u8]) -> (Group, Result<(), ParseError>) {
     let mut lx = Lexer { s: text, pos: 0 };
-    parse_group(&mut lx, "Top Level".into(), 0)
+    let mut top = Group::default();
+    let whole = parse_group(&mut lx, &mut top, 0);
+    (top, whole)
 }
 
 /// How deep groups may nest. A stock effect nests a primitive's channel
 /// under the top level; the cap keeps a hostile file off the native stack.
 const MAX_GROUP_DEPTH: u32 = 16;
-
-/// `sscanf("%f %f ...")`: the leading numbers, stopping at the first word
-/// that is not one.
-fn floats(s: &str) -> Vec<f32> {
-    let mut out = Vec::new();
-    for w in s.split_ascii_whitespace() {
-        match vcod_common::text::float_prefix(w) {
-            Some(v) => out.push(v),
-            None => break,
-        }
-    }
-    out
-}
 
 /// `atoi`.
 fn int(s: &str) -> i32 {
@@ -703,8 +693,8 @@ fn int(s: &str) -> i32 {
 }
 
 /// One or two numbers: `(a, b)` with a lone `a` doubled.
-fn range(s: &str) -> Option<Range> {
-    match floats(s).as_slice() {
+pub fn range(s: &str) -> Option<Range> {
+    match scan_floats(s).as_slice() {
         [] => None,
         [a] => Some((*a, *a)),
         [a, b, ..] => Some((*a, *b)),
@@ -712,8 +702,8 @@ fn range(s: &str) -> Option<Range> {
 }
 
 /// Three or six numbers: per axis `(min, max)`; four or five fail.
-fn range3(s: &str) -> Option<[Range; 3]> {
-    let v = floats(s);
+pub fn range3(s: &str) -> Option<[Range; 3]> {
+    let v = scan_floats(s);
     match v.len() {
         3 => Some([0, 1, 2].map(|i| (v[i], v[i]))),
         n if n >= 6 => Some([0, 1, 2].map(|i| (v[i], v[i + 3]))),
@@ -801,7 +791,7 @@ fn parse_channel(
                 let per = if colour { 4 } else { 2 };
                 let mut keys = Vec::new();
                 for row in items {
-                    let mut f = floats(row);
+                    let mut f = scan_floats(row);
                     f.resize(per, 0.0);
                     f.truncate(per);
                     keys.extend(f);
@@ -1062,7 +1052,7 @@ fn parse_primitive(kind: Kind, index: usize, g: &Group) -> Result<Primitive, Str
             }
             "playfx" => p.play_fx = list(v),
             "life" => p.life = range(text).ok_or_else(|| bad(key))?,
-            "cullrange" => p.spawn_range.1 = floats(text).first().copied().unwrap_or(0.0),
+            "cullrange" => p.spawn_range.1 = scan_floats(text).first().copied().unwrap_or(0.0),
             "spawnrange" => {
                 let r = range(text).ok_or_else(|| bad(key))?;
                 if r.1 < r.0 {
@@ -1080,7 +1070,7 @@ fn parse_primitive(kind: Kind, index: usize, g: &Group) -> Result<Primitive, Str
                 p.flags |= attr::USE_PHYSICS;
             }
             "min" | "max" => {
-                let v = floats(text);
+                let v = scan_floats(text);
                 if v.len() < 3 || v.len() == 4 || v.len() == 5 {
                     return Err(bad(key));
                 }
@@ -1132,7 +1122,7 @@ fn parse_primitive(kind: Kind, index: usize, g: &Group) -> Result<Primitive, Str
                 p.sequence_play_rate_mode = m as u32;
             }
             "sequencefixedfpsvalue" => {
-                p.sequence_fixed_fps = floats(text).first().copied().unwrap_or(0.0);
+                p.sequence_fixed_fps = scan_floats(text).first().copied().unwrap_or(0.0);
                 if p.sequence_fixed_fps < 0.0 {
                     return Err(bad(key));
                 }
@@ -1151,7 +1141,7 @@ fn parse_primitive(kind: Kind, index: usize, g: &Group) -> Result<Primitive, Str
                 }
             }
             "spawnfrustumcullradius" => {
-                let r = floats(text).first().copied().unwrap_or(0.0);
+                let r = scan_floats(text).first().copied().unwrap_or(0.0);
                 if r < 0.0 {
                     return Err(bad(key));
                 }
@@ -1220,7 +1210,8 @@ fn channel_at(i: usize) -> Channel {
 /// names becomes a primitive, others are skipped. One that fails, or a
 /// Particle, Tail or OrientedParticle with no material, fails the file.
 pub fn parse(text: &[u8]) -> Result<Effect, ParseError> {
-    let tree = parse_tree(text)?;
+    let (tree, whole) = parse_tree(text);
+    whole?;
     let mut primitives = Vec::new();
     for (index, g) in tree.groups.iter().enumerate() {
         let Some(kind) = Kind::from_name(&g.name) else {
@@ -1282,10 +1273,10 @@ pub(crate) mod tests {
     #[test]
     fn a_group_nested_past_the_cap_is_refused() {
         let text = "a {\n".repeat(10_000);
-        let e = parse_tree(text.as_bytes()).unwrap_err();
+        let e = parse_tree(text.as_bytes()).1.unwrap_err();
         assert!(e.0.contains("nested past"), "{e}");
         let ok = format!("{}{}", "a {\n".repeat(16), "}\n".repeat(16));
-        assert!(parse_tree(ok.as_bytes()).is_ok());
+        assert!(parse_tree(ok.as_bytes()).1.is_ok());
     }
 
     /// Three keys: 0 -> 10 over the first quarter, then down to 2.

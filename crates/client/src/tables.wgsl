@@ -112,7 +112,8 @@ struct InstanceRaw {
     light_set: u32,
     // seconds this instance's material clock runs ahead of the frame's
     time_offset: f32,
-    _pad: u32,
+    // the entity's shaderRGBA is white, not zero
+    white: u32,
 };
 
 // A handle (renderer::image_buckets::Handle) holds a layer in its low 16 bits, a bucket in

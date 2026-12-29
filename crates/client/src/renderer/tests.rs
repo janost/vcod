@@ -295,6 +295,10 @@ fn fx_stage_rgba_follows_the_stage_gens() {
         rgba("{ map a.tga blendfunc blend rgbGen exactVertex }"),
         [0.8, 0.6, 0.4, 0.5]
     );
+    assert_eq!(
+        rgba("{ map a.tga blendfunc blend rgbGen oneMinusEntity }"),
+        [1.0 - v[0], 1.0 - v[1], 1.0 - v[2], 1.0]
+    );
     // UO's impact/bullet_sand_a: the sprite's fade never reaches it
     assert_eq!(
         rgba("{ map a.dds blendfunc blend rgbgen identity }"),

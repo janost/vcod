@@ -8,9 +8,7 @@
 use std::collections::BTreeMap;
 use vcod_cod4::source::Cod4Source;
 use vcod_cod4::testing::cod4_install;
-use vcod_cod4::walk::walk;
 use vcod_cod4::weapon_file::{self, FIELDS, TextWeapon};
-use vcod_cod4::zone::Zone;
 use vcod_common::asset_source::AssetSource;
 
 /// A weapon's effects by slot, hide tags and notetrack sounds.
@@ -25,9 +23,7 @@ fn stock_weapon_files_read_as_the_zone_compiled_them() {
     let Some(install) = cod4_install() else {
         return;
     };
-    let path = install.zone("english", "common_mp");
-    let zone = walk(Zone::open_path(&path).unwrap(), Default::default()).unwrap();
-    let a = &zone.assets;
+    let a = vcod_cod4::testing::zone("common_mp").unwrap();
     let source = Cod4Source::open(&install).unwrap();
     // Numeric fields: everything the table writes but pointers.
     let numeric: Vec<(&str, usize, u8)> = FIELDS
@@ -150,7 +146,7 @@ fn stock_weapon_files_read_as_the_zone_compiled_them() {
                 misses.entry((*k).into()).or_default().push(w.name.clone());
             }
         }
-        let z = TextWeapon::of_zone(a, w);
+        let z = TextWeapon::of_zone(&a, w);
         let folded = |t: &TextWeapon| {
             let names = t.effects.iter();
             let names = names.map(|(&k, v)| (k, v.to_ascii_lowercase()));

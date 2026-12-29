@@ -2115,6 +2115,7 @@ fn draw_entity(
                 light_origin,
                 shader_time: Some(v.pose.shader_time),
                 lod_scale: 0.0,
+                white: false,
             });
             vehicle_worlds.insert(num, v.worlds.clone());
             drawn.insert(
@@ -2164,6 +2165,7 @@ fn draw_plain(
         light_origin: e.light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
 }
 
@@ -2471,6 +2473,7 @@ fn draw_player(
             light_origin,
             shader_time: None,
             lod_scale: 0.0,
+            white: true,
         });
     }
 }
@@ -2821,6 +2824,7 @@ fn draw_turret(
         light_origin,
         shader_time: None,
         lod_scale: 0.0,
+        white: false,
     });
     if let Some(st) = turret_anims.get_mut(&num) {
         st.worlds = worlds;

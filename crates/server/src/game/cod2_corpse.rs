@@ -10,7 +10,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
-use super::corpse::{CLIPMASK, CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS};
+use super::corpse::{CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
 pub use super::corpse::{MAX_VELOCITY, Moved};
 
 /// CoD2's clone falls with `TR_GRAVITY` and rests with `TR_INTERPOLATE`
@@ -42,32 +42,23 @@ pub fn launch(
     );
 }
 
-/// `allsolid` reads the clone stuck, `startsolid` rests it where it is, the fall ends at the
-/// trace's own end point and a drag at the lerp. The fields' names are read off the trace layout.
 impl CorpseWorld for CollisionWorld {
+    /// 0x815a534, read at 0x8107c71.
+    const UNSTICK_RAISE: f32 = 64.0;
+
     fn kinds(&self, _: i32) -> Kinds {
         KINDS
     }
 
-    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, fall: bool) -> super::corpse::Sweep {
-        let tr = self.move_trace(from, to, MINS, maxs, CLIPMASK);
-        super::corpse::Sweep {
-            fraction: if tr.allsolid { 0.0 } else { tr.fraction },
-            end: if fall {
-                tr.endpos
-            } else {
-                super::corpse::lerp(from, to, tr.fraction)
-            },
+    fn sweep(&self, from: Vec3, to: Vec3, maxs: Vec3, mask: u32) -> Sweep {
+        let tr = self.move_trace(from, to, MINS, maxs, mask);
+        Sweep {
+            fraction: tr.fraction,
             normal: tr.normal,
-            embedded: tr.startsolid,
-            ground: self.entity_num(&tr) as i32,
+            startsolid: tr.startsolid,
+            allsolid: tr.allsolid,
+            entity: self.entity_num(&tr) as i32,
         }
-    }
-
-    /// `SV_TracePassed` (lnxded 0x810a57e).
-    fn clear(&self, from: Vec3, to: Vec3, maxs: Vec3) -> bool {
-        let tr = self.move_trace(from, to, MINS, maxs, CLIPMASK);
-        tr.fraction >= 1.0 && !tr.startsolid
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
@@ -113,6 +104,7 @@ impl super::cod2::Cod2Level {
             };
             let Some(c) = body.moving else { continue };
             let legs = body.state.get(p, EsField::LegsAnim);
+            let owner = body.state.get(p, EsField::ClientNum) as usize;
             let clip = |wire: i32, combat: &mut super::cod2_combat::Combat| {
                 fs.as_ref().and_then(|fs| combat.anim_clip(&**fs, wire))
             };
@@ -136,13 +128,15 @@ impl super::cod2::Cod2Level {
                 freed.push(n);
                 continue;
             }
-            // The lerp frame's setter: a new legs anim restarts at 0.
+            // The lerp frame's setter: a new legs anim restarts at 0. The clone of a man whose own
+            // end frame has started his death anim took it over at its end (`BG_RunLerpFrameRate`).
             if let Some(c) = &mut body.moving
                 && c.anim.is_none_or(|a| a.wire != legs)
             {
+                let ended = c.anim.is_none() && self.combat.plays_death(owner, legs);
                 c.anim = Some(CorpseAnim {
                     wire: legs,
-                    time: 0.0,
+                    time: if ended { 1.0 } else { 0.0 },
                 });
             }
         }

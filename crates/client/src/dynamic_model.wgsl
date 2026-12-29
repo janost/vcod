@@ -76,6 +76,8 @@ const F_AUTOSPRITE2: u32 = 2097152u;
 // renderer::DEFORM_COD2_FLAG in `deform_kinds.w`, which deform.wgsl never
 // reads: a CoD2 `lprobe_flag*` stage (cod2_model.wgsl's `cod2_flap`)
 const COD2_FLAG: u32 = 1u;
+// renderer::DEFORM_ENTITY_RGB in `deform_kinds.w`
+const ENTITY_RGB: u32 = 4u;
 
 // @end light_model
 // GL_LIGHTING's vertex colour, clamped to 1: white material, no specular. Indexed in the
@@ -261,6 +263,11 @@ fn vs_main(
         if (camera.time_pad.w != 0.0) {
             flags &= ~F_COD2_SPEC;
         }
+    }
+    // `rgbGen entity` and its complement: the tint is a zero entity's
+    if (stage.deform_kinds.w == ENTITY_RGB && instances[inst].white != 0u) {
+        out.light = vec3(1.0) - stage.tint.rgb;
+        flags |= F_LIT;
     }
     out.light_set = light_set;
     out.ent = vec3<u32>(cur_stage, ent_records[rec].image, flags);
