@@ -3042,6 +3042,7 @@ mod tests {
             let now = f64::from(ms) / 1000.0;
             e.entity_fx(&mut fx, &fs, &[looped, spot], &cs, (ms, now), Vec3::ZERO);
         }
+        assert!(e.loopers() <= 2);
     }
 
     /// cod4-effects.md 11: 36 effects start settled.
