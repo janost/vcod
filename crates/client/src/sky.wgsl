@@ -37,7 +37,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(t.rgb * camera.time_pad.y, t.a);
 }
 
-// The sunfile sprite: vertices arrive already in world space (rebuilt per
+// The sun's disc: vertices arrive already in world space (rebuilt per
 // frame on the CPU around the view origin).
 @vertex
 fn vs_sun(in: VsIn) -> VsOut {
@@ -52,6 +52,6 @@ fn fs_sun(in: VsOut) -> @location(0) vec4<f32> {
     // every stock sprite stage is `map clamp`; a `nomipmaps` one samples
     // GL_LINEAR
     let c = sample_image(t_side, in.uv, F_CLAMP);
-    // additive glow, `rgbGen identityLighting` (sun.shader)
-    return vec4<f32>(c.rgb * c.a * camera.time_pad.y, 1.0);
+    // `rgbGen identityLighting` (sun.shader)
+    return vec4<f32>(c.rgb * camera.time_pad.y, c.a);
 }

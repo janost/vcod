@@ -83,7 +83,7 @@ The CoD1 view weapon: `cod11-combat.md` (its offsets), `xanim-v14-format.md` (th
 | [cod2-fonts-menus.md](cod2-fonts-menus.md) | Fonts, menu keywords and script commands, `rect` alignment, hudelem placement, the front end |
 | [cod2-sound.md](cod2-sound.md) | Alias csvs, `volumemodgroups.def`, `.vfcurve` falloff, sound events, whizby, loop sounds |
 | [cod2-efx.md](cod2-efx.md) | `.efx` grammar against CoD1, curves, spawn and motion, atlases, clouds, camera shake, the spectator's effects |
-| [cod2-materials.md](cod2-materials.md) | Binary materials, techsets, techniques, statemaps, sampler and state bits, surface flags; what each family computes (9): light grid probe, depth feather, shadow cookies, glow, water, menu blur, particle clouds |
+| [cod2-materials.md](cod2-materials.md) | Binary materials, techsets, techniques, statemaps, sampler and state bits, surface flags; what each family computes (9): light grid probe, depth feather, shadow cookies, glow, water, menu blur, particle clouds, the sun |
 | [cod2-d3dbsp-format.md](cod2-d3dbsp-format.md) | `.d3dbsp` (IBSP 4) lumps, the collision model, the trace A/B (`trace_ab.rs`), lightmaps, light grid |
 | [cod2-xmodel-v20-format.md](cod2-xmodel-v20-format.md) | xmodel / xmodelparts / xmodelsurfs v20 against v14: hit boxes, weights, materials |
 | [cod2-iwi-iwd.md](cod2-iwi-iwd.md) | `.iwd` search path, `.iwi` images and the wavelet decoder |

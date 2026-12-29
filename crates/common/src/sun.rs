@@ -50,6 +50,9 @@ pub struct SunFade {
     pub fade_out: f32,
 }
 
+/// The view angles that look into CoD2's sun, degrees.
+const FX_POSITION: &str = "r_sun_fx_position";
+
 impl SunFile {
     /// The cvars a `.sun` file must set, in retail's table order (0x5713c8).
     pub(crate) const KEYS: [&'static str; 20] = [
@@ -79,9 +82,24 @@ impl SunFile {
     /// loader (CoDMP.exe 0x438eb0) then prints the missing ones and fails,
     /// and 0x4e7f30 skips the refill that would draw a sun.
     pub fn parse(text: &str, file: &str) -> Option<SunFile> {
-        let v = crate::text::parse_named(text, file, &Self::KEYS)
+        Self::values(text, file, &Self::KEYS).map(|v| Self::of(&v))
+    }
+
+    /// CoD2's file, which sets [`FX_POSITION`] too: the direction to its sun.
+    pub fn parse_cod2(text: &str, file: &str) -> Option<(SunFile, Vec3)> {
+        let v = Self::values(text, file, &[&Self::KEYS[..], &[FX_POSITION]].concat())?;
+        let angles = bsp::parse_vec3(&v[Self::KEYS.len()]).unwrap_or_default();
+        let [forward, ..] = crate::x87::angle_vectors(Vec3::from(angles));
+        Some((Self::of(&v), forward))
+    }
+
+    fn values(text: &str, file: &str, keys: &[&'static str]) -> Option<Vec<String>> {
+        crate::text::parse_named(text, file, keys)
             .inspect_err(|m| log::warn!("sunfile: cvars not specified: {}", m.join(" ")))
-            .ok()?;
+            .ok()
+    }
+
+    fn of(v: &[String]) -> SunFile {
         let shader = |i: usize| (!v[i].is_empty() && v[i] != "0").then(|| v[i].clone());
         let num = |i: usize| crate::text::cvar_float(&v[i]);
         let fade = |i: usize| SunFade {
@@ -91,7 +109,7 @@ impl SunFile {
             fade_in: num(i + 3),
             fade_out: num(i + 4),
         };
-        Some(SunFile {
+        SunFile {
             sprite: shader(0),
             sprite_size: num(1),
             flare: shader(2),
@@ -104,7 +122,7 @@ impl SunFile {
             flare_fade_out: num(9),
             blind: fade(10),
             glare: fade(15),
-        })
+        }
     }
 }
 
@@ -198,6 +216,23 @@ pub fn load(fs: &dyn AssetSource, sky: &Material, bsp: &MapWorld) -> Option<MapS
         file,
         light_dir,
         dir: Vec3::from(bsp::sun_direction(&bsp.entities)),
+    })
+}
+
+/// CoD2's sun, `sun/<map>.sun` whatever the sky, with one direction for all
+/// of it (cod2-materials.md 9.16).
+pub fn load_cod2(fs: &dyn AssetSource, bsp: &MapWorld) -> Option<MapSun> {
+    let map = std::path::Path::new(&bsp.name).file_stem()?.to_str()?;
+    let path = format!("sun/{map}.sun");
+    let Some(bytes) = fs.read(&path) else {
+        log::warn!("couldn't load sun file '{path}'");
+        return None;
+    };
+    let (file, dir) = SunFile::parse_cod2(&crate::text::latin1(&bytes), &path)?;
+    Some(MapSun {
+        file,
+        light_dir: dir,
+        dir,
     })
 }
 
@@ -317,5 +352,12 @@ mod tests {
         // 0x438eb0 fails a file that leaves any cvar out, so no sun draws
         let partial = moon.replace("r_sunglare_fadeout \"3\"\n", "");
         assert_eq!(SunFile::parse(&partial, "x"), None);
+        // CoD2 needs the sun's place too, the angles of a view into it
+        assert_eq!(SunFile::parse_cod2(moon, "x"), None);
+        let placed = format!("{moon}r_sun_fx_position \"-30 90 0\"\n");
+        let (file, dir) = SunFile::parse_cod2(&placed, "x").expect("a full CoD2 file loads");
+        assert_eq!(Some(file), SunFile::parse(moon, "x"));
+        let up_left = Vec3::new(0.0, 0.75f32.sqrt(), 0.5);
+        assert!(dir.abs_diff_eq(up_left, 1e-6), "{dir}");
     }
 }

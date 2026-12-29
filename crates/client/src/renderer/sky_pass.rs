@@ -42,21 +42,23 @@ pub(super) struct SkyRender {
     pub(super) name: String,
     pub(super) farbox: Option<SkyBox>,
     pub(super) dome: Option<DomeLayer>,
-    /// `sunfile` glow sprite; needs a resolvable `.sun` sprite image and a
-    /// lump-30 sun light.
+    /// The `.sun` file's disc; needs a resolvable sprite image and, on
+    /// CoD1, a lump-30 sun light.
     pub(super) sun: Option<SunSprite>,
     /// The `.sun` file's flare and screen washes (`sun_flare.rs`).
     pub(super) flare: Option<SunFlareGpu>,
 }
 
-/// The `sunfile` disc: an additive billboard along `bsp::sun_direction`
-/// at farbox distance, rebuilt per frame around the view origin.
+/// The `.sun` file's disc: a billboard toward the sun at farbox distance,
+/// rebuilt per frame around the view origin.
 pub(super) struct SunSprite {
     pub(super) pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
     pub(super) bind_group: wgpu::BindGroup,
     pub(super) dir: glam::Vec3,
     pub(super) half_extent: f32,
+    /// The image's rows run up the screen (cod2-materials.md 9.16).
+    pub(super) rows_up: bool,
 }
 
 /// Builds the farbox for the block's env name. Missing non-rt sides draw
@@ -208,6 +210,8 @@ pub(super) fn build_sun_sprite(
     bundle_views: &mut BundleViews,
     rule: ImageRule,
     sprite: &str,
+    (src, dst): (BlendFactor, BlendFactor),
+    writes: wgpu::ColorWrites,
     dir: glam::Vec3,
     size: f32,
 ) -> Option<SunSprite> {
@@ -235,8 +239,14 @@ pub(super) fn build_sun_sprite(
         bind_group_layouts: &[Some(camera_layout), Some(&tex_layout)],
         immediate_size: 0,
     });
-    // Additive as `blendFunc GL_ONE GL_ONE`, the texture's alpha folded into
-    // rgb by fs_sun; depth-always, so the disc draws behind everything.
+    // Depth-always, so the disc draws behind everything. The alpha it adds, by
+    // CoD2's gi_nofog.sm, takes it out of the sky for the glow.
+    let component = |src_factor, dst_factor| wgpu::BlendComponent {
+        src_factor,
+        dst_factor,
+        operation: wgpu::BlendOperation::Add,
+    };
+    let factor = |f| crate::entity_material::wgpu_blend_factor(&f);
     let pipeline = device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
         label: Some("sun sprite pipeline"),
         layout: Some(&layout),
@@ -257,14 +267,10 @@ pub(super) fn build_sun_sprite(
             targets: &[Some(wgpu::ColorTargetState {
                 format,
                 blend: Some(wgpu::BlendState {
-                    color: wgpu::BlendComponent {
-                        src_factor: wgpu::BlendFactor::One,
-                        dst_factor: wgpu::BlendFactor::One,
-                        operation: wgpu::BlendOperation::Add,
-                    },
-                    alpha: wgpu::BlendComponent::REPLACE,
+                    color: component(factor(src), factor(dst)),
+                    alpha: component(wgpu::BlendFactor::OneMinusDstAlpha, wgpu::BlendFactor::One),
                 }),
-                write_mask: wgpu::ColorWrites::ALL,
+                write_mask: writes,
             })],
         }),
         primitive: wgpu::PrimitiveState {
@@ -305,6 +311,7 @@ pub(super) fn build_sun_sprite(
         bind_group,
         dir,
         half_extent,
+        rows_up: fs.game() == vcod_common::game::Game::Cod2,
     })
 }
 

@@ -117,6 +117,9 @@ rects placed by their screen alignment
 - mp_harbor's water runs retail's wave simulation: a Phillips spectrum
   through an FFT into a height map each frame, under its cube reflection,
   the sun's highlight and the fog (9.12).
+- The sun of a `sun/<map>.sun` file: its disc (a moon on mp_decoy), the
+  flare, and the screen that darkens and washes out in a look at it. A wall
+  in front of the sun fades them out; `r_drawSun 0` hides the sun (9.16).
 - Snow on mp_downtown, mp_harbor, mp_leningrad and mp_railyard falls as
   retail's particle clouds, a thousand flakes a cloud, stopping at roofs
   (9.14).
@@ -424,6 +427,7 @@ a GPU, and sound and voice chat have not been compared by ear.
 - `vc_widescreen 1` (default): Hor+ past 4:3, as on CoD1. `cg_fov` is a
   4:3 view's width and a wider window sees more at the sides; `0` keeps
   retail's fixed horizontal fov.
+- `vc_sunShafts` draws on the maps with a sun, as on CoD1.
 - `r_vc_depthprepass` (default 1 on CoD2): a depth-only pass before the
   lit world, same pixels, faster on most GPUs.
 
