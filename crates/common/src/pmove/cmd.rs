@@ -261,7 +261,7 @@ pub fn spectator_step(
     view
 }
 
-/// One `PmoveSingle` of a dead body: [`super::dead_linked_move`] when `ps.linked`, else
+/// One `PmoveSingle` of a dead body: [`super::frame::dead_linked_move`] when `ps.linked`, else
 /// [`super::dead_move`], after `frame::head` (UO 0x3d530; cod11-player-clip.md 1.1). `PM_Weapon`
 /// drops the weapon behind its `PMF_RESPAWNED` return (0x390ee..0x390fe).
 pub fn dead_step(
@@ -279,7 +279,7 @@ pub fn dead_step(
     super::frame::head(ps, &input, weapons, dt);
     ps.linked = linked;
     if ps.linked {
-        super::dead_linked_move(ps, world, dt);
+        super::frame::dead_linked_move(ps, world, dt);
     } else {
         for e in super::dead_move(ps, world, dt) {
             ring.add(e.event, e.parm);

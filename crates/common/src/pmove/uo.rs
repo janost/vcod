@@ -145,7 +145,7 @@ pub(super) fn ads_flag(
 
 /// UO's mount surfaces: `textures/common/hmgstanding` (0x4000) and
 /// `hmgcrouching` (0x400000), the mask the deploy probes with.
-pub const CONTENTS_HMG_CROUCH: u32 = 0x40_0000;
+const CONTENTS_HMG_CROUCH: u32 = 0x40_0000;
 pub const CONTENTS_HMG: u32 = 0x4000 | CONTENTS_HMG_CROUCH;
 
 /// UO's `PM_UpdatePlayerSprintingFlag` (0x2c74a), per cmd (coduo-movement.md, 2). A start needs

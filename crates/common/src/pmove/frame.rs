@@ -442,7 +442,7 @@ fn dead_eye(ps: &mut PlayerState, dt: f32) {
 /// `pm_type` 7, the arm a linked live player takes (1.1 0x34220, 1.5 0x286f1, UO 0x2de0a): no
 /// ground trace, no move, `groundEntityNum` 1023, the velocity neither changed nor snapped.
 /// `cmd::dead_step` drops the weapon (cod11-player-clip.md 1.1).
-pub fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
+pub(super) fn dead_linked_move(ps: &mut PlayerState, world: &MoveWorld, dt: f32) {
     let dt = dt.min(MAX_FRAME_MS / 1000.0);
     ps.move_start = ps.origin;
     ps.ads_active = false;

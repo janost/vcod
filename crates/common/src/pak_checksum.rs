@@ -163,7 +163,7 @@ fn sums_match(tail: &[&str], loaded: &[i32], feed: i32) -> bool {
 }
 
 /// `Com_BlockChecksum`: the MD4 digest's four little-endian words XORed.
-pub fn block_checksum(data: &[u8]) -> i32 {
+fn block_checksum(data: &[u8]) -> i32 {
     let [a, b, c, d] = md4(data);
     (a ^ b ^ c ^ d) as i32
 }

@@ -608,7 +608,7 @@ impl PlayerState {
 
     /// What `PM_UpdateAimDownSightFlag` takes for ground: 1.1's `pml.groundPlane` (0x37230), a
     /// steep face too, 1.5's and UO's `pml.almostGroundPlane` (1.5 0x2cf6c, UO 0x32c0b).
-    pub fn sight_ground(&self) -> bool {
+    pub(super) fn sight_ground(&self) -> bool {
         self.on_ground
             || if self.rules.v15() {
                 self.near_ground

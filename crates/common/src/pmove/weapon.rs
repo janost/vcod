@@ -230,7 +230,7 @@ fn advance_ads(ps: &mut PlayerState, def: &WeaponDef, dt_ms: i32) {
 /// UO's `PM_UpdateAimDownSightLerp` (game 0x3349e, cgame 0x30011f50) in a seat that fires no weapon
 /// of its own: the button alone wants the sight, and the driver's snaps to it where the others ramp
 /// (coduo-vehicles.md 3).
-pub fn seat_ads_lerp(
+pub(super) fn seat_ads_lerp(
     ps: &mut PlayerState,
     seat: super::VehicleSeat,
     def: Option<&WeaponDef>,
@@ -625,7 +625,7 @@ fn deploy_driver(ps: &mut PlayerState, def: &WeaponDef, events: &mut Vec<PmEvent
 }
 
 /// UO's `PM_InteruptWeaponWithSprintMove` (0x33a44), on the cmd after a sprinting one.
-pub fn interrupt_with_sprint(ps: &mut PlayerState) {
+pub(super) fn interrupt_with_sprint(ps: &mut PlayerState) {
     if matches!(ps.weaponstate, WEAPON_DEPLOY | WEAPON_BREAKDOWN) {
         ps.weapon_time_ms = 0;
         ps.weapon_delay_ms = 0;

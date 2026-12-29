@@ -18,21 +18,21 @@ use crate::x87;
 use glam::Vec3;
 
 /// `bg_prone_yawcap`'s default.
-pub const PRONE_YAWCAP: f32 = 85.0;
+pub(super) const PRONE_YAWCAP: f32 = 85.0;
 /// The body starts turning once the view is this close to the cap.
 const PRONE_SOFT_MARGIN: f32 = 5.0;
 /// United Offensive's `bg_lmg_yawcap` default, the cap round an LMG's
 /// `proneDirection` (coduo-movement.md 7).
-pub const LMG_YAWCAP: f32 = 55.0;
+pub(super) const LMG_YAWCAP: f32 = 55.0;
 
-pub const PRONE_SWING_DEG_PER_SEC: f32 = 55.0;
+pub(super) const PRONE_SWING_DEG_PER_SEC: f32 = 55.0;
 /// How far the prone view may pitch off `proneTorsoPitch`, rodata 0x70c94
 /// and 0x70c98 (`PM_UpdateViewAngles`).
-pub const PRONE_PITCHCAP: f32 = 45.0;
+pub(super) const PRONE_PITCHCAP: f32 = 45.0;
 /// The rate `proneDirectionPitch` and `proneTorsoPitch` ease toward the
 /// ground's pitch, rodata 0x70ca4 (`PM_UpdatePronePitch`).
-pub const PRONE_PITCH_DEG_PER_SEC: f32 = 70.0;
-pub const PRONE_BODY_LENGTH: f32 = 54.0;
+const PRONE_PITCH_DEG_PER_SEC: f32 = 70.0;
+const PRONE_BODY_LENGTH: f32 = 54.0;
 const PRONE_BODY_HALF_BOX: f32 = 6.0;
 
 /// The chest's height off the origin and the pitches of the torso and the legs along the ground:
@@ -72,7 +72,7 @@ impl ProneQuery {
 }
 
 /// [`ProneQuery::length`] for every caller but the 1.5 swing.
-pub const PRONE_CHECK_LENGTH: f32 = PRONE_BODY_LENGTH + PRONE_BODY_HALF_BOX;
+pub(super) const PRONE_CHECK_LENGTH: f32 = PRONE_BODY_LENGTH + PRONE_BODY_HALF_BOX;
 
 /// `BG_CheckProneValid` (0x2d428, 1.5 0x1cf58; cod11-mantle.md, "The ground samples",
 /// cod15-movement.md 4), `None` a refusal. Without `ground` a fit is a flat body; 1.5 still samples

@@ -15,7 +15,7 @@ use super::{
     KNOCKBACK_ACCEL_SCALE, KNOCKBACK_FRICTION_SCALE, OVERCLIP, PM_ACCELERATE, PM_AIRACCELERATE,
     PM_DUCKED_ACCELERATE, PM_FRICTION, PM_PRONE_ACCELERATE, PM_SPECTATOR_FRICTION, PM_STOPSPEED,
     PMF_TIME_DAMAGE, PMF_TIME_KNOCKBACK, SCALE_BACK, SCALE_LEAN, SCALE_SHELLSHOCK, SCALE_STRAFE,
-    SCALE_WALK, WADE_SCALE, WALK_ACCEL_FLOOR, aim, weapon,
+    SCALE_WALK, WADE_SCALE, aim, weapon,
 };
 use crate::movetrace::MoveWorld;
 use crate::weapon::WeaponDef;
@@ -571,7 +571,7 @@ pub(super) fn walk_move(
     } else {
         let add = wishspeed - x87::dot(ps.velocity, dir);
         if add > 0.0 {
-            let rate = wishspeed.max(f64::from(WALK_ACCEL_FLOOR));
+            let rate = wishspeed.max(f64::from(PM_STOPSPEED));
             let speed = (accel * f64::from(dt) * rate).min(add);
             ps.velocity = (dir.as_dvec3() * speed + ps.velocity.as_dvec3()).as_vec3();
         }
