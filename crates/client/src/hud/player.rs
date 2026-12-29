@@ -984,8 +984,6 @@ pub fn compass_offset(view_yaw: f32, eye: [f32; 3], target: [f32; 3]) -> (f32, f
 pub struct HintLayout {
     pub(super) named: &'static [&'static str],
     pub(super) weapons: i32,
-    /// `hintHealth`'s number.
-    pub(super) health: i32,
 }
 
 /// 1.1's and 1.5's cursor hints: 64 weapons' icons from 10, their ammo's
@@ -1002,7 +1000,6 @@ pub const HINTS_V1: HintLayout = HintLayout {
         "hintFriendly",
     ],
     weapons: 64,
-    health: 7,
 };
 
 impl HintLayout {
@@ -1052,9 +1049,8 @@ impl HintLayout {
     }
 }
 
-/// The hint icon, pulsing, and the hint string above it, key-bound
-/// (0x300229b0) and with its `[%s]` filled with the use key
-/// ([`hint_use_key`]).
+/// The hint icon and the hint string above it, key-bound (0x300229b0) and with its `[%s]` filled
+/// with the use key ([`hint_use_key`]), both steady: `configure_mp.cfg` sets `cg_cursorHints` 4.
 fn cursor_hint(
     p: &PlayerView,
     f: &HudFrame,
@@ -1073,14 +1069,13 @@ fn cursor_hint(
         HintText::Server => None,
     };
     let [x, y, w, h] = item.rect;
-    let pulse = (super::wave(f.server_time, 0.006_666_667) + 1.0) * 0.5;
     let wide = hints
         .weapon(p.cursor_hint)
         .and_then(|w| f.weapons.get(w))
         .and_then(Option::as_ref)
         .is_some_and(|d| d.wide_list_icon);
     let (qx, qw) = if wide { (x - w / 2.0, w * 2.0) } else { (x, w) };
-    out.push(v.quad(qx, y, qw, h, [1.0, 1.0, 1.0, pulse], &material));
+    out.push(v.quad(qx, y, qw, h, WHITE, &material));
 
     let s = match text {
         Some(text) => text,
@@ -1127,9 +1122,8 @@ enum HintText {
     Server,
 }
 
-/// The cgame's own sentence for a weapon, ammo or health hint (`0x300251f0`,
-/// 1.5 `0x30026560`, UO `0x300303a0`; cod11-hud-protocol.md "Cursor hint").
-/// Health prints it only while the server sends none.
+/// The cgame's own sentence for a weapon or ammo hint (`0x300251f0`, 1.5 `0x30026560`, UO
+/// `0x300303a0`; cod11-hud-protocol.md "Cursor hint"). It has one for health that never prints.
 fn hint_text(p: &PlayerView, f: &HudFrame) -> HintText {
     let uo = p.uo.is_some();
     let hints = hint_layout(p);
@@ -1169,9 +1163,6 @@ fn hint_text(p: &PlayerView, f: &HudFrame) -> HintText {
     if let Some(w) = hints.ammo(hint) {
         let text = fill_use_key(&loc("CGAME_PICKUPAMMO"), &key());
         return HintText::Text(text.replacen("%s", &name(w), 1));
-    }
-    if hint == hints.health && p.cursor_hint_string < 0 {
-        return HintText::Text(loc("CGAME_PICKUPHEALTH").replacen("%s", &key(), 1));
     }
     HintText::Server
 }
@@ -2529,8 +2520,6 @@ REFERENCE FOR
 LANG_ENGLISH "for"
 REFERENCE PICKUPAMMO
 LANG_ENGLISH "Press USE [%s] to pickup the %s ammo"
-REFERENCE PICKUPHEALTH
-LANG_ENGLISH "Press USE [%s] to pickup health"
 "#,
             "english",
         );
@@ -2595,8 +2584,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             text(73 + 2, 1, full, 3),
             t("Press USE [F] to pickup the Kar98k ammo")
         );
-        assert_eq!(text(7, 1, full, -1), t("Press USE [F] to pickup health"));
-        assert_eq!(text(7, 1, full, 0), HintText::Server);
+        assert_eq!(text(7, 1, full, -1), HintText::Server, "health");
         assert_eq!(text(2, 1, full, -1), HintText::Server);
         // UO numbers its weapons from 11 and health 8, and has room in the
         // satchel slot.
@@ -2614,7 +2602,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
             uo(10 + 2, [0, 1, 0, 0, 0, 0, 0, 0]),
             t("Hold USE [F] to pick up the Kar98k")
         );
-        assert_eq!(uo(8, full), t("Press USE [F] to pickup health"));
+        assert_eq!(uo(8, full), HintText::Server, "health");
         assert_eq!(uo(7, full), HintText::Server);
         assert!(free_slot(6, &full, true) && !free_slot(6, &full, false));
     }
@@ -2655,6 +2643,7 @@ LANG_ENGLISH "Press USE [%s] to pickup health"
                 ..view(&ammo, &[])
             };
             let out = drawn(&p, &f);
+            assert_eq!(icon.rgba, WHITE, "{game} {phase}");
             let icon = out
                 .iter()
                 .find(|q| q.texture.starts_with(weapon))
