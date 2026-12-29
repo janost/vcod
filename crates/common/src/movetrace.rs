@@ -217,7 +217,7 @@ impl<'a> MoveWorld<'a> {
     }
 
     pub fn box_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
-        let live = || self.live_trace(start, end, mins, maxs, mask);
+        let live = || self.live_trace(start, end, mins, maxs, mask, false);
         match self.tape {
             None => live(),
             Some(tape) => crate::tracetape::cod1::trace(
@@ -234,7 +234,21 @@ impl<'a> MoveWorld<'a> {
         }
     }
 
-    fn live_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
+    /// `CG_Trace` (1.1 cgame 0x30029030, UO 0x30035310), which passes the capsule argument 0: a
+    /// player stops it with his box, not his capsule (CoDUOMP.exe 0x427a50; cod11-player-clip.md 2.6).
+    pub fn cg_trace(&self, start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, mask: u32) -> Trace {
+        self.live_trace(start, end, mins, maxs, mask, true)
+    }
+
+    fn live_trace(
+        &self,
+        start: Vec3,
+        end: Vec3,
+        mins: Vec3,
+        maxs: Vec3,
+        mask: u32,
+        boxes: bool,
+    ) -> Trace {
         let mut t = self.world.move_trace(start, end, mins, maxs, mask);
         // A sweep that starts in water reads water, whatever it stops on (coduo-movement.md 17.1).
         let in_water = || {
@@ -261,6 +275,13 @@ impl<'a> MoveWorld<'a> {
             let b_min = b.origin + b.mins - PAD;
             let b_max = b.origin + b.maxs + PAD;
             if b_max.cmplt(swept_min).any() || b_min.cmpgt(swept_max).any() {
+                continue;
+            }
+            if boxes {
+                let (lo, hi) = (b.origin + b.mins, b.origin + b.maxs);
+                crate::collision::clip_entity_box(
+                    &mut t, start, end, mins, maxs, lo, hi, b.contents, b.entity, arith,
+                );
                 continue;
             }
             let hit = match arith {
