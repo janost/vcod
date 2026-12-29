@@ -253,7 +253,7 @@ impl Cod4Hud {
     pub(crate) fn load_connect(&mut self, home: &Home) -> bool {
         self.zones_map = None;
         self.load_with(home, &ServerPath::default(), |i| {
-            HudAssets::load_zones(i, h::HUD_ZONES)
+            HudAssets::load_zones(i, h::hud_zones())
         })
     }
 

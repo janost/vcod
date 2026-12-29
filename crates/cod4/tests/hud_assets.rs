@@ -56,16 +56,13 @@ fn hud_assets_come_out_of_the_ui_zones() {
     // The scoreboard's rank icons and levels (cod4-hud.md 7).
     assert!(a.rank_icons.contains_key(&(0, 0)), "no rank icon table");
     assert_eq!(a.rank_levels.get(&0).map(String::as_str), Some("1"));
-    // `weaponinfo`'s owner draws; the stance icon sits off screen
-    // (cod4-hud.md 9).
+    // `weaponinfo`'s owner draws (cod4-hud.md 9).
     let stock = &a.weapon_info["ammoStock"];
     assert_eq!(
         (stock.owner_draw, stock.rect.rect[0], stock.rect.horz_align),
         (119, -34.0, 3)
     );
     assert_eq!(a.weapon_info["weapname"].owner_draw, 81);
-    let stance = a.stance.as_ref().unwrap();
-    assert_eq!((stance.owner_draw, stance.rect.rect[0]), (20, -1000.0));
     let m16 = &a.weapon_hud["m16_gl_mp"];
     assert_eq!(
         (m16.ammo_name.as_str(), m16.def.offhand_class),

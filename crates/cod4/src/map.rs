@@ -4,9 +4,10 @@
 //! and the evidence for each: `docs/research/cod4-world.md`. [`ServerMap`] is the part a server
 //! reads.
 
-use crate::assets::Assets;
+use crate::assets::material::Image;
 use crate::assets::model::XModel;
 use crate::assets::world::{ClipMap, GfxCell, GfxWorld};
+use crate::assets::{Assets, Id};
 use crate::install::Install;
 use crate::state::{GfxState, caster_state, draw_state};
 use crate::techset::{TechClass, classify};
@@ -15,7 +16,7 @@ use crate::walk::{
 };
 use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
-use std::collections::{BTreeSet, HashMap};
+use std::collections::HashMap;
 use vcod_common::material::{Clamp, TexFilter};
 use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
 
@@ -52,6 +53,19 @@ impl WorldVertex {
             lm_uv: [f32_at(b, 28), f32_at(b, 32)],
             normal: unpack_unit_vec(b[36..40].try_into().unwrap()),
             tangent: unpack_unit_vec(b[40..44].try_into().unwrap()),
+        }
+    }
+}
+
+impl ModelVertex {
+    pub(crate) fn decode(b: &[u8]) -> Self {
+        ModelVertex {
+            pos: vec3_at(b, 0),
+            color: [b[18], b[17], b[16], b[19]],
+            uv: unpack_tex_coords(u32_at(b, 20)),
+            normal: unpack_unit_vec(b[24..28].try_into().unwrap()),
+            tangent: unpack_unit_vec(b[28..32].try_into().unwrap()),
+            binormal_sign: f32_at(b, 12),
         }
     }
 }
@@ -161,14 +175,6 @@ impl SamplerState {
     }
 }
 
-/// `TS_*` texture semantics a world material uses.
-pub mod semantic {
-    pub const COLOR_MAP: u8 = 2;
-    pub const NORMAL_MAP: u8 = 5;
-    pub const SPECULAR_MAP: u8 = 8;
-    pub const WATER_MAP: u8 = 11;
-}
-
 /// The sampler names a stock material's texture defs carry, hashed by
 /// [`sampler_hash`].
 pub const SAMPLERS: [&str; 4] = ["colorMap", "detailMap", "normalMap", "specularMap"];
@@ -197,7 +203,6 @@ pub struct StaticModel {
     pub cull_dist: f32,
     pub reflection_probe: u8,
     pub primary_light: u8,
-    pub lighting_handle: u16,
     pub flags: u8,
     /// `GfxStaticModelInst`'s bounds' centre, where its light grid sample
     /// is taken (`R_SetStaticModelLighting`).
@@ -385,44 +390,6 @@ pub struct Plane {
     pub dist: f32,
 }
 
-/// The collision map's counts, each index in it checked against the
-/// array it names by [`check_clip`].
-#[derive(Clone, Debug, Default)]
-pub struct Collision {
-    pub name: String,
-    pub planes: usize,
-    pub materials: Vec<ClipMaterial>,
-    pub brushes: usize,
-    pub brush_sides: usize,
-    pub brush_edges: usize,
-    pub nodes: usize,
-    pub leafs: usize,
-    pub leaf_brush_nodes: usize,
-    pub leaf_brushes: usize,
-    pub leaf_surfaces: usize,
-    pub verts: usize,
-    pub tris: usize,
-    pub borders: usize,
-    pub partitions: usize,
-    pub aabb_trees: usize,
-    pub submodels: usize,
-    pub static_models: usize,
-    /// `numClusters`, and the highest cluster a leaf names.
-    pub clusters: usize,
-    pub max_cluster: usize,
-    pub dyn_ents: [u16; 2],
-    /// Pointers and indices checked.
-    pub checked: usize,
-}
-
-/// `dmaterial_t` (0x48): name, surface and content flags.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct ClipMaterial {
-    pub name: String,
-    pub surface_flags: u32,
-    pub content_flags: u32,
-}
-
 /// One map: what the client draws and what the server needs to know is
 /// there. Built from the map zone's walk ([`Map::from_assets`]).
 #[derive(Debug, Default)]
@@ -476,7 +443,6 @@ pub struct Map {
     pub entity_string: String,
     /// Each `{ }` block's pairs in order.
     pub entities: Vec<Vec<(String, String)>>,
-    pub collision: Collision,
     /// The light grid the static models are lit from.
     pub light_grid: Option<crate::lightgrid::LightGrid>,
 }
@@ -571,7 +537,7 @@ impl Map {
     pub fn from_assets(a: &Assets) -> Result<Map> {
         let (world, clip) = one_map(a)?;
         let mut map = render_world(a, world)?;
-        map.collision = check_clip(clip)?;
+        check_clip(clip)?;
         let read = ServerMap::of(a, world, clip)?;
         map.primary_lights = read.primary_lights;
         map.entity_string = read.entity_string;
@@ -629,22 +595,6 @@ impl Map {
                 m.order.set_techset(z, t);
             }
         }
-    }
-
-    /// Every image the map names (materials, lightmaps, probes, sky,
-    /// outdoor), each once, sorted.
-    pub fn image_names(&self) -> BTreeSet<&str> {
-        let mut out = BTreeSet::new();
-        for m in &self.materials {
-            out.extend(m.textures.iter().filter_map(|t| t.image.as_deref()));
-        }
-        for l in &self.lightmaps {
-            out.extend(l.iter().flatten().map(String::as_str));
-        }
-        out.extend(self.reflection_probes.iter().flatten().map(String::as_str));
-        out.extend(self.sky_image.as_deref());
-        out.extend(self.outdoor_image.as_deref());
-        out
     }
 
     /// The sun: primary light `sunPrimaryLightIndex`, when the comworld
@@ -719,15 +669,14 @@ fn bulk<'a, B: std::ops::Deref<Target = [u8]>>(b: &'a Option<B>, what: &str) -> 
         .with_context(|| format!("{what} not kept by the walk"))
 }
 
+fn image_name(a: &Assets, id: Option<Id<Image>>) -> Option<String> {
+    id.map(|i| stub_name(&a.images[i.index()].name).to_owned())
+}
+
 pub fn map_material(
     a: &Assets,
     id: crate::assets::Id<crate::assets::material::Material>,
 ) -> MapMaterial {
-    let image_name = |i: Option<crate::assets::Id<_>>| {
-        i.map(|i: crate::assets::Id<crate::assets::material::Image>| {
-            stub_name(&a.images[i.index()].name).to_owned()
-        })
-    };
     let m = &a.materials[id.index()];
     let techset = m
         .techset
@@ -752,7 +701,7 @@ pub fn map_material(
                 name_hash: t.name_hash,
                 sampler: sampler_name(t.name_hash),
                 state: SamplerState(t.sampler_state),
-                image: image_name(t.image),
+                image: image_name(a, t.image),
             })
             .collect(),
         state_bits: m.state_bits.clone(),
@@ -787,11 +736,6 @@ pub fn map_material(
 }
 
 fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
-    let image_name = |i: Option<crate::assets::Id<_>>| {
-        i.map(|i: crate::assets::Id<crate::assets::material::Image>| {
-            stub_name(&a.images[i.index()].name).to_owned()
-        })
-    };
     let vb = bulk(&g.vertices, "vertices")?;
     let vertices: Vec<WorldVertex> = vb
         .as_chunks::<0x2C>()
@@ -896,7 +840,6 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
             scale: f32_at(b, 52),
             reflection_probe: b[68],
             primary_light: b[69],
-            lighting_handle: u16_at(b, 70),
             flags: b[72],
             lighting_origin: inst.map_or([0.0; 3], |i| {
                 let (lo, hi) = (vec3_at(i, 0), vec3_at(i, 12));
@@ -982,11 +925,19 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         surfaces,
         materials,
         mark_materials: Vec::new(),
-        lightmaps: g.lightmaps.iter().map(|l| l.map(image_name)).collect(),
-        reflection_probes: g.reflection_probes.iter().map(|&p| image_name(p)).collect(),
+        lightmaps: g
+            .lightmaps
+            .iter()
+            .map(|l| l.map(|i| image_name(a, i)))
+            .collect(),
+        reflection_probes: g
+            .reflection_probes
+            .iter()
+            .map(|&p| image_name(a, p))
+            .collect(),
         reflection_probe_origins: g.reflection_probe_origins.clone(),
-        sky_image: image_name(g.sky_image),
-        outdoor_image: image_name(g.outdoor_image),
+        sky_image: image_name(a, g.sky_image),
+        outdoor_image: image_name(a, g.outdoor_image),
         cells: g.cells.clone(),
         sorted_surfaces,
         dpvs_planes: planes,
@@ -1011,7 +962,6 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         sun_colour: g.sun_colour,
         entity_string: String::new(),
         entities: Vec::new(),
-        collision: Collision::default(),
         light_grid: crate::lightgrid::LightGrid::from_world(&g.light_grid)?,
     })
 }
@@ -1068,14 +1018,7 @@ fn model_surfaces(
             .as_chunks::<0x20>()
             .0
             .iter()
-            .map(|b| ModelVertex {
-                pos: vec3_at(b, 0),
-                color: [b[18], b[17], b[16], b[19]],
-                uv: unpack_tex_coords(u32_at(b, 20)),
-                normal: unpack_unit_vec(b[24..28].try_into().unwrap()),
-                tangent: unpack_unit_vec(b[28..32].try_into().unwrap()),
-                binormal_sign: f32_at(b, 12),
-            })
+            .map(|b| ModelVertex::decode(b))
             .collect();
         let indices = u16s(tb);
         ensure!(
@@ -1173,105 +1116,72 @@ fn check_cells(g: &GfxWorld, surfaces: usize, sorted: usize, smodels: usize) -> 
     Ok(())
 }
 
-/// Counts and range checks over a clip map's arrays.
-struct Checker {
-    checked: usize,
-    max_cluster: usize,
+fn index(what: &str, i: i64, count: usize) -> Result<usize> {
+    ensure!(i >= 0 && (i as usize) < count, "{what}: {i} of {count}");
+    Ok(i as usize)
 }
 
-impl Checker {
-    fn index(&mut self, what: &str, i: i64, count: usize) -> Result<usize> {
-        self.checked += 1;
-        ensure!(i >= 0 && (i as usize) < count, "{what}: {i} of {count}");
-        Ok(i as usize)
-    }
-
-    /// A stored pointer into the array of `size`-byte entries at packed
-    /// address `base`: the entry's index.
-    fn pointer(
-        &mut self,
-        what: &str,
-        token: u32,
-        base: u32,
-        size: u32,
-        count: usize,
-    ) -> Result<usize> {
-        let Pointer::Offset { block, offset } = Pointer::from_token(token) else {
-            bail!("{what}: pointer token {token:#x} is not an offset");
-        };
-        let at = u32::from(block) << 28 | offset;
-        let o = at.wrapping_sub(base);
-        ensure!(
-            o % size == 0,
-            "{what}: {at:#x} inside an entry of {base:#x}"
-        );
-        self.index(what, i64::from(o / size), count)
-    }
-
-    /// A `cLeaf_t` (0x2C), in the leaf array or a submodel.
-    fn leaf(&mut self, what: &str, l: &[u8], c: &ClipMap) -> Result<()> {
-        let first = u16_at(l, 0) as usize;
-        let count = u16_at(l, 2) as usize;
-        self.checked += 1;
-        ensure!(
-            first + count <= c.aabb_tree_count as usize,
-            "{what}: aabb trees {first}+{count}"
-        );
-        let node = i64::from(i32_at(l, 36));
-        self.index(
-            &format!("{what} brush node"),
-            node,
-            c.leaf_brush_node_count as usize,
-        )?;
-        let cluster = i16_at(l, 40);
-        // Stock MP maps ship one PVS row (`numClusters` 1) whose bits span
-        // every leaf cluster: a cluster indexes a bit of the row.
-        if cluster >= 0 {
-            let bits = 8 * c.cluster_bytes as usize;
-            self.index(&format!("{what} cluster"), i64::from(cluster), bits)?;
-            self.max_cluster = self.max_cluster.max(cluster as usize);
-        }
-        Ok(())
-    }
-}
-
-/// [`Collision`] for `c`, failing on the first index out of its array.
-pub fn check_clip(c: &ClipMap) -> Result<Collision> {
-    let mut k = Checker {
-        checked: 0,
-        max_cluster: 0,
+/// A stored pointer into the array of `size`-byte entries at packed
+/// address `base`: the entry's index.
+fn pointer(what: &str, token: u32, base: u32, size: u32, count: usize) -> Result<usize> {
+    let Pointer::Offset { block, offset } = Pointer::from_token(token) else {
+        bail!("{what}: pointer token {token:#x} is not an offset");
     };
+    let at = u32::from(block) << 28 | offset;
+    let o = at.wrapping_sub(base);
+    ensure!(
+        o % size == 0,
+        "{what}: {at:#x} inside an entry of {base:#x}"
+    );
+    index(what, i64::from(o / size), count)
+}
+
+/// A `cLeaf_t` (0x2C), in the leaf array or a submodel.
+fn leaf(what: &str, l: &[u8], c: &ClipMap) -> Result<()> {
+    let first = u16_at(l, 0) as usize;
+    let count = u16_at(l, 2) as usize;
+    ensure!(
+        first + count <= c.aabb_tree_count as usize,
+        "{what}: aabb trees {first}+{count}"
+    );
+    let node = i64::from(i32_at(l, 36));
+    index(
+        &format!("{what} brush node"),
+        node,
+        c.leaf_brush_node_count as usize,
+    )?;
+    let cluster = i16_at(l, 40);
+    // Stock MP maps ship one PVS row (`numClusters` 1) whose bits span
+    // every leaf cluster: a cluster indexes a bit of the row.
+    if cluster >= 0 {
+        let bits = 8 * c.cluster_bytes as usize;
+        index(&format!("{what} cluster"), i64::from(cluster), bits)?;
+    }
+    Ok(())
+}
+
+/// Fails on the first index or pointer of `c` out of its array.
+pub fn check_clip(c: &ClipMap) -> Result<()> {
     let n = |v: u32| v as usize;
-    let materials: Vec<ClipMaterial> = c
-        .materials
-        .as_chunks::<0x48>()
-        .0
-        .iter()
-        .map(|m| ClipMaterial {
-            name: vcod_common::text::latin1(m[..64].split(|&b| b == 0).next().unwrap()),
-            surface_flags: u32_at(m, 64),
-            content_flags: u32_at(m, 68),
-        })
-        .collect();
-    ensure!(materials.len() == n(c.material_count), "material count");
-    let mats = materials.len();
+    let mats = c.materials.len() / 0x48;
+    ensure!(mats == n(c.material_count), "material count");
     let planes = bulk(&c.planes, "planes")?;
     ensure!(planes.len() == 0x14 * n(c.plane_count), "plane count");
 
     let sides = bulk(&c.brush_sides, "brush sides")?;
     for s in sides.as_chunks::<0xC>().0.iter() {
-        k.pointer(
+        pointer(
             "brush side plane",
             u32_at(s, 0),
             c.at.planes,
             0x14,
             n(c.plane_count),
         )?;
-        k.index("brush side material", i64::from(u32_at(s, 4)), mats)?;
+        index("brush side material", i64::from(u32_at(s, 4)), mats)?;
     }
     let nodes = bulk(&c.nodes, "nodes")?;
     for nd in nodes.as_chunks::<8>().0.iter() {
-        k.pointer(
+        pointer(
             "node plane",
             u32_at(nd, 0),
             c.at.planes,
@@ -1281,17 +1191,17 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
         for o in [4, 6] {
             let ch = i64::from(i16_at(nd, o));
             if ch >= 0 {
-                k.index("node child", ch, n(c.node_count))?;
+                index("node child", ch, n(c.node_count))?;
             } else {
-                k.index("node leaf", -1 - ch, n(c.leaf_count))?;
+                index("node leaf", -1 - ch, n(c.leaf_count))?;
             }
         }
     }
     for l in bulk(&c.leafs, "leafs")?.as_chunks::<0x2C>().0.iter() {
-        k.leaf("leaf", l, c)?;
+        leaf("leaf", l, c)?;
     }
     for &b in &u16s(bulk(&c.leaf_brushes, "leaf brushes")?) {
-        k.index("leaf brush", i64::from(b), usize::from(c.brush_count))?;
+        index("leaf brush", i64::from(b), usize::from(c.brush_count))?;
     }
     crate::collision::check_brush_runs(c)?;
     let lbn = bulk(&c.leaf_brush_nodes, "leaf brush nodes")?;
@@ -1310,16 +1220,16 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
             // brush, numbered past the map's.
             let brushes = usize::from(c.brush_count) + usize::from(i + 1 == node_count);
             for &b in list {
-                k.index("leaf brush node brush", i64::from(b), brushes)?;
+                index("leaf brush node brush", i64::from(b), brushes)?;
             }
             continue;
         }
-        k.index("leaf brush node axis", i64::from(e[0]), 3)?;
+        index("leaf brush node axis", i64::from(e[0]), 3)?;
         if count < 0 {
-            k.index("leaf brush node next", i as i64 + 1, node_count)?;
+            index("leaf brush node next", i as i64 + 1, node_count)?;
         }
         for o in [16, 18] {
-            k.index(
+            index(
                 "leaf brush node child",
                 i as i64 + i64::from(u16_at(e, o)),
                 node_count,
@@ -1328,7 +1238,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     }
     let verts = n(c.vert_count);
     for &v in &u16s(bulk(&c.tri_indices, "tri indices")?) {
-        k.index("tri vertex", i64::from(v), verts)?;
+        index("tri vertex", i64::from(v), verts)?;
     }
     for p in bulk(&c.partitions, "partitions")?
         .as_chunks::<0xC>()
@@ -1337,13 +1247,12 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     {
         let (tris, borders) = (p[0] as usize, p[1] as usize);
         let first = i32_at(p, 4);
-        k.checked += 1;
         ensure!(
             first >= 0 && first as usize + tris <= n(c.tri_count),
             "partition tris {first}+{tris}"
         );
         if borders > 0 {
-            let b = k.pointer(
+            let b = pointer(
                 "partition borders",
                 u32_at(p, 8),
                 c.at.borders,
@@ -1362,17 +1271,16 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
         .0
         .iter()
     {
-        k.index("aabb tree material", i64::from(u16_at(t, 24)), mats)?;
+        index("aabb tree material", i64::from(u16_at(t, 24)), mats)?;
         let children = u16_at(t, 26) as usize;
         let u = i32_at(t, 28);
         if children > 0 {
-            k.checked += 1;
             ensure!(
                 u >= 0 && u as usize + children <= trees,
                 "aabb tree children {u}+{children}"
             );
         } else {
-            k.index("aabb tree partition", i64::from(u), n(c.partition_count))?;
+            index("aabb tree partition", i64::from(u), n(c.partition_count))?;
         }
     }
     let aabbs = bulk(&c.aabb_trees, "aabb trees")?.as_chunks::<0x20>().0;
@@ -1385,7 +1293,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     let roots = leafs.map(|l| (u16_at(l, 0).into(), u16_at(l, 2).into()));
     check_forest_walks("leaf collision aabbs", aabbs.len(), children, roots)?;
     for m in bulk(&c.cmodels, "submodels")?.as_chunks::<0x48>().0.iter() {
-        k.leaf("submodel leaf", &m[28..], c)?;
+        leaf("submodel leaf", &m[28..], c)?;
     }
     let edges = n(c.brush_edge_count);
     for (i, b) in bulk(&c.brushes, "brushes")?
@@ -1397,15 +1305,14 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
         let what = || format!("brush {i}");
         let numsides = u32_at(b, 28) as usize;
         if numsides > 0 {
-            let s = k
-                .pointer(
-                    "brush sides",
-                    u32_at(b, 32),
-                    c.at.brush_sides,
-                    0xC,
-                    n(c.brush_side_count),
-                )
-                .with_context(what)?;
+            let s = pointer(
+                "brush sides",
+                u32_at(b, 32),
+                c.at.brush_sides,
+                0xC,
+                n(c.brush_side_count),
+            )
+            .with_context(what)?;
             ensure!(
                 s + numsides <= n(c.brush_side_count),
                 "{}: sides past the array",
@@ -1413,25 +1320,22 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
             );
         }
         for o in (36..48).step_by(2) {
-            k.index("brush axial material", i64::from(i16_at(b, o)), mats)
-                .with_context(what)?;
+            index("brush axial material", i64::from(i16_at(b, o)), mats).with_context(what)?;
         }
         // A brush with no edges may point anywhere (stock ones point at the
         // brush sides' start); nothing reads through it.
         if b[64..70].iter().any(|&n| n > 0) {
-            let e = k
-                .pointer(
-                    "brush edges",
-                    u32_at(b, 48),
-                    c.at.brush_edges,
-                    1,
-                    edges.max(1),
-                )
-                .with_context(what)?;
+            let e = pointer(
+                "brush edges",
+                u32_at(b, 48),
+                c.at.brush_edges,
+                1,
+                edges.max(1),
+            )
+            .with_context(what)?;
             for j in 0..6 {
                 let first = i64::from(i16_at(b, 52 + 2 * j));
                 let count = i64::from(b[64 + j]);
-                k.checked += 1;
                 ensure!(
                     first >= 0 && e as i64 + first + count <= edges as i64,
                     "{}: axial side {j} edges {first}+{count}",
@@ -1442,32 +1346,8 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
     }
     for (i, (m, _)) in c.static_models.iter().enumerate() {
         ensure!(m.is_some(), "static model {i} has no xmodel");
-        k.checked += 1;
     }
-    Ok(Collision {
-        name: c.name.clone(),
-        planes: n(c.plane_count),
-        materials,
-        brushes: usize::from(c.brush_count),
-        brush_sides: n(c.brush_side_count),
-        brush_edges: edges,
-        nodes: n(c.node_count),
-        leafs: n(c.leaf_count),
-        leaf_brush_nodes: node_count,
-        leaf_brushes: n(c.leaf_brush_count),
-        leaf_surfaces: n(c.leaf_surface_count),
-        verts,
-        tris: n(c.tri_count),
-        borders: n(c.border_count),
-        partitions: n(c.partition_count),
-        aabb_trees: trees,
-        submodels: n(c.submodel_count),
-        static_models: c.static_models.len(),
-        clusters: n(c.cluster_count),
-        max_cluster: k.max_cluster,
-        dyn_ents: c.dyn_ent_count,
-        checked: k.checked,
-    })
+    Ok(())
 }
 
 #[cfg(test)]

@@ -36,7 +36,7 @@ pub(super) fn prop_skin_draw(fs: &dyn AssetSource, skin: &str) -> PropSkinDraw {
     if sh.stages.len() > 1 || sh.stages[0].blend.is_some() {
         return stage_path(sh);
     }
-    match sh.stages[0].alpha_func.clone() {
+    match sh.stages[0].alpha_func {
         None => PropSkinDraw::Opaque,
         Some(AlphaFunc::Ge128) => PropSkinDraw::Cut { flip: false },
         Some(AlphaFunc::Lt128) => PropSkinDraw::Cut { flip: true },

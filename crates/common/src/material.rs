@@ -8,7 +8,7 @@
 
 use std::collections::HashMap;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
     Zero,
     One,
@@ -133,7 +133,7 @@ pub enum TcGen {
 
 /// `depthFunc`: the stage's depth test (CoDMP.exe 0x4f8990, GL state bits
 /// 0x20000 and 0x40000).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 pub enum DepthFunc {
     #[default]
     LessEqual,
@@ -141,7 +141,7 @@ pub enum DepthFunc {
     Always,
 }
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum AlphaFunc {
     Gt0,
     Lt128,
@@ -303,6 +303,10 @@ pub enum PolygonOffset {
     Single,
     Double,
     Const,
+    /// CoD2's and CoD4's 1 and 2: `r_polygonOffsetBias` is a share of the whole depth range, not
+    /// the depth buffer's units (cod2-materials.md 3.1).
+    Range,
+    RangeDouble,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1535,28 +1539,28 @@ mod tests {
                 classed(Opaque, false, false, false),
             ),
             (
-                alpha.clone(),
+                alpha,
                 None,
                 None,
                 Cull::Back,
                 classed(Blend, false, false, false),
             ),
             (
-                alpha.clone(),
+                alpha,
                 Some(true),
                 None,
                 Cull::Back,
                 classed(Blend, true, false, false),
             ),
             (
-                zero.clone(),
+                zero,
                 None,
                 None,
                 Cull::Back,
                 classed(Blend, true, false, false),
             ),
             (
-                zero.clone(),
+                zero,
                 Some(false),
                 None,
                 Cull::Back,
@@ -1605,7 +1609,7 @@ mod tests {
                 classed(Opaque, true, true, false),
             ),
             (
-                alpha.clone(),
+                alpha,
                 Some(true),
                 offset,
                 Cull::None,
@@ -1617,7 +1621,7 @@ mod tests {
                 depth_bias,
                 stages: vec![Stage {
                     bundles: Vec::new(),
-                    blend: blend.clone(),
+                    blend,
                     depth_write,
                     alpha_func: None,
                     depth_func: DepthFunc::LessEqual,

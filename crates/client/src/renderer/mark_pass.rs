@@ -66,7 +66,8 @@ pub(super) struct LitMark {
 
 /// Params slots for mark shader stages; the stock decals use a few dozen.
 const MAX_MARK_SLOTS: u64 = 256;
-/// The pool plus a frame's temporary marks (one `markShadow` a player).
+/// The pool's fragments plus a frame's temporary ones (one `markShadow` a player). CoD4's pool
+/// holds more and smaller ones: at most 6144 points and 4096 triangles.
 const MAX_DRAWN: usize = MAX_MARKS + 256;
 const MAX_SPRITES: usize = bsp::MAX_MAP_CORONAS;
 const MAX_VERTS: usize = MAX_DRAWN * MAX_MARK_VERTS + MAX_SPRITES * 4;
@@ -138,7 +139,7 @@ pub(super) struct MarkCtx<'a> {
 }
 
 pub(super) struct MarkPass {
-    pool: MarkPool,
+    pub(super) pool: MarkPool,
     world: MarkWorld,
     lightmaps: Vec<LightmapPage>,
     vertex_buf: wgpu::Buffer,
@@ -373,10 +374,15 @@ impl MarkPass {
         }
         self.pool.expire(now_ms);
         // added during the packet entities, before `CG_AddMarks`
+        let mut room = MAX_DRAWN - MAX_MARKS;
         let temps: Vec<Mark> = temporary
             .iter()
-            .flat_map(|req| marks::place(&self.world, req, now_ms))
-            .take(MAX_DRAWN - MAX_MARKS)
+            .filter_map(|req| marks::place(&self.world, req, now_ms))
+            .map(|mut m| {
+                m.pieces.truncate(room);
+                room -= m.pieces.len();
+                m
+            })
             .collect();
         let built = Built {
             generation: self.pool.generation(),
@@ -401,14 +407,17 @@ impl MarkPass {
         {
             self.rebuilds += 1;
         }
-        let mut groups: Vec<((String, SurfaceLight), Vec<usize>)> = Vec::new();
+        // each run's fragments: the mark, then the piece of it
+        type Run = (String, SurfaceLight);
+        let mut groups: Vec<(Run, Vec<(usize, usize)>)> = Vec::new();
+        let mut group_of: HashMap<(&str, SurfaceLight), usize> = HashMap::new();
         for (i, m) in temps.iter().chain(self.pool.newest_first()).enumerate() {
-            match groups
-                .iter_mut()
-                .find(|(k, _)| k.0 == m.shader && k.1 == m.light)
-            {
-                Some((_, v)) => v.push(i),
-                None => groups.push(((m.shader.clone(), m.light), vec![i])),
+            for (n, piece) in m.pieces.iter().enumerate() {
+                let at = group_of.entry((&m.shader, piece.light)).or_insert_with(|| {
+                    groups.push(((m.shader.clone(), piece.light), Vec::new()));
+                    groups.len() - 1
+                });
+                groups[*at].1.push((i, n));
             }
         }
         groups.retain(|((name, light), _)| match self.lit(name, *light) {
@@ -431,19 +440,20 @@ impl MarkPass {
             };
             let first = indices.len() as u32;
             let first_vert = verts.len() as u32;
-            for i in members {
+            for (i, n) in members {
                 let m = marks[i];
+                let piece = &m.pieces[n].verts;
                 let rgba = m.rgba_at(now_ms);
                 let base = verts.len() as u32;
-                verts.extend(m.verts.iter().map(|v| DrawVert {
+                verts.extend(piece.iter().map(|v| DrawVert {
                     pos: v.pos,
                     uv: v.st,
                     lm_uv: v.lm,
                     normal: v.normal,
                     color: rgba,
                 }));
-                axes.extend(m.verts.iter().map(|_| m.axes));
-                for k in 1..m.verts.len().saturating_sub(1) as u32 {
+                axes.extend(piece.iter().map(|_| m.axes));
+                for k in 1..piece.len().saturating_sub(1) as u32 {
                     indices.extend_from_slice(&[base, base + k, base + k + 1]);
                 }
             }
@@ -593,12 +603,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let pipe_key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let pipe_key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 let pipeline = match self.pipelines.iter().position(|(k, _)| *k == pipe_key) {
                     Some(i) => i,
                     None => {
@@ -703,12 +708,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 if !fresh.contains(&key) && !self.pipelines.iter().any(|(k, _)| *k == key) {
                     fresh.push(key);
                 }
@@ -1034,7 +1034,7 @@ mod tests {
             rgba: [1.0; 4],
             alpha_fade: true,
             radius: 8.0,
-            life_ms,
+            life_ms: Some(life_ms),
         };
         // seconds: add (2 s life), idle, idle, add a second, fade starts, expiry
         let steps: [(f64, Vec<MarkRequest>, u32); 6] = [

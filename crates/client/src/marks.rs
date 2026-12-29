@@ -1,16 +1,17 @@
 //! Impact marks: `CG_ImpactMark` (cgame 0x30023560) has `R_MarkFragments`
 //! (CoDMP.exe 0x4e8db0) clip a square onto the world's triangles and keeps each
 //! piece as a pooled mark that `CG_AddMarks` (0x300238f0) fades.
-//! docs/research/cod11-events-and-fx.md section 9.
+//! docs/research/cod11-events-and-fx.md section 9; CoD4's, cod4-effects.md 21.
 
-use std::collections::{BTreeSet, HashMap, VecDeque};
+use std::collections::{BTreeMap, BTreeSet, HashMap, VecDeque};
 use std::ops::Range;
 
 use glam::Vec3;
 use vcod_common::contents::SURF_NOMARKS;
 use vcod_common::mapworld::{MapWorld, NO_LIGHTMAP};
+use vcod_common::vis::Frustum;
 
-/// The cgame's mark pool (0x30023440 links 0x400 entries of 0x174 bytes).
+/// The cgame's mark pool, a fragment an entry (0x30023440 links 0x400 of 0x174 bytes).
 pub const MAX_MARKS: usize = 1024;
 /// A fragment's points past this are dropped (`0x300237f8`).
 pub const MAX_MARK_VERTS: usize = 10;
@@ -27,6 +28,11 @@ const FACING_MIN: f32 = 0.5;
 const MAX_CLIP_IN: usize = 0x3d;
 /// `lifetime < 0` reads as this (0x30023597).
 const DEFAULT_LIFE_MS: i32 = 20000;
+/// CoD4's pools (0x49b5d0, cod4-effects.md 21), as [`Mark::cost`] counts.
+const COD4_POOLS: [usize; 3] = [512, 2048, 3072];
+/// The triangles and points of a CoD4 mark (0x625bc1, 0x625bc8), one past which is not placed.
+const COD4_MAX_TRIS: usize = 255;
+const COD4_MAX_POINTS: usize = 765;
 
 /// One `Decal` element's call into `CG_ImpactMark`, with the values the
 /// effect spawner sampled (CoDMP.exe 0x496896..0x4969b1).
@@ -43,8 +49,9 @@ pub struct MarkRequest {
     pub alpha_fade: bool,
     /// Half the square's side (`size`).
     pub radius: f32,
-    /// Milliseconds (`life`); negative reads as 20 s.
-    pub life_ms: i32,
+    /// Milliseconds (`life`); negative reads as 20 s. `None` is CoD4's, which stays until the
+    /// pool needs its place.
+    pub life_ms: Option<i32>,
 }
 
 /// What lights a surface and the marks on it.
@@ -427,18 +434,24 @@ pub fn mark_fragments(
     out
 }
 
-/// One pooled fragment (`markPoly_t`, 0x174 bytes).
+/// One impact in the pool.
 #[derive(Clone, Debug)]
 pub struct Mark {
-    pub time_ms: i32,
-    pub life_ms: i32,
+    time_ms: i32,
+    life_ms: Option<i32>,
     pub shader: String,
-    pub light: SurfaceLight,
-    pub alpha_fade: bool,
-    pub color: [f32; 4],
+    alpha_fade: bool,
+    color: [f32; 4],
     /// The way the image's s and t run on the surface.
     pub axes: [[f32; 3]; 2],
-    pub verts: Vec<MarkVert>,
+    origin: Vec3,
+    radius: f32,
+    /// The last frame that drew it, or the one before it was placed ([`MarkPool::draw`]).
+    drawn: u32,
+    /// What it takes of [`COD4_POOLS`]: itself, its groups of two triangles in one light, its
+    /// groups of two points.
+    cost: [usize; 3],
+    pub pieces: Vec<Fragment>,
 }
 
 impl Mark {
@@ -448,8 +461,11 @@ impl Mark {
     pub fn rgba_at(&self, now_ms: i32) -> [u8; 4] {
         let byte = |f: f32| f as i32 as u8;
         let mut out = self.color.map(|c| byte(c * 255.0));
-        let remaining = self.time_ms.wrapping_add(self.life_ms).wrapping_sub(now_ms);
-        let half = f64::from(self.life_ms) * 0.5;
+        let Some(life_ms) = self.life_ms else {
+            return out;
+        };
+        let remaining = self.time_ms.wrapping_add(life_ms).wrapping_sub(now_ms);
+        let half = f64::from(life_ms) * 0.5;
         if f64::from(remaining) < half {
             let fade = (f64::from(remaining) * 255.0 / half) as i32;
             if self.alpha_fade {
@@ -464,72 +480,117 @@ impl Mark {
     }
 
     fn expired(&self, now_ms: i32) -> bool {
-        self.time_ms.wrapping_add(self.life_ms) < now_ms
+        self.life_ms
+            .is_some_and(|life| self.time_ms.wrapping_add(life) < now_ms)
     }
 }
 
-/// One mark per fragment, its points capped at [`MAX_MARK_VERTS`]. A temporary
-/// mark (`markShadow`, 0x300237f8) is these drawn this frame only, never
+/// The mark of one impact, its fragments' points capped at [`MAX_MARK_VERTS`]. A
+/// temporary mark (`markShadow`, 0x300237f8) is drawn this frame only, never
 /// pooled.
-pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Vec<Mark> {
+pub fn place(world: &MarkWorld, req: &MarkRequest, now_ms: i32) -> Option<Mark> {
     if req.radius <= 0.0 {
-        return Vec::new();
+        return None;
     }
-    let Some(axis) = mark_axes(req.dir, req.orientation) else {
-        return Vec::new();
-    };
-    let life_ms = if req.life_ms < 0 {
-        DEFAULT_LIFE_MS
-    } else {
-        req.life_ms
-    };
+    let axis = mark_axes(req.dir, req.orientation)?;
     let needs = world.needs.get(&req.shader).copied().unwrap_or(0);
-    mark_fragments(world, needs, req.origin, &axis, req.radius)
-        .into_iter()
-        .map(|mut frag| {
-            frag.verts.truncate(MAX_MARK_VERTS);
-            Mark {
-                time_ms: now_ms,
-                life_ms,
-                shader: req.shader.clone(),
-                light: frag.light,
-                alpha_fade: req.alpha_fade,
-                color: req.rgba,
-                axes: [axis[1], axis[2]].map(|a| a.to_array()),
-                verts: frag.verts,
-            }
-        })
-        .collect()
+    let mut pieces = mark_fragments(world, needs, req.origin, &axis, req.radius);
+    let mut tris = BTreeMap::<SurfaceLight, usize>::new();
+    let (mut points, mut too_many) = (0, false);
+    for p in &mut pieces {
+        p.verts.truncate(MAX_MARK_VERTS);
+        let new = p.verts.len() - 2;
+        // the indices of the new ones against the triangles left (0x623f63)
+        too_many |= tris.values().sum::<usize>() + new * 3 > COD4_MAX_TRIS;
+        *tris.entry(p.light).or_default() += new;
+        points += p.verts.len();
+    }
+    too_many |= points > COD4_MAX_POINTS;
+    if pieces.is_empty() || req.life_ms.is_none() && too_many {
+        return None;
+    }
+    Some(Mark {
+        time_ms: now_ms,
+        life_ms: (req.life_ms).map(|l| if l < 0 { DEFAULT_LIFE_MS } else { l }),
+        shader: req.shader.clone(),
+        alpha_fade: req.alpha_fade,
+        color: req.rgba,
+        axes: [axis[1], axis[2]].map(|a| a.to_array()),
+        origin: req.origin,
+        radius: req.radius,
+        drawn: 0,
+        cost: [
+            1,
+            tris.values().map(|n| n.div_ceil(2)).sum(),
+            points.div_ceil(2),
+        ],
+        pieces,
+    })
 }
 
-/// The cgame's mark list: oldest first. A full pool frees the oldest
-/// marks, every one placed at the same time as the oldest (0x300234d0),
-/// so a whole impact goes at once.
+/// The live marks, oldest first.
 #[derive(Default)]
 pub struct MarkPool {
     marks: VecDeque<Mark>,
+    /// The last frame drawn.
+    frame: u32,
     /// Bumped whenever a mark is added or removed.
     generation: u64,
 }
 
 impl MarkPool {
-    /// `CG_ImpactMark` for a permanent mark: one pooled mark per fragment.
+    /// `CG_ImpactMark` for a permanent mark.
     pub fn impact(&mut self, world: &MarkWorld, req: &MarkRequest, now_ms: i32) {
-        for mark in place(world, req, now_ms) {
-            self.alloc(mark);
+        let Some(mut mark) = place(world, req, now_ms) else {
+            return;
+        };
+        mark.drawn = self.frame;
+        match mark.life_ms {
+            Some(_) => self.free_oldest(mark.pieces.len()),
+            None => self.free_unseen(mark.cost),
         }
+        self.marks.push_back(mark);
+        self.generation += 1;
     }
 
-    fn alloc(&mut self, mark: Mark) {
-        if self.marks.len() >= MAX_MARKS
+    /// CoD1's full pool frees the oldest marks, every one placed at the same time as the oldest
+    /// (0x300234d0).
+    fn free_oldest(&mut self, need: usize) {
+        while self.len() + need > MAX_MARKS
             && let Some(t) = self.marks.front().map(|m| m.time_ms)
         {
             while self.marks.front().is_some_and(|m| m.time_ms == t) {
                 self.marks.pop_front();
             }
         }
-        self.marks.push_back(mark);
-        self.generation += 1;
+    }
+
+    /// CoD4's full pool frees the mark drawn longest ago, of those the oldest (0x49b910).
+    fn free_unseen(&mut self, need: [usize; 3]) {
+        let mut left = COD4_POOLS;
+        for (i, left) in left.iter_mut().enumerate() {
+            *left -= self.marks.iter().map(|m| m.cost[i]).sum::<usize>();
+        }
+        while left.iter().zip(need).any(|(left, need)| *left < need)
+            // the first of equals, so the oldest
+            && let Some(at) = (0..self.marks.len()).min_by_key(|&i| self.marks[i].drawn)
+            && let Some(gone) = self.marks.remove(at)
+        {
+            for (left, cost) in left.iter_mut().zip(gone.cost) {
+                *left += cost;
+            }
+        }
+    }
+
+    /// A frame draws the marks in `view` (`FX_CullSphere`, 0x4a6290).
+    pub fn draw(&mut self, view: &Frustum) {
+        self.frame += 1;
+        for m in &mut self.marks {
+            let culls = |(n, d): &(Vec3, f32)| n.dot(m.origin) + d <= -m.radius;
+            if !view.planes.iter().any(culls) {
+                m.drawn = self.frame;
+            }
+        }
     }
 
     /// Frees the marks whose life ran out (`CG_AddMarks`' first test).
@@ -551,8 +612,9 @@ impl MarkPool {
         self.marks.iter().rev()
     }
 
+    /// The fragments of its marks.
     pub fn len(&self) -> usize {
-        self.marks.len()
+        self.marks.iter().map(|m| m.pieces.len()).sum()
     }
 
     pub fn clear(&mut self) {
@@ -567,19 +629,25 @@ pub(crate) mod tests {
 
     /// A world of one floor quad at z = 0 spanning +-64, normal +z.
     pub(crate) fn floor() -> MarkWorld {
-        let c = |x: f32, y: f32| ClipVert {
-            pos: Vec3::new(x, y, 0.0),
-            lm: [(x + 64.0) / 128.0, (y + 64.0) / 128.0],
-            normal: Vec3::Z,
+        floor_of(1)
+    }
+
+    /// The floor cut into `n` by `n` quads.
+    fn floor_of(n: usize) -> MarkWorld {
+        let c = |x: usize, y: usize| {
+            let lm = [x, y].map(|v| v as f32 / n as f32);
+            ClipVert {
+                pos: Vec3::new(lm[0] * 128.0 - 64.0, lm[1] * 128.0 - 64.0, 0.0),
+                lm,
+                normal: Vec3::Z,
+            }
         };
-        let (a, b, cc, d) = (
-            c(-64.0, -64.0),
-            c(64.0, -64.0),
-            c(64.0, 64.0),
-            c(-64.0, 64.0),
-        );
         // wound so (v0 - v1) x (v2 - v1) is +z
-        let tris = vec![[a, d, cc], [a, cc, b]];
+        let quad = |x, y| {
+            let (a, b, cc, d) = (c(x, y), c(x + 1, y), c(x + 1, y + 1), c(x, y + 1));
+            [[a, d, cc], [a, cc, b]]
+        };
+        let tris: Vec<_> = (0..n * n).flat_map(|i| quad(i % n, i / n)).collect();
         MarkWorld::new(
             vec![MarkSurface {
                 light: SurfaceLight {
@@ -589,7 +657,7 @@ pub(crate) mod tests {
                 types: 0x10,
                 mins: Vec3::new(-64.0, -64.0, 0.0),
                 maxs: Vec3::new(64.0, 64.0, 0.0),
-                tris: 0..2,
+                tris: 0..tris.len(),
                 chunks: 0..0,
             }],
             tris,
@@ -605,7 +673,7 @@ pub(crate) mod tests {
             rgba: [1.0; 4],
             alpha_fade: true,
             radius,
-            life_ms: 8000,
+            life_ms: Some(8000),
         }
     }
 
@@ -710,7 +778,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_full_pool_frees_every_mark_of_the_oldest_impact() {
+    fn a_full_pool_frees_the_marks_its_game_frees() {
         let world = floor();
         let mut pool = MarkPool::default();
         // straddling the diagonal: two fragments per impact
@@ -728,6 +796,48 @@ pub(crate) mod tests {
         assert_eq!(pool.len(), MAX_MARKS);
         assert!(pool.newest_first().all(|m| m.time_ms != 0));
         assert_eq!(pool.newest_first().next().unwrap().time_ms, t);
+
+        // cod4-effects.md 21: the times of the first `n` marks left of `count` at `at(time)`,
+        // a frame drawn after each from above the floor's half at y < 0
+        let times = |world: &MarkWorld, radius, count, at: fn(i32) -> Vec3, n| {
+            let (eye, down) = (Vec3::new(0.0, -40.0, 30.0), -89f32.to_radians());
+            let view = crate::camera::view_proj_from(eye, 0.0, down, 0.0, 60.0, 1.0);
+            let mut pool = MarkPool::default();
+            for t in 0..count {
+                let req = MarkRequest {
+                    life_ms: None,
+                    ..request(at(t), radius)
+                };
+                pool.impact(world, &req, t);
+                pool.draw(&Frustum::from_view_proj(view));
+            }
+            let mut left: Vec<i32> = pool.marks.iter().map(|m| m.time_ms).collect();
+            left.truncate(n);
+            left
+        };
+        let seen = |_| Vec3::new(0.0, -40.0, 0.0);
+        assert_eq!(times(&world, 4.0, 512, seen, 2), [0, 1], "512 marks fit");
+        assert_eq!(times(&world, 4.0, 514, seen, 2), [2, 3], "the oldest go");
+        let some_unseen = |t| Vec3::new(0.0, if t == 1 || t == 3 { 50.0 } else { -40.0 }, 0.0);
+        assert_eq!(
+            times(&world, 4.0, 514, some_unseen, 3),
+            [0, 2, 4],
+            "those out of view go first"
+        );
+        // 242 triangles of three points each: 363 of the 3072 groups of points
+        let fine = floor_of(11);
+        assert_eq!(times(&fine, 64.0, 8, |_| Vec3::ZERO, 1), [0]);
+        assert_eq!(
+            times(&fine, 64.0, 9, |_| Vec3::ZERO, 1),
+            [1],
+            "out of points"
+        );
+        // 288 triangles
+        let finer = floor_of(12);
+        let mut whole = request(Vec3::ZERO, 64.0);
+        assert!(place(&finer, &whole, 0).is_some());
+        whole.life_ms = None;
+        assert!(place(&finer, &whole, 0).is_none(), "too many triangles");
     }
 
     #[test]
@@ -765,6 +875,13 @@ pub(crate) mod tests {
         assert_eq!(pool.len(), 1);
         pool.expire(9001);
         assert_eq!(pool.len(), 0);
+
+        // cod4-effects.md 21
+        req.life_ms = None;
+        pool.impact(&world, &req, 1000);
+        pool.expire(3_600_000);
+        let m = pool.newest_first().next().expect("a CoD4 mark has no end");
+        assert_eq!(m.rgba_at(3_600_000), [127, 63, 255, 191]);
     }
 
     #[test]
@@ -772,9 +889,9 @@ pub(crate) mod tests {
         let world = floor();
         let mut pool = MarkPool::default();
         let mut req = request(Vec3::new(30.0, -20.0, 0.0), 2.0);
-        req.life_ms = -1;
+        req.life_ms = Some(-1);
         pool.impact(&world, &req, 0);
-        assert_eq!(pool.newest_first().next().unwrap().life_ms, 20000);
+        assert_eq!(pool.newest_first().next().unwrap().life_ms, Some(20000));
     }
 
     #[test]
@@ -800,12 +917,9 @@ pub(crate) mod tests {
             for radius in [4.0, 32.0] {
                 let mut req = request(Vec3::from_array(v.pos), radius);
                 req.dir = Vec3::from_array(v.normal);
-                let got = place(&all, &req, 0);
-                assert_eq!(got.len(), place(&wide, &req, 0).len());
-                for (a, b) in got.iter().zip(place(&wide, &req, 0)) {
-                    assert!(a.verts == b.verts && a.light == b.light);
-                }
-                frags += got.len();
+                let [got, wide] = [&all, &wide].map(|w| place(w, &req, 0).map(|m| m.pieces));
+                assert_eq!(got, wide);
+                frags += got.map_or(0, |p| p.len());
             }
         }
         assert!(frags > 1000, "{frags}");
