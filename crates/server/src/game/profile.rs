@@ -101,6 +101,9 @@ pub struct HostProfile {
     /// in `SV_ClientEnterWorld` (CoD2's `SV_AddTestClient`, lnxded
     /// 0x80913da): a fresh client state, the roster connecting then active.
     pub test_client_enters_world: bool,
+    /// `sessionteam` from the connect to the script's first write: 3 on 1.1 (0x42516) and CoD2
+    /// (0x80f8f5c), 0 on CoD4 (0x80a84d3).
+    pub connect_team: &'static str,
     /// The loop sounds broadcast through `r.broadcastTime` on 1.1 too
     /// (CoD2's, cod2-protocol.md 15.7).
     pub loop_sounds_broadcast_time: bool,
@@ -434,6 +437,7 @@ const fn cod1(
         },
         color_dvars: &[],
         test_client_enters_world: false,
+        connect_team: "spectator",
         loop_sounds_broadcast_time: false,
         broadcast_time_sends: false,
         trigger_wire: TriggerWire::Cod1,
@@ -573,6 +577,7 @@ pub static COD2: HostProfile = HostProfile {
     },
     color_dvars: crate::game::builtins::cvar::COD2_COLOR_DVARS,
     test_client_enters_world: true,
+    connect_team: "spectator",
     loop_sounds_broadcast_time: true,
     broadcast_time_sends: true,
     trigger_wire: TriggerWire::Cod2,
@@ -686,6 +691,7 @@ pub static COD4: HostProfile = HostProfile {
     },
     color_dvars: crate::game::builtins::cvar::COD4_COLOR_DVARS,
     test_client_enters_world: true,
+    connect_team: "none",
     loop_sounds_broadcast_time: true,
     broadcast_time_sends: true,
     trigger_wire: TriggerWire::Cod4,

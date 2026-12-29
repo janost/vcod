@@ -1242,6 +1242,10 @@ impl GameHost {
                 return None;
             }
         };
+        let team = Value::String(cx.intern_exact(self.profile.connect_team));
+        if let Some(c) = self.ents.get_mut(id).and_then(|e| e.client.as_mut()) {
+            c[fields::client_index("sessionteam")] = team;
+        }
         Some(id)
     }
 
