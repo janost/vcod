@@ -49,9 +49,7 @@ fn mirror_weapons_of(sim: &mut ClientSim, rt: &mut script::ScriptRuntime, slot: 
     sim.shellshock = c.life.shellshock;
     // The body, head and helmet the character script dressed the
     // client in: what a shot at it is traced against.
-    if let Some(a) = rt.client_assembly(slot)
-        && a != sim.assembly
-    {
+    if let Some(a) = rt.changed_assembly(slot, &sim.assembly) {
         sim.assembly = a;
     }
     // And back the other way: the sim owns where a player is, so the

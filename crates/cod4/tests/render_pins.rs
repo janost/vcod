@@ -59,6 +59,35 @@ fn spawns(map: &Map) -> Vec<([f32; 3], f32)> {
     out
 }
 
+/// What a retail client packed for effects it played on mp_crash, five bits a channel, read out of
+/// its memory (cod4-effects.md 19).
+#[test]
+fn an_effects_light_is_retails() {
+    let Some(install) = cod4_install() else {
+        return;
+    };
+    let (map, walked) = Map::load(&install, "english", "mp_crash").unwrap();
+    let g = map.light_grid.as_ref().unwrap();
+    let clip = ClipMap::from_assets(&walked.assets).unwrap();
+    let blocked = |a: [f32; 3], b: [f32; 3]| vcod_cod4::lightgrid::blocked(&clip, a, b);
+    for (p, want) in [
+        ([-159.7, -1421.4, 60.3], [168, 160, 144]),
+        ([235.0, 245.0, 197.0], [160, 144, 128]),
+        ([156.5, 1137.4, 141.7], [152, 144, 128]),
+        ([141.0, 173.0, 128.0], [88, 80, 64]),
+        ([97.9, 967.6, 141.7], [88, 80, 64]),
+        ([132.0, 182.7, 134.6], [64, 64, 48]),
+        ([-299.0, -526.0, 104.0], [160, 144, 128]),
+        // the sun does not win the vote
+        ([987.3, -1396.3, 64.0], [40, 32, 32]),
+        ([714.2, -443.8, 144.3], [40, 32, 32]),
+        ([155.7, 216.5, 167.6], [40, 32, 32]),
+    ] {
+        let got = g.average_at(p, map.sun_colour, &blocked).map(|c| c & 0xf8);
+        assert_eq!(got, want, "{p:?}");
+    }
+}
+
 #[test]
 fn the_light_grid_lookup_holds_its_bits() {
     let Some(install) = cod4_install() else {

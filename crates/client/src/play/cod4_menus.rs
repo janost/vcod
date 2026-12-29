@@ -26,7 +26,7 @@ use vcod_cod4::scriptmenu::{Cmd, Layout, LayoutItem, ScriptMenu, WINDOW_DECORATI
 use crate::console::shell::{Effect, Shell};
 use crate::frontend::edit_field::EditPos;
 use crate::frontend::listbox::ListKey;
-use crate::hud::cod2elem::ScreenPlacement;
+use crate::hud::cod2elem::{ScreenPlacement, placed};
 
 /// `CS_SCRIPT_MENUS` (cod4-netfields.md 8).
 pub const CS_SCRIPT_MENUS: u16 = 1970;
@@ -1197,7 +1197,12 @@ impl ScriptMenus {
             // The console's `developer`, which `options_game`'s language
             // row is `visible when` (cod4-hud.md 12.6).
             "developer" => self.host.cvars.get("developer").cloned(),
-            _ => browser::ui_dvar(&key).map(str::to_string),
+            _ => (front::REGISTERED
+                .iter()
+                .find(|(n, _)| *n == key)
+                .map(|r| r.1))
+            .or_else(|| browser::ui_dvar(&key))
+            .map(str::to_string),
         }
     }
 
@@ -1227,13 +1232,6 @@ impl ScriptMenus {
         let sid = gs.systeminfo("sv_serverid")?;
         Some(format!("mr {sid} {} {response}", open.slot))
     }
-}
-
-/// An item's rect placed in window pixels: x, y, w, h.
-pub fn placed(sp: &ScreenPlacement, (r, align): ([f32; 4], [i32; 2])) -> [f32; 4] {
-    let (x, w) = sp.axis(0, r[0], r[2], align[0]);
-    let (y, h) = sp.axis(1, r[1], r[3], align[1]);
-    [x, y, w, h]
 }
 
 /// `Rect_ContainsPoint`.
@@ -1495,7 +1493,7 @@ mod tests {
         m.host.players = vec![(3, "\";quit;".into())];
         m.player_index = Some(0);
         m.ui_script("votekick", &[]);
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert_eq!(
             effects,
@@ -1549,8 +1547,7 @@ mod tests {
     #[test]
     fn cod4_a_v_sets_the_console_as_the_server() {
         let mut m = ScriptMenus::default();
-        let mut shell = Shell::of(vcod_common::game::Game::Cod4);
-        shell.register_cod4_options();
+        let mut shell = Shell::cod4();
         let mut v = |shell: &mut Shell, line: &str| {
             m.command(&vcod_common::text::latin1_bytes(line), &gamestate());
             (
@@ -1653,7 +1650,7 @@ mod tests {
     fn cod4_a_setdvar_newline_sets_one_cvar() {
         let mut m = ScriptMenus::front_end();
         m.set_dvar("sensitivity", "5\nquit");
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let effects = console_effects(&mut m, &mut shell);
         assert!(
             effects
@@ -1666,7 +1663,7 @@ mod tests {
 
     #[test]
     fn host_refresh_copies_the_shell_only_after_it_moved() {
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut host = Host::from_shell(&shell, Vec::new());
         // A menu's own edit stands while the shell has not moved.
         host.cvars.insert("sensitivity".into(), "9".into());

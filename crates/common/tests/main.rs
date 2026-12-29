@@ -2,13 +2,16 @@
 
 mod cod2_iwd_iwi;
 mod doc_citations;
+mod doc_names;
 mod env_vars_documented;
 mod evidence_labels;
 mod game_protocol;
 mod gunskel_ab;
 mod ignored_tests_named;
 mod manifest_dir;
+mod module_headers;
 mod notice_ports;
+mod one_port;
 mod shader_corpus;
 mod skel11_ab;
 mod slope_seams;

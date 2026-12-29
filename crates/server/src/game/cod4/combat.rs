@@ -66,14 +66,12 @@ fn melee_ends(
 /// A surface flag the melee's traces swing on through (tested at
 /// 0x80a247b and 0x80a25fc).
 const SURF_MELEE_PASS: u32 = 0x10;
-/// The melee's mask (0x2806891, pushed at 0x80a2417 and 0x80a25a0).
-const MASK_MELEE: u32 = 0x280_6891;
 
 /// `EV_ITEM_PICKUP` (cod4-netfields.md 9), what retail sends for the touch
 /// of a dropped weapon already held (cod4-combat.md 6).
 pub(super) const EV_ITEM_PICKUP: u32 = vcod_cod4::pmove::weapon::ev::ITEM_PICKUP;
 
-pub use vcod_cod4::collision::MASK_SHOT;
+use vcod_common::contents::cod4::MASK_GRENADE;
 /// `iDFlags` 4.
 pub const DFLAG_NO_KNOCKBACK: i32 = 4;
 /// `Bullet_Fire`'s range for everything but a spread weapon.
@@ -666,17 +664,19 @@ impl Combat4 {
 
     fn rig(&mut self, c: &Character) -> Option<Arc<PlayerRig>> {
         let src = self.src.clone()?;
-        self.rigs
-            .entry(c.clone())
-            .or_insert_with(|| {
-                let mut rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
-                    .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
-                    .ok()?;
+        if let Some(r) = self.rigs.get(c) {
+            return r.clone();
+        }
+        let rig = PlayerRig::assemble_bones_with(&*src, c, &mut self.parts)
+            .inspect_err(|e| log::warn!("cod4 hit pose {}: {e:#}", c.body))
+            .map(|mut rig| {
                 let models = rig.models.iter().map(|(m, _)| m.as_str());
                 rig.base = src.base_quats(&rig.skeleton, models);
-                Some(Arc::new(rig))
+                Arc::new(rig)
             })
-            .clone()
+            .ok();
+        self.rigs.insert(c.clone(), rig.clone());
+        rig
     }
 }
 
@@ -1068,7 +1068,7 @@ impl Cod4Level {
         [forward, right, up]: [Vec3; 3],
         bodies: &HashMap<usize, Vec3>,
     ) -> Option<MeleeContact> {
-        let targets = super::entity_damage::Targets::of(self, MASK_MELEE);
+        let targets = super::entity_damage::Targets::of(self, MASK_GRENADE);
         let grenades = (targets.grenades.iter())
             .filter(|(_, owner, _)| *owner != Some(slot as u32))
             .map(|(b, _, _)| b);
@@ -1086,11 +1086,12 @@ impl Cod4Level {
             (corners[3], corners[4], true),
         ];
         for (from, to, open_start) in rays.chain(edges) {
-            let mut c = self.locational_trace(from, to, slot, &BULLET_PRIORITY, bodies, MASK_MELEE);
+            let mut c =
+                self.locational_trace(from, to, slot, &BULLET_PRIORITY, bodies, MASK_GRENADE);
             let mut met = None;
             for b in &models {
                 if let Some(h) = b
-                    .trace_surfs(from, to, c.fraction, MASK_MELEE)
+                    .trace_surfs(from, to, c.fraction, MASK_GRENADE)
                     .filter(|h| h.fraction < c.fraction)
                 {
                     c = Contact {
@@ -1130,7 +1131,7 @@ impl Cod4Level {
                     met = Some((p.id.0, Default::default()));
                 }
             }
-            if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_MELEE) {
+            if let Some((n, t)) = self.brush_trace(from, to, c.fraction, MASK_GRENADE) {
                 c = Contact {
                     fraction: t.fraction,
                     client: None,

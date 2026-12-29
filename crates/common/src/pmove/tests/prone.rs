@@ -461,14 +461,14 @@ fn a_1_5_airborne_body_still_samples_the_ground() {
 
 /// 0x26118: the refusal sets 0x8000 and pulls the view back further than 1.1's cap leaves it.
 #[test]
-fn a_1_5_prone_turn_into_a_wall_pulls_the_view_back() {
+fn a_1_5_or_uo_prone_turn_into_a_wall_pulls_the_view_back() {
     let w = test_world(&[(
         Vec3::new(-200.0, -60.0, 0.0),
         Vec3::new(200.0, -40.0, 100.0),
     )]);
     let w = MoveWorld::bare(&w);
     let mut off = Vec::new();
-    for rules in [MoveRules::V1_1, MoveRules::V1_5] {
+    for rules in [MoveRules::V1_1, MoveRules::V1_5, MoveRules::Uo] {
         let mut ps = PlayerState {
             rules,
             ..PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0)
@@ -492,8 +492,10 @@ fn a_1_5_prone_turn_into_a_wall_pulls_the_view_back() {
             ps.view_yaw_shorts,
         ));
     }
-    assert!(off[1].1, "{off:?}");
-    assert!(off[1].0 < off[0].0 - 1.0, "{off:?}");
+    for (version, got) in [("1.5", &off[1]), ("UO", &off[2])] {
+        assert!(got.1, "{version}: {off:?}");
+        assert!(got.0 < off[0].0 - 1.0, "{version}: {off:?}");
+    }
 }
 
 /// The floor and a pool of water `lo..hi` on it, its top 4 over the floor.

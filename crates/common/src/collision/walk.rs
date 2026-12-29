@@ -172,14 +172,7 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(
-                            sw.start,
-                            sw.end,
-                            sw.capsule,
-                            patch,
-                            self.arith(),
-                            self.uo_client(),
-                        )
+                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
                     {
                         return true;
                     }
@@ -293,14 +286,7 @@ impl CollisionWorld {
                 {
                     let patch = &self.patches[p as usize];
                     if patch.content_flags & sw.mask != 0
-                        && patch_meets(
-                            sw.start,
-                            sw.end,
-                            sw.capsule,
-                            patch,
-                            self.arith(),
-                            self.uo_client(),
-                        )
+                        && patch_meets(sw.start, sw.end, sw.capsule, patch, self.arith())
                     {
                         walk.patch_met = true;
                         return;
@@ -386,11 +372,10 @@ impl CollisionWorld {
                 if patch.content_flags & mask == 0 || !self.model_clips(patch.model, sw) {
                     return;
                 }
-                let uo = self.uo_client();
                 if sight {
-                    sight_patch(trace, start, end, patch, self.arith(), uo, prim);
+                    sight_patch(trace, start, end, patch, self.arith(), prim);
                 } else {
-                    clip_patch(trace, start, end, capsule, patch, self.arith(), uo, prim);
+                    clip_patch(trace, start, end, capsule, patch, self.arith(), prim);
                 }
             }
             // The static pass clips these (`clip_statics`); the walk never
@@ -500,7 +485,6 @@ impl CollisionWorld {
             }
             if let Some((f, normal, t)) = hit {
                 trace.fraction = f;
-                trace.enter = f;
                 trace.normal = Vec3::from_array(normal);
                 trace.surface_flags = surface_flags;
                 trace.hit = Some(Prim::Tri(t));
@@ -535,7 +519,7 @@ impl CollisionWorld {
         let hit = match arith {
             Arith::Msvc => {
                 self.terrain
-                    .clip_capsule_msvc(&tp, &sweep, trace.fraction, self.uo_client())
+                    .clip_capsule_msvc(&tp, &sweep, trace.fraction, self.build.uo_client)
             }
             _ => self
                 .terrain
@@ -543,7 +527,6 @@ impl CollisionWorld {
         };
         if let Some(h) = hit {
             trace.fraction = h.fraction;
-            trace.enter = h.fraction + crate::terrain::FRACTION_EPS;
             trace.normal = Vec3::from_array(h.normal);
             trace.surface_flags = surface_flags;
             trace.hit = Some(Prim::Tri(h.tri));

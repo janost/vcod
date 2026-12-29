@@ -12,8 +12,6 @@ use vcod_common::localize::Localized;
 use vcod_common::net::msg::{HudElem, hud_field as f};
 
 use vcod_common::net::protocol::CsLayout;
-#[cfg(test)]
-pub use vcod_common::net::protocol::{CS_LOCALIZED_V1, CS_SHADERS_V1};
 
 /// Retail's 640x480 virtual screen, scaled to fit the window and centred. `spread` is how
 /// far an edge-anchored element may move past the box: the pillarbox's width, 0 with
@@ -297,36 +295,11 @@ impl<'a> TextFont<'a> {
 
     /// `0x3001f490`'s text, style 3 (`0x3001f4d6`).
     fn draw(&self, s: &str, at: (f32, f32), color: [f32; 4], v: &Virtual, out: &mut Vec<HudQuad>) {
+        let (at, cell) = (v.point(at.0, at.1), self.cell.map(|c| c * v.scale));
+        let (scale, color) = (self.px_scale(v), v.tint(color));
         let style = TextStyle::SHADOWED;
-        match self.cell {
-            Some(cell) => {
-                let [px, py] = v.point(at.0, at.1);
-                let (scale, cell) = (self.px_scale(v), cell * v.scale);
-                let color = v.tint(color);
-                font::layout_fixed_styled(
-                    self.font, s, px, py, scale, cell, color, style, v.scale, out,
-                );
-            }
-            None => text(self.font, s, at, self.px_scale(v), color, style, v, out),
-        }
+        font::layout(self.font, s, at, scale, cell, color, style, v.scale, out);
     }
-}
-
-/// [`font::layout_styled`] at a virtual top-left; a `^N` keeps `color`'s
-/// alpha, as retail's does.
-pub fn text(
-    fnt: &Font,
-    s: &str,
-    (x, y): (f32, f32),
-    px_scale: f32,
-    color: [f32; 4],
-    style: TextStyle,
-    v: &Virtual,
-    out: &mut Vec<HudQuad>,
-) {
-    let [px, py] = v.point(x, y);
-    let color = v.tint(color);
-    font::layout_styled(fnt, s, px, py, px_scale, color, style, v.scale, out);
 }
 
 /// Draws `elems` in retail's order: sorted by `sort`, stably, so pass the
@@ -417,18 +390,17 @@ fn draw(
         return;
     }
 
-    let tween = |to: usize, from: usize| {
-        let or_font = |n: i32| if n == 0 { tf.height } else { n as f32 };
-        lerp_over(
-            or_font(e.get(from)),
-            or_font(e.get(to)),
-            now,
-            e.get(f::SCALE_START_TIME),
-            e.get(f::SCALE_TIME),
-        )
+    let size = |w: usize, h: usize| {
+        [w, h].map(|n| match e.get(n) {
+            0 => tf.height,
+            n => n as f32,
+        })
     };
-    let w = tween(f::WIDTH, f::FROM_WIDTH);
-    let h = tween(f::HEIGHT, f::FROM_HEIGHT);
+    let [w, h] = lerp(
+        size(f::FROM_WIDTH, f::FROM_HEIGHT),
+        size(f::WIDTH, f::HEIGHT),
+        tween(e.get(f::SCALE_START_TIME), e.get(f::SCALE_TIME), now),
+    );
     // The label leads the shader in one box; each aligns by its own height.
     let label_w = if label.is_empty() {
         0.0
@@ -472,20 +444,10 @@ pub fn clock_needle(material: &str) -> String {
 /// The element's top-left: `x`/`y` after the move tween, less the alignment
 /// share of its own `w` x `h`.
 fn place(e: &HudElem, now: i32, w: f32, h: f32) -> (f32, f32) {
-    let (start, time) = (e.get(f::MOVE_START_TIME), e.get(f::MOVE_TIME));
-    let x = lerp_over(
-        e.get(f::FROM_X) as f32,
-        e.get(f::X) as f32,
-        now,
-        start,
-        time,
-    );
-    let y = lerp_over(
-        e.get(f::FROM_Y) as f32,
-        e.get(f::Y) as f32,
-        now,
-        start,
-        time,
+    let [x, y] = lerp(
+        [e.get(f::FROM_X) as f32, e.get(f::FROM_Y) as f32],
+        [e.get(f::X) as f32, e.get(f::Y) as f32],
+        tween(e.get(f::MOVE_START_TIME), e.get(f::MOVE_TIME), now),
     );
     let share = |align: i32| match align {
         1 => 0.5,
@@ -498,23 +460,36 @@ fn place(e: &HudElem, now: i32, w: f32, h: f32) -> (f32, f32) {
     )
 }
 
-/// `to` once `time` ms from `start` have passed or when `time` is 0, `from`
-/// before `start`.
-fn lerp_over(from: f32, to: f32, now: i32, start: i32, time: i32) -> f32 {
-    // Server times wrap the way retail's C ints do.
+/// How far `now` is into the `length` ms from `start`: 0 before them, 1 past them or without any.
+/// Server times wrap the way retail's C ints do.
+pub(crate) fn tween(start: i32, length: i32, now: i32) -> f32 {
     let since = now.wrapping_sub(start);
-    if time <= 0 || since >= time {
-        return to;
+    if length <= 0 || since >= length {
+        return 1.0;
     }
-    let t = fguard::clamp(since as f32 / time as f32, 0.0, 1.0);
-    from + (to - from) * t
+    since.max(0) as f32 / length as f32
 }
 
+pub(crate) fn lerp<const N: usize>(from: [f32; N], to: [f32; N], t: f32) -> [f32; N] {
+    if t >= 1.0 {
+        return to;
+    }
+    std::array::from_fn(|i| from[i] + (to[i] - from[i]) * t)
+}
+
+/// `fromColor` to `color`, each byte over 255.
+pub(crate) fn fade(from: [u8; 4], to: [u8; 4], t: f32) -> [f32; 4] {
+    let unit = |c: [u8; 4]| c.map(|b| f32::from(b) / 255.0);
+    lerp(unit(from), unit(to), t)
+}
+
+/// `color.rgba` has red in the low byte and alpha in the high.
 fn fade_color(e: &HudElem, now: i32) -> [f32; 4] {
-    let to = unpack_color(e.get(f::COLOR));
-    let from = unpack_color(e.get(f::FROM_COLOR));
-    let (start, time) = (e.get(f::FADE_START_TIME), e.get(f::FADE_TIME));
-    std::array::from_fn(|i| lerp_over(from[i], to[i], now, start, time))
+    fade(
+        e.get(f::FROM_COLOR).to_le_bytes(),
+        e.get(f::COLOR).to_le_bytes(),
+        tween(e.get(f::FADE_START_TIME), e.get(f::FADE_TIME), now),
+    )
 }
 
 /// A localized-string configstring through the `[{command}]` pass
@@ -554,11 +529,6 @@ fn warn_once(what: &'static str, index: i32) {
     if warned.insert((what, index)) {
         log::warn!("hudelem: {what} index {index} has no configstring, element skipped");
     }
-}
-
-/// `color.rgba` as the wire carries it: red in the low byte, alpha in the high.
-pub fn unpack_color(rgba: i32) -> [f32; 4] {
-    rgba.to_le_bytes().map(|b| b as f32 / 255.0)
 }
 
 /// The ms a timer or clock element (types 4 to 9; CoD2's 7 to 12 less 3)
@@ -634,6 +604,7 @@ pub fn merge_label(label: &str, text: &str) -> String {
 pub(crate) mod tests {
     use super::*;
     use crate::hud::font::Glyph;
+    use vcod_common::net::protocol::CS_LAYOUT_V1;
 
     /// Every glyph 8 wide and 10 tall at `glyph_scale` 3, so at the default
     /// slot's 0.25 a glyph advances 6 virtual units and stands 7.5 tall.
@@ -749,7 +720,7 @@ pub(crate) mod tests {
 
     #[test]
     fn text_centres_on_its_point_both_ways() {
-        let cs = cs_with(&[(CS_LOCALIZED_V1 + 1, "HELLO")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.localized() + 1, "HELLO")]);
         let e = elem(&[
             (f::TYPE, 1),
             (f::TEXT, 1),
@@ -771,7 +742,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_fixed_slot_centres_each_glyph_in_its_cell() {
-        let cs = cs_with(&[(CS_LOCALIZED_V1 + 1, "^1AB")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.localized() + 1, "^1AB")]);
         let fixed = |font: i32| {
             elem(&[
                 (f::TYPE, 1),
@@ -836,7 +807,7 @@ pub(crate) mod tests {
 
     #[test]
     fn shader_element_fills_its_rect() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 5, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -861,7 +832,7 @@ pub(crate) mod tests {
 
     #[test]
     fn a_shader_shorter_than_its_font_aligns_by_its_own_height() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 5, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -877,7 +848,10 @@ pub(crate) mod tests {
 
     #[test]
     fn a_shader_label_leads_it_inside_the_aligned_box() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 5, "white"), (CS_LOCALIZED_V1 + 2, "AB")]);
+        let cs = cs_with(&[
+            (CS_LAYOUT_V1.shaders() + 5, "white"),
+            (CS_LAYOUT_V1.localized() + 2, "AB"),
+        ]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 5),
@@ -909,8 +883,8 @@ pub(crate) mod tests {
         assert_eq!(timer_ms(4, i32::MAX, i32::MIN), 998);
         assert_eq!(timer_ms(5, i32::MIN, i32::MAX), 0);
         assert_eq!(timer_ms(8, i32::MIN, i32::MAX), 1);
-        assert_eq!(lerp_over(0.0, 1.0, i32::MIN, i32::MAX, 100), 0.01);
-        assert_eq!(lerp_over(0.0, 1.0, i32::MAX, i32::MIN, 100), 0.0);
+        assert_eq!(tween(i32::MAX, 100, i32::MIN), 0.01);
+        assert_eq!(tween(i32::MIN, 100, i32::MAX), 0.0);
     }
 
     #[test]
@@ -925,7 +899,7 @@ pub(crate) mod tests {
 
     #[test]
     fn progress_bar_scale_tween_is_halfway_at_half_time() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 2, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 2, "white")]);
         let bar = |from_w: i32| {
             elem(&[
                 (f::TYPE, 3),
@@ -956,7 +930,7 @@ pub(crate) mod tests {
 
     #[test]
     fn fade_tween_is_halfway_at_half_time() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 2, "white")]);
+        let cs = cs_with(&[(CS_LAYOUT_V1.shaders() + 2, "white")]);
         let e = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 2),
@@ -974,19 +948,17 @@ pub(crate) mod tests {
 
     #[test]
     fn alpha_is_the_high_byte() {
-        assert_eq!(
-            unpack_color(0x80FF_0000_u32 as i32),
-            [0.0, 0.0, 1.0, 128.0 / 255.0]
-        );
-        assert_eq!(unpack_color(0x0000_00FF), [1.0, 0.0, 0.0, 0.0]);
+        let colour = |rgba: u32| fade_color(&elem(&[(f::COLOR, rgba as i32)]), 0);
+        assert_eq!(colour(0x80FF_0000), [0.0, 0.0, 1.0, 128.0 / 255.0]);
+        assert_eq!(colour(0x0000_00FF), [1.0, 0.0, 0.0, 0.0]);
     }
 
     #[test]
     fn sorted_by_sort_stably_across_both_arrays() {
         let cs = cs_with(&[
-            (CS_SHADERS_V1 + 1, "a"),
-            (CS_SHADERS_V1 + 2, "b"),
-            (CS_SHADERS_V1 + 3, "c"),
+            (CS_LAYOUT_V1.shaders() + 1, "a"),
+            (CS_LAYOUT_V1.shaders() + 2, "b"),
+            (CS_LAYOUT_V1.shaders() + 3, "c"),
         ]);
         let sh = |shader: i32, sort: f32| {
             let mut e = elem(&[
@@ -1075,7 +1047,10 @@ pub(crate) mod tests {
 
     #[test]
     fn hud_elems_stretch_full_width_and_keep_to_their_edge() {
-        let cs = cs_with(&[(CS_SHADERS_V1 + 1, "black"), (CS_LOCALIZED_V1 + 1, "9")]);
+        let cs = cs_with(&[
+            (CS_LAYOUT_V1.shaders() + 1, "black"),
+            (CS_LAYOUT_V1.localized() + 1, "9"),
+        ]);
         let bar = elem(&[
             (f::TYPE, 3),
             (f::SHADER, 1),

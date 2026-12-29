@@ -203,7 +203,7 @@ fn play(
     r.set_material_lib(map.materials.clone());
     r.load_world(&map.bsp, &fs).unwrap();
     let bsp = map.bsp;
-    let shell = crate::console::shell::Shell::new();
+    let shell = crate::console::shell::Shell::cod4();
     let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut audio = AudioSystem::with_aliases(
@@ -345,8 +345,7 @@ fn cod4_live_tracer_draws_the_corkscrew_beam() {
 #[test]
 fn cod4_live_bloc_vision_set_glows() {
     use std::sync::{Arc, Mutex};
-    let mut shell = crate::console::shell::Shell::new();
-    shell.register_cod4_options();
+    let mut shell = crate::console::shell::Shell::cod4();
     shell.apply_systeminfo(r"\sv_cheats\1");
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();

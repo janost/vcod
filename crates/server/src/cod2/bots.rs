@@ -366,7 +366,7 @@ impl BotWorld for Cod2Server {
             return Vec::new();
         };
         (0..level.players.len())
-            .map(|s| level.rt.client_team(s))
+            .map(|s| level.rt.client_team(s).wire())
             .collect()
     }
 
@@ -485,9 +485,15 @@ impl BotWorld for Cod2Server {
         cod2::move_ps(self.cod2_level()?, slot)
     }
 
-    /// None: not measured here.
-    fn fall_kills(&self, _: usize) -> Option<f32> {
-        None
+    /// Under the level's `bg_fallDamageMinHeight` and `MaxHeight`.
+    fn fall_kills(&self, slot: usize) -> Option<f32> {
+        let level = self.cod2_level()?;
+        let v = level.rt.client_vitals(slot);
+        let h = vcod_common::pmove::FallHeights {
+            min: level.rules.fall_damage_min_height,
+            max: level.rules.fall_damage_max_height,
+        };
+        Some(crate::nav::fall_that_kills(v.health, v.max_health, h))
     }
 
     fn climbing(&self, slot: usize) -> bool {
@@ -743,6 +749,34 @@ mod tests {
         assert!(BotWorld::connected(&sv, slot));
         sv.core.clients[slot].as_mut().unwrap().state = State::Zombie;
         assert!(!BotWorld::connected(&sv, slot));
+    }
+
+    #[test]
+    fn a_hurt_cod2_body_dies_of_a_shorter_fall() {
+        let Some(fs) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let now = std::time::Instant::now();
+        let mut sv = Cod2Server::new(
+            super::super::Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "falls".into(),
+                max_clients: 4,
+                gametype_script: None,
+            },
+            3,
+            now,
+        );
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let slot = sv.add_peaceful_bots(1)[0];
+        let mut kills = |health| {
+            let v = &mut sv.game.level.as_mut().unwrap().rt.host.clients[slot].vitals;
+            (v.health, v.max_health) = (health, 100);
+            BotWorld::fall_kills(&sv, slot).unwrap()
+        };
+        assert_eq!(kills(100), 480.0);
+        assert!(kills(10) < 300.0);
     }
 
     /// They stay out of `numVotingClients`: `callvote typemap` passes on the

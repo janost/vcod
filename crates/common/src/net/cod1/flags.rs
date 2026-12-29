@@ -110,142 +110,86 @@ pub fn pm_flags_v1_wire(f: i32) -> i32 {
     f & V1_PM_FLAGS_MASK
 }
 
-/// The inverse of [`pm_flags_v6_to_v1`] plus the 1.5-only bits. An unforced follow may cycle, as
-/// 1.5's `SpectatorClientEndFrame` (game.mp 0x39edd) sets it.
-pub fn pm_flags_v1_to_v6(f: i32) -> i32 {
-    const V6_OWN_VIEW: i32 = 0x20000;
-    const V6_MAY_CYCLE: i32 = 0x40000;
-    const V6_MAY_FREE: i32 = 0x80000;
-    const V6_WEAPON_DISABLED: i32 = 0x100000;
-    let mut out = f & 0xffff;
-    if f & PMF_FOLLOW != 0 {
-        out |= PMF_FOLLOW;
-        if f & PMF_FORCED_FOLLOW == 0 {
-            out |= V6_MAY_CYCLE;
-        }
-    }
-    for (bit, v6) in [
-        (PMF_OWN_VIEW, V6_OWN_VIEW),
-        (PMF_MAY_CYCLE, V6_MAY_CYCLE),
-        (PMF_MAY_FREE, V6_MAY_FREE),
-        (PMF_WEAPON_DISABLED, V6_WEAPON_DISABLED),
-    ] {
-        if f & bit != 0 {
-            out |= v6;
-        }
-    }
-    out
-}
-
-/// Protocol 6 `pm_flags` in 1.1's layout (docs/research/cod15-protocol-diff.md, "pm_flags"):
-/// 0x1..0x8000 keep their place, the view bits above were renumbered. On a follow, the cycle
-/// permission is the absence of [`PMF_FORCED_FOLLOW`].
-pub fn pm_flags_v6_to_v1(f: i32) -> i32 {
-    const V6_OWN_VIEW: i32 = 0x20000;
-    const V6_MAY_CYCLE: i32 = 0x40000;
-    const V6_MAY_FREE: i32 = 0x80000;
-    const V6_WEAPON_DISABLED: i32 = 0x100000;
-    let mut out = f & 0xffff;
-    let following = f & PMF_FOLLOW != 0;
-    for (v6, bit) in [
-        (V6_WEAPON_DISABLED, PMF_WEAPON_DISABLED),
-        (V6_MAY_CYCLE, if following { 0 } else { PMF_MAY_CYCLE }),
-        (V6_MAY_FREE, PMF_MAY_FREE),
-    ] {
-        if f & v6 != 0 {
-            out |= bit;
-        }
-    }
-    if f & PMF_FOLLOW != 0 {
-        out |= PMF_FOLLOW;
-        if f & V6_MAY_CYCLE == 0 {
-            out |= PMF_FORCED_FOLLOW;
-        }
-    }
-    if f & V6_OWN_VIEW != 0 {
-        out |= PMF_OWN_VIEW;
-    }
-    out
-}
-
-/// Protocol 22's view and permission bits (docs/research/coduo-diff.md, section 11): 1.5's, two
-/// places up, past sprinting and winded.
-const V22_FOLLOW: i32 = 0x40000;
-const V22_OWN_VIEW: i32 = 0x80000;
-const V22_MAY_CYCLE: i32 = 0x100000;
-const V22_MAY_FREE: i32 = 0x200000;
-const V22_WEAPON_DISABLED: i32 = 0x400000;
-const V22_SPRINT: i32 = 0x10000;
-const V22_WINDED: i32 = 0x20000;
-const V22_OVERHEATED: i32 = 0x800000;
-
 /// UO's sprinting, winded and gunner-overheated bits (coduo-diff.md section 11), held above
 /// protocol 22's 24 bits.
 pub const PMF_SPRINT_V22: i32 = 0x0100_0000;
 pub const PMF_WINDED_V22: i32 = 0x0200_0000;
 pub const PMF_OVERHEATED_V22: i32 = 0x0400_0000;
 
-/// Protocol 22 `pm_flags` in vcod's layout: 0x1..0x8000 as on 1.5, the
-/// view bits as [`pm_flags_v6_to_v1`] reads 1.5's.
-pub fn pm_flags_v22_to_v1(f: i32) -> i32 {
-    const FOLLOW: i32 = V22_FOLLOW;
-    const OWN_VIEW: i32 = V22_OWN_VIEW;
-    const MAY_CYCLE: i32 = V22_MAY_CYCLE;
-    let mut out = f & 0xffff;
-    if f & V22_WEAPON_DISABLED != 0 {
-        out |= PMF_WEAPON_DISABLED;
-    }
-    if f & (FOLLOW | MAY_CYCLE) == MAY_CYCLE {
-        out |= PMF_MAY_CYCLE;
-    }
-    if f & V22_MAY_FREE != 0 {
-        out |= PMF_MAY_FREE;
-    }
-    if f & FOLLOW != 0 {
-        out |= PMF_FOLLOW;
-        if f & MAY_CYCLE == 0 {
-            out |= PMF_FORCED_FOLLOW;
-        }
-    }
-    if f & OWN_VIEW != 0 {
-        out |= PMF_OWN_VIEW;
-    }
-    for (v22, bit) in [
-        (V22_SPRINT, PMF_SPRINT_V22),
-        (V22_WINDED, PMF_WINDED_V22),
-        (V22_OVERHEATED, PMF_OVERHEATED_V22),
-    ] {
-        if f & v22 != 0 {
-            out |= bit;
-        }
-    }
-    out
+/// Where a later protocol's `pm_flags` hold what 1.1 has above 0x8000, and what 1.1 lacks: the bits
+/// below keep their place.
+pub(super) struct PmLayout {
+    follow: i32,
+    own_view: i32,
+    may_cycle: i32,
+    may_free: i32,
+    weapon_disabled: i32,
+    /// The protocol's own bits, each with vcod's.
+    extra: &'static [(i32, i32)],
 }
 
-/// The inverse of [`pm_flags_v22_to_v1`], as [`pm_flags_v1_to_v6`] is of
-/// 1.5's.
-pub fn pm_flags_v1_to_v22(f: i32) -> i32 {
-    let mut out = f & 0xffff;
-    if f & PMF_FOLLOW != 0 {
-        out |= V22_FOLLOW;
-        if f & PMF_FORCED_FOLLOW == 0 {
-            out |= V22_MAY_CYCLE;
-        }
+/// 1.5's (docs/research/cod15-protocol-diff.md, "pm_flags").
+pub(super) const PM_V6: PmLayout = PmLayout {
+    follow: 0x10000,
+    own_view: 0x20000,
+    may_cycle: 0x40000,
+    may_free: 0x80000,
+    weapon_disabled: 0x100000,
+    extra: &[],
+};
+
+/// UO's (docs/research/coduo-diff.md, section 11): 1.5's two places up, past sprinting and winded.
+pub(super) const PM_V22: PmLayout = PmLayout {
+    follow: 0x40000,
+    own_view: 0x80000,
+    may_cycle: 0x100000,
+    may_free: 0x200000,
+    weapon_disabled: 0x400000,
+    extra: &[
+        (0x10000, PMF_SPRINT_V22),
+        (0x20000, PMF_WINDED_V22),
+        (0x800000, PMF_OVERHEATED_V22),
+    ],
+};
+
+impl PmLayout {
+    /// The bits that only move, the protocol's place and vcod's.
+    fn moved(&self) -> impl Iterator<Item = (i32, i32)> {
+        [
+            (self.own_view, PMF_OWN_VIEW),
+            (self.may_free, PMF_MAY_FREE),
+            (self.weapon_disabled, PMF_WEAPON_DISABLED),
+        ]
+        .into_iter()
+        .chain(self.extra.iter().copied())
     }
-    for (bit, v22) in [
-        (PMF_OWN_VIEW, V22_OWN_VIEW),
-        (PMF_MAY_CYCLE, V22_MAY_CYCLE),
-        (PMF_MAY_FREE, V22_MAY_FREE),
-        (PMF_WEAPON_DISABLED, V22_WEAPON_DISABLED),
-        (PMF_SPRINT_V22, V22_SPRINT),
-        (PMF_WINDED_V22, V22_WINDED),
-        (PMF_OVERHEATED_V22, V22_OVERHEATED),
-    ] {
-        if f & bit != 0 {
-            out |= v22;
-        }
+
+    /// The wire's `pm_flags` in vcod's layout. On a follow, the cycle permission is the absence of
+    /// [`PMF_FORCED_FOLLOW`].
+    pub(super) fn decode(&self, f: i32) -> i32 {
+        let moved = self.moved().filter(|(wire, _)| f & wire != 0);
+        let view = match (f & self.follow != 0, f & self.may_cycle != 0) {
+            (true, true) => PMF_FOLLOW,
+            (true, false) => PMF_FOLLOW | PMF_FORCED_FOLLOW,
+            (false, true) => PMF_MAY_CYCLE,
+            (false, false) => 0,
+        };
+        moved.fold(f & 0xffff | view, |out, (_, bit)| out | bit)
     }
-    out
+
+    /// The inverse of [`Self::decode`]. An unforced follow may cycle, as 1.5's
+    /// `SpectatorClientEndFrame` (game.mp 0x39edd) sets it.
+    pub(super) fn encode(&self, f: i32) -> i32 {
+        let moved = self.moved().filter(|(_, bit)| f & bit != 0);
+        let mut out = moved.fold(f & 0xffff, |out, (wire, _)| out | wire);
+        if f & PMF_FOLLOW != 0 {
+            out |= self.follow;
+        }
+        if f & PMF_MAY_CYCLE != 0 || f & (PMF_FOLLOW | PMF_FORCED_FOLLOW) == PMF_FOLLOW {
+            out |= self.may_cycle;
+        }
+        out
+    }
 }
 
 /// Protocol 22 `eFlags` in 1.1's layout: UO dropped 0x80 and moved every bit above it down one
@@ -313,6 +257,35 @@ pub const TEAM_AXIS: i32 = 1;
 pub const TEAM_ALLIES: i32 = 2;
 pub const TEAM_SPECTATOR: i32 = 3;
 
+/// A script's `sessionteam`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(i32)]
+pub enum Team {
+    #[default]
+    None = TEAM_NONE,
+    Axis = TEAM_AXIS,
+    Allies = TEAM_ALLIES,
+    Spectator = TEAM_SPECTATOR,
+}
+
+impl Team {
+    /// The team a script names, in retail's exact spelling. A caller says what any other text is.
+    pub fn from_script(s: &str) -> Option<Team> {
+        Some(match s {
+            "none" => Team::None,
+            "axis" => Team::Axis,
+            "allies" => Team::Allies,
+            "spectator" => Team::Spectator,
+            _ => return None,
+        })
+    }
+
+    /// `clientState.team`.
+    pub const fn wire(self) -> i32 {
+        self as i32
+    }
+}
+
 /// On `legsAnim`, `torsoAnim` and `ps.weapAnim`: every `set_anim` flips it, a repeat of the same
 /// clip included. The index is the low 9 bits.
 pub const ANIM_TOGGLEBIT: i32 = 512;
@@ -323,7 +296,7 @@ mod tests {
 
     #[test]
     fn v6_pm_flags_land_on_v1_bits() {
-        let map = pm_flags_v6_to_v1;
+        let map = |f| PM_V6.decode(f);
         // A live player, standing and sighted: 1.5's own-view bit is 0x20000.
         assert_eq!(map(0x20000 | 0x20), PMF_OWN_VIEW | 0x20);
         // Crouched after a jump: the jump-penalty bit keeps its place.
@@ -345,7 +318,7 @@ mod tests {
 
     #[test]
     fn v1_pm_flags_land_on_v6_bits() {
-        let map = pm_flags_v1_to_v6;
+        let map = |f| PM_V6.encode(f);
         assert_eq!(map(PMF_OWN_VIEW | PMF_DUCKED), 0x20000 | PMF_DUCKED);
         assert_eq!(map(PMF_FOLLOW | PMF_FORCED_FOLLOW), PMF_FOLLOW);
         assert_eq!(
@@ -356,7 +329,7 @@ mod tests {
         assert_eq!(map(PMF_OWN_VIEW | PMF_WEAPON_DISABLED), 0x20000 | 0x100000);
         // Every 1.1 value survives the round trip.
         for f in [0x40000, 0x40003, 0x10000, 0x30000, 0x40800, 0x4c010, 0x8000] {
-            assert_eq!(pm_flags_v6_to_v1(map(f)), f, "{f:#x}");
+            assert_eq!(PM_V6.decode(map(f)), f, "{f:#x}");
         }
         // So do the permissions.
         for f in [
@@ -364,7 +337,7 @@ mod tests {
             PMF_MAY_CYCLE | PMF_MAY_FREE,
             PMF_FOLLOW | PMF_MAY_FREE,
         ] {
-            assert_eq!(pm_flags_v6_to_v1(map(f)), f, "{f:#x}");
+            assert_eq!(PM_V6.decode(map(f)), f, "{f:#x}");
         }
     }
 
@@ -378,20 +351,20 @@ mod tests {
     fn v22_flags_land_on_v1_bits() {
         // The live captures: a free spectator 0x100000, a spawned player's
         // own view 0x80000 (coduo-diff.md 11).
-        assert_eq!(pm_flags_v22_to_v1(0x100000), PMF_MAY_CYCLE);
+        assert_eq!(PM_V22.decode(0x100000), PMF_MAY_CYCLE);
         assert_eq!(
-            pm_flags_v22_to_v1(0x80000 | PMF_DUCKED),
+            PM_V22.decode(0x80000 | PMF_DUCKED),
             PMF_OWN_VIEW | PMF_DUCKED
         );
         // Sprinting, winded and overheated have no 1.1 bit; vcod keeps
         // them above the wire's 24.
         assert_eq!(
-            pm_flags_v22_to_v1(0x80000 | 0x10000 | 0x20000 | 0x800000),
+            PM_V22.decode(0x80000 | 0x10000 | 0x20000 | 0x800000),
             PMF_OWN_VIEW | PMF_SPRINT_V22 | PMF_WINDED_V22 | PMF_OVERHEATED_V22
         );
-        assert_eq!(pm_flags_v22_to_v1(0x40000), PMF_FOLLOW | PMF_FORCED_FOLLOW);
-        assert_eq!(pm_flags_v22_to_v1(0x40000 | 0x100000), PMF_FOLLOW);
-        assert_eq!(pm_flags_v22_to_v1(0x300000), PMF_MAY_CYCLE | PMF_MAY_FREE);
+        assert_eq!(PM_V22.decode(0x40000), PMF_FOLLOW | PMF_FORCED_FOLLOW);
+        assert_eq!(PM_V22.decode(0x40000 | 0x100000), PMF_FOLLOW);
+        assert_eq!(PM_V22.decode(0x300000), PMF_MAY_CYCLE | PMF_MAY_FREE);
         for f in [
             PMF_MAY_CYCLE | PMF_MAY_FREE,
             PMF_FOLLOW | PMF_MAY_FREE,
@@ -400,7 +373,7 @@ mod tests {
             PMF_OWN_VIEW | PMF_DUCKED,
             PMF_OWN_VIEW | PMF_SPRINT_V22 | PMF_WINDED_V22,
         ] {
-            assert_eq!(pm_flags_v22_to_v1(pm_flags_v1_to_v22(f)), f, "{f:#x}");
+            assert_eq!(PM_V22.decode(PM_V22.encode(f)), f, "{f:#x}");
         }
 
         let map = eflags_v22_to_v1;

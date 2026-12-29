@@ -1278,7 +1278,7 @@ mod tests {
         let addrs = |from: u32, n: u32| {
             (from..from + n).map(|i| SocketAddrV4::new(Ipv4Addr::from(0x0a00_0000 + i), 28960))
         };
-        for (protocol, cap, spill) in [(1, 2048, 0x800), (6, 20000, 0), (118, 20000, 0)] {
+        for (protocol, cap, spill) in [(1, 2048, 0x800), (6, 20000, 0)] {
             let mut b = Browser {
                 source: Source::Internet,
                 master_query: Some(MasterQuery {

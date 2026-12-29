@@ -719,6 +719,10 @@ at `time` ms into a shock of `duration`:
   3.5 s before the end and its still until the last second; the
   concussion's fades over 7.5 and 15 s, so its white never reaches full.
   VERIFIED (the rawfiles).
+- That blend's age is on the server clock: 0x6124e1 takes the scene's time
+  (0xd5404ac) less the capture's, and `cg.time` goes into the refdef at
+  0x4528c6. VERIFIED (the code). That the scene's time is the refdef's is
+  INFERRED (CoD2's is).
 - The camera: 1.1's kick (`cod11-shellshock.md`), the same 128 points,
   `time * 0.001 / period` along them, `radius` eased out over the last
   3 s, turning the drawn view only (`CG_PerturbCamera`).
@@ -1013,6 +1017,11 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
   read near blur 6 from the first sample on, near end 178, 217, 236.5 and
   far start 3350, 2950, 2725 at 50 ms a frame. VERIFIED (live). So the gun
   is blurred in full at once.
+- The easing's clock is `cg.frametime` (read at 0x4524d6, times 0.001).
+  VERIFIED (the code). So nothing moves in a demo held by `cl_freezeDemo`, and
+  a level's first frame, whose frame time is the whole server time, takes half
+  the way at once. A held first frame of a dead player is therefore sharp where
+  the running demo blurs the ground and the body. VERIFIED (retail's pictures).
 - `R_UsingDepthOfField`: a view model range over a unit, a
   near range over a unit, or a far range over a unit with a far blur.
   INFERRED. `R_SetDepthOfField` takes the tweak's dvars under
@@ -1514,6 +1523,9 @@ actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
 AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
 shots down the sights (28 to 30) and the grenades' clips never move it.
 
-vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`.
-CoD2 1.3 has the same function at `CoD2MP_s.exe` 0x4cf730, which vcod does not
-have yet.
+The shellshock's kick comes after it (0x44c730, called at 0x451cb2) and turns
+only the refdef's axis, so the gun and the sight's overlay (0x4308c0, centred by
+0x42ff80) move on the screen against it. VERIFIED (the calls and the stores).
+
+vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`. CoD2 1.3 has
+the same function (cod2-hud.md 17.5).

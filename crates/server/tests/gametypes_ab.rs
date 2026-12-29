@@ -346,15 +346,12 @@ fn placed_points(
 ) -> Vec<([f32; 3], [f32; 3], [f32; 3])> {
     let path = fs.resolve_map(map).expect("map in the mounted paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&path).unwrap()).unwrap();
-    let world = vcod_server::world::World::from_bsp(&bsp, Some(fs));
     let proto = if uo {
         &PROTOCOL_V22
     } else {
         &vcod_common::net::protocol::PROTOCOL_V1
     };
-    world
-        .collision
-        .set_arith(vcod_common::patch::Arith::for_protocol(proto));
+    let world = vcod_server::world::World::try_from_bsp(&bsp, Some(fs), proto).unwrap();
     common::spawn_points(fs, map)
         .into_iter()
         .map(|(origin, angles)| {

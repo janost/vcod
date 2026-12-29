@@ -28,9 +28,7 @@ use crate::game::builtins::cod4_combat::{DeathState, draw_death_anim};
 use crate::game::combat::Attacker;
 use crate::game::entity::HUD_OWNER_ALL;
 use crate::game::host::{ClientEvent, SpawnMode};
-use crate::game::script::{
-    MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE, TEAM_SPECTATOR,
-};
+use crate::game::script::{MenuRef, ScriptRuntime, TEAM_ALLIES, TEAM_AXIS, TEAM_NONE};
 use crate::game::temp_entity::withheld;
 use vcod_gsc::Value;
 
@@ -783,7 +781,15 @@ impl Cod4Level {
                     brushes: &self.brushes,
                 };
                 let r = Vec3::splat(8.0);
-                let tr = pmove::PmWorld::trace(&world, eye, end, -r, r, ENTITYNUM_NONE, 0x81_0011);
+                let tr = pmove::PmWorld::trace(
+                    &world,
+                    eye,
+                    end,
+                    -r,
+                    r,
+                    ENTITYNUM_NONE,
+                    pmove::MASK_DEADSOLID,
+                );
                 vcod_common::x87::lerp_stored(eye, end, tr.fraction)
             }
             None => end,
@@ -1378,7 +1384,7 @@ impl Cod4Level {
     fn hud_team(&mut self, slot: usize) -> Option<i32> {
         self.players[slot].as_ref()?;
         self.rt.client_entity(slot)?;
-        Some(self.rt.client_team(slot))
+        Some(self.rt.client_team(slot).wire())
     }
 
     /// `ClientSpawn` (0x80a7c5d; cod4-gsc.md 7): a fresh playerstate at the spot, then the spawn's
@@ -1500,10 +1506,7 @@ impl Cod4Level {
     fn script_ps_writes(&mut self, slot: usize) {
         let team = self.rt.client_team(slot);
         let c4 = self.rt.host.cod4_mut();
-        let radar = usize::try_from(team)
-            .ok()
-            .and_then(|t| c4.team_radar.get(t).copied())
-            .unwrap_or(false);
+        let radar = (c4.team_radar.get(team.wire() as usize)).is_some_and(|on| *on);
         let c = &mut c4.clients[slot];
         c.buttons_since = 0;
         let (dof, loc) = (c.dof.take(), c.location_selection.take());
@@ -1724,7 +1727,7 @@ impl Cod4Level {
     fn watchable(&mut self, target: usize, refused: Refused) -> Option<PlayerState> {
         let theirs = self.archive.get(target)?.clone()?;
         let is_player = theirs.words[ps!("otherFlags")] & POF_PLAYER != 0;
-        (is_player && !refused.team(self.rt.client_team(target))).then(|| theirs.to_wire())
+        (is_player && !refused.team(self.rt.client_team(target).wire())).then(|| theirs.to_wire())
     }
 
     /// The copy (0x80a4ba9): `theirs` whole but this client's `eFlags` 0x100000 and current
@@ -2017,7 +2020,7 @@ impl Cod4Level {
                     .rt
                     .client_session(u)
                     .is_some_and(|s| s.state == SessionState::Playing)
-                && can(self.rt.client_team(u))
+                && can(self.rt.client_team(u).wire())
         })
     }
 
@@ -2031,14 +2034,7 @@ impl Cod4Level {
     pub fn client_state(&mut self, slot: usize) -> ClientState {
         let mut cs = ClientState::default();
         cs.0[0] = slot as u32;
-        let team = match self.rt.client_entity(slot) {
-            Some(_) => match self.rt.client_team(slot) {
-                t if t < 0 => TEAM_SPECTATOR,
-                t => t,
-            },
-            None => TEAM_SPECTATOR,
-        };
-        cs.0[const { cs_word("team") }] = team as u32;
+        cs.0[const { cs_word("team") }] = self.rt.client_team(slot).wire() as u32;
         cs.0[const { cs_word("attachedVehEntNum") }] = ENTITYNUM_NONE;
         cs.set_name(self.rt.host.client_name(slot));
         let c4 = &self.rt.host.cod4().clients[slot];
@@ -2698,10 +2694,11 @@ mod tests {
     }
 
     #[test]
-    fn a_spectator_with_nobody_playing_floats() {
+    fn a_spectator_floats_or_follows_the_first_player_it_may_watch() {
         let Some(mut level) = spectating_level() else {
             return;
         };
+        // With nobody playing he floats.
         for slot in 0..3 {
             put(&mut level, slot, "spectator", "spectator");
         }
@@ -2717,13 +2714,6 @@ mod tests {
         let ps = &level.players[0].as_ref().unwrap().ps;
         assert_eq!(ps.word(ps!("viewmodelIndex")), 0);
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
-    }
-
-    #[test]
-    fn a_spectator_follows_the_first_player_it_may_watch() {
-        let Some(mut level) = spectating_level() else {
-            return;
-        };
         put(&mut level, 0, "spectator", "spectator");
         put(&mut level, 1, "playing", "allies");
         put(&mut level, 2, "playing", "axis");
@@ -2745,12 +2735,27 @@ mod tests {
         );
         // Every team allowed, free flight refused: the allies player first.
         assert_eq!(watch(&mut level, 0, 0x10), (0xa, Some(1), 1, 0x10_0022));
+        // The follow keys step through them, past a refused team and only for a spectator.
+        let next = |level: &mut Cod4Level, slot: usize, dir: i32| {
+            level.follow_next(slot, dir);
+            level.rt.host.following(slot)
+        };
+        level.rt.host.clients[0].no_spectate = 0;
+        assert_eq!(next(&mut level, 0, 1), Some(2));
+        assert_eq!(next(&mut level, 0, 1), Some(1));
+        assert_eq!(next(&mut level, 0, -1), Some(2));
+        assert_eq!(next(&mut level, 1, 1), None, "he plays");
+        level.rt.host.clients[0].no_spectate = 0x2;
+        assert_eq!(next(&mut level, 0, 1), Some(1), "axis refused");
+        assert_eq!(next(&mut level, 0, 1), Some(1), "axis refused");
         // The script's own target, live without an `archivetime`: no follow keys.
         let force = |level: &mut Cod4Level, to: i32| {
             (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(to));
         };
         force(&mut level, 2);
         assert_eq!(watch(&mut level, 0, 0x10), (0x2, Some(2), 2, 0x10_0022));
+        level.rt.host.clients[0].no_spectate = 0;
+        assert_eq!(next(&mut level, 0, 1), Some(2), "the script's target");
         level.rt.host.cvars.set("sv_cheats", "1");
         let board_after = |level: &mut Cod4Level, dies: usize| -> Vec<usize> {
             level.rt.host.clients[dies].vitals.health = 100;
@@ -2792,41 +2797,5 @@ mod tests {
         assert_eq!(forced(&mut level).as_deref(), Some("-1"));
         let ps = &level.players[0].as_ref().unwrap().ps;
         assert_eq!(ps.pm_type(), pm_type::SPECTATOR);
-    }
-
-    #[test]
-    fn follow_cycling_steps_round_the_players() {
-        let Some(mut level) = spectating_level() else {
-            return;
-        };
-        put(&mut level, 0, "spectator", "spectator");
-        put(&mut level, 1, "playing", "allies");
-        put(&mut level, 2, "playing", "axis");
-        let all = |_: i32| true;
-        let cycle = |level: &mut Cod4Level, from: i32, dir: i32, can: &dyn Fn(i32) -> bool| {
-            level.rt.host.set_following(0, usize::try_from(from).ok());
-            level.follow_cycle(0, dir, can)
-        };
-        assert_eq!(cycle(&mut level, -1, 1, &all), Some(1));
-        assert_eq!(cycle(&mut level, 1, 1, &all), Some(2));
-        assert_eq!(cycle(&mut level, 2, 1, &all), Some(1));
-        assert_eq!(cycle(&mut level, 1, -1, &all), Some(2));
-        assert_eq!(cycle(&mut level, 2, -1, &all), Some(1));
-        let no_axis = |t: i32| t != TEAM_AXIS;
-        assert_eq!(cycle(&mut level, 1, 1, &no_axis), Some(1));
-        let none = |_: i32| false;
-        assert_eq!(cycle(&mut level, 1, 1, &none), None);
-        let next = |level: &mut Cod4Level, slot: usize, dir: i32| {
-            level.follow_next(slot, dir);
-            level.rt.host.following(slot)
-        };
-        level.rt.host.set_following(0, None);
-        level.rt.host.clients[0].no_spectate = 0;
-        level.rt.host.clients[1].no_spectate = 0;
-        assert_eq!(next(&mut level, 0, 1), Some(1));
-        assert_eq!(next(&mut level, 0, -1), Some(2));
-        assert_eq!(next(&mut level, 1, 1), None, "he plays");
-        (level.rt).set_client_field_for_test(0, "spectatorclient", Value::Int(2));
-        assert_eq!(next(&mut level, 0, 1), Some(2), "the script's target");
     }
 }

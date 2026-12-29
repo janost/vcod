@@ -1432,8 +1432,7 @@ length, summed x last and kept, with it times the bound (0x42225c-0x422285).
 1.1d keeps the dot and both lengths and sums x first. VERIFIED,
 disassembly. The partition bounds start from ±262144 (0x4227df-0x4227fc),
 where vcod's start from the float range; no stock point lies past that.
-VERIFIED (the instructions). vcod: `edge_list`'s `msvc` arm, its records
-`Terrain::verts_msvc` and `edges_msvc`.
+VERIFIED (the instructions). vcod: `edge_list`'s `msvc` arm.
 
 **The edge frames** (0x422b80-0x422c27, UO 0x4246c0-0x42479e): `w` the
 difference stored, `VectorNormalize` (0x42fc00: the squared length, the

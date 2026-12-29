@@ -240,6 +240,40 @@ pub fn latin1(b: &[u8]) -> String {
     b.iter().map(|&c| char::from(c)).collect()
 }
 
+/// The cvars `default_mp.cfg` and the cfgs it execs set, in order, as (name, rest of the tokens):
+/// every game runs it ahead of its config (CoD4 `iw3mp.exe` 0x4ff130, cod4-hud.md 12.2).
+pub fn startup_cvars(game: Game, read: impl Fn(&str) -> Option<Vec<u8>>) -> Vec<(String, String)> {
+    fn exec(
+        game: Game,
+        name: &str,
+        read: &dyn Fn(&str) -> Option<Vec<u8>>,
+        depth: u32,
+        out: &mut Vec<(String, String)>,
+    ) {
+        // `Cbuf_Execute`'s alias loop guard is 1024 deep; a cfg chain
+        // past a handful is a loop.
+        if depth > 8 {
+            return;
+        }
+        let Some(data) = read(name) else {
+            return;
+        };
+        for line in split_commands(&utf8_or_latin1(data)) {
+            let t = cmd_tokenize(game, &line);
+            match t.first().map(|w| w.to_ascii_lowercase()).as_deref() {
+                Some("set" | "seta" | "sets") if t.len() >= 2 => {
+                    out.push((t[1].clone(), t[2..].join(" ")));
+                }
+                Some("exec") if t.len() >= 2 => exec(game, &t[1], read, depth + 1, out),
+                _ => {}
+            }
+        }
+    }
+    let mut out = Vec::new();
+    exec(game, "default_mp.cfg", &read, 0, &mut out);
+    out
+}
+
 /// A text file's bytes: UTF-8 when they are, else [`latin1`], so a file
 /// in the engine's byte strings (a retail config's `ö`) loses nothing.
 pub fn utf8_or_latin1(bytes: Vec<u8>) -> String {
@@ -416,6 +450,12 @@ mod tests {
     use super::*;
 
     #[test]
+    fn clean_str_drops_colours_and_controls() {
+        assert_eq!(clean_str("^1Able^7\u{7f}"), "Able");
+        assert_eq!(clean_str("a^^b"), "a^");
+    }
+
+    #[test]
     fn float_prefix_takes_the_longest_finite_number() {
         for (word, want) in [
             ("1", Some(1.0)),
@@ -558,5 +598,33 @@ mod tests {
         assert_eq!(atoi_msvc("2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("-2147483648"), i32::MIN);
         assert_eq!(atoi_msvc("4294967297"), 1);
+    }
+
+    #[test]
+    fn startup_cvars_follow_the_execs() {
+        let read = |n: &str| {
+            Some(
+                match n {
+                    "default_mp.cfg" => {
+                        "bind TAB \"+scores\"\nexec gs.cfg // the rules\nset ui_buildLocation -60 460\n"
+                    }
+                    "gs.cfg" => {
+                        "set scr_game_spectatetype\t\t1 // free\nseta a 2; sets b \"x \u{fc}\"\n"
+                    }
+                    _ => return None,
+                }
+                .to_string(),
+            )
+        };
+        let want = [
+            ("scr_game_spectatetype".to_string(), "1".to_string()),
+            ("a".into(), "2".into()),
+            ("b".into(), "x \u{fc}".into()),
+            ("ui_buildLocation".into(), "-60 460".into()),
+        ];
+        let latin1 = |n: &str| read(n).map(|t| latin1_bytes(&t));
+        assert_eq!(startup_cvars(Game::Cod4, latin1), want, "Latin-1 files");
+        let utf8 = |n: &str| read(n).map(String::into_bytes);
+        assert_eq!(startup_cvars(Game::Cod4, utf8), want, "UTF-8 files");
     }
 }

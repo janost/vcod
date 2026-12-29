@@ -28,6 +28,20 @@ pub enum Mark {
     Toward([f32; 2]),
 }
 
+impl Mark {
+    /// Its place off the compass's centre.
+    pub fn offset(self, view_yaw: f32, eye: [f32; 3]) -> (f32, f32) {
+        match self {
+            Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
+            Mark::Toward([x, y]) => {
+                let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
+                let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
+                (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
+            }
+        }
+    }
+}
+
 /// `iCompassFriendInfo` read against the playerstate's origin. 0 is nobody.
 pub fn decode_friend_info(info: i32, origin: [f32; 3], pinged: bool) -> Option<Sighting> {
     if info == 0 {
@@ -125,14 +139,8 @@ impl CompassFriends {
     ) {
         for (i, chat) in self.live(now, own) {
             let slot = &self.slots[i];
-            let (dx, dy) = match slot.at.expect("live slots have a mark") {
-                Mark::At([x, y]) => compass_offset(view_yaw, eye, [x, y, 0.0]),
-                Mark::Toward([x, y]) => {
-                    let (ox, oy) = compass_offset(view_yaw, [0.0; 3], [x, y, 0.0]);
-                    let len = (ox * ox + oy * oy).sqrt().max(f32::EPSILON);
-                    (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
-                }
-            };
+            let mark = slot.at.expect("live slots have a mark");
+            let (dx, dy) = mark.offset(view_yaw, eye);
             let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = ICON / 2.0;
             if chat {

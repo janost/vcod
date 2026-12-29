@@ -223,6 +223,11 @@ impl Ui {
             key_fields: Default::default(),
             refused: HashSet::new(),
             server_cvars: HashMap::new(),
+            server_defaults: if load {
+                create::server_defaults(fs)
+            } else {
+                HashMap::new()
+            },
             cod2: (fs.game() == Game::Cod2).then(cod2::Cod2Rects::default),
             key_game: match fs.game() {
                 Game::Cod2 => (cdkey::KeyGame::Cod2, false),
@@ -424,9 +429,17 @@ mod tests {
         assert!(out.contains(&UiEffect::Command("quit".into())));
     }
 
+    /// `main`, a menu over it and the stock error popup's way out.
+    const ERROR_MENUS: &str = r#"{
+        menuDef { name "main" fullscreen 1 rect 0 0 640 480 }
+        menuDef { name "joinserver" rect 0 0 640 480 }
+        menuDef { name "error_popmenu" popup rect 200 160 240 160
+          onEsc { close error_popmenu ; open main } }
+    }"#;
+
     #[test]
     fn a_told_failure_keeps_the_menu_under_it() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_with_menu(ERROR_MENUS);
         let shell = Shell::new();
         let names = |ui: &Ui| -> Vec<String> {
             ui.open.iter().map(|&m| ui.menus[m].name.clone()).collect()
@@ -448,7 +461,7 @@ mod tests {
 
     #[test]
     fn a_drop_shows_its_reason_over_the_main_menu() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_with_menu(ERROR_MENUS);
         let shell = Shell::new();
         ui.show_error("Server timed out", &Shell::new(), &mut Vec::new());
         let names: Vec<_> = ui.open.iter().map(|&m| ui.menus[m].name.as_str()).collect();

@@ -1,4 +1,4 @@
-//! Snapshot entities to drawables, plus the per-entity legs/torso anim driver.
+//! CoD1's snapshot entities to drawables, plus the per-entity legs/torso anim driver.
 //! docs/research/clientstate-wire-format.md, docs/research/player-model-anim-system.md.
 
 use crate::camera;
@@ -3017,7 +3017,7 @@ mod tests {
         assert_eq!(l.origin, Vec3::X);
     }
     use vcod_common::net::msg::{ClientState, EntityState};
-    use vcod_common::net::protocol::{CS_MODELS_V1, CS_TAGS_V1, PROTOCOL_V1};
+    use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V1};
 
     /// The live mp_cassino Sherman: `xmodel` 36, configstring 441. On 1.1 `eType` 12 is an event
     /// entity.
@@ -3405,12 +3405,12 @@ mod tests {
 
     fn cs_table() -> Vec<String> {
         let mut cs = vec![String::new(); 2048];
-        cs[CS_MODELS_V1 + 5] = "xmodel/playerbody_american_airborne".into();
-        cs[CS_MODELS_V1 + 6] = "xmodel/basehead2".into();
-        cs[CS_MODELS_V1 + 7] = "xmodel/USAirborneHelmet".into();
-        cs[CS_MODELS_V1 + 9] = "xmodel/crate_misc1".into();
-        cs[CS_MODELS_V1 + 10] = "*2".into();
-        cs[CS_TAGS_V1 + 3] = "tag_helmet".into();
+        cs[CS_LAYOUT_V1.models() + 5] = "xmodel/playerbody_american_airborne".into();
+        cs[CS_LAYOUT_V1.models() + 6] = "xmodel/basehead2".into();
+        cs[CS_LAYOUT_V1.models() + 7] = "xmodel/USAirborneHelmet".into();
+        cs[CS_LAYOUT_V1.models() + 9] = "xmodel/crate_misc1".into();
+        cs[CS_LAYOUT_V1.models() + 10] = "*2".into();
+        cs[CS_LAYOUT_V1.tags() + 3] = "tag_helmet".into();
         cs
     }
 

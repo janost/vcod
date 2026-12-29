@@ -657,7 +657,6 @@ fn wall_capture() -> (Vec<UserCmd>, Vec<WallSnap>) {
 /// 10.4). The push's direction is `rand()`'s: the gates above hold it.
 #[test]
 fn a_pushed_player_slides_along_a_wall_as_retail_does() {
-    use vcod_common::collision::CollisionWorld;
     use vcod_common::movetrace::MoveWorld;
     use vcod_common::pmove::cmd::{self, EventRing};
     use vcod_common::pmove::{PMF_TIME_KNOCKBACK, PlayerState};
@@ -669,11 +668,7 @@ fn a_pushed_player_slides_along_a_wall_as_retail_does() {
         .find_map(|l| l.strip_prefix("7 "))
         .expect("configstring 7");
     let weapons = vcod_common::weapon_table::from_configstring(&fs, cs7);
-    let bsp_path = fs.resolve_map("mp_carentan").unwrap();
-    let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
-    let world =
-        CollisionWorld::with_statics(&bsp, &vcod_common::props::static_models(&fs, &bsp.entities));
-    world.unlink_script_brushes(&bsp.entities, "dm");
+    let [world, _] = common::both_builds(&fs, "mp_carentan", "dm");
     let mw = MoveWorld::bare(&world);
     let (cmds, snaps) = wall_capture();
     let (mut compared, mut pushed, mut held) = (0, 0, 0);

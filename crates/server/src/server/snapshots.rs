@@ -139,7 +139,7 @@ impl Server {
                     (
                         rt.client_model_index(slot),
                         rt.client_attachments(slot),
-                        rt.client_team(slot),
+                        rt.client_team(slot).wire(),
                     )
                 })
                 .collect(),
@@ -313,7 +313,7 @@ impl Server {
                     .module
                     .script
                     .as_mut()
-                    .map_or(script::TEAM_SPECTATOR, |rt| rt.client_team(slot))
+                    .map_or(script::TEAM_SPECTATOR, |rt| rt.client_team(slot).wire())
             })
             .collect();
 
@@ -683,7 +683,7 @@ cmds {processed} span {span} queued {queued} ack {} behind {ack_behind} {base_de
                     sim.to_wire(self.game.proto, slot as i32, c.last_processed_st)
                 });
                 if let Some(rt) = self.game.module.script.as_mut() {
-                    let team = rt.client_team(slot);
+                    let team = rt.client_team(slot).wire();
                     ps.arrays.hud_archived = rt.hud_elems(slot, team).0;
                     ps.arrays.objectives = rt.host.objectives_for(slot, team);
                 }
@@ -829,18 +829,9 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         sv.set_protocol(&PROTOCOL_V6);
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(
+            test_world(&[]).under(vcod_common::patch::Arith::Stored),
+        ));
         install_script(
             &mut sv,
             ScriptRuntime::for_test_at(
@@ -892,18 +883,7 @@ mod tests {
         let now = Instant::now();
         let mut sv = Server::new(cfg(), now);
         // A flat floor to fly over; without a world the sim freezes.
-        sv.load_world(World {
-            collision: test_world(&[]),
-            vis: vcod_common::bsp::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        });
+        sv.load_world(World::bare(test_world(&[])));
         let mut nc = begun(&mut sv, now);
 
         let mut ring = SnapshotRing::new();

@@ -5,7 +5,9 @@
 //! section 12). The pause itself is `timescale 0`, which the engine reads
 //! when it steps the game clock (`Server::game_step_ms`).
 
+use crate::follow::SessionState;
 use crate::game::host::GameHost;
+use vcod_common::net::flags::Team;
 use vcod_gsc::Cx;
 
 /// Configstring 1628: the milliseconds the banner counts down from, empty
@@ -28,8 +30,8 @@ pub struct MatchTimeout {
     started_ms: i32,
     /// When the recovery ends; 0 when none runs.
     recovery_until_ms: i32,
-    /// The calling side as `sessionTeam` numbers it: 1 axis, 2 allies.
-    team: i32,
+    /// The calling side.
+    team: Team,
 }
 
 impl MatchTimeout {
@@ -39,16 +41,6 @@ impl MatchTimeout {
             bank: [bank_ms; 2],
             ..Self::default()
         }
-    }
-}
-
-/// `sessionTeam` as the game module numbers it.
-fn team_number(team: Option<&str>) -> i32 {
-    match team {
-        Some("axis") => 1,
-        Some("allies") => 2,
-        Some("spectator") => 3,
-        _ => 0,
     }
 }
 
@@ -67,10 +59,10 @@ impl GameHost {
 
     /// Whether `slot` is playing on a side, the test both commands open
     /// with (`sessionState == SESS_PLAYING`, `sessionTeam != TEAM_SPECTATOR`).
-    fn timeout_side(&mut self, cx: &mut Cx, slot: usize) -> Option<i32> {
-        let state = self.client_field(cx, slot, "sessionstate");
-        let team = team_number(self.client_field(cx, slot, "sessionteam").as_deref());
-        (state.as_deref() == Some("playing") && team != 3).then_some(team)
+    fn timeout_side(&self, cx: &Cx, slot: usize) -> Option<Team> {
+        let state = self.client_state(cx, slot);
+        let team = self.client_team(cx, slot)?;
+        (state == Some(SessionState::Playing) && team != Team::Spectator).then_some(team)
     }
 
     /// `Cmd_MatchTimeout_f`. Returns the server commands in send order: `Some(slot)` to the caller,
@@ -93,8 +85,8 @@ impl GameHost {
             return reply("PATCH_1_5_TIMEOUT_ALREADYINPROGRESS");
         }
         let (side, name) = match team {
-            2 => (0, "GAME_ALLIES"),
-            1 => (1, "GAME_AXIS"),
+            Team::Allies => (0, "GAME_ALLIES"),
+            Team::Axis => (1, "GAME_AXIS"),
             _ => return reply("PATCH_1_5_TIMEOUT_INVALIDGAMETYPE"),
         };
         if self.cvars.int("g_timeoutsAllowed") <= self.timeout.called[side] {
@@ -174,7 +166,7 @@ impl GameHost {
         if t.length_ms == 0 || now_ms < t.started_ms.wrapping_add(t.length_ms) {
             return false;
         }
-        let side = if t.team == 2 { 0 } else { 1 };
+        let side = if t.team == Team::Allies { 0 } else { 1 };
         t.bank[side] -= t.length_ms;
         t.length_ms = 0;
         let recovery = self.cvars.int("g_timeoutRecovery");
@@ -201,27 +193,14 @@ impl GameHost {
 mod tests {
     use super::*;
     use crate::game::commands::one;
-    use vcod_gsc::{Host, Value};
 
     fn host(vm: &mut vcod_gsc::Vm, teams: &[&str]) -> GameHost {
-        let mut host = GameHost::new(&crate::game::profile::COD1_11, vec![String::new(); 2048]);
+        let mut host = crate::game::testing::clients(vm, teams, |slot| format!("^2p{slot}"));
         host.cvars = crate::cvars::Cvars::for_protocol(6);
         host.cvars.set("g_timeoutsAllowed", "2");
         host.cvars.set("g_timeoutLength", "15000");
         host.cvars.set("g_timeoutRecovery", "5000");
         host.timeout = MatchTimeout::new(180_000);
-        for (slot, team) in teams.iter().enumerate() {
-            vm.with_cx(|cx| {
-                host.ents.spawn_client(cx, slot, None).expect("a client");
-                for (field, value) in [("sessionteam", *team), ("sessionstate", "playing")] {
-                    let ent = host.ents.handle(slot as u32).unwrap();
-                    let atom = cx.intern_folded(field);
-                    let v = Value::String(cx.intern_exact(value));
-                    host.set_field(cx, ent, atom, v).unwrap();
-                }
-            });
-            host.clients[slot].name = format!("^2p{slot}");
-        }
         host
     }
 

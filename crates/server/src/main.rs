@@ -708,7 +708,7 @@ fn cod1_server(mut args: Args, sock: UdpSocket) -> Result<(Server, Net)> {
     );
     server.set_protocol(protocol);
     server.build_nav_in_background(true);
-    let mut world = vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs))
+    let mut world = vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), protocol)
         .with_context(|| format!("loading {}", args.map))?;
     world.collision.set_source(map_source);
     server.load_world(world);

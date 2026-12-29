@@ -160,7 +160,7 @@ mod tests {
                 "main() { e = spawn(\"script_origin\", (0, 0, 0)); wait 0.5; e playsound(\"late_alias\"); }",
             ),
         );
-        let slot = vcod_common::net::protocol::CS_SOUNDS_V1 + 1;
+        let slot = PROTOCOL_V1.cs.sounds() + 1;
         // sv_time starts at 0 and each tick advances it one 50 ms frame, so
         // the thread is still suspended after the first.
         sv.tick(now);

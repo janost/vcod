@@ -557,9 +557,9 @@ otherwise.
   - The locational bone trace (`BoneTraceCtx::arith`, 3.1). Its hit point on
     a body keeps the stack (`combat::trace_point`).
 
-  A 1.5 or UO server sets
-  `CollisionWorld::set_arith(Arith::for_protocol(..))`; a replay world in a
-  test sets it too. A 1.5 or UO body's bones for a trace or a tag link come
+  A world's terrain and patch records are built for one arithmetic, which its
+  traces then run: a server's and a replay test's for
+  `TraceBuild::server(Arith::for_protocol(..))`. A 1.5 or UO body's bones for a trace or a tag link come
   from the engine's own unnormalized anim records and skeleton build
   (`PoseBuffer::stored_worlds`, combat doc 3.1.2),
   not the glam pose. A 1.1 body's come from 1.1d's
@@ -570,12 +570,12 @@ otherwise.
   14.1.1, 14.1.2). The client draws every CoD1 body, 1.5's and UO's too, off
   its records under the clients' one sampler (`Arith::Msvc`,
   `PoseBuffer::locals_from_kept`, 15.8.3), never the slerped blend. The
-  client's world runs `Arith::for_client()` on every protocol: the Windows
+  client's world is `TraceBuild::client(..)` on every protocol: the Windows
   clients are one MSVC build that stores some of those and keeps the rest
   (8), so a client replay of a Linux capture corrects in the last bits. It
   sums each dot product in an order of its own per site and builds its own
   terrain records, edge list and edge frames (8.4, 8.5); a UO install's
-  client sets `CollisionWorld::set_uo_client`, whose patch build and
+  client has `TraceBuild::uo_client`, whose patch build and
   terrain capsule clip can part from 1.5's. Its terrain position test reads
   a triangle of no area as inside (8.5).
 - A sweep, point or capsule, that meets a model-0 patch is clipped again in
@@ -1366,10 +1366,10 @@ otherwise.
 ### CoD4 assets, rendering, sound
 
 - A CoD4 player's control bones turn in `tag_origin`'s frame, not the
-  model's as CoD1's do (`vcod_cod4::skel::player_mats`, both the server's
-  hit poses and the client's drawn bodies). `PoseBuffer::bone_worlds` of a
-  CoD4 body still holds CoD1's turn: a body strafing 45 degrees has its
-  head 5 units off (cod4-player-anims.md 8).
+  model's as CoD1's do (`vcod_cod4::skel::player_mats_sampled`, both the
+  server's hit poses and the client's drawn bodies).
+  `PoseBuffer::bone_worlds` of a CoD4 body still holds CoD1's turn: a body
+  strafing 45 degrees has its head 5 units off (cod4-player-anims.md 8).
 - `iw3mp.exe`'s x87 runs at double precision, not Direct3D's single: it
   creates its device with `D3DCREATE_FPU_PRESERVE` over the CRT's `_PC_53`
   (cod4-player-anims.md 11). A port of the client's arithmetic keeps
@@ -1410,6 +1410,9 @@ otherwise.
   test's `bot_world(.., Vec::new())` and `nav_build` clip the clip map alone.
 - Jump edges stay as CoD1's walks prove them: walked again under 1.7's pmove
   and dropped where it missed, bots stalled by the dropped ones.
+- At a wall flagged for the mantle, pmove climbs where the bot meant to jump,
+  and may carry it over. Such a jump edge keeps the climb's landing and fall
+  (`NavGraph::land_jumps`).
 - 1.7's `kill` wants `sv_cheats`, so a bot held in a crease leaves through the
   team menu (`BotWorld::respawn`). The menu thread waits on one `menuresponse`
   at a time: a second `mr` in one frame is lost.

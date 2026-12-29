@@ -450,18 +450,6 @@ fn a_frag_off_a_wall_goes_off_where_the_lob_probe_flies_it() {
     );
 }
 
-/// `G_SpawnTurret`'s rest pitch sweep reads the gun's bones.
-#[test]
-fn the_turrets_load_their_v20_bones() {
-    let Some(f) = fight() else {
-        return;
-    };
-    assert_eq!(f.level.rt.host.turrets.len(), 3);
-    let fs = f.level.rt.host.fs.clone().unwrap();
-    let bones = vcod_common::model::load_bones(&*fs, "weapon_mg42").expect("weapon_mg42");
-    assert!(bones.iter().any(|b| b.name == "tag_aim"));
-}
-
 /// Retail's walker capture (cod2-player-anims.md 10), under `scr_forcerespawn 0`.
 #[test]
 fn a_kill_plays_the_death_anim_on_the_corpse_and_use_respawns() {

@@ -1,3 +1,5 @@
+//! The renderer's unit tests, a few of them on a headless renderer.
+
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;
@@ -52,6 +54,7 @@ fn gather_copies_visible_ranges_batch_by_batch() {
 #[test]
 fn past_the_quad_cap_the_farthest_go() {
     let at = |x: usize| crate::fx::sim::FxQuad {
+        blast: 0,
         verts: [[x as f32, 0.0, 0.0]; 4],
         uvs: [[0.0; 2]; 4],
         rgba: [1.0; 4],
@@ -2298,7 +2301,7 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
     let join = |(surfs, skins, draws): &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>),
                 k,
                 stops: &[Option<usize>]| {
-        ent_join(&items, k, draws, (surfs, skins), |_| 0, stops, true)
+        ent_join(&items, k, draws, (surfs, skins), |_| 0, stops)
     };
     // the run's one draw: (items, first index, index count)
     let run = |c: &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>), k, stops: &[Option<usize>]| {
@@ -2382,7 +2385,7 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     let skins = vec![ent_skin(1); 2];
     let one_model = |_| 0;
     let join = |draws: &[EntDraw], k, model_of: &dyn Fn(u32) -> usize, stops: &[Option<usize>]| {
-        let j = ent_join(&items, k, draws, (&surfaces, &skins), model_of, stops, true);
+        let j = ent_join(&items, k, draws, (&surfaces, &skins), model_of, stops);
         let (a, recs) = join_args(&skins[0], &j, Depth::Plain);
         assert_eq!(a.len(), 1);
         let insts: Vec<u32> = recs.iter().map(|r| r.0).collect();
@@ -2401,16 +2404,6 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
         (4, args(9, 2, 0, 0)),
         "another model"
     );
-    let unjoined = ent_join(
-        &items,
-        0,
-        &draws,
-        (&surfaces, &skins),
-        one_model,
-        &[None],
-        false,
-    );
-    assert_eq!(unjoined.instances, 0..1, "joins off draw one instance");
     let mut gap = draws.clone();
     gap[4].inst = 5;
     gap[5].inst = 5;
@@ -2464,28 +2457,23 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     let same = |_| (false, None);
     // (instance, surface)
     let surfs = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0)];
-    let draw = |k, model_of: &dyn Fn(u32) -> usize, joins| {
-        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, same, joins);
+    let draw = |k, model_of: &dyn Fn(u32) -> usize| {
+        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, same);
         let (a, recs) = join_args(&skins[0], &j, Depth::Prepass);
         (j.items, a, recs)
     };
     assert_eq!(
-        draw(0, &one_model, true),
+        draw(0, &one_model),
         (4, vec![(0, args(9, 2, 0, 0))], vec![(0, 7), (1, 7)])
     );
     assert_eq!(
-        draw(4, &one_model, true),
+        draw(4, &one_model),
         (2, vec![(0, args(6, 2, 0, 0))], vec![(2, 7), (3, 7)])
     );
     assert_eq!(
-        draw(4, &|i| usize::from(i == 3), true),
+        draw(4, &|i| usize::from(i == 3)),
         (1, vec![(0, args(6, 1, 0, 0))], vec![(2, 7)]),
         "another model"
-    );
-    assert_eq!(
-        draw(0, &one_model, false),
-        (1, vec![(0, args(6, 1, 0, 0))], vec![(0, 7)]),
-        "joins off"
     );
     let mut soft = skins.clone();
     let Ok(mut s) = Rc::try_unwrap(ent_skin(1)) else {
@@ -2493,7 +2481,7 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     };
     s.stages[0].rigid = false;
     soft[0] = Rc::new(s);
-    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, same, true);
+    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, same);
     assert_eq!(
         (j.items, j.indices),
         (1, 0..6),
@@ -2531,7 +2519,7 @@ fn a_prepass_join_breaks_where_the_cull_stage_or_cut_image_differs() {
             let image = images[surfaces[s as usize].skin];
             prepass_reads(&skins[s as usize], image, cull_of, depth)
         };
-        prepass_join(&surfs, 0, (&surfaces, skins), |_| 0, reads, true).items
+        prepass_join(&surfs, 0, (&surfaces, skins), |_| 0, reads).items
     };
     // (depth-only draws' items, floatZ draws' items)
     let both = |a: Rc<EntSkin>, b: Rc<EntSkin>| {
@@ -3432,6 +3420,79 @@ mod uo {
         );
     }
 
+    /// CoD2 (Mac 0x58d06): blast by blast, in one the last registered shader first, whatever its
+    /// material's sort.
+    #[test]
+    fn a_cod2_blast_draws_by_registration() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        fs.overlay(
+            "scripts/a.shader",
+            b"cloud\n{\nsort 5\n{\nmap cloud\n}\n}\n".to_vec(),
+        );
+        let Some((mut r, _errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_fx_order(FxNames::Cod2(["smoke", "fire"].map(String::from).into()));
+        let quad = |blast: u32, shader: &str| {
+            let mut q = frame_rig::fx_quad(glam::Vec3::ZERO, 0.0, 100.0, shader);
+            q.blast = blast;
+            q
+        };
+        let quads = [
+            (2, "smoke"),
+            (1, "smoke"),
+            (2, "late"),
+            (1, "fire"),
+            (0, "tracer"),
+            // snow_wind_doorway twice: the second one's clouds go between
+            (3, "smoke"),
+            // a refractive one, before every blast
+            (3, "haze"),
+        ];
+        let haze = Material {
+            name: "haze".into(),
+            distortion: Some([5.0; 2]),
+            ..r.shader_lib.get("cloud").unwrap().clone()
+        };
+        r.shader_lib.insert_missing(haze);
+        r.set_fx_quads(&fs, quads.map(|(b, s)| quad(b, s)).into(), 0.0);
+        let drawn: Vec<&str> = r.fx.runs.iter().map(|r| &*r.image).collect();
+        assert_eq!(
+            drawn,
+            ["tracer", "cloud", "fire", "smoke", "late", "smoke", "smoke"]
+        );
+
+        // A CoD4 cloud keeps its material's sort, under the sprites (iw3mp.exe 0x61a7b3).
+        let file = b"Cloud\n{\nlife 9000\nshaders\n[\ncloud\n]\n}\n\
+            Particle\n{\nlife 9000\nshaders\n[\nsprite\n]\n}\n";
+        fs.overlay("fx/a.efx", file.to_vec());
+        r.set_fx_order(FxNames::Cod2(["cloud", "sprite"].map(String::from).into()));
+        for (cod4, order) in [(false, ["sprite", "cloud"]), (true, ["cloud", "sprite"])] {
+            let mut effect = crate::fx::cod2::load(&fs, "fx/a").unwrap();
+            effect.emitters.iter_mut().for_each(|e| e.cod4 = cod4);
+            let mut fx = crate::fx::sim::FxSystem::new();
+            let at = crate::fx::sim::SpawnAt::Point {
+                pos: glam::Vec3::ZERO,
+            };
+            fx.spawn_effect_for_test(effect, at, 0.0);
+            fx.spawn_chained(&fs, 0.0);
+            let eye = glam::Vec3::X * 100.0;
+            r.set_fx_quads(
+                &fs,
+                fx.build_quads(eye, glam::Vec3::Y, glam::Vec3::Z, 0.0),
+                0.0,
+            );
+            r.set_fx_clouds(
+                &fs,
+                None,
+                &fx.clouds(eye, glam::Vec3::Y, glam::Vec3::Z, 0.0),
+                0.0,
+            );
+            let drawn: Vec<&str> = r.fx.runs.iter().map(|r| &*r.image).collect();
+            assert_eq!(drawn, order, "cod4 {cod4}");
+        }
+    }
+
     /// The order `shaderlist 1` prints in the retail UO client on this demo
     /// (cod11-events-and-fx.md 10).
     #[test]
@@ -3450,9 +3511,9 @@ mod uo {
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
         let paths = crate::fx::registry::level_effects(cs, &p.cs, &weapons, true);
         let mut fx = crate::fx::sim::FxSystem::new();
-        let built = fx.preload_cod1(&fs, paths.iter().map(String::as_str));
+        let built = fx.preload(&fs, paths.iter().map(String::as_str));
         let lib = material_lib(&fs);
-        let mut order = FxOrder::new(&lib, &built.order);
+        let mut order = FxOrder::new(&lib, &FxNames::Cod1(built.order.clone()));
         let retail = [
             "smoke/smk_p_none_wht_a",
             "weapon_v/smk_p_none_wht_a",

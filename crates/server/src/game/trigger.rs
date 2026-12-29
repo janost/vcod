@@ -9,6 +9,7 @@ use crate::game::slot::ClientSlot;
 use glam::Vec3;
 use std::collections::BTreeMap;
 use vcod_common::fguard;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Atom, Cx, EntId, Host, Value};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -124,8 +125,8 @@ pub struct DamageSpec {
     pub accumulate: i32,
     pub threshold: i32,
     pub spawnflags: i32,
-    /// UO's `teamname` key: 1 `axis`, 2 `allies`, else 0.
-    pub team: i32,
+    /// UO's `teamname` key, `axis` or `allies`.
+    pub team: Team,
     /// `flags & 0x8000`.
     pub grenade_touch: bool,
 }
@@ -1272,16 +1273,8 @@ mod tests {
         let (mut vm, mut host) = crate::game::testing::fixture();
         let world = |extra: &[(Vec3, Vec3)]| {
             Some(std::rc::Rc::new(crate::world::World {
-                collision: vcod_common::collision::test_world(extra),
-                vis: vcod_common::mapworld::Visibility::none(),
                 spawn: ([0.0; 3], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                ..crate::world::World::bare(vcod_common::collision::test_world(extra))
             }))
         };
         vm.with_cx(|cx| {

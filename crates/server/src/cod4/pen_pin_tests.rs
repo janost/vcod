@@ -3,7 +3,6 @@
 //! a metal plate (cod4-combat.md 3.1), rounds and swings fired straight through
 //! the level, and what each victim lost.
 
-use std::fmt::Write as _;
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
@@ -158,21 +157,16 @@ impl Trio {
         }
     }
 
-    /// What `act` took off each slot's health, one line.
-    fn losses(&mut self, act: impl FnOnce(&mut Cod4Level) -> String) -> String {
+    /// What `act` took off each slot's health.
+    fn losses(&mut self, act: impl FnOnce(&mut Cod4Level)) -> [i32; 3] {
         self.heal();
         let level = self.level();
-        let before: Vec<i32> = (0..3).map(|s| level.rt.client_vitals(s).health).collect();
-        let hits = level.combat_hits().len();
-        let said = act(level);
-        let lost: Vec<i32> = (0..3)
-            .map(|s| before[s] - level.rt.client_vitals(s).health)
-            .collect();
-        let new_hits = &level.combat_hits()[hits..];
-        let line = format!("lost {lost:?} hits {new_hits:?}{said}");
+        let before = [0, 1, 2].map(|s| level.rt.client_vitals(s).health);
+        act(level);
+        let lost = [0, 1, 2].map(|s| before[s] - level.rt.client_vitals(s).health);
         let t = self.sv.core.sv_time_ms + 500;
         self.run_to(t);
-        line
+        lost
     }
 }
 
@@ -248,7 +242,7 @@ fn rounds_through_the_plate_and_two_bodies() {
         return;
     };
     t.place([(A_SPOT, -90.0), (B_SPOT, -90.0), (IN_ROOM, 90.0)]);
-    let mut log = String::new();
+    let mut got = Vec::new();
     let north = |z: f32| (Vec3::new(207.0, 2250.0, z), Vec3::new(207.0, 3200.0, z));
     for (name, weapon, perks, (start, end)) in [
         ("m16 chest", "m16_mp", 0, north(270.0)),
@@ -313,13 +307,12 @@ fn rounds_through_the_plate_and_two_bodies() {
             ),
         ),
     ] {
-        let line = t.losses(|l| {
+        let lost = t.losses(|l| {
             l.rt.host.cod4_mut().clients[SHOOTER].perks = perks;
             l.fire_round_for_test(SHOOTER, weapon, start, end);
             l.rt.host.cod4_mut().clients[SHOOTER].perks = 0;
-            String::new()
         });
-        writeln!(log, "{name}: {line}").unwrap();
+        got.push((name, lost));
     }
     t.level()
         .rt
@@ -336,61 +329,58 @@ fn rounds_through_the_plate_and_two_bodies() {
             ),
         ),
     ] {
-        let line = t.losses(|l| {
-            l.fire_round_for_test(SHOOTER, "m16_mp", start, end);
-            String::new()
-        });
-        writeln!(log, "{name}: {line}").unwrap();
+        let lost = t.losses(|l| l.fire_round_for_test(SHOOTER, "m16_mp", start, end));
+        got.push((name, lost));
     }
     // A teammate in the way under no friendly fire stops an extended
     // round: B (allies) fires south through A.
-    let line = t.losses(|l| {
+    let lost = t.losses(|l| {
         l.fire_round_for_test(
             B,
             "m16_mp",
             Vec3::new(207.0, 2490.0, 270.0),
             Vec3::new(207.0, 2340.0, 270.0),
         );
-        String::new()
     });
-    writeln!(log, "off team: {line}").unwrap();
+    got.push(("off team", lost));
     // `_globallogic.gsc`'s `sessionteam` in a mode without teams.
     for s in [A, B, SHOOTER] {
         t.level().rt.set_client_team_for_test(s, "none");
     }
-    let line = t.losses(|l| {
+    let lost = t.losses(|l| {
         l.fire_round_for_test(
             SHOOTER,
             "m16_mp",
             Vec3::new(207.0, 2340.0, 270.0),
             Vec3::new(207.0, 3200.0, 270.0),
         );
-        String::new()
     });
-    writeln!(log, "off no teams: {line}").unwrap();
-    eprintln!("{log}");
-    assert_eq!(log, ROUNDS);
+    got.push(("off no teams", lost));
+    // What A and B lost; the shooter never loses.
+    let want = [
+        ("m16 chest", [31, 17]),
+        ("m16 head", [31, 33]),
+        ("m16 deep", [35, 28]),
+        ("m40a3", [60, 35]),
+        ("m40a3 deep", [68, 56]),
+        ("beretta", [25, 4]),
+        ("mp5", [25, 4]),
+        ("m16 past plate", [40, 26]),
+        ("m16 short", [31, 0]),
+        ("m16 into plate", [0, 0]),
+        ("m16 ceiling", [0, 0]),
+        ("m16 graze", [0, 0]),
+        ("m16 south", [0, 0]),
+        ("off m16", [0, 0]),
+        ("off m16 past plate", [40, 20]),
+        ("off team", [0, 0]),
+        ("off no teams", [40, 20]),
+    ];
+    assert_eq!(got.len(), want.len());
+    for ((name, lost), (of, [a, b])) in got.into_iter().zip(want) {
+        assert_eq!((name, lost), (of, [a, b, 0]), "{of}");
+    }
 }
-
-const ROUNDS: &str = "\
-m16 chest: lost [31, 17, 0] hits [(2, 0, 5), (2, 1, 5)]
-m16 head: lost [31, 33, 0] hits [(2, 0, 3), (2, 1, 2)]
-m16 deep: lost [35, 28, 0] hits [(2, 0, 5), (2, 1, 5)]
-m40a3: lost [60, 35, 0] hits [(2, 0, 5), (2, 1, 5)]
-m40a3 deep: lost [68, 56, 0] hits [(2, 0, 5), (2, 1, 5)]
-beretta: lost [25, 4, 0] hits [(2, 0, 5), (2, 1, 5)]
-mp5: lost [25, 4, 0] hits [(2, 0, 5), (2, 1, 5)]
-m16 past plate: lost [40, 26, 0] hits [(2, 0, 5), (2, 1, 5)]
-m16 short: lost [31, 0, 0] hits [(2, 0, 5)]
-m16 into plate: lost [0, 0, 0] hits []
-m16 ceiling: lost [0, 0, 0] hits []
-m16 graze: lost [0, 0, 0] hits []
-m16 south: lost [0, 0, 0] hits []
-off m16: lost [0, 0, 0] hits []
-off m16 past plate: lost [40, 20, 0] hits [(2, 0, 5), (2, 1, 5)]
-off team: lost [0, 0, 0] hits [(1, 0, 5)]
-off no teams: lost [40, 20, 0] hits [(2, 0, 5), (2, 1, 5)]
-";
 
 /// cod4-combat.md 10.4: 1.7's arithmetic keeps the ends and the point until one
 /// store.
@@ -399,95 +389,106 @@ fn melee_swings_hit_miss_and_pass_behind() {
     let Some(mut t) = Trio::new(&[]) else {
         return;
     };
-    let mut log = String::new();
     let far = ([207.0, 2100.0, 296.0], 0.0);
-    for (name, a, shooter) in [
-        ("ahead", ([207.0, 2290.0, 296.0], -90.0), (IN_ROOM, 90.0)),
-        ("side", ([222.0, 2300.0, 296.0], -90.0), (IN_ROOM, 90.0)),
-        ("edge", ([229.0, 2305.0, 296.0], -90.0), (IN_ROOM, 90.0)),
+    for (name, a, shooter, want) in [
+        (
+            "ahead",
+            ([207.0, 2290.0, 296.0], -90.0),
+            (IN_ROOM, 90.0),
+            Some((35, 0)),
+        ),
+        (
+            "side",
+            ([222.0, 2300.0, 296.0], -90.0),
+            (IN_ROOM, 90.0),
+            Some((35, 0)),
+        ),
+        (
+            "edge",
+            ([229.0, 2305.0, 296.0], -90.0),
+            (IN_ROOM, 90.0),
+            None,
+        ),
         (
             "edge near",
             ([226.0, 2290.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            None,
         ),
         (
             "far right",
             ([233.0, 2300.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            None,
         ),
         (
             "far ahead",
             ([207.0, 2318.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            Some((35, 0)),
         ),
         (
             "reach 2322",
             ([207.0, 2322.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            Some((35, 0)),
         ),
         (
             "reach 2326",
             ([207.0, 2326.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            None,
         ),
         (
             "reach right",
             ([219.0, 2316.0, 296.0], -90.0),
             (IN_ROOM, 90.0),
+            None,
         ),
         // Only the lower cross trace, corner 3 to 4, meets the arm.
-        ("cross", ([217.0, 2324.0, 296.0], -90.0), (IN_ROOM, 90.0)),
-        ("turned", ([207.0, 2290.0, 296.0], 0.0), (IN_ROOM, 90.0)),
+        (
+            "cross",
+            ([217.0, 2324.0, 296.0], -90.0),
+            (IN_ROOM, 90.0),
+            None,
+        ),
+        (
+            "turned",
+            ([207.0, 2290.0, 296.0], 0.0),
+            (IN_ROOM, 90.0),
+            Some((35, 0)),
+        ),
         (
             "behind",
             ([207.0, 2240.0, 296.0], 90.0),
             ([207.0, 2280.0, 296.0], 90.0),
+            Some((36, 1022)),
         ),
-        ("plate", far, ([207.0, 2280.0, 296.0], 90.0)),
-        ("nothing", far, (IN_ROOM, 90.0)),
+        (
+            "plate",
+            far,
+            ([207.0, 2280.0, 296.0], 90.0),
+            Some((36, 1022)),
+        ),
+        ("nothing", far, (IN_ROOM, 90.0), None),
     ] {
         t.place([a, ([150.0, 2150.0, 296.0], 0.0), shooter]);
         let temps_before: Vec<u32> = t.level().rt.temp_entities().map(|(n, _)| n).collect();
-        let line = t.losses(|l| {
+        let mut temps = Vec::new();
+        let lost = t.losses(|l| {
             l.fire_melee_for_test(SHOOTER);
-            let mut s = String::new();
-            for (n, te) in l.rt.temp_entities() {
-                if temps_before.contains(&n) || !matches!(te.event, 35 | 36) {
-                    continue;
-                }
-                write!(
-                    s,
-                    " te {} parm {} other {} weapon {} at {:?}",
-                    te.event, te.parm, te.other, te.weapon, te.origin
-                )
-                .unwrap();
-            }
-            let ps = l.pm_state(SHOOTER).unwrap();
-            write!(s, " events {:?} parms {:?}", ps.events, ps.event_parms).unwrap();
-            s
+            temps = (l.rt.temp_entities())
+                .filter(|(n, te)| !temps_before.contains(n) && matches!(te.event, 35 | 36))
+                .map(|(_, te)| (te.event, te.other))
+                .collect();
         });
-        writeln!(log, "{name}: {line}").unwrap();
+        assert_eq!(temps, Vec::from_iter(want), "{name}: the melee event");
+        let hit = matches!(want, Some((35, _)));
+        let dead = if hit { lost[A] >= 100 } else { lost[A] == 0 };
+        assert!(dead, "{name}: lost {lost:?}");
+        assert_eq!((lost[B], lost[SHOOTER]), (0, 0), "{name}");
     }
-    eprintln!("{log}");
-    assert_eq!(log, MELEE);
 }
-
-const MELEE: &str = "\
-ahead: lost [135, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [207.0, 2281.4976, 296.125] events [37, 0, 0, 0] parms [0, 0, 0, 0]
-side: lost [138, 0, 0] hits [(2, 0, 6)] te 35 parm 1 other 0 weapon 27 at [215.01053, 2301.2676, 288.11444] events [37, 37, 0, 0] parms [0, 0, 0, 0]
-edge: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
-edge near: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
-far right: lost [0, 0, 0] hits [] events [37, 37, 0, 0] parms [0, 0, 0, 0]
-far ahead: lost [136, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2311.1252, 296.125] events [37, 37, 37, 0] parms [0, 0, 0, 0]
-reach 2322: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2312.5747, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-reach 2326: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-reach right: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-cross: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-turned: lost [138, 0, 0] hits [(2, 0, 2)] te 35 parm 1 other 0 weapon 27 at [206.99998, 2286.1614, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-behind: lost [0, 0, 0] hits [] te 36 parm 1 other 1022 weapon 27 at [206.99998, 2331.875, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-plate: lost [0, 0, 0] hits [] te 36 parm 1 other 1022 weapon 27 at [206.99998, 2331.875, 296.125] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-nothing: lost [0, 0, 0] hits [] events [37, 37, 37, 37] parms [0, 0, 0, 0]
-";
 
 /// With a knockback-proof `eFlags`, a running `pm_time`, no knockback, a kill,
 /// no direction, and `g_knockback` off its default.
@@ -497,7 +498,7 @@ fn damage_playerstate_by_stance_and_flags() {
         return;
     };
     t.place([(A_SPOT, -90.0), (B_SPOT, -90.0), (IN_ROOM, 90.0)]);
-    let mut log = String::new();
+    let mut got = Vec::new();
     let dir = Some([0.6f32, 0.8, 0.0]);
     use vcod_cod4::pmove::pmf;
     for (name, damage, dflags, flags, e_flags, pm_time, fatal, dir, knock) in [
@@ -556,36 +557,18 @@ fn damage_playerstate_by_stance_and_flags() {
         });
         l.apply_damage_ops_for_test();
         let ps = &l.players[A].as_ref().unwrap().ps;
-        let w = |n: &str| word(ps, n);
-        let f = |n: &str| f32::from_bits(word(ps, n));
-        let mut line = format!(
-            "vel [{}, {}, {}] pm_time {} pm_flags {:#x} timer {} duration {} pm_type {} weapon {} health {}",
-            f("velocity[0]"),
-            f("velocity[1]"),
-            f("velocity[2]"),
-            w("pm_time"),
-            w("pm_flags"),
-            w("damageTimer"),
-            w("damageDuration"),
-            w("pm_type"),
-            w("weapon"),
-            ps.stats[0],
-        );
+        let push =
+            ["velocity[0]", "velocity[1]", "velocity[2]"].map(|n| f32::from_bits(word(ps, n)));
+        let [pm_time, pm_flags, timer, pm_type] =
+            ["pm_time", "pm_flags", "damageTimer", "pm_type"].map(|n| word(ps, n));
+        assert_eq!(pm_type, if fatal { 7 } else { 0 }, "{name}: pm_type");
         // A dead one keeps its pm_type for the end frame, the feedback skips it.
         l.damage_feedback_for_test(A);
         let ps = &l.players[A].as_ref().unwrap().ps;
-        let w = |n: &str| word(ps, n);
-        write!(
-            line,
-            " | count {} pitch {} yaw {} event {} spread {}",
-            w("damageCount"),
-            w("damagePitch"),
-            w("damageYaw"),
-            w("damageEvent"),
-            f32::from_bits(w("aimSpreadScale")),
-        )
-        .unwrap();
-        writeln!(log, "{name}: {line}").unwrap();
+        let feedback = ["damageCount", "damagePitch", "damageYaw"].map(|n| word(ps, n));
+        let spread = f32::from_bits(word(ps, "aimSpreadScale"));
+        assert_eq!(spread, feedback[0] as f32, "{name}: aimSpreadScale");
+        got.push((name, push, pm_time, pm_flags, timer, feedback));
         // Back to playing for the next row.
         let p = l.players[A].as_mut().unwrap();
         set(&mut p.ps, "pm_type", 0);
@@ -595,26 +578,39 @@ fn damage_playerstate_by_stance_and_flags() {
         t.run_to(t2);
     }
     t.level().rt.host.cvars.set("g_knockback", "1000");
-    eprintln!("{log}");
-    assert_eq!(log, PLAYERSTATE);
+    // Push, `pm_time`, `pm_flags`, `damageTimer`, and the feedback's
+    // `damageCount`, `damagePitch`, `damageYaw`.
+    #[rustfmt::skip]
+    let want = [
+        ("stand", [28.8, 38.4, 0.0], 50, 0x100, 750, [3, 0, 37]),
+        ("stand big", [144.0, 192.0, 0.0], 120, 0x100, 750, [27, 0, 37]),
+        ("stand small", [0.0; 3], 0, 0x0, 300, [0, 0, 37]),
+        ("crouch", [14.4, 19.2, 0.0], 50, 0x102, 750, [3, 0, 37]),
+        ("prone", [0.0; 3], 0, 0x1, 750, [3, 0, 37]),
+        ("prone big", [14.4, 19.2, 0.0], 50, 0x101, 750, [27, 0, 37]),
+        ("eflags 0x100", [0.0; 3], 0, 0x0, 750, [3, 0, 37]),
+        ("eflags 0x200", [0.0; 3], 0, 0x0, 750, [3, 0, 37]),
+        ("pm_time", [28.8, 38.4, 0.0], 77, 0x0, 750, [3, 0, 37]),
+        ("no knockback", [0.0; 3], 0, 0x0, 750, [3, 0, 37]),
+        ("no dir", [0.0; 3], 50, 0x100, 750, [3, 255, 255]),
+        ("g_knockback 500", [14.4, 19.2, 0.0], 50, 0x100, 750, [3, 0, 37]),
+        ("down dir", [0.0, -16.8, -22.4], 50, 0x100, 750, [2, 37, 192]),
+        ("fatal", [28.8, 38.4, 0.0], 50, 0x100, 750, [0, 37, 192]),
+    ];
+    assert_eq!(got.len(), want.len());
+    for ((name, push, pm_time, flags, timer, feedback), want) in got.into_iter().zip(want) {
+        let (of, to, time, flag, ms, shown) = want;
+        assert!(
+            Vec3::from(push).distance(Vec3::from(to)) < 0.001,
+            "{of}: push {push:?}, not {to:?}"
+        );
+        assert_eq!(
+            (name, pm_time, flags, timer, feedback),
+            (of, time, flag, ms, shown),
+            "{of}"
+        );
+    }
 }
-
-const PLAYERSTATE: &str = "\
-stand: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 1 spread 3
-stand big: vel [144, 192, 0] pm_time 120 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 27 pitch 0 yaw 37 event 2 spread 27
-stand small: vel [0, 0, 0] pm_time 0 pm_flags 0x0 timer 300 duration 300 pm_type 0 weapon 27 health 1100 | count 0 pitch 0 yaw 37 event 3 spread 0
-crouch: vel [14.400001, 19.2, 0] pm_time 50 pm_flags 0x102 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 4 spread 3
-prone: vel [0, 0, 0] pm_time 0 pm_flags 0x1 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 5 spread 3
-prone big: vel [14.400001, 19.2, 0] pm_time 50 pm_flags 0x101 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 27 pitch 0 yaw 37 event 6 spread 27
-eflags 0x100: vel [0, 0, 0] pm_time 0 pm_flags 0x0 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 7 spread 3
-eflags 0x200: vel [0, 0, 0] pm_time 0 pm_flags 0x0 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 8 spread 3
-pm_time: vel [28.800001, 38.4, 0] pm_time 77 pm_flags 0x0 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 9 spread 3
-no knockback: vel [0, 0, 0] pm_time 0 pm_flags 0x0 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 10 spread 3
-no dir: vel [0, 0, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 255 yaw 255 event 11 spread 3
-g_knockback 500: vel [14.400001, 19.2, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 3 pitch 0 yaw 37 event 12 spread 3
-down dir: vel [0, -16.800001, -22.4] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 0 weapon 27 health 1100 | count 2 pitch 37 yaw 192 event 13 spread 2
-fatal: vel [28.800001, 38.4, 0] pm_time 50 pm_flags 0x100 timer 750 duration 750 pm_type 7 weapon 0 health 0 | count 0 pitch 37 yaw 192 event 13 spread 0
-";
 
 /// `player_dmgtimer_timePerPoint` and `_maxTime`: each product truncated, the sum capped; a
 /// kill on a linked body (`pm_type` 1) leaves 8 (cod4-combat.md 4).

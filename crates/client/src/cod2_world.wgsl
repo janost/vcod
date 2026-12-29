@@ -453,13 +453,8 @@ fn point_lights(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
     return sum;
 }
 
-@fragment
-fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
-    load_flat(in);
-    let sf = surface(in);
-    if ((switches() & M_COD4) != 0u) {
-        return cod4_lit(in, sf);
-    }
+// `lmap_*`: the lightmap, the sun and `points`.
+fn lightmapped(in: VsOut, sf: Surface, points: vec3<f32>) -> vec4<f32> {
     let w = img(IMG_LIGHTMAP_WEIGHTS, s_lin_clamp, sf.ns);
     let lm = vec3<f32>(
         dot(img(pages.x, s_lin_clamp, in.lm_uv), w),
@@ -468,8 +463,42 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     );
     let vis = img(pages.w, s_lin_clamp, in.lm_uv).r * dyn_shadow(in.screen);
     let sun_diffuse = vis * lights[sun_i].color.rgb * max(0.0, dot(lights[sun_i].dir.xyz, sf.n));
-    let light = lm + sun_diffuse + point_lights(in.world_pos, sf.n);
-    return finish(in, sf.diffuse, light, sun_specular(in, sf.n, vis));
+    return finish(in, sf.diffuse, lm + sun_diffuse + points, sun_specular(in, sf.n, vis));
+}
+
+@fragment
+fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    let sf = surface(in);
+    if ((switches() & M_COD4) != 0u) {
+        return cod4_lit(in, sf);
+    }
+    return lightmapped(in, sf, point_lights(in.world_pos, sf.n));
+}
+
+// An opaque CoD2 surface, whose point lights `fs_points` adds over the layers drawn on it.
+@fragment
+fn fs_opaque(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    return lightmapped(in, surface(in), vec3<f32>(0.0));
+}
+
+// The `l_point*` pass over an opaque surface, all four lights at once.
+@fragment
+fn fs_points(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    var reached = false;
+    for (var i = 0; i < 4; i++) {
+        let at = camera.points[i].origin;
+        reached = reached || (at.w != 0.0 && distance(at.xyz, in.world_pos) * at.w < 0.875);
+    }
+    if (!reached) {
+        discard;
+    }
+    let sf = surface(in);
+    var unlit_fog = in;
+    unlit_fog.fog = vec4<f32>(vec3<f32>(0.0), in.fog.w);
+    return finish(unlit_fog, sf.diffuse, point_lights(in.world_pos, sf.n), vec3<f32>(0.0));
 }
 
 // The depth prepass's `floatZ` on a CoD4 frame a feather reads (cod4-client-perf.md 35; 1.7's

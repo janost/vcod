@@ -10,7 +10,7 @@ use vcod_common::net::msg::EsField;
 use vcod_common::net::protocol::Cod1Wire;
 
 use super::bodies::Body;
-use super::corpse::{CONTENTS_NODROP, CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
+use super::corpse::{CorpseAnim, CorpseWorld, Kinds, MINS, Sweep};
 pub use super::corpse::{MAX_VELOCITY, Moved};
 
 /// CoD2's clone falls with `TR_GRAVITY` and rests with `TR_INTERPOLATE`
@@ -62,7 +62,7 @@ impl CorpseWorld for CollisionWorld {
     }
 
     fn no_drop(&self, at: Vec3) -> bool {
-        self.point_contents(at) & CONTENTS_NODROP != 0
+        self.point_contents(at) & vcod_common::contents::CONTENTS_NODROP != 0
     }
 }
 
@@ -150,7 +150,6 @@ impl super::cod2::Cod2Level {
 mod tests {
     use super::*;
     use crate::game::bodies::BodyQueue;
-    use crate::game::corpse::field_vec;
     use vcod_common::collision::test_world;
     use vcod_common::net::msg::EntityState;
 
@@ -158,174 +157,49 @@ mod tests {
         vcod_cod2::net::PROTOCOL_118.as_cod1_shim()
     }
 
-    /// One corpse a frame at a time on `world` from `at` at `velocity`,
-    /// `delta` its root motion each frame: per frame its trajectory type,
-    /// ground, `pos.trBase`, `pos.trDelta` and yaw, as bits.
-    fn frames(
-        world: &CollisionWorld,
-        at: Vec3,
-        velocity: Vec3,
-        yaw: f32,
-        delta: Vec3,
-    ) -> Vec<String> {
+    /// Where a corpse thrown from `at` lies 16 frames on, and its trajectory type.
+    fn thrown(world: &CollisionWorld, at: Vec3, velocity: Vec3, delta: Vec3) -> (Vec3, i32) {
         let p = proto();
         let mut q = BodyQueue::new(2);
         let n = q.push_raw(EntityState::null(p), 1000, p, None);
         let body = q.body_mut(n).unwrap();
-        crate::game::corpse::put_vec(
-            &mut body.state,
-            p,
-            EsField::APOS_TR_BASE,
-            Vec3::new(0.0, yaw, 0.0),
-        );
         let maxs = Vec3::new(15.0, 15.0, 30.0);
         launch(body, at, velocity, 1000, MAX_VELOCITY, maxs, p);
-        (1..=16)
-            .map(|k| {
-                let moved = run(world, body, 1000 + 50 * k, delta, p);
-                let e = &body.state;
-                let bits = |f: [EsField; 3]| field_vec(e, p, f).to_array().map(f32::to_bits);
-                let origin = body.moving.map(|c| c.origin.to_array().map(f32::to_bits));
-                format!(
-                    "{moved:?} {origin:x?} {} {} {:x?} {:x?} {:x}",
-                    e.get(p, EsField::PosTrType),
-                    e.get(p, EsField::GroundEntityNum),
-                    bits(EsField::POS_TR_BASE),
-                    bits(EsField::POS_TR_DELTA),
-                    bits(EsField::APOS_TR_BASE)[1],
-                )
-            })
-            .collect()
+        for k in 1..=16 {
+            run(world, body, 1000 + 50 * k, delta, p);
+        }
+        let origin = body.moving.expect("still moving").origin;
+        (origin, body.state.get(p, EsField::PosTrType))
     }
 
-    /// [`frames`]' lines for the five runs below, as the shipped mover left
-    /// them.
-    const EXPECTED: [&str; 80] = [
-        "Kept Some([40800000, bfc00000, 427c0000]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41000000, c0400000, 42700000]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41400000, c0900000, 425c0000]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41800000, c0c00000, 42400000]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41a00000, c0f00000, 421c0000]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41c00000, c1100000, 41dffffe]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41e00001, c1280001, 416ffff8]) 5 1023 [0, 0, 42800000] [42a00000, c1f00000, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([41ffbbbc, c13fcccd, 3dffffe7]) 1 1022 [41ffbbbc, c13fcccd, 3dffffe7] [0, 0, 0] 41f00000",
-        "Kept Some([40800000, 0, 42830000]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41000000, 0, 42820000]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41400000, 0, 427a0000]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41800000, 0, 42680000]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41a00000, 0, 424e0000]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41c00000, 0, 422bffff]) 5 1023 [0, 0, 42800000] [42a00000, 0, 42480000] 41f00000",
-        "Kept Some([41bf0000, 0, 4222cfff]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 421ecfff]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 4212cfff]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 41fd9ffe]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 41c59ffe]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 417b3ffc]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 40967ff0]) 5 1023 [41bf0000, 0, 4222cfff] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 3dfffff4]) 1 1022 [41bf0000, 0, 3dfffff4] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 3dfffff4]) 1 1022 [41bf0000, 0, 3dfffff4] [0, 0, 0] 41f00000",
-        "Kept Some([41bf0000, 0, 3dfffff4]) 1 1022 [41bf0000, 0, 3dfffff4] [0, 0, 0] 41f00000",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([405646e1, 3e4dc8f6, 3e000000]) 1 1022 [405646e1, 3e4dc8f6, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([40d646e1, 3ecdc8f7, 3e000000]) 1 1022 [40d646e1, 3ecdc8f7, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([4120b529, 3f1a56ba, 3e000000]) 1 1022 [4120b529, 3f1a56ba, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([415646e1, 3f4dc8f6, 3e000000]) 1 1022 [415646e1, 3f4dc8f6, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([4185ec4c, 3f809d9b, 3e000000]) 1 1022 [4185ec4c, 3f809d9b, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([41a0b528, 3f9a56bb, 3e000000]) 1 1022 [41a0b528, 3f9a56bb, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([41bb7e04, 3fb40fdb, 3e000000]) 1 1022 [41bb7e04, 3fb40fdb, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([41d646e0, 3fcdc8fb, 3e000000]) 1 1022 [41d646e0, 3fcdc8fb, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([41f10fbc, 3fe7821b, 3e000000]) 1 1022 [41f10fbc, 3fe7821b, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([4205ec4c, 40009d9d, 3e000000]) 1 1022 [4205ec4c, 40009d9d, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([421350ba, 400d7a2c, 3e000000]) 1 1022 [421350ba, 400d7a2c, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([4220b528, 401a56bb, 3e000000]) 1 1022 [4220b528, 401a56bb, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([422e1996, 4027334a, 3e000000]) 1 1022 [422e1996, 4027334a, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([423b7e04, 40340fd9, 3e000000]) 1 1022 [423b7e04, 40340fd9, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([4248e272, 4040ec67, 3e000000]) 1 1022 [4248e272, 4040ec67, 3e000000] [0, 0, 0] 41f00000",
-        "Kept Some([447a0000, 0, 3e000000]) 1 1022 [447a0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([447b0000, 0, 3e000000]) 1 1022 [447b0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([447c0000, 0, 3e000000]) 1 1022 [447c0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([447d0000, 0, 3e000000]) 1 1022 [447d0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([447e0000, 0, 3e000000]) 1 1022 [447e0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([447f0000, 0, 3e000000]) 1 1022 [447f0000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([44800000, 0, 3e000000]) 1 1022 [44800000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([44808000, 0, 3e000000]) 1 1022 [44808000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([44810000, 0, 3e000000]) 1 1022 [44810000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([44818000, 0, 3e000000]) 1 1022 [44818000, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([44820000, 0, 3e000000]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([44820666, 0, bf600000]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([44820ccd, 0, c0780000]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([44821333, 0, c10e0001]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([4482199a, 0, c17e0000]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([44822000, 0, c1c70000]) 5 1022 [44820000, 0, 3e000000] [40800000, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-        "Kept Some([0, 0, 3e000000]) 1 1022 [0, 0, 3e000000] [0, 0, 0] 0",
-    ];
-
+    /// The moves no capture has: a wall, and a death anim's drag off a floor's edge.
     #[test]
-    fn a_corpse_falls_lands_and_drags_frame_by_frame() {
+    fn a_corpse_stops_at_a_wall_and_drops_off_an_edge_it_is_dragged_over() {
         let floor = test_world(&[]);
         let wall = test_world(&[(Vec3::new(40.0, -64.0, 0.0), Vec3::new(56.0, 64.0, 128.0))]);
-        let runs = [
-            frames(
-                &floor,
-                Vec3::new(0.0, 0.0, 64.0),
-                Vec3::new(200.0, -30.0, 0.0),
-                30.0,
-                Vec3::ZERO,
-            ),
-            frames(
+        for (case, world, at, velocity, delta, want, tr) in [
+            (
+                "a wall in the way",
                 &wall,
                 Vec3::new(0.0, 0.0, 64.0),
                 Vec3::new(400.0, 0.0, 50.0),
-                30.0,
                 Vec3::ZERO,
+                Vec3::new(23.875, 0.0, 0.125),
+                KINDS.rest,
             ),
-            frames(
-                &floor,
-                Vec3::new(0.0, 0.0, 0.125),
-                Vec3::ZERO,
-                30.0,
-                Vec3::new(3.0, -1.5, 0.0),
-            ),
-            // Dragged off the floor's edge at 1024: it drops at the drag's pace.
-            frames(
+            (
+                "dragged over the floor's edge",
                 &floor,
                 Vec3::new(1000.0, 0.0, 0.125),
                 Vec3::ZERO,
-                0.0,
                 Vec3::new(4.0, 0.0, 0.0),
+                Vec3::new(1041.0, 0.0, -24.875),
+                KINDS.fall,
             ),
-            // A root motion of a unit or less moves nothing.
-            frames(
-                &floor,
-                Vec3::new(0.0, 0.0, 0.125),
-                Vec3::ZERO,
-                0.0,
-                Vec3::new(0.6, 0.7, 0.0),
-            ),
-        ];
-        assert_eq!(runs.concat(), EXPECTED);
+        ] {
+            let (got, kind) = thrown(world, at, velocity, delta);
+            assert!(got.distance(want) < 0.01, "{case}: {got}");
+            assert_eq!(kind, tr, "{case}");
+        }
     }
 }

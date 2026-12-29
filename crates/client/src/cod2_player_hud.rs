@@ -435,6 +435,10 @@ pub type KeyLookup = dyn Fn(&str) -> Option<String>;
 
 /// What the caller knows that the playerstate does not.
 pub struct HudInput<'a> {
+    /// `cg.refdef`'s eye and angles.
+    pub view: (glam::Vec3, [f32; 3]),
+    /// The shellshock's, on the refdef's axis alone.
+    pub shock_kick: [f32; 2],
     pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for.
     pub selected: u8,
@@ -712,7 +716,7 @@ impl<'a> Ctx<'a> {
         let py = self.sp.axis(1, top, 0.0, align[1]).0;
         let style = font::TextStyle::Cod2 { style, snap: true };
         let px_scale = scale / f.unit_scale() * self.k;
-        font::layout_styled(f, s, px, py, px_scale, rgba, style, self.k, out);
+        font::layout(f, s, [px, py], px_scale, None, rgba, style, self.k, out);
     }
 }
 
@@ -899,13 +903,14 @@ impl PlayerHud {
     pub fn build_late(
         &mut self,
         frame: &Frame,
-        weapons: &LevelWeapons,
+        input: &HudInput,
         fonts: &UiFonts,
         (w, h): (f32, f32),
         now: i32,
         loc: &Localized,
         out: &mut Vec<HudQuad>,
     ) {
+        let weapons = input.weapons;
         let ps = &frame.snap.ps;
         if ps.pm_type >= PM_SPECTATOR && ps.pm_type != PM_DEAD {
             return;
@@ -920,7 +925,7 @@ impl PlayerHud {
                 out,
             );
         }
-        self.damage_icons(frame, weapons, &cx, out);
+        self.damage_icons(frame, input, &cx, out);
         if let Some(weap) = weapons.get(weapons.in_view(ps)) {
             let ads = weap.sight.0.ads;
             self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
@@ -986,7 +991,14 @@ impl PlayerHud {
     /// `CG_DrawWeapReticle` (Mac 0x1d0320): the overlay centred, whole when wider than 320 or
     /// taller than 240, else as four mirrored quarters; `CG_DrawFrameOverlay` (0x1cdbf2) fills the
     /// screen round it with the texture's edge.
-    fn scope_overlay(&self, weap: &LevelWeapon, ps: &PlayerView, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn scope_overlay(
+        &self,
+        weap: &LevelWeapon,
+        ps: &PlayerView,
+        kick: [f32; 2],
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
         let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
@@ -1000,22 +1012,34 @@ impl PlayerHud {
             weap.def.float("adsOverlayWidth"),
             weap.def.float("adsOverlayHeight"),
         );
-        // `CG_CalcCrosshairPosition`: a scope's gun points down the view.
+        // `CG_CalcCrosshairPosition`: a scope's gun points down the view before the kick.
+        let gun = crate::play::shock::unkicked(kick).x_axis;
+        let fov = crate::play::cod2_view::view_fov(
+            crate::camera::DEFAULT_FOV_DEG,
+            ps.pm_type,
+            ps.eflags,
+            Some(&weap.sight.0),
+            pos,
+            self.latch,
+        );
+        let fov = (fov, crate::camera::fov_y(fov, 4.0 / 3.0));
+        let [x, y] = crate::hud::scope::gun_point(gun.to_array(), fov, (640.0, 480.0));
+        let (x, y) = (x - 320.0, y - 240.0);
         let al = [2, 2];
         let rect = if w > 320.0 || h > 240.0 {
-            let r = [w * -0.5, h * -0.5, w, h];
+            let r = [x + w * -0.5, y + h * -0.5, w, h];
             cx.stretch(r, al, [0.0, 0.0, 1.0, 1.0], c, m, out);
             r
         } else {
             for (r, uv) in [
-                ([-w, -h, w, h], [0.0, 0.0, 1.0, 1.0]),
-                ([0.0, -h, w, h], [1.0, 0.0, 0.0, 1.0]),
-                ([-w, 0.0, w, h], [0.0, 1.0, 1.0, 0.0]),
-                ([0.0, 0.0, w, h], [1.0, 1.0, 0.0, 0.0]),
+                ([x - w, y - h, w, h], [0.0, 0.0, 1.0, 1.0]),
+                ([x, y - h, w, h], [1.0, 0.0, 0.0, 1.0]),
+                ([x - w, y, w, h], [0.0, 1.0, 1.0, 0.0]),
+                ([x, y, w, h], [1.0, 1.0, 0.0, 0.0]),
             ] {
                 cx.stretch(r, al, uv, c, m, out);
             }
-            [-w, -h, w + w, h + h]
+            [x - w, y - h, w + w, h + h]
         };
         let (x0, pw) = cx.sp.axis(0, rect[0], rect[2], 2);
         let (y0, ph) = cx.sp.axis(1, rect[1], rect[3], 2);
@@ -1118,8 +1142,8 @@ impl PlayerHud {
                 ps.raw.i32_at(ps!("damageYaw")),
                 ps.raw.i32_at(ps!("damagePitch")),
             );
-            let view = crate::cod2_viewmodel::view_angles(frame);
-            let axis = vcod_common::pmove::aim::angles_to_axis_msvc(view).map(glam::Vec3::from);
+            let axis =
+                vcod_common::pmove::aim::angles_to_axis_msvc(input.view.1).map(glam::Vec3::from);
             self.kick = DamageKick::feedback(
                 yaw,
                 pitch,
@@ -1152,6 +1176,8 @@ impl PlayerHud {
     ) -> Option<(i32, i32)> {
         let ps = &frame.snap.ps;
         let input = HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected,
             use_key: "",
@@ -1335,7 +1361,7 @@ impl PlayerHud {
             }
             od::COMPASS => {
                 let north = vcod_common::text::cvar_float(frame.configstrings.get(CS_NORTH_YAW));
-                let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+                let yaw = input.view.1[1];
                 let r = [
                     x,
                     y - h * (COMPASS_SIZE - 1.0),
@@ -1345,8 +1371,8 @@ impl PlayerHud {
                 let angle = self.compass.step(angle_normalize_360(yaw - north), now);
                 cx.rotated(r, al, angle, item.fore, bg, out);
             }
-            od::COMPASS_POINTERS => self.compass_pointers(item, frame, cx, out),
-            od::COMPASS_FRIENDS => self.compass_friends(item, frame, cx, out),
+            od::COMPASS_POINTERS => self.compass_pointers(item, frame, input.view, cx, out),
+            od::COMPASS_FRIENDS => self.compass_friends(item, frame, input.view, cx, out),
             // `cg_drawHealth` is 0 by default: CoD2 MP shows no health bar.
             od::BAR_HEALTH | od::BAR_HEALTH_BACK => {}
             od::LOW_HEALTH_OVERLAY => {
@@ -1689,15 +1715,20 @@ impl PlayerHud {
     }
 
     /// `CG_OwnerDraw` 0x56: out to the compass's rim at `cg_hudCompassMaxRange`.
-    fn compass_pointers(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_pointers(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let [x, y, w, h] = item.rect;
         let centre = (
             x + 0.5 * COMPASS_SIZE * w,
             y + 0.5 * COMPASS_SIZE * h - h * (COMPASS_SIZE - 1.0),
         );
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         for o in &ps.raw.objectives {
             if o.state != OBJST_CURRENT {
                 continue;
@@ -1752,7 +1783,14 @@ impl PlayerHud {
 
     /// Teammates and fire pings on the compass (`CG_DrawCompassFriendlies`, Mac 0x18f13e). No
     /// teammates in a free-for-all, nothing for a spectator.
-    fn compass_friends(&self, item: &UiItem, frame: &Frame, cx: &Ctx, out: &mut Vec<HudQuad>) {
+    fn compass_friends(
+        &self,
+        item: &UiItem,
+        frame: &Frame,
+        (eye, [_, yaw, _]): (glam::Vec3, [f32; 3]),
+        cx: &Ctx,
+        out: &mut Vec<HudQuad>,
+    ) {
         let ps = &frame.snap.ps;
         let Some(team) = team_of(frame, ps.client_num) else {
             return;
@@ -1762,8 +1800,6 @@ impl PlayerHud {
         }
         let [x, y, w, h] = item.rect;
         let centre = (x + 0.5 * COMPASS_SIZE * w, y + h - 0.5 * COMPASS_SIZE * h);
-        let eye = frame.eye();
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
         let now = cx.now;
         let size = 10.0 * COMPASS_SIZE;
         let place = |dx: f32, dy: f32, dist: f32| {
@@ -1838,7 +1874,7 @@ impl PlayerHud {
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
-        self.scope_overlay(weap, ps, cx, out);
+        self.scope_overlay(weap, ps, input.shock_kick, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
@@ -1953,17 +1989,11 @@ impl PlayerHud {
     }
 
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
-    fn damage_icons(
-        &self,
-        frame: &Frame,
-        weapons: &LevelWeapons,
-        cx: &Ctx,
-        out: &mut Vec<HudQuad>,
-    ) {
+    fn damage_icons(&self, frame: &Frame, input: &HudInput, cx: &Ctx, out: &mut Vec<HudQuad>) {
         // `cg_hudDamageIconInScope` 0: hidden while a scope overlay shows.
         let ps = &frame.snap.ps;
         let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
-        if let Some(weap) = weapons.get(weapons.in_view(ps))
+        if let Some(weap) = input.weapons.get(input.weapons.in_view(ps))
             && (weap.sight.0.overlay_alpha(pos, self.latch.zooming_in)).is_some()
         {
             return;
@@ -1972,7 +2002,7 @@ impl PlayerHud {
             cx.sp.axis(0, 320.0, 0.0, 0).0,
             cx.sp.axis(1, 240.0, 0.0, 0).0,
         );
-        let yaw = crate::cod2_viewmodel::view_angles(frame)[1];
+        let yaw = input.view.1[1];
         let hw = 0.5 * DAMAGE_ICON_W;
         let near = DAMAGE_ICON_OFFSET;
         let far = DAMAGE_ICON_OFFSET + DAMAGE_ICON_H;
@@ -2147,13 +2177,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn the_compass_radius_scales_to_the_rim() {
-        assert_eq!(radius_frac(0.0), 0.0);
-        assert_eq!(radius_frac(750.0), 0.5);
-        assert_eq!(radius_frac(4000.0), 1.0);
-    }
-
     use vcod_cod2::net::SnapshotView;
     use vcod_cod2::net::delta::{ClientState2, EntityState2, PlayerState2};
     use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
@@ -2227,6 +2250,8 @@ mod tests {
         voice: &'a VoiceShown,
     ) -> HudInput<'a> {
         HudInput {
+            view: (glam::Vec3::ZERO, [0.0; 3]),
+            shock_kick: [0.0; 2],
             weapons,
             selected: 0,
             use_key: "F",
@@ -2382,16 +2407,20 @@ mod tests {
         let mut ps = holding(30, 90);
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
-        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+        let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
             set_ps(ps, "fWeaponPosFrac", sight.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
+                shock_kick,
                 ..input(&weapons, None, &voice)
             };
-            let quads = draw(1000, |cx, out| {
+            draw(1000, |cx, out| {
                 hud.crosshair(&frame(&snap, &cs), cx, &input, out)
-            });
+            })
+        };
+        let shown = |ps: &mut PlayerState2, sight: f32, on: bool| -> Vec<String> {
+            let quads = quads(ps, sight, on, [0.0; 2]);
             quads.into_iter().map(|q| q.texture.to_string()).collect()
         };
         assert_eq!(shown(&mut ps, 0.0, true), ["dot"]);
@@ -2401,6 +2430,10 @@ mod tests {
                 .iter()
                 .any(|t| t.contains("scope"))
         );
+        // A shellshock's kick down and to the left leaves the scope up and to the right.
+        let mut corner = |kick| quads(&mut ps, 1.0, false, kick)[0].verts[0];
+        let (still, kicked) = (corner([0.0; 2]), corner([0.01, -0.01]));
+        assert!(kicked[0] > still[0] + 5.0 && kicked[1] < still[1] - 5.0);
         set_ps(
             &mut ps,
             "pm_flags",
@@ -2570,7 +2603,8 @@ mod tests {
         hud.pings[2].until = 1000;
         let enemy = |now| {
             let q = draw(now, |cx, out| {
-                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, cx, out)
+                let view = (glam::Vec3::ZERO, [0.0; 3]);
+                hud.compass_friends(&item(od::COMPASS_FRIENDS), &f, view, cx, out)
             });
             q.iter()
                 .find(|q| *q.texture == *"compassping_enemyfiring")

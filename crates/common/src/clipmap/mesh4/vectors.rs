@@ -1,3 +1,6 @@
+//! 1.7's edge, border, point and capsule triangle kernels against cases run on retail's own
+//! instructions.
+
 use glam::Vec3;
 
 use super::super::trace::Sweep;

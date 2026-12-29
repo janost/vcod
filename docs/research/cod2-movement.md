@@ -1736,6 +1736,7 @@ one client who presses nothing and brush model `*10`, which the script moves:
 | Beside it, `moveY` into him | shoved from the frame the two touch, 2.4 a frame, and left there when it goes back; his `ps.groundEntityNum` stays the floor's |
 | By its cut corner | shoved 50 units into the move, where the capsule meets the side; his box meets it 7 sooner |
 | Under it, `moveZ` down | the slab stops on his head, `trTime` 50 later each frame, no damage; it goes on once he is away |
+| In it, `moveTo` away in 0.05 s | held for the ten frames he stands there, each snapshot's `trTime` a frame ahead of its time; the frame he leaves sends no change, the next has the slab at its end (cod11-movers.md 12) |
 | `linkTo` it | `pm_type` 1, `groundEntityNum` 1023, he keeps his place in its frame while it slides and turns, `delta_angles[1]` still |
 
 An mp40 the script spawned over the slab fell on it, took its number as its

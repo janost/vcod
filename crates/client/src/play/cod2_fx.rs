@@ -273,6 +273,7 @@ pub(crate) struct WeaponFx {
     /// `lastShotEjectEffect`, else the shell eject.
     last_shot_eject: Option<String>,
     explosion: Option<String>,
+    trail: Option<String>,
     /// `boltAction`: the brass leaves at `EV_EJECT_BRASS`, not the shot.
     bolt_action: bool,
 }
@@ -287,6 +288,7 @@ impl WeaponFx {
             last_shot_eject: s("lastShotEjectEffect").or_else(|| shell_eject.clone()),
             shell_eject,
             explosion: s("projExplosionEffect"),
+            trail: s("projTrailEffect"),
             bolt_action: d.flag("boltAction"),
         }
     }
@@ -358,25 +360,16 @@ impl Cod2Fx {
         out
     }
 
-    /// Every effect a level registers at its gamestate: `CG_RegisterGraphics` (Mac 0x14374a,
-    /// configstring effects up to the first empty one) and `CG_RegisterWeapon` (0x1d85cc) for each
-    /// CS 7 weapon (cod2-client-perf.md, "The soak").
+    /// Every effect a level registers at its gamestate, in order: `CG_RegisterGraphics` (Mac
+    /// 0x14374a) with `CG_RegisterWeapon` (0x1d85cc) for each CS 7 weapon, then the configstring
+    /// effects up to the first empty one, then the impact tables.
     pub fn level_effects(
         &mut self,
         cs: &ConfigStrings,
         weapons: &LevelWeapons,
         fs: &dyn AssetSource,
     ) -> Vec<String> {
-        let mut out: Vec<String> = (1..64)
-            .map_while(|id| cs.effect(id))
-            .map(str::to_string)
-            .collect();
-        out.push("fx/props/american_smoke_grenade.efx".into());
-        out.push("fx/impacts/flesh_hit_noblood.efx".into());
-        let impacts = self
-            .impacts
-            .get_or_insert_with(|| ImpactTable::load(fs, cs.map_name()));
-        out.extend(impacts.rows.iter().flatten().flatten().cloned());
+        let mut out = vec!["fx/misc/missing_fx.efx".to_string()];
         for index in 1.. {
             if cs.weapon_name(index).is_none() {
                 break;
@@ -391,14 +384,20 @@ impl Cod2Fx {
                     &w.shell_eject,
                     &w.last_shot_eject,
                     &w.explosion,
+                    &w.trail,
                 ]
                 .into_iter()
                 .flatten()
                 .cloned(),
             );
         }
-        out.sort();
-        out.dedup();
+        out.extend((1..64).map_while(|id| cs.effect(id)).map(str::to_string));
+        out.push("fx/props/american_smoke_grenade.efx".into());
+        let impacts = self
+            .impacts
+            .get_or_insert_with(|| ImpactTable::load(fs, cs.map_name()));
+        out.extend(impacts.rows.iter().flatten().flatten().cloned());
+        out.push("fx/impacts/flesh_hit_noblood.efx".into());
         out
     }
 
@@ -626,13 +625,7 @@ impl Cod2Fx {
             ev::EV_PLAY_FX => match cs.effect(e.parm) {
                 Some(p) if (1..64).contains(&e.parm) => {
                     let (fwd, _, up) = angle_vectors(e.angles);
-                    play(
-                        p,
-                        SpawnAt::Oriented {
-                            pos,
-                            axis: [fwd, up.cross(fwd), up],
-                        },
-                    );
+                    play(p, facing(pos, fwd, up));
                 }
                 _ => self.bad_id(e.parm),
             },
@@ -763,13 +756,17 @@ impl Cod2Fx {
             // The up made square to the forward.
             let u = byte_to_dir(up);
             let u = (u - fwd * u.dot(fwd)).normalize_or_zero();
-            SpawnAt::Oriented {
-                pos: origin,
-                axis: [fwd, u.cross(fwd), u],
-            }
+            facing(origin, fwd, u)
         };
         out.push(FxPlay::effect(path, at, format!("ET_FX {}", e.number)));
     }
+}
+
+/// `FxScheduler::PlayEffect` with a forward and an up (Mac 0x6178e, `CoD2MP_s.exe` 0x4995c0): the
+/// second axis points right.
+fn facing(pos: Vec3, fwd: Vec3, up: Vec3) -> SpawnAt {
+    let axis = [fwd, fwd.cross(up), up];
+    SpawnAt::Oriented { pos, axis }
 }
 
 /// The playerstate's first-person body (`pm_flags` 0xc00000), whose gun is the view weapon.
@@ -796,7 +793,7 @@ fn angle_vectors(a: Vec3) -> (Vec3, Vec3, Vec3) {
 mod tests {
     use super::*;
     use crate::play::cod2_events::EventTracker;
-    use crate::play::cod2_weapons::tests::level;
+    use crate::play::cod2_weapons::tests::{cs_weapons, level};
     use std::collections::BTreeMap;
     use vcod_cod2::net::capture::{Capture, Dir};
     use vcod_cod2::net::oob::{self, Reply};
@@ -805,6 +802,29 @@ mod tests {
     use vcod_common::pk3::Pk3Fs;
 
     const FIXTURE: &[u8] = include_bytes!("../../../cod2/tests/fixtures/mp_toujane-spectate.bin");
+
+    /// `CG_RegisterGraphics` (Mac 0x14374a): the order CoD2's effects draw by.
+    #[test]
+    fn a_level_registers_its_weapons_then_the_scripts_then_the_impacts() {
+        let mut fs = Pk3Fs::empty();
+        let mut file = |name: &str, keys: &str| {
+            let text = format!("Particle\n{{\n\tlife 100\n{keys}\n}}\n");
+            fs.overlay(&format!("fx/{name}.efx"), text.into_bytes());
+        };
+        let shader = |s: &str| format!("\tshaders\n\t[\n\t\t{s}\n\t]");
+        let chain = format!("{}\n\temitfx\n\t[\n\t\tfx/chained\n\t]", shader("flash"));
+        file("flash", &chain);
+        for name in ["chained", "script", "impact"] {
+            file(name, &shader(name));
+        }
+        fs.overlay("fx/a.csv", b"grenade_explode,dirt,fx/impact.efx\n".to_vec());
+        let weapons = level(&[("a_mp", "\\viewFlashEffect\\fx/flash.efx")]);
+        let mut cs = cs_weapons("a_mp");
+        cs.apply_command(b"d 847 fx/script.efx");
+        let paths = Cod2Fx::default().level_effects(&cs, &weapons, &fs);
+        let built = crate::fx::sim::FxSystem::new().preload(&fs, paths.iter().map(String::as_str));
+        assert_eq!(built.order, ["flash", "chained", "script", "impact"]);
+    }
 
     /// The retail spectator session (crates/cod2/tests/replay.rs): every effect played and every
     /// event raised.
@@ -937,6 +957,41 @@ mod tests {
         out.clear();
         fx.event(&large, &cs, &LevelWeapons::default(), &mut out);
         assert_eq!(out[0].path(), Some("fx/impacts/large.efx"));
+    }
+
+    /// `playfx` without a forward, on the angles the server sends for it (cod2-efx.md 6.6).
+    #[test]
+    fn a_script_effect_has_its_second_axis_to_the_right() {
+        let mut cs = cs_weapons("");
+        cs.apply_command(b"d 847 fx/script.efx");
+        let e = Event2 {
+            entity: 70,
+            event: ev::EV_PLAY_FX,
+            parm: 1,
+            etype: ev::ET_EVENTS + ev::EV_PLAY_FX,
+            eflags: 0,
+            weapon: 0,
+            surf: 0,
+            other_entity: 0,
+            time: 0,
+            scale: 0,
+            angles2: [0.0; 2],
+            pos: Vec3::ZERO,
+            angles: Vec3::new(-90.0, 0.0, 0.0),
+            from_ps: false,
+        };
+        let mut out = Vec::new();
+        Cod2Fx::default().event(&e, &cs, &LevelWeapons::default(), &mut out);
+        let Play::Effect {
+            at: SpawnAt::Oriented { axis, .. },
+            ..
+        } = &out[0].play
+        else {
+            panic!("{:?}", out[0]);
+        };
+        for (got, want) in axis.iter().zip([Vec3::Z, Vec3::NEG_Y, Vec3::NEG_X]) {
+            assert!(got.distance(want) < 1e-6, "{axis:?}");
+        }
     }
 
     /// Back-dated under half a frame.

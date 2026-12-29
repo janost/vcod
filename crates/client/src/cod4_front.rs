@@ -386,9 +386,9 @@ impl App {
         let home = self.home.clone();
         // `cl_allowDownload` and `cl_wwwDownload`, on by default as
         // 1.7's (cod4-handshake.md 11).
-        let allow_download = self.shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
-        let www_download = self.shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
-        let max_packets = self.shell.cvar_f32("cl_maxpackets") as i32;
+        let allow_download = self.shell.cvar_bool("cl_allowDownload");
+        let www_download = self.shell.cvar_bool("cl_wwwDownload");
+        let max_packets = self.shell.cvar_i32("cl_maxpackets");
         let l = Loader::start_named(addr.clone(), move |at| JoinArgs {
             addr: at,
             server: addr,
@@ -781,7 +781,7 @@ pub(crate) mod tests {
         f.menus.browser = Browser::default();
         f.menus.browser.lan_targets.clear();
         assert!(f.load(None), "the front end's zones load");
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.use_stock_binds(vcod_common::game::Game::Cod4, false, false);
         f.open_main(&shell, None);
         // The fresh profile's class names.
@@ -818,7 +818,7 @@ pub(crate) mod tests {
             );
         };
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
-        let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, f.menus.rect(it, layout));
+        let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, f.menus.rect(it, layout));
         f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
@@ -915,7 +915,7 @@ pub(crate) mod tests {
         };
         let sp = crate::hud::cod2elem::ScreenPlacement::new(SIZE.0, SIZE.1);
         let r = f.menus.rect(&layout.items[at], layout);
-        let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, r);
+        let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, r);
         f.mouse(None, Some([x + 0.5 * w, y + 0.5 * h]), SIZE);
         f.button("MOUSE1", SIZE);
     }
@@ -1160,10 +1160,14 @@ pub(crate) mod tests {
                     })
                     .count()
             };
-            // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80, empty right
-            // of x 240.
-            let (game, name) = (lit(240, 330, 38, 56), lit(240, 330, 62, 80));
-            assert!(game > 40 && name < game / 4, "{game} {name}");
+            // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80; the
+            // Password row is empty right of x 240.
+            let layout = f.menus.open().unwrap().layout.as_ref().unwrap();
+            let row = |d: &str| (layout.items.iter()).find(|i| i.dvar.as_deref() == Some(d));
+            let y = |d: &str| row(d).unwrap().rect[1];
+            let top = 62 + (y("g_password") - y("sv_hostname")) as u32;
+            let (game, password) = (lit(240, 330, 38, 56), lit(240, 330, top, top + 18));
+            assert!(game > 40 && password < game / 4, "{game} {password}");
         }
         assert!(values_in_their_rects(&f) >= 6);
         let gametypes = f.hud.ui_lists().unwrap().gametypes.clone();
@@ -1200,10 +1204,15 @@ pub(crate) mod tests {
                 map: "mp_backlot".into(),
                 gametype,
                 dedicated: 1,
-                // The startup configs' `sv_maxclients 24`, which the
-                // form's Max Players field shows.
+                // What the form shows: 1.7's registered values and the
+                // startup configs' `sv_maxclients 24`.
                 cvars: vec![
+                    ("sv_hostname".into(), "CoD4Host".into()),
                     ("sv_maxclients".into(), "24".into()),
+                    ("sv_minping".into(), "0".into()),
+                    ("sv_maxping".into(), "0".into()),
+                    ("sv_voice".into(), "0".into()),
+                    ("g_allowvote".into(), "1".into()),
                     ("vc_bot_minplayers".into(), "2".into()),
                     ("vc_bot_skill".into(), "2".into()),
                 ],
@@ -1237,6 +1246,9 @@ pub(crate) mod tests {
             let (on, off) = blink(&f);
             assert_eq!(on, off + 1, "{dvar}'s cursor blinks");
             if dvar == "sv_hostname" {
+                for _ in 0.."CoD4Host".len() {
+                    f.key(KeyCode::Backspace, None);
+                }
                 assert!(f.key(KeyCode::KeyA, Some("my sevef")));
                 f.key(KeyCode::Backspace, None);
                 f.key(KeyCode::KeyA, Some("r"));
@@ -1291,7 +1303,7 @@ pub(crate) mod tests {
             if value.is_empty() {
                 continue;
             }
-            let [x, y, w, h] = crate::play::cod4_menus::placed(&sp, f.menus.rect(it, layout));
+            let [x, y, w, h] = crate::hud::cod2elem::placed(&sp, f.menus.rect(it, layout));
             let half = 0.5 * (48.0 * it.text_scale) as i32 as f32 * sp.virtual_to_real[1];
             assert!(
                 texts.iter().any(|(s, p)| *s == value
@@ -1369,7 +1381,6 @@ pub(crate) mod tests {
         let Some((mut f, mut shell, _players)) = front() else {
             return;
         };
-        shell.register_cod4_options();
         shell.set_enum_domain(
             "r_mode",
             vec!["640x480".into(), "800x600".into(), "1920x1080".into()],
@@ -1465,7 +1476,6 @@ pub(crate) mod tests {
         let Some((mut f, mut shell, _players)) = front() else {
             return;
         };
-        shell.register_cod4_options();
         f.open_main(&shell, None);
         click(&mut f, "Options");
         click(&mut f, "Graphics...");
@@ -2013,7 +2023,7 @@ pub(crate) mod tests {
             "seta name \"Old Hand\"\nseta sensitivity \"7\"\n",
         )
         .unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
         change_profile(root.path(), "Fresh", &mut shell, &mut config, &mut |_| None).unwrap();
         assert_eq!(
@@ -2057,7 +2067,7 @@ pub(crate) mod tests {
         let dir = root.path().join("players/profiles/Retail");
         std::fs::create_dir_all(&dir).unwrap();
         std::fs::write(dir.join("config_mp.cfg"), b"seta name \"J\xf6rg\"\n").unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         let mut config = ConfigFile::new(root.path().join("vcod_mp.cfg"));
         change_profile(root.path(), "Retail", &mut shell, &mut config, &mut |_| {
             None
@@ -2080,7 +2090,7 @@ pub(crate) mod tests {
             "unbindall\nbind w \"+forward\"\nseta name \"Old Hand\"\nseta m_pitch \"0.03\"\n",
         )
         .unwrap();
-        let mut shell = Shell::new();
+        let mut shell = Shell::cod4();
         shell.execute("seta sensitivity 9; seta cl_run 0");
         let mut execed = Vec::new();
         let mut read = |file: &str| {

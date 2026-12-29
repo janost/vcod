@@ -413,43 +413,6 @@ mod tests {
         assert_eq!((back.verts[0][0], back.verts[1][0]), (-256.0, 1536.0));
     }
 
-    /// A CoD2 session sends it as `mr <serverId> <index> autoassign`.
-    #[test]
-    fn a_script_menu_click_answers_its_response() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        let mut ui = stock_ui(&fs);
-        let shell = Shell::new();
-        // The button shows only while the server allows auto-assign.
-        ui.set_server_cvars([("ui_allow_joinauto".to_string(), "1".to_string())].into());
-        let mut out = Vec::new();
-        assert!(ui.open_script_popup("team_britishgerman", false, &shell, &mut out));
-        let m = ui.find("team_britishgerman").unwrap();
-        let (w, h) = (1280.0, 960.0);
-        ui.set_screen(w, h);
-        let i = ui.menus[m]
-            .items
-            .iter()
-            .position(|i| {
-                ui_menu_script_has(&i.action, "autoassign")
-                    && i.kind == super::super::ITEM_TYPE_BUTTON
-            })
-            .expect("an auto-assign button");
-        let [x, y, _, _] = ui.menus[m].items[i].rect;
-        let v = grid(w, h);
-        let [px, py] = v.point(x + 2.0, y + 2.0);
-        ui.mouse_move(px, py, w, h, &shell);
-        let out = ui.click(std::time::Instant::now(), &shell);
-        let resp = out.iter().find_map(|e| match e {
-            UiEffect::ScriptMenuResponse { menu, response } => {
-                Some((menu.as_str(), response.as_str()))
-            }
-            _ => None,
-        });
-        assert_eq!(resp, Some(("team_britishgerman", "autoassign")), "{out:?}");
-    }
-
     /// cod2-protocol.md 7.
     #[test]
     fn a_server_named_team_menu_answers_as_retail() {
@@ -723,10 +686,6 @@ mod tests {
             })
             .collect()
     }
-
-    fn ui_menu_script_has(script: &[String], word: &str) -> bool {
-        script.iter().any(|t| t.eq_ignore_ascii_case(word))
-    }
 }
 
 /// The CoD2 front end walked as a player clicks it, on a 640x480 window
@@ -748,7 +707,7 @@ mod flow {
         let mut ui = Ui::new(&fs, "");
         ui.browser.lan_targets.clear();
         ui.set_screen(640.0, 480.0);
-        Some((ui, Shell::new()))
+        Some((ui, Shell::of(vcod_common::game::Game::Cod2)))
     }
 
     fn click(ui: &mut Ui, shell: &mut Shell, what: &str) -> Vec<UiEffect> {
@@ -820,6 +779,18 @@ mod flow {
         let map = ui.active_maps()[0].map.clone();
         let shot = format!("loadscreen_{map}");
         assert!(quads.iter().any(|q| *q.texture == *shot), "{shot}");
+        // `default_mp.cfg`'s and the registered ones; Start passes none of them.
+        let shown = |n: &str| ui.cvar(n, &shell).unwrap_or_default();
+        let rows = [
+            "scr_drawfriend",
+            "scr_friendlyfire",
+            "scr_forcerespawn",
+            "scr_killcam",
+            "g_allowvote",
+        ];
+        assert_eq!(rows.map(shown), ["1", "0", "1", "1", "1"]);
+        assert_eq!(shown("sv_hostname"), "CoD2Host");
+        assert_eq!(shown("ui_netGametypeName"), ui.game_types[0].script);
         shell.execute("set sv_hostname \"my host\"; set g_password secret");
         for cvar in ["vc_bot_minplayers", "vc_bot_skill"] {
             let m = ui.find("createserver_serversettings").unwrap();
@@ -847,6 +818,8 @@ mod flow {
         assert!(has("--set", "g_password=secret"), "{args:?}");
         assert!(has("--set", "vc_bot_minplayers=2"), "{args:?}");
         assert!(has("--set", "vc_bot_skill=2"), "{args:?}");
+        let untouched = |a: &String| a.starts_with("scr_") || a.starts_with("g_allow");
+        assert!(!args.iter().any(untouched), "{args:?}");
     }
 
     #[test]

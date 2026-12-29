@@ -239,10 +239,10 @@ pub fn graph_for(map: &str, world: &crate::world::World) -> Arc<NavGraph> {
     })
 }
 
-/// Where a mantle off a node lands: a body at the node facing the yaw (degrees) ends at the feet
+/// Where a mantle off a node lands: a body at the node facing the yaw (degrees) ends as
 /// returned, if the wall ahead takes a climb. CoD2's and CoD4's bots hand one in
 /// ([`cod2::mantle_probe`], [`cod4::mantle_probe`]); CoD1 has no mantle.
-type Land = dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync;
+type Land = dyn Fn(&CollisionWorld, Vec3, f32) -> Option<Landing> + Send + Sync;
 
 /// The [`Land`] a graph's mantles are found by.
 #[derive(Clone)]
@@ -260,7 +260,7 @@ impl MantleProbe {
     pub fn new(
         sources: Sources,
         rules: &impl std::fmt::Debug,
-        land: impl Fn(&CollisionWorld, Vec3, f32) -> Option<Vec3> + Send + Sync + 'static,
+        land: impl Fn(&CollisionWorld, Vec3, f32) -> Option<Landing> + Send + Sync + 'static,
     ) -> MantleProbe {
         MantleProbe {
             sources,
@@ -269,7 +269,7 @@ impl MantleProbe {
         }
     }
 
-    pub fn land(&self, world: &CollisionWorld, from: Vec3, yaw: f32) -> Option<Vec3> {
+    pub fn land(&self, world: &CollisionWorld, from: Vec3, yaw: f32) -> Option<Landing> {
         (self.land)(world, from, yaw)
     }
 }
@@ -517,8 +517,10 @@ mod tests {
         c.set_world_copy(301, Some((Vec3::ZERO, Vec3::ZERO, 1)));
         assert_ne!(key(c), bare, "a world copy");
         c.set_world_copy(301, None);
-        c.set_arith(vcod_common::patch::Arith::Stored);
-        assert_ne!(key(c), bare, "another engine's arithmetic");
+        let flat = || vcod_common::collision::test_world(&[]);
+        assert_eq!(key(&flat()), key(&flat()));
+        let stored = flat().under(vcod_common::patch::Arith::Stored);
+        assert_ne!(key(&flat()), key(&stored), "another engine's arithmetic");
     }
 
     #[test]

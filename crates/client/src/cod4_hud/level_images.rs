@@ -8,6 +8,7 @@ use vcod_cod4::scriptmenu::LayoutItem;
 
 use super::weapon_info::{CLIP_MATERIALS, NVG_ICON, PARABOLIC_ICON, VOICE_OFF, VOICE_ON};
 use super::*;
+use crate::hud::cod2elem::NEEDLE;
 use crate::hud::{killfeed, scoreboard};
 
 /// The menus the HUD draws off the zones.
@@ -109,6 +110,8 @@ impl Cod4Hud {
             )
             .collect();
         materials.extend(named.iter().map(String::as_str));
+        let needles: Vec<String> = named.iter().map(|m| format!("{m}{NEEDLE}")).collect();
+        materials.extend(needles.iter().map(String::as_str));
         let images = materials
             .iter()
             .filter_map(|m| image_of(l, &menus::material_name(l, m)));

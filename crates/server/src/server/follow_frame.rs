@@ -70,7 +70,9 @@ pub(super) fn follow_end_frame(
     let teams: Vec<i32> = if mask == 0 {
         Vec::new()
     } else {
-        (0..clients.len()).map(|t| rt.client_team(t)).collect()
+        (0..clients.len())
+            .map(|t| rt.client_team(t).wire())
+            .collect()
     };
     // A script's `spectatorclient` may name any number; past the slots it
     // finds nothing and is written back to -1.
@@ -245,7 +247,6 @@ mod tests {
         sv: Server,
         nc: Netchan,
         ring: SnapshotRing,
-        chain: MoveChain,
         now: Instant,
         st: i32,
         /// What the rig's client decodes its frames with.
@@ -285,25 +286,15 @@ mod tests {
             let mut sv = Server::new(cfg(), now);
             sv.set_protocol(p);
             sv.load_world(World {
-                collision: test_world(&[]),
                 vis,
-                spawn: ([0.0, 0.0, 64.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
+                ..World::bare(test_world(&[]).under(vcod_common::patch::Arith::for_protocol(p)))
             });
             install_script(&mut sv, rt);
             let nc = begun(&mut sv, now);
-            let chain = MoveChain::new(sv.core.checksum_feed);
             let mut rig = FollowRig {
                 sv,
                 nc,
                 ring: SnapshotRing::new(),
-                chain,
                 now,
                 st: 0,
                 decode,
@@ -370,7 +361,7 @@ mod tests {
                 buttons,
                 ..Default::default()
             };
-            let ops = self.chain.ops(ack, &[cmd]);
+            let ops = move_ops(self.sv.core.checksum_feed, ack, cmd);
             let pkt = self
                 .nc
                 .build_out(

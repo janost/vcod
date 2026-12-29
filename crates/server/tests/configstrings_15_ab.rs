@@ -63,7 +63,7 @@ fn ours_with(
         sv.set_cvar(k, v);
     }
     let bsp = vcod_common::bsp::parse(&bsp_bytes).unwrap();
-    sv.load_world(vcod_server::world::World::from_bsp(&bsp, Some(&*fs)));
+    sv.load_world(vcod_server::world::World::try_from_bsp(&bsp, Some(&*fs), &PROTOCOL_V6).unwrap());
     sv.load_scripts(fs).expect("load the scripts");
     if replay {
         sv.set_again(sets);

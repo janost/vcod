@@ -476,7 +476,7 @@ mod tests {
 
     use super::super::input::contains;
     use super::super::tests::{
-        click_item, response, top_name, ui, ui_with_menu, ui_with_team_menu,
+        click_item, response, top_name, ui, ui_fixture, ui_with_menu, ui_with_team_menu,
     };
 
     #[test]
@@ -581,7 +581,7 @@ mod tests {
 
     #[test]
     fn an_off_menu_click_focuses_the_menu_under_it_in_place() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
@@ -615,7 +615,7 @@ mod tests {
 
     #[test]
     fn on_close_runs_before_the_menu_leaves_the_stack() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
@@ -663,7 +663,7 @@ mod tests {
 
     #[test]
     fn an_out_of_bounds_click_closes_the_focused_menu_first() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
@@ -692,7 +692,7 @@ mod tests {
     /// the keys.
     #[test]
     fn an_out_of_bounds_closed_menu_stays_on_the_stack_hidden() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
@@ -751,7 +751,7 @@ mod tests {
 
     #[test]
     fn a_key_with_no_focused_menu_takes_the_ui_down() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         ui.open_menu("mods_menu", &shell, &mut Vec::new());
@@ -789,7 +789,7 @@ mod tests {
 
     #[test]
     fn an_out_of_bounds_click_off_the_last_menu_leaves_the_ui_down() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&shell, &mut Vec::new());
         let m = ui.find("main").unwrap();

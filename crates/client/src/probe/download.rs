@@ -1,3 +1,5 @@
+//! `--probe-download`: a gamestate's missing paks fetched headless.
+
 use super::*;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;

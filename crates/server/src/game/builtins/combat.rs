@@ -701,7 +701,7 @@ fn bullet_entities(
     let arith = vcod_common::patch::Arith::for_protocol(host.defs.proto);
     let mut _p = crate::tick_profile::phase("bullet/models");
     let limit = hit.map_or(1.0, |h| h.0);
-    let mask = vcod_common::collision::MASK_SHOT;
+    let mask = vcod_common::contents::cod1::MASK_SHOT;
     if let Some(e) = script_model_hit(host, cx, (start, end), mask, ignore, limit) {
         point = crate::game::combat::trace_point(start, end, e.0, arith);
         hit = Some(e);
@@ -1218,18 +1218,9 @@ mod tests {
             CodeCallback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        rt.host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::test_world(&[]),
+        )));
         join(&mut rt, &["victim", "blocker"]);
         rt.run_frame(50);
         let feet = [[100.0, 0.0, 0.0], [300.0, 300.0, 0.0]];
@@ -1282,18 +1273,9 @@ mod tests {
         // `front` is the slot standing 50 units out, the other stands at 100.
         for front in [0, 1] {
             let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-            rt.host.world = Some(Rc::new(World {
-                collision: vcod_common::collision::test_world(&[]),
-                vis: vcod_common::mapworld::Visibility::none(),
-                spawn: ([0.0, 0.0, 64.0], 0.0),
-                spawn_points: Vec::new(),
-                spawns: Vec::new(),
-                hazards: Vec::new(),
-                rubble: Vec::new(),
-                nav_cover: Vec::new(),
-                nav_goals: Vec::new(),
-                level: None,
-            }));
+            rt.host.world = Some(Rc::new(World::bare(
+                vcod_common::collision::test_world(&[]),
+            )));
             join(&mut rt, &["a", "b"]);
             rt.run_frame(50);
             for slot in [0, 1] {
@@ -1384,18 +1366,9 @@ mod tests {
             CodeCallback_PlayerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc) {}
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        rt.host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::test_world(&[]),
+        )));
         join(&mut rt, &["a", "b"]);
         rt.run_frame(50);
         for (slot, x) in [(0, 50.0), (1, 100.0)] {
@@ -1464,18 +1437,9 @@ mod tests {
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
         rt.host.area = crate::area::AreaTree::for_map(&bsp, &fs);
-        rt.host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        rt.host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::test_world(&[]),
+        )));
         for slot in 0..4 {
             rt.push_client_event(ClientEvent::Connect {
                 slot,
@@ -1553,18 +1517,9 @@ mod tests {
             CodeCallback_PlayerConnect() {}
         "#;
         let mut rt = ScriptRuntime::for_test_at(CALLBACK_SETUP, SCRIPT);
-        rt.host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        rt.host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::test_world(&[]),
+        )));
         rt.place_turret([0.0, 0.0, 8.0]);
         for t in [50, 100, 150, 200, 250] {
             rt.run_frame(t);
@@ -1604,18 +1559,9 @@ mod tests {
     #[test]
     fn bullettrace_with_a_world_hits_real_geometry() {
         let (mut vm, mut host) = fixture();
-        host.world = Some(Rc::new(World {
-            collision: vcod_common::collision::test_world(&[]),
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(Rc::new(World::bare(
+            vcod_common::collision::test_world(&[]),
+        )));
         vm.with_cx(|cx| {
             let from = Value::Vector([0.0, 0.0, 100.0]);
             let to = Value::Vector([0.0, 0.0, -100.0]);
@@ -1661,10 +1607,8 @@ mod tests {
                 if w[1] != map {
                     map = w[1];
                     let bytes = fs.read(&format!("maps/mp/{map}.bsp")).unwrap();
-                    let world =
-                        World::from_bsp(&vcod_common::bsp::parse(&bytes).unwrap(), Some(&fs));
-                    let arith = vcod_common::patch::Arith::for_protocol(p);
-                    world.collision.set_arith(arith);
+                    let bsp = vcod_common::bsp::parse(&bytes).unwrap();
+                    let world = World::try_from_bsp(&bsp, Some(&fs), p).unwrap();
                     host.world = Some(Rc::new(world));
                 }
                 let point = |i: usize| [i, i + 1, i + 2].map(|i| w[i].parse::<f32>().unwrap());

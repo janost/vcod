@@ -11,7 +11,7 @@ use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
-use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
+use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
@@ -281,7 +281,7 @@ pub(crate) fn view_from_ful(v: Vec3) -> Vec3 {
 
 /// The model's axes are `AnglesToAxis(angles)` in the view's frame (`0x30037480`-`0x300374aa`), at
 /// `pos`, in view space.
-pub(crate) fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
+fn gun_transform(pos: Vec3, angles: [f32; 3]) -> Mat4 {
     axis_transform(pos, aim::angles_to_axis_msvc(angles).map(Vec3::from))
 }
 
@@ -290,6 +290,19 @@ pub(crate) fn axis_transform(pos: Vec3, axis: [Vec3; 3]) -> Mat4 {
     let [f, l, u] = axis.map(view_from_ful);
     Mat4::from_translation(pos)
         * Mat4::from_cols(f.extend(0.0), l.extend(0.0), u.extend(0.0), glam::Vec4::W)
+}
+
+/// The hands' `tag_camera` is the view (cod4-client-view.md 17.1): the eye and its angles (wire
+/// degrees) moved by `camera`, the bone's pose in their own frame.
+pub(crate) fn ride_camera(eye: &mut Vec3, angles: &mut [f32; 3], camera: Mat4) {
+    if camera == Mat4::IDENTITY {
+        return;
+    }
+    let [f, l, u] = aim::angles_to_axis_msvc(*angles).map(Vec3::from);
+    let view = glam::Mat3::from_cols(f, l, u);
+    *eye += view * camera.w_axis.truncate();
+    let axes = view * glam::Mat3::from_mat4(camera);
+    *angles = crate::play::seat::axis_to_angles([axes.x_axis, axes.y_axis, axes.z_axis]);
 }
 
 /// `cg_drawGun` as `0x300371f0` reads it (combat doc 17.4): 0 never draws the view weapon, 2
@@ -317,7 +330,7 @@ pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
     /// How far into its clip the frame that starts one is: the frame's length, as retail moves
-    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61). 0 but in a demo.
+    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61).
     pub clip_lead_ms: f64,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
@@ -384,7 +397,7 @@ impl OnlineView {
     }
 
     fn models(&self) -> usize {
-        self.cs_models.unwrap_or(CS_MODELS_V1)
+        self.cs_models.unwrap_or(CS_LAYOUT_V1.models())
     }
 
     /// A download reopened the search path: a pak can replace a model under the same name, so the
@@ -554,7 +567,7 @@ impl OnlineView {
 
     /// The viewmodel, `None` under a scope overlay or for a view that is not the client's own and
     /// alive, and the horizontal fov it and the world are drawn with. `world_up` is world +Z in the
-    /// drawn view's (forward, left, up) frame, for the landing's term.
+    /// drawn view's (forward, left, up) frame, for the landing's term, `kick` its shellshock's.
     pub fn frame(
         &mut self,
         cg_fov: f32,
@@ -562,6 +575,7 @@ impl OnlineView {
         ps: Option<&ViewPs>,
         now_ms: f64,
         gun: Option<scope::GunPose>,
+        kick: [f32; 2],
         world_up: Vec3,
     ) -> (Option<VmDraw>, f32) {
         self.flash = None;
@@ -605,27 +619,29 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let (_, ms_in, trend) = (self.clock).update(ps.weap_anim, frac, now_ms, self.clip_lead_ms);
-        let trend = held_trend(&mut self.trend, trend, frac);
+        let trend = held_trend(&mut self.trend, self.clock.trend(frac), frac);
 
         let def = &w.def;
         let sighted = ps.pm_flags & PMF_ADS != 0;
-        let wanted = weapon::view_anim(def, ps.weap_anim, clip_empty, sighted);
-        let idle = weapon::view_anim(def, 0, clip_empty, sighted);
-        let clip_ms = w
-            .anims
-            .get(&wanted)
-            .map_or(0.0, |(a, _)| f64::from(a.duration()) * 1000.0);
-        // Run in the clip's own time, so a stretched clip ends on schedule.
-        let ms_in = ms_in * weapon::clip_rate(def, wanted, clip_ms);
-        let (anim, ms) = weapon::resolve(def, wanted, ms_in, clip_ms, idle);
-        // A clip named but not loaded plays idle.
-        let (anim, clip) = match w.anims.get(&anim) {
-            Some((c, _)) => (anim, c),
-            None => (WeaponAnim::Idle, &w.anims[&WeaponAnim::Idle].0),
-        };
-        let looping = matches!(anim, WeaponAnim::Idle | WeaponAnim::EmptyIdle);
-        let pos = clip.frame_pos((ms / 1000.0) as f32, looping);
+        // A clip not named or not loaded plays idle.
+        let mut wanted = weapon::view_anim(def, ps.weap_anim, clip_empty, sighted);
+        for next in [
+            weapon::view_anim(def, 0, clip_empty, sighted),
+            WeaponAnim::Idle,
+        ] {
+            if !w.anims.contains_key(&wanted) {
+                wanted = next;
+            }
+        }
+        let clip_ms = |a| f64::from(w.anims[&a].0.duration()) * 1000.0;
+        let rate = |a| weapon::clip_rate(def, a, clip_ms(a));
+        let (anim, ms) = self
+            .clock
+            .clip(ps.weap_anim, wanted, now_ms, self.clip_lead_ms, |a| {
+                clip_ms(a) / rate(a)
+            });
+        let clip = &w.anims[&anim].0;
+        let pos = clip.frame_pos((ms * rate(anim) / 1000.0) as f32, clip.looping);
         w.pose(frac, frac >= 1.0 || trend > 0, anim, pos);
         // two models, hands then gun, in set_viewmodel order
         let bone_sets = (0..2)
@@ -636,9 +652,11 @@ impl OnlineView {
         // (`0x30036b3b`-`0x30036bb7`).
         let gun = gun.unwrap_or_default();
         let [f, l, u] = gun.offset;
-        let pos = lean_offset(ps.lean, frac)
-            + view_from_ful(Vec3::new(f, l, u) + world_up * (0.25 * self.land.dip));
-        let transform = gun_transform(pos, gun.angles);
+        let pos = lean_offset(ps.lean, frac) + view_from_ful(Vec3::new(f, l, u));
+        let landed = view_from_ful(world_up * (0.25 * self.land.dip));
+        let transform = Mat4::from_translation(landed)
+            * crate::play::shock::unkicked_gun(kick)
+            * gun_transform(pos, gun.angles);
         let tag = |name: &str| {
             let (pos, rot) = w.pose.bone_world(&w.skeleton, w.skeleton.bone_index(name)?);
             Some((
@@ -784,10 +802,10 @@ mod tests {
     }
 
     fn configstrings() -> Vec<String> {
-        let mut cs = vec![String::new(); CS_MODELS_V1 + 90];
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.models() + 90];
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
-        cs[CS_MODELS_V1 + 52] = "xmodel/viewmodel_hands_russian".to_string();
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_us".to_string();
+        cs[CS_LAYOUT_V1.models() + 52] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_us".to_string();
         cs
     }
 
@@ -858,11 +876,19 @@ mod tests {
     fn rig_names_follow_weapon_and_hands() {
         let cs = configstrings();
         let carbine_us = Some(("m1carbine_mp", Some("xmodel/viewmodel_hands_us")));
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 1, 82), carbine_us);
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 2, 82), carbine_us, "weapon");
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 1, 52), carbine_us, "hands");
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 1, 82), carbine_us);
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 2, 82),
+            carbine_us,
+            "weapon"
+        );
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 52),
+            carbine_us,
+            "hands"
+        );
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 1, 0),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 0),
             Some(("m1carbine_mp", None))
         );
     }
@@ -874,7 +900,7 @@ mod tests {
         cs[8] = "b00000000000000001".to_string();
         assert_eq!(registered_items(&cs[8]).collect::<Vec<_>>(), [1, 3, 68]);
         assert_eq!(
-            prewarm_names(&cs, CS_MODELS_V1),
+            prewarm_names(&cs, CS_LAYOUT_V1.models()),
             [
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_russian")),
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_us")),
@@ -887,9 +913,9 @@ mod tests {
     #[test]
     fn weapon_zero_draws_nothing() {
         let cs = configstrings();
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 0, 82), None);
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 0, 82), None);
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 9, 82),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 9, 82),
             None,
             "past the end of CS 7"
         );
@@ -898,7 +924,7 @@ mod tests {
         let fs = Pk3Fs::empty();
         assert!(view.sync_rig(&fs, &cs, &ps(0, 82)).is_none());
         assert_eq!(view.built_for, Some(None));
-        let (draw, fov) = view.frame(CG_FOV, &[], Some(&ps(0, 82)), 0.0, None, Vec3::Z);
+        let (draw, fov) = view.frame(CG_FOV, &[], Some(&ps(0, 82)), 0.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none());
         assert_eq!(fov, CG_FOV);
     }
@@ -906,13 +932,14 @@ mod tests {
     #[test]
     fn not_drawing_restarts_the_clip_clock() {
         let mut view = OnlineView::default();
-        view.clock.update(10 | 512, 0.5, 0.0, 0.0);
+        let raise = |view: &mut OnlineView, now: f64| {
+            let raise = WeaponAnim::Raise;
+            view.clock.clip(10 | 512, raise, now, 0.0, |_| 400.0).1
+        };
+        raise(&mut view, 0.0);
         view.trend = 1;
-        view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
-        assert!(
-            view.clock.update(10 | 512, 0.5, 200.0, 0.0).0,
-            "raise restarts"
-        );
+        view.frame(CG_FOV, &[], None, 100.0, None, [0.0; 2], Vec3::Z);
+        assert_eq!(raise(&mut view, 200.0), 0.0, "raise restarts");
         assert_eq!(view.trend, 0);
     }
 
@@ -1088,7 +1115,8 @@ mod tests {
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
 
         let pose = |view: &mut OnlineView, state: &ViewPs, now: f64| {
-            let (draw, fov) = view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
+            let (draw, fov) =
+                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
             let draw = draw.expect("drawn");
             assert_eq!(draw.bone_sets.len(), 2);
             assert!(draw.bone_sets.iter().flatten().all(|m| m.is_finite()));
@@ -1116,6 +1144,20 @@ mod tests {
             fired.push(fire);
         }
         assert_ne!(fired[0], fired[9], "the fire clip plays");
+        // Back at `weapAnim` 0 the shot plays out before idle (cgame 0x30034420).
+        let mut held = OnlineView::default();
+        held.sync_rig(&fs, &cs, &ps(1, 82));
+        pose(&mut held, &hip, 0.0);
+        pose(&mut held, &shot, 16.0);
+        for now in [176.0, 200.0, 232.0] {
+            let (rest, _) = pose(&mut view, &hip, now);
+            assert_eq!(rest, pose(&mut held, &shot, now).0, "{now} ms");
+            assert_ne!(rest, pose(&mut idle, &hip, now).0, "{now} ms");
+        }
+        assert_eq!(
+            pose(&mut view, &hip, 900.0).0,
+            pose(&mut idle, &hip, 900.0).0
+        );
 
         assert!(view.flash.is_some(), "the gun has a tag_flash");
         assert!(view.brass.is_some(), "and a tag_brass");
@@ -1138,23 +1180,30 @@ mod tests {
         let mut up = ps(1, 82);
         for (i, frac) in [0.0, 0.3, 0.9, 1.0].into_iter().enumerate() {
             up.ads_frac = frac;
-            let (draw, _) =
-                scoped.frame(CG_FOV, &weapons, Some(&up), i as f64 * 16.0, None, Vec3::Z);
+            let (draw, _) = scoped.frame(
+                CG_FOV,
+                &weapons,
+                Some(&up),
+                i as f64 * 16.0,
+                None,
+                [0.0; 2],
+                Vec3::Z,
+            );
             assert_eq!(draw.is_none(), frac >= 0.9, "at {frac}");
             assert_eq!(scoped.scoped(), frac >= 0.9);
         }
         // `cg_drawGun 2` keeps it under the overlay, 0 hides it always.
         scoped.draw_gun = DrawGun::from_cvar(2);
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 64.0, None, Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 64.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_some() && scoped.scoped());
         scoped.draw_gun = DrawGun::from_cvar(0);
         up.ads_frac = 0.0;
-        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 80.0, None, Vec3::Z);
+        let (draw, _) = scoped.frame(CG_FOV, &weapons, Some(&up), 80.0, None, [0.0; 2], Vec3::Z);
         assert!(draw.is_none() && !scoped.scoped());
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
 
         // A team change swaps the hands and rebuilds.
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_russian".to_string();
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
     }
 
@@ -1339,7 +1388,7 @@ mod tests {
             let mut view = OnlineView::default();
             view.sync_rig(&fs, &cs, &ps(1, 82)).expect("mg30cal rig");
             let mut flash = |state: &ViewPs, now: f64| {
-                view.frame(CG_FOV, &weapons, Some(state), now, None, Vec3::Z);
+                view.frame(CG_FOV, &weapons, Some(state), now, None, [0.0; 2], Vec3::Z);
                 view.flash.expect("the mg30cal has a tag_flash").0
             };
             let at = |weap_anim: i32, deployed: bool, frac: f32| {

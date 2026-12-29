@@ -419,7 +419,7 @@ impl BotWorld for Cod4Server {
             return Vec::new();
         };
         (0..level.players.len())
-            .map(|s| level.rt.client_team(s))
+            .map(|s| level.rt.client_team(s).wire())
             .collect()
     }
 
@@ -807,8 +807,8 @@ mod tests {
     #[test]
     fn a_man_behind_a_prop_that_stops_a_round_is_out_of_a_cod4_bots_sight() {
         use glam::Vec3;
-        use vcod_cod4::collision::MASK_SHOT;
         use vcod_common::clipmap::ClipTrace;
+        use vcod_common::contents::cod4::MASK_SHOT;
         let Some(install) = vcod_cod4::testing::cod4_install() else {
             return;
         };
@@ -1596,9 +1596,9 @@ mod tests {
                 ps.velocity = glam::Vec3::ZERO;
                 ps.write_wire(&mut level.players[slot].as_mut().unwrap().ps);
                 placed = Some(tick);
-                team = level.rt.client_team(slot);
+                team = level.rt.client_team(slot).wire();
             } else if placed.is_some() && playing && ps.origin.distance(crease) > 64.0 {
-                out = Some((tick, level.rt.client_team(slot)));
+                out = Some((tick, level.rt.client_team(slot).wire()));
                 break;
             }
         }

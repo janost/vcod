@@ -89,10 +89,10 @@ impl Renderer {
     }
 
     /// The shellshock's screen blend for the next frame
-    /// (`play::shock::ShockFrame::blend_ms`): `Some(decay)` blends the
+    /// (`play::shock::ShockFrame::blend_ms`): `Some` blends the
     /// last capture over the 3D view and captures again, `None` drops it.
-    pub fn set_screen_blend(&mut self, decay_ms: Option<i32>) {
-        self.shock_blend = decay_ms;
+    pub fn set_screen_blend(&mut self, trail: Option<crate::screen_blend::Trail>) {
+        self.shock_blend = trail;
     }
 
     /// This frame's CoD4 depth of field (`cod4_client`); drawn under
@@ -292,11 +292,6 @@ impl Renderer {
     #[cfg(test)]
     pub(crate) fn census(&self) -> PassCensus {
         self.census.get()
-    }
-
-    #[cfg(test)]
-    pub(crate) fn frame_writes(&self) -> Vec<FrameWrite> {
-        self.frame_writes.borrow().clone()
     }
 
     /// The table uncompressed images bake in from the next `load_world`

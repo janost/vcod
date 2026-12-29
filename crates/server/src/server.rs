@@ -3,7 +3,8 @@
 //!
 //! The server state machine, transport-free. `main.rs` owns the socket, the
 //! tests own a queue. Ported from RTCW-MP sv_main.c / sv_client.c; reply
-//! strings come from docs/research/cod11-server-handshake.md.
+//! strings come from docs/research/cod11-server-handshake.md. Here: the types, construction, the
+//! packet entry and the test helpers several seams share; `server/` splits `impl Server` by seam.
 
 use crate::client::{Client, ClientState, PacketCommand, Queued, QueuedCmd};
 use crate::compass;
@@ -75,7 +76,7 @@ use vcod_common::net::gamestate::Gamestate;
 use vcod_common::net::huffman::Huffman;
 use vcod_common::net::msg::{
     self, CLC_BITS, CLC_CLIENT_COMMAND, CLC_EOF, CLC_MOVE, CLC_MOVE_NO_DELTA, MsgReader, MsgWriter,
-    NULL_USERCMD, UserCmd, read_delta_usercmd_in,
+    NULL_USERCMD, UserCmd, read_delta_usercmd,
 };
 use vcod_common::net::netchan::{ClientMessage, MAX_RELIABLE_COMMANDS, ServerNetchan};
 use vcod_common::net::protocol::WireGame;
@@ -568,7 +569,7 @@ mod tests {
     use super::*;
     pub(super) use vcod_common::collision::test_world;
     pub(super) use vcod_common::net::connectionless::{build_connect, build_oob, parse_oob};
-    pub(super) use vcod_common::net::msg::write_delta_usercmd;
+    pub(super) use vcod_common::net::msg::write_usercmd;
     pub(super) use vcod_common::net::netchan::Netchan;
     pub(super) use vcod_common::net::protocol::PROTOCOL_V6;
     pub(super) use vcod_common::net::protocol::PROTOCOL_V22;
@@ -679,50 +680,17 @@ mod tests {
         move_ops_cmds(checksum_feed, message_ack, &[cmd])
     }
 
-    /// clc_move ops carrying several usercmds, chained as a real client
-    /// chains them: each deltas from its predecessor.
+    /// clc_move ops carrying several usercmds.
     pub(super) fn move_ops_cmds(checksum_feed: i32, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
         let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(cmds.len() as u8);
-        let mut prev = NULL_USERCMD;
         for cmd in cmds {
-            write_delta_usercmd(&mut w, key, &prev, cmd);
-            prev = *cmd;
+            write_usercmd(&mut w, &PROTOCOL_V1, key, cmd);
         }
         w.write_bits(CLC_EOF, 2);
         w.into_ops()
-    }
-
-    /// Move-message encoder that chains the delta base across messages, as the
-    /// client does: against a fresh null base a released field would encode as
-    /// unchanged.
-    pub(super) struct MoveChain {
-        checksum_feed: i32,
-        prev: UserCmd,
-    }
-
-    impl MoveChain {
-        pub(super) fn new(checksum_feed: i32) -> Self {
-            MoveChain {
-                checksum_feed,
-                prev: NULL_USERCMD,
-            }
-        }
-
-        pub(super) fn ops(&mut self, message_ack: i32, cmds: &[UserCmd]) -> Vec<u8> {
-            let key = self.checksum_feed ^ message_ack ^ com_hash_key("", 32);
-            let mut w = MsgWriter::new();
-            w.write_bits(CLC_MOVE, 2);
-            w.write_byte(cmds.len() as u8);
-            for cmd in cmds {
-                write_delta_usercmd(&mut w, key, &self.prev, cmd);
-                self.prev = *cmd;
-            }
-            w.write_bits(CLC_EOF, 2);
-            w.into_ops()
-        }
     }
 
     /// Ack-only ops: an empty command/move run still ends in clc_EOF, which is

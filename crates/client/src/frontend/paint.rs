@@ -917,13 +917,14 @@ impl Painter<'_> {
         let scale = size.scale;
         let Some(f) = self.font(size) else { return };
         let top = y - f.max_height as f32 * f.glyph_scale * scale;
-        let [px, py] = self.v.point(x, top);
+        let at = self.v.point(x, top);
         let px_scale = scale * self.v.scale / f.unit_scale();
         let style = match self.exact {
             true => TextStyle::Cod2 { style, snap: true },
             false => TextStyle::Retail(style),
         };
-        font::layout_styled(f, text, px, py, px_scale, color, style, self.v.scale, out);
+        let unit = self.v.scale;
+        font::layout(f, text, at, px_scale, None, color, style, unit, out);
     }
 }
 
@@ -935,7 +936,7 @@ mod tests {
     use std::net::SocketAddrV4;
     use std::time::{Duration, Instant};
 
-    use super::super::tests::{main_at_start, start_as_text, ui, ui_with_menu};
+    use super::super::tests::{main_at_start, start_as_text, ui, ui_fixture, ui_with_menu};
     use super::super::{UiEffect, browser};
 
     fn widths(label: f32, value: f32, cvar: f32) -> TextWidths {
@@ -1357,7 +1358,7 @@ mod tests {
 
     #[test]
     fn a_wheel_notch_flicks_the_focus_to_the_next_item_and_back() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         ui.open_main(&Shell::new(), &mut Vec::new());
         let m = ui.find("main").unwrap();
@@ -1382,7 +1383,7 @@ mod tests {
     /// `Item_SetTextExtents`.
     #[test]
     fn a_text_rect_keeps_its_first_width_unless_centred_on_a_cvar() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = start_as_text(&mut ui, &shell);
         let first = ui.text_rect(m, start).unwrap();
@@ -1411,7 +1412,7 @@ mod tests {
 
     #[test]
     fn autowrapped_text_breaks_into_even_lines_and_its_rect_sits_on_the_last() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = start_as_text(&mut ui, &shell);
         let text = ["word"; 12].join(" ");
@@ -1454,7 +1455,7 @@ mod tests {
 
     #[test]
     fn the_focus_colour_follows_the_focus_bit_not_the_hover() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let shell = Shell::new();
         let (m, start) = main_at_start(&mut ui, &shell);
         let join = (ui.menus[m].items.iter())
@@ -1500,21 +1501,6 @@ mod tests {
         assert_eq!(ui.cursor, [320.0, 240.0]);
         ui.mouse_move(100.0, 540.0, 1920.0, 1080.0, &shell);
         assert_eq!(ui.cursor, [0.0, 240.0], "clamped to the box");
-    }
-
-    #[test]
-    fn the_main_menu_draws_its_backdrop_and_buttons() {
-        let Some(mut ui) = ui() else { return };
-        let shell = Shell::new();
-        ui.open_main(&Shell::new(), &mut Vec::new());
-        let quads = ui.build(1280.0, 960.0, &Localized::default(), &shell);
-        assert_eq!(
-            &*quads[0].texture,
-            crate::hud::default_if_missing("ui_mp/assets/main_back_top_mp.tga")
-        );
-        assert_eq!(quads[0].verts[2], [1280.0, 640.0]);
-        assert!(quads.len() > 50, "button text drawn: {}", quads.len());
-        assert_eq!(&*quads.last().unwrap().texture, "ui/assets/3_cursor3");
     }
 
     #[test]

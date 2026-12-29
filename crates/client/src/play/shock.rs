@@ -2,6 +2,7 @@
 //! the per-frame effect the playerstate's shellshock fields drive
 //! (docs/research/cod11-shellshock.md).
 
+use glam::{Mat3, Mat4, Vec3};
 use vcod_common::fguard;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::text::{atoi_msvc, parse_named};
@@ -191,13 +192,10 @@ pub fn view_kick(p: &ShockParams, elapsed: i32, duration: i32) -> [f32; 2] {
 /// `0x3002e7a0`: `angles` (wire degrees, pitch down) turned by `kick` in their own frame: the
 /// forward moves by `kick[0] * left + kick[1] * up`.
 pub fn kicked_angles(angles: [f32; 3], kick: [f32; 2]) -> [f32; 3] {
-    use glam::Vec3;
     if kick == [0.0, 0.0] {
         return angles;
     }
-    let f = Vec3::new(1.0, kick[0], kick[1]).normalize();
-    let l = Vec3::Z.cross(f).normalize();
-    let u = f.cross(l);
+    let [f, l, u] = kick_axes(kick);
     let [af, al, au] = vcod_common::pmove::aim::angles_to_axis_msvc(angles).map(Vec3::from);
     let turn = |k: Vec3| af * k.x + al * k.y + au * k.z;
     let (nf, nl, nu) = (turn(f), turn(l), turn(u));
@@ -205,6 +203,25 @@ pub fn kicked_angles(angles: [f32; 3], kick: [f32; 2]) -> [f32; 3] {
     let pitch = (-nf.z).atan2(nf.x.hypot(nf.y)).to_degrees();
     let roll = nl.z.atan2(nu.z).to_degrees();
     [pitch, yaw, roll]
+}
+
+/// The kicked view's forward, left and up in the view's own frame.
+fn kick_axes(kick: [f32; 2]) -> [Vec3; 3] {
+    let f = Vec3::new(1.0, kick[0], kick[1]).normalize();
+    let l = Vec3::Z.cross(f).normalize();
+    [f, l, f.cross(l)]
+}
+
+/// From the view's (forward, left, up) to the kicked view's: every retail cgame hangs the gun and
+/// the scope's overlay off the view before the kick (cod11-shellshock.md 5.3).
+pub fn unkicked(kick: [f32; 2]) -> Mat3 {
+    Mat3::from_cols_array_2d(&kick_axes(kick).map(|a| a.to_array())).transpose()
+}
+
+/// [`unkicked`] for a gun placed in view space.
+pub fn unkicked_gun(kick: [f32; 2]) -> Mat4 {
+    let axes = crate::play::view::axis_transform(Vec3::ZERO, Vec3::AXES);
+    axes * Mat4::from_mat3(unkicked(kick)) * axes.transpose()
 }
 
 /// The kick's radius `remaining` ms before the end.
@@ -795,6 +812,13 @@ mod tests {
         assert!(y.abs() < 1e-4);
         // Rolled 90 degrees the view's up is the world's right: a kick up
         // it turns the yaw right.
+        let axes = |a| {
+            let a = vcod_common::pmove::aim::angles_to_axis_msvc(a);
+            Mat3::from_cols_array_2d(&a)
+        };
+        let (view, kick) = ([10.0, 20.0, 5.0], [0.03, -0.04]);
+        let left = axes(kicked_angles(view, kick)) * unkicked(kick);
+        assert!(left.abs_diff_eq(axes(view), 1e-5), "the gun stays: {left}");
         let [_, y, r] = kicked_angles([0.0, 0.0, 90.0], [0.0, 0.05]);
         assert!(y < -2.0 && (r - 90.0).abs() < 1e-2, "{y} {r}");
     }

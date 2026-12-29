@@ -396,9 +396,11 @@ drop. It does not run `updategamerprofile`, nor `closemenu` (only
   fields, Maximum Players and the pings numeric fields, the yes/no rows,
   the map list and the map preview (254) of the picked map's
   `loadscreen_<map>`; how each draws is cod4-hud.md 12.4. VERIFIED (the
-  zone walk). vcod keeps the server settings in the UI's table with no
-  value until typed; retail's fields show the dvars' registered values.
-  INFERRED (`Item_TextField_Paint` reads the dvar).
+  zone walk). Until typed they hold the startup configs' values
+  (`sv_maxclients` 24), else the registered ones: `sv_hostname` `CoD4Host`
+  (0x5300a3), `sv_minPing` and `sv_maxPing` 0, `sv_voice` 0, `g_allowvote` 1
+  (0x54192e), `sv_punkbuster` 1 (0x530122). VERIFIED (the instructions). vcod
+  shows PunkBuster as No, as its server has none.
 - vcod has no listen server: Start New Server runs `vcod-server` as a child
   and joins it once it answers `getinfo` when Dedicated is No (0). Leaving the
   game stops a server the client joined this way.
@@ -760,6 +762,21 @@ row gives. vcod registers them on a CoD4 install
   1, "Use multiple GPUs"), read at 0x5f4815 and 0x5f73d6 in the device
   setup. VERIFIED (the disassembly). vcod renders on one adapter and
   keeps the row greyed.
+
+### 9.4 A dvar a config made before its registration
+
+- `Dvar_RegisterNew` (0x56c350) hands a name that exists to 0x56bff0. That
+  one clears the config's mark (0x4000, at 0x56bfaf), then ORs the new
+  flags into the old ones (0x56c07f). So the 1 of a `seta` stays, whatever
+  the registration's flags are, and the dvar's line is in the next config.
+  VERIFIED (the instructions).
+- With 0x80 in the flags and `sv_cheats` (0xcba7404) off, the dvar goes to
+  its default (0x56c092..0x56c0ed). VERIFIED (the instructions).
+- CoD2 does both: 0x80b3bc0 and 0x80b3bcb..0x80b3c17 in `cod2_lnxded`
+  (cod2-protocol.md 15.4.1.1). VERIFIED (the instructions).
+- vcod: `Shell::register_kept`, for both games. It keeps the 1 alone, as the
+  other flags a dvar can hold there come from the table every game's client
+  starts on, `r_picmip`'s latch among them.
 
 ## 10. The view's aspect and the HUD's scale
 

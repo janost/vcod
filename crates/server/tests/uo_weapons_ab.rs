@@ -21,6 +21,7 @@ use vcod_common::net::msg::{BUTTON_ADS, BUTTON_ATTACK, BUTTON_USE, PsField, User
 
 use vcod_common::net::protocol::{Cod1Wire, PROTOCOL_V22};
 use vcod_common::net::snapshot::Snapshot;
+use vcod_common::patch::{Arith, TraceBuild};
 
 const MAP: &str = "mp_cassino";
 const PROBE: &str = "probe_uofx";
@@ -38,7 +39,7 @@ const fn foot(ms: i64, buttons: u8, view: [f32; 2]) -> Step {
     Step { ms, buttons, view }
 }
 
-/// `WeaponScript::Arty`.
+/// The probe's `arty` script, a mode that left it (client-probes/README.md).
 const ARTY: &[Step] = &[
     foot(3000, 0, [12.0, 0.0]),
     foot(1500, BUTTON_ADS, [12.0, 0.0]),
@@ -272,7 +273,11 @@ fn cassino_world() -> vcod_common::collision::CollisionWorld {
     let bsp_path = fs.resolve_map(MAP).expect("the map in the UO paks");
     let bsp = vcod_common::bsp::parse(&fs.read(&bsp_path).unwrap()).unwrap();
     let props = vcod_common::props::static_models(&fs, &bsp.entities);
-    vcod_common::collision::CollisionWorld::with_statics(&bsp, &props)
+    vcod_common::collision::CollisionWorld::with_statics(
+        &bsp,
+        &props,
+        TraceBuild::server(Arith::Stored),
+    )
 }
 
 /// A 16-bit wire angle as the snapshot decodes it: degrees truncated to
@@ -385,7 +390,7 @@ fn the_artillery_strike_lands_as_on_uo() {
         let t = world.point_trace(
             p + glam::Vec3::Z * 40.0,
             p - glam::Vec3::Z * 40.0,
-            vcod_common::collision::MASK_BLAST,
+            vcod_common::contents::cod1::MASK_BLAST,
             true,
         );
         assert_eq!(
@@ -853,7 +858,7 @@ fn the_bazooka_rocket_flies_and_explodes_as_on_uo() {
     let t = world.point_trace(
         base,
         base + delta * 2.0,
-        vcod_common::collision::MASK_BLAST,
+        vcod_common::contents::cod1::MASK_BLAST,
         true,
     );
     let x = retail.first(EV_EXPLODE);

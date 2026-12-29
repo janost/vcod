@@ -1245,7 +1245,13 @@ impl Physics {
         let bmaxs = Vec3::new(48.0 + m, 48.0 + m, 16.0 + input.bounds_maxs.z);
         let o = self.s.origin;
         let p = Vec3::new(o.x, o.y, 24.0 + o.z);
-        let tr = world.trace(p, p, bmins, bmaxs, self.clipmask | 0x2800000);
+        let tr = world.trace(
+            p,
+            p,
+            bmins,
+            bmaxs,
+            self.clipmask | CONTENTS_BODY | CONTENTS_VEHICLE,
+        );
         if tr.fraction == 1.0 && !tr.startsolid {
             return true;
         }

@@ -8,13 +8,12 @@ use vcod_common::patch::Arith;
 use super::combat::Item4;
 use super::missile::{TR_GRAVITY, TR_STATIONARY, Traj};
 use crate::game::item::{Ran, Swept, run_ahead};
+use vcod_common::contents::CONTENTS_NODROP;
 
 /// `TR_LINEAR_STOP`: a hit's 50 ms move.
 pub const TR_LINEAR_STOP: u32 = 3;
 /// An item's clip mask when `clipmask` is 0, as `LaunchItem` leaves it.
 pub const MASK_ITEM: u32 = 0x491;
-/// `CONTENTS_NODROP`: an item coming to rest in it is freed.
-const CONTENTS_NODROP: u32 = 0x8000_0000;
 /// `ENTITYNUM_NONE`.
 const NONE: u32 = 1023;
 /// The item's box, ±1 on every axis (`LaunchItem`, 0x809141b..0x8091453).
