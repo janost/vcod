@@ -207,8 +207,7 @@ impl Renderer {
         }
         // No gamma pass at an identity ramp (cod4-client-perf.md 30). The
         // swapchain must be opaque, as the 2D blends write alpha.
-        let swap_direct = self.swap_direct
-            && self.gamma.identity()
+        let swap_direct = self.gamma.identity()
             && self.config.format == SCENE_FORMAT
             && (matches!(self.target, Target::Offscreen(_))
                 || self.config.alpha_mode == wgpu::CompositeAlphaMode::Opaque)
@@ -220,6 +219,8 @@ impl Renderer {
                         | crate::play::cod4_shock::Screen::Blur { .. }
                 )
             );
+        #[cfg(test)]
+        let swap_direct = swap_direct && self.swap_direct;
         let gamma_direct = post && swap_direct;
         // Shafts need a sun flare's direction (shader doc 8.7).
         let shafts = self
@@ -415,8 +416,6 @@ impl Renderer {
     /// `vm` is `None` to draw the world only. Skips the frame if no
     /// swapchain texture can be acquired.
     pub fn render(&mut self, frame: Frame, vm: Option<VmDraw>) {
-        #[cfg(test)]
-        self.frame_writes.borrow_mut().clear();
         let lod_view = model::LodView {
             forced: self.lod_force,
             ..model::LodView::new(
@@ -587,11 +586,6 @@ impl Renderer {
                 g.enc(&mut encoder, Some(crate::frame_prof::Group::Sky));
             }
             let mut pass = targets.begin(&mut encoder, true, !plan.split);
-            frame_write!(
-                self,
-                "scene pass (colour + depth)",
-                self.scene_pass_bytes(!plan.split)
-            );
             pass.set_bind_group(0, &self.camera_bg, &[]);
             self.draw_sky(&mut pass, &frame);
             // One list by material sort (shader doc 5). The gun keeps its depth range
@@ -697,13 +691,7 @@ impl Renderer {
                         g.enc(&mut encoder, Some(crate::frame_prof::Group::SoftCopy));
                     }
                     self.soft.encode(&mut encoder);
-                    frame_write!(self, "feather depth copy (R32F)", self.target_bytes(4));
                     pass = targets.begin(&mut encoder, false, false);
-                    frame_write!(
-                        self,
-                        "scene pass after the depth copy",
-                        self.scene_pass_bytes(false)
-                    );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
                 }
@@ -732,37 +720,24 @@ impl Renderer {
                     if shadow_on && let Some(sp) = &self.shadows {
                         group(&mut encoder, Group::ShadowMask);
                         sp.encode_mask(&self.device, &mut encoder, scene, &self.depth_view);
-                        frame_write!(self, "vc_shadows mask (not sized)", 0);
                     }
                     if ssao_on {
                         group(&mut encoder, Group::Ssao);
                         self.ssao.encode(&mut encoder, scene, &self.depth_view);
-                        frame_write!(self, "vc_ssao (not sized)", 0);
                     }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
                         self.soft.encode(&mut encoder);
-                        frame_write!(self, "feather depth copy (R32F)", self.target_bytes(4));
                     }
                     if plan.distort_on {
                         group(&mut encoder, Group::SceneCopy);
                         self.scene_copy.encode(&mut encoder, scene);
-                        frame_write!(
-                            self,
-                            "distortion colour copy",
-                            self.target_bytes(self.world_bpp())
-                        );
                     }
                     if let Some(g) = &self.prof_gpu {
                         g.stamp(prof_slot, &mut encoder, 5);
                     }
                     split_stamped = true;
                     pass = targets.begin(&mut encoder, false, true);
-                    frame_write!(
-                        self,
-                        "scene pass after the split",
-                        self.scene_pass_bytes(true)
-                    );
                     pass.set_bind_group(0, &self.camera_bg, &[]);
                     emit = Emit::None;
                     if let Some(world) = &self.world
@@ -1111,7 +1086,6 @@ impl Renderer {
                     drop(pass);
                     self.screen_blend
                         .capture(&mut encoder, self.gamma.scene_view());
-                    frame_write!(self, "screen capture", self.target_bytes(4));
                     pass = gpu_util::color_pass(
                         &mut encoder,
                         Some("hud pass"),
@@ -1159,7 +1133,6 @@ impl Renderer {
                 drop(pass);
                 self.screen_blend
                     .capture(&mut encoder, self.gamma.scene_view());
-                frame_write!(self, "screen capture", self.target_bytes(4));
                 self.shock_captured_at = Some(std::time::Instant::now());
                 pass = gpu_util::color_pass(
                     &mut encoder,
@@ -1223,7 +1196,6 @@ impl Renderer {
         }
         if !self.gamma_skipped {
             self.gamma.draw(&mut encoder, &view);
-            frame_write!(self, "gamma pass into the swapchain", self.target_bytes(4));
         }
         if let Some(g) = &mut self.prof_gpu {
             g.stamp(prof_slot, &mut encoder, 8);
@@ -1339,7 +1311,6 @@ impl Renderer {
         }
         self.queue
             .write_buffer(&self.camera_buf, 0, bytemuck::cast_slice(&camera));
-        frame_write!(self, "upload camera", CAMERA_BYTES);
         let ssao_on = self.ssao.strength() > 0.0 && self.world.is_some();
         if ssao_on {
             self.ssao.prepare(
@@ -1372,7 +1343,6 @@ impl Renderer {
             camera[36..52].copy_from_slice(&pose.to_cols_array());
             self.queue
                 .write_buffer(buf, 0, bytemuck::cast_slice(&camera));
-            frame_write!(self, "upload moved model camera", CAMERA_BYTES);
         }
         // a moved model's lit draws read its pose from its transforms row;
         // only a CoD2/CoD4 world has records
@@ -1690,7 +1660,6 @@ impl Renderer {
                         0,
                         bytemuck::cast_slice(&world.dlight_indices),
                     );
-                    frame_write!(self, "upload dlight indices", bytes);
                 }
             }
             world.stage_draws_last = world
@@ -1706,11 +1675,6 @@ impl Renderer {
                     &world.index_buf,
                     from as u64 * 4,
                     bytemuck::cast_slice(&world.gathered[from..]),
-                );
-                frame_write!(
-                    self,
-                    "upload gathered world indices",
-                    (world.gathered.len() - from) * 4
                 );
             }
             world.prop_lod = prop_lod;
@@ -1820,7 +1784,7 @@ impl Renderer {
         // Instance i is row i of the instances table.
         if !self.dynamic.instances.is_empty() {
             // the spans that changed since the last write
-            let lights = self.write_entity_lights();
+            self.write_entity_lights();
             let instances = &mut self.tables.instances;
             instances.truncate(0);
             for (_, r) in &self.dynamic.instances {
@@ -1828,11 +1792,8 @@ impl Renderer {
             }
             instances.reserve_rows(&self.device);
             let d = &mut self.dynamic;
-            #[cfg_attr(not(test), expect(unused_variables))]
-            let bytes = lights
-                + instances.flush(&self.queue)
-                + d.bone_written.write(&self.queue, &d.bone_buf, &d.bone_mats);
-            frame_write!(self, "upload entity lights, instances and bones", bytes);
+            instances.flush(&self.queue);
+            d.bone_written.write(&self.queue, &d.bone_buf, &d.bone_mats);
         }
     }
 
@@ -1982,7 +1943,6 @@ impl Renderer {
                         .collect();
                     let buf = &model.bones.as_ref().expect("view model bones").buf;
                     self.queue.write_buffer(buf, 0, bytemuck::cast_slice(&cols));
-                    frame_write!(self, "upload view model bones", cols.len() * 64);
                 }
                 true
             }
@@ -2000,7 +1960,7 @@ impl Renderer {
         let frustum = vcod_common::vis::Frustum::from_view_proj(frame.view_proj);
         let d = &mut self.dynamic;
         let seen: Vec<bool> = (0..d.instances.len())
-            .map(|k| !self.draw_joins || instance_seen(d, k, &frustum))
+            .map(|k| instance_seen(d, k, &frustum))
             .collect();
         // a model shader registered since reorders the kept sort
         if d.ent_sorted_epoch != d.materials.order_epoch() {
@@ -2107,9 +2067,6 @@ impl Renderer {
         prof_slot: Option<usize>,
     ) -> (bool, bool) {
         let shadow_on = self.encode_shadow_maps(encoder, frame, (camera, moved), &casters.vc);
-        if shadow_on {
-            frame_write!(self, "vc_shadows maps (not sized)", 0);
-        }
         if let Some(g) = &self.prof_gpu {
             g.stamp(prof_slot, encoder, 1);
         }
@@ -2238,7 +2195,6 @@ impl Renderer {
                     floatz: plan.floatz,
                     load: false,
                 },
-                ShaderClock(frame.time),
             );
             if receivers_split {
                 if let Some(g) = gpu_groups {
@@ -2272,19 +2228,10 @@ impl Renderer {
                             floatz: plan.floatz,
                             load: true,
                         },
-                        ShaderClock(frame.time),
                     );
                 }
             }
             crate::frame_prof::count(crate::frame_prof::Count::Prepass, n);
-            frame_write!(
-                self,
-                "depth prepass (depth)",
-                self.target_bytes(4 * self.samples)
-            );
-            if plan.floatz {
-                frame_write!(self, "depth prepass floatZ (R32F)", self.target_bytes(4));
-            }
             crate::frame_prof::count(
                 crate::frame_prof::Count::Feathered,
                 usize::from(!plan.ent_prepass),
@@ -2335,38 +2282,10 @@ impl Renderer {
                 &self.depth_view,
                 &c,
             );
-            // the copy, five quarter steps and the composite
-            frame_write!(
-                self,
-                "r_dof (copy, 5 quarter passes, composite)",
-                2 * self.target_bytes(self.world_bpp())
-                    + 5 * self.target_bytes(self.world_bpp()) / 16
-            );
         }
         if plan.shafts {
             group(encoder, Group::Shafts);
             self.shafts.encode(encoder, world);
-            frame_write!(self, "vc_sunShafts (not sized)", 0);
-        }
-        #[cfg(test)]
-        {
-            if let Some(g) = &plan.glow {
-                let steps: usize = 1 + g.chains.iter().map(Vec::len).sum::<usize>();
-                frame_write!(
-                    self,
-                    format!("glow ({steps} quarter passes, {} applies)", g.applies.len()),
-                    steps as u64 * self.target_bytes(4) / 16
-                        + g.applies.len() as u64 * self.target_bytes(self.world_bpp())
-                );
-            }
-            if let Some(b) = &plan.world_blur {
-                frame_write!(
-                    self,
-                    "blurWorld",
-                    b.chain.len() as u64 * self.target_bytes(4) / 16
-                        + self.target_bytes(self.world_bpp())
-                );
-            }
         }
         group(encoder, Group::Glow);
         self.cod2_glow.encode(
@@ -2390,7 +2309,6 @@ impl Renderer {
                 plan.hdr,
             );
             self.bloom.blur(encoder);
-            frame_write!(self, "vc_bloom (not sized)", 0);
         }
         if plan.post {
             if plan.bloom {
@@ -2429,19 +2347,6 @@ impl Renderer {
                 )
             };
             self.post.draw(&mut pass);
-            if plan.gamma_direct {
-                frame_write!(
-                    self,
-                    "post pass into the swapchain, then the 2D",
-                    self.target_bytes(4)
-                );
-            } else {
-                frame_write!(
-                    self,
-                    "post pass into the gamma scene, then the 2D",
-                    self.target_bytes(4)
-                );
-            }
         } else {
             pass = gpu_util::color_pass(
                 encoder,
@@ -2449,36 +2354,10 @@ impl Renderer {
                 self.gamma.scene_view(),
                 wgpu::LoadOp::Load,
             );
-            frame_write!(self, "2D pass (gamma scene)", self.target_bytes(4));
             if plan.bloom {
                 self.bloom.composite(&mut pass);
             }
         }
         pass
-    }
-}
-
-/// The bytes `frame_write!` logs.
-#[cfg(test)]
-impl Renderer {
-    /// A full-screen target's bytes at `bpp` a texel.
-    fn target_bytes(&self, bpp: u32) -> u64 {
-        u64::from(self.config.width) * u64::from(self.config.height) * u64::from(bpp)
-    }
-
-    /// A texel of the world's colour target.
-    fn world_bpp(&self) -> u32 {
-        self.world_format.block_copy_size(None).unwrap_or(4)
-    }
-
-    /// A scene pass's colour and depth (each sample), and its resolve.
-    fn scene_pass_bytes(&self, last: bool) -> u64 {
-        let s = self.samples;
-        self.target_bytes((self.world_bpp() + 4) * s)
-            + if last && s > 1 {
-                self.target_bytes(self.world_bpp())
-            } else {
-                0
-            }
     }
 }

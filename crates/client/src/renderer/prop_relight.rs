@@ -123,12 +123,6 @@ impl Renderer {
                 bytemuck::cast_slice(verts),
             );
         }
-        #[cfg_attr(not(test), expect(unused_variables))]
-        let bytes: usize = writes
-            .iter()
-            .map(|(_, v)| std::mem::size_of_val(v.as_slice()))
-            .sum();
-        frame_write!(self, "relight props", bytes);
     }
 }
 
