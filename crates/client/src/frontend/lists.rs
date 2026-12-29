@@ -183,7 +183,11 @@ mod tests {
 
     #[test]
     fn the_server_info_list_scrolls() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "serverinfo" rect 0 0 640 480
+              itemDef { rect 100 100 400 100 type 6 feeder 13 visible 1
+                elementheight 16 columns 1 0 0 40 } } }"#,
+        );
         let shell = Shell::new();
         let (m, i) = ui
             .menus
@@ -195,7 +199,7 @@ mod tests {
                 })?;
                 Some((m, i))
             })
-            .expect("a stock menu lists the server's status");
+            .expect("the menu lists the server's status");
         let rows = (0..40)
             .map(|n| {
                 [
@@ -243,10 +247,14 @@ mod tests {
 
     #[test]
     fn the_server_lists_keys_move_its_selection_under_the_cursor_and_left_steps_the_focus() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "joinserver" rect 0 0 640 480
+              itemDef { rect 40 100 560 200 type 6 feeder 2 visible 1
+                elementheight 16 columns 1 0 0 40 }
+              itemDef { rect 40 340 120 24 type 1 text "Back" visible 1 } } }"#,
+        );
         let shell = Shell::new();
-        ui.open_main(&Shell::new(), &mut Vec::new());
-        click_item(&mut ui, "main", "@MENU_JOIN_GAME", &shell);
+        ui.open_menu("joinserver", &shell, &mut Vec::new());
         let top = *ui.open.last().unwrap();
         ui.browser.source = browser::Source::Favorites;
         for i in 0..40 {
@@ -289,7 +297,11 @@ mod tests {
 
     #[test]
     fn the_mods_list_scrolls_by_its_bar_and_a_held_arrow_repeats() {
-        let Some(ui) = ui() else { return };
+        let ui = ui_with_menu(
+            r#"{ menuDef { name "mods_menu" rect 0 0 640 480 onOpen { uiScript loadMods }
+              itemDef { rect 100 100 300 160 type 6 feeder 9 visible 1
+                elementheight 16 columns 1 0 0 40 } } }"#,
+        );
         let root = tempfile::tempdir().unwrap();
         for n in 0..16 {
             let dir = root.path().join(format!("mod{n:02}"));
@@ -301,8 +313,7 @@ mod tests {
         }
         let mut ui = ui.with_mod_root(root.path().to_path_buf(), "main".into());
         let shell = Shell::new();
-        ui.open_main(&Shell::new(), &mut Vec::new());
-        click_item(&mut ui, "main", "@MENU_MODS", &shell);
+        ui.open_menu("mods_menu", &shell, &mut Vec::new());
         assert_eq!(ui.mods.len(), 16);
         let m = ui.find("mods_menu").unwrap();
         let item = ui.menus[m]
@@ -314,7 +325,7 @@ mod tests {
         let max = listbox::max_scroll(&item, 16);
         assert!(
             max >= 3,
-            "the stock list holds {} rows",
+            "the list holds {} rows",
             listbox::ListGeom::from(&item).page
         );
         let [x, y, w, h] = item.rect;
