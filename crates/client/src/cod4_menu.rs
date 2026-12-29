@@ -909,7 +909,7 @@ mod tests {
     }
 
     /// cod4-hud.md 23: the three aliases are in a zone a game loads its sounds from
-    /// (`cod4_fly::SOUND_ZONES`).
+    /// (`cod4_fly::sound_zones`).
     #[test]
     fn cod4_in_game_menus_play_their_sounds() {
         let Some(install) = vcod_cod4::testing::cod4_install() else {

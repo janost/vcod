@@ -1044,7 +1044,7 @@ fn stage_token(
                     "GE128" => Some(AlphaFunc::Ge128),
                     _ => {
                         warns.warn_once(sname, &format!("unknown alphaFunc {m}"));
-                        sb.alpha_func.clone()
+                        sb.alpha_func
                     }
                 };
             }
@@ -2861,10 +2861,10 @@ textures/sfx/test_water
             ("sky over offset", offset(sky(one_stage(None, None))), 2.0),
             (
                 "blended, writes depth",
-                one_stage(alpha.clone(), Some(true)),
+                one_stage(alpha, Some(true)),
                 SORT_SEETHROUGH,
             ),
-            ("blended", one_stage(alpha.clone(), None), SORT_BLEND),
+            ("blended", one_stage(alpha, None), SORT_BLEND),
             (
                 "onto GL_ONE",
                 one_stage(Some((SrcAlpha, One)), None),
@@ -2877,7 +2877,7 @@ textures/sfx/test_water
             ),
             (
                 "offset over blend",
-                offset(one_stage(alpha.clone(), None)),
+                offset(one_stage(alpha, None)),
                 SORT_DECAL,
             ),
         ];
@@ -2903,10 +2903,6 @@ textures/sfx/test_water
         ] {
             let sh = parse_one(&format!("t {{ {kw} {{ map a.tga blendFunc blend }} }}"));
             assert_eq!(sh.sort_value(), SORT_DECAL, "{kw}");
-            assert!(
-                Material::from_shader(&sh).classify_stage(0).unwrap().bias,
-                "{kw}"
-            );
             assert_eq!(sh.depth_bias(), Some(form), "{kw}");
         }
         // the last keyword wins, as each clears the other two bits

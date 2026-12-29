@@ -734,8 +734,8 @@ pub fn state_of(bits: StateBits, name: &str, warn: &mut BTreeSet<String>) -> Pas
         _ => (DepthFunc::LessEqual, true),
     };
     let depth_bias = match w1 & 0x30 {
-        0x10 => Some(PolygonOffset::Single),
-        0x20 | 0x30 => Some(PolygonOffset::Double),
+        0x10 => Some(PolygonOffset::Range),
+        0x20 | 0x30 => Some(PolygonOffset::RangeDouble),
         _ => None,
     };
     PassState {
@@ -770,9 +770,9 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
     }
     Stage {
         bundles,
-        blend: st.blend.clone(),
+        blend: st.blend,
         depth_write: Some(st.depth_write),
-        alpha_func: st.alpha_func.clone(),
+        alpha_func: st.alpha_func,
         depth_func: st.depth_func,
         rgb_gen: RgbGen::Identity,
         alpha_gen: AlphaGen::Identity,
@@ -1008,7 +1008,7 @@ mod tests {
         );
         assert_eq!(st.alpha_func, Some(AlphaFunc::Gt0));
         assert_eq!(st.depth_write, Some(false));
-        assert_eq!(m.depth_bias, Some(PolygonOffset::Single));
+        assert_eq!(m.depth_bias, Some(PolygonOffset::Range));
         assert!(m.sort > SORT_OPAQUE && m.sort <= SORT_DECAL);
     }
 

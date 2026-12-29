@@ -83,7 +83,7 @@ mod draw_list;
 mod dynamic;
 mod fog;
 mod frame;
-#[cfg(any(test, feature = "testing"))]
+#[cfg(test)]
 mod frame_rig;
 #[cfg(test)]
 mod fx_feather;

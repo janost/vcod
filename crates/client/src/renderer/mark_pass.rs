@@ -17,8 +17,8 @@ use vcod_common::shader::Shader;
 use super::cod2::{self, Cod2Builder, Cod2World, LitBind};
 use super::tables::{Table, WorldRecord};
 use super::{
-    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, StageVariant,
-    depth_bias, scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
+    AnimFrames, BundleImage, BundleViews, ImageRule, Renderer, STAGE_PARAMS_SIZE, depth_bias,
+    scene_pipeline, stage_animated, stage_bind_groups, stage_draw_facts, stage_params,
 };
 use crate::dlight::{Dlight, DlightBlend, DlightPass};
 use crate::entity_material::wgpu_blend_factor;
@@ -57,16 +57,10 @@ struct MarkBatch {
     stage: AnimFrames,
 }
 
-/// What a mark lit as the surface under it draws with (cod4-effects.md 21).
-pub(super) struct LitMark {
-    variant: StageVariant,
-    two_sided: bool,
-    bind: LitBind,
-}
-
 /// Params slots for mark shader stages; the stock decals use a few dozen.
 const MAX_MARK_SLOTS: u64 = 256;
-/// The pool plus a frame's temporary marks (one `markShadow` a player).
+/// The pool's fragments plus a frame's temporary ones (one `markShadow` a player). CoD4's pool
+/// holds more and smaller ones: at most 6144 points and 4096 triangles.
 const MAX_DRAWN: usize = MAX_MARKS + 256;
 const MAX_SPRITES: usize = bsp::MAX_MAP_CORONAS;
 const MAX_VERTS: usize = MAX_DRAWN * MAX_MARK_VERTS + MAX_SPRITES * 4;
@@ -138,7 +132,7 @@ pub(super) struct MarkCtx<'a> {
 }
 
 pub(super) struct MarkPass {
-    pool: MarkPool,
+    pub(super) pool: MarkPool,
     world: MarkWorld,
     lightmaps: Vec<LightmapPage>,
     vertex_buf: wgpu::Buffer,
@@ -151,7 +145,7 @@ pub(super) struct MarkPass {
     materials: HashMap<(String, u16), Vec<MarkBatch>>,
     /// By shader and surface light, with its row in the tables' `world_records`. Any other shader
     /// draws its stages.
-    lit: HashMap<String, HashMap<SurfaceLight, (LitMark, u32)>>,
+    lit: HashMap<String, HashMap<SurfaceLight, (LitBind, u32)>>,
     dlights: HashMap<(String, u16), Vec<MarkDlight>>,
     /// The marks' vertex positions, for the dlights' reach.
     positions: Vec<[f32; 3]>,
@@ -265,29 +259,24 @@ impl MarkPass {
         ),
         lib: &MaterialLib,
         map: &MapWorld,
-    ) -> Vec<(String, SurfaceLight, LitMark)> {
+    ) -> Vec<(String, SurfaceLight, LitBind)> {
         let lights = self.world.lights();
         let mut out = Vec::new();
         for &m in &map.mark_materials {
             let Some(sh) = lib.get(&map.materials[m as usize].name) else {
                 continue;
             };
-            let Some((variant, two_sided, bias)) = stage_draw_facts(sh, 0) else {
+            let Some(state) = stage_draw_facts(sh, 0) else {
                 continue;
             };
             let rule = ImageRule::world(textures, sh);
             for &l in &lights {
-                if !cod2::draws_lit(sh, l.lightmap, b.page_count(), variant) {
+                if !cod2::draws_lit(sh, l.lightmap, b.page_count(), state.variant) {
                     continue;
                 }
                 let on = (l.lightmap, l.probe, l.primary);
-                let bind = b.bind_in(fs, views, rule, sh, on, variant, two_sided, bias);
-                let mark = LitMark {
-                    variant,
-                    two_sided,
-                    bind,
-                };
-                out.push((sh.name.clone(), l, mark));
+                let bind = b.bind_in(fs, views, rule, sh, on, state);
+                out.push((sh.name.clone(), l, bind));
             }
         }
         out
@@ -295,13 +284,13 @@ impl MarkPass {
 
     pub(super) fn set_lit(
         &mut self,
-        marks: Vec<(String, SurfaceLight, LitMark)>,
+        marks: Vec<(String, SurfaceLight, LitBind)>,
         records: &mut Table<WorldRecord>,
     ) {
         for (shader, light, m) in marks {
             let row = records.push(WorldRecord {
-                material: m.bind.material,
-                lighting: m.bind.lightmap,
+                material: m.material,
+                lighting: m.lightmap,
                 transform: 0,
                 _pad: 0,
             });
@@ -309,7 +298,7 @@ impl MarkPass {
         }
     }
 
-    fn lit(&self, shader: &str, light: SurfaceLight) -> Option<&(LitMark, u32)> {
+    fn lit(&self, shader: &str, light: SurfaceLight) -> Option<&(LitBind, u32)> {
         self.lit.get(shader)?.get(&light)
     }
 
@@ -373,10 +362,15 @@ impl MarkPass {
         }
         self.pool.expire(now_ms);
         // added during the packet entities, before `CG_AddMarks`
+        let mut room = MAX_DRAWN - MAX_MARKS;
         let temps: Vec<Mark> = temporary
             .iter()
-            .flat_map(|req| marks::place(&self.world, req, now_ms))
-            .take(MAX_DRAWN - MAX_MARKS)
+            .filter_map(|req| marks::place(&self.world, req, now_ms))
+            .map(|mut m| {
+                m.pieces.truncate(room);
+                room -= m.pieces.len();
+                m
+            })
             .collect();
         let built = Built {
             generation: self.pool.generation(),
@@ -401,14 +395,17 @@ impl MarkPass {
         {
             self.rebuilds += 1;
         }
-        let mut groups: Vec<((String, SurfaceLight), Vec<usize>)> = Vec::new();
+        // each run's fragments: the mark, then the piece of it
+        type Run = (String, SurfaceLight);
+        let mut groups: Vec<(Run, Vec<(usize, usize)>)> = Vec::new();
+        let mut group_of: HashMap<(&str, SurfaceLight), usize> = HashMap::new();
         for (i, m) in temps.iter().chain(self.pool.newest_first()).enumerate() {
-            match groups
-                .iter_mut()
-                .find(|(k, _)| k.0 == m.shader && k.1 == m.light)
-            {
-                Some((_, v)) => v.push(i),
-                None => groups.push(((m.shader.clone(), m.light), vec![i])),
+            for (n, piece) in m.pieces.iter().enumerate() {
+                let at = group_of.entry((&m.shader, piece.light)).or_insert_with(|| {
+                    groups.push(((m.shader.clone(), piece.light), Vec::new()));
+                    groups.len() - 1
+                });
+                groups[*at].1.push((i, n));
             }
         }
         groups.retain(|((name, light), _)| match self.lit(name, *light) {
@@ -431,19 +428,20 @@ impl MarkPass {
             };
             let first = indices.len() as u32;
             let first_vert = verts.len() as u32;
-            for i in members {
+            for (i, n) in members {
                 let m = marks[i];
+                let piece = &m.pieces[n].verts;
                 let rgba = m.rgba_at(now_ms);
                 let base = verts.len() as u32;
-                verts.extend(m.verts.iter().map(|v| DrawVert {
+                verts.extend(piece.iter().map(|v| DrawVert {
                     pos: v.pos,
                     uv: v.st,
                     lm_uv: v.lm,
                     normal: v.normal,
                     color: rgba,
                 }));
-                axes.extend(m.verts.iter().map(|_| m.axes));
-                for k in 1..m.verts.len().saturating_sub(1) as u32 {
+                axes.extend(piece.iter().map(|_| m.axes));
+                for k in 1..piece.len().saturating_sub(1) as u32 {
                     indices.extend_from_slice(&[base, base + k, base + k + 1]);
                 }
             }
@@ -593,12 +591,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let pipe_key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let pipe_key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 let pipeline = match self.pipelines.iter().position(|(k, _)| *k == pipe_key) {
                     Some(i) => i,
                     None => {
@@ -703,12 +696,7 @@ impl MarkPass {
                 let Some(cs) = ms.shader.classify_stage(si) else {
                     continue;
                 };
-                let key = (
-                    st.blend.clone(),
-                    cs.depth_write,
-                    cs.two_sided,
-                    ms.shader.depth_bias,
-                );
+                let key = (st.blend, cs.depth_write, cs.two_sided, ms.shader.depth_bias);
                 if !fresh.contains(&key) && !self.pipelines.iter().any(|(k, _)| *k == key) {
                     fresh.push(key);
                 }
@@ -783,7 +771,7 @@ impl MarkPass {
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint32);
         if let Some(((m, row), (world, tables))) = self.lit(&run.key.0, run.light).zip(lit) {
-            pass.set_pipeline(world.pipeline(m.variant, m.two_sided, &m.bind));
+            pass.set_pipeline(world.pipeline(m, false));
             pass.set_bind_group(1, tables, &[]);
             pass.set_vertex_buffer(1, self.axes_buf.slice(..));
             let indices = run.first..run.first + run.count;
@@ -1034,7 +1022,7 @@ mod tests {
             rgba: [1.0; 4],
             alpha_fade: true,
             radius: 8.0,
-            life_ms,
+            life_ms: Some(life_ms),
         };
         // seconds: add (2 s life), idle, idle, add a second, fade starts, expiry
         let steps: [(f64, Vec<MarkRequest>, u32); 6] = [

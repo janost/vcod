@@ -1,34 +1,13 @@
 //! `--probe-clock`: a quiet spectator that runs the client's clock
 //! ([`crate::play::clock::ServerClock`]) on real snapshot arrivals and prints a
-//! `CLOCK` line a second: arrival spacing, snapshots lost, lag behind the
-//! newest snapshot, overruns and unevenness; the same for a fixed 100 ms
-//! re-anchoring clock on an `OLD` line. `VCOD_NETSIM` makes a bad link.
+//! `CLOCK` line a second (docs/protocol-1.1.md has the terms and the readings).
 
 use crate::play::clock::ServerClock;
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::{NetClient, NetState};
 
-/// The render clock `ServerClock` replaced: newest snapshot time plus local
-/// time since it arrived, 100 ms back, re-anchored on every snapshot and
-/// never stepped back.
-struct OldClock {
-    anchor: Option<(i32, i32)>,
-    drawn: i32,
-}
-
-impl OldClock {
-    fn frame(&mut self, realtime: i32, newest: i32) -> i32 {
-        if self.anchor.is_none_or(|(t, _)| t != newest) {
-            self.anchor = Some((newest, realtime));
-        }
-        let (t, at) = self.anchor.unwrap();
-        self.drawn = self.drawn.max(t + (realtime - at) - 100);
-        self.drawn
-    }
-}
-
-/// One clock's frames over a window.
+/// The clock's frames over a window.
 #[derive(Default)]
 struct Steps {
     frames: u32,
@@ -122,12 +101,7 @@ pub fn run(addr: &str, secs: u64, frame_ms: u64) -> anyhow::Result<()> {
     let mut client = NetClient::connect(addr)?;
     let start = Instant::now();
     let mut clock = ServerClock::default();
-    let mut old = OldClock {
-        anchor: None,
-        drawn: i32::MIN,
-    };
-    let (mut new_steps, mut old_steps) = (Steps::default(), Steps::default());
-    let (mut total_new, mut total_old) = (Steps::default(), Steps::default());
+    let (mut steps, mut total_steps) = (Steps::default(), Steps::default());
     let mut arrivals = Arrivals::default();
     let mut total_arrivals = Arrivals::default();
     let mut newest: Option<(i32, i32)> = None;
@@ -159,30 +133,24 @@ pub fn run(addr: &str, secs: u64, frame_ms: u64) -> anyhow::Result<()> {
                 newest = Some((snap, realtime));
             }
             let t = clock.update(realtime, snap, s.message_num, 0);
-            let o = old.frame(realtime, snap);
-            new_steps.add(realtime, t, snap);
-            total_new.add(realtime, t, snap);
-            old_steps.add(realtime, o, snap);
-            total_old.add(realtime, o, snap);
+            steps.add(realtime, t, snap);
+            total_steps.add(realtime, t, snap);
         }
         if now.duration_since(last_report) >= Duration::from_secs(1) && newest.is_some() {
             last_report = now;
             println!(
                 "CLOCK {} | {} | {:?}",
                 arrivals.line(),
-                new_steps.line(),
+                steps.line(),
                 clock.stats
             );
-            println!("OLD   {}", old_steps.line());
             arrivals = Arrivals::default();
-            new_steps.reset();
-            old_steps.reset();
+            steps.reset();
         }
         std::thread::sleep(Duration::from_millis(frame_ms));
     }
     client.disconnect();
     println!("TOTAL {}", total_arrivals.line());
-    println!("TOTAL new {} | {:?}", total_new.line(), clock.stats);
-    println!("TOTAL old {}", total_old.line());
+    println!("TOTAL {} | {:?}", total_steps.line(), clock.stats);
     Ok(())
 }

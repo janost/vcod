@@ -1484,7 +1484,7 @@ fn decal_request(rng: &mut Rng, em: &Emitter, at: SpawnAt, life: f32) -> MarkReq
         rgba: [rgb.x, rgb.y, rgb.z, alpha],
         alpha_fade: true,
         radius,
-        life_ms: (life * 1000.0).round() as i32,
+        life_ms: (!em.cod4).then(|| (life * 1000.0).round() as i32),
     }
 }
 
@@ -3654,7 +3654,7 @@ mod tests {
                 rgba: [1.0; 4],
                 alpha_fade: true,
                 radius: 2.0,
-                life_ms: 1000,
+                life_ms: Some(1000),
             }]
         );
         assert_eq!(s.counts(), (0, 0, 0));

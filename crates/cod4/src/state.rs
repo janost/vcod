@@ -2,139 +2,77 @@
 //! alpha test, cull and depth state a pass draws with. Layout and evidence:
 //! `docs/research/cod4-world.md` section 8.
 
+use std::sync::Once;
+use vcod_common::material::{AlphaFunc, BlendFactor, DepthFunc};
+
 /// `GFXS_BLEND_*`: a factor's value is its `D3DBLEND` (`s_blendTable`
 /// maps 0..10 onto themselves).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Factor {
-    Zero,
-    One,
-    SrcColor,
-    InvSrcColor,
-    SrcAlpha,
-    InvSrcAlpha,
-    DestAlpha,
-    InvDestAlpha,
-    DestColor,
-    InvDestColor,
-}
-
-impl Factor {
-    fn of(v: u32) -> Option<Self> {
-        use Factor::*;
-        Some(match v {
-            1 => Zero,
-            2 => One,
-            3 => SrcColor,
-            4 => InvSrcColor,
-            5 => SrcAlpha,
-            6 => InvSrcAlpha,
-            7 => DestAlpha,
-            8 => InvDestAlpha,
-            9 => DestColor,
-            10 => InvDestColor,
-            _ => return None,
-        })
-    }
-}
-
-/// `GFXS_BLENDOP_*`, a `D3DBLENDOP` (`s_blendOpTable` maps 0..5 onto
-/// themselves; 0 is blending off).
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum BlendOp {
-    Add,
-    Subtract,
-    RevSubtract,
-    Min,
-    Max,
-}
-
-/// `GFXS0_ATEST_*`: the alpha test against the reference 0 or 128.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum AlphaTest {
-    Gt0,
-    Lt128,
-    Ge128,
-}
-
-/// `GFXS0_CULL_*`, as `s_cullTable` hands it to D3D: back is
-/// `D3DCULL_CCW`, front `D3DCULL_CW`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum Cull {
-    None,
-    Back,
-    Front,
-}
-
-/// `GFXS1_DEPTHTEST_*`; `s_depthTestTable` turns them into `D3DCMP_ALWAYS`,
-/// `LESS`, `EQUAL`, `LESSEQUAL`.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub enum DepthTest {
-    Disabled,
-    Always,
-    Less,
-    Equal,
-    LessEqual,
+fn factor(v: u32) -> Option<BlendFactor> {
+    use BlendFactor::*;
+    Some(match v {
+        1 => Zero,
+        2 => One,
+        3 => SrcColor,
+        4 => OneMinusSrcColor,
+        5 => SrcAlpha,
+        6 => OneMinusSrcAlpha,
+        7 => DstAlpha,
+        8 => OneMinusDstAlpha,
+        9 => DstColor,
+        10 => OneMinusDstColor,
+        _ => return None,
+    })
 }
 
 /// One pass's render state.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct GfxState {
-    /// Colour source and destination factors and op; `None` with the op 0.
-    pub blend: Option<(Factor, Factor, BlendOp)>,
-    pub alpha_test: Option<AlphaTest>,
-    pub cull: Cull,
+    /// Colour source and destination factors; `None` with the blend op 0.
+    pub blend: Option<(BlendFactor, BlendFactor)>,
+    /// `GFXS0_ATEST_*`: against the reference 0 or 128.
+    pub alpha_func: Option<AlphaFunc>,
+    /// `GFXS0_CULL_*` other than back: front culling draws both sides too.
+    pub two_sided: bool,
     pub depth_write: bool,
-    pub depth_test: DepthTest,
+    /// `GFXS1_DEPTHTEST_*` (less draws as less-or-equal); `None` disabled.
+    pub depth_func: Option<DepthFunc>,
     /// `GFXS1_POLYGON_OFFSET_*`: 0 none, 1 and 2 the decal offsets, 3 the
     /// shadow map's.
     pub polygon_offset: u8,
-    /// `GFXS0_COLORWRITE_RGB` and `_ALPHA`.
-    pub color_write: bool,
-    pub alpha_write: bool,
 }
 
 impl GfxState {
     /// Decodes `loadBits`. A blend factor outside 1..=10 reads as `One`.
     pub fn decode([w0, w1]: [u32; 2]) -> Self {
-        let factor = |v: u32| Factor::of(v).unwrap_or(Factor::One);
-        let op = match (w0 >> 8) & 7 {
-            1 => Some(BlendOp::Add),
-            2 => Some(BlendOp::Subtract),
-            3 => Some(BlendOp::RevSubtract),
-            4 => Some(BlendOp::Min),
-            5 => Some(BlendOp::Max),
+        let factor = |v: u32| factor(v).unwrap_or(BlendFactor::One);
+        // `GFXS_BLENDOP_*`, a `D3DBLENDOP`; every stock state is 0 or 1 (add).
+        let op = (w0 >> 8) & 7;
+        if (2..=5).contains(&op) {
+            static OTHER_OP: Once = Once::new();
+            OTHER_OP.call_once(|| log::warn!("blend op {op} draws as add"));
+        }
+        let alpha_func = match w0 & 0x3800 {
+            0x1000 => Some(AlphaFunc::Gt0),
+            0x2000 => Some(AlphaFunc::Lt128),
+            0x3000 => Some(AlphaFunc::Ge128),
             _ => None,
         };
-        let alpha_test = match w0 & 0x3800 {
-            0x1000 => Some(AlphaTest::Gt0),
-            0x2000 => Some(AlphaTest::Lt128),
-            0x3000 => Some(AlphaTest::Ge128),
-            _ => None,
-        };
-        let cull = match w0 & 0xC000 {
-            0x8000 => Cull::Back,
-            0xC000 => Cull::Front,
-            _ => Cull::None,
-        };
-        let depth_test = if w1 & 2 != 0 {
-            DepthTest::Disabled
-        } else {
-            match w1 & 0xC {
-                0 => DepthTest::Always,
-                4 => DepthTest::Less,
-                8 => DepthTest::Equal,
-                _ => DepthTest::LessEqual,
-            }
-        };
+        // `s_depthTestTable`: `D3DCMP_ALWAYS`, `LESS`, `EQUAL`, `LESSEQUAL`
+        let depth_func = (w1 & 2 == 0).then_some(match w1 & 0xC {
+            0 => DepthFunc::Always,
+            8 => DepthFunc::Equal,
+            _ => DepthFunc::LessEqual,
+        });
         GfxState {
-            blend: op.map(|op| (factor(w0 & 0xF), factor((w0 >> 4) & 0xF), op)),
-            alpha_test,
-            cull,
+            blend: (1..=5)
+                .contains(&op)
+                .then(|| (factor(w0 & 0xF), factor((w0 >> 4) & 0xF))),
+            alpha_func,
+            // `s_cullTable`: back is `D3DCULL_CCW`
+            two_sided: w0 & 0xC000 != 0x8000,
             depth_write: w1 & 1 != 0,
-            depth_test,
+            depth_func,
             polygon_offset: ((w1 >> 4) & 3) as u8,
-            color_write: w0 & 0x0800_0000 != 0,
-            alpha_write: w0 & 0x1000_0000 != 0,
         }
     }
 }
@@ -174,29 +112,26 @@ mod tests {
         let r0 = GfxState::decode([0x1812_8812, 0xD]);
         assert_eq!(r0.blend, None);
         assert_eq!(
-            (r0.cull, r0.depth_write, r0.alpha_test),
-            (Cull::Back, true, None)
+            (r0.two_sided, r0.depth_write, r0.alpha_func),
+            (false, true, None)
         );
-        assert_eq!(r0.depth_test, DepthTest::LessEqual);
+        assert_eq!(r0.depth_func, Some(DepthFunc::LessEqual));
         let t0 = GfxState::decode([0x1812_B012, 0xD]);
-        assert_eq!(t0.alpha_test, Some(AlphaTest::Ge128));
+        assert_eq!(t0.alpha_func, Some(AlphaFunc::Ge128));
         let b0 = GfxState::decode([0x1928_9162, 0xC]);
         assert_eq!(
             b0.blend,
-            Some((Factor::One, Factor::InvSrcAlpha, BlendOp::Add))
+            Some((BlendFactor::One, BlendFactor::OneMinusSrcAlpha))
         );
         assert!(!b0.depth_write);
         let mul = GfxState::decode([0x1928_8931, 0xC]);
-        assert_eq!(
-            mul.blend,
-            Some((Factor::Zero, Factor::SrcColor, BlendOp::Add))
-        );
+        assert_eq!(mul.blend, Some((BlendFactor::Zero, BlendFactor::SrcColor)));
         let add = GfxState::decode([0x1812_492A, 0xC]);
         assert_eq!(
             add.blend,
-            Some((Factor::InvDestColor, Factor::One, BlendOp::Add))
+            Some((BlendFactor::OneMinusDstColor, BlendFactor::One))
         );
-        assert_eq!(add.cull, Cull::None);
+        assert!(add.two_sided);
         assert_eq!(GfxState::decode([0x1812_8812, 0x1D]).polygon_offset, 1);
     }
 

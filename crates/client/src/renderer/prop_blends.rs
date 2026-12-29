@@ -42,7 +42,7 @@ fn stock_model_blends_take_their_pipelines() {
         };
         let file = MaterialFile::parse(&fs.read(&format!("materials/{name}")).unwrap()).unwrap();
         let set = file.technique_set.clone();
-        let (variant, _, _) = stage_draw_facts(m, 0).unwrap();
+        let variant = stage_draw_facts(m, 0).unwrap().variant;
         let (_, _, depth_write) = stage_variant_state(variant);
         let own = cod2_model_colour(m);
         let st = &m.stages[0];

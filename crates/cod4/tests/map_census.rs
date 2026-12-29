@@ -58,7 +58,7 @@ pub(crate) fn check(name: &str, map: &Map, src: &mut Cod4Source, totals: &Mutex<
         }
     }
     let (mut zone, mut iwd) = (0, 0);
-    for img in map.image_names() {
+    for img in image_names(map) {
         match src.image_origin(img) {
             Some(ImageOrigin::Zone) => zone += 1,
             Some(ImageOrigin::Iwd) => iwd += 1,
@@ -80,9 +80,8 @@ pub(crate) fn check(name: &str, map: &Map, src: &mut Cod4Source, totals: &Mutex<
                 .push(format!("{name}: {img}: {e:#}"));
         }
     }
-    let c = &map.collision;
     println!(
-        "{name}: {} vertices, {} surfaces, {} materials, {} cells, {} portals, {} static models, {} entities; images {zone} zone {iwd} iwd; clip {} brushes {} leafs {} partitions, {} indices checked",
+        "{name}: {} vertices, {} surfaces, {} materials, {} cells, {} portals, {} static models, {} entities; images {zone} zone {iwd} iwd",
         map.vertices.len(),
         map.surfaces.len(),
         map.materials.len(),
@@ -90,11 +89,22 @@ pub(crate) fn check(name: &str, map: &Map, src: &mut Cod4Source, totals: &Mutex<
         map.cells.iter().map(|c| c.portals.len()).sum::<usize>(),
         map.static_models.len(),
         map.entities.len(),
-        c.brushes,
-        c.leafs,
-        c.partitions,
-        c.checked
     );
+}
+
+/// Every image the map names (materials, lightmaps, probes, sky, outdoor), each once.
+fn image_names(map: &Map) -> BTreeSet<&str> {
+    let mut out = BTreeSet::new();
+    for m in &map.materials {
+        out.extend(m.textures.iter().filter_map(|t| t.image.as_deref()));
+    }
+    for l in &map.lightmaps {
+        out.extend(l.iter().flatten().map(String::as_str));
+    }
+    out.extend(map.reflection_probes.iter().flatten().map(String::as_str));
+    out.extend(map.sky_image.as_deref());
+    out.extend(map.outdoor_image.as_deref());
+    out
 }
 
 pub(crate) fn finish(totals: Totals) {

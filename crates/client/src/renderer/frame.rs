@@ -1400,6 +1400,7 @@ impl Renderer {
         if cull_far > 0.0 {
             frustum = frustum.with_far(frame.eye, frame.fwd, cull_far);
         }
+        self.marks.pool.draw(&frustum);
         let cod4_lod = vcod_common::mapworld::cod4_lod_ramp(
             crate::camera::fov_y(frame.fov_x, frame.aspect),
             self.lod_cvars.0,
@@ -2188,7 +2189,7 @@ impl Renderer {
                 pass.set_vertex_buffer(0, dome.vertex_buf.slice(..));
                 pass.set_index_buffer(dome.index_buf.slice(..), wgpu::IndexFormat::Uint32);
                 for ds in &dome.stages {
-                    pass.set_pipeline(self.stage_pipeline((ds.variant, ds.two_sided, None, false)));
+                    pass.set_pipeline(self.stage_pipeline((ds.state, false)));
                     pass.set_bind_group(1, ds.mat.bind_group(frame.time), &[]);
                     pass.set_bind_group(
                         2,

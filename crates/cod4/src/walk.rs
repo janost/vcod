@@ -464,8 +464,14 @@ impl<'z, R: BufRead> W<'z, R> {
     /// Bulk data: aligned, then `n` bytes, dropped by a walk under `least`.
     pub fn bulk(&mut self, least: Keep, align: u32, n: usize) -> Result<Option<Vec<u8>>> {
         if self.keeps(least) {
-            return self.bulk_kept(align, n).map(Some);
+            return self.bytes(align, n).map(Some);
         }
+        self.skip(align, n)?;
+        Ok(None)
+    }
+
+    /// [`Self::bulk`] that no walk keeps.
+    pub fn skip(&mut self, align: u32, n: usize) -> Result<()> {
         self.align(align)?;
         self.note_span(n)?;
         match self.advance(n)? {
@@ -485,7 +491,7 @@ impl<'z, R: BufRead> W<'z, R> {
                 self.scratch = scratch;
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     /// `n` bytes of [`Block::Runtime`] space: claimed, never allocated.
@@ -495,15 +501,6 @@ impl<'z, R: BufRead> W<'z, R> {
         self.note_span(n)?;
         self.advance(n)?;
         Ok(())
-    }
-
-    /// [`Self::bulk`]'s bytes kept by every walk: what a small
-    /// array the server needs from every zone reads (an xmodel's
-    /// collision triangles).
-    pub fn bulk_kept(&mut self, align: u32, n: usize) -> Result<Vec<u8>> {
-        self.align(align)?;
-        self.note_span(n)?;
-        self.read(n)
     }
 
     /// Data a slot may share with an earlier struct: `n` bytes inline at `align`, or a copy of the
@@ -586,7 +583,8 @@ impl<'z, R: BufRead> W<'z, R> {
         self.spans.before(a).is_some_and(|(o, &(len, _))| o < len)
     }
 
-    /// Bulk data that is always kept (small, or decoded by the caller).
+    /// [`Self::bulk`]'s bytes kept by every walk: what a small array the server
+    /// needs from every zone reads (an xmodel's collision triangles).
     pub fn bytes(&mut self, align: u32, n: usize) -> Result<Vec<u8>> {
         self.align(align)?;
         self.note_span(n)?;
