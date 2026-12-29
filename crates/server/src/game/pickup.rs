@@ -1229,28 +1229,31 @@ mod tests {
         assert!(activate_score([0.0; 3], fwd, [40.0, 40.0, 0.0]).is_none());
     }
 
+    /// UO's `hintLMGMount` took 7, so its health and weapon hints moved up one.
     #[test]
-    fn the_cursor_hint_is_9_or_73_past_the_weapon_and_7_for_health() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V1;
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), false), 15);
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), true), 79);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 7);
-        let p = &vcod_common::net::protocol::PROTOCOL_V6;
-        assert_eq!(cursor_hint(p, ItemKind::Weapon(6), false), 15);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 7);
-    }
-
-    /// `hintLMGMount` took 7.
-    #[test]
-    fn the_uo_cursor_hint_is_10_or_138_past_the_weapon_and_8_for_health() {
-        let p = &vcod_common::net::protocol::PROTOCOL_V22;
-        let springfield = crate::defs::UO.weapon_index("springfield_mp").unwrap();
-        let smoke = crate::defs::UO.weapon_index("smokegrenade_mp").unwrap();
+    fn the_cursor_hint_offsets_the_weapon_and_names_health() {
+        use vcod_common::net::protocol::{PROTOCOL_V1, PROTOCOL_V6, PROTOCOL_V22};
+        let springfield = crate::defs::UO.weapon_index("springfield_mp").unwrap() as u8;
+        let smoke = crate::defs::UO.weapon_index("smokegrenade_mp").unwrap() as u8;
         assert_eq!(smoke + 1, springfield);
-        let w = ItemKind::Weapon(springfield as u8);
-        assert_eq!(cursor_hint(p, w, false), springfield as i32 + 10);
-        assert_eq!(cursor_hint(p, w, true), springfield as i32 + 138);
-        assert_eq!(cursor_hint(p, ItemKind::Health { quantity: 25 }, false), 8);
+        let health = ItemKind::Health { quantity: 25 };
+        let rifle = ItemKind::Weapon(6);
+        let uo_rifle = ItemKind::Weapon(springfield);
+        let uo = i32::from(springfield);
+        for (proto, kind, owned, want) in [
+            (&PROTOCOL_V1, rifle, false, 15),
+            (&PROTOCOL_V1, rifle, true, 79),
+            (&PROTOCOL_V1, health, false, 7),
+            (&PROTOCOL_V6, rifle, false, 15),
+            (&PROTOCOL_V6, health, false, 7),
+            (&PROTOCOL_V22, uo_rifle, false, uo + 10),
+            (&PROTOCOL_V22, uo_rifle, true, uo + 138),
+            (&PROTOCOL_V22, health, false, 8),
+        ] {
+            let got = cursor_hint(proto, kind, owned);
+            let version = proto.transport.version;
+            assert_eq!(got, want, "protocol {version}, {kind:?}, owned {owned}");
+        }
     }
 
     /// The stock UO files' slot keys for the weapons the UO tests use

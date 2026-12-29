@@ -3009,6 +3009,31 @@ mod tests {
         }
     }
 
+    /// A dressed body in `stance`, animated and settled.
+    fn stand(
+        anims: &PlayerAnims,
+        feet: [f32; 3],
+        yaw: f32,
+        stance: vcod_common::pmove::Stance,
+    ) -> ClientSim {
+        let mut sim = new_for_test(feet, yaw);
+        sim.assembly = stock_assembly();
+        // The animscript selects nothing off the ground, and a sim no pmove has stepped is
+        // airborne: it would stand in bind pose.
+        sim.ps.on_ground = true;
+        sim.ps.settle_stance(stance);
+        let inputs = crate::spectate::AnimInputs {
+            anims,
+            weapon: "m1carbine_mp",
+            weapon_class: "rifle",
+            selects_by: None,
+        };
+        let idle = vcod_common::net::msg::NULL_USERCMD;
+        sim.update_anims(&inputs, &idle, (0, 0), &[], &mut draws());
+        settle(&mut sim);
+        sim
+    }
+
     fn zero_spread_carbine() -> WeaponDef {
         let mut m = vcod_common::xmodel::WeaponKeys::default();
         m.insert("damage", "45".to_string());
@@ -3191,25 +3216,12 @@ mod tests {
         let world = vcod_common::collision::test_world(&[]);
         let table = HitLocTable::load(&fs);
         let a = new_for_test([0.0, 0.0, 0.0], 0.0);
-        let mut b = new_for_test([100.0, 0.0, 0.0], 180.0);
-        b.assembly = stock_assembly();
-        // The animscript selects nothing off the ground, and a sim no pmove
-        // has stepped is airborne; without this B stands in bind pose.
-        b.ps.on_ground = true;
-        let inputs = crate::spectate::AnimInputs {
-            anims: &anims,
-            weapon: "m1carbine_mp",
-            weapon_class: "rifle",
-            selects_by: None,
-        };
-        b.update_anims(
-            &inputs,
-            &vcod_common::net::msg::NULL_USERCMD,
-            (0, 0),
-            &[],
-            &mut draws(),
+        let b = stand(
+            &anims,
+            [100.0, 0.0, 0.0],
+            180.0,
+            vcod_common::pmove::Stance::Stand,
         );
-        settle(&mut b);
         let mut rigs = HitRigs::default();
         let mut posed = facing(&[0.0, 180.0]);
         let mut ctx = kept_ctx(&fs, &anims, &mut rigs, 0, &mut posed);
@@ -3255,13 +3267,8 @@ mod tests {
             weapon_class: "rifle",
             selects_by: None,
         };
-        let mut b = new_for_test([0.0, 0.0, 0.0], 180.0);
-        b.assembly = stock_assembly();
-        b.ps.on_ground = true;
-        b.ps.settle_stance(vcod_common::pmove::Stance::Crouch);
+        let mut b = stand(&anims, [0.0; 3], 180.0, vcod_common::pmove::Stance::Crouch);
         let idle = vcod_common::net::msg::NULL_USERCMD;
-        b.update_anims(&inputs, &idle, (0, 0), &[], &mut draws());
-        settle(&mut b);
         b.ps.settle_stance(vcod_common::pmove::Stance::Stand);
         b.update_anims(&inputs, &idle, (50, 50), &[], &mut draws());
         let body = b.hit_body(1).expect("a live body");
@@ -3307,18 +3314,7 @@ mod tests {
             return;
         };
         let anims = vcod_common::animtree::PlayerAnims::load(&fs).expect("the player anims");
-        let inputs = crate::spectate::AnimInputs {
-            anims: &anims,
-            weapon: "m1carbine_mp",
-            weapon_class: "rifle",
-            selects_by: None,
-        };
-        let mut b = new_for_test([0.0, 0.0, 0.0], 180.0);
-        b.assembly = stock_assembly();
-        b.ps.on_ground = true;
-        let idle = vcod_common::net::msg::NULL_USERCMD;
-        b.update_anims(&inputs, &idle, (0, 0), &[], &mut draws());
-        settle(&mut b);
+        let b = stand(&anims, [0.0; 3], 180.0, vcod_common::pmove::Stance::Stand);
         let body = b.hit_body(1).expect("a live body");
         let mut rigs = HitRigs::default();
         let mut trace = |limit: f32| {
@@ -4280,23 +4276,8 @@ mod tests {
             settle(&mut back);
             let mut bodies = vec![back.hit_body(1).expect("a live body")];
             if let Some(yaw) = yaw {
-                let mut front = new_for_test(front_feet.into(), yaw);
-                front.assembly = stock_assembly();
-                front.ps.on_ground = true;
-                let inputs = crate::spectate::AnimInputs {
-                    anims: &anims,
-                    weapon: "m1carbine_mp",
-                    weapon_class: "rifle",
-                    selects_by: None,
-                };
-                front.update_anims(
-                    &inputs,
-                    &vcod_common::net::msg::NULL_USERCMD,
-                    (0, 0),
-                    &[],
-                    &mut draws(),
-                );
-                settle(&mut front);
+                let stance = vcod_common::pmove::Stance::Stand;
+                let front = stand(&anims, front_feet.into(), yaw, stance);
                 bodies.push(front.hit_body(0).expect("a live body"));
             }
             let victim = BlastVictim {
