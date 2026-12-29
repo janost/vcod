@@ -409,7 +409,7 @@ const LANGUAGES: [&str; 14] = [
 /// 0x400084f7..0x40008566 for a list's files, 0x400083d6 for a script menu). `None` for English,
 /// language 0 (docs/research/cod11-front-end.md, section 1).
 pub fn localized_menu_path(path: &str, cl_language: &str) -> Option<String> {
-    let index = language_index(cl_language);
+    let index = crate::text::atoi_msvc(cl_language);
     if index == 0 {
         return None;
     }
@@ -422,7 +422,7 @@ pub fn localized_menu_path(path: &str, cl_language: &str) -> Option<String> {
 /// The language a `cl_language` names, English without one: the folder of
 /// its strings ([`crate::localize::Localized::load`]).
 pub fn language_of(cl_language: &str) -> &'static str {
-    language_name(language_index(cl_language))
+    language_name(crate::text::atoi_msvc(cl_language))
 }
 
 /// The language `cl_language`'s index names: [`LANGUAGES`], English past
@@ -463,23 +463,6 @@ pub fn check_language(fs: &crate::pk3::Pk3Fs, cl_language: &str) -> (usize, Opti
         .copied()
         .unwrap_or(0);
     (flagged.len(), Some(pick.to_string()))
-}
-
-/// `atoi` of `cl_language`.
-fn language_index(cl_language: &str) -> i32 {
-    let t = cl_language.trim_start();
-    let (neg, digits) = match t.as_bytes().first() {
-        Some(b'-') => (true, &t[1..]),
-        Some(b'+') => (false, &t[1..]),
-        _ => (false, t),
-    };
-    let n = digits
-        .bytes()
-        .take_while(u8::is_ascii_digit)
-        .fold(0i32, |n, d| {
-            n.wrapping_mul(10).wrapping_add(i32::from(d - b'0'))
-        });
-    if neg { n.wrapping_neg() } else { n }
 }
 
 /// `listBoxDef_t`'s `columnInfo` slots: a larger `columns` count is cut to
