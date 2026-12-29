@@ -131,18 +131,7 @@ pub mod testing {
     /// [`fixture`] in a world of `world` alone.
     pub fn floor_host(world: vcod_common::collision::CollisionWorld) -> (Vm, GameHost) {
         let (vm, mut host) = fixture();
-        host.world = Some(std::rc::Rc::new(crate::world::World {
-            collision: world,
-            vis: vcod_common::mapworld::Visibility::none(),
-            spawn: ([0.0, 0.0, 64.0], 0.0),
-            spawn_points: Vec::new(),
-            spawns: Vec::new(),
-            hazards: Vec::new(),
-            rubble: Vec::new(),
-            nav_cover: Vec::new(),
-            nav_goals: Vec::new(),
-            level: None,
-        }));
+        host.world = Some(std::rc::Rc::new(crate::world::World::bare(world)));
         (vm, host)
     }
 }
