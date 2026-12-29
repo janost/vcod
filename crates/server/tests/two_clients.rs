@@ -3,12 +3,12 @@
 
 use crate::common;
 
-use common::{ADDR, ADDR_B, Queues};
+use common::{ADDR, ADDR_B, Lobby, Queues};
 use std::cell::RefCell;
 use std::collections::BTreeSet;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
-use vcod_common::net::msg::EntityState;
+use vcod_common::net::msg::{EntityState, NULL_USERCMD};
 use vcod_common::net::protocol::PROTOCOL_V1;
 use vcod_common::net::snapshot::Snapshot;
 
@@ -18,64 +18,27 @@ fn cfg() -> vcod_server::ServerConfig {
     common::cfg(MAP, "dm")
 }
 
-/// A joined client's newest snapshot.
-fn newest(cl: &vcod_common::net::NetClient<common::ClientEnd>) -> Snapshot {
-    cl.snapshots().newest().expect("a joined snapshot").clone()
-}
+const CARBINE: (&str, &str) = ("allies", "m1carbine_mp");
 
 /// Both clients joined, spawned and stepped far enough that each has a
 /// snapshot describing the other.
 fn two_joined() -> Option<(EntityState, EntityState, [f32; 3], [f32; 3])> {
     let fs = vcod_common::testing::game_fs_11()?;
 
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
 
     // Put them in one place first: two spawns can be in clusters that do not
     // see each other.
     let p = &PROTOCOL_V1;
-    let (na, nb) = (
-        ca.snapshots()
-            .newest()
-            .expect("A has no snapshot")
-            .ps
-            .field_i32(p, "clientNum") as usize,
-        cb.snapshots()
-            .newest()
-            .expect("B has no snapshot")
-            .ps
-            .field_i32(p, "clientNum") as usize,
-    );
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
+    let [na, nb] = [0, 1].map(|i| l.peers[i].num());
+    l.together(180.0);
 
     // A few more frames so both spawns have settled and each client has a
     // snapshot built after the other existed.
-    for _ in 0..40 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    l.hold(40, &[NULL_USERCMD; 2]);
 
-    let sa = ca.snapshots().newest().expect("client A got no snapshot");
-    let sb = cb.snapshots().newest().expect("client B got no snapshot");
+    let sa = l.snap(0);
+    let sb = l.snap(1);
     let (na, nb) = (na as u32, nb as u32);
     assert_ne!(na, nb, "both clients took the same slot");
     assert_eq!(
@@ -143,30 +106,10 @@ fn the_scripts_can_find_both_players_by_classname() {
         return;
     };
 
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
+    l.hold(20, &[NULL_USERCMD; 2]);
 
-    let found = sv.script_players();
+    let found = l.sv.script_players();
     assert_eq!(
         found.len(),
         2,
@@ -189,10 +132,6 @@ fn the_scripts_can_find_both_players_by_classname() {
 fn family(name: &str) -> &str {
     name.split_once('[').map(|(f, _)| f).unwrap_or(name)
 }
-
-/// Fields retail sets on a player entity that we do not, each with the reason.
-/// Empty is the goal; the guard below fails on one that starts matching.
-const PLAYER_GAPS: &[(&str, &str)] = &[];
 
 /// Presence, not value: the capture is one probe watching another that walks
 /// somewhere else (`--save-entities --capture-tag players`).
@@ -237,29 +176,13 @@ fn a_player_entity_carries_the_fields_retail_sets() {
         .filter(|(_, v)| **v != 0)
         .map(|(f, _)| family(f.name))
         .collect();
-    let mut missing: Vec<&str> = Vec::new();
-    let mut gaps_hit: BTreeSet<&str> = BTreeSet::new();
-    for name in retail_sets
+    let missing: Vec<&str> = retail_sets
         .iter()
         .map(|n| family(n))
         .collect::<BTreeSet<_>>()
-    {
-        if ours_has.contains(name) {
-            continue;
-        }
-        match PLAYER_GAPS.iter().find(|(g, _)| *g == name) {
-            Some((g, _)) => {
-                gaps_hit.insert(g);
-            }
-            None => missing.push(name),
-        }
-    }
-    for (g, why) in PLAYER_GAPS {
-        assert!(
-            gaps_hit.contains(g),
-            "PLAYER_GAPS lists {g:?} ({why}) but we set it now; drop it"
-        );
-    }
+        .into_iter()
+        .filter(|name| !ours_has.contains(name))
+        .collect();
     assert!(
         missing.is_empty(),
         "retail sets these on a player entity and we leave them zero: {missing:?}"
@@ -272,27 +195,19 @@ fn a_player_entity_carries_the_fields_retail_sets() {
 fn a_moving_player() -> Option<Vec<EntityState>> {
     let fs = vcod_common::testing::game_fs_11()?;
 
-    let (mut sv, mut now) = common::Boot {
-        prep: Some(&common::pin_carentan_pair),
-        ..common::Boot::on(cfg())
-    }
-    .start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
+    let mut l = Lobby::pair(
+        common::Boot {
+            prep: Some(&common::pin_carentan_pair),
+            ..common::Boot::on(cfg())
+        }
+        .start(fs),
+        CARBINE,
+        CARBINE,
     );
 
     let p = &PROTOCOL_V1;
-    let spot = newest(&ca).ps.origin(p);
-    let nb = newest(&cb).ps.field_i32(p, "clientNum") as usize;
-    let na = newest(&ca).ps.field_i32(p, "clientNum") as usize;
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
+    let nb = l.peers[1].num();
+    l.together(180.0);
 
     // The strafe makes `angles2[1]` nonzero, and the turn moves the body yaw off the
     // spawn's. Turn an eighth at a time until he moves: the spawn may be against a wall.
@@ -307,16 +222,8 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
             angles: [0, (turn * 2 + 1) * (65536 / 16), 0],
             ..vcod_common::net::msg::NULL_USERCMD
         };
-        for _ in 0..20 {
-            now += Duration::from_millis(50);
-            ca.send_frame(&crate::common::echo_weapon(
-                &ca,
-                &vcod_common::net::msg::NULL_USERCMD,
-            ));
-            cb.send_frame(&crate::common::echo_weapon(&cb, &walking));
-            common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        }
-        let Some(e) = newest(&ca).entities.remove(&(nb as u32)) else {
+        l.hold(20, &[NULL_USERCMD, walking]);
+        let Some(e) = l.snap(0).entities.get(&(nb as u32)).cloned() else {
             continue;
         };
         let speed = (0..2)
@@ -335,18 +242,12 @@ fn a_moving_player() -> Option<Vec<EntityState>> {
     let has_parm =
         |e: &EntityState| (0..4).any(|i| e.field_i32(p, &format!("eventParms[{i}]")) != 0);
     for frame in 0..40 {
-        now += Duration::from_millis(50);
         let cmd = vcod_common::net::msg::UserCmd {
             up: if frame < 2 { 127 } else { 0 },
             ..walking
         };
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &cmd));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        if let Some(e) = newest(&ca).entities.remove(&(nb as u32))
+        l.echo(&[NULL_USERCMD, cmd]);
+        if let Some(e) = l.snap(0).entities.get(&(nb as u32)).cloned()
             && has_parm(&e)
         {
             samples.push(e);
@@ -398,70 +299,21 @@ fn a_spectator_is_sent_to_nobody() {
         return;
     };
 
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
 
-    let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .expect("A")
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .expect("B")
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().expect("A").ps.origin(p);
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    let nb = l.peers[1].num();
+    let spot = l.together(180.0);
+    l.hold(20, &[NULL_USERCMD; 2]);
     assert!(
-        ca.snapshots()
-            .newest()
-            .expect("A")
-            .entities
-            .contains_key(&(nb as u32)),
+        l.snap(0).entities.contains_key(&(nb as u32)),
         "the players cannot see each other, so this proves nothing about spectators"
     );
 
     // B goes back to spectating, where every client starts and where a dead
     // one waits.
-    sv.spectate_client(nb, [spot[0] + 40.0, spot[1], spot[2] + 200.0]);
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
-    let sa = ca.snapshots().newest().expect("A has no snapshot");
+    l.sv.spectate_client(nb, [spot[0] + 40.0, spot[1], spot[2] + 200.0]);
+    l.hold(20, &[NULL_USERCMD; 2]);
+    let sa = l.snap(0);
     assert!(
         !sa.entities.contains_key(&(nb as u32)),
         "client A is still sent an entity for spectator {nb}"
@@ -471,31 +323,9 @@ fn a_spectator_is_sent_to_nobody() {
 /// One client's snapshot and the other's slot, both joined and spawned.
 fn a_roster_view() -> Option<(Snapshot, u32)> {
     let fs = vcod_common::testing::game_fs_11()?;
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
-    let p = &PROTOCOL_V1;
-    let nb = newest(&cb).ps.field_i32(p, "clientNum") as u32;
-    Some((newest(&ca), nb))
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
+    l.hold(20, &[NULL_USERCMD; 2]);
+    Some((l.snap(0).clone(), l.peers[1].num() as u32))
 }
 
 /// The stock character script attaches them; they are no part of the body
@@ -533,34 +363,17 @@ fn opposite_teams_carry_different_roster_team_values() {
 
     let mut cfg = cfg();
     cfg.gametype = "tdm".into();
-    let (mut sv, mut now) = common::Boot::on(cfg).start(fs);
-
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
     // The weapon menu is per nationality, so the two answers differ too.
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("axis", "kar98k_mp")),
+    let mut l = Lobby::pair(
+        common::Boot::on(cfg).start(fs),
+        CARBINE,
+        ("axis", "kar98k_mp"),
     );
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    l.hold(20, &[NULL_USERCMD; 2]);
 
     let p = &PROTOCOL_V1;
-    let sa = ca.snapshots().newest().expect("A has no snapshot");
-    let sb = cb.snapshots().newest().expect("B has no snapshot");
+    let sa = l.snap(0);
+    let sb = l.snap(1);
     let na = sa.ps.field_i32(p, "clientNum") as u32;
     let nb = sb.ps.field_i32(p, "clientNum") as u32;
     assert_ne!(na, nb, "both clients took the same slot");
@@ -589,44 +402,11 @@ fn a_client_is_told_where_the_other_is_this_frame() {
         eprintln!("COD_DIR unset or has no main/: skipping");
         return;
     };
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .unwrap()
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().unwrap().ps.origin(p);
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 0.0);
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    let nb = l.peers[1].num();
+    l.together(0.0);
+    l.hold(20, &[NULL_USERCMD; 2]);
     // B runs for ten ticks; on each, A's copy of B must match B's own ps
     // from the same server frame.
     let run = vcod_common::net::msg::UserCmd {
@@ -635,15 +415,9 @@ fn a_client_is_told_where_the_other_is_this_frame() {
     };
     let mut checked = 0;
     for _ in 0..10 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &run));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        let sa = ca.snapshots().newest().unwrap();
-        let sb = cb.snapshots().newest().unwrap();
+        l.echo(&[NULL_USERCMD, run]);
+        let sa = l.snap(0);
+        let sb = l.snap(1);
         if sa.server_time != sb.server_time {
             continue;
         }
@@ -888,65 +662,21 @@ fn a_body_reaches_both_the_dead_client_and_the_other_one() {
         return;
     };
 
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
 
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .expect("A")
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .expect("B")
-        .ps
-        .field_i32(p, "clientNum") as usize;
+    let nb = l.peers[1].num();
     // Both in one spot, so whether the corpse arrives is the queue's answer
     // and not the PVS's.
-    let spot = ca.snapshots().newest().expect("A").ps.origin(p);
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    l.together(180.0);
+    l.hold(20, &[NULL_USERCMD; 2]);
 
-    let body = sv.test_push_body(nb).expect("the server has no script");
+    let body = l.sv.test_push_body(nb).expect("the server has no script");
     assert_eq!(body, 64, "the body queue starts at retail's entity 64");
-    for _ in 0..4 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    l.hold(4, &[NULL_USERCMD; 2]);
 
-    for (who, client) in [("A", &ca), ("B", &cb)] {
-        let snap = client.snapshots().newest().expect("no snapshot");
+    for (who, i) in [("A", 0), ("B", 1)] {
+        let snap = l.snap(i);
         let e = snap
             .entities
             .get(&body)
@@ -971,45 +701,13 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
         return;
     };
 
-    let (mut sv, mut now) = common::Boot::on(cfg()).start(fs);
-    let qa = Rc::new(RefCell::new(Queues::default()));
-    let qb = Rc::new(RefCell::new(Queues::default()));
-    let (mut ca, mut cb, ..) = common::join_pair(
-        &mut sv,
-        &qa,
-        &qb,
-        &mut now,
-        common::PairJoin::new(("allies", "m1carbine_mp"), ("allies", "m1carbine_mp")),
-    );
+    let mut l = Lobby::pair(common::Boot::on(cfg()).start(fs), CARBINE, CARBINE);
 
     let p = &PROTOCOL_V1;
-    let na = ca
-        .snapshots()
-        .newest()
-        .expect("A")
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let nb = cb
-        .snapshots()
-        .newest()
-        .expect("B")
-        .ps
-        .field_i32(p, "clientNum") as usize;
-    let spot = ca.snapshots().newest().expect("A").ps.origin(p);
-    sv.place_client(na, spot, 0.0);
-    sv.place_client(nb, [spot[0] + 40.0, spot[1], spot[2]], 180.0);
-    for _ in 0..20 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-    }
+    let na = l.peers[0].num();
+    let nb = l.peers[1].num();
+    let spot = l.together(180.0);
+    l.hold(20, &[NULL_USERCMD; 2]);
 
     // Far outside the map, so the PVS cull drops anything standing there.
     let outside = [30_000.0, 30_000.0, 30_000.0];
@@ -1027,30 +725,18 @@ fn a_broadcast_temp_entity_skips_the_cull_and_a_scoped_one_does_not() {
         quake: None,
         origin2: None,
     };
-    sv.test_push_temp_entity(te(1, outside, Scope::Broadcast));
-    sv.test_push_temp_entity(te(2, outside, Scope::Only(na)));
-    sv.test_push_temp_entity(te(3, spot, Scope::AllBut(na)));
+    l.sv.test_push_temp_entity(te(1, outside, Scope::Broadcast));
+    l.sv.test_push_temp_entity(te(2, outside, Scope::Only(na)));
+    l.sv.test_push_temp_entity(te(3, spot, Scope::AllBut(na)));
 
     // Two frames: the queue is drained by the first snapshot build, whichever
     // of the two ticks makes it.
     let mut seen_a = BTreeSet::new();
     let mut seen_b = BTreeSet::new();
     for _ in 0..2 {
-        now += Duration::from_millis(50);
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
-        for (seen, client) in [(&mut seen_a, &ca), (&mut seen_b, &cb)] {
-            let Some(snap) = client.snapshots().newest() else {
-                continue;
-            };
-            for e in snap.entities.values() {
+        l.echo(&[NULL_USERCMD; 2]);
+        for (seen, i) in [(&mut seen_a, 0), (&mut seen_b, 1)] {
+            for e in l.snap(i).entities.values() {
                 if e.field_i32(p, "eType") >= 12 {
                     seen.insert(e.field_i32(p, "eventParm"));
                 }
@@ -1112,14 +798,8 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
     // A map nobody has: the console logs it and the level keeps serving.
     sv.push_console("map mp_nosuchmap");
     now += Duration::from_millis(50);
-    ca.send_frame(&crate::common::echo_weapon(
-        &ca,
-        &vcod_common::net::msg::NULL_USERCMD,
-    ));
-    cb.send_frame(&crate::common::echo_weapon(
-        &cb,
-        &vcod_common::net::msg::NULL_USERCMD,
-    ));
+    ca.send_frame(&common::holding(&ca));
+    cb.send_frame(&common::holding(&cb));
     common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
     assert_eq!(
         sv.server_id(),
@@ -1148,14 +828,8 @@ fn a_map_command_reloads_the_level_on_the_live_netchan() {
             }
             qa.borrow_mut().to_server.clear();
         }
-        ca.send_frame(&crate::common::echo_weapon(
-            &ca,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
-        cb.send_frame(&crate::common::echo_weapon(
-            &cb,
-            &vcod_common::net::msg::NULL_USERCMD,
-        ));
+        ca.send_frame(&common::holding(&ca));
+        cb.send_frame(&common::holding(&cb));
         let (ea, eb, sent) =
             common::step_pair_joining(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
         for (to, pkt) in &sent {
@@ -1295,14 +969,8 @@ fn map_restart_re_inits_the_level_without_a_gamestate() {
         let mut wire: [Vec<String>; 2] = Default::default();
         for _ in 0..600 {
             now += Duration::from_millis(50);
-            ca.send_frame(&crate::common::echo_weapon(
-                &ca,
-                &vcod_common::net::msg::NULL_USERCMD,
-            ));
-            cb.send_frame(&crate::common::echo_weapon(
-                &cb,
-                &vcod_common::net::msg::NULL_USERCMD,
-            ));
+            ca.send_frame(&common::holding(&ca));
+            cb.send_frame(&common::holding(&cb));
             let (ea, eb, _) =
                 common::step_pair_joining(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
             for (i, (events, join, cl)) in [(ea, &mut ja, &mut ca), (eb, &mut jb, &mut cb)]
@@ -1660,9 +1328,8 @@ fn a_round_restart_leaves_both_clients_armed_and_flips_the_teleport_bit() {
             cb.send_reliable("kill");
             killed = true;
         }
-        let (cmd_a, cmd_b) = (common::holding(&ca), common::holding(&cb));
-        ca.send_frame(&crate::common::echo_weapon(&ca, &cmd_a));
-        cb.send_frame(&crate::common::echo_weapon(&cb, &cmd_b));
+        ca.send_frame(&common::holding(&ca));
+        cb.send_frame(&common::holding(&cb));
         let (ea, eb) = common::step_pair(&mut sv, (&qa, &mut ca), (&qb, &mut cb), now);
         for (i, (events, join, cl)) in [(ea, &mut ja, &mut ca), (eb, &mut jb, &mut cb)]
             .into_iter()
