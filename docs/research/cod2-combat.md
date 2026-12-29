@@ -1011,6 +1011,20 @@ it (cod2-hud.md 14, 15).
   of a man on the floor nowhere: its first fall frame meets the floor at
   once and zeroes the velocity. So only a rising blow, or one on a man in
   the air, throws a corpse. VERIFIED, the capture.
+- `clonePlayer` (lnxded 0x80fcc76) reads `ps.origin` (+0x14) and
+  `ps.velocity` (+0x20) whenever it is called. VERIFIED, the reads. So a
+  callback that waits first throws the clone just as far. Stock `tdm`'s waits:
+  its `Callback_PlayerKilled` runs `checkScoreLimit`, whose first line is
+  `waittillframeend`, ahead of its `clonePlayer`; `ctf`'s has no such line.
+  VERIFIED, the scripts. Live (the same capture), with a frame's wait there the
+  man thrown under the slab at 56 and the one on the floor are cloned where the
+  playerstate has them, with the push. VERIFIED, the capture.
+- A clone made after the dead man's own end frame never slides. That frame puts
+  the death anim on his tree at node time 1, since he has no fresh bit
+  (`BG_RunLerpFrameRate`, 0x80d9d00), and the clone's copy of tree and
+  `clientInfo_t` holds it already, so its own update starts nothing. VERIFIED,
+  the decompile. Live, of 14 men shot on the floor the 7 cloned at once slide
+  and the 7 cloned a frame late lie still. VERIFIED, a run of the same probe.
 - `PlayerCmd_ClonePlayer` (lnxded 0x80fcc76) gives the corpse a `0x4c8`
   byte slot at 0x884e7b8: the anim tree cloned from the player's
   (`XAnimCloneAnimTree` 0x80c2c18), the player's `clientInfo_t` copied

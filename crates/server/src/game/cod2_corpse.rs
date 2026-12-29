@@ -113,6 +113,7 @@ impl super::cod2::Cod2Level {
             };
             let Some(c) = body.moving else { continue };
             let legs = body.state.get(p, EsField::LegsAnim);
+            let owner = body.state.get(p, EsField::ClientNum) as usize;
             let clip = |wire: i32, combat: &mut super::cod2_combat::Combat| {
                 fs.as_ref().and_then(|fs| combat.anim_clip(&**fs, wire))
             };
@@ -136,13 +137,15 @@ impl super::cod2::Cod2Level {
                 freed.push(n);
                 continue;
             }
-            // The lerp frame's setter: a new legs anim restarts at 0.
+            // The lerp frame's setter: a new legs anim restarts at 0. The clone of a man whose own
+            // end frame has started his death anim took it over at its end (`BG_RunLerpFrameRate`).
             if let Some(c) = &mut body.moving
                 && c.anim.is_none_or(|a| a.wire != legs)
             {
+                let ended = c.anim.is_none() && self.combat.plays_death(owner, legs);
                 c.anim = Some(CorpseAnim {
                     wire: legs,
-                    time: 0.0,
+                    time: if ended { 1.0 } else { 0.0 },
                 });
             }
         }

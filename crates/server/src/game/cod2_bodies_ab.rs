@@ -1,6 +1,7 @@
 //! Retail's bodies capture (`vcod-cod2`'s `bodies/toujane-bodies.txt`, cod2-combat.md 6.2, 7.1)
 //! replayed through `Cod2Level`: a man under a turned `trigger_radius`, then four deaths, each
-//! thrown under a brush model that stops some boxes and not others, then six by a single blow.
+//! thrown under a brush model that stops some boxes and not others, then six by a single blow,
+//! then two whose callback waits before it clones.
 
 use vcod_cod2::pmove::anim::ANIM_TOGGLEBIT;
 

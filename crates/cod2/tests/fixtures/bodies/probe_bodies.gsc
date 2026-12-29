@@ -14,6 +14,9 @@
 // Then single blows kill him standing on the floor, twelve such frames each: a
 // bullet at -x with the way clear and with the model standing in it, a melee
 // blow at +x, a grenade's at -y, a bullet with DFLAGS_NO_KNOCKBACK, a level one.
+//
+// Then the first of the air deaths and the first blow again, the killed callback
+// a frame late with its clone, as stock tdm's `waittillframeend` can make it.
 main()
 {
 	level.callbackStartGameType = ::startGameType;
@@ -38,6 +41,8 @@ nothing(a, b, c, d, e, f, g, h, i, j)
 playerKilled(eInflictor, eAttacker, iDamage, sMeansOfDeath, sWeapon, vDir, sHitLoc, timeOffset, deathAnimDuration)
 {
 	self.sessionstate = "dead";
+	if(level.late)
+		wait 0.05;
 	self.corpse = self clonePlayer(deathAnimDuration);
 	logPrint("PROBE killed " + getTime() + "\n");
 }
@@ -64,6 +69,7 @@ playerConnect()
 	self.statusicon = "";
 	self.maxhealth = 100;
 	level.spot = (getCvarFloat("probe_x"), getCvarFloat("probe_y"), getCvarFloat("probe_z"));
+	level.late = 0;
 	level.over = getEnt("axis_flag", "targetname");
 	self life();
 	level.over thread heard();
@@ -79,6 +85,10 @@ playerConnect()
 	self blow("MOD_GRENADE_SPLASH", 1, (0, -1, 0.2), -200);
 	self blow("MOD_RIFLE_BULLET", 4, (-1, 0, 0.2), -200);
 	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0), -200);
+	level.late = 1;
+	self dies(56, 1.5);
+	self blow("MOD_RIFLE_BULLET", 0, (-1, 0, 0.2), -200);
+	level.late = 0;
 	logPrint("PROBE done " + getTime() + "\n");
 }
 

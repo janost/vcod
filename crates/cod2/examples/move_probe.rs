@@ -329,7 +329,7 @@ fn script(name: &str) -> Option<Vec<Phase>> {
             idle(6500),
             ph(6000, CROUCH, 0, 0),
             ph(4000, PRONE, 0, 0),
-            idle(13000),
+            idle(18000),
         ],
         // A sighted burst.
         "burst" => vec![
