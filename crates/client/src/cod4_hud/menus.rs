@@ -4,6 +4,7 @@
 
 use vcod_cod4::menuexp;
 use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::ps_word;
 use vcod_cod4::scriptmenu::{ITEM_TYPE_OWNERDRAW, LayoutItem, WINDOW_VISIBLE};
 
 use super::assets::{Loaded, MenuAssets};
@@ -248,7 +249,7 @@ impl Cod4Hud {
         shell: &Shell,
         now: i32,
     ) -> Option<Hint> {
-        let u = |n: &str| snap.ps.get(n).unwrap_or(0);
+        let u = |w: usize| snap.ps.word(w);
         let tr = |k: &str| l.localized.get(k).unwrap_or(k).to_string();
         let grid = ScreenPlacement::new(640.0, 480.0);
         let fnt = l.fonts.pick(it.font, it.text_scale, &grid);
@@ -258,23 +259,23 @@ impl Cod4Hud {
         match it.owner_draw {
             OD_HOLD_BREATH => {
                 // `CG_DrawHoldBreathHint` (0x443900).
-                if u("weapFlags") & 4 != 0 {
+                if u(ps_word!("weapFlags")) & 4 != 0 {
                     return None;
                 }
-                let held = if u("weapFlags") & 2 != 0 {
-                    u("offHandIndex")
+                let held = if u(ps_word!("weapFlags")) & 2 != 0 {
+                    u(ps_word!("offHandIndex"))
                 } else {
-                    u("weapon")
+                    u(ps_word!("weapon"))
                 } as usize;
                 let def = l.weapon_hud.get(self.weapons.get(held.checked_sub(1)?)?)?;
-                let scoped = snap.ps.word_f32(vcod_cod4::ps_word!("fWeaponPosFrac")) == 1.0;
-                let pm_type = u("pm_type") as i32;
+                let scoped = snap.ps.word_f32(ps_word!("fWeaponPosFrac")) == 1.0;
+                let pm_type = u(ps_word!("pm_type")) as i32;
                 let holding = s.input.buttons(pm_type, s.talking) & BUTTON_HOLD_BREATH != 0;
                 if def.def.overlay_reticle == 0
                     || def.def.weap_class == WEAPCLASS_ITEM
                     || !scoped
                     || holding
-                    || u("holdBreathTimer") != 0
+                    || u(ps_word!("holdBreathTimer")) != 0
                 {
                     return None;
                 }
@@ -291,7 +292,7 @@ impl Cod4Hud {
             }
             OD_MANTLE => {
                 // `CG_DrawMantleHint` (0x443ab0).
-                if u("mantleState.flags") & MANTLE_HINT == 0 {
+                if u(ps_word!("mantleState.flags")) & MANTLE_HINT == 0 {
                     return None;
                 }
                 let t = tr("PLATFORM_MANTLE").replace("&&1", &key(&["+gostand", "+moveup"]));
