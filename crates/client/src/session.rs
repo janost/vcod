@@ -441,6 +441,16 @@ impl Session {
         }
     }
 
+    /// What a CoD4 server put on `key`; nothing while a menu's field is typed in.
+    pub(crate) fn server_key(&self, key: &str) -> Option<Effect> {
+        match self {
+            Session::Cod4(c) if !c.session.menus.editing() => {
+                c.session.menus.server_keys.press(key)
+            }
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4(_) | Session::Cod4Menu(_) => None,
+        }
+    }
+
     /// A key press over a CoD4 session's held board
     /// (`Cod4Hud::scoreboard_key`); true when the board took it.
     pub(crate) fn cod4_scoreboard_key(&mut self, key: &str, step: i32) -> bool {
