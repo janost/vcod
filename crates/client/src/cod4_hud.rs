@@ -56,6 +56,10 @@ const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
 const MSG_LINES: [usize; 4] = [4, 5, 7, 5];
 const FADE_IN_MS: [i32; 4] = [250, 250, 750, 250];
 const FADE_OUT_MS: [i32; 4] = [500, 10, 500, 500];
+/// `con_gameMsgWindow<n>ScrollTime`.
+const SCROLL_MS: f32 = 250.0;
+/// Windows 0 and 1.
+const MESSAGE_MENUS: [&str; 2] = ["gamemessages", "boldgamemessages"];
 /// `cg_centertime` 5 s; the centre print sits 150 under the screen's
 /// middle in the `centerobituary` menu's font scale.
 const CENTER_MS: i32 = 5000;
@@ -498,8 +502,11 @@ impl Cod4Hud {
         }
         // The location selector's full map (cod4-hud.md 15.8).
         self.draw_fullscreen_map(l, s, &env, shell, view, &sp, &mut out);
-        for i in 0..2 {
-            self.draw_window(l, i, &sp, now, &mut out);
+        for (i, m) in MESSAGE_MENUS.into_iter().enumerate() {
+            let layout = l.script_menus.get(m).and_then(|m| m.layout.as_ref());
+            if shown(m) && layout.is_some_and(|x| x.items.iter().any(|it| it.visible(&env))) {
+                self.draw_window(l, i, &sp, now, &mut out);
+            }
         }
         if board.is_none() {
             self.draw_chat(l, &sp, self.places.chat, now, &mut out);
@@ -597,6 +604,7 @@ pub(crate) mod tests {
         if let Some(install) = vcod_cod4::testing::cod4_install() {
             hud.load(install.home(), "mp_crash");
             assert!(matches!(hud.loaded, Some(Some(_))), "the HUD's zones load");
+            s.menus.startup = hud.startup_dvars().unwrap().clone();
         }
         let mut ms = 0.0;
         while !s.finished() {

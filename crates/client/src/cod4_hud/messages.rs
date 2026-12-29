@@ -12,7 +12,7 @@ use super::text_height;
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
     Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
-    image_of, in_killcam, quad,
+    SCROLL_MS, image_of, in_killcam, quad,
 };
 use crate::console::shell::Shell;
 use crate::hud::HudQuad;
@@ -293,8 +293,8 @@ impl Cod4Hud {
         }
     }
 
-    /// `gamemessages` 0, `boldgamemessages` 1, at the menu item's rect: the lines grow up from it
-    /// in mode 1 and down in mode 0.
+    /// Window `i` at its item's rect: the lines grow up from it in mode 1, a new one pushing the
+    /// rest up as it comes, and down in mode 0 (`iw3mp.exe` 0x460f30, cod4-hud.md 4).
     pub(super) fn draw_window(
         &self,
         l: &Loaded,
@@ -312,7 +312,12 @@ impl Cod4Hud {
             .filter(|x| now - x.at < life)
             .collect();
         let f = l.fonts.pick(w.font, w.text_scale, sp);
+        let h = (48.0 * w.text_scale).round();
         let n = lines.len();
+        let slid: f32 = lines
+            .iter()
+            .map(|x| (h * (1.0 - (now - x.at) as f32 / SCROLL_MS).clamp(0.0, 1.0)).round())
+            .sum();
         for (row, line) in lines.iter().enumerate() {
             let age = now - line.at;
             let a = fguard::clamp(
@@ -321,29 +326,28 @@ impl Cod4Hud {
                 0.0,
                 1.0,
             );
-            let step = match w.mode {
-                1 => -((n - 1 - row) as f32),
-                _ => row as f32,
+            let y = match w.mode {
+                1 => w.y + slid - (n - row) as f32 * h,
+                _ => w.y + row as f32 * h,
             };
-            self.draw_line(f, w, w.y + step * 48.0 * w.text_scale, line, a, sp, out);
+            self.draw_line(f, w, [y, h], line, a, sp, out);
         }
     }
 
-    /// `y` is a grid line; an icon is font heights wide and tall, centred on the text.
+    /// `y` is the baseline and `h` the font height, grid units; an icon is font heights wide and
+    /// tall, centred on the text.
     fn draw_line(
         &self,
         f: &Font,
         w: &MessageWindow,
-        y: f32,
+        [y, h]: [f32; 2],
         line: &Line,
         alpha: f32,
         sp: &ScreenPlacement,
         out: &mut Vec<HudQuad>,
     ) {
         let Some(Some(l)) = &self.loaded else { return };
-        let scale = w.text_scale;
-        let px = scale / f.unit_scale();
-        let h = text_height(scale);
+        let px = h / 48.0 / f.unit_scale();
         let width: f32 = line
             .pieces
             .iter()
@@ -561,15 +565,18 @@ mod tests {
         );
     }
 
-    /// cod4-hud.md 3: from the death on, into the killcam, which starts 2 s on.
+    /// cod4-hud.md 3 and 4: from the death on, the line up to the killcam, which starts 2 s on, or
+    /// to a menu.
     #[test]
     fn kill_capture_draws_the_obituary_line_and_centre_print() {
         let (mut icon, mut centre) = (Vec::new(), Vec::new());
         let (hud, _) = replay("play-1.7-kill-target.txt", |hud, s, now| {
             let q = hud.build(s, (1280.0, 960.0), now, None, &Shell::cod4());
             // `hud_icon_m16a4_grenade`'s image.
-            if q.iter().any(|q| *q.texture == *"images/hud_m16a4_m203.iwi") {
-                icon.push(now);
+            let killed = |q: &&HudQuad| *q.texture == *"images/hud_m16a4_m203.iwi";
+            if let Some(i) = q.iter().find(killed) {
+                assert!(!in_killcam(s.client().snapshots.last().unwrap()));
+                icon.push((now, i.verts[0][1], i.verts[2][1] - i.verts[0][1]));
             }
             let Some(Some(l)) = &hud.loaded else { return };
             let mut c = Vec::new();
@@ -595,9 +602,14 @@ mod tests {
             centre.first(),
             centre.last()
         );
-        assert!((4900..=5100).contains(&span(&icon)), "{}", span(&icon));
+        // Up a line of 14 over 0.25 s; the icon is 0.7 lines tall, its middle on the text's.
+        let (first, last) = (icon[0], *icon.last().unwrap());
+        assert!((1500..=2500).contains(&(last.0 - first.0)), "{icon:?}");
+        let near = |y: f32, h: f32| (last.1 - y).abs() < 0.1 && (last.2 - h).abs() < 0.1;
+        assert!(near(778.2, 19.6), "{last:?}");
+        assert!(first.1 > last.1 + 20.0, "{first:?}");
         assert!((4900..=5100).contains(&span(&centre)), "{}", span(&centre));
-        assert!(icon[0] < 50_000 && centre[0] < 50_000);
+        assert!(first.0 < 50_000 && centre[0] < 50_000);
     }
 
     /// `iw3mp.exe` 0x435819..0x4358bc.
