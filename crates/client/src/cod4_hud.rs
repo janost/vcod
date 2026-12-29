@@ -283,6 +283,10 @@ impl Cod4Hud {
         if self.level_gamestates != s.gamestate_count() {
             self.level_gamestates = s.gamestate_count();
             self.new_level();
+            for i in h::CS_CODINFO..h::CS_CODINFO_VALUE {
+                let name = self.configstring(s, i);
+                self.dvars.remove(&name);
+            }
         }
         for text in std::mem::take(&mut self.notices) {
             self.push_message(0, &text, now, size);
@@ -331,6 +335,11 @@ impl Cod4Hud {
                 }
                 Command::ConfigString(i, v) => {
                     self.counts.config_strings += 1;
+                    let values = h::CS_CODINFO_VALUE..2 * h::CS_CODINFO_VALUE - h::CS_CODINFO;
+                    if values.contains(&i) {
+                        let name = self.configstring(s, i + h::CS_CODINFO - h::CS_CODINFO_VALUE);
+                        self.dvars.remove(&name);
+                    }
                     self.cs.insert(i, v);
                 }
                 Command::Dvars(d) => {
@@ -529,7 +538,8 @@ impl Cod4Hud {
             };
             self.draw_chat(l, &sp, at, now, &mut out);
         }
-        if board.is_none() {
+        let told = dvar("cg_drawSpectatorMessages").is_none_or(|v| v != "0");
+        if board.is_none() && told {
             let lines = self.follow_lines(snap, in_menu, shell);
             self.draw_follow(l, &lines, &sp, &mut out);
         }

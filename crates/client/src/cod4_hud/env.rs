@@ -135,17 +135,19 @@ impl Cod4Hud {
         }
     }
 
-    /// The configstrings' mirror (names at `CS_CODINFO`..=147, each value 128 slots on), else a `v`
-    /// command's. The menus ask some fifty a frame: compare without copying (cod4-client-perf.md
-    /// 33).
+    /// A `v` command's since the name's last configstring change, else the configstrings' mirror
+    /// (names at `CS_CODINFO`..=147, each value 128 slots on). The menus ask some fifty a frame:
+    /// compare without copying (cod4-client-perf.md 33).
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
+        if let Some(v) = self.dvars.get(name) {
+            return Some(v.clone());
+        }
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)
             .find(|&i| {
                 self.configstring_bytes(s, i)
                     .eq_ignore_ascii_case(name.as_bytes())
             })
             .map(|i| self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
-            .or_else(|| self.dvars.get(name).cloned())
     }
 
     /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,
