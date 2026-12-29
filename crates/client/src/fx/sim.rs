@@ -14,7 +14,14 @@ use vcod_common::collision::{CONTENTS_SOLID, CollisionWorld, Trace};
 use vcod_common::fguard;
 use vcod_common::pmove::aim::angles_to_axis_msvc;
 
+/// The most elements a pool holds: CoD4's (`FX_ELEM_LIMIT`, iw3mp.exe 0x4a0890), which counts a
+/// delayed one from its spawn.
 pub const MAX_PARTICLES: usize = 2048;
+/// CoD1's pool (CoDMP.exe 0x49f1e0) and CoD2's (`FX_AddPrimitive`, 0x5a62a), of started elements.
+const POOL_SLOTS: usize = 1800;
+/// Most delayed elements waiting outside the pool; past it no new one comes. Retail's list
+/// (0x493870) has no bound; a mod's molotov fills 6100.
+const MAX_WAITING: usize = 16 * MAX_PARTICLES;
 /// How many effects deep a chain may run. Retail has no guard but its 1800-slot
 /// pool; stock chains go 5 deep, and `fx/explosions/moltov_hit.efx` replays
 /// itself on impact (grammar doc R10).
@@ -22,8 +29,8 @@ pub const MAX_CHAIN_DEPTH: u8 = 8;
 /// Elements one top-level spawn and the chains it plays at once may create:
 /// `FxRunner { count 2048 playfx itself }` is 2048^depth plays.
 const MAX_SPAWN_BUDGET: usize = 4 * MAX_PARTICLES;
-/// Most chained effects and most marks waiting to fall due; past it the oldest
-/// go.
+/// Most chained effects and most marks waiting to fall due, past which the oldest
+/// go, and most elements a frame may start before the pool takes its share.
 const MAX_PENDING: usize = 4 * MAX_PARTICLES;
 /// `CEmitter::Update` walks its path in 12 ms steps (CoDMP.exe 0x48fd10).
 const EMIT_STEP_MS: i64 = 12;
@@ -280,11 +287,14 @@ struct Particle {
     cod2: Option<Box<cod2::Live>>,
     /// [`Emitter::cod4`].
     cod4: bool,
-    /// Its place in CoD1's pool, once it is live ([`Slots`]).
+    /// Its place in the pool, once it holds one ([`Slots`]), or [`NO_ELEMENT`].
     slot: Option<usize>,
 }
 
-/// CoD1's pool of elements (CoDMP.exe 0xc9ce60): a new one takes the slot freed last, and
+/// A CoD1 bullet tracer's: a cgame local entity, outside the pool (grammar doc R8).
+const NO_ELEMENT: usize = usize::MAX;
+
+/// The pool's places. On CoD1 (CoDMP.exe 0xc9ce60) a new element takes the slot freed last, and
 /// the pool draws in slot order (0x49f1e0).
 #[derive(Default)]
 struct Slots {
@@ -293,20 +303,21 @@ struct Slots {
 }
 
 impl Slots {
-    /// Gives the elements that are live by `now` their slots, then frees those of the dead.
-    fn update(&mut self, pool: &mut VecDeque<Particle>, now: f64) {
+    /// Frees the slots of the dead, then gives the new elements of `pool` theirs. A full pool
+    /// refuses an element on CoD2 and CoD4, and on CoD1 gives it slot 0, whose element dies
+    /// (0x49ecb0).
+    fn update(
+        &mut self,
+        pool: &mut VecDeque<Particle>,
+        now: f64,
+        rng: &mut Rng,
+        chains: &mut Vec<Chain>,
+    ) {
         let mut held = vec![false; self.used.len()];
-        for p in pool.iter_mut().filter(|p| now >= p.spawn) {
-            let slot = *p.slot.get_or_insert_with(|| {
-                self.free.pop().unwrap_or_else(|| {
-                    self.used.push(true);
-                    self.used.len() - 1
-                })
-            });
-            if slot >= held.len() {
-                held.resize(slot + 1, false);
+        for slot in pool.iter().filter_map(|p| p.slot) {
+            if slot != NO_ELEMENT {
+                held[slot] = true;
             }
-            held[slot] = true;
         }
         for (slot, held) in held.iter().enumerate() {
             if self.used[slot] && !held {
@@ -314,6 +325,50 @@ impl Slots {
             }
         }
         self.used = held;
+        let mut gone = Vec::new();
+        let mut first = None;
+        for i in 0..pool.len() {
+            let p = &pool[i];
+            if p.slot.is_some() {
+                continue;
+            }
+            let limit = if p.cod4 { MAX_PARTICLES } else { POOL_SLOTS };
+            let slot = match self.free.pop() {
+                Some(slot) => slot,
+                None if self.used.len() < limit => {
+                    self.used.push(true);
+                    self.used.len() - 1
+                }
+                None if p.cod4 || p.cod2.is_some() => {
+                    gone.push(i);
+                    continue;
+                }
+                None => {
+                    let old = first.or_else(|| pool.iter().position(|p| p.slot == Some(0)));
+                    if let Some(old) = old {
+                        let p = &pool[old];
+                        if !p.impact_kills {
+                            death_chain(p, p.last_frame, now, rng, chains);
+                        }
+                        gone.push(old);
+                    }
+                    0
+                }
+            };
+            if slot == 0 {
+                first = Some(i);
+            }
+            pool[i].slot = Some(slot);
+            self.used[slot] = true;
+        }
+        if !gone.is_empty() {
+            gone.sort_unstable();
+            let mut i = 0;
+            pool.retain(|_| {
+                i += 1;
+                gone.binary_search(&(i - 1)).is_err()
+            });
+        }
     }
 }
 
@@ -791,6 +846,7 @@ impl Frustum {
 /// Where one spawn's elements land.
 struct SpawnOut<'a> {
     particles: &'a mut VecDeque<Particle>,
+    waiting: &'a mut Vec<Particle>,
     marks: &'a mut Vec<PendingMark>,
     chains: &'a mut Vec<Chain>,
     trails: &'a mut Vec<(Bolt, cod4_trail::Trail)>,
@@ -926,8 +982,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
     {
         return;
     }
-    // Clamped so a malformed count (1e9) does not spin the loop before
-    // push_capped evicts.
+    // Clamped so a malformed count (1e9) does not spin the loop.
     let count = (sample_r1(rng, em.count).round().max(0.0) as usize).min(MAX_PARTICLES);
     // `evenDistribution` spreads the delays from 0 by the spawn's index
     // (CoDMP.exe 0x493a6b, grammar doc R6; CoD2's FxScheduler::PlayEffect).
@@ -1262,7 +1317,13 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             slot: None,
         };
 
-        push_capped(out.particles, p, MAX_PARTICLES);
+        if p.waits {
+            if out.waiting.len() < MAX_WAITING {
+                out.waiting.push(p);
+            }
+        } else if out.particles.len() < MAX_PENDING {
+            out.particles.push_back(p);
+        }
     }
 }
 
@@ -1315,13 +1376,6 @@ fn pick<'a, T>(rng: &mut Rng, list: &'a [T]) -> Option<&'a T> {
 fn drop_oldest<T>(v: &mut Vec<T>, cap: usize) {
     let excess = v.len().saturating_sub(cap);
     v.drain(..excess);
-}
-
-fn push_capped(q: &mut VecDeque<Particle>, p: Particle, cap: usize) {
-    q.push_back(p);
-    while q.len() > cap {
-        q.pop_front();
-    }
 }
 
 /// What stops a colliding particle.
@@ -1947,7 +2001,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         repose: None,
         cod2: None,
         cod4: false,
-        slot: None,
+        slot: Some(NO_ELEMENT),
     }
 }
 
@@ -1956,6 +2010,9 @@ pub struct FxSystem {
     warned: HashSet<String>,
     particles: VecDeque<Particle>,
     slots: Slots,
+    /// The scheduler's list (CoDMP.exe 0x493870): delayed elements not yet due. CoD4's wait
+    /// in the pool.
+    waiting: Vec<Particle>,
     marks: Vec<PendingMark>,
     /// Effects other effects started, for [`Self::spawn_chained`].
     chains: Vec<Chain>,
@@ -2042,6 +2099,7 @@ impl FxSystem {
             warned: HashSet::new(),
             particles: VecDeque::new(),
             slots: Slots::default(),
+            waiting: Vec::new(),
             marks: Vec::new(),
             chains: Vec::new(),
             budget: MAX_SPAWN_BUDGET,
@@ -2253,6 +2311,7 @@ impl FxSystem {
     pub fn clear(&mut self) {
         self.particles.clear();
         self.slots = Slots::default();
+        self.waiting.clear();
         self.marks.clear();
         self.chains.clear();
         self.bolts.clear();
@@ -2305,7 +2364,7 @@ impl FxSystem {
     /// The `playFxOnTag` tags something still rides, which the caller poses for
     /// [`Self::set_tag_bolts`] each frame.
     pub fn tag_bolts(&self) -> HashSet<TagBolt> {
-        let particles = self.particles.iter().filter_map(|p| p.bolt);
+        let particles = (self.particles.iter().chain(&self.waiting)).filter_map(|p| p.bolt);
         let chains = self.chains.iter().filter_map(|c| c.bolt);
         let marks = self.marks.iter().filter_map(|m| m.repose);
         let trails = self
@@ -2471,6 +2530,7 @@ impl FxSystem {
         if let Some(Some(effect)) = self.cache.get(path) {
             let mut out = SpawnOut {
                 particles: &mut self.particles,
+                waiting: &mut self.waiting,
                 marks: &mut self.marks,
                 chains: &mut self.chains,
                 trails: &mut self.trails,
@@ -2546,10 +2606,11 @@ impl FxSystem {
 
     /// Plays the effects due by `now` that others started: delayed
     /// `playfx`, and the `impactfx`, `emitfx` and `deathfx` the steps
-    /// since the last call raised.
+    /// since the last call raised. They enter the pool after the step's dead left it.
     pub fn spawn_chained(&mut self, fs: &dyn AssetSource, now: f64) -> Vec<FxSound> {
         self.budget = MAX_SPAWN_BUDGET;
         let sounds = self.drain_chains(fs, now, 0);
+        self.enter_pool(now);
         self.drop_oldest_pending();
         sounds
     }
@@ -2618,7 +2679,7 @@ impl FxSystem {
                 width,
             )
         };
-        push_capped(&mut self.particles, p, MAX_PARTICLES);
+        self.particles.push_back(p);
         true
     }
 
@@ -2637,6 +2698,7 @@ impl FxSystem {
         };
         let mut out = SpawnOut {
             particles: &mut self.particles,
+            waiting: &mut self.waiting,
             marks: &mut self.marks,
             chains: &mut self.chains,
             trails: &mut self.trails,
@@ -2649,14 +2711,23 @@ impl FxSystem {
         sounds
     }
 
+    fn enter_pool(&mut self, now: f64) {
+        self.slots
+            .update(&mut self.particles, now, &mut self.rng, &mut self.chains);
+    }
+
     /// Advance the simulation. `world` enables usePhysics collision. Call
     /// [`Self::spawn_chained`] after it for the effects the step started.
     pub fn step(&mut self, dt: f32, now: f64, world: Option<&dyn FxWorld>) {
         if let Some(ms) = self.rewind_ms.take() {
             let since = now - f64::from(ms) / 1000.0;
             self.particles.retain(|p| p.spawn <= since);
+            self.waiting.retain(|p| p.spawn <= since);
             self.chains.retain(|c| c.due <= since);
         }
+        let due = self.waiting.extract_if(.., |p| p.spawn <= now);
+        self.particles.extend(due);
+        self.enter_pool(now);
         let cx = StepCx {
             dt,
             now,
@@ -2753,13 +2824,12 @@ impl FxSystem {
     /// This frame's quads of CoD1's effects as retail queues them ([`Slots`]): no distance
     /// is read, and one shader's sprites draw in this order.
     pub fn quads_in_slot_order(
-        &mut self,
+        &self,
         cam_pos: Vec3,
         cam_right: Vec3,
         cam_up: Vec3,
         now: f64,
     ) -> Vec<FxQuad> {
-        self.slots.update(&mut self.particles, now);
         let mut pool: Vec<&Particle> = self.particles.iter().filter(|p| p.slot.is_some()).collect();
         pool.sort_by_key(|p| p.slot);
         let mut out = Vec::new();
@@ -3041,30 +3111,57 @@ mod tests {
     }
 
     #[test]
-    fn malformed_count_is_clamped_at_spawn_not_just_evicted_after() {
+    fn malformed_count_is_clamped_at_spawn() {
         let mut e = simple_emitter();
         e.count = R1 { a: 1e9, b: 1e9 };
-        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        let at = SpawnAt::Point { pos: Vec3::ZERO };
+        let mut s = sys_with(e.clone(), at);
         assert_eq!(s.counts().0, MAX_PARTICLES);
+        e.delay = R1 { a: 500.0, b: 500.0 };
+        for _ in 0..20 {
+            s.budget = MAX_SPAWN_BUDGET;
+            let emitters = vec![e.clone()];
+            s.spawn_effect_for_test(Effect { emitters }, at, 0.0);
+        }
+        assert_eq!(s.waiting.len(), MAX_WAITING);
     }
 
+    /// CoD1 gives slot 0 away (CoDMP.exe 0x49ecb0), CoD2 (Mac 0x5a62a) and CoD4 (iw3mp.exe
+    /// 0x4a0890) refuse the new one. A delayed element holds a place on CoD4 alone.
     #[test]
-    fn particle_cap_evicts_oldest() {
-        let mut e = simple_emitter();
-        e.count = R1 { a: 1.0, b: 1.0 };
-        let mut s = FxSystem::new();
-        for i in 0..(MAX_PARTICLES + 10) {
-            s.spawn_effect_for_test(
-                Effect {
-                    emitters: vec![e.clone()],
-                },
-                SpawnAt::Point {
-                    pos: Vec3::new(i as f32, 0.0, 0.0),
-                },
-                0.0,
-            );
+    fn a_full_pool_keeps_its_old_elements() {
+        let mut fs = Pk3Fs::empty();
+        let file = b"Particle\n{\n\tlife 9000\n\tshaders\n\t[\n\t\tm\n\t]\n}\n";
+        fs.overlay("fx/a.efx", file.to_vec());
+        let cod2 = cod2::load(&fs, "fx/a").unwrap().emitters.remove(0);
+        let cod1 = still_particle();
+        let mut cod4 = cod2.clone();
+        cod4.cod4 = true;
+        for (game, e, waiting, held, ends) in [
+            ("CoD1", &cod1, 3000, 1800, (1.0, 1809.0)),
+            ("CoD2", &cod2, 3000, 1800, (0.0, 1799.0)),
+            ("CoD4", &cod4, 5, 2043, (0.0, 2042.0)),
+        ] {
+            let mut s = FxSystem::new();
+            let mut spawn = |x: f32, delay: f32| {
+                let mut e = e.clone();
+                e.delay = R1 { a: delay, b: delay };
+                let effect = Effect { emitters: vec![e] };
+                let pos = Vec3::new(x, 0.0, 0.0);
+                s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            };
+            (0..waiting).for_each(|_| spawn(-1.0, 500.0));
+            (0..held + 10).for_each(|i| spawn(i as f32, 0.0));
+            s.spawn_chained(&fs, 0.0);
+            let live: Vec<f32> = (s.particles.iter())
+                .filter(|p| p.spawn == 0.0)
+                .map(|p| p.pos.x)
+                .collect();
+            assert_eq!(live.len(), held, "{game}");
+            assert_eq!((live[0], live[held - 1]), ends, "{game}");
+            let all = s.particles.len() + s.waiting.len();
+            assert_eq!(all, held + waiting, "{game}: the delayed ones wait");
         }
-        assert_eq!(s.counts().0, MAX_PARTICLES);
     }
 
     #[test]
@@ -3424,6 +3521,7 @@ mod tests {
             s.spawn_effect_for_test(effect, SpawnAt::Point { pos }, now);
         };
         let drawn = |s: &mut FxSystem, now: f64| {
+            s.spawn_chained(&Pk3Fs::empty(), now);
             let q = s.quads_in_slot_order(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, now);
             q.iter().map(|q| quad_center(q).y).collect::<Vec<_>>()
         };
@@ -4626,9 +4724,7 @@ mod tests {
         e.delay = R1 { a: 100.0, b: 300.0 };
         e.spawn_flags |= spawn::EVEN_DISTRIBUTION;
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
-        let mut due: Vec<f64> = s
-            .particles
-            .iter()
+        let mut due: Vec<f64> = (s.particles.iter().chain(&s.waiting))
             .map(|p| (p.spawn * 1000.0).round())
             .collect();
         due.sort_by(f64::total_cmp);
@@ -4711,7 +4807,7 @@ mod tests {
 
         let mut s = sys_with_files(&[("fx/late.efx", vec![late_clone])]);
         s.spawn_on_tag(&Pk3Fs::empty(), "fx/late.efx", tag, play, 0.0);
-        assert_eq!(s.counts().0, 1);
+        assert_eq!(s.waiting.len(), 1);
         s.set_tag_bolts(&HashMap::new());
         s.step(0.2, 0.2, None);
         assert_eq!(s.counts().0, 0);

@@ -552,7 +552,7 @@ Offsets on a template are the 0x25c template's (R1); on an instance, the primiti
 - `impactfx` plays where a physics particle hits (R9), through 0x493730 with no bolt.
 - VERIFIED, `Die` (0x48dda0, slot 1 of every primitive vtable, e.g. 0x559f48/0x559f80): with `deathFx` set and `impactKills` (0x40000000) clear it builds a direction from three `rand() / 32768 * 2 - 1` draws, normalizes it (0x42db90) and plays +0x38 at the instance origin +4 through 0x493730, with no bolt.
 - VERIFIED, the pool walk 0x49f1e0 (1800 slots, 0x708): a primitive past its end time has 0x40000000 cleared (`& 0xbfffffff`) before `Die`; one whose `Update` (slot 2) returns false gets `Die` with the bit as it was. INFERRED: an expired element always plays its `deathfx`, an `impactKills` hit never does, and any other failed update (a lost bolt) does.
-- VERIFIED, 0x49ecb0: a full pool shows `gfx/2d/warning@maxeffects.jpg` (behind a cvar) and recycles slot 0 through `Die`.
+- VERIFIED, 0x49ecb0: a full pool shows `gfx/2d/warning@maxeffects.jpg` (behind a cvar) and recycles slot 0 through `Die`, so past the limit new elements replace each other there and the older ones live on. Only started elements hold a slot: a delayed one waits in the scheduler's list (0x493870 adds it, 0x493f40 starts it), which has no limit. vcod: `fx::sim::Slots`, and `FxSystem::waiting` for the list, at most `MAX_WAITING` (32768).
 
 ### `relative`
 

@@ -461,6 +461,11 @@ The seeds:
   entry 17 is not past the FX system's clock (system +0x9d0), unless the
   element names an impact, death or emitted effect (0x4a0c60, its +0xd8,
   +0xdc, +0xe0) (0x4a26e3..0x4a2710). VERIFIED (the instructions).
+- The pool holds 2048 elements of 0x28 bytes. `FX_SpawnElem` takes one
+  off the free list (0x4a0890, from 0x4a2719) before the delay is over,
+  and with none free it warns (0x21, `FX_ELEM_LIMIT(2048) exceeded - not
+  spawning fx elem`) and spawns nothing. VERIFIED (the instructions).
+  vcod: `fx::sim::Slots`.
 
 The body (0x4a1ff0, called at 0x4a2849 for type 5 with the flag):
 
