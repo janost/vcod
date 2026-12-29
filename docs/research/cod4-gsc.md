@@ -3540,7 +3540,7 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sleight of Hand (`fastreload`) | 0x4 | reload time over `perk_weapReloadMultiplier` 0.5 (0x80636cb) | works (pmove; the view clips, cod4-client-view.md 4.7) | `sleight_of_hand_halves_the_reload` |
 | Double Tap (`rof`) | 0x8 | fire and rechamber time over `perk_weapRateMultiplier` 0.75 (0x8063926) | works (pmove, retail's rate, cod4-combat.md 2.1; the rechamber clip, cod4-client-view.md 4.7) | `double_tap_fires_faster`, `cod4_fire_rate_ab` |
 | Iron Lungs (`holdbreath`) | 0x10 | `perk_extraBreath` 5 s more breath (0x8062e7a) | works (pmove) | `iron_lungs_holds_the_breath_longer` |
-| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_and_deep_impact_goes_further` |
+| Deep Impact (`bulletpenetration`) | 0x20 | depth times `perk_bulletPenetrationMultiplier` 2 (0x808aa10, 0x808abe9) | works | `a_round_goes_through_a_wall_by_the_perks`, `pen_pin_tests::rounds_through_the_plate_and_two_bodies` |
 | Martyrdom (`grenadepulldeath`) | 0x40 | `player_die` drops `perk_grenadeDeath` (0x80b1bb2) | works | `martyrdom_drops_a_live_grenade` |
 | Last Stand (`pistoldeath`) | 0x80 | `finishPlayerDamage` goes down (0x80acc2a); the script's pistol and bleed out | works | `last_stand_goes_down_then_bleeds_out` |
 | Dead Silence (`quieter`) | 0x100 | client footsteps only | nothing server-side | client |
@@ -3550,12 +3550,12 @@ loaded beside it. INFERRED. The script sites are `hasPerk` in the stock
 | Sonic Boom (`explosivedamage`) | 0x1000 | script: blast 125 per cent | works | `sonic_boom_scales_a_blast` |
 | (`exposeenemy`) | 0x2000 | no stock class gives it | nothing | none |
 | Stopping Power (`bulletdamage`) | 0x4000 | script: bullet 140 per cent | works | `stopping_power_and_juggernaut_scale_a_round` |
-| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `bandolier_fills_the_reserves` |
-| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `overkill_carries_two_primaries` |
+| Bandolier (`extraammo`) | 0x8000 | script: `giveMaxAmmo` | works | `custom_classes_hold_what_their_perks_give` |
+| Overkill (`twoprimaries`) | 0x10000 | script: a primary as the second weapon | works | `custom_classes_hold_what_their_perks_give` |
 | Juggernaut (`armorvest`) | 0x20000 | script: damage 75 per cent, cancels the two above | works | `stopping_power_and_juggernaut_scale_a_round`, `sonic_boom_scales_a_blast` |
-| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `bandolier_fills_the_reserves` |
-| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `special_grenades_come_three` |
-| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `the_inventory_perks_give_two_of_their_weapon` |
+| Frag x 3 (`fraggrenade`) | 0x40000 | script: three frags | works | `custom_classes_hold_what_their_perks_give` |
+| Special Grenades x 3 (`specialgrenade`) | 0x80000 | script: three of the special grenade | works | `custom_classes_hold_what_their_perks_give` |
+| C4, Claymore, RPG x 2 (`specialty_weapon_*`) | none | script: the weapon in the inventory slot, two rounds | works | `custom_classes_hold_what_their_perks_give` |
 
 The custom class tests build `custom1` off the stats `cac_getdata` reads
 (201 primary, 203 secondary, 205..207 perks, 208 special grenade, each a
