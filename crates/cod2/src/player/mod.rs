@@ -426,12 +426,13 @@ pub struct PlayerBody {
 }
 
 impl PlayerBody {
-    /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a drawn body's first frame and
-    /// where its teleport bit flips: no clip blends out of the old pose. A dead one is left alone.
+    /// `CG_ResetPlayerEntity` (Mac 0x1e62e4, 1.7 0x445700) on a player's first drawn frame and
+    /// where his teleport bit flips; a dead one is left alone.
     pub fn enter(&mut self, f: &BodyFrame) {
         let bit = f.eflags & crate::net::flags::EF_TELEPORT_BIT;
-        if self.teleport.replace(bit) != Some(bit) && f.eflags & eflags::DEAD == 0 {
-            (self.legs, self.torso) = Default::default();
+        if self.teleport.replace(bit) != Some(bit) && f.eflags & eflags::DEAD == 0 && !f.corpse {
+            self.legs = ChannelClock::default();
+            self.torso = ChannelClock::default();
             self.angles.face(f.angles);
         }
     }
@@ -747,6 +748,29 @@ pub fn posed(rig: &PlayerRig, worlds: &[(Vec3, Quat)], f: &BodyFrame) -> PosedPl
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_reset_ends_the_clips_a_player_had() {
+        use crate::net::flags::EF_TELEPORT_BIT as BIT;
+        let mut body = PlayerBody::default();
+        for (eflags, corpse, reset, case) in [
+            (0, false, true, "first drawn"),
+            (0, false, false, "still there"),
+            (BIT, false, true, "teleported"),
+            (eflags::DEAD, false, false, "dead"),
+            (BIT, true, false, "a corpse, which took his clips over"),
+        ] {
+            body.legs = ChannelClock::started(77, 0);
+            body.torso = ChannelClock::started(78, 0);
+            body.enter(&BodyFrame {
+                eflags,
+                corpse,
+                ..Default::default()
+            });
+            let left = [body.legs.anim(), body.torso.anim()];
+            assert_eq!(left, if reset { [0, 0] } else { [77, 78] }, "{case}");
+        }
+    }
 
     #[test]
     fn cod2_flags_map_onto_the_shared_numbering() {
