@@ -9,39 +9,6 @@ use vcod_common::bsp::{field_value, spawn_string};
 use vcod_common::x87::angles_to_axis;
 use vcod_gsc::{Cx, EntId, ErrorKind, Host, Value};
 
-/// The `spawns` table at 0x7eb30, dumped by `tools/re/dump_builtins.py`. A classname not in it
-/// becomes a live, script-visible entity all the same, which keeps the gametype spawn markers
-/// alive.
-pub const SPAWN_CLASSNAMES: &[&str] = &[
-    "info_null",
-    "info_notnull",
-    "func_door",
-    "func_static",
-    "func_rotating",
-    "func_bobbing",
-    "func_pendulum",
-    "func_group",
-    "func_door_rotating",
-    "trigger_multiple",
-    "trigger_hurt",
-    "trigger_once",
-    "target_location",
-    "mp_target_location",
-    "light",
-    "misc_teleporter_dest",
-    "misc_model",
-    "misc_mg42",
-    "misc_turret",
-    "misc_spawner",
-    "corona",
-    "trigger_use",
-    "trigger_damage",
-    "trigger_lookat",
-    "script_brushmodel",
-    "script_model",
-    "script_origin",
-];
-
 /// The `spawns` classnames whose `SP_` function only frees the entity (`SP_info_null` 0x531cc,
 /// `SP_light` 0x53204, `SP_misc_model` 0x53224, `SP_corona` 0x53274; object model doc 13).
 pub const SPAWN_FREES: &[&str] = &["info_null", "func_group", "light", "misc_model", "corona"];
