@@ -313,6 +313,35 @@ pub const TEAM_AXIS: i32 = 1;
 pub const TEAM_ALLIES: i32 = 2;
 pub const TEAM_SPECTATOR: i32 = 3;
 
+/// A script's `sessionteam`.
+#[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[repr(i32)]
+pub enum Team {
+    #[default]
+    None = TEAM_NONE,
+    Axis = TEAM_AXIS,
+    Allies = TEAM_ALLIES,
+    Spectator = TEAM_SPECTATOR,
+}
+
+impl Team {
+    /// The team a script names, in retail's exact spelling. A caller says what any other text is.
+    pub fn from_script(s: &str) -> Option<Team> {
+        Some(match s {
+            "none" => Team::None,
+            "axis" => Team::Axis,
+            "allies" => Team::Allies,
+            "spectator" => Team::Spectator,
+            _ => return None,
+        })
+    }
+
+    /// `clientState.team`.
+    pub const fn wire(self) -> i32 {
+        self as i32
+    }
+}
+
 /// On `legsAnim`, `torsoAnim` and `ps.weapAnim`: every `set_anim` flips it, a repeat of the same
 /// clip included. The index is the low 9 bits.
 pub const ANIM_TOGGLEBIT: i32 = 512;

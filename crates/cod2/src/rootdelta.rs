@@ -188,9 +188,6 @@ mod tests {
                 }
             }
         }
-        let h = out.into_iter().fold(0xcbf2_9ce4_8422_2325u64, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        });
-        assert_eq!(h, 2323033017023889879);
+        assert_eq!(vcod_common::testing::fnv(out), 2323033017023889879);
     }
 }

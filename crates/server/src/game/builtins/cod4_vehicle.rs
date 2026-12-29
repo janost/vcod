@@ -5,6 +5,7 @@
 use super::args::{float, string, vector};
 use crate::game::slot::ClientSlot;
 use glam::Vec3;
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, ErrorKind, Host, Target, Value};
 
 use super::entity::entity_receiver;
@@ -115,17 +116,8 @@ fn owner(host: &mut GameHost, cx: &mut Cx, v: Option<&Value>) -> Result<(usize, 
     let Some(slot) = ClientSlot::of_entity(&host.ents, id) else {
         return Err(ErrorKind::Custom("Owner entity is not a player".into()));
     };
-    let f = cx.intern_folded("sessionteam");
-    let team = match host.get_field(cx, id, f) {
-        Value::String(t) => match cx.resolve(t) {
-            "axis" => 1,
-            "allies" => 2,
-            "spectator" => 3,
-            _ => 0,
-        },
-        _ => 0,
-    };
-    Ok((slot.index(), team))
+    let team = host.client_team(cx, slot.index()).unwrap_or(Team::None);
+    Ok((slot.index(), team.wire() as u32))
 }
 
 /// `spawnPlane(owner, classname, origin[, spawnflags])`: the classname's

@@ -7,6 +7,7 @@
 use crate::game::host::GameHost;
 use crate::game::slot::ClientSlot;
 use vcod_common::asset_source::RawFile;
+use vcod_common::net::flags::Team;
 use vcod_common::text::{atoi, cmd_tokenize};
 use vcod_gsc::Cx;
 
@@ -287,8 +288,8 @@ impl GameHost {
         }
     }
 
-    fn is_spectator(&mut self, cx: &mut Cx, slot: usize) -> bool {
-        self.client_field(cx, slot, "sessionteam").as_deref() == Some("spectator")
+    fn is_spectator(&self, cx: &Cx, slot: usize) -> bool {
+        self.client_team(cx, slot) == Some(Team::Spectator)
     }
 
     /// A slot the game counts as `CON_CONNECTED`: in the world.

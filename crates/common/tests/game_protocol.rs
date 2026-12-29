@@ -3,6 +3,7 @@
 //! UO's corpses one field short, and the snapshot of one read past its end.
 
 use std::path::Path;
+use vcod_common::testing::rust_files;
 
 /// The files that may name a protocol: the per-game tables, 1.1's defaults
 /// and the tests on the version.
@@ -23,16 +24,11 @@ fn is_test_file(name: &str) -> bool {
 }
 
 /// `path:line` of each protocol constant named ahead of a file's test module.
-fn named(root: &Path, dir: &Path, out: &mut Vec<String>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        if path.is_dir() {
-            named(root, &path, out);
-            continue;
-        }
+fn named(root: &Path, out: &mut Vec<String>) {
+    for path in rust_files(root) {
         let rel = path.strip_prefix(root).unwrap().to_string_lossy();
         let rel = rel.replace('\\', "/"); // ALLOWED's, on Windows too
-        if !rel.ends_with(".rs") || is_test_file(&rel) || ALLOWED.contains(&&*rel) {
+        if is_test_file(&rel) || ALLOWED.contains(&&*rel) {
             continue;
         }
         let text = std::fs::read_to_string(&path).unwrap();
@@ -55,7 +51,7 @@ fn server_code_takes_its_field_tables_off_the_running_game() {
         assert!(text.contains("PROTOCOL_V"), "{file} needs no exception");
     }
     let mut out = Vec::new();
-    named(&src, &src, &mut out);
+    named(&src, &mut out);
     assert!(
         out.is_empty(),
         "name no protocol here, use the running game's (host.defs.proto, game.proto): {out:#?}"

@@ -1,13 +1,15 @@
 //! The one frame loop of the client-driven tests, for any number of clients.
 
 use super::{
-    ADDR, ClientEnd, CmdInput, Cmds, FRAME_MS, Join, ProbeHold, Queues, SentPackets, holding,
+    ADDR, ClientEnd, CmdInput, Cmds, FRAME_MS, Join, ProbeHold, Queues, SentPackets, echo_weapon,
+    holding,
 };
 use std::cell::RefCell;
 use std::net::SocketAddr;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::{PlayerState, UserCmd};
+use vcod_common::net::snapshot::Snapshot;
 use vcod_common::net::{NetClient, NetEvent, NetState};
 use vcod_server::Server;
 
@@ -257,6 +259,31 @@ impl Lobby {
         }
     }
 
+    /// Two clients, each `(team, weapon)`, joined.
+    pub fn pair((sv, now): (Server, Instant), a: (&str, &str), b: (&str, &str)) -> Lobby {
+        let mut l = Lobby::new(sv, now);
+        l.add(a.0, a.1);
+        l.add(b.0, b.1);
+        l.join_all();
+        l
+    }
+
+    /// Peer `i`'s newest snapshot.
+    pub fn snap(&self, i: usize) -> &Snapshot {
+        self.peers[i].cl.snapshots().newest().expect("a snapshot")
+    }
+
+    /// Peer 1 40 units along +x of peer 0, which stays where it is, facing `yaw`. Returns
+    /// peer 0's spot.
+    pub fn together(&mut self, yaw: f32) -> [f32; 3] {
+        let spot = self.peers[0].ps().origin(self.peers[0].cl.protocol());
+        let [a, b] = [0, 1].map(|i| self.peers[i].num());
+        self.sv.place_client(a, spot, 0.0);
+        self.sv
+            .place_client(b, [spot[0] + 40.0, spot[1], spot[2]], yaw);
+        spot
+    }
+
     /// A client at the next address and qport that will join as `team` with `weapon`, at any
     /// time of the run. Returns its index.
     pub fn add(&mut self, team: &str, weapon: &str) -> usize {
@@ -296,6 +323,21 @@ impl Lobby {
             p.cl.send_frame(c);
         }
         self.step(None)
+    }
+
+    /// [`Lobby::frame`] with each weapon byte of 0 filled by [`echo_weapon`].
+    pub fn echo(&mut self, cmds: &[UserCmd]) -> Vec<Vec<NetEvent>> {
+        let cmds: Vec<UserCmd> = (self.peers.iter().zip(cmds))
+            .map(|(p, c)| echo_weapon(&p.cl, c))
+            .collect();
+        self.frame(&cmds)
+    }
+
+    /// `frames` of [`Lobby::echo`].
+    pub fn hold(&mut self, frames: usize, cmds: &[UserCmd]) {
+        for _ in 0..frames {
+            self.echo(cmds);
+        }
     }
 
     /// Routes the peers' packets in `order` (every peer's, in turn, if `None`), ticks, pumps

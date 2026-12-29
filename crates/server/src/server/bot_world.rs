@@ -6,15 +6,6 @@ use super::*;
 use crate::bots::clicks;
 use vcod_cod4::scriptmenu::Layout;
 
-/// A gametype script's side name as a team, -1 for any other.
-fn team(t: &str) -> i32 {
-    match t {
-        "axis" => script::TEAM_AXIS,
-        "allies" => script::TEAM_ALLIES,
-        _ => -1,
-    }
-}
-
 /// `d` as the bots' view reads it.
 fn gun_facts(d: &vcod_common::weapon::WeaponDef) -> crate::bots::GunFacts {
     let ms = |s: f32| (s * 1000.0) as i32;
@@ -727,7 +718,7 @@ impl Server {
     /// The S&D objectives for this frame's bot views, on an `sd` level only:
     /// the two sides' team values and the view with a placeholder role. Read
     /// every frame: a `map_restart` respawns the zones under new handles.
-    pub(super) fn bot_sd(&mut self) -> Option<(i32, i32, crate::bots::SdView)> {
+    pub(super) fn bot_sd(&mut self) -> Option<(script::Sides, crate::bots::SdView)> {
         if self
             .game
             .level_cvars
@@ -751,8 +742,7 @@ impl Server {
             aim: std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5),
         });
         Some((
-            team(&o.attackers),
-            team(&o.defenders),
+            o.sides,
             crate::bots::SdView {
                 role: crate::bots::ObjRole::Attack,
                 sites,
@@ -977,7 +967,7 @@ impl Server {
     /// The retrieval objectives for this frame's bot views, on an `re` level
     /// only: the attacking and defending team values and each objective,
     /// with `mine` and the compass filter left for the caller.
-    pub(super) fn bot_re(&mut self) -> Option<(i32, i32, Vec<ReObjCarried>)> {
+    pub(super) fn bot_re(&mut self) -> Option<(script::Sides, Vec<ReObjCarried>)> {
         if self
             .game
             .level_cvars
@@ -1065,7 +1055,7 @@ impl Server {
             let key = last.map_or_else(|| lob_memo::WorldKey::of(w, &[]), |(key, _)| key);
             (key, asked)
         });
-        Some((team(&o.attackers), team(&o.defenders), objectives))
+        Some((o.sides, objectives))
     }
 
     /// Where a bot stands in a zone: the graph node inside the bounds nearest
@@ -1241,8 +1231,8 @@ impl Server {
 /// Behind Enemy Lines' markers, UO's four, and a `bas` level's launchers
 /// and guns lying about.
 pub(crate) struct Cod1Frame {
-    sd: Option<(i32, i32, crate::bots::SdView)>,
-    re: Option<(i32, i32, Vec<ReObjCarried>)>,
+    sd: Option<(script::Sides, crate::bots::SdView)>,
+    re: Option<(script::Sides, Vec<ReObjCarried>)>,
     bel: Option<Vec<(usize, i32, [f32; 3])>>,
     uo: Option<script::UoObjectives>,
     launchers: Vec<[f32; 3]>,
@@ -1387,7 +1377,7 @@ impl crate::bots::driver::BotWorld for Server {
                     .module
                     .script
                     .as_mut()
-                    .map_or(0, |rt| rt.client_team(slot))
+                    .map_or(0, |rt| rt.client_team(slot).wire())
             })
             .collect()
     }
@@ -1562,7 +1552,7 @@ impl crate::bots::driver::BotWorld for Server {
             launchers,
             guns,
         } = frame;
-        if let Some((attackers, defenders, objectives)) = &re {
+        if let Some((sides, objectives)) = &re {
             let team = |slot: usize| team_of(teams, slot);
             let slots: Vec<usize> = views.iter().map(|(s, _)| *s).collect();
             // The attackers by each carrier who keep by him (`team::escorts`).
@@ -1585,7 +1575,10 @@ impl crate::bots::driver::BotWorld for Server {
             let open: Vec<(usize, [f32; 3])> = views
                 .iter()
                 .filter(|(s, v)| {
-                    team(*s) == *defenders && v.playing && !v.dead && !solo.contains(s)
+                    sides.role(team(*s)) == Some(crate::bots::ObjRole::Defend)
+                        && v.playing
+                        && !v.dead
+                        && !solo.contains(s)
                 })
                 .map(|(s, v)| (*s, v.origin))
                 .collect();
@@ -1603,11 +1596,7 @@ impl crate::bots::driver::BotWorld for Server {
             self.driver_mut().re_holders = holders.clone();
             for (slot, view) in views.iter_mut() {
                 let mine = team(*slot);
-                let role = if mine == *attackers {
-                    crate::bots::ObjRole::Attack
-                } else if mine == *defenders {
-                    crate::bots::ObjRole::Defend
-                } else {
+                let Some(role) = sides.role(mine) else {
                     continue;
                 };
                 let mates: Vec<usize> =
@@ -1716,7 +1705,7 @@ impl crate::bots::driver::BotWorld for Server {
         }
         self.game.module.bot_lob_models = breach_models;
         drop(p);
-        if let Some((attackers, defenders, sd)) = &sd {
+        if let Some((sides, sd)) = &sd {
             let team = |slot: usize| team_of(teams, slot);
             // The team's bots that play, by slot, and each one's distance
             // to the bomb.
@@ -1743,11 +1732,7 @@ impl crate::bots::driver::BotWorld for Server {
                 .collect();
             for (slot, view) in views.iter_mut() {
                 let mine = team(*slot);
-                let role = if mine == *attackers {
-                    crate::bots::ObjRole::Attack
-                } else if mine == *defenders {
-                    crate::bots::ObjRole::Defend
-                } else {
+                let Some(role) = sides.role(mine) else {
                     continue;
                 };
                 let mates: Vec<usize> = side.iter().filter(|s| s.1 == mine).map(|s| s.0).collect();

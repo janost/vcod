@@ -60,7 +60,7 @@ The game module owns the struct. `vmMain` case 17 (`game.mp.i386.so` 0x50f18) re
    | `allies` | 0x04 | 0x4186d | 2 |
    | `spectator` | 0x7c | 0x41889 | 3 |
 
-   INFERRED (control flow, 0x418b0-0x418ce): any other string falls through to `Scr_Error`, so script cannot put a fifth value on the wire.
+   VERIFIED (the instructions, 0x418b0-0x418ce): any other string is the script error `'%s' is an illegal sessionteam string. Must be allies, axis, none, or spectator.` and stores nothing, so script cannot put a fifth value on the wire. CoD2 (0x80f7db6) and CoD4 (0x808b764) do the same, and the UO module has the string. `sessionstate`'s setter (1.1d 0x41968, CoD2 0x80f7efc, CoD4 0x808b508) likewise takes `playing`, `dead`, `spectator` and `intermission` alone. vcod: `host::legal_session`.
 
 2. `ClientConnect` (0x4246c) bzeroes the `gclient_t` and stores 3 at 0x42516. INFERRED (control flow): a client reads `spectator` from connect until script assigns `.sessionteam`. VERIFIED: a scan of the module for `+0x217c` finds no third store.
 
