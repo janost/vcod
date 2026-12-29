@@ -7,7 +7,7 @@ use super::build::BvhNode;
 use super::clip::NEAR_TIE;
 use super::clip::{
     Capsule, TIE_WINDOW, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_patch,
-    note_contact, patch_meets, sight_meets_brush, sight_patch,
+    note_contact, patch_meets, sight_meets_brush, sight_patch, take_partition,
 };
 use super::{CollisionWorld, Prim, Trace};
 use crate::bounds::Bounds;
@@ -484,10 +484,7 @@ impl CollisionWorld {
                 }
             }
             if let Some((f, normal, t)) = hit {
-                trace.fraction = f;
-                trace.normal = Vec3::from_array(normal);
-                trace.surface_flags = surface_flags;
-                trace.hit = Some(Prim::Tri(t));
+                take_partition(trace, f, normal, surface_flags, Prim::Tri(t));
             }
             return;
         }
@@ -526,10 +523,7 @@ impl CollisionWorld {
                 .clip_capsule(&tp, &sweep, trace.fraction, arith == Arith::Stored),
         };
         if let Some(h) = hit {
-            trace.fraction = h.fraction;
-            trace.normal = Vec3::from_array(h.normal);
-            trace.surface_flags = surface_flags;
-            trace.hit = Some(Prim::Tri(h.tri));
+            take_partition(trace, h.fraction, h.normal, surface_flags, Prim::Tri(h.tri));
             trace.startsolid |= h.startsolid;
         }
     }

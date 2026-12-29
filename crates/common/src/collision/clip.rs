@@ -616,10 +616,25 @@ pub(super) fn clip_patch(
     let Some(hit) = collide.trace(s, e, sweep, trace.fraction, arith) else {
         return;
     };
-    trace.fraction = hit.fraction;
-    trace.normal = Vec3::from_array(hit.normal);
-    trace.surface_flags = patch.surface_flags;
-    trace.hit = Some(prim);
+    take_partition(trace, hit.fraction, hit.normal, patch.surface_flags, prim);
+}
+
+/// A partition's contact, as the leaf walk takes it (1.1d 0x8055722, 1.5b 0x805906b, UO 0x8058e9f):
+/// the clip writes the fraction and the normal, but the surface changes only when the stored
+/// fraction fell. 1.1d's clips compare unrounded, so a second contact can round to the first's.
+pub(super) fn take_partition(
+    trace: &mut Trace,
+    fraction: f32,
+    normal: [f32; 3],
+    surface_flags: u32,
+    prim: Prim,
+) {
+    if fraction < trace.fraction {
+        trace.surface_flags = surface_flags;
+        trace.hit = Some(prim);
+    }
+    trace.fraction = fraction;
+    trace.normal = Vec3::from_array(normal);
 }
 
 /// One patch against a point sight trace (1.1d 0x8057240): the bounds test (0x8054c48), then
