@@ -684,6 +684,11 @@ one-shot one does: nothing in 0x4a25b0 reads the element's place
   life 0x4a2fa0's sum of `spawnDelayMsec`'s and `lifeSpanMsec`'s bases
   and amplitudes (0x4a310f..0x4a3147, 0x4a2fbe..0x4a2fc7). VERIFIED (the
   instructions).
+- An element's end is its start plus its life (0x4a4750), and an update up to
+  that very millisecond is its last (0x4a4a56, `end <= to`): a fire's light,
+  one every ms for 1 ms, is one light a frame and not two, and since all of
+  these times are whole ms it always has the colour and the radius it starts
+  with. VERIFIED (the instructions).
 
 The wood take (9.1.1.4) shows the schedule: sequence 0 made in the
 explosion's frame (effect +0x20, 20613, that frame's time), then each

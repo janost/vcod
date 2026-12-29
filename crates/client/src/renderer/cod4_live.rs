@@ -203,6 +203,41 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         );
     }
 
+    // cod4-world.md 3.7: an effect's light at the eye lights the ground, the body and the gun, one
+    // that reaches nothing in view lights nothing
+    l.r.cod4_options = Cod4Options::default();
+    l.r.set_dynamic_models(&[place(SUNNY)]);
+    let [near, far] = [("near", 0.0), ("far", 2000.0)].map(|(name, up)| {
+        let at = SUNNY + Vec3::Z * up;
+        l.r.set_fx_lights(&[crate::fx::sim::FxLight {
+            pos: at.to_array(),
+            radius: 400.0,
+            rgb: [0.6, 0.3, 0.1],
+        }]);
+        let vm = view_weapon(&mut l, SUNNY);
+        let name = format!("crash_light_{name}");
+        shot(&mut l, view, 1.0, Some(vm), &name)
+    });
+    l.r.set_fx_lights(&[]);
+    assert!(far == frames[0], "a light out of reach");
+    let mut warmed = [(0, 0); 3];
+    let by_pixel = px(0).zip(px(1)).zip(near.chunks(4)).enumerate();
+    for (i, ((sun, shade), near)) in by_pixel {
+        let (x, y) = (i as u32 % w, i as u32 / w);
+        let what = match sun != shade {
+            true => usize::from(x >= 400),
+            false if y > h * 3 / 4 => 2,
+            false => continue,
+        };
+        let red = |p: &[u8]| i32::from(p[2]) - i32::from(p[0]);
+        warmed[what].0 += 1;
+        warmed[what].1 += usize::from(red(near) > red(sun) + 4);
+    }
+    eprintln!("under a warm light, (pixels, warmed) of body, gun and ground: {warmed:?}");
+    for ((all, warm), what) in warmed.into_iter().zip(["body", "gun", "ground"]) {
+        assert!(warm > all / 2, "{warm} of the {what}'s {all} pixels");
+    }
+
     // cod4-world.md 3.6: the gun in a shadow that its light origin does not know of
     l.r.set_dynamic_models(&[]);
     let mut gun = [0u64; 2];
