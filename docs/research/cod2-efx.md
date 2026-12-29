@@ -358,6 +358,21 @@ Rotation: each update adds `rotationDelta(t) * frame_ms * 0.01` degrees,
 so the channel is degrees per 100 ms. VERIFIED (0xa7970,
 `theFxHelper +0xc` times 0x3262f0).
 
+`Emitter::UpdateEmitFx` (Mac 0xa3f76) plays `emitfx` as CoD1's emitter does
+(efx-grammar.md R10: 12 ms steps, one Newton step, a new spacing for each
+play), with three differences. VERIFIED.
+
+- Each step goes along `GetTotalVelocity` (0xa3e5e) at the emitter's age plus
+  the time walked this frame: both velocity channels and `gravity * age`.
+- The effect plays where the 12 ms step that passed the spacing ended. Only
+  the cursor goes back to the spacing.
+- It plays on `MakeNormalVectors` of that velocity, not on the emitter's own
+  axis, but for a bolted one, which plays on its bone.
+
+VERIFIED (pictures, twelve `fx/impacts/large_dirt` on mp_carentan at 20 frames
+a second): the gravel rises as high and as dense in vcod. vcod:
+`fx::sim::emit_cod2`.
+
 ### 4.4 Atlas sequences
 
 `FX_SetMaterialAndSequenceParams` (0x5a4fc), for a material with more
@@ -430,8 +445,8 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
   the smoke grenade weapon, the fireball the twelfth.
 
 vcod: `fx::sim::Clusters`, `FxSystem::preload`'s order, `Cod2Fx::level_effects`
-and `renderer::FxNames::Cod2`. It draws no refractive sprite apart, and takes
-the weapons from CS 7, which names the same ones.
+and `renderer::FxNames::Cod2`, `draw_list::run_sort` for the refractive ones.
+It takes the weapons from CS 7, which names the same ones.
 
 A stock smoke grenade (`fx/props/american_smoke_grenade.efx` running
 `fx/explosions/smoke_grenade.efx`) holds 261 live elements at its first
@@ -555,6 +570,11 @@ From `CG_EntityEvent` (0x1e4650). VERIFIED.
 | 197 `EV_GRENADE_SUICIDE` | row 9 of surface 0, straight up |
 | 158..160, 175..177 (fire) | `CG_FireWeapon`: a turret's flash on its barrel tag, a player's flash flagged for his gun's next draw, the brass (6.8) |
 | 162 `EV_EJECT_BRASS` | `CG_EjectWeaponBrass` (6.8) |
+
+`FxScheduler::PlayEffect` with a forward and an up plays on the axis
+(forward, forward x up, up), so the second one points right. With a forward
+alone it takes `MakeNormalVectors`', with neither world z, x and y. VERIFIED
+(Mac 0x6178e, 0x61802, 0x61862; `CoD2MP_s.exe` 0x4995c0 for the first).
 
 The weapon's explosion is the weapon file's `projExplosionEffect`:
 `CG_RegisterWeapon` (0x1d85cc) registers def +0x394 into `cg_weapons

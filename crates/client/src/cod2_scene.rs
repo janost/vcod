@@ -24,7 +24,7 @@ use vcod_common::xanim::XAnim;
 
 use crate::cod2_players::{Cod2PlayerView, Cod2Players};
 use crate::entities::resolve_model;
-use crate::fx::sim::{TagBolt, TagPose};
+use crate::fx::sim::{FxModel, TagBolt, TagPose};
 use crate::fx::tags::{Placed, tag_pose};
 use crate::play::cod2::Cod2Session;
 use crate::play::cod2_fx::first_person;
@@ -488,6 +488,8 @@ fn gun_muzzle(pose: &PoseBuffer, skel: &Skeleton) -> Option<(Vec3, glam::Quat)> 
 pub struct Cod2Draw {
     scene: Cod2Scene,
     players: Cod2Players,
+    /// The frame's instances: this many of the entities', then the effects'.
+    drawn: (usize, Vec<DynamicModelInstance>),
     /// The last frame's render time, for the bodies' frame time.
     last_ms: Option<i32>,
     /// The fog configstring last handed to the renderer.
@@ -524,6 +526,7 @@ impl Cod2Draw {
         let Cod2Draw {
             scene,
             players,
+            drawn,
             last_ms,
             fog_cs,
         } = self;
@@ -531,6 +534,7 @@ impl Cod2Draw {
         scene.guns.clear();
         scene.last.clear();
         players.next_map();
+        *drawn = Default::default();
         *last_ms = None;
         *fog_cs = None;
     }
@@ -687,7 +691,6 @@ impl Cod2Draw {
         r: &mut Renderer,
     ) {
         r.prewarm_entity_pipelines(&crate::entity_material::COD2_MODEL_PIPELINES);
-        let scene = &mut self.scene;
         let mut names: Vec<String> = (1..256)
             .take_while(|&i| cs.model(i).is_some())
             .filter_map(|i| model_at(cs, i))
@@ -697,10 +700,37 @@ impl Cod2Draw {
             names.extend(models.into_iter().flatten().map(str::to_string));
         }
         names.retain(|n| !n.is_empty());
-        crate::entities::resolve_models(&mut scene.models, r, fs, &names);
-        for n in &names {
-            resolve_model(&mut scene.models, r, fs, n);
+        self.preload_models(&names, fs, r);
+    }
+
+    pub fn preload_models(&mut self, names: &[String], fs: &Pk3Fs, r: &mut Renderer) {
+        crate::entities::resolve_models(&mut self.scene.models, r, fs, names);
+        for n in names {
+            resolve_model(&mut self.scene.models, r, fs, n);
         }
+    }
+
+    /// Adds the effects' model elements (`Emitter::Draw`, Mac 0xa063c) to what [`Self::draw`]
+    /// drew, once the effects stand where this frame shows them.
+    pub fn draw_effects(&mut self, models: &[FxModel], fs: &Pk3Fs, r: &mut Renderer) {
+        if models.is_empty() {
+            return;
+        }
+        let (entities, instances) = &mut self.drawn;
+        instances.truncate(*entities);
+        for m in models {
+            let name = m.model.strip_prefix("xmodel/").unwrap_or(&m.model);
+            if let Some(model) = resolve_model(&mut self.scene.models, r, fs, name) {
+                let light = vcod_cod2::lightgrid::entity_point(m.origin);
+                instances.push(DynamicModelInstance::of_effect(m, model, light));
+            }
+        }
+        r.set_dynamic_models(instances);
+    }
+
+    #[cfg(test)]
+    pub(crate) fn effect_models(&self) -> usize {
+        self.drawn.1.len() - self.drawn.0
     }
 
     /// Whether `name` (the configstring's, `xmodel/` and all) is loaded.
@@ -760,6 +790,7 @@ impl Cod2Draw {
         r.set_dynamic_models(&instances);
         r.set_cookie_entities(casters);
         r.set_entity_lights(built.lights);
+        self.drawn = (instances.len(), instances);
         if let Some(fog) = self.fog_change(frame.configstrings) {
             r.set_fog_now(fog);
         }
