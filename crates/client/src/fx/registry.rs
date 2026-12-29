@@ -332,7 +332,7 @@ pub struct ResolveCtx<'a> {
     pub cs: &'a CsLayout,
 }
 
-/// Every `.efx` a CoD1 level can play off its events, for `FxSystem::preload_cod1`, in the
+/// Every `.efx` a CoD1 level can play off its events, for `FxSystem::preload`, in the
 /// order the cgame registers them (cod11-events-and-fx.md 10). What only vcod loads comes last.
 pub fn level_effects(
     configstrings: &[String],

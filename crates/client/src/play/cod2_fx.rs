@@ -273,6 +273,7 @@ pub(crate) struct WeaponFx {
     /// `lastShotEjectEffect`, else the shell eject.
     last_shot_eject: Option<String>,
     explosion: Option<String>,
+    trail: Option<String>,
     /// `boltAction`: the brass leaves at `EV_EJECT_BRASS`, not the shot.
     bolt_action: bool,
 }
@@ -287,6 +288,7 @@ impl WeaponFx {
             last_shot_eject: s("lastShotEjectEffect").or_else(|| shell_eject.clone()),
             shell_eject,
             explosion: s("projExplosionEffect"),
+            trail: s("projTrailEffect"),
             bolt_action: d.flag("boltAction"),
         }
     }
@@ -358,25 +360,16 @@ impl Cod2Fx {
         out
     }
 
-    /// Every effect a level registers at its gamestate: `CG_RegisterGraphics` (Mac 0x14374a,
-    /// configstring effects up to the first empty one) and `CG_RegisterWeapon` (0x1d85cc) for each
-    /// CS 7 weapon (cod2-client-perf.md, "The soak").
+    /// Every effect a level registers at its gamestate, in order: `CG_RegisterGraphics` (Mac
+    /// 0x14374a) with `CG_RegisterWeapon` (0x1d85cc) for each CS 7 weapon, then the configstring
+    /// effects up to the first empty one, then the impact tables.
     pub fn level_effects(
         &mut self,
         cs: &ConfigStrings,
         weapons: &LevelWeapons,
         fs: &dyn AssetSource,
     ) -> Vec<String> {
-        let mut out: Vec<String> = (1..64)
-            .map_while(|id| cs.effect(id))
-            .map(str::to_string)
-            .collect();
-        out.push("fx/props/american_smoke_grenade.efx".into());
-        out.push("fx/impacts/flesh_hit_noblood.efx".into());
-        let impacts = self
-            .impacts
-            .get_or_insert_with(|| ImpactTable::load(fs, cs.map_name()));
-        out.extend(impacts.rows.iter().flatten().flatten().cloned());
+        let mut out = vec!["fx/misc/missing_fx.efx".to_string()];
         for index in 1.. {
             if cs.weapon_name(index).is_none() {
                 break;
@@ -391,14 +384,20 @@ impl Cod2Fx {
                     &w.shell_eject,
                     &w.last_shot_eject,
                     &w.explosion,
+                    &w.trail,
                 ]
                 .into_iter()
                 .flatten()
                 .cloned(),
             );
         }
-        out.sort();
-        out.dedup();
+        out.extend((1..64).map_while(|id| cs.effect(id)).map(str::to_string));
+        out.push("fx/props/american_smoke_grenade.efx".into());
+        let impacts = self
+            .impacts
+            .get_or_insert_with(|| ImpactTable::load(fs, cs.map_name()));
+        out.extend(impacts.rows.iter().flatten().flatten().cloned());
+        out.push("fx/impacts/flesh_hit_noblood.efx".into());
         out
     }
 
@@ -796,7 +795,7 @@ fn angle_vectors(a: Vec3) -> (Vec3, Vec3, Vec3) {
 mod tests {
     use super::*;
     use crate::play::cod2_events::EventTracker;
-    use crate::play::cod2_weapons::tests::level;
+    use crate::play::cod2_weapons::tests::{cs_weapons, level};
     use std::collections::BTreeMap;
     use vcod_cod2::net::capture::{Capture, Dir};
     use vcod_cod2::net::oob::{self, Reply};
@@ -805,6 +804,29 @@ mod tests {
     use vcod_common::pk3::Pk3Fs;
 
     const FIXTURE: &[u8] = include_bytes!("../../../cod2/tests/fixtures/mp_toujane-spectate.bin");
+
+    /// `CG_RegisterGraphics` (Mac 0x14374a): the order CoD2's effects draw by.
+    #[test]
+    fn a_level_registers_its_weapons_then_the_scripts_then_the_impacts() {
+        let mut fs = Pk3Fs::empty();
+        let mut file = |name: &str, keys: &str| {
+            let text = format!("Particle\n{{\n\tlife 100\n{keys}\n}}\n");
+            fs.overlay(&format!("fx/{name}.efx"), text.into_bytes());
+        };
+        let shader = |s: &str| format!("\tshaders\n\t[\n\t\t{s}\n\t]");
+        let chain = format!("{}\n\temitfx\n\t[\n\t\tfx/chained\n\t]", shader("flash"));
+        file("flash", &chain);
+        for name in ["chained", "script", "impact"] {
+            file(name, &shader(name));
+        }
+        fs.overlay("fx/a.csv", b"grenade_explode,dirt,fx/impact.efx\n".to_vec());
+        let weapons = level(&[("a_mp", "\\viewFlashEffect\\fx/flash.efx")]);
+        let mut cs = cs_weapons("a_mp");
+        cs.apply_command(b"d 847 fx/script.efx");
+        let paths = Cod2Fx::default().level_effects(&cs, &weapons, &fs);
+        let built = crate::fx::sim::FxSystem::new().preload(&fs, paths.iter().map(String::as_str));
+        assert_eq!(built.order, ["flash", "chained", "script", "impact"]);
+    }
 
     /// The retail spectator session (crates/cod2/tests/replay.rs): every effect played and every
     /// event raised.
