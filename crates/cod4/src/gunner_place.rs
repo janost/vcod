@@ -779,7 +779,7 @@ mod tests {
                 _ => {}
             }
         }
-        GunSkel::new(bones.into_iter()).unwrap()
+        GunSkel::new(bones).unwrap()
     }
 
     fn tag_words(o: Vec3, axis: [[f32; 3]; 3]) -> String {
