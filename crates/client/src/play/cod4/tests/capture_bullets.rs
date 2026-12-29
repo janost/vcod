@@ -434,7 +434,7 @@ fn own_shots_strike_mark_and_trace() {
         fx.step(1.0 / 60.0, now, None);
         fx.spawn_chained(&fs, now);
         for m in fx.take_marks(now) {
-            placed += usize::from(crate::marks::place(&marks_world, &m, 0).is_some());
+            placed += usize::from(!crate::marks::place(&marks_world, &m, 0).is_empty());
             assert_eq!(m.life_ms, None, "{}: no end", m.shader);
             marks.push(m.shader);
         }
