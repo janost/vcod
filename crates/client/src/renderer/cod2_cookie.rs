@@ -1,8 +1,7 @@
 //! CoD2's shadow cookies (docs/research/cod2-materials.md 9.8). vcod keeps the
 //! 24 cookies as tiles of one atlas and folds them into one receiver draw per
 //! world surface, in a pass ahead of the main one, over the world's depth
-//! prepass when it runs. The lit world and models multiply their sun by the
-//! result.
+//! prepass when it runs. The lit world multiplies its sun by the result.
 
 use crate::renderer::tables::EntRecord;
 use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
