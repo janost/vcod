@@ -555,15 +555,15 @@ mod tests {
             }
             textures.extend(q.into_iter().map(|q| q.texture));
         });
-        // `^8` and `^9`'s colours off the configstring mirror (cod4-hud.md 3).
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_MyTeam").as_deref(),
-            Some("0.6 0.8 0.6 0")
-        );
-        assert_eq!(
-            hud.server_dvar(&s, "g_TeamColor_EnemyTeam").as_deref(),
-            Some("1 0.45098 0.501961 0")
-        );
+        // `^8` is our own team's colour, `^9` the other's (0x45c740).
+        let codes = font::coloured("^8a^9b", [1.0; 4]);
+        let codes: Vec<_> = codes.map(|(_, c)| [c[0], c[1], c[2]]).collect();
+        let mut teams = ["g_TeamColor_Axis", "g_TeamColor_Allies"].map(|n| hud.team_rgb(&s, n));
+        assert_ne!(teams[0], teams[1]);
+        if s.own_team() == 2 {
+            teams.reverse();
+        }
+        assert_eq!(codes, teams);
         let c = &hud.counts;
         // The killcam replays the obituary; only the live one prints
         // (`ps.deltaTime`, cod4-hud.md 3).

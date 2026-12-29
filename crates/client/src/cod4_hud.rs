@@ -414,11 +414,14 @@ impl Cod4Hud {
         };
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let dvar = |n: &str| self.server_dvar(s, n);
-        // `^8` the drawn player's team, `^9` the other (cod4-hud.md 3).
-        font::set_team_colours(true, &|n: &str| match n {
-            "g_TeamColor_Allies" => dvar("g_TeamColor_MyTeam"),
-            "g_TeamColor_Axis" => dvar("g_TeamColor_EnemyTeam"),
-            _ => None,
+        // `^8` our own team's colour, `^9` the other's (0x45c740, cod4-hud.md 3).
+        let axis = s.own_team() == 1;
+        font::set_team_colours(true, &|n: &str| {
+            dvar(match n {
+                "g_TeamColor_Allies" if axis => "g_TeamColor_Axis",
+                "g_TeamColor_Axis" if axis => "g_TeamColor_Allies",
+                n => n,
+            })
         });
         let pm_type = snap.ps.word(vcod_cod4::ps_word!("pm_type"));
         // `CG_Draw2D`'s intermission arm (`DrawIntermission`):
