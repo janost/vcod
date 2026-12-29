@@ -52,6 +52,42 @@ fn delete_notifies_death() {
     assert_eq!(rt.level_field("held"), Value::Undefined);
 }
 
+/// `client-probes/probe_removed_entity` on `cod4_lnxded` (cod4-gsc.md 11.1).
+#[test]
+fn a_removed_entity_reads_and_runs_on_as_on_retail() {
+    let dir = "../gsc/tests/fixtures/semantics/client-probes";
+    let read = |f: &str| std::fs::read_to_string(format!("{dir}/{f}")).unwrap();
+    let captures = read("removed-captures.txt");
+    let retail = captures.lines().skip_while(|l| *l != "## CoD4").skip(1);
+    let retail: Vec<_> = retail.collect();
+    let src = read("probe_removed_entity.gsc").replace(
+        "maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks();",
+        "level thread Callback_StartGameType();",
+    ) + "CodeCallback_PlayerConnect() { [[level.callbackPlayerConnect]](); }\n\
+         CodeCallback_PlayerDisconnect() { [[level.callbackPlayerDisconnect]](); }\n";
+    let mut rt = ScriptRuntime::for_test_as(&crate::game::profile::COD4, CALLBACK_SETUP, &src);
+    rt.vm.set_recover_errors(true);
+    for frame in 1..200 {
+        rt.run_frame(frame * 50);
+        rt.clear_removed();
+        let last = rt.script_log().last().cloned().unwrap_or_default();
+        match last.trim() {
+            "bot wanted" => rt.reconnect_client(0, "bot".into()),
+            "kick" => rt.push_client_event(ClientEvent::Disconnect(0)),
+            _ => {}
+        }
+    }
+    let ours: Vec<_> = (rt.script_log().iter())
+        .filter(|l| l.starts_with("PROBE "))
+        .map(|l| l.trim_end())
+        .collect();
+    assert_eq!(ours, retail);
+    // Retail raises on the writes and the method call of `errors`, on no read before it.
+    let raised = rt.aborts();
+    assert!(raised.len() >= 4, "{raised:?}");
+    assert!(raised.iter().all(|a| a.contains("::errors:")), "{raised:?}");
+}
+
 /// The slot is the connection's until the drop.
 #[test]
 fn a_deleted_client_keeps_his_entity() {

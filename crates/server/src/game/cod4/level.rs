@@ -1159,11 +1159,6 @@ impl Cod4Level {
         self.apply_set_origins();
         self.apply_link_ops();
         self.per_frame_notifies();
-        let c4 = self.rt.host.cod4_mut();
-        let gone = [&mut c4.free_next, &mut c4.taken].map(std::mem::take);
-        for id in gone.concat() {
-            self.rt.host.free_entity(id);
-        }
         self.sync_defs();
         _p = crate::tick_profile::phase("frame/entities");
         crate::tick_trace::step!("G_RunFrame entities");
@@ -1182,6 +1177,7 @@ impl Cod4Level {
         // `G_RunFrame`'s last thread pass (0x80b6749): the per-frame notifies' waiters run this
         // frame (cod4-combat.md 10.2.3.1).
         self.rt.run_woken_threads();
+        self.rt.clear_removed();
         self.sync_rules();
         // What the next frame's script traces cut.
         _p = crate::tick_profile::phase("frame/trace bodies");
