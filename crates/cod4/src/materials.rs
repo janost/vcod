@@ -6,39 +6,23 @@
 
 use crate::image::iwi_path;
 use crate::map::{Map, MapMaterial, MapTexture, SamplerState, sampler_hash};
-use crate::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor, GfxState};
+use crate::state::GfxState;
 use crate::techset::{Blend, Family};
 use vcod_common::material::{
-    AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cod4Light, Cod4Lit, CookieRole, Cull,
-    DepthFunc, Falloff, FalloffKind, ImageRef, Material, MaterialLib, PhongLit, PolygonOffset,
-    RgbGen, SORT_DECAL, SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique,
-    TexEnv, TexSemantic, TextureBinding,
+    AlphaGen, BlendFactor, Bundle, Clamp, Cod4Light, Cod4Lit, CookieRole, Cull, DepthFunc, Falloff,
+    FalloffKind, ImageRef, Material, MaterialLib, PhongLit, PolygonOffset, RgbGen, SORT_DECAL,
+    SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic,
+    TextureBinding,
 };
-
-fn factor(f: Factor) -> BlendFactor {
-    match f {
-        Factor::Zero => BlendFactor::Zero,
-        Factor::One => BlendFactor::One,
-        Factor::SrcColor => BlendFactor::SrcColor,
-        Factor::InvSrcColor => BlendFactor::OneMinusSrcColor,
-        Factor::SrcAlpha => BlendFactor::SrcAlpha,
-        Factor::InvSrcAlpha => BlendFactor::OneMinusSrcAlpha,
-        Factor::DestAlpha => BlendFactor::DstAlpha,
-        Factor::InvDestAlpha => BlendFactor::OneMinusDstAlpha,
-        Factor::DestColor => BlendFactor::DstColor,
-        Factor::InvDestColor => BlendFactor::OneMinusDstColor,
-    }
-}
 
 /// `None` for (One, Zero). Where the pixel shader premultiplies its colour by its alpha
 /// (`TechClass::premultiplied`) a source factor of One draws as SrcAlpha, as vcod's stage does not
 /// premultiply (cod4-world.md 8.1). The paths that write [`Cod4Lit::glass`] premultiplied set One.
 fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFactor)> {
-    let (s, d, _) = st.blend?;
-    match (s, d) {
-        (Factor::One, Factor::Zero) => None,
-        (Factor::One, d) if premultiplied => Some((BlendFactor::SrcAlpha, factor(d))),
-        (s, d) => Some((factor(s), factor(d))),
+    match st.blend? {
+        (BlendFactor::One, BlendFactor::Zero) => None,
+        (BlendFactor::One, d) if premultiplied => Some((BlendFactor::SrcAlpha, d)),
+        pair => Some(pair),
     }
 }
 
@@ -119,7 +103,7 @@ pub fn compile(m: &MapMaterial) -> Material {
         floatz: m
             .order
             .draws_floatz()
-            .then(|| m.draw_state.is_some_and(|d| d.alpha_test.is_some())),
+            .then(|| m.draw_state.is_some_and(|d| d.alpha_func.is_some())),
         cookie: CookieRole {
             sun_caster: m.caster_state.is_some(),
             ..CookieRole::default()
@@ -163,28 +147,17 @@ pub fn compile(m: &MapMaterial) -> Material {
     let multiply = class.is_some_and(|c| c.blend == Blend::Multiply);
     let stage = Stage {
         bundles,
-        blend: blend.clone(),
-        depth_write: Some(st.depth_write && st.depth_test != DepthTest::Disabled),
-        alpha_func: st.alpha_test.map(|a| match a {
-            AlphaTest::Gt0 => AlphaFunc::Gt0,
-            AlphaTest::Lt128 => AlphaFunc::Lt128,
-            AlphaTest::Ge128 => AlphaFunc::Ge128,
-        }),
-        depth_func: match st.depth_test {
-            DepthTest::Equal => DepthFunc::Equal,
-            DepthTest::Always | DepthTest::Disabled => DepthFunc::Always,
-            DepthTest::Less | DepthTest::LessEqual => DepthFunc::LessEqual,
-        },
+        blend,
+        depth_write: Some(st.depth_write && st.depth_func.is_some()),
+        alpha_func: st.alpha_func,
+        depth_func: st.depth_func.unwrap_or(DepthFunc::Always),
         rgb_gen: RgbGen::ExactVertex,
         alpha_gen: AlphaGen::Vertex,
     };
     out.technique = Technique::Stages;
     out.sort = sort_of(m.sort_key, blend.is_some());
-    out.cull = match st.cull {
-        GfxCull::Back => Cull::Back,
-        GfxCull::None | GfxCull::Front => Cull::None,
-    };
-    out.entity_cull = st.cull == GfxCull::Back;
+    out.cull = if st.two_sided { Cull::None } else { Cull::Back };
+    out.entity_cull = !st.two_sided;
     out.depth_bias = match st.polygon_offset {
         0 => None,
         1 => Some(PolygonOffset::Single),
@@ -250,7 +223,7 @@ pub fn compile(m: &MapMaterial) -> Material {
             specular: specular && (water || has("specularMap")),
             // `(detail + colour - 0.5) * vertex`, as CoD2's `_dtl`
             detail: detail && has("detailMap"),
-            alpha: water || st.alpha_test.is_some() || blend.is_some(),
+            alpha: water || st.alpha_func.is_some() || blend.is_some(),
             detail_scale: constant(m, "detailScale").map_or([1.0, 1.0], |c| [c[0], c[1]]),
             cod4: Some(Cod4Lit {
                 normal_map: normal && has("normalMap"),
@@ -319,7 +292,7 @@ mod tests {
     use super::*;
     use crate::map::MapTexture;
     use crate::techset::classify;
-    use vcod_common::material::TexFilter;
+    use vcod_common::material::{AlphaFunc, TexFilter};
 
     fn material(techset: &str, bits: [u32; 2]) -> MapMaterial {
         let mut entries = vec![255u8; 34];

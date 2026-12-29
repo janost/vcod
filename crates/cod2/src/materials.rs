@@ -770,9 +770,9 @@ fn stage_for(st: &PassState, color: (ImageRef, Option<&TextureDef>), lightmap: b
     }
     Stage {
         bundles,
-        blend: st.blend.clone(),
+        blend: st.blend,
         depth_write: Some(st.depth_write),
-        alpha_func: st.alpha_func.clone(),
+        alpha_func: st.alpha_func,
         depth_func: st.depth_func,
         rgb_gen: RgbGen::Identity,
         alpha_gen: AlphaGen::Identity,
