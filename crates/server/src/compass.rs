@@ -1,7 +1,7 @@
-//! `G_GetNonPVSFriendlyInfo` (game.mp.i386.so 0x42c30): the one teammate a
-//! client's snapshot lacks, packed into `ps.iCompassFriendInfo` for the
-//! compass (docs/research/cod11-hud-protocol.md, section 9, "Compass
-//! friendlies").
+//! `G_GetNonPVSFriendlyInfo` (game.mp.i386.so 0x42c30, CoD2 Mac 0x192a7e): the
+//! one teammate a client's snapshot lacks, packed into `ps.iCompassFriendInfo`
+//! for the compass (docs/research/cod11-hud-protocol.md, section 9, "Compass
+//! friendlies"; cod2-hud.md 6.1).
 
 /// `client + 0x2264` after an answer of 0: the next scan starts at slot 0.
 pub const NO_FRIEND: u32 = 0x3ff;
@@ -94,6 +94,9 @@ mod tests {
                 Candidate { at: zero, yaw: 0.0 },
                 0x00b5ffc0,
             ),
+            // CoD2 on mp_carentan (cod2-hud.md 6.1).
+            ([764.992, 3487.076], 1, one(1000.0, 1216.0, 0.0), 0x00004641),
+            ([-632.0, 1712.0], 1, one(1004.0, 1200.0, 0.0), 0x00587fc1),
         ];
         for (eye, client, c, want) in cases {
             assert_eq!(pack(client, eye, c) as u32, want, "{eye:?} {c:?}");

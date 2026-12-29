@@ -151,6 +151,7 @@ impl Cod2Session {
             csv.frame(map, td, real);
         }
         let until = d.clock.tick(real).expect("seeded");
+        self.input.keys.time = until;
         while self
             .client
             .parser

@@ -65,6 +65,19 @@ impl Fight {
         self.level.rt.client_field(slot, name).unwrap_or_default()
     }
 
+    /// Both clients on `team`, the script none the wiser.
+    pub(super) fn join_side(&mut self, team: &str) {
+        for slot in 0..2 {
+            let id = self.level.rt.client_entity(slot).unwrap();
+            self.level.rt.with_host(|h, cx| {
+                use vcod_gsc::Host;
+                let v = vcod_gsc::Value::String(cx.intern_exact(team));
+                let atom = cx.intern_folded("sessionteam");
+                h.set_field(cx, id, atom, v).unwrap();
+            });
+        }
+    }
+
     /// Both clients set down at two spawn spots that see each other once
     /// they stand on the floor, the shooter (0) looking at the victim's
     /// chest.
