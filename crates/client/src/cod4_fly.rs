@@ -8,6 +8,7 @@ use vcod_cod4::assets::Assets;
 use vcod_cod4::assets::model::XModel;
 use vcod_cod4::hud::HudAssets;
 use vcod_cod4::install::Install;
+use vcod_cod4::install::startup_zones;
 use vcod_cod4::map::{Map, stub_name};
 use vcod_cod4::mapworld::{LightmapImages, to_mapworld};
 use vcod_cod4::source::Cod4Source;
@@ -241,7 +242,7 @@ fn walk_stock_in(cache: &ZoneCache, home: &Home) -> Result<StockZones> {
             vcod_common::game_dir::INSTALL_HINT
         )
     })?;
-    let names: Vec<&str> = std::iter::once("common_mp").chain(SOUND_ZONES).collect();
+    let names: Vec<&str> = std::iter::once("common_mp").chain(sound_zones()).collect();
     let mut walked = vcod_common::laps::par_map(&names, |name| {
         let path = install.zone("english", name);
         let walk = || walk_file(&path, Keep::All);
@@ -622,11 +623,11 @@ fn stock_hud(zones: &LevelZones) -> HudAssets {
         return hud.clone();
     }
     let by_name: HashMap<&str, &Arc<Assets>> = std::iter::once("common_mp")
-        .chain(SOUND_ZONES)
+        .chain(sound_zones())
         .zip(stock.iter().copied())
         .collect();
     let mut out = HudAssets::default();
-    for name in vcod_cod4::hud::HUD_ZONES {
+    for name in vcod_cod4::hud::hud_zones() {
         match by_name.get(name) {
             Some(a) => out.add(a),
             None => log::warn!("cod4 hud: {name} was not walked"),
@@ -819,11 +820,9 @@ impl FlyAv {
 }
 
 /// What a 1.7 client loads ahead of an MP map that carries sound (cod4-handshake.md 1).
-const SOUND_ZONES: [&str; 3] = [
-    "code_post_gfx_mp",
-    "localized_code_post_gfx_mp",
-    "localized_common_mp",
-];
+fn sound_zones() -> impl Iterator<Item = &'static str> {
+    startup_zones(&["ui_mp", "common_mp"])
+}
 
 /// `cod2_tracer::COD4`'s material.
 const TRACER_MATERIAL: &str = crate::fx::cod2_tracer::COD4.material;

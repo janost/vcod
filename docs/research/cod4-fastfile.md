@@ -538,7 +538,7 @@ vcod refuses a zone past these bounds before it allocates anything: a
 
 ## 13. Mods and usermaps: where a zone loads from, and which asset wins
 
-`vcod_cod4::install::Install::zone_file` and `startup_zones`,
+`vcod_cod4::install::Install::zone_file` and `STARTUP_ZONES`,
 `vcod_cod4::source::Cod4Source::add_zone_flagged`; the census is
 `crates/cod4/tests/mod_census.rs` over the install's stock example mod
 `Mods/ModWarfare`. Addresses in this section are `iw3mp.exe` 1.7's.
