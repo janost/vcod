@@ -229,7 +229,7 @@ fn cod4_rgb(f: f32) -> vec3<f32> {
 
 // CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
 // from the eye to the surface. A set carries its spot or omni light at light 4; the stage's tcGen
-// vector slots carry envMapParms (0), the normal map, ambient and `sm` switches (1).
+// vector slots carry envMapParms (0), the normal map, ambient, `sm` and glass switches (1).
 fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, to_surface: vec3<f32>, flags: u32, eye: vec3<f32>) -> vec4<f32> {
     let cl = flags & F_CLAMP;
     let v = normalize(to_surface);
@@ -283,22 +283,31 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
         n_dot_l = abs(dot(l_dir, n));
     }
     let light = 2.0 * ml.rgb + l_col * n_dot_l;
+    // a `b0` set with a specular map: its output is premultiplied (cod4-world.md 8.1)
+    let glass = stage_skip(1u).w > 0.5;
     var spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
-        let env = stage_skip(0u);
-        let sm = map_spec(uv, cl);
+        var env = stage_skip(0u);
+        var sm = map_spec(uv, cl);
+        if (glass) {
+            // the vertex alpha, off where the map is black
+            let on = clamp(dot(sm.rgb, vec3<f32>(10.0)), 0.0, 1.0) * vcol.a;
+            sm = vec4<f32>(sm.rgb * vcol.a, sm.a * on);
+            env *= on;
+        }
         let vn = dot(v, n);
         let r = v - 2.0 * vn * n;
         let power = exp2(sm.a * 9.3775177) + 7.0;
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
         let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
         let layer = i32(ls.lights[0].diffuse.y);
-        let probe = textureSampleLevel(ent_probes, s_tex_clamp, r, layer, max(6.0 - 8.0 * sm.a, 0.0));
+        let probe = reflection_probe(r, layer, max(6.0 - 8.0 * sm.a, 0.0));
         spec = (l_col * glint * env.w + probe.rgb * probe.a) * sm.rgb * fresnel;
     }
     var a = 1.0;
     if ((flags & F_COD2_ALPHA) != 0u) {
         a = diffuse.a;
     }
-    return vec4<f32>((diffuse.rgb * light + spec) * ls.lights[0].pos.w, a);
+    let lit = diffuse.rgb * select(1.0, a, glass) * light + spec;
+    return vec4<f32>(lit * ls.lights[0].pos.w, a);
 }

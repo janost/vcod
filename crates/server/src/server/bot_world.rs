@@ -40,10 +40,13 @@ fn mid((lo, hi): script::Bounds) -> [f32; 3] {
     std::array::from_fn(|i| (lo[i] + hi[i]) * 0.5)
 }
 
+/// What [`pickup_reach`] answered at each middle, and the brushes it traced against.
+pub(super) type PickupReaches = (lob_memo::WorldKey, Vec<([f32; 3], (bool, u16))>);
+
 /// Whether a retrieval pickup whose trigger's middle is `c` is buried (`ReObjView::buried`), and
 /// the sides from which a standing eye sees it (`ReObjView::sides`): the box fits on the floor
 /// there, one not under a sheet of ground, and the use pick's trace reaches it.
-fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (bool, u16) {
+pub(super) fn pickup_reach(w: &vcod_common::collision::CollisionWorld, c: [f32; 3]) -> (bool, u16) {
     use vcod_common::collision::{CONTENTS_GLASS, CONTENTS_SOLID};
     use vcod_common::pmove::{HALF_WIDTH, HEIGHT_STAND, VIEW_STAND};
     let mask = CONTENTS_SOLID | CONTENTS_GLASS;
@@ -989,6 +992,10 @@ impl Server {
         // an objective lies away from its start.
         const RE_TIMEOUT_S: f32 = 60.0;
         let now = self.core.sv_time_ms;
+        let world = self.game.world.clone();
+        let collision = world.as_ref().map(|w| &w.collision);
+        let last = (self.game.module.bot_re_reach.take())
+            .filter(|(key, _)| collision.is_some_and(|w| key.holds(w, &[])));
         let mut drops = std::mem::take(&mut self.game.module.bot_re_drops);
         drops.retain(|(start, _)| {
             o.objectives
@@ -1002,6 +1009,7 @@ impl Server {
                 drops.push((start, now));
             }
         }
+        let mut asked = Vec::new();
         let objectives = o
             .objectives
             .iter()
@@ -1028,8 +1036,13 @@ impl Server {
                     let sim = self.core.clients.get(slot)?.as_ref()?.sim.as_ref()?;
                     Some(sim.ps.origin.into())
                 });
-                let (buried, sides) = match (r.pickup.map(mid), self.game.world.as_ref()) {
-                    (Some(c), Some(w)) => pickup_reach(&w.collision, c),
+                let (buried, sides) = match (r.pickup.map(mid), collision) {
+                    (Some(c), Some(w)) => {
+                        let kept = last.as_ref().and_then(|(_, k)| k.iter().find(|k| k.0 == c));
+                        let r = kept.map_or_else(|| pickup_reach(w, c), |k| k.1);
+                        asked.push((c, r));
+                        r
+                    }
                     _ => (false, 0),
                 };
                 let view = crate::bots::ReObjView {
@@ -1048,6 +1061,10 @@ impl Server {
             })
             .collect();
         self.game.module.bot_re_drops = drops;
+        self.game.module.bot_re_reach = collision.map(|w| {
+            let key = last.map_or_else(|| lob_memo::WorldKey::of(w, &[]), |(key, _)| key);
+            (key, asked)
+        });
         Some((team(&o.attackers), team(&o.defenders), objectives))
     }
 

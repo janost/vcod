@@ -419,7 +419,7 @@ pub(crate) fn stage_params(
                 f32::from(u8::from(c.normal_map)),
                 f32::from(u8::from(ambient)),
                 f32::from(u8::from(c.sun_shadow)),
-                0.0,
+                f32::from(u8::from(c.glass)),
             ];
         }
     }

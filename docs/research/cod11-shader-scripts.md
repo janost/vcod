@@ -2119,6 +2119,16 @@ All CoDMP.exe 1.1. The sky stage iterator is 0x4e84d0 (8.4.1).
   colour. The fog colour is the clear only under `r_fastsky`
   (cod11-gamma.md 5).
 
+`r_fastsky` is a server's tool too: BraXi's zombies (1.5) sends its clients
+`v r_fastSky "1"` for a black night sky. VERIFIED (a demo of it held in the
+retail client: the sky is the fog's black, and with the cvar 0 the same place
+shows the sky). 1.5 registers it archived (0x5a7da8, flags 1), UO as a cheat
+(0x592144, flags 0x200). VERIFIED (decompile). CoD2 and CoD4 have no such
+name. VERIFIED (the executables' strings). vcod registers it on none:
+a server's value ends with the connection, where retail 1.1 and 1.5 keep it in
+the player's config and show no sky on the next server either. INFERRED (the
+archive flag).
+
 vcod (`Renderer::draw_sky`) draws the whole farbox and dome every frame on
 purpose, not the cells. Retail's cells leave stale pixels (hall of mirrors)
 wherever neither world nor sky draws, a glitch not worth reproducing. Inside

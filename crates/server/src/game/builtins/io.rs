@@ -40,7 +40,7 @@ fn log_print(host: &mut GameHost, cx: &mut Cx, _: Recv, args: &[Value]) -> Ret {
 /// "<message>"`, to the receiver alone when there is one. The log line is vcod's: the probe reads
 /// it.
 pub fn iprint_line(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> Ret {
-    let text = super::message::construct(host, cx, args);
+    let text = super::message::construct(host, cx, args)?;
     log::info!("script: iprintln {text}");
     let is_player = |a: &&Value| match a {
         Value::Entity(id) => host.ents.get(*id).is_some_and(|e| e.client.is_some()),
@@ -78,7 +78,7 @@ fn cod2_print_word(players: usize) -> &'static str {
 /// `announcement(message [, args...])` (0x5f0f0) and `clientAnnouncement(player, message [,
 /// args...])` (0x5f134): the reliable command `c "<message>" 2` (cod11-gametypes-re-bel.md 3).
 fn announcement(host: &mut GameHost, cx: &mut Cx, to: Recv, args: &[Value]) -> Ret {
-    let text = super::message::construct(host, cx, args);
+    let text = super::message::construct(host, cx, args)?;
     log::info!("script: announcement {text}");
     let cmd = format!("c \"{}\" 2", text.replace('"', "'"));
     match to {

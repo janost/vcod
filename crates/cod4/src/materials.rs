@@ -4,7 +4,7 @@
 //! a model set (`mc_l_*`, `mc_ambient_t0c0`) off the model lighting volume.
 //! `docs/research/cod4-world.md` 3.2 and 9.
 
-use crate::map::{Map, MapMaterial, sampler_hash};
+use crate::map::{Map, MapMaterial, MapTexture, SamplerState, sampler_hash};
 use crate::state::{AlphaTest, Cull as GfxCull, DepthTest, Factor, GfxState};
 use crate::techset::{Blend, Family};
 use vcod_common::material::{
@@ -36,7 +36,7 @@ fn factor(f: Factor) -> BlendFactor {
 
 /// `None` for (One, Zero). Where the pixel shader premultiplies its colour by its alpha
 /// (`TechClass::premultiplied`) a source factor of One draws as SrcAlpha, as vcod's stage does not
-/// premultiply (cod4-world.md 8.1).
+/// premultiply (cod4-world.md 8.1). The paths that write [`Cod4Lit::glass`] premultiplied set One.
 fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFactor)> {
     let (s, d, _) = st.blend?;
     match (s, d) {
@@ -46,22 +46,22 @@ fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFac
     }
 }
 
-/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the
-/// CoD2 port's: unblended opaque, blended keys under the decals' sort.
+/// The sort a CoD1 sort value keeps CoD4's `sortKey` order with, as the CoD2 port's:
+/// the unblended base (keys 3 and 4) opaque, keys up to 16 under the decals' sort.
 fn sort_of(sort_key: u8, blended: bool) -> f32 {
     let k = f32::from(sort_key);
     match (blended, sort_key) {
-        (false, _) => SORT_OPAQUE,
-        (true, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
-        (true, _) => 15.0 + (k - 17.0) * 0.1,
+        (false, 0..=4) => SORT_OPAQUE,
+        (_, 0..=16) => SORT_DECAL - (16.0 - k) * 0.01,
+        _ => 15.0 + (k - 17.0) * 0.1,
     }
 }
 
-fn bundle(image: ImageRef) -> Bundle {
+fn bundle(image: ImageRef, clamp: Clamp) -> Bundle {
     Bundle {
         image,
         anim: None,
-        clamp: Clamp::NONE,
+        clamp,
         tcmods: Vec::new(),
         tc_gen: TcGen::Base,
         env: TexEnv::Modulate,
@@ -78,12 +78,17 @@ fn semantic(sampler: Option<&str>) -> Option<TexSemantic> {
     })
 }
 
-/// The image a stage draws: `colorMap`, else the material's first image.
-pub fn color_image(m: &MapMaterial) -> ImageRef {
+/// The texture a stage draws: `colorMap`, else the material's first with an image.
+fn color_texture(m: &MapMaterial) -> Option<&MapTexture> {
     m.textures
         .iter()
         .find(|t| t.sampler == Some("colorMap") && t.image.is_some())
         .or_else(|| m.textures.iter().find(|t| t.image.is_some()))
+}
+
+/// [`color_texture`]'s image.
+pub fn color_image(m: &MapMaterial) -> ImageRef {
+    color_texture(m)
         .and_then(|t| t.image.as_deref())
         .map_or(ImageRef::White, |n| ImageRef::Path(image_path(n)))
 }
@@ -112,6 +117,7 @@ pub fn compile(m: &MapMaterial) -> Material {
                 Some(TextureBinding {
                     semantic: semantic(t.sampler)?,
                     image: ImageRef::Path(image_path(t.image.as_deref()?)),
+                    filter: t.state.filter(),
                 })
             })
             .collect(),
@@ -147,13 +153,18 @@ pub fn compile(m: &MapMaterial) -> Material {
     let lit_world = family == Family::Lit && class.is_some_and(|c| c.world);
     let reflex = family == Family::ReflexSight;
     let premultiplied = class.is_some_and(|c| c.premultiplied);
+    let glass =
+        class.is_some_and(|c| c.family == Family::Lit && c.blend == Blend::Blend && c.spec_map);
     let blend = blend_of(&st, premultiplied);
-    let mut bundles = vec![bundle(color_image(m))];
+    let state = color_texture(m).map_or(SamplerState::default(), |t| t.state);
+    out.nomipmaps = state.no_mips();
+    let mut bundles = vec![bundle(color_image(m), state.clamp())];
     if lit_world {
-        bundles.push(bundle(ImageRef::Lightmap));
+        bundles.push(bundle(ImageRef::Lightmap, Clamp::NONE));
         out.textures.push(TextureBinding {
             semantic: TexSemantic::Lightmap,
             image: ImageRef::Lightmap,
+            filter: Default::default(),
         });
     }
     let multiply = class.is_some_and(|c| c.blend == Blend::Multiply);
@@ -261,6 +272,7 @@ pub fn compile(m: &MapMaterial) -> Material {
                 water_color: constant(m, "waterColor").unwrap_or([0.0; 4]),
                 flag: class.is_some_and(|c| c.flag),
                 sun_shadow: class.is_some_and(|c| c.sun_shadow),
+                glass,
             }),
         });
     }
@@ -341,6 +353,7 @@ mod tests {
     use super::*;
     use crate::map::MapTexture;
     use crate::techset::classify;
+    use vcod_common::material::TexFilter;
 
     fn material(techset: &str, bits: [u32; 2]) -> MapMaterial {
         let mut entries = vec![255u8; 34];
@@ -354,6 +367,7 @@ mod tests {
                 semantic: 2,
                 name_hash: 0,
                 sampler: Some("colorMap"),
+                state: Default::default(),
                 image: Some("test_col".into()),
             }],
             state_bits: vec![bits],
@@ -389,6 +403,26 @@ mod tests {
         let t = compile(&material("wc_l_sm_t0c0", [0x1812_B012, 0xD]));
         assert_eq!(t.stages[0].alpha_func, Some(AlphaFunc::Ge128));
         assert!(t.phong.unwrap().alpha);
+        // a stage draws both sets unpremultiplied, an impact mark's too; one is glass to a lit path
+        let blend = |set| compile(&material(set, [0x1928_9162, 0xC]));
+        let (pane, plain) = (blend("mc_l_sm_b0c0s0"), blend("mc_l_sm_b0c0"));
+        let glass = |m: &Material| m.phong.unwrap().cod4.unwrap().glass;
+        assert!(glass(&pane) && !glass(&plain));
+        for m in [pane, plain, blend("wc_l_sm_b0c0s0")] {
+            assert_eq!(
+                m.stages[0].blend,
+                Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha))
+            );
+        }
+        // a 2x trilinear texture clamped on v, then a linear one without mipmaps
+        let mut own = material("wc_l_sm_r0c0n0s0", [0x1812_8812, 0xD]);
+        own.textures[0].state = SamplerState(0x53);
+        let c = compile(&own);
+        assert_eq!(c.filter(TexSemantic::Color), TexFilter::Aniso2Trilinear);
+        let clamp = c.stages[0].bundles[0].clamp;
+        assert_eq!((clamp.s, clamp.t, c.nomipmaps), (false, true, false));
+        own.textures[0].state = SamplerState(0x02);
+        assert!(compile(&own).nomipmaps);
     }
 
     #[test]
@@ -400,6 +434,14 @@ mod tests {
         );
         assert!(m.vertex_multiply && m.phong.is_none());
         assert_eq!(m.stages[0].depth_write, Some(false));
+        // alpha tested paper (key 14) lies over blended dirt (key 12), both over the base
+        let keyed = |key, bits| {
+            let mut m = material("wc_l_sm_t0c0", [bits, 0xD]);
+            m.sort_key = key;
+            compile(&m).sort
+        };
+        let (paper, dirt) = (keyed(14, 0x1812_B012), keyed(12, 0x1812_8965));
+        assert!(keyed(4, 0x1812_8812) < dirt && dirt < paper);
         let t = compile(&material("wc_tools", [0x1812_8812, 0xD]));
         assert!(t.surface.nodraw && t.stages.is_empty());
         let s = compile(&material("wc_sky", [0x1812_8812, 0xC]));

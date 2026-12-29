@@ -635,9 +635,12 @@ row gives. vcod registers them on a CoD4 install
   disassembly). Automatic, Bilinear and Trilinear set `Unchanged`,
   `Force Bilinear` and `Force Trilinear`. VERIFIED (the menu's strings).
   The sampler state reads it every frame (`R_SetSampler`).
-  INFERRED. vcod forces
-  `GL_LINEAR_MIPMAP_NEAREST` or `GL_LINEAR_MIPMAP_LINEAR` over
-  `r_textureMode`.
+  INFERRED. vcod: Bilinear and Trilinear make
+  every texture `GL_LINEAR_MIPMAP_NEAREST` or `GL_LINEAR_MIPMAP_LINEAR`,
+  Bilinear without anisotropy. Automatic takes each texture's own filter
+  (cod4-world.md 9.11), unless `r_textureMode`, which 1.7 does not have,
+  is off its default: then that mode, with the textures' anisotropy in
+  `GL_LINEAR_MIPMAP_LINEAR`.
 - Show Blood, `cg_blood` (0x43d984, default 1, flags 1). VERIFIED (the
   disassembly). Off, a bullet's flesh hit plays
   `impacts/flesh_hit_noblood` (cod4-effects.md 6).
@@ -745,10 +748,10 @@ row gives. vcod registers them on a CoD4 install
   limit, below 2 is 1, caps `r_texFilterAnisoMin` at that, and a linear
   mipped sampler takes the anisotropic filter when the result is not 1;
   a material's 2x and 4x samplers take the larger of it and 2 or 4
-  under the maximum. VERIFIED (the disassembly). vcod's samplers take the
-  minimum as their anisotropy each frame (`TextureFilter::cod4_aniso`),
-  on trilinear sampling only, the one wgpu allows it with: under
-  Texture Filtering's Bilinear the row has no effect.
+  under the maximum. VERIFIED (the disassembly). vcod does the same
+  (`Filters::cod4`, cod4-world.md 9.11), on trilinear sampling only, the
+  one wgpu allows it with: under Texture Filtering's Bilinear the row has no
+  effect.
 - Number of Corpses (`ai_corpsecount`: Tiny 3 to Insane 64) is single
   player's: its row is `visible when !dvarBool(ui_multiplayer)`, and
   iw3mp.exe holds neither an `ai_corpseCount` nor a `cg_corpseCount`

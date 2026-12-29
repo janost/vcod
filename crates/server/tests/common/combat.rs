@@ -367,7 +367,7 @@ pub struct Sample {
     pub ms: i64,
     pub server_time: i32,
     pub ps: vcod_common::net::msg::PlayerState,
-    pub entities: std::collections::BTreeMap<u32, vcod_common::net::msg::EntityState>,
+    pub entities: vcod_common::net::snapshot::EntityMap<vcod_common::net::msg::EntityState>,
     /// How many blasts the server left for the radius damage pass on the
     /// tick this snapshot came from.
     pub explosions: usize,

@@ -6,6 +6,7 @@ use crate::entity_material::wgpu_blend_factor;
 use crate::renderer::gpu_util;
 use std::collections::BTreeSet;
 use vcod_common::game::Game;
+use vcod_common::material::TexFilter;
 
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
@@ -179,7 +180,7 @@ impl HudPass {
 /// for the image's address mode and is rebuilt when the mode changes.
 pub(super) struct HudTexture {
     pub(super) view: wgpu::TextureView,
-    pub(super) clamp: bool,
+    pub(super) clamp: Clamp,
     pub(super) bg: wgpu::BindGroup,
     /// Retail's default shader, which draws whatever the quad's colour.
     pub(super) default: bool,
@@ -481,7 +482,7 @@ impl HudUpload<'_> {
         let key: Arc<str> = format!("{}\n{i}\n{image}", sh.name).into();
         if !pass.textures.contains_key(&*key) {
             let how = HudImage {
-                clamp: b0.clamp.any(),
+                clamp: b0.clamp,
                 ..hud_image(&sh.name, Some(sh), &pass.mip_names)
             };
             let tex = self.load(pass, fs, (image, None), &HashMap::new(), how);
@@ -747,7 +748,7 @@ pub(super) fn default_shader_fallback(name: &str) -> Option<&str> {
 pub(super) struct HudImage {
     pub(super) mip: bool,
     pub(super) picmip: bool,
-    pub(super) clamp: bool,
+    pub(super) clamp: Clamp,
 }
 
 /// A scripted stage takes its flags from its keywords. An implicit shader takes
@@ -764,7 +765,7 @@ pub(super) fn hud_image(
             .iter()
             .flat_map(|st| st.bundles.first())
             .next()
-            .is_some_and(|b| b.clamp.any());
+            .map_or(Clamp::NONE, |b| b.clamp);
         return HudImage {
             mip: !sh.nomipmaps,
             picmip: !sh.nopicmip,
@@ -775,7 +776,7 @@ pub(super) fn hud_image(
     HudImage {
         mip,
         picmip: mip,
-        clamp: !mip,
+        clamp: if mip { Clamp::NONE } else { Clamp::BOTH },
     }
 }
 
@@ -813,20 +814,15 @@ pub(super) fn hud_bind_group(
     layout: &wgpu::BindGroupLayout,
     tex: &TexSamplers,
     view: &wgpu::TextureView,
-    clamp: bool,
+    clamp: Clamp,
 ) -> wgpu::BindGroup {
-    let (mode, linear) = if clamp {
-        (&tex.clamp, &tex.linear_clamp)
-    } else {
-        (&tex.repeat, &tex.linear)
-    };
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud texture"),
         layout,
         entries: &gpu_util::entries([
             wgpu::BindingResource::TextureView(view),
-            wgpu::BindingResource::Sampler(mode),
-            wgpu::BindingResource::Sampler(linear),
+            wgpu::BindingResource::Sampler(tex.get(TexSamplers::row(TexFilter::Common), clamp)),
+            wgpu::BindingResource::Sampler(tex.get(TexSamplers::UNMIPPED, clamp)),
         ]),
     })
 }

@@ -9,6 +9,7 @@ use std::rc::Rc;
 use vcod_common::mapworld::Visibility;
 use vcod_common::net::msg::{self, EsField, PsField, hud_field};
 use vcod_common::net::protocol::Cod1Wire;
+use vcod_common::net::snapshot::EntityMap;
 
 use crate::engine::archive::FrameRing;
 use crate::game::temp_entity::Scope;
@@ -121,10 +122,10 @@ impl WorldFrame {
         vis: Option<&Visibility>,
         shift: i32,
         p: &Cod1Wire,
-    ) -> BTreeMap<u32, Rc<msg::EntityState>> {
+    ) -> EntityMap<Rc<msg::EntityState>> {
         let viewer = vis.map(|v| (v, crate::world::Viewer::at(v, eye)));
         if viewer.is_some_and(|(_, v)| v.sees_nothing()) {
-            return BTreeMap::new();
+            return EntityMap::new();
         }
         let cull = cull.get_or_insert_with(|| self.cull(vis, p));
         let seen = |c: &Cull| match (c, &viewer) {
@@ -146,7 +147,7 @@ impl WorldFrame {
             }
             None => e.wire.clone(),
         };
-        let mut out = BTreeMap::new();
+        let mut out = EntityMap::new();
         for ((n, e), c) in self.culled.iter().zip(&cull.culled) {
             if *n != client_num as u32 && seen(c) {
                 out.insert(*n, take(e));
@@ -546,7 +547,7 @@ mod tests {
             let got = w.entities_for(&mut round, client, eye, Some(&vis), 0, &UO);
             let alone = w.entities_for(&mut None, client, eye, Some(&vis), 0, &UO);
             assert_eq!(got, alone);
-            got.into_keys().collect::<Vec<_>>()
+            got.keys().copied().collect::<Vec<_>>()
         };
         assert_eq!(list(1, 100.0), [900, 901]);
         assert_eq!(list(2, 100.0), [1, 901]);

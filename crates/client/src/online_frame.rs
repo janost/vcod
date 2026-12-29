@@ -280,7 +280,7 @@ impl App {
                 server_time: 0,
                 snap_time: 0,
                 ps: None,
-                entities: &BTreeMap::new(),
+                entities: &vcod_common::net::snapshot::EntityMap::new(),
                 predicted: None,
                 weapons: &[],
                 localized: &self.localized,

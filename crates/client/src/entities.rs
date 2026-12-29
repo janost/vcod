@@ -1418,16 +1418,10 @@ impl<'a> SnapView<'a> {
 
     /// Every entity in number order, `own` in its place.
     fn entities(&self) -> impl Iterator<Item = (u32, &'a EntityState)> + use<'a> {
-        use std::ops::Bound::{Excluded, Unbounded};
         let ents = &self.snap.entities;
         let own = self.own;
-        let below = match own {
-            Some(e) => ents.range(..e.number),
-            None => ents.range(..),
-        };
-        let above = own
-            .into_iter()
-            .flat_map(move |e| ents.range((Excluded(e.number), Unbounded)));
+        let below = (ents.iter()).take_while(move |(n, _)| own.is_none_or(|e| **n < e.number));
+        let above = (ents.iter()).skip_while(move |(n, _)| own.is_none_or(|e| **n <= e.number));
         below
             .chain(own.map(|e| (&e.number, e)))
             .chain(above)

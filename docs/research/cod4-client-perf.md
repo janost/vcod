@@ -297,8 +297,8 @@ throughout.
 - The normal-mapped normal is `N + x T + y B` off the vertex's frame (`mov
   r1, v2; mad r1, r0.x, v4, r1; mad r1, r0.y, v3, r1; nrm`), where CoD2
   sends `N - T - B, 2T, 2B`. VERIFIED (bytecode).
-- Retail asks no texture for its size. vcod's material uniform carries which
-  maps have mipmaps (`MIP_*`), so a fetch needs no `textureNumLevels`.
+- Retail asks no texture for its size. vcod's image handle carries the
+  sampler the image takes, so a fetch needs no `textureNumLevels`.
 
 ## 27. The model lighting block in one volume fetch
 

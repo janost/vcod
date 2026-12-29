@@ -1679,7 +1679,10 @@ mod tests {
                     op => panic!("op {op} before the snapshot"),
                 }
             }
-            let s = ring.parse_into(&mut r, p, nc.incoming_sequence).unwrap();
+            let s = ring
+                .parse_into(&mut r, p, nc.incoming_sequence)
+                .unwrap()
+                .unwrap();
             assert_eq!(s.server_time, last.server_time);
             assert_eq!(s.ps.field_i32(p, "commandTime"), 45);
         }
