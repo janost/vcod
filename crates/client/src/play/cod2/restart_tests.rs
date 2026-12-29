@@ -60,7 +60,8 @@ fn a_fast_restart_stops_the_rounds_sounds() {
     };
     let mut audio = crate::audio::AudioSystem::with_aliases(&fs, opts, table);
     audio.on_gamestate("mp_x");
-    let shell = crate::console::shell::Shell::new();
+    let mut shell = crate::console::shell::Shell::new();
+    shell.use_cod2_cvars();
     let localized = vcod_common::localize::Localized::load(&fs, "english");
     let ui = crate::frontend::Ui::without_menus(&fs);
     let mut fx = crate::fx::sim::FxSystem::new();

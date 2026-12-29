@@ -1,3 +1,5 @@
+//! The renderer's unit tests, a few of them on a headless renderer.
+
 use super::*;
 use glam::Mat4;
 use vcod_common::fguard;
@@ -2299,7 +2301,7 @@ fn an_entity_run_joins_only_contiguous_surfaces_of_one_skin() {
     let join = |(surfs, skins, draws): &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>),
                 k,
                 stops: &[Option<usize>]| {
-        ent_join(&items, k, draws, (surfs, skins), |_| 0, stops, true)
+        ent_join(&items, k, draws, (surfs, skins), |_| 0, stops)
     };
     // the run's one draw: (items, first index, index count)
     let run = |c: &(Vec<VmSurface>, Vec<Rc<EntSkin>>, Vec<EntDraw>), k, stops: &[Option<usize>]| {
@@ -2383,7 +2385,7 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
     let skins = vec![ent_skin(1); 2];
     let one_model = |_| 0;
     let join = |draws: &[EntDraw], k, model_of: &dyn Fn(u32) -> usize, stops: &[Option<usize>]| {
-        let j = ent_join(&items, k, draws, (&surfaces, &skins), model_of, stops, true);
+        let j = ent_join(&items, k, draws, (&surfaces, &skins), model_of, stops);
         let (a, recs) = join_args(&skins[0], &j, Depth::Plain);
         assert_eq!(a.len(), 1);
         let insts: Vec<u32> = recs.iter().map(|r| r.0).collect();
@@ -2402,16 +2404,6 @@ fn an_entity_run_repeats_over_the_next_instances_of_its_model() {
         (4, args(9, 2, 0, 0)),
         "another model"
     );
-    let unjoined = ent_join(
-        &items,
-        0,
-        &draws,
-        (&surfaces, &skins),
-        one_model,
-        &[None],
-        false,
-    );
-    assert_eq!(unjoined.instances, 0..1, "joins off draw one instance");
     let mut gap = draws.clone();
     gap[4].inst = 5;
     gap[5].inst = 5;
@@ -2465,28 +2457,23 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     let same = |_| (false, None);
     // (instance, surface)
     let surfs = [(0, 0), (0, 1), (1, 0), (1, 1), (2, 0), (3, 0)];
-    let draw = |k, model_of: &dyn Fn(u32) -> usize, joins| {
-        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, same, joins);
+    let draw = |k, model_of: &dyn Fn(u32) -> usize| {
+        let j = prepass_join(&surfs, k, (&surfaces, &skins), model_of, same);
         let (a, recs) = join_args(&skins[0], &j, Depth::Prepass);
         (j.items, a, recs)
     };
     assert_eq!(
-        draw(0, &one_model, true),
+        draw(0, &one_model),
         (4, vec![(0, args(9, 2, 0, 0))], vec![(0, 7), (1, 7)])
     );
     assert_eq!(
-        draw(4, &one_model, true),
+        draw(4, &one_model),
         (2, vec![(0, args(6, 2, 0, 0))], vec![(2, 7), (3, 7)])
     );
     assert_eq!(
-        draw(4, &|i| usize::from(i == 3), true),
+        draw(4, &|i| usize::from(i == 3)),
         (1, vec![(0, args(6, 1, 0, 0))], vec![(2, 7)]),
         "another model"
-    );
-    assert_eq!(
-        draw(0, &one_model, false),
-        (1, vec![(0, args(6, 1, 0, 0))], vec![(0, 7)]),
-        "joins off"
     );
     let mut soft = skins.clone();
     let Ok(mut s) = Rc::try_unwrap(ent_skin(1)) else {
@@ -2494,7 +2481,7 @@ fn a_prepass_draw_joins_surfaces_and_repeats_over_instances() {
     };
     s.stages[0].rigid = false;
     soft[0] = Rc::new(s);
-    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, same, true);
+    let j = prepass_join(&surfs, 0, (&surfaces, &soft), one_model, same);
     assert_eq!(
         (j.items, j.indices),
         (1, 0..6),
@@ -2532,7 +2519,7 @@ fn a_prepass_join_breaks_where_the_cull_stage_or_cut_image_differs() {
             let image = images[surfaces[s as usize].skin];
             prepass_reads(&skins[s as usize], image, cull_of, depth)
         };
-        prepass_join(&surfs, 0, (&surfaces, skins), |_| 0, reads, true).items
+        prepass_join(&surfs, 0, (&surfaces, skins), |_| 0, reads).items
     };
     // (depth-only draws' items, floatZ draws' items)
     let both = |a: Rc<EntSkin>, b: Rc<EntSkin>| {

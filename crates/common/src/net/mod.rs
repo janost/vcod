@@ -1,5 +1,6 @@
 //! CoD1's network client (1.1, 1.5 and United Offensive), headless: play,
-//! demos, UDP and HTTP downloads. Wire reference: docs/protocol-1.1.md.
+//! demos, UDP and HTTP downloads, beside what every game's wire shares ([`wire`]). Wire reference:
+//! docs/protocol-1.1.md.
 
 pub mod capture;
 pub mod cdkey;
@@ -292,9 +293,8 @@ struct Recording {
     writer: demo::DemoWriter<Box<dyn std::io::Write + Send>>,
     /// `clc.demoName` (0x15eefc0): the name `record` was given or chose.
     name: String,
-    /// `clc.demowaiting` (0x15ef008): nothing is written until a snapshot
-    /// that deltas from no frame, which the cmds ask for meanwhile.
-    waiting: bool,
+    /// `clc.demowaiting` (0x15ef008).
+    wait: demo::DemoWait,
 }
 
 /// The userinfo keys the client's cvars drive (`name`, `rate`, `snaps`,
@@ -689,7 +689,7 @@ impl<T: Transport> NetClient<T> {
         self.recording = Some(Recording {
             writer,
             name: name.to_string(),
-            waiting: true,
+            wait: demo::DemoWait::default(),
         });
         Ok(())
     }
@@ -1391,12 +1391,10 @@ impl<T: Transport> NetClient<T> {
                             self.server_time_at = self.now;
                             let ran = s.ps.get(self.proto, PsField::CommandTime);
                             self.meter.snapshot(ran, self.now);
-                            // `CL_ParseSnapshot` ends the demo's wait on a frame
-                            // that deltas from nothing (CoDMP.exe 0x415c5f).
-                            if s.delta_num <= 0
-                                && let Some(rec) = &mut self.recording
-                            {
-                                rec.waiting = false;
+                            // `CL_ParseSnapshot` (CoDMP.exe 0x415c5f).
+                            if let Some(rec) = &mut self.recording {
+                                let base = (s.delta_num > 0).then_some(s.delta_num);
+                                rec.wait.snapshot(message_num as i32, base);
                             }
                         }
                         Ok(None) => {}
@@ -1435,7 +1433,7 @@ impl<T: Transport> NetClient<T> {
         // `CL_PacketEvent` writes the message once it is parsed (CoDMP.exe
         // 0x41110e).
         if let Some(rec) = &mut self.recording
-            && !rec.waiting
+            && !rec.wait.waiting()
             && let Err(e) = rec.writer.write_message(message_num, msg)
         {
             log::warn!("demo: write failed, recording stopped: {e}");
@@ -1880,7 +1878,7 @@ impl<T: Transport> NetClient<T> {
             let key = self.usercmd_key(message_ack, reliable_ack);
             // Asks for a full frame: the acked message held no valid one to delta from, or a
             // recording waits (CoDMP.exe 0x40bc44..0x40bc6f, cod11-demos.md 4).
-            let waiting = self.recording.as_ref().is_some_and(|r| r.waiting);
+            let waiting = self.recording.as_ref().is_some_and(|r| r.wait.waiting());
             let acked_valid = self.snapshots.get(self.netchan.incoming_sequence).is_some();
             let clc = if acked_valid && !waiting {
                 CLC_MOVE
@@ -3897,6 +3895,54 @@ mod tests {
     fn snapshot_delta(h: &Huffman, msg: &[u8]) -> Option<u8> {
         let (plain, _, at) = message_head(h, msg);
         (plain.get(at) == Some(&SVC_SNAPSHOT)).then(|| plain[at + 5])
+    }
+
+    /// `record` right after a join: the server sends 11 whole before it reads that 10 arrived, then
+    /// 12 as a delta from 10 (docs/research/cod11-demos.md, "Waiting for a full frame").
+    #[test]
+    fn a_demo_holds_the_base_of_every_frame_in_it() {
+        let p = &PROTOCOL_V1;
+        let mut c = empty_level_client();
+        c.state = NetState::Active;
+        let frame = |n: u32| -> snapshot::Snapshot {
+            snapshot::Snapshot {
+                message_num: n,
+                server_time: Msec::from_raw(n as i32 * 50),
+                ps: msg::PlayerState::null(p),
+                ..Default::default()
+            }
+        };
+        let hear = |c: &mut NetClient<FakeTransport>, n: u32, base: Option<u32>| {
+            c.netchan.incoming_sequence = n;
+            c.handle_message(&ops_message(|w| {
+                w.write_byte(SVC_SNAPSHOT);
+                let base = base.map(frame);
+                snapshot::write(w, p, base.as_ref(), &frame(n), &Default::default());
+            }));
+            c.recording.as_ref().is_none_or(|r| r.wait.waiting())
+        };
+        hear(&mut c, 10, None);
+        let sink = Sink::default();
+        c.start_recording(Box::new(sink.clone()), "early").unwrap();
+        let waits = [
+            (11, None),
+            (12, Some(10)),
+            (13, Some(12)),
+            (14, None),
+            (15, Some(14)),
+        ]
+        .map(|(n, base)| hear(&mut c, n, base));
+        assert_eq!(waits, [false, true, true, false, false]);
+        c.stop_recording().unwrap();
+
+        let data = sink.0.lock().unwrap().clone();
+        let mut d = NetClient::play_demo(FakeTransport::default(), Instant::now(), p, data);
+        while d.state() != NetState::Disconnected {
+            d.pump_demo(Instant::now(), Some(i32::MAX));
+        }
+        assert_eq!(d.snapshots().missing_base, 0);
+        let held = |n: &u32| d.snapshots().get(*n).is_some();
+        assert!((10..16).filter(held).eq([11, 14, 15]));
     }
 
     /// A live capture of each retail server, framed by [`RetailDemo`] as retail does: vcod's

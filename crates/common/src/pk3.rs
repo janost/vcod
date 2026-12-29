@@ -1,3 +1,6 @@
+//! The file system over an install: the search path of paks and loose files, the reads off it
+//! and the pak lists a server and a client compare.
+
 use crate::game_dir::Home;
 use crate::text::utf8_or_latin1;
 use anyhow::{Context, Result, bail};

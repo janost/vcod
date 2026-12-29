@@ -4,7 +4,7 @@
 //! graph code ([`set_dir_by_sources`]). A file is read as hostile input: a wrong key, length or hash, an index past the nodes
 //! or a float that is not finite is a miss, and the graph is built.
 
-use super::{CacheKey, Columns, Edge, FRAME_MS, NavGraph, SPACING_MAX, SPACING_MIN};
+use super::{CacheKey, Columns, Edge, FRAME_MS, Landing, NavGraph, SPACING_MAX, SPACING_MIN};
 use glam::{Vec2, Vec3};
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
@@ -13,7 +13,7 @@ use vcod_common::collision::CollisionWorld;
 use vcod_common::pmove::MoveRules;
 
 /// Bumped with any change to what a file holds or how it lays it out.
-const FORMAT: u32 = 2;
+const FORMAT: u32 = 3;
 const MAGIC: [u8; 8] = *b"vcodnav\0";
 /// The largest file read: a stock map's graph is a few MB.
 const MAX_BYTES: u64 = 256 << 20;
@@ -403,7 +403,8 @@ fn encode(g: &NavGraph) -> Vec<u8> {
     }
     let lands = sorted(
         all.iter()
-            .filter_map(|(k, e)| Some((*k, e.land?.to_array().map(f32::to_bits)))),
+            .filter_map(|(k, e)| Some((*k, e.land?)))
+            .map(|(k, l)| (k, l.at.extend(l.fall).to_array().map(f32::to_bits))),
     );
     w.len(lands.len());
     for (e, p) in lands {
@@ -471,10 +472,10 @@ fn decode(
         let a = Vec2::new(r.f32()?, r.f32()?);
         edge(&mut edges, e)?.aim = Some(a);
     }
-    for _ in 0..r.len(20)? {
+    for _ in 0..r.len(24)? {
         let e = r.pair()?;
-        let p = r.vec3()?;
-        edge(&mut edges, e)?.land = Some(p);
+        let (at, fall) = (r.vec3()?, r.f32()?);
+        edge(&mut edges, e)?.land = Some(Landing { at, fall });
     }
     let seeds = r.ids()?;
     let mut columns = Columns::default();
@@ -654,7 +655,10 @@ mod tests {
         g.edge_mut(2, 4).unwrap().risky = true;
         g.perches.insert(4);
         g.edge_mut(3, 2).unwrap().mantle = true;
-        g.edge_mut(3, 2).unwrap().land = Some(Vec3::new(60.0, 4.0, 8.0));
+        g.edge_mut(3, 2).unwrap().land = Some(Landing {
+            at: Vec3::new(60.0, 4.0, 8.0),
+            fall: 44.0,
+        });
         g.seeds = vec![0, 3];
         g.ladder_boxes = vec![(Vec3::new(1.0, 2.0, 3.0), Vec3::new(4.0, 5.0, 6.0))];
         g.index_components();
@@ -700,7 +704,7 @@ mod tests {
         g.edges[0].push(Edge::to(5));
         assert!(parsed(&file_bytes(b"k", &g), b"k").is_none());
         let mut g = graph();
-        g.edge_mut(3, 2).unwrap().land = Some(Vec3::new(f32::NAN, 0.0, 0.0));
+        g.edge_mut(3, 2).unwrap().land.as_mut().unwrap().fall = f32::NAN;
         assert!(parsed(&file_bytes(b"k", &g), b"k").is_none());
         let mut g = graph();
         g.spacing = 1.0;

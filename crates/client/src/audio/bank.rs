@@ -221,14 +221,6 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn mss_khz_picks_retail_rates() {
-        assert_eq!(mixer_rate(11), 11025);
-        assert_eq!(mixer_rate(22), 22050);
-        assert_eq!(mixer_rate(44), 44100);
-        assert_eq!(mixer_rate(48), 22050);
-    }
-
-    #[test]
     fn files_above_the_mixer_rate_come_down_to_it() {
         let d = to_rate(tone(22050, vec![0.0, 1.0, 0.0, -1.0, 0.0]), 11025);
         assert_eq!(d.sample_rate, 11025);

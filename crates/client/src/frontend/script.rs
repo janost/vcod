@@ -562,7 +562,7 @@ mod tests {
 
     use super::super::ITEM_TYPE_UPREDITFIELD;
     use super::super::tests::{
-        apply, click_at, click_item, click_named, top_name, type_text, ui, ui_with_menu,
+        apply, click_at, click_item, click_named, top_name, type_text, ui, ui_fixture, ui_with_menu,
     };
     use crate::console::shell::Effect;
 
@@ -591,7 +591,10 @@ mod tests {
 
     #[test]
     fn unsupported_menus_stay_shut() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_with_menu(
+            r#"{ menuDef { name "main" rect 0 0 640 480 }
+              menuDef { name "single_popmenu" rect 0 0 640 480 } }"#,
+        );
         let mut out = Vec::new();
         ui.open_main(&Shell::new(), &mut out);
         ui.open_menu("single_popmenu", &Shell::new(), &mut out);
@@ -692,7 +695,7 @@ mod tests {
 
     #[test]
     fn max_chars_goto_next_steps_a_full_field_on() {
-        let Some(mut ui) = ui() else { return };
+        let mut ui = ui_fixture();
         let mut shell = Shell::new();
         ui.open_menu("createfavorite_popmenu", &Shell::new(), &mut Vec::new());
         let m = ui.find("createfavorite_popmenu").unwrap();

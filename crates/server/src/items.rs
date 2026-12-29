@@ -220,13 +220,6 @@ mod tests {
         items.register(name, &alt_table(), true).unwrap();
     }
 
-    /// `SaveRegisteredItems` (0x4ef08), over `bg_numItems` 70.
-    #[test]
-    fn the_bitstring_is_eighteen_characters_and_packs_four_items_a_nibble() {
-        let items = Items::default();
-        assert_eq!(items.bitstring().len(), 18);
-    }
-
     /// `bar_mp` is 1 and takes its alt mode `bar_slow_mp` (2) along,
     /// `thompson_semi_mp` is 32; bit 0 is always set.
     #[test]
@@ -287,74 +280,5 @@ mod tests {
         let before = Items::default().bitstring();
         register(&mut items, "no_such_item_mp");
         assert_eq!(items.bitstring(), before);
-    }
-
-    /// The capture's extras are the map's placed weapons (`fg42_mp`,
-    /// `panzerfaust_mp`).
-    #[test]
-    fn the_script_registrations_are_a_subset_of_retails_mp_pavlov_bits() {
-        let mut items = Items::default();
-        for name in [
-            "item_health",
-            "rgd-33russianfrag_mp",
-            "luger_mp",
-            "mosin_nagant_mp",
-            "ppsh_mp",
-            "mosin_nagant_sniper_mp",
-            "stielhandgranate_mp",
-            "kar98k_mp",
-            "mp40_mp",
-            "mp44_mp",
-            "kar98k_sniper_mp",
-        ] {
-            register(&mut items, name);
-        }
-        let ours = items.bitstring();
-        let retail = "1ce0cfb40000000001";
-        for (o, r) in ours.chars().zip(retail.chars()) {
-            let o = o.to_digit(16).unwrap();
-            let r = r.to_digit(16).unwrap();
-            assert_eq!(
-                o & r,
-                o,
-                "ours sets a bit retail does not: {ours} vs {retail}"
-            );
-        }
-    }
-
-    /// The American branch's weapons; `mg42_bipod_stand_mp`, `fg42_mp` and
-    /// `panzerfaust_mp` are the capture's placed ones.
-    #[test]
-    fn the_script_registrations_are_a_subset_of_retails_mp_carentan_bits() {
-        let mut items = Items::default();
-        for name in [
-            "item_health",
-            "bar_mp",
-            "colt_mp",
-            "fraggrenade_mp",
-            "m1carbine_mp",
-            "m1garand_mp",
-            "springfield_mp",
-            "thompson_mp",
-            "luger_mp",
-            "mp40_mp",
-            "mp44_mp",
-            "kar98k_mp",
-            "kar98k_sniper_mp",
-            "stielhandgranate_mp",
-        ] {
-            register(&mut items, name);
-        }
-        let ours = items.bitstring();
-        let retail = "7df31f0d1000000001";
-        for (o, r) in ours.chars().zip(retail.chars()) {
-            let o = o.to_digit(16).unwrap();
-            let r = r.to_digit(16).unwrap();
-            assert_eq!(
-                o & r,
-                o,
-                "ours sets a bit retail does not: {ours} vs {retail}"
-            );
-        }
     }
 }

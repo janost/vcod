@@ -168,9 +168,9 @@ impl Renderer {
         out
     }
 
-    /// One world draw. A lit one joins `enc`'s run; `lit`: so did the last, its tables group and
-    /// tangents are bound. Any other is direct and binds all it reads (wgpu drops a repeat). Without
-    /// its copy in `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
+    /// One world draw. A lit one joins `enc`'s run (`lit`: so did the last, its bindings stand) under
+    /// EQUAL with `equal`, the prepass's depth; any other binds all it reads. Without its copy in
+    /// `fx_ready` a feathered stage draws as its plain one, a distortion stage not at all.
     pub(super) fn emit_world_draw(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
@@ -182,7 +182,7 @@ impl Renderer {
         lit: &mut bool,
         time: ShaderClock,
         fx_ready: (bool, bool),
-        depth: Depth,
+        equal: bool,
     ) {
         if let DrawRef::Stage(sb_idx) = kind
             && world.stage_batches[sb_idx as usize].fx != cod4_worldfx::WorldFx::None
@@ -253,14 +253,9 @@ impl Renderer {
                     pass.set_bind_group(2, &w.sims[bind.lightmap as usize].bg, &[]);
                     2
                 } else {
-                    let pipeline = match depth {
-                        Depth::Plain => c2.pipeline(sb.variant, sb.two_sided, &bind),
-                        Depth::Prepass => c2.prepass_pipeline(sb.two_sided, None),
-                        Depth::FloatZ => c2.floatz_pipeline(
-                            sb.two_sided,
-                            c2.takes_floatz(sb.variant, &bind) == Some(true),
-                        ),
-                        Depth::Equal => c2.prepass_pipeline(sb.two_sided, Some(&bind)),
+                    let pipeline = match equal {
+                        true => c2.prepass_pipeline(sb.two_sided, Some(&bind)),
+                        false => c2.pipeline(sb.variant, sb.two_sided, &bind),
                     };
                     // only a lit draw leaves a run open, so none is here
                     if !*lit {
@@ -280,11 +275,13 @@ impl Renderer {
                         base_vertex: 0,
                         first_instance: world.record(set, sb_idx),
                     };
-                    let kind = match depth {
-                        Depth::Prepass | Depth::FloatZ => DrawKind::PrepassWorld,
-                        _ => DrawKind::World,
-                    };
-                    enc.draw(pass, draws, &world.geometry(), (&key, kind), args);
+                    enc.draw(
+                        pass,
+                        draws,
+                        &world.geometry(),
+                        (&key, DrawKind::World),
+                        args,
+                    );
                     return;
                 }
             }
@@ -363,10 +360,6 @@ impl Renderer {
             if at.set.is_none() || !reads_records(world, fd.kind) {
                 bind_cam(sink, enc, draws, &mut at);
             }
-            let depth = match equal(world, fd.kind) {
-                true => Depth::Equal,
-                false => Depth::Plain,
-            };
             self.emit_world_draw(
                 sink,
                 (&mut *enc, &mut *draws),
@@ -377,7 +370,7 @@ impl Renderer {
                 &mut at.lit,
                 time,
                 fx_ready,
-                depth,
+                equal(world, fd.kind),
             );
             // a batch's stages are back to back in its set's frame draws
             let last_stage = frame_draws
@@ -522,7 +515,6 @@ impl Renderer {
             floatz,
             load,
         }: PrepassParts,
-        time: ShaderClock,
     ) -> usize {
         let Some(world) = &self.world else {
             return 0;
@@ -574,7 +566,7 @@ impl Renderer {
         let mut n = 0;
         let mut enc = RunEncoder::default();
         let draws = &mut *self.frame_draws.borrow_mut();
-        if world_draws && self.draw_joins {
+        if world_draws {
             n += self.encode_prepass_world_joined(
                 pass,
                 (&mut enc, draws),
@@ -582,43 +574,6 @@ impl Renderer {
                 world_list,
                 floatz,
             );
-        } else if world_draws {
-            enc.bind(pass, &world.geometry(), Geometry::World);
-            let mut lit = false;
-            let mut cam_set = None;
-            for &WorldItem { set, draw: i, .. } in world_list {
-                let (ranges, frame_draws, cam) = self
-                    .world_sets(world)
-                    .nth(set)
-                    .expect("collected from these sets");
-                let fd = &frame_draws[i as usize];
-                let takes = match floatz {
-                    true => takes_floatz(world, fd.kind).is_some(),
-                    false => takes_prepass(world, fd.kind),
-                };
-                if !takes {
-                    continue;
-                }
-                if cam_set != Some(set) {
-                    enc.flush(pass, draws);
-                    pass.set_bind_group(0, cam, &[]);
-                    cam_set = Some(set);
-                    tally(&self.census, |c| c.bind_groups += 1);
-                }
-                self.emit_world_draw(
-                    pass,
-                    (&mut enc, draws),
-                    world,
-                    set,
-                    &ranges[fd.src as usize],
-                    fd.kind,
-                    &mut lit,
-                    time,
-                    (false, false),
-                    depth,
-                );
-                n += 1;
-            }
         }
         if ents {
             n += self.encode_prepass_ents(pass, (&mut enc, draws), ent_draws, floatz, depth);
@@ -663,9 +618,7 @@ impl Renderer {
             .collect();
         // the nearest depth wins in any order, so an instance's rigid
         // surfaces go in surface order and the touching ones join
-        if self.draw_joins {
-            surfs.sort_unstable();
-        }
+        surfs.sort_unstable();
         let mut k = 0;
         while k < surfs.len() {
             let (i, s) = surfs[k];
@@ -682,7 +635,6 @@ impl Renderer {
                     let cull_of = |p: usize| dynamic.materials.pipelines[p].0.3;
                     prepass_reads(&model.skins[s as usize], image, cull_of, depth)
                 },
-                self.draw_joins,
             );
             draw_ent_stages(
                 pass,
@@ -743,7 +695,6 @@ impl Renderer {
                 (&vm.surfaces, &model.skins),
                 |i| dynamic.instances[i as usize].0,
                 stops,
-                self.draw_joins,
             );
             let skin = &model.skins[d.surf as usize];
             // a run is one skin, so one answer for all of it

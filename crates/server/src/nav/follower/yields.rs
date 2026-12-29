@@ -631,7 +631,10 @@ mod tests {
         assert!(!f.mantle_held(&g, at, &[(mate, Vec3::new(150.0, 0.0, 0.0))]));
         assert!(!f.mantle_held(&g, at, &still(mate + Vec3::new(0.0, 40.0, 0.0))));
         // The landing the probe proved, off the node, is the one read.
-        g.edge_mut(0, 1).unwrap().land = Some(Vec3::new(1380.0, 150.0, 188.0));
+        g.edge_mut(0, 1).unwrap().land = Some(Landing {
+            at: Vec3::new(1380.0, 150.0, 188.0),
+            fall: 0.0,
+        });
         assert!(!f.mantle_held(&g, at, &still(mate)));
         g.edge_mut(0, 1).unwrap().land = None;
         f.next = 2;

@@ -317,8 +317,9 @@ Each tick a bot does the first of these that applies:
   point. Each link (walk, jump, drop, ladder, mantle) goes in only after
   a simulated body has travelled it under the game's movement rules.
 - A bot follows its path with the keys a player would press. It takes a
-  risky link, a drop or a walk by a gap where a miss hurts, only when every
-  other route is 4000 units longer or there is none. It jumps a jump link
+  risky link only when every other route is 4000 units longer or there is
+  none: a drop or a walk by a gap where a miss hurts, or a climb over a wall
+  with a fall behind it that hurts. It jumps a jump link
   once, as the simulated body did, and walks on from where it lands.
 - Paths and probes are worked out on up to four threads without changing
   how any bot moves ([usage.md](usage.md#environment-variables)). A tick

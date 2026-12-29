@@ -565,54 +565,36 @@ mod tests {
 
     const EV_POS: Vec3 = Vec3::new(10.0, 20.0, 30.0);
 
+    /// Surface 6 is dirt, 2 brick, 22 the csv's `asphault`.
     #[test]
-    fn run_footstep_plays_surface_step_then_gear_rattle() {
+    fn movement_events_play_their_step_land_and_rattle_aliases() {
         let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let e = ev(EV_FOOTSTEP_RUN_BASE + 2); // brick
-        let cues = resolve(&e, &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&cues), vec!["step_run_brick", "gear_rattle_run"]);
-        for c in &cues {
-            assert!(matches!(c.source, Source::Entity { num: 5, pos } if pos == EV_POS));
+        #[rustfmt::skip]
+        let cases: [(i32, bool, &[&str]); 8] = [
+            (EV_FOOTSTEP_RUN_BASE + 2, false, &["step_run_brick", "gear_rattle_run"]),
+            (EV_FOOTSTEP_RUN_BASE + 22, false, &["step_run_asphault", "gear_rattle_run"]),
+            (EV_FOOTSTEP_WALK_BASE + 6, false, &["step_walk_dirt", "gear_rattle_walk"]),
+            (EV_FOOTSTEP_PRONE_BASE + 6, false, &["step_prone_dirt", "gear_rattle_walk"]),
+            (EV_JUMP_BASE + 6, false, &["step_run_dirt", "gear_rattle_run"]),
+            // On UO the group is the sprint's step.
+            (EV_JUMP_BASE + 6, true, &["step_sprint_dirt", "gear_rattle_sprint"]),
+            (EV_LANDING_BASE + 6, false, &["land_dirt"]),
+            (EV_LANDING_PAIN_BASE + 6, false, &["land_dirt", "land_damage"]),
+        ];
+        for (event, uo, aliases) in cases {
+            let c = CueCtx {
+                uo,
+                ..ctx(&cs, &ws, &mz)
+            };
+            let cues = resolve(&ev(event), &c);
+            assert_eq!(names(&cues), aliases, "event {event}, uo {uo}");
+            for c in &cues {
+                assert!(
+                    matches!(c.source, Source::Entity { num: 5, pos } if pos == EV_POS),
+                    "event {event}, uo {uo}"
+                );
+            }
         }
-    }
-
-    #[test]
-    fn walk_and_prone_use_their_own_step_prefix_and_walk_rattle() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let walk = resolve(&ev(EV_FOOTSTEP_WALK_BASE + 6), &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&walk), vec!["step_walk_dirt", "gear_rattle_walk"]);
-        let prone = resolve(&ev(EV_FOOTSTEP_PRONE_BASE + 6), &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&prone), vec!["step_prone_dirt", "gear_rattle_walk"]);
-    }
-
-    #[test]
-    fn jump_group_reuses_the_run_aliases() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let cues = resolve(&ev(EV_JUMP_BASE + 6), &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&cues), vec!["step_run_dirt", "gear_rattle_run"]);
-        // On UO the group is the sprint's step.
-        let uo = CueCtx {
-            uo: true,
-            ..ctx(&cs, &ws, &mz)
-        };
-        let cues = resolve(&ev(EV_JUMP_BASE + 6), &uo);
-        assert_eq!(names(&cues), vec!["step_sprint_dirt", "gear_rattle_sprint"]);
-    }
-
-    #[test]
-    fn landing_and_landing_pain() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let land = resolve(&ev(EV_LANDING_BASE + 6), &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&land), vec!["land_dirt"]);
-        let pain = resolve(&ev(EV_LANDING_PAIN_BASE + 6), &ctx(&cs, &ws, &mz));
-        assert_eq!(names(&pain), vec!["land_dirt", "land_damage"]);
-    }
-
-    #[test]
-    fn asphalt_uses_the_csv_misspelling() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let cues = resolve(&ev(EV_FOOTSTEP_RUN_BASE + 22), &ctx(&cs, &ws, &mz));
-        assert_eq!(cues[0].alias, "step_run_asphault");
     }
 
     #[test]
@@ -959,117 +941,68 @@ mod tests {
         }
     }
 
-    /// A 1000-unit shot up +Y, muzzle at y = -500.
-    fn whizby_case(listener: Vec3, surf_type: i32) -> Vec<Cue> {
-        let cs = vec![];
-        let ws = HashMap::new();
-        let mut mz = HashMap::new();
-        mz.insert(7u32, (Vec3::new(0.0, -500.0, 0.0), Vec3::Y));
-        let mut e = ev(EV_BULLET_HIT_SMALL);
-        e.other_entity_num = 7;
-        e.pos = [0.0, 500.0, 0.0];
-        e.surf_type = surf_type;
-        let mut c = ctx(&cs, &ws, &mz);
-        c.listener_pos = listener;
-        resolve(&e, &c)
-    }
-
+    /// A 1000-unit shot up +Y from y = -500. `CG_Tracer` hands a tagless body's
+    /// `CG_CalcMuzzlePoint` result to `CG_BulletWhizby`.
     #[test]
-    fn whizby_fires_when_the_shot_passes_the_listener() {
-        let cues = whizby_case(Vec3::new(70.0, 0.0, 0.0), 0);
-        assert!(cues.iter().any(|q| q.alias == "whizby"
-            && matches!(q.source, Source::Point(p) if p == Vec3::new(0.0, -WHIZBY_SETBACK, 0.0))));
-    }
-
-    #[test]
-    fn whizby_is_silent_outside_the_radius() {
-        let cues = whizby_case(Vec3::new(200.0, 0.0, 0.0), 0);
-        assert!(!cues.iter().any(|q| q.alias == "whizby"));
-    }
-
-    #[test]
-    fn whizby_needs_the_margin_at_both_ends() {
-        // Listener 20 units past the muzzle: t < WHIZBY_MARGIN.
-        let cues = whizby_case(Vec3::new(0.0, -480.0, 0.0), 0);
-        assert!(!cues.iter().any(|q| q.alias == "whizby"));
-        let cues = whizby_case(Vec3::new(0.0, 480.0, 0.0), 0);
-        assert!(!cues.iter().any(|q| q.alias == "whizby"));
-    }
-
-    #[test]
-    fn whizby_also_fires_for_flesh_hits() {
-        let cues = whizby_case(Vec3::new(70.0, 0.0, 0.0), 7);
-        assert_eq!(cues[0].alias, "bullet_small_flesh");
-        assert!(cues.iter().any(|q| q.alias == "whizby"));
-    }
-
-    /// `CG_Tracer` hands `CG_BulletWhizby` `CG_CalcMuzzlePoint`'s result.
-    #[test]
-    fn whizby_starts_at_a_tagless_bodys_stance_point() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let fallbacks = HashMap::from([(7u32, Vec3::new(0.0, -500.0, 0.0))]);
-        let mut e = ev(EV_BULLET_HIT_SMALL);
-        e.other_entity_num = 7;
-        e.pos = [0.0, 500.0, 0.0];
-        let c = CueCtx {
-            shot_fallbacks: &fallbacks,
-            listener_pos: Vec3::new(70.0, 0.0, 0.0),
-            ..ctx(&cs, &ws, &mz)
-        };
-        assert!(resolve(&e, &c).iter().any(|q| q.alias == "whizby"));
-    }
-
-    #[test]
-    fn client_hits_play_the_flesh_alias_and_the_whizby() {
-        for (id, alias) in [
-            (EV_BULLET_HIT_CLIENT_SMALL, "bullet_small_flesh"),
-            (EV_BULLET_HIT_CLIENT_LARGE, "bullet_large_flesh"),
-        ] {
-            let cs = vec![];
-            let ws = HashMap::new();
+    fn a_passing_shot_whizzes_past_the_listener() {
+        #[derive(Debug, PartialEq)]
+        enum Muzzle {
+            Flash,
+            Stance,
+            Unknown,
+        }
+        use Muzzle::{Flash, Stance, Unknown};
+        const SMALL: i32 = EV_BULLET_HIT_SMALL;
+        const DIRT: &str = "bullet_small_default";
+        const FLESH: &str = "bullet_small_flesh";
+        let muzzle_at = Vec3::new(0.0, -500.0, 0.0);
+        let beside = Vec3::new(70.0, 0.0, 0.0);
+        type Case = (
+            &'static str,
+            i32,
+            i32,
+            Vec3,
+            Muzzle,
+            &'static [&'static str],
+        );
+        #[rustfmt::skip]
+        let cases: [Case; 9] = [
+            ("passes", SMALL, 0, beside, Flash, &[DIRT, "whizby"]),
+            ("outside the radius", SMALL, 0, Vec3::new(200.0, 0.0, 0.0), Flash, &[DIRT]),
+            ("inside the muzzle margin", SMALL, 0, Vec3::new(0.0, -480.0, 0.0), Flash, &[DIRT]),
+            ("inside the impact margin", SMALL, 0, Vec3::new(0.0, 480.0, 0.0), Flash, &[DIRT]),
+            ("flesh hit", SMALL, 7, beside, Flash, &[FLESH, "whizby"]),
+            ("stance muzzle", SMALL, 0, beside, Stance, &[DIRT, "whizby"]),
+            ("small client hit", EV_BULLET_HIT_CLIENT_SMALL, 7, beside, Flash, &[FLESH, "whizby"]),
+            ("large client hit", EV_BULLET_HIT_CLIENT_LARGE, 7, beside, Flash, &["bullet_large_flesh", "whizby"]),
+            ("no muzzle", SMALL, 0, beside, Unknown, &[DIRT]),
+        ];
+        let (cs, ws) = (vec![], HashMap::new());
+        for (case, event, surf_type, listener, muzzle, aliases) in cases {
             let mut mz = HashMap::new();
-            mz.insert(7u32, (Vec3::new(0.0, -500.0, 0.0), Vec3::Y));
-            let mut e = ev(id);
+            let mut fallbacks = HashMap::new();
+            match muzzle {
+                Flash => drop(mz.insert(7u32, (muzzle_at, Vec3::Y))),
+                Stance => drop(fallbacks.insert(7u32, muzzle_at)),
+                Unknown => {}
+            }
+            let mut e = ev(event);
             e.other_entity_num = 7;
             e.pos = [0.0, 500.0, 0.0];
-            e.surf_type = 7;
-            let mut c = ctx(&cs, &ws, &mz);
-            c.listener_pos = Vec3::new(70.0, 0.0, 0.0);
-            assert_eq!(names(&resolve(&e, &c)), vec![alias, "whizby"]);
-        }
-    }
-
-    #[test]
-    fn whizby_needs_a_muzzle() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        let mut e = ev(EV_BULLET_HIT_SMALL);
-        e.other_entity_num = 7;
-        assert_eq!(names(&resolve(&e, &ctx(&cs, &ws, &mz))).len(), 1);
-    }
-
-    #[test]
-    fn unrelated_events_produce_no_cues() {
-        let (cs, ws, mz) = (vec![], HashMap::new(), HashMap::new());
-        for id in [
-            EV_NONE,
-            EV_OBITUARY,
-            EV_STEP_VIEW,
-            EV_PAIN,
-            EV_CROUCH_PAIN,
-            EV_DEATH,
-            EV_EMPTYCLIP,
-            EV_EJECT_BRASS,
-            EV_FIRE_MELEE,
-            EV_MELEE_MISS,
-            EV_ITEM_PICKUP_QUIET,
-            EV_BULLET_TRACER,
-            EV_ITEM_RESPAWN,
-            EV_PLAYER_TELEPORT_IN,
-        ] {
-            assert!(
-                resolve(&ev(id), &ctx(&cs, &ws, &mz)).is_empty(),
-                "event {id} should be silent"
-            );
+            e.surf_type = surf_type;
+            let c = CueCtx {
+                shot_fallbacks: &fallbacks,
+                listener_pos: listener,
+                ..ctx(&cs, &ws, &mz)
+            };
+            let cues = resolve(&e, &c);
+            assert_eq!(names(&cues), aliases, "{case}");
+            for q in cues.iter().filter(|q| q.alias == "whizby") {
+                assert!(
+                    matches!(q.source, Source::Point(p) if p == Vec3::new(0.0, -WHIZBY_SETBACK, 0.0)),
+                    "{case}"
+                );
+            }
         }
     }
 

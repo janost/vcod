@@ -3,7 +3,7 @@
 //! once into a [`TurretDef`], combined with the entity's own spawn keys into
 //! the [`TurretRecord`] the host keeps per turret entity, and the use key's
 //! half of a mount (section 4). Aim, fire and release mutate the record in
-//! place.
+//! place. CoD2's and CoD4's mounted guns share [`GunInfo`], `gun_list` and `manned_gun`.
 
 use crate::game::host::GameHost;
 use crate::game::script::ScriptRuntime;

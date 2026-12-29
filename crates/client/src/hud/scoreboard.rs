@@ -4,9 +4,8 @@
 //! [`Style`] (docs/research/cod2-hud.md 13).
 
 use super::HudQuad;
-use super::font::{Slot, TextStyle, UiFonts};
+use super::font::{Pen, Slot, TextStyle, UiFonts};
 use super::hudelem::Virtual;
-use super::player::{menu_text_rgba, text_height, text_width};
 use vcod_common::localize::Localized;
 use vcod_common::text::atoi_msvc;
 
@@ -67,13 +66,15 @@ const COLUMNS_COD2: [(Column, f32, &str, bool); 6] = [
     (Column::Ping, 0.17, "CGAME_SB_PING", true),
 ];
 
+/// A banner's drawn height.
+const BANNER_H: f32 = 32.0;
+
 /// Where one game's board differs from 1.1's.
 pub struct Style {
     columns: &'static Columns,
     /// The black panel's alpha.
     panel_alpha: f32,
-    /// A banner's drawn height and how far the next item starts below it.
-    banner_h: f32,
+    /// How far the next item starts below a banner's top.
     banner_step: f32,
     /// The banner text's baseline below the banner's top.
     banner_text_y: f32,
@@ -81,30 +82,30 @@ pub struct Style {
     header_text_y: f32,
     row_text_y: f32,
     objective_text_y: f32,
-    /// A cell too wide for its column: the font shrinks in 0.02 steps
-    /// (CoD2) instead of losing characters (1.1).
-    shrink_cells: bool,
-    /// The title's fit measures the game type at 0.41 whatever the map's
-    /// scale (1.1); CoD2 measures both at the shrinking scale.
-    title_fixed_left: bool,
+    /// A cell too wide for its column shrinks its font in 0.02 steps (CoD2), where 1.1's loses
+    /// characters. The title's fit measures the game type at the shrinking scale too, where 1.1
+    /// keeps it at 0.41.
+    cod2: bool,
     /// Every string's style: 1.1's draws all pass 3 (`0x30029cc0` on),
     /// CoD2's `UI_DrawText` 3 (CoD2MP_s.exe 0x4d9067..0x4da19f).
     text_style: TextStyle,
+    /// What `cg_scoreboardScrollStep` is held to: 1.1's has no bounds, and vcod takes no
+    /// negative one, which would scroll the wrong way.
+    step: (i32, i32),
 }
 
 /// 1.1's board (`0x3002b650`); 1.5 and United Offensive draw it too.
 pub const COD1: Style = Style {
     columns: &COLUMNS,
     panel_alpha: 0.55,
-    banner_h: 32.0,
     banner_step: 24.0,
     banner_text_y: 18.0,
     header_text_y: 10.5,
     row_text_y: 10.5,
     objective_text_y: 9.0,
-    shrink_cells: false,
-    title_fixed_left: true,
+    cod2: false,
     text_style: TextStyle::SHADOWED,
+    step: (0, i32::MAX),
 };
 
 /// CoD2 1.3's (cod2-hud.md 13): `cg_scoreboardBannerHeight` 24 draws the
@@ -113,15 +114,14 @@ pub const COD1: Style = Style {
 pub const COD2: Style = Style {
     columns: &COLUMNS_COD2,
     panel_alpha: 0.8,
-    banner_h: 32.0,
     banner_step: 32.0,
     banner_text_y: 20.16,
     header_text_y: 11.76,
     row_text_y: 10.08,
     objective_text_y: 10.08,
-    shrink_cells: true,
-    title_fixed_left: false,
+    cod2: true,
     text_style: TextStyle::COD2,
+    step: (1, 8),
 };
 
 /// One `b` row (doc section 3). `team` is not on the wire: `parse_scores`
@@ -335,11 +335,15 @@ impl Scoreboard {
         (since >= 0 && left > 0).then_some(left as f32 * 0.01)
     }
 
+    fn step(&self, step: i32) -> i32 {
+        step.clamp(self.style.step.0, self.style.step.1)
+    }
+
     /// Mouse wheel, page up and keypad page up while held
     /// (`0x30027180`): `step` items back toward the top.
     pub fn scroll_up(&mut self, step: i32) {
         if self.scroll > 0 {
-            self.scroll = (self.scroll - step).max(0);
+            self.scroll = (self.scroll - self.step(step)).max(0);
         }
     }
 
@@ -347,7 +351,8 @@ impl Scoreboard {
     /// board that ran out of room moves, at most to its last item.
     pub fn scroll_down(&mut self, step: i32) {
         if self.overflowed {
-            self.scroll = (self.scroll + step).min(self.entries.len() as i32 - 1);
+            let to = self.scroll.saturating_add(self.step(step));
+            self.scroll = to.min(self.entries.len() as i32 - 1);
         }
     }
 
@@ -499,57 +504,42 @@ struct Draw<'a> {
 }
 
 impl Draw<'_> {
-    fn font(&self, scale: f32) -> &super::font::Font {
-        self.fonts.pick(Slot::Default, scale, 480.0 * self.v.scale)
+    /// Text traps 0x34 to 0x36 in font 0.
+    fn pen(&self, scale: f32) -> Pen<'_> {
+        let style = self.style.text_style;
+        Pen::pick(self.fonts, Slot::Default, scale, style, self.v)
     }
 
-    /// Text trap 0x36 in font 0 at a baseline.
     fn text(&self, s: &str, x: f32, y: f32, scale: f32, rgb: [f32; 3], out: &mut Vec<HudQuad>) {
-        self.text_in(self.style.text_style, s, (x, y), scale, rgb, out);
-    }
-
-    /// [`Self::text`] in `UI_DrawText`'s style 0, no shadow: CoD2's row
-    /// cell once it shrank below 0.16 (cod2-hud.md 13).
-    fn text_plain(
-        &self,
-        s: &str,
-        x: f32,
-        y: f32,
-        scale: f32,
-        rgb: [f32; 3],
-        out: &mut Vec<HudQuad>,
-    ) {
-        self.text_in(self.style.text_style.plain(), s, (x, y), scale, rgb, out);
+        self.text_in(self.pen(scale), s, (x, y), rgb, out);
     }
 
     fn text_in(
         &self,
-        style: TextStyle,
+        pen: Pen,
         s: &str,
         at: (f32, f32),
-        scale: f32,
-        rgb: [f32; 3],
+        [r, g, b]: [f32; 3],
         out: &mut Vec<HudQuad>,
     ) {
-        let rgba = [rgb[0], rgb[1], rgb[2], self.alpha];
-        menu_text_rgba(self.font(scale), s, at, scale, rgba, style, self.v, out);
+        pen.text(s, at, [r, g, b, self.alpha], out);
     }
 
     /// Trap 0x34: whole units.
     fn width(&self, s: &str, scale: f32) -> f32 {
-        text_width(self.font(scale), s, scale).floor()
+        self.pen(scale).width(s).floor()
     }
 
     /// Every prefix of `s` by its end in bytes, with the [`Self::width`] of it.
     fn prefix_widths(&self, s: &str, scale: f32) -> impl Iterator<Item = (usize, f32)> {
-        let font = self.font(scale);
+        let font = self.pen(scale).font;
         super::font::prefix_widths(font, s, scale / font.unit_scale())
             .map(|(end, w)| (end, w.floor()))
     }
 
     /// Trap 0x35: whole units.
     fn height(&self, scale: f32) -> f32 {
-        text_height(self.font(scale), scale).floor()
+        self.pen(scale).height().floor()
     }
 
     fn fill(&self, rect: [f32; 4], rgb: [f32; 3], a: f32, tex: &str, out: &mut Vec<HudQuad>) {
@@ -626,7 +616,7 @@ impl Cursor {
         };
         let banner = cvar(BANNERS[usize::try_from(team).map_or(3, |t| t.min(3))]);
         d.fill(
-            [LEFT, y, self.width, d.style.banner_h],
+            [LEFT, y, self.width, BANNER_H],
             WHITE,
             d.alpha,
             &banner,
@@ -729,7 +719,7 @@ impl Cursor {
                 _ => String::new(),
             };
             if !s.is_empty() {
-                let (s, scale) = if d.style.shrink_cells {
+                let (s, scale) = if d.style.cod2 {
                     (&s[..], shrink(d, &s, w, 0.22))
                 } else {
                     (clip(d, &s, w, 0.22), 0.22)
@@ -738,11 +728,11 @@ impl Cursor {
                 let ty = y + d.style.row_text_y;
                 // CoD2 shadows a cell (style 3) only at 0.16 or more
                 // (`CG_DrawClientScore`, Mac 0x1c51b2).
-                if d.style.shrink_cells && scale < SHADOW_MIN_SCALE {
-                    d.text_plain(s, x + off, ty, scale, WHITE, out);
-                } else {
-                    d.text(s, x + off, ty, scale, WHITE, out);
+                let mut pen = d.pen(scale);
+                if d.style.cod2 && scale < SHADOW_MIN_SCALE {
+                    pen.style = pen.style.plain();
                 }
+                d.text_in(pen, s, (x + off, ty), WHITE, out);
             }
             x += w;
         }
@@ -813,7 +803,7 @@ fn frame(d: &Draw, b: &BoardView, out: &mut Vec<HudQuad>) {
         s
     };
     let title = b.loc.message(b.gametype);
-    let s = fit(&title, b.map, 0.41, 0.025, d.style.title_fixed_left);
+    let s = fit(&title, b.map, 0.41, 0.025, !d.style.cod2);
     let base = |row: f32, h: f32, scale: f32| row - (h - d.height(scale)) * 0.5;
     d.text(&title, LEFT, base(51.0, 24.0, 0.41), 0.41, WHITE, out);
     let x = 511.0 - (d.width(b.map, s) + 4.0);
@@ -1172,7 +1162,7 @@ mod tests {
         assert_eq!(allies[0], LEFT);
         let banner = quad(&out, "gfx/hud/hud@mpflag_american.tga")[0];
         assert_eq!(banner.verts[1][0] - banner.verts[0][0], WIDTH);
-        assert_eq!(banner.verts[2][1] - banner.verts[0][1], COD1.banner_h);
+        assert_eq!(banner.verts[2][1] - banner.verts[0][1], BANNER_H);
         // No objective: the headers' 4 + 14 under the table's top.
         assert_eq!(allies[1], TOP + 4.0 + 14.0);
         assert_eq!(axis[1], allies[1] + 24.0 + 12.0 + 4.0);
@@ -1265,6 +1255,15 @@ mod tests {
         assert_eq!(board.scroll, 1);
         assert!(board.take_cycle(true, 2));
         assert_eq!(board.scroll, 0);
+        board.take_cycle(false, -3);
+        assert_eq!(board.scroll, 0, "a negative step");
+        board.take_cycle(false, 1);
+        board.take_cycle(false, i32::MAX);
+        assert_eq!(board.scroll, board.entries.len() as i32 - 1, "past the end");
+        board.scroll = 0;
+        board.style = &COD2;
+        board.take_cycle(false, 20);
+        assert_eq!(board.scroll, 8, "CoD2's bound");
         board.release(1.0);
         assert!(!board.take_cycle(false, 3));
     }

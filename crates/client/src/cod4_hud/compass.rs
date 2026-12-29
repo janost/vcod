@@ -619,9 +619,9 @@ mod tests {
                     (1280.0, 960.0),
                     now,
                     Some((scene.eye, scene.angles.y)),
-                    &Shell::new(),
+                    &Shell::cod4(),
                 );
-                let images = hud.level_images(s, &Shell::new());
+                let images = hud.level_images(s, &Shell::cod4());
                 assert_eq!(not_prewarmed(&images, &q), [""; 0], "read in play");
                 tex |= q
                     .iter()

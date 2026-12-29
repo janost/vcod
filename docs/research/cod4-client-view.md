@@ -1013,6 +1013,11 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
   read near blur 6 from the first sample on, near end 178, 217, 236.5 and
   far start 3350, 2950, 2725 at 50 ms a frame. VERIFIED (live). So the gun
   is blurred in full at once.
+- The easing's clock is `cg.frametime` (read at 0x4524d6, times 0.001).
+  VERIFIED (the code). So nothing moves in a demo held by `cl_freezeDemo`, and
+  a level's first frame, whose frame time is the whole server time, takes half
+  the way at once. A held first frame of a dead player is therefore sharp where
+  the running demo blurs the ground and the body. VERIFIED (retail's pictures).
 - `R_UsingDepthOfField`: a view model range over a unit, a
   near range over a unit, or a far range over a unit with a far blur.
   INFERRED. `R_SetDepthOfField` takes the tweak's dvars under
@@ -1513,6 +1518,10 @@ most, and moves it at most 1.2 units, but not at all for the shotguns, the bolt
 actions and the USP; a raise or a drop (13 to 21) 1.4 to 6.9 degrees on the
 AK-47, the G3, the M14 family, the Dragunov, the C4 and the launchers. The
 shots down the sights (28 to 30) and the grenades' clips never move it.
+
+The shellshock's kick comes after it (0x44c730, called at 0x451cb2) and turns
+only the refdef's axis, so the gun and the sight's overlay (0x4308c0, centred by
+0x42ff80) move on the screen against it. VERIFIED (the calls and the stores).
 
 vcod: `Cod4ViewFrame::camera` and `Cod4Client::turn_to_camera`. CoD2 1.3 has
 the same function (cod2-hud.md 17.5).

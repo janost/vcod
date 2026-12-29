@@ -579,6 +579,7 @@ pub struct ServerProcess {
     /// Dedicated No: the client joins it, and leaving the game stops it.
     pub joined: bool,
     probe: Option<JoinProbe>,
+    quit_wait: Duration,
 }
 
 impl ServerProcess {
@@ -630,6 +631,7 @@ impl ServerProcess {
             map: map.to_string(),
             joined: join,
             probe: Some(probe),
+            quit_wait: QUIT_WAIT,
         })
     }
 
@@ -652,7 +654,7 @@ impl ServerProcess {
         Some(error.unwrap_or_else(|| format!("vcod-server {status}")))
     }
 
-    /// Stops the server off this thread, as it can take [`QUIT_WAIT`]. A client that quits joins
+    /// Stops the server off this thread, as it can take `quit_wait`. A client that quits joins
     /// the thread (`App::leave`).
     pub fn stop(self) -> std::thread::JoinHandle<()> {
         std::thread::spawn(move || drop(self))
@@ -693,12 +695,12 @@ impl ServerProcess {
 
 impl Drop for ServerProcess {
     /// `quit` first, so the players get their disconnect and a master its
-    /// flatline; a server still up after [`QUIT_WAIT`] is killed.
+    /// flatline; a server still up after `quit_wait` is killed.
     fn drop(&mut self) {
         if let Some(mut pipe) = self.stdin.take() {
             let _ = pipe.write_all(b"quit\n");
         }
-        let until = Instant::now() + QUIT_WAIT;
+        let until = Instant::now() + self.quit_wait;
         while Instant::now() < until {
             if !matches!(self.child.try_wait(), Ok(None)) {
                 return;
@@ -769,6 +771,7 @@ mod tests {
 
     #[test]
     fn a_stopped_server_gets_quit_before_a_kill() {
+        const SHORT_WAIT: Duration = Duration::from_millis(200);
         let dir = tempfile::tempdir().unwrap();
         let exe = std::env::current_exe().unwrap();
         let name = concat!(module_path!(), "::stands_in_for_a_server");
@@ -777,7 +780,7 @@ mod tests {
         let stop = |word: &str| {
             let log = dir.path().join(word);
             let args = [name, "--exact", "--nocapture", "--", word].map(String::from);
-            let server =
+            let mut server =
                 ServerProcess::spawn(Game::Cod4, &exe, &args, "m", 0, log.clone(), false).unwrap();
             let start = Instant::now();
             while !std::fs::read_to_string(&log).is_ok_and(|l| l.contains("running 1 test")) {
@@ -786,6 +789,10 @@ mod tests {
                     "{word} never ran"
                 );
                 std::thread::sleep(Duration::from_millis(20));
+            }
+            // Only the deaf one waits it out: a loaded machine can take long to quit.
+            if word == "deaf" {
+                server.quit_wait = SHORT_WAIT;
             }
             let mut app = crate::tests::bare_app(Game::Cod4);
             app.server_process = Some(server);
@@ -797,7 +804,7 @@ mod tests {
         let quits = stop("quits");
         assert!(quits < QUIT_WAIT, "{quits:?}");
         let deaf = stop("deaf");
-        assert!(deaf >= QUIT_WAIT, "{deaf:?}");
+        assert!(deaf >= SHORT_WAIT, "{deaf:?}");
     }
 
     #[test]

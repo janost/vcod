@@ -190,6 +190,12 @@ mod tests {
         assert_eq!(clip("colt_mp"), 3);
         assert_eq!(clip("fraggrenade_mp"), 6);
         assert_eq!(clip("m1carbine_mp"), 10);
+        // Both files name `BAR`: one name, one ammo index.
+        let ammo = |name: &str| {
+            let i = names.iter().position(|n| *n == name).unwrap() + 1;
+            defs[i].as_ref().unwrap().ammo_index
+        };
+        assert_eq!(ammo("bar_mp"), ammo("bar_slow_mp"));
         // The select-fire pairs link both ways; a weapon with none reads 0.
         let alt = |name: &str| {
             let i = names.iter().position(|n| *n == name).unwrap() + 1;
