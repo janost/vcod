@@ -2893,6 +2893,14 @@ the end is ahead, `test byte [0x304877c4], 1` sets it to -1
   `a_uo_death_ends_the_prone_blocked_notice` pins it. vcod's HUD draws
   for a dead player (`draws_native_hud`), so the reset is reachable.
 
+#### 19.4.4 The stance key hints
+
+VERIFIED (the instructions): the stance draw 0x3002efc0 places its lines as
+1.1's does (`cod11-hud-protocol.md` 9.9: rect y + half its height - 1.5, by
+the count of lines, a whole text height plus 1.5 apart), then prints each
+35.0 units (0x3007c1f0) above that baseline, clear of the stance icon and the
+rank icon. VERIFIED (screenshots at 640x480, 800x600 and 960x720).
+
 ### 19.5 The turret view
 
 Read off the UO cgame disassembly over 0x30041550..0x30041a2c, called from

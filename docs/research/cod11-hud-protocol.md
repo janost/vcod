@@ -1372,6 +1372,19 @@ drawn size. vcod does all three with the screen height in place of
 element's scale. INFERRED: trap `0x3a` counts the characters the renderer
 draws, colour codes excluded; vcod measures a fixed-slot string that way.
 
+#### 8.2.1 The font at 600 lines
+
+VERIFIED (the instructions), 1.1's `ui_mp_x86.dll`: `yscale` is the height
+times the float 1/480 (`0x4003001c`), stored as a float (`0x4000d336`..
+`0x4000d355`), and the scale is the hundredths times the float 0.01, stored
+as a float too (`0x40007782`..`0x40007791`). `0x40007a04` multiplies the two
+on the x87 stack and compares that product with `ui_smallFont`. At 600 lines
+`yscale` is 1.2500001, so 20 hundredths (the chat's 0.2083) give
+0.250000009, over 0.25: `font`, not `smallFont`. 1.5 (`0x4000da96`,
+`0x40031544`) and UO (`0x4000f934`, `0x40035a48`) build the same `yscale`.
+VERIFIED (screenshots at 800x600): the chat's letters are `font`'s on all
+three. vcod: `hud::font::UiFonts::pick`.
+
 ### 8.3 What each type prints
 
 VERIFIED, strings and constants: a non-zero `label` (`+0x2c`) is looked up
@@ -1893,6 +1906,10 @@ not blank, right-aligned 28 units in from the rect's right edge; the
 backdrop is the text's width plus 36, right-aligned on the same edge.
 VERIFIED: `0x30069400` reads 28.0, `0x30069584` 36.0.
 
+VERIFIED: the width both read is trap `0x34`'s, a whole number (6.1), as is
+the ammo's and the cursor hint's. A fractional width puts the name up to a
+unit too far left.
+
 INFERRED, off `0x30025ab0` and `0x3000f920`: a non-`clipOnly` weapon prints
 `ammoclip[clipIndex]` through `"%2i"` at the rect's left, `"|"` centred,
 and the reserve through `"%i"` right-aligned; a `clipOnly` weapon prints
@@ -2017,6 +2034,17 @@ it names sets `0x30096c20` to +1 (else -1), which runs back to 0 at `dt /
 below up to y 8 growing to full size, and the mode left slides down,
 shrinking. INFERRED: a backward slide (-1), which no stock chain produces,
 reads the colour's alpha off the stack as its first row; vcod copies that.
+
+VERIFIED: `CG_DrawActiveFrame` (`0x30033980`) updates its vmCvars (trap 8,
+the loop over `0x300749a0`) before it takes the snapshots (`0x300302c0`), and
+`CG_Respawn` (`0x30028a70`) sets `cg_weaponSelect` through the cvar trap
+alone. So the frame that spawns the player still reads the old selection, 0
+on a first spawn: its `dt`, all the time since the strip last drew, grows no
+slot, and the new selection's icon grows over the next 100 ms. A bind runs
+before the frame and is read in it. UO has the same order (`0x3003d2d0` after
+its loop, the set in its respawn reset). VERIFIED (a demo at 50 ms a frame):
+the icon is small and grey, then half grown, then large. vcod:
+`PlayInput::drawn_select`.
 
 United Offensive's strip, `uo_cgame_mp_x86.dll` `0x30046bb0`:
 

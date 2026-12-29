@@ -210,7 +210,7 @@ pub struct HudFrame<'a> {
     /// The key text a command is bound to, `None` while unbound.
     pub bound_key: &'a dyn Fn(&str) -> Option<String>,
     pub draw: DrawToggles,
-    /// The cgame's `cg_weaponSelect` (0x301cbb0c), `PlayInput::selected`:
+    /// The cgame's `cg_weaponSelect` (0x301cbb0c), `PlayInput::drawn_select`:
     /// the weapon name, the mode icon and the ammo count read it.
     pub weapon_select: u8,
     /// The gamestate's client number, the local client's.
