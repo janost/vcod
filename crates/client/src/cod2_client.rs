@@ -497,7 +497,7 @@ impl Cod2Client {
                     cam.pos,
                     [-cam.pitch.to_degrees(), cam.yaw.to_degrees(), 0.0],
                 ),
-                f.snap.ps.followed().is_some(),
+                s.lerped_body(&f),
             ),
         };
         let out = self.view_fx.frame(

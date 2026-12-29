@@ -1148,6 +1148,14 @@ impl Cod2Session {
         Some((eye, angles))
     }
 
+    /// Whether the view is out of a body that nothing predicts: a followed player's, or a demo's
+    /// recorder's (cod2-demos.md 5).
+    pub fn lerped_body(&self, f: &Frame) -> bool {
+        let ps = &f.snap.ps;
+        ps.followed().is_some()
+            || self.is_demo() && ps.pm_type != vcod_cod2::pmove::pm_type::SPECTATOR
+    }
+
     /// Where the body the view rides stands.
     pub fn body_origin(&self) -> Option<Vec3> {
         if let Some((p, _)) = &self.predicted {

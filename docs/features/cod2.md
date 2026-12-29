@@ -160,8 +160,8 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 **View effects.** Damage kick, the scope's idle sway and bob, the shot's
 kick roll, a landing dip, earthquakes and MG42 shake. A melee and a reload
 turn the view with the hands, not the aim (cod2-hud.md 17.5). A demo's or a
-followed player's eye bobs, dips on a landing and leans as a played one
-does; a followed one eases its steps too, which a demo skips as
+followed player's view and gun bob, sway, kick, dip on a landing and lean as
+a played one's do; a followed one eases its steps too, which a demo skips as
 retail's does ([cod2-demos.md](../research/cod2-demos.md) 5). Shellshock from
 `shock/*.shock`: screen blend, view kick, mouse scale and turn caps,
 sound mix and the cmd's 0x800 (`cg_shellshock <secs> [file]` on the
