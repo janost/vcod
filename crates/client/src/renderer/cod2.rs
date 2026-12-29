@@ -22,13 +22,14 @@ use vcod_common::asset_source::Asset;
 use vcod_common::assets::{Image, ImageData, ImageMissing};
 use vcod_common::mapworld::{LightmapBasis, MapWorld, NO_LIGHTMAP};
 use vcod_common::material::{
-    AlphaFunc, Cod4Light, ImageRef, Material, PhongLit, PolygonOffset, TexSemantic,
+    AlphaFunc, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset, TexSemantic,
 };
 use vcod_common::pk3::Pk3Fs;
 
 /// cod2_world.wgsl with CoD4's flag waves and the image samplers.
 const COD2_WORLD_PARTS: &str = concat!(
     include_str!("../cod2_world.wgsl"),
+    include_str!("../cod2_point.wgsl"),
     include_str!("../cod4_flag.wgsl"),
     include_str!("../cod4_sunshadow_recv.wgsl"),
     include_str!("../tex_samplers.wgsl"),
@@ -143,8 +144,8 @@ pub(super) const M_NOFOG: u32 = 8;
 const M_COD4: u32 = 16;
 /// The CoD4 set reads its normal map.
 const M_NORMAL: u32 = 32;
-/// A CoD4 `mc_ambient_*` set: the volume's block centre, the sun without
-/// `N.L` (`Cod4Light::GridAmbient`).
+/// A static model's `ambient` set, CoD2's (`ModelLight::Ambient`) or CoD4's
+/// (`Cod4Light::GridAmbient`): its block's centre, the sun without `N.L`.
 const M_AMBIENT: u32 = 64;
 /// A CoD4 `mc_l_*_flag_*` set: the vertices wave, the sun takes `|N.L|`
 /// (`Cod4Lit::flag`).
@@ -306,12 +307,10 @@ pub fn draws_cod4_water(sh: &Material, v: StageVariant) -> bool {
 }
 
 /// Whether a static prop batch of `sh` draws through the lit pipeline's
-/// `fs_smodel`: a probe lit set with an `lprobe_smc*` technique and an
-/// unblended or alpha-blended stage (cod2-materials.md 9.6).
+/// `fs_smodel`: a set with an `lprobe_smc*` technique and an unblended or
+/// alpha-blended stage (cod2-materials.md 9.6).
 pub fn draws_smodel(sh: &Material, v: StageVariant) -> bool {
-    sh.model_light == vcod_common::material::ModelLight::Probe
-        && sh.smodel.is_some()
-        && variant_state(v).is_some()
+    sh.smodel.is_some() && variant_state(v).is_some()
 }
 
 /// A lit batch's rows in the tables' `materials` and `lighting`. With `water`
@@ -1311,7 +1310,10 @@ impl<'a> Cod2Builder<'a> {
             Some(&i) => i,
             None => {
                 let waves = lit.cod4.is_some_and(|c| c.flag);
-                let record = self.material_record(fs, bundle_views, rule, sh, lit);
+                let mut record = self.material_record(fs, bundle_views, rule, sh, lit);
+                if entry == LitEntry::Smodel && sh.model_light == ModelLight::Ambient {
+                    record.uniform.flags[0] |= M_AMBIENT;
+                }
                 let uniform = record.uniform;
                 let i = self.tables.materials.push(record);
                 // one shader per technique, as retail compiles them
@@ -2195,6 +2197,7 @@ fn make_sky_pipeline(
 pub(super) mod tests {
     use super::*;
     use vcod_common::fguard;
+    use vcod_common::static_light::SceneLight;
 
     /// The scene target the tests' pipelines draw into.
     const TARGET: (wgpu::TextureFormat, u32) = (super::super::SCENE_FORMAT, 4);
@@ -2582,6 +2585,8 @@ pub(super) mod tests {
         f.extend([0.0, 0.0, f32::from(u8::from(exp_fog.is_some())), 0.0]);
         f.extend([0.0; 4]);
         f.extend(glam::Mat4::IDENTITY.to_cols_array());
+        // no point lights
+        f.resize(crate::renderer::CAMERA_FLOATS, 0.0);
         bytemuck::cast_slice(&f).to_vec()
     }
 
@@ -2806,13 +2811,11 @@ pub(super) mod tests {
             usage: wgpu::BufferUsages::VERTEX,
         });
         let eye = glam::Vec3::new(0.0, 0.0, 10.0);
-        let shade = |fog| {
-            let cam = camera_group(
-                &device,
-                &queue,
-                &camera,
-                &camera_bytes(glam::Mat4::IDENTITY, eye, fog),
-            );
+        let shade_under = |fog, light: Option<SceneLight>| {
+            let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, fog);
+            let points = crate::cod2_light::point_lights(&[], light.as_slice());
+            bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
+            let cam = camera_group(&device, &queue, &camera, &bytes);
             centre_texel(&device, &queue, |pass| {
                 pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
                 pass.set_bind_group(0, &cam, &[]);
@@ -2830,6 +2833,7 @@ pub(super) mod tests {
                 );
             }
         };
+        let shade = |fog| shade_under(fog, None);
         // lightmap (200, 100, 0) plus the sun's 0.2 * 255 = 51 on each
         let lit = [251.0, 151.0, 51.0];
         close(shade(None), lit);
@@ -2842,6 +2846,19 @@ pub(super) mod tests {
             shade(Some(([0.0, 0.0, 1.0], 0.1))),
             [0, 1, 2].map(|k| lit[k] * keep + fogged[k]),
         );
+        // A light straight over the surface at half its radius: falloff 0.5 (`l_point`).
+        let light = SceneLight {
+            origin: glam::Vec3::new(0.0, 0.0, 50.5),
+            color: glam::Vec3::new(0.0, 0.4, 0.8),
+            intensity: 100.0,
+        };
+        close(shade_under(None, Some(light)), [251.0, 202.0, 153.0]);
+        // and one that does not reach it
+        let far = SceneLight {
+            intensity: 50.0,
+            ..light
+        };
+        close(shade_under(None, Some(far)), lit);
     }
 
     /// A 4 x 4 `.iwi` of one A8R8G8B8 texel `rgba`, unmipped.
@@ -4356,7 +4373,7 @@ pub(super) mod tests {
             detail_scale: [1.0, 1.0],
         };
         let sh = Material {
-            model_light: vcod_common::material::ModelLight::Probe,
+            model_light: ModelLight::Probe,
             smodel: Some(sm),
             textures: vec![
                 bind_tex(TexSemantic::Color, "c"),
@@ -4375,6 +4392,18 @@ pub(super) mod tests {
             (StageVariant::Opaque, true, false),
         );
         assert_eq!(bind.entry, LitEntry::Smodel);
+        // `ambient_*`: the corners' mean and the whole sun, whatever the normal
+        let ambient = Material {
+            name: "ambient".into(),
+            model_light: ModelLight::Ambient,
+            smodel: Some(vcod_common::material::ProbeLit {
+                specular: false,
+                ..sm
+            }),
+            ..sh.clone()
+        };
+        let facts = (StageVariant::Opaque, true, false);
+        let ambient = b.bind_smodel(&fs, &mut views, ImageRule::FULL, &ambient, facts);
         // a prop's frame: normal up, tangent along +x turned 30 degrees
         // about z, binormal across it
         let (t, bn) = (
@@ -4407,13 +4436,15 @@ pub(super) mod tests {
             &camera,
             &camera_bytes(glam::Mat4::IDENTITY, eye, None),
         );
-        let px = centre_texel(&device, &queue, |pass| {
-            pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
-            pass.set_bind_group(0, &cam, &[]);
-            pass.set_bind_group(1, &tables.group, &[]);
-            pass.set_vertex_buffer(0, vbuf.slice(..));
-            pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
-            pass.draw(0..3, rec(&bind));
+        let [px, ambient_px] = [bind, ambient].map(|bind| {
+            centre_texel(&device, &queue, |pass| {
+                pass.set_pipeline(world.pipeline(StageVariant::Opaque, true, &bind));
+                pass.set_bind_group(0, &cam, &[]);
+                pass.set_bind_group(1, &tables.group, &[]);
+                pass.set_vertex_buffer(0, vbuf.slice(..));
+                pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
+                pass.draw(0..3, rec(&bind));
+            })
         });
 
         // the HLSL by hand: the cache holds bytes, the lookup weights its
@@ -4446,11 +4477,17 @@ pub(super) mod tests {
         eprintln!("got {px:?}, want {want:?} (weights {w:?}, N.L {n_dot_l}, strength {strength})");
         // the tilt spreads the weight over several corners
         assert!(w.iter().filter(|&&x| x > 0.05).count() >= 3, "{w:?}");
-        for k in 0..3 {
-            assert!(
-                (f32::from(px[k]) - want[k]).abs() <= 2.0,
-                "{px:?} vs {want:?}"
-            );
+        let ambient_want: [f32; 3] = std::array::from_fn(|k| {
+            let mean = (0..8).map(|j| unit(texel(j)[k])).sum::<f32>() / 8.0;
+            diffuse[k] * (mean + vis * sun_colour) * 255.0
+        });
+        for (px, want) in [(px, want), (ambient_px, ambient_want)] {
+            for k in 0..3 {
+                assert!(
+                    (f32::from(px[k]) - want[k]).abs() <= 2.0,
+                    "{px:?} vs {want:?}"
+                );
+            }
         }
     }
 

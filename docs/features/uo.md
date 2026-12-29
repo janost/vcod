@@ -97,6 +97,8 @@ Vehicles:
   (`getTurretHeat`, frame by frame) match retail captures,
   and so does a satchel shot off or set off by another's blast
   (coduo-diff.md 21).
+- Rockets leave their launcher's smoke trail
+  (cod11-events-and-fx.md 5e).
 - Pickups fill UO's slots: a satchel or binoculars go in their own slot
   and keep the primary, a held satchel takes ammo, and the binoculars are
   never dropped. A swap's dropped weapon stays on the ground; past

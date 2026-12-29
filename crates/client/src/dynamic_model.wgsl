@@ -362,7 +362,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
         if (light_sets[in.light_set].ambient.w >= -1.5) {
             dyn = dyn_shadow(in.screen);
         }
-        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, flags, flag, dyn, camera.eye_fog_mode.xyz);
+        lit = cod2_probe_sided(light_sets[in.light_set], tex, in.vcol, in.uv, fr, in.half_angle, flags, flag, dyn, camera.eye_fog_mode.xyz, in.world_pos);
     } else {
         lit = stage_colour(tex, in.light, in.vcol, flags, stage.tint, camera.time_pad.y);
     }
