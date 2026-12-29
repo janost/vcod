@@ -423,7 +423,7 @@ fn entity_draw(sh: &Material, fs: &Pk3Fs) -> Option<Draw> {
     let lib = vcod_common::material::MaterialLib::from_materials([(sh.clone(), None)], 0);
     let mut warns = vcod_common::shader::WarnSet::default();
     let ent = crate::entity_material::load(fs, &lib, &sh.name, &mut warns);
-    d.blend = sh.stages[0].blend.as_ref().map(|(s, t)| {
+    d.blend = ent.stages[0].blend.as_ref().map(|(s, t)| {
         pair(
             crate::entity_material::wgpu_blend_factor(s),
             crate::entity_material::wgpu_blend_factor(t),

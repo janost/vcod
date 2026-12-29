@@ -36,7 +36,7 @@ fn factor(f: Factor) -> BlendFactor {
 
 /// `None` for (One, Zero). Where the pixel shader premultiplies its colour by its alpha
 /// (`TechClass::premultiplied`) a source factor of One draws as SrcAlpha, as vcod's stage does not
-/// premultiply but for [`Cod4Lit::glass`] (cod4-world.md 8.1).
+/// premultiply (cod4-world.md 8.1). The paths that write [`Cod4Lit::glass`] premultiplied set One.
 fn blend_of(st: &GfxState, premultiplied: bool) -> Option<(BlendFactor, BlendFactor)> {
     let (s, d, _) = st.blend?;
     match (s, d) {
@@ -155,7 +155,7 @@ pub fn compile(m: &MapMaterial) -> Material {
     let premultiplied = class.is_some_and(|c| c.premultiplied);
     let glass =
         class.is_some_and(|c| c.family == Family::Lit && c.blend == Blend::Blend && c.spec_map);
-    let blend = blend_of(&st, premultiplied && !glass);
+    let blend = blend_of(&st, premultiplied);
     let state = color_texture(m).map_or(SamplerState::default(), |t| t.state);
     out.nomipmaps = state.no_mips();
     let mut bundles = vec![bundle(color_image(m), state.clamp())];
@@ -403,14 +403,17 @@ mod tests {
         let t = compile(&material("wc_l_sm_t0c0", [0x1812_B012, 0xD]));
         assert_eq!(t.stages[0].alpha_func, Some(AlphaFunc::Ge128));
         assert!(t.phong.unwrap().alpha);
-        // glass keeps its (One, InvSrcAlpha), a blend set without a specular map does not
+        // a stage draws both sets unpremultiplied, an impact mark's too; one is glass to a lit path
         let blend = |set| compile(&material(set, [0x1928_9162, 0xC]));
         let (pane, plain) = (blend("mc_l_sm_b0c0s0"), blend("mc_l_sm_b0c0"));
         let glass = |m: &Material| m.phong.unwrap().cod4.unwrap().glass;
         assert!(glass(&pane) && !glass(&plain));
-        let over = |src| Some((src, BlendFactor::OneMinusSrcAlpha));
-        assert_eq!(pane.stages[0].blend, over(BlendFactor::One));
-        assert_eq!(plain.stages[0].blend, over(BlendFactor::SrcAlpha));
+        for m in [pane, plain, blend("wc_l_sm_b0c0s0")] {
+            assert_eq!(
+                m.stages[0].blend,
+                Some((BlendFactor::SrcAlpha, BlendFactor::OneMinusSrcAlpha))
+            );
+        }
         // a 2x trilinear texture clamped on v, then a linear one without mipmaps
         let mut own = material("wc_l_sm_r0c0n0s0", [0x1812_8812, 0xD]);
         own.textures[0].state = SamplerState(0x53);

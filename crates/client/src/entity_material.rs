@@ -130,6 +130,12 @@ pub fn cod4(m: &Material) -> Material {
         return m.clone();
     };
     let mut m = lit_stages(m);
+    // `cod4_model` writes glass premultiplied
+    if p.cod4.is_some_and(|c| c.glass) {
+        for (src, _) in m.stages.iter_mut().filter_map(|st| st.blend.as_mut()) {
+            *src = BlendFactor::One;
+        }
+    }
     m.probe = Some(vcod_common::material::ProbeLit {
         specular: p.specular,
         alpha: p.alpha,
