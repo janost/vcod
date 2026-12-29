@@ -420,10 +420,12 @@ impl Cod2Client {
         // "The soak").
         if let Some(paths) = s.take_level_effects(cx.fs) {
             let t0 = std::time::Instant::now();
-            let (marks, sprites) = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
-            cx.r.prewarm_marks(cx.fs, marks.iter().map(|m| &**m));
+            let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
+            cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
             let tracer = crate::fx::cod2_tracer::MATERIAL;
-            cx.r.prewarm_fx(cx.fs, sprites.iter().map(|m| &**m).chain([tracer]));
+            let sprites = built.sprites.iter().map(String::as_str);
+            cx.r.prewarm_fx(cx.fs, sprites.chain([tracer]));
+            cx.r.set_fx_order(crate::renderer::FxNames::Cod2(built.order));
             vcod_common::laps::span(t0, || "cod2 level effects".into());
         }
         let brass = cx

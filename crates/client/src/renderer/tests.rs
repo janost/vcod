@@ -52,6 +52,7 @@ fn gather_copies_visible_ranges_batch_by_batch() {
 #[test]
 fn past_the_quad_cap_the_farthest_go() {
     let at = |x: usize| crate::fx::sim::FxQuad {
+        blast: 0,
         verts: [[x as f32, 0.0, 0.0]; 4],
         uvs: [[0.0; 2]; 4],
         rgba: [1.0; 4],
@@ -3432,6 +3433,32 @@ mod uo {
         );
     }
 
+    /// CoD2 (Mac 0x58d06): blast by blast, in one the last registered shader first, whatever its
+    /// material's sort.
+    #[test]
+    fn a_cod2_blast_draws_by_registration() {
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let Some((mut r, _errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_fx_order(FxNames::Cod2(["smoke", "fire"].map(String::from).into()));
+        let quad = |blast: u32, shader: &str| {
+            let mut q = frame_rig::fx_quad(glam::Vec3::ZERO, 0.0, 100.0, shader);
+            q.blast = blast;
+            q
+        };
+        let quads = [
+            (2, "smoke"),
+            (1, "smoke"),
+            (2, "late"),
+            (1, "fire"),
+            (0, "tracer"),
+        ];
+        r.set_fx_quads(&fs, quads.map(|(b, s)| quad(b, s)).into(), 0.0);
+        let drawn: Vec<&str> = r.fx.runs.iter().map(|r| &*r.image).collect();
+        assert_eq!(drawn, ["tracer", "fire", "smoke", "late", "smoke"]);
+    }
+
     /// The order `shaderlist 1` prints in the retail UO client on this demo
     /// (cod11-events-and-fx.md 10).
     #[test]
@@ -3450,9 +3477,9 @@ mod uo {
         let weapons = vcod_common::weapon_table::from_configstring(&fs, &cs[7]);
         let paths = crate::fx::registry::level_effects(cs, &p.cs, &weapons, true);
         let mut fx = crate::fx::sim::FxSystem::new();
-        let built = fx.preload_cod1(&fs, paths.iter().map(String::as_str));
+        let built = fx.preload(&fs, paths.iter().map(String::as_str));
         let lib = material_lib(&fs);
-        let mut order = FxOrder::new(&lib, &built.order);
+        let mut order = FxOrder::new(&lib, &FxNames::Cod1(built.order.clone()));
         let retail = [
             "smoke/smk_p_none_wht_a",
             "weapon_v/smk_p_none_wht_a",

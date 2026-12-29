@@ -125,6 +125,7 @@ pub(crate) mod tables;
 mod upload;
 mod world_encode;
 mod world_load;
+pub use draw_list::FxNames;
 use draw_list::*;
 pub(crate) use draw_list::{AFTER_THE_WORLD, ShaderList};
 pub(crate) use dynamic::*;
@@ -360,8 +361,7 @@ enum Target {
 pub struct Prewarmed {
     marks: BTreeSet<String>,
     sprites: BTreeSet<String>,
-    /// [`Renderer::set_fx_order`]'s names.
-    fx_order: Option<Vec<String>>,
+    fx_order: Option<FxNames>,
 }
 
 /// What the loaded map brought and its last frame set, which goes whole

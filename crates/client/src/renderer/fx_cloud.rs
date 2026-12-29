@@ -424,11 +424,13 @@ impl Renderer {
         let mut capped = false;
         while let Some(first) = rest.first() {
             let name = first.shader.as_str();
-            let len = rest.iter().take_while(|c| c.shader == name).count();
+            let same = |c: &&cod2_cloud::FxCloud| c.shader == name && c.blast == first.blast;
+            let len = rest.iter().take_while(same).count();
             let (group, tail) = rest.split_at(len);
             rest = tail;
             let sh = self.shader_lib.get(name);
-            let sort = sh.map_or(SORT_BLEND, |sh| sh.sort);
+            let fx_order = self.level.fx_order.as_mut();
+            let place = fx_order.map_or(0, |o| o.place(&self.shader_lib, name));
             let draws = fx_stage_draws(sh, name, time);
             // The group's near end with every stage, as many as fit.
             let fit = fits(MAX_CLOUDS - instances.len(), group.len(), draws.len());
@@ -477,7 +479,8 @@ impl Renderer {
                     image: draw.image.to_string(),
                     blend: draw.blend,
                     quads: 0,
-                    sort,
+                    sort: SORT_BLAST,
+                    place: (first.blast, place),
                     feather: false,
                     view_depth: false,
                     distort: false,
@@ -494,9 +497,10 @@ impl Renderer {
             .clouds
             .upload(&self.queue, &instances, clouds.right, clouds.up);
         self.fx.clouds.spheres = spheres;
-        // after every run of their sort, in their own far-to-near order
+        // after every run of their blast and shader, in their own far-to-near order
         for run in runs {
-            let at = self.fx.runs.partition_point(|r| r.sort <= run.sort);
+            let key = |r: &FxRun| (r.sort, r.place);
+            let at = self.fx.runs.partition_point(|r| key(r) <= key(&run));
             self.fx.runs.insert(at, run);
         }
     }

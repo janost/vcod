@@ -293,18 +293,63 @@ impl ShaderList {
     }
 }
 
-/// The effect shaders' places in CoD1's sorted shader list, by the order the
-/// cgame registers them (cod11-events-and-fx.md 10).
-pub(super) struct FxOrder {
+/// The level's effect shaders in the order the cgame registers them.
+#[derive(Clone)]
+pub enum FxNames {
+    Cod1(Vec<String>),
+    Cod2(Vec<String>),
+}
+
+/// Where a CoD2 effect draws among the sorts: its surfaces' keys lie above every other's
+/// (`fx_sort`, Mac 0xc5a04).
+pub(super) const SORT_BLAST: f32 = 40.0;
+
+/// The effect shaders' places in one sort or blast.
+pub(super) enum FxOrder {
+    Cod1(SortedShaders),
+    /// By the materials' addresses, which the hunk gives out downward (Mac 0x38358,
+    /// CoD2MP_s.exe 0x42cb80): the last registered draws first.
+    Cod2(HashMap<String, u32>),
+}
+
+impl FxOrder {
+    pub(super) fn new(lib: &MaterialLib, names: &FxNames) -> Self {
+        match names {
+            FxNames::Cod1(names) => FxOrder::Cod1(SortedShaders::new(lib, names)),
+            FxNames::Cod2(names) => {
+                let places = names.iter().cloned().zip((0..u32::MAX).rev());
+                FxOrder::Cod2(places.collect())
+            }
+        }
+    }
+
+    /// The place of `name`, registered now when the level did not name it.
+    pub(super) fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
+        match self {
+            FxOrder::Cod1(list) => list.place(lib, name),
+            FxOrder::Cod2(places) => {
+                if let Some(&p) = places.get(name) {
+                    return p;
+                }
+                let next = u32::MAX - 1 - places.len() as u32;
+                places.insert(name.to_string(), next);
+                next
+            }
+        }
+    }
+}
+
+/// CoD1's sorted shader list (cod11-events-and-fx.md 10).
+pub(super) struct SortedShaders {
     list: ShaderList,
     /// Index into `places`.
     ids: HashMap<String, usize>,
     places: Vec<u32>,
 }
 
-impl FxOrder {
-    pub(super) fn new(lib: &MaterialLib, names: &[String]) -> Self {
-        let mut order = FxOrder {
+impl SortedShaders {
+    fn new(lib: &MaterialLib, names: &[String]) -> Self {
+        let mut order = SortedShaders {
             list: ShaderList::new(Vec::new(), ImageNumbers::default()),
             ids: HashMap::new(),
             places: Vec::new(),
@@ -316,8 +361,7 @@ impl FxOrder {
         order
     }
 
-    /// The place of `name`, registered now when the level did not name it.
-    pub(super) fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
+    fn place(&mut self, lib: &MaterialLib, name: &str) -> u32 {
         if !self.ids.contains_key(name) {
             self.register(lib, name);
             self.update_places();

@@ -328,6 +328,7 @@ mod tests {
 
     fn fx_quad() -> crate::fx::sim::FxQuad {
         crate::fx::sim::FxQuad {
+            blast: 0,
             verts: [
                 [50.0, 40.0, -40.0],
                 [50.0, -40.0, -40.0],
