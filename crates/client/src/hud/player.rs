@@ -1419,7 +1419,6 @@ pub(crate) mod tests {
         out
     }
 
-    /// A new HUD's first frame on a 640 by 480 window.
     /// The HUD of a new life, whose first frame shows the weapon's name.
     fn spawned() -> PlayerHud {
         let mut hud = PlayerHud::default();
@@ -1427,6 +1426,7 @@ pub(crate) mod tests {
         hud
     }
 
+    /// A new HUD's first frame on a 640 by 480 window.
     fn drawn(p: &PlayerView, f: &HudFrame) -> Vec<HudQuad> {
         let v = Virtual::new((640.0, 480.0));
         paint(&mut spawned(), p, f, &v)
