@@ -360,7 +360,7 @@ mod tests {
         };
         let sp = ScreenPlacement::cod4(640.0, 480.0);
         let mut out = Vec::new();
-        let (Some(Some(l)), shell) = (&hud.loaded, Shell::new()) else {
+        let (Some(Some(l)), shell) = (&hud.loaded, Shell::cod4()) else {
             unreachable!()
         };
         hud.draw_elems(l, &s, &[e], false, &sp, 4000, &shell, &mut out);
