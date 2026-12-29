@@ -2609,6 +2609,16 @@ impl GameHost {
         self.missiles.free_ground_refs(num);
     }
 
+    /// Whether entity `n`'s `s.pos.trType` is set at level time `now`: an item on it falls again in
+    /// CoD2's and CoD4's `G_RunItem` (0x8107dfb, 0x80908cb). A client's always is.
+    pub fn moves(&self, n: u32, now: i32) -> bool {
+        self.ents.handle(n).is_some_and(|id| {
+            self.ents.get(id).is_some_and(|e| e.client.is_some())
+                || self.links.contains(id)
+                || (self.movers.wire(id, now)).is_some_and(|(pos, _)| pos.tr_type != 0)
+        })
+    }
+
     /// Every due think at once, for tests. The server runs [`GameHost::run_entity_think`] on each
     /// entity's turn.
     pub fn run_entity_thinks(&mut self, _cx: &mut Cx, now_ms: i32) {

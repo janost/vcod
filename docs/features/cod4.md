@@ -314,6 +314,10 @@ CoD2 effect path:
 - Looping effects for their whole life: `spawnFx`, `playLoopedFx` and
   the map's createfx ambience (mp_crash's fires start settled). Each
   element spawns inside its `spawnRange` and fades over its distances.
+- The light of a flash, an explosion or a fire falls on the walls, the props,
+  the players, the vehicles and the gun, from at most four of a frame's: the
+  nearest, each distance taken in its light's own radius
+  ([cod4-world.md](../research/cod4-world.md) 3.7).
 - Client-side bullets: every round traced from the eye (ours) or the
   muzzle (others') with the server's seeded spread, stopping on players'
   boxes and script models, piercing the world with exit impacts (Deep

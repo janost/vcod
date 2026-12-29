@@ -101,10 +101,11 @@ pub(super) struct WorldGpu {
     /// The dlight pass's stages and, per parent batch, its entries there.
     pub(super) dlight_batches: Vec<DlightBatch>,
     pub(super) dlights_of_batch: Vec<Vec<u32>>,
-    /// The soups whose batch takes dlights, ascending: the frame's lit
-    /// soups come from these, not from every soup (cod4-client-perf.md 49).
+    /// The soups whose batch takes dynamic lights ([`Self::takes_lights`]), ascending: the frame's
+    /// lit soups come from these, not from every soup (cod4-client-perf.md 49).
     pub(super) dlight_soups: Vec<u32>,
-    /// This frame's per-light ranges, indices into `dlight_index_buf`.
+    /// This frame's ranges per light, on CoD2 and CoD4 of all its lights together, indices into
+    /// `dlight_index_buf`.
     pub(super) dlight_runs: Vec<DlightRun>,
     pub(super) dlight_indices: Vec<u32>,
     pub(super) dlight_index_buf: wgpu::Buffer,
@@ -140,6 +141,19 @@ pub(super) struct MovedRecords {
 }
 
 impl WorldGpu {
+    /// Whether a light draws over `batch`: in CoD1's dlight pass, or in the point lights' pass of
+    /// CoD2 and CoD4 ([`Renderer::encode_points`]).
+    pub(super) fn takes_lights(&self, batch: u32) -> bool {
+        let takes = |c2: &cod2::Cod2World, sb: u32| {
+            let lit = self.stage_batches[sb as usize].cod2;
+            lit.is_some_and(|l| c2.points_pipeline(&l).is_some())
+        };
+        !self.dlights_of_batch[batch as usize].is_empty()
+            || (self.cod2.as_ref()).is_some_and(|c2| {
+                (self.stages_of_batch[batch as usize].iter()).any(|&sb| takes(c2, sb))
+            })
+    }
+
     /// The `world_records` row of lit stage batch `sb` drawn in world set
     /// `set` ([`Renderer::world_sets`]): its own row in the world's set, its
     /// moved model's copy in a moved one's.
@@ -1793,12 +1807,6 @@ impl Renderer {
         animated.reverse();
         animated.retain(|(_, _, slot)| written.insert(*slot));
         animated.reverse();
-        let dlight_soups = (0..soup_ranges.len() as u32)
-            .filter(|&si| {
-                soup_ranges[si as usize]
-                    .is_some_and(|r| !dlights_of_batch[r.batch as usize].is_empty())
-            })
-            .collect();
         let model_soups: Vec<std::ops::Range<usize>> = bsp
             .models
             .iter()
@@ -1820,7 +1828,7 @@ impl Renderer {
             &mut self.tables.world_records,
         );
         self.tables.reserve_world(device);
-        self.world = Some(WorldGpu {
+        let mut world = WorldGpu {
             sun_casters,
             vertex_buf,
             cod2: cod2_world,
@@ -1892,7 +1900,7 @@ impl Renderer {
             moved_draws: Vec::new(),
             s_axis_buf,
             soup_bounds: dlight::soup_bounds(bsp),
-            dlight_soups,
+            dlight_soups: Vec::new(),
             dlight_batches,
             dlights_of_batch,
             dlight_runs: Vec::new(),
@@ -1904,7 +1912,13 @@ impl Renderer {
                 mapped_at_creation: false,
             }),
             shadow_casters: None,
-        });
+        };
+        world.dlight_soups = (0..world.soup_ranges.len() as u32)
+            .filter(|&si| {
+                world.soup_ranges[si as usize].is_some_and(|r| world.takes_lights(r.batch))
+            })
+            .collect();
+        self.world = Some(world);
         self.fit_dynamic_shadows();
         self.dynamic.materials.set_shader_list(shader_list);
         // the materials were dropped with the old map

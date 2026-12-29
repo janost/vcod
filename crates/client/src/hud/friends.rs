@@ -1,7 +1,7 @@
 //! Teammates on the compass (`CG_PLAYER_COMPASS_FRIENDS`): the ones in the
 //! snapshot, and the one out of it the server packs into
 //! `iCompassFriendInfo`. docs/research/cod11-hud-protocol.md, section 9,
-//! "Compass friendlies".
+//! "Compass friendlies"; CoD2 draws them itself (cod2-hud.md 6).
 
 use super::HudQuad;
 use super::hudelem::Virtual;
@@ -42,7 +42,8 @@ impl Mark {
     }
 }
 
-/// `iCompassFriendInfo` read against the playerstate's origin. 0 is nobody.
+/// `iCompassFriendInfo` read against the playerstate's origin, CoD2's against the eye. 0 is
+/// nobody.
 pub fn decode_friend_info(info: i32, origin: [f32; 3], pinged: bool) -> Option<Sighting> {
     if info == 0 {
         return None;
@@ -109,20 +110,26 @@ impl CompassFriends {
         }
     }
 
-    /// `(client, chat)` for every teammate seen in the last 800 ms but
-    /// `own`; `chat` picks the chat icon over the arrow, on the second half
-    /// of each 500 ms flash period.
-    fn live(&mut self, now: i32, own: i32) -> Vec<(usize, bool)> {
+    /// Where every teammate seen in the last 800 ms but `own` was; `pinged` picks the chat icon
+    /// over the arrow, on the second half of each 500 ms flash period.
+    pub fn live(&mut self, now: i32, own: i32) -> Vec<Sighting> {
         let mut live = Vec::new();
         for (i, slot) in self.slots.iter_mut().enumerate() {
             if now < slot.seen {
                 slot.seen = 0;
             }
-            if slot.seen < now - LINGER_MS || i as i32 == own || slot.at.is_none() {
+            let Some(at) = slot.at else {
+                continue;
+            };
+            if slot.seen < now.wrapping_sub(LINGER_MS) || i as i32 == own {
                 continue;
             }
-            let chat = now < slot.flash_until && (slot.flash_until - now) % 500 >= 250;
-            live.push((i, chat));
+            live.push(Sighting {
+                client: i as u32,
+                at,
+                yaw: slot.yaw,
+                pinged: now < slot.flash_until && (slot.flash_until - now) % 500 >= 250,
+            });
         }
         live
     }
@@ -137,13 +144,11 @@ impl CompassFriends {
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
-        for (i, chat) in self.live(now, own) {
-            let slot = &self.slots[i];
-            let mark = slot.at.expect("live slots have a mark");
-            let (dx, dy) = mark.offset(view_yaw, eye);
+        for s in self.live(now, own) {
+            let (dx, dy) = s.at.offset(view_yaw, eye);
             let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = ICON / 2.0;
-            if chat {
+            if s.pinged {
                 out.push(v.quad(
                     cx - half,
                     cy - half,
@@ -157,7 +162,7 @@ impl CompassFriends {
                 out.push(v.rotated(
                     (cx, cy),
                     corners,
-                    view_yaw - slot.yaw,
+                    view_yaw - s.yaw,
                     rgba,
                     "gfx/hud/hud@objective_friendly.tga",
                 ));
@@ -184,8 +189,8 @@ mod tests {
         let mut c = CompassFriends::default();
         c.feed(10_000, [seen(3, Mark::At([0.0; 2]), false)], 3000);
         c.feed(10_000, [seen(5, Mark::At([0.0; 2]), false)], 3000);
-        let live = |c: &mut CompassFriends, now| -> Vec<usize> {
-            c.live(now, 5).into_iter().map(|(i, _)| i).collect()
+        let live = |c: &mut CompassFriends, now| -> Vec<u32> {
+            c.live(now, 5).into_iter().map(|s| s.client).collect()
         };
         assert_eq!(live(&mut c, 10_000), [3]);
         assert_eq!(live(&mut c, 10_800), [3]);
@@ -201,7 +206,7 @@ mod tests {
         c.feed(1_000, [seen(2, Mark::At([0.0; 2]), true)], 3000);
         let chat = |c: &mut CompassFriends, now: i32| {
             c.feed(now, [seen(2, Mark::At([0.0; 2]), true)], 3000);
-            c.live(now, -1)[0].1
+            c.live(now, -1)[0].pinged
         };
         // 3000 ms left: 0 into the period, the arrow; 250 left of a period
         // and above it, the chat icon.

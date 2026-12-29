@@ -1757,10 +1757,11 @@ pub(crate) mod rig {
             &self.sv.level().unwrap().players[slot].as_ref().unwrap().ps
         }
 
-        /// Stands `slot` still at `at`.
+        /// Stands `slot` still at `at`, a climb under way dropped.
         pub fn pin(&mut self, slot: usize, at: Vec3) {
             let p = self.sv.level_mut().unwrap().players[slot].as_mut().unwrap();
             (p.ps.origin, p.ps.velocity) = (at, Vec3::ZERO);
+            p.ps.pm_flags &= !vcod_cod2::pmove::pmf::MANTLE;
         }
 
         /// [`Self::pin`] for a bot that plans its way afresh from there.

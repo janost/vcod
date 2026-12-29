@@ -1,5 +1,6 @@
 use vcod_cod4::hud as h;
-use vcod_cod4::net::parse::Snapshot;
+use vcod_cod4::net::delta::PlayerState;
+use vcod_cod4::net::parse::{Gamestate, Snapshot};
 use vcod_cod4::ps_word;
 use vcod_cod4::scriptmenu::LayoutItem;
 
@@ -35,13 +36,14 @@ impl Cod4Hud {
         };
         let list = crate::play::cod4::weapon_list(gs);
         let ps = &snap.ps;
+        let selected = self.selection(s, ps);
         for it in &layout.items {
             if !it.visible(env) {
                 continue;
             }
             match it.owner_draw {
                 od @ 166..=169 => {
-                    let slot = action_slot(s, snap, (od - 166) as usize);
+                    let slot = action_slot(s, snap, selected, (od - 166) as usize);
                     let mut rgba = it.fore_color;
                     if slot.active {
                         for c in &mut rgba[..3] {
@@ -364,15 +366,29 @@ impl HeldAmmo {
     }
 }
 
-/// `cg.weaponSelect` while held, else `ps.weapon` (0x440fa0). A demo and a followed view select
-/// nothing here.
-fn selected_weapon(s: &Cod4Session, ps: &vcod_cod4::net::delta::PlayerState) -> u32 {
-    let own =
-        (s.gamestate()).is_some_and(|g| ps.word(ps_word!("clientNum")) == g.client_num as u32);
+/// Whether our own keys select the weapon of `ps`: no demo, no followed view.
+fn selects(s: &Cod4Session, ps: &PlayerState) -> bool {
+    let own = |g: &Gamestate| ps.word(ps_word!("clientNum")) == g.client_num as u32;
+    s.is_live() && s.gamestate().is_some_and(own)
+}
+
+/// `cg.weaponSelect` while held, else `ps.weapon` (0x440fa0). 1.7 counts a stale selection in a
+/// demo and a followed view; here it is the weapon in the hand.
+fn selected_weapon(s: &Cod4Session, ps: &PlayerState) -> u32 {
     let selected = s.input.weapons().0;
-    match own && !s.is_demo() && held_weapons(ps).any(|w| w == selected) {
+    match selects(s, ps) && held_weapons(ps).any(|w| w == selected) {
         true => selected.into(),
         false => ps.word(ps_word!("weapon")),
+    }
+}
+
+impl Cod4Hud {
+    /// `cg.weaponSelect`, held or not.
+    pub(super) fn selection(&self, s: &Cod4Session, ps: &PlayerState) -> u8 {
+        match self.selected {
+            Some(x) if !selects(s, ps) => x.weapon,
+            _ => s.input.weapons().0,
+        }
     }
 }
 
@@ -523,7 +539,7 @@ impl Cod4Hud {
                     rgba,
                 });
             }
-            let alpha = self.selected.map_or(0.0, |x| name_alpha(now - x.1));
+            let alpha = self.selected.map_or(0.0, |x| name_alpha(now - x.at));
             if let Some((it, [x, y])) = item("weapname").filter(|_| alpha > 0.0) {
                 let mut name = self.message(&d.display_name);
                 if !d.mode_name.is_empty() {

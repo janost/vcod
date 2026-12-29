@@ -1214,6 +1214,94 @@ with the filter, 4.8% with the casters' samplers too, 4.3% with the light's
 axes (3.5.1); `bloc_stairs` (mp_bloc, eye 1191 -4574 358, pitch 35, yaw 270,
 no fixture) 10.1%, 9.5%, 7.0% and 1.2%. VERIFIED.
 
+### 3.7 Dynamic lights: techniques 21 to 23
+
+What an effect's light element does to the picture. Addresses are
+`iw3mp.exe`'s, function names INFERRED.
+
+- Who makes one: `R_AddOmniLightToScene` (0x5f7e30) has one caller, the omni
+  light element's draw (0x4984c0, called from 0x49854d), and the spot's
+  (0x5f7ee0) one, the spot element's (0x498560). VERIFIED (every `call` in the
+  binary). So no script, missile, entity or primary light adds one, and
+  because no stock MP zone holds a spot element (cod4-effects.md 5), every
+  dynamic light of a stock map is an omni. INFERRED.
+- The element hands over its place, its current size as the radius, and its
+  colour's three bytes over 255; the colour's alpha is not read. VERIFIED
+  (0x4984d9..0x49854d). A light whose radius is 0 is not added, nor one past
+  the 32nd of a frame ("MAX_ADDED_DLIGHTS(32) exceeded."). VERIFIED
+  (0x5f7e30..0x5f7ed1). The falloff is the light def `light_dynamic`
+  (0x5f3df5), whose image is `falloff_linear`: 32 texels, 255 up to the third,
+  then close to straight down to 0 at the last. VERIFIED (`common_mp`, the
+  iwi).
+- The choice, once a frame and only with `r_dlightLimit` (default 4, range 0
+  to 4, 0x62b34d) not 0 and the shader model 3 renderer (`[0xd584070]` 3,
+  0x5fa0c0): 0x60b620 drops a light whose sphere lies outside a plane of the
+  view; 0x634db0 keeps them all up to the limit, past it the ones 0x634d10
+  puts first. Its order (0x634c30) is a spot before an omni, then the smaller
+  `distance^2 / radius^2` from the eye, compared as cross products. VERIFIED
+  (the instructions). So a far explosion beats a near spark.
+- What a light reaches, each only if this frame's camera draws it and its set
+  has a technique 22: world surfaces whose box is within the radius (0x635510,
+  the test 0x6354c0), static models by their box (0x635af0, 0x635a60), then
+  0x636010's scene entities by their box, scene and dynamic entity models by
+  their sphere, and brush models by their box. VERIFIED (the instructions).
+  The view weapon is among the scene entities: an AK-47's flash in a dark room
+  lights the sleeve that holds it by 2.5 steps. VERIFIED (a capture). Nothing
+  adds a mark or an effect to a light's list. VERIFIED (the code that names
+  its address, 0xd024cd8). A light's list ends at 1024 world surfaces
+  (0x622db0) and 1024 static models (0x622bb0): past them retail leaves the
+  rest unlit. VERIFIED (the instructions).
+- Which sets have it: every `wc_l_*`, `mc_l_*` and `mc_ambient_*` set. The
+  unlit, water, sky, effect and distortion sets have none. VERIFIED
+  (`common_mp`, mp_crash, mp_backlot, mp_carentan).
+- The pass: `RB_DrawPointLights` (0x649fe0, from 0x64ad80) runs after the lit
+  stage, the decal stage and the sun, before the copy a heat haze reads and the
+  emissive stage (0x64b1f9..0x64b372). VERIFIED (the calls); the stages' names
+  are INFERRED. The decal stage merges lists 3 to 8 (0x5fa45b..0x5fa496), the
+  marks' own (cod4-effects.md 21) among them, so a scorch lies under the light
+  and not over it. VERIFIED (the instructions, a capture). For each light it
+  sets the scissor to the light's sphere on the screen, clears the target's
+  alpha there with the material `clear_alpha_stencil` (alpha write alone, no
+  depth test), and draws the light's list, sorted with the highest sort key
+  first (0x61aa20, called at 0x6368f8). VERIFIED (the instructions, the
+  material's state).
+- The state of technique 22 is one blend for every set, `InvDestAlpha, One`
+  with alpha written, no depth write; the depth test is equal for an opaque or
+  alpha tested material, less or equal for a blended one, and the cull, the
+  alpha test and the offset are the lit technique's. VERIFIED (the four
+  zones). So the layers composite from the front: a blended decal takes its
+  share and leaves the ground below it the rest. CoD2 masks the alpha out and
+  every layer adds its own (cod2-materials.md 9.15).
+- `l_omni_*.hlsl`, `L` the unit vector to the light, `d` the distance times
+  `1 / radius`: `colour map * vertex colour * attenuation(d) * saturate(N . L)
+  * light colour`, then the vertex's fog towards black (the constant
+  `fogColor` is a literal 0). The normal map and the detail map count as they do in
+  technique 7, the specular map and the lightmap do not. VERIFIED (bytecode).
+  - `t0`: a texel under half alpha is cut. `b0`: the colour times the alpha
+    `a = map * vertex`, the normal map's x and y times `a`, the alpha `a`.
+    `a0`: the colour times the vertex alpha, the alpha 0. `r0`: the alpha 1.
+    VERIFIED (bytecode).
+  - `l_omni_flag_*` takes `abs(N . L)`; `l_omni_skin_*` and
+    `mc_ambient_t0c0` are as the plain ones. VERIFIED (bytecode).
+  - `l_spot_*` (21) adds the cone of 3.5 and `l_spot_shad_*` (23) its shadow
+    map. An omni casts no shadow: its record's shadow byte is 0 (0x5f7ec5) and
+    0x6368b0 gives it technique 22 always. VERIFIED (the instructions).
+- The stock lights: a muzzle flash is (255, 182, 158) at 200 units, down to 1
+  in 100 ms; a frag (190, 161, 7) at 800 down to 100 and to black in 100 ms; a
+  flashbang and a cluster bomb 400 for 500 ms; `aerial_explosion` 1750 and
+  `aerial_explosion_large` 3500, both down to 0 in 1 s; for as long as they
+  burn a car's `car_damage_blacksmoke_fire` and `firelp_small_pm` 27 to 38 and
+  mp_convoy's tanks (`tank_fire_hatch`) 150; the flag bases and pickups 125.
+  VERIFIED (the elements of the 22 zones).
+
+vcod: `cod4_fx::drawn_lights` makes the choice, `Renderer::encode_points` draws
+the pass, all the lights at once: the alpha a layer leaves does not depend on
+the light. World surfaces and static models are its world batches, culled by
+their boxes, entities are culled by theirs, and the gun by a box round the eye.
+What differs from 1.7: no end at 1024 surfaces a light, on purpose (a wall past
+it stays dark in an explosion that lights its neighbours). The falloff is a
+straight line within 4 / 255 of the image's texels.
+
 ## 4. Technique sets by name
 
 The world surfaces of the 21 maps use 34 techsets. VERIFIED. The names
@@ -2305,8 +2393,8 @@ VERIFIED (the disassembly's shifts and masks). The field names are
   prepass, material, `customIndex`, probe and object. INFERRED (the bit
   order above). A second sort (0x61aa20, one caller at 0x6368f8) flips
   bits 54..59 before comparing (`not`, `shl 0x16`, `xor`, `and 0xfc00000`,
-  `xor`), so sort keys descend there. VERIFIED (the arithmetic). What that
-  list is was not chased.
+  `xor`), so sort keys descend there. VERIFIED (the arithmetic). It sorts a
+  dynamic light's list (3.7).
 
 ### 12.2 The material order
 
@@ -2354,7 +2442,9 @@ wins. INFERRED (control flow):
 - Blending has no say in it. mp_vacant's floor paper `wc/me_decal_papers`
   (key 14, alpha tested) covers `wc/me_trash01` (key 12, blended) on the
   same plane. VERIFIED (retail's shot, `vacant_hall`). vcod:
-  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort.
+  `materials::sort_of`, the unblended keys 3 and 4 as one opaque sort. In its
+  one list whatever has a technique 7 ends at the decals' sort, whatever its key,
+  and the emissive stage comes after it.
 
 ### 12.3 The world's surfaces and the lit list
 
