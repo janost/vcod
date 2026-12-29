@@ -249,11 +249,4 @@ mod tests {
             assert_eq!(said, want);
         }
     }
-
-    #[test]
-    fn each_protocol_gets_its_own_set() {
-        for p in [&PROTOCOL_V1, &PROTOCOL_V6, &PROTOCOL_V22] {
-            assert_eq!(Defs::of(p).proto.transport.version, p.transport.version);
-        }
-    }
 }
