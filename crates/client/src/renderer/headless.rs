@@ -213,6 +213,51 @@ pub(crate) fn read_texture(gpu: Gpu, texture: &wgpu::Texture, layer: u32, mip: u
     lines.flat_map(|l| &l[..line as usize]).copied().collect()
 }
 
+/// What `draw` draws over black into a target of `format` and `samples` with a depth buffer,
+/// resolved, as [`read_texture`] reads it.
+#[cfg(test)]
+pub(crate) fn shoot(
+    (device, queue): Gpu,
+    (format, samples): (wgpu::TextureFormat, u32),
+    (w, h): (u32, u32),
+    draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
+) -> Vec<u8> {
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+    let resolved = gpu_util::plain_texture(device, None, (w, h), format, usage);
+    let depth = create_depth_view(device, w, h, samples);
+    let out = resolved.create_view(&Default::default());
+    let msaa = (samples > 1).then(|| create_msaa_view(device, format, w, h, samples));
+    let mut enc = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: msaa.as_ref().unwrap_or(&out),
+                depth_slice: None,
+                resolve_target: msaa.is_some().then_some(&out),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        draw(&mut pass);
+    }
+    queue.submit([enc.finish()]);
+    read_texture((device, queue), &resolved, 0, 0)
+}
+
 #[cfg(test)]
 mod tests {
     use super::gpu_fault::{GpuFault, GpuFaults};
