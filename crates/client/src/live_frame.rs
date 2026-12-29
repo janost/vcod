@@ -241,6 +241,10 @@ impl App {
                 let kept = if p.is_v1() { 64 } else { 128 };
                 ring.interrupted(kept, snap.ps.get(p, PsField::CommandTime), now)
             });
+        let hud_ps = predicted
+            .is_none()
+            .then(|| snapshot_view_ps(p, net, render_time))
+            .flatten();
         let draw = hud::DrawToggles::read(&self.shell);
         let crosshair_client = newest.filter(|_| draw.names).and_then(|s| {
             let own = u32::try_from(viewer.ps_client).ok()?;
@@ -261,7 +265,7 @@ impl App {
             // timers move between snapshots.
             server_time: render_time.unwrap_or(0),
             snap_time: drawn_ps.map_or(0, |(a, _)| a.server_time.raw()),
-            ps: newest.map(|s| &s.ps),
+            ps: hud_ps.as_ref().or(newest.map(|s| &s.ps)),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
             weapons,

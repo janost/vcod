@@ -858,6 +858,13 @@ pub fn clip_rate(def: &WeaponDef, anim: WeaponAnim, clip_ms: f64) -> f64 {
     }
 }
 
+/// Whether `adsUpAnim` weighs, not `adsDownAnim` (cgame 0x30034452, 1.5 0x30035d12, UO 0x30042d82):
+/// the sight's flag, but in a reload only for its last `adsReloadTransTime`.
+pub fn sight_up(def: &WeaponDef, sighted: bool, weaponstate: u8, weapon_time_ms: i32) -> bool {
+    let reload_over = weapon_time_ms <= stored_ms(def.ads_reload_trans_time);
+    sighted && (weaponstate != crate::pmove::weapon::WEAPON_RELOADING || reload_over)
+}
+
 /// A view weapon's main clip. Every `set_anim` inverts bit `0x200`, so a repeat of the same clip
 /// restarts too (docs/research/cod11-combat.md, 1.2).
 #[derive(Default)]

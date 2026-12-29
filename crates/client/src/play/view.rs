@@ -30,6 +30,8 @@ pub struct ViewPs {
     /// `leanf`, -1 (left) to 1 (right).
     pub lean: f32,
     pub ammoclip: [i16; NUM_AMMO],
+    pub weaponstate: u8,
+    pub weapon_time_ms: i32,
     /// On a mounted gun: `eFlags & 0xc000` on the wire.
     pub mounted: bool,
     /// 0x40000 the client's own view, 0x10000 a follow (`play::recoil`), and the sight, 0x20, which
@@ -80,6 +82,8 @@ impl ViewPs {
             ads_frac: pred.ps.weapon_pos_frac,
             lean: pred.ps.lean,
             ammoclip: pred.ps.ammoclip,
+            weaponstate: pred.ps.weaponstate,
+            weapon_time_ms: pred.ps.weapon_time_ms,
             mounted: pred.ps.mounted.is_some(),
             pm_flags: PMF_OWN_VIEW | if pred.ps.ads_active { PMF_ADS } else { 0 },
             eye: pred.ps.origin + Vec3::Z * pred.ps.view_height(),
@@ -98,6 +102,8 @@ impl ViewPs {
             ads_frac: f(PsField::FWeaponPosFrac),
             lean: f(PsField::Leanf),
             ammoclip,
+            weaponstate: ps.get(p, PsField::Weaponstate) as u8,
+            weapon_time_ms: ps.get(p, PsField::WeaponTime),
             mounted: ps.get(p, PsField::EFlags) & vcod_common::net::flags::EF_MOUNTED != 0,
             pm_flags: ps.get(p, PsField::PmFlags),
             eye: Vec3::new(
@@ -233,25 +239,6 @@ impl RigKey {
     }
 }
 
-/// Which way `fWeaponPosFrac` moves: 1 up, -1 down, 0 at rest. Held while a mid-ramp frac stands
-/// still between two cmds or snapshots: read as rest it would pop the sight down for a frame.
-#[derive(Default)]
-struct SightTrend {
-    frac: f32,
-    trend: i32,
-}
-
-impl SightTrend {
-    fn step(&mut self, frac: f32) -> i32 {
-        let moved = i32::from(frac > self.frac) - i32::from(frac < self.frac);
-        if moved != 0 || frac <= 0.0 || frac >= 1.0 {
-            self.trend = moved;
-        }
-        self.frac = frac;
-        self.trend
-    }
-}
-
 /// cgame `0x30036990` (combat doc 15.5): along the right vector of `(0, 0, f * -2)`, `f` being
 /// `GetLeanFraction(leanf)`. View space, X right and Y up.
 fn lean_offset(leanf: f32, frac: f32) -> Vec3 {
@@ -333,9 +320,8 @@ pub struct OnlineView {
     built_for: Option<Option<RigKey>>,
     rig: Option<Box<ViewWeapon>>,
     rigs: viewmodel::RigCache,
-    /// Each weapon's clip by its index: `cg_weapons`' own anim tree and last `weapAnim` (cgame
-    /// 0x301a69d8), which a respawn and a new followed client leave.
-    clips: HashMap<u8, ViewAnimClock>,
+    /// By weapon index; a respawn and a new followed client leave them.
+    trees: HashMap<u8, ViewTree>,
     life: ViewLife,
     /// `tag_flash` as last drawn, view space: position and the tag's forward, left and up.
     flash: Option<(Vec3, [Vec3; 3])>,
@@ -353,6 +339,13 @@ pub struct OnlineView {
     cs_models: Option<usize>,
 }
 
+/// `cg_weapons`' own anim tree and last `weapAnim` (cgame 0x301a69d8).
+#[derive(Default)]
+struct ViewTree {
+    clip: ViewAnimClock,
+    sight: viewmodel::SightWeights,
+}
+
 /// What the respawn reset starts anew (`0x30028a70`), but for the kicks and quakes, which keep
 /// their `rand` state.
 #[derive(Default)]
@@ -361,7 +354,6 @@ struct ViewLife {
     spawn: Option<(i32, i32)>,
     /// 0x30209454.
     sight: SightDirection,
-    trend: SightTrend,
 }
 
 /// cgame `0x302094e8` (the time) and `0x302094e4` (the change; combat doc 17.5).
@@ -620,7 +612,6 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let trend = self.life.trend.step(frac);
 
         let def = &w.def;
         let sighted = ps.pm_flags & PMF_ADS != 0;
@@ -636,11 +627,13 @@ impl OnlineView {
         }
         let clip_ms = |a| f64::from(w.anims[&a].0.duration()) * 1000.0;
         let rate = |a| weapon::clip_rate(def, a, clip_ms(a));
-        let clock = self.clips.entry(ps.weapon).or_default();
-        let (anim, ms) = clock.clip(ps.weap_anim, wanted, frame_ms, |a| clip_ms(a) / rate(a));
+        let tree = self.trees.entry(ps.weapon).or_default();
+        let (anim, ms) = (tree.clip).clip(ps.weap_anim, wanted, frame_ms, |a| clip_ms(a) / rate(a));
         let clip = &w.anims[&anim].0;
         let pos = clip.frame_pos((ms * rate(anim) / 1000.0) as f32, clip.looping);
-        w.pose(frac, frac >= 1.0 || trend > 0, anim, pos);
+        let up = weapon::sight_up(def, sighted, ps.weaponstate, ps.weapon_time_ms);
+        let sight = tree.sight.step(up, (frame_ms / 1000.0) as f32);
+        w.pose(frac, sight, anim, pos);
         // two models, hands then gun, in set_viewmodel order
         let bone_sets = (0..2)
             .map(|m| w.pose.skin_matrices(&w.skeleton, m))
@@ -815,6 +808,8 @@ mod tests {
             ads_frac: 0.0,
             lean: 0.0,
             ammoclip: [0; NUM_AMMO],
+            weaponstate: 0,
+            weapon_time_ms: 0,
             mounted: false,
             pm_flags: PMF_OWN_VIEW,
             eye: Vec3::ZERO,
@@ -1062,23 +1057,6 @@ mod tests {
         assert_eq!(view.land_dip(1450), 0.0);
     }
 
-    #[test]
-    fn trend_holds_between_cmds_mid_ramp() {
-        let mut trend = SightTrend::default();
-        for (frac, want, case) in [
-            (0.2, 1, "rising"),
-            (0.2, 1, "unchanged mid-ramp"),
-            (1.0, 1, "up"),
-            (1.0, 0, "settled up"),
-            (0.7, -1, "falling"),
-            (0.7, -1, "unchanged on the way down"),
-            (0.0, -1, "down"),
-            (0.0, 0, "settled down"),
-        ] {
-            assert_eq!(trend.step(frac), want, "{case}");
-        }
-    }
-
     /// The viewmodel's projection differs from the world's only in a nearer near plane.
     #[test]
     fn muzzle_lands_where_the_viewmodel_draws_it() {
@@ -1153,8 +1131,8 @@ mod tests {
         let hip = ps(1, 82);
         let mut shot = ps(1, 82);
         shot.weap_anim = 2 | 512;
-        pose(&mut view, &hip, 0.0);
-        pose(&mut idle, &hip, 0.0);
+        pose(&mut view, &hip, 600.0);
+        pose(&mut idle, &hip, 600.0);
         let mut fired = Vec::new();
         for i in 1..=10 {
             let (fire, _) = pose(&mut view, &shot, 16.0);
@@ -1169,7 +1147,7 @@ mod tests {
         // Back at `weapAnim` 0 the shot plays out before idle (cgame 0x30034420).
         let mut held = OnlineView::default();
         held.sync_rig(&fs, &cs, &ps(1, 82));
-        pose(&mut held, &hip, 0.0);
+        pose(&mut held, &hip, 600.0);
         pose(&mut held, &shot, 160.0);
         for ms in [16.0, 24.0, 32.0] {
             let (rest, _) = pose(&mut view, &hip, ms);
@@ -1211,6 +1189,23 @@ mod tests {
                 "a raised sight holds, frame {i}"
             );
         }
+
+        // Half way up, the gun leaves the down clip's pose for the up clip's over 0.5 s, and a
+        // reload holds it down (cgame 0x30034240, 0x30034452).
+        let mut half = ps(1, 82);
+        half.ads_frac = 0.5;
+        let down = flash(&mut view, &half, 600.0);
+        half.pm_flags |= PMF_ADS;
+        half.weaponstate = vcod_common::pmove::weapon::WEAPON_RELOADING;
+        half.weapon_time_ms = 60_000;
+        let reload = flash(&mut view, &half, 600.0).distance(down);
+        half.weapon_time_ms = 0;
+        let way = [16.0, 234.0, 250.0, 16.0].map(|ms| flash(&mut view, &half, ms).distance(down));
+        assert_eq!(reload, 0.0, "a reload");
+        assert!(
+            way[0] < 0.1 * way[2] && way[1] < 0.9 * way[2] && way[2] > 0.5 && way[3] == way[2],
+            "the way up: {way:?}"
+        );
 
         // The scoped kar98k hides the gun once its overlay is up, and the
         // clips keep running under it.
