@@ -238,6 +238,7 @@ const RUN_IN_SERVER_CRATE: &[(&str, &[&str])] = &[
             "probe_late_viewmodel",
             "probe_loadfx_wait",
             "probe_math",
+            "probe_name_case",
             "probe_not_string",
             "probe_persist_exit",
             "probe_persist_exit_save",
@@ -654,12 +655,8 @@ fn an_op_on_undefined_leaves_what_retail_leaves() {
             cases.extend(&sections[format!("{game} developer {developer}").as_str()]);
             assert_eq!(cases.len(), 188);
             for (n, want) in cases {
-                // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`,
-                // the case of an event's name.
-                if matches!(
-                    (game, n),
-                    (_, 19 | 188) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)
-                ) {
+                // Known: an element a failed `++` makes or not, an array as `self`, 1.5b's `while`.
+                if matches!((game, n), (_, 19) | ("CoD2" | "CoD4", 9 | 10) | ("1.5", 28)) {
                     continue;
                 }
                 // The CoD1 servers compare for a waiter the same notify ends, an error at developer 1.

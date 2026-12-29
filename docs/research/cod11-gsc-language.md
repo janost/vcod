@@ -223,15 +223,25 @@ The five builtin tables, their record layouts, lookup order and the `.rel.data` 
 
 ## 8. Atom identity and case folding
 
-The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names and file paths case-insensitively, and compares string values and array keys case-sensitively (VERIFIED, below). An event name is compared case-sensitively too: `level waittill("sPELLED")` sleeps through `level notify("spelled")` on all five servers (VERIFIED live, `client-probes/probe_undef_ops` case 188).
+The engine interns every script string (`GScr_AllocString`). It matches identifiers, field names and file paths case-insensitively, and compares string values, array keys and event names case-sensitively. VERIFIED live, `probe_name_case` on 1.1d, 1.5b, UO 1.51b, CoD2 1.3 and CoD4 1.7, which print the same but for CoD2's and CoD4's order of waiters (cod2-gsc-diff.md):
+
+| Name | Another case is |
+|---|---|
+| the event of `notify`, `waittill`, `waittillmatch` and `endon`, a literal or a built string | another event |
+| the engine's own event: `moveTo` ends in `"movedone"`, and a `waittill` or an `endon` on `"MoveDone"` sleeps through it | another event |
+| the value of a `waittillmatch`, a string in `==`, an array key | another value |
+| a field of a struct or an entity, the engine's (`targetname`) and a script's | the same field |
+| a local, a function, a builtin | the same one |
+
+Every event the servers raise is a constant of the binary in lower case. VERIFIED (each event vcod raises, looked up in the binaries of the games that raise it).
 
 `vcod-gsc`'s interner (`crates/gsc/src/atom.rs`) has two entry points over one storage vector. `intern_folded` dedups on lowercased text, so two spellings of an identifier share one `Atom`. `intern_exact` dedups on exact text, so `"ABC"` and `"abc"` are two atoms. Both store the spelling given, and `Interner::resolve` returns it, so a display string is never lowercased. Whichever entry point sees a folded key first owns it, so the two never hand out different atoms for one identifier.
 
-Re-verified: grouping every string literal in the corpus by case-folded form finds 86 keys with more than one spelling, all weapon, tag, animtree-model or asset-path names (`Panzerfaust`/`panzerfaust`, `TAG_groupA`/`tag_groupA`, `xmodel/head_Elder`/`xmodel/head_elder`, ...), none display text. 7 of the 86 are used as event names (`"SPAWNED"`/`"spawned"`, `"DIED"`/`"died"`), 17 as a literal `array["key"]` index.
+Re-verified: grouping every string literal in the corpus by case-folded form finds 86 keys with more than one spelling, all weapon, tag, animtree-model or asset-path names (`Panzerfaust`/`panzerfaust`, `TAG_groupA`/`tag_groupA`, `xmodel/head_Elder`/`xmodel/head_elder`, ...), none display text. 17 are used as a literal `array["key"]` index.
 
-VERIFIED against retail (`crates/gsc/tests/fixtures/semantics/retail-captures.txt`, `# probe_field_case`, `# probe_arraykey_case`, `# probe_cmp`): `level.myField` reads back through `level.myfield`; `a["medFire"]` and `a["medfire"]` are two entries (`.size` 2); `"ABC" == "abc"` is false. vcod routes each call site to the matching entry point: of the 86, the identifier, field, path and event-name uses collapse onto one atom, the array-key and string-literal uses do not.
+No event in the multiplayer scripts of the five builds is notified in one spelling and waited for in another. VERIFIED (every literal of the four statements, and the literals passed to the helpers that wait on a parameter). The single-player scripts have such pairs: `"Dialogue Done"` (`maps/brecourt.gsc`), `"Explode"` (`maps/carride.gsc`), `"Stop Anim"` (`maps/brecourt.gsc`), CoD2's `"stopIdle"` (`maps/credits.gsc`). `"SPAWNED"` and `"DIED"` are texts of `debug_message` (`maps/_spawner.gsc`), no events. VERIFIED.
 
-Not as retail: vcod folds event names, so a `waittill` on one spelling wakes on a `notify` with another. An event name is a string literal, so it reaches the VM case-preserved; `Op::WaitTill`, `Op::Notify`, `Op::EndOn` and `Vm::notify` each map it through `Interner::fold_atom` before matching, which also covers a built name (`self notify(level.eventName)`).
+VERIFIED against retail (`crates/gsc/tests/fixtures/semantics/retail-captures.txt`, `# probe_field_case`, `# probe_arraykey_case`, `# probe_cmp`): `level.myField` reads back through `level.myfield`; `a["medFire"]` and `a["medfire"]` are two entries (`.size` 2); `"ABC" == "abc"` is false. vcod routes each call site to the matching entry point: of the 86, the identifier, field and path uses collapse onto one atom, the array-key, event-name and string-literal uses do not.
 
 Known divergence: when two spellings of an identifier collapse onto one atom, `resolve` returns the first spelling interned, so what a script prints depends on load order, not on the call site's spelling. Fixing it would need a custom `PartialEq` on `Value`; not done.
 
