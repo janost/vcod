@@ -106,7 +106,7 @@ const OBJECTIVE_MIN_ALPHA: f32 = 1.0;
 const COMPASS_RADIUS: f32 = 43.75;
 /// `hud_fade_stance`: the stance icon goes 1.7 s after the last cmd with a stance button.
 const STANCE_SHOW_MS: i32 = 1700;
-/// The weapon name stays 1.8 s after a switch (`CG_OwnerDraw` 0x51).
+/// The weapon name stays 1.8 s after a spawn or a select (`CG_OwnerDraw` 0x51).
 const WEAPON_NAME_MS: i32 = 1800;
 /// `CG_FadeColor`'s fade for every timed HUD piece.
 const FADE_MS: i32 = 700;
@@ -440,8 +440,10 @@ pub struct HudInput<'a> {
     /// The shellshock's, on the refdef's axis alone.
     pub shock_kick: [f32; 2],
     pub weapons: &'a LevelWeapons,
-    /// `cg_weaponSelect`, the weapon the keys asked for.
+    /// `cg_weaponSelect`, the weapon the keys asked for; 0 in a demo.
     pub selected: u8,
+    /// `cg + 0x2be54`: `cg.time` at the last select or weapon key.
+    pub selected_at: i32,
     /// `+activate`'s key, for the hints' `&&1`.
     pub use_key: &'a str,
     /// The mantle hint's.
@@ -537,14 +539,13 @@ pub struct PlayerHud {
     items: PakCache<Option<Vec<Item>>>,
     /// `cg + 0x2c5cc` (`CoD2MP_s.exe` 0x151a64c): the stance icon's clock, 0 while hidden.
     stance_shown_at: i32,
-    /// When the weapon was selected is the name's clock.
-    weapon_shown: Option<(i32, i32)>,
     pulse: Pulse,
     last_damage_event: Option<i32>,
     damage: [DamageIcon; 8],
     rng: u32,
-    /// The `cod2_input::spawn_key` the clocks were set for.
+    /// The `cod2_input::spawn_key` the clocks were set for, and when.
     spawn: Option<(i32, i32)>,
+    spawned_at: i32,
     /// `CG_DamageFeedback`'s kick and red flash.
     kick: DamageKick,
     /// The zoom's in-or-out latch, for the scope overlay.
@@ -1071,11 +1072,11 @@ impl PlayerHud {
     }
 
     /// `CG_Respawn` (Mac 0x1e3c56), run when `(clientNum, stats[5])` changes.
-    fn reset_for_spawn(&mut self, spawn: (i32, i32)) {
+    fn reset_for_spawn(&mut self, spawn: (i32, i32), now: i32) {
         if self.spawn.replace(spawn) == Some(spawn) {
             return;
         }
-        self.weapon_shown = None;
+        self.spawned_at = now;
         self.damage = Default::default();
         self.kick = DamageKick {
             flash_until: self.kick.flash_until,
@@ -1101,7 +1102,7 @@ impl PlayerHud {
     /// The clocks the HUD fades on.
     fn track(&mut self, frame: &Frame, now: i32, input: &HudInput) {
         let ps = &frame.snap.ps;
-        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw));
+        self.reset_for_spawn(crate::play::cod2_input::spawn_key(&ps.raw), now);
         if ps.pm_flags & PMF_REFUSED != 0 && self.prone_blocked_until < now {
             self.prone_blocked_until = now + 1500;
         }
@@ -1136,10 +1137,6 @@ impl PlayerHud {
         if hint != 0 {
             let string = ps.raw.i32_at(ps!("cursorHintString"));
             self.cursor_hint = (hint, string, now, input.hint_fade_ms);
-        }
-        let weapon = self.shown_weapon(ps, input);
-        if self.weapon_shown.is_none_or(|(w, _)| w != weapon) {
-            self.weapon_shown = Some((weapon, now));
         }
         let frac = health_frac(ps);
         if ps.raw.stats[0] != 0 && ps.raw.stats[2] != 0 && ps.pm_type != PM_DEAD && frac > 0.0 {
@@ -1191,6 +1188,7 @@ impl PlayerHud {
             shock_kick: [0.0; 2],
             weapons,
             selected,
+            selected_at: 0,
             use_key: "",
             jump_key: None,
             mantle_hint: true,
@@ -1210,10 +1208,10 @@ impl PlayerHud {
         Some((clip, reserve(ps, weap)))
     }
 
-    /// The selection while the playerstate holds it, else the playerstate's weapon.
+    /// The selection while our own playerstate holds it, else the playerstate's weapon.
     fn shown_weapon(&self, ps: &PlayerView, input: &HudInput) -> i32 {
         let sel = i32::from(input.selected);
-        if sel != 0 && holds(ps, sel) {
+        if ps.followed().is_none() && holds(ps, sel) {
             sel
         } else {
             ps.weapon
@@ -1324,13 +1322,11 @@ impl PlayerHud {
                 cx.pic([tx + tw, h * -0.5 + y, w, h], al, c, "hint_mantle", out);
             }
             od::WEAPON_NAME => {
-                let Some((weapon, at)) = self.weapon_shown else {
-                    return;
-                };
+                let at = self.spawned_at.max(input.selected_at);
                 let Some(a) = fade(at, now, WEAPON_NAME_MS, FADE_MS) else {
                     return;
                 };
-                let Some(weap) = input.weapons.get(weapon) else {
+                let Some(weap) = input.weapons.get(self.shown_weapon(ps, input)) else {
                     return;
                 };
                 let name = |k: &str| {
@@ -2144,7 +2140,7 @@ mod tests {
         };
         hud.spawn = Some((0, 2));
         // The next spawn's playerstate: `stats[5]` counted up, health full.
-        hud.reset_for_spawn((0, 3));
+        hud.reset_for_spawn((0, 3), 1500);
         assert_eq!(hud.pulse.alpha(1500), 0.0);
         assert!(hud.damage.iter().all(|d| d.start == 0));
         hud.pulse.step(1.0, 1510);
@@ -2267,6 +2263,7 @@ mod tests {
             shock_kick: [0.0; 2],
             weapons,
             selected: 0,
+            selected_at: 0,
             use_key: "F",
             jump_key: None,
             mantle_hint: true,
@@ -2559,6 +2556,45 @@ mod tests {
         assert_eq!(alpha(3000, 0.25, Some(keys)), Some(0.25));
         assert_eq!(alpha(5000, 1.0, Some(keys)), None);
         assert_eq!(alpha(3000, 1.0, None), None);
+    }
+
+    /// `CG_OwnerDraw` 0x51: `CG_Respawn` and `CG_SelectWeaponIndex` stamp its clock alone.
+    #[test]
+    fn the_weapon_name_shows_after_a_spawn_or_a_select() {
+        let cs = configstrings(&[]);
+        let voice = VoiceShown::default();
+        let weapons = rifles(&["\\displayName\\one", "\\displayName\\second"]);
+        let mut hud = PlayerHud::default();
+        // The name's letters at `now`, `num`'s `weapon` up in his `life`, our keys on `selected`.
+        let mut name = |now, (num, life), weapon, selected: (u8, i32)| {
+            let mut ps = holding(30, 90);
+            set_ps(&mut ps, "clientNum", num);
+            set_ps(&mut ps, "weapon", weapon);
+            set_ps(&mut ps, "weapons[0]", 0b110);
+            ps.stats[5] = life;
+            let s = snap(&ps, now, &[2, 2]);
+            let input = HudInput {
+                selected: selected.0,
+                selected_at: selected.1,
+                ..input(&weapons, None, &voice)
+            };
+            hud.track(&frame(&s, &cs), now, &input);
+            draw(now, |cx, out| {
+                hud.owner_draw(&item(od::WEAPON_NAME), &frame(&s, &cs), cx, &input, out)
+            })
+            .len()
+        };
+        let (one, second, none) = (3, 6, 0);
+        assert_eq!(name(1000, (0, 1), 1, (1, 1000)), one, "a spawn");
+        assert_eq!(name(2799, (0, 1), 1, (1, 1000)), one);
+        assert_eq!(name(2800, (0, 1), 1, (1, 1000)), none);
+        assert_eq!(name(4000, (0, 1), 0, (1, 1000)), none, "on a ladder");
+        assert_eq!(name(5000, (0, 1), 1, (1, 1000)), none, "off it");
+        assert_eq!(name(6000, (0, 1), 1, (2, 6000)), second, "a select");
+        assert_eq!(name(9000, (0, 1), 2, (0, 0)), none, "a demo's select");
+        assert_eq!(name(10_000, (0, 2), 1, (0, 0)), one, "his next life");
+        assert_eq!(name(20_000, (1, 2), 2, (1, 0)), second, "following");
+        assert_eq!(name(24_000, (1, 2), 1, (1, 0)), none, "he changes guns");
     }
 
     fn fire(entity: u32, event: i32, parm: i32, pos: glam::Vec3) -> Event2 {

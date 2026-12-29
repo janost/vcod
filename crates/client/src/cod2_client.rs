@@ -295,7 +295,8 @@ impl Cod2Client {
             cx.audio.play_local(cx.fs, &alias);
         }
         let shell = cx.shell;
-        self.hud.selected = s.input.weapons().0;
+        self.hud.selected = if s.is_demo() { 0 } else { s.input.weapons().0 };
+        self.hud.selected_at = s.input.keys.selected_at;
         self.hud.stance_button = s.stance_button();
         self.hud.interrupted = s.interrupted();
         self.hud.lagometer = shell

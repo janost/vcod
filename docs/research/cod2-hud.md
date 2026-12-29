@@ -114,8 +114,10 @@ off the cmd's stance buttons (5.1). VERIFIED.
 
 - Nothing without `ps.weapon`. The weapon is `cg_weaponSelect`
   (`cg + 0x2be50`) when `pm_flags & 0x800000` and the weapon is held, else
-  the client's entity's weapon. vcod takes the selection when the
-  playerstate holds it, else `ps.weapon`.
+  the client's entity's weapon. In a demo nothing moves the selection but
+  the events below (4), so retail's counter keeps the first gun's ammo when
+  the recorder changes guns. INFERRED. vcod reads `ps.weapon` there and while
+  following.
 - The reserve is `BG_GetTotalAmmoReserve` (0x7a9d0): `ammo[ammo index]`, or
   `ammoclip[clip index]` for a `clipOnly` weapon (shared ammo caps aside;
   no stock weapon has one). A `clipOnly` weapon has no clip part. Both
@@ -141,6 +143,22 @@ built-in default def's `""`.
 the item's colour; the weapon as in 3. The text is the translated
 `displayName`, or `"%s / %s"` with the translated `modeName` when that is
 set, at `x + w - width - 28` (0x3264a8), baseline `y`. VERIFIED.
+
+What stamps `cg + 0x2be54` with `cg.time`. VERIFIED (every store in the
+decompile).
+
+- `CG_Respawn` (0x1e3c56), which also takes `ps.weapon` as the selection:
+  the first snapshot, another `ps.clientNum` or another `ps.stats[5]`
+  (`CG_SetNextSnap`, 0x1dee08). So a follow switch and the killcam show the
+  name.
+- `CG_SelectWeaponIndex` (0x1d7ef6), the same weapon included: the server's
+  `a`, and a weapon picked up while nothing is selected.
+- `weapon`, `weapnext`, `weapprev`, their cycle, and the change off an empty
+  gun (`CG_OutOfAmmoChange`, 0x1dc0c2).
+
+`ps.weapon` stamps nothing, so no name comes after a ladder, a mantle or a
+plant, nor when a followed man changes guns. VERIFIED (`cv_fol` and `cv_lad`,
+demos off the retail server in the retail client).
 
 83: the weapon's `modeIcon` material (`cg_weapons[w] + 0x13c`) over the
 item's rect, always (its fade is `hud_fade_ammodisplay`'s 0). VERIFIED

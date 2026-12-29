@@ -141,8 +141,9 @@ pub struct Cod2Hud {
     fonts: PakCache<Option<Option<UiFonts>>>,
     /// The player's own HUD: `hud.menu`'s owner draws, the crosshair.
     pub(crate) player: PlayerHud,
-    /// `cg_weaponSelect`, set by the session each frame.
+    /// [`HudInput::selected`] and [`HudInput::selected_at`], set by the session each frame.
     pub selected: u8,
+    pub selected_at: i32,
     /// `+activate`'s key, for the hints.
     pub use_key: String,
     /// [`HudInput::stance_button`], set by the session each frame.
@@ -274,6 +275,7 @@ impl Default for Cod2Hud {
             fonts: PakCache::default(),
             player: PlayerHud::default(),
             selected: 0,
+            selected_at: 0,
             stance_button: false,
             use_key: String::new(),
             mantle_hint: true,
@@ -601,6 +603,7 @@ impl Cod2Hud {
             shock_kick: self.shock_kick,
             weapons,
             selected: self.selected,
+            selected_at: self.selected_at,
             use_key: &self.use_key,
             jump_key: self.dvars.jump_key.as_deref(),
             mantle_hint: self.mantle_hint,
