@@ -28,7 +28,7 @@ pub(super) fn world_fx(sh: &Material, variant: StageVariant) -> WorldFx {
     match variant {
         // an opaque stage has nothing to fade; a multiply decal's shader is
         // its own
-        StageVariant::Opaque | StageVariant::Multiply => WorldFx::None,
+        StageVariant::Opaque | StageVariant::Multiply | StageVariant::MultiplyFog => WorldFx::None,
         _ if feathered => WorldFx::Feather,
         _ => WorldFx::None,
     }

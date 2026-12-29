@@ -169,6 +169,10 @@ fn cod2(lib: &MaterialLib, name: &str) -> Material {
         ModelLight::Probe => lit_stages(m),
         _ => m.clone(),
     };
+    if m.vertex_multiply {
+        // the world's and the props' fog stage
+        m.stages.truncate(1);
+    }
     m.entity_cull = m.cull == Cull::Back;
     m
 }
