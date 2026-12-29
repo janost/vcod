@@ -211,7 +211,7 @@ impl Cod4Hud {
         // The use string (0x443140): hint string `cursorHintString`'s
         // configstring, localized, `&&1` the use key; none when empty.
         let use_string = || -> Option<String> {
-            let cs = self.configstring(s, CS_HINT_STRINGS + u16::try_from(self.hint.string).ok()?);
+            let cs = s.configstring(CS_HINT_STRINGS + u16::try_from(self.hint.string).ok()?);
             (!cs.is_empty()).then(|| self.message(&cs).replacen("&&1", &key_of("+activate"), 1))
         };
         let hint = self.hint.icon;

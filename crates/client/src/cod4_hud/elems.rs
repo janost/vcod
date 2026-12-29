@@ -46,7 +46,7 @@ impl Cod4Hud {
             },
             text: &|n| self.elem_text(s, &elems[n], now, shell).unwrap_or_default(),
             image: &|i, suffix| {
-                let name = self.configstring(s, h::CS_MATERIALS + i as u16);
+                let name = s.configstring(h::CS_MATERIALS + i as u16);
                 image_of(l, &(name + suffix))
             },
             // `CG_DrawHudElemText`: the element's `glowColor`, unfaded.
@@ -80,7 +80,7 @@ impl Cod4Hud {
             if i == 0 {
                 return String::new();
             }
-            let key = self.configstring(s, h::CS_LOCALIZED_STRINGS + i as u16);
+            let key = s.configstring(h::CS_LOCALIZED_STRINGS + i as u16);
             vcod_common::localize::replace_directives(&self.message(&key), &|d| {
                 self.key_binding(shell, d)
             })
@@ -97,8 +97,8 @@ impl Cod4Hud {
                     .map(client_name)
                     .unwrap_or_default()
             }
-            h::kind::MAPNAME => self.configstring(s, h::CS_MAP_NAME),
-            h::kind::GAMETYPE => self.configstring(s, h::CS_GAME_TYPE),
+            h::kind::MAPNAME => s.configstring(h::CS_MAP_NAME),
+            h::kind::GAMETYPE => s.configstring(h::CS_GAME_TYPE),
             h::kind::TIMER_DOWN..=h::kind::TENTHS_TIMER_UP => timer_text(e.kind - 3, e.time, now),
             h::kind::MATERIAL | h::kind::CLOCK_DOWN | h::kind::CLOCK_UP if e.label != 0 => {
                 String::new()
@@ -346,14 +346,14 @@ mod tests {
     /// `setClock`, which no stock script calls: the needle halfway round its `duration`.
     #[test]
     fn a_clock_draws_its_face_and_its_needle() {
-        let (mut hud, s) = replay("play-1.7-walk.txt", |_, _, _| {});
+        let (mut hud, mut s) = replay("play-1.7-walk.txt", |_, _, _| {});
         let Some(Some(l)) = &mut hud.loaded else {
             return;
         };
         for name in ["dial", "dialneedle"] {
             l.images.insert(name.into(), name.into());
         }
-        hud.cs.insert(h::CS_MATERIALS + 200, "dial".into());
+        s.set_configstring_for_test(h::CS_MATERIALS + 200, "dial");
         let e = HudElem {
             kind: h::kind::CLOCK_DOWN,
             material: 200,
@@ -385,7 +385,7 @@ mod tests {
         let mut seen = std::collections::BTreeMap::<String, (i32, i32)>::new();
         let mut hidden = None;
         let (mut before, mut after) = (0, 0);
-        let (mut hud, s) = replay("play-1.7-prematch.txt", |hud, s, now| {
+        let (hud, mut s) = replay("play-1.7-prematch.txt", |hud, s, now| {
             let Some(snap) = s.client().snapshots.last() else {
                 return;
             };
@@ -424,8 +424,8 @@ mod tests {
         if hud.loaded.is_none() {
             return;
         }
-        hud.cs.insert(17, "mp_crash".into());
-        hud.cs.insert(18, "war".into());
+        s.set_configstring_for_test(17, "mp_crash");
+        s.set_configstring_for_test(18, "war");
         for (kind, name) in [(4, "mp_crash"), (5, "war")] {
             let e = HudElem {
                 kind,

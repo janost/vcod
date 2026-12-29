@@ -97,7 +97,7 @@ impl Cod4Hud {
         let env = self.env(s, 0, shell);
         let named: Vec<String> = (h::CS_MATERIALS..=h::CS_HEAD_ICONS + 15)
             .chain(fullmap::CS_LOC_SEL_MTLS..fullmap::CS_LOC_SEL_MTLS + 3)
-            .map(|i| self.configstring(s, i))
+            .map(|i| s.configstring(i))
             .chain(self.minimap(s).map(|(material, _)| material))
             .chain(
                 (0..4)

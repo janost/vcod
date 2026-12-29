@@ -165,13 +165,13 @@ impl Cod4Hud {
 impl Cod4Hud {
     /// configstring 822, the north yaw in degrees (0 when unset).
     pub(super) fn north_yaw(&self, s: &Cod4Session) -> f32 {
-        vcod_common::text::cvar_float(&self.configstring(s, h::CS_NORTH_YAW))
+        vcod_common::text::cvar_float(&s.configstring(h::CS_NORTH_YAW))
     }
 
     /// Configstring 823, `compass_map_<map> x0 y0 x1 y1` (cod4-hud.md 6). A corner that does not
     /// parse reads 0; `None` while the string is empty.
     pub(crate) fn minimap(&self, s: &Cod4Session) -> Option<(String, MapAxes)> {
-        let cs = self.configstring(s, h::CS_MINIMAP);
+        let cs = s.configstring(h::CS_MINIMAP);
         let mut words =
             vcod_common::text::cmd_tokenize(vcod_common::game::Game::Cod4, &cs).into_iter();
         let material = words.next()?;
@@ -212,7 +212,7 @@ impl Cod4Hud {
                     crate::play::cod4::origin_of,
                 );
                 ObjectiveMark {
-                    material: self.configstring(s, h::CS_MATERIALS + word!(o "icon") as u16),
+                    material: s.configstring(h::CS_MATERIALS + word!(o "icon") as u16),
                     at,
                     current: o.state == OBJST_CURRENT,
                 }
@@ -599,7 +599,7 @@ mod tests {
     fn walk_capture_pings_the_teammate_on_the_compass() {
         let (mut frames, mut pinged, mut others) = (0, 0, 0);
         let mut tex = false;
-        let (mut hud, s) = replay("play-1.7-walk.txt", |hud, s, now| {
+        let (hud, mut s) = replay("play-1.7-walk.txt", |hud, s, now| {
             let (Some(Some(l)), Some(scene)) = (&hud.loaded, s.scene()) else {
                 return;
             };
@@ -642,7 +642,7 @@ mod tests {
         assert_eq!(others, 0);
         assert!(tex, "the ping's image draws");
         for (cs, yaw) in [("90", 90.0), ("nan", 0.0)] {
-            hud.cs.insert(h::CS_NORTH_YAW, cs.into());
+            s.set_configstring_for_test(h::CS_NORTH_YAW, cs);
             assert_eq!(hud.north_yaw(&s), yaw, "a north yaw of {cs}");
         }
     }

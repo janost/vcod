@@ -136,8 +136,6 @@ pub enum Command {
     BoldMessage(String),
     /// `b`: the score list.
     Scores(Scores),
-    /// `d <slot> <text>`: a configstring changed.
-    ConfigString(u16, String),
     /// `v <name> <value> ...`: server dvars mirrored on the client.
     Dvars(Vec<(String, String)>),
     /// `G`, `H`: team 1's or 2's score.
@@ -168,17 +166,6 @@ impl Command {
             'e' | 'f' => Command::GameMessage(arg(1)),
             'c' | 'g' => Command::BoldMessage(arg(1)),
             'b' => Command::Scores(Scores::parse(&args)),
-            'd' => {
-                let slot = u16::try_from(atoi(&arg(1))).ok()?;
-                // `CL_ConfigstringModified` takes the rest of the line.
-                let rest = text
-                    .trim_start()
-                    .split_once(char::is_whitespace)
-                    .map(|(_, r)| r.trim_start())
-                    .and_then(|r| r.split_once(char::is_whitespace))
-                    .map_or("", |(_, r)| r);
-                Command::ConfigString(slot, rest.to_string())
-            }
             'v' => Command::Dvars(
                 args[1..]
                     .chunks(2)
@@ -1118,10 +1105,6 @@ mod tests {
                 team: false,
                 text: "hi".into()
             })
-        );
-        assert_eq!(
-            Command::parse(b"d 1343 mp_spawn_usa"),
-            Some(Command::ConfigString(1343, "mp_spawn_usa".into()))
         );
         assert_eq!(
             Command::parse(b"G 10"),

@@ -288,7 +288,7 @@ impl Cod4Hud {
             if rgba[3] <= 0.0 || e.material == 0 {
                 continue;
             }
-            let name = self.configstring(s, h::CS_MATERIALS + e.material as u16);
+            let name = s.configstring(h::CS_MATERIALS + e.material as u16);
             let Some(tex) = image_of(l, &name) else {
                 continue;
             };
@@ -355,7 +355,7 @@ impl Cod4Hud {
     ) -> Vec<HudQuad> {
         let mut out = Vec::new();
         if let Some(Some(l)) = &self.loaded {
-            let icon = |n: i32| self.configstring(s, h::CS_HEAD_ICONS + n as u16);
+            let icon = |n: i32| s.configstring(h::CS_HEAD_ICONS + n as u16);
             for p in signs {
                 p.draw(view, &icon, &|m| image_of(l, m), &mut out);
             }
@@ -394,7 +394,7 @@ impl Cod4Hud {
             if rgba[3] <= 0.0 {
                 continue;
             }
-            let name = self.configstring(s, h::CS_MATERIALS + e.offscreen_material as u16);
+            let name = s.configstring(h::CS_MATERIALS + e.offscreen_material as u16);
             let Some(tex) = image_of(l, &name) else {
                 continue;
             };

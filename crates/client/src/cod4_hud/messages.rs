@@ -211,8 +211,8 @@ impl Cod4Hud {
             return;
         };
         let loc = |k: &str| l.localized.get(k).unwrap_or(k).to_string();
-        let count = |i: u16| vcod_common::text::atoi(&self.configstring(s, i));
-        let what = self.message(&self.configstring(s, CS_VOTE_STRING));
+        let count = |i: u16| vcod_common::text::atoi(&s.configstring(i));
+        let what = self.message(&s.configstring(CS_VOTE_STRING));
         let secs = ((end - now) / 1000).max(0);
         let first = format!("{}({secs}):{what}", loc("CGAME_VOTE"));
         let (yes, no) = (count(CS_VOTE_YES), count(CS_VOTE_NO));
@@ -249,10 +249,10 @@ impl Cod4Hud {
     /// In server time, when configstring 13 names a vote of this server (`sv_serverid` in the
     /// system info).
     fn vote_end(&self, s: &Cod4Session) -> Option<i32> {
-        let cs = self.configstring(s, CS_VOTE_TIME);
+        let cs = s.configstring(CS_VOTE_TIME);
         let mut w = cs.split_whitespace().map(vcod_common::text::atoi);
         let (end, id) = (w.next()?, w.next()?);
-        let ours = crate::play::cod4::info_value(self.configstring(s, 1).as_bytes(), "sv_serverid")
+        let ours = crate::play::cod4::info_value(s.configstring(1).as_bytes(), "sv_serverid")
             .map_or(0, |v| vcod_common::text::atoi(&v));
         (end != 0 && id == ours).then_some(end)
     }
@@ -515,21 +515,21 @@ mod tests {
             return;
         }
         let mut last = 0;
-        let (mut hud, s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
+        let (hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, now| last = now);
         let shell = Shell::cod4();
         let size = (1280.0, 960.0);
         let without = hud.build(&s, size, last, None, &shell).len();
-        let id = crate::play::cod4::info_value(hud.configstring(&s, 1).as_bytes(), "sv_serverid")
-            .unwrap();
-        hud.cs.insert(13, format!("{} {id}", last + 20_000));
-        hud.cs.insert(14, "GAME_VOTE_MAPRESTART".into());
-        hud.cs.insert(15, "1".into());
-        hud.cs.insert(16, "0".into());
+        let id =
+            crate::play::cod4::info_value(s.configstring(1).as_bytes(), "sv_serverid").unwrap();
+        s.set_configstring_for_test(13, &format!("{} {id}", last + 20_000));
+        s.set_configstring_for_test(14, "GAME_VOTE_MAPRESTART");
+        s.set_configstring_for_test(15, "1");
+        s.set_configstring_for_test(16, "0");
         let with = hud.build(&s, size, last, None, &shell).len();
         assert!(with > without + 20, "{without} quads, {with} with the vote");
-        hud.cs.insert(
+        s.set_configstring_for_test(
             13,
-            format!("{} {}", last + 20_000, vcod_common::text::atoi(&id) + 1),
+            &format!("{} {}", last + 20_000, vcod_common::text::atoi(&id) + 1),
         );
         assert_eq!(hud.build(&s, size, last, None, &shell).len(), without);
     }
@@ -564,7 +564,6 @@ mod tests {
         assert_eq!(c.center_prints, 1, "{c:?}");
         assert_eq!((c.chat_lines, c.game_messages, c.bold_messages), (0, 0, 0));
         assert_eq!(c.scores, 0, "the capture carries no `b`");
-        assert_eq!(c.config_strings, 10, "{c:?}");
         assert!(c.dvars > 50, "{c:?}");
         let line = &hud.windows[0][0].pieces;
         assert_eq!(line[0], Piece::Text("^9shooter^7 ".into()));
@@ -794,11 +793,10 @@ mod tests {
             return;
         }
         let mut last = 0;
-        let (mut hud, s) = replay("play-1.7-spec.txt", |_, _, now| last = now);
-        let id = crate::play::cod4::info_value(hud.configstring(&s, 1).as_bytes(), "sv_serverid");
-        hud.cs
-            .insert(13, format!("{} {}", last + 20_000, id.unwrap()));
-        hud.cs.insert(14, "GAME_VOTE_MAPRESTART".into());
+        let (mut hud, mut s) = replay("play-1.7-spec.txt", |_, _, now| last = now);
+        let id = crate::play::cod4::info_value(s.configstring(1).as_bytes(), "sv_serverid");
+        s.set_configstring_for_test(13, &format!("{} {}", last + 20_000, id.unwrap()));
+        s.set_configstring_for_test(14, "GAME_VOTE_MAPRESTART");
         hud.chat = Default::default();
         hud.chat_field = Some(crate::hud::ChatField {
             team: false,

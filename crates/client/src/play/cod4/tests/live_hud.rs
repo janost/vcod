@@ -539,8 +539,8 @@ fn cod4_live_a_teammates_death_icon_sits_over_his_corpse() {
             let snap = f.s.client().snapshots.last()?;
             let icon = vcod_cod4::hud::hud_elems(&snap.ps).into_iter().find(|e| {
                 e.kind == vcod_cod4::hud::kind::WAYPOINT
-                    && f.hud
-                        .configstring(f.s, vcod_cod4::hud::CS_MATERIALS + e.material as u16)
+                    && f.s
+                        .configstring(vcod_cod4::hud::CS_MATERIALS + e.material as u16)
                         == "headicon_dead"
             });
             if t > k + 3000 {

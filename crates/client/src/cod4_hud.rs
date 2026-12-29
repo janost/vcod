@@ -168,7 +168,6 @@ pub(crate) struct HudCounts {
     pub(crate) chat_lines: usize,
     pub(crate) center_prints: usize,
     pub(crate) scores: usize,
-    pub(crate) config_strings: usize,
     pub(crate) dvars: usize,
 }
 
@@ -180,9 +179,7 @@ pub(crate) struct Cod4Hud {
     at: ServerPath,
     /// `None` for the front end's or the connect screen's zones.
     zones_map: Option<String>,
-    /// Configstrings `d` changed since the gamestate, and the session's gamestate count they were
-    /// read under (a capture's gamestate takes no `d`).
-    cs: HashMap<u16, String>,
+    /// The session's gamestate count at the last [`Self::new_level`].
     level_gamestates: u32,
     /// The server's `v` dvars, by lowercased name.
     dvars: HashMap<String, String>,
@@ -262,7 +259,6 @@ impl Cod4Hud {
 
     /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
     fn new_level(&mut self) {
-        self.cs.clear();
         self.scores = None;
         self.team_scores = [0; 4];
         self.windows = Default::default();
@@ -334,10 +330,6 @@ impl Cod4Hud {
                     self.team_scores = [0, sc.team_scores[0], sc.team_scores[1], 0];
                     self.scores = Some(sc);
                 }
-                Command::ConfigString(i, v) => {
-                    self.counts.config_strings += 1;
-                    self.cs.insert(i, v);
-                }
                 Command::Dvars(d) => {
                     self.counts.dvars += d.len();
                     for (_, v) in d.iter().filter(|d| d.0.eq_ignore_ascii_case("hud_drawHud")) {
@@ -352,7 +344,7 @@ impl Cod4Hud {
                 Command::Unmute(n) => s.menus.unmute(n),
                 Command::LocalSound(i) | Command::StopLocalSound(i) => {
                     let start = matches!(cmd, Command::LocalSound(_));
-                    let alias = self.configstring(s, crate::cod4_audio::CS_SOUND_ALIASES + i);
+                    let alias = s.configstring(crate::cod4_audio::CS_SOUND_ALIASES + i);
                     if !alias.is_empty() {
                         self.local_sounds.push((alias, start));
                     }
@@ -624,18 +616,6 @@ pub(crate) mod tests {
             build(&hud, &mut s, scene.render_time);
         }
         (hud, s)
-    }
-
-    #[test]
-    fn a_new_gamestate_drops_the_last_levels_d_strings() {
-        let (mut hud, mut s) = replay("play-1.7-prematch.txt", |_, _, _| {});
-        let own = s.gamestate().unwrap().text(11);
-        hud.cs.insert(11, "last level".into());
-        hud.update(&mut s, &[], 0, (1280.0, 960.0));
-        assert_eq!(hud.configstring(&s, 11), "last level");
-        s.add_gamestate_for_test();
-        hud.update(&mut s, &[], 0, (1280.0, 960.0));
-        assert_eq!(hud.configstring(&s, 11), own);
     }
 
     /// cod4-hud.md 2.1, piece by piece over whole captures.

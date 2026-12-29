@@ -217,7 +217,7 @@ impl Cod4Hud {
                 let info = s.selecting_location();
                 let radius = (info >> 2) as f32 / 63.0;
                 let slot = (info & 3).checked_sub(1);
-                let material = slot.map(|k| self.configstring(s, CS_LOC_SEL_MTLS + k as u16));
+                let material = slot.map(|k| s.configstring(CS_LOC_SEL_MTLS + k as u16));
                 if let (Some(mat), true) = (material, radius > 0.0)
                     && let Some(tex) = image_of(l, &mat)
                 {

@@ -42,7 +42,7 @@ impl Cod4Hud {
         let u = |w: usize| snap.ps.word(w);
         // The time left: configstring 11, `setGameEndTime`'s
         // level time (`CG_ParseGameEndTime`), against the snapshot's.
-        let end = vcod_common::text::atoi(&self.configstring(s, CS_GAME_END_TIME));
+        let end = vcod_common::text::atoi(&s.configstring(CS_GAME_END_TIME));
         g.time_left = Some((Msec::from_raw(end) - snap.server_time) / 1000);
         g.scoreboard = self.scoreboard_fade(snap, now).is_some();
         g.killcam = in_killcam(snap);
@@ -121,40 +121,23 @@ impl Cod4Hud {
         bound.unwrap_or_else(|| self.key_binding(shell, cmds[0]))
     }
 
-    /// Configstring `i`: a `d` change, else the gamestate's.
-    pub(crate) fn configstring(&self, s: &Cod4Session, i: u16) -> String {
-        match self.cs.get(&i) {
-            Some(v) => v.clone(),
-            None => s.gamestate().map_or_else(String::new, |g| g.text(i)),
-        }
-    }
-
-    /// Without a copy, for a compare with ASCII: a changed one's bytes are UTF-8.
-    fn configstring_bytes<'a>(&'a self, s: &'a Cod4Session, i: u16) -> &'a [u8] {
-        match self.cs.get(&i) {
-            Some(v) => v.as_bytes(),
-            None => s.gamestate().map_or(&[], |g| g.configstring(i)),
-        }
-    }
-
     /// The configstrings' mirror (names at `CS_CODINFO`..=147, each value 128 slots on), else a `v`
     /// command's. The menus ask some fifty a frame: compare without copying (cod4-client-perf.md
     /// 33).
     pub(super) fn server_dvar(&self, s: &Cod4Session, name: &str) -> Option<String> {
-        (h::CS_CODINFO..h::CS_CODINFO_VALUE)
-            .find(|&i| {
-                self.configstring_bytes(s, i)
-                    .eq_ignore_ascii_case(name.as_bytes())
-            })
-            .map(|i| self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
-            .or_else(|| self.dvars.get(&name.to_ascii_lowercase()).cloned())
+        let mirrored = s.gamestate().and_then(|g| {
+            (h::CS_CODINFO..h::CS_CODINFO_VALUE)
+                .find(|&i| g.configstring(i).eq_ignore_ascii_case(name.as_bytes()))
+                .map(|i| g.text(i + h::CS_CODINFO_VALUE - h::CS_CODINFO))
+        });
+        mirrored.or_else(|| self.dvars.get(&name.to_ascii_lowercase()).cloned())
     }
 
     /// `gameType()`, `gameTypeName()` and `gameTypeDescription()` (cod4-hud.md 12.2): `g_gametype`,
     /// its display name (the name itself for a game type the zones do not list) and
     /// `cg_objectiveText` localized.
     pub(crate) fn gametype_strings(&self, s: &Cod4Session) -> (String, String, String) {
-        let info = self.configstring(s, 0);
+        let info = s.configstring(0);
         let parts: Vec<&str> = info.split('\\').collect();
         let gametype = parts
             .iter()
@@ -189,9 +172,9 @@ impl Cod4Hud {
     pub(crate) fn mirrored_dvars(&self, s: &Cod4Session) -> HashMap<String, String> {
         (h::CS_CODINFO..h::CS_CODINFO_VALUE)
             .filter_map(|i| {
-                let name = self.configstring(s, i);
+                let name = s.configstring(i);
                 (!name.is_empty()).then(|| {
-                    let v = self.configstring(s, i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
+                    let v = s.configstring(i + h::CS_CODINFO_VALUE - h::CS_CODINFO);
                     (name.to_ascii_lowercase(), v)
                 })
             })

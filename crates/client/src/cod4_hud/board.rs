@@ -91,7 +91,7 @@ impl Cod4Hud {
         let none = Scores::default();
         let scores = self.scores.as_ref().unwrap_or(&none);
         let gs = s.gamestate();
-        let cs = |i: u16| self.configstring(s, i);
+        let cs = |i: u16| s.configstring(i);
         let dvar = |n: &str| self.server_dvar(s, n);
         let localize = |k: &str| match self.localized() {
             Some(loc) => loc.get(k).map_or_else(|| k.to_string(), str::to_string),
