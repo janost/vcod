@@ -708,6 +708,8 @@ That no string in `iw3mp.exe` but the perk table names `bombsquad` or `detectexp
   | `Crouch` | 56 | 0x70bbd0 |
   | `Stand` | 74 | 0x70bbcc |
 
+  Retail draws with a `PointerDistance` of 20: `default_mp_gamesettings.cfg` in `iw_00.iwd` sets it, and the icon with it to 26 units inside the pads instead of 36. The file's 36 by 36 for the icon is the default. VERIFIED (the file; a retail client's picture of a demo at 800x600: the icon 32 pixels inside the left pad, the arrow 25 further out). The other rows are not in the file.
+
   The pointer's name is the string at 0x6cbe5c, pushed at 0x43ed1f. VERIFIED. The 1.7 draw reads the corner dvars at 0x43966e and 0x439681 and warns `targetEnt %i not in snapshot` at 0x439c26. VERIFIED (the reads and the push).
 - **Projection** (`iw3mp.exe` 0x439320). A point ahead (depth along the view at least 0) lands at `size / 2 * (1 - (left, up) / tanHalfFov / depth)`. One behind takes `(-left, -up)`; an axis under the float 0.001 at 0x70b278 is replaced by 0.001, and both under it give twice the window's height down; then the pair is multiplied by the width until x clears it and by the height until y does (0x439358..0x4394ab). VERIFIED (the disassembly). The edge clamp is 0x439510 (the corner dvar reads above sit in it). VERIFIED (the call at 0x439cda). Gates: `cod4_waypoints`' unit pins and the live gate below.
 - `_gameobjects.gsc` (a carried or defended objective's icon) and `koth.gsc` pass `setWaypoint` an offscreen material, a `2d` one (17.3); `_objpoints::createTeamObjpoint` passes `true` alone. VERIFIED (rawfiles). The gate runs a probe gsc: `crates/cod4/tests/fixtures/gsc/offscreen_waypoint` gives each player a client waypoint 2000 units behind him, 64 up.
