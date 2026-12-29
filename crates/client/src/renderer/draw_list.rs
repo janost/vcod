@@ -305,9 +305,14 @@ pub enum FxNames {
 const SORT_BLAST: f32 = 40.0;
 
 /// The sort an effect's run draws at: only a CoD2 effect has a `blast`, any other's draws at its
-/// material's.
-pub(super) fn run_sort(blast: u32, material: f32) -> f32 {
-    if blast > 0 { SORT_BLAST } else { material }
+/// material's. The refractive ones go before every blast (`CompareSortedEffects`, Mac 0x58d06).
+pub(super) fn run_sort(blast: u32, material: Option<&Material>) -> f32 {
+    let refractive = material.is_some_and(|m| m.distortion.is_some());
+    match blast {
+        0 => material.map_or(SORT_BLEND, |m| m.sort),
+        _ if refractive => SORT_BLAST - 1.0,
+        _ => SORT_BLAST,
+    }
 }
 
 /// The effect shaders' places in one sort or blast.

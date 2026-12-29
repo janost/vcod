@@ -1017,6 +1017,11 @@ What 1.7 blurs by depth, and what vcod does (`cod4_dof`,
   read near blur 6 from the first sample on, near end 178, 217, 236.5 and
   far start 3350, 2950, 2725 at 50 ms a frame. VERIFIED (live). So the gun
   is blurred in full at once.
+- The easing's clock is `cg.frametime` (read at 0x4524d6, times 0.001).
+  VERIFIED (the code). So nothing moves in a demo held by `cl_freezeDemo`, and
+  a level's first frame, whose frame time is the whole server time, takes half
+  the way at once. A held first frame of a dead player is therefore sharp where
+  the running demo blurs the ground and the body. VERIFIED (retail's pictures).
 - `R_UsingDepthOfField`: a view model range over a unit, a
   near range over a unit, or a far range over a unit with a far blur.
   INFERRED. `R_SetDepthOfField` takes the tweak's dvars under

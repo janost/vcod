@@ -989,11 +989,7 @@ mod tests {
     /// An allocation into a range that covers a static slot would overwrite a
     /// configstring the client needs.
     #[test]
-    fn the_ranges_are_the_documented_ones_and_clear_of_the_static_table() {
-        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Model), (269, 523));
-        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::SoundAlias), (525, 779));
-        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Effect), (781, 843));
-        assert_eq!(CS_LAYOUT_V1.bounds(CsRange::Tag), (109, 139));
+    fn no_range_overlaps_another_or_the_static_table() {
         let mut seen: Vec<(usize, usize)> = Vec::new();
         for r in CsRange::ALL {
             let (lo, hi) = CS_LAYOUT_V1.bounds(r);

@@ -188,7 +188,9 @@ ambient effects, tracers from the shooter's `tag_flash`. Muzzle flashes
 and brass play on the guns' tags: the view weapon's flash and shell
 eject on its `tag_flash` and `tag_brass` (no flash under a scope's
 overlay), other players' and turrets' on theirs, a bolt action's brass
-at the rechamber. A shot's flash waits for its body's next draw, as
+at the rechamber. Cases and a blast's debris are models that fall on the
+map. The heat haze a vehicle fire carries bends the picture behind it, which
+no stock MP map plays. A shot's flash waits for its body's next draw, as
 retail's flag does (6.8). `playFxOnTag` effects ride the tags of models and
 players, our own body's in first person too (6.9). An effect's light and a
 rocket's light the walls, the props, the players and the gun

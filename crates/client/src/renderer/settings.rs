@@ -294,11 +294,6 @@ impl Renderer {
         self.census.get()
     }
 
-    #[cfg(test)]
-    pub(crate) fn frame_writes(&self) -> Vec<FrameWrite> {
-        self.frame_writes.borrow().clone()
-    }
-
     /// The table uncompressed images bake in from the next `load_world`
     /// (`gamma::texture_table`), `None` for none. HUD images reload under a
     /// new one, as retail reloads every image at a map load.

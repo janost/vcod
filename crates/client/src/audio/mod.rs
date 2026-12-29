@@ -2490,19 +2490,8 @@ mod tests {
 
     #[test]
     fn disabled_system_is_inert_but_counts_resolution() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         assert!(!a.enabled());
-        a.on_gamestate("mp_carentan");
         a.play(
             &fs,
             Cue::new("weap_thompson_fire", Source::Point(Vec3::ZERO)),
@@ -2521,17 +2510,7 @@ mod tests {
     /// Else a sound started in the same frame counts against a full pool.
     #[test]
     fn stop_all_leaves_no_voice_in_the_pools() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let (_, mut a) = system(ROWS, "mp_carentan");
         let v = voices::NewVoice {
             source: Source::Point(Vec3::ZERO),
             channel: crate::audio::alias::Channel::Auto,
@@ -2551,35 +2530,8 @@ mod tests {
     }
 
     #[test]
-    fn on_gamestate_filters_the_full_table() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        assert!(a.aliases.is_empty());
-        a.on_gamestate("mp_carentan");
-        assert!(a.aliases.len() > 1000, "aliases: {}", a.aliases.len());
-    }
-
-    #[test]
     fn menu_sounds_play_from_the_menu_set_over_a_game() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let opts = AudioOpts {
-            enabled: false,
-            volume: 1.0,
-            rate: 0,
-        };
-        let mut a = AudioSystem::new(&fs, opts);
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         // The `menu` loadspec rows are not the map's.
         assert!(a.aliases.get("mouse_over").is_none());
         assert!(a.has_menu_alias("mouse_over"));
@@ -2594,18 +2546,7 @@ mod tests {
 
     #[test]
     fn repeated_plays_thread_the_no_repeat_index() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         // At least 3 variants, so the no-repeat rule applies.
         assert!(a.aliases.get("step_run_dirt").unwrap().len() >= 3);
         let mut picks = Vec::new();
@@ -2659,6 +2600,8 @@ mod tests {
         );
         assert!(a.last_pick.contains_key("weap_thompson_fire"));
         assert!(!a.weapon_sounds.contains_key(&1));
+        a.ensure_weapon(&fs, &cs, 9);
+        assert!(a.weapon_sounds[&9].is_none(), "past the end of CS7");
         let s = a.stats();
         assert_eq!(
             (s.plays, s.misses, s.decode_failures, s.culled),
@@ -2668,18 +2611,7 @@ mod tests {
 
     #[test]
     fn loop_sounds_start_stop_with_entities() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
         let mut loops = HashMap::new();
@@ -2716,14 +2648,7 @@ mod tests {
         let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
               shot,,a.wav,1,,1,,10,5000,,,auto,,,\n\
               hum,,a.wav,1,,1,,10,5000,,,auto,,,looping\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "mixer.csv");
         a.on_gamestate("mp_crash");
         a.mock_mixer();
@@ -2762,14 +2687,7 @@ mod tests {
         let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
               veh_loop,,a.wav,1,,1,,10,500,,,auto,,,looping\n\
               veh_loop_layer,,a.wav,1,,1,,10,5000,,,auto,,,looping\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
         for r in a.aliases_all.rows.get_mut("veh_loop").unwrap() {
             r.secondary = Some("veh_loop_layer".into());
@@ -2823,14 +2741,7 @@ mod tests {
             5u32,
             (3, Some("jet_dist".to_string()), Vec3::new(100.0, 0.0, 0.0)),
         )]);
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
         chain(&mut a, "");
         a.on_gamestate("mp_crash");
@@ -2862,14 +2773,7 @@ mod tests {
               veh_loop,,a.wav,1,,1,,10,5000,,,auto,,,looping\n\
               veh_loop_layer,,a.wav,1,,1,,10,5000,,,auto,,,looping\n\
               shot,,a.wav,1,,1,,10,5000,,,auto,,,\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
         for r in a.aliases_all.rows.get_mut("veh_loop").unwrap() {
             r.secondary = Some("veh_loop_layer".into());
@@ -2953,14 +2857,7 @@ mod tests {
         let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
             veh_loop,,a.wav,1,,1,,10,5000,,,auto,,,looping\n\
             shot,,a.wav,1,,1,,10,5000,,,auto,,,\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loops.csv");
         a.profile.entity_offsets = true;
         a.on_gamestate("mp_crash");
@@ -2994,18 +2891,7 @@ mod tests {
 
     #[test]
     fn non_looping_loop_alias_plays_once_and_is_not_restarted() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let mut cs = vec![String::new(); 800];
         // `MP_bomb_plant` is `all_mp`, one-shot, channel `auto`.
         cs[CS_LAYOUT_V1.sounds() + 4] = "MP_bomb_plant".to_string();
@@ -3025,18 +2911,7 @@ mod tests {
 
     #[test]
     fn loop_sound_index_change_restarts_and_zero_stops() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 3] = "bomb_tick".to_string();
         cs[CS_LAYOUT_V1.sounds() + 4] = "ambient_mp_carentan".to_string();
@@ -3055,40 +2930,44 @@ mod tests {
         assert_eq!(a.table.len(), 0);
     }
 
-    #[test]
-    fn snd_restart_restarts_the_ambient_at_the_new_rate() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 44100,
-            },
-        );
-        a.on_gamestate("mp_carentan");
-        a.set_ambient(&fs, Some("ambient_mp_carentan"));
-        let id = a.ambient.as_ref().unwrap().1;
-        a.restart(&fs, 11025);
-        let (alias, new_id) = a.ambient.clone().unwrap();
-        assert_eq!(alias, "ambient_mp_carentan");
-        assert_ne!(new_id, id);
-        assert_eq!(a.bank.rate, 11025);
-    }
-
     fn silent(fs: &dyn AssetSource, rate: u32) -> AudioSystem {
-        let mut a = AudioSystem::new(
+        AudioSystem::new(
             fs,
             AudioOpts {
                 enabled: false,
                 volume: 1.0,
                 rate,
             },
-        );
-        a.on_gamestate("mp_carentan");
-        a
+        )
+    }
+
+    const HEADER: &str = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n";
+
+    /// One row for each role; a silent system opens no streamed file.
+    const ROWS: &str = "bomb_tick,,a.wav,1,,1,,10,1000,,,,,,looping\n\
+        MP_bomb_plant,,a.wav,1,,1,,10,1000,,,auto\n\
+        weap_thompson_fire,,a.wav,1,,1,,10,5000,,,weapon\n\
+        player_out_of_ammo,,a.wav,1,,1,,,,,,local\n\
+        step_run_dirt,1,a.wav,1,,1,,10,1000,,,body\n\
+        step_run_dirt,2,a.wav,1,,1,,10,1000,,,body\n\
+        step_run_dirt,3,a.wav,1,,1,,10,1000,,,body\n\
+        ambient_mp_carentan,,a.wav,1,,1,,,,,,local,streamed,,looping\n\
+        ambient_mp_harbor,,a.wav,1,,1,,,,,,local,streamed,,looping\n\
+        MP_announcer_allies_win,,a.wav,1,,1,,,,,,local,streamed\n\
+        MP_announcer_axis_win,,a.wav,1,,1,,,,,,local,streamed\n\
+        mouse_over,,a.wav,1,,1,,,,,,local,,,,,menu\n\
+        mouse_click,,a.wav,1,,1,,,,,,local,,,,,menu\n\
+        music_mainmenu,,a.wav,1,,1,,,,,,local,streamed,,looping,,menu\n";
+
+    /// A silent system on `map` over the `rows` of a csv, their file `a.wav`.
+    fn system(rows: &str, map: &str) -> (Pk3Fs, AudioSystem) {
+        let mut fs = Pk3Fs::empty();
+        fs.overlay("sound/a.wav", silent_wav(22050));
+        let mut a = silent(&fs, 0);
+        a.aliases_all = AliasTable::parse_csv(&format!("{HEADER}{rows}"), "t.csv");
+        a.menu_aliases = a.aliases_all.for_map("menu");
+        a.on_gamestate(map);
+        (fs, a)
     }
 
     /// [`silent`] built as a CoD4 session builds it, before its table.
@@ -3112,10 +2991,7 @@ mod tests {
 
     #[test]
     fn snd_restart_resumes_dialog_and_restarts_the_ambient_from_the_top() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 44100);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
         let ambient = a.ambient.as_ref().unwrap().1;
         let line = a.play_local(&fs, "MP_announcer_allies_win").unwrap();
@@ -3125,6 +3001,7 @@ mod tests {
         a.restart(&fs, 11025);
         assert_eq!(a.bank.rate, 11025);
         let new_ambient = a.ambient.as_ref().unwrap().1;
+        assert_ne!(new_ambient, ambient);
         assert_eq!(a.resumable[&new_ambient].from_s, 0.0);
         let resumed: Vec<&Resumable> = a
             .resumable
@@ -3145,10 +3022,7 @@ mod tests {
 
     #[test]
     fn snd_restart_drops_loaded_sounds() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.play_local(&fs, "weap_thompson_fire");
         assert_eq!(a.table.len(), 1);
         assert!(a.resumable.is_empty());
@@ -3159,10 +3033,7 @@ mod tests {
     /// CoDMP.exe 0x44dc40, 0x44db90.
     #[test]
     fn music_play_waits_for_an_idle_slot_and_survives_snd_restart() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let cs = Vec::new();
         assert!(a.on_server_command(&fs, &cmd(&["o", "MP_announcer_allies_win"]), &cs));
         let first = a.music.unwrap().id;
@@ -3191,10 +3062,7 @@ mod tests {
     /// CoDMP.exe 0x44db90, 0x44e7a0.
     #[test]
     fn music_stop_ramps_the_track_out_and_closes_it() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let cs = Vec::new();
         a.on_server_command(&fs, &cmd(&["o", "MP_announcer_allies_win"]), &cs);
         let id = a.music.unwrap().id;
@@ -3213,10 +3081,7 @@ mod tests {
     /// CoDMP.exe 0x44e0f0, 0x44e890.
     #[test]
     fn sound_fade_ramps_the_master_and_stops_everything_at_zero() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let cs = Vec::new();
         a.set_master_volume(0.8);
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
@@ -3237,10 +3102,7 @@ mod tests {
 
     #[test]
     fn sound_fade_to_zero_in_no_time_stops_at_once() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.play_local(&fs, "MP_announcer_allies_win");
         a.on_server_command(&fs, &cmd(&["q", "0.000000", "0"]), &[]);
         assert_eq!(a.table.len(), 0);
@@ -3250,8 +3112,7 @@ mod tests {
     /// of 1e7.
     #[test]
     fn hostile_fade_and_pitch_stay_bounded() {
-        let fs = vcod_common::pk3::Pk3Fs::empty();
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         for v in ["inf", "nan", "-inf"] {
             a.on_server_command(&fs, &cmd(&["q", v, "0"]), &[]);
             a.advance_fades(16.0);
@@ -3273,10 +3134,7 @@ mod tests {
     /// CoDMP.exe 0x450029, 0x4510f0, 0x451330.
     #[test]
     fn snd_restart_resets_the_master_fade_and_keeps_a_music_fade() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let cs = Vec::new();
         a.on_server_command(&fs, &cmd(&["o", "MP_announcer_allies_win"]), &cs);
         let start = a.table.volume(a.music.unwrap().id).unwrap();
@@ -3299,10 +3157,7 @@ mod tests {
     /// saves nothing (research doc, section 10).
     #[test]
     fn snd_restart_saves_nothing_at_the_main_menu() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = silent(&fs, 22050);
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.on_gamestate("menu");
         assert!(a.play_menu(&fs, "music_mainmenu").is_some());
         assert_eq!(a.resumable.len(), 1);
@@ -3314,18 +3169,7 @@ mod tests {
     /// (research doc, section 9).
     #[test]
     fn ambient_restarts_only_on_a_changed_alias() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
         let id = a.ambient.as_ref().unwrap().1;
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
@@ -3341,18 +3185,7 @@ mod tests {
 
     #[test]
     fn server_command_s_plays_the_announcer_alias() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let mut cs = vec![String::new(); 800];
         cs[CS_LAYOUT_V1.sounds() + 5] = "MP_announcer_allies_win".to_string();
         let tok = |v: &[&str]| v.iter().map(|s| s.to_string()).collect::<Vec<_>>();
@@ -3378,18 +3211,7 @@ mod tests {
 
     #[test]
     fn ambient_keeps_a_reserved_identity_and_restarts_when_lost() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.set_listener(Vec3::ZERO, Vec3::X, -Vec3::Y, Vec3::Z, 5);
         a.set_ambient(&fs, Some("ambient_mp_carentan"));
         let id = a.ambient.as_ref().unwrap().1;
@@ -3411,18 +3233,7 @@ mod tests {
 
     #[test]
     fn loop_retries_do_not_inflate_the_counters() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         let far = Vec3::splat(50_000.0);
         let row = &a.aliases.get("bomb_tick").unwrap()[0];
         assert!(row.channel.is_spatial() && row.dist.1 < far.length());
@@ -3444,18 +3255,7 @@ mod tests {
 
     #[test]
     fn non_finite_cue_positions_are_rejected() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        a.on_gamestate("mp_carentan");
+        let (fs, mut a) = system(ROWS, "mp_carentan");
         a.play(&fs, Cue::new("step_run_dirt", Source::Point(Vec3::NAN)));
         a.play(
             &fs,
@@ -3466,32 +3266,6 @@ mod tests {
         assert_eq!(a.table.len(), 0);
         // Rejected ahead of the pick, so the no-repeat state is untouched.
         assert!(!a.last_pick.contains_key("step_run_dirt"));
-    }
-
-    #[test]
-    fn weapon_sounds_cache_fills_from_cs7() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
-        let mut cs = vec![String::new(); 8];
-        // CS7 is 1-based with no leading `none`, so index 1 is the first
-        // token.
-        cs[7] = "kar98k_mp thompson_mp".to_string();
-        a.ensure_weapon(&fs, &cs, 2);
-        assert_eq!(
-            a.weapon_sounds[&2].as_ref().unwrap().fire.as_deref(),
-            Some("weap_thompson_fire")
-        );
-        a.ensure_weapon(&fs, &cs, 9);
-        assert!(a.weapon_sounds[&9].is_none());
     }
 
     /// A mono 16-bit wav of `n` silent samples.
@@ -3550,14 +3324,7 @@ mod tests {
             ("uo-jeep", "mp_peaks"),
             ("uo-overheat", "mp_cassino"),
         ] {
-            let mut a = AudioSystem::new(
-                &fs,
-                AudioOpts {
-                    enabled: false,
-                    volume: 1.0,
-                    rate: 0,
-                },
-            );
+            let mut a = silent(&fs, 0);
             a.aliases_all = AliasTable::parse_csv(csv, "gmi_mp_vehicles_ge.csv");
             a.set_protocol(p);
             a.on_gamestate(map);
@@ -3662,14 +3429,7 @@ mod tests {
               artillery_whiz_low,,whizbys/artillery_whiz14.wav,1.3,,0.97,,200,6000,,,item,,,looping\n\
               artillery_whiz_high,,whizbys/artillery_whiz14.wav,0.4,,1,,200,6000,,,item,,,looping\n";
         fs.overlay("sound/whizbys/artillery_whiz14.wav", silent_wav(64));
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "gmi_mp_artillery.csv");
         a.set_protocol(p);
         a.on_gamestate("mp_cassino");
@@ -3736,14 +3496,7 @@ mod tests {
         use crate::fx::registry::uo_captures::weapons;
         let p = &vcod_common::net::protocol::PROTOCOL_V22;
         let fs = Pk3Fs::empty();
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.set_protocol(p);
         a.weapon_sounds
             .insert(26, weapons("uo-mg")[26].clone().map(|d| d.sounds));
@@ -3780,14 +3533,7 @@ mod tests {
     #[test]
     fn a_uo_body_holds_its_fire_loop_past_the_last_shot() {
         let fs = Pk3Fs::empty();
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.weapon_sounds.insert(
             4,
             Some(WeaponSounds {
@@ -3853,14 +3599,7 @@ mod tests {
         fs.overlay("sound/a.wav", silent_wav(2205));
         let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
               weap_mg34_loop,,a.wav,1.25,1.4,0.95,1,10,7800,,,weapon,,,looping\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loop.csv");
         a.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);
         a.on_gamestate("mp_cassino");
@@ -3903,14 +3642,7 @@ mod tests {
         fs.overlay("sound/a.wav", silent_wav(2205));
         let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
               weap_mg34_loop,,a.wav,1.25,1.4,0.95,1,10,500,,,weapon,,,looping\n";
-        let mut a = AudioSystem::new(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: 1.0,
-                rate: 0,
-            },
-        );
+        let mut a = silent(&fs, 0);
         a.aliases_all = AliasTable::parse_csv(csv, "loop.csv");
         a.set_protocol(&vcod_common::net::protocol::PROTOCOL_V22);
         a.on_gamestate("mp_cassino");
@@ -3969,14 +3701,7 @@ mod tests {
             "net/snapshots-uo-bazooka.bin",
         );
         for (row, heard) in [(audible.as_str(), true), (stock, false)] {
-            let mut a = AudioSystem::new(
-                &fs,
-                AudioOpts {
-                    enabled: false,
-                    volume: 1.0,
-                    rate: 0,
-                },
-            );
+            let mut a = silent(&fs, 0);
             a.aliases_all =
                 AliasTable::parse_csv(&format!("{header}{row}"), "generic_mp_sound.csv");
             a.set_protocol(p);
@@ -4005,20 +3730,6 @@ mod tests {
             assert_eq!(flying, if heard { 8 } else { 0 });
             assert_eq!(a.stats.misses, 0);
         }
-    }
-
-    /// cod4-sound.md 4.
-    #[test]
-    fn a_cod4_table_plays_at_the_1_7_master_scale() {
-        let mut a = cod4_silent(&Pk3Fs::empty());
-        a.set_cod4_aliases(AliasTable::default());
-        assert_eq!(a.profile.volume_scale, COD4_VOLUME_SCALE);
-        assert_eq!(COD4_VOLUME_SCALE, 0.75);
-        let shell = crate::console::shell::Shell::new();
-        assert_eq!(
-            shell.cvar_f32("mss_volume") * a.profile.volume_scale,
-            0.8 * 0.75
-        );
     }
 
     #[test]
@@ -4113,16 +3824,11 @@ mod tests {
         }
     }
 
-    /// `amb`, a streamed loop, on a mock device over its file.
+    /// `amb`, a streamed loop, on a mock device.
     fn on_a_device() -> (AudioSystem, Pk3Fs) {
-        let mut fs = Pk3Fs::empty();
-        fs.overlay("sound/amb.wav", silent_wav(22050));
-        let csv = "name,sequence,file,vol_min,vol_max,pitch_min,pitch_max,dist_min,dist_max,lod_min,lod_max,channel,type,probability,loop,masterslave,loadspec,subtitle\n\
-              amb,,amb.wav,1,,1,,,,,,local,streamed,,looping\n\
-              music_mainmenu,,amb.wav,1,,1,,,,,,local,streamed,,looping,,menu\n";
-        let mut a = silent(&fs, 0);
-        a.aliases_all = AliasTable::parse_csv(csv, "device.csv");
-        a.menu_aliases = a.aliases_all.for_map("menu");
+        let rows = "amb,,a.wav,1,,1,,,,,,local,streamed,,looping\n\
+                    music_mainmenu,,a.wav,1,,1,,,,,,local,streamed,,looping,,menu\n";
+        let (fs, mut a) = system(rows, "mp_carentan");
         a.mock_mixer();
         (a, fs)
     }

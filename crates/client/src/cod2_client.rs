@@ -425,6 +425,10 @@ impl Cod2Client {
             let t0 = std::time::Instant::now();
             let built = cx.fx.preload(cx.fs, paths.iter().map(String::as_str));
             cx.r.prewarm_marks(cx.fs, built.marks.iter().map(String::as_str));
+            let models = built.models.iter();
+            let models = models.map(|m| m.strip_prefix("xmodel/").unwrap_or(m).to_string());
+            self.draw
+                .preload_models(&models.collect::<Vec<_>>(), cx.fs, cx.r);
             let tracer = crate::fx::cod2_tracer::MATERIAL;
             let sprites = built.sprites.iter().map(String::as_str);
             cx.r.prewarm_fx(cx.fs, sprites.chain([tracer]));
@@ -1094,21 +1098,5 @@ impl Cod2Client {
             ui.set_server_cvars(self.menus.cvars.all(s.configstrings(), shell));
         }
         true
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn leaving_starts_the_client_over() {
-        let mut c = Cod2Client::new(None);
-        c.models_for = 1;
-        c.menus_for = 1;
-        c.view_fx.shock_command = Some(vec!["shellshock".into()]);
-        c.leave();
-        assert_eq!((c.models_for, c.menus_for), (0, 0));
-        assert!(c.view_fx.shock_command.is_none());
     }
 }

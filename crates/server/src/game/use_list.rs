@@ -19,7 +19,7 @@ pub const REACH: f32 = 128.0;
 pub const ANGLE_WEIGHT: f32 = 256.0;
 /// What an ungrabbable item or a blocked sight adds before its cut.
 pub const PENALTY: f32 = 10000.0;
-/// The sight trace's mask (`G_TraceCapsuleComplete(.., 0x11)`).
+/// The sight line's mask.
 pub const SIGHT_MASK: u32 = 0x11;
 
 /// A use-list entry's score, which the sort and the cuts read and the

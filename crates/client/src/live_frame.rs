@@ -1791,21 +1791,7 @@ impl LiveCx<'_> {
         // draws this frame.
         for m in self.fx.models(time) {
             if let Some(model) = scene.fx_model(r, self.fs, &m.model) {
-                let [f, l, u] = m.axis;
-                instances.push(DynamicModelInstance {
-                    model,
-                    transform: glam::Mat4::from_cols(
-                        f.extend(0.0),
-                        l.extend(0.0),
-                        u.extend(0.0),
-                        m.origin.extend(1.0),
-                    ),
-                    bones: None,
-                    light_origin: m.origin,
-                    shader_time: None,
-                    lod_scale: m.lod_scale,
-                    white: false,
-                });
+                instances.push(DynamicModelInstance::of_effect(&m, model, m.origin));
             }
         }
         frame_prof::count(frame_prof::Count::Models, instances.len());

@@ -61,8 +61,8 @@ Tools, run on the stock paks extracted in iwd order (`iw_00..15`, then the
   | `particle_cloud*` | | the cloud pass (9.14) |
 
   Texture scroll on world surfaces and every other family stay on the
-  stage. The stock materials of 24 sets (objective, the renderer's
-  post-effect materials, distortion, the shadow cookie sets) take the
+  stage. The stock materials of 23 sets (objective, the renderer's
+  post-effect materials, the shadow cookie sets) take the
   colour-map-only fallback; `materials::fallback_use` says which of them
   default play shows (9.11), and `materials::Report` counts them.
 
@@ -1585,7 +1585,7 @@ vcod's port.
   `cg + 0x285b8`). VERIFIED (the stores). So a demo held by `cl_freezeDemo`
   blends at 0.99 and greys and doubles a little more each frame, and under
   `cl_avidemo 20` each picture keeps 0.56 of the last. Retail's running
-  pictures of the stock shock have vcod's colours to 0.1 of a level. VERIFIED
+  pictures of the stock shock have vcod's colours to 0.2 of a level. VERIFIED
   (window grabs of the running demo).
 - `shell_shock.hlsl`: the feedback times the vertex colour, its rgb
   `lerp(c, dot(c, (0.299, 0.587, 0.114)), 0.25)`, alpha the vertex
@@ -1648,6 +1648,10 @@ fallback; only the visible ones log a warning (9.13). The rest:
   stock MP draws none although `r_distortion` defaults to 1 (INFERRED). `distortion_floatz.hlsl` reads
   `sampler.resolvedPostSun`, the copy `RB_ApplyEarlyPostEffectsCmd`
   (0x000d68f8) takes when `r_distortion` or `r_glow` is on (VERIFIED).
+  It is CoD4's shader (cod4-effects.md 17) but for the vertex colour: here
+  all of `rgb` multiplies the bent picture and none scales the bend (VERIFIED,
+  `materials/shaders/lib/distortion.hlsl`). vcod: `Family::Distortion` and
+  `fx.wgsl`'s `fs_distort`.
 
 ### 9.12 Water: `water_l_sun`
 

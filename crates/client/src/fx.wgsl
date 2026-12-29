@@ -33,6 +33,7 @@ const FX_VERT_ALPHA_LT128: u32 = 8u;
 const FX_VERT_ALPHA_GE128: u32 = 16u;
 const FX_VERT_FEATHER_W: u32 = 32u;
 const FX_VERT_DISTORT: u32 = 64u;
+const FX_VERT_DISTORT_TINT: u32 = 128u;
 // F_CLAMP_S and F_CLAMP_T (tex_samplers.wgsl) ride the flags too, so
 // sample_image reads them straight off.
 
@@ -208,8 +209,11 @@ fn soft_fade(in: VsOut) -> f32 {
     // clipSpaceLookupScale (0.5, -0.5) and its offset (0.5, 0.5) times w;
     // the bytecode's tangent terms keep +0.5 on y
     let s = vec4(c.x * 0.5 + c.w * 0.5, -c.y * 0.5 + c.w * 0.5, 0.0, c.w);
-    let o3 = in.feather * in.rgba.r * vec4(tc.x * 0.5, tc.y * 0.5, 0.0, tc.w);
-    let o4 = -in.size * in.rgba.g * vec4(bc.x * 0.5, bc.y * 0.5, 0.0, bc.w);
+    // CoD2's distortion.hlsl: the colour tints, on CoD4 r and g scale the bend
+    let tint = (in.flags & FX_VERT_DISTORT_TINT) != 0u;
+    let scale = select(in.rgba.rg, vec2(1.0), tint);
+    let o3 = in.feather * scale.x * vec4(tc.x * 0.5, tc.y * 0.5, 0.0, tc.w);
+    let o4 = -in.size * scale.y * vec4(bc.x * 0.5, bc.y * 0.5, 0.0, bc.w);
     let off = n.xy * 2.0 - 1.0;
     let q = s + off.x * o3 + off.y * o4;
     let bent = q.xy / q.w;
@@ -222,5 +226,5 @@ fn soft_fade(in: VsOut) -> f32 {
     let rgb = select(flat_rgb, bent_rgb, abs(z) - FEATHER_K * (c.w - FEATHER_NEAR) >= 0.0);
     let a = n.a * in.rgba.a;
     alpha_test(in, a);
-    return vec4(rgb * in.rgba.b, a);
+    return vec4(rgb * select(in.rgba.bbb, in.rgba.rgb, tint), a);
 }

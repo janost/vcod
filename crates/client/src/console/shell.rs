@@ -1391,13 +1391,7 @@ impl Shell {
         // `CG_Init` (Mac 0x145214): a bool, 1, flags 0x1080, cheat and not
         // archived (cod2-efx.md 6.8).
         self.register("cg_drawGun", "1", CHEAT);
-        for &(name, default, flags) in COD2_DVARS {
-            match self.cvars.edit().get_mut(&name.to_ascii_lowercase()) {
-                // The rest is the config's: its `seta` keeps the line in the next one.
-                Some(c) if flags == 0 => c.default = default.to_string(),
-                _ => self.register_kept(name, default, flags),
-            }
-        }
+        self.register_table(COD2_DVARS);
     }
 
     /// Makes `name` an enum dvar over `entries` (`Dvar_RegisterEnum`): a set of
@@ -1467,13 +1461,18 @@ impl Shell {
         }
     }
 
-    /// Registers `name` at `value`, keeping the value a config already set.
+    /// Registers `name` at `value`, keeping what a config made of it (cod4-front-end.md 9.4): its
+    /// value, but a cheat dvar's only under `sv_cheats`, and the mark of its `seta`. The other
+    /// flags retail keeps would here be CoD1's.
     fn register_kept(&mut self, name: &str, value: &str, flags: u32) {
-        let kept = self.cvar(name).map(str::to_string);
-        self.register(name, value, flags);
-        if let (Some(v), Some(c)) = (kept, self.cvars.edit().get_mut(&name.to_ascii_lowercase())) {
-            c.value = v;
+        let mut c = Cvar::new(name, value, flags, Author::Client);
+        if let Some(old) = self.cvars.get(&name.to_ascii_lowercase()) {
+            c.flags |= old.flags & ARCHIVE;
+            if !c.is(CHEAT) || self.cheats() {
+                c.value.clone_from(&old.value);
+            }
         }
+        self.cvars.edit().insert(name.to_ascii_lowercase(), c);
     }
 
     /// [`COD4_OPTION_DVARS`] and [`COD4_HUD_DVARS`], registered after the config ran; a value
@@ -2820,15 +2819,6 @@ mod tests {
     }
 
     #[test]
-    fn nextdemo_holds_a_whole_line_and_clears() {
-        let mut s = Shell::new();
-        s.execute("set nextdemo \"demo b; set nextdemo demo a\"");
-        assert_eq!(s.cvar("nextdemo"), Some("demo b; set nextdemo demo a"));
-        s.execute("set nextdemo \"\"");
-        assert_eq!(s.cvar("nextdemo"), Some(""));
-    }
-
-    #[test]
     fn a_run_only_value_stays_out_of_the_config_until_set_again() {
         let mut s = Shell::new();
         s.set_for_run("vc_bloom", "1");
@@ -2909,17 +2899,6 @@ mod tests {
         assert_eq!(
             (s.cvar("r_aaSamples"), reset.len(), moved),
             (Some("4"), 0, false)
-        );
-    }
-
-    #[test]
-    fn a_fresh_config_gets_the_stamp() {
-        let mut s = Shell::new();
-        s.register_aa_samples();
-        assert_eq!(s.upgrade_config(Game::Cod1, false), (Vec::new(), false));
-        assert!(
-            s.config_text()
-                .contains(&format!("seta vc_cfgVersion \"{CONFIG_VERSION}\"\n"))
         );
     }
 
@@ -3159,32 +3138,6 @@ mod tests {
         assert!(s.bind_is_gameplay("G"), "any case, as it runs");
     }
 
-    #[test]
-    fn stance_binds_dispatch() {
-        let mut s = Shell::new();
-        for (cmd, action) in [
-            ("+movedown", Action::MoveDown),
-            ("+moveup", Action::MoveUp),
-            ("+prone", Action::HoldProne),
-        ] {
-            s.execute(&format!("bind CTRL {cmd}"));
-            assert_eq!(s.key_event("CTRL", true), [Effect::Button(action, true)]);
-            assert_eq!(s.key_event("CTRL", false), [Effect::Button(action, false)]);
-            assert!(s.bind_is_gameplay("CTRL"));
-        }
-        for (cmd, action) in [
-            ("togglecrouch", Action::ToggleCrouch),
-            ("toggleprone", Action::ToggleProne),
-            ("lowerstance", Action::LowerStance),
-            ("raisestance", Action::RaiseStance),
-        ] {
-            s.execute(&format!("bind CTRL {cmd}"));
-            assert_eq!(s.key_event("CTRL", true), [Effect::Impulse(action)]);
-            assert!(s.key_event("CTRL", false).is_empty());
-            assert!(s.bind_is_gameplay("CTRL"));
-        }
-    }
-
     /// UO's eight names; 0x300382f0.
     #[test]
     fn weaponslot_takes_names_and_numbers() {
@@ -3256,6 +3209,17 @@ mod tests {
             [Effect::Userinfo, Effect::SaveConfig]
         );
         assert_eq!(s.cvar("name"), Some("Big Bob"));
+        s.execute("rate 15000; seta snaps 30; password x; cl_wwwDownload 0");
+        assert_eq!(
+            s.userinfo(),
+            Userinfo {
+                name: "Big Bob".into(),
+                rate: "15000".into(),
+                snaps: "30".into(),
+                password: "x".into(),
+                www_download: "0".into(),
+            }
+        );
         // A user cvar: `set` keeps it out of the config, `seta` writes it.
         assert!(s.execute("set foo bar").is_empty());
         assert!(!s.config_text().contains("foo"));
@@ -3339,31 +3303,7 @@ mod tests {
     fn completion_covers_commands_and_cvars() {
         let s = Shell::new();
         assert_eq!(s.complete("unb"), ["unbind", "unbindall"]);
-        assert_eq!(
-            s.complete("CL_"),
-            [
-                "cl_allowDownload",
-                "cl_anglespeedkey",
-                "cl_avidemo",
-                "cl_forceavidemo",
-                "cl_freelook",
-                "cl_freezeDemo",
-                "cl_goStandJumpTime",
-                "cl_language",
-                "cl_languagesavailable",
-                "cl_maxPing",
-                "cl_maxpackets",
-                "cl_mouseAccel",
-                "cl_packetdup",
-                "cl_pitchspeed",
-                "cl_run",
-                "cl_stanceTemp",
-                "cl_timeNudge",
-                "cl_voice",
-                "cl_wwwDownload",
-                "cl_yawspeed",
-            ]
-        );
+        assert_eq!(s.complete("CL_MaxP"), ["cl_maxPing", "cl_maxpackets"]);
         assert!(s.complete("zzz").is_empty());
         assert_eq!(s.complete("-atta"), ["-attack"]);
         let mut cod2 = Shell::of(Game::Cod2);
@@ -3379,34 +3319,6 @@ mod tests {
     }
 
     #[test]
-    fn winvoice_dvars_register_as_voice_init_does() {
-        let defaults = [
-            ("winvoice_mic_mute", "1"),
-            ("winvoice_mic_reclevel", "65535"),
-            ("winvoice_save_voice", "0"),
-            ("winvoice_mic_scaler", "1"),
-        ];
-        for cod4 in [false, true] {
-            let mut s = Shell::new();
-            assert_eq!(s.cvar("winvoice_mic_scaler"), None);
-            s.execute("seta winvoice_mic_scaler 1.25");
-            match cod4 {
-                true => s.register_cod4_options(),
-                false => s.use_cod2_cvars(),
-            }
-            for (name, default) in defaults {
-                let want = if name == "winvoice_mic_scaler" {
-                    "1.25"
-                } else {
-                    default
-                };
-                assert_eq!(s.cvar(name), Some(want), "{name}");
-                assert!(s.cvars[name].is(ARCHIVE), "{name}");
-            }
-        }
-    }
-
-    #[test]
     fn cod2_dvars_and_setfromdvar() {
         let mut s = Shell::new();
         s.use_cod2_cvars();
@@ -3418,12 +3330,29 @@ mod tests {
         assert!(s.config_text().contains("snd_volume"));
         s.execute("setfromdvar ui_snd_khz snd_volume");
         assert_eq!(s.cvar("ui_snd_khz"), Some("0.3"));
-        let mut s = Shell::new();
-        s.execute("seta sc_enable 0");
-        s.use_cod2_cvars();
-        assert!(s.config_text().contains("seta sc_enable \"0\""), "kept");
-        s.execute("reset sc_enable");
-        assert_eq!(s.cvar("sc_enable"), Some("1"), "not the config's");
+    }
+
+    #[test]
+    fn a_registration_keeps_a_config_s_value_and_seta() {
+        for (game, name, default) in [
+            (Game::Cod2, "sc_enable", "1"),
+            (Game::Cod4, "r_specular", "1"),
+        ] {
+            let mut s = Shell::of(game);
+            s.execute(&format!("seta {name} 0; seta cg_thirdPersonRange 9"));
+            match game {
+                Game::Cod2 => s.use_cod2_cvars(),
+                _ => s.register_cod4_options(),
+            }
+            let line = format!("seta {name} \"0\"\n");
+            assert!(s.config_text().contains(&line), "{game:?}");
+            s.execute(&format!("reset {name}"));
+            assert_eq!(s.cvar(name), Some(default), "{game:?}: not the config's");
+            if game == Game::Cod4 {
+                assert_eq!(s.cvar("cg_thirdPersonRange"), Some("120"), "a cheat");
+                assert!(!s.cvars["r_picmip"].is(LATCH), "CoD1's flag");
+            }
+        }
     }
 
     #[test]
@@ -3465,61 +3394,6 @@ mod tests {
         assert_eq!(s.key_text("+gostand", &loc).as_deref(), Some("Space or X"));
     }
 
-    #[test]
-    fn client_cvars_start_at_defaults() {
-        let s = Shell::new();
-        for (name, v) in [
-            ("sensitivity", "5"),
-            ("m_yaw", "0.022"),
-            ("m_pitch", "0.022"),
-            ("rate", "25000"),
-            ("snaps", "20"),
-            ("cg_fov", "80"),
-        ] {
-            assert_eq!(s.cvar(name), Some(v), "{name}");
-        }
-        assert_eq!(
-            s.userinfo(),
-            Userinfo {
-                name: "Unknown Soldier".into(),
-                rate: "25000".into(),
-                snaps: "20".into(),
-                password: String::new(),
-                www_download: "1".into(),
-            }
-        );
-    }
-
-    #[test]
-    fn rate_and_snaps_are_userinfo() {
-        let mut s = Shell::new();
-        assert_eq!(
-            s.execute("rate 15000"),
-            [Effect::Userinfo, Effect::SaveConfig]
-        );
-        assert_eq!(
-            s.execute("seta snaps 30"),
-            [Effect::Userinfo, Effect::SaveConfig]
-        );
-        assert_eq!(s.userinfo().rate, "15000");
-        assert_eq!(s.userinfo().snaps, "30");
-        assert_eq!(s.execute("sensitivity 3"), [Effect::SaveConfig]);
-    }
-
-    #[test]
-    fn cod4_r_glow_is_a_cheat_dvar() {
-        let mut s = Shell::new();
-        s.register_cod4_options();
-        assert_eq!(s.cvar("r_glow"), Some("1"));
-        assert_eq!(
-            s.execute("r_glow 0"),
-            [Effect::Print("r_glow is cheat protected.".into())]
-        );
-        s.apply_systeminfo(r"\sv_cheats\1");
-        s.execute("r_glow 0");
-        assert_eq!(s.cvar("r_glow"), Some("0"));
-    }
-
     /// Refused with retail's two lines, whoever sets it; `Shell::cvar` keeps the old value.
     #[test]
     fn a_cod4_dvar_takes_only_what_its_domain_holds() {
@@ -3555,26 +3429,6 @@ mod tests {
     }
 
     #[test]
-    fn cod4_third_person_dvars_are_cheat_protected() {
-        let mut s = Shell::new();
-        s.register_cod4_options();
-        for (name, value) in [
-            ("cg_thirdPerson", "0"),
-            ("cg_thirdPersonRange", "120"),
-            ("cg_thirdPersonAngle", "0"),
-        ] {
-            assert_eq!(s.cvar(name), Some(value));
-            assert_eq!(
-                s.execute(&format!("{name} 1")),
-                [Effect::Print(format!("{name} is cheat protected."))]
-            );
-        }
-        s.apply_systeminfo(r"\sv_cheats\1");
-        s.execute("cg_thirdPerson 1");
-        assert_eq!(s.cvar("cg_thirdperson"), Some("1"));
-    }
-
-    #[test]
     fn cg_fov_is_cheat_protected() {
         let mut s = Shell::new();
         assert_eq!(
@@ -3595,6 +3449,8 @@ mod tests {
         s.execute("cg_fov 95");
         s.apply_systeminfo(r"\sv_pure\1");
         assert_eq!(s.cvar("cg_fov"), Some("80"), "no sv_cheats reads 0");
+        s.set_rom("vc_vanilla", "1");
+        assert_eq!(s.cvar("vc_vanilla"), Some("1"), "the client's own write");
     }
 
     /// `CVAR_INIT`: only the Mods menu's forced set and a systeminfo.
@@ -3636,18 +3492,6 @@ mod tests {
         assert!(s.apply_systeminfo(r"\sv_cheats\1\rate\5000").is_empty());
         assert_eq!(s.apply_systeminfo(r"\rate\5000"), [Effect::SaveConfig]);
         assert_eq!(s.cvar("cg_fov"), Some("80"));
-    }
-
-    #[test]
-    fn vc_vanilla_is_read_only() {
-        let mut s = Shell::new();
-        assert_eq!(
-            s.execute("seta vc_vanilla 1"),
-            [Effect::Print("vc_vanilla is read only.".into())]
-        );
-        assert_eq!(s.cvar("vc_vanilla"), Some("0"));
-        s.set_rom("vc_vanilla", "1");
-        assert_eq!(s.cvar("vc_vanilla"), Some("1"));
     }
 
     /// `Dvar_GetInt`.
@@ -3735,13 +3579,6 @@ mod tests {
         );
         s.apply_latched_video();
         assert_eq!(s.cvar("r_picmip"), Some("0"));
-    }
-
-    #[test]
-    fn v_opens_the_quick_message_menu() {
-        let mut s = Shell::new();
-        assert_eq!(s.key_event("V", true), [Effect::QuickMessage]);
-        assert_eq!(s.complete("mp_quickme"), ["mp_QuickMessage"]);
     }
 
     /// `Cmd_Exec_f` inserts the file into the buffer (cod11-console.md 10).

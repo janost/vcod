@@ -33,7 +33,9 @@ fn stock_materials_compile() {
     let mist = get("gfx_mist");
     assert_eq!(mist.feather, Some(0.025));
     assert!(mist.sort > SORT_DECAL);
-    assert_eq!(brick.feather, None);
+    assert_eq!((brick.feather, brick.distortion), (None, None));
+    let bend = get("gfx_distortion_heat").distortion.unwrap();
+    assert!(bend[0] > 0.0 && bend[1] > 0.0, "{bend:?}");
 }
 
 /// cod2-materials.md 4.1. mp_carentan's script sets `setExpFog`.

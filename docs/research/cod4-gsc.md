@@ -4936,14 +4936,16 @@ Where 1.7 does it. VERIFIED (the instructions), each item:
   (0x815d78a), then its fields. The frame's last thread pass ends in it
   (0x81653a8, cod4-combat.md 10.2.3.1), the pass after the trigger rounds
   (0x816534c) does not.
+- CoD2's one timed thread pass, `Scr_IncTime` (Mac 0x86e42), ends in it too
+  (Mac 0x8da4e). `G_RunFrame` (Mac 0x1af284) runs that after the trigger
+  rounds, ahead of its entity loop. VERIFIED (the decompile).
 
-vcod on CoD4: `VmProfile::removed_entities` (reads and threads),
+vcod on CoD2 and CoD4: `VmProfile::removed_entities` (reads and threads),
 `ObjectTable::removed` (the fields until the frame's end),
 `ScriptRuntime::clear_removed` (`Scr_FreeEntityList`). A queued engine notify
 goes out a frame late here, so an entity one names is cleared after it.
 `script::tests::a_removed_entity_reads_and_runs_on_as_on_retail` runs the
-probe. VERIFIED (the test, ours). vcod's CoD2 server keeps CoD1's rule: the
-entity lives 100 ms past `delete()` and its threads end with it.
+probe as both games. VERIFIED (the test, ours).
 
 ## 12. A name change
 
