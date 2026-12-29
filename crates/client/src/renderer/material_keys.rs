@@ -86,8 +86,7 @@ fn stock_material_pipeline_keys_hold() {
     let Some(fs) = vcod_common::testing::stock_fs_11() else {
         return;
     };
-    let shaders = ShaderLib::load(&fs);
-    let lib = shaders.materials();
+    let lib = ShaderLib::load(&fs).materials();
     let blob = lib.get("dlightshader");
     let mut names: Vec<&str> = lib.names().collect();
     names.sort_unstable();
@@ -95,12 +94,7 @@ fn stock_material_pipeline_keys_hold() {
     let mut images = ImageNumbers::default();
     for name in &names {
         let sh = lib.get(name).unwrap();
-        let _ = writeln!(
-            out,
-            "{name}: additive {} offset {}",
-            shaders.is_additive(name),
-            shaders.uses_polygon_offset(name)
-        );
+        let _ = writeln!(out, "{name}: offset {}", sh.polygon_offset_keyword);
         dump_material(&mut out, sh, blob, &mut images);
     }
     let mut stypes = fs.names_with_suffix(".stype");
@@ -125,7 +119,7 @@ fn stock_material_pipeline_keys_hold() {
     }
     assert_eq!(
         (names.len(), stypes.len(), fnv1a(&out)),
-        (582, 129, 7737966815653156013),
+        (582, 129, 569096754863046018),
         "a stock material draws differently"
     );
 }

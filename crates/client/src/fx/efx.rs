@@ -3,7 +3,7 @@
 
 use glam::Vec3;
 use vcod_cod2::efx::{Group, MAX_PRIMITIVES, Value, attr, parse_tree, range, range3, spawn};
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::game::Game;
 use vcod_common::text::atoi_msvc;
 
@@ -14,8 +14,6 @@ pub struct Effect {
 /// In the source game's dialect, a CoD2 install's through
 /// [`crate::fx::cod2::load`]. Uncached: `FxSystem` keeps its own cache.
 impl Asset for Effect {
-    const KIND: AssetKind = AssetKind::Effect;
-
     fn find(src: &dyn AssetSource, path: &str) -> anyhow::Result<Self> {
         let Some(bytes) = src.read(&chained_path(path)) else {
             anyhow::bail!("not found");

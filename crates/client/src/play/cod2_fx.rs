@@ -15,7 +15,7 @@ use vcod_cod2::net::flags::EF_TURRET_STANCE;
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
 use vcod_cod2::net::{ConfigStrings, EntityView, Frame, SnapshotView};
 use vcod_cod2::{es, ps};
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::clipmap::SURFACE_NAMES;
 
 #[derive(Clone, Debug)]
@@ -196,8 +196,6 @@ pub struct ImpactTable {
 /// earlier (`CG_RegisterImpactEffectsForDir`, Mac 0x1e7a9e). Built through [`Asset::find`],
 /// uncached: [`Cod2Fx`] keeps the table.
 impl Asset for ImpactTable {
-    const KIND: AssetKind = AssetKind::Cod2ImpactEffects;
-
     fn find(src: &dyn AssetSource, map: &str) -> anyhow::Result<Self> {
         let mut t = ImpactTable {
             rows: vec![Default::default(); IMPACT_KINDS.len()],

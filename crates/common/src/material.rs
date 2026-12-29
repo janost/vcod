@@ -7,6 +7,7 @@
 //! script did.
 
 use std::collections::HashMap;
+use std::sync::LazyLock;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum BlendFactor {
@@ -508,6 +509,8 @@ pub struct Material {
     pub cull: Cull,
     /// The polygon offset the material draws at.
     pub depth_bias: Option<PolygonOffset>,
+    /// A CoD1 script's own `polygonOffset` keyword, without `sort decal`'s default.
+    pub polygon_offset_keyword: bool,
     pub nofog: bool,
     pub nopicmip: bool,
     pub nomipmaps: bool,
@@ -681,6 +684,7 @@ impl Material {
             surface: SurfaceBits::default(),
             cull: Cull::Back,
             depth_bias: None,
+            polygon_offset_keyword: false,
             nofog: false,
             nopicmip: false,
             nomipmaps: false,
@@ -771,6 +775,8 @@ pub struct MaterialLib {
     /// First texture path per material, what the implicit-material loaders
     /// read (lowercased, known image extension stripped).
     pub(crate) images: HashMap<String, String>,
+    /// Compiled from `.shader` scripts, not from another game's binary materials.
+    pub(crate) scripted: bool,
     /// Unique warnings fired while building the library.
     pub(crate) warns: usize,
 }
@@ -810,6 +816,13 @@ impl MaterialLib {
     /// texture.
     pub fn image(&self, name: &str) -> Option<&str> {
         self.images.get(&norm_key(name)).map(String::as_str)
+    }
+
+    /// The script images a HUD or effect name with no file resolves through; empty for a library
+    /// of binary materials.
+    pub fn image_map(&self) -> &HashMap<String, String> {
+        static NONE: LazyLock<HashMap<String, String>> = LazyLock::new(HashMap::new);
+        if self.scripted { &self.images } else { &NONE }
     }
 
     /// Unique warnings fired while building the library.

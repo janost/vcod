@@ -186,7 +186,7 @@ pub(super) mod tests {
     }
 
     fn mod_icons_resolve(fs: &vcod_common::pk3::Pk3Fs, uo: bool) {
-        let shaders = vcod_common::shader::ShaderLib::load(fs);
+        let shaders = vcod_common::shader::ShaderLib::load(fs).materials();
         for m in 0..32 {
             let name = mod_icon(m, uo);
             let map = shaders.image_map();
