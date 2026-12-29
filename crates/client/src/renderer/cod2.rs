@@ -25,6 +25,7 @@ use vcod_common::material::{
     AlphaFunc, Cod4Light, ImageRef, Material, ModelLight, PhongLit, PolygonOffset, TexSemantic,
 };
 use vcod_common::pk3::Pk3Fs;
+use vcod_common::shader::SORT_DECAL;
 
 /// cod2_world.wgsl with CoD4's flag waves and the image samplers.
 const COD2_WORLD_PARTS: &str = concat!(
@@ -260,6 +261,34 @@ pub(super) fn variant_state(v: StageVariant) -> Option<(Option<wgpu::BlendState>
     })
 }
 
+/// The colour alone, CoD2's `additive_fogged.sm` (cod2-materials.md 9.15).
+const ADD_COLOUR: wgpu::BlendState = wgpu::BlendState {
+    color: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::One,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+    alpha: wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::Zero,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    },
+};
+
+/// Technique 22's blend (cod4-world.md 3.7): from the front layer down, each takes its alpha of
+/// what the layers over it left.
+pub(super) const COD4_POINTS_BLEND: wgpu::BlendState = {
+    let under = wgpu::BlendComponent {
+        src_factor: wgpu::BlendFactor::OneMinusDstAlpha,
+        dst_factor: wgpu::BlendFactor::One,
+        operation: wgpu::BlendOperation::Add,
+    };
+    wgpu::BlendState {
+        color: under,
+        alpha: under,
+    }
+};
+
 /// [`variant_state`] of a lit draw of `sh`, glass under its premultiplied blend.
 pub(super) fn lit_state(
     sh: &Material,
@@ -338,10 +367,8 @@ pub(super) struct LitBind {
 #[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
 pub enum LitEntry {
     Main,
-    /// An opaque CoD2 surface, its point lights left to [`Self::Points`].
+    /// An opaque CoD2 surface, its point lights left to [`LitPipes::points`].
     Opaque,
-    /// The additive point lights of an [`Self::Opaque`] draw (cod2-materials.md 9.15).
-    Points,
     Smodel,
     Cod4Model,
     Cod4Water,
@@ -352,7 +379,6 @@ impl LitEntry {
         match self {
             LitEntry::Main => "fs_main",
             LitEntry::Opaque => "fs_opaque",
-            LitEntry::Points => "fs_points",
             LitEntry::Smodel => "fs_smodel",
             LitEntry::Cod4Model => "fs_cod4_model",
             LitEntry::Cod4Water => "fs_cod4_water",
@@ -397,10 +423,28 @@ impl LitPath {
 /// (`None` reads every switch off the uniforms).
 pub type FsKey = (LitEntry, Option<LitPath>);
 
-/// A lit draw's pipeline, and the one that draws under EQUAL on the prepass's depth where it can.
+/// A lit draw's pipeline, the one that draws under EQUAL on the prepass's depth where it can, and
+/// the one that adds the frame's point lights over it.
 struct LitPipes {
     plain: wgpu::RenderPipeline,
     equal: Option<wgpu::RenderPipeline>,
+    points: Option<wgpu::RenderPipeline>,
+}
+
+/// How the point lights go over a lit draw: CoD2's on an opaque one (cod2-materials.md 9.15),
+/// CoD4's on the opaque and the blended ones (cod4-world.md 3.7).
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Hash)]
+enum PointsKey {
+    Cod2 {
+        two_sided: bool,
+    },
+    Cod4 {
+        two_sided: bool,
+        offset: Option<PolygonOffset>,
+        blended: bool,
+        /// It sorts past the decals, so its lights go on right after it, not in the pass.
+        late: bool,
+    },
 }
 
 /// A depth prepass pipeline's key: two-sided, and the fragment of the
@@ -420,7 +464,9 @@ pub(super) struct Cod2World {
     pub water: Option<super::cod2_water::Waters>,
     /// The map's CoD4 water height maps.
     pub cod4_waters: Vec<Cod4WaterSim>,
-    /// The depth-only and the point lights' pipelines of `r_vc_depthprepass`.
+    /// On a CoD4 map, what empties the target's alpha before the point lights.
+    pub clear_alpha: Option<wgpu::RenderPipeline>,
+    /// The depth-only pipelines of `r_vc_depthprepass`.
     prepass: HashMap<PrepassKey, wgpu::RenderPipeline>,
     /// The prepass's `floatZ` writers by (two-sided, alpha tested).
     floatz: HashMap<(bool, bool), wgpu::RenderPipeline>,
@@ -527,9 +573,16 @@ impl Cod2World {
         &self.floatz[&(two_sided, atest)]
     }
 
-    /// The [`LitEntry::Points`] pipeline, under EQUAL on the depth the draw left.
-    pub fn points_pipeline(&self, two_sided: bool) -> &wgpu::RenderPipeline {
-        &self.prepass[&(two_sided, Some((LitEntry::Points, None)))]
+    /// The pipeline that adds the frame's point lights over `lit`, for a draw that takes them.
+    pub fn points_pipeline(&self, lit: &LitBind) -> Option<&wgpu::RenderPipeline> {
+        self.pipes(lit).points.as_ref().filter(|_| !lit.water)
+    }
+
+    fn pipes(&self, lit: &LitBind) -> &LitPipes {
+        match self.normal_maps_on {
+            true => &self.pipes[usize::from(lit.pipe)],
+            false => &self.flat_pipes[usize::from(lit.pipe)],
+        }
     }
 
     /// The prepass's depth-only pipeline.
@@ -539,10 +592,7 @@ impl Cod2World {
 
     /// `lit`'s pipeline, with `equal` ([`LitBind::prepass`]) the one on the prepass's depth.
     pub fn pipeline(&self, lit: &LitBind, equal: bool) -> &wgpu::RenderPipeline {
-        let pipes = match self.normal_maps_on {
-            true => &self.pipes[usize::from(lit.pipe)],
-            false => &self.flat_pipes[usize::from(lit.pipe)],
-        };
+        let pipes = self.pipes(lit);
         match equal {
             true => pipes.equal.as_ref().expect("a prepass draw has it"),
             false => &pipes.plain,
@@ -620,6 +670,7 @@ pub(super) struct LitShared {
     base: Option<LitBase>,
     pipelines: HashMap<MadeKey, wgpu::RenderPipeline>,
     prepass: HashMap<PrepassKey, wgpu::RenderPipeline>,
+    points: HashMap<PointsKey, wgpu::RenderPipeline>,
     /// By (two-sided, alpha-tested).
     floatz: HashMap<(bool, bool), wgpu::RenderPipeline>,
     water: Option<super::cod2_water::WaterKeep>,
@@ -640,6 +691,7 @@ struct MadeKey {
     fs: FsKey,
     blend: Option<wgpu::BlendState>,
     depth_write: bool,
+    points: Option<PointsKey>,
 }
 
 impl MadeKey {
@@ -672,12 +724,21 @@ impl LitShared {
             .collect();
         let built = par_compile(&fresh, |&m| build_made(device, base, m));
         self.pipelines.extend(fresh.into_iter().zip(built));
+        let mut seen = std::collections::HashSet::new();
+        let fresh: Vec<PointsKey> = made
+            .iter()
+            .filter_map(|m| m.points)
+            .filter(|k| !self.points.contains_key(k) && seen.insert(*k))
+            .collect();
+        let built = par_compile(&fresh, |&k| make_points_pipeline(device, base, k));
+        self.points.extend(fresh.into_iter().zip(built));
         let equal = |m: &MadeKey| m.opaque().then_some((m.two_sided, Some(m.fs)));
         self.build_prepass(device, made.iter().filter_map(equal));
         made.iter()
             .map(|m| LitPipes {
                 plain: self.pipelines[m].clone(),
                 equal: equal(m).map(|k| self.prepass[&k].clone()),
+                points: m.points.map(|k| self.points[&k].clone()),
             })
             .collect()
     }
@@ -1192,12 +1253,26 @@ impl<'a> Cod2Builder<'a> {
             test,
             light: self.light_kinds[lightmap as usize],
         });
+        let two_sided = state.two_sided;
+        let points = match entry {
+            LitEntry::Opaque => Some(PointsKey::Cod2 { two_sided }),
+            LitEntry::Main | LitEntry::Cod4Model if sh.phong.is_some_and(|p| p.cod4.is_some()) => {
+                Some(PointsKey::Cod4 {
+                    two_sided,
+                    offset: state.offset,
+                    blended: blend.is_some(),
+                    late: sh.sort > SORT_DECAL,
+                })
+            }
+            _ => None,
+        };
         let made = MadeKey {
-            two_sided: state.two_sided,
+            two_sided,
             offset: state.offset,
             fs: (entry, path),
             blend,
             depth_write,
+            points,
         };
         let next = u16::try_from(self.made.len()).expect("a map's pipelines are few");
         let pipe = *self.pipe_of.entry(made).or_insert(next);
@@ -1290,15 +1365,7 @@ impl<'a> Cod2Builder<'a> {
     pub fn finish_keeping(mut self, tangents: &[[[f32; 3]; 2]]) -> (Cod2World, LitShared) {
         let pipes = self.shared.pipes(self.device, &self.made);
         let opaque = self.made.iter().filter(|m| m.opaque());
-        let keys: Vec<PrepassKey> = opaque
-            .flat_map(|m| {
-                let points = (m.fs.0 == LitEntry::Opaque).then_some((LitEntry::Points, None));
-                [Some(None), points.map(Some)]
-                    .into_iter()
-                    .flatten()
-                    .map(|fs| (m.two_sided, fs))
-            })
-            .collect();
+        let keys: Vec<PrepassKey> = opaque.map(|m| (m.two_sided, None)).collect();
         self.shared.build_prepass(self.device, keys.iter().copied());
         let prepass = keys
             .iter()
@@ -1329,7 +1396,11 @@ impl<'a> Cod2Builder<'a> {
             .iter()
             .map(|k| (*k, self.shared.floatz[k].clone()))
             .collect();
+        let base = self.shared.base.as_ref().expect("a builder made it");
+        let cod4 = |m: &MadeKey| matches!(m.points, Some(PointsKey::Cod4 { .. }));
+        let clear_alpha = (self.made.iter().any(cod4)).then(|| make_clear_alpha(self.device, base));
         let world = Cod2World {
+            clear_alpha,
             tangent_buf: gpu_util::buffer_init(
                 self.device,
                 self.queue,
@@ -1775,31 +1846,95 @@ fn make_prepass_pipeline(
         None => (true, wgpu::CompareFunction::LessEqual),
         Some(_) => (false, wgpu::CompareFunction::Equal),
     };
-    let adds = wgpu::BlendState {
-        color: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::One,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-        alpha: wgpu::BlendComponent {
-            src_factor: wgpu::BlendFactor::Zero,
-            dst_factor: wgpu::BlendFactor::One,
-            operation: wgpu::BlendOperation::Add,
-        },
-    };
     lit_pipeline(
         device,
         module,
         layout,
         *target,
-        fs.is_some_and(|(e, _)| e == LitEntry::Points)
-            .then_some(adds),
+        None,
         depth,
         two_sided,
         fs_entry,
         Default::default(),
         &[],
     )
+}
+
+/// The point lights over an opaque draw go under EQUAL on the depth it left.
+fn make_points_pipeline(
+    device: &wgpu::Device,
+    LitBase {
+        target,
+        module,
+        layout,
+    }: &LitBase,
+    key: PointsKey,
+) -> wgpu::RenderPipeline {
+    let (two_sided, offset, blended) = match key {
+        PointsKey::Cod2 { two_sided } => (two_sided, None, false),
+        PointsKey::Cod4 {
+            two_sided,
+            offset,
+            blended,
+            ..
+        } => (two_sided, offset, blended),
+    };
+    let depth = match blended {
+        true => wgpu::CompareFunction::LessEqual,
+        false => wgpu::CompareFunction::Equal,
+    };
+    let constants = [("POINTS_BLENDED", f64::from(u8::from(blended)))];
+    let (entry, blend, extra) = match key {
+        PointsKey::Cod2 { .. } => ("fs_points", ADD_COLOUR, &[][..]),
+        PointsKey::Cod4 { late, .. } => {
+            let blend = match late {
+                true => ADD_COLOUR,
+                false => COD4_POINTS_BLEND,
+            };
+            ("fs_cod4_points", blend, &constants[..])
+        }
+    };
+    lit_pipeline(
+        device,
+        module,
+        layout,
+        *target,
+        Some(blend),
+        (false, depth),
+        two_sided,
+        Some((entry, None)),
+        offset.map_or_else(Default::default, depth_bias),
+        extra,
+    )
+}
+
+/// 1.7's `clear_alpha_stencil` (cod4-world.md 3.7).
+fn make_clear_alpha(device: &wgpu::Device, base: &LitBase) -> wgpu::RenderPipeline {
+    let (format, samples) = base.target;
+    let target = wgpu::ColorTargetState {
+        format,
+        blend: None,
+        write_mask: wgpu::ColorWrites::ALPHA,
+    };
+    gpu_util::Fullscreen {
+        depth: Some(wgpu::DepthStencilState {
+            format: DEPTH_FORMAT,
+            depth_write_enabled: Some(false),
+            depth_compare: Some(wgpu::CompareFunction::Always),
+            stencil: Default::default(),
+            bias: Default::default(),
+        }),
+        samples,
+        ..gpu_util::Fullscreen::new(
+            Some("clear alpha"),
+            Some(&base.layout),
+            &base.module,
+            "vs_clear_alpha",
+            "fs_clear_alpha",
+            target,
+        )
+    }
+    .build(device)
 }
 
 /// The prepass's pipeline on a CoD4 frame a feather reads: depth, and
@@ -2261,6 +2396,7 @@ pub(super) mod tests {
                 fs: (entry, path),
                 blend: None,
                 depth_write: true,
+                points: None,
             };
             build_made(&device, &base, made);
         };
@@ -2707,7 +2843,7 @@ pub(super) mod tests {
                 pass.set_vertex_buffer(0, vbuf.slice(..));
                 pass.set_vertex_buffer(1, world.tangent_buf.slice(..));
                 pass.draw(0..3, rec(&bind));
-                pass.set_pipeline(world.points_pipeline(true));
+                pass.set_pipeline(world.points_pipeline(&bind).unwrap());
                 pass.draw(0..3, rec(&bind));
             })
         };
@@ -4533,6 +4669,27 @@ pub(super) mod tests {
         let base_bind = b.bind(&fs, &mut views, ImageRule::FULL, &base, 0, facts(&base));
         assert!(draws_lit(&layer, 0, b.page_count(), facts(&layer).variant));
         let layer_bind = b.bind(&fs, &mut views, ImageRule::FULL, &layer, 0, facts(&layer));
+        // the same two as CoD4's `wc_l_sm_r0c0` and `_b0c0`, the layer once past the decals too
+        let mut bind4 = |sh: &Material, sort: f32| {
+            let cod4 = Some(vcod_common::material::Cod4Lit {
+                normal_map: false,
+                env: [0.0; 4],
+                light: Cod4Light::Lightmap,
+                water_color: [0.0; 4],
+                flag: false,
+                sun_shadow: false,
+                glass: false,
+            });
+            let sh = Material {
+                name: format!("{} cod4 {sort}", sh.name),
+                sort,
+                phong: sh.phong.map(|p| PhongLit { cod4, ..p }),
+                ..sh.clone()
+            };
+            b.bind(&fs, &mut views, ImageRule::FULL, &sh, 0, facts(&sh))
+        };
+        let base4 = bind4(&base, base.sort);
+        let layers4 = [layer.sort, SORT_DECAL + 1.0].map(|sort| bind4(&layer, sort));
         let world = b.finish(&tangent_stream(&bsp, 3));
         let rec = lit_records(&device, &queue, &mut tables);
 
@@ -4621,17 +4778,17 @@ pub(super) mod tests {
             camera_group(&device, &queue, &camera, &bytes)
         });
         // at half its radius over the middle: falloff 0.5
-        let lamp = {
+        let [lamp, bright] = [0.2, 1.0].map(|c| {
             let light = SceneLight {
                 origin: glam::Vec3::new(0.0, 0.0, 50.5),
-                color: glam::Vec3::splat(0.2),
+                color: glam::Vec3::splat(c),
                 intensity: 100.0,
             };
             let points = crate::cod2_light::point_lights(&[], &[light]);
             let mut bytes = camera_bytes(glam::Mat4::IDENTITY, eye, None);
             bytes[52 * 4..].copy_from_slice(bytemuck::cast_slice(points.as_flattened()));
             camera_group(&device, &queue, &camera, &bytes)
-        };
+        });
         let lit_draw = |pass: &mut wgpu::RenderPass<'_>,
                         cam: &wgpu::BindGroup,
                         bind: LitBind,
@@ -4667,11 +4824,46 @@ pub(super) mod tests {
                 let px = centre_texel(&device, &queue, |pass| {
                     lit_draw(pass, cam, base_bind, &red);
                     lit_draw(pass, cam, layer_bind, &green);
-                    pass.set_pipeline(world.points_pipeline(false));
+                    pass.set_pipeline(world.points_pipeline(&base_bind).unwrap());
                     pass.set_vertex_buffer(0, red.slice(..));
                     pass.draw(0..3, rec(&base_bind));
                 });
                 close(px, want);
+            }
+            // on CoD4 the layer takes its weight of the light too, and the base what that leaves:
+            // half its radius is 0.555 of a light there
+            let (red, green) = (tri(0.5, [64, 0, 0, 255]), tri(behind, [0, 64, 0, a]));
+            let (share, light) = (f32::from(a) / 255.0, 0.555 * 64.0);
+            let points = |pass: &mut wgpu::RenderPass<'_>, bind: LitBind, vbuf: &wgpu::Buffer| {
+                pass.set_pipeline(world.points_pipeline(&bind).unwrap());
+                pass.set_vertex_buffer(0, vbuf.slice(..));
+                pass.draw(0..3, rec(&bind));
+            };
+            let [early, late] = layers4;
+            for past_decals in [false, true] {
+                let [dark, lit] = [&cam, &bright].map(|cam| {
+                    centre_texel(&device, &queue, |pass| {
+                        lit_draw(pass, cam, base4, &red);
+                        if !past_decals {
+                            lit_draw(pass, cam, early, &green);
+                        }
+                        pass.set_pipeline(world.clear_alpha.as_ref().unwrap());
+                        pass.draw(0..3, 0..1);
+                        if !past_decals {
+                            points(pass, early, &green);
+                        }
+                        points(pass, base4, &red);
+                        if past_decals {
+                            lit_draw(pass, cam, late, &green);
+                            points(pass, late, &green);
+                        }
+                    })
+                });
+                let gain = [0, 1, 2].map(|k| lit[k].saturating_sub(dark[k]));
+                close(
+                    [gain[0], gain[1], gain[2], 0],
+                    [light * (1.0 - share), light * share, 0.0],
+                );
             }
         }
         // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha

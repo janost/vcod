@@ -1290,6 +1290,15 @@ What an effect's light element does to the picture. Addresses are
   it burns; the flag bases and pickups 125. VERIFIED (the elements of the 22
   zones).
 
+vcod: `cod4_fx::drawn_lights` makes the choice, `Renderer::encode_points` draws
+the pass, all the lights at once: the alpha a layer leaves does not depend on
+the light. World surfaces and static models are its world batches, culled by
+their boxes. What differs from 1.7: no end at 1024 surfaces a light, on purpose
+(a wall past it stays dark in an explosion that lights its neighbours), and a
+material that sorts past the decals (glass, ivy) takes its light right after
+its own draw, because vcod draws it past the pass. The falloff is a straight
+line within 4 / 255 of the image's texels.
+
 ## 4. Technique sets by name
 
 The world surfaces of the 21 maps use 34 techsets. VERIFIED. The names

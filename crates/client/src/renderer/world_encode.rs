@@ -755,23 +755,41 @@ impl Renderer {
         mark_draws
     }
 
-    /// The CoD2 point lights on the opaque world, over the layers and marks drawn on it: every
-    /// layer adds its own (cod2-materials.md 9.15).
-    pub(super) fn encode_world_points(
+    /// The frame's point lights over all that is drawn up to the decals: on CoD2 every layer adds
+    /// its own (cod2-materials.md 9.15), on CoD4 what the target's alpha says the layers over it
+    /// left (cod4-world.md 3.7). `late`: over one draw past them instead, right after it.
+    pub(super) fn encode_points(
         &self,
         pass: &mut wgpu::RenderPass<'_>,
         world: &WorldGpu,
         world_list: &[WorldItem],
+        items: &[SortedItem],
+        late: bool,
     ) {
         let Some(c2) = &world.cod2 else {
             return;
         };
         pass.set_bind_group(0, &self.camera_bg, &[]);
         pass.set_bind_group(1, &self.tables.group, &[]);
+        if let Some(clear) = c2.clear_alpha.as_ref().filter(|_| !late) {
+            pass.set_pipeline(clear);
+            pass.draw(0..3, 0..1);
+        }
         pass.set_vertex_buffer(1, c2.tangent_buf.slice(..));
+        let geo = GeometryBufs {
+            world: world.geometry().world.map(|w| GeomBuf {
+                indices: &world.dlight_index_buf,
+                ..w
+            }),
+            pool: None,
+        };
         let mut enc = RunEncoder::default();
         let args = &mut *self.frame_draws.borrow_mut();
-        for &WorldItem { set, draw: i, .. } in world_list {
+        for item in items.iter().rev() {
+            let SortedItem::World(wi) = *item else {
+                continue;
+            };
+            let WorldItem { set, draw: i, .. } = world_list[wi];
             let (ranges, frame_draws, _) = self
                 .world_sets(world)
                 .nth(set)
@@ -780,23 +798,25 @@ impl Renderer {
             let DrawRef::Stage(sb_idx) = fd.kind else {
                 continue;
             };
-            let sb = &world.stage_batches[sb_idx as usize];
-            if sb.cod2.is_none_or(|l| l.entry != cod2::LitEntry::Opaque) {
+            let lit = world.stage_batches[sb_idx as usize].cod2;
+            let Some(pipeline) = lit.as_ref().and_then(|l| c2.points_pipeline(l)) else {
                 continue;
-            }
-            let range = &ranges[fd.src as usize];
+            };
+            let batch = ranges[fd.src as usize].batch;
             let key = RunKey {
-                pipeline: c2.points_pipeline(sb.state.two_sided).clone(),
+                pipeline: pipeline.clone(),
                 geometry: Geometry::World,
             };
-            let a = Args {
-                index_count: range.count,
-                instance_count: 1,
-                first_index: range.first,
-                base_vertex: 0,
-                first_instance: world.record(set, sb_idx),
-            };
-            enc.draw(pass, args, &world.geometry(), (&key, DrawKind::World), a);
+            for run in Self::dlight_runs_of(world, set, batch) {
+                let a = Args {
+                    index_count: run.draw.count,
+                    instance_count: 1,
+                    first_index: run.draw.first,
+                    base_vertex: 0,
+                    first_instance: world.record(set, sb_idx),
+                };
+                enc.draw(pass, args, &geo, (&key, DrawKind::World), a);
+            }
         }
         enc.break_run(pass, args);
         tally(&self.census, |c| {

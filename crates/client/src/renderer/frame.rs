@@ -731,7 +731,7 @@ impl Renderer {
                     if let Some(world) = points_world {
                         group(&mut encoder, Group::Dlight);
                         let mut pass = targets.begin(&mut encoder, false, false);
-                        self.encode_world_points(&mut pass, world, &world_list);
+                        self.encode_points(&mut pass, world, &world_list, &items[..k], false);
                     }
                     if plan.soft_on && copy_at == split_at {
                         group(&mut encoder, Group::SoftCopy);
@@ -783,7 +783,7 @@ impl Renderer {
                     if let Some(g) = &mut gpu_groups {
                         g.pass(&mut pass, Some(crate::frame_prof::Group::Dlight));
                     }
-                    self.encode_world_points(&mut pass, world, &world_list);
+                    self.encode_points(&mut pass, world, &world_list, &items[..k], false);
                     emit = Emit::None;
                 }
                 let Some(&item) = items.get(k) else {
@@ -851,6 +851,11 @@ impl Renderer {
                             world_equal,
                             dlights_from.is_none_or(|at| k >= at),
                         ));
+                        if points_at.is_some_and(|at| k >= at) {
+                            enc.break_run(&mut pass, &self.frame_draws.borrow());
+                            self.encode_points(&mut pass, world, &world_list, &items[k..=k], true);
+                            emit = Emit::None;
+                        }
                     }
                     SortedItem::Model(mi) if !ent_draws[mi].gun => {
                         let bound = match emit {
@@ -1389,6 +1394,7 @@ impl Renderer {
         prof: &mut crate::frame_prof::Span,
     ) {
         crate::frame_prof::size(self.config.width, self.config.height, self.samples);
+        let points = self.point_lights();
         // CoD1's far plane, `r_zfar` or a linear fog's end, culls the walk
         // (cod11-shader-scripts.md 8.4.1)
         let fog_end =
@@ -1613,11 +1619,15 @@ impl Renderer {
             };
             self.dlight.write(&self.queue, &lights, self.dlight_quality);
             self.level.frame_dlights.clone_from(&lights);
-            if !lights.is_empty() {
-                let takes = |si: usize| {
-                    world.soup_ranges[si]
-                        .is_some_and(|r| !world.dlights_of_batch[r.batch as usize].is_empty())
-                };
+            // CoD1 draws each light over what it reaches, CoD2 and CoD4 all of them at once
+            let points = dlight::of_points(&points);
+            let groups: Vec<&[Dlight]> = match world.cod2.is_some() {
+                true => Vec::from_iter((!points.is_empty()).then_some(&points[..])),
+                false => lights.chunks(1).collect(),
+            };
+            if !groups.is_empty() {
+                let takes =
+                    |si: usize| world.soup_ranges[si].is_some_and(|r| world.takes_lights(r.batch));
                 let lit: Vec<usize> = (world.dlight_soups.iter())
                     .map(|&si| si as usize)
                     .filter(|&si| shown(si) && visible.as_ref().is_none_or(|(v, _)| v.soups[si]))
@@ -1633,13 +1643,13 @@ impl Renderer {
                 }
                 let mut out = Vec::new();
                 for (moved, to_model, soups) in &sets {
-                    for (li, l) in lights.iter().enumerate() {
-                        let origin = to_model.transform_point3(l.origin);
+                    for (li, group) in groups.iter().enumerate() {
                         let ranges = soups.iter().filter_map(|&si| {
                             let (lo, hi) = world.soup_bounds[si];
-                            dlight::reaches(l, origin, lo, hi)
-                                .then_some(world.soup_ranges[si])
-                                .flatten()
+                            let reached = group.iter().any(|l| {
+                                dlight::reaches(l, to_model.transform_point3(l.origin), lo, hi)
+                            });
+                            reached.then_some(world.soup_ranges[si]).flatten()
                         });
                         let draws = gather(
                             &world.cpu_indices,
@@ -1841,18 +1851,18 @@ impl Renderer {
         self.tables.stages.reserve_rows(&self.device);
     }
 
-    /// The frame's CoD2 point lights; none in another game.
+    /// The frame's CoD2 or CoD4 point lights; none in another game.
     fn point_lights(&self) -> crate::cod2_light::PointLights {
-        let level = &self.level;
-        match self.dynamic.cod2_light {
-            Some(_) => {
+        let (level, d) = (&self.level, &self.dynamic);
+        match d.cod2_light.is_some() || d.cod4_light.is_some() {
+            true => {
                 crate::cod2_light::point_lights(&level.entity_scene_lights, &level.scene_lights)
             }
-            None => Default::default(),
+            false => Default::default(),
         }
     }
 
-    /// Whether a CoD2 point light shines, so [`Self::encode_world_points`] draws.
+    /// Whether a point light shines, so [`Self::encode_points`] draws.
     fn points_lit(&self) -> bool {
         self.point_lights()[0][0][3] > 0.0
     }

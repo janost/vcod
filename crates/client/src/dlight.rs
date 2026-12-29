@@ -3,6 +3,7 @@
 //! per-light uniform. The projection itself is `vs_dlight` in shader.wgsl
 //! (CoDMP.exe 0x4ff690; docs/research/cod11-shader-scripts.md, section 3).
 
+use crate::cod2_light::PointLights;
 use crate::renderer::gpu_util;
 use crate::renderer::{DEPTH_FORMAT, upload_image};
 use glam::Vec3;
@@ -35,6 +36,19 @@ pub fn from_scene(lights: &[SceneLight]) -> Vec<Dlight> {
             origin: l.origin,
             radius: l.intensity,
             color: l.color,
+        })
+        .collect()
+}
+
+/// The lights that shine of `points`.
+pub fn of_points(points: &PointLights) -> Vec<Dlight> {
+    points
+        .iter()
+        .filter(|[at, _]| at[3] > 0.0)
+        .map(|&[[x, y, z, inv_radius], [r, g, b, _]]| Dlight {
+            origin: Vec3::new(x, y, z),
+            radius: inv_radius.recip(),
+            color: Vec3::new(r, g, b),
         })
         .collect()
 }

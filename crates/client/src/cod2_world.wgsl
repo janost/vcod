@@ -16,7 +16,7 @@ struct Camera {
     // a moved brush model's pose, unread here: a draw's record names its
     // transform
     model: mat4x4<f32>,
-    // the frame's point lights (cod2_light::PointLights), CoD2's alone
+    // the frame's point lights (cod2_light::PointLights), CoD2's and CoD4's
     points: array<PointLight, 4>,
 };
 struct PointLight {
@@ -440,15 +440,15 @@ fn cod4_attenuation(u: f32) -> vec3<f32> {
     return mix(lights[sun_i].atten[i0].rgb, lights[sun_i].atten[i1].rgb, x - f32(i0));
 }
 
-// The point lights retail draws over a CoD2 surface, one additive pass each (cod2_point.wgsl).
-fn point_lights(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+// The point lights retail draws over a surface, one additive pass each (cod2_point.wgsl).
+fn point_lights(world: vec3<f32>, n: vec3<f32>, ramp: vec2<f32>, both: bool) -> vec3<f32> {
     var sum = vec3<f32>(0.0);
     for (var i = 0; i < 4; i++) {
         let l = camera.points[i];
         if (l.origin.w == 0.0) {
             break;
         }
-        sum += cod2_point_light(l.origin, l.colour.rgb, world, n);
+        sum += point_light(l.origin, l.colour.rgb, world, n, ramp, both);
     }
     return sum;
 }
@@ -473,7 +473,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     if ((switches() & M_COD4) != 0u) {
         return cod4_lit(in, sf);
     }
-    return lightmapped(in, sf, point_lights(in.world_pos, sf.n));
+    return lightmapped(in, sf, point_lights(in.world_pos, sf.n, COD2_RAMP, false));
 }
 
 // An opaque CoD2 surface, whose point lights `fs_points` adds over the layers drawn on it.
@@ -483,22 +483,60 @@ fn fs_opaque(in: VsOut) -> @location(0) vec4<f32> {
     return lightmapped(in, surface(in), vec3<f32>(0.0));
 }
 
+// Whether a light's falloff leaves anything at `world`.
+fn points_reach(world: vec3<f32>, ramp: vec2<f32>) -> bool {
+    var reached = false;
+    for (var i = 0; i < 4; i++) {
+        let at = camera.points[i].origin;
+        reached = reached || (at.w != 0.0 && distance(at.xyz, world) * at.w * ramp.y < ramp.x);
+    }
+    return reached;
+}
+
 // The `l_point*` pass over an opaque surface, all four lights at once.
 @fragment
 fn fs_points(in: VsOut) -> @location(0) vec4<f32> {
     load_flat(in);
-    var reached = false;
-    for (var i = 0; i < 4; i++) {
-        let at = camera.points[i].origin;
-        reached = reached || (at.w != 0.0 && distance(at.xyz, in.world_pos) * at.w < 0.875);
-    }
-    if (!reached) {
+    if (!points_reach(in.world_pos, COD2_RAMP)) {
         discard;
     }
     let sf = surface(in);
     var unlit_fog = in;
     unlit_fog.fog = vec4<f32>(vec3<f32>(0.0), in.fog.w);
-    return finish(unlit_fog, sf.diffuse, point_lights(in.world_pos, sf.n), vec3<f32>(0.0));
+    let light = point_lights(in.world_pos, sf.n, COD2_RAMP, false);
+    return finish(unlit_fog, sf.diffuse, light, vec3<f32>(0.0));
+}
+
+// CoD4's `l_omni_*` (cod4-world.md 3.7), all four lights at once. The alpha is the share a blended
+// layer takes from those under it.
+override POINTS_BLENDED: bool = false;
+
+@fragment
+fn fs_cod4_points(in: VsOut) -> @location(0) vec4<f32> {
+    load_flat(in);
+    if (!points_reach(in.world_pos, COD4_RAMP)) {
+        discard;
+    }
+    let sf = surface(in);
+    if ((switches() & M_ALPHA) != 0u && !alpha_passes(sf.diffuse.a)) {
+        discard;
+    }
+    let a = select(1.0, sf.diffuse.a, POINTS_BLENDED);
+    let flag = (switches() & M_FLAG) != 0u;
+    let light = point_lights(in.world_pos, cod4_normal(in, sf), COD4_RAMP, flag);
+    return vec4<f32>(sf.diffuse.rgb * a * light * in.fog.w, a);
+}
+
+// `clear_alpha_stencil`, a triangle over the screen before CoD4's lights: its pipeline writes the
+// alpha alone.
+@vertex
+fn vs_clear_alpha(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
+    return vec4<f32>(f32((i << 1u) & 2u) * 2.0 - 1.0, f32(i & 2u) * 2.0 - 1.0, 0.0, 1.0);
+}
+
+@fragment
+fn fs_clear_alpha() -> @location(0) vec4<f32> {
+    return vec4<f32>(0.0);
 }
 
 // The depth prepass's `floatZ` on a CoD4 frame a feather reads (cod4-client-perf.md 35; 1.7's
@@ -546,7 +584,7 @@ fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
     let vis = probe.a;
     let n_dot_l = select(max(0.0, dot(lights[sun_i].dir.xyz, sf.n)), 1.0, ambient);
     let sun_diffuse = vis * lights[sun_i].color.rgb * n_dot_l;
-    let light = probe.rgb + sun_diffuse + point_lights(in.world_pos, sf.n);
+    let light = probe.rgb + sun_diffuse + point_lights(in.world_pos, sf.n, COD2_RAMP, false);
     return finish(in, sf.diffuse, light, sun_specular(in, sf.n, vis));
 }
 

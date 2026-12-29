@@ -9,7 +9,7 @@ use vcod_common::asset_source::{AssetSource, RawFile};
 use wgpu::util::DeviceExt;
 
 use crate::camera::{Z_FAR, Z_NEAR};
-use crate::dlight::{self, DlightBlend};
+use crate::dlight::{self, Dlight, DlightBlend};
 use crate::entity_light::{self, GpuLightSet};
 use crate::entity_material::{
     EntPass, EntPipelineKey, EntSkin, EntityMaterials, PassLayouts, StageImage,

@@ -153,10 +153,10 @@ fn cod2_probe_sided(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>
     let l1 = ls.lights[1];
     var light = probe_grid_cubes(ls, n) + probe_sun(ls, n, two_sided, dyn);
     if (ls.lights[2].pos.w != 0.0) {
-        light += cod2_point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[4].pos, ls.lights[4].diffuse.rgb, world, n)
-            + cod2_point_light(ls.lights[5].pos, ls.lights[5].diffuse.rgb, world, n);
+        light += point_light(ls.lights[2].pos, ls.lights[2].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[3].pos, ls.lights[3].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[4].pos, ls.lights[4].diffuse.rgb, world, n, COD2_RAMP, false)
+            + point_light(ls.lights[5].pos, ls.lights[5].diffuse.rgb, world, n, COD2_RAMP, false);
     }
     var sun_spec = vec3<f32>(0.0);
     if ((flags & F_COD2_SPEC) != 0u) {
