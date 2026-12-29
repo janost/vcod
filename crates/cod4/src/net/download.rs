@@ -7,14 +7,14 @@
 
 use std::collections::HashSet;
 use std::net::IpAddr;
+use std::ops::{Deref, DerefMut};
 use std::path::{Path, PathBuf};
 
 use anyhow::{Result, bail, ensure};
 use vcod_common::game_dir::{Home, confined_rel_path};
 use vcod_common::net::codec::{MsgReader, MsgWriter};
-use vcod_common::net::download::{
-    Block, Download, DownloadBudget, MAX_DOWNLOAD_SIZE, UdpFile, cannot_write, check_archive,
-};
+use vcod_common::net::download::queue::{Answer, BadFile, Current, Queue, QueueWire, Step};
+use vcod_common::net::download::{DownloadBudget, MAX_DOWNLOAD_SIZE, cannot_write, check_archive};
 use vcod_common::net::http::Fetch;
 use vcod_common::net::info_value_for_key;
 pub use vcod_common::pak_checksum::fs_iw_iwd;
@@ -236,32 +236,6 @@ impl XAsk {
     }
 }
 
-/// What the queue asks the server, put in its wire's words by
-/// [`Downloads::ask`].
-enum Ask<'a> {
-    Download(&'a str),
-    Next(i32),
-    Retransmit(i32),
-    Stop,
-    Done,
-    WwwAck,
-    WwwDone,
-    WwwFail,
-    WwwDisconnect,
-}
-
-/// A file a 1.7 client fetches.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Wanted {
-    /// As requested: `<dir>/<name>.iwd` or `.ff`.
-    pub remote: String,
-    /// The iwd's unkeyed checksum (`sv_referencedIwds`); `None` for a
-    /// fastfile, which the server lists by size.
-    pub checksum: Option<i32>,
-    /// A fastfile's size (`sv_referencedFFCheckSums`).
-    pub size: Option<i64>,
-}
-
 fn pairs(systeminfo: &str, names: &str, sums: &str) -> Vec<(String, i64)> {
     let key = |k: &str| info_value_for_key(systeminfo, k).unwrap_or("");
     key(names)
@@ -426,22 +400,7 @@ pub fn iwd_file_checksum(path: &Path) -> Option<i32> {
     Some(iwd_checksum(&iwd_crcs(path).ok()?, 0))
 }
 
-/// The file in flight for the connect screen: its referenced name, the
-/// bytes landed and its size (0 until the server names it: block 0 over
-/// UDP, the redirect over HTTP).
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct DownloadProgress {
-    pub file: String,
-    pub bytes: u64,
-    pub total: u64,
-}
-
-/// `sv_wwwDlDisconnected`'s bit in a redirect's flags (`test 0x1` at
-/// iw3mp.exe 0x474413): fetch with the server left behind, then reconnect.
-const DL_FLAG_DISCON: i32 = 1;
-/// The redirect's other bit (`test 0x2` at 0x474308): the URL is for a
-/// browser, and the client quits.
-const DL_FLAG_URL: i32 = 2;
+pub use vcod_common::net::download::queue::{Progress as DownloadProgress, Wanted};
 
 /// What a download step asks of the caller.
 #[derive(Debug, PartialEq, Eq)]
@@ -467,243 +426,70 @@ pub enum DownloadEvent {
     Reconnect,
 }
 
-struct Current {
-    wanted: Wanted,
-    /// The spool, `clc.downloadBlock` (0xc5b28c) and the announced size.
-    udp: UdpFile,
-    /// The HTTP fetch after a redirect (the client's www download flag, 0xc5b6a4).
-    www: Option<Fetch>,
-    /// CoD4x: the whole file's CRC-32 off the server's checksum record.
-    crc: Option<u32>,
-}
-
-/// The client's queue after a gamestate (`CL_InitDownloads`, `CL_NextDownload`, iw3mp.exe 0x474440;
-/// cod4-handshake.md 11): one file at a time into `root`, then `donedl`, which brings the gamestate
-/// again. After `wwwdl fail` the next one falls back to UDP.
-pub struct Downloads {
-    root: PathBuf,
-    queue: std::collections::VecDeque<Wanted>,
-    current: Option<Current>,
-    /// Whether anything was asked for: `donedl` is owed at the end.
-    started: bool,
-    /// `cl_wwwDownload`; off, a redirect is answered `wwwdl fail` at once.
-    www: bool,
-    /// The www disconnect flag (0xc5b6a0): `wwwdl bbl8r` went out and the
-    /// fetch runs with the server gone.
-    disconnected: bool,
-    /// `wwwdl fail` went out: the file is asked for again over UDP once
-    /// the gamestate the server answers with comes.
-    refetch: bool,
+/// The queue's words on 1.7 and on CoD4x 21.
+pub struct Cod4Wire {
     /// The wire the asks go out on: 1.7's reliable commands or CoD4x's
     /// side channel.
     dialect: Dialect,
-    /// The game server's address ([`Downloads::with_server`]).
-    server: Option<IpAddr>,
-    budget: DownloadBudget,
 }
 
-impl Downloads {
-    pub fn new(root: &Path, wanted: Vec<Wanted>) -> Self {
-        Downloads {
-            root: root.to_path_buf(),
-            queue: wanted.into(),
-            current: None,
-            started: false,
-            www: true,
-            disconnected: false,
-            refetch: false,
-            dialect: Dialect::V17,
-            server: None,
-            budget: DownloadBudget::default(),
+impl QueueWire for Cod4Wire {
+    type Event = DownloadEvent;
+    const PASSES_OVER: bool = false;
+
+    /// A 1.7 reliable command, or a CoD4x side channel message, none for an ask CoD4x has no
+    /// op for.
+    fn say(&self, step: Step) -> Option<DownloadEvent> {
+        match step {
+            Step::Landed(name, path, size) => {
+                return Some(DownloadEvent::Finished(name, path, size));
+            }
+            Step::Failed(why) | Step::PassedOver(why) => return Some(DownloadEvent::Failed(why)),
+            Step::Reconnect => return Some(DownloadEvent::Reconnect),
+            _ => {}
         }
-    }
-
-    /// The game server's address: only one on a private network may
-    /// redirect to such an address (`http::Fetch::spawn`).
-    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
-        self.server = server;
-        self
-    }
-
-    /// What the join may still download, over every queue it builds.
-    pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
-        self.budget = budget;
-        self
-    }
-
-    /// The wire the asks go out on ([`DownloadEvent::Side`] on CoD4x 21).
-    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
-        self.dialect = dialect;
-        self
-    }
-
-    /// `a` in the wire's words: a 1.7 reliable command, or a CoD4x side
-    /// channel message, none for an ask CoD4x has no op for.
-    fn ask(&self, a: Ask) -> Option<DownloadEvent> {
         if self.dialect == Dialect::X21 {
-            return match a {
-                Ask::Download(name) => Some(XAsk::Begin(name.into())),
-                Ask::Stop => Some(XAsk::Stop),
-                Ask::Done => Some(XAsk::Done),
-                Ask::WwwDone => Some(XAsk::WwwDone),
-                Ask::WwwFail => Some(XAsk::WwwFail),
-                Ask::WwwDisconnect => Some(XAsk::WwwDisconnect),
+            return match step {
+                Step::Download(name) => Some(XAsk::Begin(name.into())),
+                Step::Stop => Some(XAsk::Stop),
+                Step::Done => Some(XAsk::Done),
+                Step::WwwDone => Some(XAsk::WwwDone),
+                Step::WwwFail => Some(XAsk::WwwFail),
+                Step::WwwChecksumFail => Some(XAsk::WwwChecksumFail),
+                Step::WwwDisconnect => Some(XAsk::WwwDisconnect),
                 // No op acknowledges a redirect, and the bytes come as
-                // asked for ([`Self::on_side`]).
-                Ask::WwwAck | Ask::Next(_) | Ask::Retransmit(_) => None,
+                // asked for ([`Downloads::on_side`]).
+                _ => None,
             }
             .map(DownloadEvent::Side);
         }
-        Some(DownloadEvent::Command(match a {
-            Ask::Download(name) => format!("download {name}"),
-            Ask::Next(block) => format!("nextdl {block}"),
-            Ask::Retransmit(block) => format!("retransdl {block}"),
-            Ask::Stop => "stopdl".into(),
-            Ask::Done => "donedl".into(),
-            Ask::WwwAck => "wwwdl ack".into(),
-            Ask::WwwDone => "wwwdl done".into(),
-            Ask::WwwFail => "wwwdl fail".into(),
-            Ask::WwwDisconnect => "wwwdl bbl8r".into(),
+        Some(DownloadEvent::Command(match step {
+            Step::Download(name) => format!("download {name}"),
+            Step::Next(block) => format!("nextdl {block}"),
+            Step::Retransmit(block) => format!("retransdl {block}"),
+            Step::Stop => "stopdl".into(),
+            Step::Done => "donedl".into(),
+            Step::WwwAck => "wwwdl ack".into(),
+            Step::WwwDone => "wwwdl done".into(),
+            Step::WwwFail => "wwwdl fail".into(),
+            Step::WwwDisconnect => "wwwdl bbl8r".into(),
+            Step::Flush => return Some(DownloadEvent::Flush),
+            // 1.7 has no such word ([`Answer::End`]).
+            _ => return None,
         }))
     }
 
-    /// `cl_wwwDownload` (on by default, iw3mp.exe 0x46e2b8).
-    pub fn with_www(mut self, www: bool) -> Self {
-        self.www = www;
-        self
-    }
-
-    /// Whether `wwwdl bbl8r` went out: the server drops us and the fetch
-    /// ends in [`DownloadEvent::Reconnect`] or a failure.
-    pub fn is_disconnected(&self) -> bool {
-        self.disconnected
-    }
-
-    pub fn is_done(&self) -> bool {
-        self.queue.is_empty() && self.current.is_none()
-    }
-
-    /// A file is in flight (`clc.downloadName` set, 0xc5b088).
-    pub fn in_flight(&self) -> bool {
-        self.current.is_some()
-    }
-
-    /// The file in flight, for the connect screen.
-    pub fn progress(&self) -> Option<DownloadProgress> {
-        let c = self.current.as_ref()?;
-        Some(DownloadProgress {
-            file: c.wanted.remote.clone(),
-            bytes: c.www.as_ref().map_or(c.udp.spool.received, Fetch::received),
-            total: c.udp.size,
-        })
-    }
-
-    /// A gamestate came: after `wwwdl fail` the file is asked for again,
-    /// and the server, its www transfer marked failed, sends it over UDP
-    /// (0x816fc72).
-    pub fn on_gamestate(&mut self) -> Vec<DownloadEvent> {
-        // CoD4x answers a name off its lists with the gamestate, not a
-        // refusal (`SV_BeginDownloadX_f` 0x110c48).
-        if self.dialect == Dialect::X21
-            && let Some(cur) = self.current.take_if(|c| c.udp.size == 0)
-        {
-            let why = format!("The server does not serve {}", cur.wanted.remote);
-            return vec![self.abandon(why)];
-        }
-        if !std::mem::take(&mut self.refetch) {
-            return Vec::new();
-        }
-        self.next_download()
-    }
-
-    /// `CL_WWWDownload` (iw3mp.exe 0x4729c0), once a frame while a fetch runs. At its end
-    /// `wwwdl done` or [`DownloadEvent::Reconnect`]; on a failure `wwwdl fail`, or once
-    /// disconnected the end of the join with `Download failure while getting '%s'` (0x6d252c).
-    pub fn poll(&mut self) -> Vec<DownloadEvent> {
-        let Some(cur) = self.current.as_mut() else {
-            return Vec::new();
-        };
-        let Some(done) = cur.www.as_mut().and_then(|f| f.poll()) else {
-            return Vec::new();
-        };
-        let mut cur = self.current.take().unwrap();
-        let got = cur.www.take().map_or(0, |f| f.received());
-        match done {
-            Ok(()) => {
-                cur.udp.spool.received = got;
-                // CoD4x: a bad file is reported in place of op 5, and the server sends it over the
-                // side channel (cod4x-protocol.md 7.2.6).
-                if self.dialect == Dialect::X21
-                    && !self.disconnected
-                    && let Some(why) = cur.check()
-                {
-                    log::warn!("cod4: {}: {why} over HTTP", cur.wanted.remote);
-                    self.queue.push_front(cur.wanted);
-                    self.refetch = true;
-                    return vec![DownloadEvent::Side(XAsk::WwwChecksumFail)];
-                }
-                let mut out = Vec::new();
-                if !self.disconnected {
-                    out.extend(self.ask(Ask::WwwDone));
-                }
-                let landed = cur.finish();
-                let failed = matches!(landed, DownloadEvent::Failed(_));
-                out.push(landed);
-                if failed {
-                    self.queue.clear();
-                    self.started = false;
-                } else if self.disconnected {
-                    self.queue.clear();
-                    self.started = false;
-                    out.push(DownloadEvent::Reconnect);
-                } else {
-                    out.extend(self.next_download());
-                }
-                out
-            }
-            Err(e) => {
-                log::warn!(
-                    "cod4: Download failure while getting '{}': {e:#}",
-                    cur.wanted.remote
-                );
-                if self.disconnected {
-                    self.queue.clear();
-                    self.started = false;
-                    return vec![DownloadEvent::Failed(format!(
-                        "Download failure while getting '{}': {e:#}",
-                        cur.wanted.remote
-                    ))];
-                }
-                self.fall_back(cur.wanted)
-            }
-        }
-    }
-
-    /// `wwwdl fail`: the file goes back on the queue for the gamestate the
-    /// server answers with.
-    fn fall_back(&mut self, wanted: Wanted) -> Vec<DownloadEvent> {
-        self.queue.push_front(wanted);
-        self.refetch = true;
-        self.ask(Ask::WwwFail).into_iter().collect()
-    }
-
-    /// `CL_NextDownload`: the next file's `download`, or `donedl` once
-    /// every file came (only when one was asked for).
-    pub fn next_download(&mut self) -> Vec<DownloadEvent> {
-        let Some(wanted) = self.queue.pop_front() else {
-            return match std::mem::take(&mut self.started) {
-                true => self.ask(Ask::Done).into_iter().collect(),
-                false => Vec::new(),
-            };
-        };
+    fn dest(&self, root: &Path, wanted: &Wanted) -> Result<PathBuf, String> {
         let Some(rel) = confined_rel_path(&wanted.remote) else {
-            return vec![self.abandon(format!("Could not create {}", wanted.remote))];
+            return Err(format!("Could not create {}", wanted.remote));
         };
-        if in_stock_dir(&self.root, &rel) {
-            let why = format!("{} would land in the install's own files", wanted.remote);
-            return vec![self.abandon(why)];
+        if in_stock_dir(root, &rel) {
+            return Err(format!(
+                "{} would land in the install's own files",
+                wanted.remote
+            ));
         }
-        let mut dest = vcod_common::game_dir::resolve_ci(&self.root, &rel);
+        let mut dest = vcod_common::game_dir::resolve_ci(root, &rel);
         if dest.exists()
             && let Some(sum) = wanted.checksum
         {
@@ -711,82 +497,168 @@ impl Downloads {
             // listed one lands beside it.
             dest.set_extension(format!("{:08x}.iwd", sum as u32));
         }
-        let spool = match Download::replacing(&wanted.remote, &dest, &self.budget) {
-            Ok(spool) => spool,
-            Err(e) => return vec![self.abandon(cannot_write(&wanted.remote, &e))],
-        };
-        let out = self
-            .ask(Ask::Download(&wanted.remote))
-            .into_iter()
-            .collect();
-        self.current = Some(Current {
-            wanted,
-            udp: UdpFile::new(spool),
-            www: None,
-            crc: None,
-        });
-        self.started = true;
-        out
+        Ok(dest)
     }
 
-    /// `CL_ParseDownload` for one message.
-    pub fn on_message(&mut self, msg: &DownloadMsg) -> Vec<DownloadEvent> {
-        if self.current.is_none() {
-            // 0x474545: blocks nobody asked for are stopped.
-            return match msg {
-                DownloadMsg::Block { .. } => self.ask(Ask::Stop).into_iter().collect(),
-                _ => Vec::new(),
-            };
-        }
-        let (block, size, data) = match msg {
-            DownloadMsg::Redirect { url, size, flags } => {
-                return self.redirect(url, *size, *flags);
-            }
-            DownloadMsg::Refused(reason) => return self.refused(reason),
-            DownloadMsg::Block { block, size, data } => (*block, *size, data),
+    fn fetch(&self, url: &str, current: &Current, server: Option<IpAddr>) -> anyhow::Result<Fetch> {
+        // libwww sends a space in the path as `%20`.
+        let url = url.replace(' ', "%20");
+        // The announced size, when the server gave one.
+        let limit = match current.udp.size {
+            0 => u64::from(MAX_DOWNLOAD_SIZE),
+            s => s,
         };
-        // 0x4744fb: a block past the one due asks for it again, an older one is a resend. The cap
-        // on the announced size is vcod's.
-        let cur = self.current.as_mut().unwrap();
-        match cur
-            .udp
-            .take(block, size, data, u64::from(MAX_DOWNLOAD_SIZE))
-        {
-            Block::Old => Vec::new(),
-            Block::Ahead(due) => self.ask(Ask::Retransmit(due)).into_iter().collect(),
-            Block::TooBig(why) | Block::Unwritable(why) => self.stop(why),
-            Block::Took { block, eof } => {
-                let mut out: Vec<_> = self.ask(Ask::Next(block)).into_iter().collect();
-                if eof {
-                    let cur = self.current.take().unwrap();
-                    out.push(DownloadEvent::Flush);
-                    out.extend(self.land(cur));
-                }
-                out
-            }
+        let out = current.udp.spool.spool()?;
+        Fetch::spawn_timed(&url, out, limit, server, WWW_TIMEOUT)
+    }
+
+    /// The spool renamed into place once it is the file the server listed ([`check`]), else
+    /// removed. 1.7 renames it unchecked (0x472a4b, 0x474614) and compares it on the next
+    /// gamestate.
+    fn land(&self, current: Current) -> Result<(), BadFile> {
+        let remote = current.wanted.remote.clone();
+        if let Some(why) = check(&current) {
+            // CoD4x: a bad file is reported in place of op 5, and the server sends it over the
+            // side channel (cod4x-protocol.md 7.2.6).
+            let answer = match self.dialect {
+                Dialect::X21 => Answer::ChecksumFail,
+                Dialect::V17 => Answer::End,
+            };
+            return Err(BadFile {
+                why: format!("{remote}: {why}"),
+                answer,
+            });
         }
+        current.udp.spool.land().map_err(|e| BadFile {
+            why: cannot_write(&remote, &e),
+            answer: Answer::End,
+        })
+    }
+}
+
+/// Why the landed spool is not the file the server listed: short of its announced size, a
+/// fastfile off its listed size, an iwd off its listed checksum or one made to inflate without
+/// end.
+fn check(current: &Current) -> Option<String> {
+    let (got, size) = (current.udp.spool.received, current.udp.size);
+    if size > 0 && got != size {
+        return Some(format!("{got} of {size} bytes"));
+    }
+    if let Some(listed) = current.wanted.size
+        && got as i64 != listed
+    {
+        return Some(format!("{got} bytes, the server lists {listed}"));
+    }
+    if let Some(sum) = current.wanted.checksum {
+        let spooled = current.udp.spool.spooled();
+        if iwd_file_checksum(spooled) != Some(sum) {
+            return Some(format!("not the iwd of checksum {sum}"));
+        }
+        if let Err(e) = check_archive(spooled) {
+            return Some(format!("not a valid iwd: {e}"));
+        }
+    }
+    if let Some(crc) = current.crc
+        && file_crc(current.udp.spool.spooled()) != Some(crc)
+    {
+        return Some(format!("not the file of CRC-32 {crc:08x}"));
+    }
+    None
+}
+
+/// The client's queue after a gamestate (`CL_InitDownloads`, `CL_NextDownload`, iw3mp.exe 0x474440;
+/// cod4-handshake.md 11): one file at a time into `root`, then `donedl`, which brings the gamestate
+/// again.
+pub struct Downloads(Queue<Cod4Wire>);
+
+impl Deref for Downloads {
+    type Target = Queue<Cod4Wire>;
+
+    fn deref(&self) -> &Self::Target {
+        &self.0
+    }
+}
+
+impl DerefMut for Downloads {
+    fn deref_mut(&mut self) -> &mut Self::Target {
+        &mut self.0
     }
 }
 
 impl Downloads {
+    pub fn new(root: &Path, wanted: Vec<Wanted>) -> Self {
+        let wire = Cod4Wire {
+            dialect: Dialect::V17,
+        };
+        Downloads(Queue::new(wire, root, wanted, true))
+    }
+
+    /// [`Queue::server`].
+    pub fn with_server(mut self, server: Option<IpAddr>) -> Self {
+        self.0.server = server;
+        self
+    }
+
+    /// [`Queue::budget`].
+    pub fn with_budget(mut self, budget: DownloadBudget) -> Self {
+        self.0.budget = budget;
+        self
+    }
+
+    /// The wire the asks go out on ([`DownloadEvent::Side`] on CoD4x 21).
+    pub fn with_dialect(mut self, dialect: Dialect) -> Self {
+        self.0.wire.dialect = dialect;
+        self
+    }
+
+    /// `cl_wwwDownload` (on by default, iw3mp.exe 0x46e2b8).
+    pub fn with_www(mut self, www: bool) -> Self {
+        self.0.www = www;
+        self
+    }
+
+    /// [`Queue::on_gamestate`].
+    pub fn on_gamestate(&mut self) -> Vec<DownloadEvent> {
+        // CoD4x answers a name off its lists with the gamestate, not a
+        // refusal (`SV_BeginDownloadX_f` 0x110c48).
+        if self.0.wire.dialect == Dialect::X21
+            && let Some(cur) = self.0.current_mut()
+            && cur.udp.size == 0
+        {
+            let why = format!("The server does not serve {}", cur.wanted.remote);
+            return self.0.abandon(why).into_iter().collect();
+        }
+        self.0.on_gamestate()
+    }
+
+    /// `CL_ParseDownload` for one message.
+    pub fn on_message(&mut self, msg: &DownloadMsg) -> Vec<DownloadEvent> {
+        match msg {
+            DownloadMsg::Redirect { url, size, flags } => self.0.redirect(url, *size, *flags),
+            DownloadMsg::Refused(reason) => self.0.refused(reason),
+            DownloadMsg::Block { block, size, data } => self.0.block(*block, *size, data),
+        }
+    }
+
     /// A CoD4x server's download message: its `Begin` asks for every byte at once, which come in
     /// order, then an empty block (0x110763..0x1107ca, cod4x-protocol.md 7.2.3).
     pub fn on_side(&mut self, msg: &XDownloadMsg) -> Vec<DownloadEvent> {
-        let Some(cur) = self.current.as_mut() else {
+        let q = &mut self.0;
+        let Some(cur) = q.current_mut() else {
             return match msg {
-                XDownloadMsg::Block { .. } => self.ask(Ask::Stop).into_iter().collect(),
+                XDownloadMsg::Block { .. } => q.wire.say(Step::Stop).into_iter().collect(),
                 _ => Vec::new(),
             };
         };
         match msg {
-            XDownloadMsg::Redirect { url, size, flags } => self.redirect(url, *size, *flags),
-            XDownloadMsg::Refused(reason) => self.refused(reason),
+            XDownloadMsg::Redirect { url, size, flags } => q.redirect(url, *size, *flags),
+            XDownloadMsg::Refused(reason) => q.refused(reason),
             XDownloadMsg::Begin { size, crc } => {
                 cur.udp.size = (*size).max(0) as u64;
                 cur.crc = *crc;
                 if cur.udp.size > u64::from(MAX_DOWNLOAD_SIZE) {
                     let why = format!("{} announced {size} bytes", cur.wanted.remote);
-                    return self.stop(why);
+                    return q.stop(why);
                 }
                 let (pos, len) = (cur.udp.spool.received as i32, *size);
                 vec![DownloadEvent::Side(XAsk::Blocks { pos, len })]
@@ -798,11 +670,10 @@ impl Downloads {
                         "{}: a block at {pos} with {got} bytes in",
                         cur.wanted.remote
                     );
-                    return self.stop(why);
+                    return q.stop(why);
                 }
                 if data.is_empty() {
-                    let cur = self.current.take().unwrap();
-                    return self.land(cur);
+                    return q.land();
                 }
                 let landed = got + data.len() as u64;
                 if landed > cur.udp.size {
@@ -810,160 +681,16 @@ impl Downloads {
                         "{} sent {landed} bytes, {} announced",
                         cur.wanted.remote, cur.udp.size
                     );
-                    return self.stop(why);
+                    return q.stop(why);
                 }
                 match cur.udp.spool.accept_block(data) {
                     Ok(()) => Vec::new(),
                     Err(e) => {
                         let why = cannot_write(&cur.wanted.remote, &e);
-                        self.stop(why)
+                        q.stop(why)
                     }
                 }
             }
-        }
-    }
-
-    /// The server refused the file: the queue ends with its reason.
-    fn refused(&mut self, reason: &str) -> Vec<DownloadEvent> {
-        self.current = None;
-        self.queue.clear();
-        self.started = false;
-        vec![DownloadEvent::Failed(reason.to_string())]
-    }
-
-    /// The file in flight stopped and given up for `why`: the queue ends.
-    fn stop(&mut self, why: String) -> Vec<DownloadEvent> {
-        self.current = None;
-        let mut out: Vec<_> = self.ask(Ask::Stop).into_iter().collect();
-        out.push(self.abandon(why));
-        out
-    }
-
-    /// The file renamed into place and the next one asked for; a file
-    /// that fails its check ends the queue.
-    fn land(&mut self, cur: Current) -> Vec<DownloadEvent> {
-        match cur.finish() {
-            e @ DownloadEvent::Failed(_) => {
-                self.queue.clear();
-                self.started = false;
-                vec![e]
-            }
-            e => {
-                let mut out = vec![e];
-                out.extend(self.next_download());
-                out
-            }
-        }
-    }
-
-    /// The file in flight given up for `why`, its spool gone with it: the
-    /// queue ended.
-    fn abandon(&mut self, why: String) -> DownloadEvent {
-        self.queue.clear();
-        self.started = false;
-        DownloadEvent::Failed(why)
-    }
-
-    /// `CL_ParseDownload`'s block -1 (iw3mp.exe 0x474270..0x474439).
-    fn redirect(&mut self, url: &str, size: i32, flags: i32) -> Vec<DownloadEvent> {
-        let mut cur = self.current.take().unwrap();
-        if flags & DL_FLAG_URL != 0 {
-            // 0x474311: the URL opened in a browser, `wwwdl bbl8r` and
-            // `quit`.
-            self.queue.clear();
-            self.started = false;
-            let mut out: Vec<_> = self.ask(Ask::WwwDisconnect).into_iter().collect();
-            out.push(DownloadEvent::Failed(format!(
-                "The server sends its files from {url}"
-            )));
-            return out;
-        }
-        cur.udp.size = size.max(0) as u64;
-        log::info!("cod4: Server redirected download: {url}");
-        let mut out: Vec<_> = self.ask(Ask::WwwAck).into_iter().collect();
-        let fetch = if self.www {
-            // libwww sends a space in the path as `%20`.
-            let url = url.replace(' ', "%20");
-            cur.udp
-                .spool
-                .spool()
-                .map_err(anyhow::Error::from)
-                .and_then(|f| Fetch::spawn_timed(&url, f, cur.limit(), self.server, WWW_TIMEOUT))
-        } else {
-            Err(anyhow::anyhow!("cl_wwwDownload is off"))
-        };
-        match fetch {
-            Ok(f) => {
-                cur.www = Some(f);
-                self.current = Some(cur);
-            }
-            Err(e) => {
-                // 0x4743e7: `wwwdl fail` and `Failed to initialize
-                // download for '%s'`.
-                log::warn!("cod4: Failed to initialize download for '{url}': {e}");
-                out.extend(self.fall_back(cur.wanted));
-                return out;
-            }
-        }
-        if flags & DL_FLAG_DISCON != 0 {
-            out.extend(self.ask(Ask::WwwDisconnect));
-            self.disconnected = true;
-        }
-        out
-    }
-}
-
-impl Current {
-    /// The most bytes an HTTP fetch may take: the announced size, under
-    /// [`MAX_DOWNLOAD_SIZE`].
-    fn limit(&self) -> u64 {
-        match self.udp.size {
-            0 => u64::from(MAX_DOWNLOAD_SIZE),
-            s => s.min(u64::from(MAX_DOWNLOAD_SIZE)),
-        }
-    }
-
-    /// Why the landed spool is not the file the server listed: short of
-    /// its announced size, a fastfile off its listed size, an iwd off its
-    /// listed checksum or one made to inflate without end.
-    fn check(&self) -> Option<String> {
-        let (got, size) = (self.udp.spool.received, self.udp.size);
-        if size > 0 && got != size {
-            return Some(format!("{got} of {size} bytes"));
-        }
-        if let Some(listed) = self.wanted.size
-            && got as i64 != listed
-        {
-            return Some(format!("{got} bytes, the server lists {listed}"));
-        }
-        if let Some(sum) = self.wanted.checksum {
-            let spooled = self.udp.spool.spooled();
-            if iwd_file_checksum(spooled) != Some(sum) {
-                return Some(format!("not the iwd of checksum {sum}"));
-            }
-            if let Err(e) = check_archive(spooled) {
-                return Some(format!("not a valid iwd: {e}"));
-            }
-        }
-        if let Some(crc) = self.crc
-            && file_crc(self.udp.spool.spooled()) != Some(crc)
-        {
-            return Some(format!("not the file of CRC-32 {crc:08x}"));
-        }
-        None
-    }
-
-    /// The spool renamed into place once it is the file the server listed ([`Self::check`]), else
-    /// removed. 1.7 renames it unchecked (0x472a4b, 0x474614) and compares it on the next
-    /// gamestate.
-    fn finish(self) -> DownloadEvent {
-        if let Some(why) = self.check() {
-            return DownloadEvent::Failed(format!("{}: {why}", self.wanted.remote));
-        }
-        let (dest, size) = (self.udp.spool.dest().to_path_buf(), self.udp.size);
-        match self.udp.spool.land() {
-            Ok(()) => DownloadEvent::Finished(self.wanted.remote, dest, size),
-            Err(e) => DownloadEvent::Failed(cannot_write(&self.wanted.remote, &e)),
         }
     }
 }
