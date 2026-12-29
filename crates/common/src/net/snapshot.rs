@@ -4,9 +4,10 @@
 //! `CL_ParseSnapshot` + `CL_ParsePacketEntities` (RTCW-MP cl_parse.c), and the
 //! ring of recent snapshots a delta frame resolves its base from.
 
+use super::flags::{EF_TELEPORT_BIT, PMF_VIEW_BODY, SNAPFLAG_SERVERCOUNT};
 use super::msec::Msec;
 use super::msg::{
-    ClientState, EntityState, MsgReader, MsgWriter, PlayerState, read_delta_client,
+    ClientState, EntityState, MsgReader, MsgWriter, PlayerState, PsField, read_delta_client,
     read_delta_entity, read_delta_playerstate, write_delta_entity,
 };
 use super::protocol::{CLIENTNUM_BITS, Cod1Wire, ENTITYNUM_NONE, ENTITYNUM_WORLD, GENTITYNUM_BITS};
@@ -34,6 +35,37 @@ pub struct Snapshot<E = EntityState, C = BTreeMap<u32, ClientState>> {
     pub ps: PlayerState,
     pub entities: EntityMap<E>,
     pub clients: C,
+}
+
+/// Whose view a snapshot is, which `CG_SetNextSnap` compares with the last one's.
+#[derive(Clone, Copy, Debug)]
+pub struct ViewOwner {
+    restarts: u32,
+    client_num: i32,
+    spawns: i32,
+    in_body: bool,
+    teleport: i32,
+}
+
+impl ViewOwner {
+    pub fn of(p: &Cod1Wire, snap: &Snapshot) -> ViewOwner {
+        ViewOwner {
+            restarts: snap.snap_flags & SNAPFLAG_SERVERCOUNT,
+            client_num: snap.ps.get(p, PsField::ClientNum),
+            spawns: snap.ps.arrays.stats[5],
+            in_body: snap.ps.get(p, PsField::PmFlags) & PMF_VIEW_BODY != 0,
+            teleport: snap.ps.get(p, PsField::EFlags) & EF_TELEPORT_BIT,
+        }
+    }
+
+    /// Whether `cg.snap` takes this one's playerstate whole after `old`'s: a restart, a respawn, a
+    /// change of player and, in a body's view, a teleport (cod11-spectator-follow.md 11.3).
+    pub fn starts_over(self, old: ViewOwner) -> bool {
+        self.restarts != old.restarts
+            || self.client_num != old.client_num
+            || self.spawns != old.spawns
+            || self.in_body && self.teleport != old.teleport
+    }
 }
 
 /// A frame's entities by number, ascending in one block: a server builds, walks and drops one for

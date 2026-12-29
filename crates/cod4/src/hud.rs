@@ -326,15 +326,16 @@ impl HudElem {
     }
 }
 
-/// A playerstate's elements in draw order's input: archived first, then
-/// current, free slots dropped.
+/// A playerstate's elements in drawing order, free slots dropped: `iw3mp.exe` 0x43a090 lists the
+/// current ones, then the archived, and sorts them by `sort`.
 pub fn hud_elems(ps: &delta::PlayerState) -> Vec<HudElem> {
-    ps.hud_archival
-        .iter()
-        .chain(ps.hud_current.iter())
+    let mut elems: Vec<HudElem> = (ps.hud_current.iter())
+        .chain(ps.hud_archival.iter())
         .filter(|e| e.0[const { delta::word_named(&HUDELEM, "type") }] != kind::FREE as u32)
         .map(HudElem::from_wire)
-        .collect()
+        .collect();
+    vcod_common::crt::qsort(&mut elems, |e| e.sort);
+    elems
 }
 
 /// The scoreboard's dvars at their 1.7 registrations (`iw3mp.exe`
@@ -909,6 +910,23 @@ mod tests {
                 .collect(),
             raw: vec![0; 0x11c],
         }
+    }
+
+    /// `iw3mp.exe` 0x43a090.
+    #[test]
+    fn elements_of_one_sort_draw_as_retails_qsort_leaves_them() {
+        let elem = |sort: f32, material: u32| {
+            let mut w = delta::HudElem::default();
+            w.0[const { delta::word_named(&HUDELEM, "type") }] = kind::MATERIAL as u32;
+            w.0[const { delta::word_named(&HUDELEM, "sort") }] = sort.to_bits();
+            w.0[const { delta::word_named(&HUDELEM, "materialIndex") }] = material;
+            w
+        };
+        let mut ps = delta::PlayerState::default();
+        ps.hud_archival[..2].copy_from_slice(&[elem(1.0, 1), elem(-1.0, 2)]);
+        ps.hud_current[..2].copy_from_slice(&[elem(1.0, 3), elem(1.0, 4)]);
+        let drawn: Vec<i32> = hud_elems(&ps).iter().map(|e| e.material).collect();
+        assert_eq!(drawn, [2, 1, 4, 3]);
     }
 
     #[test]

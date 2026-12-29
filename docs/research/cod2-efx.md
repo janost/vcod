@@ -942,6 +942,51 @@ as drawn, the first-person body by `Cod2Players::place_still` at the bind.
 `fx::tags::Placed` holds a model's or body's bones for CoD2 and CoD4. Gate:
 `play::cod2_soak::cod2_live_an_effect_rides_a_tag`.
 
+### 6.10 The killcam's two ends, and the first snapshot
+
+- `CG_SetNextSnap` (0x1dee08) keeps `cg +0x2cd14`, in the killcam. A next
+  snapshot with a `deltaTime` other than 0 sets it, one with 0 clears it, and
+  each change calls `CG_PlaySmokeGrenadesAtTime` (0x1445de) with `cg.time`,
+  after the snapshot's entities are in and before their events.
+  `CG_SetInitialSnapshot` (0x1df69e) calls it too. VERIFIED (the decompile, no
+  other caller).
+- It ends every effect: `FX_Rewind` drops what is scheduled (`Clean`), then
+  `FX_WarpTime` (0xaaee8) runs the rest 120 s ahead, 200 ms a step, and back.
+  An `ET_FX` loop's clock is not touched, so the map's smoke starts from
+  nothing at its next period. VERIFIED (the decompile). Live, `cv_kc` on
+  mp_carentan, the elements read out of the client: 68 before the killcam's
+  start and 8 after it, none older than 100 ms; 75 before its end, then none.
+- Then it plays `fx/props/american_smoke_grenade` (`cgs +0x22a40`) straight up
+  for each entity with `eFlags` 0x10000 whose `es.time` is not ahead of
+  `cg.time` nor further back than the effect is long, in the order of
+  `es.time`, warped to each start and at last to `cg.time`: a cloud stands as
+  far along as its grenade is. VERIFIED (the decompile). Live, a smoke grenade
+  of 15000 and a killcam from 27250 to 36200 that looks 9 s back: the oldest
+  smoke was 11.4 s old before it, 2.95 s 300 ms in and 20.8 s after it.
+- That entity is `G_ExplodeMissile`'s (`cod2_lnxded` 0x810d970): a missile with
+  a `projExplosionEffect`, in stock the smoke grenades, gets the flag, `time`
+  now and `time2` the effect's end, `(int)(length + 1)` ms on, and is not freed
+  with its event. `GetEffectLength` (0x60e88) is the longest `delay` plus
+  `life` of the file's own blocks, 60 s here. VERIFIED (both builds). On the
+  wire `eType` 0, `eFlags` 0x10020, `time` 15000, `time2` 75001, all three
+  times shifted in the killcam. VERIFIED (a demo off `cod2_lnxded`).
+  `G_RunFrameForEntity` (0x1af0ba) frees it past `time2` only while `eFlags`
+  is the flag alone, which 0x20 beside it prevents. INFERRED: retail's stays
+  until the level ends. No client can tell, as the cloud is gone.
+- Marks stay (`CG_InitMarkPolys` runs in `CG_Init` and `CG_MapRestart` alone).
+  The end also puts every corpse of the snapshot at the end
+  of its death anim, and the start clears the equipped off hand. VERIFIED (the
+  decompile).
+- The entity's own event 191 comes after that and plays the cloud once more on
+  a client that has not seen it yet. VERIFIED (the order of the calls). vcod
+  plays one.
+- CoD4 has the function (`iw3mp.exe` 0x43f570) but ends the smoke grenade's
+  effect alone there. CoD1's cgame ends its effects in `CG_MapRestart` only.
+  VERIFIED (the calls).
+
+vcod: `Play::Smokes`, off `Cod2Fx::frame`; `Cod2Level::explode_missile` on the
+server.
+
 ## 7. What vcod draws
 
 `fx::cod2::to_emitter` fills the CoD1 emitter fields from the primitive and
