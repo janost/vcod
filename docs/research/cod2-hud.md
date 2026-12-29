@@ -813,7 +813,8 @@ With `damageYaw` and `damagePitch` both 255 the pitch kick is `-k` and the
 roll 0; else the direction
 `AngleVectors(pitch / 255 * 360, yaw / 255 * 360, 0)` gives pitch
 `dot(dir, viewaxis[0]) * k` and roll `dot(dir, viewaxis[1]) * -k`. The
-damage time is `cg.snap->serverTime`. VERIFIED. `BG_CalculateViewAngles`
+damage time is `cg.snap->serverTime`, the older of the two snapshots drawn
+between, so no frame's `t` is below 0. VERIFIED. `BG_CalculateViewAngles`
 adds `g * f * kick` to pitch and roll: `f = 1 - pos / 2`, times
 `1 + pos / 2` on an `adsOverlayReticle` weapon; `g` a `GetLeanFraction`
 rise over 100 ms and an eased fall over 400. VERIFIED (0x326350 100,

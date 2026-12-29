@@ -542,7 +542,7 @@ impl Frame<'_> {
     }
 
     /// The older snapshot's time, `cg.snap->serverTime`.
-    fn older_ms(&self) -> Msec {
+    pub fn older_ms(&self) -> Msec {
         self.prev.map_or(self.snap.server_time, |p| p.server_time)
     }
 

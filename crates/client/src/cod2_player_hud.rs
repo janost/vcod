@@ -1160,7 +1160,7 @@ impl PlayerHud {
                 pitch,
                 ps.raw.i32_at(ps!("damageCount")),
                 axis,
-                frame.snap.server_time.raw(),
+                frame.older_ms().raw(),
                 now,
             );
             if (yaw, pitch) != (255, 255) {
@@ -1170,7 +1170,7 @@ impl PlayerHud {
                 self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);
                 let r = (self.rng >> 16 & 0x7fff) as f32 / 32768.0;
                 self.damage[slot] = DamageIcon {
-                    start: frame.snap.server_time.raw(),
+                    start: frame.older_ms().raw(),
                     ms: DAMAGE_ICON_MS,
                     yaw: angle_normalize_360(yaw as f32 / 255.0 * 360.0 + (r - 0.5) * 20.0),
                 };
@@ -2629,7 +2629,7 @@ mod tests {
         assert_eq!(enemy(3001), None);
     }
 
-    /// `CG_DamageFeedback`, timed from the snapshot.
+    /// `CG_DamageFeedback`, timed from `cg.snap`, the older of the two drawn between.
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
         let cs = configstrings(&[]);
@@ -2650,10 +2650,15 @@ mod tests {
             d.start = start;
         }
         set_ps(&mut ps, "damageEvent", 1);
-        let s = snap(&ps, 1050, &[2]);
-        hud.track(&frame(&s, &cs), 1060, &input(&none, None, &voice));
+        let new = snap(&ps, 1050, &[2]);
+        let f = Frame {
+            prev: Some(&s),
+            ..frame(&new, &cs)
+        };
+        hud.track(&f, 1010, &input(&none, None, &voice));
         let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
-        assert_eq!(starts, [500, 300, 800, 1050, 900, 700, 600, 400]);
+        assert_eq!(starts, [500, 300, 800, 1000, 900, 700, 600, 400]);
+        assert_eq!(hud.damage_kick().time, 1000, "the kick is under way");
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
     }
 
