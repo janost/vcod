@@ -342,7 +342,7 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     frag_light_set = in.light_set;
-    let tex = sample_handle(in.ent.y, in.uv, flags);
+    let tex = sample_img(in.ent.y, in.uv, flags);
     var lit: vec4<f32>;
     if ((flags & F_OBJECTIVE) != 0u) {
         let c = objective_colour(tex, in.normal, camera.view_fwd.xyz, in.game_time);
@@ -386,7 +386,7 @@ fn fs_floatz(in: VsOut) -> @location(0) vec4<f32> {
     let stage = &stages[cur_stage].params;
     let flags = in.ent.z;
     if ((flags & (F_AF_GT0 | F_AF_LT128)) != 0u) {
-        let tex = sample_handle(in.ent.y, in.uv, flags);
+        let tex = sample_img(in.ent.y, in.uv, flags);
         // fs_main's alpha: a probe stage's (cod2_probe_sided, cod4_model)
         // or a plain one's
         var a = stage_colour(tex, in.light, in.vcol, flags, stage.tint, 1.0).a;

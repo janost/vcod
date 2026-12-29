@@ -1490,9 +1490,15 @@ pub(crate) mod tests {
         // the anisotropy slider sets its dvar, which the samplers read live
         shell.execute("set r_texFilterAnisoMin 8; set r_texFilterMipMode \"Force Trilinear\"");
         let t = crate::texture_cvars(&shell, t.filter);
-        assert_eq!(t.filter.aniso, 8);
-        let d = t.filter.sampler("t", wgpu::AddressMode::Repeat);
+        let d = t.filter.0[0].sampler("t", wgpu::AddressMode::Repeat);
         assert_eq!(d.anisotropy_clamp, 8);
+        assert_eq!(d.mipmap_filter, wgpu::MipmapFilterMode::Linear);
+        // a mode the player names stands over the textures' own, its default does not
+        shell.execute("set r_texFilterAnisoMin 1; set r_texFilterMipMode Unchanged");
+        let mips = |shell: &Shell| crate::texture_cvars(shell, t.filter).filter.0[1].mip;
+        assert_eq!(mips(&shell), Some(wgpu::MipmapFilterMode::Linear));
+        shell.execute("set r_textureMode GL_LINEAR");
+        assert_eq!(mips(&shell), None);
     }
 
     /// `VCOD_FRONT_PPM=<path>` saves the frame.

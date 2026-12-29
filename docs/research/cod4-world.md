@@ -1678,8 +1678,8 @@ vcod:
   material and lightmap (`mesh::build_batches`; every soup probe is 0 off
   CoD4), and a specular set reads its batch's cube as `probes[i]` (the
   tables group's binding 9) at the probe index of its lighting record.
-  `cod2_world.wgsl`'s `cod4_specular` samples it through `r_textureMode`'s
-  clamped sampler; the sampler state retail sets on the probe is not read.
+  `cod2_world.wgsl`'s `cod4_specular` samples it through `S_PROBE`,
+  retail's state 0x72 (9.11).
   Gate: `cod4_model_shades_its_volume_block_as_the_hlsl_does` (the probe's
   face along `r`).
 - Entities and the view model: `vcod_cod4::map::ProbeFinder` picks the
@@ -1894,6 +1894,49 @@ vcod:
   VERIFIED (`tools/cod4_perf.sh`). The sun shadow pass's own loop
   (0x63b3d0) culls and picks per partition the same way; vcod's cached
   casters do not cull per partition. INFERRED (its compare at 0x63b4fe).
+
+### 9.11 The sampler state byte
+
+`MaterialTextureDef::samplerState` (+6): bits 0 to 2 the filter, bits 3 and
+4 the mip filter, 0x20, 0x40 and 0x80 clamp u, v and w. `R_SetSampler`
+(0x6324a0) looks the low five bits up in a table of 24 device states
+(0xd584010) that `R_SetTexFilter` (0x631740) builds. VERIFIED (the
+disassembly).
+
+- With `max` the card's limit under `r_texFilterAnisoMax` and `min`
+  `r_texFilterAnisoMin` under `max` (VERIFIED, the disassembly):
+
+  | filter | sampled |
+  |---|---|
+  | 1 | nearest texel |
+  | 2, no mip filter | linear |
+  | 2, with one | linear, `min` anisotropy |
+  | 3 | the larger of `min` and 2, under `max` |
+  | 4 | the larger of `min` and 4, under `max` |
+
+  An anisotropy of 1 is plain linear.
+- The mip filter goes through the table at 0x6af7ac by
+  `r_texFilterMipMode`: Unchanged keeps none, nearest and linear (0, 1, 2),
+  Force Trilinear makes both linear, Force Bilinear both nearest, and
+  `r_texFilterDisable` none and the nearest texel for all. VERIFIED (the
+  table's words, the disassembly).
+- Of the 7222 colour maps the stock zones' materials name, 5283 are filter 3
+  with nearest mips, 1758 filter 3 with linear ones, 33 filter 4, 132 filter
+  2 and 16 filter 1, neither with mips. 108 images of filter 2, icons and
+  effects, carry mips in their files all the same.
+  Three backdrop materials (`mtl_facade_building_*`) are filter 1.
+  VERIFIED (a walk of the 21 maps, `common_mp` and `ui_mp`).
+- The reflection probe's sampler is state 0x72, linear with linear mips,
+  u and v clamped (0x646157, 0x646d39, 0x6489be, 0x655410), a lightmap's
+  0x62 (0x631f04). VERIFIED (the pushed constants).
+- vcod: `Filters::cod4` holds one filter for each byte the stock maps use,
+  `Handle::filtered` puts a texture's on its image handle, and a colour map
+  without a mip filter loads without mips. wgpu takes anisotropy only with
+  linear mips, so a texture of filter 3 or 4 blends its mips whatever its
+  byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages,
+  effects and the HUD share the common byte's filter (3, nearest mips).
+- The water's height map says filter 2 without mips; vcod reads it with
+  mips.
 
 ## 10. Open
 

@@ -286,12 +286,14 @@ impl Material {
                 textures.push(TextureBinding {
                     semantic: TexSemantic::Color,
                     image: b.image.clone(),
+                    filter: Default::default(),
                 });
             }
             if st.bundles.iter().any(|b| b.image == ImageRef::Lightmap) {
                 textures.push(TextureBinding {
                     semantic: TexSemantic::Lightmap,
                     image: ImageRef::Lightmap,
+                    filter: Default::default(),
                 });
             }
         }

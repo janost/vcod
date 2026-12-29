@@ -14,6 +14,7 @@ use crate::walk::{
 use crate::zone::Pointer;
 use anyhow::{Context, Result, bail, ensure};
 use std::collections::{BTreeSet, HashMap};
+use vcod_common::material::{Clamp, TexFilter};
 use vcod_common::treecheck::{RUN_FOLD, check_forest, check_forest_walks, check_runs};
 
 /// `GfxWorldVertex` decoded (0x2C: xyz, binormal sign, colour, texture
@@ -122,7 +123,36 @@ pub struct MapTexture {
     pub name_hash: u32,
     /// The sampler's name when the hash is a stock one ([`SAMPLERS`]).
     pub sampler: Option<&'static str>,
+    pub state: SamplerState,
     pub image: Option<String>,
+}
+
+/// `MaterialTextureDef::samplerState` (cod4-world.md 9.11).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct SamplerState(pub u8);
+
+impl SamplerState {
+    /// Whether the byte names a filter and no mip filter.
+    pub fn no_mips(self) -> bool {
+        self.0 & 7 != 0 && self.0 & 0x18 == 0
+    }
+
+    pub fn clamp(self) -> Clamp {
+        Clamp {
+            s: self.0 & 0x20 != 0,
+            t: self.0 & 0x40 != 0,
+        }
+    }
+
+    pub fn filter(self) -> TexFilter {
+        match (self.0 & 7, self.0 >> 3 & 3) {
+            (1, _) => TexFilter::Point,
+            (3, 2) => TexFilter::Aniso2Trilinear,
+            (4, 2) => TexFilter::Aniso4Trilinear,
+            (4, _) => TexFilter::Aniso4,
+            _ => TexFilter::Common,
+        }
+    }
 }
 
 /// `TS_*` texture semantics a world material uses.
@@ -669,6 +699,7 @@ pub fn map_material(
                 semantic: t.semantic,
                 name_hash: t.name_hash,
                 sampler: sampler_name(t.name_hash),
+                state: SamplerState(t.sampler_state),
                 image: image_name(t.image),
             })
             .collect(),

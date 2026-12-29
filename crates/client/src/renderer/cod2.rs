@@ -125,7 +125,7 @@ pub fn specularity_map() -> Vec<u8> {
 #[derive(Copy, Clone, Debug, PartialEq, bytemuck::Pod, bytemuck::Zeroable)]
 pub struct MaterialUniform {
     pub detail_scale: [f32; 4],
-    /// Switches, alpha test, clamp flags, the mipmapped maps (`MIP_*`).
+    /// Switches, alpha test, clamp flags; w unused.
     pub flags: [u32; 4],
     /// A CoD4 set's `envMapParms` (`PhongLit::cod4`).
     pub env: [f32; 4],
@@ -151,12 +151,6 @@ const M_AMBIENT: u32 = 64;
 const M_FLAG: u32 = 128;
 /// A CoD4 `sm` set: technique 9's sun shadow map (`Cod4Lit::sun_shadow`).
 const M_SUN_SHADOW: u32 = 256;
-/// `MaterialUniform::flags[3]`: the colour, normal, specular and detail
-/// maps that carry mipmaps (cod2_world.wgsl's `MIP_*`).
-const MIP_COLOR: u32 = 1;
-const MIP_NORMAL: u32 = 2;
-const MIP_SPEC: u32 = 4;
-const MIP_DETAIL: u32 = 8;
 
 impl MaterialUniform {
     /// The uniform for `lit` under the stage's alpha test, its colour
@@ -690,11 +684,11 @@ pub(super) struct Cod2Builder<'a> {
     waters: &'a [(String, vcod_common::mapworld::WaterSpectrum)],
     cod4_waters: Vec<Cod4WaterSim>,
     /// The height map the next material binds as its normal map.
-    water_normal: Option<(Handle, u32)>,
+    water_normal: Option<Handle>,
     smodel_cache: Option<&'a crate::cod2_light::SmodelCache>,
     material_of: HashMap<(String, LitEntry), u32>,
     /// Data, so no gamma, with their mips.
-    raw_images: HashMap<String, (Handle, u32)>,
+    raw_images: HashMap<String, Handle>,
     /// CoD4's `r_picmip_bump` and `r_picmip_spec`.
     picmip: [u32; 2],
     normal_maps: Vec<(u32, MaterialRecord)>,
@@ -1127,7 +1121,7 @@ impl<'a> Cod2Builder<'a> {
             true => None,
             false => self.cod4_water_sim(&sh.name),
         };
-        self.water_normal = sim.as_ref().map(|s| (s.image, s.mips));
+        self.water_normal = sim.as_ref().map(|s| s.image);
         let material = self.prepare(fs, bundle_views, rule, sh, lit, entry);
         self.cod4_waters
             .extend(sim.map(|s| Cod4WaterSim { material, ..s }));
@@ -1481,7 +1475,7 @@ impl<'a> Cod2Builder<'a> {
             (u32::from(b.clamp.s) * super::STAGE_FLAG_CLAMP_S)
                 | (u32::from(b.clamp.t) * super::STAGE_FLAG_CLAMP_T)
         });
-        let mut uniform = MaterialUniform::new(
+        let uniform = MaterialUniform::new(
             &lit,
             sh.nofog,
             stage.and_then(|st| st.alpha_func.clone()),
@@ -1495,7 +1489,7 @@ impl<'a> Cod2Builder<'a> {
         // picmip); white for a missing detail map, which the switch skips
         let color = match path(TexSemantic::Color) {
             Some(p) => self.bundle_image(fs, bundle_views, &p, rule),
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // detail maps take no picmip (0x616d40)
         let detail = match path(TexSemantic::Detail) {
@@ -1503,7 +1497,7 @@ impl<'a> Cod2Builder<'a> {
                 let rule = ImageRule { picmip: 0, ..rule };
                 self.bundle_image(fs, bundle_views, &p, rule)
             }
-            None => (image_buckets::WHITE, 1),
+            None => image_buckets::WHITE,
         };
         // a flat normal without a map: (0.5, 0.5) in alpha and green
         let pre = bundle_views.prefetched;
@@ -1524,31 +1518,29 @@ impl<'a> Cod2Builder<'a> {
             path(TexSemantic::Specular),
             spec,
         );
-        // which maps carry mipmaps, so `sample_img` asks no
-        // `textureNumLevels` (cod4-client-perf.md 26)
-        let mipped = |(_, mips): (Handle, u32), b: u32| if mips > 1 { b } else { 0 };
-        uniform.flags[3] = mipped(color, MIP_COLOR)
-            | mipped(normal, MIP_NORMAL)
-            | mipped(spec, MIP_SPEC)
-            | mipped(detail, MIP_DETAIL);
+        let of = |h: Handle, sem| h.filtered(sh.filter(sem)).0;
         MaterialRecord {
             uniform,
-            images: [color.0.0, normal.0.0, spec.0.0, detail.0.0],
+            images: [
+                of(color, TexSemantic::Color),
+                of(normal, TexSemantic::Normal),
+                of(spec, TexSemantic::Specular),
+                of(detail, TexSemantic::Detail),
+            ],
         }
     }
 
     /// A stage image `path` in its bucket layer, as [`bundle_layer`] loads
-    /// it (once per load, the first rule winning); its handle and mips.
+    /// it (once per load, the first rule winning).
     fn bundle_image(
         &mut self,
         fs: &Pk3Fs,
         bundle_views: &mut BundleViews,
         path: &str,
         rule: ImageRule,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let gpu = (self.device, self.queue);
-        let (h, shape) = bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule);
-        (h, shape.mips)
+        bundle_layer(&mut self.tables.images, gpu, fs, bundle_views, path, rule).0
     }
 
     /// A one-level image of tightly packed rows, keyed `name` under
@@ -1586,7 +1578,7 @@ impl<'a> Cod2Builder<'a> {
         h.0
     }
 
-    /// An image uploaded as stored, and its mips; `fallback`, a 1 x 1 constant,
+    /// An image uploaded as stored; `fallback`, a 1 x 1 constant,
     /// without a path or when the file does not load.
     fn raw_image(
         &mut self,
@@ -1595,9 +1587,9 @@ impl<'a> Cod2Builder<'a> {
         fallback: Handle,
         path: Option<String>,
         picmip: u32,
-    ) -> (Handle, u32) {
+    ) -> Handle {
         let Some(key) = path else {
-            return (fallback, 1);
+            return fallback;
         };
         if let Some(&h) = self.raw_images.get(&key) {
             return h;
@@ -1651,8 +1643,8 @@ impl<'a> Cod2Builder<'a> {
             shape,
             |dst, layer| write_image(queue, dst, layer, &img, &[]),
         );
-        self.raw_images.insert(key, (h, shape.mips));
-        (h, shape.mips)
+        self.raw_images.insert(key, h);
+        h
     }
 
     /// A CoD4 `primaryLightIndex` as a lighting key: 0 no primary light
@@ -2406,7 +2398,7 @@ pub(super) mod tests {
         let tables = Tables::new(&device, &queue);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
-        let tex = super::super::TexSamplers::new(&device, textures.filter);
+        let tex = super::super::TexSamplers::new(&device, &textures.filter);
         let vm = super::super::dynamic::create_vm_pass(&device, &tex);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
@@ -2916,6 +2908,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sh = Material {
             phong: Some(PhongLit {
@@ -3062,6 +3055,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let sh = Material {
@@ -3269,6 +3263,7 @@ pub(super) mod tests {
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -3555,6 +3550,7 @@ pub(super) mod tests {
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Color,
                 image: ImageRef::Path("images/c.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -3771,6 +3767,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let env = [0.25, 0.9, 3.0, 1.5];
         let material = |name: &str, light, normal_map, specular| Material {
@@ -4113,6 +4110,7 @@ pub(super) mod tests {
             textures: vec![vcod_common::material::TextureBinding {
                 semantic: TexSemantic::Normal,
                 image: ImageRef::Path("images/w.iwi".into()),
+                filter: Default::default(),
             }],
             ..Material::from_shader(&vcod_common::shader::Shader::default())
         };
@@ -4295,6 +4293,7 @@ pub(super) mod tests {
         let bind_tex = |semantic, name: &str| vcod_common::material::TextureBinding {
             semantic,
             image: ImageRef::Path(format!("images/{name}.iwi")),
+            filter: Default::default(),
         };
         let sm = vcod_common::material::ProbeLit {
             specular: true,

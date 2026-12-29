@@ -293,7 +293,7 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
         let glint = clamp(exp((dot(r, l_dir) - 0.99925) * power), 0.0, 1.0);
         let fresnel = mix(env.x, env.y, pow(1.0 - abs(vn), env.z));
         let layer = i32(ls.lights[0].diffuse.y);
-        let probe = textureSampleLevel(ent_probes, s_tex_clamp, r, layer, max(6.0 - 8.0 * sm.a, 0.0));
+        let probe = reflection_probe(r, layer, max(6.0 - 8.0 * sm.a, 0.0));
         spec = (l_col * glint * env.w + probe.rgb * probe.a) * sm.rgb * fresnel;
     }
     var a = 1.0;

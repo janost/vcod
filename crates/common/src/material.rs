@@ -392,6 +392,21 @@ pub enum TexSemantic {
 pub struct TextureBinding {
     pub semantic: TexSemantic,
     pub image: ImageRef,
+    pub filter: TexFilter,
+}
+
+/// How a CoD4 texture filters: the `samplerState` bytes stock materials name
+/// (cod4-world.md 9.11). CoD1 and CoD2 name none but `r_textureMode`'s.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum TexFilter {
+    /// `r_textureMode`'s; on CoD4 2x anisotropy and the nearest mipmap.
+    #[default]
+    Common,
+    Aniso2Trilinear,
+    Aniso4,
+    Aniso4Trilinear,
+    /// The nearest texel.
+    Point,
 }
 
 /// A CoD2 `lmap*` technique's switches (docs/research/cod2-materials.md 9): which of the colour,
@@ -705,6 +720,14 @@ impl Material {
             .iter()
             .find(|t| t.semantic == semantic)
             .map(|t| &t.image)
+    }
+
+    /// The filter of the texture under `semantic`.
+    pub fn filter(&self, semantic: TexSemantic) -> TexFilter {
+        self.textures
+            .iter()
+            .find(|t| t.semantic == semantic)
+            .map_or(TexFilter::default(), |t| t.filter)
     }
 
     /// Per-stage draw facts; `None` when `idx` is out of range.

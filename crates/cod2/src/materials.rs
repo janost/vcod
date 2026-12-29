@@ -630,6 +630,7 @@ fn textures_of(file: &MaterialFile) -> Vec<TextureBinding> {
             Some(TextureBinding {
                 semantic: semantic_of(t)?,
                 image: ImageRef::Path(image_path(t.image_name()?)),
+                filter: Default::default(),
             })
         })
         .collect()
@@ -805,6 +806,7 @@ fn finish(
         m.textures.push(TextureBinding {
             semantic: TexSemantic::Lightmap,
             image: ImageRef::Lightmap,
+            filter: Default::default(),
         });
     }
     m.sort_tie = Some(SortTie::TechniqueSet(file.technique_set.clone()));
