@@ -46,11 +46,12 @@ pub(super) fn view_rad(deg: f32) -> f32 {
 
 /// `vectoyaw` (1.1 0x3dccc, 1.5 0x338ab): degrees rounded to a float, 360 added to a negative one,
 /// 0 straight up or down. 1.1 hands the sum back on the x87 stack, so it is not rounded here.
-pub(super) fn vectoyaw(v: Vec3) -> f64 {
+pub fn vectoyaw(v: Vec3) -> f64 {
     if v.x == 0.0 && v.y == 0.0 {
         return 0.0;
     }
-    let yaw = f64::from(f64::from(v.y).atan2(f64::from(v.x)).to_degrees() as f32);
+    let atan = f64::from(v.y).atan2(f64::from(v.x));
+    let yaw = f64::from((atan * 180.0 / std::f64::consts::PI) as f32);
     if yaw < 0.0 { yaw + 360.0 } else { yaw }
 }
 
