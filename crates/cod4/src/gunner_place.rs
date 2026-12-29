@@ -582,7 +582,7 @@ pub fn tag_weapon_world(
 }
 
 /// The barrel 0x446810 turns the gun our view mans by (cpose+0x4c set):
-/// [`angle_delta`] of the drawn view's pitch and yaw (`view`, 0x79b698)
+/// [`angle_subtract_client`] of the drawn view's pitch and yaw (`view`, 0x79b698)
 /// against the gun's `angles`, and the lerped `roll` any gun takes.
 pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
     [
@@ -593,7 +593,7 @@ pub fn manned_barrel(view: [f32; 3], angles: [f32; 3], roll: f32) -> [f32; 3] {
 }
 
 /// `LerpAngle` as 0x432be0 steps a gun's barrel angle from the previous
-/// state's `a` to the current `b` by the frame's fraction: [`angle_delta`]
+/// state's `a` to the current `b` by the frame's fraction: [`angle_subtract_client`]
 /// of the two, times `frac` plus `a`, stored.
 pub fn lerp_angle(a: f32, b: f32, frac: f32) -> f32 {
     s(d(angle_subtract_client(b, a)) * d(frac) + d(a))
