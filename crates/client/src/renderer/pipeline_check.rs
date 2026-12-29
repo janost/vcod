@@ -1489,6 +1489,65 @@ fn cod2_cookie_receivers_over_the_prepass() {
     assert!(darker[0] > 0 && darker[1] == 0, "{darker:?}");
 }
 
+/// cod2-materials.md 9.16.
+#[test]
+fn cod2_sun_shines_in_the_open_and_not_behind_a_wall() {
+    let Some(fs) = vcod_common::testing::cod2_fs() else {
+        return;
+    };
+    let Some((mut r, errors)) = Renderer::headless(&fs, false, 4) else {
+        eprintln!("no adapter with BC textures; skipped");
+        return;
+    };
+    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
+    let path = "maps/mp/mp_toujane.d3dbsp";
+    let mut bsp = vcod_cod2::world::from_bytes(&fs.read(path).expect(path)).unwrap();
+    bsp.name = path.into();
+    r.load_world(&bsp, &fs).unwrap();
+    let sun = vcod_common::sun::load_cod2(&fs, &bsp).expect("mp_toujane has a sun file");
+    let ang = crate::fx::vectoangles(sun.dir);
+    let view = (ang.y.to_radians(), -ang.x.to_radians());
+    let mut time = 1.0;
+    let mut shot = |eye: Vec3, draw_sun: bool, flares: i32| {
+        (r.draw_sun, r.flares) = (draw_sun, flares);
+        // the probe lands some frames late, and 8 s end every fade
+        for wait in [0.0, 0.0, 0.0, 8.0] {
+            time += wait;
+            r.render(Frame::new(eye, view, 80.0, r.aspect(), time), None);
+            r.device
+                .poll(wgpu::PollType::wait_indefinitely())
+                .expect("the frame finishes");
+        }
+        r.read_offscreen().expect("offscreen target")
+    };
+    let open = Vec3::new(1215.0, -44.0, 63.0);
+    let (w, h, plain) = shot(open, false, 1);
+    let (_, _, disc) = shot(open, true, 0);
+    let (_, _, full) = shot(open, true, 1);
+    let at = |f: &[u8], x: u32, y: u32| f[((y * w + x) * 4) as usize];
+    let centre = |f: &[u8]| at(f, w / 2, h / 2);
+    assert!(centre(&disc) > centre(&plain), "the disc adds light");
+    assert!(centre(&full) > centre(&disc), "the flare adds light");
+    // its half-width is w / 44
+    let beside = |f: &[u8]| at(f, w / 2 + w / 40 + 6, h / 2);
+    assert!(
+        beside(&disc) > beside(&plain),
+        "the disc glows past its quad"
+    );
+    // left of the flare the washes alone, 0.20934 and 0.21569 cut to bytes
+    for y in 0..h {
+        let bare = at(&plain, 2, y);
+        assert_eq!(at(&disc, 2, y), bare, "the disc reaches row {y}");
+        let want = f32::from(bare) * (1.0 - 53.0 / 255.0) + 55.0;
+        let got = f32::from(at(&full, 2, y));
+        assert!((got - want).abs() <= 1.0, "row {y}: {got} for {want}");
+    }
+    let wall = Vec3::new(2665.0, 2274.0, 133.0);
+    let hidden = shot(wall, true, 1).2;
+    assert!(hidden == shot(wall, false, 1).2, "the sun shines through");
+    assert_clean(&errors, "CoD2 mp_toujane sun frames");
+}
+
 /// cod2-materials.md 9.12.
 #[test]
 fn cod2_water_builds_and_draws_without_validation_errors() {
