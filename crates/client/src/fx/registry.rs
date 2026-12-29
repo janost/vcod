@@ -347,6 +347,7 @@ pub fn level_effects(
             &w.shell_eject_effect,
             &w.last_shot_eject_effect,
             &w.proj_explosion_effect,
+            &w.proj_trail_effect,
         ]
         .map(Option::clone)
         .into_iter()
@@ -627,6 +628,8 @@ const BOLT_FLASH: i32 = -1;
 const BOLT_ALTFIRE: i32 = -2;
 const BOLT_SECONDARY_FLASH: i32 = -3;
 const BOLT_BODY: i32 = -4;
+/// A missile's trail ([`crate::fx::missile_trails`]).
+pub const BOLT_MISSILE: i32 = -5;
 /// The tag a smoke grenade's cloud rides (uo cgame 0x3002337a).
 const BODY_TAG: &str = "g_body";
 
@@ -638,6 +641,7 @@ pub fn bolt_tag<'a>(configstrings: &'a [String], layout: &CsLayout, slot: i32) -
         BOLT_ALTFIRE => Some("tag_altfire"),
         BOLT_SECONDARY_FLASH => Some("tag_secondary_flash"),
         BOLT_BODY => Some(BODY_TAG),
+        BOLT_MISSILE => Some("tag_origin"),
         _ => fx_tag(configstrings, layout, slot).map(|(_, tag)| tag),
     }
 }

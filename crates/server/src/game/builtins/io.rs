@@ -227,54 +227,11 @@ mod iprintln_tests {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::cell::RefCell;
-    use vcod_gsc::{Atom, EntId, Host, Target};
 
-    /// A `Host` that hands `render`'s output back to the test instead of the server log.
-    struct CaptureHost(RefCell<String>);
-
-    impl Host for CaptureHost {
-        fn builtin(
-            &mut self,
-            cx: &mut Cx,
-            _name: Atom,
-            _recv: Option<Target>,
-            args: &[Value],
-        ) -> Result<Value, ErrorKind> {
-            *self.0.borrow_mut() = render(cx, args);
-            Ok(Value::Undefined)
-        }
-
-        fn get_field(&mut self, _cx: &mut Cx, _ent: EntId, _field: Atom) -> Value {
-            Value::Undefined
-        }
-
-        fn set_field(
-            &mut self,
-            _cx: &mut Cx,
-            _ent: EntId,
-            _field: Atom,
-            _value: Value,
-        ) -> Result<(), ErrorKind> {
-            unreachable!("not exercised by this test")
-        }
-
-        fn roots(&self, _out: &mut Vec<Value>) {}
-    }
-
-    /// `f32::to_string` gives `"0.33333334"` for `1.0 / 3.0`, `Cx::format_number`'s `%g`
-    /// `"0.333333"`.
+    /// `f32::to_string` gives `"0.33333334"` here, retail's `%g` `"0.333333"`.
     #[test]
     fn print_line_renders_floats_through_format_number() {
         let mut vm = vcod_gsc::Vm::new();
-        let mut host = CaptureHost(RefCell::new(String::new()));
-        let src = "main() { anyBuiltin(1.0 / 3.0); }";
-        let ast = vcod_gsc::parse::parse_file(src).unwrap();
-        let fns = vcod_gsc::compile::compile_file(&ast, "test", vm.interner_mut()).unwrap();
-        vm.install(fns).unwrap();
-        let f = vm.func_ref("test", "main");
-        vm.call_now(&mut host, f, None, Vec::new()).unwrap();
-
-        assert_eq!(host.0.into_inner(), "0.333333");
+        vm.with_cx(|cx| assert_eq!(render(cx, &[Value::Float(1.0 / 3.0)]), "0.333333"));
     }
 }

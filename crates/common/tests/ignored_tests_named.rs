@@ -5,21 +5,7 @@
 //! tests sets `test = true`.
 
 use std::path::{Path, PathBuf};
-
-/// Every `.rs` file under `crates/`, skipping build output.
-fn rust_files(dir: &Path, out: &mut Vec<PathBuf>) {
-    for entry in std::fs::read_dir(dir).unwrap() {
-        let path = entry.unwrap().path();
-        let name = path.file_name().unwrap().to_string_lossy();
-        if path.is_dir() {
-            if name != "target" && !name.starts_with('.') {
-                rust_files(&path, out);
-            }
-        } else if path.extension().is_some_and(|e| e == "rs") {
-            out.push(path);
-        }
-    }
-}
+use vcod_common::testing::rust_files;
 
 /// Each ignored test in `src`: the line of its attribute, its fn name and the
 /// reason, empty for a bare attribute.
@@ -99,8 +85,7 @@ fn ignored_filters(script: &str) -> Vec<&str> {
 /// but this one, whose samples are no tests.
 fn sources() -> Vec<(PathBuf, String, String)> {
     let crates = Path::new(vcod_common::manifest_dir!()).join("..");
-    let mut files = Vec::new();
-    rust_files(&crates, &mut files);
+    let mut files = rust_files(&crates);
     files.sort();
     files.retain(|f| !f.ends_with("ignored_tests_named.rs"));
     files

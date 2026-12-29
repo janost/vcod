@@ -828,6 +828,7 @@ pub(crate) mod tests {
     }
 
     /// Ten rows from `ui_mp`; the background's animated layers draw their materials.
+    /// `VCOD_FRONT_PPM=<path>` saves the frame.
     #[test]
     fn cod4_front_main_menu_draws_from_ui_mp() {
         let Some((f, _, _players)) = front() else {
@@ -854,6 +855,21 @@ pub(crate) mod tests {
             let tex = f.texture_of(m).unwrap_or_else(|| panic!("{m}"));
             assert!(quads.iter().any(|q| *q.texture == *tex), "{m} drawn");
         }
+        let Some(bgra) = render(&f, (640, 384)) else {
+            return;
+        };
+        let lum: Vec<u32> = bgra
+            .chunks(4)
+            .map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))
+            .collect();
+        let black = lum.iter().filter(|&&l| l < 6).count();
+        let bright = lum.iter().filter(|&&l| l > 450).count();
+        assert!(
+            black < lum.len() / 10,
+            "{black} of {} pixels black",
+            lum.len()
+        );
+        assert!(bright > 200, "{bright} bright pixels: the rows' text");
     }
 
     /// Stat 260 is `feature_cac`, 2 when the rank scripts unlock it.
@@ -1104,7 +1120,8 @@ pub(crate) mod tests {
         assert_eq!(f.menus.take_console(), ["quit"]);
     }
 
-    /// `createserver`: Back runs its `onClose`, which opens `main_text` again.
+    /// Back runs `createserver`'s `onClose`. Retail rows: `UI_OwnerDraw`, `Item_TextField_Paint`;
+    /// `VCOD_FRONT_PPM=<path>` saves the frame.
     #[test]
     fn cod4_front_start_new_server_asks_for_its_server() {
         let Some((mut f, _, _players)) = front() else {
@@ -1123,6 +1140,48 @@ pub(crate) mod tests {
         ] {
             assert!(n.iter().any(|s| s == t), "{t} in {n:?}");
         }
+        // The map preview draws the picked map's level shot.
+        let shot = f.menus.map_preview().and_then(|m| f.texture_of(&m));
+        assert!(shot.is_some(), "the level shot loads");
+        assert!(
+            f.quads(SIZE)
+                .iter()
+                .any(|q| Some(&*q.texture) == shot.as_deref())
+        );
+        let (w, h) = (640u32, 480u32);
+        if let Some(bgra) = render(&f, (w, h)) {
+            let lit = |x0: u32, x1: u32, y0: u32, y1: u32| {
+                (y0..y1)
+                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| {
+                        bgra[((y * w + x) * 4) as usize..][..3]
+                            .iter()
+                            .any(|&c| c > 150)
+                    })
+                    .count()
+            };
+            // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80, empty right
+            // of x 240.
+            let (game, name) = (lit(240, 330, 38, 56), lit(240, 330, 62, 80));
+            assert!(game > 40 && name < game / 4, "{game} {name}");
+        }
+        assert!(values_in_their_rects(&f) >= 6);
+        let gametypes = f.hud.ui_lists().unwrap().gametypes.clone();
+        let a = f.hud.menu_assets().unwrap();
+        let (first, second) = (
+            a.translate(&gametypes[0].1).to_string(),
+            a.translate(&gametypes[1].1).to_string(),
+        );
+        let label = baseline(&f, "Game Mode:  ");
+        let at = baseline(&f, &first);
+        assert!(
+            (at[1] - label[1]).abs() <= 1.0,
+            "{first} at {at:?}, label {label:?}"
+        );
+        assert!(at[0] > label[0]);
+        click_item(&mut f, |it| it.owner_draw == 245);
+        assert!((baseline(&f, &second)[1] - label[1]).abs() <= 1.0);
+        assert!(!names(&f).contains(&first));
         // The Dedicated row steps on a click.
         click(&mut f, "Dedicated:  ");
         assert!(names(&f).iter().any(|s| s == "LAN"), "{:?}", names(&f));
@@ -1132,9 +1191,7 @@ pub(crate) mod tests {
         for t in ["2 Players", "Hard"] {
             assert!(names(&f).iter().any(|s| s == t), "{t} in {:?}", names(&f));
         }
-        // The game type steps through `_gametypes.txt`'s list.
-        click_item(&mut f, |it| it.owner_draw == 245);
-        let gametype = f.hud.ui_lists().unwrap().gametypes[1].0.clone();
+        let gametype = gametypes[1].0.clone();
         click(&mut f, "Backlot");
         click(&mut f, "Start");
         assert_eq!(
@@ -1151,6 +1208,64 @@ pub(crate) mod tests {
                     ("vc_bot_skill".into(), "2".into()),
                 ],
             }]
+        );
+        click_item(&mut f, |it| it.dvar.as_deref() == Some("sv_maxclients"));
+        assert!(f.menus.editing(), "a numeric field edits");
+        // The field opens on the startup configs' 24.
+        while f.menus.dvar("sv_maxclients").is_some_and(|v| !v.is_empty()) {
+            assert!(f.key(KeyCode::Backspace, None));
+        }
+        assert!(f.key(KeyCode::Digit1, Some("18a9")));
+        assert!(!f.menus.editing(), "a letter ends a numeric field's edit");
+        assert_eq!(f.menus.dvar("sv_maxclients").as_deref(), Some("18"));
+        let label = baseline(&f, "Maximum Players:  ");
+        let at = baseline(&f, "18");
+        assert!(
+            (at[1] - label[1]).abs() <= 1.0,
+            "18 at {at:?}, label {label:?}"
+        );
+        assert!(values_in_their_rects(&f) >= 7);
+        // The quads at `now`: the edit cursor shows in the even 256 ms steps.
+        let drawn = |f: &Cod4Front, now: i32| {
+            let a = f.hud.menu_assets().unwrap();
+            crate::cod4_menu::paint(&f.menus, &a, SIZE, now, true).0
+        };
+        let blink = |f: &Cod4Front| (drawn(f, 0).len(), drawn(f, 256).len());
+        for (dvar, typed) in [("sv_hostname", "my server"), ("g_password", "pw")] {
+            click_item(&mut f, |it| it.dvar.as_deref() == Some(dvar));
+            assert!(f.menus.editing(), "{dvar} edits");
+            let (on, off) = blink(&f);
+            assert_eq!(on, off + 1, "{dvar}'s cursor blinks");
+            if dvar == "sv_hostname" {
+                assert!(f.key(KeyCode::KeyA, Some("my sevef")));
+                f.key(KeyCode::Backspace, None);
+                f.key(KeyCode::KeyA, Some("r"));
+                for _ in 0..3 {
+                    f.key(KeyCode::ArrowLeft, None);
+                }
+                f.key(KeyCode::Insert, None);
+                assert!(f.key(KeyCode::KeyA, Some("r")), "typed at the cursor");
+            } else {
+                assert!(f.key(KeyCode::KeyA, Some(typed)));
+            }
+            assert!(f.key(KeyCode::Enter, None));
+            let (on, off) = blink(&f);
+            assert_eq!(on, off, "no cursor after the edit");
+            assert!(!f.menus.editing());
+            assert!(names(&f).iter().any(|s| s == typed), "{typed} drawn");
+        }
+        click(&mut f, "Start");
+        let requests = f.take_requests();
+        let [Request::StartServer { cvars, .. }] = requests.as_slice() else {
+            panic!("Start asks for one server");
+        };
+        assert!(
+            cvars.contains(&("sv_hostname".into(), "my server".into())),
+            "{cvars:?}"
+        );
+        assert!(
+            cvars.contains(&("g_password".into(), "pw".into())),
+            "{cvars:?}"
         );
         assert!(f.key(KeyCode::Escape, None));
         assert_eq!(stack(&f), ["main_text"]);
@@ -1201,70 +1316,37 @@ pub(crate) mod tests {
             .1
     }
 
-    /// The game type owner draw sits at its rect's corner plus `textalignx` / `y` (`UI_OwnerDraw`),
-    /// a field's text 8 past its label (`Item_TextField_Paint`).
-    #[test]
-    fn cod4_front_start_new_server_values_sit_beside_their_labels() {
-        let Some((mut f, _, _players)) = front() else {
-            return;
-        };
-        click(&mut f, "Start New Server");
-        assert!(values_in_their_rects(&f) >= 6);
-        let gametypes = f.hud.ui_lists().unwrap().gametypes.clone();
-        let a = f.hud.menu_assets().unwrap();
-        let (first, second) = (
-            a.translate(&gametypes[0].1).to_string(),
-            a.translate(&gametypes[1].1).to_string(),
-        );
-        let label = baseline(&f, "Game Mode:  ");
-        let at = baseline(&f, &first);
-        assert!(
-            (at[1] - label[1]).abs() <= 1.0,
-            "{first} at {at:?}, label {label:?}"
-        );
-        assert!(at[0] > label[0]);
-        click_item(&mut f, |it| it.owner_draw == 245);
-        assert!((baseline(&f, &second)[1] - label[1]).abs() <= 1.0);
-        assert!(!names(&f).contains(&first));
-
-        click_item(&mut f, |it| it.dvar.as_deref() == Some("sv_maxclients"));
-        assert!(f.menus.editing(), "a numeric field edits");
-        // The field opens on the startup configs' 24.
-        while f.menus.dvar("sv_maxclients").is_some_and(|v| !v.is_empty()) {
-            assert!(f.key(KeyCode::Backspace, None));
-        }
-        assert!(f.key(KeyCode::Digit1, Some("18a9")));
-        assert!(!f.menus.editing(), "a letter ends a numeric field's edit");
-        assert_eq!(f.menus.dvar("sv_maxclients").as_deref(), Some("18"));
-        let label = baseline(&f, "Maximum Players:  ");
-        let at = baseline(&f, "18");
-        assert!(
-            (at[1] - label[1]).abs() <= 1.0,
-            "18 at {at:?}, label {label:?}"
-        );
-        assert!(values_in_their_rects(&f) >= 7);
-    }
-
-    /// `ui_multiplayer` 1 hides single player's subtitles and crosshair rows.
+    /// No expression vcod cannot evaluate. `ui_multiplayer` 1 hides single player's subtitles and crosshair rows.
     #[test]
     fn cod4_front_option_pages_draw_their_values() {
         let Some((mut f, shell, _players)) = front() else {
             return;
         };
-        for (path, at_least) in [
-            (&["Options", "Graphics..."][..], 10),
-            (&["Options", "Texture Settings..."], 1),
-            (&["Options", "Sound..."], 1),
-            (&["Options", "Game Options..."], 2),
-            (&["Controls", "Look..."], 5),
-            (&["Controls", "Move..."], 5),
-            (&["Controls", "Combat..."], 5),
-            (&["Join Game"], 2),
+        for (path, menu, at_least) in [
+            (&["Select Profile"][..], Some("player_profile"), 0),
+            (&["Rank & Challenges"], Some("menu_challenges"), 0),
+            (&["Single Player"], Some("single_popmenu"), 0),
+            (&["Controls"], Some("main_controls"), 0),
+            (&["Options"], Some("main_options"), 0),
+            (&["Options", "Graphics..."], Some("options_graphics"), 10),
+            (&["Options", "Texture Settings..."], None, 1),
+            (&["Options", "Sound..."], None, 1),
+            (&["Options", "Game Options..."], None, 2),
+            (&["Controls", "Look..."], None, 5),
+            (&["Controls", "Move..."], None, 5),
+            (&["Controls", "Combat..."], None, 5),
+            (&["Join Game"], Some("pc_join_unranked"), 2),
         ] {
             f.open_main(&shell, None);
             for row in path {
                 click(&mut f, row);
             }
+            let open = f.menus.open().unwrap();
+            if let Some(menu) = menu {
+                assert_eq!(open.name, menu, "{path:?}");
+            }
+            assert!(open.layout.is_some(), "{path:?} evaluates");
+            assert!(!names(&f).is_empty(), "{path:?} draws");
             let n = values_in_their_rects(&f);
             assert!(n >= at_least, "{path:?}: {n}");
         }
@@ -1508,41 +1590,6 @@ pub(crate) mod tests {
         assert_eq!(mips(&shell), None);
     }
 
-    /// `VCOD_FRONT_PPM=<path>` saves the frame.
-    #[test]
-    fn cod4_front_start_new_server_renders_offscreen() {
-        let Some((mut f, _, _players)) = front() else {
-            return;
-        };
-        click(&mut f, "Start New Server");
-        // The map preview draws the picked map's level shot.
-        let shot = f.menus.map_preview().and_then(|m| f.texture_of(&m));
-        assert!(shot.is_some(), "the level shot loads");
-        assert!(
-            f.quads(SIZE)
-                .iter()
-                .any(|q| Some(&*q.texture) == shot.as_deref())
-        );
-        let (w, h) = (640u32, 480u32);
-        let Some(bgra) = render(&f, (w, h)) else {
-            return;
-        };
-        let lit = |x0: u32, x1: u32, y0: u32, y1: u32| {
-            (y0..y1)
-                .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-                .filter(|&(x, y)| {
-                    bgra[((y * w + x) * 4) as usize..][..3]
-                        .iter()
-                        .any(|&c| c > 150)
-                })
-                .count()
-        };
-        // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80, empty right
-        // of x 240.
-        let (game, name) = (lit(240, 330, 38, 56), lit(240, 330, 62, 80));
-        assert!(game > 40 && name < game / 4, "{game} {name}");
-    }
-
     #[test]
     fn cod4_front_mods_lists_the_mods_directory() {
         let Some((mut f, _, _players)) = front() else {
@@ -1627,58 +1674,6 @@ pub(crate) mod tests {
         Some(bgra)
     }
 
-    /// `VCOD_FRONT_PPM=<path>` saves the frame.
-    #[test]
-    fn cod4_front_main_menu_renders_offscreen() {
-        let Some((f, _, _players)) = front() else {
-            return;
-        };
-        let Some(bgra) = render(&f, (640, 384)) else {
-            return;
-        };
-        let lum: Vec<u32> = bgra
-            .chunks(4)
-            .map(|p| u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2]))
-            .collect();
-        let black = lum.iter().filter(|&&l| l < 6).count();
-        let bright = lum.iter().filter(|&&l| l > 450).count();
-        assert!(
-            black < lum.len() / 10,
-            "{black} of {} pixels black",
-            lum.len()
-        );
-        assert!(bright > 200, "{bright} bright pixels: the rows' text");
-    }
-
-    /// No expression vcod cannot evaluate; Esc comes back.
-    #[test]
-    fn cod4_front_screens_open_and_draw() {
-        let Some((mut f, shell, _players)) = front() else {
-            return;
-        };
-        for (row, menu) in [
-            ("Join Game", "pc_join_unranked"),
-            ("Select Profile", "player_profile"),
-            ("Rank & Challenges", "menu_challenges"),
-            ("Controls", "main_controls"),
-            ("Options", "main_options"),
-            ("Single Player", "single_popmenu"),
-        ] {
-            f.open_main(&shell, None);
-            click(&mut f, row);
-            let open = f.menus.open().unwrap();
-            assert_eq!(open.name, menu, "{row}");
-            assert!(open.layout.is_some(), "{menu} evaluates");
-            assert!(!names(&f).is_empty(), "{menu} draws");
-        }
-        // The option pages open over `main_options`.
-        f.open_main(&shell, None);
-        click(&mut f, "Options");
-        click(&mut f, "Graphics...");
-        assert_eq!(f.menus.open().unwrap().name, "options_graphics");
-        assert!(f.menus.open().unwrap().layout.is_some());
-    }
-
     fn click_at(f: &mut Cod4Front, p: [f32; 2]) {
         f.mouse(None, Some(p), SIZE);
         f.button("MOUSE1", SIZE);
@@ -1724,7 +1719,7 @@ pub(crate) mod tests {
     }
 
     /// The join runs behind the connect screen (`cod4_loading::Loader`) with the password in the
-    /// userinfo; the server's `w` drops the session.
+    /// userinfo; the server's `w` drops the session. `VCOD_FRONT_PPM=<path>` saves the row's frame.
     #[test]
     fn cod4_front_join_game_joins_a_lan_server_and_drops_back_to_the_menu() {
         use crate::harness::{clk_now, clk_sleep};
@@ -1737,6 +1732,34 @@ pub(crate) mod tests {
             return;
         };
         join_game_lists(&mut f, server.addr);
+        // What the HUD pass gets: the row's host name and its icon.
+        assert!(names(&f).iter().any(|s| s == "^1vcod ^7browser"));
+        let icon = f.texture_of("server_hardware_linux_dedicated").unwrap();
+        assert!(f.quads(SIZE).iter().any(|q| *q.texture == *icon));
+        let (w, h) = (640u32, 480u32);
+        if let Some(bgra) = render(&f, (w, h)) {
+            let lit = |x0: u32, x1: u32, y0: u32, y1: u32| {
+                (y0..y1)
+                    .flat_map(|y| (x0..x1).map(move |x| (x, y)))
+                    .filter(|&(x, y)| {
+                        bgra[((y * w + x) * 4) as usize..][..3]
+                            .iter()
+                            .any(|&c| c > 96)
+                    })
+                    .count()
+            };
+            // The first row: y 81..97 on the 640x480 grid; the host name from
+            // x 52, the hardware icon in x 27..43.
+            let (text, icon, below) = (
+                lit(52, 250, 81, 97),
+                lit(27, 43, 81, 97),
+                lit(52, 250, 120, 136),
+            );
+            assert!(
+                text > 40 && icon > 10 && below < text / 4,
+                "{text} {icon} {below}"
+            );
+        }
         click_at(&mut f, [100.0, 89.0]);
         click(&mut f, "Password");
         assert_eq!(f.menus.open().unwrap().name, "password_popmenu");
@@ -1823,99 +1846,6 @@ pub(crate) mod tests {
         let l = app.cod4_loading.as_mut().expect("a join");
         let quads = l.quads(app.session.cod4_front_hud(), (1280.0, 960.0), 0);
         assert!(!quads.is_empty(), "the first frame");
-    }
-
-    /// `VCOD_FRONT_PPM=<path>` saves the frame.
-    #[test]
-    fn cod4_front_join_game_renders_its_row_offscreen() {
-        let Some((mut f, _, _players)) = front() else {
-            return;
-        };
-        let Some(server) = crate::play::cod4_menus::browser::TestServer::start("") else {
-            return;
-        };
-        join_game_lists(&mut f, server.addr);
-        drop(server);
-        // What the HUD pass gets: the row's host name and its icon.
-        assert!(names(&f).iter().any(|s| s == "^1vcod ^7browser"));
-        let icon = f.texture_of("server_hardware_linux_dedicated").unwrap();
-        assert!(f.quads(SIZE).iter().any(|q| *q.texture == *icon));
-        let (w, h) = (640u32, 480u32);
-        let Some(bgra) = render(&f, (w, h)) else {
-            return;
-        };
-        let lit = |x0: u32, x1: u32, y0: u32, y1: u32| {
-            (y0..y1)
-                .flat_map(|y| (x0..x1).map(move |x| (x, y)))
-                .filter(|&(x, y)| {
-                    bgra[((y * w + x) * 4) as usize..][..3]
-                        .iter()
-                        .any(|&c| c > 96)
-                })
-                .count()
-        };
-        // The first row: y 81..97 on the 640x480 grid; the host name from
-        // x 52, the hardware icon in x 27..43.
-        let (text, icon, below) = (
-            lit(52, 250, 81, 97),
-            lit(27, 43, 81, 97),
-            lit(52, 250, 120, 136),
-        );
-        assert!(
-            text > 40 && icon > 10 && below < text / 4,
-            "{text} {icon} {below}"
-        );
-    }
-
-    /// Server Name and Password.
-    #[test]
-    fn cod4_front_start_new_server_edit_fields_reach_the_server() {
-        let Some((mut f, _, _players)) = front() else {
-            return;
-        };
-        click(&mut f, "Start New Server");
-        // The quads at `now`: the edit cursor shows in the even 256 ms steps.
-        let drawn = |f: &Cod4Front, now: i32| {
-            let a = f.hud.menu_assets().unwrap();
-            crate::cod4_menu::paint(&f.menus, &a, SIZE, now, true).0
-        };
-        let blink = |f: &Cod4Front| (drawn(f, 0).len(), drawn(f, 256).len());
-        for (dvar, typed) in [("sv_hostname", "my server"), ("g_password", "pw")] {
-            click_item(&mut f, |it| it.dvar.as_deref() == Some(dvar));
-            assert!(f.menus.editing(), "{dvar} edits");
-            let (on, off) = blink(&f);
-            assert_eq!(on, off + 1, "{dvar}'s cursor blinks");
-            if dvar == "sv_hostname" {
-                assert!(f.key(KeyCode::KeyA, Some("my sevef")));
-                f.key(KeyCode::Backspace, None);
-                f.key(KeyCode::KeyA, Some("r"));
-                for _ in 0..3 {
-                    f.key(KeyCode::ArrowLeft, None);
-                }
-                f.key(KeyCode::Insert, None);
-                assert!(f.key(KeyCode::KeyA, Some("r")), "typed at the cursor");
-            } else {
-                assert!(f.key(KeyCode::KeyA, Some(typed)));
-            }
-            assert!(f.key(KeyCode::Enter, None));
-            let (on, off) = blink(&f);
-            assert_eq!(on, off, "no cursor after the edit");
-            assert!(!f.menus.editing());
-            assert!(names(&f).iter().any(|s| s == typed), "{typed} drawn");
-        }
-        click(&mut f, "Start");
-        let requests = f.take_requests();
-        let [Request::StartServer { cvars, .. }] = requests.as_slice() else {
-            panic!("Start asks for one server");
-        };
-        assert!(
-            cvars.contains(&("sv_hostname".into(), "my server".into())),
-            "{cvars:?}"
-        );
-        assert!(
-            cvars.contains(&("g_password".into(), "pw".into())),
-            "{cvars:?}"
-        );
     }
 
     /// The code zones' `mouse_over`, `mouse_click` and `music_mainmenu_mp`.

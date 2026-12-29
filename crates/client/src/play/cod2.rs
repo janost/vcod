@@ -42,6 +42,7 @@ use crate::play::cod2_recoil::Cod2Recoil;
 use crate::play::cod2_sound::{Cod2Sounds, LoopSounds, SoundCommand};
 use crate::play::cod2_weapons::LevelWeapons;
 use crate::play::input::Action;
+use crate::play::third_person;
 use std::collections::{HashMap, VecDeque};
 use vcod_cod2::net::{PlayerView, SnapshotView};
 use vcod_common::collision::{CollisionWorld, StaticModels};
@@ -1093,9 +1094,41 @@ impl Cod2Session {
         ps.map_or((0, 0), |ps| (ps.pm_flags, ps.eflags))
     }
 
-    /// The predicted eye and view angles (degrees, pitch down-positive); `None` while the body is
-    /// not predicted.
+    /// The view of a dead player, or of a follower of one, from outside. `cg.nextSnap`'s `pm_type`
+    /// turns it on (Mac 0x1d4a50); the newest snapshot, which the prediction runs on, may have him
+    /// alive again.
+    fn death_view(&self) -> Option<(Vec3, [f32; 3])> {
+        let next = self.view.frame(self.render_time()?)?.snap;
+        let f = self.frame()?;
+        if next.ps.pm_type.min(f.snap.ps.pm_type) < vcod_cod2::pmove::pm_type::DEAD {
+            return None;
+        }
+        let (ps, origin) = match &self.predicted {
+            Some((p, _)) => (p.drawn.clone(), Some(p.origin)),
+            None => (crate::play::cod2_predict::interpolated(&f), None),
+        };
+        // `CG_OffsetThirdPersonView`'s mask (Mac 0x1d3722).
+        const MASK: u32 = 0x811;
+        let (mins, maxs) = third_person::BOX;
+        let trace = |a, b| {
+            self.world
+                .as_ref()
+                .map_or(1.0, |(_, w)| w.move_trace(a, b, mins, maxs, MASK).fraction)
+        };
+        let eye = origin.unwrap_or(ps.origin) + Vec3::Z * ps.view_height_current;
+        let yaw = f.snap.ps.raw.stats[1] as f32;
+        let view = Vec3::from(ps.view_angles);
+        let (at, angles) =
+            third_person::camera(eye, view, Some(yaw), third_person::RANGE, 0.0, &trace);
+        Some((at, angles.to_array()))
+    }
+
+    /// The [`death_view`](Self::death_view), else the predicted eye and view angles (degrees, pitch
+    /// down-positive); `None` while the body is not predicted.
     pub fn view(&self) -> Option<(Vec3, [f32; 3])> {
+        if let Some(view) = self.death_view() {
+            return Some(view);
+        }
         let (p, _) = self.predicted.as_ref()?;
         let dips = (self.land_dips.0, self.step_dip);
         let mut eye = crate::play::cod2_predict::first_person_eye(
@@ -1471,7 +1504,7 @@ impl Cod2Session {
     /// One frame: read, step the clock, build and send the cmds, predict, place the camera.
     pub fn fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         if self.demo.is_some() {
-            return self.demo_fly(cam);
+            return self.demo_fly(cam, fs);
         }
         self.poll(Some(fs));
         self.advance_clock();

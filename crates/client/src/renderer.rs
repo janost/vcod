@@ -178,8 +178,9 @@ pub const SCENE_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 /// The world's target with `vc_hdr 1`: framebuffer units that pass 1.0,
 /// tonemapped back into `SCENE_FORMAT` before the HUD (crate::post).
 pub const HDR_FORMAT: wgpu::TextureFormat = wgpu::TextureFormat::Rgba16Float;
-/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model.
-const CAMERA_FLOATS: usize = 52;
+/// `Camera` in shader.wgsl: proj, time, eye/fog tail, view forward, model; then the point lights
+/// cod2_world.wgsl alone reads.
+const CAMERA_FLOATS: usize = 84;
 const CAMERA_BYTES: u64 = (CAMERA_FLOATS * 4) as u64;
 
 #[derive(Copy, Clone, PartialEq, Debug)]
@@ -800,8 +801,7 @@ impl Renderer {
 
         let camera_buf = device.create_buffer(&wgpu::BufferDescriptor {
             label: Some("camera uniform"),
-            // proj + time + eye/fog tail + view forward + model, matching
-            // Camera in shader.wgsl; the other modules read a prefix
+            // Camera in cod2_world.wgsl; the other modules read a prefix
             size: CAMERA_BYTES,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,

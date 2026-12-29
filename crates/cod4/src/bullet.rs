@@ -142,6 +142,7 @@ pub fn bullet_end(seed: i32, spread: f32, start: Vec3, axis: &[Vec3; 3], range: 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     #[test]
     fn a_seed_draws_the_same_point_inside_the_disc() {
@@ -175,13 +176,6 @@ mod tests {
         assert_eq!(hip_spread(&d, 60.0, 2, 2, 10), (6.5, 6.5));
         assert_eq!(hip_spread(&d, 60.0, 0, 1, 10), (2.0, 10.0));
         assert_eq!(hip_spread(&d, 60.0, 2, 0, 0), (2.0 * 0.65, 6.0 * 0.65));
-    }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     #[test]

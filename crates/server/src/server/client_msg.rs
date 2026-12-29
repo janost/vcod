@@ -813,7 +813,7 @@ mod tests {
         let mut nc = connected(&mut sv, addr(5), now);
         let huff = Huffman::new();
 
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_CLIENT_COMMAND, 2);
         w.write_long(2); // skips sequence 1, which we never sent
         w.write_string("say hi");
@@ -955,7 +955,7 @@ mod tests {
     /// One client command per sequence, all in one message.
     fn pipelined(sv: &mut Server, nc: &mut Netchan, cmds: &[&str], now: Instant) {
         let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         for (i, cmd) in cmds.iter().enumerate() {
             w.write_bits(CLC_CLIENT_COMMAND, 2);
             w.write_long(i as i32 + 1);
@@ -1119,9 +1119,8 @@ mod tests {
     /// (change bit 0). `accelerate` blends toward the wishdir, so only a burst
     /// shows which stored base the angles decode against.
     fn move_ops_omit_angles(checksum_feed: i32, message_ack: i32, st: i32, n: i32) -> Vec<u8> {
-        let huff = Huffman::new();
         let key = checksum_feed ^ message_ack ^ com_hash_key("", 32);
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(n as u8);
         for i in 0..n {
@@ -1145,8 +1144,7 @@ mod tests {
     /// clc_move whose count byte is past the usercmd cap: the header decodes,
     /// the move block cannot.
     fn garbled_move_ops() -> Vec<u8> {
-        let huff = Huffman::new();
-        let mut w = MsgWriter::new(&huff);
+        let mut w = MsgWriter::new();
         w.write_bits(CLC_MOVE, 2);
         w.write_byte(u8::MAX);
         w.write_bits(CLC_EOF, 2);

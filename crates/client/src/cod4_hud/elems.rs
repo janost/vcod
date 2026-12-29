@@ -481,7 +481,7 @@ mod tests {
                 let snap = s.client().snapshots.last().unwrap();
                 if hud.hardcore(s) {
                     before = now;
-                    let n = hud.weapon_info(l, s, snap, 0).len();
+                    let n = hud.weapon_info(l, s, snap, &hud.env(s, 0, &shell), 0).len();
                     assert!(now < 9300 || n > 0, "the weapon info is there to hide");
                 } else if after == 0 && now > 9200 {
                     after = now;

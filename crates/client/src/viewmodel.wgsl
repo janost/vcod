@@ -70,6 +70,8 @@ struct VsOut {
     @location(9) @interpolate(flat) rec: u32,
     // the eye distance, for the fog
     @location(10) fog: f32,
+    // CoD2: the vertex in the world
+    @location(11) world_pos: vec3<f32>,
 };
 
 // tcGen environment, as dynamic_model.wgsl's `env_uv`.
@@ -182,6 +184,7 @@ fn vs_main(
         out.t2 = fr.t2;
         out.b2 = fr.b2;
         let to_eye = (u.view_to_world * vec4<f32>(-view.xyz, 0.0)).xyz;
+        out.world_pos = u.view_to_world[3].xyz - to_eye;
         out.half_angle = normalize(normalize(to_eye) + u.lights.lights[1].diffuse.xyz);
         if (u.lights.ambient.w < -1.5) {
             // a CoD4 set (cod2_model.wgsl's `cod4_model`) reads the eye-to-surface vector
@@ -260,7 +263,7 @@ fn cod2_fragment(in: VsOut, tex: vec4<f32>) -> vec4<f32> {
         let no_spec = u.lights.ambient.w < -1.5 && u.misc.w != 0.0;
         let flags = select(stage.flags, stage.flags & ~F_COD2_SPEC, no_spec);
         // the eye: view space's origin in the world
-        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz);
+        lit = cod2_probe_sided(u.lights, tex, in.vcol, in.uv, fr, in.half_angle, flags, false, 1.0, u.view_to_world[3].xyz, in.world_pos);
     } else {
         var c = stage.tint.rgb;
         if ((stage.flags & F_LIT) != 0u) {

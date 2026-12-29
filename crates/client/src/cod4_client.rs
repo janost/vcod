@@ -1,16 +1,18 @@
 //! A CoD4 session on screen: clock, camera, entities, events, menus (`play::cod4` holds the
 //! session). An entity whose xmodel no zone holds draws nothing.
 
-use glam::{Mat4, Quat, Vec3};
+use glam::{Mat3, Mat4, Quat, Vec3};
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::time::Instant;
+use vcod_common::fguard::clamp;
 use vcod_common::game::Game;
 use vcod_common::game_dir::Home;
 use vcod_common::model::Model;
+use vcod_common::pmove::aim::angles_to_axis_msvc;
 use vcod_common::pmove::angle_normalize180;
 use vcod_common::turretpose::angles_quat;
 
-use crate::camera::FlyCamera;
+use crate::camera::{FlyCamera, PITCH_MAX, PITCH_MIN};
 use crate::cod2_viewmodel::ViewFrame;
 use crate::cod4_audio::{self, Cod4Sounds};
 use crate::cod4_fly::{LevelParts, WeaponModels};
@@ -18,7 +20,7 @@ use crate::cod4_fx::{self, Cod4Effects};
 use crate::cod4_hud::Cod4Hud;
 use crate::cod4_loading::{Loader, MapLoaded};
 use crate::cod4_vehicles::Cod4Vehicles;
-use crate::cod4_viewmodel::{Cod4View, tag_to_world};
+use crate::cod4_viewmodel::{Cod4View, ViewPs, tag_to_world};
 use crate::console;
 use crate::console::shell::{Effect, Shell};
 use crate::play::cod4::{
@@ -28,6 +30,7 @@ use crate::play::cod4::{
 use crate::play::cod4_players::{Cod4Players, Reach, WeaponTags};
 use crate::play::input::{Action, AngleSpeeds, MouseMove};
 use crate::play::quake::Quakes;
+use crate::play::seat::axis_to_angles;
 use crate::renderer::{DynamicModelInstance, ModelHandle, Renderer};
 use crate::session::ClientFrame;
 use vcod_cod4::anim::BodySource;
@@ -732,8 +735,6 @@ impl Cod4Client {
                 cam.yaw += y.to_radians();
             }
         }
-        // The mouse's next turn is from the view drawn.
-        self.cam_left = Some((cam.pitch, cam.yaw));
         scene.view.drawn_angles = Vec3::new(
             -cam.pitch.to_degrees(),
             cam.yaw.to_degrees(),
@@ -741,6 +742,8 @@ impl Cod4Client {
         );
         prof.next(Stage::Vm);
         self.view_weapon(cx, &scene, cam);
+        // The mouse's next turn is from the view drawn.
+        self.cam_left = Some((cam.pitch, cam.yaw));
         // A gunner's shots flash on the gun's own `tag_flash`, as the view
         // weapon's would (the flash step with `playerUsingTurret`).
         if let Some(gun) = self.own_gun()
@@ -1087,7 +1090,7 @@ impl Cod4Client {
     }
 
     /// A camera flown off the recorded view draws no view weapon and keeps the fly fov.
-    fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &FlyCamera) {
+    fn view_weapon(&mut self, cx: &mut ClientFrame, scene: &Scene, cam: &mut FlyCamera) {
         self.vm = None;
         self.view_tags = None;
         self.ads_dof = None;
@@ -1119,6 +1122,7 @@ impl Cod4Client {
             self.view_weapon.undrawn(out);
             return;
         }
+        let axes = self.turn_to_camera(&scene.view, out.camera, cam);
         // `CG_PlayClientSoundAliasByName`: the clip's mapped notetracks.
         for alias in &out.sounds {
             cx.audio.play_local(cx.fs, alias);
@@ -1127,7 +1131,7 @@ impl Cod4Client {
         // (cod4-client-view.md 4.6).
         let posed = out.frame.is_some() || out.tags.flash.is_some();
         if posed {
-            let basis = crate::camera::basis(cam.yaw, cam.pitch);
+            let basis = (axes.x_axis, -axes.y_axis, axes.z_axis);
             let world = |t: Option<(Vec3, Quat)>| t.map(|t| tag_to_world(t, cam.pos, basis));
             self.view_tags = Some((
                 scene.view.client_num,
@@ -1145,6 +1149,27 @@ impl Cod4Client {
             .and_then(|w| self.weapons.get(w)?.view.as_ref())
             .map(|d| d.numbers.ads_dof);
         self.vm = Some(frame);
+    }
+
+    /// 0x4509ad: the view model's `tag_camera` is the view (cod4-client-view.md 17.1). Returns its
+    /// forward, left and up.
+    fn turn_to_camera(&mut self, ps: &ViewPs, camera: Mat4, cam: &mut FlyCamera) -> Mat3 {
+        let [f, l, u] = angles_to_axis_msvc(ps.drawn_angles.to_array()).map(Vec3::from);
+        let view = Mat3::from_cols(f, l, u);
+        if camera == Mat4::IDENTITY {
+            return view;
+        }
+        cam.pos += view * camera.w_axis.truncate();
+        let axes = view * Mat3::from_mat4(camera);
+        let [pitch, yaw, roll] = axis_to_angles([axes.x_axis, axes.y_axis, axes.z_axis]);
+        cam.pitch = clamp(-pitch.to_radians(), PITCH_MIN, PITCH_MAX);
+        cam.yaw = yaw.to_radians();
+        self.view_roll = roll;
+        // The compass turns by the refdef's yaw (0x4283c2).
+        if let Some((_, y)) = &mut self.view {
+            *y = yaw;
+        }
+        axes
     }
 
     /// `CG_UpdateSceneDepthOfField` (cod4-client-view.md 12): the scripted `dof*` fields, else the
@@ -2254,13 +2279,15 @@ impl Cod4Client {
         }
     }
 
-    /// The waypoints in the world, put under `quads` (the 2D HUD).
+    /// The waypoints in the world, the crosshair and a sight's overlay, put under `quads` (the 2D
+    /// HUD).
     pub(crate) fn world_hud(
         &self,
         quads: &mut Vec<crate::hud::HudQuad>,
         view_proj: glam::Mat4,
         (yaw, pitch, roll): (f32, f32, f32),
         size: (f32, f32),
+        shell: &Shell,
     ) {
         if self.map_load.is_some() {
             return;
@@ -2277,6 +2304,21 @@ impl Cod4Client {
         if let (Some(ps), false) = (&self.view_ps, self.free) {
             let off = self.session.night_vision_off;
             q.extend(self.hud.night_vision_overlay(ps, size, off));
+        }
+        // The crosshair at the fov and aspect the world draws at
+        // (`draw_view`, `Renderer::view_aspect`), after the goggles and under the rest (0x42f6b5).
+        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
+            let aspect = self.drawn_fov.get().map_or_else(
+                || {
+                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
+                    crate::camera::cod4_aspect(setting, size.0, size.1)
+                },
+                |(_, a)| a,
+            );
+            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
+            let tan_x = (fov_x * 0.5).to_radians().tan();
+            let tan = [tan_x, tan_x / aspect];
+            q.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
         }
         // The offscreen-capable waypoints, 2D, under the rest of the HUD:
         // the eye's axes, and its fov read back off the projection.
@@ -2319,21 +2361,6 @@ impl Cod4Client {
         let mut out = self
             .hud
             .build(&self.session, size, self.render_time, self.view, shell);
-        // The crosshair at the fov and aspect the world draws at
-        // (`draw_view`, `Renderer::view_aspect`).
-        if let (Some(ps), Some(fov), false) = (&self.view_ps, self.fov, self.free) {
-            let aspect = self.drawn_fov.get().map_or_else(
-                || {
-                    let setting = shell.cvar("r_aspectRatio").unwrap_or_default();
-                    crate::camera::cod4_aspect(setting, size.0, size.1)
-                },
-                |(_, a)| a,
-            );
-            let fov_x = crate::camera::view_fov_x(fov, aspect, true);
-            let tan_x = (fov_x * 0.5).to_radians().tan();
-            let tan = [tan_x, tan_x / aspect];
-            out.extend(self.hud.crosshair(&self.session, ps, tan, size, shell));
-        }
         if let (Some(ps), Some((_, yaw)), false) = (&self.view_ps, self.view, self.free) {
             out.extend(
                 self.hud
@@ -3223,5 +3250,31 @@ mod new_map_tests {
         crate::frame_clock::tick(Instant::now(), None);
         assert_eq!(held, [first; 2], "frozen");
         assert!(on > first && first > 1.0, "playing: {on} after {first}");
+    }
+
+    #[test]
+    fn the_hands_tag_camera_moves_and_turns_the_drawn_view() {
+        let text =
+            std::fs::read_to_string(format!("{FIXTURES}/play-1.7-csb0-shooter.txt")).unwrap();
+        let s = Cod4Session::open_capture(&text).unwrap();
+        let mut c = Cod4Client::new(s, LevelParts::default());
+        c.view = Some((Vec3::ZERO, 90.0));
+        let ps = ViewPs {
+            drawn_angles: Vec3::new(20.0, 90.0, 0.0),
+            ..Default::default()
+        };
+        let mut cam = FlyCamera::new(Vec3::ZERO, 90.0);
+        cam.pitch = -20f32.to_radians();
+        // 10 degrees to the left and 2 units along the view.
+        let camera = Mat4::from_translation(Vec3::X * 2.0) * Mat4::from_rotation_z(0.1745);
+        let rest = crate::camera::basis(cam.yaw, cam.pitch);
+        let axes = c.turn_to_camera(&ps, camera, &mut cam);
+        assert!((cam.pos - rest.0 * 2.0).length() < 1e-4, "{}", cam.pos);
+        let want = rest.0 * 0.1745f32.cos() - rest.1 * 0.1745f32.sin();
+        let (forward, ..) = crate::camera::basis(cam.yaw, cam.pitch);
+        assert!((forward - want).length() < 1e-4, "{forward} for {want}");
+        assert!((axes.x_axis - want).length() < 1e-4);
+        assert_eq!(c.view.unwrap().1, cam.yaw.to_degrees(), "the compass");
+        assert!(c.view_roll.abs() > 1.0, "a turn off a lowered view rolls");
     }
 }
