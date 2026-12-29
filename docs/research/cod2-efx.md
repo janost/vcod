@@ -358,6 +358,21 @@ Rotation: each update adds `rotationDelta(t) * frame_ms * 0.01` degrees,
 so the channel is degrees per 100 ms. VERIFIED (0xa7970,
 `theFxHelper +0xc` times 0x3262f0).
 
+`Emitter::UpdateEmitFx` (Mac 0xa3f76) plays `emitfx` as CoD1's emitter does
+(efx-grammar.md R10: 12 ms steps, one Newton step, a new spacing for each
+play), with three differences. VERIFIED.
+
+- Each step goes along `GetTotalVelocity` (0xa3e5e) at the emitter's age plus
+  the time walked this frame: both velocity channels and `gravity * age`.
+- The effect plays where the 12 ms step that passed the spacing ended. Only
+  the cursor goes back to the spacing.
+- It plays on `MakeNormalVectors` of that velocity, not on the emitter's own
+  axis, but for a bolted one, which plays on its bone.
+
+VERIFIED (pictures, twelve `fx/impacts/large_dirt` on mp_carentan at 20 frames
+a second): the gravel rises as high and as dense in vcod. vcod:
+`fx::sim::emit_cod2`.
+
 ### 4.4 Atlas sequences
 
 `FX_SetMaterialAndSequenceParams` (0x5a4fc), for a material with more
