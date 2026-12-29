@@ -177,7 +177,7 @@ impl App {
         let (screen_w, screen_h) = r.screen_size();
 
         let no_clients = BTreeMap::new();
-        let no_entities = BTreeMap::new();
+        let no_entities = vcod_common::net::snapshot::EntityMap::new();
         let newest = net.snapshots().newest();
         let entity_origin = |num: i32| {
             let num = u32::try_from(num).ok()?;

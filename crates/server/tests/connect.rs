@@ -164,8 +164,9 @@ fn frames_delta_against_the_acked_base_and_fall_back_when_acks_stop() {
         seen_delta_after_recovery,
         "deltas never resumed once acks came back"
     );
-    assert!(
-        cl.snapshots().last_invalid().is_none(),
+    assert_eq!(
+        cl.snapshots().missing_base,
+        0,
         "client failed to resolve a delta base"
     );
 }
@@ -231,8 +232,9 @@ fn scripted_entities_move_cycle_out_and_return() {
         saw_return_after_gone,
         "the cycling entity never returned after cycling out"
     );
-    assert!(
-        cl.snapshots().last_invalid().is_none(),
+    assert_eq!(
+        cl.snapshots().missing_base,
+        0,
         "client failed to resolve a delta base"
     );
 }
@@ -283,8 +285,9 @@ fn a_renamed_client_deltas_against_its_roster_base() {
         Some("abcd"),
         "shrinking the name must clear name[4] and name[8], not leave a stale tail"
     );
-    assert!(
-        cl.snapshots().last_invalid().is_none(),
+    assert_eq!(
+        cl.snapshots().missing_base,
+        0,
         "client failed to resolve a delta base"
     );
 }
