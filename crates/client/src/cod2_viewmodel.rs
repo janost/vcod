@@ -257,14 +257,12 @@ impl AdsBlend {
 /// A predicted playerstate's own, else lerped between the two snapshots
 /// (`CG_InterpolatePlayerState`, Mac 0x1dd8b2, cod2-hud.md 18.1).
 pub fn pos_frac(frame: &Frame, predicted: bool) -> f32 {
-    let ps = &frame.snap.ps;
-    match frame.prev {
-        Some(p) if !predicted && p.ps.client_num == ps.client_num => {
-            let a = p.ps.raw.f32_at(ps!("fWeaponPosFrac"));
-            a + (ps.raw.f32_at(ps!("fWeaponPosFrac")) - a) * frame.frac
-        }
-        _ => ps.raw.f32_at(ps!("fWeaponPosFrac")),
+    let new = frame.snap.ps.raw.f32_at(ps!("fWeaponPosFrac"));
+    if predicted {
+        return new;
     }
+    let old = frame.older_ps().raw.f32_at(ps!("fWeaponPosFrac"));
+    old + (new - old) * frame.frac
 }
 
 /// `CG_WeaponRunXModelAnims`: `pm_flags` 0x40 without the off hand, except while a reload's
@@ -529,19 +527,13 @@ impl Cod2View {
     }
 }
 
-/// Degrees, lerped the short way between the two snapshots of the same client.
+/// Degrees, lerped the short way between the two playerstates.
 pub fn view_angles(frame: &Frame) -> [f32; 3] {
-    let b = frame.snap.ps.viewangles;
-    match frame.prev {
-        Some(p) if p.ps.client_num == frame.snap.ps.client_num => {
-            let a = p.ps.viewangles;
-            [0, 1, 2].map(|i| {
-                let d = (b[i] - a[i] + 180.0).rem_euclid(360.0) - 180.0;
-                a[i] + d * frame.frac
-            })
-        }
-        _ => b,
-    }
+    let (a, b) = (frame.older_ps().viewangles, frame.snap.ps.viewangles);
+    [0, 1, 2].map(|i| {
+        let d = (b[i] - a[i] + 180.0).rem_euclid(360.0) - 180.0;
+        a[i] + d * frame.frac
+    })
 }
 
 #[cfg(test)]

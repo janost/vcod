@@ -461,6 +461,8 @@ pub struct HudInput<'a> {
     pub stand: Stand,
     /// The shellshock's, on the refdef's axis alone.
     pub shock_kick: [f32; 2],
+    /// `cg.predictedPlayerState`'s `fWeaponPosFrac`.
+    pub sight: f32,
     pub weapons: &'a LevelWeapons,
     /// `cg_weaponSelect`, the weapon the keys asked for; 0 in a demo.
     pub selected: u8,
@@ -964,7 +966,7 @@ impl PlayerHud {
         }
         if let Some(weap) = weapons.get(weapons.in_view(ps)) {
             let ads = weap.sight.0.ads;
-            self.latch.step(ads, ps.raw.f32_at(ps!("fWeaponPosFrac")));
+            self.latch.step(ads, input.sight);
         }
     }
 
@@ -1036,11 +1038,11 @@ impl PlayerHud {
         &self,
         weap: &LevelWeapon,
         ps: &PlayerView,
-        kick: [f32; 2],
+        input: &HudInput,
         cx: &Ctx,
         out: &mut Vec<HudQuad>,
     ) {
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        let pos = input.sight;
         let Some(a) = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in) else {
             return;
         };
@@ -1054,7 +1056,7 @@ impl PlayerHud {
             weap.def.float("adsOverlayHeight"),
         );
         // `CG_CalcCrosshairPosition`: a scope's gun points down the view before the kick.
-        let gun = crate::play::shock::unkicked(kick).x_axis;
+        let gun = crate::play::shock::unkicked(input.shock_kick).x_axis;
         let fov = crate::play::cod2_view::view_fov(
             crate::camera::DEFAULT_FOV_DEG,
             ps.pm_type,
@@ -1171,7 +1173,7 @@ impl PlayerHud {
                 pitch,
                 ps.raw.i32_at(ps!("damageCount")),
                 axis,
-                frame.snap.server_time.raw(),
+                frame.older_ms().raw(),
                 now,
             );
             if (yaw, pitch) != (255, 255) {
@@ -1181,7 +1183,7 @@ impl PlayerHud {
                 self.rng = self.rng.wrapping_mul(1_103_515_245).wrapping_add(12345);
                 let r = (self.rng >> 16 & 0x7fff) as f32 / 32768.0;
                 self.damage[slot] = DamageIcon {
-                    start: frame.snap.server_time.raw(),
+                    start: frame.older_ms().raw(),
                     ms: DAMAGE_ICON_MS,
                     yaw: angle_normalize_360(yaw as f32 / 255.0 * 360.0 + (r - 0.5) * 20.0),
                 };
@@ -1201,6 +1203,7 @@ impl PlayerHud {
             view: (glam::Vec3::ZERO, [0.0; 3]),
             stand: Stand::default(),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             weapons,
             selected,
             selected_at: 0,
@@ -1895,12 +1898,12 @@ impl PlayerHud {
         let Some(weap) = input.weapons.get(input.weapons.in_view(ps)) else {
             return;
         };
-        self.scope_overlay(weap, ps, input.shock_kick, cx, out);
+        self.scope_overlay(weap, ps, input, cx, out);
         let state = ps.raw.i32_at(ps!("weaponstate"));
         if !input.draw_crosshair || matches!(state, 1 | 2 | 5 | 10 | 11) {
             return;
         }
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
+        let pos = input.sight;
         // `CG_DrawWeapReticle` hands back `1 - ` its overlay's alpha, which
         // `cg_crosshairAlpha` (1) scales.
         let overlay = weap.sight.0.overlay_alpha(pos, self.latch.zooming_in);
@@ -2012,10 +2015,9 @@ impl PlayerHud {
     /// Whether a scope's overlay shows (`CoD2MP_s.exe` 0x4c8780), which hides the damage and the
     /// grenade icons: `cg_hudDamageIconInScope` and `cg_hudGrenadeIconInScope` are 0.
     fn under_overlay(&self, ps: &PlayerView, input: &HudInput) -> bool {
-        let pos = ps.raw.f32_at(ps!("fWeaponPosFrac"));
         let weap = input.weapons.get(input.weapons.in_view(ps));
         let zooming_in = self.latch.zooming_in;
-        weap.is_some_and(|w| w.sight.0.overlay_alpha(pos, zooming_in).is_some())
+        weap.is_some_and(|w| w.sight.0.overlay_alpha(input.sight, zooming_in).is_some())
     }
 
     /// `CG_Draw2D`'s `hit_direction` quads: whole for half their time, then fading.
@@ -2328,6 +2330,7 @@ mod tests {
             view: (glam::Vec3::ZERO, [0.0; 3]),
             stand: Stand::default(),
             shock_kick: [0.0; 2],
+            sight: 0.0,
             weapons,
             selected: 0,
             selected_at: 0,
@@ -2502,6 +2505,7 @@ mod tests {
             snap.entities.push(EntityView::new(&e));
             let input = HudInput {
                 stand,
+                sight: ps.f32_at(ps!("fWeaponPosFrac")),
                 ..input(&weapons, None, &voice)
             };
             let (loc, fonts) = (
@@ -2559,11 +2563,13 @@ mod tests {
         let cs = configstrings(&[]);
         let voice = VoiceShown::default();
         let quads = |ps: &mut PlayerState2, sight: f32, on: bool, shock_kick| {
-            set_ps(ps, "fWeaponPosFrac", sight.to_bits());
+            // Up in the newer snapshot; the frame draws `sight`.
+            set_ps(ps, "fWeaponPosFrac", 1f32.to_bits());
             let snap = snap(ps, 1000, &[0]);
             let input = HudInput {
                 draw_crosshair: on,
                 shock_kick,
+                sight,
                 ..input(&weapons, None, &voice)
             };
             draw(1000, |cx, out| {
@@ -2870,7 +2876,7 @@ mod tests {
         );
     }
 
-    /// `CG_DamageFeedback`, timed from the snapshot.
+    /// `CG_DamageFeedback`, timed from `cg.snap`, the older of the two drawn between.
     #[test]
     fn a_new_damage_icon_takes_the_oldest_slot() {
         let cs = configstrings(&[]);
@@ -2891,10 +2897,15 @@ mod tests {
             d.start = start;
         }
         set_ps(&mut ps, "damageEvent", 1);
-        let s = snap(&ps, 1050, &[2]);
-        hud.track(&frame(&s, &cs), 1060, &input(&none, None, &voice));
+        let new = snap(&ps, 1050, &[2]);
+        let f = Frame {
+            prev: Some(&s),
+            ..frame(&new, &cs)
+        };
+        hud.track(&f, 1010, &input(&none, None, &voice));
         let starts: Vec<i32> = hud.damage.iter().map(|d| d.start).collect();
-        assert_eq!(starts, [500, 300, 800, 1050, 900, 700, 600, 400]);
+        assert_eq!(starts, [500, 300, 800, 1000, 900, 700, 600, 400]);
+        assert_eq!(hud.damage_kick().time, 1000, "the kick is under way");
         assert_eq!(hud.damage[3].ms, DAMAGE_ICON_MS);
     }
 
