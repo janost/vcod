@@ -721,7 +721,8 @@ Per family:
   triangles, on mp_toujane 3 cover 4,404 (VERIFIED, census of the two
   maps' surfaces and `materials/*`). vcod draws them through the
   stage path's `Multiply` variant (`fs_multiply`, `Material::vertex_multiply`)
-  in one pass, fading the factor to white with the fog in place of pass 2.
+  and pass 2 as a second stage (`MultiplyFog`, `fs_multiply_fog`). A moved
+  model draws the first alone.
 - Blend layer (`phong_blend*` sets, `lmap_a*` techniques): the material's
   own SrcAlpha/InvSrcAlpha passes the `nofog` statemap (alpha test GT0
   added), and `USE_ALPHA` makes the output alpha the diffuse alpha, colour
