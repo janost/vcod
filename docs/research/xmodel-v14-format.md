@@ -336,9 +336,9 @@ The gun hangs off the hands' `tag_weapon` whatever its own root is called. VERIF
 Retail draws the viewmodel with the world's own fov. A fixed viewmodel fov matches retail's gun size at the hip of a 4:3 window only and leaves the gun unzoomed down the sight.
 
 - `cg_fov` defaults to `"80"` (cvar table entry 0x300749e0 in `cgame_mp_x86.dll` 1.1, vmCvar at 0x30298c60, value at 0x30298c68).
-- The function at 0x30032e20 returns the view fov. Its constants are 90.0 (0x3006947c), 80.0 (0x30069574), 160.0 (0x30069480) and 55.0 (0x300695a4), and it reads the held weapon def's +0x2cc (`aimDownSight`), +0x218 (`adsZoomFov`), +0x21c (`adsZoomInFrac`) and +0x220 (`adsZoomOutFrac`) (field table entries 0x30075c48, 0x30075dc8, 0x30075dd4, 0x30075de0).
+- The function at 0x30032e20 (1.5 0x300344c0, UO 0x3003ffc0) returns the view fov. Its constants are 90.0 (0x3006947c), 80.0 (0x30069574), 160.0 (0x30069480) and 55.0 (0x300695a4), and it reads the held weapon def's +0x2cc (`aimDownSight`), +0x218 (`adsZoomFov`), +0x21c (`adsZoomInFrac`) and +0x220 (`adsZoomOutFrac`) (field table entries 0x30075c48, 0x30075dc8, 0x30075dd4, 0x30075de0).
 - INFERRED, off its branches:
-  - 90 when 0x30207160 is 5 (INFERRED: `pm_type` at intermission);
+  - 90 when 0x30207160, `pm_type`, is 5, the end of a match. VERIFIED (live: retail's pictures of a match's end, on each build, are vcod's at 90);
   - else `cg_fov` clamped to 80..160;
   - for a weapon with `aimDownSight`: `adsZoomFov` at a sight fraction (0x30207214) of exactly 1; between 0 and 1, `t = frac - (1 - X)` with `X` the in-frac when the flag at 0x30209458 is set and the out-frac otherwise, the fov moving `t / X` of the way to `adsZoomFov` once `t > 0`. So the zoom runs over the last `X` of the fraction: the carbine (`adsZoomInFrac 0.42`) starts zooming at 58% up;
   - last, 55 whenever `eFlags & 0xc000` (0x302071dc, the mounted-gun bits), overriding the rest.

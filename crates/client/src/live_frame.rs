@@ -1212,6 +1212,7 @@ impl LiveCx<'_> {
         let cg_fov = cg_fov(self.shell);
         view.clip_lead_ms = f64::from(dt) * 1000.0;
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
+        view.intermission = pm_type == net::flags::PM_INTERMISSION;
         let (mut vm_draw, fov) = view.frame(
             cg_fov,
             weapons,
