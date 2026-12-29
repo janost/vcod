@@ -56,7 +56,7 @@ mod demo;
 mod restart_tests;
 use demo::DemoPlay;
 mod probe;
-pub use connect::{ConnectOpts, Connecting, Join};
+pub use connect::{ConnectOpts, Connecting, Fetched, Join};
 pub use probe::{demo_probe, probe};
 
 /// Now for a session's waits, send pacing and timeouts: the wall's, or the clock a live test shares
@@ -182,17 +182,17 @@ pub struct Cod2Session {
     /// The iwds the server references and the install lacks, fetched before the map loads and the
     /// `cp` goes (`CL_InitDownloads`, cod2-protocol.md 17.5).
     downloads: Option<Downloads>,
-    budget: DownloadBudget,
+    /// What the join downloaded so far; a rejoin takes it over.
+    got: Fetched,
+    /// `wwwdl bbl8r` went out (`sv_wwwDlDisconnected`): the server dropped us, and the join starts
+    /// over once the fetch lands.
+    left: bool,
     /// Where and whether downloads go.
     opts: ConnectOpts,
     /// The newest gamestate's systeminfo `fs_game`.
     fs_game: Option<String>,
     /// The connect screen's copy of the download's progress.
     progress: Option<Arc<std::sync::Mutex<Option<Progress>>>>,
-    /// The files downloads landed.
-    fetched: Vec<PathBuf>,
-    /// Their checksums, which count as held from then on.
-    fetched_sums: Vec<i32>,
     /// `donedl` or `loadingnewmap`: the `cp` and the cmds wait for the
     /// gamestate that comes next.
     await_gamestate: bool,
@@ -345,7 +345,8 @@ impl Cod2Session {
             aimed_for: 0,
             cp_owed: false,
             downloads: None,
-            budget: DownloadBudget::default(),
+            got: Fetched::default(),
+            left: false,
             opts: ConnectOpts {
                 allow_download: false,
                 www_download: false,
@@ -353,8 +354,6 @@ impl Cod2Session {
             },
             fs_game: None,
             progress: None,
-            fetched: Vec::new(),
-            fetched_sums: Vec::new(),
             await_gamestate: false,
             dropped: None,
             stats: Stats::default(),
@@ -593,13 +592,14 @@ impl Cod2Session {
         if let Some(p) = &self.progress
             && let Ok(mut p) = p.lock()
         {
-            *p = self.downloads.as_ref().and_then(Downloads::progress);
+            *p = self.downloads.as_ref().and_then(|d| d.progress());
         }
         // `CL_Frame` (Mac 0x14b182): six frames in a row past `cl_timeout`
         // without a sequenced packet drop the connection.
         if self
             .silent_frames
             .timed_out(since(self.last_msg), self.timeout)
+            && !self.left
             && self.dropped.is_none()
         {
             self.dropped = Some(JoinError::TimedOut.to_string());
@@ -904,7 +904,7 @@ impl Cod2Session {
         };
         let held = held_checksums(&home, self.fs_game.as_deref());
         let missing = missing_iwds(&si, |sum| {
-            self.fetched_sums.contains(&sum) || held.contains(&sum)
+            self.got.sums.contains(&sum) || held.contains(&sum)
         });
         if missing.is_empty() {
             return;
@@ -920,7 +920,7 @@ impl Cod2Session {
         log::info!("cod2: Need iwds: {}", missing.join(" "));
         let server = self.server();
         let mut dls = Downloads::new(home.root(), &si, missing)
-            .with_budget(self.budget.clone())
+            .with_budget(self.got.budget.clone())
             .with_list(crate::download_list(&home, server))
             .with_www(self.opts.www_download)
             .with_server(server.map(|a| a.ip()));
@@ -928,7 +928,7 @@ impl Cod2Session {
         self.downloads = Some(dls);
         self.download_events(first);
         // Nothing could be asked for: no `donedl` is owed.
-        if self.downloads.as_ref().is_some_and(Downloads::is_done) {
+        if self.downloads.as_ref().is_some_and(|d| d.is_done()) {
             self.downloads = None;
         }
     }
@@ -948,18 +948,21 @@ impl Cod2Session {
                 DownloadEvent::Command(c) => {
                     // `donedl` ends the queue, `wwwdl fail` has the server
                     // fall back: either way a gamestate comes next.
-                    if c == "donedl" || c == "wwwdl fail" {
+                    if ["donedl", "wwwdl fail", "wwwdl chkfail"].contains(&c.as_str()) {
                         self.downloads = None;
                         self.await_gamestate = true;
                     }
                     self.client.add_reliable(&c);
+                    if c == "wwwdl bbl8r" {
+                        self.leave_for_download();
+                    }
                 }
                 DownloadEvent::Finished(path) => {
                     log::info!("cod2: downloaded {}", path.display());
                     if let Ok(s) = vcod_common::pak_checksum::pak_checksums(&path, 0) {
-                        self.fetched_sums.push(s.checksum);
+                        self.got.sums.push(s.checksum);
                     }
-                    self.fetched.push(path);
+                    self.got.paths.push(path);
                 }
                 DownloadEvent::Skipped(why) => log::warn!("cod2: {why}"),
                 // The refusal's `Com_Error` ends the connection with the
@@ -971,11 +974,37 @@ impl Cod2Session {
                 }
             }
         }
-        self.client.parser.download_due = (self.downloads.as_ref()).map_or(0, Downloads::block_due);
+        if self.left && self.downloads.as_ref().is_some_and(|d| d.is_done()) {
+            self.downloads = None;
+        }
+        self.client.parser.download_due = self.downloads.as_ref().map_or(0, |d| d.block_due());
     }
 
     pub fn download_progress(&self) -> Option<Progress> {
         self.downloads.as_ref()?.progress()
+    }
+
+    /// Retail's disconnected mode (`CL_ParseWWWDownload`, Mac 0x1d57c8): `bbl8r` goes out three
+    /// times, as a `disconnect` does, and nothing more is read or sent.
+    fn leave_for_download(&mut self) {
+        if let Some(mut sock) = self.sock.take() {
+            for _ in 0..3 {
+                for p in self.client.build_packets(&[]).into_iter().flatten() {
+                    sock.send(&p);
+                }
+            }
+            sock.drain();
+        }
+        self.left = true;
+    }
+
+    /// Once a disconnected fetch landed: what a new join takes over (`reconnect`).
+    pub fn take_rejoin(&mut self) -> Option<Fetched> {
+        let due = self.left && self.downloads.is_none() && self.dropped.is_none();
+        due.then(|| {
+            self.left = false;
+            std::mem::take(&mut self.got)
+        })
     }
 
     /// The systeminfo's `fs_game` of the newest gamestate.
@@ -985,7 +1014,7 @@ impl Cod2Session {
 
     /// The files downloads landed since the last call: the caller opens its search path again.
     pub fn take_fetched(&mut self) -> Vec<std::path::PathBuf> {
-        std::mem::take(&mut self.fetched)
+        std::mem::take(&mut self.got.paths)
     }
 
     /// The server time the client draws at: the client clock once [`Self::fly`] runs it, else one
@@ -1526,7 +1555,7 @@ impl Cod2Session {
         let view = [-cam.pitch.to_degrees(), cam.yaw.to_degrees()];
         let mut draw_cmd = None;
         if self.settled() && !self.cp_owed && self.view.snap.is_some() {
-            self.budget = DownloadBudget::default();
+            self.got.budget = DownloadBudget::default();
             let now = self.cmd_time();
             let last = self.sent.back().map_or(i32::MIN, |c| c.server_time);
             // Past what the pump sent while the map loaded.
@@ -2187,6 +2216,7 @@ pub(crate) mod tests {
                     &addr.to_string(),
                     opts,
                     Duration::from_secs(15),
+                    Fetched::default(),
                 ));
                 let t0 = clock_now();
                 let mut joined = None;
@@ -2274,7 +2304,8 @@ pub(crate) mod tests {
                 std::thread::sleep(Duration::from_millis(1));
             }
         };
-        let connecting = Cod2Session::connect_in_background(&addr, opts, CONNECT_SECS);
+        let connecting =
+            Cod2Session::connect_in_background(&addr, opts, CONNECT_SECS, Fetched::default());
         assert!(connecting.poll().is_none(), "the connect ran on the caller");
         let mut got = None;
         serve(&mut sv, &mut |_| {
@@ -2519,7 +2550,7 @@ pub(crate) mod tests {
         assert!(s.take_reopen(&fs, Some("vet")));
         let rt = home.path().join("mods/vet/rt.iwd");
         write_iwd(&rt, &[("maps/mp/mp_dltest.d3dbsp", b"IBSP")]);
-        s.fetched.push(rt);
+        s.got.paths.push(rt);
         assert!(s.take_reopen(&fs, Some("mods/vet")));
         assert!(!s.take_reopen(&fs, Some("mods/vet")));
 
@@ -2640,6 +2671,86 @@ pub(crate) mod tests {
             assert_eq!(read.as_deref(), Some(version.as_bytes()), "{case}");
             assert_eq!(loose, pure == "0", "{case}");
         }
+    }
+
+    /// `sv_wwwDlDisconnected` (`CL_ParseWWWDownload`, Mac 0x1d57c8): `bbl8r`, then a new join
+    /// once the file landed.
+    #[test]
+    fn cod2_live_a_disconnected_download_rejoins() {
+        use std::io::{Read, Write};
+        use vcod_server::cod2::{Cod2Config, Cod2Server};
+        let Some(stock) = vcod_common::testing::cod2_fs() else {
+            return;
+        };
+        let install = vcod_common::testing::home_of(&stock);
+        let base = tempfile::tempdir().unwrap();
+        crate::harness::link_dirs(install.install(), base.path(), &["main"]);
+        let game = base.path().join("mods/test");
+        write_iwd(&game.join("z_test.iwd"), &[("vcod/f.txt", b"1")]);
+        let body = std::fs::read(game.join("z_test.iwd")).unwrap();
+        let web = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", web.local_addr().unwrap());
+        std::thread::spawn(move || {
+            let (mut c, _) = web.accept().unwrap();
+            let _ = c.read(&mut [0u8; 1024]).unwrap();
+            let head = format!("HTTP/1.0 200 OK\r\nContent-Length: {}\r\n\r\n", body.len());
+            c.write_all(head.as_bytes()).unwrap();
+            c.write_all(&body).unwrap();
+        });
+        let fs = Pk3Fs::open_iwd(&base.path().join("main"), Some(&game)).unwrap();
+        let mut sv = Cod2Server::new(
+            Cod2Config {
+                map: "mp_toujane".into(),
+                gametype: "dm".into(),
+                hostname: "www".into(),
+                max_clients: 4,
+                gametype_script: None,
+            },
+            7,
+            Instant::now(),
+        );
+        sv.exec_default_cfg(&fs);
+        for (name, value) in [
+            ("fs_game", "mods/test"),
+            ("sv_wwwDownload", "1"),
+            ("sv_wwwDlDisconnected", "1"),
+            ("sv_wwwBaseURL", &url),
+        ] {
+            sv.set_cvar(name, value);
+        }
+        sv.set_cvar("fs_basepath", &base.path().to_string_lossy());
+        sv.load(Some(std::rc::Rc::new(fs))).unwrap();
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().to_path_buf();
+        let client = move |addr: std::net::SocketAddr| {
+            let opts = ConnectOpts {
+                name: "joiner".into(),
+                home: Some((&root).into()),
+                ..ConnectOpts::default()
+            };
+            let mut s =
+                Cod2Session::connect(&addr.to_string(), &opts, Duration::from_secs(60)).unwrap();
+            let got = (s.gamestates(), s.take_fetched());
+            s.disconnect();
+            got
+        };
+        let (gamestates, fetched) = crate::harness::run_held(&mut sv, client, |_, _, _| true);
+        assert_eq!(fetched, [home.path().join("mods/test/z_test.iwd")]);
+        assert_eq!(gamestates, 1, "a new join's own, none after a `donedl`");
+    }
+
+    /// The same mid-game: the front end joins the server again.
+    #[test]
+    fn a_disconnected_download_in_a_game_reconnects() {
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod2);
+        let mut s = session(None);
+        s.left = true;
+        let client = crate::cod2_client::Cod2Client::new(None);
+        app.session = crate::session::Session::Cod2(Box::new(client));
+        app.session.cod2_mut().unwrap().session = Some(Box::new(s));
+        app.connect_addr = Some("127.0.0.1:1".into());
+        app.cod2_level().unwrap();
+        assert!(app.session.busy(), "no new connect");
     }
 
     #[test]

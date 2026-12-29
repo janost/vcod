@@ -1,6 +1,6 @@
 //! pk3 downloads over the Q3/RTCW UDP download protocol (docs/protocol-1.1.md,
 //! svc_download). Pak bookkeeping, the file spool every game's client writes
-//! into, and the block step CoD2's and CoD4's share; CoD1's wire handling is
+//! into, and CoD2's and CoD4's block step and [`queue`]; CoD1's wire handling is
 //! on `NetClient`.
 
 use anyhow::{Context, bail};
@@ -10,6 +10,8 @@ use std::io::{Read, Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
+
+pub mod queue;
 
 use super::JoinError;
 use super::protocol::Cod1Wire;

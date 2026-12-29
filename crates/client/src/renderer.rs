@@ -562,9 +562,6 @@ pub struct Renderer {
     /// `r_dlightQuality`, read every frame: the dlight projection on each
     /// vertex's tangent frame, else on the model's axes (0x4ff690).
     pub(crate) dlight_quality: bool,
-    /// Kept past map load so later inline submodels resolve `textures/...`
-    /// names the same way the world did.
-    shaders: Arc<ShaderLib>,
     /// Parsed shader scripts; map materials are classified against it.
     shader_lib: MaterialLib,
     hud_quad_cap_warned: bool,
@@ -827,8 +824,6 @@ impl Renderer {
                 &[[0; 4]],
             ),
         };
-
-        let shaders = ShaderLib::load(fs);
 
         let shader = device.create_shader_module(wgpu::ShaderModuleDescriptor {
             label: Some("shader.wgsl"),
@@ -1184,7 +1179,6 @@ impl Renderer {
             #[cfg(test)]
             ent_census: Default::default(),
             gpu_groups,
-            shaders,
             shader_lib: lib,
         }
     }

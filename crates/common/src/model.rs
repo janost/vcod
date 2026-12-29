@@ -3,7 +3,7 @@
 //! [`crate::xmodel::V14`] (docs/research/xmodel-v14-format.md), CoD2's v20 registers through
 //! [`register_format`] (docs/research/cod2-xmodel-v20-format.md).
 
-use crate::asset_source::{Asset, AssetKind, AssetSource};
+use crate::asset_source::{Asset, AssetSource};
 use anyhow::{Result, anyhow, bail};
 use glam::{Quat, Vec3};
 use std::sync::RwLock;
@@ -267,8 +267,6 @@ fn read_descriptor(fs: &dyn AssetSource, name: &str) -> Result<Vec<u8>> {
 /// caches own a model's lifetime, and the source's cache would keep every prop of a level resident
 /// twice.
 impl Asset for Model {
-    const KIND: AssetKind = AssetKind::Model;
-
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self> {
         if let Some(m) = src.decoded_model(name) {
             return m;

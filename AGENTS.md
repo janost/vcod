@@ -37,8 +37,8 @@ Check a file's size before you read it whole: grep and jump in a source past
 - Only `vcod` uses wgpu, winit or kira (`deny.toml`). `cod2` and `cod4` depend
   on no vcod crate but `common`; `gsc` on none, its tests on `common`.
 - After a dependency change run `tools/feature_drift.sh`.
-- Assets load by kind and name through `vcod_common::asset_source`
-  (`load::<T>`). A reader that only reads takes `&dyn AssetSource`, not
+- Assets are found by type and name through `vcod_common::asset_source`
+  (`load::<T>` for a cached type, else `T::find`). A reader that only reads takes `&dyn AssetSource`, not
   `&Pk3Fs`. Which kinds cache and who owns each: `docs/dev/assets.md`.
 
 ## Before you change code

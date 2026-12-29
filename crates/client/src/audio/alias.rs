@@ -4,7 +4,7 @@
 use std::collections::HashMap;
 use vcod_common::fguard;
 
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource, Cached};
 use vcod_common::text::float_prefix;
 
 /// Blank `dist_min`; `FUN_00432ad0` @ `CoDMP.exe 0x432ad0` (research doc,
@@ -115,9 +115,9 @@ pub struct AliasRow {
     pub no_wet: bool,
 }
 
-impl Asset for AliasTable {
-    const KIND: AssetKind = AssetKind::SoundAliases;
+impl Cached for AliasTable {}
 
+impl Asset for AliasTable {
     fn find(src: &dyn AssetSource, _: &str) -> anyhow::Result<Self> {
         Ok(AliasTable::load(src))
     }

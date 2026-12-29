@@ -365,7 +365,7 @@ impl Renderer {
         let images = if scripted {
             &no_map
         } else {
-            self.shaders.image_map()
+            self.shader_lib.image_map()
         };
         resolve_fx_texture(
             &self.device,

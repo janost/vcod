@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow};
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::collision::{CollisionWorld, StaticModels};
 use vcod_common::mapworld::MapWorld;
 
@@ -64,8 +64,6 @@ impl MapFile {
 /// [`Asset::find`], uncached: the level keeps what it builds off the file, and the source's cache
 /// would keep the parse resident.
 impl Asset for MapFile {
-    const KIND: AssetKind = AssetKind::Cod2Map;
-
     fn find(src: &dyn AssetSource, name: &str) -> Result<Self> {
         let path = format!("maps/mp/{name}.d3dbsp");
         let data = src

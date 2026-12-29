@@ -8,7 +8,7 @@ use std::fmt;
 use vcod_common::fguard;
 
 use anyhow::anyhow;
-use vcod_common::asset_source::{Asset, AssetKind, AssetSource};
+use vcod_common::asset_source::{Asset, AssetSource};
 use vcod_common::text::{latin1, scan_floats};
 
 /// `FX_ParseEffect` keeps at most this many primitives (Mac 0x5d218).
@@ -1233,8 +1233,6 @@ pub fn parse(text: &[u8]) -> Result<Effect, ParseError> {
 /// carries the engine's reason for refusing it. Built through
 /// [`Asset::find`], uncached: the client's fx system keeps its own cache.
 impl Asset for Effect {
-    const KIND: AssetKind = AssetKind::Cod2Effect;
-
     fn find(src: &dyn AssetSource, name: &str) -> anyhow::Result<Self> {
         let key = effect_key(name).ok_or_else(|| anyhow!("'{name}' is not under fx/"))?;
         let bytes = src

@@ -21,6 +21,7 @@ fn stock_mp_shaders_draw_sky_images_and_dlights() {
         return;
     };
     let lib = ShaderLib::load(&fs);
+    let materials = lib.materials();
     let blob = lib.get("dlightshader").expect("gfx.shader's dlightshader");
     assert_eq!(
         blob.stages.first().and_then(|s| s.blend),
@@ -50,7 +51,10 @@ fn stock_mp_shaders_draw_sky_images_and_dlights() {
                     .replace('\\', "/")
             })
             .collect();
-        if !lib.sky_blocks().any(|s| mats.contains(s.name.as_str())) {
+        if !materials
+            .sky_blocks()
+            .any(|s| mats.contains(s.name.as_str()))
+        {
             skyless.push(map.clone());
         }
         for mat in &mats {
@@ -117,7 +121,8 @@ fn stock_mp_shaders_draw_sky_images_and_dlights() {
 fn parses_without_warnings(fs: &Pk3Fs) {
     let mut warns = WarnSet::new();
     let lib = ShaderLib::load_with(fs, &mut warns);
-    assert!(lib.len() > 500, "only {} blocks", lib.len());
+    let blocks = lib.materials().len();
+    assert!(blocks > 500, "only {blocks} blocks");
     let stypes = fs.names_with_suffix(".stype");
     assert!(!stypes.is_empty(), "no shader type templates");
     for path in stypes {
