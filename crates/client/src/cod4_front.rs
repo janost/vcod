@@ -977,11 +977,8 @@ pub(crate) mod tests {
                 let gs = s.gamestate().unwrap();
                 let names = crate::play::cod4::weapon_list(gs).to_vec();
                 let ps = &s.client().snapshots.last().unwrap().ps;
-                let held: Vec<String> = (0..names.len())
-                    .filter(|&w| {
-                        ps.get(&format!("weapons[{}]", w / 32)).unwrap_or(0) & (1 << (w % 32)) != 0
-                    })
-                    .map(|w| names[w].clone())
+                let held: Vec<String> = crate::play::cod4_input::held_weapons(ps)
+                    .map(|w| names[usize::from(w) - 1].clone())
                     .collect();
                 (spawned, ps.word(vcod_cod4::ps_word!("perks")), held)
             })

@@ -5,6 +5,7 @@ use super::env::HudEnv;
 use super::weapon_info::{OwnerDraw, layout_item};
 use super::*;
 use vcod_cod4::menuexp;
+use vcod_cod4::ps_word;
 
 /// The menu and its owner draw.
 pub(super) const CURSOR_HINTS_MENU: &str = "cursorhints";
@@ -158,13 +159,13 @@ pub(crate) fn lay_out_hint(
 impl Cod4Hud {
     pub(super) fn step_cursor_hint(&mut self, s: &Cod4Session, now: i32) {
         if let Some(snap) = s.client().snapshots.last() {
-            let u = |n: &str| snap.ps.get(n).unwrap_or(0);
+            let u = |w: usize| snap.ps.word(w);
             // None in third person, so a dead player's fades out.
-            if u("pm_type") >= PM_DEAD {
+            if u(ps_word!("pm_type")) >= PM_DEAD {
                 return;
             }
-            self.hint
-                .step(u("cursorHint"), u("cursorHintString") as i32, now);
+            let string = u(ps_word!("cursorHintString")) as i32;
+            self.hint.step(u(ps_word!("cursorHint")), string, now);
         }
     }
 
@@ -252,11 +253,9 @@ impl Cod4Hud {
                 (Some(prompt("PLATFORM_PICKUPNEWWEAPON", "+activate")), name)
             }
         } else {
-            let words = vcod_cod4::ps_word!(4 "weapons");
-            let holds =
-                |n: usize| words.get(n / 32).map_or(0, |&w| ps.word(w)) & 1 << (n % 32) != 0;
-            let primaries_held = (1..=list.len())
-                .filter(|&n| holds(n) && def_of(n).is_some_and(|d| d.def.inventory_type == 0))
+            let primaries_held = crate::play::cod4_input::held_weapons(ps)
+                .filter_map(|w| def_of(usize::from(w)))
+                .filter(|d| d.def.inventory_type == 0)
                 .count();
             let text = if primaries_held >= 2 {
                 "PLATFORM_SWAPWEAPONS"
