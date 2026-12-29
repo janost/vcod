@@ -559,6 +559,13 @@ pub fn pk3_with(entries: &[(&str, &[u8])]) -> Vec<u8> {
     w.finish().unwrap().into_inner()
 }
 
+/// FNV-1a over `words`, each xored in whole: the digest a pin keeps of an output's bits.
+pub fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
+    words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
+        (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
+    })
+}
+
 /// [`pk3_with`] written to `dir/file`.
 pub fn make_pk3(dir: &Path, file: &str, entries: &[(&str, impl AsRef<[u8]>)]) {
     let entries: Vec<(&str, &[u8])> = entries.iter().map(|(n, b)| (*n, b.as_ref())).collect();

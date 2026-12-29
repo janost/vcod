@@ -1096,6 +1096,7 @@ fn build(c: &world::ClipMap, a: &Assets, refs: &[&Assets]) -> Result<ClipMap> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     /// The `radius_damage` take's `pass` rows (cod4-collision.md 3.4.1.6): `bulletTracePassed` by a
     /// model-less script model on retail mp_crash.
@@ -1155,12 +1156,6 @@ mod tests {
             let met = sight_meets_capsule(o + s, o + e, o, mins, maxs);
             assert_eq!(!met, passed, "{name}");
         }
-    }
-
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     /// A triangle (0,0,0) (64,0,0) (0,64,0) facing +z: its plane, and the

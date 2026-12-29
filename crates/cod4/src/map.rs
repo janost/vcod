@@ -1415,6 +1415,7 @@ pub fn check_clip(c: &ClipMap) -> Result<Collision> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::testing::fnv;
 
     #[test]
     fn unpacks_unit_vectors() {
@@ -1428,13 +1429,6 @@ mod tests {
     fn hashes_sampler_names() {
         assert_eq!(sampler_hash("colorMap"), 0xA0AB_1041);
         assert_eq!(sampler_name(0x59D3_0D0F), Some("normalMap"));
-    }
-
-    /// FNV-1a over a stream of words: the pins below hash every output's bits.
-    fn fnv(words: impl IntoIterator<Item = u32>) -> u64 {
-        words.into_iter().fold(0xcbf2_9ce4_8422_2325, |h, w| {
-            (h ^ u64::from(w)).wrapping_mul(0x100_0000_01b3)
-        })
     }
 
     #[test]
