@@ -140,8 +140,8 @@ pub fn primitive(
         return Converted::Gap("unknown type");
     };
     let kind = match t {
-        ElemType::BillboardSprite => Kind::Particle,
-        ElemType::OrientedSprite => Kind::OrientedParticle,
+        // Retail lays an oriented sprite in its own plane; here it faces the camera.
+        ElemType::BillboardSprite | ElemType::OrientedSprite => Kind::Particle,
         ElemType::Tail => Kind::Tail,
         ElemType::Cloud => Kind::Cloud,
         ElemType::Model => Kind::Emitter,

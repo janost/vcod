@@ -232,6 +232,8 @@ pub struct Emitter {
     pub radius: R1,
     pub height: R1,
     pub origin: R3, // offset from the trigger point
+    /// `Line` only: its other end, offset from the trigger point.
+    pub origin2: R3,
     pub velocity: R3,
     pub accel: R3,
     pub gravity: R1,        // units/sec^2, on z
@@ -345,6 +347,7 @@ impl Default for Emitter {
             radius: R1 { a: 1.0, b: 1.0 },
             height: R1 { a: 1.0, b: 1.0 },
             origin: zero3,
+            origin2: zero3,
             velocity: zero3,
             accel: zero3,
             gravity: zero1,
@@ -768,6 +771,7 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "rotationdelta" => em.rotation_delta = r1_from_tokens(vals, line)?,
         "cullrange" => em.cullrange = scalar_from_tokens(vals, line)?,
         "origin" => em.origin = r3_from_tokens(vals, line)?,
+        "origin2" => em.origin2 = r3_from_tokens(vals, line)?,
         "angle" | "angles" => em.angle = r3_from_tokens(vals, line)?,
         "angledelta" => em.angle_delta = r3_from_tokens(vals, line)?,
         "bounce" => em.bounce = Some(r1_from_tokens(vals, line)?),
@@ -781,8 +785,8 @@ fn dispatch_keyval(em: &mut Emitter, key: &str, vals: &[&str], line: usize) -> R
         "nonuniformscale" => {
             em.non_uniform_scale = atoi_msvc(vals.first().copied().unwrap_or("")) != 0
         }
-        // Census keys without a field, kept out of unknown_keys.
-        "origin2" | "wind" => {}
+        // A census key without a field, kept out of unknown_keys.
+        "wind" => {}
         // A list key also takes one value on its own line, spaces and all.
         _ => {
             let value = (!vals.is_empty()).then(|| vals.join(" "));

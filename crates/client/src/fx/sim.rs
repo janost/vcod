@@ -174,17 +174,17 @@ enum Behavior {
     NoOp,
 }
 
-/// `OrientedParticle` and `Cylinder` draw as camera-facing sprites. `Line`'s
-/// `origin2` is not parsed, so it stretches along velocity like `Tail`.
+/// `Cylinder` draws as a camera-facing sprite. [`Lay`] turns a `Line` and an
+/// `OrientedParticle`.
 fn classify(kind: &Kind) -> Behavior {
     match kind {
         // CoD2's `Cloud` lives as a sprite does and draws through
         // `FxSystem::clouds` (docs/research/cod2-efx.md 5).
-        Kind::Particle | Kind::OrientedParticle | Kind::Cylinder | Kind::Cloud => {
+        Kind::Particle | Kind::Line | Kind::OrientedParticle | Kind::Cylinder | Kind::Cloud => {
             Behavior::Billboard
         }
         Kind::Decal => Behavior::Decal,
-        Kind::Tail | Kind::Line => Behavior::Stretch,
+        Kind::Tail => Behavior::Stretch,
         Kind::Light => Behavior::Light,
         Kind::Emitter => Behavior::Emitter,
         Kind::FxRunner => Behavior::Runner,
@@ -192,9 +192,32 @@ fn classify(kind: &Kind) -> Behavior {
     }
 }
 
+/// What a quad lies along, bolt-local while the particle's `bolt` is set
+/// (grammar doc R5).
+#[derive(Clone, Copy)]
+enum Lay {
+    /// The view's axes, or the travel under a `length`.
+    View,
+    /// A `Line`: from the origin to this point.
+    To(Vec3),
+    /// An `OrientedParticle`: flat across this normal.
+    Across(Vec3),
+}
+
+impl Lay {
+    fn map(self, point: impl Fn(Vec3) -> Vec3, dir: impl Fn(Vec3) -> Vec3) -> Lay {
+        match self {
+            Lay::View => Lay::View,
+            Lay::To(p) => Lay::To(point(p)),
+            Lay::Across(n) => Lay::Across(dir(n)),
+        }
+    }
+}
+
 struct Particle {
     spawn: f64, // absolute seconds, after delay
-    life: f32,  // seconds
+    lay: Lay,
+    life: f32, // seconds
     /// Bolt-local while `bolt` is set, like `vel` and `accel`.
     pos: Vec3,
     vel: Vec3,
@@ -638,6 +661,17 @@ fn spawn_pos(at: SpawnAt) -> Vec3 {
     }
 }
 
+/// The axes `axisFromSphere` gives an element spread along `radial`: a cylinder's stand on the
+/// world's z (CoDMP.exe 0x494050, CoD2's Mac `FX_CalcOriginAndAxis`).
+fn spread_axes(spawn_flags: u32, radial: Vec3) -> (Vec3, Vec3, Vec3) {
+    if spawn_flags & spawn::ORG_ON_SPHERE != 0 {
+        return tangent_basis(radial);
+    }
+    let up = if radial.z == 1.0 { Vec3::Y } else { Vec3::Z };
+    let right = up.cross(radial).normalize_or_zero();
+    (radial, right, radial.cross(right))
+}
+
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
 /// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
 fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
@@ -962,14 +996,22 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         // axisFromSphere: velocity points radially out from the spawn center,
         // magnitude kept. Without orgOnSphere/orgOnCylinder, base == center.
+        let mut axes = frame.unwrap_or(UP_AXIS);
         if em.spawn_flags & spawn::AXIS_FROM_SPHERE != 0
-            && em.spawn_flags & (spawn::ORG_ON_SPHERE | spawn::ORG_ON_CYLINDER) != 0
+            && let Some(radial) = (base - center).try_normalize()
         {
-            let radial = (base - center).normalize_or_zero();
-            if radial != Vec3::ZERO {
-                vel = radial * vel.length();
-            }
+            vel = radial * vel.length();
+            axes = spread_axes(em.spawn_flags, radial);
         }
+        let mut lay = match em.kind {
+            // Off the play's point, not off `origin` (CoDMP.exe 0x494050).
+            Kind::Line => {
+                let end = sample_r3(rng, em.origin2);
+                Lay::To(spawn_pos(at) + end.x * axes.0 + end.y * axes.1 + end.z * axes.2)
+            }
+            Kind::OrientedParticle => Lay::Across(axes.0),
+            _ => Lay::View,
+        };
 
         let mut pos = base;
 
@@ -1129,6 +1171,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             }
             pos = frame.unrotate(pos - frame.origin);
+            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
             accel = frame.unrotate(accel - Vec3::Z * gravity);
             if let Some(e) = &mut emit {
@@ -1144,6 +1187,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
                 l.carry(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             }
             pos = frame.unrotate(pos - frame.origin);
+            lay = lay.map(|p| frame.unrotate(p - frame.origin), |d| frame.unrotate(d));
             vel = frame.unrotate(vel);
             accel = frame.unrotate(accel);
             if let Some(e) = &mut emit {
@@ -1154,6 +1198,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
 
         let p = Particle {
             spawn,
+            lay,
             life,
             pos,
             vel,
@@ -1288,6 +1333,7 @@ fn step_pool(pool: &mut VecDeque<Particle>, cx: &StepCx, rng: &mut Rng, chains: 
                 return false;
             };
             p.pos = f.origin + f.rotate(p.pos);
+            p.lay = p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d));
             p.vel = f.rotate(p.vel);
             p.accel = f.rotate(p.accel) + Vec3::Z * gravity;
             if let Some(l) = &mut p.cod2 {
@@ -1746,11 +1792,19 @@ fn push_quads<'a>(
         // The image's top row is a sprite's upper edge and a tail's head (0x50fe20,
         // 0x511010; CoD2's Mac 0xfe330, 0xfee96), on CoD4 the other end (iw3mp.exe 0x496ef0).
         let rows = if p.rows_up { 1.0 } else { -1.0 };
-        if let Some(len) = shape.len {
-            // Anchored at the head, trailing `length` back along travel,
-            // `2 * size` wide (grammar doc R5).
+        let lay = match p.bolt.and_then(|id| bolts.get(&id)) {
+            Some(f) => p.lay.map(|v| f.origin + f.rotate(v), |d| f.rotate(d)),
+            None => p.lay,
+        };
+        // Anchored at the head, trailing `length` back along travel,
+        // `2 * size` wide (grammar doc R5).
+        let tail = match (lay, shape.len) {
+            (Lay::To(end), _) => Some(end),
+            (_, Some(len)) => Some(pos - vel.normalize_or_zero() * len),
+            _ => None,
+        };
+        if let Some(tail) = tail {
             let head = pos;
-            let tail = head - vel.normalize_or_zero() * len;
             let mid = (head + tail) * 0.5;
             let axis = (head - tail) * 0.5;
             let view_dir = (cam_pos - mid).normalize_or_zero();
@@ -1758,9 +1812,16 @@ fn push_quads<'a>(
             push(make_quad(mid, side, axis * rows, rgb, alpha, shader));
         } else {
             // `size` across the view, `size2` up it, both turned by the
-            // rotation (0x5101d0).
+            // rotation (0x5101d0, 0x5103c0).
             let height = shape.height;
-            let (rx, ry) = rotate2(cam_right, cam_up, rad);
+            let (right, up) = match lay {
+                Lay::Across(normal) => {
+                    let (_, left, up) = tangent_basis(normal);
+                    (-left, up)
+                }
+                _ => (cam_right, cam_up),
+            };
+            let (rx, ry) = rotate2(right, up, rad);
             push(make_quad(
                 pos,
                 rx * half,
@@ -1786,6 +1847,7 @@ fn moving_tracer_life(muzzle: Vec3, impact: Vec3, len: f32) -> f32 {
 fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width: f32) -> Particle {
     Particle {
         spawn,
+        lay: Lay::View,
         life,
         pos: head,
         vel,
@@ -3321,6 +3383,22 @@ mod tests {
         // Head sits exactly on the particle (y = 0), tail 8 units behind it.
         assert!(max.abs() < 1e-4, "{ys:?}");
         assert!((min + 8.0).abs() < 1e-4, "{ys:?}");
+        // A `Line` ends at `origin2`, on the play's axes (forward up, right +x).
+        let mut e = still_particle();
+        e.kind = Kind::Line;
+        e.origin2 = R3 {
+            a: [30.0, 4.0, 0.0],
+            b: [30.0, 4.0, 0.0],
+        };
+        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
+        let [a, b, c, d] = q.verts.map(Vec3::from);
+        let ends = [(a + b) / 2.0, (c + d) / 2.0];
+        assert!(ends[0].abs_diff_eq(Vec3::ZERO, 1e-4), "{ends:?}");
+        assert!(
+            ends[1].abs_diff_eq(Vec3::new(4.0, 0.0, 30.0), 1e-4),
+            "{ends:?}"
+        );
     }
 
     /// `fx/muzzleflashes/heavy.efx`; retail evaluates `length` for tails only
@@ -4761,6 +4839,15 @@ mod tests {
                 "the first column is on the left"
             );
         }
+        // An `OrientedParticle` lies across its axis whatever the view, its image read from
+        // the side the axis points to (0x5103c0).
+        let mut e = still_particle();
+        e.kind = Kind::OrientedParticle;
+        let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
+        let q = &s.build_quads(Vec3::new(0.0, -100.0, 0.0), Vec3::X, Vec3::Z, 0.0)[0];
+        let [a, b, ..] = q.verts.map(Vec3::from);
+        assert!(q.verts.iter().all(|v| v[2].abs() < 1e-4), "{:?}", q.verts);
+        assert!((b - a).cross(up_the_image(q)).z > 0.0);
     }
 
     /// `intensity` times 0.05, `life` ms, `radius`.

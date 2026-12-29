@@ -401,7 +401,13 @@ with `w = ent[0x7c]` (the current `size`). So:
 
 A sprite's corners: VERIFIED (the decompilation), 0x50fe20 puts st (0, 0) at `origin + left + up`, (1, 0) at `-left + up`, (1, 1) at `-left - up` and (0, 1) at `left - up`, so the image stands upright on the view's axes, then turned by `rotation`. CoD2 is the same: VERIFIED (the decompilation, Mac), `RB_AddQuadStamp` 0xfe330 and `RB_AddLine` 0xfee96. CoD4's `FX_GenSpriteVerts` (iw3mp.exe 0x496ef0) gives the lower v to the corner down the up axis and to a tail's far end, so its images stand on their heads (VERIFIED (the instructions), 0x497318..0x497520 with the axes 0x497b80 hands it).
 
-vcod: `fx::sim::push_quads`, `Emitter::rows_up` for CoD4.
+A `Line` spans its two ends through the same pair: VERIFIED (the decompilation), the spawner (0x494050, type 2) puts `origin` into the instance's origin and `origin2` into its other end (+0x13c), and 0x511250 draws it, so the image's top row lies at `origin`. `origin2` is measured from the play's point on the element's axes, not from `origin`; it takes no `velocity`. Under `axisFromSphere` those axes are the spread's: `MakeNormalVectors` of the direction on a sphere, on a cylinder the direction `d`, `z x d` and `d x (z x d)`, so the third stays near the world's z. No stock 1.1, UO or CoD2 file sets `org2fromTrace`, `org2isOffset` or `cheapOrg2Calc`.
+
+An `OrientedParticle` lies flat across the element's axis[0], the play's direction or, under `axisFromSphere`, the spread's: VERIFIED (the instructions), the spawner hands it to 0x4a08d0 (0x496d6f), and 0x5103c0 builds left and up from it with 0x42e1b0 (R11), scales them by `size` and `size2`, turns them by `rotation` and stamps the sprite's corners.
+
+CoD2 does both alike: VERIFIED (the decompilation, Mac), `FX_AddLine` 0x5ae00, `FX_AddOrientedParticle` 0x5b6fc, `RB_TessEntity` 0xff3cc cases 8 and 7.
+
+vcod: `fx::sim::push_quads` and `Lay`, `Emitter::rows_up` for CoD4.
 
 ## R6. Spawn distribution: `cheapOrgCalc`, `orgOnSphere`/`orgOnCylinder`
 
@@ -590,8 +596,10 @@ The cgame plays a script effect through one of three syscalls, dispatched at 0x4
 
 ## What vcod implements from this, and what it doesn't
 
-Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` only on `Tail`/`Line`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
+Implemented in `crates/client/src/fx/sim.rs`: R3 (`length` only on `Tail`), R4's half-extent, `size2` under `nonUniformScale` and the vertex colour's `useAlpha` split, R5 (tail anchoring and full length, `Line`, `OrientedParticle`), R6's spawn flags, R7's defaults, R8 (`FxSystem::spawn_tracer`, fed by `Resolved::Tracer` from 173 to 176), R9 (physics, `bounce`, `impactfx`, `Emitter` debris models), R10 (chaining, `relative`, `useBBox`) and R11 (the play axes).
 
 Not implemented:
 
 - `electricity`.
+- `Cylinder` as a ring; it draws as a camera-facing sprite.
+- `org2fromTrace`, `org2isOffset` and `cheapOrg2Calc`.

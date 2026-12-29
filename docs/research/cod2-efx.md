@@ -873,7 +873,7 @@ vcod's own approximations:
 
 - A bounced physics particle leaves the integral and falls under twice its
   gravity.
-- `wind`, `org2*`, `frustumCull` and the far-plane flags are not read.
+- `wind`, the `org2*` flags, `frustumCull` and the far-plane flags are not read.
 - `useRandomLength` draws a weight though retail draws none.
 - `CameraShake` is a debug log, as retail's empty `FxHelper::CameraShake`
   leaves it.
