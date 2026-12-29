@@ -2,6 +2,7 @@
 //! sends it. Both run inside the VM: the walk right after the killed callback
 //! returns, so its `b` lands where retail's does in the reliable stream.
 
+use crate::follow::SessionState;
 use crate::game::host::GameHost;
 use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, Host, Value};
@@ -220,7 +221,7 @@ impl GameHost {
                 continue;
             };
             if r.following == Some(victim)
-                && self.client_field(cx, slot, "sessionstate").as_deref() == Some("spectator")
+                && self.client_state(cx, slot) == Some(SessionState::Spectator)
             {
                 let text = self.scoreboard(cx);
                 self.command_to(slot, text);

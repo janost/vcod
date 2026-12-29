@@ -6,6 +6,7 @@ use vcod_common::x87::angle_vectors;
 
 use super::cod2::Cod2Level;
 use super::identify::{RANGE, Target, pick, raise};
+use crate::follow::SessionState;
 
 impl Cod2Level {
     /// The pass after the end frames (0x811c382): each connected client not following. Script
@@ -41,7 +42,8 @@ impl Cod2Level {
                 self.rt.host.cod2_mut().clients[slot].identify = None;
                 continue;
             }
-            let playing = self.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
+            let playing =
+                self.rt.client_session(slot).map(|s| s.state) == Some(SessionState::Playing);
             let team = self.rt.client_team(slot).wire();
             let eye = Self::player_view_origin(&p.ps, &self.rules.bob, now)
                 + raise(playing, p.ps.view_height_current);

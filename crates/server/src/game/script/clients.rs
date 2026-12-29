@@ -426,22 +426,25 @@ impl ScriptRuntime {
 
     /// The body model as `clientState.modelindex` (clientstate-wire-format.md), 0 without one.
     pub fn client_model_index(&mut self, slot: usize) -> i32 {
-        let Some(name) = self.client_field(slot, "model") else {
+        let Some(ent) = self.client_entity(slot) else {
             return 0;
         };
-        // Before any `setModel` retail sends 0; "" must not match the first unused model slot.
-        if name.is_empty() {
-            return 0;
-        }
         let (first, last) = self
             .host
             .allocators
             .layout()
             .bounds(crate::configstrings::CsRange::Model);
-        self.host.configstrings[first..=last]
-            .iter()
-            .position(|cs| *cs == name)
-            .map_or(0, |i| (i + 1) as i32)
+        self.with_host(|h, cx| {
+            let field = cx.intern_folded("model");
+            // Before any `setModel` retail sends 0; "" must not match the first unused model slot.
+            let name = match vcod_gsc::Host::get_field(h, cx, ent, field) {
+                Value::String(a) if !cx.resolve(a).is_empty() => cx.resolve(a),
+                _ => return 0,
+            };
+            (h.configstrings[first..=last].iter())
+                .position(|cs| cs == name)
+                .map_or(0, |i| (i + 1) as i32)
+        })
     }
 
     /// `clientState.team` off `.sessionteam` (clientstate-wire-format.md). A slot with no client
@@ -454,32 +457,20 @@ impl ScriptRuntime {
     }
 
     /// What the follow pass reads off a client's script fields, `None` for a
-    /// slot with no client entity. A `sessionstate` outside the four legal
-    /// strings reads as playing, the arm `ClientEndFrame` falls through to.
+    /// slot with no client entity.
     pub fn client_session(&mut self, slot: usize) -> Option<crate::follow::Session> {
-        use crate::follow::{Session, SessionState};
-        let state = match self.client_field(slot, "sessionstate")?.as_str() {
-            "spectator" => SessionState::Spectator,
-            "dead" => SessionState::Dead,
-            "intermission" => SessionState::Intermission,
-            _ => SessionState::Playing,
+        let host = &self.host;
+        let state = self.vm.with_cx(|cx| host.client_state(cx, slot))?;
+        let i = crate::game::fields::client_index("spectatorclient");
+        let spectator_client = match host.client_fields(slot)?[i] {
+            Value::Int(n) => n,
+            _ => -1,
         };
-        let spectator_client = self
-            .client_field(slot, "spectatorclient")
-            .and_then(|v| v.parse().ok())
-            .unwrap_or(-1);
-        let archive_ms = self.client_archive_ms(slot);
-        let no_spectate = self
-            .host
-            .clients
-            .get(slot)
-            .map(|c| c.no_spectate)
-            .unwrap_or(0);
-        Some(Session {
+        Some(crate::follow::Session {
             state,
             spectator_client,
-            archive_ms,
-            no_spectate,
+            archive_ms: self.client_archive_ms(slot),
+            no_spectate: self.host.clients.get(slot).map_or(0, |c| c.no_spectate),
         })
     }
 

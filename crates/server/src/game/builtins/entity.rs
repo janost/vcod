@@ -4,6 +4,7 @@
 //! `builtins::set::implementations`.
 
 use crate::configstrings::CsRange;
+use crate::follow::SessionState;
 use crate::game::entity::{FIRST_HUD_ELEM, ThinkFn};
 use crate::game::host::{GameHost, LinkOp, SimOp, SpawnMode, SpawnRequest};
 use crate::game::profile::{DeleteFrees, WeaponNumbering};
@@ -310,15 +311,11 @@ fn client_spawn(host: &mut GameHost, cx: &mut Cx, id: EntId, args: &[Value]) -> 
     };
     let (mut origin, mut angles) = (*origin, *angles);
 
-    let state = cx.intern_folded("sessionstate");
-    let mode = match host.get_field(cx, id, state) {
-        Value::String(s) => match cx.resolve(s) {
-            "playing" => SpawnMode::Player,
-            "intermission" => SpawnMode::Intermission,
-            // A dead client is not simulated either, and no death goes
-            // through this builtin.
-            _ => SpawnMode::Spectator,
-        },
+    let mode = match host.client_state(cx, slot) {
+        Some(SessionState::Playing) => SpawnMode::Player,
+        Some(SessionState::Intermission) => SpawnMode::Intermission,
+        // A dead client is not simulated either, and no death goes
+        // through this builtin.
         _ => SpawnMode::Spectator,
     };
     if mode == SpawnMode::Player

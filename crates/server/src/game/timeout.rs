@@ -5,6 +5,7 @@
 //! section 12). The pause itself is `timescale 0`, which the engine reads
 //! when it steps the game clock (`Server::game_step_ms`).
 
+use crate::follow::SessionState;
 use crate::game::host::GameHost;
 use vcod_common::net::flags::Team;
 use vcod_gsc::Cx;
@@ -58,10 +59,10 @@ impl GameHost {
 
     /// Whether `slot` is playing on a side, the test both commands open
     /// with (`sessionState == SESS_PLAYING`, `sessionTeam != TEAM_SPECTATOR`).
-    fn timeout_side(&mut self, cx: &mut Cx, slot: usize) -> Option<Team> {
-        let state = self.client_field(cx, slot, "sessionstate");
+    fn timeout_side(&self, cx: &Cx, slot: usize) -> Option<Team> {
+        let state = self.client_state(cx, slot);
         let team = self.client_team(cx, slot)?;
-        (state.as_deref() == Some("playing") && team != Team::Spectator).then_some(team)
+        (state == Some(SessionState::Playing) && team != Team::Spectator).then_some(team)
     }
 
     /// `Cmd_MatchTimeout_f`. Returns the server commands in send order: `Some(slot)` to the caller,

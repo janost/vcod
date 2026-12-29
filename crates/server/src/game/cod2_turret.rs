@@ -16,6 +16,8 @@ use vcod_common::pmove::aim::angle_subtract;
 use vcod_common::xanim::XAnim;
 use vcod_gsc::EntId;
 
+use crate::follow::SessionState;
+
 use super::cod2::Cod2Level;
 use super::turret::{TurretRecord, TurretStance};
 
@@ -264,7 +266,7 @@ impl Cod2Level {
     /// sound, anyone else the release.
     fn turret_think_client(&mut self, slot: usize, id: EntId) {
         let busy = self.players[slot].as_ref().map_or(0, |p| p.gunner.busy);
-        let playing = self.rt.client_field(slot, "sessionstate").as_deref() == Some("playing");
+        let playing = self.rt.client_session(slot).map(|s| s.state) == Some(SessionState::Playing);
         if busy == 1 && playing {
             self.manned_frame(slot, id);
             self.gun_loop_sound(id);

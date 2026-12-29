@@ -3,6 +3,7 @@
 //! `tell` and the script's `sayAll` and `sayTeam` all end here
 //! (docs/research/cod11-chat.md).
 
+use crate::follow::SessionState;
 use crate::game::host::GameHost;
 use vcod_common::game::Game;
 use vcod_common::net::flags::Team;
@@ -203,11 +204,8 @@ impl GameHost {
 
     /// `sessionState == SESS_PLAYING`, read off `.sessionstate` the way the
     /// follow pass reads it.
-    pub(crate) fn playing(&mut self, cx: &mut Cx, slot: usize) -> bool {
-        !matches!(
-            self.client_field(cx, slot, "sessionstate").as_deref(),
-            Some("spectator" | "dead" | "intermission")
-        )
+    pub(crate) fn playing(&self, cx: &Cx, slot: usize) -> bool {
+        self.client_state(cx, slot) == Some(SessionState::Playing)
     }
 
     /// `OnSameTeam` (1.1 0x64aec, UO 0x75bc0, CoD2 0x811c0d0, CoD4 0x80c8c88): both on one team, and

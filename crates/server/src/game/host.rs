@@ -3638,7 +3638,7 @@ fn head_icon_team(cx: &mut Cx, value: Value, uo: bool) -> Result<i32, ErrorKind>
 
 impl GameHost {
     /// `slot`'s `fields::CLIENT_FIELDS` as stored, `None` for a slot with no client.
-    fn client_fields(&self, slot: usize) -> Option<&[Value]> {
+    pub(crate) fn client_fields(&self, slot: usize) -> Option<&[Value]> {
         let e = self.ents.get(self.ents.handle(slot as u32)?)?;
         e.client.as_deref()
     }
@@ -3648,6 +3648,14 @@ impl GameHost {
     pub fn head_icon(&self, slot: usize) -> (i32, i32) {
         self.client_fields(slot)
             .map_or((0, 0), |c| (head_icon_of(c), head_icon_team_of(c)))
+    }
+
+    /// `sess.sessionState`, as [`Self::client_team`].
+    pub fn client_state(&self, cx: &Cx, slot: usize) -> Option<SessionState> {
+        match self.client_fields(slot)?[fields::client_index("sessionstate")] {
+            Value::String(a) => SessionState::from_script(cx.resolve(a)),
+            _ => None,
+        }
     }
 
     /// `sess.sessionTeam`, `None` for a slot with no client: the connect and the setter store
