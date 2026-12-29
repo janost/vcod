@@ -2530,17 +2530,13 @@ mod tests {
             dir: Vec3::X,
         };
         fx.spawn(&fs, &key("impacts/large_brick"), at, 0.0);
-        let mut emits = 0;
         for i in 1..=60 {
             let now = f64::from(i) / 60.0;
             fx.step(1.0 / 60.0, now, None);
-            emits += fx
-                .pending_chains()
-                .iter()
-                .filter(|p| **p == key("impacts/brickimpact_em2"))
-                .count();
             fx.spawn_chained(&fs, now);
         }
+        let dust = key("impacts/brickimpact_em2");
+        let emits = fx.chained.iter().filter(|p| **p == dust).count();
         println!("{emits} dust plays");
         assert!(emits > 0, "the chunks emitted nothing");
     }
@@ -2616,10 +2612,8 @@ mod tests {
             println!("{name}: {last} left, lowest {}", lowest - floor);
             assert_eq!(last == 0, ends, "{name}: ended");
             assert_eq!(lowest < floor - 5.0, falls_through, "{name}: fell through");
-            let impact = fx
-                .pending_chains()
-                .iter()
-                .any(|c| **c == key("fire/firelp_small_pm_spawner"));
+            fx.spawn_chained(&vcod_common::pk3::Pk3Fs::empty(), f64::from(frames) / 60.0);
+            let impact = fx.chained.contains(&key("fire/firelp_small_pm_spawner"));
             assert_eq!(impact, ends, "{name}: impact effect");
         }
     }
