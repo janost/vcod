@@ -872,6 +872,14 @@ const COD4_OPTION_DVARS: &[(&str, &str, u32)] = &[
     ("cg_enemyNameFadeIn", "250", CHEAT),
     ("cg_friendlyNameFadeOut", "1500", CHEAT),
     ("cg_enemyNameFadeOut", "250", CHEAT),
+    ("cg_crosshairAlpha", "1", ARCHIVE | CHEAT),
+    ("cg_crosshairAlphaMin", "0.5", ARCHIVE | CHEAT),
+    ("cg_crosshairDynamic", "0", ARCHIVE | CHEAT),
+    ("cg_crosshairEnemyColor", "1", ARCHIVE | CHEAT),
+    ("cg_drawTurretCrosshair", "1", ARCHIVE),
+    ("ui_drawCrosshair", "1", ARCHIVE),
+    // cod4-voice.md 4
+    ("cg_drawTalk", "ALL", 0),
     // the names over heads (0x43b1d8; cod4-hud.md 17.1)
     ("cg_drawCrosshairNames", "1", ARCHIVE | CHEAT),
     ("cg_drawFriendlyNames", "1", CHEAT),
@@ -1067,6 +1075,14 @@ impl Shell {
     /// [`Self::of`] CoD1.
     pub fn new() -> Shell {
         Shell::of(Game::Cod1)
+    }
+
+    /// A CoD4 client's without a config.
+    #[cfg(any(test, feature = "testing"))]
+    pub fn cod4() -> Shell {
+        let mut s = Shell::of(Game::Cod4);
+        s.register_cod4_options();
+        s
     }
 
     /// The client's own cvars at their retail defaults, and [`DEFAULT_BINDS`].
@@ -1310,9 +1326,12 @@ impl Shell {
         }
     }
 
-    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0.
+    /// The cvar's `value` ([`cvar_float`]): a non-number reads 0. Of a registered cvar: one a
+    /// server or a menu makes is read by [`Self::cvar`] or [`Self::int`].
     pub fn cvar_f32(&self, name: &str) -> f32 {
-        let Some(c) = with_ascii_lowercase(name, |n| self.cvars.get(n)) else {
+        let c = with_ascii_lowercase(name, |n| self.cvars.get(n));
+        debug_assert!(c.is_some(), "{name} is not registered");
+        let Some(c) = c else {
             return 0.0;
         };
         match c.parsed.get() {
@@ -1323,6 +1342,17 @@ impl Shell {
                 v
             }
         }
+    }
+
+    /// The cvar's `integer`.
+    pub fn cvar_i32(&self, name: &str) -> i32 {
+        self.cvar_f32(name) as i32
+    }
+
+    /// A switch, on when its integer is not 0, as every game reads one: `0.5` and a word are
+    /// off (cod2-protocol.md 15.4.1.1, "Bools").
+    pub fn cvar_bool(&self, name: &str) -> bool {
+        self.cvar_i32(name) != 0
     }
 
     #[cfg(test)]
@@ -2361,6 +2391,12 @@ pub(crate) fn dvar_vec2(value: &str) -> [f32; 2] {
     std::array::from_fn(|_| words.next().map_or(0.0, |w| atof(w) as f32))
 }
 
+/// A colour dvar's four numbers, each held to 0..1, 0 for a missing one.
+pub(crate) fn dvar_colour(value: &str) -> [f32; 4] {
+    let mut c = value.split_whitespace().map(cvar_float);
+    [0; 4].map(|_| fguard::clamp(c.next().unwrap_or(0.0), 0.0, 1.0))
+}
+
 /// The entry an enum dvar set to `value` holds: by index, else by name in any
 /// case (`Dvar_StringToEnum`, Mac 0x1704d6).
 pub fn enum_entry<'a>(entries: &'a [String], value: &str) -> Option<&'a str> {
@@ -2430,7 +2466,7 @@ mod tests {
 
     #[test]
     fn a_server_and_a_menu_set_no_local_cvar() {
-        let mut s = Shell::new();
+        let mut s = Shell::cod4();
         s.execute("set rconPassword secret");
         for name in ["cl_avidemo", "CL_ForceAviDemo", "winvoice_save_voice"] {
             s.apply_systeminfo(&format!(r"\{name}\60\rate\5000"));
@@ -2756,7 +2792,6 @@ mod tests {
         assert_eq!(s.cvar_f32("vc_bloom"), 0.0);
         s.execute("set vc_bloom 3");
         assert_eq!(s.cvar_f32("vc_bloom"), 3.0);
-        assert_eq!(s.cvar_f32("no_such_cvar"), 0.0);
         for (text, want) in [
             ("nan", 0.0),
             ("inf", 0.0),
@@ -2769,6 +2804,18 @@ mod tests {
         ] {
             s.force("vc_bloom", text);
             assert_eq!(s.cvar_f32("vc_bloom"), want, "{text:?}");
+        }
+        for (text, on) in [
+            ("0", false),
+            ("0.0", false),
+            ("0.5", false),
+            ("1", true),
+            ("-3", true),
+            ("off", false),
+            ("", false),
+        ] {
+            s.force("vc_bloom", text);
+            assert_eq!(s.cvar_bool("vc_bloom"), on, "{text:?}");
         }
     }
 

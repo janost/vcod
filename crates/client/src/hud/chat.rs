@@ -6,6 +6,7 @@ use super::HudQuad;
 use super::font::{Font, Slot, TextStyle, UiFonts, trap_width};
 use super::hudelem::Virtual;
 use super::player::{menu_text_rgba, text_width};
+use crate::console::shell::Shell;
 
 /// The ring's size; `cg_chatHeight` (default 8) only lowers it.
 pub const CHAT_LINES: usize = 8;
@@ -49,13 +50,10 @@ impl Default for Rules {
 }
 
 impl Rules {
-    /// The cvars as their vmCvars' integers; an unset one keeps its default.
-    pub fn read<'a>(cvar: impl Fn(&str) -> Option<&'a str>, uo: bool) -> Rules {
-        let int =
-            |name: &str, default: i32| cvar(name).map_or(default, vcod_common::text::atoi_msvc);
+    pub fn read(shell: &Shell, uo: bool) -> Rules {
         Rules {
-            height: int("cg_chatHeight", CHAT_LINES as i32),
-            time_ms: int("cg_chatTime", CHAT_TIME_MS),
+            height: shell.cvar_i32("cg_chatHeight"),
+            time_ms: shell.cvar_i32("cg_chatTime"),
             uo,
             width: WRAP,
         }
@@ -72,8 +70,8 @@ impl Rules {
 /// Whether `CG_ServerCommand` takes a chat line at all: a nonzero
 /// `cg_teamChatsOnly` drops every `h` before it is localized, heard, kept
 /// or printed, never an `i` (cod11-chat.md 3).
-pub fn takes(team: bool, team_chats_only: Option<&str>) -> bool {
-    team || team_chats_only.is_none_or(|v| vcod_common::text::atoi_msvc(v) == 0)
+pub fn takes(team: bool, team_chats_only: bool) -> bool {
+    team || !team_chats_only
 }
 
 /// The cgame's chat ring (0x301d51c0; cod11-chat.md 3.2). Line `n` sits in slot
@@ -449,39 +447,36 @@ mod tests {
 
     #[test]
     fn team_chats_only_drops_the_public_lines() {
-        assert!(takes(false, None));
-        assert!(takes(false, Some("0")));
-        assert!(!takes(false, Some("1")));
-        assert!(takes(true, Some("1")));
+        assert!(takes(false, false));
+        assert!(!takes(false, true));
+        assert!(takes(true, true));
     }
 
     #[test]
     fn chat_height_and_time_cap_and_switch_off_the_ring() {
         let mut c = Chat::new();
-        let cvars = |h: &'static str, t: &'static str| {
-            move |n: &str| match n {
-                "cg_chatHeight" => Some(h),
-                "cg_chatTime" => Some(t),
-                _ => None,
-            }
+        let rules = |h: &str, t: &str| {
+            let mut s = Shell::new();
+            s.execute(&format!("cg_chatHeight {h}; cg_chatTime {t}"));
+            Rules::read(&s, false)
         };
-        assert_eq!(Rules::read(|_| None, false), Rules::default());
-        c.set_rules(Rules::read(cvars("3", "12000"), false));
+        assert_eq!(Rules::read(&Shell::new(), false), Rules::default());
+        c.set_rules(rules("3", "12000"));
         for i in 0..5 {
             c.push(&format!("m{i}"), 0);
         }
         assert_eq!(texts(&mut c), ["m4", "m3", "m2"]);
         // Above 8 the ring still holds 8.
-        c.set_rules(Rules::read(cvars("20", "12000"), false));
+        c.set_rules(rules("20", "12000"));
         for i in 0..10 {
             c.push(&format!("m{i}"), 0);
         }
         assert_eq!(texts(&mut c).len(), CHAT_LINES);
         // Off: the next line empties the ring and is not kept.
-        c.set_rules(Rules::read(cvars("8", "0"), false));
+        c.set_rules(rules("8", "0"));
         c.push("gone", 0);
         assert!(c.is_empty());
-        c.set_rules(Rules::read(cvars("0", "12000"), false));
+        c.set_rules(rules("0", "12000"));
         c.push("gone", 0);
         assert!(c.is_empty());
     }

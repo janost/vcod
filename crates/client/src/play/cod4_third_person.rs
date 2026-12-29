@@ -2,6 +2,7 @@
 //! `CG_OffsetThirdPersonView` (iw3mp.exe 0x451d70, 0x44fb20;
 //! cod4-client-view.md 16).
 
+use crate::console::shell::Shell;
 use glam::Vec3;
 use vcod_common::fguard;
 
@@ -26,11 +27,11 @@ impl Default for Dvars {
 
 impl Dvars {
     /// Each value held to its registered domain (the range 0..1024, the angle -180..360).
-    pub fn read(cvar: impl Fn(&str) -> f32) -> Dvars {
+    pub fn read(shell: &Shell) -> Dvars {
         Dvars {
-            on: cvar("cg_thirdPerson") != 0.0,
-            range: fguard::clamp(cvar("cg_thirdPersonRange"), 0.0, 1024.0),
-            angle: fguard::clamp(cvar("cg_thirdPersonAngle"), -180.0, 360.0),
+            on: shell.cvar_bool("cg_thirdPerson"),
+            range: fguard::clamp(shell.cvar_f32("cg_thirdPersonRange"), 0.0, 1024.0),
+            angle: fguard::clamp(shell.cvar_f32("cg_thirdPersonAngle"), -180.0, 360.0),
         }
     }
 }
@@ -64,12 +65,12 @@ mod tests {
 
     #[test]
     fn the_dvars_read_within_their_domains() {
-        let d = Dvars::read(|n| match n {
-            "cg_thirdPerson" => 1.0,
-            "cg_thirdPersonRange" => 5000.0,
-            "cg_thirdPersonAngle" => -400.0,
-            _ => 0.0,
-        });
+        let mut shell = Shell::cod4();
+        assert_eq!(Dvars::read(&shell), Dvars::default());
+        shell.force("cg_thirdPerson", "1");
+        shell.force("cg_thirdPersonRange", "5000");
+        shell.force("cg_thirdPersonAngle", "-400");
+        let d = Dvars::read(&shell);
         assert_eq!(
             d,
             Dvars {
@@ -78,11 +79,8 @@ mod tests {
                 angle: -180.0
             }
         );
-        let mut shell = crate::console::shell::Shell::new();
-        shell.register_cod4_options();
-        assert_eq!(Dvars::read(|n| shell.cvar_f32(n)), Dvars::default());
         shell.force("cg_thirdPersonRange", "nan");
-        assert_eq!(Dvars::read(|n| shell.cvar_f32(n)).range, 0.0);
+        assert_eq!(Dvars::read(&shell).range, 0.0);
         assert!(rendering(Dvars::default(), 7));
         assert!(!rendering(Dvars::default(), 6));
     }

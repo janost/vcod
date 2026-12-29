@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use vcod_common::game_dir::{Home, has_uo};
 use vcod_common::pk3::{ModEntry, mod_list};
-use vcod_common::text::cvar_float;
+use vcod_common::text::atoi_msvc;
 use vcod_common::ui_menu::{FEEDER_SERVERS, UiItem, UiMenu};
 
 use super::browser::{Filter, Source, Status};
@@ -64,7 +64,7 @@ impl Ui {
                 )
             })
             .collect();
-        let on = |n: &str| cvar_float(&self.ui_cvar(n)) != 0.0;
+        let on = |n: &str| atoi_msvc(&self.ui_cvar(n)) != 0;
         let filter = Filter {
             show_full: on("ui_browserShowFull"),
             show_empty: on("ui_browserShowEmpty"),

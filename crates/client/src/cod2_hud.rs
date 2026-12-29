@@ -13,10 +13,10 @@ use vcod_common::asset_source::{AssetSource, PakCache};
 use vcod_common::localize::{Localized, replace_directives};
 use vcod_common::net::protocol::CsRange;
 use vcod_common::pk3::Pk3Fs;
-use vcod_common::text::cvar_float;
 
 pub use crate::cod2_player_hud::VoiceShown;
 use crate::cod2_player_hud::{HudInput, PlayerHud};
+use crate::console::shell::Shell;
 use crate::hud::centerprint::{CenterPrint, OBITUARY_Y};
 use crate::hud::chat::{self, Chat};
 use crate::hud::cod2elem::{self, ScreenPlacement, clock_needle};
@@ -216,29 +216,22 @@ impl Default for HudDvars {
 }
 
 impl HudDvars {
-    /// `keys` gives a command's bound keys as the hints print them. A missing dvar keeps its
-    /// default.
-    pub fn read<'a>(
-        cvar: impl Fn(&str) -> Option<&'a str>,
-        keys: impl Fn(&str) -> Option<String>,
-    ) -> HudDvars {
-        let d = HudDvars::default();
-        let vec2 = |name: &str, def: [f32; 2]| {
-            cvar(name).map_or(def, |v| {
-                crate::console::shell::dvar_vec2(v).map(vcod_common::fguard::finite)
-            })
+    /// `keys` gives a command's bound keys as the hints print them.
+    pub fn read(shell: &Shell, keys: impl Fn(&str) -> Option<String>) -> HudDvars {
+        let vec2 = |name: &str| {
+            crate::console::shell::dvar_vec2(shell.cvar(name).unwrap_or_default())
+                .map(vcod_common::fguard::finite)
         };
-        let on = |name: &str| cvar(name).is_some_and(|v| cvar_float(v) != 0.0);
         HudDvars {
-            chat: chat::Rules::read(&cvar, false),
-            chat_pos: vec2("cg_hudChatPosition", d.chat_pos),
-            say_pos: vec2("cg_hudSayPosition", d.say_pos),
-            stance_keys: on("cg_hudStanceHintPrints").then(|| {
+            chat: chat::Rules::read(shell, false),
+            chat_pos: vec2("cg_hudChatPosition"),
+            say_pos: vec2("cg_hudSayPosition"),
+            stance_keys: shell.cvar_bool("cg_hudStanceHintPrints").then(|| {
                 crate::cod2_player_hud::stance_hint_commands()
                     .filter_map(|c| Some((c, keys(c)?)))
                     .collect()
             }),
-            hint_fade_ms: cvar("cg_hintFadeTime").map_or(d.hint_fade_ms, |v| cvar_float(v) as i32),
+            hint_fade_ms: shell.cvar_i32("cg_hintFadeTime"),
         }
     }
 }
@@ -866,17 +859,14 @@ mod tests {
     /// The stance prints' keys only while they are on.
     #[test]
     fn hud_dvars_read_the_positions_and_the_hint_keys() {
-        let off = HudDvars::read(|_| None, |_| Some("X".into()));
+        let mut shell = Shell::of(vcod_common::game::Game::Cod2);
+        shell.use_cod2_cvars();
+        let off = HudDvars::read(&shell, |_| Some("X".into()));
         assert_eq!(off, HudDvars::default());
-        let cvar = |n: &str| match n {
-            "cg_hudChatPosition" => Some("20 300"),
-            "cg_hudStanceHintPrints" => Some("1"),
-            "cg_hintFadeTime" => Some("250"),
-            "cg_chatHeight" => Some("4"),
-            _ => None,
-        };
+        shell.execute("cg_hudChatPosition 20 300; cg_hudStanceHintPrints 1");
+        shell.execute("cg_hintFadeTime 250; cg_chatHeight 4");
         let keys = |c: &str| (c == "+gostand").then(|| "SPACE".to_string());
-        let d = HudDvars::read(cvar, keys);
+        let d = HudDvars::read(&shell, keys);
         assert_eq!(d.chat_pos, [20.0, 300.0]);
         assert_eq!(d.say_pos, [5.0, 126.0]);
         assert_eq!(d.hint_fade_ms, 250);

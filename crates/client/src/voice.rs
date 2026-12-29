@@ -760,7 +760,9 @@ pub fn step(
         sending,
         quality,
         mic: shell_mic_gain(shell),
-        save: (shell.cvar_f32("winvoice_save_voice") != 0.0).then(|| home.write("main")),
+        save: shell
+            .cvar_bool("winvoice_save_voice")
+            .then(|| home.write("main")),
     };
     chat.get_or_insert_with(|| VoiceChat::new(sample_rate))
         .frame(link, &f, Some(audio))

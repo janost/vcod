@@ -615,7 +615,7 @@ impl ViewTail<'_> {
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
         // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && scene_only().is_none();
+        let draw_fx = shell.cvar_bool("fx_draw") && scene_only().is_none();
         let quads = match draw_fx {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
@@ -633,7 +633,7 @@ impl ViewTail<'_> {
             &fx.take_marks(time),
             &[],
             time,
-            shell.cvar_f32("cg_marks") != 0.0,
+            shell.cvar_bool("cg_marks"),
         );
         let mut lights = fx.lights(cam.pos, time);
         // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe
@@ -1139,8 +1139,8 @@ fn run() -> Result<()> {
             let addr = std::net::SocketAddr::V4(net::master::resolve_blocking(addr)?);
             // `cl_allowDownload` and `cl_wwwDownload`, on by default as
             // 1.7's (cod4-handshake.md 11).
-            let allow = shell.cvar("cl_allowDownload").is_none_or(|v| v != "0");
-            let www = shell.cvar("cl_wwwDownload").is_none_or(|v| v != "0");
+            let allow = shell.cvar_bool("cl_allowDownload");
+            let www = shell.cvar_bool("cl_wwwDownload");
             let join = cod4_loading::Loader::start(cod4_loading::JoinArgs {
                 addr,
                 server,
@@ -1152,7 +1152,7 @@ fn run() -> Result<()> {
                 home: home.clone(),
                 allow_download: allow,
                 www_download: www,
-                max_packets: shell.cvar_f32("cl_maxpackets") as i32,
+                max_packets: shell.cvar_i32("cl_maxpackets"),
             });
             cod4_loading = Some(join.with_hud(&home));
             None
@@ -1249,7 +1249,7 @@ fn run() -> Result<()> {
     let audio_opts = audio::AudioOpts {
         enabled: !args.no_audio,
         volume: shell.cvar_f32("mss_volume"),
-        rate: audio::bank::mixer_rate(shell.cvar_f32("mss_khz") as i32),
+        rate: audio::bank::mixer_rate(shell.cvar_i32("mss_khz")),
     };
     let mut audio = audio::AudioSystem::new(&fs, audio_opts);
     if !audio.enabled() {
@@ -1480,13 +1480,13 @@ fn texture_cvars(
 
 /// `vc_hdr` as latched: the scene format the next renderer builds with.
 fn hdr_cvar(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("vc_hdr") != 0.0
+    shell.cvar_bool("vc_hdr")
 }
 
 /// `r_ignorehwgamma`, latched: with 1 retail has no device ramp and bakes
 /// `r_gamma` into textures as they load (docs/research/cod11-gamma.md).
 fn ignore_hw_gamma(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("r_ignorehwgamma") != 0.0
+    shell.cvar_bool("r_ignorehwgamma")
 }
 
 /// The table the next world load bakes into uncompressed images: CoD1's `r_intensity` (latched),
@@ -1527,23 +1527,16 @@ fn exec_after_queue(args: &[String]) -> std::collections::VecDeque<(f32, String)
 pub(crate) fn cod4_options(shell: &console::shell::Shell) -> renderer::Cod4Options {
     renderer::Cod4Options {
         // `R_UsingGlow` wants both (cod4-world.md 11.4)
-        glow: cvar_on(shell, "r_glow") && cvar_on(shell, "r_glow_allowed"),
-        specular: cvar_on(shell, "r_specular"),
-        water: cvar_on(shell, "r_drawWater"),
-        zfeather: cvar_on(shell, "r_zFeather"),
-        dof: cvar_on(shell, "r_dof_enable"),
-        distortion: cvar_on(shell, "r_distortion"),
-        fog: cvar_on(shell, "r_fog"),
-        normal_maps: cvar_on(shell, "r_vc_normalMaps"),
-        film: cvar_on(shell, "r_vc_film"),
+        glow: shell.cvar_bool("r_glow") && shell.cvar_bool("r_glow_allowed"),
+        specular: shell.cvar_bool("r_specular"),
+        water: shell.cvar_bool("r_drawWater"),
+        zfeather: shell.cvar_bool("r_zFeather"),
+        dof: shell.cvar_bool("r_dof_enable"),
+        distortion: shell.cvar_bool("r_distortion"),
+        fog: shell.cvar_bool("r_fog"),
+        normal_maps: shell.cvar_bool("r_vc_normalMaps"),
+        film: shell.cvar_bool("r_vc_film"),
     }
-}
-
-/// On unless set to 0, also when unregistered: the CoD4 Options dvars exist only on a CoD4 install.
-fn cvar_on(shell: &console::shell::Shell, name: &str) -> bool {
-    shell
-        .cvar(name)
-        .is_none_or(|v| vcod_common::text::cvar_float(v) != 0.0)
 }
 
 /// `--window`'s `WxH`.
@@ -1565,7 +1558,7 @@ fn video_mode_or(window: Option<(u32, u32)>, shell: &console::shell::Shell) -> v
 }
 
 fn video_mode(shell: &console::shell::Shell) -> video::VideoMode {
-    let int = |name| shell.cvar_f32(name) as i32;
+    let int = |name| shell.cvar_i32(name);
     let mut mode = video::video_mode(
         shell.cvar("r_mode").unwrap_or("-1"),
         int("r_fullscreen"),
@@ -2102,7 +2095,7 @@ fn download_dirs<'a>(mod_dir: &'a str, fs_game: &'a Option<String>) -> Vec<&'a s
 /// `cl_allowDownload`, which a server's systeminfo sets like any other key
 /// (`system_info_changed`).
 fn allow_download(shell: &console::shell::Shell) -> bool {
-    shell.cvar_f32("cl_allowDownload") != 0.0
+    shell.cvar_bool("cl_allowDownload")
 }
 
 /// A new pak may carry files the old ones lacked or replace one under the same name, so everything
@@ -2636,7 +2629,7 @@ impl App {
     /// Once a frame: `CL_AdjustAngles` (CoDMP.exe 0x40ade0), then `CL_MouseMove` (0x40b240)
     /// with the motion since the last frame, or with `m_filter` its mean with the last frame's.
     fn mouse_frame(&mut self) {
-        let filter = self.shell.cvar_f32("m_filter") as i32 != 0;
+        let filter = self.shell.cvar_bool("m_filter");
         let (dx, dy) = self.mouse.take(filter);
         if !self.grabbed {
             self.mouse.clear();
@@ -2667,7 +2660,7 @@ impl App {
             m_pitch: self.shell.cvar_f32("m_pitch"),
             m_forward: self.shell.cvar_f32("m_forward"),
             m_side: self.shell.cvar_f32("m_side"),
-            freelook: self.shell.cvar_f32("cl_freelook") as i32 != 0,
+            freelook: self.shell.cvar_bool("cl_freelook"),
             accel: self.shell.cvar_f32("cl_mouseAccel"),
             frame_ms,
             rounds: self.fs.game() == vcod_common::game::Game::Cod4,
@@ -3150,7 +3143,7 @@ impl App {
         }
         // A CoD4 board takes its keys' presses (`Scoreboard_HandleInput`).
         if pressed {
-            let step = (self.shell.cvar_f32("cg_scoreboardScrollStep") as i32).clamp(1, 8);
+            let step = self.shell.cvar_i32("cg_scoreboardScrollStep").clamp(1, 8);
             if self.session.cod4_scoreboard_key(key, step) {
                 return;
             }
@@ -3163,7 +3156,7 @@ impl App {
         if let Some(board) = board
             && let Some(down) = board_takes(key, pressed, board.held())
         {
-            let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+            let step = self.shell.cvar_i32("cg_scoreboardScrollStep");
             if down {
                 board.scroll_down(step);
             } else {
@@ -3209,7 +3202,7 @@ impl App {
     /// iw3mp.exe 0x462690).
     fn mlook_up(&mut self, effect: &console::shell::Effect) {
         let up = console::shell::Effect::Button(play::input::Action::MLook, false);
-        if *effect == up && self.shell.cvar_f32("cl_freelook") as i32 == 0 {
+        if *effect == up && !self.shell.cvar_bool("cl_freelook") {
             self.center_view();
         }
     }
@@ -3338,7 +3331,7 @@ impl App {
                             Some(hud),
                         ) = (action, &mut self.hud)
                         {
-                            let step = self.shell.cvar_f32("cg_scoreboardScrollStep") as i32;
+                            let step = self.shell.cvar_i32("cg_scoreboardScrollStep");
                             if hud
                                 .scoreboard
                                 .take_cycle(action == play::input::Action::NextWeapon, step)
@@ -3378,7 +3371,7 @@ impl App {
                         }
                         // `cg_weaponCycleDelay` (cgame 0x30038096): a select
                         // inside the delay from the name's stamp does nothing.
-                        let delay = self.shell.cvar_f32("cg_weaponCycleDelay") as i32;
+                        let delay = self.shell.cvar_i32("cg_weaponCycleDelay");
                         if select
                             && let Some(hud) = &self.hud
                             && !hud.weapon_cycle_allowed(delay)
@@ -3528,7 +3521,7 @@ impl App {
                         continue;
                     }
                     self.shell.apply_latched_sound();
-                    let rate = audio::bank::mixer_rate(self.shell.cvar_f32("mss_khz") as i32);
+                    let rate = audio::bank::mixer_rate(self.shell.cvar_i32("mss_khz"));
                     self.audio.restart(&self.fs, rate);
                     // The streams `audio.restart` brought back outlive
                     // the restart's stop (0x40fea7 restores after 0x40fbe0).
@@ -3638,7 +3631,7 @@ impl App {
         let cod1 = self.fs.game() == vcod_common::game::Game::Cod1;
         t.refuse_bad_levels = cod1 && !net::protocol::install_protocol(&self.fs).is_uo();
         // 0x4ebf20 reads its integer (0x4ec256)
-        t.color_mips = cod1 && self.shell.cvar_f32("r_colorMipLevels") as i32 != 0;
+        t.color_mips = cod1 && self.shell.cvar_bool("r_colorMipLevels");
         t
     }
 
@@ -3875,7 +3868,7 @@ impl App {
     /// `Com_Frame`'s wait (CoDMP.exe 0x437f40).
     fn pace_frame(&mut self) {
         let _pace = frame_prof::span(frame_prof::Stage::Pace);
-        let min = frame_min_ms(self.shell.cvar_f32("com_maxfps") as i32);
+        let min = frame_min_ms(self.shell.cvar_i32("com_maxfps"));
         loop {
             let now_ms = (Instant::now() - self.start).as_millis() as u64;
             if now_ms >= self.frame_ms + min {
@@ -3890,7 +3883,9 @@ impl App {
     /// `CL_DemoCompleted` (CoDMP.exe 0x40e920), then `CL_NextDemo` (0x40ed80), which runs
     /// `nextdemo` once and clears it.
     fn demo_completed(&mut self, event_loop: &ActiveEventLoop, now_ms: i32) {
-        let line = (self.shell.cvar_f32("timedemo") != 0.0)
+        let line = self
+            .shell
+            .cvar_bool("timedemo")
             .then(|| self.timedemo.report(now_ms))
             .flatten();
         self.demo_finished(event_loop, line);
@@ -4192,7 +4187,7 @@ impl App {
     /// `cl_avidemo`'s fixed frame step, queueing its silent shot
     /// (`screenshot::avidemo`).
     fn avidemo(&mut self) -> Option<std::time::Duration> {
-        let frames = self.shell.cvar_f32("cl_avidemo") as i32;
+        let frames = self.shell.cvar_i32("cl_avidemo");
         if frames == 0 {
             return None;
         }
@@ -4206,7 +4201,7 @@ impl App {
             frames,
             timescale,
             self.client_active(),
-            self.shell.cvar_f32("cl_forceavidemo") != 0.0,
+            self.shell.cvar_bool("cl_forceavidemo"),
         )?;
         if let Some(shot) = f.shot {
             self.shot = Some(screenshot::Command::Screen(shot));
@@ -4752,7 +4747,7 @@ impl App {
     /// The quick message menus set `cl_bypassMouseInput` 1: the mouse stays on the view and its
     /// buttons reach the binds (CoDMP.exe 0x40b0a0, 0x40dfa7).
     fn bypass_mouse(&self) -> bool {
-        self.shell.cvar_f32("cl_bypassMouseInput") == 1.0
+        self.shell.int("cl_bypassMouseInput") == 1
     }
 
     /// Every key, unless `cl_bypassMouseInput` passes on the ones the focused menu has no `execKey`
@@ -4760,7 +4755,7 @@ impl App {
     fn menu_takes_key(&self, code: KeyCode) -> bool {
         self.menu_active()
             && (code == KeyCode::Escape
-                || self.shell.cvar_f32("cl_bypassMouseInput") == 0.0
+                || self.shell.int("cl_bypassMouseInput") == 0
                 || self.ui.wants_key(code))
     }
 
@@ -4779,7 +4774,7 @@ impl App {
         }
         // The UI sets the bypass back once no menu has the focus (0x4000a170), so a menu closed
         // without its `onClose` does not leave it on.
-        if !self.ui.active() && self.shell.cvar_f32("cl_bypassMouseInput") != 0.0 {
+        if !self.ui.active() && self.shell.int("cl_bypassMouseInput") != 0 {
             self.shell.execute("set cl_bypassMouseInput 0");
         }
         let wants = self.ui.active() && !self.bypass_mouse();
@@ -5202,7 +5197,7 @@ fn cookie_settings(shell: &console::shell::Shell) -> renderer::CookieSettings {
     let f = |name: &str, lo: f32, hi: f32| fguard::clamp(shell.cvar_f32(name), lo, hi);
     let n = |name: &str| f(name, 0.0, 24.0) as i32;
     renderer::CookieSettings {
-        enable: shell.cvar_f32("sc_enable") != 0.0,
+        enable: shell.cvar_bool("sc_enable"),
         blur: f("sc_blur", 0.0, 4.0) as u32,
         want: n("sc_wantCount"),
         want_margin: n("sc_wantCountMargin"),
@@ -5473,7 +5468,13 @@ mod tests {
             rate: 0,
         };
         let audio = audio::AudioSystem::new(&fs, opts);
-        let shell = console::shell::Shell::new();
+        use vcod_common::game::Game;
+        let mut shell = console::shell::Shell::of(fs.game());
+        match fs.game() {
+            Game::Cod1 => {}
+            Game::Cod2 => shell.use_cod2_cvars(),
+            Game::Cod4 => shell.register_cod4_options(),
+        }
         let config = config_file::ConfigFile::new(std::path::Path::new(dir).join(CONFIG_FILE));
         App::new(&args, fs, shell, config, audio)
     }
