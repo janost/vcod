@@ -1175,9 +1175,13 @@ impl Cod4Client {
                     .trace(cam.pos, end, Vec3::ZERO, Vec3::ZERO, MASK)
                     .fraction
         });
-        let dof = self
-            .dof
-            .frame(&scene.view, &scene.dof, self.ads_dof, trace, cx.dt);
+        let dof = self.dof.frame(
+            &scene.view,
+            &scene.dof,
+            self.ads_dof,
+            trace,
+            scene.render_time,
+        );
         cx.r.set_cod4_dof(dof);
     }
 
