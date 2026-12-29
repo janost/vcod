@@ -8756,6 +8756,12 @@ already reads the ground rows, and its patches take the sight trace's own
 patch arm (14.8.4). Before this the copy's brushes took the
 trace's brush clip and fired the 1/16 and 1/8 wall rows.
 
+VERIFIED (the decompile), 1.1d's sight test of a brush, 0x8056d6c: the
+segment meets the brush when the last plane it enters by comes before the
+first it leaves by, from 0 and 1. A start inside meets it at 0. A start on
+a face that the segment leaves does not: it leaves at 0. CoD2's (0x805bbe6)
+is the same, and retail CoD2 answers so (cod2-combat.md 9.3).
+
 #### 14.8.2 The `use` arm's count
 
 VERIFIED (the instructions), 1.1d `Use_trigger_damage` 0x65d10: it calls

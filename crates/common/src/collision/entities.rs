@@ -3,7 +3,7 @@
 //!
 //! What a script moves: model instances and poses, world copies, links and entity numbers.
 
-use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule};
+use super::clip::{Capsule, Shape, capsule_sweep, clip_brush_box, clip_brush_capsule, sight_brush};
 use super::live::Live;
 use super::masks::NO_ENTITY_CONTENTS;
 use super::walk::TraceInput;
@@ -370,9 +370,10 @@ impl CollisionWorld {
     ) -> Trace {
         let mut trace = Trace::clear(end);
         let span = self.model_span[model];
-        let (mins, maxs, offset) = match shape {
-            Shape::Capsule(c, mins, maxs) => (mins, maxs, c.offset),
-            Shape::Box(mins, maxs) => (mins, maxs, Vec3::ZERO),
+        let (mins, maxs) = shape.bounds();
+        let offset = match shape {
+            Shape::Capsule(c, ..) => c.offset,
+            Shape::Box(..) | Shape::Sight => Vec3::ZERO,
         };
         let mid = (mins + maxs) * 0.5;
         let (mins, maxs) = (mins - mid, maxs - mid);
@@ -397,6 +398,7 @@ impl CollisionWorld {
                 Shape::Box(..) => {
                     clip_brush_box(t, start, end, mins, maxs, planes, flags, prim, arith, false);
                 }
+                Shape::Sight => sight_brush(t, start, end, planes, prim),
             }
         }
         if let Some(pose) = pose {
@@ -411,22 +413,15 @@ impl CollisionWorld {
         &self,
         start: Vec3,
         end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
-        capsule: Capsule,
+        shape: Shape,
         mask: u32,
         skip: Option<usize>,
-        boxed: bool,
         trace: &mut Trace,
     ) {
         if !self.poses.any() {
             return;
         }
-        let shape = if boxed {
-            Shape::Box(mins, maxs)
-        } else {
-            Shape::Capsule(capsule, mins, maxs)
-        };
+        let (mins, maxs) = shape.bounds();
         let poses = self.poses.read();
         for (model, pose) in poses.iter() {
             if trace.allsolid {
@@ -617,9 +612,7 @@ impl CollisionWorld {
         if !self.instances.any() {
             return;
         }
-        let (mins, maxs) = match shape {
-            Shape::Box(lo, hi) | Shape::Capsule(_, lo, hi) => (lo, hi),
-        };
+        let (mins, maxs) = shape.bounds();
         let instances = self.instances.read();
         for inst in instances.iter() {
             if inst.contents & mask == 0 || trace.allsolid || skip == Some(inst.entity) {
@@ -643,22 +636,25 @@ impl CollisionWorld {
         &self,
         start: Vec3,
         end: Vec3,
-        mins: Vec3,
-        maxs: Vec3,
+        shape: Shape,
         mask: u32,
         skip: Option<u32>,
-        boxed: bool,
         trace: &mut Trace,
     ) {
         if !self.copies.any() {
             return;
         }
+        let (mins, maxs) = shape.bounds();
+        let (boxed, sight) = (
+            matches!(shape, Shape::Box(..)),
+            matches!(shape, Shape::Sight),
+        );
         let copies = self.copies.read();
         for c in copies.iter() {
             if c.contents & mask == 0 || trace.allsolid || skip == Some(c.entity) {
                 continue;
             }
-            let t = self.clip_copy(*c, start, end, mins, maxs, mask, boxed, false);
+            let t = self.clip_copy(*c, start, end, mins, maxs, mask, boxed, sight);
             trace.take_entity(t, self.arith());
         }
     }

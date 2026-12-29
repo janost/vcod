@@ -29,9 +29,10 @@ pub(crate) fn drop_ahead(
 ) -> Option<f32> {
     use vcod_common::pmove::{HALF_WIDTH, JUMP_HEIGHT, MIN_WALK_NORMAL, STEPSIZE, Stance};
     let mins = Vec3::new(-HALF_WIDTH, -HALF_WIDTH, 0.0);
-    let maxs = Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height());
+    // Every trace starts a step up: at the full height its box would start in a low ceiling.
+    let maxs = Vec3::new(HALF_WIDTH, HALF_WIDTH, Stance::Stand.height() - STEPSIZE);
     let up = p + Vec3::Z * STEPSIZE;
-    let sweep = |dir: Vec3| world.box_trace(up, up + dir * look, mins, maxs - Vec3::Z * STEPSIZE);
+    let sweep = |dir: Vec3| world.box_trace(up, up + dir * look, mins, maxs);
     let mut t = sweep(dir);
     let mut dir = dir;
     // Against a wall the heading only grazes, the body slides along it: feel along the slide
@@ -744,6 +745,21 @@ mod tests {
             !capped_under(w, &stand(9056.8), 360.0),
             "a top under the ceiling"
         );
+    }
+
+    /// A deck's lip over a drop of 200, open to the sky, then under a ceiling the standing body
+    /// just fits.
+    #[test]
+    fn a_drop_ahead_is_felt_under_a_low_ceiling() {
+        let deck = (Vec3::new(-64.0, -64.0, 184.0), Vec3::new(0.0, 64.0, 200.0));
+        let ceiling = (Vec3::new(-64.0, -64.0, 274.0), Vec3::new(64.0, 64.0, 290.0));
+        let at = Vec3::new(-8.0, 0.0, 200.125);
+        for (what, boxes) in [("the sky", vec![deck]), ("a ceiling", vec![deck, ceiling])] {
+            let world = vcod_common::collision::test_world(&boxes);
+            let feel = |dir| drop_ahead(&world, at, dir, 48.0, &mut Creases::default());
+            assert!(feel(Vec3::X).is_some(), "off the lip under {what}");
+            assert_eq!(feel(-Vec3::X), None, "along the deck under {what}");
+        }
     }
 
     /// No sample lies a jump under the one before, but the slope falls 49 within 75 units.
