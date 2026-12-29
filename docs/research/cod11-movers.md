@@ -1839,21 +1839,22 @@ vcod: `crates/client/src/entities.rs` keeps a `ChannelClock` pair per entity
 number and updates it each drawn frame with `Times { clock_ms: render_time,
 snapshot_ms: newest snapshot }`, the newer snapshot's `pos.trBase` and
 `eFlags`. INFERRED: the `ci` lerp frames sit in the cgame's static client and
-body queue arrays and nothing on the draw path clears them, so they outlive any
-unseen stretch; vcod keeps the pair for the cgame's life too, but for a client's
+body queue arrays and nothing on the draw path clears them. What ends them is
+the reset of a body that enters the snapshot (15.8.4, 15.8.5) and a client's
 departure (below). INFERRED, off
 0x3001bd00 stepping only the newest snapshot's entities and the per-`ci` XAnim
 tree (0x30005180 allocates one per client and body queue slot with syscall
 0x83; the DObj create at 0x30004eb0 hands it the slot's tree): a body's clips
-and weights stand still while its entity is out of the snapshot and go on from
-there when it returns; the rate, on snapshot times, measures across the gap.
-vcod: `EntityAnim::present_ms` notes the last frame the entity was in the
-snapshot, and the first frame back shifts both clocks by the frames between
-(`ChannelClock::pause`). VERIFIED, decompile and the float at each
+and weights stand still while its entity is out of the snapshot, and one no
+reset clears (a stale corpse on 1.5 and UO, 15.8.5) goes on from there when it
+returns; the rate, on snapshot times, measures across the gap. vcod:
+`EntityAnim::stepped_ms` notes the last frame a body was stepped, and its
+return shifts both clocks by the frames between (`ChannelClock::pause`).
+VERIFIED, decompile and the float at each
 scale's address: 1.5's 0x3001cf80 and UO's 0x3001f810 are the same loop
 over `cg.snap`'s entities (syscall 0xa3, UO 0xa5, for the DObj; 0x96, UO
 0x98, to advance it by `cg.frametime` times 0.001, 0x3006b62c and
-0x3007bd94), so the pause holds on every protocol.
+0x3007bd94).
 
 VERIFIED, `CG_TransitionSnapshot`'s client pass (0x3002faf0..0x3002fb68)
 walks the clients the old `cg.snap` lists (`snap+0x20e0` count,
@@ -2115,9 +2116,53 @@ the snapshot") writes the evaluated `apos` into the record's view
 
 So a body stands along its view on its first drawn frame, and swings only from
 there. The server has no such reset: its swings carry across a respawn
-(cod11-combat.md 16.4). vcod: `BodyAngles::face`, on a body's first drawn frame,
-on its first after frames away, and where the teleport bit flips. A CoD1 body's
-clips do not restart there: back in view, it plays on from where it was held.
+(cod11-combat.md 16.4). His first clip starts there too, with nothing to blend
+out of.
+
+What is "not in the last snapshot" follows the view. VERIFIED (the
+instructions), 1.1 0x3002faa0 and 0x3002fc80: the transition clears the mark
+(`cent+0x1e0`) of the old snapshot's entities and sets it for the new one's,
+and under `pm_flags & 0x50000` for the playerstate's client; a next snapshot of
+another `clientNum` clears the last client's mark and resets the new one's
+entity whatever its mark. So the man a spectator leaves, or the killer at a
+killcam's end, starts anew where he enters the snapshot as an entity.
+VERIFIED (pictures, retail 1.1 in a killcam and following): both do.
+
+vcod: `entities::reset_bodies` compares each new snapshot's bodies with the last
+one's ahead of every read of their clips; the gunner's placement reads the legs
+clock before the body's own step. CoD2's and CoD4's bodies end with their stay
+in the snapshot and the view's own is not among them, so
+`vcod_cod2::player::PlayerBody::enter` has the teleport bit left.
+
+#### 15.8.5 A corpse that enters the view
+
+VERIFIED (the instructions), `CG_ResetEntity`'s corpse arm. 1.1
+(0x3002f94b..0x3002f9e2) copies the whole client info of `es.clientNum` into
+the body queue slot's, but for its anim tree. A fresh body (`eFlags & 0x800`)
+then has the client's tree cloned onto its own (syscall 0xb8, the client's tree
+and the slot's); any other has the goal weights of the tree at
+`[eax+0x440]` cleared, `eax` the client's info, not the slot's.
+
+| Module | Arm | Fresh bit | Clone |
+|---|---|---|---|
+| 1.1 cgame | 0x3002f94b | 0x800 | syscall 0xb8 |
+| 1.5 cgame | 0x3003103b | 0x800 | syscall 0xb9 |
+| UO cgame | 0x3003c8cb | 0x400 | syscall 0xbc |
+
+VERIFIED (the instructions), 1.5 0x30031097..0x300310b7 and UO's twin
+(0x3003c927): without the fresh bit the slot takes the copy only when its name
+(`ci+0x40`) is empty or its client number (`ci+0x8`) is another, clears no tree
+and keeps its own. CoD4 is the same (`cod4-player-anims.md` 9).
+
+INFERRED: a death plays from the dead man's last pose, blended out over the
+clip's own blend. In a killcam the corpse leaves the snapshot when the replay
+begins and enters it fresh again at the replayed death, so it falls once more.
+A stale one shows the death's last frame at once on 1.1; on 1.5 and UO one that
+was in view before goes on from where it was held. Its models are the client's
+at that moment, and a later change of his does not reach it.
+
+INFERRED: 1.1's clear is a slip, as it can only restart the living client's
+clip. vcod leaves it out. vcod: `entities::reset_corpse`.
 
 ### 15.9 A bone asked for before the anim update
 

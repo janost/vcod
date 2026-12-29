@@ -490,6 +490,7 @@ fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Op
     let mut input = PlayInput::default();
     input.new_gamestate();
     let mut name = WeaponNameFade::default();
+    name.select();
     let mut frames = |sv: &mut vcod_server::Server,
                       input: &mut PlayInput,
                       name: &mut WeaponNameFade,
@@ -498,8 +499,7 @@ fn switch_run(weapon: &str, give: &[&str], binds: &[super::input::Action]) -> Op
         for _ in 0..n {
             now += Duration::from_millis(50);
             let s = net.snapshots().newest().unwrap();
-            let spawn = (s.ps.field_i32(p, "clientNum"), s.ps.arrays.stats[5]);
-            name.step(spawn, s.server_time.raw());
+            name.step(s.server_time.raw());
             let cmd = input.build(0, &Held::from_ps(&s.ps, p, &weapons));
             net.send_frame(&cmd);
             common::step(sv, &q, net, now);

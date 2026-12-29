@@ -266,7 +266,9 @@ impl App {
             // timers move between snapshots.
             server_time: render_time.unwrap_or(0),
             snap_time: drawn.map_or(0, |d| d.a.server_time.raw()),
-            ps: newest.map(|s| &s.ps),
+            ps: (lerped.as_ref())
+                .filter(|_| predicted.is_none())
+                .or(newest.map(|s| &s.ps)),
             entities: newest.map_or(&no_entities, |s| &s.entities),
             predicted: predicted.as_ref().filter(|_| local_player).map(|v| &v.pred),
             weapons,
@@ -1133,7 +1135,6 @@ impl LiveCx<'_> {
     ) -> (bool, f32) {
         let Tick {
             dt,
-            local_ms,
             aspect,
             widescreen,
             ..
@@ -1171,14 +1172,13 @@ impl LiveCx<'_> {
             Vec3::new(f[2], l[2], u[2])
         };
         let cg_fov = cg_fov(self.shell);
-        view.clip_lead_ms = f64::from(dt) * 1000.0;
         view.draw_gun = play::view::DrawGun::from_cvar(self.shell.cvar_i32("cg_drawGun"));
         view.intermission = pm_type == net::flags::PM_INTERMISSION;
         let (mut vm_draw, fov) = view.frame(
             cg_fov,
             weapons,
             view_ps.as_ref(),
-            local_ms,
+            f64::from(dt) * 1000.0,
             gun,
             shock.kick,
             world_up,
@@ -1532,7 +1532,11 @@ impl LiveCx<'_> {
                     if let Some(v) = predicted.as_ref().filter(|_| local_player) {
                         input.predict_held(&v.pred.ps, weapons);
                     }
-                    input.out_of_ammo();
+                    if input.out_of_ammo()
+                        && let Some(hud) = &mut self.hud
+                    {
+                        hud.weapon_selected();
+                    }
                 }
                 self.audio.on_game_event(
                     self.fs,

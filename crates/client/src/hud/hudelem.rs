@@ -302,8 +302,7 @@ impl<'a> TextFont<'a> {
     }
 }
 
-/// Draws `elems` in retail's order: sorted by `sort`, stably, so pass the
-/// archived array first and the current one after it.
+/// Draws `elems`, the archived array and then the current one, in retail's order.
 pub fn build(
     elems: &[HudElem],
     configstrings: &[String],
@@ -330,19 +329,10 @@ pub fn build(
     }
 }
 
-/// `elems` stably sorted by `sort`. A NaN key, which no stock server
-/// sends, sorts as 0 so the comparator stays a total order.
+/// 0x3001f920.
 fn draw_order(elems: &[HudElem]) -> Vec<&HudElem> {
-    let key = |e: &HudElem| {
-        let k = e.get_f32(f::SORT);
-        if k.is_nan() { 0.0 } else { k }
-    };
     let mut order: Vec<&HudElem> = elems.iter().collect();
-    order.sort_by(|a, b| {
-        key(a)
-            .partial_cmp(&key(b))
-            .unwrap_or(std::cmp::Ordering::Equal)
-    });
+    vcod_common::crt::qsort(&mut order, |e| e.get_f32(f::SORT));
     order
 }
 
@@ -697,7 +687,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_nan_sort_key_sorts_as_zero() {
+    fn a_nan_sort_key_draws_every_element_once() {
         let keyed = |k: f32| {
             let mut e = elem(&[(f::TYPE, 1)]);
             e.set_f32(f::SORT, k);
@@ -709,12 +699,12 @@ pub(crate) mod tests {
         keys.extend([1.0; 12]);
         keys.extend([f32::NAN, -0.0, 2.0, f32::NAN, 0.0].repeat(4));
         let elems: Vec<HudElem> = keys.iter().map(|&k| keyed(k)).collect();
-        let sorted: Vec<f32> = draw_order(&elems)
-            .iter()
-            .map(|e| e.get_f32(f::SORT))
-            .map(|k| if k.is_nan() { 0.0 } else { k })
+        let mut drawn: Vec<*const HudElem> = (draw_order(&elems).into_iter())
+            .map(std::ptr::from_ref)
             .collect();
-        assert!(sorted.windows(2).all(|w| w[0] <= w[1]), "{sorted:?}");
+        drawn.sort();
+        let all: Vec<*const HudElem> = elems.iter().map(std::ptr::from_ref).collect();
+        assert_eq!(drawn, all);
         run(&elems, &cs_with(&[]), 0, (640.0, 480.0));
     }
 
@@ -953,8 +943,9 @@ pub(crate) mod tests {
         assert_eq!(colour(0x0000_00FF), [1.0, 0.0, 0.0, 0.0]);
     }
 
+    /// The killcam: the round clock is archived, its bars and lines are not, and all have `sort` 0.
     #[test]
-    fn sorted_by_sort_stably_across_both_arrays() {
+    fn elements_of_one_sort_draw_as_retails_qsort_leaves_them() {
         let cs = cs_with(&[
             (CS_LAYOUT_V1.shaders() + 1, "a"),
             (CS_LAYOUT_V1.shaders() + 2, "b"),
@@ -971,14 +962,16 @@ pub(crate) mod tests {
             e
         };
         // Archived `a`, then current `b` and `c`.
-        let out = run(
-            &[sh(1, 1.0), sh(2, 0.0), sh(3, 1.0)],
-            &cs,
-            0,
-            (640.0, 480.0),
-        );
-        let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
-        assert_eq!(order, ["b", "a", "c"]);
+        for (sort, want, case) in [
+            ([0.0; 3], ["b", "c", "a"], "the clock over the bars"),
+            ([1.0, 0.0, 1.0], ["b", "c", "a"], "b below"),
+            ([0.0, 1.0, 1.0], ["a", "c", "b"], "a below"),
+        ] {
+            let elems = [sh(1, sort[0]), sh(2, sort[1]), sh(3, sort[2])];
+            let out = run(&elems, &cs, 0, (640.0, 480.0));
+            let order: Vec<&str> = out.iter().map(|q| &*q.texture).collect();
+            assert_eq!(order, want, "{case}");
+        }
     }
 
     #[test]
