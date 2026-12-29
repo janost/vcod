@@ -16,7 +16,7 @@ use vcod_common::rng::MsvcRand;
 use crate::assets::Assets;
 use crate::assets::model::{XModel, XModelCollSurf};
 use crate::ode::collide::{self, Impact, JitterRegion};
-use crate::ode::math::M3;
+use crate::ode::math::{self, M3};
 use crate::ode::obj::{PhysModel, Presets};
 use crate::ode::phys::{self, Clip, PhysWorld, WorldId};
 use crate::ode::world::{BodyId, PhysDvars};
@@ -493,7 +493,7 @@ impl DynEnts {
                 .body
                 .as_ref()
                 .map_or(0.0, |m| m.preset.bullet_force_scale);
-            let dir = phys::normalize((end - start).into()).0;
+            let dir = math::normalize((end - start).into()).0;
             let force = self.dvars.bullet_force;
             let msec = self.pw.clock.msec_step;
             let b = self.pw.world.body_mut(self.ents[i].body.unwrap());

@@ -11,17 +11,12 @@ use std::sync::Arc;
 use super::collide::{Obj, SURFACE_TYPES};
 use super::geom::{Geom, Transform};
 use super::mass::Mass;
-use super::math::{M3, V3};
-use super::phys::{PhysObj, PhysWorld, WorldId, axes_of};
+use super::math::{M3, V3, transpose, w};
+use super::phys::{PhysObj, PhysWorld, WorldId};
 use super::world::{BodyId, PhysDvars};
 use crate::assets::Assets;
 use crate::assets::model::{PhysBrush, PhysGeomList, XModel};
 use crate::ragdoll::iw;
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// What is read off a `PhysPreset`: the impact sound row (+4, written at registration,
 /// [`impact_sound_rows`]), mass (+8), bounce (+0xc), friction (+0x10) and the dynamic entity's
@@ -189,10 +184,6 @@ pub enum PartKind {
     },
 }
 
-fn transpose(m: &M3) -> M3 {
-    std::array::from_fn(|i| std::array::from_fn(|j| m[j][i]))
-}
-
 impl PhysWorld {
     /// `Phys_ObjCreate` (0x5a4fb0) into 0x5a4d90 (cod4-gsc.md 3.6.3): limits (0x5a4d93..0x5a4dfa),
     /// type 0 parts about `-0` (0x5a4f05..0x5a4f57), pose (0x5a4f5f..0x5a4f7c). `axes` rows are
@@ -319,7 +310,7 @@ impl PhysWorld {
     /// `-offset - centre`, each step stored (0x5a4911..0x5a4994).
     pub fn move_to(&mut self, id: BodyId, centre: V3) {
         let b = self.world.body(id);
-        let axes = axes_of(&b.r);
+        let axes = transpose(&b.r);
         let Some(o) = self.obj(id) else { return };
         let back = o.offset.map(|x| -x);
         let origin = iw::offset(b.pos, &axes, o.offset);

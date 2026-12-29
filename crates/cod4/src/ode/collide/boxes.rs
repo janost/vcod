@@ -9,16 +9,11 @@
 
 use glam::Vec3;
 
-use super::ContactGeom;
-use super::poly::clip;
-use super::world::Pieces;
-use crate::collision::{BrushFaces, Piece};
-use crate::ode::math::{M3, V3, cross, dot, dot_wide, neg, normalize3};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
+use super::poly::{clip, contacts, edge_plane, facing, turns_against};
+use super::world::{Pieces, walk};
+use super::{ContactGeom, Out};
+use crate::collision::BrushFaces;
+use crate::ode::math::{M3, V3, add, cross, dot, dot_wide, neg, normalize, normalize3, sub, w};
 
 /// A box geom as the world collider's context holds it (0x5a8110, 0x5a8237): position (+0x38), axes
 /// (+0x44, the rotation's columns), half sides (+0x8c), its body's position (+0x98) and the narrow
@@ -111,89 +106,6 @@ fn step(p: V3, s: f32, a: V3) -> V3 {
     std::array::from_fn(|j| (w(p[j]) + w(s) * w(a[j])) as f32)
 }
 
-fn sub(a: V3, b: V3) -> V3 {
-    std::array::from_fn(|j| (w(a[j]) - w(b[j])) as f32)
-}
-
-fn add(a: V3, b: V3) -> V3 {
-    std::array::from_fn(|j| (w(a[j]) + w(b[j])) as f32)
-}
-
-/// The output a collide writes into (0x5a8110's list of `dContactGeom`s).
-struct Out<'a> {
-    c: &'a mut Vec<ContactGeom>,
-    max: usize,
-}
-
-impl Out<'_> {
-    fn full(&self) -> bool {
-        self.c.len() >= self.max
-    }
-
-    fn push(&mut self, pos: V3, normal: V3, depth: f32, surface: u32) {
-        self.c.push(ContactGeom {
-            pos,
-            normal,
-            depth,
-            surface,
-        });
-    }
-}
-
-/// 0x5974b0: how polygon `p` winds round `n`: 0 when the first corner pair
-/// whose cross product with the first edge is longer than 0.1 turns with
-/// `n` (dot at least 0), 1 against it, 2 when none is.
-fn winding_sense(p: &[V3], n: V3) -> u8 {
-    if p.len() < 3 {
-        return 2;
-    }
-    let a = sub(p[1], p[0]);
-    for i in 1..p.len() - 1 {
-        let b = sub(p[i + 1], p[i]);
-        let c = cross(a, b);
-        if dot(c, c) > 0.01 {
-            return if dot(c, n) >= 0.0 { 0 } else { 1 };
-        }
-    }
-    2
-}
-
-/// 0x5975e0: the plane through the edge `a -> b` along `n`, `e x n` (or
-/// `n x e` when `flip`), unnormalized; none when the edge or the normal's
-/// squared length is under 0.1 (the double at 0x70b040).
-fn edge_plane(a: V3, b: V3, n: V3, flip: bool) -> Option<(V3, f32)> {
-    const MIN: f64 = 0.100_000_001_490_116_12;
-    let e = sub(b, a);
-    if w(dot(e, e)) < MIN {
-        return None;
-    }
-    let m = if flip { cross(n, e) } else { cross(e, n) };
-    if w(dot(m, m)) < MIN {
-        return None;
-    }
-    Some((m, dot(a, m)))
-}
-
-/// 0x597e70: polygon `p` cut by each edge plane of `clipper` along `n`
-/// (the edges from the last corner round), empty once fewer than three
-/// corners are left.
-fn clip_by(mut p: Vec<V3>, clipper: &[V3], n: V3) -> Vec<V3> {
-    let sense = winding_sense(clipper, n);
-    if sense == 2 {
-        return Vec::new();
-    }
-    let m = clipper.len();
-    for i in 0..m {
-        let prev = clipper[(i + m - 1) % m];
-        if let Some((en, ed)) = edge_plane(prev, clipper[i], n, sense == 1)
-            && clip(&mut p, (en, ed)) < 3
-        {
-            return Vec::new();
-        }
-    }
-    p
-}
-
 /// 0x599da0: a face the box is clear of (0 or more) ends the collide; else the least deep one with
 /// edges, its plane and separation, in the order `+x -x +y -y +z -z` then the sides; `-1` when none
 /// has edges.
@@ -239,24 +151,6 @@ fn least_deep_face(b: &BoxGeom, f: &BrushFaces) -> Option<(i32, ([f32; 3], f32),
     Some((face, plane, best))
 }
 
-/// 0x598d60: the face with a winding whose normal is most against `n`
-/// (the least dot, under -0.1, the double at 0x70b490).
-fn most_against(f: &BrushFaces, wind: &[Vec<V3>], n: V3) -> Option<usize> {
-    const MAX_DOT: f64 = -0.100_000_001_490_116_12;
-    let mut best = 2.0f32;
-    let mut at = None;
-    for (i, &(pn, _)) in f.planes.iter().enumerate() {
-        if wind[i].is_empty() {
-            continue;
-        }
-        let d = dot(pn, n);
-        if d < best && w(d) < MAX_DOT {
-            (best, at) = (d, Some(i));
-        }
-    }
-    at
-}
-
 /// 0x597fd0: box face `k` (`neg` its minus side) as the reference, the brush face's winding cut by
 /// its edges (0x5974b0, 0x5975e0, 0x597800). Contacts take the box face's outward normal and the
 /// brush face's surface flags.
@@ -280,13 +174,12 @@ fn box_reference(
         let t = -((w(dot(pn, p)) - w(pd)) as f32);
         step(p, t, pn)
     });
-    let sense = winding_sense(&proj, pn);
-    if sense == 2 {
+    let Some(against) = turns_against(&proj, pn) else {
         return;
-    }
+    };
     let mut pts = wind.to_vec();
     for i in 0..4 {
-        if let Some((en, ed)) = edge_plane(proj[i], proj[(i + 1) % 4], pn, sense == 1)
+        if let Some((en, ed)) = edge_plane(proj[i], proj[(i + 1) % 4], pn, against)
             && clip(&mut pts, (en, ed)) < 3
         {
             return;
@@ -312,7 +205,7 @@ fn box_reference(
 /// the winding's edges (0x5989f0 into 0x597e70). Contacts take the face's normal negated and its
 /// surface flags.
 fn face_reference(out: &mut Out, b: &BoxGeom, plane: ([f32; 3], f32), wind: &[V3], surface: u32) {
-    let (pn, pd) = plane;
+    let pn = plane.0;
     let normal = neg(pn);
     let (mut k, mut flip, mut best) = (0, false, 1.0f32);
     for (i, a) in b.axes.iter().enumerate() {
@@ -329,18 +222,7 @@ fn face_reference(out: &mut Out, b: &BoxGeom, plane: ([f32; 3], f32), wind: &[V3
     for i in 0..3 {
         poly[i + 1] = step(poly[i], steps[i].0, steps[i].1);
     }
-    for p in clip_by(poly, wind, pn) {
-        let depth = (w(pd) - w(dot(pn, p))) as f32;
-        if depth > 0.0 {
-            if out.full() {
-                return;
-            }
-            out.push(p, normal, depth, surface);
-            if out.full() {
-                return;
-            }
-        }
-    }
+    contacts(out, poly, wind, plane, normal, surface);
 }
 
 /// 0x59a500: the winding cut by the box's six face planes keeps a corner
@@ -367,7 +249,7 @@ const MAX_CORNERS: usize = 0x400;
 /// brush's (0x599da0) is the reference (0x598d60 and 0x597fd0, or 0x59a2b0); a narrow box takes
 /// further ones (0x59a500).
 pub fn brush(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, f: &BrushFaces) {
-    let out = &mut Out { c: out, max };
+    let out = &mut Out { v: out, max };
     let Some((mut ref_face, ref_plane, ref_depth)) = least_deep_face(b, f) else {
         return;
     };
@@ -413,7 +295,7 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, f: &BrushFaces
     let ref_wound = ref_face >= 0 && !wind[ref_face as usize].is_empty();
     if ref_depth < least[bk + 3 * bs] || !ref_wound {
         let n = b.axis(bk, bs == 1);
-        match most_against(f, &wind, n) {
+        match facing(n, f, wind.iter().map(|w| !w.is_empty())) {
             Some(i) => {
                 ref_face = i as i32;
                 box_reference(out, b, bk, bs == 1, &wind[i], f.planes[i], surface(i));
@@ -453,15 +335,6 @@ pub fn brush(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, f: &BrushFaces
             }
         }
     }
-}
-
-/// 0x4076d0: `v` divided by its stored length (by 1 when that is not over
-/// 0), and the length.
-fn normalize_len(v: V3) -> (V3, f32) {
-    let l = (w(dot(v, v)).sqrt()) as f32;
-    let d = if -l >= 0.0 { 1.0 } else { l };
-    let inv = (1.0 / w(d)) as f32;
-    (v.map(|x| (w(x) * w(inv)) as f32), l)
 }
 
 /// `sqrt` through 0x401050, its argument and result stored.
@@ -563,7 +436,7 @@ fn separating_axes(b: &BoxGeom, v: [V3; 3]) -> Option<Tri> {
     if dot(e2, e2) < MIN_EDGE {
         return None;
     }
-    let (n, len) = normalize_len(cross(e0, e1));
+    let (n, len) = normalize(cross(e0, e1));
     if len < MIN_EDGE {
         return None;
     }
@@ -767,7 +640,7 @@ fn clipping(out: &mut Out, b: &BoxGeom, t: &Tri, v: [V3; 3]) {
 pub fn tris(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, tris: &[[Vec3; 3]], surface: u32) {
     let start = out.len();
     {
-        let out = &mut Out { c: out, max };
+        let out = &mut Out { v: out, max };
         for t in tris {
             if out.full() {
                 break;
@@ -783,26 +656,17 @@ pub fn tris(out: &mut Vec<ContactGeom>, max: usize, b: &BoxGeom, tris: &[[Vec3; 
     }
 }
 
-/// `dCollide(o1 = the box's geom, o2 = the world)` (0x5a95a0) for the near callback (0x5a5f20):
-/// 0x5a8110 walks the world pieces round [`BoxGeom::bounds`] under `mask` (0x5a882c), a brush only
-/// while there is room (0x5a79b0). Each normal points out of the world into the box.
+/// `dCollide(o1 = the box geom, o2 = the world)` (0x5a95a0): the [`walk`] round [`BoxGeom::bounds`].
 pub fn collide_world(world: &dyn Pieces, b: &BoxGeom, mask: u32, max: usize) -> Vec<ContactGeom> {
-    let (lo, hi) = b.bounds();
-    let mut out = Vec::new();
-    for piece in world.pieces(Vec3::from(b.centre), lo, hi, mask) {
-        match piece {
-            Piece::Brush(i) => {
-                if out.len() < max {
-                    brush(&mut out, max, b, &world.brush(i));
-                }
-            }
-            Piece::Tris { tris: t, surface } => tris(&mut out, max, b, &t, surface),
-        }
-    }
-    for c in &mut out {
-        c.normal = neg(c.normal);
-    }
-    out
+    walk(
+        world,
+        b.centre,
+        b.bounds(),
+        mask,
+        max,
+        |out, f| brush(out, max, b, f),
+        |out, t, surface| tris(out, max, b, t, surface),
+    )
 }
 
 #[cfg(test)]

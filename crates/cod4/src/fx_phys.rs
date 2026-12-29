@@ -10,15 +10,12 @@ use std::sync::Arc;
 use crate::assets::Assets;
 use crate::assets::fx::{Fx, FxVisual};
 use crate::fx::{ElemDef, ElemType, Range, flags};
-use crate::ode::math::{M3, V3};
+use crate::ode::math::normalize;
+use crate::ode::math::{M3, V3, w};
 use crate::ode::obj::ObjPreset;
-use crate::ode::phys::{MAX_BODIES, PhysWorld, normalize};
+use crate::ode::phys::{MAX_BODIES, PhysWorld};
 use crate::ode::world::{BodyId, PhysDvars};
 use crate::ragdoll::iw;
-
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 fn f(x: f64) -> f32 {
     x as f32

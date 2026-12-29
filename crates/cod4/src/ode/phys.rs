@@ -14,14 +14,9 @@ use super::Body;
 use super::body::DISABLED;
 use super::collide::brushgeom::NARROW_MAX_LENGTH;
 use super::collide::{self, Impact, Jitter, JitterRegion, Obj, Pieces};
-use super::math::{M3, V3};
+use super::math::{M3, V3, fmax, normalize, transpose, w};
 use super::world::{BodyId, Params, PhysDvars, World};
 use crate::ragdoll::{CLIP_MASK, Sweep};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// Retail's three worlds (`Phys_Init` 0x5a2cd0 makes them at 0xd5ec6e0).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
@@ -247,7 +242,7 @@ impl PhysWorld {
     pub fn pose(&self, id: BodyId) -> Option<(Vec3, glam::Quat)> {
         let o = self.obj(id)?;
         let b = self.world.body(id);
-        let a = axes_of(&b.r);
+        let a = transpose(&b.r);
         let o0 = Vec3::from(crate::ragdoll::iw::offset(o.prev.0, &o.prev.1, o.offset));
         let o1 = Vec3::from(crate::ragdoll::iw::offset(b.pos, &a, o.offset));
         let quat = |m: &M3| {
@@ -325,7 +320,7 @@ impl PhysWorld {
             for k in 0..self.world.bodies().len() {
                 let id = self.world.bodies()[k];
                 let b = self.world.body(id);
-                let pose = (b.pos, axes_of(&b.r));
+                let pose = (b.pos, transpose(&b.r));
                 if let Some(o) = self.obj_mut(id) {
                     o.prev = pose;
                 }
@@ -601,28 +596,8 @@ pub fn obj_bullet_impact(
     obj_add_force(body, msec_step, p, force);
 }
 
-/// 0x4093c0: `b` when `a - b` stored is under 0, else `a`.
-pub(crate) fn fmax(a: f32, b: f32) -> f32 {
-    if ((w(a) - w(b)) as f32) < 0.0 { b } else { a }
-}
-
-/// 0x4076d0: `v` over its stored length (by 1 when that is not over 0),
-/// and the length.
-pub fn normalize(v: V3) -> (V3, f32) {
-    let l2 = ((w(v[0]) * w(v[0]) + w(v[1]) * w(v[1])) + w(v[2]) * w(v[2])) as f32;
-    let l = w(l2).sqrt() as f32;
-    let d = if -l >= 0.0 { 1.0 } else { l };
-    let inv = (1.0 / w(d)) as f32;
-    (v.map(|x| (w(x) * w(inv)) as f32), l)
-}
-
 /// 0x403a90: `0x5f3759df` less half the bits, one Newton step.
 pub(crate) fn rsqrt(x: f32) -> f32 {
     let y = f32::from_bits(0x5f37_59df - (x.to_bits() >> 1));
     (w(y) * (1.5 - w((w(x) * 0.5) as f32) * w(y) * w(y))) as f32
-}
-
-/// The rotation's columns, the axes the phys object keeps.
-pub(crate) fn axes_of(r: &M3) -> M3 {
-    std::array::from_fn(|i| std::array::from_fn(|j| r[j][i]))
 }

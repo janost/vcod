@@ -18,7 +18,8 @@ use crate::ode::joint::ball::Ball;
 use crate::ode::joint::hinge::Hinge;
 use crate::ode::joint::limot::LimitMotor;
 use crate::ode::math::{M3, V3, mul0_331};
-use crate::ode::phys::{self, Geom, PhysObj, PhysWorld, WorldId, axes_of};
+use crate::ode::math::{transpose, w};
+use crate::ode::phys::{self, Geom, PhysObj, PhysWorld, WorldId};
 use crate::ode::world::PhysDvars;
 use crate::ode::{BodyId, Joint, JointId, Kind, Mass, World};
 
@@ -172,11 +173,6 @@ pub struct Ragdolls {
     generations: Vec<u64>,
     /// The ragdoll clock (0xd5ec534).
     pub(super) time: i32,
-}
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
 }
 
 fn v3(v: Vec3) -> V3 {
@@ -627,7 +623,7 @@ impl Ragdolls {
             mass.adjust(m.mass);
             body.set_mass(mass);
             let pos = body.pos;
-            let axes = axes_of(&body.r);
+            let axes = transpose(&body.r);
             let sb = &mut self.slots[i].bones[b];
             sb.body = Some(id);
             sb.len = len;
@@ -668,7 +664,7 @@ impl Ragdolls {
             let offset = sb.offset;
             let body1 = self.pw.world.body(b1);
             let r1 = body1.r;
-            let anchor = iw::offset(body1.pos, &axes_of(&r1), offset);
+            let anchor = iw::offset(body1.pos, &transpose(&r1), offset);
             let lims = &mut self.slots[i].limits[j];
             if lims.is_empty() {
                 lims.push(Limit {
@@ -932,7 +928,7 @@ impl Ragdolls {
             let Some(id) = sb.body else { return };
             let body = self.pw.world.body(id);
             let prev = self.pw.obj(id).expect("a body's object").prev;
-            let a = axes_of(&body.r);
+            let a = transpose(&body.r);
             let o0 = Vec3::from(iw::offset(prev.0, &prev.1, sb.offset));
             let o1 = Vec3::from(iw::offset(body.pos, &a, sb.offset));
             let quat =

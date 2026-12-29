@@ -7,13 +7,8 @@
 use super::{BOUNCE_VEL, ContactGeom, Dvars, Obj, contact_pass};
 use crate::ode::Body;
 use crate::ode::joint::contact::Surface;
-use crate::ode::math::{V3, add, dot, mul0_331, sub};
+use crate::ode::math::{V3, add, dot, mul0_331, normalize, sub, w};
 use crate::ode::world::{BodyId, World};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// One bone of a self pair: its body, segment, `ragdoll_bone` radius
 /// (def bone +0x30) and friction (+0x40).
@@ -142,13 +137,4 @@ pub fn self_pair(world: &mut World, a: &Bone, oa: &mut Obj, b: &Bone, ob: &mut O
         surface,
         None,
     );
-}
-
-/// 0x55f6e0: `v` over its stored length (1 when that is not over 0) and
-/// the length.
-fn normalize(v: V3) -> (V3, f32) {
-    let l = w(dot(v, v)).sqrt() as f32;
-    let k = if -l < 0.0 { l } else { 1.0 };
-    let inv = (1.0 / w(k)) as f32;
-    (v.map(|x| (w(x) * w(inv)) as f32), l)
 }

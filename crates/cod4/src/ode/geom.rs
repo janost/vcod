@@ -10,13 +10,8 @@
 
 use std::sync::Arc;
 
-use super::math::{M3, V3};
+use super::math::{M3, V3, w};
 use crate::assets::model::PhysBrush;
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// `sqrt(1/2)` as a float widened (the double at 0x70ae70).
 const HALF_SQRT2: f64 = 0.707_106_769_084_930_4;

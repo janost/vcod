@@ -22,15 +22,10 @@ use vcod_common::rng::MsvcRand;
 
 use super::geom::Geom;
 use super::joint::contact::{Contact, Surface};
-use super::math::{M3, V3, cross, dot, normalize3, sub};
+use super::math::{M3, V3, cross, dot, normalize, normalize3, sub, w};
 use super::world::{BodyId, World};
 
 pub use world::{Capsule, Pieces, collide_world};
-
-#[inline]
-fn w(x: f32) -> f64 {
-    x as f64
-}
 
 /// A contact as a collider leaves it (ODE's `dContactGeom`, 0x30 bytes,
 /// with IW's surface flags at +0x2c): position, normal, depth.
@@ -40,6 +35,32 @@ pub struct ContactGeom {
     pub normal: V3,
     pub depth: f32,
     pub surface: u32,
+}
+
+/// The contacts a collide writes (the list 0x5973e0 adds to: room for `max`).
+pub(crate) struct Out<'a> {
+    pub v: &'a mut Vec<ContactGeom>,
+    pub max: usize,
+}
+
+impl Out<'_> {
+    pub fn full(&self) -> bool {
+        self.v.len() >= self.max
+    }
+
+    /// 0x5973e0: nothing once full; false once the contact made it full.
+    pub fn push(&mut self, pos: V3, normal: V3, depth: f32, surface: u32) -> bool {
+        if self.full() {
+            return false;
+        }
+        self.v.push(ContactGeom {
+            pos,
+            normal,
+            depth,
+            surface,
+        });
+        !self.full()
+    }
 }
 
 /// Room for a collide's contacts (the 0x80 0x5a5f20 pushes).
@@ -372,7 +393,7 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     };
     // 0x5a1aa0: each cluster's mean normal (0x4076d0, zero stays zero),
     // then each contact to the cluster it dots most with, five times over.
-    let means = |tags: &[usize]| sums(tags).map(world::normalize);
+    let means = |tags: &[usize]| sums(tags).map(|s| normalize(s).0);
     let mut m = means(&tags);
     for _ in 0..5 {
         for (i, t) in tags.iter_mut().enumerate() {
@@ -401,19 +422,20 @@ pub(crate) fn reduce(c: &[(Vec3, Vec3, f32)]) -> Vec<usize> {
     let sums = sums(&tags);
     let mut out = Vec::new();
     for (k, sum) in sums.iter().enumerate() {
-        let nm = world::normalize(*sum);
+        let nm = normalize(*sum).0;
         let (uy, uz) = if nm[2].abs() < 0.5 {
             (0.0, 1.0)
         } else {
             (1.0, 0.0)
         };
         let x = |a: f32, b: f32, c: f32, d: f32| (w(a) * w(b) - w(c) * w(d)) as f32;
-        let t1 = world::normalize([
+        let t1 = normalize([
             x(nm[1], uz, uy, nm[2]),
             x(nm[2], 0.0, nm[0], uz),
             x(nm[0], uy, 0.0, nm[1]),
-        ]);
-        let t = [t1, world::normalize(cross(nm, t1))];
+        ])
+        .0;
+        let t = [t1, normalize(cross(nm, t1)).0];
         let (mut lo, mut hi) = ([f32::MAX; 2], [-f32::MAX; 2]);
         let (mut lo_at, mut hi_at) = ([usize::MAX; 2], [usize::MAX; 2]);
         let (mut deepest, mut deep_at) = (-f32::MAX, usize::MAX);

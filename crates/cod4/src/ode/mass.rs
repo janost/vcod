@@ -6,7 +6,7 @@
 //! geoms take (cod4-gsc.md 3.6.3). IW's sphere, box and cylinder take the
 //! total mass where ODE 0.5's take a density.
 
-use super::math::{IDENTITY, M3, V3};
+use super::math::{IDENTITY, M3, V3, w};
 
 /// `dMass`: the mass, the centre of mass in the body frame and the inertia
 /// about the body's point of reference.
@@ -156,7 +156,6 @@ impl Mass {
 /// per column (0x5b6680), every assignment stored. `None` when `a` is not
 /// positive definite.
 pub(crate) fn invert_pd3(a: &M3) -> Option<M3> {
-    let w = |x: f32| x as f64;
     let mut l = *a;
     let mut recip = [0.0f32; 3];
     for i in 0..3 {
