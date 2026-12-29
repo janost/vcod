@@ -18,7 +18,7 @@ use vcod_common::collision::{
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld, body_trace};
 
 use super::registry::weapon_at;
-use super::sim::FxQuad;
+use super::sim::{FxQuad, TagPose};
 use vcod_common::net::flags::{EF_FIRING, ET_PLAYER};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_WORLD};
 use vcod_common::net::snapshot::Snapshot;
@@ -1411,18 +1411,18 @@ pub fn nozzles(
     snap: &Snapshot,
     ps_client: i32,
     weapons: &[Option<WeaponDef>],
-    muzzles: &HashMap<u32, (Vec3, Vec3)>,
+    muzzles: &HashMap<u32, TagPose>,
 ) -> Vec<Nozzle> {
     if !p.is_uo() {
         return Vec::new();
     }
     let mut out = Vec::new();
     let mut add = |owner: u32, key: u32, own_view: bool| {
-        if let Some(&(pos, dir)) = muzzles.get(&key) {
+        if let Some(tag) = muzzles.get(&key) {
             out.push(Nozzle {
                 owner,
-                pos,
-                dir,
+                pos: tag.origin,
+                dir: tag.axis[0],
                 own_view,
                 ps_velocity: match own_view {
                     true => Vec3::from_array(PsField::VELOCITY.map(|f| snap.ps.get_f32(p, f))),
@@ -2178,7 +2178,7 @@ mod tests {
         for f in &frames {
             let s = &f.snapshot;
             let own = s.ps.field_i32(p, "clientNum");
-            let muzzles = HashMap::from([(own as u32, (Vec3::ZERO, Vec3::X))]);
+            let muzzles = HashMap::from([(own as u32, TagPose::along(Vec3::ZERO, Vec3::X))]);
             let n = nozzles(p, s, own, &weapons, &muzzles);
             assert!(n.iter().all(|n| n.owner == own as u32 && n.own_view));
             streaming += n.len();

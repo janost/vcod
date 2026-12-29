@@ -309,7 +309,9 @@ retail captures in section 9):
   freed (cod2-combat.md 6.3.1).
 - The killcam replays the killer's view out of the engine's frame
   archive and ends on a use press
-  ([cod2-killcam.md](../research/cod2-killcam.md)).
+  ([cod2-killcam.md](../research/cod2-killcam.md)). The effects start
+  anew at both its ends, a burning smoke grenade's cloud where it stands
+  by then ([cod2-efx.md](../research/cod2-efx.md) 6.10).
 
 **Mounted guns** ([cod2-turrets.md](../research/cod2-turrets.md) 13, 14).
 Use mounts and lets go; the barrel follows the view inside its arcs; the

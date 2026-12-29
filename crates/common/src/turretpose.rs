@@ -188,8 +188,8 @@ impl GunnerPlacement {
 /// `coduo_lnxded` node `+0x34..+0x3c`, half 1): its weight, the goal it
 /// heads for and the seconds left to reach it.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
-struct GoalWeight {
-    weight: f32,
+pub struct GoalWeight {
+    pub weight: f32,
     goal: f32,
     time: f32,
 }
@@ -205,9 +205,9 @@ impl GoalWeight {
 }
 
 /// `XAnimSetGoalWeight` on one node, `None` when it holds no record (UO 0x80c1072 into 0x80c05a2,
-/// 1.5b 0x80bd674): a goal under 0.001 reads 0, the time left is `|goal - weight| * time`, and a
+/// 1.5b 0x80bd674, `CoDMP.exe` 1.1 0x488e80): a goal under 0.001 reads 0, the time left is `|goal - weight| * time`, and a
 /// weight of 0 is raised to `0.001 * goal`.
-fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
+pub fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
     let goal = if goal < MIN_WEIGHT { 0.0 } else { goal };
     if node.is_none() && goal == 0.0 {
         return;
@@ -230,8 +230,8 @@ fn set_goal(node: &mut Option<GoalWeight>, goal: f32, time: f32) {
 }
 
 /// The weight step `G_XAnimUpdate`'s `trap_DObjInitServerTime` runs on every node each frame (UO
-/// 0x80bcc1e, 1.5b 0x80bb130): onto the goal within the step plus 0.001 of its time.
-fn step_goal(n: &mut GoalWeight, dt: f32) {
+/// 0x80bcc1e, 1.5b 0x80bb130; the 1.1 client's 0x485da0): onto the goal within the step plus 0.001 of its time.
+pub fn step_goal(n: &mut GoalWeight, dt: f32) {
     if f64::from(n.time) < f64::from(MIN_WEIGHT) + f64::from(dt) {
         n.weight = n.goal;
         n.time = 0.0;

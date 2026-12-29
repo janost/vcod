@@ -16,6 +16,7 @@ pub mod clipmap;
 pub mod collision;
 pub mod contain;
 pub mod contents;
+pub mod crt;
 pub mod deform;
 pub mod dobjanim;
 pub mod fguard;

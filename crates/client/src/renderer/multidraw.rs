@@ -75,12 +75,7 @@ impl FrameDraws {
         if self.args.is_empty() {
             return;
         }
-        let bytes: Vec<u8> = self
-            .args
-            .iter()
-            .flat_map(|a| a.as_bytes().iter().copied())
-            .collect();
-        queue.write_buffer(&self.buf, 0, &bytes);
+        queue.write_buffer(&self.buf, 0, bytemuck::cast_slice(&self.args));
     }
 
     pub fn buffer(&self) -> &wgpu::Buffer {

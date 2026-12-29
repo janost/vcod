@@ -190,6 +190,11 @@ unless marked lnxded (`cod2_lnxded`). `cl` is a gclient, the playerstate at
   whole). Live the killer's `viewangles[0]` went from 1.02 to 0 on the
   frame of his suicide.
 
+### 5.1 The client's effects
+
+At both ends the client ends every effect and plays the burning smoke grenades
+up to now again: cod2-efx.md 6.10.
+
 ## 6. The retail run
 
 `GT=killcam SECOND=killcam
