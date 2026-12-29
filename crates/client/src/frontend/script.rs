@@ -229,6 +229,7 @@ impl Ui {
                     cvar: arg(1).to_string(),
                     value: arg(2).trim().parse().unwrap_or(0.0),
                     int: cmd[0].eq_ignore_ascii_case("execoncvarintvalue"),
+                    unset: self.server_default(arg(1)).unwrap_or_default(),
                     command: arg(3).to_string(),
                     origin,
                 }),
@@ -498,9 +499,15 @@ impl Ui {
         self.cvar(name, shell)
     }
 
+    fn server_default(&self, name: &str) -> Option<String> {
+        self.server_defaults
+            .get(&name.to_ascii_lowercase())
+            .cloned()
+    }
+
     /// The cvars a menu reads: the UI's own (`ui_mousePitch` on when `m_pitch`
-    /// is negative, as the UI sets it at load), anything this input set, then
-    /// the console's.
+    /// is negative, as the UI sets it at load), anything this input set, the
+    /// console's, then the server's default.
     pub(crate) fn cvar(&self, name: &str, shell: &Shell) -> Option<String> {
         if let Some(i) = key_field(name) {
             return Some(self.key_fields[i].clone());
@@ -524,7 +531,9 @@ impl Ui {
             ),
             lower => match self.server_cvars.get(lower) {
                 Some(v) => Some(v.clone()),
-                None => shell.cvar(name).map(str::to_string),
+                None => {
+                    (shell.cvar(name).map(str::to_string)).or_else(|| self.server_default(lower))
+                }
             },
         }
     }

@@ -2679,6 +2679,34 @@ Sources: `ui_mp_x86.dll` 1.1, 1.5 and `uo_ui_mp_x86.dll`, read with
   selection is `ui_currentNetMap` is INFERRED (Q3's `UI_FeederSelection`);
   vcod draws the selected row's map (`Ui::start_map_preview`).
 
+### 18.5 What the rows show before a player sets them
+
+- Retail's client runs `default_mp.cfg` ahead of its config, so the pages show
+  that file's values: killcam 1 on 1.5 and UO, `scr_drawfriend` and
+  `scr_friendlyfire` 1 on UO alone, every game type's limits, UO's
+  `scr_allow_*`. VERIFIED (the paks, and shots of a retail client with no
+  config). The rest is registered: `g_allowvote` 1 in the UI's cvar table on
+  1.1, and on UO with `g_allowVoteMapRestart`, `MapRotate`, `TypeMap`, `Map`
+  and `GameType` 1, the kick and ban kinds 0. VERIFIED (the tables).
+- 1.5's UI and executable name no `g_allowvote*` cvar; its game module
+  registers them at the first level. VERIFIED (the strings). So a fresh 1.5
+  client shows its vote rows as No.
+- 1.5's and UO's `createserver` copies the game type, kick and ban votes into
+  `ui_allow_vote_*` in `onOpen` and back in `onClose`, both with
+  `execOnCvarIntValue`, which reads an unset cvar as 0. VERIFIED (the files).
+  A fresh 1.5 client therefore sets `g_allowvotegametype` and
+  `g_allowvotetypemap` to 0 when the page closes, against the module's 1.
+  INFERRED.
+- CoD2's `default_mp.cfg` sets `g_gametype random`, which no list entry
+  matches, so its page starts on the first game type (`tdm`); it also sets
+  killcam, forced respawn and friendly indicators to 1. `SV_Init` (Mac
+  0x141d62) names the server `CoD2Host`, `UI_Init` (0x1506ba) registers
+  `g_allowvote` 1. VERIFIED (the iwd, the decompile, a retail shot).
+- vcod reads the same file and the registered votes as the pages' defaults
+  (`create::server_defaults`), under the console's cvars. They are not
+  cvars: `vcod-server` runs `default_mp.cfg` too, so Start passes only what
+  somebody set. 1.5's vote rows show the module's values, not retail's No.
+
 ## 19. List boxes
 
 Sources: `ui_mp_x86.dll` 1.1. Function names are RTCW's, matched by shape.

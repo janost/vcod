@@ -1143,10 +1143,15 @@ pub(crate) mod tests {
                 map: "mp_backlot".into(),
                 gametype,
                 dedicated: 1,
-                // The startup configs' `sv_maxclients 24`, which the
-                // form's Max Players field shows.
+                // What the form shows: 1.7's registered values and the
+                // startup configs' `sv_maxclients 24`.
                 cvars: vec![
+                    ("sv_hostname".into(), "CoD4Host".into()),
                     ("sv_maxclients".into(), "24".into()),
+                    ("sv_minping".into(), "0".into()),
+                    ("sv_maxping".into(), "0".into()),
+                    ("sv_voice".into(), "0".into()),
+                    ("g_allowvote".into(), "1".into()),
                     ("vc_bot_minplayers".into(), "2".into()),
                     ("vc_bot_skill".into(), "2".into()),
                 ],
@@ -1531,10 +1536,14 @@ pub(crate) mod tests {
                 })
                 .count()
         };
-        // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80, empty right
-        // of x 240.
-        let (game, name) = (lit(240, 330, 38, 56), lit(240, 330, 62, 80));
-        assert!(game > 40 && name < game / 4, "{game} {name}");
+        // On the 640x480 grid the Game Mode row is y 34..56 and Server Name's 58..80; the
+        // Password row is empty right of x 240.
+        let layout = f.menus.open().unwrap().layout.as_ref().unwrap();
+        let row = |d: &str| (layout.items.iter()).find(|i| i.dvar.as_deref() == Some(d));
+        let y = |d: &str| row(d).unwrap().rect[1];
+        let top = 62 + (y("g_password") - y("sv_hostname")) as u32;
+        let (game, password) = (lit(240, 330, 38, 56), lit(240, 330, top, top + 18));
+        assert!(game > 40 && password < game / 4, "{game} {password}");
     }
 
     #[test]
@@ -1880,6 +1889,9 @@ pub(crate) mod tests {
             let (on, off) = blink(&f);
             assert_eq!(on, off + 1, "{dvar}'s cursor blinks");
             if dvar == "sv_hostname" {
+                for _ in 0.."CoD4Host".len() {
+                    f.key(KeyCode::Backspace, None);
+                }
                 assert!(f.key(KeyCode::KeyA, Some("my sevef")));
                 f.key(KeyCode::Backspace, None);
                 f.key(KeyCode::KeyA, Some("r"));

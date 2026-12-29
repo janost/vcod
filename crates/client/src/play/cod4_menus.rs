@@ -1213,7 +1213,12 @@ impl ScriptMenus {
             // The console's `developer`, which `options_game`'s language
             // row is `visible when` (cod4-hud.md 12.6).
             "developer" => self.host.cvars.get("developer").cloned(),
-            _ => browser::ui_dvar(&key).map(str::to_string),
+            _ => (front::REGISTERED
+                .iter()
+                .find(|(n, _)| *n == key)
+                .map(|r| r.1))
+            .or_else(|| browser::ui_dvar(&key))
+            .map(str::to_string),
         }
     }
 
