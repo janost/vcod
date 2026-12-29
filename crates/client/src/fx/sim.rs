@@ -1987,8 +1987,8 @@ fn push_quads<'a>(
         if p.is_light || p.debris.is_some() || !live(p, now) || is_cloud(p) {
             continue;
         }
-        // An element with no `shaders` list draws retail's `<default>`; every stock one
-        // is zero-sized (grammar doc R4). CoD2's without a material draws nothing.
+        // An element with no `shaders` list draws retail's `<default>` (grammar doc R4). CoD2's
+        // without a material draws nothing.
         let default;
         let shader = match (&*p.shader, &p.cod2) {
             ("", Some(_)) => continue,

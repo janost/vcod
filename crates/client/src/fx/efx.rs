@@ -326,10 +326,16 @@ pub struct Cod4Emit {
 }
 
 impl Default for Emitter {
-    /// Defaults for keys absent from the file: grammar doc section 4 and R7.
-    /// The template initializer (CoDMP.exe 0x49a460) sets `life` to 1 ms.
+    /// Defaults for keys absent from the file, as the template initializer writes them
+    /// (CoDMP.exe 0x49a460, grammar doc R7).
     fn default() -> Self {
         let zero1 = R1 { a: 0.0, b: 0.0 };
+        let one = R1 { a: 1.0, b: 1.0 };
+        let hold = Curve {
+            start: one,
+            end: one,
+            ramp: Ramp::HOLD,
+        };
         let zero3 = R3 {
             a: [0.0; 3],
             b: [0.0; 3],
@@ -339,12 +345,12 @@ impl Default for Emitter {
             name: None,
             flags: 0,
             spawn_flags: 0,
-            count: R1 { a: 1.0, b: 1.0 },
-            life: R1 { a: 1.0, b: 1.0 },
+            count: one,
+            life: one,
             delay: zero1,
             // Only read under the orgOnSphere/orgOnCylinder spawnFlags.
-            radius: R1 { a: 1.0, b: 1.0 },
-            height: R1 { a: 1.0, b: 1.0 },
+            radius: one,
+            height: one,
             origin: zero3,
             origin2: zero3,
             velocity: zero3,
@@ -363,29 +369,13 @@ impl Default for Emitter {
             emit_fx: Vec::new(),
             death_fx: Vec::new(),
             play_fx: Vec::new(),
-            density: zero1,
-            variance: zero1,
-            size: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
-            size2: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
+            density: R1 { a: 10.0, b: 10.0 },
+            variance: one,
+            size: hold.clone(),
+            size2: hold.clone(),
             non_uniform_scale: false,
-            length: Curve {
-                start: zero1,
-                end: zero1,
-                ramp: Ramp::HOLD,
-            },
-            alpha: Curve {
-                start: R1 { a: 1.0, b: 1.0 },
-                end: R1 { a: 1.0, b: 1.0 },
-                ramp: Ramp::HOLD,
-            },
+            length: hold.clone(),
+            alpha: hold,
             rgb: CurveV3 {
                 start: R3 {
                     a: [1.0; 3],
@@ -942,56 +932,10 @@ Tail
         assert!(chained >= 260, "{chained}");
     }
 
-    /// `fx::sim` draws no quad for an element without `shaders`, where
-    /// retail draws `<default>` at the element's size (grammar doc R4):
-    /// the two agree only while every such stock element is zero-sized.
-    fn elements_without_shaders_are_zero_sized(fs: &vcod_common::pk3::Pk3Fs) {
-        let mut seen = 0;
-        for name in fs.names_with_suffix(".efx") {
-            let eff = super::parse(&fs.read(&name).unwrap());
-            let drawn = [
-                Kind::Particle,
-                Kind::OrientedParticle,
-                Kind::Cylinder,
-                Kind::Tail,
-                Kind::Line,
-            ];
-            for em in eff.emitters.iter().filter(|em| drawn.contains(&em.kind)) {
-                assert!(em.shaders.iter().all(|s| !s.is_empty()), "{name}");
-                if !em.shaders.is_empty() {
-                    continue;
-                }
-                seen += 1;
-                let zero = |c: &Curve| [c.start, c.end].iter().all(|r| r.a == 0.0 && r.b == 0.0);
-                assert!(zero(&em.size) && zero(&em.length), "{name}: {:?}", em.name);
-            }
-        }
-        // 1.1: boom_dirt's `Particle {}` and fx/test/modeltest.efx.
-        assert!(seen >= 2, "{seen}");
-    }
-
-    #[test]
-    fn every_stock_element_without_shaders_is_zero_sized() {
-        if let Some(fs) = vcod_common::testing::game_fs() {
-            elements_without_shaders_are_zero_sized(&fs);
-        }
-    }
-
     #[test]
     fn a_hostile_effect_never_panics() {
         vcod_common::testing::fuzz("efx", TRACER.as_bytes(), 3000, |b| {
             super::parse(b);
         });
-    }
-
-    mod uo {
-        use super::*;
-
-        #[test]
-        fn every_uo_element_without_shaders_is_zero_sized() {
-            if let Some(fs) = vcod_common::testing::uo_fs() {
-                elements_without_shaders_are_zero_sized(&fs);
-            }
-        }
     }
 }

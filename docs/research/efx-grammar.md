@@ -155,8 +155,9 @@ R7 reads the template initializer; this table states the result per key, with th
 |---|---|---|
 | `alpha` sub-block | 1.0 | VERIFIED (R7). Of the 900 blocks that can carry it (`Particle`, `Decal`, `Cylinder`, `Line`, `OrientedParticle`, `Tail`), 830 set it. `fx/impacts/small_rock.efx`'s 2nd `Particle` has `rgb { flags linear }` with no `start`/`end`, so a curve sub-block need not hold a value. |
 | `rgb` sub-block | white (1,1,1) | VERIFIED (R7). 794 of 971 blocks that can carry it (the same set plus `Light`) set it. |
-| `start` absent, `end` present | the curve's default: 0 for `size`/`size2`/`length`, 1.0 for `alpha`, white for `rgb` | VERIFIED (R7). `fx/error.efx`'s `size { end 133 parm 4 flags wave }` has no `start`. |
-| `end` absent, `start` present | the same per-curve default. A `linear` curve ramps to it: `size { start 210 flags linear }` shrinks to 0 | VERIFIED (R3, R7). 48 `size` curves pair `linear` with no `end`. `fx/impacts/small_glass.efx`'s `Decal` `size { start 3 4 }` has no flags and is constant. |
+| `size`/`size2`/`length` sub-block | 1.0 | VERIFIED (R7). A model without one draws at scale 1 (`fx/impacts/glass_shatter2.efx`). |
+| `start` absent, `end` present | the curve's default: 1.0, white for `rgb` | VERIFIED (R7). `fx/error.efx`'s `size { end 133 parm 4 flags wave }` has no `start`. |
+| `end` absent, `start` present | the same per-curve default. A `linear` curve ramps to it: `size { start 210 flags linear }` shrinks to 1 | VERIFIED (R3, R7). 48 `size` curves pair `linear` with no `end`. `fx/impacts/small_glass.efx`'s `Decal` `size { start 3 4 }` has no flags and is constant. |
 | curve `flags` absent, `start` and `end` present | holds `start` for the whole life; `end` is ignored | VERIFIED (R3): the fraction stays 1.0 unless `linear` is set. 101 of 1089 `size` blocks carry no `flags`, all with `start`. |
 | `velocity` | (0,0,0) | VERIFIED (R7). `default_hit.efx`'s first `Particle` has none; no `Decal` carries one. |
 | `gravity` | 0 | VERIFIED (R7). |
@@ -169,7 +170,7 @@ R7 reads the template initializer; this table states the result per key, with th
 | `nonUniformScale` | 0; `size2` unused | VERIFIED (R4). All 81 occurrences are `1`, and `size2` never appears without it. |
 | `flags`/`spawnFlags` | empty | VERIFIED (R7, zeroed template). |
 | `cullrange` | 0, never culled | VERIFIED (R7): the runner's `if (cullrange == 0)` branch (0x493a1f) skips the distance check. 206 of 1090 blocks that can carry it set it. |
-| `density`/`variance` | 0: an `emitfx` emitter plays on every 12 ms step of its path | VERIFIED (R7, R10). They space `emitfx` plays only; an `Emitter` spawns `count` instances like any element. |
+| `density`/`variance` | 10 and 1 | VERIFIED (R7, R10). They space `emitfx` plays only; an `Emitter` spawns `count` instances like any element. |
 | `radius`/`height` under `orgOnSphere`/`orgOnCylinder` | 1.0, a unit sphere or cylinder | VERIFIED (R7). Not seen in the corpus; every such block sets `radius`. |
 | `radius`/`height` without either flag | ignored | VERIFIED (R6). `fx/tagged/tracers.efx`'s `radius 45 55` / `height 100 10` do nothing. |
 | `delay` | 0 | VERIFIED (R7). |
@@ -379,9 +380,9 @@ vcod: `fx::sim::push_ring`, `fov` at the stock 80.
 
 - VERIFIED: the `shaders` handler (0x49c8b0) registers each name and pushes its handle onto the template's list (+0x68..+0x74); a block without the key leaves the list empty. The sprite spawn (case 1 of 0x494050, the constructor call 0x49f360 at 0x495169) takes its shader from 0x492780, which returns a random entry, or 0 for an empty list, and the constructor stores it as the refEntity's `customShader` (+0x68).
 - VERIFIED: 0x4d5170 adds a sprite, tail, line or cylinder (`reType` 4..15 but 11) through its `customShader` with only an upper range check, and 0x4fdb30 zeroes the shader count before 0x4fd780 registers `<default>`, so handle 0 is `<default>`: such an element draws the default image.
-- VERIFIED, census (`every_stock_element_without_shaders_is_zero_sized` and `every_uo_element_without_shaders_is_zero_sized` in `fx/efx.rs`): 2 elements of the 1.1 paks (the bare `Particle {}` in `fx/explosions/boom_dirt.efx`, one in `fx/test/modeltest.efx`) and 62 of United Offensive's `uo/` paks have no `shaders`. The UO ones are mostly the `call_impactmark` and `call_shockwave` carriers of `fx/explosions/vehicles/*_complete.efx` and `lofx/`, which only fly to their `impactfx`, plus UO's own `boom_dirt`, `modeltest`, `artillery/pak88_sideorient`, `map_foy/nests/towersoundcall` and `map_trenches/stuka_hitground`. Every one has zero `size` and `length` (R7's default), so retail draws them with no area.
+- VERIFIED, census: 2 elements of the 1.1 paks (the bare `Particle {}` in `fx/explosions/boom_dirt.efx`, one in `fx/test/modeltest.efx`) and 62 of United Offensive's `uo/` paks have no `shaders`. The UO ones are mostly the `call_impactmark` and `call_shockwave` carriers of `fx/explosions/vehicles/*_complete.efx` and `lofx/`, which only fly to their `impactfx`, plus UO's own `boom_dirt`, `modeltest`, `artillery/pak88_sideorient`, `map_foy/nests/towersoundcall` and `map_trenches/stuka_hitground`. Three UO ones set a `size` of 0. The rest set none, so retail draws the default image 2 units wide (R7's default). VERIFIED (pictures, UO retail, a `Particle` of `life` alone beside one with `size` 4: both a dark box with a black rim, a quarter as wide).
 - INFERRED: United Offensive picks the same way (CoDUOMP.exe 0x4a7770, the same rand-or-0 pick off a template list).
-- vcod: `fx::sim::push_quads` gives a CoD1 particle with no shader the quad's shader `<default>` (`shader::DEFAULT_SHADER`), and the fx pass draws it through `shader::default_material` (`renderer::fx_material`): `*default` opaque, writing depth, `identityLighting`, sort opaque. A stock element still draws no area; a third-party one with a size shows the default image, as on retail. A CoD2 element with no material draws nothing.
+- vcod: `fx::sim::push_quads` gives a CoD1 particle with no shader the quad's shader `<default>` (`shader::DEFAULT_SHADER`), and the fx pass draws it through `shader::default_material` (`renderer::fx_material`): `*default` opaque, writing depth, `identityLighting`, sort opaque.  A CoD2 element with no material draws nothing.
 
 ## R5. A `Tail` is anchored at its head, and `length` is the full length
 
@@ -436,7 +437,7 @@ No per-effect or global size scale exists on these paths, and muzzle-flash world
 
 ## R7. Every "missing key" default, from the template initializer
 
-The allocator FUN_00497640 @ 0x497640 does `memset(t, 0, 0x25c)`, then the default initializer FUN_0049a460 @ 0x49a460 (called at 0x49337a, before the key parser) writes these, all `1.0f`:
+The allocator FUN_00497640 @ 0x497640 does `memset(t, 0, 0x25c)`, then the default initializer FUN_0049a460 @ 0x49a460 (called at 0x49337a, before the key parser) writes these, `1.0f` but for `density`:
 
 | template offsets | key | default |
 |---|---|---|
@@ -446,12 +447,20 @@ The allocator FUN_00497640 @ 0x497640 does `memset(t, 0, 0x25c)`, then the defau
 | +0x114/+0x118 | `radius` | 1 |
 | +0x1ac..+0x1d8 | `rgb` start+end (2 x 3 x 2) | white |
 | +0x1e4..+0x1f0 | `alpha` start+end | 1.0 |
+| +0x1fc..+0x208 | `size` start+end | 1.0 |
+| +0x214..+0x220 | `size2` start+end | 1.0 |
+| +0x22c..+0x238 | `length` start+end | 1.0 |
+| +0x244..+0x250 | a sixth curve that only the template's copies read | 1.0 |
+| +0x19c/+0x1a0 | `density` | 10.0 |
+| +0x1a4/+0x1a8 | `variance` | 1.0 |
+
+VERIFIED (the instructions): 1.5's (CoDMP.exe 0x49f990) writes the same offsets, United Offensive's (CoDUOMP.exe 0x4aad00) the same fields. CoD2's list is the same (`cod2-efx.md` 1.3).
 
 VERIFIED: the `life` handler 0x49b5f0 stores its pair at +0x5c/+0x60, and the `bounce`/`intensity` handler 0x49b710 at +0x254/+0x258 (and ORs 0x2000000 into +0xb8). So the first pair is `life`, and an absent `life` is 1 ms, not 0; reading that pair as `bounce` is a past mistake. The `Decal` spawn passes `ftol(life)` as the mark's lifetime (0x496941..0x49696f, `cod11-events-and-fx.md` section 9). vcod: an absent `life` is 1 ms too (`fx::efx::Emitter::default`), so a particle lives until its age passes 1 ms and a decal's mark expires the first frame more than 1 ms later.
 
-Everything else stays 0: `delay`, `origin`, `velocity`, `acceleration`, `gravity`, `rotation`, `rotationDelta`, `cullrange`, and the whole `size`/`size2`/`length` block (+0x1fc..+0x240).
+Everything else stays 0: `delay`, `origin`, `velocity`, `acceleration`, `gravity`, `rotation`, `rotationDelta` and `cullrange`.
 
-So `start` and `end` share one default per curve, and a curve that sets only one interpolates against the other: `size { start 210 flags linear }` fades 210 -> 0, `alpha { start 0.5 flags linear }` ramps 0.5 -> 1.0.
+So `start` and `end` share one default per curve, and a curve that sets only one interpolates against the other: `size { start 210 flags linear }` fades 210 -> 1, `alpha { start 0.5 flags linear }` ramps 0.5 -> 1.0.
 
 `cullrange 0`, the default, never culls: the spawner's `if (cullrange == 0)` branch skips the distance check.
 
