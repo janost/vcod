@@ -725,7 +725,8 @@ vcod differs from retail here:
     lerp (0x3002f840), so the entity `vmMain` 12 frames the bolt with is
     the playerstate's.
   - vcod builds that body from the playerstate (`play::seat::own_body`,
-    under `play::seat::adds_view_body`), poses it in `build_instances`
+    under `play::seat::adds_view_body`), steps it in `build_instances`,
+    poses it when a tag is read (`cod11-client-perf.md` 7)
     and keeps it out of the draw list, the muzzles, the shadows and the
     entity positions. A free spectator's frame carries neither bit, so an
     effect on it plays nothing.

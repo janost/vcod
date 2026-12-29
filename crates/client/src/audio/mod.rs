@@ -983,6 +983,11 @@ impl AudioSystem {
         Source::Entity { num: ent, pos }
     }
 
+    /// The bodies with a fire loop, whose `muzzles` [`Self::step_fire_loops`] reads.
+    pub fn fire_loop_bodies(&self) -> impl Iterator<Item = u32> {
+        self.fire_loops.keys().copied()
+    }
+
     /// Runs the fire loops `ms` on (`cg.frametime`): each keeps its loop
     /// alias playing on the body while time is left, then plays the stop
     /// alias once and ends. Both start at `fire_loop_source`.
