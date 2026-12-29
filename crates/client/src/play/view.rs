@@ -330,7 +330,7 @@ pub struct OnlineView {
     /// `cg_drawGun`, set by the caller each frame.
     pub draw_gun: DrawGun,
     /// How far into its clip the frame that starts one is: the frame's length, as retail moves
-    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61). 0 but in a demo.
+    /// the anims after it picks them (cgame 0x3003758b, 0x30036e61).
     pub clip_lead_ms: f64,
     /// The playerstate's shellshock and the console's `cg_shellshock`.
     pub shock: super::shock::ShellShock,
@@ -618,27 +618,29 @@ impl OnlineView {
         };
         let clip_empty = held.is_some_and(|d| ps.ammoclip.get(d.clip_index) == Some(&0));
         let frac = ps.ads_frac;
-        let (_, ms_in, trend) = (self.clock).update(ps.weap_anim, frac, now_ms, self.clip_lead_ms);
-        let trend = held_trend(&mut self.trend, trend, frac);
+        let trend = held_trend(&mut self.trend, self.clock.trend(frac), frac);
 
         let def = &w.def;
         let sighted = ps.pm_flags & PMF_ADS != 0;
-        let wanted = weapon::view_anim(def, ps.weap_anim, clip_empty, sighted);
-        let idle = weapon::view_anim(def, 0, clip_empty, sighted);
-        let clip_ms = w
-            .anims
-            .get(&wanted)
-            .map_or(0.0, |(a, _)| f64::from(a.duration()) * 1000.0);
-        // Run in the clip's own time, so a stretched clip ends on schedule.
-        let ms_in = ms_in * weapon::clip_rate(def, wanted, clip_ms);
-        let (anim, ms) = weapon::resolve(def, wanted, ms_in, clip_ms, idle);
-        // A clip named but not loaded plays idle.
-        let (anim, clip) = match w.anims.get(&anim) {
-            Some((c, _)) => (anim, c),
-            None => (WeaponAnim::Idle, &w.anims[&WeaponAnim::Idle].0),
-        };
-        let looping = matches!(anim, WeaponAnim::Idle | WeaponAnim::EmptyIdle);
-        let pos = clip.frame_pos((ms / 1000.0) as f32, looping);
+        // A clip not named or not loaded plays idle.
+        let mut wanted = weapon::view_anim(def, ps.weap_anim, clip_empty, sighted);
+        for next in [
+            weapon::view_anim(def, 0, clip_empty, sighted),
+            WeaponAnim::Idle,
+        ] {
+            if !w.anims.contains_key(&wanted) {
+                wanted = next;
+            }
+        }
+        let clip_ms = |a| f64::from(w.anims[&a].0.duration()) * 1000.0;
+        let rate = |a| weapon::clip_rate(def, a, clip_ms(a));
+        let (anim, ms) = self
+            .clock
+            .clip(ps.weap_anim, wanted, now_ms, self.clip_lead_ms, |a| {
+                clip_ms(a) / rate(a)
+            });
+        let clip = &w.anims[&anim].0;
+        let pos = clip.frame_pos((ms * rate(anim) / 1000.0) as f32, clip.looping);
         w.pose(frac, frac >= 1.0 || trend > 0, anim, pos);
         // two models, hands then gun, in set_viewmodel order
         let bone_sets = (0..2)
@@ -927,13 +929,14 @@ mod tests {
     #[test]
     fn not_drawing_restarts_the_clip_clock() {
         let mut view = OnlineView::default();
-        view.clock.update(10 | 512, 0.5, 0.0, 0.0);
+        let raise = |view: &mut OnlineView, now: f64| {
+            let raise = WeaponAnim::Raise;
+            view.clock.clip(10 | 512, raise, now, 0.0, |_| 400.0).1
+        };
+        raise(&mut view, 0.0);
         view.trend = 1;
         view.frame(CG_FOV, &[], None, 100.0, None, Vec3::Z);
-        assert!(
-            view.clock.update(10 | 512, 0.5, 200.0, 0.0).0,
-            "raise restarts"
-        );
+        assert_eq!(raise(&mut view, 200.0), 0.0, "raise restarts");
         assert_eq!(view.trend, 0);
     }
 
@@ -1137,6 +1140,20 @@ mod tests {
             fired.push(fire);
         }
         assert_ne!(fired[0], fired[9], "the fire clip plays");
+        // Back at `weapAnim` 0 the shot plays out before idle (cgame 0x30034420).
+        let mut held = OnlineView::default();
+        held.sync_rig(&fs, &cs, &ps(1, 82));
+        pose(&mut held, &hip, 0.0);
+        pose(&mut held, &shot, 16.0);
+        for now in [176.0, 200.0, 232.0] {
+            let (rest, _) = pose(&mut view, &hip, now);
+            assert_eq!(rest, pose(&mut held, &shot, now).0, "{now} ms");
+            assert_ne!(rest, pose(&mut idle, &hip, now).0, "{now} ms");
+        }
+        assert_eq!(
+            pose(&mut view, &hip, 900.0).0,
+            pose(&mut idle, &hip, 900.0).0
+        );
 
         assert!(view.flash.is_some(), "the gun has a tag_flash");
         assert!(view.brass.is_some(), "and a tag_brass");

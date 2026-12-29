@@ -6,7 +6,7 @@
 
 use glam::{Mat4, Vec2, Vec3, Vec4};
 use vcod_common::fguard;
-use vcod_common::mapworld::MapWorld;
+use vcod_common::mapworld::{MapWorld, SpotCasters};
 
 /// A partition's side in texels; the atlas stacks the near partition over
 /// the far one, 1024 x 2048.
@@ -573,16 +573,23 @@ pub struct CasterGroup {
 /// Retail culls each surface on its own (`R_AddCellSurfacesAndCullGroupsInFrustumDelayed`); the
 /// groups trade that for fewer draws.
 pub fn caster_groups(w: &MapWorld, soup_model: &[u32], cell: f32) -> Vec<CasterGroup> {
-    let mut groups: std::collections::BTreeMap<(Option<u16>, i32, i32), CasterGroup> =
-        Default::default();
     let mut smodel = vec![false; w.soups.len()];
     for &(_, first, count) in w.static_lods.iter().flat_map(|l| l.lods.iter()) {
         smodel[first as usize..(first + count) as usize].fill(true);
     }
-    for (si, s) in w.soups.iter().enumerate() {
-        if soup_model.get(si) != Some(&0) || s.index_count == 0 || smodel[si] {
-            continue;
-        }
+    let world = (0..w.soups.len()).filter(|&si| soup_model.get(si) == Some(&0) && !smodel[si]);
+    grouped(w, world, cell)
+}
+
+/// The world's part of a spot light's casters, a group a material (`MapWorld::spot_casters`).
+pub fn spot_groups(w: &MapWorld, spot: &SpotCasters) -> Vec<CasterGroup> {
+    grouped(w, spot.soups.iter().map(|&si| si as usize), f32::INFINITY)
+}
+
+fn grouped(w: &MapWorld, soups: impl Iterator<Item = usize>, cell: f32) -> Vec<CasterGroup> {
+    let mut groups: std::collections::BTreeMap<(Option<u16>, i32, i32), CasterGroup> =
+        Default::default();
+    for si in soups.filter(|&si| w.soups[si].index_count > 0) {
         let Some((cut, idx, lo, hi)) = caster_soup(w, si) else {
             continue;
         };
@@ -626,6 +633,8 @@ fn caster_soup(w: &MapWorld, si: usize) -> Option<(Option<u16>, Vec<u32>, Vec3, 
 /// material, world vertex indices), and the bounds of them all.
 #[derive(Clone, Debug, PartialEq)]
 pub struct SmodelCaster {
+    /// Its place in `MapWorld::static_lods`.
+    pub place: u32,
     /// Its placement's LOD pick (`StaticLod::pick`).
     pub lod: vcod_common::mapworld::StaticLod,
     pub lods: Vec<Vec<(Option<u16>, Vec<u32>)>>,
@@ -638,8 +647,9 @@ pub struct SmodelCaster {
 pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
     w.static_lods
         .iter()
-        .filter(|sl| sl.casts)
-        .filter_map(|sl| {
+        .enumerate()
+        .filter(|(_, sl)| sl.casts)
+        .filter_map(|(place, sl)| {
             let (mut lo, mut hi) = (Vec3::splat(f32::MAX), Vec3::splat(-f32::MAX));
             let lods: Vec<Vec<(Option<u16>, Vec<u32>)>> = sl
                 .lods
@@ -657,6 +667,7 @@ pub fn smodel_casters(w: &MapWorld) -> Vec<SmodelCaster> {
                 })
                 .collect();
             lods.iter().any(|l| !l.is_empty()).then(|| SmodelCaster {
+                place: place as u32,
                 lod: sl.clone(),
                 lods,
                 lo,

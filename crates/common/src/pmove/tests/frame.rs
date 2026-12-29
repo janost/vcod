@@ -1,32 +1,90 @@
 //! `PmoveSingle`'s arms, the knockback timer and the default arm's tail.
 
 use super::*;
-use crate::net::msg::UserCmd;
+use crate::net::msg::{self, UserCmd};
 
+/// Attack, forward and lean-left are held: the mounted arm (0x34274), a seat (game 0x2de0a) and
+/// the dead ones (0x3416a) each read their own share of them.
 #[test]
-fn every_arm_drops_the_timer_and_eases_a_lean_back() {
+fn every_arm_takes_its_share_of_a_held_cmd() {
     let w = flat();
     let w = MoveWorld::bare(&w);
-    let seat = VehicleSeat {
-        kind: 2,
-        pos: 1,
-        angles: [0.0; 3],
+    let rifle = WeaponDef {
+        clip_size: 15,
+        fire_time: 0.1,
+        ammo_index: 1,
+        clip_index: 1,
+        ..WeaponDef::default()
     };
-    for arm in ["free", "linked", "mounted", "seat", "dead", "dead linked"] {
+    let weapons = [None, Some(rifle)];
+    let cmd = UserCmd {
+        weapon: 1,
+        buttons: msg::BUTTON_ATTACK,
+        wbuttons: msg::WBUTTON_LEAN_LEFT,
+        forward: 127,
+        angles: [0, 100, 0],
+        ..Default::default()
+    };
+    // Moves, fires, eases a lean carried to the key's side.
+    for (arm, moves, fires, eases) in [
+        ("free", true, true, false),
+        ("linked", false, true, false),
+        ("mounted", false, false, true),
+        ("mounted off a ladder", false, false, true),
+        ("seat driver", false, false, true),
+        ("seat 3 of a four-wheel", false, true, true),
+        ("dead", false, false, true),
+        ("dead linked", false, false, true),
+    ] {
         let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.125), 0.0);
         ps.rules = MoveRules::Uo;
-        ps.linked = matches!(arm, "linked" | "seat" | "dead linked");
-        ps.mounted = (arm == "mounted").then_some(Stance::Stand);
-        ps.seat = (arm == "seat").then_some(seat);
+        ps.on_ground = true;
+        weapon::give(&mut ps, 1, 1);
+        ps.weapon = 1;
+        ps.ammoclip[1] = 10;
         ps.knockback_ms = 20.0;
-        ps.lean = 0.5;
-        let step = |ps: &mut PlayerState| match arm {
-            "dead" | "dead linked" => dead_cmd(ps, &UserCmd::default(), &w, 0.016),
-            _ => drop(pmove(ps, &PmInput::default(), &w, 0.016, &[])),
+        ps.lean = -0.4;
+        let seat = |kind, pos| VehicleSeat {
+            kind,
+            pos,
+            angles: [0.0; 3],
         };
-        step(&mut ps);
+        ps.seat = match arm {
+            "seat driver" => Some(seat(2, 1)),
+            "seat 3 of a four-wheel" => Some(seat(1, 3)),
+            _ => None,
+        };
+        ps.linked = ps.seat.is_some() || matches!(arm, "linked" | "dead linked");
+        ps.mounted = arm.starts_with("mounted").then_some(Stance::Crouch);
+        if arm == "mounted off a ladder" {
+            ps.on_ladder = true;
+            ps.since_jump_ms = 10_000.0;
+            ps.velocity = Vec3::new(0.0, 0.0, 200.0);
+        }
+        let (from, bob) = (ps.origin, ps.bob_cycle);
+        let step = |ps: &mut PlayerState| {
+            let ring = &mut cmd::EventRing::default();
+            if arm.starts_with("dead") {
+                cmd::dead_step(ps, ring, &cmd, 0.016, &w, &weapons, false);
+                Vec::new()
+            } else {
+                cmd::player_step(ps, &mut [0; 3], ring, &cmd, 0.016, &w, &weapons).events
+            }
+        };
+        let events = step(&mut ps);
+        let fired = events.iter().any(|e| e.event == weapon::EV_FIRE_WEAPON);
+        assert_eq!(ps.origin != from, moves, "{arm}: at {}", ps.origin);
+        assert_eq!(fired, fires, "{arm}: {events:?}");
         assert_eq!(ps.knockback_ms, 4.0, "{arm}");
-        assert!(ps.lean < 0.5, "{arm}: {}", ps.lean);
+        assert_eq!(ps.lean > -0.4, eases, "{arm}: {}", ps.lean);
+        assert_eq!(ps.last_cmd_angles, [0, 100], "{arm}");
+        if arm.starts_with("mounted") {
+            assert_eq!((ps.stance, ps.ducked), (Stance::Crouch, true), "{arm}");
+            assert!(!ps.on_ground, "{arm}");
+            assert!(!ps.on_ladder, "{arm}");
+            assert_eq!(ps.bob_cycle, bob, "{arm}");
+            assert!(events.is_empty(), "{arm}: {events:?}");
+        }
         step(&mut ps);
         assert_eq!(ps.knockback_ms, 0.0, "{arm}");
     }
@@ -181,63 +239,6 @@ fn a_corpse_sheds_twenty_units_a_frame_on_the_ground() {
     let (coarse, fine) = (slide(0.033), slide(0.016));
     assert!((20.0..35.0).contains(&coarse), "{coarse}");
     assert!(fine < coarse - 5.0, "{fine} against {coarse}");
-}
-
-/// 0x34274 (docs/research/cod11-turrets.md, section 5).
-#[test]
-fn a_mounted_player_does_not_move_or_fire() {
-    let world = flat();
-    let world = MoveWorld::bare(&world);
-    let mut ps = PlayerState::spawn(Vec3::new(0.0, 0.0, 0.0), 0.0);
-    ps.mounted = Some(Stance::Stand);
-    let input = PmInput {
-        forward: 127.0,
-        attack: true,
-        ..Default::default()
-    };
-    let before = ps.origin;
-    let events = pmove(&mut ps, &input, &world, 0.05, &[]);
-    assert_eq!(ps.origin, before);
-    assert!(!ps.on_ground, "groundEntityNum NONE while mounted");
-    assert!(
-        events.iter().all(
-            |e| e.event != weapon::EV_FIRE_WEAPON && e.event != weapon::EV_FIRE_WEAPON_LASTSHOT
-        )
-    );
-}
-
-/// 0x316f4 (docs/research/cod11-turrets.md, section 5).
-#[test]
-fn a_mounted_player_takes_the_gun_stance_whatever_the_cmd_asks() {
-    let world = flat();
-    let world = MoveWorld::bare(&world);
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.mounted = Some(Stance::Prone);
-    let input = PmInput {
-        crouch: true,
-        ..Default::default()
-    };
-    pmove(&mut ps, &input, &world, 0.05, &[]);
-    assert_eq!(ps.stance, Stance::Prone);
-    assert_eq!(ps.lean, 0.0);
-}
-
-/// 0x34274 calls no footstep routine, so a gunner mounted off a ladder
-/// neither steps nor stays on it.
-#[test]
-fn a_mounted_player_takes_no_step_and_leaves_the_ladder() {
-    let world = flat();
-    let world = MoveWorld::bare(&world);
-    let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0);
-    ps.mounted = Some(Stance::Stand);
-    ps.on_ladder = true;
-    ps.since_jump_ms = 10_000.0;
-    ps.velocity = Vec3::new(0.0, 0.0, 200.0);
-    let before = ps.bob_cycle;
-    let events = pmove(&mut ps, &PmInput::default(), &world, 0.05, &[]);
-    assert!(!ps.on_ladder);
-    assert_eq!(ps.bob_cycle, before);
-    assert!(events.is_empty(), "{events:?}");
 }
 
 /// The mounted arm runs no ground trace (turrets doc 5): off a steep face the gunner does not read

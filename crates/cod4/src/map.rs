@@ -458,6 +458,9 @@ pub struct Map {
     pub primary_lights: Vec<PrimaryLight>,
     /// Each primary light's region hulls (`GfxWorld::lightRegion`).
     pub light_regions: Vec<Vec<crate::assets::world::LightRegionHull>>,
+    /// `GfxWorld::shadowGeom` by primary light: places in [`Map::surfaces`] and
+    /// [`Map::static_models`] a spot's shadow map draws.
+    pub shadow_geom: Vec<[Vec<u16>; 2]>,
     /// `sunPrimaryLightIndex`.
     pub sun_light_index: u32,
     /// `GfxWorld::sunLight`'s colour, the sun's `sunDiffuse`
@@ -921,6 +924,19 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
     for &s in &sky_surfaces {
         ensure!((s as usize) < surfaces.len(), "sky surface {s}");
     }
+    let list = |b: &Option<_>| b.as_deref().map(u16s).unwrap_or_default();
+    let shadow_geom: Vec<[Vec<u16>; 2]> = g
+        .shadow_geom
+        .iter()
+        .map(|[surfaces, models]| [list(surfaces), list(models)])
+        .collect();
+    for (i, [listed, placed]) in shadow_geom.iter().enumerate() {
+        ensure!(
+            listed.iter().all(|&s| usize::from(s) < surfaces.len())
+                && placed.iter().all(|&m| usize::from(m) < static_models.len()),
+            "light {i}: shadow geometry past the map's"
+        );
+    }
     let mut cull_groups = Vec::new();
     for (i, c) in g
         .cull_groups
@@ -980,6 +996,7 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         models,
         primary_lights: Vec::new(),
         light_regions: g.light_regions.clone(),
+        shadow_geom,
         sun_light_index: g.sun_primary_light_index,
         sun_colour: g.sun_colour,
         entity_string: String::new(),
