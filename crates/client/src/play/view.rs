@@ -11,7 +11,7 @@ use vcod_common::collision::{CONTENTS_WATER, CollisionWorld};
 use vcod_common::movetrace::MoveWorld;
 use vcod_common::net::msg;
 use vcod_common::net::msg::PsField;
-use vcod_common::net::protocol::{CS_MODELS_V1, Cod1Wire};
+use vcod_common::net::protocol::{CS_LAYOUT_V1, Cod1Wire};
 use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::aim;
@@ -384,7 +384,7 @@ impl OnlineView {
     }
 
     fn models(&self) -> usize {
-        self.cs_models.unwrap_or(CS_MODELS_V1)
+        self.cs_models.unwrap_or(CS_LAYOUT_V1.models())
     }
 
     /// A download reopened the search path: a pak can replace a model under the same name, so the
@@ -784,10 +784,10 @@ mod tests {
     }
 
     fn configstrings() -> Vec<String> {
-        let mut cs = vec![String::new(); CS_MODELS_V1 + 90];
+        let mut cs = vec![String::new(); CS_LAYOUT_V1.models() + 90];
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
-        cs[CS_MODELS_V1 + 52] = "xmodel/viewmodel_hands_russian".to_string();
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_us".to_string();
+        cs[CS_LAYOUT_V1.models() + 52] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_us".to_string();
         cs
     }
 
@@ -858,11 +858,19 @@ mod tests {
     fn rig_names_follow_weapon_and_hands() {
         let cs = configstrings();
         let carbine_us = Some(("m1carbine_mp", Some("xmodel/viewmodel_hands_us")));
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 1, 82), carbine_us);
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 2, 82), carbine_us, "weapon");
-        assert_ne!(rig_names(&cs, CS_MODELS_V1, 1, 52), carbine_us, "hands");
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 1, 82), carbine_us);
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 2, 82),
+            carbine_us,
+            "weapon"
+        );
+        assert_ne!(
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 52),
+            carbine_us,
+            "hands"
+        );
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 1, 0),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 1, 0),
             Some(("m1carbine_mp", None))
         );
     }
@@ -874,7 +882,7 @@ mod tests {
         cs[8] = "b00000000000000001".to_string();
         assert_eq!(registered_items(&cs[8]).collect::<Vec<_>>(), [1, 3, 68]);
         assert_eq!(
-            prewarm_names(&cs, CS_MODELS_V1),
+            prewarm_names(&cs, CS_LAYOUT_V1.models()),
             [
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_russian")),
                 ("m1carbine_mp", Some("xmodel/viewmodel_hands_us")),
@@ -887,9 +895,9 @@ mod tests {
     #[test]
     fn weapon_zero_draws_nothing() {
         let cs = configstrings();
-        assert_eq!(rig_names(&cs, CS_MODELS_V1, 0, 82), None);
+        assert_eq!(rig_names(&cs, CS_LAYOUT_V1.models(), 0, 82), None);
         assert_eq!(
-            rig_names(&cs, CS_MODELS_V1, 9, 82),
+            rig_names(&cs, CS_LAYOUT_V1.models(), 9, 82),
             None,
             "past the end of CS 7"
         );
@@ -1154,7 +1162,7 @@ mod tests {
         cs[7] = "m1carbine_mp colt_mp mosin_nagant_mp".to_string();
 
         // A team change swaps the hands and rebuilds.
-        cs[CS_MODELS_V1 + 82] = "xmodel/viewmodel_hands_russian".to_string();
+        cs[CS_LAYOUT_V1.models() + 82] = "xmodel/viewmodel_hands_russian".to_string();
         assert!(view.sync_rig(&fs, &cs, &ps(1, 82)).is_some());
     }
 

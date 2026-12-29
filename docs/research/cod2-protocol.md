@@ -2420,7 +2420,7 @@ restarts is cod2-map-cycle.md 1.1 and 1.2.
 `WireGame` beside CoD1's `Cod1Wire`:
 
 - Shared and filled from this doc: `version` 118, `short_version` `1.3`,
-  `game`, `max_configstrings` 2048, `field_codec` (5.2), `netchan` (2.3, 2.4),
+  `game`, `max_configstrings` 2048, `netchan` (2.3, 2.4),
   the three snapshot tables (5.1), `usercmd_weapon_bits` 7 (4.3), the HUD
   block (5-bit counts, 31 elements of 32 fields), `et_events` 10,
   `map_restart_command` `B`, and the configstring layout of section 6

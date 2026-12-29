@@ -26,7 +26,7 @@ pub enum Rules {
 
 /// The cycle pair, the stop line and the first line's baseline. 1.1 goes by the
 /// follow and the view, 1.5 and UO by the permission bits (`pm_flags` in vcod's
-/// layout, `flags::pm_flags_v6_to_v1`).
+/// layout, `Cod1Wire::pm_flags_to_v1`).
 fn key_lines(rules: Rules, pm_flags: i32) -> Option<(bool, bool, f32)> {
     match rules {
         Rules::V1 => (pm_flags & (PMF_FORCED_FOLLOW | PMF_OWN_VIEW) == 0).then_some((
