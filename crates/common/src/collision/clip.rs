@@ -93,24 +93,39 @@ pub fn clip_entity_box(
     }
 }
 
-/// Where a point segment meets the brush `planes` as `trap_SightTraceToEntity` reads it
-/// (cod11-combat.md 14.8.1): with no `SURFACE_CLIP_EPSILON`, so an end on or ahead of a face
-/// misses. The enter fraction, 0 for a start inside.
+/// Where a point segment meets the brush `planes` as a sight trace reads it (1.1d 0x8056d6c, CoD2
+/// 0x805bbe6; cod11-combat.md 14.8.1): with no `SURFACE_CLIP_EPSILON`, so an end on or ahead of a
+/// face misses, and so does a start on a face it leaves. The enter fraction, 0 for a start inside.
 pub fn sight_meets_brush(start: Vec3, end: Vec3, planes: &[(Vec3, f32)]) -> Option<f32> {
-    let (mut enter, mut leave, mut startout) = (0.0f32, 1.0f32, false);
+    let (mut enter, mut leave) = (0.0f32, 1.0f32);
     for &(n, d) in planes {
         let (d1, d2) = (n.dot(start) - d, n.dot(end) - d);
         if d1 > 0.0 {
             if d2 >= 0.0 {
                 return None;
             }
-            startout = true;
             enter = enter.max(d1 / (d1 - d2));
         } else if d2 > 0.0 {
             leave = leave.min(d1 / (d1 - d2));
         }
     }
-    (!planes.is_empty() && (!startout || enter < leave)).then_some(enter)
+    (!planes.is_empty() && enter < leave).then_some(enter)
+}
+
+/// One brush against a point sight trace, by [`sight_meets_brush`].
+pub(super) fn sight_brush(
+    trace: &mut Trace,
+    start: Vec3,
+    end: Vec3,
+    planes: &[(Vec3, f32)],
+    prim: Prim,
+) {
+    if let Some(f) = sight_meets_brush(start, end, planes)
+        && f < trace.fraction
+    {
+        trace.fraction = f;
+        trace.hit = Some(prim);
+    }
 }
 
 thread_local! {
@@ -544,13 +559,23 @@ pub fn segment_misses_box(start: Vec3, end: Vec3, mins: Vec3, maxs: Vec3, max: f
     false
 }
 
-/// What a brush clip sweeps: the capsule every movement trace is, or the
-/// plain box of retail's `trap_Trace`, which `G_MoverPush` tests bodies with.
+/// What a brush clip sweeps: the capsule every movement trace is, the plain box of retail's
+/// `trap_Trace`, which `G_MoverPush` tests bodies with, or a sight trace's point.
 #[derive(Clone, Copy)]
 pub(super) enum Shape {
     /// The capsule and the box it was made of.
     Capsule(Capsule, Vec3, Vec3),
     Box(Vec3, Vec3),
+    Sight,
+}
+
+impl Shape {
+    pub(super) fn bounds(self) -> (Vec3, Vec3) {
+        match self {
+            Shape::Capsule(_, mins, maxs) | Shape::Box(mins, maxs) => (mins, maxs),
+            Shape::Sight => (Vec3::ZERO, Vec3::ZERO),
+        }
+    }
 }
 
 /// Whether a sweep reaches `patch`'s clip at all: a position test always

@@ -772,6 +772,10 @@ What the gate skips, and counts, because the clip map does not model it:
 through the four script functions, static models and entities included. Every
 record matches: the answers and the `physicsTrace` ends to the bit, a
 `bulletTrace` onto a model within 2e-6 of the fraction. VERIFIED, the gate.
+It plays 102 lines about two moved brush models too (`scriptmodel/pallets.txt`,
+cod2-combat.md 9.3). There two `physicsTrace` ends on the turned one are a float
+step off, and a contact's surface is left out: retail names none on a brush
+entity (0x809cf08 clears the flags), vcod the material's.
 
 The brush models. VERIFIED, the gate: mp_toujane placement `near` 105, from
 (1080.6719, 2643.8594, 131.125), lands at retail's z 99.75969 to the bit once

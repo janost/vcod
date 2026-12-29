@@ -2499,6 +2499,8 @@ fn a_sight_test_needs_the_end_past_the_face() {
     assert_eq!(super::sight_meets_brush(from, to(-16.0), &cube), None);
     assert!(super::sight_meets_brush(from, to(-15.9375), &cube).is_some());
     assert_eq!(super::sight_meets_brush(Vec3::ZERO, from, &cube), Some(0.0));
+    let off_the_face = super::sight_meets_brush(to(-16.0), from, &cube);
+    assert_eq!(off_the_face, None, "a start on the face it leaves");
 }
 
 /// The whole map shares one budget.

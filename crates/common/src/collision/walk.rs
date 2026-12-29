@@ -7,7 +7,7 @@ use super::build::BvhNode;
 use super::clip::NEAR_TIE;
 use super::clip::{
     Capsule, TIE_WINDOW, capsule_sweep, clip_brush_box, clip_brush_capsule, clip_patch,
-    note_contact, patch_meets, sight_meets_brush, sight_patch, take_partition,
+    note_contact, patch_meets, sight_brush, sight_patch, take_partition,
 };
 use super::{CollisionWorld, Prim, Trace};
 use crate::bounds::Bounds;
@@ -328,12 +328,7 @@ impl CollisionWorld {
                 let same_model = matches!(trace.hit,
                     Some(Prim::Brush(o)) if self.brushes[o as usize].model == brush.model);
                 if sight {
-                    if let Some(f) = sight_meets_brush(start, end, &brush.planes)
-                        && f < trace.fraction
-                    {
-                        trace.fraction = f;
-                        trace.hit = Some(prim);
-                    }
+                    sight_brush(trace, start, end, &brush.planes, prim);
                 } else if boxed {
                     clip_brush_box(
                         trace,
@@ -574,8 +569,8 @@ pub(super) struct TraceInput {
     /// into a turned world copy's frame. Terrain and patches keep the
     /// upright offset, as retail's do.
     pub(super) sphere: Vec3,
-    /// A point sight trace: brushes take [`sight_meets_brush`] in place of
-    /// the box clip, patches [`sight_patch`].
+    /// A point sight trace: brushes take [`sight_brush`] in place of the box clip, patches
+    /// [`sight_patch`].
     pub(super) sight: bool,
     /// The fraction at which the leaf walk and the static models' pass end: 0, or just under 1
     /// where any contact will do.

@@ -409,16 +409,30 @@ impl CollisionWorld {
     /// Whether a point segment passes inline model 0: `CM_SightTrace` with model 0 (CoDMP.exe
     /// 0x426130), brushes and patches by the sight tests (cod11-combat.md 14.8.1, 14.8.4).
     pub fn world_sight_clear(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
+        self.passes(start, end, mask, true)
+    }
+
+    /// Whether a point segment passes the brush entities of a world whose model 0 is its
+    /// [`WorldClip`](super::WorldClip): `CM_TransformedBoxSightTrace` on each (CoD2 0x809d4ea into
+    /// 0x805d328; cod2-combat.md 9.3).
+    pub fn entity_sight_clear(&self, start: Vec3, end: Vec3, mask: u32) -> bool {
+        self.passes(start, end, mask, false)
+    }
+
+    fn passes(&self, start: Vec3, end: Vec3, mask: u32, world_only: bool) -> bool {
         sweep(start, end, Vec3::ZERO, Vec3::ZERO);
         let capsule = Capsule::of(Vec3::ZERO, Vec3::ZERO);
         let sw = TraceInput {
-            world_only: true,
+            world_only,
             sight: true,
             stop: 1.0f32.next_down(),
             ..TraceInput::new(start, end, Vec3::ZERO, Vec3::ZERO, capsule, mask)
         };
         let mut trace = Trace::clear(end);
         self.tree_contact(&sw, &mut trace);
+        if !world_only && trace.fraction >= 1.0 {
+            self.trace_moved(&sw, None, &mut trace);
+        }
         trace.fraction >= 1.0
     }
 
@@ -579,15 +593,18 @@ impl CollisionWorld {
             mask,
             skip,
             boxed,
+            sight,
             ..
         } = *sw;
-        self.trace_posed(start, end, mins, maxs, capsule, mask, skip, boxed, trace);
-        self.trace_copies(start, end, mins, maxs, mask, skip_copy, boxed, trace);
-        let shape = if boxed {
+        let shape = if sight {
+            Shape::Sight
+        } else if boxed {
             Shape::Box(mins, maxs)
         } else {
             Shape::Capsule(capsule, mins, maxs)
         };
+        self.trace_posed(start, end, shape, mask, skip, trace);
+        self.trace_copies(start, end, shape, mask, skip_copy, trace);
         self.trace_instances(start, end, shape, mask, skip_copy, trace);
     }
 

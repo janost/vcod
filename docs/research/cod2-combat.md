@@ -1864,6 +1864,18 @@ All match where `GAPS` does not name a row. VERIFIED, the gate.
   Triangles take the trace's test (0x8055f02). `SV_SightTrace` (0x809de38)
   is the same without static models. VERIFIED, the disassembly, and the live
   probe.
+- A brush entity goes through the same kernel there: 0x805faca calls
+  0x809d4ea an entity, which hands one without a DObj to 0x805d328
+  (`CM_TransformedBoxSightTrace`: the ends less the origin, each stored,
+  then turned) and on to 0x805cefe with its submodel. VERIFIED, the
+  disassembly, and live (`probe_pallets.gsc` on mp_leningrad, two brush
+  models a script moved, one of them turned 30 degrees, fixture
+  `scriptmodel/pallets.txt`): over 102 lines both script calls pass one that
+  ends 0.1, 0.06 and 0.005 short of a face, on it, or that starts on it and
+  leaves, and one that goes by a board's edge inside the trace's 0.125. They
+  stop one that ends 0.005 behind the face or starts inside the board,
+  though `bulletTrace` clears the last. vcod:
+  `CollisionWorld::entity_sight_clear`.
 - `SV_Trace` (0x809d884) hands its one mask to the world (0x809d8be), the
   static models (0x809d93c) and the entity walk (0x809d993 into the
   clip's +0x2c). The entity clip (0x809cf08) reads that word every time:
