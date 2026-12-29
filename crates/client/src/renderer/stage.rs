@@ -371,7 +371,9 @@ pub(crate) fn stage_params(
         Some(Sprite::Auto2) => flags |= STAGE_FLAG_AUTOSPRITE2,
         None => {}
     }
-    if shader.nofog {
+    // a CoD2 multiply decal's own stage; the one after it has the fog
+    let fogs_next = shader.vertex_multiply && idx + 1 < shader.stages.len();
+    if shader.nofog || fogs_next {
         flags |= STAGE_FLAG_NOFOG;
     }
     if matches!(st.blend, Some((_, BlendFactor::One))) {
@@ -532,6 +534,8 @@ pub(super) enum StageVariant {
     /// A CoD2 multiply decal (`Material::vertex_multiply`): fs_multiply's
     /// factor times the framebuffer, no depth write.
     Multiply,
+    /// [`Self::Multiply`]'s second stage on CoD2: the fog the factor darkened, added back.
+    MultiplyFog,
     /// A CoD4 `distfalloff` stage (`Material::falloff`): (DstColor,
     /// SrcColor), twice the colour times the framebuffer, no depth write.
     Multiply2x,
@@ -545,7 +549,7 @@ pub(super) enum StageVariant {
     /// no depth write.
     BlendUnder,
 }
-pub(super) const STAGE_VARIANTS: usize = 12;
+pub(super) const STAGE_VARIANTS: usize = 13;
 /// `StageVariant`s in discriminant order, the stage pipeline table's index.
 pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Opaque,
@@ -556,6 +560,7 @@ pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::AdditiveFixedDepthWrite,
     StageVariant::AdditiveFadedDepthWrite,
     StageVariant::Multiply,
+    StageVariant::MultiplyFog,
     StageVariant::Multiply2x,
     StageVariant::AdditiveInvDst,
     StageVariant::Filter,
@@ -613,6 +618,7 @@ pub(super) fn stage_variant_state(
             }),
             false,
         ),
+        StageVariant::MultiplyFog => ("fs_multiply_fog", Some(one_one), false),
         // src * a * (1 - dst) + dst; the destination alpha stays
         StageVariant::AdditiveInvDst => (
             "fs_stage_premul",
@@ -879,7 +885,10 @@ pub(super) fn stage_draw_facts(sh: &Material, idx: usize) -> Option<(StageVarian
     let st = &sh.stages[idx];
     let variant = match cs.class {
         DrawClass::Opaque => StageVariant::Opaque,
-        _ if sh.vertex_multiply => StageVariant::Multiply,
+        _ if sh.vertex_multiply => match idx {
+            0 => StageVariant::Multiply,
+            _ => StageVariant::MultiplyFog,
+        },
         _ if sh.falloff.is_some_and(|f| f.kind == FalloffKind::Distance) => {
             StageVariant::Multiply2x
         }

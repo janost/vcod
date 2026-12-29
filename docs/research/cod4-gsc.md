@@ -3277,9 +3277,30 @@ Kept out, with no take and no stock data reaching them:
   vcod has neither dvar and always creates
   (`Allocators::localized_index`). So a HUD label a mod never precached
   draws.
+- `Scr_ConstructMessageString` (0x80c02aa) puts `\x15` before every part that is
+  no localized string (0x80c03c0): a string, a number, a vector and a player's
+  `<name>^7`. An empty one gets nothing (0x80c03b6), a key after the first part
+  a `\x14`. CoD2's marks only the first argument after a key
+  (cod2-protocol.md 15.5). VERIFIED live (a client on `cod4_lnxded`, the probe
+  `crates/cod4/tests/fixtures/gsc/messages`):
+
+  | call | the client gets |
+  |---|---|
+  | `iPrintLn(&"K", 1, 2)`, to all and to one player | `f "K\x151\x152"` |
+  | `iPrintLnBold(&"K", 1, 2)`, to all and to one player | `g "K\x151\x152"` |
+  | `iPrintLn(&"K", "", "two")` | `f "K\x15two"` |
+  | `iPrintLn(&"K", 1, &"L", 2, 3)` | `f "K\x151\x14L\x152\x153"` |
+  | `iPrintLn(7, 8, 9)` | `f "\x157\x158\x159"` |
+  | `iPrintLn(&"K", self, 5)` | ` "K\x15<name>^7\x155"`, the word empty as CoD2's |
+  | `self setClientDvar(d, &"K", 1, 2)` | `v d "K\x151\x152"` |
+  | `self setClientDvar(d, "one", 1, 2)` | `v d "one"` |
+  | `self sayAll(&"K", 1, 2)` | `h` with the text `\x14K\x151\x152` |
+  | `announcement(&"K", 1, 2)`, `clientAnnouncement` | `c "K\x151\x152" 2` |
+
+  vcod: `message::construct`, `Packer::Cod4`.
 - `setText` (0x808f7f6) packs its first argument (0x80c02aa): a localized
   string as its key, a string or a number as `\x15` and the text, nothing for
-  `""`, a player as `\x15` and his name. VERIFIED (the instructions; `setText(5)` runs live). 1.1's and
+  `""`, a player as `\x15` and his name. VERIFIED live, the same probe. 1.1's and
   CoD2's take a localized string alone. vcod: `hud::set_text`.
 - `cod4_boot` compares slots 2, 9, 11, 12, 19 and 309..2314 one for one
   with the capture after 30 s of an empty server (the prematch's 15 s
@@ -3824,8 +3845,10 @@ gates: the bot objective tests (`cod4::bots::tests::cod4_bots_*`).
   `player_throwbackOuterRadius`; a turret `player_MGUseRadius`) at `(1 -
   (dot + 1) / 2) * 256` plus the distance to its bounds' middle, plus the
   offsets above. Sorted; ungrabbable items cut; each entry but a touch
-  trigger and a vehicle traced to from the eye (`G_TraceCapsuleComplete`,
-  mask 17), a blocked one cut; sorted again. INFERRED (control flow).
+  trigger and a vehicle traced to from the eye (0x80b3f5c, mask 17: the
+  world and the entities with no 1/8 off a brush, no static model,
+  cod4-collision.md 3.4.1.9), a blocked one cut; sorted again. INFERRED
+  (control flow).
 - The hint walk switches on the entry's `eType`, 0 to 14 (0x80d33dc, the
   jump table 0x8220954). VERIFIED (the instructions).
 - The item arm of the hint walk tests the player's `weapons` bit for the
@@ -4863,6 +4886,51 @@ ordering's unmatching pair, `cannot cast undefined to bool`). VERIFIED (a
 server log). This `developer 0` pair-type error ran on where section 8's `koth` one ended
 its level: that one fell inside the load, this one 7 s past it (8.1).
 VERIFIED (both consoles, 8.1's table).
+
+### 11.1 Removed entities
+
+What script sees of an entity, a hudelem or a player from its free on.
+`cod2_lnxded` 1.3 does the same but where a line names one game. The probe is
+`client-probes/probe_removed_entity`, both servers' lines are in
+`removed-captures.txt` (`developer 0`). VERIFIED (the runs), each item:
+
+- `isDefined` of the handle and of every copy is 0 on the next line, `getEnt`
+  finds nothing and `getEntArray` is one shorter. The handle equals its copies
+  and not the next spawn.
+- A field the script gave it reads on to the end of the frame, in its `death`
+  waiters and its own threads too, then undefined. `origin`, `targetname`,
+  `classname` and a hudelem's `x` read undefined at once, a gone player's
+  `sessionstate` too. No read raises an error.
+- A field write is the error `cannot set field of removed entity`, a method
+  call one too; at `developer 0` the thread runs on.
+- Its own threads run on: over a `wait`, a `waittill` on `level`, a return
+  into a frame on it, its own `self delete()` or `self destroy()`, and a
+  player's over the kick. A script function called on it runs.
+- `delete()` notifies `death` with no argument. On 1.7 `destroy()` notifies it
+  too, on CoD2 it does not.
+- A `waittill` on it from before the free never wakes once the frame is over,
+  and an `endon` from before it is off. One set later works: a `notify` on the
+  removed entity wakes that `waittill`.
+
+Where 1.7 does it. VERIFIED (the instructions), each item:
+
+- `Scr_FreeEntityNum` (0x8156fbe) turns the script object into type 0x13,
+  `removed entity`, and links it into a list at 0x8be412c. `G_FreeEntity`
+  reaches it through 0x80c8a5e (0x80c8aeb), a hudelem's free through 0x80c778e,
+  which notifies `death` first (0x80c77c8). All four hudelem frees call that
+  (0x808e0f5, 0x808e7d3, 0x808e823, 0x808ebcc).
+- `Scr_FreeEntityList` (0x815c6cc) empties the list: an object's waits
+  (0x815d78a), then its fields. The frame's last thread pass ends in it
+  (0x81653a8, cod4-combat.md 10.2.3.1), the pass after the trigger rounds
+  (0x816534c) does not.
+
+vcod on CoD4: `VmProfile::removed_entities` (reads and threads),
+`ObjectTable::removed` (the fields until the frame's end),
+`ScriptRuntime::clear_removed` (`Scr_FreeEntityList`). A queued engine notify
+goes out a frame late here, so an entity one names is cleared after it.
+`script::tests::a_removed_entity_reads_and_runs_on_as_on_retail` runs the
+probe. VERIFIED (the test, ours). vcod's CoD2 server keeps CoD1's rule: the
+entity lives 100 ms past `delete()` and its threads end with it.
 
 ## 12. A name change
 

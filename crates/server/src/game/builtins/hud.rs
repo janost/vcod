@@ -8,7 +8,7 @@ use crate::game::entity::{FIRST_HUD_ELEM, HudState};
 use crate::game::host::GameHost;
 use crate::game::script::{TEAM_ALLIES, TEAM_AXIS, TEAM_SPECTATOR};
 use crate::game::slot::ClientSlot;
-use vcod_gsc::{Cx, EntId, ErrorKind, Value};
+use vcod_gsc::{Cx, EntId, ErrorKind, Target, Value};
 
 use super::{Builtin, Recv, Ret};
 
@@ -25,6 +25,7 @@ pub const NAMES: &[(&str, Builtin)] = &[
     ("settext", set_text),
     ("setvalue", set_value),
     ("setshader", set_shader),
+    ("reset", reset),
     ("destroy", destroy),
     ("scaleovertime", scale_over_time),
     ("fadeovertime", fade_over_time),
@@ -245,15 +246,19 @@ pub fn set_shader(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) 
 
 /// `<hudelem> destroy()` (0x4c9d0): `ObjectTable::free` takes a number in the HUD range down
 /// retail's `HudElem_Free` path, not `G_FreeEntity`'s.
-pub fn destroy(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+pub fn destroy(host: &mut GameHost, cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
+    if host.profile.hud_free_notifies_death {
+        let death = cx.intern_exact("death");
+        cx.notify(Target::Entity(id), death, Vec::new());
+    }
     host.free_entity(id);
     Ok(Value::Undefined)
 }
 
-/// CoD2's `<hudelem> reset()` (0x81047ba): a new element's defaults over all but the client and the
-/// team it is drawn for.
-pub(super) fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
+/// `<hudelem> reset()` (0x4c8c0): a new element's defaults over all but the client and the team it
+/// is drawn for.
+pub fn reset(host: &mut GameHost, _cx: &mut Cx, recv: Recv, _args: &[Value]) -> Ret {
     let id = hud_receiver(host, recv)?;
     with_hud(host, id, |h| {
         *h = HudState {
@@ -471,7 +476,7 @@ pub(crate) mod tests {
     use super::*;
     use crate::game::entity::HUD_OWNER_ALL;
     use crate::game::testing::fixture;
-    use vcod_gsc::{Host, Target};
+    use vcod_gsc::Host;
 
     /// `names()` on a player: sorts 901 to 904 are his name, `map`'s, `sd`'s and a value that no
     /// unknown name replaces.

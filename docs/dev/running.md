@@ -117,7 +117,7 @@ in its `KNOBS` table.
 | `VCOD_CDKEY=<key>` | `vcod` | Overrides the install's CD key ([usage.md](../usage.md#cd-keys)). |
 | `VCOD_VOICE_INPUT=tone` | `vcod` | A 440 Hz tone in place of the microphone (cod2-voice.md). |
 | `VCOD_NO_DYNENTS=1` | `vcod` | CoD4 dynamic entities not drawn, for a frame time A/B (cod4-client-perf.md 41); F3's `cod4 dynents` line counts them. |
-| `VCOD_SCENE_ONLY=1` | `vcod` | Neither the effects nor the 2D are drawn, for a CoD4 demo's shot (`tools/retail_shot_diff.sh`). |
+| `VCOD_SCENE_ONLY=1`, `=hud` | `vcod` | Neither the effects nor the 2D are drawn, or with `hud` the effects alone are not, for a CoD4 demo's shot (`tools/retail_shot_diff.sh`). |
 | `VCOD_PERF_TURN=<deg/s>` | `vcod` | Turns a CoD4 spectator's view on its own (`tools/cod4_perf.sh`'s `TURN`). |
 | `VCOD_PERF_AIM=1` | `vcod` | Turns a CoD4 player's view onto the nearest enemy in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |
 | `VCOD_PERF_MG="x y z yaw pitch"` | `vcod` | Puts a CoD4 player back on the mounted gun behind that spot, firing while an enemy is in sight, only while the server's `sv_cheats` is 1 (`tools/cod4_perf.sh`'s `MG`). |

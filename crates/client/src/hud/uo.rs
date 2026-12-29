@@ -7,13 +7,10 @@
 use super::HudQuad;
 use super::friends::{Mark, decode_friend_info};
 use super::hudelem::Virtual;
-use super::player::{COMPASS_CENTRE, COMPASS_RADIUS, HintLayout, compass_offset};
+use super::player::{COMPASS_RADIUS, HintLayout, compass_offset};
+use vcod_common::ui_menu::UiItem;
 
 const WHITE: [f32; 4] = [1.0; 4];
-
-/// The stance owner draw's rect (`hud.menu` "stance", and the vehicle
-/// status menus at the same spot).
-const STANCE_RECT: (f32, f32, f32, f32) = (100.0, 434.375, 40.0, 40.0);
 
 /// What UO's HUD reads off the playerstate and the vehicle it sits in.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -56,6 +53,11 @@ impl Seat {
     pub fn jeep_passenger(&self) -> bool {
         self.kind == 1 && self.pos == 3
     }
+
+    /// Whether a status item is for this vehicle: its `textfont` names the type, 0 for any.
+    fn shows(&self, item: &UiItem) -> bool {
+        [0, self.vehicle_kind].contains(&item.text_font)
+    }
 }
 
 /// `AngleNormalize180(a - b)` (0x3004bd70).
@@ -70,11 +72,12 @@ pub fn stance(
     uo: &UoView,
     (prone, ducked): (bool, bool),
     flash: Option<f32>,
+    item: &UiItem,
     hud_alpha: f32,
     v: &Virtual,
     out: &mut Vec<HudQuad>,
 ) {
-    let (x, y, w, h) = STANCE_RECT;
+    let [x, y, w, h] = item.rect;
     let pick = |kind: &str| {
         let stance = if uo.sprinting {
             "Sprint"
@@ -88,12 +91,12 @@ pub fn stance(
         format!("hud{kind}{stance}")
     };
     let lit = v.faded(hud_alpha);
-    out.push(lit.quad(x, y, w, h, WHITE, &pick("Stance")));
+    out.push(lit.quad(x, y, w, h, item.fore, &pick("Stance")));
     let f = uo.fatigue.min(1.0);
     if f > 0.0 {
         let d = h * (1.0 - f);
         let uvs = [[0.0, 1.0 - f], [1.0, 1.0 - f], [1.0, 1.0], [0.0, 1.0]];
-        out.push(lit.quad_uv(x, y + d, w, h - d, uvs, WHITE, &pick("Fatigue")));
+        out.push(v.quad_uv(x, y + d, w, h - d, uvs, WHITE, &pick("Fatigue")));
     }
     if let Some(alpha) = flash {
         // UO registers `cg_hudStanceFlash_r/g/b` and never reads them.
@@ -101,79 +104,45 @@ pub fn stance(
     }
 }
 
-#[derive(Clone, Copy)]
-enum Status {
-    Body,
-    Barrel,
-    Position(i32),
-}
-
-/// The status icons `hud.menu` puts at the stance's spot: background and owner
-/// draw. A position icon tests its seat, the item's `textstyle`.
-const TANK_STATUS: [(&str, Status); 4] = [
-    ("gfx/hud/hud@tankbody.tga", Status::Body),
-    ("gfx/hud/hud@tankbarrel.tga", Status::Barrel),
-    ("gfx/hud/hud@tank_maingun.tga", Status::Position(1)),
-    ("gfx/hud/hud@tank_machinegun.tga", Status::Position(2)),
-];
-
-const JEEP_STATUS: [(&str, Status); 4] = [
-    ("gfx/hud/hud@jeepbody.tga", Status::Body),
-    ("gfx/hud/hud@jeep_driver_1.tga", Status::Position(1)),
-    ("gfx/hud/hud@jeep_gunner_1.tga", Status::Position(2)),
-    ("gfx/hud/hud@jeep_passenger_1.tga", Status::Position(3)),
-];
-
-/// Every image [`vehicle_status`] draws.
-pub fn seat_images() -> impl Iterator<Item = &'static str> {
-    TANK_STATUS.iter().chain(&JEEP_STATUS).map(|s| s.0)
-}
-
-/// `CG_TANK_BODY_DIR` (0x30031d50), `CG_TANK_BARREL_DIR` (0x30031e20) and
-/// `CG_TANK_POSITION_STATUS` (0x30031f70): the outline turned by the body's yaw
-/// off the view's, the turret about its centre, an icon per taken seat.
-pub fn vehicle_status(seat: &Seat, view_yaw: f32, v: &Virtual, out: &mut Vec<HudQuad>) {
-    let items: &[(&str, Status)] = match seat.vehicle_kind {
-        2 => &TANK_STATUS,
-        1 => &JEEP_STATUS,
-        _ => return,
-    };
-    let (x, y, w, h) = STANCE_RECT;
-    let centre = (x + w / 2.0, y + h / 2.0);
-    let (hw, hh) = (w / 2.0, h / 2.0);
-    let box_corners = [[-hw, -hh], [hw, -hh], [hw, hh], [-hw, hh]];
-    let body = normalize180(view_yaw, seat.body_yaw);
-    for &(shader, status) in items {
-        match status {
-            Status::Body => out.push(v.rotated(centre, box_corners, body, WHITE, shader)),
-            Status::Barrel => {
-                let Some(turret) = seat.turret_yaw else {
-                    continue;
-                };
-                // Pivoted a quarter up the art, mirrored left to right.
-                let corners = [
-                    [-hw, h / 4.0],
-                    [-hw, -0.75 * h],
-                    [hw, -0.75 * h],
-                    [hw, h / 4.0],
-                ];
-                let mut q = v.rotated(
-                    centre,
-                    corners,
-                    normalize180(view_yaw, turret),
-                    WHITE,
-                    shader,
-                );
-                q.uvs = [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]];
-                out.push(q);
-            }
-            Status::Position(n) => {
-                if seat.seats_taken & 1 << n != 0 {
-                    out.push(v.rotated(centre, box_corners, body, WHITE, shader));
-                }
-            }
-        }
+/// `CG_TANK_BODY_DIR` (0x30031d50) and, for a taken seat, `CG_TANK_POSITION_STATUS`
+/// (0x30031f70): the item's art turned by the body's yaw off the view's.
+pub fn vehicle_body(
+    seat: &Seat,
+    view_yaw: f32,
+    item: &UiItem,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
+    if let Some(art) = item.background.as_ref().filter(|_| seat.shows(item)) {
+        let body = normalize180(view_yaw, seat.body_yaw);
+        out.push(v.turned(item.rect, body, item.fore, art));
     }
+}
+
+/// `CG_TANK_BARREL_DIR` (0x30031e20): the turret about the rect's corner.
+pub fn vehicle_barrel(
+    seat: &Seat,
+    view_yaw: f32,
+    item: &UiItem,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
+    let art = item.background.as_ref().filter(|_| seat.shows(item));
+    let (Some(art), Some(turret)) = (art, seat.turret_yaw) else {
+        return;
+    };
+    let [x, y, w, h] = item.rect;
+    // Pivoted a quarter up the art, mirrored left to right.
+    let corners = [
+        [-w / 2.0, h / 4.0],
+        [-w / 2.0, -0.75 * h],
+        [w / 2.0, -0.75 * h],
+        [w / 2.0, h / 4.0],
+    ];
+    let turn = normalize180(view_yaw, turret);
+    let mut q = v.rotated((x, y), corners, turn, item.fore, art);
+    q.uvs = [[1.0, 1.0], [1.0, 0.0], [0.0, 0.0], [0.0, 1.0]];
+    out.push(q);
 }
 
 /// The seat's crosshair (0x30019cf0): two 60% black bars, wide for the
@@ -188,26 +157,6 @@ pub fn vehicle_crosshair(seat: &Seat, v: &Virtual, out: &mut Vec<HudQuad>) {
         out.push(v.quad(x, y, w, h, [0.0, 0.0, 0.0, 0.6], "white"));
     }
 }
-
-/// UO's health block (`hud.menu` "Health" at 488,436): the back, the bar
-/// and the cross moved from 1.1's.
-pub struct HealthRects {
-    pub back: (f32, f32, f32, f32, &'static str),
-    pub bar: (f32, f32, f32, f32),
-    pub cross: (f32, f32, f32, f32),
-}
-
-pub const HEALTH_V1: HealthRects = HealthRects {
-    back: (501.0, 460.0, 130.0, 12.0, "gfx/hud/hud@health_back.tga"),
-    bar: (502.0, 461.0, 128.0, 10.0),
-    cross: (488.0, 460.0, 12.0, 12.0),
-};
-
-pub const HEALTH_V22: HealthRects = HealthRects {
-    back: (501.0, 436.0, 128.0, 32.0, "gfx/hud/hud@health.tga"),
-    bar: (502.0, 460.0, 126.0, 6.0),
-    cross: (488.0, 457.0, 12.0, 12.0),
-};
 
 /// UO's cursor hint icons (0x3044b6f8): 1.1's with `hintLMGMount` at 7,
 /// the bipod's mount point, and everything after it one higher; 128
@@ -298,6 +247,7 @@ impl CompassVehicles {
         &mut self,
         now: i32,
         (view_yaw, eye): (f32, [f32; 3]),
+        centre: (f32, f32),
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
@@ -319,7 +269,7 @@ impl CompassVehicles {
                     (ox / len * COMPASS_RADIUS, oy / len * COMPASS_RADIUS)
                 }
             };
-            let (cx, cy) = (COMPASS_CENTRE.0 + dx, COMPASS_CENTRE.1 + dy);
+            let (cx, cy) = (centre.0 + dx, centre.1 + dy);
             let half = TANK_ICON / 2.0;
             let corners = [[-half, -half], [half, -half], [half, half], [-half, half]];
             let shader = match slot.kind {
@@ -355,7 +305,8 @@ mod tests {
             fatigue: 0.25,
             ..UoView::default()
         };
-        stance(&uo, (false, true), Some(0.5), 1.0, &v(), &mut out);
+        let item = crate::hud::player::tests::stance_item();
+        stance(&uo, (false, true), Some(0.5), &item, 0.5, &v(), &mut out);
         let names: Vec<_> = out.iter().map(|q| &*q.texture).collect();
         assert_eq!(
             names,
@@ -363,6 +314,8 @@ mod tests {
         );
         // A quarter left: the bottom 10 of the 40, the art's bottom quarter.
         let fill = &out[1];
+        let alphas = [out[0].rgba[3], fill.rgba[3]];
+        assert_eq!(alphas, [0.5, 1.0], "`cg_hudAlpha` scales the icon alone");
         assert_eq!(fill.verts[0], [100.0, 434.375 + 30.0]);
         assert_eq!(fill.verts[2], [140.0, 474.375]);
         assert_eq!(fill.uvs[0], [0.0, 0.75]);
@@ -374,7 +327,7 @@ mod tests {
             fatigue: 0.0,
             ..UoView::default()
         };
-        stance(&uo, (false, true), None, 1.0, &v(), &mut out);
+        stance(&uo, (false, true), None, &item, 1.0, &v(), &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(&*out[0].texture, "hudStanceCrouch");
     }
@@ -388,31 +341,6 @@ mod tests {
             turret_yaw: Some(0.0),
             seats_taken: taken,
         }
-    }
-
-    #[test]
-    fn a_tank_draws_its_body_turret_and_taken_seats() {
-        let mut out = Vec::new();
-        vehicle_status(&tank(1, 0b10), 90.0, &v(), &mut out);
-        let names: Vec<_> = out.iter().map(|q| &*q.texture).collect();
-        assert_eq!(
-            names,
-            [
-                "gfx/hud/hud@tankbody.tga",
-                "gfx/hud/hud@tankbarrel.tga",
-                "gfx/hud/hud@tank_maingun.tga"
-            ]
-        );
-        // Facing along the body: upright about the stance slot's centre.
-        assert_eq!(out[0].verts[0], [100.0, 434.375]);
-        // A turret 90 degrees right of the view turns clockwise on screen by
-        // the view's yaw less its own: its top points right.
-        let barrel = &out[1];
-        let top = barrel.verts[1];
-        assert!(
-            (top[0] - 150.0).abs() < 1e-3 && (top[1] - 434.375).abs() < 1e-3,
-            "{top:?}"
-        );
     }
 
     #[test]
@@ -476,12 +404,12 @@ mod tests {
         c.feed(1000, [seen(Some(1))]);
         c.feed(1100, [seen(None)]);
         let mut out = Vec::new();
-        c.build(1900, (0.0, [0.0; 3]), &v(), &mut out);
+        c.build(1900, (0.0, [0.0; 3]), (55.0, 425.0), &v(), &mut out);
         assert_eq!(out.len(), 1);
         assert_eq!(&*out[0].texture, "gfx/hud/hud@objective_jeep.dds");
         assert_eq!(out[0].rgba, [0.0, 1.0, 0.0, 1.0]);
         out.clear();
-        c.build(1901, (0.0, [0.0; 3]), &v(), &mut out);
+        c.build(1901, (0.0, [0.0; 3]), (55.0, 425.0), &v(), &mut out);
         assert!(out.is_empty());
     }
 }

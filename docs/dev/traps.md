@@ -61,10 +61,10 @@ by doc and section. Grep `Trap:` in the subsystem doc you were sent to.
   script entity's number is past the client arrays, and a command queued
   for it panicked the engine's drain (CoD2 `updateScores`). A queued server
   command takes a `Recipient`, so it can only name a real slot or every one.
-- gsc folds case for identifiers, fields and paths, not for string values or
-  array keys. vcod folds event names too, retail does not
-  (cod11-gsc-language.md 8). A misrouted event name hangs its `waittill`
-  silently.
+- gsc folds case for identifiers, fields and paths, not for string values,
+  array keys or event names (cod11-gsc-language.md 8). An engine notify takes
+  its event from `intern_exact`: `intern_folded` gives the first spelling a
+  script used, and the `waittill` on the right one hangs silently.
 - Unary `!` and a condition read a string as the number it spells on CoD1 and
   UO (`!"0"` is 1, `if ("1")` passes; `""` or `"a"` is fatal). On CoD2 and
   CoD4 every string is an error there, and below `developer 1` the branch
@@ -1305,11 +1305,10 @@ otherwise.
   `playSoundToTeam` on `begin_firing` spawns a temp entity no snapshot
   carries, and the claymore it speaks for lands one number up
   (cod4-combat.md 10.2.2).
-- An item the touch pass or the use key takes goes through `taken`,
-  not `free_entity`: `engine_notifies` reach only live entities, so an item
-  freed in the pass drops its own `touch` and `trigger`. `isDefined` answers
-  0 for it at once, which `_oldschool.gsc` waits for (cod4-combat.md
-  6.2.1).
+- A freed entity's threads run on and its script fields read to the end of
+  the frame (cod4-gsc.md 11.1). A stock loop on an entity ends by
+  its `endon("death")` alone, so a free that skips retail's `death` notify
+  leaves the loop running for the rest of the level.
 - A blast walks 1.7's world sector tree, whose lists ascend by number, but
   a probe that logs each victim from its own `waittill` thread prints them
   newest notify first. Read a take's `damage` lines in reverse before

@@ -1087,6 +1087,7 @@ impl LiveCx<'_> {
                 }
             }
         }
+        cam.pos = play::view::above_water(p, pm_type, cam.pos, world);
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {

@@ -2165,6 +2165,9 @@ is clear, where `bulletTrace` stops 1/8 off it.
   0x80b2b9d..0x80b2e01) through 0x80b3f06 into `SV_TracePassed`;
   `sightTracePassed` (0x80c0210) through 0x80b3ebe and the helicopter
   turret's sight line (0x80a08e4, mask 0x801) into `SV_SightTrace`.
+  The use list's sight line (0x80d334b, mask 0x11, no box, the player
+  passed; cod4-gsc.md 9.1) and a corpse's test for a unit of air under it
+  (0x80b9b4c, its box) go through 0x80b3f5c into `SV_TracePassed`.
 - A brush entity goes the same way: `CM_TransformedBoxSightTrace` (0x811dfe6)
   stores each end less the entity's origin, turns both by a turned entity's
   axes and calls 0x811c4ee (0x811e1b5). VERIFIED (the instructions).
@@ -2190,12 +2193,19 @@ is clear, where `bulletTrace` stops 1/8 off it.
   taken from a bots' match: `bulletTracePassed` 1 on each, and `bulletTrace`
   stops on each, at 0.09 to 0.94 of the way. VERIFIED (the run, and vcod's
   trace gives the same fractions).
+- The use list on retail mp_crash: a test client with no weapon beside 24
+  walls, a `weapon_ak47_mp` hung at five places on each face's normal, the
+  call at 0x80d334b and its answer read in gdb. 0.01, 0.065, 0.11 and 0.2 off
+  the face it answers 1 on all 24, 0.2 behind it 0 on 20. The other four faces
+  are static models', which `bulletTrace` meets and this line does not.
+  VERIFIED (the run).
 - The same probe aimed at every script_brushmodel of mp_cargoship,
   mp_countdown, mp_farm and mp_bog, as it stands and turned by 30 degrees: a
   brush of an entity reads as a world brush. VERIFIED (the runs).
 - vcod: `Cod4Clip::sees` over `ClipMap::sees` and `Brush::sees`. The sight
-  traces ask it alone (`cod4_trace::sight_clear`), `bulletTracePassed` and
-  `CanDamage` the static models too (`radius::world_clear`).
+  traces and the use list ask it alone (`cod4_trace::sight_clear`),
+  `bulletTracePassed` and `CanDamage` the static models too
+  (`radius::world_clear`).
   `cod4_trace::tests::passed_traces_reach_a_point_on_a_face_as_retail` runs
   the probe and reads retail's rows. VERIFIED (the run, ours).
 

@@ -345,7 +345,8 @@ fn bullet_trace_passed(host: &mut GameHost, cx: &mut Cx, _: Recv, a: &[Value]) -
 }
 
 /// Whether the world and the brush entities but `pass` leave the line open, as `SV_SightTrace`
-/// (0x817cf14) asks them. It asks no static model (cod4-collision.md 3.4.1.9).
+/// (0x817cf14) and the use list's `SV_TracePassed` (0x80b3f5c) ask them. Neither asks a static
+/// model (cod4-collision.md 3.4.1.9).
 pub(crate) fn sight_clear(host: &GameHost, start: Vec3, end: Vec3, pass: u32, mask: u32) -> bool {
     let c4 = host.cod4();
     c4.clip.as_deref().is_none_or(|clip| {

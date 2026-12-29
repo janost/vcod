@@ -29,18 +29,6 @@ struct Snap {
     vel: [f32; 3],
 }
 
-fn kv(line: &str) -> BTreeMap<&str, &str> {
-    line.split_whitespace()
-        .skip(1)
-        .filter_map(|w| w.split_once('='))
-        .collect()
-}
-
-fn v3(s: &str) -> [f32; 3] {
-    let v: Vec<f32> = s.split(',').map(|x| x.parse().unwrap()).collect();
-    [v[0], v[1], v[2]]
-}
-
 /// The client half: every cmd, and each snapshot's `(serverTime,
 /// commandTime, Snap)`.
 fn client() -> (Vec<UserCmd>, Vec<(i32, i32, Snap)>) {
@@ -48,7 +36,7 @@ fn client() -> (Vec<UserCmd>, Vec<(i32, i32, Snap)>) {
     let mut cmds = Vec::new();
     let mut snaps = Vec::new();
     for line in text.lines() {
-        let kv = kv(line);
+        let kv = common::kv(line);
         let n = |k: &str| kv[k].parse::<i32>().unwrap();
         if line.starts_with("!cmd") {
             cmds.push(UserCmd {
@@ -67,8 +55,8 @@ fn client() -> (Vec<UserCmd>, Vec<(i32, i32, Snap)>) {
                 n("ct"),
                 Snap {
                     shock: [n("index"), n("time"), n("duration")],
-                    origin: v3(kv["origin"]),
-                    vel: v3(kv["vel"]),
+                    origin: common::vec3(kv["origin"]),
+                    vel: common::vec3(kv["vel"]),
                 },
             ));
         }

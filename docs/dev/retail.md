@@ -390,8 +390,7 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - Both run windowed (800 x 600 by default), so each shot is the framebuffer
   before the ramp (`cod11-demos.md` 10.4). Retail's shots repeat byte for
   byte from run to run. vcod's do too: `cl_freezeDemo` holds its shaders'
-  clock. Its effects run on, and so do CoD4's water waves, by less than a step
-  of a block's mean.
+  clock. Its effects run on.
 - vcod runs on a nested `kwin_wayland --virtual`, retail on run.sh's.
 - The spots are the demos in `crates/common/tests/fixtures/shots/`, whose
   README has the eye and the recipe of each (CoD2's and CoD4's in
@@ -403,7 +402,13 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
   spectator HUD differs from retail's.
 - `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
-  hands, sights, scope, prone, low health. The whole HUD is compared. CoD4 has none yet.
+  hands, sights, scope, prone, low health. The whole HUD is compared.
+- CoD4's `fp` compares the 25th picture of a `cl_avidemo 20` run, not a held first
+  frame: a held one has the gun on its way to rest and retail's `Connection
+  Interrupted`. vcod's picture `n - 2` has the moment of retail's `n`, for its
+  effects picture `n`. The effects are off, the HUD is on. Two runs of retail
+  differ in 0.2% of blocks, but the red of `crash_prone_hurt` pulses: 12% and 32%
+  off in two runs.
 - UO's client picks `r_picmip 1` on its first start under Wine and draws near
   textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
@@ -419,6 +424,12 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - On CoD2 and CoD4 every edge differs by a thin line: vcod's picture lies about
   half a pixel up and left of retail's (INFERRED: Direct3D 9's pixel centres).
   The blocks average it out.
+- CoD4 writes a picture a frame under `cl_avidemo` too, and they are not black, so
+  its scenes (`shots/scenes/`) play whole: `DEMOS=<demo> SECS=240
+  tools/cod4_wine/run.sh +set r_mode 800x600 +set r_gamma 1 +set r_aaSamples 1 +set
+  cl_avidemo 20 +set nextdemo quit +demo <name>` leaves them in
+  `<COD4_WINE_DIR>/root/mods/vcodprobe/screenshots/`. Two runs at once need a
+  `COD4_WINE_DIR` each.
 - What a frozen first frame cannot show: anything that fades or moves with
   the time (the sun's flare, effects, sounds). For effects play a whole
   demo, such as `shots/fp/street_scene`, with `+set cl_avidemo 20` in both
