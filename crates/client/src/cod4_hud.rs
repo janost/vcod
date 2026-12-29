@@ -226,6 +226,8 @@ pub(crate) struct Cod4Hud {
     vehicles: crate::cod4_radar::Vehicles,
     /// `cg.lastClipFlashTime`: the last update the held clip was not low.
     clip_flash_from: i32,
+    /// `clientNum` and `stats[4]`, whose change is `CG_Respawn`, and `cg.weaponSelectTime`.
+    selected: Option<((u32, i32), i32)>,
     /// The low-health overlay and the hit direction icons (cod4-hud.md 19).
     damage: crate::cod4_damage::Cod4Damage,
     /// `cg.invalidCmdHintType` and its time (cod4-hud.md 23).
@@ -263,6 +265,7 @@ impl Cod4Hud {
     /// `CL_ParseGamestate` restarts the cgame: what the last level left on the HUD goes.
     fn new_level(&mut self) {
         self.cs.clear();
+        self.selected = None;
         self.scores = None;
         self.team_scores = [0; 4];
         self.windows = Default::default();
@@ -296,6 +299,11 @@ impl Cod4Hud {
         for text in std::mem::take(&mut self.notices) {
             self.push_message(0, &text, now, size);
         }
+        if let Some(ps) = s.client().snapshots.last().map(|x| &x.ps) {
+            let spawn = (ps.word(vcod_cod4::ps_word!("clientNum")), ps.stats[4]);
+            let was = self.selected.filter(|x| x.0 == spawn).map_or(now, |x| x.1);
+            self.selected = Some((spawn, was.max(s.input.keys.selected_at)));
+        }
         for text in s.take_commands() {
             // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
             // 0x44b509..0x44b52d); an `n` keeps the scores.
@@ -303,6 +311,10 @@ impl Cod4Hud {
                 self.scores = None;
                 self.team_scores = [0; 4];
                 continue;
+            }
+            // `switchToWeapon` (0x44be88)
+            if let (true, Some(x)) = (text.starts_with(b"a "), &mut self.selected) {
+                x.1 = now;
             }
             let Some(cmd) = Command::parse(&text) else {
                 continue;

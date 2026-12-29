@@ -375,7 +375,7 @@ pub struct KeyState<S> {
     /// `cg.time`, which the session sets each frame.
     pub time: i32,
     /// `cg.time` at the last select, cycle key or respawn.
-    selected_at: i32,
+    pub selected_at: i32,
     spawn: Option<S>,
     /// The mouse's `[forwardmove, rightmove]` counts the next cmd takes.
     pub mouse_axes: [i32; 2],
