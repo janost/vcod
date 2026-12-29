@@ -658,6 +658,25 @@ mod tests {
             let legs = scene.bodies[&3].body.controls().origin[1];
             assert_eq!(legs.abs() > 1.0, turned, "{case}: {legs}");
         }
+        // His clip changes: how far he is off a body that never played the last one.
+        for (t, clip, eflags, near, case) in [
+            (1550, 127, 2, false, "blending out of the old clip"),
+            (1600, 153, 0, true, "teleported"),
+            (1650, 564, 0x300, false, "taking a gun"),
+            (1700, 564, 0x302, true, "off it, its clip still set"),
+            (1750, 153, 2, true, "standing beside it"),
+        ] {
+            watched.frame.legs_anim = clip;
+            watched.frame.eflags = eflags;
+            let him = std::slice::from_ref(&watched);
+            let [a, b] = [&mut scene, &mut Cod2Players::new()]
+                .map(|s| s.posed(&none, &fs, him, t, 50, t).remove(0).2.models);
+            let off = (a.iter().zip(&b))
+                .flat_map(|((_, a), (_, b))| a.iter().zip(b))
+                .map(|(a, b)| a.w_axis.distance(b.w_axis))
+                .fold(0.0, f32::max);
+            assert_eq!(off < 0.1, near, "{case}: {off}");
+        }
     }
 
     /// `CG_ResetEntity`'s tree clone; one whose client has no body drawn starts cold.

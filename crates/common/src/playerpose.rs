@@ -1537,6 +1537,9 @@ fn with_player_tree(
             .find(|(n, _)| Some(*n) == node)
             .map(|(_, w)| w);
         let Some(group) = group else {
+            if left_bare(inputs, l) {
+                continue;
+            }
             for c in layer_clips(inputs, std::slice::from_ref(l), &mut clip) {
                 shape.push(LegsShape::Clip(legs.len()));
                 legs.push(c);
@@ -1595,6 +1598,16 @@ fn with_player_tree(
     ]);
 }
 
+/// Whether `l` is the turret group a drawn body left for a clip off the gun. The release's teleport
+/// cleared every leaf under it (`CG_ResetPlayerEntity`, cod11-movers.md 15.8.4).
+fn left_bare(inputs: &PoseInputs, l: &crate::animclock::Layer) -> bool {
+    let group = |wire: i32| {
+        let node = inputs.anims.index.node_id(wire);
+        node.is_some_and(|n| is_aim_group(&inputs.anims.tree, n))
+    };
+    !inputs.node_time && group(l.index) && !group(inputs.legs)
+}
+
 /// One leaf of the player tree as a node-time walk meets it: the clip, its
 /// node time (the fraction played) and its weight under its node.
 #[derive(Clone, Debug, PartialEq)]
@@ -1619,6 +1632,7 @@ pub fn player_leaves(
         layers.sort_by_key(|l| l.index);
         layers
             .into_iter()
+            .filter(|l| !left_bare(inputs, l))
             .filter_map(|l| {
                 let name = clip_name(inputs.anims, l.index, inputs.group_pitch, 0.0)?;
                 let anim = clip(name)?;
