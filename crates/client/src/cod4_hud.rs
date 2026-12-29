@@ -56,6 +56,8 @@ use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired
 /// s (0.01 s for window 1).
 const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
 const MSG_LINES: [usize; 4] = [4, 5, 7, 5];
+/// The lines a window holds past [`MSG_LINES`] while they fade out (`iw3mp.exe` 0x45dbcc).
+const MSG_SPARE: usize = 3;
 const FADE_IN_MS: [i32; 4] = [250, 250, 750, 250];
 const FADE_OUT_MS: [i32; 4] = [500, 10, 500, 500];
 /// `con_gameMsgWindow<n>ScrollTime`.
@@ -159,6 +161,9 @@ enum Piece {
 struct Line {
     pieces: Vec<Piece>,
     at: i32,
+    /// When it is gone, the same for every line of one print.
+    end: i32,
+    print: u32,
 }
 
 #[derive(Default)]
@@ -380,7 +385,7 @@ impl Cod4Hud {
                 continue;
             };
             let own = c.gamestate.as_ref().map_or(0, |g| g.client_num as u32);
-            self.obituary(snap, e, own, now);
+            self.obituary(snap, e, own, f.server_time);
         }
         self.chat.expire(now);
         self.step_radar(s, fired, now);
