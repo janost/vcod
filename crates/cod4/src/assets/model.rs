@@ -37,7 +37,6 @@ pub struct XModel {
     pub lods: Vec<XModelLod>,
     pub num_lods: u8,
     pub coll_lod: i8,
-    pub coll_surfs: usize,
     /// The collision surfaces, kept by every walk: a map's static models
     /// take theirs from the common zones' models too.
     pub coll: Arc<Vec<XModelCollSurf>>,
@@ -219,7 +218,6 @@ pub fn xmodel<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option<
                 lods,
                 num_lods: s.u8(196),
                 coll_lod: s.i8(198),
-                coll_surfs,
                 coll: Arc::new(coll),
                 contents: s.i32(160),
                 radius: s.f32(168),

@@ -12,11 +12,9 @@ pub struct Material {
     pub name: String,
     pub game_flags: u8,
     pub sort_key: u8,
-    pub surface_type_bits: u32,
     /// `stateBitsEntry[34]`: per technique, the state bits entry it uses.
     pub state_bits_entry: Vec<u8>,
     pub state_flags: u8,
-    pub camera_region: u8,
     pub techset: Option<Id<TechSet>>,
     pub textures: Vec<TextureDef>,
     pub constants: Vec<Constant>,
@@ -28,8 +26,6 @@ pub struct Material {
 #[derive(Clone, Debug)]
 pub struct TextureDef {
     pub name_hash: u32,
-    pub name_start: u8,
-    pub name_end: u8,
     pub sampler_state: u8,
     pub semantic: u8,
     /// The image, or for the water semantic (11) the water's own image.
@@ -117,10 +113,8 @@ pub fn material<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Optio
                 name,
                 game_flags: s.u8(4),
                 sort_key: s.u8(5),
-                surface_type_bits: s.u32(16),
                 state_bits_entry: s.b[24..58].to_vec(),
                 state_flags: s.u8(61),
-                camera_region: s.u8(62),
                 techset,
                 textures,
                 constants,
@@ -158,8 +152,6 @@ fn texture_table<R: BufRead>(w: &mut W<R>, n: usize) -> Result<Vec<TextureDef>> 
         }
         out.push(TextureDef {
             name_hash: e.u32(0),
-            name_start: e.u8(4),
-            name_end: e.u8(5),
             sampler_state: e.u8(6),
             semantic,
             image: image_id,
@@ -196,7 +188,6 @@ fn water_t<R: BufRead>(w: &mut W<R>, image_id: &mut Option<Id<Image>>) -> Result
 #[derive(Clone, Debug)]
 pub struct TechSet {
     pub name: String,
-    pub world_vert_format: u8,
     pub techniques: Vec<Option<Id<Technique>>>,
 }
 
@@ -212,14 +203,11 @@ pub struct Technique {
 /// `MaterialPass`, 0x14.
 #[derive(Clone, Debug)]
 pub struct Pass {
-    /// `MaterialVertexDeclaration`, 0x64, as loaded.
-    pub vertex_decl: Option<Vec<u8>>,
     pub vertex_shader: Option<Shader>,
     pub pixel_shader: Option<Shader>,
     pub per_prim_args: u8,
     pub per_obj_args: u8,
     pub stable_args: u8,
-    pub custom_sampler_flags: u8,
     pub args: Vec<ShaderArg>,
 }
 
@@ -261,14 +249,7 @@ pub fn techset<R: BufRead>(w: &mut W<R>, p: Pointer, slot: u32) -> Result<Option
             });
         }
         w.pop()?;
-        Ok(push(
-            &mut w.out.techsets,
-            TechSet {
-                name,
-                world_vert_format: s.u8(4),
-                techniques,
-            },
-        ))
+        Ok(push(&mut w.out.techsets, TechSet { name, techniques }))
     })
 }
 
@@ -289,16 +270,10 @@ fn technique<R: BufRead>(w: &mut W<R>) -> Result<Technique> {
 }
 
 fn pass<R: BufRead>(w: &mut W<R>, s: &S) -> Result<Pass> {
-    let vertex_decl = match w.follow(s.ptr(0), 4)? {
-        Follow::Inline => {
-            let at = w.here()?;
-            let d = w.load(0x64)?.b;
-            w.remember("vertex decl", at, d.clone());
-            Some(d)
-        }
-        Follow::At(a) => w.recall("vertex decl", a)?,
-        Follow::Null => None,
-    };
+    // The pass's `MaterialVertexDeclaration` (0x64), unread.
+    if let Follow::Inline = w.follow(s.ptr(0), 4)? {
+        w.load(0x64)?;
+    }
     let vertex_shader = shader(w, s.ptr(4), "vertex shader")?;
     let pixel_shader = shader(w, s.ptr(8), "pixel shader")?;
     let (prim, obj, stable) = (s.u8(12), s.u8(13), s.u8(14));
@@ -334,13 +309,11 @@ fn pass<R: BufRead>(w: &mut W<R>, s: &S) -> Result<Pass> {
         }
     }
     Ok(Pass {
-        vertex_decl,
         vertex_shader,
         pixel_shader,
         per_prim_args: prim,
         per_obj_args: obj,
         stable_args: stable,
-        custom_sampler_flags: s.u8(15),
         args,
     })
 }

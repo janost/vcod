@@ -466,6 +466,12 @@ impl<'z, R: BufRead> W<'z, R> {
         if self.keeps(least) {
             return self.bulk_kept(align, n).map(Some);
         }
+        self.skip(align, n)?;
+        Ok(None)
+    }
+
+    /// [`Self::bulk`] that no walk keeps.
+    pub fn skip(&mut self, align: u32, n: usize) -> Result<()> {
         self.align(align)?;
         self.note_span(n)?;
         match self.advance(n)? {
@@ -485,7 +491,7 @@ impl<'z, R: BufRead> W<'z, R> {
                 self.scratch = scratch;
             }
         }
-        Ok(None)
+        Ok(())
     }
 
     /// `n` bytes of [`Block::Runtime`] space: claimed, never allocated.
