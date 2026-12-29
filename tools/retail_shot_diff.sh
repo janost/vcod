@@ -28,9 +28,9 @@
 # crates/cod2/tests/fixtures/shots/, for cod4 (.dm_1) in
 # crates/cod4/tests/fixtures/shots/, or on 1.1 carentan_trees, the net fixture
 # demo.dm_1; none named runs them all. With fp the spots are a playing client's, in
-# shots/fp/, and the HUD is compared too (not on cod4 yet). Both clients hold the
-# demo's first frame under cl_freezeDemo 1. On CoD4 neither draws its effects, which
-# start at random, nor its HUD.
+# shots/fp/, and the HUD is compared too. Both clients hold the demo's first frame
+# under cl_freezeDemo 1; CoD4's fp is the 25th picture of a cl_avidemo 20 run. On
+# CoD4 neither draws its effects, which start at random, nor the spectator's HUD.
 #
 # Prints a line a spot: the verdict, the share of blocks off, each shot's mean
 # colour (A is retail, B vcod). OUT/<spot>/ gets retail.tga, vcod.tga, side.png
@@ -57,13 +57,14 @@ cod2)
 cod4)
 	WG=cod4 N=1 STATE=COD4_WINE_DIR G=main GARGS=(--game cod4)
 	SRC=${COD4_DIR:-} FIX=$REPO/crates/cod4/tests/fixtures MODE=${MODE:-800x600 800x600}
-	MASKS=()
-	export VCOD_SCENE_ONLY=1
+	MASKS=() FPSHOT=25
+	# fp keeps the HUD; the inner run has it from the outer one
+	export VCOD_SCENE_ONLY=${VCOD_SCENE_ONLY:-1}
 	;;
 esac
 # first person: a playing client's demos, with the whole HUD
 SHOTDIR=$FIX/shots
-[[ ${1:-} == fp ]] && { shift; SHOTDIR=$FIX/shots/fp MASKS=(); }
+[[ ${1:-} == fp ]] && { shift; SHOTDIR=$FIX/shots/fp MASKS=(); [[ $BUILD == cod4 ]] && VCOD_SCENE_ONLY=hud; }
 [[ $SRC == /* ]] || { echo "${0##*/}: COD_DIR (cod2: COD2_DIR, cod4: COD4_DIR) must name the build's paks, absolute" >&2; exit 2; }
 W=${!STATE:-$REPO/tmp/$([[ $BUILD == uo ]] && echo coduo || echo $WG)_wine}
 export "$STATE=$W"
@@ -82,10 +83,16 @@ if [[ ${1:-} == --vcod-inner ]]; then
 	nested_kwin 1024 768 "$OUT/kwin.log"
 	export COD_DIR=$W/root XDG_CONFIG_HOME=$XDG_RUNTIME_DIR XDG_DATA_HOME=$XDG_RUNTIME_DIR
 	for s; do
+		hold=(--exec "set cl_freezeDemo 1" --exec "demo $s" --exec-after "20 screenshot shotdiff_vcod" --exec-after "3 quit")
+		shot=shotdiff_vcod
+		# vcod's picture n - 2 has the moment of retail's n
+		[[ ${VCOD_SCENE_ONLY:-} == hud ]] && {
+			hold=(--exec "set cl_avidemo 20" --exec "set nextdemo quit" --exec "demo $s") shot=$(printf shot%04d $((FPSHOT - 2)))
+			rm -f "$SHOTS"/shot[0-9]*.tga
+		}
 		timeout 120 "$VCOD" "${GARGS[@]}" --window "$SIZE" --no-audio --exec "set r_gamma 1" "${EXECS[@]}" \
-			--exec "set cl_freezeDemo 1" --exec "demo $s" \
-			--exec-after "20 screenshot shotdiff_vcod" --exec-after "3 quit" > "$OUT/$s/vcod.log" 2>&1
-		mv -f "$SHOTS/shotdiff_vcod.tga" "$OUT/$s/vcod.tga" 2> /dev/null
+			"${hold[@]}" > "$OUT/$s/vcod.log" 2>&1
+		mv -f "$SHOTS/$shot.tga" "$OUT/$s/vcod.tga" 2> /dev/null
 	done
 	exit 0
 fi
@@ -133,8 +140,19 @@ retail_shot() {
 		;;
 	cod4)
 		# 1.7's waits run out during the load, so its first frame's log line is the mark. The
-		# pointers are fx_draw's and cg_draw2D's.
-		UNTIL='dvar set cl_ingame 1' SETTLE=${SETTLE:-40} SHOTS=1 DVARS_OFF='110ceac 74a8bc' SECS=300 \
+		# pointers are fx_draw's and, for a spectator, cg_draw2D's.
+		local off=110ceac
+		[[ $VCOD_SCENE_ONLY == hud ]] || off+=' 74a8bc'
+		# a held first frame shows a player's gun on its way to rest and retail's
+		# "Connection Interrupted", so the demo runs, 50 ms a picture
+		if [[ $VCOD_SCENE_ONLY == hud ]]; then
+			UNTIL='dvar set cl_ingame 1' SETTLE=${SETTLE:-40} DVARS_OFF=$off SECS=300 \
+				"${run[@]}" +set r_aaSamples 1 "${SETS[@]}" +set cl_timeout 1800 \
+				+set cl_connectTimeout 1800 +set cl_avidemo 20 +demo "$1"
+			mv -f "$W/root/mods/vcodprobe/screenshots/$(printf shot%04d "$FPSHOT").tga" "$SHOTS/shotdiff_retail.tga"
+			return
+		fi
+		UNTIL='dvar set cl_ingame 1' SETTLE=${SETTLE:-40} SHOTS=1 DVARS_OFF=$off SECS=300 \
 			"${run[@]}" +set r_aaSamples 1 "${SETS[@]}" +set cl_timeout 1800 \
 			+set cl_connectTimeout 1800 +set cl_freezeDemo 1 +demo "$1"
 		;;

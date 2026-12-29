@@ -613,7 +613,7 @@ impl ViewTail<'_> {
         audio.step(&session.entity_positions(), &session.entity_angles(), None);
         prof.next(frame_prof::Stage::FxDraw);
         // `fx_draw 0` runs the effects and draws none of them
-        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && !scene_only();
+        let draw_fx = shell.cvar_f32("fx_draw") != 0.0 && scene_only().is_none();
         let quads = match draw_fx {
             true => fx.build_quads(cam.pos, cam_right, cam_up, time),
             false => Vec::new(),
@@ -671,10 +671,15 @@ impl ViewTail<'_> {
     }
 }
 
-/// `VCOD_SCENE_ONLY=1`: `fx_draw 0` and no 2D, for a demo, which turns no cheats on; read once.
-fn scene_only() -> bool {
-    static OFF: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *OFF.get_or_init(|| std::env::var("VCOD_SCENE_ONLY").is_ok_and(|v| v == "1"))
+/// `VCOD_SCENE_ONLY` for a demo, which turns no cheats on; read once. `Some` is `fx_draw 0`, and
+/// true, its value `1`, no 2D either; `hud` keeps the 2D.
+fn scene_only() -> Option<bool> {
+    static OFF: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    *OFF.get_or_init(|| match std::env::var("VCOD_SCENE_ONLY").as_deref() {
+        Ok("1") => Some(true),
+        Ok("hud") => Some(false),
+        _ => None,
+    })
 }
 
 /// A free function because the caller holds the renderer borrowed out of `App`.
