@@ -8,7 +8,7 @@
 use glam::Vec3;
 use vcod_common::rng::MsvcRand;
 
-pub use super::geom::{Geom, GeomClass};
+pub use super::geom::Geom;
 
 use super::Body;
 use super::body::DISABLED;

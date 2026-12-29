@@ -27,19 +27,6 @@ impl Mass {
         }
     }
 
-    /// The 17 words of `dMass` (mass, `c[4]`, `I[12]`), the pads 0.
-    pub fn words(&self) -> [u32; 17] {
-        let mut w = [0u32; 17];
-        w[0] = self.mass.to_bits();
-        for k in 0..3 {
-            w[1 + k] = self.c[k].to_bits();
-            for j in 0..3 {
-                w[5 + 4 * k + j] = self.i[k][j].to_bits();
-            }
-        }
-        w
-    }
-
     /// 0x5b5c70: a sphere of `total` mass, `I = total 0.4 r r` (0.4 the
     /// float widened at 0x70b250), the product stored.
     pub fn sphere_total(total: f32, radius: f32) -> Mass {

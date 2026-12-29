@@ -81,7 +81,15 @@ fn f(w: u32) -> f32 {
 /// leave them, by byte offset; the pointers (+0x10 the body's, the inner
 /// geom's, the brush's) are checked apart.
 fn geom_words(g: &Geom, on_body: bool) -> Vec<(usize, u32)> {
-    let mut v = vec![(4, g.class() as u32), (8, 0xf), (0x14, 0)];
+    // +4, the geom's class
+    let class = match g {
+        Geom::Box { .. } => 1,
+        Geom::Transform(_) => 6,
+        Geom::Brush { .. } => 12,
+        Geom::Cylinder { .. } => 13,
+        Geom::Capsule { .. } => 14,
+    };
+    let mut v = vec![(4, class), (8, 0xf), (0x14, 0)];
     v.extend((0x2c..0x44).step_by(4).map(|o| (o, 0)));
     v.extend([(0x44, u32::MAX), (0x48, u32::MAX)]);
     if !on_body {
@@ -133,7 +141,16 @@ fn diffs(c: &New, pw: &PhysWorld, id: BodyId) -> Vec<String> {
         }
     };
     let b = pw.world.body(id);
-    for (k, (&want, got)) in c.parts["mass"].iter().zip(b.mass.words()).enumerate() {
+    // dMass: mass, c[4], I[12], the pads 0
+    let mut mass = [0u32; 17];
+    mass[0] = b.mass.mass.to_bits();
+    for k in 0..3 {
+        mass[1 + k] = b.mass.c[k].to_bits();
+        for j in 0..3 {
+            mass[5 + 4 * k + j] = b.mass.i[k][j].to_bits();
+        }
+    }
+    for (k, (&want, got)) in c.parts["mass"].iter().zip(mass).enumerate() {
         cmp("mass", k, want, got);
     }
     let mut inv: Vec<u32> = Vec::new();
