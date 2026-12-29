@@ -149,8 +149,8 @@ pub(super) struct MarkPass {
     /// `None`: no stage draws, or out of params slots; warned once.
     shaders: HashMap<String, Option<MarkShader>>,
     materials: HashMap<(String, u16), Vec<MarkBatch>>,
-    /// By shader and surface light, with its row in the tables' `world_records`. Such a shader
-    /// draws on no other light, any other its stages.
+    /// By shader and surface light, with its row in the tables' `world_records`. Any other shader
+    /// draws its stages.
     lit: HashMap<String, HashMap<SurfaceLight, (LitMark, u32)>>,
     dlights: HashMap<(String, u16), Vec<MarkDlight>>,
     /// The marks' vertex positions, for the dlights' reach.
@@ -411,14 +411,11 @@ impl MarkPass {
                 None => groups.push(((m.shader.clone(), m.light), vec![i])),
             }
         }
-        groups.retain(|((name, light), _)| {
-            let lit = self.lit.get(name).map(|on| on.contains_key(light));
-            match lit {
-                Some(on) => on && self.ensure_shader(ctx, name),
-                None => self
-                    .material(ctx, &(name.clone(), light.lightmap))
-                    .is_some(),
-            }
+        groups.retain(|((name, light), _)| match self.lit(name, *light) {
+            Some(_) => self.ensure_shader(ctx, name),
+            None => self
+                .material(ctx, &(name.clone(), light.lightmap))
+                .is_some(),
         });
         let marks: Vec<&Mark> = temps.iter().chain(self.pool.newest_first()).collect();
         let mut verts: Vec<DrawVert> = Vec::new();

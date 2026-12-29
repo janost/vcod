@@ -417,6 +417,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         sun_casters: Vec::new(),
         spot_casters: Vec::new(),
         mark_materials: Vec::new(),
+        surface_types: Vec::new(),
         soup_lights: Vec::new(),
         soups,
         verts,

@@ -1725,6 +1725,13 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   (cod4-world.md 12.1), under technique 7. VERIFIED (the instructions). So a hole
   is lit as the wall around it: by its lightmap, its probe, its sun, spot or omni
   light and their shadows, and by the hole's own normal and specular maps.
+- **Which surfaces** (0x6225f0 for the world, 0x624579 for brush models). Not one
+  whose material is a decal (stateFlags 4, +0x3d) or `nomarks` (gameFlags 4, +4),
+  nor one whose `surfaceTypeBits` (+0x10) lack one of the mark's: concrete's
+  (0x10) falls on concrete alone, metal's (0) on anything. 0x623e41 and 0x623e5d
+  then leave out a surface without a lightmap (31) or a probe (0) for a `wc/`
+  mark. VERIFIED (the instructions). So concrete's mark lies on the wall and not
+  again on the stain painted over it, and no mark on a fence or a grating.
 - **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
   normal, cut by the mark's square; the mark's one axis as the tangent, a
   binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.

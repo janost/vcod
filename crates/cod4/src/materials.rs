@@ -373,10 +373,7 @@ mod tests {
             state_bits: vec![bits],
             state_bits_entry: entries.clone(),
             draw_state: crate::state::draw_state(&entries, &[bits]),
-            caster_state: None,
-            constants: Vec::new(),
-            water: None,
-            order: Default::default(),
+            ..MapMaterial::default()
         }
     }
 

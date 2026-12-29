@@ -480,6 +480,9 @@ pub struct MapWorld {
     pub sun_casters: Vec<Option<SunCaster>>,
     /// CoD4 only, into `materials`: those impact marks draw with. Empty elsewhere.
     pub mark_materials: Vec<u32>,
+    /// CoD4 only, index-aligned with `materials`: the surface types each is of, or a mark's is
+    /// for, a bit each. Empty elsewhere.
+    pub surface_types: Vec<u32>,
     /// CoD4 only, by primary light: the soups and the places in `static_lods` its shadow map
     /// draws. Empty elsewhere.
     pub spot_casters: Vec<SpotCasters>,

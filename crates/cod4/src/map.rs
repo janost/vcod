@@ -88,6 +88,10 @@ pub struct MapMaterial {
     pub techset: Option<String>,
     pub class: Option<TechClass>,
     pub sort_key: u8,
+    /// `surfaceTypeBits`.
+    pub surface_types: u32,
+    /// The decal state flag or `nomarks`: no impact mark falls on it (cod4-effects.md 21).
+    pub nomarks: bool,
     pub textures: Vec<MapTexture>,
     /// `GfxStateBits.loadBits` per entry.
     pub state_bits: Vec<[u32; 2]>,
@@ -738,6 +742,8 @@ pub fn map_material(
         class: techset.as_deref().map(classify),
         techset,
         sort_key: m.sort_key,
+        surface_types: m.surface_type_bits,
+        nomarks: m.state_flags & 4 != 0 || m.game_flags & 4 != 0,
         textures: m
             .textures
             .iter()
