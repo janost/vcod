@@ -68,7 +68,7 @@ pub fn set_cvar(host: &mut GameHost, cx: &mut Cx, _recv: Recv, args: &[Value]) -
         return Ok(Value::Undefined);
     }
     let rendered = match value {
-        Value::Localized(_) => super::message::construct(host, cx, &[value]),
+        Value::Localized(_) => super::message::construct(host, cx, &[value])?,
         _ => cx
             .format_number(value)
             .ok_or(ErrorKind::BadType("setCvar takes a renderable value"))?,

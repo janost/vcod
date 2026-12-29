@@ -142,7 +142,7 @@ fn set_hint_string(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value])
     let index = match args.first() {
         Some(Value::String(a)) if cx.resolve(*a).is_empty() => -1,
         _ => {
-            let text = super::message::construct(host, cx, args);
+            let text = super::message::construct(host, cx, args)?;
             crate::configstrings::hint_string_alloc(
                 &mut host.configstrings,
                 host.allocators.layout(),
