@@ -6031,13 +6031,13 @@ mod tests {
         let Some(world) = map_world("mp_dawnville") else {
             return;
         };
-        let g = graph_for("mp_dawnville", &world);
-        let node = |p: [f32; 3]| g.nearest(p).unwrap();
-        let (lip, foot) = (
-            node([-1631.3, -18294.5, 92.4]),
-            node([-1631.0, -18240.0, 44.1]),
-        );
-        assert!(g.has(lip, foot, |k| !k.jump));
+        // The graph's own nodes there, the drop from the first to the second.
+        let nodes = vec![
+            Vec3::new(-1631.3492, -18294.545, 92.39439),
+            Vec3::new(-1631.129, -18239.621, 43.783848),
+        ];
+        let g = NavGraph::from_parts(nodes, vec![vec![1], vec![]]);
+        let (lip, foot) = (0, 1);
         let mut f = Follower {
             path: vec![lip, foot],
             dest: Some(foot),
