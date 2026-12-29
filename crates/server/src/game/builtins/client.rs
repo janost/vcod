@@ -1066,7 +1066,7 @@ mod tests {
             set_view_model(&mut host, cx, recv, &[name]).unwrap();
 
             assert_eq!(host.clients[0].viewmodel, 1);
-            let (first, _) = CsRange::Model.bounds();
+            let (first, _) = V1.proto.cs.bounds(CsRange::Model);
             assert_eq!(host.configstrings[first], "xmodel/viewmodel_hands_us");
             match get_view_model(&mut host, cx, recv, &[]).unwrap() {
                 Value::String(a) => assert_eq!(cx.resolve(a), "xmodel/viewmodel_hands_us"),
@@ -1082,7 +1082,7 @@ mod tests {
         vm.with_cx(|cx| {
             let c = host.ents.spawn_client(cx, 0, None).unwrap();
             let recv = Some(Target::Entity(c));
-            let (first, _) = CsRange::ShellShock.bounds();
+            let (first, _) = V1.proto.cs.bounds(CsRange::ShellShock);
             host.configstrings.set(first, "default");
             host.configstrings.set(first + 1, "groggy");
             host.level_time_ms = 1250;

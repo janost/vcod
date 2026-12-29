@@ -142,10 +142,7 @@ pub fn read_delta_entity(
         if r.read_bits(1) == 0 {
             continue;
         }
-        let v = p
-            .transport
-            .field_codec
-            .read_field_value(r, to.fields[i], field.bits);
+        let v = FieldCodec::COD1.read_field_value(r, to.fields[i], field.bits);
         to.fields[i] = if Some(i) == eflags {
             (p.eflags_to_v1)(v)
         } else {
@@ -233,8 +230,7 @@ pub fn read_delta_client(
     client_num: u32,
 ) -> Option<ClientState> {
     let mut fields = from.fields.clone();
-    let codec = p.transport.field_codec;
-    match codec.read_delta_struct(r, p.client_fields, &from.fields, &mut fields) {
+    match FieldCodec::COD1.read_delta_struct(r, p.client_fields, &from.fields, &mut fields) {
         Delta::Removed => None,
         _ => Some(ClientState { client_num, fields }),
     }
@@ -573,12 +569,6 @@ impl PlayerState {
     }
 }
 
-/// The objective and hud element blocks' field read: their widths are
-/// CoD1's own (`HUD_FIELD_BITS`), so CoD1's codec.
-fn read_delta_field(r: &mut MsgReader, from_val: i32, bits: i32) -> i32 {
-    FieldCodec::COD1.read_delta_field(r, from_val, bits)
-}
-
 /// `pm_flags`' slot in every protocol's playerState table.
 const PM_FLAGS_INDEX: usize = 12;
 
@@ -612,7 +602,7 @@ fn read_ps_field(r: &mut MsgReader, p: &Cod1Wire, i: usize, bits: i32, from_val:
     if i == PM_FLAGS_INDEX && bits != 0 && bits != ANGLE_BITS {
         (p.pm_flags_to_v1)(r.read_packed_bits(bits))
     } else {
-        p.transport.field_codec.read_ps_value(r, from_val, bits)
+        FieldCodec::COD1.read_ps_value(r, from_val, bits)
     }
 }
 
@@ -774,7 +764,8 @@ fn read_hud_array(r: &mut MsgReader, p: &Cod1Wire, from: &[HudElem]) -> Vec<HudE
                 .copied()
                 .filter(|_| k < p.hud.fields)
                 .unwrap_or(0);
-            let v = read_delta_field(r, base.fields.get(k).copied().unwrap_or(0), bits);
+            let from = base.fields.get(k).copied().unwrap_or(0);
+            let v = FieldCodec::COD1.read_delta_field(r, from, bits);
             if k < p.hud.fields {
                 e.fields[k] = v;
             }

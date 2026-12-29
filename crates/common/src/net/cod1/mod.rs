@@ -16,9 +16,7 @@ pub use fields::{CsField, EsField, PsField};
 pub use wire::{Cod1Wire, CursorHints};
 
 use crate::game::Game;
-use crate::net::protocol::{
-    CsLayout, CsRange, FieldCodec, HudWire, NetchanParams, PakRules, Transport,
-};
+use crate::net::protocol::{CsLayout, HudWire, NetchanParams, PakRules, Transport};
 
 const HUD_V1: HudWire = HudWire {
     count_bits: 5,
@@ -60,7 +58,6 @@ pub const PROTOCOL_V1: Cod1Wire = Cod1Wire {
         short_version: "1.1",
         own_master: None,
         max_configstrings: 2048, // codextended/src/shared.h:141
-        field_codec: FieldCodec::COD1,
         netchan: NetchanParams::COD1,
         paks: PakRules {
             // `%s/pak%d` for 0..8, CoDMP.exe 0x43b6b0.
@@ -105,54 +102,29 @@ pub const PROTOCOL_V1: Cod1Wire = Cod1Wire {
 /// (docs/research/cod15-protocol-diff.md).
 pub const PROTOCOL_V6: Cod1Wire = Cod1Wire {
     transport: Transport {
-        game: Game::Cod1,
         version: 6, // cod_lnxded 1.5b getinfo and getstatus, 2026-10-13
         short_version: "1.5",
-        own_master: None,
-        max_configstrings: 2048,
-        field_codec: FieldCodec::COD1,
-        netchan: NetchanParams::COD1,
         paks: PakRules {
             // `%s/pak%x` for 0..0xf, 1.5 CoDMP.exe 0x43e310; `_svr_` at 0x43e490.
             id_pak_numbers: HEX_PAK_NUMBERS,
-            id_pak_dirs: &["main"],
-            id_pak_prefixes: &["pak", "mp_pak", "sp_pak"],
             skips_svr_paks: true,
+            ..PROTOCOL_V1.transport.paks
         },
+        ..PROTOCOL_V1.transport
     },
-    entity_fields: fields_v1::ENTITY_FIELDS,
-    vehicle_fields: &[],
-    vehicle_field_slots: &[],
     player_fields: fields_v6::PLAYER_FIELDS,
-    client_fields: fields_v1::CLIENT_FIELDS,
-    entity_slots: EsField::slots(fields_v1::ENTITY_FIELDS),
     player_slots: PsField::slots(fields_v6::PLAYER_FIELDS),
-    client_slots: CsField::slots(fields_v1::CLIENT_FIELDS),
-    pm_flags_to_v1: flags::pm_flags_v6_to_v1,
-    pm_flags_from_v1: flags::pm_flags_v1_to_v6,
+    pm_flags_to_v1: |f| flags::PM_V6.decode(f),
+    pm_flags_from_v1: |f| flags::PM_V6.encode(f),
     // cod_lnxded 1.5b map_restart, live (cod15-protocol-diff.md 8).
     map_restart_command: "B",
-    eflags_to_v1: |f| f,
-    eflags_from_v1: |f| f,
-    event_from_v1: |e| e,
-    max_weapons: 64,
-    cursor_hints: CursorHints {
-        names: HINTS_V1,
-        health: 7,
-        weapon: 9,
-    },
-    hud: HUD_V1,
-    usercmd_weapon_bits: 6,
     cs: CsLayout {
         match_timeout: Some(1628),
         vote: 15,
         ..CS_LAYOUT_V1
     },
-    et_events: 12,
-    event_to_v1: |e| e,
-    mod_to_v1: |m| m,
-    pure_dlls: ["cgame_mp_x86.dll", "ui_mp_x86.dll"],
     team_colour_codes: true,
+    ..PROTOCOL_V1
 };
 
 const HEX_PAK_NUMBERS: &[&str] = &[
@@ -162,15 +134,11 @@ const HEX_PAK_NUMBERS: &[&str] = &[
 /// United Offensive 1.51 (docs/research/coduo-diff.md, sections 3 to 8).
 pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     transport: Transport {
-        game: Game::Cod1,
         version: 22, // coduo_lnxded 1.51b getinfo and getstatus, 2026-10-13
         short_version: "1.51",
         // UO servers list on a master of their own (CoDUOMP.exe, coduo_lnxded),
         // and on its own port of cod.pm's.
         own_master: Some(crate::net::master::UO_MASTER),
-        max_configstrings: 2048, // CoDUOMP.exe 0x4014c6
-        field_codec: FieldCodec::COD1,
-        netchan: NetchanParams::COD1,
         paks: PakRules {
             // `%s/pak%x`, `%s/pakuo%x`, `%s/pakuo0%x`, `%s/mp_pak%x` (coduo_lnxded strings).
             id_pak_numbers: HEX_PAK_NUMBERS,
@@ -178,17 +146,17 @@ pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
             id_pak_prefixes: &["pak", "pakuo", "pakuo0", "mp_pak"],
             skips_svr_paks: true,
         },
+        // `max_configstrings`: CoDUOMP.exe 0x4014c6.
+        ..PROTOCOL_V1.transport
     },
     entity_fields: fields_v22::ENTITY_FIELDS,
     vehicle_fields: fields_v22::VEHICLE_FIELDS,
     vehicle_field_slots: &fields_v22::VEHICLE_FIELD_SLOTS,
     player_fields: fields_v22::PLAYER_FIELDS,
-    client_fields: fields_v1::CLIENT_FIELDS,
     entity_slots: EsField::slots(fields_v22::ENTITY_FIELDS),
     player_slots: PsField::slots(fields_v22::PLAYER_FIELDS),
-    client_slots: CsField::slots(fields_v1::CLIENT_FIELDS),
-    pm_flags_to_v1: flags::pm_flags_v22_to_v1,
-    pm_flags_from_v1: flags::pm_flags_v1_to_v22,
+    pm_flags_to_v1: |f| flags::PM_V22.decode(f),
+    pm_flags_from_v1: |f| flags::PM_V22.encode(f),
     // UO's cgame takes 1.5's command set (coduo-diff.md 8).
     map_restart_command: "B",
     eflags_to_v1: flags::eflags_v22_to_v1,
@@ -216,6 +184,7 @@ pub const PROTOCOL_V22: Cod1Wire = Cod1Wire {
     // 0x808cf23 and CoDUOMP.exe 0x42db37 (coduo-diff.md 23).
     pure_dlls: ["uo_cgame_mp_x86.dll", "uo_ui_mp_x86.dll"],
     team_colour_codes: true,
+    ..PROTOCOL_V1
 };
 
 /// United Offensive's means of death as 1.1's (`modNames`, game.mp.uo.i386.so 0xacf20;
@@ -286,18 +255,6 @@ pub fn patch_warning_of<'a>(
     })
 }
 
-/// Model paths sit at `CS_MODELS_V1 + index`, index 1..=255 (`G_ModelIndex`,
-/// game.mp.i386.so 0x66ed8).
-pub const CS_MODELS_V1: usize = 268;
-
-/// Tag names sit at `CS_TAGS_V1 + index`, index 1..=31 (`G_TagIndex`,
-/// game.mp.i386.so 0x66fda).
-pub const CS_TAGS_V1: usize = 108;
-
-/// Global fog, from `setCullFog` and `setExpFog` (docs/research/cod11-server-handshake.md,
-/// "Map-dependent, index < 140").
-pub const CS_FOG_V1: usize = 12;
-
 /// `setTeamScore("axis", ...)` writes here, "allies" to the next slot
 /// (docs/research/cod11-hud-protocol.md 5, "Which team score is which").
 pub const CS_AXIS_SCORE: usize = 5;
@@ -305,28 +262,11 @@ pub const CS_ALLIES_SCORE: usize = 6;
 /// `northyaw`, the compass's north in world yaw degrees, copied verbatim by
 /// `SP_worldspawn` (0x61cec).
 pub const CS_NORTHYAW: usize = 11;
-/// `level.startTime`, server-clock ms.
-pub const CS_LEVEL_START_TIME_V1: usize = 13;
-
 /// The mirrored server cvars: names here, values in the next block at the
 /// same offset; the client `Cvar_Set`s the pairs.
 pub const CS_CVAR_NAMES_V1: std::ops::RangeInclusive<usize> = 140..=203;
 pub const CS_CVAR_VALUES_V1: std::ops::RangeInclusive<usize> = 204..=267;
 
-/// `CS_SOUNDS`: a sound-alias index counts from here, so the range's first slot travels as 1 and 0
-/// means no alias (docs/protocol-1.1.md, `s <idx>`).
-pub const CS_SOUNDS_V1: usize = CsRange::SoundAlias.bounds().0 - 1;
-/// A hudelem's `text`/`label` index counts from here, 1-based like
-/// `CS_SOUNDS`.
-pub const CS_LOCALIZED_V1: usize = CsRange::Localized.bounds().0 - 1;
-/// A hudelem's `shaderIndex` and the objective icons count from here, 1-based.
-pub const CS_SHADERS_V1: usize = CsRange::Shader.bounds().0 - 1;
-/// An effect id counts from here, 1..63 (`CG_PlayFx`, cgame 0x3001db20,
-/// docs/research/cod11-events-and-fx.md 5c).
-pub const CS_EFFECTS_V1: usize = CsRange::Effect.bounds().0 - 1;
-/// `EV_PLAY_FX_ON_TAG`'s parm counts from here: configstring `844 + parm`
-/// holds `"%02d%s"` of the effect id and the tag (cgame 0x3001db80).
-pub const CS_FX_TAGS_V1: usize = CsRange::FxTag.bounds().0 - 1;
 /// The first of the 32 hint-string configstrings `G_GetHintStringIndex`
 /// (0x5a238) fills; `serverCursorHintString` indexes from here.
 pub const CS_HINT_STRINGS_V1: usize = 1212;
@@ -357,8 +297,9 @@ pub const CS_LAYOUT_V1: CsLayout = CsLayout {
     hint_strings: 1212,
     match_timeout: None,
     vote: 15,
-    fog: CS_FOG_V1,
-    level_start: CS_LEVEL_START_TIME_V1,
+    // cod11-server-handshake.md, "Map-dependent, index < 140".
+    fog: 12,
+    level_start: 13,
     motd: 14, // SP_worldspawn 0x61dde (1.5b 0x66a3d)
     winner: 20,
 };
@@ -395,6 +336,7 @@ pub const CS_LAYOUT_V22: CsLayout = CsLayout {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::net::protocol::CsRange;
 
     #[test]
     fn install_version_comes_from_its_paks() {
@@ -447,14 +389,6 @@ mod tests {
         assert!(!PROTOCOL_V1.transport.same_game(&PROTOCOL_V22.transport));
         assert!(!PROTOCOL_V6.transport.same_game(&PROTOCOL_V22.transport));
         assert!(Cod1Wire::ALL.iter().all(|p| p.transport.game == Game::Cod1));
-    }
-
-    #[test]
-    fn range_bases_sit_one_below_their_ranges() {
-        assert_eq!(
-            (CS_SOUNDS_V1, CS_LOCALIZED_V1, CS_SHADERS_V1),
-            (524, 1244, 1500)
-        );
     }
 
     #[test]

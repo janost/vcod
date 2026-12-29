@@ -28,7 +28,7 @@ pub mod netsim;
 pub mod protocol;
 pub mod ps_arrays;
 pub mod server_cache;
-pub use protocol::{CS_FOG_V1, FogParams};
+pub use protocol::FogParams;
 pub mod snapshot;
 pub mod thread_clock;
 pub mod trajectory;
@@ -314,11 +314,7 @@ impl Userinfo {
     /// Every value without `\`, `;`, `"` and the control characters, which
     /// would break the info string or the command that carries it.
     pub fn cleaned(&self) -> Self {
-        let clean = |v: &str| -> String {
-            v.chars()
-                .filter(|c| !matches!(c, '\\' | ';' | '"') && !c.is_ascii_control())
-                .collect()
-        };
+        let clean = connectionless::info_value;
         Userinfo {
             name: clean(&self.name),
             rate: clean(&self.rate),
@@ -493,22 +489,6 @@ struct WwwDownload {
     /// The pak's checksum in `sv_referencedPaks`, read at the redirect: a
     /// disconnected fetch ends after the gamestate is gone.
     want: Option<i32>,
-}
-
-/// The fields after block -1: the URL (`sv_wwwBaseURL/<pak>`), the size, the flags
-/// (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
-#[derive(Debug, PartialEq, Eq)]
-struct WwwRedirect {
-    url: String,
-    size: i32,
-    flags: i32,
-}
-
-fn read_www_redirect(r: &mut MsgReader) -> WwwRedirect {
-    let url = r.read_string();
-    let size = r.read_long();
-    let flags = r.read_long();
-    WwwRedirect { url, size, flags }
 }
 
 impl NetClient<UdpTransport> {
@@ -1575,7 +1555,8 @@ impl<T: Transport> NetClient<T> {
     /// 1.5 CoDMP.exe 0x417d80 and 0x417b10). The server repeats it every frame until `wwwdl ack`
     /// lands.
     fn parse_www_redirect(&mut self, r: &mut MsgReader) -> Result<bool, ()> {
-        let WwwRedirect { url, size, flags } = read_www_redirect(r);
+        // The URL is `sv_wwwBaseURL/<pak>` (`SV_WriteDownloadToClient`, UO coduo_lnxded 0x808c559).
+        let (url, size, flags) = (r.read_string(), r.read_long(), r.read_long());
         if r.is_overflowed() {
             self.drop(JoinError::BadData("truncated download redirect".into()));
             return Err(());
@@ -3459,28 +3440,21 @@ mod tests {
     /// (docs/research/cod15-protocol-diff.md, "HTTP downloads").
     #[test]
     fn retail_www_redirects_decode() {
-        let url = "http://127.0.0.1:31072/main/nsf_mp_j5outpost.pk3";
-        let h = Huffman::new();
-        for (file, flags) in [
-            ("net/www-redirect-uo.bin", 0),
-            ("net/www-redirect-uo-discon.bin", WWW_FLAG_DISCON),
-            ("net/www-redirect-1.5.bin", 0),
+        let dest = tempfile::tempdir().unwrap();
+        for (file, disconnected) in [
+            ("net/www-redirect-uo.bin", false),
+            ("net/www-redirect-uo-discon.bin", true),
+            ("net/www-redirect-1.5.bin", false),
         ] {
-            let msg = crate::testing::fixture(file);
-            let mut r = MsgReader::new(&msg[4..], &h);
-            assert_eq!(r.read_byte(), SVC_DOWNLOAD, "{file}");
-            assert_eq!(r.read_short(), -1, "{file}");
-            assert_eq!(
-                read_www_redirect(&mut r),
-                WwwRedirect {
-                    url: url.into(),
-                    size: 953499,
-                    flags
-                },
-                "{file}"
-            );
-            assert_eq!(r.read_byte(), SVC_EOF, "{file}");
-            assert!(!r.is_overflowed(), "{file}");
+            let mut c = active_client();
+            c.proto = &protocol::PROTOCOL_V22;
+            let pak = "main/nsf_mp_j5outpost.pk3";
+            c.begin_download(pak, &dest.path().join(pak)).unwrap();
+            c.handle_message(&crate::testing::fixture(file));
+            assert_eq!(c.download_progress(), Some((0, 953499)), "{file}");
+            let www = c.www.as_ref().expect(file);
+            assert_eq!(www.url, format!("http://127.0.0.1:31072/{pak}"), "{file}");
+            assert_eq!(www.disconnected, disconnected, "{file}");
         }
     }
 
