@@ -145,7 +145,8 @@ So a velocity sample times `intervalCount * 1000` is units per second
 over the element's life, and its piecewise-linear curve integrates to
 the same path CoD2's `Particle::IntegrateVelocity` gives (cod2-efx.md
 2.3). Gravity pulls `0.5 * gravity * 800 * t^2` down
-(FX_NextElementPosition; INFERRED).
+(FX_NextElementPosition; INFERRED; a hit's velocity takes `gravity * 0.8` a ms,
+0x4a407e, VERIFIED).
 
 The local graph runs in the frame of the element's run bits (9.1): 0x4a5f30
 sums the velocity times the frame's three axes (0x4a6048..0x4a60eb) under flag
@@ -239,7 +240,7 @@ negative or past the amplitude, only when the amplitude is set
   `cloud_snowflake01` at size (1.5, 150) and scale 1000, falling 1.54 to 3
   units a ms and drifting 0.375 along -y (VERIFIED, the zone), so it leans 7
   to 14 degrees.
-- Gravity becomes CoD2's `gravity` range at -400 times CoD4's.
+- Gravity becomes CoD2's `gravity` range at -800 times CoD4's.
 - An element running relative to the effect (flags 0xc0 at 0x80 or
   above) rides the effect's tag (`relative`).
 - A looping element's `(intervalMsec, count)` is `count` spawns in all,

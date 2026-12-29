@@ -126,8 +126,9 @@ mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
-- Compass with north (sprung as it turns), teammates (a talking one
-  flashing), objectives and fire pings, an MG42 gunner's included.
+- Compass with north (sprung as it turns), teammates in sight and out of it
+  (a talking one flashing), objectives and fire pings, an MG42 gunner's
+  included.
 - The server's game messages in their two windows, bold ones over the
   crosshair, and the player's keys in every text that names a command.
 - Use and pickup hints, fading as retail's. The cursor hint names the

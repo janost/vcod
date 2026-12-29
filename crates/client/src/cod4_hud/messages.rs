@@ -10,8 +10,8 @@ use super::assets::Loaded;
 use super::text::{MESSAGE_SCALE, line, styled, text, wrap_message};
 use super::{
     CENTER_MS, CENTER_SCALE, CENTER_Y, CS_VOTE_NO, CS_VOTE_STRING, CS_VOTE_TIME, CS_VOTE_YES,
-    Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, Piece,
-    SCROLL_MS, image_of, in_killcam, quad,
+    Cod4Hud, EF_VOTED, FADE_IN_MS, FADE_OUT_MS, ICON_SIZE, Line, MSG_LINES, MSG_MS, MSG_SPARE,
+    Piece, SCROLL_MS, image_of, in_killcam, quad,
 };
 use super::{text_height, text_width};
 use crate::console::shell::Shell;
@@ -82,7 +82,7 @@ impl Cod4Hud {
             }
             pieces.push(icon);
             pieces.push(Piece::Text(format!(" ^{}{victim_name}", colour(team(v)))));
-            push_line(&mut self.windows[0], pieces, now, MSG_LINES[0]);
+            push_lines(&mut self.windows[0], 0, vec![pieces], now);
         }
     }
 
@@ -99,10 +99,8 @@ impl Cod4Hud {
             }
             _ => t.split('\n').map(str::to_string).collect(),
         };
-        for l in lines {
-            let to = &mut self.windows[window];
-            push_line(to, vec![Piece::Text(l)], now, MSG_LINES[window]);
-        }
+        let lines = lines.into_iter().map(|l| vec![Piece::Text(l)]).collect();
+        push_lines(&mut self.windows[window], window, lines, now);
     }
 
     /// A means of death (`parm & 0x80`) picks one of the `killicon*` materials, else the weapon's
@@ -164,10 +162,41 @@ fn obituary_print(key: &str, name: &str, teammate: bool) -> String {
     }
 }
 
-pub(super) fn push_line(lines: &mut Vec<Line>, pieces: Vec<Piece>, at: i32, keep: usize) {
-    lines.push(Line { pieces, at });
-    if lines.len() > keep {
-        lines.remove(0);
+/// One print's lines onto window `i` (`iw3mp.exe` 0x45d610, cod4-hud.md 4): each fades out the
+/// print of the line [`MSG_LINES`] above it, and [`MSG_SPARE`] more lines have room to do so.
+fn push_lines(window: &mut Vec<Line>, i: usize, lines: Vec<Vec<Piece>>, now: i32) {
+    let gone = window.iter().take_while(|l| l.end <= now).count();
+    window.drain(..gone);
+    let print = window.last().map_or(0, |l| l.print.wrapping_add(1));
+    let mut end = now + MSG_MS[i];
+    for pieces in lines {
+        if window.len() == MSG_LINES[i] + MSG_SPARE {
+            window.remove(0);
+        }
+        window.push(Line {
+            pieces,
+            at: now,
+            end,
+            print,
+        });
+        if let Some(out) = window.len().checked_sub(MSG_LINES[i] + 1) {
+            let out = window[out].print;
+            let cut = now + FADE_OUT_MS[i];
+            for l in window.iter_mut().filter(|l| l.print == out) {
+                l.end = l.end.min(cut);
+            }
+            if out == print {
+                end = end.min(cut);
+            }
+        }
+    }
+}
+
+impl Line {
+    /// 0x460e50: the fade in times the fade out.
+    fn alpha(&self, i: usize, now: i32) -> f32 {
+        let step = |ms: i32, over: i32| fguard::clamp(ms as f32 / over as f32, 0.0, 1.0);
+        step(now - self.at, FADE_IN_MS[i]) * step(self.end - now, FADE_OUT_MS[i])
     }
 }
 
@@ -365,8 +394,7 @@ impl Cod4Hud {
         else {
             return;
         };
-        let life = MSG_MS[i];
-        let lines: Vec<&Line> = lines.iter().filter(|x| now - x.at < life).collect();
+        let lines: Vec<&Line> = lines.iter().filter(|x| now < x.end).collect();
         let f = l.fonts.pick(it.font, it.text_scale, sp);
         let h = (48.0 * it.text_scale).round();
         let n = lines.len();
@@ -375,18 +403,11 @@ impl Cod4Hud {
             .map(|x| (h * fguard::clamp(1.0 - (now - x.at) as f32 / SCROLL_MS, 0.0, 1.0)).round())
             .sum();
         for (row, line) in lines.iter().enumerate() {
-            let age = now - line.at;
-            let a = fguard::clamp(
-                (age as f32 / FADE_IN_MS[i] as f32)
-                    .min((life - age) as f32 / FADE_OUT_MS[i] as f32),
-                0.0,
-                1.0,
-            );
             let y = match mode {
                 1 => it.rect[1] + slid - (n - row) as f32 * h,
                 _ => it.rect[1] + row as f32 * h,
             };
-            self.draw_line(l, f, it, [y, h], line, a, sp, out);
+            self.draw_line(l, f, it, [y, h], line, line.alpha(i, now), sp, out);
         }
     }
 
@@ -710,6 +731,34 @@ mod tests {
         assert!(first.1 > last.1 + 20.0, "{first:?}");
         assert!((4900..=5100).contains(&span(&centre)), "{}", span(&centre));
         assert!(first.0 < 50_000 && centre[0] < 50_000);
+    }
+
+    /// cod4-hud.md 4: a line every 0.2 s leaves four and those on their way out, and a print of
+    /// two lines goes as one.
+    #[test]
+    fn a_line_pushed_off_its_window_fades_with_its_print() {
+        let (mut hud, mut s) = replay("play-1.7-kill-target.txt", |_, _, _| {});
+        let mut alphas = |texts: &[&str], after: i32| {
+            hud.windows = Default::default();
+            let from = 100_000;
+            for (k, t) in texts.iter().enumerate() {
+                s.add_command_for_test(&format!("f \"{t}\""));
+                hud.update(&mut s, &[], from + 200 * k as i32, (1280.0, 960.0));
+            }
+            let now = from + 200 * (texts.len() as i32 - 1) + after;
+            let shown = hud.windows[0].iter().filter(|l| now < l.end);
+            shown.map(|l| l.alpha(0, now)).collect::<Vec<_>>()
+        };
+        let six = ["a", "b", "c", "d", "e", "f"];
+        assert_eq!(alphas(&six[..4], 200), [1.0, 1.0, 1.0, 0.8]);
+        assert_eq!(alphas(&six, 100), [0.4, 0.8, 1.0, 1.0, 1.0, 0.4]);
+        assert_eq!(alphas(&six, 500), [1.0; 4]);
+        assert_eq!(
+            alphas(&["a\nb", "c", "d", "e"], 300),
+            [0.4, 0.4, 1.0, 1.0, 1.0]
+        );
+        let all_at_once = "a\nb\nc\nd\ne\nf\ng\nh";
+        assert_eq!(alphas(&[all_at_once], 250), [0.5; 7], "the window's most");
     }
 
     /// `iw3mp.exe` 0x435819..0x4358bc.

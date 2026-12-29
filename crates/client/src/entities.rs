@@ -35,6 +35,7 @@ use vcod_common::turretpose::{
     GunnerPlacement, GunnerRule, Mount, angles_quat, place_gunner, tag_weapon_local,
 };
 use vcod_common::vehiclepose::{self, VehicleFields};
+use vcod_common::vis::Frustum;
 use vcod_common::weapon::WeaponDef;
 use vcod_common::xanim::{self, XAnim};
 
@@ -541,12 +542,8 @@ impl EntityScene {
         let (lp, lr) = match &d.rig {
             Rig::Player => {
                 let st = self.states.get_mut(&num)?;
-                if let Some(held) = st.held.take()
-                    && let Some(Some(anims)) = &self.anims
-                {
-                    let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
-                    st.pose = held.pose(anims, &mut self.clips, fs);
-                }
+                let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+                st.settle(&self.anims, &mut self.clips, fs);
                 let skel = &st.assembly.skeleton;
                 st.pose.bone_world(skel, bone_named(skel, name)?)
             }
@@ -592,6 +589,43 @@ impl EntityScene {
             origin: d.pos + d.rot * lp,
             axis: [rot * Vec3::X, rot * Vec3::Y, rot * Vec3::Z],
         })
+    }
+
+    /// Poses the bodies of `out` that `frustum` meets and those `needed` names, which the frame's
+    /// events and effects read, and puts their tags and models into it. The others stay held for
+    /// [`Self::tag_pose`]. Without a `frustum` it poses all.
+    pub fn finish_bodies(
+        &mut self,
+        fs: &dyn AssetSource,
+        p: &Cod1Wire,
+        (snap, skip_num): (&Snapshot, i32),
+        frustum: Option<&Frustum>,
+        needed: &HashSet<u32>,
+        out: &mut BuiltScene,
+    ) {
+        let _bodies = crate::frame_prof::span(crate::frame_prof::Stage::Bodies);
+        let (anims, clips) = (&self.anims, &mut self.clips);
+        let mut others = std::mem::take(&mut out.instances).into_iter();
+        let mut placed = 0;
+        for body in std::mem::take(&mut out.bodies) {
+            let before = body.after - std::mem::replace(&mut placed, body.after);
+            out.instances.extend(others.by_ref().take(before));
+            let at = body.transform.w_axis.truncate();
+            let shows = |f: &Frustum| f.intersects_aabb(at + BODY_BOX.0, at + BODY_BOX.1);
+            if body.always || needed.contains(&body.num) || frustum.is_none_or(shows) {
+                let st = self.states.get_mut(&body.num).expect("drawn this frame");
+                st.settle(anims, clips, fs);
+                draw_body(st, &body, out);
+            }
+        }
+        out.instances.extend(others);
+        // One not drawn any more gives the shot point of the frame he last was.
+        for num in needed {
+            if let Some(st) = self.states.get_mut(num).filter(|st| st.stand.is_some()) {
+                st.settle(anims, clips, fs);
+            }
+        }
+        stale_shot_points(&self.states, needed, StaleShots { snap, p, skip_num }, out);
     }
 
     /// At the map load, not in the frame that first draws a model (cod11-client-soak.md): the
@@ -709,11 +743,20 @@ struct EntityAnim {
     /// The render time the entity was last in the snapshot; its clips hold still while it is not
     /// (cgame 0x3001bd00).
     present_ms: i32,
-    /// This frame's inputs while `pose` is not yet taken from them.
+    /// The last frame's inputs while `pose` is not yet taken from them.
     held: Option<HeldPose>,
     /// Where a round of this player's starts on frames his body is not drawn
     /// ([`stale_shot_points`]).
     shot: Option<ShotPoint>,
+    /// Where he last drew, while `shot` is not yet taken from it.
+    stand: Option<Stand>,
+}
+
+/// A drawn player's frame and his stance point.
+#[derive(Clone, Copy)]
+struct Stand {
+    transform: Mat4,
+    stance: Vec3,
 }
 
 /// A drawn body's round start: its `tag_flash` in the body's frame, or none (the stance point), and
@@ -724,8 +767,8 @@ struct ShotPoint {
     world: Vec3,
 }
 
-/// One frame's pose inputs, owned: the body the camera is inside is not drawn and posed only for a
-/// tag (`EntityScene::tag_pose`).
+/// One frame's pose inputs, owned: a body is posed when it shows ([`EntityScene::finish_bodies`])
+/// or for a tag ([`EntityScene::tag_pose`]).
 struct HeldPose {
     assembly: Rc<Assembly>,
     legs: i32,
@@ -959,7 +1002,37 @@ impl EntityAnim {
             present_ms: now_ms,
             held: None,
             shot: None,
+            stand: None,
         }
+    }
+
+    /// The held weapon's `tag_flash`. A gunner, whose weapon is not drawn, has none.
+    fn flash_bone(&self) -> Option<usize> {
+        self.models.weapon.as_ref()?;
+        self.assembly.skeleton.bone_index("tag_flash")
+    }
+
+    /// Takes the pose from the held inputs, and the shot point it gives where he stands.
+    fn settle(
+        &mut self,
+        anims: &Option<Option<PlayerAnims>>,
+        clips: &mut HashMap<String, Option<Arc<XAnim>>>,
+        fs: &dyn AssetSource,
+    ) {
+        if let Some(held) = self.held.take()
+            && let Some(Some(anims)) = anims
+        {
+            self.pose = held.pose(anims, clips, fs);
+        }
+        let Some(Stand { transform, stance }) = self.stand.take() else {
+            return;
+        };
+        let tag =
+            (self.flash_bone()).map(|bone| self.pose.bone_world(&self.assembly.skeleton, bone).0);
+        self.shot = Some(ShotPoint {
+            tag,
+            world: tag.map_or(stance, |tag| transform.transform_point3(tag)),
+        });
     }
 }
 
@@ -1134,10 +1207,32 @@ fn load_clip(
     xanim::load_cached(cache, fs, name, "player anim")
 }
 
-/// [`build_instances`]'s result.
+/// A player or corpse to draw, for [`EntityScene::finish_bodies`].
+struct Body {
+    num: u32,
+    /// The instances that draw before it.
+    after: usize,
+    transform: Mat4,
+    light_origin: Vec3,
+    /// A player, who has a head and a shot point.
+    live: bool,
+    /// A corpse, whose death clip can carry it away from its origin, and a gunner, whom the
+    /// placement moves, are posed out of view too.
+    always: bool,
+}
+
+/// A live body's box, seen from its origin: over a prone one with its weapon, a lean, a pain anim.
+const BODY_BOX: (Vec3, Vec3) = (
+    Vec3::new(-112.0, -112.0, -76.0),
+    Vec3::new(112.0, 112.0, 148.0),
+);
+
+/// [`build_instances`]'s result. A player's and a corpse's tags and instances join it in
+/// [`EntityScene::finish_bodies`].
 #[derive(Default)]
 pub struct BuiltScene {
     pub instances: Vec<DynamicModelInstance>,
+    bodies: Vec<Body>,
     /// Per player entity: the held weapon's `tag_flash` and its forward, world space.
     pub muzzles: HashMap<u32, (Vec3, Vec3)>,
     /// The tags of `muzzles` with their whole axis, which a flash spawns on (CoDMP.exe 0x49e8d0).
@@ -1195,12 +1290,10 @@ fn stance_point(ent: &EntityState, p: &Cod1Wire) -> Vec3 {
 }
 
 /// What [`stale_shot_points`] reads of the frame.
-struct StaleShots<'a, 'b> {
-    snap: SnapView<'a>,
-    p: &'b Cod1Wire,
+struct StaleShots<'a> {
+    snap: &'a Snapshot,
+    p: &'a Cod1Wire,
     skip_num: i32,
-    entity_pos: &'b HashMap<u32, Vec3>,
-    entity_angles: &'b HashMap<u32, Vec3>,
 }
 
 /// Shooters not drawn this frame start their rounds at their last `tag_flash` or the stance point
@@ -1208,34 +1301,34 @@ struct StaleShots<'a, 'b> {
 /// (0x30048b60). The view's own body takes the playerstate's point instead.
 fn stale_shot_points(
     states: &HashMap<u32, EntityAnim>,
+    shooters: &HashSet<u32>,
     f: StaleShots,
-    muzzles: &HashMap<u32, (Vec3, Vec3)>,
-    fallbacks: &mut HashMap<u32, Vec3>,
+    out: &mut BuiltScene,
 ) {
-    for (&num, st) in states {
-        let Some(shot) = st.shot else {
+    for &num in shooters {
+        let Some(shot) = states.get(&num).and_then(|st| st.shot) else {
             continue;
         };
         if num >= MAX_CLIENTS
             || num as i32 == f.skip_num
-            || muzzles.contains_key(&num)
-            || fallbacks.contains_key(&num)
+            || out.muzzles.contains_key(&num)
+            || out.shot_fallbacks.contains_key(&num)
         {
             continue;
         }
-        let at = match f.snap.entity(num) {
+        let at = match f.snap.entities.get(&num) {
             None if f.p.is_uo() => continue,
             None => shot.world,
-            Some(ent) => match (shot.tag, f.entity_pos.get(&num)) {
+            Some(ent) => match (shot.tag, out.entity_pos.get(&num)) {
                 (Some(local), Some(&pos)) => {
-                    let yaw = f.entity_angles.get(&num).map_or(0.0, |a| a.y);
+                    let yaw = out.entity_angles.get(&num).map_or(0.0, |a| a.y);
                     pos + Quat::from_rotation_z(yaw.to_radians()) * local
                 }
                 (Some(_), None) => shot.world,
                 (None, _) => stance_point(ent, f.p),
             },
         };
-        fallbacks.insert(num, at);
+        out.shot_fallbacks.insert(num, at);
     }
 }
 
@@ -1550,25 +1643,9 @@ pub fn build_instances(
     for (num, ent) in b.entities() {
         draw_entity(&fr, &mut c, &mut out, &mounts, num, ent);
     }
-    let Caches {
-        states,
-        turret_anims,
-        ..
-    } = c;
-    stale_shot_points(
-        states,
-        StaleShots {
-            snap: b,
-            p,
-            skip_num,
-            entity_pos: &out.entity_pos,
-            entity_angles: &out.entity_angles,
-        },
-        &out.muzzles,
-        &mut out.shot_fallbacks,
-    );
     // `abs` so a render clock that jumps backwards prunes instead of keeping everything.
-    turret_anims.retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
+    c.turret_anims
+        .retain(|_, s| (render_time - s.last_seen_ms).abs() < STATE_TTL_MS);
     out
 }
 
@@ -2088,8 +2165,8 @@ fn place_entity(
     }
 }
 
-/// A player or corpse: its assembly, its anim clocks and pose, its tags
-/// and its models.
+/// A player or corpse: its assembly, its anim clocks and the inputs of its pose, for
+/// [`EntityScene::finish_bodies`] or, `hidden`, for its tags alone.
 fn draw_player<'a>(
     fr: &Frame<'a>,
     c: &mut Caches,
@@ -2122,7 +2199,6 @@ fn draw_player<'a>(
         assemblies,
         parts,
         warned_weapons,
-        clips,
         states,
         drawn,
         renderer,
@@ -2161,27 +2237,20 @@ fn draw_player<'a>(
         }
     }
     let st = states.get_mut(&num).expect("inserted above");
-    let assembly = st.assembly.clone();
-    let armed = st.models.weapon.is_some();
     let (legs_wire, torso_wire) = (
         ent.get(p, EsField::LegsAnim),
         ent.get(p, EsField::TorsoAnim),
     );
 
-    st.held = None;
+    let always = etype == ET_CORPSE || placed.is_some();
     if let Some(anims) = anims {
-        step_player_pose(
-            fr,
-            anims,
-            e,
-            st,
-            clips,
-            &assembly,
-            (legs_wire, torso_wire),
-            placed,
-            rider,
-        );
+        step_player_pose(fr, anims, e, st, (legs_wire, torso_wire), placed, rider);
     }
+    let live = etype == ET_PLAYER;
+    st.stand = (live && !hidden).then(|| Stand {
+        transform,
+        stance: stance_point(ent, p),
+    });
 
     drawn.insert(
         num,
@@ -2191,73 +2260,60 @@ fn draw_player<'a>(
             rig: Rig::Player,
         },
     );
-    if hidden {
-        return;
+    if !hidden {
+        out.bodies.push(Body {
+            num,
+            after: out.instances.len(),
+            transform,
+            light_origin,
+            live,
+            always,
+        });
     }
+}
+
+/// A posed body's tags and models.
+fn draw_body(st: &EntityAnim, body: &Body, out: &mut BuiltScene) {
+    let Body {
+        num,
+        transform,
+        light_origin,
+        live,
+        ..
+    } = *body;
+    let skel = &st.assembly.skeleton;
     // Composed once for the tags and every model's skin.
-    let worlds = st.pose.bone_worlds(&assembly.skeleton);
-    if etype == ET_PLAYER
-        && let Some(bi) = assembly.skeleton.bone_index("Bip01 Head")
-    {
-        let (local, _) = worlds[bi];
+    let worlds = st.pose.bone_worlds(skel);
+    if live && let Some(bone) = skel.bone_index("Bip01 Head") {
+        let (local, _) = worlds[bone];
         out.heads.insert(num, transform.transform_point3(local));
     }
-
-    // A body without a `tag_flash` (a gunner, whose weapon is not drawn) flashes nothing and starts
-    // its tracers at the stance point (`CG_CalcMuzzlePoint`).
-    let flash_tag = armed
-        .then(|| assembly.skeleton.bone_index("tag_flash"))
-        .flatten();
-    match flash_tag {
-        Some(bi) => {
-            let (local_pos, local_rot) = worlds[bi];
-            // Tags point +X forward (docs/research/xmodel-v14-format.md,
-            // "Model space and the view basis").
-            let world_pos = transform.transform_point3(local_pos);
-            let world_dir = transform.transform_vector3(local_rot * Vec3::X);
-            out.muzzles.insert(num, (world_pos, world_dir));
-            let axis =
-                [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.transform_vector3(local_rot * v));
-            out.muzzle_poses.insert(
-                num,
-                TagPose {
-                    origin: world_pos,
-                    axis,
-                },
-            );
-            if etype == ET_PLAYER && num < MAX_CLIENTS {
-                st.shot = Some(ShotPoint {
-                    tag: Some(local_pos),
-                    world: world_pos,
-                });
-            }
+    // Tags point +X forward (docs/research/xmodel-v14-format.md,
+    // "Model space and the view basis").
+    let tag = |bone: usize| {
+        let (local, turn) = worlds[bone];
+        TagPose {
+            origin: transform.transform_point3(local),
+            axis: [Vec3::X, Vec3::Y, Vec3::Z].map(|v| transform.transform_vector3(turn * v)),
         }
-        None if etype == ET_PLAYER && num < MAX_CLIENTS => {
-            let at = stance_point(ent, p);
-            out.shot_fallbacks.insert(num, at);
-            st.shot = Some(ShotPoint {
-                tag: None,
-                world: at,
-            });
-        }
-        None => {}
+    };
+    if let Some(flash) = st.flash_bone().map(tag) {
+        out.muzzles.insert(num, (flash.origin, flash.axis[0]));
+        out.muzzle_poses.insert(num, flash);
+    } else if live && let Some(shot) = st.shot {
+        // It flashes nothing and starts its tracers at the stance point (`CG_CalcMuzzlePoint`).
+        out.shot_fallbacks.insert(num, shot.world);
     }
-    if armed && let Some(bi) = assembly.skeleton.bone_index("tag_brass") {
-        let (local_pos, local_rot) = worlds[bi];
-        out.brass.insert(
-            num,
-            (
-                transform.transform_point3(local_pos),
-                transform.transform_vector3(local_rot * Vec3::X),
-            ),
-        );
+    if st.models.weapon.is_some()
+        && let Some(brass) = skel.bone_index("tag_brass").map(tag)
+    {
+        out.brass.insert(num, (brass.origin, brass.axis[0]));
     }
-
-    for (m, &handle) in assembly.handles.iter().enumerate() {
+    for (m, &handle) in st.assembly.handles.iter().enumerate() {
         out.instances.push(DynamicModelInstance {
             model: handle,
             transform,
-            bones: Some(assembly.skeleton.skin_matrices(&worlds, m)),
+            bones: Some(skel.skin_matrices(&worlds, m)),
             light_origin,
             shader_time: None,
             lod_scale: 0.0,
@@ -2266,14 +2322,12 @@ fn draw_player<'a>(
     }
 }
 
-/// The player's anim clocks, controllers and the pose they blend.
+/// The player's anim clocks and controllers, held with what else the pose blends.
 fn step_player_pose(
     fr: &Frame,
     anims: &PlayerAnims,
     e: &EntDraw,
     st: &mut EntityAnim,
-    clips: &mut HashMap<String, Option<Arc<XAnim>>>,
-    assembly: &Rc<Assembly>,
     (legs_wire, torso_wire): (i32, i32),
     placed: Option<GunnerPlacement>,
     rider: &Option<BodySeat>,
@@ -2283,7 +2337,6 @@ fn step_player_pose(
         render_time,
         latest_snapshot_ms,
         frametime_ms,
-        fs,
         p,
         rules,
         swing_speed,
@@ -2293,7 +2346,6 @@ fn step_player_pose(
         ent,
         cur,
         etype,
-        hidden,
         angles,
         ..
     } = *e;
@@ -2376,8 +2428,8 @@ fn step_player_pose(
     let (legs_layers, torso_layers) =
         vcod_common::animclock::body_layers(&st.legs, &st.torso, anims, render_time);
     st.turret.next(placed.map(|g| (g.node, g.rows)));
-    let held = HeldPose {
-        assembly: assembly.clone(),
+    st.held = Some(HeldPose {
+        assembly: st.assembly.clone(),
         legs: legs_wire,
         torso: torso_wire,
         legs_layers,
@@ -2388,15 +2440,7 @@ fn step_player_pose(
         turret_left: st.turret.left.clone(),
         seat_leaves: st.seat.next(goal),
         controllers,
-    };
-    // The body the camera is inside is posed only when a
-    // tag on it is read (`EntityScene::tag_pose`).
-    if hidden {
-        st.held = Some(held);
-    } else {
-        st.held = None;
-        st.pose = held.pose(anims, clips, fs);
-    }
+    });
 }
 
 fn draw_item(fr: &Frame, c: &mut Caches, out: &mut BuiltScene, e: &EntDraw, index: usize) {
@@ -2892,25 +2936,18 @@ mod tests {
                 entities: [3, 4, 7].map(|n| (n, ent(n))).into_iter().collect(),
                 ..Snapshot::default()
             };
-            let pos = HashMap::from([(3, Vec3::new(100.0, 0.0, 0.0))]);
-            let angles = HashMap::from([(3, Vec3::new(0.0, 90.0, 0.0))]);
-            let mut fallbacks = HashMap::new();
-            stale_shot_points(
-                &states,
-                StaleShots {
-                    snap: SnapView {
-                        snap: &snap,
-                        own: None,
-                    },
-                    p,
-                    skip_num: 7,
-                    entity_pos: &pos,
-                    entity_angles: &angles,
-                },
-                &HashMap::new(),
-                &mut fallbacks,
-            );
-            fallbacks
+            let mut out = BuiltScene {
+                entity_pos: HashMap::from([(3, Vec3::new(100.0, 0.0, 0.0))]),
+                entity_angles: HashMap::from([(3, Vec3::new(0.0, 90.0, 0.0))]),
+                ..BuiltScene::default()
+            };
+            let f = StaleShots {
+                snap: &snap,
+                p,
+                skip_num: 7,
+            };
+            stale_shot_points(&states, &states.keys().copied().collect(), f, &mut out);
+            out.shot_fallbacks
         };
         let f = run(&PROTOCOL_V1);
         assert!(
@@ -2969,14 +3006,19 @@ mod tests {
     }
 
     #[test]
-    fn the_hidden_body_is_posed_when_a_tag_is_read() {
+    fn a_held_body_is_posed_for_what_reads_it() {
         let Some(fs) = vcod_common::testing::game_fs() else {
             return;
         };
         let p = &PROTOCOL_V1;
         let anims = PlayerAnims::load(&fs).unwrap();
         let body = model::load(&fs, "playerbody_american_airborne").unwrap();
-        let mut st = body_anim(Skeleton::build(&[&body]), 1000);
+        let weapons = vcod_common::weapon_table::from_configstring(&fs, "kar98k_mp");
+        let gun = weapons[1].as_ref().unwrap().world_model.as_deref().unwrap();
+        let gun = model::load(&fs, gun).unwrap();
+        let parts = [(&body, None), (&gun, Some("tag_weapon_right"))];
+        let mut st = body_anim(Skeleton::build_grafted(&parts), 1000);
+        st.models.weapon = Some("gun".into());
         let assembly = st.assembly.clone();
         let skel = &assembly.skeleton;
         let wire = anims.wire_of("pb_stand_alert").unwrap();
@@ -3013,9 +3055,8 @@ mod tests {
             controllers: Some(Controllers::default()),
         };
         let bi = skel.bone_index("tag_weapon_right").unwrap();
-        let want = held()
-            .pose(&anims, &mut HashMap::new(), &fs)
-            .bone_world(skel, bi);
+        let pose = held().pose(&anims, &mut HashMap::new(), &fs);
+        let want = pose.bone_world(skel, bi);
         let bind = PoseBuffer::drawn(skel).bone_world(skel, bi);
         assert!(want.0.distance(bind.0) > 1.0, "{want:?} {bind:?}");
 
@@ -3034,6 +3075,45 @@ mod tests {
         let tag = scene.tag_pose(&fs, 0, "tag_weapon_right").unwrap();
         assert!(tag.origin.abs_diff_eq(want.0, 1e-4), "{tag:?} {want:?}");
         assert!(scene.states[&0].held.is_none());
+
+        let stands = |y: f32| Mat4::from_translation(Vec3::new(300.0, y, 8.0));
+        let (flash, _) = pose.bone_world(skel, skel.bone_index("tag_flash").unwrap());
+        let flash = |y: f32| Some(stands(y).transform_point3(flash));
+        let nobody = Snapshot::default();
+        let mut finish = |yaw: f32, needed: &[u32], drawn: Option<f32>| {
+            let mut out = BuiltScene::default();
+            if let Some(transform) = drawn.map(stands) {
+                let st = scene.states.get_mut(&0).unwrap();
+                st.held = Some(held());
+                st.stand = Some(Stand {
+                    transform,
+                    stance: Vec3::ZERO,
+                });
+                out.bodies.push(Body {
+                    num: 0,
+                    after: 0,
+                    transform,
+                    light_origin: Vec3::ZERO,
+                    live: true,
+                    always: false,
+                });
+            }
+            let view = camera::view_proj_from(Vec3::ZERO, yaw, 0.0, 0.0, 80.0, 1.6);
+            let frustum = Frustum::from_view_proj(view);
+            let needed = needed.iter().copied().collect();
+            scene.finish_bodies(&fs, p, (&nobody, -1), Some(&frustum), &needed, &mut out);
+            (
+                out.muzzles.get(&0).map(|m| m.0),
+                out.shot_fallbacks.get(&0).copied(),
+            )
+        };
+        let behind = std::f32::consts::PI;
+        assert_eq!(finish(0.0, &[], Some(10.0)).0, flash(10.0), "in view");
+        let named = finish(behind, &[0], Some(20.0));
+        assert_eq!(named.0, flash(20.0), "named, out of view");
+        assert_eq!(finish(behind, &[], Some(30.0)), (None, None), "out of view");
+        let left = finish(behind, &[0], None);
+        assert_eq!(left.1, flash(30.0), "named the frame after he left");
     }
 
     #[test]

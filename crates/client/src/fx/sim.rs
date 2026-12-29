@@ -1912,13 +1912,12 @@ fn update_origin(
             if p.impact_kills {
                 return false;
             }
-            // A bounced CoD2 element falls on as a CoD1 one does from here:
-            // `gravity * s^2` is an acceleration of twice `gravity`.
+            // A bounced CoD2 element falls on as a CoD1 one does from here.
             if let Some(l) = &mut p.cod2
                 && l.moving
             {
                 l.moving = false;
-                p.accel = l.up * (2.0 * l.gravity);
+                p.accel = l.up * l.gravity;
             }
             p.vel += p.accel * (tr.fraction * dt);
             let n = frame.map_or(tr.normal, |f| f.unrotate(tr.normal));
@@ -2651,6 +2650,23 @@ impl FxSystem {
     /// The `playFxOnTag` tags something still rides, which the caller poses for
     /// [`Self::set_tag_bolts`] each frame.
     pub fn tag_bolts(&self) -> HashSet<TagBolt> {
+        (self.bolts_ridden())
+            .filter_map(|b| match b {
+                Bolt::Tag(t) => Some(t),
+                Bolt::Muzzle(_) => None,
+            })
+            .collect()
+    }
+
+    /// The muzzles something still rides, for [`Self::set_bolts`].
+    pub fn muzzle_bolts(&self) -> impl Iterator<Item = u32> {
+        self.bolts_ridden().filter_map(|b| match b {
+            Bolt::Muzzle(num) => Some(num),
+            Bolt::Tag(_) => None,
+        })
+    }
+
+    fn bolts_ridden(&self) -> impl Iterator<Item = Bolt> {
         let particles = (self.particles.iter().chain(&self.waiting)).filter_map(|p| p.bolt);
         let chains = self.chains.iter().filter_map(|c| c.bolt);
         let marks = self.marks.iter().filter_map(|m| m.repose);
@@ -2659,15 +2675,7 @@ impl FxSystem {
             .iter()
             .filter(|(_, t)| !t.ended)
             .map(|(b, _)| *b);
-        particles
-            .chain(chains)
-            .chain(marks)
-            .chain(trails)
-            .filter_map(|b| match b {
-                Bolt::Tag(t) => Some(t),
-                Bolt::Muzzle(_) => None,
-            })
-            .collect()
+        particles.chain(chains).chain(marks).chain(trails)
     }
 
     /// The tags something rides and where each was last posed.
@@ -4518,6 +4526,23 @@ mod tests {
         let c = quad_center(&q[0]);
         // stopped just above the floor, not fallen through it
         assert!(c.z > 0.0 && c.z < 1.0, "{c:?}");
+
+        let efx = b"Particle\n{\n\tlife 5000\n\tgravity -800\n\tbounce 0.5\n\tshaders\n\t[\n\t\tm\n\t]\n}\n";
+        let prim = vcod_cod2::efx::parse(efx).unwrap().primitives.remove(0);
+        let e = crate::fx::cod2::to_emitter(prim, &|_| (1, 1));
+        let pos = Vec3::new(0.0, 0.0, 100.0);
+        let mut s = sys_with(e, SpawnAt::Point { pos });
+        let zs = (1..=250).map(|i| {
+            let now = f64::from(i) / 250.0;
+            s.step(1.0 / 250.0, now, Some(&world));
+            s.particles[0].pos.z
+        });
+        let zs: Vec<f32> = zs.collect();
+        // 100 units take 0.5 s at 800 a second squared; half the speed gives a quarter back.
+        let hit = zs.iter().position(|z| *z < 2.0).unwrap();
+        assert!((120..=127).contains(&hit), "CoD2 lands in frame {hit}");
+        let top = zs[hit..].iter().copied().fold(0.0, f32::max);
+        assert!((23.0..27.0).contains(&top), "CoD2 rises to {top}");
     }
 
     /// 0x48e0e2. The box of a mod's file that is inside out or huge traces a point.
@@ -5123,6 +5148,7 @@ mod tests {
         };
         s.spawn_marked(&Pk3Fs::empty(), "fx/flash.efx", at, Some(7), 0.0, true);
         assert_eq!(s.counts().0, 2);
+        assert!(s.muzzle_bolts().any(|m| m == 7) && s.tag_bolts().is_empty());
         bolts.insert(7, TagPose::along(Vec3::new(100.0, 0.0, 0.0), Vec3::Y));
         s.set_bolts(&bolts);
         s.step(0.01, 0.01, None);

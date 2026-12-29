@@ -185,7 +185,7 @@ pub fn primitive(a: &Assets, fx: &Fx, role: Role, d: &ElemDef, e_index: usize) -
     p.rotation = degrees(d.initial_rotation);
     // `0.5 * gravity * 800 * t^2` down (FX_NextElementPosition).
     let (g0, g1) = ends(d.gravity);
-    p.gravity = (-400.0 * g0, -400.0 * g1);
+    p.gravity = (-800.0 * g0, -800.0 * g1);
     if d.flags & flags::USE_COLLISION != 0 {
         p.bounce = Some(ends(d.reflection_factor));
         if d.flags & flags::DIE_ON_TOUCH != 0 {

@@ -56,6 +56,8 @@ use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired
 /// s (0.01 s for window 1).
 const MSG_MS: [i32; 4] = [5000, 8000, 5000, 5000];
 const MSG_LINES: [usize; 4] = [4, 5, 7, 5];
+/// The lines a window holds past [`MSG_LINES`] while they fade out (`iw3mp.exe` 0x45dbcc).
+const MSG_SPARE: usize = 3;
 const FADE_IN_MS: [i32; 4] = [250, 250, 750, 250];
 const FADE_OUT_MS: [i32; 4] = [500, 10, 500, 500];
 /// `con_gameMsgWindow<n>ScrollTime`.
@@ -159,6 +161,20 @@ enum Piece {
 struct Line {
     pieces: Vec<Piece>,
     at: i32,
+    /// When it is gone, the same for every line of one print.
+    end: i32,
+    print: u32,
+}
+
+/// The drawn player's last `CG_Respawn`, or the server's `a` since.
+#[derive(Clone, Copy, Debug)]
+struct Selected {
+    /// `clientNum` and `stats[4]`, whose change is `CG_Respawn`.
+    spawn: (u32, i32),
+    /// `cg.weaponSelect` where the keys are not ours ([`Cod4Hud::selection`]).
+    weapon: u8,
+    /// `cg.weaponSelectTime`.
+    at: i32,
 }
 
 #[derive(Default)]
@@ -215,8 +231,7 @@ pub(crate) struct Cod4Hud {
     vehicles: crate::cod4_radar::Vehicles,
     /// `cg.lastClipFlashTime`: the last update the held clip was not low.
     clip_flash_from: i32,
-    /// `clientNum` and `stats[4]`, whose change is `CG_Respawn`, and `cg.weaponSelectTime`.
-    selected: Option<((u32, i32), i32)>,
+    selected: Option<Selected>,
     /// The low-health overlay and the hit direction icons (cod4-hud.md 19).
     damage: crate::cod4_damage::Cod4Damage,
     /// `cg.invalidCmdHintType` and its time (cod4-hud.md 23).
@@ -292,11 +307,19 @@ impl Cod4Hud {
         if let Some(key) = snaps.last().map(spawn) {
             let spawned = || {
                 let before = snaps.iter().rposition(|x| spawn(x) != key);
-                snaps[before.map_or(0, |i| i + 1)].server_time.raw()
+                let first = &snaps[before.map_or(0, |i| i + 1)];
+                Selected {
+                    spawn: key,
+                    weapon: first.ps.word(vcod_cod4::ps_word!("weapon")) as u8,
+                    at: first.server_time.raw(),
+                }
             };
-            let known = self.selected.filter(|x| x.0 == key);
-            let at = known.map_or_else(spawned, |x| x.1);
-            self.selected = Some((key, at.max(s.input.keys.selected_at)));
+            let mut x = self
+                .selected
+                .filter(|x| x.spawn == key)
+                .unwrap_or_else(spawned);
+            x.at = x.at.max(s.input.keys.selected_at);
+            self.selected = Some(x);
         }
         for text in s.take_commands() {
             // `CG_MapRestart` of a restart that keeps nothing (iw3mp.exe
@@ -308,7 +331,8 @@ impl Cod4Hud {
             }
             // `switchToWeapon` (0x44be88)
             if let (true, Some(x)) = (text.starts_with(b"a "), &mut self.selected) {
-                x.1 = x.1.max(now);
+                x.weapon = vcod_common::text::atoi(&vcod_common::text::latin1(&text[2..])) as u8;
+                x.at = x.at.max(now);
             }
             let Some(cmd) = Command::parse(&text) else {
                 continue;
@@ -380,7 +404,7 @@ impl Cod4Hud {
                 continue;
             };
             let own = c.gamestate.as_ref().map_or(0, |g| g.client_num as u32);
-            self.obituary(snap, e, own, now);
+            self.obituary(snap, e, own, f.server_time);
         }
         self.chat.expire(now);
         self.step_radar(s, fired, now);
@@ -436,8 +460,10 @@ impl Cod4Hud {
                 self.draw_piece(l, &sp, &p, &mut out);
             }
             let env = self.env(s, now, shell);
-            let board = menus::SCOREBOARD_MENU;
-            self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
+            if menus::board_menu(s) {
+                let board = menus::SCOREBOARD_MENU;
+                self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, &mut out);
+            }
             self.draw_chat(l, &sp, self.places.chat_scores, now, &mut out);
             if let Some(field) = &self.chat_field {
                 draw_say(l, field, &sp, self.places.say, &mut out);
@@ -457,7 +483,7 @@ impl Cod4Hud {
             for p in self.scoreboard(l, s, snap, &sp, fade, shell) {
                 self.draw_piece(l, &sp, &p, out);
             }
-            if self.show_scores {
+            if self.show_scores && menus::board_menu(s) {
                 let board = menus::SCOREBOARD_MENU;
                 self.draw_zone_menu(l, board, &env, s, snap, shell, &sp, now, out);
             }
@@ -732,7 +758,8 @@ pub(crate) mod tests {
             let now = s.client().snapshots.last().unwrap().server_time.raw();
             hud.show_scores = true;
             let board = hud.build(&s, size, now, None, &shell).len();
-            assert!(board > 50, "{capture}: a board of {board} quads");
+            // The server's name and address alone make 42.
+            assert!(board > 40, "{capture}: a board of {board} quads");
             s.add_gamestate_for_test();
             hud.update(&mut s, &[], now, size);
             hud.show_scores = false;
