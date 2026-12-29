@@ -530,9 +530,9 @@ impl Follower {
         if (at.z - end.z).abs() > STEPSIZE || (!waiting && box_flat(&rungs, at) > YIELD_NEAR) {
             return None;
         }
-        // At the head of a ladder a fall off kills, a climber counts from [`HEAD_ON`] under it: a
-        // body that backs down onto his head slides off the rungs.
-        let deadly_head = end.z - far.z > self.deadly_fall();
+        // At the head of a ladder a fall off kills, from a lip over its node too, a climber counts
+        // from [`HEAD_ON`] under it: a body that backs down onto his head slides off the rungs.
+        let deadly_head = end.z.max(at.z) - far.z > self.deadly_fall();
         let close = if deadly_head { HEAD_ON } else { CLIMBER_CLOSE };
         let floor = |m: &u32| (g.nodes[*m as usize].z - end.z).abs() < STEPSIZE;
         let farthest = |ms: &mut dyn Iterator<Item = u32>| {
@@ -995,7 +995,7 @@ mod tests {
     }
 
     /// A 296-unit fall kills the hurt bot: it waits from two bodies' height under the head, a whole
-    /// one from 64.
+    /// one from 64. A bot hurt less dies off a lip 8 over the head alone.
     #[test]
     fn a_hurt_bot_waits_for_a_climber_further_down() {
         let nodes = vec![
@@ -1012,7 +1012,13 @@ mod tests {
         let at = Vec3::new(-2.0, 0.0, 352.0);
         let up = [(Vec3::new(20.0, 0.0, 262.0), Vec3::new(0.0, 0.0, 60.0))];
         let h = vcod_common::pmove::FallHeights::default();
-        for (health, want) in [(100, None), (20, None), (10, Some(g.nodes[2]))] {
+        let spot = Some(g.nodes[2]);
+        for (health, lip, want) in [
+            (100, 0.0, None),
+            (20, 0.0, None),
+            (20, 8.0, spot),
+            (10, 0.0, spot),
+        ] {
             let mut f = Follower {
                 path: vec![0, 1],
                 next: 1,
@@ -1020,9 +1026,9 @@ mod tests {
                 ..Default::default()
             };
             assert_eq!(
-                f.ladder_yield(&g, at, body, &up, &[]),
+                f.ladder_yield(&g, at + Vec3::Z * lip, body, &up, &[]),
                 want,
-                "health {health}"
+                "health {health} lip {lip}"
             );
         }
     }
