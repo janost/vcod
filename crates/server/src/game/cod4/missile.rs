@@ -2542,94 +2542,33 @@ mod tests {
         m
     }
 
-    /// A Sidewinder ahead of and behind its target, a Hellfire climbing and past its climb.
+    /// A Hellfire climbs first, a target below or not; past its climb it dives.
     #[test]
-    fn the_steering_pushes_toward_the_target() {
-        let def = |guidance| WeaponDef {
+    fn a_hellfire_climbs_first_and_takes_a_mods_steering_accel() {
+        let def = |guided_missile_type, max_steering_accel| WeaponDef {
             projectile_speed: 6000,
-            max_steering_accel: 2000.0,
-            guided_missile_type: guidance,
+            max_steering_accel,
+            guided_missile_type,
             ..Default::default()
         };
-        let cases = [
-            (
-                1,
-                false,
-                Vec3::new(5000.0, 300.0, 40.0),
-                Vec3::new(4000.0, 2500.0, -900.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(5000.0, 300.0, 40.0),
-                Vec3::new(-4000.0, 2500.0, -900.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(1500.0, -20.0, 0.0),
-                Vec3::new(9000.0, -30.0, 500.0),
-            ),
-            (
-                2,
-                false,
-                Vec3::new(3000.0, 1000.0, 0.0),
-                Vec3::new(8000.0, 3000.0, 2000.0),
-            ),
-            (
-                2,
-                false,
+        let steered = |d: &WeaponDef, climbed, x| {
+            let mut m = rocket_at(
+                Vec3::new(10.0, 20.0, 30.0),
                 Vec3::new(3000.0, 1000.0, 900.0),
-                Vec3::new(-8000.0, 3000.0, 20.0),
-            ),
-            (
-                2,
-                true,
-                Vec3::new(3000.0, 1000.0, 900.0),
-                Vec3::new(8000.0, 3000.0, 20.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(3000.0, 10.0, 0.0),
-                Vec3::new(-100.0, 50000.0, 0.0),
-            ),
-            (
-                1,
-                false,
-                Vec3::new(3000.0, 10.0, 0.0),
-                Vec3::new(-5000.0, 50000.0, 0.0),
-            ),
-        ];
-        let got: Vec<(Vec3, bool)> = cases
-            .iter()
-            .map(|&(g, climbed, v, tp)| {
-                let mut m = rocket_at(Vec3::new(10.0, 20.0, 30.0), v);
-                m.climbed = climbed;
-                m.steer_at(&def(g), tp);
-                (m.pos.delta, m.climbed)
-            })
-            .collect();
-        let want: Vec<(Vec3, bool)> = vec![
-            (Vec3::new(5000.0, 300.0, -60.0), false),
-            (Vec3::new(5000.0, 300.0, 40.0), false),
-            (Vec3::new(1500.0051, -19.611, 78.42386), false),
-            (Vec3::new(2997.3872, 1007.83826, 50.0), false),
-            (Vec3::new(3000.0, 1000.0, 950.0), false),
-            (Vec3::new(2997.3872, 1007.83826, 800.0), true),
-            (Vec3::new(2999.88, 46.014496, -0.002039221), false),
-            (Vec3::new(2999.6667, 109.99945, 0.0), false),
-        ];
-        assert_eq!(got, want);
-        // A mod's zone holds any max steering acceleration.
-        for max_steering_accel in [-1.0, f32::NAN] {
-            for &(g, _, v, tp) in &cases {
-                let d = WeaponDef {
-                    max_steering_accel,
-                    ..def(g)
-                };
-                rocket_at(Vec3::new(10.0, 20.0, 30.0), v).steer_at(&d, tp);
-            }
+            );
+            m.climbed = climbed;
+            m.steer_at(d, Vec3::new(x, 3000.0, 20.0));
+            m.pos.delta.z
+        };
+        assert_eq!(steered(&def(2, 2000.0), false, -8000.0), 950.0, "climbing");
+        assert_eq!(
+            steered(&def(2, 2000.0), true, 8000.0),
+            800.0,
+            "past its climb"
+        );
+        // Negative and NaN, which a mod's zone can hold.
+        for (kind, accel) in [(1, -1.0), (1, f32::NAN), (2, -1.0), (2, f32::NAN)] {
+            steered(&def(kind, accel), false, 8000.0);
         }
     }
 

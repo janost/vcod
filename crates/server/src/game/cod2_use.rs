@@ -253,7 +253,7 @@ impl Cod2Level {
         if alive && !(17..=22).contains(&state) {
             if busy == 0 && pm & pmf::MANTLE == 0 && !spectating {
                 let list = self.use_list(slot);
-                let team = self.rt.client_team(slot);
+                let team = self.rt.client_team(slot).wire();
                 let grenade: Vec<bool> = (self.combat.weapons.iter())
                     .map(|d| d.as_ref().is_some_and(|d| d.weap_type == WEAP_TYPE_GRENADE))
                     .collect();

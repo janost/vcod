@@ -349,6 +349,11 @@ axis unless `absoluteVel` / `absoluteVel2` keeps them in world space; `s`
 is the age in seconds. VERIFIED (`IntegrateVelocity` 0xa20b4 multiplies by
 `life_ms * 0.001`; the gravity term has no half).
 
+Under `axisFromSphere` the axis is the spread's: on a sphere
+`MakeNormalVectors` of the offset's direction, on a cylinder the direction
+`d`, `z x d` and `d x (z x d)`, so a velocity on the third axis goes up.
+VERIFIED (`FX_CalcOriginAndAxis` 0x59856).
+
 Rotation: each update adds `rotationDelta(t) * frame_ms * 0.01` degrees,
 so the channel is degrees per 100 ms. VERIFIED (0xa7970,
 `theFxHelper +0xc` times 0x3262f0).
@@ -389,6 +394,44 @@ the last frame, loop mode 0 wraps; loop mode 1 holds the last frame once
 - Samples: `r_aaSamples` registers 1 in 1..4 (`R_RegisterDvars` 0xc8f98),
   so a stock CoD2 client blends its smoke single-sampled. VERIFIED. vcod
   registers the same default for CoD2 (`Shell::register_aa_samples`).
+
+- Order: `CompareSortedEffects` (Mac 0x58d06, `CoD2MP_s.exe` 0x4a0280) sorts
+  the kept elements by four keys: refractive materials first (`+0xb0`), then
+  the element's cluster, far to near (`+0xac`), then its material's address,
+  lowest first (`+0x40`), then its own distance, far first. VERIFIED (both
+  binaries).
+- Cluster: `FX_AddPrimitive` puts an element into the first cluster within
+  362 units (squared distance under 131072) of the origin its effect was
+  played at, else into a new one there. A cluster goes with its last element.
+  VERIFIED.
+- The draw keeps that order whatever the materials' `sortKey`. With `fx_sort`
+  on, a sprite's draw surface gets bit 31 in its key and the scene entity
+  above the material (Mac 0xc5558, 0xc5a04; read by `R_DecomposeSort`
+  0xc50a2), so effects draw after every other surface of the emissive list,
+  in the order they were added. VERIFIED (the decompilation).
+- A material's address goes down as materials load: `Material_Load` (Mac
+  0x1057d0) reads the file into `Hunk_AllocInternal`'s memory (0x38358, `CoD2MP_s.exe`
+  0x42cb80), which it hands out from the top. VERIFIED (both). So in one
+  cluster the shader registered last draws first, and the first one ends on
+  top.
+- Registration, `CG_RegisterGraphics` (Mac 0x14374a), VERIFIED: the default
+  `fx/misc/missing_fx`; each weapon of the item bits (CS 8) in index order
+  with its view flash, world flash, shell eject, last shot eject,
+  `projExplosionEffect` and `projTrailEffect` (0x1d85cc); the script's effects
+  (CS 847 on, to the first empty one); `fx/props/american_smoke_grenade`; the
+  impact table by kind, then surface (0x1e7dde); `fx/impacts/flesh_hit_noblood`.
+  A file registers block by block, and in a block key by key, an effect it
+  names at once with all it holds (0x5d218, 0x5f778). Every stock block that
+  has more than one such key has `shaders`, `impactfx`, `deathfx`, `emitfx` in
+  this order (VERIFIED, census).
+- VERIFIED (pictures, `cl_avidemo 20`, five frames each of seven blasts, an
+  impact and a tank fire on mp_carentan): retail's smoke lies over its fire, the grain under both.
+  `gfx_smokepuff_atlas` is the ninth shader a stock level registers, through
+  the smoke grenade weapon, the fireball the twelfth.
+
+vcod: `fx::sim::Clusters`, `FxSystem::preload`'s order, `Cod2Fx::level_effects`
+and `renderer::FxNames::Cod2`. It draws no refractive sprite apart, and takes
+the weapons from CS 7, which names the same ones.
 
 A stock smoke grenade (`fx/props/american_smoke_grenade.efx` running
 `fx/explosions/smoke_grenade.efx`) holds 261 live elements at its first

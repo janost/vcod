@@ -319,8 +319,10 @@ pub(super) struct FxRun {
     pub(super) image: String,
     pub(super) blend: FxBlend,
     pub(super) quads: usize,
-    /// The material's sort.
+    /// [`run_sort`].
     pub(super) sort: f32,
+    /// A CoD2 effect's blast and its shader's place.
+    pub(super) place: (u32, u32),
     /// Its quads carry a feather, so it reads the scene depth copy.
     pub(super) feather: bool,
     /// CoD4's feather: 1.7's `floatZ` holds the models, so its copy waits for
@@ -396,9 +398,9 @@ impl Renderer {
         }
     }
 
-    /// `names`: the level's effect shaders in the order CoD1's cgame registers
-    /// them. Without this call one sort's sprites keep the caller's order.
-    pub fn set_fx_order(&mut self, names: Vec<String>) {
+    /// The level's effect shaders in the order its cgame registers them. Without this call one
+    /// sort's sprites keep the caller's order.
+    pub fn set_fx_order(&mut self, names: FxNames) {
         self.level.fx_order = Some(FxOrder::new(&self.shader_lib, &names));
         self.level.prewarmed.fx_order = Some(names);
     }
@@ -436,11 +438,11 @@ impl Renderer {
         }
         let quads = nearest(&quads);
 
-        // By material sort first, as retail's draw list (shader doc 5), then by the shader's
-        // place on CoD1. One lookup per run of a shader.
+        // By material sort first, as retail's draw list (shader doc 5), a CoD2 effect by its
+        // blast, then by the shader's place. One lookup per run of a shader.
         let mut keys: HashMap<&str, (f32, u32)> = HashMap::new();
         let mut last: Option<(&str, (f32, u32))> = None;
-        let mut order: Vec<((f32, u32), &FxQuad)> = Vec::with_capacity(quads.len());
+        let mut order: Vec<((f32, u32, u32), &FxQuad)> = Vec::with_capacity(quads.len());
         for quad in quads {
             let key = match last {
                 Some((name, key)) if name == &*quad.shader => key,
@@ -456,15 +458,16 @@ impl Renderer {
                     key
                 }
             };
-            order.push((key, quad));
+            order.push(((run_sort(quad.blast, key.0), quad.blast, key.1), quad));
         }
-        order.sort_by(|((s, p), _), ((t, q), _)| s.total_cmp(t).then(p.cmp(q)));
+        order.sort_by(|(a, _), (b, _)| a.0.total_cmp(&b.0).then((a.1, a.2).cmp(&(b.1, b.2))));
         let mut verts: Vec<FxVert> = Vec::with_capacity(quads.len() * 4);
         let mut runs: Vec<FxRun> = Vec::new();
         let mut rest = &order[..];
-        'runs: while let Some(&((sort, _), first)) = rest.first() {
+        'runs: while let Some(&((sort, blast, place), first)) = rest.first() {
             let name = &*first.shader;
-            let len = rest.iter().take_while(|(_, q)| &*q.shader == name).count();
+            let same = |q: &FxQuad| &*q.shader == name && q.blast == blast;
+            let len = rest.iter().take_while(|(_, q)| same(q)).count();
             let (group, tail) = rest.split_at(len);
             rest = tail;
             let sh = fx_material(&self.shader_lib, name);
@@ -517,6 +520,7 @@ impl Renderer {
                     blend: draw.blend,
                     quads: group.len(),
                     sort,
+                    place: (blast, place),
                     feather: feather > 0.0,
                     view_depth: sh.is_some_and(|sh| sh.feather_view_depth),
                     distort: distortion.is_some(),

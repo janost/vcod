@@ -6,6 +6,7 @@ use super::entity::entity_receiver;
 use super::{Builtin, Recv, Ret};
 use crate::game::host::GameHost;
 use crate::game::trigger::{Trigger, TriggerKind};
+use vcod_common::net::flags::Team;
 use vcod_gsc::{Cx, EntId, ErrorKind, Value};
 
 pub const NAMES: &[(&str, Builtin)] = &[
@@ -44,17 +45,12 @@ pub(super) fn set_team_for_trigger(
 ) -> Ret {
     let id = entity_receiver(recv)?;
     let team = super::args::string(cx, args.first(), "setteamfortrigger takes a team")?;
-    let team = match &*team {
-        "allies" => 2,
-        "axis" => 1,
-        "none" => 0,
-        _ => {
-            return Err(ErrorKind::BadType(
-                "setteamfortrigger: invalid team used must be allies, axis or none",
-            ));
-        }
-    };
-    use_trigger(host, id)?.team = team;
+    let team = Team::from_script(&team)
+        .filter(|t| *t != Team::Spectator)
+        .ok_or(ErrorKind::BadType(
+            "setteamfortrigger: invalid team used must be allies, axis or none",
+        ))?;
+    use_trigger(host, id)?.team = team.wire() as u8;
     Ok(Value::Undefined)
 }
 

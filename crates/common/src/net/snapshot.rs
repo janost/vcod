@@ -1503,9 +1503,7 @@ pub(crate) mod tests {
     /// the frames pin the 21-bit width.
     #[test]
     fn protocol_6_capture_reencodes_and_maps_pm_flags() {
-        use crate::net::flags::{
-            ET_PLAYER, ET_TURRET, PMF_MAY_CYCLE, PMF_OWN_VIEW, pm_flags_v6_to_v1,
-        };
+        use crate::net::flags::{ET_PLAYER, ET_TURRET, PMF_MAY_CYCLE, PMF_OWN_VIEW};
         use crate::net::protocol::PROTOCOL_V6;
         let raw = Cod1Wire {
             pm_flags_to_v1: |f| f,
@@ -1548,7 +1546,10 @@ pub(crate) mod tests {
             types.contains(&ET_PLAYER) && types.contains(&ET_TURRET),
             "{types:?}"
         );
-        let expect: Vec<i32> = raw_flags.iter().map(|&f| pm_flags_v6_to_v1(f)).collect();
+        let expect: Vec<i32> = raw_flags
+            .iter()
+            .map(|&f| (PROTOCOL_V6.pm_flags_to_v1)(f))
+            .collect();
         assert_eq!(mapped, expect);
         assert_eq!(mapped[spawn - 1], PMF_MAY_CYCLE);
         assert_eq!(mapped[spawn], PMF_OWN_VIEW);
@@ -1593,7 +1594,7 @@ pub(crate) mod tests {
     #[test]
     fn protocol_22_capture_reencodes_and_maps() {
         use crate::net::event_ids::EV_UO_BULLET_HIT;
-        use crate::net::flags::{ET_PLAYER, ET_VEHICLE_V22, PMF_FOLLOW, pm_flags_v22_to_v1};
+        use crate::net::flags::{ET_PLAYER, ET_VEHICLE_V22, PMF_FOLLOW};
         use crate::net::protocol::PROTOCOL_V22;
         let raw = Cod1Wire {
             pm_flags_to_v1: |f| f,
@@ -1658,7 +1659,10 @@ pub(crate) mod tests {
             },
         );
         assert!(follows > 0);
-        let expect: Vec<i32> = raw_flags.iter().map(|&f| pm_flags_v22_to_v1(f)).collect();
+        let expect: Vec<i32> = raw_flags
+            .iter()
+            .map(|&f| (PROTOCOL_V22.pm_flags_to_v1)(f))
+            .collect();
         assert_eq!(mapped, expect);
         assert!(ring_events.contains(&EV_UO_BULLET_HIT), "{ring_events:?}");
     }

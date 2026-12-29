@@ -2,12 +2,13 @@
 //! script's side of it, as each server type's `test_sd_state` reads it.
 
 use super::{BombView, SiteView, inside_site};
+use crate::game::script::Team;
 
 /// One `sd` frame as the script holds it.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct SdProbe {
-    /// `game["attackers"]`: `TEAM_AXIS`, `TEAM_ALLIES`, else 0.
-    pub attackers: i32,
+    /// `game["attackers"]`.
+    pub attackers: Option<Team>,
     /// The planted bomb's origin and aim point ([`BombView`]).
     pub bomb: Option<([f32; 3], [f32; 3])>,
     /// The playing slots `linkTo` holds at a plant (inside a standing
@@ -29,7 +30,7 @@ impl SdProbe {
     /// The probe off the S&D objectives and the playing slots `linkTo`
     /// holds, with their feet.
     pub(crate) fn read(
-        attackers: i32,
+        attackers: Option<Team>,
         sites: &[SiteView],
         bomb: Option<BombView>,
         linked: impl IntoIterator<Item = (usize, [f32; 3])>,
@@ -81,13 +82,13 @@ mod tests {
             stand: [100.0, 100.0, 0.0],
         };
         let linked = [(3, [100.0, 100.0, 0.0]), (1, [900.0, 0.0, 0.0])];
-        let p = SdProbe::read(1, &[site], None, linked);
+        let p = SdProbe::read(Some(Team::Axis), &[site], None, linked);
         assert_eq!((p.held, p.sites), (vec![3], vec![site.stand]));
         let bomb = BombView {
             origin: [900.0, 0.0, 0.0],
             aim: [900.0, 0.0, 8.0],
         };
-        let p = SdProbe::read(1, &[], Some(bomb), linked);
+        let p = SdProbe::read(Some(Team::Axis), &[], Some(bomb), linked);
         assert_eq!(p.held, vec![1, 3]);
         assert_eq!(p.bomb, Some((bomb.origin, bomb.aim)));
     }

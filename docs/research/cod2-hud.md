@@ -765,8 +765,8 @@ hold to -1 and the rest to 0. VERIFIED. vcod: `play::cod2_shock::HoldBreath`.
 
 `CG_CalcViewValues` (0x1d3b28) on a first-person body off a turret adds
 `BG_CalculateViewAngles` (0x8033a) to the predicted angles, then runs
-`CG_ShakeCamera`, `AnglesToAxis`, `CG_PerturbCamera` and `CG_CalcFov`.
-INFERRED (the call order).
+`CG_ShakeCamera`, `AnglesToAxis`, the hands' `tag_camera` (17.5),
+`CG_PerturbCamera` and `CG_CalcFov`. INFERRED (the call order).
 
 The eye, in order: the view height, the vertical bob, the horizontal bob
 along the view's right, the landing dip, `cg + 0x284d0` over 100 ms off
@@ -857,6 +857,55 @@ hip crosshair. VERIFIED.
 
 The stock scoped Kar98k draws `scope_overlay_german` at 480 x 480 and
 zooms to 15 past 0.42 in. VERIFIED (`weapons/mp/kar98k_sniper_mp`).
+
+### 17.5 The view rides `tag_camera`
+
+After `CG_ShakeCamera` and `AnglesToAxis`, before `CG_PerturbCamera` and
+`CG_CalcFov` (0x1d3b28; `CoD2MP_s.exe` 0x4cf730, called at 0x4cfb4c).
+VERIFIED (both codes):
+
+1. The refdef's origin, axis and angles are copied to `cg + 0x2c0bc`..`0x2c0f4`.
+2. Nothing more for `pm_type` 4 and 5, in third person (`cg + 0x25bc0`), on a
+   gun (`eFlags` 0x300), without a view weapon, its DObj or the bone.
+3. The bone's rotation and origin times the refdef's axis and origin are the
+   new axis and origin, and `AxisToAngles` gives the new angles.
+
+The sight and the stance are not asked. The pose is this frame's:
+`CG_DrawActiveFrame` (0x1d4a50) runs `CG_UpdateViewWeaponAnim`, which steps and
+poses the DObj, before `CG_CalcViewValues`. CoD4 uses the last frame's
+(cod4-client-view.md 17.1). VERIFIED (the calls' order). From `pm_type` 6 on
+the weapons' trees are only put back to idle, whose bone rests at the view.
+VERIFIED (0x1dd3fe).
+
+What reads which view. VERIFIED (the operands):
+
+- The copy: the gun's place (`CG_AddViewWeapon`, 0x1da2f8). So the turn leaves
+  the gun where it was in the world, and it moves on the screen against it.
+- The turned refdef: the scene, `SND_SetListener`, the compass and its marks
+  (0x1a1bbc, 0x1a1ee0, 0x18f13e), the damage icons (0x1d114a) and kick
+  (0x1e3e10), the crosshair names' trace (19.6). The crosshair stays at the
+  centre at the hip, as `CG_AddViewWeapon` stores the turned angles for it.
+- Neither: the predicted playerstate and the cmds' angles, whose aim values are
+  the recoil's (`cg + 0x2c03c`..`0x2c050`, 0x1cefca). On the retail server the
+  player's angles stayed the same through a melee and two reloads.
+
+The stock clips (every weapon of `weapons/mp` with hands, 22 nodes sampled at
+81 times). VERIFIED:
+
+- Every clip but the sight's rise and fall keys the bone, so nothing blends it.
+  `defaultweapon_mp`'s do not.
+- Melee: 7 to 12 degrees and 2.5 to 7.7 units on every gun, the pistols least.
+- Reload: 1.1 to 14.3 degrees (the Webley's most) and at most 1.5 units. The BAR's
+  empty reload does not move it.
+- The Lee-Enfield's shot down the sight 0.25 degrees. No other shot, idle,
+  bolt, raise or drop, no grenade and no binoculars.
+- A clip starts and ends at rest, and a shell-by-shell reload's parts meet
+  within 0.3 degrees. Not so in the files: the SVT-40's melee starts at its peak
+  (12 degrees, 7.7 units), the Thompson's empty reload 0.8 degrees off, the
+  Sten's melee 0.3.
+
+vcod: `cod2_viewmodel::ViewTags::camera` and `play::view::ride_camera`, which
+CoD4 shares.
 
 ## 18. The view weapon's place
 

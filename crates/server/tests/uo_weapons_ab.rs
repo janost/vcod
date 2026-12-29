@@ -38,7 +38,7 @@ const fn foot(ms: i64, buttons: u8, view: [f32; 2]) -> Step {
     Step { ms, buttons, view }
 }
 
-/// `WeaponScript::Arty`.
+/// The probe's `arty` script, a mode that left it (client-probes/README.md).
 const ARTY: &[Step] = &[
     foot(3000, 0, [12.0, 0.0]),
     foot(1500, BUTTON_ADS, [12.0, 0.0]),

@@ -778,7 +778,6 @@ fn hold_drop(host: &mut GameHost, cx: &mut Cx, id: EntId) {
 /// `+0x20e8`, CoD2 `+0x26c4`, is 2) and playing. CoD1's is the one at his last link, CoD2's and
 /// CoD4's the one his last think stored.
 pub(crate) fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
-    let atom = cx.intern_folded("sessionstate");
     let mut out = Vec::new();
     for slot in 0..host.clients.len() {
         if !host.clients[slot].roster.is_some_and(|r| r.active) {
@@ -787,11 +786,7 @@ pub(crate) fn playing_origins(host: &mut GameHost, cx: &mut Cx) -> Vec<Vec3> {
         let Some(player) = host.ents.handle(slot as u32) else {
             continue;
         };
-        let playing = match host.get_field(cx, player, atom) {
-            Value::String(s) => cx.resolve(s) == "playing",
-            _ => false,
-        };
-        if !playing {
+        if !host.playing(cx, slot) {
             continue;
         }
         if host.profile.game == vcod_common::game::Game::Cod1 {

@@ -255,7 +255,7 @@ impl Server {
         let key = self.core.checksum_feed ^ m.message_ack ^ com_hash_key(cmd, 32);
         let mut out = Vec::with_capacity(count as usize);
         for _ in 0..count {
-            match read_delta_usercmd_in(r, self.game.proto, key, prev) {
+            match read_delta_usercmd(r, self.game.proto, key, prev) {
                 Ok(next) => {
                     out.push(next);
                     *prev = next;
@@ -1173,13 +1173,11 @@ mod tests {
         let p = &PROTOCOL_V1;
         latest_snapshot(&mut sv, &mut nc, &mut ring, now);
 
-        // Two messages: the base has to chain across them. `begun` entered on a
-        // null cmd, where a fresh chain starts.
-        let mut chain = MoveChain::new(sv.core.checksum_feed);
         let later = now + std::time::Duration::from_millis(50);
         let huff = Huffman::new();
         let ack = nc.incoming_sequence as i32;
-        let ops = chain.ops(
+        let ops = move_ops_cmds(
+            sv.core.checksum_feed,
             ack,
             &[UserCmd {
                 server_time: 50,
@@ -1199,7 +1197,8 @@ mod tests {
         );
 
         let ack = nc.incoming_sequence as i32;
-        let ops = chain.ops(
+        let ops = move_ops_cmds(
+            sv.core.checksum_feed,
             ack,
             &[UserCmd {
                 server_time: 100,
@@ -1311,7 +1310,6 @@ mod tests {
         });
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
-        let mut chain = MoveChain::new(sv.core.checksum_feed);
         let mut tick_at = now + std::time::Duration::from_millis(50);
 
         let ack = nc.incoming_sequence as i32;
@@ -1321,7 +1319,8 @@ mod tests {
                 0x10,
                 ack,
                 0,
-                &chain.ops(
+                &move_ops_cmds(
+                    sv.core.checksum_feed,
                     ack,
                     &[UserCmd {
                         server_time: 500,
@@ -1350,7 +1349,8 @@ mod tests {
                 0x10,
                 ack,
                 0,
-                &chain.ops(
+                &move_ops_cmds(
+                    sv.core.checksum_feed,
                     ack,
                     &[UserCmd {
                         server_time: 0,
@@ -1600,7 +1600,6 @@ mod tests {
         let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
         sim.become_player([0.0, 0.0, 0.125], 0.0, [0; 3]);
         let mut ring = SnapshotRing::new();
-        let mut chain = MoveChain::new(sv.core.checksum_feed);
         let mut t = now;
         let mut seen = Vec::new();
         for i in 0..40 {
@@ -1612,7 +1611,7 @@ mod tests {
                 buttons: BUTTON_SPRINT_V22,
                 ..Default::default()
             };
-            let ops = chain.ops(ack, &[cmd]);
+            let ops = move_ops_cmds(sv.core.checksum_feed, ack, &[cmd]);
             let pkt = nc
                 .build_out(0x10, ack, 0, &ops, &Huffman::new())
                 .unwrap()
@@ -1660,7 +1659,6 @@ mod tests {
             let sim = sv.core.clients[0].as_mut().unwrap().sim.as_mut().unwrap();
             sim.become_player([0.0, 0.0, 0.125], 0.0, [0; 3]);
             let mut ring = SnapshotRing::new();
-            let mut chain = MoveChain::new(sv.core.checksum_feed);
             let mut t = now;
             let mut penalty = Vec::new();
             for i in 0..30 {
@@ -1672,7 +1670,7 @@ mod tests {
                     up,
                     ..Default::default()
                 };
-                let ops = chain.ops(ack, &[cmd]);
+                let ops = move_ops_cmds(sv.core.checksum_feed, ack, &[cmd]);
                 let pkt = nc
                     .build_out(0x10, ack, 0, &ops, &Huffman::new())
                     .unwrap()
@@ -1714,7 +1712,6 @@ mod tests {
         });
         let mut nc = begun(&mut sv, now);
         let mut ring = SnapshotRing::new();
-        let mut chain = MoveChain::new(sv.core.checksum_feed);
         let p = &PROTOCOL_V1;
 
         let ack = nc.incoming_sequence as i32;
@@ -1724,7 +1721,8 @@ mod tests {
                 0x10,
                 ack,
                 0,
-                &chain.ops(
+                &move_ops_cmds(
+                    sv.core.checksum_feed,
                     ack,
                     &[UserCmd {
                         server_time: 500,
@@ -1754,9 +1752,15 @@ mod tests {
         let ack = nc.incoming_sequence as i32;
         sv.handle_packet(
             addr(5),
-            &nc.build_out(0x10, ack, 0, &chain.ops(ack, &releases), &Huffman::new())
-                .unwrap()
-                .concat(),
+            &nc.build_out(
+                0x10,
+                ack,
+                0,
+                &move_ops_cmds(sv.core.checksum_feed, ack, &releases),
+                &Huffman::new(),
+            )
+            .unwrap()
+            .concat(),
             t1,
         );
         // A clock the burst's last cmd is within 200 ms of: the earliest

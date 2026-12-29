@@ -271,6 +271,7 @@ fn feather(
     let ground = ahead - Vec3::Z * 500.0 * down.fraction;
     let corner = |dx: f32, dz: f32| (ground + right * dx + Vec3::Z * dz).to_array();
     let quad = |shader: &str| crate::fx::sim::FxQuad {
+        blast: 0,
         verts: [
             corner(-40.0, -40.0),
             corner(40.0, -40.0),

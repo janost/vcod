@@ -61,7 +61,7 @@ fn startup_dvars(
 ) -> (HashMap<String, String>, HashMap<String, String>) {
     match install.open_iwds() {
         Ok(fs) => (
-            h::startup_dvars(|n| fs.read(n))
+            vcod_common::text::startup_cvars(vcod_common::game::Game::Cod4, |n| fs.read(n))
                 .into_iter()
                 .map(|(k, v)| (k.to_ascii_lowercase(), v))
                 .collect(),

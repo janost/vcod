@@ -688,12 +688,6 @@ impl Cod2Bots {
         round: u32,
     ) {
         use super::{BombView, ObjRole, SdView, SiteView};
-        let side = |t: &str| match t {
-            "axis" => TEAM_AXIS,
-            "allies" => TEAM_ALLIES,
-            _ => -1,
-        };
-        let (attackers, defenders) = (side(&o.attackers), side(&o.defenders));
         let sites: Vec<SiteView> = o
             .sites
             .iter()
@@ -723,11 +717,7 @@ impl Cod2Bots {
             .collect();
         for (slot, view) in views.iter_mut() {
             let mine = team(*slot);
-            let role = if mine == attackers {
-                ObjRole::Attack
-            } else if mine == defenders {
-                ObjRole::Defend
-            } else {
+            let Some(role) = o.sides.role(mine) else {
                 continue;
             };
             let attack = role == ObjRole::Attack;
@@ -975,12 +965,7 @@ impl Cod2Bots {
             let dead = level.rt.host.clients.get(s).is_some_and(|c| c.vitals.dead);
             (p.ps.pm_type == pm_type::NORMAL_LINKED && !dead).then(|| (s, p.ps.origin.into()))
         });
-        let attackers = match o.attackers.as_str() {
-            "axis" => TEAM_AXIS,
-            "allies" => TEAM_ALLIES,
-            _ => 0,
-        };
-        let mut probe = super::SdProbe::read(attackers, &sites, bomb, linked);
+        let mut probe = super::SdProbe::read(o.sides.attackers, &sites, bomb, linked);
         probe.bomb_line = self.driver.test_bomb_line();
         Some(probe)
     }

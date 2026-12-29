@@ -661,7 +661,7 @@ mod tests {
         let mut sv = Server::new(cfg(), now);
         // Enough configstrings to pass one fragment.
         for i in 0..40 {
-            sv.core.configstrings[vcod_common::net::protocol::CS_SOUNDS_V1 + 1 + i] =
+            sv.core.configstrings[PROTOCOL_V1.cs.sounds() + 1 + i] =
                 format!("sound/misc/{i:03}_{}", "x".repeat(40));
         }
         let mut nc = connected(&mut sv, addr(5), now);
