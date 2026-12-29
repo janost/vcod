@@ -426,6 +426,17 @@ impl Renderer {
         self.level.fog.at_vertex = iwds;
         let skin_draw = |skin: &str| {
             let script = prop_material(lib, iwds, skin);
+            let light = match script.filter(|_| iwds) {
+                Some(m) if m.model_light == ModelLight::Objective => props::SkinLight::Skip,
+                Some(m) if !bsp.lightmap_basis.is_empty() && cod2_smodel(m) => {
+                    props::SkinLight::PerPixel
+                }
+                Some(m) if cod2_model_colour(m) => props::SkinLight::ModelColour,
+                _ => props::SkinLight::Baked,
+            };
+            let stype = (!iwds)
+                .then(|| crate::entity_material::template(fs, skin, &mut Default::default()))
+                .flatten();
             props::SkinDraw {
                 sprite: script.and_then(|sh| sh.sprite),
                 reflects: match script.filter(|sh| !sh.stages.is_empty()) {
@@ -434,13 +445,12 @@ impl Renderer {
                         matches!(prop_skin_draw(fs, skin), PropSkinDraw::Stages(sh) if sh.reflects())
                     }
                 },
-                model_colour: iwds && script.is_some_and(cod2_model_colour),
-                smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
-                skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
+                light,
+                rgb: stype.map(|sh| sh.stages[0].rgb_gen.clone()),
             }
         };
         let mut props = match placed {
-            Some(placed) => props::build_placed(fs, placed, &mut lighting, &skin_draw),
+            Some(placed) => props::build_placed(placed, &mut lighting, &skin_draw),
             None => props::build(fs, bsp, &mut lighting, &skin_draw),
         };
         laps.lap("props");
@@ -1229,7 +1239,7 @@ impl Renderer {
                 stages_of_batch[bi].push(sbi as u32);
                 note_first_depth(&mut first_depth[bi], sh, si, sbi);
                 let fx = cod4_worldfx::world_fx(sh, variant);
-                // a per pixel static model (`SkinDraw::smodel`) through its
+                // a per pixel static model (`SkinLight::PerPixel`) through its
                 // `lprobe_smc*` technique
                 let smodel = smodel_cache
                     .as_ref()
