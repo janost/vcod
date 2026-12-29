@@ -32,6 +32,7 @@ use crate::play::cod2_weapons::LevelWeapons;
 use crate::renderer::{CookieEntity, DynamicModelInstance, ModelHandle, Renderer};
 use crate::turret::{ANIM_BLEND_MS, GunAnim, GunClock, apply_controller};
 use vcod_cod2::player::GunFrame;
+use vcod_common::static_light::SceneLight;
 
 use vcod_cod2::net::flags::{EF_DEAD, EF_NODRAW, SOLID_BMODEL};
 
@@ -277,6 +278,8 @@ pub struct Built2 {
     pub submodels: Vec<(usize, Mat4)>,
     /// Each posed gun's world `tag_flash`, by entity.
     pub muzzles: Vec<(u32, TagPose)>,
+    /// The flying rockets' `projectileDLight` (`CG_Missile`, Mac 0x1646da).
+    pub lights: Vec<SceneLight>,
 }
 
 /// A model's skeleton and, for a mounted gun, its clips' bindings.
@@ -444,6 +447,16 @@ impl Cod2Scene {
                 Visual2::Turret(_) => p.origin + Vec3::Z * 32.0,
                 _ => vcod_cod2::lightgrid::entity_point(p.origin),
             };
+            if let Visual2::Missile(w) = &p.visual
+                && let Some(def) = weapons.named(w).map(|w| &w.def)
+            {
+                let rgb = ["projectileRed", "projectileGreen", "projectileBlue"];
+                out.lights.push(SceneLight {
+                    origin: p.origin,
+                    color: Vec3::from(rgb.map(|k| def.float(k))),
+                    intensity: def.int("projectileDLight") as f32,
+                });
+            }
             let bones = self.gun_pose(weapons, fs, p, now_ms).map(|(pose, skel)| {
                 if let Some(at) = gun_muzzle(&pose, skel) {
                     out.muzzles.push((p.number, tag_pose(transform, at)));
@@ -745,6 +758,7 @@ impl Cod2Draw {
         r.set_submodels(&built.submodels);
         r.set_dynamic_models(&instances);
         r.set_cookie_entities(casters);
+        r.set_entity_lights(built.lights);
         if let Some(fog) = self.fog_change(frame.configstrings) {
             r.set_fog_now(fog);
         }

@@ -617,7 +617,7 @@ family has `_lfog` and unfogged twins) (VERIFIED, techset files):
 | dynamic probe | `lprobe*` (`_s`, `_dtl`, `_a`, `_scroll`, `_flag`) | entities: players, weapons, script models; unlit world soups |
 | multiply decal | `vertcol_mul` (2 passes) | `effect_multiply` world overlays, 16% of world triangles |
 | depth prepass | `zprepass`, `zprepass_atest` | every opaque phong surface |
-| point light | `l_point*` | dynamic lights, additive |
+| point light | `l_point*` | dynamic lights, additive (9.15) |
 | unlit / effects | `vertcol_simple`, `vertcol_shaded*`, `effect_add`, `zfeather*` | `2d`, `effect*`, fullbright |
 | sky | `sky` | the sky cube |
 | water | `water_l_sun` | the six water materials |
@@ -973,7 +973,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   draws the compiled `vertcol_shaded` stage, colour map times vertex
   colour, unlit; a static prop takes the corners' mean plus the sun's
   colour times its visibility, times the vertex colour
-  (`ambient_prop_colour`). `vertcol_shaded` also lerps toward
+  (`fs_smodel` under `M_AMBIENT`). `vertcol_shaded` also lerps toward
   `materialColor` by its alpha. Besides `RB_SetMaterialColorCmd`
   (0x000d4e6a), which copies the value `R_AddCmdSetMaterialColor` (mac
   0x000c88c2, reached only through its refexport slot) queued, the
@@ -1894,6 +1894,38 @@ fallback; only the visible ones log a warning (9.13). The rest:
   perspective-correct texcoords, blended on an 8-bit target): within 2 of
   255 over 90% of the pixels, the rest on an edge, a texel seam or the
   roof's line, with the roofed half's flakes dropped.
+
+### 9.15 Point lights: `l_point*`
+
+- Who queues them: `R_AddLightToScene` (Mac 0xc51ba) keeps the first
+  `r_dlightLimit` lights of a frame (default 4, 0 to 32, Mac 0xc8f98).
+  `CG_Missile` (0x1646da) adds a rocket's `projectileDLight` with the
+  entities, an effect's `Light` element adds itself as the effects draw
+  (0xab07e). VERIFIED (the decompilation).
+- The pass: `R_GetPointLightPartitions` (0xedd24) lists, for each light, every
+  draw surface whose bounds lie within its radius: world, static models,
+  entities and the view weapon (the table at 0x34a420 has no bounds for
+  effects and marks). `R_GenerateFrame`'s loop then clears the target's
+  alpha and draws each list with its set's `l_point*` technique, after the
+  scene and the sun, before the emissive surfaces. VERIFIED (the
+  decompilation).
+- `additive_fogged.sm` blends `InvDestAlpha, One` and an opaque surface writes
+  alpha 1, so each light adds once to a pixel, on the first surface drawn
+  there. VERIFIED (the statemap).
+- `lib/light_point.hlsl`: the colour map (plus the detail map) times the vertex
+  colour, times `lightColor * max(0, N.L)`, times the falloff at `distance /
+  radius`. No technique sets `USE_SPECULAR`. VERIFIED.
+- The falloff is the light def's image: `lights/light_dynamic` names
+  `falloff_linear.iwi`, 16 texels, 1 up to 1/8 of the radius, then straight
+  down to 0 at 7/8. VERIFIED (the file).
+- The `phong_*` and `ambient_*` sets name an `l_point*` technique, the effect,
+  unlit, sky and water sets none. VERIFIED (the technique sets).
+
+vcod sums the lights in the lit shaders (`cod2_point.wgsl`,
+`cod2_light::point_lights`), on the world, static models, entities and the
+view weapon. Where it differs: a decal takes the light in place of the
+surface under it, a script model of an `ambient_*` set takes none, and of
+more than four effect lights the nearest four count.
 
 ## 10. Images
 

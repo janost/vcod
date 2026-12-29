@@ -525,7 +525,7 @@ pub struct Material {
     pub model_light: ModelLight,
     /// A [`ModelLight::Probe`] set's entity technique. `None` on CoD1.
     pub probe: Option<ProbeLit>,
-    /// A [`ModelLight::Probe`] set's static model technique (`lightprobe
+    /// A probe or ambient set's static model technique (`lightprobe
     /// smodel cached`, `lprobe_smc*`), which a static prop draws per pixel
     /// (cod2-materials.md 9.6). `None` on CoD1.
     pub smodel: Option<ProbeLit>,

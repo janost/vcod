@@ -12,8 +12,29 @@ use vcod_cod2::lightgrid::{self, GridSample, StaticModelKeys};
 use vcod_cod2::world::SunLight;
 use vcod_common::mapworld::{LightGrid, MapWorld};
 use vcod_common::props::Props;
+use vcod_common::static_light::SceneLight;
 
 use crate::entity_light::{GpuLight, GpuLightSet};
+
+/// A frame's point lights as the shaders read them, each its origin with 1 / radius in w (0 for
+/// none), then its colour.
+pub type PointLights = [[[f32; 4]; 2]; MAX_POINT_LIGHTS];
+
+/// `r_dlightLimit`'s default (`R_RegisterDvars`, Mac 0xc8f98).
+const MAX_POINT_LIGHTS: usize = 4;
+
+/// The entities' lights come before the effects', as the cgame queues them.
+pub fn point_lights(entities: &[SceneLight], fx: &[SceneLight]) -> PointLights {
+    let mut out = PointLights::default();
+    let lit = entities.iter().chain(fx).filter(|l| l.intensity > 0.0);
+    for (slot, l) in out.iter_mut().zip(lit) {
+        *slot = [
+            l.origin.extend(l.intensity.recip()).to_array(),
+            l.color.extend(0.0).to_array(),
+        ];
+    }
+    out
+}
 
 /// `LightSet.ambient.w` of a probe set: the shader's probe arm.
 pub const PROBE_SET: f32 = -1.0;
@@ -77,9 +98,19 @@ impl Cod2Lighting {
         )
     }
 
-    /// At its lighting point.
-    pub fn entity_set(&self, point: Vec3, identity_light: f32) -> GpuLightSet {
-        probe_set(&self.sample(point), &self.sun, identity_light)
+    /// At its lighting point, under the frame's point lights.
+    pub fn entity_set(
+        &self,
+        point: Vec3,
+        identity_light: f32,
+        points: &PointLights,
+    ) -> GpuLightSet {
+        let mut set = probe_set(&self.sample(point), &self.sun, identity_light);
+        for (light, [origin, colour]) in set.lights[2..].iter_mut().zip(points) {
+            light.pos = *origin;
+            light.diffuse = colour.map(|c| c * identity_light);
+        }
+        set
     }
 
     /// Lights every `vert_lit` prop vertex off its placement's sample, taken at the centre of its
@@ -160,10 +191,7 @@ impl Cod2Lighting {
                 continue;
             }
             let n = Vec3::from_array(v.normal);
-            v.color = match props.vert_ambient[i] {
-                false => prop_colour(&s, &self.sun, n, props.vert_colour[i]),
-                true => ambient_prop_colour(&s, &self.sun, props.vert_colour[i]),
-            };
+            v.color = prop_colour(&s, &self.sun, n, props.vert_colour[i]);
         }
         any_smodel.then(|| SmodelCache::of(&cache))
     }
@@ -249,19 +277,7 @@ fn ground_lit(fs: &dyn AssetSource, model: &str) -> bool {
 pub fn prop_colour(s: &GridSample, sun: &SunLight, n: Vec3, model: [u8; 4]) -> [u8; 4] {
     let probe = s.light(&lightgrid::static_weights(n));
     let ndl = n.dot(Vec3::from_array(sun.dir)).max(0.0);
-    stored(probe + Vec3::from_array(sun.colour) * (s.sun * ndl), model)
-}
-
-/// [`prop_colour`] for an `ambient_*` set (`lib/lightprobe_sm_ambient.hlsl`): the lighting texture
-/// read at the middle of the block, so the eight corners' mean, plus the sun by its visibility, no
-/// `N.L`.
-pub fn ambient_prop_colour(s: &GridSample, sun: &SunLight, model: [u8; 4]) -> [u8; 4] {
-    let mean = s.light(&[0.125; 8]);
-    stored(mean + Vec3::from_array(sun.colour) * s.sun, model)
-}
-
-/// At identityLight 0.5 in bytes, with the model's alpha.
-fn stored(light: Vec3, model: [u8; 4]) -> [u8; 4] {
+    let light = probe + Vec3::from_array(sun.colour) * (s.sun * ndl);
     let c = light * Vec3::new(model[0].into(), model[1].into(), model[2].into()) / 255.0;
     let byte = |v: f32| fguard::clamp(v * 0.5 * 255.0, 0.0, 255.0) as u8;
     [byte(c.x), byte(c.y), byte(c.z), model[3]]
@@ -341,17 +357,6 @@ mod tests {
         assert_eq!(grey[3], 255);
         let tint = prop_colour(&s, &sun(), Vec3::Z, [255, 0, 128, 255]);
         assert_eq!(tint, [153, 0, 27, 255]);
-    }
-
-    /// `lprobe_smc_amb`: whatever the normal.
-    #[test]
-    fn ambient_prop_colour_reads_the_block_centre() {
-        let s = sample();
-        // red's corners average 0.35, plus the sun's 1.0 * 0.5
-        let c = ambient_prop_colour(&s, &sun(), [255; 4]);
-        assert_eq!(c, [108, 38, 98, 255]);
-        let half = ambient_prop_colour(&s, &sun(), [128, 128, 128, 255]);
-        assert_eq!(half, [54, 19, 49, 255]);
     }
 
     /// Vulkan or Metal; `None` where the machine has no adapter.
@@ -731,7 +736,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
             origin,
             ..Default::default()
         };
-        let set = l.entity_set(frame.light_origin(), 1.0);
+        let set = l.entity_set(frame.light_origin(), 1.0, &PointLights::default());
         let sample = l.sample(frame.light_origin());
         assert!(sample.sun > 0.9, "the spawn is sunlit: {sample:?}");
 
@@ -1296,6 +1301,7 @@ fn fs(i: Out) -> @location(0) vec4<f32> {
             "@group(1) @binding(0) var t_unused: texture_2d<f32>;",
             concat!(
                 include_str!("cod2_model.wgsl"),
+                include_str!("cod2_point.wgsl"),
                 include_str!("cod4_sunshadow_none.wgsl")
             ),
             include_str!("tex_samplers.wgsl"),
@@ -1356,7 +1362,11 @@ fn vs(@builtin(vertex_index) i: u32) -> @builtin(position) vec4<f32> {
                 },
             ),
         };
-        let set = probe_set(&sample, &sun, 1.0);
+        let mut set = probe_set(&sample, &sun, 1.0);
+        // a point light in front, at half its radius: falloff 0.5 (cod2_point.wgsl)
+        let point = Vec3::new(0.2, 0.1, 0.0);
+        set.lights[2].pos = [0.0, -100.0, 0.0, 1.0 / 200.0];
+        set.lights[2].diffuse = point.extend(0.0).to_array();
         // the normal map's .w (x) and .y, the spec map's rgb and exponent
         let (nx, ny) = (191u8, 89u8);
         let spec = [204u8, 153, 102, 140];
@@ -1423,7 +1433,8 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {{
                 let (t, b) = sphere_frame(n);
                 let nm = (n - t - b + x_n * 2.0 * t + y_n * 2.0 * b).normalize();
                 let light = sample.light(&lightgrid::sampled_entity_weights(&cubes, nm))
-                    + colour * (sample.sun * nm.dot(l).max(0.0));
+                    + colour * (sample.sun * nm.dot(l).max(0.0))
+                    + point * (0.5 * (-nm.y).max(0.0));
                 let diffuse = Vec3::new(unorm(vcol[0]), unorm(vcol[1]), unorm(vcol[2]));
                 let mut want = diffuse * light;
                 if x < H {
@@ -1677,7 +1688,7 @@ fn fs(@builtin(position) at: vec4<f32>) -> @location(0) vec4<f32> {
     let flags = select(F_COD2_PROBE | F_COD2_SPEC, F_COD2_PROBE, half == 1u);
     let eye = vec3<f32>(0.0, -200.0, 0.0);
     frag_light_set = half;
-    let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, 1.0, eye);
+    let c = cod2_probe_sided(light_sets[half], vec4<f32>(1.0), vec4<f32>(1.0), vec2<f32>(0.5), cod2_frame(n, t, b), 50.0 * n - eye, flags, false, 1.0, eye, eye);
     if (r >= 0.9) {
         return vec4<f32>(0.0, 0.0, 0.0, 1.0);
     }

@@ -435,7 +435,6 @@ impl Renderer {
                     }
                 },
                 model_colour: iwds && script.is_some_and(cod2_model_colour),
-                ambient: script.is_some_and(|m| m.model_light == ModelLight::Ambient),
                 smodel: iwds && !bsp.lightmap_basis.is_empty() && script.is_some_and(cod2_smodel),
                 skip: iwds && script.is_some_and(|m| m.model_light == ModelLight::Objective),
             }

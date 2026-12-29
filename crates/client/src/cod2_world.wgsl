@@ -16,6 +16,13 @@ struct Camera {
     // a moved brush model's pose, unread here: a draw's record names its
     // transform
     model: mat4x4<f32>,
+    // the frame's point lights (cod2_light::PointLights), CoD2's alone
+    points: array<PointLight, 4>,
+};
+struct PointLight {
+    // w 1 / radius, 0 for none
+    origin: vec4<f32>,
+    colour: vec4<f32>,
 };
 @group(0) @binding(0) var<uniform> camera: Camera;
 
@@ -427,6 +434,19 @@ fn cod4_attenuation(u: f32) -> vec3<f32> {
     return mix(lights[sun_i].atten[i0].rgb, lights[sun_i].atten[i1].rgb, x - f32(i0));
 }
 
+// The point lights retail draws over a CoD2 surface, one additive pass each (cod2_point.wgsl).
+fn point_lights(world: vec3<f32>, n: vec3<f32>) -> vec3<f32> {
+    var sum = vec3<f32>(0.0);
+    for (var i = 0; i < 4; i++) {
+        let l = camera.points[i];
+        if (l.origin.w == 0.0) {
+            break;
+        }
+        sum += cod2_point_light(l.origin, l.colour.rgb, world, n);
+    }
+    return sum;
+}
+
 @fragment
 fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     load_flat(in);
@@ -442,7 +462,8 @@ fn fs_main(in: VsOut) -> @location(0) vec4<f32> {
     );
     let vis = img(pages.w, s_lin_clamp, in.lm_uv).r * dyn_shadow(in.screen);
     let sun_diffuse = vis * lights[sun_i].color.rgb * max(0.0, dot(lights[sun_i].dir.xyz, sf.n));
-    return finish(in, sf.diffuse, lm + sun_diffuse, sun_specular(in, sf.n, vis));
+    let light = lm + sun_diffuse + point_lights(in.world_pos, sf.n);
+    return finish(in, sf.diffuse, light, sun_specular(in, sf.n, vis));
 }
 
 // The depth prepass's `floatZ` on a CoD4 frame a feather reads (cod4-client-perf.md 35; 1.7's
@@ -478,7 +499,9 @@ fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
         + sf.n.y * vec3<f32>(0.0, 0.70710678, -0.70710678)
         + sf.n.z * vec3<f32>(0.57735027);
     let ar = abs(r);
-    let q = r / max(max(ar.x, ar.y), max(ar.z, 1e-6));
+    // `lprobe_smc_amb*`: the block's centre, the sun without `N.L`
+    let ambient = (switches() & M_AMBIENT) != 0u;
+    let q = select(r / max(max(ar.x, ar.y), max(ar.z, 1e-6)), vec3<f32>(0.0), ambient);
     let uv = in.lm_uv + q.xy * (0.5 / vec2<f32>(img_size(pages.x)));
     let probe = mix(
         img(pages.x, s_lin_clamp, uv),
@@ -486,8 +509,10 @@ fn fs_smodel(in: VsOut) -> @location(0) vec4<f32> {
         0.5 + 0.5 * q.z,
     );
     let vis = probe.a;
-    let sun_diffuse = vis * lights[sun_i].color.rgb * max(0.0, dot(lights[sun_i].dir.xyz, sf.n));
-    return finish(in, sf.diffuse, probe.rgb + sun_diffuse, sun_specular(in, sf.n, vis));
+    let n_dot_l = select(max(0.0, dot(lights[sun_i].dir.xyz, sf.n)), 1.0, ambient);
+    let sun_diffuse = vis * lights[sun_i].color.rgb * n_dot_l;
+    let light = probe.rgb + sun_diffuse + point_lights(in.world_pos, sf.n);
+    return finish(in, sf.diffuse, light, sun_specular(in, sf.n, vis));
 }
 
 // The water's height: the normal map's red at `uv`, 3.7 and 3.7^2 times

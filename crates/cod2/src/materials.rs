@@ -208,6 +208,8 @@ pub fn compile_all(fs: &dyn AssetSource) -> Result<(MaterialLib, Report)> {
             m.probe = set
                 .and_then(|s| s.get(TechniqueType::LightprobeNoFog))
                 .and_then(|t| probe_of(&file, t));
+        }
+        if matches!(model_light, ModelLight::Probe | ModelLight::Ambient) {
             m.smodel = set
                 .and_then(|s| s.get(TechniqueType::LightprobeSmodelCachedNoFog))
                 .and_then(|t| smodel_of(&file, t));
@@ -502,11 +504,11 @@ pub fn probe_of(file: &MaterialFile, technique: &str) -> Option<ProbeLit> {
     switches(file, technique.strip_prefix("lprobe")?)
 }
 
-/// A static model's `lprobe_smc*` technique's switches, as [`probe_of`]
-/// reads an entity's; `None` for any other cached technique (the ambient
-/// sets' `lprobe_smc_amb*`).
+/// A static model's `lprobe_smc*` or `lprobe_smc_amb*` technique's switches,
+/// as [`probe_of`] reads an entity's.
 pub fn smodel_of(file: &MaterialFile, technique: &str) -> Option<ProbeLit> {
-    let lit = switches(file, technique.strip_prefix("lprobe_smc")?)?;
+    let rest = technique.strip_prefix("lprobe_smc")?;
+    let lit = switches(file, rest.strip_prefix("_amb").unwrap_or(rest))?;
     (!lit.flag && !lit.scroll).then_some(lit)
 }
 
@@ -953,7 +955,8 @@ mod tests {
         assert_eq!(probe_of(&f, "lmap"), None);
         let p = smodel_of(&f, "lprobe_smc_a_s").unwrap();
         assert!(p.alpha && p.specular && !p.detail);
-        assert_eq!(smodel_of(&f, "lprobe_smc_amb"), None);
+        let p = smodel_of(&f, "lprobe_smc_amb_a").unwrap();
+        assert!(p.alpha && !p.specular);
         assert_eq!(smodel_of(&f, "lprobe_smc_s_scroll"), None);
     }
 
