@@ -300,6 +300,12 @@ pub struct Emitter {
     /// CoD4's sprites have the image's bottom row up and at a tail's head
     /// (iw3mp.exe 0x496ef0), the others' the top row. Its delayed elements age from their due time.
     pub cod4: bool,
+    /// How much a CoD4 element takes of the light where its effect starts, 0..1
+    /// (`FxElemDef` +0xf9, cod4-effects.md 19).
+    pub light_frac: f32,
+    /// A CoD4 element's sort order (`FxElemDef` +0xf8), then the mean of its effect's
+    /// (cod4-effects.md 20).
+    pub sort_order: [u8; 2],
 }
 
 /// The frame a CoD4 model element's angles turn in: 0x4a5d30's by the
@@ -406,6 +412,8 @@ impl Default for Emitter {
             cod4_frame: None,
             cod4_phys: false,
             cod4: false,
+            light_frac: 0.0,
+            sort_order: [0; 2],
         }
     }
 }

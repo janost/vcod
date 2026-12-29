@@ -714,6 +714,23 @@ pub fn model_lighting(
     })
 }
 
+/// The light an effect that starts at a point takes ([`crate::lightgrid::LightGrid::average_at`]).
+pub type PointLight =
+    std::sync::Arc<dyn Fn([f32; 3]) -> [u8; 3] + Send + Sync + std::panic::RefUnwindSafe>;
+
+/// `None` without a grid.
+pub fn effect_light(
+    map: &Map,
+    blocked: std::sync::Arc<
+        dyn Fn([f32; 3], [f32; 3]) -> bool + Send + Sync + std::panic::RefUnwindSafe,
+    >,
+) -> Option<PointLight> {
+    let (grid, sun) = (map.light_grid.clone()?, map.sun_colour);
+    Some(std::sync::Arc::new(move |p| {
+        grid.average_at(p, sun, &*blocked)
+    }))
+}
+
 /// `R_AllocModelLighting` (cod4-world.md 3.3): the grid at the entity's lighting origin, the
 /// nearest probe of its cell, the first spot or omni light that reaches its box. The entities' mode
 /// 1 reads as a static model's mode 0 while `r_showMissingLightGrid` is off.
