@@ -650,15 +650,6 @@ impl AnimScript {
             torso: nth(&clause.torso),
         }
     }
-
-    /// The legs anims of the clause an event selects, in file order: what
-    /// [`AnimScript::select_event_random`] draws from. For tests and tools.
-    pub fn event_clause_anims(&self, event: &str, c: &Conditions) -> Vec<String> {
-        self.event(event)
-            .and_then(|b| matching_clause(b, c))
-            .map(|clause| clause.legs.iter().map(|a| a.name.clone()).collect())
-            .unwrap_or_default()
-    }
 }
 
 /// First match wins, which is the file's own stated rule.
@@ -1340,6 +1331,11 @@ land
         );
     }
 
+    fn clause_legs(s: &AnimScript, event: &str, c: &Conditions) -> Vec<String> {
+        let clause = matching_clause(s.event(event).unwrap(), c).unwrap();
+        clause.legs.iter().map(|a| a.name.clone()).collect()
+    }
+
     /// Retail's `commands[rand() % numCommands]`. Needs the paks.
     #[test]
     fn a_multi_line_death_clause_is_drawn_at_random() {
@@ -1348,7 +1344,7 @@ land
         };
         let anims = crate::animtree::PlayerAnims::load(&fs).unwrap();
         let c = rifleman(Movetype::Idle);
-        let listed = anims.script.event_clause_anims("death", &c);
+        let listed = clause_legs(&anims.script, "death", &c);
         assert!(
             listed.len() > 1,
             "the shipped death clause lists {} anims",
@@ -1380,7 +1376,7 @@ land
         let anims = crate::animtree::PlayerAnims::load(&fs).unwrap();
         let prone = rifleman(Movetype::IdleProne);
         assert_eq!(
-            anims.script.event_clause_anims("pain", &prone),
+            clause_legs(&anims.script, "pain", &prone),
             ["pb_prone_paina_holdchest", "pb_prone_painb_holdhead"]
         );
         let mut rng = 11u64;
@@ -1394,7 +1390,7 @@ land
 
         let stand = rifleman(Movetype::Idle);
         assert_eq!(
-            anims.script.event_clause_anims("pain", &stand),
+            clause_legs(&anims.script, "pain", &stand),
             ["pb_crouch_pain_holdstomach"]
         );
         let drawn = anims
