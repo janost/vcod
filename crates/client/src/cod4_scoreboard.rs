@@ -808,7 +808,6 @@ pub(crate) mod tests {
     fn short_scores() -> (Scores, Vec<ClientState>) {
         let scores = Scores {
             team_scores: [10, 0],
-            score_limit: 750,
             rows: vec![
                 row(0, 10, 18, 0),
                 row(1, 0, 145, 1),
@@ -830,7 +829,6 @@ pub(crate) mod tests {
     fn long_scores() -> (Scores, Vec<ClientState>) {
         let scores = Scores {
             team_scores: [120, 90],
-            score_limit: 750,
             rows: (0..20).map(|n| row(n, 100 - 5 * n, 30 * n, 0)).collect(),
         };
         let clients = (0..20)

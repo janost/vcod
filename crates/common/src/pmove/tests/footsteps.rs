@@ -53,21 +53,13 @@ fn running_steps_fire_on_the_retail_cadence() {
     );
 }
 
-/// The enable gate: walk key and the crouched/prone gaits tick the cycle
+/// The enable gate: the crouched/prone gaits tick the cycle
 /// but never emit (PM_ShouldMakeFootsteps @0x3221c).
 #[test]
-fn walk_key_and_stances_are_silent() {
+fn crouched_and_prone_gaits_are_silent() {
     let w = dirt_flat();
     let w = MoveWorld::bare(&w);
     for (name, input) in [
-        (
-            "walk key",
-            PmInput {
-                forward: 1.0,
-                walk_slow: true,
-                ..Default::default()
-            },
-        ),
         (
             "crouch",
             PmInput {

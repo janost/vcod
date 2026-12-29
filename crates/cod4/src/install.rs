@@ -45,6 +45,22 @@ pub mod zone_flags {
     pub const LOAD: u8 = 32;
 }
 
+/// The zones `Com_StartupLoad` loads ahead of any map, in load order with
+/// their flags: `ui_mp` only on a client. A mod's `mod` follows them.
+pub const STARTUP_ZONES: [(&str, u8); 5] = [
+    ("code_post_gfx_mp", zone_flags::CODE),
+    ("localized_code_post_gfx_mp", zone_flags::LOCALIZED_CODE),
+    ("ui_mp", zone_flags::MAP),
+    ("common_mp", zone_flags::COMMON),
+    ("localized_common_mp", zone_flags::LOCALIZED_COMMON),
+];
+
+/// [`STARTUP_ZONES`]' names without `skip`'s.
+pub fn startup_zones(skip: &'static [&'static str]) -> impl Iterator<Item = &'static str> {
+    let names = STARTUP_ZONES.iter().map(|z| z.0);
+    names.filter(move |n| !skip.contains(n))
+}
+
 /// Where [`Install::zone_file`] found a zone, `DB_BuildOSPath`'s three
 /// modes (iw3mp.exe 0x489f20).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -182,26 +198,6 @@ impl Install {
             .map_or_else(|| self.zone(language, name), |z| z.path))
     }
 
-    /// The zones `Com_StartupLoad` loads ahead of any map, in load order
-    /// with their flags: `ui_mp` only on a client, `mod` only when the
-    /// `fs_game` directory holds one.
-    pub fn startup_zones(&self, client: bool) -> Vec<(&'static str, u8)> {
-        use zone_flags::*;
-        let mut out = vec![
-            ("code_post_gfx_mp", CODE),
-            ("localized_code_post_gfx_mp", LOCALIZED_CODE),
-        ];
-        if client {
-            out.push(("ui_mp", MAP));
-        }
-        out.push(("common_mp", COMMON));
-        out.push(("localized_common_mp", LOCALIZED_COMMON));
-        if self.mod_zone().is_some() {
-            out.push(("mod", MOD));
-        }
-        out
-    }
-
     /// The directories whose iwds the search path holds, lowest priority first (`FS_Startup`;
     /// `DB_AddUserMapDir` only under a set `fs_game`, cod4-fastfile.md 13).
     pub fn iwd_dirs(&self) -> Vec<GameDir> {
@@ -314,7 +310,7 @@ fn zone_language(zone: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{Home, Install, ZoneOrigin, zone_flags};
+    use super::{Home, Install, ZoneOrigin};
 
     #[test]
     fn a_localized_install_reads_its_own_zone_directory() {
@@ -349,17 +345,12 @@ mod tests {
         }
         let stock = Install::at(&root).unwrap();
         assert!(stock.zone_file("english", "mod").is_none());
-        assert_eq!(stock.startup_zones(false).len(), 4);
         let i = stock.clone().with_fs_game(Some("mods\\demo"));
         assert_eq!(i.fs_game(), Some("mods/demo"));
         let m = i.zone_file("english", "mod").unwrap();
         assert_eq!(
             (m.origin, m.path),
             (ZoneOrigin::Mod, root.join("Mods/Demo/mod.ff"))
-        );
-        assert_eq!(
-            i.startup_zones(false).last(),
-            Some(&("mod", zone_flags::MOD))
         );
         let c = i.zone_file("english", "mp_crash").unwrap();
         assert_eq!(c.origin, ZoneOrigin::Stock);

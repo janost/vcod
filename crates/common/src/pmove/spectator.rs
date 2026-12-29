@@ -63,6 +63,15 @@ fn spectator_slide(ps: &mut PlayerState, world: Option<&MoveWorld>, dt: f32) -> 
     events
 }
 
+/// What the lean keys take off the wish's z and add to it, outside `PM_CmdScale` (0x2ef19).
+fn lean_keys(wbuttons: u8) -> (f64, f64) {
+    let held = |bit, units| if wbuttons & bit != 0 { units } else { 0.0 };
+    (
+        held(crate::net::msg::WBUTTON_LEAN_RIGHT, 512.0),
+        held(crate::net::msg::WBUTTON_LEAN_LEFT, 256.0),
+    )
+}
+
 /// The wish and accelerate (0x2ee8b..0x2f026): along the full view, pitch included, plus `upmove`
 /// straight up, times `PM_CmdScale` (0x2e5bc). Lean right takes 512 off the wish's z, lean left
 /// adds 256, outside the scale (0x2ef19). No wish leaves the velocity alone, signed zeros included.
@@ -76,16 +85,7 @@ fn fly_accelerate(
     arith: crate::patch::Arith,
 ) {
     let max = f.abs().max(r.abs()).max(u.abs());
-    let lean_down = if wbuttons & crate::net::msg::WBUTTON_LEAN_RIGHT != 0 {
-        512.0
-    } else {
-        0.0
-    };
-    let lean_up = if wbuttons & crate::net::msg::WBUTTON_LEAN_LEFT != 0 {
-        256.0
-    } else {
-        0.0
-    };
+    let (lean_down, lean_up) = lean_keys(wbuttons);
     if max == 0.0 && lean_down == 0.0 && lean_up == 0.0 {
         return;
     }
@@ -148,16 +148,7 @@ fn fly_accelerate_stored(
         wishvel.z = (f64::from(wishvel.z) + ud * scale) as f32;
     }
     if ps.speed != 0.0 {
-        let down = if wbuttons & crate::net::msg::WBUTTON_LEAN_RIGHT != 0 {
-            512.0
-        } else {
-            0.0
-        };
-        let up = if wbuttons & crate::net::msg::WBUTTON_LEAN_LEFT != 0 {
-            256.0
-        } else {
-            0.0
-        };
+        let (down, up) = lean_keys(wbuttons);
         wishvel.z = ((f64::from(wishvel.z) - down) + up) as f32;
     }
     let wishspeed = f64::from(x87::dot(wishvel, wishvel) as f32).sqrt() as f32;
