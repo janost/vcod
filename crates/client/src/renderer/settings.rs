@@ -147,6 +147,7 @@ impl Renderer {
             &self.vm_pass.uniform_layout,
             &self.vm_pass.uniform_buf,
             &self.tex_samplers,
+            &self.sun_shadow,
         );
         if let Some(flare) = self.level.sky.as_mut().and_then(|s| s.flare.as_mut()) {
             flare.set_samplers(&self.device, &self.tex_samplers);

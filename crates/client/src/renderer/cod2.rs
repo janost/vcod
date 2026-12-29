@@ -2416,10 +2416,12 @@ pub(super) mod tests {
         };
         let camera = camera_layout(&device);
         let tables = Tables::new(&device, &queue);
+        eprintln!("LIT_REGS casters");
+        let sun = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS entities");
         let textures = crate::texture_settings::TextureSettings::default();
         let tex = super::super::TexSamplers::new(&device, &textures.filter);
-        let vm = super::super::dynamic::create_vm_pass(&device, &tex);
+        let vm = super::super::dynamic::create_vm_pass(&device, &tex, &sun);
         let _ = super::super::dynamic::create_dynamic_pass(
             &device,
             &queue,
@@ -2430,8 +2432,6 @@ pub(super) mod tests {
             textures,
             wgpu::Face::Back,
         );
-        eprintln!("LIT_REGS casters");
-        let _ = crate::cod4_sunshadow::SunShadowPass::new(&device, &queue, &tables.layout);
         eprintln!("LIT_REGS end");
     }
 

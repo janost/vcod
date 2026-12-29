@@ -224,8 +224,9 @@ The weapon byte is the client's own pick
   sends each as retail does, and the client lerps its light's colour,
   radius and cone from the entity and turns and moves it within the
   light's limits (cod4-world.md 3.5.2.1, 3.5.2.2).
-- Sun shadows (`sm_enable`, default 1): world, static models and
-  entities in retail's two-partition sun shadow map (3.6).
+- Sun shadows (`sm_enable`, default 1): world, static models,
+  entities and the view weapon in retail's two-partition sun shadow map
+  (3.6).
 - Spot light shadows: up to four in view (`sm_maxLights`), fading in and
   out (`r_spotLightShadows`, `sm_spotEnable`; 3.5).
 - Exp fog (`setExpFog`) and the vision set's film tweak and glow:

@@ -1895,11 +1895,16 @@ impl Renderer {
 
 /// The pipelines are the entity materials' `EntPass::View` ones, built with the
 /// dynamic pass.
-pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass {
+pub(super) fn create_vm_pass(
+    device: &wgpu::Device,
+    tex: &TexSamplers,
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
+) -> VmPass {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = TexSamplers::layout_entries();
     let uniform_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
         label: Some("viewmodel uniform layout"),
         entries: &[
+    let [m0, m1, m2] = crate::cod4_sunshadow::layout_entries();
             gpu_util::uniform_sized(
                 0,
                 wgpu::ShaderStages::VERTEX | wgpu::ShaderStages::FRAGMENT,
@@ -1917,6 +1922,9 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         ],
     });
     let bone_layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
+            m0,
+            m1,
+            m2,
         label: Some("viewmodel bone layout"),
         entries: &[gpu_util::uniform_sized(
             0,
@@ -1931,7 +1939,7 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
         usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
         mapped_at_creation: false,
     });
-    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex);
+    let uniform_bg = vm_uniform_group(device, &uniform_layout, &uniform_buf, tex, sun_shadow);
 
     VmPass {
         uniform_layout,
@@ -1947,7 +1955,7 @@ pub(super) fn create_vm_pass(device: &wgpu::Device, tex: &TexSamplers) -> VmPass
     }
 }
 
-/// The viewmodel's group 0: its uniform and `r_textureMode`'s samplers.
+/// The viewmodel's group 0: its uniform, `r_textureMode`'s samplers and CoD4's sun shadow map.
 pub(super) fn vm_uniform_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
@@ -1956,8 +1964,10 @@ pub(super) fn vm_uniform_group(
 ) -> wgpu::BindGroup {
     let [s0, s1, s2, s3, s4, s5, s6, s7] = tex.entries();
     device.create_bind_group(&wgpu::BindGroupDescriptor {
+    sun_shadow: &crate::cod4_sunshadow::SunShadowPass,
         label: Some("viewmodel uniform bind group"),
         layout,
+    let [m0, m1, m2] = sun_shadow.entries();
         entries: &[
             wgpu::BindGroupEntry {
                 binding: 0,
@@ -1974,6 +1984,9 @@ pub(super) fn vm_uniform_group(
         ],
     })
 }
+            m0,
+            m1,
+            m2,
 
 pub(super) fn bone_boxes_of<'a>(
     surfaces: impl Iterator<Item = &'a model::Surface>,

@@ -67,8 +67,7 @@ fn cod4_sun_shadow(world_pos: vec3<f32>, baked: f32) -> f32 {
     return mix(cod4_sun_pcf(far_at, s.z), baked, clamp(edge - 7.0, 0.0, 1.0));
 }
 
-// cod2_model.wgsl's hook: an entity's sun visibility through the map
-// (cod4_sunshadow_none.wgsl where no map is bound).
+// cod2_model.wgsl's hook: an entity's or the view model's sun visibility through the map.
 fn cod4_sun_visibility(world_pos: vec3<f32>, baked: f32) -> f32 {
     return cod4_sun_shadow(world_pos, baked);
 }
@@ -103,8 +102,7 @@ fn cod4_spot_shadow(world_pos: vec3<f32>, light_pos: vec3<f32>, baked: f32) -> f
     return baked;
 }
 
-// cod2_model.wgsl's hook for an entity's spot light (cod4_sunshadow_none.wgsl
-// where no map is bound).
+// cod2_model.wgsl's hook for a spot light.
 fn cod4_spot_visibility(world_pos: vec3<f32>, light_pos: vec3<f32>, baked: f32) -> f32 {
     return cod4_spot_shadow(world_pos, light_pos, baked);
 }
