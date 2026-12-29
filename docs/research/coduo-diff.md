@@ -1008,7 +1008,8 @@ replays the probe.
   three (VERIFIED). Every stock UO shader script parses without a warning
   (VERIFIED, `cod11-shader-scripts.md` 3).
 - **Effects.** 768 `fx/` and 970 `lofx/` files, the latter a new low-detail
-  tree; vcod's efx parser reads all 1738 (VERIFIED). No string `lofx` is
+  tree; vcod's efx parser reads all 1738 (VERIFIED), seven of `lofx/`
+  cut short as retail would (`efx-grammar.md` R12). No string `lofx` is
   in `CoDUOMP.exe`, `CoDUOSP.exe` or any of the install's cgame, game and
   ui modules, whose one effect path format is `fx/%s` (cgame 0x30076e04)
   (VERIFIED, a strings search). So nothing loads the tree (INFERRED). New: a `CameraShake`
