@@ -107,7 +107,7 @@ pub fn set_text(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) ->
     let id = hud_receiver(host, recv)?;
     let name = match args {
         [v, ..] if host.as_cod4().is_some() && *v != Value::Undefined => {
-            super::message::construct(host, cx, &args[..1])
+            super::message::construct(host, cx, &args[..1])?
         }
         [Value::String(a) | Value::Localized(a)] => cx.resolve(*a).to_string(),
         _ => return Err(ErrorKind::BadType("setText takes one string")),

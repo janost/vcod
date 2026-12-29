@@ -625,6 +625,18 @@ The engine's argument readers are these casts: `Scr_GetFloat` (1.1d 0x080a8350) 
 
 VERIFIED (the instructions): `Scr_GetConstString` (1.1d 0x080a846c, CoD2 0x8084a08, CoD4 0x816072c), which `Scr_GetString` wraps, runs the string cast (1.1d 0x080a4160, UO 0x080aad7c, CoD2 0x807d31e, CoD4 0x8157af0). It is one rule on all five games: an int, a float or a vector becomes the text `+` gives it, anything else raises `cannot cast %s to string`, a localized string too. An entity field of type 3 (`targetname`, `target`, `classname`, ...) reads its value with the same call (`Scr_SetGenericField`, 1.1d 0x6257c).
 
+The message packers (`Scr_ConstructMessageString`, 1.1d 0x594d0, CoD2 0x8110720, CoD4 0x80c02aa) read an argument that is neither a localized string nor a player the same way. `iPrintLn(&"K", x)` on 1.1d, CoD2 and CoD4 at `developer 1`, `announcement` alike. VERIFIED live (`client-probes/probe_print_args`):
+
+| `x` | error |
+|---|---|
+| undefined | `cannot cast undefined to string` |
+| an array, `level` | `cannot cast object to string` |
+| a function | `cannot cast function to string` |
+| an entity that is no player | `Entity is not a player` |
+| a hudelem | `not an entity` |
+
+At `developer 0` 1.1d sends nothing and the thread runs on. 1.5b and UO die on each of them at both values, without a message. VERIFIED live. vcod: `message::construct`, an error on every game.
+
 VERIFIED (`probe_string_args` on 1.1d, 1.5b and UO, the same lines; its `name_*` rows on CoD2 and CoD4, where a vector is `(1, 2.5, 3)`): `setCvar(55, "five")` sets the cvar `55` and `getCvar(55)` reads it, `ent.targetname = 2.50` stores `2.5` and `getEnt(2.5, "targetname")` finds it, `setShader(7, 10, 10)` takes the shader `7`. CoD2 and CoD4 alone: `strTok(1.5, ".")` has two tokens and `isSubStr(1.5, 5)` is 1.
 
 What does not cast: `precacheString`, and `setText` but on CoD4. They read a localized string alone (`Scr_GetIString`): `setText(5)` is `cannot cast int to istring` on 1.1d and `type int is not a localized string` on CoD2. CoD4's `setText` packs its argument into a message (cod4-gsc.md 5). VERIFIED (live).
