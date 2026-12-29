@@ -39,7 +39,8 @@ fn check(gametype: &str) {
         aborts.len(),
         aborts.join("\n")
     );
-    // mp_toujane's ten `trigger_radius` and three `trigger_use_touch`.
+    // What `_gameobjects::main` leaves of mp_toujane's ten `trigger_radius` and three
+    // `trigger_use_touch`, as on retail (cod2-gsc-diff.md 5.3).
     let (round, uses) = rt.with_host(|h, _| {
         let kinds: Vec<_> = h.triggers.iter().map(|(_, t)| (t.kind, t.round)).collect();
         (
@@ -50,7 +51,7 @@ fn check(gametype: &str) {
                 .count(),
         )
     });
-    assert_eq!((round, uses), (10, 3), "{gametype}");
+    assert_eq!((round, uses), (8, 0), "{gametype}");
     // `Callback_StartGameType`'s last statements ran.
     assert_eq!(rt.level_field_str("mapended"), "0", "{gametype}");
     let left = rt.unimplemented_builtins();

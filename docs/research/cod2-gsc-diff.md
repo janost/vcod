@@ -1047,6 +1047,11 @@ server's default. Without the thread return (3.5) a map with a `soundfx`
 line loses the rest of its `main` at `developer 1`, game[] team names
 included.
 
+`_gameobjects::main` deletes what the gametype does not name, and it is gone
+at once: on retail mp_toujane stock `dm` and `tdm` count 10 `trigger_radius`
+and 3 `trigger_use_touch` ahead of the call, 8 and 0 on the line after it and
+a second later. VERIFIED (a probe run of both).
+
 `sd`'s bomb zones call four builtins on a `trigger_use` or
 `trigger_use_touch` (any other entity is the handlers' `trigger entity
 must be of type ...` error). VERIFIED, each handler:

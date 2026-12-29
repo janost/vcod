@@ -2062,8 +2062,8 @@ impl Cod2Level {
         let mut i = 0;
         while i < self.combat.missiles.len() {
             let m = &self.combat.missiles[i];
-            // A script `delete()` frees inside the call (0x8111f0a), not at the deferred free.
-            if (self.rt.host.ents.get(m.id)).is_none_or(|e| e.unlinked) {
+            // Gone by a script's `delete()`.
+            if self.rt.host.ents.get(m.id).is_none() {
                 self.combat.missiles.remove(i);
                 continue;
             }
