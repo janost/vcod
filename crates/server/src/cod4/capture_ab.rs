@@ -908,7 +908,7 @@ fn cod4_movers_ab() {
 const MODEL_RIDER: Pair = Pair {
     // The `model_rider` gsc moves the car a client's C4 sticks to (cod4-pmove.md 21.4).
     name: "modelrider",
-    seed: 3_287_572_377,
+    seed: 3_325_266_393,
     gsc: Some("model_rider"),
     until: None,
     probes: &["thrower"],
@@ -916,16 +916,11 @@ const MODEL_RIDER: Pair = Pair {
     cvars: &[("fs_game", "mods/vcodprobe")],
 };
 
-/// [`MOVERS_GAPS`]' seconds, on the car's pitch.
-const MODEL_RIDER_GAPS: &[(&str, &str)] = &[(
-    "thrower entity 315:4 lerp.apos.trBase[0] 16050",
-    "an ulp of the C4's pitch, by the edge of the wire's short",
-)];
-
-/// `G_MoverTeam` of a script model over the C4 on it, and a bare `origin` write that leaves it.
+/// `G_MoverTeam` of a script model over the C4 on it, a verb over a running one, and a bare
+/// `origin` write that leaves the C4.
 #[test]
 fn cod4_model_rider_ab() {
-    pair_ab("cod4_model_rider_ab", &MODEL_RIDER, MODEL_RIDER_GAPS);
+    pair_ab("cod4_model_rider_ab", &MODEL_RIDER, &[]);
 }
 
 const ITEMS: Pair = Pair {

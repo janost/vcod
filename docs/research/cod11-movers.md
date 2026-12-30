@@ -126,7 +126,7 @@ whose lagged clock has passed the end. UNVERIFIED: one frame or a fixed 50 ms
 threads (combat doc 14.7.2): `G_RunMover`
 evaluates at `level.time` in the pass, script reads that next frame, and the
 notify wakes its waiter on the next frame's threads. vcod runs the mover on
-its turn in the pass (`mover::run_one`) and queues the notify for the next
+its turn in the pass (`mover::run_turn`) and queues the notify for the next
 frame's script (`GameHost::engine_notifies`).
 
 ## 9. What goes on the wire
@@ -772,6 +772,28 @@ INFERRED: the crush arm (`0x555f0`..`0x55617`) is reachable only through an
 entity that drops the server within one period of its `trTime`, from a
 classname no stock map or script uses. Section 18 has the spawn functions,
 wire and drop; section 21 measures the crush inside that window.
+
+### 12.7 The frame a segment ends
+
+`G_MoverTeam` takes `move` and `amove` off the running trajectories, pushes, and
+only then calls `reached`, whose new trajectory goes straight into
+`r.currentOrigin` and `r.currentAngles` (23). VERIFIED (the instructions), all
+five servers:
+
+| Server | evaluation | push | `reached` |
+|---|---|---|---|
+| 1.1d | 0x556c1, 0x556d7 | 0x55734 | 0x558c2, 0x558e9 |
+| 1.5b | 0x5680d, 0x56832 | 0x568ac | 0x56b26, 0x56b66 |
+| UO | 0x61351, 0x61376 | 0x613f0 | 0x6166a, 0x616aa |
+| CoD2 | 0x810fb3e, 0x810fb5c | 0x810fbb8 | 0x810fda8, 0x810fdf3 |
+| CoD4 1.7 | 0x8099465, 0x8099489 | inlined | in `Reached_ScriptMover`, 0x809ac0e |
+
+So on that frame riders go to the end of the segment that ran. A verb called on
+a moving mover takes its distance off `r.currentOrigin` and starts from where the
+old trajectory is at `level.time` (12.3), a frame's travel further on, so its
+last segment ends that far off the destination: `reached` then puts the mover on
+the destination alone. VERIFIED live on 1.7 (cod4-pmove.md 21.4). vcod:
+`mover::evaluate`, then the push, then `mover::reached_part`.
 
 ## 13. A player linked to a mover
 

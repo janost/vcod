@@ -5,6 +5,7 @@
 //! docs/research/cod11-items.md.
 
 use crate::weapons::{PlayerWeapons, WeaponTable};
+use vcod_common::game::Game;
 use vcod_common::net::protocol::Cod1Wire;
 use vcod_common::pmove::weapon::NUM_AMMO;
 use vcod_common::weapon::WeaponDef;
@@ -26,27 +27,19 @@ pub enum ItemKind {
 }
 
 pub fn item_kind(defs: &crate::defs::Defs, index: usize) -> Option<ItemKind> {
-    let weapons = defs.proto.max_weapons;
-    // CoD2's rows are the level's own weapon list (`Drop_Weapon` Mac 0x1b165e), which `Defs`
-    // cannot name; a row the table has no def for grabs nothing.
-    if defs.proto.transport.game == vcod_common::game::Game::Cod2 {
-        return (1..=weapons)
-            .contains(&index)
-            .then_some(ItemKind::Weapon(index as u8));
+    if (1..=defs.proto.max_weapons).contains(&index) {
+        // CoD2's rows are the level's own weapon list (`Drop_Weapon` Mac 0x1b165e), which `Defs`
+        // cannot name; a row the table has no def for grabs nothing.
+        let named = defs.proto.transport.game == Game::Cod2 || defs.weapon_name(index).is_some();
+        return named.then_some(ItemKind::Weapon(index as u8));
     }
-    if (1..=weapons).contains(&index) {
-        return defs
-            .weapon_name(index)
-            .map(|_| ItemKind::Weapon(index as u8));
-    }
-    // The five compiled-in rows after the weapons: 65..69 on 1.1.
-    match index.checked_sub(weapons)? {
-        1 | 2 => Some(ItemKind::Ammo),
-        3 => Some(ItemKind::Health { quantity: 10 }),
-        4 => Some(ItemKind::Health { quantity: 25 }),
-        5 => Some(ItemKind::Health { quantity: 50 }),
-        _ => None,
-    }
+    let (classname, _) = vcod_common::weapon_table::static_item(defs.proto, index)?;
+    Some(match classname {
+        "item_health_small" => ItemKind::Health { quantity: 10 },
+        "item_health" => ItemKind::Health { quantity: 25 },
+        "item_health_large" => ItemKind::Health { quantity: 50 },
+        _ => ItemKind::Ammo,
+    })
 }
 
 /// The part of a player a pickup reads and writes.
@@ -283,16 +276,28 @@ pub fn drop_weapon(inv: &mut Inventory, table: &WeaponTable, weapon: u8) -> Opti
 }
 
 /// `Pickup_Health` (section 6). Returns the amount the `f` line carries.
-/// Round-and-cap is retail's truncate-then-re-round only at `maxHealth` 100.
 pub fn pickup_health(inv: &mut Inventory, quantity: i32, count: i32) -> i32 {
+    let (old, max) = (i64::from(inv.health), i64::from(inv.max_health));
     let cap = if quantity == 5 || quantity == 100 {
-        2 * inv.max_health
+        2 * max
     } else {
-        inv.max_health
+        max
     };
     let amount = if count != 0 { count } else { quantity };
-    let add = (inv.max_health as f32 * amount as f32 * 0.01).round() as i32;
-    inv.health = (inv.health + add).min(cap);
+    let given = (f64::from(amount) * max as f64 * f64::from(0.01f32)) as i64;
+    let health = old + given;
+    inv.health = if health > cap {
+        cap
+    } else {
+        // The percent the truncation above lost comes back here.
+        let percent = (health * 100 / max).clamp(1, 100);
+        let wanted = ((old * 100 / max).max(1) + i64::from(amount)).min(100);
+        if percent == wanted {
+            health
+        } else {
+            wanted * max / 100
+        }
+    } as i32;
     amount
 }
 
@@ -502,6 +507,10 @@ pub fn touch_item(
             let amount = pickup_health(inv, quantity, counts.count);
             out.commands
                 .push(format!("f \"GAME_PICKUP_HEALTH\u{15}{amount}\""));
+            // `CG_MenuShowNotify` (cod2-combat.md 6.3.3).
+            if table.list().proto.transport.game == Game::Cod2 {
+                out.commands.push("I \"0\"".to_string());
+            }
             out.event = Some(EV_ITEM_PICKUP);
             true
         }

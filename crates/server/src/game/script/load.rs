@@ -498,6 +498,7 @@ impl ScriptRuntime {
         host.missiles.uo = profile.missiles.uo;
         host.missiles.falls = profile.missiles.falls;
         host.movers.stored = profile.stored_movers;
+        host.movers.verbs_copy = profile.mover_verbs_copy;
         host.allocators = crate::configstrings::Allocators::seeded(&host.configstrings, &proto.cs);
         host.timeout = crate::game::timeout::MatchTimeout::new(host.cvars.int("g_timeoutBank"));
         host.world = world;

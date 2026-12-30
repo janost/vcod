@@ -303,7 +303,7 @@ impl crate::engine::GameModule for Cod1Game {
     type Snapshots = Cod1Snapshots;
 
     const THINK: crate::engine::ThinkTiming = crate::engine::ThinkTiming::InFrame;
-    const HEAD: crate::engine::HeadOrder = crate::engine::HeadOrder::BotsPings;
+    const HEAD: crate::engine::HeadOrder = crate::engine::HeadOrder::CsBotsPings;
     const POST_EACH_FRAME: bool = false;
     const MIN_FRAMES: u32 = 1;
     const ARCHIVE_AFTER_MESSAGES: bool = false;
@@ -369,6 +369,9 @@ impl crate::engine::GameModule for Cod1Game {
     }
     fn frame_head(e: &mut Server, now: Instant, frames: u32) -> bool {
         e.frame_head(now, frames)
+    }
+    fn configstrings_head(e: &mut Server) {
+        e.flush_cvars();
     }
     fn bots(e: &mut Server) {
         e.bot_frame();

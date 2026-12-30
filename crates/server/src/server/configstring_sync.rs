@@ -65,7 +65,7 @@ impl Server {
     }
 
     /// A frame's game writes and server commands in write order (`configstrings::next_write_seq`):
-    /// first those ahead of the first command and the engine's own changes, then each later one
+    /// first those ahead of the first command, then each later one
     /// with its own value between the commands it fell between.
     pub(super) fn send_frame_writes(
         &mut self,

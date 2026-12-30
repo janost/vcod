@@ -577,7 +577,7 @@ pub fn set_state(host: &mut GameHost, cx: &mut Cx, id: EntId, state: u8, t: i32)
     }
     let origin = bg_evaluate(m.pos.stored, &m.pos.current, level);
     set_field(host, cx, id, "origin", Value::Vector(origin.to_array()));
-    super::verb_linked(host, cx, id);
+    super::relink(host, cx, id);
 }
 
 /// `MatchTeam` (0x577fc): every part from `master` to `state` at `t`.

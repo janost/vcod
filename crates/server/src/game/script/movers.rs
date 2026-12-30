@@ -53,11 +53,7 @@ impl ScriptRuntime {
                 first.clone()
             } else {
                 let host = &mut self.host;
-                let (done, step) = self.vm.with_cx(|cx| mover::evaluate_part(host, cx, part));
-                for d in done {
-                    self.host.engine_notifies.push((d.ent, d.event, Vec::new()));
-                }
-                step
+                self.vm.with_cx(|cx| mover::evaluate(host, cx, part, true))
             };
             let Some(step) = step else {
                 continue;
