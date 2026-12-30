@@ -77,7 +77,8 @@ Vehicles:
   alternate guns fire.
 - The camera sits where UO's does: the tank driver's chase camera and
   gunsight, the gunner on his gun with sway and firing shake, a jeep's
-  riders turning and rolling with it. Your own body draws in the seat.
+  riders turning and rolling with it. Your own body draws in the seat. A new
+  seat, the driver's other view and getting out fade in from black.
 - Prediction holds a seat's view clamps and sight, replayed against retail
   captures, and pushes you off a vehicle you stand inside as UO's does.
 

@@ -320,6 +320,34 @@ the four-wheel's seat 3, the driver with a sighted weapon closes from
 `cg_fov` toward 70 (0x3007bf84) by `fWeaponPosFrac`; every other seat
 keeps `cg_fov`.
 
+### 5.1 The black at a new seat or view
+
+The cgame's own: no server command asks for it.
+
+- `CG_CalcFov` (0x3003ffc0) turns the screen black when the view gets into
+  another seat than the last one drawn (int 0x300dc9d8, compared at
+  0x300400f6), when a driver's hip or sighted view (`fWeaponPosFrac` 0 or
+  not) was not the one drawn the frame before (`cg.time` of each at
+  0x300dca10, compared at 0x300400ae..0x300400c3), and when it leaves the
+  seats (0x30040200) (VERIFIED (the instructions)). A four-wheel's seat 3
+  takes the arm of a man on foot (0x30040049) and touches none of the three
+  (VERIFIED (the instructions)). In a match timeout (0x30447fd0) the driver's
+  new view brings no black (0x300400c5, VERIFIED (the instructions)); vcod
+  has no such test.
+- The black holds until more than 50 ms of `cg.time` have passed, then fades
+  out over 700 ms (0x30040244..0x30040283, VERIFIED (the instructions)).
+- 0x3001a7c0 draws it, a black 640x480 rect last in the 2D pass (0x3001c0f1):
+  over the HUD, the chat and the scoreboard, with `cg_draw2D` 0 too; an
+  intermission returns before it (VERIFIED (the instructions)). The menus and
+  the console lie over it (INFERRED).
+- The alpha falls by the wall's milliseconds (trap 6 at 0x3001a7f8), the end
+  is tested against `cg.time` (VERIFIED (the instructions)). In play the two
+  clocks agree and it ends at 0. A `cl_avidemo` film takes less wall time
+  for a picture than the picture stands for, so there it reaches a quarter of
+  the light and jumps: 4 black pictures and 14 rising at 20 a second
+  (VERIFIED, film). vcod's (`play::seat::SeatFade`) runs on `cg.time` alone:
+  the same 4 and 14 pictures, a straight rise, no jump.
+
 ## 6. View weapon and HUD
 
 - `CG_AddViewWeapon` (0x30046570) draws no gun while `eFlags & 0x106000`,

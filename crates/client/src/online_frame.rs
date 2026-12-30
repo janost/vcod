@@ -1017,9 +1017,9 @@ mod tests {
         use super::*;
         use vcod_common::net::snapshot::Snapshot;
 
-        /// Each frame of a retail UO capture played as its recorder's demo: the newest snapshot and the
-        /// app.
-        fn play_seat_demo(name: &str, mut each: impl FnMut(&Snapshot, &mut App)) {
+        /// Each frame of a retail UO capture played as its recorder's demo: the newest snapshot, the
+        /// app and the black over the HUD.
+        fn play_seat_demo(name: &str, mut each: impl FnMut(&Snapshot, &mut App, f32)) {
             let Some(fs) = vcod_common::testing::uo_fs() else {
                 return;
             };
@@ -1038,11 +1038,13 @@ mod tests {
                 if over {
                     return;
                 }
+                let full = |q: &&hud::HudQuad| q.verts[2] == [64.0; 2] && q.rgba[..3] == [0.0; 3];
+                let black = quads.last().filter(full).map_or(0.0, |q| q.rgba[3]);
                 let Mode::Online { net, .. } = &app.mode else {
                     unreachable!()
                 };
                 if let Some(s) = net.snapshots().newest().cloned() {
-                    each(&s, &mut app);
+                    each(&s, &mut app, black);
                 }
             }
         }
@@ -1053,9 +1055,9 @@ mod tests {
         fn a_demo_shows_its_recorder_s_seat() {
             let p = &PROTOCOL_V22;
             let view = |s: &Snapshot| [0, 1].map(|i| s.ps.viewangles(p)[i]);
-            let mut sways = Vec::new();
+            let (mut seats, mut blacks, mut sways) = (Vec::new(), Vec::new(), Vec::new());
             let (mut hits, mut last) = (0, None::<Snapshot>);
-            play_seat_demo("uo-shellveh", |s, app| {
+            play_seat_demo("uo-shellveh", |s, app, black| {
                 let Mode::Online {
                     cam,
                     phase: Phase::Live(live),
@@ -1064,8 +1066,12 @@ mod tests {
                 else {
                     unreachable!()
                 };
+                blacks.push(black);
                 let seat = play::seat::of_snapshot(p, s);
                 let pos = seat.map_or(0, |(seat, ..)| seat.pos);
+                if last.as_ref().is_some_and(|l| pos != seat_of(l)) {
+                    seats.push((pos, blacks.len() - 1));
+                }
                 // The tank's flash is the gunner's own alone.
                 let flash = seat.filter(|_| pos == 2).map(|(_, num, _)| num);
                 if pos != 0 {
@@ -1092,13 +1098,22 @@ mod tests {
                 return;
             }
             assert_eq!(hits, 3);
+            let order: Vec<i32> = seats.iter().map(|s| s.0).collect();
+            assert_eq!(order, [1, 2, 1, 0]);
+            for (seat, at) in seats {
+                let next = [0, 2, 10, 20].map(|i| blacks[at + i]);
+                assert!(
+                    next[..2] == [1.0; 2] && (0.1..0.9).contains(&next[2]) && next[3] == 0.0,
+                    "into seat {seat}: {next:?}"
+                );
+            }
             let (most, rest) = (sways.iter().copied().fold(0.0, f32::max), sways[100]);
             assert!(most > 0.5 && rest < 0.01, "the gunner's sway {most} {rest}");
 
             // The jeep's driver at the wheel, once his view has left it with the sight button: the
             // capture never presses it, so the last frame's sight is put up here.
             let mut drawn = Vec::new();
-            play_seat_demo("uo-jeep", |s, app| {
+            play_seat_demo("uo-jeep", |s, app, _| {
                 let Mode::Online {
                     phase: Phase::Live(live),
                     ..

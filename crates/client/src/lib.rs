@@ -437,6 +437,7 @@ struct LivePhase {
     turret_sway: play::seat::GunnerSway,
     /// Last frame's predicted sight fraction in a UO seat (`play::seat::own_body_drawn`).
     seat_frac: f32,
+    seat_fade: play::seat::SeatFade,
 }
 
 /// `placed` is the map's props, `weapons_cs` configstring 7.
@@ -496,6 +497,7 @@ impl LivePhase {
             gunner_sway: play::seat::GunnerSway::default(),
             turret_sway: play::seat::GunnerSway::default(),
             seat_frac: 0.0,
+            seat_fade: play::seat::SeatFade::default(),
         }
     }
 

@@ -58,6 +58,7 @@ impl App {
             gunner_sway,
             turret_sway,
             seat_frac,
+            seat_fade,
         } = &mut **live;
         let viewer = Viewer::of(net, clock);
         let Viewer { p, drawn, .. } = viewer;
@@ -361,6 +362,14 @@ impl App {
             // changed time or count.
             if std::mem::take(&mut hud.vote_sound) {
                 self.audio.play_local(&self.fs, "player_talk");
+            }
+        }
+        // Over the whole 2D pass, which an intermission leaves early (uo cgame 0x3001c0f1).
+        if let Some(now) = render_time.filter(|_| viewer.pm_type != net::flags::PM_INTERMISSION) {
+            let black = seat_fade.step(seat_now.map(|s| s.0), *seat_frac != 0.0, now);
+            if black > 0.0 {
+                let screen = [0.0, 0.0, screen_w, screen_h];
+                hud_quads.push(hud::HudQuad::rect(screen, [0.0, 0.0, 0.0, black], "white"));
             }
         }
         // After the HUD, which borrows the snapshot ring.
