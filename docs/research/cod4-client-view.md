@@ -1211,9 +1211,13 @@ damage kick), each a client joined to vcod-server's `war` on mp_crash.
   view axis' forward (0x797624) times `kick` is `v_dmg_pitch`
   (0x79e738), and minus its dot with the left (0x797630) times `kick`
   `v_dmg_roll` (0x79e73c); `damageTime` (0x79e718) takes
-  `cg.snap->serverTime`. VERIFIED (0x445d75..0x445f59). vcod measures
-  the hit against the session's view (the mouse's, without the kick),
-  not last frame's drawn axis. INFERRED.
+  `cg.snap->serverTime`. VERIFIED (0x445d75..0x445f59).
+- The axis is the last frame's drawn one, kicks and shake included: the frame
+  (0x452780) takes the next snapshot at 0x452866 and works out its view after it, at
+  0x45296c. VERIFIED (the calls). It is so in a demo too, where a new snapshot itself
+  brings the hit (0x44e275). VERIFIED (the 1.7 client on a demo of a recorder at yaw 90
+  hit from four sides: from the left and the right the view rolls, from the front and
+  behind it pitches under the red flash). vcod: `Cod4Damage` keeps the last frame's `Level::drawn_view`.
 - `BG_CalculateView_DamageKick` (0x41b8b0): with a `damageTime`, factor
   `1 - frac / 2`, times `1 + frac / 2` under a sight's overlay
   (`overlayReticle`, +0x438); under 100 ms `GetLeanFraction(t / 100)`,

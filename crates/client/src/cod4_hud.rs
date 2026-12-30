@@ -53,6 +53,7 @@ use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{self, Font};
 use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE, EV_OBITUARY, Fired, client_u32};
+use glam::Vec3;
 
 /// Per window (`iw3mp.exe` 0x6bdc7c, 0x6bdc8c); fade in 0.25 s (0.75 s for window 2), fade out 0.5
 /// s (0.01 s for window 1).
@@ -409,7 +410,8 @@ impl Cod4Hud {
         self.chat.expire(now);
         self.step_radar(s, fired, now);
         self.update_hints(fired, now);
-        self.damage.update(&s.client().snapshots, now, s.level.view);
+        let drawn = s.level.drawn_view.map_or(Vec3::ZERO, |v| v.drawn_angles);
+        self.damage.update(&s.client().snapshots, now, drawn);
         self.step_cursor_hint(s, now);
         if !self.low_clip(s) {
             self.clip_flash_from = now;

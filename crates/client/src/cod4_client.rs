@@ -744,6 +744,9 @@ impl Cod4Client {
             cam.yaw.to_degrees(),
             scene.drawn_angles.z,
         );
+        if let Some(v) = &mut self.session.level.drawn_view {
+            v.drawn_angles = scene.view.drawn_angles;
+        }
         prof.next(Stage::Vm);
         self.view_weapon(cx, &scene, cam);
         // The mouse's next turn is from the view drawn.
