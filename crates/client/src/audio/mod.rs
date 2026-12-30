@@ -599,7 +599,7 @@ impl AudioSystem {
 
     /// Once a frame in every mode, `ms` after the last: opens a lost or missing device again,
     /// its streams going on as over a `snd_restart`; kira does not once it found none. Returns
-    /// a new loss, the one at the start included, for the player.
+    /// a new loss no device takes over, the one at the start included, for the player.
     pub fn watch_device(&mut self, fs: &dyn AssetSource, ms: f32) -> Option<&'static str> {
         if !self.wanted {
             return None;
@@ -618,19 +618,22 @@ impl AudioSystem {
         if !self.watch.silent(ms) {
             return None;
         }
-        let news = self.watch.lose().then_some(DEVICE_LOST);
+        let lost = self.watch.lose();
         let Some(mixer) = self.open_mixer() else {
             // `step` ends the voices: nothing plays them out.
             self.manager = None;
             self.reverb = None;
-            return news;
+            return lost.then_some(DEVICE_LOST);
         };
+        if lost {
+            crate::console::log::print("audio: output device lost");
+        }
         let menu = self.menu_loop.take().filter(|_| !self.in_game());
         self.restart_on(fs, self.bank.rate, Some(mixer));
         if let Some(alias) = menu {
             self.play_menu(fs, &alias);
         }
-        news
+        None
     }
 
     /// `snd_restart` at `rate` (research doc, section 10): streams reopen at
@@ -3868,6 +3871,10 @@ mod tests {
         a.set_ambient(&fs, Some("amb"));
         a.sound_fade(0.5, 1);
         frames(&mut a, &fs, 5.0, false);
+        assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
+        let told = frames(&mut a, &fs, 3.5, true);
+        assert!(told.is_empty(), "another device takes over: {told:?}");
+        frames(&mut a, &fs, 0.1, false);
         assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
         a.mock = Some(false);
         let told = frames(&mut a, &fs, 2.5, true);
