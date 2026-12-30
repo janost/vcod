@@ -25,6 +25,10 @@ const COD2_WINDOW: i32 = 16;
 /// A new flare's first fade step is 10 ms (0x4d8ca0 backdates it).
 const FIRST_STEP_MS: f32 = 10.0;
 
+/// A CoD1 flare quad's depth: `r_znear` (4) deep in a glOrtho of -99999..99999 (0x4d94b0,
+/// 0x4d98f3). What is nearer than twice the near plane covers it, the view weapon first.
+pub(crate) const QUAD_DEPTH: f32 = 0.5 - crate::camera::Z_NEAR / 199_998.0;
+
 /// Whose rules draw the sun.
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub enum Rules {
@@ -425,7 +429,7 @@ impl Pipelines {
             wgpu::ColorWrites::empty(),
             Some(wgpu::CompareFunction::LessEqual),
         );
-        let over = (!after_post).then_some(wgpu::CompareFunction::Always);
+        let over = |compare| (!after_post).then_some(compare);
         // state 0x10062: GL_ONE, GL_ONE_MINUS_SRC_ALPHA, no depth test
         let wash = pipeline(
             "sun wash pipeline",
@@ -433,7 +437,7 @@ impl Pipelines {
             "fs_wash",
             blend(wgpu::BlendFactor::One, wgpu::BlendFactor::OneMinusSrcAlpha),
             wgpu::ColorWrites::ALL,
-            over,
+            over(wgpu::CompareFunction::Always),
         );
         // the stock flare blocks and `flareShader`: `blendFunc gl_src_alpha gl_one`; CoD2's
         // materials say One One, and their images have no alpha
@@ -443,7 +447,7 @@ impl Pipelines {
             "fs_flare",
             blend(wgpu::BlendFactor::SrcAlpha, wgpu::BlendFactor::One),
             wgpu::ColorWrites::ALL,
-            over,
+            over(wgpu::CompareFunction::LessEqual),
         );
         Pipelines {
             probe,
@@ -603,7 +607,7 @@ impl SunFlareGpu {
             let [cx, cy] = fl.center;
             quads[2] = quad(
                 [cx - fl.half, cy - fl.half, cx + fl.half, cy + fl.half],
-                0.0,
+                QUAD_DEPTH,
                 [rgb, rgb, rgb, fl.intensity],
                 width,
                 height,

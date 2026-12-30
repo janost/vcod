@@ -1861,6 +1861,15 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
   lighten, lighten, darken), then each visible flare's quad (0x4d94b0):
   half-width `size * width / 640`, vertex rgb `identityLight * colour`,
   vertex alpha the faded visibility.
+- VERIFIED (the instructions), 0x4d94b0: the four vertices' z is
+  `r_znear`'s float (0x16c3b04 `+0x1c`, read at 0x4d95b0), under the
+  `glOrtho` with -99999 and 99999 that 0x4d9770 loads at 0x4d98f3. That is
+  a window depth of 0.49998, where the world stands 8 units from the eye.
+  The quad draws under its shader's state, which has no 0x10000, so it is
+  depth tested, and the washes are not. INFERRED, and seen in retail's
+  pictures of mp_carentan: the view weapon (depth 0..0.2, section 5) covers
+  the flare and takes the washes. 0x4d9770 is called at the end of the draw
+  loop 0x4d6710, after the weapon's surfaces.
 - VERIFIED, `pak4.pk3 scripts/sun.shader`: the three flare blocks
   (`gfx/sun/global_flare`, `lowsun_flare`, `moon_flare`) are one clamped
   stage with `blendFunc gl_src_alpha gl_one`, `rgbgen vertex`,

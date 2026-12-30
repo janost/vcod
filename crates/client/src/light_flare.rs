@@ -7,7 +7,7 @@ use glam::{Vec3, Vec4};
 
 use crate::dlight::{Dlight, MAX_DLIGHTS};
 use crate::renderer::gpu_util;
-use crate::sun_flare::{Pipelines, Vert, fade, image_group, quad};
+use crate::sun_flare::{Pipelines, QUAD_DEPTH, Vert, fade, image_group, quad};
 use crate::texture_settings::TexSamplers;
 
 /// The renderer's flare queries: the sun's at 0, then one per dlight.
@@ -350,7 +350,7 @@ impl LightFlareGpu {
             let [cx, cy] = d.center;
             quads.push(quad(
                 [cx - d.half, cy - d.half, cx + d.half, cy + d.half],
-                0.0,
+                QUAD_DEPTH,
                 d.color,
                 width,
                 height,
