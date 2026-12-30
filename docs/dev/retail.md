@@ -385,6 +385,8 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   colour of retail (A) and vcod (B). `tmp/shot_diff/<build>/<spot>/` gets
   both TGAs, `side.png` (retail left, vcod right), `diff.png` and `diff.txt`. A spot
   takes about 40 s, on CoD4 about 90 s.
+- `RETAIL=<dir>` takes retail's pictures from an earlier run, `<spot>.tga` each, and
+  starts no Wine for them. They show the game's art: never commit one.
 - `shot_diff.py`'s verdict is over 16-pixel blocks of mean luma: more than
   5% of blocks off by more than 6 steps fails. In `diff.png` red is where
   vcod is brighter, blue where it is darker.
