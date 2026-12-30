@@ -340,6 +340,14 @@ impl PlayerAnims {
                 .map(|a| a.name.to_ascii_lowercase())
                 .collect()
         });
+        // CoD2's and CoD4's parsers zero a mantle's too (cod2-player-anims.md 7).
+        let mantles: HashSet<String> = script
+            .state_blocks()
+            .filter(|b| b.name.starts_with("mantle_up_") || b.name.starts_with("mantle_over_"))
+            .flat_map(|b| &b.clauses)
+            .flat_map(|c| c.legs.iter().chain(&c.torso))
+            .map(|a| a.name.to_ascii_lowercase())
+            .collect();
         let blends = script.blend_records();
         let motions = (0..index.len() as i32)
             .map(|wire| {
@@ -359,8 +367,9 @@ impl PlayerAnims {
                     .map_or(0, |r| r.movetypes);
                 let name = node.name.to_ascii_lowercase();
                 let death = deaths.contains(&name);
-                let move_speed = if death { 0 } else { move_speed };
-                let move_speed_f = if death || m.duration == 0.0 {
+                let still = death || mantles.contains(&name);
+                let move_speed = if still { 0 } else { move_speed };
+                let move_speed_f = if still || m.duration == 0.0 {
                     0.0
                 } else {
                     m.distance / m.duration

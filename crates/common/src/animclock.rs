@@ -618,6 +618,10 @@ impl ChannelClock {
             p.settle(at.clock_ms.min(w.last_weighted()), f);
         }
         let index = wire & !TOGGLE;
+        // The clip before the change says how the move is measured (cgame 0x30003be0).
+        let climbed = anims
+            .motion(self.anim & !TOGGLE)
+            .is_some_and(|m| m.vertical);
         let touches = if wire != self.anim {
             self.set(anims, wire, legs, seen, at.clock_ms, window, shared)
         } else {
@@ -636,12 +640,12 @@ impl ChannelClock {
             self.old_pos = tr_base;
         } else if self.old_ms != now_ms && f.stored() {
             let ms = now_ms.wrapping_sub(self.old_ms);
-            self.rate = rate_cod2(&motion, self.old_pos, tr_base, ms);
+            self.rate = rate_cod2(&motion, climbed, self.old_pos, tr_base, ms);
             self.old_ms = now_ms;
             self.old_pos = tr_base;
         } else if self.old_ms != now_ms {
             // 0x2ac58..0x2ac9d: distance over seconds over `moveSpeed`.
-            let dist = if motion.vertical {
+            let dist = if climbed {
                 (self.old_pos.z - tr_base.z).abs()
             } else {
                 self.old_pos.distance(tr_base)
@@ -655,11 +659,7 @@ impl ChannelClock {
             let mut rate = dist / secs / speed;
             if rate < 0.1 {
                 // 0x2acba..0x2acf6: a ladder anim stops under 0.01.
-                rate = if rate < 0.01 && motion.vertical {
-                    0.0
-                } else {
-                    0.1
-                };
+                rate = if rate < 0.01 && climbed { 0.0 } else { 0.1 };
             } else if rate > 2.0 {
                 // 0x2acf8..0x2ad61: a fast clip may run less over.
                 let cap = if motion.vertical {
@@ -1061,10 +1061,10 @@ impl ChannelClock {
 /// CoD2 1.3's rate (`cod2_lnxded` 0x80da52f..0x80da6ec, cod2-player-anims.md 7) from `old` to `new`
 /// over `ms`: the distance (0x80a40ea) and each quotient stored, the clamps against the float
 /// `moveSpeed` and `3 - (moveSpeed - 20) / 130`.
-fn rate_cod2(motion: &AnimMotion, old: Vec3, new: Vec3, ms: i32) -> f32 {
+fn rate_cod2(motion: &AnimMotion, climbed: bool, old: Vec3, new: Vec3, ms: i32) -> f32 {
     use crate::x87::F80;
     let x = F80::from_f32;
-    let dist = if motion.vertical {
+    let dist = if climbed {
         (old.z - new.z).abs()
     } else {
         let d = new - old;
@@ -1075,11 +1075,7 @@ fn rate_cod2(motion: &AnimMotion, old: Vec3, new: Vec3, ms: i32) -> f32 {
     let speed = motion.move_speed_f;
     let rate = (x((x(dist) / secs).to_f32()) / x(speed)).to_f32();
     if rate < 0.1 {
-        return if rate < 0.01 && motion.vertical {
-            0.0
-        } else {
-            0.1
-        };
+        return if rate < 0.01 && climbed { 0.0 } else { 0.1 };
     }
     if rate <= 2.0 {
         return rate;
@@ -1397,7 +1393,7 @@ mod tests {
             (at(1933.0, 1771.0), at(1922.0, 1772.0), 0x3f9b_2793),
         ];
         for (old, new, rate) in steps {
-            assert_eq!(rate_cod2(&motion, old, new, 50).to_bits(), rate);
+            assert_eq!(rate_cod2(&motion, false, old, new, 50).to_bits(), rate);
         }
     }
 
@@ -1634,6 +1630,24 @@ mod tests {
             },
         );
         assert_eq!(c.rate(), 200.0 / speed);
+
+        // The first step on a ladder clip is measured along the ground, the next upward.
+        let climb = anims.wire_of("pb_climbup").unwrap();
+        for f in [Flavour::V1_1, Flavour::Cod2] {
+            let mut c = ChannelClock {
+                flavour: f,
+                ..ChannelClock::default()
+            };
+            for (t, wire, x, moves) in [
+                (20_000, run, 0.0, true),
+                (20_050, climb, 5.0, true),
+                (20_100, climb, 10.0, false),
+            ] {
+                let at = Times::end_frame(t);
+                c.update_in(&anims, true, wire, &seen(x, 0), at, &mut 0, None);
+                assert_eq!(c.rate() >= 1.0, moves, "{f:?} at {t}: {}", c.rate());
+            }
+        }
     }
 
     #[test]
