@@ -202,11 +202,14 @@ impl Follower {
         let (from, to) = (g.nodes[a as usize], g.nodes[b as usize]);
         // A mantle down over a rail: no walk climbs it, the graph's probe proved it from rest at
         // its foot. So rest and go.
-        let drops = body.on_ground && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT;
-        if drops && g.has(a, b, |k| k.mantle) {
-            return self.held != Some((a, b));
+        if self.mantle_rests
+            && g.has(a, b, |k| k.mantle)
+            && to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
+        {
+            return body.on_ground && self.held != Some((a, b));
         }
-        drops
+        to.z < from.z - vcod_common::pmove::JUMP_HEIGHT
+            && body.on_ground
             && !g.has(a, b, |k| k.jump)
             && !self.runs_off(world, (a, b), from, to)
             && !matches!(
