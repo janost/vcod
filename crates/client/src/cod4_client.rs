@@ -1180,7 +1180,7 @@ impl Cod4Client {
         cx.r.set_cod4_dof(dof);
     }
 
-    /// What `--exec-in-game` and the load profile's end wait for.
+    /// A view is drawn and no map loads.
     pub(crate) fn in_game(&self) -> bool {
         self.view.is_some() && self.map_load.is_none()
     }

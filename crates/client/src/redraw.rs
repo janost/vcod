@@ -212,7 +212,7 @@ impl App {
                 console::log::print(&line);
             }
         }
-        let in_game = self.digest_time().is_some() || self.session.cod4_in_game();
+        let in_game = self.digest_time().is_some();
         if in_game && let Some(r) = &mut self.renderer {
             r.finish_load();
         }
@@ -248,7 +248,7 @@ impl App {
         frame_prof::end_frame();
         if (!self.exec_in_game.is_empty()
             || !self.exec_after.is_empty() && self.exec_after_last.is_none())
-            && (self.digest_time().is_some() || self.session.cod4_in_game())
+            && self.digest_time().is_some()
         {
             for line in std::mem::take(&mut self.exec_in_game) {
                 let effects = self.shell.execute(&line);

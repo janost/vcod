@@ -384,17 +384,13 @@ impl Session {
         }
     }
 
-    /// A CoD4 session's view drawn (`Cod4Client::in_game`).
-    pub(crate) fn cod4_in_game(&self) -> bool {
-        matches!(self, Session::Cod4(c) if c.in_game())
-    }
-
-    /// The drawn CoD2 frame's `serverTime`; None with no frame.
+    /// The drawn CoD2 or CoD4 frame's `serverTime`; `None` with no frame.
     pub(crate) fn frame_time(&self) -> Option<i32> {
         match self {
             Session::Cod2(c) if c.pending_level.is_some() => None,
             Session::Cod2(c) => c.session.as_deref()?.frame().map(|f| f.time_ms),
-            Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => None,
+            Session::Cod4(c) => c.in_game().then_some(c.render_time),
+            Session::Cod1 | Session::Cod4Menu(_) => None,
         }
     }
 
@@ -479,10 +475,7 @@ impl Session {
     /// The seconds a played demo's drawn frame stands at, which a freeze holds; `None` for any
     /// other session.
     pub(crate) fn demo_time(&self) -> Option<f64> {
-        let ms = match self {
-            Session::Cod4(c) => c.render_time,
-            _ => self.frame_time()?,
-        };
+        let ms = self.frame_time()?;
         self.playing_demo().then(|| f64::from(ms) / 1000.0)
     }
 

@@ -4220,7 +4220,7 @@ impl App {
     fn client_active(&self) -> bool {
         match &self.mode {
             Mode::Online { net, .. } => net.state() == net::NetState::Active,
-            _ => self.session.cod4_in_game() || self.session.frame_time().is_some(),
+            _ => self.session.frame_time().is_some(),
         }
     }
 
