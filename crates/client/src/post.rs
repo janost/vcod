@@ -247,6 +247,7 @@ fn create_bind_group(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::headless::{read_texture, test_device};
 
     #[test]
     fn only_hdr_or_a_strength_runs_the_pass() {
@@ -263,10 +264,6 @@ mod tests {
         ] {
             assert!(s.active(false));
         }
-    }
-
-    fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device()
     }
 
     fn mp_crash_film() -> vcod_cod4::look::FilmConsts {
@@ -357,37 +354,17 @@ mod tests {
             );
             pass.draw(&mut rp);
         }
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        enc.copy_texture_to_buffer(
-            out.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: None,
-                },
-            },
-            one,
-        );
         queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let px = buf.slice(..).get_mapped_range().unwrap();
-        [px[0], px[1], px[2], px[3]]
+        read_texture((device, queue), &out, 0, 0)
+            .try_into()
+            .unwrap()
     }
 
     /// mp_crash's film at identityLight 0.5 (full screen). Vulkan or Metal
     /// only; under lavapipe set `GALLIVM_PERF=nopt`.
     #[test]
     fn film_runs_as_retail_postfx_color() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let c = mp_crash_film();
@@ -415,8 +392,7 @@ mod tests {
     /// clamped; 1.42 is mp_bog's intensity.
     #[test]
     fn glow_adds_after_the_film() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let c = mp_crash_film();

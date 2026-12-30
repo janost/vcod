@@ -90,7 +90,8 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   text and visibility expressions over the dvars, the profile's stats and
   the string tables. Every expression of the 288 menus the HUD's zones
   and mp_crash carry evaluates (12.2). Mouse, arrows and Tab move focus;
-  click or Enter picks; Esc runs `onEsc`.
+  click or Enter picks; Esc runs `onEsc`. The world behind a menu is
+  blurred by the menu's `blurWorld` (12.8).
 - With no menu up, Esc opens `g_scriptMainMenu`: the team menu, then the
   in-game `class` menu (Choose Class, Change Team, Controls, Options, Call
   Vote, Mute Players, Leave Game).

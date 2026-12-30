@@ -1,12 +1,12 @@
 //! CoD4's depth of field (up the sight) and effect feather on the live path.
 
+use super::frame_rig::diff;
 use super::*;
-use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-use crate::play::cod4::{Cod4Session, Connect};
+use crate::harness::{clk_now, since};
+use crate::play::input::Action;
+use crate::play::rig::{Rig, WAR};
 use glam::Vec3;
 use std::time::{Duration, Instant};
-
-const SIZE: (u32, u32) = (640, 384);
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -30,28 +30,7 @@ struct Seen {
 
 #[test]
 fn cod4_live_sight_blurs_and_smoke_feathers() {
-    use vcod_server::cod4::{Cod4Config, Cod4Server};
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let root = install.root().to_path_buf();
-    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-        return;
-    };
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: "mp_crash".into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 4,
-        },
-        7,
-    );
-    sv.set_cvar("scr_game_playerwaittime", "1");
-    sv.set_cvar("scr_game_matchstarttime", "1");
-    sv.load(Some(&install)).unwrap();
-    let client = run_held(&mut sv, move |addr| play(&root, addr), |_, _, _| true);
-    let Some(seen) = client else {
+    let Some(seen) = WAR.play(play, |_, _, _| true) else {
         return;
     };
     println!("{seen:#?}");
@@ -76,177 +55,65 @@ fn cod4_live_sight_blurs_and_smoke_feathers() {
     );
 }
 
-fn shot(r: &mut Renderer, name: &str) -> Vec<u8> {
-    let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-    if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-        let rgba: Vec<u8> = bgra
-            .chunks(4)
-            .flat_map(|p| [p[2], p[1], p[0], 255])
-            .collect();
-        let path = std::path::Path::new(&dir).join(format!("{name}.tga"));
-        image::save_buffer(path, &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
-    }
-    bgra
-}
-
-fn diff(a: &[u8], b: &[u8]) -> (usize, u64) {
-    a.chunks(4).zip(b.chunks(4)).fold((0, 0), |(n, s), (p, q)| {
-        let d: u64 = (0..3).map(|i| u64::from(p[i].abs_diff(q[i]))).sum();
-        (n + usize::from(d > 8), s + d)
-    })
-}
-
-/// The client's half; `None` without an adapter.
-fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
-    use crate::audio::{AudioOpts, AudioSystem, bank};
-    use crate::play::input::Action;
-    use crate::session::ClientFrame;
-    let join = crate::play::cod4_menus::Join {
-        team: Some("allies".into()),
-        class: Some("assault_mp,0".into()),
-    };
-    let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-    let t0 = clk_now();
-    while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-        s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-        s.take_commands();
-        clk_sleep(Duration::from_millis(16));
-    }
-    assert!(s.spawn().is_some(), "never spawned");
-    let map = crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
-    let fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 4, SIZE) else {
-        s.disconnect();
-        return None;
-    };
-    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.set_material_lib(map.materials.clone());
-    r.load_world(&map.bsp, &fs).unwrap();
-    let shell = crate::console::shell::Shell::cod4();
-    let localized = vcod_common::localize::Localized::load(&fs, "english");
-    let ui = crate::frontend::Ui::without_menus(&fs);
-    let mut audio = AudioSystem::with_aliases(
-        &fs,
-        AudioOpts {
-            enabled: false,
-            volume: 0.0,
-            rate: bank::mixer_rate(22),
-        },
-        Default::default(),
-    );
-    let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
+fn play(rig: &mut Rig) -> Seen {
     let mut seen = Seen::default();
-    let start = clk_now();
-    let mut last = start;
-    let mut sighted_at = None;
+    let mut sighted_at: Option<Instant> = None;
     let mut turned_at: Option<Instant> = None;
-    while clk_since(start) < Duration::from_secs(40) {
-        // the frame first: a pass that skips on must still move the clock
-        clk_sleep(Duration::from_millis(16));
-        let now = clk_now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        let time = clk_since(start).as_secs_f64();
-        let mut cx = ClientFrame {
-            fs: &fs,
-            home: &vcod_common::testing::home_of(&fs),
-            shell: &shell,
-            localized: &localized,
-            audio: &mut audio,
-            fx: &mut fx,
-            ui: &ui,
-            r: &mut r,
-            console_open: false,
-            time,
-            dt,
-        };
-        let drawn = c.pump(&mut cx, &mut cam);
-        let vm = c.take_view();
-        let aspect = r.aspect();
-        let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
-        let frame = |r: &Renderer, pitch: f32| {
-            Frame::new(cam.pos, (view.yaw, pitch), view.fov, r.aspect(), time)
-        };
-        if !drawn || clk_since(start) < Duration::from_secs(2) {
-            continue;
+    rig.play(Duration::from_secs(40), |rig| {
+        let (drawn, vm) = rig.frame().unwrap();
+        if rig.time < 2.0 {
+            return true;
         }
-        let Some(dof) = r.cod4_dof else {
-            continue;
+        let Some(dof) = rig.r.cod4_dof else {
+            return true;
         };
-        if turned_at.is_none() {
-            // the spawn may face a wall: turn to the longest open view
-            let world = c.session.world().expect("the session's world");
-            let open = |k: i32| {
-                let yaw = (k as f32 * 22.5).to_radians();
-                let (fwd, _, _) = crate::camera::basis(yaw, 0.0);
-                let tr =
-                    world
-                        .clip
-                        .trace(cam.pos, cam.pos + fwd * 2000.0, Vec3::ZERO, Vec3::ZERO, 1);
-                (tr.fraction, yaw)
-            };
-            cam.yaw = (0..16)
-                .map(open)
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .unwrap()
-                .1;
+        let Some(turned) = turned_at else {
+            // the spawn may face a wall
+            rig.cam.yaw = rig.open_yaw(rig.cam.pos, 2000.0);
             turned_at = Some(clk_now());
-            continue;
-        }
+            return true;
+        };
         // The waits draw nothing: the pump sets the depth of field without
         // the last frame, and lavapipe takes most of a second for one.
-        if turned_at.is_some_and(|t| clk_since(t) < Duration::from_secs(1)) {
-            continue;
+        if since(turned) < Duration::from_secs(1) {
+            return true;
         }
-        if sighted_at.is_none() {
+        let Some(sighted) = sighted_at else {
             seen.hip = Some(dof);
-            c.session.input.key(Action::Ads, true);
+            rig.key(Action::Ads, true);
             sighted_at = Some(clk_now());
-        } else if sighted_at.is_some_and(|t| clk_since(t) > Duration::from_secs(3)) {
-            seen.ads = Some(dof);
-            // the frame main would draw, the gun under the depth of field,
-            // which settles the caches too
-            r.render(frame(&r, view.pitch), view.vm);
-            r.set_cod4_dof(dof);
-            // the pump's depth of field, then the same frame sharp; the
-            // gun stays out of both, as its sway moves it frame to frame
-            r.cod4_options = Cod4Options::default();
-            r.render(frame(&r, view.pitch), None);
-            let blurred = shot(&mut r, "dof_on");
-            r.set_cod4_dof(dof);
-            r.cod4_options = Cod4Options {
-                dof: false,
+            return true;
+        };
+        if since(sighted) <= Duration::from_secs(3) {
+            return true;
+        }
+        seen.ads = Some(dof);
+        // the frame main would draw, the gun under the depth of field,
+        // which settles the caches too
+        rig.r.render(drawn, vm);
+        // the pump's depth of field, then the same frame sharp; the
+        // gun stays out of both, as its sway moves it frame to frame
+        let [blurred, sharp] = [("dof_on", true), ("dof_off", false)].map(|(name, on)| {
+            rig.r.set_cod4_dof(dof);
+            rig.r.cod4_options = Cod4Options {
+                dof: on,
                 ..Default::default()
             };
-            r.render(frame(&r, view.pitch), None);
-            let sharp = shot(&mut r, "dof_off");
-            seen.dof_pixels = diff(&blurred, &sharp).0;
-            feather(&mut r, &c, &fs, cam.pos, view.yaw, time, &mut seen, frame);
-            break;
-        }
-    }
-    c.session.disconnect();
-    let errors = errors.lock().unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
-    Some(seen)
+            let view = rig.view_from(rig.cam.pos, (rig.cam.yaw, rig.cam.pitch));
+            rig.shot(view, name)
+        });
+        seen.dof_pixels = diff(&blurred, &sharp, 8).0;
+        feather(rig, &mut seen);
+        false
+    });
+    seen
 }
 
 /// A `zfeather` smoke sprite 80 units square, half in the ground 120
-/// ahead of `eye`, seen 30 degrees down: none, feathered and hard. Then
+/// ahead of the eye, seen 30 degrees down: none, feathered and hard. Then
 /// one fireball there and two.
-fn feather(
-    r: &mut Renderer,
-    c: &crate::cod4_client::Cod4Client,
-    fs: &vcod_common::pk3::Pk3Fs,
-    eye: Vec3,
-    yaw: f32,
-    time: f64,
-    seen: &mut Seen,
-    frame: impl Fn(&Renderer, f32) -> Frame,
-) {
-    let lib = &r.shader_lib;
+fn feather(rig: &mut Rig, seen: &mut Seen) {
+    let lib = &rig.r.shader_lib;
     let mut names: Vec<&str> = lib
         .names()
         .filter(|n| {
@@ -262,9 +129,9 @@ fn feather(
         .map(|n| n.to_string())
         .expect("a zfeather effect material in the session's library");
     seen.material.clone_from(&name);
-    let (fwd, right, _) = crate::camera::basis(yaw, 0.0);
-    let ahead = eye + fwd * 120.0;
-    let world = c.session.world().expect("the session's world");
+    let (fwd, right, _) = crate::camera::basis(rig.cam.yaw, 0.0);
+    let ahead = rig.cam.pos + fwd * 120.0;
+    let world = rig.cod4_mut().session.world().expect("the world");
     let down = world
         .clip
         .trace(ahead, ahead - Vec3::Z * 500.0, Vec3::ZERO, Vec3::ZERO, 1);
@@ -281,31 +148,32 @@ fn feather(
         uvs: [[0.0, 1.0], [1.0, 1.0], [1.0, 0.0], [0.0, 0.0]],
         rgba: [1.0; 4],
         shader: shader.into(),
+        depth_hack: false,
     };
     let pitch = (-30f32).to_radians();
-    let draw = |r: &mut Renderer, zfeather: bool, quads: Vec<_>, label: &str| {
-        r.cod4_options = Cod4Options {
+    let mut draw = |zfeather: bool, quads: Vec<_>, label: &str| {
+        rig.r.cod4_options = Cod4Options {
             zfeather,
             dof: false,
             glow: false,
             film: false,
             ..Default::default()
         };
-        r.set_fx_quads(fs, quads, time);
-        r.render(frame(r, pitch), None);
-        shot(r, label)
+        rig.r.set_fx_quads(&rig.fs, quads, rig.time);
+        let view = rig.view_from(rig.cam.pos, (rig.cam.yaw, pitch));
+        rig.shot(view, label)
     };
-    let none = draw(r, true, Vec::new(), "smoke_none");
-    let feathered = draw(r, true, vec![quad(&name)], "smoke_feathered");
-    let hard = draw(r, false, vec![quad(&name)], "smoke_hard");
-    let (n, hard_sum) = diff(&hard, &none);
+    let none = draw(true, Vec::new(), "smoke_none");
+    let feathered = draw(true, vec![quad(&name)], "smoke_feathered");
+    let hard = draw(false, vec![quad(&name)], "smoke_hard");
+    let (n, hard_sum) = diff(&hard, &none, 8);
     seen.sprite_pixels = n;
     seen.hard = hard_sum;
-    seen.feathered = diff(&feathered, &none).1;
+    seen.feathered = diff(&feathered, &none, 8).1;
 
     let fire = "gfx_fire_ball_atlas_sa";
-    let one = draw(r, true, vec![quad(fire)], "fire_one");
-    let two = draw(r, true, vec![quad(fire), quad(fire)], "fire_two");
+    let one = draw(true, vec![quad(fire)], "fire_one");
+    let two = draw(true, vec![quad(fire), quad(fire)], "fire_two");
     for ((b, o), t) in none.iter().zip(&one).zip(&two) {
         let [b, o, t] = [b, o, t].map(|v| f64::from(*v));
         if o - b >= 32.0 {

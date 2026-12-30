@@ -133,6 +133,8 @@ pub struct FxQuad {
     pub uvs: [[f32; 2]; 4],
     pub rgba: [f32; 4],
     pub shader: Arc<str>,
+    /// `depthHack`: it draws in the view weapon's depth range, over the world.
+    pub depth_hack: bool,
 }
 
 pub struct FxLight {
@@ -298,6 +300,7 @@ struct Particle {
     /// curve scales the vertex rgb and the alpha byte is 255 (CoDMP.exe
     /// 0x48e92c..0x48e9a8).
     use_alpha: bool,
+    depth_hack: bool,
     physics: bool,
     /// What a move traces, `[min, max]` off `pos`: a point without `useBBox`.
     bbox: [Vec3; 2],
@@ -1439,6 +1442,7 @@ fn spawn_emitter(rng: &mut Rng, out: &mut SpawnOut, em: &Emitter, cx: &SpawnCx) 
             rgb1,
             ramps,
             use_alpha: em.flags & attr::USE_ALPHA != 0,
+            depth_hack: em.flags & attr::DEPTH_HACK != 0,
             physics,
             bbox: em.bbox,
             impact_kills,
@@ -2008,6 +2012,7 @@ fn make_quad(center: Vec3, x: Vec3, y: Vec3, rgb: Vec3, alpha: f32, shader: &Arc
         uvs,
         rgba: [rgb.x, rgb.y, rgb.z, alpha],
         shader: shader.clone(),
+        depth_hack: false,
     }
 }
 
@@ -2201,6 +2206,7 @@ fn push_quads<'a>(
             if let Some(uvs) = uvs {
                 q.uvs = uvs;
             }
+            q.depth_hack = p.depth_hack;
             out.push(q);
         };
 
@@ -2222,6 +2228,7 @@ fn push_quads<'a>(
                         uvs,
                         rgba: [rgb.x, rgb.y, rgb.z, alpha],
                         shader: shader.clone(),
+                        depth_hack: p.depth_hack,
                     });
                 });
                 continue;
@@ -2291,6 +2298,7 @@ fn tracer_particle(spawn: f64, life: f32, head: Vec3, vel: Vec3, len: f32, width
         rgb1: Vec3::ONE,
         ramps: [LiveRamp::LINEAR; 5],
         use_alpha: false,
+        depth_hack: false,
         physics: false,
         bbox: [Vec3::ZERO; 2],
         impact_kills: false,
@@ -2328,6 +2336,9 @@ pub struct FxSystem {
     marks: Vec<PendingMark>,
     /// Effects other effects started, for [`Self::spawn_chained`].
     chains: Vec<Chain>,
+    /// The paths of the chained effects started so far.
+    #[cfg(test)]
+    pub(crate) chained: Vec<String>,
     /// What the current top-level spawn may still create, see
     /// [`MAX_SPAWN_BUDGET`].
     budget: usize,
@@ -2419,6 +2430,8 @@ impl FxSystem {
             waiting: Vec::new(),
             marks: Vec::new(),
             chains: Vec::new(),
+            #[cfg(test)]
+            chained: Vec::new(),
             budget: MAX_SPAWN_BUDGET,
             view: None,
             view_brass: Vec3::ZERO,
@@ -2923,6 +2936,8 @@ impl FxSystem {
             if c.due > c.parent.stop {
                 c.parent.stop = f64::INFINITY;
             }
+            #[cfg(test)]
+            self.chained.push(c.path.clone());
             if c.repose {
                 let frame = c.bolt.and_then(|id| self.bolts.get(&id).copied());
                 let Some(f) = frame else {
@@ -2959,12 +2974,6 @@ impl FxSystem {
             );
         }
         sounds
-    }
-
-    /// The chained effects waiting to start, by path, for the gates.
-    #[cfg(test)]
-    pub(crate) fn pending_chains(&self) -> Vec<&str> {
-        self.chains.iter().map(|c| c.path.as_str()).collect()
     }
 
     /// Plays the effects due by `now` that others started: delayed
@@ -5648,11 +5657,13 @@ mod tests {
         };
         let mut e = still_particle();
         e.kind = Kind::Cylinder;
+        e.flags |= attr::DEPTH_HACK;
         (e.size, e.size2, e.length) = (curve(5.0), curve(20.0), curve(100.0));
         let s = sys_with(e, SpawnAt::Point { pos: Vec3::ZERO });
         for (eye, sides) in [(0.0, 32), (5000.0, 8)] {
             let q = s.build_quads(Vec3::new(eye, 0.0, 50.0), Vec3::Y, Vec3::Z, 0.0);
             assert_eq!(q.len(), sides);
+            assert!(q.iter().all(|q| q.depth_hack));
             for (v, uv) in q.iter().flat_map(|q| q.verts.iter().zip(q.uvs)) {
                 let p = Vec3::from(*v);
                 let (z, r) = if uv[1] == 1.0 {

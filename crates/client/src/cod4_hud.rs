@@ -43,6 +43,7 @@ use vcod_cod4::hud::{self as h, Command, HudElem, Scores};
 use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_cod4::scriptmenu::ITEM_TYPE_GAME_MESSAGE_WINDOW;
+use vcod_common::material::TexFilter;
 
 use crate::cod4_fly::ServerPath;
 use crate::cod4_radar::MapAxes;
@@ -579,6 +580,16 @@ impl Cod4Hud {
     }
 }
 
+/// A colour map as the HUD's texture name, its material's filter in front (cod4-world.md 9.11).
+fn texture_name(map: &h::ColourMap) -> String {
+    let filter = match map.state {
+        s if s.filter() == TexFilter::Point => crate::hud::NEAREST,
+        s if s.no_mips() => "",
+        _ => crate::hud::MIPMAPPED,
+    };
+    format!("{filter}images/{}.iwi", map.image)
+}
+
 /// A material's colour map as the HUD's texture name; `white`, whose image is the engine's
 /// `$white`, is the HUD's own white.
 fn image_of(l: &Loaded, material: &str) -> Option<String> {
@@ -587,11 +598,10 @@ fn image_of(l: &Loaded, material: &str) -> Option<String> {
     }
     let name = material.to_ascii_lowercase();
     let img = l.images.get(&name)?;
-    let blend = match l.additive.contains(&name) {
-        true => crate::hud::ADDITIVE,
-        false => "",
-    };
-    Some(format!("{blend}images/{img}.iwi"))
+    let own = l.blends.get(&name);
+    let blend = own.and_then(|b| crate::hud::BLENDS.iter().find(|(_, of)| of == b));
+    let blend = blend.map_or("", |(prefix, _)| prefix);
+    Some(format!("{blend}{}", texture_name(img)))
 }
 
 pub(crate) fn quad(
@@ -802,11 +812,7 @@ pub(crate) mod tests {
         images: &std::collections::BTreeSet<String>,
         quads: &[HudQuad],
     ) -> Vec<String> {
-        let name = |q: &HudQuad| {
-            q.texture
-                .trim_start_matches(crate::hud::ADDITIVE)
-                .to_string()
-        };
+        let name = |q: &HudQuad| crate::hud::split_blend(&q.texture).1.to_string();
         let names = quads.iter().map(name);
         names.filter(|n| !images.contains(n)).collect()
     }

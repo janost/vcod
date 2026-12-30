@@ -232,7 +232,8 @@ pub fn walk_load_zone(home: &Home, fs_game: Option<&str>, map: &str) -> Option<L
         .materials
         .iter()
         .find(|m| m.name.eq_ignore_ascii_case("$levelbriefing"))
-        .and_then(|m| vcod_cod4::hud::colour_image(a, m));
+        .and_then(|m| vcod_cod4::hud::colour_image(a, m))
+        .map(|c| c.image);
     Some(LoadZone { walked, levelshot })
 }
 

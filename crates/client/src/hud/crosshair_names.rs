@@ -35,7 +35,7 @@ pub fn scan(
     let mask = CONTENTS_BODY | if p.is_uo() { 0x211 } else { 1 };
     let bodies = crate::play::predict::solid_bodies(p, entities, own, lerped);
     let w = MoveWorld::new(world, &bodies, own);
-    let t = w.box_trace(eye, eye + forward * RANGE, Vec3::ZERO, Vec3::ZERO, mask);
+    let t = w.cg_trace(eye, eye + forward * RANGE, Vec3::ZERO, Vec3::ZERO, mask);
     let hit = w.entity_num(&t);
     let client = match entities.get(&hit) {
         Some(e) if p.is_uo() && e.get(p, EsField::EType) == ET_VEHICLE_V22 => {
@@ -144,6 +144,8 @@ mod tests {
         };
         for p in [&PROTOCOL_V1, &PROTOCOL_V22] {
             assert_eq!(see(p, false, 0, Vec3::X), Some(1));
+            let corner = Vec3::new(385.0, 13.0, 8.0).normalize();
+            assert_eq!(see(p, false, 0, corner), Some(1), "his box's corner");
             assert_eq!(see(p, false, 0, Vec3::Y), None, "beside the view");
             assert_eq!(see(p, false, 1, Vec3::X), None, "the viewer's own body");
         }

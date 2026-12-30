@@ -757,7 +757,8 @@ fn impact_sound(w: &WeaponAv, surf: u32, flags: u32) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
+    use crate::play::rig::{Cod4Opts, Rig, WAR, War};
+    use std::time::Duration;
 
     #[test]
     fn a_mods_weapon_file_gives_the_sounds_and_the_impact() {
@@ -1300,46 +1301,28 @@ mod tests {
     #[test]
     fn cod4_live_entity_loops_stop_when_their_entity_goes() {
         use std::sync::atomic::{AtomicBool, Ordering};
-        use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
-        use vcod_server::engine::GameModule;
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let root = install.root().to_path_buf();
-        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            Cod4Config {
-                map: "mp_crash".into(),
-                gametype: "war".into(),
-                hostname: "vcod".into(),
-                max_clients: 4,
-            },
-            7,
-        );
-        sv.set_cvar("scr_game_playerwaittime", "1");
-        sv.set_cvar("scr_game_matchstarttime", "1");
-        sv.set_script_overrides(
-            vcod_common::manifest_path!("/../cod4/tests/fixtures/gsc/loop_stop").into(),
-        );
-        sv.load(Some(&install)).unwrap();
+        use vcod_server::{cod4::Cod4Game, engine::GameModule};
         let over = Arc::new(AtomicBool::new(false));
         let restart = over.clone();
         let mut asked = false;
-        let Some((frames, models)) = run_held(
-            &mut sv,
-            move |addr| hear_loops(&root, addr, &over),
+        let war = War {
+            gsc: Some("loop_stop"),
+            rig: LISTENER,
+            ..WAR
+        };
+        let heard = war.play(
+            move |rig| hear_loops(rig, &over),
             move |sv, now, next| {
                 if !asked && restart.load(Ordering::Relaxed) {
                     asked = true;
-                    sv.core.console.push_back("fast_restart".into());
+                    sv.push_console("fast_restart");
                     Cod4Game::drain_console(sv);
                     *next = now;
                 }
                 true
             },
-        ) else {
+        );
+        let Some((frames, models)) = heard else {
             return;
         };
         // The frame each group was last heard on.
@@ -1393,31 +1376,12 @@ mod tests {
     /// 0x5c28d0; cod4-sound.md 4). Needs an adapter.
     #[test]
     fn cod4_live_voice_turns_with_its_entity() {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
+        let war = War {
+            gsc: Some("sound_turn"),
+            rig: LISTENER,
+            ..WAR
         };
-        let root = install.root().to_path_buf();
-        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            Cod4Config {
-                map: "mp_crash".into(),
-                gametype: "war".into(),
-                hostname: "vcod".into(),
-                max_clients: 4,
-            },
-            7,
-        );
-        sv.set_cvar("scr_game_playerwaittime", "1");
-        sv.set_cvar("scr_game_matchstarttime", "1");
-        sv.set_script_overrides(
-            vcod_common::manifest_path!("/../cod4/tests/fixtures/gsc/sound_turn").into(),
-        );
-        sv.load(Some(&install)).unwrap();
-        let Some(frames) = run_held(&mut sv, move |addr| hear_turn(&root, addr), |_, _, _| true)
-        else {
+        let Some(frames) = war.play(hear_turn, |_, _, _| true) else {
             return;
         };
         assert!(frames.len() > 20, "{} frames", frames.len());
@@ -1435,81 +1399,33 @@ mod tests {
         assert!(turned > 90.0, "the entity turned only {turned}");
     }
 
-    /// From the loop's first frame, the entity's live yaw and a voice's offset from it each frame;
-    /// `None` without an adapter.
-    fn hear_turn(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Vec<(f32, Vec3)>> {
-        use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::play::cod4::{Cod4Session, Connect};
-        use crate::renderer::Renderer;
-        use std::time::Duration;
-        let join = crate::play::cod4_menus::Join {
-            team: Some("allies".into()),
-            class: Some("assault_mp,0".into()),
-        };
-        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-        let t0 = clk_now();
-        while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-            s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            clk_sleep(Duration::from_millis(16));
-        }
-        assert!(s.spawn().is_some(), "never spawned");
-        let map =
-            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-        for (p, w) in &map.sound_files {
-            fs.overlay(p, w.clone());
-        }
-        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (320, 192)) else {
-            s.disconnect();
-            return None;
-        };
-        r.set_material_lib(map.materials.clone());
-        r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::cod4();
-        let localized = vcod_common::localize::Localized::load(&fs, "english");
-        let ui = crate::frontend::Ui::without_menus(&fs);
-        let opts = || AudioOpts {
-            enabled: false,
-            volume: 1.0,
-            rate: bank::mixer_rate(44),
-        };
-        let mut audio = AudioSystem::with_aliases(&fs, opts(), Default::default());
-        audio.on_gamestate("mp_crash");
+    const LISTENER: Cod4Opts = Cod4Opts {
+        samples: 1,
+        size: (320, 192),
+        ..WAR.rig
+    };
+
+    /// From the loop's first frame, the entity's live yaw and a voice's offset from it each frame.
+    fn hear_turn(rig: &mut Rig) -> Vec<(f32, Vec3)> {
         // A second mixer the client's reap leaves alone, holding the probe
         // voice.
-        let ((mut sounds, _), _) = crate::cod4_fly::load_av(&root.into(), "mp_crash").unwrap();
-        let mut probe = AudioSystem::with_aliases(&fs, opts(), Default::default());
+        let install = vcod_cod4::testing::cod4_install().unwrap();
+        let ((mut sounds, _), _) = crate::cod4_fly::load_av(install.home(), "mp_crash").unwrap();
+        let opts = crate::audio::AudioOpts {
+            enabled: false,
+            volume: 1.0,
+            rate: crate::audio::bank::mixer_rate(44),
+        };
+        let mut probe = crate::audio::AudioSystem::with_aliases(&rig.fs, opts, Default::default());
         probe.on_gamestate("mp_crash");
         probe.set_cod4_aliases(sounds.take_table().unwrap());
         probe.mock_mixer();
-        let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-        let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
         let mut voice = None;
         let mut frames = Vec::new();
-        let start = clk_now();
-        let mut last = start;
         // Past the turn's end (6 s after the spawn) and a second.
-        while clk_since(start) < Duration::from_secs(8) {
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let mut cx = crate::session::ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx: &mut fx,
-                ui: &ui,
-                r: &mut r,
-                console_open: false,
-                time: clk_since(start).as_secs_f64(),
-                dt,
-            };
-            c.pump(&mut cx, &mut cam);
-            c.session.take_commands();
+        rig.play(Duration::from_secs(8), |rig| {
+            rig.frame().unwrap();
+            let c = rig.sess.cod4_mut().unwrap();
             let positions = c.entity_positions();
             let angles = c.entity_angles();
             let ent = c.session.client().snapshots.last().and_then(|sn| {
@@ -1533,16 +1449,17 @@ mod tests {
                             pos: o + Vec3::Y * 100.0,
                         },
                     );
-                    probe.play(&fs, cue).expect("the probe voice never started")
+                    probe
+                        .play(&rig.fs, cue)
+                        .expect("the probe voice never started")
                 });
                 probe.step(&positions, &angles, None);
                 let at = probe.voice_source(id).unwrap().pos();
                 frames.push((a.y, at - o));
             }
-            clk_sleep(Duration::from_millis(16));
-        }
-        c.session.disconnect();
-        Some(frames)
+            true
+        });
+        frames
     }
 
     /// `loop_stop`'s looping model in one frame, `height` its loop's.
@@ -1552,72 +1469,26 @@ mod tests {
         height: f32,
     }
 
-    /// Each frame's looping voices by alias, from the probe's loops on; `None` without an adapter.
-    /// `over` asks for the round's restart, which it then checks.
+    /// Each frame's looping voices by alias, from the probe's loops on. `over` asks for the round's
+    /// restart, which it then checks.
     fn hear_loops(
-        root: &std::path::Path,
-        addr: std::net::SocketAddr,
+        rig: &mut Rig,
         over: &std::sync::atomic::AtomicBool,
-    ) -> Option<(Vec<Vec<String>>, Vec<LoopingModel>)> {
-        use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::play::cod4::{Cod4Session, Connect};
-        use crate::renderer::Renderer;
-        use std::time::Duration;
-        let join = crate::play::cod4_menus::Join {
-            team: Some("allies".into()),
-            class: Some("assault_mp,0".into()),
-        };
-        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-        let t0 = clk_now();
-        while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-            s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            clk_sleep(Duration::from_millis(16));
-        }
-        assert!(s.spawn().is_some(), "never spawned");
-        let map =
-            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-        for (p, w) in &map.sound_files {
-            fs.overlay(p, w.clone());
-        }
-        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (320, 192)) else {
-            s.disconnect();
-            return None;
-        };
-        r.set_material_lib(map.materials.clone());
-        r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::cod4();
-        let localized = vcod_common::localize::Localized::load(&fs, "english");
-        let ui = crate::frontend::Ui::without_menus(&fs);
-        let mut audio = AudioSystem::with_aliases(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
-            },
-            Default::default(),
-        );
-        audio.on_gamestate("mp_crash");
-        audio.mock_mixer();
-        let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-        let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
+    ) -> (Vec<Vec<String>>, Vec<LoopingModel>) {
         let mut frames: Vec<Vec<String>> = Vec::new();
         let mut models = Vec::new();
-        let start = clk_now();
-        let mut last = start;
         // The round's leavings: a voice, and the restarts before it.
         let mut left = None;
-        loop {
+        let mut restarted = false;
+        rig.play(Duration::from_secs(20), |rig| {
             // Past the probe's last step (9 s after the spawn) and a second.
-            if clk_since(start) >= Duration::from_secs(12) && left.is_none() {
+            if rig.time >= 12.0 && left.is_none() {
+                let eye = rig.cam.pos;
                 let floor = {
-                    let clip = &c.session.world().unwrap().clip;
-                    let down = cam.pos - Vec3::Z * 200.0;
-                    let t = clip.trace(cam.pos, down, Vec3::ZERO, Vec3::ZERO, 1);
-                    cam.pos.lerp(down, t.fraction)
+                    let clip = &rig.cod4_mut().session.world().unwrap().clip;
+                    let down = eye - Vec3::Z * 200.0;
+                    let t = clip.trace(eye, down, Vec3::ZERO, Vec3::ZERO, 1);
+                    eye.lerp(down, t.fraction)
                 };
                 let hole = crate::marks::MarkRequest {
                     entity: None,
@@ -1630,53 +1501,34 @@ mod tests {
                     radius: 8.0,
                     life_ms: None,
                 };
-                r.set_marks(&fs, &[hole], &[], clk_since(start).as_secs_f64(), true);
-                assert!(r.mark_count() > 0, "no mark at {floor}");
-                let voice = audio.play_local(&fs, "mp_level_up").unwrap();
-                left = Some((voice, c.session.restarts));
+                rig.r.set_marks(&rig.fs, &[hole], &[], rig.time, true);
+                assert!(rig.r.mark_count() > 0, "no mark at {floor}");
+                let voice = rig.audio.play_local(&rig.fs, "mp_level_up").unwrap();
+                left = Some((voice, rig.cod4_mut().session.restarts));
                 over.store(true, std::sync::atomic::Ordering::Relaxed);
             }
-            assert!(clk_since(start) < Duration::from_secs(20), "no restart");
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let mut cx = crate::session::ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx: &mut fx,
-                ui: &ui,
-                r: &mut r,
-                console_open: false,
-                time: clk_since(start).as_secs_f64(),
-                dt,
-            };
-            c.pump(&mut cx, &mut cam);
-            c.session.take_commands();
+            rig.frame().unwrap();
             if let Some((voice, before)) = left {
-                if c.session.restarts == before {
-                    assert!(audio.voice_source(voice).is_some(), "ended by itself");
-                    clk_sleep(Duration::from_millis(16));
-                    continue;
+                let playing = rig.audio.voice_source(voice).is_some();
+                restarted = rig.cod4_mut().session.restarts != before;
+                if !restarted {
+                    assert!(playing, "ended by itself");
+                    return true;
                 }
-                assert!(audio.voice_source(voice).is_none(), "the round's voice");
-                assert_eq!(r.mark_count(), 0, "the round's marks");
-                break;
+                assert!(!playing, "the round's voice");
+                assert_eq!(rig.r.mark_count(), 0, "the round's marks");
+                return false;
             }
-            let (f, rt, u) = crate::camera::basis(cam.yaw, cam.pitch);
-            audio.set_listener(cam.pos, f, rt, u, u32::MAX);
-            let looping: Vec<String> = audio
+            let looping: Vec<String> = rig
+                .audio
                 .mix()
                 .into_iter()
                 .filter(|(row, _)| row.looping)
                 .map(|(row, _)| row.name)
                 .collect();
-            audio.pump_mixer(f64::from(dt));
-            audio.step(&c.entity_positions(), &HashMap::new(), None);
             if !frames.is_empty() || looping.iter().any(|n| n == "mp_cobra_helicopter") {
                 frames.push(looping);
+                let c = rig.cod4_mut();
                 let gs = c.session.gamestate().unwrap();
                 let ents = &c.session.client().snapshots.last().unwrap().entities;
                 let hind = |e: &&vcod_cod4::net::delta::EntityState| {
@@ -1694,9 +1546,9 @@ mod tests {
                     height,
                 });
             }
-            clk_sleep(Duration::from_millis(16));
-        }
-        c.session.disconnect();
-        Some((frames, models))
+            true
+        });
+        assert!(restarted, "no restart");
+        (frames, models)
     }
 }

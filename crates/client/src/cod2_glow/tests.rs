@@ -1,6 +1,7 @@
 //! The glow and blur plans, and their passes against retail's HLSL.
 
 use super::*;
+use crate::renderer::headless::{read_texture, test_device};
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
@@ -415,35 +416,9 @@ fn gpu_post(
         glow,
         blur,
     );
-    let row = (W as u32 * 4).div_ceil(256) * 256;
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: u64::from(row * H as u32),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    enc.copy_texture_to_buffer(
-        target.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(row),
-                rows_per_image: None,
-            },
-        },
-        size,
-    );
     queue.submit([enc.finish()]);
-    readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let got = readback.slice(..).get_mapped_range().unwrap().to_vec();
-    (0..W * H)
-        .map(|i| {
-            let at = (i / W) * row as usize + (i % W) * 4;
-            [got[at], got[at + 1], got[at + 2], got[at + 3]]
-        })
-        .collect()
+    let px = read_texture((device, queue), &target, 0, 0);
+    px.as_chunks::<4>().0.to_vec()
 }
 
 /// The largest colour error in byte steps, where, and a histogram of the errors by whole steps (the
@@ -472,8 +447,7 @@ fn compare(got: &[[u8; 4]], want: &Img) -> (f32, String, [usize; 8]) {
 /// The CPU side stores every target in bytes as the GPU does.
 #[test]
 fn glow_chain_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let scene = test_scene();
@@ -506,8 +480,7 @@ fn glow_chain_matches_the_hlsl() {
 /// drawn back with the bloom apply at 1.
 #[test]
 fn cod4_glow_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let scene = test_scene();
@@ -582,8 +555,7 @@ fn blur_plan_scales_and_ramps() {
 /// The blur reads the scene from before the glow and fades over it.
 #[test]
 fn blur_matches_the_hlsl() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     let scene = test_scene();
@@ -617,8 +589,4 @@ fn blur_matches_the_hlsl() {
         hist[3..].iter().sum::<usize>() * 100 < W * H * 3,
         "{hist:?}"
     );
-}
-
-fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device()
 }

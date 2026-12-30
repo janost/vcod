@@ -157,6 +157,9 @@ bits). VERIFIED.
 | `impactFx` | 0x800 | `affectedByWind` | 0x800000 |
 | `blocksSight` | 0x1000 | `disableFarPlaneCulling` | 0x2000000 |
 
+`depthHack` draws an element in the view weapon's depth range (Mac
+0xa0524; efx-grammar.md R13).
+
 `_fxSpawnFlags` (0x36a760, 13 rows). VERIFIED.
 
 | flag | bit | flag | bit |

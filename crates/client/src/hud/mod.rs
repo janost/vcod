@@ -30,6 +30,7 @@ use vcod_common::fguard;
 use crate::fx::registry::EV_OBITUARY;
 use crate::play::input::{EF_CROUCH, EF_PRONE};
 use vcod_common::localize::Localized;
+use vcod_common::material::{Blend2d, BlendFactor};
 use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{
@@ -129,6 +130,34 @@ pub fn angle_normalize_180(a: f32) -> f32 {
 /// A texture name's prefix that draws its quad blended `SrcAlpha One`
 /// (CoD4's font glow materials, `fonts/*_glow`), the image the rest names.
 pub const ADDITIVE: &str = "$add:";
+
+/// The blend prefixes, with what CoD4's 2d materials draw by (cod4-hud.md 27).
+pub const BLENDS: [(&str, Blend2d); 5] = [
+    (
+        ADDITIVE,
+        Blend2d::of(BlendFactor::SrcAlpha, BlendFactor::One),
+    ),
+    ("$opaque:", Blend2d::OPAQUE),
+    ("$cutout:", Blend2d::CUTOUT),
+    (
+        "$screen:",
+        Blend2d::of(BlendFactor::OneMinusDstColor, BlendFactor::One),
+    ),
+    ("$sum:", Blend2d::of(BlendFactor::One, BlendFactor::One)),
+];
+
+/// `texture`'s blend and the image it names.
+pub fn split_blend(texture: &str) -> (Blend2d, &str) {
+    let found = BLENDS
+        .iter()
+        .find_map(|(p, b)| Some((*b, texture.strip_prefix(p)?)));
+    found.unwrap_or((Blend2d::ALPHA, texture))
+}
+
+/// The prefix, behind a blend's, of an image a CoD4 material reads with its mipmaps, the
+/// nearest one, and of one it reads by the nearest texel.
+pub const MIPMAPPED: &str = "$mip:";
+pub const NEAREST: &str = "$nearest:";
 
 /// Retail's default shader (`<default>`, CoDMP.exe 0x4fd780) as a HUD
 /// texture: the `*default` image drawn opaque and uncoloured.

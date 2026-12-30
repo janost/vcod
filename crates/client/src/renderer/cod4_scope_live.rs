@@ -2,12 +2,10 @@
 //! overlay's clear centre matches the same view drawn bare.
 
 use super::*;
-use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-use crate::play::cod4::{Cod4Session, Connect};
-use glam::Vec3;
+use crate::harness::{clk_now, since};
+use crate::play::input::Action;
+use crate::play::rig::{Cod4Opts, Rig, WAR, War};
 use std::time::{Duration, Instant};
-
-const SIZE: (u32, u32) = (640, 384);
 
 #[derive(Debug, Default)]
 struct Seen {
@@ -31,28 +29,14 @@ struct Seen {
 
 #[test]
 fn cod4_live_sniper_scope_shows_the_world_through_its_centre() {
-    use vcod_server::cod4::{Cod4Config, Cod4Server};
-    let Some(install) = vcod_cod4::testing::cod4_install() else {
-        return;
-    };
-    let root = install.root().to_path_buf();
-    let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-        return;
-    };
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: "mp_crash".into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 4,
+    let war = War {
+        rig: Cod4Opts {
+            class: "sniper_mp,0",
+            ..WAR.rig
         },
-        7,
-    );
-    sv.set_cvar("scr_game_playerwaittime", "1");
-    sv.set_cvar("scr_game_matchstarttime", "1");
-    sv.load(Some(&install)).unwrap();
-    let client = run_held(&mut sv, move |addr| play(&root, addr), |_, _, _| true);
-    let Some(seen) = client else {
+        ..WAR
+    };
+    let Some(seen) = war.play(play, |_, _, _| true) else {
         return;
     };
     println!("{seen:#?}");
@@ -73,19 +57,6 @@ fn cod4_live_sniper_scope_shows_the_world_through_its_centre() {
     );
 }
 
-fn shot(r: &mut Renderer, name: &str) -> Vec<u8> {
-    let (w, h, bgra) = r.read_offscreen().expect("offscreen target");
-    if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-        let rgba: Vec<u8> = bgra
-            .chunks(4)
-            .flat_map(|p| [p[2], p[1], p[0], 255])
-            .collect();
-        let path = std::path::Path::new(&dir).join(format!("{name}.tga"));
-        image::save_buffer(path, &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
-    }
-    bgra
-}
-
 fn luma(p: &[u8]) -> f32 {
     (u32::from(p[0]) + u32::from(p[1]) + u32::from(p[2])) as f32 / 3.0
 }
@@ -94,7 +65,7 @@ fn luma(p: &[u8]) -> f32 {
 /// `bare`: pixels within 24 summed levels, the box's size, and each
 /// box's mean brightness.
 fn centre(live: &[u8], bare: &[u8]) -> (usize, usize, [f32; 2]) {
-    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+    let (w, h) = (WAR.rig.size.0 as usize, WAR.rig.size.1 as usize);
     let half = h / 12;
     let (mut same, mut n, mut sum) = (0, 0, [0.0; 2]);
     for y in h / 2 - half..h / 2 + half {
@@ -114,7 +85,7 @@ fn centre(live: &[u8], bare: &[u8]) -> (usize, usize, [f32; 2]) {
 /// Pixels in the frame's four corner boxes the live frame draws near
 /// black where the bare one does not.
 fn corner_dark(live: &[u8], bare: &[u8]) -> usize {
-    let (w, h) = (SIZE.0 as usize, SIZE.1 as usize);
+    let (w, h) = (WAR.rig.size.0 as usize, WAR.rig.size.1 as usize);
     let s = h / 6;
     let mut n = 0;
     for (x0, y0) in [(0, 0), (w - s, 0), (0, h - s), (w - s, h - s)] {
@@ -128,159 +99,60 @@ fn corner_dark(live: &[u8], bare: &[u8]) -> usize {
     n
 }
 
-/// The client's half; `None` without an adapter.
-fn play(root: &std::path::Path, addr: std::net::SocketAddr) -> Option<Seen> {
-    use crate::audio::{AudioOpts, AudioSystem, bank};
-    use crate::play::input::Action;
-    use crate::session::ClientFrame;
-    let join = crate::play::cod4_menus::Join {
-        team: Some("allies".into()),
-        class: Some("sniper_mp,0".into()),
-    };
-    let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-    let t0 = clk_now();
-    while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-        s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-        s.take_commands();
-        clk_sleep(Duration::from_millis(16));
-    }
-    assert!(s.spawn().is_some(), "never spawned");
-    let map = crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
-    let fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 4, SIZE) else {
-        s.disconnect();
-        return None;
-    };
-    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.set_material_lib(map.materials.clone());
-    r.load_world(&map.bsp, &fs).unwrap();
-    let shell = crate::console::shell::Shell::cod4();
-    let localized = vcod_common::localize::Localized::load(&fs, "english");
-    let ui = crate::frontend::Ui::without_menus(&fs);
-    let mut audio = AudioSystem::with_aliases(
-        &fs,
-        AudioOpts {
-            enabled: false,
-            volume: 0.0,
-            rate: bank::mixer_rate(22),
-        },
-        Default::default(),
-    );
-    let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
+fn play(rig: &mut Rig) -> Seen {
     let mut seen = Seen::default();
-    let start = clk_now();
-    let mut last = start;
     let mut sighted_at: Option<Instant> = None;
     let mut turned_at: Option<Instant> = None;
-    while clk_since(start) < Duration::from_secs(40) {
-        // the frame first: a pass that skips on must still move the clock
-        clk_sleep(Duration::from_millis(16));
-        let now = clk_now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        let time = clk_since(start).as_secs_f64();
-        let mut cx = ClientFrame {
-            fs: &fs,
-            home: &vcod_common::testing::home_of(&fs),
-            shell: &shell,
-            localized: &localized,
-            audio: &mut audio,
-            fx: &mut fx,
-            ui: &ui,
-            r: &mut r,
-            console_open: false,
-            time,
-            dt,
-        };
-        let drawn = c.pump(&mut cx, &mut cam);
-        let vm = c.take_view();
-        let aspect = r.aspect();
-        let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
-        let frame =
-            |r: &Renderer| Frame::new(cam.pos, (view.yaw, view.pitch), view.fov, r.aspect(), time);
-        if !drawn || clk_since(start) < Duration::from_secs(2) {
-            continue;
+    rig.play(Duration::from_secs(40), |rig| {
+        let (drawn, vm) = rig.frame().unwrap();
+        if rig.time < 2.0 {
+            return true;
         }
         if turned_at.is_none() {
-            // the spawn may face a wall: turn to the longest open view
-            let world = c.session.world().expect("the session's world");
-            let open = |k: i32| {
-                let yaw = (k as f32 * 22.5).to_radians();
-                let (fwd, _, _) = crate::camera::basis(yaw, 0.0);
-                let tr =
-                    world
-                        .clip
-                        .trace(cam.pos, cam.pos + fwd * 2000.0, Vec3::ZERO, Vec3::ZERO, 1);
-                (tr.fraction, yaw)
-            };
-            cam.yaw = (0..16)
-                .map(open)
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .unwrap()
-                .1;
+            // the spawn may face a wall
+            rig.cam.yaw = rig.open_yaw(rig.cam.pos, 2000.0);
             turned_at = Some(clk_now());
-            continue;
+            return true;
         }
-        let mut hud = c.hud_quads(r.screen_size(), &shell);
-        let angles = (view.yaw, view.pitch, view.roll);
-        c.world_hud(
-            &mut hud,
-            frame(&r).view_proj,
-            angles,
-            r.screen_size(),
-            &shell,
-        );
-        let quads = hud.len();
-        let last = |part: &str| hud.iter().rposition(|q| q.texture.contains(part));
-        let (scope, rounds) = (last("scope"), last("ammo_counter"));
-        r.set_hud_quads(&fs, hud, 0.0);
-        let gun = view.vm.is_some();
         // The waits draw nothing: no later frame reads one, and lavapipe
         // takes most of a second for each.
         let wait = |from: Option<Instant>, secs| {
-            from.is_some_and(|t| clk_since(t) < Duration::from_secs(secs))
+            from.is_some_and(|t| since(t) < Duration::from_secs(secs))
         };
         if wait(turned_at, 1) || wait(sighted_at, 3) {
-            continue;
+            return true;
         }
         // the frame main draws: the pump's gun, depth of field and HUD
-        r.render(frame(&r), view.vm);
-        let pos_frac = c.view_ps().map_or(0.0, |p| p.pos_frac);
-        match sighted_at {
-            None => {
-                seen.hip_gun = gun;
-                shot(&mut r, "scope_hip");
-                c.session.input.key(Action::Ads, true);
-                sighted_at = Some(clk_now());
-            }
-            Some(_) => {
-                seen.scoped_gun = gun;
-                seen.pos_frac = pos_frac;
-                seen.fov = view.fov;
-                seen.hud_quads = quads;
-                assert!(
-                    scope.is_some() && scope < rounds,
-                    "the scope's black under the HUD: {scope:?}, {rounds:?}"
-                );
-                let live = shot(&mut r, "scope_live");
-                // the same view bare: no gun, no HUD, no depth of field
-                r.set_hud_quads(&fs, Vec::new(), 0.0);
-                r.cod4_options = Cod4Options {
-                    dof: false,
-                    ..Default::default()
-                };
-                r.render(frame(&r), None);
-                let bare = shot(&mut r, "scope_bare");
-                (seen.centre_same, seen.centre, seen.centre_luma) = centre(&live, &bare);
-                seen.corner_dark = corner_dark(&live, &bare);
-                break;
-            }
+        let (gun, fov) = (vm.is_some(), drawn.fov_x);
+        rig.r.render(drawn, vm);
+        if sighted_at.is_none() {
+            seen.hip_gun = gun;
+            rig.r.shot("scope_hip");
+            rig.key(Action::Ads, true);
+            sighted_at = Some(clk_now());
+            return true;
         }
-    }
-    c.session.disconnect();
-    let errors = errors.lock().unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
-    Some(seen)
+        seen.scoped_gun = gun;
+        seen.pos_frac = rig.cod4_mut().view_ps().map_or(0.0, |p| p.pos_frac);
+        seen.fov = fov;
+        seen.hud_quads = rig.hud.len();
+        let last = |part: &str| rig.hud.iter().rposition(|image| image.contains(part));
+        let (scope, rounds) = (last("scope"), last("ammo_counter"));
+        assert!(
+            scope.is_some() && scope < rounds,
+            "the scope's black under the HUD: {scope:?}, {rounds:?}"
+        );
+        let live = rig.r.shot("scope_live");
+        // the same view bare: no gun, no HUD, no depth of field
+        rig.r.cod4_options = Cod4Options {
+            dof: false,
+            ..Default::default()
+        };
+        let view = rig.view_from(rig.cam.pos, (rig.cam.yaw, rig.cam.pitch));
+        let bare = rig.shot(view, "scope_bare");
+        (seen.centre_same, seen.centre, seen.centre_luma) = centre(&live, &bare);
+        seen.corner_dark = corner_dark(&live, &bare);
+        false
+    });
+    seen
 }

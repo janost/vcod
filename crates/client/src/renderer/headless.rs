@@ -121,43 +121,157 @@ impl Renderer {
         (r, errors)
     }
 
+    /// Submits the uploads made so far, which wgpu keeps in memory until a submit: a frame that is
+    /// not drawn makes none.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn flush_uploads(&self) {
+        self.queue.submit([]);
+    }
+
     /// The offscreen target's last frame: `(width, height, BGRA bytes)`.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn read_offscreen(&self) -> Option<(u32, u32, Vec<u8>)> {
         let Target::Offscreen(t) = &self.target else {
             return None;
         };
-        let (w, h) = (t.width(), t.height());
-        let buf = self.device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("offscreen readback"),
-            size: u64::from(w * h * 4),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = self.device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            t.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(w * 4),
-                    rows_per_image: Some(h),
-                },
-            },
-            t.size(),
-        );
-        self.queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        self.device.poll(wgpu::PollType::wait_indefinitely()).ok()?;
-        let mut bytes = buf.slice(..).get_mapped_range().ok()?.to_vec();
+        let mut bytes = read_texture((&self.device, &self.queue), t, 0, 0);
         // RGBA to BGRA; alpha as an opaque swapchain shows it, whatever the
         // 2D's blends wrote there when no gamma pass set it to 1
         for px in bytes.as_chunks_mut::<4>().0 {
             *px = [px[2], px[1], px[0], 255];
         }
-        Some((w, h, bytes))
+        Some((t.width(), t.height(), bytes))
     }
+}
+
+/// A device and its queue.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) type Gpu<'a> = (&'a wgpu::Device, &'a wgpu::Queue);
+
+/// `size` bytes that `copy` copies into a buffer.
+#[cfg(any(test, feature = "testing"))]
+fn read(
+    (device, queue): Gpu,
+    size: u64,
+    copy: impl FnOnce(&mut wgpu::CommandEncoder, &wgpu::Buffer),
+) -> Vec<u8> {
+    let buf = device.create_buffer(&wgpu::BufferDescriptor {
+        label: Some("readback"),
+        size,
+        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
+        mapped_at_creation: false,
+    });
+    let mut enc = device.create_command_encoder(&Default::default());
+    copy(&mut enc, &buf);
+    queue.submit([enc.finish()]);
+    buf.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
+    device
+        .poll(wgpu::PollType::wait_indefinitely())
+        .expect("the copy lands");
+    buf.get_mapped_range(..).unwrap().to_vec()
+}
+
+/// `n` `T`s of `from`, from the one at `first` on.
+#[cfg(test)]
+pub(crate) fn read_buffer<T: bytemuck::Pod>(
+    gpu: Gpu,
+    from: &wgpu::Buffer,
+    first: u64,
+    n: usize,
+) -> Vec<T> {
+    let (stride, bytes) = (size_of::<T>() as u64, n * size_of::<T>());
+    let size = (bytes as u64).next_multiple_of(wgpu::COPY_BUFFER_ALIGNMENT);
+    let got = read(gpu, size, |enc, to| {
+        enc.copy_buffer_to_buffer(from, first * stride, to, 0, size);
+    });
+    bytemuck::pod_collect_to_vec(&got[..bytes])
+}
+
+/// `texture`'s `layer` at `mip`, tight rows of its texels or of whole BC blocks; of a depth
+/// format its depth.
+#[cfg(any(test, feature = "testing"))]
+pub(crate) fn read_texture(gpu: Gpu, texture: &wgpu::Texture, layer: u32, mip: u32) -> Vec<u8> {
+    let format = texture.format();
+    let aspect = match format.has_depth_aspect() {
+        true => wgpu::TextureAspect::DepthOnly,
+        false => wgpu::TextureAspect::All,
+    };
+    let (bw, bh) = format.block_dimensions();
+    let block = format
+        .block_copy_size(Some(aspect))
+        .expect("a copy reads it");
+    let size = wgpu::Extent3d {
+        width: (texture.width() >> mip).max(1).next_multiple_of(bw),
+        height: (texture.height() >> mip).max(1).next_multiple_of(bh),
+        depth_or_array_layers: 1,
+    };
+    let (line, rows) = (size.width / bw * block, size.height / bh);
+    let row = line.next_multiple_of(wgpu::COPY_BYTES_PER_ROW_ALIGNMENT);
+    let got = read(gpu, u64::from(row * rows), |enc, buffer| {
+        let from = wgpu::TexelCopyTextureInfo {
+            texture,
+            mip_level: mip,
+            origin: wgpu::Origin3d {
+                x: 0,
+                y: 0,
+                z: layer,
+            },
+            aspect,
+        };
+        let layout = wgpu::TexelCopyBufferLayout {
+            offset: 0,
+            bytes_per_row: Some(row),
+            rows_per_image: Some(rows),
+        };
+        enc.copy_texture_to_buffer(from, wgpu::TexelCopyBufferInfo { buffer, layout }, size);
+    });
+    let lines = got.chunks(row as usize);
+    lines.flat_map(|l| &l[..line as usize]).copied().collect()
+}
+
+/// What `draw` draws over black into a target of `format` and `samples` with a depth buffer,
+/// resolved, as [`read_texture`] reads it.
+#[cfg(test)]
+pub(crate) fn shoot(
+    (device, queue): Gpu,
+    (format, samples): (wgpu::TextureFormat, u32),
+    (w, h): (u32, u32),
+    draw: impl FnOnce(&mut wgpu::RenderPass<'_>),
+) -> Vec<u8> {
+    let usage = wgpu::TextureUsages::RENDER_ATTACHMENT | wgpu::TextureUsages::COPY_SRC;
+    let resolved = gpu_util::plain_texture(device, None, (w, h), format, usage);
+    let depth = create_depth_view(device, w, h, samples);
+    let out = resolved.create_view(&Default::default());
+    let msaa = (samples > 1).then(|| create_msaa_view(device, format, w, h, samples));
+    let mut enc = device.create_command_encoder(&Default::default());
+    {
+        let mut pass = enc.begin_render_pass(&wgpu::RenderPassDescriptor {
+            label: None,
+            color_attachments: &[Some(wgpu::RenderPassColorAttachment {
+                view: msaa.as_ref().unwrap_or(&out),
+                depth_slice: None,
+                resolve_target: msaa.is_some().then_some(&out),
+                ops: wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(wgpu::Color::BLACK),
+                    store: wgpu::StoreOp::Store,
+                },
+            })],
+            depth_stencil_attachment: Some(wgpu::RenderPassDepthStencilAttachment {
+                view: &depth,
+                depth_ops: Some(wgpu::Operations {
+                    load: wgpu::LoadOp::Clear(1.0),
+                    store: wgpu::StoreOp::Store,
+                }),
+                stencil_ops: None,
+            }),
+            timestamp_writes: None,
+            occlusion_query_set: None,
+            multiview_mask: None,
+        });
+        draw(&mut pass);
+    }
+    queue.submit([enc.finish()]);
+    read_texture((device, queue), &resolved, 0, 0)
 }
 
 #[cfg(test)]
@@ -339,6 +453,7 @@ mod tests {
             uvs: [[0.0, 0.0], [1.0, 0.0], [1.0, 1.0], [0.0, 1.0]],
             rgba: [1.0; 4],
             shader: IMAGE.into(),
+            depth_hack: false,
         }
     }
 
@@ -401,7 +516,7 @@ mod tests {
         assert!(errors.lock().unwrap().is_empty());
     }
 
-    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds.
+    /// `rgbGen const` and `blendFunc`, off a script a `.dds` name finds, and a name's own blend.
     #[test]
     fn a_2d_quad_draws_its_scripts_stages() {
         let mut fs = fs_with(0xff);
@@ -420,6 +535,57 @@ mod tests {
         let cyan = quad("white", [0.0, 1.0, 1.0, 1.0]);
         r.set_hud_quads(&fs, vec![cyan, quad("gfx/red.dds", [1.0; 4])], 0.0);
         assert_eq!(middle(&mut r), [0xff, 0, 0xff], "red added, green filtered");
+        let grey = |a| [0.4, 0.4, 0.4, a];
+        for (texture, alpha, want) in [
+            ("white", 0.25, [0x66, 0x40, 0x40]),
+            ("$opaque:white", 0.25, [0x66; 3]),
+            ("$cutout:white", 0.25, [0x66, 0x33, 0x33]),
+            ("$cutout:white", 0.75, [0x66; 3]),
+            ("$screen:white", 0.25, [0xa3, 0x85, 0x85]),
+            ("$sum:white", 0.25, [0xcc, 0x99, 0x99]),
+        ] {
+            let under = quad("$opaque:white", [0.2, 0.2, 0.4, 1.0]);
+            r.set_hud_quads(&fs, vec![under, quad(texture, grey(alpha))], 0.0);
+            let got = middle(&mut r);
+            let off = |(a, b): (&u8, &u8)| a.abs_diff(*b) > 1;
+            assert!(
+                !got.iter().zip(&want).any(off),
+                "{texture} {alpha}: {got:x?}"
+            );
+        }
+        assert!(errors.lock().unwrap().is_empty());
+    }
+
+    /// efx-grammar.md 3, `depthHack`.
+    #[test]
+    fn a_depth_hack_element_lies_over_what_stands_before_it() {
+        use crate::fx::sim::{FxSystem, SpawnAt};
+        let mut fs = fs_with(0xe0);
+        let wall = "gfx/wall\n{\n{\nmap gfx/a.tga\nrgbGen const ( 0 0 1 )\n}\n}\n";
+        fs.overlay("scripts/t.shader", wall.as_bytes().to_vec());
+        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        let mut glow = |flags: &str| {
+            let efx = format!(
+                "Particle\n{{\nflags {flags}\nlife 1000\nsize\n{{\nstart 40\n}}\n\
+                 shaders\n[\n{IMAGE}\n]\n}}\n"
+            );
+            let mut fx = FxSystem::new();
+            let pos = Vec3::X * 50.0;
+            let effect = crate::fx::efx::parse(efx.as_bytes());
+            fx.spawn_effect_for_test(effect, SpawnAt::Point { pos }, 0.0);
+            let mut quads = fx.build_quads(Vec3::ZERO, Vec3::NEG_Y, Vec3::Z, 0.1);
+            assert_eq!(quads.len(), 1);
+            let mut wall = fx_quad();
+            wall.shader = "gfx/wall".into();
+            wall.verts.iter_mut().for_each(|v| v[0] = 20.0);
+            quads.push(wall);
+            r.set_fx_quads(&fs, quads, 0.1);
+            middle(&mut r)
+        };
+        assert_eq!(glow("useAlpha"), [0xe0, 0, 0], "behind the wall (BGR)");
+        assert!(glow("useAlpha depthHack")[1] > 0x60, "over the wall");
         assert!(errors.lock().unwrap().is_empty());
     }
 
@@ -514,6 +680,39 @@ mod tests {
             flakes_at(TexFilter::Aniso4Trilinear),
         );
         assert!(own > 0 && own * 4 < common * 3, "{own} of {common}");
+    }
+
+    /// cod4-world.md 9.11: a CoD4 name's `$mip:` reads the one level nearest the quad's size, its
+    /// `$nearest:` one texel.
+    #[test]
+    fn a_cod4_hud_image_filters_as_its_material_says() {
+        let mut fs = vcod_common::pk3::Pk3Fs::empty();
+        let tga = |w: u8, h: u8, px: Vec<u8>| {
+            let mut d = vec![0u8; 18];
+            (d[2], d[12], d[14], d[16]) = (3, w, h, 8);
+            d.extend(px);
+            d
+        };
+        fs.overlay("page#1.tga", tga(128, 128, vec![0x20; 128 * 128]));
+        fs.overlay("page#2.tga", tga(64, 64, vec![0xe0; 64 * 64]));
+        fs.overlay("pair.tga", tga(2, 1, vec![0x20, 0xe0]));
+        let Some((mut r, _)) = Renderer::headless_sized(&fs, false, 1, (64, 64)) else {
+            return;
+        };
+        r.set_gamma(1.0, 0);
+        r.set_texture_filter(texture_settings::Filters::cod4(None, 1, 16));
+        let mut drawn = |name: &str, side: f32| {
+            let quad = crate::hud::HudQuad::rect([0.0, 0.0, side, side], [1.0; 4], name);
+            r.set_hud_quads(&fs, vec![quad], 0.0);
+            middle(&mut r)[0]
+        };
+        let (dark, light) = (drawn("page#1.tga", 64.0), drawn("page#2.tga", 64.0));
+        assert!(dark < 0x60 && light > 0xa0, "{dark:#x} {light:#x}");
+        assert_eq!(drawn("$mip:page#1.tga", 64.0), light, "at half its size");
+        assert_eq!(drawn("$mip:page#1.tga", 96.0), dark, "at three quarters");
+        let between = drawn("pair.tga", 64.0);
+        assert!(between > dark && between < light, "{between:#x}");
+        assert_eq!(drawn("$nearest:pair.tga", 64.0), light);
     }
 
     /// A 2 by 2 image of one gray and one alpha.

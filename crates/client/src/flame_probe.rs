@@ -115,7 +115,13 @@ impl FlameProbe {
             }
             _ => eye_muzzles(p, snap),
         };
-        let firing = nozzles(p, snap, own, &self.weapons, &muzzles);
+        let angles = (snap.entities.iter())
+            .map(|(&num, ent)| (num, Vec3::from(ent.angles(p))))
+            .collect();
+        let [forward, _, up] =
+            vcod_common::x87::angle_vectors_msvc(Vec3::from(snap.ps.viewangles(p)));
+        let view = [forward, up];
+        let firing = nozzles(p, snap, own, &self.weapons, &muzzles, &angles, view);
         let origin = Vec3::from(snap.ps.origin(p));
         let world = self.world.as_deref();
         let v = |f: [PsField; 3]| Vec3::from_array(f.map(|f| snap.ps.get_f32(p, f)));
@@ -146,7 +152,7 @@ impl FlameProbe {
         let trace = world.map(|w| {
             move |s: Vec3, e: Vec3| {
                 let mw = vcod_common::movetrace::MoveWorld::new(w, &bodies, u32::MAX);
-                let t = mw.box_trace(
+                let t = mw.cg_trace(
                     s,
                     e,
                     Vec3::ZERO,

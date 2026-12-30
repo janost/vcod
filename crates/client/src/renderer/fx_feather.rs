@@ -5,6 +5,7 @@
 
 use super::*;
 use crate::renderer::gpu_util;
+use crate::renderer::headless::{read_texture, test_device};
 use vcod_common::fguard;
 use wgpu::util::DeviceExt;
 
@@ -24,10 +25,6 @@ fn hlsl_alpha(sprite: f32, scene: f32, feather: f32) -> f32 {
     near * fguard::clamp(diff.abs(), 0.0, 1.0)
 }
 
-fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-    crate::renderer::headless::test_device()
-}
-
 /// A quad with corners `c` (in order round the edge), white, opaque.
 fn quad(c: [[f32; 3]; 4], feather: f32) -> [FxVert; 4] {
     c.map(|pos| FxVert {
@@ -44,8 +41,7 @@ fn quad(c: [[f32; 3]; 4], feather: f32) -> [FxVert; 4] {
 /// and before it on the right.
 #[test]
 fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
-    let Some((device, queue)) = headless() else {
-        eprintln!("no adapter; skipped");
+    let Some((device, queue)) = test_device() else {
         return;
     };
     const N: u32 = 128;
@@ -220,32 +216,8 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
         pass.set_pipeline(&fx.soft_pipelines[FxBlend::Alpha as usize]);
         pass.draw_indexed(6..18, 0, 0..1);
     }
-    let readback = device.create_buffer(&wgpu::BufferDescriptor {
-        label: None,
-        size: u64::from(N * N * 4),
-        usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-        mapped_at_creation: false,
-    });
-    enc.copy_texture_to_buffer(
-        resolve.as_image_copy(),
-        wgpu::TexelCopyBufferInfo {
-            buffer: &readback,
-            layout: wgpu::TexelCopyBufferLayout {
-                offset: 0,
-                bytes_per_row: Some(N * 4),
-                rows_per_image: None,
-            },
-        },
-        wgpu::Extent3d {
-            width: N,
-            height: N,
-            depth_or_array_layers: 1,
-        },
-    );
     queue.submit([enc.finish()]);
-    readback.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-    device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-    let px = readback.slice(..).get_mapped_range().unwrap().to_vec();
+    let px = read_texture((&device, &queue), &resolve, 0, 0);
 
     // the copy reads MSAA sample 0, Vulkan's standard 4x position
     // (0.375, 0.125) in the pixel; the sprite's own depth is flat

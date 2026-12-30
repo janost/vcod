@@ -275,6 +275,7 @@ impl Trail {
                     uvs: [[a.u, vi.tex], [a.u, vj.tex], [b.u, vj.tex], [b.u, vi.tex]],
                     rgba,
                     shader: self.shader.clone(),
+                    depth_hack: false,
                 });
             }
         }

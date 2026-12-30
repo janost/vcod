@@ -9,12 +9,12 @@ they found.
 cod4_map_sweep` (`crates/client/src/tools/cod4_sweep.rs`, its header lists the
 knobs). Per map, vcod-server loads it with six shooting bots and
 `sv_mapRotation` naming the map once for each of war, dm, sd, sab, dom and
-koth; one client joins through the stock menus and plays through
-`Cod4Client::pump` into a headless renderer. Each level runs to `postgame`
-and the server's own `map_rotate`. A row: the level loaded, its match ended,
-it rotated on its own, the client spawned, the script errors, the bots'
-stalled share of playing time, the client's and the server's warnings, and a
-panic. Run one map a process: it peaks near 3 GB.
+koth; one client joins through the stock menus and runs the app's frame into
+a headless renderer, which draws nothing but needs an adapter. Each level
+runs to `postgame` and the server's own `map_rotate`. A row: the level
+loaded, its match ended, it rotated on its own, the client spawned, the
+script errors, the bots' stalled share of playing time, the client's and the
+server's warnings, and a panic. Run one map a process: it peaks near 3 GB.
 
 Two lines are no finding. mp_crash_snow `war` logs `loopSound alias
 "emt_christmas_heli_radio" is not in the alias table`, which no stock zone

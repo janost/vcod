@@ -1014,7 +1014,7 @@ impl Cod4Session {
         Some(taken)
     }
 
-    /// The mouse over the open script menu: raw counts `d` or a position `at` on a `size` window.
+    /// [`ScriptMenus::mouse_move`]; sends the menu's answers.
     pub fn menu_mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
         self.menu_input(|menus, gs, out| out.extend(menus.mouse_move(d, at, size, gs)));
     }
