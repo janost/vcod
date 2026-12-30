@@ -417,9 +417,9 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - UO's client picks `r_picmip 1` on its first start under Wine and draws near
   textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
-  a register nothing wrote: `harbor_water`, `ship_deck` and `sicily_shore`
-  show a water colour no card is known to have drawn. A pak with the program
-  made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
+  a register nothing wrote: `harbor_water`, `ship_deck`, `sicily_shore` and any
+  film of mp_italy's water show a colour no card is known to have drawn. A pak
+  with the program made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
   run.sh links the paks named `pak*`, so `COD_DIR` can be a folder of links
   with it.
 - CoD4's shots are without the effects and the HUD: the effects start at random,

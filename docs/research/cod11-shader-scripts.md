@@ -1229,6 +1229,11 @@ puddles). Against the whole ATI program without `GL_NV_fog_distance` on either
 side, mp_harbor's shot passed at 0.5% of blocks off, the water's mean colour
 within 0.3 of 255 and its spread within 0.2.
 
+mp_italy's water (`sfx/mp_italywater`, a patch before a wading player, the mean
+of 25 pictures): the stock program under Mesa (61.1, 54.8, 46.7), the whole one
+(49.1, 42.2, 35.8), vcod (48.5, 41.8, 35.5). VERIFIED (live). So stock retail's
+lighter, greener water there is the unwritten `r2` too.
+
 ## 8. What vcod leaves out, and what it draws past the grammar
 
 What vcod leaves out or substitutes, each with its census justification,
