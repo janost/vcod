@@ -77,6 +77,17 @@ impl Live<'_> {
         px
     }
 
+    /// One frame with this frame's clouds and no fx quads.
+    fn clouds_shot(&mut self, name: &str) -> Vec<u8> {
+        let (_, right, up) = crate::camera::basis(self.yaw, self.pitch);
+        let frame = self.frame();
+        let rig = &mut *self.rig;
+        let clouds = rig.fx.clouds(self.eye, right, up, rig.time);
+        rig.r.set_fx_quads(&rig.fs, Vec::new(), rig.time);
+        rig.r.set_fx_clouds(&rig.fs, None, &clouds, rig.time);
+        rig.shot(frame, name)
+    }
+
     /// This frame's fx quads from the drawn eye.
     pub(super) fn quads(&self) -> Vec<crate::fx::sim::FxQuad> {
         let (_, right, up) = crate::camera::basis(self.yaw, self.pitch);
@@ -216,11 +227,12 @@ fn cod4_live_crash_floodlight_beams_feather_and_a_tracer_draws_its_corkscrew() {
 }
 
 /// mp_bloc's cutoff is 0.23; mp_bog's 0.93 blooms only a fire's flicker
-/// (cod4-world.md 11.4).
+/// (cod4-world.md 11.4). Its snow stops at the roofs (cod4-effects.md 13.1).
 #[test]
-fn cod4_live_bloc_vision_set_glows() {
+fn cod4_live_bloc_vision_set_glows_and_snow_stays_out() {
     let war = War {
         map: "mp_bloc",
+        sets: CHEATS,
         ..WAR
     };
     joined(war, |l| {
@@ -238,6 +250,23 @@ fn cod4_live_bloc_vision_set_glows() {
         let lit = diff(&on, &off, 8).0;
         println!("glow moved {lit} pixels");
         assert!(lit > 10_000, "{lit} pixels");
+
+        // the tiled room with the lockers, then a spawn under the sky
+        for (name, at, snows) in [
+            ("room", [-1873.0, -4830.0, 135.0, 270.0, -13.0], false),
+            ("street", [-184.0, -6688.0, 90.0, 95.0, -13.0], true),
+        ] {
+            l.stand(at, 2.0);
+            let none = l.shot_with(
+                Cod4Options::default(),
+                Vec::new(),
+                &format!("snow_{name}_off"),
+            );
+            let some = l.clouds_shot(&format!("snow_{name}_on"));
+            let flakes = diff(&some, &none, 8).0;
+            println!("{name}: {flakes} pixels of snow");
+            assert_eq!(flakes > 100, snows, "{name}: {flakes} pixels of snow");
+        }
     });
 }
 

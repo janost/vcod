@@ -177,6 +177,7 @@ pub fn compile(m: &MapMaterial) -> Material {
             out.falloff = falloff(m, FalloffKind::Angle);
         }
         out.nofog = c.nofog;
+        out.outdoor = c.outdoor;
         if c.eye_offset {
             out.eye_offset = constant(m, "eyeOffsetParms").map(|p| p[0]);
         }

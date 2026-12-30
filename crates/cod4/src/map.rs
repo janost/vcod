@@ -412,6 +412,8 @@ pub struct Map {
     pub reflection_probe_origins: Vec<[f32; 3]>,
     pub sky_image: Option<String>,
     pub outdoor_image: Option<String>,
+    /// The box the outdoor image and its heights span.
+    pub outdoor_box: [[f32; 3]; 2],
     /// Portals name cells by index; every one is checked in range.
     pub cells: Vec<GfxCell>,
     /// `dpvs.sortedSurfIndex`: what a cell tree's surface range indexes.
@@ -952,6 +954,11 @@ fn render_world(a: &Assets, g: &GfxWorld) -> Result<Map> {
         reflection_probe_origins: g.reflection_probe_origins.clone(),
         sky_image: image_name(a, g.sky_image),
         outdoor_image: image_name(a, g.outdoor_image),
+        // the matrix scales and moves each axis on its own (cod4-effects.md 13.1)
+        outdoor_box: [0.0, 1.0].map(|end| {
+            let m = &g.outdoor_lookup;
+            [0, 1, 2].map(|k| (end - m[12 + k]) / m[5 * k])
+        }),
         cells: g.cells.clone(),
         sorted_surfaces,
         dpvs_planes: planes,

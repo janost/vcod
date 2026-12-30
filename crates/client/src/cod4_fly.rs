@@ -596,6 +596,9 @@ fn build_world(
     bsp.entity_lighting = vcod_cod4::mapworld::entity_lighter(m, blocked);
     laps.lap("lighting");
     bsp.reflection_probes = reflection_probes(src, m);
+    bsp.outdoor = outdoor(src, m)
+        .inspect_err(|e| log::warn!("cod4: rain and snow fall through roofs: {e:#}"))
+        .ok();
     bsp.model_lights = vcod_cod4::mapworld::model_lights(m, &|def| {
         let name = light_def_images.get(def)?;
         attenuation_row(src, name)
@@ -722,6 +725,29 @@ fn attenuation_row(src: &Cod4Source, name: &str) -> Result<Vec<[u8; 4]>> {
         .take(img.width as usize)
         .copied()
         .collect())
+}
+
+/// The zone's `$outdoor` (cod4-effects.md 13.1).
+fn outdoor(src: &Cod4Source, m: &Map) -> Result<vcod_common::mapworld::OutdoorMap> {
+    use vcod_common::mapworld::OutdoorMap;
+    let name = m.outdoor_image.as_deref().context("no outdoor image")?;
+    let img = src.image(name)?;
+    let vcod_common::assets::ImageData::Rgba8(px) = img.data else {
+        anyhow::bail!("a compressed outdoor image");
+    };
+    let [w, h, _] = OutdoorMap::SIZE;
+    anyhow::ensure!(
+        (img.width, img.height) == (w, h),
+        "an outdoor image of {}x{}",
+        img.width,
+        img.height
+    );
+    let [mins, maxs] = m.outdoor_box.map(glam::Vec3::from);
+    Ok(OutdoorMap {
+        mins,
+        maxs,
+        heights: px.iter().step_by(4).copied().collect(),
+    })
 }
 
 /// In the map's probe order; one that does not decode reads black (`cod4-world.md` 9.7).

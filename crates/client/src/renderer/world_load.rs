@@ -489,6 +489,9 @@ impl Renderer {
             &mut self.tables,
             &bsp.reflection_probes,
         );
+        self.fx
+            .clouds
+            .set_outdoor(&self.queue, bsp.outdoor.as_ref());
         // `R_ResetShadowCookies` (Mac 0x000f99fc) at the map's load
         self.cookies.clock = Default::default();
         self.cookies.entities.clear();

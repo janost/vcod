@@ -2,19 +2,6 @@
 // CoD2's particle clouds (renderer::fx_cloud, cod2-materials.md 9.14), appended
 // to fx.wgsl: a corner moves off its flake's point through particleCloudMatrix.
 
-struct CloudParams {
-    // the outdoor map's box: worldOutdoorLookupMatrix is
-    // (p - mins) * inv_extent
-    mins: vec4<f32>,
-    inv_extent: vec4<f32>,
-    // the view's right and up, view space x and y
-    right: vec4<f32>,
-    up: vec4<f32>,
-}
-@group(3) @binding(0) var outdoor_map: texture_2d<f32>;
-@group(3) @binding(1) var outdoor_sampler: sampler;
-@group(3) @binding(2) var<uniform> cloud: CloudParams;
-
 struct CloudIn {
     @location(0) pos: vec3<f32>,
     @location(1) uv: vec2<f32>,
@@ -25,7 +12,7 @@ struct CloudIn {
     @location(5) matrix: vec4<f32>,
     @location(6) rgba: vec4<f32>,
     @location(7) flags: u32,
-    @location(8) outdoor: u32,
+    @location(8) tested: u32,
 }
 struct CloudOut {
     @builtin(position) clip: vec4<f32>,
@@ -34,7 +21,7 @@ struct CloudOut {
     @location(2) world_pos: vec3<f32>,
     @location(3) @interpolate(flat) flags: u32,
     @location(4) outdoor_pos: vec3<f32>,
-    @location(5) @interpolate(flat) outdoor: u32,
+    @location(5) @interpolate(flat) tested: u32,
 }
 
 @vertex fn vs_cloud(in: CloudIn) -> CloudOut {
@@ -43,15 +30,15 @@ struct CloudOut {
         + in.m0.xyz * in.pos.x + in.m1.xyz * in.pos.y + in.m2.xyz * in.pos.z;
     let st = in.uv - vec2(0.5);
     let off = st.x * in.matrix.xy + st.y * in.matrix.zw;
-    let p = flake + cloud.right.xyz * off.x + cloud.up.xyz * off.y;
+    let p = flake + outdoor.right.xyz * off.x + outdoor.up.xyz * off.y;
     out.clip = camera.view_proj * vec4(p, 1.0);
     out.uv = in.uv;
     out.rgba = in.rgba;
     out.world_pos = p;
     out.flags = in.flags;
     // the flake's point, not the corner's
-    out.outdoor_pos = (flake - cloud.mins.xyz) * cloud.inv_extent.xyz;
-    out.outdoor = in.outdoor;
+    out.outdoor_pos = outdoor_lookup(flake);
+    out.tested = in.tested;
     return out;
 }
 
@@ -69,11 +56,10 @@ fn cloud_as_fx(in: CloudOut) -> VsOut {
 
 // particle_cloud_outdoor's ps_main: alpha 0 under the outdoor map's height.
 fn cloud_keep(in: CloudOut) -> f32 {
-    if (in.outdoor == 0u) {
+    if (in.tested == 0u) {
         return 1.0;
     }
-    let h = textureSampleLevel(outdoor_map, outdoor_sampler, in.outdoor_pos.xy, 0.0).r;
-    return select(1.0, 0.0, in.outdoor_pos.z < h);
+    return select(1.0, 0.0, outdoor_gap(in.outdoor_pos) < 0.0);
 }
 
 @fragment fn fs_cloud(in: CloudOut) -> @location(0) vec4<f32> {
