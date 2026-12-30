@@ -152,6 +152,15 @@ impl ViewPs {
     }
 }
 
+/// `cg.snap`'s playerstate once `CG_SetNextSnap` (cgame 0x3002ffda) took `next` in: of another
+/// player or life it copies the whole, the hudelems with it.
+pub fn snap_ps<'a>(p: &Cod1Wire, snap: &'a Snapshot, next: &'a Snapshot) -> &'a msg::PlayerState {
+    match ViewOwner::of(p, next).starts_over(ViewOwner::of(p, snap)) {
+        true => &next.ps,
+        false => &snap.ps,
+    }
+}
+
 /// `CG_InterpolatePlayerState(0)` (cgame 1.1 0x300291d0, 1.5 0x3002a540, UO 0x300354b0), the
 /// playerstate a follower or a demo draws. A pair whose times do not rise is `next`'s as it is
 /// (cod11-spectator-follow.md 11.3).
@@ -161,10 +170,8 @@ pub fn interpolated_ps(
     next_snap: &Snapshot,
     time: i32,
 ) -> msg::PlayerState {
-    // `cg.snap`'s playerstate once `CG_SetNextSnap` took `next_snap` in.
-    let cut = ViewOwner::of(p, next_snap).starts_over(ViewOwner::of(p, snap));
     let next = &next_snap.ps;
-    let prev = if cut { next } else { &snap.ps };
+    let prev = snap_ps(p, snap, next_snap);
     let (prev_time, next_time) = (snap.server_time.raw(), next_snap.server_time.raw());
     let mut out = next.clone();
     if next_time <= prev_time {

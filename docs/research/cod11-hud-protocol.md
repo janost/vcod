@@ -1308,6 +1308,12 @@ So in a killcam, whose elements all have `sort` 0, the archived round clock is
 the first of the list and draws last, over the black bar. VERIFIED (pictures,
 retail 1.1, 1.5 and UO). vcod: `vcod_common::crt::qsort`.
 
+The snapshot is `cg.snap` (`0x301e2160`; UO `0x3002a440`, `0x30459160`), so an
+element that arrives with `cg.nextSnap` waits for its time. A playerstate of
+another player or life goes into `cg.snap` whole as it arrives (`0x3002ffda`), its
+elements with it. VERIFIED (the decompilation; and pictures, both ends of a killcam
+on 1.1). vcod: `play::view::snap_ps`.
+
 ### 8.2 Font slots
 
 VERIFIED, the constants `0x3001f120` loads: 0.25 (`0x3006950c`), the font

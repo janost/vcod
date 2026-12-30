@@ -280,6 +280,7 @@ impl App {
                 server_time: 0,
                 snap_time: 0,
                 ps: None,
+                snap_ps: None,
                 entities: &vcod_common::net::snapshot::EntityMap::new(),
                 predicted: None,
                 weapons: &[],
