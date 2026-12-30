@@ -1698,6 +1698,14 @@ that bends a copy of the frame behind it.
   is off. INFERRED (`RB_Draw3DInternal`,
   `R_SetupMaterial`).
 
+A frag on mp_backlot's wood, filmed in both clients: with the haze sprite's
+place and rotation of retail's film (read at 0x496ffd) vcod bends the same
+pixels the same way. The left sixth of the picture, where nothing else of the
+blast draws, is 2 to 12 of 255 off over the 350 ms it is bent, against 7 to 31
+with another play's random numbers and 21 to 37 between two films of 1.7. Over
+five plays each the counts, sizes, alphas and spread of the blast's sprites are
+equal at every age. VERIFIED (retail's memory, the films).
+
 vcod differs in one way: its split copies the unlit opaque surfaces too,
 which retail draws in the emissive pass after its copy. D3D9's half texel in
 `lookupOffset` (0x632a6f) is in vcod's projection (cod4-world.md 15). The fx
