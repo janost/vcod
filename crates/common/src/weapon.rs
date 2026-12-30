@@ -1177,6 +1177,7 @@ mod tests {
             "maxspread",
             "mindamagepercent",
             "minspread",
+            "pickupmodel",
             "projectilecount",
             "projectiledelay",
             "projectileradius",
