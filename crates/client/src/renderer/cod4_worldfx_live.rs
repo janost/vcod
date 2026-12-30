@@ -3,41 +3,32 @@
 //! 12, 14 and 17, cod4-world.md 11.4). The world tests move the drawn eye in
 //! front of their surface.
 
+use super::frame_rig::diff;
 use super::*;
-use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-use crate::play::cod4::{Cod4Session, Connect};
 use crate::play::input::Action;
+use crate::play::rig::{Cod4Opts, Rig, WAR, War};
 use glam::Vec3;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 use vcod_common::fguard;
 
-const SIZE: (u32, u32) = (640, 384);
-
-/// What a test's step sees each drawn frame.
+/// What a test's step sees each frame.
 pub(super) struct Live<'a> {
-    pub r: &'a mut Renderer,
-    pub fs: &'a Pk3Fs,
-    pub c: &'a mut crate::cod4_client::Cod4Client,
-    pub fx: &'a crate::fx::sim::FxSystem,
-    pub bsp: &'a MapWorld,
+    pub rig: &'a mut Rig,
     /// Seconds since the spawn's first drawn frame.
     pub t: f32,
     /// The drawn eye and angles (radians), which a step may move.
     pub eye: Vec3,
     pub yaw: f32,
     pub pitch: f32,
-    pub fov: f32,
-    pub time: f64,
 }
 
 impl Live<'_> {
     fn frame(&self) -> Frame {
-        let view = (self.yaw, self.pitch);
-        Frame::new(self.eye, view, self.fov, self.r.aspect(), self.time)
+        self.rig.view_from(self.eye, (self.yaw, self.pitch))
     }
 
     /// One frame under `options` with this frame's fx quads, its BGRA
-    /// bytes, written as `<name>.tga` under `VCOD_C4_SHOTS`.
+    /// bytes ([`Renderer::shot`]).
     fn shot(&mut self, options: Cod4Options, name: &str) -> Vec<u8> {
         let quads = self.quads();
         self.shot_with(options, quads, name)
@@ -49,41 +40,33 @@ impl Live<'_> {
         quads: Vec<crate::fx::sim::FxQuad>,
         name: &str,
     ) -> Vec<u8> {
-        // the options first: the quads' feather reads `r_zFeather`
-        self.r.cod4_options = options;
-        self.r.set_fx_quads(self.fs, quads, self.time);
         let frame = self.frame();
-        self.r.render(frame, None);
-        self.r.cod4_options = Cod4Options::default();
-        let (w, h, bgra) = self.r.read_offscreen().expect("offscreen target");
-        if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-            let rgba: Vec<u8> = bgra
-                .chunks(4)
-                .flat_map(|p| [p[2], p[1], p[0], 255])
-                .collect();
-            let path = std::path::Path::new(&dir).join(format!("{name}.tga"));
-            image::save_buffer(path, &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
-        }
-        bgra
+        let rig = &mut *self.rig;
+        // the options first: the quads' feather reads `r_zFeather`
+        rig.r.cod4_options = options;
+        rig.r.set_fx_quads(&rig.fs, quads, rig.time);
+        let px = rig.shot(frame, name);
+        rig.r.cod4_options = Cod4Options::default();
+        px
     }
 
     /// This frame's fx quads from the drawn eye.
     pub(super) fn quads(&self) -> Vec<crate::fx::sim::FxQuad> {
         let (_, right, up) = crate::camera::basis(self.yaw, self.pitch);
-        self.fx.build_quads(self.eye, right, up, self.time)
+        self.rig.fx.build_quads(self.eye, right, up, self.rig.time)
     }
 
     /// The soups drawn with a material `pick` takes, as (centre, normal).
     fn surfaces(&self, pick: impl Fn(&Material) -> bool) -> Vec<(Vec3, Vec3)> {
-        self.bsp
-            .soups
+        let bsp = &self.rig.bsp;
+        bsp.soups
             .iter()
             .filter(|s| {
-                let name = &self.bsp.materials[s.material as usize].name;
-                self.r.shader_lib.get(name).is_some_and(&pick)
+                let name = &bsp.materials[s.material as usize].name;
+                self.rig.r.shader_lib.get(name).is_some_and(&pick)
             })
             .filter_map(|s| {
-                let v = &self.bsp.verts
+                let v = &bsp.verts
                     [s.first_vertex as usize..s.first_vertex as usize + s.vertex_count as usize];
                 let n = v.len().max(1) as f32;
                 let c = v.iter().map(|v| Vec3::from(v.pos)).sum::<Vec3>() / n;
@@ -107,192 +90,54 @@ impl Live<'_> {
     /// (cod4-client-perf.md 12).
     fn prepass_matches(&mut self, name: &str) -> bool {
         let off = self.shot(Cod4Options::default(), &format!("{name}_prepass0"));
-        self.r.depth_prepass = true;
+        self.rig.r.depth_prepass = true;
         let on = self.shot(Cod4Options::default(), &format!("{name}_prepass1"));
-        self.r.depth_prepass = false;
+        self.rig.r.depth_prepass = false;
         off == on
     }
 }
 
-/// The pixels whose colour moved by more than a little.
-fn moved(a: &[u8], b: &[u8]) -> usize {
-    a.chunks(4)
-        .zip(b.chunks(4))
-        .filter(|(p, q)| (0..3).map(|i| u32::from(p[i].abs_diff(q[i]))).sum::<u32>() > 8)
-        .count()
-}
-
-/// vcod-server's war on `map` with the client joined; `step` runs every drawn
-/// frame past the spawn, turned to its longest open view, until it returns true
-/// or 90 s pass.
-fn session(map: &str, step: impl FnMut(&mut Live) -> bool + Send + 'static) -> Option<()> {
-    session_with(map, &[], step)
-}
-
-/// [`session`] with the server's cvars `sets`.
-fn session_with(
-    map: &str,
-    sets: &[(&str, &str)],
-    step: impl FnMut(&mut Live) -> bool + Send + 'static,
-) -> Option<()> {
-    session_sized(map, sets, (4, SIZE), step)
-}
-
-pub(super) fn session_sized(
-    map: &str,
-    sets: &[(&str, &str)],
-    (samples, size): (u32, (u32, u32)),
-    step: impl FnMut(&mut Live) -> bool + Send + 'static,
-) -> Option<()> {
-    use vcod_server::cod4::{Cod4Config, Cod4Server};
-    let install = vcod_cod4::testing::cod4_install()?;
-    let root = install.root().to_path_buf();
-    let _slot = crate::renderer::pipeline_check::live_session_slot()?;
-    let mut sv = Cod4Server::new(
-        Cod4Config {
-            map: map.into(),
-            gametype: "war".into(),
-            hostname: "vcod".into(),
-            max_clients: 4,
-        },
-        7,
-    );
-    sv.set_cvar("scr_game_playerwaittime", "1");
-    sv.set_cvar("scr_game_matchstarttime", "1");
-    for (k, v) in sets {
-        sv.set_cvar(k, v);
-    }
-    sv.load(Some(&install)).unwrap();
-    let map = map.to_string();
-    run_held(
-        &mut sv,
-        move |addr| play(&root, addr, &map, (samples, size), step),
-        |_, _, _| true,
-    )
-}
-
-/// The client's half.
-fn play(
-    root: &std::path::Path,
-    addr: std::net::SocketAddr,
-    map_name: &str,
-    (samples, size): (u32, (u32, u32)),
-    mut step: impl FnMut(&mut Live) -> bool,
-) -> Option<()> {
-    use crate::audio::{AudioOpts, AudioSystem, bank};
-    use crate::session::ClientFrame;
-    let join = crate::play::cod4_menus::Join {
-        team: Some("allies".into()),
-        class: Some("assault_mp,0".into()),
-    };
-    let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-    let t0 = clk_now();
-    while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(90) {
-        s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-        s.take_commands();
-        clk_sleep(Duration::from_millis(16));
-    }
-    assert!(s.spawn().is_some(), "never spawned");
-    let map = crate::cod4_fly::load(&root.into(), None, map_name, &s.entity_assets()).unwrap();
-    let fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-    let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, samples, size) else {
-        s.disconnect();
-        return None;
-    };
-    r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-    r.set_material_lib(map.materials.clone());
-    r.load_world(&map.bsp, &fs).unwrap();
-    let bsp = map.bsp;
-    let shell = crate::console::shell::Shell::cod4();
-    let localized = vcod_common::localize::Localized::load(&fs, "english");
-    let ui = crate::frontend::Ui::without_menus(&fs);
-    let mut audio = AudioSystem::with_aliases(
-        &fs,
-        AudioOpts {
-            enabled: false,
-            volume: 0.0,
-            rate: bank::mixer_rate(22),
-        },
-        Default::default(),
-    );
-    let mut fx = crate::fx::sim::FxSystem::new();
-    let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
-    let start = clk_now();
-    let mut last = start;
-    let mut first: Option<Instant> = None;
-    while clk_since(start) < Duration::from_secs(90) {
-        // the frame first: a pass that skips on must still move the clock
-        clk_sleep(Duration::from_millis(16));
-        let now = clk_now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        let time = clk_since(start).as_secs_f64();
-        let mut cx = ClientFrame {
-            fs: &fs,
-            home: &vcod_common::testing::home_of(&fs),
-            shell: &shell,
-            localized: &localized,
-            audio: &mut audio,
-            fx: &mut fx,
-            ui: &ui,
-            r: &mut r,
-            console_open: false,
-            time,
-            dt,
-        };
-        let drawn = c.pump(&mut cx, &mut cam);
-        // the effects' `spawnRange` culls against the drawn camera
-        assert!(!drawn || fx.view() == Some(cam.pos), "no fx view");
-        let vm = c.take_view();
-        let aspect = r.aspect();
-        let view = c.draw_view(&fs, &mut r, &cam, vm, (80.0, aspect, false));
-        fx.step(dt, time, None);
-        fx.spawn_chained(&fs, time);
-        if !drawn || clk_since(start) < Duration::from_secs(2) {
-            continue;
-        }
-        let Some(since) = first else {
-            // the spawn may face a wall: turn to the longest open view
-            let world = c.session.world().expect("the session's world");
-            let open = |k: i32| {
-                let yaw = (k as f32 * 22.5).to_radians();
-                let (fwd, _, _) = crate::camera::basis(yaw, 0.0);
-                let tr =
-                    world
-                        .clip
-                        .trace(cam.pos, cam.pos + fwd * 2000.0, Vec3::ZERO, Vec3::ZERO, 1);
-                (tr.fraction, yaw)
+/// `war` with `step` run every frame past the spawn, turned to its longest open view, until it
+/// returns true or 90 s pass.
+pub(super) fn session(war: War, mut step: impl FnMut(&mut Live) -> bool + Send + 'static) -> bool {
+    let play = move |rig: &mut Rig| {
+        let mut first: Option<f64> = None;
+        rig.play(Duration::from_secs(90), |rig| {
+            rig.frame().unwrap();
+            // the effects' `spawnRange` culls against the drawn camera
+            assert_eq!(rig.fx.view(), Some(rig.cam.pos), "no fx view");
+            if rig.time < 2.0 {
+                return true;
+            }
+            let Some(first) = first else {
+                // the spawn may face a wall
+                rig.cam.yaw = rig.open_yaw(rig.cam.pos, 2000.0);
+                first = Some(rig.time);
+                return true;
             };
-            cam.yaw = (0..16)
-                .map(open)
-                .max_by(|a, b| a.0.total_cmp(&b.0))
-                .unwrap()
-                .1;
-            first = Some(now);
-            continue;
-        };
-        let mut l = Live {
-            r: &mut r,
-            fs: &fs,
-            c: &mut c,
-            fx: &fx,
-            bsp: &bsp,
-            t: clk_since(since).as_secs_f32(),
-            eye: cam.pos,
-            yaw: view.yaw,
-            pitch: view.pitch,
-            fov: view.fov,
-            time,
-        };
-        if step(&mut l) {
-            break;
-        }
+            let mut l = Live {
+                t: (rig.time - first) as f32,
+                eye: rig.cam.pos,
+                yaw: rig.cam.yaw,
+                pitch: rig.cam.pitch,
+                rig,
+            };
+            !step(&mut l)
+        });
+    };
+    war.play(play, |_, _, _| true).is_some()
+}
+
+/// Cheats on, for `setviewpos`.
+const CHEATS: &[(&str, &str)] = &[("sv_cheats", "1")];
+
+/// [`WAR`]'s rig at `size`, one sample.
+pub(super) const fn plain(size: (u32, u32)) -> Cod4Opts {
+    Cod4Opts {
+        samples: 1,
+        size,
+        ..WAR.rig
     }
-    c.session.disconnect();
-    let errors = errors.lock().unwrap();
-    assert!(errors.is_empty(), "{errors:?}");
-    Some(())
 }
 
 /// cod4-effects.md 12.
@@ -302,15 +147,15 @@ fn cod4_live_tracer_draws_the_corkscrew_beam() {
     let seen = Arc::new(Mutex::new((0usize, 0usize, 0usize)));
     let out = seen.clone();
     let mut pressed: Option<f32> = None;
-    let ran = session("mp_crash", move |l| {
+    let ran = session(WAR, move |l| {
         // past the prematch's freeze, bursts until a tracer flies
         if l.t > 4.0 {
             let down = pressed.is_some_and(|p| l.t - p < 0.4);
             if pressed.is_none_or(|p| l.t - p > 0.8) {
-                l.c.session.input.key(Action::Attack, true);
+                l.rig.cod4_mut().session.input.key(Action::Attack, true);
                 pressed = Some(l.t);
             } else if !down {
-                l.c.session.input.key(Action::Attack, false);
+                l.rig.cod4_mut().session.input.key(Action::Attack, false);
             }
         }
         let quads = l.quads();
@@ -326,10 +171,10 @@ fn cod4_live_tracer_draws_the_corkscrew_beam() {
             .collect();
         let on = l.shot_with(Cod4Options::default(), beam_only, "tracer_on");
         let off = l.shot_with(Cod4Options::default(), Vec::new(), "tracer_off");
-        *out.lock().unwrap() = (1, beam, moved(&on, &off));
+        *out.lock().unwrap() = (1, beam, diff(&on, &off, 8).0);
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let (tracers, quads, lit) = *seen.lock().unwrap();
@@ -349,19 +194,23 @@ fn cod4_live_bloc_vision_set_glows() {
     shell.apply_systeminfo(r"\sv_cheats\1");
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
-    let ran = session("mp_bloc", move |l| {
+    let war = War {
+        map: "mp_bloc",
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         // the set is the map's once the prematch ends
-        let glow = l.r.level.look.as_ref().and_then(|k| k.glow);
+        let glow = l.rig.r.level.look.as_ref().and_then(|k| k.glow);
         if glow.is_none() || l.t < 3.0 {
             return l.t > 40.0;
         }
         let on = l.shot(crate::cod4_options(&shell), "glow_on");
         shell.execute("r_glow 0");
         let off = l.shot(crate::cod4_options(&shell), "glow_off");
-        *out.lock().unwrap() = Some(moved(&on, &off));
+        *out.lock().unwrap() = Some(diff(&on, &off, 8).0);
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let lit = seen
@@ -378,11 +227,15 @@ fn cod4_live_overgrown_glass_bends_the_scene() {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
-    let ran = session("mp_overgrown", move |l| {
+    let war = War {
+        map: "mp_overgrown",
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 1.0 {
             return false;
         }
-        assert!(l.r.world_fx.is_some(), "no world fx pipelines");
+        assert!(l.rig.r.world_fx.is_some(), "no world fx pipelines");
         let glass = l.surfaces(|m| m.distortion.is_some());
         assert!(!glass.is_empty(), "no distortion surface");
         let mut best = 0;
@@ -399,7 +252,7 @@ fn cod4_live_overgrown_glass_bends_the_scene() {
                     },
                     &format!("glass{i}_{side}_off"),
                 );
-                let m = moved(&on, &off);
+                let m = diff(&on, &off, 8).0;
                 println!(
                     "glass {i} {side}: eye {:.0} yaw {:.0} pitch {:.0}: {m} bent",
                     l.eye,
@@ -420,7 +273,7 @@ fn cod4_live_overgrown_glass_bends_the_scene() {
         *out.lock().unwrap() = Some((glass.len(), best, same));
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let (panes, bent, same) = seen.lock().unwrap().expect("never drew");
@@ -436,13 +289,20 @@ fn cod4_live_overgrown_glass_spot_shows_the_bricks() {
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let mut sent = None;
-    let sets = [("sv_cheats", "1")];
-    let ran = session_with("mp_overgrown", &sets, move |l| {
+    let war = War {
+        map: "mp_overgrown",
+        sets: CHEATS,
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 3.0 {
             return false;
         }
         let Some(at) = sent else {
-            l.c.session.command("setviewpos -525 77 -116 -90 -5");
+            l.rig
+                .cod4_mut()
+                .session
+                .command("setviewpos -525 77 -116 -90 -5");
             sent = Some(l.t);
             return false;
         };
@@ -457,10 +317,10 @@ fn cod4_live_overgrown_glass_spot_shows_the_bricks() {
             },
             "bricks_off",
         );
-        *out.lock().unwrap() = Some((l.eye, l.yaw.to_degrees(), moved(&on, &off)));
+        *out.lock().unwrap() = Some((l.eye, l.yaw.to_degrees(), diff(&on, &off, 8).0));
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let (eye, yaw, bent) = seen.lock().unwrap().expect("never drew");
@@ -478,7 +338,7 @@ fn cod4_live_crash_floodlight_beams_feather() {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
-    let ran = session("mp_crash", move |l| {
+    let ran = session(WAR, move |l| {
         if l.t < 1.0 {
             return false;
         }
@@ -498,7 +358,7 @@ fn cod4_live_crash_floodlight_beams_feather() {
                 },
                 &format!("beam{i}_off"),
             );
-            let m = moved(&on, &off);
+            let m = diff(&on, &off, 8).0;
             println!(
                 "beam {i}: eye {:.0} yaw {:.0} pitch {:.0}: {m} faded",
                 l.eye,
@@ -518,7 +378,7 @@ fn cod4_live_crash_floodlight_beams_feather() {
         *out.lock().unwrap() = Some((beams.len(), best, same));
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let (n, faded, same) = seen.lock().unwrap().expect("never drew");
@@ -541,13 +401,19 @@ fn cod4_live_crash_sedan_spot_fades_the_fire_smoke() {
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let mut sent = None;
-    let sets = [("sv_cheats", "1")];
-    let ran = session_with("mp_crash", &sets, move |l| {
+    let war = War {
+        sets: CHEATS,
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 3.0 {
             return false;
         }
         let Some(at) = sent else {
-            l.c.session.command("setviewpos -279 1396 233 -56 10");
+            l.rig
+                .cod4_mut()
+                .session
+                .command("setviewpos -279 1396 233 -56 10");
             sent = Some(l.t);
             return false;
         };
@@ -570,7 +436,7 @@ fn cod4_live_crash_sedan_spot_fades_the_fire_smoke() {
         *out.lock().unwrap() = Some((l.eye, quads.len(), smoke));
         true
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let (eye, n, smoke) = seen.lock().unwrap().take().expect("never drew");
@@ -605,11 +471,11 @@ struct FloatzDiff {
 /// (cod4-client-perf.md 35). With `r_zFeather` 0 the two paths draw the same
 /// bytes.
 fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
-    l.r.depth_prepass = true;
+    l.rig.r.depth_prepass = true;
     let mut d = FloatzDiff::default();
     let mut shots = Vec::new();
     for floatz in [false, true] {
-        l.r.floatz_prepass = floatz;
+        l.rig.r.floatz_prepass = floatz;
         let off = l.shot(
             Cod4Options {
                 zfeather: false,
@@ -621,21 +487,21 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
             Cod4Options::default(),
             &format!("{name}_floatz{}", u8::from(floatz)),
         );
-        let n = l.r.prepass_drawn.get();
+        let n = l.rig.r.prepass_drawn.get();
         if floatz {
             d.prepass.1 = n;
         } else {
             d.prepass.0 = n;
         }
-        shots.push((off, frame, l.r.read_floatz()));
+        shots.push((off, frame, l.rig.r.read_floatz()));
     }
-    l.r.floatz_prepass = true;
-    l.r.depth_prepass = false;
+    l.rig.r.floatz_prepass = true;
+    l.rig.r.depth_prepass = false;
     let [(off0, f0, z0), (off1, f1, z1)] = &shots[..] else {
         unreachable!()
     };
     assert!(off0 == off1, "{name}: r_zFeather 0 draws differently");
-    d.feathered = moved(off1, f1);
+    d.feathered = diff(off1, f1, 8).0;
     for (p, q) in f0.chunks(4).zip(f1.chunks(4)) {
         let m = (0..3).map(|i| p[i].abs_diff(q[i])).max().unwrap();
         if m > 0 {
@@ -666,20 +532,27 @@ fn floatz_against_the_copy(l: &mut Live, name: &str) -> FloatzDiff {
 /// [`floatz_against_the_copy`] at `view` (`setviewpos`'s x y z yaw pitch), on
 /// the first of a frame a second past 6 s where the feather moves 2000 pixels,
 /// or at 40 s.
-fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
+fn floatz_view(map: &'static str, view: &'static str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let mut sent = None;
     let mut next = 6.0;
-    let name = map.to_string();
-    let sets = [("sv_cheats", "1")];
-    session_sized(map, &sets, (1, (960, 540)), move |l| {
+    let war = War {
+        map,
+        sets: CHEATS,
+        rig: plain((960, 540)),
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 3.0 {
             return false;
         }
         let Some(at) = sent else {
-            l.c.session.command(&format!("setviewpos {view}"));
+            l.rig
+                .cod4_mut()
+                .session
+                .command(&format!("setviewpos {view}"));
             sent = Some(l.t);
             return false;
         };
@@ -699,30 +572,31 @@ fn floatz_view(map: &str, view: &'static str) -> Option<FloatzDiff> {
             "probe",
         );
         let on = l.shot(Cod4Options::default(), "probe");
-        if moved(&off, &on) < 2000 && l.t - at < 40.0 {
+        if diff(&off, &on, 8).0 < 2000 && l.t - at < 40.0 {
             return false;
         }
-        let d = floatz_against_the_copy(l, &name);
-        println!(
-            "{name} at {:.0} yaw {:.0}: {d:?}",
-            l.eye,
-            l.yaw.to_degrees()
-        );
+        let d = floatz_against_the_copy(l, map);
+        println!("{map} at {:.0} yaw {:.0}: {d:?}", l.eye, l.yaw.to_degrees());
         *out.lock().unwrap() = Some(d);
         true
-    })?;
+    });
     let d = seen.lock().unwrap().take();
-    Some(d.expect("the session ended before a view was compared"))
+    ran.then(|| d.expect("the session ended before a view was compared"))
 }
 
 /// [`floatz_against_the_copy`] on `map` from 160 units before the feathered
 /// surface or sprite the feather moves most pixels at (six of each tried).
-fn floatz_search(map: &str) -> Option<FloatzDiff> {
+fn floatz_search(map: &'static str) -> Option<FloatzDiff> {
     use std::sync::{Arc, Mutex};
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let name = format!("{map}_search");
-    session_sized(map, &[], (1, (960, 540)), move |l| {
+    let war = War {
+        map,
+        rig: plain((960, 540)),
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 4.0 {
             return false;
         }
@@ -732,7 +606,7 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
         let sprites: Vec<(Vec3, Vec3)> = l
             .quads()
             .iter()
-            .filter(|q| l.r.shader_lib.get(&q.shader).is_some_and(feathered))
+            .filter(|q| l.rig.r.shader_lib.get(&q.shader).is_some_and(feathered))
             .map(|q| {
                 let c = q.verts.iter().map(|v| Vec3::from(*v)).sum::<Vec3>() / 4.0;
                 let to_eye = (l.eye - c).with_z(0.0).normalize_or(Vec3::X);
@@ -753,7 +627,7 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
                 },
                 "probe",
             );
-            let m = moved(&on, &off);
+            let m = diff(&on, &off, 8).0;
             if m > best.0 {
                 best = (m, (l.eye, l.yaw, l.pitch));
             }
@@ -767,9 +641,9 @@ fn floatz_search(map: &str) -> Option<FloatzDiff> {
         );
         *out.lock().unwrap() = Some(d);
         true
-    })?;
+    });
     let d = seen.lock().unwrap().take();
-    Some(d.expect("the session ended before a view was compared"))
+    ran.then(|| d.expect("the session ended before a view was compared"))
 }
 
 /// The sedan spot of cod4-client-perf.md 32.
@@ -805,20 +679,20 @@ fn cod4_live_floatz_prepass_against_the_copy_facing_a_crossfire_feather() {
 /// at the current view, `r_zFeather` as `zfeather`, after a few frames
 /// (the counts read back late); `None` without `VCOD_FRAG_STATS`.
 fn frag_counts(l: &mut Live, zfeather: bool) -> Option<[u64; crate::frame_prof::FRAG_NAMES.len()]> {
-    l.r.frag_stats.as_ref()?;
-    l.r.cod4_options = Cod4Options {
+    l.rig.r.frag_stats.as_ref()?;
+    l.rig.r.cod4_options = Cod4Options {
         zfeather,
         ..Default::default()
     };
     let quads = l.quads();
-    l.r.set_fx_quads(l.fs, quads, l.time);
+    l.rig.r.set_fx_quads(&l.rig.fs, quads, l.rig.time);
     for _ in 0..8 {
         let frame = l.frame();
-        l.r.render(frame, None);
-        let _ = l.r.read_offscreen();
+        l.rig.r.render(frame, None);
+        let _ = l.rig.r.read_offscreen();
     }
-    l.r.cod4_options = Cod4Options::default();
-    l.r.frag_stats.as_ref()?.last.map(|(_, c)| c)
+    l.rig.r.cod4_options = Cod4Options::default();
+    l.rig.r.frag_stats.as_ref()?.last.map(|(_, c)| c)
 }
 
 /// cod4-client-perf.md 37. `VCOD_FRAG_STATS=1` also prints the entities'
@@ -829,14 +703,21 @@ fn cod4_live_sedan_entity_fill() {
     let seen = Arc::new(Mutex::new(None));
     let out = seen.clone();
     let mut sent = None;
-    let sets = [("sv_cheats", "1")];
     let view = "-279 1396 293 -15 28";
-    if session_sized("mp_crash", &sets, (1, (1920, 1080)), move |l| {
+    let war = War {
+        sets: CHEATS,
+        rig: plain((1920, 1080)),
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 3.0 {
             return false;
         }
         let Some(at) = sent else {
-            l.c.session.command(&format!("setviewpos {view}"));
+            l.rig
+                .cod4_mut()
+                .session
+                .command(&format!("setviewpos {view}"));
             sent = Some(l.t);
             return false;
         };
@@ -847,10 +728,10 @@ fn cod4_live_sedan_entity_fill() {
         l.eye = Vec3::new(v[0], v[1], v[2]);
         l.yaw = v[3].to_radians();
         l.pitch = -v[4].to_radians();
-        l.r.depth_prepass = true;
+        l.rig.r.depth_prepass = true;
         l.shot(Cod4Options::default(), "sedan_fill");
-        let names = l.c.drawn_names.borrow().clone();
-        let census = l.r.ent_census.borrow().clone();
+        let names = l.rig.cod4_mut().drawn_names.borrow().clone();
+        let census = l.rig.r.ent_census.borrow().clone();
         let sedan = names
             .iter()
             .find(|x| x.1.starts_with("vehicle_80s_sedan1") && (x.3 - l.eye).length() < 200.0)
@@ -860,7 +741,7 @@ fn cod4_live_sedan_entity_fill() {
             (
                 opaque(i).count(),
                 opaque(i).filter(|c| c.4).count(),
-                l.r.floatz_drawn.get(),
+                l.rig.r.floatz_drawn.get(),
             )
         });
         let (Some(on), Some(off)) = (frag_counts(l, true), frag_counts(l, false)) else {
@@ -868,13 +749,13 @@ fn cod4_live_sedan_entity_fill() {
             return true;
         };
         println!("feather on  {on:?}\nfeather off {off:?}");
-        let n = l.r.dynamic.instances.len() as u32;
+        let n = l.rig.r.dynamic.instances.len() as u32;
         for i in 0..n {
             let draws: Vec<_> = census.iter().filter(|c| c.0 == i).collect();
             if draws.is_empty() {
                 continue;
             }
-            l.r.ent_only.set(Some((i, None)));
+            l.rig.r.ent_only.set(Some((i, None)));
             let f = frag_counts(l, true).unwrap_or_default();
             let name = names
                 .iter()
@@ -891,7 +772,7 @@ fn cod4_live_sedan_entity_fill() {
                 f[1]
             );
             for d in &draws {
-                l.r.ent_only.set(Some((i, Some(d.1))));
+                l.rig.r.ent_only.set(Some((i, Some(d.1))));
                 let f = frag_counts(l, true).unwrap_or_default();
                 println!(
                     "  surface {} {} tris, {} stages, EQUAL {}: {} frags",
@@ -899,12 +780,11 @@ fn cod4_live_sedan_entity_fill() {
                 );
             }
         }
-        l.r.ent_only.set(None);
-        l.r.depth_prepass = false;
+        l.rig.r.ent_only.set(None);
+        l.rig.r.depth_prepass = false;
         true
-    })
-    .is_none()
-    {
+    });
+    if !ran {
         return;
     }
     let (opaque, equal, floatz) = seen.lock().unwrap().expect("no sedan by the eye");

@@ -330,12 +330,6 @@ impl Cod4Client {
         Some(done)
     }
 
-    /// A map change is loading; nothing reads the session until it lands.
-    #[cfg(all(feature = "testing", not(test)))]
-    pub(crate) fn map_loading(&self) -> bool {
-        self.map_load.is_some()
-    }
-
     /// The loading screen while a map change loads.
     pub(crate) fn map_load_quads(&mut self, size: (f32, f32)) -> Option<Vec<crate::hud::HudQuad>> {
         let (l, t0) = self.map_load.as_mut()?;
@@ -366,6 +360,17 @@ impl Cod4Client {
         self.cam_left = None;
         self.view_tags = None;
         self.reset_render();
+    }
+
+    /// Before the frame: the systeminfo's dvars, `sv_cheats` among them (`CL_SystemInfoChanged`,
+    /// iw3mp.exe 0x473ab0), then the `v`s.
+    pub(crate) fn take_server_dvars(&mut self, shell: &mut Shell) -> Vec<Effect> {
+        let mut out = match self.session.take_systeminfo() {
+            Some(si) => shell.apply_systeminfo(&si),
+            None => Vec::new(),
+        };
+        out.extend(self.session.menus.set_server_dvars(shell));
+        out
     }
 
     /// The fly keys held this frame, which a capture's camera flies by.
@@ -622,6 +627,9 @@ impl Cod4Client {
             let (gametype, name, objective) = self.hud.gametype_strings(&self.session);
             let m = &mut self.session.menus;
             (m.gametype, m.gametype_name, m.objective) = (gametype, name, objective);
+            if self.menu_has_mouse() {
+                self.session.menu_mouse(None, None, cx.r.screen_size());
+            }
         }
         let (team, map) = (self.session.own_team(), self.session.map_name());
         self.session.menus.team = team;
@@ -945,6 +953,7 @@ impl Cod4Client {
     /// Configstring 9's fog faded to when it changes, 824's vision set blended, 825's while `night`
     /// (cod4-world.md 11).
     fn look_frame(&mut self, cx: &mut ClientFrame, night: bool) {
+        cx.r.set_world_blur(self.session.menus.blur_world());
         if self.session.gamestate().is_some() {
             let cs = |n: u16| self.session.configstring(n);
             if let Some(fog) = self.look.configstrings(cs, self.render_time) {
@@ -2594,18 +2603,10 @@ fn weapon_list_of(s: &Cod4Session) -> Option<std::sync::Arc<[String]>> {
 #[cfg(test)]
 mod saw_tests {
     use super::*;
-    use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
+    use crate::harness::{clk_now, clk_sleep, since as clk_since};
     use crate::play::input::Action;
+    use crate::play::rig::{Cod4Opts, Rig, WAR, War};
     use std::time::Duration;
-
-    /// One client frame of the test, the mouse's turn first.
-    type Frame1<'a> = dyn FnMut(
-            &mut Cod4Client,
-            &mut FlyCamera,
-            &mut Renderer,
-            &mut crate::fx::sim::FxSystem,
-            [f32; 2],
-        ) + 'a;
 
     /// What the gunner's frames showed.
     #[derive(Debug, Default)]
@@ -2632,40 +2633,23 @@ mod saw_tests {
     /// Needs an adapter.
     #[test]
     fn cod4_live_saw_gunner_view() {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let root = install.root().to_path_buf();
-        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            Cod4Config {
-                map: "mp_backlot".into(),
-                gametype: "war".into(),
-                hostname: "vcod".into(),
-                max_clients: 4,
+        let war = War {
+            map: "mp_backlot",
+            sets: &[("sv_cheats", "1")],
+            rig: Cod4Opts {
+                samples: 1,
+                ..WAR.rig
             },
-            7,
-        );
-        sv.set_cvar("sv_cheats", "1");
-        sv.set_cvar("scr_game_playerwaittime", "1");
-        sv.set_cvar("scr_game_matchstarttime", "1");
-        sv.load(Some(&install)).unwrap();
-        // The watcher steps in the gunner's frames, on one held clock.
-        let (seen, watched) = run_held(
-            &mut sv,
-            move |addr| {
-                let watch = GunWatch::connect(addr);
-                play(&root, addr, watch)
-            },
-            |_, _, _| true,
-        );
-        let Some(seen) = seen else {
+            ..WAR
+        };
+        let mut shots = Vec::new();
+        let played = war.play(play, |sv, _, _| {
+            shots = sv.game.level.as_ref().unwrap().combat_shots().to_vec();
+            true
+        });
+        let Some((seen, watched)) = played else {
             return;
         };
-        let shots = sv.game.level.as_ref().unwrap().combat_shots().to_vec();
         println!("{seen:#?}");
         println!("server rounds {shots:?}");
         println!("{watched:?}");
@@ -2803,7 +2787,7 @@ mod saw_tests {
             }
         }
 
-        fn step(&mut self, root: &std::path::Path) {
+        fn step(&mut self) {
             const GUN: u32 = 393;
             let s = &mut self.s;
             s.step(clk_since(self.t0).as_secs_f64() * 1000.0).unwrap();
@@ -2816,7 +2800,8 @@ mod saw_tests {
                 return;
             };
             let (models, weapons, _) = self.loaded.get_or_insert_with(|| {
-                crate::cod4_fly::load_bodies(&root.into(), "mp_backlot", &s.entity_assets())
+                let install = vcod_cod4::testing::cod4_install().unwrap();
+                crate::cod4_fly::load_bodies(install.home(), "mp_backlot", &s.entity_assets())
                     .unwrap()
             });
             let list = s.gamestate().map(weapon_list).unwrap_or_default();
@@ -2865,136 +2850,41 @@ mod saw_tests {
         }
     }
 
-    /// `None` without an adapter.
-    fn play(
-        root: &std::path::Path,
-        addr: std::net::SocketAddr,
-        mut watch: GunWatch,
-    ) -> (Option<Seen>, Watched) {
-        use crate::audio::{AudioOpts, AudioSystem, bank};
+    /// The watcher steps in the gunner's frames, on one held clock.
+    fn play(rig: &mut Rig) -> (Seen, Watched) {
         use crate::renderer::Frame;
         const GUN: u32 = 393;
-        const W: u32 = 640;
-        const H: u32 = 384;
-        let join = crate::play::cod4_menus::Join {
-            team: Some("allies".into()),
-            class: Some("assault_mp,0".into()),
-        };
-        let mut s =
-            Cod4Session::connect(addr, crate::play::cod4::Connect::new("gunner", join)).unwrap();
-        let t0 = clk_now();
-        while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-            s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            watch.step(root);
-            clk_sleep(Duration::from_millis(16));
-        }
-        assert!(s.spawn().is_some(), "never spawned");
-        let map =
-            crate::cod4_fly::load(&root.into(), None, "mp_backlot", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-        for (p, w) in &map.sound_files {
-            fs.overlay(p, w.clone());
-        }
-        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (W, H)) else {
-            s.disconnect();
-            return (None, watch.finish());
-        };
-        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-        r.set_material_lib(map.materials.clone());
-        r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::cod4();
-        let localized = vcod_common::localize::Localized::load(&fs, "english");
-        let ui = crate::frontend::Ui::without_menus(&fs);
-        let mut audio = AudioSystem::with_aliases(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
-            },
-            Default::default(),
-        );
-        audio.on_gamestate("mp_backlot");
-        let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = Cod4Client::new(s, map.level);
-        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
+        let server = rig.cod4_mut().session.server();
+        let mut watch = GunWatch::connect(server.expect("joined"));
         let mut seen = Seen::default();
-        let start = clk_now();
-        let mut last = start;
-        // One frame as the app runs it, the mouse's turn first.
-        let mut frame = |c: &mut Cod4Client,
-                         cam: &mut FlyCamera,
-                         r: &mut Renderer,
-                         fx: &mut crate::fx::sim::FxSystem,
-                         look: [f32; 2]| {
-            cam.look(look);
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let mut cx = ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx,
-                ui: &ui,
-                r,
-                console_open: false,
-                time: clk_since(start).as_secs_f64(),
-                dt,
-            };
-            c.pump(&mut cx, cam);
-            cx.fx.step(dt, cx.time, None);
-            c.session.take_commands();
-            watch.step(root);
-            clk_sleep(Duration::from_millis(16));
-        };
-        let run = |c: &mut Cod4Client,
-                   cam: &mut FlyCamera,
-                   r: &mut Renderer,
-                   fx: &mut crate::fx::sim::FxSystem,
-                   frame: &mut Frame1,
-                   ms: u64| {
+        // Frames for `ms`, one at least, the mouse's turn first in each.
+        let mut run = |rig: &mut Rig, ms: u64, look: [f32; 2]| {
             let end = clk_now() + Duration::from_millis(ms);
             while clk_now() < end {
-                frame(c, cam, r, fx, [0.0, 0.0]);
+                rig.cam.look(look);
+                rig.frame().unwrap();
+                watch.step();
+                clk_sleep(Duration::from_millis(16));
             }
         };
-        let ps = |c: &Cod4Client, n: &str| {
-            c.session
-                .client()
-                .snapshots
-                .last()
-                .and_then(|f| f.ps.get(n))
-                .unwrap_or(0)
+        const STILL: [f32; 2] = [0.0, 0.0];
+        run(rig, 2500, STILL);
+        rig.cod4_mut().session.command("setviewpos -770 68 320 0");
+        run(rig, 1500, STILL);
+        rig.key(Action::Use, true);
+        run(rig, 200, STILL);
+        rig.key(Action::Use, false);
+        run(rig, 800, STILL);
+        let ps = &rig.cod4_mut().session.client().snapshots.last().unwrap().ps;
+        assert_eq!(ps.get("viewlocked_entNum"), Some(GUN), "not on the gun");
+        let shot = |rig: &mut Rig, name: &str| {
+            let (cam, aspect) = (&rig.cam, rig.r.aspect());
+            let frame = Frame::new(cam.pos, (cam.yaw, cam.pitch), 55.0, aspect, rig.time);
+            rig.shot(frame, name)
         };
-        run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 2500);
-        c.session.command("setviewpos -770 68 320 0");
-        run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 1500);
-        c.session.input.key(Action::Use, true);
-        run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 200);
-        c.session.input.key(Action::Use, false);
-        run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 800);
-        assert_eq!(ps(&c, "viewlocked_entNum"), GUN, "not on the gun");
-        let shot = |r: &mut Renderer, cam: &FlyCamera| {
-            let time = clk_since(start).as_secs_f64();
-            let frame = Frame::new(cam.pos, (cam.yaw, cam.pitch), 55.0, r.aspect(), time);
-            r.render(frame, None);
-            r.read_offscreen().unwrap().2
-        };
-        let save = |px: &[u8], name: &str| {
-            if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-                let rgba: Vec<u8> = px.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-                let path = std::path::Path::new(&dir).join(format!("saw_{name}.tga"));
-                image::save_buffer(path, &rgba, W, H, image::ExtendedColorType::Rgba8).unwrap();
-            }
-        };
-        let with = shot(&mut r, &cam);
-        save(&with, "mounted");
-        r.set_dynamic_models(&[]);
-        let without = shot(&mut r, &cam);
+        let with = shot(rig, "saw_mounted");
+        rig.r.set_dynamic_models(&[]);
+        let without = shot(rig, "saw_bare");
         let diff: Vec<f32> = with
             .chunks(4)
             .zip(without.chunks(4))
@@ -3004,42 +2894,41 @@ mod saw_tests {
         seen.gun_pixels = diff.len();
         seen.gun_light = diff.iter().sum::<f32>() / diff.len().max(1) as f32;
         // Fire a second.
-        c.session.input.key(Action::Attack, true);
+        rig.key(Action::Attack, true);
         let end = clk_now() + Duration::from_millis(1000);
         let mut saved = false;
         while clk_now() < end {
-            frame(&mut c, &mut cam, &mut r, &mut fx, [0.0, 0.0]);
+            run(rig, 1, STILL);
+            let eye = rig.cam.pos;
+            let c = rig.cod4_mut();
             if let Some((_, p)) = c.vehicles.tag(GUN, "tag_flash") {
-                seen.flash_from_eye = Some(p.origin.distance(cam.pos));
+                seen.flash_from_eye = Some(p.origin.distance(eye));
             }
             seen.rounds.extend(c.take_rounds_seen());
             if !saved && clk_now() + Duration::from_millis(500) > end {
                 saved = true;
-                save(&shot(&mut r, &cam), "firing");
+                shot(rig, "saw_firing");
             }
         }
-        c.session.input.key(Action::Attack, false);
-        seen.effects = c.effects_named().unwrap_or_default();
+        rig.key(Action::Attack, false);
+        seen.effects = rig.cod4_mut().effects_named().unwrap_or_default();
         // Turn right and up past the arcs, a few degrees a frame.
         for _ in 0..40 {
-            frame(&mut c, &mut cam, &mut r, &mut fx, [-1.5, -1.0]);
-            seen.pitches.push(-cam.pitch.to_degrees());
-            if let Some((_, p)) = c.vehicles.tag(GUN, "tag_player") {
-                seen.eye_off = seen.eye_off.max(p.origin.distance(cam.pos));
+            run(rig, 1, [-1.5, -1.0]);
+            seen.pitches.push(-rig.cam.pitch.to_degrees());
+            let eye = rig.cam.pos;
+            if let Some((_, p)) = rig.cod4_mut().vehicles.tag(GUN, "tag_player") {
+                seen.eye_off = seen.eye_off.max(p.origin.distance(eye));
             }
         }
-        run(&mut c, &mut cam, &mut r, &mut fx, &mut frame, 300);
-        save(&shot(&mut r, &cam), "up");
-        if let Some((_, p)) = c.vehicles.tag(GUN, "tag_flash") {
+        run(rig, 300, STILL);
+        shot(rig, "saw_up");
+        let yaw = rig.cam.yaw.to_degrees();
+        if let Some((_, p)) = rig.cod4_mut().vehicles.tag(GUN, "tag_flash") {
             let f = p.axis[0];
-            let yaw = f.y.atan2(f.x).to_degrees();
-            seen.yaw_off = angle_normalize180(yaw - cam.yaw.to_degrees());
+            seen.yaw_off = angle_normalize180(f.y.atan2(f.x).to_degrees() - yaw);
         }
-        c.session.disconnect();
-        for e in errors.lock().unwrap().iter() {
-            log::warn!("wgpu: {e}");
-        }
-        (Some(seen), watch.finish())
+        (seen, watch.finish())
     }
 }
 

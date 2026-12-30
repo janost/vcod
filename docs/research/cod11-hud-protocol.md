@@ -2816,7 +2816,8 @@ intermission have none, and `cg_drawStatus 0` keeps it.
 **The scan** (`0x30016e50`, UO `0x3001a4d0`). A point trace from the drawn
 view's origin (`0x30209594`) 8192 units (`0x30069688`) along its forward axis
 (`0x302095a0`), passing `cg.snap->ps.clientNum`, through `CG_PointTrace`
-(cod11-player-clip.md 5): the world, then the snapshot's solid entities.
+(cod11-player-clip.md 5): the world, then the snapshot's solid entities, a
+player as his box (cod11-player-clip.md 2.6).
 
 - 1.1 and 1.5: mask 0x2000001. An entity below 64 is stored with `cg.time`
   (`0x3020c8c8`, `0x3020c8cc`).

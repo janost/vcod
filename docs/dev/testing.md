@@ -177,9 +177,10 @@ example runs them by name: `cargo run -p vcod --features testing
 | `cod2_map_census` | `COD2_DIR` | every stock CoD2 map (CoD2 map census, below) | `tools/cod2_census.rs` |
 | `cod2_load_profile` | `COD2_DIR`, `VCOD_PROFILE_MAPS`, a Vulkan adapter (lavapipe will do) | the CoD2 map load's stages (Performance, below) | `renderer/cod2_profile.rs` |
 
-The rigs a tool shares with the live gates (`play/cod4_sweep.rs`,
-`play/cod2_soak.rs`, the clock reads in `harness.rs`) stay in the crate
-under `cfg(any(test, feature = "testing"))`.
+The rig a tool shares with the live gates (`play/rig.rs`, the clock reads in
+`harness.rs`) stays in the crate under `cfg(any(test, feature = "testing"))`.
+A tool or a live test draws its frames through the session's frame function
+(`session::run_frame`, by way of `Rig::frame`).
 
 ## Refactor checks
 
@@ -348,9 +349,9 @@ joins and war pairs on it are `play/cod4/live.rs`).
   deadlines run out before it spawns. The browser's and the front end's
   `TestServer` serves on a `sim` clock it puts the starting thread on, and
   a `cod4_loading::Loader`'s worker runs on its starter's clock: the thread
-  polling the loader waits off the clock, so only the worker moves it. `play/cod4_sweep.rs`'s `rig` and
-  `answer_menu` wait on the thread's `sim` clock, the wall off one (the
-  sweep and the soak).
+  polling the loader waits off the clock, so only the worker moves it. The
+  rig (`play/rig.rs`) waits on the thread's `sim` clock, the wall off one
+  (the sweep and the soak).
 - `play::cod4::tests::cod4x`'s live tests are the exception: they join the
   CoD4x release on the wall clock. Each runs `tools/cod4x_capture.sh` and
   its own binary again inside that script's namespace

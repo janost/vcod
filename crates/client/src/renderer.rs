@@ -501,7 +501,7 @@ pub struct Renderer {
     /// A CoD4 shellshock's screen for the next frame, over
     /// [`Self::shock_blend`] (`set_cod4_shock`).
     cod4_shock: Option<crate::play::cod4_shock::Screen>,
-    /// The CoD2 view's blur radius (`set_world_blur`).
+    /// The view's blur radius (`set_world_blur`).
     world_blur: f32,
     /// When the blend last captured, on [`crate::screen_blend::Trail::now`]'s clock.
     shock_captured_at: Option<i32>,

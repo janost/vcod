@@ -218,7 +218,7 @@ impl Cod4Front {
         taken || key == MenuKey::Escape
     }
 
-    /// Raw counts `d` (a captured pointer) or a window position `at` on a `size` window.
+    /// [`ScriptMenus::mouse_move`].
     pub(crate) fn mouse(&mut self, d: Option<[f32; 2]>, at: Option<[f32; 2]>, size: (f32, f32)) {
         let out = self.menus.mouse_move(d, at, size, &self.gs);
         log_unsent(out);
@@ -493,6 +493,11 @@ impl App {
             None => self.audio.music_stop(0),
         }
         let join = f.frame(Instant::now());
+        if f.active()
+            && let Some(r) = &self.renderer
+        {
+            f.mouse(None, None, r.screen_size());
+        }
         let requests = f.take_requests();
         let failed = f.menus.browser.take_failure();
         if let Some(text) = failed {

@@ -6,7 +6,7 @@ use crate::entity_material::wgpu_blend_factor;
 use crate::renderer::gpu_util;
 use std::collections::BTreeSet;
 use vcod_common::game::Game;
-use vcod_common::material::TexFilter;
+use vcod_common::material::{Blend2d, TexFilter};
 
 /// Debug-HUD glyph budget per frame; lines past it are cut.
 pub(super) const MAX_HUD_GLYPHS: usize = 1024;
@@ -25,7 +25,7 @@ pub(super) struct HudTextPass {
 /// On-screen HUD (chat, killfeed, scoreboard, status). Same lazy texture
 /// cache and run pattern as [`FxPass`]; no depth test.
 pub(super) struct HudPass {
-    /// [`HUD_ALPHA`], [`HUD_ADDITIVE`], then a script stage's own blend on its first draw.
+    /// Straight alpha and additive, then a script stage's or a material's own on its first draw.
     pub(super) pipelines: Vec<HudPipelines>,
     pub(super) shader: wgpu::ShaderModule,
     pub(super) layout: wgpu::PipelineLayout,
@@ -45,29 +45,21 @@ pub(super) struct HudPass {
     pub(super) quad_count: usize,
 }
 
-/// A stage's `blendFunc`, `None` for none.
-type HudBlend = Option<(BlendFactor, BlendFactor)>;
-
 pub(super) struct HudPipelines {
-    blend: HudBlend,
+    blend: Blend2d,
     /// For the map pass, which carries the depth target.
     map: wgpu::RenderPipeline,
     /// For the single-sample pass after the bloom.
     after: wgpu::RenderPipeline,
 }
 
-const HUD_ALPHA: usize = 0;
-const HUD_ADDITIVE: usize = 1;
-
 impl HudPass {
     /// The pipelines that blend as `blend`, built on the first ask.
-    fn blend(&mut self, device: &wgpu::Device, blend: &HudBlend) -> usize {
-        if let Some(i) = self.pipelines.iter().position(|p| p.blend == *blend) {
+    fn blend(&mut self, device: &wgpu::Device, blend: Blend2d) -> usize {
+        if let Some(i) = self.pipelines.iter().position(|p| p.blend == blend) {
             return i;
         }
-        let (src, dst) = blend
-            .as_ref()
-            .unwrap_or(&(BlendFactor::One, BlendFactor::Zero));
+        let (src, dst) = (blend.factors.as_ref()).unwrap_or(&(BlendFactor::One, BlendFactor::Zero));
         let state = wgpu::BlendState {
             color: wgpu::BlendComponent {
                 src_factor: wgpu_blend_factor(src),
@@ -81,7 +73,7 @@ impl HudPass {
                 operation: wgpu::BlendOperation::Add,
             },
         };
-        let made = self.pipelines_of(device, *blend, state);
+        let made = self.pipelines_of(device, blend, state);
         self.pipelines.push(made);
         self.pipelines.len() - 1
     }
@@ -89,13 +81,13 @@ impl HudPass {
     fn pipelines_of(
         &self,
         device: &wgpu::Device,
-        blend: HudBlend,
+        blend: Blend2d,
         state: wgpu::BlendState,
     ) -> HudPipelines {
         HudPipelines {
             blend,
-            map: self.pipeline(device, self.samples, true, state),
-            after: self.pipeline(device, 1, false, state),
+            map: self.pipeline(device, self.samples, true, blend.cutout, state),
+            after: self.pipeline(device, 1, false, blend.cutout, state),
         }
     }
 
@@ -104,6 +96,7 @@ impl HudPass {
         device: &wgpu::Device,
         samples: u32,
         depth: bool,
+        cutout: bool,
         blend: wgpu::BlendState,
     ) -> wgpu::RenderPipeline {
         device.create_render_pipeline(&wgpu::RenderPipelineDescriptor {
@@ -125,7 +118,7 @@ impl HudPass {
             },
             fragment: Some(wgpu::FragmentState {
                 module: &self.shader,
-                entry_point: Some("fs_main"),
+                entry_point: Some(if cutout { "fs_cutout" } else { "fs_main" }),
                 compilation_options: Default::default(),
                 targets: &[Some(wgpu::ColorTargetState {
                     format: self.format,
@@ -176,11 +169,11 @@ impl HudPass {
     }
 }
 
-/// A HUD image and its bind group, which holds `r_textureMode`'s sampler
-/// for the image's address mode and is rebuilt when the mode changes.
+/// A HUD image and its bind group, which holds the samplers `how` asks for and
+/// is rebuilt when `r_textureMode` changes.
 pub(super) struct HudTexture {
     pub(super) view: wgpu::TextureView,
-    pub(super) clamp: Clamp,
+    pub(super) how: HudImage,
     pub(super) bg: wgpu::BindGroup,
     /// Retail's default shader, which draws whatever the quad's colour.
     pub(super) default: bool,
@@ -396,6 +389,7 @@ pub(super) struct HudUpload<'a> {
 
 impl HudUpload<'_> {
     fn has_image(&self, fs: &dyn AssetSource, key: &str) -> bool {
+        let key = unfiltered(key);
         hud_texture_path(key, self.image_map, fs) != HudTex::Missing
             || cod2_hud_image(fs, self.lib, key).is_some()
     }
@@ -412,7 +406,8 @@ impl HudUpload<'_> {
             let name = default_shader_fallback(key).unwrap_or(key);
             let how = hud_image(name, self.lib.get(name), &pass.mip_names);
             let material_image = cod2_hud_image(fs, self.lib, name);
-            let tex = self.load(pass, fs, (key, material_image), self.image_map, how);
+            let key_image = (unfiltered(key), material_image);
+            let tex = self.load(pass, fs, key_image, self.image_map, how);
             pass.textures.insert(key.to_string(), tex);
         }
         pass.textures.get(key)?.as_ref()
@@ -555,15 +550,20 @@ impl HudUpload<'_> {
                         let rgba = fx_stage_rgba(Some(st), quad.rgba, self.identity_light, time);
                         verts.extend(self.quad_verts(quad, rgba, uv));
                     }
-                    let blend = pass.blend(self.device, &st.blend);
+                    let blend = Blend2d {
+                        factors: st.blend,
+                        cutout: false,
+                    };
+                    let blend = pass.blend(self.device, blend);
                     runs.push((key, group.len(), blend));
                 }
                 continue;
             }
-            let (key, blend) = match texture.strip_prefix(hud::ADDITIVE) {
-                Some(k) => (Arc::from(k), HUD_ADDITIVE),
-                None => (texture.clone(), HUD_ALPHA),
+            let (key, blend) = match hud::split_blend(texture) {
+                (Blend2d::ALPHA, _) => (texture.clone(), Blend2d::ALPHA),
+                (own, k) => (Arc::from(k), own),
             };
+            let blend = pass.blend(self.device, blend);
             let default = self.texture(pass, fs, &key).is_some_and(|t| t.default);
             let name = default_shader_fallback(&key).unwrap_or(&key);
             let scale = colour_scale(self.lib.get(name), self.identity_light);
@@ -589,8 +589,8 @@ impl HudUpload<'_> {
     }
 }
 
-/// `hud.wgsl` samples an image with mipmaps through `r_textureMode`'s sampler,
-/// one without through `GL_LINEAR`.
+/// `hud.wgsl` samples an image with mipmaps through [`TexSamplers::hud`], one
+/// without through `GL_LINEAR` or by the nearest texel.
 pub(super) fn create_hud_pass(
     device: &wgpu::Device,
     format: wgpu::TextureFormat,
@@ -653,14 +653,11 @@ pub(super) fn create_hud_pass(
         runs: Vec::new(),
         quad_count: 0,
     };
-    for (dst, state) in [
-        (
-            BlendFactor::OneMinusSrcAlpha,
-            wgpu::BlendState::ALPHA_BLENDING,
-        ),
-        (BlendFactor::One, add),
+    for (blend, state) in [
+        (Blend2d::ALPHA, wgpu::BlendState::ALPHA_BLENDING),
+        (Blend2d::of(BlendFactor::SrcAlpha, BlendFactor::One), add),
     ] {
-        let made = pass.pipelines_of(device, Some((BlendFactor::SrcAlpha, dst)), state);
+        let made = pass.pipelines_of(device, blend, state);
         pass.pipelines.push(made);
     }
     pass
@@ -749,11 +746,13 @@ pub(super) struct HudImage {
     pub(super) mip: bool,
     pub(super) picmip: bool,
     pub(super) clamp: Clamp,
+    /// CoD4's materials of filter 1 (cod4-world.md 9.11).
+    pub(super) nearest: bool,
 }
 
-/// A scripted stage takes its flags from its keywords. An implicit shader takes
-/// 3 (mipmapped, picmipped, repeating) from `RE_RegisterShader`, for the names
-/// in `mip_names`, and 0x30 (clamped) from `RE_RegisterShaderNoMip`.
+/// A script's keywords, else 3 (mipmapped, picmipped, repeating) from `RE_RegisterShader`, for the
+/// names in `mip_names`, and 0x30 (clamped) from `RE_RegisterShaderNoMip`. A CoD4 name says its
+/// filter in front.
 pub(super) fn hud_image(
     name: &str,
     sh: Option<&Material>,
@@ -770,14 +769,24 @@ pub(super) fn hud_image(
             mip: !sh.nomipmaps,
             picmip: !sh.nopicmip,
             clamp,
+            nearest: false,
         };
     }
     let mip = mip_names.contains(&hud_image_key(name));
     HudImage {
-        mip,
+        mip: mip || name.starts_with(hud::MIPMAPPED),
         picmip: mip,
         clamp: if mip { Clamp::NONE } else { Clamp::BOTH },
+        nearest: name.starts_with(hud::NEAREST),
     }
+}
+
+/// `name` without the filter in front.
+fn unfiltered(name: &str) -> &str {
+    let mipmapped = name.strip_prefix(hud::MIPMAPPED);
+    mipmapped
+        .or_else(|| name.strip_prefix(hud::NEAREST))
+        .unwrap_or(name)
 }
 
 /// A 2D image name as `hud_mip_names` stores it: lowercase, no extension.
@@ -807,22 +816,26 @@ pub(super) fn hud_mip_names(weapons: &[Option<vcod_common::weapon::WeaponDef>]) 
     names
 }
 
-/// The bind group for a HUD texture: the image, `r_textureMode`'s sampler
-/// and the `GL_LINEAR` one, both of the image's address mode.
+/// The bind group for a HUD texture: the image, the sampler of one with mipmaps
+/// and of one without, both of the image's address mode.
 pub(super) fn hud_bind_group(
     device: &wgpu::Device,
     layout: &wgpu::BindGroupLayout,
     tex: &TexSamplers,
     view: &wgpu::TextureView,
-    clamp: Clamp,
+    HudImage { clamp, nearest, .. }: HudImage,
 ) -> wgpu::BindGroup {
+    let unmipped = match nearest {
+        true => TexSamplers::row(TexFilter::Point),
+        false => TexSamplers::UNMIPPED,
+    };
     device.create_bind_group(&wgpu::BindGroupDescriptor {
         label: Some("hud texture"),
         layout,
         entries: &gpu_util::entries([
             wgpu::BindingResource::TextureView(view),
-            wgpu::BindingResource::Sampler(tex.get(TexSamplers::row(TexFilter::Common), clamp)),
-            wgpu::BindingResource::Sampler(tex.get(TexSamplers::UNMIPPED, clamp)),
+            wgpu::BindingResource::Sampler(tex.hud(clamp)),
+            wgpu::BindingResource::Sampler(tex.get(unmipped, clamp)),
         ]),
     })
 }
@@ -870,10 +883,10 @@ pub(super) fn resolve_hud_texture(
     };
     let levels = texture_settings::prepare(&mut img, picmip, gamma, store, mips);
     let view = upload_levels(device, queue, name, &img, &levels);
-    let bg = hud_bind_group(device, texture_layout, tex, &view, how.clamp);
+    let bg = hud_bind_group(device, texture_layout, tex, &view, how);
     Some(HudTexture {
         view,
-        clamp: how.clamp,
+        how,
         bg,
         default,
     })

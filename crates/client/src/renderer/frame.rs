@@ -168,13 +168,24 @@ impl Renderer {
             .look
             .and_then(|l| l.film)
             .filter(|_| self.cod4_options.film);
+        // a `blurWorld` menu's blur, drawn over the glow (cod2-materials.md 9.13)
+        let world_blur = self
+            .world
+            .as_ref()
+            .is_some_and(|w| w.cod2.is_some())
+            .then(|| {
+                crate::cod2_glow::blur_plan(self.world_blur, self.config.width, self.config.height)
+            })
+            .flatten();
+        // what of CoD4's depth of field and glow shows through it (cod4-hud.md 12.8)
+        let through = world_blur.as_ref().map_or(1.0, |b| 1.0 - b.alpha);
         // a CoD4 glow: the setup reads the film off or on, and the post
         // pass adds the result after the film
         let glow4 = self
             .level
             .look
             .and_then(|l| l.glow)
-            .filter(|_| self.cod4_options.glow)
+            .filter(|_| self.cod4_options.glow && through > 0.0)
             .and_then(|g| {
                 let consts = film.unwrap_or(crate::post::Film::OFF);
                 crate::cod2_glow::plan_cod4(
@@ -183,14 +194,14 @@ impl Renderer {
                     self.config.width,
                     self.config.height,
                 )
-                .map(|p| (p, g.intensity))
+                .map(|p| (p, g.intensity * through))
             });
         // CoD4's depth of field blurs the resolved world before the
         // film and the glow (`RB_ProcessPostEffects`)
         let dof4 = self
             .cod4_dof
             .take()
-            .filter(|d| self.cod4_options.dof && self.world.is_some() && d.used());
+            .filter(|d| self.cod4_options.dof && self.world.is_some() && d.used() && through > 0.0);
         let post =
             self.post_settings.active(hdr) || film.is_some() || glow4.is_some() || dof4.is_some();
         if post != self.effects_read_post {
@@ -319,15 +330,6 @@ impl Renderer {
                     self.config.height,
                     sky_cube.is_some(),
                 )),
-            })
-            .flatten();
-        // a `blurWorld` menu's blur, after the glow (cod2-materials.md 9.13)
-        let world_blur = self
-            .world
-            .as_ref()
-            .is_some_and(|w| w.cod2.is_some())
-            .then(|| {
-                crate::cod2_glow::blur_plan(self.world_blur, self.config.width, self.config.height)
             })
             .flatten();
         // A CoD4 shellshock's capture and blends run single-sampled

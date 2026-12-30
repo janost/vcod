@@ -27,13 +27,14 @@ fn main() -> anyhow::Result<()> {
         let f = |o: usize| f32::from_le_bytes(r[o..o + 4].try_into().unwrap());
         let i = |o: usize| i32::from_le_bytes(r[o..o + 4].try_into().unwrap());
         println!(
-            "menu {name} rect {} {} {} {} align {} {} items {}",
+            "menu {name} rect {} {} {} {} align {} {} blurWorld {} items {}",
             f(4),
             f(8),
             f(12),
             f(16),
             i(20),
             i(24),
+            f(192),
             m.items.len()
         );
         for (k, v) in [

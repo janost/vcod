@@ -10,7 +10,7 @@ use crate::assets::material::Material;
 use crate::assets::ui::Font;
 use crate::assets::weapon::Weapon;
 use crate::install::{Install, STARTUP_ZONES, zone_flags};
-use crate::map::stub_name;
+use crate::map::{SamplerState, stub_name};
 use crate::net::delta;
 use crate::net::fields::HUDELEM;
 use crate::pmove::weapon::WeaponDef;
@@ -21,7 +21,7 @@ use crate::weapon_file::TextWeapon;
 use anyhow::Result;
 use std::collections::{HashMap, HashSet};
 use vcod_common::game::Game;
-use vcod_common::material::BlendFactor;
+use vcod_common::material::{AlphaFunc, Blend2d};
 use vcod_common::text::{atoi, cmd_tokenize, latin1};
 
 /// The server dvar mirror: names at `CS_CODINFO..CS_CODINFO_VALUE`, each value
@@ -397,13 +397,12 @@ pub struct KillIcon {
 /// What the HUD draws with, out of [`HUD_ZONES`] and the map's zone.
 #[derive(Clone, Debug, Default)]
 pub struct HudAssets {
-    /// `fonts/smallFont`, `fonts/normalFont`, ... by name, with their
-    /// glyph page's image name.
-    pub fonts: Vec<(Font, Option<String>)>,
-    /// A material's name, lowercased, to its colour map's image name.
-    pub images: HashMap<String, String>,
-    /// The materials, lowercased, that blend (SrcAlpha, One).
-    pub additive: HashSet<String>,
+    /// `fonts/smallFont`, `fonts/normalFont`, ... by name, with their glyph page.
+    pub fonts: Vec<(Font, Option<ColourMap>)>,
+    /// A material's name, lowercased, to its colour map.
+    pub images: HashMap<String, ColourMap>,
+    /// How each material, lowercased, blends that is not straight alpha (cod4-hud.md 27).
+    pub blends: HashMap<String, Blend2d>,
     /// The materials a sprite in the scene draws with, lowercased.
     pub in_scene: HashSet<String>,
     /// The localized strings by key (`MP_CONNECTED`).
@@ -703,15 +702,14 @@ impl HudAssets {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
                 let name = m.name.to_ascii_lowercase();
-                let blend = m
-                    .state_bits
-                    .first()
-                    .and_then(|&b| GfxState::decode(b).blend);
-                match blend {
-                    Some((BlendFactor::SrcAlpha, BlendFactor::One)) => {
-                        self.additive.insert(name.clone())
-                    }
-                    _ => self.additive.remove(&name),
+                let state = m.state_bits.first().map(|&b| GfxState::decode(b));
+                let blend = state.map(|s| Blend2d {
+                    factors: s.blend,
+                    cutout: s.alpha_func == Some(AlphaFunc::Ge128),
+                });
+                match blend.filter(|b| *b != Blend2d::ALPHA) {
+                    Some(b) => self.blends.insert(name.clone(), b),
+                    None => self.blends.remove(&name),
                 };
                 self.images.insert(name, img);
             }
@@ -801,7 +799,7 @@ impl HudAssets {
     }
 
     /// `name` (`fonts/normalFont`) in any case.
-    pub fn font(&self, name: &str) -> Option<&(Font, Option<String>)> {
+    pub fn font(&self, name: &str) -> Option<&(Font, Option<ColourMap>)> {
         self.fonts
             .iter()
             .find(|(f, _)| f.name.eq_ignore_ascii_case(name))
@@ -813,16 +811,25 @@ fn zone_material(a: &Assets, w: &Weapon, field: &str) -> Option<String> {
     Some(stub_name(&a.materials[m.index()].name).to_string())
 }
 
-/// A material's colour map: its 2D (semantic 0) or colour (2) texture's
-/// image, else its first; a reference to another zone's image (`,name`)
-/// by its name.
-pub fn colour_image(a: &Assets, m: &Material) -> Option<String> {
+/// A material's colour map: the image's name and how the material samples it.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ColourMap {
+    pub image: String,
+    pub state: SamplerState,
+}
+
+/// A material's 2D (semantic 0) or colour (2) texture, else its first; a reference to another
+/// zone's image (`,name`) by its name.
+pub fn colour_image(a: &Assets, m: &Material) -> Option<ColourMap> {
     let t = m
         .textures
         .iter()
         .find(|t| matches!(t.semantic, 0 | 2) && t.image.is_some())
         .or_else(|| m.textures.iter().find(|t| t.image.is_some()))?;
-    Some(stub_name(&a.images[t.image?.index()].name).to_string())
+    Some(ColourMap {
+        image: stub_name(&a.images[t.image?.index()].name).to_string(),
+        state: SamplerState(t.sampler_state),
+    })
 }
 
 #[cfg(test)]

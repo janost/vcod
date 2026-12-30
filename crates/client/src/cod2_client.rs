@@ -525,7 +525,6 @@ impl Cod2Client {
             std::mem::replace(&mut self.shock, play::shock::ShockFrame::rest()),
             first,
             camera::DEFAULT_FOV_DEG,
-            (f.time_ms, (dt * 1000.0) as i32),
             s.gun_kick(),
             s.predicting(),
             s.land_gun(),

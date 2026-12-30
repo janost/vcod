@@ -2130,6 +2130,12 @@ disassembly).
   Force Trilinear makes both linear, Force Bilinear both nearest, and
   `r_texFilterDisable` none and the nearest texel for all. VERIFIED (the
   table's words, the disassembly).
+- The level is the device's: the states set are the filters, the anisotropy,
+  the address modes and the mip bias (0x633360, state 8). The bias is
+  `r_texFilterMipBias` (0xd569714 to 0xcc9d0d4), 0 by default. VERIFIED (the
+  disassembly). So a nearest mip filter reads level `round(log2(texels a
+  pixel))`, where the image has that level. INFERRED (Direct3D's rule; the
+  HUD's pictures agree).
 - Of the 7222 colour maps the stock zones' materials name, 5283 are filter 3
   with nearest mips, 1758 filter 3 with linear ones, 33 filter 4, 132 filter
   2 and 16 filter 1, neither with mips. 108 images of filter 2, icons and
@@ -2143,9 +2149,10 @@ disassembly).
   `Handle::filtered` puts a texture's on its image handle, and a colour map
   without a mip filter loads without mips. wgpu takes anisotropy only with
   linear mips, so a texture of filter 3 or 4 blends its mips whatever its
-  byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages,
-  effects and the HUD share the common byte's filter (3, nearest mips), but for
-  the clouds of filter 4 (cod4-effects.md 5).
+  byte says, unless `r_texFilterAnisoMax` is 1. The world's plain stages and
+  effects share the common byte's filter (3, nearest mips), but for the clouds
+  of filter 4 (cod4-effects.md 5). The HUD draws flat, so it leaves out the
+  anisotropy and keeps the nearest mip (`TexSamplers::hud`).
 - The water's height map says filter 2 without mips; vcod reads it with
   mips.
 
