@@ -29,6 +29,8 @@ rects placed by their screen alignment
   quality, the console key and Draw HUD.
 - The browser's filter popup filters by all its rows, pure servers only at
   first.
+- The Mods menu lists the folders with an iwd, and the stock game to go back
+  to.
 - Player profiles are created, picked and deleted as retail's
   (`players/<name>/`, `active.txt`), each with its own `vcod_mp.cfg`.
 

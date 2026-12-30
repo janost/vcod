@@ -6,6 +6,7 @@
 
 use std::time::Instant;
 
+use vcod_common::game::Game;
 use vcod_common::game_dir::{Home, has_uo};
 use vcod_common::pk3::{ModEntry, mod_list};
 use vcod_common::text::atoi_msvc;
@@ -27,8 +28,8 @@ pub(super) enum ModRow {
 }
 
 /// `UI_LoadMods`' rows, at most 64 mods, and United Offensive where its folder would stand.
-pub(super) fn mods_beside((home, base): &(Home, String)) -> Vec<ModRow> {
-    let mut mods = mod_list(home, base);
+pub(super) fn mods_beside((home, base): &(Home, String), game: Game) -> Vec<ModRow> {
+    let mut mods = mod_list(home, base, game);
     mods.truncate(64);
     let uo_at = mods.partition_point(|m| m.dir.to_ascii_lowercase().as_str() < "uo");
     let mut rows: Vec<ModRow> = mods.into_iter().map(ModRow::Mod).collect();

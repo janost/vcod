@@ -194,7 +194,9 @@ scales in the stock HUD and menus, whole hundredths also change the font of
   for both games' hudelems.
 - `Item_Text_AutoWrapped_Paint` centres a line on half its int width by an
   integer division (Mac 0x166eac), as 1.1 does (0x40014000). VERIFIED
-  (decompiles).
+  (decompiles). Its lines are the text's height plus 1 apart under a height of
+  16, plus 4 from there on (`CoD2MP_s.exe` 0x53f713), where 1.1 adds 5.
+  VERIFIED (asm).
 
 ## 2. Menus
 
@@ -383,6 +385,16 @@ folders and its extension, in upper case, and the reference
 (`SetupNewFileParse`, 0x000484c4). VERIFIED (decompile). Stock keeps its files
 in `localizedstrings/` itself. Mods put theirs in `localizedstrings/english/`,
 as on CoD1.
+
+### The Mods list
+
+`FS_GetModList` (Mac 0x47470) leaves out only names that start with a dot, so
+`main` is a row, and a folder counts by its `.iwd`s. Without a
+`description.txt` its row reads `Call of Duty 2 Multiplayer`, any other folder's
+its name. Launch sets `fs_game` to the folder and runs `vid_restart`. VERIFIED
+(decompile; `CoD2MP_s.exe` has the string). 1.1 leaves `main` out
+(cod11-front-end.md 17.2). vcod: `pk3::mod_list`; its row for `main` clears
+`fs_game`.
 
 ## 3. Hudelem placement
 
@@ -577,6 +589,11 @@ arm.
 
 `UI_FeederSelection` (0x15020e) for feeder 0x18 sets
 `ui_playerProfileSelected` to the row's name. VERIFIED.
+The list has no `columns`. `Item_ListBox_Paint` prints the first cell of such a
+row at (x + 5, y + 1 + `elementheight`) and does not add `textalignx` and
+`textaligny`, which it adds with `columns`; the picked row's fill stands at
+(x + 3, y + 3), as wide as the list less 20 and `elementheight` high. The same
+in 1.1 (0x400159b0). VERIFIED (both decompiles).
 `FEEDER_PLAYER_PROFILES` is 0x18. VERIFIED (`ui/menudefinition.h`). In the
 stock `ui/playerprofile.menu`, `player_profile` closes at once under
 `ui_playerProfileAlreadyChosen` 1 and opens `profile_create_popmenu` with

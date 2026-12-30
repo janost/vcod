@@ -820,7 +820,7 @@ impl Painter<'_> {
     }
 
     /// `Item_Text_AutoWrapped_Paint` (0x40014000): lines of even width, 5 past
-    /// the text height apart. A line aligns on the width one character short of
+    /// the text height apart, on CoD2 1 or 4 (Mac 0x166eac). A line aligns on the width one character short of
     /// its last word, as retail measures it; `\r` reads as a space.
     fn wrap_lines(&self, text: &str, item: &UiItem) -> Vec<(String, f32, f32)> {
         let scale = Size::from(item);
@@ -832,7 +832,12 @@ impl Painter<'_> {
             rect_w.trunc()
         };
         let (x0, mut y) = Ui::text_origin(item, 0.0, true);
-        let step = self.height(scale) + 5.0;
+        let height = self.height(scale);
+        let step = match self.exact {
+            false => height + 5.0,
+            true if height < 16.0 => height + 1.0,
+            true => height + 4.0,
+        };
         let shown = text.replace('\r', " ");
         let mut lines = Vec::new();
         // Byte offsets: the line's start, where it can end and where the next one then starts.
@@ -1437,6 +1442,17 @@ mod tests {
         assert!(first < greedy, "{first} words, greedy {greedy}");
         assert_eq!(first + lines[1].0.split(' ').count(), 12);
         assert_eq!(lines[1].2 - lines[0].2, p.height(scale) + 5.0);
+        // CoD2's step is 1 past a height under 16, else 4 (CoD2MP_s.exe 0x53f713).
+        let cod2 = Painter { exact: true, ..p };
+        for (text_scale, past) in [(0.25, 1.0), (0.6, 4.0)] {
+            let item = UiItem {
+                text_scale,
+                ..item.clone()
+            };
+            let lines = cod2.wrap_lines(&text, &item);
+            let step = lines[1].2 - lines[0].2;
+            assert_eq!(step, cod2.height(text_scale) + past, "{text_scale}");
+        }
 
         ui.text_rects.borrow_mut().clear();
         ui.build(640.0, 480.0, &Localized::default(), &shell);

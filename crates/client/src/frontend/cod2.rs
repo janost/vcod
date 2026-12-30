@@ -1156,6 +1156,26 @@ mod flow {
         assert_eq!(shell.cvar("ui_playerProfileSelected"), Some("Tester"));
         assert_eq!(shell.cvar("ui_playerProfileCount"), Some("1"));
         assert_eq!(shell.cvar("ui_playerProfileNameNew"), Some(""));
+        // The name stands on its bar: the list has no `columns`, so its `textaligny` is not added.
+        let list = ui.menus[m].items.iter().find(|i| i.name == "profilelist");
+        let list = list.unwrap().clone();
+        let quads = ui.build(640.0, 480.0, &Localized::default(), &shell);
+        let span = |rgba: [f32; 4], of: &str| {
+            let rows = quads
+                .iter()
+                .filter(|q| q.rgba == rgba && q.texture.contains(of));
+            let ys: Vec<f32> = rows.flat_map(|q| q.verts.map(|v| v[1])).collect();
+            assert!(!ys.is_empty(), "{of}");
+            ys.iter()
+                .fold([f32::MAX, f32::MIN], |[a, b], &y| [a.min(y), b.max(y)])
+        };
+        let bar = span(list.outline_color, "white");
+        let name = span(list.fore, "font");
+        assert_eq!(bar, [153.0, 167.0]);
+        assert!(
+            bar[0] <= name[0] && name[1] <= bar[1],
+            "{name:?} on {bar:?}"
+        );
         let mut out = Vec::new();
         ui.run(
             m,

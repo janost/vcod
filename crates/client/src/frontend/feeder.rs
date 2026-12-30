@@ -317,7 +317,7 @@ impl Ui {
     }
 
     /// `Item_ListBox_Paint` (0x400159b0): the bar, then from the first row as many as fit
-    /// whole, the picked one outlined. A cell's icon is a square of the column's width from
+    /// whole, the picked one under a fill. A cell's icon is a square of the column's width from
     /// half a row down, and takes no text align.
     pub(super) fn paint_list(
         &self,
@@ -330,15 +330,15 @@ impl Ui {
     ) {
         let (len, top) = (self.list_len(list), self.tops[list]);
         listbox::paint(p, item, len, top, thumb, out);
-        // A list with no `columns` prints its first cell whole.
+        // A list with no `columns` prints its first cell whole, and off the align offsets.
         let whole = [Column {
             pos: 0.0,
             width: 0.0,
             max_chars: 0,
         }];
-        let columns = match item.columns.as_slice() {
-            [] => &whole[..],
-            c => c,
+        let (columns, [dx, dy]) = match item.columns.as_slice() {
+            [] => (&whole[..], [0.0; 2]),
+            c => (c, [item.text_align_x, item.text_align_y]),
         };
         let [x, y, w, _] = item.rect;
         let eh = item.element_height.max(1.0);
@@ -353,8 +353,8 @@ impl Ui {
                     }
                     Cell::Text(text) => p.text(
                         &truncate_visible(text, col.max_chars),
-                        x + 4.0 + col.pos + item.text_align_x,
-                        y + eh + item.text_align_y,
+                        x + 4.0 + col.pos + dx,
+                        y + eh + dy,
                         item,
                         item.fore,
                         item.text_style,
@@ -363,7 +363,7 @@ impl Ui {
                 }
             }
             if row.picked {
-                let r = [x, y, w - SCROLLBAR_SIZE - 4.0, eh - 1.0];
+                let r = [x + 2.0, y + 2.0, w - SCROLLBAR_SIZE - 4.0, eh];
                 p.fill(r, item.outline_color, out);
             }
             y += eh;
