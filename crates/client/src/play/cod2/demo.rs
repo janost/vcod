@@ -33,7 +33,7 @@ impl Cod2Session {
                 bail!("the demo ends before its gamestate");
             }
         }
-        s.level_gamestates = s.view.gamestates;
+        s.level.taken = true;
         s.loaded_map = s.map_name().unwrap_or_default().to_string();
         Ok(s)
     }
@@ -175,6 +175,10 @@ impl Cod2Session {
     /// 0x1ddafa).
     pub(super) fn demo_fly(&mut self, cam: &mut FlyCamera, fs: &Pk3Fs) {
         self.demo_frame();
+        self.level
+            .weapons
+            .of(fs)
+            .ensure(fs, &self.view.configstrings);
         self.ensure_world(fs);
         self.ensure_gun_tags(fs);
         self.place_brush_models();
@@ -320,6 +324,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        vcod_cod2::model::register();
         let snap = s.view.snap.as_mut().unwrap();
         let mut guns = snap.entities.iter();
         let gun = guns.find(|e| e.etype == vcod_cod2::net::events::ET_TURRET);

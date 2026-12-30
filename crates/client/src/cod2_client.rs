@@ -271,7 +271,6 @@ impl Cod2Client {
         let Some(s) = self.session.as_deref_mut() else {
             return (None, Vec::new());
         };
-        s.ensure_weapons(cx.fs);
         let weapons = s.weapons();
         let Some(f) = s.frame() else {
             return (None, Vec::new());
@@ -364,7 +363,7 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Events);
         let events = s.take_events();
-        s.recoil_frame(&events, cx.fs);
+        s.recoil_frame(&events);
         if let Some(f) = s.frame() {
             let now = f.time_ms;
             self.hud
@@ -379,8 +378,7 @@ impl Cod2Client {
         };
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Events);
         let audio = &mut *cx.audio;
-        let (cues, (cs3, ambient, fade)) =
-            s.sound_cues(events, cx.fs, cam_pos, self.draw.muzzles());
+        let (cues, (cs3, ambient, fade)) = s.sound_cues(events, cam_pos, self.draw.muzzles());
         let hud_now = s.frame().map_or(0, |f| f.time_ms);
         for (shooter, c) in cues {
             let started = audio.play(cx.fs, c);
@@ -417,7 +415,7 @@ impl Cod2Client {
                 Sc::ReverbOff { prio, fade_ms } => audio.deactivate_environment(prio, fade_ms),
             }
         }
-        let (loops, missiles) = s.loop_sounds(cx.fs);
+        let (loops, missiles) = s.loop_sounds();
         audio.set_loop_aliases(cx.fs, &loops);
         audio.set_projectile_aliases(cx.fs, &missiles);
     }
@@ -498,7 +496,6 @@ impl Cod2Client {
     ) -> Option<play::cod2_view::ViewOut> {
         let s = self.session.as_deref_mut()?;
         let _prof = crate::frame_prof::span(crate::frame_prof::Stage::Scene);
-        s.ensure_weapons(cx.fs);
         let f = s.frame()?;
         let now = f.time_ms;
         let dt = cx.dt;
@@ -561,7 +558,7 @@ impl Cod2Client {
         // The weapon the gun is placed with this frame, the flash a held
         // flag plays on it.
         let flash = match self.view.tags() {
-            Some(t) if self.view_flash => s.view_flash_effect(t.weapon, cx.fs),
+            Some(t) if self.view_flash => s.view_flash_effect(t.weapon),
             _ => None,
         };
         self.view_weapon_fx(cx, &out, cam, flash);

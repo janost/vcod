@@ -163,6 +163,10 @@ impl Items {
         Ok(done)
     }
 
+    pub fn has(&self, index: usize) -> bool {
+        self.registered.get(index).is_some_and(|r| *r)
+    }
+
     /// `SaveRegisteredItems` (0x4ef08): four items per lowercase hex character,
     /// bit `i & 3`. `bg_numItems` is 70 (UO 134), so 18 characters (34).
     pub fn bitstring(&self) -> String {

@@ -156,7 +156,7 @@ message windows 3 unrounded. The cursor glyph draws once without a shadow
 ### 1.2 The font by drawn size
 
 `UI_GetFontHandle` (Mac 0x14f108) multiplies the scale by the screen's
-vertical grid scale (height / 480) and compares the product as it is:
+vertical grid scale (section 3, "The scales") and compares the product as it is:
 `ui_smallFont` (0.25) or less takes the small font, `ui_extraBigFont` (0.55)
 or more the extra big one, `ui_bigFont` (0.4) or more the big one, anything
 else the normal one. Handle 4 takes the small font by `ui_smallFont`, the bold
@@ -167,7 +167,9 @@ VERIFIED (asm). CoD1's hook cuts the scale to whole hundredths first
 (`cod11-hud-protocol.md` 8), CoD2 does not.
 
 At 800x600 the scale 0.2083333 gives 0.2604, the normal font; its hundredths
-give 0.25, the small one. VERIFIED (retail's shots of the follow keys). Of the
+give 0.25, the small one. VERIFIED (retail's shots of the follow keys). A scale
+of 0.2 (the board's footer) gives 0.25000003 there, over the limit by the
+grid scale's last bit: the normal font. VERIFIED (retail's film). Of the
 scales in the stock HUD and menus, whole hundredths also change the font of
 1/3 at 576 lines and of 0.255 at 480 lines. INFERRED (the arithmetic).
 
@@ -382,12 +384,28 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
   (0x3263cc 4/3), the scales `column / 640` and `h / 480`, and
   `subScreenLeft = 0.5 * (w - column)`. VERIFIED. `CoD2MP_s.exe` 0x44bb70
   does the same, its divisor at 0x966d70 (0x44bb7b). VERIFIED (asm).
+- **The scales** on Windows are products with floats, not quotients: `column *
+  0.0015625` (0x5c42a8, 0x44bbea) and `h * 0.0020833334` (0x5c407c, 0x44bbfe),
+  each stored as a float. VERIFIED (asm, the bytes 0x3acccccd and 0x3b088889).
+  0.0020833334 is 5 parts in 10^8 over 1/480, so the vertical scale is a last
+  bit over `h / 480` at 600 (1.2500001), 720, 768, 800, 864, 900, 1200, 1440
+  and 1600 lines, and `h / 480` at 480, 960, 1050, 1080 and 2160. VERIFIED
+  (the arithmetic). The horizontal one is `column / 640` wherever that is a
+  float. CoD1, 1.5 and UO hold the same two floats (cod11-hud-protocol.md 8).
+  CoD4 divides (cod4-hud.md 4.1).
+- **The residue.** SUBLEFT adds one more float ahead of `subScreenLeft`:
+  0xc94c20, `640 - 640 / column * column` (0x44bc53..0x44bc62), 0 on paper.
+  It is 0.000061 for a column of 800 or 1600 pixels and 0 for one of 640, 960,
+  1024, 1280, 1440 and 1920. LEFT does not add it. So at 800x600 the board's
+  right footer (x 458) is at 572.50006 and goes to 573. VERIFIED (asm, the
+  value read from the running client, retail's film).
 - **Pixel aspect.** `gfx_d3d_mp_x86_s.dll` 0x10011610 stores
   `aspect * h / w`, windowed too (0x100116b0..0x100116c4). `r_aspectRatio`
   1, 2 and 3 give the aspect 4:3, 16:10 and 16:9 (0x10011645, the table at
   0x100116d0); 0, automatic, takes `h * 16 / w` rounded to nearest: 10 is
   16:10, less 16:9, more 4:3 (0x1001165b..0x100116a6). VERIFIED (asm). That
-  0x966d70 is this value is INFERRED (the order of the fields).
+  0x966d70 is this value is VERIFIED (read from the running client: 0.99951 at
+  1366x768, 1.06667 at 1280x1024, 1 at 800x600 and 1920x1080).
 - So the column is 1024.5 wide at 1366x768, and a text of x 101 stands at
   pixel 332 where square pixels give 333; under `r_aspectRatio 1` HUD and
   view stretch over the whole window. VERIFIED (the shots). At 1280x960 and
@@ -408,9 +426,16 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
   alike; a piece lower than the box then moves down by its alignment's share
   (0x4dd200), unrounded. VERIFIED (asm).
 - **Halves go to even.** `gfx_d3d_mp_x86_s.dll` sets the x87 to single
-  precision after a device reset (0x1001386e..0x1001387a), which loses the
-  2^-30. VERIFIED (asm). Retail's shots at 1366x768 put 202.5 at 202 and 203.5
-  at 204. VERIFIED (the shots).
+  precision once it made the device (0x10012952..0x10012965) and after a reset
+  (0x1001386e..0x1001387a), which loses the 2^-30. VERIFIED (asm; the control
+  word at the rounding is 0x7f in the running client). Retail's shots at
+  1366x768 put 202.5 at 202 and 203.5 at 204. VERIFIED (the shots).
+- **A row on half a pixel** is a true half only where the scale is exact. At 600
+  lines row 2 is 2.5000002 and goes down to 3, at 1080 it is 4.5 and stays at
+  4. So the rounding has to see retail's own product: a detour over the
+  text's top (less its ascent, plus its ascent) decides such a row by chance.
+  Trap: vcod did both, and put rows a pixel too high. VERIFIED (retail's
+  films).
 - **Baseline.** A text's baseline lies its truncated height below its top
   (0x4dd9a5..0x4dd9ad), not the font's ascent. VERIFIED (asm). At `fontScale`
   1.4 that is 16 units for 16.8. VERIFIED (the shots at 1280x960).
@@ -432,7 +457,8 @@ Script fields and the wire table: `cod2-gsc-diff.md` 2.3 and
 | 7 | CENTER_SAFEAREA | the middle of the viewable span |
 
 vcod: `hud::cod2elem` places and draws text and material elements by these
-rules (`position` rounds). `cod2_hud.rs` feeds it the snapshot's hudelems on a
+rules (`position` rounds; the scales are `ScreenPlacement::new` and
+`hudelem::grid_yscale`, the text's baseline `font::layout_on`). `cod2_hud.rs` feeds it the snapshot's hudelems on a
 CoD2 server; the CoD4 HUD reuses its `ScreenPlacement`.
 
 ## 4. The front end

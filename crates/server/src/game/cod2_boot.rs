@@ -168,6 +168,7 @@ fn cod2_stock_map_fx_scripts_run() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
+    vcod_cod2::model::register();
     let fs = Rc::new(fs);
     let maps = crate::game::cod2_gametypes::stock_maps(&fs);
     let mut failures = Vec::new();

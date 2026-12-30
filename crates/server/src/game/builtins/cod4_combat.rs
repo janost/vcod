@@ -773,6 +773,7 @@ pub(crate) fn launch_weapon(
     }
     let now = host.level_time_ms;
     let model = host.cod4().clients[slot].loadout.weapon_models[weapon];
+    super::cod4::set_item_model(host, cx, id, weapon, model as usize);
     let ((clip, stock), alt) = dropped_ammo(host, slot, weapon);
     host.cod4_mut().items.push(Item4 {
         id,

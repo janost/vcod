@@ -16,7 +16,7 @@ use vcod_cod4::pmove::weapon::WeaponDefs;
 use vcod_cod4::pmove::{self as pm, Cmd, WeaponMove};
 use vcod_common::net::Msec;
 
-use super::events::{Fired, force_stance, source_client};
+use super::events::{Fired, LastFrame, force_stance, source_client};
 use super::{
     CS_MODELS, CS_TAGS, Cod4Session, Dry, EF_FIRING, EF_TELEPORT, ET_GENERAL, ET_HELICOPTER,
     ET_ITEM, ET_MG42, ET_MISSILE, ET_PLANE, ET_PLAYER, ET_PLAYER_CORPSE, ET_SCRIPTMOVER,
@@ -441,13 +441,7 @@ impl Cod4Session {
         self.shot_solids = solids;
         // `cg.lastFrame.aimSpreadScale`: an own shot's spread reads the last frame's
         // (cod4-effects.md 12.2).
-        let last_scale = self
-            .last_predicted
-            .as_ref()
-            .map_or(0.0, |p| p.aim_spread_scale);
-        if let Some(p) = &predicted {
-            self.last_predicted = Some(p.ps.clone());
-        }
+        let last_scale = (self.last_frame.as_ref()).map_or(0.0, |l| l.ps.aim_spread_scale);
         // `CL_SetUserCmdOrigin` off the predicted state; the due packet
         // goes out with it at the end (`iw3mp.exe` 0x447b36..0x447b47).
         let origin_row = match self.packet_due {
@@ -546,6 +540,7 @@ impl Cod4Session {
                     view_height_current: lerp(a.view_height_current, b.view_height_current),
                     leanf: lerp(a.leanf, b.leanf),
                     weapon_pos_frac: lerp(a.weapon_pos_frac, b.weapon_pos_frac),
+                    aim_spread_scale: lerp(a.aim_spread_scale, b.aim_spread_scale),
                     ..b
                 }
             }
@@ -587,6 +582,17 @@ impl Cod4Session {
             };
             eye = pm::aim::view_origin(&raised, render_time);
         }
+        let held = self.level_def(ps.weapon);
+        let gun = held.map_or([drawn_angles.x, drawn_angles.y], |d| {
+            pm::aim::gun_angles(&ps, &d.aim, swayed.gun, drawn_angles.to_array())
+        });
+        self.last_frame = Some(LastFrame {
+            ps: predicted
+                .as_ref()
+                .map_or_else(|| ps.clone(), |p| p.ps.clone()),
+            scale: last_scale,
+            gun,
+        });
         let pick = |pred: fn(&pm::PlayerState) -> u32, name: &str| {
             predicted.as_ref().map_or(u(name), |p| pred(&p.ps))
         };
@@ -616,7 +622,7 @@ impl Cod4Session {
             drawn_angles,
             ammoclip: armed.map_or(new.ps.ammoclip, |p| p.ps.ammoclip),
             weapon_models: new.ps.weapon_models,
-            aim_spread_scale: armed.map_or(f(&new.ps, "aimSpreadScale"), |p| p.ps.aim_spread_scale),
+            aim_spread_scale: ps.aim_spread_scale,
             perks: u("perks"),
             grenade_time_left: pick_armed(|p| p.grenade_time_left as u32, "grenadeTimeLeft") as i32,
             spread_override: u("spreadOverride") as i32,

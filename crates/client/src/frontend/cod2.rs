@@ -181,7 +181,7 @@ impl Cod2Rects {
 /// The 640x480 grid CoD2's menus paint on: the window's centred 4:3
 /// column, nothing stretched to the window's edges.
 pub(crate) fn grid(w: f32, h: f32) -> Virtual {
-    Virtual::new((w, h)).boxed()
+    Virtual::cod2((w, h)).boxed()
 }
 
 /// `rect` placed by `CalcScreenPlacement` under `align` (horizontal,
@@ -190,9 +190,11 @@ pub(crate) fn on_grid(sp: &ScreenPlacement, v: &Virtual, rect: Rect, align: [i32
     let [x, y, w, h] = rect;
     let (px, pw) = sp.axis(0, x, w, align[0]);
     let (py, ph) = sp.axis(1, y, h, align[1]);
+    let [gx, gy] = v.point(x, y);
     [
-        (px - v.x0) / v.scale,
-        (py - v.y0) / v.scale,
+        // the grid's own point keeps every bit, which a text's snap goes by
+        if gx == px { x } else { (px - v.x0) / v.scale },
+        if gy == py { y } else { (py - v.y0) / v.scale },
         pw / v.scale,
         ph / v.scale,
     ]
