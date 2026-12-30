@@ -337,23 +337,12 @@ pub fn gunner_eye(aim: Vec3, player: Vec3, origin: Vec3, angles: Vec3, view: [f3
 pub fn first_person_eye(
     ps: &PlayerState,
     origin: Vec3,
+    now: i32,
     bob: &Bob,
     (land, step): (f32, f32),
 ) -> Vec3 {
-    let mut eye = origin + Vec3::Z * ps.view_height_current;
-    // `BG_GetBobCycle`: the low byte as a phase past a whole turn.
-    let cycle = (f64::from(f32::from(ps.bob_cycle as u8) / 255.0) * std::f64::consts::PI * 2.0
-        + std::f64::consts::TAU) as f32;
-    // `BG_GetSpeed` off a ladder: the flat speed.
-    let speed = ps.velocity.truncate().length();
-    let bob = (speed * bob.amplitude(ps.view_height_target)).min(bob.max);
-    let vertical = bob
-        * ((cycle + cycle).sin()
-            + ((f64::from(cycle) * 4.0 + std::f64::consts::FRAC_PI_2).sin() as f32) * 0.2)
-        * 0.75;
-    eye.z += vertical;
-    let [_, right, _] = vcod_common::x87::angle_vectors(Vec3::from_array(ps.view_angles));
-    eye += right * (bob * cycle.sin());
+    let ps = &PlayerState { origin, ..*ps };
+    let mut eye = vcod_cod2::pmove::aim::bobbed_eye(ps, bob, now);
     eye.z += land;
     eye.z += step;
     // `AddLeanToPosition`: eased by `(2 - |leanf|) * leanf`, 20 units along
@@ -465,19 +454,27 @@ mod tests {
     fn the_eye_bobs_with_speed_and_leans_aside() {
         let mut ps = PlayerState::spawn(Vec3::ZERO, 0.0, 0);
         assert_eq!(
-            first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0)),
+            first_person_eye(&ps, Vec3::ZERO, 0, &Bob::default(), (0.0, 0.0)),
             Vec3::new(0.0, 0.0, 60.0)
         );
         // A full run bobs, at most `bg_bobMax`.
         ps.velocity = Vec3::new(190.0, 0.0, 0.0);
         ps.bob_cycle = 64;
-        let e = first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0));
+        let e = first_person_eye(&ps, Vec3::ZERO, 0, &Bob::default(), (0.0, 0.0));
         assert!(e.distance(Vec3::new(0.0, 0.0, 60.0)) > 0.5, "{e}");
         assert!(e.distance(Vec3::new(0.0, 0.0, 60.0)) < 8.0 * 1.2 + 8.0);
+        // On a ladder the climb bobs, 500 ms past a jump (`BG_GetSpeed`, Mac 0x6b746).
+        ps.velocity = Vec3::new(0.0, 0.0, 100.0);
+        ps.pm_flags |= vcod_cod2::pmove::pmf::LADDER;
+        ps.jump_time = 1000;
+        let climbed = |now| first_person_eye(&ps, Vec3::ZERO, now, &Bob::default(), (0.0, 0.0));
+        assert_eq!(climbed(1400), Vec3::new(0.0, 0.0, 60.0));
+        let e = climbed(1500);
+        assert!(e.distance(Vec3::new(0.0, 0.0, 60.0)) > 0.25, "{e}");
         // A full lean right puts the eye 20 units to the right, at yaw 0 -y.
         ps.velocity = Vec3::ZERO;
         ps.leanf = 1.0;
-        let e = first_person_eye(&ps, Vec3::ZERO, &Bob::default(), (0.0, 0.0));
+        let e = first_person_eye(&ps, Vec3::ZERO, 0, &Bob::default(), (0.0, 0.0));
         assert!(e.y < -15.0, "{e}");
     }
 
@@ -513,7 +510,7 @@ mod tests {
         assert_eq!(ps.velocity.x, 185.0);
         assert_eq!(ps.view_angles[1], 180.0);
         assert_eq!(ps.bob_cycle, 230);
-        let eye = first_person_eye(&ps, ps.origin, &Bob::default(), (0.0, 0.0));
+        let eye = first_person_eye(&ps, ps.origin, 0, &Bob::default(), (0.0, 0.0));
         assert!(eye.distance(Vec3::new(5.0, 0.0, 60.0)) > 0.5, "{eye}");
         let first = interpolated(&Frame { prev: None, ..f });
         assert_eq!((first.origin.x, first.bob_cycle), (10.0, 4));
