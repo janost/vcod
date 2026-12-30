@@ -1448,6 +1448,45 @@ material names a state for. VERIFIED (bytecode):
   distortion elements draw through the scene copy (17). VERIFIED (the
   gate).
 
+### 13.1 Rain and snow stop at a roof (`outdoor`)
+
+- A set with the token `outdoor` reads the map's `$outdoor` image, a height map of the
+  first solid under the sky as CoD2's (cod2-materials.md 9.14). VERIFIED (`--example
+  techset_shaders`, the bytecode; the token table at 0x6b1698 gives it feature 2).
+  - `particle_cloud_outdoor[_add].hlsl`: a flake's alpha is 0 where its lookup lies
+    under the image's red. One lookup a flake, at its point, not its corner's.
+  - `zfeather_outdoor.hlsl`, `vertcol_simple_fog_outdoor.hlsl`: the alpha takes
+    `saturate((lookup.z - red) * outdoorFeatherParms.x)` a pixel, so a streak fades
+    over an eighth of the box's height over a roof or the ground.
+- The image comes with the map: 512 x 512 L8 in each of the 21 stock maps' zones.
+  The sampler is linear and clamped (state 0x62, 0x615c5d). VERIFIED (the
+  zones, the instructions).
+- `GfxWorld.outdoorLookupMatrix` (+0x1dc) takes a world point to the image and its
+  heights. On every stock map it scales and moves each axis on its own, so it is a box,
+  tighter than the world's: mp_bloc (-5712, -9296, -256)..(5496, -1440, 1320). VERIFIED
+  (the zones).
+- The lookup is biased (0x631bd0): it adds `outdoorLookupMatrix` times (view forward *
+  -`r_outdoorAwayBias` + up * `r_outdoorDownBias`), so it reads 32 units from the point
+  toward the eye, and rain in a doorway starts 32 units past it. The defaults are 32 and
+  0, `r_outdoorFeather`'s 8 (0x62d0aa, 0x62d10b, 0x62d170); view z is the view's forward
+  (0x561470). VERIFIED (the instructions).
+- `r_outdoor` 0 (0x62d045, "Prevents snow from going indoors") drops the token from each
+  set's name (0x6191cb). VERIFIED (the instructions). vcod has none of the four dvars.
+- What asks for it. VERIFIED (the census of the multiplayer zones):
+
+  | effect | element | maps |
+  |---|---|---|
+  | `weather/snow_light_mp_bloc`, `snow_light_mp_crash`, `snow_wind` | cloud, `cloud_snowflake01` | mp_bloc, mp_crash_snow |
+  | `weather/rain_mp_cargoship`, `rain_mp_farm` | cloud, `cloud_snowflake01`; tails, `gfx_wind_rain_atlas` (`effect_zfeather_outdoor`) | mp_cargoship, mp_farm |
+  | `props/watermelon` | cloud, `cloud_snowflake01` | mp_bog, mp_carentan, mp_citystreets, mp_crossfire, mp_showdown |
+  | `explosions/grenadeexp_snow`, `grenadeexp_water`, `artilleryexp_dirt_brown`, `clusterbomb_exp`, `breakables/exp_wall_cinderblock_96` | cloud | all (`common_mp`) |
+
+  The dust (`cloud_dust_mote` on mp_broadcast, mp_killhouse, mp_pipeline and mp_vacant,
+  `cloud_cave_particulates` on mp_creek), the glass, `cloud_outdoor` (blood) and the
+  other sparks take `particle_cloud[_add]`, which reads no image: they fall indoors.
+- vcod: `MapWorld::outdoor` carries the zone's image to the fx pass, `Material::outdoor`
+  names the sets, and `fx.wgsl` holds the lookup for clouds and streaks.
+
 ## 14. The depth feather (`zfeather`)
 
 - The `effect_zfeather*` sets (`common_mp`'s smoke, dust, mist, fire

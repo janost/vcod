@@ -983,7 +983,13 @@ impl Renderer {
                         } else {
                             &fx.pipelines
                         };
-                        pass.set_pipeline(&set[*blend as usize]);
+                        if fx.runs[fi].outdoor {
+                            pass.set_bind_group(3, &fx.clouds.outdoor_bg, &[]);
+                            tally(&self.census, |c| c.bind_groups += 1);
+                            pass.set_pipeline(&fx.outdoor_pipelines[usize::from(soft)]);
+                        } else {
+                            pass.set_pipeline(&set[*blend as usize]);
+                        }
                         pass.set_bind_group(1, bg, &[]);
                         let start = (fx_firsts[fi] * 6) as u32;
                         let end = ((fx_firsts[fi] + count) * 6) as u32;

@@ -601,6 +601,9 @@ pub struct Material {
     /// The feather's depths are the view depth itself, CoD4's
     /// `zfeather.hlsl`; false, CoD2's clip z `0.9995 * (depth - 4)`.
     pub feather_view_depth: bool,
+    /// Rain or snow, drawn only above the heights of the map's `$outdoor` image
+    /// ([`crate::mapworld::OutdoorMap`]). False on CoD1.
+    pub outdoor: bool,
     /// A CoD4 material 1.7's depth prepass draws into `floatZ` (cod4-client-perf.md 35), and
     /// whether it alpha tests there. `None` elsewhere, without the technique, and with prepass
     /// key 3.
@@ -750,6 +753,7 @@ impl Material {
             smodel: None,
             feather: None,
             feather_view_depth: false,
+            outdoor: false,
             floatz: None,
             entity_cull: false,
             distortion: None,

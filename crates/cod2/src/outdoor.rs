@@ -5,21 +5,10 @@
 use crate::collision::ClipMap;
 use crate::d3dbsp::D3dBsp;
 use glam::Vec3;
-
-/// `outdoorMapSize` (Mac 0x32b960): texels across x and y, height levels.
-pub const SIZE: [u32; 3] = [512, 512, 256];
+use vcod_common::mapworld::OutdoorMap;
 
 /// The downward trace's mask (`CM_BoxTrace(..., 0, 0x2001)`).
 pub const MASK: u32 = 0x2001;
-
-/// One map's `$outdoor` image and the box it spans.
-#[derive(Clone, Debug, PartialEq)]
-pub struct OutdoorMap {
-    pub mins: Vec3,
-    pub maxs: Vec3,
-    /// Row-major, `y * 512 + x`: the floored height level, 0..=255.
-    pub heights: Vec<u8>,
-}
 
 /// The bounds `R_RegisterOutdoorImage` gathers: every draw surface but a
 /// sky one (`gameFlags & 8`, `sky(material)`), an empty axis made 0, a
@@ -65,50 +54,37 @@ fn box_of(points: impl Iterator<Item = Vec3>) -> (Vec3, Vec3) {
     (lo, hi)
 }
 
-impl OutdoorMap {
-    /// `R_GenerateOutdoorImage`: a point trace per texel from a unit over
-    /// the box to a unit under it, its end's height floored into 0..=255.
-    pub fn generate(clip: &ClipMap, mins: Vec3, maxs: Vec3) -> OutdoorMap {
-        // The globals the register step leaves: scale, its reciprocal and
-        // the offset `-mins * scale`.
-        let scale = Self::scale(mins, maxs);
-        let inv = 1.0 / scale;
-        let offset = -mins * scale;
-        let (top, bottom) = (maxs.z + 1.0, mins.z - 1.0);
-        let mut heights = vec![0u8; (SIZE[0] * SIZE[1]) as usize];
-        for row in 0..SIZE[1] {
-            let y = ((row as f32 + 0.5) - offset.y) * inv.y;
-            for col in 0..SIZE[0] {
-                let x = ((col as f32 + 0.5) - offset.x) * inv.x;
-                let tr = clip.trace(
-                    Vec3::new(x, y, top),
-                    Vec3::new(x, y, bottom),
-                    Vec3::ZERO,
-                    Vec3::ZERO,
-                    MASK,
-                );
-                let z = top + (bottom - top) * tr.fraction;
-                let level = (z * scale.z + offset.z).floor() as i32;
-                heights[(row * SIZE[0] + col) as usize] = level.clamp(0, 255) as u8;
-            }
-        }
-        OutdoorMap {
-            mins,
-            maxs,
-            heights,
+/// `R_GenerateOutdoorImage`: a point trace per texel from a unit over
+/// the box to a unit under it, its end's height floored into 0..=255.
+pub fn generate(clip: &ClipMap, mins: Vec3, maxs: Vec3) -> OutdoorMap {
+    // The globals the register step leaves: scale (texels or levels per unit), its reciprocal
+    // and the offset `-mins * scale`.
+    let size = Vec3::from(OutdoorMap::SIZE.map(|n| n as f32));
+    let scale = (size - 1.0) / (maxs - mins);
+    let inv = 1.0 / scale;
+    let offset = -mins * scale;
+    let (top, bottom) = (maxs.z + 1.0, mins.z - 1.0);
+    let mut heights = vec![0u8; (OutdoorMap::SIZE[0] * OutdoorMap::SIZE[1]) as usize];
+    for row in 0..OutdoorMap::SIZE[1] {
+        let y = ((row as f32 + 0.5) - offset.y) * inv.y;
+        for col in 0..OutdoorMap::SIZE[0] {
+            let x = ((col as f32 + 0.5) - offset.x) * inv.x;
+            let tr = clip.trace(
+                Vec3::new(x, y, top),
+                Vec3::new(x, y, bottom),
+                Vec3::ZERO,
+                Vec3::ZERO,
+                MASK,
+            );
+            let z = top + (bottom - top) * tr.fraction;
+            let level = (z * scale.z + offset.z).floor() as i32;
+            heights[(row * OutdoorMap::SIZE[0] + col) as usize] = level.clamp(0, 255) as u8;
         }
     }
-
-    /// Texels (levels) per unit on each axis: `(size - 1) / extent`.
-    fn scale(mins: Vec3, maxs: Vec3) -> Vec3 {
-        let size = Vec3::new(SIZE[0] as f32, SIZE[1] as f32, SIZE[2] as f32);
-        (size - 1.0) / (maxs - mins)
-    }
-
-    /// `worldOutdoorLookupMatrix` on a world point: the box mapped onto
-    /// 0..1 on each axis.
-    pub fn lookup(&self, p: Vec3) -> Vec3 {
-        (p - self.mins) / (self.maxs - self.mins)
+    OutdoorMap {
+        mins,
+        maxs,
+        heights,
     }
 }
 
@@ -130,7 +106,7 @@ mod tests {
         let data = fs.read("maps/mp/mp_downtown.d3dbsp").unwrap();
         let file = crate::map::MapFile::parse(&data).unwrap();
         let (mins, maxs) = file.outdoor_bounds();
-        let map = OutdoorMap::generate(&file.clip().unwrap(), mins, maxs);
+        let map = generate(&file.clip().unwrap(), mins, maxs);
         assert_eq!(
             (map.mins, map.maxs),
             (

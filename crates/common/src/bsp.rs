@@ -393,6 +393,7 @@ pub fn parse(data: &[u8]) -> Result<MapWorld> {
         entity_lighting: None,
         model_lights: Vec::new(),
         reflection_probes: Vec::new(),
+        outdoor: None,
         waters: Vec::new(),
         soup_probes: Vec::new(),
         soup_order: Vec::new(),

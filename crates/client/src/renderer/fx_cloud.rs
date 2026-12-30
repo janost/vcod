@@ -1,7 +1,7 @@
-//! CoD2's particle clouds (`fx::cod2_cloud`, cod2-materials.md 9.14): every
-//! cloud draws the one shared 1024-flake buffer through `fx_cloud.wgsl`, with
-//! the outdoor test against the map's `$outdoor` image. Cloud runs sit in the
-//! fx run list by material sort.
+//! CoD2's and CoD4's particle clouds (`fx::cod2_cloud`, cod2-materials.md 9.14): every
+//! cloud draws the one shared 1024-flake buffer through `fx_cloud.wgsl`. Cloud runs sit in the
+//! fx run list by material sort. Also the map's `$outdoor` image, which clouds and rain
+//! streaks are tested against.
 
 use super::*;
 use crate::fx::cod2_cloud::{self, Clouds, FLAKES};
@@ -11,13 +11,17 @@ use std::ops::Range;
 use std::sync::Arc;
 use std::thread::JoinHandle;
 use vcod_cod2::collision::ClipMap;
-use vcod_cod2::outdoor::{OutdoorMap, SIZE};
 use vcod_common::asset_source::AssetSource;
+use vcod_common::mapworld::OutdoorMap;
 use wgpu::util::DeviceExt;
 
 /// Clouds drawn a frame, stage draws included; stock snow loops 12 a
 /// `Cloud` element.
 const MAX_CLOUDS: usize = 512;
+
+/// `r_outdoorAwayBias`: the lookup reads this far from a point toward the eye. `r_outdoorDownBias`
+/// is 0 (iw3mp.exe 0x631bd0; CoD2 Mac 0x000f7528).
+const AWAY_BIAS: f32 = 32.0;
 
 /// The `fx.wgsl` pass plus the cloud vertex and fragment entries.
 pub(super) const FX_CLOUD_WGSL: &str = concat!(
@@ -41,10 +45,10 @@ pub(super) struct CloudInstance {
     _pad: [u32; 2],
 }
 
-/// `fx_cloud.wgsl`'s `CloudParams`.
+/// `fx.wgsl`'s `Outdoor`.
 #[repr(C)]
 #[derive(Clone, Copy, bytemuck::Pod, bytemuck::Zeroable)]
-struct CloudParams {
+struct OutdoorParams {
     mins: [f32; 4],
     inv_extent: [f32; 4],
     right: [f32; 4],
@@ -62,10 +66,13 @@ pub struct OutdoorSource {
     pub maxs: Vec3,
 }
 
-/// The map's `$outdoor` image: built on a worker the first frame a map
-/// draws a cloud, as no cloud draws before it is.
+/// The map's `$outdoor` image: CoD4's comes with the map, CoD2's is built on a worker the first
+/// frame a map draws a cloud, as no cloud draws before it is.
 enum Outdoor {
     None,
+    Zone {
+        span: (Vec3, Vec3),
+    },
     Building {
         map: String,
         job: JoinHandle<Option<OutdoorMap>>,
@@ -87,7 +94,9 @@ pub(super) struct CloudPass {
     spheres: Vec<(Vec3, f32)>,
     outdoor_tex: wgpu::Texture,
     params_buf: wgpu::Buffer,
-    bind_group: wgpu::BindGroup,
+    /// Group 3's: the outdoor image, its sampler and [`OutdoorParams`].
+    pub(super) outdoor_layout: wgpu::BindGroupLayout,
+    pub(super) outdoor_bg: wgpu::BindGroup,
     outdoor: Outdoor,
     /// The loaded level's, until the next load.
     source: Option<OutdoorSource>,
@@ -106,6 +115,18 @@ impl CloudPass {
     /// The last frame's clouds go with their runs.
     pub(super) fn unload(&mut self) {
         self.spheres.clear();
+    }
+
+    /// The loaded map's own image, in place of the last one's.
+    pub(super) fn set_outdoor(&mut self, queue: &wgpu::Queue, map: Option<&OutdoorMap>) {
+        if let Some(m) = map {
+            write_level(queue, &self.outdoor_tex, 0, 0, &m.heights);
+            self.outdoor = Outdoor::Zone {
+                span: (m.mins, m.maxs),
+            };
+        } else if matches!(self.outdoor, Outdoor::Zone { .. }) {
+            self.outdoor = Outdoor::None;
+        }
     }
 
     pub(super) fn new(
@@ -135,28 +156,28 @@ impl CloudPass {
         let outdoor_tex = gpu_util::plain_texture(
             device,
             Some("$outdoor"),
-            (SIZE[0], SIZE[1]),
+            (OutdoorMap::SIZE[0], OutdoorMap::SIZE[1]),
             wgpu::TextureFormat::R8Unorm,
             wgpu::TextureUsages::TEXTURE_BINDING | wgpu::TextureUsages::COPY_DST,
         );
         let params_buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("cloud params"),
-            size: std::mem::size_of::<CloudParams>() as u64,
+            label: Some("outdoor params"),
+            size: std::mem::size_of::<OutdoorParams>() as u64,
             usage: wgpu::BufferUsages::UNIFORM | wgpu::BufferUsages::COPY_DST,
             mapped_at_creation: false,
         });
         let layout = device.create_bind_group_layout(&wgpu::BindGroupLayoutDescriptor {
-            label: Some("cloud outdoor layout"),
+            label: Some("outdoor layout"),
             entries: &[
                 gpu_util::texture_2d(0),
                 gpu_util::filtering_sampler(1),
-                gpu_util::uniform(2, wgpu::ShaderStages::VERTEX),
+                gpu_util::uniform(2, wgpu::ShaderStages::VERTEX_FRAGMENT),
             ],
         });
-        // the code sampler's filter is not read off retail: linear, clamped
+        // CoD4's sampler state 0x62 (iw3mp.exe 0x615c5d); CoD2's is not read
         let sampler = gpu_util::linear_clamp_sampler(device, Some("$outdoor sampler"));
-        let bind_group = device.create_bind_group(&wgpu::BindGroupDescriptor {
-            label: Some("cloud outdoor"),
+        let outdoor_bg = device.create_bind_group(&wgpu::BindGroupDescriptor {
+            label: Some("outdoor"),
             layout: &layout,
             entries: &gpu_util::entries([
                 wgpu::BindingResource::TextureView(&outdoor_tex.create_view(&Default::default())),
@@ -269,7 +290,8 @@ impl CloudPass {
             spheres: Vec::new(),
             outdoor_tex,
             params_buf,
-            bind_group,
+            outdoor_layout: layout,
+            outdoor_bg,
             outdoor: Outdoor::None,
             source: None,
             cap_warned: None,
@@ -279,13 +301,16 @@ impl CloudPass {
     /// Whether `map`'s outdoor image is in place, starting or finishing
     /// its build; a frame without a map draws untested.
     fn outdoor_ready(&mut self, queue: &wgpu::Queue, map: Option<&str>) -> bool {
+        if matches!(self.outdoor, Outdoor::Zone { .. }) {
+            return true;
+        }
         let Some(map) = map else {
             self.outdoor = Outdoor::None;
             return true;
         };
         let current = match &self.outdoor {
             Outdoor::Building { map: m, .. } | Outdoor::Ready { map: m, .. } => m == map,
-            Outdoor::None => false,
+            Outdoor::None | Outdoor::Zone { .. } => false,
         };
         if !current {
             let src = self
@@ -298,7 +323,7 @@ impl CloudPass {
                 vcod_common::contain::job();
                 let built = src
                     .ok_or_else(|| anyhow::anyhow!("the load kept no collision"))
-                    .map(|(clip, mins, maxs)| OutdoorMap::generate(&clip, mins, maxs));
+                    .map(|(clip, mins, maxs)| vcod_cod2::outdoor::generate(&clip, mins, maxs));
                 match built {
                     Ok(m) => Some(m),
                     Err(e) => {
@@ -330,27 +355,31 @@ impl CloudPass {
         matches!(self.outdoor, Outdoor::Ready { .. })
     }
 
-    /// Writes the frame's instances and the view's right and up; the
-    /// instances' order is the runs'.
-    fn upload(&mut self, queue: &wgpu::Queue, instances: &[CloudInstance], right: Vec3, up: Vec3) {
-        let (mins, maxs) = match &self.outdoor {
-            Outdoor::Ready {
-                span: Some(span), ..
-            } => *span,
-            _ => (Vec3::ZERO, Vec3::ONE),
-        };
-        let params = CloudParams {
-            mins: mins.extend(0.0).to_array(),
+    /// The outdoor lookup and what the clouds face, for the view with this right and up.
+    pub(super) fn set_view(&self, queue: &wgpu::Queue, right: Vec3, up: Vec3) {
+        let (mins, maxs) = self.span().unwrap_or((Vec3::ZERO, Vec3::ONE));
+        // the bias moves every point alike, so the box takes it the other way
+        let bias = up.cross(right) * AWAY_BIAS;
+        let params = OutdoorParams {
+            mins: (mins + bias).extend(0.0).to_array(),
             inv_extent: (1.0 / (maxs - mins)).extend(0.0).to_array(),
             right: right.extend(0.0).to_array(),
             up: up.extend(0.0).to_array(),
         };
         queue.write_buffer(&self.params_buf, 0, bytemuck::bytes_of(&params));
-        queue.write_buffer(&self.instance_buf, 0, bytemuck::cast_slice(instances));
     }
 
-    fn has_outdoor(&self) -> bool {
-        matches!(self.outdoor, Outdoor::Ready { span: Some(_), .. })
+    /// The box of the outdoor image in place.
+    fn span(&self) -> Option<(Vec3, Vec3)> {
+        match &self.outdoor {
+            Outdoor::Zone { span } => Some(*span),
+            Outdoor::Ready { span, .. } => *span,
+            Outdoor::None | Outdoor::Building { .. } => None,
+        }
+    }
+
+    pub(super) fn has_outdoor(&self) -> bool {
+        self.span().is_some()
     }
 
     /// Draws instances `range` with `blend`, binding everything it needs;
@@ -373,7 +402,7 @@ impl CloudPass {
         pass.set_pipeline(&self.pipelines[blend as usize]);
         pass.set_bind_group(0, camera_bg, &[]);
         pass.set_bind_group(1, texture_bg, &[]);
-        pass.set_bind_group(3, &self.bind_group, &[]);
+        pass.set_bind_group(3, &self.outdoor_bg, &[]);
         pass.set_vertex_buffer(0, self.vertex_buf.slice(..));
         pass.set_vertex_buffer(1, self.instance_buf.slice(..));
         pass.set_index_buffer(self.index_buf.slice(..), wgpu::IndexFormat::Uint16);
@@ -399,9 +428,9 @@ impl Renderer {
         self.fx.clouds.source = src;
     }
 
-    /// The frame's CoD2 clouds, far to near, after [`Self::set_fx_quads`],
-    /// which drops the last frame's. No cloud draws until `map`'s outdoor
-    /// image, which the snow is tested against, is built.
+    /// The frame's clouds, far to near, after [`Self::set_fx_quads`],
+    /// which drops the last frame's. No cloud draws until CoD2's `map` has its outdoor
+    /// image, which the snow is tested against. The view is the rain streaks' too.
     pub fn set_fx_clouds(
         &mut self,
         fs: &dyn AssetSource,
@@ -410,13 +439,14 @@ impl Renderer {
         time: f64,
     ) {
         let time = ShaderClock(time);
-        if clouds.list.is_empty() {
+        let ready = !clouds.list.is_empty() && self.fx.clouds.outdoor_ready(&self.queue, map);
+        self.fx
+            .clouds
+            .set_view(&self.queue, clouds.right, clouds.up);
+        if !ready {
             return;
         }
-        if !self.fx.clouds.outdoor_ready(&self.queue, map) {
-            return;
-        }
-        let outdoor = u32::from(self.fx.clouds.has_outdoor());
+        let has_outdoor = self.fx.clouds.has_outdoor();
         let mut instances: Vec<CloudInstance> = Vec::new();
         let mut spheres: Vec<(Vec3, f32)> = Vec::new();
         let mut runs: Vec<FxRun> = Vec::new();
@@ -429,6 +459,7 @@ impl Renderer {
             let (group, tail) = rest.split_at(len);
             rest = tail;
             let sh = self.shader_lib.get(name);
+            let outdoor = u32::from(has_outdoor && sh.is_some_and(|sh| sh.outdoor));
             let sort = run_sort(first.blast, sh);
             let fx_order = self.level.fx_order.as_mut();
             let place = fx_order.map_or(0, |o| o.place(&self.shader_lib, name));
@@ -485,6 +516,7 @@ impl Renderer {
                     feather: false,
                     view_depth: false,
                     distort: false,
+                    outdoor: false,
                     cloud: Some(start..instances.len() as u32),
                     filter: sh.map_or(TexFilter::Common, |sh| sh.filter(TexSemantic::Color)),
                     depth_always: false,
@@ -495,9 +527,11 @@ impl Renderer {
             log::warn!("fx: clouds exceed the {MAX_CLOUDS} cap, the farthest left out");
             self.fx.clouds.cap_warned = Some(map.unwrap_or("").to_string());
         }
-        self.fx
-            .clouds
-            .upload(&self.queue, &instances, clouds.right, clouds.up);
+        self.queue.write_buffer(
+            &self.fx.clouds.instance_buf,
+            0,
+            bytemuck::cast_slice(&instances),
+        );
         self.fx.clouds.spheres = spheres;
         // after every run of their blast and shader, in their own far-to-near order
         for run in runs {
@@ -602,10 +636,11 @@ mod tests {
     ];
 
     /// The outdoor map's box: rows under y 0 (the view's right half)
-    /// roofed at the top, the rest open to the floor.
+    /// roofed at the top, the rest open to the floor past x 112.
     fn outdoor() -> OutdoorMap {
-        let heights = (0..SIZE[1])
-            .flat_map(|row| std::iter::repeat_n(if row < 256 { 255 } else { 0 }, 512))
+        let [w, h, _] = OutdoorMap::SIZE;
+        let heights = (0..w * h)
+            .map(|i| if i / w < 256 || i % w < 64 { 255 } else { 0 })
             .collect();
         OutdoorMap {
             mins: Vec3::new(100.0, -100.0, -100.0),
@@ -704,11 +739,7 @@ mod tests {
         });
 
         let map = outdoor();
-        write_level(&queue, &pass.outdoor_tex, 0, 0, &map.heights);
-        pass.outdoor = Outdoor::Ready {
-            map: "test".into(),
-            span: Some((map.mins, map.maxs)),
-        };
+        pass.set_outdoor(&queue, Some(&map));
         // a turned cloud whose flakes stretch along its motion
         let cloud = FxCloud::new(
             Vec3::new(150.0, 0.0, 0.0),
@@ -723,7 +754,8 @@ mod tests {
         assert_ne!(cloud.matrix[2], 0.0, "{:?}", cloud.matrix);
         let flags = FX_VERT_CLAMP_S | FX_VERT_CLAMP_T;
         let inst = instance(&cloud, None, flags, 1, 1.0, ShaderClock(0.0));
-        pass.upload(&queue, &[inst], right, up);
+        pass.set_view(&queue, right, up);
+        queue.write_buffer(&pass.instance_buf, 0, bytemuck::bytes_of(&inst));
         pass.spheres = vec![(cloud.origin, cloud.cull_radius)];
 
         let px = shoot((&device, &queue), (SCENE_FORMAT, 1), (N, N), |rp| {
@@ -741,7 +773,8 @@ mod tests {
             let vs: Vec<&cod2_cloud::CloudVertex> =
                 tri.iter().map(|&i| &verts[i as usize]).collect();
             let flake = cloud.flake(vs[0]);
-            let o = map.lookup(flake);
+            // 32 units toward the eye
+            let o = (flake - Vec3::X * 32.0 - map.mins) / (map.maxs - map.mins);
             let h = height(&map, Vec2::new(o.x, o.y));
             let keep = if o.z < h { 0.0 } else { 1.0 };
             let flake_unsure = (o.z - h).abs() < 0.02;
@@ -844,8 +877,8 @@ mod tests {
         // llvmpipe blends an 8-bit target in 8-bit fixed point: 2 steps
         // off the float blend where flakes stack
         assert!(max_err <= 2.5 / 255.0, "{}", max_err * 255.0);
-        // the left half (+y, open) shows flakes; the right (-y) is roofed
+        // the left half (+y, partly open) shows flakes; the right (-y) is roofed
         assert!(killed > 800, "{killed}");
-        assert!(drawn[0] > 1000 && drawn[1] < drawn[0] / 4, "{drawn:?}");
+        assert!(drawn[0] > 500 && drawn[1] < drawn[0] / 4, "{drawn:?}");
     }
 }
