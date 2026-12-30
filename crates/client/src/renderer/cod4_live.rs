@@ -2,6 +2,7 @@
 //! a body through `Renderer::set_viewmodel` and `set_dynamic_models`. Needs
 //! `COD4_DIR` and an adapter with BC textures.
 
+use super::frame_rig::diff;
 use super::*;
 use crate::cod4_viewmodel::{Cod4View, ViewPs};
 use glam::Vec3;
@@ -75,26 +76,10 @@ fn shot(
     let (yaw, pitch) = (yaw.to_radians(), pitch.to_radians());
     let frame = Frame::new(eye, (yaw, pitch), fov, l.r.aspect(), f64::from(time));
     l.r.render(frame, vm.map(|v| VmDraw { fov_x: fov, ..v }));
-    let (w, h, bgra) = l.r.read_offscreen().expect("offscreen target");
+    let bgra = l.r.shot(name);
     let errors = l.errors.lock().unwrap();
     assert!(errors.is_empty(), "{name}: {errors:?}");
-    if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-        let rgba: Vec<u8> = bgra
-            .chunks(4)
-            .flat_map(|p| [p[2], p[1], p[0], 255])
-            .collect();
-        let path = std::path::Path::new(&dir).join(format!("{name}.tga"));
-        image::save_buffer(path, &rgba, w, h, image::ExtendedColorType::Rgba8).unwrap();
-    }
     bgra
-}
-
-/// Pixels that differ between two frames, and their summed difference.
-fn diff(a: &[u8], b: &[u8]) -> (usize, u64) {
-    a.chunks(4).zip(b.chunks(4)).fold((0, 0), |(n, s), (p, q)| {
-        let d: u64 = (0..3).map(|i| u64::from(p[i].abs_diff(q[i]))).sum();
-        (n + usize::from(d > 0), s + d)
-    })
 }
 
 /// The MP5 in the hands, idle, as `cod4_client::view_weapon` hands it
@@ -167,7 +152,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
             &format!("crash_lit_{name}"),
         ));
     }
-    let (n, sum) = diff(&frames[0], &frames[1]);
+    let (n, sum) = diff(&frames[0], &frames[1], 0);
     let (w, h) = SIZE;
     eprintln!(
         "sun against shade: {n} of {} pixels differ, by {sum}",
@@ -265,7 +250,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         let bare = shot(&mut l, (eye, 0.0, 0.0), 1.0, None, "crash_wall");
         let vm = view_weapon(&mut l, SUNNY);
         let held = shot(&mut l, (eye, 0.0, 0.0), 1.0, Some(vm), "crash_wall_gun");
-        diff(&bare, &held).0
+        diff(&bare, &held, 0).0
     });
     assert!(
         seen[1] * 10 > seen[0] * 9,
@@ -298,7 +283,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
         };
         l.r.set_marks(&l.fs, &[hole], &[], 1.0, true);
         let marked = shot(&mut l, at, 1.0, None, &format!("crash_{what}_mark"));
-        let (n, _) = diff(&bare, &marked);
+        let (n, _) = diff(&bare, &marked, 0);
         let of = |f: &[u8]| -> u64 {
             let under = f.chunks(4).zip(bare.chunks(4).zip(marked.chunks(4)));
             let under = under.filter(|(_, (a, b))| a != b);
@@ -399,7 +384,7 @@ fn cod4_live_cinderblock_wall_shows_relief() {
     let Live { r, map, fs, .. } = &mut l;
     r.load_world(&map.bsp, fs).unwrap();
     let flat = shot(&mut l, view, 1.0, None, "crash_wall_flat");
-    let (n, _) = diff(&relief, &flat);
+    let (n, _) = diff(&relief, &flat, 0);
     let (a, b) = (detail(&relief), detail(&flat));
     eprintln!("relief against flat: {n} pixels differ; detail {a} against {b}");
     assert!(n > (SIZE.0 * SIZE.1 / 2) as usize, "{n} pixels differ");
@@ -443,7 +428,7 @@ fn cod4_live_bog_water_ripples_over_time() {
     let view = (open + Vec3::Z * 60.0, 180.0, -30.0);
     let a = shot(&mut l, view, 1.0, None, "bog_water_a");
     let b = shot(&mut l, view, 1.5, None, "bog_water_b");
-    let (n, sum) = diff(&a, &b);
+    let (n, sum) = diff(&a, &b, 0);
     eprintln!("water at {open}: {n} pixels differ, by {sum}");
     assert!(n > (SIZE.0 * SIZE.1 / 4) as usize, "{n} pixels differ");
 }
@@ -539,7 +524,7 @@ fn cod4_live_depth_prepass_draws_the_same_pixels() {
         let drawn = l.r.prepass_drawn.get();
         let (off2, _) = frame(&mut l, false);
         assert_eq!(off, off2, "{map}: the frame holds still");
-        let (n, sum) = diff(&off, &on);
+        let (n, sum) = diff(&off, &on, 0);
         eprintln!(
             "{map}: prepass off {off_ms:.1} ms, on {on_ms:.1} ms a frame; {} triangles, {drawn} prepass draws; {n} pixels differ by {sum}",
             l.r.vis_counts().tris.0
@@ -597,7 +582,7 @@ fn cod4_live_sweep_switches_change_the_frame() {
     }
     for (name, options) in switches {
         let f = frame(&mut l, options, &format!("sweep_{name}"));
-        let (n, sum) = diff(&base, &f);
+        let (n, sum) = diff(&base, &f, 0);
         eprintln!("{name}: {n} pixels differ by {sum}");
         assert!(n > 0, "{name} moved no pixel");
     }

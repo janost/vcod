@@ -121,6 +121,13 @@ impl Renderer {
         (r, errors)
     }
 
+    /// Submits the uploads made so far, which wgpu keeps in memory until a submit: a frame that is
+    /// not drawn makes none.
+    #[cfg(any(test, feature = "testing"))]
+    pub(crate) fn flush_uploads(&self) {
+        self.queue.submit([]);
+    }
+
     /// The offscreen target's last frame: `(width, height, BGRA bytes)`.
     #[cfg(any(test, feature = "testing"))]
     pub(crate) fn read_offscreen(&self) -> Option<(u32, u32, Vec<u8>)> {

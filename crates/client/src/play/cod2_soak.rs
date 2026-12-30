@@ -1,316 +1,30 @@
-//! The client rig the CoD2 soak (`vcod::tools::cod2_soak`) plays through, and the live gates on it:
-//! a headless renderer and one frame of `App::cod2_frame`.
+//! The CoD2 live gates, on the soak's rig (`super::rig`).
 
-use std::net::SocketAddr;
-#[cfg(test)]
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
-use anyhow::Context;
-use glam::Vec3;
-use vcod_common::pk3::Pk3Fs;
+use super::input::Action;
+use super::rig::{Rig, warm_counts};
+use crate::console::shell::Effect;
+use crate::harness::{clk_now, since};
 
-use super::cod2::{Cod2Session, ConnectOpts, Join};
-use super::cod4_sweep::Pilot;
-#[cfg(test)]
-use super::cod4_sweep::warm_counts;
-use crate::cod2_client::Cod2Client;
-use crate::console::shell::{Effect, Shell};
-use crate::frontend::Ui;
-#[cfg(test)]
-use crate::harness::{clk_now, clk_sleep, since};
-use crate::play::input::Action;
-use crate::session::ClientFrame;
-
-/// The client and what it draws and plays through, joined and loaded.
-pub(crate) struct Rig {
-    pub(crate) sess: crate::session::Session,
-    pub(crate) fs: Pk3Fs,
-    pub(crate) r: crate::renderer::Renderer,
-    // The soak reads it; the test build leaves the tools out.
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) errors: crate::renderer::headless::Errors,
-    pub(crate) shell: Shell,
-    pub(crate) localized: vcod_common::localize::Localized,
-    pub(crate) ui: Ui,
-    pub(crate) audio: crate::audio::AudioSystem,
-    pub(crate) fx: crate::fx::sim::FxSystem,
-    pub(crate) cam: crate::camera::FlyCamera,
-    /// The front end's effects, dropped.
-    pub(crate) pending: Vec<crate::frontend::UiEffect>,
-}
-
-/// Joins `addr` as `--connect --game cod2 --team autoassign` does and loads `map` with the session
-/// on its pump.
-pub(crate) fn rig(map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
-    use crate::audio::{AudioOpts, AudioSystem, bank};
-    use crate::renderer::Renderer;
-    let fs = vcod_common::testing::cod2_fs().context("COD2_DIR")?;
-    let mut shell = Shell::new();
-    shell.use_cod2_cvars();
-    shell.use_stock_binds(vcod_common::game::Game::Cod2, false, false);
-    shell.apply_latched();
-    shell.execute("set name soaker");
-    let opts = ConnectOpts {
-        home: None,
-        ..crate::cod2_front::connect_opts(&shell, &vcod_common::testing::home_of(&fs))
-    };
-    let mut s = Cod2Session::connect(&addr.to_string(), &opts, Duration::from_secs(60))?;
-    s.join = Some(Join {
-        team: "autoassign".into(),
-        weapon: None,
-    });
-    let named = s.map_name().unwrap_or_default().to_string();
-    anyhow::ensure!(named == map, "the gamestate is for {named:?}");
-    let pump = Box::new(s).pump();
-    let data = fs
-        .read(&format!("maps/mp/{map}.d3dbsp"))
-        .context("no .d3dbsp")?;
-    let bsp = vcod_cod2::world::from_bytes(&data)?;
-    let (mut r, errors) = Renderer::headless_sized(&fs, false, 1, (320, 240))
-        .context("the soak draws: no adapter (set VK_DRIVER_FILES for lavapipe)")?;
-    r.load_world(&bsp, &fs)?;
-    let localized = vcod_common::localize::Localized::load(&fs, "english");
-    let ui = Ui::new(&fs, shell.cvar("cl_language").unwrap_or(""));
-    let mut audio = AudioSystem::new(
-        &fs,
-        AudioOpts {
-            enabled: false,
-            volume: shell.cvar_f32("mss_volume"),
-            rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
-        },
-    );
-    audio.on_gamestate(map);
-    // the soak's sounds start, play out and reap as on a device
-    audio.mock_mixer();
-    let (origin, yaw) = vcod_common::bsp::find_spawn(&bsp.entities).unwrap_or(([0.0; 3], 0.0));
-    let cam = crate::camera::FlyCamera::new(Vec3::from(origin) + Vec3::Z * 60.0, yaw);
-    Ok(Rig {
-        sess: crate::session::Session::Cod2(Box::new(Cod2Client::new(Some(pump)))),
-        fs,
-        r,
-        errors,
-        shell,
-        localized,
-        ui,
-        audio,
-        fx: crate::fx::sim::FxSystem::new(),
-        cam,
-        pending: Vec::new(),
-    })
-}
-
-/// The CoD2 client as [`Player`] drives it: its binds through `Cod2Client::apply` and the Esc menu
-/// through the front end.
-pub(crate) struct Cod2Pilot<'a> {
-    pub(crate) c: &'a mut Cod2Client,
-    #[cfg_attr(test, allow(dead_code))]
-    pub(crate) ui: &'a mut Ui,
-    pub(crate) shell: &'a Shell,
-    /// The clock the board's 2 s repeat runs on.
-    pub(crate) start: Instant,
-}
-
-impl Cod2Pilot<'_> {
-    fn ps(&self) -> Option<(i32, bool)> {
-        let s = self.c.session.as_deref()?;
-        let f = s.frame()?;
-        Some((f.snap.ps.pm_type, f.snap.ps.followed().is_some()))
-    }
-}
-
-impl Pilot for Cod2Pilot<'_> {
-    fn gametype(&self) -> String {
-        self.c
-            .session
-            .as_deref()
-            .and_then(|s| {
-                let info = s.configstrings().first()?;
-                vcod_cod2::net::oob::info_value_for_key(info, "g_gametype").map(str::to_string)
-            })
-            .unwrap_or_default()
-    }
-
-    fn pm_type(&self) -> u32 {
-        self.ps().map_or(0, |(t, _)| t as u32)
-    }
-
-    fn spawned(&self) -> bool {
-        self.ps().is_some_and(|(t, followed)| t == 0 && !followed)
-    }
-
-    fn menu_open(&self) -> bool {
-        self.ui.active()
-    }
-
-    /// The session answers the team and weapon menus itself (`Join`).
-    fn answer_menu(&mut self, since: &mut Option<Instant>) {
-        let at = *since.get_or_insert_with(Instant::now);
-        if at.elapsed() > Duration::from_secs(3) {
-            self.ui.close_all();
-            *since = None;
-        }
-    }
-
-    fn key(&mut self, action: Action, down: bool) {
-        self.c
-            .apply(&Effect::Button(action, down), self.shell, self.start);
-    }
-
-    fn release_all(&mut self) {
-        self.c.release_keys();
-    }
-
-    fn set_scores(&mut self, down: bool) {
-        self.c.apply(&Effect::Scores(down), self.shell, self.start);
-    }
-
-    fn open_menu(&mut self) -> bool {
-        let mut out = Vec::new();
-        self.c.escape(self.ui, self.shell, &mut out) && self.ui.active()
-    }
-
-    fn close_menu(&mut self) {
-        self.ui.close_all();
-    }
-}
-
-impl Rig {
-    /// [`Player`]'s hands on the client.
-    pub(crate) fn pilot(&mut self, start: Instant) -> Cod2Pilot<'_> {
-        Cod2Pilot {
-            c: self.sess.cod2_mut().unwrap(),
-            ui: &mut self.ui,
-            shell: &self.shell,
-            start,
-        }
-    }
-}
-
-/// One frame of `App::cod2_frame` on `rig`, the keys already set. Returns the CPU side's parts in
-/// ms and the render's.
-pub(crate) fn step(
-    rig: &mut Rig,
-    time: f64,
-    dt: f32,
-    render: bool,
-    fx_ms: &mut f32,
-) -> anyhow::Result<([(&'static str, f32); 6], f32)> {
-    let Rig {
-        sess,
-        fs,
-        r,
-        shell,
-        localized,
-        ui,
-        audio,
-        fx,
-        cam,
-        pending,
-        ..
-    } = rig;
-    let t0 = Instant::now();
-    sess.finish_pump();
-    // A drop ends the game, another map's gamestate loads it.
-    if let Some(new) = sess.take_level_change()? {
-        log::warn!("sweep: the client changed map to {new}");
-    }
-    if let Some(c) = sess.cod2_mut() {
-        c.script_menus(ui, fs, shell, pending);
-    }
-    pending.clear();
-    let mut hud_quads = Vec::new();
-    let mut vm = None;
-    let mut view_fx = None;
-    let mut cx = ClientFrame {
-        fs,
-        home: &vcod_common::testing::home_of(fs),
-        shell,
-        localized,
-        audio,
-        fx,
-        ui,
-        r,
-        console_open: false,
-        time,
-        dt,
-    };
-    let pumped = sess.pump(&mut cx, cam);
-    let t1 = Instant::now();
-    if pumped {
-        (vm, hud_quads) = sess.scene(&mut cx, cam);
-    }
-    let t2 = Instant::now();
-    if pumped {
-        let events = sess.events(&mut cx);
-        cx.audio.pump_mixer(f64::from(dt));
-        sess.audio(&mut cx, &events, cam.pos);
-        sess.effects(&mut cx, &events, cam.pos);
-        view_fx = sess.view(&mut cx, &events, cam);
-    } else {
-        sess.idle();
-    }
-    let t2e = Instant::now();
-    let aspect = r.aspect();
-    let widescreen = shell.cvar_bool("vc_widescreen");
-    let fly_fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, aspect, widescreen);
-    let view = sess.draw_view(
-        fs,
-        r,
-        cam,
-        view_fx.as_ref(),
-        vm,
-        (fly_fov, aspect, widescreen),
-    );
-    let t2a = Instant::now();
-    let (drawn, vm) = crate::ViewTail {
-        fs,
-        shell,
-        audio,
-        fx,
-        session: sess,
-        r,
-        time,
-        dt,
-        aspect,
-        cull: crate::renderer::CullMode::On,
-    }
-    .run(cam, view, fly_fov, &mut hud_quads, fx_ms);
-    let t2b = Instant::now();
-    r.set_hud_quads(fs, hud_quads, 0.0);
-    let t3 = Instant::now();
-    let mut render_ms = 0.0;
-    if render {
-        r.render(drawn, vm);
-        render_ms = t3.elapsed().as_secs_f32() * 1000.0;
-    }
-    crate::frame_prof::end_frame();
-    let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f32() * 1000.0;
-    Ok((
-        [
-            ("pump", ms(t0, t1)),
-            ("hud", ms(t1, t2)),
-            ("events", ms(t2, t2e)),
-            ("view weapon", ms(t2e, t2a)),
-            ("fx and sound", ms(t2a, t2b)),
-            ("hud upload", ms(t2b, t3)),
-        ],
-        render_ms,
-    ))
-}
-
-/// vcod-server `--game cod2` on `map`, no bots, under `client` on one test clock
-/// (`crate::harness::run_held`). `script` is the text of a gametype to run over dm. `client` gets its address and a channel whose lines run on the
-/// server's console.
-#[cfg(test)]
-fn held<T: Send + 'static>(
-    map: &str,
+/// vcod-server `--game cod2` on `map`, no bots, on one test clock (`crate::harness::run_held`) with
+/// a rig joined to it for `client`, whose lines on the channel run on the server's console.
+/// `script` is the text of a gametype to run over dm. Needs an adapter; without one there is
+/// nothing to measure.
+fn play(
+    map: &'static str,
     rotation: &str,
     script: Option<&str>,
-    client: impl FnOnce(SocketAddr, std::sync::mpsc::Sender<String>) -> T + Send + 'static,
-) -> T {
+    client: impl FnOnce(&mut Rig, std::sync::mpsc::Sender<String>) + Send + 'static,
+) {
     use vcod_server::cod2::{Cod2Config, Cod2Server};
-    let fs = Rc::new(vcod_common::testing::cod2_fs().unwrap());
+    let Some(fs) = vcod_common::testing::cod2_fs().map(Rc::new) else {
+        return;
+    };
+    if crate::renderer::headless::test_adapter().is_none() {
+        return;
+    }
     let mut sv = Cod2Server::new(
         Cod2Config {
             map: map.into(),
@@ -329,7 +43,11 @@ fn held<T: Send + 'static>(
     let (console, lines) = std::sync::mpsc::channel::<String>();
     crate::harness::run_held(
         &mut sv,
-        move |addr| client(addr, console),
+        move |addr| {
+            let mut rig = Rig::cod2(map, addr).unwrap();
+            client(&mut rig, console);
+            rig.sess.shutdown();
+        },
         |sv, _, _| {
             while let Ok(line) = lines.try_recv() {
                 sv.push_console(&line);
@@ -339,121 +57,66 @@ fn held<T: Send + 'static>(
     )
 }
 
-/// [`held`] with a rig joined to it: `client` gets it, the clock's start and the console. Needs
-/// an adapter; without one there is nothing to measure.
-#[cfg(test)]
-fn play(
-    map: &'static str,
-    rotation: &str,
-    script: Option<&str>,
-    client: impl FnOnce(&mut Rig, Instant, std::sync::mpsc::Sender<String>) + Send + 'static,
-) {
-    if vcod_common::testing::cod2_fs().is_none() {
-        return;
-    }
-    held(map, rotation, script, move |addr, console| {
-        let mut rig = match rig(map, addr) {
-            Ok(r) => r,
-            Err(e) => {
-                assert!(format!("{e:#}").contains("no adapter"), "{e:#}");
-                return;
-            }
-        };
-        client(&mut rig, clk_now(), console);
-        rig.sess.shutdown();
-    });
-}
-
-/// A frame every 16 ms of the test clock, `frame(rig, now, time, dt)`, until it returns false or
-/// `limit` has passed since `start`.
-#[cfg(test)]
-fn frames(
-    rig: &mut Rig,
-    start: Instant,
-    limit: Duration,
-    mut frame: impl FnMut(&mut Rig, Instant, f64, f32) -> bool,
-) {
-    let mut last = start;
-    while since(start) < limit {
-        let now = clk_now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        if !frame(rig, now, since(start).as_secs_f64(), dt) {
-            break;
-        }
-        clk_sleep(Duration::from_millis(16));
-    }
-}
-
 /// A first bullet mark, effect, entity and view weapon build nothing in their frame
 /// (cod2-client-perf.md, "The view weapon's first draw"). Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
-    play("mp_toujane", "", None, |rig, start, _| {
-        let mut fx_ms = 0.0;
+    play("mp_toujane", "", None, |rig, _| {
         // (mark materials, fx images), HUD images and view rigs at the first spawn, and its time
         let mut warm: Option<((usize, usize), usize, usize, f64)> = None;
         let mut marks = 0;
         let mut drawn: Vec<String> = Vec::new();
         // the worst `view weapon` and `hud` parts past the first spawn
         let (mut worst_vw, mut worst_hud) = (0.0f32, 0.0f32);
-        frames(
-            rig,
-            start,
-            Duration::from_secs(120),
-            |rig, now, time, dt| {
-                if rig.pilot(start).spawned() {
-                    if warm.is_none() {
-                        let c = rig.sess.cod2().unwrap();
-                        let s = c.session.as_deref().unwrap();
-                        let f = s.frame().unwrap();
-                        let named: Vec<&str> =
-                            (1..256).map_while(|i| f.configstrings.model(i)).collect();
-                        let missing: Vec<&&str> =
-                            named.iter().filter(|n| !c.draw.model_loaded(n)).collect();
-                        assert!(named.len() > 10, "{} configstring models", named.len());
-                        assert!(missing.is_empty(), "not loaded by the spawn: {missing:?}");
-                        let rigs = c.view.rigs_loaded();
-                        warm = Some((warm_counts(&rig.r), rig.r.hud_images(), rigs, time));
-                    }
-                    // the other slot at 1 s and 6 s, a frag at 3 s
-                    let t = time - warm.unwrap().3;
-                    // Once the switches are done: the wheel scrolls a scoreboard that is up.
-                    if t >= 7.0 {
-                        rig.sess.cod2_mut().unwrap().hud.scoreboard.press(time);
-                    }
-                    let mut pilot = rig.pilot(start);
-                    for edge in [1.0, 6.0] {
-                        if t >= edge && t - f64::from(dt) < edge {
-                            pilot
-                                .c
-                                .apply(&Effect::Impulse(Action::NextWeapon), pilot.shell, now);
-                        }
-                    }
-                    pilot.key(Action::Frag, (3.0..3.3).contains(&t));
-                    // Down at the ground ahead, in bursts, until a mark lands.
-                    let fire = marks == 0 && (time * 1000.0) as u32 % 800 < 200;
-                    pilot.key(Action::Attack, fire);
-                    if marks == 0 {
-                        rig.cam.pitch = -1.2;
-                    }
+        // the other slot at 1 s and 6 s, a frag at 3 s
+        let mut switches = [1.0, 6.0].into_iter().peekable();
+        rig.play(Duration::from_secs(120), |rig| {
+            if rig.spawned() {
+                let time = rig.time;
+                if warm.is_none() {
+                    let c = rig.sess.cod2().unwrap();
+                    let s = c.session.as_deref().unwrap();
+                    let f = s.frame().unwrap();
+                    let named: Vec<&str> =
+                        (1..256).map_while(|i| f.configstrings.model(i)).collect();
+                    let missing: Vec<&&str> =
+                        named.iter().filter(|n| !c.draw.model_loaded(n)).collect();
+                    assert!(named.len() > 10, "{} configstring models", named.len());
+                    assert!(missing.is_empty(), "not loaded by the spawn: {missing:?}");
+                    let rigs = c.view.rigs_loaded();
+                    warm = Some((warm_counts(&rig.r), rig.r.hud_images(), rigs, time));
                 }
-                let (parts, _) = step(rig, time, dt, false, &mut fx_ms).unwrap();
-                if let Some(w) = rig.sess.cod2().unwrap().view.drawn()
-                    && drawn.last().is_none_or(|l| l != w)
-                {
-                    drawn.push(w.to_string());
+                let t = time - warm.unwrap().3;
+                // Once the switches are done: the wheel scrolls a scoreboard that is up.
+                if t >= 7.0 {
+                    rig.sess.cod2_mut().unwrap().hud.scoreboard.press(time);
                 }
-                let Some((.., spawned_at)) = warm else {
-                    return true;
-                };
-                marks = rig.r.mark_count();
-                worst_vw = worst_vw.max(parts[3].1);
-                worst_hud = worst_hud.max(parts[1].1);
-                marks == 0 || since(start).as_secs_f64() - spawned_at < 9.0
-            },
-        );
+                if switches.next_if(|&at| t >= at).is_some() {
+                    rig.apply(Effect::Impulse(Action::NextWeapon));
+                }
+                rig.key(Action::Frag, (3.0..3.3).contains(&t));
+                // Down at the ground ahead, in bursts, until a mark lands.
+                let fire = marks == 0 && (time * 1000.0) as u32 % 800 < 200;
+                rig.key(Action::Attack, fire);
+                if marks == 0 {
+                    rig.cam.pitch = -1.2;
+                }
+            }
+            rig.frame().unwrap();
+            if let Some(w) = rig.sess.cod2().unwrap().view.drawn()
+                && drawn.last().is_none_or(|l| l != w)
+            {
+                drawn.push(w.to_string());
+            }
+            let Some((.., spawned_at)) = warm else {
+                return true;
+            };
+            marks = rig.r.mark_count();
+            worst_vw = worst_vw.max(rig.part("view weapon"));
+            worst_hud = worst_hud.max(rig.part("hud"));
+            marks == 0 || rig.time - spawned_at < 9.0
+        });
         let (warm, hud, rigs_at_spawn, _) = warm.expect("the client never spawned");
         let rigs = rig.sess.cod2().unwrap().view.rigs_loaded();
         let first_uses = rig.r.viewmodel_first_uses();
@@ -484,34 +147,28 @@ fn cod2_live_effects_models_and_view_weapons_build_nothing_in_play() {
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
     let rotation = "gametype sd map mp_toujane";
-    play("mp_toujane", rotation, None, |rig, start, console| {
-        let mut fx_ms = 0.0;
+    play("mp_toujane", rotation, None, |rig, console| {
         // pipelines at the first spawn; the sd gamestate's arrival
         let mut warm: Option<usize> = None;
         let mut sd_at: Option<Instant> = None;
         let mut worst = 0.0f32;
-        frames(
-            rig,
-            start,
-            Duration::from_secs(150),
-            |rig, now, time, dt| {
-                if warm.is_none() && rig.pilot(start).spawned() {
-                    warm = Some(rig.r.entity_pipelines());
-                    console.send("map_rotate".into()).unwrap();
-                }
-                let gamestates = rig
-                    .sess
-                    .cod2()
-                    .and_then(|c| c.session.as_deref())
-                    .map_or(0, |s| s.gamestates());
-                let (parts, _) = step(rig, time, dt, false, &mut fx_ms).unwrap();
-                if gamestates >= 2 {
-                    sd_at.get_or_insert(now);
-                    worst = worst.max(parts.iter().map(|p| p.1).sum());
-                }
-                sd_at.is_none_or(|t| since(t) < Duration::from_secs(3))
-            },
-        );
+        rig.play(Duration::from_secs(150), |rig| {
+            if warm.is_none() && rig.spawned() {
+                warm = Some(rig.r.entity_pipelines());
+                console.send("map_rotate".into()).unwrap();
+            }
+            let gamestates = rig
+                .sess
+                .cod2()
+                .and_then(|c| c.session.as_deref())
+                .map_or(0, |s| s.gamestates());
+            rig.frame().unwrap();
+            if gamestates >= 2 {
+                sd_at.get_or_insert(clk_now());
+                worst = worst.max(rig.parts.iter().map(|p| p.1).sum());
+            }
+            sd_at.is_none_or(|t| since(t) < Duration::from_secs(3))
+        });
         let c = rig.sess.cod2().unwrap();
         let bomb = c.draw.model_loaded("xmodel/mp_tntbomb_obj");
         let built = rig.r.entity_pipelines();
@@ -529,31 +186,29 @@ fn cod2_live_same_map_gamestate_builds_no_model_pipeline() {
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_shots_flash_and_eject_on_their_guns() {
     use crate::play::cod2_fx::ViewTag;
-    play("mp_toujane", "", None, |rig, start, console| {
-        let mut fx_ms = 0.0;
+    play("mp_toujane", "", None, |rig, console| {
         let (mut own_flash, mut own_brass, mut bot_flash) = (0, 0, 0);
         // cases drawn, and the lowest near him off his eye
         let (mut cases, mut lowest) = (0, 0f32);
         // under `cg_drawGun 0`: the view flashes, the brass, frames the gun drew
         let mut hidden: Option<(u32, u32, u32)> = None;
         let mut bots = false;
-        frames(rig, start, Duration::from_secs(180), |rig, _, time, dt| {
+        rig.play(Duration::from_secs(180), |rig| {
             if hidden.is_none() && own_flash > 0 && own_brass > 0 && bot_flash > 0 {
                 rig.shell.force("cg_drawGun", "0");
                 hidden = Some((0, 0, 0));
             }
-            if rig.pilot(start).spawned() {
+            if rig.spawned() {
                 if !bots {
                     console.send("addbot 3".into()).unwrap();
                     bots = true;
                 }
-                let want = (time * 1000.0) as u32 % 1200 < 300;
-                rig.pilot(start).key(Action::Attack, want);
+                rig.key(Action::Attack, (rig.time * 1000.0) as u32 % 1200 < 300);
             }
-            step(rig, time, dt, false, &mut fx_ms).unwrap();
+            rig.frame().unwrap();
             let eye = rig.cam.pos;
             let forward = crate::camera::basis(rig.cam.yaw, rig.cam.pitch).0;
-            for m in rig.fx.models(time) {
+            for m in rig.fx.models(rig.time) {
                 let d = m.origin - eye;
                 if d.truncate().length() < 100.0 {
                     lowest = lowest.min(d.z);
@@ -622,7 +277,6 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
 
 /// Flares on every head, again and again, and on a gun that flies up and down and is then
 /// deleted. A bot is put before the first player.
-#[cfg(test)]
 const FLARES: &str = r#"
 main()
 {
@@ -632,6 +286,8 @@ main()
 }
 start()
 {
+	// A killcam ends every effect (cod2-efx.md 6.10).
+	setCvar("scr_killcam", 0);
 	[[ level.dm ]]();
 	precacheModel("xmodel/weapon_mg42");
 	level.flare = loadFx("fx/misc/flare.efx");
@@ -686,18 +342,17 @@ gun(at)
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
 fn cod2_live_an_effect_rides_a_tag() {
-    play("mp_toujane", "", Some(FLARES), |rig, start, console| {
-        let mut fx_ms = 0.0;
+    play("mp_toujane", "", Some(FLARES), |rig, console| {
         let mut bots = false;
         // The gun's number, its flare off its origin and the heights that was drawn at.
         let (mut gun, mut heights) = (None, Vec::new());
         let (mut left, mut bot, mut own) = (0, 0, 0);
-        frames(rig, start, Duration::from_secs(60), |rig, _, time, dt| {
-            if !bots && rig.pilot(start).spawned() {
+        rig.play(Duration::from_secs(60), |rig| {
+            if !bots && rig.spawned() {
                 console.send("addbot 1".into()).unwrap();
                 bots = true;
             }
-            step(rig, time, dt, false, &mut fx_ms).unwrap();
+            rig.frame().unwrap();
             let c = rig.sess.cod2_mut().unwrap();
             let s = c.session.as_deref().unwrap();
             let Some(f) = s.frame() else {

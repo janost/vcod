@@ -52,9 +52,9 @@ fn every_test_that_draws_is_in_the_render_gate() {
             .split_inclusive('\n')
             .filter(|l| !l.trim_start().starts_with("//"))
             .collect();
-        // The tools' and the probe's rigs draw for the example, which has
-        // no tests, and the soak's for the gate's `--ignored` step.
-        if module.starts_with("tools::") || module == "flame_probe::" {
+        // The tools and the probe draw for the example and `play::rig` for its
+        // users: none has tests. The CoD2 gates are the `--ignored` step's.
+        if module.starts_with("tools::") || ["flame_probe::", "play::rig::"].contains(&&*module) {
             continue;
         }
         if module == "play::cod2_soak::" {
@@ -69,15 +69,15 @@ fn every_test_that_draws_is_in_the_render_gate() {
         let calls = |name: &str| text.contains(&format!("{name}("));
         let named = |words: &[&str]| words.iter().any(|w| module.contains(w));
         // The renderer's own rigs, this file among them, name the slot too.
-        if calls("live_session_slot") && module != "renderer::pipeline_check::" {
+        let rig = ["play::rig::", "super::rig::"]
+            .iter()
+            .any(|m| text.contains(m));
+        if (calls("live_session_slot") || rig) && module != "renderer::pipeline_check::" {
             assert!(named(&live), "{module} is not in live_tests");
             seen += 1;
         } else if ["test_adapter", "test_device", "headless_sized"]
             .into_iter()
             .any(calls)
-            || ["cod4_sweep::", "cod2_soak::"]
-                .iter()
-                .any(|m| text.contains(m))
         {
             assert!(named(&gpu) || named(&live), "{module} is not in gpu_tests");
             seen += 1;
@@ -267,7 +267,7 @@ pub(super) fn write_shot(name: &str, w: u32, h: u32, bgra: &[u8]) {
 
 /// [`write_shot`] under the directory `var` names (`VCOD_C4_SHOTS` for
 /// the CoD2 and CoD4 frames).
-fn write_shot_under(var: &str, name: &str, w: u32, h: u32, bgra: &[u8]) {
+pub(super) fn write_shot_under(var: &str, name: &str, w: u32, h: u32, bgra: &[u8]) {
     let Some(dir) = std::env::var_os(var).map(std::path::PathBuf::from) else {
         return;
     };

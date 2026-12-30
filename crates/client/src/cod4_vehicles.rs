@@ -357,8 +357,10 @@ fn rig(model: &Model, rotors: Option<&XAnim>) -> Rig {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::harness::{clk_now, clk_sleep, run_held, since as clk_since};
-    use crate::play::cod4::{Cod4Session, Connect, ET_HELICOPTER, ET_PLANE};
+    use crate::play::cod4::{Cod4Session, ET_HELICOPTER, ET_PLANE};
+    use crate::play::input::Action;
+    use crate::play::rig::{Cod4Opts, Rig, WAR, War};
+    use crate::renderer::Frame;
     use std::time::Duration;
     use vcod_common::fguard;
 
@@ -388,7 +390,6 @@ mod tests {
         sounds: HashSet<String>,
         /// The looping voices but the map's ambient the mixer still played 25 s after the strike.
         stuck: Vec<String>,
-        errors: Vec<String>,
         /// The most trail quads one frame drew while our launcher's grenade flew.
         gl_trail_quads: usize,
         /// The crash debris's emissions (`fire/fire_smoke_trail_m`).
@@ -488,40 +489,23 @@ mod tests {
     /// `VCOD_C4_SHOTS=<dir>` writes the frames. Needs an adapter.
     #[test]
     fn cod4_live_hardpoints_draw_smoke_and_sound() {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
-        let Some(install) = vcod_cod4::testing::cod4_install() else {
-            return;
-        };
-        let root = install.root().to_path_buf();
-        let Some(_slot) = crate::renderer::pipeline_check::live_session_slot() else {
-            return;
-        };
-        let mut sv = Cod4Server::new(
-            Cod4Config {
-                map: "mp_crash".into(),
-                gametype: "war".into(),
-                hostname: "vcod".into(),
-                max_clients: 4,
+        let war = War {
+            // `heli_health`: no armour, light smoke at once, heavy at 8 of 10, 5 more each second in
+            // heavy smoke (2.5 in light) until past 10 it crashes.
+            sets: &[
+                ("scr_heli_maxhealth", "10"),
+                ("scr_heli_armor", "0"),
+                ("scr_heli_health_degrade", "5"),
+            ],
+            rig: Cod4Opts {
+                samples: 1,
+                ..WAR.rig
             },
-            7,
-        );
-        sv.set_cvar("scr_game_playerwaittime", "1");
-        sv.set_cvar("scr_game_matchstarttime", "1");
-        // `heli_health`: no armour, light smoke at once, heavy at 8 of 10, 5 more each second in
-        // heavy smoke (2.5 in light) until past 10 it crashes.
-        for (k, v) in [
-            ("scr_heli_maxhealth", "10"),
-            ("scr_heli_armor", "0"),
-            ("scr_heli_health_degrade", "5"),
-        ] {
-            sv.set_cvar(k, v);
-        }
-        sv.load(Some(&install)).unwrap();
+            ..WAR
+        };
         let (tx, rx) = std::sync::mpsc::channel::<Call>();
-
-        let client = run_held(
-            &mut sv,
-            move |addr| play(&root, addr, tx),
+        let client = war.play(
+            move |rig| play(rig, tx),
             |sv, _, _| {
                 if let Ok(call) = rx.try_recv() {
                     let l = sv.game.level.as_mut().unwrap();
@@ -544,7 +528,6 @@ mod tests {
             return;
         };
         println!("{seen:#?}");
-        assert!(seen.errors.is_empty(), "{:?}", seen.errors);
         assert_eq!(
             seen.heli_model.as_deref(),
             Some("vehicle_cobra_helicopter_fly")
@@ -605,61 +588,8 @@ mod tests {
         );
     }
 
-    /// `None` without an adapter.
-    fn play(
-        root: &std::path::Path,
-        addr: std::net::SocketAddr,
-        tx: std::sync::mpsc::Sender<Call>,
-    ) -> Option<Seen> {
-        use crate::audio::{AudioOpts, AudioSystem, bank};
-        use crate::renderer::{Frame, Renderer};
-        use crate::session::ClientFrame;
-        let join = crate::play::cod4_menus::Join {
-            team: Some("allies".into()),
-            class: Some("assault_mp,0".into()),
-        };
-        let mut s = Cod4Session::connect(addr, Connect::new("joiner", join)).unwrap();
-        let t0 = clk_now();
-        while s.spawn().is_none() && clk_since(t0) < Duration::from_secs(60) {
-            s.step(clk_since(t0).as_secs_f64() * 1000.0).unwrap();
-            s.take_commands();
-            clk_sleep(Duration::from_millis(16));
-        }
-        assert!(s.spawn().is_some(), "never spawned");
-        let map =
-            crate::cod4_fly::load(&root.into(), None, "mp_crash", &s.entity_assets()).unwrap();
-        let mut fs = crate::cod4_fly::open_fs(&root.into(), None, None).unwrap();
-        for (p, w) in &map.sound_files {
-            fs.overlay(p, w.clone());
-        }
-        let Some((mut r, errors)) = Renderer::headless_sized(&fs, false, 1, (640, 384)) else {
-            s.disconnect();
-            return None;
-        };
-        r.set_gamma(1.0, crate::gamma::overbright_bits(fs.game(), false, true));
-        r.set_material_lib(map.materials.clone());
-        r.load_world(&map.bsp, &fs).unwrap();
-        let shell = crate::console::shell::Shell::cod4();
-        let localized = vcod_common::localize::Localized::load(&fs, "english");
-        let ui = crate::frontend::Ui::without_menus(&fs);
-        let mut audio = AudioSystem::with_aliases(
-            &fs,
-            AudioOpts {
-                enabled: false,
-                volume: shell.cvar_f32("mss_volume"),
-                rate: bank::mixer_rate(shell.cvar_i32("mss_khz")),
-            },
-            Default::default(),
-        );
-        audio.on_gamestate("mp_crash");
-        // Its loops ring on until stopped, as a device's do.
-        audio.mock_mixer();
-        let mut fx = crate::fx::sim::FxSystem::new();
-        let mut c = crate::cod4_client::Cod4Client::new(s, map.level);
-        let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
+    fn play(rig: &mut Rig, tx: std::sync::mpsc::Sender<Call>) -> Seen {
         let mut seen = Seen::default();
-        let start = clk_now();
-        let mut last = start;
         // When the helicopter first drew, its rotor angle then, and when
         // the airstrike went to the server.
         let (mut heli_at, mut rotor0, mut struck) = (None, None, None);
@@ -671,83 +601,42 @@ mod tests {
                 .filter(|q| q.shader.contains("smoke_trail"))
                 .count()
         };
-        let emitted = crate::cod4_fx::key("fire/fire_smoke_trail_m");
-        while clk_since(start) < Duration::from_secs(110) {
-            // the frame first: a pass that skips on must still move the clock
-            clk_sleep(Duration::from_millis(16));
-            let now = clk_now();
-            let dt = now.duration_since(last).as_secs_f32();
-            last = now;
-            let time = clk_since(start).as_secs_f64();
-            let mut cx = ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx: &mut fx,
-                ui: &ui,
-                r: &mut r,
-                console_open: false,
-                time,
-                dt,
-            };
-            c.pump(&mut cx, &mut cam);
-            // `ViewTail`'s listener on the camera.
-            let (f, rt, u) = crate::camera::basis(cam.yaw, cam.pitch);
-            audio.set_listener(cam.pos, f, rt, u, u32::MAX);
-            fx.step(dt, time, None);
-            seen.emits += fx
-                .pending_chains()
-                .iter()
-                .filter(|p| **p == emitted)
-                .count();
-            // The app's frame starts them after the step.
-            fx.spawn_chained(&fs, time);
+        rig.play(Duration::from_secs(110), |rig| {
+            rig.frame().unwrap();
+            let time = rig.time;
             if !heli_called {
-                let ps = c.session.client().snapshots.last().map(|s| s.ps.clone());
+                let ps = rig.cod4_mut().session.client().snapshots.last();
+                let ps = ps.map(|s| s.ps.clone());
                 let u = |n: &str| ps.as_ref().and_then(|p| p.get(n)).unwrap_or(0);
                 match (gl_weapon, gl_fired) {
                     (None, _) => {
                         if let Some(k) = (0..4).find(|k| u(&format!("actionSlotType[{k}]")) == 2)
-                            && c.session.action_slot(k + 1)
+                            && rig.cod4_mut().session.action_slot(k + 1)
                         {
                             gl_weapon = Some(u("weapon"));
                         }
                     }
                     (Some(w), None) => {
                         if u("weapon") != w && u("weaponstate") == 0 {
-                            c.session
-                                .input
-                                .key(crate::play::input::Action::Attack, true);
+                            rig.key(Action::Attack, true);
                             gl_fired = Some(time);
                         }
                     }
                     (Some(_), Some(t)) => {
                         if time > t + 0.3 {
-                            c.session
-                                .input
-                                .key(crate::play::input::Action::Attack, false);
+                            rig.key(Action::Attack, false);
                         }
-                        seen.gl_trail_quads = seen.gl_trail_quads.max(trail_quads(&fx, time));
-                        if time > t + 4.0 {
-                            heli_called = true;
-                            tx.send(Call::Heli).ok()?;
-                        }
+                        seen.gl_trail_quads = seen.gl_trail_quads.max(trail_quads(&rig.fx, time));
                     }
                 }
-                if !heli_called && time > 20.0 {
+                if time > gl_fired.map_or(20.0, |t| t + 4.0) {
                     heli_called = true;
-                    tx.send(Call::Heli).ok()?;
+                    tx.send(Call::Heli).unwrap();
                 }
             }
-            let positions = c.entity_positions();
-            // What the mixer holds before the step drops this silent
-            // system's voices.
             seen.sounds
-                .extend(audio.mix().into_iter().map(|(row, _)| row.name));
-            audio.pump_mixer(f64::from(dt));
-            audio.step(&positions, &HashMap::new(), None);
+                .extend(rig.audio.mix().into_iter().map(|(row, _)| row.name));
+            let c = rig.sess.cod4_mut().unwrap();
             let snap = c.session.client().snapshots.last().cloned();
             if let (Some(sn), Some(gs)) = (&snap, c.session.gamestate()) {
                 let cs = |n: u16| gs.text(n);
@@ -786,37 +675,23 @@ mod tests {
                         seen.rotor_turned |= a.is_some_and(|a| (a - r0).abs() > 5.0);
                     }
                 }
-                let first = *heli_at.get_or_insert(clk_since(start));
+                let first = *heli_at.get_or_insert(time);
                 // An offscreen frame aimed at it, with and without the
                 // models this frame drew.
-                if seen.heli_pixels == 0 && clk_since(start) > first + Duration::from_secs(2) {
+                if seen.heli_pixels == 0 && time > first + 2.0 {
                     let h = c.vehicles.origins().find(|o| o.0 == n).unwrap().1;
                     let eye = h + Vec3::new(-260.0, -260.0, -80.0);
                     let d = h - eye;
                     let yaw = d.y.atan2(d.x);
                     let pitch = d.z.atan2(d.truncate().length());
-                    let frame =
-                        |r: &Renderer| Frame::new(eye, (yaw, pitch), 80.0, r.aspect(), time);
-                    r.render(frame(&r), None);
-                    let (_, _, with) = r.read_offscreen().unwrap();
-                    r.set_dynamic_models(&[]);
-                    r.render(frame(&r), None);
-                    let (_, _, without) = r.read_offscreen().unwrap();
-                    if let Some(dir) = std::env::var_os("VCOD_C4_SHOTS") {
-                        for (name, px) in [("with", &with), ("without", &without)] {
-                            let rgba: Vec<u8> =
-                                px.chunks(4).flat_map(|p| [p[2], p[1], p[0], 255]).collect();
-                            let path = std::path::Path::new(&dir).join(format!("heli_{name}.tga"));
-                            image::save_buffer(
-                                path,
-                                &rgba,
-                                640,
-                                384,
-                                image::ExtendedColorType::Rgba8,
-                            )
-                            .unwrap();
-                        }
-                    }
+                    let mut shot = |name| {
+                        let aspect = rig.r.aspect();
+                        let frame = Frame::new(eye, (yaw, pitch), 80.0, aspect, time);
+                        let px = rig.shot(frame, name);
+                        rig.r.set_dynamic_models(&[]);
+                        px
+                    };
+                    let (with, without) = (shot("heli_with"), shot("heli_without"));
                     // The middle third, where the helicopter is.
                     seen.heli_pixels = with
                         .chunks(4)
@@ -842,29 +717,31 @@ mod tests {
             } else if heli_at.is_some() && !seen.heli_gone {
                 // It crashed and blew up: the airstrike next, 400 from us.
                 seen.heli_gone = true;
-                let ps = &snap.as_ref()?.ps;
+                let ps = &snap.as_ref().unwrap().ps;
                 let o = |k: usize| ps.get_f32(&format!("origin[{k}]")).unwrap_or(0.0);
-                tx.send(Call::Airstrike([o(0) + 400.0, o(1), o(2)])).ok()?;
-                struck = Some(clk_since(start));
+                tx.send(Call::Airstrike([o(0) + 400.0, o(1), o(2)]))
+                    .unwrap();
+                struck = Some(time);
             }
-            if struck.is_some_and(|t| clk_since(start) > t + Duration::from_secs(25)) {
-                seen.stuck = audio
+            if struck.is_some_and(|t| time > t + 25.0) {
+                seen.stuck = rig
+                    .audio
                     .mix()
                     .into_iter()
                     // The map's ambient plays on for good.
                     .filter(|(row, _)| row.looping && !row.name.starts_with("ambient_"))
                     .map(|(row, _)| row.name)
                     .collect();
-                break;
+                return false;
             }
-        }
-        if let Some(e) = c.effects_named() {
-            seen.effects = e;
-        }
+            true
+        });
+        let emitted = crate::cod4_fx::key("fire/fire_smoke_trail_m");
+        seen.emits = rig.fx.chained.iter().filter(|p| **p == emitted).count();
+        let c = rig.cod4_mut();
+        seen.effects = c.effects_named().unwrap_or_default();
         seen.smoke = c.vehicles.smoke;
         seen.wash = c.vehicles.wash;
-        seen.errors = errors.lock().unwrap().clone();
-        c.session.disconnect();
-        Some(seen)
+        seen
     }
 }

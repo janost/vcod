@@ -4,11 +4,12 @@
 //! where the first hides the sun and the second does not.
 //! docs/research/cod11-light-grid-and-leaf-lights.md section 12.
 
+use crate::renderer::gpu_util::Queries;
 use crate::renderer::tables::EntRecord;
 use crate::renderer::{CastFrame, Geometry, GeometryBufs, RunEncoder, RunKey, gpu_util};
 use glam::{Mat4, Vec3, Vec4};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicU64, Ordering};
 use vcod_common::fguard;
 use vcod_common::static_light::{RegionKeep, Sun};
 
@@ -567,15 +568,7 @@ pub(crate) struct EntLayouts<'a> {
 
 /// GPU timestamps around the caster passes and the mask: ms each.
 struct Timer {
-    queries: wgpu::QuerySet,
-    resolve: wgpu::Buffer,
-    readback: wgpu::Buffer,
-    /// A readback is in flight; set again by its callback when mapped.
-    pending: bool,
-    /// `map_async` was asked for and its callback has not run yet: a
-    /// second call on a buffer whose map is pending is wgpu's error.
-    mapping: bool,
-    mapped: Arc<AtomicBool>,
+    queries: Queries,
     period_ns: f32,
     /// The in-flight frame's static redraw: its pieces and triangles, and
     /// whether it started over.
@@ -590,28 +583,9 @@ impl Timer {
         if !device.features().contains(wgpu::Features::TIMESTAMP_QUERY) {
             return None;
         }
-        let size = u64::from(QUERIES) * 8;
+        let ty = wgpu::QueryType::Timestamp;
         Some(Timer {
-            queries: device.create_query_set(&wgpu::QuerySetDescriptor {
-                label: Some("shadow timestamps"),
-                ty: wgpu::QueryType::Timestamp,
-                count: QUERIES,
-            }),
-            resolve: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("shadow timestamp resolve"),
-                size,
-                usage: wgpu::BufferUsages::QUERY_RESOLVE | wgpu::BufferUsages::COPY_SRC,
-                mapped_at_creation: false,
-            }),
-            readback: device.create_buffer(&wgpu::BufferDescriptor {
-                label: Some("shadow timestamp readback"),
-                size,
-                usage: wgpu::BufferUsages::MAP_READ | wgpu::BufferUsages::COPY_DST,
-                mapped_at_creation: false,
-            }),
-            pending: false,
-            mapping: false,
-            mapped: Arc::new(AtomicBool::new(false)),
+            queries: Queries::new(device, "shadow timestamps", ty, QUERIES),
             period_ns: queue.get_timestamp_period(),
             static_ran: None,
             reads: 0,
@@ -619,8 +593,9 @@ impl Timer {
     }
 
     fn writes(&self, pair: u32) -> Option<wgpu::RenderPassTimestampWrites<'_>> {
-        (!self.pending).then_some(wgpu::RenderPassTimestampWrites {
-            query_set: &self.queries,
+        let free = self.queries.read.is_free();
+        free.then_some(wgpu::RenderPassTimestampWrites {
+            query_set: &self.queries.set,
             beginning_of_pass_write_index: Some(pair * 2),
             end_of_pass_write_index: Some(pair * 2 + 1),
         })
@@ -1532,48 +1507,29 @@ impl ShadowPass {
             self.stats.static_drawn,
             self.static_full,
         ));
-        let Some(t) = self.timer.as_mut().filter(|t| !t.pending) else {
+        let Some(t) = self.timer.as_mut().filter(|t| t.queries.read.is_free()) else {
             return;
         };
-        encoder.resolve_query_set(&t.queries, 0..QUERIES, &t.resolve, 0);
-        encoder.copy_buffer_to_buffer(&t.resolve, 0, &t.readback, 0, None);
+        t.queries.resolve(encoder, QUERIES);
         t.static_ran = static_due;
-        t.pending = true;
-        t.mapped.store(false, Ordering::Release);
     }
 
     /// Starts the readback; call after the frame's submit.
     pub(crate) fn after_submit(&mut self) {
-        let Some(t) = self.timer.as_mut().filter(|t| t.pending) else {
-            return;
-        };
-        if t.mapped.load(Ordering::Acquire) || t.mapping {
-            return;
+        if let Some(t) = &self.timer
+            && t.queries.read.is_copied()
+        {
+            t.queries.read.map();
         }
-        t.mapping = true;
-        let flag = t.mapped.clone();
-        t.readback.map_async(wgpu::MapMode::Read, .., move |r| {
-            if r.is_ok() {
-                flag.store(true, Ordering::Release);
-            }
-        });
     }
 
     fn read_timer(&mut self) {
-        let Some(t) = self.timer.as_mut().filter(|t| t.pending) else {
+        let Some(t) = &mut self.timer else {
             return;
         };
-        if !t.mapped.load(Ordering::Acquire) {
+        let Some(ticks) = t.queries.collect(QUERIES as usize) else {
             return;
-        }
-        let ticks: Vec<u64> = match t.readback.get_mapped_range(..) {
-            Ok(view) => bytemuck::cast_slice(&view).to_vec(),
-            Err(_) => return,
         };
-        t.readback.unmap();
-        t.mapped.store(false, Ordering::Release);
-        t.pending = false;
-        t.mapping = false;
         let ms = |i: usize| ticks[i + 1].wrapping_sub(ticks[i]) as f32 * t.period_ns / 1e6;
         let smooth = |old: &mut f32, new: f32| {
             *old = if *old == 0.0 {
