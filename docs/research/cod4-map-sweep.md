@@ -9,12 +9,13 @@ they found.
 cod4_map_sweep` (`crates/client/src/tools/cod4_sweep.rs`, its header lists the
 knobs). Per map, vcod-server loads it with six shooting bots and
 `sv_mapRotation` naming the map once for each of war, dm, sd, sab, dom and
-koth; one client joins through the stock menus and runs the app's frame into
-a headless renderer, which draws nothing but needs an adapter. Each level
-runs to `postgame` and the server's own `map_rotate`. A row: the level
+koth; one client joins through the stock menus and plays through the app's
+frame as the soak's does (5), a frame a second drawn, which needs an adapter.
+Each level lasts half a minute and runs to `postgame` and the server's own
+`map_rotate`. `soak.md` has the soak's table and a second one: the level
 loaded, its match ended, it rotated on its own, the client spawned, the
 script errors, the bots' stalled share of playing time, the client's and the
-server's warnings, and a panic. Run one map a process: it peaks near 3 GB.
+server's warnings, and a panic. mp_crash peaks at 4.75 GB.
 
 Two lines are no finding. mp_crash_snow `war` logs `loopSound alias
 "emt_christmas_heli_radio" is not in the alias table`, which no stock zone
@@ -23,12 +24,12 @@ which 1.7 prints for the same spawn (cod4-collision.md 5).
 
 ## 5. The soak
 
-The sweep checks that every level loads, ends and rotates; the soak checks
-what a player would hit on the way. `tools/cod4_soak.sh <outdir> [map...]`
+The sweep checks that every level loads, ends and rotates; the soak plays long
+enough to show what a player would hit on the way. `tools/cod4_soak.sh <outdir> [map...]`
 runs one map a process. The client plays through `main`'s whole CoD4 frame:
 it walks the bots' nav graph, jumps, fires, throws a frag, opens the
 scoreboard and the Esc menu, and answers the team and class menus after each
-death and level change. `soak.md` counts per pair what the sweep does, plus
+death and level change. `soak.md` counts per pair what 1 names, plus
 wgpu errors, debug lines that name a problem, audio cues with no alias,
 client frames and server ticks past 100 ms with the part that took longest,
 and the resident set at the level's ends. A tick that was long because the

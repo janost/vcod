@@ -11,7 +11,7 @@ use anyhow::Context;
 use vcod_common::pk3::Pk3Fs;
 use vcod_server::cod2::{Cod2Config, Cod2Game, Cod2Server, NetNow};
 
-use super::cod4_sweep::{BOTS, Game, Opts, Sample, Shared, play_soak};
+use super::cod4_sweep::{BOTS, Game, SOAK, Sample, rotation, soak};
 use crate::play::rig::Rig;
 
 const GAMETYPES: [&str; 5] = ["dm", "tdm", "sd", "ctf", "hq"];
@@ -21,7 +21,7 @@ pub fn cod2_soak() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
-    crate::tools::cod4_sweep::soak(&Cod2 { fs }, &GAMETYPES, "cod2-soak");
+    soak(&Cod2 { fs }, &GAMETYPES, SOAK, "cod2-soak");
 }
 
 /// CoD2 1.3 under the run.
@@ -48,7 +48,7 @@ impl Game for Cod2 {
         &self,
         map: &str,
         gametypes: &[String],
-        opts: Opts,
+        minutes: f32,
     ) -> anyhow::Result<(Cod2Server, Vec<usize>)> {
         let fs = Rc::new(vcod_common::testing::cod2_fs().context("COD2_DIR")?);
         let mut sv = Cod2Server::new(
@@ -63,7 +63,7 @@ impl Game for Cod2 {
             Instant::now(),
         );
         sv.exec_default_cfg(&*fs);
-        let minutes = opts.soak.map_or(0.5, |s| s.minutes).to_string();
+        let minutes = minutes.to_string();
         let mut sets: Vec<(String, String)> = vec![("sv_pure".into(), "0".into())];
         for g in GAMETYPES {
             sets.push((format!("scr_{g}_timelimit"), minutes.clone()));
@@ -71,10 +71,7 @@ impl Game for Cod2 {
         // One round of sd, as long as the level.
         sets.push(("scr_sd_roundlimit".into(), "1".into()));
         sets.push(("scr_sd_roundlength".into(), minutes));
-        sets.push((
-            "sv_mapRotation".into(),
-            crate::tools::cod4_sweep::rotation(map, gametypes),
-        ));
+        sets.push(("sv_mapRotation".into(), rotation(map, gametypes)));
         for (k, v) in &sets {
             sv.set_cvar(k, v);
         }
@@ -86,11 +83,8 @@ impl Game for Cod2 {
         Ok((sv, slots))
     }
 
-    fn play(&self, map: &str, addr: SocketAddr, shared: &Shared, opts: Opts) -> anyhow::Result<()> {
-        let soak = opts
-            .soak
-            .context("CoD2 runs the soak only, not the sweep")?;
-        play_soak(Rig::cod2(map, addr)?, map, shared, soak)
+    fn join(&self, map: &str, addr: SocketAddr) -> anyhow::Result<Rig> {
+        Rig::cod2(map, addr)
     }
 
     fn server_id(sv: &Cod2Server) -> i32 {

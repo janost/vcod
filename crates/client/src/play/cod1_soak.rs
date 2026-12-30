@@ -317,7 +317,7 @@ impl Soak {
 }
 
 /// The process's resident set in MB.
-fn rss_mb() -> u64 {
+pub(crate) fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
         .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
