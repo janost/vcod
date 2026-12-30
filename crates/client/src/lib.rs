@@ -1062,15 +1062,15 @@ fn run() -> Result<()> {
     let mut config = config_file::ConfigFile::new(config_path);
     let own_config = config.read();
     let had_config = own_config.is_some();
+    let config_name = match (had_config, &retail_config) {
+        (false, Some(_)) => "config_mp.cfg",
+        _ => CONFIG_FILE,
+    };
     let config_text = own_config.or_else(|| read_config(&retail_config.unwrap_or(main_config)));
     if let Some(text) = &config_text {
         let dirs = exec_dirs(config.path(), &home, &args.mod_dir);
         let mut read = |file: &str| exec_text(&fs, &dirs, file, console::shell::Origin::Config);
-        for effect in shell.exec_config(text, &mut read) {
-            if let console::shell::Effect::Print(line) = effect {
-                log::warn!("{CONFIG_FILE}: {line}");
-            }
-        }
+        run_config(&mut shell, config_name, text, &mut read);
     }
     let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
     // The retail game's stays in the install, a profile's came along.
@@ -1703,6 +1703,30 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
     vcod_common::text::utf8_or_latin1(bytes)
 }
 
+/// Runs a config and logs what it complains about, under the file's name.
+fn run_config(
+    shell: &mut console::shell::Shell,
+    file: &str,
+    text: &str,
+    read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
+) {
+    for effect in shell.exec_config(text, read) {
+        if let Some(line) = config_warning(effect) {
+            log::warn!("{file}: {line}");
+        }
+    }
+}
+
+/// `execing x.cfg` is printed too and is no complaint.
+fn config_warning(effect: console::shell::Effect) -> Option<String> {
+    use console::shell::Effect;
+    match effect {
+        Effect::Print(line) if !line.starts_with("execing ") => Some(line),
+        Effect::Unknown { word, .. } => Some(format!("Unknown command \"{word}\"")),
+        _ => None,
+    }
+}
+
 /// vcod's when the file is there, else what the retail one holds over what is set now, written at
 /// once. A file that fails to read is never overwritten.
 fn load_profile_config(
@@ -1715,7 +1739,7 @@ fn load_profile_config(
         Some(text) => {
             let mut read =
                 |file: &str| exec_text(fs, exec_dirs, file, console::shell::Origin::Config);
-            let _ = shell.exec_config(&text, &mut read);
+            run_config(shell, CONFIG_FILE, &text, &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
         None => {
@@ -6556,6 +6580,21 @@ mod tests {
         let mut utf8 = console::shell::Shell::new();
         utf8.exec_config(&read_config(&path).unwrap(), &mut |_| None);
         assert_eq!(utf8.bind("F1"), Some("say sch\u{f6}n"));
+    }
+
+    #[test]
+    fn a_config_complains_about_a_bad_line_alone() {
+        let mut shell = console::shell::Shell::new();
+        let ran = shell.exec_config("exec a.cfg\nexec b.cfg\nbnid w +forward", &mut |f| {
+            (f == "a.cfg").then(Vec::new)
+        });
+        assert_eq!(
+            ran.into_iter()
+                .filter_map(config_warning)
+                .collect::<Vec<_>>(),
+            ["couldn't exec b.cfg", "Unknown command \"bnid\""],
+            "a typo and a missing file are reported, `execing a.cfg` is not"
+        );
     }
 
     /// The Internet and LAN lists.

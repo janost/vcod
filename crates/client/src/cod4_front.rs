@@ -641,11 +641,14 @@ fn change_profile(
         log::debug!("cod4 profile {name}: {e:?}");
     }
     config.switch(dir.join(crate::CONFIG_FILE));
-    let text = config
-        .read()
-        .or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
+    let own = config.read();
+    let file = match own {
+        Some(_) => crate::CONFIG_FILE,
+        None => "config_mp.cfg",
+    };
+    let text = own.or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
     if let Some(t) = &text {
-        let _ = shell.exec_config(t, &mut |_| None);
+        crate::run_config(shell, file, t, &mut |_| None);
     }
     // the config is written below either way
     let _ = shell.upgrade_config(vcod_common::game::Game::Cod4, false);
