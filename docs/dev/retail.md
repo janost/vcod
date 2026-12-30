@@ -417,9 +417,9 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - UO's client picks `r_picmip 1` on its first start under Wine and draws near
   textures at half their size. The script sets 0.
 - Mesa gives retail `GL_ATI_fragment_shader`, whose stock water program reads
-  a register nothing wrote: `harbor_water`, `ship_deck` and `sicily_shore`
-  show a water colour no card is known to have drawn. A pak with the program
-  made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
+  a register nothing wrote: `harbor_water`, `ship_deck`, `sicily_shore` and any
+  film of mp_italy's water show a colour no card is known to have drawn. A pak
+  with the program made whole gives the water to compare with (`cod11-shader-scripts.md` 7.1);
   run.sh links the paks named `pak*`, so `COD_DIR` can be a folder of links
   with it.
 - CoD4's shots are without the effects and the HUD: the effects start at random,
@@ -432,9 +432,14 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - CoD4 writes a picture a frame under `cl_avidemo` too, and they are not black, so
   its scenes (`shots/scenes/`) play whole: `DEMOS=<demo> SECS=240
   tools/cod4_wine/run.sh +set r_mode 800x600 +set r_gamma 1 +set r_aaSamples 1 +set
-  cl_avidemo 20 +set nextdemo quit +demo <name>` leaves them in
+  r_smp_backend 0 +set cl_avidemo 20 +set nextdemo quit +demo <name>` leaves them in
   `<COD4_WINE_DIR>/root/mods/vcodprobe/screenshots/`. Two runs at once need a
   `COD4_WINE_DIR` each.
+- Trap: without `r_smp_backend 0` the picture is taken while the render thread
+  still draws. One in five then repeats the one before it, at random, so a film
+  shows a blast one or two pictures late. With it retail's picture `n` has the
+  moment of vcod's `n - 1`, effects too, or of its `n - 2` when that run of
+  vcod started a picture off.
 - What a frozen first frame cannot show: anything that fades or moves with
   the time (the sun's flare, effects, sounds). For effects play a whole
   demo, such as `shots/fp/street_scene`, with `+set cl_avidemo 20` in both

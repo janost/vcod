@@ -4,7 +4,7 @@
 //! or the implicit skin. Only `lightingDiffuse` stages take the light grid
 //! (docs/research/cod11-light-grid-and-leaf-lights.md, section 13).
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use vcod_common::asset_source::{AssetSource, RawFile};
 
@@ -499,6 +499,8 @@ pub(crate) struct EntityMaterials {
     own_images: HashMap<String, Handle>,
     /// By skin name; shared by every model that names the skin.
     by_skin: HashMap<String, Rc<EntSkin>>,
+    /// The skins a surface of an uploaded model tiles ([`Self::note_tiled`]).
+    tiled: HashSet<String>,
     /// Read by [`Self::skin_pipeline_keys`], not taken by [`Self::skin`] yet.
     loaded: HashMap<String, Material>,
     /// Stages whose params move with time; rewritten each frame.
@@ -607,6 +609,7 @@ impl EntityMaterials {
             grid_weights,
             own_images: HashMap::new(),
             by_skin: HashMap::new(),
+            tiled: HashSet::new(),
             loaded: HashMap::new(),
             animated: Vec::new(),
             next_slot: 0,
@@ -628,6 +631,7 @@ impl EntityMaterials {
     /// reloads them too).
     pub(crate) fn clear(&mut self) {
         self.by_skin.clear();
+        self.tiled.clear();
         self.loaded.clear();
         self.animated.clear();
         self.shaders = None;
@@ -703,7 +707,17 @@ impl EntityMaterials {
             return d.image_rule;
         }
         let textures = self.textures;
-        ImageRule::model(&textures, self.material(fs, lib, skin))
+        let tiles = self.tiled.contains(skin);
+        ImageRule::skin(&textures, self.material(fs, lib, skin), skin, tiles)
+    }
+
+    /// Keeps the skins `model` tiles, ahead of their uploads.
+    pub(crate) fn note_tiled(&mut self, model: &vcod_common::model::Model) {
+        for lod in &model.lods {
+            let tiled = lod.surfaces.iter().filter(|s| s.tiles);
+            let skins = tiled.filter_map(|s| lod.materials.get(s.material));
+            self.tiled.extend(skins.cloned());
+        }
     }
 
     /// `skin`'s material, waiting in `loaded` for [`Self::skin`].
@@ -1058,7 +1072,7 @@ impl EntityMaterials {
             sun_caster: sh.cookie.sun_caster,
             sun_cut,
             sprite: sh.sprite.filter(|_| !fallback),
-            image_rule: ImageRule::model(&self.textures, &sh),
+            image_rule: ImageRule::skin(&self.textures, &sh, skin, self.tiled.contains(skin)),
         });
         self.by_skin.insert(skin.to_string(), out.clone());
         if let Some(list) = &mut self.shaders {

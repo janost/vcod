@@ -91,6 +91,14 @@ num_bones x { f32 mins[3]; f32 maxs[3] }   // XBoneInfo_s bounds; num_bones from
   the first LOD whose dist is 0 or greater than the distance, -1 past the
   last, the same rule as CoD1's 0x48bd70 (`xmodel-v14-format.md`, "The pick").
   `g_testLods` (`XModelSetTestLods` 0xb6842) overrides the table per slot.
+- The distance is `|origin - lodOrigin| * scale + bias`, over the entity's scale
+  when it has one (`R_GetSurfaceData`, Mac 0xd01dc). `R_SetLodOrigin`
+  (`gfx_d3d_mp_x86_s.dll` 0x10025ab0, Mac 0xc5c06) makes the two of `r_lodScale`
+  and `r_lodBias`, each times `tan(fov_x / 2) / tan(40)` when `fov_x` is not 80.
+  VERIFIED (the instructions). So at `cg_fov` 80 a table is read at the true
+  distance, where CoD1 takes the narrower fov and 0.75 of it at 4:3, and leaves
+  the bias alone. A body 170 units off draws its second LOD. VERIFIED
+  (window grabs of a corpse on mp_toujane). vcod: `LodView::new`.
 - VERIFIED (census): 531 descriptors have the single table `0`. Common tables:
   `160 400 1000 0` (141, including 29 of the 32 `playerbody_*` and 36 of the
   46 `head_*`), `800 1400 1800 0` (83), `700 0` (56), `256 512 0` (34). A last

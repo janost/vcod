@@ -141,22 +141,23 @@ impl Skeleton {
         Skeleton::build_grafted(&models.iter().map(|m| (*m, None)).collect::<Vec<_>>())
     }
 
-    /// Each later model's root aliases the bone its tag names, or without a tag the bone of its own
-    /// name; its other bones alias same-named base bones too, since the engine shares one bone
-    /// tree. New bones append with remapped parents.
+    /// Each later model's root aliases the bone its tag names. Without a tag every bone of it aliases
+    /// the first of its name in all the models before it (`DObjCreateDuplicateParts`, CoD2 Mac
+    /// 0x74660, CoDMP.exe 0x481290, iw3mp.exe 0x57dc21); with one, of model 0 alone.
     pub fn build_grafted(models: &[(&Model, Option<&str>)]) -> Skeleton {
         let mut bones: Vec<SkelBone> = Vec::new();
         let mut maps: Vec<Vec<usize>> = Vec::new();
         let mut inv_binds: Vec<Vec<Mat4>> = Vec::new();
         for (mi, (model, graft_tag)) in models.iter().enumerate() {
-            // Merges scope to model 0's bones so two attachments that happen to
-            // share a bone name never alias each other.
-            let base_len = if mi == 0 { 0 } else { maps[0].len() };
+            let shared = match graft_tag {
+                Some(_) if mi > 0 => maps[0].len(),
+                _ => bones.len(),
+            };
             let mut map = Vec::with_capacity(model.bones.len());
             for (bi, b) in model.bones.iter().enumerate() {
                 if mi > 0
                     && bi > 0
-                    && let Some(si) = bones[..base_len].iter().position(|s| s.name == b.name)
+                    && let Some(si) = bones[..shared].iter().position(|s| s.name == b.name)
                 {
                     extra_box(&mut bones, si, b);
                     map.push(si);
@@ -1441,8 +1442,11 @@ mod tests {
         ab.push(bone("head", 1, Vec3::Z, Quat::IDENTITY, &ab));
         ab.push(bone("jaw", 2, Vec3::X, Quat::IDENTITY, &ab));
         let attach = model(ab);
+        let mut hb = vec![bone("head", -1, Vec3::ZERO, Quat::IDENTITY, &[])];
+        hb.push(bone("jaw", 0, Vec3::X, Quat::IDENTITY, &hb));
+        let hat = model(hb);
 
-        let skel = Skeleton::build_grafted(&[(&base, None), (&attach, None)]);
+        let skel = Skeleton::build_grafted(&[(&base, None), (&attach, None), (&hat, None)]);
         assert_eq!(skel.bone_count(), 4); // spine, neck, head, jaw
 
         // a clip keying the shared bone must move the attachment with the base
@@ -1453,6 +1457,16 @@ mod tests {
         // attachment's head bone (index 2), bind world (0,0,2), offset +5 in x
         let p = sm[2].transform_point3(Vec3::new(0.0, 0.0, 2.0));
         assert!(p.abs_diff_eq(Vec3::new(5.0, 0.0, 2.0), 1e-4), "{p}");
+
+        // one keying a bone of the attachment moves a later part's bone of that name
+        let anim = one_track_anim("jaw", Vec3::new(0.0, 7.0, 0.0), Quat::IDENTITY);
+        for (tag, y) in [(None, 7.0), (Some("head"), 0.0)] {
+            let skel = Skeleton::build_grafted(&[(&base, None), (&attach, None), (&hat, tag)]);
+            let mut pose = PoseBuffer::new(&skel);
+            pose.apply(&anim, &skel.bind(&anim), 0.0);
+            let jaw = pose.skin_matrices(&skel, 2)[1].transform_point3(Vec3::X);
+            assert_eq!(jaw, Vec3::new(1.0, y, 2.0), "the hat's jaw under {tag:?}");
+        }
     }
 
     #[test]

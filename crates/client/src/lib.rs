@@ -679,12 +679,12 @@ impl ViewTail<'_> {
         r.set_marks(fs, &marks, &[], time, cg_marks);
         let mut lights = fx.lights(cam.pos, time);
         // CoD4's is at most 4 (iw3mp.exe 0x62b34d); CoD2's shaders take no more.
-        let limit = shell.cvar_i32("r_dlightLimit").clamp(0, 4) as usize;
+        let limit = || shell.cvar_i32("r_dlightLimit").clamp(0, 4) as usize;
         if let Some(c) = session.cod2_mut() {
             // `R_AddLightToScene` (Mac 0xc51ba): the entities' come first.
-            lights.truncate(limit.saturating_sub(c.draw.lights));
+            lights.truncate(limit().saturating_sub(c.draw.lights));
         } else if session.cod4_mut().is_some() {
-            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit);
+            lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit());
         }
         r.set_fx_lights(&lights);
         drop(prof);

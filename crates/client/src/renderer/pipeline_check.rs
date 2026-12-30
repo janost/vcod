@@ -379,7 +379,13 @@ fn cod1_debris_model_reads_its_lod_table_at_its_size() {
         .upload_dynamic_model(&fs, &barrel)
         .expect("the barrel uploads");
     let (eye, yaw) = spawn_eye(&bsp);
-    let view = model::LodView::new(80.0, crate::camera::fov_y(80.0, r.aspect()), 1.0, 0.0);
+    let view = model::LodView::new(
+        r.lod_game,
+        80.0,
+        crate::camera::fov_y(80.0, r.aspect()),
+        1.0,
+        0.0,
+    );
     let (fwd, _, _) = crate::camera::basis(yaw.to_radians(), 0.0);
     let at = eye + fwd * ((1.5 * dists[0] - view.bias) / view.scale);
     let debris = |lod_scale: f32| DynamicModelInstance {
@@ -1610,9 +1616,20 @@ fn cod1_model_skins_upload_as_their_shader_says() {
     let bomb = model::load(&fs, "mp_bomb1").unwrap();
     let bomb2 = model::load(&fs, "mp_bomb2").unwrap();
     let mg42 = model::load(&fs, "mg42_bipod").unwrap();
-    r.upload_dynamic_models(&fs, &[&bomb, &mg42]);
+    let tree = model::load(&fs, "tree_wintertree1").unwrap();
+    r.upload_dynamic_models(&fs, &[&bomb, &mg42, &tree]);
     r.upload_dynamic_model(&fs, &bomb2)
         .expect("the model uploads");
+    // the trunk tiles its skin, the leaves do not
+    for (skin, ent) in r.dynamic.models[2]
+        .vm
+        .skins
+        .iter()
+        .zip(&r.dynamic.models[2].skins)
+    {
+        let leaves = skin.starts_with("foliage");
+        assert_eq!(ent.image_rule.on_sheet, leaves, "{skin}");
+    }
     let garand = model::load(&fs, "viewmodel_m1garand").unwrap();
     r.set_viewmodel(&fs, &[std::sync::Arc::new(garand)]);
     let d = &r.dynamic;
@@ -2045,7 +2062,13 @@ mod uo {
             (1.25, &[1300.0, 2300.0][..])
         );
         // the eye where the view reads the table at 2600 before the divide
-        let view = model::LodView::new(80.0, crate::camera::fov_y(80.0, r.aspect()), 1.0, 0.0);
+        let view = model::LodView::new(
+            r.lod_game,
+            80.0,
+            crate::camera::fov_y(80.0, r.aspect()),
+            1.0,
+            0.0,
+        );
         let eye = tuft.origin + Vec3::Z * ((2600.0 - view.bias) / view.scale);
         draw_view(&mut r, eye, 0.0);
         assert_clean(&errors, "UO mp_uo_stanjel frame");

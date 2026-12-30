@@ -10,7 +10,7 @@ use vcod_cod2::trajectory::{self as tr2, Trajectory2};
 use vcod_cod4::net::conn::angle2short;
 use vcod_cod4::net::delta::{EntityState, PlayerState};
 use vcod_cod4::net::events::event_name;
-use vcod_cod4::net::flags::EF_NODRAW;
+use vcod_cod4::net::flags::{EF_NODRAW, PM_SPECTATOR, SNAPFLAG_SERVERCOUNT};
 use vcod_cod4::net::parse::{Gamestate, Snapshot};
 use vcod_cod4::pmove::weapon::WeaponDefs;
 use vcod_cod4::pmove::{self as pm, Cmd, WeaponMove};
@@ -154,7 +154,8 @@ pub(in crate::play) struct CgSnaps<'a> {
     old: &'a Snapshot,
     /// `cg.nextSnap`: the first after it, or `cg.snap` again when none has come.
     new: &'a Snapshot,
-    /// A respawn, a teleport or another client's view starts over at `new`.
+    /// The view starts over at `new` (`CG_SetNextSnap`, 0x44dcc4): in a body on a respawn, a
+    /// teleport or another client; a free spectator's never does.
     reset: bool,
 }
 
@@ -164,15 +165,23 @@ impl<'a> CgSnaps<'a> {
             .iter()
             .rposition(|s| s.server_time <= Msec::from_raw(time))
             .unwrap_or(0);
-        let old = snaps.get(at)?;
+        let mut old = snaps.get(at)?;
         let new = snaps[at + 1..]
             .iter()
             .find(|s| s.server_time > old.server_time)
             .unwrap_or(old);
-        let u = |s: &Snapshot, f: &str| s.ps.get(f).unwrap_or(0);
-        let reset = (u(old, "eFlags") ^ u(new, "eFlags")) & EF_TELEPORT != 0
-            || u(old, "clientNum") != u(new, "clientNum")
-            || old.ps.stats[4] != new.ps.stats[4];
+        // `CG_ProcessSnapshots` (0x44e489) drops `cg.snap` at a restart's flip.
+        if (old.snap_flags ^ new.snap_flags) & SNAPFLAG_SERVERCOUNT != 0 {
+            old = new;
+        }
+        let another = old.ps.view_owner() != new.ps.view_owner();
+        let in_body = |s: &Snapshot| s.ps.word(vcod_cod4::ps_word!("otherFlags")) & 6 != 0;
+        let e_flags = |s: &Snapshot| s.ps.word(vcod_cod4::ps_word!("eFlags"));
+        let reset = if in_body(new) {
+            another || !in_body(old) || (e_flags(old) ^ e_flags(new)) & EF_TELEPORT != 0
+        } else {
+            another && new.ps.word(vcod_cod4::ps_word!("pm_type")) != PM_SPECTATOR
+        };
         Some(CgSnaps { old, new, reset })
     }
 

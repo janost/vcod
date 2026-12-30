@@ -72,13 +72,30 @@ off (sections 1-3). Our own body is predicted through
   between snapshots and each push throws it back to 85, a jump at the
   edge. `cod4_live_pitch_held_past_the_limit_stays_at_the_limit` holds the
   drawn view at 85 and -85 frame for frame. VERIFIED (the test).
-- No distance cuts a lerp. The playerstate starts over (the older one
-  replaced by the newer) when the teleport bit 2 of `eFlags` toggles, the
-  view's `clientNum` changes or `stats[4]` does; an entity starts over
-  when its own bit 2 toggles or it was not in the older snapshot
-  (`CG_ResetEntity`). INFERRED (`CG_SetNextSnap`). vcod cuts the same
-  way and has no distance cut.
-- Every cut in the three play captures is one of those. VERIFIED (the
+- No distance cuts a lerp. An entity starts over when its own bit 2 of
+  `eFlags` toggles or it was not in the older snapshot (`CG_ResetEntity`,
+  0x44d210, called at 0x44df24). VERIFIED (the instructions).
+- **When the playerstate starts over.** `CG_SetNextSnap` (0x44d860) copies
+  the newer playerstate whole over `cg.snap`'s, so place, angles and all
+  the rest cut together, or copies nothing and all of them lerp. There is
+  no case where the origin cuts and the angles lerp. Which it is depends on
+  the newer playerstate (0x44dccb..0x44de96), VERIFIED (the instructions):
+  - in a body, his own or a followed one (`otherFlags & 6`): on another
+    `clientNum`, another `stats[4]` or a `map_restart` command (0x79446c),
+    when that client was not in the older snapshot, and when the body's
+    `eFlags` 2 toggles;
+  - a free spectator (`pm_type` 4): never. So a script's teleport or turn,
+    and the way back from a follow, swing over one server frame;
+  - else (an intermission, a floating dead man): on another `clientNum`,
+    another `stats[4]` or a `map_restart`, not on the teleport bit.
+- A flip of `snapFlags` 4 between two snapshots drops the older one
+  (`CG_ProcessSnapshots`, 0x44e482..0x44e4a8), and the time is raised to
+  the newer's (0x44e50f..0x44e521): a restart lerps nothing, a spectator's
+  view neither. VERIFIED (the instructions).
+- vcod: `play::cod4::scene::CgSnaps`. It does not read the `map_restart`
+  command for this: the restart's `snapFlags` flip cuts there.
+  `a_view_starts_over_by_whose_it_is` plays each case out of a demo.
+- Every cut in the three play captures is one in a body. VERIFIED (the
   gate):
   - `walk`: snapshot 29, the team pick, the view turns to the idle
     teammate's (`clientNum` 2 to 0, otherFlags 0x2) while the class menu

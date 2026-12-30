@@ -143,17 +143,29 @@ pub fn build_atlas() -> Vec<u8> {
 }
 
 /// Right-aligned at the top-right corner, `PAD` from both edges, glyphs at
-/// `scale`x. Four vertices per glyph in the renderer's static quad order,
-/// shadow layer first. Spaces emit nothing; non-printable bytes draw as '?'.
+/// `scale`x, a line wider than the window broken at a space. Four vertices per glyph in the
+/// static quad order, shadow layer first. Non-printable bytes draw as '?'.
 pub fn layout_lines(lines: &[String], screen_w: f32, screen_h: f32, scale: f32) -> Vec<HudVert> {
     let (gw, gh) = (GLYPH_W as f32 * scale, GLYPH_H as f32 * scale);
+    let cols = (((screen_w - 2.0 * PAD) / gw) as usize).max(1);
+    let mut rows = Vec::new();
+    for line in lines {
+        let mut rest = line.as_bytes();
+        while rest.len() > cols {
+            let space = rest[..=cols].iter().rposition(|&b| b == b' ');
+            let (row, next) = rest.split_at(space.filter(|&k| k > 0).unwrap_or(cols));
+            rows.push(row.trim_ascii_end());
+            rest = next.trim_ascii_start();
+        }
+        rows.push(rest);
+    }
     // (pixel x, pixel y, glyph index) of every drawn glyph
     let mut glyphs = Vec::new();
-    for (li, line) in lines.iter().enumerate() {
+    for (li, line) in rows.into_iter().enumerate() {
         let y = PAD + li as f32 * LINE_ADVANCE * scale;
         let right = screen_w - PAD;
         let n = line.len() as f32;
-        for (ci, byte) in line.bytes().enumerate() {
+        for (ci, &byte) in line.iter().enumerate() {
             if byte == b' ' {
                 continue;
             }
@@ -298,6 +310,16 @@ mod tests {
             (max_y - expect_bottom).abs() < 0.01,
             "bottom edge at {max_y}"
         );
+        // 63 columns fit in 1024: a longer line keeps its start, on more rows.
+        for (line, chars, rows) in [("net: ping 43 ".repeat(5), 61, 2), ("x".repeat(130), 63, 3)] {
+            let (w, h) = (1024.0, 768.0);
+            let verts = layout_lines(std::slice::from_ref(&line), w, h, scale);
+            let (min_x, _, _, max_y) = pixel_bounds(&verts, TEXT_COLOR, w, h);
+            let left = w - PAD - (chars * GLYPH_W) as f32 * scale;
+            assert!((min_x - left).abs() < 0.01, "{line}: left edge at {min_x}");
+            let bottom = PAD + ((rows - 1) as f32 * LINE_ADVANCE + GLYPH_H as f32) * scale;
+            assert!((max_y - bottom).abs() < 0.01, "{line}: bottom at {max_y}");
+        }
     }
 
     #[test]

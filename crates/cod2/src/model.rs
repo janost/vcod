@@ -269,6 +269,7 @@ fn bake_surface(s: &xmodel::Surface, material: usize, pose: &[AnimMat]) -> Resul
         verts,
         indices: s.triangles.iter().flatten().copied().collect(),
         material,
+        tiles: false,
     })
 }
 

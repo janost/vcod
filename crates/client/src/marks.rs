@@ -1551,6 +1551,7 @@ pub(crate) mod tests {
                 .to_vec(),
             indices: vec![0, 3, 2, 0, 2, 1],
             material: 0,
+            tiles: false,
         };
         let model = |name: &str| {
             let mut m = Model::rig(name, Vec::new());

@@ -1211,6 +1211,15 @@ caster's own sampler. It keeps the `sm` path's offset and draws both faces:
 with the device's offset the two shots below moved by under 0.5% of their mean
 difference, with the back faces culled not at all.
 
+The offset stays on purpose. The device takes the larger of the caster's two
+slopes, the `sm` path their sum, and under the larger one a lit side at a
+grazing angle shadows itself. In retail that darkens the window posts of
+`farm_fog`. With `sm_polygonOffsetScale` 8 or `sm_enable` 0 retail lights them
+as vcod does, and with the larger slope vcod darkens them as retail does.
+VERIFIED (shots). Blocks off with the sum and with the larger slope:
+`farm_fog` 0.4% and 0.1%, `crash_cars` 1.4% and 1.1%, `overgrown_grass` 0.1%
+and 0.0%, the other six the same.
+
 Against retail's shots, share of blocks off: `bloc_shaft` 5.4% before, 5.1%
 with the filter, 4.8% with the casters' samplers too, 4.3% with the light's
 axes (3.5.1); `bloc_stairs` (mp_bloc, eye 1191 -4574 358, pitch 35, yaw 270,
@@ -2107,6 +2116,11 @@ vcod:
   there, 0x62a2ac and 0x62a314). The corrected copy the static model
   passes read is 0xcc9f32c: origin, then rigid scale at 0xcc9f338 and bias
   at 0xcc9f33c. VERIFIED (0x5faeac, 0x63b3da, 0x63b3ea).
+- The entities' ramps are of the same `f`: 0x5fadf0 makes a second pair of
+  `r_lodScaleSkinned` and `r_lodBiasSkinned` (0xd569724, 0xd569638), and the
+  entity path picks one by the model's byte +7 (0x604e7e..0x604eb2). VERIFIED (the
+  instructions). At the defaults both are `f` and 0, 4/3 of the true distance at
+  80 degrees across 4:3 and 1 across 16:9. vcod: `LodView::new`, off the rigid pair.
 - The camera's static model pass (0x63ac70) takes every placement the
   cell walk marked and computes `d = |origin - lodOrigin| * scale + bias`
   (`GfxStaticModelDrawInst` origin +4). VERIFIED (0x63adb2-0x63ae29). A

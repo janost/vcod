@@ -1087,8 +1087,11 @@ impl LiveCx<'_> {
             cam.pos = at;
             (cam.pitch, cam.yaw, view_roll) = (-pitch, yaw, roll);
         }
-        cam.pos = play::view::above_water(p, pm_type, cam.pos, world);
+        let above_water = play::view::above_water(p, pm_type, cam.pos, world);
+        cam.pos = above_water.unwrap_or(cam.pos);
         let in_water = world.point_contents(cam.pos) & collision::CONTENTS_WATER != 0;
+        // uo cgame 0x30042620; 1.1 (0x30033dff) and 1.5 draw the gun there too.
+        view.submerged = p.is_uo() && (above_water.is_some() || in_water);
         // The quake shakes whatever view that left
         // (cgame 0x30033da9, after `CG_CalcViewValues`).
         if let Some(now) = render_time {
@@ -1312,9 +1315,9 @@ impl LiveCx<'_> {
         let muzzle = view
             .muzzle(cam.pos, gun_basis)
             .unwrap_or_else(|| view_muzzle(cam.pos, cam_forward, cam_right, cam_up));
-        // Under a scope our own shots draw no flash: with
+        // Under a scope and in water our own shots draw no flash: with
         // no muzzle the fire event resolves to nothing.
-        if !view.scoped() {
+        if !view.scoped() && !view.submerged {
             built.muzzles.insert(u32::MAX, muzzle);
         }
         // Bullet hits name the shooter in `other_entity_num`, and the ridden body is not in the
@@ -1359,11 +1362,7 @@ impl LiveCx<'_> {
             },
         );
         for play in trails {
-            let at = fx::sim::SpawnAt::Directed {
-                pos: play.pos,
-                dir: play.dir,
-            };
-            let sounds = self.fx.spawn(self.fs, play.path, at, time);
+            let sounds = self.fx.spawn(self.fs, play.path, play.at, time);
             self.audio.play_fx(self.fs, sounds);
         }
         // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose
@@ -1436,6 +1435,7 @@ impl LiveCx<'_> {
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
             late_fade: uo,
+            even_from_min: uo,
         });
         // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);
