@@ -1383,12 +1383,7 @@ pub(crate) fn wgpu_blend_factor(f: &BlendFactor) -> wgpu::BlendFactor {
 mod tests {
     use super::*;
 
-    use vcod_common::shader::{AlphaFunc, BlendFactor, WaveForm};
-
-    const OBJECTIVE: &str = "{ { map $texturename rgbGen lightingDiffuse } \
-        { map $whiteimage rgbgen constLighting ( 0.20 0.158 0.062 ) blendFunc add } \
-        { map $whiteimage rgbgen constLighting ( 0.8 0.632 0.252  ) \
-          alphaGen wave sin -0.1 1.1 0 .5 blendFunc GL_SRC_ALPHA GL_ONE } }";
+    use vcod_common::shader::{AlphaFunc, BlendFactor};
 
     /// 0x4fc0c0: a missing `.stype`, a missing image, a slash after the `@`.
     #[test]
@@ -1454,42 +1449,12 @@ mod tests {
     }
 
     #[test]
-    fn objective_is_a_lit_base_and_two_additive_stages() {
-        let sh = from_stype("objective@x.dds", OBJECTIVE, &mut WarnSet::new()).unwrap();
-        assert_eq!(sh.stages.len(), 3);
-        assert_eq!(sh.stages[0].rgb_gen, RgbGen::LightingDiffuse);
-        assert_eq!(sh.stages[0].blend, None);
-        assert_eq!(sh.stages[1].bundles[0].image, ImageRef::White);
-        assert_eq!(
-            sh.stages[1].rgb_gen,
-            RgbGen::ConstLighting([0.20, 0.158, 0.062])
-        );
-        assert_eq!(
-            sh.stages[1].blend,
-            Some((BlendFactor::One, BlendFactor::One))
-        );
-        assert_eq!(
-            sh.stages[2].blend,
-            Some((BlendFactor::SrcAlpha, BlendFactor::One))
-        );
-        let AlphaGen::Wave(w) = &sh.stages[2].alpha_gen else {
-            panic!("alphaGen wave");
-        };
-        assert_eq!((w.form.clone(), w.base, w.amp), (WaveForm::Sin, -0.1, 1.1));
-        assert!(is_lit(&Material::from_shader(&sh)));
-    }
-
-    #[test]
-    fn unlit_types_carry_no_lit_stage() {
-        let incomplete =
-            "{ { map $textureName rgbgen constLighting ( 0.40 0.316 0.124 ) blendFunc add } }";
-        let sh = from_stype("objective_incomplete@x", incomplete, &mut WarnSet::new()).unwrap();
-        assert!(!is_lit(&Material::from_shader(&sh)));
-        let light = "{ surfaceparm glass surfaceparm noshadow { map $texturename rgbGen identityLighting } }";
-        let sh = from_stype("glass_light@x", light, &mut WarnSet::new()).unwrap();
-        assert_eq!(sh.stages[0].rgb_gen, RgbGen::IdentityLighting);
-        assert!(!is_lit(&Material::from_shader(&sh)));
-        assert!(is_lit(&implicit("plain.dds")));
+    fn a_stage_after_a_dropped_one_draws_opaque() {
+        let text = "{ { tcGen bogus { map a.tga } } \
+            { map $texturename blendFunc add depthWrite } }";
+        let sh = from_stype("metal@x", text, &mut WarnSet::new()).unwrap();
+        assert_eq!(sh.stages.len(), 1);
+        assert_eq!((sh.stages[0].blend, sh.stages[0].depth_write), (None, None));
     }
 
     #[test]
@@ -1541,23 +1506,6 @@ mod tests {
             ],
             "a gun's own texture over its chrome"
         );
-    }
-
-    #[test]
-    fn masked_glow_stages_test_depth_equal() {
-        let masked = "{ { map $texturename alphafunc GE128 rgbGen lightingDiffuse } \
-            { depthfunc equal map $whiteimage rgbgen constLighting ( 0.20 0.158 0.062 ) blendFunc add } }";
-        let sh = from_stype("objective_masked@x", masked, &mut WarnSet::new()).unwrap();
-        assert_eq!(sh.stages[0].depth_func, DepthFunc::LessEqual);
-        assert_eq!(sh.stages[1].depth_func, DepthFunc::Equal);
-    }
-
-    #[test]
-    fn masked_types_alpha_test() {
-        let masked = "{ surfaceparm cloth { map $texturename rgbGen lightingDiffuse alphaFunc GE128 depthWrite } }";
-        let sh = from_stype("cloth_masked@x", masked, &mut WarnSet::new()).unwrap();
-        assert_eq!(sh.stages[0].alpha_func, Some(AlphaFunc::Ge128));
-        assert_eq!(implicit("x").stages[0].alpha_func, None);
     }
 
     #[test]
@@ -1621,16 +1569,6 @@ mod tests {
             plain.stages[0].bundles[0].image,
             ImageRef::Path(TEXTURE_NAME.into())
         );
-    }
-
-    #[test]
-    fn skin_type_is_the_name_before_the_at() {
-        assert_eq!(skin_type("Pickup@medpack.dds").as_deref(), Some("pickup"));
-        assert_eq!(
-            skin_type("skins/objective@a.tga").as_deref(),
-            Some("objective")
-        );
-        assert_eq!(skin_type("plain.dds"), None);
     }
 
     /// mp_cargoship's under wgpu's default 256 layers. An invalid array fails

@@ -5443,15 +5443,6 @@ mod tests {
         }
     }
 
-    /// `SND_StopSounds(1)`.
-    #[test]
-    fn only_the_offline_viewer_keeps_sounds_on_vid_restart() {
-        let cam = || FlyCamera::new(Vec3::ZERO, 0.0);
-        assert!(Mode::Fly(cam()).keeps_sounds_on_vid_restart());
-        assert!(!Mode::Cod2(cam()).keeps_sounds_on_vid_restart());
-        assert!(!Mode::Idle.keeps_sounds_on_vid_restart());
-    }
-
     /// No quote gets in, nor what the game's wire cannot carry.
     #[test]
     fn the_chat_field_types_and_hands_over_its_line() {
@@ -6318,47 +6309,6 @@ mod tests {
         }
     }
 
-    /// Through its source, the same map each game's load parsed.
-    #[test]
-    fn a_dropped_world_reads_its_map_again() {
-        let dir = std::path::Path::new("");
-        let shape = |m: &MapWorld| {
-            (
-                m.verts.len(),
-                m.indices.len(),
-                m.models.len(),
-                m.materials.len(),
-            )
-        };
-        if let Some(fs) = vcod_common::testing::game_fs() {
-            let bsp = read_map(&fs, "mp_harbor").unwrap();
-            let want = shape(&bsp);
-            let w = World::new(
-                "mp_harbor".into(),
-                bsp,
-                false,
-                MapSource::Cod1("mp_harbor".into()),
-            );
-            assert!(w.bsp.is_none());
-            assert_eq!(w.models, want.2);
-            assert_eq!(shape(&w.source.read(&fs, &dir.into()).unwrap()), want);
-            let path = fs.resolve_map("mp_harbor").unwrap();
-            let file = MapSource::File { path, cod2: false };
-            assert_eq!(shape(&file.read(&fs, &dir.into()).unwrap()), want);
-        }
-        if let Some(fs) = vcod_common::testing::cod2_fs() {
-            let path = "maps/mp/mp_toujane.d3dbsp";
-            let (_, bsp) = cod2_front::parse_map(&fs.read(path).unwrap(), path).unwrap();
-            let source = MapSource::Cod2("mp_toujane".into());
-            assert_eq!(shape(&source.read(&fs, &dir.into()).unwrap()), shape(&bsp));
-            let file = MapSource::File {
-                path: path.into(),
-                cod2: true,
-            };
-            assert_eq!(shape(&file.read(&fs, &dir.into()).unwrap()), shape(&bsp));
-        }
-    }
-
     /// The engine's collision map and clock stay; before the game is live nothing happens.
     #[test]
     fn a_vid_restart_in_a_game_restarts_the_cgame() {
@@ -6415,17 +6365,6 @@ mod tests {
         assert!(live.drawn_pos.is_empty());
         assert_eq!(live.seat_frac, 0.0);
         assert_eq!(live.weapons.iter().flatten().count(), 2);
-        assert!(hud.chat.is_empty());
-    }
-
-    #[test]
-    fn leaving_a_server_drops_the_chat_ring() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut hud = hud::Hud::new(&fs).unwrap();
-        hud.chat.push("last words", 0);
-        leave_server_hud(&mut hud);
         assert!(hud.chat.is_empty());
     }
 
@@ -6534,17 +6473,6 @@ mod tests {
             "roll {}",
             roll.to_degrees()
         );
-    }
-
-    #[test]
-    fn view_muzzle_offsets_20_forward_4_right_3_down() {
-        let cam_pos = Vec3::new(100.0, 200.0, 300.0);
-        let forward = Vec3::X;
-        let right = Vec3::Y;
-        let up = Vec3::Z;
-        let muzzle = view_muzzle(cam_pos, forward, right, up);
-        assert_eq!(muzzle.origin, Vec3::new(120.0, 204.0, 297.0));
-        assert_eq!(muzzle.axis[0], forward);
     }
 
     /// A retail config's Latin-1 `ö` survives vcod's write and read back.

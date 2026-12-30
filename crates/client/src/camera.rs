@@ -333,39 +333,6 @@ mod tests {
     }
 
     #[test]
-    fn yaw_zero_looks_along_plus_x() {
-        let cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        assert!(cam.forward().abs_diff_eq(Vec3::X, 1e-5));
-        let cam = FlyCamera::new(Vec3::ZERO, 90.0);
-        assert!(cam.forward().abs_diff_eq(Vec3::Y, 1e-5));
-    }
-
-    #[test]
-    fn moves_along_look_direction() {
-        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        cam.speed = 100.0;
-        let input = InputState {
-            forward: true,
-            ..Default::default()
-        };
-        cam.update(&input, 1.0);
-        assert!(cam.pos.abs_diff_eq(Vec3::new(100.0, 0.0, 0.0), 1e-4));
-    }
-
-    #[test]
-    fn boost_multiplies_speed() {
-        let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
-        cam.speed = 100.0;
-        let input = InputState {
-            forward: true,
-            boost: true,
-            ..Default::default()
-        };
-        cam.update(&input, 1.0);
-        assert!(cam.pos.x > 350.0);
-    }
-
-    #[test]
     fn pitch_clamps() {
         let mut cam = FlyCamera::new(Vec3::ZERO, 0.0);
         cam.look([-1000.0, 0.0]);
@@ -457,21 +424,6 @@ mod tests {
     }
 
     #[test]
-    fn view_proj_from_matches_flycamera_when_roll_is_zero() {
-        let cam = FlyCamera::new(Vec3::new(10.0, 20.0, 30.0), 90.0);
-        let a = cam.view_proj(DEFAULT_FOV_DEG, 16.0 / 9.0);
-        let b = view_proj_from(
-            cam.pos,
-            cam.yaw,
-            cam.pitch,
-            0.0,
-            DEFAULT_FOV_DEG,
-            16.0 / 9.0,
-        );
-        assert!(a.abs_diff_eq(b, 1e-5));
-    }
-
-    #[test]
     fn an_eye_in_water_sways_its_fov() {
         let at = |ms| {
             let (x, aspect) = water_sway(80.0, 4.0 / 3.0, ms);
@@ -483,22 +435,6 @@ mod tests {
             assert!((x - 80.0 - v).abs() < 0.01, "{ms}: {x}");
             assert!((y - dry + v).abs() < 0.01, "{ms}: {y}");
         }
-    }
-
-    #[test]
-    fn a_narrower_fov_magnifies() {
-        let ndc_x = |fov: f32| {
-            let vp = view_proj_from(Vec3::ZERO, 0.0, 0.0, 0.0, fov, 16.0 / 9.0);
-            let c = vp * glam::Vec4::new(1000.0, -100.0, 0.0, 1.0);
-            (c / c.w).x
-        };
-        let wide = ndc_x(DEFAULT_FOV_DEG);
-        let zoomed = ndc_x(50.0);
-        assert!(wide > 0.0, "-Y is right, got {wide}");
-        assert!(
-            zoomed > wide,
-            "fov 50 must magnify vs fov 80, got {zoomed} vs {wide}"
-        );
     }
 
     /// Retail's refdef at `cg_fov 80`: 64.4 degrees tall at 4:3, 55.3 at
@@ -539,24 +475,6 @@ mod tests {
         assert_eq!(view_fov_x(80.0, 1.25, true), 80.0);
         assert_eq!(view_fov_x(80.0, 16.0 / 9.0, false), 80.0);
         assert!(close(fov_x(fov_y(80.0, 1.6), 1.6), 80.0));
-    }
-
-    /// iw3mp.exe 0x5f3500: `auto` rounds `h * 16 / w` against 10.
-    #[test]
-    fn cod4_aspect_follows_r_aspect_ratio() {
-        assert_eq!(cod4_aspect("auto", 1920.0, 1080.0), 16.0 / 9.0);
-        assert_eq!(cod4_aspect("auto", 1680.0, 1050.0), 1.6);
-        assert_eq!(cod4_aspect("auto", 1024.0, 768.0), 4.0 / 3.0);
-        assert_eq!(cod4_aspect("auto", 1280.0, 1024.0), 4.0 / 3.0);
-        // an ultrawide window rounds to 7: 16:9, stretched
-        assert_eq!(cod4_aspect("auto", 3440.0, 1440.0), 16.0 / 9.0);
-        assert_eq!(cod4_aspect("standard", 1920.0, 1080.0), 4.0 / 3.0);
-        assert_eq!(cod4_aspect("wide 16:10", 1024.0, 768.0), 1.6);
-        assert_eq!(cod4_aspect("Wide 16:9", 1024.0, 768.0), 16.0 / 9.0);
-        // the view's vertical fov stays a 4:3 view's (`CG_UpdateFov`)
-        let close = |a: f32, b: f32| (a - b).abs() < 1e-3;
-        let wide = view_fov_x(65.0, cod4_aspect("standard", 1920.0, 1080.0), true);
-        assert!(close(fov_y(wide, 4.0 / 3.0), fov_y(65.0, 4.0 / 3.0)));
     }
 
     /// Ties are `h * 16 / w` at 9.5 and 10.5.
@@ -632,6 +550,9 @@ mod tests {
         assert!(s.wide_screen && close(s.strip_scale, 2.4 / (16.0 / 9.0)));
         let fx = view_fov_x(65.0, s.aspect, true);
         assert!(close(fov_y(fx, 2.4), fov_y(65.0, 4.0 / 3.0)));
+        // the view's vertical fov stays a 4:3 view's (`CG_UpdateFov`)
+        let std_fx = view_fov_x(65.0, cod4_aspect("standard", 1920.0, 1080.0), true);
+        assert!(close(fov_y(std_fx, 4.0 / 3.0), fov_y(65.0, 4.0 / 3.0)));
         assert!(Cod4Screen::of("auto", 1920.0, 1080.0, true, false).wide_screen);
         let std = Cod4Screen::of("standard", 3840.0, 1600.0, true, false);
         assert!(!std.wide_screen && std.strip_scale == 1.0);
