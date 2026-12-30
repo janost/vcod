@@ -1200,7 +1200,7 @@ fn cod4_floor_takes_the_shadow_maps_as_the_hlsl_does() {
                 Some((&casters, &vbuf)),
                 (None, &cf),
                 (&bsp.model_lights, &[false, false, true]),
-                (eye, fwd, 1.0),
+                (eye, fwd, 1000),
                 &Default::default(),
             );
             draws.borrow().flush(queue);

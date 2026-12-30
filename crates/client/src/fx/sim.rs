@@ -3822,6 +3822,24 @@ mod tests {
             }]
         );
         assert_eq!(s.counts(), (0, 0, 0));
+
+        // `GetDecalSize`: the rand curve under its flag, and a drawn scale
+        let mut radii = |flags: &str, scale: &str| {
+            let curve = |k| format!("curve\n[\n0 {k}\n1 {k}\n]\n");
+            let size = format!("size\n{{\n{}scale {scale}\n}}\n", curve(1));
+            let rand = format!("sizeRand\n{{\n{}}}\n", curve(2));
+            let efx = format!("Decal\n{{\nflags {flags}\n{size}{rand}}}\n");
+            let prim = vcod_cod2::efx::parse(efx.as_bytes()).unwrap().primitives;
+            let e = crate::fx::cod2::to_emitter(prim[0].clone(), &|_| (1, 1));
+            let emitters = vec![e; 64];
+            s.spawn_effect_for_test(Effect { emitters }, SpawnAt::Point { pos: Vec3::ZERO }, 0.0);
+            let marks = s.take_marks(0.0);
+            let ends = |(a, b): (f32, f32), m: &MarkRequest| (a.min(m.radius), b.max(m.radius));
+            let (lo, hi) = marks.iter().fold((99.0, 0.0), ends);
+            (lo.round(), hi.round())
+        };
+        assert_eq!(radii("useRandomSize", "4"), (4.0, 8.0), "a random curve");
+        assert_eq!(radii("useAlpha", "4 6"), (4.0, 6.0), "a random scale");
     }
 
     #[test]

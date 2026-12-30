@@ -779,6 +779,9 @@ no map's entities give a `script_fxid` or a `destructable` targetname
 spawn points only block spawns). VERIFIED (`common_mp`'s and the MP map
 zones' rawfiles and entity strings). So no take reaches an 0x80 origin.
 
+vcod's fx system hands each of these effects to world 1 as one play, looping ones too;
+`Cod4Physics::run_loops` runs the loops (9.1.1.1).
+
 The copy paper take (`copypaper-mp_broadcast-1.7.txt`, 2026-11-27, the
 fixture README's recipe): MP5 fire into a box on mp_broadcast until it
 broke, its `fxbody` lines giving the effect's frame, seed and start at
@@ -1884,6 +1887,12 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   models and entities with the first (0x49c868). `fx_marks`, `fx_marks_smodels`
   and `fx_marks_ents` (0x499545, 0x499587, 0x4995c9) register 1. VERIFIED (the
   instructions).
+- **The size.** Half the square's side is the first visual sample's `size[0]`,
+  `base + amplitude r` at entry 26 past the element's seed (0x49c8a3..0x49c8f5); the
+  colour is drawn as a sprite's (0x496c30). VERIFIED (the instructions). Of
+  `common_mp`'s decals plaster's and ceramic's holes are 3.54 plus up to 3.46, cloth's,
+  asphalt's, rock's and the blood on a wall shrink by up to 12 to 39%, the rest have one
+  size. VERIFIED (the zone). vcod: `fx::cod2::to_emitter`.
 - **The light is the surface's.** 0x623e10 copies the surface's lightmap, probe
   and primary light (`GfxSurface` +0x14, +0x15, +0x16) into the mark's context,
   and 0x61a670 puts them into the draw-surf key, as a world surface's
@@ -1897,11 +1906,25 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   then leave out a surface without a lightmap (31) or a probe (0) for a `wc/`
   mark. VERIFIED (the instructions). So concrete's mark lies on the wall and not
   again on the stain painted over it, and no mark on a fence or a grating.
+- **Each surface once.** The gather (0x623440) reads a leaf tree's `surfaceCount` and
+  `startSurfIndex` (+0x1a, +0x1c at 0x622afe) and the cull groups' ranges (0x623303),
+  not the tree's no-decal pair. VERIFIED (the instructions). The no-decal ranges name
+  the same surfaces once more: 92384 of 117039 on 17 of the 21 stock maps. VERIFIED (the
+  zones). vcod's `MarkWorld` takes the soups the trees and cull groups list.
 - **The vertex** (0x49dc00): the surface's position, lightmap coordinates and
   normal, cut by the mark's square; the mark's one axis as the tangent, a
   binormal sign of -1 (0x70ad40), the element's colour. VERIFIED.
 - **The draw.** Its sort key 24 puts a mark on list 8 (0x61a6fa..0x61a712), with
   polygon offset 2 and no depth write. VERIFIED (the instructions, the zone).
+- **The order.** List 8 is not sorted: of the lists 6 to 8 only 6 is (0x5fa3f5), and the
+  merge (0x5fa496) copies each as it is. The marks go in as their chain has them
+  (0x49d900, one for the world, one for each model or entity). 0x49ba20 puts a new mark
+  before the first of its material and light (0x49b530), but at the head of the chain
+  when it meets one before that whose sphere overlaps its own, and at the end when it
+  meets neither. VERIFIED (the instructions). So of two marks that overlap the newer
+  lies under the older. On mp_crash's ground a concrete hole, which falls on one
+  triangle alone, lies under the dirt marks round it. VERIFIED (the picture). vcod:
+  `MarkPool::place_of`.
 - **No end.** 0x49c750 is handed no life, and nothing changes a mark's colour
   after 0x49bdb0. An impact's pieces on the world are one mark. The pools
   (0x49b5d0) hold 512 marks, 2048 groups of two triangles in one light (0x49b960)

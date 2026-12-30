@@ -1156,7 +1156,7 @@ impl SunShadowPass {
     }
 
     /// The spot lights' shadow maps (crate::cod4_spotshadow), after [`Self::encode`], whose clear
-    /// it keeps. `used` marks the candidate `lights`; `time` is in seconds. With `settings.on`
+    /// it keeps. `used` marks the candidate `lights`; `time` is in ms. With `settings.on`
     /// false or no casters the receivers read none.
     pub fn encode_spot(
         &mut self,
@@ -1166,7 +1166,7 @@ impl SunShadowPass {
         casters: Option<(&Casters, &wgpu::Buffer)>,
         (entities, cf): (Option<&Entities<'_>>, &CastFrame<'_>),
         (lights, used): (&[Option<vcod_common::mapworld::ModelLightSource>], &[bool]),
-        (eye, fwd, time): (Vec3, Vec3, f32),
+        (eye, fwd, time): (Vec3, Vec3, i32),
         settings: &crate::cod4_spotshadow::Settings,
     ) {
         use crate::cod4_spotshadow as spot;
