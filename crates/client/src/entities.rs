@@ -1096,7 +1096,7 @@ fn reset_corpse(
     }
 }
 
-/// Without the `xmodel/` prefix the table spells (`weapon_table::STATIC_ITEMS`).
+/// Without the `xmodel/` prefix the table spells (`weapon_table::static_items`).
 fn static_item_model(
     p: &vcod_common::net::protocol::Cod1Wire,
     index: usize,
@@ -2749,9 +2749,8 @@ mod tests {
             return;
         };
         let p = vcod_common::net::protocol::install_protocol(&fs);
-        for index in
-            p.max_weapons + 1..p.max_weapons + 1 + vcod_common::weapon_table::STATIC_ITEMS.len()
-        {
+        let rows = vcod_common::weapon_table::static_items(p).len();
+        for index in p.max_weapons + 1..p.max_weapons + 1 + rows {
             let model = static_item_model(p, index).expect("a static item row");
             model::load(&fs, model).unwrap_or_else(|e| panic!("{model}: {e:#}"));
         }

@@ -273,6 +273,20 @@ fn lean_fraction(f: f32) -> f64 {
     (2.0 - d(f.abs())) * d(f)
 }
 
+/// The pitch and yaw a round leaves along (`cg.gunPitch`, `iw3mp.exe` 0x45728f): the gun's, turned
+/// by `weapon` off the `view`, up a sight without an overlay, else the view's.
+pub fn gun_angles(ps: &PlayerState, held: &AimKeys, weapon: [f32; 3], view: [f32; 3]) -> [f32; 2] {
+    if held.ads && ps.weapon_pos_frac != 0.0 && !held.overlay {
+        let a = vcod_common::x87::angles_to_axis(Vec3::from(weapon));
+        let b = vcod_common::x87::angles_to_axis(Vec3::from(view));
+        // `AxisToAngles` (0x81951fe): the forward's pitch and yaw (cod4-combat.md 6.1).
+        let forward = matrix_multiply(a, b)[0].to_array();
+        let [pitch, yaw, _] = vcod_common::x87::vectoangles_1_7(forward);
+        return [pitch, yaw];
+    }
+    [view[0], view[1]]
+}
+
 /// `BG_GetPlayerViewOrigin` (0x805399c) off a turret: the eye, the vertical bob on z, the
 /// horizontal along the view's right, then `AddLeanToPosition` (0x81a9f8e), never under 8 above the
 /// feet.
@@ -610,15 +624,7 @@ impl AimState {
             self.spring_step(view, ps.weapon_pos_frac, dt);
         }
         let w = self.weapon_angles(ps, view, xyspeed, dt, level_time, self.gun_offset);
-        if held.ads && ps.weapon_pos_frac != 0.0 && !held.overlay {
-            let a = vcod_common::x87::angles_to_axis(Vec3::from(w));
-            let b = vcod_common::x87::angles_to_axis(Vec3::from(sum));
-            // `AxisToAngles` (0x81951fe): the forward's pitch and yaw (cod4-combat.md 6.1).
-            let forward = matrix_multiply(a, b)[0].to_array();
-            let [pitch, yaw, _] = vcod_common::x87::vectoangles_1_7(forward);
-            return [pitch, yaw];
-        }
-        [sum[0], sum[1]]
+        gun_angles(ps, held, w, sum)
     }
 
     /// `BG_WeaponFireRecoil` (0x80609fc) off a fire event: four `G_random` draws, the view's pitch

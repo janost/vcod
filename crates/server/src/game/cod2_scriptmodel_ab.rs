@@ -5,10 +5,13 @@
 
 use std::rc::Rc;
 
+use vcod_common::clipmap;
+use vcod_common::contents::cod2::MASK_SHOT;
 use vcod_gsc::Value;
 
 use crate::game::builtins::set::BuiltinSet;
 use crate::game::cod2::Cod2Level;
+use crate::game::cod2_combat::entity_hit;
 
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/scriptmodel/probe_scriptmodel.gsc");
 const RETAIL: &str = include_str!("../../../cod2/tests/fixtures/scriptmodel/sherman.txt");
@@ -75,7 +78,7 @@ const IDLE: &str = "main() { maps\\mp\\gametypes\\_callbacksetup::SetupCallbacks
     level.callbackStartGameType = ::start; } start() {}\n";
 
 /// `map` under the gametype `name`, whose source is `gsc`.
-fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
+pub(super) fn level(map: &str, name: &str, gsc: &str) -> Option<Cod2Level> {
     let fs = vcod_common::testing::cod2_fs()?;
     vcod_cod2::model::register();
     let mut cvars = crate::cvars::Cvars::new();
@@ -167,10 +170,8 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, tol: f32, off: &mut Vec<S
             };
             Row(cx.resolve(s).to_string(), e != Value::Undefined, f, n, p)
         });
-        // Gap: a brush entity's contact has no surface on retail.
-        let bare = w[14] != "-1" && w[13] == "default";
         let retail = Row(
-            if bare { &ours.0 } else { w[13] }.to_string(),
+            w[13].to_string(),
             w[14] != "-1",
             bits(w[9]),
             vec(10),
@@ -178,6 +179,16 @@ fn compare_traces(level: &mut Cod2Level, traces: &str, tol: f32, off: &mut Vec<S
         );
         if !ours.near(&retail) {
             off.push(format!("{line}\nours {ours:?}\nretail {retail:?}"));
+        }
+        // A round names the surface `bulletTrace` does.
+        let (from, to) = (vec(3).into(), vec(6).into());
+        let round = (level.rt).with_host(|h, cx| entity_hit(h, cx, from, to, MASK_SHOT, 1.0, None));
+        if let Some((.., flags)) = round.filter(|_| retail.1) {
+            let i = (flags & clipmap::SURF_MATERIAL_MASK) >> 20;
+            let name = clipmap::SURFACE_NAMES[i as usize];
+            if name != retail.0 {
+                off.push(format!("{line}\nour round names {name}"));
+            }
         }
         let Value::Vector(end) = end else {
             panic!("{then}: {end:?}");
