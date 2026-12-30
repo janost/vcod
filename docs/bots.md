@@ -339,7 +339,9 @@ Each tick a bot does the first of these that applies:
   on. Running on toward a lip it means to stop or turn at, it brakes.
 - It plans round a teammate standing in its way or a parked UO vehicle,
   and on CoD1, 1.5 and UO round any body. Two bots meeting head-on with
-  no way round take turns, on a ladder too.
+  no way round take turns, on a ladder too. On CoD1, 1.5 and UO it gives up
+  a jump onto a ledge while somebody stands there whom the push apart would
+  throw over a drop that hurts.
 
 ### Team play
 

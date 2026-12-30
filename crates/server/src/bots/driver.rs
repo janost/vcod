@@ -573,8 +573,8 @@ pub(crate) trait BotWorld {
 
     // No defaults: each game states its value.
 
-    /// The route yields to teammates on and off the ladders, pays to share a teammate's path
-    /// (`team::Mates`) and keeps off [`Self::blocked_nodes`].
+    /// The route yields to teammates on and off the ladders and at a jump's top, pays to share a
+    /// teammate's path (`team::Mates`) and keeps off [`Self::blocked_nodes`].
     const YIELDS: bool;
     /// With [`Self::YIELDS`] off, the route still pays to share a teammate's path and plans with
     /// the bot's own noise and flank on an objective level (`Bot::tactics`).
@@ -4352,16 +4352,6 @@ fn route_core<W: BotWorld>(
     follower.in_throw = input.in_throw;
     follower.keys_off = input.keys_off;
     follower.pull_roam(input.roam_pull.clone());
-    if W::MANTLE_YIELDS {
-        let others: Vec<(Vec3, Vec3)> = standing
-            .iter()
-            .filter(|c| c.0 != slot)
-            .map(|c| (c.1, c.2))
-            .collect();
-        if follower.mantle_held(g, view.origin.into(), &others) {
-            follower.stuck();
-        }
-    }
     // The pace the bot runs at: a light weapon's is cut to the graph's on
     // the ground (`Bot::think`).
     follower.move_scale = view.move_scale.min(1.0);
@@ -4392,6 +4382,12 @@ fn route_core<W: BotWorld>(
     };
     let (others, aground) = (others(climbers), others(standing));
     let collision = world.map(|w| &w.collision);
+    let jumps = collision.filter(|_| W::YIELDS);
+    if (W::MANTLE_YIELDS || jumps.is_some())
+        && follower.mantle_held(g, jumps, view.origin.into(), &aground)
+    {
+        follower.stuck();
+    }
     // A drop's top flown over, passed while a body stands on the way back.
     if W::SHUNS_BODIES {
         follower.overshot(g, collision, at.into(), body, &aground);
