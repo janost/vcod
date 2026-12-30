@@ -383,8 +383,8 @@ impl ViewFx {
                 _ => {}
             }
         }
-        // Index 0 is the console's record.
-        let raw = &f.snap.ps.raw;
+        // `CG_DrawActiveFrame` (Mac 0x1d4a50) reads `cg.snap`'s; index 0 is the console's record.
+        let raw = &f.older_ps().raw;
         let fields = (
             raw.i32_at(ps!("shellshockIndex")),
             raw.i32_at(ps!("shellshockTime")),
@@ -786,6 +786,52 @@ mod tests {
         let mid = gun(&half, Some(&half));
         assert_ne!(gun(&new, Some(&new)), mid);
         assert_eq!(gun(&new, Some(&old)), mid, "halfway, followed");
+    }
+
+    /// `CG_DrawShellShockSavedScreenBlend` (Mac 0x1d6e64) off `cg.snap`'s playerstate.
+    #[test]
+    fn a_blasts_shock_starts_once_cg_snap_has_it() {
+        use vcod_cod2::net::view::{PlayerView, SnapshotView};
+        let mut fs = Pk3Fs::empty();
+        let file = cod2_shock::tests::DEFAULT_SHOCK.as_bytes().to_vec();
+        fs.overlay("shock/default.shock", file);
+        let mut cs = crate::play::cod2_weapons::tests::cs_weapons("scope_mp");
+        cs.apply_command(format!("d {} default", cod2_shock::CS_SHELLSHOCKS + 1).as_bytes());
+        let snap = |ms: i32, life: i32, shocked: bool| {
+            let words = [
+                ("shellshockIndex", 1),
+                ("shellshockTime", 1050),
+                ("shellshockDuration", 1500),
+            ];
+            let raw = body(life, if shocked { &words } else { &[] });
+            SnapshotView {
+                message_num: 0,
+                server_time: vcod_common::net::Msec::from_raw(ms),
+                snap_flags: 0,
+                ps: PlayerView::new(&raw, 0),
+                entities: Vec::new(),
+                clients: Vec::new(),
+            }
+        };
+        let mut fx = ViewFx::default();
+        let mut blend = |older: &SnapshotView, newer: &SnapshotView, time_ms: i32| {
+            let f = Frame {
+                snap: newer,
+                prev: Some(older),
+                time_ms,
+                frac: 0.5,
+                configstrings: &cs,
+            };
+            fx.shellshock(&f, &fs, time_ms).blend_ms
+        };
+        let (calm, hit) = (snap(1000, 1, false), snap(1050, 1, true));
+        assert_eq!(blend(&calm, &hit, 1020), None, "the blast's first pictures");
+        let next = snap(1100, 1, true);
+        assert_eq!(blend(&hit, &next, 1066), Some(0), "the first copy");
+        assert_eq!(blend(&hit, &next, 1083), Some(400), "the trail");
+        // A respawn's playerstate replaces `cg.snap`'s.
+        let spawned = snap(1150, 2, false);
+        assert_eq!(blend(&next, &spawned, 1120), None, "a new life");
     }
 
     #[test]

@@ -768,6 +768,18 @@ the view axes by the kick; the screen blend is
 VERIFIED. Stock MP shocks a player for 1 to 4 s of `default` off explosive
 damage over 10 (`maps/mp/gametypes/_shellshock.gsc`). VERIFIED.
 
+`cg.snap` is `cg + 0x20`, the older snapshot the frame draws between; the
+events run off the newer one (`cg + 0x24`) as `CG_SetNextSnap` (0x1dee08) takes
+it in. VERIFIED. So a blast's effect starts a snapshot, 50 ms, before the shock
+of the same server frame, and the first copy of the screen has the fireball's
+end in it, not its first flame. `CG_SetNextSnap` copies the newer playerstate
+over the older's (0x26a8 bytes from +0xc) after a respawn, a change of player
+and, in a body's view, a teleport. VERIFIED (the `memcpy` calls). vcod:
+`Frame::older_ps`. A demo's near frag at 60 pictures a second, the 12 pictures
+from the shock's start on: 5.8% of the blocks off against retail, the flames'
+random shapes, and 27% while vcod took the newer playerstate. VERIFIED (window
+grabs).
+
 ### 16.1 The turn caps and the console's shock
 
 - `CG_UpdateShellShock` hands the mouse caps to `CL_CapTurnRate`
