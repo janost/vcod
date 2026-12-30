@@ -662,24 +662,32 @@ impl NavGraph {
             .is_some_and(|n| (self.nodes[n as usize].z - p.z).abs() > vcod_common::pmove::STEPSIZE)
     }
 
-    /// For a body on a ladder: the nearest end of a climb that is neither jump nor mantle, else
-    /// [`Self::nearest`], which is often a floor behind its back that no ladder move reaches.
-    pub fn nearest_ladder_end(&self, p: Vec3) -> Option<u32> {
+    /// For a body on a ladder: the nearest of [`Self::ladder_ends`]. The nearest node is often a
+    /// floor behind its back that no ladder move reaches.
+    pub fn nearest_ladder_end(&self, world: Option<&CollisionWorld>, p: Vec3) -> Option<u32> {
         let score = |n: u32| {
             let d = self.nodes[n as usize] - p;
             d.truncate().length() + 4.0 * d.z.abs()
         };
-        self.ladder_ends(p)
+        self.ladder_ends(world, p)
             .into_iter()
             .min_by(|&a, &b| score(a).total_cmp(&score(b)).then(a.cmp(&b)))
-            .or_else(|| self.nearest(p.into()))
     }
 
-    /// The ends of the climbs within two columns of `p`; where `p` is on one (over its foot within
-    /// a column, between the ends' heights), only that one's. A ledge beside the rungs can be
-    /// nearer, and no ladder move reaches it.
-    pub fn ladder_ends(&self, p: Vec3) -> Vec<u32> {
-        use vcod_common::pmove::JUMP_HEIGHT;
+    /// The ends of the climbs (neither jump nor mantle) within two columns of `p` on its side of
+    /// the ladder; where `p` is on one (over its foot within a column, between the ends' heights),
+    /// only that one's. A ledge beside the rungs can be nearer, and no ladder move reaches it.
+    pub fn ladder_ends(&self, world: Option<&CollisionWorld>, p: Vec3) -> Vec<u32> {
+        use vcod_common::pmove::{JUMP_HEIGHT, STEPSIZE};
+        // At the foot's height: higher up a floor the ladder goes through can stand between.
+        let same_side = |foot: Vec3| {
+            world.is_none_or(|w| {
+                let to = foot + Vec3::Z * STEPSIZE;
+                let from = p.truncate().extend(to.z);
+                let t = w.point_trace(from, to, MASK_PLAYERSOLID, false);
+                !t.startsolid && t.fraction >= 1.0
+            })
+        };
         let (cx, cy) = self.column(p);
         let near: Vec<u32> = (-2..=2)
             .flat_map(|dy| (-2..=2).map(move |dx| (cx + dx, cy + dy)))
@@ -693,7 +701,7 @@ impl NavGraph {
         for &n in &near {
             let low = self.nodes[n as usize];
             for e in &self.edges[n as usize] {
-                if !e.mantle && !e.jump && z(e.to) > low.z + JUMP_HEIGHT {
+                if !e.mantle && !e.jump && z(e.to) > low.z + JUMP_HEIGHT && same_side(low) {
                     ends.extend([n, e.to]);
                     if (low - p).truncate().length() < self.spacing
                         && (low.z..z(e.to)).contains(&p.z)
@@ -1430,7 +1438,10 @@ pub(super) mod tests {
             "behind the climber"
         );
         assert!(
-            near(g.nearest_ladder_end(low), [3370.0, 508.0, 56.125]),
+            near(
+                g.nearest_ladder_end(Some(&world.collision), low),
+                [3370.0, 508.0, 56.125]
+            ),
             "the foot"
         );
         let high = Vec3::new(3369.2, -379.1, 300.0);
@@ -1439,7 +1450,10 @@ pub(super) mod tests {
             "behind the climber"
         );
         assert!(
-            near(g.nearest_ladder_end(high), [3358.6, -384.2, 352.125]),
+            near(
+                g.nearest_ladder_end(Some(&world.collision), high),
+                [3358.6, -384.2, 352.125]
+            ),
             "a head"
         );
     }
@@ -1462,7 +1476,10 @@ pub(super) mod tests {
         g.edge_mut(2, 3).unwrap().mantle = true;
         g.edge_mut(3, 2).unwrap().mantle = true;
         g.edge_mut(4, 5).unwrap().jump = true;
-        assert_eq!(g.nearest_ladder_end(Vec3::new(0.0, 0.0, 120.0)), Some(1));
+        assert_eq!(
+            g.nearest_ladder_end(None, Vec3::new(0.0, 0.0, 120.0)),
+            Some(1)
+        );
     }
 
     /// A ledge beside the rungs has a rise that counts as a climb too; no ladder move steps onto
@@ -1479,8 +1496,8 @@ pub(super) mod tests {
             vec![vec![1], vec![0], vec![3], vec![2]],
         );
         let at = Vec3::new(3469.0, 335.0, 424.0);
-        assert_eq!(g.nearest_ladder_end(at), Some(1));
-        assert!(!g.ladder_ends(at).contains(&2));
+        assert_eq!(g.nearest_ladder_end(None, at), Some(1));
+        assert!(!g.ladder_ends(None, at).contains(&2));
     }
 
     #[test]

@@ -3,6 +3,8 @@
 //! it and taps use once the cursor hint names it. It fires at the nearest enemy in the arc it can
 //! see and lets go after [`IDLE_RELEASE_MS`] without one.
 
+use std::sync::Arc;
+
 use glam::Vec3;
 use vcod_cod2::pmove::ef;
 use vcod_gsc::EntId;
@@ -123,6 +125,26 @@ impl Cod2Bots {
         out
     }
 
+    /// The graph nodes at the guns teammates of `slot` man, sorted: within [`BACK`], the gun and the
+    /// gunner behind it leave no way past. An enemy's is left out: the bot may not know of him.
+    pub(crate) fn manned_nodes(&self, slot: usize, teams: &[i32]) -> Arc<[u32]> {
+        let (Some(g), false) = (self.driver.nav.as_ref(), self.own.pass.dm) else {
+            return Arc::default();
+        };
+        let mut nodes: Vec<u32> = (self.own.pass.guns.iter())
+            .filter(|gun| {
+                gun.owner
+                    .is_some_and(|o| o != slot && teams.get(o) == teams.get(slot))
+            })
+            .filter_map(|gun| {
+                let n = g.nearest(gun.origin.to_array())?;
+                (g.nodes[n as usize].distance(gun.origin) <= BACK).then_some(n)
+            })
+            .collect();
+        nodes.sort_unstable();
+        nodes.into()
+    }
+
     /// The nearest free gun a bot in `slot` should go for: an enemy it
     /// sees in the gun's arc and past [`MIN_RANGE`] from it, the spot
     /// behind within reach, level with its feet and walked to unblocked.
@@ -236,5 +258,82 @@ mod tests {
             }
         }
         panic!("hit {hit}, foe gone at {gone:?}, mounted {}", mounted(&rig));
+    }
+
+    /// The gun stands on the sill of the room's window, and its gunner has a foe in the arc all
+    /// along.
+    #[test]
+    fn a_bot_goes_round_a_gun_a_teammate_mans() {
+        use crate::bots::cod2::rig::Cod2Rig;
+        use crate::bots::gun::{floor_spot, mount_spot};
+        let Some(mut rig) = Cod2Rig::start("mp_burgundy", "tdm", 3, true) else {
+            return;
+        };
+        rig.all_play();
+        let level = rig.sv.level_mut().unwrap();
+        let team = [0, 1, 2].map(|i| level.rt.client_team(rig.slots[i]));
+        let lone = (0..3)
+            .find(|&i| team.iter().filter(|t| **t == team[i]).count() == 1)
+            .expect("two on one side");
+        let foe = rig.slots[lone];
+        let (gunner, walker) = (rig.slots[(lone + 1) % 3], rig.slots[(lone + 2) % 3]);
+        let gun = (level.rt.gun_list().into_iter())
+            .find(|g| g.origin.distance(Vec3::new(353.0, 2243.0, 211.0)) < 8.0)
+            .expect("the window's gun");
+        let back = floor_spot(&level.world.collision, mount_spot(&gun, BACK), MASK).unwrap();
+        let front = Vec3::new(423.7, 1696.0, 0.125);
+        rig.dry(foe);
+        rig.dry(walker);
+        let mounted = |rig: &Cod2Rig| rig.ps(gunner).e_flags & ef::TURRET != 0;
+        let step = |rig: &mut Cod2Rig| {
+            rig.pin(foe, front);
+            let level = rig.sv.level_mut().unwrap();
+            level
+                .rt
+                .with_host(|host, _| host.clients[foe].vitals.health = 100);
+            rig.step();
+        };
+        for _ in 0..200 {
+            if !mounted(&rig) {
+                rig.pin(gunner, back + Vec3::Z);
+            }
+            step(&mut rig);
+        }
+        assert!(mounted(&rig), "nobody on the gun");
+        let to = Vec3::new(326.0, 2208.0, 1.0);
+        rig.place(walker, Vec3::new(384.0, 2273.5, 184.1));
+        let bots = rig.sv.bots_mut().unwrap();
+        (bots.bots_mut().get_mut(&walker).unwrap()).force_goal(Some(to.into()));
+        let sill = Vec3::new(352.0, 2254.0, 212.1);
+        let there = (0..300).any(|_| {
+            step(&mut rig);
+            let driver = &rig.sv.bots_mut().unwrap().driver;
+            let g = driver.nav.as_ref().unwrap();
+            let over =
+                (driver.paths[&walker].ahead()).any(|e| g.nodes[e.1 as usize].distance(sill) < 1.0);
+            assert!(!over, "a way over the manned sill");
+            rig.ps(walker).origin.distance(to) < 48.0
+        });
+        assert!(mounted(&rig), "the gunner left");
+        assert!(there, "still at {:?}", rig.ps(walker).origin);
+    }
+
+    /// Both guns of mp_farmhouse stand 59 and 112 units from the graph.
+    #[test]
+    fn a_manned_gun_shuts_only_a_node_it_stands_at() {
+        use crate::bots::cod2::rig::Cod2Rig;
+        for (map, shut) in [("mp_burgundy", 2), ("mp_farmhouse", 0)] {
+            let Some(mut rig) = Cod2Rig::start(map, "tdm", 1, false) else {
+                return;
+            };
+            rig.step();
+            let mut guns = rig.sv.level_mut().unwrap().rt.gun_list();
+            assert_eq!(guns.len(), 2, "{map}");
+            guns.iter_mut().for_each(|g| g.owner = Some(1));
+            let bots = rig.sv.bots_mut().unwrap();
+            bots.own.pass.guns = guns;
+            assert_eq!(bots.manned_nodes(0, &[1, 1]).len(), shut, "{map}, a mate");
+            assert_eq!(bots.manned_nodes(0, &[1, 2]).len(), 0, "{map}, an enemy");
+        }
     }
 }

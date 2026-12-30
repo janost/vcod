@@ -573,8 +573,8 @@ pub(crate) trait BotWorld {
 
     // No defaults: each game states its value.
 
-    /// The route yields to teammates on and off the ladders and at a jump's top, pays to share a
-    /// teammate's path (`team::Mates`) and keeps off [`Self::blocked_nodes`].
+    /// The route yields to teammates on and off the ladders and at a jump's top and pays to share a
+    /// teammate's path (`team::Mates`).
     const YIELDS: bool;
     /// With [`Self::YIELDS`] off, the route still pays to share a teammate's path and plans with
     /// the bot's own noise and flank on an objective level (`Bot::tactics`).
@@ -744,7 +744,7 @@ pub(crate) trait BotWorld {
     /// ([`crate::nav::Follower::climbing`]).
     fn climbing(&self, slot: usize) -> bool;
     /// The graph nodes the follower of the bot in `slot` keeps off.
-    fn blocked_nodes(&self, slot: usize) -> Arc<[u32]>;
+    fn blocked_nodes(&self, slot: usize, teams: &[i32]) -> Arc<[u32]>;
     /// The weapon table the edge probes step pmove with; read only under
     /// [`Self::PMOVE_PROBES`], so empty by default.
     fn weapon_defs(&self) -> &[Option<vcod_common::weapon::WeaponDef>] {
@@ -1053,7 +1053,7 @@ fn deal_posts<W: BotWorld>(
     // in a burning one's reach) is passed over.
     let blocked: Vec<(usize, Arc<[u32]>)> = (wants.iter())
         .filter(|x| x.posted)
-        .map(|x| (x.slot, w.blocked_nodes(x.slot)))
+        .map(|x| (x.slot, w.blocked_nodes(x.slot, teams)))
         .filter(|(_, b)| !b.is_empty())
         .collect();
     let covered = |slot: usize, p: Vec3| {
@@ -4019,7 +4019,7 @@ struct RouteIn {
     ctf_route: bool,
     stuck: bool,
     rng: u64,
-    blocked: Option<Arc<[u32]>>,
+    blocked: Arc<[u32]>,
     body: Option<Body>,
     ps: Option<vcod_common::pmove::PlayerState>,
     fall_kills: Option<f32>,
@@ -4046,7 +4046,7 @@ fn route_in<W: BotWorld>(w: &W, slot: usize, view: &BotView, cx: &Shared, stuck:
         ctf_route: bot.is_some_and(|b| b.ctf_route && b.team_play),
         stuck,
         rng: bot.map_or(1, |b| b.rng),
-        blocked: W::YIELDS.then(|| w.blocked_nodes(slot)),
+        blocked: w.blocked_nodes(slot, cx.teams),
         body: w.body(slot),
         ps: w.move_ps(slot),
         fall_kills: w.fall_kills(slot),
@@ -4320,12 +4320,10 @@ fn route_core<W: BotWorld>(
         follower.replan();
         follower.danger_wait = DANGER_REPLAN;
     }
-    if let Some(blocked) = &input.blocked {
-        follower.blocked = blocked.clone();
-    }
+    follower.blocked = input.blocked.clone();
     if W::PARTS_MATES {
         let fighting = view.enemy.is_some();
-        follower.blocked = mates_in_way(
+        let mates = mates_in_way(
             follower,
             g,
             slot,
@@ -4338,6 +4336,12 @@ fn route_core<W: BotWorld>(
             standing,
             cx.rests,
         );
+        if !mates.is_empty() {
+            let mut nodes: Vec<u32> = input.blocked.iter().chain(&*mates).copied().collect();
+            nodes.sort_unstable();
+            nodes.dedup();
+            follower.blocked = nodes.into();
+        }
     }
     if input.stuck {
         follower.stuck();
