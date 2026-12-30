@@ -10471,6 +10471,30 @@ still. On the kar98k a run eases the gun 0.6 units left and 1 down at 4 a
 second, crouched it sits 2 back, 1 left and 0.2 down, and a prone crawl
 pulls it 120 back and 80 down, out of the picture.
 
+INFERRED (decompile): 1.5 (`0x30037c30`) and UO (`0x30044ce0`) read the same
+words, the `*Ofs` by `viewHeightTarget` and the `*Move` by `eFlags`. Both
+step with the eye there (`cod15-movement.md` 3), so a man who gets up from
+prone has `duckedOfs` until his eye passes the crouch height, whatever
+stance he asked for. UO's gun tilt (`0x30014ea0`) and idle (`0x300151d0`)
+take their stance off `eFlags` too.
+
+The server's shot takes the same stance. VERIFIED (the instructions), the
+game modules of 1.5b and UO 1.51b, 15.2's two terms:
+
+- the movement tilt tests `eFlags` 0x40, then 0x20, for the minimum speed and
+  again for the `*Rot*`: 1.5b `0x30bd3` (`ps+0x80`: `0x30c0b`, `0x30c29`,
+  `0x30ce7`, `0x30d26`), UO `0x37cfb` (`ps+0x84`: `0x37d50`, `0x37d6e`,
+  `0x37e6d`, `0x37eac`), where a sprint (`pm_flags` 0x10000) goes first;
+- the idle's factor tests them once: 1.5b `0x310de` (`0x3118e`, `0x311ac`),
+  UO `0x38264` (`0x38314`, `0x38332`);
+- the move writes the two bits off `PM_GetEffectiveStance`, which compares
+  `viewHeightTarget` alone: 1.5b `0x24155`..`0x24261` and `0x1e9a5`, UO
+  `0x28d66`..`0x28f04` and `0x233e1`.
+
+INFERRED (decompile): `ClientThink_real` runs the aim block before `Pmove` on
+both, so a shot reads the bits the last cmd's move left. vcod: every reader
+in `pmove::aim` goes through `PlayerState::eflags_stance`.
+
 VERIFIED, after the world transform: `cg_gunX`, `cg_gunY` and `cg_gunZ`
 (`0x301db548`, `0x301ad2a8`, `0x301d9808`, all `"0"`) add along
 `0x302095a0`, `0x302095ac` and `0x302095b8` (`0x300372c6`-`0x30037390`),

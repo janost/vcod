@@ -25,10 +25,28 @@ pub enum Ask {
     Esc,
 }
 
+/// The random stream of a soak's player.
+pub(crate) struct SoakRng(u64);
+
+impl SoakRng {
+    pub(crate) fn new(seed: u64) -> SoakRng {
+        SoakRng(seed | 1)
+    }
+
+    pub(crate) fn next(&mut self) -> u32 {
+        (vcod_common::rng::xorshift(&mut self.0) >> 32) as u32
+    }
+
+    /// `lo..hi` seconds.
+    pub(crate) fn secs(&mut self, lo: f32, hi: f32) -> f32 {
+        lo + (hi - lo) * (self.next() % 1000) as f32 / 1000.0
+    }
+}
+
 /// The soak's player and its log.
 pub struct Soak {
     out: std::io::BufWriter<std::fs::File>,
-    rng: u64,
+    rng: SoakRng,
     /// `mapname gametype` of the level under way.
     level: String,
     level_at: f32,
@@ -74,7 +92,7 @@ impl Soak {
             .unwrap_or(0x9e37_79b9_7f4a_7c15u64);
         Some(Soak {
             out: std::io::BufWriter::new(f),
-            rng: seed | 1,
+            rng: SoakRng::new(seed),
             level: String::new(),
             level_at: 0.0,
             in_game: false,
@@ -98,18 +116,6 @@ impl Soak {
             asks: Vec::new(),
             audio_misses: 0,
         })
-    }
-
-    fn rand(&mut self) -> u32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 7;
-        self.rng ^= self.rng << 17;
-        (self.rng >> 32) as u32
-    }
-
-    /// `lo..hi` seconds.
-    fn secs(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * (self.rand() % 1000) as f32 / 1000.0
     }
 
     fn line(&mut self, what: &str) {
@@ -177,14 +183,14 @@ impl Soak {
             self.alive = true;
             self.line("spawn");
             self.moved = (feet, time);
-            self.next_turn = time + self.secs(2.0, 6.0);
-            self.next_scores = time + self.secs(6.0, 20.0);
-            self.next_menu = time + self.secs(10.0, 40.0);
-            self.next_stance = time + self.secs(5.0, 15.0);
-            self.next_switch = time + self.secs(8.0, 20.0);
-            self.next_reload = time + self.secs(10.0, 25.0);
-            self.next_use = time + self.secs(5.0, 15.0);
-            self.next_ads = time + self.secs(3.0, 10.0);
+            self.next_turn = time + self.rng.secs(2.0, 6.0);
+            self.next_scores = time + self.rng.secs(6.0, 20.0);
+            self.next_menu = time + self.rng.secs(10.0, 40.0);
+            self.next_stance = time + self.rng.secs(5.0, 15.0);
+            self.next_switch = time + self.rng.secs(8.0, 20.0);
+            self.next_reload = time + self.rng.secs(10.0, 25.0);
+            self.next_use = time + self.rng.secs(5.0, 15.0);
+            self.next_ads = time + self.rng.secs(3.0, 10.0);
         }
         if !alive {
             if self.alive {
@@ -214,8 +220,8 @@ impl Soak {
         let still = time - self.moved.1;
         // A new heading now and then, and when held up.
         if time >= self.next_turn || (still > 1.5 && self.turn_left == 0.0) {
-            self.next_turn = time + self.secs(2.0, 6.0);
-            self.turn_left = self.secs(-180.0, 180.0);
+            self.next_turn = time + self.rng.secs(2.0, 6.0);
+            self.turn_left = self.rng.secs(-180.0, 180.0);
             if still > 1.5 {
                 self.moved = (feet, time);
             }
@@ -232,15 +238,15 @@ impl Soak {
         input.key(Action::Jump, still > 1.0 && ms % 700 < 50);
         input.key(Action::Attack, ms % 1500 < 250);
         if time >= self.next_ads {
-            self.next_ads = time + self.secs(6.0, 15.0);
-            self.ads_until = time + self.secs(1.0, 3.0);
+            self.next_ads = time + self.rng.secs(6.0, 15.0);
+            self.ads_until = time + self.rng.secs(1.0, 3.0);
             self.line("ads");
         }
         input.key(Action::Ads, time < self.ads_until);
         if time >= self.next_stance {
-            self.next_stance = time + self.secs(10.0, 25.0);
-            self.stance_until = time + self.secs(1.0, 4.0);
-            self.stance = if self.rand().is_multiple_of(3) {
+            self.next_stance = time + self.rng.secs(10.0, 25.0);
+            self.stance_until = time + self.rng.secs(1.0, 4.0);
+            self.stance = if self.rng.next().is_multiple_of(3) {
                 Action::Prone
             } else {
                 Action::Crouch
@@ -255,15 +261,15 @@ impl Soak {
             input.key(Action::Jump, false);
         }
         if time >= self.next_switch {
-            self.next_switch = time + self.secs(8.0, 20.0);
-            let slot = 1 + (self.rand() % 4) as usize;
+            self.next_switch = time + self.rng.secs(8.0, 20.0);
+            let slot = 1 + (self.rng.next() % 4) as usize;
             input.key(Action::Slot(slot), true);
             input.key(Action::Slot(slot), false);
             self.line("switch");
         }
         input.key(Action::Reload, time >= self.next_reload);
         if time >= self.next_reload + 0.1 {
-            self.next_reload = time + self.secs(10.0, 25.0);
+            self.next_reload = time + self.rng.secs(10.0, 25.0);
             self.line("reload");
         }
         input.key(
@@ -271,11 +277,11 @@ impl Soak {
             time >= self.next_use && time < self.next_use + 0.2,
         );
         if time >= self.next_use + 0.2 {
-            self.next_use = time + self.secs(5.0, 15.0);
+            self.next_use = time + self.rng.secs(5.0, 15.0);
             self.line("use");
         }
         if time >= self.next_scores {
-            self.next_scores = time + self.secs(15.0, 30.0);
+            self.next_scores = time + self.rng.secs(15.0, 30.0);
             self.scores_until = time + 1.5;
             self.asks.push(Ask::Scores(true));
             self.line("board");
@@ -284,7 +290,7 @@ impl Soak {
             self.asks.push(Ask::Scores(false));
         }
         if time >= self.next_menu {
-            self.next_menu = time + self.secs(25.0, 45.0);
+            self.next_menu = time + self.rng.secs(25.0, 45.0);
             input.release_all();
             self.menu_until = Some(time + 2.0);
             self.asks.push(Ask::Esc);

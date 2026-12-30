@@ -487,6 +487,7 @@ impl BundleViews<'_> {
 
 /// Shader-stage images used during one world load, and the texture gamma
 /// they load through (`r_ignorehwgamma 1`, `gamma::bake_image`).
+#[derive(Default)]
 pub(super) struct BundleViews<'a> {
     pub(super) views: HashMap<String, BundleImage>,
     pub(super) table: Option<&'a [u8; 256]>,

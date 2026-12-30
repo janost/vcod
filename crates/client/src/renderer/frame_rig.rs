@@ -21,6 +21,28 @@ impl Renderer {
     ) -> Option<(Renderer, Errors)> {
         Self::headless_sized(fs, hdr, samples, SIZE)
     }
+
+    /// The last frame's BGRA bytes, written as `<name>.tga` under `VCOD_C4_SHOTS`.
+    pub(crate) fn shot(&self, name: &str) -> Vec<u8> {
+        let (w, h, bgra) = self.read_offscreen().expect("offscreen target");
+        super::pipeline_check::write_shot_under(
+            "VCOD_C4_SHOTS",
+            &format!("{name}.tga"),
+            w,
+            h,
+            &bgra,
+        );
+        bgra
+    }
+}
+
+/// The pixels whose three channels differ by more than `over` together, and the difference of
+/// all, summed.
+pub(crate) fn diff(a: &[u8], b: &[u8], over: u64) -> (usize, u64) {
+    a.chunks(4).zip(b.chunks(4)).fold((0, 0), |(n, s), (p, q)| {
+        let d: u64 = (0..3).map(|i| u64::from(p[i].abs_diff(q[i]))).sum();
+        (n + usize::from(d > over), s + d)
+    })
 }
 
 /// A camera quad `ahead` units down the view from `eye`, with `shader`.
