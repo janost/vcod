@@ -652,9 +652,12 @@ impl ViewTail<'_> {
         }
         r.set_marks(fs, &marks, &[], time, cg_marks);
         let mut lights = fx.lights(cam.pos, time);
-        // CoD4's `r_dlightLimit` (0, 2 or 4 in the menu, at most 4: iw3mp.exe 0x62b34d)
-        if let Some(limit) = shell.cvar("r_dlightLimit") {
-            let limit = limit.trim().parse::<usize>().unwrap_or(4).min(4);
+        // CoD4's is at most 4 (iw3mp.exe 0x62b34d); CoD2's shaders take no more.
+        let limit = shell.cvar_i32("r_dlightLimit").clamp(0, 4) as usize;
+        if let Some(c) = session.cod2_mut() {
+            // `R_AddLightToScene` (Mac 0xc51ba): the entities' come first.
+            lights.truncate(limit.saturating_sub(c.draw.lights));
+        } else if session.cod4_mut().is_some() {
             lights = cod4_fx::drawn_lights(lights, cam.pos, view_proj, limit);
         }
         r.set_fx_lights(&lights);
@@ -1098,6 +1101,9 @@ fn run() -> Result<()> {
     if game == Game::Cod4 {
         shell.register_cod4_options();
     }
+    if game == Game::Cod1 && !net::protocol::install_protocol(&fs).is_v1() {
+        shell.register_browser_filters(uo);
+    }
     if game == Game::Cod2 {
         shell.use_cod2_cvars();
         if let Some(p) = &profile {
@@ -1251,7 +1257,7 @@ fn run() -> Result<()> {
     let audio_opts = audio::AudioOpts {
         enabled: !args.no_audio,
         volume: shell.cvar_f32("mss_volume"),
-        rate: audio::bank::mixer_rate(shell.cvar_i32("mss_khz")),
+        rate: audio::bank::mixer_rate(sound_khz(&shell)),
     };
     let mut audio = audio::AudioSystem::new(&fs, audio_opts);
     if !audio.enabled() {
@@ -1419,6 +1425,14 @@ fn gamma_cvar(shell: &mut console::shell::Shell) -> f32 {
     }
 }
 
+/// The Sound page's quality: CoD2's `snd_khz`, else `mss_khz`.
+fn sound_khz(shell: &console::shell::Shell) -> i32 {
+    shell.cvar_i32(match shell.cvar("snd_khz") {
+        Some(_) => "snd_khz",
+        None => "mss_khz",
+    })
+}
+
 /// The cvars the samplers follow, as one key: `r_textureMode` and CoD4's
 /// mip mode and anisotropy pair.
 fn texture_mode_key(shell: &console::shell::Shell) -> String {
@@ -1437,6 +1451,10 @@ fn texture_mode_key(shell: &console::shell::Shell) -> String {
 fn texture_filters(shell: &console::shell::Shell) -> Option<texture_settings::Filters> {
     use texture_settings::{Filters, TextureFilter};
     let name = shell.cvar("r_textureMode").unwrap_or_default();
+    // An enum on CoD2 alone.
+    if shell.enum_domain("r_textureMode").is_some() {
+        return TextureFilter::cod2(name).map(Filters::all);
+    }
     let mode = TextureFilter::by_name(name)?;
     let Some(mip_mode) = shell.cvar("r_texFilterMipMode") else {
         return Some(Filters::all(mode));
@@ -1471,7 +1489,7 @@ fn texture_cvars(
         .map(|n| shell.cvar_f32(n)),
         texture_filters(shell).unwrap_or(prev),
     );
-    // CoD4's picmip dvars (cod4-front-end.md 9)
+    // CoD2's and CoD4's picmip dvars (cod4-front-end.md 9)
     if shell.cvar("r_picmip_bump").is_some() {
         t.set_cod4_picmip(
             ["r_picmip", "r_picmip_bump", "r_picmip_spec"].map(|n| shell.cvar_f32(n)),
@@ -3138,6 +3156,14 @@ impl App {
     /// Opening the console lets go of the game's keys and the mouse; closing it captures the mouse
     /// again if it was captured before.
     fn toggle_console(&mut self) {
+        // `Con_ToggleConsole_f` (CoD2MP_s.exe 0x403910): Shift opens it all the same.
+        if self.fs.game() == vcod_common::game::Game::Cod2
+            && self.shell.cvar_bool("con_restricted")
+            && !self.modifiers.shift_key()
+            && !self.console.open
+        {
+            return;
+        }
         self.console.toggle();
         self.reset_dead_keys();
         if self.console.open {
@@ -3554,7 +3580,7 @@ impl App {
                         continue;
                     }
                     self.shell.apply_latched_sound();
-                    let rate = audio::bank::mixer_rate(self.shell.cvar_i32("mss_khz"));
+                    let rate = audio::bank::mixer_rate(sound_khz(&self.shell));
                     self.audio.restart(&self.fs, rate);
                     // The streams `audio.restart` brought back outlive
                     // the restart's stop (0x40fea7 restores after 0x40fbe0).
@@ -3590,7 +3616,7 @@ impl App {
         self.ignore_hw_gamma = ignore_hw_gamma(&self.shell);
         // Rebuild only when the format, the MSAA, an image setting or the baked table moved
         // (cod11-gamma.md 4); retail reloads every image.
-        self.shell.cod4_set_picmip();
+        self.shell.set_picmip();
         let textures = self.texture_settings();
         let samples = renderer::aa_samples(self.shell.cvar_f32("r_aaSamples"));
         let baked = image_gamma(&mut self.shell, self.ignore_hw_gamma, self.fs.game());
@@ -3626,13 +3652,13 @@ impl App {
         }
     }
 
-    /// CoD4's `r_applyPicmip` (iw3mp.exe 0x5f2c80, 0x617520, 0x5f2c20) by a renderer rebuild, with
-    /// no UI restart.
+    /// CoD4's `r_applyPicmip` (iw3mp.exe 0x5f2c80, 0x617520, 0x5f2c20) and CoD2's (Mac 0xf328c) by
+    /// a renderer rebuild, with no UI restart.
     fn apply_picmip(&mut self, event_loop: &ActiveEventLoop) {
-        if self.fs.game() != vcod_common::game::Game::Cod4 {
+        if self.fs.game() == vcod_common::game::Game::Cod1 {
             return;
         }
-        self.shell.cod4_set_picmip();
+        self.shell.set_picmip();
         let textures = self.texture_settings();
         if self.renderer.is_some() && textures != self.textures {
             self.rebuild_renderer(event_loop);
@@ -5550,6 +5576,29 @@ mod tests {
             ("rcon_password x", None),
         ] {
             assert_eq!(app.line_command(line).as_deref(), runs, "{line}");
+        }
+    }
+
+    /// `Con_ToggleConsole_f` (CoD2MP_s.exe 0x403910).
+    #[test]
+    fn cod2s_restricted_console_opens_with_shift_alone() {
+        use winit::keyboard::ModifiersState;
+        let mut app = bare_app(vcod_common::game::Game::Cod2);
+        for (restricted, keys, opens) in [
+            (0, ModifiersState::empty(), true),
+            (1, ModifiersState::empty(), false),
+            (1, ModifiersState::SHIFT, true),
+        ] {
+            app.shell
+                .execute(&format!("set con_restricted {restricted}"));
+            app.modifiers = keys;
+            app.toggle_console();
+            assert_eq!(app.console.open, opens, "{restricted} {keys:?}");
+            app.modifiers = ModifiersState::empty();
+            if opens {
+                app.toggle_console();
+                assert!(!app.console.open, "an open one closes");
+            }
         }
     }
 

@@ -317,6 +317,8 @@ Each tick a bot does the first of these that applies:
 - At map load the server builds a navigation graph from every spawn
   point. Each link (walk, jump, drop, ladder, mantle) goes in only after
   a simulated body has travelled it under the game's movement rules.
+  On CoD1, 1.5, UO and CoD2 none leads into a minefield, deep water or
+  any other trigger that kills.
 - A bot follows its path with the keys a player would press. It takes a
   risky link only when every other route is 4000 units longer or there is
   none: a drop or a walk by a gap where a miss hurts, or a climb over a wall

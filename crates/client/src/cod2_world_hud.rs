@@ -162,16 +162,19 @@ pub fn read_depth_tests(
 }
 
 /// The sprites on the 2D layer. `heads` is the drawn bodies' `j_head` by entity, `depth` what
-/// [`read_depth_tests`] read.
+/// [`read_depth_tests`] read, `hidden` [`crate::frontend::Ui::hides_hud`].
 pub fn build(
     frame: &Frame,
     heads: &HashMap<u32, Vec3>,
     view: &WorldView,
     now: i32,
     depth: &HashMap<String, bool>,
+    hidden: bool,
 ) -> Vec<HudQuad> {
     let mut out = Vec::new();
-    waypoints(frame, view, now, &mut out);
+    if !hidden {
+        waypoints(frame, view, now, &mut out);
+    }
     head_icons(frame, heads, &mut |at, size, m| {
         if depth.get(m) != Some(&true) {
             out.extend(view.sprite(at, size, [1.0; 4], m));
@@ -397,8 +400,10 @@ mod tests {
     /// Constant size, over whatever head icon.
     #[test]
     fn the_killcam_marks_the_local_clients_body() {
-        use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, PLAYER_STATE_FIELDS};
+        use vcod_cod2::net::fields::{ENTITY_STATE_FIELDS, HUDELEM_FIELDS, PLAYER_STATE_FIELDS};
+        use vcod_cod2::net::protocol::CS_LAYOUT_118;
         use vcod_cod2::net::{ClientState2, EntityState2, PlayerState2, Snapshot2};
+        use vcod_common::net::protocol::CsRange;
         let team = field_index(&CLIENT_STATE_FIELDS, "team");
         let client = |n: u32, t: u32| {
             let mut c = ClientState2::null(n);
@@ -439,7 +444,7 @@ mod tests {
                 frac: 1.0,
                 configstrings: &cs,
             };
-            build(&f, &HashMap::new(), &v, 1000, &HashMap::new())
+            build(&f, &HashMap::new(), &v, 1000, &HashMap::new(), false)
         };
         let live = snapshot(0);
         assert!(quads(&live).is_empty());
@@ -454,9 +459,14 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        let shader = CS_LAYOUT_118.slot(CsRange::Shader, 1).unwrap();
         let cs = ConfigStrings::from_gamestate(&vcod_cod2::net::Gamestate2 {
             server_command_sequence: 0,
-            configstrings: [(31, "headicon_american".into())].into(),
+            configstrings: [
+                (31, "headicon_american".into()),
+                (shader as u16, "objective".into()),
+            ]
+            .into(),
             baselines: Default::default(),
             client_num: 0,
             checksum_feed: 0,
@@ -465,6 +475,15 @@ mod tests {
         mate.clients[1] = client(1, 1);
         mate.entities[0].raw.f[es!("iHeadIcon")] = 1;
         mate.entities[0].eflags = EF_DISCONNECTED;
+        for (name, v) in [
+            ("type", HE_TYPE_WAYPOINT as u32),
+            ("materialIndex", 1),
+            ("height", 8),
+            ("color.rgba", u32::MAX),
+            ("x", 300f32.to_bits()),
+        ] {
+            mate.ps.raw.hud_current[0][field_index(&HUDELEM_FIELDS, name)] = v;
+        }
         let f = Frame {
             snap: &mate,
             prev: None,
@@ -474,10 +493,14 @@ mod tests {
         };
         let mut depth = HashMap::new();
         read_depth_tests(&mut depth, &cs, &fs);
-        let flat = build(&f, &HashMap::new(), &v, 1000, &depth);
+        let textures = |hidden| -> Vec<_> {
+            let quads = build(&f, &HashMap::new(), &v, 1000, &depth, hidden);
+            quads.iter().map(|q| q.texture.to_string()).collect()
+        };
         let walled = scene(&f, &HashMap::new(), &v, &depth);
-        assert_eq!((flat.len(), walled.len()), (1, 1));
-        assert_eq!(&*flat[0].texture, DISCONNECTED);
+        assert_eq!(walled.len(), 1);
+        assert_eq!(textures(false), ["objective", DISCONNECTED]);
+        assert_eq!(textures(true), [DISCONNECTED], "a menu hides the waypoints");
         assert_eq!(&*walled[0].shader, "headicon_american");
     }
 }

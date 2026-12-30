@@ -1556,7 +1556,7 @@ pub(crate) mod tests {
             effects.extend(shell.execute(l));
         }
         assert!(effects.contains(&Effect::ApplyPicmip), "{effects:?}");
-        shell.cod4_set_picmip();
+        shell.set_picmip();
         let t = crate::texture_cvars(
             &shell,
             crate::texture_settings::TextureSettings::default().filter,
@@ -1564,7 +1564,7 @@ pub(crate) mod tests {
         assert_eq!((t.picmip, t.picmip_bump, t.picmip_spec), (3, 0, 0));
         // Automatic writes the levels back, 0 on any machine vcod runs on
         shell.execute("set r_picmip_manual 0");
-        shell.cod4_set_picmip();
+        shell.set_picmip();
         assert_eq!(shell.cvar("r_picmip"), Some("0"));
         // the anisotropy slider sets its dvar, which the samplers read live
         shell.execute("set r_texFilterAnisoMin 8; set r_texFilterMipMode \"Force Trilinear\"");

@@ -25,7 +25,12 @@ rects placed by their screen alignment
 - Start New Server runs `vcod-server --game cod2` beside `vcod`.
 - The options screens set binds (the turn keys, `+mlook` and `+strafe`
   included), mouse, free look, graphics (the monitor's video modes and
-  refresh rates) and `snd_volume`.
+  refresh rates, texture filter and detail, dynamic lights), volume and sound
+  quality, the console key and Draw HUD.
+- The browser's filter popup filters by all its rows, pure servers only at
+  first.
+- The Mods menu lists the folders with an iwd, and the stock game to go back
+  to.
 - Player profiles are created, picked and deleted as retail's
   (`players/<name>/`, `active.txt`), each with its own `vcod_mp.cfg`.
 
@@ -130,6 +135,8 @@ rects placed by their screen alignment
 **HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
 mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
+- It goes while a menu is up, but not under the quick message menu
+  (cod2-hud.md 1.1).
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
 - Compass with north (sprung as it turns), teammates in sight and out of it
@@ -389,12 +396,17 @@ Ranked by how much a player notices, worst first.
    part or of a stock iwd and never reads from the filesystem root;
    retail serves all three
    (cod2-protocol.md 17.5). A stock client never asks for one.
-3. **Voice options.** `winvoice_mic_reclevel` scales the captured voice
+3. **Options in grey.** Aspect Ratio, Rendering Method Preference, Optimize
+   for SLI, Sound Provider and PunkBuster have nothing behind them here and
+   take no click
+   ([cod2-fonts-menus.md](../research/cod2-fonts-menus.md) 4.3). High dynamic
+   lights draw as Normal, 4 at once.
+4. **Voice options.** `winvoice_mic_reclevel` scales the captured voice
    where 1.3 sets the Windows mixer's recording volume;
    `winvoice_mic_mute` (the mixer's playback mute for the microphone,
    which vcod never plays back) does nothing
    ([cod2-voice.md](../research/cod2-voice.md) 4, 7).
-4. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
+5. **`sv_fps`** cannot be changed: vcod-server always runs 20 frames a
    second ([cod2-protocol.md](../research/cod2-protocol.md) 15.4.1).
 
 - Script functions a mod may call and vcod lacks: `animhasnotetrack`,

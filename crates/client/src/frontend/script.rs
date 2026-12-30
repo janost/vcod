@@ -6,7 +6,7 @@
 
 use std::time::Instant;
 
-use vcod_common::game::GameFlag;
+use vcod_common::game::{Game, GameFlag};
 use vcod_common::net::cdkey;
 use vcod_common::net::master::is_host_name;
 use vcod_common::ui_menu;
@@ -395,13 +395,23 @@ impl Ui {
             "quit" => out.push(UiEffect::Command("quit".into())),
             // `UI_LoadMods` (ui_mp_x86.dll 0x40009e10), at most 64.
             "loadmods" => {
-                self.mods = self.mod_root.as_ref().map_or(Vec::new(), mods_beside);
-                self.mod_selected = None;
+                let game = match self.cod2 {
+                    Some(_) => Game::Cod2,
+                    None => Game::Cod1,
+                };
+                let root = self.mod_root.as_ref();
+                self.mods = root.map_or(Vec::new(), |r| mods_beside(r, game));
+                // CoD2's menu shows Launch from the start, on the first row.
+                self.mod_selected = (game == Game::Cod2 && !self.mods.is_empty()).then_some(0);
                 self.tops[List::Mods] = 0;
             }
             "runmod" => {
                 if let Some(row) = self.mod_selected.and_then(|i| self.mods.get(i)) {
                     out.push(match row {
+                        // CoD2's row of the stock game.
+                        ModRow::Mod(m) if m.dir.eq_ignore_ascii_case("main") => {
+                            UiEffect::RunMod(None)
+                        }
                         ModRow::Mod(m) => UiEffect::RunMod(Some(m.dir.clone())),
                         ModRow::Uo => UiEffect::StartGame(GameFlag::Uo, None),
                     });

@@ -213,6 +213,12 @@ pub struct ServerInfo {
     pub voice: bool,
     /// CoD2's `pure`, absent on an unpure server (cod2-protocol.md 9).
     pub pure: bool,
+    /// 1.5's `ff` and `kc`, UO's `jps` and `tnk`: the cvar's value, 0 when absent
+    /// (coduo-diff.md 2).
+    pub friendly_fire: i32,
+    pub killcam: i32,
+    pub jeeps: i32,
+    pub tanks: i32,
 }
 
 impl ServerInfo {
@@ -220,6 +226,7 @@ impl ServerInfo {
     pub fn parse(info: &str) -> ServerInfo {
         let s = |k| info_value_for_key(info, k).unwrap_or("").to_string();
         let n = |k| info_value_for_key(info, k).and_then(|v| v.parse().ok());
+        let rule = |k| info_value_for_key(info, k).map_or(0, crate::text::atoi_msvc);
         ServerInfo {
             hostname: s("hostname"),
             mapname: s("mapname"),
@@ -235,6 +242,10 @@ impl ServerInfo {
             modded: n("mod").unwrap_or(0) != 0,
             voice: n("voice").unwrap_or(0) != 0,
             pure: n("pure").unwrap_or(0) != 0,
+            friendly_fire: rule("ff"),
+            killcam: rule("kc"),
+            jeeps: rule("jps"),
+            tanks: rule("tnk"),
         }
     }
 }

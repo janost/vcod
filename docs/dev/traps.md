@@ -223,7 +223,8 @@ function: read its doc comment. Here is what binds code elsewhere.
   (cod11-quick-chat.md 5): a new `mr` of a bot's asks
   `yell::Gate::holds_menus` first, as its menu answers and team moves do.
 - An item or spot in a hazard is no goal (`ScriptRuntime::in_hazard`): a goal
-  off the graph is walked to in a straight line from the last node.
+  off the graph is walked to in a straight line from the last node. The list
+  is `World::hazards`, which every game's world fills but CoD4's.
 - A bot held up in a queue gives way to the one behind it too (`give_way`).
   Leave it in, and build no ordered queue in its place: both were measured,
   with more lethal falls and more jams.
