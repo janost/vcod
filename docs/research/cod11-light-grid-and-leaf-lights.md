@@ -215,14 +215,39 @@ INFERRED, 0x4b5190's control flow, run at the grid point
   0 alone and has no 1/8 of `SURFACE_CLIP_EPSILON`. VERIFIED (the
   decompilation).
 - Otherwise state 1, and for leaf light `i`, bit `i`. A directional light
-  is seen when the ray from `g + dir * 0.1` to `g + dir * 32768` does not
-  start solid and either runs its full length or hits a `SURF_SKY` (4)
-  surface (0x4b4f20). A positional light is seen when the ray from `g`
-  nudged 0.1 towards it reaches it (0x4b4f90).
+  is seen when the ray from `g + dir * 0.1` to `g + dir * 32768` gets out
+  (0x4b4f20): it runs its full length, hits a `SURF_SKY` (4) surface, or
+  starts solid with `CONTENTS_SKY` (0x800) in the trace's contents (7.1). A
+  positional light is seen when the ray from `g` nudged 0.1 towards it does
+  not start solid and reaches it (0x4b4f90).
 - A sky-flag leaf (0x4b4ff0): a `steps x steps` fan of rays from `g` up
   0.1 to `g + (dx, dy, 32768)`, `dx` and `dy` spaced 32768 apart (16384
   above 3 steps) and centred. Each that gets out adds 2 to the sun byte and
   sets mask bit 0x8000.
+
+### 7.1 What stops a ray
+
+- VERIFIED (the decompile): all three trace a point with mask 0x2001 through
+  `CM_BoxTrace` (0x424530) against model 0. So the world's own brushes,
+  terrain and patches stop a ray, and no brush model does: a bomb shed of
+  mp_powcamp, whole or in ruins, leaves the light of what stands in it alone.
+- VERIFIED (the instructions, 0x4237a6..0x4237bb): the brush clip writes the
+  brush's contents (+0xe4) when the ray enters it and when it starts in it. So
+  the contents are those of the last brush met. A ray that starts in a wall,
+  leaves it and hits the sky counts as out, and one that starts in a wall and
+  hits nothing does not.
+- A grid point is on the face of a brush that ends on a multiple of 32 (64 on
+  z), and the ray's start 0.1 further is inside it. This is how a ray starts
+  solid. vcod measurement, the light on a player at 394925 ground spots of the
+  35 mp maps of 1.1, 1.5 and UO: the two rules together change 4691, 889 of
+  them by more than 20 of 255. Static props take most samples from lump 32: 12
+  change, by up to 58, the lantern and lamp models among them.
+- VERIFIED (pictures, 800x600, a frozen demo frame in both clients), the share
+  of 16-pixel blocks off before and with the two rules: a man in mp_powcamp's
+  shed at (477 1378 4) 11.5% and 0.0%, a man on mp_dawnville at (-3117 -17397
+  24) 0.4% and 0.0%, a man on UO's mp_foy at (488 -1437 424) 1.8% and 0.1%, the
+  lantern of mp_kursk at (-1296 -1723 421) 0.4% and 0.0%, the ceiling lamp of
+  mp_harbor at (-8722 -8874 304) 0.1% and 0.0%.
 
 ## 8. The vertex colour
 
