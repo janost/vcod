@@ -1,6 +1,6 @@
 //! Retail's pickups (`vcod-cod2`'s `pickup/*.txt`) replayed through `Cod2Level`: the use-key weapon
 //! swap (cod2-combat.md 6.3), a kar98k in hand, a thompson in the other slot, an mp40 hanging ahead,
-//! and the health items (6.3.3).
+//! and what a still man takes by touch: a grenade, rounds and the health items (6.3.3).
 
 use std::collections::BTreeMap;
 use std::rc::Rc;
@@ -14,8 +14,19 @@ use vcod_cod2::pmove::PlayerState;
 use crate::game::cod2::Cod2Level;
 
 const SWAP: &str = include_str!("../../../cod2/tests/fixtures/pickup/carentan-swap.txt");
-const HEALTH: &str = include_str!("../../../cod2/tests/fixtures/pickup/toujane-health.txt");
-const HEALTH_GSC: &str = include_str!("../../../cod2/tests/fixtures/pickup/probe_health.gsc");
+/// The items a still client takes by touch, each run's gametype, script and capture.
+const TOUCHED: [(&str, &str, &str); 2] = [
+    (
+        "probe_health",
+        include_str!("../../../cod2/tests/fixtures/pickup/probe_health.gsc"),
+        include_str!("../../../cod2/tests/fixtures/pickup/toujane-health.txt"),
+    ),
+    (
+        "probe_takes",
+        include_str!("../../../cod2/tests/fixtures/pickup/probe_takes.gsc"),
+        include_str!("../../../cod2/tests/fixtures/pickup/toujane-takes.txt"),
+    ),
+];
 const GSC: &str = include_str!("../../../cod2/tests/fixtures/pickup/probe_pickup.gsc");
 /// Retail's mp40 item, and the kar98k the swap dropped.
 const ITEM: u32 = 298;
@@ -286,19 +297,10 @@ fn retail_use_key_swap_replays_on_the_cod2_server() {
         return;
     };
     let c = parse(SWAP);
-    let retail_a: Vec<&str> = c
-        .commands
-        .iter()
-        .map(|(_, t)| t.as_str())
-        .filter(|t| t.starts_with("a "))
-        .collect();
-    assert_eq!(retail_a, ["a 6"]);
-    let ours_a: Vec<&str> = sent
-        .iter()
-        .map(|(_, t)| t.as_str())
-        .filter(|t| t.starts_with("a "))
-        .collect();
-    assert_eq!(ours_a, retail_a, "the swap selects the new weapon");
+    let texts = |sent: &[(i32, String)]| sent.iter().map(|k| k.1.clone()).collect::<Vec<_>>();
+    let retail = texts(&c.commands);
+    assert_eq!(retail[2..], ["a 6", "I \"1\""]);
+    assert_eq!(texts(&sent), retail, "the swap selects the new weapon");
     let item = &c.snaps[0].ents[&ITEM];
     let at = Vec3::new(
         item.f32("pos.trBase[0]"),
@@ -336,12 +338,18 @@ fn steps(mut frames: Vec<Shown>, log: Vec<String>) -> (Vec<Shown>, Vec<String>) 
 }
 
 #[test]
-fn retail_health_items_replay_on_the_cod2_server() {
-    let level = super::cod2_scriptmodel_ab::level("mp_toujane", "probe_health", HEALTH_GSC);
-    let Some(mut level) = level else {
-        return;
-    };
-    let c = parse(HEALTH);
+fn retail_touched_items_replay_on_the_cod2_server() {
+    for (gametype, gsc, capture) in TOUCHED {
+        let level = super::cod2_scriptmodel_ab::level("mp_toujane", gametype, gsc);
+        let Some(level) = level else {
+            return;
+        };
+        touched_replays(level, gametype, capture);
+    }
+}
+
+fn touched_replays(mut level: Cod2Level, gametype: &str, capture: &str) {
+    let c = parse(capture);
     let sent = |t| {
         c.commands
             .iter()
@@ -352,7 +360,7 @@ fn retail_health_items_replay_on_the_cod2_server() {
         (c.snaps.iter())
             .map(|s| shown(&s.ps, &s.ents, sent(s.time).collect()))
             .collect(),
-        (HEALTH.lines())
+        (capture.lines())
             .filter_map(|l| Some(l.split_once("PROBE ")?.1.to_string()))
             .collect(),
     );
@@ -385,6 +393,6 @@ fn retail_health_items_replay_on_the_cod2_server() {
         .filter_map(|(_, l)| Some(l.trim_end().split_once("PROBE ")?.1.to_string()))
         .collect();
     let ours = steps(frames, log);
-    assert_eq!(ours.1, retail.1);
-    assert_eq!(ours.0, retail.0);
+    assert_eq!(ours.1, retail.1, "{gametype}");
+    assert_eq!(ours.0, retail.0, "{gametype}");
 }

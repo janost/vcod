@@ -923,6 +923,25 @@ fn cod4_model_rider_ab() {
     pair_ab("cod4_model_rider_ab", &MODEL_RIDER, &[]);
 }
 
+const MODEL_FRAG: Pair = Pair {
+    // The `model_frag` gsc puts a sedan, a case and a helicopter in the way of a client's frags
+    // (cod4-combat.md 10.2.4).
+    name: "modelfrag",
+    seed: 3_374_651_873,
+    gsc: Some("model_frag"),
+    until: None,
+    probes: &["lobber"],
+    ties: &[],
+    cvars: &[("fs_game", "mods/vcodprobe")],
+};
+
+/// `G_RunMissile`'s glass arm: a frag flies on past a window of a car open to damage and a
+/// helicopter's, and bounces off their hulls and off the glass of a car that takes no damage.
+#[test]
+fn cod4_model_frag_ab() {
+    pair_ab("cod4_model_frag_ab", &MODEL_FRAG, &[]);
+}
+
 const ITEMS: Pair = Pair {
     // The `items` gsc puts a client on a weapon of the map's, spawns some beside him, then one
     // after the other on him (cod4-combat.md 6.1.1).

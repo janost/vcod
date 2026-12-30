@@ -507,10 +507,6 @@ pub fn touch_item(
             let amount = pickup_health(inv, quantity, counts.count);
             out.commands
                 .push(format!("f \"GAME_PICKUP_HEALTH\u{15}{amount}\""));
-            // `CG_MenuShowNotify` (cod2-combat.md 6.3.3).
-            if table.list().proto.transport.game == Game::Cod2 {
-                out.commands.push("I \"0\"".to_string());
-            }
             out.event = Some(EV_ITEM_PICKUP);
             true
         }

@@ -343,7 +343,7 @@ impl Cod2Level {
             return;
         }
         let host = &mut self.rt.host;
-        let offhand = host.cod2().offhands.get(i - 1).copied().unwrap_or(0) != 0;
+        let offhand = host.cod2().offhand_class(i) != 0;
         let w = &mut host.clients[slot].weapons;
         if w.holds(i) {
             return;

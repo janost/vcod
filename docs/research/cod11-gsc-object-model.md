@@ -1806,7 +1806,13 @@ on 1.1d at `developer 1`, where it ends the level; 1.5b's script ran on with
 `G_SetModel` (1.1d 0x4e6a0 and 0x4dcbc, 1.5b 0x4cfa8 and 0x4bedd, UO 0x561e1 and
 0x550cd, 1.7 0x80907af and 0x80914b4). VERIFIED (the instructions; live on
 1.1d, 1.5b and UO: `item_health` reads `xmodel/health_medium`, `mpweapon_mp40`
-`xmodel/weapon_MP40`). vcod: `item::set_model`.
+`xmodel/weapon_MP40`). A weapon's row holds its file's `worldModel` (1.1d
+0x35eb4, 1.5b 0x2b123, CoD2 0x80eb06c; 1.7 reads its `worldModel[]` where it
+spawns), and UO's its `pickupModel`, the `worldModel` where that is empty
+(`BG_FillInWeaponItems`, UO 0x30bf0..0x30c24). VERIFIED (the instructions; live
+on UO, where the seven files of coduo-diff.md 20.1 with a model of their own read
+it, `mpweapon_dp28` as `xmodel/w_ru_mac_dp28_drop`, and `mpweapon_kar98k` its
+`worldModel`). vcod: `item::set_model`.
 
 ### `positionWouldTelefrag(origin)`, `functions[96]` 0x5a834
 

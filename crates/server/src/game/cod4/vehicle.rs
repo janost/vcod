@@ -433,17 +433,14 @@ pub(crate) fn heli_trace(
             continue;
         }
         let axis = vcod_common::x87::angles_to_axis(h.link_angles);
-        let local = |p: Vec3| {
-            let d = p - h.origin;
-            Vec3::new(d.dot(axis[0]), d.dot(axis[1]), d.dot(axis[2]))
-        };
+        let [a, b] = [start, end].map(|p| super::entity_damage::entity_frame(p, h.origin, &axis));
         let pose = heli_moves_of(c4, h);
-        if trace_posed(surfs, &pose, local(start), local(end), mask, &mut tr) {
-            let n = tr.normal;
+        if trace_posed(surfs, &pose, a, b, mask, &mut tr) {
             best = Some(HeliHit {
                 id: h.id,
                 fraction: tr.fraction,
-                normal: axis[0] * n.x + axis[1] * n.y + axis[2] * n.z,
+                // Summed on the stack, one store a component (0x817e01b..0x817e075).
+                normal: vcod_common::x87::out_of_frame_x87(tr.normal, &axis),
                 surface_flags: tr.surface_flags,
             });
         }

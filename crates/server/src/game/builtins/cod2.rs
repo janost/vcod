@@ -770,7 +770,7 @@ fn give_weapon(host: &mut GameHost, cx: &mut Cx, recv: Recv, args: &[Value]) -> 
     let Some(index) = host.weapon_index(&name) else {
         return Ok(Value::Undefined);
     };
-    let offhand = host.cod2().offhands.get(index - 1).copied().unwrap_or(0) != 0;
+    let offhand = host.cod2().offhand_class(index) != 0;
     let weapons = host.weapons.clone();
     let w = &mut host.clients[slot].weapons;
     w.slots = before.slots;
@@ -826,7 +826,7 @@ pub(crate) fn give_offhand(host: &mut GameHost, slot: usize, index: usize) {
     } else if weapon_ammo(host, slot, current) > 0 {
         return;
     } else {
-        let class = host.cod2().offhands.get(current - 1).copied().unwrap_or(0);
+        let class = host.cod2().offhand_class(current);
         first_available_offhand(host, slot, class).unwrap_or(index)
     };
     host.cod2_mut().clients[slot].offhand = next as u8;

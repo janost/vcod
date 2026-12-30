@@ -1255,14 +1255,17 @@ vcod:
   client's `Cod2Session` selects on `a`.
 - Gate `retail_use_key_swap_replays_on_the_cod2_server`
   (`game::cod2_pickup_ab`) replays the capture: `weapon`, `weaponstate`,
-  `weapAnim`, `weapons`, `weaponslots`, the events, the `a` and the
+  `weapAnim`, `weapons`, `weaponslots`, the events, the commands and the
   kar98k's spot match each snapshot. Test
   `a_dead_players_weapon_drops_and_is_swapped_up` (`game::cod2_gaps`).
 - `item::hold_drop` keeps a drop in the ring of 6.3.1
   (`ItemRules::drop_ring_farthest` and `drop_ring_free_now`). Test
   `a_full_cod2_ring_frees_the_drop_farthest_from_the_players_at_once`
   (`game::item`), gate `game::cod2_dropring_ab` (6.3.1.2).
-- Open: the no-slot rule above, the clear of contents 0x200000.
+- Open: the no-slot rule above (`BG_CanItemBeGrabbed` 0x80df481..0x80df4aa lets
+  an offhand not held yet be taken by touch; VERIFIED live, a throwaway run: a
+  still client takes a `frag_grenade_american_mp` off its feet, with `C 4` and `I
+  "4"`), the clear of contents 0x200000.
 
 #### 6.3.1 The drop ring
 
@@ -1477,8 +1480,20 @@ quantity 10 and 50, pickup sounds `health_pickup_small` and
 Capture `crates/cod2/tests/fixtures/pickup/toujane-health.txt`
 (`probe_health.gsc`: a still client, an item spawned at its feet a step). vcod:
 `pickup::pickup_health`, `item::touch`. Gate
-`retail_health_items_replay_on_the_cod2_server` (`game::cod2_pickup_ab`)
+`retail_touched_items_replay_on_the_cod2_server` (`game::cod2_pickup_ab`)
 compares each step's health, event, items and commands and the script's log.
+
+#### 6.3.4 The take's last command
+
+Every take ends with `I "<element>"` to the player, for `CG_MenuShowNotify`'s fade
+clocks: `I "4"` for a weapon with an `offhandClass` (def+0x84), else `I "1"`
+(`Pickup_Weapon` 0x810591f..0x81059aa), `I "0"` for health (6.3.3). It follows the
+`a` of a weapon selected and the `f` line of rounds added, and a take that added
+no round sends it too. `giveWeapon` sends `I "1"` for a grenade as well
+(0x80f9cf5). VERIFIED (the instructions; live, the swap capture and
+`toujane-takes.txt`: a held grenade and a held thompson taken for their rounds).
+The client shows nothing at the stock `hud_fade_ammodisplay` and
+`hud_fade_offhand`, both 0. vcod: `item::touch`.
 
 ## 7. Missiles and blasts
 
