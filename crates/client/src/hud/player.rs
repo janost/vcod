@@ -164,98 +164,97 @@ impl PlayerHud {
         };
     }
 
-    /// Whether to draw at all is the caller's call.
-    pub fn build(
-        &mut self,
-        p: &PlayerView,
-        f: &HudFrame,
-        fonts: &UiFonts,
-        menu: &HudMenu,
-        v: &Virtual,
-        out: &mut Vec<HudQuad>,
-    ) {
-        let v = *v;
+    /// The 2D pass (0x30018810) up to the crosshair: the red flash, the hit icons, then a living
+    /// player's scope overlay and reticle (cod11-hud-protocol.md 9.3).
+    pub fn reticles(&mut self, p: &PlayerView, f: &HudFrame, v: &Virtual, out: &mut Vec<HudQuad>) {
         let now = f.server_time;
-        let lit = v.faded(f.draw.alpha);
-        let screen = v.screen();
         let raising = self.sight.step(p.weapon, p.ads_frac);
-        // Drawn first, so the menu HUD sits on top of it.
+        let mounted = p.eflags & EF_MOUNTED != 0;
         let scoped = p
             .weapon
-            .filter(|_| p.eflags & EF_MOUNTED == 0)
+            .filter(|_| !mounted)
             .filter(|def| scope::overlay_frac(def, p.ads_frac, raising).is_some());
-        if let Some(def) = scoped {
-            let at = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, screen);
-            scope::build(def, scope::Layout::of(f.protocol), at, screen, out);
+        self.damage.build_flash(now, v, out);
+        // `cg_hudDamageIconInScope` 0.
+        if scoped.is_none() {
+            self.damage.build(p.view_yaw, now, v, out);
         }
-        // The 2D pass draws the flash ahead of the hit icons (0x3001884a).
-        self.damage.build_flash(now, &v, out);
-
-        // `cg_drawStatus` gates the `hud.menu` pass and every owner draw (0x30026bb0),
-        // `cg_drawCrosshair` only the reticles. The name's stamp is set outside the draw.
-        let name_alpha = self.weapon_name.step(now);
+        if !p.alive {
+            return;
+        }
+        if mounted {
+            // The gun's reticle replaces the weapon's, carried weapon or not.
+            if let Some(def) = p.turret.filter(|_| f.draw.crosshair) {
+                turret_reticle(def, v, out);
+            }
+            return;
+        }
         let seat = p.uo.as_ref().and_then(|uo| uo.seat.as_ref());
         if let Some(seat) = seat.filter(|s| !s.jeep_passenger()) {
             // Ahead of the `cg_drawCrosshair` test (uo cgame 0x30019cf0).
-            if p.alive {
-                uo::vehicle_crosshair(seat, &v, out);
-            }
-        } else if f.draw.crosshair && p.alive {
-            if p.eflags & EF_MOUNTED == 0 {
-                if let Some(def) = p.weapon {
-                    crosshair(def, p, raising, &v, out);
-                }
-            } else if let Some(def) = p.turret {
-                // Mounted, the gun's reticle replaces the weapon's, carried
-                // weapon or not.
-                turret_reticle(def, &v, out);
-            }
+            uo::vehicle_crosshair(seat, v, out);
+            return;
         }
-        // 1.1 draws the slot strip without `cg_drawStatus` (0x30018896); UO's
-        // 2D pass gates it (uo cgame 0x3001c066).
-        if p.alive && (p.uo.is_none() || f.draw.status) {
-            let view = StripView {
-                selected: p.selected,
-                slots: p.slots,
-                held: p.held,
-                weapons: f.weapons,
-                alpha: name_alpha,
-                uo: p.uo.is_some(),
-            };
-            self.strip.build(
-                &view,
-                now,
-                &fonts.console,
-                f.bound_key,
-                f.localized,
-                &lit.right(),
-                out,
-            );
+        if let Some(def) = scoped {
+            let screen = v.screen();
+            let at = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, screen);
+            scope::build(def, scope::Layout::of(f.protocol), at, screen, out);
         }
-        if f.draw.status {
-            self.owner_draws(p, f, fonts, menu, name_alpha, &v, out);
-        }
-        // `cg_hudDamageIconInScope` 0.
-        if scoped.is_none() {
-            self.damage.build(p.view_yaw, now, &v, out);
+        if let Some(def) = p.weapon.filter(|_| f.draw.crosshair) {
+            crosshair(def, p, raising, v, out);
         }
     }
-}
 
-impl PlayerHud {
-    /// The `hud.menu` pass (0x3004a6f0). `cg_hudAlpha` scales each item's colour, not the
-    /// colours a draw makes itself (cod11-hud-protocol.md 9.17).
-    fn owner_draws(
+    /// The weapon-slot strip (0x30037790), between the crosshair's name and the chat. 1.1 draws
+    /// it without `cg_drawStatus` (0x30018896); UO's 2D pass gates it (uo cgame 0x3001c066).
+    pub fn slot_strip(
+        &mut self,
+        p: &PlayerView,
+        f: &HudFrame,
+        fonts: &UiFonts,
+        v: &Virtual,
+        out: &mut Vec<HudQuad>,
+    ) {
+        if !p.alive || (p.uo.is_some() && !f.draw.status) {
+            return;
+        }
+        let now = f.server_time;
+        let view = StripView {
+            selected: p.selected,
+            slots: p.slots,
+            held: p.held,
+            weapons: f.weapons,
+            alpha: self.weapon_name.step(now),
+            uo: p.uo.is_some(),
+        };
+        self.strip.build(
+            &view,
+            now,
+            &fonts.console,
+            f.bound_key,
+            f.localized,
+            &v.faded(f.draw.alpha).right(),
+            out,
+        );
+    }
+
+    /// The `hud.menu` pass (0x3004a6f0), which `cg_drawStatus` gates with every owner draw
+    /// (0x30026bb0). `cg_hudAlpha` scales each item's colour, not the colours a draw makes
+    /// itself (cod11-hud-protocol.md 9.17).
+    pub fn owner_draws(
         &mut self,
         p: &PlayerView,
         f: &HudFrame,
         fonts: &UiFonts,
         menu: &HudMenu,
-        name_alpha: Option<f32>,
         v: &Virtual,
         out: &mut Vec<HudQuad>,
     ) {
         let now = f.server_time;
+        let name_alpha = self.weapon_name.step(now);
+        if !f.draw.status {
+            return;
+        }
         let north = f.configstrings.get(CS_NORTHYAW);
         let north = north.map_or(0.0, |s| vcod_common::text::cvar_float(s));
         // UO flashes a ping 4 s (0x30016570), 1.1 3 s.
@@ -1434,7 +1433,10 @@ pub(crate) mod tests {
 
     fn paint(hud: &mut PlayerHud, p: &PlayerView, f: &HudFrame, v: &Virtual) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        hud.build(p, f, &test_fonts(), &stock_menu(false), v, &mut out);
+        let fonts = test_fonts();
+        hud.reticles(p, f, v, &mut out);
+        hud.slot_strip(p, f, &fonts, v, &mut out);
+        hud.owner_draws(p, f, &fonts, &stock_menu(false), v, &mut out);
         out
     }
 
@@ -1680,7 +1682,7 @@ pub(crate) mod tests {
     }
 
     #[test]
-    fn a_raised_scope_draws_the_overlay_under_the_hud() {
+    fn a_raised_scope_draws_the_overlay_over_the_flash_and_under_the_hud() {
         let ammo = [0i16; 64];
         let def = WeaponDef {
             aim_down_sight: true,
@@ -1708,12 +1710,17 @@ pub(crate) mod tests {
         hud.damage.hit(hit(0), [0.0; 3], 0);
         hud.damage.hit(hit(1), [0.0; 3], 0);
         let out = paint(&mut hud, &p, &at(0), &Virtual::new((640.0, 480.0)));
-        assert_eq!(&*out[0].texture, "ui/assets/reticle_circle_quarter");
+        assert_eq!(out[0].rgba[..3], [0.2, 0.0, 0.0], "the flash");
+        assert_eq!(&*out[1].texture, "ui/assets/reticle_circle_quarter");
         let has = |t: &str| out.iter().any(|q| *q.texture == *t);
         assert!(has("hudSoftLineH"));
         assert!(has("gfx/hud/hud@health_back.tga"));
         assert!(!has("gfx/reticle/side_skinny.tga"), "no crosshair");
         assert!(!has("hudHitDirection"), "no damage icon in the scope");
+        let dead = PlayerView { alive: false, ..p };
+        let out = drawn(&dead, &at(0));
+        let mask = out.iter().filter(|q| q.texture.contains("quarter"));
+        assert_eq!(mask.count(), 0, "a dead player");
     }
 
     #[test]
@@ -1776,7 +1783,10 @@ pub(crate) mod tests {
 
     fn painted_in(p: &PlayerView, menu: &HudMenu, fonts: &UiFonts, v: &Virtual) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        spawned().build(p, &at(10_000), fonts, menu, v, &mut out);
+        let (mut hud, f) = (spawned(), at(10_000));
+        hud.reticles(p, &f, v, &mut out);
+        hud.slot_strip(p, &f, fonts, v, &mut out);
+        hud.owner_draws(p, &f, fonts, menu, v, &mut out);
         out
     }
 

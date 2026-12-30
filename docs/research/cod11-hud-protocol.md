@@ -1928,13 +1928,29 @@ the first-person muzzle flash vanish. VERIFIED: the cvar table names
 
 INFERRED, off `0x300172f0`: while `0x30015f20` returns 1, the hit-direction
 icons are skipped unless `cg_hudDamageIconInScope` (`0x301e0acc`, default
-0) is set, and are then centred on the overlay's offset. INFERRED, off
-`0x30018810`'s call order: the hit icons (`0x300172f0`) draw before the
-`pm_type` branch, then the crosshair with its overlay (`0x30016760`),
-`0x30016f70`, `0x30037790`, `0x300150b0`, then with `cg_drawStatus` the
-`hud.menu` items (`0x3004a6f0`), `0x30017470` and the hudelems
-(`0x3001f980`). So the menu HUD and the hudelems paint over the overlay's
-black bands. vcod draws the overlay first, under them, as retail.
+0) is set, and are then centred on the overlay's offset.
+
+The order of the 2D pass, VERIFIED (the calls), the same in all three:
+
+| part | 1.1 `0x30018810` | 1.5 `0x300199e0` | UO `0x3001bfe0` |
+|---|---|---|---|
+| a script fade, never set | `0x30017500` | `0x30018590` | `0x3001ab90` |
+| the red flash | `0x30017250` | `0x300182e0` | `0x3001a8e0` |
+| the hit icons | `0x300172f0` | `0x30018380` | `0x3001a980` |
+| `pm_type` below 6: the scope's overlay with the crosshair over it | `0x30016760` | `0x300177f0` | `0x30019cf0` |
+| the crosshair's name | `0x30016f70` | `0x30018000` | `0x3001a610` |
+| the slot strip | `0x30037790` | `0x30039120` | `0x30046bb0` |
+| the chat | `0x300150b0` | `0x30016190` | `0x30018770` |
+| `cg_drawStatus`: the `hud.menu` items | `0x3004a6f0` | `0x3004c9f0` | `0x3005adc0` |
+| timed menus | `0x30017470` | `0x30018500` | `0x3001ab00` |
+| the hudelems | `0x3001f980` | `0x30020c10` | `0x3002a4a0` |
+
+So the flash reddens the picture in the scope and leaves the mask black, the
+menu HUD and the hudelems paint over the mask, and a dead player gets no
+overlay. The shellshock's blur (traps 0x47 and 0x46, from `0x3002e900` in
+`CG_DrawActive` `0x30018940`) runs before the pass, so it holds none of it.
+VERIFIED (film, retail 1.1 with a springfield): the mask stays black through
+a hit. vcod draws all of them in this order (`Hud::build`).
 
 The four between the crosshair and the hudelems, by what each reads:
 
