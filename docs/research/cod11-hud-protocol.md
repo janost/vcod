@@ -1738,6 +1738,29 @@ draws the turret's reticle, or nothing when `0x302074d4` is `0x3ff`
 (`cod11-turrets.md` section 14.4). vcod draws that in place of the weapon
 reticle.
 
+VERIFIED, `0x30016760` past the scope overlay, in order: it returns on
+`cg_drawCrosshair` 0, on `0x3029944c` (which nothing writes), on
+`fWeaponPosFrac` 1 unless `cg_drawGun` is 0, and on `weaponstate`
+(`0x30207210`, the predicted playerstate's `+0xb4`) 10, 11, 5, 1 or 2: the
+melee's two halves, reloading, raising and dropping
+(`0x30016864`..`0x30016888`). 1.5's `0x300177f0` (`0x300178f4`..`0x3001791b`)
+and UO's `0x30019cf0` (`0x304832a0`) test the same five and no other: UO's
+sprint, its LMG's deploy and breakdown (12, 13) and the segmented reload's 7
+to 9 keep the crosshair. The playerstate is the drawn one, so a followed
+player and a killcam hide it by the target's state. VERIFIED (film, retail
+UO, MP44 and Luger): none through a melee, a reload and both halves of a
+weapon change.
+
+VERIFIED, the same function in all three: at `serverCursorHint` 9
+(`HINT_FRIENDLY`; UO 10) the crosshair's red and blue are 0.25, and it draws
+green. INFERRED: only a script's `setCursorHint` sends that hint, and no
+stock one does. A `grenade` weapon with `cookOffHold` and a
+`grenadeTimeLeft` other than 0 draws `reticleCenter` `grenadeTimeLeft % 1000
+* 0.01` pixels larger, and plays `player_grenade_pulse_<n>` as each second
+`n` below 4 begins. So the cross jumps by ten pixels at each second of the
+fuse and shrinks back. Every stock UO grenade has the key, no 1.1 one.
+VERIFIED (the files): no stock pak has those aliases, so the pulse is silent.
+
 INFERRED, off the four-arm loop: the arm table is top, right, bottom, left,
 direction `(0,-1) (1,0) (0,1) (-1,0)`, corner offset in arm sizes
 `(-0.5,-1) (0,-0.5) (-0.5,0) (-1,-0.5)`, a one-pixel nudge `(0,-1)` on the

@@ -1169,6 +1169,14 @@ fn player_view<'a>(
         turret: f.turret_weapon.and_then(|w| f.weapons.get(w)?.as_ref()),
         ammo,
         ammoclip,
+        weapon_state: match f.predicted {
+            Some(pred) => pred.ps.weaponstate,
+            None => int(PsField::Weaponstate) as u8,
+        },
+        grenade_ms: match f.predicted {
+            Some(pred) => pred.ps.grenade_time_left_ms,
+            None => i32::from(int(PsField::GrenadeTimeLeft) as u16 as i16),
+        },
         aim_spread_scale,
         spread_stance,
         ads_frac,
@@ -1514,6 +1522,8 @@ pub(crate) mod tests {
         set("viewHeightLerpTarget", 11);
         set("viewHeightLerpDown", 1);
         set("viewHeightLerpTime", 1000);
+        set("weaponstate", 5);
+        set("grenadeTimeLeft", 0xffff);
         ps.arrays.ammoclip[10] = 5;
         let mut pred = Predicted {
             ps: vcod_common::pmove::PlayerState::spawn(glam::Vec3::ZERO, 0.0),
@@ -1527,6 +1537,8 @@ pub(crate) mod tests {
         pred.ps.ammoclip[10] = 4;
         pred.ps.aim_spread_scale = 50.0;
         pred.ps.stance = Stance::Crouch;
+        pred.ps.weaponstate = 10;
+        pred.ps.grenade_time_left_ms = 3500;
         let (loc, clients) = (Localized::default(), BTreeMap::new());
 
         let snap = player_view(
@@ -1553,6 +1565,7 @@ pub(crate) mod tests {
             (snap.ammoclip[10], snap.aim_spread_scale, snap.eflags),
             (5, 200.0, 0x10)
         );
+        assert_eq!((snap.weapon_state, snap.grenade_ms), (5, -1));
         assert_eq!(snap.cursor_hint_string, -1, "retail's -1 arrives as 255");
         assert_eq!(snap.fov, (80.0, crate::camera::fov_y(80.0, 640.0 / 480.0)));
 
@@ -1561,6 +1574,7 @@ pub(crate) mod tests {
             (own.ammoclip[10], own.aim_spread_scale, own.eflags),
             (4, 50.0, 0x10 | EF_CROUCH)
         );
+        assert_eq!((own.weapon_state, own.grenade_ms), (10, 3500));
 
         // A hostile lerp time wraps as retail's int does.
         ps.fields[PlayerState::field_index(p, "viewHeightLerpTime").unwrap()] = i32::MIN;
