@@ -320,6 +320,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        vcod_cod2::model::register();
         let snap = s.view.snap.as_mut().unwrap();
         let mut guns = snap.entities.iter();
         let gun = guns.find(|e| e.etype == vcod_cod2::net::events::ET_TURRET);
