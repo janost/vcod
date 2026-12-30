@@ -503,9 +503,10 @@ impl Cod2Client {
         let kick = self.hud.damage_kick();
         let (view, first) = match s.view() {
             Some(v) => (v, true),
+            // Not `cam.pos`, which has no landing of this frame's events.
             None => (
                 (
-                    cam.pos,
+                    s.snapshot_eye(&f),
                     [-cam.pitch.to_degrees(), cam.yaw.to_degrees(), 0.0],
                 ),
                 s.lerped_body(&f),

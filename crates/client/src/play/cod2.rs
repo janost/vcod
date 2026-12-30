@@ -1225,7 +1225,7 @@ impl Cod2Session {
     /// `CG_CalcViewValues`' first person arm (Mac 0x1d3b28) over the lerped playerstate
     /// ([`cod2_predict::interpolated`]). An intermission's (`pm_type` 5) is the origin alone; a
     /// gunner's eye is his gun's.
-    fn snapshot_eye(&self, f: &Frame) -> Vec3 {
+    pub(crate) fn snapshot_eye(&self, f: &Frame) -> Vec3 {
         let ps = crate::play::cod2_predict::interpolated(f);
         if f.snap.ps.pm_type == vcod_cod2::pmove::pm_type::INTERMISSION {
             return ps.origin;
