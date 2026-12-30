@@ -1341,11 +1341,7 @@ impl LiveCx<'_> {
             },
         );
         for play in trails {
-            let at = fx::sim::SpawnAt::Directed {
-                pos: play.pos,
-                dir: play.dir,
-            };
-            let sounds = self.fx.spawn(self.fs, play.path, at, time);
+            let sounds = self.fx.spawn(self.fs, play.path, play.at, time);
             self.audio.play_fx(self.fs, sounds);
         }
         // `ET_FX` (`CG_FX`, cgame 0x3001cf20) and the missiles off the snapshot whose

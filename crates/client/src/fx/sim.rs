@@ -868,7 +868,7 @@ fn spread_axes(spawn_flags: u32, radial: Vec3) -> (Vec3, Vec3, Vec3) {
 
 /// The effect axis a direction plays on: `MakeNormalVectors` (CoDMP.exe
 /// 0x42e1b0), run by syscall 0xe4 (docs/research/efx-grammar.md R11).
-fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
+pub(super) fn tangent_basis(axis: Vec3) -> (Vec3, Vec3, Vec3) {
     let r = Vec3::new(axis.z, -axis.x, axis.y);
     let right = (r - axis * r.dot(axis)).normalize_or_zero();
     (axis, right, right.cross(axis))
