@@ -791,7 +791,11 @@ impl Cod2Session {
                 }
                 return;
             }
-            Some("v") if words.get(1).is_some_and(|n| n.eq_ignore_ascii_case("cg_drawHud")) => {
+            Some("v")
+                if words
+                    .get(1)
+                    .is_some_and(|n| n.eq_ignore_ascii_case("cg_drawHud")) =>
+            {
                 let value = words.get(2).map_or("", String::as_str);
                 self.level.hud_off = vcod_common::text::atoi_msvc(value) == 0;
                 return;
