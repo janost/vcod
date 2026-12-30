@@ -1422,10 +1422,24 @@ mod tests {
         probe.mock_mixer();
         let mut voice = None;
         let mut frames = Vec::new();
+        let (mut started, mut walked) = (HashMap::new(), 0);
         // Past the turn's end (6 s after the spawn) and a second.
         rig.play(Duration::from_secs(8), |rig| {
+            rig.key(crate::play::input::Action::Back, true);
             rig.frame().unwrap();
-            let c = rig.sess.cod4_mut().unwrap();
+            // Our own sounds walk with us.
+            let voices = rig.audio.voice_sources();
+            let us = rig.cod4_mut().view_ps().copied();
+            for (id, source) in voices {
+                if let (Source::Entity { num, pos }, Some(us)) = (source, us)
+                    && num == us.client_num
+                {
+                    let start: &mut Vec3 = started.entry(id).or_insert(pos);
+                    assert!(pos.distance(us.origin) < 0.1, "{pos}, we at {}", us.origin);
+                    walked += u32::from(pos.distance(*start) > 16.0);
+                }
+            }
+            let c = rig.cod4_mut();
             let positions = c.entity_positions();
             let angles = c.entity_angles();
             let ent = c.session.client().snapshots.last().and_then(|sn| {
@@ -1459,6 +1473,7 @@ mod tests {
             }
             true
         });
+        assert!(walked > 0, "no sound of ours outlived a step");
         frames
     }
 

@@ -2451,8 +2451,8 @@ impl Cod4Client {
         out
     }
 
-    /// A drawn model's where it drew, another's off its trajectory: the sounds riding the entities
-    /// follow them.
+    /// A drawn model's where it drew, another's off its trajectory, and our own body's
+    /// (cod4-client-view.md 16.4): the sounds riding the entities follow them.
     pub(crate) fn entity_positions(&self) -> HashMap<u32, Vec3> {
         let mut out: HashMap<u32, Vec3> = self
             .session
@@ -2467,6 +2467,7 @@ impl Cod4Client {
             })
             .unwrap_or_default();
         out.extend(self.vehicles.origins());
+        out.extend(self.view_ps.map(|v| (v.client_num, v.origin)));
         out
     }
 
@@ -2490,6 +2491,7 @@ impl Cod4Client {
             })
             .unwrap_or_default();
         out.extend(&self.drawn_angles);
+        out.extend(self.view_ps.map(|v| (v.client_num, v.angles)));
         out
     }
 
