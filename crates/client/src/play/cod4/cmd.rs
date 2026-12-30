@@ -168,7 +168,7 @@ impl Cod4Session {
             let world = self.world.as_ref().map(|w| &*w.clip);
             (c.melee_charge_yaw, c.melee_charge_dist) = melee_charge(
                 level,
-                self.last_predicted.as_ref(),
+                self.last_frame.as_ref().map(|l| &l.ps),
                 [self.view[0] + kp, self.view[1] + ky],
                 c.buttons,
                 world,

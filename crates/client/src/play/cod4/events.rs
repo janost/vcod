@@ -9,14 +9,16 @@ use vcod_cod4::net::delta::EntityState;
 use vcod_cod4::net::events::event_name;
 use vcod_cod4::net::flags::EF_EXPLOSION_RUNS;
 use vcod_cod4::net::parse::{Client, Snapshot};
+use vcod_cod4::pmove as pm;
 
 use super::scene::{predicts, trajectory, weapon_name};
 use super::{
     Cod4Session, ET_EVENTS, ET_GENERAL, ET_MG42, ET_MISSILE, ET_PLAYER, EV_OBITUARY, Source,
     client_name, client_perks, ent_f32, ent_u32, ps_f32, vec3, weapon_list,
 };
+use crate::cod4_fx::Aim;
 use crate::play::cod4_input::Cod4Input;
-use crate::play::cod4_predict::{Ring, new_events};
+use crate::play::cod4_predict::{Ring, ShotAim, new_events};
 
 /// One event fired this step.
 #[derive(Clone, Debug, PartialEq)]
@@ -37,7 +39,7 @@ pub struct Fired {
     /// The perks of the client the entity names, or of the playerstate's client.
     pub perks: u32,
     /// A bullet shot's seed and spread, set where the session knows them.
-    pub aim: Option<crate::cod4_fx::Aim>,
+    pub aim: Option<Aim>,
     /// The `eFlags` of `cg.snap`'s playerstate, not the predicted one, as `CG_EntityEvent` reads
     /// them.
     pub ps_eflags: u32,
@@ -58,6 +60,17 @@ pub(super) fn force_stance(input: &mut Cod4Input, fired: &[Fired]) {
     }
 }
 
+/// What the last frame drew from, which a snapshot's events read: they fire before the frame's own
+/// playerstate is worked out (cod4-effects.md 12.2.1).
+pub(super) struct LastFrame {
+    /// `cg.predictedPlayerState`, the interpolated one in a view we do not predict.
+    pub ps: pm::PlayerState,
+    /// The `aimSpreadScale` of the frame before it (0x84caa0, copied at 0x447980).
+    pub scale: f32,
+    /// `cg.gunPitch` and `gunYaw`.
+    pub gun: [f32; 2],
+}
+
 impl Cod4Session {
     pub(super) fn walk(&mut self) {
         let n = self.client().snapshots.len();
@@ -74,7 +87,7 @@ impl Cod4Session {
                     .is_some_and(|g| predicts(world, g, &s.ps));
                 walk_snapshot(c, s, self.ps_ring, predicted, &self.rings, &self.temps)
             };
-            let fired = self.aim_others(i, fired);
+            let fired = self.aim_shots(i, fired);
             force_stance(&mut self.input, &fired);
             self.fired.extend(fired);
             self.lines.extend(lines);
@@ -93,10 +106,10 @@ impl Cod4Session {
             .filter(|_| n != 0)
     }
 
-    /// Another player's fire events in snapshot `i` take their spread
-    /// ([`crate::cod4_fx::Aim::other`]), a gun's (`ET_MG42`) [`crate::cod4_fx::Aim::turret`]'s. The
-    /// seed is our own `commandTime`, the predicted one where we predict.
-    fn aim_others(&self, i: usize, mut fired: Vec<Fired>) -> Vec<Fired> {
+    /// The fire events in snapshot `i` take their spread: the view's own, unpredicted
+    /// ([`Self::aim_unpredicted`]), another player's ([`Aim::other`]), a gun's (`ET_MG42`,
+    /// [`Aim::turret`]). The seed is the last frame's `commandTime`.
+    fn aim_shots(&self, i: usize, mut fired: Vec<Fired>) -> Vec<Fired> {
         use vcod_cod4::pmove::anim::LegsPose;
         let c = self.client();
         let (Some(now), Some(prev)) = (
@@ -105,23 +118,24 @@ impl Cod4Session {
         ) else {
             return fired;
         };
-        let seed = self.last_predicted.as_ref().map_or(
+        let seed = self.last_frame.as_ref().map_or(
             now.ps.word(vcod_cod4::ps_word!("commandTime")) as i32,
-            |p| p.command_time,
+            |l| l.ps.command_time,
         );
         let dt = now.server_time - prev.server_time;
         for f in fired
             .iter_mut()
             .filter(|f| f.name.starts_with("EV_FIRE_WEAPON"))
         {
-            let (Some(n), Some(e)) = (f.entity, f.state.as_ref()) else {
-                continue;
-            };
             let Some(d) = self.level_def(f.weapon) else {
                 continue;
             };
+            let (Some(n), Some(e)) = (f.entity, f.state.as_ref()) else {
+                f.aim = self.aim_unpredicted(d);
+                continue;
+            };
             if e.etype() == ET_MG42 {
-                f.aim = Some(crate::cod4_fx::Aim::turret(d, seed));
+                f.aim = Some(Aim::turret(d, seed));
                 continue;
             }
             if e.etype() != ET_PLAYER {
@@ -150,9 +164,22 @@ impl Cod4Session {
                     }
                 }
             };
-            f.aim = Some(crate::cod4_fx::Aim::other(d, legs, v.length(), seed));
+            f.aim = Some(Aim::other(d, legs, v.length(), seed));
         }
         fired
+    }
+
+    /// A shot of the view's own client that no prediction fired: a demo's recorder, a player we
+    /// follow.
+    fn aim_unpredicted(&self, d: &vcod_cod4::pmove::weapon::WeaponDef) -> Option<Aim> {
+        let (last, time) = (self.last_frame.as_ref()?, self.cg_time?);
+        Some(Aim {
+            from: Some(ShotAim {
+                eye: pm::aim::view_origin(&last.ps, time),
+                gun: last.gun,
+            }),
+            ..Aim::own(&last.ps, d, last.scale, last.ps.command_time)
+        })
     }
 }
 

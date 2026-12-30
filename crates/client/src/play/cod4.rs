@@ -36,8 +36,8 @@ mod scene;
 
 use cmd::Selector;
 use demo::DemoPlay;
-use events::source_client;
 pub use events::{Fired, angles_at, origin_of, position_at, yaw_at};
+use events::{LastFrame, source_client};
 pub use join::{Connect, Fetch, localize_drop, localize_refusal, probe};
 use join::{drop_reason, is_map_restart};
 pub use scene::{BodyView, CrosshairHit, Drawn, Scene, VehicleView, Visual, weapon_name};
@@ -263,8 +263,7 @@ pub struct Cod4Session {
     pub selector: Selector,
     /// `record`'s file, while one is open (cod4-demos.md 1).
     recording: Option<vcod_cod4::net::demo::Recording>,
-    /// The last predicted playerstate, which the archive copies.
-    last_predicted: Option<pm::PlayerState>,
+    last_frame: Option<LastFrame>,
     /// The scene sends a due live packet once its prediction has run this frame's cmd
     /// ([`Self::send_packet`]), else the next step.
     packet_due: bool,
@@ -400,7 +399,7 @@ impl Cod4Session {
             systeminfo_seen: None,
             selector: Selector::default(),
             recording: None,
-            last_predicted: None,
+            last_frame: None,
             packet_due: false,
             kick: Default::default(),
             damage_kick: Default::default(),
