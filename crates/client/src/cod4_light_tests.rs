@@ -310,6 +310,7 @@ fn cod4_entity_set_lights_a_normal_mapped_sphere_as_the_hlsl_does() {
     let vcol = [255u8, 204, 153, 255];
     // the plain set, then a `b0` one under its texture's and vertex's alpha
     for (glass, tex_a, vcol_a) in [(false, 1.0f32, 1.0f32), (true, 0.4, 0.6)] {
+        params.vec0_t[0] = if glass { 2.0 } else { 1.0 };
         params.vec0_t[3] = f32::from(u8::from(glass));
         let fs = format!(
             r#"
@@ -354,7 +355,12 @@ return vec4<f32>(c.rgb, 1.0);
             &[block],
         );
         let unorm = |b: u8| f32::from(b) / 255.0;
-        let nt = (unorm(nx) * 4.08 - 2.08, unorm(ny) * 4.064_516 - 2.064_516);
+        // cod4-world.md 9.6.2, 1 in the plain set
+        let a = tex_a * vcol_a;
+        let nt = (
+            (unorm(nx) * 4.08 - 2.08) * a,
+            (unorm(ny) * 4.064_516 - 2.064_516) * a,
+        );
         // the block's linear filter in texels, centres at i + 0.5, clamped
         // to the block (a lookup along an axis sits on its outer centres)
         let volume = |p: Vec3| -> [f32; 4] {

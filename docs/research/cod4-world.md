@@ -1503,7 +1503,7 @@ factor of One reads as SrcAlpha on an unpremultiplied colour, but for the
 | `vertcol_simple_add.hlsl` | `mc_effect_falloff_add_nofog` (technique 4, mp_backlot) | the same without fog | VERIFIED (bytecode) |
 | `zfeather_add_nf.hlsl` | `mc_effect_zfeather_*` (mp_bog) | the same without fog, alpha also times the depth feather | VERIFIED (bytecode) |
 | `lm_b0c0d0n0_sm3.hlsl` | `wc_l_sm_b0c0d0n0` (mp_bog) | lit colour times `tex.a * vertex.a`, written with that alpha | VERIFIED (bytecode) |
-| `lm_a0c0_sm3.hlsl` | `wc_l_sm_a0c0` (mp_bloc) | colour scaled by vertex alpha only, alpha 0 | VERIFIED (bytecode) |
+| `lm_a0c0_sm3.hlsl`, `lm_sm_sun_a0c0_sm3.hlsl` | `wc_l_sm_a0c0` (mp_bloc, mp_carentan, mp_farm: 12 surfaces) | lit as any `lm_*` set (9.2), the colour scaled by the vertex alpha, alpha 0, the fog whole | VERIFIED (bytecode) |
 
 The other `b0` sets without `s0`, stubs in the map zones, are INFERRED to
 match `lm_b0c0d0n0_sm3`.
@@ -1526,7 +1526,10 @@ stage colour is not premultiplied: a premultiplying
 set's (One, d) draws as (SrcAlpha, d), and (InvDestColor, One), where no factor can carry the
 alpha, multiplies it in the shader (`StageVariant::AdditiveInvDst`). The add
 shaders lerp to `fogColor` before the alpha; vcod fogs an additive stage to
-black, the same where the fog colour is black.
+black, the same where the fog colour is black. `wc_l_sm_a0c0` draws through the lit
+world (`Cod4Layer::Added`), its fog as retail's: mp_bloc's lamps and mp_carentan's
+sign are within a level of retail's mean colour, where the stage path had the lamps 8
+to 17 over. VERIFIED (demos in both clients).
 
 ## 9. Fly mode: the map as vcod's world
 
@@ -1855,6 +1858,21 @@ and the primary light's direction (`vcod_cod4::mapworld`). Gate:
 `cod4_renderer_builds_and_draws_without_validation_errors` checks
 mp_crash's sun and the light sets an entity drew under.
 
+#### 9.6.2 A blended layer's alpha scales its bend
+
+- A `b0` set's shaders multiply `(nx, ny)` of 9.6 by the layer's alpha, colour map times
+  vertex, before anything reads them: the lightmap's cosine and `1 / |(nx, ny, 1)|`, the
+  world normal for the sun, a spot, an omni and the reflection, and technique 22's light.
+  So a layer that fades out also loses its relief. `r0` and `t0` do not. VERIFIED
+  (bytecode of `wc_l_sm_b0c0n0`, `wc_l_sm_b0c0n0s0` and `mc_l_sm_b0c0n0s0` in `common_mp`,
+  techniques 7, 9 and 22).
+- Where it shows: the half faded grounds. On mp_backlot's `me_ground_dirt04_decal` seen
+  from above half the picture moves by 2 levels or more, at most by 39; an opaque layer
+  hardly moves. VERIFIED (vcod, the bend scaled and whole).
+- vcod: `cod4_bend` in `cod2_world.wgsl`, `cod4_normal` in `cod2_model.wgsl`
+  (`Cod4Layer::Blended`). On three grounds of mp_backlot the pixels it moves come from 9.4,
+  10.2 and 5.7 levels off retail to 7.8, 8.9 and 3.9. VERIFIED (demos in both clients).
+
 ### 9.7 Reflection probes
 
 - `GfxReflectionProbe` is 0x10: origin, then the cube image at 0xC.
@@ -2161,8 +2179,6 @@ disassembly).
 - The vertex layer data.
 - Entities marking their primary light used for the spot history (3.5).
 - The census's allow list (9.5): material stubs.
-  `wc_l_sm_a0c0` (12 surfaces) draws (One, One) without its vertex alpha
-  (8.1).
 - Water: the sampler state retail sets on the height map and the probe
   (9.8). Fog and vision sets: section 11.
 - Collision: nothing open here (cod4-collision.md).

@@ -45,6 +45,11 @@ fn points_reach(world: vec3<f32>, ramp: vec2<f32>) -> bool {
     return reached;
 }
 
+// A CoD4 normal map's x and y, or the lightmap's direction's, as stored (cod4-world.md 9.2, 9.6).
+fn cod4_tilt(xy: vec2<f32>) -> vec2<f32> {
+    return xy * vec2<f32>(4.08, 4.0645161) - vec2<f32>(2.08, 2.0645161);
+}
+
 // The pass's output on CoD4 (cod4-world.md 3.7): `keep` is identityLight times what the fog leaves,
 // the alpha the share a blended layer takes from those under it.
 override POINTS_BLENDED: bool = false;

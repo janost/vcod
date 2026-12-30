@@ -9,10 +9,10 @@ use crate::map::{Map, MapMaterial, MapTexture, SamplerState, sampler_hash};
 use crate::state::GfxState;
 use crate::techset::{Blend, Family};
 use vcod_common::material::{
-    AlphaGen, BlendFactor, Bundle, Clamp, Cod4Light, Cod4Lit, CookieRole, Cull, DepthFunc, Falloff,
-    FalloffKind, ImageRef, Material, MaterialLib, PhongLit, PolygonOffset, RgbGen, SORT_DECAL,
-    SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic,
-    TextureBinding,
+    AlphaGen, BlendFactor, Bundle, Clamp, Cod4Layer, Cod4Light, Cod4Lit, CookieRole, Cull,
+    DepthFunc, Falloff, FalloffKind, ImageRef, Material, MaterialLib, PhongLit, PolygonOffset,
+    RgbGen, SORT_DECAL, SORT_OPAQUE, SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique,
+    TexEnv, TexSemantic, TextureBinding,
 };
 
 /// `None` for (One, Zero). Where the pixel shader premultiplies its colour by its alpha
@@ -131,8 +131,12 @@ pub fn compile(m: &MapMaterial) -> Material {
     let lit_world = family == Family::Lit && class.is_some_and(|c| c.world);
     let reflex = family == Family::ReflexSight;
     let premultiplied = class.is_some_and(|c| c.premultiplied);
-    let glass =
-        class.is_some_and(|c| c.family == Family::Lit && c.blend == Blend::Blend && c.spec_map);
+    let layer = match class.filter(|c| c.family == Family::Lit).map(|c| c.blend) {
+        Some(Blend::Blend) => Cod4Layer::Blended,
+        Some(Blend::Add) if lit_world => Cod4Layer::Added,
+        _ => Cod4Layer::Whole,
+    };
+    let glass = layer == Cod4Layer::Blended && class.is_some_and(|c| c.spec_map);
     let blend = blend_of(&st, premultiplied);
     let state = color_texture(m).map_or(SamplerState::default(), |t| t.state);
     out.nomipmaps = state.no_mips();
@@ -211,7 +215,9 @@ pub fn compile(m: &MapMaterial) -> Material {
     } else {
         None
     };
-    let lit_blend = lit_blend || matches!(light, Some(Cod4Light::GridAmbient | Cod4Light::Water));
+    let lit_blend = lit_blend
+        || layer == Cod4Layer::Added
+        || matches!(light, Some(Cod4Light::GridAmbient | Cod4Light::Water));
     if let Some(light) = light.filter(|_| lit_blend) {
         let water = light == Cod4Light::Water;
         // water_l_sun reads its normal map and the probe, and writes the
@@ -229,6 +235,7 @@ pub fn compile(m: &MapMaterial) -> Material {
             detail_scale: constant(m, "detailScale").map_or([1.0, 1.0], |c| [c[0], c[1]]),
             cod4: Some(Cod4Lit {
                 normal_map: normal && has("normalMap"),
+                layer,
                 // `envMapParms` is set on every `s0` material the census
                 // reads; this default only keeps a stub drawable
                 env: constant(m, "envMapParms").unwrap_or([0.0, 1.0, 5.0, 1.0]),

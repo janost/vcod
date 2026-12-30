@@ -4,7 +4,7 @@ use super::super::headless::{read_texture, shoot, test_device};
 use super::*;
 use vcod_common::fguard;
 use vcod_common::mapworld::DrawVert;
-use vcod_common::material::{Cod4Lit, TextureBinding};
+use vcod_common::material::{Cod4Layer, Cod4Lit, TextureBinding};
 use vcod_common::static_light::SceneLight;
 
 /// The scene target the tests' pipelines draw into.
@@ -362,6 +362,7 @@ const PLAIN4: Cod4Lit = Cod4Lit {
     water_color: [0.0; 4],
     flag: false,
     sun_shadow: false,
+    layer: Cod4Layer::Whole,
     glass: false,
 };
 
@@ -903,8 +904,8 @@ fn detail_and_normal_mapped_surface_matches_the_hlsl() {
     assert_close(px, want, 3.0);
 }
 
-/// `wc_l_sm_r0c0n0s0` against `lm_sun_r0c0n0s0_sm3.hlsl` (cod4-world.md
-/// 9.6), without a reflection probe.
+/// `wc_l_sm_r0c0n0s0`, `b0c0n0s0` and `a0c0` against `lm_sun_*_sm3.hlsl` (cod4-world.md 9.6, 9.6.2,
+/// 8.1), without a reflection probe or the glass' own blend.
 #[test]
 fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
     let Some(mut rig) = LitRig::new() else {
@@ -929,64 +930,86 @@ fn cod4_normal_and_specular_mapped_surface_matches_the_hlsl() {
     );
     let fs = flat_images(&[("c", color), ("n", normal), ("s", spec)]);
     let env = [0.25, 0.9, 3.0, 1.5];
-    let phong = PhongLit {
-        specular: true,
-        cod4: Some(Cod4Lit {
-            normal_map: true,
-            env,
-            ..PLAIN4
-        }),
-        ..PLAIN
-    };
-    let sh = lit(
-        phong,
-        &[
+    let (mut builder, views) = rig.builder(&bsp);
+    let layers = [
+        (Cod4Layer::Whole, StageVariant::Opaque),
+        (Cod4Layer::Blended, StageVariant::Opaque),
+        (Cod4Layer::Added, StageVariant::AdditiveFixed),
+    ]
+    .map(|(layer, variant)| {
+        let mapped = layer != Cod4Layer::Added;
+        let phong = PhongLit {
+            specular: mapped,
+            cod4: Some(Cod4Lit {
+                normal_map: mapped,
+                layer,
+                env,
+                ..PLAIN4
+            }),
+            ..PLAIN
+        };
+        let maps = [
             (TexSemantic::Color, "c"),
             (TexSemantic::Normal, "n"),
             (TexSemantic::Specular, "s"),
-        ],
-    );
-    let (mut builder, views) = rig.builder(&bsp);
-    let bind = builder.bind(&fs, views, ImageRule::FULL, &sh, 0, OPAQUE);
+        ];
+        let sh = Material {
+            name: format!("{layer:?}"),
+            ..lit(phong, &maps)
+        };
+        let state = DrawState { variant, ..OPAQUE };
+        let bind = builder.bind(&fs, views, ImageRule::FULL, &sh, 0, state);
+        (layer, mapped, bind)
+    });
     let world = builder.finish(&FLAT);
     let lit = rig.lit(world);
-    let vcolor = [255u8, 204, 255, 255];
-    let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], vcolor));
-    let eye = glam::Vec3::new(0.4, -0.2, 3.0);
-    let px = rig.shade(&lit, &bind, &rig.camera(eye, None, None), &verts);
+    for (layer, mapped, bind) in layers {
+        let vcolor = [255u8, 204, 255, 102];
+        let verts = rig.vertices(&triangle([0.5; 2], [0.5; 2], vcolor));
+        let eye = glam::Vec3::new(0.4, -0.2, 3.0);
+        let px = rig.shade(&lit, &bind, &rig.camera(eye, None, None), &verts);
 
-    // the HLSL by hand
-    let unit = |b: u8| f32::from(b) / 255.0;
-    let dir = glam::Vec2::new(unit(a[3]) * 4.08 - 2.08, unit(b[3]) * 4.064_516 - 2.064_516);
-    let nt = glam::Vec2::new(
-        unit(normal[3]) * 4.08 - 2.08,
-        unit(normal[1]) * 4.064_516 - 2.064_516,
-    );
-    let (rl, rn) = (
-        1.0 / (dir.length_squared() + 1.0).sqrt(),
-        1.0 / (nt.length_squared() + 1.0).sqrt(),
-    );
-    let cosine = fguard::clamp((dir.dot(nt) + 1.0) * rl * rn, 0.0, 1.0);
-    let n = glam::Vec3::new(nt.x, nt.y, 1.0).normalize();
-    let vis = unit(204);
-    let sun_colour = [0.6f32, 0.5, 0.4];
-    let n_dot_l = fguard::clamp(n.dot(sun_dir), 0.0, 1.0);
-    // the centre texel at clip (0.125, -0.125), z 0.5
-    let v = (glam::Vec3::new(0.125, -0.125, 0.5) - eye).normalize();
-    let vn = v.dot(n);
-    let r = v - 2.0 * vn * n;
-    let power = (unit(spec[3]) * 9.377_518).exp2() + 7.0;
-    let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
-    let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
-    let want: [f32; 3] = std::array::from_fn(|k| {
-        let diffuse = unit(color[k]) * unit(vcolor[k]);
-        let light = unit(a[k]) * rn + unit(b[k]) * cosine + vis * sun_colour[k] * n_dot_l;
-        let specular = vis * glint * env[3] * sun_colour[k] * unit(spec[k]) * fresnel;
-        (diffuse * light + specular) * 255.0
-    });
-    eprintln!("got {px:?}, want {want:?} (cos {cosine}, glint {glint}, fresnel {fresnel})");
-    assert!(glint > 0.05, "{glint}");
-    assert_close(px, want, 3.0);
+        // the HLSL by hand
+        let unit = |b: u8| f32::from(b) / 255.0;
+        let dir = glam::Vec2::new(unit(a[3]) * 4.08 - 2.08, unit(b[3]) * 4.064_516 - 2.064_516);
+        let nt = glam::Vec2::new(
+            unit(normal[3]) * 4.08 - 2.08,
+            unit(normal[1]) * 4.064_516 - 2.064_516,
+        );
+        let alpha = unit(vcolor[3]);
+        let (nt, share) = match layer {
+            Cod4Layer::Whole => (nt, 1.0),
+            Cod4Layer::Blended => (nt * alpha, 1.0),
+            Cod4Layer::Added => (glam::Vec2::ZERO, alpha),
+        };
+        let (rl, rn) = (
+            1.0 / (dir.length_squared() + 1.0).sqrt(),
+            1.0 / (nt.length_squared() + 1.0).sqrt(),
+        );
+        let cosine = fguard::clamp((dir.dot(nt) + 1.0) * rl * rn, 0.0, 1.0);
+        let n = glam::Vec3::new(nt.x, nt.y, 1.0).normalize();
+        let vis = unit(204);
+        let sun_colour = [0.6f32, 0.5, 0.4];
+        let n_dot_l = fguard::clamp(n.dot(sun_dir), 0.0, 1.0);
+        // the centre texel at clip (0.125, -0.125), z 0.5
+        let v = (glam::Vec3::new(0.125, -0.125, 0.5) - eye).normalize();
+        let vn = v.dot(n);
+        let r = v - 2.0 * vn * n;
+        let power = (unit(spec[3]) * 9.377_518).exp2() + 7.0;
+        let glint = fguard::clamp(((r.dot(sun_dir) - 0.99925) * power).exp(), 0.0, 1.0);
+        let fresnel = env[0] + (env[1] - env[0]) * (1.0 - vn.abs()).powf(env[2]);
+        let want: [f32; 3] = std::array::from_fn(|k| {
+            let diffuse = unit(color[k]) * unit(vcolor[k]) * share;
+            let light = unit(a[k]) * rn + unit(b[k]) * cosine + vis * sun_colour[k] * n_dot_l;
+            let specular = vis * glint * env[3] * sun_colour[k] * unit(spec[k]) * fresnel;
+            (diffuse * light + if mapped { specular } else { 0.0 }) * 255.0
+        });
+        eprintln!(
+            "{layer:?}: got {px:?}, want {want:?} (cos {cosine}, glint {glint}, fresnel {fresnel})"
+        );
+        assert!(glint > 0.05 || layer != Cod4Layer::Whole, "{glint}");
+        assert_close(px, want, 3.0);
+    }
 }
 
 /// Techniques 9 and 11, `lm_hsm_sun_r0c0_sm3.hlsl` and `lm_hsm_spot_r0c0_sm3.hlsl`
@@ -2081,17 +2104,26 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
     let base_bind = b.bind(&fs, views, ImageRule::FULL, &base, 0, facts(&base));
     assert!(draws_lit(&layer, 0, b.page_count(), facts(&layer).variant));
     let layer_bind = b.bind(&fs, views, ImageRule::FULL, &layer, 0, facts(&layer));
-    // the same two as CoD4's `wc_l_sm_r0c0` and `_b0c0`
-    let mut bind4 = |sh: &Material| {
-        let cod4 = Some(PLAIN4);
+    // CoD4's `wc_l_sm_r0c0`, `_b0c0` and `_a0c0`
+    let mut bind4 = |sh: &Material, layer, variant| {
+        let cod4 = Some(Cod4Lit { layer, ..PLAIN4 });
         let sh = Material {
-            name: format!("{} cod4", sh.name),
+            name: format!("{layer:?} cod4"),
             phong: sh.phong.map(|p| PhongLit { cod4, ..p }),
             ..sh.clone()
         };
-        b.bind(&fs, views, ImageRule::FULL, &sh, 0, facts(&sh))
+        let state = DrawState {
+            variant,
+            ..facts(&sh)
+        };
+        b.bind(&fs, views, ImageRule::FULL, &sh, 0, state)
     };
-    let (base4, layer4) = (bind4(&base), bind4(&layer));
+    let base4 = bind4(&base, Cod4Layer::Whole, StageVariant::Opaque);
+    let layers4 = [
+        (Cod4Layer::Blended, StageVariant::Blend),
+        (Cod4Layer::Added, StageVariant::AdditiveFixed),
+    ]
+    .map(|(l, v)| (l, bind4(&layer, l, v)));
     let world = b.finish(&tangent_stream(&bsp, 3));
     let lit = rig.lit(world);
 
@@ -2135,28 +2167,35 @@ fn blend_layers_weigh_by_vertex_alpha_and_decals_multiply() {
             });
             close(px, want);
         }
-        // on CoD4 the layer takes its weight of the light too, and the base what that leaves:
-        // half its radius is 0.555 of a light there
+        // on CoD4 the layer takes its weight of the light too, and the base what that leaves, all
+        // of it under an added one: half its radius is 0.555 of a light there
         let (red, green) = (tri(0.5, [64, 0, 0, 255]), tri(behind, [0, 64, 0, a]));
-        let [dark, lamplit] = [&cam, &bright].map(|cam| {
-            rig.texel(|pass| {
-                rig.draw(pass, &lit, &base4, cam, &red);
-                rig.draw(pass, &lit, &layer4, cam, &green);
-                pass.set_pipeline(lit.world.clear_alpha.as_ref().unwrap());
-                pass.draw(0..3, 0..1);
-                for (bind, vbuf) in [(layer4, &green), (base4, &red)] {
-                    pass.set_pipeline(lit.world.points_pipeline(&bind).unwrap());
-                    pass.set_vertex_buffer(0, vbuf.slice(..));
-                    pass.draw(0..3, lit.record(&bind));
-                }
-            })
-        });
-        let (share, light) = (f32::from(a) / 255.0, 0.555 * 64.0);
-        let gain = [0, 1, 2].map(|k| lamplit[k].saturating_sub(dark[k]));
-        close(
-            [gain[0], gain[1], gain[2], 0],
-            [light * (1.0 - share), light * share, 0.0],
-        );
+        for (kind, layer4) in layers4 {
+            let [dark, lamplit] = [&cam, &bright].map(|cam| {
+                rig.texel(|pass| {
+                    rig.draw(pass, &lit, &base4, cam, &red);
+                    rig.draw(pass, &lit, &layer4, cam, &green);
+                    pass.set_pipeline(lit.world.clear_alpha.as_ref().unwrap());
+                    pass.draw(0..3, 0..1);
+                    for (bind, vbuf) in [(layer4, &green), (base4, &red)] {
+                        pass.set_pipeline(lit.world.points_pipeline(&bind).unwrap());
+                        pass.set_vertex_buffer(0, vbuf.slice(..));
+                        pass.draw(0..3, lit.record(&bind));
+                    }
+                })
+            });
+            let (share, light) = (f32::from(a) / 255.0, 0.555 * 64.0);
+            let left = if kind == Cod4Layer::Added {
+                1.0
+            } else {
+                1.0 - share
+            };
+            let gain = [0, 1, 2].map(|k| lamplit[k].saturating_sub(dark[k]));
+            close(
+                [gain[0], gain[1], gain[2], 0],
+                [light * left, light * share, 0.0],
+            );
+        }
     }
     // a grey 200 wall times the decal's (0.5, 0.25, 1) faded by its alpha
     let grey = tri(0.5, [255; 4]);
