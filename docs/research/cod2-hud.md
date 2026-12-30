@@ -88,6 +88,46 @@ item of every listed file so.
 | `offhandinfo` | 100..105 |
 | `amitalking`, `talkers` | 266, 267..270 (UI owner draws, cod2-voice.md 5) |
 
+### 1.1 What a menu hides
+
+`CG_AreHudMenusHidden` (Mac 0x18a5a8, `CoD2MP_s.exe` 0x4c37d0) and
+`CG_AreHudElemsHidden` (0x1e013c, 0x4dcb20) are one test: the HUD is hidden
+while the UI has the keys (`0x96b654 & 8`) and the byte 0x96b658 is clear, or
+while `cg_drawHud` (0x1519e48) is 0. VERIFIED (the instructions). No keyword
+of the menu counts: a full screen one, a blurred one and a box in a corner
+hide it alike.
+
+- **The byte.** Only `UI_SetActiveMenu` 8 sets it (0x5386b3), which is
+  `mp_QuickMessage`. Each place that drops the UI's key bit clears it with it
+  (0x415845, 0x537f30, 0x538459, 0x539ab2, 0x53e7ad), so it holds through the
+  menus the quick message menu opens. The same `quickcommands` from a script's
+  `openMenu` (`UI_SetActiveMenu` 9 or 10) hides the HUD. VERIFIED (the
+  instructions, retail's films of both).
+- **`cg_drawHud`.** 1 from each level's start; a server's `v cg_drawHud <n>`
+  sets it (Mac 0x1e2676). VERIFIED. vcod reads none; no stock multiplayer
+  script sends it.
+- **What goes** (`CG_Draw2D`, 0x4cbca0). VERIFIED (the instructions). For
+  `pm_type` 4 everything but the board: `CGAME_SPECTATOR`, the names, the chat,
+  both hudelem passes. For the others the names, the chat, the background
+  hudelems, the HUD menus, and after the board all that follows: the red flash,
+  the damage and grenade icons, the spectator's lines, the vote, the
+  lagometer, the disconnect icon, the centre print, the message windows (kill
+  lines with them) and the say field. `CG_DrawCrosshair` (0x4c9500) tests it
+  itself: the reticle and a mounted gun's go. `CG_Draw3dHudElems` (0x4de040)
+  too: the waypoints go.
+- **What stays.** The foreground hudelems of a living player (0x4cbd9d calls
+  that pass with no test), the scope's overlay, the board, the icons over
+  heads, and the clock of the stance icon (`CG_CheckTimedMenus`, 0x4cbd75).
+  `pm_type` 5 closes the menus and draws the board. VERIFIED (the
+  instructions).
+- `CG_DrawSpectatorMessage` (0x4cb8aa) tests the key bit alone, so the follow
+  keys go under the quick message menu too. VERIFIED.
+
+vcod: `Ui::hides_hud` and `Ui::active`, read by `Cod2Hud::build` and
+`cod2_world_hud::build`. The 2D passes of 1.1 (0x30018810), 1.5 (0x300199e0)
+and UO (0x3001bfe0) test no key bit: their HUD stays under a menu. VERIFIED
+(decompile; 1.1's film). CoD4's test is cod4-hud.md 2.1.
+
 ## 2. Fades
 
 `CG_FadeColor(start, total, fade)` (0x1a1b0e) is alpha 1 until

@@ -156,6 +156,9 @@ pub struct Cod2Hud {
     pub draw_gun: bool,
     /// `cg_drawCrosshair`.
     pub draw_crosshair: bool,
+    /// A menu is up, and whether it hides the HUD ([`crate::frontend::Ui::hides_hud`]).
+    pub menu_up: bool,
+    pub hidden: bool,
     /// Set each frame.
     pub interrupted: bool,
     /// The session's lagometer under `cg_drawLagometer`, set each frame.
@@ -289,6 +292,8 @@ impl Default for Cod2Hud {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            menu_up: false,
+            hidden: false,
             interrupted: false,
             lagometer: None,
             scoreboard,
@@ -622,6 +627,7 @@ impl Cod2Hud {
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
             draw_crosshair: self.draw_crosshair,
+            hidden: self.hidden,
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             stance_button: self.stance_button,
             hint_fade_ms: self.dvars.hint_fade_ms,
@@ -632,9 +638,11 @@ impl Cod2Hud {
         // From here on in `CG_Draw2D`'s order (cod2-hud.md 1).
         self.player
             .build_first(frame, loc, fonts, (w, h), now, &input, &mut out);
-        self.player.spectator(frame, fonts, (w, h), loc, &mut out);
+        if !self.hidden {
+            self.player.spectator(frame, fonts, (w, h), loc, &mut out);
+        }
         let (names_on, x, y) = self.crosshair_names;
-        if names_on && ps.pm_type < PM_DEAD && !intermission {
+        if names_on && !self.hidden && ps.pm_type < PM_DEAD && !intermission {
             self.names.update(self.crosshair_hit, now);
             if let Some((name, rgba)) = crate::cod2_names::shown(&self.names, frame, now) {
                 self.player
@@ -651,7 +659,8 @@ impl Cod2Hud {
         vcod_common::crt::qsort(&mut elems, |e| e.sort);
         let sp = ScreenPlacement::new(w, h);
         let k = sp.virtual_to_real[1];
-        if !intermission {
+        self.chat.expire(now);
+        if !intermission && !self.hidden {
             let font = fonts.pick(Slot::Default, chat::SCALE, h);
             let strips = chat::StripStyle {
                 font,
@@ -663,7 +672,6 @@ impl Cod2Hud {
                     font::layout_on(font, s, at, px, rgba, TextStyle::COD2, k, out);
                 },
             };
-            self.chat.expire(now);
             self.chat
                 .build_strips(&strips, now, &sp, self.dvars.chat_pos, &mut out);
         }
@@ -697,12 +705,17 @@ impl Cod2Hud {
             },
         };
         if !intermission {
-            cod2elem::build(&pass, &elems, false, &sp, now, &mut out);
+            if !self.hidden {
+                cod2elem::build(&pass, &elems, false, &sp, now, &mut out);
+            }
             if ps.pm_type != PM_SPECTATOR {
                 self.player
                     .build_menus(frame, fs, loc, fonts, (w, h), now, &input, &mut out);
             }
-            cod2elem::build(&pass, &elems, true, &sp, now, &mut out);
+            // Only a free spectator's foreground elements go with the HUD (0x4cbd9d).
+            if !self.hidden || ps.pm_type != PM_SPECTATOR {
+                cod2elem::build(&pass, &elems, true, &sp, now, &mut out);
+            }
         }
         self.scoreboard.intermission = intermission;
         let info = |key: &str| {
@@ -761,14 +774,15 @@ impl Cod2Hud {
             .map(|i| frame.configstrings.get(CS_VOTE + i).to_string())
             .collect();
         self.vote.update(&cs, 0, false, now);
-        if intermission {
+        if intermission || self.hidden {
             return out;
         }
         self.player
             .build_late(frame, &input, fonts, (w, h), now, loc, &mut out);
         if !board {
+            let keys = (!self.menu_up).then_some(&self.follow_keys);
             self.player
-                .follow(frame, fonts, (w, h), loc, &self.follow_keys, &mut out);
+                .follow(frame, fonts, (w, h), loc, keys, &mut out);
         }
         let voted = ps.eflags as u32 & EF_VOTED != 0;
         self.vote
@@ -868,7 +882,7 @@ mod tests {
         };
         let cs = ConfigStrings::from_gamestate(&gs);
         let weapons = crate::play::cod2_weapons::tests::level(&[("frag", "")]);
-        let paint = |pm_type: u32, held: bool, words: &[(&str, u32)]| -> Vec<String> {
+        let paint = |pm_type: u32, held: bool, menu: bool, words: &[(&str, u32)]| -> Vec<String> {
             let mut ps = vcod_cod2::net::PlayerState2::default();
             for &(name, v) in [("pm_type", pm_type)].iter().chain(words) {
                 ps.f[field_index(&PLAYER_STATE_FIELDS, name)] = v;
@@ -899,6 +913,7 @@ mod tests {
             hud.use_key = "F".into();
             hud.chat.push("hello", 1000);
             hud.lagometer = Some(Default::default());
+            (hud.menu_up, hud.hidden) = (menu, menu);
             if held {
                 hud.scoreboard.press(0.0);
             }
@@ -925,12 +940,13 @@ mod tests {
             quads.iter().map(|q| q.texture.to_string()).collect()
         };
         // Its text and its black rules aside.
-        let order = |pm_type, held, words: &[_]| {
-            let mut art = paint(pm_type, held, words);
+        let art = |pm_type, held, menu, words: &[_]| {
+            let mut art = paint(pm_type, held, menu, words);
             art.retain(|t| t != "fonts/test" && t != "black");
             art.dedup();
             art.join(" ")
         };
+        let order = |pm_type, held, words: &[_]| art(pm_type, held, false, words);
         let kill = "killiconmelee";
         let frag = "hud_grenadepointer hud_grenadeicon";
         assert_eq!(
@@ -948,6 +964,9 @@ mod tests {
             "a free spectator"
         );
         assert_eq!(order(5, false, &[]), "white", "the intermission");
+        assert_eq!(art(0, true, true, &[]), "title white", "under a menu");
+        assert_eq!(art(4, false, true, &[]), "", "a spectator's menu");
+        assert_eq!(art(5, false, true, &[]), "white", "the intermission's menu");
         let replay = [("deltaTime", 3000), ("pm_flags", 0x40_0000)];
         assert_eq!(
             order(0, false, &replay),
@@ -955,7 +974,7 @@ mod tests {
             "the killcam shows no frag and announces no kill"
         );
         let text = |words: &[_]| {
-            let quads = paint(0, false, words);
+            let quads = paint(0, false, false, words);
             quads.iter().filter(|t| *t == "fonts/test").count()
         };
         assert_eq!(

@@ -130,6 +130,8 @@ rects placed by their screen alignment
 **HUD.** The playerstate's hudelems and the menus `hud.txt` lists, stock or a
 mod's ([cod2-hud.md](../research/cod2-hud.md)):
 
+- It goes while a menu is up, but not under the quick message menu
+  (cod2-hud.md 1.1).
 - Ammo counter, weapon name and mode icon, grenade counts, stance icon
   and the prone-blocked line.
 - Compass with north (sprung as it turns), teammates in sight and out of it
