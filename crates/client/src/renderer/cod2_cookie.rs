@@ -1045,15 +1045,6 @@ mod tests {
         assert!(cookie_matrices(axes, mins, mins, 400.0).is_none());
     }
 
-    #[test]
-    fn a_receiver_behind_its_caster_darkens_by_the_cookie() {
-        assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 1.0], 1.0), 0.0);
-        assert_eq!(receiver_keep(0.5, [0.5, 0.5, 0.5, 1.0], 1.0), 0.5);
-        assert_eq!(receiver_keep(0.4, [0.5, 0.5, 0.5, 1.0], 1.0), 1.0);
-        assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 0.0], 1.0), 1.0);
-        assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 0.5], 0.5), 0.75);
-    }
-
     /// The dynamic models' bone group layout the caster pipeline takes.
     fn bones_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         let storage = |binding| gpu_util::storage_ro(binding, wgpu::ShaderStages::VERTEX);

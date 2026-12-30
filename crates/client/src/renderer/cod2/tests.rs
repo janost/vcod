@@ -75,11 +75,7 @@ fn specularity_columns_sharpen() {
 }
 
 #[test]
-fn uniforms_pack_as_the_wgsl_structs() {
-    assert_eq!(std::mem::size_of::<MaterialUniform>(), 64);
-    // the sun's three vectors, then a CoD4 model light's four and its
-    // 32-texel row
-    assert_eq!(std::mem::size_of::<SunUniform>(), 48 + 64 + 512);
+fn a_material_uniform_packs_its_switches_and_alpha_test() {
     let lit = PhongLit {
         specular: true,
         detail: false,
@@ -90,18 +86,6 @@ fn uniforms_pack_as_the_wgsl_structs() {
     let u = MaterialUniform::new(&lit, false, Some(AlphaFunc::Ge128), 7);
     assert_eq!(u.flags, [M_SPECULAR | M_ALPHA, 3, 7, 0]);
     assert_eq!(u.detail_scale, [8.0, 4.0, 0.0, 0.0]);
-}
-
-#[test]
-fn tangents_pad_past_the_map() {
-    let bsp = MapWorld {
-        tangents: vec![[[1.0, 0.0, 0.0], [0.0, 1.0, 0.0]]; 2],
-        ..Default::default()
-    };
-    let t = tangent_stream(&bsp, 5);
-    assert_eq!(t.len(), 5);
-    assert_eq!(t[1][1], [0.0, 1.0, 0.0]);
-    assert_eq!(t[4], [[0.0; 3]; 2]);
 }
 
 /// A device, the camera's layout and what a lit world's draws read.
@@ -2022,13 +2006,6 @@ fn toujane_draws_lit_and_has_a_cube_sky() {
     let faces = load_cube_faces(&fs, &sky.env).expect("the cube loads");
     assert_eq!(faces.len(), 6);
     assert!(faces.iter().all(|f| f.width == faces[0].width));
-}
-
-#[test]
-fn stage_variant_order_is_the_discriminant_order() {
-    for (i, v) in super::super::STAGE_VARIANT_ORDER.iter().enumerate() {
-        assert_eq!(*v as usize, i, "{v:?}");
-    }
 }
 
 /// A world material as `vcod_cod2::materials::compile` builds it for

@@ -582,6 +582,13 @@ pub(super) const STAGE_VARIANT_ORDER: [StageVariant; STAGE_VARIANTS] = [
     StageVariant::Filter,
     StageVariant::BlendUnder,
 ];
+const _: () = {
+    let mut i = 0;
+    while i < STAGE_VARIANT_ORDER.len() {
+        assert!(STAGE_VARIANT_ORDER[i] as usize == i);
+        i += 1;
+    }
+};
 
 /// A stage variant's fragment entry in shader.wgsl, blend and depth write.
 pub(super) fn stage_variant_state(
