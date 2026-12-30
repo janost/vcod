@@ -187,7 +187,7 @@ impl Chat {
                 continue;
             };
             let row = row as f32;
-            let [r, g, b] = team_rgb.unwrap_or_else(|| strip_rgb(&line));
+            let [r, g, b] = team_rgb.unwrap_or_else(|| strip_rgb(pen.font, &line));
             // Trap 0x34 returns an int (R_TextWidth, CoDMP.exe 0x4df310).
             let width = pen.trap_width(&line);
             out.push(v.quad(
@@ -214,9 +214,9 @@ impl Chat {
 }
 
 /// The colour of the `^N` a line opens with, white without one.
-fn strip_rgb(line: &str) -> [f32; 3] {
+fn strip_rgb(font: &Font, line: &str) -> [f32; 3] {
     let lead: String = line.chars().take(2).chain(['x']).collect();
-    let first = super::font::coloured(&lead, [1.0; 4]).next();
+    let first = super::font::coloured(font, &lead, [1.0; 4]).next();
     let [r, g, b, _] = first.map_or([1.0; 4], |(_, rgba)| rgba);
     [r, g, b]
 }
@@ -256,7 +256,7 @@ impl Chat {
             };
             let top = pos[1].trunc() + style.size * row as f32;
             if let Some(bar) = style.bar {
-                let [r, g, b] = strip_rgb(&line);
+                let [r, g, b] = strip_rgb(style.font, &line);
                 let width = text_width(style.font, &line, scale).trunc();
                 let (x, w) = sp.axis(0, 0.0, width + style.pad, 1);
                 let (y, h) = sp.axis(1, top, style.size, 1);

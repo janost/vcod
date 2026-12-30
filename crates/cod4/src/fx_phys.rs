@@ -545,7 +545,7 @@ fn timed_seed<'a>(
             FxVisual::Effect(Some(n)) => Some(n),
             _ => None,
         });
-        raw_flags(e) & 0x1000 != 0
+        raw_flags(e) & crate::fx::flags::BLOCKS_SIGHT != 0
             || [&e.effect_on_death, &e.effect_on_impact, &e.effect_emitted]
                 .into_iter()
                 .flatten()

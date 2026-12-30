@@ -1736,12 +1736,10 @@ read off iw3mp.exe:
   world's cells or portals, and the sprites go to the emissive code mesh
   list (`R_AddCodeMeshDrawSurf`) with no cell test: an effect
   behind a wall draws, depth tested. INFERRED.
-- `fx_visMinTraceDist` is read only at 0x4a2b65, in a query (0x4a2b20)
-  that returns 1 for a trace under 80 units and otherwise walks a list
-  of vis blockers, which flag 0x1000 elements add at their draw
-  (0x499357). VERIFIED (the reads and the early return). Its three
-  callers (0x4038af, 0x42de13, 0x42e09d) lie outside the effect spawn
-  and draw code, so it fades nothing an effect draws. INFERRED.
+- `fx_visMinTraceDist` is read only by the smoke's query (18.1), whose
+  three callers (0x4038af, 0x42de13, 0x42e09d) lie outside the effect
+  spawn and draw code, so it fades nothing an effect draws. VERIFIED (the
+  calls).
 
 vcod runs the range test, the frustum test and the distance fade, not the
 sixth plane, nor the 1/256 every unfaded element loses.
@@ -1773,6 +1771,40 @@ sits on the frustum's edge: inside at 16:9 and cg_fov 65 (41 degrees
 off the view against a half fov of 40.4 and the radius's 3.9), outside
 at the live harness's 5:3. The setviewpos drops the player to the
 ground there, the eye at z 234, not 293. VERIFIED (ours).
+
+### 18.1 What smoke hides
+
+- **What counts.** `FX_GetElementState` (0x4991e0) runs for each live element of
+  each effect once a drawn frame, before the sprite's own cull, and hands one with
+  flag 0x1000 to 0x4a61e0: its place, its drawn `size[0]` (+0x78) and its drawn
+  alpha byte, times the distance fade, over 255 (0x49935f..0x4993a0). VERIFIED (the
+  instructions). The stock zones carry the flag on billboard sprites alone, in
+  three effects: `smoke/smoke_grenade_11sec_mp` (its 7 to 12 puffs of up to 150
+  units and its 40 of up to 300), `smoke/smoke_grenade`, whose puffs live 30 s and
+  more, and `breakables/exp_wall_cinderblock_96` (10 puffs of up to 101). VERIFIED (a walk
+  of every `mp` zone). The flares, fires, dust and the frag's smoke hide nothing.
+- **The list** holds 16 bytes an entry, the place, the size times 16 and the share
+  of light let through (1 less the alpha, times 65536) as words, at most 255. There
+  are two, at 0x124fc80 and 0x1250c90; the draw's end swaps them and empties the new
+  one (0x49910f..0x499127), so a frame reads the last one's. VERIFIED (the
+  instructions).
+- **The query** (0x4a2b20) rates a way from the eye to a point: 1 when it is shorter
+  than `fx_visMinTraceDist` (80, a cheat dvar), else the product of the shares of each
+  entry whose middle projects onto the way, neither before the eye nor past the end,
+  and lies nearer to it than its size. VERIFIED (the instructions). So a puff hides at
+  an alpha over 0.8, two at over 0.56 each.
+- **Two slips of 1.7** change nothing one sees with the stock effects. The writer
+  fills the entries from 1 on and the query reads from 0, so the last one drawn does
+  not count. And a puff whose alpha byte is 0 stores 65536 in a word, 0: for its last few
+  ms, some 40 at most, it hides all behind it. VERIFIED (the instructions). A name
+  lasts through that, its fade-out takes 250 ms or more. vcod has neither.
+- **Who asks**: the crosshair's scan and the names over heads (cod4-hud.md 17, 17.1),
+  which hide under 0.2, and 0x4038af, which refuses a target only at 1e-4 or less.
+  VERIFIED. That the last is the aim assist's is INFERRED. The signs over heads, the
+  sprites in the scene and the compass do not ask.
+- vcod: `FxSystem::visibility`, off `attr::BLOCKS_SIGHT`, which `cod4_fx::primitive`
+  sets. CoD2 has the flag as `blocksSight` and the same query, but on its server
+  alone (cod2-hud.md 19.6).
 
 ## 19. The light an effect takes
 

@@ -251,7 +251,7 @@ fn pulse_text(
     out: &mut Vec<HudQuad>,
 ) {
     let px = f.glyph_scale * f.unit_scale() * scale;
-    let (letters, colours): (Vec<char>, Vec<[f32; 4]>) = font::coloured(text, rgba).unzip();
+    let (letters, colours): (Vec<char>, Vec<[f32; 4]>) = font::coloured(f, text, rgba).unzip();
     let glyph = |c: char| &f.glyphs[font::glyph_index(c)];
     let mut pen = [x, y];
     let drawn = pulse(e, &letters, now, rgba[3]);

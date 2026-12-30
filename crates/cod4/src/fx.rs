@@ -60,6 +60,8 @@ pub mod flags {
     /// The first hit of a [`USE_COLLISION`] element ends it, and nothing else reads the bit
     /// (iw3mp.exe 0x4a403a, 0x4a43c9, cod4-effects.md 2.1).
     pub const DIE_ON_TOUCH: u32 = 0x200;
+    /// It hides a name behind it (cod4-effects.md 18.1), and its effect's seed is the time's.
+    pub const BLOCKS_SIGHT: u32 = 0x1000;
     /// The local and world velocity graphs carry motion.
     pub const HAS_VELOCITY_LOCAL: u32 = 0x100_0000;
     pub const HAS_VELOCITY_WORLD: u32 = 0x200_0000;
