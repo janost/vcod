@@ -1616,9 +1616,20 @@ fn cod1_model_skins_upload_as_their_shader_says() {
     let bomb = model::load(&fs, "mp_bomb1").unwrap();
     let bomb2 = model::load(&fs, "mp_bomb2").unwrap();
     let mg42 = model::load(&fs, "mg42_bipod").unwrap();
-    r.upload_dynamic_models(&fs, &[&bomb, &mg42]);
+    let tree = model::load(&fs, "tree_wintertree1").unwrap();
+    r.upload_dynamic_models(&fs, &[&bomb, &mg42, &tree]);
     r.upload_dynamic_model(&fs, &bomb2)
         .expect("the model uploads");
+    // the trunk tiles its skin, the leaves do not
+    for (skin, ent) in r.dynamic.models[2]
+        .vm
+        .skins
+        .iter()
+        .zip(&r.dynamic.models[2].skins)
+    {
+        let leaves = skin.starts_with("foliage");
+        assert_eq!(ent.image_rule.on_sheet, leaves, "{skin}");
+    }
     let garand = model::load(&fs, "viewmodel_m1garand").unwrap();
     r.set_viewmodel(&fs, &[std::sync::Arc::new(garand)]);
     let d = &r.dynamic;

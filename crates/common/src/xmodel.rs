@@ -244,6 +244,7 @@ struct RawVert {
 }
 
 struct RawSurface {
+    tiles: bool,
     verts: Vec<RawVert>,
     indices: Vec<u16>,
 }
@@ -259,7 +260,7 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
     let surface_count = r.count(surface_count, 9, "surfaces")?;
     let mut surfaces = Vec::with_capacity(surface_count);
     for si in 0..surface_count {
-        r.bytes(1)?;
+        let tiles = r.u8()? >= 2;
         let vertex_count = r.u16()? as usize;
         let triangle_count = r.u16()? as usize;
         r.bytes(2)?;
@@ -304,7 +305,11 @@ fn parse_surfs(data: &[u8]) -> Result<Vec<RawSurface>> {
                 v.weights.push((bone, local_pos, influence));
             }
         }
-        surfaces.push(RawSurface { verts, indices });
+        surfaces.push(RawSurface {
+            tiles,
+            verts,
+            indices,
+        });
     }
     Ok(surfaces)
 }
@@ -401,6 +406,7 @@ fn bake_surfs(raw: Vec<RawSurface>, bones: &[Bone]) -> Result<Vec<Surface>> {
             verts,
             indices: rs.indices,
             material: si,
+            tiles: rs.tiles,
         });
     }
     Ok(surfaces)
@@ -873,6 +879,7 @@ mod tests {
         assert_eq!(m.bones[1].hit_location, 2);
         // weights short of 1 are scaled up, the heaviest first
         let skinned = vec![RawSurface {
+            tiles: false,
             verts: vec![RawVert {
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0; 2],
@@ -886,6 +893,7 @@ mod tests {
         // The fifth and lightest weight is dropped by the bake and still checked.
         let weights = [(0, 0.5), (1, 0.2), (0, 0.1), (1, 0.1), (2, 0.05)];
         let stray = vec![RawSurface {
+            tiles: false,
             verts: vec![RawVert {
                 normal: [0.0, 0.0, 1.0],
                 uv: [0.0; 2],

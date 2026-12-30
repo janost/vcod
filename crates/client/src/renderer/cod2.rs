@@ -1598,6 +1598,7 @@ impl<'a> Cod2Builder<'a> {
             let mips = texture_settings::Mips {
                 chain,
                 custom: None,
+                on_sheet: false,
             };
             texture_settings::prepare(&mut img, picmip, None, Default::default(), mips);
         }
