@@ -1267,6 +1267,19 @@ fn cod2_renderer_builds_and_draws_without_validation_errors() {
     let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
     let bsp = vcod_cod2::world::from_bytes(&data).unwrap();
     r.load_world(&bsp, &fs).unwrap();
+    // a static world record draws by the identity, with its batch's material
+    let world = r.world.as_ref().unwrap();
+    let rows = r.tables.world_records.rows();
+    assert!(rows.len() >= world.stage_batches.len());
+    let mut lit = 0;
+    for (sb, row) in world.stage_batches.iter().zip(rows) {
+        assert_eq!(row.transform, 0);
+        if let Some(b) = sb.cod2.filter(|b| !b.water) {
+            assert_eq!((row.material, row.lighting), (b.material, b.lightmap));
+            lit += 1;
+        }
+    }
+    assert!(lit > 0);
     r.force_every_pass();
 
     let view = crate::cod2_scene::tests::replay();
