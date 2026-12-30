@@ -166,8 +166,25 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, contents: i32) {
     host.link_shaped(cx, id, shape);
 }
 
+/// `G_SetModel` off the item's row, `G_SpawnItem`'s (1.1d 0x4e6a0, CoD2 0x8107394) and
+/// `LaunchItem`'s (0x4dcbc, 0x810634d).
+fn set_model(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) {
+    let fixed = (host.defs.static_items()).find_map(|(i, _, m)| (i == index).then(|| m.into()));
+    let weapon = || {
+        Some(format!(
+            "xmodel/{}",
+            host.weapons.get(index)?.world_model.as_ref()?
+        ))
+    };
+    if let Some(model) = fixed.or_else(weapon) {
+        let (field, model) = (cx.intern_folded("model"), cx.intern_exact(&model));
+        let _ = host.write_field(cx, id, field, Value::String(model));
+    }
+}
+
 /// Makes `id` an item of row `index`: placed, owned by nobody, not taken.
-pub fn attach(host: &mut GameHost, id: EntId, index: usize) {
+pub fn attach(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) {
+    set_model(host, cx, id, index);
     if let Some(e) = host.ents.get_mut(id) {
         e.item = Some(ItemState {
             index: index as u8,
@@ -188,7 +205,7 @@ pub fn attach(host: &mut GameHost, id: EntId, index: usize) {
 /// `G_SpawnItem` outside the map load (items doc 9), linked in place. Unless `spawnflags & 1` it
 /// falls from this frame's `G_RunItem`; a weapon takes 90 degrees of roll.
 pub fn spawn_in_place(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, spawnflags: i32) {
-    attach(host, id, index);
+    attach(host, cx, id, index);
     let suspended = spawnflags & 1 != 0;
     let roll = if !suspended && crate::game::spawn::is_weapon_row(&host.defs, index) {
         90.0
@@ -719,6 +736,7 @@ pub(crate) fn launch(
         let atom = cx.intern_folded(field);
         host.set_field(cx, id, atom, value)?;
     }
+    set_model(host, cx, id, index);
     // `LaunchItem`'s `G_DObjUpdate` (1.1d 0x4dcc5) makes the drop's object.
     cx.reach(Value::Entity(id));
     let now = host.level_time_ms;
@@ -1409,15 +1427,22 @@ mod tests {
         assert_eq!(host.ents.iter_inuse().count(), before);
     }
 
-    /// `LaunchItem`'s `G_DObjUpdate` gives it one.
+    /// `LaunchItem`'s `G_SetModel` and `G_DObjUpdate` give it them.
     #[test]
-    fn a_launched_item_has_an_object() {
+    fn a_launched_item_has_a_model_and_an_object() {
         let (mut vm, mut host) = fixture();
         let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
         let id = vm
             .with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None))
             .unwrap();
         assert!(vm.heap().reached(id));
+        vm.with_cx(|cx| {
+            let field = cx.intern_folded("model");
+            let Value::String(model) = host.get_field(cx, id, field) else {
+                panic!("the drop has a model");
+            };
+            assert_eq!(cx.resolve(model), "xmodel/health_medium");
+        });
     }
 
     #[test]
@@ -1574,9 +1599,9 @@ mod tests {
             let cn = cx.intern_folded("classname");
             let v = Value::String(cx.intern_exact("mpweapon_fg42"));
             host.set_field(cx, id, cn, v).unwrap();
+            attach(&mut host, cx, id, fg);
             id
         });
-        attach(&mut host, id, fg);
         let p = &vcod_common::net::protocol::PROTOCOL_V1;
         let ents = vm.with_cx(|cx| crate::game::wire::packet_entities(&mut host, cx, p));
         let e = &ents[&id.0];

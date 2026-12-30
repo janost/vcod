@@ -380,16 +380,17 @@ enum Binary {
     TwoToOne,
 }
 
-/// One frame's move of a brush model mover, for the server to push players
-/// with (docs/research/cod11-movers.md, section 12).
+/// One frame's move of a mover, for the server to push players and items with
+/// (docs/research/cod11-movers.md, section 12).
 #[derive(Clone, Debug, PartialEq)]
 pub struct Step {
     pub ent: EntId,
     /// The entity number a player standing on the brushes reads as ground.
     pub number: u32,
     /// Its clip: a lump-27 submodel's brushes, or the world copy a brush
-    /// entity with no `*N` carries (movers doc 20).
-    pub pusher: Pusher,
+    /// entity with no `*N` carries (movers doc 20). `None` for a script model, whose surfaces hold
+    /// nothing in the push's traces.
+    pub pusher: Option<Pusher>,
     pub from: (Vec3, Vec3),
     pub to: (Vec3, Vec3),
     /// `move` and `amove`: the trajectories less `r.currentOrigin` and `r.currentAngles`, stored,
@@ -694,14 +695,9 @@ fn evaluate(
     } else {
         (before, before)
     };
-    // `Reached_ScriptMover` quantizes after the links, so no link snaps it. 1.7 keeps a model's
-    // fraction too (cod4-pmove.md 21); ours is on CoD1's grid.
-    let reach = match submodel(host, id) {
-        Some(_) => host.profile.reached_angles,
-        None => reached_angles,
-    };
+    // `Reached_ScriptMover` quantizes after the links, so no link snaps it.
     let reached_at = (!m.sine && done.iter().any(|d| d.event == ROTATEDONE))
-        .then(|| reach(link_snap(m.apos.current.base)));
+        .then(|| (host.profile.reached_angles)(link_snap(m.apos.current.base)));
     let fields = [
         (m.pos.started, "origin", origin),
         (m.apos.started || moving, "angles", angles),
@@ -717,7 +713,11 @@ fn evaluate(
     // `G_MoverPush` unlinks and relinks the pusher (0x55315), so a moving mover heads its node's
     // list every frame.
     if moving {
-        let boxes = step.as_ref().and_then(|s| push_boxes(host, s));
+        let boxes = step.as_ref().and_then(|s| {
+            let bare = s.pusher.is_none();
+            let model = bare.then(|| crate::game::cod4::model_box(host, cx, id));
+            push_boxes(host, s, model.flatten())
+        });
         host.area.unlink(id.0);
         if let (Some(s), Some((swept, moved))) = (step.as_mut(), boxes) {
             let mask = host.profile.push.list_mask;
@@ -1336,7 +1336,7 @@ pub fn stall(host: &mut GameHost, cx: &mut vcod_gsc::Cx, step: &Step) {
     m.clip = Some((o, a));
     let (pos, apos) = (m.pos.started, m.apos.started);
     // A world copy goes back with the link below.
-    if let (Some(world), Pusher::Model(model)) = (&host.world, step.pusher) {
+    if let (Some(world), Some(Pusher::Model(model))) = (&host.world, step.pusher) {
         world.collision.set_model_pose(model, o, a);
     }
     for (started, name, v) in [(pos, "origin", o), (apos || a != step.from.1, "angles", a)] {
@@ -1378,15 +1378,20 @@ pub fn stall_team(host: &mut GameHost, cx: &mut vcod_gsc::Cx, parts: &[EntId], s
 
 /// `G_MoverPush`'s two boxes (0x550f0), `(swept, moved)`: off the pusher's last link box, or a cube
 /// about its origin when it is or gets turned; `moved` is shifted by `move`, `swept` stretched
-/// along it.
-fn push_boxes(host: &GameHost, step: &Step) -> Option<((Vec3, Vec3), (Vec3, Vec3))> {
+/// along it. A script `model`'s bounds widen its own box.
+fn push_boxes(
+    host: &GameHost,
+    step: &Step,
+    model: Option<(Vec3, Vec3)>,
+) -> Option<((Vec3, Vec3), (Vec3, Vec3))> {
     let (mv, amove) = step.moved;
+    let (mlo, mhi) = model.unwrap_or_default();
     let here = if step.from.1 == Vec3::ZERO && amove == Vec3::ZERO {
         let link = host.area.last_link(step.number)?;
-        (Vec3::from(link.absmin), Vec3::from(link.absmax))
+        (Vec3::from(link.absmin) + mlo, Vec3::from(link.absmax) + mhi)
     } else {
         let shape = host.ents.get(step.ent)?.link?;
-        let (lo, hi) = (Vec3::from(shape.mins), Vec3::from(shape.maxs));
+        let (lo, hi) = (Vec3::from(shape.mins) + mlo, Vec3::from(shape.maxs) + mhi);
         let r = lo.abs().max(hi.abs()).length();
         (step.from.0 - Vec3::splat(r), step.from.0 + Vec3::splat(r))
     };
@@ -1413,9 +1418,9 @@ fn pose(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec3, Vec3) {
     (field("origin"), field("angles"))
 }
 
-/// A brush model mover's clip at the level time, handed on as a [`Step`] when it moved or is
-/// `moving`: `G_MoverPush` pushes by a move of zero too (movers doc 12). A frame ahead of what
-/// script reads (8, 11).
+/// A mover's clip at the level time, handed on as a [`Step`] when it moved or is `moving`:
+/// `G_MoverPush` pushes by a move of zero too (movers doc 12). A frame ahead of what script reads
+/// (8, 11).
 fn clip_step(
     host: &mut GameHost,
     cx: &mut vcod_gsc::Cx,
@@ -1425,9 +1430,12 @@ fn clip_step(
     moved: (Vec3, Vec3),
     moving: bool,
 ) -> Option<Step> {
+    let link = host.ents.get(id).and_then(|e| e.link);
+    let script_model = link.is_some_and(|l| l.kind == crate::game::entity::LinkKind::ScriptModel);
     let pusher = match submodel(host, id) {
-        Some(model) => Pusher::Model(model),
-        None if host.is_world_copy(id) => Pusher::Copy(id.0),
+        Some(model) => Some(Pusher::Model(model)),
+        None if host.is_world_copy(id) => Some(Pusher::Copy(id.0)),
+        None if host.profile.push.models && script_model => None,
         None => return None,
     };
     let world = host.world.clone()?;
@@ -1450,18 +1458,14 @@ fn clip_step(
     }
     // A world copy is placed by the link `run_one` makes after the listing.
     match pusher {
-        Pusher::Model(model) => {
+        Some(Pusher::Model(model)) => {
             world.collision.set_model_pose(model, to.0, angles);
             if !world.collision.model_linked(model) {
                 return None;
             }
         }
-        Pusher::Copy(_) => {
-            let solid = host.ents.get(id)?.link.is_some_and(|l| l.contents != 0);
-            if !solid {
-                return None;
-            }
-        }
+        Some(Pusher::Copy(_)) if link.is_none_or(|l| l.contents == 0) => return None,
+        Some(Pusher::Copy(_)) | None => {}
     }
     Some(Step {
         ent: id,

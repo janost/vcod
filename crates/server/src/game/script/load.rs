@@ -598,7 +598,10 @@ impl ScriptRuntime {
         // `G_SetupWeaponDef` (0x8120d74): `defaultweapon_mp` is weapon 1 and its world model the
         // first model (cod2-protocol.md 15.3).
         if profile.weapons == WeaponNumbering::Registered {
-            crate::game::builtins::cod2::register_weapon(&mut host, "defaultweapon_mp");
+            crate::game::builtins::cod2::register_weapon(
+                &mut host,
+                vcod_cod2::weapon::DEFAULT_WEAPON,
+            );
         }
         // `G_InitGame` then sets the `winner` slot (CoD2's 22) to 0.
         if profile.init_winner {

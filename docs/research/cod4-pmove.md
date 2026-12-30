@@ -1644,7 +1644,8 @@ addresses given):
 - A blocked mover's two `trTime`s move by `level.time - level.previousTime`
   (0x8099cd8..0x8099cf4).
 - A mover of `eType` 6 with a model takes the model's bounds into its box
-  (0x8099d7b..0x8099e20).
+  (0x8099d7b..0x8099e20), the union of its collision surfaces' (0x80cac52,
+  0x81c7676): 21.4.
 - No handler of a script mover (rows 5, 6 and 20 of 0x826cee0, by the byte at
   +0x16e) has a `blocked` (word 2). The 99999 `MOD_CRUSH` needs a `trType` 4
   (0x80999d9), and the binary names no `func_bobbing` or `func_pendulum`
@@ -1654,9 +1655,7 @@ addresses given):
 `(x - floor(x + 0.5)) * 360` of the turns, its yaw through 0x8190540, with no
 short grid (0x809acc3..0x809ad63): a pitch of 4 stays 4, where 1.1's reads
 3.999. VERIFIED (the instructions, the capture). Trap: a leftover of the short
-grid turns every later push of that mover. vcod does so for a brush model; a
-`script_model` such as an exploded car still ends on the short grid, up to
-0.0055 degrees off.
+grid turns every later push of that mover.
 
 `BG_EvaluateTrajectory` (0x80536ba) keeps `dt` on the x87 stack on a line and
 an arc (0x80536f5..0x8053738, 0x805375a..0x8053799) and stores it on a ramp
@@ -1722,3 +1721,32 @@ and copies the origin to the playerstate. Without a record it takes a
 INFERRED from the capture's `delete`. The stock `sd` and `sab` call `unlink` on
 a planter at the end of the hold and at a break-off (`_gameobjects.gsc` 1307,
 1388). VERIFIED (the script).
+
+### 21.4 A moved script model takes along what rests on it
+
+VERIFIED, a loopback run on mp_crash
+(`crates/cod4/tests/fixtures/net/play-1.7-modelrider-thrower.txt`, its probe
+`fixtures/gsc/model_rider`): a client in the hood of a sedan script model throws
+a C4 down onto it and the script moves the car. `cod4::capture_ab`'s
+`cod4_model_rider_ab` replays it, every word but one: the C4's pitch in one
+snapshot of the tilt, 17.1579, lies on the edge between two of the wire's shorts.
+
+| Case | Observed |
+|---|---|
+| The throw | the C4 stops on the hood's collision (`surfType` 28), `groundEntityNum` the car |
+| `moveZ`, `moveX` | it goes along to the bit |
+| `rotateYaw(90)` | carried round the car's origin, its own yaw 90 on |
+| `rotatePitch(10)` on the turned car | carried down with the hood, its pitch up by the car's; four times on the way its roll or height jumps: it has lost the hood, dropped and stuck again |
+| A hop, `moveZ(16)` and back | up and down with it |
+| `car.origin = ` 20 up | left behind: it falls through the car's old place to the floor |
+
+VERIFIED, two throwaway runs of the same scene: a fall of 30 in 0.1 s takes the
+C4 along too, and a car that slides, sinks and rises through a C4 on the floor
+moves it by nothing. So the push finds a rider by its ground alone: `r.mins` and
+`r.maxs` of a script model are 0, and the capsule trace meets no surfaces.
+INFERRED. Of what a push lists only a grenade can rest on a script model: its
+contents 0x2080 share no bit with an item's mask 0x811, a corpse's 0x10001 or a
+player's 0x2810011. VERIFIED (the masks).
+
+vcod: `mover::Step` without a `pusher`, `cod4::model_box`. CoD1's and CoD2's
+script models push nothing (`PushRules::models`); retail's are not measured.

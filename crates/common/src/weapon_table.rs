@@ -10,7 +10,7 @@ use crate::weapon::WeaponDef;
 
 /// The item classnames compiled into the game module, after the weapon rows (0x7b9d8), with
 /// their models.
-pub const STATIC_ITEMS: &[(&str, &str)] = &[
+const STATIC_ITEMS: &[(&str, &str)] = &[
     (
         "item_ammo_stielhandgranate_open",
         "xmodel/ammo_stielhandgranate1",
@@ -24,7 +24,21 @@ pub const STATIC_ITEMS: &[(&str, &str)] = &[
     ("item_health_large", "xmodel/health_large"),
 ];
 
-/// The compiled-in row at item `index` on protocol `p`: `STATIC_ITEMS`
+/// CoD2's (0x81850c0, rows 129 and 130).
+const STATIC_ITEMS_COD2: &[(&str, &str)] = &[
+    ("item_health_small", "xmodel/health_small"),
+    ("item_health_large", "xmodel/health_large"),
+];
+
+/// The compiled-in rows of protocol `p`'s game.
+pub fn static_items(p: &crate::net::protocol::Cod1Wire) -> &'static [(&'static str, &'static str)] {
+    match p.transport.game {
+        crate::game::Game::Cod2 => STATIC_ITEMS_COD2,
+        _ => STATIC_ITEMS,
+    }
+}
+
+/// The compiled-in row at item `index` on protocol `p`: [`static_items`]
 /// follow the protocol's `max_weapons` weapon rows, 65..69 on 1.1 and 1.5,
 /// 129..133 on United Offensive (coduo-diff.md 12). `(classname, model)`.
 pub fn static_item(
@@ -32,7 +46,7 @@ pub fn static_item(
     index: usize,
 ) -> Option<(&'static str, &'static str)> {
     let row = index.checked_sub(p.max_weapons + 1)?;
-    STATIC_ITEMS.get(row).copied()
+    static_items(p).get(row).copied()
 }
 
 /// Configstring 7's weapon file names. The wire's index is 1-based; an empty name takes none.
