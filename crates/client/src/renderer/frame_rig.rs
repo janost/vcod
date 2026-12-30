@@ -112,7 +112,7 @@ pub(super) fn draw_frames(
         dir: Vec3::Z,
         orientation: 0.0,
         rgba: [1.0; 4],
-        alpha_fade: true,
+        fade: crate::marks::Fade::Alpha,
         radius: 8.0,
         life_ms: Some(8000),
     };

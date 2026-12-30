@@ -742,7 +742,7 @@ fn cod1_floor_and_bullet_hole_take_the_light_that_reaches_them() {
         dir: Vec3::Z,
         orientation: 0.0,
         rgba: [1.0; 4],
-        alpha_fade: true,
+        fade: crate::marks::Fade::Alpha,
         radius: 8.0,
         life_ms: Some(8000),
     };
@@ -824,7 +824,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         dir: Vec3::Z,
         orientation: 0.0,
         rgba: [1.0; 4],
-        alpha_fade: true,
+        fade: crate::marks::Fade::Alpha,
         radius: 8.0,
         life_ms: Some(8000),
     };

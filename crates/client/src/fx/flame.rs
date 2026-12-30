@@ -12,12 +12,10 @@ use vcod_common::fguard;
 use vcod_common::net::msg::{EsField, PsField};
 
 use glam::{Vec2, Vec3};
-use vcod_common::collision::{
-    CONTENTS_SOLID, CollisionWorld, MASK_PLAYERSOLID, Trace, sound_material,
-};
+use vcod_common::collision::{CollisionWorld, MASK_PLAYERSOLID, Trace, sound_material};
 use vcod_common::movetrace::{Body, CONTENTS_BODY, MoveWorld, body_trace};
 
-use super::registry::weapon_at;
+use super::registry::{muzzle_fallback, weapon_at};
 use super::sim::{FxQuad, TagPose};
 use vcod_common::net::flags::{EF_FIRING, ET_PLAYER};
 use vcod_common::net::protocol::{Cod1Wire, ENTITYNUM_WORLD};
@@ -67,6 +65,8 @@ const NOZZLE_OFFSET: f32 = 4.0;
 pub struct Nozzle {
     pub owner: u32,
     pub pos: Vec3,
+    /// The owner's eye over his origin: what stands between it and `pos` blocks the nozzle.
+    pub eye: Vec3,
     pub dir: Vec3,
     pub own_view: bool,
     /// The view's own body: `cg.snap`'s `ps.velocity`, which tilts its
@@ -298,6 +298,14 @@ pub fn max_clients(serverinfo: &str) -> u32 {
 }
 
 impl ChunkWorld<'_> {
+    /// Where a blocked nozzle's chunks are laid (0x30024481..0x30024531; 19.3.2, "A blocked
+    /// nozzle"). It does not clip the local player.
+    fn blocked(&self, n: &Nozzle) -> Option<Vec3> {
+        let w = MoveWorld::new(self.world, self.bodies, n.owner);
+        let t = w.cg_trace(n.eye, n.pos, -CHUNK_BOX, CHUNK_BOX, MASK_PLAYERSOLID);
+        (t.fraction < 1.0 || t.startsolid).then_some(t.endpos)
+    }
+
     /// The trace and the entity it stopped on.
     fn trace(&self, start: Vec3, end: Vec3, pass: u32) -> (Trace, u32) {
         let w = MoveWorld::new(self.world, self.bodies, pass);
@@ -314,7 +322,7 @@ impl ChunkWorld<'_> {
             contents: CONTENTS_BODY,
         };
         let own = body_trace(start, end, -CHUNK_BOX, CHUNK_BOX, &body);
-        if own.startsolid || own.fraction < t.fraction {
+        if own.allsolid || own.fraction < t.fraction {
             (own, v.client)
         } else {
             hit
@@ -454,7 +462,7 @@ fn move_chunk(
         }
         (_, Some(w)) => {
             let (mut tr, entity) = w.trace(c.seen, end, c.pass());
-            if tr.allsolid {
+            if tr.startsolid {
                 tr.fraction = 0.0;
                 tr.endpos = c.seen;
             }
@@ -482,7 +490,7 @@ fn move_chunk(
     if tr.fraction < 1.0 && tr.normal != Vec3::ZERO {
         c.normal = tr.normal;
     }
-    if tr.allsolid {
+    if tr.startsolid {
         c.dir = Vec3::ZERO;
         c.speed = 0.0;
     } else if tr.surface_flags & SURF_NOIMPACT == 0 {
@@ -513,7 +521,7 @@ const RESIDUE_STEP_MS: f32 = 75.0;
 /// A chunk larger than this leaves a residue of this size (0x3007c308), which
 /// grows to twice it, at most [`MAX_SIZE`] (0x30027c0a..0x30027c3a).
 const RESIDUE_MAX_SIZE: f32 = 145.0;
-/// One owner leaves a residue at most this often, and none within
+/// One owner leaves no residue within this of its last, and none within
 /// [`RESIDUE_NEAR`] of its last inside [`RESIDUE_NEAR_MS`] (0x3007c0f8,
 /// 0x3007bdd0).
 const RESIDUE_EVERY_MS: f32 = 100.0;
@@ -693,6 +701,7 @@ impl FlameSystem {
                 o.run_ms = (o.run_ms + dt_ms).min(1000.0);
                 o.aim = aim;
                 o.pos = n.pos;
+                o.vel = vel;
                 o.fired_frame = self.frame;
             }
             sounds.push(FlameSound::Fire {
@@ -717,6 +726,8 @@ impl FlameSystem {
                 false => last_emit + spacing,
             };
             let aim = aim_of(n.dir);
+            let blocked = world.and_then(|w| w.blocked(n));
+            let nozzle = blocked.unwrap_or(n.pos);
             while t <= now {
                 // Nozzle, velocity share and forward lerp from last frame's; the chain
                 // angles lerp plainly, with no wrap (0x30024810, 0x300248e4).
@@ -725,16 +736,16 @@ impl FlameSystem {
                         let f = fguard::clamp64((now - t) / (now - born0), 0.0, 1.0) as f32;
                         let fwd = dir_of(aim0).lerp(dir_of(aim), 1.0 - f);
                         (
-                            pos0.lerp(n.pos, 1.0 - f),
+                            pos0.lerp(nozzle, 1.0 - f),
                             aim0.lerp(aim, 1.0 - f),
                             fwd.normalize_or(dir_of(aim)),
                             vel0.lerp(vel, 1.0 - f),
                         )
                     }
-                    _ => (n.pos, aim, dir_of(aim), vel),
+                    _ => (nozzle, aim, dir_of(aim), vel),
                 };
                 let at_t = Nozzle { pos, ..*n };
-                self.emit(&at_t, at, fwd, v, t, world);
+                self.emit(&at_t, at, fwd, v, t, blocked.is_some());
                 t += spacing;
             }
             if let Some(o) = self.owners.get_mut(&n.owner) {
@@ -742,8 +753,6 @@ impl FlameSystem {
                     o.last_emit = t - spacing;
                 }
                 o.last_fire = now;
-                o.pos = n.pos;
-                o.vel = vel;
             }
         }
         let streams = self.streams();
@@ -911,7 +920,7 @@ impl FlameSystem {
     /// climbing, its life by the face's slope (0x3002647d..0x30026558).
     fn leave_residue(&mut self, c: &Chunk, normal: Vec3, now: f64) -> Option<Chunk> {
         if let Some(&(t, at)) = self.last_residue.get(&c.owner)
-            && (((now - t) as f32) < RESIDUE_EVERY_MS
+            && (((now - t) as f32) <= RESIDUE_EVERY_MS
                 || (t <= now
                     && (now - t) as f32 <= RESIDUE_NEAR_MS
                     && at.distance(c.pos) <= RESIDUE_NEAR))
@@ -967,7 +976,7 @@ impl FlameSystem {
             {
                 let start = place(r, next + RESIDUE_FACE_MS);
                 let (tr, _) = w.trace(start, start - r.normal * RESIDUE_FACE_DEPTH, r.owner);
-                if !tr.allsolid && tr.fraction == 1.0 {
+                if !tr.startsolid && tr.fraction == 1.0 {
                     r.life = (now - r.born) as f32;
                 }
             }
@@ -1187,36 +1196,22 @@ impl FlameSystem {
     /// One stream chunk leaving `n` at `born` along `dir`, its chain angles
     /// `aim` and its owner's velocity share `vel` (0x30024050; 19.3.2, "A
     /// stream chunk").
-    fn emit(
-        &mut self,
-        n: &Nozzle,
-        aim: Vec2,
-        dir: Vec3,
-        vel: Vec3,
-        born: f64,
-        world: Option<&ChunkWorld>,
-    ) {
+    fn emit(&mut self, n: &Nozzle, aim: Vec2, dir: Vec3, vel: Vec3, born: f64, blocked: bool) {
         if self.chunks.len() >= MAX_CHUNKS {
             return;
         }
         let size_rand = self.size_rand(born);
         let k = if n.own_view { 0.9 } else { 0.6 };
         let roll = self.rand() * 360.0;
-        // A nozzle inside a wall (`CG_FireFlameChunks`' ±2 box trace) lays
-        // the chunk at the wall, still, for half a life.
-        let blocked = world.map(|w| {
-            let tr = w
-                .world
-                .point_trace(n.pos - dir * 16.0, n.pos, CONTENTS_SOLID, false);
-            tr.fraction < 1.0
-        });
         let (speed, life) = match blocked {
-            Some(true) => (0.0, LIFE_MS * 0.5),
-            _ => (START_SPEED, LIFE_MS),
+            true => (0.0, LIFE_MS * 0.5),
+            false => (START_SPEED, LIFE_MS),
         };
         let o = self.owners[&n.owner];
         let step_k = trail_share(n.own_view, o.run_ms, o.turn_rate);
-        let first = born + f64::from(self.rand()) * f64::from(life) * step_k;
+        // The faster its owner moves, the later (0x300250a7).
+        let late = f64::from((o.vel.length() * 0.0005).min(0.07));
+        let first = born + (f64::from(self.rand()) * step_k + late) * f64::from(life);
         self.chunks.push(Chunk {
             owner: n.owner,
             kind: Kind::Stream,
@@ -1225,7 +1220,7 @@ impl FlameSystem {
             base_at: born,
             seen: n.pos,
             seen_at: born,
-            dir: (dir * START_SPEED * 0.5 + vel).normalize_or(dir),
+            dir: (dir * speed * 0.5 + vel).normalize_or(dir),
             speed,
             size: (1.0 - k * size_rand / 140.0) * START_SIZE,
             size_max: 140.0 - size_rand,
@@ -1239,7 +1234,7 @@ impl FlameSystem {
             may_residue: true,
             a8: STREAM_A8,
             friction: 1.0,
-            chain: Some((o.chain, aim, n.pos)),
+            chain: Some((o.chain, aim, o.pos)),
             drawn: false,
             normal: Vec3::ZERO,
         });
@@ -1409,25 +1404,26 @@ pub fn burning<'a>(
 
 /// This frame's nozzles on a United Offensive connection: each of the
 /// [`burning`] bodies at its muzzle, the view's for the ridden body. A stream leaves along
-/// its owner's aim, not along the gun (0x3002422d): `view`'s forward and up, or its `angles`.
+/// its owner's aim, not the gun (0x3002422d). `eye` is the ridden body's, `places` the others' feet.
 pub fn nozzles(
     p: &Cod1Wire,
     snap: &Snapshot,
     ps_client: i32,
     weapons: &[Option<WeaponDef>],
     muzzles: &HashMap<u32, TagPose>,
-    angles: &HashMap<u32, Vec3>,
-    view: [Vec3; 2],
+    (places, angles): (&HashMap<u32, Vec3>, &HashMap<u32, Vec3>),
+    [eye, forward, up]: [Vec3; 3],
 ) -> Vec<Nozzle> {
     if !p.is_uo() {
         return Vec::new();
     }
     let mut out = Vec::new();
-    let mut add = |owner: u32, aim: Option<[Vec3; 2]>, own_view: bool| {
-        if let (Some(tag), Some([dir, up])) = (muzzles.get(&owner), aim) {
+    let mut add = |owner: u32, eye: Option<Vec3>, aim: Option<[Vec3; 2]>, own_view: bool| {
+        if let (Some(tag), Some(eye), Some([dir, up])) = (muzzles.get(&owner), eye, aim) {
             out.push(Nozzle {
                 owner,
                 pos: tag.origin + (dir + up) * NOZZLE_OFFSET,
+                eye,
                 dir,
                 own_view,
                 ps_velocity: match own_view {
@@ -1442,14 +1438,16 @@ pub fn nozzles(
         && snap.ps.get(p, PsField::EFlags) & EF_FIRING != 0
         && gas(weapons, snap.ps.get(p, PsField::Weapon))
     {
-        add(own, Some(view), true);
+        add(own, Some(eye), Some([forward, up]), true);
     }
     for num in burning(p, snap, weapons).filter(|&n| Some(n) != ridden) {
         let aim = angles.get(&num).map(|&a| {
             let [forward, _, up] = angle_vectors_msvc(a);
             [forward, up]
         });
-        add(num, aim, false);
+        let flags = (snap.entities.get(&num)).map_or(0, |e| e.get(p, EsField::EFlags));
+        let eye = places.get(&num).map(|&at| muzzle_fallback(at, flags));
+        add(num, eye, aim, false);
     }
     out
 }
@@ -1457,6 +1455,7 @@ pub fn nozzles(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use vcod_common::collision::CONTENTS_SOLID;
 
     /// A world with no bodies and no local player.
     fn bare(world: &CollisionWorld) -> ChunkWorld<'_> {
@@ -1472,6 +1471,7 @@ mod tests {
         Nozzle {
             owner,
             pos: Vec3::ZERO,
+            eye: Vec3::ZERO,
             dir: Vec3::X,
             own_view: true,
             ps_velocity: Vec3::ZERO,
@@ -1754,7 +1754,10 @@ mod tests {
         for c in fresh {
             let share = ((c.born - 100.0) / 20.0) as f32;
             let (_, aim, at) = c.chain.unwrap();
-            assert!((at.y - 20.0 * share).abs() < 1e-4, "{at} at {share}");
+            assert_eq!(at, far.pos, "the brake reads this frame's nozzle");
+            if 120.0 - c.born <= REBASE_MS {
+                assert!((c.base.y - 20.0 * share).abs() < 1e-4, "{}", c.base);
+            }
             assert!((aim.y - 90.0 * share).abs() < 1e-3, "{aim} at {share}");
             let fwd = Vec3::X.lerp(Vec3::Y, share).normalize();
             let want = (fwd * 900.0 + Vec3::Y * vel * share).normalize();
@@ -1922,6 +1925,27 @@ mod tests {
         assert!((trail_share(false, 0.0, 16.0) - 0.35 / 2.0).abs() < 1e-12);
         assert_eq!(trail_share(true, 0.0, 200.0), 0.06);
         assert_eq!(trail_share(false, 0.0, 200.0), 0.04);
+
+        // 0x300250a7: a running owner's come later, by half a thousandth of his velocity share.
+        let soonest = |speed: f32| {
+            let mut f = FlameSystem::default();
+            let run = Nozzle {
+                ps_velocity: Vec3::X * speed,
+                ..nozzle(1)
+            };
+            let mut soonest = f64::MAX;
+            for frame in 0..200 {
+                f.step(f64::from(frame) * 16.0, 16.0, &[run], Vec3::ZERO, None);
+                let last = f.chunks.iter().rfind(|c| c.kind == Kind::Stream);
+                if let Some((first, _)) = last.and_then(|c| c.trail) {
+                    soonest = soonest.min(first - last.unwrap().born);
+                }
+            }
+            soonest
+        };
+        assert!(soonest(0.0) < 10.0, "a standing one's from its birth on");
+        let late = soonest(190.0) as f32 / LIFE_MS;
+        assert!((0.0356..0.05).contains(&late), "{late}");
     }
 
     /// A stream chunk at the nozzle's speed with its next trail step at
@@ -2086,12 +2110,12 @@ mod tests {
                 &[(0, [100.0, -512.0, -64.0], [116.0, 512.0, 256.0])],
             )
         };
+        let at = Vec3::new(0.0, 0.0, 30.0);
         let nozzle = Nozzle {
-            owner: 7,
-            pos: Vec3::new(0.0, 0.0, 30.0),
-            dir: Vec3::X,
+            pos: at,
+            eye: at,
             own_view: false,
-            ps_velocity: Vec3::ZERO,
+            ..nozzle(7)
         };
         let world = wall(0);
         let mut f = FlameSystem::default();
@@ -2143,6 +2167,97 @@ mod tests {
             now += 16.0;
         }
         assert!(residues(&f).is_empty());
+
+        // 0x300263ac: 200 ticks after the last is too soon, off any face.
+        let hit = |y: f32| fire(7, Vec3::new(98.0, y, 30.0), 16.0, 0.0, LIFE_MS);
+        assert!(f.leave_residue(&hit(0.0), Vec3::NEG_X, 9000.0).is_some());
+        assert!(f.leave_residue(&hit(200.0), Vec3::NEG_X, 9100.0).is_none());
+        assert!(f.leave_residue(&hit(200.0), Vec3::NEG_X, 9101.0).is_some());
+    }
+
+    /// 0x30024481; coduo-diff.md 19.3.2, "A blocked nozzle". The gun reaches into the wall.
+    #[test]
+    fn a_nozzle_behind_a_face_burns_in_front_of_it_and_dies_with_the_trigger() {
+        let world = vcod_common::collision::synthetic_world(
+            &[("textures/test/wall", CONTENTS_SOLID, 0)],
+            &[(0, [100.0, -512.0, -64.0], [116.0, 512.0, 256.0])],
+        );
+        for own_view in [true, false] {
+            let n = |x: f32| Nozzle {
+                pos: Vec3::new(x + 50.0, 0.0, 30.0),
+                eye: Vec3::new(x, 0.0, 40.0),
+                own_view,
+                ..nozzle(7)
+            };
+            let fired = |n: Nozzle| {
+                let mut f = FlameSystem::default();
+                for frame in 0..64 {
+                    let now = f64::from(frame) * 16.0;
+                    f.step(now, 16.0, &[n], n.eye, Some(&bare(&world)));
+                }
+                f
+            };
+            let mut f = fired(n(70.0));
+            let stream = f.chunks.iter().filter(|c| c.kind == Kind::Stream);
+            // Each frame's from the last nozzle to the face.
+            let nearest = stream.clone().map(|c| c.pos.x).fold(f32::MAX, f32::min);
+            assert!((97.0..105.0).contains(&nearest), "{nearest}");
+            for c in stream {
+                assert_eq!((c.speed, c.life), (0.0, LIFE_MS * 0.5));
+            }
+            assert!(residues(&f).is_empty());
+            for frame in 64..104 {
+                let now = f64::from(frame) * 16.0;
+                f.step(now, 16.0, &[], n(70.0).eye, Some(&bare(&world)));
+            }
+            let stream = f.chunks.iter().filter(|c| c.kind == Kind::Stream);
+            assert_eq!(stream.count(), 0, "half a life after the release");
+            assert!(!residues(&fired(n(0.0))).is_empty(), "an open nozzle's fly");
+        }
+    }
+
+    mod uo {
+        use super::*;
+
+        /// Three of a retail client's 20197 (coduo-diff.md 19.3.4, "Its result"): a slanted
+        /// face met with the box, one it touches, and a start in a wall the sweep leaves.
+        #[test]
+        fn a_chunks_trace_reads_as_a_retail_clients() {
+            let Some(fs) = vcod_common::testing::uo_fs() else {
+                return;
+            };
+            let bsp =
+                vcod_common::bsp::parse(&fs.read("maps/mp/mp_carentan.bsp").unwrap()).unwrap();
+            let build = vcod_common::patch::TraceBuild::client(
+                vcod_common::net::protocol::install_protocol(&fs),
+            );
+            let world = CollisionWorld::with_statics(&bsp, &Default::default(), build);
+            let at = |b: [u32; 3]| Vec3::from(b.map(f32::from_bits));
+            for (start, end, fraction, startsolid) in [
+                (
+                    [0xc3b100b2, 0x449920a2, 0x42353288],
+                    [0xc45e047c, 0x44684026, 0x42353288],
+                    0x3f65ec0e,
+                    false,
+                ),
+                (
+                    [0xc43fa954, 0x4483a5af, 0x4240a67d],
+                    [0xc43fa954, 0x4483a5af, 0x424249f5],
+                    0,
+                    false,
+                ),
+                (
+                    [0xc3cc569d, 0x447b266a, 0x423cbac3],
+                    [0xc3cc569d, 0x447b266a, 0x41c41b99],
+                    0x3f57370e,
+                    true,
+                ),
+            ] {
+                let (t, _) = bare(&world).trace(at(start), at(end), 7);
+                let read = (t.fraction.to_bits(), t.startsolid);
+                assert_eq!(read, (fraction, startsolid), "from {}", at(start));
+            }
+        }
     }
 
     #[test]
@@ -2198,7 +2313,9 @@ mod tests {
             let gun = TagPose::along(Vec3::ZERO, -Vec3::X);
             let muzzles = HashMap::from([(own as u32, gun), (60, gun)]);
             let angles = HashMap::from([(60, Vec3::new(0.0, 90.0, 0.0))]);
-            let n = nozzles(p, s, own, &weapons, &muzzles, &angles, [Vec3::X, Vec3::Z]);
+            let places = HashMap::from([(60, Vec3::Y)]);
+            let view = [Vec3::ZERO, Vec3::X, Vec3::Z];
+            let n = nozzles(p, s, own, &weapons, &muzzles, (&places, &angles), view);
             for n in &n {
                 let (view, aim) = match n.owner == own as u32 {
                     true => (true, Vec3::X),
@@ -2231,11 +2348,10 @@ mod tests {
             max_clients: 20,
         };
         let n = Nozzle {
-            owner,
             pos: from,
-            dir: Vec3::X,
+            eye: from,
             own_view: false,
-            ps_velocity: Vec3::ZERO,
+            ..nozzle(owner)
         };
         let mut f = FlameSystem::default();
         let mut now = 1000.0;
@@ -2301,12 +2417,12 @@ mod tests {
                 local: None,
                 max_clients: 20,
             };
+            let at = Vec3::new(0.0, 0.0, 30.0);
             let n = Nozzle {
-                owner: 7,
-                pos: Vec3::new(0.0, 0.0, 30.0),
-                dir: Vec3::X,
+                pos: at,
+                eye: at,
                 own_view: false,
-                ps_velocity: Vec3::ZERO,
+                ..nozzle(7)
             };
             let mut f = FlameSystem::default();
             let mut now = 1000.0;
@@ -2451,6 +2567,14 @@ mod tests {
         );
         assert!(c.dir == Vec3::X && c.pos.x > 116.0, "{}", c.pos);
         assert_eq!(c.normal, Vec3::NEG_X);
+
+        // 0x300260ff: a trace that starts in the wall stops it, though it would come out.
+        let mut c = Chunk {
+            speed: START_SPEED,
+            ..fire(7, Vec3::new(110.0, 0.0, 0.0), 16.0, 0.0, LIFE_MS)
+        };
+        run(&mut c, &[(&solid, 16.0)]);
+        assert_eq!((c.dir, c.speed), (Vec3::ZERO, 0.0), "{}", c.pos);
     }
 
     /// 0x300269e1; the eye at the origin looks along +x.
