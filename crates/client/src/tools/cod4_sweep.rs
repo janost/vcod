@@ -17,9 +17,16 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use glam::Vec3;
+use vcod_server::cod2::NetNow;
+use vcod_server::cod4::{Cod4Config, Cod4Game, Cod4Server};
+use vcod_server::engine::bots::BotGame;
+use vcod_server::engine::conn::ConnGame;
+use vcod_server::engine::{Engine, GameModule};
 
-use crate::play::cod4_sweep::{Pilot, Rig, answer_menu, rig, warm_counts};
+use crate::console::shell::Effect;
+use crate::play::cod1_soak::SoakRng;
 use crate::play::input::Action;
+use crate::play::rig::{Rig, SOAKER, warm_counts};
 
 const STOCK_GAMETYPES: [&str; 6] = ["war", "dm", "sd", "sab", "dom", "koth"];
 pub(crate) const BOTS: usize = 6;
@@ -320,7 +327,7 @@ pub fn cod4_map_sweep() {
 }
 
 /// The soak (docs/dev/testing.md, "Soaks"): the sweep's server and client, the
-/// client playing through a copy of `App::cod2_frame`. Writes `soak.md` under
+/// client playing as [`Player`] decides. Writes `soak.md` under
 /// `VCOD_SWEEP_OUT` (default `tmp/cod4-soak`).
 pub fn cod4_soak() {
     let Some(game) = Cod4::new() else {
@@ -333,7 +340,7 @@ const SOAK_GAMETYPES: [&str; 5] = ["war", "dm", "sd", "koth", "sab"];
 
 /// The soak's knobs off the environment (`VCOD_SOAK_MINUTES`,
 /// `VCOD_SOAK_RENDER_HZ`, `VCOD_SWEEP_LEVEL_SECS`), then [`run`].
-pub(crate) fn soak(game: &dyn Game, gametypes: &[&str], out_dir: &str) {
+pub(crate) fn soak(game: &impl Game, gametypes: &[&str], out_dir: &str) {
     let minutes = std::env::var("VCOD_SOAK_MINUTES")
         .ok()
         .and_then(|v| v.parse().ok())
@@ -356,9 +363,10 @@ pub(crate) fn soak(game: &dyn Game, gametypes: &[&str], out_dir: &str) {
     run(game, opts, gametypes, out_dir);
 }
 
-/// A game the sweep and the soak run: its stock maps, its server loaded
-/// with the bots in, and its client's side.
+/// A game the sweep and the soak run: its stock maps, its server loaded with the bots in, and its
+/// client's side.
 pub(crate) trait Game: Sync {
+    type Module: BotGame;
     fn stock_maps(&self) -> Vec<String>;
     /// The server on `map` under `gametypes[0]`, every gametype in
     /// `sv_mapRotation` once (the first again last), its [`BOTS`] in and their
@@ -368,31 +376,42 @@ pub(crate) trait Game: Sync {
         map: &str,
         gametypes: &[String],
         opts: Opts,
-    ) -> anyhow::Result<(Box<dyn SoakServer>, Vec<usize>)>;
+    ) -> anyhow::Result<(Engine<Self::Module>, Vec<usize>)>;
     /// The client's side on `addr` until `shared.done`; `Err` when the
     /// join itself fails.
     fn play(&self, map: &str, addr: SocketAddr, shared: &Shared, opts: Opts) -> anyhow::Result<()>;
-}
-
-/// The server as the run drives it from its own thread.
-pub(crate) trait SoakServer {
-    fn handle_packet(&mut self, from: SocketAddr, pkt: &[u8], now: Instant);
-    fn take_outgoing(&mut self) -> Vec<(SocketAddr, Vec<u8>)>;
-    /// One server frame: the console's lines, then the frame.
-    fn tick(&mut self, now: Instant);
-    fn frame_ms(&self) -> u64;
     /// `sv_serverid`: its high nibble steps on a map load.
-    fn server_id(&self) -> i32;
-    fn gametype(&self) -> String;
-    /// The bots' nav graph once built.
-    fn graph(&mut self) -> Option<Arc<vcod_server::nav::NavGraph>>;
-    /// The level's state, `None` with no level up.
-    fn sample(&mut self, slots: &[usize]) -> Option<Sample>;
-    /// `map_rotate` queued on the console.
-    fn rotate(&mut self);
+    fn server_id(sv: &Engine<Self::Module>) -> i32;
     /// The socket a map change sends `loadingnewmap` through before its
     /// load, as vcod-server's binary wires it (`set_net_now`).
-    fn set_net_now(&mut self, net: vcod_server::cod2::NetNow);
+    fn set_net_now(sv: &mut Engine<Self::Module>, net: NetNow);
+    /// The level's state, `None` with no level up; each body with [`holds`]' word on its slot.
+    fn sample(
+        sv: &mut Engine<Self::Module>,
+        slots: &[usize],
+        holds: &HashMap<usize, bool>,
+    ) -> Option<Sample>;
+}
+
+/// Whether each bot holds still on purpose: engaged, in cover, retreating or on an objective.
+fn holds<G: BotGame>(sv: &Engine<G>) -> HashMap<usize, bool> {
+    let bots = sv.game.bots().into_iter().flat_map(|b| b.bots());
+    bots.map(|(slot, b)| {
+        let still = b.engaged() || b.holds_cover() || b.retreating() != 0 || b.on_objective();
+        (*slot, still)
+    })
+    .collect()
+}
+
+/// The bots' nav graph once built.
+fn graph<G: BotGame>(sv: &Engine<G>) -> Option<Arc<vcod_server::nav::NavGraph>> {
+    sv.game.bots()?.graph().cloned()
+}
+
+/// One server frame: the console's lines, then the frame.
+fn tick<G: BotGame>(sv: &mut Engine<G>, now: Instant) {
+    G::drain_console(sv);
+    sv.tick_frames(now, 1);
 }
 
 /// One look at the level, once a second.
@@ -403,12 +422,11 @@ pub(crate) struct Sample {
     pub(crate) ended: bool,
     /// The VM's abort list (`... and N more` past its cap).
     pub(crate) errors: Vec<String>,
-    /// Each bot slot: its origin while it plays, and whether it holds
-    /// still on purpose (engaged, in cover, retreating, on an objective).
+    /// Each bot slot: its origin while it plays, and whether it [`holds`].
     pub(crate) bodies: Vec<(usize, Option<Vec3>, bool)>,
 }
 
-fn run(game: &dyn Game, opts: Opts, default_gametypes: &[&str], out_dir: &str) {
+fn run(game: &impl Game, opts: Opts, default_gametypes: &[&str], out_dir: &str) {
     if log::set_logger(&COLLECT).is_ok() {
         log::set_max_level(match opts.soak {
             Some(_) => log::LevelFilter::Debug,
@@ -501,7 +519,12 @@ pub(crate) struct Shared {
 
 /// One map: the server and the client on their own threads, the log's
 /// lines filed by the gametype under way.
-fn run_map(game: &dyn Game, map: &str, gametypes: &[String], opts: Opts) -> BTreeMap<String, Pair> {
+fn run_map(
+    game: &impl Game,
+    map: &str,
+    gametypes: &[String],
+    opts: Opts,
+) -> BTreeMap<String, Pair> {
     let shared = Shared {
         pairs: Mutex::new(BTreeMap::new()),
         done: AtomicBool::new(false),
@@ -624,8 +647,8 @@ fn mark(map: &str, gametype: &str, at: Option<usize>) {
 
 /// The server's side: load `map` under the first gametype with the bots
 /// in, run every gametype in rotation until it comes back to the first.
-fn serve(
-    game: &dyn Game,
+fn serve<S: Game>(
+    game: &S,
     map: &str,
     gametypes: &[String],
     opts: Opts,
@@ -650,33 +673,35 @@ fn serve(
     // The first frames build the bots' graph on this thread and read no packet,
     // past the 30 s a client's challenge waits, so the client joins after it.
     let built_by = Instant::now() + Duration::from_secs(600);
-    while sv.graph().is_none() && Instant::now() < built_by {
-        sv.tick(Instant::now());
+    let frame = Duration::from_millis(S::Module::wall_frame_ms(&sv) as u64);
+    while graph(&sv).is_none() && Instant::now() < built_by {
+        tick(&mut sv, Instant::now());
         sv.take_outgoing();
-        std::thread::sleep(Duration::from_millis(sv.frame_ms()));
+        std::thread::sleep(frame);
     }
-    *shared.graph.lock().unwrap() = sv.graph();
+    *shared.graph.lock().unwrap() = graph(&sv);
     let sock = std::net::UdpSocket::bind("127.0.0.1:0").unwrap();
     sock.set_nonblocking(true).unwrap();
     addr_tx.send(sock.local_addr().unwrap()).unwrap();
     // `loadingnewmap` goes out ahead of the load, which holds this thread for
     // seconds (cod4-map-sweep.md 7).
     let out = sock.try_clone().unwrap();
-    sv.set_net_now(vcod_server::cod2::NetNow {
+    let net = NetNow {
         send: Box::new(move |to, pkt| {
             let _ = out.send_to(pkt, to);
         }),
         sleep: Box::new(std::thread::sleep),
-    });
+    };
+    S::set_net_now(&mut sv, net);
 
     let mut gametype = first.clone();
-    let mut level_id = sv.server_id();
+    let mut level_id = S::server_id(&sv);
     let mut level_start = Instant::now();
     let mut ended_at: Option<Instant> = None;
     let mut forced = false;
     let mut levels = 1;
     let mut hist: HashMap<usize, Vec<Vec3>> = HashMap::new();
-    let mut tick = 0u64;
+    let mut ticks = 0u64;
     shared
         .pairs
         .lock()
@@ -719,7 +744,7 @@ fn serve(
             std::thread::sleep(Duration::from_millis(1));
             continue;
         }
-        next += Duration::from_millis(sv.frame_ms());
+        next += frame;
         if next < now {
             next = now;
         }
@@ -733,7 +758,7 @@ fn serve(
             w.begin();
         }
         let t0 = Instant::now();
-        sv.tick(now);
+        tick(&mut sv, now);
         let tick_ms = t0.elapsed().as_secs_f32() * 1000.0;
         let phases = vcod_server::tick_profile::take();
         let waits = watch.as_ref().map(|w| w.end()).unwrap_or_default();
@@ -741,8 +766,8 @@ fn serve(
         for (to, p) in sv.take_outgoing() {
             let _ = sock.send_to(&p, to);
         }
-        tick += 1;
-        let id = sv.server_id();
+        ticks += 1;
+        let id = S::server_id(&sv);
         let counted = opts.soak.is_some() && graph_ready && id == level_id;
         if counted && tick_ms > tick_log_ms {
             eprintln!(
@@ -788,7 +813,7 @@ fn serve(
                 );
                 jemalloc_dump();
             }
-            gametype = sv.gametype();
+            gametype = S::Module::cvar(&sv, "g_gametype").to_string();
             mark(map, &gametype, Some(log_at));
             level_start = Instant::now();
             ended_at = None;
@@ -809,15 +834,16 @@ fn serve(
         } else if id != level_id {
             level_id = id;
         }
-        if levels > gametypes.len() || !tick.is_multiple_of(20) {
+        if levels > gametypes.len() || !ticks.is_multiple_of(20) {
             continue;
         }
         if opts.soak.is_some()
-            && let Some(g) = sv.graph()
+            && let Some(g) = graph(&sv)
         {
             *shared.graph.lock().unwrap() = Some(g);
         }
-        let Some(level) = sv.sample(&slots) else {
+        let still = holds(&sv);
+        let Some(level) = S::sample(&mut sv, &slots, &still) else {
             continue;
         };
         // The script errors so far this level.
@@ -878,7 +904,7 @@ fn serve(
         if stuck && !forced {
             forced = true;
             log::warn!("sweep: {map} {gametype} forced on ({})", level.state);
-            sv.rotate();
+            sv.push_console("map_rotate");
         }
         if shared.done.load(Ordering::Relaxed) {
             break;
@@ -910,6 +936,8 @@ impl Cod4 {
 }
 
 impl Game for Cod4 {
+    type Module = Cod4Game;
+
     fn stock_maps(&self) -> Vec<String> {
         stock_maps(&self.install)
     }
@@ -919,8 +947,7 @@ impl Game for Cod4 {
         map: &str,
         gametypes: &[String],
         opts: Opts,
-    ) -> anyhow::Result<(Box<dyn SoakServer>, Vec<usize>)> {
-        use vcod_server::cod4::{Cod4Config, Cod4Server};
+    ) -> anyhow::Result<(Cod4Server, Vec<usize>)> {
         let first = gametypes[0].clone();
         let mut sv = Cod4Server::new(
             Cod4Config {
@@ -950,15 +977,50 @@ impl Game for Cod4 {
         if let Some(b) = sv.bots_mut() {
             b.wait_for_graph();
         }
-        Ok((Box::new(sv), slots))
+        Ok((sv, slots))
     }
 
     fn play(&self, map: &str, addr: SocketAddr, shared: &Shared, opts: Opts) -> anyhow::Result<()> {
-        let root = self.install.root();
+        let rig = Rig::cod4(self.install.root(), map, addr, &SOAKER)?;
         match opts.soak {
-            Some(soak) => play_soak(root, map, addr, shared, soak),
-            None => play(root, map, addr, shared),
+            Some(soak) => play_soak(rig, map, shared, soak),
+            None => play(rig, shared),
         }
+    }
+
+    fn server_id(sv: &Cod4Server) -> i32 {
+        sv.server_id()
+    }
+
+    fn set_net_now(sv: &mut Cod4Server, net: NetNow) {
+        sv.set_net_now(net);
+    }
+
+    fn sample(
+        sv: &mut Cod4Server,
+        slots: &[usize],
+        holds: &HashMap<usize, bool>,
+    ) -> Option<Sample> {
+        let state = sv.level_mut()?.game_value("state");
+        let level = sv.level()?;
+        let bodies = slots
+            .iter()
+            .filter_map(|&slot| {
+                let ps = level.pm_state(slot)?;
+                let live = ps.pm_type == 0
+                    && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
+                    && !level.rt.client_vitals(slot).dead
+                    && state == "playing";
+                let at = live.then(|| Vec3::from(<[f32; 3]>::from(ps.origin)));
+                Some((slot, at, holds.get(&slot).copied().unwrap_or(false)))
+            })
+            .collect();
+        Some(Sample {
+            ended: state == "postgame",
+            errors: level.rt.aborts(),
+            state,
+            bodies,
+        })
     }
 }
 
@@ -974,171 +1036,28 @@ pub(crate) fn rotation(map: &str, gametypes: &[String]) -> String {
         .join(" ")
 }
 
-impl SoakServer for vcod_server::cod4::Cod4Server {
-    fn handle_packet(&mut self, from: SocketAddr, pkt: &[u8], now: Instant) {
-        vcod_server::cod4::Cod4Server::handle_packet(self, from, pkt, now);
-    }
-
-    fn take_outgoing(&mut self) -> Vec<(SocketAddr, Vec<u8>)> {
-        vcod_server::cod4::Cod4Server::take_outgoing(self)
-    }
-
-    fn tick(&mut self, now: Instant) {
-        use vcod_server::cod4::Cod4Game;
-        use vcod_server::engine::GameModule;
-        <Cod4Game as GameModule>::drain_console(self);
-        self.tick_frames(now, 1);
-    }
-
-    fn frame_ms(&self) -> u64 {
-        vcod_server::cod4::FRAME_MS as u64
-    }
-
-    fn server_id(&self) -> i32 {
-        vcod_server::cod4::Cod4Server::server_id(self)
-    }
-
-    fn gametype(&self) -> String {
-        self.cvar("g_gametype").to_string()
-    }
-
-    fn graph(&mut self) -> Option<Arc<vcod_server::nav::NavGraph>> {
-        self.bots_mut().and_then(|b| b.graph().cloned())
-    }
-
-    fn sample(&mut self, slots: &[usize]) -> Option<Sample> {
-        let state = self.level_mut()?.game_value("state");
-        let errors = self.level()?.rt.aborts();
-        let holds: HashMap<usize, bool> = self
-            .bots_mut()
-            .map(|b| {
-                b.bots()
-                    .iter()
-                    .map(|(s, b)| {
-                        let h = b.engaged()
-                            || b.holds_cover()
-                            || b.retreating() != 0
-                            || b.on_objective();
-                        (*s, h)
-                    })
-                    .collect()
-            })
-            .unwrap_or_default();
-        let level = self.level()?;
-        let bodies = slots
-            .iter()
-            .filter_map(|&slot| {
-                let ps = level.pm_state(slot)?;
-                let live = ps.pm_type == 0
-                    && ps.other_flags & vcod_cod4::pmove::POF_PLAYER != 0
-                    && !level.rt.client_vitals(slot).dead
-                    && state == "playing";
-                let at = live.then(|| Vec3::from(<[f32; 3]>::from(ps.origin)));
-                Some((slot, at, holds.get(&slot).copied().unwrap_or(false)))
-            })
-            .collect();
-        Some(Sample {
-            ended: state == "postgame",
-            state,
-            errors,
-            bodies,
-        })
-    }
-
-    fn rotate(&mut self) {
-        self.core.console.push_back("map_rotate".into());
-    }
-
-    fn set_net_now(&mut self, net: vcod_server::cod2::NetNow) {
-        vcod_server::cod4::Cod4Server::set_net_now(self, net);
-    }
-}
-
-/// The client's side: join, then play through the live pump until the
-/// server is done; `Err` when the join itself fails.
-fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> anyhow::Result<()> {
-    use crate::session::ClientFrame;
-    let Rig {
-        mut c,
-        mut fs,
-        mut renderer,
-        shell,
-        localized,
-        ui,
-        mut audio,
-        mut fx,
-    } = rig(root, map, addr)?;
-    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
-    let start = Instant::now();
-    let mut last = start;
-    // When the menu went up.
-    let mut menu_since: Option<Instant> = None;
+/// The sweep's client, never drawn: it fires in bursts and walks now and then, so the own weapon's
+/// events, sounds and effects run, until the server is done.
+fn play(mut rig: Rig, shared: &Shared) -> anyhow::Result<()> {
     while !shared.done.load(Ordering::Relaxed) {
-        let now = Instant::now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        let time = start.elapsed().as_secs_f64();
-        if let Some(new) = c.session.take_map_change() {
-            c.start_map_load(&root.into(), new);
-        }
-        if let Some(done) = c.take_map_load() {
-            let r = renderer.as_mut().map(|(r, _)| r);
-            done?.enter(&mut c, &mut fs, r, &mut fx)?;
-        } else if c.map_loading() {
-            std::thread::sleep(Duration::from_millis(16));
-            continue;
-        }
-        if let Some((r, _)) = &mut renderer {
-            let mut cx = ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx: &mut fx,
-                ui: &ui,
-                r,
-                console_open: false,
-                time,
-                dt,
-            };
-            c.pump(&mut cx, &mut cam);
-            let (f, rt, u) = crate::camera::basis(cam.yaw, cam.pitch);
-            audio.set_listener(cam.pos, f, rt, u, u32::MAX);
-            fx.step(dt, time, None);
-            let positions = c.entity_positions();
-            audio.pump_mixer(f64::from(dt));
-            audio.step(&positions, &HashMap::new(), None);
-        } else {
-            c.session.step(time * 1000.0)?;
-            c.session.take_fired();
-            c.session.take_lines();
-        }
-        c.session.take_commands();
-        let gametype = c.session.gametype().unwrap_or_default();
-        let spawned = c.session.spawn().is_some();
-        if spawned {
-            menu_since = None;
-            if let Some(p) = shared.pairs.lock().unwrap().get_mut(&gametype) {
+        rig.frame()?;
+        if rig.spawned() {
+            if let Some(p) = shared.pairs.lock().unwrap().get_mut(&rig.gametype()) {
                 p.client_spawned = true;
             }
-            // Fire in bursts and walk now and then: the own weapon's
-            // events, sounds and effects run.
-            let ms = (time * 1000.0) as u32;
-            c.session.input.key(Action::Attack, ms % 1200 < 300);
-            c.session.input.key(Action::Forward, ms % 5000 < 1500);
-        } else if c.session.menus.open().is_some() {
-            answer_menu(&mut c, &mut menu_since);
+            let ms = (rig.time * 1000.0) as u32;
+            rig.key(Action::Attack, ms % 1200 < 300);
+            rig.key(Action::Forward, ms % 5000 < 1500);
+        } else if rig.menu_open() {
+            rig.answer_menu();
         } else {
-            c.session.input.release_all();
+            rig.sess.release_keys();
         }
         std::thread::sleep(Duration::from_millis(16));
     }
-    c.session.disconnect();
-    if let Some((_, errors)) = &renderer {
-        for e in errors.lock().unwrap().iter() {
-            log::warn!("wgpu: {e}");
-        }
+    rig.sess.shutdown();
+    for e in rig.errors.lock().unwrap().iter() {
+        log::warn!("wgpu: {e}");
     }
     Ok(())
 }
@@ -1146,7 +1065,7 @@ fn play(root: &Path, map: &str, addr: std::net::SocketAddr, shared: &Shared) -> 
 /// The soak's player: the inputs a person sends, decided once a frame
 /// before the pump.
 pub(crate) struct Player {
-    rng: u64,
+    rng: SoakRng,
     pub(crate) gametype: String,
     /// Since the gamestate's gametype changed: a load's frames are
     /// stalls of their own.
@@ -1162,7 +1081,6 @@ pub(crate) struct Player {
     scores_until: f32,
     next_menu: f32,
     menu_until: Option<f32>,
-    menu_since: Option<Instant>,
 }
 
 /// pmove's standing eye height: the feet under the drawn eye.
@@ -1180,7 +1098,7 @@ impl Player {
 
     pub(crate) fn new(seed: u64) -> Player {
         Player {
-            rng: seed | 1,
+            rng: SoakRng::new(seed),
             gametype: String::new(),
             level_at: 0.0,
             alive: false,
@@ -1192,20 +1110,7 @@ impl Player {
             scores_until: 0.0,
             next_menu: 0.0,
             menu_until: None,
-            menu_since: None,
         }
-    }
-
-    fn rand(&mut self) -> u32 {
-        self.rng ^= self.rng << 13;
-        self.rng ^= self.rng >> 7;
-        self.rng ^= self.rng << 17;
-        (self.rng >> 32) as u32
-    }
-
-    /// `lo..hi` seconds.
-    fn secs(&mut self, lo: f32, hi: f32) -> f32 {
-        lo + (hi - lo) * (self.rand() % 1000) as f32 / 1000.0
     }
 
     /// A random node's path from the feet, or none off the graph.
@@ -1216,7 +1121,7 @@ impl Player {
         if graph.is_empty() {
             return Vec::new();
         }
-        let to = self.rand() % graph.len() as u32;
+        let to = self.rng.next() % graph.len() as u32;
         let mut path: Vec<Vec3> = graph
             .path_toward(from, to)
             .unwrap_or_default()
@@ -1230,27 +1135,26 @@ impl Player {
     /// This frame's keys, view turn, board and menu.
     pub(crate) fn act(
         &mut self,
-        c: &mut dyn Pilot,
-        cam: &mut crate::camera::FlyCamera,
-        time: f32,
+        rig: &mut Rig,
         graph: Option<&vcod_server::nav::NavGraph>,
         p: &mut SoakPair,
     ) {
-        let gametype = c.gametype();
+        let time = rig.time as f32;
+        let gametype = rig.gametype();
         if gametype != self.gametype {
             self.gametype = gametype;
             self.level_at = time;
             self.alive = false;
         }
-        let pm_type = c.pm_type();
-        let spawned = c.spawned();
+        let pm_type = rig.pm_type();
+        let spawned = rig.spawned();
         // The Esc menu, opened while playing, goes again after two
         // seconds (`onEsc`).
         if let Some(until) = self.menu_until {
             if time >= until {
                 self.menu_until = None;
-                if c.menu_open() {
-                    c.close_menu();
+                if rig.menu_open() {
+                    rig.escape();
                 }
             }
             return;
@@ -1259,10 +1163,10 @@ impl Player {
             self.alive = true;
             p.spawns += 1;
             self.path.clear();
-            self.moved = (cam.pos, time);
-            self.next_frag = time + self.secs(4.0, 12.0);
-            self.next_scores = time + self.secs(6.0, 20.0);
-            self.next_menu = time + self.secs(10.0, 40.0);
+            self.moved = (rig.cam.pos, time);
+            self.next_frag = time + self.rng.secs(4.0, 12.0);
+            self.next_scores = time + self.rng.secs(6.0, 20.0);
+            self.next_menu = time + self.rng.secs(10.0, 40.0);
         }
         if !spawned {
             if self.alive && matches!(pm_type, 6..=8) {
@@ -1270,24 +1174,22 @@ impl Player {
             }
             if self.alive {
                 self.alive = false;
-                c.release_all();
+                rig.sess.release_keys();
                 if self.scores_until > time {
-                    c.set_scores(false);
+                    rig.apply(Effect::Scores(false));
                     self.scores_until = 0.0;
                 }
             }
-            if c.menu_open() {
-                c.answer_menu(&mut self.menu_since);
+            if rig.menu_open() {
+                rig.answer_menu();
             } else {
-                self.menu_since = None;
                 // A dead or spectating player taps fire: a respawn
                 // button, a followed player cycled.
-                c.key(Action::Attack, (time * 1000.0) as u32 % 1000 < 100);
+                rig.key(Action::Attack, (time * 1000.0) as u32 % 1000 < 100);
             }
             return;
         }
-        self.menu_since = None;
-        let feet = cam.pos - Vec3::Z * EYE;
+        let feet = rig.cam.pos - Vec3::Z * EYE;
         // The path: the next waypoint once within reach, a new path when
         // it ran out or the feet held still four seconds.
         if feet.distance(self.moved.0) > 16.0 {
@@ -1315,36 +1217,36 @@ impl Player {
         match self.path.last() {
             Some(w) => {
                 let d = *w - feet;
-                cam.yaw = d.y.atan2(d.x);
-                cam.pitch = 0.0;
+                rig.cam.yaw = d.y.atan2(d.x);
+                rig.cam.pitch = 0.0;
             }
             // Off the graph: wander.
-            None => cam.yaw += 0.02,
+            None => rig.cam.yaw += 0.02,
         }
-        c.key(Action::Forward, true);
-        c.key(Action::Jump, still > 1.5 && ms % 700 < 50);
-        c.key(Action::Attack, ms % 1500 < 250);
+        rig.key(Action::Forward, true);
+        rig.key(Action::Jump, still > 1.5 && ms % 700 < 50);
+        rig.key(Action::Attack, ms % 1500 < 250);
         // A frag now and then: held 0.4 s and let go.
         if time >= self.next_frag {
-            self.next_frag = time + self.secs(10.0, 20.0);
+            self.next_frag = time + self.rng.secs(10.0, 20.0);
             self.frag_until = time + 0.4;
             p.frags += 1;
         }
-        c.key(Action::Frag, time < self.frag_until);
+        rig.key(Action::Frag, time < self.frag_until);
         // The board for a second and a half.
         if time >= self.next_scores {
-            self.next_scores = time + self.secs(15.0, 30.0);
+            self.next_scores = time + self.rng.secs(15.0, 30.0);
             self.scores_until = time + 1.5;
-            c.set_scores(true);
+            rig.apply(Effect::Scores(true));
             p.scores += 1;
         } else if self.scores_until > 0.0 && time >= self.scores_until {
             self.scores_until = 0.0;
-            c.set_scores(false);
+            rig.apply(Effect::Scores(false));
         }
-        if time >= self.next_menu && !c.menu_open() {
-            self.next_menu = time + self.secs(25.0, 45.0);
-            c.release_all();
-            if c.open_menu() {
+        if time >= self.next_menu && !rig.menu_open() {
+            self.next_menu = time + self.rng.secs(25.0, 45.0);
+            rig.sess.release_keys();
+            if rig.escape() {
                 p.menus += 1;
                 self.menu_until = Some(time + 2.0);
             }
@@ -1352,151 +1254,56 @@ impl Player {
     }
 }
 
-/// [`Player`] decides the frame's input, then the frame runs as
-/// `App::cod2_frame` does, rendered at most `render_hz` times a second. Each
-/// frame's CPU side, the render apart, is timed.
-fn play_soak(
-    root: &Path,
+/// [`Player`] decides the frame's input, then the rig's frame runs, drawn at most `render_hz` times
+/// a second. Each frame's CPU side, the render apart, is timed.
+pub(crate) fn play_soak(
+    mut rig: Rig,
     map: &str,
-    addr: std::net::SocketAddr,
     shared: &Shared,
     opts: SoakOpts,
 ) -> anyhow::Result<()> {
-    use crate::session::ClientFrame;
-    let Rig {
-        c,
-        mut fs,
-        renderer,
-        shell,
-        localized,
-        ui,
-        mut audio,
-        mut fx,
-    } = rig(root, map, addr)?;
-    let Some((mut r, errors)) = renderer else {
-        anyhow::bail!("the soak draws: no adapter (set VK_DRIVER_FILES for lavapipe)");
-    };
     // `VCOD_FRAME_PROFILE=<path>` profiles the frames by stage, one map a run.
     crate::frame_prof::init();
-    let mut sess = crate::session::Session::Cod4(Box::new(c));
-    let mut cam = crate::camera::FlyCamera::new(Vec3::ZERO, 0.0);
     let seed = map.bytes().fold(0x9e37_79b9_7f4a_7c15u64, |h, b| {
         (h ^ b as u64).wrapping_mul(0x100_0000_01b3)
     });
     let mut me = Player::new(seed);
-    let start = Instant::now();
-    let mut last = start;
     let every = Duration::from_secs_f32(1.0 / opts.render_hz.max(0.1));
-    let mut next_render = start;
-    let mut fx_ms = 0.0;
-    let mut audio_was = audio.stats();
+    let mut next_render = Instant::now();
+    let mut audio_was = rig.audio.stats();
     while !shared.done.load(Ordering::Relaxed) {
         let now = Instant::now();
-        let dt = now.duration_since(last).as_secs_f32();
-        last = now;
-        let time = start.elapsed().as_secs_f64();
         let graph = shared.graph.lock().unwrap().clone();
-        let c = sess.cod4_mut().unwrap();
-        if let Some(new) = c.session.take_map_change() {
-            c.start_map_load(&root.into(), new);
-        }
-        if let Some(done) = c.take_map_load() {
-            done?.enter(c, &mut fs, Some(&mut r), &mut fx)?;
-            c.prewarm(&mut ClientFrame {
-                fs: &fs,
-                home: &vcod_common::testing::home_of(&fs),
-                shell: &shell,
-                localized: &localized,
-                audio: &mut audio,
-                fx: &mut fx,
-                ui: &ui,
-                r: &mut r,
-                console_open: false,
-                time,
-                dt,
-            });
-        }
         let mut frame = SoakPair::default();
-        me.act(c, &mut cam, time as f32, graph.as_deref(), &mut frame);
-        let warm = warm_counts(&r);
-        let t0 = Instant::now();
-        let mut hud_quads = Vec::new();
-        let mut vm = None;
-        let mut cx = ClientFrame {
-            fs: &fs,
-            home: &vcod_common::testing::home_of(&fs),
-            shell: &shell,
-            localized: &localized,
-            audio: &mut audio,
-            fx: &mut fx,
-            ui: &ui,
-            r: &mut r,
-            console_open: false,
-            time,
-            dt,
-        };
-        let pumped = sess.pump(&mut cx, &mut cam);
-        let t1 = Instant::now();
-        if pumped {
-            (vm, hud_quads) = sess.scene(&mut cx, &mut cam);
-        }
-        let t2 = Instant::now();
-        let aspect = r.aspect();
-        let widescreen = shell.cvar_bool("vc_widescreen");
-        let fly_fov = crate::camera::view_fov_x(crate::camera::DEFAULT_FOV_DEG, aspect, widescreen);
-        let view = sess.draw_view(&fs, &mut r, &cam, None, vm, (fly_fov, aspect, widescreen));
-        let t2a = Instant::now();
-        let (drawn, vm) = crate::ViewTail {
-            fs: &fs,
-            shell: &shell,
-            audio: &mut audio,
-            fx: &mut fx,
-            session: &mut sess,
-            r: &mut r,
-            time,
-            dt,
-            aspect,
-            cull: crate::renderer::CullMode::On,
-        }
-        .run(&cam, view, fly_fov, &mut hud_quads, &mut fx_ms);
-        let t2b = Instant::now();
-        r.set_hud_quads(&fs, hud_quads, 0.0);
-        let t3 = Instant::now();
+        me.act(&mut rig, graph.as_deref(), &mut frame);
+        let warm = warm_counts(&rig.r);
+        let (drawn, vm) = rig.frame()?;
         let mut render_ms = 0.0;
         if now >= next_render {
-            r.render(drawn, vm);
-            render_ms = t3.elapsed().as_secs_f32() * 1000.0;
+            let t0 = Instant::now();
+            rig.r.render(drawn, vm);
+            render_ms = t0.elapsed().as_secs_f32() * 1000.0;
             next_render = now + every;
             frame.renders = 1;
         }
         crate::frame_prof::end_frame();
-        let c = sess.cod4_mut().unwrap();
-        c.session.take_commands();
-        // What the frame cost and raised.
-        let ms = |a: Instant, b: Instant| b.duration_since(a).as_secs_f32() * 1000.0;
-        let parts = [
-            ("pump", ms(t0, t1)),
-            ("hud", ms(t1, t2)),
-            ("view weapon", ms(t2, t2a)),
-            ("fx and sound", ms(t2a, t2b)),
-            ("hud upload", ms(t2b, t3)),
-        ];
-        let gametype = c.session.gametype().unwrap_or_default();
+        let gametype = rig.gametype();
+        let time = rig.time as f32;
         let tally = Tally {
-            parts: &parts,
+            parts: &rig.parts,
             render_ms,
-            time: time as f32,
-            level_at: me.level_at(&gametype, time as f32),
-            errors: &errors,
-            audio: &audio,
-            warm: [warm, warm_counts(&r)],
+            time,
+            level_at: me.level_at(&gametype, time),
+            errors: &rig.errors,
+            audio: &rig.audio,
+            warm: [warm, warm_counts(&rig.r)],
         };
         tally.add(&mut frame, &mut audio_was, shared, &gametype);
         let spent = now.elapsed();
         std::thread::sleep(Duration::from_millis(16).saturating_sub(spent));
     }
     crate::frame_prof::flush();
-    sess.cod4_mut().unwrap().session.disconnect();
+    rig.sess.shutdown();
     Ok(())
 }
 

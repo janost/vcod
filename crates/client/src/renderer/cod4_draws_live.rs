@@ -2,8 +2,9 @@
 //! mp_crossfire's heavy views. Prints per view the [`PassCensus`] and the
 //! encode-to-readback time.
 
-use super::cod4_worldfx_live::session_sized;
+use super::cod4_worldfx_live::{plain, session};
 use super::*;
+use crate::play::rig::{WAR, War};
 use glam::Vec3;
 
 /// mp_crossfire's views: `cod4_perf.sh`'s held one (cod4-client-perf.md 1), the
@@ -37,7 +38,12 @@ fn cod4_live_crossfire_draw_census() {
     let mut at = 0;
     let views = views();
     let want = views.len();
-    let ran = session_sized("mp_crossfire", &[], (1, (1920, 1080)), move |l| {
+    let war = War {
+        map: "mp_crossfire",
+        rig: plain((1920, 1080)),
+        ..WAR
+    };
+    let ran = session(war, move |l| {
         if l.t < 2.0 {
             return false;
         }
@@ -48,7 +54,7 @@ fn cod4_live_crossfire_draw_census() {
         l.eye = eye;
         l.yaw = yaw.to_radians();
         l.pitch = pitch.to_radians();
-        l.r.depth_prepass = true;
+        l.rig.r.depth_prepass = true;
         let name = format!("crossfire_census_{at}");
         // the caches settle on the first frame
         let quads = l.quads();
@@ -58,13 +64,13 @@ fn cod4_live_crossfire_draw_census() {
         let again = l.shot_with(Cod4Options::default(), quads, &name);
         let ms = t.elapsed().as_secs_f32() * 1000.0;
         assert!(again == first, "view {at}: the frame holds still");
-        let tris = l.r.vis_counts().tris.0;
+        let tris = l.rig.r.vis_counts().tris.0;
         // gamma 1 and no overbright: no gamma pass (cod4-client-perf.md 30)
-        assert!(l.r.gamma_skipped, "view {at}");
-        out.lock().unwrap().push((at, tris, l.r.census(), ms));
+        assert!(l.rig.r.gamma_skipped, "view {at}");
+        out.lock().unwrap().push((at, tris, l.rig.r.census(), ms));
         false
     });
-    if ran.is_none() {
+    if !ran {
         return;
     }
     let rows = rows.lock().unwrap();

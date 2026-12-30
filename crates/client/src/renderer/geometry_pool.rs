@@ -175,7 +175,7 @@ impl GeometryPool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::test_device;
+    use crate::renderer::headless::{Gpu, read_buffer, test_device};
 
     fn vert(n: u32) -> VmVert {
         let f = n as f32;
@@ -191,50 +191,13 @@ mod tests {
         }
     }
 
-    fn read(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        from: &wgpu::Buffer,
-        at: u64,
-        n: u64,
-    ) -> Vec<u8> {
-        let size = n.next_multiple_of(4);
-        let out = device.create_buffer(&wgpu::BufferDescriptor {
-            label: Some("readback"),
-            size,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_buffer_to_buffer(from, at, &out, 0, size);
-        queue.submit([enc.finish()]);
-        out.map_async(wgpu::MapMode::Read, .., |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let mapped = out.get_mapped_range(..).unwrap();
-        mapped[..n as usize].to_vec()
+    fn read_verts(gpu: Gpu, p: &GeometryPool, r: PoolRange, n: usize) -> Vec<u8> {
+        let verts: Vec<VmVert> = read_buffer(gpu, p.vertex(), r.base_vertex as u64, n);
+        bytemuck::cast_slice(&verts).to_vec()
     }
 
-    fn read_verts(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        p: &GeometryPool,
-        r: PoolRange,
-        n: usize,
-    ) -> Vec<u8> {
-        let at = r.base_vertex as u64 * VERT_SIZE;
-        read(device, queue, p.vertex(), at, n as u64 * VERT_SIZE)
-    }
-
-    fn read_indices(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        p: &GeometryPool,
-        r: PoolRange,
-        n: usize,
-    ) -> Vec<u16> {
-        let at = u64::from(r.first_index) * INDEX_SIZE;
-        let bytes = read(device, queue, p.index(), at, n as u64 * INDEX_SIZE);
-        bytemuck::pod_collect_to_vec(&bytes)
+    fn read_indices(gpu: Gpu, p: &GeometryPool, r: PoolRange, n: usize) -> Vec<u16> {
+        read_buffer(gpu, p.index(), u64::from(r.first_index), n)
     }
 
     #[test]
@@ -258,10 +221,10 @@ mod tests {
         );
         assert_eq!(b.base_vertex, 6);
         let bytes = |v: &[VmVert]| bytemuck::cast_slice::<_, u8>(v).to_vec();
-        assert_eq!(read_verts(&device, &queue, &p, a, 6), bytes(&va));
-        assert_eq!(read_verts(&device, &queue, &p, b, 6), bytes(&vb));
-        assert_eq!(read_indices(&device, &queue, &p, a, 6), ia);
-        assert_eq!(read_indices(&device, &queue, &p, b, 6), ib);
+        assert_eq!(read_verts((&device, &queue), &p, a, 6), bytes(&va));
+        assert_eq!(read_verts((&device, &queue), &p, b, 6), bytes(&vb));
+        assert_eq!(read_indices((&device, &queue), &p, a, 6), ia);
+        assert_eq!(read_indices((&device, &queue), &p, b, 6), ib);
         assert!(pollster::block_on(scope.pop()).is_none());
     }
 
@@ -276,9 +239,9 @@ mod tests {
         let few: Vec<_> = (0..10).map(vert).collect();
         let r = p.alloc(&device, &queue, &few, &[0, 1, 2]);
         assert_eq!(r.base_vertex, 70000);
-        assert_eq!(read_indices(&device, &queue, &p, r, 3), [0, 1, 2]);
+        assert_eq!(read_indices((&device, &queue), &p, r, 3), [0, 1, 2]);
         let bytes = bytemuck::cast_slice::<_, u8>(&few).to_vec();
-        assert_eq!(read_verts(&device, &queue, &p, r, 10), bytes);
+        assert_eq!(read_verts((&device, &queue), &p, r, 10), bytes);
     }
 
     #[test]

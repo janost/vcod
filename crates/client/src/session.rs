@@ -12,7 +12,7 @@ use vcod_common::localize::Localized;
 use vcod_common::pk3::Pk3Fs;
 
 use crate::audio::AudioSystem;
-use crate::camera::FlyCamera;
+use crate::camera::{self, FlyCamera, InputState};
 use crate::cod2_client::Cod2Client;
 use crate::cod2_world_hud::WorldView;
 use crate::cod4_client::Cod4Client;
@@ -23,7 +23,7 @@ use crate::fx::sim::FxSystem;
 use crate::play::cod2_events::Event2;
 use crate::play::input::{AngleSpeeds, MouseMove};
 use crate::renderer::{self, Renderer};
-use crate::{cod2_viewmodel, console, hud, play};
+use crate::{ViewTail, cod2_viewmodel, console, frame_prof, hud, play};
 
 /// What a CoD2 or CoD4 client's frame step borrows from `App`, built at
 /// the call site so the client and the rest of `App` borrow apart.
@@ -51,6 +51,85 @@ pub(crate) struct DrawView {
     pub(crate) roll: f32,
     pub(crate) fov: f32,
     pub(crate) vm: Option<renderer::VmDraw>,
+}
+
+/// What [`run_frame`] hands the renderer and `App`.
+pub(crate) struct SessionFrame {
+    pub(crate) frame: renderer::Frame,
+    pub(crate) vm: Option<renderer::VmDraw>,
+    pub(crate) look_zoom: (f32, bool),
+    /// The effects' time.
+    pub(crate) fx_ms: f32,
+}
+
+/// One frame of a CoD2 or CoD4 session, from the wire to what the renderer draws; without a
+/// session `fly`'s keys move the camera. `hud_quads` takes the 2D layer and `lap` hears each
+/// part's name as it ends.
+pub(crate) fn run_frame(
+    session: &mut Session,
+    cx: &mut ClientFrame,
+    cam: &mut FlyCamera,
+    fly: &InputState,
+    cull: renderer::CullMode,
+    hud_quads: &mut Vec<hud::HudQuad>,
+    lap: &mut dyn FnMut(&'static str),
+) -> SessionFrame {
+    session.finish_pump();
+    session.set_fly_keys(fly);
+    let mut vm = None;
+    let mut cod2_fx = None;
+    let mut look_zoom = (1.0, false);
+    let pumped = session.pump(cx, cam);
+    lap("pump");
+    if pumped {
+        let hud_span = frame_prof::span(frame_prof::Stage::Hud);
+        (vm, *hud_quads) = session.scene(cx, cam);
+        drop(hud_span);
+        lap("hud");
+        let events = session.events(cx);
+        session.audio(cx, &events, cam.pos);
+        session.effects(cx, &events, cam.pos);
+        cod2_fx = session.view(cx, &events, cam);
+        look_zoom = session.look_zoom(cod2_fx.as_ref());
+        lap("events");
+    } else {
+        session.idle();
+        cam.update(fly, cx.dt);
+    }
+    let aspect = cx.r.aspect();
+    let widescreen = cx.shell.cvar_bool("vc_widescreen");
+    let fly_fov = camera::view_fov_x(camera::DEFAULT_FOV_DEG, aspect, widescreen);
+    let view = session.draw_view(
+        cx.fs,
+        cx.r,
+        cam,
+        cod2_fx.as_ref(),
+        vm,
+        (fly_fov, aspect, widescreen),
+    );
+    lap("view weapon");
+    frame_prof::count(frame_prof::Count::Particles, cx.fx.counts().0);
+    let mut fx_ms = 0.0;
+    let (frame, vm) = ViewTail {
+        fs: cx.fs,
+        shell: cx.shell,
+        audio: cx.audio,
+        fx: cx.fx,
+        session,
+        r: cx.r,
+        time: cx.time,
+        dt: cx.dt,
+        aspect,
+        cull,
+    }
+    .run(cam, view, fly_fov, hud_quads, &mut fx_ms);
+    lap("fx and sound");
+    SessionFrame {
+        frame,
+        vm,
+        look_zoom,
+        fx_ms,
+    }
 }
 
 pub(crate) enum Session {
@@ -114,7 +193,7 @@ impl Session {
         }
     }
 
-    // The frame, in its order (`App::redraw`).
+    // The frame, in its order; [`run_frame`] alone takes the private steps.
 
     /// True when a session read the script menus (the caller syncs the menu
     /// mouse).
@@ -172,7 +251,7 @@ impl Session {
     }
 
     /// The session read off the wire; false with none (the camera flies).
-    pub(crate) fn pump(&mut self, cx: &mut ClientFrame, cam: &mut FlyCamera) -> bool {
+    fn pump(&mut self, cx: &mut ClientFrame, cam: &mut FlyCamera) -> bool {
         match self {
             Session::Cod4(c) => c.pump(cx, cam),
             Session::Cod2(c) => c.pump(cx, cam),
@@ -180,7 +259,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn scene(
+    fn scene(
         &mut self,
         cx: &mut ClientFrame,
         cam: &mut FlyCamera,
@@ -198,14 +277,14 @@ impl Session {
         }
     }
 
-    pub(crate) fn events(&mut self, cx: &mut ClientFrame) -> Vec<Event2> {
+    fn events(&mut self, cx: &mut ClientFrame) -> Vec<Event2> {
         match self {
             Session::Cod2(c) => c.events(cx),
             Session::Cod1 | Session::Cod4(_) | Session::Cod4Menu(_) => Vec::new(),
         }
     }
 
-    pub(crate) fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
+    fn audio(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
         match self {
             Session::Cod2(c) => {
                 c.audio(cx, events, cam_pos);
@@ -214,7 +293,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn effects(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
+    fn effects(&mut self, cx: &mut ClientFrame, events: &[Event2], cam_pos: Vec3) {
         match self {
             Session::Cod2(c) => {
                 c.effects(cx, events, cam_pos);
@@ -223,7 +302,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn view(
+    fn view(
         &mut self,
         cx: &mut ClientFrame,
         events: &[Event2],
@@ -235,7 +314,7 @@ impl Session {
         }
     }
 
-    pub(crate) fn idle(&mut self) {
+    fn idle(&mut self) {
         match self {
             Session::Cod2(c) => {
                 c.idle();
@@ -246,7 +325,7 @@ impl Session {
 
     /// The draw's angles, fov and view weapon; the camera's own without a
     /// session.
-    pub(crate) fn draw_view(
+    fn draw_view(
         &self,
         fs: &Pk3Fs,
         r: &mut Renderer,
@@ -362,7 +441,7 @@ impl Session {
 
     /// The fly keys held this frame, which a watched CoD4 session flies
     /// its camera (a capture) or its spectator (live) by.
-    pub(crate) fn set_fly_keys(&mut self, input: &crate::camera::InputState) {
+    fn set_fly_keys(&mut self, input: &InputState) {
         match self {
             Session::Cod4(c) => c.set_keys(crate::cod4_client::FlyKeys::of(input)),
             Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => {}
@@ -518,11 +597,11 @@ impl Session {
     }
 
     /// The mouse's scale for the frame drawn and whether the player is on a gun with its own.
-    pub(crate) fn look_zoom(&self, cod2: Option<&play::cod2_view::ViewOut>) -> (f32, bool) {
+    fn look_zoom(&self, cod2: Option<&play::cod2_view::ViewOut>) -> (f32, bool) {
         match (self, cod2) {
             (Session::Cod4(c), _) => (c.look_zoom(), false),
             (Session::Cod2(c), Some(out)) => (
-                out.fov / crate::camera::DEFAULT_FOV_DEG * out.shock.mouse.sensitivity,
+                out.fov / camera::DEFAULT_FOV_DEG * out.shock.mouse.sensitivity,
                 c.mounted(),
             ),
             _ => (1.0, false),

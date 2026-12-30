@@ -527,7 +527,7 @@ impl ImageBuckets {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::renderer::headless::test_device;
+    use crate::renderer::headless::{Gpu, read_texture, test_device};
 
     const F: wgpu::TextureFormat = wgpu::TextureFormat::Rgba8Unorm;
 
@@ -761,63 +761,10 @@ mod tests {
 
     /// Asserts that the first `n` layers of `w` x `w` `texture` hold
     /// [`texels`]`(0..n, w)`.
-    fn assert_layers(
-        (device, queue): (&wgpu::Device, &wgpu::Queue),
-        texture: &wgpu::Texture,
-        w: u32,
-        n: u32,
-    ) {
-        let row = (w * 4).next_multiple_of(256);
-        let layer_bytes = u64::from(row * w);
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: layer_bytes * u64::from(n),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        for layer in 0..n {
-            enc.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: 0,
-                    origin: wgpu::Origin3d {
-                        x: 0,
-                        y: 0,
-                        z: layer,
-                    },
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buf,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: u64::from(layer) * layer_bytes,
-                        bytes_per_row: Some(row),
-                        rows_per_image: Some(w),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: w,
-                    height: w,
-                    depth_or_array_layers: 1,
-                },
-            );
-        }
-        queue.submit([enc.finish()]);
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        let (row, w) = (row as usize, w as usize);
-        for i in 0..n as usize {
-            let want = texels(i as u8, w as u32);
-            for y in 0..w {
-                let at = i * row * w + y * row;
-                assert!(
-                    data[at..at + w * 4] == want[y * w * 4..(y + 1) * w * 4],
-                    "layer {i} row {y}"
-                );
-            }
+    fn assert_layers(gpu: Gpu, texture: &wgpu::Texture, w: u32, n: u32) {
+        for i in 0..n {
+            let got = read_texture(gpu, texture, i, 0);
+            assert!(got == texels(i as u8, w), "layer {i}");
         }
     }
 
@@ -883,6 +830,7 @@ mod tests {
         let Some((device, queue)) = test_device() else {
             return;
         };
+        let scope = device.push_error_scope(wgpu::ErrorFilter::Validation);
         const W: u32 = 1024;
         const MIPS: u32 = 11;
         let s = Shape {
@@ -917,145 +865,11 @@ mod tests {
         fit(&mut b, (&device, &queue)).expect("the load's first fit");
         let texture = &b.arrays[h.bucket() as usize].0;
         assert_eq!(texture.depth_or_array_layers(), 5);
-        for mip in 0..MIPS {
-            let row = (blocks(mip) * 8).next_multiple_of(256);
-            let layer_bytes = u64::from(row * blocks(mip));
-            let buf = device.create_buffer(&wgpu::BufferDescriptor {
-                label: None,
-                size: layer_bytes * 5,
-                usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-                mapped_at_creation: false,
-            });
-            let mut enc = device.create_command_encoder(&Default::default());
-            enc.copy_texture_to_buffer(
-                wgpu::TexelCopyTextureInfo {
-                    texture,
-                    mip_level: mip,
-                    origin: wgpu::Origin3d::ZERO,
-                    aspect: wgpu::TextureAspect::All,
-                },
-                wgpu::TexelCopyBufferInfo {
-                    buffer: &buf,
-                    layout: wgpu::TexelCopyBufferLayout {
-                        offset: 0,
-                        bytes_per_row: Some(row),
-                        rows_per_image: Some(blocks(mip)),
-                    },
-                },
-                wgpu::Extent3d {
-                    width: blocks(mip) * 4,
-                    height: blocks(mip) * 4,
-                    depth_or_array_layers: 5,
-                },
-            );
-            queue.submit([enc.finish()]);
-            let slice = buf.slice(..);
-            slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-            device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-            let data = slice.get_mapped_range().unwrap();
-            let line = (blocks(mip) * 8) as usize;
-            for n in 0..5u32 {
-                let want = bytes(n, mip);
-                for y in 0..blocks(mip) as usize {
-                    let at = n as usize * layer_bytes as usize + y * row as usize;
-                    assert!(
-                        data[at..at + line] == want[y * line..(y + 1) * line],
-                        "layer {n} mip {mip} block row {y}"
-                    );
-                }
-            }
+        for (mip, n) in (0..MIPS).flat_map(|mip| (0..5).map(move |n| (mip, n))) {
+            let got = read_texture((&device, &queue), texture, n, mip);
+            assert!(got == bytes(n, mip), "layer {n} mip {mip}");
         }
-    }
-
-    #[test]
-    fn grown_bc_bucket_copies_whole_blocks() {
-        let Some((device, queue)) = test_device() else {
-            return;
-        };
-        let errors: std::sync::Arc<std::sync::Mutex<Vec<String>>> = Default::default();
-        let sink = errors.clone();
-        device.on_uncaptured_error(std::sync::Arc::new(move |e: wgpu::Error| {
-            sink.lock().unwrap().push(e.to_string());
-        }));
-        let mut b = ImageBuckets::new(
-            &device,
-            &queue,
-            [
-                fixed(1, F, 4),
-                fixed(1, F, 4),
-                fixed(1, F, 4),
-                fixed(32, F, 4),
-                fixed(64, wgpu::TextureFormat::R8Unorm, 1),
-            ],
-        );
-        let s = Shape {
-            format: wgpu::TextureFormat::Bc1RgbaUnorm,
-            width: 8,
-            height: 8,
-            mips: 4,
-        };
-        // 8x8 BC1 mip 0: 2x2 blocks of 8 bytes
-        let top: Vec<u8> = (0..32).map(|i| i as u8 * 7 + 1).collect();
-        for n in 0..5u8 {
-            b.get_or_upload(
-                &device,
-                &queue,
-                key(ImageOwner::EntOwn, &n.to_string()),
-                s,
-                |t, layer| {
-                    for mip in 0..4u32 {
-                        let blocks = (8u32 >> mip).max(1).div_ceil(4);
-                        let bytes: Vec<u8> = if mip == 0 && n == 0 {
-                            top.clone()
-                        } else {
-                            vec![n; (blocks * blocks * 8) as usize]
-                        };
-                        write_level(&queue, t, mip, layer, &bytes);
-                    }
-                },
-            );
-        }
-        let texture = &b.arrays[b.arrays.len() - 1].0;
-        assert_eq!(texture.depth_or_array_layers(), 8);
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: 256 * 2,
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            wgpu::TexelCopyTextureInfo {
-                texture,
-                mip_level: 0,
-                origin: wgpu::Origin3d::ZERO,
-                aspect: wgpu::TextureAspect::All,
-            },
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(256),
-                    rows_per_image: Some(2),
-                },
-            },
-            wgpu::Extent3d {
-                width: 8,
-                height: 8,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([enc.finish()]);
-        let slice = buf.slice(..);
-        slice.map_async(wgpu::MapMode::Read, |r| r.unwrap());
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = slice.get_mapped_range().unwrap();
-        assert_eq!(&data[0..16], &top[0..16]);
-        assert_eq!(&data[256..272], &top[16..32]);
-        assert!(
-            errors.lock().unwrap().is_empty(),
-            "{:?}",
-            errors.lock().unwrap()
-        );
+        let err = pollster::block_on(scope.pop());
+        assert!(err.is_none(), "{err:?}");
     }
 }

@@ -834,7 +834,7 @@ impl DynamicShadows {
     #[cfg(test)]
     pub fn shaded(&self, device: &wgpu::Device, queue: &wgpu::Queue) -> usize {
         let t = self.view.texture();
-        let got = tests::read_rgba(device, queue, t, (t.width(), t.height()));
+        let got = super::headless::read_texture((device, queue), t, 0, 0);
         got.chunks(4).filter(|p| p[0] < 255).count()
     }
 
@@ -880,6 +880,7 @@ impl DynamicShadows {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::renderer::headless::{read_texture, test_device};
     use crate::renderer::write_level;
     use vcod_common::fguard;
 
@@ -1053,10 +1054,6 @@ mod tests {
         assert_eq!(receiver_keep(0.6, [0.5, 0.5, 0.5, 0.5], 0.5), 0.75);
     }
 
-    fn headless() -> Option<(wgpu::Device, wgpu::Queue)> {
-        crate::renderer::headless::test_device()
-    }
-
     /// The dynamic models' bone group layout the caster pipeline takes.
     fn bones_layout(device: &wgpu::Device) -> wgpu::BindGroupLayout {
         let storage = |binding| gpu_util::storage_ro(binding, wgpu::ShaderStages::VERTEX);
@@ -1064,46 +1061,6 @@ mod tests {
             label: None,
             entries: &[storage(0), storage(1)],
         })
-    }
-
-    /// `tex`, `w` x `h` RGBA bytes.
-    pub(super) fn read_rgba(
-        device: &wgpu::Device,
-        queue: &wgpu::Queue,
-        tex: &wgpu::Texture,
-        (w, h): (u32, u32),
-    ) -> Vec<u8> {
-        let row = (w * 4).div_ceil(256) * 256;
-        let buf = device.create_buffer(&wgpu::BufferDescriptor {
-            label: None,
-            size: u64::from(row * h),
-            usage: wgpu::BufferUsages::COPY_DST | wgpu::BufferUsages::MAP_READ,
-            mapped_at_creation: false,
-        });
-        let mut enc = device.create_command_encoder(&Default::default());
-        enc.copy_texture_to_buffer(
-            tex.as_image_copy(),
-            wgpu::TexelCopyBufferInfo {
-                buffer: &buf,
-                layout: wgpu::TexelCopyBufferLayout {
-                    offset: 0,
-                    bytes_per_row: Some(row),
-                    rows_per_image: Some(h),
-                },
-            },
-            wgpu::Extent3d {
-                width: w,
-                height: h,
-                depth_or_array_layers: 1,
-            },
-        );
-        queue.submit([enc.finish()]);
-        buf.slice(..).map_async(wgpu::MapMode::Read, |_| {});
-        device.poll(wgpu::PollType::wait_indefinitely()).unwrap();
-        let data = buf.slice(..).get_mapped_range().unwrap();
-        (0..h as usize)
-            .flat_map(|y| data[y * row as usize..][..w as usize * 4].to_vec())
-            .collect()
     }
 
     /// Bilinear, clamped to the atlas's edge, at `q` in texel units (texel
@@ -1149,8 +1106,7 @@ mod tests {
     /// The second pass of a round reads half a texel back.
     #[test]
     fn the_blur_matches_the_cpu_passes() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let tables = crate::renderer::tables::Tables::new(&device, &queue);
@@ -1177,12 +1133,7 @@ mod tests {
             let mut enc = device.create_command_encoder(&Default::default());
             c.blur_pass(&mut enc, from);
             queue.submit([enc.finish()]);
-            let out = read_rgba(
-                &device,
-                &queue,
-                c.atlas[1 - from].texture(),
-                (ATLAS_W, ATLAS_H),
-            );
+            let out = read_texture((&device, &queue), c.atlas[1 - from].texture(), 0, 0);
             let ring: [u8; 4] = out[..4].try_into().unwrap();
             assert!(ring[3] == 0 && ring[0].abs_diff(128) <= 1, "{ring:?}");
             let shift = if from == 0 { 0.5 } else { -0.5 };
@@ -1203,7 +1154,7 @@ mod tests {
         let mut enc = device.create_command_encoder(&Default::default());
         c.encode_blur(&mut enc);
         queue.submit([enc.finish()]);
-        let got = read_rgba(&device, &queue, c.atlas[0].texture(), (ATLAS_W, ATLAS_H));
+        let got = read_texture((&device, &queue), c.atlas[0].texture(), 0, 0);
         assert!(got == input, "encode_blur differs from its passes");
         // the blur spread the caster's edge over two texels each way
         let (ox, oy) = tile_origin(1);
@@ -1215,8 +1166,7 @@ mod tests {
     /// the clear.
     #[test]
     fn a_caster_writes_its_depth_where_it_covers() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let bones_layout = bones_layout(&device);
@@ -1321,7 +1271,7 @@ mod tests {
         tables.flush(&queue);
         draws.borrow().flush(&queue);
         queue.submit([enc.finish()]);
-        let got = read_rgba(&device, &queue, c.atlas[0].texture(), (ATLAS_W, ATLAS_H));
+        let got = read_texture((&device, &queue), c.atlas[0].texture(), 0, 0);
         // the square in the tile's texels, and its depth over them
         let to_texel = |p: Vec3| {
             let clip = m.caster.project_point3(p);
@@ -1385,8 +1335,7 @@ mod tests {
     /// Each cookie keeps `1 - alpha * fade * clip` at the floor point.
     #[test]
     fn the_receivers_write_each_cookies_keep() {
-        let Some((device, queue)) = headless() else {
-            eprintln!("no adapter; skipped");
+        let Some((device, queue)) = test_device() else {
             return;
         };
         let tables = crate::renderer::tables::Tables::new(&device, &queue);
@@ -1486,7 +1435,7 @@ mod tests {
             },
         );
         queue.submit([enc.finish()]);
-        let got = read_rgba(&device, &queue, target.view.texture(), (SIDE, SIDE));
+        let got = read_texture((&device, &queue), target.view.texture(), 0, 0);
         let (mut worst, mut shaded) = (0u8, 0);
         for y in 0..SIDE {
             for x in 0..SIDE {
@@ -1534,7 +1483,7 @@ mod tests {
         );
         queue.submit([enc.finish()]);
         assert!(!target.dirty);
-        let got = read_rgba(&device, &queue, target.view.texture(), (SIDE, SIDE));
+        let got = read_texture((&device, &queue), target.view.texture(), 0, 0);
         assert!(got.chunks(4).all(|p| p[0] == 255));
     }
 }
