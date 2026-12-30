@@ -1043,7 +1043,7 @@ What the 1.7 client sends from `CA_CONNECTED` to the world, read off
   sweep, ours). The kept `ServerClock` then met the
   new level's first snapshot with the old delta and the old level's
   snapshot as the previous one: past 500 ms off, the reset arm put the
-  delta 5 ms behind the snapshot (`ServerClock::cod4`); inside it, a fast
+  delta 5 ms behind the snapshot (`clock::Rules::Cod4`); inside it, a fast
   adjust or a slew held the time up to 500 ms ahead. VERIFIED (the
   test below, the reset arm); the held case is INFERRED (the code).
 - **vcod.** A gamestate clears the session's clock (`cg_time` and the

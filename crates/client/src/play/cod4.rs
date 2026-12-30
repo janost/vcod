@@ -16,7 +16,7 @@ use vcod_common::fguard;
 use vcod_common::net::{JoinError, Msec, SilentFrames};
 
 use crate::cod4_fly::EntityAssets;
-use crate::play::clock::ServerClock;
+use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cod4_input::Cod4Input;
 use crate::play::cod4_kick;
 use crate::play::cod4_menus::ScriptMenus;
@@ -370,7 +370,7 @@ impl Cod4Session {
             temps: HashSet::new(),
             fired: Vec::new(),
             lines: Vec::new(),
-            clock: ServerClock::cod4(),
+            clock: ServerClock::new(clock::Rules::Cod4),
             cg_time: None,
             view: [0.0; 2],
             view_jump: false,
@@ -882,7 +882,7 @@ impl Cod4Session {
                                 self.gamestate_snaps = conn.client.total_snapshots() - after;
                                 // The delta and the old time go too: the level's first snapshot
                                 // pegs a fresh one (cod4-netfields.md 14.3.2).
-                                self.clock = ServerClock::cod4();
+                                self.clock = ServerClock::new(clock::Rules::Cod4);
                                 self.cg_time = None;
                                 // cod4-netfields.md 14.3.3.
                                 self.view = [0.0; 2];
@@ -933,10 +933,12 @@ impl Cod4Session {
                 .len()
                 .checked_sub(2)
                 .map(|i| snaps[i].server_time.raw());
-            let n = self.client().total_snapshots() as u32;
-            let t = self
-                .clock
-                .update_cod2(now_ms.floor() as i32, new.server_time.raw(), prev, n);
+            let snaps = SnapTimes {
+                newest: new.server_time.raw(),
+                prev,
+                num: self.client().total_snapshots() as u32,
+            };
+            let t = self.clock.update(now_ms.floor() as i32, snaps, 0);
             self.cg_time = Some(t);
         }
         let new = self.queue_commands();

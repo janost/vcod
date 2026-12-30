@@ -2,7 +2,7 @@
 //! ([`crate::play::clock::ServerClock`]) on real snapshot arrivals and prints a
 //! `CLOCK` line a second (docs/protocol-1.1.md has the terms and the readings).
 
-use crate::play::clock::ServerClock;
+use crate::play::clock::{ServerClock, SnapTimes};
 use std::time::{Duration, Instant};
 use vcod_common::net::msg::UserCmd;
 use vcod_common::net::{NetClient, NetState};
@@ -132,7 +132,15 @@ pub fn run(addr: &str, secs: u64, frame_ms: u64) -> anyhow::Result<()> {
                 }
                 newest = Some((snap, realtime));
             }
-            let t = clock.update(realtime, snap, s.message_num, 0);
+            let t = clock.update(
+                realtime,
+                SnapTimes {
+                    newest: snap,
+                    prev: None,
+                    num: s.message_num,
+                },
+                0,
+            );
             steps.add(realtime, t, snap);
             total_steps.add(realtime, t, snap);
         }

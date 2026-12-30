@@ -31,7 +31,7 @@ use vcod_common::pk3::{Pk3Fs, ServerPaks};
 use crate::audio::LoopSounds;
 use crate::camera::FlyCamera;
 use crate::console::shell::Effect;
-use crate::play::clock::ServerClock;
+use crate::play::clock::{self, ServerClock, SnapTimes};
 use crate::play::cmds::{CmdClock, KEPT_CMDS};
 use crate::play::cod2_events::{Event2, EventTracker};
 use crate::play::cod2_fx::{Cod2Fx, FxPlay};
@@ -297,7 +297,7 @@ struct Level {
 impl Level {
     fn new() -> Self {
         Level {
-            clock: ServerClock::cod2(),
+            clock: ServerClock::new(clock::Rules::Cod2),
             ..Level::default()
         }
     }
@@ -1056,10 +1056,12 @@ impl Cod2Session {
     fn advance_clock(&mut self) {
         let real = self.real_ms() as i32;
         if let Some(s) = &self.view.snap {
-            let prev = self.view.prev.as_ref().map(|p| p.server_time.raw());
-            self.level
-                .clock
-                .update_cod2(real, s.server_time.raw(), prev, s.message_num as u32);
+            let snaps = SnapTimes {
+                newest: s.server_time.raw(),
+                prev: self.view.prev.as_ref().map(|p| p.server_time.raw()),
+                num: s.message_num as u32,
+            };
+            self.level.clock.update(real, snaps, 0);
         }
     }
 
