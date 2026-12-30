@@ -77,7 +77,9 @@ impl App {
         self.texture_mode_changed();
         self.audio
             .set_master_volume(self.shell.cvar_f32(audio::volume_cvar(&self.shell)));
-        self.audio.watch_device(&self.fs, dt * 1000.0);
+        if let Some(why) = self.audio.watch_device(&self.fs, dt * 1000.0) {
+            self.tell_player(why);
+        }
         let gamma = gamma_cvar(&mut self.shell);
         let fullscreen = self
             .window

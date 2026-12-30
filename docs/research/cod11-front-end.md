@@ -2172,7 +2172,8 @@ spectator for 10-25 s each.
   and at each `d 1`, except during a demo (`Shell::apply_systeminfo`).
   vcod's client never runs a server in process, so the `sv_running` test
   always passes. A server's `cl_allowDownload 0` lands in the archived
-  cvar and stays after leaving, as on retail; vcod's own default is 1. With
+  cvar and stays after leaving on retail; in vcod the player's value comes
+  back then (cod11-console.md 12), and vcod's own default is 1. With
   downloads off it logs the missing paks and loads the map if it resolves.
 - The search path follows `fs_game`, registered `""` and write-protected
   (`CVAR_INIT`) as on retail. At the gamestate the forced value layers

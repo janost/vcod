@@ -66,12 +66,9 @@ impl ClientCvars {
     /// `CG_MapRestart`'s `trap_Cvar_Set`s (1.1 cgame 0x3002ca60, uo 0x30039500; events doc 9.8).
     /// `cl_stance`'s reset is the caller's: vcod keeps the stance in its input, not a cvar.
     pub fn on_map_restart(&mut self, shell: &mut Shell) -> Vec<Effect> {
-        let mut out = Vec::new();
-        for (name, value) in [
-            ("cg_thirdperson", "0"),
-            ("cl_run", "1"),
-            ("cg_objectivetext", ""),
-        ] {
+        // The cgame's own write, not the server's: it stays, as the respawn reset's does.
+        let mut out = shell.force("cl_run", "1");
+        for (name, value) in [("cg_thirdperson", "0"), ("cg_objectivetext", "")] {
             out.extend(self.server_set(shell, name, value));
         }
         out
@@ -190,9 +187,105 @@ mod tests {
         shell.connection_ended();
         assert_eq!(shell.cvar("info0"), None);
         assert_eq!(shell.cvar("info1"), Some("mine"));
-        assert_eq!(shell.cvar("rate"), Some("5000"));
+        assert_eq!(shell.cvar("rate"), Some("25000"), "his own again");
         shell.apply_systeminfo(r"\next\1");
         assert_eq!(shell.cvar("next"), Some("1"));
+    }
+
+    /// What a server writes over a saved option, in every way it can.
+    #[test]
+    fn a_saved_option_is_the_servers_until_the_connection_ends() {
+        use crate::console::shell::Origin;
+        use vcod_common::game::Game;
+        for game in [Game::Cod1, Game::Cod2, Game::Cod4] {
+            let mut shell = Shell::of(game);
+            let mut c = ClientCvars::default();
+            let saved = |shell: &Shell, name: &str| {
+                let line = format!("seta {name} \"");
+                let text = shell.config_text();
+                let value = text.lines().find_map(|l| l.strip_prefix(&line));
+                value.unwrap_or_default().trim_end_matches('"').to_string()
+            };
+            shell.execute("seta r_fastsky 0; set sensitivity 3; set m_yaw 0.03; set name Me");
+            shell.execute("set cl_run 0; set rate 20000; set snaps 30; set cg_marks 1");
+            shell.set_for_run("cg_brass", "0");
+            c.on_server_command(&toks("v r_drawSun 0"), &mut shell);
+            c.on_server_command(&toks("v r_fastsky 1"), &mut shell);
+            c.on_server_command(&toks("v cg_brass 1"), &mut shell);
+            c.on_server_command(&toks("v cg_marks 0"), &mut shell);
+            let mut cs = vec![String::new(); 300];
+            (cs[140], cs[204]) = ("sensitivity".into(), "99".into());
+            c.apply_mirror(&cs, &mut shell);
+            shell.apply_systeminfo(r"\rate\5000\fs_game\sent");
+            shell.execute_as("set m_yaw 1; toggle cl_freelook", Origin::Server);
+            shell.lend("name", "Evil");
+            c.on_server_command(&toks("v name Worse"), &mut shell);
+            // A second write, as after a map change, takes no server's value for the player's.
+            c.on_server_command(&toks("v r_drawSun 2"), &mut shell);
+            for (name, live, own) in [
+                ("r_drawSun", "2", "1"),
+                ("r_fastsky", "1", "0"),
+                ("sensitivity", "99", "3"),
+                ("rate", "5000", "20000"),
+                ("m_yaw", "1", "0.03"),
+                ("cl_freelook", "0", "1"),
+                ("name", "Worse", "Me"),
+            ] {
+                assert_eq!(shell.cvar(name), Some(live), "{game:?} {name} works");
+                assert_eq!(saved(&shell, name), own, "{game:?} {name} saved");
+            }
+            assert_eq!(
+                saved(&shell, "cg_brass"),
+                "1",
+                "{game:?} the command line's"
+            );
+
+            // His own set, of the server's value too, and the cgame's reset.
+            let out = shell.execute("set cg_marks 0; set snaps 25");
+            assert!(out.contains(&Effect::SaveConfig), "{game:?}");
+            c.on_map_restart(&mut shell);
+            // A zoom bind copies what a server never wrote.
+            shell.execute("setfromcvar was m_pitch; set m_pitch 0.01; setfromcvar m_pitch was");
+            assert!(!shell.connection_ended(), "{game:?} no restart was run");
+            for (name, own) in [
+                ("r_drawSun", "1"),
+                ("r_fastsky", "0"),
+                ("sensitivity", "3"),
+                ("rate", "20000"),
+                ("m_yaw", "0.03"),
+                ("cl_freelook", "1"),
+                ("name", "Me"),
+                ("cg_marks", "0"),
+                ("snaps", "25"),
+                ("cl_run", "1"),
+                ("m_pitch", "0.022"),
+            ] {
+                assert_eq!(shell.cvar(name), Some(own), "{game:?} {name} after it");
+                assert_eq!(saved(&shell, name), own, "{game:?} {name} saved after it");
+            }
+            assert_eq!(shell.cvar("cg_brass"), Some("0"), "{game:?} for this run");
+            assert_eq!(shell.cvar("fs_game"), Some("sent"), "{game:?} stays");
+
+            // What a `vid_restart` put to use needs another one.
+            for (name, restarts, needs) in [
+                ("r_texturebits", false, false),
+                ("r_texturebits", true, true),
+                ("r_mode", true, true),
+                ("m_yaw", true, false),
+            ] {
+                let own = saved(&shell, name);
+                c.on_server_command(&toks(&format!("v {name} 2")), &mut shell);
+                if restarts {
+                    shell.apply_latched_video();
+                }
+                assert_eq!(
+                    shell.connection_ended(),
+                    needs,
+                    "{game:?} {name} {restarts}"
+                );
+                assert_eq!(shell.cvar(name), Some(own.as_str()), "{game:?} {name}");
+            }
+        }
     }
 
     /// `cl_avidemo` writes a file a frame.
@@ -217,14 +310,13 @@ mod tests {
         assert_eq!(shell.cvar("scr_x"), Some("1"));
     }
 
-    /// An archived one asks for a save, as `cvar_modifiedFlags` does.
     #[test]
     fn v_reaches_the_cvars_the_client_reads() {
         let mut c = ClientCvars::default();
         let mut shell = Shell::new();
         assert_eq!(c.get("vc_widescreen", &[], &shell).as_deref(), Some("1"));
         let out = c.on_server_command(&toks("v cg_chatHeight 2"), &mut shell);
-        assert_eq!(out, Some(vec![Effect::SaveConfig]));
+        assert_eq!(out, Some(Vec::new()), "nothing to save");
         assert_eq!(shell.cvar("cg_chatheight"), Some("2"));
         c.on_server_command(&toks("v cg_teamChatsOnly 1"), &mut shell);
         assert_eq!(shell.cvar("cg_teamChatsOnly"), Some("1"));

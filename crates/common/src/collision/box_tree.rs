@@ -10,7 +10,7 @@ const LEAF: usize = 8;
 /// A surface of this many triangles is walked flat.
 const FLAT_TRIS: usize = 32;
 
-/// A box grown by more than [`Segment::misses`] rounds.
+/// A box grown for [`Segment::misses`].
 #[derive(Clone, Copy, Debug)]
 struct Padded {
     lo: Vec3A,
@@ -42,14 +42,15 @@ pub struct BoxTree {
 }
 
 /// A segment up to `fraction`, with a slab test's divisions done once.
-struct Segment {
+#[derive(Clone, Copy)]
+pub(super) struct Segment {
     start: Vec3A,
     inverse: Vec3A,
     fraction: f32,
 }
 
 impl Segment {
-    fn new(start: Vec3, end: Vec3, fraction: f32) -> Segment {
+    pub(super) fn new(start: Vec3, end: Vec3, fraction: f32) -> Segment {
         // Finite where the segment runs along no axis: infinity times 0 is no number.
         let inverse = |d: f32| if d == 0.0 { 1e30 } else { d.recip() };
         Segment {
@@ -59,9 +60,12 @@ impl Segment {
         }
     }
 
-    fn misses(&self, b: &Padded) -> bool {
-        let p = (b.lo - self.start) * self.inverse;
-        let q = (b.hi - self.start) * self.inverse;
+    /// Whether the segment passes clear of the box `lo..hi`, which its caller grew by more than this
+    /// rounds.
+    #[inline]
+    pub(super) fn misses(&self, lo: Vec3A, hi: Vec3A) -> bool {
+        let p = (lo - self.start) * self.inverse;
+        let q = (hi - self.start) * self.inverse;
         p.max(q).min_element().min(self.fraction) < p.min(q).max_element().max(0.0)
     }
 }
@@ -135,12 +139,14 @@ impl BoxTree {
 
     fn reach(&self, n: usize, seg: &Segment, out: &mut Vec<u32>) {
         let node = &self.nodes[n];
-        if seg.misses(&node.bounds) {
+        if seg.misses(node.bounds.lo, node.bounds.hi) {
             return;
         }
         if node.count > 0 {
             let run = node.first as usize..(node.first + node.count) as usize;
-            let met = self.items[run].iter().filter(|(_, b)| !seg.misses(b));
+            let met = self.items[run]
+                .iter()
+                .filter(|(_, b)| !seg.misses(b.lo, b.hi));
             out.extend(met.map(|(i, _)| i));
         } else {
             self.reach(n + 1, seg, out);

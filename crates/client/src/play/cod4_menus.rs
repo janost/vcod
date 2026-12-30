@@ -1692,7 +1692,7 @@ mod tests {
             &mut shell,
             "v cg_drawFriendlyNames 0 cg_hudChatPosition \"5 100\" mod_text \"\u{e9}t\u{e9}\"",
         );
-        assert_eq!(out, [Effect::SaveConfig]);
+        assert_eq!(out, [], "nothing to save");
         assert_eq!(
             shell.cvar("cg_drawFriendlyNames"),
             Some("0"),
@@ -1724,6 +1724,7 @@ mod tests {
         assert_eq!(shell.cvar(&format!("junk{}", MAX_CVARS - 1)), None);
         shell.connection_ended();
         assert_eq!((shell.cvar("junk0"), shell.cvar("mod_text")), (None, None));
+        assert_ne!(shell.cvar("cg_hudChatPosition"), Some("5 100"));
     }
 
     /// 50 ways at each step.

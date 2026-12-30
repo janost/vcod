@@ -349,6 +349,9 @@ Read with gdb off the retail clients under Wine
   cluster's lights alone. VERIFIED (census of the 183 lit maps of the 1.1, 1.5
   and UO paks and 23 third-party ones, SP included): every leaf of a cluster
   has the same light list.
+- A positional light too dim for every model that can read a grid point, under
+  `r_minEntLightIntensity` in all the cells round it, gets no ray there: section
+  6 drops it, seen or not, and its bit stays clear.
 - `shadow_*` placements are not drawn (section 12).
 
 VERIFIED, vcod measurement (release build, all 12 stock maps): most
