@@ -985,8 +985,7 @@ What vcod draws (`crates/client/src/cod2_light.rs`, `vcod_cod2::lightgrid`):
   `ambient_*` sets' vertices average a red of 174 to 248 per set (106 on
   the three `phong_alphatest_scroll` materials, 134 on the `ambient_*`
   ones), 203 on the 1,602,587 vertices of `phong_replace_spec`, the
-  biggest (VERIFIED, census `stock_model_sets_take_their_light` in
-  `prop_blends.rs`). Dropping the colour draws a white model:
+  biggest (VERIFIED, counted from the stock `xmodel/` files). Dropping the colour draws a white model:
   mp_toujane's `prop_crate_dak1` body (`mtl_dak_crate`, its greys
   averaging 162) stores a mean red byte of 64.4 lit white and 42.2 with
   its greys (VERIFIED, `toujane_crate_labels_keep_the_model_colours`).
