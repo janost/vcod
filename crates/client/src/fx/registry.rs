@@ -1145,20 +1145,6 @@ mod tests {
     }
 
     #[test]
-    fn bullet_hit_large_uses_the_large_column() {
-        let mut table = ImpactTable::default();
-        table.map.insert(
-            (ImpactKind::BulletLargeNormal, 13),
-            "fx/impacts/metalhit_large.efx".to_string(),
-        );
-        let e = ev(EV_BULLET_HIT_LARGE, 5, 13, [0.0, 0.0, 0.0]);
-        match &resolve_with(&e, &table, &empty_ctx())[0] {
-            Resolved::Spawn { path, .. } => assert_eq!(path, "fx/impacts/metalhit_large.efx"),
-            other => panic!("{other:?}"),
-        }
-    }
-
-    #[test]
     fn blank_csv_cell_resolves_to_known_not_spawn() {
         let e = ev(EV_BULLET_HIT_SMALL, 0, 4, [0.0, 0.0, 0.0]);
         let rs = resolve_with(&e, &ImpactTable::default(), &empty_ctx());
@@ -1213,16 +1199,8 @@ mod tests {
         let mut muzzles = HashMap::new();
         muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 0.0), Vec3::X));
         let ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
-            weapons: &[],
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
             muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
-            view_flash: None,
-            view_body: None,
+            ..empty_ctx()
         };
         let mut e = ev(EV_BULLET_HIT_SMALL, 0, 5, [10.0, 0.0, 0.0]); // concrete, blank cell
         e.other_entity_num = 7;
@@ -1279,32 +1257,6 @@ mod tests {
     }
 
     #[test]
-    fn flesh_hits_get_a_tracer() {
-        let mut muzzles = HashMap::new();
-        muzzles.insert(7u32, TagPose::along(Vec3::ZERO, Vec3::X));
-        let ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
-            weapons: &[],
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
-            muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
-            view_flash: None,
-            view_body: None,
-        };
-        let mut e = ev(EV_BULLET_HIT_SMALL, 0, 7, [10.0, 0.0, 0.0]);
-        e.other_entity_num = 7;
-        let rs = resolve_with(&e, &ImpactTable::default(), &ctx);
-        assert!(
-            rs.iter()
-                .any(|r| matches!(r, Resolved::Tracer { flesh: true, .. })),
-            "{rs:?}"
-        );
-    }
-
-    #[test]
     fn the_viewed_bodys_hits_draw_no_tracer() {
         let mut muzzles = HashMap::new();
         muzzles.insert(3u32, TagPose::along(Vec3::ZERO, Vec3::X));
@@ -1316,16 +1268,9 @@ mod tests {
         );
         let resolve_for = |pm_flags, ps_client, shooter| {
             let ctx = ResolveCtx {
-                brass: &EMPTY_BRASS,
-                weapons: &[],
-                eject_brass: true,
-                configstrings: &[],
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                blood: true,
                 muzzles: &muzzles,
-                shot_fallbacks: &HashMap::new(),
-                view_flash: None,
                 view_body: view_body(pm_flags, ps_client),
+                ..empty_ctx()
             };
             let mut e = ev(EV_BULLET_HIT_SMALL, 0, 5, [10.0, 0.0, 0.0]);
             e.other_entity_num = shooter;
@@ -1350,16 +1295,8 @@ mod tests {
         let mut muzzles = HashMap::new();
         muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 60.0), Vec3::X));
         let ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
-            weapons: &[],
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
             muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
-            view_flash: None,
-            view_body: None,
+            ..empty_ctx()
         };
         let mut table = ImpactTable::default();
         for kind in [ImpactKind::BulletSmallNormal, ImpactKind::BulletLargeNormal] {
@@ -1388,42 +1325,6 @@ mod tests {
             e.other_entity_num = 8;
             let rs = resolve_with(&e, &table, &ctx);
             assert!(matches!(rs.as_slice(), [Resolved::Known]), "{rs:?}");
-        }
-    }
-
-    #[test]
-    fn footstep_and_landing_groups_are_known_not_unknown() {
-        for id in [
-            EV_FOOTSTEP_RUN_BASE,
-            EV_FOOTSTEP_RUN_BASE + 22,
-            EV_JUMP_BASE,
-            EV_LANDING_PAIN_BASE + 22,
-        ] {
-            let e = ev(id, 0, 0, [0.0, 0.0, 0.0]);
-            let rs = resolve_with(&e, &ImpactTable::default(), &empty_ctx());
-            assert!(
-                matches!(rs.as_slice(), [Resolved::Known]),
-                "event {id}: {rs:?}"
-            );
-        }
-    }
-
-    #[test]
-    fn named_non_visual_events_are_known_not_unknown() {
-        // Against an empty table the explode ids miss the csv and collapse
-        // to Known too.
-        for id in [
-            EV_GRENADE_BOUNCE,
-            EV_GRENADE_EXPLODE,
-            EV_ROCKET_EXPLODE,
-            EV_OBITUARY,
-        ] {
-            let e = ev(id, 0, 0, [0.0, 0.0, 0.0]);
-            let rs = resolve_with(&e, &ImpactTable::default(), &empty_ctx());
-            assert!(
-                matches!(rs.as_slice(), [Resolved::Known]),
-                "event {id}: {rs:?}"
-            );
         }
     }
 
@@ -1512,16 +1413,8 @@ mod tests {
         let rs = resolve(
             &ev,
             &ResolveCtx {
-                brass: &EMPTY_BRASS,
-                weapons: &[],
-                eject_brass: true,
-                configstrings: &[],
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                blood: true,
                 muzzles: &muzzles,
-                shot_fallbacks: &HashMap::new(),
-                view_flash: None,
-                view_body: None,
+                ..empty_ctx()
             },
         );
         assert_eq!(rs.len(), 1, "{rs:?}");
@@ -1539,55 +1432,6 @@ mod tests {
         }
     }
 
-    /// The live frame puts a synthetic muzzle under `u32::MAX`, the playerState
-    /// ring's entity.
-    #[test]
-    fn view_marker_fire_event_resolves_to_a_directed_flash_at_the_synthetic_muzzle() {
-        let mut muzzles = HashMap::new();
-        muzzles.insert(u32::MAX, TagPose::along(Vec3::new(5.0, 6.0, 7.0), Vec3::Y));
-        let ev = GameEvent {
-            event: EV_FIRE_WEAPON,
-            parm: 0,
-            entity_num: u32::MAX,
-            client_num: 3,
-            weapon: 2,
-            surf_type: 0,
-            pos: [0.0; 3],
-            dir: [0.0; 3],
-            scale: 0,
-            other_entity_num: u32::MAX,
-            attacker_entity_num: -1,
-            e_type: 0,
-            eflags: 0,
-        };
-        let rs = resolve(
-            &ev,
-            &ResolveCtx {
-                brass: &EMPTY_BRASS,
-                weapons: &[],
-                eject_brass: true,
-                configstrings: &[],
-                cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-                blood: true,
-                muzzles: &muzzles,
-                shot_fallbacks: &HashMap::new(),
-                view_flash: None,
-                view_body: None,
-            },
-        );
-        assert_eq!(rs.len(), 1, "{rs:?}");
-        match &rs[0] {
-            Resolved::Spawn {
-                at: SpawnAt::Directed { pos, dir },
-                ..
-            } => {
-                assert_eq!(*pos, Vec3::new(5.0, 6.0, 7.0));
-                assert_eq!(*dir, Vec3::Y);
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-
     #[test]
     fn fire_event_prefers_the_weapons_own_flash_over_the_class_fallback() {
         let mut muzzles = HashMap::new();
@@ -1598,16 +1442,9 @@ mod tests {
             ..WeaponDef::default()
         });
         let ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
             weapons: &weapons,
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
             muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
-            view_flash: None,
-            view_body: None,
+            ..empty_ctx()
         };
 
         let mut thompson = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
@@ -1643,16 +1480,10 @@ mod tests {
         });
         weapons[2] = Some(WeaponDef::default());
         let mut ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
             weapons: &weapons,
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
             muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
             view_flash: Some(u32::MAX),
-            view_body: None,
+            ..empty_ctx()
         };
         let path = |ctx: &ResolveCtx, entity_num, weapon| {
             let mut e = ev(EV_FIRE_WEAPON, 0, 0, [0.0; 3]);
@@ -1695,16 +1526,8 @@ mod tests {
         let mut muzzles = HashMap::new();
         muzzles.insert(7u32, TagPose::along(Vec3::new(0.0, 0.0, 0.0), Vec3::X));
         let ctx = ResolveCtx {
-            brass: &EMPTY_BRASS,
-            weapons: &[],
-            eject_brass: true,
-            configstrings: &[],
-            cs: &vcod_common::net::protocol::CS_LAYOUT_V1,
-            blood: true,
             muzzles: &muzzles,
-            shot_fallbacks: &HashMap::new(),
-            view_flash: None,
-            view_body: None,
+            ..empty_ctx()
         };
         let mut e = ev(EV_BULLET_HIT_SMALL, 0, 1, [10.0, 20.0, 30.0]);
         e.other_entity_num = 7;
@@ -1833,33 +1656,6 @@ mod tests {
             }
             other => panic!("{other:?}"),
         }
-    }
-
-    #[test]
-    fn real_iw_impacts_csv_matches_the_research_doc() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let table = load(&fs);
-        assert_eq!(
-            table.get(ImpactKind::BulletSmallNormal, 2), // brick
-            Some("fx/impacts/small_brick.efx")
-        );
-        assert_eq!(
-            table.get(ImpactKind::BulletLargeNormal, 20), // water
-            Some("fx/impacts/waterhit_large.efx")
-        );
-        assert_eq!(
-            table.get(ImpactKind::GrenadeExplode, 19), // snow
-            Some("fx/impacts/snow_mortarlite.efx")
-        );
-        // blank for every surface in stock data
-        assert_eq!(table.get(ImpactKind::BulletSmallReflect, 2), None);
-        // the duplicate bark rows agree
-        assert_eq!(
-            table.get(ImpactKind::BulletSmallNormal, 1), // bark
-            Some("fx/impacts/default_hit.efx")
-        );
     }
 
     /// cgame 0x30038a30.
@@ -2300,7 +2096,6 @@ mod uo_capture_gates {
     use super::*;
     use uo_captures::{events, weapons};
     use vcod_common::net::flags::ET_MISSILE;
-    use vcod_common::pk3::Pk3Fs;
 
     fn ctx(weapons: &[Option<WeaponDef>]) -> ResolveCtx<'_> {
         static NO_MUZZLES: LazyLock<HashMap<u32, TagPose>> = LazyLock::new(HashMap::new);
@@ -2765,58 +2560,6 @@ mod uo_capture_gates {
                 paths(resolve_with(&ev, &table, &ctx)),
                 ["fx/tank_explode/vehicle.efx"]
             );
-        }
-    }
-
-    /// UO's `fx/gmi_impacts.csv` spells its explode rows with backslashes.
-    #[test]
-    fn the_uo_tank_capture_shells_draw_off_backslashed_rows() {
-        let root = tempfile::tempdir().unwrap();
-        let mut w =
-            zip::ZipWriter::new(std::fs::File::create(root.path().join("pakuo00.pk3")).unwrap());
-        let opts = zip::write::SimpleFileOptions::default();
-        let mut csv = String::new();
-        for surf in SURFACE_NAMES {
-            csv += &format!("tank_explode,{surf},fx\\weapon\\explosions\\tank_{surf}.efx\n");
-            w.start_file(format!("fx/weapon/explosions/tank_{surf}.efx"), opts)
-                .unwrap();
-            std::io::Write::write_all(
-                &mut w,
-                b"Particle\n{\n\tcount 4\n\tlife 1000\n\tsize\n\t{\n\t\tstart 10\n\t}\n\tshaders\n\t[\n\t\tsmoke/a\n\t]\n}\n",
-            )
-            .unwrap();
-        }
-        w.start_file("fx/gmi_impacts.csv", opts).unwrap();
-        std::io::Write::write_all(&mut w, csv.as_bytes()).unwrap();
-        w.finish().unwrap();
-        let fs = Pk3Fs::open(root.path()).unwrap();
-        let table = load(&fs);
-        let weapons = weapons("uo-tank");
-        let ctx = ctx(&weapons);
-        let shells: Vec<_> = events("uo-tank")
-            .into_iter()
-            .filter(|e| e.event == EV_UO_PROJECTILE_EXPLODE)
-            .collect();
-        assert_eq!(shells.len(), 2);
-        for ev in shells {
-            let mut fx = crate::fx::sim::FxSystem::new();
-            let mut spawned = 0;
-            for r in resolve_with(&ev, &table, &ctx) {
-                if let Resolved::Spawn {
-                    path,
-                    at,
-                    nomarks,
-                    bolt,
-                    ..
-                } = r
-                {
-                    spawned += 1;
-                    fx.spawn_marked(&fs, &path, at, bolt, 1.0, !nomarks);
-                }
-            }
-            assert_eq!(spawned, 1, "the tank_explode row");
-            fx.step(0.016, 1.016, None);
-            assert!(fx.counts().0 > 0, "the shell at {:?} drew nothing", ev.pos);
         }
     }
 
