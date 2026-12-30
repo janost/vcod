@@ -57,6 +57,8 @@ pub struct TechClass {
     pub eye_offset: bool,
     /// `zfeather`: faded where it meets the depth behind it.
     pub zfeather: bool,
+    /// `outdoor`: drawn only above the heights of the map's `$outdoor` image.
+    pub outdoor: bool,
     /// `nofog`: the pixel shader adds no fog.
     pub nofog: bool,
     /// `flag`: a lit model set whose vertex shader waves the vertices
@@ -84,6 +86,7 @@ pub fn classify(name: &str) -> TechClass {
         angle_falloff: false,
         eye_offset: false,
         zfeather: false,
+        outdoor: false,
         nofog: false,
         flag: false,
         premultiplied: false,
@@ -105,8 +108,9 @@ pub fn classify(name: &str) -> TechClass {
         }
         // `particle_cloud*_add.hlsl` writes its colour times its alpha
         // (cod4-effects.md 13).
-        if name.starts_with("particle_cloud") && name.ends_with("_add") {
-            c.premultiplied = true;
+        if name.starts_with("particle_cloud") {
+            c.premultiplied = name.ends_with("_add");
+            c.outdoor = name.contains("_outdoor");
         }
         return c;
     };
@@ -185,6 +189,7 @@ pub fn classify(name: &str) -> TechClass {
             c.premultiplied = add;
             c.angle_falloff = rest.contains(&"falloff");
             c.zfeather = rest.contains(&"zfeather");
+            c.outdoor = rest.contains(&"outdoor");
             c.nofog = rest.contains(&"nofog");
             c.eye_offset = rest.contains(&"eyeoffset");
         }
@@ -261,8 +266,11 @@ mod tests {
         assert!(!e.premultiplied && !e.nofog);
         assert!(classify("effect_zfeather_nofog").nofog);
         assert!(!classify("mc_effect").premultiplied);
-        assert!(classify("particle_cloud_outdoor_add").premultiplied);
-        assert!(!classify("particle_cloud").premultiplied);
+        let c = classify("particle_cloud_outdoor_add");
+        assert!(c.premultiplied && c.outdoor);
+        let c = classify("particle_cloud");
+        assert!(!c.premultiplied && !c.outdoor);
+        assert!(classify("effect_zfeather_outdoor").outdoor && !z.outdoor);
         assert!(!classify("effectx").premultiplied);
         assert_eq!(classify("wc_default").family, Family::Other);
         assert_eq!(classify("mc_reflexsight").family, Family::ReflexSight);

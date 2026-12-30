@@ -25,6 +25,28 @@ struct SoftParams {
 @group(2) @binding(2) var scene_copy: texture_2d<f32>;
 @group(2) @binding(3) var scene_samp: sampler;
 
+// The map's $outdoor image; only the outdoor and the cloud entries read group 3.
+struct Outdoor {
+    // worldOutdoorLookupMatrix is (p - mins) * inv_extent
+    mins: vec4<f32>,
+    inv_extent: vec4<f32>,
+    // the view's right and up, view space x and y
+    right: vec4<f32>,
+    up: vec4<f32>,
+}
+@group(3) @binding(0) var outdoor_map: texture_2d<f32>;
+@group(3) @binding(1) var outdoor_sampler: sampler;
+@group(3) @binding(2) var<uniform> outdoor: Outdoor;
+
+fn outdoor_lookup(p: vec3<f32>) -> vec3<f32> {
+    return (p - outdoor.mins.xyz) * outdoor.inv_extent.xyz;
+}
+
+// How far a lookup lies above the first solid under the sky, in heights of the box.
+fn outdoor_gap(at: vec3<f32>) -> f32 {
+    return at.z - textureSampleLevel(outdoor_map, outdoor_sampler, at.xy, 0.0).r;
+}
+
 // renderer::FX_VERT_*
 const FX_VERT_NOFOG: u32 = 1u;
 const FX_VERT_TEX_ALPHA: u32 = 2u;
@@ -183,6 +205,22 @@ fn soft_fade(in: VsOut) -> f32 {
 @fragment fn fs_soft(in: VsOut) -> @location(0) vec4<f32> {
     let c = shade(in);
     return vec4(c.rgb, c.a * soft_fade(in));
+}
+
+// zfeather_outdoor.hlsl and vertcol_simple_fog_outdoor.hlsl (cod4-effects.md 13.1):
+// r_outdoorFeather is 8.
+fn outdoor_fade(in: VsOut) -> f32 {
+    return clamp(outdoor_gap(outdoor_lookup(in.world_pos)) * 8.0, 0.0, 1.0);
+}
+
+@fragment fn fs_outdoor(in: VsOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    return vec4(c.rgb, c.a * outdoor_fade(in));
+}
+
+@fragment fn fs_soft_outdoor(in: VsOut) -> @location(0) vec4<f32> {
+    let c = shade(in);
+    return vec4(c.rgb, c.a * soft_fade(in) * outdoor_fade(in));
 }
 
 @fragment fn fs_soft_additive(in: VsOut) -> @location(0) vec4<f32> {

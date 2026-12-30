@@ -318,6 +318,8 @@ CoD2 effect path:
   (casings, brick and mud chunks, burning wreckage) end there and play their
   impact effect. The trace is a point where 1.7 takes a small box
   ([cod4-effects.md](../research/cod4-effects.md) 2.1).
+- Rain and snow stop at roofs, on the height map each map brings
+  ([cod4-effects.md](../research/cod4-effects.md) 13.1).
 - Looping effects for their whole life: `spawnFx`, `playLoopedFx` and
   the map's createfx ambience (mp_crash's fires start settled). Each
   element spawns inside its `spawnRange` and fades over its distances.

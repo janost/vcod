@@ -560,6 +560,8 @@ pub struct GfxWorld {
     pub sun_colour: [f32; 3],
     /// What draws the sun, and its flare's material.
     pub sun_flare: Option<(MapSun, Option<Id<Material>>)>,
+    /// `outdoorLookupMatrix`, by rows: a world point onto the outdoor image and its heights.
+    pub outdoor_lookup: [f32; 16],
     pub outdoor_image: Option<Id<Image>>,
     /// Primary and secondary image per lightmap.
     pub lightmaps: Vec<[Option<Id<Image>>; 2]>,
@@ -766,6 +768,7 @@ fn gfx_world_body<R: BufRead>(w: &mut W<R>, s: &S) -> Result<GfxWorld> {
     material(w, s.ptr(384), s.slot(384))?;
     let flare = material(w, s.ptr(388), s.slot(388))?;
     g.sun_flare = (s.u8(380) != 0).then(|| (sun_flare(s), flare));
+    g.outdoor_lookup = std::array::from_fn(|k| s.f32(476 + 4 * k));
     g.outdoor_image = image(w, s.ptr(540), s.slot(540))?;
     let dyn_count = [n(692), n(696)];
     let shadowed = n(220).saturating_sub(n(216) + 1);

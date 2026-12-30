@@ -1900,6 +1900,10 @@ fallback; only the visible ones log a warning (9.13). The rest:
   times `particleCloudColor`, and under `OUTDOOR` alpha 0 where the
   flake's `worldOutdoorLookupMatrix` position has a z under the outdoor
   map's red at its xy. The lookup point is the flake's, not the corner's.
+- The lookup is biased as CoD4's (cod4-effects.md 13.1): `RB_GetCodeMatrix`'s case 0xec
+  (0x000f7528) adds the lookup of `-r_outdoorAwayBias` along the view's forward and
+  `r_outdoorDownBias` up, so it reads 32 units from the flake toward the eye. VERIFIED
+  (the decompile; view z is the forward, `_MatrixForViewer`).
 - `Cloud::Cull` (0x000a0870) culls the cloud by a sphere at its origin of
   the scale plus the larger of width and length, through
   `FxHelper::CullSphere` (0x000ab0d0), which rejects a sphere wholly
@@ -1932,7 +1936,7 @@ fallback; only the visible ones log a warning (9.13). The rest:
   of that sort. The four stock materials draw as the vertex-colour family
   (colour map times the vertex colour, which carries
   `particleCloudColor`), never fogged. The outdoor image is
-  `vcod_cod2::outdoor::OutdoorMap::generate` over the load's one
+  `vcod_cod2::outdoor::generate` over the load's one
   `ClipMap` (the prediction's) and `MapFile::outdoor_bounds`, built on a
   worker the first frame a map draws a cloud (no cloud draws until it
   is); its bounds skip
@@ -1941,9 +1945,8 @@ fallback; only the visible ones log a warning (9.13). The rest:
   8` (VERIFIED, `the_sky_flag_matches_the_material_files_on_the_snow_maps`).
   vcod samples it bilinear, clamped; retail's `sampler.outdoor` filter is
   not read. The cull tests the sides and near plane. Where vcod differs:
-  the motion stretch reads the velocity, not the last frame's origin;
-  every cloud material takes the outdoor test (all four stock ones are
-  `particle_cloud_outdoor`). `renderer::fx_cloud::tests` draws a turned,
+  the motion stretch reads the velocity, not the last frame's origin.
+  `renderer::fx_cloud::tests` draws a turned,
   stretched cloud half under a roof through the pass's pipelines on
   lavapipe against the HLSL on the CPU (rasterized with
   perspective-correct texcoords, blended on an 8-bit target): within 2 of

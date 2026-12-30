@@ -6,6 +6,7 @@ use crate::asset_source::{Asset, AssetSource};
 use crate::clipmap::ClipMap;
 use crate::game::Game;
 use anyhow::{Context, Result, anyhow, bail};
+use glam::Vec3;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI32, AtomicU32, Ordering::Relaxed};
 
@@ -416,6 +417,22 @@ pub struct ProbeCube {
     pub faces: Vec<Vec<Vec<u8>>>,
 }
 
+/// A map's `$outdoor` image, which rain and snow stop at: the height of the first solid under the
+/// sky (cod2-materials.md 9.14, cod4-effects.md 13.1).
+#[derive(Clone, Debug, PartialEq)]
+pub struct OutdoorMap {
+    /// The box its texels and height levels span.
+    pub mins: Vec3,
+    pub maxs: Vec3,
+    /// Row-major, `y * 512 + x`: the height level, 0..=255.
+    pub heights: Vec<u8>,
+}
+
+impl OutdoorMap {
+    /// `outdoorMapSize` (CoD2 Mac 0x32b960): texels across x and y, height levels.
+    pub const SIZE: [u32; 3] = [512, 512, 256];
+}
+
 /// A CoD 2 light grid corner (cod2-d3dbsp-format.md, lump 2).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct LightGridEntry {
@@ -495,6 +512,8 @@ pub struct MapWorld {
     pub spot_casters: Vec<SpotCasters>,
     /// CoD4 only: the reflection probes' cubes.
     pub reflection_probes: Vec<ProbeCube>,
+    /// CoD4 only: its zone's `$outdoor`. A CoD2 client builds its own.
+    pub outdoor: Option<OutdoorMap>,
     /// CoD4 only: each water material's spectrum, by material name.
     pub waters: Vec<(String, WaterSpectrum)>,
     /// CoD4 only, index-aligned with `soups`: each soup's reflection probe
