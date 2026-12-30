@@ -10435,7 +10435,8 @@ draw off one step of the same state each frame.
 killcam's playerstate, so the idle's sines run on the time the killer himself
 drew. `cg.frametime` in a fresh cgame's first frame is the whole server time,
 since `cg.oldTime` starts at 0 (15.7.1, "The frame time"): the idle factor is at
-once at its target and the turn sway at its own. A respawn or another player zeroes
+once at its target and the turn sway at its own. A demo held by `cl_freezeDemo` from
+its start has no such frame (cod11-demos.md 5). A respawn or another player zeroes
 the state later, in a frame of the usual length. VERIFIED (the instructions; and
 pictures of 1.1, 1.5 and UO: the gun in a killcam, at a demo's start and as a
 follow starts is within 0.03 px of retail's). vcod: `GunAim::frametime`,

@@ -80,8 +80,17 @@ pub struct ServerClock {
     demo_base: i32,
     /// A map restart's `CL_FirstSnapshot`, run at the end of the next frame.
     restart: bool,
+    /// The last [`Self::update_demo`]'s [`DemoClock::held`].
+    held: bool,
     server_time: i32,
     pub stats: ClockStats,
+}
+
+impl DemoClock {
+    /// `cl.serverTime` stands, at 0 before a frame ran, so `cg.frametime` is 0 on every frame.
+    pub fn held(self) -> bool {
+        self.freeze && self.timedemo_frames.is_none()
+    }
 }
 
 impl ServerClock {
@@ -139,6 +148,7 @@ impl ServerClock {
     /// frozen demo only seeds the delta, and `CG_ProcessSnapshots` lifts its time to the first
     /// snapshot's (cgame 0x3003043d); `timedemo` then overwrites the time.
     pub fn update_demo(&mut self, realtime: i32, snap: i32, nudge: i32, how: DemoClock) -> i32 {
+        self.held = how.held();
         if how.freeze {
             if self.delta.is_none() || snap < self.old_frame_snap {
                 self.first_snapshot(realtime, snap);
@@ -153,6 +163,11 @@ impl ServerClock {
             self.server_time = self.demo_base.wrapping_add(n.wrapping_mul(TIMEDEMO_MS));
         }
         self.server_time
+    }
+
+    /// Whether the last frame's time was a held demo's.
+    pub fn held(&self) -> bool {
+        self.held
     }
 
     /// `cls.state` 6, `CA_ACTIVE`.
@@ -513,10 +528,12 @@ mod tests {
         assert_eq!(c.update_demo(1500, 50_200, 0, freeze), 50_100);
         // The delta never moved, so thawed the time jumps to the wall's.
         assert_eq!(c.update_demo(1600, 50_200, 0, run), 50_600);
+        assert!(!c.held());
         // frozen before its first frame, it draws the first snapshot
         let mut c = ServerClock::default();
         assert_eq!(c.update_demo(1000, 50_000, 0, freeze), 50_000);
         assert_eq!(c.update_demo(9000, 50_000, 0, freeze), 50_000);
+        assert!(c.held());
     }
 
     #[test]
@@ -536,6 +553,7 @@ mod tests {
             timedemo_frames: Some(2),
         };
         assert_eq!(c.update_demo(1002, 50_100, 0, frozen), 50_100);
+        assert!(!c.held());
     }
 
     /// Mac 0x17b544.

@@ -61,6 +61,11 @@ impl Cod2Session {
         }
     }
 
+    /// Whether a demo stands on its drawn time ([`crate::play::demos::DemoTime::held`]).
+    pub fn demo_held(&self) -> bool {
+        self.demo.as_ref().is_some_and(|d| d.clock.held())
+    }
+
     /// The caller then runs `CL_DemoCompleted` (Mac 0x14c096): [`Self::timedemo_report`], the
     /// disconnect, `nextdemo`.
     pub fn demo_over(&self) -> bool {
