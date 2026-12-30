@@ -151,7 +151,9 @@ too, and the next one can delta from a frame ahead of the file's first
   (`0x1434a64`) keeps last frame's value, 0 when no frame ran before; the
   cgame then draws at the snapshot's time, as `CG_ProcessSnapshots` ends by
   lifting `cg.time` (`0x30207148`) to `cg.snap->serverTime` (VERIFIED,
-  `0x3003043d`);
+  `0x3003043d`). `cg.frametime` is taken before that, off the 0, so a demo held
+  from its start has 0 for it on every frame and the gun does not leave its place
+  (cod11-combat.md 17.4). vcod: `DemoClock::held`;
 - with `timedemo` set, `clc.timeDemoFrames` (`0x15ef014`) counts up and
   the time becomes `clc.timeDemoBaseTime` (`0x15ef01c`) plus 50 ms a
   frame, frozen or not (VERIFIED, `* 0x32` at `0x404d60`).

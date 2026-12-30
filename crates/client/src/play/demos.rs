@@ -186,6 +186,12 @@ impl DemoTime {
         self.delta.is_some()
     }
 
+    /// Whether a frozen demo's time stands. CoD2's `cl.serverTime` is 0 until a frame ran, so its
+    /// `cg.frametime` is 0 on every frame; CoD4's `CL_FirstSnapshot` sets it (cod2-demos.md 5).
+    pub fn held(&self) -> bool {
+        self.freeze && self.timedemo.is_none()
+    }
+
     /// Whether a primed frame reads its record: the first of the playback reads none.
     pub fn primed_read(&mut self) -> bool {
         std::mem::replace(&mut self.skipped, true)

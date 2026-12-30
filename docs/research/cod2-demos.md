@@ -147,7 +147,14 @@ retail does not (INFERRED from the store above).
   decompile's flow, no address range.
 - state 8: unless the demo plays with `cl_freezeDemo` set,
   `serverTime = realtime + serverTimeDelta`, never below
-  `oldServerTime`. No `cl_timeNudge` term (CoD1 has one).
+  `oldServerTime`. Frozen, `cl.serverTime` (`CoD2MP_s.exe` 0x96dd40) stands, at
+  0 when no frame ran before: `CL_FirstSnapshot` (0x402ec0) sets the delta,
+  `oldServerTime` and the base time, not it. `CG_DrawActiveFrame` takes
+  `cg.frametime` off that 0 before `CG_SetInitialSnapshot` (Mac 0x1df69e) puts
+  `cg.time` on the snapshot's, so it is 0, and below 0 and cut to 0 on the frames
+  after. VERIFIED (the stores; the branch at 0x40316e..0x403179). A demo that runs
+  has its server time for its first frame's. vcod: `DemoTime::held`.
+  No `cl_timeNudge` term (CoD1 has one).
   `CL_AdjustTimeDelta` (Mac 0x17b544) returns at once while a demo plays
   (its compare on +0x40188). INFERRED, the decompile's flow, no address
   range.

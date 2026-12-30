@@ -421,16 +421,16 @@ impl ViewFx {
         cg_fov: f32,
         gun_kick: [f32; 2],
         predicted: bool,
+        held: bool,
         land_z: f32,
         bob: Bob,
     ) -> ViewOut {
         let now = f.time_ms;
-        // `cg.oldTime` starts at 0, so a demo's first frame is as long as the server time and the
-        // idle clock starts at it. Our own starts with the life ([`GunState::respawn`]).
-        let last = self.last_ms.replace(now);
-        let msec = now
-            .saturating_sub(last.unwrap_or(if predicted { now } else { 0 }))
-            .max(0);
+        // `cg.oldTime` starts at 0, so a demo's first frame is as long as the server time, a held
+        // one's 0 (cod2-hud.md 18). Our own clock starts with the life ([`GunState::respawn`]).
+        let first = if predicted || held { now } else { 0 };
+        let last = self.last_ms.replace(now).unwrap_or(first);
+        let msec = now.saturating_sub(last).max(0);
         for ev in events {
             if let Some(q) = quake_of(ev) {
                 self.quakes.start(q, now);
@@ -701,7 +701,7 @@ mod tests {
         now: i32,
     ) -> [f32; 3] {
         let still = (Mat4::IDENTITY, [0.0; 2]);
-        drawn(fx, &body(life, words), None, still, kick, now).angles
+        drawn(fx, &body(life, words), None, still, kick, (now, false)).angles
     }
 
     /// One frame on `raw`, halfway from `from` when the body is a followed one.
@@ -711,7 +711,7 @@ mod tests {
         from: Option<&PlayerState2>,
         (camera, shock_kick): (Mat4, [f32; 2]),
         kick: &DamageKick,
-        now: i32,
+        (now, held): (i32, bool),
     ) -> ViewOut {
         use vcod_cod2::net::view::{PlayerView, SnapshotView};
         let weapons = scoped_rifle();
@@ -749,6 +749,7 @@ mod tests {
             80.0,
             [0.0; 2],
             from.is_none(),
+            held,
             0.0,
             bob,
         )
@@ -770,7 +771,15 @@ mod tests {
         let gun = |raw: &PlayerState2, from: Option<&PlayerState2>| {
             let kick = DamageKick::default();
             let still = (Mat4::IDENTITY, [0.0; 2]);
-            drawn(&mut ViewFx::default(), raw, from, still, &kick, 1000).gun
+            drawn(
+                &mut ViewFx::default(),
+                raw,
+                from,
+                still,
+                &kick,
+                (1000, false),
+            )
+            .gun
         };
         let (old, new) = (at(40, 40.0, 0.0, 100.0), at(80, 60.0, 1.0, 200.0));
         let half = at(60, 50.0, 0.5, 150.0);
@@ -790,7 +799,14 @@ mod tests {
         let raw = body(1, &[("velocity[0]", 100f32.to_bits())]);
         let at = |camera, shock| {
             let turn = (camera, shock);
-            drawn(&mut ViewFx::default(), &raw, None, turn, &kick, 1000)
+            drawn(
+                &mut ViewFx::default(),
+                &raw,
+                None,
+                turn,
+                &kick,
+                (1000, false),
+            )
         };
         let axes = crate::cod2_viewmodel::view_axes();
         let world = |o: &ViewOut| {
@@ -891,12 +907,12 @@ mod tests {
     fn a_demos_gun_drifts_on_the_server_time() {
         let breath = ("holdBreathScale", 1.0f32.to_bits());
         let sighted = [breath, ("fWeaponPosFrac", 1.0f32.to_bits())];
-        let mut fx = ViewFx::default();
-        let mut pitch = |life: i32, words: &[(&str, u32)], now: i32| {
+        let step = |fx: &mut ViewFx, life: i32, words: &[(&str, u32)], at: (i32, bool)| {
             let (raw, still) = (body(life, words), (Mat4::IDENTITY, [0.0; 2]));
-            let none = DamageKick::default();
-            drawn(&mut fx, &raw, Some(&raw), still, &none, now).angles[0]
+            drawn(fx, &raw, Some(&raw), still, &DamageKick::default(), at).angles[0]
         };
+        let mut fx = ViewFx::default();
+        let mut pitch = |life, words: &[_], now| step(&mut fx, life, words, (now, false));
         // `adsIdleAmount` 20 at one 100th. A scope's clock is stepped by the view and by the gun.
         let drift = |clock: i32| 0.2 * (clock as f32 * 0.001).sin();
         let opened = pitch(1, &sighted, 10_000);
@@ -909,6 +925,10 @@ mod tests {
             (second - drift(25_950)).abs() < 1e-3,
             "his next life: {second}"
         );
+        let mut fx = ViewFx::default();
+        for _ in 0..2 {
+            assert_eq!(step(&mut fx, 1, &sighted, (10_000, true)), 0.0, "held");
+        }
     }
 
     #[test]

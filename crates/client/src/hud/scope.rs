@@ -58,10 +58,14 @@ impl GunAim {
     }
 
     /// `cg.frametime` (`0x300339dc`), every frame whether the gun is stepped or not. The first
-    /// frame's is the whole server time, so a demo opens with the gun's idle at its full amount.
-    pub fn frametime(&mut self, now_ms: i32) -> i32 {
+    /// frame's is the whole server time, so a demo opens with the gun's idle at its full amount,
+    /// but 0 when the demo is `held` ([`crate::play::clock::DemoClock::held`]).
+    pub fn frametime(&mut self, now_ms: i32, held: bool) -> i32 {
         let last = std::mem::replace(&mut self.last_ms, now_ms);
-        now_ms.wrapping_sub(last).max(0)
+        match held {
+            true => 0,
+            false => now_ms.wrapping_sub(last).max(0),
+        }
     }
 
     /// The gun's angles off the view for `ps` (whose yaw and pitch are the

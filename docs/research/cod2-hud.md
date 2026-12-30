@@ -1008,8 +1008,10 @@ spring's angles handed in.
   server time: a demo opens with the idle clock at the server time and the stance
   factor at its target. VERIFIED (pictures: the gun of a demo's recorder is within
   0.3 px of retail's from the first picture on, 5 px off with a first frame of 0).
-  A held demo's gun stays where its first frame drew it, so a crouched or prone
-  player's is not yet at `duckedOfs` or `proneOfs`. VERIFIED (retail's shots).
+  A demo that `cl_freezeDemo` holds from its start has no such frame: its
+  `cg.frametime` is 0 on every one (cod2-demos.md 5). So nothing here moves, the
+  drift neither, and a crouched or prone player's gun is not yet at `duckedOfs` or
+  `proneOfs`. VERIFIED (retail's shots).
 - The clock's step is `(int)(speed * dt * 1000)`. `CoD2MP_s.exe` works it
   out on the x87 stack (0x4f606c, the view's 0x4f69d4; the sines 0x4f608f
   and 0x4f69f6). VERIFIED. `gfx_d3d_mp_x86_s.dll` passes 0x20000 and

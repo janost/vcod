@@ -405,9 +405,10 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   hands, sights, scope, prone, low health. The whole HUD is compared.
   CoD2's `salon_sights` fails, 9.4% off: down the sights retail lights the furniture
   flat and vcod keeps its shading. The rest of that picture is 0.2% off.
+- A held first frame is no frame of the running demo: on CoD1, UO and CoD2 the
+  view weapon has not moved yet (`cod2-hud.md` 18), on CoD4 it is in its place.
 - CoD4's `fp` compares the 25th picture of a `cl_avidemo 20` run, not a held first
-  frame: a held one has the gun on its way to rest and retail's `Connection
-  Interrupted`. vcod's picture `n - 2` has the moment of retail's `n`, for its
+  frame: a held one has retail's `Connection Interrupted`. vcod's picture `n - 2` has the moment of retail's `n`, for its
   effects picture `n`. The effects are off, the HUD is on. Two runs of retail
   differ in 0.2% of blocks, but the red of `crash_prone_hurt` pulses: 12% and 32%
   off in two runs.

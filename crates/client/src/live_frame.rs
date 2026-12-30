@@ -398,8 +398,9 @@ fn shader_clock(
 /// The two snapshots the frame lies between.
 #[derive(Clone, Copy)]
 struct Drawn<'a> {
-    /// `cg.time`.
+    /// `cg.time`, and whether a held demo stands on it.
     now: i32,
+    held: bool,
     /// `cg.snap`.
     a: &'a net::snapshot::Snapshot,
     b: &'a net::snapshot::Snapshot,
@@ -427,6 +428,7 @@ impl<'a> Drawn<'a> {
         let snap_ps = play::view::snap_ps(net.protocol(), a, b);
         Some(Drawn {
             now,
+            held: clock.held(),
             a,
             b,
             snap_ps,
@@ -1176,7 +1178,7 @@ impl LiveCx<'_> {
                 let replay = predicted.as_ref().filter(|_| local_player).map(|v| &v.pred);
                 // A follower's gun sways off the target's lerped view.
                 let ps = lerped.filter(|_| replay.is_none()).unwrap_or(&s.ps);
-                let time = drawn.map_or(0, |d| d.now);
+                let time = drawn.map_or((0, false), |d| (d.now, d.held));
                 hud.step_gun(p, ps, replay, time, weapons, view.gun_kick())
             }
             _ => None,

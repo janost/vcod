@@ -167,7 +167,7 @@ retail_shot() {
 		# pointers are fx_draw's and, for a spectator, cg_draw2D's.
 		local off=110ceac
 		[[ $VCOD_SCENE_ONLY == hud ]] || off+=' 74a8bc'
-		# a held first frame shows a player's gun on its way to rest and retail's
+		# a held first frame of a player's demo shows retail's
 		# "Connection Interrupted", so the demo runs, 50 ms a picture
 		if [[ $VCOD_SCENE_ONLY == hud ]]; then
 			UNTIL='dvar set cl_ingame 1' SETTLE=${SETTLE:-40} DVARS_OFF=$off SECS=300 \
