@@ -607,10 +607,6 @@ pub(crate) trait BotWorld {
     /// On a mantle edge the bot runs at the landing its probe proved, not
     /// at the node the edge ends at ([`crate::nav::Follower::mantle_land`]).
     const MANTLE_AIMS: bool;
-    /// A mantle edge down is taken from rest at its foot, facing the wall
-    /// ([`crate::nav::Follower::mantle_rests`]), even where CoD1's walks
-    /// proved the graph.
-    const MANTLE_RESTS: bool;
     /// A bot gives up a mantle edge up whose landing another body stands
     /// still on ([`crate::nav::Follower::mantle_held`]).
     const MANTLE_YIELDS: bool;
@@ -4363,8 +4359,6 @@ fn route_core<W: BotWorld>(
     follower.fall_kills = input.fall_kills;
     follower.long_mantles = W::LONG_MANTLES;
     follower.foot_slack = W::FOOT_SLACK;
-    // Only where a game's own step proved the graph (`NavGraph::step`).
-    follower.mantle_rests = g.step.is_some() || W::MANTLE_RESTS;
     follower.jump_cost = W::JUMP_COST;
     follower.aims_drops = W::PMOVE_PROBES;
     let body = crate::nav::Footing {
@@ -4501,10 +4495,9 @@ fn route_core<W: BotWorld>(
         {
             view.waypoint = Some([q.x, q.y, w[2]]);
         }
-        // A mantle down is climbed facing the wall, never backed down
-        // (only where a game's step proved the graph).
+        // A mantle down is climbed facing the wall, never backed down.
         view.run_off = !body.on_ladder
-            && ((follower.mantle_rests && view.mantle)
+            && (view.mantle
                 || follower.running_off(g, collision, at.into(), super::BACK_DOWN_HEIGHT));
         view.runs_down = W::PMOVE_PROBES
             && !body.on_ladder
