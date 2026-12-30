@@ -148,6 +148,8 @@ pub struct HostProfile {
     /// A mover's position comes off 1.5b's and UO's stored-float
     /// evaluation (`mover::bg_evaluate`).
     pub stored_movers: bool,
+    /// [`crate::game::mover::Movers::verbs_copy`].
+    pub mover_verbs_copy: bool,
     /// `G_RunFrame` ends in `CheckMatchTimeout` (cod15-protocol-diff.md
     /// 12). Only CoD1's frame reads it.
     pub match_timeout: bool,
@@ -572,6 +574,7 @@ const fn cod1(
         threads_on_last_dobjs: !v1,
         push: crate::push::PushRules::COD1,
         stored_movers: !v1,
+        mover_verbs_copy: false,
         match_timeout: !v1,
         spectator_inactivity: uo,
         setcvar_serverinfo: !v1,
@@ -693,6 +696,7 @@ pub static COD2: HostProfile = HostProfile {
     threads_on_last_dobjs: false,
     push: crate::push::PushRules::COD2,
     stored_movers: false,
+    mover_verbs_copy: false,
     match_timeout: false,
     spectator_inactivity: false,
     setcvar_serverinfo: true,
@@ -810,6 +814,7 @@ pub static COD4: HostProfile = HostProfile {
     threads_on_last_dobjs: true,
     push: crate::push::PushRules::COD4,
     stored_movers: true,
+    mover_verbs_copy: true,
     match_timeout: false,
     spectator_inactivity: false,
     setcvar_serverinfo: true,

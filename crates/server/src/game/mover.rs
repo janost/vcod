@@ -65,16 +65,17 @@ impl Plan {
         self.current.tr_time = self.current.tr_time.wrapping_add(frame_ms);
     }
 
-    /// `G_MoverTeam`'s tail for one group (0x5f9a2): at most one segment a frame. Returns the
-    /// notify owed, once, on the frame the last one settles.
+    /// Whether a verb's running segment is over at `now_ms` (0x5f9a2).
+    fn over(&self, now_ms: i32) -> bool {
+        self.notify.is_some()
+            && self.current.tr_type != TR_STATIONARY
+            && self.current.tr_time.wrapping_add(self.current.tr_duration) <= now_ms
+    }
+
+    /// At most one segment a frame. Returns the notify owed, once, on the frame the last one
+    /// settles.
     fn advance(&mut self, now_ms: i32) -> Option<&'static str> {
-        if self.notify.is_none()
-            || self.current.tr_type == TR_STATIONARY
-            || self.current.tr_time.wrapping_add(self.current.tr_duration) > now_ms
-        {
-            return None;
-        }
-        if self.step(now_ms) {
+        if self.over(now_ms) && self.step(now_ms) {
             self.notify.take()
         } else {
             None
@@ -335,6 +336,9 @@ pub struct Movers {
     rows: std::collections::HashMap<EntId, Mover>,
     /// A 1.5b or UO server's evaluation ([`bg_evaluate`]).
     pub stored: bool,
+    /// 1.7's move and rotate verbs set up on a copy of `r.currentOrigin` or `r.currentAngles`
+    /// (0x809ab30, 0x809b804), all but `rotateVelocity`: the next push makes the whole step.
+    pub verbs_copy: bool,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -359,12 +363,6 @@ struct Mover {
     /// A `func_static` with `takedamage` (0x5828a, 0x582d0): `G_Damage`
     /// calls its `use`, `Use_Static`, in place of any damage.
     use_static: bool,
-    /// The groups whose running segment ended this frame: one
-    /// `Reached_ScriptMover` link each (0x5fa17, 0x5faba).
-    reach_links: u8,
-    /// Both plans before this frame retired a segment, and the notifies owed: `G_MoverTeam` calls
-    /// `reached` only after a push that went through (0x558a0), so a blocked push puts them back.
-    unreached: Option<(Plan, Plan, Vec<&'static str>)>,
     /// A `func_door`, `func_door_rotating` or `func_rotating` ([`door`]).
     door: Option<door::Door>,
 }
@@ -402,13 +400,6 @@ pub struct Step {
     /// The pusher's box where it now is, which a listed entity's own link
     /// box must overlap before its trace runs (`G_MoverPush`, 0x5540e).
     pub moved_box: Option<(Vec3, Vec3)>,
-}
-
-/// One notify the integrator owes script this frame.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Done {
-    pub ent: EntId,
-    pub event: &'static str,
 }
 
 impl Movers {
@@ -480,13 +471,13 @@ impl Movers {
     }
 
     /// `moveto` and the axis verbs (movers doc 3). A moving entity starts where its trajectory has
-    /// it at `now_ms`, a frame ahead of `from`, the origin script reads (14). Returns the start,
-    /// which the verb writes and links (12.3).
+    /// it at `now_ms`, a frame ahead of `from`, the origin script reads (14). Returns what the verb
+    /// writes and links (12.3).
     pub fn move_to(&mut self, id: EntId, now_ms: i32, from: Vec3, dest: Vec3, m: Ramp) -> Vec3 {
         let row = self.row(id);
         let start = row.pos.start_toward(now_ms, from, dest, m);
         row.pos.notify = Some(MOVEDONE);
-        start
+        if self.verbs_copy { from } else { start }
     }
 
     /// The rotate verbs, per component from `from`, `r.currentAngles`; `rotateto`'s caller folds
@@ -496,7 +487,7 @@ impl Movers {
         let row = self.row(id);
         let start = row.apos.start_toward(now_ms, from, dest, m);
         row.apos.notify = Some(ROTATEDONE);
-        start
+        if self.verbs_copy { from } else { start }
     }
 
     /// CoD4's `vibrate` (0x809bad0): the angles swing by `sway` either side of `from`, a turn of
@@ -558,22 +549,11 @@ impl Movers {
     }
 }
 
-/// `G_RunMover` for one entity on its turn in the entity pass, after the frame's threads, so script
-/// reads the result on the next frame (movers doc 8). `.angles` is raw while a rotate runs and
-/// normalized once it ends, while the wire keeps the trajectory (12, "The residual yaw").
-pub fn run_one(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>, Option<Step>) {
-    match run_turn(host, cx, id) {
-        (done, Turn::Push(step)) => (done, Some(step)),
-        (done, Turn::Team(step)) => (done, step),
-        (done, Turn::Done) => (done, None),
-    }
-}
-
 /// What a mover's turn in the entity pass leaves for the server.
 pub enum Turn {
     /// Nothing to push; `reached` and the think have run.
     Done,
-    /// One brush model's push ([`run_one`]).
+    /// One brush model's push; [`reached`] or [`stall`] is owed after it.
     Push(Step),
     /// A moving team master's `G_MoverTeam` (0x55684): its own push, if
     /// any, then each part's in chain order, all put back on a block
@@ -581,22 +561,24 @@ pub enum Turn {
     Team(Option<Step>),
 }
 
-/// [`run_one`] that hands a moving team master's turn back whole.
-pub fn run_turn(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> (Vec<Done>, Turn) {
+/// `G_RunMover` for one entity on its turn in the entity pass, after the frame's threads, so script
+/// reads the result on the next frame (movers doc 8). `.angles` is raw while a rotate runs and
+/// normalized once it ends, while the wire keeps the trajectory (12, "The residual yaw").
+pub fn run_turn(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> Turn {
     let team = is_moving(host, id)
         && host
             .ents
             .get(id)
             .is_some_and(|e| !e.team.slave && e.team.chain.is_some());
-    let (done, step) = evaluate(host, cx, id, false);
+    let step = evaluate(host, cx, id, false);
     if team {
-        return (done, Turn::Team(step));
+        return Turn::Team(step);
     }
     match step {
-        Some(step) => (done, Turn::Push(step)),
+        Some(step) => Turn::Push(step),
         None => {
             reached(host, cx, id);
-            (done, Turn::Done)
+            Turn::Done
         }
     }
 }
@@ -611,58 +593,20 @@ fn is_moving(host: &GameHost, id: EntId) -> bool {
     })
 }
 
-/// One part's evaluation inside `G_MoverTeam`: [`run_one`] with no
-/// `reached`, which the team's walk calls once every part has pushed.
-pub fn evaluate_part(
-    host: &mut GameHost,
-    cx: &mut vcod_gsc::Cx,
-    id: EntId,
-) -> (Vec<Done>, Option<Step>) {
-    evaluate(host, cx, id, true)
-}
-
-fn evaluate(
-    host: &mut GameHost,
-    cx: &mut vcod_gsc::Cx,
-    id: EntId,
-    part: bool,
-) -> (Vec<Done>, Option<Step>) {
+/// `G_MoverTeam`'s evaluation (0x556b0) of one mover, `part` of a moving team: the move the running
+/// trajectories make, put on the entity and handed on for the push. No segment ends here, that is
+/// [`reached_part`]'s, after the push (0x558a0).
+pub fn evaluate(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, part: bool) -> Option<Step> {
     let level_ms = host.level_time_ms;
     let link_snap = host.profile.link_snap;
-    let mut done = Vec::new();
-    let Some(mut m) = host.movers.rows.remove(&id) else {
-        return (done, None);
-    };
-    if host.ents.get(id).is_none() {
-        return (done, None);
-    }
+    let mut m = host.movers.rows.remove(&id)?;
+    host.ents.get(id)?;
     // `G_RunMover` reaches `G_MoverTeam` only off a moving trajectory
     // (0x57666..0x57670), which then pushes every part.
     let moving = part
         || [&m.pos, &m.apos]
             .iter()
             .any(|p| p.started && p.current.tr_type != TR_STATIONARY);
-    m.reach_links = [&m.pos, &m.apos]
-        .iter()
-        .filter(|p| {
-            p.notify.is_some() && level_ms >= p.current.tr_time.wrapping_add(p.current.tr_duration)
-        })
-        .count() as u8;
-    let unadvanced = (m.pos.clone(), m.apos.clone());
-    for plan in [&mut m.pos, &mut m.apos] {
-        if let Some(e) = plan.advance(level_ms) {
-            done.push(Done { ent: id, event: e });
-        }
-    }
-    // Groups whose running segment ended this frame.
-    let (pos_reached, apos_reached) = (
-        m.pos.current != unadvanced.0.current,
-        m.apos.current != unadvanced.1.current,
-    );
-    m.unreached = (m.pos != unadvanced.0 || m.apos != unadvanced.1).then(|| {
-        let events = done.iter().map(|d| d.event).collect();
-        (unadvanced.0, unadvanced.1, events)
-    });
     let angles_atom = cx.intern_folded("angles");
     // `.angles` is `r.currentAngles` itself (script field 16, offset 0x140).
     let before = host.vec_field_at(cx, id, angles_atom);
@@ -674,7 +618,7 @@ fn evaluate(
     if m.pos.started {
         moved.0 = origin - before_origin;
     }
-    let origin = if moving && !pos_reached {
+    let origin = if moving {
         before_origin + moved.0
     } else {
         origin
@@ -686,18 +630,11 @@ fn evaluate(
             before
         };
         moved.1 = target - before;
-        let turned = if apos_reached {
-            target
-        } else {
-            before + moved.1
-        };
+        let turned = before + moved.1;
         (turned, link_snap(turned))
     } else {
         (before, before)
     };
-    // `Reached_ScriptMover` quantizes after the links, so no link snaps it.
-    let reached_at = (!m.sine && done.iter().any(|d| d.event == ROTATEDONE))
-        .then(|| (host.profile.reached_angles)(link_snap(m.apos.current.base)));
     let fields = [
         (m.pos.started, "origin", origin),
         (m.apos.started || moving, "angles", angles),
@@ -727,31 +664,13 @@ fn evaluate(
         let (origin, angles) = pose(host, cx, id);
         host.link_entity_at(cx, id, Some((origin.into(), angles.into())));
     }
-    if let Some(a) = reached_at {
-        let _ = host.write_field(cx, id, angles_atom, vcod_gsc::Value::Vector(a.into()));
-        // A trace turns a brush model by `r.currentAngles` as it finds them, so the quantized
-        // angles clip from here on with no link (movers doc 22).
-        let model = host
-            .ents
-            .get(id)
-            .and_then(|e| e.brush_model)
-            .filter(|&n| n > 0);
-        if let Some(model) = model {
-            let (origin, _) = pose(host, cx, id);
-            if let Some(world) = &host.world {
-                world.collision.set_model_pose(model as usize, origin, a);
-            }
-        }
-    }
     host.movers.rows.insert(id, m);
-    // A push runs first and a blocked one never reaches `reached`
-    // (`crate::game::script::ScriptRuntime::push_mover`).
-    (done, step)
+    step
 }
 
-/// A verb's closing `trap_LinkEntity`, at the `origin` and `angles` it left:
-/// a brush model's clip is put there, and its next move pushes from there.
-pub fn verb_linked(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
+/// The `trap_LinkEntity` a verb and `Reached_ScriptMover` close with, at the `origin` and `angles`
+/// they left: a brush model's clip is put there, and its next move pushes from there.
+pub fn relink(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     host.link_entity(cx, id);
     let pose = pose(host, cx, id);
     if let Some(m) = host.movers.rows.get_mut(&id)
@@ -763,7 +682,7 @@ pub fn verb_linked(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
 
 /// `G_MoverTeam`'s tail (0x558a0), after the move went through: each group's `reached` once its
 /// time is up, then `ReturnToPos1` when it is due. A sine mover in any state but a leg is retail's
-/// `G_Error` (movers doc 18). A verb's `Reached_ScriptMover` links again.
+/// `G_Error` (movers doc 18).
 pub fn reached(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
     reached_part(host, cx, id);
     run_think(host, cx, id);
@@ -772,12 +691,7 @@ pub fn reached(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
 /// [`reached`] for one part of a team, with no think: `G_MoverTeam`'s
 /// tail runs every part's `reached`, `G_RunMover` the master's think.
 pub fn reached_part(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
-    let links = host.movers.rows.get(&id).map_or(0, |m| m.reach_links);
-    for _ in 0..links {
-        if let Some(link) = host.area.last_link(id.0) {
-            host.area.link(id.0, &link);
-        }
-    }
+    reached_script(host, cx, id);
     let binary = host
         .movers
         .rows
@@ -800,6 +714,46 @@ pub fn reached_part(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
                 door::reached(host, cx, id);
             } else {
                 reached_binary(host, cx, id);
+            }
+        }
+    }
+}
+
+/// `Reached_ScriptMover` (0x5f98c): a group whose segment is over starts the next one, or settles
+/// where the verb was to end, and the entity goes there with no push (movers doc 12.7).
+fn reached_script(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) {
+    let now = host.level_time_ms;
+    for (apos, field) in [(false, "origin"), (true, "angles")] {
+        let Some(m) = host.movers.rows.get_mut(&id) else {
+            return;
+        };
+        let plan = if apos { &mut m.apos } else { &mut m.pos };
+        if !plan.over(now) {
+            continue;
+        }
+        let event = plan.advance(now);
+        let mut at = plan.at(now);
+        if apos {
+            at = (host.profile.link_snap)(at);
+        }
+        let atom = cx.intern_folded(field);
+        let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(at.into()));
+        relink(host, cx, id);
+        let Some(event) = event else {
+            continue;
+        };
+        host.engine_notifies.push((id, event, Vec::new()));
+        if !apos {
+            continue;
+        }
+        // Quantized after the link, so no link snaps it. A trace turns a brush model by
+        // `r.currentAngles` as it finds them, so these clip with no link (movers doc 22).
+        let a = (host.profile.reached_angles)(at);
+        let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(a.into()));
+        if let Some(model) = submodel(host, id) {
+            let (origin, _) = pose(host, cx, id);
+            if let Some(world) = &host.world {
+                world.collision.set_model_pose(model, origin, a);
             }
         }
     }
@@ -886,7 +840,7 @@ fn set_mover_state(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId, state:
     let origin = bg_evaluate(m.pos.stored, &m.pos.current, level);
     let atom = cx.intern_folded("origin");
     let _ = host.write_field(cx, id, atom, vcod_gsc::Value::Vector(origin.into()));
-    verb_linked(host, cx, id);
+    relink(host, cx, id);
 }
 
 /// `Use_BinaryMover` (0x560ec; combat doc 5.9.3), every sine mover's `use`. A use during a leg runs
@@ -1127,10 +1081,8 @@ pub fn spawn_sine(
             sine: true,
             init_mover: true,
             use_static: false,
-            reach_links: 0,
             binary: Binary::Pos1,
             return_at: None,
-            unreached: None,
             door: None,
         },
     );
@@ -1212,23 +1164,21 @@ fn spawn_static(
             sine: false,
             init_mover: true,
             use_static,
-            reach_links: 0,
             binary: Binary::Pos1,
             return_at: None,
-            unreached: None,
             door: None,
         },
     );
     true
 }
 
-/// Whether a group of `id` came into this frame on a `TR_SINE`, whose push crushes what fits
+/// Whether a group of `id` runs on a `TR_SINE`, whose push crushes what fits
 /// nowhere (1.1d 0x55617, 1.7 0x80999d9): a [`spawn_sine`] mover or one a script vibrates.
 pub fn on_sine(host: &GameHost, id: EntId) -> bool {
-    host.movers.rows.get(&id).is_some_and(|m| {
-        let now = (&m.pos, &m.apos);
-        let (pos, apos) = m.unreached.as_ref().map_or(now, |(p, a, _)| (p, a));
-        [pos, apos].iter().any(|p| p.current.tr_type == TR_SINE)
+    (host.movers.rows.get(&id)).is_some_and(|m| {
+        [&m.pos, &m.apos]
+            .iter()
+            .any(|p| p.current.tr_type == TR_SINE)
     })
 }
 
@@ -1285,13 +1235,25 @@ pub fn is_init_mover(host: &GameHost, id: EntId) -> bool {
     host.movers.rows.get(&id).is_some_and(|m| m.init_mover)
 }
 
-/// [`run_one`] for every mover by entity number, the pushes dropped: the
-/// tests' stand-in for the entity pass.
-pub fn run(host: &mut GameHost, cx: &mut vcod_gsc::Cx) -> Vec<Done> {
+/// [`run_turn`] with its push dropped, returning the notifies it owes script: the tests' stand-in
+/// for a turn in the entity pass.
+#[cfg(any(test, feature = "testing"))]
+pub fn run_one(host: &mut GameHost, cx: &mut vcod_gsc::Cx, id: EntId) -> Vec<&'static str> {
+    let owed = host.engine_notifies.len();
+    if !matches!(run_turn(host, cx, id), Turn::Done) {
+        reached(host, cx, id);
+    }
+    let done = host.engine_notifies.split_off(owed);
+    done.into_iter().map(|(_, event, _)| event).collect()
+}
+
+/// [`run_one`] for every mover by entity number.
+#[cfg(any(test, feature = "testing"))]
+pub fn run(host: &mut GameHost, cx: &mut vcod_gsc::Cx) -> Vec<&'static str> {
     let mut ids: Vec<EntId> = host.movers.rows.keys().copied().collect();
     ids.sort_by_key(|i| i.0);
     ids.into_iter()
-        .flat_map(|id| run_one(host, cx, id).0)
+        .flat_map(|id| run_one(host, cx, id))
         .collect()
 }
 
@@ -1304,22 +1266,6 @@ pub fn is_mover(host: &GameHost, id: EntId) -> bool {
 /// where it was, its fields and its clip, and every trajectory runs a frame
 /// later (movers doc, section 12).
 pub fn stall(host: &mut GameHost, cx: &mut vcod_gsc::Cx, step: &Step) {
-    let Some(m) = host.movers.rows.get_mut(&step.ent) else {
-        return;
-    };
-    if let Some((pos, apos, events)) = m.unreached.take() {
-        m.pos = pos;
-        m.apos = apos;
-        for e in events {
-            if let Some(i) = host
-                .engine_notifies
-                .iter()
-                .rposition(|(ent, ev, _)| *ent == step.ent && *ev == e)
-            {
-                host.engine_notifies.remove(i);
-            }
-        }
-    }
     let Some(m) = host.movers.rows.get_mut(&step.ent) else {
         return;
     };

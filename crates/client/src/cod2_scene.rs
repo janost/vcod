@@ -39,8 +39,11 @@ use vcod_cod2::net::flags::{EF_DEAD, EF_NODRAW, SOLID_BMODEL};
 /// `bg_itemlist` rows 1..=128 are the weapons by their CS 7 index.
 const MAX_WEAPON_ITEMS: i32 = 128;
 /// `bg_itemlist`'s rows past the weapons (`cod2_lnxded` .data 0x81850c0,
-/// `bg_numItems` 131): their world model, `xmodel/` stripped.
-const ITEM_MODELS: [(i32, &str); 2] = [(129, "health_small"), (130, "health_large")];
+/// `bg_numItems` 131): their world model, `xmodel/` stripped, and pickup sound.
+pub const ITEM_ROWS: [(i32, &str, &str); 2] = [
+    (129, "health_small", "health_pickup_small"),
+    (130, "health_large", "health_pickup_large"),
+];
 
 /// What a non-player entity draws as.
 #[derive(Clone, Debug, PartialEq)]
@@ -145,10 +148,10 @@ pub fn resolve(e: &EntityView, cs: &ConfigStrings, render_time: i32) -> Option<V
         ET_SCRIPTMOVER => model_at(cs, index).map(Visual2::Model),
         // `CG_Item` (Mac 0x164550): `index` into `bg_itemlist`.
         ET_ITEM if index <= MAX_WEAPON_ITEMS => weapon_at(cs, index).map(Visual2::Item),
-        ET_ITEM => ITEM_MODELS
+        ET_ITEM => ITEM_ROWS
             .iter()
-            .find(|(row, _)| *row == index)
-            .map(|(_, m)| Visual2::Model(m.to_string())),
+            .find(|(row, ..)| *row == index)
+            .map(|(_, m, _)| Visual2::Model(m.to_string())),
         // `CG_Missile` (Mac 0x1646da) waits out `time`.
         ET_MISSILE if e.raw.i32_at(es!("time")) <= render_time => {
             weapon_at(cs, e.weapon).map(Visual2::Missile)
@@ -1063,7 +1066,7 @@ pub(crate) mod tests {
             return;
         };
         vcod_cod2::model::register();
-        for (_, m) in ITEM_MODELS {
+        for (_, m, _) in ITEM_ROWS {
             if let Err(e) = vcod_common::model::load(&fs, m) {
                 panic!("{m}: {e:#}");
             }

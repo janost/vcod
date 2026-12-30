@@ -143,10 +143,8 @@ pub enum ThinkTiming {
 /// owed.
 #[derive(Clone, Copy, PartialEq, Eq, Debug)]
 pub enum HeadOrder {
-    /// The bots, then `SV_CalcPings` (CoD1).
-    BotsPings,
     /// Configstrings 0 and 1 and the mirror, the bots, `SV_CalcPings`
-    /// (CoD2 0x80969b0).
+    /// (1.1d 0x808d090, 1.5b 0x8094628, UO 0x809558b, CoD2 0x8096d16).
     CsBotsPings,
     /// `SV_CalcPings`, then `SV_PreFrame`: the bots, configstrings 0 and 1,
     /// the mirror (CoD4 1.7 0x8177318).
@@ -273,9 +271,8 @@ pub trait GameModule: Sized {
         true
     }
 
-    /// Under [`HeadOrder::CsBotsPings`] or [`HeadOrder::PingsBotsCs`]: the
-    /// engine configstrings' changes.
-    fn configstrings_head(_e: &mut Engine<Self>) {}
+    /// The engine configstrings' changes.
+    fn configstrings_head(e: &mut Engine<Self>);
     /// The bots' cmds, once a `SV_Frame` ahead of the frames.
     fn bots(e: &mut Engine<Self>);
     /// `SV_CalcPings`.
@@ -496,10 +493,6 @@ fn head<G: GameModule>(e: &mut Engine<G>) {
         G::calc_pings(e);
     };
     match G::HEAD {
-        HeadOrder::BotsPings => {
-            bots(e);
-            pings(e);
-        }
         HeadOrder::CsBotsPings => {
             cs(e);
             bots(e);

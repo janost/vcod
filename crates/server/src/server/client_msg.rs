@@ -694,11 +694,8 @@ impl Server {
                 to.clone_from(from);
             }
         }
-        // The frame's diff leaves nothing unsent but the engine's own slots 0 and 1.
         let core = &self.core;
-        if (0..2)
-            .chain(slots)
-            .any(|i| core.sent_configstrings.get(i) != core.configstrings.get(i))
+        if (slots.into_iter()).any(|i| core.sent_configstrings.get(i) != core.configstrings.get(i))
         {
             self.broadcast_configstring_changes();
         }

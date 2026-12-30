@@ -8370,7 +8370,7 @@ The other walks and links:
   such group (`mover::reached`). INFERRED: the entity keeps its place, but
   each link runs its node's push-down, one level further.
   `ScriptEntCmd_MoveTo` and the other verbs link at their start
-  (`mover::verb_linked`).
+  (`mover::relink`).
 - `G_RunClient` (UO 0x41dfc) on a seated rider: `G_SetFixedLink` mode 2
   writes `r.currentOrigin` from the seat link, the tag of the vehicle as it
   stands shifted by the link's offset, then links him (coduo-vehicles.md

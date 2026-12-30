@@ -1651,6 +1651,15 @@ addresses given):
   (0x80999d9), and the binary names no `func_bobbing` or `func_pendulum`
   (`strings`). A script's `vibrate` reaches it (cod4-gsc.md 9.5.1).
 
+**A verb on a moving mover.** `moveTo`, the axis moves, `rotateTo` and the axis
+rotates hand the setup (0x809a3c0) a copy of `r.currentOrigin` or
+`r.currentAngles` on the stack (0x809b6b1, 0x809ab30, 0x809a9dc, 0x809b804),
+where 1.1's, 1.5's, UO's and CoD2's (0x81193f9, 0x8119531) hand it the field. The
+setup evaluates the old trajectory into the copy, so the entity is linked where it
+was and the next push makes the whole step. `rotateVelocity` (0x809b178) still
+writes `r.currentAngles` (0x809b22a, 0x809b4d4), and `moveGravity` evaluates its
+arc at its start. VERIFIED (the instructions). vcod: `Movers::verbs_copy`.
+
 `Reached_ScriptMover` (0x809ac0e) leaves a finished turn's pitch and roll at
 `(x - floor(x + 0.5)) * 360` of the turns, its yaw through 0x8190540, with no
 short grid (0x809acc3..0x809ad63): a pitch of 4 stays 4, where 1.1's reads
@@ -1728,8 +1737,7 @@ VERIFIED, a loopback run on mp_crash
 (`crates/cod4/tests/fixtures/net/play-1.7-modelrider-thrower.txt`, its probe
 `fixtures/gsc/model_rider`): a client in the hood of a sedan script model throws
 a C4 down onto it and the script moves the car. `cod4::capture_ab`'s
-`cod4_model_rider_ab` replays it, every word but one: the C4's pitch in one
-snapshot of the tilt, 17.1579, lies on the edge between two of the wire's shorts.
+`cod4_model_rider_ab` replays it, every word.
 
 | Case | Observed |
 |---|---|
@@ -1737,7 +1745,8 @@ snapshot of the tilt, 17.1579, lies on the edge between two of the wire's shorts
 | `moveZ`, `moveX` | it goes along to the bit |
 | `rotateYaw(90)` | carried round the car's origin, its own yaw 90 on |
 | `rotatePitch(10)` on the turned car | carried down with the hood, its pitch up by the car's; four times on the way its roll or height jumps: it has lost the hood, dropped and stuck again |
-| A hop, `moveZ(16)` and back | up and down with it |
+| A swing, `rotateYaw(-30, 0.4)` 0.2 s into `rotateYaw(30, 0.4)` | round with the car, but for the last frame: the car turns 78.75 to 71.25, the C4 half of it |
+| A hop, `moveZ(16, 0.3, 0, 0.2)`, `wait 0.3`, `moveZ(-16, 0.3, 0.1, 0.1)`, the chain of the stock `explodeAnim` | up and down with it. The second verb leaves the car at 127.625 and the push takes both to 128.125; on the last frame both go to 112.125 and the car alone on to 111.625, so the C4 drops and sticks again |
 | `car.origin = ` 20 up | left behind: it falls through the car's old place to the floor |
 
 VERIFIED, two throwaway runs of the same scene: a fall of 30 in 0.1 s takes the

@@ -1335,6 +1335,11 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
             },
         ));
     }
+    // CoD2's `Touch_Item` frees a placed item too (0x8105feb).
+    if host.profile.game == vcod_common::game::Game::Cod2 {
+        host.free_entity(id);
+        return;
+    }
     let respawn = respawn_secs(host, cx, id, state.index as usize);
     if let Some(e) = host.ents.get_mut(id) {
         if let Some(i) = e.item.as_mut() {
@@ -1346,8 +1351,7 @@ pub fn touch(host: &mut GameHost, cx: &mut Cx, id: EntId, slot: usize, touched: 
     // Contents 0 and a link (0x4d90c, 0x4da33): out of the tree.
     link(host, cx, id, 0);
     let now = host.level_time_ms;
-    // CoD2's `Touch_Item` (0x8105cac) frees a placed item too.
-    if state.dropped || host.profile.game != vcod_common::game::Game::Cod1 {
+    if state.dropped {
         host.ents
             .schedule(id, ThinkFn::Free, now + FREE_AFTER_PICKUP_MS);
     } else if let Some(secs) = respawn {

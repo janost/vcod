@@ -24,7 +24,7 @@ reads. The whole takes, and those a later take replaced, are in git at
 | `killcam` | `tools/run_probe_cod2.sh` with `probe_killcam.gsc` | `crates/server/src/game/cod2_killcam_ab.rs` |
 | `movers` | `tools/run_probe_cod2.sh still30` with `probe_movers.gsc`; the entity rows are the moved brush model's and the spawned mp40's | `crates/server/src/game/cod2_movers_ab.rs` |
 | `moves` | `tools/run_probe_cod2.sh`, one move script per file | `tests/moves_ab.rs`, `tests/anim_ab.rs`, `crates/server/src/game/cod2_ladder.rs`, `crates/client/src/play/cod2_predict.rs` |
-| `pickup` | `tools/run_probe_cod2.sh` with `probe_pickup.gsc` | `crates/server/src/game/cod2_pickup_ab.rs` |
+| `pickup` | `tools/run_probe_cod2.sh` with `probe_pickup.gsc`, `toujane-health` with `probe_health.gsc` | `crates/server/src/game/cod2_pickup_ab.rs` |
 | `scriptmodel` | `tools/run_probe_cod2_gsc.sh` with `probe_scriptmodel.gsc` (`sherman.txt`) or `probe_pallets.gsc` (`pallets.txt`), no client | `crates/server/src/game/cod2_scriptmodel_ab.rs` |
 | `shots` | `tools/run_probe_cod2_gsc.sh` with `probe_shotspot.gsc`, one demo a spot (below) | `tools/retail_shot_diff.sh cod2` |
 | `skel` | `cod2_lnxded` under gdb (`tools/re/cod2_skel_gdb.py`), the pose build per player | `tests/skel_ab.rs` |
