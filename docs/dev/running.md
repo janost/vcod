@@ -159,7 +159,8 @@ in its `KNOBS` table.
 ## The F3 overlay
 
 F3 (`--debug-overlay`) shows frame, draw, vis, shader, fog, audio, camera and
-(online) prediction, net and snapshot counters.
+(online) prediction, net and snapshot counters. A line too wide for the window
+goes on in the next row.
 
 | Line | Reads |
 |---|---|
