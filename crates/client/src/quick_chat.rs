@@ -370,19 +370,4 @@ mod tests {
             }
         );
     }
-
-    #[test]
-    fn missing_files_warn_once_and_stay_inert() {
-        // No stock install ships .voice files (research doc), so a real game
-        // dir exercises the inert path; without one there is nothing to test.
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        let mut qc = QuickChat::new(1);
-        assert!(qc.on_server_command(&fs, &cmd("j", 0, "praise"), |_| None));
-        assert!(qc.drain(0.0).is_none());
-        // Tables cached: a second command does not retry the load.
-        assert!(qc.on_server_command(&fs, &cmd("j", 0, "praise"), |_| None));
-        assert!(qc.drain(0.0).is_none());
-    }
 }

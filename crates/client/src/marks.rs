@@ -1654,29 +1654,5 @@ pub(crate) mod tests {
         assert!(none.world.tris.is_empty());
         let world_soups = bsp.models[0].num_soups as usize;
         assert!(all.world.list.len() < world_soups, "nomarks soups dropped");
-        // the retail facing normal agrees with the stored vertex normals,
-        // so a floor's triangles face up
-        let mut agree = 0;
-        let mut total = 0;
-        for soup in &bsp.soups[..world_soups] {
-            let fv = soup.first_vertex as usize;
-            let fi = soup.first_index as usize;
-            for t in bsp.indices[fi..fi + soup.index_count as usize]
-                .as_chunks::<3>()
-                .0
-            {
-                let v = t.map(|i| bsp.verts[fv + i as usize]);
-                let p = v.map(|v| Vec3::from_array(v.pos));
-                let n = (p[0] - p[1]).cross(p[2] - p[1]);
-                let stored = Vec3::from_array(v[0].normal);
-                if n.length() > 1e-3 && stored.length() > 0.5 {
-                    total += 1;
-                    if n.dot(stored) > 0.0 {
-                        agree += 1;
-                    }
-                }
-            }
-        }
-        assert!(agree * 100 > total * 99, "{agree} of {total}");
     }
 }

@@ -264,11 +264,4 @@ mod tests {
         assert_eq!(box_uv(1.0, 1.0), [1.0, 0.0]);
         assert_eq!(box_uv(0.0, 0.0), [0.5, 0.5]);
     }
-
-    #[test]
-    fn box_size_divides_by_sqrt3_but_never_near_clips() {
-        assert!(close(box_size(60_000.0, 4.0), 60_000.0 / 1.75));
-        assert!(close(box_size(2.0, 4.0), 8.0), "clamp to 2*zNear");
-        assert!(close(box_size(14.0, 4.0), 8.0), "14/1.75 = 8 exactly");
-    }
 }

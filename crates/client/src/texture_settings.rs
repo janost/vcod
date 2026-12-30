@@ -811,12 +811,6 @@ mod tests {
         }
     }
 
-    #[test]
-    fn the_last_custom_level_ends_the_chain() {
-        assert_eq!(next_custom_level("a#3.tga").as_deref(), Some("a#4.tga"));
-        assert_eq!(next_custom_level("x#9223372036854775807.tga"), None);
-    }
-
     /// 0x4ebb90 runs in place, so the next level filters the tint down.
     #[test]
     fn color_mip_levels_tint_each_level_from_the_tinted_one_above() {
@@ -931,37 +925,17 @@ mod tests {
     }
 
     #[test]
-    fn picmip_drops_compressed_levels_while_sides_exceed_four() {
-        let mips = (0..4).map(|l| vec![l as u8; 8]).collect();
-        let mut img = Image {
-            width: 16,
-            height: 8,
-            data: ImageData::Bc {
-                format: TextureFormat::Bc1RgbaUnorm,
-                mips,
-            },
-        };
+    fn picmip_drops_compressed_levels_while_sides_exceed_four_and_stay_whole_blocks() {
         let chain = Mips {
             chain: true,
             custom: None,
         };
-        prepare(&mut img, 3, None, bits(16), chain);
-        // 16x8 -> 8x4, then 4 is not above 4
-        assert_eq!((img.width, img.height), (8, 4));
-        let ImageData::Bc { mips, .. } = &img.data else {
-            unreachable!()
-        };
-        assert_eq!(mips.len(), 3);
-        assert_eq!(mips[0][0], 1);
-    }
-
-    #[test]
-    fn picmip_keeps_compressed_levels_whole_blocks() {
-        let chain = Mips {
-            chain: true,
-            custom: None,
-        };
-        for ((w, h), picmip, want) in [((12, 12), 1, (12, 12)), ((24, 24), 2, (12, 12))] {
+        // size, picmip, size left, levels left: 16x8 stops at 8x4, as 4 is not above 4
+        for ((w, h), picmip, want, left) in [
+            ((16, 8), 3, (8, 4), 3),
+            ((12, 12), 1, (12, 12), 4),
+            ((24, 24), 2, (12, 12), 3),
+        ] {
             let mut img = Image {
                 width: w,
                 height: h,
@@ -972,6 +946,10 @@ mod tests {
             };
             prepare(&mut img, picmip, None, bits(16), chain);
             assert_eq!((img.width, img.height), want, "{w}x{h} at {picmip}");
+            let ImageData::Bc { mips, .. } = &img.data else {
+                unreachable!()
+            };
+            assert_eq!((mips.len(), mips[0][0]), (left, 4 - left as u8), "{w}x{h}");
         }
     }
 
@@ -1075,43 +1053,24 @@ mod tests {
         assert_eq!(levels.len(), 2);
         // 2x1: (0 + 10 + 40 + 50) / 4 = 25, (20 + 30 + 60 + 70) / 4 = 45
         assert_eq!(levels[0], vec![25, 0, 0, 255, 45, 0, 0, 255]);
-        // 1x1 from a one-high level: the pair's mean, truncated
+        // 1x1 from a one-high level: the pair's mean
         assert_eq!(levels[1], vec![35, 0, 0, 255]);
         assert_eq!(px(&img).len(), 32);
-    }
 
-    #[test]
-    fn box_filter_truncates() {
+        // 3/4, 4/4, 5/4, 6/4 truncate
         let mut img = rgba(2, 2, vec![1, 2, 3, 4, 0, 0, 0, 0, 0, 0, 0, 0, 2, 2, 2, 2]);
-        let levels = prepare(
-            &mut img,
-            0,
-            None,
-            Store::default(),
-            Mips::chain("a", &no_files),
-        );
-        // 3/4, 4/4, 5/4, 6/4
+        let chain = Mips::chain("a", &no_files);
+        let levels = prepare(&mut img, 0, None, Store::default(), chain);
         assert_eq!(levels, vec![vec![0, 1, 1, 1]]);
-    }
-
-    #[test]
-    fn nomipmaps_uploads_level_zero_only() {
-        let mut img = rgba(2, 2, vec![9; 16]);
-        assert!(
-            prepare(
-                &mut img,
-                0,
-                None,
-                Store::default(),
-                Mips::single("a", &no_files)
-            )
-            .is_empty()
-        );
-        assert!(prepare(&mut img, 0, None, Store::default(), Mips::default()).is_empty());
+        // `nomipmaps` uploads level zero only
+        for mips in [Mips::single("a", &no_files), Mips::default()] {
+            assert!(prepare(&mut img, 0, None, Store::default(), mips).is_empty());
+        }
     }
 
     #[test]
     fn custom_levels_come_from_the_next_numbered_image() {
+        assert_eq!(next_custom_level("x#9223372036854775807.tga"), None);
         assert_eq!(
             next_custom_level("t/a@b#0.tga").as_deref(),
             Some("t/a@b#1.tga")

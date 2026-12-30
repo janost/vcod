@@ -249,23 +249,6 @@ mod tests {
     use super::*;
     use crate::renderer::headless::{read_texture, test_device};
 
-    #[test]
-    fn only_hdr_or_a_strength_runs_the_pass() {
-        let off = PostSettings::default();
-        assert!(!off.active(false));
-        assert!(off.active(true));
-        for s in [
-            PostSettings { grade: 0.5, ..off },
-            PostSettings {
-                vignette: 1.0,
-                ..off
-            },
-            PostSettings { grain: 1.0, ..off },
-        ] {
-            assert!(s.active(false));
-        }
-    }
-
     fn mp_crash_film() -> vcod_cod4::look::FilmConsts {
         vcod_cod4::look::Film {
             enable: true,

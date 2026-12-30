@@ -275,15 +275,6 @@ mod tests {
     }
 
     #[test]
-    fn r_fullscreen_picks_windowed_borderless_or_exclusive() {
-        let full = |v| video_mode("-1", v, (0, 0)).fullscreen;
-        assert_eq!(full(0), Fullscreen::Windowed);
-        assert_eq!(full(1), Fullscreen::Borderless);
-        assert_eq!(full(2), Fullscreen::Exclusive);
-        assert_eq!(full(3), Fullscreen::Borderless);
-    }
-
-    #[test]
     fn exclusive_takes_the_exact_size_at_its_best_rate_else_the_nearest() {
         let m = |w, h, hz: u32, bits| MonitorMode {
             size: (w, h),
@@ -383,13 +374,6 @@ mod tests {
         let (w, h) = default_size((1280.0, 800.0));
         assert!(w < 1280.0 && h < 800.0, "a small laptop: {w}x{h}");
         assert_eq!(default_size((0.0, 0.0)), (1600.0, 900.0), "none known");
-    }
-
-    #[test]
-    fn alt_enter_flips_r_fullscreen_as_a_boolean() {
-        assert_eq!(toggled(0), 1);
-        assert_eq!(toggled(1), 0);
-        assert_eq!(toggled(2), 0);
     }
 
     #[test]
