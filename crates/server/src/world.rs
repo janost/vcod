@@ -330,7 +330,10 @@ fn radio_zones(blocks: &[EntityBlock]) -> Vec<([f32; 3], [f32; 3])> {
 /// The brushes of every `trigger_hurt` and every `trigger_multiple` named
 /// `minefield` (`maps/mp/_minefields.gsc` kills whoever stays in one) or
 /// `deepwater` (United Offensive's `_deepwater_gmi.gsc`, at a touch).
-fn hazards(b: &mapworld::MapWorld, blocks: &[EntityBlock]) -> Vec<crate::game::hulls::BrushHull> {
+pub(crate) fn hazards(
+    b: &mapworld::MapWorld,
+    blocks: &[EntityBlock],
+) -> Vec<crate::game::hulls::BrushHull> {
     let mut hulls = crate::game::hulls::model_brush_hulls(b);
     let mut out = Vec::new();
     for e in blocks {

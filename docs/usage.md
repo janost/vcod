@@ -643,7 +643,8 @@ Client cvars:
 | `con_scale` | The size of the console's and the F3 overlay's text. 0, the default, follows the window: retail's size to 1080p, 1.5 times at 1440p, twice at 2160p. 0.5 to 8 sets it, 1 is retail's at any resolution |
 | `r_mode`, `r_fullscreen`, `vc_window`, `r_aaSamples`, `vc_widescreen` | [Window and fullscreen](#window-and-fullscreen) |
 | `password`, `rconPassword`, `rconAddress` | The last two are not saved |
-| `ui_netSource`, `ui_joinGametype`, `ui_browserShow*` | The browser's filters |
+| `ui_netSource`, `ui_joinGametype`, `ui_browser*` | The browser's filters |
+| `hud_enable`, `con_restricted` | CoD2: 0 hides most of the HUD; 1 keeps the console shut unless Shift is held |
 
 The config is `vcod_mp.cfg` (CoD1 and UO in `main/` or `uo/`, CoD2 and
 CoD4 in the active profile). A config an older vcod wrote loads with

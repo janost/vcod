@@ -314,8 +314,9 @@ impl Cod4Hud {
 }
 
 /// 0x54a750..0x54a7d4, cod4-hud.md 18: by bytes, a line ends after its 59th, after a space that
-/// falls past its 41st (the space kept), or at the text's end.
-fn message_lines(t: &str) -> Vec<String> {
+/// falls past its 41st (the space kept), or at the text's end. CoD1's 0x4000e7d3..0x4000e82b
+/// break alike.
+pub(crate) fn message_lines(t: &str) -> Vec<String> {
     let mut lines = Vec::new();
     let (mut line, mut len) = (String::new(), 0);
     // One char here is one of retail's bytes.

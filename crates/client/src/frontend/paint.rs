@@ -24,6 +24,7 @@ use super::{
     UI_NETMAPCINEMATIC, UI_NETMAPPREVIEW, UI_NETSOURCE, UI_SERVERREFRESHDATE, UI_STARTMAPCINEMATIC,
     Ui, UiEffect, cod2, listbox,
 };
+use crate::cod4_hud::connect::message_lines;
 use crate::console::shell::Shell;
 use crate::hud::font::{Slot, TextStyle, UiFonts};
 use crate::hud::hudelem::{Virtual, full_width};
@@ -259,6 +260,36 @@ impl Ui {
         out
     }
 
+    /// `UI_DrawConnectScreen` (1.1 0x4000e4e0): the `Connect` menu, `head` and `stage` centred
+    /// under each other and the server's `message` in yellow over the picture.
+    pub(crate) fn connect_screen(
+        &self,
+        (w, h): (f32, f32),
+        head: &str,
+        stage: &str,
+        message: &str,
+    ) -> Vec<HudQuad> {
+        let mut out = Vec::new();
+        let p = Painter {
+            v: Virtual::new((w, h)),
+            fonts: self.fonts.as_ref(),
+            exact: false,
+        };
+        if let Some(m) = self.find("connect") {
+            menu_window(&p, &self.menus[m], &mut out);
+        }
+        let mut line = |text: &str, y: f32, color| {
+            let x = 320.0 - (p.width(text, 0.5) / 2.0).trunc();
+            p.text(text, x, y, 0.5, color, 6, &mut out);
+        };
+        line(head, 55.0, [1.0; 4]);
+        line(stage, 85.0, [1.0; 4]);
+        for (i, text) in message_lines(message).iter().enumerate() {
+            line(text, 265.0 + 22.0 * i as f32, [1.0, 1.0, 0.0, 1.0]);
+        }
+        out
+    }
+
     /// The images the script menus' windows draw, and the cursor over them, for
     /// [`crate::renderer::Renderer::prewarm_hud`].
     pub fn script_menu_images(&self, shell: &Shell) -> BTreeSet<String> {
@@ -445,8 +476,8 @@ fn gl_info(p: &Painter, r: [f32; 4], item: &UiItem, color: [f32; 4], out: &mut V
     }
 }
 
-/// `%s` and `%d` in a localized format filled in order.
-pub(super) fn fill(fmt: &str, args: &[&str]) -> String {
+/// `%s`, `%d` and `%i` in a localized format filled in order.
+pub(crate) fn fill(fmt: &str, args: &[&str]) -> String {
     // CoD2's strings number their slots `&&1`..`&&9` (cod2-protocol.md
     // 3.4.1); no CoD1 string holds `&&`.
     if fmt.contains("&&") {
@@ -462,7 +493,7 @@ pub(super) fn fill(fmt: &str, args: &[&str]) -> String {
     while let Some(p) = rest.find('%') {
         out.push_str(&rest[..p]);
         let spec = rest.get(p + 1..p + 2);
-        if matches!(spec, Some("s") | Some("d")) {
+        if matches!(spec, Some("s" | "d" | "i")) {
             out.push_str(args.next().copied().unwrap_or(""));
             rest = &rest[p + 2..];
         } else {
@@ -733,8 +764,7 @@ pub(crate) struct Painter<'a> {
     pub(crate) v: Virtual,
     pub(crate) fonts: Option<&'a UiFonts>,
     /// CoD2: every rect maps straight through `v`, none stretched to the
-    /// window, as its rects were already placed ([`cod2`]); text measures
-    /// unrounded. False on CoD1, whose text traps return ints.
+    /// window, as its rects were already placed ([`cod2`]).
     pub(crate) exact: bool,
 }
 
@@ -821,7 +851,7 @@ impl Painter<'_> {
     }
 
     /// `Item_Text_AutoWrapped_Paint` (0x40014000): lines of even width, 5 past
-    /// the text height apart. A line aligns on the width one character short of
+    /// the text height apart, on CoD2 1 or 4 (Mac 0x166eac). A line aligns on the width one character short of
     /// its last word, as retail measures it; `\r` reads as a space.
     fn wrap_lines(&self, text: &str, item: &UiItem) -> Vec<(String, f32, f32)> {
         let scale = Size::from(item);
@@ -833,7 +863,12 @@ impl Painter<'_> {
             rect_w.trunc()
         };
         let (x0, mut y) = Ui::text_origin(item, 0.0, true);
-        let step = self.height(scale) + 5.0;
+        let height = self.height(scale);
+        let step = match self.exact {
+            false => height + 5.0,
+            true if height < 16.0 => height + 1.0,
+            true => height + 4.0,
+        };
         let shown = text.replace('\r', " ");
         let mut lines = Vec::new();
         // Byte offsets: the line's start, where it can end and where the next one then starts.
@@ -857,7 +892,7 @@ impl Painter<'_> {
             if p != start {
                 let x = match item.text_align {
                     ITEM_ALIGN_RIGHT => x0 - line_w,
-                    ITEM_ALIGN_CENTER => x0 - line_w / 2.0,
+                    ITEM_ALIGN_CENTER => x0 - (line_w / 2.0).trunc(),
                     _ => x0,
                 };
                 lines.push((shown[start..line_end].to_string(), x, y));
@@ -879,25 +914,24 @@ impl Painter<'_> {
     }
 
     /// Width on the 640 grid: on CoD1 the DC's `textWidth`, syscall 0x43's
-    /// int ([`font::trap_width`]); CoD2's unrounded.
+    /// int ([`font::trap_width`]); CoD2's `UI_TextWidth`.
     pub(crate) fn width(&self, text: &str, size: impl Into<Size>) -> f32 {
         let size = size.into();
         let scale = size.scale;
         self.font(size).map_or(0.0, |f| match self.exact {
             false => font::trap_width(f, text, scale),
-            true => font::measure(f, text, scale / f.unit_scale()),
+            true => font::text_units(f, text, scale).trunc(),
         })
     }
 
     /// On the 640 grid: CoD1's `textHeight`, syscall 0x44's int
-    /// ([`font::trap_height`]); CoD2's tallest glyph, as far above the baseline
-    /// as [`Self::text`] puts the top.
+    /// ([`font::trap_height`]); CoD2's `UI_TextHeight`.
     pub(crate) fn height(&self, size: impl Into<Size>) -> f32 {
         let size = size.into();
         let scale = size.scale;
         self.font(size).map_or(0.0, |f| match self.exact {
             false => font::trap_height(f, scale),
-            true => f.max_height as f32 * f.glyph_scale * scale,
+            true => (f.line_advance * scale).trunc(),
         })
     }
 
@@ -1439,6 +1473,17 @@ mod tests {
         assert!(first < greedy, "{first} words, greedy {greedy}");
         assert_eq!(first + lines[1].0.split(' ').count(), 12);
         assert_eq!(lines[1].2 - lines[0].2, p.height(scale) + 5.0);
+        // CoD2's step is 1 past a height under 16, else 4 (CoD2MP_s.exe 0x53f713).
+        let cod2 = Painter { exact: true, ..p };
+        for (text_scale, past) in [(0.25, 1.0), (0.6, 4.0)] {
+            let item = UiItem {
+                text_scale,
+                ..item.clone()
+            };
+            let lines = cod2.wrap_lines(&text, &item);
+            let step = lines[1].2 - lines[0].2;
+            assert_eq!(step, cod2.height(text_scale) + past, "{text_scale}");
+        }
 
         ui.text_rects.borrow_mut().clear();
         ui.build(640.0, 480.0, &Localized::default(), &shell);

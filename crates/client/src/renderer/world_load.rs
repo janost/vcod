@@ -503,7 +503,16 @@ impl Renderer {
         laps.lap("prop light");
         let prop_first_index = indices.len() as u32;
         let prop_first_vertex = bsp.verts.len() as u32;
-        indices.extend(props.indices.iter().map(|i| i + prop_first_vertex));
+        let cod1 = fs.game() == vcod_common::game::Game::Cod1;
+        // a CoD1 xmodel winds opposite to the map (cod11-client-perf.md 5)
+        let wound = |&[a, b, c]: &[u32; 3]| if cod1 { [a, c, b] } else { [a, b, c] };
+        let prop_tris = props.indices.as_chunks::<3>().0;
+        indices.extend(
+            prop_tris
+                .iter()
+                .flat_map(wound)
+                .map(|i| i + prop_first_vertex),
+        );
         // prop batches follow the world's in `batch_draws`, prop indices follow
         // the world's in the merged buffer
         let prop_ranges: Vec<(u32, u8, IndexRange)> = props
@@ -603,7 +612,6 @@ impl Renderer {
         // materials whose image has texels the 0.5 alpha test cuts
         let mut cut_materials: HashSet<u16> = HashSet::new();
         // CoD1 materials no level of whose image the cut drops a texel of
-        let cod1 = fs.game() == vcod_common::game::Game::Cod1;
         let mut solid_materials: HashSet<u16> = HashSet::new();
         let load_level = texture_settings::path_levels(fs);
         let lib = &self.shader_lib;
@@ -1222,8 +1230,7 @@ impl Renderer {
                 });
             }
         }
-        // Prop skins take no lightmap. A CoD1 xmodel winds opposite to the map, so its
-        // scripted skins draw two-sided.
+        // Prop skins take no lightmap.
         for (pi, script) in prop_scripts.iter().enumerate() {
             let Some((sh, first)) = *script else { continue };
             let rule = ImageRule::model(&self.textures, sh);
@@ -1234,7 +1241,8 @@ impl Renderer {
                     continue;
                 };
                 let state = DrawState {
-                    two_sided: state.two_sided || cod1,
+                    // a sprite turns to the eye
+                    two_sided: state.two_sided || sh.sprite.is_some(),
                     ..state
                 };
                 let slot = first + si as u32;
@@ -1644,14 +1652,8 @@ impl Renderer {
             for i in 0..lightmap_views.len() {
                 images.number(&lightmap(i as u16));
             }
-            // CoD2's technique sets load with the surfaces (cod2-materials.md 2)
-            for soup in &bsp.soups {
-                let sh = self
-                    .shader_lib
-                    .get(&bsp.materials[soup.material as usize].name);
-                if let Some(SortTie::TechniqueSet(set)) = sh.and_then(|m| m.sort_tie.as_ref()) {
-                    images.number(set);
-                }
+            if fs.game() == vcod_common::game::Game::Cod2 {
+                number_cod2_materials(&self.shader_lib, &props.skins, bsp, &mut images);
             }
             let mut entries: Vec<SortEntry> = Vec::with_capacity(batch_draws.len());
             for (bi, batch) in batches.iter().enumerate() {
@@ -2154,8 +2156,8 @@ fn world_type(fs: &dyn AssetSource, name: &str) -> Option<Shader> {
 }
 
 /// The materials of a CoD1 map's script-less `<type>@<image>` surfaces that draw their
-/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the last
-/// two keep the world pass's cut and coverage.
+/// [`world_type`]: those that blend, alpha-test or are overlays. With more samples than one the
+/// alpha-tested ones keep the world pass's cut and coverage.
 pub(super) fn templated_world_types(
     fs: &dyn AssetSource,
     bsp: &MapWorld,
@@ -2169,10 +2171,10 @@ pub(super) fn templated_world_types(
         .filter(|m| lib.get(&m.name).is_none())
         .filter_map(|m| {
             let sh = world_type(fs, &m.name)?;
-            let (overlay, st) = (mesh::is_overlay(m), &sh.stages[0]);
-            let own = match samples {
-                1 => overlay || st.blend.is_some() || st.alpha_func.is_some(),
-                _ => !overlay && st.blend.is_some(),
+            let st = &sh.stages[0];
+            let own = match st.alpha_func {
+                Some(_) => samples == 1,
+                None => st.blend.is_some() || mesh::is_overlay(m),
             };
             own.then(|| Material::from_shader(&sh))
         })

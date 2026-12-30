@@ -278,7 +278,7 @@ fn cod4_live_gun_and_body_take_the_light_grid() {
             dir,
             orientation: 0.0,
             rgba: [1.0; 4],
-            alpha_fade: true,
+            fade: crate::marks::Fade::Alpha,
             radius: 8.0,
             life_ms: None,
         };
@@ -459,7 +459,7 @@ fn cod4_live_bog_water_ripples_and_a_brush_model_carries_its_hole() {
         dir: Vec3::X,
         orientation: 0.0,
         rgba: [1.0; 4],
-        alpha_fade: true,
+        fade: crate::marks::Fade::Alpha,
         radius: 8.0,
         life_ms: None,
     };

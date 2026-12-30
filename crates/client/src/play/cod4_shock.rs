@@ -100,10 +100,11 @@ const CHANNELS: [&str; 11] = [
     "auto2d",
 ];
 
-/// The newest snapshot's shock: its record, `shellshockTime` and `shellshockDuration`.
+/// `cg.snap`'s shock, as the frame takes it (`iw3mp.exe` 0x452907): its record, `shellshockTime`
+/// and `shellshockDuration`.
 pub(crate) fn of_session(s: &super::cod4::Cod4Session) -> (Option<ShockParms>, i32, i32) {
-    let snap = s.client().snapshots.last();
-    let u = |n: &str| snap.and_then(|s| s.ps.get(n)).unwrap_or(0);
+    let ps = s.cg_snap_ps();
+    let u = |n: &str| ps.and_then(|ps| ps.get(n)).unwrap_or(0);
     let (index, start, duration) = (
         u("shellshockIndex"),
         u("shellshockTime") as i32,

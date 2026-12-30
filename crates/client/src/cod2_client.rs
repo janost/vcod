@@ -290,6 +290,7 @@ impl Cod2Client {
             laps.lap("hud images");
             laps.finish();
         }
+        self.draw.light_limit = Some(cx.shell.cvar_i32("r_dlightLimit").max(0) as usize);
         self.draw.draw(&f, weapons, cx.fs, cx.r);
         cod2_world_hud::read_depth_tests(self.icon_depth.of(cx.fs), f.configstrings, cx.fs);
         let vm_prof = crate::frame_prof::span(crate::frame_prof::Stage::Vm);
@@ -309,6 +310,9 @@ impl Cod2Client {
             .then(|| s.lagometer.clone());
         self.hud.mantle_hint = shell.cvar_bool("cg_drawMantleHint");
         self.hud.draw_gun = shell.cvar_bool("cg_drawGun");
+        self.hud.enabled = shell.cvar_bool("hud_enable");
+        self.hud.menu_up = cx.ui.active();
+        self.hud.hidden = cx.ui.hides_hud();
         self.hud.draw_crosshair = shell.cvar_bool("cg_drawCrosshair");
         self.hud.use_key = shell
             .key_text("+activate", cx.localized)
@@ -756,7 +760,7 @@ impl Cod2Client {
             return;
         };
         let (heads, depth) = (self.draw.heads(), &*self.icon_depth);
-        let mut q = cod2_world_hud::build(&f, heads, view, f.time_ms, depth);
+        let mut q = cod2_world_hud::build(&f, heads, view, f.time_ms, depth, self.hud.hidden);
         q.append(quads);
         *quads = q;
     }

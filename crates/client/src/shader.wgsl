@@ -49,7 +49,8 @@ struct StageParams {
     // in eye_off.w (0 distance, 1 angle), a CoD4 eye offset in eye_off.z
     falloff: array<vec4<f32>, 2>,
     // a CoD4 world fx draw (renderer::cod4_worldfx): x featherParms.x,
-    // yz distortionScale; w 1: the lightmap is a third bundle
+    // yz distortionScale; w 1: the lightmap is a third bundle, 2: and bundle 1's image is
+    // scaled by identityLight
     fx: vec4<f32>,
     // the deforms' clock terms (deform.wgsl)
     deform_ext: array<vec4<f32>, 3>,
@@ -403,11 +404,13 @@ fn fs_prop_solid(in: VsOut) -> @location(0) vec4<f32> {
     return vec4<f32>(apply_fog(albedo.rgb * in.color.rgb, in), 1.0);
 }
 
-// Alpha-to-coverage: sampled alpha drives MSAA coverage for antialiased cutout edges.
+// Alpha-to-coverage: full inside the alpha test's cut, falling off over one pixel at its edge.
+// A card dithers the coverage of an alpha just under 1, as a stock flag's 238.
 @fragment
 fn fs_overlay(in: VsOut) -> @location(0) vec4<f32> {
     let albedo = sample_image(t_diffuse, in.uv, 0u);
-    return vec4<f32>(apply_fog(shade(in, albedo), in), albedo.a);
+    let cut = (albedo.a - ATEST128) / max(fwidth(albedo.a), 0.0001) + 0.5;
+    return vec4<f32>(apply_fog(shade(in, albedo), in), saturate(cut));
 }
 
 // polygonOffset terrain blends, weighted by vertex alpha (`alphagen vertex`).
@@ -462,10 +465,13 @@ fn stage_shade(in: VsOut) -> vec4<f32> {
         // white (or the lightmap page) is bound when bundle 1 has no image
         c1 = sample_image(t_bundle1, in.uv1, stage.flags >> 2u);
     }
-    var col = stage_colour(c0, c1, in.color);
     if (stage.fx.w != 0.0) {
-        col = vec4<f32>(col.rgb * lightmap_lit(in.lm_uv).rgb, col.a);
+        c0 = vec4<f32>(c0.rgb * lightmap_lit(in.lm_uv).rgb, c0.a);
     }
+    if (stage.fx.w == 2.0) {
+        c1 = vec4<f32>(c1.rgb * camera.time_pad.y, c1.a);
+    }
+    let col = stage_colour(c0, c1, in.color);
     return stage_finish(col, in, face_n);
 }
 

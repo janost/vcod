@@ -58,6 +58,7 @@ impl App {
             gunner_sway,
             turret_sway,
             seat_frac,
+            seat_fade,
         } = &mut **live;
         let viewer = Viewer::of(net, clock);
         let Viewer { p, drawn, .. } = viewer;
@@ -87,7 +88,7 @@ impl App {
             mut built,
             shadow_marks,
             mut view_lean,
-            mut feet_z,
+            mut feet,
             lerped,
             intermission_roll,
             death,
@@ -117,7 +118,7 @@ impl App {
             lerped.as_ref(),
             &built.entity_pos,
             &built.vehicle_angles,
-            &mut feet_z,
+            &mut feet,
             &mut view_lean,
         );
 
@@ -142,7 +143,7 @@ impl App {
             &built.vehicle_angles,
             built.turret_eye,
             view_lean,
-            feet_z,
+            feet,
             lerped.as_ref(),
             intermission_roll,
             death,
@@ -342,6 +343,7 @@ impl App {
             cam_forward,
             cam_right,
             cam_up,
+            feet,
             fx_t0,
             newest,
         );
@@ -361,6 +363,14 @@ impl App {
             // changed time or count.
             if std::mem::take(&mut hud.vote_sound) {
                 self.audio.play_local(&self.fs, "player_talk");
+            }
+        }
+        // Over the whole 2D pass, which an intermission leaves early (uo cgame 0x3001c0f1).
+        if let Some(now) = render_time.filter(|_| viewer.pm_type != net::flags::PM_INTERMISSION) {
+            let black = seat_fade.step(seat_now.map(|s| s.0), *seat_frac != 0.0, now);
+            if black > 0.0 {
+                let screen = [0.0, 0.0, screen_w, screen_h];
+                hud_quads.push(hud::HudQuad::rect(screen, [0.0, 0.0, 0.0, black], "white"));
             }
         }
         // After the HUD, which borrows the snapshot ring.
@@ -445,7 +455,6 @@ struct Viewer<'a> {
     client_num: i32,
     ps_client: i32,
     demo: bool,
-    following: bool,
     pm_type: i32,
     snapshot_view: bool,
     skip_num: i32,
@@ -483,7 +492,6 @@ impl<'a> Viewer<'a> {
             client_num,
             ps_client,
             demo,
-            following,
             pm_type,
             snapshot_view,
             skip_num,
@@ -501,8 +509,8 @@ struct Posed {
     shadow_marks: Vec<crate::marks::MarkRequest>,
     /// The drawn `leanf`; the intermission view takes none (cgame 0x30033413).
     view_lean: f32,
-    /// The drawn origin's height, under which the eye never goes (cgame 0x30032de5).
-    feet_z: Option<f32>,
+    /// The drawn origin, whose height the eye never goes under (cgame 0x30032de5).
+    feet: Option<Vec3>,
     /// The drawn pair's playerstate, which a follower and a demo view through.
     lerped: Option<net::msg::PlayerState>,
     /// The snapshots' `viewangles[2]`, radians.
@@ -548,7 +556,6 @@ impl LiveCx<'_> {
             drawn,
             p,
             client_num,
-            following,
             pm_type,
             snapshot_view,
             skip_num,
@@ -576,19 +583,18 @@ impl LiveCx<'_> {
                 let (y, pt, r) = own_view(input.cmd_angles(), delta);
                 [-pt.to_degrees(), y.to_degrees(), r.to_degrees()]
             });
-            // In a UO seat the view leaves, the ridden body draws (cgame 0x3003392b). It is not in
-            // the snapshot, so it is built from the playerstate, as `cg.predictedPlayerEntity` is.
+            // `cg.predictedPlayerEntity` (1.1 0x3001bd00): undrawn in first person, for its tags;
+            // drawn once the view leaves its UO seat (cgame 0x3003392b).
             let seat_body = b.ps.get(p, PsField::PmType) != 5
                 && play::seat::of_snapshot(p, b)
                     .is_some_and(|(seat, ..)| play::seat::own_body_drawn(seat, *seat_frac));
-            let own_pair =
-                play::seat::adds_view_body(b.ps.get(p, PsField::PmFlags), seat_body, following)
-                    .then(|| {
-                        (
-                            play::seat::own_body(p, &a.ps),
-                            play::seat::own_body(p, &b.ps),
-                        )
-                    });
+            let view_body = b.ps.get(p, PsField::PmFlags) & net::flags::PMF_VIEW_BODY != 0;
+            let own_pair = view_body.then(|| {
+                (
+                    play::seat::own_body(p, &a.ps),
+                    play::seat::own_body(p, &b.ps),
+                )
+            });
             let view = |s, own| entities::SnapView { snap: s, own };
             let mut built = entities::build_instances(
                 scene,
@@ -628,7 +634,7 @@ impl LiveCx<'_> {
             let pos = Vec3::from(ps.origin(p));
             let vh = ps.get_f32(p, PsField::ViewHeightCurrent);
             cam.pos = pos + Vec3::Z * play::view::eye_height(pm_type, vh);
-            posed.feet_z = Some(pos.z);
+            posed.feet = Some(pos);
             if pm_type != 5 {
                 posed.view_lean = ps.get_f32(p, PsField::Leanf);
             }
@@ -671,7 +677,7 @@ impl LiveCx<'_> {
         lerped: Option<&net::msg::PlayerState>,
         entity_pos: &HashMap<u32, Vec3>,
         vehicle_angles: &HashMap<u32, [f32; 3]>,
-        feet_z: &mut Option<f32>,
+        feet: &mut Option<Vec3>,
         view_lean: &mut f32,
     ) -> (
         Option<Seated>,
@@ -735,7 +741,7 @@ impl LiveCx<'_> {
         drawn_vehicle_angles.clone_from(vehicle_angles);
         if let Some(v) = &predicted {
             cam.pos = v.origin + Vec3::Z * play::view::eye_height(pm_type, v.view_height);
-            *feet_z = Some(v.origin.z);
+            *feet = Some(v.origin);
             *view_lean = v.pred.ps.lean;
         }
         if let Some(s) = net.snapshots().newest() {
@@ -855,7 +861,7 @@ impl LiveCx<'_> {
         vehicle_angles: &HashMap<u32, [f32; 3]>,
         turret_eye: Option<crate::turret::TurretEye>,
         view_lean: f32,
-        feet_z: Option<f32>,
+        feet: Option<Vec3>,
         lerped: Option<&net::msg::PlayerState>,
         intermission_roll: f32,
         death: Option<([f32; 3], f32)>,
@@ -899,10 +905,19 @@ impl LiveCx<'_> {
         if let Some(ps) = first_person {
             cam.pos = ps.bipod_eye(weapons, cam.pos, world);
         }
-        // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick and the sight's
-        // bob.
+        if let Some(hud) = &mut self.hud {
+            // A 1.5 server sets the bob's amplitudes (cod15-movement.md 6).
+            hud.bob = if pmove::MoveRules::for_protocol(p).v15() {
+                pmove::BobCvars::from_cvars(|c| join.cvars.get(c, net.configstrings(), self.shell))
+            } else {
+                pmove::BobCvars::default()
+            };
+        }
+        // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick, the sight's bob
+        // and the walk's. A UO seat's view skips it (0x30041cb8).
         let mut damage_kick = [0.0; 3];
         if pm_type != 5
+            && seat_now.is_none()
             && let (Some(hud), Some(s)) = (&mut self.hud, newest)
         {
             let own = pmove::predict::on_foot(pm_type);
@@ -913,12 +928,6 @@ impl LiveCx<'_> {
             cam.pitch -= kp.to_radians();
             cam.yaw += ky.to_radians();
             view_roll += kr.to_radians();
-            // Then the walk bob, whose amplitudes a 1.5 server sets (cod15-movement.md 6).
-            hud.bob = if pmove::MoveRules::for_protocol(p).v15() {
-                pmove::BobCvars::from_cvars(|c| join.cvars.get(c, net.configstrings(), self.shell))
-            } else {
-                pmove::BobCvars::default()
-            };
             let kicked = [
                 -cam.pitch.to_degrees(),
                 cam.yaw.to_degrees(),
@@ -936,9 +945,9 @@ impl LiveCx<'_> {
         cam.pos =
             pmove::aim::add_lean(cam.pos, cam.yaw, view_lean, vcod_common::patch::Arith::Msvc);
         if pm_type != 5
-            && let Some(z) = feet_z
+            && let Some(at) = feet
         {
-            cam.pos.z = cam.pos.z.max(z + 8.0);
+            cam.pos.z = cam.pos.z.max(at.z + 8.0);
         }
         // In a vehicle seat `CG_VehicleView` (uo cgame
         // 0x30040810) replaces the first-person offsets.
@@ -990,8 +999,8 @@ impl LiveCx<'_> {
                 && let Some(Drawn { now, a, .. }) = drawn
             {
                 gunner.time_ms = now;
-                if let (Some(v), Some(def)) = (&predicted, thompson()) {
-                    gunner.sway = gunner_sway.step(&v.pred.ps, def, wire_view(input), now);
+                if let Some(def) = thompson() {
+                    gunner.sway = gunner_sway.step(frac, def, wire_view(input), now);
                 }
                 let movetype =
                     (a.entities.get(&num)).map_or(0, |e| e.get(p, EsField::AnimMovetype));
@@ -1043,10 +1052,10 @@ impl LiveCx<'_> {
                 // The cmd adds the kick back on.
                 input.set_view([pt - input.kick[0], y - input.kick[1]], delta);
             }
-            if let (Some(axis), Some(v), Some(now)) = (eye.axis, &predicted, render_time)
+            if let (Some(axis), Some(v), Some(now)) = (eye.axis, &view_ps, render_time)
                 && let Some(def) = thompson()
             {
-                let o = turret_sway.step(&v.pred.ps, def, scene.view.unwrap_or(eye.angles), now);
+                let o = turret_sway.step(v.ads_frac, def, scene.view.unwrap_or(eye.angles), now);
                 cam.pos += turret::sway_offset(axis, o);
             }
         }
@@ -1408,6 +1417,7 @@ impl LiveCx<'_> {
             night: uo
                 && net::info_value_for_key(net.configstring(1), "sv_night")
                     .is_some_and(|v| vcod_common::text::atoi(v) != 0),
+            late_fade: uo,
         });
         // The events run before the effects' clock takes the frame's time (trap 0xea).
         let last_time = time - f64::from(dt);
@@ -1421,12 +1431,7 @@ impl LiveCx<'_> {
                 blood,
                 muzzles: &built.muzzles,
                 shot_fallbacks: &built.shot_fallbacks,
-                view_flash: match vm.is_some() {
-                    true => Some(u32::MAX),
-                    false => uo
-                        .then(|| u32::try_from(newest.ps.get(p, PsField::ViewlockedEntNum)).ok())
-                        .flatten(),
-                },
+                view_flash: fx::registry::view_flash(p, newest, vm.is_some()),
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
             // A client-traced round's hit joins the queue after its fire event, with the tracer's
@@ -1775,6 +1780,7 @@ impl LiveCx<'_> {
         cam_forward: Vec3,
         cam_right: Vec3,
         cam_up: Vec3,
+        feet: Option<Vec3>,
         fx_t0: Instant,
         newest: Option<&net::snapshot::Snapshot>,
     ) -> Option<u32> {
@@ -1814,9 +1820,11 @@ impl LiveCx<'_> {
         // body's `tag_flash` (fx::flame).
         let nozzles = newest
             .map(|s| {
-                let (muzzles, angles) = (&built.muzzles, &built.entity_angles);
-                let view = [cam_forward, cam_up];
-                fx::flame::nozzles(p, s, ps_client, weapons, muzzles, angles, view)
+                let bodies = (&built.entity_pos, &built.entity_angles);
+                // The eye without its lean (0x30024481).
+                let eye = feet.map_or(cam.pos, |at| at.with_z(cam.pos.z));
+                let view = [eye, cam_forward, cam_up];
+                fx::flame::nozzles(p, s, ps_client, weapons, &built.muzzles, bodies, view)
             })
             .unwrap_or_default();
         if !nozzles.is_empty() || !self.flame.is_empty() {

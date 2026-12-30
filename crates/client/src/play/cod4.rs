@@ -13,7 +13,7 @@ use vcod_cod4::net::delta::{ClientState, EntityState, PlayerState};
 use vcod_cod4::net::fields::CLIENT_STATE;
 use vcod_cod4::net::parse::{Client, Gamestate, Op, Snapshot};
 use vcod_common::fguard;
-use vcod_common::net::{JoinError, Msec, SilentFrames};
+use vcod_common::net::{JoinError, SilentFrames};
 
 use crate::cod4_fly::EntityAssets;
 use crate::play::clock::{self, ServerClock, SnapTimes};
@@ -450,16 +450,10 @@ impl Cod4Session {
         let (Some(time), Some(oldest)) = (self.level.cg_time, self.level.sent_cmds.front()) else {
             return false;
         };
-        let snaps = &self.client().snapshots;
-        let Some(snap) = snaps
-            .iter()
-            .rposition(|s| s.server_time <= Msec::from_raw(time))
-            .or((!snaps.is_empty()).then_some(0))
-            .map(|i| &snaps[i])
-        else {
+        let Some(ps) = self.cg_snap_ps() else {
             return false;
         };
-        let command_time = snap.ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
+        let command_time = ps.word(vcod_cod4::ps_word!("commandTime")) as i32;
         command_time < oldest.server_time && oldest.server_time <= time
     }
 

@@ -155,8 +155,8 @@ pub struct TextureFilter {
     pub min: wgpu::FilterMode,
     pub mag: wgpu::FilterMode,
     pub mip: Option<wgpu::MipmapFilterMode>,
-    /// The anisotropy a trilinear sampler takes: vcod's 16 on CoD1 and
-    /// CoD2, a CoD4 texture's own ([`Filters::cod4`]).
+    /// The anisotropy a trilinear sampler takes: vcod's 16 on CoD1, CoD2's
+    /// mode's ([`Self::cod2`]), a CoD4 texture's own ([`Filters::cod4`]).
     pub aniso: u16,
 }
 
@@ -181,6 +181,20 @@ impl TextureFilter {
             mip,
             aniso: 16,
         })
+    }
+
+    /// CoD2's `r_textureMode` names as `_defaultSamplerStateTable` samples them
+    /// (cod2-materials.md 2.2); `anisotropic` with `r_anisotropy`'s default.
+    pub fn cod2(name: &str) -> Option<TextureFilter> {
+        let (mode, aniso) = match name {
+            "nearest" => ("GL_NEAREST", 1),
+            "linear" => ("GL_LINEAR", 1),
+            "bilinear" => ("GL_LINEAR_MIPMAP_NEAREST", 1),
+            "trilinear" => ("GL_LINEAR_MIPMAP_LINEAR", 1),
+            "anisotropic" => ("GL_LINEAR_MIPMAP_LINEAR", 8),
+            _ => return None,
+        };
+        Self::by_name(mode).map(|f| TextureFilter { aniso, ..f })
     }
 
     /// The anisotropy rides only the trilinear mode, the one wgpu allows it

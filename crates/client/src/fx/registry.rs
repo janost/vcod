@@ -13,7 +13,9 @@ use vcod_common::net::events::{GameEvent, byte_to_dir};
 use vcod_common::net::flags::{
     EF_CROUCH, EF_IN_VEHICLE_V22, EF_PRONE, ET_TURRET, ET_VEHICLE_V22, PMF_VIEW_BODY,
 };
-use vcod_common::net::protocol::{CsLayout, CsRange};
+use vcod_common::net::msg::PsField;
+use vcod_common::net::protocol::{Cod1Wire, CsLayout, CsRange};
+use vcod_common::net::snapshot::Snapshot;
 use vcod_common::pmove::{VIEW_CROUCH, VIEW_PRONE, VIEW_STAND};
 use vcod_common::weapon::WeaponDef;
 
@@ -309,9 +311,7 @@ pub struct ResolveCtx<'a> {
     /// Per player body with no `tag_flash` this frame:
     /// [`muzzle_fallback`], where its tracers start ([`shot_origin`]).
     pub shot_fallbacks: &'a HashMap<u32, Vec3>,
-    /// Whose fire events flash the `viewFlashEffect`: `u32::MAX`, the playerState ring's, while a
-    /// viewmodel is drawn; on UO the mounted gun the view rides (uo cgame 0x30047e1d), which on
-    /// 1.1 and 1.5 flashes for its gunner as for the others (0x30038bfe).
+    /// Whose fire events flash the `viewFlashEffect`; see [`view_flash`].
     pub view_flash: Option<u32>,
     /// The shooter whose bullet hits draw no tracer; see [`view_body`].
     pub view_body: Option<u32>,
@@ -526,12 +526,27 @@ fn vehicle_flash_tag(event: i32) -> (&'static str, i32) {
     }
 }
 
-/// A vehicle's muzzle flash, the fired weapon's `worldFlashEffect` on the
-/// tag [`vehicle_flash_tag`] names (0x30045c10).
+/// Whose fire events flash the `viewFlashEffect`: `u32::MAX`, the playerState ring's, while a `gun`
+/// is in hand; on UO the mounted gun the view rides (uo cgame 0x30047e1d) or the vehicle whose
+/// seat 2 it sits in (0x30047e8e). 1.1 and 1.5 have no such arm (0x30038bfe).
+pub fn view_flash(p: &Cod1Wire, s: &Snapshot, gun: bool) -> Option<u32> {
+    if gun {
+        return Some(u32::MAX);
+    }
+    let seat = crate::play::seat::of_snapshot(p, s).map(|(seat, ..)| seat.pos);
+    if !p.is_uo() || seat.is_some_and(|pos| pos != 2) {
+        return None;
+    }
+    u32::try_from(s.ps.get(p, PsField::ViewlockedEntNum)).ok()
+}
+
+/// A vehicle's muzzle flash on the tag [`vehicle_flash_tag`] names: the fired weapon's
+/// `worldFlashEffect`, for its gunner the `viewFlashEffect` where the file has one (0x30045c10).
 fn vehicle_flash(ev: &GameEvent, ctx: &ResolveCtx) -> Option<Resolved> {
     let (tag, slot) = vehicle_flash_tag(ev.event);
-    let weapon = fire_weapon(ev);
-    let path = weapon_at(ctx.weapons, weapon)?.world_flash_effect.clone()?;
+    let def = weapon_at(ctx.weapons, fire_weapon(ev))?;
+    let view = (def.view_flash_effect.as_ref()).filter(|_| ctx.view_flash == Some(ev.entity_num));
+    let path = view.or(def.world_flash_effect.as_ref())?.clone();
     Some(Resolved::OnTag {
         path,
         entity: ev.entity_num,
@@ -1845,21 +1860,42 @@ mod tests {
     fn a_vehicle_flashes_on_the_fired_seats_tag() {
         // A vehicle's weapon is no body's, so its file names the flash.
         let mut weapons = vec![None; 4];
+        weapons[2] = Some(WeaponDef {
+            view_flash_effect: Some("fx/view.efx".into()),
+            world_flash_effect: Some("fx/flash.efx".into()),
+            ..WeaponDef::default()
+        });
         weapons[3] = Some(WeaponDef {
             world_flash_effect: Some("fx/flash.efx".into()),
             ..WeaponDef::default()
         });
-        let ctx = ResolveCtx {
-            weapons: &weapons,
-            ..empty_ctx()
-        };
         let table = ImpactTable::default();
-        for (event, tag) in [
-            (EV_FIRE_WEAPON, "tag_flash"),
-            (EV_FIRE_WEAPONB, "tag_altfire"),
-            (EV_UO_FIRE_WEAPONC, "tag_secondary_flash"),
+        for (event, weapon, view_flash, flash, tag) in [
+            (EV_FIRE_WEAPON, 3, None, "fx/flash.efx", "tag_flash"),
+            (EV_FIRE_WEAPONB, 3, None, "fx/flash.efx", "tag_altfire"),
+            (
+                EV_UO_FIRE_WEAPONC,
+                2,
+                None,
+                "fx/flash.efx",
+                "tag_secondary_flash",
+            ),
+            // The gunner's own view, and off a file without a view flash.
+            (
+                EV_UO_FIRE_WEAPONC,
+                2,
+                Some(40),
+                "fx/view.efx",
+                "tag_secondary_flash",
+            ),
+            (EV_FIRE_WEAPON, 3, Some(40), "fx/flash.efx", "tag_flash"),
         ] {
-            let mut e = ev(event, 0x80 | 3, 0, [0.0; 3]);
+            let ctx = ResolveCtx {
+                weapons: &weapons,
+                view_flash,
+                ..empty_ctx()
+            };
+            let mut e = ev(event, 0x80 | weapon, 0, [0.0; 3]);
             e.e_type = ET_VEHICLE_V22;
             match &resolve_with(&e, &table, &ctx)[..] {
                 [
@@ -1870,7 +1906,7 @@ mod tests {
                         slot,
                     },
                 ] => {
-                    assert_eq!((path.as_str(), t.as_str()), ("fx/flash.efx", tag));
+                    assert_eq!((path.as_str(), t.as_str()), (flash, tag));
                     assert_eq!(
                         bolt_tag(&[], &vcod_common::net::protocol::CS_LAYOUT_V1, *slot),
                         Some(tag)

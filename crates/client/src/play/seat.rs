@@ -112,17 +112,17 @@ pub struct GunnerSway {
 }
 
 impl GunnerSway {
-    /// `time_ms` is `cg.time`.
+    /// `frac` is the predicted `fWeaponPosFrac`, `time_ms` `cg.time`.
     pub fn step(
         &mut self,
-        ps: &vcod_common::pmove::PlayerState,
+        frac: f32,
         thompson: &vcod_common::weapon::WeaponDef,
         view: [f32; 3],
         time_ms: i32,
     ) -> [f32; 3] {
         let msec = self.last_ms.map_or(0, |t| time_ms - t);
         self.last_ms = Some(time_ms);
-        vcod_common::pmove::aim::step_turn_sway(ps, thompson, &mut self.st, view, msec, 2.0)
+        vcod_common::pmove::aim::step_turn_sway(frac, thompson, &mut self.st, view, msec, 2.0)
     }
 }
 
@@ -252,6 +252,71 @@ pub fn clip(cam: &SeatCamera, trace: &mut dyn FnMut(Vec3, Vec3, u32) -> (f32, Ve
     end
 }
 
+/// UO's black at a change of seat or of the driver's view, `cg.time` throughout: `CG_CalcFov`'s
+/// seat arms (uo cgame 0x3003ffc0) and `CG_DrawFlashFade` (0x3001a7c0); coduo-vehicles.md 5.1.
+#[derive(Default)]
+pub struct SeatFade {
+    /// The seat last drawn, 0 on foot.
+    seat: i32,
+    /// When the driver's hip and sighted views last drew.
+    drew: [i32; 2],
+    last_ms: i32,
+    screen: Screen,
+}
+
+#[derive(Default)]
+enum Screen {
+    #[default]
+    Clear,
+    /// Since when.
+    Black(i32),
+    /// From black, since when.
+    Rising(i32),
+}
+
+impl SeatFade {
+    /// The black's alpha this frame.
+    pub fn step(&mut self, seat: Option<Seat>, sighted: bool, now: i32) -> f32 {
+        match seat {
+            // Goes by the arm of a man on foot, which touches nothing here.
+            Some(s) if s.own_weapon() => {}
+            Some(s) => {
+                let drew = &mut self.drew[usize::from(sighted)];
+                let new_view = s.pos == 1 && !(self.last_ms..=now).contains(drew);
+                *drew = now;
+                if new_view || self.seat != s.pos {
+                    self.screen = Screen::Black(now);
+                }
+                if !new_view {
+                    self.seat = s.pos;
+                }
+            }
+            None => {
+                if std::mem::take(&mut self.seat) > 0 {
+                    self.screen = Screen::Black(now);
+                }
+            }
+        }
+        self.last_ms = now;
+        if let Screen::Black(since) = self.screen
+            && since < now - 50
+        {
+            self.screen = Screen::Rising(now);
+        }
+        match self.screen {
+            Screen::Clear => 0.0,
+            Screen::Black(_) => 1.0,
+            Screen::Rising(since) => {
+                let left = 1.0 - (now - since) as f32 / 700.0;
+                if left <= 0.0 {
+                    self.screen = Screen::Clear;
+                }
+                left.max(0.0)
+            }
+        }
+    }
+}
+
 /// `None` on foot or off a UO server.
 pub fn of_snapshot(
     p: &vcod_common::net::protocol::Cod1Wire,
@@ -283,18 +348,6 @@ pub fn own_body_drawn(seat: Seat, frac: f32) -> bool {
         CLASS_FOUR_WHEEL => !matches!(seat.pos, 2 | 3) && frac != 0.0,
         CLASS_TANK => !matches!(seat.pos, 1 | 2),
         _ => true,
-    }
-}
-
-/// Whether the frame adds [`own_body`]: the cgame poses `cg.predictedPlayerEntity` under `pm_flags`
-/// 0x50000 (1.1 0x3001bd00), undrawn in first person (0x30028210), so `playFxOnTag` finds its tags.
-/// A followed body in a seat is not added.
-pub fn adds_view_body(pm_flags: i32, seat_body: bool, following: bool) -> bool {
-    use vcod_common::net::flags::{PMF_FOLLOW, PMF_OWN_VIEW};
-    if seat_body {
-        !following
-    } else {
-        pm_flags & (PMF_OWN_VIEW | PMF_FOLLOW) != 0
     }
 }
 
@@ -415,19 +468,6 @@ fn mat(axis: [Vec3; 3]) -> Mat3 {
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn the_view_body_is_added_in_its_own_view_or_a_copied_follow_frame() {
-        use vcod_common::net::flags::{PMF_FOLLOW, PMF_FORCED_FOLLOW, PMF_OWN_VIEW};
-        assert!(adds_view_body(PMF_OWN_VIEW, false, false));
-        assert!(adds_view_body(PMF_FOLLOW | PMF_FORCED_FOLLOW, false, true));
-        // A free spectator's frame carries neither bit.
-        assert!(!adds_view_body(0, false, false));
-        assert!(!adds_view_body(PMF_FORCED_FOLLOW, false, true));
-        // A UO seat that draws its body: ours, never a followed one.
-        assert!(adds_view_body(0, true, false));
-        assert!(!adds_view_body(PMF_FOLLOW, true, true));
-    }
 
     #[test]
     fn the_view_body_carries_the_lean_and_the_body_pitches() {
@@ -643,6 +683,41 @@ mod tests {
         // The gunner's entity in the same capture packs the same way.
         let gunner = gunner_of(s).unwrap();
         assert_eq!(gunner.field_i32(p, "otherEntityNum"), num as i32);
+    }
+
+    #[test]
+    fn the_black_comes_with_a_new_seat_and_the_driver_s_new_view() {
+        let seat = |pos, class| {
+            Some(Seat {
+                pos,
+                kind: class,
+                class,
+            })
+        };
+        let (driver, gunner) = (seat(1, CLASS_TANK), seat(2, CLASS_TANK));
+        let (jeep, rider) = (seat(1, CLASS_FOUR_WHEEL), seat(3, CLASS_FOUR_WHEEL));
+        // From a second in the first view, a frame of 20 ms into the other.
+        let turns = |from: (Option<Seat>, bool), to: (Option<Seat>, bool)| {
+            let mut f = SeatFade::default();
+            for now in (20..2000).step_by(20) {
+                f.step(from.0, from.1, now);
+            }
+            f.step(to.0, to.1, 2000) == 1.0
+        };
+        for (from, to, black, what) in [
+            ((None, false), (driver, false), true, "getting in"),
+            ((driver, false), (gunner, false), true, "the next seat"),
+            ((driver, false), (driver, true), true, "the driver's sight"),
+            ((driver, true), (driver, false), true, "and back"),
+            ((gunner, false), (gunner, true), false, "the gunner's"),
+            ((driver, true), (driver, true), false, "nothing new"),
+            ((gunner, false), (None, false), true, "getting out"),
+            ((None, false), (rider, false), false, "a jeep's passenger"),
+            ((jeep, false), (rider, false), false, "to his seat"),
+            ((None, false), (None, true), false, "on foot"),
+        ] {
+            assert_eq!(turns(from, to), black, "{what}");
+        }
     }
 
     #[test]

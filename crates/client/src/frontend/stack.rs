@@ -53,6 +53,12 @@ impl Ui {
         &self.open[from.unwrap_or(0)..]
     }
 
+    /// `CG_AreHudMenusHidden` (CoD2MP_s.exe 0x4c37d0, cod2-hud.md 1.1): every menu but the quick
+    /// message one and those it opens.
+    pub fn hides_hud(&self) -> bool {
+        self.active() && self.active_type != UIMENU_WM_QUICKMESSAGE
+    }
+
     /// `CL_GetMenuBlurRadius` (CoD2 Mac 0x00172970): the painted menus'
     /// `blurWorld`s added in quadrature, in 480-high virtual units. The caller
     /// drops it on a demo (cod2-materials.md 9.12).
@@ -1090,14 +1096,20 @@ mod tests {
         let shell = Shell::new();
         let mut out = Vec::new();
         assert!(ui.open_quick_message(&shell, &mut out));
+        assert!(!ui.hides_hud(), "the quick message menu");
         assert!(out.contains(&UiEffect::Command("set cl_bypassMouseInput \"1\"".into())));
         assert!(ui.wants_key(KeyCode::Digit1));
         assert!(!ui.wants_key(KeyCode::KeyW));
         ui.key(KeyCode::Digit1, &shell);
         assert_eq!(top_name(&ui), "quickcommands");
+        assert!(!ui.hides_hud(), "a menu the quick message menu opened");
         let (_, out) = ui.key(KeyCode::Digit1, &shell);
         assert_eq!(out[0], response("quickcommands", "1"));
         assert!(!ui.active());
+        assert!(ui.open_script_popup("quickcommands", true, &shell, &mut Vec::new()));
+        assert!(ui.hides_hud(), "the same menu from a script");
+        ui.key(KeyCode::Escape, &shell);
+        assert!(!ui.hides_hud(), "no menu");
     }
 
     mod uo {

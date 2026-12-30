@@ -317,10 +317,10 @@ impl HoldBreath {
 pub const CS_SHELLSHOCKS: usize = 0x48e;
 
 #[cfg(test)]
-mod tests {
+pub(in crate::play) mod tests {
     use super::*;
 
-    const DEFAULT_SHOCK: &str = "cg_shock_screenBlendTime \"0.4\"\n\
+    pub(in crate::play) const DEFAULT_SHOCK: &str = "cg_shock_screenBlendTime \"0.4\"\n\
         cg_shock_screenBlendFadeTime \"1\"\n\
         cg_shock_viewKickPeriod \".75\"\n\
         cg_shock_viewKickRadius \".05\"\n\

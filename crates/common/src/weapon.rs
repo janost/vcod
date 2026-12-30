@@ -523,8 +523,10 @@ pub struct WeaponDef {
     /// 0x2d2f2, docs/research/cod15-movement.md, "Weapons"). A missing key reads as 0; 1.1's files
     /// never spell it.
     pub rechamber_drops_ads: bool,
-    /// Dropped-weapon xmodel, `xmodel/` prefix stripped.
+    /// In a hand and on the ground, `xmodel/` prefix stripped.
     pub world_model: Option<String>,
+    /// UO's `pickupModel`, on the ground in `world_model`'s place (uo cgame 0x3001041a).
+    pub pickup_model: Option<String>,
     /// Third-person muzzle flash, a full `fx/*.efx` path as written
     /// (docs/research/cod11-events-and-fx.md, section 5b). `None` lets
     /// `fx::registry::resolve` pick a class-based flash.
@@ -995,6 +997,8 @@ impl WeaponDef {
                 v.strip_prefix("xmodel/")
                     .map_or_else(|| v.clone(), str::to_string)
             }),
+            pickup_model: opt_str(map, "pickupModel")
+                .map(|m| m.strip_prefix("xmodel/").unwrap_or(&m).to_string()),
             world_flash_effect: opt_str(map, "worldFlashEffect"),
             view_flash_effect: opt_str(map, "viewFlashEffect"),
             shell_eject_effect: opt_str(map, "shellEjectEffect"),
@@ -1173,6 +1177,7 @@ mod tests {
             "maxspread",
             "mindamagepercent",
             "minspread",
+            "pickupmodel",
             "projectilecount",
             "projectiledelay",
             "projectileradius",
