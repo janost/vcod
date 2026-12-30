@@ -1852,6 +1852,12 @@ ground there, the eye at z 234, not 293. VERIFIED (ours).
   models and entities with the first (0x49c868). `fx_marks`, `fx_marks_smodels`
   and `fx_marks_ents` (0x499545, 0x499587, 0x4995c9) register 1. VERIFIED (the
   instructions).
+- **The size.** Half the square's side is the first visual sample's `size[0]`,
+  `base + amplitude r` at entry 26 past the element's seed (0x49c8a3..0x49c8f5); the
+  colour is drawn as a sprite's (0x496c30). VERIFIED (the instructions). Of
+  `common_mp`'s decals plaster's and ceramic's holes are 3.54 plus up to 3.46, cloth's,
+  asphalt's, rock's and the blood on a wall shrink by up to 12 to 39%, the rest have one
+  size. VERIFIED (the zone). vcod: `fx::cod2::to_emitter`.
 - **The light is the surface's.** 0x623e10 copies the surface's lightmap, probe
   and primary light (`GfxSurface` +0x14, +0x15, +0x16) into the mark's context,
   and 0x61a670 puts them into the draw-surf key, as a world surface's

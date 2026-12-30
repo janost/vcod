@@ -2838,7 +2838,7 @@ mod tests {
         };
         let z = install.zone("english", "common_mp");
         let a = walk_file(&z, Keep::All).unwrap().assets;
-        let (mut tails, mut models) = (0, 0);
+        let (mut tails, mut models, mut decals) = (0, 0, 0);
         for fx in &a.fx {
             for (i, (role, e)) in roles(fx).enumerate() {
                 let d = ElemDef::of(e);
@@ -2858,6 +2858,13 @@ mod tests {
                     Some(ElemType::Model) => {
                         models += 1;
                         assert_eq!(key(Channel::Size), v.scale, "{}", fx.name);
+                    }
+                    Some(ElemType::Decal) => {
+                        let em = crate::fx::cod2::to_emitter(*p, &|_| (1, 1));
+                        let (a, b) = (v.size[0], v.size[0] + d.vis[0].amplitude.size[0]);
+                        decals += usize::from(a != b);
+                        let want = crate::fx::efx::R1 { a, b };
+                        assert_eq!(em.size.start, want, "a decal's random size, {}", fx.name);
                     }
                     _ => {}
                 }
