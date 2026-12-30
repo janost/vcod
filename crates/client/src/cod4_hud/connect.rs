@@ -2,7 +2,7 @@
 //! with the map's levelshot and the load bar, the names, the stage line and a download's progress.
 
 use super::assets::Loaded;
-use super::text::glow_text;
+use super::text::{push_glow, text};
 use super::*;
 use crate::cod4_loading::{Stage, Status};
 use crate::hud::cod2elem::placed;
@@ -437,7 +437,7 @@ fn put(
     put_glow(sp, f, t, x, y, scale, rgba, [0.0; 4], out);
 }
 
-/// [`put`] with a glow ([`glow_text`]).
+/// [`put`] with a glow ([`push_glow`]).
 fn put_glow(
     sp: &ScreenPlacement,
     f: &Font,
@@ -449,21 +449,12 @@ fn put_glow(
     glow: [f32; 4],
     out: &mut Vec<HudQuad>,
 ) {
-    let px = scale / f.unit_scale();
-    let h = f.ascent(px);
+    let px = scale / f.unit_scale() * sp.virtual_to_full(1);
     let (rx, _) = sp.axis(0, x, 0.0, FULL);
-    let (ry, _) = sp.axis(1, y - h, h, FULL);
-    glow_text(
-        f,
-        t,
-        rx,
-        ry,
-        px * sp.virtual_to_full(1),
-        rgba,
-        glow,
-        true,
-        out,
-    );
+    let (ry, _) = sp.axis(1, y, 0.0, FULL);
+    let from = out.len();
+    text(f, t, rx, ry, px, rgba, out);
+    push_glow(f, from, px, glow, out);
 }
 
 #[cfg(test)]

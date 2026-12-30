@@ -40,13 +40,13 @@ pub(super) fn line(
 ) {
     let f = l.fonts.pick(font, scale, sp);
     let px = scale / f.unit_scale();
-    let h = f.ascent(px);
     let (x, _) = sp.axis(0, at[0], 0.0, align[0]);
-    let (y, _) = sp.axis(1, at[1] - h, h, align[1]);
+    let (y, _) = sp.axis(1, at[1], 0.0, align[1]);
     text(f, s, x, y, px * sp.virtual_to_real[1], rgba, out);
 }
 
-/// `UI_DrawText`: a string with a shadow that fades with it, `y` its top ([`Font::ascent`]).
+/// `UI_DrawText`: a string with a shadow that fades with it, its baseline at the whole pixel
+/// nearest to `(x, y)`.
 pub(crate) fn text(
     f: &Font,
     s: &str,
@@ -56,24 +56,24 @@ pub(crate) fn text(
     rgba: [f32; 4],
     out: &mut Vec<HudQuad>,
 ) -> f32 {
-    styled(f, s, [x, y], scale, rgba, true, out)
+    let style = font::TextStyle::cod4(3, rgba[3], true);
+    font::layout_on(f, s, [x, y], scale, rgba, style, 1.0, out)
 }
 
-/// [`text`], but only with `snap` on whole pixels.
+/// [`text`] with its top-left at `at`, unrounded.
 pub(crate) fn styled(
     f: &Font,
     s: &str,
     at: [f32; 2],
     scale: f32,
     rgba: [f32; 4],
-    snap: bool,
     out: &mut Vec<HudQuad>,
 ) -> f32 {
-    let style = font::TextStyle::cod4(3, rgba[3], snap);
+    let style = font::TextStyle::cod4(3, rgba[3], false);
     font::layout(f, s, at, scale, None, rgba, style, 1.0, out)
 }
 
-/// [`text`] with its glow (`R_AddCmdDrawTextWithEffects`, cod4-hud.md 22; `iw3mp.exe` 0x5f6aa0, the
+/// [`styled`] with its glow (`R_AddCmdDrawTextWithEffects`, cod4-hud.md 22; `iw3mp.exe` 0x5f6aa0, the
 /// pass at 0x6148d6..0x614aff): each glyph four times more, additive. Nothing more when `glow`'s
 /// alpha is 0.
 pub(crate) fn glow_text(
@@ -84,11 +84,10 @@ pub(crate) fn glow_text(
     scale: f32,
     rgba: [f32; 4],
     glow: [f32; 4],
-    snap: bool,
     out: &mut Vec<HudQuad>,
 ) -> f32 {
     let from = out.len();
-    let w = styled(f, s, [x, y], scale, rgba, snap, out);
+    let w = styled(f, s, [x, y], scale, rgba, out);
     push_glow(f, from, scale, glow, out);
     w
 }

@@ -5,18 +5,20 @@
 
 use super::HudQuad;
 use super::font;
-use super::hudelem::{fade, lerp, tween};
+use super::hudelem::{fade, grid_yscale, lerp, tween};
 use std::sync::Arc;
 use vcod_cod2::hudelem::HudElem;
 
-/// `ScreenPlacement` as `SetScreenScaling` (Mac 0x18eb38) fills it for the
-/// whole window as the safe area and square pixels: the 4:3 column of the
-/// window's height, centred, is the grid's `SUBLEFT` frame.
+/// CoD2's and CoD4's `ScreenPlacement` for the whole window as the safe area: the 4:3 column of
+/// the window's height, centred, is the grid's `SUBLEFT` frame.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct ScreenPlacement {
     pub virtual_to_real: [f32; 2],
     virtual_to_full: [f32; 2],
     real_to_virtual: [f32; 2],
+    /// What `SUBLEFT` adds ahead of `sub_screen_left`: `640 - 640 / column * column`, which CoD2's
+    /// floats do not bring to 0 on a column of 800 (0x44bc5c).
+    residue: f32,
     sub_screen_left: f32,
     pub real_size: [f32; 2],
     /// [`crate::camera::Cod4Screen::strip_scale`]: 1 but for CoD4 under
@@ -76,8 +78,22 @@ pub fn cod4_wide_screen() -> bool {
 }
 
 impl ScreenPlacement {
+    /// CoD2's (`CoD2MP_s.exe` 0x44bb70, Mac `SetScreenScaling` 0x18eb38) at square pixels, each
+    /// scale a product with a float reciprocal. An element that lands on half a pixel is rounded
+    /// by their last bit.
     pub fn new(w: f32, h: f32) -> ScreenPlacement {
-        ScreenPlacement::scr_place(w, h, 1.0)
+        const PER_640: f32 = 1.0 / 640.0;
+        let column = (h * (4.0 / 3.0)).min(w);
+        let (y, to_grid) = (grid_yscale(h), 1.0 / column * 640.0);
+        ScreenPlacement {
+            virtual_to_real: [column * PER_640, y],
+            virtual_to_full: [w * PER_640, y],
+            real_to_virtual: [to_grid, 480.0 / h],
+            residue: 640.0 - to_grid * column,
+            sub_screen_left: 0.5 * (w - column),
+            real_size: [w, h],
+            strip_scale: 1.0,
+        }
     }
 
     /// CoD4's 2D layer in a `w` x `h` window at the frame's screen
@@ -99,6 +115,7 @@ impl ScreenPlacement {
             virtual_to_real: [column / 640.0, h / 480.0],
             virtual_to_full: [w / 640.0, h / 480.0],
             real_to_virtual: [640.0 / column, 480.0 / h],
+            residue: 0.0,
             sub_screen_left: 0.5 * (w - column),
             real_size: [w, h],
             strip_scale: 1.0,
@@ -118,7 +135,10 @@ impl ScreenPlacement {
         let s = self.virtual_to_real[axis];
         let size = self.real_size[axis];
         // SUBLEFT shifts into the 4:3 column; SUBTOP has no shift.
-        let sub = if axis == 0 { self.sub_screen_left } else { 0.0 };
+        let [residue, sub] = match axis {
+            0 => [self.residue, self.sub_screen_left],
+            _ => [0.0; 2],
+        };
         match align {
             1 => (at * s, len * s),
             2 | 7 => (at * s + 0.5 * size, len * s),
@@ -132,7 +152,7 @@ impl ScreenPlacement {
                 at * self.real_to_virtual[axis],
                 len * self.real_to_virtual[axis],
             ),
-            _ => (at * s + sub, len * s),
+            _ => (at * s + residue + sub, len * s),
         }
     }
 }
@@ -189,7 +209,7 @@ fn position(
         return lerp(from, to(h), t);
     }
     let [x, y] = to(h.max(box_h));
-    [round(x), round(y) + to(h)[1] - y]
+    [round(x), round(y) + (to(h)[1] - y)]
 }
 
 /// What a clock element's needle has behind its material's name.
@@ -390,7 +410,6 @@ mod tests {
         assert_eq!(full.axis(0, 0.0, 0.0, 1).0, 0.0);
         assert_eq!(full.axis(0, 0.0, 0.0, 3).0, 3840.0);
         let square = ScreenPlacement::scr_place(3840.0, 1600.0, 1.0);
-        assert_eq!(square, ScreenPlacement::new(3840.0, 1600.0));
         let (x, w) = square.axis(0, 0.0, 640.0, 0);
         assert!(close(x, 853.33) && close(w, 2133.33), "{x} {w}");
         // the compass's -8 and the weapon info's right edge
@@ -486,6 +505,23 @@ mod tests {
         assert!((at(1100)[1] - (101.0 - 5.0) * 1.6).abs() < 1e-3, "moving");
         // The box of 20 starts at 145.6, the piece 5 units into it.
         assert_eq!(at(1200), [160.0, 146.0 + 8.0], "its last frame stands");
+        // 2.5 and 572.5 px on 600 lines, 4.5 on 1080: a true half goes to even, but CoD2's
+        // vertical scale is an ulp over 1.25 and its SUBLEFT adds the residue.
+        let at = |sp: ScreenPlacement, align_screen| {
+            let e = HudElem {
+                x: 458.0,
+                y: 2.0,
+                align_screen,
+                ..HudElem::default()
+            };
+            position(&sp, &e, (0.0, 0.0), 0.0, 0, f32::round_ties_even)
+        };
+        let small = ScreenPlacement::new(800.0, 600.0);
+        assert_eq!(at(small, 0), [573.0, 3.0], "CoD2 SUBLEFT");
+        assert_eq!(at(small, 1 << 3), [572.0, 3.0], "CoD2 LEFT");
+        assert_eq!(at(ScreenPlacement::new(1920.0, 1080.0), 0)[1], 4.0);
+        let cod4 = ScreenPlacement::scr_place(800.0, 600.0, 1.0);
+        assert_eq!(at(cod4, 0), [572.0, 2.0], "CoD4 divides");
     }
 
     #[test]

@@ -148,7 +148,8 @@ pub fn grenade_explosion_effect(
             vcod_common::collision::MASK_MISSILE,
             false,
         );
-        vcod_common::collision::sound_material(down.surface_flags)
+        let surface = super::combat::point_surface(host, &w.collision, &down);
+        vcod_common::collision::sound_material(surface)
     });
     host.add_temp_entity(
         cx,

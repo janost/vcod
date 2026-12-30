@@ -916,15 +916,14 @@ impl Painter<'_> {
         let size = size.into();
         let scale = size.scale;
         let Some(f) = self.font(size) else { return };
-        let top = y - f.max_height as f32 * f.glyph_scale * scale;
-        let at = self.v.point(x, top);
+        let at = self.v.point(x, y);
         let px_scale = scale * self.v.scale / f.unit_scale();
         let style = match self.exact {
             true => TextStyle::Cod2 { style, snap: true },
             false => TextStyle::Retail(style),
         };
         let unit = self.v.scale;
-        font::layout(f, text, at, px_scale, None, color, style, unit, out);
+        font::layout_on(f, text, at, px_scale, color, style, unit, out);
     }
 }
 
