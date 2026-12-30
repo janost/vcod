@@ -4811,9 +4811,14 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   under 1 puts the eye at the trace's end: 8 above the surface. Only water is
   in the mask, so a roof or a bridge between the two does not count. Where the
   box starts in water, the trace ends at its start and the eye goes up 200.
-- What is drawn off the eye goes with it: the view weapon, the crosshair's
-  name scan (0x3001a4d9 reads the same refdef origin). The rounds do not: the
-  server fires from the player's own eye.
+- The crosshair's name scan goes with it (0x3001a4d9 reads the same refdef
+  origin). The rounds do not: the server fires from the player's own eye.
+- No gun is drawn. `CG_CalcViewValues` returns 1 when it lifted the eye or
+  when the eye it leaves is in water (0x300402b0), and `CG_DrawActiveFrame`
+  then skips `CG_AddViewWeapon` (0x30042620..0x30042629), which plays the
+  flash too. VERIFIED (pictures, `mp40_mp` in mp_italy's water): no gun, no
+  flash, no shell case. 1.1 (0x30033dff) and 1.5 (0x3003564d) add the gun
+  without that test.
 - 1.1's (0x300333b0) and 1.5's cgame test water for the field of view alone
   (1.1 0x30032f52 and 0x30032fa5, 1.5 0x300345f2 and 0x30034645); neither
   moves the eye.
@@ -4823,7 +4828,7 @@ VERIFIED (retail UO 1.51b, `client-probes/probe_spawnint` on mp_foy, gate `spawn
   though his eye is 6 above the water. So the lift is mostly a spectator's
   and a dead player's.
 
-vcod: `play::view::above_water`.
+vcod: `play::view::above_water`, `OnlineView::submerged`.
 
 ## Tools
 
