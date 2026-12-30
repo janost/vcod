@@ -410,10 +410,11 @@ vcod (`renderer/prop_relight.rs`):
 
 - A placement with a `lightingDiffuse` vertex keeps a copy of its baked
   vertices. Each frame the scene lights within twice their intensity of
-  its lighting origin (the bake's box centre) are its near list; when that
+  its lighting origin (the bake's box centre) are the near list of the LOD
+  the frame draws, and a placement outside the view waits; when that
   list changes, its `lightingDiffuse` vertices are lit again by section 8
   from `StaticLighting::model_lights_near`, the grid sample with the near
-  lights competing for the eight slots as on an entity, and the placement's
+  lights competing for the eight slots as on an entity, and that LOD's
   run of the map's vertex buffer is rewritten. An empty list writes the
   baked copy back. The other skins' vertices keep their colours. The fx
   `Light` block's size stands in for the intensity (INFERRED: the efx
