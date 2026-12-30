@@ -1627,6 +1627,27 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 - INFERRED: cgame registers every model through the refexport, so the
   viewmodel and its world model share one material per skin; nothing in
   the draw picks a different shader for the first-person view.
+- VERIFIED, `shadertypes/model/*.stype` (1.1 pak4; 1.5 pak4; UO pakuo01):
+  `viewmodel`, `viewhands`, `metal_env`, `wood_env`, `wood_masked`,
+  `glass_blend_in`, `glass_blend_out` (and their `_broken` and `nofog`
+  forms), `cloth_blend_in` and `cloth_blend_out` say `nomipmaps`, as do
+  UO's `wood_masked_cullnone`, `bunker_blend` and `bomber_*`. All but
+  `viewmodel`, `viewhands` and `metal_env` say `nopicmip` too. The skin is
+  the stage's `$texturename` image, so it takes the template's flags
+  (`cod11-front-end.md` 14.4): level 0 alone, sampled `GL_LINEAR`, whatever
+  levels its `.dds` holds.
+- VERIFIED, census of every stock `xmodel/*`: `viewmodel@` skins are on all
+  first-person weapons, on the mounted `mg42_bipod`, and on UO's
+  `w_ge_lmg_mg42_nopod`, `w_us_lmg_30cal_turret`, `w_us_mac_30cal_*` and
+  `w_us_grn_m18_*`. Every other gun another player holds or that lies on
+  the ground has plain `metal@` and `wood@` skins, which mipmap; the
+  British and Russian grenades there are `metal_env`. The props with an
+  unmipped skin are the cars' glass, `metal_env` bodies, UO's
+  `bunker_blend` bunkers and the few `wood_masked` ones (book shelves,
+  table clock, picture frames).
+- Trap: with the stored levels, a gun in the hand reads level 1 or 2 where
+  its texels are smaller than a pixel, and its grain is gone. A mean over
+  16-pixel blocks hides it.
 - VERIFIED, census over every `xmodel/*` in the stock paks (1012
   models): no player, weapon, viewmodel or pickup skin has a `skins/`
   block. The MP entity user is the S&D bomb: `mp_bomb1` (`setmodel` in

@@ -880,12 +880,13 @@ impl Renderer {
                     assets::force_opaque(&mut img);
                 }
                 let mut cut = assets::has_cutout_alpha(&img);
+                let rule = prop_skin_rule(fs, &textures, p.skin);
                 let mut levels = texture_settings::prepare(
                     &mut img,
-                    textures.picmip2,
+                    rule.picmip,
                     gamma,
                     textures.store(),
-                    texture_settings::Mips::chain(p.skin, &skin_level),
+                    rule.mips(p.skin, &skin_level),
                 );
                 if p.flip {
                     flip_alpha(&mut img, &mut levels);
