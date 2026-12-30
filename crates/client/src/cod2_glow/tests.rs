@@ -592,7 +592,9 @@ fn blur_matches_the_hlsl() {
     let ramp = blur_plan(5.0, W as u32, H as u32).unwrap();
     assert_eq!(ramp.alpha, 57.0 / 255.0);
     assert_eq!(ramp.chain.len(), 2);
-    let p = scene_plan();
+    // this low a picture leaves the glow a single pass after its setup
+    let p = plan(W as u32, H as u32, true);
+    assert_eq!(p.chains.iter().flatten().count(), 1);
     let glowed = cpu_glow(&scene, &p);
     let want = cpu_blur(&scene, &glowed, &ramp);
     let got = gpu_post(&device, &queue, &scene, Some(&p), Some(&ramp));

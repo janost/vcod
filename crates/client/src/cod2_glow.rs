@@ -511,37 +511,36 @@ impl Cod2Glow {
             }
         }
         if let Some(plan) = glow {
+            // the setup is the first pass (`RB_ApplyGlowFilter` from the resolved scene)
+            let setup = (
+                if plan.film.is_some() {
+                    &self.setup4
+                } else {
+                    &self.setup
+                },
+                Params {
+                    glow: plan.setup,
+                    film: plan.film.unwrap_or_default(),
+                    ..blank
+                },
+            );
+            // Retail ends each chain in 9. One run over all of them never reads the target it
+            // writes, which a second chain of one pass would.
+            let passes: Vec<_> = std::iter::once(setup)
+                .chain((plan.chains.iter().flatten()).map(|p| (&self.filter, filter(p))))
+                .collect();
+            let n = passes.len();
             let mut src = scene;
-            for (c, passes) in plan.chains.iter().enumerate() {
-                // the setup is the first chain's first pass
-                // (`RB_ApplyGlowFilter` from the resolved scene)
-                let setup = (c == 0).then_some((
-                    if plan.film.is_some() {
-                        &self.setup4
-                    } else {
-                        &self.setup
-                    },
-                    Params {
-                        glow: plan.setup,
-                        film: plan.film.unwrap_or_default(),
-                        ..blank
-                    },
-                ));
-                let n = passes.len() + usize::from(c == 0);
-                let all = setup
-                    .into_iter()
-                    .chain(passes.iter().map(|p| (&self.filter, filter(p))));
-                for (i, (pipeline, params)) in all.enumerate() {
-                    let dst = pong(i, n, t9);
-                    steps.push(Step {
-                        pipeline,
-                        src,
-                        dst,
-                        load: false,
-                        params,
-                    });
-                    src = dst;
-                }
+            for (i, (pipeline, params)) in passes.into_iter().enumerate() {
+                let dst = pong(i, n, t9);
+                steps.push(Step {
+                    pipeline,
+                    src,
+                    dst,
+                    load: false,
+                    params,
+                });
+                src = dst;
             }
             for a in &plan.applies {
                 let pipeline = if a.sky_bleed != 0.0 {
