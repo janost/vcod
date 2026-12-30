@@ -258,9 +258,8 @@ impl BotWorld for Cod2Server {
     /// across, and a bot passing its foot 3 short read the top as off
     /// its path and stood there the rest of an `hq` match.
     const FOOT_SLACK: bool = true;
-    /// Off, with the three below: not measured here.
+    /// Off, with the two below: not measured here.
     const MANTLE_AIMS: bool = false;
-    const MANTLE_RESTS: bool = false;
     const MANTLE_YIELDS: bool = false;
     const GIVES_UP_GOALS: bool = false;
     /// 0: not measured here.
