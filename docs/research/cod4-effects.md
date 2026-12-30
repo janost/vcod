@@ -361,7 +361,9 @@ float scale, float radius and int duration ms: the frag's reads 0.3, 400
 and 500. VERIFIED (`play-1.7-spec.txt`; the words are 0x3e99999a,
 0x43c80000 and 500). vcod shakes the drawn view with CoD 1's
 `CG_ShakeCamera` (`play::quake`); that CoD4's shake is the same formula
-is INFERRED.
+is INFERRED. Both the start (0x423bca) and the shake (0x423d13) read
+`cg.time` (0x794460), as does `CG_StartAmbient`'s fade (0x43f22d).
+VERIFIED (the instructions).
 
 ## 8. The entering ring
 
