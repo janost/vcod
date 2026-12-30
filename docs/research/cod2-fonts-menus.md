@@ -693,3 +693,44 @@ cod11-front-end.md 20.5.1 and 18.4.1.
 vcod (`EditRule::Cod2` in `frontend/edit_field.rs`) follows all of it but the
 fall-through, the comma point, and a cursor between a `^` and its digit,
 which vcod's paint still draws.
+
+### 4.3 The option and filter rows' dvars
+
+A multi row whose dvar holds none of its list's values prints nothing
+(`Item_Multi_Setting`, as 1.1's), so each needs its dvar's default. Mac
+`R_RegisterDvars` (0xcb8b6), `UI_Init` (0x1506ba), `SND_Init` (0x4b496) and
+`CoD2MP_s.exe` 0x404050. VERIFIED (the calls' arguments). In the UI's flags
+1 is archived, 0x20 latched.
+
+| row | dvar | default | flags | vcod |
+|---|---|---|---|---|
+| Aspect Ratio | `r_aspectRatio` | `auto` | 0x21 | none: its view keeps the window's own aspect (section 3) |
+| Texture Filter | `r_textureMode` | `bilinear` | 1 | `TextureFilter::cod2`; `anisotropic` at `r_anisotropy`'s 8 |
+| Rendering Method Preference | `r_rendererPreference` | `none` | 0x21 | none: one renderer |
+| Number of Dynamic Lights | `r_dlightLimit` | 4 (0..32) | 0 | 0, 2 and 4; its shaders take 4, so High (8) draws as Normal |
+| Optimize for SLI | `r_multiGpu` | 0 | 0 | none: one card |
+| Texture Quality | `r_picmip_manual` | 0 | 1 | as CoD4's (cod4-front-end.md 9.3): Automatic is every level |
+| Sound Quality | `snd_khz` | 44 (11..44) | 0x21 | the mixer's rate, at `snd_restart` |
+| Sound Provider | `mss_3d_provider` | | | none: no Miles |
+| Enable Console | `con_restricted` | 0 | 1 | below |
+| Draw HUD | `hud_enable` | 1 | 1 | cod2-hud.md 1.2 |
+| PunkBuster | `cl_punkbuster` | 0 | | none |
+| Pure Servers only | `ui_browserShowPure` | 1 | 1 | hides `pure` 0 |
+| Dedicated Only | `ui_browserShowDedicated` | 0 | 1 | needs `hw` 1..3 |
+| Mods, Friendly Fire, Killcam, PunkBuster | `ui_browserMod`, `ui_browserFriendlyfire`, `ui_browserKillcam`, `ui_browserShowPunkBuster` | -1 | 1 | from 0 up `mod`, `ff`, `kc`, `pb` must equal it |
+
+- **The filters** (`UI_BuildServerDisplayList`, 0x1520b4) read the server's
+  info strings with `atoi`, a missing key as 0. VERIFIED (decompile). 1.5 has
+  the same six rows with the same defaults (ui_mp_x86.dll 0x40037dfc, the
+  tests 0x4000bf4b..0x4000c0fa), and UO too (0x400401cc,
+  0x4000dbca..0x4000dd1d) with `ui_browserShowJeeps` and `ui_browserShowTanks`
+  (-1) on `jps` and `tnk`, where 0 filters nothing (`jle`, 0x4000dda0,
+  0x4000dde0). VERIFIED (asm). 1.1 has none of them. vcod:
+  `browser::Filter::passes`.
+- **`con_restricted`** 1 keeps a closed console closed, for its key and for
+  `toggleconsole`, unless Shift is held (`Con_ToggleConsole_f`, 0x403910:
+  the key state at `keys + 0x780`, number 160). VERIFIED (asm). The menu's
+  other row, `monkeytoy`, is single player's (`hideDvar` on `ui_multiplayer`).
+- The rows with nothing behind them in vcod keep the default's text, in grey,
+  and take no mouse and no key (`frontend::cod2::grey_unread`, off the
+  console's `NOT_READ`).

@@ -65,11 +65,21 @@ impl Ui {
             })
             .collect();
         let on = |n: &str| atoi_msvc(&self.ui_cvar(n)) != 0;
+        // 1.1 has none of these.
+        let rule = |n: &str| shell.cvar(n).map_or(-1, atoi_msvc);
         let filter = Filter {
             show_full: on("ui_browserShowFull"),
             show_empty: on("ui_browserShowEmpty"),
             show_password: on("ui_browserShowPassword"),
             show_no_password: on("ui_browserShowNoPassword"),
+            pure_only: rule("ui_browserShowPure") > 0,
+            dedicated_only: rule("ui_browserShowDedicated") > 0,
+            modded: rule("ui_browserMod"),
+            friendly_fire: rule("ui_browserFriendlyfire"),
+            killcam: rule("ui_browserKillcam"),
+            punkbuster: rule("ui_browserShowPunkBuster"),
+            jeeps: rule("ui_browserShowJeeps"),
+            tanks: rule("ui_browserShowTanks"),
             game_type: self
                 .join_game_type()
                 .checked_sub(1)

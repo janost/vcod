@@ -1912,7 +1912,7 @@ mod tests {
         // As the renderer and `vid_restart` read them.
         crate::gamma_cvar(&mut app.shell);
         app.shell.apply_latched_video();
-        app.shell.cod4_set_picmip();
+        app.shell.set_picmip();
         for (name, value) in [
             ("sensitivity", "99"),
             ("m_filter", "1"),

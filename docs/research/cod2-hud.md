@@ -128,6 +128,19 @@ vcod: `Ui::hides_hud` and `Ui::active`, read by `Cod2Hud::build` and
 and UO (0x3001bfe0) test no key bit: their HUD stays under a menu. VERIFIED
 (decompile; 1.1's film). CoD4's test is cod4-hud.md 2.1.
 
+### 1.2 `hud_enable`
+
+The Multiplayer page's Draw HUD: a bool, 1, archived
+(`CG_AntiBurnInHUD_RegisterDvars`, `CG_Init`). At 0 these owner draws draw
+nothing: the ammo and its backdrop (5, 6, 70), the stance (20) with its hints
+and `CGAME_PRONE_BLOCKED`, the health bar (79, 95), the clip (82), the mode icon
+(83), the whole compass (84, 85, 86, 89) and the grenades (100..107). The
+cursor hint (72), the mantle hint (80), the weapon name (81) and the low-health
+overlay (109) do not read it, nor does anything outside the HUD menus: the
+crosshair, the hudelems, the messages and the board stay. VERIFIED (every load
+of it in the Mac decompile: `CG_OwnerDraw`, `CG_FadeHudMenu` 0x18b7d4,
+`CG_DrawPlayerAmmoValue`, `CG_DrawPlayerStance`, `CG_DrawPlayerCompassBack`).
+
 ## 2. Fades
 
 `CG_FadeColor(start, total, fade)` (0x1a1b0e) is alpha 1 until

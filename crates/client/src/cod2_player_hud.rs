@@ -481,6 +481,8 @@ pub struct HudInput<'a> {
     /// `cg_drawCrosshair`: off, the held weapon's reticle goes; the scope's
     /// overlay and a mounted gun's reticle stay (`CoD2MP_s.exe` 0x4c9617).
     pub draw_crosshair: bool,
+    /// `hud_enable`: off, most owner draws go.
+    pub enabled: bool,
     /// [`crate::frontend::Ui::hides_hud`]: the scope's overlay alone stays (0x4c9500).
     pub hidden: bool,
     /// A command's bound keys as the hints print them, `None` when it has none. `None` while
@@ -1219,6 +1221,7 @@ impl PlayerHud {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            enabled: true,
             hidden: false,
             stance_keys: None,
             stance_button: false,
@@ -1257,6 +1260,19 @@ impl PlayerHud {
         let al = item.align;
         let bg = item.background.as_deref().unwrap_or("white");
         let now = cx.now;
+        // cod2-hud.md 1.2.
+        let always = matches!(
+            item.ownerdraw,
+            od::CURSORHINT
+                | od::MANTLE_HINT
+                | od::WEAPON_NAME
+                | od::LOW_HEALTH_OVERLAY
+                | od::AM_TALKING
+                | od::TALKER1..=od::TALKER4
+        );
+        if !input.enabled && !always {
+            return;
+        }
         match item.ownerdraw {
             od::AMMO_VALUE | od::AMMOCLIP_VALUE => self.ammo_value(item, ps, cx, input, out),
             od::AMMO_BACKDROP => {
@@ -2349,6 +2365,7 @@ mod tests {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            enabled: true,
             hidden: false,
             stance_keys,
             stance_button: false,

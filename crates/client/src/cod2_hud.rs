@@ -156,6 +156,8 @@ pub struct Cod2Hud {
     pub draw_gun: bool,
     /// `cg_drawCrosshair`.
     pub draw_crosshair: bool,
+    /// `hud_enable`.
+    pub enabled: bool,
     /// A menu is up, and whether it hides the HUD ([`crate::frontend::Ui::hides_hud`]).
     pub menu_up: bool,
     pub hidden: bool,
@@ -292,6 +294,7 @@ impl Default for Cod2Hud {
             mantle_hint: true,
             draw_gun: true,
             draw_crosshair: true,
+            enabled: true,
             menu_up: false,
             hidden: false,
             interrupted: false,
@@ -627,6 +630,7 @@ impl Cod2Hud {
             mantle_hint: self.mantle_hint,
             draw_gun: self.draw_gun,
             draw_crosshair: self.draw_crosshair,
+            enabled: self.enabled,
             hidden: self.hidden,
             stance_keys: self.dvars.stance_keys.as_ref().map(|_| &lookup as _),
             stance_button: self.stance_button,
@@ -882,7 +886,8 @@ mod tests {
         };
         let cs = ConfigStrings::from_gamestate(&gs);
         let weapons = crate::play::cod2_weapons::tests::level(&[("frag", "")]);
-        let paint = |pm_type: u32, held: bool, menu: bool, words: &[(&str, u32)]| -> Vec<String> {
+        type Look<'a> = &'a dyn Fn(&mut Cod2Hud);
+        let paint = |pm_type: u32, held: bool, look: Look, words: &[(&str, u32)]| -> Vec<String> {
             let mut ps = vcod_cod2::net::PlayerState2::default();
             for &(name, v) in [("pm_type", pm_type)].iter().chain(words) {
                 ps.f[field_index(&PLAYER_STATE_FIELDS, name)] = v;
@@ -913,7 +918,7 @@ mod tests {
             hud.use_key = "F".into();
             hud.chat.push("hello", 1000);
             hud.lagometer = Some(Default::default());
-            (hud.menu_up, hud.hidden) = (menu, menu);
+            look(&mut hud);
             if held {
                 hud.scoreboard.press(0.0);
             }
@@ -940,13 +945,13 @@ mod tests {
             quads.iter().map(|q| q.texture.to_string()).collect()
         };
         // Its text and its black rules aside.
-        let art = |pm_type, held, menu, words: &[_]| {
-            let mut art = paint(pm_type, held, menu, words);
+        let art = |pm_type, held, look: Look, words: &[_]| {
+            let mut art = paint(pm_type, held, look, words);
             art.retain(|t| t != "fonts/test" && t != "black");
             art.dedup();
             art.join(" ")
         };
-        let order = |pm_type, held, words: &[_]| art(pm_type, held, false, words);
+        let order = |pm_type, held, words: &[_]| art(pm_type, held, &|_| (), words);
         let kill = "killiconmelee";
         let frag = "hud_grenadepointer hud_grenadeicon";
         assert_eq!(
@@ -964,23 +969,36 @@ mod tests {
             "a free spectator"
         );
         assert_eq!(order(5, false, &[]), "white", "the intermission");
-        assert_eq!(art(0, true, true, &[]), "title white", "under a menu");
-        assert_eq!(art(4, false, true, &[]), "", "a spectator's menu");
-        assert_eq!(art(5, false, true, &[]), "white", "the intermission's menu");
+        let menu: Look = &|h| (h.menu_up, h.hidden) = (true, true);
+        assert_eq!(art(0, true, menu, &[]), "title white", "under a menu");
+        assert_eq!(art(4, false, menu, &[]), "", "a spectator's menu");
+        assert_eq!(art(5, false, menu, &[]), "white", "the intermission's menu");
         let replay = [("deltaTime", 3000), ("pm_flags", 0x40_0000)];
         assert_eq!(
             order(0, false, &replay),
             "hudColorBar bars menu title lagometer",
             "the killcam shows no frag and announces no kill"
         );
-        let text = |words: &[_]| {
-            let quads = paint(0, false, false, words);
+        let mantle: &[(&str, u32)] = &[("mantleState.flags", 8)];
+        let text = |look: Look, words: &[_]| {
+            let quads = paint(0, false, look, words);
             quads.iter().filter(|t| *t == "fonts/test").count()
         };
         assert_eq!(
-            text(&[("mantleState.flags", 8)]) - text(&[]),
+            text(&|_| (), mantle) - text(&|_| (), &[]),
             "Space".len(),
             "the mantle hint names the jump key"
+        );
+        let off: Look = &|h| h.enabled = false;
+        assert_eq!(
+            art(0, false, off, &[]),
+            format!("hudColorBar bars title {frag} lagometer {kill}"),
+            "hud_enable 0 takes the compass"
+        );
+        assert_eq!(
+            text(off, mantle) - text(off, &[]),
+            "Space".len(),
+            "not the hint"
         );
     }
 
