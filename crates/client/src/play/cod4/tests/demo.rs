@@ -506,6 +506,74 @@ fn cod4_retail_framed_demo_plays_and_vcod_writes_it_alike() {
     assert_eq!(a, b);
 }
 
+/// The seed and spread of each round `iw3mp.exe` fires for the recorder (0x456470) at 20 frames a
+/// second (cod4-effects.md 12.2.1).
+#[test]
+fn a_demos_own_rounds_spread_as_retails() {
+    let Some(world) = crash_world() else {
+        return;
+    };
+    let (demo, ..) = capture_demo("play-1.7-kill-shooter.txt");
+    let mut s = Cod4Session::play_demo(demo, false).unwrap();
+    s.set_world(world);
+    let mut aims = Vec::new();
+    let mut now = 0.0;
+    while !s.demo_over() && now < 600_000.0 {
+        s.step(now).unwrap();
+        s.take_commands();
+        let own = (s.take_fired().into_iter())
+            .filter(|f| f.entity.is_none() && f.name.starts_with("EV_FIRE_WEAPON"));
+        aims.extend(own.map(|f| f.aim.expect("a round without its spread")));
+        s.scene();
+        now += 50.0;
+    }
+    let retail = [
+        (47880, 3.0),
+        (47930, 3.0),
+        (48034, 5.144),
+        (54601, 3.0),
+        (54705, 3.0),
+        (54761, 5.4),
+        (55124, 3.352),
+        (55175, 3.0),
+        (55283, 5.144),
+        (55648, 3.128),
+        (55700, 3.0),
+        (55804, 6.536),
+        (56110, 4.008),
+        (56213, 3.0),
+        (56267, 5.4),
+        (56632, 3.432),
+        (56686, 3.0),
+        (56744, 3.0),
+        (57100, 3.688),
+        (57202, 3.0),
+        (57255, 5.4),
+        (57622, 3.336),
+        (57678, 3.0),
+        (57783, 5.144),
+        (58148, 3.096),
+        (58202, 3.0),
+        (58250, 4.888),
+        (58617, 3.608),
+        (58672, 3.0),
+        (58774, 5.144),
+    ];
+    let ours: Vec<(i32, f32)> = aims.iter().map(|a| (a.seed, a.spread)).collect();
+    assert_eq!(ours.len(), retail.len(), "{ours:?}");
+    for (o, r) in ours.iter().zip(&retail) {
+        assert!(
+            o.0 == r.0 && (o.1 - r.1).abs() < 1e-3,
+            "{o:?}, retail {r:?}"
+        );
+    }
+    let from = |a: &crate::cod4_fx::Aim| {
+        let from = a.from.expect("where it left from");
+        from.eye == Vec3::new(123.0, 2110.0, 296.125) && from.gun.iter().all(|g| g.abs() < 0.01)
+    };
+    assert!(aims.iter().all(from), "{aims:?}");
+}
+
 /// `iw3mp.exe` 0x46907c; `reliableSequence` stays 0 on playback.
 #[test]
 fn a_demo_message_acknowledging_behind_the_ring_is_skipped() {
