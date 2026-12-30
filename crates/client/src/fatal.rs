@@ -127,6 +127,12 @@ fn log_name() -> String {
     }
 }
 
+/// kira's device thread, whose panic costs the stream alone: `check_stream` of kira 0.12.6
+/// unwraps the start on a new default device, and `watch_device` opens one again.
+fn kiras_stream_thread(file: &str) -> bool {
+    file.contains("kira") && file.ends_with("stream_manager.rs")
+}
+
 /// The panic hook. A panic that a boundary or a thread's `join` takes does
 /// not say that vcod crashed.
 pub fn install_hook() {
@@ -137,8 +143,15 @@ pub fn install_hook() {
             log::error!("a background job failed: {info}");
             return;
         }
+        // kira's controller, in the same file, runs on the main thread.
+        let thread = std::thread::current().id();
+        let file = info.location().map_or("", |l| l.file());
+        if thread != main && kiras_stream_thread(file) {
+            log::error!("audio: the sound thread stopped: {info}");
+            return;
+        }
         let entry = format!("{info}\n{}", contain::stack());
-        if contain::catching() || std::thread::current().id() != main {
+        if contain::catching() || thread != main {
             record(&entry);
             log::error!("{info}");
             return;
@@ -238,6 +251,24 @@ mod tests {
         arm(Site::Load);
         assert!(super::contained("mp_x", || Ok(())).is_err());
         assert!(super::contained("mp_x", || Ok(())).is_ok(), "once");
+    }
+
+    #[test]
+    fn only_kiras_stream_thread_leaves_no_entry() {
+        for (file, stream) in [
+            (
+                "/r/kira-0.12.6/src/backend/cpal/desktop/stream_manager.rs",
+                true,
+            ),
+            (
+                "C:\\r\\kira-0.12.6\\src\\backend/cpal/desktop\\stream_manager.rs",
+                true,
+            ),
+            ("/r/kira-0.12.6/src/backend/cpal/desktop.rs", false),
+            ("crates/client/src/audio/stream.rs", false),
+        ] {
+            assert_eq!(super::kiras_stream_thread(file), stream, "{file}");
+        }
     }
 
     #[test]
