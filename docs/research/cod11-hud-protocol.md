@@ -1751,6 +1751,20 @@ player and a killcam hide it by the target's state. VERIFIED (film, retail
 UO, MP44 and Luger): none through a melee, a reload and both halves of a
 weapon change.
 
+VERIFIED, `cg_drawGun` 0 (`0x30016952`..`0x30016a34`; 1.5 `0x300179e4`, UO
+`0x30019fd8`): once the sight's fraction shrinks the crosshair, one more
+quad draws ahead of it, `(1.5 - scale) * reticleCenterSize` window pixels
+square in the crosshair's colour, centred where the gun points (the scope
+overlay's point, 9.3, not the screen's centre), and at `fWeaponPosFrac` 1
+the function returns after it. Its material is the weapon's `reticleCenter`,
+else the string of the cvar `cg_crosshairNoGun` (`vmCvar_t` `0x3020d5e0`,
+1.5 `0x302113a0`, UO `0x3048c020`), registered on the spot, default
+`gfx/reticle/hud@center_ads.tga` (pak5, 32x32). VERIFIED (the files): every
+stock weapon with a sight has an empty `reticleCenter` and
+`adsCrosshairInFrac` 1, so all take the cvar's, 2 pixels wide as the sight
+starts up and 4 at its top (32 for the rockets). vcod has the default as a
+constant, not the cvar (`hud::player::NO_GUN_CENTER`).
+
 VERIFIED, the same function in all three: at `serverCursorHint` 9
 (`HINT_FRIENDLY`; UO 10) the crosshair's red and blue are 0.25, and it draws
 green. INFERRED: only a script's `setCursorHint` sends that hint, and no

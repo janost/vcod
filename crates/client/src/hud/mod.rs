@@ -280,12 +280,14 @@ pub struct HudFrame<'a> {
     pub interrupted: bool,
 }
 
-/// `cg_drawCrosshair`, `cg_drawStatus` and `cg_drawCrosshairNames`, read as the cgame's vmCvar
-/// integers, and `cg_hudAlpha` (docs/research/cod11-hud-protocol.md 9.1, 9.17).
+/// `cg_drawCrosshair`, `cg_drawGun`, `cg_drawStatus` and `cg_drawCrosshairNames`, read as the
+/// cgame's vmCvar integers, and `cg_hudAlpha` (docs/research/cod11-hud-protocol.md 9.1, 9.17).
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct DrawToggles {
     /// The weapon crosshair and the mounted gun's reticle.
     pub crosshair: bool,
+    /// Off, the crosshair keeps a second centre up the sight.
+    pub gun: bool,
     /// The `hud.menu` HUD (owner draws included) and the hudelems.
     pub status: bool,
     pub names: bool,
@@ -296,6 +298,7 @@ impl DrawToggles {
     pub fn read(shell: &crate::console::shell::Shell) -> DrawToggles {
         DrawToggles {
             crosshair: shell.cvar_bool("cg_drawCrosshair"),
+            gun: shell.cvar_bool("cg_drawGun"),
             status: shell.cvar_bool("cg_drawStatus"),
             // 0x30016f70 returns on a negative `cg_drawCrosshair` alone.
             names: shell.cvar_i32("cg_drawCrosshair") >= 0
@@ -309,6 +312,7 @@ impl Default for DrawToggles {
     fn default() -> Self {
         DrawToggles {
             crosshair: true,
+            gun: true,
             status: true,
             names: true,
             alpha: 1.0,
