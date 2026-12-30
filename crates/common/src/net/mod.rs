@@ -736,6 +736,20 @@ impl<T: Transport> NetClient<T> {
     pub fn state(&self) -> NetState {
         self.state
     }
+    /// What the connect screen says of a join (cod11-front-end.md 22.1): its stage's `exe.str`
+    /// name, how often the stage's packet went out, and the server's message, which goes with
+    /// `connectResponse`.
+    pub fn join_stage(&self) -> (&'static str, u32, &str) {
+        let message = match self.awaiting_key {
+            true => "EXE_AWAITINGCDKEYAUTH",
+            false => self.handshake_print.as_deref().unwrap_or_default(),
+        };
+        match self.state {
+            NetState::Challenging => ("EXE_AWAITINGCONNECTION", self.tries, message),
+            NetState::Connecting => ("EXE_AWAITINGCHALLENGE", self.tries, message),
+            _ => ("EXE_AWAITINGGAMESTATE", 0, ""),
+        }
+    }
     pub fn gamestate(&self) -> Option<&Gamestate> {
         self.gamestate.as_ref()
     }
@@ -2075,6 +2089,8 @@ mod tests {
                 return;
             }
             assert_eq!(last_oob(&c.transport).as_deref(), Some("getchallenge"));
+            let sent = i as u32 + 1;
+            assert_eq!(c.join_stage(), ("EXE_AWAITINGCONNECTION", sent, ""));
         }
         panic!("never dropped");
     }
@@ -3076,9 +3092,12 @@ mod tests {
             ev.first(),
             Some(&NetEvent::Print("Welcome to Sample TDM".to_string()))
         );
+        let motd = "Welcome to Sample TDM";
+        assert_eq!(c.join_stage(), ("EXE_AWAITINGCHALLENGE", 1, motd));
         c.transport.incoming.push_back(oob("connectResponse", ""));
         c.pump_at(t0);
         assert_eq!(c.state(), NetState::LoadingGamestate);
+        assert_eq!(c.join_stage(), ("EXE_AWAITINGGAMESTATE", 0, ""));
     }
 
     #[test]

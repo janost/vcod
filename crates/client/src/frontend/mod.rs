@@ -369,7 +369,7 @@ const ITEM_TYPE_UPREDITFIELD: i32 = 15;
 const ITEM_ALIGN_CENTER2: i32 = 3;
 
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
 
     use vcod_common::localize::Localized;
@@ -448,6 +448,16 @@ mod tests {
         );
         fs.overlay("ui_mp/m.menu", body.as_bytes().to_vec());
         Ui::new(&fs, "0")
+    }
+
+    /// `ui_mp/connect.menu` in the test fonts.
+    pub(crate) fn connect_ui() -> Ui {
+        let menu = r#"{ menuDef { name "Connect" background "menu/art/unknownmap"
+            rect 0 0 640 480 style 3 } }"#;
+        Ui {
+            fonts: Some(crate::hud::hudelem::tests::test_fonts()),
+            ..ui_with_menu(menu)
+        }
     }
 
     /// The stock menus' shapes, for rules that need none of their content.
