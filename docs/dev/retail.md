@@ -400,8 +400,7 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
   the retail server's view of a spectator that `client-probes/probe_shotspot`
   holds. (`+devmap` with `setviewpos` stops at the team menu, which covers
   the view.)
-- The spectator HUD is masked: vcod's CoD1 HUD has no `cg_draw2D`, and its
-  spectator HUD differs from retail's.
+- CoD2's spectator HUD is masked. On CoD1 and UO the HUD is compared too.
 - `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
   hands, sights, scope, prone, low health. The whole HUD is compared.
   CoD2's `salon_sights` fails, 9.2% off: down the sights retail lights the furniture

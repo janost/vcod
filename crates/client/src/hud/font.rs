@@ -529,8 +529,6 @@ fn push_quad(
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum TextStyle {
     Retail(i32),
-    /// vcod's own text: a black shadow at this alpha, 1 window px right and down.
-    Shadow(f32),
     /// CoD4 1.7's renderer (`iw3mp.exe` 0x613ea0, cod4-hud.md 4.1): a black shadow so many window px
     /// right and down, at this alpha, and every glyph half a texel up and left. `snap`:
     /// `UI_DrawText` (0x542f50) rounds the x and the baseline.
@@ -581,7 +579,7 @@ impl TextStyle {
     /// The same draw in style 0, no shadow.
     pub fn plain(self) -> TextStyle {
         match self {
-            TextStyle::Retail(_) | TextStyle::Shadow(_) => TextStyle::NORMAL,
+            TextStyle::Retail(_) => TextStyle::NORMAL,
             TextStyle::Cod2 { snap, .. } => TextStyle::Cod2 { style: 0, snap },
             TextStyle::Cod4 { snap, .. } => TextStyle::Cod4 { shadow: None, snap },
         }
@@ -594,7 +592,6 @@ impl TextStyle {
             TextStyle::Retail(3) => Some((unit, alpha)),
             TextStyle::Retail(6) => Some((2.0 * unit, alpha)),
             TextStyle::Retail(_) => None,
-            TextStyle::Shadow(alpha) => Some((1.0, alpha)),
             TextStyle::Cod4 { shadow, .. } => shadow,
             TextStyle::Cod2 { style: 3, .. } => Some((1.0, alpha)),
             TextStyle::Cod2 { style: 6, .. } => Some((2.0, alpha)),
@@ -750,8 +747,6 @@ pub(super) mod tests {
             ..test_font()
         }
     }
-
-    const SHADOW: TextStyle = TextStyle::Shadow(0.8);
 
     /// [`layout`] in white, a window px to a unit.
     fn layout_at(
@@ -989,7 +984,7 @@ pub(super) mod tests {
         // Top-of-text at 0: the baseline sits `max_height` scaled below it.
         let mut out = Vec::new();
         let s = scale / f.unit_scale();
-        layout_at(f, "W", [0.0; 2], s, SHADOW, &mut out);
+        layout_at(f, "W", [0.0; 2], s, TextStyle::SHADOWED, &mut out);
         let baseline = f.max_height as f32 * f.glyph_scale * scale;
         let top = baseline + f32::from(w.y0) * 48.0 * scale / raw.pixel_height as f32;
         assert!((out[1].verts[0][1] - top).abs() < 1e-4);
@@ -1053,7 +1048,7 @@ pub(super) mod tests {
         let f = load_font(&fs, 16).unwrap();
         let bottom = |text: &str| {
             let mut out = Vec::new();
-            layout_at(&f, text, [0.0; 2], 1.0, SHADOW, &mut out);
+            layout_at(&f, text, [0.0; 2], 1.0, TextStyle::SHADOWED, &mut out);
             out[1].verts[2][1]
         };
         let s = f.glyph_scale * f.unit_scale();
@@ -1105,9 +1100,9 @@ pub(super) mod tests {
     fn layout_emits_shadow_then_glyph_per_char() {
         let f = test_font();
         let mut out = Vec::new();
-        let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, SHADOW, &mut out);
+        let adv = layout_at(&f, "Hi", [10.0, 20.0], 1.0, TextStyle::SHADOWED, &mut out);
         assert_eq!(out.len(), 4);
-        assert_eq!(out[0].rgba, [0.0, 0.0, 0.0, 0.8]);
+        assert_eq!(out[0].rgba, [0.0, 0.0, 0.0, 1.0]);
         assert_eq!(out[1].rgba, COLORS[7]);
         assert!(out[1].verts[0][0] >= 10.0 && out[1].verts[0][1] >= 20.0);
         assert!((adv - measure(&f, "Hi", 1.0)).abs() < 1e-3);

@@ -211,9 +211,6 @@ pub struct Scoreboard {
     /// Render-clock seconds of the next due `score` request; `f32::MIN` so
     /// the first check fires at once.
     next_request: f64,
-    /// A `b` reply came since the last gamestate; gates [`Self::totals`] so
-    /// an unrequested board does not override the header with `(0, 0)`.
-    received: bool,
     /// Items (banners and rows) scrolled off the top (`0x3020c03c`).
     scroll: i32,
     /// The last draw ran out of room (`0x3020c040`); only then does a
@@ -238,7 +235,6 @@ impl Scoreboard {
             released_at: None,
             intermission: false,
             next_request: f64::MIN,
-            received: false,
             scroll: 0,
             overflowed: false,
             leader: 2,
@@ -254,14 +250,6 @@ impl Scoreboard {
         self.rows_drawn
     }
 
-    /// Latest (axis, allies) while the board is up and its replies keep
-    /// coming, else `None`. `Hud::build` prefers these over CS 5/6, which
-    /// can lag (doc section 5, "Header vs. scoreboard totals").
-    pub fn totals(&self) -> Option<(i32, i32)> {
-        (self.received && (self.held || self.intermission))
-            .then_some((self.axis_score, self.allies_score))
-    }
-
     /// Ignores anything but `b`.
     pub fn on_server_command(&mut self, tokens: &[String]) {
         if tokens.first().map(String::as_str) != Some("b") {
@@ -271,7 +259,6 @@ impl Scoreboard {
         self.axis_score = msg.axis;
         self.allies_score = msg.allies;
         self.entries = msg.entries;
-        self.received = true;
     }
 
     /// `+scores` at HUD time `now` (cgame 0x30013ce0). True when `score` is to
@@ -318,11 +305,9 @@ impl Scoreboard {
         self.next_request = now + REQUEST_INTERVAL;
     }
 
-    /// Drop the rows and the reply's totals; visibility and the request
-    /// timer stay.
+    /// Drop the rows; visibility and the request timer stay.
     pub fn clear(&mut self) {
         self.entries.clear();
-        self.received = false;
     }
 
     /// The board's alpha at `now`, `None` when it is not drawn: 1 while
@@ -987,20 +972,6 @@ mod tests {
         assert_eq!(team_ping([50, 70].into_iter(), 2), 60);
         assert_eq!(team_ping([i32::MAX, 1].into_iter(), 2), 0);
         assert_eq!(team_ping([].into_iter(), 0), 0);
-    }
-
-    #[test]
-    fn totals_last_only_while_the_board_is_up() {
-        let mut b = Scoreboard::new();
-        b.press(0.0);
-        b.on_server_command(&toks("b 0 50 40"));
-        assert_eq!(b.totals(), Some((50, 40)));
-        b.release(1.0);
-        assert_eq!(b.totals(), None);
-        b.intermission = true;
-        assert_eq!(b.totals(), Some((50, 40)));
-        b.clear();
-        assert_eq!(b.totals(), None);
     }
 
     #[test]

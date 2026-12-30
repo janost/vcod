@@ -487,6 +487,21 @@ it under `"spectator follow string"` (trap `0x39`) and draws it font 0 at
 and y 414 (1.1 `0x300187ad`, 1.5 `0x3001997d`), UO 404 (`0x3001bf7d`).
 English reads `following: <name>`.
 
+VERIFIED (the instructions), the free flight's label: in the 2D pass's
+`pm_type` 4 arm the first call (1.1 `0x3001886d` to `0x30018070`, 1.5
+`0x30019a3d` to `0x30019100`, UO `0x3001c03d` to `0x3001b720`) draws the
+`cgame` string `CGAME_SPECTATOR` (`SPECTATOR` in English) with trap `0x36`:
+font 4, scale 1/3 (`0x3eaaaaab`), white, style 3, x `(640 - width) * 0.5`
+of trap `0x34`'s int width. The baseline is y 458 on 1.1 (`0x300180c9`), 453
+on 1.5 (`0x30019159`) and 443 on UO (`0x3001b779`). 1.1 measures the text in
+font 0 (`0x300180b4`), 1.5 and UO in font 4 (`0x30019144`, `0x3001b764`), so
+where the two handles pick different fonts (`cod11-hud-protocol.md` 8.2)
+1.1's stands off the middle. It draws ahead of the board, which therefore
+covers it. No other arm calls it: a follower, whose `pm_type` is his
+target's, has none. VERIFIED (screenshots at 800x600 under Wine, all three):
+the place and the font. Retail draws nothing at the top centre for a
+spectator.
+
 VERIFIED (the instructions), traps `0x1c` and `0x1d`, drawn after the
 message windows behind the second scoreboard test: `0x1c` is the minicon
 (1.1 `0x300179f0`), drawn at (2, 4) while `con_minicon` (row `0x30075070`)

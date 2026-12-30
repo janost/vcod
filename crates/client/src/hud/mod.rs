@@ -17,7 +17,6 @@ pub mod player;
 pub mod scope;
 pub mod scoreboard;
 pub mod spectator;
-pub mod status;
 pub mod timeout;
 pub mod uo;
 pub mod vote;
@@ -35,12 +34,12 @@ use vcod_common::net::NetEvent;
 use vcod_common::net::events::GameEvent;
 use vcod_common::net::flags::{
     EF_DEAD, EF_MOUNTED, EF_VOTED, PM_DEAD, PM_INTERMISSION, PM_SPECTATOR, PMF_DUCKED, PMF_FOLLOW,
-    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE, TEAM_SPECTATOR,
+    PMF_PRONE, PMF_PRONE_BLOCKED, PMF_PRONE_DIVE,
 };
 use vcod_common::net::msg::{
     ClientState, CsField, EntityState, EsField, HudElem, PlayerState, PsField,
 };
-use vcod_common::net::protocol::{Cod1Wire, CsRange};
+use vcod_common::net::protocol::{CS_SERVERINFO, Cod1Wire, CsRange};
 use vcod_common::net::snapshot::EntityMap;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::pmove::Stance;
@@ -590,6 +589,9 @@ impl Hud {
             }
             None => self.player.hidden(),
         }
+        if view == Some(View::FreeSpectator) {
+            spectator::label(f.protocol, &self.fonts, f.localized, &v, &mut out);
+        }
         self.crosshair_name(f, &v, &mut out);
         let intermission = view == Some(View::Intermission);
         let now_ms = (f.now * 1000.0) as i32;
@@ -629,21 +631,6 @@ impl Hud {
             let rgb = f.protocol.is_v1().then(|| team_rgb(team, f.cvar));
             self.chat
                 .build(&self.fonts, rgb, now_ms, &v.left(), &mut out);
-        }
-        // vcod's own header, which retail does not draw. The client's team
-        // gates it: the drawn playerstate is another player's in a killcam.
-        let spectator = f
-            .own_client
-            .and_then(|n| f.clients.get(&n))
-            .is_some_and(|c| c.get(f.protocol, CsField::Team) == TEAM_SPECTATOR);
-        if spectator && !intermission {
-            let status = status::read_status(
-                f.configstrings,
-                &f.protocol.cs,
-                f.server_time,
-                self.scoreboard.totals(),
-            );
-            status::build(&status, &self.fonts.big, f.screen_w, &mut out);
         }
         // While the board is up the cgame skips the spectator lines (0x300188b8), the
         // centre print, the message windows and the say field (0x300188e4).
@@ -780,7 +767,7 @@ impl Hud {
         }
         let info = |key: &str| {
             f.configstrings
-                .get(status::CS_SERVERINFO)
+                .get(CS_SERVERINFO)
                 .and_then(|si| vcod_common::net::info_value_for_key(si, key))
                 .unwrap_or("")
         };
@@ -1306,6 +1293,7 @@ fn compass_vehicles(ps: &PlayerState, f: &HudFrame) -> Vec<uo::VehicleSighting> 
 pub(crate) mod tests {
     use super::*;
     use crate::hud::killfeed::tests::ev;
+    use vcod_common::net::flags::TEAM_SPECTATOR;
     use vcod_common::net::protocol::{CS_LAYOUT_V1, PROTOCOL_V6, PROTOCOL_V22};
 
     /// 0x300229b0.
@@ -1587,9 +1575,10 @@ pub(crate) mod tests {
 
     #[test]
     fn the_native_hud_draws_for_any_player_view_and_hudelems_but_at_intermission() {
-        let header = "header font".to_string();
+        // At 600 lines only the free flight's label draws in it.
+        let label = "label font".to_string();
         let mut hud = bare_hud();
-        hud.fonts.big = font::tests::named(&header);
+        hud.fonts.bold = font::tests::named(&label);
         let mut ps = PlayerState::null(&PROTOCOL_V1);
         let mut bar = HudElem::default();
         bar.set(msg_field::TYPE, 3);
@@ -1599,17 +1588,18 @@ pub(crate) mod tests {
         bar.set(msg_field::COLOR, -1);
         ps.arrays.hud_current.push(bar);
         let mut cs = vec![String::new(); CS_LAYOUT_V1.shaders() + 2];
-        // A name nothing else draws: the scoreboard and header draw `white`.
+        // A name nothing else draws: the scoreboard draws `white`.
         cs[CS_LAYOUT_V1.shaders() + 1] = "hudelem_bar".into();
         let loc = Localized::default();
         let field = |n: &str| PlayerState::field_index(&PROTOCOL_V1, n).expect(n);
-        let mut drawn = |pm: i32, pm_flags: i32, team: i32| -> Vec<String> {
+        let clients = BTreeMap::new();
+        let mut drawn = |pm: i32, pm_flags: i32| -> Vec<String> {
             ps.fields[field("pm_type")] = pm;
             ps.fields[field("pm_flags")] = pm_flags;
-            let clients = BTreeMap::from([(4, ClientState::named(&PROTOCOL_V1, 4, team, "Me"))]);
             let f = HudFrame {
                 configstrings: &cs,
-                own_client: Some(4),
+                screen_w: 800.0,
+                screen_h: 600.0,
                 ..frame(&ps, None, &loc, &clients)
             };
             let drawn: Vec<String> = hud
@@ -1625,22 +1615,17 @@ pub(crate) mod tests {
         };
         let native = |t: &[String]| t.iter().any(|t| t.contains("health_back"));
 
-        // A free-flying spectator: hudelems only. The intermission: neither.
+        // A free-flying spectator: his label and hudelems. The intermission: neither.
         let bar = |t: &[String]| t.iter().any(|t| t == "hudelem_bar");
-        let t = drawn(4, 0, TEAM_SPECTATOR);
-        assert!(bar(&t) && !native(&t) && t.contains(&header));
-        let t = drawn(5, 0, TEAM_SPECTATOR);
-        assert!(!bar(&t) && !native(&t) && !t.contains(&header));
-        // Following: the target's HUD, and vcod's header.
-        let following = drawn(0, PMF_FOLLOW, TEAM_SPECTATOR);
-        assert!(native(&following) && following.contains(&header));
-        // A player has no header alive, dead or in his killcam.
+        let t = drawn(4, 0);
+        assert!(bar(&t) && !native(&t) && t.contains(&label));
+        let t = drawn(5, 0);
+        assert!(!bar(&t) && !native(&t) && !t.contains(&label));
+        // Alive, dead and following, whose playerstate is the target's.
         for (pm, pm_flags) in [(0, 0), (6, 0), (0, PMF_FOLLOW)] {
-            let own = drawn(pm, pm_flags, 1);
-            assert!(native(&own) && !own.contains(&header), "pm_type {pm}");
+            let t = drawn(pm, pm_flags);
+            assert!(native(&t) && !t.contains(&label), "pm_type {pm}");
         }
-        assert!(!drawn(5, 0, 1).contains(&header));
-        let clients = BTreeMap::new();
         // Elements that came with `cg.nextSnap` wait for its time.
         ps.fields[field("pm_type")] = 0;
         let before = PlayerState::null(&PROTOCOL_V1);
@@ -1655,9 +1640,11 @@ pub(crate) mod tests {
         let loading = HudFrame {
             ps: None,
             snap_ps: None,
+            screen_w: 800.0,
+            screen_h: 600.0,
             ..frame(&ps, None, &loc, &clients)
         };
-        assert!(hud.build(&loading).iter().all(|q| *q.texture != *header));
+        assert!(hud.build(&loading).iter().all(|q| *q.texture != *label));
     }
 
     /// The snapshot still carries both.
@@ -2348,14 +2335,21 @@ pub(crate) mod tests {
             "3".into(),
             "0".into(),
         ]);
-        hud.scoreboard.intermission = true;
-        assert_eq!(hud.scoreboard.totals(), Some((0, 0)));
+        let rows = |hud: &mut Hud| {
+            let mut ps = PlayerState::null(&PROTOCOL_V1);
+            ps.fields[PlayerState::field_index(&PROTOCOL_V1, "pm_type").unwrap()] = 5;
+            let two = ClientState::named(&PROTOCOL_V1, 2, 1, "two");
+            let clients = BTreeMap::from([(2, two)]);
+            hud.build(&frame(&ps, None, &Localized::default(), &clients));
+            hud.scoreboard.rows_drawn()
+        };
+        assert_eq!(rows(&mut hud), 1);
         hud.chat.push("hello", 0);
 
         hud.on_gamestate();
 
         assert!(hud.game_messages.is_empty());
-        assert_eq!(hud.scoreboard.totals(), None);
+        assert_eq!(rows(&mut hud), 0);
         assert!(!hud.chat.is_empty());
     }
 
