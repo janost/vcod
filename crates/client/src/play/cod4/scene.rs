@@ -769,13 +769,14 @@ impl Cod4Session {
     }
 }
 
-/// The player under the crosshair. `teammate` is `None` while we spectate (team 3); the distance
-/// from the eye is squared.
+/// The player under the crosshair, and where on him. `friendly` is `None` while we spectate (team
+/// 3); the distance from the eye is squared.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct CrosshairHit {
     pub client: u32,
     pub friendly: Option<bool>,
     pub dist_sq: f32,
+    pub at: Vec3,
 }
 
 /// `CG_ScanForCrosshairEntity`'s trace (`iw3mp.exe` 0x42dbf0, cod4-hud.md 17): 8192 along the view
@@ -790,9 +791,10 @@ pub fn crosshair_scan(
 ) -> Option<CrosshairHit> {
     let (p, y) = (angles.x.to_radians(), angles.y.to_radians());
     let forward = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
+    let end = eye + forward * 8192.0;
     let t = world.trace(
         eye,
-        eye + forward * 8192.0,
+        end,
         Vec3::ZERO,
         Vec3::ZERO,
         own,
@@ -810,6 +812,7 @@ pub fn crosshair_scan(
         client: t.entity_num,
         friendly,
         dist_sq: origin(t.entity_num).map_or(f32::MAX, |o| (o - eye).length_squared()),
+        at: eye.lerp(end, t.fraction),
     })
 }
 
