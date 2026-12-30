@@ -377,6 +377,9 @@ struct FireLoop {
 /// Silence from the device this long means it is gone: kira pushes a value
 /// per device callback, some hundred a second.
 const DEVICE_DEAD_MS: f32 = 3000.0;
+const NO_DEVICE: &str = "No sound device opened. Plug a headset in or choose another output.";
+const DEVICE_LOST: &str = "Sound device lost. Plug the headset in again or choose another output.";
+
 /// The waits between two tries to open a device: doubled from the first up
 /// to the last.
 const RETRY_MS: (f32, f32) = (2000.0, 30_000.0);
@@ -506,11 +509,9 @@ impl AudioSystem {
     }
 
     fn build(opts: AudioOpts, aliases_all: AliasTable, profile: AudioProfile) -> AudioSystem {
-        let mut watch = DeviceWatch::default();
         let opened = opts.enabled.then(Mixer::open).and_then(|m| {
             m.inspect_err(|e| {
                 log::warn!("audio: cannot open an output device ({e}); silent until one opens");
-                watch.lose();
             })
             .ok()
         });
@@ -523,7 +524,7 @@ impl AudioSystem {
             profile,
             manager,
             wanted: opts.enabled,
-            watch,
+            watch: DeviceWatch::default(),
             #[cfg(any(test, feature = "testing"))]
             mock: None,
             menu_loop: None,
@@ -596,36 +597,40 @@ impl AudioSystem {
             .ok()
     }
 
-    /// Once a frame in every mode, `ms` after the last: opens a lost or missing
-    /// device again, its streams going on as over a `snd_restart`. kira moves
-    /// to another device by itself, but not once it found none.
-    pub fn watch_device(&mut self, fs: &dyn AssetSource, ms: f32) {
+    /// Once a frame in every mode, `ms` after the last: opens a lost or missing device again,
+    /// its streams going on as over a `snd_restart`; kira does not once it found none. Returns
+    /// a new loss, the one at the start included, for the player.
+    pub fn watch_device(&mut self, fs: &dyn AssetSource, ms: f32) -> Option<&'static str> {
         if !self.wanted {
-            return;
+            return None;
+        }
+        // Only a start that found no device has neither a mixer nor a try to wait for.
+        if self.manager.is_none() && self.watch.retry_ms == 0.0 {
+            self.watch.lose();
+            return Some(NO_DEVICE);
         }
         if self.manager.as_mut().is_some_and(Mixer::beat) {
             if self.watch.heard() {
                 crate::console::log::print("audio: output device open again");
             }
-            return;
+            return None;
         }
         if !self.watch.silent(ms) {
-            return;
+            return None;
         }
-        if self.watch.lose() {
-            crate::console::log::print("audio: output device lost");
-        }
+        let news = self.watch.lose().then_some(DEVICE_LOST);
         let Some(mixer) = self.open_mixer() else {
             // `step` ends the voices: nothing plays them out.
             self.manager = None;
             self.reverb = None;
-            return;
+            return news;
         };
         let menu = self.menu_loop.take().filter(|_| !self.in_game());
         self.restart_on(fs, self.bank.rate, Some(mixer));
         if let Some(alias) = menu {
             self.play_menu(fs, &alias);
         }
+        news
     }
 
     /// `snd_restart` at `rate` (research doc, section 10): streams reopen at
@@ -3803,15 +3808,17 @@ mod tests {
         assert_eq!(a.ambient_asked, None, "the next level names its own");
     }
 
-    /// `secs` of 60 fps frames, the mock device playing or `dead`.
-    fn frames(a: &mut AudioSystem, fs: &Pk3Fs, secs: f32, dead: bool) {
+    /// `secs` of 60 fps frames, the mock device playing or `dead`; what the player is told.
+    fn frames(a: &mut AudioSystem, fs: &Pk3Fs, secs: f32, dead: bool) -> Vec<&'static str> {
+        let mut told = Vec::new();
         for _ in 0..(secs * 60.0) as usize {
             if !dead {
                 a.pump_mixer(1.0 / 60.0);
             }
-            a.watch_device(fs, 1000.0 / 60.0);
+            told.extend(a.watch_device(fs, 1000.0 / 60.0));
             a.step(&HashMap::new(), &HashMap::new(), None);
         }
+        told
     }
 
     /// `amb`, a streamed loop, on a mock device.
@@ -3863,9 +3870,9 @@ mod tests {
         frames(&mut a, &fs, 5.0, false);
         assert_eq!((playing(&a), a.watch.retry_ms), (1, 0.0));
         a.mock = Some(false);
-        frames(&mut a, &fs, 2.5, true);
-        assert!(a.enabled(), "a stall is no loss yet");
-        frames(&mut a, &fs, 1.0, true);
+        let told = frames(&mut a, &fs, 2.5, true);
+        assert!(a.enabled() && told.is_empty(), "a stall is no loss yet");
+        assert_eq!(frames(&mut a, &fs, 1.0, true), [DEVICE_LOST]);
         assert!(!a.enabled() && a.table.is_empty());
         a.mock = Some(true);
         frames(&mut a, &fs, 2.0, false);
@@ -3873,7 +3880,8 @@ mod tests {
         assert_eq!(a.fade.level, 0.5);
         // Gone for good, it is looked for every 30 s at last.
         a.mock = Some(false);
-        frames(&mut a, &fs, 70.0, true);
+        let told = frames(&mut a, &fs, 70.0, true);
+        assert_eq!(told, [DEVICE_LOST], "a loss is told once, not each try");
         assert_eq!(a.watch.retry_ms, RETRY_MS.1);
     }
 
@@ -3884,7 +3892,8 @@ mod tests {
         a.mock = Some(false);
         a.on_gamestate("menu");
         a.play_menu(&fs, "music_mainmenu").unwrap();
-        frames(&mut a, &fs, 4.0, true);
+        let told = frames(&mut a, &fs, 4.0, true);
+        assert_eq!(told, [NO_DEVICE], "no device at the start");
         assert_eq!(a.table.len(), 0);
         a.mock = Some(true);
         frames(&mut a, &fs, 5.0, false);
