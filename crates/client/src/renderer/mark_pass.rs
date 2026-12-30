@@ -425,11 +425,7 @@ impl MarkPass {
             .collect();
         let built = Built {
             generation: self.pool.generation(),
-            rgba: self
-                .pool
-                .newest_first()
-                .map(|m| m.rgba_at(now_ms))
-                .collect(),
+            rgba: self.pool.draw_order().map(|m| m.rgba_at(now_ms)).collect(),
             temporaries: !temps.is_empty(),
         };
         // temporary marks move every frame; only their absence lets it skip
@@ -449,17 +445,20 @@ impl MarkPass {
         // each run's fragments: the mark, then the piece of it
         type Run = (String, SurfaceLight, Carried);
         let mut groups: Vec<(Run, Vec<(usize, usize)>)> = Vec::new();
-        let mut group_of: HashMap<(&str, SurfaceLight, Carried), usize> = HashMap::new();
-        for (i, m) in temps.iter().chain(self.pool.newest_first()).enumerate() {
+        // CoD4's marks are drawn as the pool has them, so another shader ends a run
+        let mut group_of: HashMap<(Option<&str>, SurfaceLight, Carried), usize> = HashMap::new();
+        for (i, m) in temps.iter().chain(self.pool.draw_order()).enumerate() {
             let by = Carried::of(m.on);
             for (n, piece) in m.pieces.iter().enumerate() {
-                let at = group_of
-                    .entry((&m.shader, piece.light, by))
-                    .or_insert_with(|| {
-                        groups.push(((m.shader.clone(), piece.light, by), Vec::new()));
-                        groups.len() - 1
-                    });
-                groups[*at].1.push((i, n));
+                let key = ((!m.stays()).then_some(&*m.shader), piece.light, by);
+                let open = group_of.get(&key).copied();
+                let at = open.filter(|&g| groups[g].0.0 == m.shader);
+                let at = at.unwrap_or_else(|| {
+                    groups.push(((m.shader.clone(), piece.light, by), Vec::new()));
+                    group_of.insert(key, groups.len() - 1);
+                    groups.len() - 1
+                });
+                groups[at].1.push((i, n));
             }
         }
         groups.retain(
@@ -475,17 +474,18 @@ impl MarkPass {
                     .is_some(),
             },
         );
-        let marks: Vec<&Mark> = temps.iter().chain(self.pool.newest_first()).collect();
+        let marks: Vec<&Mark> = temps.iter().chain(self.pool.draw_order()).collect();
         let mut verts: Vec<DrawVert> = Vec::new();
         let mut model_verts: Vec<Vertex> = Vec::new();
         let mut axes: Vec<[[f32; 3]; 2]> = Vec::new();
         let mut indices: Vec<u32> = Vec::new();
         let mut runs = Vec::new();
-        for ((name, light, by), members) in groups {
-            let Some(order) = self.shaders[&name]
-                .as_ref()
-                .map(|s| run_order(s.sort, s.rank, light.lightmap))
-            else {
+        for (place, ((name, light, by), members)) in (0..).zip(groups) {
+            let stays = members.first().is_some_and(|&(i, _)| marks[i].stays());
+            let Some(order) = self.shaders[&name].as_ref().map(|s| {
+                let rank = if stays { place } else { s.rank };
+                run_order(s.sort, rank, light.lightmap)
+            }) else {
                 continue;
             };
             let first = indices.len() as u32;
@@ -1264,7 +1264,7 @@ mod tests {
             dir: glam::Vec3::Z,
             orientation: 0.0,
             rgba: [1.0; 4],
-            alpha_fade: true,
+            fade: marks::Fade::Alpha,
             radius: 8.0,
             life_ms: Some(life_ms),
         };
@@ -1289,5 +1289,16 @@ mod tests {
         }
         assert!(per_mark > 0);
         assert_eq!(r.mark_count(), per_mark, "only the 20 s mark is left");
+
+        // CoD4's come in the pool's order, the last under the ones before it
+        let stay = ["b", "a", "b"].map(|shader| MarkRequest {
+            shader: shader.into(),
+            life_ms: None,
+            ..req(0)
+        });
+        r.clear_marks();
+        r.set_marks(&fs, &stay, &[], 4.0, true);
+        let runs: Vec<&str> = r.marks.runs.iter().map(|run| &*run.key.0).collect();
+        assert_eq!(runs, ["b", "a", "b"], "one run a change of shader");
     }
 }

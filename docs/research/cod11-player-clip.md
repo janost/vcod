@@ -363,6 +363,8 @@ A trace whose capsule argument is 0 meets a player's box, not his capsule.
   0x30035390) 0x28 and 0x29. INFERRED, its callers: the crosshair's name scan
   (1.1 0x30016ed6, UO 0x3001a554), UO's client-traced rounds, its flame chunks
   (coduo-diff.md 19.3) and their report take a player as his box.
+- The world's brushes meet the box too: VERIFIED (measured) on the traces of a
+  UO client's flame chunks, coduo-diff.md 19.3.4, "Its result".
 - vcod: `MoveWorld::cg_trace`, beside `box_trace` for the capsule.
 
 ## 3. Bounds and the link

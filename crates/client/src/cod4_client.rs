@@ -688,9 +688,11 @@ impl Cod4Client {
             .hud
             .enemy_crosshair_range(&self.session, scene.view.view_weapon());
         let fades = crate::cod4_crosshair::NameFades::read(cx.shell);
+        let hit = scene.crosshair_hit.as_ref();
         let bits = self.level.crosshair.scan(
-            scene.crosshair_hit.as_ref(),
+            hit,
             range,
+            hit.map_or(1.0, |h| cx.fx.visibility(scene.eye, h.at, cx.time)),
             self.render_time,
             &fades,
         );
@@ -1760,6 +1762,7 @@ impl Cod4Client {
             forward: crate::camera::basis(cam.yaw, cam.pitch).0,
             third_person: self.third_person,
             pm_type: scene.view.pm_type,
+            fx: (&*cx.fx, cx.time),
         };
         // A held body poses for its head when a name asks for it.
         let players = std::cell::RefCell::new(&mut self.players);
@@ -3153,6 +3156,7 @@ mod new_map_tests {
             client: 3,
             friendly: Some(true),
             dist_sq: 0.0,
+            at: Vec3::ZERO,
         };
         let fades = crate::cod4_crosshair::NameFades::read(&Shell::cod4());
         let mut step = 0;
@@ -3172,7 +3176,7 @@ mod new_map_tests {
             match step {
                 1 => {
                     c.level.quakes.start(quake, now);
-                    c.level.crosshair.scan(Some(&hit), 0.0, now, &fades);
+                    c.level.crosshair.scan(Some(&hit), 0.0, 1.0, now, &fades);
                 }
                 2 => {
                     assert!(shakes(c), "within the level");

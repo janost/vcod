@@ -1142,7 +1142,7 @@ rgbGen identity
             dir: Vec3::NEG_X,
             orientation: 0.0,
             rgba: [1.0; 4],
-            alpha_fade: true,
+            fade: crate::marks::Fade::Alpha,
             radius: 8.0,
             life_ms: None,
             entity: Some(70),

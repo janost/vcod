@@ -6433,6 +6433,7 @@ mod tests {
         let nozzle = fx::flame::Nozzle {
             owner: 3,
             pos: Vec3::new(0.0, 0.0, 60.0),
+            eye: Vec3::new(0.0, 0.0, 60.0),
             dir: Vec3::X,
             own_view: false,
             ps_velocity: Vec3::ZERO,

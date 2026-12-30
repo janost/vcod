@@ -1383,6 +1383,11 @@ width scaled as its glyphs are, so the two do not overlap.
   (0x64426) clips as a capsule: the lesser of the half width and the half
   height for its radius. VERIFIED (decompile). So a line past the box's
   corner, 14 to 19.8 units off a man's middle, names nobody.
+- Smoke hides no name: the smoke's query (`FX_GetServerVisibility`, Mac
+  0x596c6; `CoD2MP_s.exe` 0x49f650) is called by the server alone, from
+  `sightTracePassed` and the look-at trace. VERIFIED (every caller in both, and
+  a demo of a teammate in his own smoke, his name up throughout). CoD4 asks it
+  here too (cod4-effects.md 18.1).
 - `CG_FadeColor(time, 150, 100)` (0x1a1b0e): nothing 150 ms past the last
   store, else alpha 1, falling linearly over the last 100. VERIFIED.
   Nothing either unless the viewer and the found client have client info,

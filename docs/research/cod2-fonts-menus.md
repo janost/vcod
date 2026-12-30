@@ -153,6 +153,12 @@ the fixed draws 3 (`TextStyle::COD2`), the hudelems, the say line and the
 message windows 3 unrounded. The cursor glyph draws once without a shadow
 (4.2.1).
 
+**Colour codes.** `^0`..`^7` are CoD1's colours (cod11-hud-protocol.md 7), `^1`
+(1, 0, 0) and `^6` (1, 0, 1) among them: the floats at 0x59bc28 in `CoD2MP_s.exe`
+(read at 0x4032fd), the dwords at file offset 0x197fa4 of
+`gfx_d3d_mp_x86_s.dll`, and the Mac binary's floats. VERIFIED (the bytes). CoD4's
+two are paler (cod4-hud.md 4.1).
+
 ### 1.2 The font by drawn size
 
 `UI_GetFontHandle` (Mac 0x14f108) multiplies the scale by the screen's

@@ -199,8 +199,8 @@ pub(super) fn clip_brush_capsule(
 }
 
 /// The box arm of the same clip (UO `coduo_lnxded` 0x8058f0a, 0x80593dc; coduo-vehicles.md 17.5):
-/// the axial sides against the half size, every other side's distance pulled in by the box corner
-/// its normal points away from, stored. A leave fraction takes no `SURFACE_CLIP_EPSILON`.
+/// every slanted side's distance pulled in by the box corner its normal points away from, stored
+/// but on Windows (CoDUOMP.exe 0x427035). A leave fraction takes no `SURFACE_CLIP_EPSILON`.
 pub(super) fn clip_brush_box(
     trace: &mut Trace,
     start: Vec3,
@@ -222,7 +222,7 @@ pub(super) fn clip_brush_box(
             if n.y < 0.0 { hi.y } else { lo.y },
             if n.z < 0.0 { hi.z } else { lo.z },
         );
-        let pulled = arith.var(f64::from(dist) - crate::x87::dot(corner, n));
+        let pulled = arith.gcc_var(f64::from(dist) - crate::x87::dot(corner, n));
         (
             crate::x87::dot(n, s) - pulled,
             crate::x87::dot(n, e) - pulled,

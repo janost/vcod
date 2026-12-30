@@ -44,11 +44,12 @@ pub(crate) struct CrosshairTarget {
 impl CrosshairTarget {
     /// 0x42dcc4..0x42de4d: the bits for `weapFlags`, 8 over a teammate and 0x10 over an enemy
     /// within the weapon's `enemyCrosshairRange`. The same client seen again within the kind's
-    /// fade-out keeps his start; an enemy out of range is no sighting.
+    /// fade-out keeps his start. An enemy out of range is no sighting, one in smoke the bit alone.
     pub fn scan(
         &mut self,
         hit: Option<&crate::play::cod4::CrosshairHit>,
         range: f32,
+        visibility: f32,
         now: i32,
         fades: &NameFades,
     ) -> u32 {
@@ -61,6 +62,9 @@ impl CrosshairTarget {
             Some(false) if h.dist_sq < range * range => (WF_ENEMY, fades.enemy_out),
             Some(false) => return 0,
         };
+        if visibility < crate::cod4_names::MIN_VISIBILITY {
+            return bit;
+        }
         if self.client != h.client || now - self.last > fade_out {
             self.client = h.client;
             self.start = now;
@@ -469,31 +473,50 @@ mod tests {
             client,
             friendly,
             dist_sq: dist * dist,
+            at: glam::Vec3::ZERO,
         };
         let mut t = CrosshairTarget::default();
         let enemy = hit(3, Some(false), 500.0);
-        assert_eq!(t.scan(Some(&enemy), 1000.0, 10_000, &fades), WF_ENEMY);
-        assert_eq!(t.scan(Some(&enemy), 1000.0, 10_200, &fades), WF_ENEMY);
+        assert_eq!(t.scan(Some(&enemy), 1000.0, 1.0, 10_000, &fades), WF_ENEMY);
+        assert_eq!(t.scan(Some(&enemy), 1000.0, 1.0, 10_200, &fades), WF_ENEMY);
         assert_eq!(t.seen(), 200);
         // off him for 250 ms: kept; past the enemy fade-out: anew
-        assert_eq!(t.scan(None, 1000.0, 10_300, &fades), 0);
-        t.scan(Some(&enemy), 1000.0, 10_450, &fades);
+        assert_eq!(t.scan(None, 1000.0, 1.0, 10_300, &fades), 0);
+        t.scan(Some(&enemy), 1000.0, 1.0, 10_450, &fades);
         assert_eq!(t.seen(), 450);
-        t.scan(Some(&enemy), 1000.0, 10_701, &fades);
+        t.scan(Some(&enemy), 1000.0, 1.0, 10_701, &fades);
         assert_eq!(t.seen(), 0);
         // out of range: no bit, no sighting
         assert_eq!(
-            t.scan(Some(&hit(3, Some(false), 1500.0)), 1000.0, 10_750, &fades),
+            t.scan(
+                Some(&hit(3, Some(false), 1500.0)),
+                1000.0,
+                1.0,
+                10_750,
+                &fades
+            ),
             0
         );
         assert_eq!(t.seen(), 0);
         // a teammate keeps for the friendly fade-out
         let friend = hit(5, Some(true), 9000.0);
-        assert_eq!(t.scan(Some(&friend), 1000.0, 11_000, &fades), WF_FRIENDLY);
-        t.scan(Some(&friend), 1000.0, 12_400, &fades);
+        assert_eq!(
+            t.scan(Some(&friend), 1000.0, 1.0, 11_000, &fades),
+            WF_FRIENDLY
+        );
+        t.scan(Some(&friend), 1000.0, 1.0, 12_400, &fades);
+        assert_eq!(t.seen(), 1400);
+        // in smoke: his bit, no sighting
+        assert_eq!(
+            t.scan(Some(&friend), 1000.0, 0.19, 12_450, &fades),
+            WF_FRIENDLY
+        );
         assert_eq!(t.seen(), 1400);
         // a spectator's view names without a bit
-        assert_eq!(t.scan(Some(&hit(5, None, 1.0)), 0.0, 12_500, &fades), 0);
+        assert_eq!(
+            t.scan(Some(&hit(5, None, 1.0)), 0.0, 1.0, 12_500, &fades),
+            0
+        );
         assert_eq!(t.seen(), 1500);
     }
 

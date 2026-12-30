@@ -126,8 +126,8 @@ fn cod4_live_crosshair_spreads_by_the_weapon_and_steady_aim() {
     }
 }
 
-/// cod4-hud.md 17.1: the enemy's name waits `cg_enemyNameFadeIn` (250) and fades over 250, a
-/// teammate's is up at once and fades over `cg_friendlyNameFadeOut` (1500).
+/// cod4-hud.md 17.1: an enemy's name waits 250 ms and fades over 250, a teammate's is up at once and
+/// fades over 1500, off him and in smoke alike.
 #[test]
 fn cod4_live_names_over_heads_fade_by_team() {
     use crate::cod4_names::{Dvars, OverheadNames, View, session_frame};
@@ -135,8 +135,12 @@ fn cod4_live_names_over_heads_fade_by_team() {
     /// A frame's sighting `(start, last)` of him, his names' alphas (the crosshair's, the friendly
     /// loop's) and whether their glyphs took the expected colour across his projected point.
     type Log = Vec<(i32, Option<(i32, i32)>, Option<f32>, Option<f32>, bool)>;
+    /// Ms after the name comes up: the smoke starts, is gone, we turn away.
+    const TURNS: [i32; 3] = [1000, 4000, 5000];
     let run = |teams: [&'static str; 2]| {
         let enemy = teams[0] != teams[1];
+        let mut effects = crate::cod4_fx::tests::common_effects();
+        let mut lit = false;
         let mut crosshair = crate::cod4_crosshair::CrosshairTarget::default();
         let mut names = OverheadNames::default();
         let mut placed: Option<Duration> = None;
@@ -181,7 +185,31 @@ fn cod4_live_names_over_heads_fade_by_team() {
                 let now = scene.render_time;
                 let range = f.hud.enemy_crosshair_range(f.s, scene.view.view_weapon());
                 let fades = crate::cod4_crosshair::NameFades::default();
-                crosshair.scan(scene.crosshair_hit.as_ref(), range, now, &fades);
+                let snap = f.s.client().snapshots.last()?;
+                let on = on_since.map_or(0, |s| now - s);
+                let (fx, effects, _) = effects.as_mut()?;
+                let (fs, clock) = (vcod_common::pk3::Pk3Fs::empty(), f64::from(now) / 1000.0);
+                if !lit && on > TURNS[0] {
+                    lit = true;
+                    // Thrown 4 s ago, at our feet.
+                    let feet = vec3(|k| ps_f32(&snap.ps, &format!("origin[{k}]")));
+                    let thrown = snap.server_time.raw() - 4000;
+                    let smoke = crate::cod4_fx::tests::smoke(feet, thrown);
+                    let burning = vcod_cod4::net::parse::Snapshot {
+                        entities: vec![smoke],
+                        ..snap.clone()
+                    };
+                    effects.smoke_grenades(fx, &fs, &burning, (now, clock));
+                }
+                if on > TURNS[1] {
+                    fx.clear();
+                }
+                effects.run_loops(fx, &fs, clock);
+                fx.step(0.05, clock, None);
+                fx.spawn_chained(&fs, clock);
+                let hit = scene.crosshair_hit.as_ref();
+                let visibility = hit.map_or(1.0, |h| fx.visibility(scene.eye, h.at, clock));
+                crosshair.scan(hit, range, visibility, now, &fades);
                 let (p, y) = (scene.angles.x.to_radians(), scene.angles.y.to_radians());
                 let forward = Vec3::new(p.cos() * y.cos(), p.cos() * y.sin(), -p.sin());
                 let view = View {
@@ -190,9 +218,9 @@ fn cod4_live_names_over_heads_fade_by_team() {
                     forward,
                     third_person: false,
                     pm_type: scene.view.pm_type,
+                    fx: (&*fx, clock),
                 };
                 let dv = Dvars::default();
-                let snap = f.s.client().snapshots.last()?;
                 let origin = |n: u32| {
                     snap.entities
                         .iter()
@@ -247,11 +275,11 @@ fn cod4_live_names_over_heads_fade_by_team() {
                 if named && on_since.is_none() {
                     on_since = Some(now);
                 }
-                if !turned && on_since.is_some_and(|s| now - s > 1000) {
+                if !turned && on > TURNS[2] {
                     turned = true;
                     f.s.turn([0.0, 180.0]);
                 }
-                (turned && on_since.is_some_and(|s| now - s > 3000)).then(|| log.clone())
+                (turned && on > TURNS[2] + 2000).then(|| (on_since.unwrap(), log.clone()))
             },
         )
     };
@@ -262,8 +290,25 @@ fn cod4_live_names_over_heads_fade_by_team() {
         let Some(log) = run(teams) else {
             return;
         };
-        let log = log.unwrap_or_else(|| panic!("{teams:?}: never named him"));
+        let (up, log) = log.unwrap_or_else(|| panic!("{teams:?}: never named him"));
         let (fade_in, fade_out) = if enemy { (250, 250) } else { (0, 1500) };
+        // A frame or two of slack past each turn.
+        let named = |from: i32, to: i32| {
+            let of = log.iter().filter(|l| (up + from..up + to).contains(&l.0));
+            of.map(|l| (l.2.or(l.3)).unwrap_or(0.0)).collect::<Vec<_>>()
+        };
+        let smoked = named(TURNS[0] + fade_out + 200, TURNS[1]);
+        assert!(smoked.len() > 10, "{teams:?}: {log:?}");
+        assert!(
+            smoked.iter().all(|&a| a == 0.0),
+            "{teams:?}, in smoke: {smoked:?}"
+        );
+        let clear = named(TURNS[1] + fade_in + 200, TURNS[2]);
+        assert!(clear.len() > 5, "{teams:?}: {log:?}");
+        assert!(
+            clear.iter().all(|&a| a == 1.0),
+            "{teams:?}, the smoke gone: {clear:?}"
+        );
         let mut faded = false;
         for &(now, sighting, cross, friendly, drawn_right) in &log {
             assert!(drawn_right, "{teams:?} at {now}: {log:?}");

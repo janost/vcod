@@ -622,7 +622,9 @@ Gates: `cod4_spot_and_omni_light_a_sphere_as_the_hlsl_does`,
     it is a candidate again, where it fades in (capped at 1). A candidate
     not held joins while fewer than `sm_maxLights` are held, at the
     frame's step when its light was stored last frame, else at 1. A frame
-    at last frame's time moves nothing.
+    at last frame's time moves nothing (0x5fbc81..0x5fbc8a). `dt` is unsigned
+    ms (2^32 is added to a negative one at 0x5fbd00), so a clock set back, as
+    after a load, ends every fade at once. VERIFIED (the instructions).
   - Each held entry takes a tile in order, its fade `lightSpotFactors.w`.
     A spot draws into a 512 tile of a 512 x 2048 map (pixel adjust
     (1/2048, 1/4096, 1/1024, -1/8192)) from its origin down the beam, near
