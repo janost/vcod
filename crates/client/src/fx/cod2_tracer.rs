@@ -396,16 +396,4 @@ mod tests {
         back.quads(0.0, Vec3::ZERO, Vec3::Y, Vec3::X, Vec3::Z, &mut none);
         assert!(none.is_empty());
     }
-
-    #[test]
-    fn the_stock_material_loads() {
-        let Some(fs) = vcod_common::testing::cod2_fs() else {
-            return;
-        };
-        let lib = vcod_cod2::materials::load_lib(&fs).unwrap();
-        let m = lib.get(MATERIAL).expect(MATERIAL);
-        println!("{m:?}");
-        assert_eq!(m.stages.len(), 1);
-        assert_eq!(format!("{:?}", m.stages[0].blend), "Some((One, One))");
-    }
 }

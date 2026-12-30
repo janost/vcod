@@ -213,16 +213,13 @@ mod tests {
     }
 
     #[test]
-    fn no_candidates_and_no_map_fails() {
-        let mut l = MapLoader::new("mp_x".into(), vec![]);
-        assert!(matches!(
-            l.step(&[], None, false, Instant::now()),
-            Action::Failed(_)
-        ));
-    }
-
-    #[test]
     fn a_loader_without_downloads_fails_with_its_reason() {
+        let mut l = MapLoader::new("mp_x".into(), vec![]);
+        let none = l.step(&[], None, false, Instant::now());
+        assert!(
+            matches!(none, Action::Failed(_)),
+            "no candidates and no map"
+        );
         let mut l = MapLoader::without_downloads("mp_x".into(), "why".into());
         assert_eq!(
             l.step(&[], None, false, Instant::now()),

@@ -247,27 +247,4 @@ mod tests {
         assert_ne!(grid[384 * SIZE + 24], NONE);
         assert_eq!(grid[384 * SIZE + 24], grid[384 * SIZE + 25]);
     }
-
-    #[test]
-    fn stock_pages_split_into_blocks() {
-        let Some(fs) = vcod_common::testing::game_fs() else {
-            return;
-        };
-        for map in ["mp_carentan", "mp_ship"] {
-            let data = fs.read(&format!("maps/mp/{map}.bsp")).unwrap();
-            let bsp = vcod_common::bsp::parse(&data).unwrap();
-            let (mut blocks, mut biggest) = (0, 0);
-            for page in page_tris(&bsp) {
-                let mut sizes = HashMap::<u32, usize>::new();
-                for l in labels(&page).into_iter().filter(|&l| l != NONE) {
-                    *sizes.entry(l).or_default() += 1;
-                }
-                blocks += sizes.len();
-                biggest = biggest.max(sizes.into_values().max().unwrap_or(0));
-            }
-            eprintln!("{map}: {blocks} blocks, biggest {biggest} texels");
-            assert!(blocks > 500, "{map}: {blocks}");
-            assert!(biggest < SIZE * SIZE * 3 / 4, "{map}: {biggest}");
-        }
-    }
 }

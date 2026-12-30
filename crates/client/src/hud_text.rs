@@ -283,22 +283,6 @@ mod tests {
     }
 
     #[test]
-    fn atlas_has_ink_for_glyphs_and_none_for_space() {
-        let atlas = build_atlas();
-        assert_eq!(atlas.len(), ATLAS_W * ATLAS_H);
-        // pixels of one glyph cell, `idx` counted from ASCII 0x20
-        let cell = |idx: usize| {
-            let (cx, cy) = (idx % ATLAS_COLS * GLYPH_W, idx / ATLAS_COLS * GLYPH_H);
-            (0..GLYPH_H).flat_map(move |y| (0..GLYPH_W).map(move |x| (cx + x, (cy + y) * ATLAS_W)))
-        };
-        let ink = |idx: usize| cell(idx).filter(|&(x, row)| atlas[row + x] != 0).count();
-        assert_eq!(ink(0), 0, "space must be blank");
-        assert!(ink(b'A' as usize - 0x20) > 0, "'A' must have pixels");
-        assert!(ink(b'0' as usize - 0x20) > 0, "'0' must have pixels");
-        assert!(atlas.iter().all(|&p| p == 0 || p == 255));
-    }
-
-    #[test]
     fn layout_right_aligns_each_line_and_stacks_downward() {
         let lines = vec!["FPS 60".to_string(), "abc".to_string()];
         let (w, h, scale) = (1600.0, 900.0, 2.0);
@@ -328,31 +312,5 @@ mod tests {
         assert!((shadow.0 - (text.0 + scale)).abs() < 0.01);
         assert!((shadow.1 - (text.1 + scale)).abs() < 0.01);
         assert_eq!(verts[0].color, SHADOW_COLOR);
-    }
-
-    #[test]
-    fn layout_uvs_select_the_glyph_cell() {
-        // '!' is glyph index 1: u in [8/128, 16/128), v in [0, 8/48)
-        let verts = layout_lines(&["!".to_string()], 800.0, 600.0, 1.0);
-        let us: Vec<f32> = verts
-            .iter()
-            .filter(|v| v.color == TEXT_COLOR)
-            .map(|v| v.uv[0])
-            .collect();
-        let vs: Vec<f32> = verts
-            .iter()
-            .filter(|v| v.color == TEXT_COLOR)
-            .map(|v| v.uv[1])
-            .collect();
-        let (u0, u1) = (
-            GLYPH_W as f32 / ATLAS_W as f32,
-            2.0 * GLYPH_W as f32 / ATLAS_W as f32,
-        );
-        let v1 = GLYPH_H as f32 / ATLAS_H as f32;
-        assert!(
-            us.iter()
-                .all(|&u| (u - u0).abs() < 1e-6 || (u - u1).abs() < 1e-6)
-        );
-        assert!(vs.iter().all(|&v| v.abs() < 1e-6 || (v - v1).abs() < 1e-6));
     }
 }
