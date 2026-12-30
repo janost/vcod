@@ -1779,7 +1779,7 @@ chunks against its own box and reports the burn (section 21,
   residues gave the same: `fdc 1` at 16943 and 19038 ms, 8 a frame while the
   bit rode, dead after thirteen (VERIFIED, `PROBE damage` lines).
 - **Residue.** A stream chunk is born with `+0x14` 1 (0x30024c04).
-  - The chunk move (0x30025da0), on a hit not all solid whose `surfaceFlags`
+  - The chunk move (0x30025da0), on a hit off no solid start whose `surfaceFlags`
     lack 0x10, clips the chunk's velocity (`+0x88` times `+0x94`) against the
     face through 0x30008390 with an overbounce of 1.1 (`0x3f8ccccd` pushed at
     0x300262e2), normalizes it into `+0x88`, sets `+0x94` to its length times
@@ -1792,9 +1792,10 @@ chunks against its own box and reports the burn (section 21,
     surface is not ice, snow or water (`surfaceFlags & 0x1f00000` 0xc00000,
     0x1300000, 0x1400000), a fire chunk with `+0x14` set leaves a residue.
     It does not when its owner's last (`centFlameInfo` row 0x300ab7f0, spot
-    at 0x300ab7e4) is under 200 ticks (100 ms) old, or under 6000 ticks (3 s,
-    0x3007c0f8) old and within 32 units (0x3007bdd0). `+0x14` then drops to
-    0 and `+0x124` takes the clock (INFERRED (decompile)).
+    at 0x300ab7e4) is at most 200 ticks (100 ms) old (`cmp eax,edx` / `jge`
+    at 0x300263ac..0x300263b2, VERIFIED (the instructions)), or under 6000
+    ticks (3 s, 0x3007c0f8) old and within 32 units (0x3007bdd0). `+0x14`
+    then drops to 0 and `+0x124` takes the clock (INFERRED (decompile)).
   - The residue is 0x30027ad0's copy of the chunk as type 3 at the contact:
     speed 0 (its third argument -0.2 is not above 0), size the chunk's held
     to 145 (0x3007c308). The bounce gives it a death of `(1 + (1 - |normal
@@ -1836,8 +1837,8 @@ chunks against its own box and reports the burn (section 21,
     (0x300851c4, 0x300851d0) through 0x30025cd0, mask 0x2810011, passing
     `+0x34`. The start is the residue's position at `+0x130 + 1300`
     (0x3007c3c8, through 0x30025990); the end is that less 4 (0x3007be40)
-    times the normal `+0x118`. A trace not stuck inside that meets nothing
-    (fraction exactly 1.0) sets the death to the clock. The flames already
+    times the normal `+0x118`. A trace with no solid start (`+0x2f`,
+    0x30028291) that meets nothing (fraction exactly 1.0) sets the death to the clock. The flames already
     shed live out their time. The start is 0x30025990's place, so it
     rises with the residue's climb (19.3.4, "The residue's own") 650 ms
     ahead of the step (INFERRED, the place's arithmetic). vcod
@@ -1897,9 +1898,10 @@ chunks against its own box and reports the burn (section 21,
     is square to the world's axes: a stream along x that meets him off his
     middle comes straight back and climbs in front of him, where a capsule's
     slanted normal sends it round his side (INFERRED, the arithmetic).
-  - The local player's trace replaces `CG_Trace`'s when its byte +0x2e (startsolid) is set
-    or its fraction is the smaller, with the entity number at +0x28 set to
-    the client (INFERRED (disassembly)). So a chunk bounces off every solid
+  - The local player's trace replaces `CG_Trace`'s when its byte +0x2e
+    (allsolid) is set or its fraction is the smaller, with the entity number
+    at +0x28 set to the client (0x30025d50..0x30025d8a, VERIFIED (the
+    instructions)). So a chunk bounces off every solid
     body but its owner's as a box, and off the local player (no snapshot
     entity) as its capsule; the local player's own chunks pass it (INFERRED).
   - The pass entity is the trace's last argument, `+0x34`, and the capsule
@@ -1911,7 +1913,11 @@ chunks against its own box and reports the burn (section 21,
     (INFERRED, the operands). vcod: `Chunk::pass`
     (`a_residue_flame_strikes_its_owners_body`).
   - A result with byte +0x2f set zeroes the chunk's velocity (+0x88..+0x94)
-    (INFERRED (decompile)). That byte is allsolid (INFERRED, its use).
+    (0x30026225..0x3002624a, VERIFIED (the instructions)). That byte is
+    startsolid, as on 1.1 (`cod11-mantle.md`): a trace that starts in a wall
+    and leaves it comes back with it set and +0x2e clear (VERIFIED, 1187 of
+    the traces of 19.3.4, "Its result"). An earlier reading took it for
+    allsolid.
   - Only a struck entity at or past `sv_maxclients` can take a residue, so a
     chunk that first strikes a body leaves none and has spent its chance
     (INFERRED).
@@ -2124,6 +2130,31 @@ ticks (500 ms), so vcod's units a second are twice them.
   [esp+0x1c]` at 0x30024c89..0x30024c91), and a blocked nozzle halves it
   (0x300244f0..0x30024518) (VERIFIED (the instructions)). vcod's
   `LIFE_MS` is 1166.
+- **A blocked nozzle.** Every call traces from the owner's place to the
+  nozzle (0x30024481..0x300244c9): from the x and y of his centity's drawn
+  origin (`+0x208`, `+0x20c`) at the height of the viewer's own eye
+  (0x30487a98, `refdef.vieworg[2]`), through `CG_Trace` (0x30035310) with
+  the box -2..2 and mask 0x2810011, his number as the pass entity. A fraction
+  under 1 or a solid start (`+0x2f`) blocks it (0x300244ce..0x300244ee): the
+  life halves and the nozzle of the chunks becomes the trace's end
+  (0x300244f0..0x30024531), and each is born at speed 0 (VERIFIED (the
+  instructions)).
+  - The owner's row keeps the nozzle before the trace (0x300254f6..
+    0x30025516), and so does a chunk's `+0x10c`, this frame's and not lerped
+    (0x3002518d..0x300251af) (VERIFIED (the instructions)). So a frame's
+    chunks lie between the last nozzle, inside the wall, and the face
+    (INFERRED, the lerp below).
+  - At arm's length from a wall the drawn gun reaches into it. The fire then
+    is a ball in front of the wall, leaves no residue and is gone 583 ms
+    after the release (VERIFIED, six plays of a demo with six seeds of
+    `rand`, `docs/dev/retail.md`).
+  - Nothing sets the point of the water test before it (0x30035420, contents
+    0x20, called at 0x300240c5): it reads the stack at `[esp+0x38]`, which
+    the nozzle takes later (VERIFIED (the instructions)). vcod has no such
+    test.
+  - vcod: `ChunkWorld::blocked`. For another body it starts at that body's
+    own eye. At the viewer's height the stream of a man on another floor
+    would strike the floor between and burn there (INFERRED, the operands).
 - **A stream chunk.** Its speed is `(+0xb8 * 0.9 + 0.1) * 900`
   (0x30024cbc, 0x3007bf6c, 0x3007c0d8), 900 with `+0xb8` 1. Its direction
   `+0x88` is the aim's times that speed plus the owner's velocity share,
@@ -2264,7 +2295,12 @@ ticks (half ms).
   and the aim's faster turn rate in degrees a second (held to 200,
   0x3007bf44) times 0.25 held to 400 (own, 0x3007be30, 0x3007bf58) or
   0.125 held to 100 (0x3007c0c0, 0x300715ec), at most 20 (0x3007c128)
-  (VERIFIED (the instructions), 0x30024db8..0x30025045). A step runs while
+  (VERIFIED (the instructions), 0x30024db8..0x30025045). The share of the
+  owner's speed is 0.0005 (0x3007c058) of the length of this frame's velocity
+  share (19.3.2) (0x30025089..0x300250df, VERIFIED (the instructions)). A walk
+  at 190 units a second so puts each first step 42 ms later and some 70 units
+  further out; without it the walker runs into the slow flames of the first
+  steps (INFERRED, the arithmetic). A step runs while
   `+0x138` is not 0 and the step is before the clock (0x30027f40..
   0x30027f72). After it `+0x138` grows by `2 * frac + 1` for type 0 and 1
   (0x30028f32), the step is the life times that, scaled by `4 * size /
@@ -2336,8 +2372,7 @@ ticks (half ms).
 - **vcod.** `FlameSystem::trail` and `FlameSystem::smoke` run these steps
   on the stream chunks with retail's draws, `trail_share` the first share;
   `Kind::Trail` is the flame, `Kind::Smoke` the puff. The owner's turn
-  rate is the nozzle's aim between firing frames. Not done: the owner's
-  speed in the first step. The draw's alpha and grey and the merge of a
+  rate is the nozzle's aim between firing frames. The draw's alpha and grey and the merge of a
   chain's chunks are 19.3.5.
 
 #### 19.3.4 The look-ahead
@@ -2376,7 +2411,7 @@ ticks (half ms).
     and the last one's fraction is 1, the trace is skipped: `+0xc0` takes
     the last end, `+0xd0` `now + 350`, and the chunk rebases
     (0x3002605d..0x300260d1);
-  - an allsolid result reads as fraction 0 ending at `+0xc0` (0x30026107..
+  - a solid start reads as fraction 0 ending at `+0xc0` (0x30026107..
     0x3002612e);
   - `+0xc0` takes the end and `+0xd0` grows by the fraction of its gap to
     `now + 350` (0x30026134..0x30026171).
@@ -2386,7 +2421,7 @@ ticks (half ms).
 - **The contact.** A clock at or past `+0xd0` (VERIFIED (the
   instructions), 0x300261b0..0x3002656a):
   - stores a hit's normal in `+0x118`;
-  - when allsolid, zeroes the direction and the speed and does not
+  - on a solid start, zeroes the direction and the speed and does not
     rebase;
   - on a face with `surfaceFlags` 0x10 does nothing more
     (0x3002624f..0x30026256), so the chunk flies on through it;
@@ -2398,6 +2433,19 @@ ticks (half ms).
   time, wherever the place has got to by then; a wall that comes up
   inside a missed span is not seen until the span ends; and a contact's
   next frame traces from the face (INFERRED, the order).
+- **Its result.** The chunks of a retail 1.51 client ran 20197 traces in one
+  demo on mp_carentan (gdb at 0x300260fa and 0x300260ff), 6472 of them hits,
+  1187 with a solid start that they leave, and vcod's `MoveWorld::cg_trace`
+  gives the same fraction in every bit (VERIFIED (measured)).
+  - The world's brushes take the box, no capsule (cod11-player-clip.md 2.6).
+    A capsule was off in 2179 of them: it meets a wall at 45 degrees 0.83
+    units late (VERIFIED (measured)).
+  - The Windows box arm keeps the pushed distance of a slanted side on the
+    x87 stack (CoDUOMP.exe 0x427035..0x42704c, VERIFIED (the instructions)),
+    where `coduo_lnxded` stores it (coduo-vehicles.md 17.5). It decides
+    whether a chunk at rest on a slanted face touches it (190 traces,
+    VERIFIED (measured)).
+  - `a_chunks_trace_reads_as_a_retail_clients` holds one of each kind.
 - **The residue's own.** A residue (19.3, "Residue") is a type 3 pool
   chunk copied whole from the stream chunk (`rep movs` at 0x30027b1d), so
   it keeps that chunk's `+0x40` 0 and its `+0xc0` and `+0xd0`; its speed is
@@ -2551,7 +2599,7 @@ trap 0x40. Addresses are `uo_cgame_mp_x86.dll`; `cg.refdef.vieworg` is
   0, the centre goes `|z| * 20` (0x3007be04) lower (0x300269e1..
   0x30026a47) (VERIFIED (the instructions)). The look-ahead (19.3.4)
   stores the face's normal there on a contact whose fraction is under 1
-  and whose normal is not zero, before the allsolid and `SURF_NOIMPACT`
+  and whose normal is not zero, before the startsolid and `SURF_NOIMPACT`
   tests, so a `SURF_NOIMPACT` face's too (0x300261b0..0x3002621f); the
   pool zeroes it (0x3002565b..0x30025667) (VERIFIED (the instructions)).
   The copies (a trail flame, smoke, a residue and its flames) keep it,

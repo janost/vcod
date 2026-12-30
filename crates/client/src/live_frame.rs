@@ -87,7 +87,7 @@ impl App {
             mut built,
             shadow_marks,
             mut view_lean,
-            mut feet_z,
+            mut feet,
             lerped,
             intermission_roll,
             death,
@@ -117,7 +117,7 @@ impl App {
             lerped.as_ref(),
             &built.entity_pos,
             &built.vehicle_angles,
-            &mut feet_z,
+            &mut feet,
             &mut view_lean,
         );
 
@@ -142,7 +142,7 @@ impl App {
             &built.vehicle_angles,
             built.turret_eye,
             view_lean,
-            feet_z,
+            feet,
             lerped.as_ref(),
             intermission_roll,
             death,
@@ -342,6 +342,7 @@ impl App {
             cam_forward,
             cam_right,
             cam_up,
+            feet,
             fx_t0,
             newest,
         );
@@ -501,8 +502,8 @@ struct Posed {
     shadow_marks: Vec<crate::marks::MarkRequest>,
     /// The drawn `leanf`; the intermission view takes none (cgame 0x30033413).
     view_lean: f32,
-    /// The drawn origin's height, under which the eye never goes (cgame 0x30032de5).
-    feet_z: Option<f32>,
+    /// The drawn origin, whose height the eye never goes under (cgame 0x30032de5).
+    feet: Option<Vec3>,
     /// The drawn pair's playerstate, which a follower and a demo view through.
     lerped: Option<net::msg::PlayerState>,
     /// The snapshots' `viewangles[2]`, radians.
@@ -628,7 +629,7 @@ impl LiveCx<'_> {
             let pos = Vec3::from(ps.origin(p));
             let vh = ps.get_f32(p, PsField::ViewHeightCurrent);
             cam.pos = pos + Vec3::Z * play::view::eye_height(pm_type, vh);
-            posed.feet_z = Some(pos.z);
+            posed.feet = Some(pos);
             if pm_type != 5 {
                 posed.view_lean = ps.get_f32(p, PsField::Leanf);
             }
@@ -671,7 +672,7 @@ impl LiveCx<'_> {
         lerped: Option<&net::msg::PlayerState>,
         entity_pos: &HashMap<u32, Vec3>,
         vehicle_angles: &HashMap<u32, [f32; 3]>,
-        feet_z: &mut Option<f32>,
+        feet: &mut Option<Vec3>,
         view_lean: &mut f32,
     ) -> (
         Option<Seated>,
@@ -735,7 +736,7 @@ impl LiveCx<'_> {
         drawn_vehicle_angles.clone_from(vehicle_angles);
         if let Some(v) = &predicted {
             cam.pos = v.origin + Vec3::Z * play::view::eye_height(pm_type, v.view_height);
-            *feet_z = Some(v.origin.z);
+            *feet = Some(v.origin);
             *view_lean = v.pred.ps.lean;
         }
         if let Some(s) = net.snapshots().newest() {
@@ -855,7 +856,7 @@ impl LiveCx<'_> {
         vehicle_angles: &HashMap<u32, [f32; 3]>,
         turret_eye: Option<crate::turret::TurretEye>,
         view_lean: f32,
-        feet_z: Option<f32>,
+        feet: Option<Vec3>,
         lerped: Option<&net::msg::PlayerState>,
         intermission_roll: f32,
         death: Option<([f32; 3], f32)>,
@@ -936,9 +937,9 @@ impl LiveCx<'_> {
         cam.pos =
             pmove::aim::add_lean(cam.pos, cam.yaw, view_lean, vcod_common::patch::Arith::Msvc);
         if pm_type != 5
-            && let Some(z) = feet_z
+            && let Some(at) = feet
         {
-            cam.pos.z = cam.pos.z.max(z + 8.0);
+            cam.pos.z = cam.pos.z.max(at.z + 8.0);
         }
         // In a vehicle seat `CG_VehicleView` (uo cgame
         // 0x30040810) replaces the first-person offsets.
@@ -1775,6 +1776,7 @@ impl LiveCx<'_> {
         cam_forward: Vec3,
         cam_right: Vec3,
         cam_up: Vec3,
+        feet: Option<Vec3>,
         fx_t0: Instant,
         newest: Option<&net::snapshot::Snapshot>,
     ) -> Option<u32> {
@@ -1814,9 +1816,11 @@ impl LiveCx<'_> {
         // body's `tag_flash` (fx::flame).
         let nozzles = newest
             .map(|s| {
-                let (muzzles, angles) = (&built.muzzles, &built.entity_angles);
-                let view = [cam_forward, cam_up];
-                fx::flame::nozzles(p, s, ps_client, weapons, muzzles, angles, view)
+                let bodies = (&built.entity_pos, &built.entity_angles);
+                // The eye without its lean (0x30024481).
+                let eye = feet.map_or(cam.pos, |at| at.with_z(cam.pos.z));
+                let view = [eye, cam_forward, cam_up];
+                fx::flame::nozzles(p, s, ps_client, weapons, &built.muzzles, bodies, view)
             })
             .unwrap_or_default();
         if !nozzles.is_empty() || !self.flame.is_empty() {
