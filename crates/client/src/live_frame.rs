@@ -989,8 +989,8 @@ impl LiveCx<'_> {
                 && let Some(Drawn { now, a, .. }) = drawn
             {
                 gunner.time_ms = now;
-                if let (Some(v), Some(def)) = (&predicted, thompson()) {
-                    gunner.sway = gunner_sway.step(&v.pred.ps, def, wire_view(input), now);
+                if let Some(def) = thompson() {
+                    gunner.sway = gunner_sway.step(frac, def, wire_view(input), now);
                 }
                 let movetype =
                     (a.entities.get(&num)).map_or(0, |e| e.get(p, EsField::AnimMovetype));
@@ -1042,10 +1042,10 @@ impl LiveCx<'_> {
                 // The cmd adds the kick back on.
                 input.set_view([pt - input.kick[0], y - input.kick[1]], delta);
             }
-            if let (Some(axis), Some(v), Some(now)) = (eye.axis, &predicted, render_time)
+            if let (Some(axis), Some(v), Some(now)) = (eye.axis, &view_ps, render_time)
                 && let Some(def) = thompson()
             {
-                let o = turret_sway.step(&v.pred.ps, def, scene.view.unwrap_or(eye.angles), now);
+                let o = turret_sway.step(v.ads_frac, def, scene.view.unwrap_or(eye.angles), now);
                 cam.pos += turret::sway_offset(axis, o);
             }
         }
@@ -1420,12 +1420,7 @@ impl LiveCx<'_> {
                 blood,
                 muzzles: &built.muzzles,
                 shot_fallbacks: &built.shot_fallbacks,
-                view_flash: match vm.is_some() {
-                    true => Some(u32::MAX),
-                    false => uo
-                        .then(|| u32::try_from(newest.ps.get(p, PsField::ViewlockedEntNum)).ok())
-                        .flatten(),
-                },
+                view_flash: fx::registry::view_flash(p, newest, vm.is_some()),
                 view_body: fx::registry::view_body(newest.ps.get(p, PsField::PmFlags), ps_client),
             };
             // A client-traced round's hit joins the queue after its fire event, with the tracer's

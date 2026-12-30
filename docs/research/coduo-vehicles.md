@@ -586,6 +586,16 @@ its trajectory fields.
   `nextvehslot`/`prevvehslot` in a seat; `v cl_run` sets the cvar and
   `v cl_stance` the stance.
 - **View weapon and fov** as sections 5 and 6.
+- **The gunner's flash** is the fired weapon's `viewFlashEffect` in his own
+  view and in one that follows him (`fx::registry::view_flash`).
+  `CG_FireWeapon` sets its first person flag when `cg.snap`'s
+  `viewlocked_entNum` is the vehicle and the viewed client's seat is 2
+  (0x30047e8e..0x30047eb2), and the flash (0x30045c10) is the world's for
+  everybody else and where the file names no view's (VERIFIED (the
+  instructions)). The event names the weapon: mp_cassino's Panzer IV fires
+  `mg42_turret_mp`, mp_peaks' Willys `50cal_tank_mp` (VERIFIED, capture), the
+  two guns on vehicles whose files name a view flash of their own (VERIFIED,
+  the paks).
 - **The steering wheel.** The vehicle callback (0x30020540) turns
   `tag_steeringwheel` by the lerped steer × 0.75 (`0x3007be38`), or × 4.0
   (`0x3007be40`) when `cg.snap`'s player sits in this vehicle's seat 1

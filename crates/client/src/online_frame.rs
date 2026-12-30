@@ -1048,19 +1048,31 @@ mod tests {
         }
 
         /// A demo's recorder draws as a followed player (`CG_InterpolatePlayerState`), by the rules of
-        /// his own seat. The tank's driver takes three shells.
+        /// his own seat. The tank's driver takes three shells, then sits at the gun and gets out.
         #[test]
         fn a_demo_shows_its_recorder_s_seat() {
             let p = &PROTOCOL_V22;
             let view = |s: &Snapshot| [0, 1].map(|i| s.ps.viewangles(p)[i]);
+            let mut sways = Vec::new();
             let (mut hits, mut last) = (0, None::<Snapshot>);
             play_seat_demo("uo-shellveh", |s, app| {
-                let Mode::Online { cam, .. } = &app.mode else {
+                let Mode::Online {
+                    cam,
+                    phase: Phase::Live(live),
+                    ..
+                } = &mut app.mode
+                else {
                     unreachable!()
                 };
-                let pos = seat_of(s);
+                let seat = play::seat::of_snapshot(p, s);
+                let pos = seat.map_or(0, |(seat, ..)| seat.pos);
+                // The tank's flash is the gunner's own alone.
+                let flash = seat.filter(|_| pos == 2).map(|(_, num, _)| num);
+                if pos != 0 {
+                    assert_eq!(fx::registry::view_flash(p, s, false), flash, "seat {pos}");
+                }
                 let was = last.replace(s.clone());
-                let Some(was) = was.filter(|w| seat_of(w) == pos) else {
+                let Some((was, (_, num, _))) = was.filter(|w| seat_of(w) == pos).zip(seat) else {
                     return;
                 };
                 if pos == 1 {
@@ -1072,12 +1084,17 @@ mod tests {
                         let out = (a.min(b) - at).max(at - a.max(b));
                         assert!(out < 0.02, "the driver's view {drawn:?} at a hit");
                     }
+                } else if let Some(eye) = live.scene.tag_pose(&app.fs, num, "tag_secondary_view") {
+                    sways.push(cam.pos.distance(eye.origin));
                 }
             });
             if last.is_none() {
                 return;
             }
             assert_eq!(hits, 3);
+            let (most, rest) = (sways.iter().copied().fold(0.0, f32::max), sways[100]);
+            assert!(most > 0.5 && rest < 0.01, "the gunner's sway {most} {rest}");
+
             // The jeep's driver at the wheel, once his view has left it with the sight button: the
             // capture never presses it, so the last frame's sight is put up here.
             let mut drawn = Vec::new();

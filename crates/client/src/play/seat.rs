@@ -112,17 +112,17 @@ pub struct GunnerSway {
 }
 
 impl GunnerSway {
-    /// `time_ms` is `cg.time`.
+    /// `frac` is the predicted `fWeaponPosFrac`, `time_ms` `cg.time`.
     pub fn step(
         &mut self,
-        ps: &vcod_common::pmove::PlayerState,
+        frac: f32,
         thompson: &vcod_common::weapon::WeaponDef,
         view: [f32; 3],
         time_ms: i32,
     ) -> [f32; 3] {
         let msec = self.last_ms.map_or(0, |t| time_ms - t);
         self.last_ms = Some(time_ms);
-        vcod_common::pmove::aim::step_turn_sway(ps, thompson, &mut self.st, view, msec, 2.0)
+        vcod_common::pmove::aim::step_turn_sway(frac, thompson, &mut self.st, view, msec, 2.0)
     }
 }
 
