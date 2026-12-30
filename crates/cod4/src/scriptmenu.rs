@@ -50,6 +50,8 @@ pub struct Layout {
     /// `rectXExp` (+264) and `rectYExp` (+272).
     pub rect_exps: [Statement; 2],
     pub items: Vec<LayoutItem>,
+    /// Out of a mod's or a custom map's zone, which a server may have sent.
+    pub servers: bool,
 }
 
 /// `itemDef_s`'s drawn and run parts (offsets into the struct).
@@ -433,8 +435,11 @@ const COMMANDS: [(&str, Args); 22] = [
 
 impl ScriptMenu {
     /// The menu `m` out of the zone `a` it was walked from.
-    pub fn of(m: &Menu, a: &Assets) -> ScriptMenu {
-        let layout = Layout::of(m, a);
+    pub fn of(m: &Menu, a: &Assets, servers: bool) -> ScriptMenu {
+        let layout = Layout {
+            servers,
+            ..Layout::of(m, a)
+        };
         let mut responses = Vec::new();
         for c in layout.items.iter().flat_map(|it| &it.action) {
             if let Cmd::Response(r) = c
@@ -600,6 +605,7 @@ impl Layout {
                     }
                 })
                 .collect(),
+            servers: false,
         }
     }
 }

@@ -169,6 +169,12 @@ impl Install {
         })
     }
 
+    /// Whether zone `name` is the game's own: no mod's and no usermap's.
+    pub fn is_stock_zone(&self, name: &str) -> bool {
+        self.zone_file("english", name)
+            .is_some_and(|z| z.origin == ZoneOrigin::Stock)
+    }
+
     /// Whether a multiplayer map `name` is installed, by its zone's name:
     /// `mp_...`, and no loading screen's `<map>_load`. `zone/<language>/`
     /// holds the single-player maps and the common zones as well.
@@ -363,6 +369,8 @@ mod tests {
             )
         );
         assert!(i.zone_file("english", "mp_y").is_none());
+        let own = ["mp_crash", "mod", "mp_x"].map(|z| i.is_stock_zone(z));
+        assert_eq!(own, [true, false, false], "whose menus a zone's are");
         // A server's mapname is one plain name, never a path.
         std::fs::write(root.join("zone/x.ff"), b"").unwrap();
         for bad in [

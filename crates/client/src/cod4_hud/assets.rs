@@ -82,8 +82,17 @@ impl Loaded {
 fn startup_dvars(
     install: &vcod_cod4::install::Install,
 ) -> (HashMap<String, String>, HashMap<String, String>) {
-    match install.open_iwds() {
-        Ok(fs) => (
+    let open = || {
+        let fs = install.open_iwds()?;
+        // The game's own menus run these: a mod's text would run as theirs.
+        let own = match install.fs_game() {
+            Some(_) => Some(install.clone().with_fs_game(None).open_iwds()?),
+            None => None,
+        };
+        anyhow::Ok((fs, own))
+    };
+    match open() {
+        Ok((fs, own)) => (
             vcod_common::text::startup_cvars(vcod_common::game::Game::Cod4, |n| fs.read(n))
                 .into_iter()
                 .map(|(k, v)| (k.to_ascii_lowercase(), v))
@@ -93,7 +102,7 @@ fn startup_dvars(
                 .filter_map(|&n| {
                     Some((
                         n.to_string(),
-                        vcod_common::text::utf8_or_latin1(fs.read(n)?),
+                        vcod_common::text::utf8_or_latin1(own.as_ref().unwrap_or(&fs).read(n)?),
                     ))
                 })
                 .collect(),
@@ -345,6 +354,28 @@ impl Cod4Hud {
 mod tests {
     use super::*;
     use vcod_common::material::BlendFactor;
+
+    /// The game's own Graphics page runs them, so their lines have its rights.
+    #[test]
+    fn a_mods_iwd_puts_no_text_under_the_games_menus() {
+        use vcod_common::testing::pk3_with;
+        let dir = tempfile::tempdir().unwrap();
+        for (iwd, text) in [("main/iw_00.iwd", "own"), ("mods/x/z.iwd", "mod")] {
+            let path = dir.path().join(iwd);
+            std::fs::create_dir_all(path.parent().unwrap()).unwrap();
+            let default = format!("set whose {text}");
+            let files = [
+                ("options_graphics_set.cfg", text.as_bytes()),
+                ("default_mp.cfg", default.as_bytes()),
+            ];
+            std::fs::write(path, pk3_with(&files)).unwrap();
+        }
+        std::fs::create_dir(dir.path().join("zone")).unwrap();
+        let install = vcod_cod4::install::Install::at(dir.path()).unwrap();
+        let (dvars, cfgs) = startup_dvars(&install.with_fs_game(Some("mods/x")));
+        assert_eq!(cfgs["options_graphics_set.cfg"], "own");
+        assert_eq!(dvars["whose"], "mod");
+    }
 
     /// The next level's minimap image, and the selector's `@PLATFORM_PRESS_TO_SET_AIRSTRIKE` as its
     /// text.

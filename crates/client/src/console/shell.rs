@@ -1060,6 +1060,17 @@ const RECOMMENDED: &[&str] = &[
     "sc_enable",
 ];
 
+/// The options of CoD4's menus that take effect at a `vid_restart`, lowercased.
+const AT_RESTART: &[&str] = &[
+    "r_mode",
+    "r_displayrefresh",
+    "r_aspectratio",
+    "r_aasamples",
+    "r_picmip",
+    "r_picmip_bump",
+    "r_picmip_spec",
+];
+
 pub struct Shell {
     /// Whose console grammar the lines and the config file follow.
     pub(crate) game: Game,
@@ -1070,6 +1081,9 @@ pub struct Shell {
     /// Cvars set for this run only ([`Shell::set_for_run`]), keyed like
     /// `cvars`, with the value the config keeps for them.
     run_only: BTreeMap<String, String>,
+    /// The player's own state of the cvars a CoD4 server's menu holds ([`Shell::lend`]), keyed
+    /// like `cvars`.
+    lent: BTreeMap<String, Cvar>,
     /// The names in `cvars` a server made, keyed like it
     /// ([`Shell::connection_ended`]).
     server_made: BTreeSet<String>,
@@ -1140,6 +1154,7 @@ impl Shell {
             cvars: Counted::default(),
             binds: Counted::default(),
             run_only: BTreeMap::new(),
+            lent: BTreeMap::new(),
             server_made: BTreeSet::new(),
             refused: Default::default(),
             execs_left: MAX_EXECS,
@@ -1261,6 +1276,7 @@ impl Shell {
     /// a server writes over it: read back, the server's would run as his.
     fn config_keeps(&mut self, key: &str, by: Author) {
         match self.cvars.get(key) {
+            Some(_) if by == Author::Server && self.lent.contains_key(key) => {}
             Some(c) if by == Author::Server && c.is(ARCHIVE) && c.default_by != Author::Client => {
                 self.run_only
                     .entry(key.to_string())
@@ -1269,6 +1285,7 @@ impl Shell {
             // An explicit set makes a run-only value the user's own.
             _ => {
                 self.run_only.remove(key);
+                self.lent.remove(key);
             }
         }
     }
@@ -1305,14 +1322,40 @@ impl Shell {
         out
     }
 
+    /// A set by a CoD4 server's menu: it holds until [`Self::connection_ended`] or the player's
+    /// own set, and the config keeps the player's value.
+    pub fn lend(&mut self, name: &str, value: &str) -> Vec<Effect> {
+        self.keep_own(&name.to_ascii_lowercase());
+        let mut out = Vec::new();
+        self.set(name, value, false, Origin::Server, &mut out);
+        out
+    }
+
+    fn keep_own(&mut self, key: &str) {
+        if let Some(c) = self.cvars.get(key) {
+            self.lent
+                .entry(key.to_string())
+                .or_insert_with(|| c.clone());
+        }
+    }
+
     /// The connection ended: the runs that stand at a `wait` go, and the
     /// cvars the server made, but for one the player or the client set since.
-    pub fn connection_ended(&mut self) {
+    /// What was lent takes the player's value again; true when that needs a `vid_restart`.
+    pub fn connection_ended(&mut self) -> bool {
+        let mut restart = false;
+        for (key, own) in std::mem::take(&mut self.lent) {
+            if let Some(c) = self.cvars.edit().get_mut(&key) {
+                restart |= AT_RESTART.contains(&&*key) && c.value != own.value;
+                (c.value, c.latched, c.value_by) = (own.value, own.latched, own.value_by);
+            }
+        }
         self.waits.clear();
         self.waiting = 0;
         for key in std::mem::take(&mut self.server_made) {
             self.cvars.edit().remove(&key);
         }
+        restart
     }
 
     /// `CL_NextDemo`: `nextdemo` emptied and its line run, as the server's
@@ -1367,7 +1410,7 @@ impl Shell {
         }
     }
 
-    /// Sets a read-only cvar's value, which no console or config set moves.
+    /// The client's own correction of a value or a read-only cvar's: who set it stays.
     pub fn set_rom(&mut self, name: &str, value: &str) {
         if let Some(c) = with_ascii_lowercase(name, |n| self.cvars.edit().get_mut(n)) {
             c.value = value.to_string();
@@ -1554,7 +1597,11 @@ impl Shell {
         {
             return;
         }
+        let lent = self.lent.contains_key("r_picmip_manual");
         for name in ["r_picmip", "r_picmip_bump", "r_picmip_spec"] {
+            if lent {
+                self.keep_own(name);
+            }
             if let Some(c) = self.cvars.edit().get_mut(name) {
                 c.value = "0".into();
             }
@@ -2200,6 +2247,10 @@ impl Shell {
             },
         };
         let value = value.as_str();
+        // The config has another value of it, also when his is the one a menu set.
+        if by == Author::Player && self.lent.contains_key(&key) {
+            out.push(Effect::SaveConfig);
+        }
         self.config_keeps(&key, by);
         if origin != Origin::Server {
             self.server_made.remove(&key);
@@ -2427,11 +2478,12 @@ impl Shell {
         }
         // `Cvar_WriteVariables` (CoDMP.exe 0x43a148) writes a pending latch.
         for (k, c) in self.cvars.iter().filter(|(_, c)| c.is(ARCHIVE)) {
+            let own = self.lent.get(k).unwrap_or(c);
             let value = self
                 .run_only
                 .get(k)
-                .or(c.latched.as_ref())
-                .unwrap_or(&c.value);
+                .or(own.latched.as_ref())
+                .unwrap_or(&own.value);
             s.push_str(&format!("seta {} \"{}\"\n", c.name, quotable(value)));
         }
         s
