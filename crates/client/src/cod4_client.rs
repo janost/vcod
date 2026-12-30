@@ -1027,7 +1027,9 @@ impl Cod4Client {
         // The helicopters' smoke and wash, then every model tag an effect
         // rides.
         let clip = self.session.world().map(|w| w.clip.clone());
-        let heli = self.vehicles.heli_fx(now * 1000.0, clip.as_deref());
+        let heli = self
+            .vehicles
+            .heli_fx((now * 1000.0).round() as i32, clip.as_deref());
         e.add_tags(cx.fx, &self.vehicles.tags());
         e.add_tags(cx.fx, &on_bodies);
         for (name, at, bolt) in heli {
