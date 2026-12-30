@@ -110,20 +110,20 @@ pub struct Entry {
 #[derive(Clone, Debug, Default)]
 pub struct History {
     pub entries: Vec<Entry>,
-    last: Option<f32>,
+    last: i32,
     was_used: Vec<bool>,
 }
 
 impl History {
-    /// `R_ChooseShadowedLights` (cod4-world.md 3.5) at `time` seconds. A frame at last frame's time
-    /// changes nothing.
-    pub fn update(&mut self, candidates: &[usize], used: &[bool], time: f32, s: &Settings) {
-        let dt = time - self.last.unwrap_or(0.0);
-        if dt == 0.0 {
+    /// `R_ChooseShadowedLights` (cod4-world.md 3.5) at `time` ms. A frame at last frame's time
+    /// changes nothing. The step is unsigned (0x5fbcfa): a clock set back ends every fade.
+    pub fn update(&mut self, candidates: &[usize], used: &[bool], time: i32, s: &Settings) {
+        let dt = time.wrapping_sub(self.last) as u32;
+        if dt == 0 {
             return;
         }
-        self.last = Some(time);
-        let step = dt / s.fade_time.max(0.01);
+        self.last = time;
+        let step = dt as f32 * 0.001 / s.fade_time.max(0.01);
         let stored = |light: usize| used.get(light).copied().unwrap_or(false);
         drop_where(&mut self.entries, |e| {
             if !stored(e.light) {
@@ -357,7 +357,7 @@ mod tests {
         let used = [false, true, true, true];
         let mut h = History::default();
         // first seen: in at once (not used last frame)
-        h.update(&[1], &used, 1.0, &s);
+        h.update(&[1], &used, 1000, &s);
         assert_eq!(
             h.entries,
             vec![Entry {
@@ -368,15 +368,15 @@ mod tests {
         );
         // light 2 replaces it as the candidate: 2 fades in from the frame's
         // step, 1 keeps its fade a frame and then loses it
-        h.update(&[2], &used, 1.25, &s);
+        h.update(&[2], &used, 1250, &s);
         assert_eq!(h.entries.len(), 2);
         assert_eq!(h.entries[1].light, 2);
         assert!((h.entries[1].fade - 0.25).abs() < 1e-6);
         assert_eq!(h.entries[0].fade, 1.0);
-        h.update(&[2], &used, 1.5, &s);
+        h.update(&[2], &used, 1500, &s);
         assert!((h.entries[0].fade - 0.75).abs() < 1e-6, "{:?}", h.entries);
         assert!((h.entries[1].fade - 0.5).abs() < 1e-6);
-        for t in [2.0, 2.5, 2.9] {
+        for t in [2000, 2500, 2900] {
             h.update(&[2], &used, t, &s);
         }
         assert_eq!(
@@ -385,16 +385,22 @@ mod tests {
         );
         assert_eq!(h.entries[0].fade, 1.0);
         // its light no longer stored by a visible surface: gone at once
-        h.update(&[], &[false, true, false, true], 3.0, &s);
+        h.update(&[], &[false, true, false, true], 3000, &s);
         assert!(h.entries.is_empty());
         // and the last one takes its tile
         let three = Settings { max_lights: 3, ..s };
         let mut h = History::default();
-        h.update(&[1, 2, 3], &used, 1.0, &three);
-        h.update(&[2, 3], &[false, false, true, true], 1.5, &three);
+        h.update(&[1, 2, 3], &used, 1000, &three);
+        h.update(&[2, 3], &[false, false, true, true], 1500, &three);
         assert_eq!(
             h.entries.iter().map(|e| e.light).collect::<Vec<_>>(),
             [3, 2]
         );
+        // a load's clock ran ahead of the game's
+        let mut h = History::default();
+        h.update(&[2], &used, 6000, &s);
+        h.update(&[1, 2], &used, 1500, &s);
+        let fades: Vec<f32> = h.entries.iter().map(|e| e.fade).collect();
+        assert_eq!(fades, [1.0, 1.0], "a clock set back");
     }
 }

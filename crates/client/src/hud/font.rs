@@ -48,6 +48,8 @@ pub struct Font {
     pub page: Arc<str>, // "fonts/fontImage_0_<size>"
     /// Every atlas image the glyphs use, [`Font::page`] first.
     pub pages: Vec<Arc<str>>,
+    /// The game's `^0`..`^7`.
+    pub codes: &'static [[f32; 4]; 8],
 }
 
 impl Font {
@@ -144,6 +146,7 @@ pub fn parse_font_dat(bytes: &[u8], size: u32) -> Result<Font, String> {
         max_height,
         page: pages[0].clone(),
         pages,
+        codes: &COLORS,
     })
 }
 
@@ -205,6 +208,7 @@ pub(crate) fn iw_font(glyphs: Vec<Glyph>, pixel_height: i32, page: Arc<str>, siz
         max_height,
         page: page.clone(),
         pages: vec![page],
+        codes: &COLORS,
     }
 }
 
@@ -292,9 +296,8 @@ impl UiFonts {
     }
 }
 
-/// The engine's `colorTable` for `^0`..`^7` (CoDMP.exe `0x004d7f13`, doc
-/// section 7). `^7` restores the caller's colour rather than reading entry 7;
-/// 1.5 and UO add `^8` and `^9` ([`set_team_colours`]).
+/// CoD1's and CoD2's `^0`..`^7` (CoDMP.exe 0x4d7f13, doc section 7; cod2-fonts-menus.md 1.1). `^7`
+/// restores the caller's colour; 1.5 and UO add `^8` and `^9` ([`set_team_colours`]).
 pub const COLORS: [[f32; 4]; 8] = [
     [0.0, 0.0, 0.0, 1.0], // ^0 black
     [1.0, 0.0, 0.0, 1.0], // ^1 red
@@ -305,6 +308,14 @@ pub const COLORS: [[f32; 4]; 8] = [
     [1.0, 0.0, 1.0, 1.0], // ^6 magenta
     [1.0, 1.0, 1.0, 1.0], // ^7 white; the renderer restores the caller's colour instead
 ];
+
+/// CoD4's (`iw3mp.exe` 0x6bdf78 and 0x700bc0, cod4-hud.md 4.1).
+pub const COD4_COLORS: [[f32; 4]; 8] = {
+    let mut c = COLORS;
+    c[1] = [1.0, 0.36, 0.36, 1.0];
+    c[6] = [1.0, 0.36, 1.0, 1.0];
+    c
+};
 
 thread_local! {
     /// `^8` and `^9`'s colours, `None` while the codes are literal (1.1).
@@ -399,9 +410,14 @@ impl Iterator for Visible<'_> {
     }
 }
 
-/// The visible characters of `text`, each in the colour of the code before it at `default`'s
+/// The visible characters of `text`, each in the colour of `font`'s code before it at `default`'s
 /// alpha.
-pub fn coloured(text: &str, default: [f32; 4]) -> impl Iterator<Item = (char, [f32; 4])> {
+pub fn coloured(
+    font: &Font,
+    text: &str,
+    default: [f32; 4],
+) -> impl Iterator<Item = (char, [f32; 4])> {
+    let codes = font.codes;
     let team = TEAM_COLOURS.get();
     let mut chars = visible(text);
     std::iter::from_fn(move || {
@@ -411,7 +427,7 @@ pub fn coloured(text: &str, default: [f32; 4]) -> impl Iterator<Item = (char, [f
             (Some('8'), Some(t)) => t[0],
             (Some('9'), Some(t)) => t[1],
             (Some(d), _) => {
-                let [r, g, b, _] = COLORS[d as usize - '0' as usize];
+                let [r, g, b, _] = codes[d as usize - '0' as usize];
                 [r, g, b]
             }
         };
@@ -649,7 +665,7 @@ pub fn layout(
     };
     let (x, y) = (x - shift, y - shift);
     let mut pen = [x, y];
-    for (c, rgba) in coloured(text, color) {
+    for (c, rgba) in coloured(font, text, color) {
         if line_end(font, c, scale, x, &mut pen) {
             continue;
         }
@@ -857,7 +873,7 @@ pub(super) mod tests {
     /// [`coloured`]'s runs of one colour.
     fn split_color_codes(text: &str, default: [f32; 4]) -> Vec<(String, [f32; 4])> {
         let mut out: Vec<(String, [f32; 4])> = Vec::new();
-        for (c, rgba) in coloured(text, default) {
+        for (c, rgba) in coloured(&test_font(), text, default) {
             match out.last_mut() {
                 Some((s, last)) if *last == rgba => s.push(c),
                 _ => out.push((c.to_string(), rgba)),

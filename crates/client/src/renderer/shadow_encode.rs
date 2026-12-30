@@ -487,7 +487,7 @@ impl Renderer {
             casters,
             (Some(&entities), &cf),
             (lights, &used),
-            (frame.eye, frame.fwd, frame.time as f32),
+            (frame.eye, frame.fwd, (frame.time * 1000.0) as i32),
             &self.spot_shadow_set,
         );
     }

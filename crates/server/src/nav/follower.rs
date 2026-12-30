@@ -500,6 +500,9 @@ pub struct Follower {
     /// A waypoint up to [`REACH`] past [`OFF_PATH_STEPS`] is still on the path: a body passes an
     /// edge's foot from up to [`REACH`] short of it. Set by the driver per game.
     pub foot_slack: bool,
+    /// A mantle edge down more than a jump is taken from rest at its foot
+    /// without the creep's re-proof ([`Self::backs_short`]).
+    pub mantle_rests: bool,
     /// What a jump edge adds to a plan's length ([`Search::jumps_costing`]).
     /// Set by the driver per game.
     pub jump_cost: f32,
