@@ -324,6 +324,7 @@ mod tests {
             dies(&fs, None, &harbor(&fs));
         }
         if let Some(fs) = vcod_common::testing::cod2_fs() {
+            vcod_cod2::model::register();
             let data = fs.read("maps/mp/mp_toujane.d3dbsp").expect("mp_toujane");
             dies(&fs, None, &vcod_cod2::world::from_bytes(&data).unwrap());
         }

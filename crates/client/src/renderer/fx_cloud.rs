@@ -566,6 +566,7 @@ mod tests {
         let Some(fs) = vcod_common::testing::cod2_fs() else {
             return;
         };
+        vcod_cod2::model::register();
         let Some((first, _errors)) = Renderer::headless(&fs, false, 1) else {
             return;
         };

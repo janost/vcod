@@ -1477,6 +1477,7 @@ fn cod2_sun_shines_in_the_open_and_not_behind_a_wall() {
     let Some(fs) = vcod_common::testing::cod2_fs() else {
         return;
     };
+    vcod_cod2::model::register();
     let Some((mut r, errors)) = Renderer::headless(&fs, false, 4) else {
         eprintln!("no adapter with BC textures; skipped");
         return;
