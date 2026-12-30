@@ -211,7 +211,7 @@ fn cod4_live_the_melee_key_lunges_at_a_bot_in_reach() {
             charged |= flags(s) & vcod_cod4::pmove::pmf::MELEE_CHARGE != 0;
             path.push(feet(s));
         }
-        let predicted = s.last_predicted.as_ref().expect("predicted").origin;
+        let predicted = s.last_frame.as_ref().expect("a frame").ps.origin;
         (before, at, charged, path, predicted, feet(s))
     }) else {
         return;
@@ -419,7 +419,7 @@ fn cod4_live_a_scoped_round_leaves_along_the_drawn_view() {
             let mut drawn = Vec::new();
             let mut frame = |s: &mut Cod4Session| {
                 let scene = super::live_play::kick_frame(s, t0)?;
-                let ps = s.last_predicted.as_ref()?;
+                let ps = &s.last_frame.as_ref()?.ps;
                 drawn.push((ps.command_time, scene.eye, scene.drawn_angles, scene.angles));
                 Some(ps.weapon_pos_frac)
             };
