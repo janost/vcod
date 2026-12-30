@@ -453,6 +453,11 @@ impl Asset for Image {
     }
 }
 
+/// [`Image::find`] for a look that draws nothing ([`AssetSource::read_unflagged`]).
+pub fn peek_image(fs: &dyn AssetSource, path: &str) -> Option<Image> {
+    decode_image(&extension(path), &fs.read_unflagged(path)?).ok()
+}
+
 /// [`Image::find`], `None` when the file is missing; an undecodable one
 /// warns `bad <ext> for <name>` first.
 fn find_image(fs: &dyn AssetSource, path: &str, ext: &str, name: &str) -> Option<Image> {

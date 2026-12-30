@@ -228,9 +228,10 @@ it cannot see through a wall or skip a physics rule. The view holds the
 bot's own state, the enemies a line-of-sight trace reaches inside its
 sight cone, the gunfire it hears and the objective's state. A prop with
 collision stops that trace: a crate or a truck, and also a railing or a
-window bar that a player sees past. Grass, bushes and hedges without
-collision let the bot see. A CoD4 round can go through a thin prop that stops
-the trace, and the bot does not shoot at a man behind it.
+window bar that a player sees past. Grass and bushes without collision let the
+bot see. A hedge wall has no collision either, and stops the trace on every
+game but CoD4, though rounds fly through it. A CoD4 round can go through a thin
+prop that stops the trace, and the bot does not shoot at a man behind it.
 
 Each tick a bot does the first of these that applies:
 

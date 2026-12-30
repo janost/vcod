@@ -377,11 +377,11 @@ pub(super) fn clip_segment_model(
     start: Vec3,
     end: Vec3,
     mt: &ModelTri,
+    n: Vec3,
     prim: Prim,
     takes_tie: bool,
 ) -> bool {
     let [a, b, c] = mt.tri;
-    let n = (b - a).cross(c - a).normalize();
     let d1 = n.dot(start - a);
     let d2 = n.dot(end - a);
     if !(d2 < 0.0 && d1 >= 0.0) {
@@ -410,6 +410,11 @@ pub(super) fn clip_segment_model(
     trace.surface_flags = mt.surface_flags;
     trace.hit = Some(prim);
     true
+}
+
+pub(super) fn model_tri_normal(mt: &ModelTri) -> Vec3 {
+    let [a, b, c] = mt.tri;
+    (b - a).cross(c - a).normalize()
 }
 
 /// A box round every point [`clip_segment_model`] takes for one on the triangle: past the corners by
@@ -443,7 +448,8 @@ pub fn clip_model_tris(
     };
     for (i, mt) in tris.iter().enumerate() {
         if mt.contents & mask != 0 {
-            clip_segment_model(&mut trace, start, end, mt, Prim::Model(i as u32), false);
+            let (n, prim) = (model_tri_normal(mt), Prim::Model(i as u32));
+            clip_segment_model(&mut trace, start, end, mt, n, prim, false);
         }
     }
     trace
@@ -478,7 +484,18 @@ pub fn clip_model_surfs(
         fraction,
         ..Trace::clear(end)
     };
-    clip_surfs(&mut trace, start, end, tris, surfs, &[], mask, false);
+    clip_surfs(
+        &mut trace,
+        start,
+        end,
+        tris,
+        surfs,
+        &[],
+        &[],
+        mask,
+        false,
+        false,
+    );
     trace
         .hit
         .map(|_| (trace.fraction, trace.normal, trace.surface_flags))
@@ -486,7 +503,8 @@ pub fn clip_model_surfs(
 
 /// The walk of [`clip_model_surfs`] into `trace`, each hit naming its triangle as [`Prim::Model`].
 /// With `takes_tie` the first hit may tie the trace's fraction, the rest must beat it. `trees` are
-/// the surfaces' own, or none. Whether any hit replaced the trace's.
+/// the surfaces' own, or none, `normals` the triangles', or none. With `first` the first hit ends
+/// it. Whether any hit replaced the trace's.
 pub(super) fn clip_surfs(
     trace: &mut Trace,
     start: Vec3,
@@ -494,16 +512,18 @@ pub(super) fn clip_surfs(
     tris: &[ModelTri],
     surfs: &[ModelSurf],
     trees: &[Option<BoxTree>],
+    normals: &[Vec3],
     mask: u32,
+    first: bool,
     mut takes_tie: bool,
 ) -> bool {
     let mut hit = false;
     let mut near = Vec::new();
     for (k, s) in surfs.iter().enumerate() {
-        let Some(first) = tris.get(s.tris.start) else {
+        let Some(tri) = tris.get(s.tris.start) else {
             continue;
         };
-        if first.contents & mask == 0 {
+        if tri.contents & mask == 0 {
             continue;
         }
         let (bs, be) = (s.rot * start + s.pos, s.rot * end + s.pos);
@@ -512,18 +532,23 @@ pub(super) fn clip_surfs(
         }
         let mut clip = |i: usize| {
             let prim = Prim::Model(i as u32);
-            if clip_segment_model(trace, start, end, &tris[i], prim, takes_tie) {
+            let n = (normals.get(i).copied()).unwrap_or_else(|| model_tri_normal(&tris[i]));
+            if clip_segment_model(trace, start, end, &tris[i], n, prim, takes_tie) {
                 hit = true;
                 takes_tie = false;
             }
+            first && hit
         };
-        match trees.get(k) {
+        let stopped = match trees.get(k) {
             // To the segment's end: a hit is pulled back from the plane it crosses past `trace`.
             Some(Some(tree)) => {
                 tree.candidates(start, end, 1.0, &mut near);
-                near.iter().for_each(|&i| clip(s.tris.start + i as usize));
+                near.iter().any(|&i| clip(s.tris.start + i as usize))
             }
-            _ => s.tris.clone().for_each(clip),
+            _ => s.tris.clone().any(clip),
+        };
+        if stopped {
+            break;
         }
     }
     hit

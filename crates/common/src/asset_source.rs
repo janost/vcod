@@ -23,6 +23,11 @@ pub trait AssetSource: Send + Sync {
     /// A file's bytes, `None` when missing or unreadable. Case-insensitive.
     fn read(&self, path: &str) -> Option<Vec<u8>>;
 
+    /// [`Self::read`] of a file the engine itself never reads there: marks no pak referenced.
+    fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
+        self.read(path)
+    }
+
     /// Whether [`Self::read`] would find `path`, without reading it.
     fn exists(&self, path: &str) -> bool;
 
@@ -212,6 +217,10 @@ impl AssetSource for Pk3Fs {
 
     fn read(&self, path: &str) -> Option<Vec<u8>> {
         Pk3Fs::read(self, path)
+    }
+
+    fn read_unflagged(&self, path: &str) -> Option<Vec<u8>> {
+        Pk3Fs::read_unflagged(self, path)
     }
 
     fn exists(&self, path: &str) -> bool {

@@ -17,6 +17,9 @@ use glam::{Mat3, Vec3};
 use std::collections::{BTreeMap, HashMap};
 use std::ops::Range;
 
+mod hide;
+pub use hide::{Cut, Texels};
+
 #[derive(Debug, PartialEq)]
 pub struct Placement {
     /// xmodel entry name, `xmodel/` prefix stripped.
@@ -710,20 +713,30 @@ impl Placed {
         Self::surfaces(
             self.each()
                 .map(|(b, m)| (&*b.model, b.origin, b.angles, b.scale, m)),
+            bind_collision_surfs,
         )
     }
 
-    /// The drawn props the clip map's pass never reached: they hide a man and stop no round.
-    pub fn unclipped_models(&self) -> StaticModels {
+    /// The drawn props that hide a man and stop no round: those the clip map's pass never reached,
+    /// and of those without collision the ones whose texels cover him ([`hide`]). `cut` reads a skin.
+    pub fn unclipped_models(&self, cut: &dyn Fn(&str) -> Cut) -> StaticModels {
         let clips = |p: &Placement| self.clipped.iter().any(|b| b.origin == p.origin);
         let drawn = (self.placements.iter())
-            .filter(|p| !is_unregistered(&p.model) && !clips(p))
-            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)));
-        Self::surfaces(drawn.map(|(p, m)| (&*p.model, p.origin, p.angles, p.scale, m)))
+            .filter(|p| !is_unregistered(&p.model))
+            .filter_map(|p| Some((p, self.models[&p.model].as_ref()?)))
+            .filter(|(p, m)| m.collision.is_empty() || !clips(p));
+        Self::surfaces(
+            drawn.map(|(p, m)| (&*p.model, p.origin, p.angles, p.scale, m)),
+            |m| match m.collision.is_empty() {
+                true => hide::hiding_surfs(m, cut),
+                false => bind_collision_surfs(m),
+            },
+        )
     }
 
     fn surfaces<'a>(
         placed: impl Iterator<Item = (&'a str, Vec3, Vec3, Vec3, &'a model::Model)>,
+        bind: impl Fn(&model::Model) -> (Vec<ModelTri>, Vec<ModelSurf>),
     ) -> StaticModels {
         let mut out = StaticModels::default();
         let mut runs: HashMap<&str, std::ops::Range<usize>> = HashMap::new();
@@ -737,7 +750,7 @@ impl Placed {
             let run = runs
                 .entry(name)
                 .or_insert_with(|| {
-                    let (tris, surfs) = bind_collision_surfs(model);
+                    let (tris, surfs) = bind(model);
                     let (base, first) = (out.tris.len(), out.surfs.len());
                     out.tris.extend(tris);
                     out.surfs.extend(surfs.into_iter().map(|mut s| {

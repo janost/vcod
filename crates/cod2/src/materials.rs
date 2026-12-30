@@ -12,12 +12,14 @@ use crate::material::{
 use anyhow::{Result, ensure};
 use std::collections::{BTreeMap, BTreeSet, HashMap};
 use vcod_common::asset_source::{Asset, AssetSource};
+use vcod_common::assets::peek_image;
 use vcod_common::material::{
     AlphaFunc, AlphaGen, BlendFactor, Bundle, Clamp, Cull, DepthFunc, ImageRef, Material,
     MaterialLib, ModelLight, PhongLit, PolygonOffset, ProbeLit, RgbGen, SORT_DECAL, SORT_OPAQUE,
     SkyParms, SortTie, Stage, SurfaceBits, TcGen, Technique, TexEnv, TexSemantic, TextureBinding,
     WaterLit, WaterWaves,
 };
+use vcod_common::props::Cut;
 
 /// Every stock material: the library the renderer draws.
 pub fn load_lib(fs: &dyn AssetSource) -> Result<MaterialLib> {
@@ -616,6 +618,21 @@ fn base_material(file: &MaterialFile, bits: StateBits) -> Material {
         textures: textures_of(file),
         ..Material::base(file.name.clone())
     }
+}
+
+/// Where a model's material lets the eye through, by its own state bits.
+pub fn cut(fs: &dyn AssetSource, name: &str) -> Cut {
+    let file = fs.read_unflagged(&format!("materials/{name}"));
+    let Some(file) = file.and_then(|b| MaterialFile::parse(&b).ok()) else {
+        return Cut::Opaque;
+    };
+    let state = state_of(file.state_bits, name, &mut BTreeSet::new());
+    Cut::of(state.blend, state.alpha_func, || {
+        match color_image(&file).0 {
+            ImageRef::Path(p) => peek_image(fs, &p),
+            _ => None,
+        }
+    })
 }
 
 /// `images/<name>.iwi`, the file `Image_LoadFromFile` reads (10).

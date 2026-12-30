@@ -539,6 +539,11 @@ impl CollisionWorld {
             model_tris: statics.tris.clone(),
             static_surfs: statics.surfs.clone(),
             static_trees: super::statics::tri_trees(statics),
+            static_normals: statics
+                .tris
+                .iter()
+                .map(super::clip::model_tri_normal)
+                .collect(),
             statics: statics_placed,
             tris_surf: t.surf,
             tris_contents: t.contents,

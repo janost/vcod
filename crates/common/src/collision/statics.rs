@@ -227,7 +227,9 @@ impl CollisionWorld {
             &self.model_tris,
             surfs,
             trees,
+            &self.static_normals,
             sw.mask,
+            sw.stop > 0.0,
             takes_tie,
         ) && s.to_model != Mat3::IDENTITY
         {

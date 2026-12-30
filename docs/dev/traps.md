@@ -271,7 +271,8 @@ function: read its doc comment. Here is what binds code elsewhere.
 - A bot's line that asks who sees whom, a post's and a cover's among them,
   goes through `CollisionWorld::sight_clear` or `sight_trace`; one that asks
   where a round goes through `line_clear` or `shot_trace`. They part at the
-  props that draw and clip nothing.
+  drawn props that hide a man and stop no round (`Placed::unclipped_models`).
+  An image read to tell which goes through `AssetSource::read_unflagged`.
 - The driver fills a probe's field of `BotView` only on the ticks its gate
   names (`Bot::reads_drops`, `reads_walls`, `reads_watch_walls`,
   `reads_footing`, `wants_lob`). A new reader widens the gate.
