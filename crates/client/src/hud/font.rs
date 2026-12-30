@@ -421,7 +421,18 @@ pub fn coloured(text: &str, default: [f32; 4]) -> impl Iterator<Item = (char, [f
 
 /// Width of `text`'s widest row in window px at `scale`, colour codes excluded.
 pub fn measure(font: &Font, text: &str, scale: f32) -> f32 {
-    let s = font.glyph_scale * font.unit_scale() * scale;
+    widest_row(font, text, font.glyph_scale * font.unit_scale() * scale)
+}
+
+/// `UI_TextWidth` on the 640 grid before its truncation, for CoD2 and CoD4: the row's texels, an
+/// int, times `R_NormalizedTextScale` in one product (cod2-fonts-menus.md 1.3).
+pub fn text_units(font: &Font, text: &str, scale: f32) -> f32 {
+    let pixel_height = (48.0 / font.glyph_scale).round();
+    widest_row(font, text, 1.0) * (48.0 * scale / pixel_height)
+}
+
+/// `s` units to a texel.
+fn widest_row(font: &Font, text: &str, s: f32) -> f32 {
     let (mut widest, mut row) = (0.0f32, 0.0);
     for c in visible(text) {
         row = match c {
@@ -715,8 +726,12 @@ impl<'a> Pen<'a> {
         layout_on(font, s, at, px_scale, v.tint(rgba), style, v.scale, out);
     }
 
+    /// CoD2's is whole.
     pub fn width(&self, s: &str) -> f32 {
-        text_width(self.font, s, self.scale)
+        match self.style {
+            TextStyle::Cod2 { .. } => text_units(self.font, s, self.scale).trunc(),
+            _ => text_width(self.font, s, self.scale),
+        }
     }
 
     pub fn height(&self) -> f32 {
@@ -965,6 +980,16 @@ pub(super) mod tests {
             "should not measure as two '?' glyphs"
         );
         assert_eq!(glyph_index('\u{1F600}'), b'?' as usize);
+    }
+
+    /// Summed scaled advances come out under some whole widths.
+    #[test]
+    fn a_width_is_one_product_of_the_rows_texels() {
+        let f = test_font();
+        for n in 1..=20 {
+            let units = text_units(&f, &"a".repeat(5 * n), 0.4).trunc();
+            assert_eq!(units, 48.0 * n as f32, "{n} times 40 texels of 1.2 units");
+        }
     }
 
     /// `48 * scale / pixelHeight` (RB_DrawTextCmd).

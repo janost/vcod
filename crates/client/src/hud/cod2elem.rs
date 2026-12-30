@@ -286,7 +286,7 @@ pub fn build(
         if !s.is_empty() {
             let px = scale / f.unit_scale();
             let k = sp.virtual_to_real[1];
-            let w = whole(font::measure(f, &s, px));
+            let w = whole(font::text_units(f, &s, scale));
             let both = w + picture.map_or(0.0, |(w, _)| w);
             let box_h = picture.map_or(text_h, |(_, h)| h.max(text_h));
             let [x, y] = position(sp, e, (both, text_h), box_h, now, pass.round);

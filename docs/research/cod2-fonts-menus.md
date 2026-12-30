@@ -173,6 +173,29 @@ grid scale's last bit: the normal font. VERIFIED (retail's film). Of the
 scales in the stock HUD and menus, whole hundredths also change the font of
 1/3 at 576 lines and of 0.255 at 480 lines. INFERRED (the arithmetic).
 
+### 1.3 Widths and heights are whole units
+
+- `UI_TextWidth` (Mac 0x14f08a) returns an int: the row's advances summed in
+  texels (`R_TextWidth`, an int), times the normalized scale, truncated.
+  Windows has it at 0x532250 (`fild`, `fmul`, then the truncating 0x57f114),
+  called by the ammo's draw (0x4c3ae0) and inlined into the weapon name's
+  (0x4c4029..0x4c404c).
+  `UI_TextHeight` (0x14f0d0) does the same with the font's `pixelHeight`.
+  VERIFIED (decompile, asm).
+- So a right-aligned or centred text stands at a whole unit off its edge
+  before the placement scales it, and at 800x600 its x is a multiple of 1.25
+  px. Trap: vcod's HUD kept the fraction, up to a unit, and drew such a text up
+  to 1.25 px too far left ahead of the rounding to whole pixels (1.1). VERIFIED
+  (retail's shots of the weapon name and the reserve ammo at 640x480, 800x600
+  and 1024x768).
+- The product is one multiplication of the int. Adding up scaled advances
+  comes out a last bit under a whole number now and then, and truncates a unit
+  short. `hud::font::text_units` multiplies once, for CoD2's HUD and menus and
+  for both games' hudelems.
+- `Item_Text_AutoWrapped_Paint` centres a line on half its int width by an
+  integer division (Mac 0x166eac), as 1.1 does (0x40014000). VERIFIED
+  (decompiles).
+
 ## 2. Menus
 
 ### Keywords

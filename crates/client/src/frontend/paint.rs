@@ -733,8 +733,7 @@ pub(crate) struct Painter<'a> {
     pub(crate) v: Virtual,
     pub(crate) fonts: Option<&'a UiFonts>,
     /// CoD2: every rect maps straight through `v`, none stretched to the
-    /// window, as its rects were already placed ([`cod2`]); text measures
-    /// unrounded. False on CoD1, whose text traps return ints.
+    /// window, as its rects were already placed ([`cod2`]).
     pub(crate) exact: bool,
 }
 
@@ -857,7 +856,7 @@ impl Painter<'_> {
             if p != start {
                 let x = match item.text_align {
                     ITEM_ALIGN_RIGHT => x0 - line_w,
-                    ITEM_ALIGN_CENTER => x0 - line_w / 2.0,
+                    ITEM_ALIGN_CENTER => x0 - (line_w / 2.0).trunc(),
                     _ => x0,
                 };
                 lines.push((shown[start..line_end].to_string(), x, y));
@@ -879,25 +878,24 @@ impl Painter<'_> {
     }
 
     /// Width on the 640 grid: on CoD1 the DC's `textWidth`, syscall 0x43's
-    /// int ([`font::trap_width`]); CoD2's unrounded.
+    /// int ([`font::trap_width`]); CoD2's `UI_TextWidth`.
     pub(crate) fn width(&self, text: &str, size: impl Into<Size>) -> f32 {
         let size = size.into();
         let scale = size.scale;
         self.font(size).map_or(0.0, |f| match self.exact {
             false => font::trap_width(f, text, scale),
-            true => font::measure(f, text, scale / f.unit_scale()),
+            true => font::text_units(f, text, scale).trunc(),
         })
     }
 
     /// On the 640 grid: CoD1's `textHeight`, syscall 0x44's int
-    /// ([`font::trap_height`]); CoD2's tallest glyph, as far above the baseline
-    /// as [`Self::text`] puts the top.
+    /// ([`font::trap_height`]); CoD2's `UI_TextHeight`.
     pub(crate) fn height(&self, size: impl Into<Size>) -> f32 {
         let size = size.into();
         let scale = size.scale;
         self.font(size).map_or(0.0, |f| match self.exact {
             false => font::trap_height(f, scale),
-            true => f.max_height as f32 * f.glyph_scale * scale,
+            true => (f.line_advance * scale).trunc(),
         })
     }
 
