@@ -624,6 +624,8 @@ struct GunState {
     move_offset: [f32; 3],
     /// The sight-up flag: the sight is going up.
     to_ads: bool,
+    /// `cg.oldTime`, 0 in a fresh cgame.
+    last_ms: i32,
 }
 
 /// How much of the move offset shows: all on the hip, fading out over the sight's first half.
@@ -672,6 +674,13 @@ impl ViewPs {
 }
 
 impl GunState {
+    /// `cg.frametime` (0x4527df): a level's first frame is as long as the server time, so a demo
+    /// opens with a crouched player's gun in its place.
+    fn frametime(&mut self, now: i32) -> i32 {
+        let last = std::mem::replace(&mut self.last_ms, now);
+        now.wrapping_sub(last).max(0)
+    }
+
     /// The offset (forward, left, up) off the eye (0x455340).
     fn place(&mut self, ps: &ViewPs, n: &ViewNumbers, frame_ms: i32) -> Vec3 {
         let slot = stance_slot(ps);
@@ -898,6 +907,7 @@ impl Cod4View {
             .last_ms
             .map_or(0, |l| time_ms.wrapping_sub(l).clamp(0, 1000));
         self.last_ms = Some(time_ms);
+        let frametime = self.gun.frametime(time_ms);
         let name = crate::play::cod4::weapon_name(list, ps.view_weapon());
         let def = name.and_then(|w| weapons.get(w)?.view.clone());
         let mut out = Cod4ViewFrame {
@@ -1022,7 +1032,7 @@ impl Cod4View {
         } else if frac == 0.0 {
             self.gun.to_ads = true;
         }
-        let offset = self.gun.place(ps, n, frame_ms);
+        let offset = self.gun.place(ps, n, frametime);
         // The gun turns off `ps.viewangles` (0x457256), its place off the
         // drawn view's axis (0x4551f0).
         let axes = |a: [f32; 3]| {
@@ -1634,5 +1644,9 @@ mod tests {
             ..run
         };
         assert_eq!(at(ps, 300), Some([0.0, -0.25, -0.5]), "a crouched reload");
+        let mut g = GunState::default();
+        let first = g.frametime(18_550);
+        let opened = g.place(&ps, &n, first).to_array();
+        assert_eq!(opened, [0.0, -0.25, -0.5], "a demo opens");
     }
 }

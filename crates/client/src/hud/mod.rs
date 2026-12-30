@@ -543,13 +543,13 @@ impl Hud {
         p: &Cod1Wire,
         ps: &PlayerState,
         predicted: Option<&Predicted>,
-        server_time: i32,
+        (server_time, held): (i32, bool),
         weapons: &[Option<WeaponDef>],
         gun_kick: [f32; 2],
     ) -> Option<GunPose> {
         self.player.gun_pose = None;
         let (gun_ps, gun_ms) = gun_clock(p, ps, predicted, server_time, self.bob);
-        let msec = self.player.gun.frametime(gun_ms);
+        let msec = self.player.gun.frametime(gun_ms, held);
         if !steps_gun(p, ps) {
             return None;
         }
@@ -2217,7 +2217,7 @@ pub(crate) mod tests {
             ps
         };
         let step = |hud: &mut Hud, ps: &PlayerState, time: i32| {
-            let pose = hud.step_gun(p, ps, None, time, &weapons, [0.0; 2]);
+            let pose = hud.step_gun(p, ps, None, (time, false), &weapons, [0.0; 2]);
             pose.map_or(0.0, |g| g.angles[0])
         };
         let mut hud = bare_hud();
@@ -2226,6 +2226,13 @@ pub(crate) mod tests {
         // 80 degrees by default, at one 100th.
         let full = 0.8 * 101.0f32.sin();
         assert!((opened - full).abs() < 1e-3, "a demo opens: {opened}");
+        let time = (101_000, true);
+        let held = bare_hud().step_gun(p, &ps(0, 0), None, time, &weapons, [0.0; 2]);
+        assert_eq!(
+            held.map(|g| g.angles[0]),
+            Some(0.0),
+            "held on its first frame"
+        );
 
         hud.track_spawn((1, 1));
         for time in (101_050..=103_050).step_by(50) {

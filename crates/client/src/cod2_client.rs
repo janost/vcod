@@ -520,6 +520,7 @@ impl Cod2Client {
             camera::DEFAULT_FOV_DEG,
             s.gun_kick(),
             s.predicting(),
+            s.demo_held(),
             s.land_gun(),
             s.rules().bob,
         );
