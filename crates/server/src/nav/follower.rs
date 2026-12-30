@@ -354,7 +354,7 @@ pub struct Follower {
     /// a point goal there maps from it ([`goal_floor`]). Set by the server
     /// each tick.
     pub post: Option<[f32; 3]>,
-    /// Nodes a parked vehicle stands over, sorted ([`NavGraph::blocked_near`]): a plan runs through
+    /// Nodes a parked vehicle, a manned gun or a still teammate shuts, sorted: a plan runs through
     /// none but its own ends, and a path with one ahead is planned again. Set by the server each
     /// tick.
     pub blocked: Arc<[u32]>,
@@ -874,7 +874,7 @@ impl Follower {
             && self
                 .path
                 .first()
-                .is_some_and(|n| !g.ladder_ends(here).contains(n))
+                .is_some_and(|n| !g.ladder_ends(world, here).contains(n))
         {
             self.search = None;
             self.drop_path();
@@ -907,7 +907,7 @@ impl Follower {
         // Already on the climb the plan starts with: head for its far end, or a goal that flips
         // between two plans turns the climber back each time.
         if body.on_ladder && self.next == 0 {
-            let ends = g.ladder_ends(here);
+            let ends = g.ladder_ends(world, here);
             let climb = self
                 .path
                 .windows(2)
@@ -1311,8 +1311,9 @@ impl Follower {
             self.jump_start = false;
             self.stuck_start = false;
             let mut boxed = None;
+            let rung = (self.on_rungs.then(|| g.nearest_ladder_end(world, here))).flatten();
             let start = match world {
-                _ if self.on_rungs => g.nearest_ladder_end(here),
+                _ if rung.is_some() => rung,
                 // Nor from a node a parked vehicle stands over, nor one the body's capsule does not
                 // sweep straight to: past a wall every plan would press at it.
                 Some(w)

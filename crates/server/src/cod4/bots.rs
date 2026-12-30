@@ -593,7 +593,7 @@ impl BotWorld for Cod4Server {
     }
 
     /// No vehicle parks on the level.
-    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+    fn blocked_nodes(&self, _: usize, _: &[i32]) -> std::sync::Arc<[u32]> {
         Default::default()
     }
 

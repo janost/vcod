@@ -806,4 +806,14 @@ fn the_unset_bones_take_the_frames_locals_under_the_ragdoll() {
         }
     }
     assert!(worst.0 <= 1e-3 && worst.1 <= 1e-3, "{worst:?}");
+    // The base lerp bones start off the port's base pose, not the take's: 30 frames in, eased off it.
+    let (last, pose) = (worlds(frames[frames.len() - 1]), r.pose(id).expect("drawn"));
+    for &b in &set {
+        let (dist, turn) = (pose[b].0.distance(last[b].0), deg(pose[b].1, last[b].1));
+        let name = &l.skel.bones()[b].name;
+        assert!(
+            dist <= 0.02 && turn <= 0.5,
+            "{name} on its limb: {dist} units, {turn} deg off"
+        );
+    }
 }

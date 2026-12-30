@@ -176,9 +176,9 @@ at the Mac binary's file offsets of the names. VERIFIED (program text):
 
 ### vcod's
 
-`renderer::shader_ops` (`SHADER_OPS=1 cargo test -p vcod --lib
-cod2_shader_ops -- --nocapture`), exp fog, the sun lighting, each material's
-own path. VERIFIED (the counter, ours; retail: program text):
+Counted by `renderer::shader_ops`, which commit 2474f2332 still has: exp fog,
+the sun lighting, each material's own path. VERIFIED (the counter, ours;
+retail: program text):
 
 | path | retail fetch / ALU | vcod fetch / ALU / slots |
 |---|---|---|
