@@ -869,6 +869,20 @@ only the cluster bombs' play on a moving tag (`_hardpoints.gsc`'s
   the walker's origin and 50 up, pointing along its yaw, and eject 18
   shells. VERIFIED (the gate
   `play::cod4::tests::capture::spectator_capture_flashes_follow_the_tag`).
+- **What rides a tag.** The bolted play (0x4a1610) asks 0x4a15d0 whether a
+  looping or one-shot element of the effect is a trail or has the run bits
+  0x80. If none is, the effect starts at the tag's place and axes with no bolt,
+  and stays there. VERIFIED (the instructions). A bolted effect's loops end in
+  the first frame in which its entity's valid byte (+0x1c0) is clear, its
+  `eFlags` bit 2 is not what it was at the play, or its model has no such bone
+  (0x4a4ff0, 0x4a4be0). A runner's effect takes the bolt of the effect that
+  started it, whatever its own elements (0x4a1f35). VERIFIED (the
+  instructions). In a demo with two `playFxOnTag` on one player,
+  `misc/light_c4_blink` (0x82) went along with him and was gone once he was dead,
+  and `smoke/thin_black_smoke_M` (0x42) stood where his head had been at the
+  play and still looped when the demo ended, 9 s after his death. VERIFIED
+  (retail's memory). 128 effects of `common_mp` ride no tag.
+  vcod: `cod4_fx::rides_a_tag`. It does not test bit 2.
 - A flash or eject rides its tag while it plays: `cod4_fx` keys it in
   the fx system's `TagBolt` by the entity and a slot (`cod4_fx::slot`,
   the view's on the drawn client), `Cod4Effects::set_tags` hands the
@@ -1683,6 +1697,14 @@ that bends a copy of the frame behind it.
   local client plays, and skips a technique that needs the copy when it
   is off. INFERRED (`RB_Draw3DInternal`,
   `R_SetupMaterial`).
+
+A frag on mp_backlot's wood, filmed in both clients: with the haze sprite's
+place and rotation of retail's film (read at 0x496ffd) vcod bends the same
+pixels the same way. The left sixth of the picture, where nothing else of the
+blast draws, is 2 to 12 of 255 off over the 350 ms it is bent, against 7 to 31
+with another play's random numbers and 21 to 37 between two films of 1.7. Over
+five plays each the counts, sizes, alphas and spread of the blast's sprites are
+equal at every age. VERIFIED (retail's memory, the films).
 
 vcod differs in one way: its split copies the unlit opaque surfaces too,
 which retail draws in the emissive pass after its copy. D3D9's half texel in

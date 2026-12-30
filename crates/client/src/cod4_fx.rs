@@ -491,6 +491,17 @@ fn emitter(
     em
 }
 
+/// 0x4a15d0: an element rides, or a trail drops its sections along the tag's way
+/// (cod4-effects.md 10).
+fn rides_a_tag(fx: &Fx) -> bool {
+    roles(fx).any(|(role, e)| {
+        let d = ElemDef::of(e);
+        role != Role::Emitted
+            && (d.flags & flags::RUN_MASK == flags::RUN_RELATIVE_TO_EFFECT
+                || d.elem_type == Some(ElemType::Trail))
+    })
+}
+
 /// 0x49f9a0: the mean of the elements' sort orders, the runners' left out, at most 254.
 fn mean_sort_order(fx: &Fx) -> u8 {
     let of = |e| {
@@ -633,6 +644,8 @@ pub(crate) struct Cod4Effects {
     names: HashSet<String>,
     /// By effect key; the `i`th schedule plays as [`loop_key`].
     loops: HashMap<String, Vec<LoopSpec>>,
+    /// The effects that ride a tag they play on ([`rides_a_tag`]), by key.
+    riding: HashSet<String>,
     impacts: ImpactTable,
     pub(crate) weapons: Arc<HashMap<String, WeaponAv>>,
     /// Element types no effect played, counted by kind.
@@ -663,6 +676,7 @@ impl Cod4Effects {
     ) -> Cod4Effects {
         let mut effects = HashMap::new();
         let mut loops = HashMap::new();
+        let mut riding = HashSet::new();
         let mut names = HashSet::new();
         let mut gaps: HashMap<&'static str, usize> = HashMap::new();
         for a in zones {
@@ -670,6 +684,9 @@ impl Cod4Effects {
                 let k = key(&fx.name);
                 if !names.insert(k.clone()) {
                     continue;
+                }
+                if rides_a_tag(fx) {
+                    riding.insert(k.clone());
                 }
                 let p = parts(a, fx);
                 for why in p.gaps {
@@ -716,6 +733,7 @@ impl Cod4Effects {
             names,
             effects: Some(effects),
             loops,
+            riding,
             impacts,
             weapons,
             gaps,
@@ -865,6 +883,10 @@ impl Cod4Effects {
         if play.key == SMOKE_GRENADE {
             self.running.smokes.push(fx.plays + 1);
         }
+        let play = &Play {
+            bolt: play.bolt.filter(|_| self.riding.contains(&play.key)),
+            ..play.clone()
+        };
         let mut parent = Parent {
             struck: play.struck,
             ..Parent::default()
@@ -2983,6 +3005,52 @@ pub(crate) mod tests {
             .collect();
         assert_eq!(out.len(), 5);
         assert!(out.iter().all(|&d| d > 3.5), "{out:?}");
+    }
+
+    /// 0x4a15d0: the C4's light rides its tag and ends with it, the smoke stays where the tag was.
+    #[test]
+    fn a_play_on_a_tag_rides_it_only_with_an_element_that_does() {
+        let Some((mut sim, mut e, _)) = common_effects() else {
+            return;
+        };
+        let fs = vcod_common::pk3::Pk3Fs::empty();
+        let bolt = TagBolt { entity: 1, slot: 9 };
+        for (name, x, more) in [
+            ("misc/light_c4_blink", 1000.0, 0),
+            ("smoke/thin_black_smoke_m", 0.0, 2),
+        ] {
+            sim.clear();
+            let pose = |x: f32| TagPose::along(Vec3::X * x, Vec3::X);
+            e.add_tags(&mut sim, &HashMap::from([(bolt, pose(0.0))]));
+            let play = Play {
+                key: key(name),
+                at: SpawnAt::Point { pos: Vec3::ZERO },
+                bolt: Some(bolt),
+                struck: None,
+            };
+            e.start(&mut sim, &fs, &play, 0.0, None);
+            e.add_tags(&mut sim, &HashMap::from([(bolt, pose(1000.0))]));
+            e.run_loops(&mut sim, &fs, 0.0);
+            sim.step(0.0, 0.0, None);
+            let quads = sim.build_quads(Vec3::new(x, -300.0, 0.0), Vec3::X, Vec3::Z, 0.0);
+            assert!(!quads.is_empty(), "{name}");
+            for q in quads {
+                assert!(
+                    (q.verts[0][0] - x).abs() < 100.0,
+                    "{name}: {:?}",
+                    q.verts[0]
+                );
+            }
+            // the body gone, 2 s on
+            e.set_tags(&mut sim, &HashMap::new(), None);
+            let before = e.loop_spawns;
+            e.run_loops(&mut sim, &fs, 2.0);
+            assert_eq!(
+                e.loop_spawns - before,
+                more,
+                "{name}: spawns once the tag is gone"
+            );
+        }
     }
 
     /// `explosions/grenadeexp_blacktop` loops 90 ms itself and then ends the 11.2 s of smoke it
