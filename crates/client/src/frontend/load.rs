@@ -14,14 +14,16 @@ use vcod_common::game_dir::Home;
 use vcod_common::net::cdkey;
 use vcod_common::pk3::Pk3Fs;
 use vcod_common::ui_menu;
-use vcod_common::ui_menu::{MenuFile, UiMenu};
+use vcod_common::ui_menu::{
+    ITEM_TYPE_DVARENUM, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO, MenuFile, UiMenu,
+};
 
 use super::browser::Browser;
 use super::lists::lay_out;
 use super::{
     INGAME_LIST, ItemState, MENU_LIST, UIMENU_NONE, Ui, UiEffect, browser, cod2, create, options,
 };
-use crate::console::shell::Shell;
+use crate::console::shell::{Shell, unread};
 use crate::hud::font::UiFonts;
 
 /// `UI_LoadMenus` (`ui_mp_x86.dll` 0x400085b0) off [`Pk3Fs::trusted`]: a missing list falls back to
@@ -246,17 +248,21 @@ impl Ui {
 
     fn with_list_menus(mut self) -> Ui {
         self.list_menus = self.menus.len();
-        self.sync_cod2(0);
+        self.sync_menus(0);
         self
     }
 
-    /// CoD2: takes the parsed rects of every menu past the first `keep`, whose options without
+    /// Every menu past the first `keep` is new: CoD2 takes its parsed rects, and its options without
     /// effect go grey.
-    fn sync_cod2(&mut self, keep: usize) {
-        if let Some(c) = &mut self.cod2 {
-            c.sync(&self.menus, keep);
-            cod2::grey_unread(&mut self.menus[keep..]);
-        }
+    fn sync_menus(&mut self, keep: usize) {
+        let game = match &mut self.cod2 {
+            Some(c) => {
+                c.sync(&self.menus, keep);
+                Game::Cod2
+            }
+            None => Game::Cod1,
+        };
+        grey_unread(game, &mut self.menus[keep..]);
     }
 
     /// The window is `w` x `h` px. CoD2 places its menus' rects for it
@@ -317,7 +323,7 @@ impl Ui {
         self.menus.extend(other_game_popup(fs.game()));
         // The script menus go with the rest until the cgame loads them again.
         self.list_menus = self.menus.len();
-        self.sync_cod2(0);
+        self.sync_menus(0);
         // `UI_Load` reloads the game types too (0x4000871d).
         self.game_types = ui_menu::game_types(fs);
         self.state = item_states(&self.menus);
@@ -386,8 +392,26 @@ impl Ui {
                 None => missing.push(name.clone()),
             }
         }
-        self.sync_cod2(base);
+        self.sync_menus(base);
         missing
+    }
+}
+
+/// The options vcod reads nothing of, by the dvar or the one its `ui_` copy is applied to: their
+/// value in grey, out of reach of the mouse and the keys, as on CoD4's pages.
+fn grey_unread(game: Game, menus: &mut [UiMenu]) {
+    const GREY: [f32; 4] = [0.5, 0.5, 0.5, 1.0];
+    for item in menus.iter_mut().flat_map(|m| &mut m.items) {
+        let option = matches!(
+            item.kind,
+            ITEM_TYPE_SLIDER | ITEM_TYPE_YESNO | ITEM_TYPE_MULTI | ITEM_TYPE_DVARENUM
+        );
+        let dvar = item.cvar.as_deref().filter(|_| option).unwrap_or_default();
+        let dvar = dvar.strip_prefix("ui_").unwrap_or(dvar);
+        if unread(game, dvar).is_some() {
+            item.decoration = true;
+            item.fore = GREY;
+        }
     }
 }
 

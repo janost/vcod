@@ -6,13 +6,10 @@
 //! ([`menu_command`]).
 
 use vcod_cod2::net::protocol::CS_LAYOUT_118;
-use vcod_common::game::Game;
-use vcod_common::ui_menu::{
-    ITEM_TYPE_DVARENUM, ITEM_TYPE_MULTI, ITEM_TYPE_SLIDER, ITEM_TYPE_YESNO, Rect, UiMenu,
-};
+use vcod_common::ui_menu::{Rect, UiMenu};
 
 use super::{Ui, UiEffect};
-use crate::console::shell::{Shell, unread};
+use crate::console::shell::Shell;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::hudelem::Virtual;
 use crate::play::join::{Join, MenuCommand, Waiting};
@@ -24,24 +21,6 @@ pub fn escape(ui: &mut Ui, main: Option<&str>, shell: &Shell, out: &mut Vec<UiEf
     match main.filter(|n| ui.has_menu(n)) {
         Some(name) => ui.open_script_main(name, shell, out),
         None => ui.open_ingame(shell, out),
-    }
-}
-
-/// The options vcod reads nothing of, by the dvar or the one its `ui_` copy is applied to: their
-/// value in grey, out of reach of the mouse and the keys, as on CoD4's pages.
-pub(super) fn grey_unread(menus: &mut [UiMenu]) {
-    const GREY: [f32; 4] = [0.5, 0.5, 0.5, 1.0];
-    for item in menus.iter_mut().flat_map(|m| &mut m.items) {
-        let option = matches!(
-            item.kind,
-            ITEM_TYPE_SLIDER | ITEM_TYPE_YESNO | ITEM_TYPE_MULTI | ITEM_TYPE_DVARENUM
-        );
-        let dvar = item.cvar.as_deref().filter(|_| option).unwrap_or_default();
-        let dvar = dvar.strip_prefix("ui_").unwrap_or(dvar);
-        if unread(Game::Cod2, dvar).is_some() {
-            item.decoration = true;
-            item.fore = GREY;
-        }
     }
 }
 

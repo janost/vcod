@@ -450,8 +450,8 @@ Front end:
   server console ([cod11-front-end.md](../research/cod11-front-end.md) 18.4).
 - A mod's UI DLL is ignored; only its menu files count
   ([cod11-front-end.md](../research/cod11-front-end.md) 16-17).
-- Options: the sound provider and NVIDIA fog are stored but ignored, and
-  the language picker stays hidden
+- Options: the sound provider has nothing behind it here, so its row is grey
+  and takes no click. NVIDIA fog and the language picker stay hidden
   ([cod11-front-end.md](../research/cod11-front-end.md) 14.5).
 
 Client:
