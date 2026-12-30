@@ -463,6 +463,7 @@ pub struct PhongLit {
 pub struct Cod4Lit {
     /// `n0`: the normal map turns the lightmap's direction and the sun.
     pub normal_map: bool,
+    pub layer: Cod4Layer,
     /// `envMapParms`: the fresnel's min and max, its exponent, and the
     /// sun specular's scale.
     pub env: [f32; 4],
@@ -478,6 +479,18 @@ pub struct Cod4Lit {
     /// `b0` with `s0`: the shader multiplies the diffuse by the alpha and adds the
     /// specular whole, for a (One, InvSrcAlpha) blend (cod4-world.md 8.1).
     pub glass: bool,
+}
+
+/// How a CoD4 lit set lies over what is below it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Cod4Layer {
+    /// `r0`, `t0`.
+    #[default]
+    Whole,
+    /// `b0`: its alpha scales the normal map's x and y too (cod4-world.md 9.6.2).
+    Blended,
+    /// `a0`: the colour by the vertex alpha, added with no alpha (cod4-world.md 8.1).
+    Added,
 }
 
 /// A CoD4 lit set's light source.

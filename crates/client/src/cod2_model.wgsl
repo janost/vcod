@@ -245,11 +245,12 @@ fn cod4_diffuse(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, flags: u32) -> v
     return diffuse * vcol;
 }
 
-fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32) -> vec3<f32> {
+// `alpha` scales the normal map's x and y in a `b0` set, whose switch is 2 (cod4-world.md 9.6.2).
+fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32, alpha: f32) -> vec3<f32> {
     var nt = vec2<f32>(0.0);
-    if (stage_skip(1u).x > 0.5) {
-        let ns = map_normal(uv, cl).wy;
-        nt = vec2<f32>(ns.x * 4.08 - 2.08, ns.y * 4.0645161 - 2.0645161);
+    let mapped = stage_skip(1u).x;
+    if (mapped > 0.5) {
+        nt = cod4_tilt(map_normal(uv, cl).wy) * select(1.0, alpha, mapped > 1.5);
     }
     let t = 0.5 * fr.t2;
     let b = 0.5 * fr.b2;
@@ -260,7 +261,7 @@ fn cod4_normal(uv: vec2<f32>, fr: Cod2Frame, cl: u32) -> vec3<f32> {
 fn cod4_model_points(tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: Cod2Frame, flags: u32, world: vec3<f32>, keep: f32) -> vec4<f32> {
     let diffuse = cod4_diffuse(tex, vcol, uv, flags);
     let flag = deform_kind(3u) == COD4_FLAG;
-    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags & F_CLAMP), flag, keep);
+    return cod4_points(diffuse, world, cod4_normal(uv, fr, flags & F_CLAMP, diffuse.a), flag, keep);
 }
 
 // CoD4's `lp_*` model techniques on an entity (cod4-world.md 3.2, 3.3, 3.5, 9.7). `to_surface` runs
@@ -270,7 +271,7 @@ fn cod4_model(ls: LightSet, tex: vec4<f32>, vcol: vec4<f32>, uv: vec2<f32>, fr: 
     let cl = flags & F_CLAMP;
     let v = normalize(to_surface);
     let diffuse = cod4_diffuse(tex, vcol, uv, flags);
-    let n = cod4_normal(uv, fr, cl);
+    let n = cod4_normal(uv, fr, cl, diffuse.a);
     let ambient = stage_skip(1u).y > 0.5;
     let an = abs(n);
     let q = select(n / max(max(an.x, an.y), max(an.z, 1e-6)), vec3<f32>(0.0), ambient);

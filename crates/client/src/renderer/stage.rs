@@ -416,7 +416,10 @@ pub(crate) fn stage_params(
             p.vec0_s = c.env;
             let ambient = c.light == vcod_common::material::Cod4Light::GridAmbient;
             p.vec0_t = [
-                f32::from(u8::from(c.normal_map)),
+                f32::from(
+                    u8::from(c.normal_map)
+                        << u8::from(c.layer == vcod_common::material::Cod4Layer::Blended),
+                ),
                 f32::from(u8::from(ambient)),
                 f32::from(u8::from(c.sun_shadow)),
                 f32::from(u8::from(c.glass)),
