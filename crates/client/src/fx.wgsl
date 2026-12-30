@@ -236,7 +236,7 @@ fn outdoor_fade(in: VsOut) -> f32 {
 }
 
 // distortion_*zfeather*.hlsl (cod4-effects.md 17); `feather` and `size` carry
-// distortionScale.xy. No D3D9 half texel offset: wgpu samples at texel centres.
+// distortionScale.xy. D3D9's half texel offset is in view_proj (cod4-world.md 15).
 @fragment fn fs_distort(in: VsOut) -> @location(0) vec4<f32> {
     let n = sample_image(tex, in.uv, in.flags);
     let p = in.world_pos;

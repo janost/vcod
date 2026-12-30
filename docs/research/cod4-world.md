@@ -2960,3 +2960,27 @@ Five filmed demos on mp_crash, mp_countdown and mp_pipeline: once a fade is over
 the mean difference to retail's pictures is under 3 of 255 on mp_crash and
 mp_pipeline, up to 38 without the sun, and up to 4 with the sun off the centre. On
 mp_countdown the dust in the air differs from run to run and leaves up to 9.
+
+## 15. The half pixel
+
+1.7's 3D picture lies half a pixel right of and below what its projection gives
+on wgpu or OpenGL, as CoD2's does (cod2-materials.md 9.17).
+
+- The scene's projection (0x5f8330, for `R_SetViewParmsForScene`'s tail at
+  0x5fa9ee) clears the matrix and stores 0.99951 over each half angle's tangent,
+  the depth scale 0.99951, 1 and the near plane. 3D mode (0x6337c0) copies the
+  view's 0x50 words into the command state and adds nothing. VERIFIED (the
+  instructions).
+- 2D mode (0x6336e0, the matrix at 0x6335b0) takes the half pixel off: `-1 - 1/w`
+  and `1 + 1/h` of the viewport. VERIFIED (the instructions). Names, waypoints
+  with an offscreen material and the crosshair are placed on the CPU and drawn
+  there (cod4-hud.md 17), so they are on their pixels.
+- `clipSpaceLookupOffset` (+0xb40, written at 0x632a6f) is half the target plus
+  half a texel, so a 3D surface that reads the scene or `floatZ` reads its own
+  pixel. VERIFIED (the instructions).
+- Measured at 800x600 on the nine held spots: the shift that fits vcod's old
+  picture best to retail's is 0.45 to 0.58 of a pixel right and 0.44 to 0.54
+  down, on the view weapon 0.26 to 0.46 and 0.33 to 0.59. Since vcod has it, 0.07
+  at most, on the weapon 0.14. VERIFIED (shots of both).
+
+vcod: `camera::d3d9_pixels`.
