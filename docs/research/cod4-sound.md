@@ -438,6 +438,10 @@ replay gate resolves each it meets).
   vector at 0xd8b2ed0. VERIFIED (the instructions). That +0x1c and +0x28
   are `pose.origin` and `pose.angles`, the drawn ones, is INFERRED
   (`CG_CopyEntityOrientation`).
+- Our own centity stands at the predicted playerstate each frame
+  (cod4-client-view.md 16.4), so a 3D sound of ours goes with us. vcod:
+  `Cod4Client::entity_positions`. Gate:
+  `cod4_audio::tests::cod4_live_voice_turns_with_its_entity`.
 
 ### 4.2 The output's speakers
 

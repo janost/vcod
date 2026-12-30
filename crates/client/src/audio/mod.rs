@@ -2370,6 +2370,14 @@ impl AudioSystem {
         self.table.source(id)
     }
 
+    /// Every live voice's place after the last [`Self::step`].
+    #[cfg(test)]
+    pub(crate) fn voice_sources(&self) -> Vec<(VoiceId, Source)> {
+        let ids = self.table.ids().into_iter();
+        ids.filter_map(|id| Some((id, self.table.source(id)?)))
+            .collect()
+    }
+
     /// What the mixer would play now: each live voice's row and the gain
     /// `step` would hand kira, at the listener as it stands. A silent
     /// system's voices last until its next `step`.

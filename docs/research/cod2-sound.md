@@ -218,6 +218,54 @@ channel start and update functions). 1.1 instead caps a slave at its
 percentage while any master plays (`cod11-sound-system.md` 4). vcod's
 `VoiceTable::use_slave_lerp` and `advance_slave_lerp`.
 
+### 5.2 Where a voice stands
+
+`SND_SetChannelInfo` (0x4aa66) keeps, for a voice on a 3D channel whose entity
+number is below 0x400, its start point less the entity's origin, turned into the
+entity's axes; any other voice keeps 0. VERIFIED (the instructions,
+0x4aa7c..0x4ab5f). `SND_GetCurrent3DPosition` (0x4ac52) gives the entity's
+origin plus that offset along its axes. VERIFIED (the arithmetic).
+`SND_Update3DChannel` (0x58318) and `SND_UpdateStreamChannel` (0x56be0) call it
+for every playing 3D voice each frame, before they pan it and work out its
+falloff, so a loaded and a streamed row move alike. VERIFIED (the calls at
+0x58398 and 0x56de3).
+
+Both read the entity through `CG_GetEntityOrientation` (0x143676): the centity's
+`lerpOrigin` (+0x1ec) and `AnglesToAxis` of its `lerpAngles` (+0x1f8), with no
+test that the entity is in the snapshot. VERIFIED (the instructions). Who writes
+those two:
+
+- `CG_DrawActiveFrame` (0x1d4a50) runs `CG_CalcEntityLerpPositions` (0x163c40)
+  on each entity of the next snapshot with `eType` below 10, each frame.
+  VERIFIED (the loop round the call at 0x1d512b).
+- A player's `lerpAngles` keep the yaw alone: `CG_InterpolateEntityPosition`
+  (0x1636d2) hands pitch and roll to his client info and stores 0. VERIFIED
+  (the stores).
+- `CG_PredictPlayerState` (0x1ddafa) puts `cg_entities[clientNum]` at the
+  predicted playerstate's origin each frame. VERIFIED (0x1ddb79..0x1ddb9d).
+- `CG_CheckEvents` lerps an entity once more before its events play. VERIFIED
+  (0x1e614a). A temp entity is moved nowhere else.
+
+So, by sound:
+
+- An entity's own events (footsteps, reloads, a shot at its `tag_flash`), our
+  own body's among them, go with the entity.
+- A looping row does too. A replay each frame of one that already plays sets its
+  mixer position (0x4b96a) but not the offset, and the update that follows
+  places it by the offset. VERIFIED (the calls).
+- A script's `playSound` stays where it started: it is a temp entity
+  (cod2-gsc-diff.md, `ScrCmd_PlaySound` 0x19e4f2). Its voice moves only if the
+  number goes to another entity while it plays. INFERRED (nothing resets a
+  channel's entity).
+- A voice whose entity has left the snapshot stays at the last place. INFERRED
+  (no other writer).
+- `CG_PlaySoundAlias(0x3fe, ...)`, the impacts and explosions, stands still.
+  INFERRED (no snapshot holds that number).
+
+vcod: `Cod2Client::entity_positions` and `entity_angles` into
+`AudioSystem::step`, the rule 1.1 and CoD4 use. Gate:
+`play::cod2_soak::cod2_live_effects_and_sounds_ride_their_entities`.
+
 ## 6. `loadspec`
 
 `Com_LoadSoundAliasField`'s case 16 decides at load whether a row exists on
@@ -573,10 +621,14 @@ as 1.1's does: vcod's `App::after_menu` for `Mode::Cod2` as for
   map (`audio::cod2::for_map`), so one load serves every level.
 - `probability` is kept as an integer weight 1000 times the float; the pick's
   ratios hold.
-- Footsteps sit where the entity was at the snapshot and do not follow it. A
-  fire sound starts at the drawn body's `tag_flash` and is carried with the
-  body (`Source::Tag`); the first-person body's plays on the entity, pinned to
-  the view, not at the view weapon's tag.
+- A fire sound starts at the drawn body's `tag_flash` and is carried with the
+  body (`Source::Tag`); the first-person body's plays on the entity, not at the
+  view weapon's tag.
+- Every other event sound sits on its entity's origin (5.2). Retail starts it at
+  the newest state's `pos.trBase` (`CG_PlayEntitySoundAlias`, 0x144c14) and
+  keeps that gap, for a running player his step of one snapshot.
+- A loop on a brush model plays at the entity's origin. Retail adds the inline
+  model's middle (`CG_EntityEffects`, `solid` 0xffffff). VERIFIED (0x163dd0).
 - The reverb is one kira reverb on the main track standing in for every Miles
   room type, its mix set by the wet level in force (7.12; the shellshock's
   room rides priority 2): a `nowetlevel` row is not kept dry, and the room
