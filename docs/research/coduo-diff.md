@@ -1891,11 +1891,17 @@ chunks against its own box and reports the burn (section 21,
     (cod11-player-clip.md 5). So trap 0x2a is the temp capsule model and
     trap 0x29, which 0x300350d0 takes in place of 0x27 on its capsule
     argument, the capsule trace (INFERRED).
-  - That trace replaces `CG_Trace`'s when its byte +0x2e (startsolid) is set
+  - `CG_Trace` passes 0 for that argument (0x30035367), so a chunk meets a
+    snapshot's player through 0x27: at the faces of his box, not at his
+    capsule (cod11-player-clip.md 2.6) (VERIFIED (the instructions)). Its bounce
+    is square to the world's axes: a stream along x that meets him off his
+    middle comes straight back and climbs in front of him, where a capsule's
+    slanted normal sends it round his side (INFERRED, the arithmetic).
+  - The local player's trace replaces `CG_Trace`'s when its byte +0x2e (startsolid) is set
     or its fraction is the smaller, with the entity number at +0x28 set to
     the client (INFERRED (disassembly)). So a chunk bounces off every solid
-    body but its owner's, and off the local player (no snapshot entity) as
-    its capsule; the local player's own chunks pass it (INFERRED).
+    body but its owner's as a box, and off the local player (no snapshot
+    entity) as its capsule; the local player's own chunks pass it (INFERRED).
   - The pass entity is the trace's last argument, `+0x34`, and the capsule
     test compares that argument with `clientNum` (`[esp+0x60]` at
     0x30025cff..0x30025d0e) (VERIFIED (the instructions)). A residue's
@@ -1910,7 +1916,8 @@ chunks against its own box and reports the burn (section 21,
     chunk that first strikes a body leaves none and has spent its chance
     (INFERRED).
   - vcod: `fx::flame::ChunkWorld`, with `play::predict::solid_bodies` for
-    the list and `movetrace::body_trace` for the capsule.
+    the list, `MoveWorld::cg_trace` for their boxes and
+    `movetrace::body_trace` for the local player's capsule.
 - **Residue flames in motion.** In 0x30027d10's trail step for a type 3
   parent:
   - a wall's residue (|normal z| under 0.2, 0x3007c3c0) redraws its `+0xa8`
@@ -1982,7 +1989,7 @@ Start the probes once the server answers (its boot takes some 15 s); discard
 the shooter's `--probe-weapsel` fixture. The victim poses each firing body's
 `tag_flash` through the client's scene build on a windowless renderer, which
 needs a Vulkan adapter with BC textures; without one its `FLAME:` line says
-so and the nozzle sits 16 units ahead of the eye. The same pair on vcod-server
+so and `tag_flash` sits 16 units ahead of the eye. The same pair on vcod-server
 (`--gametype-script` the probe) burns the victim the same way, 8 with
 `MOD_FLAME` a frame while the bit rides, and no bullet hit (section 21).
 
@@ -2223,14 +2230,22 @@ ticks (500 ms), so vcod's units a second are twice them.
     the arithmetic). vcod lerps the forwards for the direction and the
     angles plainly for the friction (`FlameSystem::step`;
     `an_aim_across_yaw_180_sweeps_the_chain_angles_the_long_way`).
+- **Its place.** A chunk leaves 4 units (0x3007be40, VERIFIED bytes) along
+  the aim's forward and 4 along its up from `tag_flash` (0x30024239..
+  0x300242f4), the axes `AngleVectors` (0x3004a200) makes of the angles in
+  "The range" above (0x3002421b..0x3002422d) (VERIFIED (the instructions)).
+  The gun's own axis is not read: `CG_Player` and the view weapon pass the
+  tag's origin alone (0x3003468e, 0x30046372) (INFERRED, the operands). So a
+  stream starts beside the barrel and runs where its owner looks, though the
+  gun points lower (INFERRED).
 - **vcod.** `fx::flame` moves each chunk by these rules (`move_chunk`,
   `place`, `brake`, `chain_brake`, `lift`, `FlameSystem::size_rand`), its
-  stream the owner's from its first firing frame to its release, the aim
-  the nozzle's. The velocity share is `owner_velocity`, the own body's off
-  the snapshot's `ps.velocity`, and each chunk lerps nozzle, forward, chain
-  angles and share as above (`FlameSystem::step`). The move's look-ahead
-  is 19.3.4 and the draw 19.3.5. Left out: the head's own flight ("Its
-  flight"). The births on whole ticks an earlier reading listed here do
+  stream the owner's from its first firing frame to its release, its aim and
+  place `fx::flame::nozzles`'. The velocity share is `owner_velocity`, the own
+  body's off the snapshot's `ps.velocity`, and each chunk lerps nozzle,
+  forward, chain angles and share as above (`FlameSystem::step`). The move's
+  look-ahead is 19.3.4 and the draw 19.3.5. Left out: the head's own flight
+  ("Its flight"). The births on whole ticks an earlier reading listed here do
   not exist ("No whole ticks").
 
 #### 19.3.3 The trail and its smoke
@@ -3160,7 +3175,7 @@ wire's, as `event_dump` prints them.
   - the trace is vcod's world (no static models, as `CM_BoxTrace`), the
     snapshot's brush models and collmaps placed where the newest snapshot
     has them (`SnapshotMovers::place`, before the events' traces) and its
-    player capsules; the second trace under 0x10000 stops on a vehicle's
+    players' boxes; the second trace under 0x10000 stops on a vehicle's
     collmap and replaces the first when nearer;
   - heavy rounds' tracers take the `*lmg` cvars' defaults; a server's
     `EV_BULLET_TRACER` draws unrolled; every UO tracer takes the length gate

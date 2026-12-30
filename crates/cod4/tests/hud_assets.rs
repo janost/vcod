@@ -23,7 +23,8 @@ fn hud_assets_come_out_of_the_ui_zones() {
     ] {
         let (f, page) = a.font(name).unwrap_or_else(|| panic!("no {name}"));
         assert!(f.glyphs.len() > 90, "{name}: {} glyphs", f.glyphs.len());
-        assert_eq!(page.as_deref(), Some("gamefonts_pc"), "{name}");
+        let page = page.as_ref().map(|p| p.image.as_str());
+        assert_eq!(page, Some("gamefonts_pc"), "{name}");
     }
     assert_eq!(a.font("fonts/normalFont").unwrap().0.pixel_height, 16);
     assert_eq!(a.localize["MP_CONNECTED"], "&&1 Connected");

@@ -162,7 +162,7 @@ impl Renderer {
                 &self.hud_pass.texture_layout,
                 &self.tex_samplers,
                 &tex.view,
-                tex.clamp,
+                tex.how,
             );
         }
     }

@@ -1422,7 +1422,7 @@ impl LiveCx<'_> {
             );
             let round_trace = |s: Vec3, e: Vec3, skip: u32| {
                 let w = MoveWorld::new(world, &bodies, skip);
-                let t = w.box_trace(
+                let t = w.cg_trace(
                     s,
                     e,
                     Vec3::ZERO,
@@ -1798,7 +1798,11 @@ impl LiveCx<'_> {
         // UO's flamethrower streams off each firing
         // body's `tag_flash` (fx::flame).
         let nozzles = newest
-            .map(|s| fx::flame::nozzles(p, s, ps_client, weapons, &built.muzzles))
+            .map(|s| {
+                let (muzzles, angles) = (&built.muzzles, &built.entity_angles);
+                let view = [cam_forward, cam_up];
+                fx::flame::nozzles(p, s, ps_client, weapons, muzzles, angles, view)
+            })
             .unwrap_or_default();
         if !nozzles.is_empty() || !self.flame.is_empty() {
             let sounds = self.flame.step(
@@ -1837,7 +1841,7 @@ impl LiveCx<'_> {
         if p.is_uo() {
             let flame_trace = |s: Vec3, e: Vec3| {
                 let w = MoveWorld::new(world, &bodies, u32::MAX);
-                let t = w.box_trace(
+                let t = w.cg_trace(
                     s,
                     e,
                     Vec3::ZERO,

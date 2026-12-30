@@ -1592,7 +1592,7 @@ fn trace_down(world: MoveWorld, gunner: u32, mut at: Vec3, gun_z: f32) -> Vec3 {
         pass: gunner,
         ..world
     };
-    let tr = world.box_trace(start, at, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID);
+    let tr = world.cg_trace(start, at, Vec3::ZERO, Vec3::ZERO, MASK_PLAYERSOLID);
     if tr.fraction < 1.0 {
         at.z = tr.endpos.z;
     }

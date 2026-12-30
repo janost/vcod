@@ -3,8 +3,9 @@
 use std::sync::Arc;
 use vcod_common::game_dir::Home;
 
-use vcod_cod4::hud::HudAssets;
+use vcod_cod4::hud::{ColourMap, HudAssets};
 
+use super::texture_name;
 use crate::hud::cod2elem::ScreenPlacement;
 use crate::hud::font::{Font, Glyph, Slot, UiFonts, iw_font};
 
@@ -18,7 +19,7 @@ impl Fonts {
     pub(super) fn load(a: &HudAssets) -> Option<Fonts> {
         let f = |name: &str| {
             let (f, page) = a.font(name)?;
-            Some(to_font(f, page.as_deref()?))
+            Some(to_font(f, page.as_ref()?))
         };
         Some(Fonts {
             ui: UiFonts {
@@ -54,7 +55,7 @@ impl Fonts {
     }
 }
 
-fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
+fn to_font(f: &vcod_cod4::assets::ui::Font, page: &ColourMap) -> Font {
     let none = Glyph {
         height: 0,
         width: 0,
@@ -95,7 +96,7 @@ fn to_font(f: &vcod_cod4::assets::ui::Font, page: &str) -> Font {
             *g = q;
         }
     }
-    let page = format!("images/{page}.iwi").into();
+    let page = texture_name(page).into();
     iw_font(glyphs, f.pixel_height, page, f.pixel_height.max(1) as u32)
 }
 
@@ -107,7 +108,7 @@ pub(crate) fn console_font(home: &Home) -> Option<Font> {
         .inspect_err(|e| log::warn!("cod4 console: {e:#}"))
         .ok()?;
     let (f, page) = a.font("fonts/consoleFont")?;
-    Some(to_font(f, page.as_deref()?))
+    Some(to_font(f, page.as_ref()?))
 }
 
 #[cfg(test)]
@@ -126,7 +127,7 @@ mod tests {
         let glyphs = |c: &mut crate::console::Console| {
             c.build(640.0, 480.0, 1.0, 512)
                 .iter()
-                .filter(|q| *q.texture == *"images/gamefonts_pc.iwi")
+                .filter(|q| *q.texture == *"$mip:images/gamefonts_pc.iwi")
                 .count()
         };
         c.toggle();
