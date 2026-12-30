@@ -2016,10 +2016,10 @@ mod tests {
         }
     }
 
-    /// One stands turned, a corner 10 off the middle of its rungs; the other has a rail 21 over the
-    /// head.
+    /// One stands turned, a corner 10 off the middle of its rungs; one has a rail 21 over the head;
+    /// on the last the bot hangs on the back, facing the rungs' far side.
     #[test]
-    fn a_bot_gets_up_a_turned_ladder_and_one_with_a_rail() {
+    fn a_bot_gets_up_an_odd_ladder() {
         let rail = [
             [3488.0, 5720.0, 6.2],
             [3460.0, 5696.0, 3.6],
@@ -2027,13 +2027,20 @@ mod tests {
             [3481.0, 5758.0, 7.7],
             [3456.0, 5760.0, 4.2],
         ];
-        for (map, starts, to) in [
+        for (map, starts, to, back) in [
             (
                 "mp_railyard",
                 &[[-1184.0, -94.5, 0.0]][..],
                 [-1150.7, -131.6, 166.1],
+                None,
             ),
-            ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1]),
+            ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1], None),
+            (
+                "mp_farmhouse",
+                &[[-2350.0, 437.1, -20.0], [-2350.0, 437.1, 0.0]],
+                [-2352.0, 433.0, 124.1],
+                Some(270.0),
+            ),
         ] {
             let Some(mut rig) = Cod2Rig::start(map, "dm", 1, false) else {
                 return;
@@ -2042,9 +2049,15 @@ mod tests {
             rig.play_in(slot);
             for &from in starts {
                 rig.place(slot, from.into());
+                if let Some(yaw) = back {
+                    let level = rig.sv.level_mut().unwrap();
+                    let ps = &mut level.players[slot].as_mut().unwrap().ps;
+                    ps.view_angles[1] = yaw;
+                    ps.pm_flags |= pmf::LADDER;
+                }
                 let bots = rig.sv.bots_mut().unwrap();
                 (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
-                let up = (0..400).any(|_| {
+                let up = (0..if back.is_some() { 120 } else { 400 }).any(|_| {
                     rig.step();
                     let ps = rig.ps(slot);
                     ps.on_ground() && ps.origin.distance(to.into()) < 40.0
