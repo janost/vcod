@@ -171,5 +171,9 @@ fn modwarfare_menus_reach_the_hud() {
         assert!(modded.script_menus.contains_key(m), "{m} missing");
         assert!(!stock.script_menus.contains_key(m), "{m} is stock");
     }
+    for (name, m) in &modded.script_menus {
+        let servers = m.layout.as_ref().unwrap().servers;
+        assert_eq!(servers, mod_menus.contains(name), "{name}");
+    }
     assert!(modded.script_menus.len() > stock.script_menus.len());
 }

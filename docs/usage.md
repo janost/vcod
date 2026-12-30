@@ -659,7 +659,8 @@ you pick later) and says so in the console. Video settings, `rate` and
 `config_mp.cfg` is read. The retail file is never written.
 
 A change is written within a second, and before vcod leaves a game, loads
-another profile or quits. The file is replaced whole, so a full disk or a
+another profile or quits. What a CoD4 server's own menu changes is never
+written, and goes when you leave the server. The file is replaced whole, so a full disk or a
 crash leaves the old one. A config that is there but cannot be read is
 never written over: a message says so, and that run's changes are lost.
 The same goes for a file marked read-only.

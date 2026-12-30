@@ -768,6 +768,22 @@ impl Session {
         }
     }
 
+    /// The options a CoD4 server's menus set, onto `shell` ([`Shell::lend`]).
+    pub(crate) fn lend_menu_options(&mut self, shell: &mut Shell) -> Vec<Effect> {
+        match self {
+            Session::Cod4(c) => c.session.menus.lend_options(shell),
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => Vec::new(),
+        }
+    }
+
+    /// Whether the player picked a `quit` in a CoD4 server's menu.
+    pub(crate) fn take_refused_quit(&mut self) -> bool {
+        match self {
+            Session::Cod4(c) => c.session.menus.take_refused_quit(),
+            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => false,
+        }
+    }
+
     /// Whether a CoD4 session's drawn script menu holds the mouse.
     pub(crate) fn cod4_menu_has_mouse(&self) -> bool {
         match self {

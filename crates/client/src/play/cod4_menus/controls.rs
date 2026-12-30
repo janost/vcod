@@ -196,13 +196,17 @@ impl ScriptMenus {
             .map(|&(_, c)| c)
     }
 
-    /// A vcod cvar goes through the console (archived, so the config keeps it), any other into the
-    /// UI's table.
+    /// A vcod cvar goes through the console (archived, so the config keeps it), a server's menu's
+    /// for the connection only ([`Self::lend_options`]), any other dvar into the UI's table.
     pub(super) fn set_dvar(&mut self, name: &str, value: &str) {
         match self.host_cvar(name) {
             Some(c) => {
                 let value = quotable(value);
-                self.console.push(format!("set {c} \"{value}\""));
+                if self.by_server() {
+                    self.lent.push((c, value.clone()));
+                } else {
+                    self.console.push(format!("set {c} \"{value}\""));
+                }
                 self.host.cvars.insert(c.to_string(), value);
             }
             None => {
@@ -433,13 +437,11 @@ impl ScriptMenus {
                     self.set_list_state(i, (start, row));
                     self.feeder_select(it.feeder, row);
                     if again && let Some(script) = &lb.double_click {
-                        let name = self
-                            .open
-                            .as_ref()
-                            .map(|o| o.name.clone())
-                            .unwrap_or_default();
+                        let from = self.open.as_ref().map(|o| o.script(true));
                         let cmds = vcod_cod4::scriptmenu::Cmd::parse(script);
-                        self.run(&name, &cmds, gs, out, 0);
+                        if let Some(from) = from {
+                            self.run(from, &cmds, gs, out, 0);
+                        }
                     }
                 }
             }
@@ -656,8 +658,9 @@ impl ScriptMenus {
         match EditKey::of(code, text) {
             Some(EditKey::Accept) => {
                 self.editing = None;
-                let name = (self.open.as_ref()).map_or(String::new(), |o| o.name.clone());
-                self.run(&name, &it.on_accept, gs, out, 0);
+                if let Some(from) = self.open.as_ref().map(|o| o.script(true)) {
+                    self.run(from, &it.on_accept, gs, out, 0);
+                }
             }
             Some(EditKey::Cancel) => self.editing = None,
             Some(EditKey::Next) => self.edit_step(true, gs, out),

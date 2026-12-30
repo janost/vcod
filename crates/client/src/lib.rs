@@ -1407,10 +1407,10 @@ const RTX_ON: [(&str, &str); 10] = [
 fn gamma_cvar(shell: &mut console::shell::Shell) -> f32 {
     let g = shell.cvar_f32("r_gamma");
     if g < gamma::GAMMA_MIN {
-        shell.execute("set r_gamma 0.5");
+        shell.set_rom("r_gamma", "0.5");
         gamma::GAMMA_MIN
     } else if g > gamma::GAMMA_MAX {
-        shell.execute("set r_gamma 3.0");
+        shell.set_rom("r_gamma", "3.0");
         gamma::GAMMA_MAX
     } else {
         g
@@ -4155,7 +4155,10 @@ impl App {
         }
         self.leave_cod2();
         self.config.flush(&self.shell);
-        self.shell.connection_ended();
+        if self.shell.connection_ended() {
+            let restart = frontend::UiEffect::Command("vid_restart".into());
+            self.ui_pending.push(restart);
+        }
         let mut reason = reason.map(|r| self.localized.message(&r));
         // A server Start New Server launched that died says why in its log.
         if let (Some(r), Some(server)) = (&mut reason, &mut self.server_process)
@@ -4973,6 +4976,15 @@ impl App {
             .chain(self.session.take_prints())
         {
             console::log::print(&text);
+        }
+        // Before the console lines, whose `disconnect` ends what is lent.
+        let lent = self.session.lend_menu_options(&mut self.shell);
+        self.apply(event_loop, lent);
+        if self.session.take_refused_quit() {
+            self.tell_player(
+                "This server's menu cannot close the game. Press Esc and pick Leave Game, then \
+                 Quit in the main menu.",
+            );
         }
         for line in self.session.take_menu_console() {
             self.ui_pending.push(frontend::UiEffect::Command(line));

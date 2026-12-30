@@ -107,6 +107,26 @@ pub enum MenuKey {
     Char(u8),
 }
 
+/// Whose script runs: the menu it is of, and what ran it.
+#[derive(Clone, Debug, PartialEq)]
+struct Script {
+    menu: String,
+    /// [`Layout::servers`].
+    servers: bool,
+    /// The player's key or click ran it, not the menu itself.
+    picked: bool,
+}
+
+impl OpenMenu {
+    fn script(&self, picked: bool) -> Script {
+        Script {
+            menu: self.name.clone(),
+            servers: self.layout.as_ref().is_some_and(|l| l.servers),
+            picked,
+        }
+    }
+}
+
 impl MenuKey {
     pub fn of(code: KeyCode) -> Option<MenuKey> {
         Some(match code {
@@ -218,6 +238,12 @@ pub struct ScriptMenus {
     pub objective: String,
     /// Console lines the menus' `exec`s ran that are the client's console's to run (`disconnect`).
     console: Vec<String>,
+    /// The options (vcod cvar, value) a server's menu set, for [`Self::lend_options`].
+    lent: Vec<(&'static str, String)>,
+    /// A pick in a server's menu asked for `quit`.
+    refused_quit: bool,
+    /// The innermost script that runs.
+    script: Option<Script>,
     /// Nested [`Self::run`] calls, and what they may still do.
     nested: u32,
     budget: Budget,
@@ -316,8 +342,9 @@ impl ScriptMenus {
         let open: Vec<OpenMenu> = self.below.drain(..).chain(self.open.take()).collect();
         self.close();
         for m in open {
+            let from = m.script(false);
             if let Some(l) = m.layout {
-                self.run(&m.name, &l.on_close, gs, &mut out, 1);
+                self.run(from, &l.on_close, gs, &mut out, 1);
             }
         }
         self.below.clear();
@@ -466,6 +493,29 @@ impl ScriptMenus {
             .collect()
     }
 
+    /// What a server's menu set since the last call, onto the console until the connection ends.
+    pub fn lend_options(&mut self, shell: &mut Shell) -> Vec<Effect> {
+        std::mem::take(&mut self.lent)
+            .iter()
+            .flat_map(|(name, value)| shell.lend(name, value))
+            .collect()
+    }
+
+    /// Whether the player picked a `quit` in a server's menu since the last call.
+    pub fn take_refused_quit(&mut self) -> bool {
+        std::mem::take(&mut self.refused_quit)
+    }
+
+    /// Whether what happens now is a server's menu's doing: of the script that runs, else of the
+    /// open menu's control. In the front end no server is there.
+    fn by_server(&self) -> bool {
+        let servers = match (&self.script, &self.open) {
+            (Some(s), _) => s.servers,
+            (None, open) => open.as_ref().is_some_and(|o| o.script(true).servers),
+        };
+        servers && !self.is_front
+    }
+
     /// The profile's stats as the server's `N` commands left them.
     pub fn stats(&self) -> Option<&Stats> {
         self.stats.as_ref()
@@ -557,7 +607,7 @@ impl ScriptMenus {
         let slot = menu_slot(gs, name).or(slot).unwrap_or(0);
         let layout = def.layout.clone();
         self.push_open(&def.name, gs, out, depth);
-        self.open = Some(OpenMenu {
+        let open = self.open.insert(OpenMenu {
             name: def.name.clone(),
             slot,
             responses: def.responses.clone(),
@@ -567,9 +617,10 @@ impl ScriptMenus {
             lists: HashMap::new(),
             edits: HashMap::new(),
         });
+        let from = open.script(false);
         self.opened_controls();
         match layout {
-            Some(l) => self.run(&def.name, &l.on_open, gs, out, depth),
+            Some(l) => self.run(from, &l.on_open, gs, out, depth),
             None => {
                 if let Some(menu) = &def.redirect {
                     self.open = None;
@@ -619,7 +670,7 @@ impl ScriptMenus {
             return;
         }
         if let Some(l) = &closed.layout {
-            self.run(&closed.name, &l.on_close, gs, out, depth);
+            self.run(closed.script(false), &l.on_close, gs, out, depth);
         }
     }
 
@@ -658,9 +709,9 @@ impl ScriptMenus {
             return Vec::new();
         };
         if let Some(l) = &open.layout {
-            let (name, cmds) = (open.name.clone(), l.on_esc.clone());
+            let (from, cmds) = (open.script(true), l.on_esc.clone());
             let mut out = Vec::new();
-            self.run(&name, &cmds, gs, &mut out, 0);
+            self.run(from, &cmds, gs, &mut out, 0);
             return out;
         }
         self.answer("back", gs).into_iter().collect()
@@ -678,7 +729,7 @@ impl ScriptMenus {
             }
             return esc;
         }
-        let name = open.name.clone();
+        let from = open.script(true);
         // Any key event ends a capture (0x550755).
         self.release();
         let Some(layout) = self.open.as_ref().and_then(|o| o.layout.as_ref()) else {
@@ -688,7 +739,7 @@ impl ScriptMenus {
             && let Some((_, cmds)) = layout.on_key.iter().find(|(k, _)| *k == i32::from(c))
         {
             let cmds = cmds.clone();
-            self.run(&name, &cmds, gs, out, 0);
+            self.run(from, &cmds, gs, out, 0);
             return true;
         }
         let focus = self.open.as_ref().and_then(|o| o.focus);
@@ -772,14 +823,14 @@ impl ScriptMenus {
             return;
         };
         open.focus = Some(i);
-        let name = open.name.clone();
+        let from = open.script(false);
         let cmds = open
             .layout
             .as_ref()
             .and_then(|l| l.items.get(i))
             .map(|it| it.on_focus.clone())
             .unwrap_or_default();
-        self.run(&name, &cmds, gs, out, depth);
+        self.run(from, &cmds, gs, out, depth);
     }
 
     /// `Menu_ClearFocus`: the focused item's `leaveFocus`.
@@ -793,14 +844,14 @@ impl ScriptMenus {
         let Some(old) = open.focus.take() else {
             return;
         };
-        let name = open.name.clone();
+        let from = open.script(false);
         let cmds = open
             .layout
             .as_ref()
             .and_then(|l| l.items.get(old))
             .map(|it| it.leave_focus.clone())
             .unwrap_or_default();
-        self.run(&name, &cmds, gs, out, depth);
+        self.run(from, &cmds, gs, out, depth);
     }
 
     /// Taken before the key reaches the item: retail's `Menu_HandleKey` holds the item pointer
@@ -810,7 +861,7 @@ impl ScriptMenus {
         let open = self.open.as_ref()?;
         let it = open.layout.as_ref()?.items.get(i)?;
         Some(Action {
-            menu: open.name.clone(),
+            from: open.script(true),
             cmds: it.action.clone(),
         })
     }
@@ -818,7 +869,7 @@ impl ScriptMenus {
     /// `Item_Action`: a held item's `action`.
     fn action(&mut self, a: Option<Action>, gs: &Gamestate, out: &mut Vec<String>) {
         if let Some(a) = a {
-            self.run(&a.menu, &a.cmds, gs, out, 0);
+            self.run(a.from, &a.cmds, gs, out, 0);
         }
     }
 
@@ -880,11 +931,11 @@ impl ScriptMenus {
         let Some(layout) = open.layout.clone() else {
             return;
         };
-        let name = open.name.clone();
+        let from = open.script(false);
         let sp = ScreenPlacement::cod4(size.0, size.1);
         let c = self.cursor(size);
         let mut focus_set = false;
-        let same = |m: &ScriptMenus| m.open.as_ref().is_some_and(|o| o.name == name);
+        let same = |m: &ScriptMenus| m.open.as_ref().is_some_and(|o| o.name == from.menu);
         for (i, it) in layout.items.iter().enumerate().rev() {
             // A script that closed or replaced the menu ends the walk.
             if !same(self) {
@@ -901,7 +952,7 @@ impl ScriptMenus {
             if inside {
                 if !over {
                     self.set_over(i, true);
-                    self.run(&name, &it.mouse_enter, gs, out, 0);
+                    self.run(from.clone(), &it.mouse_enter, gs, out, 0);
                 }
                 if !focus_set && self.can_focus(it) {
                     self.set_focus(i, gs, out, 0);
@@ -909,7 +960,7 @@ impl ScriptMenus {
                 }
             } else if over {
                 self.set_over(i, false);
-                self.run(&name, &it.mouse_exit, gs, out, 0);
+                self.run(from.clone(), &it.mouse_exit, gs, out, 0);
             }
         }
         if !focus_set
@@ -989,12 +1040,21 @@ impl ScriptMenus {
         self.nested == 0 || spend(&mut self.budget.steps, what)
     }
 
-    /// Runs a script of menu `menu`, an item's or its own.
-    fn run(&mut self, menu: &str, cmds: &[Cmd], gs: &Gamestate, out: &mut Vec<String>, depth: u32) {
+    /// Runs the script `from`, an item's or a menu's own.
+    fn run(
+        &mut self,
+        from: Script,
+        cmds: &[Cmd],
+        gs: &Gamestate,
+        out: &mut Vec<String>,
+        depth: u32,
+    ) {
         if self.nested == 0 {
             self.budget = Budget::default();
         }
         self.nested += 1;
+        let menu = &*from.menu;
+        let outer = self.script.replace(from.clone());
         for c in cmds {
             match c {
                 Cmd::Response(r) => {
@@ -1087,6 +1147,7 @@ impl ScriptMenus {
                 Cmd::Other(_) => {}
             }
         }
+        self.script = outer;
         self.nested -= 1;
     }
 
@@ -1122,6 +1183,10 @@ impl ScriptMenus {
                     self.ui
                         .dvars
                         .insert(name.to_ascii_lowercase(), v.to_string());
+                }
+                [cmd] if cmd.eq_ignore_ascii_case("quit") && self.by_server() => {
+                    log::debug!("cod4 menu: a server's quit, not run");
+                    self.refused_quit |= self.script.as_ref().is_some_and(|s| s.picked);
                 }
                 // `popup_leavegame`'s yes: the client's own console runs
                 // it, and the game's menus go with the game.
@@ -1313,7 +1378,7 @@ pub(crate) fn contains(r: [f32; 4], p: [f32; 2]) -> bool {
 
 /// An item's `action` held across its key (`ScriptMenus::action_of`).
 struct Action {
-    menu: String,
+    from: Script,
     cmds: Vec<Cmd>,
 }
 
@@ -1727,6 +1792,180 @@ mod tests {
             "{effects:?}"
         );
         assert_eq!(shell.cvar("sensitivity"), Some("5quit"));
+    }
+
+    /// Through the client, up to what the config writer would write.
+    #[test]
+    fn a_servers_menu_changes_options_until_the_player_leaves_and_never_quits() {
+        let text = std::fs::read_to_string(vcod_common::manifest_path!(
+            "/../cod4/tests/fixtures/net/play-1.7-csb0-shooter.txt"
+        ))
+        .unwrap();
+        let control = |name: &str, dvar: &str, action: &str| LayoutItem {
+            name: name.into(),
+            kind: match dvar {
+                "" => 1,
+                _ => vcod_cod4::scriptmenu::ITEM_TYPE_YESNO,
+            },
+            dvar: (!dvar.is_empty()).then(|| dvar.into()),
+            action: Cmd::parse(action),
+            dynamic_flags: WINDOW_VISIBLE,
+            ..LayoutItem::default()
+        };
+        let menu = |name: &str, servers: bool, on_open: &str, items: Vec<LayoutItem>| {
+            let layout = Layout {
+                on_open: Cmd::parse(on_open),
+                items,
+                servers,
+                ..Layout::default()
+            };
+            let m = ScriptMenu {
+                name: name.into(),
+                layout: Some(Arc::new(layout)),
+                ..ScriptMenu::default()
+            };
+            (name.to_string(), m)
+        };
+        let sets = r#"
+            exec "set sensitivity 99; seta m_filter 1"; exec "sets fx_marks 0; setu cg_blood 0";
+            exec "set ui_evil Evil"; exec "setfromdvar name ui_evil";
+            exec "setfromlocstring customclass1 Evil"; setdvar r_gamma 99;
+            exec "set ui_r_aasamples 4; set ui_r_picmip_manual 0";
+            exec "exec options_graphics_set.cfg"; exec "set snd_volume 1; quit";
+        "#;
+        let defs: HashMap<_, _> = [
+            menu("mod", true, sets, vec![control("fly", "cl_freelook", "")]),
+            menu("bye", true, "", vec![control("b", "", r#"exec "quit""#)]),
+            menu("drop", true, r#"exec "disconnect""#, Vec::new()),
+            menu("own", false, "", vec![control("s", "sm_enable", "")]),
+            menu("own_quit", false, r#"exec "quit""#, Vec::new()),
+        ]
+        .into();
+        let own = [
+            ("sensitivity", "3"),
+            ("m_filter", "0"),
+            ("cg_marks", "1"),
+            ("cg_blood", "1"),
+            ("name", "Me"),
+            ("customclass1", "Mine"),
+            ("r_gamma", "1.2"),
+            ("r_aaSamples", "1"),
+            ("r_picmip_manual", "1"),
+            ("r_picmip", "2"),
+            ("cl_freelook", "1"),
+        ];
+        let saved = |app: &crate::App, name: &str| {
+            let text = app.shell.config_text();
+            let line = text.lines().find_map(|l| {
+                let l = l
+                    .strip_prefix("seta ")?
+                    .strip_prefix(name)?
+                    .strip_prefix(' ')?;
+                Some(l.trim_matches('"').to_string())
+            });
+            line.unwrap_or_default()
+        };
+        let menus = |app: &mut crate::App, f: &dyn Fn(&mut ScriptMenus)| {
+            f(&mut app.session.cod4_mut().unwrap().session.menus);
+            app.session.lend_menu_options(&mut app.shell);
+            let lines = app.session.take_menu_console();
+            for l in &lines {
+                crate::frontend::UiEffect::Command(l.clone()).execute(&mut app.shell);
+            }
+            lines
+        };
+        let gs = gamestate();
+        let open = |app: &mut crate::App, name: &str| {
+            menus(app, &|m| {
+                m.host = Host::from_shell(&Shell::cod4(), Vec::new());
+                m.open_by_name(name, &gs);
+            })
+        };
+        let enter = |app: &mut crate::App| {
+            menus(app, &|m| {
+                m.key(MenuKey::Next, &gs, &mut Vec::new());
+                m.key(MenuKey::Enter, &gs, &mut Vec::new());
+            })
+        };
+
+        let mut app = crate::tests::bare_app(vcod_common::game::Game::Cod4);
+        app.shell.register_aa_samples();
+        for (name, value) in own {
+            app.shell.execute(&format!("set {name} {value}"));
+        }
+        app.shell.apply_latched();
+        app.shell.execute("set mss_volume 0.5");
+        app.shell.set_for_run("mss_volume", "0.2");
+        let s = crate::play::cod4::Cod4Session::open_capture(&text).unwrap();
+        let mut c = crate::cod4_client::Cod4Client::new(s, Default::default());
+        c.session.menus.set_defs(defs, HashMap::new());
+        let cfg = "setfromdvar r_aasamples ui_r_aasamples\n\
+                   setfromdvar r_picmip_manual ui_r_picmip_manual";
+        (c.session.menus.cfgs).insert("options_graphics_set.cfg".into(), cfg.into());
+        app.session = crate::session::Session::Cod4(Box::new(c));
+        app.mode = crate::Mode::Cod2(crate::camera::FlyCamera::new(glam::Vec3::ZERO, 0.0));
+
+        assert!(open(&mut app, "mod").is_empty(), "no quit, no lasting set");
+        assert!(!app.session.take_refused_quit(), "the menu's own");
+        enter(&mut app);
+        // As the renderer and `vid_restart` read them.
+        crate::gamma_cvar(&mut app.shell);
+        app.shell.apply_latched_video();
+        app.shell.cod4_set_picmip();
+        for (name, value) in [
+            ("sensitivity", "99"),
+            ("m_filter", "1"),
+            ("cg_marks", "0"),
+            ("cg_blood", "0"),
+            ("name", "Evil"),
+            ("customclass1", "Evil"),
+            ("r_gamma", "3.0"),
+            ("r_aaSamples", "4"),
+            ("r_picmip_manual", "0"),
+            ("r_picmip", "0"),
+            ("cl_freelook", "0"),
+        ] {
+            assert_eq!(app.shell.cvar(name), Some(value), "{name} works");
+        }
+        for (name, value) in own {
+            assert_eq!(saved(&app, name), value, "{name} saved in the game");
+        }
+
+        assert!(open(&mut app, "bye").is_empty() && enter(&mut app).is_empty());
+        assert!(app.session.take_refused_quit(), "the player's pick is told");
+        assert_eq!(open(&mut app, "drop"), ["disconnect"]);
+        assert_eq!(open(&mut app, "own_quit"), ["quit"], "the game's own");
+
+        // The game's own pages, over an option the server's menu set before.
+        menus(&mut app, &|m| {
+            m.lent.push(("sm_enable", "1".into()));
+            m.lent.push(("sensitivity", "50".into()));
+        });
+        open(&mut app, "own");
+        enter(&mut app);
+        assert_eq!(saved(&app, "sm_enable"), "0", "his own change");
+        let same = app.shell.execute("set cg_marks 0");
+        assert!(same.contains(&Effect::SaveConfig), "the value he now wants");
+
+        app.disconnect(None);
+        assert_eq!(app.shell.cvar("sm_enable"), Some("0"), "and it stays");
+        for (name, value) in own {
+            let value = if name == "cg_marks" { "0" } else { value };
+            assert_eq!(app.shell.cvar(name), Some(value), "{name} after it");
+            assert_eq!(saved(&app, name), value, "{name} saved after it");
+        }
+        let volume = (app.shell.cvar("mss_volume"), &*saved(&app, "mss_volume"));
+        assert_eq!(volume, (Some("0.2"), "0.5"), "the command line's");
+        let restart = crate::frontend::UiEffect::Command("vid_restart".into());
+        assert!(app.ui_pending.contains(&restart), "r_aaSamples");
+
+        let mut front = ScriptMenus::front_end();
+        front.set_defs(
+            [menu("main", true, r#"exec "quit""#, Vec::new())].into(),
+            HashMap::new(),
+        );
+        front.open_by_name("main", &gs);
+        assert_eq!(front.take_console(), ["quit"], "a mod's main menu");
     }
 
     #[test]

@@ -110,6 +110,11 @@ with its `mouse_over`, `mouse_click` and `music_mainmenu_mp` sounds.
   model detail, water animation, texture filtering and quality,
   anisotropy, blood, console, depth of field, soft smoke edges and
   ragdoll (12.6).
+- A menu out of a mod or a custom map changes these options only until you
+  leave the server, also where it takes the place of one of the game's, and
+  `vcod_mp.cfg` keeps your own values. What you change in the game's own
+  pages stays. Such a menu may disconnect you but not quit vcod. In the
+  main menu a mod's menus have the rights of the game's (12.3).
 - Call Vote sends retail's `callvote` (restart, next map, a map, a game
   type and map, a temp ban). Mute Players mutes a player's chat and voice.
 - `--team` and `--class` (e.g. `assault_mp,0`) answer the menus on their

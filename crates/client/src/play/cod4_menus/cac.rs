@@ -308,8 +308,13 @@ mod tests {
 
     fn run(m: &mut ScriptMenus, script: &str) {
         let mut out = Vec::new();
+        let from = super::super::Script {
+            menu: "test".into(),
+            servers: false,
+            picked: false,
+        };
         m.run(
-            "test",
+            from,
             &Cmd::parse(script),
             &Gamestate::default(),
             &mut out,

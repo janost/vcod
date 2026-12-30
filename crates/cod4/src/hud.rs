@@ -661,8 +661,8 @@ impl HudAssets {
         // An asset wins by its zone's flags, not by the load order (cod4-fastfile.md 13).
         walked.sort_by_key(|((_, flags), _)| *flags);
         let mut out = HudAssets::default();
-        for (_, a) in &walked {
-            out.add(a);
+        for ((name, _), a) in &walked {
+            out.add(a, install.is_stock_zone(name));
         }
         Ok((out, set))
     }
@@ -675,8 +675,9 @@ impl HudAssets {
     ) -> Result<HudAssets> {
         let zones: Vec<&str> = zones.into_iter().collect();
         let mut out = HudAssets::default();
-        for assets in walk_zones(install, &zones, |_| Keep::None)? {
-            out.add(&assets);
+        let walked = walk_zones(install, &zones, |_| Keep::None)?;
+        for (name, assets) in zones.iter().zip(walked) {
+            out.add(&assets, install.is_stock_zone(name));
         }
         Ok(out)
     }
@@ -698,7 +699,8 @@ impl HudAssets {
         }
     }
 
-    pub fn add(&mut self, a: &Assets) {
+    /// `stock`: whether `a` is one of the game's own zones ([`Install::is_stock_zone`]).
+    pub fn add(&mut self, a: &Assets, stock: bool) {
         for m in &a.materials {
             if let Some(img) = colour_image(a, m) {
                 let name = m.name.to_ascii_lowercase();
@@ -793,7 +795,7 @@ impl HudAssets {
         }
         for menu in &a.menus {
             // A later zone's menu replaces an earlier's whole (cod4-fastfile.md 13).
-            let sm = crate::scriptmenu::ScriptMenu::of(menu, a);
+            let sm = crate::scriptmenu::ScriptMenu::of(menu, a, !stock);
             self.script_menus.insert(sm.name.to_ascii_lowercase(), sm);
         }
     }
@@ -946,7 +948,7 @@ mod tests {
             }],
             ..Assets::default()
         };
-        HudAssets::default().add(&a);
+        HudAssets::default().add(&a, true);
     }
 
     #[test]
@@ -959,7 +961,10 @@ mod tests {
             ],
             ..Assets::default()
         };
-        hud.add(&stock);
+        hud.add(&stock, true);
+        let servers =
+            |hud: &HudAssets, menu| hud.script_menus[menu].layout.as_ref().unwrap().servers;
+        assert!(!servers(&hud, COMPASS_MENU));
         let modded = Assets {
             menus: vec![
                 menu(WEAPON_INFO_MENU, &["weapname"]),
@@ -967,13 +972,14 @@ mod tests {
             ],
             ..Assets::default()
         };
-        hud.add(&modded);
+        hud.add(&modded, false);
         let has = |hud: &HudAssets, menu, item| {
             let layout = hud.script_menus[menu].layout.as_ref();
             layout.unwrap().item(item).is_some()
         };
         assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
         assert!(!has(&hud, WEAPON_INFO_MENU, "ammoStock"));
+        assert!(servers(&hud, COMPASS_MENU), "under the game's own name");
         assert!(has(&hud, COMPASS_MENU, "mini_map"));
         assert!(!has(&hud, COMPASS_MENU, "minimapBG"));
         // A zone without the menu keeps what the earlier one gave.
@@ -981,10 +987,11 @@ mod tests {
             name: "maps/mp/gametypes/tuer.txt".into(),
             data: b"\"T\xfcr\"".to_vec(),
         };
-        hud.add(&Assets {
+        let text = Assets {
             raw_files: vec![gametype],
             ..Assets::default()
-        });
+        };
+        hud.add(&text, true);
         assert_eq!(hud.gametypes["tuer"], "T\u{fc}r", "a Latin-1 name");
         assert!(has(&hud, WEAPON_INFO_MENU, "weapname"));
     }

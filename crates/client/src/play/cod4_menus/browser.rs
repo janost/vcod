@@ -1134,7 +1134,12 @@ impl ScriptMenus {
                         vcod_cod4::scriptmenu::Cmd::Close("joinserver".into()),
                         vcod_cod4::scriptmenu::Cmd::Open("main".into()),
                     ];
-                    self.run(JOIN_MENU, &cmds, gs, out, 1);
+                    let own = super::Script {
+                        menu: JOIN_MENU.into(),
+                        servers: false,
+                        picked: true,
+                    };
+                    self.run(own, &cmds, gs, out, 1);
                 }
             }
             "setpbclstatus" => {

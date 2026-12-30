@@ -341,6 +341,8 @@ fn load_from_in(
 
 struct LevelZones {
     map: Arc<Assets>,
+    /// [`Install::is_stock_zone`] of the map's.
+    stock_map: bool,
     common: Arc<Assets>,
     sound: Vec<Arc<Assets>>,
     mod_zone: Option<Arc<Assets>>,
@@ -405,6 +407,7 @@ fn walk_level(
     cache.keep(&used);
     let zones = LevelZones {
         map: walked,
+        stock_map: install.is_stock_zone(map),
         common,
         sound,
         mod_zone,
@@ -612,9 +615,9 @@ fn build_world(
 /// The HUD reads no bulk data, so zones walked keeping it give the same.
 fn hud_assets(zones: &LevelZones) -> HudAssets {
     let mut out = stock_hud(zones);
-    out.add(&zones.map);
+    out.add(&zones.map, zones.stock_map);
     if let Some(m) = &zones.mod_zone {
-        out.add(m);
+        out.add(m, false);
     }
     out
 }
@@ -641,7 +644,7 @@ fn stock_hud(zones: &LevelZones) -> HudAssets {
     let mut out = HudAssets::default();
     for name in vcod_cod4::hud::hud_zones() {
         match by_name.get(name) {
-            Some(a) => out.add(a),
+            Some(a) => out.add(a, true),
             None => log::warn!("cod4 hud: {name} was not walked"),
         }
     }
