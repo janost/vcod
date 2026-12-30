@@ -259,15 +259,23 @@ pub fn model_hiding(
     Ok(model_parts(a, x, hide, material)?.map(|(m, _)| m))
 }
 
-/// [`model_hiding`] and each kept surface's `XSurface.partBits`, by
-/// index into the LOD's surfaces: what an entity's `s.partBits` (its
-/// `hidePart`s, cod4-client-view.md 15) hides from the model drawn.
+/// What a kept surface has beside its mesh.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct SurfacePart {
+    /// `XSurface.partBits`: what an entity's `s.partBits` (its `hidePart`s, cod4-client-view.md 15)
+    /// hides it by.
+    pub bits: [u32; 4],
+    /// `XSurface.deformed`: it has vertices of several bones.
+    pub deformed: bool,
+}
+
+/// [`model_hiding`] and each kept surface's part, by index into the LOD's surfaces.
 pub fn model_parts(
     a: &Assets,
     x: &XModel,
     hide: [u32; 4],
     mut material: impl FnMut(crate::assets::Id<crate::assets::material::Material>) -> String,
-) -> Result<Option<(Model, Vec<[u32; 4]>)>> {
+) -> Result<Option<(Model, Vec<SurfacePart>)>> {
     let bones = bound_bones(a, x)?;
     let mut parts = Vec::new();
     let Some(lod) = x.lods.first().filter(|_| x.num_lods > 0) else {
@@ -310,7 +318,10 @@ pub fn model_parts(
             indices,
             material: mi,
         });
-        parts.push(s.part_bits);
+        parts.push(SurfacePart {
+            bits: s.part_bits,
+            deformed: s.deformed,
+        });
     }
     if surfaces.is_empty() {
         return Ok(None);

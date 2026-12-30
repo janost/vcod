@@ -1491,6 +1491,7 @@ mod tests {
                     eye.lerp(down, t.fraction)
                 };
                 let hole = crate::marks::MarkRequest {
+                    entity: None,
                     shader: "white".into(),
                     origin: floor,
                     dir: Vec3::Z,

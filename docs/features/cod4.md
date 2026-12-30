@@ -326,7 +326,9 @@ CoD2 effect path:
   muzzle (others') with the server's seeded spread, stopping on players'
   boxes and script models, piercing the world with exit impacts (Deep
   Impact deepens it), with impact sounds, holes, `whizby` and 1.7's
-  corkscrew tracers (12). On a server set to `sv_clientSideBullets 0`
+  corkscrew tracers (12). A hole in a car, a door or a script model moves with
+  it and goes with it (21.1); on a model turned off yaw 0 retail mostly leaves
+  none. On a server set to `sv_clientSideBullets 0`
   the server's impact events carry every round instead, with their
   tracers, whizbys and prop pushes (12.4).
 

@@ -741,6 +741,7 @@ fn cod1_floor_and_bullet_hole_take_the_light_that_reaches_them() {
     // a mark reaches only `radius` off its plane, and the spawn floats
     let floor = floor_under(&bsp, eye);
     let hole = crate::marks::MarkRequest {
+        entity: None,
         shader: "gfx/impact/bullethole1".into(),
         origin: floor,
         dir: Vec3::Z,
@@ -822,6 +823,7 @@ fn cod1_mark_light_waits_for_the_shadow_mask() {
         .expect("mp_carentan has a sun");
     let floor = floor_under(&bsp, spawn_eye(&bsp).0);
     let hole = crate::marks::MarkRequest {
+        entity: None,
         shader: "gfx/impact/bullethole1".into(),
         origin: floor,
         dir: Vec3::Z,
