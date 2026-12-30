@@ -405,8 +405,8 @@ impl Server {
         self.settle_frames();
         drop(p);
         let reenter = crate::tick_profile::phase("console/map_restart/reenter");
-        // The incoming level's writes go ahead of the `n`. Slots 0 and 1 and the cvar mirror are
-        // the frame's flush (doc 4.3).
+        // The incoming level's writes go ahead of the `n`. Slots 0 and 1 and the cvar mirror stay
+        // as the clients hold them for the flush behind it, `Self::flush_cvars` (doc 4.3).
         let game_writes = self
             .game
             .module
@@ -422,11 +422,12 @@ impl Server {
                 writes.push((i, v));
             }
         }
-        let moved = |i: &usize| table.get(*i) != self.core.configstrings.get(*i);
-        let mirror: Vec<usize> = (self.game.proto.cs.cvar_mirror()).filter(moved).collect();
-        for i in (2..self.core.configstrings.len()).filter(moved) {
-            if !mirror.contains(&i) {
-                writes.push((i, self.core.configstrings[i].clone()));
+        let flushed = |i: usize| i < 2 || self.game.proto.cs.cvar_mirror().any(|m| m == i);
+        for (i, now) in self.core.configstrings.iter().enumerate() {
+            if flushed(i) {
+                self.core.sent_configstrings[i].clone_from(&table[i]);
+            } else if table[i] != *now {
+                writes.push((i, now.clone()));
             }
         }
         for slot in 0..self.core.clients.len() {
@@ -476,23 +477,6 @@ impl Server {
                 // It carries a clear `EF_TELEPORT_BIT`: the incoming level's
                 // first spawn flips it (map-cycle doc 8.2).
                 self.enter_world(slot, Some(&entering));
-            }
-        }
-        // 4.3: `SV_Frame`'s cvar flush: configstring 0 when the new level moved it, as a
-        // rotation's gametype does on 1.1, then the `sv_serverid` that puts a client on the new id,
-        // then the mirror's changed slots.
-        self.flush_serverinfo();
-        self.sync_sent_configstrings();
-        let info_moved = table.first() != self.core.configstrings.first();
-        for slot in 0..self.core.clients.len() {
-            if self.core.clients[slot].is_some() {
-                if info_moved {
-                    self.send_configstring_update(slot, CS_SERVERINFO);
-                }
-                self.send_configstring_update(slot, 1);
-                for &i in &mirror {
-                    self.send_configstring_update(slot, i);
-                }
             }
         }
         drop(reenter);
@@ -1320,7 +1304,8 @@ mod tests {
              makeCvarServerInfo(\"ui_probe\", \"0\"); \
              if (getcvar(\"probe_restarted\") == \"\") { setcvar(\"probe_restarted\", \"1\"); \
              setTeamScore(\"allies\", 1); } else { setTeamScore(\"allies\", 0); \
-             setcvar(\"ui_probe\", \"1\"); } }",
+             if (getcvar(\"ui_probe\") == \"0\") { setcvar(\"ui_probe\", \"1\"); ask(); } } } \
+             ask() { wait 0.6; setcvar(\"ui_probe\", \"2\"); map_restart(false); }",
         );
         sv.load_scripts(Rc::new(fs)).expect("load the scripts");
         let mut nc = begun(&mut sv, now);
@@ -1354,6 +1339,14 @@ mod tests {
         assert!(
             order[0].is_some() && order.is_sorted_by(|a, b| a < b),
             "`n`, `d 1`, the mirrored cvar's value at {order:?} in {seen:?}"
+        );
+
+        // A cvar written in the frame that asks for the restart goes behind the burst too.
+        let seen = sent(&mut sv);
+        let order = ["n", "d 1 ", &format!("d {value} 2")].map(|s| at(&seen, s));
+        assert!(
+            order[0] > at(&seen, &format!("d {value} 1")) && order.is_sorted_by(|a, b| a < b),
+            "the asking frame's cvar ahead of the restart, {order:?} in {seen:?}"
         );
 
         // The overlaid script again under a name the serverinfo tells apart.

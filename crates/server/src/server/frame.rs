@@ -88,6 +88,19 @@ impl Server {
         true
     }
 
+    /// `SV_Frame`'s cvar flush ahead of its game frames (1.1d 0x808d090..0x808d0fd; map-cycle doc
+    /// 4.3): configstring 0, 1 and the mirror, with what the last frame and the console wrote.
+    pub(super) fn flush_cvars(&mut self) {
+        self.flush_serverinfo();
+        self.refresh_fall_heights();
+        if let Some(rt) = self.game.module.script.as_ref()
+            && let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings)
+        {
+            log::warn!("rebuilding the cvar mirror: {e:?}");
+        }
+        self.broadcast_configstring_changes();
+    }
+
     /// The bots' cmds, once a `SV_Frame`.
     pub(super) fn bot_frame(&mut self) {
         // The bots' walks move by this server's rules, as their bodies do.
@@ -174,16 +187,11 @@ impl Server {
         let mut _p = crate::tick_profile::phase("frame/configstrings");
         if let Some(rt) = self.game.module.script.as_mut() {
             // The game's writes since the last frame. The table's other owner is the engine: slots
-            // 0 and 1 and the cvar mirror, written below.
+            // 0 and 1 and the cvar mirror ([`Self::flush_cvars`]).
             for (i, _) in rt.host.configstrings.writes() {
                 self.core.configstrings[*i].clone_from(&rt.host.configstrings[*i]);
             }
-            if let Err(e) = rt.cvars().write_mirror(&mut self.core.configstrings) {
-                log::warn!("rebuilding the cvar mirror: {e:?}");
-            }
         }
-        self.refresh_fall_heights();
-        self.flush_serverinfo();
         // `trap_SendConsoleCommand`'s `EXEC_APPEND`: what a builtin queued
         // this frame runs at the top of the next tick, never mid-frame.
         self.core.console.extend(console_lines);
