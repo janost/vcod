@@ -403,7 +403,7 @@ COD2_DIR=<CoD2 install> tools/retail_shot_diff.sh cod2 fp
 - CoD2's spectator HUD is masked. On CoD1 and UO the HUD is compared too.
 - `fp` takes the spots in `shots/fp/`, demos of a living player: gun and
   hands, sights, scope, prone, low health. The whole HUD is compared.
-  CoD2's `salon_sights` fails, 9.2% off: down the sights retail lights the furniture
+  CoD2's `salon_sights` fails, 9.4% off: down the sights retail lights the furniture
   flat and vcod keeps its shading. The rest of that picture is 0.2% off.
 - CoD4's `fp` compares the 25th picture of a `cl_avidemo 20` run, not a held first
   frame: a held one has the gun on its way to rest and retail's `Connection
