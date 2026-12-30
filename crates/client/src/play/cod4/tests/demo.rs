@@ -780,7 +780,8 @@ fn cod4_demo_sheds_old_snapshots_and_plays_on() {
     assert_eq!(shed, all);
 }
 
-/// The HUD looks both up in the snapshots after the step that read them.
+/// The HUD looks both up in the snapshots after the step that read them. The hit pushes along yaw 66,
+/// the recorder's view until he turns to 0 in the stall; a kick is measured against the last drawn.
 #[test]
 fn a_stall_loses_no_kill_line_and_no_hit() {
     let (demo, _, _) = capture_demo("play-1.7-kill-target.txt");
@@ -793,6 +794,7 @@ fn a_stall_loses_no_kill_line_and_no_hit() {
         let (mut killed, mut end) = (f64::MAX, 0.0);
         for now in times.take_while(|&t| t < 600_000.0) {
             d.step(now).unwrap();
+            d.scene();
             let fired = d.take_fired();
             let time = d.level.cg_time.unwrap_or(0);
             hud.update(&mut d, &fired, time, (1280.0, 960.0));
@@ -812,7 +814,14 @@ fn a_stall_loses_no_kill_line_and_no_hit() {
     assert_ne!(hit.time, 0, "no hit");
     let mut stall = steady().take_while(|&t| t < end - 5000.0).chain([end]);
     let (_, stalled, stalled_hit) = play(&mut stall);
-    assert_eq!((stalled, stalled_hit), (lines, hit));
+    assert_eq!((stalled, stalled_hit.time), (lines, hit.time));
+    let of = |k: vcod_cod4::pmove::aim::DamageKick| [k.pitch, k.roll].map(f32::round);
+    assert_eq!(of(hit), [4.0, -10.0], "pushed ahead and to the left");
+    assert_eq!(
+        of(stalled_hit),
+        [11.0, 0.0],
+        "pushed ahead, before the turn"
+    );
 }
 
 /// Played back at 144 frames a second (cod4-demos.md 5).

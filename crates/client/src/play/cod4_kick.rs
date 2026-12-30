@@ -3,6 +3,7 @@
 //! recoil's state and steps are CoD1's (`play::recoil::Recoil`): 1.7's `CG_KickAngles` (`iw3mp.exe`
 //! 0x44fe20) and the gun spring keep its constants.
 
+use glam::Vec3;
 use vcod_cod4::pmove::PlayerState;
 use vcod_cod4::pmove::aim::{self, AimKeys, AimState, DamageKick};
 use vcod_cod4::pmove::weapon::WeaponDefs;
@@ -184,15 +185,15 @@ pub fn gun_dip((change, t): (f32, i32)) -> f32 {
 }
 
 /// `CG_DamageFeedback`'s kick (0x445d00) for a hit from `yaw` and `pitch` (bytes, 255 and 255 none)
-/// on a view at `view` (pitch, yaw, degrees); `time` is `cg.snap->serverTime`.
-pub fn damage_kick(count: u32, yaw: u32, pitch: u32, view: [f32; 2], time: i32) -> DamageKick {
+/// on a view at `view` (degrees); `time` is `cg.snap->serverTime`.
+pub fn damage_kick(count: u32, yaw: u32, pitch: u32, view: Vec3, time: i32) -> DamageKick {
     let from = ((yaw, pitch) != (255, 255)).then(|| {
         let a = |b: u32| b as f32 / 255.0 * 360.0;
-        vcod_common::x87::angle_vectors(glam::Vec3::new(a(pitch), a(yaw), 0.0))[0]
+        vcod_common::x87::angle_vectors(Vec3::new(a(pitch), a(yaw), 0.0))[0]
     });
     DamageKick {
         time,
-        ..DamageKick::feedback(count as i32, from, [view[0], view[1], 0.0], time)
+        ..DamageKick::feedback(count as i32, from, view.to_array(), time)
     }
 }
 
@@ -203,14 +204,14 @@ mod tests {
     /// The push toward -y is yaw byte 191.
     #[test]
     fn a_side_hit_rolls_the_view() {
-        let d = damage_kick(50, 191, 0, [0.0, 0.0], 1000);
+        let d = damage_kick(50, 191, 0, Vec3::ZERO, 1000);
         assert!((d.roll - 10.0).abs() < 0.05 && d.pitch.abs() < 0.1, "{d:?}");
         let mut k = Cod4Kick::default();
         let s = k.sway(&PlayerState::default(), None, None, d, 0, 1050);
         assert!(s.view[2] > 0.0, "{s:?}");
         assert!(s.gun[1] < 0.0 && s.gun[2] > 0.0, "{s:?}");
         // The kick is at least 5, at most 90.
-        let d = damage_kick(1, 255, 255, [0.0, 0.0], 1000);
+        let d = damage_kick(1, 255, 255, Vec3::ZERO, 1000);
         assert_eq!((d.pitch, d.roll, d.time), (-5.0, 0.0, 1000));
     }
 

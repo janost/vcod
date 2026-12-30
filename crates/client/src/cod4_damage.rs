@@ -3,6 +3,7 @@
 
 use crate::hud::HudQuad;
 use crate::hud::cod2elem::ScreenPlacement;
+use glam::Vec3;
 use vcod_cod4::net::parse::Snapshot;
 use vcod_common::fguard;
 use vcod_common::net::Msec;
@@ -161,14 +162,15 @@ pub(crate) struct Cod4Damage {
     kick: vcod_cod4::pmove::aim::DamageKick,
     /// When the last hit's flash is over.
     flash_end: i32,
-    /// The view the next hit is measured against (pitch, yaw).
-    view: [f32; 2],
+    /// The last frame's drawn view, degrees, which a hit is measured against
+    /// (cod4-client-view.md 14.2).
+    view: Vec3,
 }
 
 impl Cod4Damage {
-    /// Takes in the snapshots newer than the last taken and steps the throb at cg time `now`.
-    pub(crate) fn update(&mut self, snaps: &[Snapshot], now: i32, view: [f32; 2]) {
-        self.view = view;
+    /// Takes in the snapshots newer than the last taken and steps the throb at cg time `now`;
+    /// `view` is this frame's drawn one.
+    pub(crate) fn update(&mut self, snaps: &[Snapshot], now: i32, view: Vec3) {
         let after = self.seen.map_or(i32::MIN, |s| s.server_time);
         for snap in snaps
             .iter()
@@ -176,6 +178,7 @@ impl Cod4Damage {
         {
             self.take(snap, now);
         }
+        self.view = view;
         if let Some(newest) = snaps.last() {
             self.health = health_frac(newest);
         }
@@ -404,7 +407,7 @@ mod tests {
                 ("damageYaw", yaw),
                 ("damagePitch", pitch),
             ];
-            d.update(&[snap(time, &words, 100, spawn)], time, [0.0; 2]);
+            d.update(&[snap(time, &words, 100, spawn)], time, Vec3::ZERO);
             let marked = d.icons().iter().filter(|i| i.ms > 0).count();
             (marked, d.clone())
         };

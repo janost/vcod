@@ -469,6 +469,7 @@ pub fn compile(
                 let scale = file.constant("distortionScale");
                 m.distortion = Some(scale.map_or([0.0; 2], |c| [c.literal[0], c.literal[1]]));
             }
+            m.outdoor = pass.technique == "particle_cloud_outdoor";
             // z_feather.hlsl scales the depth gap by featherParms.x (9.5)
             if pass.technique.starts_with("zfeather") {
                 m.feather = Some(file.constant("featherParms").map_or(0.0, |c| c.literal[0]));

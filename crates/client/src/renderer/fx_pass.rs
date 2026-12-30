@@ -304,6 +304,9 @@ pub(super) struct FxPass {
     /// The first five without the depth test, for a `depthFunc always`
     /// stage.
     pub(super) always_pipelines: [wgpu::RenderPipeline; 5],
+    /// The first two sets' straight alpha one for a material tested against the map's `$outdoor`;
+    /// group 3 is `CloudPass::outdoor_bg`.
+    pub(super) outdoor_pipelines: [wgpu::RenderPipeline; 2],
     /// `fs_distort`, straight alpha; group 2 is `SceneCopy::bind_group`.
     pub(super) distort_pipeline: wgpu::RenderPipeline,
     pub(super) vertex_buf: wgpu::Buffer,
@@ -314,7 +317,7 @@ pub(super) struct FxPass {
     pub(super) textures: HashMap<String, Option<wgpu::BindGroup>>,
     /// Draws in order, by sort first.
     pub(super) runs: Vec<FxRun>,
-    /// CoD2's particle clouds, whose runs ride `runs`.
+    /// The particle clouds, whose runs ride `runs`.
     pub(super) clouds: fx_cloud::CloudPass,
 }
 
@@ -335,6 +338,8 @@ pub(super) struct FxRun {
     pub(super) view_depth: bool,
     /// A distortion run, drawn over the scene copy after the split.
     pub(super) distort: bool,
+    /// Drawn through `FxPass::outdoor_pipelines`.
+    pub(super) outdoor: bool,
     /// A run of CoD2 clouds has instances and no quads.
     pub(super) cloud: Option<std::ops::Range<u32>>,
     /// Its image's; read for a cloud alone, as the stock sprites are all of the common filter.
@@ -541,6 +546,9 @@ impl Renderer {
                     feather: feather > 0.0,
                     view_depth: sh.is_some_and(|sh| sh.feather_view_depth),
                     distort: distortion.is_some(),
+                    outdoor: draw.blend == FxBlend::Alpha
+                        && sh.is_some_and(|sh| sh.outdoor)
+                        && self.fx.clouds.has_outdoor(),
                     cloud: None,
                     filter: TexFilter::Common,
                     depth_always: draw.depth_always,
@@ -737,6 +745,29 @@ pub(super) fn create_fx_pass(
     ]
     .map(|(label, fs_entry, blend)| make_in(label, fs_entry, blend, &hard_layout, true));
 
+    let clouds = fx_cloud::CloudPass::new(device, format, camera_layout, texture_layout, samples);
+    let outdoor_pipelines = [
+        ("fx outdoor pipeline", "fs_outdoor", None),
+        (
+            "fx soft outdoor pipeline",
+            "fs_soft_outdoor",
+            Some(soft_layout),
+        ),
+    ]
+    .map(|(label, fs_entry, soft)| {
+        let layout = device.create_pipeline_layout(&wgpu::PipelineLayoutDescriptor {
+            label: Some(label),
+            bind_group_layouts: &[
+                Some(camera_layout),
+                Some(texture_layout),
+                soft,
+                Some(&clouds.outdoor_layout),
+            ],
+            immediate_size: 0,
+        });
+        make_in(label, fs_entry, alpha, &layout, false)
+    });
+
     // distortion_scale_zfeather's emissive state: (SrcAlpha, InvSrcAlpha)
     let distort_pipeline = make_in(
         "fx distortion pipeline",
@@ -749,12 +780,13 @@ pub(super) fn create_fx_pass(
         pipelines,
         soft_pipelines,
         always_pipelines,
+        outdoor_pipelines,
         distort_pipeline,
         vertex_buf,
         index_buf,
         textures: HashMap::new(),
         runs: Vec::new(),
-        clouds: fx_cloud::CloudPass::new(device, format, camera_layout, texture_layout, samples),
+        clouds,
         image_layout,
     }
 }

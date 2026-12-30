@@ -229,6 +229,7 @@ impl App {
         // ahead of the lines below, which come after it.
         let waited = self.shell.next_frame();
         self.apply(event_loop, waited);
+        #[cfg(feature = "testing")]
         if let Some(soak) = &mut self.soak {
             soak.end_frame(self.audio.stats().misses);
             for ask in soak.take_asks() {

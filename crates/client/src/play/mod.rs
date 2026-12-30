@@ -5,7 +5,8 @@
 pub(crate) mod bad_link;
 pub mod clock;
 pub mod cmds;
-pub mod cod1_soak;
+#[cfg(feature = "testing")]
+pub(crate) mod cod1_soak;
 pub mod cod2;
 pub mod cod2_events;
 pub mod cod2_fx;

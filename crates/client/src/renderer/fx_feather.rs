@@ -7,6 +7,7 @@ use super::*;
 use crate::renderer::gpu_util;
 use crate::renderer::headless::{read_texture, test_device};
 use vcod_common::fguard;
+use vcod_common::mapworld::OutdoorMap;
 use wgpu::util::DeviceExt;
 
 /// retail's clip z of a point `depth` units ahead: the infinite
@@ -37,8 +38,26 @@ fn quad(c: [[f32; 3]; 4], feather: f32) -> [FxVert; 4] {
     })
 }
 
-/// The wall `x = 100 + 0.2 y` lies behind the sprite at depth 100 on the left
-/// and before it on the right.
+/// `outdoor_feather`'s box: heights in the 50 units over z 0, solid to 10 up to x 0.
+fn outdoor() -> OutdoorMap {
+    let [w, h, _] = OutdoorMap::SIZE;
+    OutdoorMap {
+        mins: glam::Vec3::new(-50.0, -50.0, 0.0),
+        maxs: glam::Vec3::new(50.0, 50.0, 50.0),
+        heights: (0..w * h)
+            .map(|i| if i % w < w / 2 { 51 } else { 255 })
+            .collect(),
+    }
+}
+
+/// `zfeather_outdoor.hlsl`'s own factor at height `z` of [`outdoor`]'s open half
+/// (cod4-effects.md 13.1).
+fn outdoor_feather(z: f32) -> f32 {
+    fguard::clamp((z / 50.0 - 0.2) * 8.0, 0.0, 1.0)
+}
+
+/// The wall `x = 100 + 0.2 y` lies behind the sprite at depth 100 on the left and before it on
+/// the right. The rain streak over them, at x 20, looks its height up 32 units nearer.
 #[test]
 fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let Some((device, queue)) = test_device() else {
@@ -59,7 +78,7 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     let msaa = create_msaa_view(&device, SCENE_FORMAT, N, N, 4);
     let soft = crate::soft_particles::SoftParticles::new(&device, &depth, N, N, 4);
     let copy = crate::scene_copy::SceneCopy::new(&device, SCENE_FORMAT, soft.linz(), N, N);
-    let fx = create_fx_pass(
+    let mut fx = create_fx_pass(
         &device,
         SCENE_FORMAT,
         &camera_layout,
@@ -153,6 +172,8 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
     );
     let verts: Vec<FxVert> = [wall, near, sky].concat();
     queue.write_buffer(&fx.vertex_buf, 0, bytemuck::cast_slice(&verts));
+    fx.clouds.set_outdoor(&queue, Some(&outdoor()));
+    fx.clouds.set_view(&queue, glam::Vec3::NEG_Y, glam::Vec3::Z);
 
     let resolve = gpu_util::plain_texture(
         &device,
@@ -214,7 +235,10 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
         let mut pass = begin(&mut enc, false);
         pass.set_bind_group(2, soft.fx_bind_group(), &[]);
         pass.set_pipeline(&fx.soft_pipelines[FxBlend::Alpha as usize]);
-        pass.draw_indexed(6..18, 0, 0..1);
+        pass.draw_indexed(6..12, 0, 0..1);
+        pass.set_bind_group(3, &fx.clouds.outdoor_bg, &[]);
+        pass.set_pipeline(&fx.outdoor_pipelines[1]);
+        pass.draw_indexed(12..18, 0, 0..1);
     }
     queue.submit([enc.finish()]);
     let px = read_texture((&device, &queue), &resolve, 0, 0);
@@ -232,7 +256,7 @@ fn feathered_sprite_fades_into_the_wall_as_the_hlsl_does() {
                 continue;
             }
             let want = if up > 0.0 {
-                hlsl_alpha(20.0, crate::camera::Z_FAR, FEATHER)
+                hlsl_alpha(20.0, crate::camera::Z_FAR, FEATHER) * outdoor_feather(20.0 * up)
             } else {
                 // the view ray (1, -right, up) meets x = 100 + 0.2 y at t
                 let t = 100.0 / (1.0 + 0.2 * ndc(x, 0.375));

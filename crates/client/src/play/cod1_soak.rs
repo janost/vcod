@@ -1,6 +1,6 @@
 //! `VCOD_SOAK=<path>`: the CoD1 (1.1, 1.5, UO) client soak's player
-//! (docs/research/cod11-client-soak.md): a joined client plays as a person would through
-//! `App::redraw_frame`.
+//! (docs/research/cod11-client-soak.md), in a build with the `testing` feature: a joined client
+//! plays as a person would through `App::redraw_frame`.
 //!
 //! It writes one line per event to `<path>`, stamped with `frame_prof`'s frame number so that
 //! `tools/cod1_soak.py` can join it with `VCOD_FRAME_PROFILE`'s stages. `tools/cod1_soak.sh` runs
@@ -317,7 +317,7 @@ impl Soak {
 }
 
 /// The process's resident set in MB.
-fn rss_mb() -> u64 {
+pub(crate) fn rss_mb() -> u64 {
     std::fs::read_to_string("/proc/self/statm")
         .ok()
         .and_then(|s| s.split_whitespace().nth(1)?.parse::<u64>().ok())
