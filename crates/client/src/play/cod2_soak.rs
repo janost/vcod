@@ -1,10 +1,15 @@
 //! The CoD2 live gates, on the soak's rig (`super::rig`).
 
+use std::collections::HashMap;
 use std::rc::Rc;
 use std::time::{Duration, Instant};
 
+use glam::Vec3;
+use vcod_cod2::net::events::ET_EVENTS;
+
 use super::input::Action;
 use super::rig::{Rig, warm_counts};
+use crate::audio::{cues::Source, voices::VoiceId};
 use crate::console::shell::Effect;
 use crate::harness::{clk_now, since};
 
@@ -275,7 +280,7 @@ fn cod2_live_shots_flash_and_eject_on_their_guns() {
     });
 }
 
-/// Flares on every head, again and again, and on a gun that flies up and down and is then
+/// Flares on every head, again and again, and on a gun that flies up and down, sounds and is then
 /// deleted. A bot is put before the first player.
 const FLARES: &str = r#"
 main()
@@ -326,32 +331,41 @@ gun(at)
 	gun setModel("xmodel/weapon_mg42");
 	wait 0.5;
 	playFxOnTag(level.flare, gun, "tag_flash");
+	gun playLoopSound("medfire");
 	for (i = 0; i < 3; i++)
 	{
 		gun moveZ(40, 1);
 		wait 1;
 		gun moveZ(-40, 1);
 		wait 1;
+		gun playSound("weap_thompson_reload_npc");
 	}
 	gun delete();
 }
 "#;
 
-/// `playFxOnTag` on a script model that moves and is then deleted, on a bot and on us in first
-/// person (cod2-efx.md 6.9). Needs an adapter.
+/// On a script model that moves and is then deleted, on a bot and on us in first person
+/// (cod2-efx.md 6.9, cod2-sound.md 5.2). Needs an adapter.
 #[test]
 #[ignore = "a headless renderer each; COD2_DIR and a Vulkan adapter"]
-fn cod2_live_an_effect_rides_a_tag() {
+fn cod2_live_effects_and_sounds_ride_their_entities() {
     play("mp_toujane", "", Some(FLARES), |rig, console| {
         let mut bots = false;
         // The gun's number, its flare off its origin and the heights that was drawn at.
         let (mut gun, mut heights) = (None, Vec::new());
         let (mut left, mut bot, mut own) = (0, 0, 0);
+        // Where each voice started and was last, and how far off its entity; the frames one was
+        // off its start, or had no entity.
+        let mut voices: HashMap<VoiceId, (Vec3, Vec3, Option<f32>)> = HashMap::new();
+        let mut rode: HashMap<&str, u32> = HashMap::new();
         rig.play(Duration::from_secs(60), |rig| {
             if !bots && rig.spawned() {
                 console.send("addbot 1".into()).unwrap();
                 bots = true;
             }
+            let secs = rig.time as u32;
+            rig.key(Action::Forward, secs.is_multiple_of(4));
+            rig.key(Action::Back, secs % 4 == 2);
             rig.frame().unwrap();
             let c = rig.sess.cod2_mut().unwrap();
             let s = c.session.as_deref().unwrap();
@@ -385,7 +399,33 @@ fn cod2_live_an_effect_rides_a_tag() {
                     left += 1;
                 }
             }
-            left < 30 || bot < 30 || own < 30
+            for (id, source) in rig.audio.voice_sources() {
+                let (Source::Entity { num, pos } | Source::Tag { num, pos }) = source else {
+                    continue;
+                };
+                let e = f.snap.entity(num).filter(|e| e.etype < ET_EVENTS);
+                let (who, at) = match e {
+                    _ if num as i32 == f.snap.ps.client_num => ("us", s.body_origin()),
+                    Some(e) if num < 64 => ("the bot", Some(f.entity_origin(e))),
+                    Some(e) => ("the gun", Some(f.entity_origin(e))),
+                    None => ("no entity", None),
+                };
+                let gap = at.map(|at| pos.distance(at));
+                let (start, last, held) = *voices.entry(id).or_insert((pos, pos, gap));
+                if let (Some(gap), Some(held)) = (gap, held) {
+                    assert!(
+                        (gap - held).abs() < 0.1,
+                        "{who}: {held} from him, then {gap}"
+                    );
+                } else if at.is_none() {
+                    assert_eq!(pos, last, "no entity to follow");
+                }
+                voices.insert(id, (start, pos, held.or(gap)));
+                if at.is_none() || pos.distance(start) > 16.0 {
+                    *rode.entry(who).or_default() += 1;
+                }
+            }
+            left < 30 || bot < 30 || own < 30 || rode.len() < 4
         });
         let low = heights.iter().copied().fold(f32::MAX, f32::min);
         let high = heights.iter().copied().fold(f32::MIN, f32::max);
@@ -393,5 +433,10 @@ fn cod2_live_an_effect_rides_a_tag() {
         assert!(left >= 30, "no flare stayed where the gun was deleted");
         assert!(bot >= 30, "no flare rode the bot's head");
         assert!(own >= 30, "no flare rode our own body");
+        assert_eq!(
+            rode.len(),
+            4,
+            "a sound moved with each and one stayed: {rode:?}"
+        );
     });
 }

@@ -394,21 +394,21 @@ impl Session {
         }
     }
 
-    /// Where a CoD4 session's entities stand this frame, which the sounds
-    /// riding them follow; empty for any other session.
+    /// Where the entities stand this frame, which the sounds riding them follow.
     pub(crate) fn entity_positions(&self) -> HashMap<u32, Vec3> {
         match self {
             Session::Cod4(c) => c.entity_positions(),
-            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => HashMap::new(),
+            Session::Cod2(c) => c.entity_positions(),
+            Session::Cod1 | Session::Cod4Menu(_) => HashMap::new(),
         }
     }
 
-    /// The angles a CoD4 session's entities' voices turn with; empty for
-    /// any other session.
+    /// The angles the entities' voices turn with.
     pub(crate) fn entity_angles(&self) -> HashMap<u32, Vec3> {
         match self {
             Session::Cod4(c) => c.entity_angles(),
-            Session::Cod1 | Session::Cod2(_) | Session::Cod4Menu(_) => HashMap::new(),
+            Session::Cod2(c) => c.entity_angles(),
+            Session::Cod1 | Session::Cod4Menu(_) => HashMap::new(),
         }
     }
 

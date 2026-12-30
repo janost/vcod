@@ -4,6 +4,7 @@
 use anyhow::{Result, bail};
 use glam::{Mat4, Vec3};
 use std::collections::HashMap;
+use vcod_cod2::net::events as ev;
 use vcod_cod2::net::flags::{EF_TURRET_STANCE, PMF_FROZEN};
 use vcod_common::asset_source::PakCache;
 use vcod_common::game::Game;
@@ -763,6 +764,37 @@ impl Cod2Client {
         let mut q = cod2_world_hud::build(&f, heads, view, f.time_ms, depth);
         q.append(quads);
         *quads = q;
+    }
+
+    /// What `SND_GetCurrent3DPosition` (Mac 0x4ac52) places a voice by, each entity's origin and
+    /// angles as `CG_DrawActiveFrame` lerps them (cod2-sound.md 5.2), and our own body's.
+    fn sound_places(&self) -> impl Iterator<Item = (u32, Vec3, Vec3)> {
+        let s = self.session.as_deref();
+        let drawn = s.and_then(|s| Some((s, s.frame()?)));
+        drawn.into_iter().flat_map(|(s, f)| {
+            let own = s
+                .body_origin()
+                .map(|at| (f.snap.ps.client_num as u32, at, f.snap.ps.viewangles.into()));
+            let ents = f.snap.entities.iter().filter(|e| e.etype < ev::ET_EVENTS);
+            let ents = ents.map(move |e| {
+                let (at, angles) = f.entity_place(e);
+                // `CG_InterpolateEntityPosition` (Mac 0x1636d2) keeps a player's yaw alone.
+                let angles = match e.etype {
+                    ev::ET_PLAYER => Vec3::Y * angles.y,
+                    _ => angles,
+                };
+                (e.number, at, angles)
+            });
+            ents.chain(own)
+        })
+    }
+
+    pub(crate) fn entity_positions(&self) -> HashMap<u32, Vec3> {
+        self.sound_places().map(|(n, at, _)| (n, at)).collect()
+    }
+
+    pub(crate) fn entity_angles(&self) -> HashMap<u32, Vec3> {
+        self.sound_places().map(|(n, _, a)| (n, a)).collect()
     }
 
     /// The session's map, which CoD2's snow tests the roofs of.

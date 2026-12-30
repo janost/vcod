@@ -943,7 +943,7 @@ were read and do the same.
 vcod: `Play::OnEntity`, resolved by `cod2_scene::Cod2Draw::bolt` on the entities
 as drawn, the first-person body by `Cod2Players::place_still` at the bind.
 `fx::tags::Placed` holds a model's or body's bones for CoD2 and CoD4. Gate:
-`play::cod2_soak::cod2_live_an_effect_rides_a_tag`.
+`play::cod2_soak::cod2_live_effects_and_sounds_ride_their_entities`.
 
 ### 6.10 The killcam's two ends, and the first snapshot
 
