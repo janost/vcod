@@ -391,14 +391,27 @@ keeps out of play. The binoculars (`spotter`, `binoculars_mp` and
 breakdown that lift them to the eyes in `adsTransInTime` 0.8 and take them
 down in `adsTransOutTime` 0.7. VERIFIED (the files; and pictures).
 
-While deployed the cgame also moves `cg.refdef.vieworg` (0x30487a90) 19
-units back along the view's forward (0x30487a9c): after
-`CG_WeaponRunXModelAnims`, with the predicted `pm_flags` (0x304831d0) 0x20
-and the held weapon's class 3, 0x300468e2..0x300468ef call 0x30046490 with
--19.0, which writes the three origin floats (VERIFIED (the instructions)).
-INFERRED: 0x30487a90 is the view origin, since `CG_CalcViewValues` writes
-the predicted origin there; a spotter's view does not move. vcod does not
-move the view yet.
+The cgame also moves the eye, `cg.refdef.vieworg` (0x30487a90), twice, off a
+bipod gun (class 3) alone (VERIFIED (the instructions)):
+
+- `CG_OffsetFirstPersonView` (0x3003fc4a..0x3003fd44), while `fWeaponPosFrac`
+  is not 0: `fWeaponPosFrac * 19` (0x3007c190) forward along `(0,
+  proneDirection, 0)`, after the damage kick and before the walk's bob. It is
+  the trace of the server's muzzle (`cod11-combat.md` 2.1): an 8-unit box
+  (0x30085eb8, 0x30085ec4), mask 0x11, its end taken unless the byte +0x2e is
+  set.
+- `CG_AddViewWeapon` (0x300468ac..0x300468ef), while the predicted `pm_flags`
+  (0x304831d0) hold 0x20: 19 back along the view's forward (0x30487a9c), through
+  0x30046490, after the quake and the shellshock. The gun goes with the eye:
+  the same -19 is an argument of its draw (0x30045ca0).
+
+So the picture jumps 19 back as the deploy starts, eases forward to where it was
+over `adsTransInTime`, and jumps 19 forward as the breakdown starts. VERIFIED
+(pictures, an mg34 at `cl_avidemo 60`): with both moves the world behind the gun
+is retail's to 0.02 px in every picture of a deploy; without them it is up to 7
+px off at 800x600. 0x30046490 also writes the pitch in `refdefViewAngles`, after
+the view's axes are made; no use of it was read. vcod: `ViewPs::bipod_eye` and
+`bipod_back`, the trace against the world alone.
 
 vcod, before 2026-12-02, mapped 19 and 20 to idle, rested a sighted LMG on
 its hip idle and gave it the sight layer: the deploy never showed, a shot

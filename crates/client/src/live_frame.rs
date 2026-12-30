@@ -883,6 +883,10 @@ impl LiveCx<'_> {
         if !snapshot_view {
             (cam.yaw, cam.pitch, view_roll) = own_view(input.cmd_angles(), delta);
         }
+        let first_person = view_ps.as_ref().filter(|_| pm_type != 5);
+        if let Some(ps) = first_person {
+            cam.pos = ps.bipod_eye(weapons, cam.pos, world);
+        }
         // `CG_OffsetFirstPersonView` (cgame 0x30032b58) first adds the damage kick and the sight's
         // bob.
         let mut damage_kick = [0.0; 3];
@@ -1097,6 +1101,10 @@ impl LiveCx<'_> {
             )
             .map(f32::to_radians);
             cam.pitch = -pitch;
+        }
+        // After the water's test, as the gun's draw does it.
+        if let Some(ps) = first_person.filter(|_| death.is_none()) {
+            cam.pos -= camera::basis(cam.yaw, cam.pitch).0 * ps.bipod_back(weapons);
         }
         input.shellshock = shock.slowed;
         if let Some(hud) = &mut self.hud {
