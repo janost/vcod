@@ -635,7 +635,7 @@ fn change_profile(
         .read()
         .or_else(|| crate::read_config(&dir.join("config_mp.cfg")));
     if let Some(t) = &text {
-        let _ = shell.exec_config(t, &mut |_| None);
+        crate::run_config(shell, t, &mut |_| None);
     }
     // the config is written below either way
     let _ = shell.upgrade_config(vcod_common::game::Game::Cod4, false);
