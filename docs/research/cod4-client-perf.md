@@ -265,8 +265,8 @@ Slots with the ps/vs 3.0 macros expanded (`nrm`, `pow` 3, `lrp` 2, `m4x4`
 4, `sincos` 8). Retail's off the bytecode (`tools/re/d3d9dis.py --count`
 over what `--example techset_shaders` writes): both arms of each branch,
 so the shader's size and not one pixel's path. vcod's off
-`renderer::shader_ops` (`SHADER_OPS=1 cargo test -p vcod --lib shader_ops
--- --nocapture`): one material's path. Technique 9 is the sun with its
+`renderer::shader_ops`, which commit 2474f2332 still has: one material's
+path. Technique 9 is the sun with its
 shadow map, 7 no primary light, 8 the sun without the map, 11 a spot with
 its map. VERIFIED (retail: the bytecode; vcod: the counter, ours):
 
@@ -336,7 +336,7 @@ world or model set takes a pipeline keyed by `renderer::cod2::LitPath`: its
 material's switches and alpha test and its group's light kind, as pipeline
 constants. One shader for all paths compiled 2.4 times the slots and three
 times the branches of the split t9 path, whose split stages hold no
-`discard`. VERIFIED (`shader_ops`, ours). `vs_main` reads no constant, so
+`discard`. VERIFIED (`shader_ops` at 2474f2332, ours). `vs_main` reads no constant, so
 the prepass keeps one vertex stage and its `@invariant` depths. The load
 compiles every key before the first frame, on eight threads.
 

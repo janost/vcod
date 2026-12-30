@@ -1681,6 +1681,14 @@ mod tests {
         m.browser.lan_targets.clear();
         m.set_dvar("ui_netSource", "2");
         m.open_join(&gs);
+        // Two buttons on one rect, told apart by their `ownerDrawFlags`.
+        let favorite_button = |m: &ScriptMenus| -> Vec<String> {
+            let shown = texts(m, &a).into_iter().map(|(s, _)| s);
+            shown
+                .filter(|s| ["Add To Favorites", "Del. Favorite"].contains(&s.as_str()))
+                .collect()
+        };
+        assert_eq!(favorite_button(&m), ["Del. Favorite"]);
         click(&mut m, &a, &gs, "New Favorite");
         assert_eq!(open_name(&m), "createfavorite_popmenu");
         assert!(m.editing());
@@ -1748,6 +1756,14 @@ mod tests {
         assert_eq!(
             answer.join().unwrap().as_deref(),
             Some(&b"\xff\xff\xff\xffgetservers 6 full empty"[..])
+        );
+        assert_eq!(favorite_button(&m), ["Add To Favorites"]);
+        m.select_row(0);
+        click(&mut m, &a, &gs, "Add To Favorites");
+        assert_eq!(open_name(&m), "fav_message_popmenu");
+        assert_eq!(
+            m.dvar("ui_favorite_message").as_deref(),
+            Some("@EXE_FAVORITEINLIST")
         );
         drop(server);
     }

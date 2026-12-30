@@ -53,6 +53,15 @@ pub(super) fn prop_skin_two_sided(fs: &dyn AssetSource, skin: &str) -> bool {
         .is_some_and(|sh| sh.two_sided)
 }
 
+/// How a static prop's own skin image uploads, by its `type@` template.
+pub(super) fn prop_skin_rule(fs: &dyn AssetSource, t: &TextureSettings, skin: &str) -> ImageRule {
+    let sh = crate::entity_material::template(fs, skin, &mut vcod_common::shader::WarnSet::new());
+    let flags = sh.map_or_else(vcod_common::shader::default_material, |sh| {
+        Material::from_shader(&sh)
+    });
+    ImageRule::model(t, &flags)
+}
+
 /// The material a prop skin draws with: CoD1's `skins/<name>` script
 /// block, or the CoD2 material the model names.
 pub(super) fn prop_material<'a>(

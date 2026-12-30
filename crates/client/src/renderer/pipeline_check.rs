@@ -1599,7 +1599,7 @@ fn cod2_dynamic_skins_upload_only_what_a_stage_reads() {
 /// The S&D bomb's `timer_face.dds` skin has a `skins/` block that maps its
 /// images by path.
 #[test]
-fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
+fn cod1_model_skins_upload_as_their_shader_says() {
     let Some(fs) = vcod_common::testing::game_fs() else {
         return;
     };
@@ -1609,9 +1609,12 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
     };
     let bomb = model::load(&fs, "mp_bomb1").unwrap();
     let bomb2 = model::load(&fs, "mp_bomb2").unwrap();
-    r.upload_dynamic_models(&fs, &[&bomb]);
+    let mg42 = model::load(&fs, "mg42_bipod").unwrap();
+    r.upload_dynamic_models(&fs, &[&bomb, &mg42]);
     r.upload_dynamic_model(&fs, &bomb2)
         .expect("the model uploads");
+    let garand = model::load(&fs, "viewmodel_m1garand").unwrap();
+    r.set_viewmodel(&fs, &[std::sync::Arc::new(garand)]);
     let d = &r.dynamic;
     let mut by_path = Vec::new();
     for model in &d.models {
@@ -1627,6 +1630,16 @@ fn cod1_dynamic_skins_upload_only_what_a_stage_reads() {
         }
     }
     assert!(by_path.iter().any(|n| n == "timer_face.dds"), "{by_path:?}");
+    // `viewmodel.stype` says `nomipmaps`, the plain types do not
+    for (pass, images) in [("entity", &d.skin_images), ("view", &r.vm_pass.skin_images)] {
+        let mut unmipped = 0;
+        for (name, h) in images.iter().filter(|(_, h)| **h != WHITE) {
+            let single = (h.0 >> 28) as usize == TexSamplers::UNMIPPED;
+            assert_eq!(single, name.starts_with("viewmodel@"), "{pass} {name}");
+            unmipped += usize::from(single);
+        }
+        assert!(unmipped > 0, "no unmipped {pass} skin");
+    }
     assert_clean(&errors, "CoD1 dynamic model upload");
 }
 

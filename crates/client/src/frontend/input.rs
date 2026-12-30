@@ -30,9 +30,16 @@ impl Ui {
     pub(super) fn shown(&self, menu: usize, i: usize, shell: &Shell) -> bool {
         let item = &self.menus[menu].items[i];
         let favorites = self.browser.source == Source::Favorites;
-        self.state[menu][i].visible
-            && (item.ownerdraw_flag & UI_SHOW_FAVORITESERVERS == 0 || favorites)
-            && (item.ownerdraw_flag & UI_SHOW_NOTFAVORITESERVERS == 0 || !favorites)
+        // The paint writes a flagged item's visible bit off the flags' test, whatever the file's
+        // `visible` or a script's `show` left there (ui_mp_x86.dll 0x400166f5).
+        let visible = match item.ownerdraw_flag {
+            0 => self.state[menu][i].visible,
+            flag => {
+                (flag & UI_SHOW_FAVORITESERVERS == 0 || favorites)
+                    && (flag & UI_SHOW_NOTFAVORITESERVERS == 0 || !favorites)
+            }
+        };
+        visible
             && item.gate.as_ref().is_none_or(|g| {
                 let v = self.cvar_in(menu, &g.cvar, shell);
                 g.passes(v.as_deref())

@@ -47,13 +47,18 @@ fn the_cfg_builds_its_def_and_refuses_bad_lines() {
     assert_eq!(l[1].hi, std::f32::consts::PI);
     assert_eq!(l[0].lo, (-50.0f64 * 0.017_453_292_384_743_69) as f32);
     assert_eq!(l[0].friction, 60.0);
-    // The msec clamped to 6000, the ragdoll bone 0 when left out.
+    // The msec clamped to 6000; the ragdoll bone left out, the one that ends at the bone.
     let b: Vec<(i32, usize)> = d
         .base_lerp
         .iter()
         .map(|b| (b.msec, b.ragdoll_bone))
         .collect();
-    assert_eq!(b, [(2000, 0), (6000, 3)]);
+    assert_eq!(b, [(2000, 1), (6000, 3)]);
+    let loose = format!("{CFG}ragdoll_baselerp_bone 1 j_wrist_le 1000\n");
+    assert!(
+        parse_cfg(&loose)[1].bones.is_empty(),
+        "a base lerp bone no ragdoll bone ends at leaves no ragdoll"
+    );
 }
 
 /// 1.7's caps: 14 bones, 28 joints, 3 limit axes a joint, 33 self pairs and 9 base lerp bones.
@@ -65,7 +70,7 @@ fn a_def_past_its_caps_stops_growing() {
         cfg += &format!("ragdoll_bone 1 {p0} c 1 1 1 1 0 {} capsule\n", i % 2);
         cfg += "ragdoll_selfpair 1 0 1\nragdoll_joint 1 1 hinge\n";
         cfg += "ragdoll_limit 1 0 x 1 -1 1\n";
-        cfg += "ragdoll_baselerp_bone 1 j_head 1000\n";
+        cfg += "ragdoll_baselerp_bone 1 c 1000\n";
     }
     let d = &parse_cfg(&cfg)[1];
     let counts = (
@@ -107,8 +112,8 @@ fn the_stock_cfg_builds_the_mp_def() {
     assert!((l.lo.to_degrees() + 120.0).abs() < 1e-4 && (l.hi.to_degrees() - 3.5).abs() < 1e-4);
     let neck = d.joints.iter().find(|j| j.bone == 3).unwrap();
     assert_eq!(neck.limits.len(), 3);
-    let twist: Vec<usize> = d.base_lerp.iter().map(|b| b.ragdoll_bone).collect();
-    assert_eq!(twist, [0, 0, 0, 0, 0, 4, 6, 8, 10]);
+    let lerp: Vec<usize> = d.base_lerp.iter().map(|b| b.ragdoll_bone).collect();
+    assert_eq!(lerp, [3, 5, 7, 9, 11, 4, 6, 8, 10]);
     assert_eq!(defs[0].bones.len(), 10);
 }
 
