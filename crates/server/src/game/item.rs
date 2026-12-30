@@ -171,10 +171,10 @@ pub fn link(host: &mut GameHost, cx: &mut Cx, id: EntId, contents: i32) {
 fn set_model(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) {
     let fixed = (host.defs.static_items()).find_map(|(i, _, m)| (i == index).then(|| m.into()));
     let weapon = || {
-        Some(format!(
-            "xmodel/{}",
-            host.weapons.get(index)?.world_model.as_ref()?
-        ))
+        let w = host.weapons.get(index)?;
+        // The row's model in UO's `BG_FillInWeaponItems` (game.mp.uo 0x30bf0).
+        let model = w.pickup_model.as_ref().or(w.world_model.as_ref())?;
+        Some(format!("xmodel/{model}"))
     };
     if let Some(model) = fixed.or_else(weapon) {
         let (field, model) = (cx.intern_folded("model"), cx.intern_exact(&model));
@@ -1401,12 +1401,12 @@ fn respawn_secs(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize) -> Op
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::game::profile::{COD1_11, COD1_15, COD1_UO};
     use crate::game::testing::{fixture, floor_host};
 
     /// Items doc 14.2.
     #[test]
     fn the_landing_lift_reads_each_patchs_range() {
-        use crate::game::profile::{COD1_11, COD1_15, COD1_UO};
         for (profile, lo, hi) in [
             (&COD1_11, 0.0, 0.5),
             (&COD1_15, 0.5, 1.0),
@@ -1431,22 +1431,41 @@ mod tests {
         assert_eq!(host.ents.iter_inuse().count(), before);
     }
 
-    /// `LaunchItem`'s `G_SetModel` and `G_DObjUpdate` give it them.
+    /// `LaunchItem`'s `G_SetModel` and `G_DObjUpdate` give it them; a UO weapon lies as its
+    /// `pickupModel`, unless that is empty.
     #[test]
     fn a_launched_item_has_a_model_and_an_object() {
-        let (mut vm, mut host) = fixture();
-        let index = crate::items::classname_index(&host.weapons, "item_health").unwrap();
-        let id = vm
-            .with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None))
-            .unwrap();
-        assert!(vm.heap().reached(id));
-        vm.with_cx(|cx| {
-            let field = cx.intern_folded("model");
-            let Value::String(model) = host.get_field(cx, id, field) else {
-                panic!("the drop has a model");
-            };
-            assert_eq!(cx.resolve(model), "xmodel/health_medium");
-        });
+        let file = |text: &str| {
+            let map = vcod_common::xmodel::parse_weapon(&format!("WEAPONFILE\\{text}"));
+            Some(vcod_common::weapon::WeaponDef::from_map(&map))
+        };
+        let defs = vec![
+            None,
+            file("worldModel\\xmodel/held\\pickupModel\\xmodel/lies"),
+            file("worldModel\\xmodel/held\\pickupModel\\"),
+        ];
+        let mut vm = vcod_gsc::Vm::new();
+        let mut host = GameHost::new(&COD1_UO, vec![String::new(); 2048]);
+        let table = crate::weapons::WeaponTable::from_defs(defs).with_list(COD1_UO.defs);
+        host.weapons = std::rc::Rc::new(table);
+        let health = crate::items::classname_index(&host.weapons, "item_health").unwrap();
+        for (index, lies) in [
+            (health, "xmodel/health_medium"),
+            (1, "xmodel/lies"),
+            (2, "xmodel/held"),
+        ] {
+            let id = vm
+                .with_cx(|cx| launch(&mut host, cx, index, Vec3::ZERO, Vec3::ZERO, None))
+                .unwrap();
+            assert!(vm.heap().reached(id));
+            vm.with_cx(|cx| {
+                let field = cx.intern_folded("model");
+                let Value::String(model) = host.get_field(cx, id, field) else {
+                    panic!("the drop has a model");
+                };
+                assert_eq!(cx.resolve(model), lies, "row {index}");
+            });
+        }
     }
 
     #[test]
