@@ -1381,7 +1381,7 @@ registered in 0x3002b560 (VERIFIED, strings).
 | 140 | `EV_FATIGUE_LAST_SOUND` | `fatigue_breath` (handle 0x3044c1f4) on the entity, case 0x30022b3c | VERIFIED |
 | 141 | `EV_FATIGUE_SOUND` | `sprint_breath_last` (0x3044c1f8), an alias no stock csv has; the game raises only 140 (`PM_PlayFatigueSound` 0x2a968, `PM_UpdateFatigue` 0x2aa22 in `game.mp.uo.i386.so`) | VERIFIED |
 | 160, 161 | `EV_DEPLOY_WEAPON`, `EV_BREAKDOWN_WEAPON` | the weapon's `deploySound` / `breakdownSound` (weaponInfo +0x110 / +0x114, base 0x30413580 stride 0x1c4) on the entity | VERIFIED |
-| 163..166, 173..175 | the fire events | `CG_FireWeapon` 0x30047d20: the weapon is the parm's low seven bits when set, else `es.weapon`; bit 7 has the client trace the bullet itself (0x30045550). On a vehicle (`eType` 12) the flash plays on `tag_altfire` for 164, `tag_secondary_flash` for 165 (the gunner), else `tag_flash`; a `gas` weapon (`weaponType` 4) returns before flash and sound | VERIFIED |
+| 163..166, 173..175 | the fire events | `CG_FireWeapon` 0x30047d20: the weapon is the parm's low seven bits when set, else `es.weapon`; bit 7 has the client trace the bullet itself (0x30045550). On a vehicle (`eType` 12) the flash plays on `tag_altfire` for 164, `tag_secondary_flash` for 165 (the gunner), else `tag_flash`, and shows its gunner the view's (`coduo-vehicles.md` 9); a `gas` weapon (`weaponType` 4) returns before flash and sound | VERIFIED |
 | 176 | `EV_BULLET_TRACER` | case 0x30023172: a tracer from `trBase` to `origin2` through 0x30048260, the weapon in `eventParm`, no chance roll (the server rolled `g_tracerChance` or `g_tracerChanceLMG`, `Bullet_Fire_Extended`); 1.1's cgame has no case for it and no 1.1 game raises it | VERIFIED |
 | 178 | `EV_BULLET_HIT` | pre-event 0x30048e60: the normal effect at `ByteToDir(parm)` and the reflected one at `ByteToDir(es.scale)`, both from the row of the shooter's weapon's `ammoType` (weaponDef +0x90; smg 0, pistol 1, rifle 2, lmg 3, hmg 4, umg 5, enum 0x30084368); `bullet_small_<surface>` for smg and pistol rounds, `bullet_large_<surface>` for the rest (0x30048ef3); no tracer from a grenade or projectile weapon | VERIFIED |
 | 181 | `EV_GRENADE_BOUNCE` | `satchel_bounce` (0x3044c200) for a weapon with `cloth` set (weaponDef +0x33c, the satchel), else `grenade_bounce_<surface>`; then the `grenade_bounce` effect row | VERIFIED |
@@ -3384,6 +3384,14 @@ loopback (`COD_VERSION=uo tools/run_server.sh`, mp_cassino dm).
   flamethrower's `xmodel/c_ge_eqp_tank` sits at 528, between 527's
   `w_ge_prj_flamethrower_game` and 529's pickup (VERIFIED, mp_foy `bas`
   capture `mp_foy-bas-uo.txt`).
+  The cgame's `BG_FillItems` (0x300103e0) gives a weapon's row its
+  `pickupModel`, the `worldModel` where that is empty
+  (0x3001041a..0x3001042f), and `CG_Item` (0x3001e680) draws the row's model
+  (VERIFIED (the instructions)). Nine stock files name one: `dp28_mp`,
+  `flamethrower_mp`, `mg30cal_mp`, `mg34_mp`, `smokegrenade_mp`, `sten_mp`,
+  `sten_silenced_mp` and, the same as their `worldModel`, `svt40_mp` and
+  `tt33_mp`; no 1.1, 1.5 or CoD2 file has the key, nor CoD4's field table
+  (VERIFIED, the paks and the tables). vcod: `entities::item_model`.
 - **Means of death.** `modNames` is UO's (section 12). The obituary sends
   `0x80 | mod` for 7, 8, 13, 15, 16, 17, 18, 20, 21 and 26, the weapon index
   otherwise (`obituary` 0x6a819, INFERRED (decompile)).

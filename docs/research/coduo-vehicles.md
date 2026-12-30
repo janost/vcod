@@ -193,8 +193,14 @@ snapshot entity.
 `CG_CalcViewValues` (0x30041a30) runs 0x30040580, then, unless rendering
 third person, `CG_VehicleView` (0x30040810) for a seat with a valid
 `viewlocked_entNum`, else `CG_OffsetFirstPersonView` (0x3003fb60)
-(INFERRED (decompile)). A seat takes no kick, bob, landing dip or lean
-(INFERRED). `cg_thirdPerson` plays no part: the cgame only registers it
+(INFERRED (decompile)). So a seat takes no damage kick, bob, landing dip or
+lean: all four are in 0x3003fb60, and the branch at 0x30041cb8..0x30041cd7
+runs one or the other (VERIFIED (the instructions)). In a retail film of a
+tank driver struck by a bazooka rocket the picture holds still under the red
+flash (VERIFIED, film). What still moves a seated view runs after
+`CG_CalcViewValues` for every view, the earthquakes (0x3001b550) and the
+shellshock (0x3003b670); the vehicle's own bumps come with its tags
+(INFERRED (decompile)). `cg_thirdPerson` plays no part: the cgame only registers it
 and resets it to 0 (VERIFIED (the instructions)).
 
 `CG_VehicleView` poses the vehicle first (0x30021d30), so every tag comes
@@ -314,6 +320,34 @@ the four-wheel's seat 3, the driver with a sighted weapon closes from
 `cg_fov` toward 70 (0x3007bf84) by `fWeaponPosFrac`; every other seat
 keeps `cg_fov`.
 
+### 5.1 The black at a new seat or view
+
+The cgame's own: no server command asks for it.
+
+- `CG_CalcFov` (0x3003ffc0) turns the screen black when the view gets into
+  another seat than the last one drawn (int 0x300dc9d8, compared at
+  0x300400f6), when a driver's hip or sighted view (`fWeaponPosFrac` 0 or
+  not) was not the one drawn the frame before (`cg.time` of each at
+  0x300dca10, compared at 0x300400ae..0x300400c3), and when it leaves the
+  seats (0x30040200) (VERIFIED (the instructions)). A four-wheel's seat 3
+  takes the arm of a man on foot (0x30040049) and touches none of the three
+  (VERIFIED (the instructions)). In a match timeout (0x30447fd0) the driver's
+  new view brings no black (0x300400c5, VERIFIED (the instructions)); vcod
+  has no such test.
+- The black holds until more than 50 ms of `cg.time` have passed, then fades
+  out over 700 ms (0x30040244..0x30040283, VERIFIED (the instructions)).
+- 0x3001a7c0 draws it, a black 640x480 rect last in the 2D pass (0x3001c0f1):
+  over the HUD, the chat and the scoreboard, with `cg_draw2D` 0 too; an
+  intermission returns before it (VERIFIED (the instructions)). The menus and
+  the console lie over it (INFERRED).
+- The alpha falls by the wall's milliseconds (trap 6 at 0x3001a7f8), the end
+  is tested against `cg.time` (VERIFIED (the instructions)). In play the two
+  clocks agree and it ends at 0. A `cl_avidemo` film takes less wall time
+  for a picture than the picture stands for, so there it reaches a quarter of
+  the light and jumps: 4 black pictures and 14 rising at 20 a second
+  (VERIFIED, film). vcod's (`play::seat::SeatFade`) runs on `cg.time` alone:
+  the same 4 and 14 pictures, a straight rise, no jump.
+
 ## 6. View weapon and HUD
 
 - `CG_AddViewWeapon` (0x30046570) draws no gun while `eFlags & 0x106000`,
@@ -333,8 +367,11 @@ keeps `cg_fov`.
   four-wheel seat while the predicted `fWeaponPosFrac` is 0, and a tank's
   seat 2. So the jeep driver and passengers 4..6 see their own body with
   the sight up (when the view leaves for the chase camera), and an
-  artillery crew always (INFERRED from the branches). INFERRED (decompile):
-  `CG_Player` runs the anim routine (0x30005860) before 0x30032fe0, whose
+  artillery crew always (INFERRED from the branches). A demo's recorder and a followed rider draw
+  by the same rule: both bits of 0xc0000 count, and 0x30032fe0 asks only for
+  `cg.snap`'s `clientNum` (INFERRED (decompile)); in a retail film of a jeep
+  driver's demo he sits at the wheel once the sight is up (VERIFIED, film).
+  INFERRED (decompile): `CG_Player` runs the anim routine (0x30005860) before 0x30032fe0, whose
   refusals return before it writes `lerpOrigin` (`cent+0x208`), so a
   hidden body's DObj is stepped where the entity pass left it; vcod poses
   it there undrawn for its tags (`cod11-events-and-fx.md` 2,
@@ -515,14 +552,14 @@ its trajectory fields.
   off configstring 7's `thompson_mp`) and firing shake
   (`play::seat::gunner_shakes`, `shake_phase`). The four-wheel riders'
   roll is `play::seat::seat_roll`, drawn in first person, a followed
-  rider's included.
+  rider's included. `LiveCx::view` leaves the kick and the bob out in a seat.
 - **The own body.** `play::seat::own_body_drawn` is 0x30032fe0's gate,
   read on the previous frame's predicted sight; `play::seat::own_body`
   builds the entity `BG_PlayerStateToEntityState` would, drawn by the seat
   path of `entities::build_instances`. The gunner's snap and the
   four-wheel's turn go through `PlayInput::set_view`, the trap 0xf7 write.
-  A followed rider gets the seat camera on the snapshot's view, without
-  the writes.
+  A followed rider, a demo's recorder too, gets his own body and the seat
+  camera on the snapshot's view, without the writes.
 - **Other riders.** The cgame's seat placement 0x30032fe0 reruns the
   server's `G_PlayerVehiclePositionAndBlend` on the drawn vehicle:
   - It writes `AxisToAngles` of the seat tag's axis into the entity's
@@ -577,6 +614,16 @@ its trajectory fields.
   `nextvehslot`/`prevvehslot` in a seat; `v cl_run` sets the cvar and
   `v cl_stance` the stance.
 - **View weapon and fov** as sections 5 and 6.
+- **The gunner's flash** is the fired weapon's `viewFlashEffect` in his own
+  view and in one that follows him (`fx::registry::view_flash`).
+  `CG_FireWeapon` sets its first person flag when `cg.snap`'s
+  `viewlocked_entNum` is the vehicle and the viewed client's seat is 2
+  (0x30047e8e..0x30047eb2), and the flash (0x30045c10) is the world's for
+  everybody else and where the file names no view's (VERIFIED (the
+  instructions)). The event names the weapon: mp_cassino's Panzer IV fires
+  `mg42_turret_mp`, mp_peaks' Willys `50cal_tank_mp` (VERIFIED, capture), the
+  two guns on vehicles whose files name a view flash of their own (VERIFIED,
+  the paks).
 - **The steering wheel.** The vehicle callback (0x30020540) turns
   `tag_steeringwheel` by the lerped steer × 0.75 (`0x3007be38`), or × 4.0
   (`0x3007be40`) when `cg.snap`'s player sits in this vehicle's seat 1

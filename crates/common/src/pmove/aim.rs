@@ -330,7 +330,7 @@ pub fn add_muzzle_bob(ps: &PlayerState, at: Vec3) -> Vec3 {
 /// (`adsOverlayReticle`) leaves the state alone, the last view included, while the sight is up at
 /// all.
 fn sway(
-    ps: &PlayerState,
+    frac: f32,
     aim: &AimDef,
     ads_weapon: bool,
     st: &mut AimState,
@@ -338,7 +338,6 @@ fn sway(
     msec: i32,
     scale: f32,
 ) {
-    let frac = ps.weapon_pos_frac;
     if ads_weapon && frac > 0.0 && aim.ads_overlay_reticle {
         return;
     }
@@ -724,14 +723,14 @@ fn forward_to_angles(f: [f32; 3]) -> [f32; 2] {
 /// `thompson_MP` copy of the playerstate at scale 2 (0x30015ca0 from 0x30040810,
 /// docs/research/coduo-vehicles.md 5).
 pub fn step_turn_sway(
-    ps: &PlayerState,
+    frac: f32,
     def: &WeaponDef,
     st: &mut AimState,
     view: [f32; 3],
     msec: i32,
     scale: f32,
 ) -> [f32; 3] {
-    sway(ps, &def.aim, def.aim_down_sight, st, view, msec, scale);
+    sway(frac, &def.aim, def.aim_down_sight, st, view, msec, scale);
     st.sway_offset
 }
 
@@ -740,7 +739,7 @@ pub fn step_turn_sway(
 pub fn gun_angles(ps: &PlayerState, st: &mut AimState, input: &AimInput) -> Option<[f32; 3]> {
     let def = input.def?;
     sway(
-        ps,
+        ps.weapon_pos_frac,
         &def.aim,
         def.aim_down_sight,
         st,
@@ -1019,9 +1018,8 @@ mod tests {
     #[test]
     fn the_turn_sway_lags_the_view_and_a_scope_freezes_it() {
         let def = sniper();
-        let ps = still(0.0);
         let mut st = AimState::default();
-        sway(&ps, &def.aim, true, &mut st, [0.0, 10.0, 0.0], 50, 1.0);
+        sway(0.0, &def.aim, true, &mut st, [0.0, 10.0, 0.0], 50, 1.0);
         let want = 54.0 * (360.0 / 65536.0);
         assert!(
             (st.sway_angles[1] - want).abs() < 1e-5,
@@ -1029,9 +1027,8 @@ mod tests {
             st.sway_angles[1]
         );
         assert_eq!(st.last_view, [0.0, 10.0, 0.0]);
-        let scoped = still(0.5);
         let before = st;
-        sway(&scoped, &def.aim, true, &mut st, [0.0, 20.0, 0.0], 50, 1.0);
+        sway(0.5, &def.aim, true, &mut st, [0.0, 20.0, 0.0], 50, 1.0);
         assert_eq!(st, before);
     }
 
