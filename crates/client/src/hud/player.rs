@@ -33,6 +33,8 @@ use vcod_common::net::protocol::CsLayout;
 /// `cg_crosshairAlpha` and `cg_crosshairAlphaMin` at their cvar-table defaults.
 const CROSSHAIR_ALPHA: f32 = 1.0;
 const CROSSHAIR_ALPHA_MIN: f32 = 0.7;
+/// `cg_crosshairNoGun`: what `cg_drawGun 0` draws for a weapon with no `reticleCenter`.
+pub(super) const NO_GUN_CENTER: &str = "gfx/reticle/hud@center_ads.tga";
 const WHITE: [f32; 4] = [1.0; 4];
 
 /// The playerstate's damage-feedback fields; they never clear, so only a
@@ -201,7 +203,7 @@ impl PlayerHud {
             scope::build(def, scope::Layout::of(f.protocol), at, screen, out);
         }
         if let Some(def) = p.weapon.filter(|_| f.draw.crosshair) {
-            crosshair(def, p, raising, v, out);
+            crosshair(def, p, raising, f.draw.gun, v, out);
         }
     }
 
@@ -831,9 +833,17 @@ fn arm_offset(
 /// The images are sized in window pixels; only the arms' travel scales with the
 /// screen. `raising` picks `adsCrosshairInFrac` over `adsCrosshairOutFrac`.
 /// What hides, colours and swells it: cod11-hud-protocol.md 9.2.
-fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &mut Vec<HudQuad>) {
+fn crosshair(
+    def: &WeaponDef,
+    p: &PlayerView,
+    raising: bool,
+    draw_gun: bool,
+    v: &Virtual,
+    out: &mut Vec<HudQuad>,
+) {
     let fade = 1.0 - scope::overlay_frac(def, p.ads_frac, raising).unwrap_or(0.0);
-    if fade * CROSSHAIR_ALPHA < 0.01 || p.ads_frac >= 1.0 {
+    let full_sight = p.ads_frac >= 1.0;
+    if fade * CROSSHAIR_ALPHA < 0.01 || (full_sight && draw_gun) {
         return;
     }
     if let WEAPON_RAISING | WEAPON_DROPPING | WEAPON_RELOADING | WEAPON_MELEE_WINDUP
@@ -861,13 +871,31 @@ fn crosshair(def: &WeaponDef, p: &PlayerView, raising: bool, v: &Virtual, out: &
         ..HudQuad::rect([x, y, s, s], rgba, texture)
     };
 
+    let center_rgba = [rb, 1.0, rb, CROSSHAIR_ALPHA * fade];
+    if !draw_gun && shrink < 1.0 {
+        let s = (1.5 - shrink) * def.reticle_center_size;
+        let [x, y] = scope::gun_point(p.gun_dir.unwrap_or([1.0, 0.0, 0.0]), p.fov, v.screen());
+        let center = def.reticle_center.as_deref().unwrap_or(NO_GUN_CENTER);
+        let (x, y) = (x - s / 2.0, y - s / 2.0);
+        out.push(px_quad(x, y, s, HudQuad::UNIT_UVS, center_rgba, center));
+        if full_sight {
+            return;
+        }
+    }
+
     if let Some(center) = &def.reticle_center {
         let cooking = def.weapon_type == "grenade" && def.cook_off_hold;
         let pulse = if cooking { p.grenade_ms % 1000 } else { 0 };
         let s = (def.reticle_center_size + pulse as f32 * 0.01) * shrink;
         let uvs = HudQuad::UNIT_UVS;
-        let rgba = [rb, 1.0, rb, CROSSHAIR_ALPHA * fade];
-        out.push(px_quad(cx - s / 2.0, cy - s / 2.0, s, uvs, rgba, center));
+        out.push(px_quad(
+            cx - s / 2.0,
+            cy - s / 2.0,
+            s,
+            uvs,
+            center_rgba,
+            center,
+        ));
     }
     let Some(side) = &def.reticle_side else {
         return;
@@ -1507,7 +1535,7 @@ pub(crate) mod tests {
                 ..view(&ammo, &[])
             };
             let mut out = Vec::new();
-            crosshair(&def, &p, false, &v, &mut out);
+            crosshair(&def, &p, false, true, &v, &mut out);
             assert_eq!(out.len(), 4, "four arms, no centre image");
             let (cx, cy) = (960.0, 540.0);
             let top = &out[0].verts;
@@ -1525,7 +1553,7 @@ pub(crate) mod tests {
     /// The crosshair `def` draws for `p` on a 640 by 480 window.
     fn reticle(def: &WeaponDef, p: &PlayerView) -> Vec<HudQuad> {
         let mut out = Vec::new();
-        crosshair(def, p, false, &Virtual::new((640.0, 480.0)), &mut out);
+        crosshair(def, p, false, true, &Virtual::new((640.0, 480.0)), &mut out);
         out
     }
 
@@ -1537,6 +1565,38 @@ pub(crate) mod tests {
             ..view(&ammo, &[])
         };
         assert!(reticle(&carbine(), &p).is_empty());
+        // `cg_drawGun` 0's second centre, on the gun and grown as the arms shrink.
+        let noted = WeaponDef {
+            reticle_center: Some("dot".into()),
+            ..carbine()
+        };
+        for (def, image, half, sight, others) in [
+            (&carbine(), NO_GUN_CENTER, 1.0, 0.5, 4),
+            (&carbine(), NO_GUN_CENTER, 1.5, 0.9, 4),
+            (&carbine(), NO_GUN_CENTER, 2.0, 1.0, 0),
+            (&noted, "dot", 2.0, 1.0, 0),
+        ] {
+            let case = format!("{image} at {sight}");
+            let p = PlayerView {
+                weapon: Some(def),
+                ads_frac: sight,
+                fov: (90.0, 90.0),
+                gun_dir: Some([1.0, 0.5, 0.0]),
+                ..view(&ammo, &[])
+            };
+            let mut out = Vec::new();
+            let mut f = at(0);
+            f.draw.gun = false;
+            let v = Virtual::new((640.0, 480.0));
+            PlayerHud::default().reticles(&p, &f, &v, &mut out);
+            if half > 1.0 {
+                let q = out.remove(0);
+                assert_eq!(*q.texture, *image, "{case}");
+                assert_eq!(q.verts[0], [160.0 - half, 240.0 - half], "{case}");
+                assert_eq!(q.verts[2], [160.0 + half, 240.0 + half], "{case}");
+            }
+            assert_eq!(out.len(), others, "{case}");
+        }
         let hidden: Vec<u8> = (0..=13)
             .filter(|&weapon_state| {
                 let p = PlayerView {
@@ -1607,7 +1667,7 @@ pub(crate) mod tests {
         let v = Virtual::new((640.0, 480.0));
         let side = |raising: bool| {
             let mut out = Vec::new();
-            crosshair(&def, &p, raising, &v, &mut out);
+            crosshair(&def, &p, raising, true, &v, &mut out);
             out[0].verts[1][0] - out[0].verts[0][0]
         };
         // 0.3 into the in-frac's 0.5 tail shrinks it to 0.7; 0.8 is not yet
@@ -1770,6 +1830,7 @@ pub(crate) mod tests {
             &carbine(),
             &p,
             false,
+            true,
             &Virtual::new((640.0, 480.0)),
             &mut out,
         );

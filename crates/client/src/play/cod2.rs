@@ -513,6 +513,12 @@ impl Cod2Session {
     /// [`Self::poll`] reading at most `max` datagrams, so a flood cannot
     /// hold the frame.
     fn poll_at_most(&mut self, fs: Option<&Pk3Fs>, max: usize) {
+        // Before the reads: a full ring has written over the key of what waits.
+        if self.client.overflowed() {
+            self.dropped
+                .get_or_insert_with(|| JoinError::Overflow.to_string());
+            return;
+        }
         let mut buf = vec![0u8; 0x10000];
         let mut read = 0;
         while read < max
@@ -588,9 +594,6 @@ impl Cod2Session {
             && self.dropped.is_none()
         {
             self.dropped = Some(JoinError::TimedOut.to_string());
-        }
-        if self.client.overflowed() && self.dropped.is_none() {
-            self.dropped = Some(JoinError::Overflow.to_string());
         }
         if self.cp_owed
             && let Some(fs) = fs
@@ -3285,6 +3288,17 @@ pub(crate) mod tests {
         assert_eq!(
             s.dropped.as_deref(),
             Some("CL_ParseServerMessage: Illegible server message 9")
+        );
+        s.dropped = None;
+        for i in 1..=129 {
+            s.send_command(&format!("say {i}"));
+        }
+        send(&[]);
+        s.poll(None);
+        assert_eq!(
+            s.dropped.as_deref(),
+            Some("EXE_ERR_CLIENT_CMD_OVERFLOW"),
+            "an overflow before a message whose key it wrote over"
         );
     }
 
