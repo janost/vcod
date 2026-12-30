@@ -317,6 +317,7 @@ pub fn model_parts(
             verts,
             indices,
             material: mi,
+            tiles: false,
         });
         parts.push(SurfacePart {
             bits: s.part_bits,

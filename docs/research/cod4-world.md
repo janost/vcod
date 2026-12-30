@@ -2116,6 +2116,11 @@ vcod:
   there, 0x62a2ac and 0x62a314). The corrected copy the static model
   passes read is 0xcc9f32c: origin, then rigid scale at 0xcc9f338 and bias
   at 0xcc9f33c. VERIFIED (0x5faeac, 0x63b3da, 0x63b3ea).
+- The entities' ramps are of the same `f`: 0x5fadf0 makes a second pair of
+  `r_lodScaleSkinned` and `r_lodBiasSkinned` (0xd569724, 0xd569638), and the
+  entity path picks one by the model's byte +7 (0x604e7e..0x604eb2). VERIFIED (the
+  instructions). At the defaults both are `f` and 0, 4/3 of the true distance at
+  80 degrees across 4:3 and 1 across 16:9. vcod: `LodView::new`, off the rigid pair.
 - The camera's static model pass (0x63ac70) takes every placement the
   cell walk marked and computes `d = |origin - lodOrigin| * scale + bias`
   (`GfxStaticModelDrawInst` origin +4). VERIFIED (0x63adb2-0x63ae29). A

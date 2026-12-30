@@ -14,7 +14,7 @@ use crate::model;
 use crate::shader::{RgbGen, Sprite};
 use crate::static_light::{self, ModelLights, StaticLighting};
 use glam::{Mat3, Vec3};
-use std::collections::{BTreeMap, HashMap};
+use std::collections::{BTreeMap, HashMap, HashSet};
 use std::ops::Range;
 
 mod hide;
@@ -51,6 +51,8 @@ pub struct Batch {
     pub skin: String,
     pub first_index: u32,
     pub index_count: u32,
+    /// Whether a surface with the skin tiles, in any model and LOD placed.
+    pub tiles: bool,
     /// A reflecting skin's placement: its model's left and up axes in the
     /// world, which `tcGen environment` reflects in (CoDMP.exe 0x505580
     /// draws a static model's own vertices in its frame).
@@ -427,6 +429,7 @@ fn build_with(
     let mut vert_colour: Vec<[u8; 4]> = Vec::new();
     let mut vert_tangent: Vec<[[f32; 3]; 2]> = Vec::new();
     let mut groups: BTreeMap<GroupKey, Vec<u32>> = BTreeMap::new();
+    let mut tiled: HashSet<String> = HashSet::new();
 
     // per placement and LOD: skin -> (offset in the group, count); plus bounds
     let mut runs: Vec<(u32, u8, GroupKey, u32, u32)> = Vec::new();
@@ -490,6 +493,9 @@ fn build_with(
                 });
                 if draw.light == SkinLight::Skip {
                     continue;
+                }
+                if surf.tiles && !tiled.contains(skin) {
+                    tiled.insert(skin.clone());
                 }
                 for v in &surf.verts {
                     let mut dv = bake(p, rot, v);
@@ -597,6 +603,7 @@ fn build_with(
         batch_of.insert(key.clone(), (batches.len() as u32, indices.len() as u32));
         let (skin, placement) = key;
         batches.push(Batch {
+            tiles: tiled.contains(&skin),
             skin,
             first_index: indices.len() as u32,
             index_count: idx.len() as u32,

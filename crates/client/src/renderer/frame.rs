@@ -423,6 +423,7 @@ impl Renderer {
         let lod_view = model::LodView {
             forced: self.lod_force,
             ..model::LodView::new(
+                self.lod_game,
                 frame.fov_x,
                 crate::camera::fov_y(frame.fov_x, frame.aspect),
                 self.lod_cvars.0,

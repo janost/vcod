@@ -1229,6 +1229,11 @@ puddles). Against the whole ATI program without `GL_NV_fog_distance` on either
 side, mp_harbor's shot passed at 0.5% of blocks off, the water's mean colour
 within 0.3 of 255 and its spread within 0.2.
 
+mp_italy's water (`sfx/mp_italywater`, a patch before a wading player, the mean
+of 25 pictures): the stock program under Mesa (61.1, 54.8, 46.7), the whole one
+(49.1, 42.2, 35.8), vcod (48.5, 41.8, 35.5). VERIFIED (live). So stock retail's
+lighter, greener water there is the unwritten `r2` too.
+
 ## 8. What vcod leaves out, and what it draws past the grammar
 
 What vcod leaves out or substitutes, each with its census justification,
@@ -1781,7 +1786,8 @@ vcod (`vcod_common::deform`, `vs_stage` in `shader.wgsl`):
 
 - VERIFIED, CoDMP.exe: the shader-type path (0x4fc0c0) builds
   `shadertypes/` (0x546cd4, loaded at 0x4fbf3c) + `world/` (0x546c00,
-  loaded at 0x4fc182) or `model/` (0x546c0c, at 0x4fc142) + the type +
+  loaded at 0x4fc182) or `model/` (0x546c0c, at 0x4fc142), or `2d/`
+  for a HUD or menu image (lightmap index -4), + the type +
   `.stype` (0x546ca4), and warns `shader type '%s' is a world shader
   type, but '%s' is %s` (0x546ab0) on a mismatch.
 - VERIFIED, pak4 `shadertypes/world/` (71 types): `alphaFunc GE128` in

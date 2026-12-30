@@ -534,8 +534,9 @@ pub struct Renderer {
     /// `r_dynamiclight`, read every frame: 0 none, 1 world and models,
     /// anything else models only (0x4e9cb0).
     pub(crate) dynamic_light: i32,
-    /// `r_lodscale`, `r_lodbias` (Model Detail).
+    /// `r_lodscale`, `r_lodbias` (Model Detail), and whose rule reads them.
     pub(crate) lod_cvars: (f32, f32),
+    pub(crate) lod_game: vcod_common::game::Game,
     /// CoD1's `r_highLodDist`, `r_mediumLodDist`, `r_lowLodDist` and
     /// `r_lodViewDist` (cheats).
     pub(crate) lod_force: model::LodForce,
@@ -1147,6 +1148,7 @@ impl Renderer {
             view_aspect: None,
             dynamic_light: 1,
             lod_cvars: (1.0, 0.0),
+            lod_game: vcod_common::game::Game::Cod1,
             lod_force: model::LodForce::default(),
             cod4_options: Cod4Options::default(),
             depth_prepass: false,

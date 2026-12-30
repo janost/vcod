@@ -1390,6 +1390,9 @@ impl Renderer {
         fs: &Pk3Fs,
         models: &[&model::Model],
     ) -> Vec<Option<ModelHandle>> {
+        for m in models {
+            self.dynamic.materials.note_tiled(m);
+        }
         // the skins the uploads will read: every LOD of a model whose LOD 0
         // draws, as `upload_dynamic_model` stops at an empty LOD 0
         let meshes = models
@@ -1534,6 +1537,7 @@ impl Renderer {
         fs: &Pk3Fs,
         model: &model::Model,
     ) -> Option<ModelHandle> {
+        self.dynamic.materials.note_tiled(model);
         // every LOD's skins and their stage images, decoded on every core
         self.prefetch_skins(
             fs,

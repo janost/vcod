@@ -428,7 +428,10 @@ impl HudUpload<'_> {
         if !pass.textures.contains_key(key) {
             // A default-if-missing quad that resolves draws as its own name.
             let name = default_shader_fallback(key).unwrap_or(key);
-            let how = hud_image(name, self.lib.get(name), &pass.mip_names);
+            let typed = super::world_load::image_type(fs, "2d", name);
+            let typed = typed.map(|sh| Material::from_shader(&sh));
+            let sh = typed.as_ref().or_else(|| self.lib.get(name));
+            let how = hud_image(name, sh, &pass.mip_names);
             let material_image = cod2_hud_image(fs, self.lib, name);
             let key_image = (unfiltered(key), material_image);
             let tex = self.load(pass, fs, key_image, self.image_map, how);
@@ -781,9 +784,9 @@ pub(super) struct HudImage {
     pub(super) nearest: bool,
 }
 
-/// A script's keywords, else 3 (mipmapped, picmipped, repeating) from `RE_RegisterShader`, for the
-/// names in `mip_names`, and 0x30 (clamped) from `RE_RegisterShaderNoMip`. A CoD4 name says its
-/// filter in front.
+/// A script's or a `.stype`'s keywords, else 3 (mipmapped, picmipped, repeating) from
+/// `RE_RegisterShader`, for the names in `mip_names`, and 0x30 (clamped) from
+/// `RE_RegisterShaderNoMip`. A CoD4 name says its filter in front.
 pub(super) fn hud_image(
     name: &str,
     sh: Option<&Material>,
@@ -833,13 +836,7 @@ pub(super) fn hud_image_key(name: &str) -> String {
 /// 0x58 (`NoMip`): each weapon's four icons (`CG_RegisterWeapon`, cgame
 /// 0x30034cf0) and `CG_RegisterGraphics`' names (0x30020da0).
 pub(super) fn hud_mip_names(weapons: &[Option<vcod_common::weapon::WeaponDef>]) -> HashSet<String> {
-    const GRAPHICS: [&str; 5] = [
-        "gfx/2d/net",
-        "gfx/2d/backtile",
-        "gfx/2d/select",
-        "gfx/hud/hud@objective_friendly",
-        "gfx/hud/hud@objective_friendly_chat",
-    ];
+    const GRAPHICS: [&str; 3] = ["gfx/2d/net", "gfx/2d/backtile", "gfx/2d/select"];
     let mut names: HashSet<String> = GRAPHICS.iter().map(|n| n.to_string()).collect();
     for def in weapons.iter().flatten() {
         names.extend(hud::weapon_icons(def).map(|icon| hud_image_key(icon)));

@@ -569,10 +569,12 @@ leaves it (vcod_common's `F80`). VERIFIED (the disassembly).
   is a copy of the earlier's built bone (`DObjCreateDuplicateParts`); every
   shared name, not only the root's: the head's `j_spine4`, `j_neck` and
   `j_head` copy the body's, the helmet's `j_head`, `j_head_end` and
-  `j_helmet` the head's. VERIFIED (gdb: the copies' words equal).
-  vcod's skeleton merges only an attachment's root (section 2), so its
-  helmet's two other bones sit at their bind under `j_head`; nothing
-  traces or tags them. A root of model 0 keeps its local and takes the
+  `j_helmet` the head's. VERIFIED (gdb: the copies' words equal; the loop
+  looks through every model before it, Mac 0x74660, and runs for a part
+  attached with no tag only). 1.1 (`CoDMP.exe` 0x481290) and 1.7
+  (`iw3mp.exe` 0x57dc21) do the same. VERIFIED (the code). The death anims
+  key `j_helmet`, so a dead man's `helmet_german_africa` slips back off his
+  forehead. vcod: `Skeleton::build_grafted`. A root of model 0 keeps its local and takes the
   weight (0x80bc34e): `2 / s` with `s` the stored square sum, a zero quat
   becoming `w` 1, weight 2. Any other bone: the quat its local's times its
   parent's, a control bone's its parent's times its local's (0x80bc452,

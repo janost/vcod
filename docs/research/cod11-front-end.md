@@ -1470,8 +1470,9 @@ file).
   typed skins (`type@image`) of the models registered before the precache
   ends draw from `*sheet%03i` atlases, with the sheet path's picmip
   (0x4ef590) and remapped texture coordinates. vcod uploads each such
-  image alone. The surface class gate, the packer and the coordinate
-  remap are 14.4.2 to 14.4.4; why vcod does not port them is 14.4.5.
+  image alone, with the levels a sheet gives it. The surface class gate, the
+  packer and the coordinate remap are 14.4.2 to 14.4.4; what vcod does of
+  them is 14.4.5.
 - `r_texturebits`. VERIFIED, 0x4ebe30, uncompressed only (a compressed
   format returns at once): an image with any alpha below 255 goes up as
   `GL_RGBA4` (0x8056) with 16, `GL_RGBA8` with 32, else generic `GL_RGBA`;
@@ -1482,7 +1483,7 @@ file).
   INFERRED: HUD and menu images take `r_texturebits` like world ones.
 - Texture gamma on 2D images. INFERRED from `cod11-gamma.md` section 3
   (0x4eaa90 is called at 0x4ec124 on the resample and mip path only): a 2D
-  image with flag 1 (a weapon icon, a `CG_RegisterGraphics` name, a
+  image with flag 1 (a weapon icon without a type, a `CG_RegisterGraphics` name, a
   scripted block without `nomipmaps`) or one picmip shrinks takes the
   texture gamma; one uploaded unmipped at its own size keeps its bytes.
   0x4ebf20 applies the rule to every image.
@@ -1596,9 +1597,9 @@ file).
   configstrings 21..28 (status icons) and 1501 on (script
   `precacheShader`). So an implicit 2D image (flags 3, or 0x30 for
   `NoMip`) is mipmapped, picmipped and repeating when it is a weapon icon
-  or one of the five `CG_RegisterGraphics` names, else unmipped,
-  unpicmipped and clamped. A scripted 2D shader is mipmapped unless it says
-  `nomipmaps`.
+  or one of the `CG_RegisterGraphics` names, else unmipped, unpicmipped and
+  clamped. A scripted 2D shader is mipmapped unless it says `nomipmaps`,
+  and so is a typed one (`hud@`, 14.4.1), which every stock weapon icon is.
 - VERIFIED (cgame decompilation): `CG_RegisterWeapon` returns at once for
   index 0 and for a weapon already registered (0x301a69dc). It is called
   with an index into configstring 7's table from the item walk 0x30036080
@@ -1726,18 +1727,27 @@ file).
   `weapons/mp/stielhandgranate_mp`: its `hudIcon` and `ammoIcon` are
   `gfx/icons/hud@steilhandgrenate.tga`. 0x4fc5c0 cuts a name at its first
   `.` (14.4, "Model skins"), so the item icon and the weapon's two icons
-  are one shader, and both paths register it mipmapped.
+  are one shader, and both paths register it through trap 0x30.
 - INFERRED: nothing draws the item icon. The handle lands at `+0xc` of
   the item's 0x24-byte row at 0x301dc3e0, and neither the item draw
   (0x3001adf2..0x3001ae5a) nor the pickup sound path (0x3001e0b4, which
   reads `+0x1c` and `+0x20`) reads it. No wider search was made.
-- So every 1.1 path that registers a weapon icon registers it mipmapped.
-  The 2026-11-21 census found no stock `precacheShader` or menu that
-  names one of the 58 stock icon paths, so no stock weapon icon can be
-  cached unmipped first. vcod: `hud_pass::hud_mip_names` mips all four
-  icons of every weapon in configstring 7. When retail registers an icon
-  (at load, or when the weapon is first drawn) changes no pixel, so vcod
-  is unchanged.
+- A typed 2D name takes its flags from its type, not from the trap.
+  VERIFIED (the instructions), 0x4fc0c0: lightmap index -4, which both 2D
+  traps pass, builds `@2d/<type>` (0x2f6432 stored as the directory), and
+  the template's `$texturename` stage loads the image with the template's
+  flags. VERIFIED, `shadertypes/2d/` (1.1 pak4, UO pakuo01): `hud`,
+  `hudadd`, `menu`, `cursorhint`, `scope` and `warning` say `nomipmaps`,
+  `headicon` does not; all say `nopicmip`; all but `warning` clamp.
+  VERIFIED, census of the stock `weapons/mp/` files: every icon that is no
+  reticle is `hud@`. So no stock weapon icon has mipmaps, and only a mod's
+  icon without an `@` takes the trap's flag.
+- VERIFIED, the weapon list in retail 1.1, 1.5 and UO at 800 x 600: the
+  icons have the texels of level 0. With a mip chain they draw one level
+  down and soft.
+- vcod: `renderer::world_load::image_type` reads the type, `hud_pass`
+  uploads by it; `hud_pass::hud_mip_names` holds the names that a trap 0x30
+  registers, for those without a type.
 
 #### 14.4.2 The texture sheets: which images
 
@@ -1874,6 +1884,22 @@ candidates".
   `GL_REPEAT`. And the levels past the image's 1x1 differ (for a
   compressed image, the levels under 4x4, which 0x4ef020 leaves
   unwritten).
+- An uncompressed image on a sheet loses its `#N` levels. VERIFIED (the
+  instructions), 0x4ef590: only the picmip loop calls 0x4eb1d0 with the
+  image's name, and a `GL_RGBA` image then copies one level into its slot
+  (0x4ef530). VERIFIED, 0x4ef8e0: 0x4ec490 builds the sheet's chain under
+  the name `*sheet%03i`, which has no `#`. So each level below the first is
+  the box filter's. VERIFIED, retail at 800 x 600 (mp_brecourt 1.1, mp_foy
+  UO): the trees are smooth with the defaults and as grainy as their `#1`
+  and `#2` files with `r_optimizeTextures 0`, and nothing else changes.
+- VERIFIED, `r_debugOptTex 1` on the 12 MP maps of the 1.1 paks and on 21
+  of UO's: the `#N` skins of the leaves are on sheets, but for one skin that
+  found no partner of its size on mp_chateau, mp_hurtgen and mp_rocket
+  (1.1), and mp_hurtgen, mp_kharkov, mp_peaks, mp_rhinevalley and
+  mp_uo_hurtgen (UO). That one loads alone (0x4ee8a0) and keeps its levels.
+  VERIFIED, census: the trunks' `#N` skins are class 2 and load alone, but
+  for `wood@firtrunk#0` (class 0), whose `#5` has the wrong size. On its
+  sheet nothing asks for it; alone, 1.1 would refuse the image.
 - INFERRED: on a class 1 surface, the coordinates past 0..1 (at most
   0.0475 of the image) read the neighbouring slot, or the far side of the
   sheet, where the image alone wraps onto itself. VERIFIED, census: that
@@ -1889,9 +1915,11 @@ candidates".
   `viewhands@default.jpg` (4x4 placeholders), `glass@lightbulb_off.dds`
   and `metal@black.dds` (8x8), and `metal@rifle_low_lod.jpg` (16x8).
 - INFERRED: the sheets save texture memory, binds and draw calls. vcod
-  builds no sheets. It uploads each skin alone, as retail does at
-  `r_optimizeTextures 0`, so a class 0 surface draws the same texels. The
-  packer is not ported. What it would add is the border filtering, the
+  builds no sheets. It uploads each skin alone, and a typed one that no
+  surface tiles without its `#N` levels (`ImageRule::skin`), so a class 0
+  surface draws the same texels. The packer is not ported, so the few skins
+  that retail leaves without a partner are smooth in vcod. What it would add
+  is the border filtering, the
   class 1 slivers and the small-image picmip quirk at a non-default
   `r_picmip2`. Each depends on how the whole level packs, and each is an
   artifact of the packing, not something the art asks for. With no
