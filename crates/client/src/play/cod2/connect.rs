@@ -369,14 +369,16 @@ impl Cod2Session {
                 s.disconnect();
                 return Err(cancel.error());
             }
-            if s.view.gamestates == 0 && since(s.last_msg) > timeout {
-                return Err(JoinError::NoGamestate(to.to_string()).into());
-            }
+            // Read before the poll: what waits in the socket was sent by then.
+            let now = clock_now();
             s.poll(None);
             if let Some(why) = s.dropped.take() {
                 // `Com_Error`'s `CL_Disconnect`: the server hears of it.
                 s.disconnect();
                 return Err(JoinError::Refused(why).into());
+            }
+            if s.view.gamestates == 0 && now.saturating_duration_since(s.last_msg) > timeout {
+                return Err(JoinError::NoGamestate(to.to_string()).into());
             }
             s.send_due()?;
             clock_sleep(Duration::from_millis(2));
@@ -641,7 +643,10 @@ mod tests {
 
     #[test]
     fn a_connect_waits_while_the_server_still_sends() {
+        use crate::harness::sim;
         let (server, addr) = silent();
+        let clock = sim::Clock::new();
+        sim::install(Some(clock.clone()));
         let wait = Duration::from_secs(1);
         let c = Cod2Session::connect_in_background(
             &addr,
@@ -654,15 +659,25 @@ mod tests {
         answer(&oob::packet("challengeResponse 9"));
         packet(&server, "connect");
         answer(&oob::packet("connectResponse"));
-        for _ in 0..30 {
-            // A sequence already read.
-            answer(&[0; 8]);
-            let sent = Instant::now();
-            std::thread::sleep(Duration::from_millis(50));
-            // A machine that stood still was silent itself.
-            assert!(c.running() || sent.elapsed() >= wait, "given up too soon");
+        let start = clock.now();
+        let mut last = None;
+        while let Some(t) = clock.turn(|| c.job.is_finished()) {
+            if last.is_none() {
+                // A sequence already read.
+                answer(&[0; 8]);
+            }
+            if t - start >= wait * 2 && last.is_none() {
+                clock.stand_still(wait * 3);
+                last = Some(clock.now());
+            }
+            clock.served(clock.now());
         }
-        assert!(ends_in(&c.job, SOON));
+        sim::install(None);
+        let waited = clock.now() - last.expect("given up while the server sent");
+        assert!(
+            waited > wait && waited < wait * 2,
+            "{waited:?} after the machine stood still"
+        );
         let e = c.poll().unwrap().err().unwrap();
         let why = e.downcast_ref::<JoinError>();
         assert_eq!(why, Some(&JoinError::NoGamestate(addr)));
