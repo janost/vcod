@@ -560,6 +560,7 @@ mod tests {
             max_height: 10,
             page: "images/p.iwi".into(),
             pages: vec!["images/p.iwi".into()],
+            codes: &font::COLORS,
         }
     }
 

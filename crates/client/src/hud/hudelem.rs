@@ -653,6 +653,7 @@ pub(crate) mod tests {
             max_height: 10,
             page: "fonts/test".into(),
             pages: vec!["fonts/test".into()],
+            codes: &super::font::COLORS,
         }
     }
 
