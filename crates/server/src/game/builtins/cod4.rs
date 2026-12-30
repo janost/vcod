@@ -522,15 +522,7 @@ pub fn spawn_weapon(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, h
 fn spawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: bool) -> Item4 {
     let (own, alt) = pickup_ammo(host, index);
     let [origin, angles] = ["origin", "angles"].map(|f| host.vec_field(cx, id, f));
-    let c4 = host.cod4();
-    let model = c4.weapons.get(index - 1).and_then(|n| {
-        let file = c4.weapon_files.get(n)?;
-        file.world_models.first()?.clone()
-    });
-    if let Some(m) = model {
-        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(&m));
-        let _ = host.write_field(cx, id, field, Value::String(m));
-    }
+    set_item_model(host, cx, id, index, 0);
     Item4 {
         id,
         weapon: index as u32,
@@ -549,6 +541,23 @@ fn spawn_item(host: &mut GameHost, cx: &mut Cx, id: EntId, index: usize, hangs: 
         clip: own.clip,
         stock: own.stock,
         alt,
+    }
+}
+
+/// `G_SetModel` off the weapon's world models, `G_SpawnItem`'s (0x80907af) and `LaunchItem`'s
+/// (0x80914b4).
+pub(super) fn set_item_model(
+    host: &mut GameHost,
+    cx: &mut Cx,
+    id: EntId,
+    index: usize,
+    variant: usize,
+) {
+    let c4 = host.cod4();
+    let file = (c4.weapons.get(index - 1)).and_then(|n| c4.weapon_files.get(n));
+    if let Some(Some(m)) = file.and_then(|f| f.world_models.get(variant)) {
+        let (field, m) = (cx.intern_folded("model"), cx.intern_exact(m));
+        let _ = host.write_field(cx, id, field, Value::String(m));
     }
 }
 
