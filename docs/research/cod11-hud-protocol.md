@@ -1738,6 +1738,29 @@ draws the turret's reticle, or nothing when `0x302074d4` is `0x3ff`
 (`cod11-turrets.md` section 14.4). vcod draws that in place of the weapon
 reticle.
 
+VERIFIED, `0x30016760` past the scope overlay, in order: it returns on
+`cg_drawCrosshair` 0, on `0x3029944c` (which nothing writes), on
+`fWeaponPosFrac` 1 unless `cg_drawGun` is 0, and on `weaponstate`
+(`0x30207210`, the predicted playerstate's `+0xb4`) 10, 11, 5, 1 or 2: the
+melee's two halves, reloading, raising and dropping
+(`0x30016864`..`0x30016888`). 1.5's `0x300177f0` (`0x300178f4`..`0x3001791b`)
+and UO's `0x30019cf0` (`0x304832a0`) test the same five and no other: UO's
+sprint, its LMG's deploy and breakdown (12, 13) and the segmented reload's 7
+to 9 keep the crosshair. The playerstate is the drawn one, so a followed
+player and a killcam hide it by the target's state. VERIFIED (film, retail
+UO, MP44 and Luger): none through a melee, a reload and both halves of a
+weapon change.
+
+VERIFIED, the same function in all three: at `serverCursorHint` 9
+(`HINT_FRIENDLY`; UO 10) the crosshair's red and blue are 0.25, and it draws
+green. INFERRED: only a script's `setCursorHint` sends that hint, and no
+stock one does. A `grenade` weapon with `cookOffHold` and a
+`grenadeTimeLeft` other than 0 draws `reticleCenter` `grenadeTimeLeft % 1000
+* 0.01` pixels larger, and plays `player_grenade_pulse_<n>` as each second
+`n` below 4 begins. So the cross jumps by ten pixels at each second of the
+fuse and shrinks back. Every stock UO grenade has the key, no 1.1 one.
+VERIFIED (the files): no stock pak has those aliases, so the pulse is silent.
+
 INFERRED, off the four-arm loop: the arm table is top, right, bottom, left,
 direction `(0,-1) (1,0) (0,1) (-1,0)`, corner offset in arm sizes
 `(-0.5,-1) (0,-0.5) (-0.5,0) (-1,-0.5)`, a one-pixel nudge `(0,-1)` on the
@@ -1905,13 +1928,29 @@ the first-person muzzle flash vanish. VERIFIED: the cvar table names
 
 INFERRED, off `0x300172f0`: while `0x30015f20` returns 1, the hit-direction
 icons are skipped unless `cg_hudDamageIconInScope` (`0x301e0acc`, default
-0) is set, and are then centred on the overlay's offset. INFERRED, off
-`0x30018810`'s call order: the hit icons (`0x300172f0`) draw before the
-`pm_type` branch, then the crosshair with its overlay (`0x30016760`),
-`0x30016f70`, `0x30037790`, `0x300150b0`, then with `cg_drawStatus` the
-`hud.menu` items (`0x3004a6f0`), `0x30017470` and the hudelems
-(`0x3001f980`). So the menu HUD and the hudelems paint over the overlay's
-black bands. vcod draws the overlay first, under them, as retail.
+0) is set, and are then centred on the overlay's offset.
+
+The order of the 2D pass, VERIFIED (the calls), the same in all three:
+
+| part | 1.1 `0x30018810` | 1.5 `0x300199e0` | UO `0x3001bfe0` |
+|---|---|---|---|
+| a script fade, never set | `0x30017500` | `0x30018590` | `0x3001ab90` |
+| the red flash | `0x30017250` | `0x300182e0` | `0x3001a8e0` |
+| the hit icons | `0x300172f0` | `0x30018380` | `0x3001a980` |
+| `pm_type` below 6: the scope's overlay with the crosshair over it | `0x30016760` | `0x300177f0` | `0x30019cf0` |
+| the crosshair's name | `0x30016f70` | `0x30018000` | `0x3001a610` |
+| the slot strip | `0x30037790` | `0x30039120` | `0x30046bb0` |
+| the chat | `0x300150b0` | `0x30016190` | `0x30018770` |
+| `cg_drawStatus`: the `hud.menu` items | `0x3004a6f0` | `0x3004c9f0` | `0x3005adc0` |
+| timed menus | `0x30017470` | `0x30018500` | `0x3001ab00` |
+| the hudelems | `0x3001f980` | `0x30020c10` | `0x3002a4a0` |
+
+So the flash reddens the picture in the scope and leaves the mask black, the
+menu HUD and the hudelems paint over the mask, and a dead player gets no
+overlay. The shellshock's blur (traps 0x47 and 0x46, from `0x3002e900` in
+`CG_DrawActive` `0x30018940`) runs before the pass, so it holds none of it.
+VERIFIED (film, retail 1.1 with a springfield): the mask stays black through
+a hit. vcod draws all of them in this order (`Hud::build`).
 
 The four between the crosshair and the hudelems, by what each reads:
 

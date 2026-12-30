@@ -1976,39 +1976,50 @@ mod tests {
     }
 
     /// `MANTLE_OVER` walls: one up a jump edge onto the top pmove carries it past, one down a
-    /// mantle edge to a node short of where the climb lets it down.
+    /// mantle edge to a node short of where the climb lets it down, one down over a sill.
     #[test]
     fn a_bot_carried_over_a_wall_does_not_climb_back() {
-        let Some(mut rig) = Cod2Rig::start("mp_burgundy", "dm", 1, false) else {
-            return;
-        };
-        let slot = rig.slots[0];
-        rig.play_in(slot);
-        for (from, to) in [
-            ([-480.6, 2173.5, 0.9], [-440.4, 2240.1, 0.1]),
-            ([-608.0, 2759.4, -0.1], [-642.4, 2685.2, -3.2]),
+        for (map, walls) in [
+            (
+                "mp_burgundy",
+                &[
+                    ([-480.6, 2173.5, 0.9], [-440.4, 2240.1, 0.1]),
+                    ([-608.0, 2759.4, -0.1], [-642.4, 2685.2, -3.2]),
+                ][..],
+            ),
+            (
+                "mp_farmhouse",
+                &[([138.1, -287.2, 200.1], [24.4, -359.0, 120.1])],
+            ),
         ] {
-            rig.place(slot, from.into());
-            let bots = rig.sv.bots_mut().unwrap();
-            (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
-            let (mut climbs, mut climbing) = (0, false);
-            let there = (0..160).any(|_| {
-                rig.step();
-                let ps = rig.ps(slot);
-                let climbs_now = ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
-                climbs += u32::from(climbs_now && !climbing);
-                climbing = climbs_now;
-                ps.on_ground() && ps.origin.distance(to.into()) < 24.0
-            });
-            assert!(there, "{from:?}: not there after {climbs} climbs");
-            assert_eq!(climbs, 1, "{from:?}: climbed to and fro");
+            let Some(mut rig) = Cod2Rig::start(map, "dm", 1, false) else {
+                return;
+            };
+            let slot = rig.slots[0];
+            rig.play_in(slot);
+            for &(from, to) in walls {
+                rig.place(slot, from.into());
+                let bots = rig.sv.bots_mut().unwrap();
+                (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
+                let (mut climbs, mut climbing) = (0, false);
+                let there = (0..160).any(|_| {
+                    rig.step();
+                    let ps = rig.ps(slot);
+                    let climbs_now = ps.pm_flags & vcod_cod2::pmove::pmf::MANTLE != 0;
+                    climbs += u32::from(climbs_now && !climbing);
+                    climbing = climbs_now;
+                    ps.on_ground() && ps.origin.distance(to.into()) < 24.0
+                });
+                assert!(there, "{map} {from:?}: not there after {climbs} climbs");
+                assert_eq!(climbs, 1, "{map} {from:?}: climbed to and fro");
+            }
         }
     }
 
-    /// One stands turned, a corner 10 off the middle of its rungs; the other has a rail 21 over the
-    /// head.
+    /// One stands turned, a corner 10 off the middle of its rungs; one has a rail 21 over the head;
+    /// on the last the bot hangs on the back, facing the rungs' far side.
     #[test]
-    fn a_bot_gets_up_a_turned_ladder_and_one_with_a_rail() {
+    fn a_bot_gets_up_an_odd_ladder() {
         let rail = [
             [3488.0, 5720.0, 6.2],
             [3460.0, 5696.0, 3.6],
@@ -2016,13 +2027,20 @@ mod tests {
             [3481.0, 5758.0, 7.7],
             [3456.0, 5760.0, 4.2],
         ];
-        for (map, starts, to) in [
+        for (map, starts, to, back) in [
             (
                 "mp_railyard",
                 &[[-1184.0, -94.5, 0.0]][..],
                 [-1150.7, -131.6, 166.1],
+                None,
             ),
-            ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1]),
+            ("mp_matmata", &rail[..], [3602.7, 5719.2, 129.1], None),
+            (
+                "mp_farmhouse",
+                &[[-2350.0, 437.1, -20.0], [-2350.0, 437.1, 0.0]],
+                [-2352.0, 433.0, 124.1],
+                Some(270.0),
+            ),
         ] {
             let Some(mut rig) = Cod2Rig::start(map, "dm", 1, false) else {
                 return;
@@ -2031,9 +2049,15 @@ mod tests {
             rig.play_in(slot);
             for &from in starts {
                 rig.place(slot, from.into());
+                if let Some(yaw) = back {
+                    let level = rig.sv.level_mut().unwrap();
+                    let ps = &mut level.players[slot].as_mut().unwrap().ps;
+                    ps.view_angles[1] = yaw;
+                    ps.pm_flags |= pmf::LADDER;
+                }
                 let bots = rig.sv.bots_mut().unwrap();
                 (bots.bots_mut().get_mut(&slot).unwrap()).force_goal(Some(to));
-                let up = (0..400).any(|_| {
+                let up = (0..if back.is_some() { 120 } else { 400 }).any(|_| {
                     rig.step();
                     let ps = rig.ps(slot);
                     ps.on_ground() && ps.origin.distance(to.into()) < 40.0

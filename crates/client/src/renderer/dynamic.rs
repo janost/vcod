@@ -1441,26 +1441,32 @@ impl Renderer {
         // a skin no stage of reads its own image is left to its draw's
         // white group (`upload_dyn_lod`)
         let mats = &mut self.dynamic.materials;
-        let fresh: Vec<&String> = skins
+        let fresh: Vec<(&String, ImageRule)> = skins
             .iter()
             .filter(|s| !self.prepared_skins.contains_key(s.as_str()))
-            .filter(|s| mats.may_read_skin_image(fs, &self.shader_lib, s))
+            .filter_map(|s| {
+                let lib = &self.shader_lib;
+                let read = mats.may_read_skin_image(fs, lib, s);
+                read.then(|| (s, mats.skin_image_rule(fs, lib, s)))
+            })
             .collect();
         let (lib, images) = (&self.shader_lib, &self.model_images);
-        let (textures, gamma) = (self.textures, self.image_gamma);
+        let (store, gamma) = (self.textures.store(), self.image_gamma);
         let bytes = |(img, levels): &PreparedImage| {
             assets::image_bytes(img) + levels.iter().map(Vec::len).sum::<usize>()
         };
         let mut held: usize = self.prepared_skins.values().map(bytes).sum();
-        let size = |s: &&String| assets::decoded_size(fs, &assets::skin_image_path(fs, s));
+        let size = |(s, _): &(&String, ImageRule)| {
+            assets::decoded_size(fs, &assets::skin_image_path(fs, s))
+        };
         for run in assets::decode_chunks(&fresh, size) {
             if held >= assets::DECODED_BUDGET {
                 break;
             }
-            let prepared = vcod_common::laps::par_map(run, |skin| {
-                prepare_skin(fs, lib, images, &textures, gamma.as_ref(), skin)
+            let prepared = vcod_common::laps::par_map(run, |&(skin, rule)| {
+                prepare_skin(fs, lib, images, store, gamma.as_ref(), (skin, rule))
             });
-            for (skin, p) in run.iter().zip(prepared) {
+            for ((skin, _), p) in run.iter().zip(prepared) {
                 held += bytes(&p);
                 self.prepared_skins.insert(skin.to_string(), p);
             }
@@ -1472,14 +1478,12 @@ impl Renderer {
     pub(super) fn skin_image(&mut self, fs: &Pk3Fs, skin: &str) -> PreparedImage {
         match self.prepared_skins.remove(skin) {
             Some(p) => p,
-            None => prepare_skin(
-                fs,
-                &self.shader_lib,
-                &self.model_images,
-                &self.textures,
-                self.image_gamma.as_ref(),
-                skin,
-            ),
+            None => {
+                let lib = &self.shader_lib;
+                let rule = self.dynamic.materials.skin_image_rule(fs, lib, skin);
+                let (store, gamma) = (self.textures.store(), self.image_gamma.as_ref());
+                prepare_skin(fs, lib, &self.model_images, store, gamma, (skin, rule))
+            }
         }
     }
 

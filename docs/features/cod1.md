@@ -157,7 +157,8 @@ HUD and menus:
 
 - The HUD the loaded `hud.menu` lays out, the stock file or a mod's:
   crosshair that opens with
-  spread, health, ammo, stance, compass with objectives and teammates,
+  spread and is gone while the gun is raised, lowered, reloaded or swung,
+  health, ammo, stance, compass with objectives and teammates,
   retail's pick-up and swap hints, hit direction with the red flash,
   chat, announcements, the "You killed" centre print.
 - The name of the player under the crosshair for his teammates and for

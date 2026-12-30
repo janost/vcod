@@ -1042,11 +1042,11 @@ impl Renderer {
             if let Some(flare) = sun_flare {
                 flare.probe(&mut pass);
                 if !flare.after_post() {
-                    flare.draw(&mut pass);
+                    flare.draw(&mut pass, &self.camera_bg);
                 }
             }
             if let Some(lf) = light_flares {
-                lf.draw(&mut pass);
+                lf.draw(&mut pass, &self.camera_bg);
             }
             pass.set_bind_group(0, &self.camera_bg, &[]);
 
@@ -1069,7 +1069,7 @@ impl Renderer {
                 if let Some(g) = &mut gpu_groups {
                     g.pass(&mut pass, Some(crate::frame_prof::Group::Flare));
                 }
-                flare.draw(&mut pass);
+                flare.draw(&mut pass, &self.camera_bg);
             }
             // The shellshock's render commands 10 and 9 on the finished 3D
             // view, before the 2D, as the cgame queues them.

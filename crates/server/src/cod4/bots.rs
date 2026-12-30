@@ -301,10 +301,6 @@ impl BotWorld for Cod4Server {
     /// On: mp_crash's ledge at (745, 964, 174) is climbed facing the
     /// landing 16 units off its node, never facing the node.
     const MANTLE_AIMS: bool = true;
-    /// On: CoD1's creep backs down none of mp_showdown's mantles over the
-    /// roof's parapet at (708, 608, 192), so the follower avoided each in
-    /// turn and the roof held its bots.
-    const MANTLE_RESTS: bool = true;
     /// On: on mp_crash a bot climbed onto a teammate standing on the ledge
     /// at (1403, 196, 188), was pushed off and climbed again for 140
     /// ticks.
@@ -597,7 +593,7 @@ impl BotWorld for Cod4Server {
     }
 
     /// No vehicle parks on the level.
-    fn blocked_nodes(&self, _: usize) -> std::sync::Arc<[u32]> {
+    fn blocked_nodes(&self, _: usize, _: &[i32]) -> std::sync::Arc<[u32]> {
         Default::default()
     }
 
