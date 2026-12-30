@@ -1062,11 +1062,15 @@ fn run() -> Result<()> {
     let mut config = config_file::ConfigFile::new(config_path);
     let own_config = config.read();
     let had_config = own_config.is_some();
+    let config_name = match (had_config, &retail_config) {
+        (false, Some(_)) => "config_mp.cfg",
+        _ => CONFIG_FILE,
+    };
     let config_text = own_config.or_else(|| read_config(&retail_config.unwrap_or(main_config)));
     if let Some(text) = &config_text {
         let dirs = exec_dirs(config.path(), &home, &args.mod_dir);
         let mut read = |file: &str| exec_text(&fs, &dirs, file, console::shell::Origin::Config);
-        run_config(&mut shell, text, &mut read);
+        run_config(&mut shell, config_name, text, &mut read);
     }
     let uo = game == Game::Cod1 && net::protocol::install_protocol(&fs).is_uo();
     // The retail game's stays in the install, a profile's came along.
@@ -1699,15 +1703,16 @@ fn config_from_bytes(path: &std::path::Path, bytes: Vec<u8>) -> String {
     vcod_common::text::utf8_or_latin1(bytes)
 }
 
-/// Runs a config and logs what it complains about.
+/// Runs a config and logs what it complains about, under the file's name.
 fn run_config(
     shell: &mut console::shell::Shell,
+    file: &str,
     text: &str,
     read: &mut dyn FnMut(&str) -> Option<Vec<u8>>,
 ) {
     for effect in shell.exec_config(text, read) {
         if let Some(line) = config_warning(effect) {
-            log::warn!("{CONFIG_FILE}: {line}");
+            log::warn!("{file}: {line}");
         }
     }
 }
@@ -1734,7 +1739,7 @@ fn load_profile_config(
         Some(text) => {
             let mut read =
                 |file: &str| exec_text(fs, exec_dirs, file, console::shell::Origin::Config);
-            run_config(shell, &text, &mut read);
+            run_config(shell, CONFIG_FILE, &text, &mut read);
             shell.upgrade_config(vcod_common::game::Game::Cod2, false).1
         }
         None => {
