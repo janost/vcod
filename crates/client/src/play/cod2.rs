@@ -277,6 +277,8 @@ struct Level {
     sound_commands: Vec<SoundCommand>,
     /// The newest `b` (the scoreboard, the `score` reply), split into words.
     scores: Option<Vec<String>>,
+    /// The last `v cg_drawHud` was 0 (cod2-hud.md 1.1).
+    hud_off: bool,
     /// The script menu indices [`Cod2Session::join`] answered, since the last restart too: the next
     /// `t` for one is the player's.
     answered: Vec<usize>,
@@ -413,6 +415,11 @@ impl Cod2Session {
     /// The newest `b` reply since the last call.
     pub fn take_scores(&mut self) -> Option<Vec<String>> {
         self.level.scores.take()
+    }
+
+    /// The server hides the HUD for the rest of the level.
+    pub fn hud_off(&self) -> bool {
+        self.level.hud_off
     }
 
     /// The chat lines since the last call, oldest first.
@@ -779,6 +786,11 @@ impl Cod2Session {
                 if let Some(n) = n.filter(|&n| self.muted.get(n as usize) == Some(&true)) {
                     self.toggle_mute(n);
                 }
+                return;
+            }
+            Some("v") if words.get(1).is_some_and(|n| n.eq_ignore_ascii_case("cg_drawHud")) => {
+                let value = words.get(2).map_or("", String::as_str);
+                self.level.hud_off = vcod_common::text::atoi_msvc(value) == 0;
                 return;
             }
             // `u` closes the script popup, `K` the in-game menu (`CL_CloseInGameMenu`, Mac
@@ -3139,6 +3151,8 @@ pub(crate) mod tests {
             let mut s = session(None);
             s.server_command(b"b 1 0 0");
             s.server_command(b"o end_music");
+            s.server_command(b"v CG_DRAWHUD \"0\"");
+            s.server_command(b"B");
             let shot = crate::play::cod2_recoil::tests::shot(0);
             s.level.predicted_events.push(shot);
             if new_level {
@@ -3148,6 +3162,7 @@ pub(crate) mod tests {
             let sounds = s.take_sound_commands();
             assert_eq!(sounds.is_empty(), new_level, "the music");
             assert_eq!(s.take_events().is_empty(), new_level, "our last shot");
+            assert_eq!(s.hud_off(), !new_level, "`cg_drawHud` 0");
         }
         // The mantle anims come with the map, which stays over a `map_restart`.
         let Some(fs) = vcod_common::testing::cod2_fs() else {
