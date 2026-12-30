@@ -31,7 +31,7 @@ use crate::audio::bank::SoundBank;
 use crate::audio::cues::{Cue, CueCtx, Source};
 use crate::audio::handle::{Handle, start_sound};
 use crate::audio::spatial::{Listener, amplitude_db};
-use crate::audio::voices::{Admitted, ENDLESS_MS, NewVoice, VoiceId, VoiceTable};
+use crate::audio::voices::{NewVoice, VoiceId, VoiceTable};
 use crate::fx::registry::weapon_at;
 use crate::fx::sim::{FxSound, Rng, TagPose};
 use vcod_common::collision::CollisionWorld;
@@ -1504,7 +1504,6 @@ impl AudioSystem {
             pitch,
             from_s,
         } = r;
-        let spatial = row.channel.is_spatial();
         let master = self.master();
         // Decoded before admission, so a failed load never steals a pool slot; the length
         // feeds the steal tiebreak. A stream has none before playback.
@@ -1520,9 +1519,8 @@ impl AudioSystem {
             .as_ref()
             .map(|d| d.duration().as_secs_f64() / handle::playback_rate(pitch))
             .and_then(|s| Duration::try_from_secs_f64(s).ok())
-            .and_then(|d| u32::try_from(d.as_millis()).ok())
-            .unwrap_or(ENDLESS_MS);
-        let (id, replaced, stolen) = match self.table.add(
+            .and_then(|d| u32::try_from(d.as_millis()).ok());
+        let Some(admitted) = self.table.add(
             NewVoice {
                 source,
                 channel: row.channel,
@@ -1534,7 +1532,6 @@ impl AudioSystem {
                 } else {
                     row.master_slave
                 },
-                spatial,
                 looping: row.looping,
                 streamed: row.streamed,
                 duration_ms,
@@ -1549,23 +1546,17 @@ impl AudioSystem {
                     .get(&id)
                     .is_some_and(|h| h.state() == PlaybackState::Stopped)
             },
-        ) {
-            Err(_) => {
-                // Every slot was held by voices this sound may not steal;
-                // retail's allocator comes up empty in the same case.
-                self.stats.drops += 1;
-                return None;
-            }
-            Ok(Admitted::Started {
-                id,
-                replaced,
-                stolen,
-            }) => (id, replaced, stolen),
+        ) else {
+            // Every slot was held by voices this sound may not steal;
+            // retail's allocator comes up empty in the same case.
+            self.stats.drops += 1;
+            return None;
         };
-        self.stats.steals += stolen.len() as u64;
+        let id = admitted.id;
+        self.stats.steals += u64::from(admitted.stolen.is_some());
         // Replacement and stealing already removed the victims from the
         // table; only their kira handles remain.
-        for r in replaced.iter().chain(stolen.iter()) {
+        for r in admitted.replaced.iter().chain(&admitted.stolen) {
             if let Some(mut h) = self.handles.remove(r) {
                 h.stop();
             }
@@ -2494,13 +2485,12 @@ mod tests {
             dist: (100.0, 1100.0),
             curve: None,
             master_slave: alias::MasterSlave::None,
-            spatial: true,
             looping: false,
             streamed: false,
-            duration_ms: 500,
+            duration_ms: Some(500),
             protected: false,
         };
-        assert!(a.table.add(v, |_| false).is_ok());
+        assert!(a.table.add(v, |_| false).is_some());
         a.stop_all();
         assert!(a.table.is_empty());
     }
